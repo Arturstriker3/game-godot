@@ -394,6 +394,12 @@ comprador paga a si mesmo; o custo da frota (combustível, peças, veículos) é
 pago pelo **orçamento público** da cidade-sede (`logistics.cpp:380-469`,
 `:600-651`). Receita privada + custo público = **subsídio** (QA G3).
 
+> **Decisão do dono (28/11/2026 ~18:40, §8):** até o R8 o frete vai ao
+> **setor privado da região de origem**, com o custo da frota no mesmo bolso
+> privado no mesmo commit. O bloco abaixo é a proposta original do QA
+> (Tesouro provisório) e fica como referência histórica; a decisão do §8
+> prevalece.
+
 Proposta do R3b, **provisória e declarada**, sem preemptar o R8:
 
 ```
