@@ -1655,6 +1655,409 @@ void SimCore::trade_goods() {
 		}
 	}
 }
+void SimCore::phase_national() {
+	trade_national();
+}
+
+void SimCore::trade_national() {
+	// R3a - camada nacional (`rework.external.national_layer`). Antes da
+	// exportacao ao fantasma (`phase_raw`), o excedente de uma cidade atende a
+	// demanda insatisfeita de outra cidade da MESMA nacao. O residuo segue para
+	// a camada externa (o fantasma continua vivo no R3a).
+	//
+	// Matching deterministico (plano R3 §2.2): ofertas = estoque acima da
+	// propria necessidade diaria; pedidos = deficit ate `inventory_cover_days`;
+	// escada por custo entregue (origem + frete interno, sem tarifa); empate por
+	// (produto, nacao vendedora, cidade vendedora, nacao compradora, cidade
+	// compradora). Sem `unordered_map` no caminho de decisao.
+	//
+	// Liquidacao R1/R2: o comprador paga pelo sub-saldo de firmas (com saque de
+	// claim, contrato §4.6 do R2); o vendedor recebe bens + frete no mesmo
+	// `firm_receive` (setor privado da regiao de origem, decisao do dono). Nada
+	// de `transport_cash` novo e nenhuma moeda e criada/destruida.
+	if (!ws_.external_rework.national_layer) {
+		return;  // OFF: no-op bit-identico ao R3.0
+	}
+	if (ws_.cities.empty() || ws_.products <= 0) {
+		return;
+	}
+	OGS_SIM_ZONE(kPhaseTradeGoods);
+	const std::size_t city_count = ws_.cities.size();
+	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
+
+	// 1. Necessidade diaria das construcoes locais (mesma conta do
+	// `trade_goods`): capacidade nominal x insumo da receita/insumo legado.
+	std::vector<double> city_demand(city_count * n_products, 0.0);
+	for (std::size_t ci = 0; ci < city_count; ++ci) {
+		const City& city = ws_.cities[ci];
+		for (const int bi : ws_.buildings_by_city[ci]) {
+			const Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
+			const double capacity = building.capacity * building.output_scale;
+			if (capacity <= 0.0) {
+				continue;
+			}
+			if (building.recipe >= 0
+					&& building.recipe < static_cast<int>(ws_.recipes.size())) {
+				const Recipe& recipe =
+					ws_.recipes[static_cast<std::size_t>(building.recipe)];
+				for (int slot = 0; slot < recipe.input_count; ++slot) {
+					const int product = recipe.inputs[slot];
+					if (product < 0 || product >= ws_.products) {
+						continue;
+					}
+					city_demand[ci * n_products + static_cast<std::size_t>(product)]
+						+= capacity * recipe.input_qty[slot] / recipe.yield;
+				}
+			} else if (building.input_product >= 0
+					&& building.input_product < ws_.products) {
+				city_demand[ci * n_products
+						+ static_cast<std::size_t>(building.input_product)]
+					+= capacity * building.input_per_output;
+			}
+		}
+	}
+	// 2. Trânsito a caminho da cidade, por produto.
+	std::vector<double> in_transit(city_demand.size(), 0.0);
+	for (const Shipment& shipment : ws_.in_transit) {
+		const auto found = ws_.city_lookup.find(shipment.to_city);
+		if (found == ws_.city_lookup.end()) {
+			continue;
+		}
+		const std::size_t offset =
+			static_cast<std::size_t>(found->second) * n_products
+			+ static_cast<std::size_t>(shipment.product);
+		if (offset < in_transit.size()) {
+			in_transit[offset] += shipment.amount;
+		}
+	}
+	// 3. Porto nacional de cada cidade (mesma nação + massa de terra).
+	std::vector<int> city_port(city_count, -1);
+	std::vector<double> city_to_port_dist(city_count, 0.0);
+	if (!ws_.ports.empty()) {
+		std::unordered_map<std::string, std::vector<int>> ports_by_region;
+		ports_by_region.reserve(ws_.ports.size() * 2);
+		for (std::size_t pi = 0; pi < ws_.ports.size(); ++pi) {
+			const Port& port = ws_.ports[pi];
+			ports_by_region[port.nation + '\n' + port.landmass]
+				.push_back(static_cast<int>(pi));
+		}
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const City& city = ws_.cities[ci];
+			const auto found = ports_by_region.find(city.nation + '\n'
+				+ city.landmass);
+			if (found == ports_by_region.end()) {
+				continue;
+			}
+			int best_port = -1;
+			double best_distance = 0.0;
+			for (const int pi : found->second) {
+				const double distance = distance_km(
+					city.center, ws_.ports[static_cast<std::size_t>(pi)].center);
+				if (best_port < 0 || distance < best_distance) {
+					best_port = pi;
+					best_distance = distance;
+				}
+			}
+			city_port[ci] = best_port;
+			city_to_port_dist[ci] = best_distance;
+		}
+	}
+
+	struct NatBuyer {
+		int city_index;
+		double gap;
+		double daily;
+	};
+	struct NatSeller {
+		int city_index;
+		double sellable;
+	};
+	struct NatOffer {
+		int seller_index;
+		double unit_cost;
+		double unit_freight;
+		double origin_anchor;
+	};
+
+	std::size_t shipments = 0;
+	for (int product = 0; product < ws_.products; ++product) {
+		if (food_calories(product) > 0.0) {
+			continue;  // cesta alimentar: `trade_food` (R3a nao muda a comida)
+		}
+		const std::string& product_id =
+			ws_.product_names[static_cast<std::size_t>(product)];
+		// Agrupa por nacao; `std::map` garante ordem estavel das nacoes.
+		std::map<std::string, std::vector<NatBuyer>> buyers_by_nation;
+		std::map<std::string, std::vector<NatSeller>> sellers_by_nation;
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const std::size_t offset = ci * n_products
+				+ static_cast<std::size_t>(product);
+			const double daily = city_demand[offset];
+			const Market& market = ws_.cities[ci].markets[product];
+			const double stock = std::max(0.0, market.stock);
+			if (daily > 1e-9) {
+				const double target = daily * ws_.inventory_cover_days;
+				const double gap = target - (stock + in_transit[offset]);
+				if (gap > 1e-9) {
+					buyers_by_nation[ws_.cities[ci].nation].push_back(
+						{static_cast<int>(ci), gap, daily});
+				}
+			}
+			const double sellable = stock - daily;
+			if (sellable > 1e-9 && market.price > 0.0) {
+				sellers_by_nation[ws_.cities[ci].nation].push_back(
+					{static_cast<int>(ci), sellable});
+			}
+		}
+		for (auto& nation_row : buyers_by_nation) {
+			const std::string& nation = nation_row.first;
+			const auto sellers_found = sellers_by_nation.find(nation);
+			if (sellers_found == sellers_by_nation.end()) {
+				continue;
+			}
+			std::vector<NatBuyer>& buyers = nation_row.second;
+			std::vector<NatSeller>& sellers = sellers_found->second;
+			// Saldo do topo do dia (informativo): excedente - deficit.
+			double balance = 0.0;
+			for (const NatSeller& seller : sellers) {
+				balance += seller.sellable;
+			}
+			for (const NatBuyer& buyer : buyers) {
+				balance -= buyer.gap;
+			}
+			ws_.r3.note_national_balance(nation, product_id, balance);
+			// Compradores com menor cobertura relativa primeiro (mesma regra
+			// do `trade_goods`); empate por indice de cidade.
+			std::stable_sort(buyers.begin(), buyers.end(),
+				[](const NatBuyer& left, const NatBuyer& right) {
+					const double left_ratio = left.gap / std::max(1e-9, left.daily);
+					const double right_ratio = right.gap / std::max(1e-9, right.daily);
+					if (left_ratio != right_ratio) {
+						return left_ratio > right_ratio;
+					}
+					return left.city_index < right.city_index;
+				});
+			for (NatBuyer& buyer : buyers) {
+				if (shipments >= kMaxShipmentsPerDay) {
+					break;
+				}
+				City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
+				const int buyer_nation_port = city_port[static_cast<std::size_t>(
+					buyer.city_index)];
+				double remaining = std::max(0.0, buyer.gap);
+				if (remaining <= 1e-9) {
+					continue;
+				}
+				if (ws_.r3.enabled) {
+					ws_.r3.note("national_demand", buyer_city.nation, remaining);
+				}
+				std::vector<NatOffer> offers;
+				offers.reserve(sellers.size());
+				for (const NatSeller& seller_row : sellers) {
+					if (seller_row.city_index == buyer.city_index) {
+						continue;
+					}
+					City& seller = ws_.cities[static_cast<std::size_t>(
+						seller_row.city_index)];
+					const std::size_t seller_offset =
+						static_cast<std::size_t>(seller_row.city_index) * n_products
+						+ static_cast<std::size_t>(product);
+					const double sellable = std::max(0.0,
+						seller.markets[product].stock - city_demand[seller_offset]);
+					if (sellable <= 1e-9
+							|| seller.markets[product].price <= 0.0) {
+						continue;
+					}
+					double unit_freight = 0.0;
+					if (same_landmass_city(seller, buyer_city)) {
+						unit_freight = leg_unit_freight(TransportMode::Truck,
+							distance_km(seller.center, buyer_city.center));
+					} else {
+						const int seller_port = city_port[static_cast<std::size_t>(
+							seller_row.city_index)];
+						if (seller_port < 0 || buyer_nation_port < 0) {
+							continue;
+						}
+						const Port& sp = ws_.ports[static_cast<std::size_t>(
+							seller_port)];
+						const Port& bp = ws_.ports[static_cast<std::size_t>(
+							buyer_nation_port)];
+						unit_freight =
+							leg_unit_freight(TransportMode::Truck,
+								city_to_port_dist[static_cast<std::size_t>(
+									seller_row.city_index)])
+							+ leg_unit_freight(TransportMode::Ship,
+								distance_km(sp.center, bp.center))
+							+ leg_unit_freight(TransportMode::Truck,
+								city_to_port_dist[static_cast<std::size_t>(
+									buyer.city_index)]);
+					}
+					const double origin_anchor = seller.markets[product].price
+						* competitiveness(seller.nation);
+					offers.push_back({seller_row.city_index,
+						origin_anchor + unit_freight, unit_freight,
+						origin_anchor});
+				}
+				std::stable_sort(offers.begin(), offers.end(),
+					[](const NatOffer& left, const NatOffer& right) {
+						if (left.unit_cost != right.unit_cost) {
+							return left.unit_cost < right.unit_cost;
+						}
+						return left.seller_index < right.seller_index;
+					});
+				for (const NatOffer& offer : offers) {
+					if (remaining <= 1e-9 || shipments >= kMaxShipmentsPerDay) {
+						break;
+					}
+					City& seller = ws_.cities[static_cast<std::size_t>(
+						offer.seller_index)];
+					const std::size_t seller_offset =
+						static_cast<std::size_t>(offer.seller_index) * n_products
+						+ static_cast<std::size_t>(product);
+					const double sellable = std::max(0.0,
+						seller.markets[product].stock - city_demand[seller_offset]);
+					if (sellable <= 1e-9) {
+						continue;
+					}
+					double imported_total = 0.0;
+					for (int p = 0; p < ws_.products; ++p) {
+						imported_total += buyer_city.imported[p];
+					}
+					const double room = std::max(0.0,
+						buyer_city.simulation_population * kTradeCapacityPerCapita
+						- imported_total);
+					double amount = std::min(remaining, std::min(sellable, room));
+					if (amount <= 1e-9) {
+						continue;
+					}
+					const double unit_cost = offer.unit_cost;
+					const double firm_room = buyer_city.trade_firm_room(false);
+					const double gov_room = std::max(0.0,
+						buyer_city.government_budget);
+					double payable = firm_room + gov_room;
+					if (amount * unit_cost > payable) {
+						amount = unit_cost > 0.0 ? payable / unit_cost : 0.0;
+					}
+					if (amount <= 1e-9) {
+						continue;
+					}
+					// Capacidade de frota da nacao vendedora (mesmo teto do
+					// comercio existente). Sem frota/combustivel, a carga nao
+					// sai; o que ficou vai para a fila do dia.
+					const bool fleet_same_landmass =
+						same_landmass_city(seller, buyer_city);
+					const int seller_port = fleet_same_landmass ? -1
+						: city_port[static_cast<std::size_t>(offer.seller_index)];
+					const int buyer_port = fleet_same_landmass ? -1
+						: buyer_nation_port;
+					TransportDemand transport = route_demand(seller, buyer_city,
+						seller_port, buyer_port, amount);
+					bool fuel_limited = false;
+					const double fleet_scale = fleet_capacity_scale(
+						seller.nation, transport, fuel_limited);
+					if (fleet_scale < 1.0) {
+						const double queued_tons = amount * (1.0 - fleet_scale);
+						const auto fleet_found = ws_.fleets.find(seller.nation);
+						if (fleet_found != ws_.fleets.end()) {
+							fleet_found->second.queue_today += queued_tons;
+							if (fuel_limited) {
+								fleet_found->second.missed_no_fuel += queued_tons;
+							} else {
+								fleet_found->second.missed_no_fleet += queued_tons;
+							}
+						}
+						if (fleet_scale <= 1e-9) {
+							continue;
+						}
+						amount *= fleet_scale;
+						transport = route_demand(seller, buyer_city, seller_port,
+							buyer_port, amount);
+					}
+					const double total_cost = amount * unit_cost;
+					const double firm_share = std::min(total_cost, firm_room);
+					const double gov_share = std::min(total_cost - firm_share,
+						gov_room);
+					const double paid = firm_share + gov_share;
+					if (paid <= 1e-9) {
+						continue;
+					}
+					// O valor efetivamente pago vira a quantidade (conservacao
+					// ao centavo: bens + frete == pago).
+					if (paid < total_cost - 1e-9 && unit_cost > 0.0) {
+						amount = paid / unit_cost;
+					}
+					const double goods_value = amount * offer.origin_anchor;
+					const double freight = amount * offer.unit_freight;
+					buyer_city.trade_firm_pay(false, firm_share,
+						City::kR1TradeDomestic);
+					buyer_city.government_budget -= gov_share;
+					// Decisao do dono (28/11/2026): frete interno vai ao setor
+					// privado da regiao de ORIGEM (firm_sub), junto com os bens.
+					seller.firm_receive(goods_value);
+					seller.firm_receive(freight);
+					seller.markets[product].stock -= amount;
+					seller.markets[product].desired += amount;
+					seller.markets[product].demand += amount;
+					seller.markets[product].sold += amount;
+					seller.markets[product].effective += amount;
+					seller.revenue_by_product[product] += goods_value;
+					seller.exported[product] += amount;
+					seller.export_value[product] += goods_value;
+					buyer_city.imported[product] += amount;
+					buyer_city.import_value[product] += goods_value + freight;
+					buyer_city.import_price[product] = offer.origin_anchor;
+					// Registro para a sonda do R3a (so com a sonda ligada).
+					ws_.r3.note_national(seller.nation, product_id, goods_value,
+						amount);
+					ws_.r3.note_national_freight(seller.nation, freight);
+					ws_.r3.note("national_matched", buyer_city.nation, amount);
+					// Embarque: a carga chega no dia seguinte e libera a frota.
+					Shipment shipment;
+					shipment.to_city = buyer_city.id;
+					shipment.product = product;
+					shipment.amount = amount;
+					shipment.arrival_day = ws_.day + 1;
+					shipment.fleet_nation = seller.nation;
+					shipment.fleet_trucks = fleet_same_landmass
+						? transport.trucks : 0.0;
+					shipment.fleet_ships = transport.ships;
+					shipment.fleet_planes = transport.planes;
+					shipment.diesel = transport.diesel;
+					shipment.jet_fuel = transport.jet_fuel;
+					ws_.in_transit.push_back(std::move(shipment));
+					fleet_reserve(seller.nation, transport);
+					// Ordem publicada (escopo nacional; sem tarifa).
+					TradeOrder order;
+					order.from_city = seller.id;
+					order.to_city = buyer_city.id;
+					order.from_nation = seller.nation;
+					order.to_nation = buyer_city.nation;
+					order.scope = MarketScope::National;
+					order.product = product;
+					order.amount = amount;
+					order.origin_price = offer.origin_anchor
+						/ std::max(1e-9, fx_rate(seller.nation));
+					order.origin_price_anchor = offer.origin_anchor;
+					order.tariff = 0.0;
+					order.delivered_price = unit_cost
+						/ std::max(1e-9, fx_rate(buyer_city.nation));
+					order.fx_rate = fx_rate(buyer_city.nation);
+					order.seller_fx_rate = fx_rate(seller.nation);
+					order.buyer_currency = currency_code(buyer_city.nation);
+					order.seller_currency = currency_code(seller.nation);
+					order.freight_cost = freight;
+					order.transit_hours = 0.0;
+					ws_.last_orders.push_back(std::move(order));
+					in_transit[static_cast<std::size_t>(buyer.city_index)
+						* n_products + static_cast<std::size_t>(product)] += amount;
+					remaining -= amount;
+					++shipments;
+				}
+			}
+		}
+	}
+}
+
 void SimCore::phase_trade() {
 	trade_food();
 	trade_goods();

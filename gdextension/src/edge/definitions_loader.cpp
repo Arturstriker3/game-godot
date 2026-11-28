@@ -776,27 +776,29 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.banks requer rework.regional_cash: flag banks tratada "
 			"como desligada");
 	}
-	// R3 (rework.external): bloco do setor externo. No R3.0 so `probe` tem
-	// efeito (sonda de leitura, sha-neutra); as demais sub-flags ficam
-	// RESERVADAS para as fases seguintes e nao mudam o mundo.
+	// R3 (rework.external): bloco do setor externo. O R3.0 entrega `probe`
+	// (sonda de leitura, sha-neutra); o R3a implementa `national_layer`.
+	// `freight_owner`/`world_trade`/`services_grant`/`bop` seguem RESERVADAS
+	// para as fases seguintes e nao mudam o mundo.
 	const Dictionary external_block = values.get("external", Dictionary());
 	ExternalRework external;
 	external.probe = bool(external_block.get("probe", false));
 	external.national_layer =
-		bool(external_block.get("national_layer", false));
+		bool(external_block.get("national_layer",
+			external_block.get("national", false)));
 	external.freight_owner =
 		bool(external_block.get("freight_owner", false));
 	external.world_trade = bool(external_block.get("world_trade", false));
 	external.services_grant =
 		bool(external_block.get("services_grant", false));
 	external.bop = bool(external_block.get("bop", false));
-	if (external.national_layer || external.freight_owner
+	if (external.freight_owner
 			|| external.world_trade || external.services_grant
 			|| external.bop) {
 		UtilityFunctions::push_error(
-			"rework.external: national_layer/freight_owner/world_trade/"
-			"services_grant/bop reservadas no R3.0 (so `probe` e "
-			"implementado); nenhuma delas muda o mundo");
+			"rework.external: freight_owner/world_trade/services_grant/bop "
+			"reservadas (implementado: probe e national_layer); nenhuma delas "
+			"muda o mundo");
 	}
 	sim_core_.set_external_rework(external);
 	status_invalidate();

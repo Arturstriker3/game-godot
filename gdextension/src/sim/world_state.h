@@ -461,6 +461,13 @@ struct R3Diag {
 	std::map<std::string, double> phantom_value;
 	std::map<std::string, double> phantom_qty;
 	std::map<std::string, double> service_value;
+	// R3a - camada nacional: comercio domestico liquidado ANTES da camada
+	// externa. Chave "nacao|produto": valor FOB, quantidade, e o saldo
+	// (excedente - deficit) apurado no topo do dia. Informativo (nao entra no
+	// save); so escreve com `enabled == true`.
+	std::map<std::string, double> national_value;
+	std::map<std::string, double> national_qty;
+	std::map<std::string, double> national_balance;
 
 	static std::string key2(const std::string& a, const std::string& b) {
 		return a + "|" + b;
@@ -477,6 +484,9 @@ struct R3Diag {
 		phantom_value.clear();
 		phantom_qty.clear();
 		service_value.clear();
+		national_value.clear();
+		national_qty.clear();
+		national_balance.clear();
 	}
 	void note(const std::string& flow, const std::string& nation,
 			double value) {
@@ -526,6 +536,30 @@ struct R3Diag {
 		}
 		service_value[key2(nation, sector)] += value;
 		note("services_export_phantom", nation, value);
+	}
+	// R3a: comercio liquidado pela camada nacional (domestico). O valor entra
+	// no fluxo `national_trade_value`; o frete (pago ao setor privado da regiao
+	// de origem) entra em `national_freight`.
+	void note_national(const std::string& nation, const std::string& product,
+			double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		national_value[key] += value;
+		national_qty[key] += qty;
+		note("national_trade_value", nation, value);
+	}
+	void note_national_freight(const std::string& nation, double value) {
+		note("national_freight", nation, value);
+	}
+	// Saldo do topo do dia (excedente - deficit) por nacao|produto.
+	void note_national_balance(const std::string& nation,
+			const std::string& product, double balance) {
+		if (!enabled || balance == 0.0) {
+			return;
+		}
+		national_balance[key2(nation, product)] += balance;
 	}
 };
 

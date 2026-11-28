@@ -2394,6 +2394,12 @@ Dictionary EconomySim::get_r3_diag_status() {
 	out["phantom_exports"] = to_dict(ws_.r3.phantom_value);
 	out["phantom_qty"] = to_dict(ws_.r3.phantom_qty);
 	out["services_exports"] = to_dict(ws_.r3.service_value);
+	// R3a: camada nacional (comercio domestico liquidado antes da exportacao).
+	// Chave "nacao|produto"; `national_balance` = excedente - deficit do topo do
+	// dia. Informativo: nao entra no save.
+	out["national_value"] = to_dict(ws_.r3.national_value);
+	out["national_qty"] = to_dict(ws_.r3.national_qty);
+	out["national_balance"] = to_dict(ws_.r3.national_balance);
 	// Componentes para o BoP: a posicao do fantasma e o vaso `transport_cash`
 	// (que morre no R3b), alem da emissao registrada do dia.
 	out["transport_cash"] = ws_.transport_cash;

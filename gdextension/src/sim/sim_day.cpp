@@ -93,6 +93,12 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 4. Produção: cada construção declara insumo e produto.
 	core.phase_production();
 
+	// 4c-bis. R3a: camada nacional — o excedente de uma cidade atende primeiro
+	// a demanda insatisfeita de outra cidade da mesma nação, ANTES da
+	// exportação ao fantasma (que segue para o resíduo externo). Sem a flag
+	// `rework.external.national_layer`, é no-op (mundo bit-idêntico).
+	core.phase_national();
+
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira).
 	core.phase_raw();
 

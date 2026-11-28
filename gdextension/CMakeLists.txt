@@ -216,6 +216,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_national_treasury.cpp
         tests/test_firms_own_cash.cpp
         tests/test_external_probe.cpp
+    tests/test_national_layer.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

@@ -54,6 +54,6 @@
     "world_trade": false,
     "services_grant": false,
     "bop": false,
-    "note": "R3 (docs/economy/rework/R3_plano.md): bloco do setor externo. O R3.0 entrega apenas `probe` (sonda de leitura, sha-neutra; ligada por --r3-diag). As demais sub-flags estao RESERVADAS para R3a-R3e e nao tem efeito no nucleo enquanto nao forem implementadas; liga-las registra config_error no log e nao muda o mundo. Default do jogo = todas false ate o fechamento do R3f."
+    "note": "R3 (docs/economy/rework/R3_plano.md): bloco do setor externo. O R3.0 entrega `probe` (sonda de leitura, sha-neutra; ligada por --r3-diag). O R3a implementa `national_layer` (camada nacional: o excedente de uma cidade atende primeiro a demanda insatisfeita de outra cidade da MESMA nacao, antes da exportacao ao fantasma; liquidacao R1/R2 e frete interno ao setor privado da regiao de origem via firm_sub). As demais sub-flags (freight_owner/world_trade/services_grant/bop) seguem RESERVADAS para R3b-R3e. Default do jogo = todas false ate o fechamento do R3f."
   }
 }

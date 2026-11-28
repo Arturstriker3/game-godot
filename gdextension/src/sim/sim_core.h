@@ -91,6 +91,10 @@ public:
 	void phase_labor();
 	// 4. Produção: cada construção declara insumo e produto.
 	void phase_production();
+	// 4c-bis. R3a: camada nacional (no-op sem `rework.external.national_layer`).
+	// O excedente de uma cidade atende primeiro a demanda insatisfeita de outra
+	// cidade da mesma nação, antes da exportação ao fantasma.
+	void phase_national();
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): exportação.
 	void phase_raw();
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
@@ -836,6 +840,12 @@ private:
 	void trade_food();
 	// 6b. Comércio dos demais bens (insumos industriais), pela mesma malha.
 	void trade_goods();
+	// 4c-bis (R3a): camada nacional. Oferta excedente de uma cidade atende
+	// primeiro a demanda insatisfeita de outras cidades da MESMA nação, antes
+	// da exportação ao fantasma. Liquidada pelos canais R1/R2; o frete interno
+	// vai ao setor privado da região de origem (`firm_sub`). Sem a flag
+	// `rework.external.national_layer` é no-op (mundo bit-idêntico).
+	void trade_national();
 };
 
 } // namespace ogs

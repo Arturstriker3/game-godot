@@ -179,6 +179,13 @@ var _r1_diag := false
 # fluxos do fantasma por sitio, comercio por nacao/produto, frete/tarifa e
 # `transport_cash`. So leitura: com a flag desligada o mundo e bit-identico.
 var _r3_diag := false
+# R3a (rework.external.national_layer): braço A/B da camada nacional
+# (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
+# rework.json (default false). Com a flag ON, o excedente de uma cidade atende
+# primeiro a demanda insatisfeita de outra cidade da mesma nação; OFF é
+# bit-idêntico ao R3.0.
+var _national_layer_on := false
+var _national_layer_set := false
 # R1a (t163): países do recorte da instrumentação por país/mês.
 const R1_FOCUS := ["VCT", "TTO", "JAM", "QAT", "SOM"]
 const R1_FLOW_NAMES := ["other", "wages", "imports_abroad",
@@ -328,6 +335,10 @@ func _init() -> void:
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R3_DIAG") != "":
 		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
+	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
+		_national_layer_on = \
+			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
+		_national_layer_set = true
 	# R2a (rework.banks): mesmas flags por ambiente, para o runner canonico.
 	if OS.get_environment("OGS_C1_BANKS") != "":
 		_banks_on = OS.get_environment("OGS_C1_BANKS") != "0"
@@ -385,6 +396,9 @@ func _init() -> void:
 		elif arg.begins_with("--r3-diag"):
 			_r3_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--national-layer="):
+			_national_layer_on = arg.split("=", true, 1)[1] != "0"
+			_national_layer_set = true
 		elif arg.begins_with("--banks-capital="):
 			_banks_capital_on = arg.split("=", true, 1)[1] != "0"
 			_banks_capital_set = true
@@ -893,6 +907,11 @@ func _make_world() -> Object:
 					seed_block["enabled"] = _banks_seed_on
 					banks_block["seed"] = seed_block
 				rework_params["banks"] = banks_block
+			if _national_layer_set:
+				var external_block: Dictionary = rework_params.get(
+					"external", {})
+				external_block["national_layer"] = _national_layer_on
+				rework_params["external"] = external_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
@@ -911,6 +930,9 @@ func _make_world() -> Object:
 				"1" if bool(banks_cfg.get("deposits", false)) else "0",
 				"1" if bool(banks_cfg.get("resolution",
 					banks_cfg.get("deposits", false))) else "0"])
+			var ext_cfg: Dictionary = rework_params.get("external", {})
+			print("[c1] R3a camada nacional: national_layer=%s"
+				% ["1" if bool(ext_cfg.get("national_layer", false)) else "0"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -1094,6 +1116,9 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 		"phantom_exports": probe.get("phantom_exports", {}),
 		"phantom_qty": probe.get("phantom_qty", {}),
 		"services_exports": probe.get("services_exports", {}),
+		"national_value": probe.get("national_value", {}),
+		"national_qty": probe.get("national_qty", {}),
+		"national_balance": probe.get("national_balance", {}),
 		"foreign_cash": float(probe.get("foreign_cash", 0.0)),
 		"transport_cash": float(probe.get("transport_cash", 0.0)),
 		"money_total": float(probe.get("money_total", 0.0)),
@@ -1116,6 +1141,13 @@ func _print_r3_diag(report: Dictionary) -> void:
 	var n_imports := (report.get("imports", {}) as Dictionary).size()
 	print("[r3] fluxos: %d categorias; comercio: %d exportacoes, %d importacoes"
 		% [totals.size(), n_exports, n_imports])
+	var national_demand := float(totals.get("national_demand", 0.0))
+	var national_matched := float(totals.get("national_matched", 0.0))
+	if national_demand > 0.0:
+		print("[r3a] camada nacional: demanda=%.2f casado=%.2f cobertura=%.3f frete=%.2f"
+			% [national_demand, national_matched,
+			national_matched / national_demand,
+			float(totals.get("national_freight", 0.0))])
 
 
 func _r1_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
