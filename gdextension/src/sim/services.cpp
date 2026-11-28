@@ -46,9 +46,23 @@ void SimCore::phase_services() {
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
-			ws_.foreign_cash -= foreign_scratch[
+			const double exported = foreign_scratch[
 				city_index * kMaxServiceSectors
 				+ static_cast<std::size_t>(sector)];
+			// R3.0 (sonda): exportacao de servicos ao fantasma, por nacao e
+			// setor (id do catalogo; indice fora do catalogo usa "s<N>").
+			if (ws_.r3.enabled && exported != 0.0) {
+				std::string sector_id = "s" + std::to_string(sector);
+				if (sector >= 0
+						&& static_cast<std::size_t>(sector)
+							< ws_.service_sectors.size()) {
+					sector_id = ws_.service_sectors[
+						static_cast<std::size_t>(sector)].id;
+				}
+				ws_.r3.note_service_export(ws_.cities[city_index].nation,
+					sector_id, exported);
+			}
+			ws_.foreign_cash -= exported;
 		}
 	}
 

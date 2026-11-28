@@ -956,7 +956,23 @@ void SimCore::trade_food() {
 			seller->revenue_by_product[product] += cost;
 			seller->exported[product] += amount_tons;
 			seller->export_value[product] += cost;
-
+			// R3.0 (sonda): comercio internacional de comida (FOB, frete e
+			// tarifa do comprador) para o futuro BoP.
+			if (ws_.r3.enabled && abroad) {
+				const std::string& product_id =
+					ws_.product_names[static_cast<std::size_t>(product)];
+				ws_.r3.note_export_real(seller->nation, product_id, cost,
+					amount_tons);
+				ws_.r3.note_import_real(buyer.city->nation, product_id, cost,
+					amount_tons);
+				ws_.r3.note("goods_export_fob", seller->nation, cost);
+				ws_.r3.note("goods_import_fob", buyer.city->nation, cost);
+				ws_.r3.note("freight_cross_border", buyer.city->nation,
+					freight);
+				ws_.r3.note("tariff_cross_border", buyer.city->nation,
+					tariff_paid);
+			}
+ 
 			buyer.city->imported[product] += amount_tons;
 			buyer.city->import_value[product] += cost + freight;
 
@@ -1510,6 +1526,24 @@ void SimCore::trade_goods() {
 				seller.revenue_by_product[product] += goods_value;
 				seller.exported[product] += amount;
 				seller.export_value[product] += goods_value;
+				// R3.0 (sonda): comercio internacional de bens (FOB, frete e
+				// tarifa do comprador) para o futuro BoP.
+				if (ws_.r3.enabled && abroad) {
+					const std::string& product_id =
+						ws_.product_names[static_cast<std::size_t>(product)];
+					ws_.r3.note_export_real(seller.nation, product_id,
+						goods_value, amount);
+					ws_.r3.note_import_real(buyer_city.nation, product_id,
+						goods_value, amount);
+					ws_.r3.note("goods_export_fob", seller.nation,
+						goods_value);
+					ws_.r3.note("goods_import_fob", buyer_city.nation,
+						goods_value);
+					ws_.r3.note("freight_cross_border", buyer_city.nation,
+						freight);
+					ws_.r3.note("tariff_cross_border", buyer_city.nation,
+						tariff_paid);
+				}
 				buyer_city.imported[product] += amount;
 				buyer_city.import_value[product] += goods_value + freight;
 

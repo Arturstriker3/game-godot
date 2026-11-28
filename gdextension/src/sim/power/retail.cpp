@@ -218,6 +218,9 @@ void SimCore::phase_power_settle() {
 			// R1a: receita do gerador e do O&M entra pelo credito do setor de
 			// firmas (com o caixa unico, credita o pool; desligado, o caixa).
 			city.firm_receive(fuel_paid * local_share);
+			// R3.0 (sonda): combustivel importado do setor eletrico.
+			ws.r3.note("fuel_import", city.nation,
+				fuel_paid * (1.0 - local_share));
 			ws.foreign_cash += fuel_paid * (1.0 - local_share);
 			paid_total += fuel_paid;
 		}

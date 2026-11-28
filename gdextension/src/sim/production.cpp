@@ -542,6 +542,15 @@ void SimCore::phase_raw() {
 	// loop serial original).
 	for (std::size_t city_index = 0; city_index < n_cities; ++city_index) {
 		for (int product = 0; product < ws_.products; ++product) {
+			// R3.0 (sonda): exportacao de bens ao fantasma (sem comprador
+			// real). Valor e quantidade do mesmo slot do scratch.
+			if (ws_.r3.enabled) {
+				const std::size_t slot = city_index * n_products
+					+ static_cast<std::size_t>(product);
+				ws_.r3.note_export_phantom(ws_.cities[city_index].nation,
+					ws_.product_names[static_cast<std::size_t>(product)],
+					foreign_scratch[slot], consumed_today_scratch[slot]);
+			}
 			ws_.foreign_cash -= foreign_scratch[city_index * n_products
 				+ static_cast<std::size_t>(product)];
 			ws_.consumed_total[product] += consumed_total_scratch[city_index * n_products

@@ -776,6 +776,29 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.banks requer rework.regional_cash: flag banks tratada "
 			"como desligada");
 	}
+	// R3 (rework.external): bloco do setor externo. No R3.0 so `probe` tem
+	// efeito (sonda de leitura, sha-neutra); as demais sub-flags ficam
+	// RESERVADAS para as fases seguintes e nao mudam o mundo.
+	const Dictionary external_block = values.get("external", Dictionary());
+	ExternalRework external;
+	external.probe = bool(external_block.get("probe", false));
+	external.national_layer =
+		bool(external_block.get("national_layer", false));
+	external.freight_owner =
+		bool(external_block.get("freight_owner", false));
+	external.world_trade = bool(external_block.get("world_trade", false));
+	external.services_grant =
+		bool(external_block.get("services_grant", false));
+	external.bop = bool(external_block.get("bop", false));
+	if (external.national_layer || external.freight_owner
+			|| external.world_trade || external.services_grant
+			|| external.bop) {
+		UtilityFunctions::push_error(
+			"rework.external: national_layer/freight_owner/world_trade/"
+			"services_grant/bop reservadas no R3.0 (so `probe` e "
+			"implementado); nenhuma delas muda o mundo");
+	}
+	sim_core_.set_external_rework(external);
 	status_invalidate();
 }
 
@@ -858,6 +881,17 @@ Dictionary EconomySim::get_rework_params() const {
 		ws_.banks_rework.protected_food_months;
 	banks["liquidity"] = liquidity;
 	out["banks"] = banks;
+	// R3 (rework.external): flags do setor externo. `probe_effective` e o
+	// estado real da sonda (`--r3-diag` pode liga-la fora do JSON).
+	Dictionary external;
+	external["probe"] = ws_.external_rework.probe;
+	external["probe_effective"] = ws_.r3.enabled;
+	external["national_layer"] = ws_.external_rework.national_layer;
+	external["freight_owner"] = ws_.external_rework.freight_owner;
+	external["world_trade"] = ws_.external_rework.world_trade;
+	external["services_grant"] = ws_.external_rework.services_grant;
+	external["bop"] = ws_.external_rework.bop;
+	out["external"] = external;
 	return out;
 }
 

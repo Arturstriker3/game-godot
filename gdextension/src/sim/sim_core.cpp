@@ -135,6 +135,23 @@ void SimCore::set_r1_diag(bool enabled) {
 	}
 }
 
+void SimCore::set_r3_diag(bool enabled) {
+	// R3.0: instrumentacao de medicao do setor externo. Nao decide nada; com
+	// false nenhuma escrita acontece e o mundo e bit-identico ao de antes.
+	ws_.r3.enabled = enabled;
+	if (!enabled) {
+		ws_.r3.reset_all();
+	}
+}
+
+void SimCore::set_external_rework(const ExternalRework& flags) {
+	ws_.external_rework = flags;
+	ws_.r3.enabled = flags.probe;
+	if (!flags.probe) {
+		ws_.r3.reset_all();
+	}
+}
+
 void SimCore::apply_regional_cash_after_load(bool saved_flag,
 		bool has_saved_flag) {
 	const bool enabled = has_saved_flag ? saved_flag : ws_.regional_cash;
@@ -839,6 +856,9 @@ void SimCore::prologue() {
 
 void SimCore::phase_reset() {
 	// 2. Zera os fluxos do dia.
+	if (ws_.r3.enabled) {
+		ws_.r3.reset_day();
+	}
 	for (int index = 0; index < ws_.products; ++index) {
 		ws_.produced_today[index] = 0.0;
 		ws_.consumed_today[index] = 0.0;

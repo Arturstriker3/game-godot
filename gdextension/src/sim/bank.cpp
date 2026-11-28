@@ -932,6 +932,8 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 		// Capital estrangeiro: sai da posição do exterior (pode ser negativa
 		// por desenho; a C1 já publica `external` assim).
 		paid = amount;
+		// R3.0 (sonda): capital estrangeiro de banco (papel `foreign`).
+		ws.r3.note("bank_foreign_capital", nation, paid);
 		ws.foreign_cash -= paid;
 	}
 	Bank& bank = ensure(ws, nation, role);
@@ -1055,6 +1057,8 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 					credit_households(city->pop, payout);
 				}
 			} else {
+				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
+				ws.r3.note("bank_dividend_foreign", bank.nation, payout);
 				ws.foreign_cash += payout;
 				bank.remittance += payout;
 				bank.remittance_origin += origin_amount(ws, bank, payout);
@@ -1091,6 +1095,8 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			}
 			credit_households(city->pop, payout);
 		} else {
+			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
+			ws.r3.note("bank_dividend_foreign", bank.nation, payout);
 			ws.foreign_cash += payout;
 			bank.remittance += payout;
 			bank.remittance_origin += origin_amount(ws, bank, payout);

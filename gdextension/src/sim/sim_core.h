@@ -194,6 +194,12 @@ public:
 	// R1a (t163): liga o livro de medicao por cidade (`--r1-diag`). Com false
 	// nada e escrito e o mundo e bit-identico ao de antes da sonda.
 	void set_r1_diag(bool enabled);
+	// R3.0: liga a sonda do setor externo (`--r3-diag`). Com false nenhuma
+	// escrita acontece e o mundo e bit-identico ao de antes da sonda.
+	void set_r3_diag(bool enabled);
+	// R3 (rework.external): flags do bloco. No R3.0 so `probe` tem efeito; as
+	// demais ficam reservadas (nenhuma regra as le ainda).
+	void set_external_rework(const ExternalRework& flags);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.

@@ -623,6 +623,8 @@ double pay_dividends(WorldState& ws) {
 		// Exterior: a sobra exata fecha a soma (conservação bit-exata).
 		const double foreign = std::max(0.0, paid - credited);
 		if (foreign > 0.0 && ticker.holdings.foreign > 0.0) {
+			// R3.0 (sonda): carteira externa recebe dividendo/juros da bolsa.
+			ws.r3.note("stock_portfolio", ticker.nation, foreign);
 			ws.foreign_cash += foreign;
 			exchange.remittance += foreign;
 			const Bank* foreign_bank = bank::find(ws, ticker.nation,

@@ -208,6 +208,15 @@ public:
 	 * de corte do sub-teto externo. Zero quando a sonda está desligada.
 	 */
 	Dictionary get_r1_diag_status();
+	/**
+	 * R3.0: sonda do setor externo (`--r3-diag`). Ligada, acumula os fluxos
+	 * do fantasma por sitio (6 debitos + 5 creditos), o comercio internacional
+	 * por nacao/produto, servicos, frete/tarifa e os componentes do BoP. Com
+	 * `false` nenhuma escrita acontece e o mundo e bit-identico.
+	 */
+	void set_r3_diag(bool enabled);
+	/** Fluxos do dia + totais do run + comercio por nacao/produto. So leitura. */
+	Dictionary get_r3_diag_status();
 
 	/** Colunas por nação (179 posições), mesmos valores do `nations[]`. */
 	Dictionary get_nation_columns();

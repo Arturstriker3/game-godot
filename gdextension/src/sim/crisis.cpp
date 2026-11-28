@@ -1226,6 +1226,8 @@ bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 	}
 	// O caixa do exterior pode ficar negativo por design (é o espelho do
 	// comércio): a compra de liquidação entra inteira, sem truncar o lote.
+	// R3.0 (sonda): liquidacao de crise - o fantasma compra o lote inteiro.
+	ws.r3.note("crisis_liquidation", city->nation, value);
 	ws.foreign_cash -= value;
 	market.stock = std::max(0.0, market.stock - tons);
 	credit_owner(ws, *city, *building, value);

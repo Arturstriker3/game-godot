@@ -427,6 +427,108 @@ struct BankSeed {
 	std::map<std::string, BankSeedRow> nations;
 };
 
+// R3 (rework.external): flags do setor externo. O R3.0 entrega so `probe`
+// (sonda de leitura); as demais sub-flags ficam reservadas para R3a-R3e e nao
+// tem efeito no nucleo enquanto nao forem implementadas.
+struct ExternalRework {
+	bool probe = false;
+	bool national_layer = false;
+	bool freight_owner = false;
+	bool world_trade = false;
+	bool services_grant = false;
+	bool bop = false;
+};
+
+// R3.0 - sonda do setor externo. Acumula, por sitio do fantasma e por nacao,
+// os fluxos que hoje so existem como debito/credito em `foreign_cash`.
+// `enabled == false` nao escreve nada: o mundo fica bit-identico ao de antes
+// da sonda. Nada aqui entra no save: e medicao de runtime, zerada no load e
+// publicada por `get_r3_diag_status` (so leitura).
+struct R3Diag {
+	bool enabled = false;
+	// Fluxos do dia (zerados no `phase_reset`) e totais do run.
+	std::map<std::string, double> day_flow;
+	std::map<std::string, double> total_flow;
+	// Total por fluxo e nacao: chave "fluxo|nacao".
+	std::map<std::string, double> total_by_nation;
+	// Comercio internacional de bens liquidado no dia (FOB, valor de origem).
+	// Chave "nacao|produto".
+	std::map<std::string, double> export_value;
+	std::map<std::string, double> export_qty;
+	std::map<std::string, double> import_value;
+	std::map<std::string, double> import_qty;
+	// Exportacao ao fantasma (bens sem comprador real) e servicos.
+	std::map<std::string, double> phantom_value;
+	std::map<std::string, double> phantom_qty;
+	std::map<std::string, double> service_value;
+
+	static std::string key2(const std::string& a, const std::string& b) {
+		return a + "|" + b;
+	}
+	void reset_day() { day_flow.clear(); }
+	void reset_all() {
+		day_flow.clear();
+		total_flow.clear();
+		total_by_nation.clear();
+		export_value.clear();
+		export_qty.clear();
+		import_value.clear();
+		import_qty.clear();
+		phantom_value.clear();
+		phantom_qty.clear();
+		service_value.clear();
+	}
+	void note(const std::string& flow, const std::string& nation,
+			double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		day_flow[flow] += value;
+		total_flow[flow] += value;
+		if (!nation.empty()) {
+			total_by_nation[key2(flow, nation)] += value;
+		}
+	}
+	void note_export_real(const std::string& nation,
+			const std::string& product, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		export_value[key] += value;
+		export_qty[key] += qty;
+		note("goods_export_real", nation, value);
+	}
+	void note_import_real(const std::string& nation,
+			const std::string& product, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		import_value[key] += value;
+		import_qty[key] += qty;
+		note("goods_import_real", nation, value);
+	}
+	void note_export_phantom(const std::string& nation,
+			const std::string& product, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		phantom_value[key] += value;
+		phantom_qty[key] += qty;
+		note("goods_export_phantom", nation, value);
+	}
+	void note_service_export(const std::string& nation,
+			const std::string& sector, double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		service_value[key2(nation, sector)] += value;
+		note("services_export_phantom", nation, value);
+	}
+};
+
 struct WorldState {
 	int day = 0;
 	CadenceState cadence;
@@ -717,6 +819,10 @@ struct WorldState {
 	int depleted_mines = 0;
 	double transport_cash = 0.0;
 	double foreign_cash = 0.0;
+	// R3 (rework.external): flags do setor externo e a sonda do R3.0. Runtime
+	// apenas; nenhum dos dois entra no save.
+	ExternalRework external_rework;
+	R3Diag r3;
 	// Setor de construção: recebe o capital investido em expansão.
 	double construction_cash = 0.0;
 	double produced[kMaxProducts] = {};

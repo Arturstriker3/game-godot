@@ -136,6 +136,8 @@ double rescue_with_debt(WorldState& ws, const std::string& nation,
 	// posição do exterior e entra no banco (soma zero); o título é o claim do
 	// credor.
 	ws.external_bonds[nation] += amount;
+	// R3.0 (sonda): titulo externo da C6 resgatado com o fantasma pagando.
+	ws.r3.note("external_bond_rescue", nation, amount);
 	ws.foreign_cash -= amount;
 	return amount;
 }
@@ -1877,6 +1879,9 @@ void phase(WorldState& ws, double m0_total) {
 				requested * clamp01(pol.capital_flight_share));
 			if (remitted > kEps) {
 				bank.cash -= remitted;
+				// R3.0 (sonda): remessa/fuga de capital para a matriz
+				// estrangeira (credito no fantasma).
+				ws.r3.note("bank_remittance", bank.nation, remitted);
 				ws.foreign_cash += remitted;
 				bank.capital_flight += remitted;
 			}

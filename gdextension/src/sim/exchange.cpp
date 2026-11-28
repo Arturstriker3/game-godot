@@ -947,6 +947,8 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 	state.reserves = std::max(0.0, state.reserves - value_anchor);
 	// O exterior entrega o ouro e recebe moeda local emitida contra a reserva
 	// gasta: o passivo monetário e a posição do exterior andam juntos (C1).
+	// R3.0 (sonda): emissao local contra reserva gasta (gold_convert).
+	ws.r3.note("gold_convert", city.nation, local);
 	ws.foreign_cash += local;
 	ws.reserve_gold_tonnes[currency_code] = gold_ledger(ws, currency_code)
 		+ qty;

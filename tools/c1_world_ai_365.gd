@@ -175,6 +175,10 @@ var _banks_timeline: Array = []
 # credito leem, para decompor o efeito do caixa unico. So medicao
 # (--r1-diag / OGS_C1_R1_DIAG=1): nao altera o mundo.
 var _r1_diag := false
+# R3.0 (diagnostico): sonda do setor externo (`--r3-diag` / OGS_C1_R3_DIAG=1):
+# fluxos do fantasma por sitio, comercio por nacao/produto, frete/tarifa e
+# `transport_cash`. So leitura: com a flag desligada o mundo e bit-identico.
+var _r3_diag := false
 # R1a (t163): países do recorte da instrumentação por país/mês.
 const R1_FOCUS := ["VCT", "TTO", "JAM", "QAT", "SOM"]
 const R1_FLOW_NAMES := ["other", "wages", "imports_abroad",
@@ -322,6 +326,8 @@ func _init() -> void:
 		_firms_own_cash_set = true
 	if OS.get_environment("OGS_C1_R1_DIAG") != "":
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
+	if OS.get_environment("OGS_C1_R3_DIAG") != "":
+		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
 	# R2a (rework.banks): mesmas flags por ambiente, para o runner canonico.
 	if OS.get_environment("OGS_C1_BANKS") != "":
 		_banks_on = OS.get_environment("OGS_C1_BANKS") != "0"
@@ -375,6 +381,9 @@ func _init() -> void:
 			_firms_own_cash_set = true
 		elif arg.begins_with("--r1-diag"):
 			_r1_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r3-diag"):
+			_r3_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--banks-capital="):
 			_banks_capital_on = arg.split("=", true, 1)[1] != "0"
@@ -1050,6 +1059,65 @@ func _food_ratio(status: Dictionary) -> Dictionary:
 ## o crédito leem — comida, folha/atraso, caixa privado, M0/M1, empréstimos,
 ## gatilhos da crise. Só leitura (`get_status`/`get_balance_status`/
 ## `get_central_bank_status`/`get_bank_status`/`get_crisis_status`).
+## R3.0 (diagnostico): uma linha por dia com os fluxos do fantasma por sitio,
+## a posicao externa, `transport_cash` e os componentes do futuro BoP. So
+## leitura (`get_r3_diag_status`): nada move dinheiro e o sha nao muda.
+func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
+	var out := {"day": day}
+	if not sim.has_method("get_r3_diag_status"):
+		return out
+	var probe: Dictionary = sim.get_r3_diag_status()
+	out["enabled"] = bool(probe.get("enabled", false))
+	out["flows"] = probe.get("flows", {})
+	out["foreign_cash"] = float(probe.get("foreign_cash", 0.0))
+	out["transport_cash"] = float(probe.get("transport_cash", 0.0))
+	out["money_total"] = float(probe.get("money_total", 0.0))
+	out["emission_today"] = float(probe.get("emission_today", 0.0))
+	out["bank_money_today"] = float(probe.get("bank_money_today", 0.0))
+	return out
+
+
+## R3.0: fecha a sonda do run (totais por fluxo/nacao, comercio por
+## nacao/produto, servicos e os bolsos de `M`). So leitura.
+func _r3_diag_totals(sim: Object) -> Dictionary:
+	if not sim.has_method("get_r3_diag_status"):
+		return {}
+	var probe: Dictionary = sim.get_r3_diag_status()
+	var out := {
+		"enabled": bool(probe.get("enabled", false)),
+		"totals": probe.get("totals", {}),
+		"by_nation": probe.get("by_nation", {}),
+		"exports": probe.get("exports", {}),
+		"export_qty": probe.get("export_qty", {}),
+		"imports": probe.get("imports", {}),
+		"import_qty": probe.get("import_qty", {}),
+		"phantom_exports": probe.get("phantom_exports", {}),
+		"phantom_qty": probe.get("phantom_qty", {}),
+		"services_exports": probe.get("services_exports", {}),
+		"foreign_cash": float(probe.get("foreign_cash", 0.0)),
+		"transport_cash": float(probe.get("transport_cash", 0.0)),
+		"money_total": float(probe.get("money_total", 0.0)),
+		"emission_today": float(probe.get("emission_today", 0.0)),
+		"bank_money_today": float(probe.get("bank_money_today", 0.0)),
+		"external": probe.get("external", {}),
+	}
+	if sim.has_method("get_balance_status"):
+		out["balance"] = sim.get_balance_status()
+	return out
+
+
+## R3.0: resumo curto da sonda no console (o JSON tem a serie completa).
+func _print_r3_diag(report: Dictionary) -> void:
+	var totals: Dictionary = report.get("totals", {})
+	print("[r3] sonda externa: foreign_cash=%.2f transport_cash=%.2f "
+		% [float(report.get("foreign_cash", 0.0)),
+		float(report.get("transport_cash", 0.0))])
+	var n_exports := (report.get("exports", {}) as Dictionary).size()
+	var n_imports := (report.get("imports", {}) as Dictionary).size()
+	print("[r3] fluxos: %d categorias; comercio: %d exportacoes, %d importacoes"
+		% [totals.size(), n_exports, n_imports])
+
+
 func _r1_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 	var light: Dictionary = status.get("light", {})
 	var need: PackedFloat64Array = light.get("p_need", PackedFloat64Array())
@@ -2448,6 +2516,9 @@ func _run() -> void:
 	# R1a (t163): livro de medição por cidade (só com --r1-diag).
 	if sim.has_method("set_r1_diag"):
 		sim.set_r1_diag(_r1_diag)
+	# R3.0: sonda do setor externo (`--r3-diag`). So leitura.
+	if sim.has_method("set_r3_diag"):
+		sim.set_r3_diag(_r3_diag)
 	_cotton_index = _products.find("cotton")
 	if _profile and sim.has_method("set_profiling"):
 		sim.set_profiling(true)
@@ -2477,6 +2548,8 @@ func _run() -> void:
 	var power_timeline: Array = []
 	# R1a: série diária do diagnóstico (só com --r1-diag).
 	var r1_diag: Array = []
+	# R3.0: serie diaria da sonda do setor externo (so com --r3-diag).
+	var r3_diag: Array = []
 	# E2/E3/E5 (D-117) — diagnóstico por entidade e escala econômica.
 	var bankruptcies_detail: Array = []
 	var buildings_prev: Dictionary = {}
@@ -2551,6 +2624,8 @@ func _run() -> void:
 		if _r1_diag:
 			r1_diag.append(_r1_diag_row(sim, status, day_now))
 			_r1_collect_nations(sim, day_now)
+		if _r3_diag:
+			r3_diag.append(_r3_diag_row(sim, status, day_now))
 		if not _goods_diag_ids.is_empty():
 			_goods_diag_sample(day_now, status)
 		if _fuel_diag and day_now == 1:
@@ -2658,6 +2733,11 @@ func _run() -> void:
 		_print_oil_report(oil_final)
 	if _r1_diag:
 		_r1c_finish(sim)
+	# R3.0: fecha a sonda do setor externo (totais do run; so leitura).
+	var r3_final: Dictionary = {}
+	if _r3_diag:
+		r3_final = _r3_diag_totals(sim)
+		_print_r3_diag(r3_final)
 	var food := _food_gate(history)
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
@@ -2751,6 +2831,11 @@ func _run() -> void:
 			if _power_on else {},
 		"wall_s": (Time.get_ticks_msec() - wall_start) / 1000.0,
 	}
+	# R3.0 (diagnostico): serie diaria e totais da sonda externa. Sem a flag o
+	# JSON continua exatamente o de antes.
+	if _r3_diag:
+		out["r3_diag"] = r3_diag
+		out["r3_diag_final"] = r3_final
 	# G2 (perf): custo por fase do nucleo (us/dia); so instrumentacao.
 	if _profile:
 		out["profile"] = _profile_block(sim)

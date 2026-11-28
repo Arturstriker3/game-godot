@@ -221,6 +221,11 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_r1_diag);
 	ClassDB::bind_method(D_METHOD("get_r1_diag_status"),
 	                     &EconomySim::get_r1_diag_status);
+	// R3.0: sonda do setor externo (`--r3-diag`). So leitura.
+	ClassDB::bind_method(D_METHOD("set_r3_diag", "enabled"),
+	                     &EconomySim::set_r3_diag);
+	ClassDB::bind_method(D_METHOD("get_r3_diag_status"),
+	                     &EconomySim::get_r3_diag_status);
 	ClassDB::bind_method(D_METHOD("get_city_status", "city_id"),
 	                     &EconomySim::get_city_status);
 	// A4: consultas sob demanda (status leve + colunas + fichas + ranking).
@@ -2355,6 +2360,56 @@ Dictionary EconomySim::get_r1_diag_status() {
 	}
 	banks_block["nations"] = bank_nations;
 	out["banks"] = banks_block;
+	return out;
+}
+
+
+void EconomySim::set_r3_diag(bool enabled) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sim_core_.set_r3_diag(enabled);
+}
+
+
+Dictionary EconomySim::get_r3_diag_status() {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	auto to_dict = [](const std::map<std::string, double>& values) {
+		Dictionary out;
+		for (const auto& row : values) {
+			out[String(row.first.c_str())] = row.second;
+		}
+		return out;
+	};
+	Dictionary out;
+	out["day"] = ws_.day;
+	out["enabled"] = ws_.r3.enabled;
+	// Fluxos do dia (zerados no `phase_reset`) e totais desde a ativacao.
+	out["flows"] = to_dict(ws_.r3.day_flow);
+	out["totals"] = to_dict(ws_.r3.total_flow);
+	out["by_nation"] = to_dict(ws_.r3.total_by_nation);
+	// Comercio internacional e exportacao ao fantasma, por nacao/produto.
+	out["exports"] = to_dict(ws_.r3.export_value);
+	out["export_qty"] = to_dict(ws_.r3.export_qty);
+	out["imports"] = to_dict(ws_.r3.import_value);
+	out["import_qty"] = to_dict(ws_.r3.import_qty);
+	out["phantom_exports"] = to_dict(ws_.r3.phantom_value);
+	out["phantom_qty"] = to_dict(ws_.r3.phantom_qty);
+	out["services_exports"] = to_dict(ws_.r3.service_value);
+	// Componentes para o BoP: a posicao do fantasma e o vaso `transport_cash`
+	// (que morre no R3b), alem da emissao registrada do dia.
+	out["transport_cash"] = ws_.transport_cash;
+	out["foreign_cash"] = ws_.foreign_cash;
+	out["money_total"] = sim_core_.money_total();
+	out["emission_today"] = ws_.emission_today;
+	out["bank_money_today"] = ws_.bank_money_today;
+	Dictionary external;
+	external["probe"] = ws_.external_rework.probe;
+	external["probe_effective"] = ws_.r3.enabled;
+	external["national_layer"] = ws_.external_rework.national_layer;
+	external["freight_owner"] = ws_.external_rework.freight_owner;
+	external["world_trade"] = ws_.external_rework.world_trade;
+	external["services_grant"] = ws_.external_rework.services_grant;
+	external["bop"] = ws_.external_rework.bop;
+	out["external"] = external;
 	return out;
 }
 

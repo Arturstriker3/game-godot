@@ -733,6 +733,11 @@ void SimCore::phase_income() {
 
 	// Redução serial em ordem crescente de cidade (a ordem do loop serial).
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
+		// R3.0 (sonda): renda externa de subsistencia -> debito no fantasma.
+		if (ws_.r3.enabled) {
+			ws_.r3.note("subsistence_grant",
+				ws_.cities[city_index].nation, scratch.foreign[city_index]);
+		}
 		ws_.foreign_cash -= scratch.foreign[city_index];
 		for (int product = 0; product < ws_.products; ++product) {
 			ws_.consumed_total[product] += scratch.consumed_total[
