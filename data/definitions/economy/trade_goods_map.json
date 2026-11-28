@@ -7,6 +7,7 @@
     "note": "O codigo HS6 e factual e citavel; a atribuicao ao bem do jogo e curadoria declarada do projeto (nao e dado observado)."
   },
   "mapping_rule": "Cada HS6 recebe no maximo um bem do jogo. `factor` = fracao do fluxo HS6 atribuida ao bem (1.0 em 1:1). HS6 que mistura bens do jogo e `no_data` com `reason`; nunca se adivinha. `status` = mapped | no_data.",
+  "unmapped_policy": "Qualquer HS6 ausente deste arquivo e `no_data`; nao se infere por proximidade nem por nome parecido.",
   "sources": [
     "baci_hs22",
     "comtrade_hs22",
