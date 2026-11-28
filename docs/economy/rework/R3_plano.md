@@ -1,4 +1,4 @@
-# R3 — Setor Externo: plano de implementação (rev2)
+# R3 — Setor Externo: plano de implementação (rev3)
 
 > **Base do mundo:** `main` `e96d7442` (merge do R2: bancos no default).
 > **Worktree:** `G:/projetos/opengs-wt-r3`, branch `rework/r3-externo`,
@@ -10,8 +10,10 @@
 > dividendo, resolução).
 > **QA aplicado:** `G:/opengs_tmp/qa_r3plano.md` (t213, 28/11/2026): 3 críticos,
 > 5 graves (o veredito do QA diz "4", mas a tabela e o pedido listam também o
-> baseline encadeado), 2 moderados, 2 menores. Esta rev2 é **só documento** —
-> nenhuma linha de código de jogo, nenhum número de mundo muda nesta entrega.
+> baseline encadeado), 2 moderados, 2 menores; e o re-QA focado (t215,
+> `qa_r3plano.md` §rev2): C1/C3 **parciais** pela linha 7 (defesa) e C2 resolvido
+> com redação a ajustar. Esta rev3 é **só documento** — nenhuma linha de código
+> de jogo, nenhum número de mundo muda nesta entrega.
 > **Decisões do dono já fechadas (não rediscutidas):** o fantasma do setor
 > externo morre — comércio país↔país real; preço mundial **emergente** (não
 > tabela); balanço de pagamentos por país; `transport_cash` morre e o frete vai a
@@ -32,6 +34,15 @@
 | G4 | sem métricas de estabilidade | gates de churn do matching, `min_txns`/CIF sem tarifa/MA30 do preço mundial, ponte do `gross_ema`, amplitude anual do câmbio |
 | G5 | só R3.0 com sha | tabela de baselines **encadeada** por sub-fase (10/90/365), sem "R3b adiantado" |
 | M1/M2 | inventário incompleto | `transport_cash` em 4 sítios + save/status; fantasma com 6 sítios que pagam e 5 que recebem; 849 cidades (não 819); fontes com `edition`/`year` e mapa HS6→bem no R3.0 |
+
+### rev3 — o que o re-QA t215 fechou (só documento)
+
+| # | rev2 deixava | rev3 passa a dizer |
+| --- | --- | --- |
+| C1/C3 (linha 7) | BC vende reserva, `ΔR=+r`, `ΔX=0`, `ΔM=−r` e `M` "antes == depois" | linha 7 completa (§3.2 e §3.2.1): o **comprador é o residente** (`KA_priv=−r`, estoque novo `fx_private` fora de `M`); `ΔX=0` **explicado** (a reserva é crédito **sobre** o RoW; vendê-la a residente só troca o detentor e não muda a posição líquida externa); `Σ(CA+KA+ΔR)+ΔX=0` e o gate `ΔM == emission_today` fecham no papel **em dia de intervenção**; o R3e registra `fx_private` e a emissão do `gold_convert` (flag `rework.external.bop`) |
+| C2 (redação) | `Δprivate = +x − x = 0` podia ser lido como saque isolado | é o **par saque+pagamento**; o saque isolado é `+x`; `withdraw_group` (`deposit.cpp:147-167`) entra em `Σ claims` com `ΔGru = +x` |
+| G5 (baselines) | `<sha 10/90/365>` prometido em **toda** sub-fase e o texto restringindo depois | tabela com **10/90/365 em todo combo** (o encaixe bit a bit exige o mesmo horizonte dos dois lados); o texto aponta a tabela como fonte única e não restringe mais linha nenhuma |
+| M (9,6 bi) | "o R3.0 reconcilia" | origem/**edição** do 9,6 bi/ano é **entregável do R3.0**; `specs/REWORK_spec_mestre.md` não existe no worktree nem no repo principal → sem origem localizada, o 9,6 bi é `no_data` e **não** entra em gate |
 
 ---
 
@@ -185,7 +196,12 @@ que `FxState.reserves` incluía ouro — **não inclui**. A defesa cambial usa s
 financeira), e destrói/cria moeda local (`destroy_local_money`/`create_local_money`,
 `:100-210`) debitando/creditando o caixa privado pro rata. Isso é proto-BoP **sem
 contrapartida contábil**: não fecha, não separa renda de bens, e mistura
-exportação ao fantasma com exportação real na mesma soma.
+exportação ao fantasma com exportação real na mesma soma. O comprador da reserva
+**não é registrado**: não existe `fx_private` (ativo externo de residente) e
+`foreign_cash` **não se move** na defesa (`:641-651`), então a conta `KA` não tem
+a perna que fecha a identidade e o mundo soma `+r` no dia de intervenção. O
+§3.2.1 escreve a linha 7 correta; o R3e registra o comprador com `fx_private`
+(fora de `M`, flag `rework.external.bop`).
 
 ### 1.7 Números medidos (base `e96d7442`, 28/11/2026)
 
@@ -235,7 +251,12 @@ bootstrap/bancos — `G:/opengs_tmp/r3/probe_external.json`):
   (19,45 M × 365). Os dois números **não são reconciliáveis** com o dado
   disponível: 9,6 bi é estimativa do spec em outra base/período e **não** é
   baseline. O R3.0 publica a série por fonte e reconcilia (ou declara a
-  diferença) antes de qualquer gate.
+  diferença) antes de qualquer gate. **Entregável explícito do R3.0:** localizar
+  a **origem e a edição** do 9,6 bi (seção e versão do spec, ou a sonda que o
+  gerou) e gravá-la em `external_sources.json`/relatório do R3.0. O arquivo
+  `specs/REWORK_spec_mestre.md` **não existe** no worktree nem no repo principal
+  (re-QA t215): sem origem localizada, o 9,6 bi vira `no_data` declarado e
+  **não** entra em gate.
 - `transport_cash` = **0,00** nesse pipeline (sem região/armazém). A magnitude
   no mundo default **não está instrumentada hoje** — também entra no R3.0.
 
@@ -412,20 +433,22 @@ Contas por nação, por dia, em XGS (anel + MA30 no save):
 | Conta | Linhas | Fonte no núcleo |
 | --- | --- | --- |
 | Corrente | bens (FOB exp/imp), serviços, **frete** (recebido/pago), renda (dividendos/juros de banco, safra externa), transferências (renda de subsistência, provisória) | liquidação do dia + `bank::pay_dividends` + `credit_households` |
-| Capital/financeira | IDE de grupos (origem estrangeira), carteira, cross-border bancário (papel `foreign`, leilão do R2c), charter, títulos externos da C6 | `actions.cpp` (`foreign:`), `bank.cpp`, `bank_crisis.cpp` |
+| Capital/financeira | IDE de grupos (origem estrangeira), carteira, cross-border bancário (papel `foreign`, leilão do R2c), charter, títulos externos da C6, **`fx_private`** (divisa comprada do BC na intervenção — ativo de residente, fora de `M`) | `actions.cpp` (`foreign:`), `bank.cpp`, `bank_crisis.cpp`, `exchange.cpp:641-690` (registro no R3e) |
 | Reservas | Δ **reserva de âncora** (`FxState.reserves`) **e** Δ **ouro** (`reserve_gold_tonnes`); dois componentes, um total | `exchange::tick`, `gold_trade`, `gold_convert` |
 | **RESTO DO MUNDO** | conta espelho de tudo que toca `X = foreign_cash`: renda provisória, exportação ao fantasma, dividendos, capital, títulos, combustível importado, liquidação, ouro | os 6+5 sítios de §1.1 |
 
 **Convenção de sinais (declarada, para o gate não passar pelo motivo errado):**
 todos os saldos são "financiamento recebido" positivos. `CA_n` = corrente
-(créditos − débitos); `KA_n` = capital; `ΔR_n` = **financiamento** de reserva
-(positivo = reserva **vendida**, i.e., −acumulação); `ΔF_n` = demais
-financiamentos externos (positivo = entrada líquida). Então:
+(créditos − débitos); `KA_n` = capital, **incluindo ativos externos de
+residentes** (`fx_private`: divisa comprada do BC na intervenção, §3.2.1);
+`ΔR_n` = **financiamento** de reserva (positivo = reserva **vendida**, i.e.,
+−acumulação); `ΔF_n` = financiamento **mediado pelo fantasma** (positivo =
+entrada líquida). Então:
 
 ```
 por nação:   CA_n + KA_n + ΔR_n + ΔF_n = 0
 mundo:       Σ_n (CA_n + KA_n + ΔR_n) + ΔX = 0        (X = foreign_cash)
-espelho:     Σ_n ΔF_n = ΔX
+espelho:     Σ_n ΔF_n = ΔX                            (ΔF é só o que passa por X)
 ```
 
 A forma curta do rev1 (`CA_n + KA_n + ΔR_n = 0`) só vale com `ΔF_n = 0`; com a
@@ -433,6 +456,15 @@ renda provisória de 12,5 M/dia ela é **insatisfazível**. O grant é
 `transfers_received` (+G em `CA_n`) com `ΔF_n = −G` (a nação acumula ativo
 externo) e `ΔX = −G` (o RoW paga): `+G − G = 0` por nação e `Σ(CA+KA+ΔR) + ΔX =
 0` no mundo. O teto de `X` é §2.7.
+
+**Defesa cambial (correção do t215):** a reserva **não** é fluxo do fantasma — é
+crédito **sobre** o RoW, fora de `M`. Quando o BC vende `r` de reserva ao
+residente (depreciação), `ΔR_n = +r` e `KA_n = −r` (o residente adquiriu o
+ativo externo: `fx_private += r`); `ΔF_n = 0` e `ΔX = 0`. Por nação:
+`0 − r + r + 0 = 0`. Mundo: `(−r + r) + 0 = 0`. Na compra (apreciação):
+`ΔR_n = −r`, `KA_n = +r`. Lançar `foreign_cash ± r` contaria a mesma operação
+duas vezes (no estoque de reserva e no bolso `X`); a linha por dentro está no
+§3.2.1.
 
 **Moeda compartilhada** (EUR, XOF, XCD, dolarizados): as reservas são por
 **moeda**, não por país. A unidade observável é a **moeda**: publica-se
@@ -448,11 +480,16 @@ defesa usa só ele, `exchange.cpp:641-687`); `reserve_gold_tonnes` é o ouro
 físico no cofre (`gold_trade` compra/vende contra o `government_budget` e o
 mercado local; `gold_convert` rebaixa reserva em âncora e lança ouro, emitindo
 moeda local para `foreign_cash`). O BoP publica `Δreserves_anchor` e
-`Δgold_tonnes` separados e o total; a **reclassificação** de `gold_convert` é
-linha memo (não é CA), e a emissão local que ela gera aparece em `ΔX` e no
-`emission_today`. A defesa cambial **não financia o CA**: ela é conta
-financeira (vende reserva, destrói moeda local, `:641-651`); o CA continua
-sendo o fluxo real.
+`Δgold_tonnes` separados e o total; o **swap** reserva↔ouro de `gold_convert`
+é memo de reservas (ΔR líquido 0), e a emissão local que ele gera é
+**transferência paga** (`−local` no CA, `+local` em `ΔX`/`ΔF`) — **hoje o
+código não registra essa emissão** (`:950` credita `foreign_cash` sem
+`emission_today`, drift de `local` contra o invariante de
+`sim_core.cpp:1503`); o R3e corrige (§3.2.1/7c). A defesa cambial **não financia
+o CA**: é conta financeira — vende reserva (`ΔR`), o residente compra a divisa
+(`KA`, `fx_private`) e o BC destrói a moeda local que recebe (`:641-651`);
+`foreign_cash` **não** se move. O CA continua sendo o fluxo real, e §3.2.1
+fecha as duas identidades em dia de intervenção.
 
 **Câmbio:** `exchange.cpp:582-603` passa a ler `CA_c` da moeda (mesma EMA,
 mesmos parâmetros) em vez de somar `export_value/import_value` das cidades —
@@ -567,15 +604,18 @@ M = Fam + Fir + Tes + Gru + Ban + Seg + Obr + Ene + Tra + X
 **limites** do mês sob R1b (`sim_core.cpp:552-571`, `city_gov.cpp:631-637`);
 somá-los inflaria `M` em ~31%. Depósitos (`D_l`, `D_f`) são **passivos** do
 banco e claims do depositante (`balance.cpp:95-129`); reservas/ouro são **ativos
-externos** (`FxState.reserves`, `reserve_gold_tonnes`); estoque, capital fixo e
-imóveis não são dinheiro. Nenhum deles entra em `M`.
+externos** (`FxState.reserves`, `reserve_gold_tonnes`); `fx_private` (divisa
+comprada do BC no dia da intervenção, §3.2.1) também é **ativo externo de
+residente** e fica fora de `M` como a reserva — a moeda local que o pagou foi
+destruída (linha 7); estoque, capital fixo e imóveis não são dinheiro. Nenhum
+deles entra em `M`.
 
 **Saque com claim (R2b1, `deposit.cpp:105-145`):** quando o comprador paga com
 claim, o saque move `bank.cash → private_cash` e reduz `claim` e `D_f` no mesmo
 ato: `claim −= x; D_f −= x; bank.cash −= x; private_cash += x`. O pool do
 comprador **não cai** no saque (ele sobe x e cai x no pagamento); o vendedor
-sobe V; `bank.cash` cai x. Por isso o gate **não é `ΣS`**: é `ΔM = 0` com a
-identidade de claim do R2b1 (§3.3, gate 3).
+sobe V; `bank.cash` cai x. Por isso o gate **não é `ΣS`**: o evento é M-neutro
+(`ΔM = 0`) com a identidade de claim do R2b1 (§3.3, gate 3).
 
 ### 3.2 As 9 linhas do ciclo (exportação A→B; `V` FOB, `F` frete, `t` tarifa)
 
@@ -587,35 +627,131 @@ identidade de claim do R2b1 (§3.3, gate 3).
 | 4 | Frete: B paga ao dono (provisório: Tesouro; R8: serviço do dono) | 0 | 0 / **−F** | **+F** | 0 | 0 | **0** | `Σ frete_pago == Σ frete_recebido`; custo da frota no **mesmo** bolso; no R8, `A +F` (serviço) no lugar de `ΔTes` |
 | 5 | Tarifa (só com política): B → Tesouro via `treasury::collect` | 0 | 0 / **−t** | **+t** | 0 | 0 | **0** | **não** é `government_budget`; `Σ tarifa == ΔTes` |
 | 6 | Fechamento do BoP | — | — | — | — | — | 0 | `CA_n+KA_n+ΔR_n+ΔF_n = 0`; `Σ(CA+KA+ΔR)+ΔX = 0` |
-| 7 | Defesa cambial: BC vende reserva e destrói moeda local | 0 | **−r** (pro rata) | 0 | 0 | 0 | **−r** | em XGS; `ΔR = +r` (financiamento), `Δreserves = −r`; `emission_today` registra |
+| 7 | **Defesa cambial (BC)** — 7a: o BC **vende** `r` de reserva (`FxState.reserves`, âncora) e os importadores da moeda pagam `L = r·target` local, que o BC recolhe e **destrói** (`destroy_local_money`, só lado firma); 7b: o BC **compra** `r` de reserva e **emite** `L` aos exportadores (`create_local_money`) | 0 | **7a −L / 7b +L** (pro rata por `firm_liquidity` = `firm_sub`+claim, todas as cidades da moeda; nunca `service`) | 0 | **7a −x** na parcela paga com claim (o par do gate 3); 7b 0 | **0** (o comprador/vendedor é residente; o fantasma não é parte) | **7a −L / 7b +L** (nominal = unidade de `money_total`; `emission_today` = −L/+L) | `ΔR = −Δreserves` em âncora: 7a **+r**, 7b **−r**; `KA_priv = −ΔR` com `fx_private ±r` (§3.2.1); `0 + KA + ΔR + 0 = 0` |
 | 8 | Renda de subsistência: RoW → **famílias** de B | **+G** (em B) | 0 / 0 | 0 | 0 | **−G** | **0** | **`pop.savings`**, não `private_cash`; `transfers_received` no CA; `ΔF = −G` |
 | 9 | Dividendo de banco estrangeiro: banco → RoW | 0 | 0 / 0 | 0 | −D | +D | **0** | renda primária paga no CA; `ΔX = +D` |
 
 A linha 8 do rev1 caía em `ΔS_A` (caixa privado) — **errado**: ela cai em
 `pop.savings` (famílias, `consumption.cpp:105-109`/`:736`) e o débito é em `X`.
-A linha 7 move `local` do **caixa privado** para fora de `M` (destruição), e a
-reserva em âncora é memo (fora de `M`).
+A linha 7 move `L` do **caixa privado** para fora de `M` (destruição) e a
+reserva em âncora é estoque (fora de `M`), mas o **comprador** da reserva é um
+residente e vai em `KA` (§3.2.1) — é o que fecha a identidade, e o `ΔX = 0`
+agora está explicado, não assumido.
+
+#### 3.2.1 Linha 7 por dentro: o estoque, o comprador e as duas identidades
+
+**O estoque usado é só um.** A defesa de banda desgasta `FxState.reserves[c]`
+(saldo em **âncora**): depreciação em `exchange.cpp:635-674`, apreciação em
+`:675-693`. O ouro (`reserve_gold_tonnes[c]`) **não** é usado pela defesa; ele só
+se move em `gold_trade` (compra/venda **doméstica** contra o `government_budget`
+e uma firma local, `:842-889`, M-neutro e fora do BoP) e em `gold_convert`
+(`:891-966`, 7c abaixo).
+
+**7a — depreciação (a taxa sombreada fura a banda por cima).**
+
+- O BC **vende** `r` de reserva (âncora). O comprador é o **setor privado
+  residente da moeda** (os importadores que precisam da divisa) — é o que o
+  código já modela: `destroy_local_money` (`:100-154`) cobra `L = r · target` de
+  `firm_liquidity()` das cidades da moeda, pro rata (`firm_sub` + claim; **nunca**
+  `service_sub` e **nunca** `pop.savings`). Se o `firm_pay` saca claim, entra o
+  par do gate 3 (`claim −= x; D_f −= x; bank.cash −= x`) sem mexer em `M` além
+  do que já é destruído.
+- A moeda local que pagou a divisa é **recolhida e destruída** (esterilização):
+  `ΔM = −L` (nominal) e `emission_today = −L`.
+- O residente fica com `r` de **ativo externo privado** — `fx_private` (novo,
+  **fora de `M`**; hoje o código não registra esse ativo e é a mudança do R3e).
+- BoP: `CA_n = 0`; `KA_n = −r` (saída de capital: residente adquiriu ativo
+  externo); `ΔR_n = +r` (reserva vendida = financiamento recebido);
+  `ΔF_n = 0`. **Por nação:** `0 − r + r + 0 = 0`. **Mundo:**
+  `Σ(CA+KA+ΔR) + ΔX = (−r + r) + 0 = 0`.
+- `ΔX = 0` porque **o fantasma não é parte**: a reserva é um crédito do país
+  **sobre** o RoW; vendê-la a um residente só troca o detentor (oficial →
+  privado) e a posição líquida externa do país **não muda**. Lançar
+  `foreign_cash +=/−= r` contaria a mesma operação duas vezes (estoque de
+  reserva **e** bolso `X`) e quebraria `M` por `r`.
+
+**7b — apreciação (a taxa sombreada fura a banda por baixo).** Simétrica: o BC
+**compra** `r` de reserva do residente que vende divisa; `ΔR_n = −r`,
+`KA_n = +r` (`fx_private −= r`), `ΔM = +L = emission_today` (moeda criada
+creditada aos exportadores, `create_local_money`, `:156-198`), `ΔX = 0`.
+
+**Unidades (declarado, para o gate não passar pelo motivo errado).** `M` é
+**nominal** (soma de `money_total`); `r` é **âncora**. `L = r · target`, onde
+`target` é a taxa-alvo do dia (`exchange.cpp:610-645`). O gate de `M` roda em
+nominal (`ΔM = ∓L`); o BoP roda em âncora (`ΔR = ±r`); a taxa de conversão é a
+do próprio dia e é publicada. Com `target = 1`, `L = r` e as duas leituras
+coincidem; com `target ≠ 1`, **nunca** se converte um lado pela taxa do outro.
+
+**7c — `gold_convert` (não é defesa; só padrão-ouro/Bretton Woods).** O país
+compra ouro do RoW: `reserve_gold_tonnes += qty` ao preço de conversão do dia e
+`state.reserves -= value_anchor` (`:947`); em troca, emite `local` para
+`foreign_cash` (`:950`). São **duas** coisas, com tratamentos diferentes:
+
+- o **swap** reserva-âncora ↔ ouro é memo de reservas (`ΔR_anchor = +value`,
+  `ΔR_gold = −value`, mesmo preço → **ΔR líquido = 0**); não é CA;
+- a emissão `local` que vai para `X` **não tem contrapartida de bens**: é uma
+  **transferência paga** pela nação (`CA_n` transferências = `−local`),
+  financiada pelo RoW segurando moeda doméstica (`ΔF_n = +local`), com
+  `ΔX = +local` e `ΔM = +local`. Por nação: `−local + local = 0`; mundo:
+  `−local + ΔX = 0`; espelho: `ΔF = ΔX`. As duas pernas de reserva são
+  publicadas separadas.
+
+**Hoje o código não registra `local` em `emission_today`** (`:950` credita
+`foreign_cash` sem `ws.emission_today +=`), e o invariante que já existe
+(`sim_core.cpp:1503`: `M_depois = M_antes + emission_today + bank_money_today`)
+acusa drift de `local`: o R3e registra a emissão na linha de transferência e
+publica as duas pernas. (A leitura alternativa — "a reserva é a garantia, não o
+pagamento" — exigiria o código **parar** uma das duas saídas; fica como decisão
+do dono no R3e, com flag, e até lá a linha de transferência fecha a identidade
+sem mudar o comportamento.)
+
+**Mudança de comportamento do R3e (flag `rework.external.bop`):**
+(i) novo estoque `fx_private[c]` (ativo externo de residentes, **fora de `M`**),
+somando `+r` em 7a e `−r` em 7b, com save aditivo (v45; com a flag off a chave
+não é gravada e o mundo fica byte-idêntico) e publicação no status/BoP;
+(ii) `gold_convert` entra em `emission_today` (a emissão é real e já está em
+`X`/`M`) e é publicada como transferência paga (`CA −local`, `ΔF/ΔX +local`),
+com o swap de reserva como memo; (iii) a conversão de `gold_convert`
+(`:939`, usa `parity`) e a da defesa (`:644`, usa `target = anchor/parity`)
+passam pelo **mesmo helper** "local por âncora" com teste de unidade e de
+sinal — hoje as duas expressões não são a mesma conta, e em âncora cruzada elas
+se invertem. Sem a flag, nada muda no jogo e a identidade **não** fecha em dia
+de defesa/ouro — o relatório publica `bop_unclosed: true` com o valor, em vez
+de maquiar.
 
 ### 3.3 Gates bloqueantes (todos por dia, no harness)
 
-1. **`M` antes == depois** em toda sub-fase (`money_total` termo a termo) e
-   **`Σ Δbolso = 0`** na enumeração de §3.1; `financial_sum == 0` com os
-   agregados novos declarados (frota/BoP não são dinheiro).
+1. **`ΔM == emission_today`** (nominal), em toda sub-fase **e em dia de
+   intervenção** — a mesma identidade que o núcleo já verifica em
+   `sim_core.cpp:1503` (`M_depois = M_antes + emission_today + bank_money_today`).
+   **Não** se exige `M_antes == M_depois`: a linha 7 e o `gold_convert` criam/
+   destroem moeda **de propósito**, e o gate é que o Δ seja **exatamente** o
+   registrado. Fecha-se também **`Σ Δbolso` por evento** contra as pernas fora
+   de `M` declaradas (reserva, ouro, `fx_private`, títulos) e `financial_sum ==
+   0` com os agregados novos declarados (frota/BoP não são dinheiro).
 2. **Frete:** `Σ frete_pago == Σ frete_recebido`; `Σ frete == Δ do bolso do
    dono` (Tesouro ou serviço privado); `custo_da_frota` no **mesmo** bolso da
    receita (`|deficit| ≤ limite declarado`).
 3. **Claim/conservação (substitui o `ΣS` do rev1):** para cada saque,
-   `Δclaim = ΔD_f = Δbank.cash = −x` e `Δprivate_cash = +x − x = 0`;
-   `Σ deposit_claims == Σ D_f` ao centavo; a identidade do ledger
+   `Δclaim = ΔD_f = Δbank.cash = −x` e, no **par saque+pagamento**,
+   `Δprivate_cash = +x − x = 0` (o saque **isolado** é `+x`); o saque de grupo
+   (`withdraw_group`, `deposit.cpp:147-167`) segue a mesma identidade com
+   `ΔGru = +x` e `Σ claims` inclui `group.bank_deposit`; `Σ deposit_claims ==
+   Σ D_f` ao centavo; a identidade do ledger
    `famílias + firmas + governo + exterior + banking + deposit_claims −
    gov_debt − M0_net = 0` (R2 §2.5) vale; **nada** de `ΣS` isolado.
 4. **BoP:** por nação `CA_n + KA_n + ΔR_n + ΔF_n = 0`; no mundo
    `Σ_n (CA_n + KA_n + ΔR_n) + ΔX = 0`; `Σ_n CA_n == Σ_c CA_c`; para moeda
-   compartilhada, `Σ_n settlement_n = 0` e a regra de rateio publicada.
+   compartilhada, `Σ_n settlement_n = 0` e a regra de rateio publicada. **Em
+   dia de intervenção o gate roda também:** `KA_priv = −ΔR_defence` (a perna de
+   `fx_private`, §3.2.1) e `ΔX = 0`; `ΔF` é só o financiamento mediado pelo
+   fantasma, então `Σ ΔF = ΔX` continua valendo.
 5. **Reservas:** `ΔR` (financiamento) do BoP == **−**Δ de `FxState.reserves`
    do `exchange::tick` **mais** o Δ do ledger de ouro com o mesmo sinal de
-   financiamento (dois componentes, um total); a reclassificação de
-   `gold_convert` é memo; a defesa usa só `state.reserves`.
+   financiamento (dois componentes, um total); o swap de `gold_convert` é memo
+   de reservas (ΔR líquido 0) **e** a emissão que ele gera entra em
+   `emission_today` como transferência paga (`CA −local`, `ΔF/ΔX +local`); a
+   defesa usa só `state.reserves` e `|Δfx_private| == |Δreserves_defence|`.
 6. **Tarifa:** `Σ tarifa == ΔTes` do dia (nada em `government_budget` sem
    reconcile); o dreno da frota (`custo − frete`) ≤ limite declarado.
 7. **Migração do `transport_cash`:** `ΔM == 0` no dia da migração; o saldo sai
@@ -638,33 +774,45 @@ Baselines **encadeados**: o OFF de cada sub-fase é o ON da anterior, bit a bit
 dependência; **não há "R3b adiantado"** (adiantar quebraria o encadeamento: o
 OFF de R3c deixaria de ser R3b-ON).
 
-| Combo | `probe` | `national_layer` | `freight_owner` | `world_trade` | `services_grant` | `bop` | Referência |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| R3-OFF (pré-R3) | false | false | false | false | false | false | `362e6135…` (10 d), `711c1ff8…` (365 d) |
-| R3.0-ON | true | false | false | false | false | false | `R3.0-<sha 10/90/365>` |
-| R3a-ON | true | true | false | false | false | false | `R3a-<sha 10/90/365>` |
-| R3b-ON | true | true | true | false | false | false | `R3b-<sha 10/90/365>` |
-| R3c-ON | true | true | true | true | false | false | `R3c-<sha 10/90/365>` |
-| R3d-ON | true | true | true | true | true | false | `R3d-<sha 10/90/365>` |
-| R3e-ON | true | true | true | true | true | true | `R3e-<sha 10/90/365>` |
-| R3f (default) | true | true | true | true | true | true | `R3f-<sha 10/90/365>` |
+| Combo | `probe` | `national_layer` | `freight_owner` | `world_trade` | `services_grant` | `bop` | 10 d | 90 d | 365 d |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| R3-OFF (pré-R3) | false | false | false | false | false | false | `362e6135…` | `R3-OFF-90d` | `711c1ff8…` |
+| R3.0-ON | true | false | false | false | false | false | `R3.0-10d` | `R3.0-90d` | `R3.0-365d` |
+| R3a-ON | true | true | false | false | false | false | `R3a-10d` | `R3a-90d` | `R3a-365d` |
+| R3b-ON | true | true | true | false | false | false | `R3b-10d` | `R3b-90d` | `R3b-365d` |
+| R3c-ON | true | true | true | true | false | false | `R3c-10d` | `R3c-90d` | `R3c-365d` |
+| R3d-ON | true | true | true | true | true | false | `R3d-10d` | `R3d-90d` | `R3d-365d` + `R3d-365d-sunset` |
+| R3e-ON | true | true | true | true | true | true | `R3e-10d` | `R3e-90d` | `R3e-365d` |
+| R3f (default) | true | true | true | true | true | true | `R3f-10d` | `R3f-90d` | `R3f-365d` |
 
-- Cada `<sha>` é medido no fecho da sub-fase e gravado no `GAME_STATE.md`; o
-  plano **não inventa SHA**. `362e6135…`/`711c1ff8…` valem só para o combo
-  tudo-OFF (são os baselines do R2).
-- Durações: **10 d** em toda sub-fase; **90 d** em R3a/R3c/R3d/R3e; **365 d** em
-  R3a/R3c/R3e/R3f e no R3d **com e sem** `grant_sunset`.
+- **A tabela é a fonte única dos horizontes: 10/90/365 em todo combo** (o texto
+  não restringe mais nenhuma linha; `R3d-365d-sunset` é a única rodada extra).
+  O encaixe bit a bit exige o **mesmo horizonte** dos dois lados, então um
+  horizonte ausente numa sub-fase quebraria a prova — foi por isso que a rev3
+  uniformizou (o rev2 prometia 10/90/365 na tabela e restringia no texto).
+  Cada `<sha>` é medido no fecho e gravado no `GAME_STATE.md`; o plano **não
+  inventa SHA**. `362e6135…`/`711c1ff8…` são os pins do R2
+  (`R2.md:14,499-500`) e valem só para o combo tudo-OFF; `R3-OFF-90d` é pin
+  **novo**, medido no fecho do R3.0.
+- **Por que os três horizontes:** 10 d prova a neutralidade e o encaixe
+  `OFF = ON da anterior` em todo passo; 90 d cobre a janela de estabilidade
+  (matching/churn, `world_price` MA30, claim/D_f, dreno da frota) e o ciclo
+  mensal do orçamento; 365 d cobre acumulação, comida por nação, falências e
+  amplitude do câmbio. R3d roda o 365 d **com e sem** `grant_sunset`.
+- **Custo declarado:** 9 rodadas de 365 d (8 combos + o `-sunset`) a ≈725 s
+  (debug) ≈ 1,8 h de CPU, mais 8 de 90 d (≈180 s, ≈24 min) e 8 de 10 d (≈20 s)
+  — dentro do ritmo de 4–6 semanas do §7.
 - `probe` é só leitura; a neutralidade é provada com sha **com e sem** sonda.
 
 | Sub-fase | O que muda | Gate principal |
 | --- | --- | --- |
-| **R3.0** instrumentação | sonda por fonte do fantasma (6+5 sítios), decomposição de `M` por bolso, `transport_cash`, frete pago/recebido, unit values export/import, capacidade de frota, **mapa HS6→bem** e `external_sources.json`; neutralidade provada | OFF = `362e6135…`/`711c1ff8…` bit a bit; sonda fecha `M` e reconcilia 9,6 vs 7,1 bi |
-| **R3a** camada nacional | apuração por país; doméstico antes de exportar; `national_balance`; exportação ao fantasma **depois** do clearing interno | 0 violações; comida ≥ baseline; 365 d |
-| **R3b** frete ao dono + `transport_cash` morre | frete → Tesouro (provisório) ou serviço do dono (R8), custo no mesmo bolso; créditos redirecionados; bucket migrado e removido de `M`/balanço | gates §3.2/3.7; 365 d |
-| **R3c** comércio mundial de bens | matching país↔país com bônus de permanência; fantasma **sem** demanda de bens; `world_price`/`ma30`/`p10/p90`/`cobertura`; teto 512/dia → capacidade real | estabilidade §2.9; comida/falências vs R3b; 90/365 d |
-| **R3d** serviços e renda externa | exportação de serviços com comprador real; renda de subsistência com os dois tetos (§2.7) e `grant_sunset=false` | 365 d com e sem `grant_sunset` |
-| **R3e** BoP + câmbio | BoP por país/moeda fechando contra `X`; EMA lê `CA_c`; ponte do `gross_ema` | identidade §3.3.4–3.3.5; 90/365 d; desvalorizações/defesas vs R3d |
-| **R3f** fechamento | todas `true`; default do jogo; baselines novos 10/90/365; `-Tier pr` e `-Tier nightly` | R2 §10 como modelo |
+| **R3.0** instrumentação | sonda por fonte do fantasma (6+5 sítios), decomposição de `M` por bolso, `transport_cash`, frete pago/recebido, unit values export/import, capacidade de frota, **mapa HS6→bem**, `external_sources.json` e a **origem/edição do 9,6 bi/ano** (spec ausente → `no_data` declarado); neutralidade provada | OFF = `362e6135…`/`711c1ff8…` bit a bit; sonda fecha `M` e reconcilia 9,6 vs 7,1 bi (ou declara a diferença) |
+| **R3a** camada nacional | apuração por país; doméstico antes de exportar; `national_balance`; exportação ao fantasma **depois** do clearing interno | 0 violações; comida ≥ baseline; 10/90/365 d |
+| **R3b** frete ao dono + `transport_cash` morre | frete → Tesouro (provisório) ou serviço do dono (R8), custo no mesmo bolso; créditos redirecionados; bucket migrado e removido de `M`/balanço | gates §3.2/3.7; 10/90/365 d |
+| **R3c** comércio mundial de bens | matching país↔país com bônus de permanência; fantasma **sem** demanda de bens; `world_price`/`ma30`/`p10/p90`/`cobertura`; teto 512/dia → capacidade real | estabilidade §2.9; comida/falências vs R3b; 10/90/365 d |
+| **R3d** serviços e renda externa | exportação de serviços com comprador real; renda de subsistência com os dois tetos (§2.7) e `grant_sunset=false` | 10/90 d; 365 d com e sem `grant_sunset` |
+| **R3e** BoP + câmbio | BoP por país/moeda fechando contra `X`; EMA lê `CA_c`; ponte do `gross_ema`; **`fx_private`** e a emissão do `gold_convert` (§3.2.1) | identidade §3.3.4–3.3.5 em dia de defesa; 10/90/365 d; desvalorizações/defesas vs R3d |
+| **R3f** fechamento | todas `true`; default do jogo; baselines novos 10/90/365 d; `-Tier pr` e `-Tier nightly` | R2 §10 como modelo |
 
 ---
 
@@ -720,12 +868,13 @@ também `data/definitions/economy/hs6_to_good.json` (HS6 → bem do jogo, com
 | R3b | 0,5 | 2 (custo no mesmo lado) | 0,5 | **3,0** |
 | R3c | 1,5 | 4,5 (estabilidade) | 1,5 | **7,5** |
 | R3d | 0,5 | 2 | 1 | **3,5** |
-| R3e | 1 | 3 (RoW/settlement) | 1 | **5,0** |
+| R3e | 1 | 3,5 (`fx_private`, emissão do ouro, RoW/settlement) | 1 | **5,5** |
 | R3f | 0,5 | 0,5 | 1,5 | **2,5** |
-| **Total** | | | | **≈ 27,5** |
+| **Total** | | | | **≈ 28,0** |
 
 Ritmo esperado: 4–6 semanas com QA independente (tier `pr` por sub-fase,
-`nightly` no fechamento), respeitando os 365 d (≈ 725 s por rodada no debug).
+`nightly` no fechamento), respeitando os 365 d (≈ 725 s por rodada no debug) e a
+varredura 10/90/365 de §4 (9 rodadas de 365 d ≈ 1,8 h de CPU).
 
 ---
 
@@ -768,4 +917,5 @@ invariantes, contrato contábil, baselines) · `gdextension/src/sim/deposit.cpp`
 · `docs/economy/price_formation.md` (D-092) · `docs/economy/port_design.md` ·
 `docs/economy/C2c_real_fx.md` (câmbio/EMA) · `docs/economy/F_transport.md`
 (frota/frete) · `docs/data/state_infrastructure.md` (convenção de
-`edition`/`retrieved` das fontes) · `G:/opengs_tmp/qa_r3plano.md` (QA t213).
+`edition`/`retrieved` das fontes) · `G:/opengs_tmp/qa_r3plano.md` (QA t213 e
+re-QA focado t215, §rev2 — linha 7, gate `ΔM`, baselines, 9,6 bi).
