@@ -972,7 +972,7 @@ void SimCore::trade_food() {
 				ws_.r3.note("tariff_cross_border", buyer.city->nation,
 					tariff_paid);
 			}
- 
+
 			buyer.city->imported[product] += amount_tons;
 			buyer.city->import_value[product] += cost + freight;
 
