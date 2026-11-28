@@ -776,7 +776,7 @@ OFF de R3c deixaria de ser R3b-ON).
 
 | Combo | `probe` | `national_layer` | `freight_owner` | `world_trade` | `services_grant` | `bop` | 10 d | 90 d | 365 d |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R3-OFF (pré-R3) | false | false | false | false | false | false | `362e6135…` | `R3-OFF-90d` | `711c1ff8…` |
+| R3-OFF (pré-R3) | false | false | false | false | false | false | `362e6135…` | `3d0d148d…` | `711c1ff8…` |
 | R3.0-ON | true | false | false | false | false | false | `R3.0-10d` | `R3.0-90d` | `R3.0-365d` |
 | R3a-ON | true | true | false | false | false | false | `R3a-10d` | `R3a-90d` | `R3a-365d` |
 | R3b-ON | true | true | true | false | false | false | `R3b-10d` | `R3b-90d` | `R3b-365d` |
@@ -792,8 +792,9 @@ OFF de R3c deixaria de ser R3b-ON).
   uniformizou (o rev2 prometia 10/90/365 na tabela e restringia no texto).
   Cada `<sha>` é medido no fecho e gravado no `GAME_STATE.md`; o plano **não
   inventa SHA**. `362e6135…`/`711c1ff8…` são os pins do R2
-  (`R2.md:14,499-500`) e valem só para o combo tudo-OFF; `R3-OFF-90d` é pin
-  **novo**, medido no fecho do R3.0.
+  (`R2.md:14,499-500`) e valem só para o combo tudo-OFF; `3d0d148d…` é o pin
+  **novo** de 90 d, medido no fecho do R3.0 (`R3.md` §4) e igual ao 90 d do
+  R2c — o default pós-R2 não mudou.
 - **Por que os três horizontes:** 10 d prova a neutralidade e o encaixe
   `OFF = ON da anterior` em todo passo; 90 d cobre a janela de estabilidade
   (matching/churn, `world_price` MA30, claim/D_f, dreno da frota) e o ciclo
@@ -806,7 +807,7 @@ OFF de R3c deixaria de ser R3b-ON).
 
 | Sub-fase | O que muda | Gate principal |
 | --- | --- | --- |
-| **R3.0** instrumentação | sonda por fonte do fantasma (6+5 sítios), decomposição de `M` por bolso, `transport_cash`, frete pago/recebido, unit values export/import, capacidade de frota, **mapa HS6→bem**, `external_sources.json` e a **origem/edição do 9,6 bi/ano** (spec ausente → `no_data` declarado); neutralidade provada | OFF = `362e6135…`/`711c1ff8…` bit a bit; sonda fecha `M` e reconcilia 9,6 vs 7,1 bi (ou declara a diferença) |
+| **R3.0** instrumentação | sonda por fonte do fantasma (6+5 sítios), decomposição de `M` por bolso, `transport_cash`, frete pago/recebido, unit values export/import, capacidade de frota, **mapa HS6→bem**, `external_sources.json` e a **origem/edição do 9,6 bi/ano** (spec ausente → `no_data` declarado); neutralidade provada | **ENTREGUE** (`R3.md`): OFF = `362e6135…`/`3d0d148d…`/`711c1ff8…` bit a bit; sonda fecha `M` ao centavo (resíduo 0,0013 XGS em 365 d); 9,6 bi = `no_data` (spec ausente), medido 7,27 bi/ano |
 | **R3a** camada nacional | apuração por país; doméstico antes de exportar; `national_balance`; exportação ao fantasma **depois** do clearing interno | 0 violações; comida ≥ baseline; 10/90/365 d |
 | **R3b** frete ao dono + `transport_cash` morre | frete → Tesouro (provisório) ou serviço do dono (R8), custo no mesmo bolso; créditos redirecionados; bucket migrado e removido de `M`/balanço | gates §3.2/3.7; 10/90/365 d |
 | **R3c** comércio mundial de bens | matching país↔país com bônus de permanência; fantasma **sem** demanda de bens; `world_price`/`ma30`/`p10/p90`/`cobertura`; teto 512/dia → capacidade real | estabilidade §2.9; comida/falências vs R3b; 10/90/365 d |
@@ -878,7 +879,11 @@ varredura 10/90/365 de §4 (9 rodadas de 365 d ≈ 1,8 h de CPU).
 
 ---
 
-## 8. Decisões pendentes do dono (não bloqueiam o R3.0/R3a)
+## 8. Decisões do dono (§pendências — FECHADAS em 28/11/2026 ~18:40)
+
+> As quatro decisões abaixo foram **DECIDIDAS pelo dono em 28/11/2026 ~18:40**
+> e substituem a recomendação do QA onde houver diferença. Elas não bloqueiam
+> o R3.0/R3a; o R3.0 já foi medido com os defaults atuais e sem mudar o mundo.
 
 1. **Teto da posição externa.** Recomendação pós-QA: **dois tetos em série** —
    fluxo (`grant_share_cap` = 0,25%/dia de `M_exX`) e estoque
@@ -886,24 +891,35 @@ varredura 10/90/365 de §4 (9 rodadas de 365 d ≈ 1,8 h de CPU).
    nos 3 quintis superiores, piso dos 2 inferiores pago pelo Tesouro quando o
    estoque prende. Alternativas: (a) posição ilimitada até a fase política
    (rejeitada: a torneira é a maior do jogo); (b) teto duro que corta todos
-   (rejeitada: reabre o R1a). **Decidir o múltiplo.**
+   (rejeitada: reabre o R1a). **DECIDIDA (28/11/2026 ~18:40):** teto de
+   estoque = **1,0× `M_exX`**, com o teto de fluxo de 0,25%/dia e o corte
+   progressivo descritos acima; piso dos 2 quintis inferiores pelo Tesouro.
 2. **Rateio provisório do frete.** Recomendação pós-QA: **não ratear a receita
    sem o custo**. Dono provisório = Tesouro (o bolso que já paga a frota),
    frete e custo no mesmo lado; R8 move os dois juntos para a empresa privada
    (`service_receive`, nunca `firm_receive`). Alternativas: (a) rateio por
    população com o custo ainda público (rejeitada: subsídio); (b) `fleet_cash`
-   agora (só com o custo dentro). **Confirmar o dono público até o R8.**
+   agora (só com o custo dentro). **DECIDIDA (28/11/2026 ~18:40):** até o R8 o
+   frete vai ao **setor privado da região de origem**; o custo da frota
+   (combustível/peças/veículos) acompanha o **mesmo bolso privado no mesmo
+   commit** — não se rateia receita privada com custo público. O R8 move dono e
+   custo juntos para a empresa de frota. Esta decisão substitui a recomendação
+   de "dono provisório = Tesouro" do QA.
 3. **Reservas em moeda compartilhada.** Recomendação pós-QA: publicar a
    identidade **por moeda** (unidade observável) e `settlement_n` **zero-sum**
    com regra de rateio medida (comércio da moeda); gate `Σ settlement_n = 0` e
    `Σ CA_n = CA_c`. Alternativas: rateio das reservas por PIB/população
    (inventa número; rejeitada) e `union_settlement` como plug (rejeitada).
-   **Confirmar a unidade de apuração.**
+   **DECIDIDA (28/11/2026 ~18:40):** reservas = **uma unidade por moeda**
+   (zona compartilhada tipo BCE); a apuração publica `CA_c`/`KA_c`/`ΔR_c` por
+   moeda e `settlement_n` zero-sum com a regra de rateio medida.
 4. **Liquidação em XGS.** Recomendação pós-QA: manter XGS (como hoje), declarar
    a simplificação e corrigir o viés CIF/FOB (`imports_FOB = import_value −
    freight`; frete em `services`). Alternativa: conversão real por moeda do
    vendedor/comprador — exige mercado de divisas por par, fora do R3.
-   **Confirmar XGS.**
+   **DECIDIDA (28/11/2026 ~18:40):** liquidação em **XGS**, com a
+    simplificação declarada (não há mercado de divisas por par) e o viés
+    CIF/FOB corrigido (`imports_FOB = import_value − freight`).
 
 ---
 
