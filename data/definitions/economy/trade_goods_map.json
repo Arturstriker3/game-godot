@@ -7,6 +7,12 @@
     "note": "O codigo HS6 e factual e citavel; a atribuicao ao bem do jogo e curadoria declarada do projeto (nao e dado observado)."
   },
   "mapping_rule": "Cada HS6 recebe no maximo um bem do jogo. `factor` = fracao do fluxo HS6 atribuida ao bem (1.0 em 1:1). HS6 que mistura bens do jogo e `no_data` com `reason`; nunca se adivinha. `status` = mapped | no_data.",
+  "sources": [
+    "baci_hs22",
+    "comtrade_hs22",
+    "wits_hs22"
+  ],
+  "sources_note": "HS 2022 nomenclature: WITS; bilateral trade and unit values to be seeded/validated by CEPII BACI HS6-2022 and UN Comtrade 2024. Editions, URLs and retrieval dates live in external_sources.json.",
   "goods_source": "data/definitions/economy/goods.json",
   "sources_file": "data/definitions/economy/external_sources.json",
   "entries": [
