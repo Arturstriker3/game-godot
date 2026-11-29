@@ -1347,11 +1347,13 @@ struct WorldState {
 	int depleted_mines = 0;
 	double transport_cash = 0.0;
 	double foreign_cash = 0.0;
-	// R3 (rework.external): flags do setor externo e a sonda do R3.0. Runtime
-	// apenas; nenhum dos dois entra no save.
+	// R3 (rework.external): flags do setor externo, a sonda do R3.0 (runtime),
+	// o preco mundial do R3c (serializado no v45 quando `world_trade`) e o
+	// balanco de pagamentos do R3e (serializado no v45 quando `bop`).
 	ExternalRework external_rework;
 	R3Diag r3;
 	WorldPrice world_price;
+	BopState bop;
 	// R3b - frete ao dono: fracao diaria da rampa do `transport_cash` legado
 	// (vem de rework.external.transport_cash_return_daily_frac) e a atividade
 	// de frete acumulada por cidade de ORIGEM (id), base do rateio da rampa.

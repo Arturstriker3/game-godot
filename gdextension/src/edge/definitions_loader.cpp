@@ -780,7 +780,7 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// leitura, sha-neutra); R3a = `national_layer`; R3b = `freight_owner`
 	// (alias `freight`) + `transport_cash_return_daily_frac`; R3c =
 	// `world_trade` (matching entre paises + preco mundial MA30).
-	// `services_grant`/`bop` seguem RESERVADAS.
+	// `services_grant` (R3d) e `bop` (R3e) implementadas.
 	const Dictionary external_block = values.get("external", Dictionary());
 	ExternalRework external;
 	external.probe = bool(external_block.get("probe", false));
@@ -804,12 +804,9 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	external.position_cap_multiple = std::max(0.0, double(external_block.get(
 		"position_cap_multiple", 1.0)));
 	external.grant_sunset = bool(external_block.get("grant_sunset", false));
-	if (external.bop) {
-		UtilityFunctions::push_error(
-			"rework.external: bop reservado (implementado: probe, "
-			"national_layer, freight_owner, world_trade e services_grant); "
-			"nenhuma delas muda o mundo");
-	}
+	// R3e: o BoP pode ser ligado independentemente das fases anteriores; ele
+	// so' registra as linhas dos fluxos que EXISTEM e publica a identidade.
+	// (O combo R3e do plano liga todas as flags juntas.)
 	// R3d: o encadeamento do plano (R3c-ON = OFF do R3d) exige a camada
 	// mundial ligada; sem ela a flag e tratada como desligada.
 	if (external.services_grant && !external.world_trade) {

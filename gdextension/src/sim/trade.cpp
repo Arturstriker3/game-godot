@@ -2,6 +2,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -998,6 +999,10 @@ void SimCore::trade_food() {
 				ws_.r3.note("tariff_cross_border", buyer.city->nation,
 					tariff_paid);
 			}
+			// R3e: bem exportado/importado e' par de CA FOB (soma zero entre
+			// os dois paises, sem tocar X). O frete entra em `settle_freight`.
+			bop::note_ca(ws_, seller->nation, cost);
+			bop::note_ca(ws_, buyer.city->nation, -cost);
 
 			buyer.city->imported[product] += amount_tons;
 			buyer.city->import_value[product] += cost + freight;
@@ -1589,6 +1594,9 @@ void SimCore::trade_goods() {
 					ws_.r3.note("tariff_cross_border", buyer_city.nation,
 						tariff_paid);
 				}
+				// R3e: par de CA FOB (soma zero; domestico cancela).
+				bop::note_ca(ws_, seller.nation, goods_value);
+				bop::note_ca(ws_, buyer_city.nation, -goods_value);
 				buyer_city.imported[product] += amount;
 				buyer_city.import_value[product] += goods_value + freight;
 
@@ -2547,6 +2555,9 @@ void SimCore::trade_world() {
 					ws_.r3.note("world_trade_value", buyer_city.nation,
 						goods_value + freight);
 				}
+				// R3e: par de CA FOB do matching mundial (soma zero).
+				bop::note_ca(ws_, seller.nation, goods_value);
+				bop::note_ca(ws_, buyer_city.nation, -goods_value);
 				// Legs reais (comboio 3D): caminhao na mesma massa; entre
 				// massas, caminhao + navio + caminhao.
 				std::vector<Leg> legs;

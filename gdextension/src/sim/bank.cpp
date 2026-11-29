@@ -7,6 +7,7 @@
 
 #include "balance.h"
 #include "bank_crisis.h"
+#include "bop.h"
 #include "deposit.h"
 #include "exchange.h"
 #include "monetary.h"
@@ -935,6 +936,9 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 		// R3.0 (sonda): capital estrangeiro de banco (papel `foreign`).
 		ws.r3.note("bank_foreign_capital", nation, paid);
 		ws.foreign_cash -= paid;
+		// R3e: capital estrangeiro e' entrada de capital (KA +paid), financiada
+		// pelo fantasma (dF = -paid; X cai).
+		bop::note_x(ws, nation, "bank_foreign_capital", -paid, 0.0, paid);
 	}
 	Bank& bank = ensure(ws, nation, role);
 	bank.cash += paid;
@@ -1060,6 +1064,10 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 				ws.r3.note("bank_dividend_foreign", bank.nation, payout);
 				ws.foreign_cash += payout;
+				// R3e: renda primaria paga ao exterior (CA -payout), financiada
+				// por X (dF = +payout).
+				bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
+					-payout, 0.0);
 				bank.remittance += payout;
 				bank.remittance_origin += origin_amount(ws, bank, payout);
 			}
@@ -1098,6 +1106,9 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 			ws.r3.note("bank_dividend_foreign", bank.nation, payout);
 			ws.foreign_cash += payout;
+			// R3e: renda primaria paga ao exterior (CA -payout; dF = +payout).
+			bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
+				-payout, 0.0);
 			bank.remittance += payout;
 			bank.remittance_origin += origin_amount(ws, bank, payout);
 		}

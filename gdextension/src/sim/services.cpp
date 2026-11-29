@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -71,6 +72,11 @@ void SimCore::phase_services() {
 					sector_id, exported);
 			}
 			ws_.foreign_cash -= exported;
+			// R3e: servico exportado ao fantasma = credito de servicos no CA,
+			// financiado por X. Com `services_grant` a exportacao passa a ter
+			// comprador real e este valor e' 0.
+			bop::note_x(ws_, ws_.cities[city_index].nation,
+				"services_export_phantom", -exported, exported, 0.0);
 		}
 	}
 
@@ -1017,9 +1023,12 @@ void SimCore::trade_services_external() {
 				offer.units = std::max(0.0, offer.units - delivered);
 				delivered_by_city[static_cast<std::size_t>(offer.city)] += delivered;
 				remaining = std::max(0.0, remaining - delivered);
+				// R3e: servico real e' par de CA (exportacao do vendedor,
+				// importacao do comprador); o dinheiro ja' e' entre caixas
+				// reais e nao toca `foreign_cash`.
+				bop::note_ca(ws_, seller.nation, paid);
+				bop::note_ca(ws_, buyer.nation, -paid);
 				if (ws_.r3.enabled) {
-					ws_.r3.note_service_real(seller.nation, definition.id,
-						paid, delivered);
 					ws_.r3.note("services_import_paid", buyer.nation, paid);
 				}
 			}

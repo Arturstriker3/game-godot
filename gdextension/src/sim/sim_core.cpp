@@ -2,6 +2,7 @@
 
 #include "balance.h"
 #include "bank.h"
+#include "bop.h"
 #include "central_bank.h"
 #include "deposit.h"
 #include "monetary.h"
@@ -169,6 +170,14 @@ void SimCore::set_external_rework(const ExternalRework& flags) {
 	} else {
 		ws_.world_price.ensure(ws_.products);
 	}
+	// R3e: o BoP/fx_private e' estado do mundo quando ligado (save v45). Ao
+	// LIGAR a flag pela primeira vez (ou desligar), o estado e' zerado; uma
+	// reaplicacao das mesmas flags (ex.: depois de um load) preserva o que veio
+	// do save.
+	if (!flags.bop || !ws_.bop.enabled) {
+		ws_.bop.reset_all();
+	}
+	ws_.bop.enabled = flags.bop;
 }
 
 void SimCore::settle_freight(City& buyer, City& seller, double freight) {
@@ -193,6 +202,10 @@ void SimCore::settle_freight(City& buyer, City& seller, double freight) {
 	seller.freight_revenue += freight;
 	ws_.freight_owner_activity[seller.id] += freight;
 	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation, freight);
+	// R3e (§2.5): frete cross-border e' exportacao de servico da origem e
+	// importacao do comprador; domestico cancela no par.
+	bop::note_ca(ws_, seller.nation, freight);
+	bop::note_ca(ws_, buyer.nation, -freight);
 }
 
 void SimCore::settle_transport_fee(City& origin, double value) {
@@ -807,6 +820,8 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.transport_cash = ws_.transport_cash;
 	out.foreign_cash = ws_.foreign_cash;
 	out.construction_cash = ws_.construction_cash;
+	// R3e: as linhas do BoP (e `fx_private`) acompanham X/reservas no retrato.
+	out.bop = ws_.bop;
 	for (int index = 0; index < ws_.products; ++index) {
 		out.produced[index] = ws_.produced[index];
 		out.consumed_total[index] = ws_.consumed_total[index];
@@ -969,6 +984,8 @@ void SimCore::phase_reset() {
 	if (ws_.r3.enabled) {
 		ws_.r3.reset_day();
 	}
+	// R3e: zera o BoP do dia e guarda `foreign_cash` como ponto de partida.
+	bop::reset_day(ws_);
 	// R3a: contador unico de embarques do dia (nacional + comida + bens), com
 	// teto `kMaxShipmentsPerDayShared`. So consumido com `national_layer` ON;
 	// runtime puro, nunca vai ao save.
@@ -1605,6 +1622,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.transport_cash = in.transport_cash;
 	ws_.foreign_cash = in.foreign_cash;
 	ws_.construction_cash = in.construction_cash;
+	ws_.bop = in.bop;
 	for (int index = 0; index < ws_.products; ++index) {
 		ws_.produced[index] = in.produced[index];
 		ws_.consumed_total[index] = in.consumed_total[index];

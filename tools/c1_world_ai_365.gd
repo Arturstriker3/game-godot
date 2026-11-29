@@ -209,6 +209,10 @@ var _services_grant_on := false
 var _services_grant_set := false
 var _grant_sunset_on := false
 var _grant_sunset_set := false
+# R3e (rework.external.bop): braco A/B do balanco de pagamentos + fx_private
+# (`--bop=0/1` / OGS_C1_BOP). Sem override vale o rework.json (default false).
+var _bop_on := false
+var _bop_set := false
 # R3c: `--world-min-volume-share=X` (0 desliga) sobrescreve o default do
 # nucleo (0,01 PROVISORIO, a calibrar pelo dono). -1 = usa o default.
 var _world_min_volume_share := -1.0
@@ -393,6 +397,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_GRANT_SUNSET") != "":
 		_grant_sunset_on = OS.get_environment("OGS_C1_GRANT_SUNSET") != "0"
 		_grant_sunset_set = true
+	if OS.get_environment("OGS_C1_BOP") != "":
+		_bop_on = OS.get_environment("OGS_C1_BOP") != "0"
+		_bop_set = true
 	if OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE") != "":
 		_world_min_volume_share = float(
 			OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE"))
@@ -478,6 +485,9 @@ func _init() -> void:
 		elif arg.begins_with("--grant-sunset="):
 			_grant_sunset_on = arg.split("=", true, 1)[1] != "0"
 			_grant_sunset_set = true
+		elif arg.begins_with("--bop="):
+			_bop_on = arg.split("=", true, 1)[1] != "0"
+			_bop_set = true
 		elif arg.begins_with("--world-min-volume-share="):
 			_world_min_volume_share = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--transport-return-frac="):
@@ -1005,7 +1015,8 @@ func _make_world() -> Object:
 				rework_params["banks"] = banks_block
 			if _national_layer_set or _freight_owner_set \
 					or _world_trade_set or _transport_return_frac_set \
-					or _services_grant_set or _grant_sunset_set:
+					or _services_grant_set or _grant_sunset_set \
+					or _bop_set:
 				var external_block: Dictionary = rework_params.get(
 					"external", {})
 				if _national_layer_set:
@@ -1022,6 +1033,8 @@ func _make_world() -> Object:
 					external_block["services_grant"] = _services_grant_on
 				if _grant_sunset_set:
 					external_block["grant_sunset"] = _grant_sunset_on
+				if _bop_set:
+					external_block["bop"] = _bop_on
 				rework_params["external"] = external_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
@@ -1057,6 +1070,8 @@ func _make_world() -> Object:
 				"1" if bool(ext_cfg.get("grant_sunset", false)) else "0",
 				float(ext_cfg.get("grant_share_cap", 0.0025)),
 				float(ext_cfg.get("position_cap_multiple", 1.0))])
+			print("[c1] R3e BoP/fx_private: bop=%s"
+				% ["1" if bool(ext_cfg.get("bop", false)) else "0"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -1284,6 +1299,7 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 		"bank_money_today": float(probe.get("bank_money_today", 0.0)),
 		"external": probe.get("external", {}),
 		"world_price": probe.get("world_price", {}),
+		"bop": probe.get("bop", {}),
 	}
 	if sim.has_method("get_world_price_metrics"):
 		out["world_price_metrics"] = sim.get_world_price_metrics()
@@ -1373,6 +1389,7 @@ func _print_r3_diag(report: Dictionary) -> void:
 		float(report.get("transport_cash_return_daily_frac", 0.0))])
 	_print_world_price_metrics(report.get("world_price_metrics", {}))
 	_print_r3d_diag(report)
+	_print_r3e_diag(report)
 
 
 ## R3d (§2.7 e §2.10): resumo imprimivel dos servicos com comprador REAL, da
@@ -1415,6 +1432,42 @@ func _print_r3d_diag(report: Dictionary) -> void:
 		int(grant.get("cap_days", 0)),
 		"1" if bool(grant.get("bound_by_floor", false)) else "0",
 		"1" if bool(grant.get("sunset", false)) else "0"])
+
+
+## R3e: resumo do BoP. Amostra determinista de 5 nacoes com CA/KA/dR/X do run
+## e o residual do invariante `Sigma(CA+KA+dR)+dX=0` (ultimo dia + maximo do
+## run). `X` da nacao e' o dF (variação de `foreign_cash` atribuida a ela).
+func _print_r3e_diag(report: Dictionary) -> void:
+	var bop: Dictionary = report.get("bop", {})
+	if bop.is_empty():
+		return
+	var ca: Dictionary = bop.get("ca", {})
+	var ka: Dictionary = bop.get("ka", {})
+	var dr: Dictionary = bop.get("dr", {})
+	var df: Dictionary = bop.get("df", {})
+	var nations: Array = ca.keys()
+	nations.sort()
+	var sample := mini(5, nations.size())
+	for index in sample:
+		var tag := String(nations[index])
+		print("[r3e] %s CA=%.2f KA=%.2f dR=%.2f X=%.2f" % [
+			tag, float(ca.get(tag, 0.0)), float(ka.get(tag, 0.0)),
+			float(dr.get(tag, 0.0)), float(df.get(tag, 0.0))])
+	print(("[r3e] identidade: residual=%.9f max=%.9f violacoes=%d "
+		+ "dx_dia=%.2f fechado=%s moeda=%s")
+		% [float(bop.get("identity_residual", 0.0)),
+		float(bop.get("max_abs_residual", 0.0)),
+		int(bop.get("violations", 0)),
+		float(bop.get("dx_day", 0.0)),
+		"1" if not bool(bop.get("unclosed", false)) else "0",
+		String(bop.get("reserves_unit", ""))])
+	var fx_private: Dictionary = bop.get("fx_private", {})
+	if not fx_private.is_empty():
+		var rows: Array = []
+		for code: String in fx_private:
+			rows.append("%s=%.2f" % [code, float(fx_private[code])])
+		rows.sort()
+		print("[r3e] fx_private: " + ", ".join(rows))
 
 
 ## R3d: os 5 maiores `nacao|setor` sem comprador (o JSON tem o mapa completo).

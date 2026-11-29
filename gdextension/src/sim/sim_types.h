@@ -2756,6 +2756,132 @@ struct Region {
 		double unfunded = 0.0;
 	};
 
+	// R3e - Balanco de Pagamentos por nacao/moeda (flag
+	// `rework.external.bop`). Convencao declarada (plano §2.6): saldos de
+	// financiamento recebidos positivos. Por nacao,
+	// `CA + KA + dR + dF = 0`; no mundo, `Sigma_n (CA+KA+dR) + dX = 0`
+	// (`dX` = variacao de `foreign_cash` no dia). `fx_private[c]` e o ativo
+	// externo privado por MOEDA (fora de `M`), movido so pela defesa cambial.
+	//
+	// Tudo aqui e' inerte com a flag desligada: nenhum metodo escreve, nenhuma
+	// chave vai ao save e o status nao muda. `enabled` e' derivado da flag.
+	struct BopState {
+		bool enabled = false;
+		// Dia em que o estado foi zerado e o dia em que fechou (guarda contra
+		// fechamento duplo e contra tick revertido).
+		int day = -1;
+		int closed_day = -1;
+		// Acumulados do run.
+		std::map<std::string, double> ca;
+		std::map<std::string, double> ka;
+		std::map<std::string, double> dr;
+		std::map<std::string, double> df;
+		// Acumulados por MOEDA (`dr`/`ka` incluem a defesa cambial).
+		std::map<std::string, double> ca_currency;
+		std::map<std::string, double> ka_currency;
+		std::map<std::string, double> dr_currency;
+		std::map<std::string, double> df_currency;
+		// Valores do dia corrente.
+		std::map<std::string, double> ca_day;
+		std::map<std::string, double> ka_day;
+		std::map<std::string, double> dr_day;
+		std::map<std::string, double> df_day;
+		std::map<std::string, double> ca_currency_day;
+		std::map<std::string, double> ka_currency_day;
+		std::map<std::string, double> dr_currency_day;
+		std::map<std::string, double> df_currency_day;
+		// Fluxo do dia por categoria (diagnostico; sinal = variacao de X).
+		std::map<std::string, double> flow_day;
+		// `foreign_cash` no inicio do dia e a variacao efetiva (X).
+		double foreign_start = 0.0;
+		double dx_day = 0.0;
+		// Identidade do dia: `Sigma_n (ca+ka+dr) + dx` e o espelho
+		// `Sigma_n df + dx`. Residuos acima da tolerancia contam violacao.
+		double identity_residual = 0.0;
+		double mirror_residual = 0.0;
+		double max_abs_residual = 0.0;
+		int violations = 0;
+		bool unclosed = false;
+		// Componentes de reserva do dia: financiamento da defesa (+ = reserva
+		// vendida) e o swap de ouro do `gold_convert` (memo, liquido 0).
+		double reserves_financing_day = 0.0;
+		double gold_swap_day = 0.0;
+		// Ativo externo privado por moeda (unidades da ancora), fora de `M`.
+		std::map<std::string, double> fx_private;
+
+		void reset_day() {
+			ca_day.clear();
+			ka_day.clear();
+			dr_day.clear();
+			df_day.clear();
+			ca_currency_day.clear();
+			ka_currency_day.clear();
+			dr_currency_day.clear();
+			df_currency_day.clear();
+			flow_day.clear();
+			foreign_start = 0.0;
+			dx_day = 0.0;
+			identity_residual = 0.0;
+			mirror_residual = 0.0;
+			reserves_financing_day = 0.0;
+			gold_swap_day = 0.0;
+			unclosed = false;
+			closed_day = -1;
+		}
+		void reset_all() {
+			const bool keep = enabled;
+			*this = BopState{};
+			enabled = keep;
+		}
+		void add(std::map<std::string, double>& total,
+				std::map<std::string, double>& day,
+				const std::string& key, double value) {
+			if (!enabled || value == 0.0 || key.empty()) {
+				return;
+			}
+			total[key] += value;
+			day[key] += value;
+		}
+		void note_ca(const std::string& nation, double value) {
+			add(ca, ca_day, nation, value);
+		}
+		void note_ka(const std::string& nation, double value) {
+			add(ka, ka_day, nation, value);
+		}
+		void note_dr(const std::string& nation, double value) {
+			add(dr, dr_day, nation, value);
+		}
+		void note_df(const std::string& nation, double value) {
+			add(df, df_day, nation, value);
+		}
+		void note_currency_dr(const std::string& currency, double value) {
+			if (!enabled || value == 0.0 || currency.empty()) {
+				return;
+			}
+			// So o dia: `close_day` soma o dia (nacao + moeda) aos totais.
+			dr_currency_day[currency] += value;
+		}
+		void note_currency_ka(const std::string& currency, double value) {
+			if (!enabled || value == 0.0 || currency.empty()) {
+				return;
+			}
+			ka_currency_day[currency] += value;
+		}
+		// Registra um fluxo que move `foreign_cash`. `x_delta` e' a variacao de
+		// X (sinal de `foreign_cash`); `ca`/`ka` sao as contrapartidas e
+		// `dF = x_delta` (mirror `Sigma dF = dX`).
+		void note_x(const std::string& nation, const std::string& category,
+				double x_delta, double ca_value, double ka_value) {
+			if (!enabled || x_delta == 0.0) {
+				return;
+			}
+			note_ca(nation, ca_value);
+			note_ka(nation, ka_value);
+			note_df(nation, x_delta);
+			flow_day[category] += x_delta;
+		}
+	};
+
 	// Retrato do estado demo para reverter um tick que viole um invariante.
 	struct Snapshot {
 		std::vector<City> cities;
@@ -2832,6 +2958,9 @@ struct Region {
 		double transport_cash = 0.0;
 		double foreign_cash = 0.0;
 		double construction_cash = 0.0;
+		// R3e: o BoP acompanha X/reservas/fx_private; um tick revertido
+		// tambem desfaz as linhas do dia.
+		BopState bop;
 		double produced[kMaxProducts] = {};
 		double consumed_total[kMaxProducts] = {};
 		double produced_today[kMaxProducts] = {};

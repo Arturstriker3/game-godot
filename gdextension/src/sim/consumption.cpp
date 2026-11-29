@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "profiling.h"
 #include "housing.h"
 #include "sim_constants.h"
@@ -813,6 +814,12 @@ void SimCore::phase_income() {
 		// receberam), nunca o nominal.
 		const double foreign_paid = grant_caps
 			? grant_paid_city_[city_index] : scratch.foreign[city_index];
+		// R3e (§2.6/§2.7): a renda de subsistencia e' uma LINHA do BoP -
+		// transferencia recebida (+G no CA) financiada pelo fantasma (dF = -G;
+		// X -= G). O piso pago pelo Tesouro e' transferencia DOMESTICA e nao
+		// passa por aqui.
+		bop::note_x(ws_, ws_.cities[city_index].nation,
+			"subsistence_transfer", -foreign_paid, foreign_paid, 0.0);
 		if (ws_.r3.enabled) {
 			ws_.r3.note("subsistence_grant",
 				ws_.cities[city_index].nation, foreign_paid);

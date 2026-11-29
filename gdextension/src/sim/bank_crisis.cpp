@@ -6,6 +6,7 @@
 #include "bank_crisis.h"
 
 #include "bank.h"
+#include "bop.h"
 #include "central_bank.h"
 #include "city_gov.h"
 #include "deposit.h"
@@ -139,6 +140,9 @@ double rescue_with_debt(WorldState& ws, const std::string& nation,
 	// R3.0 (sonda): titulo externo da C6 resgatado com o fantasma pagando.
 	ws.r3.note("external_bond_rescue", nation, amount);
 	ws.foreign_cash -= amount;
+	// R3e: o exterior financia o resgate (entrada de capital KA +amount;
+	// dF = -amount, X cai).
+	bop::note_x(ws, nation, "external_bond", -amount, 0.0, amount);
 	return amount;
 }
 
@@ -1883,6 +1887,10 @@ void phase(WorldState& ws, double m0_total) {
 				// estrangeira (credito no fantasma).
 				ws.r3.note("bank_remittance", bank.nation, remitted);
 				ws.foreign_cash += remitted;
+				// R3e: fuga de capital (saida financeira KA -remitted;
+				// dF = +remitted, X sobe).
+				bop::note_x(ws, bank.nation, "capital_flight", remitted,
+					0.0, -remitted);
 				bank.capital_flight += remitted;
 			}
 		}

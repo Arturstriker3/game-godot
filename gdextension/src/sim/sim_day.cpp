@@ -1,6 +1,7 @@
 #include "sim_day.h"
 
 #include "bank_crisis.h"
+#include "bop.h"
 #include "profiling.h"
 #include "stock.h"
 #include "urban_land.h"
@@ -249,6 +250,10 @@ void tick_day(WorldState& ws, SimCore& core) {
 	core.reconcile_regional_budget();
 	trace_money("reconcile");
 	core.phase_invariants();
+	// R3e: fecha o BoP do dia depois dos invariantes (um dia revertido nao
+	// entrou: `reset_day` nao rodou para ele e `close_day` pula). Com a flag
+	// desligada e' no-op.
+	bop::close_day(ws);
 }
 
 } // namespace ogs

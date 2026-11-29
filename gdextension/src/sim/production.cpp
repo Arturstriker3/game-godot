@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "efficiency.h"
 #include "profiling.h"
 #include "sim_constants.h"
@@ -559,6 +560,15 @@ void SimCore::phase_raw() {
 			}
 			ws_.foreign_cash -= foreign_scratch[city_index * n_products
 				+ static_cast<std::size_t>(product)];
+			// R3e: a exportacao ao fantasma e' credito de bens no CA,
+			// financiada por X (dF = -valor). Com `world_trade` o bloco acima
+			// nao roda e o valor e' 0.
+			bop::note_x(ws_, ws_.cities[city_index].nation,
+				"goods_export_phantom",
+				-foreign_scratch[city_index * n_products
+					+ static_cast<std::size_t>(product)],
+				foreign_scratch[city_index * n_products
+					+ static_cast<std::size_t>(product)], 0.0);
 			ws_.consumed_total[product] += consumed_total_scratch[city_index * n_products
 				+ static_cast<std::size_t>(product)];
 			ws_.consumed_today[product] += consumed_today_scratch[city_index * n_products

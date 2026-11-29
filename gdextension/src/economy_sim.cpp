@@ -2572,6 +2572,40 @@ Dictionary EconomySim::get_r3_diag_status() {
 		config["supplier_bonus"] = WorldPrice::kSupplierBonus;
 		out["world_price_config"] = config;
 	}
+	// R3e: balanco de pagamentos por nacao/moeda (so com `bop`). Publica as
+	// contas do run e do dia, `fx_private` (fora de M), os componentes de
+	// reserva e o residual do invariante `Sigma(CA+KA+dR)+dX=0`.
+	if (ws_.external_rework.bop) {
+		Dictionary block;
+		block["enabled"] = true;
+		block["settlement"] = "XGS";
+		block["reserves_unit"] = "currency";
+		block["ca"] = to_dict(ws_.bop.ca);
+		block["ka"] = to_dict(ws_.bop.ka);
+		block["dr"] = to_dict(ws_.bop.dr);
+		block["df"] = to_dict(ws_.bop.df);
+		block["ca_day"] = to_dict(ws_.bop.ca_day);
+		block["ka_day"] = to_dict(ws_.bop.ka_day);
+		block["dr_day"] = to_dict(ws_.bop.dr_day);
+		block["df_day"] = to_dict(ws_.bop.df_day);
+		block["ca_currency"] = to_dict(ws_.bop.ca_currency);
+		block["ka_currency"] = to_dict(ws_.bop.ka_currency);
+		block["dr_currency"] = to_dict(ws_.bop.dr_currency);
+		block["df_currency"] = to_dict(ws_.bop.df_currency);
+		block["fx_private"] = to_dict(ws_.bop.fx_private);
+		block["flow_day"] = to_dict(ws_.bop.flow_day);
+		block["foreign_start"] = ws_.bop.foreign_start;
+		block["dx_day"] = ws_.bop.dx_day;
+		block["identity_residual"] = ws_.bop.identity_residual;
+		block["mirror_residual"] = ws_.bop.mirror_residual;
+		block["max_abs_residual"] = ws_.bop.max_abs_residual;
+		block["violations"] = ws_.bop.violations;
+		block["unclosed"] = ws_.bop.unclosed;
+		block["closed_day"] = ws_.bop.closed_day;
+		block["reserves_financing_day"] = ws_.bop.reserves_financing_day;
+		block["gold_swap_day"] = ws_.bop.gold_swap_day;
+		out["bop"] = block;
+	}
 	Dictionary external;
 	external["probe"] = ws_.external_rework.probe;
 	external["probe_effective"] = ws_.r3.enabled;
