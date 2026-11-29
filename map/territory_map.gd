@@ -59,8 +59,9 @@ const WORLD_PROVINCE_PATH := "res://map/map_data/atlas/world_province.png"
 const WORLD_SDF_PATH := "res://map/map_data/atlas/world_sdf.png"
 ## Resolução do minimapa: mesma do minimap.png estático (512×256).
 const MINIMAP_IMAGE_SIZE := Vector2i(512, 256)
-## Cores do minimapa estático (tools/build_atlas_layers.py), para consistência.
-const MINIMAP_SEA := Color(34.0 / 255.0, 64.0 / 255.0, 74.0 / 255.0)
+## Cores do minimapa: o mar acompanha o feltro ardósia do atlas político (M2),
+## em vez do teal antigo do minimap.png. A terra continua com o fator do atlas.
+const MINIMAP_SEA := Color(0.137, 0.173, 0.200)  # #232C33, feltro ardósia
 const MINIMAP_LAND_FACTOR := 0.92
 
 var _provinces: Array[Dictionary] = []
