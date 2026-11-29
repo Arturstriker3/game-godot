@@ -11,8 +11,10 @@
 //      pagando nem receita inventada;
 //   d) o matching e deterministico (duas rodadas identicas, mesmo digest);
 //   e) §2.7: o teto de FLUXO corta so os 3 quintis superiores (piso dos 2
-//      inferiores intacto) e o teto de ESTOQUE/piso paga o excedente pelo
-//      Tesouro como transferencia domestica, publicando o que nao tiver caixa;
+//      inferiores intacto), o teto de ESTOQUE e' cobrado quando a posicao
+//      alcanca o cap (caso sintetico; o default 1,0 nao prende no mundo) e o
+//      piso paga o excedente pelo Tesouro como transferencia domestica,
+//      publicando o que nao tiver caixa;
 //   f) `grant_sunset` desliga a renda sem criar dinheiro e sem pagar o piso.
 #include "doctest/doctest.h"
 
@@ -318,6 +320,113 @@ TEST_CASE("R3d: teto de fluxo corta so os 3 quintis superiores") {
 	for (int s = 2; s < ogs::kIncomeStrata; ++s) {
 		CHECK(cut.stratum_net_income[s] < base.stratum_net_income[s]);
 	}
+}
+
+TEST_CASE("R3d: teto de ESTOQUE corta quando a posicao alcanca o cap") {
+	// O segundo teto e' `P_RoW <= position_cap_multiple x M_exX`. A posicao
+	// P_RoW = -X entra no proprio denominador (M_exX = M - X), entao com o
+	// default 1,0x ela nunca alcanca o cap no mundo medido (max 0,5129). Este
+	// cenario sintetico poe X = -1M (posicao ~0,48 de M_exX) e BAIXA o
+	// multiple para o estoque ser o unico corte: (a) 0,40 -> posicao ACIMA do
+	// cap, folga zero; (b) folga de 10.000 < nominal de 18.000, corte parcial.
+	// O teto de FLUXO e' afrouxado (cap = 1,0) para nao mascarar o estoque.
+	struct Run {
+		ogs::test::PocketWorld world;
+		double money_before = 0.0;
+		double money_ex_x = 0.0;
+	};
+	Run baseline;
+	Run over;
+	Run partial;
+	for (Run* run : {&baseline, &over, &partial}) {
+		ogs::test::PocketWorld& world = run->world;
+		seed_income_world(world, 1000000.0);
+		world.ws.foreign_cash = -1000000.0;
+		world.ws.nation_treasury["AAA"] = 100000.0;
+		world.ws.external_rework.services_grant = true;
+		world.ws.external_rework.grant_share_cap = 1.0;
+		world.ws.r3.enabled = true;
+		run->money_before = world.core.money_total();
+		run->money_ex_x = run->money_before - world.ws.foreign_cash;
+	}
+	// Controle: multiple 1,0 -> folga de 1M; o nominal (18.000) cabe inteiro.
+	baseline.world.ws.external_rework.position_cap_multiple = 1.0;
+	// Posicao 1M > 0,40 x 2,1M = 0,84M: acima do cap, folga zero.
+	over.world.ws.external_rework.position_cap_multiple = 0.40;
+	// Folga de 10.000 (position + 10.000 = multiple x M_exX).
+	const double position = -partial.world.ws.foreign_cash;
+	partial.world.ws.external_rework.position_cap_multiple =
+		(position + 10000.0) / partial.money_ex_x;
+	const double over_floor_before =
+		over.world.ws.cities[0].pop.stratum_savings[0]
+		+ over.world.ws.cities[0].pop.stratum_savings[1];
+
+	for (Run* run : {&baseline, &over, &partial}) {
+		run->world.core.phase_income();
+	}
+
+	// Controle: o fluxo nao prende e o estoque tem folga - paga o nominal.
+	CHECK(baseline.world.ws.r3.grant_nominal == Approx(18000.0));
+	CHECK(baseline.world.ws.r3.grant_paid == Approx(18000.0).epsilon(1e-6));
+	CHECK(baseline.world.ws.r3.grant_cap_days == 0);
+	CHECK(baseline.world.ws.r3.position_over_money
+		== Approx(position / baseline.money_ex_x).epsilon(1e-9));
+
+	// (a) Posicao ACIMA do cap: o teto de estoque zera o grant. O piso dos 2
+	// quintis inferiores (40% de 18.000) continua pago, pelo Tesouro.
+	const ogs::R3Diag& capped = over.world.ws.r3;
+	CHECK(capped.grant_nominal == Approx(18000.0));
+	CHECK(capped.grant_paid == Approx(0.0));
+	CHECK(capped.grant_treasury == Approx(0.40 * 18000.0).epsilon(1e-6));
+	CHECK(capped.grant_uncovered == Approx(0.0).epsilon(1e-6));
+	CHECK(capped.grant_bound_by_floor);
+	CHECK(capped.grant_cap_days == 1);
+	CHECK(capped.position_over_money
+		== Approx(position / over.money_ex_x).epsilon(1e-9));
+	// O fantasma nao paga (posicao nao cresce) e M fica conservado.
+	CHECK(over.world.ws.foreign_cash == Approx(-1000000.0).epsilon(1e-9));
+	CHECK(over.world.core.money_total()
+		== Approx(over.money_before).epsilon(1e-6));
+	// Piso intacto; os 3 superiores nao recebem o grant. O piso dos 2
+	// inferiores chega pelo Tesouro em `stratum_savings` (+4.800 em AGRA).
+	{
+		const ogs::Pop& pop = over.world.ws.cities[0].pop;
+		CHECK(pop.stratum_net_income[0] == Approx(0.0));
+		CHECK(pop.stratum_net_income[4] == Approx(0.0));
+		CHECK(pop.stratum_savings[0] + pop.stratum_savings[1]
+			- over_floor_before == Approx(4800.0).epsilon(1e-6));
+	}
+
+	// (b) Folga de 10.000 < nominal: o estoque corta ate a folga, o piso
+	// (7.200) cabe e o topo recebe os 2.800 restantes.
+	const ogs::R3Diag& partial_diag = partial.world.ws.r3;
+	CHECK(partial_diag.grant_paid == Approx(10000.0).epsilon(1e-6));
+	CHECK(partial_diag.grant_treasury == Approx(0.0).epsilon(1e-6));
+	CHECK(partial_diag.grant_uncovered == Approx(0.0).epsilon(1e-6));
+	CHECK_FALSE(partial_diag.grant_bound_by_floor);
+	CHECK(partial_diag.grant_cap_days == 1);
+	CHECK(partial_diag.position_over_money
+		== Approx(position / partial.money_ex_x).epsilon(1e-9));
+	{
+		const ogs::Pop& base = baseline.world.ws.cities[0].pop;
+		const ogs::Pop& cut = partial.world.ws.cities[0].pop;
+		for (int s = 0; s < 2; ++s) {
+			CHECK(cut.stratum_net_income[s]
+				== Approx(base.stratum_net_income[s]).epsilon(1e-9));
+		}
+		// AGRA (12.000 de nominal) recebe 10.000 x 12/18 = 6.666,67.
+		double delta = 0.0;
+		for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+			delta += cut.stratum_net_income[s] - base.stratum_net_income[s];
+		}
+		CHECK(delta == Approx(-12000.0 + 10000.0 * 12.0 / 18.0)
+			.epsilon(1e-6));
+	}
+	// O fantasma debita o realizado (10.000), nao o nominal.
+	CHECK(partial.world.ws.foreign_cash
+		== Approx(-1010000.0).epsilon(1e-9));
+	CHECK(partial.world.core.money_total()
+		== Approx(partial.money_before).epsilon(1e-6));
 }
 
 TEST_CASE("R3d: piso dos 2 quintis e pago pelo Tesouro quando o teto prende") {
