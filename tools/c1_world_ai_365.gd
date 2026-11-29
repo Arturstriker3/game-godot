@@ -2256,6 +2256,72 @@ func _food_gate(history: Array) -> Dictionary:
 	}
 
 
+## Série diária do portão de comida (só medição; não altera o mundo). Cada
+## linha traz o retrato do DIA (razão de cada nação) e o da JANELA de 30 d que
+## termina no dia — que é exatamente a métrica de `_food_gate`. Serve para
+## separar piora transitória de piora estrutural; antes só existia o número do
+## fecho.
+func _food_series(food_history: Array) -> Dictionary:
+	var rows: Array = []
+	for index in food_history.size():
+		var ratio: Dictionary = food_history[index]
+		var ratios_sorted: Array = []
+		var worst: Array = []
+		var total := 0.0
+		for tag: Variant in ratio:
+			var value := float(ratio[tag])
+			ratios_sorted.append(value)
+			worst.append({"nation": String(tag), "ratio": value})
+			total += value
+		ratios_sorted.sort()
+		worst.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["ratio"]) < float(b["ratio"]))
+		var below: Array = []
+		for row: Dictionary in worst:
+			if float(row["ratio"]) < GATE:
+				below.append(String(row["nation"]))
+		# Janela móvel de WINDOW dias (a métrica do portão no dia).
+		var window_start := maxi(0, index - WINDOW + 1)
+		var window_sums: Dictionary = {}
+		var window_days: Dictionary = {}
+		for window_index in range(window_start, index + 1):
+			var window_ratio: Dictionary = food_history[window_index]
+			for tag: Variant in window_ratio:
+				window_sums[tag] = float(window_sums.get(tag, 0.0)) \
+					+ float(window_ratio[tag])
+				window_days[tag] = int(window_days.get(tag, 0)) + 1
+		var window_means: Array = []
+		for tag: Variant in window_sums:
+			window_means.append(float(window_sums[tag])
+				/ float(maxi(1, int(window_days[tag]))))
+		window_means.sort()
+		var below_window := 0
+		for value: Variant in window_means:
+			if float(value) < GATE:
+				below_window += 1
+		rows.append({
+			"day": index + 1,
+			"below_gate": below.size(),
+			"median": _median_sorted(ratios_sorted),
+			"mean": total / float(maxi(1, worst.size())),
+			"worst": worst.slice(0, mini(5, worst.size())),
+			"below": below,
+			# Janela de 30 d terminando no dia: é a métrica de `_food_gate`.
+			"below_gate_window": below_window,
+			"median_window": _median_sorted(window_means),
+		})
+	return {"gate": GATE, "window": WINDOW, "series": rows}
+
+
+func _median_sorted(values: Array) -> float:
+	var count := values.size()
+	if count == 0:
+		return 0.0
+	if count % 2 == 1:
+		return float(values[count / 2])
+	return (float(values[count / 2 - 1]) + float(values[count / 2])) / 2.0
+
+
 ## C2b1 (D-104): política monetária medida no fecho do mundo — taxa básica por
 ## moeda e inflação por país. A inflação de 12 meses só existe com 13 amostras
 ## do CPI (dia 390); antes disso a ANUALIZADA é publicada no lugar e a ausência
@@ -2565,6 +2631,8 @@ func _run() -> void:
 		var status_d0: Dictionary = sim.get_status()
 		_banks_timeline.append(_banks_snapshot(sim, 0, status_d0))
 	var history: Array = []
+	# R3.0/R3a (diagnóstico): série diária completa do portão de comida.
+	var food_history: Array = []
 	var violation_count := 0
 	var violation_samples: Array = []
 	var stalled := 0
@@ -2653,6 +2721,10 @@ func _run() -> void:
 		history.append(ratio)
 		if history.size() > WINDOW:
 			history.pop_front()
+		# Série diária completa (o `history` acima é a janela de 30 d do
+		# portão); usada só pela sonda `--r3-diag`.
+		if _r3_diag:
+			food_history.append(ratio.duplicate())
 		if _r1_diag:
 			r1_diag.append(_r1_diag_row(sim, status, day_now))
 			_r1_collect_nations(sim, day_now)
@@ -2868,6 +2940,8 @@ func _run() -> void:
 	if _r3_diag:
 		out["r3_diag"] = r3_diag
 		out["r3_diag_final"] = r3_final
+		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
+		out["food_series"] = _food_series(food_history)
 	# G2 (perf): custo por fase do nucleo (us/dia); so instrumentacao.
 	if _profile:
 		out["profile"] = _profile_block(sim)

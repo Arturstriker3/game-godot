@@ -821,6 +821,11 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.active = false;
 		return;
 	}
+	// R3.0/R3a: a sonda e os acumuladores nacionais sao estado de RUNTIME
+	// (fora do save). Zerar no load evita que totais da instancia anterior
+	// sobrevivam quando o mesmo `WorldState` recebe um save; `enabled` (vindo
+	// das flags) e preservado por `reset_all`. Nenhuma chave do save muda.
+	ws.r3.reset_all();
 	// G2: restaura o cache mensal do piso (chave aditiva; save antigo ou
 	// brain desligado não a tem e o cache fica vazio = recalculado no dia).
 	if (potential_cache != nullptr) {

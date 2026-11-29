@@ -89,7 +89,14 @@ void SimCore::trade_food() {
 	const int k_neighbors = std::max(1, ws_.trade_neighbors);
 	const int k_external = std::max(0, ws_.trade_external);
 	int sellers_left = 0;
-	std::size_t shipments = 0;
+	// R3a ON: teto UNICO do dia (nacional + comida + bens). OFF: contador
+	// local de 512, caminho bit-identico ao anterior.
+	const bool shared_shipment_cap = ws_.external_rework.national_layer;
+	const std::size_t shipment_cap = shared_shipment_cap
+		? kMaxShipmentsPerDayShared : kMaxShipmentsPerDay;
+	std::size_t shipments = shared_shipment_cap
+		? static_cast<std::size_t>(std::max(0, ws_.shipments_today)) : 0;
+	const std::size_t shipments_start = shipments;
 
 	{
 	OGS_SIM_ZONE(kPhaseTradeFoodPrep);
@@ -814,7 +821,7 @@ void SimCore::trade_food() {
 		// 5. Liquidação: o laço de sempre (orçamento, frota, porto, pedidos).
 		for (const FoodOffer* const offer_ptr : food_offers_live_) {
 			const FoodOffer& offer = *offer_ptr;
-			if (remaining <= 1e-9 || shipments >= kMaxShipmentsPerDay) {
+			if (remaining <= 1e-9 || shipments >= shipment_cap) {
 				break;
 			}
 			const int si = offer.seller_index;
@@ -1117,6 +1124,12 @@ void SimCore::trade_food() {
 		}
 		}
 	}
+	if (shared_shipment_cap) {
+		ws_.shipments_today = static_cast<int>(shipments);
+	}
+	// Medicao (so com a sonda): embarques de comida do dia.
+	ws_.r3.note("shipments_food", "",
+		static_cast<double>(shipments - shipments_start));
 }
 void SimCore::trade_goods() {
 	// Comércio inter-cidades de TODOS os bens não alimentares (insumos e bens
@@ -1227,11 +1240,16 @@ void SimCore::trade_goods() {
 	}
 	const int k_neighbors = std::max(1, ws_.trade_neighbors);
 	const int k_external = std::max(0, ws_.trade_external);
-	std::size_t shipments = 0;
+	const bool shared_shipment_cap = ws_.external_rework.national_layer;
+	const std::size_t shipment_cap = shared_shipment_cap
+		? kMaxShipmentsPerDayShared : kMaxShipmentsPerDay;
+	std::size_t shipments = shared_shipment_cap
+		? static_cast<std::size_t>(std::max(0, ws_.shipments_today)) : 0;
+	const std::size_t shipments_start = shipments;
 	{
 		OGS_SIM_ZONE(kPhaseTradeGoodsLoop);
 		// Itera só os produtos com demanda E oferta no dia (nunca 114 × cidades).
-		for (int product = 0; product < ws_.products && shipments < kMaxShipmentsPerDay;
+		for (int product = 0; product < ws_.products && shipments < shipment_cap;
 				++product) {
 		if (food_calories(product) > 0.0) {
 			continue;  // cesta alimentar: trade_food
@@ -1288,7 +1306,7 @@ void SimCore::trade_goods() {
 					< sellers[static_cast<std::size_t>(right)].price;
 			});
 		for (Buyer& buyer : buyers) {
-			if (shipments >= kMaxShipmentsPerDay) {
+			if (shipments >= shipment_cap) {
 				break;
 			}
 			City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
@@ -1418,7 +1436,7 @@ void SimCore::trade_goods() {
 			{
 			OGS_SIM_ZONE_ADD(kPhaseTradeGoodsSettle);
 			for (const Offer& offer : offers) {
-				if (remaining <= 1e-9 || shipments >= kMaxShipmentsPerDay) {
+				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
 				}
 				City& seller = ws_.cities[static_cast<std::size_t>(offer.seller_index)];
@@ -1654,6 +1672,12 @@ void SimCore::trade_goods() {
 		}
 		}
 	}
+	if (shared_shipment_cap) {
+		ws_.shipments_today = static_cast<int>(shipments);
+	}
+	// Medicao (so com a sonda): embarques de bens do dia.
+	ws_.r3.note("shipments_goods", "",
+		static_cast<double>(shipments - shipments_start));
 }
 void SimCore::phase_national() {
 	trade_national();
@@ -1681,7 +1705,7 @@ void SimCore::trade_national() {
 	if (ws_.cities.empty() || ws_.products <= 0) {
 		return;
 	}
-	OGS_SIM_ZONE(kPhaseTradeGoods);
+	OGS_SIM_ZONE(kPhaseTradeNational);
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
 
@@ -1779,7 +1803,10 @@ void SimCore::trade_national() {
 		double origin_anchor;
 	};
 
-	std::size_t shipments = 0;
+	// Teto de embarques COMPARTILHADO com comida e bens quando a camada
+	// nacional esta ligada (o `phase_reset` zera `shipments_today`).
+	std::size_t shipments = static_cast<std::size_t>(
+		std::max(0, ws_.shipments_today));
 	for (int product = 0; product < ws_.products; ++product) {
 		if (food_calories(product) > 0.0) {
 			continue;  // cesta alimentar: `trade_food` (R3a nao muda a comida)
@@ -1838,7 +1865,7 @@ void SimCore::trade_national() {
 					return left.city_index < right.city_index;
 				});
 			for (NatBuyer& buyer : buyers) {
-				if (shipments >= kMaxShipmentsPerDay) {
+				if (shipments >= kMaxShipmentsPerDayShared) {
 					break;
 				}
 				City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
@@ -1906,7 +1933,8 @@ void SimCore::trade_national() {
 						return left.seller_index < right.seller_index;
 					});
 				for (const NatOffer& offer : offers) {
-					if (remaining <= 1e-9 || shipments >= kMaxShipmentsPerDay) {
+					if (remaining <= 1e-9
+							|| shipments >= kMaxShipmentsPerDayShared) {
 						break;
 					}
 					City& seller = ws_.cities[static_cast<std::size_t>(
@@ -1992,9 +2020,11 @@ void SimCore::trade_national() {
 						City::kR1TradeDomestic);
 					buyer_city.government_budget -= gov_share;
 					// Decisao do dono (28/11/2026): frete interno vai ao setor
-					// privado da regiao de ORIGEM (firm_sub), junto com os bens.
+					// privado da regiao de ORIGEM. Ele e SERVICO (plano §2.5,
+					// "nunca `firm_receive`"): credita o sub-saldo de servicos
+					// do vendedor; os bens seguem para o sub-saldo de firmas.
 					seller.firm_receive(goods_value);
-					seller.firm_receive(freight);
+					seller.service_receive(freight);
 					seller.markets[product].stock -= amount;
 					seller.markets[product].desired += amount;
 					seller.markets[product].demand += amount;
@@ -2011,12 +2041,47 @@ void SimCore::trade_national() {
 						amount);
 					ws_.r3.note_national_freight(seller.nation, freight);
 					ws_.r3.note("national_matched", buyer_city.nation, amount);
-					// Embarque: a carga chega no dia seguinte e libera a frota.
+					// Legs reais da rota nacional (same landmass = caminhao;
+					// massas diferentes = caminhao + navio + caminhao). Sem
+					// `legs` os comboios 3D nunca nascem e a tela mostra 0 h.
+					std::vector<Leg> legs;
+					double total_transit = 0.0;
+					if (fleet_same_landmass) {
+						Leg leg = make_leg(TransportMode::Truck, seller.id,
+							buyer_city.id, seller.center, buyer_city.center, amount);
+						total_transit = leg.transit_hours;
+						legs.push_back(std::move(leg));
+					} else if (seller_port >= 0 && buyer_port >= 0) {
+						Port& sp = ws_.ports[static_cast<std::size_t>(seller_port)];
+						Port& bp = ws_.ports[static_cast<std::size_t>(buyer_port)];
+						if (distance_km(seller.center, sp.center) > 1.0) {
+							Leg leg = make_leg(TransportMode::Truck, seller.id,
+								sp.id, seller.center, sp.center, amount);
+							total_transit += leg.transit_hours;
+							legs.push_back(std::move(leg));
+						}
+						{
+							Leg leg = make_leg(TransportMode::Ship, sp.id, bp.id,
+								sp.center, bp.center, amount);
+							total_transit += leg.transit_hours;
+							legs.push_back(std::move(leg));
+						}
+						if (distance_km(bp.center, buyer_city.center) > 1.0) {
+							Leg leg = make_leg(TransportMode::Truck, bp.id,
+								buyer_city.id, bp.center, buyer_city.center, amount);
+							total_transit += leg.transit_hours;
+							legs.push_back(std::move(leg));
+						}
+					}
+					// Chegada segue a convencao do motor (dia+1), como
+					// `trade_food`/`trade_goods`; a distancia real fica em
+					// `order.transit_hours`/`legs` para o comboio 3D e o painel.
+					const int arrival_day = ws_.day + 1;
 					Shipment shipment;
 					shipment.to_city = buyer_city.id;
 					shipment.product = product;
 					shipment.amount = amount;
-					shipment.arrival_day = ws_.day + 1;
+					shipment.arrival_day = arrival_day;
 					shipment.fleet_nation = seller.nation;
 					shipment.fleet_trucks = fleet_same_landmass
 						? transport.trucks : 0.0;
@@ -2046,7 +2111,8 @@ void SimCore::trade_national() {
 					order.buyer_currency = currency_code(buyer_city.nation);
 					order.seller_currency = currency_code(seller.nation);
 					order.freight_cost = freight;
-					order.transit_hours = 0.0;
+					order.transit_hours = total_transit;
+					order.legs = std::move(legs);
 					ws_.last_orders.push_back(std::move(order));
 					in_transit[static_cast<std::size_t>(buyer.city_index)
 						* n_products + static_cast<std::size_t>(product)] += amount;
@@ -2056,6 +2122,10 @@ void SimCore::trade_national() {
 			}
 		}
 	}
+	// Teto unico: entrega a comida e aos bens o que sobrou dos 512/dia.
+	ws_.shipments_today = static_cast<int>(shipments);
+	ws_.r3.note("shipments_national", "",
+		static_cast<double>(shipments));
 }
 
 void SimCore::phase_trade() {

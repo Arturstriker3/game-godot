@@ -462,9 +462,11 @@ struct R3Diag {
 	std::map<std::string, double> phantom_qty;
 	std::map<std::string, double> service_value;
 	// R3a - camada nacional: comercio domestico liquidado ANTES da camada
-	// externa. Chave "nacao|produto": valor FOB, quantidade, e o saldo
-	// (excedente - deficit) apurado no topo do dia. Informativo (nao entra no
-	// save); so escreve com `enabled == true`.
+	// externa. Chave "nacao|produto": valor FOB, quantidade (totais do run) e
+	// o saldo (excedente - deficit) do TOPO DO DIA. `national_balance` e
+	// snapshot diario: `reset_day` o zera, entao o status publica o saldo do
+	// ultimo dia, nunca a soma do ano. Informativo (nao entra no save); so
+	// escreve com `enabled == true`.
 	std::map<std::string, double> national_value;
 	std::map<std::string, double> national_qty;
 	std::map<std::string, double> national_balance;
@@ -472,7 +474,10 @@ struct R3Diag {
 	static std::string key2(const std::string& a, const std::string& b) {
 		return a + "|" + b;
 	}
-	void reset_day() { day_flow.clear(); }
+	void reset_day() {
+		day_flow.clear();
+		national_balance.clear();
+	}
 	void reset_all() {
 		day_flow.clear();
 		total_flow.clear();
@@ -553,18 +558,27 @@ struct R3Diag {
 	void note_national_freight(const std::string& nation, double value) {
 		note("national_freight", nation, value);
 	}
-	// Saldo do topo do dia (excedente - deficit) por nacao|produto.
+	// Saldo do topo do dia (excedente - deficit) por nacao|produto. Snapshot
+	// diario: `reset_day` limpa o mapa e cada dia reescreve a chave (nunca
+	// acumula entre dias).
 	void note_national_balance(const std::string& nation,
 			const std::string& product, double balance) {
 		if (!enabled || balance == 0.0) {
 			return;
 		}
-		national_balance[key2(nation, product)] += balance;
+		national_balance[key2(nation, product)] = balance;
 	}
 };
 
 struct WorldState {
 	int day = 0;
+	// R3a: embarques ja feitos no dia, compartilhados entre a camada nacional,
+	// o comercio de comida e o de bens quando `national_layer` esta ligada
+	// (teto unico `kMaxShipmentsPerDayShared` = 2 x 512, a capacidade das duas
+	// camadas pre-R3a). Runtime puro: zerado no `phase_reset` e nunca
+	// serializado; com a flag OFF os tres lacos mantem seus contadores locais
+	// como antes.
+	int shipments_today = 0;
 	CadenceState cadence;
 	// D-125: parâmetros de balanceamento da eficiência de produção (defaults
 	// declarados no JSON de produção; o save preserva o que foi aplicado).

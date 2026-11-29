@@ -406,10 +406,27 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	// O pedido inteiro entra como demanda desejada da sede, mesmo sem estoque:
 	// é o sinal que a IA lê para produzir/importar (estado vazio honesto).
 	hq_city.markets[product_index].desired += amount;
-	// D-091: o pedido da frota é a tentativa efetiva (financiado pelo orçamento
-	// do governo, limitado a `budget_share`); entra na pressão de preço.
+	// D-091: o pedido da frota é a tentativa efetiva (limitado a
+	// `budget_share`); entra na pressão de preço.
 	hq_city.markets[product_index].effective += amount;
-	const double budget = std::max(0.0, hq_city.government_budget)
+	// R3a (decisão do dono, §2.5): com `national_layer` ligada, a receita do
+	// frete vai ao setor privado da região de origem e o custo operacional da
+	// frota (combustível, peças, veículos) sai do MESMO lado privado. A frota
+	// é nacional e a sede é a cidade que já pagava; o caixa privado disponível
+	// é a soma das cidades da nação (serviços + firmas + claims), cobrado em
+	// ordem determinística de cidade. Sem a flag, o caminho antigo (orçamento
+	// público) continua bit-idêntico.
+	const bool private_owner = ws_.external_rework.national_layer;
+	double private_budget = 0.0;
+	if (private_owner) {
+		for (const int index : cities_found->second) {
+			private_budget += ws_.cities[static_cast<std::size_t>(index)]
+				.private_liquidity();
+		}
+	} else {
+		private_budget = std::max(0.0, hq_city.government_budget);
+	}
+	const double budget = private_budget
 		* std::clamp(budget_share, 0.0, 1.0);
 	struct Seller {
 		int city = 0;
@@ -452,13 +469,35 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 			continue;
 		}
 		const double cost = quantity * seller_entry.price;
-		hq_city.government_budget -= cost;
-		seller.firm_receive(cost);
+		double paid = cost;
+		if (private_owner) {
+			// `private_pay` debita serviços e depois firmas (com saque de
+			// claim) e devolve o efetivo; a quantidade acompanha o pagamento
+			// para conservar bens == dinheiro.
+			double remaining_cost = cost;
+			for (const int index : cities_found->second) {
+				if (remaining_cost <= 1e-9) {
+					break;
+				}
+				remaining_cost -= ws_.cities[static_cast<std::size_t>(index)]
+					.private_pay(remaining_cost, City::kR1TradeDomestic);
+			}
+			paid = cost - remaining_cost;
+			if (paid <= 1e-9) {
+				continue;
+			}
+			if (paid < cost - 1e-9) {
+				quantity = paid / seller_entry.price;
+			}
+		} else {
+			hq_city.government_budget -= cost;
+		}
+		seller.firm_receive(paid);
 		market.stock -= quantity;
 		market.demand += quantity;
 		market.sold += quantity;
-		seller.revenue_by_product[product_index] += cost;
-		spent += cost;
+		seller.revenue_by_product[product_index] += paid;
+		spent += paid;
 		remaining -= quantity;
 	}
 	const double bought = amount - remaining;

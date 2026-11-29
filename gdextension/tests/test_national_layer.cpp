@@ -4,14 +4,19 @@
 //   a) com a flag OFF `phase_national()` e no-op bit-identico (digest igual);
 //   b) com a flag ON o excedente de AGRA (mesma nacao AAA) atende a demanda
 //      insatisfeita de PORTUS, liquidando por `firm_pay`/`firm_receive`;
-//   c) a liquidacao conserva o dinheiro total e o frete interno vai ao setor
-//      privado da regiao de ORIGEM (firm_sub do vendedor), nao ao comprador;
+//   c) a liquidacao conserva o dinheiro total: bens no `firm_sub` do vendedor
+//      e frete no `service_sub` do vendedor (servico, nunca `firm_receive`);
 //   d) o matching e deterministico (duas rodadas identicas, mesmo digest);
-//   e) nao cruza a fronteira: um vendedor de outra nacao nao e usado.
+//   e) nao cruza a fronteira: um vendedor de outra nacao nao e usado;
+//   f) a ordem publicada tem legs/transito reais (comboio 3D);
+//   g) o teto de 512/dia e compartilhado com comida e bens;
+//   h) o custo da frota sai do bolso privado de servicos com a flag ON;
+//   i) o load zera a sonda/acumuladores de runtime (nada sobrevive ao save).
 #include "doctest/doctest.h"
 
 #include "pocket_world.h"
 
+#include "sim/save_state.h"
 #include "sim/sim_core.h"
 #include "sim/world_state.h"
 
@@ -93,16 +98,26 @@ TEST_CASE("R3a: camada nacional casa dentro da nacao e conserva") {
 	CHECK(world.ws.cities[0].markets[timber].stock == Approx(100.0 - amount));
 	// O comprador nao recebe na hora: a carga chega no dia seguinte.
 	CHECK(world.ws.cities[1].markets[timber].stock == Approx(0.0));
-	// O pool privado do comprador pagou; o do vendedor recebeu (bens + frete).
+	// O pool privado do comprador pagou bens + frete; o vendedor recebeu os
+	// bens no `firm_sub` e o frete no `service_sub` (frete e servico).
 	const double agra_gain = world.ws.cities[0].firm_sub - agra_firm_before;
+	const double agra_service_gain =
+		world.ws.cities[0].service_sub - agra_service_before;
 	const double portus_loss = portus_firm_before
 		- world.ws.cities[1].firm_sub;
 	CHECK(agra_gain > 0.0);
+	CHECK(agra_service_gain > 0.0);
 	CHECK(portus_loss > 0.0);
-	CHECK(agra_gain == Approx(portus_loss).epsilon(1e-9));
-	// Frete interno vai ao setor privado da origem (firm_sub), nao ao
-	// service_sub de ninguem.
-	CHECK(world.ws.cities[0].service_sub == Approx(agra_service_before));
+	CHECK(agra_gain + agra_service_gain
+		== Approx(portus_loss).epsilon(1e-9));
+	// O frete nao entrou no bolso de bens.
+	CHECK(world.ws.r3.national_value["AAA|timber"] == Approx(agra_gain));
+	// Legs/transito reais na ordem publicada (comboio 3D no comercio interno).
+	REQUIRE(!world.ws.last_orders.empty());
+	const ogs::TradeOrder& order = world.ws.last_orders.back();
+	CHECK(order.scope == ogs::MarketScope::National);
+	CHECK(!order.legs.empty());
+	CHECK(order.transit_hours > 0.0);
 	// Nenhuma moeda criada/destruida.
 	CHECK(world.core.money_total() == Approx(money_before));
 	// Sonda R3a publicada.
@@ -130,6 +145,102 @@ TEST_CASE("R3a: matching deterministico na mesma nacao") {
 		== Approx(second.ws.in_transit[0].amount).epsilon(1e-12));
 	CHECK(ogs::test::digest(first.ws, first.core)
 		== ogs::test::digest(second.ws, second.core));
+}
+
+TEST_CASE("R3a: saldo nacional e snapshot diario, nunca soma do run") {
+	ogs::R3Diag probe;
+	probe.enabled = true;
+	probe.note_national_balance("AAA", "timber", 5.0);
+	CHECK(probe.national_balance["AAA|timber"] == Approx(5.0));
+	probe.reset_day();
+	CHECK(probe.national_balance.empty());
+	// No dia seguinte o saldo e REESCRITO (7), nao somado ao anterior.
+	probe.note_national_balance("AAA", "timber", 7.0);
+	CHECK(probe.national_balance["AAA|timber"] == Approx(7.0));
+}
+
+TEST_CASE("R3a: teto unico do dia e compartilhado com comida e bens") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	seed_timber(world, 100.0, 0.0);
+	world.ws.cities[0].center = {0.0, 0.0};
+	world.ws.cities[1].center = {1200.0, 800.0};
+	world.ws.external_rework.national_layer = true;
+	world.ws.shipments_today =
+		static_cast<int>(ogs::kMaxShipmentsPerDayShared) - 1;
+
+	world.core.phase_national();
+
+	CHECK(world.ws.shipments_today
+		== static_cast<int>(ogs::kMaxShipmentsPerDayShared));
+	CHECK(world.ws.in_transit.size() <= 1);
+}
+
+TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
+	ogs::test::PocketWorld on;
+	seed_cash(on, 1000000.0);
+	on.ws.external_rework.national_layer = true;
+	on.ws.cities[0].service_receive(1000.0);
+	const int diesel = on.ws.fleet_product_diesel;
+	REQUIRE(diesel >= 0);
+	on.ws.cities[1].markets[diesel].stock = 10.0;
+	on.ws.cities[1].markets[diesel].price = 40.0;
+	const double gov_before = on.ws.cities[0].government_budget;
+	const double private_before = on.ws.cities[0].private_total();
+	const double seller_before = on.ws.cities[1].firm_sub;
+	double spent = 0.0;
+	double unfilled = 0.0;
+	on.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
+	CHECK(spent > 0.0);
+	CHECK(on.ws.cities[0].government_budget == Approx(gov_before));
+	// O pagador (sede AGRA) perde do bolso privado; o vendedor (PORTUS)
+	// recebe no bolso de firmas: transferencia privada, sem subsidio publico.
+	CHECK(on.ws.cities[0].private_total()
+		== Approx(private_before - spent).epsilon(1e-9));
+	CHECK(on.ws.cities[1].firm_sub
+		== Approx(seller_before + spent).epsilon(1e-9));
+
+	// OFF: o caminho antigo (orcamento publico) continua.
+	ogs::test::PocketWorld off;
+	seed_cash(off, 1000000.0);
+	off.ws.cities[0].government_budget = 1000.0;
+	off.ws.cities[1].markets[diesel].stock = 10.0;
+	off.ws.cities[1].markets[diesel].price = 40.0;
+	const double off_service_before = off.ws.cities[0].service_sub;
+	spent = 0.0;
+	unfilled = 0.0;
+	off.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
+	CHECK(spent > 0.0);
+	CHECK(off.ws.cities[0].government_budget == Approx(1000.0 - spent));
+	CHECK(off.ws.cities[0].service_sub == Approx(off_service_before));
+}
+
+TEST_CASE("R3a: load zera a sonda sem tocar no formato do save") {
+	ogs::test::PocketWorld source;
+	seed_cash(source, 1000000.0);
+	seed_timber(source, 100.0, 0.0);
+	source.ws.cities[0].center = {0.0, 0.0};
+	source.ws.cities[1].center = {1200.0, 800.0};
+	source.ws.external_rework.national_layer = true;
+	source.ws.r3.enabled = true;
+	source.core.phase_national();
+	REQUIRE(!source.ws.r3.total_flow.empty());
+	REQUIRE(!source.ws.r3.national_value.empty());
+
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	CHECK_FALSE(saved.has("r3"));
+	CHECK_FALSE(saved.has("external_rework"));
+
+	ogs::test::PocketWorld target;
+	target.ws.r3.enabled = true;
+	ogs::save::from_value(target.ws, target.core, saved);
+
+	CHECK(target.ws.r3.enabled);
+	CHECK(target.ws.r3.total_flow.empty());
+	CHECK(target.ws.r3.national_value.empty());
+	CHECK(target.ws.r3.national_balance.empty());
+	CHECK(target.ws.shipments_today == 0);
 }
 
 TEST_CASE("R3a: nao cruza a fronteira (vendedor de outra nacao nao e usado)") {

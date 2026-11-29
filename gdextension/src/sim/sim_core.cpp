@@ -859,6 +859,10 @@ void SimCore::phase_reset() {
 	if (ws_.r3.enabled) {
 		ws_.r3.reset_day();
 	}
+	// R3a: contador unico de embarques do dia (nacional + comida + bens), com
+	// teto `kMaxShipmentsPerDayShared`. So consumido com `national_layer` ON;
+	// runtime puro, nunca vai ao save.
+	ws_.shipments_today = 0;
 	for (int index = 0; index < ws_.products; ++index) {
 		ws_.produced_today[index] = 0.0;
 		ws_.consumed_today[index] = 0.0;

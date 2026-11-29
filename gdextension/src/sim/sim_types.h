@@ -2342,6 +2342,23 @@ struct Region {
 			}
 			return value;
 		}
+		// R3a: debita o bolso privado INTEIRO da cidade (servicos e depois
+		// firmas), cada sub-saldo com saque de claim do §4.6. Usado pelo custo
+		// operacional da frota quando `national_layer` esta ligada: a receita
+		// do frete vai ao setor privado da origem e o custo sai do mesmo lado
+		// privado, sem subsidio do orcamento publico. A invariante
+		// `firm_sub + service_sub == private_cash` e preservada pelos dois
+		// primitivos; o retorno e o valor efetivamente debitado.
+		double private_pay(double value, int flow = kR1Other) {
+			if (value <= 0.0) {
+				return 0.0;
+			}
+			double paid = service_pay(value, flow);
+			if (paid < value - 1e-9) {
+				paid += firm_pay(value - paid, flow);
+			}
+			return paid;
+		}
 		// Pagamento EXTERNO (fora do setor privado) de um setor. Desligada a
 		// flag e o mesmo `firm_pay`/`service_pay` de antes; ligada, debita o
 		// sub-saldo e consome o sub-teto diario (experimento) pelo efetivo.
@@ -2596,6 +2613,8 @@ struct Region {
 		// dentro do laço de bens. Só medição — nenhum efeito no jogo.
 		kPhaseTradeFoodPrep, kPhaseTradeFoodCalc, kPhaseTradeFoodSettle,
 		kPhaseTradeGoodsCand, kPhaseTradeGoodsOffers, kPhaseTradeGoodsSettle,
+		// R3a: zona propria da camada nacional (antes caia em `trade_goods`).
+		kPhaseTradeNational,
 		// Zonas de perfil da A6 (cadência): custo dos sistemas candidatos a sair
 		// do diário (moradia, solo, prefeitura, decisões de serviço) e do
 		// retrato/fase da IA. Só medição — nenhum efeito no jogo.

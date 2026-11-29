@@ -1704,6 +1704,7 @@ Dictionary EconomySim::get_profile() const {
 		"fiscal_city_gov", "fiscal_equalize", "fiscal_groups",
 		"trade_food_prep", "trade_food_calc", "trade_food_settle",
 		"trade_goods_cand", "trade_goods_offers", "trade_goods_settle",
+		"trade_national",
 		"housing", "land_month", "fleet_day", "services_decisions", "ai", "ai_view",
 		"region", "migration", "social", "property", "agriculture", "storage",
 		"stock", "bank_crisis", "crisis", "power", "power_settle",
