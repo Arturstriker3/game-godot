@@ -95,6 +95,9 @@ public:
 	// O excedente de uma cidade atende primeiro a demanda insatisfeita de outra
 	// cidade da mesma nação, antes da exportação ao fantasma.
 	void phase_national();
+	// 4c-ter. R3c: camada mundial de matching entre paises (bens nao
+	// alimentares). Sem `rework.external.world_trade` e no-op bit-identico.
+	void phase_world();
 	// 2b-R3b. Frete ao dono da frota: devolve em parcelas determinísticas o
 	// estoque LEGADO de `transport_cash` ao setor privado das regiões de
 	// origem (pro rata à atividade de frete medida). No-op sem a flag
@@ -869,6 +872,10 @@ private:
 	// vai ao setor privado da região de origem (`firm_sub`). Sem a flag
 	// `rework.external.national_layer` é no-op (mundo bit-idêntico).
 	void trade_national();
+	// 4c-ter (R3c): matching deterministico entre nacoes. Oferta exportavel de
+	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
+	// com bonus de permanencia declarado. So roda com `world_trade`.
+	void trade_world();
 };
 
 } // namespace ogs

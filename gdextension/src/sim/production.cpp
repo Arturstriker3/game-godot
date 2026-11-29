@@ -506,6 +506,12 @@ void SimCore::phase_raw() {
 				if (product_is_input[static_cast<std::size_t>(product)] != 0) {
 					continue;  // insumo de cadeia ativa: fica no mercado interno
 				}
+				// R3c: com `world_trade` o fantasma deixa de comprar bens. A
+				// exportacao passa a existir so contra demanda real de outro
+				// pais (`trade_world`); o residuo fica em estoque.
+				if (ws_.external_rework.world_trade) {
+					continue;
+				}
 				const double ceiling = city.external_demand[product];
 				if (ceiling <= 0.0) {
 					continue;  // sem demanda externa declarada (sem depósito/aptidão)

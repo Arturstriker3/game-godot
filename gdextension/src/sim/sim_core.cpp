@@ -157,6 +157,13 @@ void SimCore::set_external_rework(const ExternalRework& flags) {
 	if (!flags.freight_owner) {
 		ws_.freight_owner_activity.clear();
 	}
+	// R3c: o preco mundial e estado de RUNTIME. Desligado, o anel e descartado
+	// (nada sobrevive ao save nem a um A/B com a flag OFF).
+	if (!flags.world_trade) {
+		ws_.world_price.reset();
+	} else {
+		ws_.world_price.ensure(ws_.products);
+	}
 }
 
 void SimCore::settle_freight(City& buyer, City& seller, double freight) {

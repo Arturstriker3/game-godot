@@ -778,8 +778,9 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	}
 	// R3 (rework.external): bloco do setor externo. R3.0 = `probe` (sonda de
 	// leitura, sha-neutra); R3a = `national_layer`; R3b = `freight_owner`
-	// (alias `freight`) + `transport_cash_return_daily_frac`.
-	// `world_trade`/`services_grant`/`bop` seguem RESERVADAS.
+	// (alias `freight`) + `transport_cash_return_daily_frac`; R3c =
+	// `world_trade` (matching entre paises + preco mundial MA30).
+	// `services_grant`/`bop` seguem RESERVADAS.
 	const Dictionary external_block = values.get("external", Dictionary());
 	ExternalRework external;
 	external.probe = bool(external_block.get("probe", false));
@@ -796,11 +797,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	external.bop = bool(external_block.get("bop", false));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
-	if (external.world_trade || external.services_grant || external.bop) {
+	if (external.services_grant || external.bop) {
 		UtilityFunctions::push_error(
-			"rework.external: world_trade/services_grant/bop reservadas "
-			"(implementado: probe, national_layer e freight_owner); nenhuma "
-			"delas muda o mundo");
+			"rework.external: services_grant/bop reservadas "
+			"(implementado: probe, national_layer, freight_owner e "
+			"world_trade); nenhuma delas muda o mundo");
 	}
 	sim_core_.set_external_rework(external);
 	status_invalidate();

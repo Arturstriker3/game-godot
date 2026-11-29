@@ -826,6 +826,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// sobrevivam quando o mesmo `WorldState` recebe um save; `enabled` (vindo
 	// das flags) e preservado por `reset_all`. Nenhuma chave do save muda.
 	ws.r3.reset_all();
+	ws.world_price.reset();
 	// R3b: a base de rateio da rampa do `transport_cash` tambem e runtime puro;
 	// o estoque legado (que E serializado) continua no save e sera devolvido
 	// conforme a atividade de frete medida daqui em diante.

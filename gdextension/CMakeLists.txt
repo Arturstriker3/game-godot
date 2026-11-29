@@ -218,6 +218,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_external_probe.cpp
     tests/test_national_layer.cpp
         tests/test_freight_owner.cpp
+        tests/test_world_trade.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

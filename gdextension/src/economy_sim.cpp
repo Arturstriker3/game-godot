@@ -2429,6 +2429,30 @@ Dictionary EconomySim::get_r3_diag_status() {
 	out["money_total"] = sim_core_.money_total();
 	out["emission_today"] = ws_.emission_today;
 	out["bank_money_today"] = ws_.bank_money_today;
+	// R3c: preco mundial emergente por produto (MA30 dos CIF executados).
+	// Publicado SO com `world_trade`: a flag OFF mantem o status bit-identico.
+	if (ws_.external_rework.world_trade) {
+		Dictionary world_price;
+		for (int product = 0; product < ws_.products; ++product) {
+			const WorldPrice::Row row =
+				ws_.world_price.row(product, ws_.day);
+			Dictionary item;
+			item["no_data"] = !row.has_data;
+			item["ma30"] = row.ma30;
+			item["unit"] = row.unit;
+			item["volume_t"] = row.volume;
+			item["coverage"] = row.coverage;
+			item["p10"] = row.p10;
+			item["p90"] = row.p90;
+			item["carried_days_30d"] = row.carried_days;
+			item["age_days"] = row.age_days;
+			item["txns"] = row.txns;
+			world_price[String(
+				ws_.product_names[static_cast<std::size_t>(product)].c_str())]
+				= item;
+		}
+		out["world_price"] = world_price;
+	}
 	Dictionary external;
 	external["probe"] = ws_.external_rework.probe;
 	external["probe_effective"] = ws_.r3.enabled;

@@ -448,6 +448,193 @@ struct ExternalRework {
 	double transport_cash_return_daily_frac = 0.005;
 };
 
+// R3c - preco mundial emergente. Por produto, guarda os ultimos 30 dias
+// fechados (janela de CALENDARIO) com o valor/volume CIF das transacoes
+// internacionais executadas. Dia com menos de `kMinTxns` transacoes ou sem
+// volume e `carried` (peso 0 no MA30); nunca se interpola. O indice e
+// informativo no R3c: nao reescreve o preco local, apenas alimenta a sonda e
+// as fases seguintes. Runtime puro: nao entra no save; com a flag OFF o mundo
+// fica bit-identico ao anterior.
+struct WorldPrice {
+	static constexpr int kWindowDays = 30;
+	static constexpr int kMinTxns = 3;
+	// Bonus de permanencia declarado (tie-break de ORDENACAO, nao preco):
+	// o fornecedor de ontem tem 1% de vantagem na escada do matching.
+	static constexpr double kSupplierBonus = 0.01;
+
+	struct Day {
+		int day = -1;
+		bool has_data = false;
+		double value = 0.0;
+		double volume = 0.0;
+		double unit = 0.0;
+		double p10 = 0.0;
+		double p90 = 0.0;
+		double unserved = 0.0;
+		int txns = 0;
+	};
+
+	struct Row {
+		bool has_data = false;
+		double ma30 = 0.0;
+		double unit = 0.0;
+		double volume = 0.0;
+		double coverage = 0.0;
+		double p10 = 0.0;
+		double p90 = 0.0;
+		int carried_days = 0;
+		int age_days = -1;
+		int txns = 0;
+	};
+
+	int products = 0;
+	std::vector<std::vector<Day>> ring;
+	std::vector<double> day_value;
+	std::vector<double> day_volume;
+	std::vector<double> day_unserved;
+	std::vector<int> day_txns;
+	std::vector<std::vector<double>> day_units;
+	// Ultimo fornecedor por (nacao compradora|produto) -> nacao vendedora.
+	std::map<std::string, std::string> last_supplier;
+
+	void ensure(int count) {
+		if (count <= products) {
+			return;
+		}
+		const std::size_t size = static_cast<std::size_t>(count);
+		ring.resize(size);
+		day_value.resize(size, 0.0);
+		day_volume.resize(size, 0.0);
+		day_unserved.resize(size, 0.0);
+		day_txns.resize(size, 0);
+		day_units.resize(size);
+		products = count;
+	}
+
+	void note(int product, double cif_value, double volume) {
+		if (product < 0 || volume <= 0.0 || cif_value <= 0.0) {
+			return;
+		}
+		ensure(product + 1);
+		if (product >= products) {
+			return;
+		}
+		const std::size_t index = static_cast<std::size_t>(product);
+		day_value[index] += cif_value;
+		day_volume[index] += volume;
+		++day_txns[index];
+		day_units[index].push_back(cif_value / volume);
+	}
+
+	void note_unserved(int product, double volume) {
+		if (product < 0 || volume <= 0.0) {
+			return;
+		}
+		ensure(product + 1);
+		if (product >= products) {
+			return;
+		}
+		day_unserved[static_cast<std::size_t>(product)] += volume;
+	}
+
+	static double percentile(const std::vector<double>& sorted, double q) {
+		if (sorted.empty()) {
+			return 0.0;
+		}
+		const double pos = q * static_cast<double>(sorted.size() - 1);
+		std::size_t index = static_cast<std::size_t>(pos + 0.5);
+		if (index >= sorted.size()) {
+			index = sorted.size() - 1;
+		}
+		return sorted[index];
+	}
+
+	void finalize_day(int day) {
+		for (int product = 0; product < products; ++product) {
+			const std::size_t index = static_cast<std::size_t>(product);
+			Day entry;
+			entry.day = day;
+			entry.txns = day_txns[index];
+			entry.volume = day_volume[index];
+			entry.value = day_value[index];
+			entry.unserved = day_unserved[index];
+			entry.has_data = entry.txns >= kMinTxns
+				&& entry.volume > 0.0 && entry.value > 0.0;
+			if (entry.has_data) {
+				entry.unit = entry.value / entry.volume;
+				std::vector<double> units = day_units[index];
+				std::sort(units.begin(), units.end());
+				entry.p10 = percentile(units, 0.10);
+				entry.p90 = percentile(units, 0.90);
+			}
+			ring[index].push_back(entry);
+			if (static_cast<int>(ring[index].size()) > kWindowDays) {
+				ring[index].erase(ring[index].begin());
+			}
+			day_value[index] = 0.0;
+			day_volume[index] = 0.0;
+			day_unserved[index] = 0.0;
+			day_txns[index] = 0;
+			day_units[index].clear();
+		}
+	}
+
+	Row row(int product, int current_day) const {
+		Row out;
+		if (product < 0 || product >= products) {
+			return out;
+		}
+		const std::vector<Day>& days = ring[static_cast<std::size_t>(product)];
+		double value = 0.0;
+		double volume = 0.0;
+		double total_volume = 0.0;
+		double unserved = 0.0;
+		int last_valid_day = -1;
+		for (const Day& day : days) {
+			total_volume += day.volume;
+			unserved += day.unserved;
+			if (day.has_data) {
+				value += day.value;
+				volume += day.volume;
+				if (day.day > last_valid_day) {
+					last_valid_day = day.day;
+				}
+			} else {
+				++out.carried_days;
+			}
+		}
+		out.volume = total_volume;
+		out.has_data = volume > 0.0;
+		out.ma30 = out.has_data ? value / volume : 0.0;
+		out.coverage = (total_volume + unserved) > 0.0
+			? total_volume / (total_volume + unserved) : 1.0;
+		if (!days.empty()) {
+			const Day& last = days.back();
+			out.txns = last.txns;
+			if (last.has_data) {
+				out.unit = last.unit;
+				out.p10 = last.p10;
+				out.p90 = last.p90;
+			}
+		}
+		if (last_valid_day >= 0) {
+			out.age_days = current_day - last_valid_day;
+		}
+		return out;
+	}
+
+	void reset() {
+		products = 0;
+		ring.clear();
+		day_value.clear();
+		day_volume.clear();
+		day_unserved.clear();
+		day_txns.clear();
+		day_units.clear();
+		last_supplier.clear();
+	}
+};
+
 // R3.0 - sonda do setor externo. Acumula, por sitio do fantasma e por nacao,
 // os fluxos que hoje so existem como debito/credito em `foreign_cash`.
 // `enabled == false` nao escreve nada: o mundo fica bit-identico ao de antes
@@ -914,6 +1101,7 @@ struct WorldState {
 	// apenas; nenhum dos dois entra no save.
 	ExternalRework external_rework;
 	R3Diag r3;
+	WorldPrice world_price;
 	// R3b - frete ao dono: fracao diaria da rampa do `transport_cash` legado
 	// (vem de rework.external.transport_cash_return_daily_frac) e a atividade
 	// de frete acumulada por cidade de ORIGEM (id), base do rateio da rampa.

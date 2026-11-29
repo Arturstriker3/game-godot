@@ -105,6 +105,10 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// `rework.external.national_layer`, é no-op (mundo bit-idêntico).
 	core.phase_national();
 
+	// 4c-ter. R3c: camada mundial de matching entre paises, depois da camada
+	// nacional e antes da exportacao ao fantasma. Sem `world_trade` e no-op.
+	core.phase_world();
+
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira).
 	core.phase_raw();
 
