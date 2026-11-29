@@ -187,7 +187,10 @@ const HEAT_SWATCH_COLORS := {
 }
 ## Cores das setas de comércio no modo rotas (mesmas de map/trade_flow_layer.gd).
 const ROUTE_LAND_COLOR := Color("#C9A24A")
-const ROUTE_SEA_COLOR := Color("#6F8F8C")
+## Marítimo (M4): pesponto de baixo contraste sobre o feltro. HEX de TELA (a
+## legenda é UI, não passa pelo pipeline 3D): o mapa autora ~#22606A no mesmo
+## espaço do uniforme do mar, que na tela dá exatamente este tom.
+const ROUTE_SEA_COLOR := Color("#22606A")
 ## Escala da amostra de espessura na legenda (t/dia): três degraus do arco.
 const ROUTE_THICKNESS_STEPS := [100.0, 1000.0, 10000.0]
 
@@ -1994,7 +1997,10 @@ func _make_routes_filter_row(modal: String) -> Button:
 	_route_checks[modal] = stamp
 
 	var color := ROUTE_LAND_COLOR if modal == "land" else ROUTE_SEA_COLOR
-	row.add_child(LegendFlowSample.new(color, 3.0))
+	var is_sea := modal == "sea"
+	# O marítimo é pesponto fino sem cabeça no mapa; a amostra segue o mesmo
+	# desenho para a legenda não prometer uma seta que o mapa não tem.
+	row.add_child(LegendFlowSample.new(color, 1.2 if is_sea else 3.0, is_sea))
 
 	var label := UiKit.label(I18n.t("map.routes." + modal), UiKit.FS_SMALL,
 			UiKit.TINTA)
@@ -3871,15 +3877,19 @@ class RailSeal extends Control:
 		draw_texture_rect(_texture, Rect2(center - side * 0.5, side), false, glyph)
 
 
-## Amostra de cor/espessura da seta de comércio: traço horizontal na cor do
-## modal (latão/aço) com uma ponta de seta, do mesmo jeito que o mapa desenha.
+## Amostra de cor/espessura da rota de comércio: traço horizontal na cor do
+## modal (latão/aço) com uma ponta de seta, do mesmo jeito que o mapa desenha o
+## terrestre. Com `dotted` (marítimo, M4) é só o pesponto: traços curtos com
+## vão e nenhuma cabeça.
 class LegendFlowSample extends Control:
 	var _color: Color
 	var _thickness: float
+	var _dotted: bool
 
-	func _init(color: Color, thickness: float) -> void:
+	func _init(color: Color, thickness: float, dotted: bool = false) -> void:
 		_color = color
 		_thickness = maxf(thickness, 1.0)
+		_dotted = dotted
 		custom_minimum_size = Vector2(52.0, maxf(12.0, _thickness + 4.0))
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3887,6 +3897,13 @@ class LegendFlowSample extends Control:
 	func _draw() -> void:
 		var y := size.y * 0.5
 		var tip_x := size.x - 2.0
+		if _dotted:
+			var x := 0.0
+			while x < tip_x:
+				draw_line(Vector2(x, y), Vector2(minf(x + 3.0, tip_x), y),
+						_color, _thickness, true)
+				x += 8.0
+			return
 		draw_line(Vector2(0.0, y), Vector2(tip_x - 1.0, y), _color, _thickness,
 				true)
 		var head := PackedVector2Array([

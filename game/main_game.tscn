@@ -5,7 +5,7 @@
 
 [sub_resource type="Environment" id="Environment_433cb"]
 background_mode = 1
-background_color = Color(0.0392157, 0.054902, 0.0588235, 1)
+background_color = Color(0.070, 0.246, 0.274, 1)
 ambient_light_source = 2
 ambient_light_color = Color(0.619608, 0.658824, 0.580392, 1)
 ambient_light_energy = 0.45

@@ -692,15 +692,17 @@ func _exit_tree() -> void:
 
 
 ## Troca o modo de mapa sem reconstruir a geometria: só visibilidade e uniformes.
-## O modo "political" usa base de atlas (chapado); rotas usa a carta branca
-## (MapBase) como os modos de recursos, e os demais usam satélite.
+## "political" e "routes" usam a base de atlas (tabuleiro de feltro); os modos de
+## calor (densidade/recursos/energia) usam a carta branca (MapBase) e o
+## geográfico, o satélite.
 func set_mode(mode: String) -> void:
 	_mode = mode
-	var is_atlas := mode == "political"
-	# Rotas usa a carta branca (MapBase), mas mantém as fronteiras discretas do
-	# overlay político — como o mapa de recursos. Só a geografia (fundo de
-	# satélite) e o atlas político (que já desenha costa e fronteiras) dispensam.
-	var show_overlay := mode not in ["geographic", "political"]
+	var is_atlas := mode == "political" or mode == "routes"
+	# Rotas (M4) é o "mapa de operações": o mesmo tabuleiro de feltro do político,
+	# com o pesponto das rotas por cima. O atlas já desenha costa e fronteiras,
+	# então o overlay não entra. Os modos de calor continuam sobre a carta branca
+	# com fronteiras discretas do overlay - como o mapa de recursos.
+	var show_overlay := mode not in ["geographic", "political", "routes"]
 
 	# Aplica em todas as cópias laterais (wrap), não só na central.
 	for root in _content_roots():

@@ -103,10 +103,12 @@ uniform float province_width_px = 0.85;
 uniform float province_opacity : hint_range(0.0, 1.0) = 0.40;
 uniform float coast_width_px = 1.15;
 
-// Vinheta polar: funde a borda do mundo com a cor de fundo do ambiente
-// (main_game.tscn), então o horizonte não mostra a quina da prancha.
+// Vinheta polar: funde a borda do mundo com o MESMO petróleo do mar, para não
+// haver faixa "noite" acima de 78°N / abaixo de 60°S no zoom máximo. O valor é o
+// mesmo `sea_deep` (autorado; na tela sai ~#17505A) e o MESMO background do
+// ambiente em `game/main_game.tscn` — os dois lados da borda coincidem.
 uniform float vignette_start : hint_range(0.0, 0.5) = 0.09;
-uniform vec3 vignette_color : source_color = vec3(0.0392, 0.0549, 0.0588);
+uniform vec3 vignette_color : source_color = vec3(0.070, 0.246, 0.274);
 
 // Água interior (Natural Earth 10m: rios e lagos). `lake_bias` é o viés de
 // interior gravado no canal A do SDF (LAKE_BIAS em tools/build_atlas_layers.py).
