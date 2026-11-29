@@ -218,6 +218,19 @@ public:
 	/** Fluxos do dia + totais do run + comercio por nacao/produto. So leitura. */
 	Dictionary get_r3_diag_status();
 	/**
+	 * R3c (plano 2.3): fracao minima do volume do bem na janela de 30 d para
+	 * o dia valer como preco mundial. Parametro de PUBLICACAO (0 desliga);
+	 * default provisorio 0,01 documentado no R3.md, a calibrar pelo dono.
+	 */
+	void set_world_price_min_volume_share(double share);
+	/**
+	 * R3c (§2.9): metricas de OBSERVACAO do matching/preco mundial -
+	 * switch_rate_30d, flip_flop_pairs, cobertura por produto (>= 0,5
+	 * atende/nao atende), unserved_share e oscilacao yoy do MA30. So leitura:
+	 * nada move dinheiro nem muda a trajetoria.
+	 */
+	Dictionary get_world_price_metrics();
+	/**
 	 * R3b (teste/laboratorio): semeia o estoque LEGADO de `transport_cash`,
 	 * simulando a migracao de um save da economia anterior. Nao e atalho de
 	 * jogo (nao ha botao/tecla/HUD): existe para medir a rampa. Devolve o

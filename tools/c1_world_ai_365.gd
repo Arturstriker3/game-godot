@@ -201,6 +201,9 @@ var _freight_owner_set := false
 # override vale o rework.json (default false). OFF e bit-identico ao R3b.
 var _world_trade_on := false
 var _world_trade_set := false
+# R3c: `--world-min-volume-share=X` (0 desliga) sobrescreve o default do
+# nucleo (0,01 PROVISORIO, a calibrar pelo dono). -1 = usa o default.
+var _world_min_volume_share := -1.0
 # R3c: amostra de bens cuja serie diaria de preco mundial o probe publica.
 const WORLD_PRICE_SAMPLE := ["wheat", "oil", "cotton", "iron", "copper"]
 var _transport_return_frac := 0.0
@@ -375,6 +378,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_WORLD_TRADE") != "":
 		_world_trade_on = OS.get_environment("OGS_C1_WORLD_TRADE") != "0"
 		_world_trade_set = true
+	if OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE") != "":
+		_world_min_volume_share = float(
+			OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE"))
 	if OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC") != "":
 		_transport_return_frac = float(
 			OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC"))
@@ -451,6 +457,8 @@ func _init() -> void:
 		elif arg.begins_with("--world-trade="):
 			_world_trade_on = arg.split("=", true, 1)[1] != "0"
 			_world_trade_set = true
+		elif arg.begins_with("--world-min-volume-share="):
+			_world_min_volume_share = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--transport-return-frac="):
 			_transport_return_frac = float(arg.split("=", true, 1)[1])
 			_transport_return_frac_set = true
@@ -1232,6 +1240,8 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 		"external": probe.get("external", {}),
 		"world_price": probe.get("world_price", {}),
 	}
+	if sim.has_method("get_world_price_metrics"):
+		out["world_price_metrics"] = sim.get_world_price_metrics()
 	if sim.has_method("get_balance_status"):
 		out["balance"] = sim.get_balance_status()
 	return out
@@ -1316,6 +1326,47 @@ func _print_r3_diag(report: Dictionary) -> void:
 		float(totals.get("transport_cash_return", 0.0)),
 		float(report.get("transport_cash", 0.0)),
 		float(report.get("transport_cash_return_daily_frac", 0.0))])
+	_print_world_price_metrics(report.get("world_price_metrics", {}))
+
+
+## R3c (§2.9): resumo imprimivel das metricas de OBSERVACAO do matching e do
+## preco mundial. Nao decide nada; o JSON tem o detalhe por produto.
+func _print_world_price_metrics(metrics: Dictionary) -> void:
+	if metrics.is_empty() or not bool(metrics.get("enabled", false)):
+		return
+	print(("[r3c] matching 30d: switch_rate=%.4f (%d/%d pares), "
+		+ "flip_flop_pairs=%d (volta em <=%dd), unserved_share=%.4f")
+		% [float(metrics.get("switch_rate", 0.0)),
+		int(metrics.get("switched_pairs", 0)),
+		int(metrics.get("switch_pairs", 0)),
+		int(metrics.get("flip_flop_pairs", 0)),
+		int(metrics.get("flip_flop_days", 5)),
+		float(metrics.get("unserved_share", 0.0))])
+	print(("[r3c] coverage>=0,50: %d/%d produtos medidos (sem comercio=%d); "
+		+ "yoy max=%.4f (%s)")
+		% [int(metrics.get("coverage_ok", 0)),
+		int(metrics.get("coverage_total", 0)),
+		int(metrics.get("coverage_no_trade", 0)),
+		float(metrics.get("max_yoy_oscillation", 0.0)),
+		String(metrics.get("max_yoy_product", ""))])
+	print(("[r3c] publicacao: min_txns=%d min_volume_share=%.4f (provisorio) "
+		+ "bonus_permanencia=%.3f")
+		% [int(metrics.get("min_txns", 3)),
+		float(metrics.get("min_volume_share", 0.0)),
+		float(metrics.get("supplier_bonus", 0.0))])
+	var fails := PackedStringArray()
+	var products: Dictionary = metrics.get("products", {})
+	for product_id: String in products:
+		var item: Dictionary = products[product_id]
+		var measured := float(item.get("volume_t", 0.0)) \
+			+ float(item.get("unserved_t", 0.0))
+		if measured <= 0.0 or bool(item.get("coverage_ok", false)):
+			continue
+		fails.append("%s=%.3f" % [product_id,
+			float(item.get("coverage", 0.0))])
+	if not fails.is_empty():
+		print("[r3c] coverage <0,50 (%d): %s"
+			% [fails.size(), ", ".join(fails)])
 
 
 func _r1_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
@@ -2785,6 +2836,11 @@ func _run() -> void:
 	# R3.0: sonda do setor externo (`--r3-diag`). So leitura.
 	if sim.has_method("set_r3_diag"):
 		sim.set_r3_diag(_r3_diag)
+	# R3c: fracao minima de volume do dia (publicacao do preco mundial).
+	if _world_min_volume_share >= 0.0 \
+			and sim.has_method("set_world_price_min_volume_share"):
+		sim.set_world_price_min_volume_share(_world_min_volume_share)
+		print("[c1] R3c min_volume_share=%.4f" % _world_min_volume_share)
 	_cotton_index = _products.find("cotton")
 	if _profile and sim.has_method("set_profiling"):
 		sim.set_profiling(true)

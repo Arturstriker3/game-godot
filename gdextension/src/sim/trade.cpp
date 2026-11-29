@@ -2529,6 +2529,11 @@ void SimCore::trade_world() {
 				ws_.world_price.note(product, goods_value + freight, amount);
 				ws_.world_price.last_supplier[supplier_key] = seller.nation;
 				if (ws_.r3.enabled) {
+					// §2.9: observacao do churn do matching. Nao decide nada.
+					ws_.world_price.note_supplier(supplier_key, ws_.day,
+						seller.nation);
+				}
+				if (ws_.r3.enabled) {
 					ws_.r3.note_export_real(seller.nation, product_id,
 						goods_value, amount);
 					ws_.r3.note_import_real(buyer_city.nation, product_id,
@@ -2634,6 +2639,9 @@ void SimCore::phase_trade() {
 	// anel e runtime puro: com a flag OFF nada e escrito.
 	if (ws_.external_rework.world_trade) {
 		ws_.world_price.finalize_day(ws_.day);
+		if (ws_.r3.enabled) {
+			ws_.world_price.observe(ws_.day);
+		}
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseTrade);

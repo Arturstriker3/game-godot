@@ -144,6 +144,11 @@ void SimCore::set_r3_diag(bool enabled) {
 	}
 }
 
+void SimCore::set_world_price_min_volume_share(double share) {
+	// R3c: parametro de publicacao do preco mundial (nao entra na trajetoria).
+	ws_.world_price.min_volume_share = std::clamp(share, 0.0, 1.0);
+}
+
 void SimCore::set_external_rework(const ExternalRework& flags) {
 	ws_.external_rework = flags;
 	ws_.r3.enabled = flags.probe;

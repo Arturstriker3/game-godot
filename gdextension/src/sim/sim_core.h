@@ -221,6 +221,10 @@ public:
 	// R3.0: liga a sonda do setor externo (`--r3-diag`). Com false nenhuma
 	// escrita acontece e o mundo e bit-identico ao de antes da sonda.
 	void set_r3_diag(bool enabled);
+	// R3c (§2.3): fracao minima do volume do bem na janela para o dia valer
+	// como preco. Parametro de PUBLICACAO (0 desliga); default provisorio
+	// WorldPrice::kMinVolumeShare, a calibrar pelo dono.
+	void set_world_price_min_volume_share(double share);
 	// R3 (rework.external): flags do bloco. No R3.0 so `probe` tem efeito; as
 	// demais ficam reservadas (nenhuma regra as le ainda).
 	void set_external_rework(const ExternalRework& flags);

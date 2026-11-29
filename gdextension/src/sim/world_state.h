@@ -10,6 +10,7 @@
 #include "power.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -461,6 +462,13 @@ struct WorldPrice {
 	// Bonus de permanencia declarado (tie-break de ORDENACAO, nao preco):
 	// o fornecedor de ontem tem 1% de vantagem na escada do matching.
 	static constexpr double kSupplierBonus = 0.01;
+	// R3c (plano 2.3): volume minimo do dia como fracao do volume do bem na
+	// janela de 30 d. O plano NAO declara um valor (so o nome do parametro);
+	// 1% e o default PROVISORIO declarado no R3.md, a calibrar pelo dono.
+	// Abaixo disso o dia e `carried` (peso 0); 0 desliga o criterio.
+	static constexpr double kMinVolumeShare = 0.01;
+	// §2.9: par que volta ao fornecedor anterior em ate 5 d e `flip_flop`.
+	static constexpr int kFlipFlopDays = 5;
 
 	struct Day {
 		int day = -1;
@@ -482,12 +490,39 @@ struct WorldPrice {
 		double coverage = 0.0;
 		double p10 = 0.0;
 		double p90 = 0.0;
+		double unserved = 0.0;
 		int carried_days = 0;
 		int age_days = -1;
 		int txns = 0;
 	};
 
+	// §2.9 (observacao): historico de fornecedor por par (comprador|produto).
+	// Uma entrada por DIA (a ultima execucao do dia manda, como o
+	// `last_supplier` usado pelo bonus). So e escrito com a sonda ligada; nao
+	// entra no save e nenhuma decisao le estes mapas.
+	struct SupplierEntry {
+		int day = -1;
+		std::string seller;
+	};
+	struct SupplierChange {
+		int day = -1;
+		std::string from;
+	};
+	struct SupplierMetrics {
+		int pairs = 0;
+		int switched_pairs = 0;
+		int flip_flop_pairs = 0;
+		double switch_rate() const {
+			return pairs > 0
+				? static_cast<double>(switched_pairs) / static_cast<double>(pairs)
+				: 0.0;
+		}
+	};
+
 	int products = 0;
+	// Parametro de publicacao (nao de trajetoria): fracao minima do volume do
+	// bem na janela para o dia valer como preco. Ver kMinVolumeShare.
+	double min_volume_share = kMinVolumeShare;
 	std::vector<std::vector<Day>> ring;
 	std::vector<double> day_value;
 	std::vector<double> day_volume;
@@ -496,6 +531,14 @@ struct WorldPrice {
 	std::vector<std::vector<double>> day_units;
 	// Ultimo fornecedor por (nacao compradora|produto) -> nacao vendedora.
 	std::map<std::string, std::string> last_supplier;
+	// §2.9: historico observado do fornecedor (janela de 30 d), a ultima
+	// troca de cada par e os pares com flip-flop (dia em que foi marcado).
+	std::map<std::string, std::vector<SupplierEntry>> supplier_history;
+	std::map<std::string, SupplierChange> supplier_change;
+	std::map<std::string, int> flip_flop_day;
+	// §2.9: MA30 da primeira janela completa (30 d) por produto, base do yoy.
+	std::vector<double> yoy_start_ma30;
+	std::vector<int> yoy_start_day;
 
 	void ensure(int count) {
 		if (count <= products) {
@@ -508,6 +551,8 @@ struct WorldPrice {
 		day_unserved.resize(size, 0.0);
 		day_txns.resize(size, 0);
 		day_units.resize(size);
+		yoy_start_ma30.resize(size, 0.0);
+		yoy_start_day.resize(size, -1);
 		products = count;
 	}
 
@@ -537,6 +582,123 @@ struct WorldPrice {
 		day_unserved[static_cast<std::size_t>(product)] += volume;
 	}
 
+	// §2.9 (observacao): registra o fornecedor executado de um par
+	// (comprador|produto) no dia. Uma entrada por dia: a ultima execucao
+	// sobrescreve a do dia (mesma semantica do bonus de permanencia). Detecta
+	// a volta ao fornecedor ANTERIOR em ate kFlipFlopDays. Nao move dinheiro,
+	// nao toca preco e nao decide nada.
+	void note_supplier(const std::string& key, int day,
+			const std::string& seller) {
+		if (key.empty() || seller.empty()) {
+			return;
+		}
+		std::vector<SupplierEntry>& history = supplier_history[key];
+		if (!history.empty() && history.back().day == day) {
+			history.back().seller = seller;
+			return;
+		}
+		if (!history.empty() && history.back().seller != seller) {
+			const auto previous = supplier_change.find(key);
+			if (previous != supplier_change.end() && previous->second.day >= 0
+					&& day - previous->second.day <= kFlipFlopDays
+					&& previous->second.from == seller) {
+				// Guarda o ULTIMO dia marcado: a metrica conta o par se o
+				// flip-flop cai na janela corrente.
+				flip_flop_day[key] = day;
+			}
+			supplier_change[key] = SupplierChange{day, history.back().seller};
+		}
+		history.push_back(SupplierEntry{day, seller});
+		const int cutoff = day - kWindowDays + 1;
+		while (!history.empty() && history.front().day < cutoff) {
+			history.erase(history.begin());
+		}
+	}
+
+	// §2.9 (observacao): `switch_rate_30d` = pares cujo ultimo fornecedor
+	// difere do MODAL da janela de 30 d / pares ativos. Empate do modal vai
+	// para o nome lexicograficamente menor (deterministico). `flip_flop_pairs`
+	// conta os pares marcados dentro da mesma janela.
+	SupplierMetrics compute_supplier_metrics(int current_day) const {
+		SupplierMetrics out;
+		const int cutoff = current_day - kWindowDays + 1;
+		for (const auto& pair : supplier_history) {
+			const std::vector<SupplierEntry>& history = pair.second;
+			if (history.empty() || history.back().day < cutoff) {
+				continue;
+			}
+			std::map<std::string, int> counts;
+			for (const SupplierEntry& entry : history) {
+				if (entry.day >= cutoff) {
+					++counts[entry.seller];
+				}
+			}
+			if (counts.empty()) {
+				continue;
+			}
+			++out.pairs;
+			std::string modal;
+			int best = 0;
+			for (const auto& count : counts) {
+				if (count.second > best) {
+					best = count.second;
+					modal = count.first;
+				}
+			}
+			if (history.back().seller != modal) {
+				++out.switched_pairs;
+			}
+		}
+		for (const auto& entry : flip_flop_day) {
+			if (entry.second >= cutoff) {
+				++out.flip_flop_pairs;
+			}
+		}
+		return out;
+	}
+
+	// §2.9: guarda o MA30 do primeiro dia com JANELA COMPLETA (30 dias de
+	// calendario) como base do ano; antes disso um MA30 de 1 dia distorceria
+	// a oscilacao. So leitura depois do `finalize_day`; nao altera nada.
+	void observe(int current_day) {
+		if (products <= 0) {
+			return;
+		}
+		if (static_cast<int>(yoy_start_day.size()) < products) {
+			yoy_start_day.resize(static_cast<std::size_t>(products), -1);
+			yoy_start_ma30.resize(static_cast<std::size_t>(products), 0.0);
+		}
+		for (int product = 0; product < products; ++product) {
+			const std::size_t index = static_cast<std::size_t>(product);
+			if (yoy_start_day[index] >= 0
+					|| ring[index].size() < static_cast<std::size_t>(kWindowDays)) {
+				continue;
+			}
+			const Row current = row(product, current_day);
+			if (current.has_data && current.ma30 > 0.0) {
+				yoy_start_day[index] = current_day;
+				yoy_start_ma30[index] = current.ma30;
+			}
+		}
+	}
+
+	// §2.9: abs(MA30(atual)/MA30(inicio) - 1); 0 quando ainda nao ha base.
+	double yoy_oscillation(int product, int current_day) const {
+		if (product < 0
+				|| product >= static_cast<int>(yoy_start_day.size())) {
+			return 0.0;
+		}
+		const std::size_t index = static_cast<std::size_t>(product);
+		if (yoy_start_day[index] < 0 || yoy_start_ma30[index] <= 0.0) {
+			return 0.0;
+		}
+		const Row current = row(product, current_day);
+		if (!current.has_data || current.ma30 <= 0.0) {
+			return 0.0;
+		}
+		return std::abs(current.ma30 / yoy_start_ma30[index] - 1.0);
+	}
+
 	static double percentile(const std::vector<double>& sorted, double q) {
 		if (sorted.empty()) {
 			return 0.0;
@@ -558,8 +720,17 @@ struct WorldPrice {
 			entry.volume = day_volume[index];
 			entry.value = day_value[index];
 			entry.unserved = day_unserved[index];
+			// R3c (§2.3): a janela de 30 d inclui o proprio dia. Volume
+			// irrisorio frente ao bem na janela vira `carried`, mesmo com
+			// transacoes suficientes. `min_volume_share = 0` desliga.
+			double window_volume = entry.volume;
+			for (const Day& prior : ring[index]) {
+				window_volume += prior.volume;
+			}
+			const bool volume_ok = entry.volume
+				>= min_volume_share * window_volume;
 			entry.has_data = entry.txns >= kMinTxns
-				&& entry.volume > 0.0 && entry.value > 0.0;
+				&& entry.volume > 0.0 && entry.value > 0.0 && volume_ok;
 			if (entry.has_data) {
 				entry.unit = entry.value / entry.volume;
 				std::vector<double> units = day_units[index];
@@ -606,6 +777,7 @@ struct WorldPrice {
 			}
 		}
 		out.volume = total_volume;
+		out.unserved = unserved;
 		out.has_data = volume > 0.0;
 		out.ma30 = out.has_data ? value / volume : 0.0;
 		out.coverage = (total_volume + unserved) > 0.0
@@ -635,6 +807,11 @@ struct WorldPrice {
 		day_txns.clear();
 		day_units.clear();
 		last_supplier.clear();
+		supplier_history.clear();
+		supplier_change.clear();
+		flip_flop_day.clear();
+		yoy_start_ma30.clear();
+		yoy_start_day.clear();
 	}
 };
 

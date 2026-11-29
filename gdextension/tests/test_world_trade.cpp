@@ -8,7 +8,10 @@
 //   c) o matching e deterministico (duas rodadas identicas, mesmo digest);
 //   d) o preco mundial MA30 so pondera dias com transacao (`min_txns = 3`);
 //      dias `carried` ficam na janela com peso 0 e `age_days` e publicado;
-//   e) a sonda publica volume/cobertura do CIF executado.
+//   e) a sonda publica volume/cobertura do CIF executado;
+//   f) §2.9: `min_volume_share` (default provisorio 1%) marca dia irrisorio
+//      como `carried`, e as metricas de observacao (switch rate 30 d,
+//      flip-flop, cobertura e yoy do MA30) nao alteram a trajetoria.
 #include "doctest/doctest.h"
 
 #include "pocket_world.h"
@@ -238,4 +241,90 @@ TEST_CASE("R3c: cobertura usa o volume nao atendido declarado") {
 	const ogs::WorldPrice::Row row = price.row(0, 1);
 	CHECK(row.volume == Approx(30.0));
 	CHECK(row.coverage == Approx(0.75));
+	CHECK(row.unserved == Approx(10.0));
+}
+
+TEST_CASE("R3c: min_volume_share marca dia irrisorio como carried") {
+	// Dia 1: 300 t (valido). Dia 2: 3 transacoes, mas 0,999 t no total -
+	// abaixo de 1% da janela (3,00999 t), entao `carried` mesmo com min_txns.
+	ogs::WorldPrice price;
+	price.ensure(1);
+	for (int i = 0; i < 3; ++i) {
+		price.note(0, 10000.0, 100.0);
+	}
+	price.finalize_day(1);
+	CHECK(price.row(0, 1).has_data);
+	for (int i = 0; i < 3; ++i) {
+		price.note(0, 50.0, 0.333);
+	}
+	price.finalize_day(2);
+	ogs::WorldPrice::Row row = price.row(0, 2);
+	CHECK(row.carried_days == 1);
+	CHECK(row.age_days == 1);
+	CHECK(row.unit == Approx(100.0));
+	CHECK(row.txns == 3);
+
+	// `min_volume_share = 0` desliga o criterio: o mesmo dia publica.
+	ogs::WorldPrice loose;
+	loose.ensure(1);
+	loose.min_volume_share = 0.0;
+	for (int i = 0; i < 3; ++i) {
+		loose.note(0, 10000.0, 100.0);
+	}
+	loose.finalize_day(1);
+	for (int i = 0; i < 3; ++i) {
+		loose.note(0, 50.0, 0.333);
+	}
+	loose.finalize_day(2);
+	row = loose.row(0, 2);
+	CHECK(row.carried_days == 0);
+	CHECK(row.age_days == 0);
+	CHECK(row.unit == Approx(150.15015));
+}
+
+TEST_CASE("R3c: metricas 2.9 do matching (switch rate e flip-flop)") {
+	ogs::WorldPrice price;
+	price.ensure(1);
+	// Par AAA|0: S1 x3, S2 x1, volta a S1 no dia 39 (<=5 d) -> flip-flop.
+	price.note_supplier("AAA|0", 35, "S1");
+	price.note_supplier("AAA|0", 36, "S1");
+	price.note_supplier("AAA|0", 37, "S1");
+	price.note_supplier("AAA|0", 38, "S2");
+	price.note_supplier("AAA|0", 39, "S1");
+	// Par BBB|0: ultimo (S4) difere do modal (S3) -> trocado.
+	price.note_supplier("BBB|0", 35, "S3");
+	price.note_supplier("BBB|0", 36, "S3");
+	price.note_supplier("BBB|0", 37, "S4");
+	// Par parado ha mais de 30 d: fora da janela.
+	price.note_supplier("CCC|0", 1, "S5");
+	const ogs::WorldPrice::SupplierMetrics metrics =
+		price.compute_supplier_metrics(40);
+	CHECK(metrics.pairs == 2);
+	CHECK(metrics.flip_flop_pairs == 1);
+	CHECK(metrics.switched_pairs == 1);
+	CHECK(metrics.switch_rate() == Approx(0.5));
+}
+
+TEST_CASE("R3c: yoy do MA30 usa a primeira janela completa") {
+	ogs::WorldPrice price;
+	price.ensure(1);
+	// 30 dias a 100/t -> primeiro MA30 completo no dia 30.
+	for (int day = 1; day <= 30; ++day) {
+		for (int i = 0; i < 3; ++i) {
+			price.note(0, 1000.0, 10.0);
+		}
+		price.finalize_day(day);
+		price.observe(day);
+	}
+	REQUIRE(price.yoy_start_day.size() == 1);
+	CHECK(price.yoy_start_day[0] == 30);
+	CHECK(price.yoy_start_ma30[0] == Approx(100.0));
+	// Dia 31 a 200/t: janela = 29 dias a 100 + 1 a 200 -> 103,333...
+	for (int i = 0; i < 3; ++i) {
+		price.note(0, 2000.0, 10.0);
+	}
+	price.finalize_day(31);
+	price.observe(31);
+	CHECK(price.row(0, 31).ma30 == Approx(103.33333));
+	CHECK(price.yoy_oscillation(0, 31) == Approx(0.0333333));
 }

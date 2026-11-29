@@ -226,6 +226,11 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_r3_diag);
 	ClassDB::bind_method(D_METHOD("get_r3_diag_status"),
 	                     &EconomySim::get_r3_diag_status);
+	// R3c: parametro de publicacao do preco e metricas §2.9 (so leitura).
+	ClassDB::bind_method(D_METHOD("set_world_price_min_volume_share", "share"),
+	                     &EconomySim::set_world_price_min_volume_share);
+	ClassDB::bind_method(D_METHOD("get_world_price_metrics"),
+	                     &EconomySim::get_world_price_metrics);
 	// R3b (teste/laboratorio): semeia o estoque legado de `transport_cash`.
 	ClassDB::bind_method(D_METHOD("seed_transport_cash", "value"),
 	                     &EconomySim::seed_transport_cash);
@@ -2373,6 +2378,92 @@ void EconomySim::set_r3_diag(bool enabled) {
 	sim_core_.set_r3_diag(enabled);
 }
 
+void EconomySim::set_world_price_min_volume_share(double share) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sim_core_.set_world_price_min_volume_share(share);
+}
+
+Dictionary EconomySim::get_world_price_metrics() {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	const bool active = ws_.external_rework.world_trade && ws_.r3.enabled;
+	out["enabled"] = active;
+	out["day"] = ws_.day;
+	out["min_txns"] = WorldPrice::kMinTxns;
+	out["min_volume_share"] = ws_.world_price.min_volume_share;
+	out["supplier_bonus"] = WorldPrice::kSupplierBonus;
+	if (!active) {
+		return out;
+	}
+	// §2.9 matching: churn do fornecedor na janela de 30 d.
+	const WorldPrice::SupplierMetrics supplier =
+		ws_.world_price.compute_supplier_metrics(ws_.day);
+	out["switch_rate"] = supplier.switch_rate();
+	out["switch_pairs"] = supplier.pairs;
+	out["switched_pairs"] = supplier.switched_pairs;
+	out["flip_flop_pairs"] = supplier.flip_flop_pairs;
+	out["flip_flop_days"] = WorldPrice::kFlipFlopDays;
+	// §2.9 preco: cobertura por produto (criterio >= 0,5), volume nao
+	// atendido e oscilacao yoy do MA30. Sem dado nao vira "atende".
+	Dictionary products;
+	int coverage_ok = 0;
+	int coverage_total = 0;
+	int coverage_no_trade = 0;
+	double unserved_total = 0.0;
+	double volume_total = 0.0;
+	double max_yoy = 0.0;
+	String max_yoy_product;
+	for (int product = 0; product < ws_.products; ++product) {
+		const WorldPrice::Row row = ws_.world_price.row(product, ws_.day);
+		const double measured = row.volume + row.unserved;
+		const bool traded = measured > 0.0;
+		const bool ok = traded && row.coverage >= 0.5;
+		if (!traded) {
+			++coverage_no_trade;
+		} else {
+			++coverage_total;
+			if (ok) {
+				++coverage_ok;
+			}
+		}
+		unserved_total += row.unserved;
+		volume_total += row.volume;
+		const double yoy = ws_.world_price.yoy_oscillation(product, ws_.day);
+		if (yoy > max_yoy) {
+			max_yoy = yoy;
+			max_yoy_product =
+				String(ws_.product_names[static_cast<std::size_t>(product)]
+					.c_str());
+		}
+		Dictionary item;
+		item["no_data"] = !row.has_data;
+		item["volume_t"] = row.volume;
+		item["unserved_t"] = row.unserved;
+		item["coverage"] = row.coverage;
+		item["coverage_ok"] = ok;
+		item["coverage_criterion"] = 0.5;
+		item["carried_days_30d"] = row.carried_days;
+		item["yoy_oscillation"] = yoy;
+		const std::size_t index = static_cast<std::size_t>(product);
+		const bool has_start = index < ws_.world_price.yoy_start_day.size()
+			&& ws_.world_price.yoy_start_day[index] >= 0;
+		item["yoy_start_day"] = has_start
+			? ws_.world_price.yoy_start_day[index] : -1;
+		item["yoy_start_ma30"] = has_start
+			? ws_.world_price.yoy_start_ma30[index] : 0.0;
+		products[String(ws_.product_names[index].c_str())] = item;
+	}
+	out["products"] = products;
+	out["coverage_ok"] = coverage_ok;
+	out["coverage_total"] = coverage_total;
+	out["coverage_no_trade"] = coverage_no_trade;
+	out["unserved_share"] = (volume_total + unserved_total) > 0.0
+		? unserved_total / (volume_total + unserved_total) : 0.0;
+	out["max_yoy_oscillation"] = max_yoy;
+	out["max_yoy_product"] = max_yoy_product;
+	return out;
+}
+
 double EconomySim::seed_transport_cash(double value) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	// R3b: hook de medicao (simula o save migrado). Nao e regra de jogo.
@@ -2452,6 +2543,11 @@ Dictionary EconomySim::get_r3_diag_status() {
 				= item;
 		}
 		out["world_price"] = world_price;
+		Dictionary config;
+		config["min_txns"] = WorldPrice::kMinTxns;
+		config["min_volume_share"] = ws_.world_price.min_volume_share;
+		config["supplier_bonus"] = WorldPrice::kSupplierBonus;
+		out["world_price_config"] = config;
 	}
 	Dictionary external;
 	external["probe"] = ws_.external_rework.probe;
