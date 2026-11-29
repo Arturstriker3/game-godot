@@ -590,15 +590,40 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 	const Parameters params = parameters(ws);
 	std::vector<double> exports(ws.currencies.size(), 0.0);
 	std::vector<double> imports(ws.currencies.size(), 0.0);
-	for (const City& city : ws.cities) {
-		const auto found = ws.nation_currency.find(city.nation);
-		if (found == ws.nation_currency.end()) {
-			continue;
+	// R3e (§2.6): a EMA le a conta corrente COMERCIAL por moeda capturada pelo
+	// BoP (`CA_c` medido: exportacoes FOB menos importacoes do dia), em vez de
+	// varrer as cidades aqui. A captura de `bop::measure_trade` reproduz a soma
+	// legada termo a termo (cidade -> produto, mesma ordem), entao a trajetoria
+	// com `bop` ligado e' bit a bit a mesma do gate pinado. A conversao
+	// `imports_FOB = import_value - freight` e o frete em `services` do plano
+	// §2.6 mudam o balanco medido e ficam como pendencia declarada (§17): com
+	// elas o mundo muda e exigiria baseline novo.
+	if (ws.bop.enabled) {
+		bop::measure_trade(ws);
+		for (std::size_t index = 0; index < ws.currencies.size(); ++index) {
+			const std::string& code = ws.currencies[index].code;
+			const auto trade_exports =
+				ws.bop.ca_trade_exports_day.find(code);
+			if (trade_exports != ws.bop.ca_trade_exports_day.end()) {
+				exports[index] = trade_exports->second;
+			}
+			const auto trade_imports =
+				ws.bop.ca_trade_imports_day.find(code);
+			if (trade_imports != ws.bop.ca_trade_imports_day.end()) {
+				imports[index] = trade_imports->second;
+			}
 		}
-		const std::size_t index = static_cast<std::size_t>(found->second);
-		for (int product = 0; product < ws.products; ++product) {
-			exports[index] += city.export_value[product];
-			imports[index] += city.import_value[product];
+	} else {
+		for (const City& city : ws.cities) {
+			const auto found = ws.nation_currency.find(city.nation);
+			if (found == ws.nation_currency.end()) {
+				continue;
+			}
+			const std::size_t index = static_cast<std::size_t>(found->second);
+			for (int product = 0; product < ws.products; ++product) {
+				exports[index] += city.export_value[product];
+				imports[index] += city.import_value[product];
+			}
 		}
 	}
 	const double alpha = 1.0 / kFxBalanceEmaDays;
