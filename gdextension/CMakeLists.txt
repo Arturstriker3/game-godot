@@ -221,6 +221,8 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_freight_owner.cpp
         tests/test_world_trade.cpp
         tests/test_services_grant.cpp
+        tests/test_bop.cpp
+        tests/test_save_v45.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

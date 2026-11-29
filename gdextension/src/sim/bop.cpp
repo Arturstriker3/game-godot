@@ -107,7 +107,9 @@ void close_day(WorldState& ws) {
 		sum_mirror += row.second;
 	}
 	state.identity_residual = sum_accounts + state.dx_day;
-	state.mirror_residual = sum_mirror + state.dx_day;
+	// Espelho: `Sigma_n dF_n = dX` (dF ja' e' a contrapartida de X, com o sinal
+	// do `foreign_cash`), logo o residuo e' `Sigma dF - dX`.
+	state.mirror_residual = sum_mirror - state.dx_day;
 	const double limit = tolerance(state.dx_day, gross);
 	const bool bad = std::abs(state.identity_residual) > limit
 		|| std::abs(state.mirror_residual) > limit;

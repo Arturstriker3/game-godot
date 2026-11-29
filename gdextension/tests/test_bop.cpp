@@ -6,10 +6,11 @@
 // nenhum metodo escreve.
 #include "doctest/doctest.h"
 
-#include "bop.h"
-#include "sim_types.h"
-#include "world_state.h"
+#include "sim/bop.h"
+#include "sim/sim_types.h"
+#include "sim/world_state.h"
 
+#include <cmath>
 #include <string>
 
 using doctest::Approx;
@@ -55,8 +56,8 @@ TEST_CASE("R3e: fluxo com X fecha a identidade do mundo") {
 	CHECK(ws.bop.ca["AAA"] == Approx(10.0));
 	CHECK(ws.bop.df["AAA"] == Approx(-10.0));
 	CHECK(ws.bop.dx_day == Approx(-10.0));
-	CHECK(ws.bop.identity_residual == Approx(0.0).margin(1e-9));
-	CHECK(ws.bop.mirror_residual == Approx(0.0).margin(1e-9));
+	CHECK(std::abs(ws.bop.identity_residual) < 1e-9);
+	CHECK(std::abs(ws.bop.mirror_residual) < 1e-9);
 	CHECK(ws.bop.violations == 0);
 	CHECK_FALSE(ws.bop.unclosed);
 }
@@ -66,10 +67,12 @@ TEST_CASE("R3e: fluxo nao registrado acusa violacao (nao maquia)") {
 	ws.foreign_cash = 100.0;
 	ogs::bop::reset_day(ws);
 	// X cai 10 sem nenhuma linha: o fecho tem de acusar, nao fechar em zero.
+	// Identidade: `Sigma (CA+KA+dR) + dX = 0 + (-10)`; espelho: `Sigma dF - dX
+	// = 0 - (-10)` — os dois residuos nao podem ser zerados.
 	ws.foreign_cash -= 10.0;
 	ogs::bop::close_day(ws);
-	CHECK(ws.bop.identity_residual == Approx(-10.0).margin(1e-9));
-	CHECK(ws.bop.mirror_residual == Approx(-10.0).margin(1e-9));
+	CHECK(std::abs(ws.bop.identity_residual + 10.0) < 1e-9);
+	CHECK(std::abs(ws.bop.mirror_residual - 10.0) < 1e-9);
 	CHECK(ws.bop.violations == 1);
 	CHECK(ws.bop.unclosed);
 }
@@ -87,7 +90,7 @@ TEST_CASE("R3e: defesa cambial move dR/KA e fx_private sem tocar X") {
 	CHECK(ws.bop.fx_private["AAA"] == Approx(5.0));
 	CHECK(ws.bop.reserves_financing_day == Approx(5.0));
 	CHECK(ws.bop.dx_day == Approx(0.0));
-	CHECK(ws.bop.identity_residual == Approx(0.0).margin(1e-9));
+	CHECK(std::abs(ws.bop.identity_residual) < 1e-9);
 	CHECK(ws.bop.violations == 0);
 	// 7b no dia seguinte: BC compra 3 de volta (simetrico).
 	ws.day = 2;
@@ -119,7 +122,7 @@ TEST_CASE("R3e: moeda compartilhada publica dR/KA na moeda, nao na nacao") {
 	CHECK(ws.bop.dr_currency["EUR"] == Approx(7.0));
 	CHECK(ws.bop.ka_currency["EUR"] == Approx(-7.0));
 	CHECK(ws.bop.fx_private["EUR"] == Approx(7.0));
-	CHECK(ws.bop.identity_residual == Approx(0.0).margin(1e-9));
+	CHECK(std::abs(ws.bop.identity_residual) < 1e-9);
 	CHECK(ws.bop.violations == 0);
 }
 

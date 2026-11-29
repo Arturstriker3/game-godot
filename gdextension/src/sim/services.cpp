@@ -1029,6 +1029,8 @@ void SimCore::trade_services_external() {
 				bop::note_ca(ws_, seller.nation, paid);
 				bop::note_ca(ws_, buyer.nation, -paid);
 				if (ws_.r3.enabled) {
+					ws_.r3.note_service_real(seller.nation, definition.id,
+						paid, delivered);
 					ws_.r3.note("services_import_paid", buyer.nation, paid);
 				}
 			}

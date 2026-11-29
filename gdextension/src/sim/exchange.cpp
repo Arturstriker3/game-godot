@@ -42,14 +42,6 @@ double local_from_anchor(double anchor_units, double target) {
 	return anchor_units * std::max(target, kEpsilon);
 }
 
-double target_rate(const WorldState& ws, const Currency& currency) {
-	const double parity = parity_of(ws, currency);
-	const double anchor = has_anchor(ws, currency)
-		? anchor_value(ws, currency) : 0.0;
-	return (anchor > 0.0 && parity > 0.0)
-		? anchor / std::max(parity, kEpsilon) : parity;
-}
-
 // Passo do flutuante do F5 (idêntico ao `tick_fx` antigo): pressão da balança
 // normalizada pelo volume, passo de 0,05 %/dia, preso à banda ±10 % do base.
 double floating_step(const Currency& currency) {

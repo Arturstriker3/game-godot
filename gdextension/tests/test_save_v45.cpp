@@ -10,10 +10,10 @@
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
-#include "save_state.h"
-#include "sim_constants.h"
-#include "sim_core.h"
-#include "world_state.h"
+#include "sim/save_state.h"
+#include "sim/sim_constants.h"
+#include "sim/sim_core.h"
+#include "sim/world_state.h"
 
 #include <string>
 
