@@ -720,9 +720,10 @@ struct WorldPrice {
 			entry.volume = day_volume[index];
 			entry.value = day_value[index];
 			entry.unserved = day_unserved[index];
-			// R3c (§2.3): a janela de 30 d inclui o proprio dia. Volume
-			// irrisorio frente ao bem na janela vira `carried`, mesmo com
-			// transacoes suficientes. `min_volume_share = 0` desliga.
+			// R3c (§2.3): a janela do `min_volume_share` e de ATE 31 dias (os
+			// 30 anteriores do anel + o dia; anel incompleto = janela menor).
+			// Volume irrisorio frente ao bem na janela vira `carried`, mesmo
+			// com transacoes suficientes. `min_volume_share = 0` desliga.
 			double window_volume = entry.volume;
 			for (const Day& prior : ring[index]) {
 				window_volume += prior.volume;
