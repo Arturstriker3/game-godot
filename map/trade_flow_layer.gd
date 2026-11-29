@@ -51,9 +51,9 @@ const PLANE_WIDTH := 1000.0
 const FLOW_AABB := AABB(Vector3(-700.0, -120.0, -700.0), Vector3(1400.0, 240.0, 1400.0))
 ## Marítimo (M4): a cor é AUTORADA no mesmo espaço do uniforme do mar
 ## (`encode(1,64 · decode(v))` no pipeline deste projeto): na tela sai ~#2E7280
-## contra o #17505A do feltro — delta medido de (18,33,39)/255 por canal, ainda
+## contra o #1A515A do feltro — delta de (20,33,38)/255 por canal, ainda
 ## discreto. O tom anterior (#194B54 autorado, ~#22606A na tela) desenhava, mas
-## com delta de só (7,17,18)/255: o pesponto existia e era imperceptível nas
+## com delta de só (8,15,16)/255: o pesponto existia e era imperceptível nas
 ## capturas.
 const SEA_COLOR := Color(0.141, 0.345, 0.400)
 const SEA_ALPHA := 0.92

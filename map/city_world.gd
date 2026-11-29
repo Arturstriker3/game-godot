@@ -708,9 +708,9 @@ func set_mode(mode: String) -> void:
 	for root in _content_roots():
 		_set_child_visible(root, "MapBase", not is_atlas)
 		_set_child_visible(root, "AtlasBase", is_atlas)
-		# O atlas já desenha costa e fronteiras; o overlay serve aos modos de
-		# calor e a rotas, que continuam sobre a carta branca com fronteiras
-		# discretas.
+		# O atlas já desenha costa e fronteiras e serve a político e rotas (os
+		# dois sobre o feltro); o overlay fica só com os modos de calor, sobre a
+		# carta branca, com fronteiras discretas.
 		_set_child_visible(root, "PoliticalLayer", show_overlay)
 		if SHOW_NATION_LABELS:
 			var labels := root.get_node_or_null("NationLabels")

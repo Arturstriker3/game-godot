@@ -105,8 +105,8 @@ func _run() -> void:
 	_expect(texts, _t("map.routes.product"), "produto")
 	_expect(texts, _t("map.routes.volume"), "volume")
 	_expect(texts, _t("product." + String(info.get("good", ""))), "bem")
-	_expect(texts, _t("map.routes.sea") if String(info.get("mode", "")) == "sea"
-			else _t("map.routes.land"), "modal")
+	# M4: o modo rotas só desenha marítimo, então a ficha é sempre "Marítimo".
+	_expect(texts, _t("map.routes.sea"), "modal")
 
 	# 3. O update da ficha de cidade não pode apagar a ficha do fluxo.
 	_hud.call("clear_city_tooltip")

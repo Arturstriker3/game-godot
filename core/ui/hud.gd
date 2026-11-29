@@ -2105,7 +2105,7 @@ func _build_minimap() -> void:
 	_configure_minimap()
 
 
-## Área vista pela câmera, em UV do mapa (chamado por main_game.gd).
+## Área vista pela câmera, em UV da faixa recortada (chamado por main_game.gd).
 func set_minimap_view(center_uv: Vector2, size_uv: Vector2) -> void:
 	if _minimap != null:
 		_minimap.set_view(center_uv, size_uv)
@@ -2944,8 +2944,6 @@ func _show_flow_tooltip(flow: Dictionary) -> void:
 	var from_id := String(flow.get("from_city", ""))
 	var to_id := String(flow.get("to_city", ""))
 	var from_nation := String(flow.get("from_nation", ""))
-	var sea := String(flow.get("mode", "land")) == "sea"
-	var mode_key := "map.routes.sea" if sea else "map.routes.land"
 	var good := String(flow.get("good", ""))
 	var rows: Array = [
 		{
@@ -2959,11 +2957,13 @@ func _show_flow_tooltip(flow: Dictionary) -> void:
 			"color": UiKit.TINTA,
 		},
 	]
+	# M4: o modo rotas só desenha o marítimo (`TradeFlowLayer` agrega apenas a
+	# perna `ship`), então a ficha é sempre "Marítimo".
 	_city_tooltip.show_content(
 			"%s → %s" % [I18n.city_name(from_id, from_id),
 					I18n.city_name(to_id, to_id)],
 			UiKit.nation_flag(from_nation),
-			I18n.t(mode_key), rows)
+			I18n.t("map.routes.sea"), rows)
 
 
 func _show_city_tooltip(city_id: String, mode: String) -> void:

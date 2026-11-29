@@ -16,8 +16,8 @@ shader_type spatial;
 
 render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never;
 
-// `encode(1,64 · decode(v))` no pipeline deste projeto: na tela sai ~#22606A,
-// um tom acima do feltro do mar (~#17505A).
+// `encode(1,64 · decode(v))` no pipeline deste projeto: na tela sai ~#2E7280,
+// um tom acima do feltro do mar (#1A515A).
 uniform vec3 ink : source_color = vec3(0.098, 0.296, 0.328);
 uniform float dash_px = 3.0;
 uniform float gap_px = 5.0;
