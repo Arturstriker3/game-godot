@@ -66,7 +66,7 @@ uniform float world_texel = 0.122070;  // 1000 / 8192 (mundo 8192 px, ~4,9 km/te
 //
 // CALIBRAÇÃO (medida em captura, tools/map_capture.tscn): o pipeline deste
 // projeto exibe `encode(1,64 · decode(valor_autorado))` — sonda com
-// vec3(1,0, 0,5, 0,25) saiu 255,163,80. Por isso os números abaixo NÃO são a
+// vec3(1.0, 0.5, 0.25) saiu rgb(255, 163, 80). Por isso os números abaixo NÃO são a
 // cor final na tela: são o valor que produz, na tela, #1A515A (fundo),
 // #23646D (orla rasa) e #3C7E86 (linhas de nível). Não "corrija" para o hex
 // direto sem refazer a sonda.
