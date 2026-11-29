@@ -199,6 +199,15 @@ var _freight_owner_set := false
 var _transport_return_frac := 0.0
 var _transport_return_frac_set := false
 var _seed_transport_cash := 0.0
+# R3b (diagnóstico, só leitura): `--r3-savings-diag=1` /
+# OGS_C1_R3_SAVINGS_DIAG fotografa, por cidade, `pop.savings` (o escalar) e a
+# soma dos quintis (`pop.income_strata.savings`) — as duas bases que
+# `household_payable` alterna no caminho com `freight_owner` em `trade_food`.
+# `--r3-savings-days=1,7,11,16,20,30` escolhe os dias fotografados. Nada é
+# escrito no mundo: só `get_city_rows()` (leitura) e um bloco no JSON.
+var _r3_savings_diag := false
+var _r3_savings_days: Array[int] = [1, 7, 11, 16, 20, 30]
+var _r3_savings_rows: Dictionary = {}
 # R1a (t163): países do recorte da instrumentação por país/mês.
 const R1_FOCUS := ["VCT", "TTO", "JAM", "QAT", "SOM"]
 const R1_FLOW_NAMES := ["other", "wages", "imports_abroad",
@@ -363,6 +372,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_SEED_TRANSPORT_CASH") != "":
 		_seed_transport_cash = float(
 			OS.get_environment("OGS_C1_SEED_TRANSPORT_CASH"))
+	if OS.get_environment("OGS_C1_R3_SAVINGS_DIAG") != "":
+		_r3_savings_diag = \
+			OS.get_environment("OGS_C1_R3_SAVINGS_DIAG") != "0"
 	# R2a (rework.banks): mesmas flags por ambiente, para o runner canonico.
 	if OS.get_environment("OGS_C1_BANKS") != "":
 		_banks_on = OS.get_environment("OGS_C1_BANKS") != "0"
@@ -431,6 +443,16 @@ func _init() -> void:
 			_transport_return_frac_set = true
 		elif arg.begins_with("--seed-transport-cash="):
 			_seed_transport_cash = float(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--r3-savings-diag"):
+			_r3_savings_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r3-savings-days="):
+			var days: Array[int] = []
+			for piece: String in arg.split("=", true, 1)[1].split(","):
+				if piece.strip_edges().is_valid_int():
+					days.append(int(piece))
+			if not days.is_empty():
+				_r3_savings_days = days
 		elif arg.begins_with("--banks-capital="):
 			_banks_capital_on = arg.split("=", true, 1)[1] != "0"
 			_banks_capital_set = true
@@ -1187,6 +1209,63 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 	if sim.has_method("get_balance_status"):
 		out["balance"] = sim.get_balance_status()
 	return out
+
+
+## R3b (diagnóstico, só leitura): por cidade, `pop.savings` (o escalar que o
+## caminho OFF usa na compra de comida) e a soma dos quintis (a base que
+## `household_payable` devolve no caminho com `freight_owner`), mais o caixa que
+## o `trade_food` soma em `payable`. Só leitura (`get_city_status`): nada é
+## movido e o sha da trajetória não muda.
+func _r3_savings_sample(sim: Object, day: int) -> void:
+	if not sim.has_method("get_city_status") \
+			or not sim.has_method("get_city_columns"):
+		return
+	# `get_city_rows` (heavy=false) não publica `pop`; a ficha por cidade
+	# (`get_city_status`, heavy=true) publica `pop.savings` e
+	# `pop.income_strata.savings`. Slot frio por chamada: não escreve no mundo.
+	var columns: Dictionary = sim.get_city_columns()
+	var ids: PackedStringArray = columns.get("id", PackedStringArray())
+	var rows: Array = []
+	var gaps: Array = []
+	for city_id: String in ids:
+		var info: Dictionary = sim.get_city_status(city_id)
+		var pop: Dictionary = info.get("pop", {})
+		var savings := float(pop.get("savings", 0.0))
+		var strata: Dictionary = pop.get("income_strata", {})
+		var quintis: Array = strata.get("savings", [])
+		var total := 0.0
+		for value: Variant in quintis:
+			total += maxf(0.0, float(value))
+		var row := {
+			"nation": String(info.get("nation", "")),
+			"city": city_id,
+			"savings": savings,
+			"quintis": total,
+			"gap": savings - total,
+			"quintis_count": quintis.size(),
+			# Caixa que o `trade_food` soma em `payable` (firm_cash +
+			# government_budget + savings) e o pool privado regional.
+			"firm_cash": float(info.get("firm_cash", 0.0)),
+			"service_cash": float(info.get("service_cash", 0.0)),
+			"gov_budget": float(info.get("government_budget", 0.0)),
+			"private_cash": float(info.get("private_cash", 0.0)),
+			"population": float(info.get("population", 0.0)),
+		}
+		rows.append(row)
+		if savings - total > 1.0:
+			gaps.append(row)
+	_r3_savings_rows[day] = rows
+	var sorted_gaps: Array = gaps.duplicate()
+	sorted_gaps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["gap"]) > float(b["gap"]))
+	var parts := PackedStringArray()
+	for index in mini(5, sorted_gaps.size()):
+		var top: Dictionary = sorted_gaps[index]
+		parts.append("%s/%s gap=%.1f (sav=%.1f quintis=%.1f)"
+			% [String(top["nation"]), String(top["city"]),
+			float(top["gap"]), float(top["savings"]), float(top["quintis"])])
+	print("[r3b] caixa dia %d: %d cidades, %d com escalar > quintis; top: %s"
+		% [day, rows.size(), gaps.size(), " | ".join(parts)])
 
 
 ## R3.0: resumo curto da sonda no console (o JSON tem a serie completa).
@@ -2793,6 +2872,8 @@ func _run() -> void:
 			_r1_collect_nations(sim, day_now)
 		if _r3_diag:
 			r3_diag.append(_r3_diag_row(sim, status, day_now))
+		if _r3_savings_diag and _r3_savings_days.has(day_now):
+			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
 			_goods_diag_sample(day_now, status)
 		if _fuel_diag and day_now == 1:
@@ -3005,6 +3086,13 @@ func _run() -> void:
 		out["r3_diag_final"] = r3_final
 		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
 		out["food_series"] = _food_series(food_history)
+	# R3b (diagnóstico): retratos por cidade de `pop.savings` × soma dos
+	# quintis, só com `--r3-savings-diag=1`. Sem a flag o JSON não muda.
+	if _r3_savings_diag:
+		out["r3_savings_diag"] = {
+			"days": _r3_savings_days,
+			"rows": _r3_savings_rows,
+		}
 	# G2 (perf): custo por fase do nucleo (us/dia); so instrumentacao.
 	if _profile:
 		out["profile"] = _profile_block(sim)
