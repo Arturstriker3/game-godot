@@ -188,9 +188,9 @@ const HEAT_SWATCH_COLORS := {
 ## Cores das setas de comércio no modo rotas (mesmas de map/trade_flow_layer.gd).
 const ROUTE_LAND_COLOR := Color("#C9A24A")
 ## Marítimo (M4): pesponto de baixo contraste sobre o feltro. HEX de TELA (a
-## legenda é UI, não passa pelo pipeline 3D): o mapa autora ~#22606A no mesmo
+## legenda é UI, não passa pelo pipeline 3D): o mapa autora ~#2E7280 no mesmo
 ## espaço do uniforme do mar, que na tela dá exatamente este tom.
-const ROUTE_SEA_COLOR := Color("#22606A")
+const ROUTE_SEA_COLOR := Color("#2E7280")
 ## Escala da amostra de espessura na legenda (t/dia): três degraus do arco.
 const ROUTE_THICKNESS_STEPS := [100.0, 1000.0, 10000.0]
 
@@ -1999,8 +1999,9 @@ func _make_routes_filter_row(modal: String) -> Button:
 	var color := ROUTE_LAND_COLOR if modal == "land" else ROUTE_SEA_COLOR
 	var is_sea := modal == "sea"
 	# O marítimo é pesponto fino sem cabeça no mapa; a amostra segue o mesmo
-	# desenho para a legenda não prometer uma seta que o mapa não tem.
-	row.add_child(LegendFlowSample.new(color, 1.2 if is_sea else 3.0, is_sea))
+	# desenho para a legenda não prometer uma seta que o mapa não tem. A
+	# espessura fica no meio da faixa do mapa (1,5..3 px): nem 1 px (some).
+	row.add_child(LegendFlowSample.new(color, 2.4 if is_sea else 3.0, is_sea))
 
 	var label := UiKit.label(I18n.t("map.routes." + modal), UiKit.FS_SMALL,
 			UiKit.TINTA)

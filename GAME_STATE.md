@@ -252,21 +252,44 @@ e no build do atlas (sem mudar `nav_mask`, pathfinding ou economia):
 
 - **Setas de comércio (modo "Rotas"):** `map/trade_flow_layer.gd` guarda os
   últimos 7 dias de `trade_orders_ready`, agrega por par `from_city|to_city|modal`
-  e desenha os maiores fluxos (Top-N por faixa de zoom: 24 LONGE / 40 MÉDIO /
-  60 PERTO). Volume = soma de `amount` ÷ dias guardados (t/dia); produto
-  principal = bem de maior volume do par; modal = `sea` se alguma perna é
-  `ship`. **Render por MultiMesh** (4 nós: faixa e cabeça × terrestre/marítimo):
-  comprimento, largura e direção vão no transform de cada instância, então a
-  malha só é reescrita ao mudar o **conjunto de fluxos**, a **faixa de zoom** ou
-  o **wrap** (meia largura do plano). Pan e tween não reconstroem nada. O
+  e desenha os maiores fluxos com **Top-N por faixa de zoom e POR MODAL** (24
+  LONGE / 40 MÉDIO / 60 PERTO de cada: até 60 arcos terrestres + 60 pespontos
+  marítimos no PERTO). Volume = soma de `amount` ÷ dias guardados (t/dia);
+  produto principal = bem de maior volume do par; modal = `sea` se alguma perna
+  é `ship`. **Render por MultiMesh** (3 nós: faixa e cabeça do terrestre + faixa
+  do pesponto): comprimento, largura e direção vão no transform de cada
+  instância, então a malha só é reescrita ao mudar o **conjunto de fluxos**, a
+  **faixa de zoom** ou o **wrap** (meia largura do plano). Pan e tween não
+  reconstroem nada. O
   tooltip (`_update_tooltip` único no `main_game` + `_tooltip_kind` no HUD)
   mostra origem → destino, modal, produto e volume depois de ~250 ms; a ficha
-  de cidade e a de fluxo não se apagam mais no mesmo frame. O modo roda sobre a
-  **carta branca** (`MapBase`, a mesma base do mapa de recursos) e a legenda à
-  esquerda é a "Etiqueta de inventário" manila: título, período + top-N
-  publicados pelo mapa (`HUD.set_routes_stats` ← `trade_flow_limit/total/days`),
-  filtro por modal (`set_modal_filter`, sem descartar o agregado de 7 dias),
-  escala de espessura em 100 / 1.000 / 10.000 t/dia e estado vazio honesto.
+  de cidade e a de fluxo não se apagam mais no mesmo frame. O modo roda sobre o
+  **tabuleiro de feltro do atlas** (o mesmo do político, com costa e fronteiras
+  desenhadas pelo atlas) e a legenda à esquerda é a "Etiqueta de inventário"
+  manila: título, período + top-N **por modal** publicados pelo mapa
+  (`HUD.set_routes_stats` ← `trade_flow_limit/total/days`), filtro por modal
+  (`set_modal_filter`, sem descartar o agregado de 7 dias), escala de espessura
+  em 100 / 1.000 / 10.000 t/dia e estado vazio honesto.
+- **Rotas marítimas em pesponto (M4, revisado em 2026-11):**
+  `map/map_shaders/sea_route_stitch.gdshader` desenha o marítimo como picote de
+  tabuleiro (traço 3 px + vão 5 px, medidos em PIXELS de tela pelo fragmento: a
+  fase acumula ao longo dos 24 segmentos do arco), sem cabeça e sem animação. A
+  cor é autorada no mesmo espaço do uniforme do mar (`SEA_COLOR` 0,141/0,345/
+  0,400 → ~#2E7280 na tela; delta medido (20,32,41)/255 sobre o feltro profundo e
+  ~(14,19,28) sobre a água rasa) e a espessura é 1,5..3 px. Fade por zoom:
+  cheio de 26 u para fora (d052 e d026 das capturas) e some abaixo de 16 u e
+  acima de 300–380 u (zoom mundo). **Diagnóstico que fechou o "pesponto
+  invisível":** `tools/map_capture.gd` imprime/grava no manifest, por captura,
+  os agregados e desenhados por modal, as instâncias visíveis, o alfa e a
+  distância de zoom do pesponto, as rotas marítimas desenhadas com o caminho em
+  pixels de tela e as que estão na câmera com a posição no ranking;
+  `tools/sea_stitch_probe.tscn` isola o shader com linhas hardcoded sobre o
+  feltro. Medição de 60 dias no mundo real: 1.235 pares agregados (345 `sea`),
+  60 desenhados antes da correção com só **4** marítimos — todos fora da câmera
+  —, porque o top-N era compartilhado com o terrestre; agora são 59 + 60 e as
+  travessias do Mediterrâneo que estão no top-60 do mar (Istambul→Hamburgo,
+  Milão→Ancara, Istambul→Madri, Ancara→Madri) aparecem. As capturas
+  `docs/map_visual/.../after_routes_*_v3b` são a evidência.
 - **Fronteiras discretas no modo rotas:** `city_world.set_mode` mostra o
   `PoliticalLayer` (o mesmo overlay dos modos de calor: `fill_opacity` 0,028 e
   `border_opacity` 0,42) em rotas; só `geographic` e `political` o dispensam
