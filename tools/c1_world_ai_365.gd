@@ -1445,14 +1445,16 @@ func _print_r3e_diag(report: Dictionary) -> void:
 	var ka: Dictionary = bop.get("ka", {})
 	var dr: Dictionary = bop.get("dr", {})
 	var df: Dictionary = bop.get("df", {})
+	var settlement: Dictionary = bop.get("settlement_n", {})
 	var nations: Array = ca.keys()
 	nations.sort()
 	var sample := mini(5, nations.size())
 	for index in sample:
 		var tag := String(nations[index])
-		print("[r3e] %s CA=%.2f KA=%.2f dR=%.2f X=%.2f" % [
+		print("[r3e] %s CA=%.2f KA=%.2f dR=%.2f X=%.2f S=%.2f" % [
 			tag, float(ca.get(tag, 0.0)), float(ka.get(tag, 0.0)),
-			float(dr.get(tag, 0.0)), float(df.get(tag, 0.0))])
+			float(dr.get(tag, 0.0)), float(df.get(tag, 0.0)),
+			float(settlement.get(tag, 0.0))])
 	print(("[r3e] identidade: residual=%.9f max=%.9f violacoes=%d "
 		+ "dx_dia=%.2f fechado=%s moeda=%s")
 		% [float(bop.get("identity_residual", 0.0)),
@@ -1461,6 +1463,16 @@ func _print_r3e_diag(report: Dictionary) -> void:
 		float(bop.get("dx_day", 0.0)),
 		"1" if not bool(bop.get("unclosed", false)) else "0",
 		String(bop.get("reserves_unit", ""))])
+	# Gate 4 por nacao: CA_n + KA_n + dR_n + dF_n = 0 (settlement_n no KA) e
+	# Sigma_n settlement_n = 0. Tolerancia float por nacao documentada no
+	# `bop.cpp` (`1e-3 + 1e-12 * bruto_n`).
+	var settlement_sum := 0.0
+	for tag: String in settlement:
+		settlement_sum += float(settlement[tag])
+	print("[r3e] nacao: max=%.9f pior=%s violacoes=%d settlement_soma=%.9f" % [
+		float(bop.get("max_abs_nation_residual", 0.0)),
+		String(bop.get("nation_residual_worst", "")),
+		int(bop.get("nation_violations", 0)), settlement_sum])
 	var fx_private: Dictionary = bop.get("fx_private", {})
 	if not fx_private.is_empty():
 		var rows: Array = []
