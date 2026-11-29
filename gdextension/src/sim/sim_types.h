@@ -2615,6 +2615,9 @@ struct Region {
 		kPhaseTradeGoodsCand, kPhaseTradeGoodsOffers, kPhaseTradeGoodsSettle,
 		// R3a: zona propria da camada nacional (antes caia em `trade_goods`).
 		kPhaseTradeNational,
+		// R3d: liquidacao dos servicos exportados com comprador real (depois
+		// da fase `services`); sem a flag nao executa.
+		kPhaseServicesExternal,
 		// Zonas de perfil da A6 (cadência): custo dos sistemas candidatos a sair
 		// do diário (moradia, solo, prefeitura, decisões de serviço) e do
 		// retrato/fase da IA. Só medição — nenhum efeito no jogo.

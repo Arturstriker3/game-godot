@@ -201,6 +201,14 @@ var _freight_owner_set := false
 # override vale o rework.json (default false). OFF e bit-identico ao R3b.
 var _world_trade_on := false
 var _world_trade_set := false
+# R3d (rework.external.services_grant): braco A/B dos servicos com comprador
+# real + tetos da renda de subsistencia (`--services-grant=0/1` /
+# OGS_C1_SERVICES_GRANT). Sem override vale o rework.json (default false).
+# `--grant-sunset=0/1` liga o interruptor da fase politica (default false).
+var _services_grant_on := false
+var _services_grant_set := false
+var _grant_sunset_on := false
+var _grant_sunset_set := false
 # R3c: `--world-min-volume-share=X` (0 desliga) sobrescreve o default do
 # nucleo (0,01 PROVISORIO, a calibrar pelo dono). -1 = usa o default.
 var _world_min_volume_share := -1.0
@@ -378,6 +386,13 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_WORLD_TRADE") != "":
 		_world_trade_on = OS.get_environment("OGS_C1_WORLD_TRADE") != "0"
 		_world_trade_set = true
+	if OS.get_environment("OGS_C1_SERVICES_GRANT") != "":
+		_services_grant_on = \
+			OS.get_environment("OGS_C1_SERVICES_GRANT") != "0"
+		_services_grant_set = true
+	if OS.get_environment("OGS_C1_GRANT_SUNSET") != "":
+		_grant_sunset_on = OS.get_environment("OGS_C1_GRANT_SUNSET") != "0"
+		_grant_sunset_set = true
 	if OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE") != "":
 		_world_min_volume_share = float(
 			OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE"))
@@ -457,6 +472,12 @@ func _init() -> void:
 		elif arg.begins_with("--world-trade="):
 			_world_trade_on = arg.split("=", true, 1)[1] != "0"
 			_world_trade_set = true
+		elif arg.begins_with("--services-grant="):
+			_services_grant_on = arg.split("=", true, 1)[1] != "0"
+			_services_grant_set = true
+		elif arg.begins_with("--grant-sunset="):
+			_grant_sunset_on = arg.split("=", true, 1)[1] != "0"
+			_grant_sunset_set = true
 		elif arg.begins_with("--world-min-volume-share="):
 			_world_min_volume_share = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--transport-return-frac="):
@@ -1204,6 +1225,13 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 		if world_price.has(product_id):
 			sample[product_id] = world_price[product_id]
 	out["world_price"] = sample
+	# R3d: servicos com comprador real e o resto da oferta sem comprador.
+	out["services_real_today"] = float(
+		flows.get("services_export_real", 0.0))
+	out["services_import_today"] = float(
+		flows.get("services_import_paid", 0.0))
+	out["services_unserved_today"] = float(flows.get("services_unserved", 0.0))
+	out["grant"] = probe.get("grant", {})
 	return out
 
 
@@ -1224,6 +1252,10 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 		"phantom_exports": probe.get("phantom_exports", {}),
 		"phantom_qty": probe.get("phantom_qty", {}),
 		"services_exports": probe.get("services_exports", {}),
+		"services_real": probe.get("services_real", {}),
+		"services_real_qty": probe.get("services_real_qty", {}),
+		"unserved_services": probe.get("unserved_services", {}),
+		"grant": probe.get("grant", {}),
 		"national_value": probe.get("national_value", {}),
 		"national_qty": probe.get("national_qty", {}),
 		"national_balance": probe.get("national_balance", {}),

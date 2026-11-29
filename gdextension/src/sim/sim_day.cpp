@@ -145,6 +145,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// F8: serviços.
 	core.phase_services();
 
+	// R3d: serviços exportados com comprador REAL (caixa do setor de serviços de
+	// outra nação). Antes da insatisfação e do comércio: a receita realizada
+	// entra no caixa do vendedor no mesmo dia. Sem `services_grant` é no-op.
+	core.phase_services_external();
+
 	// 5c2. B7: insatisfação (medição 0..1 por quintil/cidade/região). Roda
 	// depois dos serviços e da moradia (aluguel pago e comida já fechados); não
 	// move dinheiro nem pessoas.

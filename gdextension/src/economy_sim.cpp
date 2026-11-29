@@ -1712,7 +1712,7 @@ Dictionary EconomySim::get_profile() const {
 		"fiscal_city_gov", "fiscal_equalize", "fiscal_groups",
 		"trade_food_prep", "trade_food_calc", "trade_food_settle",
 		"trade_goods_cand", "trade_goods_offers", "trade_goods_settle",
-		"trade_national",
+		"trade_national", "services_external",
 		"housing", "land_month", "fleet_day", "services_decisions", "ai", "ai_view",
 		"region", "migration", "social", "property", "agriculture", "storage",
 		"stock", "bank_crisis", "crisis", "power", "power_settle",
@@ -2499,6 +2499,29 @@ Dictionary EconomySim::get_r3_diag_status() {
 	out["phantom_exports"] = to_dict(ws_.r3.phantom_value);
 	out["phantom_qty"] = to_dict(ws_.r3.phantom_qty);
 	out["services_exports"] = to_dict(ws_.r3.service_value);
+	// R3d: servicos exportados com comprador REAL (valor e quantidade por
+	// "nacao|setor") e o resto ofertado sem comprador (`unserved_services`).
+	out["services_real"] = to_dict(ws_.r3.service_real_value);
+	out["services_real_qty"] = to_dict(ws_.r3.service_real_qty);
+	out["unserved_services"] = to_dict(ws_.r3.service_unserved);
+	// R3d (§2.7): tetos da renda externa de subsistencia (ultimo dia) e
+	// contadores do run. Tudo so leitura.
+	{
+		Dictionary grant;
+		grant["nominal"] = ws_.r3.grant_nominal;
+		grant["paid"] = ws_.r3.grant_paid;
+		grant["treasury"] = ws_.r3.grant_treasury;
+		grant["uncovered"] = ws_.r3.grant_uncovered;
+		grant["share_of_money"] = ws_.r3.grant_share_of_money;
+		grant["position_over_money"] = ws_.r3.position_over_money;
+		grant["position_cap_multiple"] =
+			ws_.external_rework.position_cap_multiple;
+		grant["share_cap"] = ws_.external_rework.grant_share_cap;
+		grant["cap_days"] = ws_.r3.grant_cap_days;
+		grant["bound_by_floor"] = ws_.r3.grant_bound_by_floor;
+		grant["sunset"] = ws_.external_rework.grant_sunset;
+		out["grant"] = grant;
+	}
 	// R3a: camada nacional (comercio domestico liquidado antes da exportacao).
 	// Chave "nacao|produto"; `national_balance` = excedente - deficit do topo do
 	// dia. Informativo: nao entra no save.
@@ -2556,6 +2579,10 @@ Dictionary EconomySim::get_r3_diag_status() {
 	external["freight_owner"] = ws_.external_rework.freight_owner;
 	external["world_trade"] = ws_.external_rework.world_trade;
 	external["services_grant"] = ws_.external_rework.services_grant;
+	external["grant_share_cap"] = ws_.external_rework.grant_share_cap;
+	external["position_cap_multiple"] =
+		ws_.external_rework.position_cap_multiple;
+	external["grant_sunset"] = ws_.external_rework.grant_sunset;
 	external["bop"] = ws_.external_rework.bop;
 	out["external"] = external;
 	return out;

@@ -440,8 +440,25 @@ struct ExternalRework {
 	// do rework.json e `freight_owner` (aceita o alias `freight`).
 	bool freight_owner = false;
 	bool world_trade = false;
+	// R3d (§2.10/§2.7): servicos exportados com comprador REAL (outra nacao,
+	// caixa `service_external_room`) e renda externa de subsistencia com os
+	// DOIS tetos em serie. Desligada, o fantasma continua comprando servicos e
+	// pagando a renda sem teto - mundo bit-identico ao R3c.
 	bool services_grant = false;
 	bool bop = false;
+	// R3d (§2.7, decisao do dono de 28/11/2026): tetos em serie da renda de
+	// subsistencia, so com `services_grant`.
+	//  1) fluxo: grant_nominal <= `grant_share_cap` x `M_exX` (0,25%/dia);
+	//  2) estoque: `P_RoW = -X <= position_cap_multiple` x `M_exX` (1,0x).
+	// Sao defaults DECLARADOS (balanceamento, nao dado observado). O corte e
+	// progressivo: primeiro os 3 quintis superiores; o piso dos 2 inferiores
+	// nunca e cortado - quando o teto prende, o excedente do piso e pago pelo
+	// Tesouro como transferencia domestica (nao cresce a posicao externa).
+	double grant_share_cap = 0.0025;
+	double position_cap_multiple = 1.0;
+	// R3d (§2.7): interruptor da fase politica (default false). Ligado, a renda
+	// de subsistencia nao e paga; o mundo do R3 ja vive sem ela.
+	bool grant_sunset = false;
 	// R3b: fracao diaria com que o estoque LEGADO de `transport_cash` volta ao
 	// setor privado (rampa). Default declarado: 0,5%/dia (~84% devolvido em um
 	// ano, ~38% em 90 d), pequeno o bastante para nao ser choque; e um numero
@@ -838,6 +855,24 @@ struct R3Diag {
 	std::map<std::string, double> phantom_value;
 	std::map<std::string, double> phantom_qty;
 	std::map<std::string, double> service_value;
+	// R3d - servicos com comprador REAL: valor/quantidade liquidados por
+	// "nacao|setor" (vendedor) e o resto da oferta que nao achou comprador,
+	// publicado como `unserved_services[nacao][setor]`.
+	std::map<std::string, double> service_real_value;
+	std::map<std::string, double> service_real_qty;
+	std::map<std::string, double> service_unserved;
+	// R3d - tetos da renda externa de subsistencia (§2.7). Valores do ULTIMO
+	// dia: nominal, pago pelo fantasma, pago pelo Tesouro (piso) e o piso sem
+	// cobertura; razoes publicadas (`grant_share_of_money` = nominal/M_exX,
+	// `position_over_money` = P_RoW/M_exX) e contadores do run.
+	double grant_nominal = 0.0;
+	double grant_paid = 0.0;
+	double grant_treasury = 0.0;
+	double grant_uncovered = 0.0;
+	double grant_share_of_money = 0.0;
+	double position_over_money = 0.0;
+	int grant_cap_days = 0;
+	bool grant_bound_by_floor = false;
 	// R3a - camada nacional: comercio domestico liquidado ANTES da camada
 	// externa. Chave "nacao|produto": valor FOB, quantidade (totais do run) e
 	// o saldo (excedente - deficit) do TOPO DO DIA. `national_balance` e
@@ -873,6 +908,17 @@ struct R3Diag {
 		phantom_value.clear();
 		phantom_qty.clear();
 		service_value.clear();
+		service_real_value.clear();
+		service_real_qty.clear();
+		service_unserved.clear();
+		grant_nominal = 0.0;
+		grant_paid = 0.0;
+		grant_treasury = 0.0;
+		grant_uncovered = 0.0;
+		grant_share_of_money = 0.0;
+		position_over_money = 0.0;
+		grant_cap_days = 0;
+		grant_bound_by_floor = false;
 		national_value.clear();
 		national_qty.clear();
 		national_balance.clear();
@@ -928,6 +974,29 @@ struct R3Diag {
 		}
 		service_value[key2(nation, sector)] += value;
 		note("services_export_phantom", nation, value);
+	}
+	// R3d: servico exportado e PAGO por um comprador real de outra nacao. O
+	// fluxo `services_export_real` e o valor recebido pelo vendedor; a
+	// quantidade entregue entra em `service_real_qty`.
+	void note_service_real(const std::string& nation,
+			const std::string& sector, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, sector);
+		service_real_value[key] += value;
+		service_real_qty[key] += qty;
+		note("services_export_real", nation, value);
+	}
+	// R3d (§2.10): `unserved_services[nacao][setor]` - oferta exportavel que
+	// nao achou comprador com caixa. Nada de fantasma pagando.
+	void note_service_unserved(const std::string& nation,
+			const std::string& sector, double qty) {
+		if (!enabled || qty == 0.0) {
+			return;
+		}
+		service_unserved[key2(nation, sector)] += qty;
+		note("services_unserved", nation, qty);
 	}
 	// R3a: comercio liquidado pela camada nacional (domestico). O valor entra
 	// no fluxo `national_trade_value`; o frete (pago ao setor privado da regiao

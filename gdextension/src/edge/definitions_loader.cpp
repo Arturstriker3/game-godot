@@ -797,11 +797,26 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	external.bop = bool(external_block.get("bop", false));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
-	if (external.services_grant || external.bop) {
+	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados
+	// 0,25%/dia de `M_exX` e 1,0x `M_exX`) e o interruptor da fase politica.
+	external.grant_share_cap = std::clamp(double(external_block.get(
+		"grant_share_cap", 0.0025)), 0.0, 1.0);
+	external.position_cap_multiple = std::max(0.0, double(external_block.get(
+		"position_cap_multiple", 1.0)));
+	external.grant_sunset = bool(external_block.get("grant_sunset", false));
+	if (external.bop) {
 		UtilityFunctions::push_error(
-			"rework.external: services_grant/bop reservadas "
-			"(implementado: probe, national_layer, freight_owner e "
-			"world_trade); nenhuma delas muda o mundo");
+			"rework.external: bop reservado (implementado: probe, "
+			"national_layer, freight_owner, world_trade e services_grant); "
+			"nenhuma delas muda o mundo");
+	}
+	// R3d: o encadeamento do plano (R3c-ON = OFF do R3d) exige a camada
+	// mundial ligada; sem ela a flag e tratada como desligada.
+	if (external.services_grant && !external.world_trade) {
+		UtilityFunctions::push_error(
+			"rework.external.services_grant requer world_trade: flag tratada "
+			"como desligada");
+		external.services_grant = false;
 	}
 	sim_core_.set_external_rework(external);
 	status_invalidate();
@@ -897,6 +912,10 @@ Dictionary EconomySim::get_rework_params() const {
 		ws_.external_rework.transport_cash_return_daily_frac;
 	external["world_trade"] = ws_.external_rework.world_trade;
 	external["services_grant"] = ws_.external_rework.services_grant;
+	external["grant_share_cap"] = ws_.external_rework.grant_share_cap;
+	external["position_cap_multiple"] =
+		ws_.external_rework.position_cap_multiple;
+	external["grant_sunset"] = ws_.external_rework.grant_sunset;
 	external["bop"] = ws_.external_rework.bop;
 	out["external"] = external;
 	return out;

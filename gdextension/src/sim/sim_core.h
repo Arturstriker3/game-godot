@@ -126,6 +126,10 @@ public:
 	// F8. Serviços: demanda das classes, B2B, governo, exportação, produção dos
 	// negócios, preço, entrada e saída — uma cidade por vez.
 	void phase_services();
+	// 5c3 (R3d). Serviços exportados liquidados com comprador REAL de outra
+	// nação (caixa `service_external_room`, R1a/R2b1) depois da
+	// `phase_services`. Sem `services_grant` é no-op bit-idêntico ao R3c.
+	void phase_services_external();
 	// 6. Comércio de alimento (cesta de calorias) e dos demais bens.
 	void phase_trade();
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
@@ -880,6 +884,26 @@ private:
 	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
 	// com bonus de permanencia declarado. So roda com `world_trade`.
 	void trade_world();
+	// 5c3 (R3d): liquidacao dos servicos exportados com comprador real.
+	// Deterministico: ofertas por (cidade, setor) ordenadas por preco unitario
+	// (empate por nacao e indice de cidade), compradores por indice de cidade;
+	// comprador e vendedor nunca da mesma nacao (domestico = camada nacional).
+	// O comprador paga pelo sub-saldo de servicos com saque de claim
+	// (`service_external_pay`) e o vendedor recebe em `service_receive` - o
+	// caminho R1a/R2b1, sem moeda criada. So roda com `services_grant`.
+	void trade_services_external();
+	// R3d: oferta externa de servicos do dia, por cidade x setor (scratch de
+	// runtime, fora do save). `units`/`price` (XGS por unidade, ja com
+	// competitividade e tarifa) sao gravados em `services_day` e consumidos por
+	// `trade_services_external`.
+	std::vector<double> service_offer_units_;
+	std::vector<double> service_offer_price_;
+	// R3d (§2.7): tetos da renda de subsistencia do dia, por cidade - o
+	// orcamento (alocado em ordem de cidade), o realizado e o piso que ficou
+	// pendente do Tesouro. Preenchidos no inicio/fim de `phase_income`.
+	std::vector<double> grant_budget_city_;
+	std::vector<double> grant_paid_city_;
+	std::vector<double> grant_floor_pending_city_;
 };
 
 } // namespace ogs
