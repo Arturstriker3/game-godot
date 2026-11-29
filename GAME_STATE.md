@@ -250,26 +250,33 @@ e no build do atlas (sem mudar `nav_mask`, pathfinding ou economia):
 
 ### Rotas, nomes regionais e ícones de lugar (2026-11)
 
-- **Setas de comércio (modo "Rotas"):** `map/trade_flow_layer.gd` guarda os
-  últimos 7 dias de `trade_orders_ready`, agrega por par `from_city|to_city|modal`
-  e desenha os maiores fluxos com **Top-N por faixa de zoom e POR MODAL** (24
-  LONGE / 40 MÉDIO / 60 PERTO de cada: até 60 arcos terrestres + 60 pespontos
-  marítimos no PERTO). Volume = soma de `amount` ÷ dias guardados (t/dia);
-  produto principal = bem de maior volume do par; modal = `sea` se alguma perna
-  é `ship`. **Render por MultiMesh** (3 nós: faixa e cabeça do terrestre + faixa
-  do pesponto): comprimento, largura e direção vão no transform de cada
+- **Rotas marítimas (modo "Rotas", M4):** `map/trade_flow_layer.gd` guarda os
+  últimos 7 dias de `trade_orders_ready`, agrega **só os pares com perna
+  `ship`** por `from_city|to_city` e desenha os maiores fluxos com **Top-N por
+  faixa de zoom** (24 LONGE / 40 MÉDIO / 60 PERTO). Volume = soma de `amount` ÷
+  dias guardados (t/dia); produto principal = bem de maior volume do par.
+  O arco terrestre de latão **foi removido** (ordem do dono, 2026-11): o
+  movimento em terra fica com os comboios 3D e o mapa não desenha mais o
+  terrestre nem o conta no total da legenda. **Render por MultiMesh** (1 nó:
+  faixa do pesponto): comprimento, largura e direção vão no transform de cada
   instância, então a malha só é reescrita ao mudar o **conjunto de fluxos**, a
   **faixa de zoom** ou o **wrap** (meia largura do plano). Pan e tween não
-  reconstroem nada. O
-  tooltip (`_update_tooltip` único no `main_game` + `_tooltip_kind` no HUD)
-  mostra origem → destino, modal, produto e volume depois de ~250 ms; a ficha
-  de cidade e a de fluxo não se apagam mais no mesmo frame. O modo roda sobre o
-  **tabuleiro de feltro do atlas** (o mesmo do político, com costa e fronteiras
-  desenhadas pelo atlas) e a legenda à esquerda é a "Etiqueta de inventário"
-  manila: título, período + top-N **por modal** publicados pelo mapa
-  (`HUD.set_routes_stats` ← `trade_flow_limit/total/days`), filtro por modal
-  (`set_modal_filter`, sem descartar o agregado de 7 dias), escala de espessura
-  em 100 / 1.000 / 10.000 t/dia e estado vazio honesto.
+  reconstroem nada. O tooltip (`_update_tooltip` único no `main_game` +
+  `_tooltip_kind` no HUD) mostra origem → destino, modal, produto e volume
+  depois de ~250 ms; a ficha de cidade e a de fluxo não se apagam mais no mesmo
+  frame. O modo roda sobre o **tabuleiro de feltro do atlas** (o mesmo do
+  político, com costa e fronteiras desenhadas pelo atlas) e a legenda à
+  esquerda é a "Etiqueta de inventário" manila: título, período + top-N
+  marítimo publicados pelo mapa (`HUD.set_routes_stats` ←
+  `trade_flow_limit/total/days`), amostra fixa do pesponto (sem filtro por
+  modal), escala de espessura em 100 / 1.000 / 10.000 t/dia e estado vazio
+  honesto.
+- **Trava de modo da camada de fluxos:** `TradeFlowLayer.set_active` é o único
+  dono da visibilidade (`_active` + `visible`); fora do modo rotas `_process`
+  retorna antes de qualquer trabalho e o buffer do pesponto é zerado nas duas
+  direções (sair e voltar). `tools/trade_flow_tooltip_test.gd` alterna
+  rotas → político e exige `is_active == false`, nó invisível, zero instâncias
+  de pesponto e `trade_flow_count() == 0`; depois volta para rotas.
 - **Rotas marítimas em pesponto (M4, revisado em 2026-11):**
   `map/map_shaders/sea_route_stitch.gdshader` desenha o marítimo como picote de
   tabuleiro (traço 3 px + vão 5 px, medidos em PIXELS de tela pelo fragmento: a
@@ -280,20 +287,25 @@ e no build do atlas (sem mudar `nav_mask`, pathfinding ou economia):
   cheio de 26 u para fora (d052 e d026 das capturas) e some abaixo de 16 u e
   acima de 300–380 u (zoom mundo). **Diagnóstico que fechou o "pesponto
   invisível":** `tools/map_capture.gd` imprime/grava no manifest, por captura,
-  os agregados e desenhados por modal, as instâncias visíveis, o alfa e a
-  distância de zoom do pesponto, as rotas marítimas desenhadas com o caminho em
-  pixels de tela e as que estão na câmera com a posição no ranking;
-  `tools/sea_stitch_probe.tscn` isola o shader com linhas hardcoded sobre o
-  feltro. Medição de 60 dias no mundo real: 1.235 pares agregados (345 `sea`),
-  60 desenhados antes da correção com só **4** marítimos — todos fora da câmera
-  —, porque o top-N era compartilhado com o terrestre; agora são 59 + 60 e as
+  se a camada está ativa, os pares marítimos agregados/desenhados, as
+  instâncias visíveis, o alfa e a distância de zoom do pesponto, as rotas
+  desenhadas com o caminho em pixels de tela e as que estão na câmera com a
+  posição no ranking; `tools/sea_stitch_probe.tscn` isola o shader com linhas
+  hardcoded sobre o feltro. Medição de 60 dias no mundo real: 1.235 pares
+  agregados (345 `sea`), 60 desenhados antes da correção com só **4** marítimos
+  — todos fora da câmera —, porque o top-N era compartilhado com o terrestre;
+  depois da correção os marítimos têm o orçamento inteiro (60 no PERTO) e as
   travessias do Mediterrâneo que estão no top-60 do mar (Istambul→Hamburgo,
-  Milão→Ancara, Istambul→Madri, Ancara→Madri) aparecem. As capturas
-  `docs/map_visual/.../after_routes_*_v3b` são a evidência.
-- **Fronteiras discretas no modo rotas:** `city_world.set_mode` mostra o
+  Milão→Ancara, Istambul→Madri, Ancara→Madri) aparecem. Captura de 10 dias em
+  modo político com 331 pares marítimos na janela: `active=false`,
+  `drawn_sea=0`, `sea_instances=0` — nada vaza para o mapa comum. As capturas
+  `docs/map_visual/.../after_routes_*_v3b` são a evidência do pesponto.
+- **Fronteiras discretas nos modos de calor:** `city_world.set_mode` mostra o
   `PoliticalLayer` (o mesmo overlay dos modos de calor: `fill_opacity` 0,028 e
-  `border_opacity` 0,42) em rotas; só `geographic` e `political` o dispensam
-  (`show_overlay := mode not in ["geographic", "political"]`).
+  `border_opacity` 0,42) em recursos/densidade/energia. `political` e `routes`
+  usam o tabuleiro de feltro do atlas (que já desenha costa e fronteiras) e
+  `geographic` usa o satélite — os três dispensam o overlay
+  (`show_overlay := mode not in ["geographic", "political", "routes"]`).
 - **Nomes de regiões e mares:** lista curada de 41 centros em
   `CityWorld.REGIONS` (sem fronteira inventada), texto em Cinzel itálico com
   espaçamento largo. Só no LONGE; mares também no MÉDIO. A visibilidade respeita

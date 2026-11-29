@@ -65,16 +65,8 @@ func _ready() -> void:
 	hud.resource_filter_changed.connect(city_world.set_resource_filter)
 	hud.energy_filter_changed.connect(city_world.set_energy_filter)
 	hud.energy_overlay_changed.connect(city_world.set_energy_overlays)
-	hud.trade_filter_changed.connect(_on_trade_filter_changed)
 	Economy.status_updated.connect(_on_status_updated)
 	city_world.territory_changed.connect(_on_territory_changed)
-
-
-## Filtro por modal da legenda de rotas: a camada guarda o agregado e só
-## redesenha o que está ligado.
-func _on_trade_filter_changed(land: bool, sea: bool) -> void:
-	if city_world != null:
-		city_world.set_trade_flow_filter(land, sea)
 
 
 ## Mantém os modos de mapa (população, economia, indústria, recursos) vivos.

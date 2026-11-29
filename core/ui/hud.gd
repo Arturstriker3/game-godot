@@ -33,8 +33,6 @@ signal resource_filter_changed(enabled: Dictionary)
 signal energy_filter_changed(enabled: Dictionary)
 ## Toggles das camadas opcionais de energia (redes e potencial renovável).
 signal energy_overlay_changed(overlays: Dictionary)
-## Filtro por modal da legenda de rotas: terrestre / marítimo.
-signal trade_filter_changed(land: bool, sea: bool)
 ## Clique no minimapa: ponto do mapa em UV (0..1).
 signal map_point_requested(map_uv: Vector2)
 ## Pedido de limpeza de TODA a seleção ativa no mapa (anel de depósito/trigo,
@@ -185,13 +183,12 @@ const HEAT_SWATCH_COLORS := {
 	"solar": Color("#E8B028"), "wind": Color("#6F8F8C"),
 	"hydro": Color("#6FA8DC"),
 }
-## Cores das setas de comércio no modo rotas (mesmas de map/trade_flow_layer.gd).
-const ROUTE_LAND_COLOR := Color("#C9A24A")
-## Marítimo (M4): pesponto de baixo contraste sobre o feltro. HEX de TELA (a
-## legenda é UI, não passa pelo pipeline 3D): o mapa autora ~#2E7280 no mesmo
-## espaço do uniforme do mar, que na tela dá exatamente este tom.
+## Cor do pesponto marítimo no modo rotas (mesma de map/trade_flow_layer.gd).
+## HEX de TELA (a legenda é UI, não passa pelo pipeline 3D): o mapa autora
+## ~#2E7280 no mesmo espaço do uniforme do mar, que na tela dá exatamente este
+## tom.
 const ROUTE_SEA_COLOR := Color("#2E7280")
-## Escala da amostra de espessura na legenda (t/dia): três degraus do arco.
+## Escala da amostra de espessura na legenda (t/dia): três degraus do pesponto.
 const ROUTE_THICKNESS_STEPS := [100.0, 1000.0, 10000.0]
 
 const RESOURCE_POINTS_PATH := "res://map/map_data/atlas/resource_points.json"
@@ -289,11 +286,8 @@ var _energy_overlay := {"grid": false, "solar": false, "wind": false, "hydro": f
 var _energy_auto_heat := ""
 var _mode := "political"
 
-## Legenda do modo rotas: filtro por modal, amostras e números reais do mapa
+## Legenda do modo rotas: amostra do pesponto e números reais do mapa
 ## (`set_routes_stats`); sem fluxos, mostra o estado vazio honesto.
-var _route_filter := {"land": true, "sea": true}
-var _route_checks := {}
-var _route_rows := {}
 var _route_stats := {"limit": 0, "total": 0, "shown": 0, "days": 0}
 var _routes_meta: Label
 var _routes_count: Label
@@ -1119,8 +1113,6 @@ func _clear_legend_content() -> void:
 	_energy_checks.clear()
 	_energy_rows.clear()
 	_energy_overlay_checks.clear()
-	_route_checks.clear()
-	_route_rows.clear()
 	_legend_title = null
 	_legend_subtitle = null
 	_legend_hint = null
@@ -1905,9 +1897,11 @@ func _refresh_all_button() -> void:
 
 
 ## Etiqueta do modo rotas — a MESMA "Etiqueta de inventário" manila do mapa de
-## recursos: título, período + top-N, filtro por modal, amostras de cor/espessura
-## e rodapé. Os números vêm do mapa por `set_routes_stats`; sem dado, a etiqueta
-## mostra o estado vazio honesto, nunca um volume inventado.
+## recursos: título, período + top-N, amostra do pesponto marítimo, escala de
+## espessura e rodapé. Os números vêm do mapa por `set_routes_stats`; sem dado,
+## a etiqueta mostra o estado vazio honesto, nunca um volume inventado. A
+## legenda é só marítima: o mapa não desenha mais o arco terrestre (o movimento
+## em terra fica com os comboios 3D).
 func _render_routes_legend() -> void:
 	if _legend_box == null:
 		return
@@ -1924,8 +1918,7 @@ func _render_routes_legend() -> void:
 	body.add_child(box)
 	_legend_box.add_child(body)
 
-	for modal in ["land", "sea"]:
-		box.add_child(_make_routes_filter_row(modal))
+	box.add_child(_make_routes_sea_row())
 
 	box.add_child(_legend_section_title(
 			I18n.t("map.legend.routes.thickness") + " · " \
@@ -1948,7 +1941,6 @@ func _render_routes_legend() -> void:
 	_legend_hint = _legend_footer(I18n.t("map.legend.routes.hint"))
 	box.add_child(_legend_hint)
 
-	_refresh_routes_rows()
 	_refresh_routes_meta()
 	_fit_legend()
 
@@ -1968,61 +1960,35 @@ func _legend_section_title(text: String) -> Control:
 	return block
 
 
-## Linha de filtro do modal: carimbo redondo + amostra da seta + nome. Desligar
-## só esconde aquele modal no mapa (o agregado de 7 dias continua intacto).
-func _make_routes_filter_row(modal: String) -> Button:
-	var button := Button.new()
-	button.focus_mode = Control.FOCUS_ALL
-	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.custom_minimum_size = Vector2(180.0, 26.0)
-	button.add_theme_stylebox_override("normal",
-			UiKit.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0))
-	button.add_theme_stylebox_override("hover",
-			UiKit.surface(Color(UiKit.MANILA, 0.22), 2.0))
-	button.add_theme_stylebox_override("pressed",
-			UiKit.surface(Color(UiKit.MANILA, 0.38), 2.0))
-	button.add_theme_stylebox_override("focus", UiKit.outline(UiKit.CARIMBO))
-	button.pressed.connect(func() -> void: _toggle_route_modal(modal))
-
+## Linha do único modal desenhado: amostra do pesponto + nome. É fixa (sem
+## carimbo/filtro): o mapa só tem rotas marítimas, então não há o que ligar ou
+## desligar na legenda.
+func _make_routes_sea_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 2.0
-	row.offset_right = -2.0
+	row.custom_minimum_size = Vector2(180.0, 26.0)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 6)
-	button.add_child(row)
-
-	var stamp := LegendStamp.new()
-	row.add_child(stamp)
-	_route_checks[modal] = stamp
-
-	var color := ROUTE_LAND_COLOR if modal == "land" else ROUTE_SEA_COLOR
-	var is_sea := modal == "sea"
 	# O marítimo é pesponto fino sem cabeça no mapa; a amostra segue o mesmo
 	# desenho para a legenda não prometer uma seta que o mapa não tem. A
 	# espessura fica no meio da faixa do mapa (1,5..3 px): nem 1 px (some).
-	row.add_child(LegendFlowSample.new(color, 2.4 if is_sea else 3.0, is_sea))
-
-	var label := UiKit.label(I18n.t("map.routes." + modal), UiKit.FS_SMALL,
+	row.add_child(LegendFlowSample.new(ROUTE_SEA_COLOR, 2.4, true))
+	var label := UiKit.label(I18n.t("map.routes.sea"), UiKit.FS_SMALL,
 			UiKit.TINTA)
 	label.add_theme_font_override("font", UiKit.PAPER_BODY_FONT)
-	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(label)
-
-	_route_rows[modal] = button
-	return button
+	return row
 
 
-## Linha da escala de espessura: amostra da seta com o mesmo traço do mapa e o
-## volume correspondente (t/dia) à direita.
+## Linha da escala de espessura: amostra do pesponto com o mesmo traço do mapa
+## (1,5..3 px) e o volume correspondente (t/dia) à direita.
 func _routes_thickness_row(volume: float) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var thickness := lerpf(2.0, 8.0, clampf(log(1.0 + volume) / log(10001.0),
+	var thickness := lerpf(1.5, 3.0, clampf(log(1.0 + volume) / log(10001.0),
 			0.0, 1.0))
-	row.add_child(LegendFlowSample.new(UiKit.TINTA, thickness))
+	row.add_child(LegendFlowSample.new(ROUTE_SEA_COLOR, thickness, true))
 	var label := UiKit.label(UiKit.number(volume), UiKit.FS_SMALL, UiKit.TINTA)
 	label.add_theme_font_override("font", UiKit.PAPER_BODY_FONT)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -2036,23 +2002,8 @@ func _routes_thickness_row(volume: float) -> HBoxContainer:
 	return row
 
 
-func _toggle_route_modal(modal: String) -> void:
-	_route_filter[modal] = not bool(_route_filter.get(modal, true))
-	_refresh_routes_rows()
-	trade_filter_changed.emit(bool(_route_filter.get("land", true)),
-			bool(_route_filter.get("sea", true)))
-
-
-func _refresh_routes_rows() -> void:
-	for modal in _route_checks:
-		var on := bool(_route_filter.get(modal, true))
-		(_route_checks[modal] as LegendStamp).set_on(on)
-		var row: Button = _route_rows.get(modal)
-		if row != null:
-			row.modulate = Color(1, 1, 1, 1.0 if on else 0.42)
-
-
-## Texto da linha 2: "Últimos 7 dias · Top 24" com os valores reais do mapa.
+## Texto da linha 2: "Últimos 7 dias · Top 24 marítimas" com os valores reais
+## do mapa.
 func _routes_meta_text() -> String:
 	var days := int(_route_stats.get("days", 0))
 	var top := int(_route_stats.get("limit", 0))
@@ -3878,10 +3829,9 @@ class RailSeal extends Control:
 		draw_texture_rect(_texture, Rect2(center - side * 0.5, side), false, glyph)
 
 
-## Amostra de cor/espessura da rota de comércio: traço horizontal na cor do
-## modal (latão/aço) com uma ponta de seta, do mesmo jeito que o mapa desenha o
-## terrestre. Com `dotted` (marítimo, M4) é só o pesponto: traços curtos com
-## vão e nenhuma cabeça.
+## Amostra de cor/espessura da rota de comércio no mapa: traço horizontal na
+## cor do modal. Com `dotted` (marítimo, M4 — o único desenho do modo rotas) é
+## só o pesponto: traços curtos com vão e nenhuma cabeça.
 class LegendFlowSample extends Control:
 	var _color: Color
 	var _thickness: float

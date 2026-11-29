@@ -1,69 +1,67 @@
 extends Node3D
 class_name TradeFlowLayer
 
-## Rotas de comércio agregadas por par de cidades e modal.
+## Rotas de comércio MARÍTIMAS agregadas por par de cidades.
 ##
 ## O núcleo C++ já publica os pedidos do dia (`trade_orders_ready`); o mapa
-## guarda os últimos 7 dias deste processo e desenha os maiores fluxos — com
-## uma reserva de vagas para o marítimo, para o arco terrestre não engolir o
-## pesponto do mar. Não há economia paralela: volume = soma de `amount` dos
-## pedidos do par dividida pelo número de dias guardados; produto principal =
-## bem de maior volume no agregado.
+## guarda os últimos 7 dias deste processo e desenha os maiores fluxos do mar.
+## Não há economia paralela: volume = soma de `amount` dos pedidos do par
+## dividida pelo número de dias guardados; produto principal = bem de maior
+## volume no agregado.
 ##
-## Dois desenhos, um por modal (M4):
-## - TERRESTRE: arco sólido de latão com cabeça de seta.
-## - MARÍTIMO: PESPONTO fino de tabuleiro (traço curto + vão, medidos em pixels
-##   de tela), num teal um tom acima do feltro do mar, SEM cabeça e SEM
-##   animação de fluxo — o movimento do mar vem dos comboios 3D. O pesponto
-##   aparece/esmaece por zoom como os nomes de oceano: some no zoom mundo e no
-##   mais próximo, e fica cheio da faixa regional para dentro.
+## SÓ MARÍTIMO (decisão do dono, 2026-11): o modo rotas não desenha mais o arco
+## terrestre de latão. O movimento em terra fica com os comboios 3D; aqui só
+## entra o pedido que tem perna `ship` (o mesmo critério do núcleo). Os pares
+## puramente terrestres continuam no agregado do núcleo, mas esta camada não os
+## guarda nem conta.
 ##
-## Render: três `MultiMeshInstance3D` (faixa e cabeça do terrestre; faixa do
-## marítimo) com a geometria unitária de um quad e de um triângulo. Cada
-## instância carrega comprimento, largura e direção no próprio transform, então
-## a malha só é reescrita quando muda o CONJUNTO de fluxos (pedidos novos), a
-## FAIXA de zoom (largura em px muda com a altura da câmera) ou o wrap do mundo.
-## O pesponto do mar é resolvido no FRAGMENTO (shader de traço em px), então ele
-## custa os mesmos 24 segmentos do arco, qualquer que seja o zoom. Pan puro não
-## toca na geometria: o custo por frame é uma comparação de faixa. Desligada,
-## `_process` retorna antes de qualquer trabalho.
+## Desenho: PESPONTO fino de tabuleiro (traço curto + vão, medidos em pixels de
+## tela), num teal um tom acima do feltro do mar, SEM cabeça e SEM animação de
+## fluxo. O pesponto aparece/esmaece por zoom como os nomes de oceano: some no
+## zoom mundo e no mais próximo, e fica cheio da faixa regional para dentro.
+##
+## Modo: a camada só RENDERIZA no modo rotas. `set_active` é o único dono da
+## visibilidade e do flag `_active`; fora dele `_process` retorna antes de
+## qualquer trabalho e o buffer do pesponto fica zerado — nenhuma instância
+## sobrevive à troca de modo.
+##
+## Render: uma `MultiMeshInstance3D` (faixa do pesponto) com a geometria
+## unitária de um quad. Cada instância carrega comprimento, largura, direção e a
+## fase do picote no próprio transform/dado por instância, então a malha só é
+## reescrita quando muda o CONJUNTO de fluxos (pedidos novos), a FAIXA de zoom
+## (largura em px muda com a altura da câmera) ou o wrap do mundo. O pesponto é
+## resolvido no FRAGMENTO (shader de traço em px), então ele custa os mesmos 24
+## segmentos do arco, qualquer que seja o zoom. Pan puro não toca na geometria:
+## o custo por frame é uma comparação de faixa. Desligada, `_process` retorna
+## antes de qualquer trabalho.
 
 const HISTORY_DAYS := 7
-## Top-N por nível de zoom (LONGE/MÉDIO/PERTO) e POR MODAL: até N arcos
-## terrestres + N pespontos marítimos no mundo (~60 de cada no PERTO). Cada
-## modal mostra os seus maiores fluxos: com um orçamento único, o marítimo era
-## engolido pelo terrestre (4 de 60) e travessias que estão entre as maiores do
-## mar — Istambul→Hamburgo, Milão→Ancara — ficavam fora do desenho.
+## Top-N por nível de zoom (LONGE/MÉDIO/PERTO) do marítimo: até N pespontos no
+## mundo (~60 no PERTO). É o mesmo número que a legenda exibe.
 const TOP_FAR := 24
 const TOP_MID := 40
 const TOP_NEAR := 60
 const ARC_SEGMENTS := 24
 const ARC_LIFT := 0.32
 const ARC_CONTROL_LIFT := 0.9
-const MIN_THICKNESS_PX := 1.0
-const MAX_THICKNESS_PX := 8.0
-const ARROW_HEAD_PX := 9.0
 const PICK_RADIUS_PX := 7.0
 ## Mesma largura do plano do mapa (`CityWorld.PLANE_SIZE.x`), usada no wrap.
 const PLANE_WIDTH := 1000.0
 ## Folga da caixa da MultiMesh: evita recálculo de AABB a cada rebuild.
 const FLOW_AABB := AABB(Vector3(-700.0, -120.0, -700.0), Vector3(1400.0, 240.0, 1400.0))
-## Terrestre: arco de latão com cabeça de seta (o comércio que cruza a terra).
-const LAND_COLOR := Color("#C9A24A")
-const FLOW_ALPHA := 0.86
 ## Marítimo (M4): a cor é AUTORADA no mesmo espaço do uniforme do mar
 ## (`encode(1,64 · decode(v))` no pipeline deste projeto): na tela sai ~#2E7280
 ## contra o #17505A do feltro — delta medido de (18,33,39)/255 por canal, ainda
-## discreto (o âmbar do terrestre é #C9A24A). O tom anterior (#194B54 autorado,
-## ~#22606A na tela) desenhava, mas com delta de só (7,17,18)/255: o pesponto
-## existia e era imperceptível nas capturas.
+## discreto. O tom anterior (#194B54 autorado, ~#22606A na tela) desenhava, mas
+## com delta de só (7,17,18)/255: o pesponto existia e era imperceptível nas
+## capturas.
 const SEA_COLOR := Color(0.141, 0.345, 0.400)
 const SEA_ALPHA := 0.92
 ## Traço e vão do pesponto em PIXELS DE TELA: o picote mantém o mesmo tamanho em
-## qualquer zoom, como a costura de um tabuleiro. Espessura fina por natureza —
-## o marítimo não chega à largura do arco terrestre, mas precisa sobreviver à
-## escala do PNG (1600 px): com 2 px de teto o picote virava textura de 1,5 px e
-## desaparecia. Faixa medida nas capturas: 1,5 px (fluxo pequeno) a 3 px (topo).
+## qualquer zoom, como a costura de um tabuleiro. Espessura fina por natureza,
+## mas precisa sobreviver à escala do PNG (1600 px): com 2 px de teto o picote
+## virava textura de 1,5 px e desaparecia. Faixa medida nas capturas: 1,5 px
+## (fluxo pequeno) a 3 px (topo).
 const SEA_DASH_PX := 3.0
 const SEA_GAP_PX := 5.0
 const SEA_MIN_THICKNESS_PX := 1.5
@@ -74,7 +72,6 @@ const SEA_STITCH_SHADER: Shader = preload("res://map/map_shaders/sea_route_stitc
 ## cheio da faixa regional para dentro. Valores em distância da câmera ao chão
 ## (u). A janela do perto começa em 26 u — o enquadramento "zoom" das capturas
 ## do mapa (d026) —, então ele mostra o pesponto cheio; abaixo de 16 u some.
-## Antes a janela era 46..26 e o d026 caía exatamente no fim dela (alfa 0).
 const SEA_WORLD_FADE_START := 300.0
 const SEA_WORLD_FADE_END := 380.0
 const SEA_NEAR_FADE_START := 26.0
@@ -91,36 +88,24 @@ var _band := -2
 ## X local da câmera no último rebuild: só o salto do wrap (meia largura do
 ## plano) invalida a geometria durante o pan.
 var _camera_x_at_build := 0.0
-var _land_ribbon: MultiMeshInstance3D
-var _land_head: MultiMeshInstance3D
 var _sea_ribbon: MultiMeshInstance3D
-var _land_material: StandardMaterial3D
 var _sea_material: ShaderMaterial
 ## Alfa efetivo do pesponto neste frame (fade por zoom) e se ele está desenhado.
 var _sea_alpha := -1.0
 var _sea_on := true
-## Filtro por modal da legenda: desligar esconde as setas daquele modal sem
-## descartar o agregado de 7 dias (ligar de novo volta a desenhar).
-var _show_land := true
-var _show_sea := true
+## Modo rotas ligado (único estado que autoriza desenhar). Ver `set_active`.
+var _active := false
 
 
 func _ready() -> void:
-	_land_material = _flow_material(LAND_COLOR, FLOW_ALPHA)
 	_sea_material = _stitch_material()
 	var quad := _unit_quad()
-	var head := _unit_head()
 	var capacity := TOP_NEAR * ARC_SEGMENTS
-	_land_ribbon = _make_multimesh(quad, _land_material, capacity, false)
-	_land_ribbon.name = "LandRibbons"
-	_land_head = _make_multimesh(head, _land_material, TOP_NEAR, false)
-	_land_head.name = "LandHeads"
 	# Pesponto: uma instância por segmento + dado por instância (px inicial e
 	# comprimento do segmento) para o shader costurar em espaço de tela.
 	_sea_ribbon = _make_multimesh(quad, _sea_material, capacity, true)
 	_sea_ribbon.name = "SeaStitch"
-	for node: MultiMeshInstance3D in [_land_ribbon, _land_head, _sea_ribbon]:
-		add_child(node)
+	add_child(_sea_ribbon)
 	visible = false
 
 
@@ -135,21 +120,6 @@ static func _unit_quad() -> ArrayMesh:
 	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([
 		Vector3.BACK, Vector3.BACK, Vector3.BACK, Vector3.BACK])
 	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
-
-
-## Triângulo unitário da cabeça de seta: ponta em +0,5 X, base em -0,5 X.
-static func _unit_head() -> ArrayMesh:
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([
-		Vector3(0.5, 0.0, 0.0), Vector3(-0.5, 0.5, 0.0),
-		Vector3(-0.5, -0.5, 0.0)])
-	arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([
-		Vector3.BACK, Vector3.BACK, Vector3.BACK])
-	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
@@ -171,17 +141,6 @@ func _make_multimesh(mesh: Mesh, material: Material, capacity: int,
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visible = false
 	return node
-
-
-func _flow_material(color: Color, alpha: float) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(color.r, color.g, color.b, alpha)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.no_depth_test = true
-	material.render_priority = 6
-	return material
 
 
 ## Material do pesponto: traço em px no fragmento (o custo não cresce com o
@@ -228,44 +187,35 @@ func record_orders(orders: Array, day: int) -> void:
 	_dirty = true
 
 
-## Liga/desliga o desenho (modo rotas). O agregado continua sendo mantido.
+## Liga/desliga o desenho (modo rotas). Único dono da visibilidade: fora do
+## modo rotas o nó fica invisível E sem instâncias, mesmo que o agregado de 7
+## dias continue sendo alimentado. O agregado é mantido para o modo voltar sem
+## esperar um dia novo.
 func set_active(active: bool) -> void:
+	if _active == active:
+		if active:
+			_dirty = true
+		return
+	_active = active
 	visible = active
+	_drawn.clear()
+	# Zera o buffer do pesponto nas duas direções: sair do modo não deixa
+	# instância pendente, e voltar força reconstrução com a câmera atual.
+	_write_stitches(_sea_ribbon, [])
 	if active:
 		_dirty = true
-		return
-	_drawn.clear()
-	for node: MultiMeshInstance3D in [_land_ribbon, _land_head, _sea_ribbon]:
-		if node != null and node.multimesh != null:
-			node.multimesh.visible_instance_count = 0
-			node.visible = false
 
 
 func is_active() -> bool:
-	return visible
+	return _active
 
 
-## Filtro por modal (legenda do modo rotas). Só reescreve a geometria; o
-## agregado e a janela de dias continuam intactos.
-func set_modal_filter(show_land: bool, show_sea: bool) -> void:
-	if show_land == _show_land and show_sea == _show_sea:
-		return
-	_show_land = show_land
-	_show_sea = show_sea
-	_dirty = true
-
-
-func _modal_enabled(modal: String) -> bool:
-	return _show_sea if modal == "sea" else _show_land
-
-
-## Limite top-N POR MODAL do nível de zoom atual (é o número que a legenda
-## exibe: até N arcos de cada modal).
+## Limite top-N do nível de zoom atual (é o número que a legenda exibe).
 func flow_limit() -> int:
 	return _flow_limit()
 
 
-## Total de pares agregados na janela, antes do corte de top-N e do filtro.
+## Total de pares marítimos agregados na janela, antes do corte de top-N.
 func flow_total() -> int:
 	return _flows.size()
 
@@ -278,7 +228,7 @@ func history_days() -> int:
 ## Fluxo sob o cursor, ou -1. Considera as polilinhas desenhadas no último
 ## rebuild; a distância é medida em pixels de tela (7 px de tolerância).
 func pick_flow(screen_position: Vector2, camera: Camera3D) -> int:
-	if not visible or camera == null:
+	if not _active or camera == null:
 		return -1
 	var best := PICK_RADIUS_PX
 	var best_index := -1
@@ -312,11 +262,12 @@ func flow_count() -> int:
 	return _drawn.size()
 
 
-## Só dois gatilhos reescrevem os buffers: o conjunto de fluxos mudou (`_dirty`)
+## Só dois gatilhos reescrevem o buffer: o conjunto de fluxos mudou (`_dirty`)
 ## ou a faixa de zoom mudou (a largura em px depende da altura da câmera). O pan
-## não entra aqui — os arcos vivem no mundo e não mudam de forma ao deslizar.
+## não entra aqui — os pespontos vivem no mundo e não mudam de forma ao deslizar.
+## Fora do modo rotas nada acontece.
 func _process(_delta: float) -> void:
-	if not visible or _world == null:
+	if not _active or _world == null:
 		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
@@ -366,8 +317,9 @@ static func _sea_visibility(zoom: float) -> float:
 	return (1.0 - world) * near
 
 
-## Agrega os pedidos da janela por par + modal. Volume é t/dia e cada par tem
-## um produto principal (maior soma entre os bens do par).
+## Agrega os pedidos da janela por par marítimo. Volume é t/dia e cada par tem
+## um produto principal (maior soma entre os bens do par). Pedido sem perna
+## `ship` é ignorado: o terrestre não entra no desenho nem na contagem.
 func _aggregate() -> void:
 	var aggregate: Dictionary = {}
 	var days := maxi(1, _history.size())
@@ -375,6 +327,8 @@ func _aggregate() -> void:
 		var orders: Array = entry.get("orders", [])
 		for order in orders:
 			if not (order is Dictionary):
+				continue
+			if not _is_sea_order(order):
 				continue
 			var from_id := String(order.get("from_city", ""))
 			var to_id := String(order.get("to_city", ""))
@@ -385,8 +339,7 @@ func _aggregate() -> void:
 			var amount := float(order.get("amount", 0.0))
 			if amount <= 0.0:
 				continue
-			var modal := _order_modal(order)
-			var key := "%s|%s|%s" % [from_id, to_id, modal]
+			var key := "%s|%s" % [from_id, to_id]
 			var flow: Dictionary = aggregate.get(key, {})
 			if flow.is_empty():
 				flow = {
@@ -396,7 +349,7 @@ func _aggregate() -> void:
 							_city_nations.get(from_id, ""))),
 					"to_nation": String(order.get("to_nation",
 							_city_nations.get(to_id, ""))),
-					"mode": modal,
+					"mode": "sea",
 					"amount": 0.0,
 					"goods": {},
 				}
@@ -428,11 +381,13 @@ func _aggregate() -> void:
 	)
 
 
-func _order_modal(order: Dictionary) -> String:
+## Modal do pedido é marítimo quando alguma perna é `ship` (mesmo critério do
+## núcleo). O caminho terrestre não é desenhado no mapa.
+static func _is_sea_order(order: Dictionary) -> bool:
 	for leg in order.get("legs", []):
 		if String(leg.get("mode", "")) == "ship":
-			return "sea"
-	return "land"
+			return true
+	return false
 
 
 func _flow_limit() -> int:
@@ -447,48 +402,33 @@ func _flow_limit() -> int:
 			return TOP_NEAR
 
 
-## Seleção do frame: até `limit` fluxos de CADA modal (top-N por modal). Cada
-## passada aproveita a ordem por volume de `_flows`, então o corte de um modal
-## não apaga o outro; os marítimos entram primeiro para ficar no buffer com o
-## índice estável.
+## Seleção do frame: os `limit` maiores pares marítimos. Fora da faixa de zoom
+## do pesponto nada é selecionado — a janela de 7 dias continua intacta.
 func _select_flows(limit: int) -> Array:
+	if not _sea_on:
+		return []
+	var count := mini(limit, _flows.size())
 	var selection: Array = []
-	if _sea_on and _modal_enabled("sea"):
-		var sea_taken := 0
-		for flow: Dictionary in _flows:
-			if sea_taken >= limit:
-				break
-			if String(flow["mode"]) == "sea":
-				selection.append(flow)
-				sea_taken += 1
-	if _modal_enabled("land"):
-		var land_taken := 0
-		for flow: Dictionary in _flows:
-			if land_taken >= limit:
-				break
-			if String(flow["mode"]) == "sea":
-				continue
-			selection.append(flow)
-			land_taken += 1
+	for index in count:
+		selection.append(_flows[index])
 	return selection
 
 
 func _rebuild(camera: Camera3D) -> void:
 	_drawn.clear()
+	if not _active:
+		_write_stitches(_sea_ribbon, [])
+		return
 	_camera_x_at_build = _world.to_local(camera.global_position).x
 	if _flows.is_empty() or _city_positions.is_empty():
-		_write_instances(_land_ribbon, [])
-		_write_instances(_land_head, [])
 		_write_stitches(_sea_ribbon, [])
 		return
 	var limit := _flow_limit()
 	var selection := _select_flows(limit)
 	var max_volume := maxf(float(_flows[0].get("tons_per_day", 1.0)), 0.0001)
 	var log_max := log(1.0 + max_volume)
-	var ribbons: Dictionary = {"land": [], "sea": []}
-	var heads: Dictionary = {"land": []}
+	var stitches: Array = []
 	for flow: Dictionary in selection:
-		var is_sea := String(flow["mode"]) == "sea"
 		var from_id := String(flow["from_city"])
 		var to_id := String(flow["to_city"])
 		var from_local: Vector3 = _city_positions[from_id]
@@ -508,77 +448,23 @@ func _rebuild(camera: Camera3D) -> void:
 			continue
 		var volume := float(flow.get("tons_per_day", 0.0))
 		var ratio := log(1.0 + volume) / log_max if log_max > 0.0 else 0.0
-		var thickness_px := _thickness_px(ratio, is_sea)
-		var modal := "sea" if is_sea else "land"
-		var color: Color = SEA_COLOR if is_sea else LAND_COLOR
+		var thickness_px := _thickness_px(ratio)
 		var points := _arc_points(from_local, to_local)
 		var drawn := flow.duplicate(true)
 		drawn["points"] = points
-		drawn["color"] = color
+		drawn["color"] = SEA_COLOR
 		drawn["thickness_px"] = thickness_px
 		_drawn.append(drawn)
-		if is_sea:
-			# SEM cabeça de seta e sem animação: só o pesponto estático.
-			_build_stitch_arc(camera, points, thickness_px, ribbons["sea"])
-		else:
-			_build_arc(camera, points, thickness_px, ribbons["land"], heads["land"])
-	_write_instances(_land_ribbon, ribbons["land"])
-	_write_instances(_land_head, heads["land"])
-	_write_stitches(_sea_ribbon, ribbons["sea"])
+		# SEM cabeça de seta e sem animação: só o pesponto estático.
+		_build_stitch_arc(camera, points, thickness_px, stitches)
+	_write_stitches(_sea_ribbon, stitches)
 
 
-## Espessura do fluxo em px: o arco terrestre escala cheio (1..8 px, legenda);
-## o pesponto do mar fica fino (1..2 px) — largura é ruído sobre o feltro.
-static func _thickness_px(ratio: float, is_sea: bool) -> float:
+## Espessura do pesponto em px: fino por definição (1,5..3 px) — largura é
+## ruído sobre o feltro; o volume aparece no comprimento e no tom.
+static func _thickness_px(ratio: float) -> float:
 	var t := clampf(ratio, 0.0, 1.0)
-	if is_sea:
-		return lerpf(SEA_MIN_THICKNESS_PX, SEA_MAX_THICKNESS_PX, t)
-	return lerpf(MIN_THICKNESS_PX, MAX_THICKNESS_PX, t)
-
-
-## Converte a polilinha do arco TERRESTRE em instâncias: um quad por segmento
-## (comprimento e largura no transform) e um triângulo na ponta.
-func _build_arc(camera: Camera3D, points: PackedVector3Array,
-		thickness_px: float, ribbons: Array, heads: Array) -> void:
-	if points.size() < 2:
-		return
-	for index in range(1, points.size()):
-		var a := points[index - 1]
-		var b := points[index]
-		var tangent := b - a
-		if tangent.length_squared() <= 0.000001:
-			continue
-		var length := tangent.length()
-		tangent = tangent / length
-		var side := Vector3(tangent.z, 0.0, -tangent.x)
-		if side.length_squared() <= 0.000001:
-			continue
-		var mid := (a + b) * 0.5
-		var px_per_world := _px_per_world(camera, to_global(mid), side)
-		if px_per_world <= 0.0001:
-			continue
-		var width := thickness_px / px_per_world
-		ribbons.append(_instance_transform(mid, tangent * length,
-				side * width, tangent.cross(side)))
-	var tip := points[points.size() - 1]
-	var back_point := points[points.size() - 2]
-	var head_tangent := tip - back_point
-	if head_tangent.length_squared() <= 0.000001:
-		return
-	head_tangent = head_tangent.normalized()
-	var head_side := Vector3(head_tangent.z, 0.0, -head_tangent.x)
-	if head_side.length_squared() <= 0.000001:
-		return
-	var head_px := _px_per_world(camera, to_global(tip), head_side)
-	if head_px <= 0.0001:
-		return
-	var head_length := maxf(ARROW_HEAD_PX / head_px,
-			thickness_px * 2.4 / head_px)
-	var head_width := maxf(thickness_px * 1.9 / head_px,
-			ARROW_HEAD_PX * 0.7 / head_px)
-	var center := tip - head_tangent * (head_length * 0.5)
-	heads.append(_instance_transform(center, head_tangent * head_length,
-			head_side * head_width, head_tangent.cross(head_side)))
+	return lerpf(SEA_MIN_THICKNESS_PX, SEA_MAX_THICKNESS_PX, t)
 
 
 ## PESPONTO do arco marítimo: um quad POR SEGMENTO com a coordenada de arco em
@@ -627,21 +513,9 @@ static func _instance_transform(origin: Vector3, x_axis: Vector3,
 	return Transform3D(Basis(x_axis, y_axis, z_axis), origin)
 
 
-## Escreve só as instâncias usadas e esconde o nó quando não há nenhuma. O
-## buffer tem capacidade fixa (TOP_NEAR), então nada é recriado no rebuild.
-func _write_instances(node: MultiMeshInstance3D, transforms: Array) -> void:
-	if node == null or node.multimesh == null:
-		return
-	var multimesh := node.multimesh
-	var count := mini(transforms.size(), multimesh.instance_count)
-	for index in count:
-		multimesh.set_instance_transform(index, transforms[index])
-	multimesh.visible_instance_count = count
-	node.visible = count > 0
-
-
 ## Pesponto: transform + dado por instância (px inicial e comprimento do
-## segmento), lido pelo shader para costurar em espaço de tela.
+## segmento), lido pelo shader para costurar em espaço de tela. Escrever uma
+## lista vazia zera o buffer e esconde o nó.
 func _write_stitches(node: MultiMeshInstance3D, stitches: Array) -> void:
 	if node == null or node.multimesh == null:
 		return

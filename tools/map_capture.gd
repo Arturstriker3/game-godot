@@ -288,33 +288,21 @@ func _apply_nation_highlight(world: Node3D) -> void:
 # --- Diagnóstico do modo rotas (M4) -----------------------------------------
 
 ## Conta o que a camada de fluxos recebeu e desenhou no frame fotografado:
-## agregado por modal, fluxos desenhados por modal, instâncias realmente
-## visíveis nas duas MultiMesh (terrestre e pesponto) e o alfa/faixa de zoom
-## efetivos do marítimo. Só leitura de estado privado da camada (mesmo acesso
-## que a captura já usa para as filas de LOD).
+## pares marítimos agregados, pespontos desenhados, instâncias realmente
+## visíveis na MultiMesh, o alfa/faixa de zoom e se a camada está ativa no
+## modo. Só leitura de estado privado da camada (mesmo acesso que a captura já
+## usa para as filas de LOD). Tudo é marítimo: o modo rotas não desenha mais o
+## arco terrestre.
 func _route_diagnostics(world: Node3D) -> Dictionary:
 	var flows: Variant = world.get("_trade_flows")
 	if flows == null:
 		return {}
 	var aggregated: Array = flows.get("_flows")
-	var sea_flows := 0
-	for entry: Dictionary in aggregated:
-		if String(entry.get("mode", "")) == "sea":
-			sea_flows += 1
 	var drawn: Array = flows.get("_drawn")
-	var drawn_land := 0
-	var drawn_sea := 0
-	for entry: Dictionary in drawn:
-		if String(entry.get("mode", "")) == "sea":
-			drawn_sea += 1
-		else:
-			drawn_land += 1
 	var report := {
+		"active": bool(flows.call("is_active")),
 		"aggregated_flows": aggregated.size(),
-		"aggregated_sea": sea_flows,
-		"drawn_land": drawn_land,
-		"drawn_sea": drawn_sea,
-		"land_instances": _visible_instances(flows.get("_land_ribbon")),
+		"drawn_sea": drawn.size(),
 		"sea_instances": _visible_instances(flows.get("_sea_ribbon")),
 		"sea_alpha": snappedf(float(flows.get("_sea_alpha")), 0.001),
 		"sea_on": bool(flows.get("_sea_on")),
@@ -325,12 +313,10 @@ func _route_diagnostics(world: Node3D) -> Dictionary:
 		"sea_top": _sea_top_flows(aggregated, 8),
 		"sea_in_view": _sea_in_view(world, flows, aggregated),
 	}
-	print(("[routes] agregados=%d (sea=%d) desenhados=%d (land=%d sea=%d) "
-			+ "instâncias land=%d sea=%d alfa_sea=%.3f sea_on=%s zoom=%.1f "
-			+ "nível=%d limite=%d") % [
-				int(report["aggregated_flows"]), int(report["aggregated_sea"]),
-				drawn_land + drawn_sea, drawn_land, drawn_sea,
-				int(report["land_instances"]), int(report["sea_instances"]),
+	print(("[routes] ativa=%s agregados=%d desenhados=%d instâncias=%d "
+			+ "alfa_sea=%.3f sea_on=%s zoom=%.1f nível=%d limite=%d") % [
+				str(report["active"]), int(report["aggregated_flows"]),
+				int(report["drawn_sea"]), int(report["sea_instances"]),
 				float(report["sea_alpha"]), str(report["sea_on"]),
 				float(report["zoom_distance"]), int(report["zoom_level"]),
 				int(report["flow_limit"])])

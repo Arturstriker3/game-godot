@@ -2930,7 +2930,7 @@ func record_trade_orders(orders: Array, day: int) -> void:
 		_trade_flows.record_orders(orders, day)
 
 
-## Fluxo sob o cursor no modo rotas (-1 fora de uma seta).
+## Fluxo marítimo sob o cursor no modo rotas (-1 fora de um pesponto).
 func pick_trade_flow(screen_position: Vector2, camera: Camera3D) -> int:
 	if _trade_flows == null or _mode != "routes":
 		return -1
@@ -2949,13 +2949,7 @@ func trade_flow_count() -> int:
 	return _trade_flows.flow_count()
 
 
-## Filtro por modal da legenda de rotas (terrestre/marítimo).
-func set_trade_flow_filter(land: bool, sea: bool) -> void:
-	if _trade_flows != null:
-		_trade_flows.set_modal_filter(land, sea)
-
-
-## Números da legenda do modo rotas: top-N do zoom, total agregado e janela.
+## Números da legenda do modo rotas: top-N do zoom, total marítimo e janela.
 func trade_flow_limit() -> int:
 	return _trade_flows.flow_limit() if _trade_flows != null else 0
 
