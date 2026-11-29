@@ -61,6 +61,24 @@ TEST_CASE("R3e: save v44 carrega limpo (migracao sem semear)") {
 	CHECK(int(after["version"]) == 45);
 }
 
+TEST_CASE("R3e: save v45 OFF carregado com flag ON nao semeia BoP") {
+	ogs::test::PocketWorld source;  // flags OFF: o documento nao tem `bop`
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	REQUIRE(int(saved["version"]) == 45);
+	REQUIRE_FALSE(saved.has("bop"));
+	ogs::test::PocketWorld target;
+	enable_bop(target.ws);
+	ogs::save::from_value(target.ws, target.core, saved);
+	CHECK(target.ws.active);
+	CHECK(target.ws.bop.enabled);
+	CHECK(target.ws.bop.ca.empty());
+	CHECK(target.ws.bop.ka.empty());
+	CHECK(target.ws.bop.settlement.empty());
+	CHECK(target.ws.bop.fx_private.empty());
+	CHECK(target.ws.bop.violations == 0);
+}
+
 TEST_CASE("R3e: round-trip v45 preserva BoP/fx_private e o anel MA30") {
 	ogs::test::PocketWorld source;
 	enable_bop(source.ws);
@@ -73,8 +91,13 @@ TEST_CASE("R3e: round-trip v45 preserva BoP/fx_private e o anel MA30") {
 	ws.bop.ca_day["AAA"] = 12.0;
 	ws.bop.fx_private["AAA"] = 7.0;
 	ws.bop.flow_day["subsistence_transfer"] = -100.0;
+	ws.bop.settlement["AAA"] = -123.5;
+	ws.bop.settlement_day["AAA"] = -12.0;
+	ws.bop.fx_private_shortfall["AAA"] = 1.5;
 	ws.bop.identity_residual = 0.0000001;
 	ws.bop.max_abs_residual = 0.0000001;
+	ws.bop.max_abs_nation_residual = 0.0000002;
+	ws.bop.nation_violations = 0;
 	ws.bop.reserves_financing_day = 7.0;
 	ws.bop.day = 3;
 	ws.bop.closed_day = 3;
@@ -113,6 +136,10 @@ TEST_CASE("R3e: round-trip v45 preserva BoP/fx_private e o anel MA30") {
 	ogs::save::from_value(target.ws, target.core, saved);
 	CHECK(target.ws.bop.ca["AAA"] == doctest::Approx(123.5));
 	CHECK(target.ws.bop.fx_private["AAA"] == doctest::Approx(7.0));
+	CHECK(target.ws.bop.settlement["AAA"] == doctest::Approx(-123.5));
+	CHECK(target.ws.bop.settlement_day["AAA"] == doctest::Approx(-12.0));
+	CHECK(target.ws.bop.fx_private_shortfall["AAA"] == doctest::Approx(1.5));
+	CHECK(target.ws.bop.max_abs_nation_residual == doctest::Approx(0.0000002));
 	CHECK(target.ws.bop.day == 3);
 	CHECK(target.ws.bop.closed_day == 3);
 	REQUIRE(target.ws.world_price.ring.size() > 0);

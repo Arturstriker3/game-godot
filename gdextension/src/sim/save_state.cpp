@@ -811,7 +811,8 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		data["potential_cache"] = floor;
 	}
 	// R3e (save v45): BoP/fx_private. So entra com a flag `bop` ligada; um save
-	// OFF continua sem a chave (byte-identico ao v44).
+	// OFF continua com o mesmo conteudo do v44 (o arquivo v45 muda apenas o
+	// campo `version`; nenhum bloco novo e' gravado).
 	if (ws.external_rework.bop) {
 		Dictionary block = make_object();
 		block["version"] = 1;
@@ -843,11 +844,22 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		put_map(block, "df_currency_day", ws.bop.df_currency_day);
 		put_map(block, "flow_day", ws.bop.flow_day);
 		put_map(block, "fx_private", ws.bop.fx_private);
+		put_map(block, "settlement", ws.bop.settlement);
+		put_map(block, "settlement_day", ws.bop.settlement_day);
+		put_map(block, "fx_private_shortfall", ws.bop.fx_private_shortfall);
+		put_map(block, "fx_private_shortfall_day",
+			ws.bop.fx_private_shortfall_day);
 		block["foreign_start"] = ws.bop.foreign_start;
 		block["dx_day"] = ws.bop.dx_day;
 		block["identity_residual"] = ws.bop.identity_residual;
 		block["mirror_residual"] = ws.bop.mirror_residual;
 		block["max_abs_residual"] = ws.bop.max_abs_residual;
+		block["nation_residual_day"] = ws.bop.nation_residual_day;
+		block["nation_residual_worst"] =
+			sim_str(ws.bop.nation_residual_worst.c_str());
+		block["max_abs_nation_residual"] = ws.bop.max_abs_nation_residual;
+		block["nation_violations"] =
+			static_cast<long long>(ws.bop.nation_violations);
 		block["violations"] = static_cast<long long>(ws.bop.violations);
 		block["unclosed"] = ws.bop.unclosed;
 		block["reserves_financing_day"] = ws.bop.reserves_financing_day;
@@ -1001,6 +1013,12 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			ws.bop.df_currency_day);
 		read_map(block.get("flow_day", Value()), ws.bop.flow_day);
 		read_map(block.get("fx_private", Value()), ws.bop.fx_private);
+		read_map(block.get("settlement", Value()), ws.bop.settlement);
+		read_map(block.get("settlement_day", Value()), ws.bop.settlement_day);
+		read_map(block.get("fx_private_shortfall", Value()),
+			ws.bop.fx_private_shortfall);
+		read_map(block.get("fx_private_shortfall_day", Value()),
+			ws.bop.fx_private_shortfall_day);
 		ws.bop.day = int(block.get("day", -1));
 		ws.bop.closed_day = int(block.get("closed_day", -1));
 		ws.bop.foreign_start = double(block.get("foreign_start", 0.0));
@@ -1011,6 +1029,13 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			double(block.get("mirror_residual", 0.0));
 		ws.bop.max_abs_residual =
 			double(block.get("max_abs_residual", 0.0));
+		ws.bop.nation_residual_day =
+			double(block.get("nation_residual_day", 0.0));
+		ws.bop.nation_residual_worst = std::string(
+			String(block.get("nation_residual_worst", String())).utf8().get_data());
+		ws.bop.max_abs_nation_residual =
+			double(block.get("max_abs_nation_residual", 0.0));
+		ws.bop.nation_violations = int(block.get("nation_violations", 0));
 		ws.bop.violations = int(block.get("violations", 0));
 		ws.bop.unclosed = bool(block.get("unclosed", false));
 		ws.bop.reserves_financing_day =

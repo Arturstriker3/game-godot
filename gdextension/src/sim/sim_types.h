@@ -2781,6 +2781,22 @@ struct Region {
 		std::map<std::string, double> ka_currency;
 		std::map<std::string, double> dr_currency;
 		std::map<std::string, double> df_currency;
+		// `settlement_n` (plano §2.6): a perna financeira do comercio/servico/
+		// frete REAL entre residentes de nacoes diferentes, liquidada em XGS.
+		// Entra TAMBEM no KA (e' conta de capital), e' publicada em separado e
+		// e' zero-sum por construcao (cada liquidacao grava +v e -v). E' ela
+		// que fecha `CA_n + KA_n + dR_n + dF_n = 0` por nacao.
+		std::map<std::string, double> settlement;
+		std::map<std::string, double> settlement_day;
+		// Conta corrente COMERCIAL medida por moeda, do dia (fontes: os mesmos
+		// ledgers `city.export_value/import_value` que a EMA usava, na mesma
+		// ordem). A EMA le este bloco (`CA_c` comercial) em vez de varrer as
+		// cidades; a captura reproduz a soma legada termo a termo, por isso a
+		// trajetoria com a flag ligada e' bit a bit a mesma.
+		std::map<std::string, double> ca_trade_exports_day;
+		std::map<std::string, double> ca_trade_imports_day;
+		std::map<std::string, double> ca_trade_exports;
+		std::map<std::string, double> ca_trade_imports;
 		// Valores do dia corrente.
 		std::map<std::string, double> ca_day;
 		std::map<std::string, double> ka_day;
@@ -2796,18 +2812,32 @@ struct Region {
 		double foreign_start = 0.0;
 		double dx_day = 0.0;
 		// Identidade do dia: `Sigma_n (ca+ka+dr) + dx` e o espelho
-		// `Sigma_n df + dx`. Residuos acima da tolerancia contam violacao.
+		// `Sigma_n df - dx`. Residuos acima da tolerancia contam violacao.
 		double identity_residual = 0.0;
 		double mirror_residual = 0.0;
 		double max_abs_residual = 0.0;
 		int violations = 0;
 		bool unclosed = false;
+		// Identidade POR NACAO (gate 4 do plano §3.3):
+		// `ca_n + ka_n + dr_n + df_n = 0` (o `settlement_n` ja' dentro do ka_n).
+		// A tolerancia e' por nacao, `1e-3 + 1e-12 * bruto_n`, a mesma forma do
+		// mundo; residuo acima dela conta violacao (`nation_violations`).
+		double nation_residual_day = 0.0;      // max |residuo| do dia
+		std::string nation_residual_worst;     // nacao do pior residuo
+		double max_abs_nation_residual = 0.0;  // max do run
+		int nation_violations = 0;
 		// Componentes de reserva do dia: financiamento da defesa (+ = reserva
 		// vendida) e o swap de ouro do `gold_convert` (memo, liquido 0).
 		double reserves_financing_day = 0.0;
 		double gold_swap_day = 0.0;
 		// Ativo externo privado por moeda (unidades da ancora), fora de `M`.
 		std::map<std::string, double> fx_private;
+		// Piso fisico: quando 7b (apreciacao) vende mais divisa do que o setor
+		// privado detem, o estoque para em 0 e a diferenca e' DECLARADA aqui
+		// (nao vira passivo negativo silencioso). `dR`/`KA` seguem o movimento
+		// real da reserva (o gate 5 nao muda).
+		std::map<std::string, double> fx_private_shortfall;
+		std::map<std::string, double> fx_private_shortfall_day;
 
 		void reset_day() {
 			ca_day.clear();
@@ -2818,11 +2848,17 @@ struct Region {
 			ka_currency_day.clear();
 			dr_currency_day.clear();
 			df_currency_day.clear();
+			settlement_day.clear();
+			ca_trade_exports_day.clear();
+			ca_trade_imports_day.clear();
 			flow_day.clear();
+			fx_private_shortfall_day.clear();
 			foreign_start = 0.0;
 			dx_day = 0.0;
 			identity_residual = 0.0;
 			mirror_residual = 0.0;
+			nation_residual_day = 0.0;
+			nation_residual_worst.clear();
 			reserves_financing_day = 0.0;
 			gold_swap_day = 0.0;
 			unclosed = false;
@@ -2853,6 +2889,14 @@ struct Region {
 		}
 		void note_df(const std::string& nation, double value) {
 			add(df, df_day, nation, value);
+		}
+		// Perna financeira de uma liquidacao REAL entre nacoes (XGS): entra no
+		// `settlement_n` (publicado) e no `ka_n`, fechando a identidade por
+		// nacao. Cada par de `note_ca` grava `+v` no vendedor e `-v` no
+		// comprador, entao `Sigma_n settlement_n = 0` por construcao.
+		void note_settlement(const std::string& nation, double value) {
+			add(settlement, settlement_day, nation, value);
+			add(ka, ka_day, nation, value);
 		}
 		void note_currency_dr(const std::string& currency, double value) {
 			if (!enabled || value == 0.0 || currency.empty()) {

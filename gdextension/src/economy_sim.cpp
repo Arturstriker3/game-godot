@@ -2578,8 +2578,17 @@ Dictionary EconomySim::get_r3_diag_status() {
 	if (ws_.external_rework.bop) {
 		Dictionary block;
 		block["enabled"] = true;
-		block["settlement"] = "XGS";
+		// Unidade de liquidacao (XGS) e a linha por nacao `settlement_n`
+		// (perna financeira do comercio real; zero-sum por construcao).
+		block["settlement_unit"] = "XGS";
 		block["reserves_unit"] = "currency";
+		block["settlement_n"] = to_dict(ws_.bop.settlement);
+		block["settlement_n_day"] = to_dict(ws_.bop.settlement_day);
+		block["ca_trade_exports"] = to_dict(ws_.bop.ca_trade_exports);
+		block["ca_trade_imports"] = to_dict(ws_.bop.ca_trade_imports);
+		block["ca_trade_exports_day"] = to_dict(ws_.bop.ca_trade_exports_day);
+		block["ca_trade_imports_day"] = to_dict(ws_.bop.ca_trade_imports_day);
+		block["ema_source"] = "ca_trade_currency";
 		block["ca"] = to_dict(ws_.bop.ca);
 		block["ka"] = to_dict(ws_.bop.ka);
 		block["dr"] = to_dict(ws_.bop.dr);
@@ -2593,12 +2602,20 @@ Dictionary EconomySim::get_r3_diag_status() {
 		block["dr_currency"] = to_dict(ws_.bop.dr_currency);
 		block["df_currency"] = to_dict(ws_.bop.df_currency);
 		block["fx_private"] = to_dict(ws_.bop.fx_private);
+		block["fx_private_shortfall"] = to_dict(ws_.bop.fx_private_shortfall);
+		block["fx_private_shortfall_day"] =
+			to_dict(ws_.bop.fx_private_shortfall_day);
 		block["flow_day"] = to_dict(ws_.bop.flow_day);
 		block["foreign_start"] = ws_.bop.foreign_start;
 		block["dx_day"] = ws_.bop.dx_day;
 		block["identity_residual"] = ws_.bop.identity_residual;
 		block["mirror_residual"] = ws_.bop.mirror_residual;
 		block["max_abs_residual"] = ws_.bop.max_abs_residual;
+		block["nation_residual_day"] = ws_.bop.nation_residual_day;
+		block["nation_residual_worst"] = String(
+			ws_.bop.nation_residual_worst.c_str());
+		block["max_abs_nation_residual"] = ws_.bop.max_abs_nation_residual;
+		block["nation_violations"] = ws_.bop.nation_violations;
 		block["violations"] = ws_.bop.violations;
 		block["unclosed"] = ws_.bop.unclosed;
 		block["closed_day"] = ws_.bop.closed_day;
