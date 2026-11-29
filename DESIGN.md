@@ -83,16 +83,20 @@ em uma passada opaca, a partir de campos de distância com sinal gerados dos
 vetores do Natural Earth 10m por `tools/build_atlas_layers.py`
 (`map/map_data/atlas/`):
 
-- **Fronteiras de país:** tinta `#17191B`, mínimo 1,8 px e ~2 km de largura no
-  mundo (engrossam ao aproximar); faixa 30% mais escura junto à fronteira, por
-  dentro de cada país.
+- **Fronteiras de país:** traço **claro** `#CCC6B0`, mínimo 1,3 px e ~2 km de
+  largura no mundo (engrossam ao aproximar), nítidas sobre o feltro escuro; as
+  disputadas continuam em tinta escura tracejada. Faixa 24% mais escura junto à
+  fronteira, por dentro de cada país.
 - **Províncias:** divisas admin-1 reais no mundo todo — alta resolução na
   região europeia e camada mundial (4,9 km/texel) fora dela, com transição
   suave na borda da caixa; 0,85 px a 40% (halo mais largo fora da região, para
   esconder a quantização do texel). Só entre províncias do mesmo dono (a
   fronteira nacional é a linha grossa) e somem no zoom continental/longe.
-- **Costa:** linha de 1,15 px; mar com faixa rasa clara e duas linhas de nível
-  paralelas à costa (somem ao afastar).
+- **Costa:** linha de 1,15 px em tinta ardósia; **mar = feltro ardósia fosco**
+  (`#1B2227` profundo, `#212A2E` raso) com trama de feltro procedural barata
+  (mottle largo + fibra que só aparece no zoom próximo), faixa rasa sutil e
+  linhas de nível quase invisíveis — o tabuleiro da referência aprovada, não a
+  carta náutica teal. Dither de 1 LSB evita degraus de 8-bit no gradiente.
 - **Rios e lagos (Natural Earth 10m):** `rivers_lake_centerlines` (scalerank
   ≤ 4: Nilo, Danúbio, Reno, Volga, Amazonas, Mississipi, Yangtzé, Ganges,
   Mekong, Congo, Níger, Paraná, Eufrates/Tigre, Indo, Ob, Ienissei, Lena, Amur,
@@ -119,9 +123,13 @@ vetores do Natural Earth 10m por `tools/build_atlas_layers.py`
   os materiais registrados, então sem destaque o shader volta a
   `highlight_nation = -1` e o latão é zero (`highlight_on`) — nenhum contorno
   dourado residual. Usado pelo hover do nome/bandeira da nação.
-- **Terra:** cor da nação × tom do papel (`paper_flat.png`) × grão de papel procedural. Nações jogáveis em tons sóbrios
-  (GBR `#A04844`, FRA `#506C9C`, DEU `#70757C`, NED `#C07840`, BEL `#B69C4A`);
-  as demais em pergaminho com leve variação por `MAPCOLOR9`.
+- **Terra:** cor da nação × tom do papel (`paper_flat.png`) × grão procedural,
+  com **croma reforçado** (saturação 1,15 e valor 0,94 no shader) para os
+  vizinhos se separarem à primeira vista sem virar neon. Nações jogáveis em
+  tons sóbrios (GBR `#A04844`, FRA `#506C9C`, DEU `#70757C`, NED `#C07840`,
+  BEL `#B69C4A`); as demais em pergaminho com variação por `MAPCOLOR9`.
+  Terra **sem província** no raster vira feltro cinza neutro (`#414443`), nunca
+  preto (ilha removida do atlas continua mar).
 - **Nomes de nação:** Cinzel 600 em caixa alta, tinta a 68%, gravados no chão,
   no máximo 85% da largura do país; aparecem a partir de 34 u (Benelux só a
   partir de 95 u, quando os nomes de cidade saem).
@@ -643,9 +651,11 @@ Minimapa (canto inferior direito, `core/ui/minimap.gd`):
   `TINTA` embaixo; nada à direita do título.
 - Área do mapa com moldura fina `TINTA` (1 px) e margem interna de papel; a
   textura (minimap.png, 512×256) ganha tom sépia via `modulate` quente.
-- Rótulos de coordenada em Special Elite `TINTA_SUAVE` nos cantos: `90°N`
-  (sup. esq.), `90°S` (inf. esq.), `180°` (sup. dir.) — limites reais da
-  projeção equiretangular do minimapa (−90°..90° lat, −180°..180° lon).
+- O minimapa **recorta** a textura-fonte à faixa visível da câmera (78°N..60°S,
+  a mesma de `main_game.gd`) por `AtlasTexture` — o PNG não é editado — e a
+  folha acompanha a proporção da faixa (360°×138°, ~2,6:1), sem esticar a
+  geografia. O retângulo da área vista e o clique/arraste usam o UV da faixa;
+  `main_game.gd` devolve o UV ao mapa inteiro antes de converter em mundo.
 - Retângulo da área vista pela câmera em `CARIMBO` (#a3241a), 2 px.
 - Abas verticais de tipo de mapa (político = bandeira, recursos = picareta)
   coladas ao lado esquerdo da folha, empilhadas a partir do terço superior;

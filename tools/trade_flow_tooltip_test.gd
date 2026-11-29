@@ -7,6 +7,9 @@ extends SceneTree
 ## quebrou, porque a ficha de cidade e a de fluxo se apagavam no mesmo frame.
 ## Confere atraso de ~250 ms, conteúdo (origem → destino, produto, volume),
 ## `clear_city_tooltip` sem efeito sobre o fluxo e saída da seta escondendo.
+## Também cobre a ORDEM DO DONO do M4: fora do modo rotas a camada não desenha
+## nada (alterna rotas → político e exige zero instâncias de pesponto). O modo
+## rotas só desenha marítimo; o modal esperado na ficha é sempre "Marítimo".
 ##
 ##   godot --headless --path . --script res://tools/trade_flow_tooltip_test.gd
 
@@ -56,6 +59,9 @@ func _run() -> void:
 	_camera.position.z = 220.0
 	for _i in 60:
 		await process_frame
+	# Com o pesponto visível neste enquadramento, confere a trava de modo
+	# (político não desenha nada) e volta para rotas.
+	await _check_mode_gate()
 	# Daqui em diante quem dirige o hover é o teste (o _process do jogo faria
 	# o mesmo a cada frame, com a posição real do mouse).
 	_game.set_process(false)
@@ -99,8 +105,8 @@ func _run() -> void:
 	_expect(texts, _t("map.routes.product"), "produto")
 	_expect(texts, _t("map.routes.volume"), "volume")
 	_expect(texts, _t("product." + String(info.get("good", ""))), "bem")
-	_expect(texts, _t("map.routes.sea") if String(info.get("mode", "")) == "sea"
-			else _t("map.routes.land"), "modal")
+	# M4: o modo rotas só desenha marítimo, então a ficha é sempre "Marítimo".
+	_expect(texts, _t("map.routes.sea"), "modal")
 
 	# 3. O update da ficha de cidade não pode apagar a ficha do fluxo.
 	_hud.call("clear_city_tooltip")
@@ -140,6 +146,39 @@ func _run() -> void:
 				String(_i18n.call("city_name", city_id, city_id))):
 			_failures.append("ficha de cidade sem o nome de %s" % city_id)
 	_finish()
+
+
+## Ordem do dono (M4): a camada de fluxos não renderiza NADA fora do modo
+## rotas. Alterna rotas → político e confere o flag de modo, a visibilidade do
+## nó, as instâncias do pesponto e a contagem de fluxos desenhados; volta para
+## rotas para o resto do teste.
+func _check_mode_gate() -> void:
+	var layer: Node = _world.get("_trade_flows")
+	if layer == null:
+		_failures.append("camada de fluxos ausente no mapa")
+		return
+	if not bool(layer.call("is_active")):
+		_failures.append("camada de fluxos inativa no modo rotas")
+	_hud.set_map_mode("political")
+	for _i in 10:
+		await process_frame
+	if bool(layer.call("is_active")) or (layer as Node3D).visible:
+		_failures.append("camada de fluxos ainda ativa no mapa político")
+	var stitch := layer.get("_sea_ribbon") as MultiMeshInstance3D
+	if stitch != null and stitch.multimesh != null \
+			and stitch.multimesh.visible_instance_count > 0:
+		_failures.append("pesponto com %d instâncias no mapa político"
+				% stitch.multimesh.visible_instance_count)
+	if _world.trade_flow_count() != 0:
+		_failures.append("fluxos desenhados no mapa político: %d"
+				% _world.trade_flow_count())
+	_hud.set_map_mode("routes")
+	for _i in 30:
+		await process_frame
+	if not bool(layer.call("is_active")):
+		_failures.append("camada de fluxos não voltou no modo rotas")
+	elif _world.trade_flow_count() <= 0:
+		_failures.append("modo rotas sem fluxos marítimos desenhados")
 
 
 ## Primeiro ponto de uma seta que não esteja sobre cidade nem porto, cuja

@@ -142,12 +142,15 @@ Fontes: `DESIGN.md` (design system) e `docs/` (evidências). Este documento abso
   d013/d026/d052/d120) e `docs/map_visual/aegean_clean/` (rodada anterior).
   O shader (`atlas_owner` + `dyn_block`) trata id de província/dono ausente como
   **mar/sem território** (nunca lê o texel 0, preto).
-- **Curadoria do roster mundial r2 (2026-11, t63):** `data/definitions/scenario/`
-  tem **177 nações, 799 cidades e 142 portos** (ainda não commitado no repo —
-  ver `docs/plans/world_all_data.md` §16). Os microestados foram fundidos nos
+- **Curadoria do roster mundial (r2 2026-11, t63 → estado atual):**
+  `data/definitions/scenario/` tem hoje **179 nações, 849 cidades e 157 portos**
+  (a r2 fechou em 177/799/142; os números atuais vêm das curadorias seguintes —
+  r6, D-072 — e o cenário está commitado; ver
+  `docs/plans/world_all_data.md` §16). Os microestados foram fundidos nos
   vizinhos (`VAT`/`SMR` → ITA, `MCO` → FRA, `LIE` → CHE) e **nenhuma nação
   jogável fica sem província**: `tools/territory_test.gd` não tem mais lista de
-  exceção (`NO_PROVINCE_NATIONS` vazia) e valida as 177 em headless.
+  exceção (`NO_PROVINCE_NATIONS` vazia) e valida as 179 do cenário atual em
+  headless.
   Conferência de cidades/donos (Caribe, Malvinas, Ucrânia/Crimeia, ilhas
   remotas) na §16.2 do plano; capturas políticas 1920×1080 em
   `docs/map_visual/curation_r2/` (caribbean, ukraine_poland, indian_ocean_west,
@@ -242,35 +245,74 @@ e no build do atlas (sem mudar `nav_mask`, pathfinding ou economia):
   (`highlight_nation >= 0`), então sem destaque a contribuição é zero por
   construção — nenhum resquício dourado na fronteira. Coberto por
   `tools/nation_highlight_test.gd`.
-- **Evidência:** `docs/map_visual/melhorias/` (1920×1080: frente Ucrânia,
+- **Evidência:** capturas locais da t23 em 1920×1080 (frente Ucrânia,
   Caxemira, Egito/Nilo, Europa central com Danúbio/Reno, Grandes Lagos, África
-  oriental e destaque de nação). Recapturas de fechamento da t23:
-  `central_europe` (rios), `highlight_fra` (FRA destacada) e `highlight_control`
-  (sem destaque, 0 latão). Build log: `docs/map_visual/melhorias/build_atlas.log`.
+  oriental e destaque de nação), **não versionadas** — o diretório
+  `docs/map_visual/melhorias/` citado antes nunca entrou no repo; a cobertura
+  automatizada é `tools/nation_highlight_test.gd`.
 
 ### Rotas, nomes regionais e ícones de lugar (2026-11)
 
-- **Setas de comércio (modo "Rotas"):** `map/trade_flow_layer.gd` guarda os
-  últimos 7 dias de `trade_orders_ready`, agrega por par `from_city|to_city|modal`
-  e desenha os maiores fluxos (Top-N por faixa de zoom: 24 LONGE / 40 MÉDIO /
-  60 PERTO). Volume = soma de `amount` ÷ dias guardados (t/dia); produto
-  principal = bem de maior volume do par; modal = `sea` se alguma perna é
-  `ship`. **Render por MultiMesh** (4 nós: faixa e cabeça × terrestre/marítimo):
-  comprimento, largura e direção vão no transform de cada instância, então a
-  malha só é reescrita ao mudar o **conjunto de fluxos**, a **faixa de zoom** ou
-  o **wrap** (meia largura do plano). Pan e tween não reconstroem nada. O
-  tooltip (`_update_tooltip` único no `main_game` + `_tooltip_kind` no HUD)
-  mostra origem → destino, modal, produto e volume depois de ~250 ms; a ficha
-  de cidade e a de fluxo não se apagam mais no mesmo frame. O modo roda sobre a
-  **carta branca** (`MapBase`, a mesma base do mapa de recursos) e a legenda à
+- **Rotas marítimas (modo "Rotas", M4):** `map/trade_flow_layer.gd` guarda os
+  últimos 7 dias de `trade_orders_ready`, agrega **só os pares com perna
+  `ship`** por `from_city|to_city` e desenha os maiores fluxos com **Top-N por
+  faixa de zoom** (24 LONGE / 40 MÉDIO / 60 PERTO). Volume = soma de `amount` ÷
+  dias guardados (t/dia); produto principal = bem de maior volume do par.
+  O arco terrestre de latão **foi removido** (ordem do dono, 2026-11): o
+  movimento em terra fica com os comboios 3D e o mapa não desenha mais o
+  terrestre nem o conta no total da legenda. **Render por MultiMesh** (1 nó:
+  faixa do pesponto): comprimento, largura e direção vão no transform de cada
+  instância, então a malha só é reescrita ao mudar o **conjunto de fluxos**, a
+  **faixa de zoom** ou o **wrap** (meia largura do plano). Pan e tween não
+  reconstroem nada. O tooltip (`_update_tooltip` único no `main_game` +
+  `_tooltip_kind` no HUD) mostra origem → destino, modal, produto e volume
+  depois de ~250 ms; a ficha de cidade e a de fluxo não se apagam mais no mesmo
+  frame. O modo roda sobre o **tabuleiro de feltro do atlas** (o mesmo do
+  político, com costa e fronteiras desenhadas pelo atlas) e a legenda à
   esquerda é a "Etiqueta de inventário" manila: título, período + top-N
-  publicados pelo mapa (`HUD.set_routes_stats` ← `trade_flow_limit/total/days`),
-  filtro por modal (`set_modal_filter`, sem descartar o agregado de 7 dias),
-  escala de espessura em 100 / 1.000 / 10.000 t/dia e estado vazio honesto.
-- **Fronteiras discretas no modo rotas:** `city_world.set_mode` mostra o
+  marítimo publicados pelo mapa (`HUD.set_routes_stats` ←
+  `trade_flow_limit/total/days`), amostra fixa do pesponto (sem filtro por
+  modal), escala de espessura em 100 / 1.000 / 10.000 t/dia e estado vazio
+  honesto.
+- **Trava de modo da camada de fluxos:** `TradeFlowLayer.set_active` é o único
+  dono da visibilidade (`_active` + `visible`); fora do modo rotas `_process`
+  retorna antes de qualquer trabalho e o buffer do pesponto é zerado nas duas
+  direções (sair e voltar). `tools/trade_flow_tooltip_test.gd` alterna
+  rotas → político e exige `is_active == false`, nó invisível, zero instâncias
+  de pesponto e `trade_flow_count() == 0`; depois volta para rotas.
+- **Rotas marítimas em pesponto (M4, revisado em 2026-11):**
+  `map/map_shaders/sea_route_stitch.gdshader` desenha o marítimo como picote de
+  tabuleiro (traço 3 px + vão 5 px, medidos em PIXELS de tela pelo fragmento: a
+  fase acumula ao longo dos 24 segmentos do arco), sem cabeça e sem animação. A
+  cor é autorada no mesmo espaço do uniforme do mar (`SEA_COLOR` 0,141/0,345/
+  0,400 → ~#2E7280 na tela; diferença de (20,33,38)/255 para o feltro profundo,
+  #1A515A, e de (11,14,19) para a água rasa, #23646D) e a espessura é 1,5..3 px.
+  Fade por zoom: cheio de 26 u para fora (d052 e d026 das capturas) e some
+  abaixo de 16 u e acima de 300–380 u (zoom mundo). **Diagnóstico que fechou o
+  "pesponto invisível":** `tools/map_capture.gd` imprime/grava no manifest, por
+  captura, se a camada está ativa, os pares marítimos agregados/desenhados, as
+  instâncias visíveis, o alfa e a distância de zoom do pesponto, as rotas
+  desenhadas com o caminho em pixels de tela e as que estão na câmera com a
+  posição no ranking; `tools/sea_stitch_probe.tscn` isola o shader com linhas
+  hardcoded sobre o feltro. Medição de 60 dias no mundo real: 1.235 pares
+  agregados (345 `sea`), 60 desenhados antes da correção com só **4** marítimos
+  — todos fora da câmera —, porque o top-N era compartilhado com o terrestre;
+  depois da correção os marítimos têm o orçamento inteiro (60 no PERTO) e as
+  travessias do Mediterrâneo que estão no top-60 do mar (Istambul→Hamburgo,
+  Milão→Ancara, Istambul→Madri, Ancara→Madri) aparecem. Captura de 10 dias em
+  modo político com 331 pares marítimos na janela: `active=false`,
+  `drawn_sea=0`, `sea_instances=0` — nada vaza para o mapa comum. As capturas do
+  pesponto (`d026`/`d052`/`d400` + `manifest_map3d_routes.json`) ficam no
+  artefato local `G:\opengs_tmp\mapa\after_routes_v3b\` (`OPENGS_TMP`), geradas
+  por `tools/map_capture.tscn -- --set=all --mode=routes` e **não versionadas**;
+  o manifest (camada ativa, pares marítimos, instâncias, alfa e zoom) é a
+  evidência reprodutível.
+- **Fronteiras discretas nos modos de calor:** `city_world.set_mode` mostra o
   `PoliticalLayer` (o mesmo overlay dos modos de calor: `fill_opacity` 0,028 e
-  `border_opacity` 0,42) em rotas; só `geographic` e `political` o dispensam
-  (`show_overlay := mode not in ["geographic", "political"]`).
+  `border_opacity` 0,42) em recursos/densidade/energia. `political` e `routes`
+  usam o tabuleiro de feltro do atlas (que já desenha costa e fronteiras) e
+  `geographic` usa o satélite — os três dispensam o overlay
+  (`show_overlay := mode not in ["geographic", "political", "routes"]`).
 - **Nomes de regiões e mares:** lista curada de 41 centros em
   `CityWorld.REGIONS` (sem fronteira inventada), texto em Cinzel itálico com
   espaçamento largo. Só no LONGE; mares também no MÉDIO. A visibilidade respeita
@@ -569,9 +611,9 @@ com IA: **2 falências** (1 mina de ferro, 1 de cobre; **0 fazendas**), portão
 ## 11. Interface e UX
 
 - **Status sob demanda (A4, 2026-11-17):** o HUD, o mapa e a ficha não recebem mais o `Dictionary` do mundo inteiro todo dia. O tick publica um **resumo leve** (`get_day_summary`: dia, caixas, contadores, violações e totais do mundo) e os leitores consultam o que precisam: **barra superior** pelos totais, **lista de cidades/alertas/histórico** pelas colunas por cidade (`get_city_columns`, `PackedFloat64Array` por campo), **ficha de cidade** por `get_city_info(id)`/`get_city_status(id)` (< 1 ms), **breadcrumb/“ver no mapa”** por `get_city_info`/coluna `nation`, **mapa** pelas colunas (calor/ícones/território) e **comboios** por `get_trade_orders()`. As **telas de dados** continuam recebendo o formato antigo (`summary["cities"]`, `nations`, `ports`, `light`…), mas montado sob demanda em `Economy.ui_snapshot()` **apenas quando uma tela está aberta** — tela oculta não paga e nada disso nasce no tick. `get_status()` (mundo inteiro) fica só para tools/testes/goldens. Números e limites em `docs/economy/refactor/A4_status_query.md`; decisão D-079.
-- **Interface mínima — telas de dados ocultas (2026-11, decisão do dono):** o jogo abre só com a **interface principal** enquanto as telas de dados serão redesenhadas. Um único ponto liga/desliga tudo: `game/main_game.gd` → `const SHOW_DATA_SCREENS := false`, aplicado ao HUD antes do `_ready` (`hud.data_screens_enabled`). Desligado, **não existe**: barra lateral de painéis e atalhos 1–9, ficha/tooltip de cidade (o clique na cidade só realça o marcador), dossiê de nação, Estatísticas/quadro comparativo/registro (Economia, Mercado, Comércio, Produção, População, Política, Logística, Serviços), janela de alertas (o sino nem nasce), e a lista de cidades à direita. **Permanecem**: mapa 3D com os três modos (político/recursos/rotas) e suas legendas, minimapa com as abas de modo, barra superior (bandeira/nação, data, indicadores, velocidade, menu), menu Esc (retomar/salvar/carregar/configurações/atalhos/créditos/sair), tooltip das setas de comércio e o cursor. Nada pesado roda para o que está oculto: o HUD não instancia as telas, não amostra o histórico de 12 meses nem guarda o log de pedidos e não atualiza status de janela fechada. **Nenhum código, spec ou template foi apagado** — voltar a `true` reativa tudo sem outra mudança; os testes de template instanciam o HUD direto e seguem com as telas ligadas (`data_screens_enabled` padrão `true`). `map_pick_test` e `trade_flow_tooltip_test` foram condicionados à flag. Evidência: `docs/ui/captures/minimal_hud/` e `docs/ui/README.md` § Interface mínima.
+- **Interface mínima — telas de dados ocultas (2026-11, decisão do dono):** o jogo abre só com a **interface principal** enquanto as telas de dados serão redesenhadas. Um único ponto liga/desliga tudo: `game/main_game.gd` → `const SHOW_DATA_SCREENS := false`, aplicado ao HUD antes do `_ready` (`hud.data_screens_enabled`). Desligado, **não existe**: barra lateral de painéis e atalhos 1–9, ficha/tooltip de cidade (o clique na cidade só realça o marcador), dossiê de nação, Estatísticas/quadro comparativo/registro (Economia, Mercado, Comércio, Produção, População, Política, Logística, Serviços), janela de alertas (o sino nem nasce), e a lista de cidades à direita. **Permanecem**: mapa 3D com os quatro modos (político/recursos/energia/rotas) e suas legendas, minimapa com as abas de modo, barra superior (bandeira/nação, data, indicadores, velocidade, menu), menu Esc (retomar/salvar/carregar/configurações/atalhos/créditos/sair), tooltip das setas de comércio e o cursor. Nada pesado roda para o que está oculto: o HUD não instancia as telas, não amostra o histórico de 12 meses nem guarda o log de pedidos e não atualiza status de janela fechada. **Nenhum código, spec ou template foi apagado** — voltar a `true` reativa tudo sem outra mudança; os testes de template instanciam o HUD direto e seguem com as telas ligadas (`data_screens_enabled` padrão `true`). `map_pick_test` e `trade_flow_tooltip_test` foram condicionados à flag. Evidência: `docs/ui/captures/minimal_hud/` e `docs/ui/README.md` § Interface mínima.
 - **Design system:** `core/ui/ui_kit.gd` (`UiKit`) — tokens (BG_DEEP `#0A1112`, PANEL, latão `#C9A24A`, etc.), tipografia (Cinzel para títulos, Barlow Condensed para corpo), escala 26/19/15/15/13/11 px, tema global, ~30 construtores (`metric`, `status_pill`, `table_row`, `empty_state`, `toast`, etc.).
-- **HUD (`core/ui/hud.gd`):** barra superior de 64 px; **barra lateral esquerda de painéis** (208 px, T7 opção A) colada à topbar com fundo `BARRA_FUNDO` e filete duplo de latão na borda direita — 6 botões de 48 px (ícone em selo redondo de 28 px, rótulo caixa alta Barlow Condensed e atalho 1–6: Economia, Comércio, Produção, População, Política, Estatísticas), ativo preenchido de latão; as telas de papel começam à direita dela; **minimapa** em folha de papel "Papelaria de guerra" no canto inferior direito (`core/ui/minimap.gd`), com abas verticais de tipo de mapa (político/recursos/rotas) coladas à esquerda: **dinâmico** — renderiza em runtime a cor do dono por província (`TerritoryMap.minimap_image()`, 512×256, amostrando `world_province.png` + `world_sdf.png`; fallback = `minimap.png` estático), atualizado em `main_game._on_territory_changed`; retângulo `CARIMBO` com a área vista (atualizado por `main_game._update_minimap`), clique/arraste leva a câmera ao ponto (`HUD.map_point_requested`); **lista de cidades da nação** (`core/ui/nation_city_list.gd`) em ficha manila recolhível abaixo da topbar, à direita, ordenada por população, que recolhe com o minimapa quando uma tela abre; **telas de papel** (T1–T5) empilhadas numa camada própria sobre o mapa — o antigo painel modal escuro foi removido; menu de pausa (Esc, T6); **espaço** pausa/retoma; **F11** alterna tela cheia. Tooltips com borda latão e sombra (estilo HOI3).
+- **HUD (`core/ui/hud.gd`):** barra superior de 64 px; **barra lateral esquerda de painéis** (208 px, T7 opção A) colada à topbar com fundo `BARRA_FUNDO` e filete duplo de latão na borda direita — 6 botões de 48 px (ícone em selo redondo de 28 px, rótulo caixa alta Barlow Condensed e atalho 1–6: Economia, Comércio, Produção, População, Política, Estatísticas), ativo preenchido de latão; as telas de papel começam à direita dela; **minimapa** em folha de papel "Papelaria de guerra" no canto inferior direito (`core/ui/minimap.gd`), com abas verticais de tipo de mapa (político/recursos/energia/rotas) coladas à esquerda: **dinâmico** — renderiza em runtime a cor do dono por província (`TerritoryMap.minimap_image()`, 512×256, amostrando `world_province.png` + `world_sdf.png`; fallback = `minimap.png` estático), atualizado em `main_game._on_territory_changed`; retângulo `CARIMBO` com a área vista (atualizado por `main_game._update_minimap`), clique/arraste leva a câmera ao ponto (`HUD.map_point_requested`); **lista de cidades da nação** (`core/ui/nation_city_list.gd`) em ficha manila recolhível abaixo da topbar, à direita, ordenada por população, que recolhe com o minimapa quando uma tela abre; **telas de papel** (T1–T5) empilhadas numa camada própria sobre o mapa — o antigo painel modal escuro foi removido; menu de pausa (Esc, T6); **espaço** pausa/retoma; **F11** alterna tela cheia. Tooltips com borda latão e sombra (estilo HOI3).
 - **Telas (`core/ui/screens/`):** Economia (T2), **Mercado (T2)**, Comércio (T2), Produção (T2), População (T2), Política (T1), Estatísticas (T5), **Logística (T2)** e Alertas (T2 compacto). Todas declaram `uses_window_shell()` e desenham a própria moldura. As duas telas novas (F6) e a aba **Consumo** da População são só leitura do status; a Logística usa as APIs de decisão do jogador (`set_tariff`, `expand_port`). Evidência e detalhes em `docs/ui/README.md` § Frente F6.
 - **Ícones de bem — conjunto ilustrado + fallback (2026-11-22):** todo bem resolve primeiro para o **PNG ilustrado** aprovado (`assets/icons/illustrated/`, 128 px, e `illustrated/64/` quando aparece com até 32 px — `ProductIcons.illustrated_path`/`texture(id, size)`; arte gerada para o projeto por `tools/icon_gen`, com os 346 `.import` versionados ao lado). O PNG é colorido e desenhado com `modulate` **branco**, sem selo tintado (placa de papel discreta, `COLORED_PLATE`). O SVG branco do Icon Forge (`assets/icons/resources/`, 24×24 de `tools/icon_forge`) segue como **fallback** tingido de `TINTA` no selo de 20 px com a cor do **setor** a 35%; `assets/icons/products/` (game-icons herdado) fica só com glifos de **navegação**, então `truck` não vaza para o Mercado. Construções, infraestrutura e finanças usam `illustrated/places/` (58 ids, + `places/64/`) por `place_path`/`place_texture`/`place`. O `icon_color` de `goods.json` continua sendo a cor do **recurso no mapa**, não a do ícone. `market_template_test` exige PNG ilustrado nos 113 bens (falha se algum cair no fallback SVG) e verifica que nenhum resolve para `products/`; evidência em `docs/ui/icons_illustrated/` (capturas, `layout_report.json`, amostra 16/24/32 px). Design em `DESIGN.md` § Ícones de bem.
 - **Culturas na UI (2026-11, só leitura):** `core/culture/culture_db.gd` (`CultureDb`) indexa `data/definitions/culture/` lendo **por nome de coluna** (catálogo em `cultures.json`, com `cultures.csv` de alternativa; composição nacional e mistura por cidade). Expõe `nation_mix`, `city_mix`, `culture` (com `nation`/`home_region`), `national_culture`, `primary`, `accepted` e `culture_ids`; **não expõe mais fonte, estimativa, `parent` nem `subcultures`**. `core/ui/culture_mix_view.gd` (`CultureMixView`) desenha a lista em papel (barra fina na cor da cultura; `★` principal, `✓` aceita; `outras` no fim). Aparece na População T2 (coluna + cartão da nação e da cidade), na ficha T3 (aba População) e no Dossiê T1 (`Cultura principal · aceitas`); células de `data_table` ganharam `chip` de cor. Sem fonte/“estimativa” na tela e sem dado, estado vazio honesto; a simulação não é tocada. Evidência: `docs/ui/captures/culturas/` e `docs/ui/README.md` § Culturas; testes `culture_db_test`, `population_template_test` e `politics_dossier_test`.

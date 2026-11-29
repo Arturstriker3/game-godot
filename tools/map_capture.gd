@@ -197,6 +197,7 @@ func _capture_map3d() -> void:
 		_manifest["focus"] = _focus
 	_manifest["city_count"] = cities.size()
 	_manifest["distances"] = _distances if not _distances.is_empty() else DISTANCES
+	_manifest["routes_days"] = _route_days
 	world.set_mode(_mode)
 	if not _highlight.is_empty():
 		_apply_nation_highlight(world)
@@ -218,11 +219,15 @@ func _capture_map3d() -> void:
 		if not _select.is_empty():
 			world.select_city(_select)
 		var urban := world.find_children("Urban_*", "", true, false)
+		# Diagnóstico do modo rotas: quantos fluxos a camada recebeu/desenhou por
+		# modal e a faixa de zoom do pesponto marítimo no frame fotografado.
+		var routes := _route_diagnostics(world)
 		await _shot("map3d_%s_d%03d.png" % [_mode, int(distance)], {
 			"kind": "perspective",
 			"pitch_deg": PITCH_DEG,
 			"fov": CAMERA_FOV,
 			"distance": distance,
+			"routes": routes,
 			"mode": _mode,
 			"urban_cities": urban.size(),
 		})
@@ -278,6 +283,143 @@ func _apply_nation_highlight(world: Node3D) -> void:
 		var material: Variant = world.get(key)
 		if material != null:
 			territory.apply_nation_highlight(material)
+
+
+# --- Diagnóstico do modo rotas (M4) -----------------------------------------
+
+## Conta o que a camada de fluxos recebeu e desenhou no frame fotografado:
+## pares marítimos agregados, pespontos desenhados, instâncias realmente
+## visíveis na MultiMesh, o alfa/faixa de zoom e se a camada está ativa no
+## modo. Só leitura de estado privado da camada (mesmo acesso que a captura já
+## usa para as filas de LOD). Tudo é marítimo: o modo rotas não desenha mais o
+## arco terrestre.
+func _route_diagnostics(world: Node3D) -> Dictionary:
+	var flows: Variant = world.get("_trade_flows")
+	if flows == null:
+		return {}
+	var aggregated: Array = flows.get("_flows")
+	var drawn: Array = flows.get("_drawn")
+	var report := {
+		"active": bool(flows.call("is_active")),
+		"aggregated_flows": aggregated.size(),
+		"drawn_sea": drawn.size(),
+		"sea_instances": _visible_instances(flows.get("_sea_ribbon")),
+		"sea_alpha": snappedf(float(flows.get("_sea_alpha")), 0.001),
+		"sea_on": bool(flows.get("_sea_on")),
+		"zoom_distance": snappedf(float(world.call("zoom_distance")), 0.01),
+		"zoom_level": int(world.call("zoom_level")),
+		"flow_limit": int(world.call("trade_flow_limit")),
+		"sea_drawn": _sea_screen_paths(world, drawn),
+		"sea_top": _sea_top_flows(aggregated, 8),
+		"sea_in_view": _sea_in_view(world, flows, aggregated),
+	}
+	print(("[routes] ativa=%s agregados=%d desenhados=%d instâncias=%d "
+			+ "alfa_sea=%.3f sea_on=%s zoom=%.1f nível=%d limite=%d") % [
+				str(report["active"]), int(report["aggregated_flows"]),
+				int(report["drawn_sea"]), int(report["sea_instances"]),
+				float(report["sea_alpha"]), str(report["sea_on"]),
+				float(report["zoom_distance"]), int(report["zoom_level"]),
+				int(report["flow_limit"])])
+	for path: Dictionary in report["sea_drawn"]:
+		print("[routes] sea desenhada %s→%s %.1f t/d %.2f px" % [
+				path["from"], path["to"], float(path["tons_per_day"]),
+				float(path["thickness_px"])])
+	for entry: Dictionary in report["sea_top"]:
+		print("[routes] sea top %s→%s %.1f t/d" % [
+				entry["from"], entry["to"], float(entry["tons_per_day"])])
+	for entry: Dictionary in report["sea_in_view"]:
+		print("[routes] sea na tela #%d %s→%s %.1f t/d" % [
+				int(entry["rank"]), entry["from"], entry["to"],
+				float(entry["tons_per_day"])])
+	return report
+
+
+func _visible_instances(node: Variant) -> int:
+	var instance := node as MultiMeshInstance3D
+	if instance == null or instance.multimesh == null:
+		return 0
+	return instance.multimesh.visible_instance_count
+
+
+## Rotas marítimas desenhadas, com o caminho em PIXELS de tela: é sobre esses
+## pontos que a leitura de contraste do PNG é feita depois da captura.
+func _sea_screen_paths(world: Node3D, drawn: Array) -> Array:
+	var paths: Array = []
+	for entry: Dictionary in drawn:
+		if String(entry.get("mode", "")) != "sea":
+			continue
+		var points: PackedVector3Array = entry.get("points", PackedVector3Array())
+		var screen: Array = []
+		for index in range(0, points.size(), 3):
+			var world_point := world.to_global(points[index])
+			if _camera.is_position_behind(world_point):
+				continue
+			var projected := _camera.unproject_position(world_point)
+			screen.append([snappedf(projected.x, 0.1), snappedf(projected.y, 0.1)])
+		paths.append({
+			"from": String(entry.get("from_city", "")),
+			"to": String(entry.get("to_city", "")),
+			"tons_per_day": snappedf(float(entry.get("tons_per_day", 0.0)), 0.1),
+			"thickness_px": snappedf(float(entry.get("thickness_px", 0.0)), 0.01),
+			"screen": screen,
+		})
+	return paths
+
+
+## Rotas marítimas cujas DUAS pontas caem na área da câmera, com a posição de
+## cada uma no ranking marítimo global. É a medição que separa "não há fluxo no
+## mundo" de "há fluxo, mas o corte de top-N o deixa de fora".
+func _sea_in_view(world: Node3D, flows: Node, aggregated: Array) -> Array:
+	var positions: Dictionary = flows.get("_city_positions")
+	var view := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var out: Array = []
+	var rank := 0
+	for entry: Dictionary in aggregated:
+		if String(entry.get("mode", "")) != "sea":
+			continue
+		rank += 1
+		var from_id := String(entry.get("from_city", ""))
+		var to_id := String(entry.get("to_city", ""))
+		if not positions.has(from_id) or not positions.has(to_id):
+			continue
+		var a: Vector3 = world.to_global(positions[from_id])
+		var b: Vector3 = world.to_global(positions[to_id])
+		if _camera.is_position_behind(a) or _camera.is_position_behind(b):
+			continue
+		var pa := _camera.unproject_position(a)
+		var pb := _camera.unproject_position(b)
+		if not view.has_point(pa) or not view.has_point(pb):
+			continue
+		out.append({
+			"rank": rank,
+			"from": from_id,
+			"to": to_id,
+			"tons_per_day": snappedf(float(entry.get("tons_per_day", 0.0)), 0.1),
+		})
+		if out.size() >= 12:
+			break
+	return out
+
+
+## Maiores fluxos marítimos agregados (independente do corte de top-N): mostra o
+## que fica de fora quando o orçamento é compartilhado com o terrestre.
+func _sea_top_flows(aggregated: Array, count: int) -> Array:
+	var top: Array = []
+	for entry: Dictionary in aggregated:
+		if String(entry.get("mode", "")) != "sea":
+			continue
+		top.append(entry)
+	top.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a.get("tons_per_day", 0.0)) > float(b.get("tons_per_day", 0.0)))
+	var out: Array = []
+	for index in mini(count, top.size()):
+		var entry: Dictionary = top[index]
+		out.append({
+			"from": String(entry.get("from_city", "")),
+			"to": String(entry.get("to_city", "")),
+			"tons_per_day": snappedf(float(entry.get("tons_per_day", 0.0)), 0.1),
+		})
+	return out
 
 
 # --- Baseline plano (mesmos assets, sem perspectiva nem cidades) ------------
@@ -374,7 +516,8 @@ func _capture_legacy2d() -> void:
 func _build_environment() -> void:
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.0392157, 0.054902, 0.0588235)
+	# Mesmo petróleo do mar: a borda da prancha não pode virar faixa "noite".
+	environment.background_color = Color(0.070, 0.246, 0.274)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.619608, 0.658824, 0.580392)
 	environment.ambient_light_energy = 0.45

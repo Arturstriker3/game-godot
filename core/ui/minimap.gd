@@ -4,29 +4,60 @@ class_name Minimap
 ## Minimapa "Papelaria de guerra" no canto inferior direito.
 ##
 ## Folha de papel com contorno TINTA de 1 px + sombra suave, cabeçalho "MUNDO"
-## compacto, mapa político global em tom sépia (2:1, sem rótulos de coordenada),
-## retângulo de área vista em `CARIMBO` e abas verticais de tipo de mapa à
-## esquerda da folha (VBox com separação fixa). Usa a imagem gerada pelo mesmo
-## pipeline do mapa (tools/build_atlas_layers.py -> minimap.png, projeção
-## equiretangular −90°..90° lat, −180°..180° lon), sem segunda câmera nem
-## re-render do mundo. Ao clicar, pede para a câmera ir até o ponto; trabalha
-## em UV do mapa (0..1) e a conversão para o mundo fica com main_game.gd.
+## compacto, mapa político em tom sépia (sem rótulos de coordenada), retângulo
+## de área vista em `CARIMBO` e abas verticais de tipo de mapa à esquerda da
+## folha (VBox com separação fixa). Usa a imagem gerada pelo mesmo pipeline do
+## mapa (tools/build_atlas_layers.py -> minimap.png, projeção equiretangular),
+## sem segunda câmera nem re-render do mundo.
+##
+## FAZ O RECORTE VERTICAL da textura-fonte pela faixa de latitude que o jogo
+## mostra (`MAP_LAT_NORTH..MAP_LAT_SOUTH`, igual a `game/main_game.gd`
+## CAMERA_LAT_NORTH/SOUTH): o recorte é UV (AtlasTexture), não uma edição do
+## PNG. A folha acompanha a proporção da faixa (360°×138°), então o mapa não
+## estica. Ao clicar, emite o UV da FAIXA (0..1) e main_game.gd converte para o
+## UV do mapa inteiro e depois para o mundo.
 
 signal point_requested(map_uv: Vector2)
 signal mode_requested(mode: String)
 
 const MAP_TEXTURE: Texture2D = preload("res://map/map_data/atlas/minimap.png")
 
+## Faixa de latitude visível do jogo. FONTE: `CAMERA_LAT_NORTH`/`CAMERA_LAT_SOUTH`
+## de game/main_game.gd — o teste `tools/minimap_map_uv_test.gd` confere a
+## igualdade. Mudar aqui sem mudar lá recorta o minimapa fora do mundo visível.
+const MAP_LAT_NORTH := 78.0
+const MAP_LAT_SOUTH := -60.0
+## Recorte na textura equiretangular (−90°..90° lat, topo = 90°N).
+const MAP_BAND_TOP := (90.0 - MAP_LAT_NORTH) / 180.0
+const MAP_BAND_HEIGHT := (MAP_LAT_NORTH - MAP_LAT_SOUTH) / 180.0
+
 ## Abas verticais de tipo de mapa à esquerda da folha. Ligadas: os modos
 ## (político, recursos, rotas) ficam junto ao minimapa, como antes da barra
 ## lateral de painéis.
 const TABS_ENABLED := true
 
-## Tamanho com que a textura do mapa é desenhada, na proporção 2:1 da textura
-## (512×256). A moldura externa é determinística (244×127): 1 px de TINTA + 4 px
-## de papel em volta da textura, centralizada. Com o cabeçalho colado ao topo
-## (5 px), a textura absorve toda a altura liberada e cresce para 234×117.
-const MAP_SIZE := Vector2(234.0, 117.0)
+## Tamanho com que a textura recortada é desenhada. A largura fica nos 234 px
+## de sempre; a altura acompanha a FAIXA (360°×138° = 2,61:1), não os 2:1 do
+## mundo inteiro — assim o recorte não estica a geografia. A moldura externa é
+## determinística (1 px de TINTA + 4 px de papel em volta da textura).
+const MAP_SIZE := Vector2(234.0,
+		234.0 * (MAP_LAT_NORTH - MAP_LAT_SOUTH) / 360.0)
+
+
+## Faixa de UV da textura-fonte que o minimapa mostra (crop vertical).
+static func map_uv_band() -> Rect2:
+	return Rect2(0.0, MAP_BAND_TOP, 1.0, MAP_BAND_HEIGHT)
+
+
+## UV da faixa recortada -> UV do mapa inteiro (o que main_game.gd converte em
+## mundo). X é o mesmo; Y volta à projeção −90°..90°.
+static func minimap_uv_to_map_uv(uv: Vector2) -> Vector2:
+	return Vector2(uv.x, MAP_BAND_TOP + uv.y * MAP_BAND_HEIGHT)
+
+
+## UV do mapa inteiro -> UV da faixa (para o retângulo da área vista).
+static func map_uv_to_minimap_uv(uv: Vector2) -> Vector2:
+	return Vector2(uv.x, (uv.y - MAP_BAND_TOP) / MAP_BAND_HEIGHT)
 
 # --- Tokens de layout (px) ----------------------------------------------------
 const TAB_W := 34.0
@@ -132,9 +163,9 @@ func _ready() -> void:
 	frame.add_theme_stylebox_override("panel", frame_style)
 	add_child(frame)
 
-	# Textura do mapa com tom sépia.
+	# Textura do mapa com tom sépia (recortada à faixa visível).
 	_image = TextureRect.new()
-	_image.texture = MAP_TEXTURE
+	_image.texture = _crop_to_band(MAP_TEXTURE)
 	_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_image.stretch_mode = TextureRect.STRETCH_SCALE
 	_image.position = _map_origin
@@ -293,10 +324,23 @@ func _tab_style(active: bool, hover: bool) -> StyleBoxFlat:
 
 
 ## Troca a textura do minimapa (território dinâmico). Preserva o retângulo de
-## view e o clique/arraste; apenas substitui a imagem de fundo.
+## view e o clique/arraste; apenas substitui a imagem de fundo. A textura é
+## recortada à faixa por AtlasTexture (a fonte, 512×256, não é alterada).
 func set_territory_texture(texture: Texture2D) -> void:
 	if _image != null and texture != null:
-		_image.texture = texture
+		_image.texture = _crop_to_band(texture)
+
+
+## AtlasTexture sobre a região da faixa visível da textura-fonte.
+func _crop_to_band(texture: Texture2D) -> Texture2D:
+	if texture == null:
+		return null
+	var size := texture.get_size()
+	var atlas := AtlasTexture.new()
+	atlas.atlas = texture
+	atlas.region = Rect2(0.0, MAP_BAND_TOP * size.y, size.x,
+			MAP_BAND_HEIGHT * size.y)
+	return atlas
 
 
 ## Atualiza a área vista: centro e tamanho em UV do mapa.

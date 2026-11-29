@@ -17,6 +17,11 @@ shader_type spatial;
 // mar com batimetria de costa e linhas de nível, linha de costa e fronteiras
 // em tinta. Fronteiras disputadas usam tracejado de tela; a nação apontada
 // por `highlight_nation` ganha preenchimento mais claro e contorno em latão.
+//
+// M2.1: a cor da nação é remapeada para a família TERROSA FOSCA do tabuleiro
+// (valor comprimido, dessaturação parcial, shift quente e jitter determinístico
+// entre vizinhos), e o feltro ganha uma trama larga que sobrevive ao zoom
+// mundial.
 
 render_mode unshaded, cull_disabled;
 
@@ -52,31 +57,58 @@ uniform vec4 region_bounds = vec4(-25.0, 33.0, 45.0, 72.0);
 uniform float region_texel = 0.047471;
 uniform float world_texel = 0.122070;  // 1000 / 8192 (mundo 8192 px, ~4,9 km/texel)
 
-// Mar (a faixa rasa precisa caber no alcance da costa na região: 3,0 u)
-uniform vec3 sea_deep : source_color = vec3(0.110, 0.204, 0.239);
-uniform vec3 sea_shallow : source_color = vec3(0.170, 0.300, 0.330);
-uniform vec3 sea_contour : source_color = vec3(0.330, 0.470, 0.490);
-uniform float shallow_width = 1.6;
+// Mar: AZUL-PETRÓLEO de feltro (teal esverdeado escuro, mas vivo), não a
+// ardósia grafite de M2 — no tabuleiro aquilo lia como "noite no mar".
+// Referência amostrada do feltro das pranchas do dono
+// (gemini_weapons/products/raw/force_army_a.png: #206068 / #286870 e
+// force_air_c.png: #184040 no fundo). O mar fica um tom abaixo do feltro
+// iluminado para a terra continuar lendo por cima.
+//
+// CALIBRAÇÃO (medida em captura, tools/map_capture.tscn): o pipeline deste
+// projeto exibe `encode(1,64 · decode(valor_autorado))` — sonda com
+// vec3(1.0, 0.5, 0.25) saiu rgb(255, 163, 80). Por isso os números abaixo NÃO são a
+// cor final na tela: são o valor que produz, na tela, #1A515A (fundo),
+// #23646D (orla rasa) e #3C7E86 (linhas de nível). Não "corrija" para o hex
+// direto sem refazer a sonda.
+uniform vec3 sea_deep : source_color = vec3(0.070, 0.246, 0.274);
+uniform vec3 sea_shallow : source_color = vec3(0.105, 0.304, 0.333);
+uniform vec3 sea_contour : source_color = vec3(0.185, 0.389, 0.414);
+uniform float shallow_width = 2.2;
+// Amplitude da trama de feltro (mottle largo + fibra fina por zoom).
+uniform float sea_felt_strength : hint_range(0.0, 0.15) = 0.078;
 
 // Terra
 uniform float terrain_strength : hint_range(0.0, 2.0) = 1.0;
-uniform float nation_saturation : hint_range(0.0, 1.5) = 0.85;
+// M2.1 — família do tabuleiro: a cor da nação é remapeada para terra fosca e
+// fechada (verde-musgo, tijolo, ocre, ardósia, vinho apagado). `nation_chroma`
+// é a fração de croma que sobrevive ao remap (não é saturação para cima) e
+// `nation_jitter` é a abertura determinística entre vizinhos que o remap
+// aproximaria.
+uniform float nation_chroma : hint_range(0.0, 1.0) = 0.62;
+uniform float nation_jitter : hint_range(0.0, 0.4) = 0.16;
 uniform float border_band_width = 0.9;
-uniform float border_band_strength : hint_range(0.0, 1.0) = 0.30;
+uniform float border_band_strength : hint_range(0.0, 1.0) = 0.24;
+// Terra sem dono (sem província no raster): feltro cinza neutro, nunca preto.
+uniform vec3 neutral_land : source_color = vec3(0.255, 0.267, 0.263);
 
 // Tinta
 uniform vec3 ink : source_color = vec3(0.090, 0.098, 0.105);
-uniform vec3 coast_ink : source_color = vec3(0.075, 0.120, 0.135);
-uniform float country_width_px = 1.8;
-uniform float country_width_world = 0.052;
+uniform vec3 coast_ink : source_color = vec3(0.060, 0.078, 0.088);
+// Fronteira de país: traço claro fino (a leitura vem do contraste com o
+// feltro escuro da nação); disputadas continuam em tinta escura tracejada.
+uniform vec3 border_light : source_color = vec3(0.800, 0.776, 0.690);
+uniform float country_width_px = 1.3;
+uniform float country_width_world = 0.045;
 uniform float province_width_px = 0.85;
 uniform float province_opacity : hint_range(0.0, 1.0) = 0.40;
 uniform float coast_width_px = 1.15;
 
-// Vinheta polar: funde a borda do mundo com a cor de fundo do ambiente
-// (main_game.tscn), então o horizonte não mostra a quina da prancha.
+// Vinheta polar: funde a borda do mundo com o MESMO petróleo do mar, para não
+// haver faixa "noite" acima de 78°N / abaixo de 60°S no zoom máximo. O valor é o
+// mesmo `sea_deep` (autorado; na tela sai ~#17505A) e o MESMO background do
+// ambiente em `game/main_game.tscn` — os dois lados da borda coincidem.
 uniform float vignette_start : hint_range(0.0, 0.5) = 0.09;
-uniform vec3 vignette_color : source_color = vec3(0.0392, 0.0549, 0.0588);
+uniform vec3 vignette_color : source_color = vec3(0.070, 0.246, 0.274);
 
 // Água interior (Natural Earth 10m: rios e lagos). `lake_bias` é o viés de
 // interior gravado no canal A do SDF (LAKE_BIAS em tools/build_atlas_layers.py).
@@ -115,6 +147,40 @@ float value_noise(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// M2.1 — remap da cor nacional para a família do tabuleiro.
+//
+// A cor bruta do núcleo (tradicional/CSV) é viva e clara demais: no feltro ela
+// virava "pastel doce". Aqui o VALOR é comprimido numa faixa escura (nada
+// muito claro), o croma cai para ~62% e a luz ganha um leve deslocamento
+// quente. O que importa é a leitura geopolítica: dois vizinhos de cores
+// próximas continuam distinguíveis porque o jitter é determinístico e chaveado
+// na cor ORIGINAL da nação (mesma nação = mesmo ajuste em todo o território e
+// em todo frame; duas nações de cor diferente recebem aberturas diferentes).
+vec3 board_nation(vec3 c) {
+	// Chave de identidade: a cor quantizada ANTES do remap. Duas nações com
+	// cores distintas nunca compartilham a mesma chave (o hash só colide por
+	// azar, e mesmo assim o desvio é pequeno).
+	vec3 key = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
+	float h1 = hash(key.rg + key.b * 0.37);
+	float h2 = hash(key.gr + key.b * 0.61 + 19.0);
+
+	float l = dot(c, LUMA);
+	// Valor linear em [0,05, 0,19] ≈ sRGB 0,25..0,47: terra fechada mesmo para
+	// nações de cor clara (areia, branco, amarelo imperial).
+	float v = clamp(0.048 + l * 0.36, 0.050, 0.190);
+	c *= v / max(l, 1e-4);
+	// Dessaturação parcial em direção ao cinza do próprio valor.
+	c = mix(vec3(v), c, nation_chroma);
+	// Shift quente: o latão da prancha puxa o conjunto para o âmbar.
+	c *= vec3(1.045, 1.0, 0.90);
+	// Abertura entre vizinhos: ±jitter no vermelho, metade no verde e um
+	// contra-movimento menor no azul (mantém o matiz quente/frio legível).
+	c *= vec3(1.0 + (h1 - 0.5) * nation_jitter,
+			1.0 + (h2 - 0.5) * nation_jitter * 0.45,
+			1.0 - (h1 - 0.5) * nation_jitter * 0.70);
+	return max(c, vec3(0.0));
+}
+
 // Bloco de território dinâmico de UMA camada: lê o canal B do SDF e o raster
 // de id de província, e devolve o dono do lado certo da divisa, se os dois
 // lados têm donos diferentes e se este pixel tem dono válido. Igual para a
@@ -124,7 +190,7 @@ float value_noise(vec2 p) {
 void dyn_block(sampler2D sdf_tex, sampler2D prov_tex, vec2 uv,
 		out float out_differ, out vec3 out_nation, out float out_highlight,
 		out float out_no_owner, out float out_nation_fill,
-		out float out_nation_edge) {
+		out float out_nation_edge, out float out_idless) {
 	vec2 e = 1.0 / vec2(textureSize(sdf_tex, 0));
 	float b_tx = (texture(sdf_tex, uv).b * 255.0 - 128.0) / 8.0;
 	float b_l = (texture(sdf_tex, uv - vec2(e.x, 0.0)).b * 255.0 - 128.0) / 8.0;
@@ -160,6 +226,10 @@ void dyn_block(sampler2D sdf_tex, sampler2D prov_tex, vec2 uv,
 	out_highlight = (has_here > 0.5
 			&& index_here == float(highlight_owner)) ? 1.0 : 0.0;
 	out_no_owner = 1.0 - has_here;
+	// Sem id de província NENHUM: terra nova/neutra (vira feltro cinza). O
+	// caso "tem id mas não tem dono" (ilha removida do atlas com raster
+	// defasado) continua mar, como antes.
+	out_idless = (id_here <= 0.5) ? 1.0 : 0.0;
 	// Destaque de nação: preenchimento em todo o território do dono e contorno
 	// onde exatamente um dos lados da divisa é dele (o lado do mar fica com a
 	// tinta da costa, reforçada no fragmento).
@@ -233,15 +303,17 @@ void fragment() {
 	float world_nation_fill = 0.0;
 	float region_nation_edge = 0.0;
 	float world_nation_edge = 0.0;
+	float region_idless = 0.0;
+	float world_idless = 0.0;
 	vec3 region_dyn_nation = nation;
 	vec3 world_dyn_nation = nation;
 	if (dynamic_territory) {
 		dyn_block(region_sdf, region_province, ruv, region_differ, region_dyn_nation,
 				region_highlight, region_no_owner, region_nation_fill,
-				region_nation_edge);
+				region_nation_edge, region_idless);
 		dyn_block(world_sdf, world_province, UV, world_differ, world_dyn_nation,
 				world_highlight, world_no_owner, world_nation_fill,
-				world_nation_edge);
+				world_nation_edge, world_idless);
 	}
 	vec3 dyn_nation = (region_w > 0.5) ? region_dyn_nation : world_dyn_nation;
 	float highlight = (region_w > 0.5) ? region_highlight : world_highlight;
@@ -252,12 +324,16 @@ void fragment() {
 	float no_owner = dynamic_territory
 			? ((region_w > 0.5) ? region_no_owner : world_no_owner) : 0.0;
 	float has_territory = 1.0 - no_owner;
+	float idless = dynamic_territory
+			? ((region_w > 0.5) ? region_idless : world_idless) : 0.0;
 
 	// Cor da nação passa a ser a cor do dono (substitui region/world color).
 	if (dynamic_territory) {
 		nation = dyn_nation;
 	}
-	nation = mix(vec3(dot(nation, LUMA)), nation, nation_saturation);
+	// Família do tabuleiro (M2.1): valor comprimido, croma parcial e shift
+	// quente; o jitter por nação preserva o contraste entre vizinhos.
+	nation = board_nation(nation);
 
 	// --- Terra ---------------------------------------------------------------
 	// O satélite tem ~4,9 km/texel: perto da câmera ele só dá manchas. Usa-se
@@ -273,7 +349,11 @@ void fragment() {
 
 	float fibers = value_noise(plane * vec2(60.0, 14.0)) * 0.5 + value_noise(plane * 140.0) * 0.5;
 	float blotch = value_noise(plane * 2.2);
-	shade *= 0.985 + (fibers - 0.5) * 0.035 + (blotch - 0.5) * 0.05;
+	// Trama larga: mantém o feltro visível no zoom mundial (o grão fino some
+	// com o pixel maior que a fibra).
+	float weave = value_noise(plane * 1.3);
+	shade *= 0.985 + (fibers - 0.5) * 0.040 + (blotch - 0.5) * 0.070
+			+ (weave - 0.5) * 0.045;
 
 	vec3 land = nation * shade;
 
@@ -342,17 +422,39 @@ void fragment() {
 	// Linhas de nível paralelas à costa, como nas cartas náuticas.
 	float contour_fade = 1.0 - smoothstep(0.06, 0.16, px);
 	float contours = 0.0;
-	contours = max(contours, ink_line(abs(depth - 0.40), px_coast, 1.0) * 0.20);
-	contours = max(contours, ink_line(abs(depth - 1.00), px_coast, 1.0) * 0.11);
+	// No feltro do tabuleiro as linhas de nível são só um sussurro: o mar é
+	// liso e a leitura vem da costa, não da batimetria.
+	contours = max(contours, ink_line(abs(depth - 0.40), px_coast, 1.0) * 0.10);
+	contours = max(contours, ink_line(abs(depth - 1.00), px_coast, 1.0) * 0.06);
 	contours *= contour_fade * step(0.001, depth);
 	sea = mix(sea, sea_contour, contours);
+	// Feltro: mottle largo (sempre visível) + fibra média/fina que só aparece
+	// quando o pixel é menor que a fibra — no zoom afastado o ruído fino
+	// alisaria em serrilhado. `felt_soft2` é a trama que sobrevive ao zoom
+	// mundial (comprimento de onda ~0,7 u ≈ 1 px no d400): o tabuleiro continua
+	// lendo como feltro mesmo com o mundo inteiro na tela.
+	float felt_soft = value_noise(plane * 2.6) - 0.5;
+	float felt_soft2 = value_noise(plane * 1.4) - 0.5;
+	float felt_mid = value_noise(plane * 16.0) - 0.5;
+	float felt_fine = value_noise(plane * 62.0) - 0.5;
+	float mid_fade = 1.0 - smoothstep(0.06, 0.22, px);
+	float fine_fade = 1.0 - smoothstep(0.012, 0.055, px);
+	sea *= 1.0 + sea_felt_strength * (felt_soft + felt_soft2 * 0.85
+			+ felt_mid * 0.7 * mid_fade + felt_fine * 0.55 * fine_fade);
 	sea *= 0.985 + value_noise(plane * 6.0) * 0.03;
 
 	// --- Composição ----------------------------------------------------------
-	float land_mask = smoothstep(-0.5, 0.5, coast / px_coast) * has_territory;
+	float coast_land = smoothstep(-0.5, 0.5, coast / px_coast);
+	float land_mask = coast_land * has_territory;
 	vec3 color = mix(sea, land, land_mask);
 
-	float coast_line = ink_line(abs(coast), px_coast, coast_width_px) * has_territory;
+	// Terra sem província no raster: feltro cinza neutro (a ilha removida
+	// continua mar: lá o id existe, só o dono não).
+	vec3 neutral_felt = neutral_land * (0.94 + (fibers - 0.5) * 0.06);
+	color = mix(color, neutral_felt, coast_land * idless);
+
+	float coast_line = ink_line(abs(coast), px_coast, coast_width_px)
+		* max(has_territory, idless);
 	color = mix(color, coast_ink, coast_line * 0.85);
 
 	// --- Água interior (rios e lagos, canal A do SDF) ------------------------
@@ -406,7 +508,10 @@ void fragment() {
 	float disputed_gate = 1.0 - smoothstep(0.6 * texel, 1.8 * texel, disputed);
 	float dash = step(mod(FRAGCOORD.x + FRAGCOORD.y, dash_period_px), dash_on_px);
 	float solid = mix(1.0, dash, disputed_gate);
-	color = mix(color, ink, country_line * solid * 0.92);
+	// Fronteira comum em traço CLARO; a disputada volta à tinta escura para o
+	// tracejado continuar legível sobre qualquer feltro.
+	vec3 border_color = mix(border_light, ink, disputed_gate);
+	color = mix(color, border_color, country_line * solid * 0.92);
 
 	// Contorno de latão do destaque de nação: divisa com os outros donos e,
 	// no lado do mar, a própria costa. Sem destaque (`highlight_nation < 0`) o
@@ -422,6 +527,10 @@ void fragment() {
 	// --- Vinheta polar -------------------------------------------------------
 	float pole = min(UV.y, 1.0 - UV.y);
 	color = mix(vignette_color, color, smoothstep(0.004, vignette_start, pole));
+
+	// Dither de 1 LSB: o feltro e a faixa rasa são gradientes escuros e
+	// suaves; sem isto o framebuffer 8-bit desenha degraus largos no mar.
+	color += (hash(FRAGCOORD.xy) - 0.5) / 255.0;
 
 	ALBEDO = clamp(color, 0.0, 1.0);
 }

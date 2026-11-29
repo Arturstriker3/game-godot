@@ -337,7 +337,8 @@ func _benchmark(label: String) -> void:
 func _build_environment() -> void:
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.0392157, 0.054902, 0.0588235)
+	# Mesmo petróleo do mar (main_game.tscn): sem faixa "noite" na borda.
+	environment.background_color = Color(0.070, 0.246, 0.274)
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.619608, 0.658824, 0.580392)
 	environment.ambient_light_energy = 0.45

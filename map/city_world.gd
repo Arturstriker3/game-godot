@@ -64,7 +64,25 @@ const PLACE_ICON_SOURCE := 512.0
 const PLACE_ICON_HEIGHT := 1.0  # altura do ícone em ems do rótulo
 const PLACE_ICON_GAP := 0.3     # respiro entre ícone e início do texto, em ems
 const BADGE_TEXTURE: Texture2D = preload("res://assets/icons/places/badge.png")
-const RING_SCALE := 1.45        # selo ~45% maior que o ícone
+## Marcador de cidade (M3): disco de latão com anel de esmalte, procedural.
+const CITY_MARKER_SHADER: Shader = preload("res://map/map_shaders/city_marker.gdshader")
+const RING_SCALE := 1.45        # selo do PORTO (badge.png) ~45% maior que o ícone
+## O marcador da cidade é maior que o glifo porque carrega o aro de esmalte e o
+## miolo escuro do glifo; 1,80× deixa os dois legíveis em todos os zooms.
+const CITY_MARKER_SCALE := 1.80
+## M3 — tamanho do marcador pela população (curva log, contínua e monotônica):
+## vila ~0,80 e megacidade ~1,38. O glifo acompanha; o nome não.
+const MARKER_POP_MIN := 2500.0
+const MARKER_POP_MAX := 250000000.0
+const MARKER_SCALE_MIN := 0.80
+const MARKER_SCALE_MAX := 1.38
+## Esmalte = status de suprimento do HUD (`core/ui/alerts.gd`): verde ok,
+## âmbar aperto, vermelho crise. Os tons são esmalte fosco, não cor de UI.
+const MARKER_ESMALTE_OK := Color(0.360, 0.560, 0.335)
+const MARKER_ESMALTE_TIGHT := Color(0.780, 0.545, 0.195)
+const MARKER_ESMALTE_CRISIS := Color(0.660, 0.220, 0.165)
+## Mesma janela do HUD: estoque abaixo de 2 dias de necessidade = aperto.
+const SUPPLY_COVERAGE_DAYS := 2.0
 const FLAG_SCALE := 0.6         # bandeira ~60% da altura do ícone
 ## Raio do anel de hover/seleção em pixels de TELA, em qualquer zoom. É um
 ## alvo visual fixo: antes o aro crescia com o footprint (1,8 u de fallback) e
@@ -357,9 +375,16 @@ const REGIONS := [
 	{"key": "southern_ocean", "lon": 0.0, "lat": -55.0, "kind": "sea"},
 ]
 const REGION_LAND_COLOR := Color(0.07, 0.08, 0.09, 0.35)
-const REGION_SEA_COLOR := Color(0.55, 0.74, 0.80, 0.40)
+## Mares: versalete espaçado, um tom ACIMA do feltro do mar (não a água azul da
+## carta antiga) e com fade por zoom — some devagar quando a câmera aproxima.
+const REGION_SEA_COLOR := Color(0.55, 0.64, 0.66, 0.46)
 const REGION_LABEL_SIZE := 64
 const REGION_LABEL_SPACING := 12
+## Espaçamento do versalete dos mares: mais aberto que os nomes de terra.
+const REGION_SEA_SPACING := 19
+const REGION_SEA_FADE_NEAR := 140.0
+const REGION_SEA_FADE_FAR := 320.0
+const REGION_SEA_FADE_MIN := 0.55
 ## Altura-alvo na TELA (px): nomes regionais são constantes no zoom LONGE, como
 ## os nomes de nação. O `pixel_size` é recalculado pela profundidade do ponto.
 const REGION_LAND_SCREEN_PX := 11.0
@@ -437,6 +462,8 @@ var _city_icon_mm: MultiMeshInstance3D
 var _city_industry_mm: MultiMeshInstance3D
 var _city_star_mm: MultiMeshInstance3D
 var _city_ring_mm: MultiMeshInstance3D
+## Materiais compartilhados do marcador de cidade (forma × status), no máximo 6.
+var _marker_materials: Dictionary = {}
 var _city_icon_plain_records: Array = []
 var _city_icon_industry_records: Array = []
 var _city_icon_star_records: Array = []
@@ -665,23 +692,25 @@ func _exit_tree() -> void:
 
 
 ## Troca o modo de mapa sem reconstruir a geometria: só visibilidade e uniformes.
-## O modo "political" usa base de atlas (chapado); rotas usa a carta branca
-## (MapBase) como os modos de recursos, e os demais usam satélite.
+## "political" e "routes" usam a base de atlas (tabuleiro de feltro); os modos de
+## calor (densidade/recursos/energia) usam a carta branca (MapBase) e o
+## geográfico, o satélite.
 func set_mode(mode: String) -> void:
 	_mode = mode
-	var is_atlas := mode == "political"
-	# Rotas usa a carta branca (MapBase), mas mantém as fronteiras discretas do
-	# overlay político — como o mapa de recursos. Só a geografia (fundo de
-	# satélite) e o atlas político (que já desenha costa e fronteiras) dispensam.
-	var show_overlay := mode not in ["geographic", "political"]
+	var is_atlas := mode == "political" or mode == "routes"
+	# Rotas (M4) é o "mapa de operações": o mesmo tabuleiro de feltro do político,
+	# com o pesponto das rotas por cima. O atlas já desenha costa e fronteiras,
+	# então o overlay não entra. Os modos de calor continuam sobre a carta branca
+	# com fronteiras discretas do overlay - como o mapa de recursos.
+	var show_overlay := mode not in ["geographic", "political", "routes"]
 
 	# Aplica em todas as cópias laterais (wrap), não só na central.
 	for root in _content_roots():
 		_set_child_visible(root, "MapBase", not is_atlas)
 		_set_child_visible(root, "AtlasBase", is_atlas)
-		# O atlas já desenha costa e fronteiras; o overlay serve aos modos de
-		# calor e a rotas, que continuam sobre a carta branca com fronteiras
-		# discretas.
+		# O atlas já desenha costa e fronteiras e serve a político e rotas (os
+		# dois sobre o feltro); o overlay fica só com os modos de calor, sobre a
+		# carta branca, com fronteiras discretas.
 		_set_child_visible(root, "PoliticalLayer", show_overlay)
 		if SHOW_NATION_LABELS:
 			var labels := root.get_node_or_null("NationLabels")
@@ -773,6 +802,13 @@ func _refresh_city_indicators(columns: Dictionary) -> void:
 	var industrialization: PackedFloat64Array = columns.get("industrialization",
 			PackedFloat64Array())
 	var nations: PackedStringArray = columns.get("nation", PackedStringArray())
+	var needs: PackedFloat64Array = columns.get("need", PackedFloat64Array())
+	var stocks: PackedFloat64Array = columns.get("stockpile",
+			PackedFloat64Array())
+	var deficits: PackedFloat64Array = columns.get("deficit",
+			PackedFloat64Array())
+	var productions: PackedFloat64Array = columns.get("production",
+			PackedFloat64Array())
 	var by_id := {}
 	for index in ids.size():
 		by_id[ids[index]] = index
@@ -787,6 +823,19 @@ func _refresh_city_indicators(columns: Dictionary) -> void:
 		city["industrialization"] = value
 		if index < nations.size():
 			city["nation"] = nations[index]
+		# M3: o anel de esmalte acompanha o mesmo sinal de suprimento do HUD.
+		var supply := supply_status(
+				needs[index] if index < needs.size() else 0.0,
+				stocks[index] if index < stocks.size() else 0.0,
+				deficits[index] if index < deficits.size() else 0.0,
+				productions[index] if index < productions.size() else 0.0)
+		if supply != int(record.get("supply", 0)):
+			record["supply"] = supply
+			var ring: MeshInstance3D = record.get("ring")
+			if ring != null:
+				ring.material_override = _city_marker_material(
+						bool(record.get("capital", false)), supply)
+			changed = true
 		if bool(record.get("capital", false)):
 			continue
 		var industrial := value >= INDUSTRY_ICON_THRESHOLD
@@ -852,6 +901,49 @@ static func _median(values: Array[float]) -> float:
 	if values.size() % 2 == 1:
 		return values[mid]
 	return (values[mid - 1] + values[mid]) * 0.5
+
+
+## M3 — escala do marcador pela população. A curva log cobre a cauda longa do
+## cenário (2,4 mil a 273 M) sem achatar as cidades médias: p10 ≈ 1,0,
+## mediana ≈ 1,16, megacidade ≈ 1,38.
+static func marker_pop_scale(population: float) -> float:
+	var t := clampf(log(maxf(population, MARKER_POP_MIN) / MARKER_POP_MIN)
+			/ log(MARKER_POP_MAX / MARKER_POP_MIN), 0.0, 1.0)
+	return MARKER_SCALE_MIN + (MARKER_SCALE_MAX - MARKER_SCALE_MIN) * t
+
+
+## M3 — status de suprimento do marcador, com a MESMA regra do HUD
+## (`core/ui/alerts.gd`): déficit de comida é crise (vermelho) quando a
+## cobertura é menor que 2 dias; déficit com estoque maior é aperto (âmbar),
+## assim como estoque curto ou cidade sem produção. Verde = abastecida.
+## @returns 0 ok, 1 aperto, 2 crise.
+static func supply_status(need: float, stock: float, deficit: float,
+		production: float) -> int:
+	var coverage := INF if need <= 1e-9 else stock / need
+	if deficit > 0.0:
+		return 2 if coverage < SUPPLY_COVERAGE_DAYS else 1
+	if coverage < SUPPLY_COVERAGE_DAYS or production <= 0.0:
+		return 1
+	return 0
+
+
+## Cor do esmalte para um status (0..2). Cor única, sem duplicar a UI.
+static func marker_enamel(status: int) -> Color:
+	match clampi(status, 0, 2):
+		1:
+			return MARKER_ESMALTE_TIGHT
+		2:
+			return MARKER_ESMALTE_CRISIS
+	return MARKER_ESMALTE_OK
+
+
+## Número de um campo do cenário/simulação: campos ausentes ou não numéricos
+## (o `production` do cities.json é um dicionário de receita) contam como 0.
+static func _num(value: Variant) -> float:
+	var type := typeof(value)
+	if type == TYPE_FLOAT or type == TYPE_INT:
+		return float(value)
+	return 0.0
 
 
 func pixel_to_world(px: Vector2) -> Vector3:
@@ -1230,6 +1322,11 @@ func _set_label_color(place_id: String, hovered: bool) -> void:
 func _tint_place(record: Dictionary, hovered: bool) -> void:
 	var label_color := LABEL_HOVER_COLOR if hovered else LABEL_COLOR
 	var icon_color := LABEL_HOVER_COLOR if hovered else ICON_COLOR
+	# No disco de latão o glifo não troca para latão (sumiria); o aro de hover
+	# de 26 px continua sendo o sinal de "clicável" da cidade. Fora do marcador
+	# (portos) o hover segue na cor de latão.
+	if String(record.get("kind", "")) == "city":
+		icon_color = Color(1.0, 0.98, 0.93) if hovered else ICON_COLOR
 	record["hovered"] = hovered
 	var label: Label3D = record.get("label")
 	if label != null:
@@ -2656,6 +2753,14 @@ func _build_region_labels() -> void:
 	font.variation_transform = Transform2D(Vector2(1.0, 0.0),
 			Vector2(0.18, 1.0), Vector2.ZERO)
 	font.spacing_glyph = REGION_LABEL_SPACING
+	# Mares usam o mesmo Cinzel itálico com o versalete mais aberto: a tinta do
+	# nome fica claramente "de fundo", nunca competindo com cidade/nação.
+	var sea_font := FontVariation.new()
+	sea_font.base_font = NATION_LABEL_FONT
+	sea_font.variation_opentype = {"wght": 500}
+	sea_font.variation_transform = Transform2D(Vector2(1.0, 0.0),
+			Vector2(0.18, 1.0), Vector2.ZERO)
+	sea_font.spacing_glyph = REGION_SEA_SPACING
 	for spec: Dictionary in REGIONS:
 		var key := String(spec["key"])
 		var kind := String(spec["kind"])
@@ -2664,7 +2769,7 @@ func _build_region_labels() -> void:
 		var label := Label3D.new()
 		label.name = "Region_" + key
 		label.text = I18n.t("map.region." + key).to_upper()
-		label.font = font
+		label.font = sea_font if kind == "sea" else font
 		label.font_size = REGION_LABEL_SIZE
 		label.pixel_size = REGION_LABEL_PIXEL_MAX
 		label.modulate = color
@@ -2741,6 +2846,18 @@ func _update_region_labels(camera: Camera3D) -> void:
 			continue
 		var base: Vector3 = record["base"]
 		label.position = base + Vector3(_wrap_offset(base.x), 0.12, 0.0)
+		# Mares: o tom é levemente mais claro que o feltro e a opacidade cai
+		# quando a câmera aproxima (fade no zoom). Os nomes de terra continuam
+		# fixos: só aparecem no LONGE.
+		if is_sea:
+			var sea_ink: Color = record.get("color", REGION_SEA_COLOR)
+			var cam_dist := camera.global_position.distance_to(
+					label.global_position)
+			var fade := REGION_SEA_FADE_MIN + (1.0 - REGION_SEA_FADE_MIN) \
+					* smoothstep(REGION_SEA_FADE_NEAR, REGION_SEA_FADE_FAR,
+							cam_dist)
+			label.modulate = Color(sea_ink.r, sea_ink.g, sea_ink.b,
+					sea_ink.a * fade)
 		# Tamanho constante na tela: a 11/10 px de altura o nome continua
 		# legível no d500 sem competir com o nome de nação.
 		var px_per_world := _screen_px_per_world(camera,
@@ -2813,7 +2930,7 @@ func record_trade_orders(orders: Array, day: int) -> void:
 		_trade_flows.record_orders(orders, day)
 
 
-## Fluxo sob o cursor no modo rotas (-1 fora de uma seta).
+## Fluxo marítimo sob o cursor no modo rotas (-1 fora de um pesponto).
 func pick_trade_flow(screen_position: Vector2, camera: Camera3D) -> int:
 	if _trade_flows == null or _mode != "routes":
 		return -1
@@ -2832,13 +2949,7 @@ func trade_flow_count() -> int:
 	return _trade_flows.flow_count()
 
 
-## Filtro por modal da legenda de rotas (terrestre/marítimo).
-func set_trade_flow_filter(land: bool, sea: bool) -> void:
-	if _trade_flows != null:
-		_trade_flows.set_modal_filter(land, sea)
-
-
-## Números da legenda do modo rotas: top-N do zoom, total agregado e janela.
+## Números da legenda do modo rotas: top-N do zoom, total marítimo e janela.
 func trade_flow_limit() -> int:
 	return _trade_flows.flow_limit() if _trade_flows != null else 0
 
@@ -2902,8 +3013,13 @@ func _build_cities(cities: Array) -> void:
 		var city_id := String(city.get("id", ""))
 		var position: Vector3 = pixel_to_world(Vector2(city["x"], city["y"]))
 		var capital := bool(_capital_by_id.get(city_id, false))
+		var marker_scale := marker_pop_scale(_num(city.get("population", 0.0)))
+		var supply := supply_status(_num(city.get("need", 0.0)),
+				_num(city.get("stockpile", 0.0)),
+				_num(city.get("deficit", 0.0)),
+				_num(city.get("production", 0.0)))
 		var icon: Sprite3D = null
-		var ring: Sprite3D = null
+		var ring: MeshInstance3D = null
 		if detailed_ids.has(city_id):
 			var icon_texture := STAR_ICON if capital else CITY_ICON
 			if not capital and float(city.get("industrialization", 0.0)) \
@@ -2912,7 +3028,7 @@ func _build_cities(cities: Array) -> void:
 			# Bandeira agora é MultiMesh (atlas único): o marcador detalhado só
 			# tem ícone + selo. O glifo aparece quando o nível pede a cidade; no
 			# LONGE é só a estrela da capital, sem o selo atrás.
-			var marker := _add_place_icon(10, icon_texture)
+			var marker := _add_place_icon(10, icon_texture, capital, supply)
 			icon = marker["icon"]
 			ring = marker["ring"]
 		var record := {
@@ -2928,6 +3044,8 @@ func _build_cities(cities: Array) -> void:
 			"ground": position,
 			"priority": float(city.get("population", 0.0)),
 			"capital": capital,
+			"marker_scale": marker_scale,
+			"supply": supply,
 			"nation": String(city.get("nation", "")),
 			"industrial": not capital \
 					and float(city.get("industrialization", 0.0)) \
@@ -3002,8 +3120,7 @@ func _build_city_labels() -> void:
 	_city_icon_mm = _make_billboard_multimesh(CITY_ICON, 9, movable)
 	_city_industry_mm = _make_billboard_multimesh(INDUSTRY_ICON, 9, movable)
 	_city_star_mm = _make_billboard_multimesh(STAR_ICON, 9, stars.size())
-	_city_ring_mm = _make_billboard_multimesh(BADGE_TEXTURE, 8,
-			movable + stars.size())
+	_city_ring_mm = _make_city_marker_multimesh(8, movable + stars.size())
 	_city_icon_plain_records = plain
 	_city_icon_industry_records = industry
 	_city_icon_star_records = stars
@@ -3035,6 +3152,34 @@ func _make_billboard_multimesh(texture: Texture2D, priority: int,
 	multimesh.instance_count = count
 	multimesh.visible_instance_count = 0
 	var instance := MultiMeshInstance3D.new()
+	instance.multimesh = multimesh
+	instance.material_override = material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_places.add_child(instance)
+	return instance
+
+
+## MultiMesh do marcador de latão (M3): forma em `INSTANCE_CUSTOM.x` e cor do
+## esmalte por instância em `COLOR`. Uma draw call para centenas de marcadores.
+func _make_city_marker_multimesh(priority: int,
+		count: int) -> MultiMeshInstance3D:
+	if count <= 0:
+		return null
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var material := ShaderMaterial.new()
+	material.shader = CITY_MARKER_SHADER
+	material.render_priority = priority
+	material.set_shader_parameter("use_instance_color", true)
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = true
+	multimesh.use_colors = true
+	multimesh.mesh = quad
+	multimesh.instance_count = count
+	multimesh.visible_instance_count = 0
+	var instance := MultiMeshInstance3D.new()
+	instance.name = "CityMarkers"
 	instance.multimesh = multimesh
 	instance.material_override = material
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -3169,9 +3314,11 @@ func _coast_direction_map(point_px: Vector2) -> Vector2:
 	return Vector2(1.0, 0.0)
 
 
-## Marcador de lugar (cidade): símbolo dentro de um selo escuro com aro de
-## latão. A bandeira da capital é desenhada pelo MultiMesh do atlas de bandeiras.
-func _add_place_icon(render_priority: int, texture: Texture2D) -> Dictionary:
+## Marcador de lugar (cidade): glifo marfim dentro do miolo escuro de um disco
+## (ou hexágono) de latão com anel de esmalte. A bandeira da capital é desenhada
+## pelo MultiMesh do atlas de bandeiras.
+func _add_place_icon(render_priority: int, texture: Texture2D, capital: bool,
+		supply: int) -> Dictionary:
 	var icon := Sprite3D.new()
 	icon.texture = texture
 	icon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -3185,16 +3332,35 @@ func _add_place_icon(render_priority: int, texture: Texture2D) -> Dictionary:
 	icon.visible = false
 	_places.add_child(icon)
 
-	var ring := Sprite3D.new()
-	ring.texture = BADGE_TEXTURE
-	ring.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	ring.transparent = true
-	ring.no_depth_test = true
-	ring.render_priority = render_priority - 2
-	ring.visible = false
-	_places.add_child(ring)
+	var marker := MeshInstance3D.new()
+	marker.name = "CityMarker"
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	marker.mesh = quad
+	marker.material_override = _city_marker_material(capital, supply)
+	marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	marker.visible = false
+	_places.add_child(marker)
 
-	return {"icon": icon, "ring": ring}
+	return {"icon": icon, "ring": marker}
+
+
+## Material compartilhado do marcador por (forma, status). São no máximo 6
+## combinações (disco/hexágono × ok/aperto/crise): trocar o status de uma cidade
+## só aponta `material_override` para o material já existente.
+func _city_marker_material(capital: bool, supply: int) -> ShaderMaterial:
+	var key := ("hex" if capital else "disc") + str(clampi(supply, 0, 2))
+	var cached: ShaderMaterial = _marker_materials.get(key)
+	if cached != null:
+		return cached
+	var material := ShaderMaterial.new()
+	material.shader = CITY_MARKER_SHADER
+	material.render_priority = 8
+	material.set_shader_parameter("shape", 1.0 if capital else 0.0)
+	material.set_shader_parameter("enamel_color", marker_enamel(supply))
+	material.set_shader_parameter("use_instance_color", false)
+	_marker_materials[key] = material
+	return material
 
 
 ## Atlas único das bandeiras das capitais + MultiMesh (uma draw call). Cada
@@ -3298,8 +3464,8 @@ func _flag_world_center(record: Dictionary) -> Vector3:
 	var anchor: Vector3 = record["anchor"] \
 			+ Vector3(float(record.get("wrap_x", 0.0)), 0.0, 0.0)
 	var em := float(record["font_size"]) * float(record["pixel_size"])
-	var icon_h := em * PLACE_ICON_HEIGHT
-	var ring_h := icon_h * RING_SCALE
+	var icon_h := em * PLACE_ICON_HEIGHT * float(record.get("marker_scale", 1.0))
+	var ring_h := icon_h * CITY_MARKER_SCALE
 	var gap := em * PLACE_ICON_GAP
 	var flag_h := icon_h * FLAG_SCALE
 	return to_global(anchor + Vector3(-ring_h * 0.5 - gap - flag_h, 0.0, 0.0))
@@ -3383,8 +3549,10 @@ func _place_city_marker(record: Dictionary) -> void:
 	record["placed_wrap"] = wrap
 	var anchor: Vector3 = record["anchor"] + Vector3(wrap, 0.0, 0.0)
 	var em := float(record["font_size"]) * float(record["pixel_size"])
-	var icon_h := em * PLACE_ICON_HEIGHT
-	var ring_h := icon_h * RING_SCALE
+	# M3: o marcador inteiro (glifo + disco) cresce com a população; o nome não.
+	var marker_scale := float(record.get("marker_scale", 1.0))
+	var icon_h := em * PLACE_ICON_HEIGHT * marker_scale
+	var ring_h := icon_h * CITY_MARKER_SCALE
 	var gap := em * PLACE_ICON_GAP
 
 	var icon: Sprite3D = record.get("icon")
@@ -3395,9 +3563,9 @@ func _place_city_marker(record: Dictionary) -> void:
 		icon.pixel_size = icon_h * icon_scale / PLACE_ICON_SOURCE
 		icon.position = anchor
 
-	var ring: Sprite3D = record.get("ring")
+	var ring: MeshInstance3D = record.get("ring")
 	if ring != null:
-		ring.pixel_size = ring_h / PLACE_ICON_SOURCE
+		ring.scale = Vector3.ONE * ring_h
 		ring.position = anchor
 
 	var text_w := _city_text_width(record)
@@ -4652,12 +4820,11 @@ func _apply_place_label_lod(record: Dictionary, distance: float) -> void:
 	if icon != null:
 		icon.visible = marker
 		icon.modulate.a = 1.0 if bool(record.get("capital", false)) else alpha
-	var ring: Sprite3D = record.get("ring")
+	var ring: MeshInstance3D = record.get("ring")
 	if ring != null:
-		# O selo é apenas o fundo do ícone: sem glifo não há bolinha, e no LONGE
+		# O marcador é o fundo do glifo: sem glifo não há disco solto, e no LONGE
 		# a capital fica só com a estrela.
 		ring.visible = marker and _zoom_level != ZoomLevel.FAR
-		ring.transparency = 0.0
 
 
 ## LOD da âncora de porto. O selo (e o modelo 3D) só existe no nível PERTO;
@@ -4997,10 +5164,13 @@ func _apply_icon_transforms(camera: Camera3D) -> void:
 		else:
 			_set_mm_local(_city_icon_mm, plain_index, local, size)
 			plain_index += 1
-		# O selo escuro é só o fundo do ícone; sem glifo (ou no LONGE) não há
-		# bolinha solta no mapa.
+		# O disco de latão é o fundo do ícone; sem glifo (ou no LONGE) não há
+		# marcador solto no mapa. Forma e esmalte vão por instância.
 		if _zoom_level != ZoomLevel.FAR:
-			_set_mm_local(_city_ring_mm, ring_index, local, size * RING_SCALE)
+			_set_mm_marker(_city_ring_mm, ring_index, local,
+					size * CITY_MARKER_SCALE,
+					bool(record.get("capital", false)),
+					int(record.get("supply", 0)))
 			ring_index += 1
 	_set_mm_count(_city_icon_mm, plain_index)
 	_set_mm_count(_city_industry_mm, industry_index)
@@ -5031,7 +5201,8 @@ func _city_icon_size(record: Dictionary) -> float:
 	var factor := FAR_CAPITAL_ICON_SCALE \
 			if _zoom_level == ZoomLevel.FAR \
 					and bool(record.get("capital", false)) else 1.0
-	return em * PLACE_ICON_HEIGHT * factor
+	return em * PLACE_ICON_HEIGHT * factor \
+			* float(record.get("marker_scale", 1.0))
 
 
 func _city_icon_world(record: Dictionary) -> Vector3:
@@ -5046,6 +5217,22 @@ func _set_mm_local(instance: MultiMeshInstance3D, index: int,
 		return
 	instance.multimesh.set_instance_transform(index,
 			Transform3D(Basis().scaled(Vector3(size, size, size)), local))
+
+
+## Instância do marcador de latão: transform + forma (`INSTANCE_CUSTOM.x`) +
+## cor do esmalte (`COLOR`). O material do MultiMesh é compartilhado.
+func _set_mm_marker(instance: MultiMeshInstance3D, index: int,
+		local: Vector3, size: float, capital: bool, supply: int) -> void:
+	if instance == null or instance.multimesh == null or index < 0:
+		return
+	if index >= instance.multimesh.instance_count:
+		return
+	var buffer := instance.multimesh
+	buffer.set_instance_transform(index,
+			Transform3D(Basis().scaled(Vector3(size, size, size)), local))
+	buffer.set_instance_custom_data(index,
+			Color(1.0 if capital else 0.0, 0.0, 0.0, 0.0))
+	buffer.set_instance_color(index, marker_enamel(supply))
 
 
 func _set_mm_transform(instance: MultiMeshInstance3D, index: int,
