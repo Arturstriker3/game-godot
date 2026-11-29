@@ -17,6 +17,11 @@ shader_type spatial;
 // mar com batimetria de costa e linhas de nível, linha de costa e fronteiras
 // em tinta. Fronteiras disputadas usam tracejado de tela; a nação apontada
 // por `highlight_nation` ganha preenchimento mais claro e contorno em latão.
+//
+// M2.1: a cor da nação é remapeada para a família TERROSA FOSCA do tabuleiro
+// (valor comprimido, dessaturação parcial, shift quente e jitter determinístico
+// entre vizinhos), e o feltro ganha uma trama larga que sobrevive ao zoom
+// mundial.
 
 render_mode unshaded, cull_disabled;
 
@@ -59,13 +64,17 @@ uniform vec3 sea_shallow : source_color = vec3(0.130, 0.158, 0.180);
 uniform vec3 sea_contour : source_color = vec3(0.210, 0.240, 0.262);
 uniform float shallow_width = 2.2;
 // Amplitude da trama de feltro (mottle largo + fibra fina por zoom).
-uniform float sea_felt_strength : hint_range(0.0, 0.15) = 0.060;
+uniform float sea_felt_strength : hint_range(0.0, 0.15) = 0.078;
 
 // Terra
 uniform float terrain_strength : hint_range(0.0, 2.0) = 1.0;
-// Tinta nacional: croma mais alto e valor levemente rebaixado para o feltro.
-uniform float nation_saturation : hint_range(0.0, 2.0) = 1.15;
-uniform float nation_value : hint_range(0.5, 1.5) = 0.94;
+// M2.1 — família do tabuleiro: a cor da nação é remapeada para terra fosca e
+// fechada (verde-musgo, tijolo, ocre, ardósia, vinho apagado). `nation_chroma`
+// é a fração de croma que sobrevive ao remap (não é saturação para cima) e
+// `nation_jitter` é a abertura determinística entre vizinhos que o remap
+// aproximaria.
+uniform float nation_chroma : hint_range(0.0, 1.0) = 0.62;
+uniform float nation_jitter : hint_range(0.0, 0.4) = 0.16;
 uniform float border_band_width = 0.9;
 uniform float border_band_strength : hint_range(0.0, 1.0) = 0.24;
 // Terra sem dono (sem província no raster): feltro cinza neutro, nunca preto.
@@ -125,8 +134,41 @@ float value_noise(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-// Bloco de território dinâmico de UMA camada: lê o canal B do SDF e o raster
-// de id de província, e devolve o dono do lado certo da divisa, se os dois
+// M2.1 — remap da cor nacional para a família do tabuleiro.
+//
+// A cor bruta do núcleo (tradicional/CSV) é viva e clara demais: no feltro ela
+// virava "pastel doce". Aqui o VALOR é comprimido numa faixa escura (nada
+// muito claro), o croma cai para ~62% e a luz ganha um leve deslocamento
+// quente. O que importa é a leitura geopolítica: dois vizinhos de cores
+// próximas continuam distinguíveis porque o jitter é determinístico e chaveado
+// na cor ORIGINAL da nação (mesma nação = mesmo ajuste em todo o território e
+// em todo frame; duas nações de cor diferente recebem aberturas diferentes).
+vec3 board_nation(vec3 c) {
+	// Chave de identidade: a cor quantizada ANTES do remap. Duas nações com
+	// cores distintas nunca compartilham a mesma chave (o hash só colide por
+	// azar, e mesmo assim o desvio é pequeno).
+	vec3 key = floor(clamp(c, 0.0, 1.0) * 255.0 + 0.5);
+	float h1 = hash(key.rg + key.b * 0.37);
+	float h2 = hash(key.gr + key.b * 0.61 + 19.0);
+
+	float l = dot(c, LUMA);
+	// Valor linear em [0,05, 0,19] ≈ sRGB 0,25..0,47: terra fechada mesmo para
+	// nações de cor clara (areia, branco, amarelo imperial).
+	float v = clamp(0.048 + l * 0.36, 0.050, 0.190);
+	c *= v / max(l, 1e-4);
+	// Dessaturação parcial em direção ao cinza do próprio valor.
+	c = mix(vec3(v), c, nation_chroma);
+	// Shift quente: o latão da prancha puxa o conjunto para o âmbar.
+	c *= vec3(1.045, 1.0, 0.90);
+	// Abertura entre vizinhos: ±jitter no vermelho, metade no verde e um
+	// contra-movimento menor no azul (mantém o matiz quente/frio legível).
+	c *= vec3(1.0 + (h1 - 0.5) * nation_jitter,
+			1.0 + (h2 - 0.5) * nation_jitter * 0.45,
+			1.0 - (h1 - 0.5) * nation_jitter * 0.70);
+	return max(c, vec3(0.0));
+}
+
+// Bloco de território dinâmico de UMA camada: lê o canal B do SDF e o raster// de id de província, e devolve o dono do lado certo da divisa, se os dois
 // lados têm donos diferentes e se este pixel tem dono válido. Igual para a
 // região e para o mundo.
 // `out_nation_fill` = pixel pertence à nação destacada; `out_nation_edge` =
@@ -275,10 +317,9 @@ void fragment() {
 	if (dynamic_territory) {
 		nation = dyn_nation;
 	}
-	nation = mix(vec3(dot(nation, LUMA)), nation, nation_saturation);
-	// Tinta nacional no feltro: croma acima, valor abaixo. Vizinhos ficam
-	// distinguíveis sem estourar a prancha escura.
-	nation *= nation_value;
+	// Família do tabuleiro (M2.1): valor comprimido, croma parcial e shift
+	// quente; o jitter por nação preserva o contraste entre vizinhos.
+	nation = board_nation(nation);
 
 	// --- Terra ---------------------------------------------------------------
 	// O satélite tem ~4,9 km/texel: perto da câmera ele só dá manchas. Usa-se
@@ -294,7 +335,11 @@ void fragment() {
 
 	float fibers = value_noise(plane * vec2(60.0, 14.0)) * 0.5 + value_noise(plane * 140.0) * 0.5;
 	float blotch = value_noise(plane * 2.2);
-	shade *= 0.985 + (fibers - 0.5) * 0.035 + (blotch - 0.5) * 0.05;
+	// Trama larga: mantém o feltro visível no zoom mundial (o grão fino some
+	// com o pixel maior que a fibra).
+	float weave = value_noise(plane * 1.3);
+	shade *= 0.985 + (fibers - 0.5) * 0.040 + (blotch - 0.5) * 0.070
+			+ (weave - 0.5) * 0.045;
 
 	vec3 land = nation * shade;
 
@@ -371,13 +416,16 @@ void fragment() {
 	sea = mix(sea, sea_contour, contours);
 	// Feltro: mottle largo (sempre visível) + fibra média/fina que só aparece
 	// quando o pixel é menor que a fibra — no zoom afastado o ruído fino
-	// alisaria em serrilhado.
-	float felt_soft = value_noise(plane * 3.2) - 0.5;
+	// alisaria em serrilhado. `felt_soft2` é a trama que sobrevive ao zoom
+	// mundial (comprimento de onda ~0,7 u ≈ 1 px no d400): o tabuleiro continua
+	// lendo como feltro mesmo com o mundo inteiro na tela.
+	float felt_soft = value_noise(plane * 2.6) - 0.5;
+	float felt_soft2 = value_noise(plane * 1.4) - 0.5;
 	float felt_mid = value_noise(plane * 16.0) - 0.5;
 	float felt_fine = value_noise(plane * 62.0) - 0.5;
 	float mid_fade = 1.0 - smoothstep(0.06, 0.22, px);
 	float fine_fade = 1.0 - smoothstep(0.012, 0.055, px);
-	sea *= 1.0 + sea_felt_strength * (felt_soft
+	sea *= 1.0 + sea_felt_strength * (felt_soft + felt_soft2 * 0.85
 			+ felt_mid * 0.7 * mid_fade + felt_fine * 0.55 * fine_fade);
 	sea *= 0.985 + value_noise(plane * 6.0) * 0.03;
 
