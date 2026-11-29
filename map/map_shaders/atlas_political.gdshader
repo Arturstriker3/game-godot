@@ -57,11 +57,22 @@ uniform vec4 region_bounds = vec4(-25.0, 33.0, 45.0, 72.0);
 uniform float region_texel = 0.047471;
 uniform float world_texel = 0.122070;  // 1000 / 8192 (mundo 8192 px, ~4,9 km/texel)
 
-// Mar: feltro ardósia fosco (azul-cinza profundo), não a água teal da carta
-// náutica antiga. A faixa rasa precisa caber no alcance da costa na região.
-uniform vec3 sea_deep : source_color = vec3(0.106, 0.133, 0.153);
-uniform vec3 sea_shallow : source_color = vec3(0.130, 0.158, 0.180);
-uniform vec3 sea_contour : source_color = vec3(0.210, 0.240, 0.262);
+// Mar: AZUL-PETRÓLEO de feltro (teal esverdeado escuro, mas vivo), não a
+// ardósia grafite de M2 — no tabuleiro aquilo lia como "noite no mar".
+// Referência amostrada do feltro das pranchas do dono
+// (gemini_weapons/products/raw/force_army_a.png: #206068 / #286870 e
+// force_air_c.png: #184040 no fundo). O mar fica um tom abaixo do feltro
+// iluminado para a terra continuar lendo por cima.
+//
+// CALIBRAÇÃO (medida em captura, tools/map_capture.tscn): o pipeline deste
+// projeto exibe `encode(1,64 · decode(valor_autorado))` — sonda com
+// vec3(1,0, 0,5, 0,25) saiu 255,163,80. Por isso os números abaixo NÃO são a
+// cor final na tela: são o valor que produz, na tela, #1A515A (fundo),
+// #23646D (orla rasa) e #3C7E86 (linhas de nível). Não "corrija" para o hex
+// direto sem refazer a sonda.
+uniform vec3 sea_deep : source_color = vec3(0.070, 0.246, 0.274);
+uniform vec3 sea_shallow : source_color = vec3(0.105, 0.304, 0.333);
+uniform vec3 sea_contour : source_color = vec3(0.185, 0.389, 0.414);
 uniform float shallow_width = 2.2;
 // Amplitude da trama de feltro (mottle largo + fibra fina por zoom).
 uniform float sea_felt_strength : hint_range(0.0, 0.15) = 0.078;
@@ -168,7 +179,8 @@ vec3 board_nation(vec3 c) {
 	return max(c, vec3(0.0));
 }
 
-// Bloco de território dinâmico de UMA camada: lê o canal B do SDF e o raster// de id de província, e devolve o dono do lado certo da divisa, se os dois
+// Bloco de território dinâmico de UMA camada: lê o canal B do SDF e o raster
+// de id de província, e devolve o dono do lado certo da divisa, se os dois
 // lados têm donos diferentes e se este pixel tem dono válido. Igual para a
 // região e para o mundo.
 // `out_nation_fill` = pixel pertence à nação destacada; `out_nation_edge` =
