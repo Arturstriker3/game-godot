@@ -202,6 +202,50 @@ TEST_CASE("R3b: estoque legado no save; rateio e contadores ficam fora") {
 	CHECK(target.ws.r3.transport_return_city.empty());
 }
 
+TEST_CASE("R3b: frete ao dono nao cria dinheiro quando o comprador nao paga") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int wheat = world.product("wheat");
+	REQUIRE(wheat >= 0);
+	// A fixture nao traz a cesta alimentar; o cenario define trigo como comida.
+	world.ws.food_products = {wheat};
+	world.ws.food_factors = {1.0};
+	ogs::City& agra = world.ws.cities[0];
+	ogs::City& portus = world.ws.cities[1];
+	// AGRA tem o estoque; PORTUS esta sem caixa e sem poupanca.
+	agra.markets[wheat].stock = 10000.0;
+	agra.markets[wheat].price = world.ws.base_prices[wheat];
+	portus.markets[wheat].stock = 0.0;
+	portus.markets[wheat].price = world.ws.base_prices[wheat];
+	agra.center = {0.0, 0.0};
+	portus.center = {1200.0, 800.0};
+	agra.pop.need = 0.0;
+	portus.pop.need = 1000.0;
+	portus.firm_cash = 0.0;
+	portus.service_cash = 0.0;
+	portus.private_cash = 0.0;
+	portus.firm_sub = 0.0;
+	portus.service_sub = 0.0;
+	// O escalar de poupanca e a soma dos quintis NAO batem (o cenario que o
+	// liquidador antigo aceitava e que criava dinheiro quando o comprador
+	// pagava o frete a outra cidade).
+	portus.pop.savings = 100000.0;
+	for (double& stratum : portus.pop.stratum_savings) {
+		stratum = 200.0;
+	}
+	world.ws.external_rework.freight_owner = true;
+	const double money_before = world.core.money_total();
+
+	world.core.phase_trade();
+
+	// A carga saiu (o cenario e o do caminho real, nao um no-op).
+	REQUIRE(!world.ws.in_transit.empty());
+	// Nenhuma moeda criada: o comprador sem caixa nao paga frete a outra
+	// cidade. (O caminho antigo nao via o problema porque o credito ficava na
+	// propria cidade do comprador.)
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
+}
+
 TEST_CASE("R3b: freight_owner sozinha ja move o custo da frota ao privado") {
 	ogs::test::PocketWorld world;
 	seed_cash(world, 1000000.0);

@@ -57,7 +57,8 @@ void SimCore::trade_food() {
 	// mundo real: cidades com déficit compram das que têm excedente, escolhendo
 	// o alimento que entregar a caloria mais barata (preço + frete por
 	// tonelada-equivalente de grão), mais perto primeiro quando há empate. O
-	// frete é serviço doméstico do comprador (conserva o dinheiro).
+	// frete é serviço (conserva o dinheiro): com `freight_owner` vai ao setor
+	// privado da região de ORIGEM (R3b); sem a flag, ao do comprador.
 	//
 	// Porto (docs/economy/port_design.md): a travessia entre massas de terra
 	// passa obrigatoriamente por um porto da nação em cada ponta; a capacidade
@@ -879,7 +880,14 @@ void SimCore::trade_food() {
 			const double firm_cash = buyer.city->trade_firm_room(abroad,
 				(amount_wanted_ge / factor) * unit_cost, true);
 			const double gov_budget = std::max(0.0, buyer.city->government_budget);
-			const double savings = std::max(0.0, buyer.city->pop.savings);
+			// R3b: com `freight_owner` o comprador paga o frete de verdade (a
+			// outra cidade recebe), entao a parcela das familias tem de ser a
+			// que `charge_households` realmente cobra — nunca o escalar quando
+			// ele diverge da soma dos quintis (o resto virava dinheiro).
+			// OFF mantem o caminho historico, bit a bit.
+			const double savings = ws_.external_rework.freight_owner
+				? household_payable(buyer.city->pop)
+				: std::max(0.0, buyer.city->pop.savings);
 			const double payable = firm_cash + gov_budget + savings;
 			double amount_tons = amount_wanted_ge / factor;
 			if (amount_tons * unit_cost > payable) {
@@ -1015,9 +1023,9 @@ void SimCore::trade_food() {
 			order.seller_currency = currency_code(seller->nation);
 			// Cotação que forma o preço interno na ÂNCORA: valor CIF do BEM
 			// (origem efetiva + tarifa), sem o frete-serviço. O frete fica de
-			// fora de propósito — ele é um serviço doméstico do comprador (pago
-			// ao `service_cash` dele, contado à parte em `import_value`), não
-			// valor de mercado do bem. Incluí-lo levava qualquer importador
+			// fora de propósito — ele é um serviço (pago ao `service_cash` da
+			// origem com `freight_owner`, senão ao do comprador; contado à
+			// parte em `import_value`), não valor de mercado do bem. Incluí-lo levava qualquer importador
 			// remoto ao teto de 3× o preço-base e triplicava o custo alimentar
 			// em EGY/MRT/SDN (365 d, `economy_world_test`).
 			buyer.city->import_price[product] = origin_anchor + unit_tariff;

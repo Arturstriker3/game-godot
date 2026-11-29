@@ -433,6 +433,12 @@ public:
 	// soma dos estratos acompanha `pop.savings` por construção.
 	void charge_households(Pop& pop, double amount) const;
 	void credit_households(Pop& pop, double amount) const;
+	// R3b: quanto `charge_households` consegue cobrar de fato — a MESMA base
+	// que ele debita (soma dos quintis quando pronta; `pop.savings` quando
+	// não). Usado pelo liquidador da comida com `freight_owner`: o frete agora
+	// sai do bolso do comprador, então estimar pelo escalar e cobrar pelos
+	// quintis criava dinheiro quando os dois divergiam.
+	double household_payable(const Pop& pop) const;
 
 	// ------------------------------------------------------------------
 	// B3 — REGIÃO (estados inteiros), bloco simplificado do interior.

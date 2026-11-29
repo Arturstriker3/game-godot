@@ -557,6 +557,22 @@ void SimCore::charge_households(Pop& pop, double amount) const {
 	}
 }
 
+double SimCore::household_payable(const Pop& pop) const {
+	// Espelha exatamente a base de `charge_households`: soma dos quintis
+	// quando `strata_ready` e o total nao e nulo; senao o escalar.
+	if (!pop.strata_ready) {
+		return std::max(0.0, pop.savings);
+	}
+	double total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		total += std::max(0.0, pop.stratum_savings[s]);
+	}
+	if (total <= kStrataEps) {
+		return std::max(0.0, pop.savings);
+	}
+	return total;
+}
+
 void SimCore::credit_households(Pop& pop, double amount) const {
 	const double value = std::max(0.0, amount);
 	pop.savings += value;
