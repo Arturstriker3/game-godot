@@ -590,6 +590,7 @@ struct WorldPrice {
 		double total_volume = 0.0;
 		double unserved = 0.0;
 		int last_valid_day = -1;
+		const Day* last_valid = nullptr;
 		for (const Day& day : days) {
 			total_volume += day.volume;
 			unserved += day.unserved;
@@ -598,6 +599,7 @@ struct WorldPrice {
 				volume += day.volume;
 				if (day.day > last_valid_day) {
 					last_valid_day = day.day;
+					last_valid = &day;
 				}
 			} else {
 				++out.carried_days;
@@ -611,14 +613,15 @@ struct WorldPrice {
 		if (!days.empty()) {
 			const Day& last = days.back();
 			out.txns = last.txns;
-			if (last.has_data) {
-				out.unit = last.unit;
-				out.p10 = last.p10;
-				out.p90 = last.p90;
+			// Dia `carried` REPETE o ultimo valor executado da janela: nunca
+			// publica zero nem interpola. Sem nenhum dia valido, fica 0
+			// (`no_data` honesto).
+			if (last_valid != nullptr) {
+				out.unit = last_valid->unit;
+				out.p10 = last_valid->p10;
+				out.p90 = last_valid->p90;
+				out.age_days = current_day - last_valid_day;
 			}
-		}
-		if (last_valid_day >= 0) {
-			out.age_days = current_day - last_valid_day;
 		}
 		return out;
 	}

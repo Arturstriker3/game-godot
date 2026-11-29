@@ -183,6 +183,10 @@ TEST_CASE("R3c: MA30 pondera volume e marca dias carried") {
 	CHECK(row.carried_days == 1);
 	CHECK(row.age_days == 1);
 	CHECK(row.txns == 2);
+	// O dia carried REPETE o ultimo valor valido (dia 1), nunca zero.
+	CHECK(row.unit == Approx(100.0));
+	CHECK(row.p10 == Approx(100.0));
+	CHECK(row.p90 == Approx(100.0));
 
 	// Dia 3: 3 transacoes a 200/t -> (30*100 + 30*200) / 60 = 150.
 	for (int i = 0; i < 3; ++i) {
@@ -197,6 +201,18 @@ TEST_CASE("R3c: MA30 pondera volume e marca dias carried") {
 	CHECK(row.p10 == Approx(200.0));
 	CHECK(row.p90 == Approx(200.0));
 
+	// Dia 4: 1 transacao (< min_txns) -> carried de novo; unit/p10/p90
+	// continuam do dia 3 (200), sem interpolar o 100 do dia 4.
+	price.note(0, 100.0, 1.0);
+	price.finalize_day(4);
+	row = price.row(0, 4);
+	CHECK(row.carried_days == 2);
+	CHECK(row.age_days == 1);
+	CHECK(row.unit == Approx(200.0));
+	CHECK(row.p10 == Approx(200.0));
+	CHECK(row.p90 == Approx(200.0));
+	CHECK(row.ma30 == Approx(150.0));
+
 	// Sem nenhuma transacao valida na janela, `no_data` honesto.
 	ogs::WorldPrice empty;
 	empty.ensure(1);
@@ -204,6 +220,9 @@ TEST_CASE("R3c: MA30 pondera volume e marca dias carried") {
 	row = empty.row(0, 1);
 	CHECK_FALSE(row.has_data);
 	CHECK(row.ma30 == Approx(0.0));
+	CHECK(row.unit == Approx(0.0));
+	CHECK(row.p10 == Approx(0.0));
+	CHECK(row.p90 == Approx(0.0));
 	CHECK(row.carried_days == 1);
 	CHECK(row.age_days == -1);
 }
