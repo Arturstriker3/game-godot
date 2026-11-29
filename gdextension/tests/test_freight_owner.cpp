@@ -3,9 +3,11 @@
 // Garantias, no mesmo caminho do nucleo:
 //   a) flag OFF e o caminho historico, termo a termo (comprador credita a si
 //      mesmo e a taxa de acesso vai ao vaso `transport_cash`);
-//   b) flag ON: TODO frete (inclusive a taxa de acesso regional) vai ao setor
-//      privado da regiao de ORIGEM, como SERVICO (`service_sub`), e alimenta a
-//      base de rateio da rampa;
+//   b) flag ON: TODO frete vai ao setor privado da regiao de ORIGEM. O frete
+//      do embarque entra no bolso de FIRMAS (`firm_sub`, canal R1: foi o
+//      bolso que pagou a carga) e alimenta a base de rateio da rampa; a taxa
+//      de acesso regional segue no `service_sub`. `service_sub` nao compra
+//      comida;
 //   c) a rampa devolve o estoque legado em parcelas pro rata a atividade de
 //      frete por cidade, no maximo `fracao` por dia, sem criar dinheiro;
 //   d) sem atividade medida nao ha rateio (o estoque fica; nada e inventado);
@@ -79,10 +81,12 @@ TEST_CASE("R3b: ON credita o frete no setor privado da origem") {
 
 	world.core.settle_freight(buyer, seller, 40.0);
 
-	// Comprador nao recebe nada; a origem recebe o frete como SERVICO.
+	// Comprador nao recebe nada; a origem recebe o frete no bolso de FIRMAS
+	// (canal R1 de autorizacao por origem), nunca no de servicos.
 	CHECK(buyer.service_sub == Approx(0.0));
-	CHECK(seller.service_sub == Approx(40.0));
-	CHECK(seller.firm_sub == Approx(1000000.0));
+	CHECK(buyer.firm_sub == Approx(1000000.0));
+	CHECK(seller.service_sub == Approx(0.0));
+	CHECK(seller.firm_sub == Approx(1000040.0));
 	CHECK(seller.freight_revenue == Approx(40.0));
 	CHECK(world.ws.freight_owner_activity["PORTUS"] == Approx(40.0));
 	CHECK(world.ws.r3.freight_owner_city["AAA|PORTUS"] == Approx(40.0));
@@ -90,6 +94,82 @@ TEST_CASE("R3b: ON credita o frete no setor privado da origem") {
 	CHECK(world.ws.r3.total_flow["freight_owner"] == Approx(40.0));
 	// `transport_cash` nao recebe credito novo.
 	CHECK(world.ws.transport_cash == Approx(0.0));
+}
+
+TEST_CASE("R3b fix: frete ON financia a compra de comida da origem") {
+	// Diagnostico do R3b: o credito em `service_sub` nao compra comida e a
+	// origem passa fome (escada 96 -> 93 -> 114). O fix move o frete para o
+	// `firm_sub`, o mesmo bolso que autorizou a carga (`trade_firm_pay`).
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	world.ws.external_rework.freight_owner = true;
+	world.ws.r3.enabled = true;
+	ogs::City& buyer = world.ws.cities[0];
+	ogs::City& seller = world.ws.cities[1];
+	const double money_before = world.core.money_total();
+	const double seller_firm_sub_before = seller.firm_sub;
+	const double seller_firm_room_before = seller.firm_internal_room();
+	const double seller_service_room_before = seller.service_liquidity();
+	const double seller_service_sub_before = seller.service_sub;
+	// O comprador paga a carga no canal R1 (firm_sub); o liquidador do frete
+	// so credita o recebedor. Sem o debito, o teste mediria dinheiro criado.
+	REQUIRE(buyer.trade_firm_pay(false, 40.0, ogs::City::kR1TradeDomestic)
+		== Approx(40.0));
+
+	world.core.settle_freight(buyer, seller, 40.0);
+
+	// Transferencia estrita: nada criado.
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
+	// O poder de compra (bolso de firmas) cresce exatamente no frete.
+	CHECK(seller.firm_internal_room() - seller_firm_room_before
+		== Approx(40.0));
+	CHECK(seller.firm_sub == Approx(seller_firm_sub_before + 40.0));
+	// O bolso de servicos fica intocado: nao recebeu nada.
+	CHECK(seller.service_sub == Approx(seller_service_sub_before));
+	CHECK(seller.service_liquidity() == Approx(seller_service_room_before));
+	// A atividade de frete da rampa continua sendo medida na origem.
+	CHECK(world.ws.freight_owner_activity["PORTUS"] == Approx(40.0));
+}
+
+TEST_CASE("R3b fix: camada nacional com freight_owner leva o frete ao firm_sub") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	seed_cash(world, 1000000.0);
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price = world.ws.base_prices[timber];
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price = world.ws.base_prices[timber];
+	world.ws.cities[0].center = {0.0, 0.0};
+	world.ws.cities[1].center = {1200.0, 800.0};
+	world.ws.external_rework.national_layer = true;
+	world.ws.external_rework.freight_owner = true;
+	world.ws.r3.enabled = true;
+	const double money_before = world.core.money_total();
+	const double agra_firm_before = world.ws.cities[0].firm_sub;
+	const double agra_service_before = world.ws.cities[0].service_sub;
+	const double portus_firm_before = world.ws.cities[1].firm_sub;
+
+	world.core.phase_national();
+
+	REQUIRE(world.ws.in_transit.size() == 1);
+	const double freight = world.ws.r3.day_flow["national_freight"];
+	REQUIRE(freight > 0.0);
+	const double agra_gain = world.ws.cities[0].firm_sub - agra_firm_before;
+	const double agra_service_gain =
+		world.ws.cities[0].service_sub - agra_service_before;
+	const double portus_loss = portus_firm_before
+		- world.ws.cities[1].firm_sub;
+	// Bens + frete no bolso de firmas da origem, nada no de servicos.
+	CHECK(agra_service_gain == Approx(0.0));
+	CHECK(agra_gain > freight);
+	CHECK(agra_gain == Approx(
+		world.ws.r3.national_value["AAA|timber"] + freight).epsilon(1e-9));
+	CHECK(portus_loss > 0.0);
+	CHECK(portus_loss >= agra_gain - 1e-9);
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
+	// A base de rateio da rampa enxerga o frete do embarque nacional.
+	CHECK(world.ws.freight_owner_activity["AGRA"] == Approx(freight));
 }
 
 TEST_CASE("R3b: ON tira a taxa de acesso regional do vaso transport_cash") {

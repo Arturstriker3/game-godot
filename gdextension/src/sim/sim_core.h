@@ -103,8 +103,9 @@ public:
 	void phase_freight_return();
 	// R3b - frete ao dono da frota. `settle_freight` credita o frete de um
 	// embarque: OFF mantém o caminho histórico (o comprador credita a si
-	// mesmo); ON credita o setor privado da ORIGEM (serviço, nunca bens) e
-	// registra a atividade da cidade de origem para a rampa.
+	// mesmo); ON credita o canal R1 da ORIGEM (bolso de firmas, `firm_sub`, o
+	// mesmo que pagou a carga; `service_sub` não compra comida) e registra a
+	// atividade da cidade de origem para a rampa.
 	// `settle_transport_fee` faz o mesmo para a taxa de acesso cobrada dentro
 	// da própria região (comida regional e pulmão de armazenagem), que antes
 	// ia ao vaso global `transport_cash`. Nos dois casos o pagador já debitou:

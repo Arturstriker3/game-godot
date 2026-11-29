@@ -2032,11 +2032,19 @@ void SimCore::trade_national() {
 						City::kR1TradeDomestic);
 					buyer_city.government_budget -= gov_share;
 					// Decisao do dono (28/11/2026): frete interno vai ao setor
-					// privado da regiao de ORIGEM. Ele e SERVICO (plano §2.5,
-					// "nunca `firm_receive`"): credita o sub-saldo de servicos
-					// do vendedor; os bens seguem para o sub-saldo de firmas.
+					// privado da regiao de ORIGEM. Fix R3b (29/11/2026): com
+					// `freight_owner` o frete vai ao MESMO bolso da carga
+					// (`firm_sub`), canal R1 de autorizacao por origem -
+					// `service_sub` nao participa da compra de comida e o
+					// credito ali deixava a origem com fome (escada 96 -> 93
+					// -> 114). Sem a flag, o R3a mantem o frete como servico
+					// (`service_sub`, plano §2.5).
 					seller.firm_receive(goods_value);
-					seller.service_receive(freight);
+					if (ws_.external_rework.freight_owner) {
+						seller.firm_receive(freight);
+					} else {
+						seller.service_receive(freight);
+					}
 					// R3b: a receita ja e da origem (R3a); com `freight_owner`
 					// entra tambem na base de rateio da rampa.
 					if (ws_.external_rework.freight_owner) {

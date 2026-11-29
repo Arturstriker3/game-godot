@@ -5,7 +5,8 @@
 //   b) com a flag ON o excedente de AGRA (mesma nacao AAA) atende a demanda
 //      insatisfeita de PORTUS, liquidando por `firm_pay`/`firm_receive`;
 //   c) a liquidacao conserva o dinheiro total: bens no `firm_sub` do vendedor
-//      e frete no `service_sub` do vendedor (servico, nunca `firm_receive`);
+//      e frete no `service_sub` do vendedor (R3a, flag `freight_owner` OFF);
+//      com `freight_owner` ON (fix R3b) o frete vai ao `firm_sub` da origem;
 //   d) o matching e deterministico (duas rodadas identicas, mesmo digest);
 //   e) nao cruza a fronteira: um vendedor de outra nacao nao e usado;
 //   f) a ordem publicada tem legs/transito reais (comboio 3D);
@@ -99,7 +100,8 @@ TEST_CASE("R3a: camada nacional casa dentro da nacao e conserva") {
 	// O comprador nao recebe na hora: a carga chega no dia seguinte.
 	CHECK(world.ws.cities[1].markets[timber].stock == Approx(0.0));
 	// O pool privado do comprador pagou bens + frete; o vendedor recebeu os
-	// bens no `firm_sub` e o frete no `service_sub` (frete e servico).
+	// bens no `firm_sub` e o frete no `service_sub` (frete e servico; o fix
+	// R3b move o frete ao `firm_sub` somente com `freight_owner` ON).
 	const double agra_gain = world.ws.cities[0].firm_sub - agra_firm_before;
 	const double agra_service_gain =
 		world.ws.cities[0].service_sub - agra_service_before;
