@@ -196,6 +196,13 @@ var _national_layer_set := false
 # a rampa como se o mundo tivesse vindo de um save da economia anterior.
 var _freight_owner_on := false
 var _freight_owner_set := false
+# R3c (rework.external.world_trade): braco A/B do matching entre paises e do
+# preco mundial emergente (`--world-trade=0/1` / OGS_C1_WORLD_TRADE=1). Sem
+# override vale o rework.json (default false). OFF e bit-identico ao R3b.
+var _world_trade_on := false
+var _world_trade_set := false
+# R3c: amostra de bens cuja serie diaria de preco mundial o probe publica.
+const WORLD_PRICE_SAMPLE := ["wheat", "oil", "cotton", "iron", "copper"]
 var _transport_return_frac := 0.0
 var _transport_return_frac_set := false
 var _seed_transport_cash := 0.0
@@ -365,6 +372,9 @@ func _init() -> void:
 		_freight_owner_on = \
 			OS.get_environment("OGS_C1_FREIGHT_OWNER") != "0"
 		_freight_owner_set = true
+	if OS.get_environment("OGS_C1_WORLD_TRADE") != "":
+		_world_trade_on = OS.get_environment("OGS_C1_WORLD_TRADE") != "0"
+		_world_trade_set = true
 	if OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC") != "":
 		_transport_return_frac = float(
 			OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC"))
@@ -438,6 +448,9 @@ func _init() -> void:
 		elif arg.begins_with("--freight-owner="):
 			_freight_owner_on = arg.split("=", true, 1)[1] != "0"
 			_freight_owner_set = true
+		elif arg.begins_with("--world-trade="):
+			_world_trade_on = arg.split("=", true, 1)[1] != "0"
+			_world_trade_set = true
 		elif arg.begins_with("--transport-return-frac="):
 			_transport_return_frac = float(arg.split("=", true, 1)[1])
 			_transport_return_frac_set = true
@@ -962,13 +975,15 @@ func _make_world() -> Object:
 					banks_block["seed"] = seed_block
 				rework_params["banks"] = banks_block
 			if _national_layer_set or _freight_owner_set \
-					or _transport_return_frac_set:
+					or _world_trade_set or _transport_return_frac_set:
 				var external_block: Dictionary = rework_params.get(
 					"external", {})
 				if _national_layer_set:
 					external_block["national_layer"] = _national_layer_on
 				if _freight_owner_set:
 					external_block["freight_owner"] = _freight_owner_on
+				if _world_trade_set:
+					external_block["world_trade"] = _world_trade_on
 				if _transport_return_frac_set:
 					external_block["transport_cash_return_daily_frac"] = \
 						_transport_return_frac
@@ -998,6 +1013,8 @@ func _make_world() -> Object:
 				% ["1" if bool(ext_cfg.get("freight_owner", false)) else "0",
 				float(ext_cfg.get("transport_cash_return_daily_frac",
 					0.005))])
+			print("[c1] R3c comercio mundial: world_trade=%s"
+				% ["1" if bool(ext_cfg.get("world_trade", false)) else "0"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -1171,6 +1188,14 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 	out["money_total"] = float(probe.get("money_total", 0.0))
 	out["emission_today"] = float(probe.get("emission_today", 0.0))
 	out["bank_money_today"] = float(probe.get("bank_money_today", 0.0))
+	# R3c: serie diaria do preco mundial (amostra de 5 bens). O nucleo publica
+	# todos os produtos; o probe guarda a amostra para o JSON nao explodir.
+	var world_price: Dictionary = probe.get("world_price", {})
+	var sample := {}
+	for product_id: String in WORLD_PRICE_SAMPLE:
+		if world_price.has(product_id):
+			sample[product_id] = world_price[product_id]
+	out["world_price"] = sample
 	return out
 
 
@@ -1205,6 +1230,7 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 		"emission_today": float(probe.get("emission_today", 0.0)),
 		"bank_money_today": float(probe.get("bank_money_today", 0.0)),
 		"external": probe.get("external", {}),
+		"world_price": probe.get("world_price", {}),
 	}
 	if sim.has_method("get_balance_status"):
 		out["balance"] = sim.get_balance_status()
