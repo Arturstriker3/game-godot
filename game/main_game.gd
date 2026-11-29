@@ -217,11 +217,14 @@ func _build_vignette() -> void:
 	add_child(layer)
 
 
-## Clique no minimapa: leva a câmera ao ponto (UV do mapa -> mundo).
-func _on_map_point_requested(map_uv: Vector2) -> void:
+## Clique no minimapa: leva a câmera ao ponto. O minimapa trabalha no UV da
+## FAIXA recortada (78°N..−60°S); aqui o Y volta ao UV do mapa inteiro antes da
+## conversão para o mundo, então o clique cai na latitude exata.
+func _on_map_point_requested(minimap_uv: Vector2) -> void:
 	var player := get_node_or_null("Player")
 	if player == null:
 		return
+	var map_uv := Minimap.minimap_uv_to_map_uv(minimap_uv)
 	var size: Vector2 = city_world.PLANE_SIZE
 	var target: Vector3 = Vector3((map_uv.x - 0.5) * size.x, 0.0, (map_uv.y - 0.5) * size.y) \
 			+ city_world.position
@@ -229,7 +232,8 @@ func _on_map_point_requested(map_uv: Vector2) -> void:
 	player.move_to(Vector2(target.x, target.z), 4.0)
 
 
-## Área do chão vista pela câmera, em UV do mapa, para o minimapa.
+## Área do chão vista pela câmera, em UV do mapa, para o minimapa. O centro e o
+## tamanho são levados ao UV da FAIXA recortada (o retângulo acompanha o crop).
 func _update_minimap(player) -> void:
 	var camera: Camera3D = player.camera
 	var size: Vector2 = city_world.PLANE_SIZE
@@ -241,7 +245,9 @@ func _update_minimap(player) -> void:
 	var pitch := absf(deg_to_rad(player.camera_socket.rotation_degrees.x))
 	var ground := Vector2(2.0 * distance * half_v * aspect,
 			2.0 * distance * half_v / maxf(sin(pitch), 0.2))
-	hud.set_minimap_view(center, ground / size)
+	var view := Vector2(ground.x / size.x, ground.y / size.y)
+	view.y /= Minimap.MAP_BAND_HEIGHT
+	hud.set_minimap_view(Minimap.map_uv_to_minimap_uv(center), view)
 
 
 ## Centraliza a câmera na cidade e destaca o marcador.

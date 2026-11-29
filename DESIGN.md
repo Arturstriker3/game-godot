@@ -643,9 +643,11 @@ Minimapa (canto inferior direito, `core/ui/minimap.gd`):
   `TINTA` embaixo; nada à direita do título.
 - Área do mapa com moldura fina `TINTA` (1 px) e margem interna de papel; a
   textura (minimap.png, 512×256) ganha tom sépia via `modulate` quente.
-- Rótulos de coordenada em Special Elite `TINTA_SUAVE` nos cantos: `90°N`
-  (sup. esq.), `90°S` (inf. esq.), `180°` (sup. dir.) — limites reais da
-  projeção equiretangular do minimapa (−90°..90° lat, −180°..180° lon).
+- O minimapa **recorta** a textura-fonte à faixa visível da câmera (78°N..60°S,
+  a mesma de `main_game.gd`) por `AtlasTexture` — o PNG não é editado — e a
+  folha acompanha a proporção da faixa (360°×138°, ~2,6:1), sem esticar a
+  geografia. O retângulo da área vista e o clique/arraste usam o UV da faixa;
+  `main_game.gd` devolve o UV ao mapa inteiro antes de converter em mundo.
 - Retângulo da área vista pela câmera em `CARIMBO` (#a3241a), 2 px.
 - Abas verticais de tipo de mapa (político = bandeira, recursos = picareta)
   coladas ao lado esquerdo da folha, empilhadas a partir do terço superior;
