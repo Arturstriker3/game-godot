@@ -416,7 +416,11 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	// é a soma das cidades da nação (serviços + firmas + claims), cobrado em
 	// ordem determinística de cidade. Sem a flag, o caminho antigo (orçamento
 	// público) continua bit-idêntico.
-	const bool private_owner = ws_.external_rework.national_layer;
+	// R3b: com `freight_owner` ligada, a receita do frete tambem esta no lado
+	// privado da origem; o custo da frota continua no MESMO bolso (nunca
+	// subsidio implicito).
+	const bool private_owner = ws_.external_rework.national_layer
+		|| ws_.external_rework.freight_owner;
 	double private_budget = 0.0;
 	if (private_owner) {
 		for (const int index : cities_found->second) {

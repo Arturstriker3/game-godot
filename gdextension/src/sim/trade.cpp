@@ -948,8 +948,9 @@ void SimCore::trade_food() {
 				charge_households(buyer.city->pop, savings_share);
 			}
 			seller->firm_receive(cost);
-			buyer.city->service_receive(freight);
-			buyer.city->freight_revenue += freight;
+			// R3b: frete ao dono da frota (origem do embarque) com a flag;
+			// OFF, o caminho historico (comprador credita a si mesmo).
+			settle_freight(*buyer.city, *seller, freight);
 			// Tarifa: paga pelo comprador e recebida pelo próprio governo
 			// (dinheiro conservado; receita publicada no status).
 			buyer.city->government_budget += tariff_paid;
@@ -1077,8 +1078,9 @@ void SimCore::trade_food() {
 					const double demurrage_paid = std::min(
 						demurrage, std::max(0.0, buyer.city->government_budget));
 					buyer.city->government_budget -= demurrage_paid;
-					buyer.city->service_receive(demurrage_paid);
-					buyer.city->freight_revenue += demurrage_paid;
+					// R3b: demurrage e frete de porta — vai ao setor privado da
+					// origem com a flag (OFF, ao servico do comprador).
+					settle_freight(*buyer.city, *seller, demurrage_paid);
 					total_freight_cost += demurrage_paid;
 					total_transit += port_delay_days * kHoursPerDay;
 				}
@@ -1531,8 +1533,9 @@ void SimCore::trade_goods() {
 				}
 				buyer_city.government_budget -= gov_share;
 				seller.firm_receive(goods_value);
-				buyer_city.service_receive(freight);
-				buyer_city.freight_revenue += freight;
+				// R3b: frete ao dono da frota (origem do embarque) com a flag;
+				// OFF, o caminho historico (comprador credita a si mesmo).
+				settle_freight(buyer_city, seller, freight);
 				buyer_city.government_budget += tariff_paid;
 				buyer_city.tariff_revenue += tariff_paid;
 
@@ -1634,8 +1637,9 @@ void SimCore::trade_goods() {
 						const double demurrage_paid = std::min(demurrage,
 							std::max(0.0, buyer_city.government_budget));
 						buyer_city.government_budget -= demurrage_paid;
-						buyer_city.service_receive(demurrage_paid);
-						buyer_city.freight_revenue += demurrage_paid;
+						// R3b: demurrage e frete de porta — vai ao setor
+						// privado da origem com a flag (OFF, ao comprador).
+						settle_freight(buyer_city, seller, demurrage_paid);
 						total_freight_cost += demurrage_paid;
 						total_transit += port_delay_days * kHoursPerDay;
 					}
@@ -2025,6 +2029,13 @@ void SimCore::trade_national() {
 					// do vendedor; os bens seguem para o sub-saldo de firmas.
 					seller.firm_receive(goods_value);
 					seller.service_receive(freight);
+					// R3b: a receita ja e da origem (R3a); com `freight_owner`
+					// entra tambem na base de rateio da rampa.
+					if (ws_.external_rework.freight_owner) {
+						ws_.freight_owner_activity[seller.id] += freight;
+						ws_.r3.note_freight_owner(seller.nation, seller.id,
+							buyer_city.nation, freight);
+					}
 					seller.markets[product].stock -= amount;
 					seller.markets[product].desired += amount;
 					seller.markets[product].demand += amount;

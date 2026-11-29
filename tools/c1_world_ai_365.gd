@@ -186,6 +186,19 @@ var _r3_diag := false
 # bit-idêntico ao R3.0.
 var _national_layer_on := false
 var _national_layer_set := false
+# R3b (rework.external.freight_owner): braco A/B do frete ao dono da frota
+# (`--freight-owner=0/1` / OGS_C1_FREIGHT_OWNER). Sem override vale o
+# rework.json (default false). Com a flag ON, TODO frete (nacional, domestico
+# e internacional) vai ao setor privado da regiao de origem e `transport_cash`
+# deixa de receber credito novo. `--transport-return-frac=X` sobrescreve a
+# fracao diaria da rampa do estoque legado (default 0,005, a balancear).
+# `--seed-transport-cash=N` e SO laboratorio: semeia o vaso legado para medir
+# a rampa como se o mundo tivesse vindo de um save da economia anterior.
+var _freight_owner_on := false
+var _freight_owner_set := false
+var _transport_return_frac := 0.0
+var _transport_return_frac_set := false
+var _seed_transport_cash := 0.0
 # R1a (t163): países do recorte da instrumentação por país/mês.
 const R1_FOCUS := ["VCT", "TTO", "JAM", "QAT", "SOM"]
 const R1_FLOW_NAMES := ["other", "wages", "imports_abroad",
@@ -339,6 +352,17 @@ func _init() -> void:
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
 		_national_layer_set = true
+	if OS.get_environment("OGS_C1_FREIGHT_OWNER") != "":
+		_freight_owner_on = \
+			OS.get_environment("OGS_C1_FREIGHT_OWNER") != "0"
+		_freight_owner_set = true
+	if OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC") != "":
+		_transport_return_frac = float(
+			OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC"))
+		_transport_return_frac_set = true
+	if OS.get_environment("OGS_C1_SEED_TRANSPORT_CASH") != "":
+		_seed_transport_cash = float(
+			OS.get_environment("OGS_C1_SEED_TRANSPORT_CASH"))
 	# R2a (rework.banks): mesmas flags por ambiente, para o runner canonico.
 	if OS.get_environment("OGS_C1_BANKS") != "":
 		_banks_on = OS.get_environment("OGS_C1_BANKS") != "0"
@@ -399,6 +423,14 @@ func _init() -> void:
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
+		elif arg.begins_with("--freight-owner="):
+			_freight_owner_on = arg.split("=", true, 1)[1] != "0"
+			_freight_owner_set = true
+		elif arg.begins_with("--transport-return-frac="):
+			_transport_return_frac = float(arg.split("=", true, 1)[1])
+			_transport_return_frac_set = true
+		elif arg.begins_with("--seed-transport-cash="):
+			_seed_transport_cash = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--banks-capital="):
 			_banks_capital_on = arg.split("=", true, 1)[1] != "0"
 			_banks_capital_set = true
@@ -907,10 +939,17 @@ func _make_world() -> Object:
 					seed_block["enabled"] = _banks_seed_on
 					banks_block["seed"] = seed_block
 				rework_params["banks"] = banks_block
-			if _national_layer_set:
+			if _national_layer_set or _freight_owner_set \
+					or _transport_return_frac_set:
 				var external_block: Dictionary = rework_params.get(
 					"external", {})
-				external_block["national_layer"] = _national_layer_on
+				if _national_layer_set:
+					external_block["national_layer"] = _national_layer_on
+				if _freight_owner_set:
+					external_block["freight_owner"] = _freight_owner_on
+				if _transport_return_frac_set:
+					external_block["transport_cash_return_daily_frac"] = \
+						_transport_return_frac
 				rework_params["external"] = external_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
@@ -933,6 +972,10 @@ func _make_world() -> Object:
 			var ext_cfg: Dictionary = rework_params.get("external", {})
 			print("[c1] R3a camada nacional: national_layer=%s"
 				% ["1" if bool(ext_cfg.get("national_layer", false)) else "0"])
+			print("[c1] R3b frete ao dono: freight_owner=%s rampa_diaria=%.5f"
+				% ["1" if bool(ext_cfg.get("freight_owner", false)) else "0",
+				float(ext_cfg.get("transport_cash_return_daily_frac",
+					0.005))])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -959,6 +1002,12 @@ func _make_world() -> Object:
 		buildings = geo.resolve_initial_mines(buildings, cities)
 	sim.initialize_world(cities, ports, buildings)
 	GeoScript.apply_initial_infra(sim)
+	# R3b (laboratorio): semeia o vaso legado de `transport_cash` para medir a
+	# rampa como um save migrado da economia anterior. Default 0 (mundo novo:
+	# o fluxo novo ja nasce no setor privado, sem estoque a devolver).
+	if _seed_transport_cash > 0.0 and sim.has_method("seed_transport_cash"):
+		var seeded: float = sim.seed_transport_cash(_seed_transport_cash)
+		print("[c1] R3b rampa: transport_cash semeado = %.2f" % seeded)
 	# C4 (D-110): bancos com dono do dado (nomes fictícios/genéricos). Depois do
 	# mundo: a moeda de cada nação e o BC da C2a já existem.
 	if sim.has_method("set_bank_definitions"):
@@ -1090,7 +1139,11 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 		return out
 	var probe: Dictionary = sim.get_r3_diag_status()
 	out["enabled"] = bool(probe.get("enabled", false))
-	out["flows"] = probe.get("flows", {})
+	var flows: Dictionary = probe.get("flows", {})
+	out["flows"] = flows
+	out["freight_owner_today"] = float(flows.get("freight_owner", 0.0))
+	out["transport_return_today"] = float(
+		flows.get("transport_cash_return", 0.0))
 	out["foreign_cash"] = float(probe.get("foreign_cash", 0.0))
 	out["transport_cash"] = float(probe.get("transport_cash", 0.0))
 	out["money_total"] = float(probe.get("money_total", 0.0))
@@ -1119,6 +1172,11 @@ func _r3_diag_totals(sim: Object) -> Dictionary:
 		"national_value": probe.get("national_value", {}),
 		"national_qty": probe.get("national_qty", {}),
 		"national_balance": probe.get("national_balance", {}),
+		"freight_owner_city": probe.get("freight_owner_city", {}),
+		"freight_route": probe.get("freight_route", {}),
+		"transport_return_city": probe.get("transport_return_city", {}),
+		"transport_cash_return_daily_frac": float(
+			probe.get("transport_cash_return_daily_frac", 0.0)),
 		"foreign_cash": float(probe.get("foreign_cash", 0.0)),
 		"transport_cash": float(probe.get("transport_cash", 0.0)),
 		"money_total": float(probe.get("money_total", 0.0)),
@@ -1148,6 +1206,11 @@ func _print_r3_diag(report: Dictionary) -> void:
 			% [national_demand, national_matched,
 			national_matched / national_demand,
 			float(totals.get("national_freight", 0.0))])
+	print("[r3b] frete ao dono: creditado=%.2f devolvido=%.2f restante=%.2f frac=%.5f"
+		% [float(totals.get("freight_owner", 0.0)),
+		float(totals.get("transport_cash_return", 0.0)),
+		float(report.get("transport_cash", 0.0)),
+		float(report.get("transport_cash_return_daily_frac", 0.0))])
 
 
 func _r1_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:

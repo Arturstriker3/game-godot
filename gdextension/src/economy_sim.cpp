@@ -226,6 +226,9 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_r3_diag);
 	ClassDB::bind_method(D_METHOD("get_r3_diag_status"),
 	                     &EconomySim::get_r3_diag_status);
+	// R3b (teste/laboratorio): semeia o estoque legado de `transport_cash`.
+	ClassDB::bind_method(D_METHOD("seed_transport_cash", "value"),
+	                     &EconomySim::seed_transport_cash);
 	ClassDB::bind_method(D_METHOD("get_city_status", "city_id"),
 	                     &EconomySim::get_city_status);
 	// A4: consultas sob demanda (status leve + colunas + fichas + ranking).
@@ -2370,6 +2373,16 @@ void EconomySim::set_r3_diag(bool enabled) {
 	sim_core_.set_r3_diag(enabled);
 }
 
+double EconomySim::seed_transport_cash(double value) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	// R3b: hook de medicao (simula o save migrado). Nao e regra de jogo.
+	if (!(value > 0.0)) {
+		return 0.0;
+	}
+	ws_.transport_cash += value;
+	return value;
+}
+
 
 Dictionary EconomySim::get_r3_diag_status() {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -2401,6 +2414,14 @@ Dictionary EconomySim::get_r3_diag_status() {
 	out["national_value"] = to_dict(ws_.r3.national_value);
 	out["national_qty"] = to_dict(ws_.r3.national_qty);
 	out["national_balance"] = to_dict(ws_.r3.national_balance);
+	// R3b: frete pago ao setor privado da ORIGEM, por cidade e por rota, e a
+	// rampa do estoque legado de `transport_cash` (parcelas por cidade). O
+	// estoque restante ja vai em `transport_cash` abaixo.
+	out["freight_owner_city"] = to_dict(ws_.r3.freight_owner_city);
+	out["freight_route"] = to_dict(ws_.r3.freight_route);
+	out["transport_return_city"] = to_dict(ws_.r3.transport_return_city);
+	out["transport_cash_return_daily_frac"] =
+		ws_.transport_cash_return_daily_frac;
 	// Componentes para o BoP: a posicao do fantasma e o vaso `transport_cash`
 	// (que morre no R3b), alem da emissao registrada do dia.
 	out["transport_cash"] = ws_.transport_cash;

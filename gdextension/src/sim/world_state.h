@@ -433,10 +433,19 @@ struct BankSeed {
 struct ExternalRework {
 	bool probe = false;
 	bool national_layer = false;
+	// R3b: frete ao dono da frota. Ligada, TODO frete (domestico e
+	// internacional, camada nacional incluida) e creditado ao setor privado da
+	// regiao de ORIGEM do embarque; `transport_cash` deixa de receber. A chave
+	// do rework.json e `freight_owner` (aceita o alias `freight`).
 	bool freight_owner = false;
 	bool world_trade = false;
 	bool services_grant = false;
 	bool bop = false;
+	// R3b: fracao diaria com que o estoque LEGADO de `transport_cash` volta ao
+	// setor privado (rampa). Default declarado: 0,5%/dia (~84% devolvido em um
+	// ano, ~38% em 90 d), pequeno o bastante para nao ser choque; e um numero
+	// de BALANCE, nao dado observado. 0 = nao devolve (so o fluxo novo muda).
+	double transport_cash_return_daily_frac = 0.005;
 };
 
 // R3.0 - sonda do setor externo. Acumula, por sitio do fantasma e por nacao,
@@ -470,6 +479,13 @@ struct R3Diag {
 	std::map<std::string, double> national_value;
 	std::map<std::string, double> national_qty;
 	std::map<std::string, double> national_balance;
+	// R3b - frete ao dono: valor creditado ao setor privado da origem, por
+	// cidade ("nacao|cidade") e por rota ("nacao_origem>nacao_destino").
+	std::map<std::string, double> freight_owner_city;
+	std::map<std::string, double> freight_route;
+	// R3b - rampa do estoque legado: parcelas devolvidas, por cidade de origem
+	// que recebeu ("nacao|cidade").
+	std::map<std::string, double> transport_return_city;
 
 	static std::string key2(const std::string& a, const std::string& b) {
 		return a + "|" + b;
@@ -492,6 +508,9 @@ struct R3Diag {
 		national_value.clear();
 		national_qty.clear();
 		national_balance.clear();
+		freight_owner_city.clear();
+		freight_route.clear();
+		transport_return_city.clear();
 	}
 	void note(const std::string& flow, const std::string& nation,
 			double value) {
@@ -567,6 +586,30 @@ struct R3Diag {
 			return;
 		}
 		national_balance[key2(nation, product)] = balance;
+	}
+	// R3b: frete liquidado no setor privado da regiao de ORIGEM (o dono da
+	// frota e o vendedor/embarcador). `freight_owner` soma no fluxo do dia e
+	// do run; `freight_owner_city`/`freight_route` guardam o rateio por
+	// cidade de origem e por rota (origem -> destino).
+	void note_freight_owner(const std::string& origin_nation,
+			const std::string& origin_city, const std::string& dest_nation,
+			double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		freight_owner_city[key2(origin_nation, origin_city)] += value;
+		freight_route[origin_nation + ">" + dest_nation] += value;
+		note("freight_owner", origin_nation, value);
+	}
+	// R3b: parcela da rampa do `transport_cash` legado creditada a uma cidade
+	// de origem (transferencia do vaso, sem criar dinheiro).
+	void note_transport_return(const std::string& nation,
+			const std::string& city, double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		transport_return_city[key2(nation, city)] += value;
+		note("transport_cash_return", nation, value);
 	}
 };
 
@@ -871,6 +914,12 @@ struct WorldState {
 	// apenas; nenhum dos dois entra no save.
 	ExternalRework external_rework;
 	R3Diag r3;
+	// R3b - frete ao dono: fracao diaria da rampa do `transport_cash` legado
+	// (vem de rework.external.transport_cash_return_daily_frac) e a atividade
+	// de frete acumulada por cidade de ORIGEM (id), base do rateio da rampa.
+	// Runtime puro: nunca serializado e zerado no load.
+	double transport_cash_return_daily_frac = 0.0;
+	std::map<std::string, double> freight_owner_activity;
 	// Setor de construção: recebe o capital investido em expansão.
 	double construction_cash = 0.0;
 	double produced[kMaxProducts] = {};

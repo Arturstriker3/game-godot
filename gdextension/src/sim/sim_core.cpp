@@ -150,6 +150,99 @@ void SimCore::set_external_rework(const ExternalRework& flags) {
 	if (!flags.probe) {
 		ws_.r3.reset_all();
 	}
+	// R3b: a rampa le a fracao declarada no rework.json. Desligada a flag, a
+	// base de rateio e descartada (nao ha devolucao possivel).
+	ws_.transport_cash_return_daily_frac =
+		std::clamp(flags.transport_cash_return_daily_frac, 0.0, 1.0);
+	if (!flags.freight_owner) {
+		ws_.freight_owner_activity.clear();
+	}
+}
+
+void SimCore::settle_freight(City& buyer, City& seller, double freight) {
+	if (freight <= 0.0) {
+		return;
+	}
+	if (!ws_.external_rework.freight_owner) {
+		// Caminho historico, termo a termo: o comprador credita a si mesmo.
+		buyer.service_receive(freight);
+		buyer.freight_revenue += freight;
+		return;
+	}
+	// R3b: o frete e servico do setor privado da regiao de ORIGEM (o dono da
+	// frota e o embarcador/vendedor, ver trade.cpp). Nunca vai a `firm_sub`:
+	// frete e servico, como no R3a.
+	seller.service_receive(freight);
+	seller.freight_revenue += freight;
+	ws_.freight_owner_activity[seller.id] += freight;
+	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation, freight);
+}
+
+void SimCore::settle_transport_fee(City& origin, double value) {
+	if (value <= 0.0) {
+		return;
+	}
+	if (!ws_.external_rework.freight_owner) {
+		ws_.transport_cash += value;
+		return;
+	}
+	// R3b: taxa de acesso da propria regiao (comida regional, pulmao de
+	// armazenagem) deixa de entrar no vaso global e vai ao setor de servicos
+	// da cidade de origem. O pagador ja debitou; nada e criado.
+	origin.service_receive(value);
+	ws_.freight_owner_activity[origin.id] += value;
+	ws_.r3.note_freight_owner(origin.nation, origin.id, origin.nation, value);
+}
+
+void SimCore::phase_freight_return() {
+	if (!ws_.external_rework.freight_owner) {
+		return;
+	}
+	const double frac = std::clamp(
+		ws_.transport_cash_return_daily_frac, 0.0, 1.0);
+	if (frac <= 0.0 || ws_.transport_cash <= 0.0) {
+		return;
+	}
+	// Base de rateio: atividade de frete acumulada por cidade de ORIGEM. Sem
+	// nenhuma atividade medida nao ha como ratear (o estoque fica parado; o
+	// estado e honesto, nunca um rateio igualitario inventado).
+	double total = 0.0;
+	for (const City& city : ws_.cities) {
+		const auto found = ws_.freight_owner_activity.find(city.id);
+		if (found != ws_.freight_owner_activity.end() && found->second > 0.0) {
+			total += found->second;
+		}
+	}
+	if (total <= 0.0) {
+		return;
+	}
+	const double budget = std::min(
+		ws_.transport_cash, ws_.transport_cash * frac);
+	double remaining = budget;
+	// Ordem deterministica: o vetor de cidades; o mapa so e consultado.
+	for (City& city : ws_.cities) {
+		if (remaining <= 1e-12) {
+			break;
+		}
+		const auto found = ws_.freight_owner_activity.find(city.id);
+		if (found == ws_.freight_owner_activity.end()) {
+			continue;
+		}
+		const double share = found->second / total;
+		if (share <= 0.0) {
+			continue;
+		}
+		const double paid = std::min(remaining, budget * share);
+		if (paid <= 0.0) {
+			continue;
+		}
+		// Transferencia estrita: o vaso perde exatamente o que a cidade
+		// recebe; `money_total` nao muda.
+		ws_.transport_cash -= paid;
+		city.service_receive(paid);
+		ws_.r3.note_transport_return(city.nation, city.id, paid);
+		remaining -= paid;
+	}
 }
 
 void SimCore::apply_regional_cash_after_load(bool saved_flag,

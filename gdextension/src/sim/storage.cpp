@@ -656,7 +656,9 @@ void SimCore::phase_storage() {
 						std::max(0.0, city.government_budget));
 					city.government_budget -= paid;
 				}
-				ws_.transport_cash += paid;
+				// R3b: acesso região→polo ao setor privado da origem (cidade
+				// do polo) com `freight_owner`; OFF, o vaso `transport_cash`.
+				settle_transport_fee(city, paid);
 				site.access_paid_today += paid;
 			}
 		}

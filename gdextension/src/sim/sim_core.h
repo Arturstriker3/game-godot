@@ -95,6 +95,22 @@ public:
 	// O excedente de uma cidade atende primeiro a demanda insatisfeita de outra
 	// cidade da mesma nação, antes da exportação ao fantasma.
 	void phase_national();
+	// 2b-R3b. Frete ao dono da frota: devolve em parcelas determinísticas o
+	// estoque LEGADO de `transport_cash` ao setor privado das regiões de
+	// origem (pro rata à atividade de frete medida). No-op sem a flag
+	// `rework.external.freight_owner`/`freight`; conserva o dinheiro (o valor
+	// sai do vaso e entra no caixa privado, nunca é criado).
+	void phase_freight_return();
+	// R3b - frete ao dono da frota. `settle_freight` credita o frete de um
+	// embarque: OFF mantém o caminho histórico (o comprador credita a si
+	// mesmo); ON credita o setor privado da ORIGEM (serviço, nunca bens) e
+	// registra a atividade da cidade de origem para a rampa.
+	// `settle_transport_fee` faz o mesmo para a taxa de acesso cobrada dentro
+	// da própria região (comida regional e pulmão de armazenagem), que antes
+	// ia ao vaso global `transport_cash`. Nos dois casos o pagador já debitou:
+	// nada é criado.
+	void settle_freight(City& buyer, City& seller, double freight);
+	void settle_transport_fee(City& origin, double value);
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): exportação.
 	void phase_raw();
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.

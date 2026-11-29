@@ -217,6 +217,13 @@ public:
 	void set_r3_diag(bool enabled);
 	/** Fluxos do dia + totais do run + comercio por nacao/produto. So leitura. */
 	Dictionary get_r3_diag_status();
+	/**
+	 * R3b (teste/laboratorio): semeia o estoque LEGADO de `transport_cash`,
+	 * simulando a migracao de um save da economia anterior. Nao e atalho de
+	 * jogo (nao ha botao/tecla/HUD): existe para medir a rampa. Devolve o
+	 * valor efetivamente semeado.
+	 */
+	double seed_transport_cash(double value);
 
 	/** Colunas por nação (179 posições), mesmos valores do `nations[]`. */
 	Dictionary get_nation_columns();

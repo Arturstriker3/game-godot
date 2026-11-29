@@ -50,6 +50,12 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 2. Zera os fluxos do dia.
 	core.phase_reset();
 
+	// 2a-R3b. Frete ao dono da frota: devolve a parcela do dia do estoque
+	// legado de `transport_cash` ao setor privado das regioes de origem, pro
+	// rata a atividade de frete acumulada (rateio do dia anterior). No-op sem
+	// a flag `rework.external.freight_owner`/`freight`.
+	core.phase_freight_return();
+
 	// D-125: eficiência de produção do dia (transição sem produção,
 	// combustível do trator/máquina e maturação). Antes da agricultura: a
 	// safra e a produção do dia já saem com a eficiência atualizada.
