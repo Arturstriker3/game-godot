@@ -934,7 +934,12 @@ void SimCore::trade_services_external() {
 			}
 		}
 		if (offers.empty() || buyers.empty()) {
-			// Sem comprador: toda a oferta e `unserved_services`.
+			// Sem comprador: toda a oferta e `unserved_services` e nada foi
+			// entregue - `exports` publica o ENTREGUE (zero), como no caminho
+			// com comprador.
+			for (std::size_t ci = 0; ci < city_count; ++ci) {
+				ws_.cities[ci].service_markets[sector].exports = 0.0;
+			}
 			if (ws_.r3.enabled) {
 				for (const SvcOffer& offer : offers) {
 					ws_.r3.note_service_unserved(

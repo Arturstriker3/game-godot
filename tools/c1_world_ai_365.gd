@@ -1004,7 +1004,8 @@ func _make_world() -> Object:
 					banks_block["seed"] = seed_block
 				rework_params["banks"] = banks_block
 			if _national_layer_set or _freight_owner_set \
-					or _world_trade_set or _transport_return_frac_set:
+					or _world_trade_set or _transport_return_frac_set \
+					or _services_grant_set or _grant_sunset_set:
 				var external_block: Dictionary = rework_params.get(
 					"external", {})
 				if _national_layer_set:
@@ -1016,6 +1017,11 @@ func _make_world() -> Object:
 				if _transport_return_frac_set:
 					external_block["transport_cash_return_daily_frac"] = \
 						_transport_return_frac
+				# R3d: servicos com comprador real + tetos da renda externa.
+				if _services_grant_set:
+					external_block["services_grant"] = _services_grant_on
+				if _grant_sunset_set:
+					external_block["grant_sunset"] = _grant_sunset_on
 				rework_params["external"] = external_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
@@ -1044,6 +1050,13 @@ func _make_world() -> Object:
 					0.005))])
 			print("[c1] R3c comercio mundial: world_trade=%s"
 				% ["1" if bool(ext_cfg.get("world_trade", false)) else "0"])
+			print(("[c1] R3d servicos/renda externa: services_grant=%s "
+				+ "grant_sunset=%s grant_share_cap=%.4f "
+				+ "position_cap_multiple=%.2f")
+				% ["1" if bool(ext_cfg.get("services_grant", false)) else "0",
+				"1" if bool(ext_cfg.get("grant_sunset", false)) else "0",
+				float(ext_cfg.get("grant_share_cap", 0.0025)),
+				float(ext_cfg.get("position_cap_multiple", 1.0))])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -1359,6 +1372,65 @@ func _print_r3_diag(report: Dictionary) -> void:
 		float(report.get("transport_cash", 0.0)),
 		float(report.get("transport_cash_return_daily_frac", 0.0))])
 	_print_world_price_metrics(report.get("world_price_metrics", {}))
+	_print_r3d_diag(report)
+
+
+## R3d (§2.7 e §2.10): resumo imprimivel dos servicos com comprador REAL, da
+## oferta sem comprador e dos tetos da renda externa de subsistencia. So
+## leitura: os numeros vem do bloco `r3_diag_final` da mesma sonda.
+func _print_r3d_diag(report: Dictionary) -> void:
+	var services_real := 0.0
+	var unserved := {}
+	for key: String in report.get("services_real", {}):
+		services_real += float(report["services_real"][key])
+	for key: String in report.get("unserved_services", {}):
+		unserved[key] = float(report["unserved_services"][key])
+	var unserved_total := 0.0
+	for key: String in unserved:
+		unserved_total += float(unserved[key])
+	var imports_paid := float((report.get("totals", {}) as Dictionary).get(
+		"services_import_paid", 0.0))
+	var top := _top_unserved(unserved)
+	print(("[r3d] servicos reais: recebido=%.2f importado=%.2f "
+		+ "sem_comprador=%.2f (%d nacao|setor, top %d)")
+		% [services_real, imports_paid, unserved_total, unserved.size(),
+		top.size()])
+	if not top.is_empty():
+		print("[r3d] unserved_services: " + ", ".join(top))
+	var grant: Dictionary = report.get("grant", {})
+	if grant.is_empty():
+		return
+	print(("[r3d] renda externa: nominal=%.2f pago_fantasma=%.2f "
+		+ "pago_tesouro=%.2f piso_sem_cobertura=%.2f")
+		% [float(grant.get("nominal", 0.0)), float(grant.get("paid", 0.0)),
+		float(grant.get("treasury", 0.0)),
+		float(grant.get("uncovered", 0.0))])
+	print(("[r3d] tetos: share_of_money=%.5f cap=%.4f "
+		+ "position_over_money=%.4f multiple=%.2f dias_teto=%d "
+		+ "limitado_pelo_piso=%s sunset=%s")
+		% [float(grant.get("share_of_money", 0.0)),
+		float(grant.get("share_cap", 0.0)),
+		float(grant.get("position_over_money", 0.0)),
+		float(grant.get("position_cap_multiple", 0.0)),
+		int(grant.get("cap_days", 0)),
+		"1" if bool(grant.get("bound_by_floor", false)) else "0",
+		"1" if bool(grant.get("sunset", false)) else "0"])
+
+
+## R3d: os 5 maiores `nacao|setor` sem comprador (o JSON tem o mapa completo).
+func _top_unserved(unserved: Dictionary) -> Array:
+	var rows: Array = []
+	for key: String in unserved:
+		rows.append({"key": key, "qty": float(unserved[key])})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if not is_equal_approx(float(a["qty"]), float(b["qty"])):
+			return float(a["qty"]) > float(b["qty"])
+		return String(a["key"]) < String(b["key"]))
+	var out: Array = []
+	for index in mini(5, rows.size()):
+		out.append("%s=%.2f" % [String(rows[index]["key"]),
+			float(rows[index]["qty"])])
+	return out
 
 
 ## R3c (§2.9): resumo imprimivel das metricas de OBSERVACAO do matching e do
