@@ -48,16 +48,16 @@
     "note": "R2 (docs/economy/rework/R2_plano.md 5.1): bloco de bancos. Default do jogo LIGADO desde o merge do R2 (28/11/2026): enabled+capital+deposits+resolution juntos no laboratório viraram o mundo default; enabled=false volta ao comportamento anterior bit a bit (caminho legado, que o fallback compilado e o CLI ainda alcançam, como no ai_brain da D-131 fase C). `resolution` ausente segue `deposits` (o combo ON do laboratório liga o resolvedor novo junto). `auction` é o deságio do leilão de carteira (privado; público compra por último com deságio maior); `charter` é o teto do banco público emergencial em crise: min(max_pct_gdp × PIB anual do modelo, max_treasury_months × receita mensal declarada das regiões). Nenhum numero é dado observado; são defaults declarados."
   },
   "external": {
-    "probe": false,
-    "national_layer": false,
-    "freight_owner": false,
+    "probe": true,
+    "national_layer": true,
+    "freight_owner": true,
     "transport_cash_return_daily_frac": 0.005,
-    "world_trade": false,
-    "services_grant": false,
+    "world_trade": true,
+    "services_grant": true,
     "grant_share_cap": 0.0025,
     "position_cap_multiple": 1.0,
     "grant_sunset": false,
-    "bop": false,
-    "note": "R3 (docs/economy/rework/R3_plano.md): bloco do setor externo. O R3.0 entrega `probe` (sonda de leitura, sha-neutra; ligada por --r3-diag). O R3a implementa `national_layer` (camada nacional: o excedente de uma cidade atende primeiro a demanda insatisfeita de outra cidade da MESMA nacao, antes da exportacao ao fantasma; liquidacao R1/R2 e frete interno ao setor privado da regiao de origem via firm_sub). O R3b implementa `freight_owner` (alias `freight`): TODO frete — domestico, internacional e a camada nacional — vai ao setor privado da regiao de ORIGEM do embarque, e `transport_cash` deixa de receber credito novo. `transport_cash_return_daily_frac` (default declarado 0,005 = 0,5%/dia, a BALANCEAR) e a fracao diaria com que o estoque legado desse vaso volta ao setor privado, rateada pela atividade de frete por cidade de origem; a rampa e transferencia estrita (delta M = 0). O R3d entrega `services_grant` (servico exportado so vira receita com comprador real de outra nacao) e os tetos da renda de subsistencia em serie: `grant_share_cap` (0,0025 x M_exX/dia), `position_cap_multiple` (1,0 x M_exX) e o interruptor `grant_sunset` (false). Os tres valores sao DECLARADOS e iguais aos defaults compilados (`gdextension/src/sim/world_state.h`); mudar qualquer um aqui e decisao de balanceamento do dono. As demais sub-flags (world_trade/bop) seguem RESERVADAS para o R3e. Default do jogo = todas false ate o fechamento do R3f."
+    "bop": true,
+    "note": "R3 (docs/economy/rework/R3_plano.md): bloco do setor externo. O R3.0 entrega `probe` (sonda de leitura, sha-neutra; ligada por --r3-diag e, desde o R3f, tambem por default). O R3a implementa `national_layer` (camada nacional: o excedente de uma cidade atende primeiro a demanda insatisfeita de outra cidade da MESMA nacao, antes da exportacao ao fantasma; liquidacao R1/R2 e frete interno ao setor privado da regiao de origem via firm_sub). O R3b implementa `freight_owner` (alias `freight`): TODO frete — domestico, internacional e a camada nacional — vai ao setor privado da regiao de ORIGEM do embarque, e `transport_cash` deixa de receber credito novo. `transport_cash_return_daily_frac` (default declarado 0,005 = 0,5%/dia, a BALANCEAR) e a fracao diaria com que o estoque legado desse vaso volta ao setor privado, rateada pela atividade de frete por cidade de origem; a rampa e transferencia estrita (delta M = 0). O R3d entrega `services_grant` (servico exportado so vira receita com comprador real de outra nacao) e os tetos da renda de subsistencia em serie: `grant_share_cap` (0,0025 x M_exX/dia), `position_cap_multiple` (1,0 x M_exX) e o interruptor `grant_sunset` (false). Os tres valores sao DECLARADOS e iguais aos defaults compilados (`gdextension/src/sim/world_state.h`); mudar qualquer um aqui e decisao de balanceamento do dono. Default do jogo LIGADO desde o fechamento do R3f (29/11/2026): probe+national_layer+freight_owner+world_trade+services_grant+bop passam a true, como no combo ON medido nos gates; `grant_sunset` PERMANECE false (alavanca politica, nao default). Cada flag explicitamente false volta ao mundo anterior bit a bit (combo tudo-OFF = pins do R2, 362e6135/711c1ff8), caminho legado que o fallback compilado e o CLI ainda alcancam, como no ai_brain da D-131 fase C."
   }
 }

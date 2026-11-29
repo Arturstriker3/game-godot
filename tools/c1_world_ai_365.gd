@@ -181,14 +181,14 @@ var _r1_diag := false
 var _r3_diag := false
 # R3a (rework.external.national_layer): braço A/B da camada nacional
 # (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
-# rework.json (default false). Com a flag ON, o excedente de uma cidade atende
+# rework.json (default true desde o R3f). Com a flag ON, o excedente de uma cidade atende
 # primeiro a demanda insatisfeita de outra cidade da mesma nação; OFF é
 # bit-idêntico ao R3.0.
 var _national_layer_on := false
 var _national_layer_set := false
 # R3b (rework.external.freight_owner): braco A/B do frete ao dono da frota
 # (`--freight-owner=0/1` / OGS_C1_FREIGHT_OWNER). Sem override vale o
-# rework.json (default false). Com a flag ON, TODO frete (nacional, domestico
+# rework.json (default true desde o R3f). Com a flag ON, TODO frete (nacional, domestico
 # e internacional) vai ao setor privado da regiao de origem e `transport_cash`
 # deixa de receber credito novo. `--transport-return-frac=X` sobrescreve a
 # fracao diaria da rampa do estoque legado (default 0,005, a balancear).
@@ -198,19 +198,19 @@ var _freight_owner_on := false
 var _freight_owner_set := false
 # R3c (rework.external.world_trade): braco A/B do matching entre paises e do
 # preco mundial emergente (`--world-trade=0/1` / OGS_C1_WORLD_TRADE=1). Sem
-# override vale o rework.json (default false). OFF e bit-identico ao R3b.
+# override vale o rework.json (default true desde o R3f). OFF e bit-identico ao R3b.
 var _world_trade_on := false
 var _world_trade_set := false
 # R3d (rework.external.services_grant): braco A/B dos servicos com comprador
 # real + tetos da renda de subsistencia (`--services-grant=0/1` /
-# OGS_C1_SERVICES_GRANT). Sem override vale o rework.json (default false).
+# OGS_C1_SERVICES_GRANT). Sem override vale o rework.json (default true desde o R3f).
 # `--grant-sunset=0/1` liga o interruptor da fase politica (default false).
 var _services_grant_on := false
 var _services_grant_set := false
 var _grant_sunset_on := false
 var _grant_sunset_set := false
 # R3e (rework.external.bop): braco A/B do balanco de pagamentos + fx_private
-# (`--bop=0/1` / OGS_C1_BOP). Sem override vale o rework.json (default false).
+# (`--bop=0/1` / OGS_C1_BOP). Sem override vale o rework.json (default true desde o R3f).
 var _bop_on := false
 var _bop_set := false
 # R3c: `--world-min-volume-share=X` (0 desliga) sobrescreve o default do
@@ -996,7 +996,7 @@ func _make_world() -> Object:
 				firms_block["enabled"] = _firms_own_cash_on
 				rework_params["firms_own_cash"] = firms_block
 			# R2a (rework.banks): A/B do capital/depositos. Sem override vale o
-			# rework.json (default do jogo = DESLIGADO).
+			# rework.json (default do jogo = LIGADO desde o merge do R2).
 			if _banks_set or _banks_capital_set or _banks_deposits_set \
 					or _banks_resolution_set or _banks_seed_set:
 				var banks_block: Dictionary = rework_params.get("banks", {})

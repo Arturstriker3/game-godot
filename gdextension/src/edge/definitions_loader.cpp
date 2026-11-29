@@ -781,20 +781,27 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// (alias `freight`) + `transport_cash_return_daily_frac`; R3c =
 	// `world_trade` (matching entre paises + preco mundial MA30).
 	// `services_grant` (R3d) e `bop` (R3e) implementadas.
+	//
+	// R3f (fechamento): o DEFAULT DO JOGO e' o `rework.json` (todas as flags
+	// do R3 ligadas, `grant_sunset` fora: alavanca politica). Os fallbacks
+	// deste loader acompanham o JSON para um definitions sem o bloco/chave -
+	// e' o "loader sem json" do teste de fechamento. O `ExternalRework` de
+	// `sim/world_state.h` continua OFF: esse struct e' o caminho LEGADO de um
+	// mundo sem definitions (o CLI, que nao aplica rework params), mesma
+	// convencao do R1/R2.
 	const Dictionary external_block = values.get("external", Dictionary());
 	ExternalRework external;
-	external.probe = bool(external_block.get("probe", false));
+	external.probe = bool(external_block.get("probe", true));
 	external.national_layer =
 		bool(external_block.get("national_layer",
-			external_block.get("national", false)));
-	// R3b: `freight_owner` (alias `freight`) implementada; as demais seguem
-	// reservadas para as fases seguintes.
+			external_block.get("national", true)));
+	// R3b: `freight_owner` (alias `freight`); o alias continua aceito.
 	external.freight_owner = bool(external_block.get("freight_owner",
-		external_block.get("freight", false)));
-	external.world_trade = bool(external_block.get("world_trade", false));
+		external_block.get("freight", true)));
+	external.world_trade = bool(external_block.get("world_trade", true));
 	external.services_grant =
-		bool(external_block.get("services_grant", false));
-	external.bop = bool(external_block.get("bop", false));
+		bool(external_block.get("services_grant", true));
+	external.bop = bool(external_block.get("bop", true));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
 	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados
