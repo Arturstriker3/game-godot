@@ -1312,11 +1312,19 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 			int(ceiling.get("target_violations_legacy", 0)),
 		"target_violations_floor":
 			int(ceiling.get("target_violations_floor", 0)),
+		"target_violations_floor_le1":
+			int(ceiling.get("target_violations_floor_imbalance_le1", 0)),
+		"target_violations_floor_gt1":
+			int(ceiling.get("target_violations_floor_imbalance_gt1", 0)),
+		"n_floor_le1": int(ceiling.get("n_floor_imbalance_le1", 0)),
+		"n_floor_gt1": int(ceiling.get("n_floor_imbalance_gt1", 0)),
 		"sample_n_in": int(sample.get("n_in", 0)),
 		"sample_n_out_frozen": int(sample.get("n_out_frozen", 0)),
 		"sample_n_out_moving_cost": int(sample.get("n_out_moving_cost", 0)),
 		"sample_n_out_cif_bound": int(sample.get("n_out_cif_bound", 0)),
 		"sample_prev_available": bool(sample.get("prev_available", false)),
+		"sample_moving_excluded": bool(sample.get("moving_excluded", false)),
+		"sample_moving_basis": String(sample.get("moving_basis", "none")),
 		"sample_moved_any": int(sample.get("moved_any", 0)),
 		"sample_moving_ratio_max": float(sample.get("moving_ratio_max", 0.0)),
 		"sample_moving_gt_05pct": int(sample.get("moving_gt_05pct", 0)),

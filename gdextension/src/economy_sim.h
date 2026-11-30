@@ -2223,6 +2223,11 @@ private:
 	bool price_fixed_ready_ = false;
 	std::vector<double> price_prev_var_unit_;
 	int price_prev_day_ = -1;
+	// R4A0-15: baseline do DIA ANTERIOR persistido pela chamada diaria. O
+	// fecho do mesmo dia (2a chamada) compara contra ele, porque
+	// `price_prev_day_` ja' aponta para o proprio dia. So' instrumentacao.
+	std::vector<double> price_prev_day_var_unit_;
+	int price_prev_day_baseline_ = -1;
 
 	// Medição por fase do tick (bench canônico; desligada no jogo). A
 	// infraestrutura vive em sim/profiling.h (OGS_PROFILING, só no build debug).

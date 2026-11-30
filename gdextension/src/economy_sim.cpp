@@ -2529,7 +2529,6 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	// §4.4) e o valor importado + frete do dia (D13). Tudo so' leitura.
 	std::vector<double> sold_by_product(n_products, 0.0);
 	std::vector<double> value_by_product(n_products, 0.0);
-	std::vector<std::vector<double>> city_prices_by_product(n_products);
 	std::vector<std::vector<double>> city_stock_by_product(n_products);
 	std::vector<double> import_value_by_product(n_products, 0.0);
 	std::vector<double> import_freight_by_product(n_products, 0.0);
@@ -2543,7 +2542,6 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			const std::size_t key = static_cast<std::size_t>(p);
 			sold_by_product[key] += sold;
 			value_by_product[key] += sold * market.price;
-			city_prices_by_product[key].push_back(market.price);
 			city_stock_by_product[key].push_back(
 				std::max(0.0, market.stock));
 			total_sold += sold;
@@ -2644,8 +2642,29 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	out["price_index_fixed"] = fixed_den > 0.0 ? fixed_num / fixed_den : 0.0;
 
 	// 3. Custo variavel por par produtor + amostra/exclusoes do N1.
-	const bool have_prev = price_prev_day_ == ws_.day - 1
+	// R4A0-15: a chamada DIARIA do dia D compara contra a chamada do dia D-1
+	// (`price_prev_day_ == D-1`). O FECHO e' uma 2a chamada no MESMO dia D,
+	// quando `price_prev_day_` ja' aponta para D - por isso guardamos o vetor
+	// do dia anterior em `price_prev_day_var_unit_` e usamos ele no fecho.
+	// A exclusao por custo em movimento e' so' amostra de leitura: nao muda
+	// nenhum estado de regra nem o sha do mundo.
+	const bool have_prev_call = price_prev_day_ == ws_.day - 1
 		&& price_prev_var_unit_.size() == n_pairs;
+	const bool have_prev_day = price_prev_day_baseline_ == ws_.day - 1
+		&& price_prev_day_var_unit_.size() == n_pairs;
+	const std::vector<double>* moving_basis = nullptr;
+	String moving_basis_label = String("none");
+	int moving_basis_day = -1;
+	if (have_prev_call) {
+		moving_basis = &price_prev_var_unit_;
+		moving_basis_label = String("prev_day_call");
+		moving_basis_day = price_prev_day_;
+	} else if (have_prev_day) {
+		moving_basis = &price_prev_day_var_unit_;
+		moving_basis_label = String("persisted_prev_day");
+		moving_basis_day = price_prev_day_baseline_;
+	}
+	const bool have_prev = moving_basis != nullptr;
 	std::vector<double> current_var(n_pairs, 0.0);
 	std::vector<std::vector<double>> var_nominal_by_product(n_products);
 	std::vector<std::vector<double>> var_operated_by_product(n_products);
@@ -2662,6 +2681,17 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	int target_floor_violations = 0;
 	int above_110 = 0;
 	int above_110_floor = 0;
+	// R4A0-14: a populacao do gate "Teto (alvo) = 0 violacoes" (§4.3-B) e' a
+	// de imbalance <= 1 (sem falta): ali `excess = 0` e o markup e' exatamente
+	// `kPriceMarkupBase` (0,08). Com imbalance > 1 ha' falta e o markup sobe
+	// por desenho (8%-220%), entao `target/(1,08*var) > 1` NAO e' violacao -
+	// fica fora do gate e e' reportado a parte. Contagens rotuladas.
+	int target_floor_violations_le1 = 0;
+	int target_floor_violations_gt1 = 0;
+	int above_110_floor_le1 = 0;
+	int above_110_floor_gt1 = 0;
+	int n_floor_le1 = 0;
+	int n_floor_gt1 = 0;
 	// Investigacao R4A0-5: `n_out_moving_cost` e' 0 em 10/35 d. Publicar o
 	// maximo |dvar|/var do dia e a contagem acima de 0,5% mostra se a
 	// exclusao e' inatingivel (par estavel de fato) ou bug de condicao.
@@ -2670,6 +2700,14 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	int moved_any = 0;
 	std::vector<double> target_floor_ratios;
 	std::vector<double> ceiling_floor_ratios;
+	// R4A0-13: as series por produto usam a MESMA amostra da matriz de fecho
+	// (par com produtor e NAO congelado). `frozen_by_product` conta os pares
+	// congelados por produto para a serie publicar incluido x excluido.
+	std::vector<std::vector<double>> matrix_prices_by_product(n_products);
+	std::vector<int> producer_cities_by_product(n_products, 0);
+	std::vector<int> frozen_by_product(n_products, 0);
+	std::vector<double> ceiling_floor_ratios_le1;
+	std::vector<double> ceiling_floor_ratios_gt1;
 	std::vector<int> no_cost_floor(n_products, 0);
 	std::vector<int> no_operated(n_products, 0);
 	std::vector<int> multi_pairs(n_products, 0);
@@ -2685,6 +2723,7 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			if (has_producer[at] == 0) {
 				continue;
 			}
+			++producer_cities_by_product[key];
 			const Market& market = city.markets[p];
 			const UnitCostParts legacy = sim_core_.unit_cost_parts(
 				city, p, PriceSource::Market,
@@ -2719,8 +2758,13 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			}
 			if (no_capacity || invalid_cost) {
 				++out_frozen;
+				++frozen_by_product[key];
 				continue;  // N1: congelado sai da amostra E da matriz.
 			}
+			// R4A0-13: amostra da serie de preco = a da matriz (par com
+			// produtor e nao congelado). Coletada sempre, independente de
+			// `include_matrix` (a serie diaria precisa dela).
+			matrix_prices_by_product[key].push_back(market.price);
 
 			const double base = base_of(p);
 			const double imbalance = std::max(0.0, market.effective)
@@ -2771,18 +2815,18 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			double moving_ratio = 0.0;
 			bool moving = false;
 			if (have_prev) {
-				const double previous = price_prev_var_unit_[at];
+				const double previous = (*moving_basis)[at];
 				if (previous > 0.0) {
 					moving_ratio = std::abs(var_operated - previous)
 						/ var_operated;
 					moving = moving_ratio > 0.01;
 				}
 			}
-			// R4A0-5: a exclusao por custo em movimento e' medida contra a
-			// chamada do DIA ANTERIOR. O fecho chama o diagnostico uma 2a vez
-			// no MESMO dia: ali `have_prev` e' falso e o contador le 0 (nao
-			// e' bug de condicao). Medido nas linhas diarias de 10 d: 117 a
-			// 367 pares/dia acima de 1% - a exclusao ativa.
+			// R4A0-15: o fecho (2a chamada no mesmo dia) usa o var_unit do dia
+			// anterior persistido (`persisted_prev_day`), entao a amostra de
+			// regime estavel tambem e' filtrada no fecho. A linha diaria usa
+			// `prev_day_call`. Sem nenhum dos dois a exclusao nao e' aplicada
+			// e o `sample` publica `moving_excluded = false` + motivo.
 			moving_ratio_max = std::max(moving_ratio_max, moving_ratio);
 			if (moving_ratio > 0.0) {
 				++moved_any;
@@ -2801,6 +2845,14 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 				target_floor_ratios.push_back(target_floor_ratio);
 				ceiling_ratios.push_back(ceiling_ratio);
 				ceiling_floor_ratios.push_back(ceiling_floor_ratio);
+				// R4A0-14: populacao do gate = imbalance <= 1 (sem falta).
+				if (imbalance <= 1.0) {
+					++n_floor_le1;
+					ceiling_floor_ratios_le1.push_back(ceiling_floor_ratio);
+				} else {
+					++n_floor_gt1;
+					ceiling_floor_ratios_gt1.push_back(ceiling_floor_ratio);
+				}
 				if (floor_ratio < 1.0) {
 					++below_1;
 				}
@@ -2812,12 +2864,22 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 				}
 				if (ceiling_floor_ratio > 1.0 + 1e-12) {
 					++target_floor_violations;
+					if (imbalance <= 1.0) {
+						++target_floor_violations_le1;
+					} else {
+						++target_floor_violations_gt1;
+					}
 				}
 				if (target_ratio > 1.10) {
 					++above_110;
 				}
 				if (target_floor_ratio > 1.10) {
 					++above_110_floor;
+					if (imbalance <= 1.0) {
+						++above_110_floor_le1;
+					} else {
+						++above_110_floor_gt1;
+					}
 				}
 			}
 			if (include_matrix) {
@@ -2898,9 +2960,12 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	// 4b. Series por produto. ESCOLHA DECLARADA (R4a0/§4.3-C-D): a matriz
 	// cidade x produto x dia inteira e' pesada (849 cidades x 179 produtos x
 	// 365 d), entao a serie publica p10/p50/p90 ENTRE CIDADES por produto/dia.
-	//   * preco: p10/p50/p90 dos precos de FECHO entre as cidades COM PRODUTOR
-	//     do produto (a MESMA amostra da matriz e do gate C); produto sem
-	//     produtor nao entra na serie;
+	//   * preco: p10/p50/p90 dos precos de FECHO entre as cidades da MESMA
+	//     amostra da matriz e do gate C: com produtor E nao congelado (N1:
+	//     `no_operated_capacity`/`no_cost_floor` fora). R4A0-13: a serie
+	//     publica `n_in` (incluidos), `n_out_frozen` (congelados) e `n_full`
+	//     (cidades com produtor) por produto, entao incluido x excluido e'
+	//     auditavel. Produto sem produtor em cidade nenhuma nao entra;
 	//   * estoque: p10/p50/p90 + `n_zero` (cidades com stock <= 0) apenas dos
 	//     INSUMOS ESSENCIAIS (receita em uso) - gate D. A agregacao preserva a
 	//     tendencia por produto e identifica produto sem estoque, mas NAO
@@ -2911,16 +2976,15 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	for (int p = 0; p < products; ++p) {
 		const std::size_t key = static_cast<std::size_t>(p);
 		const String name = product_name(p);
-		std::vector<double> prices;
-		for (std::size_t ci = 0; ci < n_cities; ++ci) {
-			if (has_producer[pair_index(ci, p)] != 0) {
-				prices.push_back(city_prices_by_product[key][ci]);
-			}
-		}
-		if (!prices.empty()) {
+		if (producer_cities_by_product[key] > 0) {
+			std::vector<double> prices = matrix_prices_by_product[key];
 			std::sort(prices.begin(), prices.end());
 			Dictionary row;
 			row["n"] = static_cast<int>(prices.size());
+			row["n_in"] = static_cast<int>(prices.size());
+			row["n_out_frozen"] = frozen_by_product[key];
+			row["n_full"] = producer_cities_by_product[key];
+			row["sample"] = String("matrix");
 			row["p10"] = diag_percentile_sorted(prices, 0.10);
 			row["p50"] = diag_percentile_sorted(prices, 0.50);
 			row["p90"] = diag_percentile_sorted(prices, 0.90);
@@ -2954,8 +3018,12 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	out["essential_inputs"] = essential_out;
 	out["series_aggregation"] =
 		String("per_product_across_cities: price_series = p10/p50/p90 of "
-			"closing prices across cities WITH a producer of the product "
-			"(same sample as the matrix/gate C); stock_series = "
+			"closing prices over the SAME sample as the matrix/gate C: "
+			"cities with a producer AND not frozen (N1 excludes "
+			"no_operated_capacity/no_cost_floor pairs); each product publishes "
+			"n_in (included), n_out_frozen (excluded) and n_full (cities with "
+			"producer), so included vs excluded is auditable. Products with no "
+			"producer anywhere are absent. stock_series = "
 			"p10/p50/p90 + n_zero across all cities for essential inputs "
 			"only (recipe inputs in use). Aggregation preserves the "
 			"product/day trend but not the city x product pair; gate D must "
@@ -3061,6 +3129,29 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	ceiling["target_violations"] = target_violations;
 	ceiling["target_violations_legacy"] = target_violations;
 	ceiling["target_violations_floor"] = target_floor_violations;
+	// R4A0-14: populacao do gate. §4.3-B mede "Teto (alvo) = 0 violacoes" em
+	// imbalance <= 1 (sem falta), onde o markup e' exatamente 0,08 por
+	// construcao. Com imbalance > 1 ha' falta e o markup sobe por desenho
+	// (ate kPriceMarkupMax), entao uma "violacao" ali NAO reprova o gate;
+	// fica reportada a parte. Contagens e distribuicoes rotuladas.
+	ceiling["floor_gate_population"] =
+		String("imbalance_le1 (no shortage; markup = 0.08 exato)");
+	ceiling["n_floor_imbalance_le1"] = n_floor_le1;
+	ceiling["n_floor_imbalance_gt1"] = n_floor_gt1;
+	ceiling["target_violations_floor_imbalance_le1"] =
+		target_floor_violations_le1;
+	ceiling["target_violations_floor_imbalance_gt1"] =
+		target_floor_violations_gt1;
+	ceiling["above_110_floor_imbalance_le1"] = above_110_floor_le1;
+	ceiling["above_110_floor_imbalance_gt1"] = above_110_floor_gt1;
+	ceiling["p50_target_over_var_floor_imbalance_le1"] =
+		diag_percentile(ceiling_floor_ratios_le1, 0.50);
+	ceiling["p90_target_over_var_floor_imbalance_le1"] =
+		diag_percentile(ceiling_floor_ratios_le1, 0.90);
+	ceiling["p50_target_over_var_floor_imbalance_gt1"] =
+		diag_percentile(ceiling_floor_ratios_gt1, 0.50);
+	ceiling["p90_target_over_var_floor_imbalance_gt1"] =
+		diag_percentile(ceiling_floor_ratios_gt1, 0.90);
 	ceiling["p50_target_over_var"] = diag_percentile(ceiling_ratios, 0.50);
 	ceiling["p90_target_over_var"] = diag_percentile(ceiling_ratios, 0.90);
 	ceiling["p50_target_over_var_legacy"] = ceiling["p50_target_over_var"];
@@ -3079,10 +3170,19 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	// inatingivel. `moving_ratio_max` e' o maior |dvar|/var do dia.
 	sample["prev_available"] = have_prev;
 	sample["moving_measured"] = have_prev;
+	// R4A0-15: a exclusao por custo em movimento e' aplicada quando existe
+	// baseline do dia anterior - na linha diaria (`prev_day_call`) ou no
+	// fecho do mesmo dia (`persisted_prev_day`). Só leitura: nenhum estado de
+	// regra muda. `moving_excluded = false` so' quando nenhum dos dois existe.
+	sample["moving_excluded"] = have_prev;
+	sample["moving_basis"] = moving_basis_label;
+	sample["moving_basis_day"] = moving_basis_day;
 	sample["moving_note"] = have_prev
-		? String("medido contra a chamada do dia anterior")
-		: String("sem dia anterior nesta chamada (fecho/releitura do mesmo "
-			"dia): n_out_moving_cost nao medido; use a serie diaria");
+		? String("exclusao aplicada contra o var_unit do dia anterior (")
+			+ moving_basis_label + String(")")
+		: String("sem var_unit do dia anterior (primeira leitura ou "
+			"reinicio): exclusao por custo em movimento NAO aplicada; "
+			"use a serie diaria para a media de 30 d");
 	sample["moved_any"] = moved_any;
 	sample["moving_ratio_max"] = moving_ratio_max;
 	sample["moving_gt_05pct"] = moving_gt_05pct;
@@ -3177,6 +3277,13 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 
 	// Guarda o var_unit operado do dia para a exclusao de custo em movimento
 	// na proxima chamada (estado de instrumentacao, nunca de regra).
+	// R4A0-15: se esta chamada teve o dia anterior disponivel, preserva esse
+	// vetor como baseline para o FECHO do mesmo dia (2a chamada), que de
+	// outro modo nao teria com o que comparar.
+	if (have_prev_call) {
+		price_prev_day_var_unit_ = price_prev_var_unit_;
+		price_prev_day_baseline_ = price_prev_day_;
+	}
 	price_prev_var_unit_ = current_var;
 	price_prev_day_ = ws_.day;
 	return out;
