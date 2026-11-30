@@ -13,7 +13,9 @@
 //
 // Nenhuma regra muda no R4a0: as funcoes sao puras/read-only e as flag de
 // `rework.prices` so' sao publicadas. `set_prices_rework` apenas guarda as
-// flags em `ws_.prices_rework` (defaults OFF compilados).
+// flags em `ws_.prices_rework` (defaults OFF compilados). No R4a (flag ON)
+// `floor_price_target` e' a UNICA regra que muda: o piso passa a ser o custo
+// variavel operado (§2.1), consumido por `prices.cpp` e `production.cpp`.
 
 #include <cmath>
 
@@ -41,9 +43,9 @@ inline bool has_cost_floor(double var_unit) {
 
 // R4a (§2.1): alvo da regra de preco com PISO = CUSTO VARIAVEL. O `target`
 // ja' inclui o markup e o teto de concorrencia importada (referencia de
-// origem sem frete, D13). No ramo CONGELADO (D12) o alvo e' o preco anterior
-// (`market.price`), SEM markup; o teto CIF continua valendo e derruba o
-// congelado ate a referencia de origem.
+// origem sem frete, D11/D13). No ramo CONGELADO (D12) o alvo e' o preco
+// anterior (`market.price`), SEM markup; o teto da referencia de origem
+// continua valendo e derruba o congelado ate ela.
 struct PriceFloorTarget {
 	double var_unit = 0.0;
 	double operated_capacity = 0.0;

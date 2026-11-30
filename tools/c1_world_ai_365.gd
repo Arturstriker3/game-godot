@@ -1343,10 +1343,16 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"sample_n_in": int(sample.get("n_in", 0)),
 		"sample_n_out_frozen": int(sample.get("n_out_frozen", 0)),
 		"sample_n_out_moving_cost": int(sample.get("n_out_moving_cost", 0)),
-		"sample_n_out_cif_bound": int(sample.get("n_out_cif_bound", 0)),
+		"sample_n_out_origin_bound": int(sample.get("n_out_origin_bound", 0)),
 		"sample_prev_available": bool(sample.get("prev_available", false)),
 		"sample_moving_excluded": bool(sample.get("moving_excluded", false)),
 		"sample_moving_basis": String(sample.get("moving_basis", "none")),
+		"sample_moving_window_days": int(sample.get("moving_window_days", 0)),
+		"sample_moving_window_target":
+			int(sample.get("moving_window_target", 0)),
+		"sample_moving_threshold": float(sample.get("moving_threshold", 0.0)),
+		"sample_moving_measured_pairs":
+			int(sample.get("moving_measured_pairs", 0)),
 		"sample_moved_any": int(sample.get("moved_any", 0)),
 		"sample_moving_ratio_max": float(sample.get("moving_ratio_max", 0.0)),
 		"sample_moving_gt_05pct": int(sample.get("moving_gt_05pct", 0)),

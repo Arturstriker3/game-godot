@@ -186,6 +186,15 @@ inline double read_sim_population(const Dictionary& data, double population) {
 	return value > 0.0 ? value : population;
 }
 
+// R4a (§4.3-B): amostra de regime ESTAVEL da leitura do gate de preco. O
+// plano restringe a amostra a `|dvar_unit|/var_unit <= 1%/dia` na MEDIA dos 30
+// dias, nao ao salto de 1 dia (o criterio do R4a0). Guardamos ate' 31 dias
+// (30 transicoes + o dia corrente) de var_unit operado por par cidade x
+// produto. So' leitura: nada aqui e' lido pela regra de preco.
+constexpr int kPriceMovingWindowDays = 30;
+constexpr int kPriceMovingHistoryMax = kPriceMovingWindowDays + 1;
+constexpr double kPriceMovingThreshold = 0.01;
+
 } // namespace
 
 EconomySim::EconomySim() {
@@ -2642,29 +2651,16 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	out["price_index_fixed"] = fixed_den > 0.0 ? fixed_num / fixed_den : 0.0;
 
 	// 3. Custo variavel por par produtor + amostra/exclusoes do N1.
-	// R4A0-15: a chamada DIARIA do dia D compara contra a chamada do dia D-1
-	// (`price_prev_day_ == D-1`). O FECHO e' uma 2a chamada no MESMO dia D,
-	// quando `price_prev_day_` ja' aponta para D - por isso guardamos o vetor
-	// do dia anterior em `price_prev_day_var_unit_` e usamos ele no fecho.
-	// A exclusao por custo em movimento e' so' amostra de leitura: nao muda
-	// nenhum estado de regra nem o sha do mundo.
-	const bool have_prev_call = price_prev_day_ == ws_.day - 1
-		&& price_prev_var_unit_.size() == n_pairs;
-	const bool have_prev_day = price_prev_day_baseline_ == ws_.day - 1
-		&& price_prev_day_var_unit_.size() == n_pairs;
-	const std::vector<double>* moving_basis = nullptr;
+	// R4a (§4.3-B): o "custo em movimento" da amostra e' a MEDIA de
+	// |dvar_unit|/var_unit na janela de 30 dias, nao o salto de 1 dia do
+	// R4A0-15. O historico e' diario; a 2a chamada no MESMO dia (fecho) apenas
+	// atualiza a leitura do dia corrente, sem criar transicao. A exclusao e'
+	// so' amostra de leitura: nao muda estado de regra nem o sha do mundo.
+	const bool window_have_prev_day =
+		!price_var_unit_day_ids_.empty()
+		&& price_var_unit_day_ids_.back() == ws_.day - 1;
 	String moving_basis_label = String("none");
 	int moving_basis_day = -1;
-	if (have_prev_call) {
-		moving_basis = &price_prev_var_unit_;
-		moving_basis_label = String("prev_day_call");
-		moving_basis_day = price_prev_day_;
-	} else if (have_prev_day) {
-		moving_basis = &price_prev_day_var_unit_;
-		moving_basis_label = String("persisted_prev_day");
-		moving_basis_day = price_prev_day_baseline_;
-	}
-	const bool have_prev = moving_basis != nullptr;
 	std::vector<double> current_var(n_pairs, 0.0);
 	std::vector<std::vector<double>> var_nominal_by_product(n_products);
 	std::vector<std::vector<double>> var_operated_by_product(n_products);
@@ -2674,7 +2670,9 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	int sample_in = 0;
 	int out_frozen = 0;
 	int out_moving = 0;
-	int out_cif_bound = 0;
+	int out_origin_bound = 0;
+	int window_days_max = 0;
+	int window_measured_pairs = 0;
 	int below_1 = 0;
 	int below_090 = 0;
 	int target_violations = 0;
@@ -2692,9 +2690,9 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	int above_110_floor_gt1 = 0;
 	int n_floor_le1 = 0;
 	int n_floor_gt1 = 0;
-	// Investigacao R4A0-5: `n_out_moving_cost` e' 0 em 10/35 d. Publicar o
-	// maximo |dvar|/var do dia e a contagem acima de 0,5% mostra se a
-	// exclusao e' inatingivel (par estavel de fato) ou bug de condicao.
+	// R4A0-5/R4a: `moving_ratio_max`/`moved_any`/`moving_gt_05pct` passam a
+	// descrever a MEDIA da janela de 30 d (mesmo criterio do gate), para a
+	// leitura mostrar por que um par saiu da amostra.
 	double moving_ratio_max = 0.0;
 	int moving_gt_05pct = 0;
 	int moved_any = 0;
@@ -2782,20 +2780,23 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			markup = std::clamp(markup, 0.0, kPriceMarkupMax);
 			const double cost_floor = std::max(unit_cost, base);
 			const double target_uncapped = cost_floor * (1.0 + markup);
-			const double cif = city.import_price[p];
+			// D11: `import_price` e' a REFERENCIA DE ORIGEM (ancora + tarifa,
+			// SEM frete) — nao e' o custo entregue/CIF.
+			const double origin_reference = city.import_price[p];
 			const double imported = city.imported[p];
-			const bool cif_binding = cif > 0.0 && imported > 0.0
-				&& cif < target_uncapped;
-			const double target = cif_binding
-				? std::max(cif, unit_cost) : target_uncapped;
+			const bool origin_binding = origin_reference > 0.0 && imported > 0.0
+				&& origin_reference < target_uncapped;
+			const double target = origin_binding
+				? std::max(origin_reference, unit_cost) : target_uncapped;
 			// §2.1 - alvo com piso = custo VARIAVEL OPERADO. SO' PUBLICADO:
 			// nenhuma regra do R4a0 le este valor (a regra de hoje continua
 			// sendo `target` acima). Pares congelados ja' sairam no N1, entao
 			// o ramo `target_floor = market.price` da §2.1 nao aparece na
 			// matriz por desenho.
 			double target_floor = var_operated * (1.0 + markup);
-			if (cif > 0.0 && imported > 0.0 && cif < target_floor) {
-				target_floor = std::max(cif, var_operated);
+			if (origin_reference > 0.0 && imported > 0.0
+					&& origin_reference < target_floor) {
+				target_floor = std::max(origin_reference, var_operated);
 			}
 			double ratio_open = 0.0;
 			if (ci < open.size()
@@ -2812,21 +2813,51 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			const double ceiling_ratio = target / (1.08 * var_operated);
 			const double ceiling_floor_ratio =
 				target_floor / (1.08 * var_operated);
+			// R4a (§4.3-B): custo em movimento = MEDIA de |dvar_unit|/var_unit
+			// na janela de 30 dias. Cada transicao so' conta entre dias
+			// CONSECUTIVOS (lacuna por reinicio nao vira salto) e o var_unit do
+			// dia corrente fecha a serie. Sem dia anterior a exclusao nao e'
+			// aplicada e o `sample` publica `moving_excluded = false` + motivo.
 			double moving_ratio = 0.0;
-			bool moving = false;
-			if (have_prev) {
-				const double previous = (*moving_basis)[at];
-				if (previous > 0.0) {
-					moving_ratio = std::abs(var_operated - previous)
-						/ var_operated;
-					moving = moving_ratio > 0.01;
+			int moving_days = 0;
+			{
+				double sum = 0.0;
+				double prev_value = 0.0;
+				int prev_day = -1;
+				const std::size_t n_hist = price_var_unit_days_.size();
+				for (std::size_t hi = 0; hi < n_hist; ++hi) {
+					if (at >= price_var_unit_days_[hi].size()) {
+						continue;
+					}
+					const double value = price_var_unit_days_[hi][at];
+					const int day_id = price_var_unit_day_ids_[hi];
+					if (prev_day >= 0 && day_id == prev_day + 1
+							&& prev_value > 0.0 && value > 0.0) {
+						sum += std::abs(value - prev_value) / value;
+						++moving_days;
+					}
+					prev_value = value;
+					prev_day = day_id;
+				}
+				if (window_have_prev_day
+						&& at < price_var_unit_days_.back().size()
+						&& var_operated > 0.0) {
+					const double last = price_var_unit_days_.back()[at];
+					if (last > 0.0) {
+						sum += std::abs(var_operated - last) / var_operated;
+						++moving_days;
+					}
+				}
+				if (moving_days > 0) {
+					moving_ratio = sum / static_cast<double>(moving_days);
 				}
 			}
-			// R4A0-15: o fecho (2a chamada no mesmo dia) usa o var_unit do dia
-			// anterior persistido (`persisted_prev_day`), entao a amostra de
-			// regime estavel tambem e' filtrada no fecho. A linha diaria usa
-			// `prev_day_call`. Sem nenhum dos dois a exclusao nao e' aplicada
-			// e o `sample` publica `moving_excluded = false` + motivo.
+			const bool moving = moving_days > 0
+				&& moving_ratio > kPriceMovingThreshold;
+			window_days_max = std::max(window_days_max, moving_days);
+			if (moving_days > 0) {
+				++window_measured_pairs;
+			}
 			moving_ratio_max = std::max(moving_ratio_max, moving_ratio);
 			if (moving_ratio > 0.0) {
 				++moved_any;
@@ -2836,8 +2867,8 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			}
 			if (moving) {
 				++out_moving;
-			} else if (cif_binding) {
-				++out_cif_bound;
+			} else if (origin_binding) {
+				++out_origin_bound;
 			} else {
 				++sample_in;
 				floor_values.push_back(floor_ratio);
@@ -2898,7 +2929,7 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 				row["imbalance"] = imbalance;
 				row["operated_ratio"] = capacity_sum[at] > 0.0
 					? operating_sum[at] / capacity_sum[at] : 0.0;
-				row["import_price"] = cif;
+				row["import_price"] = origin_reference;
 				row["imported"] = imported;
 				row["ratio_open"] = ratio_open;
 				matrix_rows.append(row);
@@ -3165,24 +3196,33 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	sample["n_in"] = sample_in;
 	sample["n_out_frozen"] = out_frozen;
 	sample["n_out_moving_cost"] = out_moving;
-	sample["n_out_cif_bound"] = out_cif_bound;
-	// R4A0-5: evidencia de que a exclusao por movimento e' (ou nao)
-	// inatingivel. `moving_ratio_max` e' o maior |dvar|/var do dia.
-	sample["prev_available"] = have_prev;
-	sample["moving_measured"] = have_prev;
-	// R4A0-15: a exclusao por custo em movimento e' aplicada quando existe
-	// baseline do dia anterior - na linha diaria (`prev_day_call`) ou no
-	// fecho do mesmo dia (`persisted_prev_day`). Só leitura: nenhum estado de
-	// regra muda. `moving_excluded = false` so' quando nenhum dos dois existe.
-	sample["moving_excluded"] = have_prev;
+	// D11: a referencia de origem (sem frete) e' que vincula o teto; nao e' CIF.
+	sample["n_out_origin_bound"] = out_origin_bound;
+	// R4a (§4.3-B): o filtro de custo em movimento e' a MEDIA de
+	// |dvar_unit|/var_unit na janela de 30 dias (> 1%/dia exclui). O R4a0
+	// media o salto de 1 dia; os campos abaixo descrevem a janela. O rotulo
+	// `window_30d` vale sempre que houve ao menos UMA transicao (inclusive no
+	// fecho, cujo ultimo dia registrado ja' e' o proprio dia).
+	const bool window_measured = window_measured_pairs > 0;
+	if (window_measured) {
+		moving_basis_label = String("window_30d");
+		moving_basis_day = price_var_unit_day_ids_.empty()
+			? -1 : price_var_unit_day_ids_.back();
+	}
+	sample["prev_available"] = window_measured;
+	sample["moving_measured"] = window_measured;
+	sample["moving_window_days"] = window_days_max;
+	sample["moving_window_target"] = kPriceMovingWindowDays;
+	sample["moving_threshold"] = kPriceMovingThreshold;
+	sample["moving_measured_pairs"] = window_measured_pairs;
+	sample["moving_excluded"] = window_measured;
 	sample["moving_basis"] = moving_basis_label;
 	sample["moving_basis_day"] = moving_basis_day;
-	sample["moving_note"] = have_prev
-		? String("exclusao aplicada contra o var_unit do dia anterior (")
-			+ moving_basis_label + String(")")
+	sample["moving_note"] = window_measured
+		? String("exclusao pela MEDIA de |dvar_unit|/var_unit dos ultimos ")
+			+ String::num_int64(window_days_max) + String(" dias (limiar 1%/dia)")
 		: String("sem var_unit do dia anterior (primeira leitura ou "
-			"reinicio): exclusao por custo em movimento NAO aplicada; "
-			"use a serie diaria para a media de 30 d");
+			"reinicio): exclusao por custo em movimento NAO aplicada");
 	sample["moved_any"] = moved_any;
 	sample["moving_ratio_max"] = moving_ratio_max;
 	sample["moving_gt_05pct"] = moving_gt_05pct;
@@ -3275,17 +3315,22 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 		out["city_matrix"] = matrix_rows;
 	}
 
-	// Guarda o var_unit operado do dia para a exclusao de custo em movimento
-	// na proxima chamada (estado de instrumentacao, nunca de regra).
-	// R4A0-15: se esta chamada teve o dia anterior disponivel, preserva esse
-	// vetor como baseline para o FECHO do mesmo dia (2a chamada), que de
-	// outro modo nao teria com o que comparar.
-	if (have_prev_call) {
-		price_prev_day_var_unit_ = price_prev_var_unit_;
-		price_prev_day_baseline_ = price_prev_day_;
+	// Guarda o var_unit operado do dia para o filtro de custo em movimento da
+	// janela de 30 d (estado de instrumentacao, nunca de regra). A 2a chamada
+	// no MESMO dia (fecho) ATUALIZA a leitura do dia; so' uma chamada em dia
+	// novo cria transicao. O anel guarda no maximo 31 dias.
+	if (price_var_unit_day_ids_.empty()
+			|| price_var_unit_day_ids_.back() != ws_.day) {
+		price_var_unit_days_.push_back(current_var);
+		price_var_unit_day_ids_.push_back(ws_.day);
+	} else {
+		price_var_unit_days_.back() = current_var;
 	}
-	price_prev_var_unit_ = current_var;
-	price_prev_day_ = ws_.day;
+	while (static_cast<int>(price_var_unit_days_.size())
+			> kPriceMovingHistoryMax) {
+		price_var_unit_days_.erase(price_var_unit_days_.begin());
+		price_var_unit_day_ids_.erase(price_var_unit_day_ids_.begin());
+	}
 	return out;
 }
 

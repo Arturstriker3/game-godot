@@ -2217,17 +2217,17 @@ private:
 	}
 
 	// R4a0: estado de INSTRUMENTACAO do diagnóstico de preços (pesos da cesta
-	// fixa do dia 30 e var_unit do dia anterior). Nunca serializado e nunca
-	// lido por regra: só `get_price_diagnostics` escreve/lê.
+	// fixa do dia 30). Nunca serializado e nunca lido por regra: só
+	// `get_price_diagnostics` escreve/lê.
 	std::vector<double> price_fixed_weights_;
 	bool price_fixed_ready_ = false;
-	std::vector<double> price_prev_var_unit_;
-	int price_prev_day_ = -1;
-	// R4A0-15: baseline do DIA ANTERIOR persistido pela chamada diaria. O
-	// fecho do mesmo dia (2a chamada) compara contra ele, porque
-	// `price_prev_day_` ja' aponta para o proprio dia. So' instrumentacao.
-	std::vector<double> price_prev_day_var_unit_;
-	int price_prev_day_baseline_ = -1;
+	// R4a (§4.3-B): historico DIARIO do var_unit operado por par cidade x
+	// produto para o filtro de custo em movimento. O R4a0 media o salto de 1
+	// dia; o plano pede a MEDIA de |dvar_unit|/var_unit na janela de 30 dias.
+	// Um vetor por dia (no maximo 31 dias: 30 transicoes + o dia corrente).
+	// So' instrumentacao: nunca serializado e nunca lido pela regra de preco.
+	std::vector<std::vector<double>> price_var_unit_days_;
+	std::vector<int> price_var_unit_day_ids_;
 
 	// Medição por fase do tick (bench canônico; desligada no jogo). A
 	// infraestrutura vive em sim/profiling.h (OGS_PROFILING, só no build debug).

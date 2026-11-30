@@ -98,12 +98,16 @@ void SimCore::phase_prices() {
 					//
 					// A cotação só vale se o comércio do DIA a renovou
 					// (`imported` > 0). Sem cotação de hoje não se inventa preço:
-					// o último CIF conhecido não é cotação vigente.
-					const double cif = city.import_price[product];
-					if (cif <= 0.0 || !(city.imported[product] > 0.0)) {
+					// o último valor conhecido não é cotação vigente.
+					// D11: `import_price` é a REFERÊNCIA DE ORIGEM (âncora +
+					// tarifa, sem frete) — não é o custo entregue/CIF.
+					const double origin_reference = city.import_price[product];
+					if (origin_reference <= 0.0
+							|| !(city.imported[product] > 0.0)) {
 						continue;
 					}
-					const double target = price_guard(cif, market.price);
+					const double target = price_guard(origin_reference,
+						market.price);
 					double next_import = market.price
 						+ (target - market.price) * kPriceSmoothing;
 					next_import = price_guard(next_import, market.price);
@@ -169,17 +173,20 @@ void SimCore::phase_prices() {
 					const double cost_floor = std::max(unit_cost, base);
 					target = cost_floor * (1.0 + markup);
 					// C2c-P1 (D-109): a concorrência importada é o TETO do alvo na
-					// cidade com produtor também — regra de economia aberta. Se o CIF
-					// do dia é mais barato que custo+markup, o preço converge para o
-					// CIF; o piso passa a ser o CUSTO VARIÁVEL (`unit_cost`), não o
+					// cidade com produtor também — regra de economia aberta. Se a
+					// referência de origem do dia (sem frete, D11/D13) é mais barata
+					// que custo+markup, o preço converge para ela; o piso passa a ser
+					// o CUSTO VARIÁVEL (`unit_cost`), não o
 					// base do catálogo: a âncora leve do dia 0 não pode impedir que
 					// importação mais barata apareça no preço interno. Importação mais
 					// cara NÃO empurra o preço para cima: nesse caso quem forma o preço
 					// é o produtor local (o repasse de alta chega pelo custo do insumo
 					// importado). Sem cotação do dia, a regra de custo+markup vale.
-					const double cif = city.import_price[product];
-					if (cif > 0.0 && city.imported[product] > 0.0 && cif < target) {
-						target = std::max(cif, unit_cost);
+					const double origin_reference = city.import_price[product];
+					if (origin_reference > 0.0
+							&& city.imported[product] > 0.0
+							&& origin_reference < target) {
+						target = std::max(origin_reference, unit_cost);
 					}
 				}
 

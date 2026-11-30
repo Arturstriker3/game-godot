@@ -381,12 +381,15 @@ PriceFloorTarget SimCore::floor_price_target(const City& city, int product,
 	// D12: congelado mantem o preco ANTERIOR, sem ×(1+markup).
 	out.target = out.frozen ? market.price
 		: out.var_unit * (1.0 + markup);
-	// D13: teto da concorrencia importada = referencia de ORIGEM (sem frete).
-	// No congelado derruba ate a referencia; no normal nunca abaixo do
-	// custo variavel (o piso continua sendo o custo).
-	const double cif = city.import_price[product];
-	if (cif > 0.0 && city.imported[product] > 0.0 && cif < out.target) {
-		out.target = out.frozen ? cif : std::max(cif, out.var_unit);
+	// D13/D11: teto da concorrencia importada = REFERENCIA DE ORIGEM (ancora +
+	// tarifa, SEM frete); nao e' o custo entregue/CIF. No congelado derruba ate
+	// a referencia; no normal nunca abaixo do custo variavel (o piso continua
+	// sendo o custo).
+	const double origin_reference = city.import_price[product];
+	if (origin_reference > 0.0 && city.imported[product] > 0.0
+			&& origin_reference < out.target) {
+		out.target = out.frozen ? origin_reference
+			: std::max(origin_reference, out.var_unit);
 	}
 	return out;
 }
