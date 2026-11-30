@@ -831,6 +831,9 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	PricesRework prices;
 	prices.floor_cost = bool(prices_block.get("floor_cost", false));
 	prices.arbitrage = bool(prices_block.get("arbitrage", false));
+	// R4b-2: sub-parametro da perna de venda (default true; o OFF/controle da
+	// sub-fase e' `arb_sell=false`, que reproduz o ON do R4b-1 bit a bit).
+	prices.arb_sell = bool(prices_block.get("arb_sell", true));
 	prices.arb_food = bool(prices_block.get("arb_food", false));
 	prices.arb_min_spread = std::clamp(double(
 		prices_block.get("arb_min_spread", 0.05)), 0.0, 1.0);
@@ -958,6 +961,7 @@ Dictionary EconomySim::get_rework_params() const {
 	Dictionary prices;
 	prices["floor_cost"] = ws_.prices_rework.floor_cost;
 	prices["arbitrage"] = ws_.prices_rework.arbitrage;
+	prices["arb_sell"] = ws_.prices_rework.arb_sell;
 	prices["arb_food"] = ws_.prices_rework.arb_food;
 	prices["arb_min_spread"] = ws_.prices_rework.arb_min_spread;
 	prices["arb_cover_days"] = ws_.prices_rework.arb_cover_days;

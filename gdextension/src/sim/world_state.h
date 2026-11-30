@@ -474,6 +474,13 @@ struct ExternalRework {
 struct PricesRework {
 	bool floor_cost = false;
 	bool arbitrage = false;
+	// R4b-2: sub-parametro da perna de VENDA. A perna de compra (R4b-1) e' a
+	// passada `arbitrage`; a venda roda na MESMA passada, depois da compra.
+	// Default `true` preserva o encadeamento do §4.2 (o ON do R4b-2 e' o ON do
+	// R4b-1 com a perna de venda); `false` reproduz o ON do R4b-1 bit a bit e e'
+	// o braco OFF/controle da sub-fase. Nao e' um flip do jogo: `arbitrage`
+	// continua sendo o unico interruptor do R4c2.
+	bool arb_sell = true;
 	// D5: exclusao da comida da arbitragem. `true` e' combinacao nao suportada
 	// (tratada como false com motivo em `config_note`).
 	bool arb_food = false;

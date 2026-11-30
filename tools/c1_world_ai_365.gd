@@ -196,6 +196,11 @@ var _prices_floor_set := false
 # laboratório: o flip do jogo é o R4c2.
 var _prices_arbitrage_on := false
 var _prices_arbitrage_set := false
+# R4b-2: sub-parametro da perna de VENDA (`--prices-arb-sell=0/1` /
+# OGS_C1_PRICES_ARB_SELL). Default do nucleo = true quando `arbitrage` liga;
+# `=0` e' o braco OFF/controle que reproduz o ON do R4b-1 bit a bit.
+var _prices_arb_sell_on := true
+var _prices_arb_sell_set := false
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -206,6 +211,7 @@ var _r4_prices_by_product: Dictionary = {}
 # cidade x produto x dia nao e' publicada (849 cidades).
 var _r4_price_series: Array = []
 var _r4_stock_series: Array = []
+var _r4_sell_stock_series: Array = []
 var _r4_essential_inputs: Array = []
 # R3a (rework.external.national_layer): braço A/B da camada nacional
 # (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
@@ -416,6 +422,10 @@ func _init() -> void:
 		_prices_arbitrage_on = \
 			OS.get_environment("OGS_C1_PRICES_ARBITRAGE") != "0"
 		_prices_arbitrage_set = true
+	if OS.get_environment("OGS_C1_PRICES_ARB_SELL") != "":
+		_prices_arb_sell_on = \
+			OS.get_environment("OGS_C1_PRICES_ARB_SELL") != "0"
+		_prices_arb_sell_set = true
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -524,6 +534,13 @@ func _init() -> void:
 			_prices_arbitrage_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_prices_arbitrage_set = true
+		elif arg.begins_with("--prices-arb-sell="):
+			_prices_arb_sell_on = arg.split("=", true, 1)[1] != "0"
+			_prices_arb_sell_set = true
+		elif arg.begins_with("--prices-arb-sell"):
+			_prices_arb_sell_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_prices_arb_sell_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1092,12 +1109,15 @@ func _make_world() -> Object:
 				rework_params["external"] = external_block
 			# R4a: piso = custo variavel. O rework.json desta branch nao tem
 			# bloco `prices` (default OFF); o override liga so nesta rodada.
-			if _prices_floor_set or _prices_arbitrage_set:
+			if _prices_floor_set or _prices_arbitrage_set \
+					or _prices_arb_sell_set:
 				var prices_block: Dictionary = rework_params.get("prices", {})
 				if _prices_floor_set:
 					prices_block["floor_cost"] = _prices_floor_on
 				if _prices_arbitrage_set:
 					prices_block["arbitrage"] = _prices_arbitrage_on
+				if _prices_arb_sell_set:
+					prices_block["arb_sell"] = _prices_arb_sell_on
 				rework_params["prices"] = prices_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
@@ -1335,6 +1355,7 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 	var floor: Dictionary = diag.get("floor", {})
 	var ceiling: Dictionary = diag.get("ceiling", {})
 	var arb: Dictionary = diag.get("arb", {})
+	var sell: Dictionary = arb.get("sell", {})
 	var payroll: Dictionary = diag.get("payroll_ratio", {})
 	var no_cost: Dictionary = diag.get("no_cost_floor", {})
 	var no_operated: Dictionary = diag.get("no_operated_capacity", {})
@@ -1346,14 +1367,22 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 	# acumulados (1,49 bi no run de 365 d).
 	var arb_debit_cumulative := float(arb.get("debit_sum", 0.0))
 	var arb_credit_cumulative := float(arb.get("credit_sum", 0.0))
+	var sell_debit_cumulative := float(sell.get("debit_sum", 0.0))
+	var sell_credit_cumulative := float(sell.get("credit_sum", 0.0))
 	var arb_debit_prev := 0.0
 	var arb_credit_prev := 0.0
+	var sell_debit_prev := 0.0
+	var sell_credit_prev := 0.0
 	if not _r4_series.is_empty():
 		var previous := _r4_series.back() as Dictionary
 		arb_debit_prev = float(previous.get("arb_debit_sum_cumulative",
 			previous.get("arb_debit_sum", 0.0)))
 		arb_credit_prev = float(previous.get("arb_credit_sum_cumulative",
 			previous.get("arb_credit_sum", 0.0)))
+		sell_debit_prev = float(previous.get("sell_debit_sum_cumulative",
+			previous.get("sell_debit_sum", 0.0)))
+		sell_credit_prev = float(previous.get("sell_credit_sum_cumulative",
+			previous.get("sell_credit_sum", 0.0)))
 	var row := {
 		"day": day_now,
 		"price_index": float(diag.get("price_index", 0.0)),
@@ -1406,6 +1435,32 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"arb_cif_over_ma30": arb.get("cif_over_ma30", {}),
 		"arb_tons_by_product": arb.get("tons_by_product", {}),
 		"spread_le0_shipments": int(arb.get("spread_le0_shipments", 0)),
+		"food_products": arb.get("food_products", []),
+		# R4b-2: perna de venda publicada SEPARADA da compra; o gate D usa
+		# `sell_stock_by_pair`/`sell_today_by_pair`.
+		"sell_tons": float(sell.get("tons", 0.0)),
+		"sell_value": float(sell.get("value", 0.0)),
+		"sell_tons_today": float(sell.get("tons_today", 0.0)),
+		"sell_value_today": float(sell.get("value_today", 0.0)),
+		"sell_spread_mean": float(sell.get("spread_mean", 0.0)),
+		"sell_spread_p50": float(sell.get("spread_p50", 0.0)),
+		"sell_spread_mean_today":
+			float(sell.get("spread_mean_today", 0.0)),
+		"sell_spread_p50_today": float(sell.get("spread_p50_today", 0.0)),
+		"sell_shipments": int(sell.get("shipments", 0)),
+		"sell_shipments_today": int(sell.get("shipments_today", 0)),
+		"sell_days_active": int(sell.get("days_active", 0)),
+		"sell_guard_blocked": int(sell.get("guard_blocked", 0)),
+		"sell_spread_le0_shipments":
+			int(sell.get("spread_le0_shipments", 0)),
+		"sell_reference": sell.get("reference", {}),
+		"sell_tons_by_product": sell.get("tons_by_product", {}),
+		"sell_stock_by_pair": sell.get("stock_by_pair", {}),
+		"sell_today_by_pair": sell.get("today_by_pair", {}),
+		"sell_debit_sum": sell_debit_cumulative - sell_debit_prev,
+		"sell_debit_sum_cumulative": sell_debit_cumulative,
+		"sell_credit_sum": sell_credit_cumulative - sell_credit_prev,
+		"sell_credit_sum_cumulative": sell_credit_cumulative,
 		"arb_debit_sum": arb_debit_cumulative - arb_debit_prev,
 		"arb_debit_sum_cumulative": arb_debit_cumulative,
 		"arb_credit_sum": arb_credit_cumulative - arb_credit_prev,
@@ -1427,6 +1482,11 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 	_r4_stock_series.append({
 		"day": day_now,
 		"products": diag.get("stock_series", {}),
+	})
+	_r4_sell_stock_series.append({
+		"day": day_now,
+		"pairs": sell.get("stock_by_pair", {}),
+		"today": sell.get("today_by_pair", {}),
 	})
 	# Series por produto (preco de fecho) para a correlacao de cadeia.
 	var prices: Dictionary = diag.get("product_price", {})
@@ -1570,6 +1630,73 @@ func _r4_stock_zero_runs(require_all: bool) -> Array:
 	return runs
 
 
+## R4b-2/gate D: corridas de >= 3 dias consecutivos com stock = 0 nos pares
+## (cidade vendedora, produto) que tiveram venda de arbitragem. A serie e'
+## publicada so' para esses pares; o periodo comeca no primeiro dia com venda
+## do par (nao se atribui ao par um zero anterior a ele). O gate compara com o
+## braco de controle (R4b-1 ON) antes de reprovar.
+func _r4_sell_zero_runs() -> Array:
+	var stock_by_pair: Dictionary = {}
+	var first_sell: Dictionary = {}
+	for row: Variant in _r4_sell_stock_series:
+		var record := row as Dictionary
+		var day := int(record.get("day", 0))
+		var pairs: Dictionary = record.get("pairs", {})
+		for key: Variant in pairs:
+			var pair := String(key)
+			if not stock_by_pair.has(pair):
+				stock_by_pair[pair] = []
+			(stock_by_pair[pair] as Array).append(
+				[day, float(pairs[key])])
+		var today: Dictionary = record.get("today", {})
+		for key: Variant in today:
+			if float(today[key]) <= 0.0:
+				continue
+			var pair := String(key)
+			if not first_sell.has(pair):
+				first_sell[pair] = day
+	var runs: Array = []
+	for key: Variant in stock_by_pair:
+		var pair := String(key)
+		if not first_sell.has(pair):
+			continue
+		var first := int(first_sell[pair])
+		var points: Array = stock_by_pair[key]
+		var start := -1
+		var length := 0
+		var last_day := -1
+		for point: Variant in points:
+			var item := point as Array
+			var day := int(item[0])
+			if day < first:
+				continue
+			var is_zero := float(item[1]) <= 1e-9
+			if is_zero and start >= 0 and day == last_day + 1:
+				length += 1
+			elif is_zero:
+				start = day
+				length = 1
+			else:
+				if length >= 3:
+					runs.append({
+						"pair": pair,
+						"start_day": start,
+						"end_day": last_day,
+						"days": length,
+					})
+				start = -1
+				length = 0
+			last_day = day
+		if length >= 3:
+			runs.append({
+				"pair": pair,
+				"start_day": start,
+				"end_day": last_day,
+				"days": length,
+			})
+	return runs
+
+
 ## R4a0: fecha o diagnostico (matriz em arquivo proprio + correlacoes). So
 ## leitura; com --r4-diag desligado esta funcao nao e' chamada.
 func _r4_finish(sim: Object, out_path: String) -> Dictionary:
@@ -1634,11 +1761,28 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 	var debit_sum := 0.0
 	var credit_sum := 0.0
 	var spread_le0 := 0
+	var sell_debit_sum := 0.0
+	var sell_credit_sum := 0.0
+	var sell_spread_le0 := 0
 	for row: Variant in _r4_series:
 		var record := row as Dictionary
 		debit_sum += float(record.get("arb_debit_sum", 0.0))
 		credit_sum += float(record.get("arb_credit_sum", 0.0))
 		spread_le0 += int(record.get("spread_le0_shipments", 0))
+		sell_debit_sum += float(record.get("sell_debit_sum", 0.0))
+		sell_credit_sum += float(record.get("sell_credit_sum", 0.0))
+		sell_spread_le0 += int(record.get("sell_spread_le0_shipments", 0))
+	# Gate explicito de comida (D5): a lista de alimentos vem do nucleo e a
+	# venda nao pode ter tonelada em nenhum deles.
+	var close_arb: Dictionary = close.get("arb", {})
+	var close_sell: Dictionary = close_arb.get("sell", {})
+	var close_sell_tons: Dictionary = close_sell.get("tons_by_product", {})
+	var food_products: Array = close_arb.get("food_products", [])
+	var sell_food_tons := 0.0
+	for food: Variant in food_products:
+		var food_id := String(food)
+		if close_sell_tons.has(food_id):
+			sell_food_tons += float(close_sell_tons[food_id])
 	return {
 		"series": _r4_series,
 		"chain_input": _r4_chain_input,
@@ -1663,6 +1807,21 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 			+ "com stock=0; `stock_zero_majority_runs` usa p50=0. Preserva a "
 			+ "tendencia, mas o gate D do R4b-2 deve confirmar o PAR na matriz "
 			+ "completa antes de reprovar. R4a0 nao executa arbitragem.",
+		# R4b-2: publicacao separada da venda e serie de stock do vendedor.
+		"sell_debit_sum_series": sell_debit_sum,
+		"sell_credit_sum_series": sell_credit_sum,
+		"sell_debit_equals_credit": absf(sell_debit_sum - sell_credit_sum)
+			<= 1e-6,
+		"sell_spread_le0_shipments_series": sell_spread_le0,
+		"sell_food_tons": sell_food_tons,
+		"sell_food_untouched": absf(sell_food_tons) <= 1e-9,
+		"sell_stock_series": _r4_sell_stock_series,
+		"sell_stock_zero_runs": _r4_sell_zero_runs(),
+		"sell_stock_zero_runs_note":
+			"PAR cidade vendedora x produto que teve venda de arbitragem; "
+			+ "corrida >=3 dias com stock=0 a partir do primeiro dia com venda "
+			+ "do par. O gate D compara com o braco de controle (R4b-1 ON) "
+			+ "antes de atribuir a venda.",
 		"matrix_path": matrix_path,
 		"matrix_sha256": matrix_sha,
 		"matrix_rows": matrix.size(),

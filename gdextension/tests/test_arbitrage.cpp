@@ -38,6 +38,15 @@ void flags_on(ogs::test::PocketWorld& world) {
 	world.ws.external_rework.freight_owner = true;
 	world.ws.external_rework.world_trade = true;
 	world.ws.prices_rework.arbitrage = true;
+	// Os casos do R4b-1 isolam a perna de COMPRA: o ON do R4b-1 e' o OFF da
+	// perna de venda (encadeamento §4.2). Os casos do R4b-2 ligam `sell_on`.
+	world.ws.prices_rework.arb_sell = false;
+}
+
+// R4b-2: liga a perna de VENDA (o comprador das fixtures e' a cidade que
+// vende; a passada roda a compra e depois a venda).
+void sell_on(ogs::test::PocketWorld& world) {
+	world.ws.prices_rework.arb_sell = true;
 }
 
 // Semeia o par AGRA (vendedor) / PORTUS (comprador) para `product`, sem
@@ -60,6 +69,36 @@ void prepare_pair(ogs::test::PocketWorld& world, int product,
 	world.core.prologue();
 	portus.markets[product].effective = buyer_effective;
 	portus.markets[product].demand = 0.0;
+}
+
+// R4b-2: par de VENDA. AGRA vende para PORTUS que esta' abaixo da propria
+// cobertura (N3: `effective == demand`, estoque baixo) - assim a perna de
+// COMPRA nao dispara e o teste isola a venda. `origin_sold_prev` define a
+// reserva local de 0,5 dia; `dest_sold_prev` define a cobertura do destino.
+void prepare_sell_pair(ogs::test::PocketWorld& world, int product,
+		double origin_price, double dest_price,
+		double origin_stock = 100.0, double origin_sold_prev = 10.0,
+		double dest_stock = 0.0, double dest_sold_prev = 10.0,
+		double dest_effective = 0.0, double dest_demand = 0.0) {
+	seed_cash(world, 1000000.0);
+	flags_on(world);
+	sell_on(world);
+	world.ws.cities[0].center = {0.0, 0.0};
+	world.ws.cities[1].center = {0.0, 0.0};
+	ogs::City& agra = world.ws.cities[0];
+	ogs::City& portus = world.ws.cities[1];
+	agra.markets[product].stock = origin_stock;
+	agra.markets[product].price = origin_price;
+	portus.markets[product].stock = dest_stock;
+	portus.markets[product].price = dest_price;
+	world.core.prologue();
+	agra.markets[product].demand = 0.0;
+	agra.exported[product] = 0.0;
+	agra.markets[product].sold_prev = origin_sold_prev;
+	portus.markets[product].effective = dest_effective;
+	portus.markets[product].demand = dest_demand;
+	portus.exported[product] = 0.0;
+	portus.markets[product].sold_prev = dest_sold_prev;
 }
 
 // Terceira cidade, de OUTRA nacao (BBB), para o caminho mundial.
@@ -311,4 +350,172 @@ TEST_CASE("R4b-1: par entre nacoes usa a liquidacao mundial") {
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
 	const ogs::ArbStats& stats = world.core.arb_stats();
 	CHECK(stats.debit_sum == Approx(stats.credit_sum).epsilon(1e-9));
+}
+
+TEST_CASE("R4b-2: venda preserva a cobertura de 0,5 dia do vendedor (D5)") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// Estoque 10, necessidade local 10 -> reserva 0,5 dia = 5; so' 5 sai.
+	prepare_sell_pair(world, timber, 20.0, 100.0, 10.0, 10.0, 0.0, 10.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 1);
+	CHECK(world.ws.in_transit.back().to_city == "PORTUS");
+	CHECK(world.ws.in_transit.back().amount == Approx(5.0));
+	CHECK(world.ws.cities[0].markets[timber].stock == Approx(5.0));
+	const ogs::ArbStats& stats = world.core.arb_stats();
+	CHECK(stats.shipments == 0);  // perna de compra nao disparou
+	CHECK(stats.sell_shipments == 1);
+	CHECK(stats.sell_tons == Approx(5.0));
+}
+
+TEST_CASE("R4b-2: destino sem falta e acima da cobertura nao recebe (N3)") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// Estoque 100 > 3 dias de cobertura (30) e sem falta real.
+	prepare_sell_pair(world, timber, 20.0, 100.0, 100.0, 10.0, 100.0, 10.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	CHECK(world.ws.in_transit.size() == transit_before);
+	CHECK(world.core.arb_stats().sell_shipments == 0);
+	CHECK(world.ws.cities[0].markets[timber].stock == Approx(100.0));
+}
+
+TEST_CASE("R4b-2: desconto de cobertura limita o destino sem falta real (N3)") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// Cobertura do destino = 3 x 10 = 30; estoque 20 -> so' 10 de gap.
+	prepare_sell_pair(world, timber, 20.0, 100.0, 100.0, 10.0, 20.0, 10.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 1);
+	CHECK(world.ws.in_transit.back().amount == Approx(10.0));
+	CHECK(world.core.arb_stats().sell_shipments == 1);
+}
+
+TEST_CASE("R4b-2: comida nunca entra na perna de venda (D5)") {
+	ogs::test::PocketWorld world;
+	const int wheat = world.product("wheat");
+	REQUIRE(wheat >= 0);
+	world.ws.food_products = {wheat};
+	world.ws.food_factors = {1.0};
+	prepare_sell_pair(world, wheat, 20.0, 100.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	CHECK(world.ws.in_transit.size() == transit_before);
+	CHECK(world.core.arb_stats().sell_shipments == 0);
+	CHECK(world.ws.cities[0].markets[wheat].stock == Approx(100.0));
+}
+
+TEST_CASE("R4b-2: guarda MA30/3 bloqueia destino colapsado (D6)") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// MA30 = 30; destino a 9 < 30/3 = 10: nao despeja no mercado colapsado.
+	prepare_sell_pair(world, timber, 1.0, 9.0, 100.0, 10.0, 0.0, 10.0);
+	world.ws.world_price.ensure(world.ws.products);
+	for (int i = 0; i < ogs::WorldPrice::kMinTxns; ++i) {
+		world.ws.world_price.note(timber, 30.0, 1.0);
+	}
+	world.ws.world_price.finalize_day(world.ws.day);
+	REQUIRE(world.ws.world_price.row(timber, world.ws.day).has_data);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	CHECK(world.ws.in_transit.size() == transit_before);
+	CHECK(world.core.arb_stats().sell_shipments == 0);
+	CHECK(world.core.arb_stats().sell_guard_blocked > 0);
+}
+
+TEST_CASE("R4b-2: premio abaixo de 5% do destino nao vende (D14)") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// delivered = 97, destino = 100 -> spread 3% < 5%.
+	prepare_sell_pair(world, timber, 97.0, 100.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	CHECK(world.ws.in_transit.size() == transit_before);
+	CHECK(world.core.arb_stats().sell_shipments == 0);
+}
+
+TEST_CASE("R4b-2: venda liquida e conserva o dinheiro") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	prepare_sell_pair(world, timber, 20.0, 100.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+	const double money_before = world.core.money_total();
+	const double stock_before =
+		world.ws.cities[0].markets[timber].stock
+		+ world.ws.cities[1].markets[timber].stock;
+
+	world.core.trade_arbitrage();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 1);
+	const ogs::Shipment& shipment = world.ws.in_transit.back();
+	CHECK(shipment.to_city == "PORTUS");
+	CHECK(shipment.product == timber);
+	CHECK(shipment.amount > 0.0);
+	CHECK(world.ws.cities[0].markets[timber].stock
+		== Approx(stock_before - shipment.amount));
+	CHECK(world.ws.cities[1].imported[timber] == Approx(shipment.amount));
+	CHECK(world.ws.cities[1].import_price[timber] == Approx(20.0));
+	REQUIRE(!world.ws.last_orders.empty());
+	CHECK(world.ws.last_orders.back().scope == ogs::MarketScope::National);
+	// Sem moeda criada/destruida e Sigma debito == Sigma credito na venda.
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
+	const ogs::ArbStats& stats = world.core.arb_stats();
+	CHECK(stats.shipments == 0);
+	CHECK(stats.sell_shipments == 1);
+	CHECK(stats.sell_tons == Approx(shipment.amount));
+	CHECK(stats.sell_value > 0.0);
+	CHECK(stats.sell_debit_sum
+		== Approx(stats.sell_credit_sum).epsilon(1e-9));
+	CHECK(stats.sell_spread_samples.size() == 1);
+	CHECK(stats.sell_spread_samples.front() > 0.0);
+	CHECK(stats.sell_reference[static_cast<std::size_t>(timber)]
+		== std::string("local_pair"));
+	// Gate D: o par vendedor x produto fica registrado para a serie de stock.
+	CHECK(stats.sell_stock_by_pair.size() == 1);
+	CHECK(stats.sell_today_by_pair.size() == 1);
+	CHECK(stats.sell_stock_by_pair.count({0, timber}) == 1);
+}
+
+TEST_CASE("R4b-2: venda roda DEPOIS da compra na mesma passada") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// PORTUS com falta real de 50 (compra) e cobertura 3 x 30 = 90; depois
+	// da compra o que chega (50) ainda deixa 40 de gap, e a venda cobre 35
+	// (50 de estoque restante - 15 de reserva local).
+	prepare_sell_pair(world, timber, 20.0, 100.0, 100.0, 30.0, 0.0, 30.0,
+		50.0, 0.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 2);
+	CHECK(world.ws.in_transit[transit_before].amount == Approx(50.0));
+	CHECK(world.ws.in_transit[transit_before + 1].amount == Approx(35.0));
+	CHECK(world.ws.cities[0].markets[timber].stock == Approx(15.0));
+	const ogs::ArbStats& stats = world.core.arb_stats();
+	CHECK(stats.shipments == 1);
+	CHECK(stats.tons == Approx(50.0));
+	CHECK(stats.sell_shipments == 1);
+	CHECK(stats.sell_tons == Approx(35.0));
 }

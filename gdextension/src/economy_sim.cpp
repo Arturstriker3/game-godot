@@ -3358,6 +3358,116 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	arb["value_by_product"] = arb_value_by_product;
 	arb["cif_over_ma30"] = arb_cif_over_ma30;
 	arb["guard_blocked_by_product"] = arb_guard_blocked;
+	// R4b-2 (vender caro): bloco SEPARADO da perna de compra. O gate C segue
+	// lendo `tons`/`value` (compra) e o gate D le' `sell.stock_by_pair`.
+	Dictionary arb_sell;
+	arb_sell["enabled"] = arb_on && ws_.prices_rework.arb_sell;
+	arb_sell["tons"] = arb_stats.sell_tons;
+	arb_sell["value"] = arb_stats.sell_value;
+	arb_sell["spread_mean"] = arb_stats.sell_spread_samples.empty() ? 0.0
+		: arb_stats.sell_spread_sum
+			/ static_cast<double>(arb_stats.sell_spread_samples.size());
+	arb_sell["spread_p50"] = diag_percentile(
+		arb_stats.sell_spread_samples, 0.5);
+	arb_sell["tons_today"] = arb_stats.sell_tons_today;
+	arb_sell["value_today"] = arb_stats.sell_value_today;
+	arb_sell["spread_mean_today"] =
+		arb_stats.sell_spread_samples_today.empty() ? 0.0
+		: arb_stats.sell_spread_sum_today
+			/ static_cast<double>(arb_stats.sell_spread_samples_today.size());
+	arb_sell["spread_p50_today"] = diag_percentile(
+		arb_stats.sell_spread_samples_today, 0.5);
+	arb_sell["shipments"] = arb_stats.sell_shipments;
+	arb_sell["shipments_today"] = arb_stats.sell_shipments_today;
+	arb_sell["last_active_day"] = arb_stats.sell_last_active_day;
+	arb_sell["days_active"] = arb_stats.sell_days_active;
+	arb_sell["spread_le0_shipments"] = arb_stats.sell_spread_le0;
+	arb_sell["spread_le0_shipments_today"] =
+		arb_stats.sell_spread_le0_today;
+	arb_sell["debit_sum"] = arb_stats.sell_debit_sum;
+	arb_sell["credit_sum"] = arb_stats.sell_credit_sum;
+	arb_sell["guard_blocked"] = arb_stats.sell_guard_blocked;
+	Dictionary sell_reference;
+	Dictionary sell_tons_by_product;
+	Dictionary sell_value_by_product;
+	Dictionary sell_cif_over_ma30;
+	Dictionary sell_guard_blocked;
+	for (int p = 0; p < products; ++p) {
+		const std::size_t key = static_cast<std::size_t>(p);
+		const String name = product_name(p);
+		if (key < arb_stats.sell_reference.size()
+				&& !arb_stats.sell_reference[key].empty()) {
+			sell_reference[name] =
+				String(arb_stats.sell_reference[key].c_str());
+		}
+		if (key < arb_stats.sell_tons_by_product.size()
+				&& arb_stats.sell_tons_by_product[key] > 0.0) {
+			sell_tons_by_product[name] =
+				arb_stats.sell_tons_by_product[key];
+			sell_value_by_product[name] =
+				key < arb_stats.sell_value_by_product.size()
+					? arb_stats.sell_value_by_product[key] : 0.0;
+		}
+		if (key < arb_stats.sell_cif_over_ma30_count.size()
+				&& arb_stats.sell_cif_over_ma30_count[key] > 0) {
+			sell_cif_over_ma30[name] =
+				arb_stats.sell_cif_over_ma30_sum[key]
+					/ static_cast<double>(
+						arb_stats.sell_cif_over_ma30_count[key]);
+		}
+		if (key < arb_stats.sell_guard_blocked_by_product.size()
+				&& arb_stats.sell_guard_blocked_by_product[key] > 0) {
+			sell_guard_blocked[name] =
+				arb_stats.sell_guard_blocked_by_product[key];
+		}
+	}
+	arb_sell["reference"] = sell_reference;
+	arb_sell["tons_by_product"] = sell_tons_by_product;
+	arb_sell["value_by_product"] = sell_value_by_product;
+	arb_sell["cif_over_ma30"] = sell_cif_over_ma30;
+	arb_sell["guard_blocked_by_product"] = sell_guard_blocked;
+	// Gate D: estoque ATUAL do vendedor para todo par que ja' vendeu por
+	// arbitragem (a serie diaria e' montada pelo harness com estes pares).
+	Dictionary sell_stock_by_pair;
+	for (const auto& entry : arb_stats.sell_stock_by_pair) {
+		const int city_index = entry.first.first;
+		const int product_index = entry.first.second;
+		if (city_index < 0 || product_index < 0
+				|| static_cast<std::size_t>(city_index) >= ws_.cities.size()
+				|| product_index >= products) {
+			continue;
+		}
+		String key = String(ws_.cities[static_cast<std::size_t>(
+			city_index)].id.c_str());
+		key += "|";
+		key += product_name(product_index);
+		sell_stock_by_pair[key] = ws_.cities[static_cast<std::size_t>(
+			city_index)].markets[product_index].stock;
+	}
+	Dictionary sell_today_by_pair;
+	for (const auto& entry : arb_stats.sell_today_by_pair) {
+		const int city_index = entry.first.first;
+		const int product_index = entry.first.second;
+		if (city_index < 0 || product_index < 0
+				|| static_cast<std::size_t>(city_index) >= ws_.cities.size()
+				|| product_index >= products) {
+			continue;
+		}
+		String key = String(ws_.cities[static_cast<std::size_t>(
+			city_index)].id.c_str());
+		key += "|";
+		key += product_name(product_index);
+		sell_today_by_pair[key] = entry.second;
+	}
+	arb_sell["stock_by_pair"] = sell_stock_by_pair;
+	arb_sell["today_by_pair"] = sell_today_by_pair;
+	arb["sell"] = arb_sell;
+	// D5: lista para o gate explicito de comida intocada na venda.
+	Array food_products;
+	for (const int food : ws_.food_products) {
+		food_products.append(product_name(food));
+	}
+	arb["food_products"] = food_products;
 	out["arb"] = arb;
 
 	if (include_matrix) {

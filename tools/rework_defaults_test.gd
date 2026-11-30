@@ -60,6 +60,9 @@ func _check_prices(source: String, prices: Dictionary,
 		failures.append("%s: prices.floor_cost deveria ser false" % source)
 	if bool(prices.get("arbitrage", false)):
 		failures.append("%s: prices.arbitrage deveria ser false" % source)
+	# R4b-2: sub-parametro da venda; default true (so' age com arbitrage on).
+	if not bool(prices.get("arb_sell", true)):
+		failures.append("%s: prices.arb_sell deveria ser true" % source)
 	if bool(prices.get("arb_food", false)):
 		failures.append("%s: prices.arb_food deveria ser false" % source)
 	if not is_equal_approx(float(prices.get("arb_min_spread", 0.05)), 0.05):

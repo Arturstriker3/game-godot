@@ -16,7 +16,9 @@
 #include "thread_pool.h"
 #include "world_state.h"
 
+#include <map>
 #include <memory>
+#include <utility>
 
 namespace ogs {
 
@@ -149,6 +151,38 @@ struct ArbStats {
 	// "": produto sem embarque; "local_pair" = sem MA30; "local_pair+ma30_guard"
 	// = MA30 com dado (guarda 3x ativa).
 	std::vector<std::string> reference;
+	// R4b-2 (vender caro): publicacao SEPARADA da perna de compra. Os mesmos
+	// campos, medidos so' na venda; o gate C continua lendo `tons`/`value` da
+	// compra e o gate D le' os pares de estoque abaixo.
+	double sell_tons = 0.0;
+	double sell_value = 0.0;
+	double sell_spread_sum = 0.0;
+	double sell_debit_sum = 0.0;
+	double sell_credit_sum = 0.0;
+	int sell_shipments = 0;
+	int sell_spread_le0 = 0;
+	int sell_days_active = 0;
+	int sell_last_active_day = -1;
+	double sell_tons_today = 0.0;
+	double sell_value_today = 0.0;
+	double sell_spread_sum_today = 0.0;
+	int sell_shipments_today = 0;
+	int sell_spread_le0_today = 0;
+	int sell_guard_blocked = 0;
+	std::vector<double> sell_spread_samples;
+	std::vector<double> sell_spread_samples_today;
+	std::vector<double> sell_tons_by_product;
+	std::vector<double> sell_value_by_product;
+	std::vector<double> sell_cif_over_ma30_sum;
+	std::vector<int> sell_cif_over_ma30_count;
+	std::vector<int> sell_shipments_by_product;
+	std::vector<int> sell_guard_blocked_by_product;
+	std::vector<std::string> sell_reference;
+	// Gate D: pares (cidade vendedora, produto) com venda de arbitragem no run.
+	// O estoque e' lido do `ws_` no diagnostico (serie diaria do vendedor).
+	std::map<std::pair<int, int>, double> sell_stock_by_pair;
+	// Tonelagem vendida no DIA por par (zerada na virada do dia).
+	std::map<std::pair<int, int>, double> sell_today_by_pair;
 };
 
 class SimCore {

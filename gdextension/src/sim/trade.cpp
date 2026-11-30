@@ -2617,6 +2617,14 @@ void SimCore::trade_arbitrage() {
 		arb_stats_.cif_over_ma30_count.assign(n_products, 0);
 		arb_stats_.shipments_by_product.assign(n_products, 0);
 		arb_stats_.guard_blocked_by_product.assign(n_products, 0);
+		// R4b-2: series da perna de venda, dimensionadas junto.
+		arb_stats_.sell_reference.assign(n_products, std::string());
+		arb_stats_.sell_tons_by_product.assign(n_products, 0.0);
+		arb_stats_.sell_value_by_product.assign(n_products, 0.0);
+		arb_stats_.sell_cif_over_ma30_sum.assign(n_products, 0.0);
+		arb_stats_.sell_cif_over_ma30_count.assign(n_products, 0);
+		arb_stats_.sell_shipments_by_product.assign(n_products, 0);
+		arb_stats_.sell_guard_blocked_by_product.assign(n_products, 0);
 	}
 	// Estatistica do dia (leitura): rola na virada, nao no meio.
 	if (arb_stats_.last_day != ws_.day) {
@@ -2627,6 +2635,13 @@ void SimCore::trade_arbitrage() {
 		arb_stats_.shipments_today = 0;
 		arb_stats_.spread_le0_today = 0;
 		arb_stats_.spread_samples_today.clear();
+		arb_stats_.sell_tons_today = 0.0;
+		arb_stats_.sell_value_today = 0.0;
+		arb_stats_.sell_spread_sum_today = 0.0;
+		arb_stats_.sell_shipments_today = 0;
+		arb_stats_.sell_spread_le0_today = 0;
+		arb_stats_.sell_spread_samples_today.clear();
+		arb_stats_.sell_today_by_pair.clear();
 	}
 	const std::vector<double> city_demand = city_input_demand();
 	// Entradas a caminho (do dia anterior e das camadas normal/world): o
@@ -2687,6 +2702,7 @@ void SimCore::trade_arbitrage() {
 	const std::size_t shipment_cap = kMaxShipmentsPerDayShared;
 	const int shipments_start = static_cast<int>(shipments);
 	const int active_before = arb_stats_.shipments_today;
+	const int sell_active_before = arb_stats_.sell_shipments_today;
 	std::vector<int> seller_indices;
 	std::vector<ArbBuyer> buyers;
 	std::vector<ArbOffer> offers;
@@ -2747,9 +2763,9 @@ void SimCore::trade_arbitrage() {
 			buyers.push_back({static_cast<int>(ci), unmet_net, day_need,
 				ref_local});
 		}
-		if (seller_indices.empty() || buyers.empty()) {
-			continue;
-		}
+		const WorldPrice::Row world_row =
+			ws_.world_price.row(product, ws_.day);
+		if (!seller_indices.empty() && !buyers.empty()) {
 		// Compradores com menor cobertura relativa primeiro; desempate por
 		// indice de cidade (ordem deterministica, sem hash).
 		std::stable_sort(buyers.begin(), buyers.end(),
@@ -2763,8 +2779,6 @@ void SimCore::trade_arbitrage() {
 				}
 				return left.city_index < right.city_index;
 			});
-		const WorldPrice::Row world_row =
-			ws_.world_price.row(product, ws_.day);
 		for (const ArbBuyer& buyer : buyers) {
 			if (shipments >= shipment_cap) {
 				break;
@@ -2881,7 +2895,230 @@ void SimCore::trade_arbitrage() {
 				}
 			}
 		}
+		}  // buy leg (buyers + sellers)
+	// R4b-2 (rework.prices.arb_sell): perna de VENDA, DEPOIS da compra e na
+	// MESMA passada. `stock_now` ja' e' liquido do comercio normal do dia; a
+	// reserva de 0,5 dia (D5) e' da PROPRIA cidade que vende. O destino so'
+	// recebe com falta real ou estoque abaixo da propria cobertura (N3).
+	if (prices.arb_sell) {
+		// C3/N3: `in_transit` recalculado DEPOIS da compra. O que o comercio
+		// normal e a perna de compra ja' mandaram ao destino conta como
+		// estoque a caminho (chega dia+1) e nao e' pedido de novo.
+		std::fill(in_transit.begin(), in_transit.end(), 0.0);
+		for (const Shipment& shipment : ws_.in_transit) {
+			const auto found = ws_.city_lookup.find(shipment.to_city);
+			if (found == ws_.city_lookup.end()) {
+				continue;
+			}
+			const std::size_t offset =
+				static_cast<std::size_t>(found->second) * n_products
+				+ static_cast<std::size_t>(shipment.product);
+			if (offset < in_transit.size()) {
+				in_transit[offset] += shipment.amount;
+			}
+		}
+		// D5: a cidade vendedora nunca desce abaixo de
+		// `arb_min_cover_days` (0,5) dias da necessidade LOCAL. As vendas de
+		// exportacao do dia sao descontadas (`demand - exported`); `sold_prev`
+		// e' a referencia conservadora quando nao houve compra local hoje.
+		std::vector<double> sell_reserve(n_pairs, 0.0);
+		seller_indices.clear();
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const City& city = ws_.cities[ci];
+			const Market& market = city.markets[product];
+			const double local_demand = std::max(0.0,
+				market.demand - city.exported[product]);
+			const double daily_ref = std::max(local_demand, market.sold_prev);
+			const std::size_t offset = ci * n_products
+				+ static_cast<std::size_t>(product);
+			sell_reserve[offset] = prices.arb_min_cover_days * daily_ref;
+			if (market.stock - sell_reserve[offset] > 1e-9) {
+				seller_indices.push_back(static_cast<int>(ci));
+			}
+		}
+		struct ArbSellDest {
+			int city_index = -1;
+			double cap = 0.0;
+			double day_need = 0.0;
+			double ref_local = 0.0;
+		};
+		std::vector<ArbSellDest> destinations;
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			if (ci >= open_prices_.size()
+					|| static_cast<std::size_t>(product)
+						>= open_prices_[ci].size()) {
+				continue;
+			}
+			const City& city = ws_.cities[ci];
+			const Market& market = city.markets[product];
+			const double local_demand = std::max(0.0,
+				market.demand - city.exported[product]);
+			const double daily = std::max(local_demand, market.sold_prev);
+			const std::size_t offset = ci * n_products
+				+ static_cast<std::size_t>(product);
+			const double inbound = offset < in_transit.size()
+				? in_transit[offset] : 0.0;
+			// N3: falta real do dia OU estoque abaixo da cobertura propria.
+			const double unmet = std::max(0.0,
+				market.effective - market.demand - inbound);
+			const double cover_gap = std::max(0.0,
+				ws_.inventory_cover_days * daily
+					- (market.stock + inbound));
+			const double cap = unmet > 1e-9 ? unmet : cover_gap;
+			if (cap <= 1e-9) {
+				continue;
+			}
+			const double ref_local =
+				open_prices_[ci][static_cast<std::size_t>(product)];
+			if (!(ref_local > 0.0) || !std::isfinite(ref_local)) {
+				continue;
+			}
+			destinations.push_back({static_cast<int>(ci), cap, daily,
+				ref_local});
+		}
+		// Destinos mais desabastecidos primeiro (falta/cobertura relativa);
+		// desempate por indice de cidade. A escada de ofertas ja' ordena por
+		// custo entregue com desempate completo (nacao, cidade).
+		std::stable_sort(destinations.begin(), destinations.end(),
+			[](const ArbSellDest& left, const ArbSellDest& right) {
+				const double left_ratio = left.cap
+					/ std::max(1e-9, left.day_need);
+				const double right_ratio = right.cap
+					/ std::max(1e-9, right.day_need);
+				if (left_ratio != right_ratio) {
+					return left_ratio > right_ratio;
+				}
+				return left.city_index < right.city_index;
+			});
+		for (const ArbSellDest& destination : destinations) {
+			if (shipments >= shipment_cap || seller_indices.empty()) {
+				break;
+			}
+			double remaining = destination.cap;
+			build_offer_ladder(product, destination.city_index, sell_reserve,
+				city_port, city_to_port_dist, seller_indices,
+				ladder_params, offers);
+			if (offers.empty()) {
+				continue;
+			}
+			// D6/M4: nao despejar em mercado colapsado. Guarda so' com MA30;
+			// no `no_data` segue o par local e a referencia e' publicada. A
+			// checagem vem depois da escada para nao contar destino sem oferta
+			// valida (ex.: a propria cidade vendedora, excluida no helper).
+			if (world_row.has_data
+					&& destination.ref_local < world_row.ma30
+						/ std::max(1e-9, prices.bubble_multiple)) {
+				++arb_stats_.sell_guard_blocked;
+				++arb_stats_.sell_guard_blocked_by_product[
+					static_cast<std::size_t>(product)];
+				continue;
+			}
+			if (arb_stats_.sell_reference[
+					static_cast<std::size_t>(product)].empty()) {
+				arb_stats_.sell_reference[static_cast<std::size_t>(product)] =
+					world_row.has_data ? "local_pair+ma30_guard"
+						: "local_pair";
+			}
+			City& destination_city = ws_.cities[static_cast<std::size_t>(
+				destination.city_index)];
+			for (const ArbOffer& offer : offers) {
+				if (remaining <= 1e-9 || shipments >= shipment_cap) {
+					break;
+				}
+				// D14: espelho da compra. O preco do DESTINO contra o custo
+				// entregue; a escada esta' ordenada por entregue, entao o
+				// primeiro abaixo do limiar encerra o laco.
+				const double spread =
+					destination.ref_local - offer.delivered;
+				if (spread < prices.arb_min_spread
+						* destination.ref_local) {
+					break;
+				}
+				City& seller = ws_.cities[static_cast<std::size_t>(
+					offer.seller_index)];
+				const std::size_t seller_offset =
+					static_cast<std::size_t>(offer.seller_index) * n_products
+					+ static_cast<std::size_t>(product);
+				// D5: a oferta e' o que sobra da reserva de 0,5 dia. O estoque
+				// pode ter caido por vendas a destinos anteriores.
+				const double offer_arb = std::max(0.0,
+					seller.markets[product].stock
+						- sell_reserve[seller_offset]);
+				if (offer_arb <= 1e-9) {
+					continue;
+				}
+				const bool abroad = seller.nation != destination_city.nation;
+				const double cash_room = destination_city.trade_firm_room(
+					abroad);
+				double amount = std::min(remaining, offer_arb);
+				amount = std::min(amount, cash_room
+					/ std::max(1e-9, offer.delivered));
+				amount = std::min(amount,
+					static_cast<double>(shipment_cap - shipments));
+				if (amount <= 1e-9) {
+					continue;
+				}
+				const bool fleet_same_landmass =
+					same_landmass_city(seller, destination_city);
+				const int seller_port = fleet_same_landmass ? -1
+					: city_port[static_cast<std::size_t>(offer.seller_index)];
+				const int destination_port = fleet_same_landmass ? -1
+					: city_port[static_cast<std::size_t>(
+						destination.city_index)];
+				const ArbShipmentResult settled = settle_shipment(product,
+					destination.city_index, offer.seller_index, offer,
+					amount, seller_port, destination_port,
+					shipment_params);
+				if (!settled.settled) {
+					continue;
+				}
+				remaining -= settled.amount;
+				++shipments;
+				arb_stats_.sell_tons += settled.amount;
+				arb_stats_.sell_tons_today += settled.amount;
+				arb_stats_.sell_value += settled.paid;
+				arb_stats_.sell_value_today += settled.paid;
+				arb_stats_.sell_debit_sum += settled.paid;
+				arb_stats_.sell_credit_sum += settled.goods_value
+					+ settled.freight;
+				arb_stats_.sell_spread_sum += spread;
+				arb_stats_.sell_spread_sum_today += spread;
+				arb_stats_.sell_spread_samples.push_back(spread);
+				arb_stats_.sell_spread_samples_today.push_back(spread);
+				++arb_stats_.sell_shipments;
+				++arb_stats_.sell_shipments_today;
+				++arb_stats_.sell_shipments_by_product[
+					static_cast<std::size_t>(product)];
+				arb_stats_.sell_tons_by_product[
+					static_cast<std::size_t>(product)] += settled.amount;
+				arb_stats_.sell_value_by_product[
+					static_cast<std::size_t>(product)] += settled.paid;
+				if (spread <= 0.0) {
+					++arb_stats_.sell_spread_le0;
+					++arb_stats_.sell_spread_le0_today;
+				}
+				// Gate D: par vendedor x produto e tonelagem do dia. O estoque
+				// diario e' lido do `ws_` no diagnostico.
+				const std::pair<int, int> pair_key =
+					std::make_pair(offer.seller_index, product);
+				arb_stats_.sell_stock_by_pair[pair_key] = 0.0;
+				arb_stats_.sell_today_by_pair[pair_key] += settled.amount;
+				// Publicacao simetrica: CIF sem tarifa sobre o MA30 anterior.
+				if (world_row.has_data && world_row.ma30 > 0.0) {
+					const double cif_over =
+						(offer.delivered - offer.unit_tariff)
+							/ world_row.ma30 - 1.0;
+					if (std::isfinite(cif_over)) {
+						arb_stats_.sell_cif_over_ma30_sum[
+							static_cast<std::size_t>(product)] += cif_over;
+						++arb_stats_.sell_cif_over_ma30_count[
+							static_cast<std::size_t>(product)];
+					}
+				}
+			}
+		}
 	}
+	}  // for (product)
 	if (static_cast<int>(shipments) > shipments_start) {
 		ws_.shipments_today = static_cast<int>(shipments);
 	}
@@ -2889,6 +3126,11 @@ void SimCore::trade_arbitrage() {
 			&& arb_stats_.last_active_day != ws_.day) {
 		arb_stats_.last_active_day = ws_.day;
 		++arb_stats_.days_active;
+	}
+	if (arb_stats_.sell_shipments_today > sell_active_before
+			&& arb_stats_.sell_last_active_day != ws_.day) {
+		arb_stats_.sell_last_active_day = ws_.day;
+		++arb_stats_.sell_days_active;
 	}
 	ws_.r3.note("shipments_arbitrage", "",
 		static_cast<double>(shipments - static_cast<std::size_t>(
