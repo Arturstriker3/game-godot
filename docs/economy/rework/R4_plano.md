@@ -1,7 +1,10 @@
-# R4 — Preços: plano de implementação (rev1)
+# R4 — Preços: plano de implementação (rev2)
 
 > **Base do mundo:** `main` `931bccb2` (merge do R3 completo, 29/11/2026).
 > **Worktree:** `G:/projetos/opengs-wt-r4`, branch `rework/r4-precos`.
+> **Rev1:** commit `45c03b93`. A rev2 incorpora as **decisões do dono de
+> 30/11/2026** (§0.1) e **todos** os achados do QA independente
+> (`G:/opengs_tmp/qa_r4_plano.md`), com a rastreabilidade em §0.2.
 > **Spec:** `REWORK_spec_mestre.md` §3 e §12 — **o arquivo não existe no
 > repositório** (ver `R3_plano.md:45,257-259`), então o normativo desta fase é a
 > transcrição do dono (abaixo), não uma citação de seção.
@@ -26,7 +29,55 @@
 
 **Fora do R4** (declarado, para não vazar escopo): frete ao dono (feito no
 R3b), fim dos tetos de capacidade (é R8/frota real), **estocagem especulativa**
-e contratos longos (futuro).
+e contratos longos (futuro), **encargo de capital no piso** (condicional, D4),
+**recalibração da elasticidade** (D7, pós-R4).
+
+### 0.1 Decisões do dono (30/11/2026)
+
+| # | Decisão (definitiva) | Consequência no plano |
+| --- | --- | --- |
+| **D1** | Custo variável = **insumos + folha + opex + energia**. | §2.1: `var_unit` soma os quatro termos; a folha/opex entram pela base **incorrida** de `labor.cpp:84-110` (operating-scaled), a energia pelo proxy `power_cost_per_value × base` (`prices.cpp:181-183`), que continua declarado. |
+| **D2** | Denominador = **capacidade OPERADA**. | §2.1: numerador e denominador carregam `operating`; a razão é a régua unitária (não o custo do dia ÷ capacidade nominal). Corrige mina em 5% de estágio e entressafra. |
+| **D3** | Extração primária = **régua declarada do dado**; observado como fallback. | §2.1/§6: primária usa `jobs_per_ton`/`wage`/`opex_per_ton` de `ai_templates.cpp:42-73`; sem declaração, usa o observado do dia. |
+| **D4** | **Encargo de capital: medir primeiro.** R4a sem encargo; R4a2 só se os números pedirem. | §4.2: R4a2 marcado **CONDICIONAL**; §7 orça a sub-fase separadamente; critério numérico fica aberto (§8-3). |
+| **D5** | **Comida FORA da arbitragem** (no algoritmo **e** nas flags) + perna de venda com cobertura mínima **0,5 dia**. | §2.2.2 e §2.2.3: `food_calories(p) > 0 → continue` no laço; flag `arb_food: false` em §4.1; `arb_min_cover_days = 0.5`. |
+| **D6** | Guarda anti-bolha **3,0×**; `no_data` **segue sem guarda**, com `reference` publicado. | §2.3: `bubble_multiple = 3.0`; guarda só quando `has_data`; `reference = "local_pair"` no `no_data`. |
+| **D7** | Elasticidade **continua ancorada no base**; recalibrar é **pós-R4**. | §2.4/§5-12: efeito declarado (sem freio de demanda abaixo do base) e medido; recalibração fora do R4. |
+| **D8** | Fechamento em **DOIS flips**: **R4c1** liga `floor_cost` (re-pina 10/90/365) e **R4c2** liga `arbitrage` sobre o baseline novo; **90 d do combo tudo-false em cada fechamento**. | §4.2: R4c1 e R4c2 separados; cada um verifica o tudo-false em **10/90/365**. |
+| **D9** | Arbitragem serve **INSUMO + BEM FINAL**: a passada roda **depois de todo o `phase_trade` e do consumo das famílias**, enxergando a falta real dos dois. | §2.2.1/§2.2.2: posição no fim de `phase_trade` (antes de `finalize_day`); `unmet = max(0, effective − demand)` no ponto novo do dia (insumo + consumo + região + governo). |
+| **D10** | Ordem da passada: **depois de `phase_trade`**, consumindo **só a sobra do teto**. | §2.2.1: `trade_arbitrage()` é o último passo de `phase_trade` (`trade.cpp:2645-2658`), depois de `trade_food`/`trade_goods` e antes de `finalize_day`; usa `ws.shipments_today` já avançado. |
+| **D11** | Referência do gatilho = **custo ENTREGUE com frete** (origem×competitividade + frete); a âncora sem frete que o código grava (`import_price`/`origin_anchor`) ganha **nome próprio** e **nunca** é chamada de CIF. | §2.3: tabela de nomes; gatilho usa `offer.unit_cost`; a regra de preço continua consumindo a referência de origem **sem frete**, agora declarado. |
+| **D12** | Capacidade operada ≈ 0 (entressafra/`mothballed`): **mantém o preço anterior** + publica contador (família do `no_cost_floor`); declarar a interação com o teto de concorrência importada e **não aplicar markup sobre preço congelado**. | §2.1: ramo `congelado` (`operated < ε` ou `var_unit` não finito/≤0) fixa `target = market.price`, sem `×(1+markup)`; o teto de concorrência importada continua valendo e derruba o congelado até a referência de origem quando há importação. |
+
+### 0.2 Achados do QA incorporados (rastreabilidade)
+
+| ID | Correção na rev2 | Onde |
+| --- | --- | --- |
+| **C1** | Capacidade operada < ε → ramo congelado, sem `var_unit → +∞`; contador `no_operated_capacity`; teto de concorrência importada continua. | §2.1, §5-3 |
+| **C2** | Passada movida para o fim de `phase_trade`, depois da comida/bens; só consome a sobra do teto. | §2.2.1 |
+| **C3** | `unmet` redefinido no ponto novo (fim do dia, insumo + bem final), com as variáveis `effective`/`demand` e a subtração do `in_transit`. | §2.2.2 |
+| **A1** | Instrumentação do R4a0 especificada: método novo, série diária, matriz de fecho, p90/p10, `arb_tons`/`spread`; harness `--r4-diag`. | §4.4 |
+| **A2** | Gates de piso/teto medidos **no fecho**, com banda de tolerância derivada de 20%/dia e passo de 6%, e amostra restrita a custo estável (≤1%/dia). | §4.3 |
+| **A3** | Tabela de conservação corrigida: o comprador é **cidade simulada** nas duas pernas (−V/−F e `ΔBan`). | §3 |
+| **A4** | Fallback congelado sem markup + interação com o teto de concorrência importada declarada. | §2.1, §5-2/3 |
+| **A5** | Nomes separados: âncora de origem × referência de origem × custo entregue (CIF) × MA30; gatilho no entregue. | §2.3 |
+| **M1** | A passada **reusa** escada/matching/liquidação de `trade_national`/`trade_world` via helpers extraídos (R4b-0, sha-neutro), não duplica. | §2.2.1, §4.2, §7 |
+| **M2** | Extração de `operating_of` de lambda para método, incluindo as duas cópias inline; orçada. | §2.1, §7 |
+| **M3** | `production.cpp` preserva a receita de co-produto (`:289-310`); o helper é decomposto (folha/opex × insumo). | §2.1 |
+| **M4** | Direção da guarda corrigida: bloqueia **comprar** de origem com entregue > 3× MA30 e **vender** para destino < MA30/3. | §2.3 |
+| **M5** | Exclusão de comida no algoritmo e na flag (`arb_food: false`). | §2.2.2, §4.1 |
+| **M6** | Pin legado de 90 d ancorado em `R3.md:62,77` (e `R2.md:421`), não no §18. | §4.2 |
+| **M7** | Declarada a hipótese da razão agregada (`prices.cpp` Σ/Σ × média por prédio em `production.cpp`). | §1.3, §2.1 |
+| **M8** | `fleet_scale` qualificado como capacidade real do R3c (`trade.cpp:2491-2513`), não do R8. | §1.6, §2.2.4 |
+| **M9** | `spread` usa **abertura nos dois lados**; ofertas construídas de `open_prices()`, imune a escritor intra-dia futuro. | §2.2.2 |
+| **B1** | Tarifa citada nos sítios reais (`:399-405`, `:835-836`, `:944`, `:1046`, `:1445-1453`, `:1555`, `:1626-1627`). | §1.4 |
+| **B2** | `ΔM` ancorado em `sim_core.cpp:1551/1642` e `sim_day.cpp:27`. | §1.8, §3 |
+| **B3** | `firm_sub + service_sub == private_cash` em `sim_types.h:1882/2142/2173`. | §1.8 |
+| **B4** | Save v45 = `R3.md` §17 (`:1245-1312`). | §1.8 |
+| **B5** | `trade_world()` termina em `trade.cpp:2642` (`shipments_today` em `:2641`). | §1.6 |
+| **B6** | `edge/definitions_loader.cpp`. | §6 |
+| **B7** | `imported` entra em `trade.cpp:2087`; `:2089` é só `import_price`. | §1.4 |
+| **B8** | R4c1 e R4c2 repetem o 90 d do combo tudo-false. | §4.2 |
 
 ---
 
@@ -44,15 +95,15 @@ e contratos longos (futuro).
 | --- | --- | --- |
 | **Piso de preço** (o alvo do R4) | `sim/prices.cpp:187` — `cost_floor = max(unit_cost, base)` | **deixa de ser piso** (R4a) |
 | Preço inicial do mercado | `edge/definitions_loader.cpp:249`, `economy_sim.cpp:1143` (`Market{0, base_price(p), 0, 0}`) | mantido: "valor inicial" |
-| Referência da elasticidade de demanda | `prices.cpp:29-43` (`price_demand_scale`), `consumption.cpp:411-412` | mantido: "referência" |
-| Proxy do custo de energia da planta | `prices.cpp:183` e `production.cpp:287-288` (`city.power_cost_per_value × base`) | mantido, **declarado**: a energia continua indexada ao base |
+| Referência da elasticidade de demanda | `prices.cpp:29-43` (`price_demand_scale`), `consumption.cpp:411-412` | mantido (D7); efeito declarado |
+| Proxy do custo de energia da planta | `prices.cpp:181-183` e `production.cpp:287-288` (`city.power_cost_per_value × base`) | mantido, **declarado**: a energia continua indexada ao base |
 | Piso do passo diário | `prices.cpp:73-74` e `:259-260` (`max(0,05 × base, 0,06 × open)`) | mantido: é amortecimento, não preço |
-| Leque das alavancas de comando | `economy_sim.cpp:1439-1453` (`apply_set_market_price`) e `:3082-3092` (`apply_price_shock`) — `clamp(base×0,1, base×10)` | mantido, **mas declarado**: se o piso no custo levar o equilíbrio abaixo de `0,1×` do base, o leque de teste aperta (não é regra de simulação; alargar no R4a0 se o dado pedir) |
+| Leque das alavancas de comando | `economy_sim.cpp:1451-1452` (`apply_set_market_price`) e `:3090-3091` (`apply_price_shock`) — `clamp(base×0,1, base×10)` | mantido, **mas declarado**: se o piso no custo levar o equilíbrio abaixo de `0,1×` do base, o leque de teste aperta (não é regra de simulação; alargar no R4a0 se o dado pedir) |
 | Fallback de co-produto sem mercado | `production.cpp:304`, `ai_view.cpp:832,872` | mantido |
 
 ### 1.2 A regra do dia (cidade × produto **com produtor local**)
 
-`sim/prices.cpp:50-240` (fase 8 do dia, `sim_day.cpp:177-179`), depois de
+`sim/prices.cpp:45-240` (fase 8 do dia, `sim_day.cpp:177-179`), depois de
 comércio e contabilidade:
 
 ```
@@ -74,13 +125,13 @@ price = price_guard(price)                                // :21-26, finito e > 
 Constantes: `kPriceSmoothing = 0,20`, `kPriceMarkupBase = 0,08`,
 `kPriceMarkupGain = 0,55`, `kPriceMarkupOccupancyGain = 0,25`,
 `kPriceMarkupMax = 2,20`, `kPriceMaxDailyMove = 0,06`
-(`sim/sim_constants.h:739,752-755,759`). **O markup 8–220% é exatamente o que o
-normativo manda manter.**
+(`sim/sim_constants.h:739,752-755,756-759`). **O markup 8–220% é exatamente o
+que o normativo manda manter.**
 
-Cidade **sem produtor local** (`prices.cpp:75-114`): o alvo é o **CIF do dia**
-(`city.import_price[p]`), nos dois sentidos, com a mesma suavização e o mesmo
-passo; **sem importação do dia (`imported ≤ 0`) o preço não se move** — não se
-inventa cotação.
+Cidade **sem produtor local** (`prices.cpp:75-114`): o alvo é a referência de
+origem do dia (`city.import_price[p]`, âncora + tarifa, **sem frete**), nos dois
+sentidos, com a mesma suavização e o mesmo passo; **sem importação do dia
+(`imported ≤ 0`) o preço não se move** — não se inventa cotação.
 
 ### 1.3 "Custo variável por planta" — como é calculado hoje
 
@@ -100,42 +151,60 @@ invisíveis hoje porque o `base` cobre o buraco):
 
 1. **Denominador = capacidade nominal, não produção**: extração com
    `mine_stage_factor` 5% ou fazenda entressafra produzem muito menos que a
-   capacidade, mas o numerador já é escalado por `operating`
-   (`labor.cpp:39-60,80-110`); dividir o numerador operado pela capacidade
-   nominal **subestima** o custo por tonelada produzida em até ~20×.
+   capacidade. O numerador atual é **parcialmente** operado (`workers` já é
+   sazonal; `opex` não), então dividir pela capacidade nominal **subestima** o
+   custo por tonelada produzida. A D2 fecha isso com numerador e denominador
+   ambos operados (§2.1).
 2. **`opex` e folha são por operação, não por tonelada**: `paid_opex = opex ×
-   opex_factor × operating` e a folha é paga por trabalhador empregado
-   (`labor.cpp:84-110`). Hoje, portanto, o "custo unitário" já é uma mistura
-   declarada de variável (insumo, energia) e quase-variável (folha/opex
-   acompanham a operação, com piso de stand-by de 5%).
+   opex_factor × operating` e a folha é paga sobre as vagas × operação
+   (`labor.cpp:84-110`, `:640-641`), nunca por tonelada. Hoje, portanto, o
+   "custo unitário" já é uma mistura declarada de variável (insumo, energia) e
+   quase-variável (folha/opex acompanham a operação, com piso de stand-by de 5%).
 3. **Insumo só do primeiro produtor** (`break` em `:172`/`:179`): cidade com
    receitas diferentes no mesmo produto usa o custo de uma delas.
 4. **Assimetria intra-dia**: `unit_input_cost` lê `city.markets[input].price`
    **durante** o laço que já reescreveu os produtos de índice menor (`:225`).
-   Ou seja: insumo de índice menor entra com o preço **de hoje**, insumo de
-   índice maior entra com o de **ontem**. Não altera o total do dia (o CIF e o
-   clamp são por cidade×produto), mas amarra a ordem de iteração ao preço.
-   `open_prices()` já tem o snapshot limpo do prólogo (`sim_core.cpp:968-978`).
+   Insumo de índice menor entra com o preço **de hoje**; insumo de índice maior,
+   com o de **ontem**. `open_prices()` já tem o snapshot limpo do prólogo
+   (`sim_core.cpp:968-978`) e é a fonte do R4a.
 5. **Duplicação da fórmula** em `production.cpp:275-288` (margem e corte de
-   produção, `:309-322`): a mesma conta, escrita duas vezes; o `unit_labor_opex`
-   de `production.cpp:183-185` é idêntico ao de `prices.cpp:144-145`.
+   produção, `:309-322`): a mesma conta, escrita duas vezes. **Hipótese
+   declarada (M7):** o `unit_labor_opex` de `production.cpp:183-185` (média
+   **por prédio**, dividida por `building.capacity`, sem `output_scale`) só é
+   idêntico ao de `prices.cpp:131-145` (razão **agregada** Σ/Σ sobre a
+   capacidade nominal de todos os prédios do produto) quando a cidade tem **um**
+   prédio por produto; com vários, os dois números divergem. O R4a0 publica
+   `multi_building_pairs` para medir o tamanho do caso.
 
-### 1.4 CIF, competitividade e o teto importado
+### 1.4 Referência de origem, competitividade, frete e tarifa
 
 - Oferta externa = preço local do vendedor × `competitiveness(nation)`
   (`fx.cpp:80-98`: `rate/base_rate` preso a `[kFxBandLow, kFxBandHigh]`, 1,0 em
-  regime fixo) + frete (`freight.cpp:130-143`); tarifa 0 nesta fase
-  (gancho em `fx.cpp:109-159`, aplicado em `trade.cpp:1384-1389`).
-- O CIF executado grava `buyer.import_price[p]` e `buyer.imported[p]`
-  (`trade.cpp:2089-2091` nacional; `:2534` mundial) — é o que a regra de preço
-  consome (`prices.cpp:102-113,211-214`). **Consequência do R4b:** toda
-  arbitragem que liquide precisa gravar os dois campos, senão o piso/CIF da
-  cidade não enxerga a importação e o preço não converge.
+  regime fixo) + frete (`freight.cpp:130-143`). Tarifa 0 nesta fase: entra em
+  `trade.cpp:399-405`, `:835-836`, `:944`, `:1046`, `:1445-1453`, `:1555`,
+  `:1626-1627` (B1).
+- **O que o código grava em `city.import_price[p]` não é o custo entregue.**
+  É a **referência de origem**:
+  `origin_anchor = preço do vendedor × competitiveness` (`trade.cpp:1958-1962`),
+  **sem frete**; os layers de comida/bens somam a tarifa
+  (`:1046`, `:1626-1627`) e os layers nacional/mundial gravam a âncora pura
+  (`:2089`, `:2534`). O frete vive à parte em
+  `import_value = goods_value + freight` (`:2088`, `:2533`).
+- **O custo ENTREGUE** (o "CIF" do R4) é
+  `origin_anchor + unit_tariff + unit_freight = offer.unit_cost` da escada
+  (`:1445-1453`, `:1960-1962`, `:2514`). É essa a grandeza do gatilho da
+  arbitragem (§2.3), não `import_price`.
+- A regra de preço consome a **referência de origem** (sem frete) como alvo/teto
+  (`prices.cpp:102-113,211-214`). Isso é mantido e **declarado** (§2.3, §8-1).
+- O par gravado na liquidação é `buyer.imported[p]` (`:2087`) e
+  `import_price[p]` (`:2089`) no nacional; `:2532-2534` no mundial (B7). **Toda
+  arbitragem que liquide grava os dois**, senão o piso e o teto importado da
+  cidade não veem a importação e o preço não converge.
 
 ### 1.5 Estoque como pool do mercado regional e o gatilho físico de 3 dias
 
-`Market` (`sim_types.h`) é um pool único por cidade×produto:
-`stock`, `supply` (produção do dia), `demand` (compras realizadas),
+`Market` (`sim_types.h:186-208`) é um pool único por cidade×produto:
+`stock`, `price`, `supply` (produção do dia), `demand` (compras realizadas),
 `effective` (tentativa de compra com caixa/insumo por trás), `desired` (desejo,
 sinal da IA), `sold`, `sold_prev`. Não há inventário de comerciante: quem
 importa paga e o bem entra no mesmo pool da cidade.
@@ -144,7 +213,7 @@ O gatilho físico do comércio é `ws.inventory_cover_days = 3,0`
 (`world_state.h:1259`):
 
 - comprador entra na escada se `gap = 3 × daily − (stock + in_transit) > 0`
-  (`trade.cpp:1861-1867` nacional; `:2328-2334` mundial);
+  (`trade.cpp:1861-1867` nacional; `:2328-2333` mundial);
 - vendedor oferece `sellable = stock − daily` (`:1869-1873`, `:2335-2338`),
   i.e., guarda **1 dia** de consumo local;
 - a mesma constante alvo aparece em `production.cpp:233`
@@ -157,19 +226,27 @@ apareça porque o preço entregue está abaixo do preço local.
 
 - `trade_national()` (`trade.cpp:1722-2180`): no-op sem
   `rework.external.national_layer`; agrupa por nação, escada por custo entregue
-  (`origin_anchor = price × competitiveness + frete`, `:1958-1962`), desempate
-  por cidade; liquida por `trade_firm_pay` + `firm_receive` + `settle_freight`;
-  consome o **teto único** `kMaxShipmentsPerDayShared = 2·kMaxShipmentsPerDay`
-  (`sim_constants.h:856`, `ws.shipments_today`).
-- `trade_world()` (`trade.cpp:2186-2600`): no-op sem
+  (`unit_cost = origin_anchor + unit_freight`, com
+  `origin_anchor = price × competitiveness`, `:1958-1962`), desempate por
+  cidade; liquida por `trade_firm_pay` + `firm_receive` + `settle_freight`
+  (`:2040-2078`); consome o **teto único** `kMaxShipmentsPerDayShared =
+  2·kMaxShipmentsPerDay` (`sim_constants.h:848-856`, `ws.shipments_today`).
+- `trade_world()` (`trade.cpp:2186-2642`; B5): no-op sem
   `rework.external.world_trade`; só bens **não alimentares** (comida fica em
   `trade_food`, `:2314-2317`); mesma escada, bônus de permanência de 1% **na
   ordenação** (`WorldPrice::kSupplierBonus`, `world_state.h:479-481`);
-  liquidação com **caixa real** (`trade_firm_room(true)`, sem governo) e
-  registra `world_price.note(product, goods_value + freight, amount)`
-  (`:2537`) e `bop::note_ca` (`:2559-2560`).
+  liquidação com **caixa real** (`trade_firm_room(true)`, sem governo, `:2477`)
+  e registra `world_price.note(product, goods_value + freight, amount)`
+  (`:2537`) e `bop::note_ca` (`:2559-2560`); `shipments_today` em `:2641`.
+- A capacidade de frota usada pelos dois é a **real do R3c**
+  (`route_demand`/`fleet_capacity_scale`, `trade.cpp:2491-2513`), não a do R8
+  (M8).
 - `phase_world()` roda depois de `phase_national()` e antes de `phase_raw()`
   (`sim_day.cpp:103-114`).
+- **Duplicação existente (M1):** a necessidade diária de insumo
+  (`city_demand`) é recalculada em três cópias — `trade_goods` (`:1177`),
+  `trade_national` (`:1750`) e `trade_world` (`:2216`). O R4b-0 extrai uma
+  função só e prova a neutralidade com os pins.
 
 ### 1.7 O que o `world_price`/MA30 é — e o que não é
 
@@ -177,9 +254,10 @@ apareça porque o preço entregue está abaixo do preço local.
 **calendário** com valor/volume **CIF executado** (FOB + frete, **sem tarifa**),
 `p10/p90`, `unserved`, `coverage`; dia com `< kMinTxns = 3` transações, sem
 volume, ou abaixo de `min_volume_share = 1%` do volume da janela é **`carried`**
-(peso 0 no MA30, nunca interpola); `ma30` = média ponderada por volume dos dias
-válidos (`:771-817`); sem dia válido, `has_data = false` → **`no_data` honesto**.
-`row.unit` é o último unit value executado (com `age_days`).
+(peso 0 no MA30, nunca interpola; `finalize_day` `:731-769`); `ma30` = média
+ponderada por volume dos dias válidos (`:771-817`); sem dia válido,
+`has_data = false` → **`no_data` honesto**. `row.unit` é o último unit value
+executado (com `age_days`). O anel é **runtime puro** (fora do save).
 
 **Não é** um preço de referência de decisão: é índice **informativo** no R3 —
 não reescreve preço local (`R3_plano.md:347-349`) — e é **lagging** (30 dias
@@ -189,14 +267,14 @@ calendário), **fino** (`min_txns` 3) e **ausente** nos bens de comércio raro.
 
 | Invariante | Onde | Regra para o R4 |
 | --- | --- | --- |
-| `M` conservado (`ΔM == emission_today + bank_money_today`) | `sim_core.cpp:1503`, `balance.cpp` | arbitragem é pagamento privado↔privado: `ΔM = 0`, nada de caixa novo |
-| `firm_sub + service_sub == private_cash` | R1a (`sim_types.h:1991-2035`) | `trade_firm_pay`/`firm_receive`/`service_receive`/`settle_freight` |
-| Claim/depósito (R2b1) | `deposit.cpp:105-167` | arbitragem usa `trade_firm_room(true)` (saque atômico) |
-| Preço finito e > 0 | `prices.cpp:16-26`, `check_invariants` | piso 0 é proibido: guarda numérica + fallback declarado |
-| Comida (portão M2) | harness `c1_world_ai_365.gd` | R4b não toca comida; R4a não pode piorar o portão |
-| Determinismo | A2/S16 (`R3_plano.md:838`) | `std::map`/chaves inteiras/`stable_sort` com desempate completo |
-| Save | v45 (`R3.md:1535`) | flags OFF não gravam chave nova; ligadas só publicam |
-| OFF bit a bit | pins de `main` (§4) | o caminho com flag false tem de sair do mesmo lugar de hoje |
+| `M` conservado (`ΔM == emission_today + bank_money_today`) | `sim_core.cpp:1551` (chamada) e `:1642` (definição); `sim_day.cpp:27` (traço) | arbitragem é pagamento privado↔privado: `ΔM = 0`, nada de caixa novo |
+| `firm_sub + service_sub == private_cash` | R1a, `sim_types.h:1882`, `:2142`, `:2173` | `trade_firm_pay`/`firm_receive`/`service_receive`/`settle_freight` |
+| Claim/depósito (R2b1) | `deposit.cpp:105-167` | arbitragem usa `trade_firm_room(true/false)` (saque atômico) |
+| Preço finito e > 0 | `prices.cpp:21-26`, `check_invariants` | preço inválido nunca é publicado; ramo congelado declarado (D12) |
+| Comida (portão M2) | harness `c1_world_ai_365.gd` | R4b não arbitra comida (D5); R4a não pode piorar o portão |
+| Determinismo | A2 da D-131 (`R3_plano.md:838`) | `std::map`/chaves inteiras/`stable_sort` com desempate completo |
+| Save | v45 (`R3.md` §17, `:1245-1312`; B4) | flags OFF não gravam chave nova; ligadas só publicam |
+| OFF bit a bit | pins de `main` (§4.2) | o caminho com flag false tem de sair do mesmo lugar de hoje |
 
 ---
 
@@ -207,41 +285,87 @@ calendário), **fino** (`min_txns` 3) e **ausente** nos bens de comércio raro.
 **Fórmula (substitui `prices.cpp:184-187`; o markup de `:193-201` não muda):**
 
 ```
-var_unit = unit_input_cost + unit_labor_opex_op + power_term
-  unit_input_cost     = Σ insumos por tonelada, preço de ABERTURA do dia
-                        (open_prices()[city][input], não o market mutado)
-  unit_labor_opex_op  = Σ_b (workers_b·wage_b + opex_b)
-                        / max(Σ_b capacity_b · operating_b, ε)
-  operating_b         = operating_of(city, b)   // labor.cpp:39-60
-  power_term          = industrial ? city.power_cost_per_value × base : 0
-cost_floor = var_unit > 0 ? var_unit : fallback
-target     = cost_floor × (1 + markup)                       // markup 8..220%
-CIF        = max(cif, var_unit)                              // :211-214 atualizado
+// operating_b: labor.cpp:39-60 extraído para SimCore::operating_of(city,b)
+// (M2). As cópias inline de labor.cpp:549-559 e :619-631 passam a chamar o
+// método; o fator de energia fica no chamador, como hoje. `opex_factor`
+// (labor.cpp:20-26, fator de profundidade) é extraído junto.
+
+// D1: folha+opex INCORRIDOS no dia — a mesma base de labor.cpp:84-110
+labor_opex_b = (jobs_b·wage_b + opex_b·opex_factor_b) · operating_b
+
+// D2: numerador e denominador carregam `operating`; a razão é a régua
+// unitária, não o custo do dia dividido pela capacidade nominal
+operated_capacity = Σ_b capacity_b · output_scale_b · operating_b
+
+primária (recipe < 0 && input_product < 0):
+    // D3: régua DECLARADA (ai_templates.cpp:42-73, jobs_per_ton/wage/opex_per_ton)
+    unit_labor_opex_op = jobs_per_ton·wage + opex_per_ton·depth_opex_factor
+    // sem declaração: cai no observado (mesma razão de labor_opex_b)
+industrial:
+    unit_labor_opex_op = Σ_b labor_opex_b / max(operated_capacity, ε)
+
+unit_input_cost = Σ_slot input_qty/yield · open_prices()[city][input]   // :147-180
+power_term      = industrial ? city.power_cost_per_value · base : 0    // :181-183
+var_unit        = unit_input_cost + unit_labor_opex_op + power_term
 ```
 
+**Ramos (D12 + A4) — o markup só existe quando há piso:**
+
+```
+congelado = !isfinite(var_unit) || var_unit ≤ ε || operated_capacity < ε
+
+if congelado:
+    target = market.price          // preço ANTERIOR, sem ×(1+markup)
+    prices.no_operated_capacity[p] += 1   // se operated < ε
+    prices.no_cost_floor[p] += 1          // se var_unit ≤ 0 / não finito
+else:
+    cost_floor = var_unit
+    target = cost_floor × (1 + markup)    // markup 8..220%, :193-201
+
+// teto de concorrência importada nos DOIS ramos; `import_price` é a
+// REFERÊNCIA DE ORIGEM (âncora + tarifa, sem frete) — nunca "CIF"
+if import_price[p] > 0 && imported[p] > 0 && import_price[p] < target:
+    target = congelado ? import_price[p]
+                       : max(import_price[p], var_unit)
+```
+
+- **Por que o fallback não deriva +8%/dia (A4):** com `target = market.price`
+  e `next = price + (target−price)·0,20`, o preço fica **exatamente** no
+  anterior. O único movimento possível é a descida até a referência de origem
+  quando há importação mais barata (`imported > 0`), limitada pelo passo de 6%.
+  É o "congelado, mas ainda sujeito ao teto de concorrência importada" da D12.
 - **`base` sai do piso**; permanece como preço inicial, referência de
   elasticidade, proxy de energia e amortecimento de passo (§1.1).
-- **`fallback` quando `var_unit ≤ 0`** (bem com custo variável nulo por dado,
-  ex.: prédio sem folha, sem opex e sem insumo): **mantém o preço anterior** e
-  publica `prices.no_cost_floor[produto] += 1`. Nada de piso inventado —
-  regra do projeto: onde o dado não existe, o sistema declara a ausência.
 - **Snapshot de abertura no insumo**: troca `city.markets[input].price` por
-  `open_prices()[city_index][input]`. Remove a assimetria de ordem (§1.3-4),
-  corta a realimentação intra-dia e é pré-requisito do gate de deflação: o custo
-  de hoje passa a depender só do fecho de ontem.
-- **Denominador operado, não nominal** (§1.3-1): é o que faz "custo variável da
-  produção" significar custo por tonelada **produzida**. O `production.cpp`
-  (margem e corte) passa a chamar o **mesmo helper** para o corte não divergir
-  do piso.
-- **Helper único**: `SimCore::unit_variable_cost(city, product, price_source)`
-  (`price_source = {OpenSnapshot, Market}`), usado por `prices.cpp` e
-  `production.cpp`; o comportamento legado fica no caminho `Market` + `/capacity`
-  enquanto a flag estiver off (mundo bit a bit).
-- **Publicação** (status, só leitura): `prices.floor_cost` (flag),
-  `prices.var_unit_p50/p90` por produto, `prices.price_over_base` por produto
-  (razão ponderada por venda), `prices.price_over_var` (margem de contribuição
-  realizada), `prices.no_cost_floor`, `prices.cif_bound_days`,
-  `prices.operated_ratio` (Σoperating/Σcapacity por produto).
+  `open_prices()[city][input]`. Remove a assimetria de ordem (§1.3-4), corta a
+  realimentação intra-dia e é pré-requisito do gate de deflação: o custo de
+  hoje passa a depender só do fecho de ontem.
+- **D2 — o que "operado" muda de fato:** como numerador e denominador carregam
+  o mesmo `operating`, a razão é a régua unitária da planta; o caso que o
+  denominador nominal erra hoje é a **extração** (estágio 5%) e a **entressafra**
+  — lá o numerador observado cai com a operação e a capacidade nominal não, e a
+  conta antiga subestimava o custo por tonelada. Para indústria com `jobs` fixos
+  a razão é a mesma do custo cheio; o ganho é não depender da utilização do dia.
+- **D3 — primária declarada:** `ai_templates.cpp:42-73` é a **fonte única** dos
+  21 primários (`kPrimaries`, lida por `primary_template_table()`); os números
+  são engenharia declarada, não observação. Sem template (bem sem primário
+  declarado), cai no observado e, se o resultado for ≤ 0, no ramo congelado.
+- **Helper decomposto (M3):** em vez de um `unit_variable_cost` monolítico,
+  dois helpers:
+  - `SimCore::unit_labor_opex(city, product, LaborCostSource{LegacyNominal,
+    Operated})` — folha+opex por capacidade (nominal ou operada);
+  - `SimCore::unit_input_cost(building|city, recipe, PriceSource{OpenSnapshot,
+    Market})` — insumo por tonelada da receita.
+  `prices.cpp` usa `Operated + OpenSnapshot` (piso) e o caminho
+  `LegacyNominal + Market` fica para a flag off (mundo bit a bit).
+  `production.cpp` usa `Operated` para folha/opex e a **receita do próprio
+  prédio** para insumo, preservando a margem com **receita de co-produto**
+  (`production.cpp:289-310`) — o corte não volta a achar prejuízo onde não há.
+- **Publicação** (só leitura; §4.4): `prices.var_unit_p50/p90` por produto,
+  `prices.price_over_base`, `prices.price_over_var`, `prices.no_cost_floor`,
+  `prices.no_operated_capacity`, `prices.cif_bound_days`,
+  `prices.operated_ratio`, `prices.multi_building_pairs`, e a série/matriz do
+  R4a0.
 
 **Efeito esperado e declarado:** com superabundância o preço cai até
 `var_unit × (1 + 0,08)`; hoje ele para em `base` (ou no custo, se maior). Isso
@@ -252,88 +376,210 @@ muda o nível de preço de qualquer bem cujo custo variável esteja abaixo do ba
 de Leontief `p_i = (Σ_j a_ij · p_j + w_i)(1+m)` com `m ≥ 0,08`. Com folha/opex
 positivos existe ponto fixo positivo único; a dinâmica diária (20% de
 convergência, 6% de passo) é contrativa dentro do domínio. O risco não é
-divergir para zero, é **cair de nível** (§5).
+divergir para zero, é **cair de nível** (§5-1).
 
 ### 2.2 R4b — arbitragem por preço
 
-Duas pernas, ambas **aditivas**: uma passada nova
-`trade_arbitrage()` chamada em `sim_day.cpp` **depois** de `phase_world()` e
-**antes** de `phase_raw()`, com guarda de flag no topo (OFF = bit a bit). Ela
-consome **o que sobra** de `ws.shipments_today` e de capacidade de frota — quem
-tem falta física continua na frente.
+#### 2.2.1 Posição no dia, reuso e teto (D10, C2, M1)
 
-#### R4b-1 — comprar barato (importar para o pool da cidade compradora)
+`trade_arbitrage()` é o **último passo de `phase_trade`**, entre
+`trade_goods()` (`trade.cpp:2647`) e o `finalize_day` do `world_price`
+(`:2651-2656`):
 
 ```
-ref_local  = open_prices()[buyer][p]                    // preço de abertura
-best_offer = min_sellers( origin_price·competitiveness + unit_freight )   // CIF
-spread     = ref_local − best_offer
-entra se:  spread ≥ kArbMinSpread × ref_local           // default 0,05 (declarado)
-quantidade ≤ min( unmet,                             // effective − demand do dia
-                  kArbCoverDays × daily,             // default 1,0 dia
-                  sellable_arb, cash_room, fleet_room, teto de embarques )
-unmet      = max(0, market.effective − market.demand)    // falta real do dia
+phase_trade():          // trade.cpp:2645-2658
+    trade_food();       // comida, prioridade de fase
+    trade_goods();      // bens não alimentares
+    trade_arbitrage();  // R4b — depois de TODO o comércio e do consumo
+    finalize_day(); observe();
 ```
 
-- **Sem estocagem especulativa:** o volume é limitado pela demanda **não
-  atendida do próprio dia** (`effective − demand`, `consumption.cpp:418-426` e
-  `production.cpp:338-350`) e por **um dia** de necessidade. O que entra é
-  consumido; se não houver falta real, não entra nada, por maior que seja o
-  spread. A cobertura alvo (`inventory_cover_days`) não é ampliada.
-- **Liquidação idêntica à R3c**: `trade_firm_pay(true, total, kR1ImportsAbroad)`
-  → `firm_receive(goods)` no vendedor → `settle_freight(buyer, seller, freight)`
-  (`trade.cpp:2520-2523`); grava `imported`, `import_price`, `import_value`,
-  `exported`, `export_value`, `world_price.note` e (na camada mundial)
-  `bop::note_ca`. **Nada de `government_budget`** e nada de moeda criada.
-- **Camada**: se vendedor e comprador estão na mesma nação, o fluxo é nacional
-  (registro `r3.note_national`); se cruzam fronteira, é mundial (BoP).
-- **Efeito de segunda ordem pretendido:** a importação gravada faz a regra de
-  preço puxar o alvo para o CIF (`prices.cpp:211-214`) → o preço local desce até
-  o CIF em passos diários → o spread fecha e o fluxo **para sozinho**. É o
-  mecanismo auto-limitante da arbitragem.
+Por que exatamente aí:
 
-#### R4b-2 — vender caro (exportar acima da própria necessidade)
+- **D10 precisa ser lido com o `finalize_day`:** rodar depois do *retorno* de
+  `phase_trade` jogaria o volume no anel do dia seguinte (o `finalize_day` zera
+  `day_value`/`day_volume`, `world_state.h:763-767`). A chamada é o último passo
+  **antes** dele — depois de todo o comércio, no anel do próprio dia.
+- **C2/D10:** `trade_food` e `trade_goods` já consumiram o teto compartilhado
+  (`ws.shipments_today`, `:1153`/`:1712`); a arbitragem só usa **a sobra**
+  (`kMaxShipmentsPerDayShared`, `sim_constants.h:856`) e nunca passa na frente
+  da comida.
+- **D9:** nesse ponto o dia inteiro já aconteceu — produção (`sim_day.cpp:101`),
+  renda/consumo das famílias (`:117`), região (`:125`), serviços
+  (`:147`), `phase_trade` (`:163`) — então `market.effective`/`demand` refletem
+  insumo **e** bem final.
+- **D9/MA30:** antes de `finalize_day`, o volume do dia entra no anel do
+  **próprio dia**; a guarda lê o MA30 do **fecho anterior** (sem
+  auto-referência no mesmo dia).
+- Antes de `phase_prices` (`sim_day.cpp:178`), então `imported`/`import_price`
+  gravados hoje já governam o alvo de preço hoje.
+
+**Reuso (M1) — R4b-0, sha-neutro:** extrair de `trade_national`/`trade_world`
+três helpers e usá-los nos dois, em `trade_goods` e na passada nova:
+1. `city_input_demand()` — a conta de `trade.cpp:1177/1750/2216` (hoje em três
+   cópias; a função passa a ser a única, inclusive para `trade_goods`);
+2. `build_offer_ladder(product, buyer, PriceSource)` — `origin_anchor`,
+   `unit_freight`, `unit_tariff`, `unit_cost` e `stable_sort` com desempate
+   completo (`:1958-1970`, `:2380-2445`);
+3. `settle_shipment(pair, amount, policy)` — capacidade por habitante
+   (`kTradeCapacityPerCapita`), `fleet_capacity_scale`/`route_demand`,
+   `trade_firm_pay`/`firm_receive`/`settle_freight`, estoque→`in_transit`,
+   `Shipment`, `TradeOrder`, `imported`/`import_price`/`import_value`,
+   `world_price.note`, `bop::note_ca` e os `r3.note_*`
+   (`:1990-2095`, `:2464-2560`). `policy` diz se o governo pode pagar
+   (`allow_government`): a arbitragem usa **só caixa privado**
+   (`trade_firm_room`, sem `government_budget`).
+O R4b-0 não muda comportamento: os três chamadores passam a usar o mesmo código
+e os pins 10/90/365 têm de sair **idênticos**.
+
+#### 2.2.2 Perna de compra (D9, C3, D5, D6, M9)
 
 ```
-sellable_arb = max(0, stock − kArbMinCoverDays × daily) − sellable_normal
-               // default kArbMinCoverDays = 0,5 dia; sellable_normal guarda 1 dia
-destino elegível se: delivered ≥ origin_anchor × (1 + kArbMinMargin)  // default 0,05
+para cada produto p NÃO ALIMENTAR (food_calories(p) == 0):
+  para cada cidade compradora B:
+    ref_local = open_prices()[B][p]                    // abertura (M9)
+    inbound   = Σ in_transit[to=B][p]                  // :1209-1215
+    unmet     = max(0, market.effective − market.demand)  // fim do dia
+    unmet_net = max(0, unmet − inbound)                // não pede o que já vem
+    day_need  = max(market.demand, market.effective)
+    se unmet_net ≤ ε: continua
+
+    para offer na escada de p para B (preço de ABERTURA nos dois lados):
+      delivered = offer.origin_anchor + offer.unit_tariff + offer.unit_freight
+      spread    = ref_local − delivered
+      se spread < kArbMinSpread × ref_local: break    // escada ordenada
+      se world_price.has_data(p)
+         && (delivered − offer.unit_tariff) > kBubbleMultiple × ma30(p):
+          continue                                   // não paga bolha de origem
+      amount = min(unmet_net,
+                   kArbCoverDays × day_need,          // default 1,0 (defensivo)
+                   offer_arb do vendedor (§2.2.3),
+                   cash_room (trade_firm_room),
+                   fleet_room (R3c),
+                   kMaxShipmentsPerDayShared − shipments_today)
+      se amount > 0: settle_shipment(...); shipments_today += 1
 ```
 
-- Sobra de estoque **acima do piso de cobertura** da cidade vendedora é oferecida
-  **só** a destinos que paguem o prêmio mínimo depois do frete. Hoje a sobra é
-  oferecida a qualquer comprador com falta — a diferença é o **preço** no filtro.
-- **Perna declarada de risco** (mexe no estoque de trabalho): por isso tem gate
-  próprio e pode ser entregue depois do R4b-1 (§4).
+- **`unmet` no ponto novo (C3):** `effective` é a tentativa financiada do dia e
+  `demand` a compra realizada, nos dois sentidos (`consumption.cpp:414-426`,
+  `:1094-1137`, `:1217-1227`; `production.cpp:337-351`). No fim de
+  `phase_trade` ele cobre **insumo industrial e bem final**, o que a posição
+  antiga (antes de `phase_raw`) não fazia. Limitações **declaradas**: (a) o
+  insumo só entra em `effective` quando a usina teve venda ontem
+  (`production.cpp:337`), então planta sem venda de ontem subdeclara a
+  necessidade; (b) `effective`/`demand` incluem as **vendas de exportação** da
+  própria cidade, que entram nos dois lados e **não** afetam o `unmet`; (c)
+  `in_transit` é subtraído para não pedir de novo o que o comércio normal já
+  mandou (chega dia+1).
+- **Por que não há estocagem especulativa:** o volume é limitado pela falta real
+  do dia (`unmet_net`) e por `kArbCoverDays × day_need` (1,0 = defensivo,
+  não vinculante quando `unmet ≤ day_need`). A cobertura alvo
+  (`inventory_cover_days = 3,0`) **não** é ampliada.
+- **Comida (D5/M5):** o laço começa com `if (food_calories(p) > 0) continue;` e
+  a flag `arb_food` (§4.1) existe só para o teste provar a exclusão.
+- **M9 — spread sem assimetria:** `ref_local` **e** o preço do vendedor vêm de
+  `open_prices()`. Hoje o preço de bens só é escrito em `phase_prices` e
+  `phase_clamp` (fim do dia), então a escada já veria a abertura; usar a fonte
+  explicitamente imuniza a passada de um escritor intra-dia futuro (serviços
+  escrevem só `service_markets`).
+- **Efeito de segunda ordem pretendido:** a importação grava `imported` e
+  `import_price`; a regra de preço (`prices.cpp:211-214`) puxa o alvo para a
+  referência de origem → o preço local desce em passos diários → o spread
+  fecha → o fluxo para sozinho. É o mecanismo auto-limitante.
 
-### 2.3 Qual referência a arbitragem usa (decisão)
+#### 2.2.3 Perna de venda (D5)
 
-| Opção | Prós | Contras | Veredito |
-| --- | --- | --- | --- |
-| **A. MA30 como gatilho** | é "preço mundial" de verdade, suavizado | lagging de 30 d; `no_data` na maior parte dos bens finos e nos primeiros 30 dias; faria a arbitragem morrer exatamente quando é necessária; índice de transações executadas — realimentaria a si mesmo | rejeitada como gatilho |
-| **B. par local (preço da cidade × CIF do dia)** | sempre existe (sem `no_data`), é a mesma variável que a regra de preço já usa para o teto importado, converge sozinho | não tem noção de "caro no mundo" | **adotada como gatilho** |
-| **C. B + MA30 como guarda e publicação** | gatilho honesto e guarda contra bolha/crash | exige tratar `no_data` | **adotada** |
-
-**Proposta concreta:**
+Roda **depois** de `trade_food`/`trade_goods`; `stock_now` já está líquido das
+vendas normais do dia (não há oferta pendente), então a perna é aditiva sobre o
+que **sobrou**, sem subtrair `sellable_normal`.
 
 ```
-gatilho    = spread = ref_local − best_offer  (opção B)
-guarda     = se world_price.row(p).has_data:
-                 arbitragem de compra só até kBubbleMultiple × ma30 (default 3,0)
-                 (ref_local acima disso = bolha local: não alimentar com carga)
-                 arbitragem de venda bloqueada se ref_local < ma30 / kBubbleMultiple
-publicação = arb_tons, arb_value, cif_over_ma30 = best_offer/ma30 − 1
-             reference = "local_pair"            (ma30 no_data)
-                       | "local_pair+ma30_guard" (ma30 com dado)
+stock_now    = seller.markets[p].stock                    // já líquido do dia
+local_demand = max(0, market.demand − city.exported[p])   // compras locais do dia
+daily_ref    = max(local_demand, market.sold_prev)        // 1 dia de necessidade
+offer_arb    = max(0, stock_now − kArbMinCoverDays·daily_ref)  // D5: 0,5 dia
+
+para cada destino D ≠ origem:
+  delivered = origin_anchor + unit_tariff + unit_freight  // custo entregue
+  spread    = open_prices()[D][p] − delivered             // espelho da compra
+  elegível se spread ≥ kArbMinSpread × open_prices()[D][p]
+             e (sem has_data OU open_prices()[D][p] ≥ ma30 / kBubbleMultiple)
 ```
 
-- O MA30 **não decide** o fluxo: ele **cerca** o fluxo e dá o benchmark de
-  avaliação (`cif_over_ma30` mostra se a arbitragem compra abaixo ou acima do
-  mundo).
-- **Mismatch de unidade, declarado:** o MA30 é CIF **sem tarifa**; o CIF local
-  inclui tarifa (hoje 0). Quando a fase política ligar tarifas, a guarda compara
-  `best_offer_pre_tarifa` com o MA30 — não se compara CIF com tarifa contra
-  índice sem tarifa.
+- `kArbMinCoverDays = 0,5` (D5): a cidade vendedora **nunca** desce abaixo de
+  meio dia de necessidade local (`daily_ref`). `local_demand` desconta as
+  exportações do próprio dia (`city.exported[p]`); `sold_prev` entra como
+  referência conservadora quando não há compra local hoje.
+- **Espelho da compra:** "vender caro" usa a mesma variável do gatilho de
+  compra — o **preço local do destino** contra o **custo entregue** — com o
+  mesmo `kArbMinSpread`. Não existe prêmio sobre a âncora de origem: o vendedor
+  recebe `origin_anchor`, o frete vai ao dono (R3b) e o que precisa fechar é o
+  spread do destino. Isso vale para **insumo e bem final**; para bem final o
+  layer normal pode ter oferecido o estoque todo e não ter vendido, e a perna
+  tenta um destino premium com o que restou.
+- A perna é declarada de risco (mexe no estoque de trabalho): gate próprio e
+  pode ser entregue depois do R4b-1 (§4.2).
+- **Não se aplica a comida** (o produto já é filtrado na passada).
+
+#### 2.2.4 Liquidação (A3/M1)
+
+- `settle_shipment` da §2.2.1: comprador paga `amount × unit_cost` pelo caixa
+  privado (`trade_firm_pay(abroad, …, flow)`, com `kR1ImportsAbroad` no mundial
+  e `kR1TradeDomestic` no nacional), vendedor recebe
+  `goods_value = amount × origin_anchor` (`firm_receive`), frete vai ao dono
+  (`settle_freight`, R3b), estoque sai do vendedor e entra em `in_transit`
+  (chega dia+1), `Shipment`/`TradeOrder` são criados. **Sem
+  `government_budget`** e **sem moeda criada**.
+- Mesma nação → nacional (`r3.note_national`, sem BoP). Nações diferentes →
+  mundial (`world_price.note` e `bop::note_ca` do R3e) — e aí `world_trade`
+  tem de estar ligado.
+- `imported`, `import_price`, `import_value` são gravados sempre (a regra de
+  preço depende disso). A arbitragem grava
+  `import_price = origin_anchor + unit_tariff` (hoje tarifa 0, igual aos layers
+  de comida/bens) e `import_value = goods_value + freight`; `settle_shipment`
+  recebe o valor pronto, para os layers existentes manterem a fórmula atual
+  (R4b-0 sha-neutro).
+
+### 2.3 Referência, guarda e nomes (D6, D11, A5, M4)
+
+**Nomes — e o que cada um mede:**
+
+| Nome no plano | No código | Fórmula | Frete? | Tarifa? |
+| --- | --- | --- | --- | --- |
+| **âncora de origem** | `origin_anchor` | preço do vendedor × `competitiveness` | não | não |
+| **referência de origem** | `city.import_price[p]` | âncora + tarifa nos layers de comida/bens (`:1046`, `:1626-1627`); âncora pura em nacional/mundial (`:2089`, `:2534`) | **não** | sim (hoje 0) |
+| **custo entregue (CIF do R4)** | `offer.unit_cost` | âncora + tarifa + frete (`:1445-1453`, `:1960-1962`, `:2514`) | **sim** | sim |
+| **preço mundial MA30** | `WorldPrice::Row.ma30` | CIF executado (bens + frete), ponderado por volume | sim | **não** |
+
+`import_price` **nunca** é chamado de CIF neste plano. A diferença entre as
+duas grandezas é o frete (e a tarifa no MA30), e ela é **declarada**: a regra
+de preço continua mirando a referência de origem sem frete; o gatilho da
+arbitragem usa o entregue. O frete é serviço pago ao setor de transporte (R3b),
+não valor do bem.
+
+**Gatilho e guarda (D6):**
+
+```
+gatilho (opção B): spread = ref_local − delivered (custo entregue)
+guarda  (opção C): só se world_price.row(p).has_data:
+    compra: rejeita oferta se (delivered − unit_tariff) > kBubbleMultiple × ma30
+            // NÃO bloqueia importar para cidade com preço local 3× o mundo:
+            // isso é o caso em que a arbitragem funciona (derruba a bolha)
+    venda:  rejeita destino se ref_dest < ma30 / kBubbleMultiple
+    no_data: segue SEM guarda; publica reference = "local_pair"
+publicação: arb_tons, arb_value, spread realizado (p50/média),
+            cif_over_ma30 = delivered_pre_tariff/ma30 − 1,
+            reference = "local_pair" | "local_pair+ma30_guard"
+```
+
+- **M4 corrigido:** a guarda é contra **pagar a bolha alheia** (origem cara em
+  relação ao mundo) e contra **despejar em mercado colapsado** (destino abaixo
+  de MA30/3) — não contra importar para a cidade cara local.
+- **Sem auto-referência:** a guarda lê o MA30 do fecho anterior (a passada roda
+  antes de `finalize_day`).
+- **Mismatch de unidade, declarado:** o MA30 é CIF **sem tarifa**; a guarda
+  compara `delivered − unit_tariff` com o MA30. Com tarifa 0 hoje a diferença é
+  nula; quando a fase política ligar tarifas, a comparação continua maçã×maçã.
 - **`no_data` é estado honesto:** sem MA30 o fluxo funciona no par local e o
   status publica `reference = "local_pair"`; nunca se inventa referência.
 
@@ -341,28 +587,41 @@ publicação = arb_tons, arb_value, cif_over_ma30 = best_offer/ma30 − 1
 
 Markup `0,08..2,20` e a forma `ln(1+excesso) + prêmio de ocupação`
 (`prices.cpp:193-200`); `kPriceSmoothing = 0,20` e o passo diário
-(`:73-74,224,259-264`); o CIF como teto de concorrência nos dois sentidos
-(`:211-214`); o estoque como pool regional (`Market`, §1.5); o teto único de
-embarques (`kMaxShipmentsPerDayShared`); frete ao dono (R3b); os limites de
-capacidade (R8); a IA (`ai_brain`) — ela lê preço, não regra de preço.
+(`:73-74,224,259-264`); o teto de concorrência importada nos dois sentidos
+(`:211-214`), agora sobre a **referência de origem** (sem frete, declarado); o
+estoque como pool regional (`Market`, §1.5); o teto único de embarques
+(`kMaxShipmentsPerDayShared`); frete ao dono (R3b); os limites de capacidade
+(R8/frota real); a IA (`ai_brain`) — ela lê preço, não regra de preço; a
+**elasticidade ancorada no base** (D7): com o preço abaixo do base,
+`price_demand_scale` devolve 1,0 e o freio de demanda some — o efeito é
+declarado e medido, e a recalibração fica para pós-R4.
 
 ---
 
-## 3. Contrato e conservação
+## 3. Contrato e conservação (A3)
 
 A arbitragem **não** cria nem destrói dinheiro: é o par da linha 3 do contrato
-do R3 (`R3_plano.md:632`).
+do R3 (`R3_plano.md:632`), **sem** a linha 7 (BC) e sem as linhas 8/9 (RoW), o
+que mantém `ΔM = 0`.
 
-| Evento | ΔFir (vendedor / comprador) | ΔBan | ΔM | Checagem |
-| --- | ---: | ---: | ---: | --- |
-| Compra barato (importação) | `+V` / `−(V+F)` | `−x` (claim sacado) | **0** | `Δclaim = ΔD_f = Δbank.cash = −x`; `Σ débito == Σ crédito`; `frete` ao dono (R3b) |
-| Venda caro (exportação) | `+V` / — (comprador externo) | `−x` no comprador | **0** | mesma identidade no comprador |
-| Estoque | `stock −= amount` no vendedor; `in_transit` → `stock` no comprador (dia+1) | — | 0 | massa: `Σ stock + Σ in_transit` conservado |
+**Nas duas pernas o comprador é uma cidade simulada** (não existe "comprador
+externo"): o pagamento sai de `buyer_city.trade_firm_pay(...)` com saque
+atômico de claim (`trade.cpp:2477`, `:2520`; `deposit.cpp:105`).
 
-Gates contábeis (por dia, no harness): `ΔM == emission_today + bank_money_today`
-(núcleo já verifica, `sim_core.cpp:1503`); `Σ debitado == Σ creditado` na
-passada; `firm_sub + service_sub == private_cash`; `Σ frete_pago ==
-Σ frete_recebido`; preço finito e > 0 em todas as cidades×produtos.
+| # | Evento | ΔFir (A vendedor / B comprador) | ΔBan | ΔM | Checagem |
+| --- | --- | ---: | ---: | ---: | --- |
+| 1 | **Compra barato** (B importa de A; nacional se mesma nação, mundial se cruza) | `+V+F` (A, com `+F` no privado da origem/R3b) / `−(V+F)` (B), dos quais `x` do claim: `ΔFir_B = −(V+F−x)` + `ΔBan −x` | `−x` (claim de B) | **0** | `Δclaim = ΔD_f = Δbank.cash = −x`; `Σ débito == Σ crédito`; `Σ frete_pago == Σ frete_recebido` |
+| 2 | **Venda caro** (A — cidade simulada — exporta para B — cidade simulada) | mesma forma da linha 1, com A e B trocados: `+V+F` (A) / `−(V+F)` (B) | `−x` (claim de B) | **0** | mesma identidade; **não** existe "comprador externo" |
+| 3 | **Estoque** | — | — | 0 | `stock −= amount` (A); `in_transit → stock` (B, dia+1); `Σ stock + Σ in_transit` conservado |
+| 4 | **BoP (só mundial)** | — | — | 0 | `bop::note_ca(A, +V)`, `bop::note_ca(B, −V)` (`trade.cpp:2559-2560`); `Σ CA = 0` no par |
+| 5 | **Frete** | já em 1/2 | — | 0 | `Σ frete_pago == Σ frete_recebido`; sem `government_budget` |
+
+Gates contábeis (por dia, no harness): `ΔM == emission_today +
+bank_money_today` (núcleo já verifica, `sim_core.cpp:1551/1642`;
+`sim_day.cpp:27`); `Σ debitado == Σ creditado` na passada;
+`firm_sub + service_sub == private_cash` (`sim_types.h:1882/2142/2173`);
+`Σ frete_pago == Σ frete_recebido`; preço finito e > 0 em todas as
+cidades×produtos.
 
 ---
 
@@ -374,6 +633,7 @@ passada; `firm_sub + service_sub == private_cash`; `Σ frete_pago ==
 "prices": {
   "floor_cost": false,
   "arbitrage": false,
+  "arb_food": false,
   "arb_min_spread": 0.05,
   "arb_cover_days": 1.0,
   "arb_min_cover_days": 0.5,
@@ -384,56 +644,149 @@ passada; `firm_sub + service_sub == private_cash`; `Σ frete_pago ==
 - Lido em `edge/definitions_loader.cpp` (bloco `prices`, como `external`),
   guardado em `PricesRework` (`sim/world_state.h`, ao lado de
   `ExternalRework`) e devolvido em `get_rework_params()`.
-- **Compilado = OFF** (`PricesRework{}`), como o `ExternalRework` legado: um
-  mundo sem definitions continua com a regra de hoje.
-- `floor_cost` e `arbitrage` são independentes, mas `arbitrage` **exige**
-  `external.national_layer` ou `world_trade` ligado (sem camada não há escada);
-  combinação inválida → flag tratada como desligada + motivo no status.
-- Os três parâmetros acima são **defaults declarados de balanceamento** (não
-  dado observado) e a decisão de apertá-los é do dono (§8).
-- **Nenhuma flag liga no `rework.json` nesta fase.** O flip para o default do
-  jogo é a sub-fase de fechamento (§4.3), depois dos gates — mesma convenção do
-  R3f (`R3.md:1536`).
+- **Compilado = OFF** (`PricesRework{}`, todos os bool false), como o
+  `ExternalRework` legado: um mundo sem definitions continua com a regra de
+  hoje. O loader **não** aplica default `true` como faz no `external` — o flip
+  é explícito no `rework.json` (§4.2, R4c1/R4c2).
+- `floor_cost` e `arbitrage` são independentes. `arbitrage` **exige**
+  `external.national_layer` (é o único caminho que mantém o teto compartilhado
+  `ws.shipments_today`); pares entre nações exigem também `world_trade`.
+  Combinação inválida → flag tratada como desligada + motivo no status.
+- `arb_food` existe para a exclusão da D5 ser **testável**: `false` no R4b e
+  `true` é combinação não suportada (tratada como `false` com
+  `prices.config_note`).
+- `arb_min_spread`, `arb_cover_days`, `arb_min_cover_days` e `bubble_multiple`
+  são **defaults declarados de balanceamento** (não dado observado). D5 fixou
+  0,5 dia; D6 fixou 3,0×; o spread mínimo fica em §8-2.
 
-### 4.2 Baselines e gates por sub-fase
+### 4.2 Baselines e sub-fases
 
-Pins de `main` (`931bccb2`, default do jogo = R3 ON), confirmados em `R3.md`
-§18 (`:1527-1529`) e `R3_plano.md` §4:
+**Pins de `main` (`931bccb2`, default do jogo = R3 ON)** — `R3.md` §18:
+`de5fd18e…` (10 d) / `81c3a4f6…` (90 d) / `2bb83ef5…` (365 d), em
+`:1527-1529`. `money_end` 6.523.825.051,27 / 6.588.809.469,31 /
+6.598.865.755,16; falências 0/0/3; comida 113/104/112 de 179; drift
+−0,004742/0,005172/0,006706; 0 violações.
+
+**Combo tudo-false (`rework.*` false)** — 10 d e 365 d em `R3.md` §4
+(`:1513-1514`); o **90 d é o pin legado** `3d0d148d…`, medido em `R3.md:62,77`
+(e `R3_plano.md:785`; o mesmo do R2c, `R2.md:421`), **não** no §18 (M6).
 
 | Combo | 10 d | 90 d | 365 d |
 | --- | --- | --- | --- |
 | **R4-OFF** (= default de `main`) | `de5fd18e…` | `81c3a4f6…` | `2bb83ef5…` |
 | **legado tudo-false** (`rework.*` false) | `362e6135…` | `3d0d148d…` | `711c1ff8…` |
 
-`money_end` de referência do default: 6.523.825.051,27 (10 d) /
-6.588.809.469,31 (90 d) / 6.598.865.755,16 (365 d); falências 0/0/3;
-comida (nações **abaixo** do portão) 113/104/112 de 179; drift
-−0,004742 / 0,005172 / 0,006706; 0 violações (`R3.md:1527-1529`).
+Encadeamento (como o R2/R3): **o OFF de cada sub-fase é o ON da anterior, bit a
+bit**, nos três horizontes.
 
-Encadeamento (como o R2/R3): **o OFF do R4b é o ON do R4a, bit a bit.**
-
-| Sub-fase | O que muda | OFF deve reproduzir | Gates do ON |
+| Sub-fase | O que muda | Referência bit a bit | Gates do ON |
 | --- | --- | --- | --- |
-| **R4a0 — instrumentação** | helper `unit_variable_cost` + publicação (§2.1) nos dois caminhos, sem mudar regra; nenhuma flag | `de5fd18e…` / `81c3a4f6…` / `2bb83ef5…` **bit a bit** | `price_over_base` e `var_unit/base` por produto publicados; contagem de `no_cost_floor`; `operated_ratio`; 0 violações |
-| **R4a — piso = custo variável** | §2.1 com `floor_cost = true` | = ON do R4a0 | **365/365 dias; falências ≤ 3; comida ≤ 112/179** (igual ao pin de `main`, sem piora) **ou baseline declarado**; **drift < 0,03**; **0 violações**; `price ≤ 0` = 0; `no_cost_floor` publicado e justificado; margem realizada `price/var_unit ≥ 1,0` em ≥ 95% das cidades×produtos com produtor; nenhum bem com preço acima de `1,08×` do custo em dia sem falta (`imbalance ≤ 1`) |
-| **R4b-1 — comprar barato** | §2.2 perna de compra, `arbitrage = true` | = ON do R4a (bit a bit) | os quatro acima **+** `arb_tons > 0` no ano; `unserved` não pior que R4a; `p90/p10` do preço do mesmo produto entre cidades **não aumenta**; `spread` médio realizado publicado; `Σ débito == Σ crédito`; 0 violação do BoP |
-| **R4b-2 — vender caro** | §2.2 perna de venda | = ON do R4b-1 | os acima **+** nenhum insumo essencial com `stock` zerado em ≥ N dias por causa da venda (N declarado); comida intocada; falências ≤ 3 |
-| **R4c — fechamento** | flip do default (`rework.json`), pins novos 10/90/365, `GAME_STATE` | combo tudo-false: `362e6135…` / `711c1ff8…` | `-Tier pr` verde; `-Tier nightly` no pós-merge |
+| **R4a0 — instrumentação** | helpers (`operating_of` extraído, `unit_labor_opex`, `unit_input_cost`) + `get_price_diagnostics` (§4.4); **nenhuma flag**, nenhuma regra | **OFF = default de `main`**: `de5fd18e…` / `81c3a4f6…` / `2bb83ef5…` | série diária + matriz de fecho exportadas; `var_unit` nominal × operado publicado; `multi_building_pairs`; 0 violações |
+| **R4a — piso = custo variável** | §2.1 com `floor_cost = true` | = ON do R4a0 | estabilidade (§4.3-A) + gates de preço no fecho (§4.3-B) |
+| **R4a2 — encargo de capital** | **CONDICIONAL (D4)**: só abre se os números do R4a pedirem (§8-3); acrescenta depreciação/juro ao piso | = ON do R4a | idem R4a, com `price/var_unit` e `arrears` melhores |
+| **R4b-0 — helpers compartilhados** | extrai `city_input_demand`/`build_offer_ladder`/`settle_shipment` (§2.2.1); **sem flag nova** | = ON do R4a (ou R4a2, se executado) | estabilidade (§4.3-A) idêntica ao R4a; os pins têm de sair iguais |
+| **R4b-1 — comprar barato** | §2.2.2, `arbitrage = true` | = ON do R4b-0 | os de R4a **+** gates de arbitragem (§4.3-C) |
+| **R4b-2 — vender caro** | §2.2.3 | = ON do R4b-1 | os acima **+** gate de insumo essencial (§4.3-D) |
+| **R4c1 — flip do piso** | `rework.json`: `floor_cost = true` (`arbitrage` ainda false); re-pina o default em **10/90/365**; `GAME_STATE` | = **R4a ON** (mesmas flags: floor true, arb false) | pins novos = R4a-ON; **combo tudo-false em 10/90/365** = `362e6135…`/`3d0d148d…`/`711c1ff8…` |
+| **R4c2 — flip da arbitragem** | `rework.json`: `arbitrage = true` sobre o baseline do R4c1; re-pina em **10/90/365**; `GAME_STATE` | = **R4b-2 ON** (floor true, arb true) | pins novos = R4b-2-ON; **combo tudo-false em 10/90/365** de novo (B8); `-Tier pr` verde; `-Tier nightly` pós-merge |
 
-**Custo declarado:** 3 rodadas de 365 d (≈710 s cada, debug) + 3 de 90 d
-(≈196 s) + 3 de 10 d (≈56 s) por combinação medida — a varredura OFF/a/b×3
-horizontes ≈ 40 min de CPU por sub-fase, dentro do ritmo do R3.
+### 4.3 Gates
 
-### 4.3 Gates novos (preço), além dos de estabilidade do R3
+**A. Estabilidade (toda sub-fase, 10/90/365):** dias = horizonte (sem
+travados); **0 violações** de invariante; falências ≤ 3; comida ≤ 112/179
+(baseline de `main`) ou baseline novo declarado; `drift < 0,03`;
+`price ≤ 0` = 0; save round-trip; determinismo (2 execuções, mesmo sha).
 
-| Métrica | Como | Limite |
+**B. Preço — medidos no FECHO (A2), com banda derivada de 20%/dia e passo 6%:**
+
+Amostra: pares cidade×produto **com produtor**, `var_unit > 0`, sem teto
+importado vinculante no dia, e `|Δvar_unit|/var_unit ≤ 1%/dia` na média dos 30
+dias (regime estável). Pares fora da amostra (custo em alta/queda rápida) são
+**reportados à parte**, não gateados.
+
+| Gate | Métrica no fecho | Limite |
 | --- | --- | --- |
-| Deflação | `price_index(t) = Σ_sold p·q / Σ_sold q` normalizado no dia 30 | `price_index(365)/price_index(30)` dentro de banda declarada (evitar colapso de nível); **sem queda monotônica** de mais de N dias seguidos |
-| Espiral | correlação `Δp_out/dia × Δp_in/dia` por cadeia | sinal estável, sem ciclo-limite (mesmo critério do R3 §2.9 para o câmbio) |
-| Piso | `min(price/var_unit)` por cidade×produto com produtor | `≥ 1,0` (margem ≥ 0); abaixo = violação, não "ruído" |
-| CIF | `price ≤ max(var_unit, cif) × (1+markup+ε)` onde houve importação | sem preço acima do CIF + markup para sempre |
-| Arbitragem | `arb_tons`, `arb_value`, `cif_over_ma30`, `spread` realizado | fluxo > 0 e auto-limitado (para quando o spread fecha); `reference` publicado |
-| Churn do matching | `supplier_switch_rate_30d`, `flip_flop_pairs` | ≤ R3c + 5 p.p. (mesmo gate do R3 §2.9) |
+| **Piso** | distribuição de `price/var_unit` | `p50 ≥ 1,00`; `p10 ≥ 0,90`; mínimo `≥ 0,75` |
+| **Teto (alvo)** | `target/(1,08 × var_unit)` | `0` violações (invariante de código: em `imbalance ≤ 1` o markup é exatamente 0,08) |
+| **Teto (convergência)** | `price/target` | `p50 ≤ 1,10`; `p90 ≤ 1,25` |
+| **Deflação** | `price_index(t) = Σ sold·p / Σ sold` (preço de fecho) | `price_index(365)/price_index(30) ∈ [0,75; 1,33]` (banda provisória declarada, confirmada no R4a0; simétrica em log, 1/0,75 ≈ 1,33); sem queda monotônica > 30 dias |
+| **Espiral** | correlação `Δp_out/dia × Δp_in/dia` por cadeia | sinal estável, sem ciclo-limite (critério do R3 §2.9 para o câmbio) |
+
+Justificativa da banda: um choque de custo de até 6%/dia chega ao preço em
+passos de 20% da distância, limitados a 6%/dia. Em regime de custo **estável**
+(≤1%/dia), o atraso de convergência de piso e teto é ≤5,3% em regime
+permanente — 10% de banda cobre um dia de passo máximo. Em deflação sustentada
+de 3–6%/dia o atraso teórico chega a 1,18–1,43× do alvo; por isso esses pares
+saem da amostra do gate e aparecem no relatório. O gate "todo dia ≥1,0" da
+rev1 era impossível e foi substituído por este.
+
+**C. Arbitragem (R4b-1+):** `arb_tons > 0` no ano; `spread` realizado
+(`ref_local − delivered`) com p50 > 0; nenhum embarque de arbitragem em dia com
+`spread ≤ 0` (consistência); `unserved` não pior que o R4a; `p90/p10` do preço
+do mesmo produto entre cidades **não aumenta** vs R4a; `reference` publicado por
+produto; `Σ débito == Σ crédito`; 0 violação de BoP; churn
+(`switch_rate`, `flip_flop_pairs`) ≤ **baseline do R4a0** + 5 p.p. (o baseline
+passa a ser medido, não herdado do R3c).
+
+**D. Venda (R4b-2):** nenhum par cidade×**insumo essencial** com `stock = 0`
+por **≥ 3 dias consecutivos** num período em que houve venda de arbitragem
+daquele par. "Insumo essencial" = produto usado como insumo por receita **em
+uso** na cidade (`recipes.json`). Comida já está fora da passada.
+
+### 4.4 Instrumentação do R4a0 (A1)
+
+Sem isso os gates de preço não são mensuráveis. A publicação é **só leitura** e
+não muda trajetória (mesma convenção de `get_world_price_metrics`,
+`economy_sim.cpp:2386-2394`, sha-neutra no R3c).
+
+**Núcleo (C++):** método bound `get_price_diagnostics(bool include_matrix)`
+devolvendo, por dia:
+
+```
+enabled, day, floor_cost, arbitrage
+price_index            // Σ sold·p / Σ sold (bruto, inclui comércio inter-cidade)
+floor:   {n, min, p10, p50, p90, below_1, below_090} // price/var_unit
+ceiling: {n, p50_ratio, p90_ratio, above_110, target_violations} // price/target
+no_cost_floor: {produto: contador do dia}
+no_operated_capacity: {produto: contador do dia}
+var_unit_p50/p90, price_over_base, price_over_var (por produto)
+operated_ratio: {produto: Σoperating/Σcapacity}
+multi_building_pairs
+arb: {tons, value, spread_mean, spread_p50, reference, tons_by_product,
+      days_active, cif_over_ma30}
+```
+
+Com `include_matrix = true` (só no fecho), acrescenta
+`city_matrix`: uma linha por cidade×produto com
+`{city, product, price, var_unit, target, markup, imbalance, operated_ratio,
+import_price, imported, ratio_open}`.
+
+**Harness (`tools/c1_world_ai_365.gd`):**
+
+- novo argumento `--r4-diag` (default off; env `OGS_C1_R4_DIAG`), como o
+  `--r3-diag` (`:381,471`);
+- a cada dia, após `tick_day`, chama `get_price_diagnostics(false)` e acumula
+  em `r4_diag.series`: `{day, price_index, floor_p10, floor_p50, ceil_p50,
+  arb_tons, arb_value, spread_mean, no_cost_floor_total,
+  no_operated_total}`;
+- no fecho, chama `get_price_diagnostics(true)` e grava:
+  - `r4_diag.close.floor` / `r4_diag.close.ceiling` / por produto;
+  - a matriz em arquivo próprio ao lado do resumo
+    (`<out>_r4_matrix.json`, no `OPENGS_TMP`), com hash e caminho no JSON;
+- `--r4-diag` desligado ⇒ JSON **exatamente** o de hoje; ligado ⇒ só cresce
+  (leitura), então os pins de estabilidade continuam válidos.
+
+O `price_index` diário é a série que faltava (hoje só existe a do algodão,
+`_cotton_accumulate`, `:4078`); a matriz cidade×produto é a que falta para piso
+e dispersão (o snapshot `:4012-4060` é por **prédio**, não por produto×cidade).
+
+### 4.5 Custo das rodadas
+
+365 d ≈ 710–712 s (debug), 90 d ≈ 196 s, 10 d ≈ 56 s → **≈16 min por combo**
+nos três horizontes (`R3.md:1529`). Como o OFF de cada sub-fase é o ON da
+anterior já medido no mesmo horizonte, cada sub-fase custa ~16 min; os dois
+fechamentos (R4c1/R4c2) rodam **default + tudo-false** = ~32 min cada. Total
+≈ **3 h de CPU** (debug), mais repetições.
 
 ---
 
@@ -441,18 +794,21 @@ horizontes ≈ 40 min de CPU por sub-fase, dentro do ritmo do R3.
 
 | # | Risco | Por que dói | Mitigação |
 | --- | --- | --- | --- |
-| 1 | **Deflação em espiral** | preço no custo + insumo no preço: cadeia inteira em superabundância desce junto; nominal cai contra dívida e salário | folha/opex positivos no piso dão ponto fixo positivo (§2.1); insumo no **preço de abertura** elimina a realimentação intra-dia; gate de nível (§4.3); passo diário de 6% limita a velocidade |
-| 2 | **Bens com custo variável ~0** | `byproduct` (`sawdust` 5,68, `charcoal` 6) e prédio sem folha/opex/insumo: piso 0 → preço ~0 ou congelado | `no_cost_floor` mantém o preço anterior e publica; co-produto sem produtor já hoje não tem regra de preço (`has_producer == false`, `prices.cpp:75`) — declarar, não consertar no R4 |
-| 3 | **Margem das firmas × bancos (R2/C3)** | o piso vira **margem de contribuição**; 8% pode não pagar capital, juro e depreciação → mais `arrears`, mais perda no banco | gate `falências ≤ 3`; publicar `price/var_unit` e `arrears`; pergunta ao dono sobre encargo de capital no piso (§8-4) |
-| 4 | **Corte de produção deixa de cortar** | `production.cpp:309-322` compara preço a custo unitário; com piso no custo+8% a margem nunca fica negativa e o excesso acumula | helper único (§2.1) mantém a margem do corte coerente; gate de estoque/surplus |
-| 5 | **Comida** | 112/179 abaixo do portão é o pin; preço de comida caindo **ajuda**, subindo quebra | R4b não toca comida; gate de comida em toda sub-fase |
-| 6 | **Importador pequeno** | cai o preço local mas o caixa é curto; arbitragem exige `trade_firm_room(true)`, sem governo | arbitragem nunca é essencial; `unserved` medido; piso dos quintis do R1a intocado |
-| 7 | **MA30 sem dado / auto-referência** | indexar decisão em índice de transações executadas fecha laço (arbitragem paga CIF → CIF entra no MA30 → guarda reage) | MA30 só como guarda e benchmark (§2.3); gatilho no par local; `no_data` publicado |
-| 8 | **Determinismo** | terceira passada nova sobre 849 cidades | chaves inteiras, `std::map`, `stable_sort` com desempate completo; passada só consome o que sobra do teto de embarques |
-| 9 | **Save/migração** | bloco novo de flags e de publicação | OFF não grava nada; `PricesRework` não entra no save (as flags vêm do `rework.json`, como as do R3); round-trip testado |
-| 10 | **Arbitragem vira escoadouro de frota** | mais embarques no mesmo teto podem roubar capacidade da comida | passada por último no dia `sim_day.cpp` e teto compartilhado; gate de comida e de `unserved` |
-| 11 | **Tarifa futura** | comparação CIF×MA30 desalinhada quando a política ligar tarifa | §2.3 declara a regra `best_offer_pre_tarifa` |
-| 12 | **Elasticidade ancorada no base** | com preço abaixo do base, `price_demand_scale` devolve 1,0 e o freio de demanda some | declarado: o base continua referência de demanda; recalibrar é fora do R4 (§8-8) |
+| 1 | **Deflação em espiral** | preço no custo + insumo no preço: cadeia inteira em superabundância desce junto; nominal cai contra dívida e salário | folha/opex positivos no piso dão ponto fixo positivo (§2.1); insumo no **preço de abertura** elimina a realimentação intra-dia; gate de nível e de espiral (§4.3-B); passo de 6%/dia limita a velocidade |
+| 2 | **Bens com custo variável ~0 (A4)** | `byproduct` (`sawdust` 5,68, `charcoal` 6) e prédio sem folha/opex/insumo: piso 0 → preço ~0 ou congelado | ramo congelado **sem markup** (§2.1) + `no_cost_floor`; teto de concorrência importada continua; co-produto sem produtor já hoje não tem regra de preço (`has_producer == false`, `prices.cpp:75`) — declarado, não consertado no R4 |
+| 3 | **Capacidade operada ~0 (C1/D12)** | entressafra (`labor.cpp:56-58`) e `mothballed` (`:40-42`) devolvem 0,0 → `var_unit → +∞` | ramo congelado por `operated_capacity < ε` + `no_operated_capacity`; preço anterior sem markup; o teto de concorrência importada derruba até a referência de origem, sem deriva de +8%/dia |
+| 4 | **Margem das firmas × bancos (R2/C3)** | o piso vira **margem de contribuição**; 8% pode não pagar capital, juro e depreciação → mais `arrears`, mais perda no banco | gate `falências ≤ 3`; publicar `price/var_unit` e `arrears`; **R4a2 condicional** (D4) só se os números pedirem |
+| 5 | **Corte de produção deixa de cortar (M3)** | `production.cpp:309-322` compara preço a custo unitário; helper errado mataria a margem | helper decomposto: folha/opex operados + insumo da receita do prédio; **receita de co-produto preservada** (`:289-310`); gate de estoque/surplus |
+| 6 | **Comida (D5/C2)** | 112/179 abaixo do portão é o pin; arbitragem antes da comida roubava o teto | comida **fora** do algoritmo e da flag; passada **depois** de `trade_food`/`trade_goods`; gate de comida em toda sub-fase |
+| 7 | **Importador pequeno** | cai o preço local mas o caixa é curto | arbitragem exige `trade_firm_room`, sem governo; nunca é essencial; `unserved` medido |
+| 8 | **MA30 sem dado / auto-referência (D6)** | indexar decisão em índice de transações executadas fecha laço | MA30 só como guarda e benchmark; gatilho no par local; guarda lê o fecho anterior; `no_data` sem guarda com `reference` publicado |
+| 9 | **Determinismo** | terceira passada sobre 849 cidades | `std::map`, chaves inteiras, `stable_sort` com desempate completo; a passada consome só a sobra do teto |
+| 10 | **Save/migração** | bloco novo de flags e publicação | OFF não grava nada; `PricesRework` não entra no save (flags vêm do `rework.json`); round-trip testado |
+| 11 | **Arbitragem vira escoadouro de frota (M8)** | mais embarques no mesmo teto podem roubar capacidade da comida | passada por último em `phase_trade`; teto compartilhado; `fleet_capacity_scale` do R3c; gates de comida e `unserved` |
+| 12 | **Elasticidade ancorada no base (D7)** | com preço abaixo do base, `price_demand_scale` devolve 1,0 e o freio de demanda some → risco de deflação em bem final | declarado e medido (`price_over_base`, `price_index`); recalibrar é **pós-R4**, fora do escopo |
+| 13 | **Frete fora do teto de preço (A5)** | gatilho no entregue, teto na referência sem frete: importador paga frete sem repasse | declarado (§2.3); `freight_share` publicado; decisão de incluir frete no teto é §8-1 |
+| 14 | **Spread espúrio intra-dia (M9)** | abertura × corrente de 1 dia | os **dois** lados do spread vêm de `open_prices()`; escada construída da abertura |
+| 15 | **Gate de preço impossível (A2)** | "todo dia ≥1,0" reprovava o próprio desenho | gates no fecho, banda declarada, amostra de custo estável (§4.3-B) |
 
 ---
 
@@ -460,16 +816,21 @@ horizontes ≈ 40 min de CPU por sub-fase, dentro do ritmo do R3.
 
 O R4 **não exige dado novo de mundo**: tudo o que entra na fórmula
 (`base_price`, `jobs_per_ton`, `wage`, `opex_per_ton`, `input_qty`, `yield`,
-`capacity`, `operating`) já está em `goods.json`, `recipes.json` e no estado do
-mundo. As fontes citáveis (Comtrade/Pink Sheet/UNCTAD) continuam sendo as do
-R3 §6 para o MA30 e a calibração inicial — e **unidade de valor**: `var_unit` e
-preço estão em XGS/tonelada, como o `base_price` (que já tem
-`base_price_source`/`price_source` no `goods.json`).
+`capacity`, `operating`) já está em `goods.json`, `recipes.json`, na tabela
+`kPrimaries` (`ai_templates.cpp:42-73`) e no estado do mundo. As fontes citáveis
+(Comtrade/Pink Sheet/UNCTAD) continuam sendo as do R3 §6 para o MA30 e a
+calibração inicial — e **unidade de valor**: `var_unit` e preço estão em
+XGS/tonelada, como o `base_price` (que já tem `base_price_source`/`price_source`
+no `goods.json`).
 
 Nada de número inventado: se `recipes.json` não declarar a engenharia, o
-`default` do loader (`definition_loader.cpp:302-307`: 7,5 emprego/t, 2,5
-opex/t) é a régua **declarada**, não dado observado — e o produto entra em
-`prices.no_cost_floor` quando o resultado for ≤ 0.
+`default` do loader (`edge/definitions_loader.cpp:302-307`: 7,5 emprego/t, 2,5
+opex/t) é a régua **declarada**, não dado observado. Para a **extração
+primária** (D3), a régua declarada é `kPrimaries`
+(`ai_templates.cpp:42-73`, exposta por `primary_template_table()`); sem
+declaração, usa-se o observado do dia. Se o resultado for ≤ 0 ou a capacidade
+operada for ~0, o produto entra em `prices.no_cost_floor` /
+`prices.no_operated_capacity` — ausência declarada, não piso inventado.
 
 ---
 
@@ -477,46 +838,43 @@ opex/t) é a régua **declarada**, não dado observado — e o produto entra em
 
 | Sub-fase | C++ | Testes/medição | Total |
 | --- | --- | --- | --- |
-| R4a0 (helper + publicação, sha-neutro) | 1,0 | 0,5 | **1,5** |
+| R4a0 (helpers + `operating_of` extraído + diagnóstico, sha-neutro) | 1,5 | 0,5 | **2,0** |
+| R4a0 (exportação no harness `--r4-diag` + matriz de fecho) | 0,5 | 0,5 | **1,0** |
 | R4a (piso no custo) | 1,5 | 1,0 | **2,5** |
-| R4b-1 (comprar barato) | 2,0 | 1,0 | **3,0** |
-| R4b-2 (vender caro) | 1,5 | 0,5 | **2,0** |
-| R4c (fechamento, default, docs) | 0,5 | 1,0 | **1,5** |
-| **Total** | | | **≈ 10,5** |
+| R4a2 (encargo de capital, condicional D4) | 0,5 | 0,5 | **1,0** |
+| R4b-0 (helpers compartilhados, sha-neutro) | 1,5 | 0,5 | **2,0** |
+| R4b-1 (comprar barato) | 1,5 | 1,0 | **2,5** |
+| R4b-2 (vender caro) | 1,0 | 0,5 | **1,5** |
+| R4c1 (flip do piso, re-pin, docs) | 0,25 | 1,0 | **1,25** |
+| R4c2 (flip da arbitragem, re-pin, docs) | 0,25 | 1,0 | **1,25** |
+| Re-trabalho de `tools/price_formation_test.gd` (casos (b), (f), (h)) | — | 0,5 | **0,5** |
+| **Total (sem R4a2)** | | | **≈ 14,5** |
+| **Total (com R4a2)** | | | **≈ 15,5** |
+
+A rev1 declarava 10,5 e o QA apontou ~2–3 dias de subestimação (extração do
+`operating_of`, exportação do harness, teste de formação). Esta tabela
+incorpora os três e os dois fechamentos separados.
 
 ---
 
 ## 8. Perguntas abertas para o dono
 
-1. **O que é "variável" no piso?** Recomendação: insumos + folha + opex +
-   energia (o `opex` comum já acompanha a operação, `labor.cpp:80-110`;
-   o piso de stand-by de 5% entra no custo). Alternativa: só insumos comprados
-   + energia, deixando folha/opex como custo fixo (piso mais baixo e mais
-   volátil). **Decide o dono.**
-2. **Denominador do custo unitário:** capacidade nominal (como hoje) ou
-   capacidade **operada** (corrige mina em 5% de estágio e entressafra)?
-   Recomendação: operada. As duas são publicadas no R4a0 para o dono ver o
-   tamanho da diferença antes do flip.
-3. **Extração primária**: usar a régua **declarada** (`jobs_per_ton`/`wage`/
-   `opex_per_ton` do dado) em vez do observado (folha/opex realizados do dia)?
-   Recomendação: declarada quando existir, observada como fallback.
-4. **Margem normal de 8%** passa a ser margem de contribuição. Ela deve pagar
-   o capital (R2/C3) ou o R4a acrescenta um **encargo de capital**
-   (depreciação/juro) ao piso, criando R4a2? Recomendação: medir primeiro
-   (`price/var_unit`, `arrears`, falências) e decidir com número.
-5. **Comida na arbitragem?** Recomendação: **não** no R4b (comida tem camada
-   própria, prioridade de fase e portão); reavaliar depois.
-6. **Vender caro (R4b-2) desce o estoque de trabalho até quanto?** Default
-   proposto: `0,5 dia` de cobertura mínima para **não-comida**; comida fora.
-7. **Guarda anti-bolha:** múltiplo `3,0×` do MA30 é o valor? E quando o MA30 é
-   `no_data` (a maior parte dos bens finos): arbitragem segue **sem guarda**
-   (recomendado, com `reference = "local_pair"` publicado) ou não arbitra?
-8. **Base continua referência de elasticidade** com o piso no custo? Isso deixa
-   de frear a demanda quando o preço cai abaixo do base. Recalibrar a
-   elasticidade para o custo é calibração e pode ficar para depois do R4 —
-   confirmar que aceita.
-9. **Flip do default:** R4a e R4b ligam **juntas** no `rework.json` (combo
-   único, como o R3f) ou em dois fechamentos separados (R4a primeiro)?
+As nove perguntas da rev1 foram respondidas em §0.1 (D1-D9). Restam **três**
+pontos que nenhuma decisão fechou:
+
+1. **Frete no teto de preço (resíduo de A5/D11).** O gatilho da arbitragem usa
+   o custo **entregue** (com frete), mas a regra de preço continua mirando a
+   **referência de origem** (sem frete, `prices.cpp:211-214`). Manter assim
+   significa que o importador pode pagar frete sem repasse ao preço local.
+   Recomendação: manter (o frete é serviço do setor de transporte) e publicar
+   `freight_share`; alternativa: passar o entregue para o teto, o que muda a
+   regra de preço e exige medição própria.
+2. **`arb_min_spread` = 5% do preço local é o default?** Vale para as duas
+   pernas (entrada na compra; spread do destino na venda). Não foi decidido.
+3. **Critério de abertura do R4a2 (D4).** D4 manda medir primeiro; o critério
+   numérico que dispara o encargo de capital não foi fixado. Recomendação:
+   decidir com `price/var_unit` p50, `arrears` e falências do R4a em mãos, sem
+   limiar pré-comprometido.
 
 ---
 
@@ -524,14 +882,18 @@ opex/t) é a régua **declarada**, não dado observado — e o produto entra em
 
 `docs/economy/price_formation.md` (D-091/D-092: `cost_floor`, markup, CIF,
 passo diário) · `docs/economy/rework/R3_plano.md` §2.1-§2.4, §2.9 (camadas,
-matching, preço mundial, estabilidade) e §4 (baselines encadeados) ·
-`docs/economy/rework/R3.md` §12-§18 (medições e pins `de5fd18e` / `81c3a4f6` /
-`2bb83ef5`) · `docs/economy/rework/R2_plano.md` (bancos, crédito, margem) ·
+matching, preço mundial, estabilidade), §3.2 (contrato) e §4 (baselines
+encadeados) · `docs/economy/rework/R3.md` §12-§18 (medições e pins
+`de5fd18e` / `81c3a4f6` / `2bb83ef5`; tudo-false `362e6135` / `3d0d148d` /
+`711c1ff8`) · `docs/economy/rework/R2_plano.md` (bancos, crédito, margem) ·
 `gdextension/src/sim/prices.cpp` · `gdextension/src/sim/production.cpp` ·
-`gdextension/src/sim/trade.cpp` (`trade_national`, `trade_world`) ·
-`gdextension/src/sim/labor.cpp` (`operating_of`) ·
-`gdextension/src/sim/world_state.h` (`WorldPrice`, `Market`,
-`inventory_cover_days`) · `gdextension/src/sim/sim_constants.h` (markup, passo,
-elasticidade) · `tools/price_formation_test.gd` (casos (b), (f), (h) precisam
-ser revistos com o piso no custo) · `tools/c1_world_ai_365.gd` (harness dos
-gates).
+`gdextension/src/sim/trade.cpp` (`trade_food`, `trade_goods`,
+`trade_national`, `trade_world`, `phase_trade`) · `gdextension/src/sim/labor.cpp`
+(`operating_of`) · `gdextension/src/sim/world_state.h` (`WorldPrice`, `Market`,
+`inventory_cover_days`, `ExternalRework`) · `gdextension/src/sim/sim_constants.h`
+(markup, passo, teto de embarques) · `gdextension/src/sim/ai/ai_templates.h/.cpp`
+(`kPrimaries`, régua declarada) · `gdextension/src/edge/definitions_loader.cpp`
+(defaults de engenharia) · `tools/price_formation_test.gd` (casos (b), (f), (h)
+precisam ser revistos com o piso no custo) · `tools/c1_world_ai_365.gd` (harness
+dos gates; `--r4-diag` novo) · `tools/trajectory_digest.gd` (digest canônico,
+não inclui os campos novos).
