@@ -3469,7 +3469,7 @@ func _run() -> void:
 				float(stock_line.get("dividends_paid", 0.0))]
 			+ " investimento=%.0f"
 			% float(stock_line.get("investment_capex_total", 0.0)))
-	print("[c1] OK: 365 d medidos")
+	print("[c1] OK: %d d medidos" % _days)
 	if _credit or bool(credit["enabled"]):
 		print("[c1] crédito (C3): ligado=%s empréstimos=%d dívida=%.3f "
 			% [str(credit["enabled"]), int(credit["loans_count"]),
