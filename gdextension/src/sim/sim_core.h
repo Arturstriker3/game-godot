@@ -59,6 +59,55 @@ struct ArbOffer {
 	double unit_freight = 0.0;
 	double unit_tariff = 0.0;
 	double delivered = 0.0;
+	// Custo usado so' na ordenacao (R3c: entregue com o bonus de permanencia
+	// de 1%). Sem bonus e' igual a `delivered`.
+	double sort_cost = 0.0;
+};
+
+// R4b-1 (M1): parametros da escada compartilhada por `trade_national`,
+// `trade_world` e `trade_arbitrage`. Cada chamador declara a fonte de preco,
+// o escopo do par e o eventual bonus; a aritmetica e o desempate sao unicos.
+enum class OfferPriceSource {
+	Market,  // preco corrente do mercado do vendedor (R3a/R3c)
+	Open,    // preco de ABERTURA do dia (R4b-1, M9)
+};
+
+enum class OfferScope {
+	SameNation,        // R3a: so' cidades da mesma nacao
+	CrossNation,       // R3c: so' cidades de outra nacao
+	AnyWithWorldGate,  // R4b-1: qualquer par; cross-border exige `world_trade`
+};
+
+struct OfferLadderParams {
+	OfferPriceSource price_source = OfferPriceSource::Market;
+	OfferScope scope = OfferScope::AnyWithWorldGate;
+	bool apply_tariff = false;
+	bool supplier_bonus = false;
+	std::string last_supplier;
+};
+
+// R4b-1 (M1): parametros da liquidacao compartilhada. Os modos preservam o
+// caminho exato de cada camada (R3a inclui governo e frete historico; R3c e
+// arbitragem usam caixa privado + `settle_freight`).
+enum class ShipmentPaymentMode {
+	FirmOnly,          // so' caixa privado (R3c e arbitragem)
+	FirmAndGovernment, // firmas + orcamento (R3a, camada nacional)
+};
+
+enum class ShipmentFreightChannel {
+	SettleFreight,   // R3c/arbitragem: `settle_freight` (R3b, BoP)
+	NationalLegacy,  // R3a: `firm_receive`/`service_receive` pelo `freight_owner`
+};
+
+struct ShipmentParams {
+	bool check_capacity = false;  // teto por habitante (R3a/R3c)
+	bool cap_by_payable = true;   // corta a quantidade pelo caixa (R3a/R3c)
+	ShipmentPaymentMode payment = ShipmentPaymentMode::FirmOnly;
+	bool reconcile_to_paid = false;  // arbitragem: quantidade = pago / entregue
+	bool freight_from_unit = true;   // R3: quantidade x frete unitario
+	ShipmentFreightChannel freight_channel =
+		ShipmentFreightChannel::SettleFreight;
+	bool order_freight_from_legs = true;  // R3c/arbitragem: custo real das legs
 };
 
 struct ArbShipmentResult {
@@ -1001,25 +1050,27 @@ private:
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).
 	std::vector<double> city_input_demand() const;
-	// R4b-0 (M1): escada de ofertas de `product` para o comprador, ordenada
+	// R4b-1 (M1): escada de ofertas de `product` para o comprador, ordenada
 	// pelo custo ENTREGUE de cada vendedor (ancora x competitividade + frete +
 	// tarifa), com desempate completo (nacao vendedora, cidade vendedora).
-	// Usa o preco de ABERTURA dos dois lados (M9).
+	// Compartilhada por R3a (preco corrente, mesma nacao), R3c (preco
+	// corrente, bonus de permanencia) e arbitragem (preco de ABERTURA, M9).
 	void build_offer_ladder(int product, int buyer_index,
 		const std::vector<double>& city_demand,
 		const std::vector<int>& city_port,
 		const std::vector<double>& city_to_port_dist,
 		const std::vector<int>& seller_indices,
+		const OfferLadderParams& params,
 		std::vector<ArbOffer>& out) const;
-	// R4b-0 (M1): liquidacao de um embarque da arbitragem. Mesmo caminho da
-	// R3c: caixa privado do comprador, bens ao vendedor, frete ao dono (R3b),
-	// estoque -> in_transit, Shipment/TradeOrder, imported/import_price/
-	// import_value, world_price.note/bop::note_ca no cross-border e
-	// r3.note_national no domestico. Retorna o valor efetivamente debitado,
-	// para a soma dos dois lados fechar ao centavo.
+	// R4b-1 (M1): liquidacao de um embarque, compartilhada pelas tres
+	// camadas. `ShipmentParams` escolhe o caminho exato: R3a (firmas +
+	// governo, frete historico), R3c (caixa privado + `settle_freight`) ou
+	// arbitragem (idem R3c, quantidade reajustada ao pago). Retorna o valor
+	// efetivamente debitado, para a soma dos dois lados fechar ao centavo.
 	ArbShipmentResult settle_shipment(int product, int buyer_index,
 		int seller_index, const ArbOffer& offer, double amount,
-		int seller_port, int buyer_port);
+		int seller_port, int buyer_port,
+		const ShipmentParams& params);
 	// Contadores de leitura da arbitragem (runtime; nao entram no save).
 	ArbStats arb_stats_;
 	// 5c3 (R3d): liquidacao dos servicos exportados com comprador real.

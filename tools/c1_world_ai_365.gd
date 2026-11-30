@@ -1340,6 +1340,20 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 	var no_operated: Dictionary = diag.get("no_operated_capacity", {})
 	var freight: Dictionary = diag.get("freight_share", {})
 	var sample: Dictionary = diag.get("sample", {})
+	# R4b-1 (M1): a serie e' DIARIA. `arb.debit_sum`/`credit_sum` do nucleo
+	# sao acumulados do run; guarda o acumulado e publica o delta do dia para
+	# que sum(serie) bata com o valor final (`arb.value`), nao com a soma dos
+	# acumulados (1,49 bi no run de 365 d).
+	var arb_debit_cumulative := float(arb.get("debit_sum", 0.0))
+	var arb_credit_cumulative := float(arb.get("credit_sum", 0.0))
+	var arb_debit_prev := 0.0
+	var arb_credit_prev := 0.0
+	if not _r4_series.is_empty():
+		var previous := _r4_series.back() as Dictionary
+		arb_debit_prev = float(previous.get("arb_debit_sum_cumulative",
+			previous.get("arb_debit_sum", 0.0)))
+		arb_credit_prev = float(previous.get("arb_credit_sum_cumulative",
+			previous.get("arb_credit_sum", 0.0)))
 	var row := {
 		"day": day_now,
 		"price_index": float(diag.get("price_index", 0.0)),
@@ -1392,8 +1406,10 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"arb_cif_over_ma30": arb.get("cif_over_ma30", {}),
 		"arb_tons_by_product": arb.get("tons_by_product", {}),
 		"spread_le0_shipments": int(arb.get("spread_le0_shipments", 0)),
-		"arb_debit_sum": float(arb.get("debit_sum", 0.0)),
-		"arb_credit_sum": float(arb.get("credit_sum", 0.0)),
+		"arb_debit_sum": arb_debit_cumulative - arb_debit_prev,
+		"arb_debit_sum_cumulative": arb_debit_cumulative,
+		"arb_credit_sum": arb_credit_cumulative - arb_credit_prev,
+		"arb_credit_sum_cumulative": arb_credit_cumulative,
 		"freight_share_total": float(freight.get("total", 0.0)),
 		"freight_value": float(freight.get("freight_value", 0.0)),
 		"import_value": float(freight.get("import_value", 0.0)),
@@ -1613,7 +1629,8 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 		dispersion[product_id] = ratio
 		if ratio > 0.0:
 			dispersion_values.append(ratio)
-	# Conservacao da passada (N2): soma dia a dia dos debitos/creditos.
+	# Conservacao da passada (N2): soma dos valores DIARIOS de debito/credito
+	# (delta do acumulado por dia), igual ao total final `arb.value`.
 	var debit_sum := 0.0
 	var credit_sum := 0.0
 	var spread_le0 := 0
