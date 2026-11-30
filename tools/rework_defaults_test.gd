@@ -50,6 +50,28 @@ func _check_flags(source: String, external: Dictionary,
 				% source)
 
 
+## R4a0 (rework.prices): a sub-fase e' sha-neutra e entra com as flags
+## COMPILADAS OFF. O JSON ainda NAO tem o bloco (ele so' entra no R4c1/R4c2),
+## entao o teste aceita a ausencia e cobra os defaults declarados nos dois
+## caminhos (JSON e loader sem o bloco).
+func _check_prices(source: String, prices: Dictionary,
+		failures: Array[String]) -> void:
+	if bool(prices.get("floor_cost", false)):
+		failures.append("%s: prices.floor_cost deveria ser false" % source)
+	if bool(prices.get("arbitrage", false)):
+		failures.append("%s: prices.arbitrage deveria ser false" % source)
+	if bool(prices.get("arb_food", false)):
+		failures.append("%s: prices.arb_food deveria ser false" % source)
+	if not is_equal_approx(float(prices.get("arb_min_spread", 0.05)), 0.05):
+		failures.append("%s: prices.arb_min_spread fora do default" % source)
+	if not is_equal_approx(float(prices.get("arb_cover_days", 1.0)), 1.0):
+		failures.append("%s: prices.arb_cover_days fora do default" % source)
+	if not is_equal_approx(float(prices.get("arb_min_cover_days", 0.5)), 0.5):
+		failures.append("%s: prices.arb_min_cover_days fora do default" % source)
+	if not is_equal_approx(float(prices.get("bubble_multiple", 3.0)), 3.0):
+		failures.append("%s: prices.bubble_multiple fora do default" % source)
+
+
 func _run() -> void:
 	var failures: Array[String] = []
 
@@ -67,6 +89,8 @@ func _run() -> void:
 		return
 	_check_flags("rework.json",
 			(parsed as Dictionary).get("external", {}), failures)
+	_check_prices("rework.json",
+			(parsed as Dictionary).get("prices", {}), failures)
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -82,11 +106,13 @@ func _run() -> void:
 	sim.call("set_rework_params", {})
 	var params: Dictionary = sim.call("get_rework_params")
 	_check_flags("loader sem json", params.get("external", {}), failures)
+	_check_prices("loader sem json", params.get("prices", {}), failures)
 	sim = null
 
 	if failures.is_empty():
 		print("[rework_defaults] OK: 6 flags true no JSON e no loader; "
-				+ "grant_sunset false; numeros declarados intactos.")
+				+ "grant_sunset false; numeros declarados intactos; "
+				+ "prices OFF (defaults compilados).")
 		quit(0)
 	else:
 		for failure in failures:

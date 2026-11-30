@@ -76,6 +76,26 @@ inline double safe_unit(double v) {
 	return std::isfinite(v) ? std::clamp(v, 0.0, 1.0) : 0.0;
 }
 
+// R4a0 (§4.4): percentil com interpolacao linear (mesma convencao de p50/p90
+// do harness; so' leitura, nao entra no estado).
+inline double diag_percentile(std::vector<double> values, double q) {
+	if (values.empty()) {
+		return 0.0;
+	}
+	std::sort(values.begin(), values.end());
+	if (q <= 0.0) {
+		return values.front();
+	}
+	if (q >= 1.0) {
+		return values.back();
+	}
+	const double pos = q * static_cast<double>(values.size() - 1);
+	const std::size_t lo = static_cast<std::size_t>(std::floor(pos));
+	const std::size_t hi = std::min(lo + 1, values.size() - 1);
+	const double frac = pos - static_cast<double>(lo);
+	return values[lo] * (1.0 - frac) + values[hi] * frac;
+}
+
 // Â§19: leitura defensiva de um sub-dicionÃ¡rio do JSON carregado pelo GDScript
 // (chave ausente ou de outro tipo vira dicionÃ¡rio vazio â€” ausÃªncia explÃ­cita).
 inline Dictionary dict_value(const Dictionary& parent, const String& key) {
@@ -231,6 +251,8 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_world_price_min_volume_share);
 	ClassDB::bind_method(D_METHOD("get_world_price_metrics"),
 	                     &EconomySim::get_world_price_metrics);
+	ClassDB::bind_method(D_METHOD("get_price_diagnostics", "include_matrix"),
+	                     &EconomySim::get_price_diagnostics, DEFVAL(false));
 	// R3b (teste/laboratorio): semeia o estoque legado de `transport_cash`.
 	ClassDB::bind_method(D_METHOD("seed_transport_cash", "value"),
 	                     &EconomySim::seed_transport_cash);
@@ -2461,6 +2483,488 @@ Dictionary EconomySim::get_world_price_metrics() {
 		? unserved_total / (volume_total + unserved_total) : 0.0;
 	out["max_yoy_oscillation"] = max_yoy;
 	out["max_yoy_product"] = max_yoy_product;
+	return out;
+}
+
+Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	const PricesRework& prices = ws_.prices_rework;
+	const bool floor_on = prices.floor_cost;
+	const bool arb_on = prices.arbitrage;
+	out["enabled"] = floor_on || arb_on;
+	out["day"] = ws_.day;
+	out["floor_cost"] = floor_on;
+	out["arbitrage"] = arb_on;
+
+	const int products = ws_.products;
+	const std::size_t n_cities = ws_.cities.size();
+	if (products <= 0 || n_cities == 0) {
+		return out;
+	}
+	const std::size_t n_products = static_cast<std::size_t>(products);
+	const std::size_t n_pairs = n_cities * n_products;
+	auto pair_index = [n_products](std::size_t ci, int p) {
+		return ci * n_products + static_cast<std::size_t>(p);
+	};
+	auto base_of = [this](int p) {
+		return (p >= 0 && p < ws_.products) ? ws_.base_prices[p] : 40.0;
+	};
+	auto product_name = [this](int p) {
+		return String(ws_.product_names[static_cast<std::size_t>(p)].c_str());
+	};
+
+	// 1. Cesta CORRENTE (diagnostico, N4) e agregado por produto.
+	std::vector<double> sold_by_product(n_products, 0.0);
+	std::vector<double> value_by_product(n_products, 0.0);
+	double total_sold = 0.0;
+	double total_value = 0.0;
+	for (std::size_t ci = 0; ci < n_cities; ++ci) {
+		const City& city = ws_.cities[ci];
+		for (int p = 0; p < products; ++p) {
+			const Market& market = city.markets[p];
+			const double sold = std::max(0.0, market.sold);
+			sold_by_product[static_cast<std::size_t>(p)] += sold;
+			value_by_product[static_cast<std::size_t>(p)] +=
+				sold * market.price;
+			total_sold += sold;
+			total_value += sold * market.price;
+		}
+	}
+	out["price_index"] = total_sold > 0.0 ? total_value / total_sold : 0.0;
+
+	// 2. Produtores por par cidade x produto e taxa operada (D2).
+	std::vector<char> has_producer(n_pairs, 0);
+	std::vector<int> producer_count(n_pairs, 0);
+	std::vector<double> capacity_sum(n_pairs, 0.0);
+	std::vector<double> operating_sum(n_pairs, 0.0);
+	std::vector<double> operated_capacity(n_pairs, 0.0);
+	for (std::size_t bi = 0; bi < ws_.buildings.size(); ++bi) {
+		const Building& building = ws_.buildings[bi];
+		const int p = building.output_product;
+		if (p < 0 || p >= products) {
+			continue;
+		}
+		int ci = building.city_index;
+		if (ci < 0 || ci >= static_cast<int>(n_cities)) {
+			const auto found = ws_.city_lookup.find(building.city);
+			if (found == ws_.city_lookup.end()) {
+				continue;
+			}
+			ci = found->second;
+		}
+		const std::size_t at = pair_index(
+			static_cast<std::size_t>(ci), p);
+		has_producer[at] = 1;
+		++producer_count[at];
+		capacity_sum[at] += building.capacity;
+		const double operating = sim_core_.operating_of(
+			ws_.cities[static_cast<std::size_t>(ci)], building);
+		operating_sum[at] += operating;
+		operated_capacity[at] +=
+			building.capacity * building.output_scale * operating;
+	}
+
+	// Preco medio por produto (ponderado por `sold`; sem venda, media dos
+	// precos com produtor — o indice fixo precisa de um preco por produto).
+	std::vector<double> price_by_product(n_products, 0.0);
+	for (int p = 0; p < products; ++p) {
+		const std::size_t key = static_cast<std::size_t>(p);
+		if (sold_by_product[key] > 0.0) {
+			price_by_product[key] = value_by_product[key]
+				/ sold_by_product[key];
+			continue;
+		}
+		double sum = 0.0;
+		int count = 0;
+		for (std::size_t ci = 0; ci < n_cities; ++ci) {
+			if (has_producer[pair_index(ci, p)] == 0) {
+				continue;
+			}
+			sum += ws_.cities[ci].markets[p].price;
+			++count;
+		}
+		price_by_product[key] = count > 0
+			? sum / static_cast<double>(count) : 0.0;
+	}
+
+	// N4/GATE de deflacao: pesos de `sold` do dia 30, congelados.
+	if (!price_fixed_ready_ && ws_.day >= 30 && total_sold > 0.0) {
+		price_fixed_weights_.assign(n_products, 0.0);
+		for (int p = 0; p < products; ++p) {
+			price_fixed_weights_[static_cast<std::size_t>(p)] =
+				sold_by_product[static_cast<std::size_t>(p)] / total_sold;
+		}
+		price_fixed_ready_ = true;
+	}
+	double fixed_num = 0.0;
+	double fixed_den = 0.0;
+	if (price_fixed_ready_) {
+		for (int p = 0; p < products; ++p) {
+			const double weight = price_fixed_weights_[
+				static_cast<std::size_t>(p)];
+			const double price = price_by_product[
+				static_cast<std::size_t>(p)];
+			if (weight <= 0.0 || !(price > 0.0)) {
+				continue;
+			}
+			fixed_num += weight * price;
+			fixed_den += weight;
+		}
+	}
+	out["price_index_fixed"] = fixed_den > 0.0 ? fixed_num / fixed_den : 0.0;
+
+	// 3. Custo variavel por par produtor + amostra/exclusoes do N1.
+	const bool have_prev = price_prev_day_ == ws_.day - 1
+		&& price_prev_var_unit_.size() == n_pairs;
+	std::vector<double> current_var(n_pairs, 0.0);
+	std::vector<std::vector<double>> var_nominal_by_product(n_products);
+	std::vector<std::vector<double>> var_operated_by_product(n_products);
+	std::vector<double> floor_values;
+	std::vector<double> ceiling_ratios;
+	std::vector<double> target_ratios;
+	int sample_in = 0;
+	int out_frozen = 0;
+	int out_moving = 0;
+	int out_cif_bound = 0;
+	int below_1 = 0;
+	int below_090 = 0;
+	int target_violations = 0;
+	int above_110 = 0;
+	std::vector<int> no_cost_floor(n_products, 0);
+	std::vector<int> no_operated(n_products, 0);
+	std::vector<int> multi_pairs(n_products, 0);
+	Array matrix_rows;
+	std::set<std::pair<int, int>> chain_set;
+	const std::vector<std::vector<double>>& open = sim_core_.open_prices();
+
+	for (std::size_t ci = 0; ci < n_cities; ++ci) {
+		const City& city = ws_.cities[ci];
+		for (int p = 0; p < products; ++p) {
+			const std::size_t key = static_cast<std::size_t>(p);
+			const std::size_t at = pair_index(ci, p);
+			if (has_producer[at] == 0) {
+				continue;
+			}
+			const Market& market = city.markets[p];
+			const UnitCostParts legacy = sim_core_.unit_cost_parts(
+				city, p, PriceSource::Market,
+				LaborCostSource::LegacyNominal);
+			const double unit_cost = legacy.labor_opex + legacy.input
+				+ legacy.power;
+			const UnitCostParts operated = sim_core_.unit_cost_parts(
+				city, p, PriceSource::OpenSnapshot,
+				LaborCostSource::Operated);
+			const double var_operated = operated.labor_opex + operated.input
+				+ operated.power;
+			const double var_nominal = unit_cost;
+			current_var[at] = var_operated;
+			var_nominal_by_product[key].push_back(var_nominal);
+			if (var_operated > 0.0 && std::isfinite(var_operated)) {
+				var_operated_by_product[key].push_back(var_operated);
+			}
+			if (producer_count[at] > 1) {
+				++multi_pairs[key];
+			}
+			const bool no_capacity = !(operated_capacity[at] >= 1e-9);
+			const bool invalid_cost = !(var_operated > 0.0)
+				|| !std::isfinite(var_operated);
+			if (no_capacity) {
+				++no_operated[key];
+			}
+			if (invalid_cost) {
+				++no_cost_floor[key];
+			}
+			if (no_capacity || invalid_cost) {
+				++out_frozen;
+				continue;  // N1: congelado sai da amostra E da matriz.
+			}
+
+			const double base = base_of(p);
+			const double imbalance = std::max(0.0, market.effective)
+				/ std::max(market.stock + market.supply, 0.001);
+			double occupancy = 0.0;
+			if (capacity_sum[at] > 0.0) {
+				occupancy = std::clamp(
+					market.supply / capacity_sum[at], 0.0, 1.0);
+			}
+			const double excess = std::max(0.0, imbalance - 1.0);
+			double markup = kPriceMarkupBase
+				+ kPriceMarkupGain * std::log1p(excess)
+				+ kPriceMarkupOccupancyGain * occupancy
+					* std::min(1.0, excess);
+			markup = std::clamp(markup, 0.0, kPriceMarkupMax);
+			const double cost_floor = std::max(unit_cost, base);
+			const double target_uncapped = cost_floor * (1.0 + markup);
+			const double cif = city.import_price[p];
+			const double imported = city.imported[p];
+			const bool cif_binding = cif > 0.0 && imported > 0.0
+				&& cif < target_uncapped;
+			const double target = cif_binding
+				? std::max(cif, unit_cost) : target_uncapped;
+			double ratio_open = 0.0;
+			if (ci < open.size()
+					&& static_cast<std::size_t>(p) < open[ci].size()
+					&& open[ci][static_cast<std::size_t>(p)] > 0.0) {
+				ratio_open = market.price
+					/ open[ci][static_cast<std::size_t>(p)];
+			}
+			const double floor_ratio = market.price / var_operated;
+			const double target_ratio = target > 0.0
+				? market.price / target : 0.0;
+			const double ceiling_ratio = target / (1.08 * var_operated);
+			bool moving = false;
+			if (have_prev) {
+				const double previous = price_prev_var_unit_[at];
+				if (previous > 0.0) {
+					moving = std::abs(var_operated - previous)
+						/ var_operated > 0.01;
+				}
+			}
+			if (moving) {
+				++out_moving;
+			} else if (cif_binding) {
+				++out_cif_bound;
+			} else {
+				++sample_in;
+				floor_values.push_back(floor_ratio);
+				target_ratios.push_back(target_ratio);
+				ceiling_ratios.push_back(ceiling_ratio);
+				if (floor_ratio < 1.0) {
+					++below_1;
+				}
+				if (floor_ratio < 0.90) {
+					++below_090;
+				}
+				if (ceiling_ratio > 1.0 + 1e-12) {
+					++target_violations;
+				}
+				if (target_ratio > 1.10) {
+					++above_110;
+				}
+			}
+			if (include_matrix) {
+				Dictionary row;
+				row["city"] = String(city.id.c_str());
+				row["product"] = product_name(p);
+				row["price"] = market.price;
+				row["var_unit"] = var_operated;
+				row["var_unit_nominal"] = var_nominal;
+				row["target"] = target;
+				row["markup"] = markup;
+				row["imbalance"] = imbalance;
+				row["operated_ratio"] = capacity_sum[at] > 0.0
+					? operating_sum[at] / capacity_sum[at] : 0.0;
+				row["import_price"] = cif;
+				row["imported"] = imported;
+				row["ratio_open"] = ratio_open;
+				matrix_rows.append(row);
+			}
+		}
+	}
+
+	// 4. Cadeia (produto de saida -> insumo) das receitas EM USO e chain_input
+	// do dia (mesmo a_ij do piso; preco de ABERTURA dos insumos).
+	std::vector<double> chain_num(n_products, 0.0);
+	std::vector<double> chain_den(n_products, 0.0);
+	for (const Building& building : ws_.buildings) {
+		if (building.recipe < 0
+				|| building.recipe >= static_cast<int>(ws_.recipes.size())) {
+			continue;
+		}
+		const int p = building.output_product;
+		if (p < 0 || p >= products) {
+			continue;
+		}
+		const Recipe& recipe =
+			ws_.recipes[static_cast<std::size_t>(building.recipe)];
+		if (!(recipe.yield > 0.0)) {
+			continue;
+		}
+		int ci = building.city_index;
+		if (ci < 0 || ci >= static_cast<int>(n_cities)) {
+			const auto found = ws_.city_lookup.find(building.city);
+			if (found == ws_.city_lookup.end()) {
+				continue;
+			}
+			ci = found->second;
+		}
+		const City& city = ws_.cities[static_cast<std::size_t>(ci)];
+		for (int slot = 0; slot < recipe.input_count; ++slot) {
+			const int input = recipe.inputs[slot];
+			if (input < 0 || input >= products) {
+				continue;
+			}
+			const double coefficient = recipe.input_qty[slot] / recipe.yield;
+			if (!(coefficient > 0.0)) {
+				continue;
+			}
+			double price = city.markets[input].price;
+			if (static_cast<std::size_t>(ci) < open.size()
+					&& static_cast<std::size_t>(input) < open[ci].size()) {
+				price = open[ci][static_cast<std::size_t>(input)];
+			}
+			chain_num[static_cast<std::size_t>(p)] += coefficient * price;
+			chain_den[static_cast<std::size_t>(p)] += coefficient;
+			chain_set.insert(std::make_pair(p, input));
+		}
+	}
+
+	// 5. Publicacao por produto.
+	Dictionary var_unit_p50;
+	Dictionary var_unit_p90;
+	Dictionary var_unit_nominal_p50;
+	Dictionary var_unit_nominal_p90;
+	Dictionary price_over_base;
+	Dictionary price_over_var;
+	Dictionary operated_ratio;
+	Dictionary no_cost_floor_out;
+	Dictionary no_operated_out;
+	Dictionary chain_input;
+	Dictionary product_price;
+	Dictionary product_sold;
+	std::vector<double> mean_var(n_products, 0.0);
+	for (int p = 0; p < products; ++p) {
+		const std::size_t key = static_cast<std::size_t>(p);
+		const String name = product_name(p);
+		var_unit_p50[name] = diag_percentile(var_operated_by_product[key], 0.50);
+		var_unit_p90[name] = diag_percentile(var_operated_by_product[key], 0.90);
+		var_unit_nominal_p50[name] =
+			diag_percentile(var_nominal_by_product[key], 0.50);
+		var_unit_nominal_p90[name] =
+			diag_percentile(var_nominal_by_product[key], 0.90);
+		double var_sum = 0.0;
+		for (const double value : var_operated_by_product[key]) {
+			var_sum += value;
+		}
+		mean_var[key] = var_operated_by_product[key].empty()
+			? 0.0 : var_sum / static_cast<double>(
+				var_operated_by_product[key].size());
+		price_over_base[name] = base_of(p) > 0.0
+			? price_by_product[key] / base_of(p) : 0.0;
+		price_over_var[name] = mean_var[key] > 0.0
+			? price_by_product[key] / mean_var[key] : 0.0;
+		double op_sum = 0.0;
+		double cap_sum = 0.0;
+		for (std::size_t ci = 0; ci < n_cities; ++ci) {
+			const std::size_t at = pair_index(ci, p);
+			op_sum += operating_sum[at];
+			cap_sum += capacity_sum[at];
+		}
+		operated_ratio[name] = cap_sum > 0.0 ? op_sum / cap_sum : 0.0;
+		no_cost_floor_out[name] = no_cost_floor[key];
+		no_operated_out[name] = no_operated[key];
+		chain_input[name] = chain_den[key] > 0.0
+			? chain_num[key] / chain_den[key] : 0.0;
+		product_price[name] = price_by_product[key];
+		product_sold[name] = sold_by_product[key];
+	}
+
+	// N5: payroll_ratio = paid_wages / (jobs*wage*operating). Usa a taxa da
+	// FOLHA (sem o zero da hibernada), que é a base efetivamente paga.
+	std::vector<double> payroll_ratios;
+	for (const Building& building : ws_.buildings) {
+		int ci = building.city_index;
+		if (ci < 0 || ci >= static_cast<int>(n_cities)) {
+			const auto found = ws_.city_lookup.find(building.city);
+			if (found == ws_.city_lookup.end()) {
+				continue;
+			}
+			ci = found->second;
+		}
+		const double operating = sim_core_.operating_of(
+			ws_.cities[static_cast<std::size_t>(ci)], building, false);
+		const double base_payroll = building.jobs * building.wage * operating;
+		if (base_payroll > 1e-12) {
+			payroll_ratios.push_back(building.paid_wages / base_payroll);
+		}
+	}
+
+	// 6. Distribuicoes da amostra (N1) e contadores.
+	Dictionary floor;
+	floor["n"] = static_cast<int>(floor_values.size());
+	floor["min"] = floor_values.empty() ? 0.0
+		: *std::min_element(floor_values.begin(), floor_values.end());
+	floor["p10"] = diag_percentile(floor_values, 0.10);
+	floor["p50"] = diag_percentile(floor_values, 0.50);
+	floor["p90"] = diag_percentile(floor_values, 0.90);
+	floor["below_1"] = below_1;
+	floor["below_090"] = below_090;
+	out["floor"] = floor;
+	Dictionary ceiling;
+	ceiling["n"] = static_cast<int>(ceiling_ratios.size());
+	ceiling["p50_ratio"] = diag_percentile(target_ratios, 0.50);
+	ceiling["p90_ratio"] = diag_percentile(target_ratios, 0.90);
+	ceiling["above_110"] = above_110;
+	ceiling["target_violations"] = target_violations;
+	ceiling["p50_target_over_var"] = diag_percentile(ceiling_ratios, 0.50);
+	ceiling["p90_target_over_var"] = diag_percentile(ceiling_ratios, 0.90);
+	out["ceiling"] = ceiling;
+	Dictionary sample;
+	sample["n_in"] = sample_in;
+	sample["n_out_frozen"] = out_frozen;
+	sample["n_out_moving_cost"] = out_moving;
+	sample["n_out_cif_bound"] = out_cif_bound;
+	out["sample"] = sample;
+
+	out["var_unit_p50"] = var_unit_p50;
+	out["var_unit_p90"] = var_unit_p90;
+	out["var_unit_nominal_p50"] = var_unit_nominal_p50;
+	out["var_unit_nominal_p90"] = var_unit_nominal_p90;
+	out["price_over_base"] = price_over_base;
+	out["price_over_var"] = price_over_var;
+	out["no_cost_floor"] = no_cost_floor_out;
+	out["no_operated_capacity"] = no_operated_out;
+	out["operated_ratio"] = operated_ratio;
+	out["chain_input"] = chain_input;
+	out["product_price"] = product_price;
+	out["product_sold"] = product_sold;
+	Dictionary payroll;
+	payroll["p50"] = diag_percentile(payroll_ratios, 0.50);
+	payroll["p90"] = diag_percentile(payroll_ratios, 0.90);
+	payroll["n"] = static_cast<int>(payroll_ratios.size());
+	out["payroll_ratio"] = payroll;
+	int multi_total = 0;
+	for (int p = 0; p < products; ++p) {
+		multi_total += multi_pairs[static_cast<std::size_t>(p)];
+	}
+	out["multi_building_pairs"] = multi_total;
+
+	// Cadeias EM USO (par saida->insumo) para a correlacao do harness.
+	Array chains;
+	for (const auto& chain : chain_set) {
+		Dictionary row;
+		row["output"] = product_name(chain.first);
+		row["input"] = product_name(chain.second);
+		chains.append(row);
+	}
+	out["chains"] = chains;
+
+	// 7. Contadores de arbitragem (N2). O R4a0 nao executa arbitragem: os
+	// valores sao zero POR CONSTRUCAO (ausencia declarada, nao medicao).
+	Dictionary arb;
+	arb["enabled"] = arb_on;
+	arb["tons"] = 0.0;
+	arb["value"] = 0.0;
+	arb["spread_mean"] = 0.0;
+	arb["spread_p50"] = 0.0;
+	arb["reference"] = Dictionary();
+	arb["tons_by_product"] = Dictionary();
+	arb["days_active"] = 0;
+	arb["cif_over_ma30"] = Dictionary();
+	arb["spread_le0_shipments"] = 0;
+	arb["debit_sum"] = 0.0;
+	arb["credit_sum"] = 0.0;
+	out["arb"] = arb;
+
+	if (include_matrix) {
+		out["city_matrix"] = matrix_rows;
+	}
+
+	// Guarda o var_unit operado do dia para a exclusao de custo em movimento
+	// na proxima chamada (estado de instrumentacao, nunca de regra).
+	price_prev_var_unit_ = current_var;
+	price_prev_day_ = ws_.day;
 	return out;
 }
 

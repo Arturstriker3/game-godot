@@ -62,6 +62,7 @@ add_library(opengs_sim STATIC
     src/sim/central_bank.cpp
     src/sim/monetary.cpp
     src/sim/storage.cpp    src/sim/prices.cpp
+    src/sim/prices_cost.cpp
     src/sim/power/grid.cpp
     src/sim/power/plants.cpp
     src/sim/power/retail.cpp
@@ -223,6 +224,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_services_grant.cpp
         tests/test_bop.cpp
         tests/test_save_v45.cpp
+        tests/test_prices_cost.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

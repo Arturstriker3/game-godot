@@ -11,6 +11,7 @@
 // S5b é fatiado: a cada commit um grupo de fases migra de `EconomySim` para
 // cá. As fases que ainda não migraram continuam inline no `tick_core`.
 
+#include "prices_cost.h"
 #include "sim_labor.h"
 #include "thread_pool.h"
 #include "world_state.h"
@@ -232,6 +233,9 @@ public:
 	// R3 (rework.external): flags do bloco. No R3.0 so `probe` tem efeito; as
 	// demais ficam reservadas (nenhuma regra as le ainda).
 	void set_external_rework(const ExternalRework& flags);
+	// R4a0 (rework.prices): guarda as flags do pilar de precos. Nenhuma regra
+	// as consulta nesta sub-fase; e' so leitura/publicacao (sha-neutra).
+	void set_prices_rework(const PricesRework& flags);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -373,6 +377,42 @@ public:
 	void init_pop_needs(Pop& pop) const;
 	static double extraction_efficiency(const Deposit& deposit);
 	double base_price(int product) const;
+	// ------------------------------------------------------------------
+	// R4a0 — CUSTO VARIAVEL UNITARIO (sim/prices_cost.cpp).
+	// ------------------------------------------------------------------
+	// `opex_factor`: multiplicador de profundidade da jazida (1.0 para quem
+	// nao e' extracao com deposito rastreado). Extraido da lambda de
+	// `labor.cpp` sem mudar semantica.
+	double opex_factor(const City& owner_city, const Building& building) const;
+	// `operating_of`: taxa de operacao da construcao (D-086/D-096/D-116).
+	// `mothballed_stops = true` reproduz a lambda original (planta hibernada
+	// opera 0). As copias inline da folha (`labor.cpp`) historicamente NAO
+	// zeram a hibernada; elas chamam com `false` para manter o mundo bit a bit.
+	double operating_of(const City& owner_city, const Building& building,
+		bool mothballed_stops = true) const;
+	// Custo variavel por tonelada do PRODUTO na cidade (agregado dos predios
+	// do produto), na ordem de soma de `prices.cpp` (labor+input+power).
+	UnitCostParts unit_cost_parts(const City& city, int product,
+		PriceSource price_source,
+		LaborCostSource labor_source = LaborCostSource::LegacyNominal) const;
+	double unit_variable_cost(const City& city, int product,
+		PriceSource price_source,
+		LaborCostSource labor_source = LaborCostSource::LegacyNominal) const;
+	// Folha+opex por unidade do produto (agregado por cidade x produto).
+	double unit_labor_opex(const City& city, int product,
+		LaborCostSource source) const;
+	// Insumo por tonelada do produto (primeiro predio com receita; senao o
+	// primeiro com insumo unico) — a mesma varredura de `prices.cpp`.
+	double unit_input_cost(const City& city, int product,
+		PriceSource source) const;
+	// Versoes POR PREDIO usadas pela fase de producao (receita propria).
+	double building_unit_labor_opex(const City& city, const Building& building,
+		LaborCostSource source) const;
+	double building_unit_input_cost(const City& city, const Building& building,
+		int recipe_index, double out_yield, PriceSource source) const;
+	double building_unit_byproduct_revenue(const City& city,
+		const Building& building, int recipe_index, double out_yield,
+		PriceSource source) const;
 	// D-092: fração da necessidade que a demanda compra ao preço corrente
 	// (elasticidade-preço por classe). 1.0 até o base; cai como
 	// (preço/base)^-elasticidade acima dele, com piso declarado.

@@ -466,6 +466,26 @@ struct ExternalRework {
 	double transport_cash_return_daily_frac = 0.005;
 };
 
+// R4 (rework.prices) - flags do pilar de PRECOS. Defaults COMPILADOS OFF: um
+// mundo sem definitions (CLI/testes) continua com a regra de hoje, como no
+// `ExternalRework` legado. O loader NAO aplica default true: o flip do R4c e'
+// explicito no rework.json. No R4a0 as flags sao apenas LIDAS e publicadas;
+// nenhuma regra as consulta (instrumentacao sha-neutra).
+struct PricesRework {
+	bool floor_cost = false;
+	bool arbitrage = false;
+	// D5: exclusao da comida da arbitragem. `true` e' combinacao nao suportada
+	// (tratada como false com motivo em `config_note`).
+	bool arb_food = false;
+	// D14/D5/D6: defaults DECLARADOS de balanceamento, nao dado observado.
+	double arb_min_spread = 0.05;
+	double arb_cover_days = 1.0;
+	double arb_min_cover_days = 0.5;
+	double bubble_multiple = 3.0;
+	// Diagnostico honesto de configuracao invalida (combinação de flags).
+	std::string config_note;
+};
+
 // R3c - preco mundial emergente. Por produto, guarda os ultimos 30 dias
 // fechados (janela de CALENDARIO) com o valor/volume CIF das transacoes
 // internacionais executadas. Dia com menos de `kMinTxns` transacoes ou sem
@@ -1351,6 +1371,8 @@ struct WorldState {
 	// o preco mundial do R3c (serializado no v45 quando `world_trade`) e o
 	// balanco de pagamentos do R3e (serializado no v45 quando `bop`).
 	ExternalRework external_rework;
+	// R4 (rework.prices): flags do pilar de precos (R4a0 = leitura apenas).
+	PricesRework prices_rework;
 	R3Diag r3;
 	WorldPrice world_price;
 	BopState bop;

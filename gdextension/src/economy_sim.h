@@ -231,6 +231,16 @@ public:
 	 */
 	Dictionary get_world_price_metrics();
 	/**
+	 * R4a0 (§4.4): instrumentacao do pilar de precos. SO' LEITURA (mesma
+	 * convencao de `get_world_price_metrics`): nao muda trajetoria, save nem
+	 * status. Devolve a linha do dia (indices, distribuicoes, var_unit nominal
+	 * E operado, no_cost_floor/no_operated_capacity, operated_ratio,
+	 * payroll_ratio, chain_input, contadores de arbitragem) e, com
+	 * `include_matrix`, a matriz cidade x produto do fecho (pares congelados
+	 * excluidos). As flags `rework.prices` so' sao publicadas no R4a0.
+	 */
+	Dictionary get_price_diagnostics(bool include_matrix = false);
+	/**
 	 * R3b (teste/laboratorio): semeia o estoque LEGADO de `transport_cash`,
 	 * simulando a migracao de um save da economia anterior. Nao e atalho de
 	 * jogo (nao ha botao/tecla/HUD): existe para medir a rampa. Devolve o
@@ -2205,6 +2215,14 @@ private:
 		sim_core_.route_group_profit(group_index, host_nation, profit,
 			revenue, city, firm_surplus);
 	}
+
+	// R4a0: estado de INSTRUMENTACAO do diagnóstico de preços (pesos da cesta
+	// fixa do dia 30 e var_unit do dia anterior). Nunca serializado e nunca
+	// lido por regra: só `get_price_diagnostics` escreve/lê.
+	std::vector<double> price_fixed_weights_;
+	bool price_fixed_ready_ = false;
+	std::vector<double> price_prev_var_unit_;
+	int price_prev_day_ = -1;
 
 	// Medição por fase do tick (bench canônico; desligada no jogo). A
 	// infraestrutura vive em sim/profiling.h (OGS_PROFILING, só no build debug).

@@ -179,6 +179,15 @@ var _r1_diag := false
 # fluxos do fantasma por sitio, comercio por nacao/produto, frete/tarifa e
 # `transport_cash`. So leitura: com a flag desligada o mundo e bit-identico.
 var _r3_diag := false
+# R4a0 (diagnostico): instrumentacao do pilar de precos (`--r4-diag` /
+# OGS_C1_R4_DIAG=1). Serie diaria dos indices (cesta corrente + cesta fixa do
+# dia 30), chain_input/correlacao e a matriz cidade x produto no fecho. So
+# leitura: com a flag desligada o JSON e' exatamente o de antes.
+var _r4_diag := false
+# R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
+var _r4_series: Array = []
+var _r4_chain_input: Array = []
+var _r4_prices_by_product: Dictionary = {}
 # R3a (rework.external.national_layer): braço A/B da camada nacional
 # (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
 # rework.json (default true desde o R3f). Com a flag ON, o excedente de uma cidade atende
@@ -379,6 +388,8 @@ func _init() -> void:
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R3_DIAG") != "":
 		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
+	if OS.get_environment("OGS_C1_R4_DIAG") != "":
+		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -469,6 +480,9 @@ func _init() -> void:
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r3-diag"):
 			_r3_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r4-diag"):
+			_r4_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
@@ -1261,6 +1275,212 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 	out["services_unserved_today"] = float(flows.get("services_unserved", 0.0))
 	out["grant"] = probe.get("grant", {})
 	return out
+
+
+## R4a0: uma linha diaria do diagnostico de precos (so' com --r4-diag).
+## Le `get_price_diagnostics(false)`; nada no mundo muda.
+func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
+	if not sim.has_method("get_price_diagnostics"):
+		return {}
+	var diag: Dictionary = sim.call("get_price_diagnostics", false)
+	var floor: Dictionary = diag.get("floor", {})
+	var ceiling: Dictionary = diag.get("ceiling", {})
+	var arb: Dictionary = diag.get("arb", {})
+	var payroll: Dictionary = diag.get("payroll_ratio", {})
+	var no_cost: Dictionary = diag.get("no_cost_floor", {})
+	var no_operated: Dictionary = diag.get("no_operated_capacity", {})
+	var row := {
+		"day": day_now,
+		"price_index": float(diag.get("price_index", 0.0)),
+		"price_index_fixed": float(diag.get("price_index_fixed", 0.0)),
+		"floor_p10": float(floor.get("p10", 0.0)),
+		"floor_p50": float(floor.get("p50", 0.0)),
+		"ceil_p50": float(ceiling.get("p50_ratio", 0.0)),
+		"ceil_p90": float(ceiling.get("p90_ratio", 0.0)),
+		"arb_tons": float(arb.get("tons", 0.0)),
+		"arb_value": float(arb.get("value", 0.0)),
+		"spread_mean": float(arb.get("spread_mean", 0.0)),
+		"spread_le0_shipments": int(arb.get("spread_le0_shipments", 0)),
+		"arb_debit_sum": float(arb.get("debit_sum", 0.0)),
+		"arb_credit_sum": float(arb.get("credit_sum", 0.0)),
+		"freight_share_total": 0.0,
+		"payroll_ratio_p50": float(payroll.get("p50", 0.0)),
+		"no_cost_floor_total": _r4_dict_sum_int(no_cost),
+		"no_operated_total": _r4_dict_sum_int(no_operated),
+	}
+	# Series por produto (preco de fecho) para a correlacao de cadeia.
+	var prices: Dictionary = diag.get("product_price", {})
+	for key: Variant in prices:
+		var product_id := String(key)
+		if not _r4_prices_by_product.has(product_id):
+			_r4_prices_by_product[product_id] = []
+		(_r4_prices_by_product[product_id] as Array).append(
+			float(prices[key]))
+	_r4_chain_input.append(diag.get("chain_input", {}))
+	return row
+
+
+func _r4_dict_sum_int(values: Dictionary) -> int:
+	var total := 0
+	for key: Variant in values:
+		total += int(values[key])
+	return total
+
+
+## Percentil com interpolacao linear (mesma convencao do nucleo).
+func _r4_pct(values: Array, q: float) -> float:
+	if values.is_empty():
+		return 0.0
+	var sorted := values.duplicate()
+	sorted.sort()
+	if q <= 0.0:
+		return float(sorted[0])
+	if q >= 1.0:
+		return float(sorted[sorted.size() - 1])
+	var pos := q * float(sorted.size() - 1)
+	var lo := int(floor(pos))
+	var hi := mini(lo + 1, sorted.size() - 1)
+	return lerpf(float(sorted[lo]), float(sorted[hi]), pos - float(lo))
+
+
+func _r4_pearson(xs: Array, ys: Array) -> float:
+	var n := mini(xs.size(), ys.size())
+	if n < 3:
+		return 0.0
+	var sum_x := 0.0
+	var sum_y := 0.0
+	for i in n:
+		sum_x += float(xs[i])
+		sum_y += float(ys[i])
+	var mean_x := sum_x / float(n)
+	var mean_y := sum_y / float(n)
+	var num := 0.0
+	var var_x := 0.0
+	var var_y := 0.0
+	for i in n:
+		var a := float(xs[i]) - mean_x
+		var b := float(ys[i]) - mean_y
+		num += a * b
+		var_x += a * a
+		var_y += b * b
+	if var_x <= 1e-18 or var_y <= 1e-18:
+		return 0.0
+	return num / sqrt(var_x * var_y)
+
+
+func _r4_log_diffs(values: Array) -> Array:
+	var out: Array = []
+	for i in range(1, values.size()):
+		var previous := float(values[i - 1])
+		var current := float(values[i])
+		if previous > 0.0 and current > 0.0:
+			out.append(log(current / previous))
+		else:
+			out.append(0.0)
+	return out
+
+
+## Gate de espiral (§4.3-B): |corr| >= 0,9 em janelas de 30 d por >= 10 janelas.
+func _r4_corr_spike(xs: Array, ys: Array) -> bool:
+	const WINDOW := 30
+	var windows := xs.size() - WINDOW + 1
+	var hits := 0
+	for start in range(0, maxi(0, windows)):
+		var corr := _r4_pearson(xs.slice(start, start + WINDOW),
+			ys.slice(start, start + WINDOW))
+		if absf(corr) >= 0.9:
+			hits += 1
+	return hits >= 10
+
+
+## R4a0: fecha o diagnostico (matriz em arquivo proprio + correlacoes). So
+## leitura; com --r4-diag desligado esta funcao nao e' chamada.
+func _r4_finish(sim: Object, out_path: String) -> Dictionary:
+	if not sim.has_method("get_price_diagnostics"):
+		return {}
+	var close: Dictionary = sim.call("get_price_diagnostics", true)
+	var matrix: Array = close.get("city_matrix", [])
+	close.erase("city_matrix")
+	var matrix_path := String(out_path).get_basename() + "_r4_matrix.json"
+	var matrix_sha := ""
+	if not matrix.is_empty():
+		var file := FileAccess.open(matrix_path, FileAccess.WRITE)
+		if file != null:
+			file.store_string(JSON.stringify(matrix, "  ", true))
+			file.close()
+			matrix_sha = FileAccess.get_sha256(matrix_path)
+	# Correlacao por cadeia (produto de saida x produto de insumo) sobre os
+	# diferenciais diarios de log-preco.
+	var chain_corr := {}
+	var chain_spikes: Array = []
+	var corr_values: Array = []
+	var chains: Array = close.get("chains", [])
+	for chain: Variant in chains:
+		var output := String((chain as Dictionary).get("output", ""))
+		var input := String((chain as Dictionary).get("input", ""))
+		if output.is_empty() or input.is_empty():
+			continue
+		if not _r4_prices_by_product.has(output) \
+				or not _r4_prices_by_product.has(input):
+			continue
+		var dxs := _r4_log_diffs(
+			_r4_prices_by_product[output] as Array)
+		var dys := _r4_log_diffs(
+			_r4_prices_by_product[input] as Array)
+		var corr := _r4_pearson(dxs, dys)
+		var key := "%s<-%s" % [output, input]
+		chain_corr[key] = corr
+		corr_values.append(corr)
+		if _r4_corr_spike(dxs, dys):
+			chain_spikes.append(key)
+	# Dispersao p90/p10 entre cidades, por produto (matriz ja' sem congelados).
+	var by_product := {}
+	for row: Variant in matrix:
+		var record := row as Dictionary
+		var product := String(record.get("product", ""))
+		if not by_product.has(product):
+			by_product[product] = []
+		(by_product[product] as Array).append(float(record.get("price", 0.0)))
+	var dispersion := {}
+	var dispersion_values: Array = []
+	for product_key: Variant in by_product:
+		var product_id := String(product_key)
+		var values: Array = by_product[product_key]
+		var p10 := _r4_pct(values, 0.10)
+		var p90 := _r4_pct(values, 0.90)
+		var ratio := (p90 / p10) if p10 > 0.0 else 0.0
+		dispersion[product_id] = ratio
+		if ratio > 0.0:
+			dispersion_values.append(ratio)
+	# Conservacao da passada (N2): soma dia a dia dos debitos/creditos.
+	var debit_sum := 0.0
+	var credit_sum := 0.0
+	var spread_le0 := 0
+	for row: Variant in _r4_series:
+		var record := row as Dictionary
+		debit_sum += float(record.get("arb_debit_sum", 0.0))
+		credit_sum += float(record.get("arb_credit_sum", 0.0))
+		spread_le0 += int(record.get("spread_le0_shipments", 0))
+	return {
+		"series": _r4_series,
+		"chain_input": _r4_chain_input,
+		"close": close,
+		"chain_corr": chain_corr,
+		"chain_corr_p50": _r4_pct(corr_values, 0.50),
+		"chain_spikes": chain_spikes,
+		"p90_p10": dispersion,
+		"p90_p10_p50": _r4_pct(dispersion_values, 0.50),
+		"arb_debit_sum_series": debit_sum,
+		"arb_credit_sum_series": credit_sum,
+		"arb_debit_equals_credit": absf(debit_sum - credit_sum) <= 1e-6,
+		"spread_le0_shipments_series": spread_le0,
+		"stock_zero_runs": [],
+		"stock_zero_runs_note":
+			"R4a0 nao executa arbitragem; gate D so' vale a partir do R4b-2.",
+		"matrix_path": matrix_path,
+		"matrix_sha256": matrix_sha,
+		"matrix_rows": matrix.size(),
+	}
 
 
 ## R3.0: fecha a sonda do run (totais por fluxo/nacao, comercio por
@@ -3123,6 +3343,8 @@ func _run() -> void:
 			_r1_collect_nations(sim, day_now)
 		if _r3_diag:
 			r3_diag.append(_r3_diag_row(sim, status, day_now))
+		if _r4_diag:
+			_r4_series.append(_r4_diag_row(sim, day_now))
 		if _r3_savings_diag and _r3_savings_days.has(day_now):
 			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
@@ -3237,6 +3459,14 @@ func _run() -> void:
 	if _r3_diag:
 		r3_final = _r3_diag_totals(sim)
 		_print_r3_diag(r3_final)
+	# R4a0: fecha o diagnostico de precos (matriz em arquivo proprio).
+	var r4_final: Dictionary = {}
+	if _r4_diag:
+		r4_final = _r4_finish(sim, _out)
+		print("[c1] R4a0: %d dias de serie; matriz=%s (%d linhas, sha=%s)"
+			% [_r4_series.size(), String(r4_final.get("matrix_path", "")),
+				int(r4_final.get("matrix_rows", 0)),
+				String(r4_final.get("matrix_sha256", "")).substr(0, 8)])
 	var food := _food_gate(history)
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
@@ -3337,6 +3567,10 @@ func _run() -> void:
 		out["r3_diag_final"] = r3_final
 		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
 		out["food_series"] = _food_series(food_history)
+	# R4a0 (diagnostico): serie diaria, chain_corr, dispersao e matriz. Sem a
+	# flag o JSON continua exatamente o de antes.
+	if _r4_diag:
+		out["r4_diag"] = r4_final
 	# R3b (diagnóstico): retratos por cidade de `pop.savings` × soma dos
 	# quintis, só com `--r3-savings-diag=1`. Sem a flag o JSON não muda.
 	if _r3_savings_diag:
