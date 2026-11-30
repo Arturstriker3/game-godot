@@ -3387,6 +3387,11 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	arb_sell["debit_sum"] = arb_stats.sell_debit_sum;
 	arb_sell["credit_sum"] = arb_stats.sell_credit_sum;
 	arb_sell["guard_blocked"] = arb_stats.sell_guard_blocked;
+	// D16 (R4b-2 t3): escopo da venda — nacional (prioridade) x estrangeiro.
+	arb_sell["national_tons"] = arb_stats.sell_national_tons;
+	arb_sell["foreign_tons"] = arb_stats.sell_foreign_tons;
+	arb_sell["national_shipments"] = arb_stats.sell_national_shipments;
+	arb_sell["foreign_shipments"] = arb_stats.sell_foreign_shipments;
 	Dictionary sell_reference;
 	Dictionary sell_tons_by_product;
 	Dictionary sell_value_by_product;

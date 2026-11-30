@@ -123,6 +123,50 @@ void add_foreign_seller(ogs::test::PocketWorld& world, int product,
 	world.core.rebuild_indexes();
 }
 
+// D16 (R4b-2 t3): terceira cidade de OUTRA nacao como COMPRADORA (destino
+// estrangeiro). Precisa existir ANTES de `seed_cash`/`prologue`, para o caixa
+// e o preco de abertura serem semeados como nas demais cidades.
+void add_foreign_buyer(ogs::test::PocketWorld& world, int product,
+		double price) {
+	ogs::City foreign;
+	foreign.id = "LIMA";
+	foreign.name = "Lima";
+	foreign.nation = "BBB";
+	foreign.home_nation = "BBB";
+	foreign.landmass = "L1";
+	foreign.center = {0.0, 0.0};
+	foreign.simulation_population = 1000000.0;
+	foreign.population = 1000000.0;
+	foreign.markets[product].stock = 0.0;
+	foreign.markets[product].price = price;
+	world.ws.city_lookup[foreign.id] =
+		static_cast<int>(world.ws.cities.size());
+	world.ws.cities.push_back(foreign);
+	world.core.rebuild_indexes();
+}
+
+// D16 (R4b-2 t3): industria LOCAL que consome `input_product` (receita
+// `recipe_id`) e ja' esta' operando. Usada para provar que a reserva local nao
+// e' zero no exportador puro.
+void add_local_industry(ogs::test::PocketWorld& world,
+		const std::string& city_id, const std::string& recipe_id,
+		double capacity) {
+	const int recipe_index = world.recipe(recipe_id);
+	REQUIRE(recipe_index >= 0);
+	const ogs::Recipe& recipe =
+		world.ws.recipes[static_cast<std::size_t>(recipe_index)];
+	ogs::Building building;
+	building.id = city_id + "_" + recipe_id;
+	building.city = city_id;
+	building.recipe = recipe_index;
+	building.output_product = recipe.output;
+	building.capacity = capacity;
+	building.output_scale = 1.0;
+	building.last_utilization = 1.0;
+	world.ws.buildings.push_back(building);
+	world.core.rebuild_indexes();
+}
+
 }  // namespace
 
 TEST_CASE("R4b-1: OFF e inerte (digest identico)") {
@@ -558,4 +602,88 @@ TEST_CASE("R4b-2: venda roda DEPOIS da compra na mesma passada") {
 	CHECK(stats.tons == Approx(50.0));
 	CHECK(stats.sell_shipments == 1);
 	CHECK(stats.sell_tons == Approx(35.0));
+}
+
+TEST_CASE("R4b-2 D16: exportador puro nao vende insumo que a industria local demanda") {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	// Exportador puro: nao consumiu o produto hoje (`demand == 0`) e nao
+	// vendeu ontem (`sold_prev == 0`). Sem D16 a reserva era 0 e o primeiro
+	// embarque esvaziava o estoque; com a regua operada, a industria local
+	// (receita planks) reserva 3 dias de insumo.
+	prepare_sell_pair(world, timber, 20.0, 100.0, 10.0, 0.0, 0.0, 10.0,
+		10.0, 0.0);
+	add_local_industry(world, "AGRA", "planks", 100.0);
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	CHECK(world.ws.in_transit.size() == transit_before);
+	CHECK(world.core.arb_stats().sell_shipments == 0);
+	CHECK(world.core.arb_stats().sell_tons == Approx(0.0));
+	CHECK(world.ws.cities[0].markets[timber].stock == Approx(10.0));
+}
+
+TEST_CASE("R4b-2 D16: compatriota com falta e servido antes do estrangeiro") {
+	ogs::test::PocketWorld world;
+	const int planks = world.product("planks");
+	REQUIRE(planks >= 0);
+	// LIMA (BBB) paga premio maior (200) que PORTUS (AAA, 60), mas a demanda
+	// nao atendida da propria nacao (50 t) tem primeira pretensao.
+	add_foreign_buyer(world, planks, 200.0);
+	prepare_sell_pair(world, planks, 20.0, 60.0, 100.0, 10.0, 0.0, 10.0,
+		50.0, 0.0);
+	ogs::City& lima = world.ws.cities[2];
+	lima.markets[planks].effective = 60.0;
+	lima.markets[planks].demand = 0.0;
+	lima.markets[planks].sold_prev = 10.0;
+	lima.exported[planks] = 0.0;
+	// Isola a perna de VENDA: sem cobertura de compra, a falta real nao e'
+	// pedida pela perna de compra (que roda antes) e o teste mede a venda.
+	world.ws.prices_rework.arb_cover_days = 0.0;
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 2);
+	const ogs::Shipment& first = world.ws.in_transit[transit_before];
+	const ogs::Shipment& second = world.ws.in_transit[transit_before + 1];
+	CHECK(first.to_city == "PORTUS");
+	CHECK(first.amount == Approx(50.0));
+	CHECK(second.to_city == "LIMA");
+	CHECK(second.amount == Approx(45.0));
+	const ogs::ArbStats& stats = world.core.arb_stats();
+	CHECK(stats.sell_national_tons == Approx(50.0));
+	CHECK(stats.sell_foreign_tons == Approx(45.0));
+	CHECK(stats.sell_national_shipments == 1);
+	CHECK(stats.sell_foreign_shipments == 1);
+}
+
+TEST_CASE("R4b-2 D16: excedente nacional verdadeiro ainda exporta") {
+	ogs::test::PocketWorld world;
+	const int planks = world.product("planks");
+	REQUIRE(planks >= 0);
+	// A nacao so' precisa de 10 t hoje; depois de atendida, as 85 t que
+	// sobram do excedente verdadeiro seguem para o destino estrangeiro.
+	add_foreign_buyer(world, planks, 200.0);
+	prepare_sell_pair(world, planks, 20.0, 60.0, 100.0, 10.0, 0.0, 10.0,
+		10.0, 0.0);
+	ogs::City& lima = world.ws.cities[2];
+	lima.markets[planks].effective = 100.0;
+	lima.markets[planks].demand = 0.0;
+	lima.markets[planks].sold_prev = 10.0;
+	lima.exported[planks] = 0.0;
+	world.ws.prices_rework.arb_cover_days = 0.0;
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.trade_arbitrage();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 2);
+	CHECK(world.ws.in_transit[transit_before].to_city == "PORTUS");
+	CHECK(world.ws.in_transit[transit_before].amount == Approx(10.0));
+	CHECK(world.ws.in_transit[transit_before + 1].to_city == "LIMA");
+	CHECK(world.ws.in_transit[transit_before + 1].amount == Approx(85.0));
+	CHECK(world.core.arb_stats().sell_national_tons == Approx(10.0));
+	CHECK(world.core.arb_stats().sell_foreign_tons == Approx(85.0));
 }

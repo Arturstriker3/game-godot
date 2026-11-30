@@ -93,6 +93,62 @@ std::vector<double> SimCore::city_input_demand() const {
 	return city_demand;
 }
 
+std::vector<double> SimCore::city_operated_input_demand() const {
+	// D16 (R4b-2 t3): mesma ordem de soma de `city_input_demand`, mas com a
+	// REGUA OPERADA do R4a (D2): capacidade x output_scale x `operating_of`.
+	// O piso de 5% de `operating_of` para industria e' o que impede a reserva
+	// de virar zero quando a planta ficou sem estoque no proprio dia (o caso
+	// do exportador puro: `market.demand == 0`, `sold_prev == 0`).
+	const std::size_t city_count = ws_.cities.size();
+	const std::size_t n_products = static_cast<std::size_t>(
+		std::max(0, ws_.products));
+	std::vector<double> city_demand(city_count * n_products, 0.0);
+	for (std::size_t ci = 0; ci < city_count; ++ci) {
+		if (ci >= ws_.buildings_by_city.size()) {
+			continue;
+		}
+		const City& city = ws_.cities[ci];
+		for (const int bi : ws_.buildings_by_city[ci]) {
+			if (bi < 0 || static_cast<std::size_t>(bi) >= ws_.buildings.size()) {
+				continue;
+			}
+			const Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
+			const double capacity = building.capacity * building.output_scale;
+			if (capacity <= 0.0) {
+				continue;
+			}
+			const double operating = operating_of(city, building);
+			if (!(operating > 0.0)) {
+				continue;
+			}
+			if (building.recipe >= 0
+					&& building.recipe < static_cast<int>(ws_.recipes.size())) {
+				const Recipe& recipe =
+					ws_.recipes[static_cast<std::size_t>(building.recipe)];
+				if (!(recipe.yield > 0.0)) {
+					continue;
+				}
+				for (int slot = 0; slot < recipe.input_count; ++slot) {
+					const int product = recipe.inputs[slot];
+					if (product < 0 || product >= ws_.products) {
+						continue;
+					}
+					city_demand[ci * n_products
+							+ static_cast<std::size_t>(product)]
+						+= capacity * operating * recipe.input_qty[slot]
+							/ recipe.yield;
+				}
+			} else if (building.input_product >= 0
+					&& building.input_product < ws_.products) {
+				city_demand[ci * n_products
+						+ static_cast<std::size_t>(building.input_product)]
+					+= capacity * operating * building.input_per_output;
+			}
+		}
+	}
+	return city_demand;
+}
+
 void SimCore::trade_food() {
 	// Comércio genérico de alimento (cesta de calorias, B3) entre cidades do
 	// mundo real: cidades com déficit compram das que têm excedente, escolhendo
@@ -2975,14 +3031,16 @@ void SimCore::trade_arbitrage() {
 				in_transit[offset] += shipment.amount;
 			}
 		}
-		// D5: a cidade vendedora nunca desce abaixo de
-		// `arb_min_cover_days` (0,5) dias da necessidade LOCAL. As vendas de
-		// exportacao do dia sao descontadas (`demand - exported`); `sold_prev`
-		// e' a referencia conservadora quando nao houve compra local hoje.
-		// Gate D (mitigacao declarada): para produto que e' INSUMO de receita
-		// em uso, a reserva sobe para `inventory_cover_days` (3 d) - vender o
-		// estoque de trabalho de um insumo essencial era o risco que o gate D
-		// mede; 0,5 dia continua valendo para bem final.
+		// D16 (R4b-2 t3): RESERVA LOCAL TOTAL. `daily_ref` soma a demanda local
+		// realizada (familias + industria que conseguiu comprar + demais usos
+		// locais, isto e', `demand - exported`) com a demanda industrial
+		// OPERADA das receitas da propria cidade. A segunda parcela e' o que
+		// faltava: numa cidade que produz e exporta mas nao conseguiu comprar o
+		// proprio insumo no dia, `demand` e `sold_prev` sao 0 e a reserva
+		// multiplicava zero. Com a regua operada (D2, piso de 5%) a cobertura
+		// nunca e' zero para produto que a industria local usa.
+		const std::vector<double> operated_input =
+			city_operated_input_demand();
 		std::vector<double> sell_reserve(n_pairs, 0.0);
 		seller_indices.clear();
 		for (std::size_t ci = 0; ci < city_count; ++ci) {
@@ -2990,9 +3048,15 @@ void SimCore::trade_arbitrage() {
 			const Market& market = city.markets[product];
 			const double local_demand = std::max(0.0,
 				market.demand - city.exported[product]);
-			const double daily_ref = std::max(local_demand, market.sold_prev);
 			const std::size_t offset = ci * n_products
 				+ static_cast<std::size_t>(product);
+			const double industry_need = offset < operated_input.size()
+				? operated_input[offset] : 0.0;
+			// Soma conservadora: `local_demand` ja' inclui a industria que
+			// comprou; somar a regua operada cobre tambem a industria que nao
+			// conseguiu comprar. O excedente e' o que sobra DEPOIS da reserva.
+			const double daily_ref = std::max(
+				local_demand + industry_need, market.sold_prev);
 			double cover_days = prices.arb_min_cover_days;
 			if (essential_in_use[static_cast<std::size_t>(product)]) {
 				cover_days = std::max(cover_days, ws_.inventory_cover_days);
@@ -3056,6 +3120,26 @@ void SimCore::trade_arbitrage() {
 				}
 				return left.city_index < right.city_index;
 			});
+		// D16 (R4b-2 t3): PRIORIDADE NACIONAL. Duas rodadas deterministicas
+		// sobre a MESMA lista ordenada de destinos:
+		//   1) SameNation - o excedente do vendedor serve primeiro a demanda
+		//      nao atendida da PROPRIA nacao (falta real/N3), mesmo que um
+		//      destino estrangeiro pague premio maior (a ordem do laco vem
+		//      antes de qualquer comparacao de spread entre nacoes);
+		//   2) CrossNation - so' depois, e so' o que sobrou da reserva local e
+		//      da rodada nacional, e' elegivel a exportacao, com as regras
+		//      existentes (falta real/N3, premio >= 5%, guarda MA30/3, comida
+		//      ja' filtrada acima). Sem `world_trade` a rodada 2 nao roda.
+		// Copia local: o escopo da escada de COMPRA (AnyWithWorldGate) nao
+		// pode ser contaminado pela rodada da venda.
+		OfferLadderParams sell_ladder_params = ladder_params;
+		for (int national_round = 0; national_round < 2; ++national_round) {
+			if (national_round == 1
+					&& !ws_.external_rework.world_trade) {
+				break;
+			}
+			sell_ladder_params.scope = national_round == 0
+				? OfferScope::SameNation : OfferScope::CrossNation;
 		for (const ArbSellDest& destination : destinations) {
 			if (shipments >= shipment_cap || seller_indices.empty()) {
 				break;
@@ -3063,7 +3147,7 @@ void SimCore::trade_arbitrage() {
 			double remaining = destination.cap;
 			build_offer_ladder(product, destination.city_index, sell_reserve,
 				city_port, city_to_port_dist, seller_indices,
-				ladder_params, offers);
+				sell_ladder_params, offers);
 			if (offers.empty()) {
 				continue;
 			}
@@ -3153,6 +3237,13 @@ void SimCore::trade_arbitrage() {
 				arb_stats_.sell_spread_samples_today.push_back(spread);
 				++arb_stats_.sell_shipments;
 				++arb_stats_.sell_shipments_today;
+				if (abroad) {
+					arb_stats_.sell_foreign_tons += settled.amount;
+					++arb_stats_.sell_foreign_shipments;
+				} else {
+					arb_stats_.sell_national_tons += settled.amount;
+					++arb_stats_.sell_national_shipments;
+				}
 				++arb_stats_.sell_shipments_by_product[
 					static_cast<std::size_t>(product)];
 				arb_stats_.sell_tons_by_product[
@@ -3193,6 +3284,7 @@ void SimCore::trade_arbitrage() {
 				}
 			}
 		}
+		}  // for (national_round)
 	}
 	}  // for (product)
 	if (static_cast<int>(shipments) > shipments_start) {

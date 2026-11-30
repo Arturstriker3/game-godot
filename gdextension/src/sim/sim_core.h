@@ -178,6 +178,12 @@ struct ArbStats {
 	std::vector<int> sell_shipments_by_product;
 	std::vector<int> sell_guard_blocked_by_product;
 	std::vector<std::string> sell_reference;
+	// D16 (R4b-2 t3): composicao da venda por escopo — tonelagem enviada a
+	// destino da MESMA nacao (prioridade D16) x destino estrangeiro.
+	double sell_national_tons = 0.0;
+	double sell_foreign_tons = 0.0;
+	int sell_national_shipments = 0;
+	int sell_foreign_shipments = 0;
 	// Gate D: pares (cidade vendedora, produto) com venda de arbitragem no run.
 	// O estoque e' lido do `ws_` no diagnostico (serie diaria do vendedor).
 	std::map<std::pair<int, int>, double> sell_stock_by_pair;
@@ -1087,6 +1093,12 @@ private:
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).
 	std::vector<double> city_input_demand() const;
+	// D16 (R4b-2 t3): demanda industrial OPERADA por cidade x produto — a
+	// regua do R4a (D2): capacidade x output_scale x `operating_of` (piso de
+	// 5% para industria). E' a necessidade de insumo que existe mesmo quando a
+	// planta nao conseguiu comprar no dia (estoque 0) e, por isso, nao aparece
+	// em `market.demand`/`effective`. Usada como reserva do vendedor.
+	std::vector<double> city_operated_input_demand() const;
 	// R4b-1 (M1): escada de ofertas de `product` para o comprador, ordenada
 	// pelo custo ENTREGUE de cada vendedor (ancora x competitividade + frete +
 	// tarifa), com desempate completo (nacao vendedora, cidade vendedora).
