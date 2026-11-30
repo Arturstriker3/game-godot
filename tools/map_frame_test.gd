@@ -54,10 +54,17 @@ const RING_RADIUS_PX := 26.0
 ## Níveis do LOD de zoom: perto, médio e longe. A seleção tem de funcionar nos
 ## três (o raio de pick é independente do nome/bandeira).
 const PICK_LEVELS: Array[float] = [52.0, 120.0, 260.0]
-## Espelham `map/city_world.gd` (contrato do rótulo composto).
+## Espelham `map/city_world.gd` (contrato do rótulo composto M3).
 const PLACE_ICON_HEIGHT := 1.0
-const PLACE_RING_SCALE := 1.45
 const PLACE_ICON_GAP := 0.3
+## M3: o marcador (glifo + disco) cresce com a população; o nome não. O anel do
+## rótulo é `CITY_MARKER_SCALE` × `marker_scale` do registro.
+const CITY_MARKER_SCALE := 1.80
+const MARKER_POP_MIN := 2500.0
+const MARKER_POP_MAX := 250000000.0
+const MARKER_SCALE_MIN := 0.80
+const MARKER_SCALE_MAX := 1.38
+const MARKER_SCALE_EPS := 0.0001
 ## Se a varredura travar (erro que interrompe o await), o timer encerra com
 ## falha em vez de deixar o runner headless pendurado no CI. A varredura leva
 ## ~7 s nesta máquina; 120 s é teto rígido, não orçamento.
@@ -303,7 +310,16 @@ func _check_label_anchor(city_id: String, record: Dictionary, zoom: float) -> vo
 	var wrap := float(record.get("wrap_x", 0.0))
 	var anchor: Vector3 = record["anchor"] + Vector3(wrap, 0.0, 0.0)
 	var em := float(record["font_size"]) * float(record["pixel_size"])
-	var ring_h := em * PLACE_ICON_HEIGHT * PLACE_RING_SCALE
+	# M3: a escala do marcador vem da população (curva log) e entra no anel; o
+	# nome continua no passo `em`. Confere a curva em vez de confiar no campo.
+	var population := float((record.get("city", {}) as Dictionary).get("population", 0.0))
+	var expected_scale := _marker_pop_scale(population)
+	var marker_scale := float(record.get("marker_scale", -1.0))
+	if absf(marker_scale - expected_scale) > MARKER_SCALE_EPS:
+		_failures.append(("alinhamento %s: marker_scale %.4f fora da curva "
+				+ "(população %.1f => %.4f)")
+				% [city_id, marker_scale, population, expected_scale])
+	var ring_h := em * PLACE_ICON_HEIGHT * marker_scale * CITY_MARKER_SCALE
 	var gap := em * PLACE_ICON_GAP
 	var text_w: float = _world._city_text_width(record)
 	var expected := ring_h * 0.5 + gap + text_w * 0.5
@@ -555,10 +571,13 @@ func _check_no_marker_at_origin() -> void:
 	var offenders: Array[String] = []
 	for city_record: Dictionary in _world._city_nodes:
 		var city_id := String(city_record.get("id", ""))
+		# Detalhado: ícone Sprite3D e disco MeshInstance3D. Os demais níveis
+		# vivem em MultiMesh (tratado na rede de segurança abaixo) e o registro
+		# não tem nó próprio — o tipo do campo varia, então vale o Node3D.
 		for key: String in ["icon", "ring"]:
-			var sprite: Sprite3D = city_record.get(key)
-			if sprite != null and sprite.visible \
-					and sprite.global_position.length() < ORIGIN_RADIUS:
+			var marker: Node3D = city_record.get(key)
+			if marker != null and marker.visible \
+					and marker.global_position.length() < ORIGIN_RADIUS:
 				offenders.append("%s.%s" % [city_id, key])
 		var label: Label3D = city_record.get("label")
 		if label != null and label.visible \
@@ -573,6 +592,27 @@ func _check_no_marker_at_origin() -> void:
 		var label := node as Label3D
 		if label.visible and label.global_position.length() < ORIGIN_RADIUS:
 			offenders.append("Label3D %s" % label.name)
+	# M3: ícones/aros distantes são instâncias de MultiMesh. O nó fica na origem
+	# do mapa, então checar `global_position` dele daria falso positivo; varre-se
+	# cada instância visível dos buffers de marcador (não os de recursos).
+	var marker_buffers: Array = [
+		_world.get("_city_icon_mm"), _world.get("_city_industry_mm"),
+		_world.get("_city_star_mm"), _world.get("_city_ring_mm"),
+		_world.get("_port_icon_mm"), _world.get("_port_ring_mm"),
+		_world.get("_flag_mm"),
+	]
+	for value: Variant in marker_buffers:
+		var multi := value as MultiMeshInstance3D
+		if multi == null or multi.multimesh == null:
+			continue
+		var visible_count: int = multi.multimesh.visible_instance_count
+		if visible_count <= 0:
+			continue
+		for index: int in visible_count:
+			var instance_origin: Vector3 = multi.global_transform \
+					* multi.multimesh.get_instance_transform(index).origin
+			if instance_origin.length() < ORIGIN_RADIUS:
+				offenders.append("MultiMesh %s[%d]" % [multi.name, index])
 	if offenders.is_empty():
 		print("[map_frames] origem: nenhum marcador visível em (0,0,0)")
 		return
@@ -704,6 +744,14 @@ func _scenario_tags() -> Array[String]:
 			out.append(tag)
 	file.close()
 	return out
+
+
+## M3 — espelho da curva do mapa (`CityWorld.marker_pop_scale`): escala do
+## marcador pela população em log entre 2,5 mil e 250 M.
+static func _marker_pop_scale(population: float) -> float:
+	var t := clampf(log(maxf(population, MARKER_POP_MIN) / MARKER_POP_MIN)
+			/ log(MARKER_POP_MAX / MARKER_POP_MIN), 0.0, 1.0)
+	return MARKER_SCALE_MIN + (MARKER_SCALE_MAX - MARKER_SCALE_MIN) * t
 
 
 static func _distance(a: Color, b: Color) -> float:
