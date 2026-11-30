@@ -183,8 +183,13 @@ void SimCore::phase_production() {
 				// R4a0 (M3): a folha/opex por tonelada do prédio vive no
 				// helper; o caminho legado (capacidade nominal, folha
 				// observada) é o mesmo de antes, expressão por expressão.
+				// R4a (§2.1): com `floor_cost` o corte por margem usa a MESMA
+				// régua operada do piso (D2) e o insumo na abertura do dia,
+				// para a margem não divergir do piso que forma o preço.
+				const bool floor_cost = ws_.prices_rework.floor_cost;
 				const double unit_labor_opex = building_unit_labor_opex(
-					city, building, LaborCostSource::LegacyNominal);
+					city, building, floor_cost ? LaborCostSource::Operated
+						: LaborCostSource::LegacyNominal);
 				const double output_price =
 					city.markets[building.output_product].price;
 				// Extração: aptidão territorial × eficiência pela qualidade do minério
@@ -279,7 +284,8 @@ void SimCore::phase_production() {
 					// mantém a ordem e as expressões do legado.
 					const double unit_input_cost = building_unit_input_cost(
 						city, building, building.recipe, out_yield,
-						PriceSource::Market);
+						floor_cost ? PriceSource::OpenSnapshot
+							: PriceSource::Market);
 					const double unit_cost = unit_input_cost + unit_labor_opex
 						+ (industrial ? city.power_cost_per_value
 							* base_price(building.output_product) : 0.0);
@@ -292,7 +298,9 @@ void SimCore::phase_production() {
 					// voltaria a parecer deficitária.
 					const double unit_byproduct_revenue =
 						building_unit_byproduct_revenue(city, building,
-							building.recipe, out_yield, PriceSource::Market);
+							building.recipe, out_yield,
+							floor_cost ? PriceSource::OpenSnapshot
+								: PriceSource::Market);
 					const double margin = output_price + unit_byproduct_revenue
 						- unit_cost;
 					double margin_scale = 1.0;
@@ -356,10 +364,13 @@ void SimCore::phase_production() {
 							+ static_cast<std::size_t>(product)] += amount;
 					}
 				} else if (building.input_product >= 0) {
-					const double input_price =
-						city.markets[building.input_product].price;
-					const double unit_cost = input_price
-						* building.input_per_output + unit_labor_opex;
+					const double unit_input_cost = floor_cost
+						? building_unit_input_cost(city, building, -1, 1.0,
+							PriceSource::OpenSnapshot)
+						: city.markets[building.input_product].price
+							* building.input_per_output;
+					const double unit_cost = unit_input_cost
+						+ unit_labor_opex;
 					const double margin = output_price - unit_cost;
 					double margin_scale = 1.0;
 					if (unit_cost > 0.0 && margin < 0.0) {

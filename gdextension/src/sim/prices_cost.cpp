@@ -1,11 +1,12 @@
 // R4a0 - CUSTO VARIAVEL UNITARIO e extracao de `operating_of`/`opex_factor`.
 // (docs/economy/rework/R4_plano.md §2.1, §4.1 e §4.2-R4a0.)
 //
-// Este arquivo NAO muda regra: os caminhos LEGADOS reproduzem, expressao por
-// expressao, o que `prices.cpp` e `production.cpp` ja' calculavam (mesma ordem
-// de soma, mesma capacidade nominal, mesmo preco de fechamento). O caminho
-// OPERADO/OpenSnapshot existe para a instrumentacao do R4a0 (D2) e para o R4a
-// futuro; nenhuma flag o liga nesta sub-fase.
+// Os caminhos LEGADOS reproduzem, expressao por expressao, o que `prices.cpp`
+// e `production.cpp` ja' calculavam (mesma ordem de soma, mesma capacidade
+// nominal, mesmo preco de fechamento) e sao o mundo com `floor_cost` OFF. O
+// caminho OPERADO/OpenSnapshot e' o piso do R4a (D2/D3), ligado pela flag
+// `rework.prices.floor_cost`; `floor_price_target` concentra o alvo e o ramo
+// congelado da §2.1 para que a regra e o teste unitario leiam o MESMO codigo.
 #include "sim_core.h"
 
 #include "ai/ai_templates.h"
@@ -340,8 +341,59 @@ double SimCore::unit_variable_cost(const City& city, int product,
 	return parts.labor_opex + parts.input + parts.power;
 }
 
+double SimCore::unit_operated_capacity(const City& city, int product) const {
+	// D2 (§2.1): mesma soma do diagnostico (`operating_sum` ponderado pela
+	// capacidade). `operating_of` no default reproduz a lambda de labor.cpp
+	// (hibernada opera 0; entressafra com plano opera 0; mina no piso do
+	// estagio opera 5%).
+	std::size_t city_index = 0;
+	if (!city_index_of(ws_, city, city_index)) {
+		return 0.0;
+	}
+	double operated = 0.0;
+	for (const int bi : ws_.buildings_by_city[city_index]) {
+		const Building& building =
+			ws_.buildings[static_cast<std::size_t>(bi)];
+		if (building.output_product != product) {
+			continue;
+		}
+		operated += building.capacity * building.output_scale
+			* operating_of(city, building);
+	}
+	return operated;
+}
+
+PriceFloorTarget SimCore::floor_price_target(const City& city, int product,
+		const UnitCostParts& parts, double markup) const {
+	PriceFloorTarget out;
+	// Ordem de soma do piso (`prices.cpp`: labor + input + power).
+	out.var_unit = parts.labor_opex + parts.input + parts.power;
+	out.operated_capacity = unit_operated_capacity(city, product);
+	// D12/N1: os dois gatilhos publicados como `no_operated_capacity` e
+	// `no_cost_floor`; as funcoes sao as mesmas do diagnostico.
+	out.no_operated_capacity = !has_operated_capacity(out.operated_capacity);
+	out.no_cost_floor = !has_cost_floor(out.var_unit);
+	out.frozen = out.no_operated_capacity || out.no_cost_floor;
+	if (product < 0 || product >= ws_.products) {
+		return out;
+	}
+	const Market& market = city.markets[product];
+	// D12: congelado mantem o preco ANTERIOR, sem ×(1+markup).
+	out.target = out.frozen ? market.price
+		: out.var_unit * (1.0 + markup);
+	// D13: teto da concorrencia importada = referencia de ORIGEM (sem frete).
+	// No congelado derruba ate a referencia; no normal nunca abaixo do
+	// custo variavel (o piso continua sendo o custo).
+	const double cif = city.import_price[product];
+	if (cif > 0.0 && city.imported[product] > 0.0 && cif < out.target) {
+		out.target = out.frozen ? cif : std::max(cif, out.var_unit);
+	}
+	return out;
+}
+
 void SimCore::set_prices_rework(const PricesRework& flags) {
-	// R4a0: as flags ficam guardadas para publicacao; nenhuma regra as le.
+	// R4a: `floor_cost` e' lida por `prices.cpp` (piso) e `production.cpp`
+	// (corte por margem); as demais flags seguem reservadas/publicadas.
 	ws_.prices_rework = flags;
 }
 

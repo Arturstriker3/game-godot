@@ -184,6 +184,12 @@ var _r3_diag := false
 # dia 30), chain_input/correlacao e a matriz cidade x produto no fecho. So
 # leitura: com a flag desligada o JSON e' exatamente o de antes.
 var _r4_diag := false
+# R4a (rework.prices.floor_cost): braço A/B do piso = custo variável
+# (`--prices-floor=0/1` / OGS_C1_PRICES_FLOOR). Sem override vale o
+# rework.json — que NAO tem o bloco `prices` nesta branch, ou seja, OFF. Só
+# laboratório: o flip do jogo é o R4c1.
+var _prices_floor_on := false
+var _prices_floor_set := false
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -397,6 +403,9 @@ func _init() -> void:
 		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R4_DIAG") != "":
 		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
+	if OS.get_environment("OGS_C1_PRICES_FLOOR") != "":
+		_prices_floor_on = OS.get_environment("OGS_C1_PRICES_FLOOR") != "0"
+		_prices_floor_set = true
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -491,6 +500,13 @@ func _init() -> void:
 		elif arg.begins_with("--r4-diag"):
 			_r4_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--prices-floor="):
+			_prices_floor_on = arg.split("=", true, 1)[1] != "0"
+			_prices_floor_set = true
+		elif arg.begins_with("--prices-floor"):
+			_prices_floor_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_prices_floor_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1057,6 +1073,12 @@ func _make_world() -> Object:
 				if _bop_set:
 					external_block["bop"] = _bop_on
 				rework_params["external"] = external_block
+			# R4a: piso = custo variavel. O rework.json desta branch nao tem
+			# bloco `prices` (default OFF); o override liga so nesta rodada.
+			if _prices_floor_set:
+				var prices_block: Dictionary = rework_params.get("prices", {})
+				prices_block["floor_cost"] = _prices_floor_on
+				rework_params["prices"] = prices_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [

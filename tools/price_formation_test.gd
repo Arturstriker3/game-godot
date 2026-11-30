@@ -35,9 +35,20 @@ const COAL := 12
 const WHEAT_BASE := 40.0
 
 var _failures: Array[String] = []
+## R4a: liga `rework.prices.floor_cost` nas rodadas de ON. O default é OFF
+## (o rework.json da branch não tem o bloco `prices`). Parâmetro de
+## laboratório, como no harness: `OGS_PRICE_FLOOR=1` ou `--prices-floor`.
+var _floor_on := false
 
 
 func _init() -> void:
+	_floor_on = OS.get_environment("OGS_PRICE_FLOOR") == "1"
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--prices-floor" or arg == "--prices-floor=1":
+			_floor_on = true
+		elif arg == "--prices-floor=0":
+			_floor_on = false
+	print("[price_formation] floor_cost=%s" % ["ON" if _floor_on else "OFF"])
 	_test_scarcity_above_cap()
 	_test_excess_drops_price()
 	_test_effective_vs_desired()
@@ -74,6 +85,14 @@ func _make_world(ai: bool) -> EconomySim:
 	sim.set_ai_enabled(ai)
 	if ai:
 		GroupNamerScript.name_groups(sim)
+	# R4a: o piso = custo variável é ligado pelo MESMO caminho do jogo
+	# (`set_rework_params`). Só nesta rodada de teste.
+	if _floor_on:
+		var params: Dictionary = sim.get_rework_params()
+		var prices: Dictionary = params.get("prices", {})
+		prices["floor_cost"] = true
+		params["prices"] = prices
+		sim.set_rework_params(params)
 	return sim
 
 
@@ -107,6 +126,11 @@ func _test_scarcity_above_cap() -> void:
 	sim.set_market_stock("AGRIA", "wheat", 0.0)
 	sim.set_market_stock("PORTUS", "wheat", 0.0)
 
+	# R4a: no mundo ON o piso é o custo VARIÁVEL do trigo (17,5), então o
+	# markup máximo (220%) leva o preço a 3,2× o piso = 1,4× o base. A
+	# escassez é medida contra o piso do modelo, não contra o base do catálogo
+	# (que saiu do piso na D7); OFF mantém o critério antigo (3× base).
+	var cap_ratio := 3.0 if not _floor_on else 3.0 * 17.5 / WHEAT_BASE
 	var crossed := -1
 	var peak := 1.0
 	var trajectory: Array[float] = []
@@ -116,15 +140,17 @@ func _test_scarcity_above_cap() -> void:
 		var ratio := p / WHEAT_BASE
 		trajectory.append(ratio)
 		peak = maxf(peak, ratio)
-		if crossed < 0 and ratio > 3.0:
+		if crossed < 0 and ratio > cap_ratio:
 			crossed = day
 
-	print("[price_formation] (a) trigo PORTUS: pico %.3fx, cruzou 3x no dia %d (trajetória: %s)" % [
-		peak, crossed, _fmt_trajectory(trajectory)])
+	print("[price_formation] (a) trigo PORTUS: pico %.3fx, cruzou %.2fx no dia %d (floor_cost=%s; trajetória: %s)" % [
+		peak, cap_ratio, crossed, "ON" if _floor_on else "OFF",
+		_fmt_trajectory(trajectory)])
 	if crossed < 0:
-		_fail("(a) escassez persistente não levou o preço acima de 3× (pico %.3fx)" % peak)
-	elif peak < 3.0:
-		_fail("(a) pico %.3fx não passou de 3×" % peak)
+		_fail("(a) escassez persistente não levou o preço acima de %.2f× (pico %.3fx)" % [
+			cap_ratio, peak])
+	elif peak < cap_ratio:
+		_fail("(a) pico %.3fx não passou de %.2f×" % [peak, cap_ratio])
 	# D-092: sem equilíbrio o preço andava +0,05× do base/dia até 19,25× em 365 d.
 	# Aqui ele pode passar de 3× (choque), mas precisa PLATEAR: o markup satura.
 	var mid := trajectory[39]   # dia 40
@@ -154,9 +180,15 @@ func _test_excess_drops_price() -> void:
 	_run(sim, 60)
 	var p := _market_price(sim, "AGRIA", WHEAT)
 	var ratio := p / WHEAT_BASE
-	print("[price_formation] (b) trigo AGRIA com excesso: 3.0x -> %.3fx" % ratio)
+	print("[price_formation] (b) trigo AGRIA com excesso: 3.0x -> %.3fx (floor_cost=%s)" % [
+		ratio, "ON" if _floor_on else "OFF"])
 	if ratio > 2.0:
 		_fail("(b) excesso não derrubou o preço (%.3fx após 60 d)" % ratio)
+	if _floor_on:
+		# R4a: o piso é o custo VARIÁVEL (trigo primário: 7,5*2 + 2,5 = 17,5),
+		# não o base (40). Alvo = 17,5*1,08 = 18,9 => 0,4725 do base.
+		if ratio > 0.60 or ratio < 0.35:
+			_fail("(b) ON não parou no piso var×1,08 (%.3fx; esperado ~0,47)" % ratio)
 
 
 ## ---------------------------------------------------------------------------
@@ -249,12 +281,16 @@ func _test_shock_converges() -> void:
 	var p60 := _market_price(sim, "AGRIA", WHEAT) / WHEAT_BASE
 	_run(sim, 60)
 	var p120 := _market_price(sim, "AGRIA", WHEAT) / WHEAT_BASE
-	print("[price_formation] (f) choque 10x com oferta normal: dia 60 %.3fx, dia 120 %.3fx" % [
-		p60, p120])
+	print("[price_formation] (f) choque 10x com oferta normal: dia 60 %.3fx, dia 120 %.3fx (floor_cost=%s)" % [
+		p60, p120, "ON" if _floor_on else "OFF"])
 	if p120 > 1.5:
 		_fail("(f) choque não convergiu ao piso (%.3fx no dia 120)" % p120)
 	if p120 > p60 * 1.05:
 		_fail("(f) preço não parou de cair/subir: dia 60 %.3fx -> dia 120 %.3fx" % [p60, p120])
+	if _floor_on:
+		# R4a: mesmo caso (b), com 120 d para assentar no piso var×1,08.
+		if p120 > 0.60 or p120 < 0.35:
+			_fail("(f) ON não parou no piso var×1,08 (%.3fx; esperado ~0,47)" % p120)
 
 
 ## ---------------------------------------------------------------------------
@@ -320,10 +356,14 @@ func _test_cost_floor() -> void:
 	_run(sim, 60)
 	var iron_price := _market_price(sim, "AGRIA", IRON)
 	var wheat_price := _market_price(sim, "AGRIA", WHEAT)
-	print("[price_formation] (h) piso de custo: ferro %.2f -> trigo %.2f (razão %.3f)" % [
-		iron_price, wheat_price, wheat_price / maxf(iron_price, 0.001)])
+	print("[price_formation] (h) piso de custo: ferro %.2f -> trigo %.2f (razão %.3f, floor_cost=%s)" % [
+		iron_price, wheat_price, wheat_price / maxf(iron_price, 0.001),
+		"ON" if _floor_on else "OFF"])
 	if wheat_price < iron_price * 1.05:
 		_fail("(h) trigo abaixo do custo+markup (%.2f; ferro %.2f)" % [
+			wheat_price, iron_price])
+	if _floor_on and wheat_price < iron_price * 1.00:
+		_fail("(h) ON deixou o preço abaixo do custo variável (%.2f; ferro %.2f)" % [
 			wheat_price, iron_price])
 
 
@@ -333,6 +373,12 @@ func _make_needs_world() -> EconomySim:
 	sim.set_goods(_load_array(GOODS_PATH))
 	sim.set_needs(_load_dict(NEEDS_PATH))
 	sim.initialize_scenario()
+	if _floor_on:
+		var params: Dictionary = sim.get_rework_params()
+		var prices: Dictionary = params.get("prices", {})
+		prices["floor_cost"] = true
+		params["prices"] = prices
+		sim.set_rework_params(params)
 	return sim
 
 

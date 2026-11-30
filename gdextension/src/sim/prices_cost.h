@@ -39,6 +39,20 @@ inline bool has_cost_floor(double var_unit) {
 	return var_unit > 0.0 && std::isfinite(var_unit);
 }
 
+// R4a (§2.1): alvo da regra de preco com PISO = CUSTO VARIAVEL. O `target`
+// ja' inclui o markup e o teto de concorrencia importada (referencia de
+// origem sem frete, D13). No ramo CONGELADO (D12) o alvo e' o preco anterior
+// (`market.price`), SEM markup; o teto CIF continua valendo e derruba o
+// congelado ate a referencia de origem.
+struct PriceFloorTarget {
+	double var_unit = 0.0;
+	double operated_capacity = 0.0;
+	bool no_operated_capacity = false;
+	bool no_cost_floor = false;
+	bool frozen = false;
+	double target = 0.0;
+};
+
 // Decomposicao do custo variavel por produto (cidade x produto). A soma e'
 // feita pelo CHAMADOR na ordem que ele sempre usou: `prices.cpp` soma
 // labor+input+power e `production.cpp` soma input+labor+power. Manter a ordem

@@ -398,6 +398,17 @@ public:
 	double unit_variable_cost(const City& city, int product,
 		PriceSource price_source,
 		LaborCostSource labor_source = LaborCostSource::LegacyNominal) const;
+	// R4a (§2.1/D2): capacidade OPERADA dos predios do produto na cidade
+	// (Σ capacity·output_scale·operating). Gatilho do ramo congelado D12.
+	double unit_operated_capacity(const City& city, int product) const;
+	// R4a (§2.1): alvo da regra de preco com piso = custo variavel. `parts`
+	// e' a leitura OPERADA/OpenSnapshot do produto (o chamador ja' precisou
+	// dela para o markup); `markup` e' o markup do dia, intocado. Devolve o
+	// `var_unit`, a capacidade operada, os gatilhos D12/N1 e o `target`
+	// (preco anterior sem markup no congelado; var·(1+markup) no normal,
+	// ambos sujeitos ao teto da referencia de origem sem frete).
+	PriceFloorTarget floor_price_target(const City& city, int product,
+		const UnitCostParts& parts, double markup) const;
 	// Folha+opex por unidade do produto (agregado por cidade x produto).
 	double unit_labor_opex(const City& city, int product,
 		LaborCostSource source) const;

@@ -823,9 +823,10 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		external.services_grant = false;
 	}
 	sim_core_.set_external_rework(external);
-	// R4a0 (rework.prices): flags do pilar de precos. Defaults COMPILADOS OFF:
+	// R4 (rework.prices): flags do pilar de precos. Defaults COMPILADOS OFF:
 	// o loader NAO aplica default true (diferente do `external`); o flip e'
-	// explicito no rework.json (R4c1/R4c2). Nenhuma regra as le no R4a0.
+	// explicito no rework.json (R4c1/R4c2). No R4a `floor_cost` e' lida por
+	// `prices.cpp`/`production.cpp`; as demais seguem reservadas.
 	const Dictionary prices_block = values.get("prices", Dictionary());
 	PricesRework prices;
 	prices.floor_cost = bool(prices_block.get("floor_cost", false));

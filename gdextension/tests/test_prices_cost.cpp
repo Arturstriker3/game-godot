@@ -231,6 +231,196 @@ TEST_CASE("R4a0: operating_of(false) preserva a hibernada como o legado") {
 		ogs::LaborCostSource::Operated) == 0.0);
 }
 
+TEST_CASE("R4a: superabundancia derruba o preco ate var_unit x 1,08 (base fora)") {
+	ogs::test::PocketWorld world;
+	const int wheat = world.product("wheat");
+	REQUIRE(wheat >= 0);
+	ogs::City& agra = city_ref(world, "AGRA");
+	ogs::Building* farm = world.building("AGRA_FARM");
+	REQUIRE(farm != nullptr);
+	farm->capacity = 10.0;
+	farm->output_scale = 1.0;
+	farm->last_utilization = 1.0;
+	farm->jobs = 8.0;
+	farm->wage = 2.0;
+	farm->opex = 20.0;
+	// Wheat e' primario DECLARADO: jobs/wage/opex por tonelada da tabela de
+	// engenharia, nao a folha observada (D3): 7,5*2 + 2,5 = 17,5.
+	ogs::Market& market = agra.markets[static_cast<std::size_t>(wheat)];
+	market.price = 400.0;  // 10x o base (40), o caso do choque do teste (f)
+	market.stock = 100000.0;
+	market.supply = 0.0;
+	market.effective = 0.0;  // sobra total: imbalance 0, markup = 0,08
+	agra.import_price[static_cast<std::size_t>(wheat)] = 0.0;
+	agra.imported[static_cast<std::size_t>(wheat)] = 0.0;
+	ogs::PricesRework flags;
+	flags.floor_cost = true;
+	world.core.set_prices_rework(flags);
+	for (int day = 0; day < 120; ++day) {
+		world.core.prologue();
+		world.core.phase_prices();
+	}
+	// O base (40) NAO entra mais no piso (D7): sem o R4a o alvo seria 43,2.
+	CHECK(market.price == Approx(17.5 * 1.08).epsilon(1e-6));
+	CHECK(market.price < 40.0);
+}
+
+TEST_CASE("R4a: piso OFF continua ancorado no base (caminho legado)") {
+	ogs::test::PocketWorld world;
+	const int wheat = world.product("wheat");
+	REQUIRE(wheat >= 0);
+	ogs::City& agra = city_ref(world, "AGRA");
+	ogs::Building* farm = world.building("AGRA_FARM");
+	REQUIRE(farm != nullptr);
+	farm->capacity = 10.0;
+	farm->output_scale = 1.0;
+	farm->last_utilization = 1.0;
+	farm->jobs = 8.0;
+	farm->wage = 2.0;
+	farm->opex = 20.0;
+	ogs::Market& market = agra.markets[static_cast<std::size_t>(wheat)];
+	market.price = 400.0;
+	market.stock = 100000.0;
+	market.supply = 0.0;
+	market.effective = 0.0;
+	agra.import_price[static_cast<std::size_t>(wheat)] = 0.0;
+	agra.imported[static_cast<std::size_t>(wheat)] = 0.0;
+	ogs::PricesRework flags;  // floor_cost = false (default compilado)
+	world.core.set_prices_rework(flags);
+	for (int day = 0; day < 120; ++day) {
+		world.core.prologue();
+		world.core.phase_prices();
+	}
+	CHECK(market.price == Approx(40.0 * 1.08).epsilon(1e-6));
+}
+
+TEST_CASE("R4a: capacidade operada ~0 congela o preco anterior sem markup") {
+	ogs::test::PocketWorld world;
+	const int planks = world.product("planks");
+	const int timber = world.product("timber");
+	REQUIRE(planks >= 0);
+	ogs::City& portus = city_ref(world, "PORTUS");
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->capacity = 5.0;
+	sawmill->output_scale = 1.0;
+	sawmill->jobs = 6.0;
+	sawmill->wage = 2.0;
+	sawmill->opex = 30.0;
+	sawmill->last_utilization = 0.40;
+	sawmill->mothballed = true;  // operating_of(default) = 0 -> operated = 0
+	portus.markets[static_cast<std::size_t>(timber)].price = 30.0;
+	ogs::Market& market = portus.markets[static_cast<std::size_t>(planks)];
+	market.price = 80.0;
+	market.stock = 100000.0;
+	market.supply = 0.0;
+	market.effective = 0.0;
+	portus.import_price[static_cast<std::size_t>(planks)] = 0.0;
+	portus.imported[static_cast<std::size_t>(planks)] = 0.0;
+	ogs::PricesRework flags;
+	flags.floor_cost = true;
+	world.core.set_prices_rework(flags);
+	world.core.prologue();
+	const ogs::UnitCostParts parts = world.core.unit_cost_parts(
+		portus, planks, ogs::PriceSource::OpenSnapshot,
+		ogs::LaborCostSource::Operated);
+	const ogs::PriceFloorTarget target = world.core.floor_price_target(
+		portus, planks, parts, 0.08);
+	CHECK(target.var_unit > 0.0);
+	CHECK(target.operated_capacity == 0.0);
+	CHECK(target.no_operated_capacity);
+	CHECK_FALSE(target.no_cost_floor);
+	CHECK(target.frozen);
+	CHECK(target.target == 80.0);  // preco ANTERIOR, sem x(1+markup)
+	for (int day = 0; day < 30; ++day) {
+		world.core.prologue();
+		world.core.phase_prices();
+	}
+	CHECK(market.price == 80.0);
+}
+
+TEST_CASE("R4a: congelado ainda obedece ao teto CIF da importacao") {
+	ogs::test::PocketWorld world;
+	const int planks = world.product("planks");
+	const int timber = world.product("timber");
+	REQUIRE(planks >= 0);
+	ogs::City& portus = city_ref(world, "PORTUS");
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->capacity = 5.0;
+	sawmill->output_scale = 1.0;
+	sawmill->last_utilization = 0.40;
+	sawmill->mothballed = true;
+	portus.markets[static_cast<std::size_t>(timber)].price = 30.0;
+	ogs::Market& market = portus.markets[static_cast<std::size_t>(planks)];
+	market.price = 80.0;
+	market.stock = 100000.0;
+	market.supply = 0.0;
+	market.effective = 0.0;
+	// Referencia de origem (sem frete, D13).
+	portus.import_price[static_cast<std::size_t>(planks)] = 70.0;
+	portus.imported[static_cast<std::size_t>(planks)] = 1.0;
+	ogs::PricesRework flags;
+	flags.floor_cost = true;
+	world.core.set_prices_rework(flags);
+	world.core.prologue();
+	const ogs::UnitCostParts parts = world.core.unit_cost_parts(
+		portus, planks, ogs::PriceSource::OpenSnapshot,
+		ogs::LaborCostSource::Operated);
+	const ogs::PriceFloorTarget target = world.core.floor_price_target(
+		portus, planks, parts, 0.08);
+	CHECK(target.frozen);
+	CHECK(target.target == 70.0);  // o teto derruba ate a referencia
+	for (int day = 0; day < 100; ++day) {
+		world.core.prologue();
+		world.core.phase_prices();
+	}
+	CHECK(market.price == Approx(70.0).epsilon(1e-6));
+}
+
+TEST_CASE("R4a: CIF vinculante usa max(referencia, var_unit) no ramo normal") {
+	ogs::test::PocketWorld world;
+	const int planks = world.product("planks");
+	const int timber = world.product("timber");
+	REQUIRE(planks >= 0);
+	ogs::City& portus = city_ref(world, "PORTUS");
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->capacity = 5.0;
+	sawmill->output_scale = 1.0;
+	sawmill->last_utilization = 1.0;
+	sawmill->jobs = 6.0;
+	sawmill->wage = 2.0;
+	sawmill->opex = 30.0;
+	portus.markets[static_cast<std::size_t>(timber)].price = 30.0;
+	portus.power_cost_per_value = 0.0;
+	ogs::Market& market = portus.markets[static_cast<std::size_t>(planks)];
+	market.price = 80.0;
+	market.stock = 100000.0;
+	market.supply = 0.0;
+	market.effective = 0.0;
+	ogs::PricesRework flags;
+	flags.floor_cost = true;
+	world.core.set_prices_rework(flags);
+	world.core.prologue();
+	const ogs::UnitCostParts parts = world.core.unit_cost_parts(
+		portus, planks, ogs::PriceSource::OpenSnapshot,
+		ogs::LaborCostSource::Operated);
+	const double var_unit = parts.labor_opex + parts.input + parts.power;
+	REQUIRE(var_unit > 0.0);
+	// Referencia ACIMA do custo e abaixo de var*1,08: o teto manda.
+	portus.import_price[static_cast<std::size_t>(planks)] = var_unit * 1.02;
+	portus.imported[static_cast<std::size_t>(planks)] = 1.0;
+	ogs::PriceFloorTarget target = world.core.floor_price_target(
+		portus, planks, parts, 0.08);
+	CHECK_FALSE(target.frozen);
+	CHECK(target.target == Approx(var_unit * 1.02));
+	// Referencia ABAIXO do custo: o piso de custo variavel vence.
+	portus.import_price[static_cast<std::size_t>(planks)] = var_unit * 0.50;
+	target = world.core.floor_price_target(portus, planks, parts, 0.08);
+	CHECK(target.target == Approx(var_unit));
+}
+
 TEST_CASE("R4a0: primario usa a regua DECLARADA (D3) na leitura operada") {
 	ogs::test::PocketWorld world;
 	const int wheat = world.product("wheat");

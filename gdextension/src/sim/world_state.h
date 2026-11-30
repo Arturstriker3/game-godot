@@ -469,8 +469,8 @@ struct ExternalRework {
 // R4 (rework.prices) - flags do pilar de PRECOS. Defaults COMPILADOS OFF: um
 // mundo sem definitions (CLI/testes) continua com a regra de hoje, como no
 // `ExternalRework` legado. O loader NAO aplica default true: o flip do R4c e'
-// explicito no rework.json. No R4a0 as flags sao apenas LIDAS e publicadas;
-// nenhuma regra as consulta (instrumentacao sha-neutra).
+// explicito no rework.json. No R4a `floor_cost` liga o piso = custo variavel
+// (`prices.cpp`/`production.cpp`); as demais seguem so' reservadas/publicadas.
 struct PricesRework {
 	bool floor_cost = false;
 	bool arbitrage = false;
