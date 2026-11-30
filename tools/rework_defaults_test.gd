@@ -91,6 +91,10 @@ func _run() -> void:
 			(parsed as Dictionary).get("external", {}), failures)
 	_check_prices("rework.json",
 			(parsed as Dictionary).get("prices", {}), failures)
+	# R4b-1: o bloco so' entra no R4c1/R4c2. Nesta branch o JSON fica intocado.
+	if (parsed as Dictionary).has("prices"):
+		failures.append("rework.json: bloco prices nao deveria existir nesta "
+				+ "branch (flip e' R4c1/R4c2)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -107,6 +111,26 @@ func _run() -> void:
 	var params: Dictionary = sim.call("get_rework_params")
 	_check_flags("loader sem json", params.get("external", {}), failures)
 	_check_prices("loader sem json", params.get("prices", {}), failures)
+
+	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
+	# o contrato do plano §4.1 exige.
+	sim.call("set_rework_params", {
+		"external": {"national_layer": false},
+		"prices": {"arbitrage": true},
+	})
+	var invalid: Dictionary = sim.call("get_rework_params")
+	var invalid_prices: Dictionary = invalid.get("prices", {})
+	if bool(invalid_prices.get("arbitrage", true)):
+		failures.append("loader: arbitrage sem national_layer deveria ser false")
+	if String(invalid_prices.get("config_note", "")) == "":
+		failures.append("loader: arbitrage invalida sem config_note")
+	sim.call("set_rework_params", {"prices": {"arb_food": true}})
+	var no_food: Dictionary = sim.call("get_rework_params")
+	var no_food_prices: Dictionary = no_food.get("prices", {})
+	if bool(no_food_prices.get("arb_food", true)):
+		failures.append("loader: arb_food=true deveria ser sanitizado para false")
+	if String(no_food_prices.get("config_note", "")) == "":
+		failures.append("loader: arb_food invalido sem config_note")
 	sim = null
 
 	if failures.is_empty():
