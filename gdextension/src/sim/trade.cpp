@@ -1006,6 +1006,7 @@ void SimCore::trade_food() {
 
 			buyer.city->imported[product] += amount_tons;
 			buyer.city->import_value[product] += cost + freight;
+			buyer.city->import_freight[product] += freight;
 
 			// A2: mesma expressão já calculada acima (`fleet_same_landmass`);
 			// os dois lados são puros no laço, então o valor é idêntico.
@@ -1599,6 +1600,7 @@ void SimCore::trade_goods() {
 				bop::note_ca(ws_, buyer_city.nation, -goods_value);
 				buyer_city.imported[product] += amount;
 				buyer_city.import_value[product] += goods_value + freight;
+				buyer_city.import_freight[product] += freight;
 
 				TradeOrder order;
 				order.from_city = seller.id;
@@ -2086,6 +2088,7 @@ void SimCore::trade_national() {
 					seller.export_value[product] += goods_value;
 					buyer_city.imported[product] += amount;
 					buyer_city.import_value[product] += goods_value + freight;
+					buyer_city.import_freight[product] += freight;
 					buyer_city.import_price[product] = offer.origin_anchor;
 					// Registro para a sonda do R3a (so com a sonda ligada).
 					ws_.r3.note_national(seller.nation, product_id, goods_value,
@@ -2531,6 +2534,7 @@ void SimCore::trade_world() {
 				seller.export_value[product] += goods_value;
 				buyer_city.imported[product] += amount;
 				buyer_city.import_value[product] += goods_value + freight;
+				buyer_city.import_freight[product] += freight;
 				buyer_city.import_price[product] = offer.origin_anchor;
 				// Preco mundial emergente: CIF efetivamente executado (FOB +
 				// frete, sem tarifa). O ultimo fornecedor alimenta o bonus.

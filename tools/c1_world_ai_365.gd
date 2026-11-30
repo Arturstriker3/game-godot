@@ -188,6 +188,13 @@ var _r4_diag := false
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
 var _r4_prices_by_product: Dictionary = {}
+# Series declaradamente AGREGADAS entre cidades (ver `series_aggregation` no
+# nucleo): preco por produto-dia (p10/p50/p90) e estoque dos insumos
+# essenciais por produto-dia (p10/p50/p90 + n_zero). A matriz completa
+# cidade x produto x dia nao e' publicada (849 cidades).
+var _r4_price_series: Array = []
+var _r4_stock_series: Array = []
+var _r4_essential_inputs: Array = []
 # R3a (rework.external.national_layer): braço A/B da camada nacional
 # (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
 # rework.json (default true desde o R3f). Com a flag ON, o excedente de uma cidade atende
@@ -1289,6 +1296,8 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 	var payroll: Dictionary = diag.get("payroll_ratio", {})
 	var no_cost: Dictionary = diag.get("no_cost_floor", {})
 	var no_operated: Dictionary = diag.get("no_operated_capacity", {})
+	var freight: Dictionary = diag.get("freight_share", {})
+	var sample: Dictionary = diag.get("sample", {})
 	var row := {
 		"day": day_now,
 		"price_index": float(diag.get("price_index", 0.0)),
@@ -1297,17 +1306,44 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"floor_p50": float(floor.get("p50", 0.0)),
 		"ceil_p50": float(ceiling.get("p50_ratio", 0.0)),
 		"ceil_p90": float(ceiling.get("p90_ratio", 0.0)),
+		"ceil_p50_floor": float(ceiling.get("p50_ratio_floor", 0.0)),
+		"ceil_p90_floor": float(ceiling.get("p90_ratio_floor", 0.0)),
+		"target_violations_legacy":
+			int(ceiling.get("target_violations_legacy", 0)),
+		"target_violations_floor":
+			int(ceiling.get("target_violations_floor", 0)),
+		"sample_n_in": int(sample.get("n_in", 0)),
+		"sample_n_out_frozen": int(sample.get("n_out_frozen", 0)),
+		"sample_n_out_moving_cost": int(sample.get("n_out_moving_cost", 0)),
+		"sample_n_out_cif_bound": int(sample.get("n_out_cif_bound", 0)),
+		"sample_prev_available": bool(sample.get("prev_available", false)),
+		"sample_moved_any": int(sample.get("moved_any", 0)),
+		"sample_moving_ratio_max": float(sample.get("moving_ratio_max", 0.0)),
+		"sample_moving_gt_05pct": int(sample.get("moving_gt_05pct", 0)),
 		"arb_tons": float(arb.get("tons", 0.0)),
 		"arb_value": float(arb.get("value", 0.0)),
 		"spread_mean": float(arb.get("spread_mean", 0.0)),
 		"spread_le0_shipments": int(arb.get("spread_le0_shipments", 0)),
 		"arb_debit_sum": float(arb.get("debit_sum", 0.0)),
 		"arb_credit_sum": float(arb.get("credit_sum", 0.0)),
-		"freight_share_total": 0.0,
+		"freight_share_total": float(freight.get("total", 0.0)),
+		"freight_value": float(freight.get("freight_value", 0.0)),
+		"import_value": float(freight.get("import_value", 0.0)),
 		"payroll_ratio_p50": float(payroll.get("p50", 0.0)),
 		"no_cost_floor_total": _r4_dict_sum_int(no_cost),
 		"no_operated_total": _r4_dict_sum_int(no_operated),
 	}
+	if _r4_essential_inputs.is_empty():
+		_r4_essential_inputs = (diag.get("essential_inputs", []) as Array).duplicate()
+	# Series agregadas por produto (escolha declarada no nucleo e no JSON).
+	_r4_price_series.append({
+		"day": day_now,
+		"products": diag.get("price_series", {}),
+	})
+	_r4_stock_series.append({
+		"day": day_now,
+		"products": diag.get("stock_series", {}),
+	})
 	# Series por produto (preco de fecho) para a correlacao de cadeia.
 	var prices: Dictionary = diag.get("product_price", {})
 	for key: Variant in prices:
@@ -1393,6 +1429,63 @@ func _r4_corr_spike(xs: Array, ys: Array) -> bool:
 	return hits >= 10
 
 
+## R4a0/gate D (agregado): corridas de >= 3 dias consecutivos em que o
+## produto ficou zerado. `require_all` = todas as cidades (n_zero == n);
+## senao, a mediana das cidades (p50 == 0). Declarado no `stock_zero_runs_note`.
+func _r4_stock_zero_runs(require_all: bool) -> Array:
+	var by_product: Dictionary = {}
+	for row: Variant in _r4_stock_series:
+		var record := row as Dictionary
+		var day := int(record.get("day", 0))
+		var products: Dictionary = record.get("products", {})
+		for key: Variant in products:
+			var bucket := products[key] as Dictionary
+			var n := int(bucket.get("n", 0))
+			var zero := false
+			if n > 0:
+				if require_all:
+					zero = int(bucket.get("n_zero", 0)) == n
+				else:
+					zero = float(bucket.get("p50", 0.0)) <= 0.0
+			if not by_product.has(key):
+				by_product[key] = []
+			(by_product[key] as Array).append([day, zero])
+	var runs: Array = []
+	for key: Variant in by_product:
+		var points: Array = by_product[key]
+		var start := -1
+		var length := 0
+		var last := -1
+		for point: Variant in points:
+			var pair := point as Array
+			var day := int(pair[0])
+			var is_zero := bool(pair[1])
+			if is_zero and start >= 0 and day == last + 1:
+				length += 1
+			elif is_zero:
+				start = day
+				length = 1
+			else:
+				if length >= 3:
+					runs.append({
+						"product": String(key),
+						"start_day": start,
+						"end_day": last,
+						"days": length,
+					})
+				start = -1
+				length = 0
+			last = day
+		if length >= 3:
+			runs.append({
+				"product": String(key),
+				"start_day": start,
+				"end_day": last,
+				"days": length,
+			})
+	return runs
+
+
 ## R4a0: fecha o diagnostico (matriz em arquivo proprio + correlacoes). So
 ## leitura; com --r4-diag desligado esta funcao nao e' chamada.
 func _r4_finish(sim: Object, out_path: String) -> Dictionary:
@@ -1474,9 +1567,17 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 		"arb_credit_sum_series": credit_sum,
 		"arb_debit_equals_credit": absf(debit_sum - credit_sum) <= 1e-6,
 		"spread_le0_shipments_series": spread_le0,
-		"stock_zero_runs": [],
+		"price_series": _r4_price_series,
+		"stock_series": _r4_stock_series,
+		"essential_inputs": _r4_essential_inputs,
+		"stock_zero_runs": _r4_stock_zero_runs(true),
+		"stock_zero_majority_runs": _r4_stock_zero_runs(false),
 		"stock_zero_runs_note":
-			"R4a0 nao executa arbitragem; gate D so' vale a partir do R4b-2.",
+			"AGREGADO por produto (p10/p50/p90 + n_zero entre cidades), nao por "
+			+ "par cidade x produto: `stock_zero_runs` exige TODAS as cidades "
+			+ "com stock=0; `stock_zero_majority_runs` usa p50=0. Preserva a "
+			+ "tendencia, mas o gate D do R4b-2 deve confirmar o PAR na matriz "
+			+ "completa antes de reprovar. R4a0 nao executa arbitragem.",
 		"matrix_path": matrix_path,
 		"matrix_sha256": matrix_sha,
 		"matrix_rows": matrix.size(),

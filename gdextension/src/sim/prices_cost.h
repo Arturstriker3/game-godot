@@ -15,6 +15,8 @@
 // `rework.prices` so' sao publicadas. `set_prices_rework` apenas guarda as
 // flags em `ws_.prices_rework` (defaults OFF compilados).
 
+#include <cmath>
+
 namespace ogs {
 
 // Origem do preco do insumo: fechamento de hoje (legado) ou abertura do dia
@@ -24,6 +26,18 @@ enum class PriceSource { OpenSnapshot, Market };
 // Origem da folha/opex por tonelada: capacidade nominal (legado) ou a regua
 // operada do piso (D2/D3).
 enum class LaborCostSource { LegacyNominal, Operated };
+
+// D12/N1 - as duas condicoes que congelam o par cidade x produto no
+// diagnostico. Existem como funcoes para o teste unitario pinar EXATAMENTE o
+// gatilho dos contadores `no_operated_capacity` (capacidade operada ~0, ex.:
+// entressafra e mina no piso de estagio) e `no_cost_floor` (var_unit nao
+// finito ou <= 0). Nenhuma regra as usa: o R4a0 so' publica.
+inline bool has_operated_capacity(double operated_capacity) {
+	return operated_capacity >= 1e-9;
+}
+inline bool has_cost_floor(double var_unit) {
+	return var_unit > 0.0 && std::isfinite(var_unit);
+}
 
 // Decomposicao do custo variavel por produto (cidade x produto). A soma e'
 // feita pelo CHAMADOR na ordem que ele sempre usou: `prices.cpp` soma

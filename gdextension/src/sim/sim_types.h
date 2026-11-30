@@ -2517,6 +2517,12 @@ struct Region {
 		double exported[kMaxProducts] = {};
 		double import_value[kMaxProducts] = {};
 		double export_value[kMaxProducts] = {};
+		// R4a0/D13 - frete PAGO nas importacoes do dia, por produto. Fonte
+		// real do `freight_share` do diagnostico de precos: o denominador e'
+		// `import_value` (que ja' inclui o frete). Campo de INSTRUMENTACAO:
+		// zerado junto de `import_value` em `phase_reset` e NAO serializado
+		// (o save continua byte-identico; nenhuma regra o le).
+		double import_freight[kMaxProducts] = {};
 		// Aptidão territorial por produto (0..1). A produção primária é
 		// multiplicada por ela; o GeographyService sobrescreve com dados reais.
 		// Inicializador: trigo/ferro/arroz = 1.0, os demais = 0.0 (default).
