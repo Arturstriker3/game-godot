@@ -1457,6 +1457,7 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"sell_tons_by_product": sell.get("tons_by_product", {}),
 		"sell_stock_by_pair": sell.get("stock_by_pair", {}),
 		"sell_today_by_pair": sell.get("today_by_pair", {}),
+		"sell_essential_by_pair": sell.get("essential_by_pair", {}),
 		"sell_debit_sum": sell_debit_cumulative - sell_debit_prev,
 		"sell_debit_sum_cumulative": sell_debit_cumulative,
 		"sell_credit_sum": sell_credit_cumulative - sell_credit_prev,
@@ -1487,6 +1488,7 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"day": day_now,
 		"pairs": sell.get("stock_by_pair", {}),
 		"today": sell.get("today_by_pair", {}),
+		"essential": sell.get("essential_by_pair", {}),
 	})
 	# Series por produto (preco de fecho) para a correlacao de cadeia.
 	var prices: Dictionary = diag.get("product_price", {})
@@ -1638,6 +1640,7 @@ func _r4_stock_zero_runs(require_all: bool) -> Array:
 func _r4_sell_zero_runs() -> Array:
 	var stock_by_pair: Dictionary = {}
 	var first_sell: Dictionary = {}
+	var essential_any: Dictionary = {}
 	for row: Variant in _r4_sell_stock_series:
 		var record := row as Dictionary
 		var day := int(record.get("day", 0))
@@ -1648,6 +1651,10 @@ func _r4_sell_zero_runs() -> Array:
 				stock_by_pair[pair] = []
 			(stock_by_pair[pair] as Array).append(
 				[day, float(pairs[key])])
+		var essential: Dictionary = record.get("essential", {})
+		for key: Variant in essential:
+			if bool(essential[key]):
+				essential_any[String(key)] = true
 		var today: Dictionary = record.get("today", {})
 		for key: Variant in today:
 			if float(today[key]) <= 0.0:
@@ -1683,6 +1690,7 @@ func _r4_sell_zero_runs() -> Array:
 						"start_day": start,
 						"end_day": last_day,
 						"days": length,
+						"essential": bool(essential_any.get(pair, false)),
 					})
 				start = -1
 				length = 0
@@ -1693,6 +1701,7 @@ func _r4_sell_zero_runs() -> Array:
 				"start_day": start,
 				"end_day": last_day,
 				"days": length,
+				"essential": bool(essential_any.get(pair, false)),
 			})
 	return runs
 

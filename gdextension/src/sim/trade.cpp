@@ -2718,6 +2718,64 @@ void SimCore::trade_arbitrage() {
 	shipment_params.freight_from_unit = false;
 	shipment_params.freight_channel = ShipmentFreightChannel::SettleFreight;
 	shipment_params.order_freight_from_legs = true;
+	// Gate D (mitigacao declarada): conjunto de produtos que sao INSUMO de
+	// alguma receita em uso no mundo. Calculado UMA vez por passada (o laço de
+	// produtos nao pode reconstruir a tabela) e usado para elevar a reserva do
+	// vendedor a `inventory_cover_days`; bem final continua em 0,5 dia.
+	std::vector<char> essential_in_use;
+	const auto uses_as_input = [this](int city_index, int product_index) {
+		if (city_index < 0
+				|| static_cast<std::size_t>(city_index)
+					>= ws_.buildings_by_city.size()) {
+			return false;
+		}
+		for (const int building_index :
+				ws_.buildings_by_city[static_cast<std::size_t>(
+					city_index)]) {
+			if (building_index < 0
+					|| static_cast<std::size_t>(building_index)
+						>= ws_.buildings.size()) {
+				continue;
+			}
+			const Building& building =
+				ws_.buildings[static_cast<std::size_t>(building_index)];
+			if (building.recipe >= 0
+					&& building.recipe
+						< static_cast<int>(ws_.recipes.size())) {
+				const Recipe& recipe = ws_.recipes[
+					static_cast<std::size_t>(building.recipe)];
+				for (int slot = 0; slot < recipe.input_count; ++slot) {
+					if (recipe.inputs[slot] == product_index) {
+						return true;
+					}
+				}
+			} else if (building.input_product == product_index) {
+				return true;
+			}
+		}
+		return false;
+	};
+	if (prices.arb_sell) {
+		essential_in_use.assign(n_products, 0);
+		for (const Building& building : ws_.buildings) {
+			if (building.recipe >= 0
+					&& building.recipe
+						< static_cast<int>(ws_.recipes.size())) {
+				const Recipe& recipe =
+					ws_.recipes[static_cast<std::size_t>(building.recipe)];
+				for (int slot = 0; slot < recipe.input_count; ++slot) {
+					const int input = recipe.inputs[slot];
+					if (input >= 0 && input < ws_.products) {
+						essential_in_use[static_cast<std::size_t>(input)] = 1;
+					}
+				}
+			} else if (building.input_product >= 0
+					&& building.input_product < ws_.products) {
+				essential_in_use[static_cast<std::size_t>(
+					building.input_product)] = 1;
+			}
+		}
+	}
 	for (int product = 0; product < ws_.products; ++product) {
 		// D5/M5: comida GATEADA fora da arbitragem no algoritmo. A flag
 		// `arb_food` existe so' para provar a exclusao; o loader a sanitiza
@@ -2921,6 +2979,10 @@ void SimCore::trade_arbitrage() {
 		// `arb_min_cover_days` (0,5) dias da necessidade LOCAL. As vendas de
 		// exportacao do dia sao descontadas (`demand - exported`); `sold_prev`
 		// e' a referencia conservadora quando nao houve compra local hoje.
+		// Gate D (mitigacao declarada): para produto que e' INSUMO de receita
+		// em uso, a reserva sobe para `inventory_cover_days` (3 d) - vender o
+		// estoque de trabalho de um insumo essencial era o risco que o gate D
+		// mede; 0,5 dia continua valendo para bem final.
 		std::vector<double> sell_reserve(n_pairs, 0.0);
 		seller_indices.clear();
 		for (std::size_t ci = 0; ci < city_count; ++ci) {
@@ -2931,7 +2993,11 @@ void SimCore::trade_arbitrage() {
 			const double daily_ref = std::max(local_demand, market.sold_prev);
 			const std::size_t offset = ci * n_products
 				+ static_cast<std::size_t>(product);
-			sell_reserve[offset] = prices.arb_min_cover_days * daily_ref;
+			double cover_days = prices.arb_min_cover_days;
+			if (essential_in_use[static_cast<std::size_t>(product)]) {
+				cover_days = std::max(cover_days, ws_.inventory_cover_days);
+			}
+			sell_reserve[offset] = cover_days * daily_ref;
 			if (market.stock - sell_reserve[offset] > 1e-9) {
 				seller_indices.push_back(static_cast<int>(ci));
 			}
@@ -3103,6 +3169,16 @@ void SimCore::trade_arbitrage() {
 					std::make_pair(offer.seller_index, product);
 				arb_stats_.sell_stock_by_pair[pair_key] = 0.0;
 				arb_stats_.sell_today_by_pair[pair_key] += settled.amount;
+				const bool essential_for_seller =
+					uses_as_input(offer.seller_index, product);
+				const auto essential_found =
+					arb_stats_.sell_essential_by_pair.find(pair_key);
+				if (essential_found == arb_stats_.sell_essential_by_pair.end()) {
+					arb_stats_.sell_essential_by_pair[pair_key] =
+						essential_for_seller;
+				} else if (essential_for_seller) {
+					essential_found->second = true;
+				}
 				// Publicacao simetrica: CIF sem tarifa sobre o MA30 anterior.
 				if (world_row.has_data && world_row.ma30 > 0.0) {
 					const double cif_over =

@@ -183,6 +183,9 @@ struct ArbStats {
 	std::map<std::pair<int, int>, double> sell_stock_by_pair;
 	// Tonelagem vendida no DIA por par (zerada na virada do dia).
 	std::map<std::pair<int, int>, double> sell_today_by_pair;
+	// Gate D: o par vendedor x produto e' insumo de receita EM USO na cidade
+	// vendedora? Publicado junto da serie para o gate filtrar o PAR correto.
+	std::map<std::pair<int, int>, bool> sell_essential_by_pair;
 };
 
 class SimCore {

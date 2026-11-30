@@ -466,11 +466,14 @@ struct ExternalRework {
 	double transport_cash_return_daily_frac = 0.005;
 };
 
-// R4 (rework.prices) - flags do pilar de PRECOS. Defaults COMPILADOS OFF: um
-// mundo sem definitions (CLI/testes) continua com a regra de hoje, como no
+// R4 (rework.prices) - flags do pilar de PRECOS. As flags MESTRE
+// (`floor_cost`/`arbitrage`) tem defaults COMPILADOS OFF: um mundo sem
+// definitions (CLI/testes) continua com a regra de hoje, como no
 // `ExternalRework` legado. O loader NAO aplica default true: o flip do R4c e'
 // explicito no rework.json. No R4a `floor_cost` liga o piso = custo variavel
 // (`prices.cpp`/`production.cpp`); as demais seguem so' reservadas/publicadas.
+// `arb_sell` (R4b-2) e' sub-parametro da perna de venda, default true, e fica
+// inerte enquanto `arbitrage` for false.
 struct PricesRework {
 	bool floor_cost = false;
 	bool arbitrage = false;

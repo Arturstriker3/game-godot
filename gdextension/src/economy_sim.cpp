@@ -3461,6 +3461,22 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	}
 	arb_sell["stock_by_pair"] = sell_stock_by_pair;
 	arb_sell["today_by_pair"] = sell_today_by_pair;
+	Dictionary sell_essential_by_pair;
+	for (const auto& entry : arb_stats.sell_essential_by_pair) {
+		const int city_index = entry.first.first;
+		const int product_index = entry.first.second;
+		if (city_index < 0 || product_index < 0
+				|| static_cast<std::size_t>(city_index) >= ws_.cities.size()
+				|| product_index >= products) {
+			continue;
+		}
+		String key = String(ws_.cities[static_cast<std::size_t>(
+			city_index)].id.c_str());
+		key += "|";
+		key += product_name(product_index);
+		sell_essential_by_pair[key] = entry.second;
+	}
+	arb_sell["essential_by_pair"] = sell_essential_by_pair;
 	arb["sell"] = arb_sell;
 	// D5: lista para o gate explicito de comida intocada na venda.
 	Array food_products;
