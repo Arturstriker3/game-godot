@@ -56,6 +56,15 @@ e contratos longos (futuro), **encargo de capital no piso** (condicional, D4),
 | **D13** | Teto de preço **continua SEM frete** — o frete é **serviço do setor de transporte** (R3b), não valor do bem — e o status **publica `freight_share`**. | §2.3/§2.4: a regra de preço segue mirando a **referência de origem** (`prices.cpp:102-113,211-214`), sem frete; `freight_share = Σ frete pago ÷ Σ (goods_value + frete)` publicado por produto e agregado (§2.3, §4.4). A alternativa "passar o entregue para o teto" fica **descartada** e registrada como tal (mudaria a regra de preço e exigiria medição própria). |
 | **D14** | `arb_min_spread = 5%` do preço local nas **DUAS** pernas (entrada na compra; spread do destino na venda) — **default declarado e paramétrico**, não dado observado. | §2.2.2/§2.2.3: as duas pernas usam `kArbMinSpread × ref` (local na compra, destino na venda); §4.1 mantém `arb_min_spread: 0.05` como flag de `rework.json` (mudar não exige recompilar); o gate C (§4.3-C) mede o spread realizado **com** esse mínimo. |
 | **D15** | **R4a2 sem limiar pré-comprometido:** decide-se com `price/var_unit` p50, `arrears` e falências do R4a **em mãos**. | §4.2: R4a2 segue **CONDICIONAL (D4)** e sem número de gatilho; não há critério fixado a priori — a decisão é do dono após o R4a, lendo os três indicadores. |
+| **D16** | *(emenda datada de 30/11/2026 — R4b-2 tentativa 3)* A perna de venda usa **reserva local total** e **fila nacional**: `cover_days × max(demanda local realizada + demanda industrial OPERADA, sold_prev)`, com a demanda industrial pela régua do R4a (D2: capacidade × `output_scale` × `operating_of`, piso de 5%); o excedente do vendedor atende primeiro a demanda não atendida da **própria nação** e só depois pode ser exportado (com `world_trade` ligado). | §2.2.3: substitui a **referência** `daily_ref` da D5/N3 (os dias de cobertura `arb_min_cover_days`/`inventory_cover_days` continuam multiplicando), fechando a causa-raiz do §11.4 do `R4.md` — a reserva zero no exportador puro que reprovava o gate D. A rodada nacional roda antes de qualquer prêmio estrangeiro; a 2ª rodada só existe com `world_trade`. |
+
+> **Emenda datada — 30/11/2026 (R4b-2, tentativa 3).** D16 foi incorporada
+> durante o ciclo de medição do R4b-2, depois de o diagnóstico da tentativa 2
+> (`R4.md` §11.4) provar que `daily_ref = max(demand − exported, sold_prev)`
+> valia zero no exportador puro (`demand = 0`, `sold_prev = 0`) e que a reserva
+> `cover_days × 0` não fechava o gate D. Não muda D5/D14 (dias de cobertura e
+> prêmio de 5% continuam) nem o `rework.json`; é uma mitigação declarada do
+> gate D e o desenho da fila nacional. Medições em `R4.md` §R4b-2 t3.
 
 ### 0.2 Achados do QA incorporados (rastreabilidade)
 
