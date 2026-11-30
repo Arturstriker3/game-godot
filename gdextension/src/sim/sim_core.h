@@ -48,6 +48,60 @@ struct CityAccumScratch {
 	std::size_t n_products = 0;
 };
 
+// R4b-1 (rework.prices.arbitrage): passada de arbitragem "comprar barato".
+// A oferta e' a escada de custo ENTREGUE (ancora de origem x competitividade +
+// frete; tarifa incluida e hoje zero) montada com o preco de ABERTURA dos dois
+// lados (M9). A liquidacao e' a da R3c (trade_firm_pay/firm_receive/
+// settle_freight); nada de governo e nada de moeda criada.
+struct ArbOffer {
+	int seller_index = -1;
+	double origin_anchor = 0.0;
+	double unit_freight = 0.0;
+	double unit_tariff = 0.0;
+	double delivered = 0.0;
+};
+
+struct ArbShipmentResult {
+	bool settled = false;
+	double amount = 0.0;
+	double paid = 0.0;
+	double goods_value = 0.0;
+	double freight = 0.0;
+	double tariff = 0.0;
+};
+
+// Contadores de leitura do R4b-1 (runtime puro; nao entram no save nem no
+// digest). `*_today` zeram quando o dia muda; os totais acumulam o run.
+struct ArbStats {
+	double tons = 0.0;
+	double value = 0.0;
+	double spread_sum = 0.0;
+	double debit_sum = 0.0;
+	double credit_sum = 0.0;
+	int shipments = 0;
+	int spread_le0 = 0;
+	int days_active = 0;
+	int last_day = -1;
+	int last_active_day = -1;
+	double tons_today = 0.0;
+	double value_today = 0.0;
+	double spread_sum_today = 0.0;
+	int shipments_today = 0;
+	int spread_le0_today = 0;
+	int guard_blocked = 0;
+	std::vector<double> spread_samples;
+	std::vector<double> spread_samples_today;
+	std::vector<double> tons_by_product;
+	std::vector<double> value_by_product;
+	std::vector<double> cif_over_ma30_sum;
+	std::vector<int> cif_over_ma30_count;
+	std::vector<int> shipments_by_product;
+	std::vector<int> guard_blocked_by_product;
+	// "": produto sem embarque; "local_pair" = sem MA30; "local_pair+ma30_guard"
+	// = MA30 com dado (guarda 3x ativa).
+	std::vector<std::string> reference;
+};
+
 class SimCore {
 public:
 	explicit SimCore(WorldState& ws);
@@ -133,6 +187,14 @@ public:
 	void phase_services_external();
 	// 6. Comércio de alimento (cesta de calorias) e dos demais bens.
 	void phase_trade();
+	// R4b-1: passada de arbitragem por preco, ultimo passo de `phase_trade`
+	// (depois de `trade_food`/`trade_goods` e antes de `finalize_day`). No-op
+	// bit-identico quando `prices.arbitrage` esta OFF. Exposta para os testes
+	// unitarios chamarem a passada isolada.
+	void trade_arbitrage();
+	// Leitura dos contadores da passada (diagnostico, sem estado de regra).
+	const ArbStats& arb_stats() const { return arb_stats_; }
+	void reset_arb_stats();
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	void phase_accounting();
 	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
@@ -935,6 +997,31 @@ private:
 	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
 	// com bonus de permanencia declarado. So roda com `world_trade`.
 	void trade_world();
+	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
+	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
+	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).
+	std::vector<double> city_input_demand() const;
+	// R4b-0 (M1): escada de ofertas de `product` para o comprador, ordenada
+	// pelo custo ENTREGUE de cada vendedor (ancora x competitividade + frete +
+	// tarifa), com desempate completo (nacao vendedora, cidade vendedora).
+	// Usa o preco de ABERTURA dos dois lados (M9).
+	void build_offer_ladder(int product, int buyer_index,
+		const std::vector<double>& city_demand,
+		const std::vector<int>& city_port,
+		const std::vector<double>& city_to_port_dist,
+		const std::vector<int>& seller_indices,
+		std::vector<ArbOffer>& out) const;
+	// R4b-0 (M1): liquidacao de um embarque da arbitragem. Mesmo caminho da
+	// R3c: caixa privado do comprador, bens ao vendedor, frete ao dono (R3b),
+	// estoque -> in_transit, Shipment/TradeOrder, imported/import_price/
+	// import_value, world_price.note/bop::note_ca no cross-border e
+	// r3.note_national no domestico. Retorna o valor efetivamente debitado,
+	// para a soma dos dois lados fechar ao centavo.
+	ArbShipmentResult settle_shipment(int product, int buyer_index,
+		int seller_index, const ArbOffer& offer, double amount,
+		int seller_port, int buyer_port);
+	// Contadores de leitura da arbitragem (runtime; nao entram no save).
+	ArbStats arb_stats_;
 	// 5c3 (R3d): liquidacao dos servicos exportados com comprador real.
 	// Deterministico: ofertas por (cidade, setor) ordenadas por preco unitario
 	// (empate por nacao e indice de cidade), compradores por indice de cidade;

@@ -190,6 +190,12 @@ var _r4_diag := false
 # laboratório: o flip do jogo é o R4c1.
 var _prices_floor_on := false
 var _prices_floor_set := false
+# R4b-1 (rework.prices.arbitrage): braço A/B da arbitragem "comprar barato"
+# (`--prices-arbitrage=0/1` / OGS_C1_PRICES_ARBITRAGE). Sem override vale o
+# rework.json — que NÃO tem o bloco `prices` nesta branch, ou seja, OFF. Só
+# laboratório: o flip do jogo é o R4c2.
+var _prices_arbitrage_on := false
+var _prices_arbitrage_set := false
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -406,6 +412,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PRICES_FLOOR") != "":
 		_prices_floor_on = OS.get_environment("OGS_C1_PRICES_FLOOR") != "0"
 		_prices_floor_set = true
+	if OS.get_environment("OGS_C1_PRICES_ARBITRAGE") != "":
+		_prices_arbitrage_on = \
+			OS.get_environment("OGS_C1_PRICES_ARBITRAGE") != "0"
+		_prices_arbitrage_set = true
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -507,6 +517,13 @@ func _init() -> void:
 			_prices_floor_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_prices_floor_set = true
+		elif arg.begins_with("--prices-arbitrage="):
+			_prices_arbitrage_on = arg.split("=", true, 1)[1] != "0"
+			_prices_arbitrage_set = true
+		elif arg.begins_with("--prices-arbitrage"):
+			_prices_arbitrage_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_prices_arbitrage_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1075,9 +1092,12 @@ func _make_world() -> Object:
 				rework_params["external"] = external_block
 			# R4a: piso = custo variavel. O rework.json desta branch nao tem
 			# bloco `prices` (default OFF); o override liga so nesta rodada.
-			if _prices_floor_set:
+			if _prices_floor_set or _prices_arbitrage_set:
 				var prices_block: Dictionary = rework_params.get("prices", {})
-				prices_block["floor_cost"] = _prices_floor_on
+				if _prices_floor_set:
+					prices_block["floor_cost"] = _prices_floor_on
+				if _prices_arbitrage_set:
+					prices_block["arbitrage"] = _prices_arbitrage_on
 				rework_params["prices"] = prices_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
@@ -1358,7 +1378,19 @@ func _r4_diag_row(sim: Object, day_now: int) -> Dictionary:
 		"sample_moving_gt_05pct": int(sample.get("moving_gt_05pct", 0)),
 		"arb_tons": float(arb.get("tons", 0.0)),
 		"arb_value": float(arb.get("value", 0.0)),
+		"arb_tons_today": float(arb.get("tons_today", 0.0)),
+		"arb_value_today": float(arb.get("value_today", 0.0)),
 		"spread_mean": float(arb.get("spread_mean", 0.0)),
+		"spread_p50": float(arb.get("spread_p50", 0.0)),
+		"spread_mean_today": float(arb.get("spread_mean_today", 0.0)),
+		"spread_p50_today": float(arb.get("spread_p50_today", 0.0)),
+		"arb_shipments": int(arb.get("shipments", 0)),
+		"arb_shipments_today": int(arb.get("shipments_today", 0)),
+		"arb_days_active": int(arb.get("days_active", 0)),
+		"arb_guard_blocked": int(arb.get("guard_blocked", 0)),
+		"arb_reference": arb.get("reference", {}),
+		"arb_cif_over_ma30": arb.get("cif_over_ma30", {}),
+		"arb_tons_by_product": arb.get("tons_by_product", {}),
 		"spread_le0_shipments": int(arb.get("spread_le0_shipments", 0)),
 		"arb_debit_sum": float(arb.get("debit_sum", 0.0)),
 		"arb_credit_sum": float(arb.get("credit_sum", 0.0)),

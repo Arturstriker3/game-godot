@@ -2621,6 +2621,8 @@ struct Region {
 		kPhaseTradeGoodsCand, kPhaseTradeGoodsOffers, kPhaseTradeGoodsSettle,
 		// R3a: zona propria da camada nacional (antes caia em `trade_goods`).
 		kPhaseTradeNational,
+		// R4b-1: passada de arbitragem por preco (ultimo passo de `phase_trade`).
+		kPhaseTradeArb,
 		// R3d: liquidacao dos servicos exportados com comprador real (depois
 		// da fase `services`); sem a flag nao executa.
 		kPhaseServicesExternal,

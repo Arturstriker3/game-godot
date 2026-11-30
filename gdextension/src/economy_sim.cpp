@@ -1037,6 +1037,8 @@ void EconomySim::initialize_scenario() {
 	current_day_.store(0, std::memory_order_relaxed);
 	// S14: o cenÃ¡rio AGRIA/PORTUS vive em sim/scenario_fixture.cpp (C++ puro);
 	// aqui sÃ³ o cache de status (estado Godot) Ã© resetado.
+	// R4b-1: contadores de leitura da arbitragem sao do mundo anterior.
+	sim_core_.reset_arb_stats();
 	initialize_scenario_fixture(ws_, sim_core_);
 }
 
@@ -1058,6 +1060,8 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 	ws_.active = true;
 	ws_.world_mode = true;
 	ws_.day = 0;
+	// R4b-1: contadores de leitura da arbitragem sao do mundo anterior.
+	sim_core_.reset_arb_stats();
 	// R2a: mundo novo começa com o seed pendente (um save carregado antes na
 	// mesma instância não pode bloquear a capitalização do novo mundo).
 	if (ws_.banks_rework.enabled) {
@@ -3294,21 +3298,66 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 	}
 	out["chains"] = chains;
 
-	// 7. Contadores de arbitragem (N2). O R4a0 nao executa arbitragem: os
-	// valores sao zero POR CONSTRUCAO (ausencia declarada, nao medicao).
+	// 7. Contadores de arbitragem (N2/R4b-1). Agora vem da passada real
+	// (`trade_arbitrage`, runtime puro). OFF: zeros por construcao.
+	const ArbStats& arb_stats = sim_core_.arb_stats();
 	Dictionary arb;
 	arb["enabled"] = arb_on;
-	arb["tons"] = 0.0;
-	arb["value"] = 0.0;
-	arb["spread_mean"] = 0.0;
-	arb["spread_p50"] = 0.0;
-	arb["reference"] = Dictionary();
-	arb["tons_by_product"] = Dictionary();
-	arb["days_active"] = 0;
-	arb["cif_over_ma30"] = Dictionary();
-	arb["spread_le0_shipments"] = 0;
-	arb["debit_sum"] = 0.0;
-	arb["credit_sum"] = 0.0;
+	arb["tons"] = arb_stats.tons;
+	arb["value"] = arb_stats.value;
+	arb["spread_mean"] = arb_stats.spread_samples.empty() ? 0.0
+		: arb_stats.spread_sum
+			/ static_cast<double>(arb_stats.spread_samples.size());
+	arb["spread_p50"] = diag_percentile(arb_stats.spread_samples, 0.5);
+	arb["tons_today"] = arb_stats.tons_today;
+	arb["value_today"] = arb_stats.value_today;
+	arb["spread_mean_today"] = arb_stats.spread_samples_today.empty() ? 0.0
+		: arb_stats.spread_sum_today
+			/ static_cast<double>(arb_stats.spread_samples_today.size());
+	arb["spread_p50_today"] = diag_percentile(
+		arb_stats.spread_samples_today, 0.5);
+	arb["shipments"] = arb_stats.shipments;
+	arb["shipments_today"] = arb_stats.shipments_today;
+	arb["last_day"] = arb_stats.last_day;
+	arb["days_active"] = arb_stats.days_active;
+	arb["spread_le0_shipments"] = arb_stats.spread_le0;
+	arb["spread_le0_shipments_today"] = arb_stats.spread_le0_today;
+	arb["debit_sum"] = arb_stats.debit_sum;
+	arb["credit_sum"] = arb_stats.credit_sum;
+	arb["guard_blocked"] = arb_stats.guard_blocked;
+	Dictionary arb_reference;
+	Dictionary arb_tons_by_product;
+	Dictionary arb_value_by_product;
+	Dictionary arb_cif_over_ma30;
+	Dictionary arb_guard_blocked;
+	for (int p = 0; p < products; ++p) {
+		const std::size_t key = static_cast<std::size_t>(p);
+		const String name = product_name(p);
+		if (key < arb_stats.reference.size()
+				&& !arb_stats.reference[key].empty()) {
+			arb_reference[name] = String(arb_stats.reference[key].c_str());
+		}
+		if (key < arb_stats.tons_by_product.size()
+				&& arb_stats.tons_by_product[key] > 0.0) {
+			arb_tons_by_product[name] = arb_stats.tons_by_product[key];
+			arb_value_by_product[name] = key < arb_stats.value_by_product.size()
+				? arb_stats.value_by_product[key] : 0.0;
+		}
+		if (key < arb_stats.cif_over_ma30_count.size()
+				&& arb_stats.cif_over_ma30_count[key] > 0) {
+			arb_cif_over_ma30[name] = arb_stats.cif_over_ma30_sum[key]
+				/ static_cast<double>(arb_stats.cif_over_ma30_count[key]);
+		}
+		if (key < arb_stats.guard_blocked_by_product.size()
+				&& arb_stats.guard_blocked_by_product[key] > 0) {
+			arb_guard_blocked[name] = arb_stats.guard_blocked_by_product[key];
+		}
+	}
+	arb["reference"] = arb_reference;
+	arb["tons_by_product"] = arb_tons_by_product;
+	arb["value_by_product"] = arb_value_by_product;
+	arb["cif_over_ma30"] = arb_cif_over_ma30;
+	arb["guard_blocked_by_product"] = arb_guard_blocked;
 	out["arb"] = arb;
 
 	if (include_matrix) {
@@ -7255,6 +7304,8 @@ void EconomySim::from_dict(const Dictionary& data) {
 	commands_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ogs::edge::from_dict(ws_, sim_core_, data, &ai_phase_.potential_cache());
+	// R4b-1: um save nao herda os contadores de leitura da arbitragem.
+	sim_core_.reset_arb_stats();
 	// C4 (D-110): o save v31 migrado nÃ£o tem nomes e o v32 pode vir de outro
 	// dado; as definiÃ§Ãµes de `banks.json` sÃ£o reaplicadas para nomear os
 	// bancos e â€” se o dado nÃ£o declara estrangeiro â€” fundir o papel no
@@ -7312,6 +7363,8 @@ void EconomySim::from_snapshot(const Dictionary& snapshot) {
 	ogs::save::definitions_from(ws_, definition_data);
 	ogs::edge::from_dict(ws_, sim_core_,
 		static_cast<Dictionary>(save_block), &ai_phase_.potential_cache());
+	// R4b-1: um snapshot nao herda os contadores da arbitragem.
+	sim_core_.reset_arb_stats();
 	// `land_capacity` Ã© dado de geografia e sÃ³ pode entrar depois das cidades:
 	// `definitions_from` rodou com o mundo vazio e ignorou os itens.
 	ogs::save::apply_land_capacity(ws_, sim_core_, definition_data);
