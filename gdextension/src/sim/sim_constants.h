@@ -170,7 +170,7 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // parâmetros do cérebro econômico da IA (fase A: previsão de caixa + preço
 // esperado). Save v41 carrega com os defaults do struct (`enabled=false`),
 // que reproduzem as decisões atuais.
-constexpr int kSaveVersion = 44;
+constexpr int kSaveVersion = 45;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -846,6 +846,14 @@ constexpr double kTradeBufferDays = 0.0;
 // primeiras do índice consumiam o teto todos os dias (§19). 512 cobre o pico
 // de reabastecimento mundial e cai sozinho quando os estoques enchem.
 constexpr std::size_t kMaxShipmentsPerDay = 512;
+// R3a: teto UNICO do dia quando `rework.external.national_layer` esta ligada.
+// O 512 acima e o teto de CADA camada antiga (comida e bens), portanto o
+// total pre-R3a era 2 x 512 = 1024; o R3a acrescentou uma terceira camada e
+// nao pode transforma-lo em 3 x 512. O teto compartilhado conserva a
+// capacidade existente (1024) e passa a ser um contador so para nacional,
+// comida e bens (o R3c troca por capacidade de frota real). Com 512 unico a
+// comida reprovava o gate: o total real do mundo e ~855 embarques/dia.
+constexpr std::size_t kMaxShipmentsPerDayShared = 2 * kMaxShipmentsPerDay;
 // Capacidade de transporte diária de uma cidade, por habitante (t/dia). 1 kg
 // por habitante/dia (~3x a necessidade alimentar de 0,3 kg) — um teto físico
 // para o comércio não mover carga "infinita" num único dia, sem apertar o fluxo

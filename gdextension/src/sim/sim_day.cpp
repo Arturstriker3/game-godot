@@ -1,6 +1,7 @@
 #include "sim_day.h"
 
 #include "bank_crisis.h"
+#include "bop.h"
 #include "profiling.h"
 #include "stock.h"
 #include "urban_land.h"
@@ -50,6 +51,12 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 2. Zera os fluxos do dia.
 	core.phase_reset();
 
+	// 2a-R3b. Frete ao dono da frota: devolve a parcela do dia do estoque
+	// legado de `transport_cash` ao setor privado das regioes de origem, pro
+	// rata a atividade de frete acumulada (rateio do dia anterior). No-op sem
+	// a flag `rework.external.freight_owner`/`freight`.
+	core.phase_freight_return();
+
 	// D-125: eficiência de produção do dia (transição sem produção,
 	// combustível do trator/máquina e maturação). Antes da agricultura: a
 	// safra e a produção do dia já saem com a eficiência atualizada.
@@ -93,6 +100,16 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 4. Produção: cada construção declara insumo e produto.
 	core.phase_production();
 
+	// 4c-bis. R3a: camada nacional — o excedente de uma cidade atende primeiro
+	// a demanda insatisfeita de outra cidade da mesma nação, ANTES da
+	// exportação ao fantasma (que segue para o resíduo externo). Sem a flag
+	// `rework.external.national_layer`, é no-op (mundo bit-idêntico).
+	core.phase_national();
+
+	// 4c-ter. R3c: camada mundial de matching entre paises, depois da camada
+	// nacional e antes da exportacao ao fantasma. Sem `world_trade` e no-op.
+	core.phase_world();
+
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira).
 	core.phase_raw();
 
@@ -128,6 +145,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 
 	// F8: serviços.
 	core.phase_services();
+
+	// R3d: serviços exportados com comprador REAL (caixa do setor de serviços de
+	// outra nação). Antes da insatisfação e do comércio: a receita realizada
+	// entra no caixa do vendedor no mesmo dia. Sem `services_grant` é no-op.
+	core.phase_services_external();
 
 	// 5c2. B7: insatisfação (medição 0..1 por quintil/cidade/região). Roda
 	// depois dos serviços e da moradia (aluguel pago e comida já fechados); não
@@ -228,6 +250,10 @@ void tick_day(WorldState& ws, SimCore& core) {
 	core.reconcile_regional_budget();
 	trace_money("reconcile");
 	core.phase_invariants();
+	// R3e: fecha o BoP do dia depois dos invariantes (um dia revertido nao
+	// entrou: `reset_day` nao rodou para ele e `close_day` pula). Com a flag
+	// desligada e' no-op.
+	bop::close_day(ws);
 }
 
 } // namespace ogs

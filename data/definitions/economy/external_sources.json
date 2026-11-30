@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "retrieved": "2026-11-28",
+  "note": "Fontes reais citadas para o setor externo do R3. A edicao/ano e a do arquivo/rodada citada, nao um valor do plano. Sem fonte citavel, o dado e `no_data` e nao entra em gate.",
+  "sources": {
+    "baci_hs22": {
+      "dataset": "CEPII BACI",
+      "edition": "HS6-2022",
+      "year": 2022,
+      "url": "https://www.cepii.fr/CEPII/en/bdd_modele/bdd_modele_item.asp?id=37",
+      "retrieved": "2026-11-28",
+      "license": "CEPII terms (free for research; cite)",
+      "used_for": [
+        "bilateral_trade_seed",
+        "matching_validation",
+        "trade_goods_map"
+      ],
+      "fallback": "nenhum comercio semeado: o matching e calculado do deficit/superavit do proprio mundo"
+    },
+    "comtrade_hs22": {
+      "dataset": "UN Comtrade Database",
+      "edition": "HS 2022, annual 2024",
+      "year": 2024,
+      "url": "https://comtradeplus.un.org/",
+      "retrieved": "2026-11-28",
+      "license": "UN Comtrade terms (cite)",
+      "used_for": [
+        "unit_values",
+        "trade_goods_map",
+        "bilateral_trade_validation"
+      ],
+      "fallback": "preco-base do goods.json (ancora XGS)"
+    },
+    "wits_hs22": {
+      "dataset": "World Integrated Trade Solution (WITS)",
+      "edition": "HS 2022 nomenclature; trade data 2024",
+      "year": 2024,
+      "url": "https://wits.worldbank.org/",
+      "retrieved": "2026-11-28",
+      "license": "World Bank / WITS terms (cite)",
+      "used_for": [
+        "trade_goods_map",
+        "tariffs"
+      ],
+      "fallback": "HS6 sem mapeamento = no_data"
+    },
+    "unctad_rmt_2025": {
+      "dataset": "UNCTAD Review of Maritime Transport",
+      "edition": "2025",
+      "year": 2025,
+      "url": "https://unctad.org/publication/review-maritime-transport-2025",
+      "retrieved": "2026-11-28",
+      "license": "UNCTAD (cite)",
+      "used_for": [
+        "freight",
+        "fleet"
+      ],
+      "fallback": "constantes atuais de freight.cpp (calibracao declarada; R8 refina)"
+    },
+    "wb_lpi_2022": {
+      "dataset": "World Bank Logistics Performance Index (LPI)",
+      "edition": "2022 round; LP.LPI.INFR.XQ",
+      "year": 2022,
+      "url": "https://lpi.worldbank.org/",
+      "retrieved": "2026-11-28",
+      "license": "CC BY 4.0",
+      "used_for": [
+        "freight",
+        "infrastructure"
+      ],
+      "fallback": "estado_infrastructure_2026.json (2022/2018/2016/2014)"
+    },
+    "imf_bop_2026": {
+      "dataset": "IMF Balance of Payments and International Investment Position Statistics",
+      "edition": "BPM6, 2026 release",
+      "year": 2026,
+      "url": "https://data.imf.org/",
+      "retrieved": "2026-11-28",
+      "license": "IMF terms (cite)",
+      "used_for": [
+        "bop_services",
+        "income",
+        "reserves"
+      ],
+      "fallback": "0 declarado (nada de numero inventado)"
+    },
+    "imf_ifs_2026": {
+      "dataset": "IMF International Financial Statistics (IFS)",
+      "edition": "reserve assets and gold, 2026 release",
+      "year": 2026,
+      "url": "https://data.imf.org/",
+      "retrieved": "2026-11-28",
+      "license": "IMF terms (cite)",
+      "used_for": [
+        "reserves"
+      ],
+      "fallback": "regra atual seed_reserves_from_imports (declarada)"
+    },
+    "wits_trains_2024": {
+      "dataset": "WITS / TRAINS tariff data",
+      "edition": "2024",
+      "year": 2024,
+      "url": "https://wits.worldbank.org/tariff/trains/en/country/all/year/2024",
+      "retrieved": "2026-11-28",
+      "license": "World Bank / WITS terms (cite)",
+      "used_for": [
+        "tariffs"
+      ],
+      "fallback": "0 (hoje todas as tarifas sao 0)"
+    },
+    "unctad_fleet_2025": {
+      "dataset": "UNCTAD fleet by flag / IEA vehicle stock",
+      "edition": "2025",
+      "year": 2025,
+      "url": "https://unctadstat.unctad.org/",
+      "retrieved": "2026-11-28",
+      "license": "UNCTAD / IEA terms (cite)",
+      "used_for": [
+        "fleet",
+        "freight"
+      ],
+      "fallback": "init_fleets por populacao (logistics.cpp)"
+    }
+  },
+  "spec_9_6_bi": {
+    "status": "no_data",
+    "claimed_value_per_year": 9600000000,
+    "claimed_unit": "XGS/ano (unidade do spec nao declarada na copia disponivel)",
+    "claimed_by": "REWORK_spec_mestre.md §1.6, citado por docs/economy/rework/R3_plano.md rev3",
+    "searched": [
+      "G:/projetos/opengs-wt-r3 (worktree)",
+      "G:/projetos/opengs-game (repo principal)",
+      "docs/**/*.md",
+      "GAME_STATE.md",
+      "data/definitions/economy/**/*.json"
+    ],
+    "result": "specs/REWORK_spec_mestre.md nao existe no worktree nem no repo principal; nao ha secao, versao, edicao nem a sonda que gerou o 9,6 bi. O valor fica `no_data` e NAO entra em gate. O medido no R3.0 e 7,11 bi/ano (19,45 M/dia x 365) e a diferenca nao e reconciliavel com o dado disponivel.",
+    "measured_alternative": {
+      "value_per_year": 7100000000,
+      "basis": "19,45 M/dia x 365 (R2 merge, base e96d7442)",
+      "source": "docs/economy/rework/R3_plano.md §1.7 e G:/opengs_tmp/r3/r3_90d_summary.json"
+    }
+  }
+}

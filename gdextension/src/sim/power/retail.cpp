@@ -4,6 +4,7 @@
 // mudou.
 #include "power_internal.h"
 
+#include "../bop.h"
 #include "../sim_core.h"
 #include "../world_state.h"
 
@@ -218,7 +219,15 @@ void SimCore::phase_power_settle() {
 			// R1a: receita do gerador e do O&M entra pelo credito do setor de
 			// firmas (com o caixa unico, credita o pool; desligado, o caixa).
 			city.firm_receive(fuel_paid * local_share);
+			// R3.0 (sonda): combustivel importado do setor eletrico.
+			ws.r3.note("fuel_import", city.nation,
+				fuel_paid * (1.0 - local_share));
 			ws.foreign_cash += fuel_paid * (1.0 - local_share);
+			// R3e: combustivel importado (importacao de bens CA -valor;
+			// dF = +valor, X sobe).
+			bop::note_x(ws, city.nation, "fuel_import",
+				fuel_paid * (1.0 - local_share),
+				-fuel_paid * (1.0 - local_share), 0.0);
 			paid_total += fuel_paid;
 		}
 		const double opex_paid = opex[p] * pay_ratio;

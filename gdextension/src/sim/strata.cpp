@@ -458,6 +458,50 @@ void SimCore::refresh_strata_income(City& city) {
 	// parcela FORMAL do salário; a soma dos estratos é o total da cidade
 	// (`pop.taxes` já foi calculado por refresh_strata_taxes; aqui só se usa o
 	// mesmo imposto por estrato para a renda líquida e o gasto em serviços).
+	// R3d (§2.7): com a flag `services_grant`, o grant do dia passa pelos tetos
+	// em série. O corte é PROGRESSIVO - os 2 quintis inferiores (piso do R1a)
+	// recebem primeiro; o excedente do piso, quando o teto prende, é pago pelo
+	// Tesouro no fecho serial de `phase_income`. Só os 3 quintis superiores
+	// perdem renda; o realizado e o piso pendente voltam em `grant_paid_city_`
+	// / `grant_floor_pending_city_` (o ghost debita exatamente o realizado).
+	double grant_share_value[kIncomeStrata] = {};
+	double grant_paid_value[kIncomeStrata] = {};
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		grant_share_value[s] = external * external_share[s];
+		grant_paid_value[s] = grant_share_value[s];
+	}
+	const std::ptrdiff_t city_offset =
+		static_cast<std::ptrdiff_t>(&city - ws_.cities.data());
+	const bool grant_capped = ws_.external_rework.services_grant
+		&& city_offset >= 0
+		&& static_cast<std::size_t>(city_offset) < ws_.cities.size()
+		&& grant_budget_city_.size() == ws_.cities.size()
+		&& grant_paid_city_.size() == ws_.cities.size()
+		&& grant_floor_pending_city_.size() == ws_.cities.size();
+	if (grant_capped) {
+		const std::size_t ci = static_cast<std::size_t>(city_offset);
+		const double budget = std::min(external, grant_budget_city_[ci]);
+		double floor_sum = 0.0;
+		for (int s = 0; s < 2 && s < kIncomeStrata; ++s) {
+			floor_sum += grant_share_value[s];
+		}
+		const double top_sum = std::max(0.0, external - floor_sum);
+		const double floor_paid = std::min(floor_sum, budget);
+		const double top_paid =
+			std::min(top_sum, std::max(0.0, budget - floor_paid));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			if (s < 2) {
+				grant_paid_value[s] = floor_sum > 1e-12
+					? floor_paid * grant_share_value[s] / floor_sum : 0.0;
+			} else {
+				grant_paid_value[s] = top_sum > 1e-12
+					? top_paid * grant_share_value[s] / top_sum : 0.0;
+			}
+		}
+		grant_paid_city_[ci] = floor_paid + top_paid;
+		grant_floor_pending_city_[ci] = ws_.external_rework.grant_sunset
+			? 0.0 : std::max(0.0, floor_sum - floor_paid);
+	}
 	double service_weight[kIncomeStrata] = {};
 	double service_weight_total = 0.0;
 	double taxes_total = 0.0;
@@ -468,7 +512,7 @@ void SimCore::refresh_strata_income(City& city) {
 				* (1.0 - pop.informal_labor_share[s])
 			+ pop.stratum_capital[s] + pop.stratum_rent[s]) * kTaxRate;
 		taxes_total += tax_s;
-		const double stratum_external = external * external_share[s];
+		const double stratum_external = grant_paid_value[s];
 		pop.stratum_net_income[s] = std::max(0.0,
 			taxable + stratum_external + pop.stratum_transfer[s] - tax_s);
 		service_weight[s] = std::max(0.0,
@@ -555,6 +599,22 @@ void SimCore::charge_households(Pop& pop, double amount) const {
 		pop.stratum_savings[top] = std::max(0.0,
 			pop.stratum_savings[top] - (paid - charged));
 	}
+}
+
+double SimCore::household_payable(const Pop& pop) const {
+	// Espelha exatamente a base de `charge_households`: soma dos quintis
+	// quando `strata_ready` e o total nao e nulo; senao o escalar.
+	if (!pop.strata_ready) {
+		return std::max(0.0, pop.savings);
+	}
+	double total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		total += std::max(0.0, pop.stratum_savings[s]);
+	}
+	if (total <= kStrataEps) {
+		return std::max(0.0, pop.savings);
+	}
+	return total;
 }
 
 void SimCore::credit_households(Pop& pop, double amount) const {

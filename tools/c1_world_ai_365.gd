@@ -175,6 +175,61 @@ var _banks_timeline: Array = []
 # credito leem, para decompor o efeito do caixa unico. So medicao
 # (--r1-diag / OGS_C1_R1_DIAG=1): nao altera o mundo.
 var _r1_diag := false
+# R3.0 (diagnostico): sonda do setor externo (`--r3-diag` / OGS_C1_R3_DIAG=1):
+# fluxos do fantasma por sitio, comercio por nacao/produto, frete/tarifa e
+# `transport_cash`. So leitura: com a flag desligada o mundo e bit-identico.
+var _r3_diag := false
+# R3a (rework.external.national_layer): braço A/B da camada nacional
+# (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
+# rework.json (default true desde o R3f). Com a flag ON, o excedente de uma cidade atende
+# primeiro a demanda insatisfeita de outra cidade da mesma nação; OFF é
+# bit-idêntico ao R3.0.
+var _national_layer_on := false
+var _national_layer_set := false
+# R3b (rework.external.freight_owner): braco A/B do frete ao dono da frota
+# (`--freight-owner=0/1` / OGS_C1_FREIGHT_OWNER). Sem override vale o
+# rework.json (default true desde o R3f). Com a flag ON, TODO frete (nacional, domestico
+# e internacional) vai ao setor privado da regiao de origem e `transport_cash`
+# deixa de receber credito novo. `--transport-return-frac=X` sobrescreve a
+# fracao diaria da rampa do estoque legado (default 0,005, a balancear).
+# `--seed-transport-cash=N` e SO laboratorio: semeia o vaso legado para medir
+# a rampa como se o mundo tivesse vindo de um save da economia anterior.
+var _freight_owner_on := false
+var _freight_owner_set := false
+# R3c (rework.external.world_trade): braco A/B do matching entre paises e do
+# preco mundial emergente (`--world-trade=0/1` / OGS_C1_WORLD_TRADE=1). Sem
+# override vale o rework.json (default true desde o R3f). OFF e bit-identico ao R3b.
+var _world_trade_on := false
+var _world_trade_set := false
+# R3d (rework.external.services_grant): braco A/B dos servicos com comprador
+# real + tetos da renda de subsistencia (`--services-grant=0/1` /
+# OGS_C1_SERVICES_GRANT). Sem override vale o rework.json (default true desde o R3f).
+# `--grant-sunset=0/1` liga o interruptor da fase politica (default false).
+var _services_grant_on := false
+var _services_grant_set := false
+var _grant_sunset_on := false
+var _grant_sunset_set := false
+# R3e (rework.external.bop): braco A/B do balanco de pagamentos + fx_private
+# (`--bop=0/1` / OGS_C1_BOP). Sem override vale o rework.json (default true desde o R3f).
+var _bop_on := false
+var _bop_set := false
+# R3c: `--world-min-volume-share=X` (0 desliga) sobrescreve o default do
+# nucleo (0,01 PROVISORIO, a calibrar pelo dono). -1 = usa o default.
+var _world_min_volume_share := -1.0
+# R3c: amostra de bens cuja serie diaria de preco mundial o probe publica.
+const WORLD_PRICE_SAMPLE := ["wheat", "oil", "cotton", "iron", "copper"]
+var _transport_return_frac := 0.0
+var _transport_return_frac_set := false
+var _seed_transport_cash := 0.0
+# R3b (diagnóstico, só leitura): `--r3-savings-diag=1` /
+# OGS_C1_R3_SAVINGS_DIAG fotografa, por cidade, `pop.savings` (o escalar) e a
+# soma dos quintis (`pop.income_strata.savings`) — as duas bases que
+# `household_payable` alterna no caminho com `freight_owner` em `trade_food`.
+# `--r3-savings-days=1,7,11,16,20,30` escolhe os dias fotografados. Nada é
+# escrito no mundo: só `get_city_rows()` (leitura) e um bloco no JSON.
+var _r3_savings_diag := false
+var _r3_savings_days: Array[int] = [1, 7, 11, 16, 20, 30]
+var _r3_savings_rows: Dictionary = {}
 # R1a (t163): países do recorte da instrumentação por país/mês.
 const R1_FOCUS := ["VCT", "TTO", "JAM", "QAT", "SOM"]
 const R1_FLOW_NAMES := ["other", "wages", "imports_abroad",
@@ -322,6 +377,42 @@ func _init() -> void:
 		_firms_own_cash_set = true
 	if OS.get_environment("OGS_C1_R1_DIAG") != "":
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
+	if OS.get_environment("OGS_C1_R3_DIAG") != "":
+		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
+	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
+		_national_layer_on = \
+			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
+		_national_layer_set = true
+	if OS.get_environment("OGS_C1_FREIGHT_OWNER") != "":
+		_freight_owner_on = \
+			OS.get_environment("OGS_C1_FREIGHT_OWNER") != "0"
+		_freight_owner_set = true
+	if OS.get_environment("OGS_C1_WORLD_TRADE") != "":
+		_world_trade_on = OS.get_environment("OGS_C1_WORLD_TRADE") != "0"
+		_world_trade_set = true
+	if OS.get_environment("OGS_C1_SERVICES_GRANT") != "":
+		_services_grant_on = \
+			OS.get_environment("OGS_C1_SERVICES_GRANT") != "0"
+		_services_grant_set = true
+	if OS.get_environment("OGS_C1_GRANT_SUNSET") != "":
+		_grant_sunset_on = OS.get_environment("OGS_C1_GRANT_SUNSET") != "0"
+		_grant_sunset_set = true
+	if OS.get_environment("OGS_C1_BOP") != "":
+		_bop_on = OS.get_environment("OGS_C1_BOP") != "0"
+		_bop_set = true
+	if OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE") != "":
+		_world_min_volume_share = float(
+			OS.get_environment("OGS_C1_WORLD_MIN_VOLUME_SHARE"))
+	if OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC") != "":
+		_transport_return_frac = float(
+			OS.get_environment("OGS_C1_TRANSPORT_RETURN_FRAC"))
+		_transport_return_frac_set = true
+	if OS.get_environment("OGS_C1_SEED_TRANSPORT_CASH") != "":
+		_seed_transport_cash = float(
+			OS.get_environment("OGS_C1_SEED_TRANSPORT_CASH"))
+	if OS.get_environment("OGS_C1_R3_SAVINGS_DIAG") != "":
+		_r3_savings_diag = \
+			OS.get_environment("OGS_C1_R3_SAVINGS_DIAG") != "0"
 	# R2a (rework.banks): mesmas flags por ambiente, para o runner canonico.
 	if OS.get_environment("OGS_C1_BANKS") != "":
 		_banks_on = OS.get_environment("OGS_C1_BANKS") != "0"
@@ -376,6 +467,44 @@ func _init() -> void:
 		elif arg.begins_with("--r1-diag"):
 			_r1_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r3-diag"):
+			_r3_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--national-layer="):
+			_national_layer_on = arg.split("=", true, 1)[1] != "0"
+			_national_layer_set = true
+		elif arg.begins_with("--freight-owner="):
+			_freight_owner_on = arg.split("=", true, 1)[1] != "0"
+			_freight_owner_set = true
+		elif arg.begins_with("--world-trade="):
+			_world_trade_on = arg.split("=", true, 1)[1] != "0"
+			_world_trade_set = true
+		elif arg.begins_with("--services-grant="):
+			_services_grant_on = arg.split("=", true, 1)[1] != "0"
+			_services_grant_set = true
+		elif arg.begins_with("--grant-sunset="):
+			_grant_sunset_on = arg.split("=", true, 1)[1] != "0"
+			_grant_sunset_set = true
+		elif arg.begins_with("--bop="):
+			_bop_on = arg.split("=", true, 1)[1] != "0"
+			_bop_set = true
+		elif arg.begins_with("--world-min-volume-share="):
+			_world_min_volume_share = float(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--transport-return-frac="):
+			_transport_return_frac = float(arg.split("=", true, 1)[1])
+			_transport_return_frac_set = true
+		elif arg.begins_with("--seed-transport-cash="):
+			_seed_transport_cash = float(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--r3-savings-diag"):
+			_r3_savings_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r3-savings-days="):
+			var days: Array[int] = []
+			for piece: String in arg.split("=", true, 1)[1].split(","):
+				if piece.strip_edges().is_valid_int():
+					days.append(int(piece))
+			if not days.is_empty():
+				_r3_savings_days = days
 		elif arg.begins_with("--banks-capital="):
 			_banks_capital_on = arg.split("=", true, 1)[1] != "0"
 			_banks_capital_set = true
@@ -867,7 +996,7 @@ func _make_world() -> Object:
 				firms_block["enabled"] = _firms_own_cash_on
 				rework_params["firms_own_cash"] = firms_block
 			# R2a (rework.banks): A/B do capital/depositos. Sem override vale o
-			# rework.json (default do jogo = DESLIGADO).
+			# rework.json (default do jogo = LIGADO desde o merge do R2).
 			if _banks_set or _banks_capital_set or _banks_deposits_set \
 					or _banks_resolution_set or _banks_seed_set:
 				var banks_block: Dictionary = rework_params.get("banks", {})
@@ -884,6 +1013,29 @@ func _make_world() -> Object:
 					seed_block["enabled"] = _banks_seed_on
 					banks_block["seed"] = seed_block
 				rework_params["banks"] = banks_block
+			if _national_layer_set or _freight_owner_set \
+					or _world_trade_set or _transport_return_frac_set \
+					or _services_grant_set or _grant_sunset_set \
+					or _bop_set:
+				var external_block: Dictionary = rework_params.get(
+					"external", {})
+				if _national_layer_set:
+					external_block["national_layer"] = _national_layer_on
+				if _freight_owner_set:
+					external_block["freight_owner"] = _freight_owner_on
+				if _world_trade_set:
+					external_block["world_trade"] = _world_trade_on
+				if _transport_return_frac_set:
+					external_block["transport_cash_return_daily_frac"] = \
+						_transport_return_frac
+				# R3d: servicos com comprador real + tetos da renda externa.
+				if _services_grant_set:
+					external_block["services_grant"] = _services_grant_on
+				if _grant_sunset_set:
+					external_block["grant_sunset"] = _grant_sunset_on
+				if _bop_set:
+					external_block["bop"] = _bop_on
+				rework_params["external"] = external_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
@@ -902,6 +1054,24 @@ func _make_world() -> Object:
 				"1" if bool(banks_cfg.get("deposits", false)) else "0",
 				"1" if bool(banks_cfg.get("resolution",
 					banks_cfg.get("deposits", false))) else "0"])
+			var ext_cfg: Dictionary = rework_params.get("external", {})
+			print("[c1] R3a camada nacional: national_layer=%s"
+				% ["1" if bool(ext_cfg.get("national_layer", false)) else "0"])
+			print("[c1] R3b frete ao dono: freight_owner=%s rampa_diaria=%.5f"
+				% ["1" if bool(ext_cfg.get("freight_owner", false)) else "0",
+				float(ext_cfg.get("transport_cash_return_daily_frac",
+					0.005))])
+			print("[c1] R3c comercio mundial: world_trade=%s"
+				% ["1" if bool(ext_cfg.get("world_trade", false)) else "0"])
+			print(("[c1] R3d servicos/renda externa: services_grant=%s "
+				+ "grant_sunset=%s grant_share_cap=%.4f "
+				+ "position_cap_multiple=%.2f")
+				% ["1" if bool(ext_cfg.get("services_grant", false)) else "0",
+				"1" if bool(ext_cfg.get("grant_sunset", false)) else "0",
+				float(ext_cfg.get("grant_share_cap", 0.0025)),
+				float(ext_cfg.get("position_cap_multiple", 1.0))])
+			print("[c1] R3e BoP/fx_private: bop=%s"
+				% ["1" if bool(ext_cfg.get("bop", false)) else "0"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -928,6 +1098,12 @@ func _make_world() -> Object:
 		buildings = geo.resolve_initial_mines(buildings, cities)
 	sim.initialize_world(cities, ports, buildings)
 	GeoScript.apply_initial_infra(sim)
+	# R3b (laboratorio): semeia o vaso legado de `transport_cash` para medir a
+	# rampa como um save migrado da economia anterior. Default 0 (mundo novo:
+	# o fluxo novo ja nasce no setor privado, sem estoque a devolver).
+	if _seed_transport_cash > 0.0 and sim.has_method("seed_transport_cash"):
+		var seeded: float = sim.seed_transport_cash(_seed_transport_cash)
+		print("[c1] R3b rampa: transport_cash semeado = %.2f" % seeded)
 	# C4 (D-110): bancos com dono do dado (nomes fictícios/genéricos). Depois do
 	# mundo: a moeda de cada nação e o BC da C2a já existem.
 	if sim.has_method("set_bank_definitions"):
@@ -1050,6 +1226,318 @@ func _food_ratio(status: Dictionary) -> Dictionary:
 ## o crédito leem — comida, folha/atraso, caixa privado, M0/M1, empréstimos,
 ## gatilhos da crise. Só leitura (`get_status`/`get_balance_status`/
 ## `get_central_bank_status`/`get_bank_status`/`get_crisis_status`).
+## R3.0 (diagnostico): uma linha por dia com os fluxos do fantasma por sitio,
+## a posicao externa, `transport_cash` e os componentes do futuro BoP. So
+## leitura (`get_r3_diag_status`): nada move dinheiro e o sha nao muda.
+func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
+	var out := {"day": day}
+	if not sim.has_method("get_r3_diag_status"):
+		return out
+	var probe: Dictionary = sim.get_r3_diag_status()
+	out["enabled"] = bool(probe.get("enabled", false))
+	var flows: Dictionary = probe.get("flows", {})
+	out["flows"] = flows
+	out["freight_owner_today"] = float(flows.get("freight_owner", 0.0))
+	out["transport_return_today"] = float(
+		flows.get("transport_cash_return", 0.0))
+	out["foreign_cash"] = float(probe.get("foreign_cash", 0.0))
+	out["transport_cash"] = float(probe.get("transport_cash", 0.0))
+	out["money_total"] = float(probe.get("money_total", 0.0))
+	out["emission_today"] = float(probe.get("emission_today", 0.0))
+	out["bank_money_today"] = float(probe.get("bank_money_today", 0.0))
+	# R3c: serie diaria do preco mundial (amostra de 5 bens). O nucleo publica
+	# todos os produtos; o probe guarda a amostra para o JSON nao explodir.
+	var world_price: Dictionary = probe.get("world_price", {})
+	var sample := {}
+	for product_id: String in WORLD_PRICE_SAMPLE:
+		if world_price.has(product_id):
+			sample[product_id] = world_price[product_id]
+	out["world_price"] = sample
+	# R3d: servicos com comprador real e o resto da oferta sem comprador.
+	out["services_real_today"] = float(
+		flows.get("services_export_real", 0.0))
+	out["services_import_today"] = float(
+		flows.get("services_import_paid", 0.0))
+	out["services_unserved_today"] = float(flows.get("services_unserved", 0.0))
+	out["grant"] = probe.get("grant", {})
+	return out
+
+
+## R3.0: fecha a sonda do run (totais por fluxo/nacao, comercio por
+## nacao/produto, servicos e os bolsos de `M`). So leitura.
+func _r3_diag_totals(sim: Object) -> Dictionary:
+	if not sim.has_method("get_r3_diag_status"):
+		return {}
+	var probe: Dictionary = sim.get_r3_diag_status()
+	var out := {
+		"enabled": bool(probe.get("enabled", false)),
+		"totals": probe.get("totals", {}),
+		"by_nation": probe.get("by_nation", {}),
+		"exports": probe.get("exports", {}),
+		"export_qty": probe.get("export_qty", {}),
+		"imports": probe.get("imports", {}),
+		"import_qty": probe.get("import_qty", {}),
+		"phantom_exports": probe.get("phantom_exports", {}),
+		"phantom_qty": probe.get("phantom_qty", {}),
+		"services_exports": probe.get("services_exports", {}),
+		"services_real": probe.get("services_real", {}),
+		"services_real_qty": probe.get("services_real_qty", {}),
+		"unserved_services": probe.get("unserved_services", {}),
+		"grant": probe.get("grant", {}),
+		"national_value": probe.get("national_value", {}),
+		"national_qty": probe.get("national_qty", {}),
+		"national_balance": probe.get("national_balance", {}),
+		"freight_owner_city": probe.get("freight_owner_city", {}),
+		"freight_route": probe.get("freight_route", {}),
+		"transport_return_city": probe.get("transport_return_city", {}),
+		"transport_cash_return_daily_frac": float(
+			probe.get("transport_cash_return_daily_frac", 0.0)),
+		"foreign_cash": float(probe.get("foreign_cash", 0.0)),
+		"transport_cash": float(probe.get("transport_cash", 0.0)),
+		"money_total": float(probe.get("money_total", 0.0)),
+		"emission_today": float(probe.get("emission_today", 0.0)),
+		"bank_money_today": float(probe.get("bank_money_today", 0.0)),
+		"external": probe.get("external", {}),
+		"world_price": probe.get("world_price", {}),
+		"bop": probe.get("bop", {}),
+	}
+	if sim.has_method("get_world_price_metrics"):
+		out["world_price_metrics"] = sim.get_world_price_metrics()
+	if sim.has_method("get_balance_status"):
+		out["balance"] = sim.get_balance_status()
+	return out
+
+
+## R3b (diagnóstico, só leitura): por cidade, `pop.savings` (o escalar que o
+## caminho OFF usa na compra de comida) e a soma dos quintis (a base que
+## `household_payable` devolve no caminho com `freight_owner`), mais o caixa que
+## o `trade_food` soma em `payable`. Só leitura (`get_city_status`): nada é
+## movido e o sha da trajetória não muda.
+func _r3_savings_sample(sim: Object, day: int) -> void:
+	if not sim.has_method("get_city_status") \
+			or not sim.has_method("get_city_columns"):
+		return
+	# `get_city_rows` (heavy=false) não publica `pop`; a ficha por cidade
+	# (`get_city_status`, heavy=true) publica `pop.savings` e
+	# `pop.income_strata.savings`. Slot frio por chamada: não escreve no mundo.
+	var columns: Dictionary = sim.get_city_columns()
+	var ids: PackedStringArray = columns.get("id", PackedStringArray())
+	var rows: Array = []
+	var gaps: Array = []
+	for city_id: String in ids:
+		var info: Dictionary = sim.get_city_status(city_id)
+		var pop: Dictionary = info.get("pop", {})
+		var savings := float(pop.get("savings", 0.0))
+		var strata: Dictionary = pop.get("income_strata", {})
+		var quintis: Array = strata.get("savings", [])
+		var total := 0.0
+		for value: Variant in quintis:
+			total += maxf(0.0, float(value))
+		var row := {
+			"nation": String(info.get("nation", "")),
+			"city": city_id,
+			"savings": savings,
+			"quintis": total,
+			"gap": savings - total,
+			"quintis_count": quintis.size(),
+			# Caixa que o `trade_food` soma em `payable` (firm_cash +
+			# government_budget + savings) e o pool privado regional.
+			"firm_cash": float(info.get("firm_cash", 0.0)),
+			"service_cash": float(info.get("service_cash", 0.0)),
+			"gov_budget": float(info.get("government_budget", 0.0)),
+			"private_cash": float(info.get("private_cash", 0.0)),
+			"population": float(info.get("population", 0.0)),
+		}
+		rows.append(row)
+		if savings - total > 1.0:
+			gaps.append(row)
+	_r3_savings_rows[day] = rows
+	var sorted_gaps: Array = gaps.duplicate()
+	sorted_gaps.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["gap"]) > float(b["gap"]))
+	var parts := PackedStringArray()
+	for index in mini(5, sorted_gaps.size()):
+		var top: Dictionary = sorted_gaps[index]
+		parts.append("%s/%s gap=%.1f (sav=%.1f quintis=%.1f)"
+			% [String(top["nation"]), String(top["city"]),
+			float(top["gap"]), float(top["savings"]), float(top["quintis"])])
+	print("[r3b] caixa dia %d: %d cidades, %d com escalar > quintis; top: %s"
+		% [day, rows.size(), gaps.size(), " | ".join(parts)])
+
+
+## R3.0: resumo curto da sonda no console (o JSON tem a serie completa).
+func _print_r3_diag(report: Dictionary) -> void:
+	var totals: Dictionary = report.get("totals", {})
+	print("[r3] sonda externa: foreign_cash=%.2f transport_cash=%.2f "
+		% [float(report.get("foreign_cash", 0.0)),
+		float(report.get("transport_cash", 0.0))])
+	var n_exports := (report.get("exports", {}) as Dictionary).size()
+	var n_imports := (report.get("imports", {}) as Dictionary).size()
+	print("[r3] fluxos: %d categorias; comercio: %d exportacoes, %d importacoes"
+		% [totals.size(), n_exports, n_imports])
+	var national_demand := float(totals.get("national_demand", 0.0))
+	var national_matched := float(totals.get("national_matched", 0.0))
+	if national_demand > 0.0:
+		print("[r3a] camada nacional: demanda=%.2f casado=%.2f cobertura=%.3f frete=%.2f"
+			% [national_demand, national_matched,
+			national_matched / national_demand,
+			float(totals.get("national_freight", 0.0))])
+	print("[r3b] frete ao dono: creditado=%.2f devolvido=%.2f restante=%.2f frac=%.5f"
+		% [float(totals.get("freight_owner", 0.0)),
+		float(totals.get("transport_cash_return", 0.0)),
+		float(report.get("transport_cash", 0.0)),
+		float(report.get("transport_cash_return_daily_frac", 0.0))])
+	_print_world_price_metrics(report.get("world_price_metrics", {}))
+	_print_r3d_diag(report)
+	_print_r3e_diag(report)
+
+
+## R3d (§2.7 e §2.10): resumo imprimivel dos servicos com comprador REAL, da
+## oferta sem comprador e dos tetos da renda externa de subsistencia. So
+## leitura: os numeros vem do bloco `r3_diag_final` da mesma sonda.
+func _print_r3d_diag(report: Dictionary) -> void:
+	var services_real := 0.0
+	var unserved := {}
+	for key: String in report.get("services_real", {}):
+		services_real += float(report["services_real"][key])
+	for key: String in report.get("unserved_services", {}):
+		unserved[key] = float(report["unserved_services"][key])
+	var unserved_total := 0.0
+	for key: String in unserved:
+		unserved_total += float(unserved[key])
+	var imports_paid := float((report.get("totals", {}) as Dictionary).get(
+		"services_import_paid", 0.0))
+	var top := _top_unserved(unserved)
+	print(("[r3d] servicos reais: recebido=%.2f importado=%.2f "
+		+ "sem_comprador=%.2f (%d nacao|setor, top %d)")
+		% [services_real, imports_paid, unserved_total, unserved.size(),
+		top.size()])
+	if not top.is_empty():
+		print("[r3d] unserved_services: " + ", ".join(top))
+	var grant: Dictionary = report.get("grant", {})
+	if grant.is_empty():
+		return
+	print(("[r3d] renda externa: nominal=%.2f pago_fantasma=%.2f "
+		+ "pago_tesouro=%.2f piso_sem_cobertura=%.2f")
+		% [float(grant.get("nominal", 0.0)), float(grant.get("paid", 0.0)),
+		float(grant.get("treasury", 0.0)),
+		float(grant.get("uncovered", 0.0))])
+	print(("[r3d] tetos: share_of_money=%.5f cap=%.4f "
+		+ "position_over_money=%.4f multiple=%.2f dias_teto=%d "
+		+ "limitado_pelo_piso=%s sunset=%s")
+		% [float(grant.get("share_of_money", 0.0)),
+		float(grant.get("share_cap", 0.0)),
+		float(grant.get("position_over_money", 0.0)),
+		float(grant.get("position_cap_multiple", 0.0)),
+		int(grant.get("cap_days", 0)),
+		"1" if bool(grant.get("bound_by_floor", false)) else "0",
+		"1" if bool(grant.get("sunset", false)) else "0"])
+
+
+## R3e: resumo do BoP. Amostra determinista de 5 nacoes com CA/KA/dR/X do run
+## e o residual do invariante `Sigma(CA+KA+dR)+dX=0` (ultimo dia + maximo do
+## run). `X` da nacao e' o dF (variação de `foreign_cash` atribuida a ela).
+func _print_r3e_diag(report: Dictionary) -> void:
+	var bop: Dictionary = report.get("bop", {})
+	if bop.is_empty():
+		return
+	var ca: Dictionary = bop.get("ca", {})
+	var ka: Dictionary = bop.get("ka", {})
+	var dr: Dictionary = bop.get("dr", {})
+	var df: Dictionary = bop.get("df", {})
+	var settlement: Dictionary = bop.get("settlement_n", {})
+	var nations: Array = ca.keys()
+	nations.sort()
+	var sample := mini(5, nations.size())
+	for index in sample:
+		var tag := String(nations[index])
+		print("[r3e] %s CA=%.2f KA=%.2f dR=%.2f X=%.2f S=%.2f" % [
+			tag, float(ca.get(tag, 0.0)), float(ka.get(tag, 0.0)),
+			float(dr.get(tag, 0.0)), float(df.get(tag, 0.0)),
+			float(settlement.get(tag, 0.0))])
+	print(("[r3e] identidade: residual=%.9f max=%.9f violacoes=%d "
+		+ "dx_dia=%.2f fechado=%s moeda=%s")
+		% [float(bop.get("identity_residual", 0.0)),
+		float(bop.get("max_abs_residual", 0.0)),
+		int(bop.get("violations", 0)),
+		float(bop.get("dx_day", 0.0)),
+		"1" if not bool(bop.get("unclosed", false)) else "0",
+		String(bop.get("reserves_unit", ""))])
+	# Gate 4 por nacao: CA_n + KA_n + dR_n + dF_n = 0 (settlement_n no KA) e
+	# Sigma_n settlement_n = 0. Tolerancia float por nacao documentada no
+	# `bop.cpp` (`1e-3 + 1e-12 * bruto_n`).
+	var settlement_sum := 0.0
+	for tag: String in settlement:
+		settlement_sum += float(settlement[tag])
+	print("[r3e] nacao: max=%.9f pior=%s violacoes=%d settlement_soma=%.9f" % [
+		float(bop.get("max_abs_nation_residual", 0.0)),
+		String(bop.get("nation_residual_worst", "")),
+		int(bop.get("nation_violations", 0)), settlement_sum])
+	var fx_private: Dictionary = bop.get("fx_private", {})
+	if not fx_private.is_empty():
+		var rows: Array = []
+		for code: String in fx_private:
+			rows.append("%s=%.2f" % [code, float(fx_private[code])])
+		rows.sort()
+		print("[r3e] fx_private: " + ", ".join(rows))
+
+
+## R3d: os 5 maiores `nacao|setor` sem comprador (o JSON tem o mapa completo).
+func _top_unserved(unserved: Dictionary) -> Array:
+	var rows: Array = []
+	for key: String in unserved:
+		rows.append({"key": key, "qty": float(unserved[key])})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if not is_equal_approx(float(a["qty"]), float(b["qty"])):
+			return float(a["qty"]) > float(b["qty"])
+		return String(a["key"]) < String(b["key"]))
+	var out: Array = []
+	for index in mini(5, rows.size()):
+		out.append("%s=%.2f" % [String(rows[index]["key"]),
+			float(rows[index]["qty"])])
+	return out
+
+
+## R3c (§2.9): resumo imprimivel das metricas de OBSERVACAO do matching e do
+## preco mundial. Nao decide nada; o JSON tem o detalhe por produto.
+func _print_world_price_metrics(metrics: Dictionary) -> void:
+	if metrics.is_empty() or not bool(metrics.get("enabled", false)):
+		return
+	print(("[r3c] matching 30d: switch_rate=%.4f (%d/%d pares), "
+		+ "flip_flop_pairs=%d (volta em <=%dd), unserved_share=%.4f")
+		% [float(metrics.get("switch_rate", 0.0)),
+		int(metrics.get("switched_pairs", 0)),
+		int(metrics.get("switch_pairs", 0)),
+		int(metrics.get("flip_flop_pairs", 0)),
+		int(metrics.get("flip_flop_days", 5)),
+		float(metrics.get("unserved_share", 0.0))])
+	print(("[r3c] coverage>=0,50: %d/%d produtos medidos (sem comercio=%d); "
+		+ "yoy max=%.4f (%s)")
+		% [int(metrics.get("coverage_ok", 0)),
+		int(metrics.get("coverage_total", 0)),
+		int(metrics.get("coverage_no_trade", 0)),
+		float(metrics.get("max_yoy_oscillation", 0.0)),
+		String(metrics.get("max_yoy_product", ""))])
+	print(("[r3c] publicacao: min_txns=%d min_volume_share=%.4f (provisorio) "
+		+ "bonus_permanencia=%.3f")
+		% [int(metrics.get("min_txns", 3)),
+		float(metrics.get("min_volume_share", 0.0)),
+		float(metrics.get("supplier_bonus", 0.0))])
+	var fails := PackedStringArray()
+	var products: Dictionary = metrics.get("products", {})
+	for product_id: String in products:
+		var item: Dictionary = products[product_id]
+		var measured := float(item.get("volume_t", 0.0)) \
+			+ float(item.get("unserved_t", 0.0))
+		if measured <= 0.0 or bool(item.get("coverage_ok", false)):
+			continue
+		fails.append("%s=%.3f" % [product_id,
+			float(item.get("coverage", 0.0))])
+	if not fails.is_empty():
+		print("[r3c] coverage <0,50 (%d): %s"
+			% [fails.size(), ", ".join(fails)])
+
+
 func _r1_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 	var light: Dictionary = status.get("light", {})
 	var need: PackedFloat64Array = light.get("p_need", PackedFloat64Array())
@@ -2156,6 +2644,72 @@ func _food_gate(history: Array) -> Dictionary:
 	}
 
 
+## Série diária do portão de comida (só medição; não altera o mundo). Cada
+## linha traz o retrato do DIA (razão de cada nação) e o da JANELA de 30 d que
+## termina no dia — que é exatamente a métrica de `_food_gate`. Serve para
+## separar piora transitória de piora estrutural; antes só existia o número do
+## fecho.
+func _food_series(food_history: Array) -> Dictionary:
+	var rows: Array = []
+	for index in food_history.size():
+		var ratio: Dictionary = food_history[index]
+		var ratios_sorted: Array = []
+		var worst: Array = []
+		var total := 0.0
+		for tag: Variant in ratio:
+			var value := float(ratio[tag])
+			ratios_sorted.append(value)
+			worst.append({"nation": String(tag), "ratio": value})
+			total += value
+		ratios_sorted.sort()
+		worst.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["ratio"]) < float(b["ratio"]))
+		var below: Array = []
+		for row: Dictionary in worst:
+			if float(row["ratio"]) < GATE:
+				below.append(String(row["nation"]))
+		# Janela móvel de WINDOW dias (a métrica do portão no dia).
+		var window_start := maxi(0, index - WINDOW + 1)
+		var window_sums: Dictionary = {}
+		var window_days: Dictionary = {}
+		for window_index in range(window_start, index + 1):
+			var window_ratio: Dictionary = food_history[window_index]
+			for tag: Variant in window_ratio:
+				window_sums[tag] = float(window_sums.get(tag, 0.0)) \
+					+ float(window_ratio[tag])
+				window_days[tag] = int(window_days.get(tag, 0)) + 1
+		var window_means: Array = []
+		for tag: Variant in window_sums:
+			window_means.append(float(window_sums[tag])
+				/ float(maxi(1, int(window_days[tag]))))
+		window_means.sort()
+		var below_window := 0
+		for value: Variant in window_means:
+			if float(value) < GATE:
+				below_window += 1
+		rows.append({
+			"day": index + 1,
+			"below_gate": below.size(),
+			"median": _median_sorted(ratios_sorted),
+			"mean": total / float(maxi(1, worst.size())),
+			"worst": worst.slice(0, mini(5, worst.size())),
+			"below": below,
+			# Janela de 30 d terminando no dia: é a métrica de `_food_gate`.
+			"below_gate_window": below_window,
+			"median_window": _median_sorted(window_means),
+		})
+	return {"gate": GATE, "window": WINDOW, "series": rows}
+
+
+func _median_sorted(values: Array) -> float:
+	var count := values.size()
+	if count == 0:
+		return 0.0
+	if count % 2 == 1:
+		return float(values[count / 2])
+	return (float(values[count / 2 - 1]) + float(values[count / 2])) / 2.0
+
+
 ## C2b1 (D-104): política monetária medida no fecho do mundo — taxa básica por
 ## moeda e inflação por país. A inflação de 12 meses só existe com 13 amostras
 ## do CPI (dia 390); antes disso a ANUALIZADA é publicada no lugar e a ausência
@@ -2448,6 +3002,14 @@ func _run() -> void:
 	# R1a (t163): livro de medição por cidade (só com --r1-diag).
 	if sim.has_method("set_r1_diag"):
 		sim.set_r1_diag(_r1_diag)
+	# R3.0: sonda do setor externo (`--r3-diag`). So leitura.
+	if sim.has_method("set_r3_diag"):
+		sim.set_r3_diag(_r3_diag)
+	# R3c: fracao minima de volume do dia (publicacao do preco mundial).
+	if _world_min_volume_share >= 0.0 \
+			and sim.has_method("set_world_price_min_volume_share"):
+		sim.set_world_price_min_volume_share(_world_min_volume_share)
+		print("[c1] R3c min_volume_share=%.4f" % _world_min_volume_share)
 	_cotton_index = _products.find("cotton")
 	if _profile and sim.has_method("set_profiling"):
 		sim.set_profiling(true)
@@ -2462,6 +3024,8 @@ func _run() -> void:
 		var status_d0: Dictionary = sim.get_status()
 		_banks_timeline.append(_banks_snapshot(sim, 0, status_d0))
 	var history: Array = []
+	# R3.0/R3a (diagnóstico): série diária completa do portão de comida.
+	var food_history: Array = []
 	var violation_count := 0
 	var violation_samples: Array = []
 	var stalled := 0
@@ -2477,6 +3041,8 @@ func _run() -> void:
 	var power_timeline: Array = []
 	# R1a: série diária do diagnóstico (só com --r1-diag).
 	var r1_diag: Array = []
+	# R3.0: serie diaria da sonda do setor externo (so com --r3-diag).
+	var r3_diag: Array = []
 	# E2/E3/E5 (D-117) — diagnóstico por entidade e escala econômica.
 	var bankruptcies_detail: Array = []
 	var buildings_prev: Dictionary = {}
@@ -2548,9 +3114,17 @@ func _run() -> void:
 		history.append(ratio)
 		if history.size() > WINDOW:
 			history.pop_front()
+		# Série diária completa (o `history` acima é a janela de 30 d do
+		# portão); usada só pela sonda `--r3-diag`.
+		if _r3_diag:
+			food_history.append(ratio.duplicate())
 		if _r1_diag:
 			r1_diag.append(_r1_diag_row(sim, status, day_now))
 			_r1_collect_nations(sim, day_now)
+		if _r3_diag:
+			r3_diag.append(_r3_diag_row(sim, status, day_now))
+		if _r3_savings_diag and _r3_savings_days.has(day_now):
+			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
 			_goods_diag_sample(day_now, status)
 		if _fuel_diag and day_now == 1:
@@ -2658,6 +3232,11 @@ func _run() -> void:
 		_print_oil_report(oil_final)
 	if _r1_diag:
 		_r1c_finish(sim)
+	# R3.0: fecha a sonda do setor externo (totais do run; so leitura).
+	var r3_final: Dictionary = {}
+	if _r3_diag:
+		r3_final = _r3_diag_totals(sim)
+		_print_r3_diag(r3_final)
 	var food := _food_gate(history)
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
@@ -2751,6 +3330,20 @@ func _run() -> void:
 			if _power_on else {},
 		"wall_s": (Time.get_ticks_msec() - wall_start) / 1000.0,
 	}
+	# R3.0 (diagnostico): serie diaria e totais da sonda externa. Sem a flag o
+	# JSON continua exatamente o de antes.
+	if _r3_diag:
+		out["r3_diag"] = r3_diag
+		out["r3_diag_final"] = r3_final
+		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
+		out["food_series"] = _food_series(food_history)
+	# R3b (diagnóstico): retratos por cidade de `pop.savings` × soma dos
+	# quintis, só com `--r3-savings-diag=1`. Sem a flag o JSON não muda.
+	if _r3_savings_diag:
+		out["r3_savings_diag"] = {
+			"days": _r3_savings_days,
+			"rows": _r3_savings_rows,
+		}
 	# G2 (perf): custo por fase do nucleo (us/dia); so instrumentacao.
 	if _profile:
 		out["profile"] = _profile_block(sim)
@@ -2876,7 +3469,7 @@ func _run() -> void:
 				float(stock_line.get("dividends_paid", 0.0))]
 			+ " investimento=%.0f"
 			% float(stock_line.get("investment_capex_total", 0.0)))
-	print("[c1] OK: 365 d medidos")
+	print("[c1] OK: %d d medidos" % _days)
 	if _credit or bool(credit["enabled"]):
 		print("[c1] crédito (C3): ligado=%s empréstimos=%d dívida=%.3f "
 			% [str(credit["enabled"]), int(credit["loans_count"]),

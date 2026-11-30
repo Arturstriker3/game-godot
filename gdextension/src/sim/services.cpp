@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -14,6 +15,14 @@
 
 namespace ogs {
 void SimCore::phase_services() {
+	// R3d: a oferta externa do dia (unidades e preco unitario por cidade/setor)
+	// e scratch de runtime. Zerada aqui, antes do laco paralelo, que so escreve
+	// nas fatias da propria cidade.
+	if (ws_.external_rework.services_grant) {
+		const std::size_t slots = ws_.cities.size() * kMaxServiceSectors;
+		service_offer_units_.assign(slots, 0.0);
+		service_offer_price_.assign(slots, 0.0);
+	}
 	// Prepara os índices por cidade/setor UMA vez (o serial fazia isso dentro
 	// de cada cidade; a re-assign é idempotente e não pode rodar em paralelo).
 	if (ws_.service_by_city.size() != ws_.cities.size()) {
@@ -46,9 +55,28 @@ void SimCore::phase_services() {
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
-			ws_.foreign_cash -= foreign_scratch[
+			const double exported = foreign_scratch[
 				city_index * kMaxServiceSectors
 				+ static_cast<std::size_t>(sector)];
+			// R3.0 (sonda): exportacao de servicos ao fantasma, por nacao e
+			// setor (id do catalogo; indice fora do catalogo usa "s<N>").
+			if (ws_.r3.enabled && exported != 0.0) {
+				std::string sector_id = "s" + std::to_string(sector);
+				if (sector >= 0
+						&& static_cast<std::size_t>(sector)
+							< ws_.service_sectors.size()) {
+					sector_id = ws_.service_sectors[
+						static_cast<std::size_t>(sector)].id;
+				}
+				ws_.r3.note_service_export(ws_.cities[city_index].nation,
+					sector_id, exported);
+			}
+			ws_.foreign_cash -= exported;
+			// R3e: servico exportado ao fantasma = credito de servicos no CA,
+			// financiado por X. Com `services_grant` a exportacao passa a ter
+			// comprador real e este valor e' 0.
+			bop::note_x(ws_, ws_.cities[city_index].nation,
+				"services_export_phantom", -exported, exported, 0.0);
 		}
 	}
 
@@ -451,6 +479,11 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		++active_by_sector[business.sector];
 	}
 	const double external_factor = std::clamp(city.external_income_index, 0.2, 3.0);
+	// R3d: com comprador real o fantasma NAO paga. A fatia exportavel continua
+	// reservada da oferta domestica (market.exports acima), mas a receita so e
+	// creditada quando `trade_services_external()` casa a carga com o caixa de
+	// um comprador de outra nacao (ou some: `unserved_services`).
+	const bool real_buyer = ws_.external_rework.services_grant;
 	for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 		const ServiceSector& definition =
 			ws_.service_sectors[static_cast<std::size_t>(sector)];
@@ -466,6 +499,14 @@ void SimCore::services_day(City& city, double* foreign_slots,
 			* city.service_markets[sector].price * export_factor;
 		sector_exports[sector] = units;
 		sector_export_revenue[sector] = revenue;
+		if (real_buyer) {
+			service_offer_units_[city_index * kMaxServiceSectors
+				+ static_cast<std::size_t>(sector)] = units;
+			service_offer_price_[city_index * kMaxServiceSectors
+				+ static_cast<std::size_t>(sector)] =
+				revenue / units;  // preco x competitividade x (1 - tarifa)
+			continue;
+		}
 		city.service_export_revenue += revenue;
 		city.service_receive(revenue);
 		foreign_slots[sector] += revenue;
@@ -487,7 +528,10 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		market.jobs = 0.0;
 		market.businesses = 0.0;
 		market.exports = sector_exports[sector];
-		market.export_revenue = sector_export_revenue[sector];
+		// R3d: com comprador real a receita da exportacao nasce na liquidacao
+		// (`trade_services_external`); ate la ela nao existe.
+		market.export_revenue = real_buyer ? 0.0
+			: sector_export_revenue[sector];
 		market.coverage = 0.0;
 		double money = 0.0;
 		if (weight_total > 0.0) {
@@ -521,7 +565,8 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		// efetivamente entregue. O pool não gasto fica em service_cash.
 		const double realized = domestic_demand > 1e-12
 			? money * domestic_served / domestic_demand : 0.0;
-		market.revenue = realized + export_served * market.price * export_factor;
+		market.revenue = realized + (real_buyer ? 0.0
+			: export_served * market.price * export_factor);
 		if (market.demand > 0.0) {
 			market.unmet = std::max(0.0, market.demand - served);
 		}
@@ -817,6 +862,194 @@ void SimCore::services_open_close(City& city, double savings_surplus) {
 	for (const int index : ws_.service_by_city[city_index]) {
 		if (!ws_.service_businesses[static_cast<std::size_t>(index)].bankrupt) {
 			++city.service_business_count;
+		}
+	}
+}
+
+// ------------------------------------------------------------------
+// R3d - servicos exportados com comprador REAL (§2.10 do plano).
+// ------------------------------------------------------------------
+// O fantasma deixa de comprar servicos: a fatia exportavel de cada setor
+// (`export_share x oferta x indice`, reservada em `services_day`) so vira
+// receita se um comprador de OUTRA nacao pagar com caixa real
+// (`service_external_room` = sub-saldo de servicos + claim sacavel, R1a/R2b1).
+//
+// Regra declarada (o plano fixa preco e caixa, mas nao o DRIVER do pedido):
+// o pedido do comprador e a demanda de servico INSATISFEITA do setor na cidade
+// (`ServiceMarket::unmet`, calculada no `services_day`), que e a mesma leitura
+// de deficit usada pela camada de bens (§2.2, item 2). Preco = preco do mercado
+// do vendedor x competitividade x (1 - tarifa), a MESMA expressao do caminho
+// antigo (`services.cpp`, passo 4). Quantidade = min(oferta, pedido, caixa).
+// O servico e intangivel: nao ha frete nem carga na frota (a capacidade de
+// frota do servico de transporte fica para o R8, como a divida do teto 1024).
+//
+// Liquidacao: `service_external_pay` no comprador (sub-saldo + saque de claim do
+// §4.6) -> `service_receive` no vendedor. Nenhuma moeda e criada; sem comprador
+// com caixa, a oferta entra em `unserved_services[nacao][setor]`.
+void SimCore::phase_services_external() {
+	trade_services_external();
+}
+
+void SimCore::trade_services_external() {
+	if (!ws_.external_rework.services_grant) {
+		return;  // OFF: no-op bit-identico ao R3c (o fantasma segue pagando)
+	}
+	if (ws_.cities.empty() || !ws_.services_loaded
+			|| ws_.service_sectors.empty()) {
+		return;
+	}
+	const std::size_t city_count = ws_.cities.size();
+	const std::size_t slots = city_count * kMaxServiceSectors;
+	if (service_offer_units_.size() != slots
+			|| service_offer_price_.size() != slots) {
+		return;  // `phase_services` nao rodou neste dia
+	}
+	OGS_SIM_ZONE(kPhaseServicesExternal);
+
+	struct SvcOffer {
+		int city;
+		double units;      // ofertado no dia (encolhe conforme casa)
+		double price;      // XGS por unidade (com competitividade e tarifa)
+	};
+	struct SvcBuyer {
+		int city;
+		double need;       // demanda insatisfeita do setor (unidades)
+	};
+
+	for (int sector = 0;
+			sector < static_cast<int>(ws_.service_sectors.size())
+			&& sector < kMaxServiceSectors; ++sector) {
+		const ServiceSector& definition =
+			ws_.service_sectors[static_cast<std::size_t>(sector)];
+		if (!definition.exportable) {
+			continue;
+		}
+		std::vector<SvcOffer> offers;
+		std::vector<SvcBuyer> buyers;
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const std::size_t offset = ci * kMaxServiceSectors
+				+ static_cast<std::size_t>(sector);
+			const double units = service_offer_units_[offset];
+			const double price = service_offer_price_[offset];
+			if (units > 1e-9 && price > 0.0) {
+				offers.push_back({static_cast<int>(ci), units, price});
+			}
+			const double need = ws_.cities[ci].service_markets[sector].unmet;
+			if (need > 1e-9) {
+				buyers.push_back({static_cast<int>(ci), need});
+			}
+		}
+		if (offers.empty() || buyers.empty()) {
+			// Sem comprador: toda a oferta e `unserved_services` e nada foi
+			// entregue - `exports` publica o ENTREGUE (zero), como no caminho
+			// com comprador.
+			for (std::size_t ci = 0; ci < city_count; ++ci) {
+				ws_.cities[ci].service_markets[sector].exports = 0.0;
+			}
+			if (ws_.r3.enabled) {
+				for (const SvcOffer& offer : offers) {
+					ws_.r3.note_service_unserved(
+						ws_.cities[static_cast<std::size_t>(offer.city)].nation,
+						definition.id, offer.units);
+				}
+			}
+			continue;
+		}
+		// Escada do dia: preco unitario; empate por nacao e indice de cidade
+		// (ordem estavel, deterministica - nunca por hash).
+		std::stable_sort(offers.begin(), offers.end(),
+			[](const SvcOffer& left, const SvcOffer& right) {
+				if (left.price != right.price) {
+					return left.price < right.price;
+				}
+				return left.city < right.city;
+			});
+		std::vector<double> delivered_by_city(city_count, 0.0);
+		for (const SvcBuyer& buyer_row : buyers) {
+			City& buyer = ws_.cities[static_cast<std::size_t>(buyer_row.city)];
+			ServiceMarket& buyer_market = buyer.service_markets[sector];
+			double remaining = std::min(buyer_row.need, buyer_market.unmet);
+			for (SvcOffer& offer : offers) {
+				if (remaining <= 1e-9) {
+					break;
+				}
+				if (offer.units <= 1e-9) {
+					continue;
+				}
+				City& seller = ws_.cities[static_cast<std::size_t>(offer.city)];
+				if (seller.nation == buyer.nation) {
+					continue;  // domestico: camada nacional, nao e exportacao
+				}
+				const double room = buyer.service_external_room(false);
+				if (room <= 1e-9) {
+					break;  // sem caixa real: o resto fica na oferta
+				}
+				double amount = std::min(remaining, offer.units);
+				if (amount * offer.price > room) {
+					amount = room / offer.price;
+				}
+				if (amount <= 1e-9) {
+					continue;
+				}
+				const double value = amount * offer.price;
+				const double paid = buyer.service_external_pay(value,
+					City::kR1ImportsAbroad);
+				if (paid <= 1e-9) {
+					continue;
+				}
+				const double delivered = paid / offer.price;
+				seller.service_receive(paid);
+				seller.service_export_revenue += paid;
+				ServiceMarket& seller_market = seller.service_markets[sector];
+				seller_market.export_revenue += paid;
+				seller_market.revenue += paid;
+				// Mesmo rateio do passo 6 de `services_day` (capacidade/oferta do
+				// dia): a receita realizada chega aos negocios do setor.
+				const double supply = seller_market.supply;
+				for (const int business_index :
+						ws_.service_by_city[static_cast<std::size_t>(offer.city)]) {
+					ServiceBusiness& business = ws_.service_businesses[
+						static_cast<std::size_t>(business_index)];
+					if (business.bankrupt || business.sector != sector
+							|| supply <= 1e-12) {
+						continue;
+					}
+					const double share = business.capacity / supply;
+					business.revenue += paid * share;
+					business.profit += paid * share;
+					business.capital_left += paid * share;
+				}
+				buyer_market.unmet = std::max(0.0, buyer_market.unmet - delivered);
+				offer.units = std::max(0.0, offer.units - delivered);
+				delivered_by_city[static_cast<std::size_t>(offer.city)] += delivered;
+				remaining = std::max(0.0, remaining - delivered);
+				// R3e: servico real e' par de CA (exportacao do vendedor,
+				// importacao do comprador); o dinheiro ja' e' entre caixas
+				// reais e nao toca `foreign_cash`.
+				bop::note_ca(ws_, seller.nation, paid);
+				bop::note_ca(ws_, buyer.nation, -paid);
+				if (ws_.r3.enabled) {
+					ws_.r3.note_service_real(seller.nation, definition.id,
+						paid, delivered);
+					ws_.r3.note("services_import_paid", buyer.nation, paid);
+				}
+			}
+		}
+		// Publicacao: `exports` passa a ser o ENTREGUE no dia (a oferta nao
+		// vendida nao inventou receita) e o resto vai para `unserved_services`.
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			ws_.cities[ci].service_markets[sector].exports =
+				delivered_by_city[ci];
+		}
+		if (ws_.r3.enabled) {
+			for (const SvcOffer& offer : offers) {
+				if (offer.units <= 1e-9) {
+					continue;
+				}
+				ws_.r3.note_service_unserved(
+					ws_.cities[static_cast<std::size_t>(offer.city)].nation,
+					definition.id, offer.units);
+			}
 		}
 	}
 }

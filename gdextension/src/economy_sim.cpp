@@ -221,6 +221,19 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_r1_diag);
 	ClassDB::bind_method(D_METHOD("get_r1_diag_status"),
 	                     &EconomySim::get_r1_diag_status);
+	// R3.0: sonda do setor externo (`--r3-diag`). So leitura.
+	ClassDB::bind_method(D_METHOD("set_r3_diag", "enabled"),
+	                     &EconomySim::set_r3_diag);
+	ClassDB::bind_method(D_METHOD("get_r3_diag_status"),
+	                     &EconomySim::get_r3_diag_status);
+	// R3c: parametro de publicacao do preco e metricas §2.9 (so leitura).
+	ClassDB::bind_method(D_METHOD("set_world_price_min_volume_share", "share"),
+	                     &EconomySim::set_world_price_min_volume_share);
+	ClassDB::bind_method(D_METHOD("get_world_price_metrics"),
+	                     &EconomySim::get_world_price_metrics);
+	// R3b (teste/laboratorio): semeia o estoque legado de `transport_cash`.
+	ClassDB::bind_method(D_METHOD("seed_transport_cash", "value"),
+	                     &EconomySim::seed_transport_cash);
 	ClassDB::bind_method(D_METHOD("get_city_status", "city_id"),
 	                     &EconomySim::get_city_status);
 	// A4: consultas sob demanda (status leve + colunas + fichas + ranking).
@@ -1699,6 +1712,7 @@ Dictionary EconomySim::get_profile() const {
 		"fiscal_city_gov", "fiscal_equalize", "fiscal_groups",
 		"trade_food_prep", "trade_food_calc", "trade_food_settle",
 		"trade_goods_cand", "trade_goods_offers", "trade_goods_settle",
+		"trade_national", "services_external",
 		"housing", "land_month", "fleet_day", "services_decisions", "ai", "ai_view",
 		"region", "migration", "social", "property", "agriculture", "storage",
 		"stock", "bank_crisis", "crisis", "power", "power_settle",
@@ -2355,6 +2369,273 @@ Dictionary EconomySim::get_r1_diag_status() {
 	}
 	banks_block["nations"] = bank_nations;
 	out["banks"] = banks_block;
+	return out;
+}
+
+
+void EconomySim::set_r3_diag(bool enabled) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sim_core_.set_r3_diag(enabled);
+}
+
+void EconomySim::set_world_price_min_volume_share(double share) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sim_core_.set_world_price_min_volume_share(share);
+}
+
+Dictionary EconomySim::get_world_price_metrics() {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	const bool active = ws_.external_rework.world_trade && ws_.r3.enabled;
+	out["enabled"] = active;
+	out["day"] = ws_.day;
+	out["min_txns"] = WorldPrice::kMinTxns;
+	out["min_volume_share"] = ws_.world_price.min_volume_share;
+	out["supplier_bonus"] = WorldPrice::kSupplierBonus;
+	if (!active) {
+		return out;
+	}
+	// §2.9 matching: churn do fornecedor na janela de 30 d.
+	const WorldPrice::SupplierMetrics supplier =
+		ws_.world_price.compute_supplier_metrics(ws_.day);
+	out["switch_rate"] = supplier.switch_rate();
+	out["switch_pairs"] = supplier.pairs;
+	out["switched_pairs"] = supplier.switched_pairs;
+	out["flip_flop_pairs"] = supplier.flip_flop_pairs;
+	out["flip_flop_days"] = WorldPrice::kFlipFlopDays;
+	// §2.9 preco: cobertura por produto (criterio >= 0,5), volume nao
+	// atendido e oscilacao yoy do MA30. Sem dado nao vira "atende".
+	Dictionary products;
+	int coverage_ok = 0;
+	int coverage_total = 0;
+	int coverage_no_trade = 0;
+	double unserved_total = 0.0;
+	double volume_total = 0.0;
+	double max_yoy = 0.0;
+	String max_yoy_product;
+	for (int product = 0; product < ws_.products; ++product) {
+		const WorldPrice::Row row = ws_.world_price.row(product, ws_.day);
+		const double measured = row.volume + row.unserved;
+		const bool traded = measured > 0.0;
+		const bool ok = traded && row.coverage >= 0.5;
+		if (!traded) {
+			++coverage_no_trade;
+		} else {
+			++coverage_total;
+			if (ok) {
+				++coverage_ok;
+			}
+		}
+		unserved_total += row.unserved;
+		volume_total += row.volume;
+		const double yoy = ws_.world_price.yoy_oscillation(product, ws_.day);
+		if (yoy > max_yoy) {
+			max_yoy = yoy;
+			max_yoy_product =
+				String(ws_.product_names[static_cast<std::size_t>(product)]
+					.c_str());
+		}
+		Dictionary item;
+		item["no_data"] = !row.has_data;
+		item["volume_t"] = row.volume;
+		item["unserved_t"] = row.unserved;
+		item["coverage"] = row.coverage;
+		item["coverage_ok"] = ok;
+		item["coverage_criterion"] = 0.5;
+		item["carried_days_30d"] = row.carried_days;
+		item["yoy_oscillation"] = yoy;
+		const std::size_t index = static_cast<std::size_t>(product);
+		const bool has_start = index < ws_.world_price.yoy_start_day.size()
+			&& ws_.world_price.yoy_start_day[index] >= 0;
+		item["yoy_start_day"] = has_start
+			? ws_.world_price.yoy_start_day[index] : -1;
+		item["yoy_start_ma30"] = has_start
+			? ws_.world_price.yoy_start_ma30[index] : 0.0;
+		products[String(ws_.product_names[index].c_str())] = item;
+	}
+	out["products"] = products;
+	out["coverage_ok"] = coverage_ok;
+	out["coverage_total"] = coverage_total;
+	out["coverage_no_trade"] = coverage_no_trade;
+	out["unserved_share"] = (volume_total + unserved_total) > 0.0
+		? unserved_total / (volume_total + unserved_total) : 0.0;
+	out["max_yoy_oscillation"] = max_yoy;
+	out["max_yoy_product"] = max_yoy_product;
+	return out;
+}
+
+double EconomySim::seed_transport_cash(double value) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	// R3b: hook de medicao (simula o save migrado). Nao e regra de jogo.
+	if (!(value > 0.0)) {
+		return 0.0;
+	}
+	ws_.transport_cash += value;
+	return value;
+}
+
+
+Dictionary EconomySim::get_r3_diag_status() {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	auto to_dict = [](const std::map<std::string, double>& values) {
+		Dictionary out;
+		for (const auto& row : values) {
+			out[String(row.first.c_str())] = row.second;
+		}
+		return out;
+	};
+	Dictionary out;
+	out["day"] = ws_.day;
+	out["enabled"] = ws_.r3.enabled;
+	// Fluxos do dia (zerados no `phase_reset`) e totais desde a ativacao.
+	out["flows"] = to_dict(ws_.r3.day_flow);
+	out["totals"] = to_dict(ws_.r3.total_flow);
+	out["by_nation"] = to_dict(ws_.r3.total_by_nation);
+	// Comercio internacional e exportacao ao fantasma, por nacao/produto.
+	out["exports"] = to_dict(ws_.r3.export_value);
+	out["export_qty"] = to_dict(ws_.r3.export_qty);
+	out["imports"] = to_dict(ws_.r3.import_value);
+	out["import_qty"] = to_dict(ws_.r3.import_qty);
+	out["phantom_exports"] = to_dict(ws_.r3.phantom_value);
+	out["phantom_qty"] = to_dict(ws_.r3.phantom_qty);
+	out["services_exports"] = to_dict(ws_.r3.service_value);
+	// R3d: servicos exportados com comprador REAL (valor e quantidade por
+	// "nacao|setor") e o resto ofertado sem comprador (`unserved_services`).
+	out["services_real"] = to_dict(ws_.r3.service_real_value);
+	out["services_real_qty"] = to_dict(ws_.r3.service_real_qty);
+	out["unserved_services"] = to_dict(ws_.r3.service_unserved);
+	// R3d (§2.7): tetos da renda externa de subsistencia (ultimo dia) e
+	// contadores do run. Tudo so leitura.
+	{
+		Dictionary grant;
+		grant["nominal"] = ws_.r3.grant_nominal;
+		grant["paid"] = ws_.r3.grant_paid;
+		grant["treasury"] = ws_.r3.grant_treasury;
+		grant["uncovered"] = ws_.r3.grant_uncovered;
+		grant["share_of_money"] = ws_.r3.grant_share_of_money;
+		grant["position_over_money"] = ws_.r3.position_over_money;
+		grant["position_cap_multiple"] =
+			ws_.external_rework.position_cap_multiple;
+		grant["share_cap"] = ws_.external_rework.grant_share_cap;
+		grant["cap_days"] = ws_.r3.grant_cap_days;
+		grant["bound_by_floor"] = ws_.r3.grant_bound_by_floor;
+		grant["sunset"] = ws_.external_rework.grant_sunset;
+		out["grant"] = grant;
+	}
+	// R3a: camada nacional (comercio domestico liquidado antes da exportacao).
+	// Chave "nacao|produto"; `national_balance` = excedente - deficit do topo do
+	// dia. Informativo: nao entra no save.
+	out["national_value"] = to_dict(ws_.r3.national_value);
+	out["national_qty"] = to_dict(ws_.r3.national_qty);
+	out["national_balance"] = to_dict(ws_.r3.national_balance);
+	// R3b: frete pago ao setor privado da ORIGEM, por cidade e por rota, e a
+	// rampa do estoque legado de `transport_cash` (parcelas por cidade). O
+	// estoque restante ja vai em `transport_cash` abaixo.
+	out["freight_owner_city"] = to_dict(ws_.r3.freight_owner_city);
+	out["freight_route"] = to_dict(ws_.r3.freight_route);
+	out["transport_return_city"] = to_dict(ws_.r3.transport_return_city);
+	out["transport_cash_return_daily_frac"] =
+		ws_.transport_cash_return_daily_frac;
+	// Componentes para o BoP: a posicao do fantasma e o vaso `transport_cash`
+	// (que morre no R3b), alem da emissao registrada do dia.
+	out["transport_cash"] = ws_.transport_cash;
+	out["foreign_cash"] = ws_.foreign_cash;
+	out["money_total"] = sim_core_.money_total();
+	out["emission_today"] = ws_.emission_today;
+	out["bank_money_today"] = ws_.bank_money_today;
+	// R3c: preco mundial emergente por produto (MA30 dos CIF executados).
+	// Publicado SO com `world_trade`: a flag OFF mantem o status bit-identico.
+	if (ws_.external_rework.world_trade) {
+		Dictionary world_price;
+		for (int product = 0; product < ws_.products; ++product) {
+			const WorldPrice::Row row =
+				ws_.world_price.row(product, ws_.day);
+			Dictionary item;
+			item["no_data"] = !row.has_data;
+			item["ma30"] = row.ma30;
+			item["unit"] = row.unit;
+			item["volume_t"] = row.volume;
+			item["coverage"] = row.coverage;
+			item["p10"] = row.p10;
+			item["p90"] = row.p90;
+			item["carried_days_30d"] = row.carried_days;
+			item["age_days"] = row.age_days;
+			item["txns"] = row.txns;
+			world_price[String(
+				ws_.product_names[static_cast<std::size_t>(product)].c_str())]
+				= item;
+		}
+		out["world_price"] = world_price;
+		Dictionary config;
+		config["min_txns"] = WorldPrice::kMinTxns;
+		config["min_volume_share"] = ws_.world_price.min_volume_share;
+		config["supplier_bonus"] = WorldPrice::kSupplierBonus;
+		out["world_price_config"] = config;
+	}
+	// R3e: balanco de pagamentos por nacao/moeda (so com `bop`). Publica as
+	// contas do run e do dia, `fx_private` (fora de M), os componentes de
+	// reserva e o residual do invariante `Sigma(CA+KA+dR)+dX=0`.
+	if (ws_.external_rework.bop) {
+		Dictionary block;
+		block["enabled"] = true;
+		// Unidade de liquidacao (XGS) e a linha por nacao `settlement_n`
+		// (perna financeira do comercio real; zero-sum por construcao).
+		block["settlement_unit"] = "XGS";
+		block["reserves_unit"] = "currency";
+		block["settlement_n"] = to_dict(ws_.bop.settlement);
+		block["settlement_n_day"] = to_dict(ws_.bop.settlement_day);
+		block["ca_trade_exports"] = to_dict(ws_.bop.ca_trade_exports);
+		block["ca_trade_imports"] = to_dict(ws_.bop.ca_trade_imports);
+		block["ca_trade_exports_day"] = to_dict(ws_.bop.ca_trade_exports_day);
+		block["ca_trade_imports_day"] = to_dict(ws_.bop.ca_trade_imports_day);
+		block["ema_source"] = "ca_trade_currency";
+		block["ca"] = to_dict(ws_.bop.ca);
+		block["ka"] = to_dict(ws_.bop.ka);
+		block["dr"] = to_dict(ws_.bop.dr);
+		block["df"] = to_dict(ws_.bop.df);
+		block["ca_day"] = to_dict(ws_.bop.ca_day);
+		block["ka_day"] = to_dict(ws_.bop.ka_day);
+		block["dr_day"] = to_dict(ws_.bop.dr_day);
+		block["df_day"] = to_dict(ws_.bop.df_day);
+		block["ca_currency"] = to_dict(ws_.bop.ca_currency);
+		block["ka_currency"] = to_dict(ws_.bop.ka_currency);
+		block["dr_currency"] = to_dict(ws_.bop.dr_currency);
+		block["df_currency"] = to_dict(ws_.bop.df_currency);
+		block["fx_private"] = to_dict(ws_.bop.fx_private);
+		block["fx_private_shortfall"] = to_dict(ws_.bop.fx_private_shortfall);
+		block["fx_private_shortfall_day"] =
+			to_dict(ws_.bop.fx_private_shortfall_day);
+		block["flow_day"] = to_dict(ws_.bop.flow_day);
+		block["foreign_start"] = ws_.bop.foreign_start;
+		block["dx_day"] = ws_.bop.dx_day;
+		block["identity_residual"] = ws_.bop.identity_residual;
+		block["mirror_residual"] = ws_.bop.mirror_residual;
+		block["max_abs_residual"] = ws_.bop.max_abs_residual;
+		block["nation_residual_day"] = ws_.bop.nation_residual_day;
+		block["nation_residual_worst"] = String(
+			ws_.bop.nation_residual_worst.c_str());
+		block["max_abs_nation_residual"] = ws_.bop.max_abs_nation_residual;
+		block["nation_violations"] = ws_.bop.nation_violations;
+		block["violations"] = ws_.bop.violations;
+		block["unclosed"] = ws_.bop.unclosed;
+		block["closed_day"] = ws_.bop.closed_day;
+		block["reserves_financing_day"] = ws_.bop.reserves_financing_day;
+		block["gold_swap_day"] = ws_.bop.gold_swap_day;
+		out["bop"] = block;
+	}
+	Dictionary external;
+	external["probe"] = ws_.external_rework.probe;
+	external["probe_effective"] = ws_.r3.enabled;
+	external["national_layer"] = ws_.external_rework.national_layer;
+	external["freight_owner"] = ws_.external_rework.freight_owner;
+	external["world_trade"] = ws_.external_rework.world_trade;
+	external["services_grant"] = ws_.external_rework.services_grant;
+	external["grant_share_cap"] = ws_.external_rework.grant_share_cap;
+	external["position_cap_multiple"] =
+		ws_.external_rework.position_cap_multiple;
+	external["grant_sunset"] = ws_.external_rework.grant_sunset;
+	external["bop"] = ws_.external_rework.bop;
+	out["external"] = external;
 	return out;
 }
 

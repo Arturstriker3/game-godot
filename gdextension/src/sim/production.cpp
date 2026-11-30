@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "efficiency.h"
 #include "profiling.h"
 #include "sim_constants.h"
@@ -506,6 +507,12 @@ void SimCore::phase_raw() {
 				if (product_is_input[static_cast<std::size_t>(product)] != 0) {
 					continue;  // insumo de cadeia ativa: fica no mercado interno
 				}
+				// R3c: com `world_trade` o fantasma deixa de comprar bens. A
+				// exportacao passa a existir so contra demanda real de outro
+				// pais (`trade_world`); o residuo fica em estoque.
+				if (ws_.external_rework.world_trade) {
+					continue;
+				}
 				const double ceiling = city.external_demand[product];
 				if (ceiling <= 0.0) {
 					continue;  // sem demanda externa declarada (sem depósito/aptidão)
@@ -542,8 +549,26 @@ void SimCore::phase_raw() {
 	// loop serial original).
 	for (std::size_t city_index = 0; city_index < n_cities; ++city_index) {
 		for (int product = 0; product < ws_.products; ++product) {
+			// R3.0 (sonda): exportacao de bens ao fantasma (sem comprador
+			// real). Valor e quantidade do mesmo slot do scratch.
+			if (ws_.r3.enabled) {
+				const std::size_t slot = city_index * n_products
+					+ static_cast<std::size_t>(product);
+				ws_.r3.note_export_phantom(ws_.cities[city_index].nation,
+					ws_.product_names[static_cast<std::size_t>(product)],
+					foreign_scratch[slot], consumed_today_scratch[slot]);
+			}
 			ws_.foreign_cash -= foreign_scratch[city_index * n_products
 				+ static_cast<std::size_t>(product)];
+			// R3e: a exportacao ao fantasma e' credito de bens no CA,
+			// financiada por X (dF = -valor). Com `world_trade` o bloco acima
+			// nao roda e o valor e' 0.
+			bop::note_x(ws_, ws_.cities[city_index].nation,
+				"goods_export_phantom",
+				-foreign_scratch[city_index * n_products
+					+ static_cast<std::size_t>(product)],
+				foreign_scratch[city_index * n_products
+					+ static_cast<std::size_t>(product)], 0.0);
 			ws_.consumed_total[product] += consumed_total_scratch[city_index * n_products
 				+ static_cast<std::size_t>(product)];
 			ws_.consumed_today[product] += consumed_today_scratch[city_index * n_products

@@ -17,6 +17,7 @@
 #include "balance.h"
 #include "bank.h"
 #include "bank_crisis.h"
+#include "bop.h"
 #include "efficiency.h"
 #include "sim_core.h"
 
@@ -1226,7 +1227,11 @@ bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 	}
 	// O caixa do exterior pode ficar negativo por design (é o espelho do
 	// comércio): a compra de liquidação entra inteira, sem truncar o lote.
+	// R3.0 (sonda): liquidacao de crise - o fantasma compra o lote inteiro.
+	ws.r3.note("crisis_liquidation", city->nation, value);
 	ws.foreign_cash -= value;
+	// R3e: o fantasma compra o lote (exportacao de bens CA +value; dF = -value).
+	bop::note_x(ws, city->nation, "crisis_liquidation", -value, value, 0.0);
 	market.stock = std::max(0.0, market.stock - tons);
 	credit_owner(ws, *city, *building, value);
 	building->last_liquidation_day = ws.day;

@@ -10,6 +10,7 @@
 #include "power.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -427,8 +428,637 @@ struct BankSeed {
 	std::map<std::string, BankSeedRow> nations;
 };
 
+// R3 (rework.external): flags do setor externo. O R3.0 entrega so `probe`
+// (sonda de leitura); as demais sub-flags ficam reservadas para R3a-R3e e nao
+// tem efeito no nucleo enquanto nao forem implementadas.
+struct ExternalRework {
+	bool probe = false;
+	bool national_layer = false;
+	// R3b: frete ao dono da frota. Ligada, TODO frete (domestico e
+	// internacional, camada nacional incluida) e creditado ao setor privado da
+	// regiao de ORIGEM do embarque; `transport_cash` deixa de receber. A chave
+	// do rework.json e `freight_owner` (aceita o alias `freight`).
+	bool freight_owner = false;
+	bool world_trade = false;
+	// R3d (§2.10/§2.7): servicos exportados com comprador REAL (outra nacao,
+	// caixa `service_external_room`) e renda externa de subsistencia com os
+	// DOIS tetos em serie. Desligada, o fantasma continua comprando servicos e
+	// pagando a renda sem teto - mundo bit-identico ao R3c.
+	bool services_grant = false;
+	bool bop = false;
+	// R3d (§2.7, decisao do dono de 28/11/2026): tetos em serie da renda de
+	// subsistencia, so com `services_grant`.
+	//  1) fluxo: grant_nominal <= `grant_share_cap` x `M_exX` (0,25%/dia);
+	//  2) estoque: `P_RoW = -X <= position_cap_multiple` x `M_exX` (1,0x).
+	// Sao defaults DECLARADOS (balanceamento, nao dado observado). O corte e
+	// progressivo: primeiro os 3 quintis superiores; o piso dos 2 inferiores
+	// nunca e cortado - quando o teto prende, o excedente do piso e pago pelo
+	// Tesouro como transferencia domestica (nao cresce a posicao externa).
+	double grant_share_cap = 0.0025;
+	double position_cap_multiple = 1.0;
+	// R3d (§2.7): interruptor da fase politica (default false). Ligado, a renda
+	// de subsistencia nao e paga; o mundo do R3 ja vive sem ela.
+	bool grant_sunset = false;
+	// R3b: fracao diaria com que o estoque LEGADO de `transport_cash` volta ao
+	// setor privado (rampa). Default declarado: 0,5%/dia (~84% devolvido em um
+	// ano, ~38% em 90 d), pequeno o bastante para nao ser choque; e um numero
+	// de BALANCE, nao dado observado. 0 = nao devolve (so o fluxo novo muda).
+	double transport_cash_return_daily_frac = 0.005;
+};
+
+// R3c - preco mundial emergente. Por produto, guarda os ultimos 30 dias
+// fechados (janela de CALENDARIO) com o valor/volume CIF das transacoes
+// internacionais executadas. Dia com menos de `kMinTxns` transacoes ou sem
+// volume e `carried` (peso 0 no MA30); nunca se interpola. O indice e
+// informativo no R3c: nao reescreve o preco local, apenas alimenta a sonda e
+// as fases seguintes. Runtime puro: nao entra no save; com a flag OFF o mundo
+// fica bit-identico ao anterior.
+struct WorldPrice {
+	static constexpr int kWindowDays = 30;
+	static constexpr int kMinTxns = 3;
+	// Bonus de permanencia declarado (tie-break de ORDENACAO, nao preco):
+	// o fornecedor de ontem tem 1% de vantagem na escada do matching.
+	static constexpr double kSupplierBonus = 0.01;
+	// R3c (plano 2.3): volume minimo do dia como fracao do volume do bem na
+	// janela de 30 d. O plano NAO declara um valor (so o nome do parametro);
+	// 1% e o default PROVISORIO declarado no R3.md, a calibrar pelo dono.
+	// Abaixo disso o dia e `carried` (peso 0); 0 desliga o criterio.
+	static constexpr double kMinVolumeShare = 0.01;
+	// §2.9: par que volta ao fornecedor anterior em ate 5 d e `flip_flop`.
+	static constexpr int kFlipFlopDays = 5;
+
+	struct Day {
+		int day = -1;
+		bool has_data = false;
+		double value = 0.0;
+		double volume = 0.0;
+		double unit = 0.0;
+		double p10 = 0.0;
+		double p90 = 0.0;
+		double unserved = 0.0;
+		int txns = 0;
+	};
+
+	struct Row {
+		bool has_data = false;
+		double ma30 = 0.0;
+		double unit = 0.0;
+		double volume = 0.0;
+		double coverage = 0.0;
+		double p10 = 0.0;
+		double p90 = 0.0;
+		double unserved = 0.0;
+		int carried_days = 0;
+		int age_days = -1;
+		int txns = 0;
+	};
+
+	// §2.9 (observacao): historico de fornecedor por par (comprador|produto).
+	// Uma entrada por DIA (a ultima execucao do dia manda, como o
+	// `last_supplier` usado pelo bonus). So e escrito com a sonda ligada; nao
+	// entra no save e nenhuma decisao le estes mapas.
+	struct SupplierEntry {
+		int day = -1;
+		std::string seller;
+	};
+	struct SupplierChange {
+		int day = -1;
+		std::string from;
+	};
+	struct SupplierMetrics {
+		int pairs = 0;
+		int switched_pairs = 0;
+		int flip_flop_pairs = 0;
+		double switch_rate() const {
+			return pairs > 0
+				? static_cast<double>(switched_pairs) / static_cast<double>(pairs)
+				: 0.0;
+		}
+	};
+
+	int products = 0;
+	// Parametro de publicacao (nao de trajetoria): fracao minima do volume do
+	// bem na janela para o dia valer como preco. Ver kMinVolumeShare.
+	double min_volume_share = kMinVolumeShare;
+	std::vector<std::vector<Day>> ring;
+	std::vector<double> day_value;
+	std::vector<double> day_volume;
+	std::vector<double> day_unserved;
+	std::vector<int> day_txns;
+	std::vector<std::vector<double>> day_units;
+	// Ultimo fornecedor por (nacao compradora|produto) -> nacao vendedora.
+	std::map<std::string, std::string> last_supplier;
+	// §2.9: historico observado do fornecedor (janela de 30 d), a ultima
+	// troca de cada par e os pares com flip-flop (dia em que foi marcado).
+	std::map<std::string, std::vector<SupplierEntry>> supplier_history;
+	std::map<std::string, SupplierChange> supplier_change;
+	std::map<std::string, int> flip_flop_day;
+	// §2.9: MA30 da primeira janela completa (30 d) por produto, base do yoy.
+	std::vector<double> yoy_start_ma30;
+	std::vector<int> yoy_start_day;
+
+	void ensure(int count) {
+		if (count <= products) {
+			return;
+		}
+		const std::size_t size = static_cast<std::size_t>(count);
+		ring.resize(size);
+		day_value.resize(size, 0.0);
+		day_volume.resize(size, 0.0);
+		day_unserved.resize(size, 0.0);
+		day_txns.resize(size, 0);
+		day_units.resize(size);
+		yoy_start_ma30.resize(size, 0.0);
+		yoy_start_day.resize(size, -1);
+		products = count;
+	}
+
+	void note(int product, double cif_value, double volume) {
+		if (product < 0 || volume <= 0.0 || cif_value <= 0.0) {
+			return;
+		}
+		ensure(product + 1);
+		if (product >= products) {
+			return;
+		}
+		const std::size_t index = static_cast<std::size_t>(product);
+		day_value[index] += cif_value;
+		day_volume[index] += volume;
+		++day_txns[index];
+		day_units[index].push_back(cif_value / volume);
+	}
+
+	void note_unserved(int product, double volume) {
+		if (product < 0 || volume <= 0.0) {
+			return;
+		}
+		ensure(product + 1);
+		if (product >= products) {
+			return;
+		}
+		day_unserved[static_cast<std::size_t>(product)] += volume;
+	}
+
+	// §2.9 (observacao): registra o fornecedor executado de um par
+	// (comprador|produto) no dia. Uma entrada por dia: a ultima execucao
+	// sobrescreve a do dia (mesma semantica do bonus de permanencia). Detecta
+	// a volta ao fornecedor ANTERIOR em ate kFlipFlopDays. Nao move dinheiro,
+	// nao toca preco e nao decide nada.
+	void note_supplier(const std::string& key, int day,
+			const std::string& seller) {
+		if (key.empty() || seller.empty()) {
+			return;
+		}
+		std::vector<SupplierEntry>& history = supplier_history[key];
+		if (!history.empty() && history.back().day == day) {
+			history.back().seller = seller;
+			return;
+		}
+		if (!history.empty() && history.back().seller != seller) {
+			const auto previous = supplier_change.find(key);
+			if (previous != supplier_change.end() && previous->second.day >= 0
+					&& day - previous->second.day <= kFlipFlopDays
+					&& previous->second.from == seller) {
+				// Guarda o ULTIMO dia marcado: a metrica conta o par se o
+				// flip-flop cai na janela corrente.
+				flip_flop_day[key] = day;
+			}
+			supplier_change[key] = SupplierChange{day, history.back().seller};
+		}
+		history.push_back(SupplierEntry{day, seller});
+		const int cutoff = day - kWindowDays + 1;
+		while (!history.empty() && history.front().day < cutoff) {
+			history.erase(history.begin());
+		}
+	}
+
+	// §2.9 (observacao): `switch_rate_30d` = pares cujo ultimo fornecedor
+	// difere do MODAL da janela de 30 d / pares ativos. Empate do modal vai
+	// para o nome lexicograficamente menor (deterministico). `flip_flop_pairs`
+	// conta os pares marcados dentro da mesma janela.
+	SupplierMetrics compute_supplier_metrics(int current_day) const {
+		SupplierMetrics out;
+		const int cutoff = current_day - kWindowDays + 1;
+		for (const auto& pair : supplier_history) {
+			const std::vector<SupplierEntry>& history = pair.second;
+			if (history.empty() || history.back().day < cutoff) {
+				continue;
+			}
+			std::map<std::string, int> counts;
+			for (const SupplierEntry& entry : history) {
+				if (entry.day >= cutoff) {
+					++counts[entry.seller];
+				}
+			}
+			if (counts.empty()) {
+				continue;
+			}
+			++out.pairs;
+			std::string modal;
+			int best = 0;
+			for (const auto& count : counts) {
+				if (count.second > best) {
+					best = count.second;
+					modal = count.first;
+				}
+			}
+			if (history.back().seller != modal) {
+				++out.switched_pairs;
+			}
+		}
+		for (const auto& entry : flip_flop_day) {
+			if (entry.second >= cutoff) {
+				++out.flip_flop_pairs;
+			}
+		}
+		return out;
+	}
+
+	// §2.9: guarda o MA30 do primeiro dia com JANELA COMPLETA (30 dias de
+	// calendario) como base do ano; antes disso um MA30 de 1 dia distorceria
+	// a oscilacao. So leitura depois do `finalize_day`; nao altera nada.
+	void observe(int current_day) {
+		if (products <= 0) {
+			return;
+		}
+		if (static_cast<int>(yoy_start_day.size()) < products) {
+			yoy_start_day.resize(static_cast<std::size_t>(products), -1);
+			yoy_start_ma30.resize(static_cast<std::size_t>(products), 0.0);
+		}
+		for (int product = 0; product < products; ++product) {
+			const std::size_t index = static_cast<std::size_t>(product);
+			if (yoy_start_day[index] >= 0
+					|| ring[index].size() < static_cast<std::size_t>(kWindowDays)) {
+				continue;
+			}
+			const Row current = row(product, current_day);
+			if (current.has_data && current.ma30 > 0.0) {
+				yoy_start_day[index] = current_day;
+				yoy_start_ma30[index] = current.ma30;
+			}
+		}
+	}
+
+	// §2.9: abs(MA30(atual)/MA30(inicio) - 1); 0 quando ainda nao ha base.
+	double yoy_oscillation(int product, int current_day) const {
+		if (product < 0
+				|| product >= static_cast<int>(yoy_start_day.size())) {
+			return 0.0;
+		}
+		const std::size_t index = static_cast<std::size_t>(product);
+		if (yoy_start_day[index] < 0 || yoy_start_ma30[index] <= 0.0) {
+			return 0.0;
+		}
+		const Row current = row(product, current_day);
+		if (!current.has_data || current.ma30 <= 0.0) {
+			return 0.0;
+		}
+		return std::abs(current.ma30 / yoy_start_ma30[index] - 1.0);
+	}
+
+	static double percentile(const std::vector<double>& sorted, double q) {
+		if (sorted.empty()) {
+			return 0.0;
+		}
+		const double pos = q * static_cast<double>(sorted.size() - 1);
+		std::size_t index = static_cast<std::size_t>(pos + 0.5);
+		if (index >= sorted.size()) {
+			index = sorted.size() - 1;
+		}
+		return sorted[index];
+	}
+
+	void finalize_day(int day) {
+		for (int product = 0; product < products; ++product) {
+			const std::size_t index = static_cast<std::size_t>(product);
+			Day entry;
+			entry.day = day;
+			entry.txns = day_txns[index];
+			entry.volume = day_volume[index];
+			entry.value = day_value[index];
+			entry.unserved = day_unserved[index];
+			// R3c (§2.3): a janela do `min_volume_share` e de ATE 31 dias (os
+			// 30 anteriores do anel + o dia; anel incompleto = janela menor).
+			// Volume irrisorio frente ao bem na janela vira `carried`, mesmo
+			// com transacoes suficientes. `min_volume_share = 0` desliga.
+			double window_volume = entry.volume;
+			for (const Day& prior : ring[index]) {
+				window_volume += prior.volume;
+			}
+			const bool volume_ok = entry.volume
+				>= min_volume_share * window_volume;
+			entry.has_data = entry.txns >= kMinTxns
+				&& entry.volume > 0.0 && entry.value > 0.0 && volume_ok;
+			if (entry.has_data) {
+				entry.unit = entry.value / entry.volume;
+				std::vector<double> units = day_units[index];
+				std::sort(units.begin(), units.end());
+				entry.p10 = percentile(units, 0.10);
+				entry.p90 = percentile(units, 0.90);
+			}
+			ring[index].push_back(entry);
+			if (static_cast<int>(ring[index].size()) > kWindowDays) {
+				ring[index].erase(ring[index].begin());
+			}
+			day_value[index] = 0.0;
+			day_volume[index] = 0.0;
+			day_unserved[index] = 0.0;
+			day_txns[index] = 0;
+			day_units[index].clear();
+		}
+	}
+
+	Row row(int product, int current_day) const {
+		Row out;
+		if (product < 0 || product >= products) {
+			return out;
+		}
+		const std::vector<Day>& days = ring[static_cast<std::size_t>(product)];
+		double value = 0.0;
+		double volume = 0.0;
+		double total_volume = 0.0;
+		double unserved = 0.0;
+		int last_valid_day = -1;
+		const Day* last_valid = nullptr;
+		for (const Day& day : days) {
+			total_volume += day.volume;
+			unserved += day.unserved;
+			if (day.has_data) {
+				value += day.value;
+				volume += day.volume;
+				if (day.day > last_valid_day) {
+					last_valid_day = day.day;
+					last_valid = &day;
+				}
+			} else {
+				++out.carried_days;
+			}
+		}
+		out.volume = total_volume;
+		out.unserved = unserved;
+		out.has_data = volume > 0.0;
+		out.ma30 = out.has_data ? value / volume : 0.0;
+		out.coverage = (total_volume + unserved) > 0.0
+			? total_volume / (total_volume + unserved) : 1.0;
+		if (!days.empty()) {
+			const Day& last = days.back();
+			out.txns = last.txns;
+			// Dia `carried` REPETE o ultimo valor executado da janela: nunca
+			// publica zero nem interpola. Sem nenhum dia valido, fica 0
+			// (`no_data` honesto).
+			if (last_valid != nullptr) {
+				out.unit = last_valid->unit;
+				out.p10 = last_valid->p10;
+				out.p90 = last_valid->p90;
+				out.age_days = current_day - last_valid_day;
+			}
+		}
+		return out;
+	}
+
+	void reset() {
+		products = 0;
+		ring.clear();
+		day_value.clear();
+		day_volume.clear();
+		day_unserved.clear();
+		day_txns.clear();
+		day_units.clear();
+		last_supplier.clear();
+		supplier_history.clear();
+		supplier_change.clear();
+		flip_flop_day.clear();
+		yoy_start_ma30.clear();
+		yoy_start_day.clear();
+	}
+};
+
+// R3.0 - sonda do setor externo. Acumula, por sitio do fantasma e por nacao,
+// os fluxos que hoje so existem como debito/credito em `foreign_cash`.
+// `enabled == false` nao escreve nada: o mundo fica bit-identico ao de antes
+// da sonda. Nada aqui entra no save: e medicao de runtime, zerada no load e
+// publicada por `get_r3_diag_status` (so leitura).
+struct R3Diag {
+	bool enabled = false;
+	// Fluxos do dia (zerados no `phase_reset`) e totais do run.
+	std::map<std::string, double> day_flow;
+	std::map<std::string, double> total_flow;
+	// Total por fluxo e nacao: chave "fluxo|nacao".
+	std::map<std::string, double> total_by_nation;
+	// Comercio internacional de bens liquidado no dia (FOB, valor de origem).
+	// Chave "nacao|produto".
+	std::map<std::string, double> export_value;
+	std::map<std::string, double> export_qty;
+	std::map<std::string, double> import_value;
+	std::map<std::string, double> import_qty;
+	// Exportacao ao fantasma (bens sem comprador real) e servicos.
+	std::map<std::string, double> phantom_value;
+	std::map<std::string, double> phantom_qty;
+	std::map<std::string, double> service_value;
+	// R3d - servicos com comprador REAL: valor/quantidade liquidados por
+	// "nacao|setor" (vendedor) e o resto da oferta que nao achou comprador,
+	// publicado como `unserved_services[nacao][setor]`.
+	std::map<std::string, double> service_real_value;
+	std::map<std::string, double> service_real_qty;
+	std::map<std::string, double> service_unserved;
+	// R3d - tetos da renda externa de subsistencia (§2.7). Valores do ULTIMO
+	// dia: nominal, pago pelo fantasma, pago pelo Tesouro (piso) e o piso sem
+	// cobertura; razoes publicadas (`grant_share_of_money` = nominal/M_exX,
+	// `position_over_money` = P_RoW/M_exX) e contadores do run.
+	double grant_nominal = 0.0;
+	double grant_paid = 0.0;
+	double grant_treasury = 0.0;
+	double grant_uncovered = 0.0;
+	double grant_share_of_money = 0.0;
+	double position_over_money = 0.0;
+	int grant_cap_days = 0;
+	bool grant_bound_by_floor = false;
+	// R3a - camada nacional: comercio domestico liquidado ANTES da camada
+	// externa. Chave "nacao|produto": valor FOB, quantidade (totais do run) e
+	// o saldo (excedente - deficit) do TOPO DO DIA. `national_balance` e
+	// snapshot diario: `reset_day` o zera, entao o status publica o saldo do
+	// ultimo dia, nunca a soma do ano. Informativo (nao entra no save); so
+	// escreve com `enabled == true`.
+	std::map<std::string, double> national_value;
+	std::map<std::string, double> national_qty;
+	std::map<std::string, double> national_balance;
+	// R3b - frete ao dono: valor creditado ao setor privado da origem, por
+	// cidade ("nacao|cidade") e por rota ("nacao_origem>nacao_destino").
+	std::map<std::string, double> freight_owner_city;
+	std::map<std::string, double> freight_route;
+	// R3b - rampa do estoque legado: parcelas devolvidas, por cidade de origem
+	// que recebeu ("nacao|cidade").
+	std::map<std::string, double> transport_return_city;
+
+	static std::string key2(const std::string& a, const std::string& b) {
+		return a + "|" + b;
+	}
+	void reset_day() {
+		day_flow.clear();
+		national_balance.clear();
+	}
+	void reset_all() {
+		day_flow.clear();
+		total_flow.clear();
+		total_by_nation.clear();
+		export_value.clear();
+		export_qty.clear();
+		import_value.clear();
+		import_qty.clear();
+		phantom_value.clear();
+		phantom_qty.clear();
+		service_value.clear();
+		service_real_value.clear();
+		service_real_qty.clear();
+		service_unserved.clear();
+		grant_nominal = 0.0;
+		grant_paid = 0.0;
+		grant_treasury = 0.0;
+		grant_uncovered = 0.0;
+		grant_share_of_money = 0.0;
+		position_over_money = 0.0;
+		grant_cap_days = 0;
+		grant_bound_by_floor = false;
+		national_value.clear();
+		national_qty.clear();
+		national_balance.clear();
+		freight_owner_city.clear();
+		freight_route.clear();
+		transport_return_city.clear();
+	}
+	void note(const std::string& flow, const std::string& nation,
+			double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		day_flow[flow] += value;
+		total_flow[flow] += value;
+		if (!nation.empty()) {
+			total_by_nation[key2(flow, nation)] += value;
+		}
+	}
+	void note_export_real(const std::string& nation,
+			const std::string& product, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		export_value[key] += value;
+		export_qty[key] += qty;
+		note("goods_export_real", nation, value);
+	}
+	void note_import_real(const std::string& nation,
+			const std::string& product, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		import_value[key] += value;
+		import_qty[key] += qty;
+		note("goods_import_real", nation, value);
+	}
+	void note_export_phantom(const std::string& nation,
+			const std::string& product, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		phantom_value[key] += value;
+		phantom_qty[key] += qty;
+		note("goods_export_phantom", nation, value);
+	}
+	void note_service_export(const std::string& nation,
+			const std::string& sector, double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		service_value[key2(nation, sector)] += value;
+		note("services_export_phantom", nation, value);
+	}
+	// R3d: servico exportado e PAGO por um comprador real de outra nacao. O
+	// fluxo `services_export_real` e o valor recebido pelo vendedor; a
+	// quantidade entregue entra em `service_real_qty`.
+	void note_service_real(const std::string& nation,
+			const std::string& sector, double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, sector);
+		service_real_value[key] += value;
+		service_real_qty[key] += qty;
+		note("services_export_real", nation, value);
+	}
+	// R3d (§2.10): `unserved_services[nacao][setor]` - oferta exportavel que
+	// nao achou comprador com caixa. Nada de fantasma pagando.
+	void note_service_unserved(const std::string& nation,
+			const std::string& sector, double qty) {
+		if (!enabled || qty == 0.0) {
+			return;
+		}
+		service_unserved[key2(nation, sector)] += qty;
+		note("services_unserved", nation, qty);
+	}
+	// R3a: comercio liquidado pela camada nacional (domestico). O valor entra
+	// no fluxo `national_trade_value`; o frete (pago ao setor privado da regiao
+	// de origem) entra em `national_freight`.
+	void note_national(const std::string& nation, const std::string& product,
+			double value, double qty) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		const std::string key = key2(nation, product);
+		national_value[key] += value;
+		national_qty[key] += qty;
+		note("national_trade_value", nation, value);
+	}
+	void note_national_freight(const std::string& nation, double value) {
+		note("national_freight", nation, value);
+	}
+	// Saldo do topo do dia (excedente - deficit) por nacao|produto. Snapshot
+	// diario: `reset_day` limpa o mapa e cada dia reescreve a chave (nunca
+	// acumula entre dias).
+	void note_national_balance(const std::string& nation,
+			const std::string& product, double balance) {
+		if (!enabled || balance == 0.0) {
+			return;
+		}
+		national_balance[key2(nation, product)] = balance;
+	}
+	// R3b: frete liquidado no setor privado da regiao de ORIGEM (o dono da
+	// frota e o vendedor/embarcador). `freight_owner` soma no fluxo do dia e
+	// do run; `freight_owner_city`/`freight_route` guardam o rateio por
+	// cidade de origem e por rota (origem -> destino).
+	void note_freight_owner(const std::string& origin_nation,
+			const std::string& origin_city, const std::string& dest_nation,
+			double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		freight_owner_city[key2(origin_nation, origin_city)] += value;
+		freight_route[origin_nation + ">" + dest_nation] += value;
+		note("freight_owner", origin_nation, value);
+	}
+	// R3b: parcela da rampa do `transport_cash` legado creditada a uma cidade
+	// de origem (transferencia do vaso, sem criar dinheiro).
+	void note_transport_return(const std::string& nation,
+			const std::string& city, double value) {
+		if (!enabled || value == 0.0) {
+			return;
+		}
+		transport_return_city[key2(nation, city)] += value;
+		note("transport_cash_return", nation, value);
+	}
+};
+
 struct WorldState {
 	int day = 0;
+	// R3a: embarques ja feitos no dia, compartilhados entre a camada nacional,
+	// o comercio de comida e o de bens quando `national_layer` esta ligada
+	// (teto unico `kMaxShipmentsPerDayShared` = 2 x 512, a capacidade das duas
+	// camadas pre-R3a). Runtime puro: zerado no `phase_reset` e nunca
+	// serializado; com a flag OFF os tres lacos mantem seus contadores locais
+	// como antes.
+	int shipments_today = 0;
 	CadenceState cadence;
 	// D-125: parâmetros de balanceamento da eficiência de produção (defaults
 	// declarados no JSON de produção; o save preserva o que foi aplicado).
@@ -717,6 +1347,19 @@ struct WorldState {
 	int depleted_mines = 0;
 	double transport_cash = 0.0;
 	double foreign_cash = 0.0;
+	// R3 (rework.external): flags do setor externo, a sonda do R3.0 (runtime),
+	// o preco mundial do R3c (serializado no v45 quando `world_trade`) e o
+	// balanco de pagamentos do R3e (serializado no v45 quando `bop`).
+	ExternalRework external_rework;
+	R3Diag r3;
+	WorldPrice world_price;
+	BopState bop;
+	// R3b - frete ao dono: fracao diaria da rampa do `transport_cash` legado
+	// (vem de rework.external.transport_cash_return_daily_frac) e a atividade
+	// de frete acumulada por cidade de ORIGEM (id), base do rateio da rampa.
+	// Runtime puro: nunca serializado e zerado no load.
+	double transport_cash_return_daily_frac = 0.0;
+	std::map<std::string, double> freight_owner_activity;
 	// Setor de construção: recebe o capital investido em expansão.
 	double construction_cash = 0.0;
 	double produced[kMaxProducts] = {};

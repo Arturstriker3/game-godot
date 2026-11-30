@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -809,6 +810,147 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		floor["values"] = entries;
 		data["potential_cache"] = floor;
 	}
+	// R3e (save v45): BoP/fx_private. So entra com a flag `bop` ligada; um save
+	// OFF continua com o mesmo conteudo do v44 (o arquivo v45 muda apenas o
+	// campo `version`; nenhum bloco novo e' gravado).
+	if (ws.external_rework.bop) {
+		Dictionary block = make_object();
+		block["version"] = 1;
+		block["day"] = static_cast<long long>(ws.bop.day);
+		block["closed_day"] = static_cast<long long>(ws.bop.closed_day);
+		const auto put_map = [](Dictionary& target, const char* key,
+				const std::map<std::string, double>& values) {
+			Dictionary out = make_object();
+			for (const auto& row : values) {
+				out[sim_str(row.first.c_str())] = row.second;
+			}
+			target[key] = out;
+		};
+		put_map(block, "ca", ws.bop.ca);
+		put_map(block, "ka", ws.bop.ka);
+		put_map(block, "dr", ws.bop.dr);
+		put_map(block, "df", ws.bop.df);
+		put_map(block, "ca_currency", ws.bop.ca_currency);
+		put_map(block, "ka_currency", ws.bop.ka_currency);
+		put_map(block, "dr_currency", ws.bop.dr_currency);
+		put_map(block, "df_currency", ws.bop.df_currency);
+		put_map(block, "ca_day", ws.bop.ca_day);
+		put_map(block, "ka_day", ws.bop.ka_day);
+		put_map(block, "dr_day", ws.bop.dr_day);
+		put_map(block, "df_day", ws.bop.df_day);
+		put_map(block, "ca_currency_day", ws.bop.ca_currency_day);
+		put_map(block, "ka_currency_day", ws.bop.ka_currency_day);
+		put_map(block, "dr_currency_day", ws.bop.dr_currency_day);
+		put_map(block, "df_currency_day", ws.bop.df_currency_day);
+		put_map(block, "flow_day", ws.bop.flow_day);
+		put_map(block, "fx_private", ws.bop.fx_private);
+		put_map(block, "settlement", ws.bop.settlement);
+		put_map(block, "settlement_day", ws.bop.settlement_day);
+		put_map(block, "fx_private_shortfall", ws.bop.fx_private_shortfall);
+		put_map(block, "fx_private_shortfall_day",
+			ws.bop.fx_private_shortfall_day);
+		block["foreign_start"] = ws.bop.foreign_start;
+		block["dx_day"] = ws.bop.dx_day;
+		block["identity_residual"] = ws.bop.identity_residual;
+		block["mirror_residual"] = ws.bop.mirror_residual;
+		block["max_abs_residual"] = ws.bop.max_abs_residual;
+		block["nation_residual_day"] = ws.bop.nation_residual_day;
+		block["nation_residual_worst"] =
+			sim_str(ws.bop.nation_residual_worst.c_str());
+		block["max_abs_nation_residual"] = ws.bop.max_abs_nation_residual;
+		block["nation_violations"] =
+			static_cast<long long>(ws.bop.nation_violations);
+		block["violations"] = static_cast<long long>(ws.bop.violations);
+		block["unclosed"] = ws.bop.unclosed;
+		block["reserves_financing_day"] = ws.bop.reserves_financing_day;
+		block["gold_swap_day"] = ws.bop.gold_swap_day;
+		data["bop"] = block;
+	}
+	// R3e (save v45): anel do MA30 do preco mundial (divida do R3c). So entra
+	// com `world_trade`; a flag OFF mantem o save anterior. Inclui o ultimo
+	// fornecedor e a base do yoy para o matching continuar identico no load.
+	if (ws.external_rework.world_trade) {
+		Dictionary block = make_object();
+		block["version"] = 1;
+		block["products"] = static_cast<long long>(ws.world_price.products);
+		block["min_volume_share"] = ws.world_price.min_volume_share;
+		Array products = make_array();
+		for (int product = 0; product < ws.world_price.products; ++product) {
+			const std::size_t index = static_cast<std::size_t>(product);
+			Dictionary entry = make_object();
+			Array ring = make_array();
+			for (const WorldPrice::Day& day : ws.world_price.ring[index]) {
+				Array row = make_array();
+				row.append(static_cast<long long>(day.day));
+				row.append(day.has_data);
+				row.append(day.value);
+				row.append(day.volume);
+				row.append(day.unit);
+				row.append(day.p10);
+				row.append(day.p90);
+				row.append(day.unserved);
+				row.append(static_cast<long long>(day.txns));
+				ring.append(row);
+			}
+			entry["ring"] = ring;
+			entry["day_value"] = ws.world_price.day_value[index];
+			entry["day_volume"] = ws.world_price.day_volume[index];
+			entry["day_unserved"] = ws.world_price.day_unserved[index];
+			entry["day_txns"] = static_cast<long long>(
+				ws.world_price.day_txns[index]);
+			Array units = make_array();
+			for (double value : ws.world_price.day_units[index]) {
+				units.append(value);
+			}
+			entry["day_units"] = units;
+			entry["yoy_start_ma30"] = ws.world_price.yoy_start_ma30[index];
+			entry["yoy_start_day"] = static_cast<long long>(
+				ws.world_price.yoy_start_day[index]);
+			products.append(entry);
+		}
+		block["products_ring"] = products;
+		Array suppliers = make_array();
+		for (const auto& row : ws.world_price.last_supplier) {
+			Array pair = make_array();
+			pair.append(sim_str(row.first.c_str()));
+			pair.append(sim_str(row.second.c_str()));
+			suppliers.append(pair);
+		}
+		block["last_supplier"] = suppliers;
+		Array history = make_array();
+		for (const auto& row : ws.world_price.supplier_history) {
+			Array entries = make_array();
+			for (const WorldPrice::SupplierEntry& item : row.second) {
+				Array pair = make_array();
+				pair.append(static_cast<long long>(item.day));
+				pair.append(sim_str(item.seller.c_str()));
+				entries.append(pair);
+			}
+			Array pair = make_array();
+			pair.append(sim_str(row.first.c_str()));
+			pair.append(entries);
+			history.append(pair);
+		}
+		block["supplier_history"] = history;
+		Array changes = make_array();
+		for (const auto& row : ws.world_price.supplier_change) {
+			Array entry = make_array();
+			entry.append(sim_str(row.first.c_str()));
+			entry.append(static_cast<long long>(row.second.day));
+			entry.append(sim_str(row.second.from.c_str()));
+			changes.append(entry);
+		}
+		block["supplier_change"] = changes;
+		Array flips = make_array();
+		for (const auto& row : ws.world_price.flip_flop_day) {
+			Array pair = make_array();
+			pair.append(sim_str(row.first.c_str()));
+			pair.append(static_cast<long long>(row.second));
+			flips.append(pair);
+		}
+		block["flip_flop_day"] = flips;
+		data["world_price"] = block;
+	}
 	return data;
 }
 
@@ -820,6 +962,206 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	if (version > kSaveVersion) {
 		ws.active = false;
 		return;
+	}
+	// R3.0/R3a: a sonda e os acumuladores nacionais sao estado de RUNTIME
+	// (fora do save). Zerar no load evita que totais da instancia anterior
+	// sobrevivam quando o mesmo `WorldState` recebe um save; `enabled` (vindo
+	// das flags) e preservado por `reset_all`. Nenhuma chave do save muda.
+	ws.r3.reset_all();
+	ws.world_price.reset();
+	// R3b: a base de rateio da rampa do `transport_cash` tambem e runtime puro;
+	// o estoque legado (que E serializado) continua no save e sera devolvido
+	// conforme a atividade de frete medida daqui em diante.
+	ws.freight_owner_activity.clear();
+	// R3e (v45): BoP/fx_private e o anel do preco mundial. Um save v44 nao tem
+	// as chaves: os dois ficam vazios (nada e' semeado para tras). A leitura
+	// respeita a flag corrente: um save ON carregado com a flag OFF continua
+	// inerte (o mundo do OFF nao ganha estado).
+	ws.bop.reset_all();
+	ws.bop.enabled = ws.external_rework.bop;
+	if (version >= 45 && ws.external_rework.bop && data.has("bop")) {
+		const Dictionary block = data.get("bop", Dictionary());
+		const auto read_map = [](const Value& value,
+				std::map<std::string, double>& out) {
+			out.clear();
+			if (value.get_type() != Value::DICTIONARY) {
+				return;
+			}
+			for (const auto& row : value.entries()) {
+				out[row.first] = double(row.second);
+			}
+		};
+		read_map(block.get("ca", Value()), ws.bop.ca);
+		read_map(block.get("ka", Value()), ws.bop.ka);
+		read_map(block.get("dr", Value()), ws.bop.dr);
+		read_map(block.get("df", Value()), ws.bop.df);
+		read_map(block.get("ca_currency", Value()), ws.bop.ca_currency);
+		read_map(block.get("ka_currency", Value()), ws.bop.ka_currency);
+		read_map(block.get("dr_currency", Value()), ws.bop.dr_currency);
+		read_map(block.get("df_currency", Value()), ws.bop.df_currency);
+		read_map(block.get("ca_day", Value()), ws.bop.ca_day);
+		read_map(block.get("ka_day", Value()), ws.bop.ka_day);
+		read_map(block.get("dr_day", Value()), ws.bop.dr_day);
+		read_map(block.get("df_day", Value()), ws.bop.df_day);
+		read_map(block.get("ca_currency_day", Value()),
+			ws.bop.ca_currency_day);
+		read_map(block.get("ka_currency_day", Value()),
+			ws.bop.ka_currency_day);
+		read_map(block.get("dr_currency_day", Value()),
+			ws.bop.dr_currency_day);
+		read_map(block.get("df_currency_day", Value()),
+			ws.bop.df_currency_day);
+		read_map(block.get("flow_day", Value()), ws.bop.flow_day);
+		read_map(block.get("fx_private", Value()), ws.bop.fx_private);
+		read_map(block.get("settlement", Value()), ws.bop.settlement);
+		read_map(block.get("settlement_day", Value()), ws.bop.settlement_day);
+		read_map(block.get("fx_private_shortfall", Value()),
+			ws.bop.fx_private_shortfall);
+		read_map(block.get("fx_private_shortfall_day", Value()),
+			ws.bop.fx_private_shortfall_day);
+		ws.bop.day = int(block.get("day", -1));
+		ws.bop.closed_day = int(block.get("closed_day", -1));
+		ws.bop.foreign_start = double(block.get("foreign_start", 0.0));
+		ws.bop.dx_day = double(block.get("dx_day", 0.0));
+		ws.bop.identity_residual =
+			double(block.get("identity_residual", 0.0));
+		ws.bop.mirror_residual =
+			double(block.get("mirror_residual", 0.0));
+		ws.bop.max_abs_residual =
+			double(block.get("max_abs_residual", 0.0));
+		ws.bop.nation_residual_day =
+			double(block.get("nation_residual_day", 0.0));
+		ws.bop.nation_residual_worst = std::string(
+			String(block.get("nation_residual_worst", String())).utf8().get_data());
+		ws.bop.max_abs_nation_residual =
+			double(block.get("max_abs_nation_residual", 0.0));
+		ws.bop.nation_violations = int(block.get("nation_violations", 0));
+		ws.bop.violations = int(block.get("violations", 0));
+		ws.bop.unclosed = bool(block.get("unclosed", false));
+		ws.bop.reserves_financing_day =
+			double(block.get("reserves_financing_day", 0.0));
+		ws.bop.gold_swap_day = double(block.get("gold_swap_day", 0.0));
+	}
+	if (version >= 45 && ws.external_rework.world_trade
+			&& data.has("world_price")) {
+		const Dictionary block = data.get("world_price", Dictionary());
+		const int count = std::max(0, int(block.get("products", 0)));
+		ws.world_price.ensure(count);
+		ws.world_price.products = count;
+		ws.world_price.min_volume_share = std::clamp(
+			double(block.get("min_volume_share", WorldPrice::kMinVolumeShare)),
+			0.0, 1.0);
+		const Array rows = block.get("products_ring", Array());
+		for (int product = 0; product < count; ++product) {
+			const std::size_t index = static_cast<std::size_t>(product);
+			if (index >= ws.world_price.ring.size()) {
+				break;
+			}
+			ws.world_price.ring[index].clear();
+			if (product >= rows.size()) {
+				continue;
+			}
+			const Dictionary entry = rows[product];
+			const Array ring = entry.get("ring", Array());
+			for (int item = 0; item < ring.size(); ++item) {
+				const Array row = ring[item];
+				if (row.size() < 9) {
+					continue;
+				}
+				WorldPrice::Day day;
+				day.day = int(row[0]);
+				day.has_data = bool(row[1]);
+				day.value = double(row[2]);
+				day.volume = double(row[3]);
+				day.unit = double(row[4]);
+				day.p10 = double(row[5]);
+				day.p90 = double(row[6]);
+				day.unserved = double(row[7]);
+				day.txns = int(row[8]);
+				ws.world_price.ring[index].push_back(day);
+			}
+			while (static_cast<int>(ws.world_price.ring[index].size())
+					> WorldPrice::kWindowDays) {
+				ws.world_price.ring[index].erase(
+					ws.world_price.ring[index].begin());
+			}
+			ws.world_price.day_value[index] =
+				double(entry.get("day_value", 0.0));
+			ws.world_price.day_volume[index] =
+				double(entry.get("day_volume", 0.0));
+			ws.world_price.day_unserved[index] =
+				double(entry.get("day_unserved", 0.0));
+			ws.world_price.day_txns[index] = int(entry.get("day_txns", 0));
+			const Array units = entry.get("day_units", Array());
+			ws.world_price.day_units[index].clear();
+			for (int unit = 0; unit < units.size(); ++unit) {
+				ws.world_price.day_units[index].push_back(double(units[unit]));
+			}
+			if (index < ws.world_price.yoy_start_ma30.size()) {
+				ws.world_price.yoy_start_ma30[index] =
+					double(entry.get("yoy_start_ma30", 0.0));
+			}
+			if (index < ws.world_price.yoy_start_day.size()) {
+				ws.world_price.yoy_start_day[index] =
+					int(entry.get("yoy_start_day", -1));
+			}
+		}
+		ws.world_price.last_supplier.clear();
+		const Array suppliers = block.get("last_supplier", Array());
+		for (int item = 0; item < suppliers.size(); ++item) {
+			const Array pair = suppliers[item];
+			if (pair.size() != 2) {
+				continue;
+			}
+			ws.world_price.last_supplier[
+				std::string(String(pair[0]).utf8().get_data())] =
+				std::string(String(pair[1]).utf8().get_data());
+		}
+		ws.world_price.supplier_history.clear();
+		const Array history = block.get("supplier_history", Array());
+		for (int item = 0; item < history.size(); ++item) {
+			const Array pair = history[item];
+			if (pair.size() != 2) {
+				continue;
+			}
+			const std::string key(String(pair[0]).utf8().get_data());
+			const Array entries = pair[1];
+			std::vector<WorldPrice::SupplierEntry>& out =
+				ws.world_price.supplier_history[key];
+			for (int sub = 0; sub < entries.size(); ++sub) {
+				const Array entry = entries[sub];
+				if (entry.size() != 2) {
+					continue;
+				}
+				WorldPrice::SupplierEntry row;
+				row.day = int(entry[0]);
+				row.seller = std::string(String(entry[1]).utf8().get_data());
+				out.push_back(row);
+			}
+		}
+		ws.world_price.supplier_change.clear();
+		const Array changes = block.get("supplier_change", Array());
+		for (int item = 0; item < changes.size(); ++item) {
+			const Array entry = changes[item];
+			if (entry.size() != 3) {
+				continue;
+			}
+			WorldPrice::SupplierChange row;
+			row.day = int(entry[1]);
+			row.from = std::string(String(entry[2]).utf8().get_data());
+			ws.world_price.supplier_change[
+				std::string(String(entry[0]).utf8().get_data())] = row;
+		}
+		ws.world_price.flip_flop_day.clear();
+		const Array flips = block.get("flip_flop_day", Array());
+		for (int item = 0; item < flips.size(); ++item) {
+			const Array pair = flips[item];
+			if (pair.size() != 2) {
+				continue;
+			}
+			ws.world_price.flip_flop_day[
+				std::string(String(pair[0]).utf8().get_data())] = int(pair[1]);
+		}
 	}
 	// G2: restaura o cache mensal do piso (chave aditiva; save antigo ou
 	// brain desligado não a tem e o cache fica vazio = recalculado no dia).

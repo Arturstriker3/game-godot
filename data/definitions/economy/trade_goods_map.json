@@ -1,0 +1,725 @@
+{
+  "schema": 1,
+  "source": "R3.0 - mapa HS6 -> bem do jogo (dado versionado; ver docs/economy/rework/R3.md)",
+  "nomenclature": {
+    "name": "Sistema Harmonizado (HS) 2022, subposicoes de 6 digitos",
+    "source": "wits_hs22",
+    "note": "O codigo HS6 e factual e citavel; a atribuicao ao bem do jogo e curadoria declarada do projeto (nao e dado observado)."
+  },
+  "mapping_rule": "Cada HS6 recebe no maximo um bem do jogo. `factor` = fracao do fluxo HS6 atribuida ao bem (1.0 em 1:1). HS6 que mistura bens do jogo e `no_data` com `reason`; nunca se adivinha. `status` = mapped | no_data.",
+  "unmapped_policy": "Qualquer HS6 ausente deste arquivo e `no_data`; nao se infere por proximidade nem por nome parecido.",
+  "sources": [
+    "baci_hs22",
+    "comtrade_hs22",
+    "wits_hs22"
+  ],
+  "sources_note": "HS 2022 nomenclature: WITS; bilateral trade and unit values to be seeded/validated by CEPII BACI HS6-2022 and UN Comtrade 2024. Editions, URLs and retrieval dates live in external_sources.json.",
+  "goods_source": "data/definitions/economy/goods.json",
+  "sources_file": "data/definitions/economy/external_sources.json",
+  "entries": [
+    {
+      "hs6": "100111",
+      "good": "wheat",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Trigo duro."
+    },
+    {
+      "hs6": "100119",
+      "good": "wheat",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Trigo comum e meslin (alternativa a 100111)."
+    },
+    {
+      "hs6": "100590",
+      "good": "maize",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Milho, exceto semente."
+    },
+    {
+      "hs6": "100630",
+      "good": "rice",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Arroz semibranqueado ou branqueado."
+    },
+    {
+      "hs6": "070190",
+      "good": "potato",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Batata fresca, exceto semente."
+    },
+    {
+      "hs6": "120190",
+      "good": "soy",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Soja, exceto semente."
+    },
+    {
+      "hs6": "520100",
+      "good": "cotton",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Algodao nao cardado nem penteado."
+    },
+    {
+      "hs6": "440320",
+      "good": "wood",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Madeira em bruto, conifera."
+    },
+    {
+      "hs6": "260111",
+      "good": "iron",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Minerio de ferro nao aglomerado."
+    },
+    {
+      "hs6": "260300",
+      "good": "copper",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Minerio de cobre."
+    },
+    {
+      "hs6": "260600",
+      "good": "bauxite",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Minerio de aluminio (bauxita)."
+    },
+    {
+      "hs6": "260700",
+      "good": "lead",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Minerio de chumbo."
+    },
+    {
+      "hs6": "710812",
+      "good": "gold",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Ouro nao trabalhado (nao monetario)."
+    },
+    {
+      "hs6": "710813",
+      "good": "gold_bar",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Ouro semimanufaturado."
+    },
+    {
+      "hs6": "251010",
+      "good": "phosphate",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Fosfatos de calcio naturais, moagem fina."
+    },
+    {
+      "hs6": "261100",
+      "good": "tungsten",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Minerio de tungstenio."
+    },
+    {
+      "hs6": "250300",
+      "good": "sulfur",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Enxofre de qualquer especie."
+    },
+    {
+      "hs6": "710231",
+      "good": "diamond",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Diamantes nao industriais."
+    },
+    {
+      "hs6": "270119",
+      "good": "coal",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Carvao mineral, exceto antracito."
+    },
+    {
+      "hs6": "270900",
+      "good": "oil",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Petroleo bruto."
+    },
+    {
+      "hs6": "271111",
+      "good": "gas",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Gas natural liquefeito (alternativa a 271121)."
+    },
+    {
+      "hs6": "271121",
+      "good": "gas",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Gas natural em estado gasoso (alternativa a 271111)."
+    },
+    {
+      "hs6": "261210",
+      "good": "uranium",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Minerio de uranio."
+    },
+    {
+      "hs6": "284420",
+      "good": "uranium",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Uranio enriquecido (alternativa a 261210)."
+    },
+    {
+      "hs6": "220710",
+      "good": "ethanol",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Alcool etilico nao desnaturado."
+    },
+    {
+      "hs6": "271012",
+      "good": "gasoline",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Oleos leves / espirito de motor."
+    },
+    {
+      "hs6": "110100",
+      "good": "flour",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Farinha de trigo ou meslin."
+    },
+    {
+      "hs6": "230230",
+      "good": "bran",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Farelo de trigo."
+    },
+    {
+      "hs6": "020130",
+      "good": "meat",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Carne bovina fresca desossada."
+    },
+    {
+      "hs6": "020329",
+      "good": "meat",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Carne suina congelada (alternativa a 020130)."
+    },
+    {
+      "hs6": "020714",
+      "good": "meat",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Cortes de aves (alternativa a 020130)."
+    },
+    {
+      "hs6": "310520",
+      "good": "fertilizer",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Adubos minerais ou quimicos com N, P e K."
+    },
+    {
+      "hs6": "520811",
+      "good": "fabric",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Tecido de algodao, cru."
+    },
+    {
+      "hs6": "610910",
+      "good": "clothes",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Camisetas de algodao."
+    },
+    {
+      "hs6": "620342",
+      "good": "clothes",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Calcas de algodao (alternativa a 610910)."
+    },
+    {
+      "hs6": "640399",
+      "good": "shoes",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Calcados de couro."
+    },
+    {
+      "hs6": "440711",
+      "good": "planks",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Madeira serrada de conifera."
+    },
+    {
+      "hs6": "440140",
+      "good": "sawdust",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Serragem e desperdicios de madeira."
+    },
+    {
+      "hs6": "940360",
+      "good": "furniture",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Moveis de madeira."
+    },
+    {
+      "hs6": "470329",
+      "good": "cellulose",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Pasta quimica de madeira, sulfato, nao conifera."
+    },
+    {
+      "hs6": "480256",
+      "good": "paper",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Papel nao revestido."
+    },
+    {
+      "hs6": "440290",
+      "good": "charcoal",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Carvao vegetal."
+    },
+    {
+      "hs6": "400122",
+      "good": "rubber",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Borracha natural especificada tecnicamente."
+    },
+    {
+      "hs6": "300490",
+      "good": "medicine",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Medicamentos para uso humano."
+    },
+    {
+      "hs6": "294190",
+      "good": "antibiotics",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Antibioticos."
+    },
+    {
+      "hs6": "300241",
+      "good": "vaccines",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Vacinas para uso humano."
+    },
+    {
+      "hs6": "720110",
+      "good": "iron_ingot",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Ferro-gusa nao ligado."
+    },
+    {
+      "hs6": "720610",
+      "good": "steel",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Lingotes de ferro ou aco."
+    },
+    {
+      "hs6": "720839",
+      "good": "steel_sheet",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Produtos laminados planos de aco."
+    },
+    {
+      "hs6": "740200",
+      "good": "copper_ingot",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Cobre nao refinado."
+    },
+    {
+      "hs6": "760110",
+      "good": "aluminum_ingot",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Aluminio nao ligado, em bruto."
+    },
+    {
+      "hs6": "780110",
+      "good": "lead_ingot",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Chumbo refinado."
+    },
+    {
+      "hs6": "810194",
+      "good": "tungsten_ingot",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Tungstenio nao trabalhado."
+    },
+    {
+      "hs6": "280530",
+      "good": "processed_rare_earths",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Metais de terras raras."
+    },
+    {
+      "hs6": "820559",
+      "good": "tools",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Ferramentas manuais."
+    },
+    {
+      "hs6": "840734",
+      "good": "engine",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Motores de explosao (alternativa a 840820)."
+    },
+    {
+      "hs6": "840820",
+      "good": "engine",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Motores diesel (alternativa a 840734)."
+    },
+    {
+      "hs6": "401110",
+      "good": "tires",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Pneus novos para automoveis."
+    },
+    {
+      "hs6": "870190",
+      "good": "tractor",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Tratores."
+    },
+    {
+      "hs6": "870421",
+      "good": "truck",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Caminhoes diesel ate 5 t (alternativa a 870422)."
+    },
+    {
+      "hs6": "870422",
+      "good": "truck",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Caminhoes diesel de 5 a 20 t (alternativa a 870421)."
+    },
+    {
+      "hs6": "870323",
+      "good": "car",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Automoveis de 1.500 a 3.000 cc."
+    },
+    {
+      "hs6": "890190",
+      "good": "cargo_ship",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Navios de carga e outras embarcacoes; o HS6 mistura tipos, usar so como indicador."
+    },
+    {
+      "hs6": "880240",
+      "good": "cargo_plane",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Avioes acima de 15.000 kg; o HS6 nao separa carga de passageiros."
+    },
+    {
+      "hs6": "854231",
+      "good": "chips",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Processadores e controladores."
+    },
+    {
+      "hs6": "853400",
+      "good": "circuit_board",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Circuitos impressos."
+    },
+    {
+      "hs6": "850760",
+      "good": "batteries",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Acumuladores de litio."
+    },
+    {
+      "hs6": "847130",
+      "good": "computer",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Computadores portateis."
+    },
+    {
+      "hs6": "851712",
+      "good": "phone",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Telefones celulares."
+    },
+    {
+      "hs6": "860900",
+      "good": "containers",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Conteineres."
+    },
+    {
+      "hs6": "711319",
+      "good": "jewelry",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Joias de metal precioso."
+    },
+    {
+      "hs6": "930200",
+      "good": "small_arms",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Revólveres e pistolas."
+    },
+    {
+      "hs6": "930630",
+      "good": "ammunition",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Cartuchos."
+    },
+    {
+      "hs6": "930690",
+      "good": "ammunition",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Outras municoes (alternativa a 930630)."
+    },
+    {
+      "hs6": "930110",
+      "good": "artillery",
+      "factor": 1,
+      "status": "mapped",
+      "source": "wits_hs22",
+      "note": "Pecas de artilharia."
+    },
+    {
+      "hs6": "271019",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 mistura diesel, querosene de aviacao e outros destilados medios; nao separa os bens do jogo."
+    },
+    {
+      "hs6": "390110",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de polimeros de etileno mistura plastico e pecas plasticas."
+    },
+    {
+      "hs6": "390120",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de polimeros de etileno mistura plastico e pecas plasticas."
+    },
+    {
+      "hs6": "841810",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de refrigeradores combinados mistura eletrodomesticos."
+    },
+    {
+      "hs6": "845011",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de maquinas de lavar mistura eletrodomesticos."
+    },
+    {
+      "hs6": "850811",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de aspiradores mistura eletrodomesticos."
+    },
+    {
+      "hs6": "880691",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de aeronaves nao tripuladas mistura drone civil, militar e FPV."
+    },
+    {
+      "hs6": "930120",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de lancadores de foguetes mistura at_launcher, aa_launcher e at_rocket."
+    },
+    {
+      "hs6": "930190",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de outras armas militares mistura infantaria e armas leves."
+    },
+    {
+      "hs6": "871000",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "Veiculos blindados de combate nao tem bem equivalente no jogo."
+    },
+    {
+      "hs6": "890120",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "Navios-tanque nao tem bem equivalente; cargo_ship cobre 890190."
+    },
+    {
+      "hs6": "854140",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de semicondutores fotossensiveis mistura chips e sensores."
+    },
+    {
+      "hs6": "902780",
+      "good": null,
+      "factor": 0,
+      "status": "no_data",
+      "source": "wits_hs22",
+      "reason": "HS6 de instrumentos de analise mistura sensores e equipamentos."
+    }
+  ]
+}

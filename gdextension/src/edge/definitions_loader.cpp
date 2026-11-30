@@ -776,6 +776,53 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.banks requer rework.regional_cash: flag banks tratada "
 			"como desligada");
 	}
+	// R3 (rework.external): bloco do setor externo. R3.0 = `probe` (sonda de
+	// leitura, sha-neutra); R3a = `national_layer`; R3b = `freight_owner`
+	// (alias `freight`) + `transport_cash_return_daily_frac`; R3c =
+	// `world_trade` (matching entre paises + preco mundial MA30).
+	// `services_grant` (R3d) e `bop` (R3e) implementadas.
+	//
+	// R3f (fechamento): o DEFAULT DO JOGO e' o `rework.json` (todas as flags
+	// do R3 ligadas, `grant_sunset` fora: alavanca politica). Os fallbacks
+	// deste loader acompanham o JSON para um definitions sem o bloco/chave -
+	// e' o "loader sem json" do teste de fechamento. O `ExternalRework` de
+	// `sim/world_state.h` continua OFF: esse struct e' o caminho LEGADO de um
+	// mundo sem definitions (o CLI, que nao aplica rework params), mesma
+	// convencao do R1/R2.
+	const Dictionary external_block = values.get("external", Dictionary());
+	ExternalRework external;
+	external.probe = bool(external_block.get("probe", true));
+	external.national_layer =
+		bool(external_block.get("national_layer",
+			external_block.get("national", true)));
+	// R3b: `freight_owner` (alias `freight`); o alias continua aceito.
+	external.freight_owner = bool(external_block.get("freight_owner",
+		external_block.get("freight", true)));
+	external.world_trade = bool(external_block.get("world_trade", true));
+	external.services_grant =
+		bool(external_block.get("services_grant", true));
+	external.bop = bool(external_block.get("bop", true));
+	external.transport_cash_return_daily_frac = double(external_block.get(
+		"transport_cash_return_daily_frac", 0.005));
+	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados
+	// 0,25%/dia de `M_exX` e 1,0x `M_exX`) e o interruptor da fase politica.
+	external.grant_share_cap = std::clamp(double(external_block.get(
+		"grant_share_cap", 0.0025)), 0.0, 1.0);
+	external.position_cap_multiple = std::max(0.0, double(external_block.get(
+		"position_cap_multiple", 1.0)));
+	external.grant_sunset = bool(external_block.get("grant_sunset", false));
+	// R3e: o BoP pode ser ligado independentemente das fases anteriores; ele
+	// so' registra as linhas dos fluxos que EXISTEM e publica a identidade.
+	// (O combo R3e do plano liga todas as flags juntas.)
+	// R3d: o encadeamento do plano (R3c-ON = OFF do R3d) exige a camada
+	// mundial ligada; sem ela a flag e tratada como desligada.
+	if (external.services_grant && !external.world_trade) {
+		UtilityFunctions::push_error(
+			"rework.external.services_grant requer world_trade: flag tratada "
+			"como desligada");
+		external.services_grant = false;
+	}
+	sim_core_.set_external_rework(external);
 	status_invalidate();
 }
 
@@ -858,6 +905,23 @@ Dictionary EconomySim::get_rework_params() const {
 		ws_.banks_rework.protected_food_months;
 	banks["liquidity"] = liquidity;
 	out["banks"] = banks;
+	// R3 (rework.external): flags do setor externo. `probe_effective` e o
+	// estado real da sonda (`--r3-diag` pode liga-la fora do JSON).
+	Dictionary external;
+	external["probe"] = ws_.external_rework.probe;
+	external["probe_effective"] = ws_.r3.enabled;
+	external["national_layer"] = ws_.external_rework.national_layer;
+	external["freight_owner"] = ws_.external_rework.freight_owner;
+	external["transport_cash_return_daily_frac"] =
+		ws_.external_rework.transport_cash_return_daily_frac;
+	external["world_trade"] = ws_.external_rework.world_trade;
+	external["services_grant"] = ws_.external_rework.services_grant;
+	external["grant_share_cap"] = ws_.external_rework.grant_share_cap;
+	external["position_cap_multiple"] =
+		ws_.external_rework.position_cap_multiple;
+	external["grant_sunset"] = ws_.external_rework.grant_sunset;
+	external["bop"] = ws_.external_rework.bop;
+	out["external"] = external;
 	return out;
 }
 

@@ -2,6 +2,7 @@
 // Ver docs/economy/C2b2_fx_gold.md.
 #include "exchange.h"
 
+#include "bop.h"
 #include "central_bank.h"
 #include "sim_constants.h"
 #include "storage.h"
@@ -31,6 +32,14 @@ double currency_rate_guard(const Currency& currency) {
 		return currency.base_rate > 0.0 ? currency.base_rate : 1.0;
 	}
 	return currency.rate;
+}
+
+// R3e (§3.2.1/7c): a MESMA conta "local por ancora" da defesa e do
+// `gold_convert`. `target` e' a taxa-alvo do dia (ancora/paridade quando ha
+// ancora cruzada; a paridade no caminho C2b2). Com target = 1 as duas leituras
+// coincidem; com target != 1 nunca se converte um lado pela taxa do outro.
+double local_from_anchor(double anchor_units, double target) {
+	return anchor_units * std::max(target, kEpsilon);
 }
 
 // Passo do flutuante do F5 (idêntico ao `tick_fx` antigo): pressão da balança
@@ -581,15 +590,40 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 	const Parameters params = parameters(ws);
 	std::vector<double> exports(ws.currencies.size(), 0.0);
 	std::vector<double> imports(ws.currencies.size(), 0.0);
-	for (const City& city : ws.cities) {
-		const auto found = ws.nation_currency.find(city.nation);
-		if (found == ws.nation_currency.end()) {
-			continue;
+	// R3e (§2.6): a EMA le a conta corrente COMERCIAL por moeda capturada pelo
+	// BoP (`CA_c` medido: exportacoes FOB menos importacoes do dia), em vez de
+	// varrer as cidades aqui. A captura de `bop::measure_trade` reproduz a soma
+	// legada termo a termo (cidade -> produto, mesma ordem), entao a trajetoria
+	// com `bop` ligado e' bit a bit a mesma do gate pinado. A conversao
+	// `imports_FOB = import_value - freight` e o frete em `services` do plano
+	// §2.6 mudam o balanco medido e ficam como pendencia declarada (§17): com
+	// elas o mundo muda e exigiria baseline novo.
+	if (ws.bop.enabled) {
+		bop::measure_trade(ws);
+		for (std::size_t index = 0; index < ws.currencies.size(); ++index) {
+			const std::string& code = ws.currencies[index].code;
+			const auto trade_exports =
+				ws.bop.ca_trade_exports_day.find(code);
+			if (trade_exports != ws.bop.ca_trade_exports_day.end()) {
+				exports[index] = trade_exports->second;
+			}
+			const auto trade_imports =
+				ws.bop.ca_trade_imports_day.find(code);
+			if (trade_imports != ws.bop.ca_trade_imports_day.end()) {
+				imports[index] = trade_imports->second;
+			}
 		}
-		const std::size_t index = static_cast<std::size_t>(found->second);
-		for (int product = 0; product < ws.products; ++product) {
-			exports[index] += city.export_value[product];
-			imports[index] += city.import_value[product];
+	} else {
+		for (const City& city : ws.cities) {
+			const auto found = ws.nation_currency.find(city.nation);
+			if (found == ws.nation_currency.end()) {
+				continue;
+			}
+			const std::size_t index = static_cast<std::size_t>(found->second);
+			for (int product = 0; product < ws.products; ++product) {
+				exports[index] += city.export_value[product];
+				imports[index] += city.import_value[product];
+			}
 		}
 	}
 	const double alpha = 1.0 / kFxBalanceEmaDays;
@@ -645,6 +679,9 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 				used = local / std::max(target, kEpsilon);
 				state.reserves = std::max(0.0, state.reserves - used);
 				state.intervention_today -= used;
+				// R3e (§3.2.1/7a): reserva vendida ao residente. dR=+used,
+				// KA=-used, fx_private += used; X NAO se move.
+				bop::note_defence(ws, currency, used, true);
 				stats.reserves_sold += used;
 				stats.money_destroyed += local;
 				stats.defended += 1;
@@ -683,6 +720,9 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 				state.reserves += amount;
 				create_local_money(ws, currency, local);
 				state.intervention_today += amount;
+				// R3e (§3.2.1/7b): BC compra reserva. dR=-amount, KA=+amount,
+				// fx_private -= amount; X NAO se move.
+				bop::note_defence(ws, currency, amount, false);
 				stats.reserves_bought += amount;
 				stats.money_created += local;
 				stats.defended += 1;
@@ -936,7 +976,8 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 		return out;
 	}
 	const double value_anchor = qty * price;
-	const double local = value_anchor * parity;
+	const double local = local_from_anchor(value_anchor,
+		target_rate(ws, currency));
 	const std::size_t slot = static_cast<std::size_t>(gold);
 	market.stock -= qty;
 	market.demand += qty;
@@ -947,7 +988,18 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 	state.reserves = std::max(0.0, state.reserves - value_anchor);
 	// O exterior entrega o ouro e recebe moeda local emitida contra a reserva
 	// gasta: o passivo monetário e a posição do exterior andam juntos (C1).
+	// R3.0 (sonda): emissao local contra reserva gasta (gold_convert).
+	ws.r3.note("gold_convert", city.nation, local);
 	ws.foreign_cash += local;
+	// R3e (§3.2.1/7c): a emissao local contra a reserva gasta E' real (ja esta'
+	// em X/M) e passa a entrar em `emission_today`; o BoP publica a
+	// transferencia paga (CA -local) financiada pelo RoW (dF = +local). O swap
+	// reserva-ancora <-> ouro e' memo (`dR` liquido 0).
+	if (ws.external_rework.bop) {
+		ws.emission_today += local;
+	}
+	bop::note_x(ws, city.nation, "gold_transfer", local, -local, 0.0);
+	bop::note_gold_swap(ws, value_anchor);
 	ws.reserve_gold_tonnes[currency_code] = gold_ledger(ws, currency_code)
 		+ qty;
 	Event event;

@@ -2,6 +2,7 @@
 
 #include "balance.h"
 #include "bank.h"
+#include "bop.h"
 #include "central_bank.h"
 #include "deposit.h"
 #include "monetary.h"
@@ -132,6 +133,145 @@ void SimCore::set_r1_diag(bool enabled) {
 	for (City& city : ws_.cities) {
 		city.r1_diag = enabled;
 		city.r1_reset_day();
+	}
+}
+
+void SimCore::set_r3_diag(bool enabled) {
+	// R3.0: instrumentacao de medicao do setor externo. Nao decide nada; com
+	// false nenhuma escrita acontece e o mundo e bit-identico ao de antes.
+	ws_.r3.enabled = enabled;
+	if (!enabled) {
+		ws_.r3.reset_all();
+	}
+}
+
+void SimCore::set_world_price_min_volume_share(double share) {
+	// R3c: parametro de publicacao do preco mundial (nao entra na trajetoria).
+	ws_.world_price.min_volume_share = std::clamp(share, 0.0, 1.0);
+}
+
+void SimCore::set_external_rework(const ExternalRework& flags) {
+	ws_.external_rework = flags;
+	ws_.r3.enabled = flags.probe;
+	if (!flags.probe) {
+		ws_.r3.reset_all();
+	}
+	// R3b: a rampa le a fracao declarada no rework.json. Desligada a flag, a
+	// base de rateio e descartada (nao ha devolucao possivel).
+	ws_.transport_cash_return_daily_frac =
+		std::clamp(flags.transport_cash_return_daily_frac, 0.0, 1.0);
+	if (!flags.freight_owner) {
+		ws_.freight_owner_activity.clear();
+	}
+	// R3c: o preco mundial e estado de RUNTIME. Desligado, o anel e descartado
+	// (nada sobrevive ao save nem a um A/B com a flag OFF).
+	if (!flags.world_trade) {
+		ws_.world_price.reset();
+	} else {
+		ws_.world_price.ensure(ws_.products);
+	}
+	// R3e: o BoP/fx_private e' estado do mundo quando ligado (save v45). Ao
+	// LIGAR a flag pela primeira vez (ou desligar), o estado e' zerado; uma
+	// reaplicacao das mesmas flags (ex.: depois de um load) preserva o que veio
+	// do save.
+	if (!flags.bop || !ws_.bop.enabled) {
+		ws_.bop.reset_all();
+	}
+	ws_.bop.enabled = flags.bop;
+}
+
+void SimCore::settle_freight(City& buyer, City& seller, double freight) {
+	if (freight <= 0.0) {
+		return;
+	}
+	if (!ws_.external_rework.freight_owner) {
+		// Caminho historico, termo a termo: o comprador credita a si mesmo.
+		buyer.service_receive(freight);
+		buyer.freight_revenue += freight;
+		return;
+	}
+	// R3b (fix aprovado 29/11/2026): o frete e a receita do canal R1 de
+	// autorizacao por ORIGEM. O comprador pagou a carga com `trade_firm_pay`
+	// (firm_sub do comprador) e a receita volta ao bolso de FIRMAS da regiao
+	// de origem - analogo ao `trade_firm_pay`, do lado do recebedor. O
+	// `service_sub` nao participa da compra de comida (nem de salarios e
+	// insumos); creditar ali deixava a origem com fome (escada 96 -> 93 ->
+	// 114 do diagnostico do R3b). O `firm_sub` circula em salarios, insumos e
+	// comida.
+	seller.firm_receive(freight);
+	seller.freight_revenue += freight;
+	ws_.freight_owner_activity[seller.id] += freight;
+	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation, freight);
+	// R3e (§2.5): frete cross-border e' exportacao de servico da origem e
+	// importacao do comprador; domestico cancela no par.
+	bop::note_ca(ws_, seller.nation, freight);
+	bop::note_ca(ws_, buyer.nation, -freight);
+}
+
+void SimCore::settle_transport_fee(City& origin, double value) {
+	if (value <= 0.0) {
+		return;
+	}
+	if (!ws_.external_rework.freight_owner) {
+		ws_.transport_cash += value;
+		return;
+	}
+	// R3b: taxa de acesso da propria regiao (comida regional, pulmao de
+	// armazenagem) deixa de entrar no vaso global e vai ao setor de servicos
+	// da cidade de origem. O pagador ja debitou; nada e criado.
+	origin.service_receive(value);
+	ws_.freight_owner_activity[origin.id] += value;
+	ws_.r3.note_freight_owner(origin.nation, origin.id, origin.nation, value);
+}
+
+void SimCore::phase_freight_return() {
+	if (!ws_.external_rework.freight_owner) {
+		return;
+	}
+	const double frac = std::clamp(
+		ws_.transport_cash_return_daily_frac, 0.0, 1.0);
+	if (frac <= 0.0 || ws_.transport_cash <= 0.0) {
+		return;
+	}
+	// Base de rateio: atividade de frete acumulada por cidade de ORIGEM. Sem
+	// nenhuma atividade medida nao ha como ratear (o estoque fica parado; o
+	// estado e honesto, nunca um rateio igualitario inventado).
+	double total = 0.0;
+	for (const City& city : ws_.cities) {
+		const auto found = ws_.freight_owner_activity.find(city.id);
+		if (found != ws_.freight_owner_activity.end() && found->second > 0.0) {
+			total += found->second;
+		}
+	}
+	if (total <= 0.0) {
+		return;
+	}
+	const double budget = std::min(
+		ws_.transport_cash, ws_.transport_cash * frac);
+	double remaining = budget;
+	// Ordem deterministica: o vetor de cidades; o mapa so e consultado.
+	for (City& city : ws_.cities) {
+		if (remaining <= 1e-12) {
+			break;
+		}
+		const auto found = ws_.freight_owner_activity.find(city.id);
+		if (found == ws_.freight_owner_activity.end()) {
+			continue;
+		}
+		const double share = found->second / total;
+		if (share <= 0.0) {
+			continue;
+		}
+		const double paid = std::min(remaining, budget * share);
+		if (paid <= 0.0) {
+			continue;
+		}
+		// Transferencia estrita: o vaso perde exatamente o que a cidade
+		// recebe; `money_total` nao muda.
+		ws_.transport_cash -= paid;
+		city.service_receive(paid);
+		ws_.r3.note_transport_return(city.nation, city.id, paid);
+		remaining -= paid;
 	}
 }
 
@@ -680,6 +820,8 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.transport_cash = ws_.transport_cash;
 	out.foreign_cash = ws_.foreign_cash;
 	out.construction_cash = ws_.construction_cash;
+	// R3e: as linhas do BoP (e `fx_private`) acompanham X/reservas no retrato.
+	out.bop = ws_.bop;
 	for (int index = 0; index < ws_.products; ++index) {
 		out.produced[index] = ws_.produced[index];
 		out.consumed_total[index] = ws_.consumed_total[index];
@@ -839,6 +981,15 @@ void SimCore::prologue() {
 
 void SimCore::phase_reset() {
 	// 2. Zera os fluxos do dia.
+	if (ws_.r3.enabled) {
+		ws_.r3.reset_day();
+	}
+	// R3e: zera o BoP do dia e guarda `foreign_cash` como ponto de partida.
+	bop::reset_day(ws_);
+	// R3a: contador unico de embarques do dia (nacional + comida + bens), com
+	// teto `kMaxShipmentsPerDayShared`. So consumido com `national_layer` ON;
+	// runtime puro, nunca vai ao save.
+	ws_.shipments_today = 0;
 	for (int index = 0; index < ws_.products; ++index) {
 		ws_.produced_today[index] = 0.0;
 		ws_.consumed_today[index] = 0.0;
@@ -1471,6 +1622,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.transport_cash = in.transport_cash;
 	ws_.foreign_cash = in.foreign_cash;
 	ws_.construction_cash = in.construction_cash;
+	ws_.bop = in.bop;
 	for (int index = 0; index < ws_.products; ++index) {
 		ws_.produced[index] = in.produced[index];
 		ws_.consumed_total[index] = in.consumed_total[index];

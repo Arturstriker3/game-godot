@@ -331,7 +331,10 @@ void SimCore::phase_region() {
 			region.food_consumed += quantity * factor;
 			city.revenue_by_product[product] += firm_share;
 			city.firm_receive(firm_share);
-			ws_.transport_cash += freight;
+			// R3b: com `freight_owner` o custo de acesso vai ao setor privado
+			// da origem (o proprio mercado da cidade); OFF, o vaso historico
+			// `transport_cash`.
+			settle_transport_fee(city, freight);
 			ws_.consumed_total[product] += quantity;
 			ws_.consumed_today[product] += quantity;
 			remaining_need -= quantity * factor;

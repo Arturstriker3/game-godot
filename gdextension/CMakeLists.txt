@@ -44,6 +44,7 @@ add_library(opengs_sim STATIC
     src/sim/profiling.cpp
     src/sim/sim_core.cpp
     src/sim/sim_day.cpp
+    src/sim/bop.cpp
     src/sim/exchange.cpp
     src/sim/freight.cpp
     src/sim/logistics.cpp
@@ -215,6 +216,13 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_regional_cash.cpp
         tests/test_national_treasury.cpp
         tests/test_firms_own_cash.cpp
+        tests/test_external_probe.cpp
+    tests/test_national_layer.cpp
+        tests/test_freight_owner.cpp
+        tests/test_world_trade.cpp
+        tests/test_services_grant.cpp
+        tests/test_bop.cpp
+        tests/test_save_v45.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

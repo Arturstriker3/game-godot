@@ -91,6 +91,30 @@ public:
 	void phase_labor();
 	// 4. Produção: cada construção declara insumo e produto.
 	void phase_production();
+	// 4c-bis. R3a: camada nacional (no-op sem `rework.external.national_layer`).
+	// O excedente de uma cidade atende primeiro a demanda insatisfeita de outra
+	// cidade da mesma nação, antes da exportação ao fantasma.
+	void phase_national();
+	// 4c-ter. R3c: camada mundial de matching entre paises (bens nao
+	// alimentares). Sem `rework.external.world_trade` e no-op bit-identico.
+	void phase_world();
+	// 2b-R3b. Frete ao dono da frota: devolve em parcelas determinísticas o
+	// estoque LEGADO de `transport_cash` ao setor privado das regiões de
+	// origem (pro rata à atividade de frete medida). No-op sem a flag
+	// `rework.external.freight_owner`/`freight`; conserva o dinheiro (o valor
+	// sai do vaso e entra no caixa privado, nunca é criado).
+	void phase_freight_return();
+	// R3b - frete ao dono da frota. `settle_freight` credita o frete de um
+	// embarque: OFF mantém o caminho histórico (o comprador credita a si
+	// mesmo); ON credita o canal R1 da ORIGEM (bolso de firmas, `firm_sub`, o
+	// mesmo que pagou a carga; `service_sub` não compra comida) e registra a
+	// atividade da cidade de origem para a rampa.
+	// `settle_transport_fee` faz o mesmo para a taxa de acesso cobrada dentro
+	// da própria região (comida regional e pulmão de armazenagem), que antes
+	// ia ao vaso global `transport_cash`. Nos dois casos o pagador já debitou:
+	// nada é criado.
+	void settle_freight(City& buyer, City& seller, double freight);
+	void settle_transport_fee(City& origin, double value);
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): exportação.
 	void phase_raw();
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
@@ -102,6 +126,10 @@ public:
 	// F8. Serviços: demanda das classes, B2B, governo, exportação, produção dos
 	// negócios, preço, entrada e saída — uma cidade por vez.
 	void phase_services();
+	// 5c3 (R3d). Serviços exportados liquidados com comprador REAL de outra
+	// nação (caixa `service_external_room`, R1a/R2b1) depois da
+	// `phase_services`. Sem `services_grant` é no-op bit-idêntico ao R3c.
+	void phase_services_external();
 	// 6. Comércio de alimento (cesta de calorias) e dos demais bens.
 	void phase_trade();
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
@@ -194,6 +222,16 @@ public:
 	// R1a (t163): liga o livro de medicao por cidade (`--r1-diag`). Com false
 	// nada e escrito e o mundo e bit-identico ao de antes da sonda.
 	void set_r1_diag(bool enabled);
+	// R3.0: liga a sonda do setor externo (`--r3-diag`). Com false nenhuma
+	// escrita acontece e o mundo e bit-identico ao de antes da sonda.
+	void set_r3_diag(bool enabled);
+	// R3c (§2.3): fracao minima do volume do bem na janela para o dia valer
+	// como preco. Parametro de PUBLICACAO (0 desliga); default provisorio
+	// WorldPrice::kMinVolumeShare, a calibrar pelo dono.
+	void set_world_price_min_volume_share(double share);
+	// R3 (rework.external): flags do bloco. No R3.0 so `probe` tem efeito; as
+	// demais ficam reservadas (nenhuma regra as le ainda).
+	void set_external_rework(const ExternalRework& flags);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -407,6 +445,12 @@ public:
 	// soma dos estratos acompanha `pop.savings` por construção.
 	void charge_households(Pop& pop, double amount) const;
 	void credit_households(Pop& pop, double amount) const;
+	// R3b: quanto `charge_households` consegue cobrar de fato — a MESMA base
+	// que ele debita (soma dos quintis quando pronta; `pop.savings` quando
+	// não). Usado pelo liquidador da comida com `freight_owner`: o frete agora
+	// sai do bolso do comprador, então estimar pelo escalar e cobrar pelos
+	// quintis criava dinheiro quando os dois divergiam.
+	double household_payable(const Pop& pop) const;
 
 	// ------------------------------------------------------------------
 	// B3 — REGIÃO (estados inteiros), bloco simplificado do interior.
@@ -830,6 +874,36 @@ private:
 	void trade_food();
 	// 6b. Comércio dos demais bens (insumos industriais), pela mesma malha.
 	void trade_goods();
+	// 4c-bis (R3a): camada nacional. Oferta excedente de uma cidade atende
+	// primeiro a demanda insatisfeita de outras cidades da MESMA nação, antes
+	// da exportação ao fantasma. Liquidada pelos canais R1/R2; o frete interno
+	// vai ao setor privado da região de origem (`firm_sub`). Sem a flag
+	// `rework.external.national_layer` é no-op (mundo bit-idêntico).
+	void trade_national();
+	// 4c-ter (R3c): matching deterministico entre nacoes. Oferta exportavel de
+	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
+	// com bonus de permanencia declarado. So roda com `world_trade`.
+	void trade_world();
+	// 5c3 (R3d): liquidacao dos servicos exportados com comprador real.
+	// Deterministico: ofertas por (cidade, setor) ordenadas por preco unitario
+	// (empate por nacao e indice de cidade), compradores por indice de cidade;
+	// comprador e vendedor nunca da mesma nacao (domestico = camada nacional).
+	// O comprador paga pelo sub-saldo de servicos com saque de claim
+	// (`service_external_pay`) e o vendedor recebe em `service_receive` - o
+	// caminho R1a/R2b1, sem moeda criada. So roda com `services_grant`.
+	void trade_services_external();
+	// R3d: oferta externa de servicos do dia, por cidade x setor (scratch de
+	// runtime, fora do save). `units`/`price` (XGS por unidade, ja com
+	// competitividade e tarifa) sao gravados em `services_day` e consumidos por
+	// `trade_services_external`.
+	std::vector<double> service_offer_units_;
+	std::vector<double> service_offer_price_;
+	// R3d (§2.7): tetos da renda de subsistencia do dia, por cidade - o
+	// orcamento (alocado em ordem de cidade), o realizado e o piso que ficou
+	// pendente do Tesouro. Preenchidos no inicio/fim de `phase_income`.
+	std::vector<double> grant_budget_city_;
+	std::vector<double> grant_paid_city_;
+	std::vector<double> grant_floor_pending_city_;
 };
 
 } // namespace ogs

@@ -2342,6 +2342,23 @@ struct Region {
 			}
 			return value;
 		}
+		// R3a: debita o bolso privado INTEIRO da cidade (servicos e depois
+		// firmas), cada sub-saldo com saque de claim do §4.6. Usado pelo custo
+		// operacional da frota quando `national_layer` esta ligada: a receita
+		// do frete vai ao setor privado da origem e o custo sai do mesmo lado
+		// privado, sem subsidio do orcamento publico. A invariante
+		// `firm_sub + service_sub == private_cash` e preservada pelos dois
+		// primitivos; o retorno e o valor efetivamente debitado.
+		double private_pay(double value, int flow = kR1Other) {
+			if (value <= 0.0) {
+				return 0.0;
+			}
+			double paid = service_pay(value, flow);
+			if (paid < value - 1e-9) {
+				paid += firm_pay(value - paid, flow);
+			}
+			return paid;
+		}
 		// Pagamento EXTERNO (fora do setor privado) de um setor. Desligada a
 		// flag e o mesmo `firm_pay`/`service_pay` de antes; ligada, debita o
 		// sub-saldo e consome o sub-teto diario (experimento) pelo efetivo.
@@ -2596,6 +2613,11 @@ struct Region {
 		// dentro do laço de bens. Só medição — nenhum efeito no jogo.
 		kPhaseTradeFoodPrep, kPhaseTradeFoodCalc, kPhaseTradeFoodSettle,
 		kPhaseTradeGoodsCand, kPhaseTradeGoodsOffers, kPhaseTradeGoodsSettle,
+		// R3a: zona propria da camada nacional (antes caia em `trade_goods`).
+		kPhaseTradeNational,
+		// R3d: liquidacao dos servicos exportados com comprador real (depois
+		// da fase `services`); sem a flag nao executa.
+		kPhaseServicesExternal,
 		// Zonas de perfil da A6 (cadência): custo dos sistemas candidatos a sair
 		// do diário (moradia, solo, prefeitura, decisões de serviço) e do
 		// retrato/fase da IA. Só medição — nenhum efeito no jogo.
@@ -2734,6 +2756,176 @@ struct Region {
 		double unfunded = 0.0;
 	};
 
+	// R3e - Balanco de Pagamentos por nacao/moeda (flag
+	// `rework.external.bop`). Convencao declarada (plano §2.6): saldos de
+	// financiamento recebidos positivos. Por nacao,
+	// `CA + KA + dR + dF = 0`; no mundo, `Sigma_n (CA+KA+dR) + dX = 0`
+	// (`dX` = variacao de `foreign_cash` no dia). `fx_private[c]` e o ativo
+	// externo privado por MOEDA (fora de `M`), movido so pela defesa cambial.
+	//
+	// Tudo aqui e' inerte com a flag desligada: nenhum metodo escreve, nenhuma
+	// chave vai ao save e o status nao muda. `enabled` e' derivado da flag.
+	struct BopState {
+		bool enabled = false;
+		// Dia em que o estado foi zerado e o dia em que fechou (guarda contra
+		// fechamento duplo e contra tick revertido).
+		int day = -1;
+		int closed_day = -1;
+		// Acumulados do run.
+		std::map<std::string, double> ca;
+		std::map<std::string, double> ka;
+		std::map<std::string, double> dr;
+		std::map<std::string, double> df;
+		// Acumulados por MOEDA (`dr`/`ka` incluem a defesa cambial).
+		std::map<std::string, double> ca_currency;
+		std::map<std::string, double> ka_currency;
+		std::map<std::string, double> dr_currency;
+		std::map<std::string, double> df_currency;
+		// `settlement_n` (plano §2.6): a perna financeira do comercio/servico/
+		// frete REAL entre residentes de nacoes diferentes, liquidada em XGS.
+		// Entra TAMBEM no KA (e' conta de capital), e' publicada em separado e
+		// e' zero-sum por construcao (cada liquidacao grava +v e -v). E' ela
+		// que fecha `CA_n + KA_n + dR_n + dF_n = 0` por nacao.
+		std::map<std::string, double> settlement;
+		std::map<std::string, double> settlement_day;
+		// Conta corrente COMERCIAL medida por moeda, do dia (fontes: os mesmos
+		// ledgers `city.export_value/import_value` que a EMA usava, na mesma
+		// ordem). A EMA le este bloco (`CA_c` comercial) em vez de varrer as
+		// cidades; a captura reproduz a soma legada termo a termo, por isso a
+		// trajetoria com a flag ligada e' bit a bit a mesma.
+		std::map<std::string, double> ca_trade_exports_day;
+		std::map<std::string, double> ca_trade_imports_day;
+		std::map<std::string, double> ca_trade_exports;
+		std::map<std::string, double> ca_trade_imports;
+		// Valores do dia corrente.
+		std::map<std::string, double> ca_day;
+		std::map<std::string, double> ka_day;
+		std::map<std::string, double> dr_day;
+		std::map<std::string, double> df_day;
+		std::map<std::string, double> ca_currency_day;
+		std::map<std::string, double> ka_currency_day;
+		std::map<std::string, double> dr_currency_day;
+		std::map<std::string, double> df_currency_day;
+		// Fluxo do dia por categoria (diagnostico; sinal = variacao de X).
+		std::map<std::string, double> flow_day;
+		// `foreign_cash` no inicio do dia e a variacao efetiva (X).
+		double foreign_start = 0.0;
+		double dx_day = 0.0;
+		// Identidade do dia: `Sigma_n (ca+ka+dr) + dx` e o espelho
+		// `Sigma_n df - dx`. Residuos acima da tolerancia contam violacao.
+		double identity_residual = 0.0;
+		double mirror_residual = 0.0;
+		double max_abs_residual = 0.0;
+		int violations = 0;
+		bool unclosed = false;
+		// Identidade POR NACAO (gate 4 do plano §3.3):
+		// `ca_n + ka_n + dr_n + df_n = 0` (o `settlement_n` ja' dentro do ka_n).
+		// A tolerancia e' por nacao, `1e-3 + 1e-12 * bruto_n`, a mesma forma do
+		// mundo; residuo acima dela conta violacao (`nation_violations`).
+		double nation_residual_day = 0.0;      // max |residuo| do dia
+		std::string nation_residual_worst;     // nacao do pior residuo
+		double max_abs_nation_residual = 0.0;  // max do run
+		int nation_violations = 0;
+		// Componentes de reserva do dia: financiamento da defesa (+ = reserva
+		// vendida) e o swap de ouro do `gold_convert` (memo, liquido 0).
+		double reserves_financing_day = 0.0;
+		double gold_swap_day = 0.0;
+		// Ativo externo privado por moeda (unidades da ancora), fora de `M`.
+		std::map<std::string, double> fx_private;
+		// Piso fisico: quando 7b (apreciacao) vende mais divisa do que o setor
+		// privado detem, o estoque para em 0 e a diferenca e' DECLARADA aqui
+		// (nao vira passivo negativo silencioso). `dR`/`KA` seguem o movimento
+		// real da reserva (o gate 5 nao muda).
+		std::map<std::string, double> fx_private_shortfall;
+		std::map<std::string, double> fx_private_shortfall_day;
+
+		void reset_day() {
+			ca_day.clear();
+			ka_day.clear();
+			dr_day.clear();
+			df_day.clear();
+			ca_currency_day.clear();
+			ka_currency_day.clear();
+			dr_currency_day.clear();
+			df_currency_day.clear();
+			settlement_day.clear();
+			ca_trade_exports_day.clear();
+			ca_trade_imports_day.clear();
+			flow_day.clear();
+			fx_private_shortfall_day.clear();
+			foreign_start = 0.0;
+			dx_day = 0.0;
+			identity_residual = 0.0;
+			mirror_residual = 0.0;
+			nation_residual_day = 0.0;
+			nation_residual_worst.clear();
+			reserves_financing_day = 0.0;
+			gold_swap_day = 0.0;
+			unclosed = false;
+			closed_day = -1;
+		}
+		void reset_all() {
+			const bool keep = enabled;
+			*this = BopState{};
+			enabled = keep;
+		}
+		void add(std::map<std::string, double>& total,
+				std::map<std::string, double>& day,
+				const std::string& key, double value) {
+			if (!enabled || value == 0.0 || key.empty()) {
+				return;
+			}
+			total[key] += value;
+			day[key] += value;
+		}
+		void note_ca(const std::string& nation, double value) {
+			add(ca, ca_day, nation, value);
+		}
+		void note_ka(const std::string& nation, double value) {
+			add(ka, ka_day, nation, value);
+		}
+		void note_dr(const std::string& nation, double value) {
+			add(dr, dr_day, nation, value);
+		}
+		void note_df(const std::string& nation, double value) {
+			add(df, df_day, nation, value);
+		}
+		// Perna financeira de uma liquidacao REAL entre nacoes (XGS): entra no
+		// `settlement_n` (publicado) e no `ka_n`, fechando a identidade por
+		// nacao. Cada par de `note_ca` grava `+v` no vendedor e `-v` no
+		// comprador, entao `Sigma_n settlement_n = 0` por construcao.
+		void note_settlement(const std::string& nation, double value) {
+			add(settlement, settlement_day, nation, value);
+			add(ka, ka_day, nation, value);
+		}
+		void note_currency_dr(const std::string& currency, double value) {
+			if (!enabled || value == 0.0 || currency.empty()) {
+				return;
+			}
+			// So o dia: `close_day` soma o dia (nacao + moeda) aos totais.
+			dr_currency_day[currency] += value;
+		}
+		void note_currency_ka(const std::string& currency, double value) {
+			if (!enabled || value == 0.0 || currency.empty()) {
+				return;
+			}
+			ka_currency_day[currency] += value;
+		}
+		// Registra um fluxo que move `foreign_cash`. `x_delta` e' a variacao de
+		// X (sinal de `foreign_cash`); `ca`/`ka` sao as contrapartidas e
+		// `dF = x_delta` (mirror `Sigma dF = dX`).
+		void note_x(const std::string& nation, const std::string& category,
+				double x_delta, double ca_value, double ka_value) {
+			if (!enabled || x_delta == 0.0) {
+				return;
+			}
+			note_ca(nation, ca_value);
+			note_ka(nation, ka_value);
+			note_df(nation, x_delta);
+			flow_day[category] += x_delta;
+		}
+	};
+
 	// Retrato do estado demo para reverter um tick que viole um invariante.
 	struct Snapshot {
 		std::vector<City> cities;
@@ -2810,6 +3002,9 @@ struct Region {
 		double transport_cash = 0.0;
 		double foreign_cash = 0.0;
 		double construction_cash = 0.0;
+		// R3e: o BoP acompanha X/reservas/fx_private; um tick revertido
+		// tambem desfaz as linhas do dia.
+		BopState bop;
 		double produced[kMaxProducts] = {};
 		double consumed_total[kMaxProducts] = {};
 		double produced_today[kMaxProducts] = {};

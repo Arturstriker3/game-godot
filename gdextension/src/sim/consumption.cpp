@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bop.h"
 #include "profiling.h"
 #include "housing.h"
 #include "sim_constants.h"
@@ -69,7 +70,59 @@ void SimCore::phase_income() {
 	scratch.consumed_today.assign(ws_.cities.size() * n_products, 0.0);
 	scratch.n_products = n_products;
 
-	auto process_city = [this, &scratch, n_products](
+	// R3d (§2.7, decisao do dono de 28/11/2026): TETOS EM SERIE da renda
+	// externa de subsistencia. So com `services_grant`.
+	//  1) fluxo:  grant_nominal <= grant_share_cap x M_exX   (0,25%/dia)
+	//  2) estoque: P_RoW <= position_cap_multiple x M_exX    (1,0x)
+	// `M_exX = M - X` (o credito concedido ao RoW nao encolhe o teto). O corte
+	// e progressivo - primeiro os 3 quintis superiores; o piso dos 2 quintis
+	// inferiores NUNCA e cortado (o excedente dele, quando o teto prende, e pago
+	// pelo Tesouro como transferencia domestica). O orcamento de cada cidade e
+	// alocado em ordem de cidade pela fatia do nominal (deterministico) e
+	// aplicado em `refresh_strata_income`; o realizado volta em
+	// `grant_paid_city_` e o ghost debita exatamente ele.
+	const bool grant_caps = ws_.external_rework.services_grant;
+	std::vector<double> grant_nominal_city(ws_.cities.size(), 0.0);
+	double grant_nominal_total = 0.0;
+	if (grant_caps) {
+		for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+			const City& city = ws_.cities[ci];
+			const double nominal = ws_.external_rework.grant_sunset ? 0.0
+				: std::max(0.0, city.simulation_population
+					* kExternalIncomePerCapita
+					* std::min(city.external_income_index,
+						kExternalIncomeIndexCap));
+			grant_nominal_city[ci] = nominal;
+			grant_nominal_total += nominal;
+		}
+		const double money = money_total();
+		const double position = std::max(0.0, -ws_.foreign_cash);
+		const double money_ex_x = money - ws_.foreign_cash;
+		const double flow_cap = std::max(0.0,
+			ws_.external_rework.grant_share_cap * money_ex_x);
+		const double stock_room = std::max(0.0,
+			ws_.external_rework.position_cap_multiple * money_ex_x - position);
+		const double allowed = std::min(flow_cap, stock_room);
+		const bool capped = grant_nominal_total > allowed + 1e-9;
+		if (capped && !ws_.external_rework.grant_sunset) {
+			ws_.r3.grant_cap_days += 1;
+		}
+		ws_.r3.grant_nominal = grant_nominal_total;
+		ws_.r3.grant_share_of_money = money_ex_x > 0.0
+			? grant_nominal_total / money_ex_x : 0.0;
+		ws_.r3.position_over_money = money_ex_x > 0.0
+			? position / money_ex_x : 0.0;
+		grant_budget_city_.assign(ws_.cities.size(), 0.0);
+		grant_paid_city_.assign(ws_.cities.size(), 0.0);
+		grant_floor_pending_city_.assign(ws_.cities.size(), 0.0);
+		for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+			grant_budget_city_[ci] = grant_nominal_total > 1e-9
+				? grant_nominal_city[ci] * allowed / grant_nominal_total : 0.0;
+		}
+	}
+
+	auto process_city = [this, &scratch, n_products, grant_caps,
+			&grant_nominal_city](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -105,6 +158,26 @@ void SimCore::phase_income() {
 		pop.external_income = city.simulation_population
 			* kExternalIncomePerCapita
 			* std::min(city.external_income_index, kExternalIncomeIndexCap);
+		// R3d (§2.7): com os tetos ligados, o pagamento do dia e o do orcamento
+		// da cidade (`grant_budget_city_`). Cidade COM estrato aplica o corte
+		// progressivo dentro de `refresh_strata_income`; cidade SEM estrato
+		// (cenario sintetico) recebe o orcamento proporcional aqui mesmo. O
+		// realizado vai para `grant_paid_city_` (o ghost debita so ele).
+		if (grant_caps) {
+			const double nominal = std::max(0.0, pop.external_income);
+			if (pop.strata_ready) {
+				// `refresh_strata_income` grava realizado e piso pendente.
+			} else if (ws_.external_rework.grant_sunset
+					|| grant_nominal_city[city_index] <= 1e-9) {
+				pop.external_income = 0.0;
+				grant_paid_city_[city_index] = 0.0;
+			} else {
+				pop.external_income = nominal * std::min(1.0,
+					grant_budget_city_[city_index]
+						/ grant_nominal_city[city_index]);
+				grant_paid_city_[city_index] = pop.external_income;
+			}
+		}
 		pop.disposable += pop.external_income;
 		scratch.foreign[city_index] += pop.external_income;
 
@@ -732,14 +805,64 @@ void SimCore::phase_income() {
 	pool().parallel_for(ws_.cities.size(), process_city);
 
 	// Redução serial em ordem crescente de cidade (a ordem do loop serial).
+	double grant_paid_total = 0.0;
+	double grant_treasury_total = 0.0;
+	double grant_uncovered_total = 0.0;
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
-		ws_.foreign_cash -= scratch.foreign[city_index];
+		// R3.0 (sonda): renda externa de subsistencia -> debito no fantasma.
+		// R3d: com os tetos ligados o debito e o REALIZADO (o que os quintis
+		// receberam), nunca o nominal.
+		const double foreign_paid = grant_caps
+			? grant_paid_city_[city_index] : scratch.foreign[city_index];
+		// R3e (§2.6/§2.7): a renda de subsistencia e' uma LINHA do BoP -
+		// transferencia recebida (+G no CA) financiada pelo fantasma (dF = -G;
+		// X -= G). O piso pago pelo Tesouro e' transferencia DOMESTICA e nao
+		// passa por aqui.
+		bop::note_x(ws_, ws_.cities[city_index].nation,
+			"subsistence_transfer", -foreign_paid, foreign_paid, 0.0);
+		if (ws_.r3.enabled) {
+			ws_.r3.note("subsistence_grant",
+				ws_.cities[city_index].nation, foreign_paid);
+		}
+		ws_.foreign_cash -= foreign_paid;
+		grant_paid_total += foreign_paid;
+		// R3d (§2.7): piso dos 2 quintis inferiores que o teto prendeu -> pago
+		// pelo Tesouro como transferencia DOMESTICA (nao cresce a posicao
+		// externa). Sem caixa no Tesouro, nada e creditado: o valor fica em
+		// `floor_uncovered` (nunca dinheiro inventado).
+		if (grant_caps && grant_floor_pending_city_[city_index] > 1e-9) {
+			City& city = ws_.cities[city_index];
+			const double pending = grant_floor_pending_city_[city_index];
+			const double paid = treasury::spend(ws_, city.nation, pending);
+			if (paid > 0.0) {
+				Pop& pop = city.pop;
+				if (pop.strata_ready) {
+					const double p0 = std::max(0.0, pop.stratum_people[0]);
+					const double p1 = std::max(0.0, pop.stratum_people[1]);
+					const double people = p0 + p1;
+					if (people > 1e-9) {
+						pop.stratum_savings[0] += paid * p0 / people;
+						pop.stratum_savings[1] += paid * p1 / people;
+					}
+				}
+				pop.savings += paid;
+				grant_treasury_total += paid;
+			}
+			grant_uncovered_total += pending - paid;
+		}
 		for (int product = 0; product < ws_.products; ++product) {
 			ws_.consumed_total[product] += scratch.consumed_total[
 				city_index * n_products + static_cast<std::size_t>(product)];
 			ws_.consumed_today[product] += scratch.consumed_today[
 				city_index * n_products + static_cast<std::size_t>(product)];
 		}
+	}
+	if (grant_caps) {
+		ws_.r3.grant_paid = grant_paid_total;
+		ws_.r3.grant_treasury = grant_treasury_total;
+		ws_.r3.grant_uncovered = grant_uncovered_total;
+		ws_.r3.grant_bound_by_floor = grant_uncovered_total > 0.0
+			|| grant_treasury_total > 0.0;
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseIncome);
