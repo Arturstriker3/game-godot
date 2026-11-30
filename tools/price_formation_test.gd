@@ -14,7 +14,12 @@ extends SceneTree
 ##   (g) elasticidade por classe    -> luxo cai mais que básico a 2× o preço;
 ##   (h) piso de custo              -> preço não fica abaixo de insumo+trabalho.
 ##
+## R4a: com `OGS_PRICE_FLOOR=1` (ou `--prices-floor`) o mundo roda com
+## `rework.prices.floor_cost`; (a)/(b)/(f)/(h) medem o piso de custo VARIÁVEL
+## (o base sai do piso, D7) e o OFF continua com o critério legado.
+##
 ##   godot --headless --path . --script res://tools/price_formation_test.gd
+##   set OGS_PRICE_FLOOR=1 && godot --headless --path . --script ...
 
 const GeoScript := preload("res://core/economy/geography_service.gd")
 const GroupNamerScript := preload("res://core/economy/group_namer.gd")
