@@ -1,6 +1,7 @@
 #include "status_nation.h"
 
 #include "economy_sim.h"
+#include "sim/people_metrics.h"
 #include "sim/treasury.h"
 
 #include <godot_cpp/variant/array.hpp>
@@ -121,6 +122,12 @@ void EconomySim::build_nations(StatusCache& cache,
 		// B6: patrimÃ´nio por quintil somado nas cidades + regiÃµes da naÃ§Ã£o
 		// (poupanÃ§a + imÃ³vel + terra + participaÃ§Ãµes) â€” base do Gini de riqueza.
 		double wealth[kIncomeStrata] = {};
+		// R5.0: métricas de pessoas (derivadas). Somadas TODO dia (o `labor`
+		// acima mantém a cadência semanal; a taxa agregada é leitura barata).
+		double labor_force_daily = 0.0;
+		double unemployed_daily = 0.0;
+		double life_weighted = 0.0;
+		double life_population = 0.0;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -155,6 +162,36 @@ void EconomySim::build_nations(StatusCache& cache,
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			totals.wealth[s] += std::max(0.0, city.pop.stratum_wealth[s])
 				+ std::max(0.0, city.region.stratum_wealth[s]);
+		}
+		// R5.0: força e expectativa de vida somadas todo dia para as métricas de
+		// pessoas (nada aqui alimenta uma regra). A e0 da nação é a média
+		// ponderada de cidade + interior: a mesma tábua de 5 faixas em cada
+		// pool, nunca uma soma de mortes de coberturas diferentes.
+		totals.labor_force_daily += city.pop.labor_force;
+		totals.unemployed_daily += city.pop.unemployed;
+		{
+			const auto structure = ws_.age_structures.find(city.nation);
+			const double cdr = structure != ws_.age_structures.end()
+				? structure->second.deaths_per_1000 : 0.0;
+			const double city_life = ogs::life_expectancy_5bands(
+				city.pop.age_band, city.pop.demography_ready,
+				city.pop.deaths_total, cdr);
+			const double city_pop = std::max(0.0, city.simulation_population);
+			if (city_life > 0.0 && city_pop > 0.0) {
+				totals.life_weighted += city_life * city_pop;
+				totals.life_population += city_pop;
+			}
+			if (city.region.ready) {
+				const double region_life = ogs::life_expectancy_5bands(
+					city.region.age_band, city.region.demography_ready,
+					city.region.deaths_total, cdr);
+				const double region_pop =
+					std::max(0.0, city.region.region_pop);
+				if (region_life > 0.0 && region_pop > 0.0) {
+					totals.life_weighted += region_life * region_pop;
+					totals.life_population += region_pop;
+				}
+			}
 		}
 		if (labor_due) {
 			totals.working_age += city.pop.working_age;
@@ -223,6 +260,20 @@ void EconomySim::build_nations(StatusCache& cache,
 		}
 		nation[k.name] = String(display);
 		nation[k.city_count] = totals.city_count;
+		// R5.0: métricas de pessoas do agregado nacional (sem flag). A taxa usa
+		// a força do dia; a expectativa de vida usa as coortes e as mortes do
+		// último fechamento (ou a CDR base antes do primeiro mês).
+		nation[k.unemployment_rate] = totals.labor_force_daily > 1e-9
+			? totals.unemployed_daily / totals.labor_force_daily : 0.0;
+		nation[k.life_expectancy] = totals.life_population > 1e-9
+			? totals.life_weighted / totals.life_population : 0.0;
+		if (!slot.people_built) {
+			slot.maslow_spend = Array();
+			slot.maslow_level = Array();
+			nation[k.maslow_spend] = slot.maslow_spend;
+			nation[k.maslow_level] = slot.maslow_level;
+			slot.people_built = true;
+		}
 		// R1b: saldo do Tesouro da nacao (so com a flag ligada; OFF nao ganha
 		// chave nova, preservando o status anterior).
 		if (ws_.national_treasury) {

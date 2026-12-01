@@ -1,6 +1,7 @@
 #include "status_city.h"
 
 #include "economy_sim.h"
+#include "sim/people_metrics.h"
 
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -115,6 +116,18 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	sync_scalar(k.tariff_revenue, scalars.tariff_revenue);
 	sync_scalar(k.productivity_index, scalars.productivity_index);
 	slot.scalar_written_filled = true;
+	// R5.0 (instrumentação sem flag): métricas de pessoas no bloco leve da
+	// cidade. São derivadas do estado que o tick já publica — nenhuma regra lê
+	// de volta. `unemployment_rate` é um escalar por cidade (não entra no
+	// caminho quente do `pop`, que é detalhe sob demanda).
+	dict[k.unemployment_rate] = city.pop.labor_force > 1e-9
+		? city.pop.unemployed / city.pop.labor_force : 0.0;
+	const auto age_structure = ws_.age_structures.find(city.nation);
+	const double nation_cdr = age_structure != ws_.age_structures.end()
+		? age_structure->second.deaths_per_1000 : 0.0;
+	dict[k.life_expectancy] = ogs::life_expectancy_5bands(
+		city.pop.age_band, city.pop.demography_ready, city.pop.deaths_total,
+		nation_cdr);
 	// R1a: com o caixa unico regional, o pool privado real. Chave aditiva - so
 	// existe com a flag ligada (status desligado byte-identico ao anterior).
 	// `firm_cash`/`service_cash` continuam publicados como estatistica por setor.
@@ -478,6 +491,16 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			slot.pop_food_written[food] = city.pop.desired_by_category[food];
 			slot.pop_food_written[ws_.food_products.size() + food] =
 				city.pop.consumed_by_category[food];
+		}
+		// R5.0: contrato das métricas de pessoas que ainda não têm dado. Maslow
+		// (R5b) e coortes (R5a) nascem vazios nas fichas sob demanda — a chave
+		// existe sem valor inventado, e `cohorts_ready` distingue "não pronto"
+		// de "população 0".
+		if (!filled) {
+			pop[k.maslow_spend] = Array();
+			pop[k.maslow_level] = Array();
+			pop[k.cohorts] = Array();
+			pop[k.cohorts_ready] = false;
 		}
 		filled = true;
 	}

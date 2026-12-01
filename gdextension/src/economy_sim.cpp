@@ -13,6 +13,7 @@
 #include "sim/efficiency.h"
 #include "sim/exchange.h"
 #include "sim/monetary.h"
+#include "sim/people_metrics.h"
 #include "sim/power.h"
 #include "sim/storage.h"
 #include "sim/profiling.h"
@@ -2138,7 +2139,13 @@ EconomySim::StatusKeys::StatusKeys() :
 		c_output_product("c_output_product"),
 		c_capacity("c_capacity"),
 		c_expand("c_expand"),
-		wealth_gini("wealth_gini")
+		wealth_gini("wealth_gini"),
+		unemployment_rate("unemployment_rate"),
+		life_expectancy("life_expectancy"),
+		maslow_spend("maslow_spend"),
+		maslow_level("maslow_level"),
+		cohorts("cohorts"),
+		cohorts_ready("cohorts_ready")
 {}
 
 EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
@@ -4405,6 +4412,18 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 	out["employment"] = region.employment;
 	out["employment_mix"] = Array{region.employment_mix[0],
 		region.employment_mix[1], region.employment_mix[2]};
+	// R5.0: métricas de pessoas do interior (derivadas, sem flag). O interior
+	// não tem estado de desemprego (só o emprego primário é modelado); a chave
+	// `unemployment_rate` fica ausente em vez de publicar um zero inventado.
+	{
+		const auto structure = ws_.age_structures.find(city->nation);
+		const double cdr = structure != ws_.age_structures.end()
+			? structure->second.deaths_per_1000 : 0.0;
+		out["life_expectancy"] = ogs::life_expectancy_5bands(
+			region.age_band, region.demography_ready, region.deaths_total, cdr);
+		out["maslow_spend"] = Array();
+		out["maslow_level"] = Array();
+	}
 	// Renda em base DIÃRIA (o salÃ¡rio do interior Ã© pago por semana na cadÃªncia
 	// A6; `region.wage_income`/`income`/`taxes` jÃ¡ guardam o equivalente diÃ¡rio).
 	// Os totais semanais (brutos) ficam explÃ­citos com o sufixo `_weekly`.

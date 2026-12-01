@@ -1702,6 +1702,12 @@ private:
 		// B6: Gini de riqueza (poupança + imóvel + terra + participações) da
 		// cidade e da nação.
 		wealth_gini;
+		// R5.0: métricas de pessoas (instrumentação sem flag). `unemployment_rate`
+		// e `life_expectancy` são escalares por cidade/nação; `maslow_spend` e
+		// `maslow_level` nascem vazios (R5b) e `cohorts`/`cohorts_ready` só saem
+		// na ficha sob demanda.
+		StringName unemployment_rate, life_expectancy, maslow_spend,
+			maslow_level, cohorts, cohorts_ready;
 		StatusKeys();
 	};
 
@@ -1724,8 +1730,12 @@ private:
 		Array wage_by_level;
 		Array income_share;
 		Array fleet_health;
+		// R5.0: arrays vazios do eixo Maslow (R5b) publicados uma vez.
+		Array maslow_spend;
+		Array maslow_level;
 		bool fleet_built = false;
 		bool labor_built = false;
+		bool people_built = false;
 	};
 	struct StatusCache {
 		Dictionary root;

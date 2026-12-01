@@ -184,6 +184,12 @@ var _r3_diag := false
 # dia 30), chain_input/correlacao e a matriz cidade x produto no fecho. So
 # leitura: com a flag desligada o JSON e' exatamente o de antes.
 var _r4_diag := false
+# R5.0 (diagnostico de pessoas): instrumentacao do status (unemployment_rate,
+# life_expectancy, maslow_* vazios, cohorts sob demanda) e export por nacao/dia
+# + por pool nos dias 0/10/90/365 (`--r5-diag` / OGS_C1_R5_DIAG=1). So leitura:
+# com a flag desligada o JSON e' exatamente o de antes e o sha nao muda.
+var _r5_diag := false
+const R5_POOL_DAYS := [0, 10, 90, 365]
 # R4a (rework.prices.floor_cost): braço A/B do piso = custo variável
 # (`--prices-floor=0/1` / OGS_C1_PRICES_FLOOR). Sem override vale o
 # rework.json — que NAO tem o bloco `prices` nesta branch, ou seja, OFF. Só
@@ -213,6 +219,9 @@ var _r4_price_series: Array = []
 var _r4_stock_series: Array = []
 var _r4_sell_stock_series: Array = []
 var _r4_essential_inputs: Array = []
+# R5.0: acumuladores do diagnostico de pessoas (so com --r5-diag).
+var _r5_series: Array = []
+var _r5_pools: Array = []
 # R3a (rework.external.national_layer): braço A/B da camada nacional
 # (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
 # rework.json (default true desde o R3f). Com a flag ON, o excedente de uma cidade atende
@@ -415,6 +424,8 @@ func _init() -> void:
 		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R4_DIAG") != "":
 		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
+	if OS.get_environment("OGS_C1_R5_DIAG") != "":
+		_r5_diag = OS.get_environment("OGS_C1_R5_DIAG") != "0"
 	if OS.get_environment("OGS_C1_PRICES_FLOOR") != "":
 		_prices_floor_on = OS.get_environment("OGS_C1_PRICES_FLOOR") != "0"
 		_prices_floor_set = true
@@ -519,6 +530,9 @@ func _init() -> void:
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r4-diag"):
 			_r4_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r5-diag"):
+			_r5_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--prices-floor="):
 			_prices_floor_on = arg.split("=", true, 1)[1] != "0"
@@ -1835,6 +1849,95 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 		"matrix_path": matrix_path,
 		"matrix_sha256": matrix_sha,
 		"matrix_rows": matrix.size(),
+	}
+
+
+## R5.0: uma linha diaria do diagnostico de pessoas, agregada por nacao.
+## Le `status.nations` (chaves novas do R5.0: `unemployment_rate` e
+## `life_expectancy`); nada aqui muda o mundo.
+func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
+	var rows: Array = []
+	for entry: Variant in Array(status.get("nations", [])):
+		var nation := entry as Dictionary
+		rows.append({
+			"tag": String(nation.get("tag", "")),
+			"population": float(nation.get("population", 0.0)),
+			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
+			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
+		})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return String(a["tag"]) < String(b["tag"]))
+	return {"day": day_now, "nations": rows}
+
+
+## R5.0: retrato por pool (cidade urbana + interior) nos dias de gate. Usa a
+## ficha pesada (`get_city_status`) — so nesses dias —, de onde saem os arrays
+## Maslow (vazios ate o R5b), `cohorts` (vazio ate o R5a) e a e0 do interior.
+func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Dictionary:
+	var pools: Array = []
+	for entry: Variant in Array(status.get("cities", [])):
+		var city_id := String((entry as Dictionary).get("id", ""))
+		var card: Dictionary = sim.get_city_status(city_id)
+		var pop: Dictionary = card.get("pop", {})
+		var region: Dictionary = {}
+		if sim.has_method("get_region_status"):
+			region = sim.get_region_status(city_id)
+		pools.append({
+			"id": city_id,
+			"nation": String(card.get("nation", "")),
+			"population": float(card.get("population", 0.0)),
+			"unemployment_rate": float(card.get("unemployment_rate", 0.0)),
+			"life_expectancy": float(card.get("life_expectancy", 0.0)),
+			"cohorts_ready": bool(pop.get("cohorts_ready", false)),
+			"cohorts_size": Array(pop.get("cohorts", [])).size(),
+			"maslow_spend": Array(pop.get("maslow_spend", [])),
+			"maslow_level": Array(pop.get("maslow_level", [])),
+			"region": {
+				"life_expectancy": float(region.get("life_expectancy", 0.0)),
+				"maslow_spend": Array(region.get("maslow_spend", [])),
+				"maslow_level": Array(region.get("maslow_level", [])),
+			},
+		})
+	return {"day": day_now, "pools": pools}
+
+
+## R5.0: fecha o diagnostico (serie por nacao/dia, pools de gate e agregados do
+## fecho). A populacao-ponderada usa a populacao exibida de cada nacao.
+func _r5_finish(status_final: Dictionary) -> Dictionary:
+	var nations: Array = Array(status_final.get("nations", []))
+	var population := 0.0
+	var unemployment_weighted := 0.0
+	var life_weighted := 0.0
+	var life_population := 0.0
+	for entry: Variant in nations:
+		var nation := entry as Dictionary
+		var pop := float(nation.get("population", 0.0))
+		population += pop
+		unemployment_weighted += float(nation.get("unemployment_rate", 0.0)) * pop
+		var e0 := float(nation.get("life_expectancy", 0.0))
+		if e0 > 0.0:
+			life_weighted += e0 * pop
+			life_population += pop
+	return {
+		"config": {
+			"people_flags": "off (R5.0: instrumentacao sem flag)",
+			"pool_days": R5_POOL_DAYS,
+			"status_keys": ["unemployment_rate", "life_expectancy",
+				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready"],
+		},
+		"series": _r5_series,
+		"pools": _r5_pools,
+		"close": {
+			"day": int(status_final.get("day", 0)),
+			"population": population,
+			"unemployment_rate": unemployment_weighted / population \
+				if population > 0.0 else 0.0,
+			"life_expectancy": life_weighted / life_population \
+				if life_population > 0.0 else 0.0,
+			"nations": nations.size(),
+			"series_days": _r5_series.size(),
+			"pool_snapshots": _r5_pools.size(),
+		},
 	}
 
 
@@ -3594,6 +3697,9 @@ func _run() -> void:
 		print("[c1] cenário C2b2: reservas = %d dias de importação no dia 30"
 			% _fx_seed_days)
 	var money_start := float(sim.get_status().get("money_total", 0.0))
+	# R5.0: retrato por pool do dia 0 (antes do primeiro tick). So com --r5-diag.
+	if _r5_diag:
+		_r5_pools.append(_r5_pool_snapshot(sim, sim.get_status(), 0))
 	# R2a: retrato do dia 0 (mundo novo, seed pendente) antes do primeiro tick.
 	if _banks_diag:
 		var status_d0: Dictionary = sim.get_status()
@@ -3700,6 +3806,10 @@ func _run() -> void:
 			r3_diag.append(_r3_diag_row(sim, status, day_now))
 		if _r4_diag:
 			_r4_series.append(_r4_diag_row(sim, day_now))
+		if _r5_diag:
+			_r5_series.append(_r5_nation_row(status, day_now))
+			if R5_POOL_DAYS.has(day_now):
+				_r5_pools.append(_r5_pool_snapshot(sim, status, day_now))
 		if _r3_savings_diag and _r3_savings_days.has(day_now):
 			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
@@ -3822,6 +3932,17 @@ func _run() -> void:
 			% [_r4_series.size(), String(r4_final.get("matrix_path", "")),
 				int(r4_final.get("matrix_rows", 0)),
 				String(r4_final.get("matrix_sha256", "")).substr(0, 8)])
+	# R5.0: fecha o diagnostico de pessoas (serie por nacao/dia + pools).
+	var r5_final: Dictionary = {}
+	if _r5_diag:
+		r5_final = _r5_finish(status_final)
+		var r5_close: Dictionary = r5_final.get("close", {})
+		print("[c1] R5.0: %d dias x %d nacoes; pools=%d; desemprego=%.6f; e0=%.4f"
+			% [int(r5_close.get("series_days", 0)),
+				int(r5_close.get("nations", 0)),
+				int(r5_close.get("pool_snapshots", 0)),
+				float(r5_close.get("unemployment_rate", 0.0)),
+				float(r5_close.get("life_expectancy", 0.0))])
 	var food := _food_gate(history)
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
@@ -3926,6 +4047,10 @@ func _run() -> void:
 	# flag o JSON continua exatamente o de antes.
 	if _r4_diag:
 		out["r4_diag"] = r4_final
+	# R5.0 (diagnostico): serie por nacao/dia, retratos por pool nos dias de
+	# gate e agregados do fecho. Sem a flag o JSON continua o de antes.
+	if _r5_diag:
+		out["r5_diag"] = r5_final
 	# R3b (diagnóstico): retratos por cidade de `pop.savings` × soma dos
 	# quintis, só com `--r3-savings-diag=1`. Sem a flag o JSON não muda.
 	if _r3_savings_diag:
