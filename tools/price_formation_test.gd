@@ -40,9 +40,11 @@ const COAL := 12
 const WHEAT_BASE := 40.0
 
 var _failures: Array[String] = []
-## R4a: liga `rework.prices.floor_cost` nas rodadas de ON. O default é OFF
-## (o rework.json da branch não tem o bloco `prices`). Parâmetro de
-## laboratório, como no harness: `OGS_PRICE_FLOOR=1` ou `--prices-floor`.
+## R4a/R4c1: liga `rework.prices.floor_cost` nas rodadas de ON. O teste
+## monta o mundo com `initialize_scenario()` e NAO le o `rework.json` do jogo
+## (o loader nao entra aqui), entao o default local continua OFF mesmo depois
+## do R4c1. Parametro de laboratorio, como no harness: `OGS_PRICE_FLOOR=1` ou
+## `--prices-floor`.
 var _floor_on := false
 
 
