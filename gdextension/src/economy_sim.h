@@ -1584,6 +1584,7 @@ private:
 		// vez por mês); `cohorts_ready` é um booleano barato, sempre sincronizado.
 		Array cohorts;
 		bool cohorts_published = false;
+		bool cohorts_ready_synced = false;
 		bool cohorts_ready_written = false;
 		double cohorts_population_written = 0.0;
 		// B2: bloco `pop.income_strata` (5 quintis). Republicado quando o

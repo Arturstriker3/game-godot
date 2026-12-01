@@ -1,16 +1,16 @@
-// R5a â€” coortes 8Ã—5 com split de gÃªnero: semeadura, projeÃ§Ãµes e fluxo mensal.
+// R5a — coortes 8×5 com split de gênero: semeadura, projeções e fluxo mensal.
 //
-// Contrato (R5_plano.md Â§2.1, Â§3.1, Â§3.2):
-//   * 40 cÃ©lulas por pool = 8 faixas Ã— 5 estratos; gÃªnero Ã© SPLIT na cÃ©lula.
-//   * `Î£ cÃ©lulas.people == pool.population` e `Î£ cÃ©lulas.savings == pool.savings`
+// Contrato (R5_plano.md §2.1, §3.1, §3.2):
+//   * 40 células por pool = 8 faixas × 5 estratos; gênero é SPLIT na célula.
+//   * `Σ células.people == pool.population` e `Σ células.savings == pool.savings`
 //     quando `cohorts_ready`.
-//   * `age_band[5]` e `stratum_people[5]` sÃ£o projeÃ§Ãµes P4 das cÃ©lulas.
-//   * a flag OFF nÃ£o aloca nada (`cohorts` vazio) e o mundo/save sÃ£o os de
+//   * `age_band[5]` e `stratum_people[5]` são projeções P4 das células.
+//   * a flag OFF não aloca nada (`cohorts` vazio) e o mundo/save são os de
 //     antes, bit a bit.
 //
-// A regra DEMOGRÃFICA nÃ£o muda no R5a: nascimentos continuam CBR e mortes
-// CDR/pesos legados; o que muda Ã© a ESTRUTURA que recebe o fluxo (8 faixas,
-// envelhecimento 1/largura, R5-D15). TFR Ã— mulheres fÃ©rteis Ã© o R5c.
+// A regra DEMOGRÁFICA não muda no R5a: nascimentos continuam CBR e mortes
+// CDR/pesos legados; o que muda é a ESTRUTURA que recebe o fluxo (8 faixas,
+// envelhecimento 1/largura, R5-D15). TFR × mulheres férteis é o R5c.
 
 #include "sim_core.h"
 
@@ -25,7 +25,7 @@ namespace ogs {
 
 namespace {
 
-// Corrige a soma de um vetor para `target` somando o resÃ­duo no maior slot.
+// Corrige a soma de um vetor para `target` somando o resíduo no maior slot.
 void close_sum(double* values, int count, double target) {
 	double total = 0.0;
 	int largest = 0;
@@ -38,9 +38,9 @@ void close_sum(double* values, int count, double target) {
 	values[largest] += target - total;
 }
 
-// Preenche as cÃ©lulas a partir das margens de faixa (8) e de estrato do pool.
-// Cada faixa fecha na prÃ³pria soma (cÃ©lula mais populosa absorve o resÃ­duo) e
-// o split feminino da faixa Ã© preservado.
+// Preenche as células a partir das margens de faixa (8) e de estrato do pool.
+// Cada faixa fecha na própria soma (célula mais populosa absorve o resíduo) e
+// o split feminino da faixa é preservado.
 template <typename Pool>
 void fill_cells_from_bands(Pool& pool, const AgeStructure8& structure,
 		const double band[kCohortBands], const double women[kCohortBands]) {
@@ -88,8 +88,8 @@ void fill_cells_from_bands(Pool& pool, const AgeStructure8& structure,
 	(void)structure;
 }
 
-// RazÃµes do dado de 8 faixas dentro de uma faixa antiga (5). Usada na
-// migraÃ§Ã£o v45â†’v46 (o save antigo sÃ³ tem as 5 faixas).
+// Razões do dado de 8 faixas dentro de uma faixa antiga (5). Usada na
+// migração v45→v46 (o save antigo só tem as 5 faixas).
 void old_band_weights(const AgeStructure8& structure, int old_band,
 		double out[kCohortBands]) {
 	double total = 0.0;
@@ -149,7 +149,7 @@ void seed_pool_from_legacy(Pool& pool, const AgeStructure8& structure,
 	for (int b = 0; b < kCohortBands; ++b) {
 		total += band[b];
 	}
-	// A soma das faixas Ã© a populaÃ§Ã£o (resÃ­duo na maior faixa).
+	// A soma das faixas é a população (resíduo na maior faixa).
 	close_sum(band, kCohortBands, population);
 	fill_cells_from_bands(pool, structure, band, women);
 	pool.cohorts_ready = true;
@@ -180,9 +180,9 @@ void seed_pool_from_data(Pool& pool, const AgeStructure8& structure,
 }
 
 // Fluxo mensal das 8 faixas. `death_band` chega nas 5 faixas legadas (mesma
-// conta de `mortality_month`); a repartiÃ§Ã£o nas metades Ã© proporcional Ã s
-// pessoas de cada metade e o resÃ­duo volta para a metade maior â€” a massa de
-// mortes Ã© idÃªntica Ã  do legado.
+// conta de `mortality_month`); a repartição nas metades é proporcional às
+// pessoas de cada metade e o resíduo volta para a metade maior — a massa de
+// mortes é idêntica à do legado.
 template <typename Pool>
 void cohort_month(Pool& pool, const AgeStructure8& structure,
 		const double death_band[kAgeBands]) {
@@ -225,7 +225,7 @@ void cohort_month(Pool& pool, const AgeStructure8& structure,
 			death8[b] = std::max(0.0, death_band[old]) * parts[b] / parts_total;
 		}
 	}
-	// Envelhecimento 1/largura (R5-D15): fraÃ§Ã£o anual / 12.
+	// Envelhecimento 1/largura (R5-D15): fração anual / 12.
 	double aging[kCohortBands - 1] = {};
 	for (int b = 0; b + 1 < kCohortBands; ++b) {
 		aging[b] = band[b] * kAgeAgingAnnual8[b] / 12.0;
@@ -238,8 +238,8 @@ void cohort_month(Pool& pool, const AgeStructure8& structure,
 	}
 	next[kCohortBands - 1] = band[kCohortBands - 1] + aging[kCohortBands - 2]
 		- death8[kCohortBands - 1];
-	// Mulheres: o sexo acompanha o fluxo na proporÃ§Ã£o da faixa de origem; a
-	// faixa 0 recebe a razÃ£o feminina do dado (sexo ao nascer nÃ£o Ã© inventado).
+	// Mulheres: o sexo acompanha o fluxo na proporção da faixa de origem; a
+	// faixa 0 recebe a razão feminina do dado (sexo ao nascer não é inventado).
 	const double births_female_share = std::clamp(
 		structure.female_share[0], 0.0, 1.0);
 	double ratio[kCohortBands] = {};
@@ -266,8 +266,8 @@ void cohort_month(Pool& pool, const AgeStructure8& structure,
 	fill_cells_from_bands(pool, structure, next, women_next);
 }
 
-// NÃºmero de nascimentos do mÃªs: a estrutura tem as taxas do arquivo de 5
-// faixas; o pool de 8 sÃ³ precisa da mesma CBR.
+// Número de nascimentos do mês: a estrutura tem as taxas do arquivo de 5
+// faixas; o pool de 8 só precisa da mesma CBR.
 } // namespace
 
 void SimCore::seed_cohorts(City& city) {
@@ -375,8 +375,8 @@ void SimCore::apply_region_cohorts_month(City& city) {
 	cohort_month(region, found->second, death_band);
 	const double total = cohorts::people_total(region.cohorts);
 	region.region_pop = total;
-	// O interior mantÃ©m o contrato legado de quintis iguais (20% cada); as
-	// cÃ©lulas sÃ£o redistribuÃ­das dentro de cada faixa preservando o total.
+	// O interior mantém o contrato legado de quintis iguais (20% cada); as
+	// células são redistribuídas dentro de cada faixa preservando o total.
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		region.stratum_people[s] = total / double(kIncomeStrata);
 	}

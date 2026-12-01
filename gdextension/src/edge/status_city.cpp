@@ -493,27 +493,36 @@ void EconomySim::fill_city_status(std::size_t city_index,
 				city.pop.consumed_by_category[food];
 		}
 		// R5.0: contrato das métricas de pessoas que ainda não têm dado. Maslow
-		// (R5b) e coortes (R5a) nascem vazios nas fichas sob demanda — a chave
-		// existe sem valor inventado, e `cohorts_ready` distingue "não pronto"
-		// de "população 0".
+		// (R5b) nasce vazio; coortes (R5a) têm a chave sempre presente e o
+		// payload só na ficha detalhada (§3.3).
 		if (!filled) {
 			pop[k.maslow_spend] = Array();
 			pop[k.maslow_level] = Array();
-			pop[k.cohorts] = Array();
-			pop[k.cohorts_ready] = false;
 		}
 		filled = true;
 	}
-	// R5a: coortes 8×5 sob demanda (§3.3). `cohorts_ready` é um booleano barato e
-	// é SEMPRE sincronizado (distingue "sem fonte/flag" de "população 0"); o
-	// payload das 40 células só é reconstruído quando o estado muda (mensal).
+	// R5a: coortes 8×5 (§3.3). `cohorts_ready` é um booleano barato e é sempre
+	// sincronizado (distingue "sem fonte/flag" de "população 0"); o payload das
+	// 40 células é GRANDE e só sai na ficha detalhada (`heavy` = get_city_status).
+	// No status diário/colunas a chave `cohorts` fica vazia, como no R5.0.
 	{
 		const bool cohorts_ready_now = city.pop.cohorts_ready
 			&& city.pop.cohorts.size()
 				== static_cast<std::size_t>(kCohortCells);
-		if (!slot.cohorts_published
-				|| slot.cohorts_ready_written != cohorts_ready_now
-				|| slot.cohorts_population_written != city.pop.population) {
+		const bool ready_changed = !slot.cohorts_ready_synced
+			|| slot.cohorts_ready_written != cohorts_ready_now;
+		if (ready_changed) {
+			pop[k.cohorts_ready] = cohorts_ready_now;
+			slot.cohorts_ready_synced = true;
+			slot.cohorts_ready_written = cohorts_ready_now;
+		}
+		const bool rebuild = heavy && (!slot.cohorts_published
+			|| ready_changed
+			|| slot.cohorts_population_written != city.pop.population);
+		if (!heavy && !slot.cohorts_published) {
+			pop[k.cohorts] = Array();
+			slot.cohorts_published = true;
+		} else if (rebuild) {
 			Array rows;
 			if (cohorts_ready_now) {
 				rows.resize(kCohortBands);
@@ -540,11 +549,9 @@ void EconomySim::fill_city_status(std::size_t city_index,
 					rows[band] = row;
 				}
 			}
-			pop[k.cohorts_ready] = cohorts_ready_now;
 			pop[k.cohorts] = rows;
 			slot.cohorts = rows;
 			slot.cohorts_published = true;
-			slot.cohorts_ready_written = cohorts_ready_now;
 			slot.cohorts_population_written = city.pop.population;
 		}
 	}
