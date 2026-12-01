@@ -11,11 +11,14 @@
 // S5b é fatiado: a cada commit um grupo de fases migra de `EconomySim` para
 // cá. As fases que ainda não migraram continuam inline no `tick_core`.
 
+#include "prices_cost.h"
 #include "sim_labor.h"
 #include "thread_pool.h"
 #include "world_state.h"
 
+#include <map>
 #include <memory>
+#include <utility>
 
 namespace ogs {
 
@@ -45,6 +48,150 @@ struct CityAccumScratch {
 	std::vector<double> consumed_total;   // cidade × produto
 	std::vector<double> consumed_today;   // cidade × produto
 	std::size_t n_products = 0;
+};
+
+// R4b-1 (rework.prices.arbitrage): passada de arbitragem "comprar barato".
+// A oferta e' a escada de custo ENTREGUE (ancora de origem x competitividade +
+// frete; tarifa incluida e hoje zero) montada com o preco de ABERTURA dos dois
+// lados (M9). A liquidacao e' a da R3c (trade_firm_pay/firm_receive/
+// settle_freight); nada de governo e nada de moeda criada.
+struct ArbOffer {
+	int seller_index = -1;
+	double origin_anchor = 0.0;
+	double unit_freight = 0.0;
+	double unit_tariff = 0.0;
+	double delivered = 0.0;
+	// Custo usado so' na ordenacao (R3c: entregue com o bonus de permanencia
+	// de 1%). Sem bonus e' igual a `delivered`.
+	double sort_cost = 0.0;
+};
+
+// R4b-1 (M1): parametros da escada compartilhada por `trade_national`,
+// `trade_world` e `trade_arbitrage`. Cada chamador declara a fonte de preco,
+// o escopo do par e o eventual bonus; a aritmetica e o desempate sao unicos.
+enum class OfferPriceSource {
+	Market,  // preco corrente do mercado do vendedor (R3a/R3c)
+	Open,    // preco de ABERTURA do dia (R4b-1, M9)
+};
+
+enum class OfferScope {
+	SameNation,        // R3a: so' cidades da mesma nacao
+	CrossNation,       // R3c: so' cidades de outra nacao
+	AnyWithWorldGate,  // R4b-1: qualquer par; cross-border exige `world_trade`
+};
+
+struct OfferLadderParams {
+	OfferPriceSource price_source = OfferPriceSource::Market;
+	OfferScope scope = OfferScope::AnyWithWorldGate;
+	bool apply_tariff = false;
+	bool supplier_bonus = false;
+	std::string last_supplier;
+};
+
+// R4b-1 (M1): parametros da liquidacao compartilhada. Os modos preservam o
+// caminho exato de cada camada (R3a inclui governo e frete historico; R3c e
+// arbitragem usam caixa privado + `settle_freight`).
+enum class ShipmentPaymentMode {
+	FirmOnly,          // so' caixa privado (R3c e arbitragem)
+	FirmAndGovernment, // firmas + orcamento (R3a, camada nacional)
+};
+
+enum class ShipmentFreightChannel {
+	SettleFreight,   // R3c/arbitragem: `settle_freight` (R3b, BoP)
+	NationalLegacy,  // R3a: `firm_receive`/`service_receive` pelo `freight_owner`
+};
+
+struct ShipmentParams {
+	bool check_capacity = false;  // teto por habitante (R3a/R3c)
+	bool cap_by_payable = true;   // corta a quantidade pelo caixa (R3a/R3c)
+	ShipmentPaymentMode payment = ShipmentPaymentMode::FirmOnly;
+	bool reconcile_to_paid = false;  // arbitragem: quantidade = pago / entregue
+	bool freight_from_unit = true;   // R3: quantidade x frete unitario
+	ShipmentFreightChannel freight_channel =
+		ShipmentFreightChannel::SettleFreight;
+	bool order_freight_from_legs = true;  // R3c/arbitragem: custo real das legs
+};
+
+struct ArbShipmentResult {
+	bool settled = false;
+	double amount = 0.0;
+	double paid = 0.0;
+	double goods_value = 0.0;
+	double freight = 0.0;
+	double tariff = 0.0;
+};
+
+// Contadores de leitura do R4b-1 (runtime puro; nao entram no save nem no
+// digest). `*_today` zeram quando o dia muda; os totais acumulam o run.
+struct ArbStats {
+	double tons = 0.0;
+	double value = 0.0;
+	double spread_sum = 0.0;
+	double debit_sum = 0.0;
+	double credit_sum = 0.0;
+	int shipments = 0;
+	int spread_le0 = 0;
+	int days_active = 0;
+	int last_day = -1;
+	int last_active_day = -1;
+	double tons_today = 0.0;
+	double value_today = 0.0;
+	double spread_sum_today = 0.0;
+	int shipments_today = 0;
+	int spread_le0_today = 0;
+	int guard_blocked = 0;
+	std::vector<double> spread_samples;
+	std::vector<double> spread_samples_today;
+	std::vector<double> tons_by_product;
+	std::vector<double> value_by_product;
+	std::vector<double> cif_over_ma30_sum;
+	std::vector<int> cif_over_ma30_count;
+	std::vector<int> shipments_by_product;
+	std::vector<int> guard_blocked_by_product;
+	// "": produto sem embarque; "local_pair" = sem MA30; "local_pair+ma30_guard"
+	// = MA30 com dado (guarda 3x ativa).
+	std::vector<std::string> reference;
+	// R4b-2 (vender caro): publicacao SEPARADA da perna de compra. Os mesmos
+	// campos, medidos so' na venda; o gate C continua lendo `tons`/`value` da
+	// compra e o gate D le' os pares de estoque abaixo.
+	double sell_tons = 0.0;
+	double sell_value = 0.0;
+	double sell_spread_sum = 0.0;
+	double sell_debit_sum = 0.0;
+	double sell_credit_sum = 0.0;
+	int sell_shipments = 0;
+	int sell_spread_le0 = 0;
+	int sell_days_active = 0;
+	int sell_last_active_day = -1;
+	double sell_tons_today = 0.0;
+	double sell_value_today = 0.0;
+	double sell_spread_sum_today = 0.0;
+	int sell_shipments_today = 0;
+	int sell_spread_le0_today = 0;
+	int sell_guard_blocked = 0;
+	std::vector<double> sell_spread_samples;
+	std::vector<double> sell_spread_samples_today;
+	std::vector<double> sell_tons_by_product;
+	std::vector<double> sell_value_by_product;
+	std::vector<double> sell_cif_over_ma30_sum;
+	std::vector<int> sell_cif_over_ma30_count;
+	std::vector<int> sell_shipments_by_product;
+	std::vector<int> sell_guard_blocked_by_product;
+	std::vector<std::string> sell_reference;
+	// D16 (R4b-2 t3): composicao da venda por escopo — tonelagem enviada a
+	// destino da MESMA nacao (prioridade D16) x destino estrangeiro.
+	double sell_national_tons = 0.0;
+	double sell_foreign_tons = 0.0;
+	int sell_national_shipments = 0;
+	int sell_foreign_shipments = 0;
+	// Gate D: pares (cidade vendedora, produto) com venda de arbitragem no run.
+	// O estoque e' lido do `ws_` no diagnostico (serie diaria do vendedor).
+	std::map<std::pair<int, int>, double> sell_stock_by_pair;
+	// Tonelagem vendida no DIA por par (zerada na virada do dia).
+	std::map<std::pair<int, int>, double> sell_today_by_pair;
+	// Gate D: o par vendedor x produto e' insumo de receita EM USO na cidade
+	// vendedora? Publicado junto da serie para o gate filtrar o PAR correto.
+	std::map<std::pair<int, int>, bool> sell_essential_by_pair;
 };
 
 class SimCore {
@@ -132,6 +279,14 @@ public:
 	void phase_services_external();
 	// 6. Comércio de alimento (cesta de calorias) e dos demais bens.
 	void phase_trade();
+	// R4b-1: passada de arbitragem por preco, ultimo passo de `phase_trade`
+	// (depois de `trade_food`/`trade_goods` e antes de `finalize_day`). No-op
+	// bit-identico quando `prices.arbitrage` esta OFF. Exposta para os testes
+	// unitarios chamarem a passada isolada.
+	void trade_arbitrage();
+	// Leitura dos contadores da passada (diagnostico, sem estado de regra).
+	const ArbStats& arb_stats() const { return arb_stats_; }
+	void reset_arb_stats();
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	void phase_accounting();
 	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
@@ -232,6 +387,9 @@ public:
 	// R3 (rework.external): flags do bloco. No R3.0 so `probe` tem efeito; as
 	// demais ficam reservadas (nenhuma regra as le ainda).
 	void set_external_rework(const ExternalRework& flags);
+	// R4a0 (rework.prices): guarda as flags do pilar de precos. Nenhuma regra
+	// as consulta nesta sub-fase; e' so leitura/publicacao (sha-neutra).
+	void set_prices_rework(const PricesRework& flags);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -373,6 +531,53 @@ public:
 	void init_pop_needs(Pop& pop) const;
 	static double extraction_efficiency(const Deposit& deposit);
 	double base_price(int product) const;
+	// ------------------------------------------------------------------
+	// R4a0 — CUSTO VARIAVEL UNITARIO (sim/prices_cost.cpp).
+	// ------------------------------------------------------------------
+	// `opex_factor`: multiplicador de profundidade da jazida (1.0 para quem
+	// nao e' extracao com deposito rastreado). Extraido da lambda de
+	// `labor.cpp` sem mudar semantica.
+	double opex_factor(const City& owner_city, const Building& building) const;
+	// `operating_of`: taxa de operacao da construcao (D-086/D-096/D-116).
+	// `mothballed_stops = true` reproduz a lambda original (planta hibernada
+	// opera 0). As copias inline da folha (`labor.cpp`) historicamente NAO
+	// zeram a hibernada; elas chamam com `false` para manter o mundo bit a bit.
+	double operating_of(const City& owner_city, const Building& building,
+		bool mothballed_stops = true) const;
+	// Custo variavel por tonelada do PRODUTO na cidade (agregado dos predios
+	// do produto), na ordem de soma de `prices.cpp` (labor+input+power).
+	UnitCostParts unit_cost_parts(const City& city, int product,
+		PriceSource price_source,
+		LaborCostSource labor_source = LaborCostSource::LegacyNominal) const;
+	double unit_variable_cost(const City& city, int product,
+		PriceSource price_source,
+		LaborCostSource labor_source = LaborCostSource::LegacyNominal) const;
+	// R4a (§2.1/D2): capacidade OPERADA dos predios do produto na cidade
+	// (Σ capacity·output_scale·operating). Gatilho do ramo congelado D12.
+	double unit_operated_capacity(const City& city, int product) const;
+	// R4a (§2.1): alvo da regra de preco com piso = custo variavel. `parts`
+	// e' a leitura OPERADA/OpenSnapshot do produto (o chamador ja' precisou
+	// dela para o markup); `markup` e' o markup do dia, intocado. Devolve o
+	// `var_unit`, a capacidade operada, os gatilhos D12/N1 e o `target`
+	// (preco anterior sem markup no congelado; var·(1+markup) no normal,
+	// ambos sujeitos ao teto da referencia de origem sem frete).
+	PriceFloorTarget floor_price_target(const City& city, int product,
+		const UnitCostParts& parts, double markup) const;
+	// Folha+opex por unidade do produto (agregado por cidade x produto).
+	double unit_labor_opex(const City& city, int product,
+		LaborCostSource source) const;
+	// Insumo por tonelada do produto (primeiro predio com receita; senao o
+	// primeiro com insumo unico) — a mesma varredura de `prices.cpp`.
+	double unit_input_cost(const City& city, int product,
+		PriceSource source) const;
+	// Versoes POR PREDIO usadas pela fase de producao (receita propria).
+	double building_unit_labor_opex(const City& city, const Building& building,
+		LaborCostSource source) const;
+	double building_unit_input_cost(const City& city, const Building& building,
+		int recipe_index, double out_yield, PriceSource source) const;
+	double building_unit_byproduct_revenue(const City& city,
+		const Building& building, int recipe_index, double out_yield,
+		PriceSource source) const;
 	// D-092: fração da necessidade que a demanda compra ao preço corrente
 	// (elasticidade-preço por classe). 1.0 até o base; cai como
 	// (preço/base)^-elasticidade acima dele, com piso declarado.
@@ -884,6 +1089,39 @@ private:
 	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
 	// com bonus de permanencia declarado. So roda com `world_trade`.
 	void trade_world();
+	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
+	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
+	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).
+	std::vector<double> city_input_demand() const;
+	// D16 (R4b-2 t3): demanda industrial OPERADA por cidade x produto — a
+	// regua do R4a (D2): capacidade x output_scale x `operating_of` (piso de
+	// 5% para industria). E' a necessidade de insumo que existe mesmo quando a
+	// planta nao conseguiu comprar no dia (estoque 0) e, por isso, nao aparece
+	// em `market.demand`/`effective`. Usada como reserva do vendedor.
+	std::vector<double> city_operated_input_demand() const;
+	// R4b-1 (M1): escada de ofertas de `product` para o comprador, ordenada
+	// pelo custo ENTREGUE de cada vendedor (ancora x competitividade + frete +
+	// tarifa), com desempate completo (nacao vendedora, cidade vendedora).
+	// Compartilhada por R3a (preco corrente, mesma nacao), R3c (preco
+	// corrente, bonus de permanencia) e arbitragem (preco de ABERTURA, M9).
+	void build_offer_ladder(int product, int buyer_index,
+		const std::vector<double>& city_demand,
+		const std::vector<int>& city_port,
+		const std::vector<double>& city_to_port_dist,
+		const std::vector<int>& seller_indices,
+		const OfferLadderParams& params,
+		std::vector<ArbOffer>& out) const;
+	// R4b-1 (M1): liquidacao de um embarque, compartilhada pelas tres
+	// camadas. `ShipmentParams` escolhe o caminho exato: R3a (firmas +
+	// governo, frete historico), R3c (caixa privado + `settle_freight`) ou
+	// arbitragem (idem R3c, quantidade reajustada ao pago). Retorna o valor
+	// efetivamente debitado, para a soma dos dois lados fechar ao centavo.
+	ArbShipmentResult settle_shipment(int product, int buyer_index,
+		int seller_index, const ArbOffer& offer, double amount,
+		int seller_port, int buyer_port,
+		const ShipmentParams& params);
+	// Contadores de leitura da arbitragem (runtime; nao entram no save).
+	ArbStats arb_stats_;
 	// 5c3 (R3d): liquidacao dos servicos exportados com comprador real.
 	// Deterministico: ofertas por (cidade, setor) ordenadas por preco unitario
 	// (empate por nacao e indice de cidade), compradores por indice de cidade;

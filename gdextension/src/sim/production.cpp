@@ -180,9 +180,16 @@ void SimCore::phase_production() {
 				// capacidade (mesma proxy de energia/capital da fase de preço) e
 				// preço do produto, para a firma cortar produção quando a margem
 				// fica negativa.
-				const double unit_labor_opex = building.capacity > 0.0
-					? (building.workers * building.wage + building.opex)
-						/ building.capacity : 0.0;
+				// R4a0 (M3): a folha/opex por tonelada do prédio vive no
+				// helper; o caminho legado (capacidade nominal, folha
+				// observada) é o mesmo de antes, expressão por expressão.
+				// R4a (§2.1): com `floor_cost` o corte por margem usa a MESMA
+				// régua operada do piso (D2) e o insumo na abertura do dia,
+				// para a margem não divergir do piso que forma o preço.
+				const bool floor_cost = ws_.prices_rework.floor_cost;
+				const double unit_labor_opex = building_unit_labor_opex(
+					city, building, floor_cost ? LaborCostSource::Operated
+						: LaborCostSource::LegacyNominal);
 				const double output_price =
 					city.markets[building.output_product].price;
 				// Extração: aptidão territorial × eficiência pela qualidade do minério
@@ -272,17 +279,13 @@ void SimCore::phase_production() {
 					// (piso de 25%), e com ela o pedido de insumo. É o canal
 					// que impede a demanda industrial de puxar ferro/carvão/
 					// petróleo/gás sem fim quando o produto já não paga.
-					double unit_input_cost = 0.0;
-					if (out_yield > 0.0) {
-						for (int slot = 0; slot < recipe.input_count; ++slot) {
-							const int input = recipe.inputs[slot];
-							if (input < 0 || input >= ws_.products) {
-								continue;
-							}
-							unit_input_cost += recipe.input_qty[slot] / out_yield
-								* city.markets[input].price;
-						}
-					}
+					// R4a0 (M3): receita do PRÓPRIO prédio para o insumo (a
+					// receita de co-produto fica na margem, abaixo). O helper
+					// mantém a ordem e as expressões do legado.
+					const double unit_input_cost = building_unit_input_cost(
+						city, building, building.recipe, out_yield,
+						floor_cost ? PriceSource::OpenSnapshot
+							: PriceSource::Market);
 					const double unit_cost = unit_input_cost + unit_labor_opex
 						+ (industrial ? city.power_cost_per_value
 							* base_price(building.output_product) : 0.0);
@@ -290,22 +293,14 @@ void SimCore::phase_production() {
 					// saídas extras. Sem isso a refinaria pareceria deficitária
 					// (o custo do petróleo é dividido só pela gasolina) e
 					// cortaria produção mesmo com diesel/querosene vendáveis.
-					double unit_byproduct_revenue = 0.0;
-					if (out_yield > 0.0) {
-						for (int slot = 0; slot < recipe.byproduct_count; ++slot) {
-							const int product = recipe.byproducts[slot];
-							if (product < 0 || product >= ws_.products) {
-								continue;
-							}
-							// Fallback único do co-produto sem mercado (t145): o
-							// mesmo preço-base do `pick_recipe` e da IA.
-							const Market& product_market = city.markets[product];
-							const double product_price = product_market.price > 0.0
-								? product_market.price : base_price(product);
-							unit_byproduct_revenue += eff::byproduct_yield(ws_,
-								building, recipe, slot) / out_yield * product_price;
-						}
-					}
+					// F0/M3: a receita de co-produto (com o mesmo fallback do
+					// preço-base) é preservada no helper; sem isso a refinaria
+					// voltaria a parecer deficitária.
+					const double unit_byproduct_revenue =
+						building_unit_byproduct_revenue(city, building,
+							building.recipe, out_yield,
+							floor_cost ? PriceSource::OpenSnapshot
+								: PriceSource::Market);
 					const double margin = output_price + unit_byproduct_revenue
 						- unit_cost;
 					double margin_scale = 1.0;
@@ -369,10 +364,13 @@ void SimCore::phase_production() {
 							+ static_cast<std::size_t>(product)] += amount;
 					}
 				} else if (building.input_product >= 0) {
-					const double input_price =
-						city.markets[building.input_product].price;
-					const double unit_cost = input_price
-						* building.input_per_output + unit_labor_opex;
+					const double unit_input_cost = floor_cost
+						? building_unit_input_cost(city, building, -1, 1.0,
+							PriceSource::OpenSnapshot)
+						: city.markets[building.input_product].price
+							* building.input_per_output;
+					const double unit_cost = unit_input_cost
+						+ unit_labor_opex;
 					const double margin = output_price - unit_cost;
 					double margin_scale = 1.0;
 					if (unit_cost > 0.0 && margin < 0.0) {

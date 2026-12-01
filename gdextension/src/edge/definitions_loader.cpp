@@ -823,6 +823,40 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		external.services_grant = false;
 	}
 	sim_core_.set_external_rework(external);
+	// R4 (rework.prices): flags do pilar de precos. Defaults COMPILADOS OFF:
+	// o loader NAO aplica default true (diferente do `external`); o flip e'
+	// explicito no rework.json (R4c1/R4c2). No R4a `floor_cost` e' lida por
+	// `prices.cpp`/`production.cpp`; as demais seguem reservadas.
+	const Dictionary prices_block = values.get("prices", Dictionary());
+	PricesRework prices;
+	prices.floor_cost = bool(prices_block.get("floor_cost", false));
+	prices.arbitrage = bool(prices_block.get("arbitrage", false));
+	// R4b-2: sub-parametro da perna de venda (default true; o OFF/controle da
+	// sub-fase e' `arb_sell=false`, que reproduz o ON do R4b-1 bit a bit).
+	prices.arb_sell = bool(prices_block.get("arb_sell", true));
+	prices.arb_food = bool(prices_block.get("arb_food", false));
+	prices.arb_min_spread = std::clamp(double(
+		prices_block.get("arb_min_spread", 0.05)), 0.0, 1.0);
+	prices.arb_cover_days = std::max(0.0, double(
+		prices_block.get("arb_cover_days", 1.0)));
+	prices.arb_min_cover_days = std::max(0.0, double(
+		prices_block.get("arb_min_cover_days", 0.5)));
+	prices.bubble_multiple = std::max(0.0, double(
+		prices_block.get("bubble_multiple", 3.0)));
+	// §4.1: combinacao invalida e' tratada como desligada, com motivo no
+	// status. `arbitrage` exige a camada nacional; `arb_food` nao e' suportado.
+	if (prices.arbitrage && !external.national_layer) {
+		prices.arbitrage = false;
+		prices.config_note = "arbitrage requer external.national_layer";
+	}
+	if (prices.arb_food) {
+		prices.arb_food = false;
+		if (!prices.config_note.empty()) {
+			prices.config_note += "; ";
+		}
+		prices.config_note += "arb_food nao suportado";
+	}
+	sim_core_.set_prices_rework(prices);
 	status_invalidate();
 }
 
@@ -922,6 +956,22 @@ Dictionary EconomySim::get_rework_params() const {
 	external["grant_sunset"] = ws_.external_rework.grant_sunset;
 	external["bop"] = ws_.external_rework.bop;
 	out["external"] = external;
+	// R4a0 (rework.prices): flags e defaults declarados (todos OFF por
+	// padrao). `config_note` so aparece quando a combinacao foi rejeitada.
+	Dictionary prices;
+	prices["floor_cost"] = ws_.prices_rework.floor_cost;
+	prices["arbitrage"] = ws_.prices_rework.arbitrage;
+	prices["arb_sell"] = ws_.prices_rework.arb_sell;
+	prices["arb_food"] = ws_.prices_rework.arb_food;
+	prices["arb_min_spread"] = ws_.prices_rework.arb_min_spread;
+	prices["arb_cover_days"] = ws_.prices_rework.arb_cover_days;
+	prices["arb_min_cover_days"] = ws_.prices_rework.arb_min_cover_days;
+	prices["bubble_multiple"] = ws_.prices_rework.bubble_multiple;
+	if (!ws_.prices_rework.config_note.empty()) {
+		prices["config_note"] =
+			String(ws_.prices_rework.config_note.c_str());
+	}
+	out["prices"] = prices;
 	return out;
 }
 

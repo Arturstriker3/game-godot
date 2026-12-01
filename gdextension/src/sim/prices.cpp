@@ -98,12 +98,16 @@ void SimCore::phase_prices() {
 					//
 					// A cotação só vale se o comércio do DIA a renovou
 					// (`imported` > 0). Sem cotação de hoje não se inventa preço:
-					// o último CIF conhecido não é cotação vigente.
-					const double cif = city.import_price[product];
-					if (cif <= 0.0 || !(city.imported[product] > 0.0)) {
+					// o último valor conhecido não é cotação vigente.
+					// D11: `import_price` é a REFERÊNCIA DE ORIGEM (âncora +
+					// tarifa, sem frete) — não é o custo entregue/CIF.
+					const double origin_reference = city.import_price[product];
+					if (origin_reference <= 0.0
+							|| !(city.imported[product] > 0.0)) {
 						continue;
 					}
-					const double target = price_guard(cif, market.price);
+					const double target = price_guard(origin_reference,
+						market.price);
 					double next_import = market.price
 						+ (target - market.price) * kPriceSmoothing;
 					next_import = price_guard(next_import, market.price);
@@ -125,66 +129,22 @@ void SimCore::phase_prices() {
 				// cresce sem fim.
 				const double imbalance = effective / available;
 
-				double kind_capacity = 0.0;
-				double kind_labor_opex = 0.0;
-				bool kind_industrial = false;
-				for (const int bi : local_buildings) {
-					const Building& building =
-						ws_.buildings[static_cast<std::size_t>(bi)];
-					if (building.output_product == product) {
-						kind_capacity += building.capacity;
-						kind_labor_opex += building.workers * building.wage
-							+ building.opex;
-						if (building.recipe >= 0
-								|| building.input_product >= 0) {
-							kind_industrial = true;
-						}
-					}
-				}
-				const double unit_labor_opex = kind_capacity > 0.0
-					? kind_labor_opex / kind_capacity : 0.0;
-
-				// CUSTO UNITÁRIO (D-092): insumos da receita por unidade
-				// produzida + trabalho/opex por unidade de capacidade. O opex é
-				// a proxy declarada de energia/capital (não há preço de energia
-				// no núcleo antes da Parte E). Preço de insumo já na âncora.
-				double unit_input_cost = 0.0;
-				for (const int bi : local_buildings) {
-					const Building& building =
-						ws_.buildings[static_cast<std::size_t>(bi)];
-					if (building.output_product != product) {
-						continue;
-					}
-					if (building.recipe >= 0
-							&& building.recipe < static_cast<int>(ws_.recipes.size())) {
-						const Recipe& recipe =
-							ws_.recipes[static_cast<std::size_t>(building.recipe)];
-						if (recipe.yield > 0.0) {
-							for (int slot = 0; slot < recipe.input_count; ++slot) {
-								const int input = recipe.inputs[slot];
-								if (input < 0 || input >= ws_.products) {
-									continue;
-								}
-								unit_input_cost += recipe.input_qty[slot] / recipe.yield
-									* city.markets[input].price;
-							}
-						}
-						break;
-					}
-					if (building.input_product >= 0
-							&& building.input_product < ws_.products) {
-						unit_input_cost = city.markets[building.input_product].price
-							* building.input_per_output;
-						break;
-					}
-				}
-				const double unit_cost = unit_labor_opex + unit_input_cost
-					+ (kind_industrial
-						? city.power_cost_per_value * base : 0.0);
-				// PISO DE CUSTO com âncora leve no preço real inicial: o preço
-				// nunca fica abaixo do custo unitário nem abaixo do base do
-				// catálogo (o preço do dia 0). É um PISO, não um teto.
-				const double cost_floor = std::max(unit_cost, base);
+				// R4a0 (M3): o custo unitário vive em `prices_cost.cpp`. No
+				// caminho OFF (Market + capacidade nominal) reproduz expressão
+				// por expressão o cálculo legado; a ordem de soma é a mesma.
+				// R4a (§2.1): com `rework.prices.floor_cost` o piso passa a ser
+				// o custo VARIÁVEL operado (D1/D2/D3), com o insumo no preço de
+				// ABERTURA do dia; o `base` sai do piso (D7).
+				const bool floor_on = ws_.prices_rework.floor_cost;
+				const UnitCostParts unit_parts = floor_on
+					? unit_cost_parts(city, product,
+						PriceSource::OpenSnapshot, LaborCostSource::Operated)
+					: unit_cost_parts(city, product, PriceSource::Market,
+						LaborCostSource::LegacyNominal);
+				const double kind_capacity = unit_parts.capacity;
+				const bool kind_industrial = unit_parts.industrial;
+				const double unit_cost = unit_parts.labor_opex
+					+ unit_parts.input + unit_parts.power;
 
 				// MARKUP da firma: sobe com a falta relativa (log — satura, não
 				// explode) e com a ocupação da capacidade; cai quando sobra
@@ -198,19 +158,36 @@ void SimCore::phase_prices() {
 					+ kPriceMarkupOccupancyGain * occupancy
 						* std::min(1.0, excess);
 				markup = std::clamp(markup, 0.0, kPriceMarkupMax);
-				double target = cost_floor * (1.0 + markup);
-				// C2c-P1 (D-109): a concorrência importada é o TETO do alvo na
-				// cidade com produtor também — regra de economia aberta. Se o CIF
-				// do dia é mais barato que custo+markup, o preço converge para o
-				// CIF; o piso passa a ser o CUSTO VARIÁVEL (`unit_cost`), não o
-				// base do catálogo: a âncora leve do dia 0 não pode impedir que
-				// importação mais barata apareça no preço interno. Importação mais
-				// cara NÃO empurra o preço para cima: nesse caso quem forma o preço
-				// é o produtor local (o repasse de alta chega pelo custo do insumo
-				// importado). Sem cotação do dia, a regra de custo+markup vale.
-				const double cif = city.import_price[product];
-				if (cif > 0.0 && city.imported[product] > 0.0 && cif < target) {
-					target = std::max(cif, unit_cost);
+				double target = 0.0;
+				if (floor_on) {
+					// R4a (§2.1/D12): piso = var_unit; congelado mantém o preço
+					// anterior sem markup; o teto da referência de origem (sem
+					// frete, D13) vale nos dois ramos. O alvo e o ramo vivem no
+					// MESMO helper que o teste unitário lê.
+					target = floor_price_target(city, product, unit_parts,
+						markup).target;
+				} else {
+					// PISO DE CUSTO com âncora leve no preço real inicial: o preço
+					// nunca fica abaixo do custo unitário nem abaixo do base do
+					// catálogo (o preço do dia 0). É um PISO, não um teto.
+					const double cost_floor = std::max(unit_cost, base);
+					target = cost_floor * (1.0 + markup);
+					// C2c-P1 (D-109): a concorrência importada é o TETO do alvo na
+					// cidade com produtor também — regra de economia aberta. Se a
+					// referência de origem do dia (sem frete, D11/D13) é mais barata
+					// que custo+markup, o preço converge para ela; o piso passa a ser
+					// o CUSTO VARIÁVEL (`unit_cost`), não o
+					// base do catálogo: a âncora leve do dia 0 não pode impedir que
+					// importação mais barata apareça no preço interno. Importação mais
+					// cara NÃO empurra o preço para cima: nesse caso quem forma o preço
+					// é o produtor local (o repasse de alta chega pelo custo do insumo
+					// importado). Sem cotação do dia, a regra de custo+markup vale.
+					const double origin_reference = city.import_price[product];
+					if (origin_reference > 0.0
+							&& city.imported[product] > 0.0
+							&& origin_reference < target) {
+						target = std::max(origin_reference, unit_cost);
+					}
 				}
 
 				// A variação diária permanece como amortecimento (5% do base

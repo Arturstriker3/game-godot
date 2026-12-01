@@ -1,18 +1,22 @@
 extends SceneTree
 
-## R3f -- default do bloco `rework.external` (fechamento do R3).
+## R3f -- default do bloco `rework.external` (fechamento do R3) + R4c2
+## (flip do `rework.prices`).
 ##   godot --headless --path . --script res://tools/rework_defaults_test.gd
 ##
 ## Duas provas, sem inicializar mundo (milissegundos):
 ##   1) `data/definitions/economy/rework.json` liga as seis flags do R3
 ##      (probe, national_layer, freight_owner, world_trade, services_grant, bop)
 ##      e mantem `grant_sunset=false` (alavanca politica) e os numeros
-##      declarados (0,0025 / 1,0 / 0,005) inalterados;
+##      declarados (0,0025 / 1,0 / 0,005) inalterados; desde o R4c2 tambem liga
+##      `prices.floor_cost` e `prices.arbitrage`, e grava `prices.arb_sell=false`
+##      explicito (a perna de venda NAO e promovida, D17; o default compilado
+##      do sub-parametro e' true, entao o JSON precisa desliga-lo);
 ##   2) o fallback COMPILADO do loader (`set_rework_params({})`, que e' o
-##      definitions SEM o bloco `external` -- o "loader sem json") responde o
-##      mesmo default. O struct `ExternalRework` de `sim/world_state.h`
-##      continua OFF de proposito: ele e' o mundo legado sem definitions
-##      (o CLI), como no R1/R2.
+##      definitions SEM os blocos `external`/`prices` -- o "loader sem json")
+##      responde o mesmo default do R3 e mantem `prices` todo OFF (o mundo
+##      legado do CLI), com `arb_sell` no default compilado true, como no
+##      R1/R2/R3.
 
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const DEFAULT_TRUE_FLAGS := [
@@ -50,6 +54,37 @@ func _check_flags(source: String, external: Dictionary,
 				% source)
 
 
+## R4a0 (rework.prices): a sub-fase entrou sha-neutra, com as flags
+## COMPILADAS OFF. O R4c2 (01/12) liga `floor_cost` e `arbitrage` no JSON do
+## jogo e grava `arb_sell=false` (venda nao promovida, D17); o loader sem o
+## bloco (fallback compilado) segue tudo OFF, com `arb_sell` no default
+## compilado true. O teste cobra os dois caminhos.
+func _check_prices(source: String, prices: Dictionary,
+		failures: Array[String], expect_floor: bool,
+		expect_arbitrage: bool, expect_arb_sell: bool) -> void:
+	if bool(prices.get("floor_cost", false)) != expect_floor:
+		failures.append("%s: prices.floor_cost deveria ser %s"
+				% [source, "true" if expect_floor else "false"])
+	if bool(prices.get("arbitrage", false)) != expect_arbitrage:
+		failures.append("%s: prices.arbitrage deveria ser %s"
+				% [source, "true" if expect_arbitrage else "false"])
+	# R4b-2: sub-parametro da venda; default compilado true. O JSON do jogo
+	# grava false explicito (D17); o loader sem bloco mantem o default.
+	if bool(prices.get("arb_sell", true)) != expect_arb_sell:
+		failures.append("%s: prices.arb_sell deveria ser %s"
+				% [source, "true" if expect_arb_sell else "false"])
+	if bool(prices.get("arb_food", false)):
+		failures.append("%s: prices.arb_food deveria ser false" % source)
+	if not is_equal_approx(float(prices.get("arb_min_spread", 0.05)), 0.05):
+		failures.append("%s: prices.arb_min_spread fora do default" % source)
+	if not is_equal_approx(float(prices.get("arb_cover_days", 1.0)), 1.0):
+		failures.append("%s: prices.arb_cover_days fora do default" % source)
+	if not is_equal_approx(float(prices.get("arb_min_cover_days", 0.5)), 0.5):
+		failures.append("%s: prices.arb_min_cover_days fora do default" % source)
+	if not is_equal_approx(float(prices.get("bubble_multiple", 3.0)), 3.0):
+		failures.append("%s: prices.bubble_multiple fora do default" % source)
+
+
 func _run() -> void:
 	var failures: Array[String] = []
 
@@ -67,6 +102,14 @@ func _run() -> void:
 		return
 	_check_flags("rework.json",
 			(parsed as Dictionary).get("external", {}), failures)
+	# R4c2: o JSON do jogo liga o piso (floor_cost) e a arbitragem de compra
+	# (arbitrage) e desliga a perna de venda (arb_sell=false, D17).
+	_check_prices("rework.json",
+			(parsed as Dictionary).get("prices", {}), failures,
+			true, true, false)
+	if not (parsed as Dictionary).has("prices"):
+		failures.append("rework.json: bloco prices ausente (R4c2 ligou "
+				+ "floor_cost e arbitrage no default)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -82,11 +125,36 @@ func _run() -> void:
 	sim.call("set_rework_params", {})
 	var params: Dictionary = sim.call("get_rework_params")
 	_check_flags("loader sem json", params.get("external", {}), failures)
+	_check_prices("loader sem json", params.get("prices", {}), failures,
+			false, false, true)
+
+	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
+	# o contrato do plano §4.1 exige.
+	sim.call("set_rework_params", {
+		"external": {"national_layer": false},
+		"prices": {"arbitrage": true},
+	})
+	var invalid: Dictionary = sim.call("get_rework_params")
+	var invalid_prices: Dictionary = invalid.get("prices", {})
+	if bool(invalid_prices.get("arbitrage", true)):
+		failures.append("loader: arbitrage sem national_layer deveria ser false")
+	if String(invalid_prices.get("config_note", "")) == "":
+		failures.append("loader: arbitrage invalida sem config_note")
+	sim.call("set_rework_params", {"prices": {"arb_food": true}})
+	var no_food: Dictionary = sim.call("get_rework_params")
+	var no_food_prices: Dictionary = no_food.get("prices", {})
+	if bool(no_food_prices.get("arb_food", true)):
+		failures.append("loader: arb_food=true deveria ser sanitizado para false")
+	if String(no_food_prices.get("config_note", "")) == "":
+		failures.append("loader: arb_food invalido sem config_note")
 	sim = null
 
 	if failures.is_empty():
 		print("[rework_defaults] OK: 6 flags true no JSON e no loader; "
-				+ "grant_sunset false; numeros declarados intactos.")
+				+ "grant_sunset false; numeros declarados intactos; "
+				+ "prices floor_cost+arbitrage true e arb_sell false no "
+				+ "JSON; loader sem json com prices tudo OFF e arb_sell "
+				+ "true (default compilado).")
 		quit(0)
 	else:
 		for failure in failures:

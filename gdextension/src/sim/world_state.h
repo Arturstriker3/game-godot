@@ -466,6 +466,36 @@ struct ExternalRework {
 	double transport_cash_return_daily_frac = 0.005;
 };
 
+// R4 (rework.prices) - flags do pilar de PRECOS. As flags MESTRE
+// (`floor_cost`/`arbitrage`) tem defaults COMPILADOS OFF: um mundo sem
+// definitions (CLI/testes) continua com a regra de hoje, como no
+// `ExternalRework` legado. O loader NAO aplica default true: o flip do R4c e'
+// explicito no rework.json. No R4a `floor_cost` liga o piso = custo variavel
+// (`prices.cpp`/`production.cpp`); as demais seguem so' reservadas/publicadas.
+// `arb_sell` (R4b-2) e' sub-parametro da perna de venda, default true, e fica
+// inerte enquanto `arbitrage` for false.
+struct PricesRework {
+	bool floor_cost = false;
+	bool arbitrage = false;
+	// R4b-2: sub-parametro da perna de VENDA. A perna de compra (R4b-1) e' a
+	// passada `arbitrage`; a venda roda na MESMA passada, depois da compra.
+	// Default `true` preserva o encadeamento do §4.2 (o ON do R4b-2 e' o ON do
+	// R4b-1 com a perna de venda); `false` reproduz o ON do R4b-1 bit a bit e e'
+	// o braco OFF/controle da sub-fase. Nao e' um flip do jogo: `arbitrage`
+	// continua sendo o unico interruptor do R4c2.
+	bool arb_sell = true;
+	// D5: exclusao da comida da arbitragem. `true` e' combinacao nao suportada
+	// (tratada como false com motivo em `config_note`).
+	bool arb_food = false;
+	// D14/D5/D6: defaults DECLARADOS de balanceamento, nao dado observado.
+	double arb_min_spread = 0.05;
+	double arb_cover_days = 1.0;
+	double arb_min_cover_days = 0.5;
+	double bubble_multiple = 3.0;
+	// Diagnostico honesto de configuracao invalida (combinação de flags).
+	std::string config_note;
+};
+
 // R3c - preco mundial emergente. Por produto, guarda os ultimos 30 dias
 // fechados (janela de CALENDARIO) com o valor/volume CIF das transacoes
 // internacionais executadas. Dia com menos de `kMinTxns` transacoes ou sem
@@ -1351,6 +1381,8 @@ struct WorldState {
 	// o preco mundial do R3c (serializado no v45 quando `world_trade`) e o
 	// balanco de pagamentos do R3e (serializado no v45 quando `bop`).
 	ExternalRework external_rework;
+	// R4 (rework.prices): flags do pilar de precos (R4a0 = leitura apenas).
+	PricesRework prices_rework;
 	R3Diag r3;
 	WorldPrice world_price;
 	BopState bop;

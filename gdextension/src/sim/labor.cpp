@@ -15,54 +15,14 @@
 
 namespace ogs {
 void SimCore::phase_labor() {
-	// Minas mais fundas custam mais para operar: opex × fator de profundidade
-	// (1.0 para tudo que não é extração com jazida declarada).
-	auto opex_factor = [this](const City& owner_city, const Building& building) {
-		if (building.input_product >= 0 || building.output_product < 0
-				|| building.output_product >= ws_.products) {
-			return 1.0;
-		}
-		return depth_opex_factor(owner_city.deposits[building.output_product]);
-	};
-	// D-086: TAXA DE OPERAÇÃO da construção. Planta secundária ociosa opera
-	// pelo uso do dia anterior (piso de 5%); mina com estágio esgotado opera no
-	// piso do estágio (a equipe mínima do poço quase parado). Fazenda e
-	// indústria ativa seguem em 100%. Folha e opex acompanham a taxa — sem
-	// isso a mina parada pagaria salário cheio e faliria por definição.
-	//
-	// D-086b (correção): a mina também é limitada pela VENDA, não só pelo
-	// estágio. A produção é `min(estágio, uso)` porque o alvo de produção segue
-	// as vendas do dia anterior; pagar a folha cheia de uma mina operando a 15%
-	// da capacidade (semente com capacidade real maior que a demanda local)
-	// quebrava a firma sem que houvesse defeito de preço. O piso do estágio
-	// continua garantindo a equipe mínima do poço parado.
-	auto operating_of = [this](const City& owner_city, const Building& building) {
-		if (building.mothballed) {
-			return 0.0;
-		}
-		if (building.recipe >= 0 || building.input_product >= 0) {
-			return std::clamp(building.last_utilization, 0.05, 1.0);
-		}
-		if (is_mine_building(owner_city, building)) {
-			return std::clamp(std::min(
-				mine_stage_factor(owner_city, building),
-				building.last_utilization), kMineStageFloor, 1.0);
-		}
-		// D-096 (folha sazonal): fazenda COM plano de safra parada na
-		// entressafra opera a 0% — sem equipe e sem opex, porque não há safra
-		// para pagar a conta (era a causa das falências de primárias em 365 d).
-		const std::size_t city_index = static_cast<std::size_t>(
-			&owner_city - ws_.cities.data());
-		if (!crop_working_at(city_index, building.output_product)) {
-			return 0.0;
-		}
-		return 1.0;
-	};
+	// R4a0 (M2): `opex_factor` e `operating_of` saíram daqui para métodos
+	// reutilizáveis em `prices_cost.cpp`, sem mudança de semântica. As chamadas
+	// abaixo resolvem para os métodos do SimCore.
 	// S16: o trabalho é independente por cidade (escreve só na própria cidade e
 	// nas suas construções; lê só dados globais imutáveis no dia) — paralelizável
 	// com resultado bit-idêntico ao serial. A redução não é necessária (não há
 	// acumulador global nesta fase).
-	auto process_city = [this, &opex_factor, &operating_of](std::size_t begin, std::size_t end) {
+	auto process_city = [this](std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
 			const std::vector<int>& local_buildings =
@@ -543,20 +503,10 @@ double SimCore::labor_day(City& city) {
 				building.workers = 0.0;
 			}
 			building.wage = contract_wage;
-			// D-086: mina no último estágio opera no piso — a folha acompanha a
-			// taxa de operação (mesma regra do opex em phase_labor).
-			// D-086b: e a venda limita a operação (`min(estágio, uso)`).
-			double operating = 1.0;
-			if (building.recipe >= 0 || building.input_product >= 0) {
-				operating = std::clamp(building.last_utilization, 0.05, 1.0);
-			} else if (is_mine_building(city, building)) {
-				operating = std::clamp(std::min(
-					mine_stage_factor(city, building),
-					building.last_utilization), kMineStageFloor, 1.0);
-			} else {
-				// D-096: a folha da fazenda sazonal segue o bit do calendário.
-				operating = seasonal;
-			}
+			// R4a0 (M2): a cópia inline passa a chamar `operating_of`. A folha
+			// historicamente NÃO zera a planta hibernada (o `mothballed` só
+			// zera `workers`); `false` preserva o comportamento bit a bit.
+			double operating = operating_of(city, building, false);
 			if (building.recipe >= 0 || building.input_product >= 0) {
 				// PARTE E (D-116): energia servida limita a folha industrial.
 				operating *= std::clamp(city.power_industry_factor, 0.0, 1.0);
@@ -616,19 +566,9 @@ double SimCore::labor_day(City& city) {
 	if (city_index < ws_.buildings_by_city.size()) {
 		for (const int bi : ws_.buildings_by_city[city_index]) {
 			Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
-			double operating = 1.0;
-			if (building.recipe >= 0 || building.input_product >= 0) {
-				operating = std::clamp(building.last_utilization, 0.05, 1.0);
-			} else if (is_mine_building(city, building)) {
-				operating = std::clamp(std::min(
-					mine_stage_factor(city, building),
-					building.last_utilization), kMineStageFloor, 1.0);
-			} else {
-				// D-096: fora da janela de plantio/colheita a fazenda sazonal
-				// não paga folha (equipe liberada).
-				operating = crop_working_at(city_index,
-					building.output_product) ? 1.0 : 0.0;
-			}
+			// R4a0 (M2): mesma chamada da folha; `false` preserva a hibernada
+			// histórica (ver o primeiro bloco de folha em `labor_day`).
+			double operating = operating_of(city, building, false);
 			double plant_payroll = 0.0;
 			for (int level = 0; level < kEducationLevels; ++level) {
 				plant_payroll += building.education_mix[level] * fill[level]

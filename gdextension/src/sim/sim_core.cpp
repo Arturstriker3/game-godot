@@ -1110,6 +1110,8 @@ void SimCore::phase_reset() {
 			city.exported[product] = 0.0;
 			city.import_value[product] = 0.0;
 			city.export_value[product] = 0.0;
+			// R4a0/D13: o frete do dia acompanha o valor importado.
+			city.import_freight[product] = 0.0;
 		}
 		if (city.pop.desired_by_category.size() != ws_.food_products.size()) {
 			city.pop.desired_by_category.assign(ws_.food_products.size(), 0.0);
