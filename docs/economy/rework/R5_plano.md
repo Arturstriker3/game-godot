@@ -1,10 +1,12 @@
-# R5 — Pessoas: plano de implementação (rev3)
+# R5 — Pessoas: plano de implementação (rev4, final)
 
 > Branch `rework/r5-pessoas`, worktree `G:/projetos/opengs-wt-r5`, base **`5de25c15b2a7e242e9a528cc47b4576467c8a744`**
 > (`rework/r4-precos`, R4c2). `main` na abertura = **`931bccb26a203ff57a80a8650ee2a0857052279a`** (R3, sem R4).
-> `rev1` = `68f8f69a`; `rev2` = `b68c74ba` (fechou o CRÍTICO e 8 ALTO do 1º QA); `rev3` fecha os
-> **ALTO parciais do re-QA da rev2** (A5, A6, A7, A8), o **A4**, o **contrato do save v46** e as
-> regressões **N1-N16** do ADENDO (`G:/opengs_tmp/qa_r5_plano.md`) — mapa achado→correção em §0.3.
+> `rev1` = `68f8f69a`; `rev2` = `b68c74ba` (fechou o CRÍTICO e 8 ALTO do 1º QA); `rev3` = `48ff9da4`
+> (fechou os **ALTO parciais do re-QA da rev2** — A5, A6, A7, A8 —, o **A4**, o **contrato do save
+> v46** e as regressões **N1-N16** do ADENDO). **`rev4` registra as 15 decisões do dono de 01/12 em
+> §0.1, zera o §8, corrige os 3 nits do re-QA da rev3 e ajusta o §4** (R5x fora do escopo;
+> D1/D2/D3/D6 autorizados como pré-requisitos de dados). Mapa achado→correção em §0.4.
 > **Estado:** as sub-fases **não começaram**; nenhuma linha de código de sim foi escrita.
 > Spec: `REWORK_spec_mestre.md` §12 (R5), §1.1, §4 e §7. **Nenhuma linha de código de sim neste documento.**
 > Regra de ouro: nada de número inventado — onde o dado não existe, o sistema declara a ausência.
@@ -29,41 +31,81 @@ implementa, não reinterpreta):
 > arquivo. O que se pode conferir é a cobertura item a item e a coerência com o código — é o que
 > este plano faz. Se o dono tiver o texto, vale o dele.
 
-### 0.1 Fora do R5 (anotado, não perdido)
+### 0.1 Decisões do dono (01/12/2026) — R5-D1 a R5-D15
+
+Registro das respostas do dono às 15 perguntas da rev3. **Cada decisão fecha a pergunta
+indicada e vale sobre o texto anterior**: onde o corpo do plano dizia "proposta", "opcional" ou
+"confirmar em §8-Qn", a regra é esta tabela. §8 não tem mais pergunta em aberto.
+
+| ID | Decisão do dono (01/12/2026) | Fecha | Onde entra no plano |
+| --- | --- | --- | --- |
+| **R5-D1** | **Escala oficial = `sim_population ÷ population` = 16,68%** (1.368.443.017 ÷ 8.203.501.062, soma do `cities.json`). As outras medidas — `urban_population ÷ population` = 26,57% e o bloco `simulation_population` = 2.105.914.306 (D-085, 25,67%) — passam a ser **métricas rotuladas**, nunca a escala do jogo. | Q1 | §1, §2.6 (`U_n`, `P_n`), §3.3 (`nation_urban_share`), anexo A5 |
+| **R5-D2** | **Consumo e trabalho por coorte CHEIA**: 8 faixas × 5 estratos = **40 células**, layout **P2 (64 B)** com gênero como split. Nada de agregar no estrato. | Q2 | §2.1, §3.1, §4.3-C |
+| **R5-D3** | **Gênero = SÓ o split demográfico** (`people`, `female`): a contagem feminina serve ao TFR agora e ao recorte militar quando ele existir. **Dimensão plena descartada**, com justificativa registrada: não há mecânica de gênero em salário/cesta (é o padrão da indústria); se a mecânica surgir, a promoção é por **migração de save**, não por dimensão preventiva. | Q3 | §2.1, §3.1 (variante B descartada), §3.2 |
+| **R5-D4** | **Subemprego = FASE PRÓPRIA pós-R5**, fora do R5 — a **sub-fase R5x sai do escopo** (sem rodada, flag ou gate). **D3 (ILOSTAT + classificação de renda) AUTORIZADO já**: o R5d calibra a taxa de desemprego contra a faixa observada **sem circularidade**. | Q4 | §0.2, §2.7, §2.4, §4.3-E, §6-D3, §7 |
+| **R5-D5** | **Pipeline D1 (Barro-Lee/UNESCO) AUTORIZADO**: semente **2010** (último observado da v2.2) e `education[3]` redefinido como **<8 / 8-12 / >12** anos derivados de `edu_years`. | Q5 | §2.5, §4.3-F, §6-D1, §7 |
+| **R5-D6** | **Moradia = obrigação reservada como hoje** (`stratum_rent_bill`, `consumption.cpp:634-647`). Degrau **elástico / despejo fica para o R7** — o R5 não mexe no significado de "não pagar aluguel". | Q6 | §2.2 (degrau 1), §4.3-B |
+| **R5-D7** | **Colchão = 6 meses de cesta COMPLETA** (não só alimentar), com **queda conjunta** da constante de abertura de negócio (`city_food_reserve`): os dois usos caem juntos e o **gate B mede ambos** (comida e negócios abertos). | Q7 | §2.2, §4.1 (`cushion_months`), §4.3-B |
+| **R5-D8** | **Migração = âncora pela VARIAÇÃO** da trajetória WUP sobre `U_n(0)` (o nível do WUP nunca é perseguido), **numerador `sim_population`**, **D2 AUTORIZADO para as 179 nações** com **2026 como base** e **rateio pro rata do estoque rural aceito**. | Q8 | §2.6, §4.3-G, §6-D2 |
+| **R5-D9** | **`k` do TFR POR NAÇÃO confirmado** (dado derivado do próprio arquivo; constante mundial descartada com o erro medido). | Q9 | §2.3, §4.3-D, anexo A1 |
+| **R5-D10** | **D6 (WPP mortes por idade) AUTORIZADO**: os pesos de morte ganham o gradiente real **65-74 / 75+** e o `e0` sai da **tábua** por nação. | Q10 | §2.3, §4.3-C2/D, §6-D6 |
+| **R5-D11** | **Prêmio salarial = POLÍTICA DECLARADA** com **piso por nível** — provisório, e **vira alavanca na fase política** (não tenta emergir do mercado). | Q11 | §2.4, §4.3-E, §5 |
+| **R5-D12** | **Cultura / religião / política = VAZIO DECLARADO** nesta fase; **Pew entra na fase política**, com o recorte e o dono do pipeline definidos lá. Aceite explícito da ausência — não é lacuna técnica escondida. | Q12 | §2.1, §3.3, §6-D4 |
+| **R5-D13** | **Modificadores de fecundidade DEFAULT OFF** no fechamento: o **R5g entrega TFR = WPP declarado**; o **ON calibrado fica para laboratório posterior** (com o custo de dupla contagem medido lá, não no fechamento). | Q13 | §0.3-P9, §2.3, §4.1, §4.3-D |
+| **R5-D14** | **Limiar do prêmio = `1,10`**, comparação **ESTRITA** (`premium > 1,10`). A igualdade exata (`1,15`) não abre escola e não é aceita por tolerância. | Q14 | §0.3-P10, §2.4, §4.1 (`study_premium_threshold`), §4.3-E |
+| **R5-D15** | **Envelhecimento = regra `1/largura`**, com o **gate C2 (±1,0% por faixa antiga)** decidindo: se o legado desviar, **o refinamento é adotado** e o desvio é publicado — não se volta ao `1/20` para "bater o número". | Q15 | §2.1 (H1), §4.3-C2 |
+
+> **Pré-requisitos de dados** (D1, D2, D3, D6) passam a estar **autorizados**, com dono =
+> **pipeline de dados** (§6/§7). Autorização de fonte **não** é autorização de número: sem o
+> arquivo, o caminho continua o legado declarado (`education_seed = "none"`, `cohorts_ready =
+> false`, `migration_anchor = "none"`).
+
+### 0.2 Fora do R5 (anotado, não perdido)
 
 | Item | Situação | Encaminhamento |
 | --- | --- | --- |
-| **Fuga para o subemprego endógeno** | Aprovado 26/11 no spec §4, **não listado** no §12-R5 | **Proposta: sub-fase opcional R5x** (ou fase própria). **Pergunta ao dono** (§8-Q4). |
+| **Fuga para o subemprego endógeno** | Aprovado 26/11 no spec §4, **não listado** no §12-R5 | **Decidido (01/12): fase própria pós-R5**; a sub-fase opcional **R5x sai do escopo** (`R5-D4`). Desenho mínimo preservado em §2.7. |
 | **Fusão `firm_cash` + `service_cash`** e **Empresas nomeadas** | Outro item do spec, não é R5 | Fica para a fase do item de empresas. R1a já criou o `private_cash` com sub-saldos; a fusão é decisão separada. |
 | **Pensão / seguro-desemprego / ações** | Política | Não entra: R5 só cria o **estado** de desemprego com história (que a política vai ler). |
 | **Migração internacional** | Política | `phase_migration` continua só interna (região↔polo, cidade↔cidade). |
+| **Degrau elástico de moradia / despejo** | Fora do R5 | **R7**, pela decisão `R5-D6` (hoje a moradia continua reservada). |
+| **Pew (religião × política)** | Fase política | Vazio declarado nesta fase (`R5-D12`); o pipeline e o recorte são da fase política. |
 
-### 0.2 Decisões de desenho deste plano (pré-aprovação do dono)
+### 0.3 Decisões de desenho deste plano (ratificadas em 01/12)
 
-São as escolhas que **não** estão fechadas pelo normativo; ficam explícitas para o dono
-vetar antes do código (§8 tem as perguntas, Q1-Q15).
+São as escolhas que **não** estão fechadas pelo normativo. O dono ratificou o bloco em 01/12:
+**P2 → R5-D2, P6/P8 → R5-D8, P7 → R5-D9, P9 → R5-D13, P10 → R5-D14**; P1, P3, P4, P5 e P11
+seguem como desenho desta proposta (não eram pergunta ao dono).
 
 | ID | Decisão | Por quê |
 | --- | --- | --- |
 | **P1** | As 8 faixas são **0-14, 15-24, 25-34, 35-44, 45-54, 55-64, 65-74, 75+**, derivadas do WPP (`WPP2024_PopulationByAge5GroupSex_Medium.csv.gz`, pinado por SHA-256 no `age_structure_2026.json.files`). | Mapeamento **exato** dos grupos de 5 anos. O CSV cru é **gitignored** (`tools/build_age_structure.py:11`); o que está versionado é o JSON de 5 faixas. O R5a precisa **estender o builder** e versionar `age_structure_8bands_2026.json` (mesma fonte, mesmo SHA). Sem esse arquivo, `cohorts_ready = false` em todo mundo (caminho legado). |
-| **P2** | O estado é **40 células** por pool = 8 faixas × 5 estratos; o gênero é **split dentro da célula** (`people`, `female`), não uma terceira dimensão do array. | Consumo é a fase cara (`income` 0,767 ms/dia contra `labor` 0,103 ms/dia em A0) e **não há mecanismo de gênero** em cesta/salário. 40 células × 64 B = **2.560 B/pool** (§3.1). |
+| **P2** | O estado é **40 células** por pool = 8 faixas × 5 estratos; o gênero é **split dentro da célula** (`people`, `female`), não uma terceira dimensão do array. | Consumo é a fase cara (`income` 0,767 ms/dia contra `labor` 0,103 ms/dia em A0) e **não há mecanismo de gênero** em cesta/salário. 40 células × 64 B = **2.560 B/pool** (§3.1). **Ratificada: `R5-D2`.** |
 | **P3** | `kMaxNeedsLevels` **não** cresce de 3 para 5 na primeira rodada: os 5 degraus de Maslow são um **eixo novo** (`maslow_spend[5]`, `maslow_level[5]`) e os 3 níveis antigos (`level_spend/level_cap/needs_level`) continuam com o sentido atual. O mapeamento degrau→máquina existente está na tabela do §2.2. | A UI lê `needs_level` (`core/ui/screens/population_screen.gd:508`) e o status publica `income_level_share[4]`. Crescer o array muda contrato de tela fora do escopo do R5. |
 | **P4** | As chaves de status existentes (`income_strata`, `stratum_population`, `income_level_share`, `age_bands`, `labor.*`) passam a ser **projeções derivadas** das coortes, com o **mesmo tipo e tamanho**. | Testes e telas leem essas chaves; o R5 não pode quebrá-las (`strata_test`, `labor_market_test`, `economy_world_test`, `population_age_test`, `services_test`). |
 | **P5** | O flag de cada sub-fase é **independente** e o compilado é **OFF** (`PeopleRework{}`), como `ExternalRework`/`PricesRework`. | Um mundo sem `definitions` mantém a regra de hoje, bit a bit. |
-| **P6** | A **âncora de migração** é a **variação** da trajetória de urbanização aplicada ao **nível do próprio mundo**: `alvo_n(t) = U_n(0) + (WUP_n(t) − WUP_n(2026))`. O **nível** do WUP **não** é alvo (o mundo mede outra definição de "urbano"; medido: gap de 19-66 p.p. nas 10 âncoras). | Ancorar no nível **daria teleporte**: o fluxo do primeiro mês seria `gap × P / horizonte` = centenas de milhares a milhões de pessoas/mês (§2.6). Ancorar na variação faz `F_n` ser `≈ ΔU do ano / 12`, e o fluxo do mês 1 é o passo da série. |
-| **P7** | O **TFR usa `k` por nação** (dado derivado do próprio arquivo), não uma constante mundial. | Medido: com a mediana mundial, o CBR do dia 0 erra **p50 6,49% / p95 17,54% / máx 44,32%** (QAT). Com `k` por nação a igualdade é **identidade por construção**. `k_tfr` tem dimensão **[1/ano]** (não é adimensional — correção de N13). Ver §2.3 e o anexo aritmético. |
-| **P8** | A migração é **duas camadas**: alvo **nacional** (variação da trajetória, dado) e fluxo **regional** (mecanismo, rateio declarado), com **teto de fluxo** e sem acelerar além da série. | `urban_share` é nacional e o fluxo é entre pools regionais; misturar os dois níveis (como a rev1 fazia) não tem coordenador nacional. Ver §2.6. |
-| **P9** | Os **modificadores** de fecundidade são desvios em torno do **próprio dia 0** do modelo, não em torno da trajetória WPP (que não traz renda/educação). Default **desligado** (`expoentes = null` ⇒ TFR = WPP puro). | O WPP Medium **já embute** tendências de renda/educação/urbanização; aplicar modificadores "por cima" conta a transição duas vezes. Ligados, os expoentes são ajustados no laboratório para fechar o alvo de 2100, e o gate roda **OFF** (réplica pura do WPP) e **ON** (banda declarada). **É decisão do dono (§8-Q13):** o normativo item 3 pede "modificadores vivos", o default é OFF. |
-| **P10** | O prêmio de matrícula usa o **prêmio consecutivo** `wage[dst]/wage[src]` que o código já lê (`labor.cpp:365-367`) contra um **limiar declarado `T = 1,10`**, comparação **estrita `>`**, e o limiar fica no `rework.json` para auditoria. | Com `T = 1,15` (= `kLaborWageRatio[1]`) o caso de **piso dominante** produz `premium(0→1) = 1,15` **exato** (não `>` 1,15) e `premium(1→2) = 1,30/1,15 = 1,1304 < 1,15`: a escola não abre justamente no caso que o fix deve resolver. `T = 1,10 < 1,1304` (o menor passo) abre os dois degraus por margem. §2.4/§4.3-E; confirmar em §8-Q14. |
+| **P6** | A **âncora de migração** é a **variação** da trajetória de urbanização aplicada ao **nível do próprio mundo**: `alvo_n(t) = U_n(0) + (WUP_n(t) − WUP_n(2026))`. O **nível** do WUP **não** é alvo (o mundo mede outra definição de "urbano"; medido: gap de 19-66 p.p. nas 10 âncoras). | Ancorar no nível **daria teleporte**: o fluxo do primeiro mês seria `gap × P / horizonte` = centenas de milhares a milhões de pessoas/mês (§2.6). Ancorar na variação faz `F_n` ser `≈ ΔU do ano / 12`, e o fluxo do mês 1 é o passo da série. **Ratificada: `R5-D8`.** |
+| **P7** | O **TFR usa `k` por nação** (dado derivado do próprio arquivo), não uma constante mundial. | Medido: com a mediana mundial, o CBR do dia 0 erra **p50 6,49% / p95 17,54% / máx 44,32%** (QAT). Com `k` por nação a igualdade é **identidade por construção**. `k_tfr` tem dimensão **[1/ano]** (não é adimensional — correção de N13). Ver §2.3 e o anexo aritmético. **Ratificada: `R5-D9`.** |
+| **P8** | A migração é **duas camadas**: alvo **nacional** (variação da trajetória, dado) e fluxo **regional** (mecanismo, rateio declarado), com **teto de fluxo** e sem acelerar além da série. | `urban_share` é nacional e o fluxo é entre pools regionais; misturar os dois níveis (como a rev1 fazia) não tem coordenador nacional. Ver §2.6. **Ratificada: `R5-D8`** (rateio pro rata aceito). |
+| **P9** | Os **modificadores** de fecundidade são desvios em torno do **próprio dia 0** do modelo, não em torno da trajetória WPP (que não traz renda/educação). Default **desligado** (`expoentes = null` ⇒ TFR = WPP puro). | O WPP Medium **já embute** tendências de renda/educação/urbanização; aplicar modificadores "por cima" conta a transição duas vezes. Ligados, os expoentes são ajustados no laboratório para fechar o alvo de 2100, e o gate roda **OFF** (réplica pura do WPP) e **ON** (banda declarada). **Decidido (`R5-D13`):** default **OFF** no fechamento — o normativo item 3 pede "modificadores vivos", e a resposta do dono é entregá-los **desligados e declarados** no R5g, com o ON calibrado em laboratório posterior. |
+| **P10** | O prêmio de matrícula usa o **prêmio consecutivo** `wage[dst]/wage[src]` que o código já lê (`labor.cpp:365-367`) contra um **limiar declarado `T = 1,10`**, comparação **estrita `>`**, e o limiar fica no `rework.json` para auditoria. | Com `T = 1,15` (= `kLaborWageRatio[1]`) o caso de **piso dominante** produz `premium(0→1) = 1,15` **exato** (não `>` 1,15) e `premium(1→2) = 1,30/1,15 = 1,1304 < 1,15`: a escola não abre justamente no caso que o fix deve resolver. `T = 1,10 < 1,1304` (o menor passo) abre os dois degraus por margem. §2.4/§4.3-E; **decidido: `R5-D14`** (1,10 estrito). |
 | **P11** | O **R5d não depende de D1**: o nível/escolaridade da célula vem de `pop.stratum_education_mix[5][3]`, que **já existe no estado** (`strata.cpp:198-207`), não de `edu_years` (R5e). | `edu_years` por célula só nasce com o Barro-Lee (D1). Amarrar o emprego a ele bloquearia o R5d "sem D1" — e o fix do prêmio, que é do R5d, ficaria preso. O R5e **troca a fonte** da mesma matriz quando entrar (gate F). §2.4/§2.5. |
 
-### 0.3 Correções — achado do QA → resolução
+### 0.4 Correções — achado do QA → resolução
+
+#### rev4 (esta) — os 3 nits do re-QA da rev3
+
+| ID | Nit (por que a rev3 não bastou) | Resolução na rev4 |
+| --- | --- | --- |
+| **n1** | A **sentinela `-1,0`** de `edu_years` (N12) não estava na **tabela de guardas do §2.3**: `max(-1,0, ε)` devolveria `ε` e o fator sairia diferente de 1,0 — `no_data` viraria "escolaridade quase zero". | Linha própria na tabela de guardas: `edu_years = -1,0` ⇒ **fator 1,0** + `tfr_modifier.education = "no_data"`; `max(·, ε)` vale só para `edu_years ≥ 0`. O caso entra no teste de borda (**5 casos**). §2.3, §4.3-D. |
+| **n2** | A linha **M9** (bloco rev2) ainda descrevia o gate G **antigo** ("≥ 4% do gap inicial / +0,5 p.p."), que a âncora na variação (N1) tornou inaplicável — parecia gate vigente. | M9 passa a declarar que **foi substituída na rev3**: mês 1 ≤ 1,05× o passo e 365 d ∈ [0,5×; 1,25×] o passo anual. §2.6, §4.3-G. |
+| **n3** | A tabela do save (§3.2) rotulava como "**chave nova**" uma classe de números que **não é chave do save** (só status/payload, nunca gravada). | Rótulo corrigido para "não é chave do save". §3.2. |
 
 #### rev3 (re-QA da rev2, ADENDO de 01/12/2026) — os ALTO parciais e as regressões N1-N16
 
 | ID | Achado no re-QA (por que a rev2 não bastou) | Resolução na rev3 |
 | --- | --- | --- |
-| **A5 / N1** | A `U_n` do mundo (`Σ sim_population / Σ population`) não é o nível do WUP (gap de **19-66 p.p.** nas 10 âncoras). Com `alvo = WUP(t)`, o fluxo do dia 0 é `gap × P / horizonte` = **~143 mil/mês (ETH) a ~3,5 M/mês (CHN)** — teleporte. | O alvo passa a ser a **trajetória**: `alvo_n(t) = U_n(0) + ΔWUP_n(t)` com `ΔWUP_n(t) = WUP_n(t) − WUP_n(2026)`, `U_n(0)` medido no mundo e **congelado no 1º tick com a flag**; fluxo = passo mensal da série, **teto** `kMigrationMonthlyMax × rural_pop` e vaga de moradia; `migration_capped` publicado. O **gap de definição** vira diagnóstico (`nation_urban_gap_definition`), nunca gate. Gate G refeito (mês 1 ≤ passo, 365 d ≥ 0,5× e ≤ 1,25× o passo anual). §0.2-P6/P8, §2.6, §4.3-G, anexo. |
+| **A5 / N1** | A `U_n` do mundo (`Σ sim_population / Σ population`) não é o nível do WUP (gap de **19-66 p.p.** nas 10 âncoras). Com `alvo = WUP(t)`, o fluxo do dia 0 é `gap × P / horizonte` = **~143 mil/mês (ETH) a ~3,5 M/mês (CHN)** — teleporte. | O alvo passa a ser a **trajetória**: `alvo_n(t) = U_n(0) + ΔWUP_n(t)` com `ΔWUP_n(t) = WUP_n(t) − WUP_n(2026)`, `U_n(0)` medido no mundo e **congelado no 1º tick com a flag**; fluxo = passo mensal da série, **teto** `kMigrationMonthlyMax × rural_pop` e vaga de moradia; `migration_capped` publicado. O **gap de definição** vira diagnóstico (`nation_urban_gap_definition`), nunca gate. Gate G refeito (mês 1 ≤ passo, 365 d ≥ 0,5× e ≤ 1,25× o passo anual). §0.3-P6/P8, §2.6, §4.3-G, anexo. |
 | **A5 (efeito)** | `migration_horizon_months = 180` era default não perguntado e o "≈ 6,5% do gap em 365 d" vinha dele. | O **horizonte sai do schema**: o passo é o da série (anual/12). A linha `1 − (1 − 1/180)^12 = 0,0646` sai do gate G e do anexo. |
 | **A7 / N2** | Três definições incompatíveis de `maslow_spend` (tabela "= level_spend", identidade que inclui o 45%, fórmula elástica com resíduo em poupança) → o gate B `Σ maslow_spend == Σ consumo` é impossível. | **Uma** definição: `maslow_spend[k]` é **dinheiro efetivamente gasto** no degrau `k`, registrado **no mesmo ato de compra** que escreve `level_spend` (uma saída de caixa, duas visões). O orçamento discricionário é o `needs_budget[s]` que **já existe** (`consumption.cpp:643-657`), rateado às células. `level_spend`, `level_cap` e `needs_level` **mantêm o sentido** (P3). Gate B reescrito: igualdades que são identidade por construção (comida e aluguel = o mesmo número; `maslow_spend[k]` = `level_spend[j]` com a comida do nível 0 subtraída; orçamento e partida dobrada). §2.2, §4.3-B. |
 | **A7 (schema)** | N9: `maslow_elasticity`/`maslow_income_exponent` escalares, mas a forma precisa de `e[k]`/`g[k]`. | Viram **arrays de 3** (degraus 2, 3, 4) no `rework.json`, com `g[4] > g[3] > g[2] ≥ 0` validado no load. §4.1. |
@@ -110,13 +152,13 @@ vetar antes do código (§8 tem as perguntas, Q1-Q15).
 | --- | --- | --- |
 | **M1** | `status_nation` **publica** desemprego (contagem + taxa por nível). | Texto corrigido: falta só a **taxa agregada** e a agregação por **região** — não "publica nada". §1.5, §3.3. |
 | **M2** | Snapshot 81,4 MB atribuído ao v45; é D-101/**v25**. | O número vira "referência do v25 (D-101)"; a base de comparação é **o snapshot medido no R5.0** e o gate de save é **absoluto em MB**. §1.7, §3.2, §4.3-C. |
-| **M3** | WPP "já no repo" — os 3 CSV são gitignored. | Dito "baixado cru em `tools/data/` (gitignored) **+ SHA-256 pinado** em `age_structure_2026.json.files`"; os 3 SHA estão transcritos no §6. §0.2-P1, §6. |
+| **M3** | WPP "já no repo" — os 3 CSV são gitignored. | Dito "baixado cru em `tools/data/` (gitignored) **+ SHA-256 pinado** em `age_structure_2026.json.files`"; os 3 SHA estão transcritos no §6. §0.3-P1, §6. |
 | **M4** | `simulation_population` 1,33 bi × 2,105 bi; Q1 calcula 16,2% errado. | Três populações nomeadas (D-064): `sim_population` ~1,33 bi, `urban_population` 2.105.914.306, `population` 8.203.501.062; a razão urbana é **25,7%** (2.105.914.306 / 8.203.501.062). Q1 refeita. §1, §8-Q1. |
 | **M5** | "R4c2 sem pin" — há `4735e47f` em 365 d. | Base declarada: **365 d = `4735e47f`** (`--prices-floor --prices-arbitrage --prices-arb-sell=0 --r4-diag`, mesmo mundo do controle `arb_sell=0` do R4b-2: 12 falências, 113/179); **10/90 d a medir no R5.0**, junto com a confirmação de que `--r4-diag` é sha-neutro nesse pin. §4.2. |
 | **M6** | Gate de perf não mede o risco (`wall_s 1,10×` = +209 ms/dia) e não declara o modo. | Gate **primário por fase** (`income + labor` p50 ≤ 1,30 ms/dia e ≤ 1,10× do R5.0 no mesmo harness), `tick_wall p95 ≤ 50 ms` e `wall_s ≤ 1,10×` como **teto secundário**, com **modo e baseline nomeados** por gate. §4.3-P. |
 | **M7** | Gate de tamanho de save sem limite. | Limite fixado: **Δ ≤ +12 MB** (JSON) / **≤ +7 MB** (base64), medido no R5a e no R5g. §4.3-C. |
 | **M8** | R5.0 sem flag muda status/export; golden de status quebra; custo do export não declarado. | "Bit a bit" vale só para `trajectory_sha256`; o **golden de status é regenerado e revisado** no R5.0. Export: **agregado por nação todo dia** + **por pool só nos dias de gate** (0/10/90/365), com o custo declarado. §4.3-R5.0, §4.4. |
-| **M9** | Gate G sem piso ("se aproxima" passa com 0). | Piso declarado: **≥ 4% do gap inicial fechado em 365 d** (esperado ≈ 6,5% com vaga livre) e **sem ultrapassar** o alvo em +0,5 p.p. §4.3-G. |
+| **M9** | Gate G sem piso ("se aproxima" passa com 0). | **Substituído na rev3** — o gate da rev2 media o fechamento do **gap de nível**, que deixou de ser alvo (A5/N1). Vigente: **mês 1 ≤ 1,05× o passo da série** e **365 d ∈ [0,5×; 1,25×] o passo anual**, com `migration_capped` observável; o "≥ 4% do gap / +0,5 p.p." **sai**. §2.6, §4.3-G. |
 | **M10** | Bandas de D/E não declaradas; D3 sem classificação de renda. | Bandas **declaradas antes da medição**: desemprego 15+ ambos os sexos, ILO modelled 2024, faixa [p25, p75] do **grupo de renda do World Bank** (4 grupos, classificação FY2026); população mundial ±1,0% do WPP Medium 2027. §4.3-D/E, §6-D3. |
 | **M11** | Pesos de morte em 8 faixas precisam de mortes por idade; `e0` sem método. | Os 8 pesos são obtidos por **duplicação de taxa** (preserva a massa da faixa antiga, mesma regra do `kAgeAgingAnnual`) — **sem dado novo**; a melhoria do gradiente 65-74/75+ fica opcional em **D6**. `e0` ganha método declarado (tábua abreviada com `mx = mortes/população` por faixa). §2.3. |
 | **M12** | TFR por célula × nascimentos somados por faixa. | **TFR por pool**: modificadores agregados por população; nascimentos alocados às células **pro rata das mulheres 15-49**. Coerente com 40 células. §2.3. |
@@ -161,7 +203,8 @@ Cada cidade tem **dois pools** de população: o **urbano** (`Pop`, aglomeraçã
 **20 cidades** têm `region_pop = 0`. Razões do dia 0, medidas na rev3: `Σ sim_population ÷
 Σ population` = **16,68%**; `Σ urban_population ÷ Σ population` = **26,57%**; o bloco do
 D-085 (2.105.914.306) dá **25,67%** e **não** se soma ao `cities.json` (medidas diferentes —
-é o N14; a Q1 pergunta qual é a escala).
+é o N14; a escala oficial é a **primeira** — decisão `R5-D1`, e as outras duas viram métricas
+rotuladas).
 
 ### 1.1 Onde as pessoas vivem hoje
 
@@ -437,10 +480,12 @@ mensal). Duas afirmações **diferentes**, que a rev2 juntava numa só:
      **±1,0% relativo por faixa antiga** da trajetória do mesmo mundo em 5 faixas, em
      10/90/365 d — e a **massa é conservada exatamente** (`Σ people` antes = depois,
      ≤ 1e-12, por construção do envelhecimento).
-   - Se o desvio passar de 1,0%, o número medido é **publicado e o dono decide** (§8-Q15:
-     adotar o refinamento ou manter o `1/20` legado); o plano **não** esconde o desvio.
-   - A composição interna de 65+ (65-74 vs 75+) é **publicada como diagnóstico** (não há
-     dado de mortes por idade sem D6); o `e0` sai dela (§2.3).
+   - Se o desvio passar de 1,0%, o número medido é **publicado** e a decisão **já está tomada**
+     (`R5-D15`): **adota-se o refinamento `1/largura`** e o desvio fica como diagnóstico; não se
+     volta ao `1/20` legado para "bater" a projeção, e o plano **não** esconde o desvio.
+   - A composição interna de 65+ (65-74 vs 75+) é **publicada como diagnóstico**; com **D6
+     autorizado** (`R5-D10`) ela vem do dado (mortes por idade do WPP), e a duplicação de peso
+     fica só como fallback de nação ausente. O `e0` sai da tábua (§2.3).
 
 **Com `cohorts = false` nada disso existe** e o mundo é o de hoje, bit a bit.
 
@@ -461,7 +506,8 @@ A poupança acompanha (como hoje) — é o que mantém a conservação.
 lidas de `data/definitions/culture/city_cultures.csv` (o arquivo já traz
 `city_id,nation,city,cultures` por cidade, ex.: `ABW-ORA → neerlandes:88;outras:12`) e de
 `cultures.csv` (religião por cultura). **Política não tem fonte no repo** — entra como
-distribuição vazia declarada (§6-D4) e é **pergunta ao dono** (Q12).
+distribuição vazia declarada (§6-D4) e é **vazio aceito pelo dono** (`R5-D12`: Pew só na fase
+política).
 
 ### 2.2 R5b — Maslow: 5 degraus, fatias elásticas, fim dos 45%
 
@@ -472,13 +518,14 @@ níveis antigos continuam com o sentido atual (P3). **`maslow_spend[k]` tem UMA 
 > **`maslow_spend[k]` = o valor efetivamente comprometido no degrau `k`**, numa **única**
 > fonte por degrau: nos degraus **0** e **2..4**, dinheiro **gasto**, registrado no **mesmo
 > ato de compra** que escreve `level_spend`; no degrau **1**, a **obrigação reservada** para
-> moradia (`stratum_rent_bill`, que hoje é reserva, não pagamento — Q6 muda isso ou não).
+> moradia (`stratum_rent_bill`, que hoje é reserva, não pagamento — `R5-D6` mantém a reserva
+> no R5; o degrau elástico é do R7).
 > É **uma** leitura de caixa, não três definições que se somam.
 
 | Degrau | Nome | O que existe hoje (arquivo:linha) | O que muda no R5 |
 | ---: | --- | --- | --- |
 | 0 | **comida** | cesta alimentar por estrato (`consumption.cpp:192-197`, `needs_food_level`) | **mantido**; `maslow_spend[0] = food_spend` (o mesmo número, não uma cópia) |
-| 1 | **moradia** | `housing::daily_rent_obligation` **reservado** (`consumption.cpp:634-647`, `stratum_rent_bill[s]`) | vira **degrau explícito** na ordem de prioridade; continua obrigação **reservada** (não é caixa gasto — `stratum_rent_bill` só é escrito e zerado, `consumption.cpp:647`, `sim_core.cpp:1041`) até a Q6 |
+| 1 | **moradia** | `housing::daily_rent_obligation` **reservado** (`consumption.cpp:634-647`, `stratum_rent_bill[s]`) | vira **degrau explícito** na ordem de prioridade; continua obrigação **reservada** (não é caixa gasto — `stratum_rent_bill` só é escrito e zerado, `consumption.cpp:647`, `sim_core.cpp:1041`) — **`R5-D6`: o degrau elástico/despejo fica para o R7** |
 | 2 | **serviços básicos** | `service_spend = 45% da renda doméstica` (`:217-223`) **+** a linha `clothing` do nível `basic` (`needs.json`) | o 45% **morre**: `maslow_spend[2]` é a compra efetiva do degrau 2, limitada por `demanda[2]` e pelo orçamento; `service_base` passa a ler esse valor (não a fração) |
 | 3 | **conforto** | nível `life` do `needs.json` (`level_index = 1`) | **mantido**, mas a alocação deixa de ser "o que sobra do laço" e passa a ser `share[3]` (abaixo) |
 | 4 | **luxo** | nível `luxury` do `needs.json` (`level_index = 2`) | **mantido**, com `share[4]` |
@@ -492,7 +539,7 @@ orçamento do estrato às células por população (rateio declarado, soma prese
 ```
 R_cel      = needs_budget[s(cel)] · people_cel / people_s          // Σ_cel R_cel = needs_budget[s]
 cesta_cel  = food_spend_s[s(cel)] · people_cel / people_s           // comida do estrato, rateada
-aluguel_cel= stratum_rent_bill[s(cel)] · people_cel / people_s      // reserva, não pagamento (Q6)
+aluguel_cel= stratum_rent_bill[s(cel)] · people_cel / people_s      // reserva, não pagamento (R5-D6)
 ref_pool   = Σ_s needs_budget[s] / Σ_s people_s                    // referência: orçamento médio pc do pool
 renda_pc   = R_cel / people_cel
 ratio      = clamp(renda_pc / max(ref_pool, ε), ε, 1e4)            // ε = 1e-6 (A6/N4)
@@ -551,13 +598,27 @@ os números.
 base — e a conservação é verificada: o que é debitado dos quintis é creditado a eles mesmos,
 como hoje).
 
-**Reserva de segurança: 6 meses.** `kFoodReserveDays` 3650 → **6 meses ≈ 182,5 dias**,
-com **dona única** da constante nos **dois** usos: `consumption.cpp:648-651` e
-`city_food_reserve` (`services.cpp:134-146`). Alinha com
-`banks.liquidity.protected_food_months = 6.0` (`data/definitions/economy/rework.json`), que
-já existe. **Risco declarado:** o colchão de 10 anos foi criado para o conforto não drenar a
-poupança que importa comida (EGY/SAH; `sim_constants.h:485-491`). O gate B reprova se a
-comida piorar vs o pin e mede a abertura de negócios de serviço (2º uso).
+**Reserva de segurança: 6 meses de cesta COMPLETA (`R5-D7`).** `kFoodReserveDays` 3650 →
+**`cushion_months = 6.0` × o custo mensal da cesta completa** do pool:
+
+```
+cesta_completa_mensal = 30 · Σ_{k ∈ {0,2,3,4}} cesta_diária_pc[k]   // aos preços do dia
+colchão               = (cushion_months / 12) · cesta_completa_mensal · people_pool
+```
+
+A cesta completa é a do §2.2, no **padrão de compra corrente** do pool: degraus **0 (comida)**
+e **2..4 (serviços básicos, conforto, luxo)** aos preços do dia; o **aluguel (degrau 1) não
+entra**: é obrigação reservada, não cesta (`R5-D6`). Sai da unidade "dias de comida" para
+"meses de cesta" — a conversão é **medida e publicada** no gate B, nunca presumida.
+
+**Dona única da constante, nos DOIS usos.** `consumption.cpp:648-651` (poupança-alvo) e
+`city_food_reserve` (`services.cpp:134-146`, abertura de negócio) leem a **mesma**
+`cushion_months`; os dois caem juntos (`R5-D7`) — não se mantém o 2º uso em "dias de comida"
+enquanto o 1º vira meses de cesta. Alinha com `banks.liquidity.protected_food_months = 6.0`
+(`data/definitions/economy/rework.json`), que já existe. **Risco declarado:** o colchão de 10
+anos foi criado para o conforto não drenar a poupança que importa comida (EGY/SAH;
+`sim_constants.h:485-491`). O gate B reprova se a comida piorar vs o pin **e** mede a abertura
+de negócios de serviço (2º uso) — **os dois** entram no gate, como o dono pediu.
 
 **Dívida de família:** `stratum_debt` **continua morto** (hoje só recebe `= 0,0`,
 `strata.cpp:306`): o R5 não passa a usá-lo e **não inventa dívida**. A chave **permanece no
@@ -630,7 +691,7 @@ férteis da mesma fonte. O builder grava `k_tfr` por nação em
 
 ```
 f_renda = (max(renda_pc, ε) / max(renda_pc_0, ε))^a
-f_edu   = (max(edu_years, ε) / max(edu_years_0, ε))^b
+f_edu   = (max(edu_years, ε) / max(edu_years_0, ε))^b   // edu_years = -1,0 ⇒ fator 1,0 (no_data)
 f_urban = (clamp(urban_share, ε, 1))^c
 TFR_efetivo = TFR_neutro(y) · f_renda · f_edu · f_urban        com a,b,c ≤ 0
 CDR_efetivo = CDR_neutro(y) · (1 + severidade_fome) · (1 − saúde_normalizada)
@@ -643,15 +704,17 @@ CDR_efetivo = CDR_neutro(y) · (1 + severidade_fome) · (1 − saúde_normalizad
 | `renda_pc` | qualquer | `max(renda_pc, ε)` | célula sem renda (desempregada, sem VA) existe; `0^a` com `a<0` = +∞ |
 | `renda_pc_0` | `0` | `≥ ε` senão **fator 1,0** + `tfr_modifier.income = "no_data"` | país sem renda per capita no dia 0 |
 | `edu_years` | `0` | `max(edu_years, ε)` | a faixa 0-14 tem 0 anos por construção |
-| `edu_years_0` | `0` | `≥ ε` senão **fator 1,0** + `tfr_modifier.education = "no_data"` | nação sem escolaridade no dia 0 |
+| `edu_years` | **`-1,0` (sentinela `no_data`, N12)** | **fator 1,0** + `tfr_modifier.education = "no_data"` | `-1,0` não é idade nem escolaridade: é ausência (§3.2). **`max(·, ε)` vale só para `edu_years ≥ 0`** — a sentinela nunca vira `ε` |
+| `edu_years_0` | `≤ 0` ou `-1,0` | `≥ ε` senão **fator 1,0** + `tfr_modifier.education = "no_data"` | nação sem escolaridade no dia 0 (`no_data`) |
 | `urban_share` | `-1` (169 nações) | **fator 1,0** + `tfr_modifier.urban = "no_data"` | ausência declarada (dado não existe) |
 | `urban_share` | `0` | `max(urban_share, ε)` | `0^c` com `c<0` = +∞ |
 | `ref_pool` (Maslow, §2.2) | `0` | `max(ref_pool, ε)`; `ratio` clampado em `[ε, 1e4]` | pool sem orçamento discricionário |
 | resultado | qualquer | `TFR_efetivo = max(0, ·)`; gate **0 NaN / 0 inf** | — |
 
-- **Teste de borda obrigatório** (C++ `sim_unit_tests`, tabela com 4 casos: renda 0,
-  `edu_years` 0, `urban_share` 0, `urban_share` −1): o fator é **finito**, o motivo aparece
-  no status e nada vira NaN. O gate D repete o "0 NaN / 0 inf" sobre status, save e digest.
+- **Teste de borda obrigatório** (C++ `sim_unit_tests`, tabela com **5 casos**: renda 0,
+  `edu_years` 0, `edu_years` **−1,0** (sentinela), `urban_share` 0, `urban_share` −1): o fator
+  é **finito**, o motivo aparece no status e nada vira NaN. O gate D repete o "0 NaN / 0 inf"
+  sobre status, save e digest.
 
 - `a < 0`, `b < 0`, `c < 0`; **default `null` ⇒ 0 ⇒ TFR = WPP puro** (réplica exata da
   série, que é o gate OFF). Ligados, os expoentes são ajustados no laboratório para fechar
@@ -687,9 +750,10 @@ A massa `Σ w·pop` é idêntica à de 5 faixas, então a morte **total** não m
 em toda passagem, que é consequência de a projeção de 5 faixas ser **calculada a partir**
 das 8 (P4) e não mantida em paralelo. Some-se que `mortality_month` normaliza `shape` por
 `shape_total` (`informality.cpp:464-475`): o total de mortes **nunca** depende dos pesos —
-os pesos só repartem. **Sem dado novo.** O gradiente dentro de 65+ (e de 25-44) é melhoria
-opcional em **D6** (`WPP2024_DeathsByAge5GroupSex_Medium.csv.gz`), que também melhora `e0`;
-sem D6 não se inventa a razão — ela fica **publicada como diagnóstico** (H1, §2.1).
+os pesos só repartem. **Com D6 autorizado (`R5-D10`).** O gradiente dentro de 65+ (e de 25-44)
+e o `e0` passam a usar `WPP2024_DeathsByAge5GroupSex_Medium.csv.gz` por nação; a duplicação
+acima fica como **fallback declarado** para nação ausente em D6 — e, sem D6 para uma nação, a
+razão **não** é inventada: fica **publicada como diagnóstico** (H1, §2.1).
 
 ### 2.4 R5d — Emprego persistente (pêndulo) + fix do prêmio achatado
 
@@ -760,6 +824,10 @@ alto em vez de silenciosamente demitir 0.
 
 **Fix do prêmio achatado (A8) — no R5d, sem depender de D1.**
 
+O piso por nível é **política declarada** (`R5-D11`): provisória, parametrizada no `rework.json`
+e auditável no status — **não** tenta emergir do mercado. Na fase política ela vira alavanca
+(salário mínimo, negociação, transferências), e o número muda lá, não aqui.
+
 1. O piso de subsistência **deixa de achatar os três níveis**: `floor` passa a ser **por
    nível**, escalado pela razão que o próprio modelo já calcula no dia
    (`ratio[level] = kLaborWageRatio[level] × aperto × margem`, `labor.cpp:797-818`):
@@ -796,8 +864,9 @@ alto em vez de silenciosamente demitir 0.
    existe** por construção e o caso piso-dominante passa por margem de **0,0304**.
    Justificativa do valor: `T` só precisa estar em `(1,00; 1,1304)` para admitir os dois
    degraus; `1,10` mantém a exigência de um prêmio **real** (≥ 10% sobre o nível anterior) e
-   deixa folga de 2,7% relativo para o aperto variar. **É mudança de limiar — confirmar em
-   §8-Q14.** Com o limiar antigo (1,15) nada disso abre; é o que o A/B mede.
+   deixa folga de 2,7% relativo para o aperto variar. **Limiar decidido: `1,10` estrito
+   (`R5-D14`)** — não há tolerância: `premium == T` **não** abre. Com o limiar antigo (1,15)
+   nada disso abre; é o que o A/B mede.
 5. **Circularidade resolvida por prova no dia 0 + gate comportamental.** O gate deixa de
    ser "prêmio > 1,15" (circular) e passa a ter **duas partes**:
    - **(a) dia 0, determinístico:** nos países do gate (BDI/NGA/ETH), no caso **piso-dominante**
@@ -823,7 +892,7 @@ ponderado por população; o da região soma `Region` + `Pop`), `unemployment_hi
 (`kLaborBasicEduLow/High`, `kLaborHigherEduLow/High`, `sim_labor.h:20-23`;
 `apply_labor_profile`, `labor.cpp:841+`). Não há dado de escolaridade no repo.
 
-**Proposta:** `edu_years` por célula, semeado de:
+**Pipeline autorizado (01/12, `R5-D5`).** `edu_years` por célula, semeado de:
 
 - **Barro-Lee 2013 v2.2** (`BL2013_MF1599_v2.2`), colunas `WBcode, year, agegrp, yr_sch,
   yr_sch_pri, yr_sch_sec, yr_sch_ter, lu, lp, ls` — `yr_sch` por grupo de idade (grupos de
@@ -839,6 +908,9 @@ existentes: `_sources.json` + `validate_*`), saída
 `{iso: {band: {"yr_sch": x, "share_level": [p0,p1,p2]}, "year": 2010, "source": "barro_lee"}}`
 e `estimated:false` só quando o país existe na fonte. **Sem fonte → ausência declarada**
 (`null`), nunca interpolação silenciosa; o núcleo cai no perfil paramétrico legado.
+**Bloqueio resolvido:** D1 está **autorizado** (dono = pipeline de dados, §6/§7) e o **R5e não
+está mais bloqueado**; o que falta é o arquivo — sem ele, `education_seed = "none"` e o legado
+bit a bit (§4.1).
 
 **Seed por faixa, não por célula (M15).** O arquivo é por **faixa de idade**: a célula
 (faixa × estrato) herda o `yr_sch` da faixa, com o gradiente por estrato declarado por
@@ -916,7 +988,8 @@ O mundo **nunca** persegue o nível absoluto do WUP: ele adiciona a **variação
 seu próprio nível. O gap acima é **publicado** (`nation_urban_gap_definition`, nunca gate) e
 **não** é corrigido por teleporte. A definição alternativa (usar `urban_population`, que dá
 **26,57%** global contra 16,68%) não fecha o gap e misturaria duas medidas no mesmo fluxo —
-fica como opção na **Q8**.
+**decidido (`R5-D8`): o numerador é `sim_population`**, e 26,57% fica como métrica rotulada
+(`R5-D1`).
 
 **Ordem de grandeza do fluxo (aritmética, não dado).** Com um passo de **0,2 p.p./ano**
 (apenas para mostrar que o número é plausível; o passo real vem de D2):
@@ -949,14 +1022,16 @@ por nação** (soma de `P_n`, `sim_population`, `rural_pop` → `U_n`, `F_n`), s
 serial por cidade na ordem de índice, como hoje (`migration.cpp:392-394`). Nenhum
 `unordered_map`, nenhum paralelismo novo.
 
-**Cobertura e bloqueio (M20).** `urban_share_reference.json` tem **10 nações** com nível
+**Cobertura e pré-requisito (M20).** `urban_share_reference.json` tem **10 nações** com nível
 2025 e **nenhuma projeção**. O R5f exige **D2** (WUP 2024, `ISO3, year 2026..2050,
 urban_share`) **inclusive para as 10**, e a série tem de trazer **2026 como ano-base** —
 o `ΔWUP` é `WUP(t) − WUP(2026)` e **não pode** misturar fontes (usar o nível 2025 do World
 Bank como base e a série do WUP como variação criaria um degrau artificial). O nível do
-World Bank fica **só** no diagnóstico `nation_urban_gap_definition`. Sem a série, **R5f
-fica bloqueado** (uma variação extrapolada seria número inventado). As 169 nações sem dado
-continuam no mecanismo de gap de utilidade e o status marca `migration_anchor: "none"`.
+World Bank fica **só** no diagnóstico `nation_urban_gap_definition`. **D2 está autorizado
+(01/12, `R5-D8`) para as 179 nações, com 2026 como base** — o bloqueio de fonte cai e o que
+resta é o arquivo. Sem ele, **R5f não roda** (uma variação extrapolada seria número
+inventado); as nações sem linha em D2 (ou com a flag off) continuam no mecanismo de gap de
+utilidade e o status marca `migration_anchor: "none"`.
 
 **Perfis etário e de estrato** (`kMigrationAgeWeight[5]`, `kMigrationStrataWeight[5]`)
 passam a operar sobre **8 faixas**: o peso das faixas novas é **rateado pela população das
@@ -971,14 +1046,21 @@ mensurável da trajetória**, com teto, vaga e coordenador nacional — e **sem*
 de mirar o nível. O gate G mede o **acompanhamento da trajetória** (mês 1 ≤ passo; 365 d
 entre 0,5× e 1,25× o passo anual), não o fechamento de um gap de nível.
 
-### 2.7 R5x — Fuga para o subemprego (proposta, fora do R5)
+### 2.7 Subemprego — fase própria pós-R5 (fora do escopo; `R5-D4`)
 
-Aprovado no spec §4 (26/11) e **ausente** do §12-R5. Desenho mínimo para o dono decidir:
-quem fica desempregado além de `kSubemployMaxMonths` (declarado) entra em
-**subemprego** (ocupação informal de baixa produtividade, renda < salário mínimo, sem
-vaga formal); a taxa de subemprego entra no status e alimenta o degrau 0/2 do Maslow. É a
-**saída endógena** que hoje não existe: o desemprego só sai por recolocação ou morte.
-**Pergunta §8-Q4.**
+Aprovado no spec §4 (26/11) e **ausente** do §12-R5. **Decisão do dono (01/12): não entra no
+R5.** É **fase própria depois do R5**, e a sub-fase opcional **R5x sai do escopo** — não existe
+rodada, flag, gate nem entrada na tabela do §4.3.
+
+O desenho mínimo fica registrado para a fase futura: quem fica desempregado além de
+`kSubemployMaxMonths` (declarado) entra em **subemprego** (ocupação informal de baixa
+produtividade, renda < salário mínimo, sem vaga formal); a taxa de subemprego entra no status e
+alimenta os degraus 0/2 do Maslow. É a **saída endógena** que hoje não existe: o desemprego só
+sai por recolocação ou morte.
+
+O que **entra agora** é o insumo que a calibração exige: **D3 (ILOSTAT + classificação de
+renda) autorizado** (`R5-D4`), usado pelo R5d na faixa observada do gate E — sem ele, a banda
+seria escolhida depois da medição (circular).
 
 ## 3. Contrato, conservação e memória
 
@@ -998,7 +1080,8 @@ Contagem de pools: **849** urbanos + **849** interiores = **1.698**; **20** cida
 mecanismo** (cesta/salário iguais no modelo); C não paga o custo de `double` em campos que
 são frações (`edu_years` em anos, EMAs em pessoas/dia) e serve só como teto de segurança.
 A variante **A** cabe em cache e o laço de 67.120 células (~4 MB) é dominado por banda de
-memória, não por página.
+memória, não por página. **Promoção futura de B, se a mecânica de gênero surgir, é migração de
+save** (campo novo + bump), nunca dimensão preventiva (`R5-D3`).
 
 ### 3.2 Save v45 → v46 — contrato sem ambiguidade (N6/N7/N12)
 
@@ -1026,7 +1109,7 @@ a ser:
 | --- | --- | --- |
 | **Aditivo (gravado)** | a chave nova `cohorts` **e** todas as chaves do v45, sem exceção | `cohorts`, `age_band`, `stratum_people`, `stratum_savings`, `savings` |
 | **Derivado na escrita (gravado como sempre)** | projeção **recomputada das células** na hora de salvar, em ordem fixa | `age_band[5]`, `stratum_people[5]`, `stratum_savings[5]` |
-| **Derivado e NÃO gravado (chave nova)** | número que só existe no status/payload, nunca no save | `wage_income` (de `wage_by_level × employed`), `unemployment_rate`, `maslow_spend[5]`, `life_expectancy`, `nation_urban_share`, `migration_unallocated` |
+| **Derivado e NÃO gravado (não é chave do save)** | número que só existe no status/payload, nunca no save | `wage_income` (de `wage_by_level × employed`), `unemployment_rate`, `maslow_spend[5]`, `life_expectancy`, `nation_urban_share`, `migration_unallocated` |
 
 - **Round-trip bit-exato:** `save → load → save` dá o mesmo arquivo porque a escrita é
   **função determinística** das células (mesma ordem `faixa × estrato × campo`, mesma
@@ -1155,10 +1238,13 @@ bloco `cohorts` só sai sob demanda e `unemployment_rate` é um escalar por cida
   mundo sem definitions continua com a regra de hoje, **bit a bit**.
 - Os campos numéricos `null` são **calibrados na fase e promovidos para o `rework.json`
   com o valor medido** — não recebem default inventado no plano. `cushion_months = 6.0` é
-  **declarado aqui** (normativo item 2); o horizonte de migração **não existe mais** (§2.6).
+  **declarado** (normativo item 2, **`R5-D7`**) e vale para a **cesta completa** nos **dois**
+  usos do colchão (§2.2); o horizonte de migração **não existe mais** (§2.6). Pela **`R5-D13`**,
+  `tfr_exponents` continua `null` no fechamento (R5g entrega TFR = WPP).
 - `education_seed`: `"none"` (perfil paramétrico legado) | `"barro_lee"` (dado). Só
   `"barro_lee"` liga o R5e; a ausência do arquivo com `"barro_lee"` é **erro de config**
-  declarado no status, e o núcleo cai no legado.
+  declarado no status, e o núcleo cai no legado. **D1 autorizado (`R5-D5`)**: a flag passa a
+  `"barro_lee"` quando o arquivo do pipeline existir.
 - Combinações inválidas (**N10**): `maslow`, `tfr`, `employment` e `education` exigem
   `cohorts = true` (orçamento, `female`, emprego e escolaridade são por célula). Inválida →
   flag tratada como desligada + motivo em `people.config_note`, como no R4
@@ -1225,13 +1311,16 @@ nos três horizontes. Nenhuma sub-fase promove para o default sem **QA independe
 | --- | --- | --- | --- |
 | **R5.0 — instrumentação** | sem flag: status (`unemployment_rate` agregada city/region/nation, `maslow_*` vazios, `life_expectancy`, `cohorts` sob demanda) + export (por nação todo dia; por pool nos dias 0/10/90/365) + **pin da base publicado em 10/90/365** | **= default da base herdada** (bit a bit **no `trajectory_sha256`**; o **golden de status é regenerado e revisado** — ele muda por construção, M8) | pins publicados; `-Tier pr` verde; nenhuma trajetória alterada |
 | **R5a — coortes 8×5×2** | §2.1, `cohorts = true` | = ON do R5.0 | **A** + **C** + **C2** (H1) |
-| **R5b — Maslow + colchão 6 m + dívida morta** | §2.2, `maslow = true` | = ON do R5a | A + **B** |
+| **R5b — Maslow + colchão 6 meses (cesta completa) + dívida morta** | §2.2, `maslow = true` | = ON do R5a | A + **B** (comida **e** negócios do 2º uso do colchão, `R5-D7`) |
 | **R5c — TFR + modificadores + e0 derivada** | §2.3, `tfr = true` | = ON do R5b | A + **D** |
-| **R5d — emprego persistente + hibernação + prêmio** | §2.4, `employment = true` | = ON do R5c | A + **E** |
-| **R5e — escolaridade Barro-Lee** | §2.5, `education = true`, `education_seed = "barro_lee"` | = ON do R5d | A + **F** (**bloqueado** sem D1) |
-| **R5f — migração por urbanização** | §2.6, `migration = true` | = ON do R5e | A + **G** (**bloqueado** sem D2, inclusive para as 10) |
+| **R5d — emprego persistente + hibernação + prêmio** | §2.4, `employment = true` | = ON do R5c | A + **E** (D3 autorizado: a faixa do gate é medida, não escolhida depois) |
+| **R5e — escolaridade Barro-Lee** | §2.5, `education = true`, `education_seed = "barro_lee"` | = ON do R5d | A + **F** (pré-requisito **D1** — autorizado 01/12, dono = pipeline de dados) |
+| **R5f — migração por urbanização** | §2.6, `migration = true` | = ON do R5e | A + **G** (pré-requisito **D2** — autorizado para as 179, base 2026) |
 | **R5g — flip do default** | `rework.json`: `people.cohorts/maslow/tfr/employment/education/migration = true`; re-pina **10/90/365**; `GAME_STATE.md` | = ON do R5f | pins novos = R5f-ON; **combo (a)** `people.* = false` = base R4c2 (`4735e47f` em 365 d); **combo (b)** legado tudo-false = `362e6135…`/`3d0d148d…`/`711c1ff8…`; `-Tier pr` verde; **revisão do `qa-docs`/verificador independente** (contrato de save/status e dados) **antes do merge**; `-Tier nightly` pós-merge |
-| **R5x (opcional, §2.7)** | subemprego endógeno | = ON do R5g | A + taxa de subemprego publicada; **decisão do dono** |
+
+> **R5x (subemprego) saiu do escopo** (`R5-D4`): virou **fase própria pós-R5** (§2.7), sem
+> rodada, flag ou gate. O R5 tem **7 rodadas** — R5.0 e R5a…R5g —, e o custo do §4.4 já
+> reflete isso.
 
 **A. Estabilidade (toda sub-fase, 10/90/365 d).** Cada limite vem **do pin do próprio
 horizonte**, e o relatório declara a linha inteira do pin usado:
@@ -1261,9 +1350,10 @@ horizonte**, e o relatório declara a linha inteira do pin usado:
   sobe em nenhuma).
 - Satisfação alimentar por nação **não pior** que o pin do horizonte (risco do colchão de
   6 meses, §5-R4); `service_revenue` agregada **não cai mais de 10%** vs o pin;
-  **2º uso do colchão**: `city_food_reserve` cai para 6 meses nos dois caminhos e o número
-  de negócios abertos por demanda **não aumenta** vs o pin (se aumentar, o motivo é medido
-  e declarado).
+  **2º uso do colchão (`R5-D7`)**: `city_food_reserve` lê a **mesma** `cushion_months` sobre a
+  **cesta completa** (não "dias de comida") e o gate publica **os dois efeitos** — comida e
+  número de negócios abertos por demanda vs o pin (se aumentar, o motivo é medido e
+  declarado; se a comida piorar, reprova).
 - **O 45% morreu:** `service_base == Σ_cel maslow_spend[2]` (≤ 1e-6) **e** 0 leituras de
   `kServiceSpendShare` no caminho de `consumption`/`informality` com `maslow = true`.
 
@@ -1278,8 +1368,9 @@ acima do ruído de 0,03 MB medido nas 3 rodadas de A0 — **não 400**, M7); **t
 mundo com 8 faixas fica a **≤ 1,0% relativo por faixa antiga** da trajetória do mesmo mundo
 em 5 faixas, em 10/90/365 d; a **massa** de cada passagem de envelhecimento é conservada
 **exatamente** (≤ 1e-12); a composição interna de 65+ (65-74/75+) é **publicada** como
-diagnóstico. Se o desvio passar de 1,0%, o número é publicado e a decisão vai para o dono
-(§8-Q15) — não se "ajusta" o dado para bater.
+diagnóstico. Se o desvio passar de 1,0%, o número é publicado e **a decisão já está tomada
+(`R5-D15`): adota-se o refinamento `1/largura`** — não se "ajusta" o dado para bater nem se
+volta ao `1/20`.
 
 **D. Demografia (R5c).**
 
@@ -1297,9 +1388,11 @@ diagnóstico. Se o desvio passar de 1,0%, o número é publicado e a decisão va
   antes da medição, M10).
 - **Modificadores:** OFF reproduz a série WPP por construção (≤ 1e-9); ON mantém o TFR de
   2100 dentro da banda declarada (±10% relativo ao WPP 2100).
-- **Guardas de base (A6/N4):** a tabela de borda do §2.3 roda como teste unitário (renda 0,
-  `edu_years` 0, `urban_share` 0, `urban_share` −1): todo fator **finito**, motivo `no_data`
-  publicado e **0 NaN / 0 inf**. `urban` ausente = fator 1,0.
+- **Guardas de base (A6/N4 + n1):** a tabela de borda do §2.3 roda como teste unitário
+  (**5 casos**: renda 0, `edu_years` 0, `edu_years` **−1,0** (sentinela `no_data`),
+  `urban_share` 0, `urban_share` −1): todo fator **finito**, motivo `no_data` publicado e
+  **0 NaN / 0 inf**. `edu_years = -1,0` devolve **fator 1,0** (nunca `ε`); `urban` ausente =
+  fator 1,0.
 - Nenhuma coorte negativa; **0 NaN**.
 
 **E. Trabalho (R5d).**
@@ -1371,9 +1464,10 @@ grosseira. Cada linha declara **modo**, **baseline** e **host**.
 - 10 d ≈ 58–65 s; 90 d ≈ 213–230 s; 365 d ≈ 765–830 s no build debug com IA
   (`R4.md:1290-1291`; `R0.md:79-80` com 683,9 s). Cada sub-fase pede **2 execuções** por
   horizonte (determinismo) → **0,42–0,46 h por sub-fase** no horizonte de 365 d.
-- O R5 tem 7 sub-fases + R5x = **8 rodadas**: `8 × 2 × (765–830 s)` ≈ **3,4–3,7 h** nos
-  365 d, mais `8 × 2 × (271–295 s)` ≈ **1,2–1,3 h** nos 10/90 d ⇒ **~5 h de máquina**
-  (a rev2 dizia "10–12 h", que não segue da própria tabela de custos — N16).
+- O R5 tem **7 rodadas** — R5.0 e R5a…R5g; **R5x saiu do escopo** (`R5-D4`):
+  `7 × 2 × (765–830 s)` ≈ **3,0–3,2 h** nos 365 d, mais `7 × 2 × (271–295 s)` ≈ **1,1–1,2 h**
+  nos 10/90 d ⇒ **~4,2 h de máquina** (a rev3 dizia ~5 h porque ainda contava o R5x; a rev2
+  dizia "10–12 h", que não segue da própria tabela — N16).
 - **Export do R5.0 (M8):** por célula e por dia seriam 67.120 números/dia × 365 =
   24,5 M números (~470 MB a 19 B). Por isso: **agregado por nação todo dia** (179 linhas) e
   **por pool só nos dias 0/10/90/365** (4 × 67.120 = 268 mil números). Custo de disco
@@ -1386,11 +1480,11 @@ grosseira. Cada linha declara **modo**, **baseline** e **host**.
 | **R1** | **Perf das coortes** | `income` 0,767 + `labor` 0,103 ms/dia em A0; 40 células × 1.678 pools = **67.120** atualizações/dia | P2 (40 células); demografia **mensal** (amortiza 1/30); laço com skip de célula vazia; **gate P1 por fase** (≤ 1,30 ms/dia) + P2/P3 |
 | **R2** | **Save/hash maiores** | +6,5–11,5 MB no snapshot (360 números/pool) | `PackedFloat64Array` (base64) se passar de +7 MB; gate de round-trip e de **tamanho absoluto** |
 | **R3** | **Maslow muda a demanda** → preço e comida | a demanda de serviços sai do 45% fixo para demanda elástica; interação direta com o **piso de custo do R4** | gate B (Engel + comida + `service_revenue`); baseline **proposto** no R5b; medir comida por nação |
-| **R4** | **Colchão de 6 meses reabre o bug F3** (conforto drenando a poupança que importa comida; EGY/SAH) | `kFoodReserveDays = 3650` foi criado exatamente para isso (`sim_constants.h:485-491`) | o Maslow compra comida **antes** de conforto (ordem) + `kServiceFoodGuardDays` mantido; gate B reprova se a comida piorar; se reprovar, o dono decide entre 6/12/24 meses (**§8-Q7**) |
+| **R4** | **Colchão de 6 meses reabre o bug F3** (conforto drenando a poupança que importa comida; EGY/SAH) | `kFoodReserveDays = 3650` foi criado exatamente para isso (`sim_constants.h:485-491`) | o Maslow compra comida **antes** de conforto (ordem) + `kServiceFoodGuardDays` mantido; gate B reprova se a comida piorar **e** mede os negócios (2º uso); **decisão `R5-D7`: 6 meses de cesta completa** — se o gate reprovar, é **bloqueio de promoção com o número publicado**, não ajuste da constante |
 | **R5** | **Dupla contagem do colchão** | bancos já protegem `protected_food_months = 6.0` (`rework.json`, R2) | teste de conservação: a soma dos dois colchões não excede a poupança; documentar no R5b |
 | **R6** | **TFR sem número novo** | `k_tfr` derivado do CBR/TFR do próprio arquivo, **por nação** | gate D por **construção** (≤ 1e-9) + dispersão publicada; constante mundial descartada com o erro medido |
-| **R7** | **Escolaridade sem dado** | não há Barro-Lee/UNESCO no repo (§6-D1) | `education_seed = "none"` mantém o legado; R5e **bloqueado** até o pipeline — não se inventa anos de estudo |
-| **R8** | **Âncora de migração circular** | `urban_share` já vem do dado no dia 0 | ancorar na **variação** (WUP), não no nível (P6); **fluxo do mês 1 = passo da série** (gate G); R5f **bloqueado** sem D2 (com 2026 como base) |
+| **R7** | **Escolaridade sem dado** | não há Barro-Lee/UNESCO no repo (§6-D1) | `education_seed = "none"` mantém o legado; **D1 autorizado** (`R5-D5`, dono = pipeline de dados); sem o arquivo, legado bit a bit — não se inventa anos de estudo |
+| **R8** | **Âncora de migração circular** | `urban_share` já vem do dado no dia 0 | ancorar na **variação** (WUP), não no nível (P6); **fluxo do mês 1 = passo da série** (gate G); **D2 autorizado** (`R5-D8`, 179 nações, base 2026) — sem o arquivo, R5f não roda |
 | **R9** | **Contrato de status** | arrays de tamanho fixo em `economy_sim.h:1690` (nomes) e flat `5×14+7` | P3/P4: nada existente muda de tamanho; chaves novas separadas; golden de status regenerado no R5.0 |
 | **R10** | **Base herdada com pin parcial** | R4c2 tem 365 d (`4735e47f`) e não tem 10/90 | R5.0 mede 10/90 e confirma o `--r4-diag` sha-neutro antes de qualquer flag |
 | **R11** | **Fixtures sem demografia** (AGRIA/PORTUS) | `scenario_fixture.cpp` não tem estrutura nacional | `cohorts_ready = false` → caminho paramétrico legado preservado e testado |
@@ -1410,16 +1504,18 @@ grosseira. Cada linha declara **modo**, **baseline** e **host**.
 | Cultura e religião | `data/definitions/culture/cultures.csv`, `city_cultures.csv` | censos/estimativas citadas no próprio CSV | distribuição por cidade |
 | Escolaridade (perfil atual) | `sim_labor.h:20-23` | **parâmetro declarado** (ordem de grandeza Barro-Lee/UNDP, `GAME_STATE.md:406`) | **não é dado** |
 
-**Lacunas que o R5 precisa fechar (tarefa de dados, com dono):**
+**Lacunas que o R5 precisa fechar — pré-requisitos de dados (dono = pipeline de dados).**
+D1, D2, D3 e D6 estão **autorizados** desde 01/12 (§0.1); autorização de fonte ≠ número pronto:
+a coluna "Sem ela" descreve o caminho legado que vale até o arquivo existir.
 
 | ID | Dado | Fonte proposta | Colunas exatas | Sem ela |
 | --- | --- | --- | --- | --- |
-| **D1** | Escolaridade real por faixa etária | **Barro-Lee 2013 v2.2** + **UNESCO UIS**; **ano 2010** (v2.2 cobre 1950-2010) | Barro-Lee: `WBcode, year, agegrp, yr_sch, yr_sch_pri, yr_sch_sec, yr_sch_ter, lu, lp, ls`; UIS: `GEOUNIT, YEAR, AGE_GROUP, LEVEL, OBS_VALUE` | **R5e bloqueado**; `education_seed = "none"` |
-| **D2** | Urbanização projetada (trajetória) | **UN WUP 2024** para as **179** nações, **inclusive as 10**, **com 2026 como ano-base** do `ΔWUP` | `ISO3, year (2026..2050), urban_share` | **R5f bloqueado** (sem série não há variação; extrapolar seria número inventado) |
-| **D3** | Desemprego observado por país + **classificação de renda** | **ILOSTAT** `SDG_0852_SEX_AGE_RT_A` / `UNE_DEAP_SEX_AGE_RT_A` + **World Bank country classification FY2026** | ILOSTAT: `ref_area, time, classif1 (sex/age), obs_value`; WB: `Economy, Code, Income group` | a faixa do gate E fica sem âncora (banda escolhida *a posteriori* = circular) |
-| **D4** | Distribuição política | **não há fonte no repo** | — | **ausência declarada** (distribuição vazia), nunca inventada; **§8-Q12** |
+| **D1** | Escolaridade real por faixa etária | **Barro-Lee 2013 v2.2** + **UNESCO UIS**; **ano 2010** (v2.2 cobre 1950-2010) | Barro-Lee: `WBcode, year, agegrp, yr_sch, yr_sch_pri, yr_sch_sec, yr_sch_ter, lu, lp, ls`; UIS: `GEOUNIT, YEAR, AGE_GROUP, LEVEL, OBS_VALUE` | **AUTORIZADO 01/12 (`R5-D5`)** — pré-requisito do R5e; sem o arquivo, `education_seed = "none"` (legado) |
+| **D2** | Urbanização projetada (trajetória) | **UN WUP 2024** para as **179** nações, **inclusive as 10**, **com 2026 como ano-base** do `ΔWUP` | `ISO3, year (2026..2050), urban_share` | **AUTORIZADO 01/12 (`R5-D8`)** — 179 nações, base 2026; sem o arquivo, R5f não roda (extrapolar seria número inventado) |
+| **D3** | Desemprego observado por país + **classificação de renda** | **ILOSTAT** `SDG_0852_SEX_AGE_RT_A` / `UNE_DEAP_SEX_AGE_RT_A` + **World Bank country classification FY2026** | ILOSTAT: `ref_area, time, classif1 (sex/age), obs_value`; WB: `Economy, Code, Income group` | **AUTORIZADO 01/12 (`R5-D4`)** — a faixa do gate E é medida, não escolhida depois da medição (sem circularidade) |
+| **D4** | Distribuição política | **não há fonte no repo** | — | **ausência declarada** (distribuição vazia), nunca inventada; **aceite do dono (`R5-D12`)** — Pew na fase política |
 | **D5** | Expectativa de vida (validação) | WPP 2024 `LEx` (já no arquivo de indicadores) | `ISO3_code, Time, LEx` | `e0` sai só do modelo, sem comparação |
-| **D6** | Mortes por faixa (opcional) | `WPP2024_DeathsByAge5GroupSex_Medium.csv.gz` | `ISO3_code, Time, AgeGrp, Deaths` | os 8 pesos ficam na **duplicação do peso** (§2.3, anexo A2) e o `e0` fica só com o modelo; a composição interna de 65+ fica como diagnóstico (H1) |
+| **D6** | Mortes por faixa (opcional no plano, **autorizado em 01/12**) | `WPP2024_DeathsByAge5GroupSex_Medium.csv.gz` | `ISO3_code, Time, AgeGrp, Deaths` | **AUTORIZADO (`R5-D10`)** — gradiente 65-74/75+ e `e0` por tábua; a duplicação de peso fica como fallback de nação ausente (H1) |
 | **D7** | Estrutura 8 faixas + sexo + `k_tfr` | derivado dos **mesmos** CSV pinados (P1) | `bands8.age_0_14…age_75_plus`, `female_frac`, `w15_49_frac`, `φ_45_49`, `k_tfr` | `cohorts_ready = false` em todo mundo (legado) |
 
 ## 7. Esforço (engenheiro-dia, sem QA)
@@ -1431,16 +1527,47 @@ grosseira. Cada linha declara **modo**, **baseline** e **host**.
 | R5b Maslow + colchão + dívida | 3 | eixo de 5 degraus + orçamento elástico |
 | R5c TFR + modificadores + e0 | 3 | + 1 dia de builder (série WPP) |
 | R5d emprego persistente + hibernação + prêmio + `unemployment_rate` | 3 | pêndulo, alocação nível→célula, fix do piso |
-| R5e escolaridade | 3 + **2 de dados** | bloqueado por D1 |
-| R5f migração (2 camadas) | 3 + **1 de dados** | bloqueado por D2 |
+| R5e escolaridade | 3 + **2 de dados** | pré-requisito D1 (autorizado, dono = pipeline) |
+| R5f migração (2 camadas) | 3 + **1 de dados** | pré-requisito D2 (autorizado, 179 nações) |
 | R5g flip + GAME_STATE | 1 | re-pin |
-| **Total** | **~22 + 5 de dados** | sem contar as **~5 h** de máquina (§4.4) |
+| **Total** | **~22 + 5 de dados** | sem contar as **~4,2 h** de máquina (§4.4; R5x fora do escopo) |
 
-## 8. Perguntas abertas ao dono
+**Pré-requisitos de dados autorizados em 01/12** (`R5-D4/D5/D8/D10`): **D3** (ILOSTAT +
+classificação de renda) entra no **R5d**; **D1** no **R5e**; **D2** no **R5f**; **D6** no
+**R5c**. Dono de todos: **pipeline de dados** (§6). Os dias de **D3 e D6 não são estimados
+aqui** — ficam **declarados como ausência** (regra de ouro) e são medidos no arranque de cada
+fase; D1 (2 d) e D2 (1 d) já estão na coluna de dados.
 
-As **8 originais seguem numeradas**; cada uma foi atualizada pelo que as revs corrigiram, e a
-coluna "mudou?" diz o que mudou. **Q9–Q12** fecharam as decisões que o 1º QA mostrou
-escondidas como default; **Q13–Q15** são da rev3 (P9, o limiar do prêmio e a hipótese H1).
+## 8. Perguntas ao dono — **nenhuma aberta**
+
+**Nenhuma pergunta aberta — Q1-Q15 respondidas (§0.1).** O dono respondeu as 15 em 01/12/2026;
+cada resposta virou `R5-D1`…`R5-D15`, com o efeito registrado no plano. Nada aqui depende de
+decisão: o que resta é **execução** (§4.3) e **medição** (gates). Achado novo de execução volta
+ao dono como **achado**, não como pergunta em aberto.
+
+| Pergunta | Resposta (01/12) | Decisão |
+| --- | --- | --- |
+| **Q1** — escala 16,7% (a parte de política da Q1 é a Q12) | Escala = `sim_population ÷ population` = **16,68%**; as outras medidas viram **métricas rotuladas** | R5-D1 |
+| **Q2** — 40 células ou agregado no estrato | **40 células** (8×5), coorte cheia para consumo e trabalho, layout **P2 64 B** | R5-D2 |
+| **Q3** — gênero como dimensão plena | **Não**: só o split demográfico; dimensão plena descartada (promoção futura por migração de save) | R5-D3 |
+| **Q4** — subemprego (R5x) e D3 | **Fase própria pós-R5** (R5x removida do escopo); **D3 autorizado já** | R5-D4 |
+| **Q5** — escolaridade / D1 | **D1 autorizado**; semente **2010**; `education[3]` = **<8 / 8-12 / >12** | R5-D5 |
+| **Q6** — moradia elástica | **Não**: obrigação reservada como hoje; degrau elástico/despejo no **R7** | R5-D6 |
+| **Q7** — colchão | **6 meses de cesta completa**, com **queda conjunta** da constante de abertura de negócio; gate B mede ambos | R5-D7 |
+| **Q8** — migração | Âncora na **variação** do WUP sobre `U_n(0)`; numerador `sim_population`; **D2 autorizado** (179, base 2026); **pro rata aceito** | R5-D8 |
+| **Q9** — `k` do TFR | **Por nação** confirmado | R5-D9 |
+| **Q10** — mortes por idade | **D6 autorizado** (gradiente 65-74/75+ e `e0` por tábua) | R5-D10 |
+| **Q11** — prêmio salarial | **Política declarada** com piso por nível (provisório; alavanca na fase política) | R5-D11 |
+| **Q12** — cultura/religião/política | **Vazio declarado** nesta fase; Pew na fase política | R5-D12 |
+| **Q13** — modificadores de fecundidade | **DEFAULT OFF** no fechamento: R5g entrega **TFR = WPP**; ON calibrado fica para laboratório | R5-D13 |
+| **Q14** — limiar do prêmio | **1,10**, comparação **estrita** | R5-D14 |
+| **Q15** — envelhecimento 8 faixas | **1/largura**, com o **gate C2 (±1%)** decidindo: refinamento adotado se o legado desviar | R5-D15 |
+
+**Histórico — as perguntas como foram feitas na rev3** (registro do que foi perguntado; não é
+texto normativo — o que vale é o §0.1). As **8 originais** seguem numeradas; cada uma foi
+atualizada pelo que as revs corrigiram, e a coluna "mudou?" diz o que mudou. **Q9–Q12** fecharam
+as decisões que o 1º QA mostrou escondidas como default; **Q13–Q15** são da rev3 (P9, o limiar
+do prêmio e a hipótese H1).
 
 | ID | Pergunta | Por que é decisão dele | Mudou na rev3? |
 | --- | --- | --- | --- |
@@ -1456,7 +1583,7 @@ escondidas como default; **Q13–Q15** são da rev3 (P9, o limiar do prêmio e a
 | **Q10** | **Mortes por idade**: os 8 pesos saem por **duplicação do peso** (sem dado novo, massa preservada — anexo A2) e o `e0` por tábua abreviada do modelo. Autoriza buscar **D6** (WPP mortes por idade) para o gradiente 65-74/75+ e um `e0` melhor, ou fica a duplicação? | Sem D6 não há gradiente dentro de 65+; buscar ou não é custo de dados. | **SIM** — "duplicação de peso", não "de taxa"; a massa agora é demonstrada (A2). |
 | **Q11** | **Prêmio salarial**: o fix é **piso por nível** (escalado pela razão do próprio modelo) e o limiar do prêmio consecutivo cai para **1,10** (§Q14). Aceita o prêmio como **política declarada** nesses países, ou quer que ele **emerja** do mercado (e aí o piso não vale para os níveis superiores — com o risco de a escola continuar fechada)? | É escolha de política salarial; o gate atual não distingue "prêmio construído" de "prêmio emergente". | **SIM** — a aritmética (`1,15` exato e `1,1304`) mostrou que a rev2 não abria a escola (N3); o limiar virou pergunta própria (Q14). |
 | **Q12** | **Política como distribuição**: vazio declarado nesta fase (aceite) ou fonte **Pew** agora? Se Pew, qual recorte (religião × política por país) e quem é o dono do pipeline? | A norma pede distribuição semeada; vazio é decisão de produto, não ausência técnica. | **NOVA** (era a decisão escondida de M14; a Q1 também toca nela — se o dono responder aqui, a Q1 fica só com a escala). |
-| **Q13** | **Modificadores de fecundidade vivos ou OFF (P9)?** A rev2/rev3 entregam o cenário neutro com `tfr_exponents = null` ⇒ **TFR = WPP puro**, para não contar a transição duas vezes (o WPP já embute renda/educação/urbanização). O **normativo item 3** pede "cenário NEUTRO com **modificadores vivos**". Qual vale: (a) default **OFF** e o R5g entrega TFR = WPP (declarado), ou (b) default **ON** com expoentes calibrados no laboratório e o custo de dupla contagem residual absorvido no ajuste? | Muda o que o R5g **entrega** e o gate D (OFF = réplica; ON = banda de 2100). A decisão estava escondida em §0.2. | **NOVA** (regressão N11). |
+| **Q13** | **Modificadores de fecundidade vivos ou OFF (P9)?** A rev2/rev3 entregam o cenário neutro com `tfr_exponents = null` ⇒ **TFR = WPP puro**, para não contar a transição duas vezes (o WPP já embute renda/educação/urbanização). O **normativo item 3** pede "cenário NEUTRO com **modificadores vivos**". Qual vale: (a) default **OFF** e o R5g entrega TFR = WPP (declarado), ou (b) default **ON** com expoentes calibrados no laboratório e o custo de dupla contagem residual absorvido no ajuste? | Muda o que o R5g **entrega** e o gate D (OFF = réplica; ON = banda de 2100). A decisão estava escondida em §0.3. | **NOVA** (regressão N11). |
 | **Q14** | **Limiar do prêmio salarial: `1,15` → `1,10`, com comparação estrita `>`?** O código lê o prêmio **consecutivo** (`labor.cpp:365-367`) e o limiar atual `1,15` é **exatamente** o passo `ratio[1]/ratio[0]`, então com piso dominante o prêmio é `1,15` **e não passa** (`premium <= T` ⇒ `continue`); o segundo degrau dá `1,1304`, também abaixo. `1,10` admite os dois (margem 0,0304) e mantém a exigência de um prêmio real; a igualdade `premium == T` deixa de existir por construção. Aceita `1,10` estrito, ou prefere mudar `kLaborWageRatio` (p. ex. degraus de 1,16) e manter o limiar em 1,15? | O limiar é uma escolha econômica (quanta diferença salarial "paga" estudar) e muda a matrícula em todos os países, não só nos pobres. | **NOVA** (a aritmética de N3). |
 | **Q15** | **Envelhecimento de 8 faixas (H1):** o array `kAgeAgingAnnual8` segue a regra `1/largura`, que **não** é a duplicação do legado (`1/15, 1/10, 1/20, 1/20`): o par 65-74→75+ é novo e as metades de 25-44/45-64 trocam `1/20` por `1/10`. O gate C2 mede a projeção de 5 faixas contra o mesmo mundo em 5 faixas com banda de **±1,0%**. Se o desvio passar disso, adotar o refinamento (o legado superestima a saída quando a densidade cai com a idade) ou manter o `1/20` legado? | A escolha muda a trajetória etária de longo prazo (e o `e0`) e não há dado de mortes por idade sem D6 para fechar o gradiente interno. | **NOVA** (regressão do A.5/K1 do re-QA). |
 
@@ -1464,12 +1591,12 @@ escondidas como default; **Q13–Q15** são da rev3 (P9, o limiar do prêmio e a
 
 | Antes | Resolução |
 | --- | --- |
-| `k` global × por nação | **Resolvido**: `k` por nação (P7) + diagnóstico do erro da mediana. Confirmar em Q9. |
+| `k` global × por nação | **Resolvido**: `k` por nação (P7) + diagnóstico do erro da mediana. **Confirmado: `R5-D9`.** |
 | Estrutura de 40 × 80 células | **Resolvido**: 40 células (P2); alternativas descartadas em §3.1. |
 | Gate A com `≤ 3` falências | **Resolvido**: pin do horizonte (§4.2/§4.3-A). |
 | Item 3 do R5d (folha da fazenda) | **Resolvido**: no-op removido (A3). |
 | Prêmio medido "contra o piso do destino" | **Resolvido**: removido (não operacional). |
-| Migração com alvo no **nível** do WUP | **Resolvido**: alvo é a **variação** sobre `U_n(0)`; o nível daria teleporte (A5/N1). Confirmar em Q8. |
+| Migração com alvo no **nível** do WUP | **Resolvido**: alvo é a **variação** sobre `U_n(0)`; o nível daria teleporte (A5/N1). **Confirmado: `R5-D8`.** |
 | Horizonte de migração de 180 meses | **Resolvido**: sai do schema; o passo é o da série (§2.6). |
 | Três definições de `maslow_spend` | **Resolvido**: uma — dinheiro gasto, registrado na mesma compra (A7/N2). |
 | `maslow_elasticity`/`income_exponent` escalares | **Resolvido**: arrays de 3 (N9). |
@@ -1477,16 +1604,19 @@ escondidas como default; **Q13–Q15** são da rev3 (P9, o limiar do prêmio e a
 | `edu_years = null` no save | **Resolvido**: sentinela `-1,0` = no_data (N12). |
 | v46 "aditivo" removendo chaves gravadas | **Resolvido**: só `cohorts` é nova; nada do v45 deixa de ser gravado (N6). |
 | `cohorts_ready` sem casa | **Resolvido**: campo do bloco + status (N7). |
+| **Q1-Q15 (todas as perguntas)** | **Fechadas pelo dono em 01/12** — `R5-D1`…`R5-D15` (§0.1). Não há pergunta em aberto. |
 
 ## 9. Referências
 
 - Normativo: `REWORK_spec_mestre.md` §12 (R5), §1.1, §4, §7 — **não anexado ao repo**;
   transcrito no §0 (sem fonte verificável, declarado).
 - QA da rev1: `G:/opengs_tmp/qa_r5_plano.md` (01/12/2026) — 1 CRÍTICO, 8 ALTO, 22 MÉDIO,
-  8 BAIXO; mapa achado→correção no §0.3 (bloco "rev2").
+  8 BAIXO; mapa achado→correção no §0.4 (bloco "rev2").
 - **Re-QA da rev2 (ADENDO, mesma data, rev2 = `b68c74ba`):** A4/A5/A6/A7/A8 parciais +
   N1-N16, com os artefatos de apoio `G:/opengs_tmp/qa_urban_gap.ps1`,
-  `qa_urban_flow.ps1` e `qa_k_tfr_check.ps1`; mapa achado→correção no §0.3 (bloco "rev3").
+  `qa_urban_flow.ps1` e `qa_k_tfr_check.ps1`; mapa achado→correção no §0.4 (bloco "rev3").
+- **Decisões do dono (01/12/2026):** §0.1 (`R5-D1`…`R5-D15`) — fecha Q1-Q15; §8 sem pergunta
+  aberta. Fonte: mensagem do dono de 01/12, transcrita por decisão (sem artefato de arquivo).
 - Código medido: `gdextension/src/sim/strata.cpp`, `consumption.cpp`, `demography.cpp`,
   `labor.cpp`, `migration.cpp`, `informality.cpp`, `services.cpp`, `prices_cost.cpp`,
   `region.cpp`, `sim_types.h`, `sim_constants.h`, `sim_labor.h`, `save/pop.cpp`,
@@ -1514,7 +1644,7 @@ escondidas como default; **Q13–Q15** são da rev3 (P9, o limiar do prêmio e a
   `economy_ai_test.gd`, `economy_world_test.gd`, `sim_unit_tests` (C++,
   `test_save_v45.cpp`).
 
-## Anexo — aritmética reproduzível (rev3)
+## Anexo — aritmética reproduzível (rev3; números preservados na rev4)
 
 ### A1. TFR: unidade, dispersão de `k_tfr` e erro da constante mundial
 
@@ -1571,9 +1701,10 @@ iguais ⇔ N(35-44) = N(25-44)/2      (densidade uniforme na faixa)
 Idem para 45-64 → 65+ (`N(55-64)` vs `N(45-64)/2`). Como a densidade real **cai** com a
 idade, o legado **superestima** a saída e o modelo de 8 faixas envelhece um pouco mais
 devagar no transiente. É refinamento, não duplicação — logo vira **H1** com gate próprio
-(C2: ±1,0% por faixa antiga em 10/90/365 d; massa exata ≤ 1e-12) e a decisão vai para
-Q15 se estourar. O par 65-74→75+ é **novo** (65+ era aberta) e só afeta a composição
-interna, publicada como diagnóstico.
+(C2: ±1,0% por faixa antiga em 10/90/365 d; massa exata ≤ 1e-12) e a decisão **já está
+tomada** (`R5-D15`): adota-se o refinamento se o gate estourar, com o desvio publicado. O par
+65-74→75+ é **novo** (65+ era aberta) e só afeta a composição interna, publicada como
+diagnóstico (e, com D6, vinda do dado).
 
 ### A4. Migração: por que a variação não dá teleporte
 
