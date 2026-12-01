@@ -1,22 +1,26 @@
-extends SceneTree
+﻿extends SceneTree
 
-## Teste de determinismo do save/load do núcleo econômico C++ (revisão Q-008/S5).
+## Teste de determinismo do save/load do nÃºcleo econÃ´mico C++ (revisÃ£o Q-008/S5).
 ##
-## Verifica que "salvar no dia N, carregar e rodar até M" produz exatamente o
-## mesmo estado que "rodar direto até M". É a guarda da migração do estado para
+## Verifica que "salvar no dia N, carregar e rodar atÃ© M" produz exatamente o
+## mesmo estado que "rodar direto atÃ© M". Ã‰ a guarda da migraÃ§Ã£o do estado para
 ## `ogs::WorldState` (S5a): se algum campo saiu do save (`to_dict`/
-## `from_dict`) ou algum estado transitório do `SimCore` fosse, por engano,
-## necessário ao dia seguinte, o caminho "load + continua" divergiria do "direto".
+## `from_dict`) ou algum estado transitÃ³rio do `SimCore` fosse, por engano,
+## necessÃ¡rio ao dia seguinte, o caminho "load + continua" divergiria do "direto".
 ##
-## Roda SEM IA (núcleo determinístico): a IA vive em GDScript (EconomicAI) e o
-## estado dela NÃO faz parte do save C++ — o determinismo da IA é coberto pelos
-## goldens S0 (`real_60_ai`). Aqui o que se isola é o round-trip do núcleo.
+## Roda SEM IA (nÃºcleo determinÃ­stico): a IA vive em GDScript (EconomicAI) e o
+## estado dela NÃƒO faz parte do save C++ â€” o determinismo da IA Ã© coberto pelos
+## goldens S0 (`real_60_ai`). Aqui o que se isola Ã© o round-trip do nÃºcleo.
 ##
 ##   godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd \
-##     [--days=60] [--save-at=30] [--mode=world|demo]
+##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1]
+##
+## `--people-cohorts=1` (R5a) liga `rework.people.cohorts` e carrega a estrutura
+## de OITO faixas antes do mundo: exercita o save v46 (bloco `cohorts`) no
+## round-trip real e imprime o tamanho do JSON do save (gate do Â§4.3-C).
 
 const GeographyServiceScript := preload("res://core/economy/geography_service.gd")
-## B3: dado de região (estados inteiros) — anexa `region` a cada cidade.
+## B3: dado de regiÃ£o (estados inteiros) â€” anexa `region` a cada cidade.
 const RegionDataScript := preload("res://core/economy/region_data.gd")
 
 const AGRIA_CENTER := Vector2(2532.6, 571.4)
@@ -32,6 +36,8 @@ const SERVICES_PATH := "res://data/definitions/economy/services.json"
 const CURRENCIES_PATH := "res://data/definitions/economy/currencies.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
 const HOUSING_PATH := "res://data/definitions/economy/housing.json"
@@ -40,7 +46,14 @@ const MUNICIPAL_FINANCE_PATH := "res://data/definitions/economy/municipal_financ
 var _days := 60
 var _save_at := 30
 var _mode := "world"
+## R5a: braÃ§o do save v46 (coortes). Sem a flag, o teste continua o de antes.
+var _people_cohorts := false
 var _failures: Array[String] = []
+## R5a: status final dos dois braÃ§os, para publicar o primeiro campo divergente.
+var _straight_status_json := ""
+var _split_status_json := ""
+var _straight_save: Dictionary = {}
+var _split_save: Dictionary = {}
 
 
 func _init() -> void:
@@ -51,6 +64,11 @@ func _init() -> void:
 			_save_at = clampi(int(arg.split("=", true, 1)[1]), 1, _days - 1)
 		elif arg.begins_with("--mode="):
 			_mode = String(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--people-cohorts"):
+			_people_cohorts = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
+		_people_cohorts = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 	_run()
 	if _failures.is_empty():
 		quit(0)
@@ -94,10 +112,10 @@ func _sha(json_str: String) -> String:
 	return json_str.sha256_text()
 
 
-## Carrega as tabelas externas (bens/receitas/necessidades/serviços/moedas/
-## emprego) ANTES de inicializar o mundo — mesma ordem do jogo ao vivo. O load
-## (`from_dict`) resolve a receita de cada construção por id, então as
-## tabelas precisam estar carregadas no destino também.
+## Carrega as tabelas externas (bens/receitas/necessidades/serviÃ§os/moedas/
+## emprego) ANTES de inicializar o mundo â€” mesma ordem do jogo ao vivo. O load
+## (`from_dict`) resolve a receita de cada construÃ§Ã£o por id, entÃ£o as
+## tabelas precisam estar carregadas no destino tambÃ©m.
 func _load_chains(sim) -> void:
 	sim.set_goods(_load_array(GOODS_PATH))
 	sim.set_recipes(_load_array(RECIPES_PATH))
@@ -110,16 +128,25 @@ func _load_chains(sim) -> void:
 		var sector := _load_dict(SECTOR_EMPLOYMENT_PATH)
 		if not sector.is_empty():
 			sim.set_sector_employment(sector)
-	# B1: estrutura etária por nação (definição estática), antes de criar o
-	# mundo — e antes do `from_dict`, que semeia as coortes na migração.
+	# B1: estrutura etÃ¡ria por naÃ§Ã£o (definiÃ§Ã£o estÃ¡tica), antes de criar o
+	# mundo â€” e antes do `from_dict`, que semeia as coortes na migraÃ§Ã£o.
 	if sim.has_method("set_age_structure"):
 		var age_structure := _load_dict(AGE_STRUCTURE_PATH)
 		if not age_structure.is_empty():
 			sim.set_age_structure(age_structure)
+	# R5a: estrutura de 8 faixas + flag `people.cohorts` (save v46), antes do
+	# mundo e antes do `from_dict` (que deriva as cÃ©lulas do v45 no load).
+	if _people_cohorts and sim.has_method("set_age_structure8"):
+		var age8 := _load_dict(AGE_STRUCTURE_8_PATH)
+		if not age8.is_empty():
+			sim.set_age_structure8(age8)
+		# Só o bloco `people`: o teste isola o núcleo (bancos/externo/preços
+		# ficam no default compilado, como no braço sem coortes).
+		sim.set_rework_params({"people": {"cohorts": true}})
 
 
-## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
-## cidade). Sem os arquivos, as cidades ficam sem dado urbano — o save/load
+## Â§19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
+## cidade). Sem os arquivos, as cidades ficam sem dado urbano â€” o save/load
 ## continua coberto, com os vetores vazios.
 func _load_urban(sim) -> void:
 	if not sim.has_method("set_urban"):
@@ -131,7 +158,7 @@ func _load_urban(sim) -> void:
 		_load_dict(MUNICIPAL_FINANCE_PATH))
 
 
-## Cria o mundo real (cities/ports/buildings.json) sem IA, ou o cenário demo
+## Cria o mundo real (cities/ports/buildings.json) sem IA, ou o cenÃ¡rio demo
 ## AGRIA/PORTUS (initialize_scenario + geografia). Devolve o `EconomySim` pronto.
 func _make_world() -> Object:
 	var sim = EconomySim.new()
@@ -152,7 +179,7 @@ func _make_world() -> Object:
 		_fail("cenario vazio (cidades=%d, construcoes=%d)" % [
 			cities.size(), buildings.size()])
 		return sim
-	# B3: região (estados inteiros) viaja no save pelo bloco `region`.
+	# B3: regiÃ£o (estados inteiros) viaja no save pelo bloco `region`.
 	RegionDataScript.attach(cities)
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
@@ -168,6 +195,8 @@ func _run_straight(days: int) -> Dictionary:
 		if violations.size() > 0:
 			_fail("direto: dia %d: invariante violado: %s" % [day + 1, String(violations[0])])
 			break
+	_straight_save = sim.to_dict()
+	_straight_status_json = JSON.stringify(sim.get_status(), "", true, true)
 	return _final_hashes(sim)
 
 
@@ -183,26 +212,83 @@ func _run_split(save_at: int, days: int) -> Dictionary:
 				day + 1, String(violations[0])])
 			break
 	var snapshot: Dictionary = sim.to_dict()
+	# Diagnóstico: serializa o snapshot ANTES do load (o load não pode mutar o
+	# documento) e compara com o que o mundo carregado devolve.
+	var snapshot_json := JSON.stringify(snapshot, "", true, true)
 
 	var restored = EconomySim.new()
 	_load_chains(restored)
 	restored.from_dict(snapshot)
+	var reloaded_json := JSON.stringify(restored.to_dict(), "", true, true)
+	if snapshot_json == reloaded_json:
+		print("[roundtrip] load diff: nenhum")
+	else:
+		var before: Variant = JSON.parse_string(snapshot_json)
+		var after: Variant = JSON.parse_string(reloaded_json)
+		var load_diff := _first_diff(before, after, "load")
+		print("[roundtrip] load diff: " + load_diff)
+		var re := RegEx.new()
+		re.compile("cities\\[(\\d+)\\]")
+		var match := re.search(load_diff)
+		if match != null:
+			var index := int(match.get_string(1))
+			var city_before: Dictionary = before["cities"][index]
+			var city_after: Dictionary = after["cities"][index]
+			print("[roundtrip] city %s: strata antes=%s depois=%s" % [
+				String(city_before.get("id", "?")),
+				str(city_before["pop"].get("strata", {})),
+				str(city_after["pop"].get("strata", {}))])
 
 	for day in range(save_at, days):
 		var status: Dictionary = restored.tick_day()
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
-			_fail("split: dia %d: invariante violado após carregar: %s" % [
+			_fail("split: dia %d: invariante violado apÃ³s carregar: %s" % [
 				day + 1, String(violations[0])])
 			break
+	_split_save = restored.to_dict()
+	_split_status_json = JSON.stringify(restored.get_status(), "", true, true)
 	return _final_hashes(restored)
+
+
+## Primeiro campo divergente entre dois status (mesma Ã¡rvore de dicionÃ¡rios).
+func _first_diff(left: Variant, right: Variant, path: String) -> String:
+	if typeof(left) != typeof(right):
+		return "%s: tipo %d != %d" % [path, typeof(left), typeof(right)]
+	if left is Dictionary:
+		for key: Variant in left.keys():
+			if not right.has(key):
+				return "%s.%s: ausente no split" % [path, String(key)]
+			var diff := _first_diff(left[key], right[key], path + "." + String(key))
+			if not diff.is_empty():
+				return diff
+		for key: Variant in right.keys():
+			if not left.has(key):
+				return "%s.%s: ausente no direto" % [path, String(key)]
+		return ""
+	if left is Array:
+		if left.size() != right.size():
+			return "%s: tamanho %d != %d" % [path, left.size(), right.size()]
+		for index in left.size():
+			var diff := _first_diff(left[index], right[index],
+				path + "[%d]" % index)
+			if not diff.is_empty():
+				return diff
+		return ""
+	if left != right:
+		return "%s: %s != %s" % [path, str(left), str(right)]
+	return ""
 
 
 func _final_hashes(sim) -> Dictionary:
 	var save_dict: Dictionary = sim.to_dict()
 	var status_dict: Dictionary = sim.get_status()
+	# Mesma serializaÃ§Ã£o do hash (ordenada, precisÃ£o total): o tamanho medido Ã©
+	# o do JSON do save, a mÃ©trica do gate de tamanho (R5_plano.md Â§4.3-C).
+	var save_json := JSON.stringify(save_dict, "", true, true)
 	return {
-		"save_sha256": _sha(JSON.stringify(save_dict, "", true, true)),
+		"save_sha256": _sha(save_json),
+		"save_bytes": save_json.length(),
 		"status_sha256": _sha(JSON.stringify(status_dict, "", true, true)),
 	}
 
@@ -210,18 +296,35 @@ func _final_hashes(sim) -> Dictionary:
 func _run() -> void:
 	var straight := _run_straight(_days)
 	var split := _run_split(_save_at, _days)
+	var straight_mb := float(straight.get("save_bytes", 0)) / 1048576.0
+	var split_mb := float(split.get("save_bytes", 0)) / 1048576.0
 
-	print("[roundtrip] direto %dd     save=%s status=%s" % [
-		_days, straight.get("save_sha256", "?"), straight.get("status_sha256", "?")])
-	print("[roundtrip] split %d+%dd  save=%s status=%s" % [
-		_save_at, _days - _save_at, split.get("save_sha256", "?"), split.get("status_sha256", "?")])
+	print("[roundtrip] direto %dd     save=%s (%.2f MB) status=%s" % [
+		_days, straight.get("save_sha256", "?"), straight_mb,
+		straight.get("status_sha256", "?")])
+	print("[roundtrip] split %d+%dd  save=%s (%.2f MB) status=%s" % [
+		_save_at, _days - _save_at, split.get("save_sha256", "?"), split_mb,
+		split.get("status_sha256", "?")])
+	if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
+		var save_diff := _first_diff(_straight_save, _split_save, "save")
+		if not save_diff.is_empty():
+			print("[roundtrip] primeiro diff no save: " + save_diff)
+	if String(straight.get("status_sha256", "")) != String(split.get("status_sha256", "")):
+		var straight_status: Variant = JSON.parse_string(_straight_status_json)
+		var split_status: Variant = JSON.parse_string(_split_status_json)
+		var diff := _first_diff(straight_status, split_status, "status")
+		if not diff.is_empty():
+			print("[roundtrip] primeiro diff: " + diff)
 
 	if _failures.is_empty():
 		if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
-			_fail("save: direto != split (load no dia %d não reproduz o estado direto)" % _save_at)
+			_fail("save: direto != split (load no dia %d nÃ£o reproduz o estado direto)" % _save_at)
 		if String(straight.get("status_sha256", "")) != String(split.get("status_sha256", "")):
-			_fail("status: direto != split (load no dia %d não reproduz o estado direto)" % _save_at)
+			_fail("status: direto != split (load no dia %d nÃ£o reproduz o estado direto)" % _save_at)
+		if int(straight.get("save_bytes", 0)) != int(split.get("save_bytes", 0)):
+			_fail("save: tamanho direto != split (%.2f MB vs %.2f MB)" % [
+				straight_mb, split_mb])
 
 	if _failures.is_empty():
-		print("[roundtrip] OK: save no dia %d + continuar até %d == rodar %d dias direto (0 diffs)." % [
+		print("[roundtrip] OK: save no dia %d + continuar atÃ© %d == rodar %d dias direto (0 diffs)." % [
 			_save_at, _days, _days])

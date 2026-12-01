@@ -498,7 +498,13 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				&& city.region.demography_ready && city.region.strata_ready) {
 			core.seed_region_cohorts_from_legacy(city);
 		}
+		const double saved_region_pop = city.region.region_pop;
 		core.apply_region_demography(city);
+		if (city.region.cohorts_ready) {
+			// O documento gravado é a verdade: a recomposição da projeção pode
+			// diferir por 1 ulp (soma de faixas) e não é uma mudança de estado.
+			city.region.region_pop = saved_region_pop;
+		}
 		if (!city.region.strata_ready) {
 			core.seed_region_strata(city, nullptr);
 		}

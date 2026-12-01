@@ -373,7 +373,16 @@ void SimCore::apply_region_cohorts_month(City& city) {
 	double death_band[kAgeBands] = {};
 	region_mortality_month(region, city, death_band);
 	cohort_month(region, found->second, death_band);
-	const double total = cohorts::people_total(region.cohorts);
+	// O contrato legado do interior é `region_pop == Σ age_band[5]` (o load
+	// recomputa a projeção das células em `apply_region_demography`). Usar a
+	// soma das células aqui deixaria uma diferença de 1 ulp no load.
+	double bands[kAgeBands];
+	cohorts::project_age_bands(region.cohorts, bands);
+	double total = 0.0;
+	for (int b = 0; b < kAgeBands; ++b) {
+		region.age_band[b] = bands[b];
+		total += bands[b];
+	}
 	region.region_pop = total;
 	// O interior mantém o contrato legado de quintis iguais (20% cada); as
 	// células são redistribuídas dentro de cada faixa preservando o total.
@@ -381,11 +390,6 @@ void SimCore::apply_region_cohorts_month(City& city) {
 		region.stratum_people[s] = total / double(kIncomeStrata);
 	}
 	sync_region_cohorts(region);
-	double bands[kAgeBands];
-	cohorts::project_age_bands(region.cohorts, bands);
-	for (int b = 0; b < kAgeBands; ++b) {
-		region.age_band[b] = bands[b];
-	}
 }
 
 } // namespace ogs

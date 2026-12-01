@@ -2113,9 +2113,27 @@ void SimCore::reconcile_city_population(City& city) {
 	// A população URBANA (unidade de simulação) acompanha a POP (soma das
 	// coortes, já atualizada pela demografia B1); o total exibido é urbano +
 	// interior (invariante B3). Sem esta passada o total não cresce com a B1.
-	city.simulation_population = std::max(0.0, city.pop.population);
-	city.population = city.simulation_population
-		+ (city.region.ready ? std::max(0.0, city.region.region_pop) : 0.0);
+	const double simulation = std::max(0.0, city.pop.population);
+	const double region_pop = city.region.ready
+		? std::max(0.0, city.region.region_pop) : 0.0;
+	const double total = simulation + region_pop;
+	// R5a: com as células prontas, uma diferença de 1 ulp entre a soma e o
+	// valor cacheado não é uma mudança de população — reescrever quebraria o
+	// round-trip do v46 (o save é a verdade). Com a flag OFF, o caminho é o de
+	// sempre, byte a byte.
+	if (city.pop.cohorts_ready) {
+		const bool same_simulation = std::fabs(simulation
+			- city.simulation_population)
+			<= 1e-12 * std::max(1.0,
+				std::fabs(city.simulation_population));
+		const bool same_total = std::fabs(total - city.population)
+			<= 1e-12 * std::max(1.0, std::fabs(city.population));
+		if (same_simulation && same_total) {
+			return;
+		}
+	}
+	city.simulation_population = simulation;
+	city.population = total;
 }
 
 } // namespace ogs

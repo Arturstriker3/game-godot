@@ -344,23 +344,43 @@ void SimCore::rescale_strata_population(Pop& pop) const {
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		total += safe_nonneg(pop.stratum_people[s]);
 	}
+	double next[kIncomeStrata];
 	if (total <= kStrataEps) {
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			pop.stratum_people[s] =
-				safe_nonneg(pop.population) / double(kIncomeStrata);
+			next[s] = safe_nonneg(pop.population) / double(kIncomeStrata);
 		}
 	} else {
 		const double population = safe_nonneg(pop.population);
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			pop.stratum_people[s] = population
-				* safe_nonneg(pop.stratum_people[s]) / total;
+			next[s] = population * safe_nonneg(pop.stratum_people[s]) / total;
 		}
 	}
 	// R5a: as células acompanham as margens de estrato (a idade preservada).
-	// Antes do bloco de estrato do save a cidade ainda não tem `strata_ready`;
-	// nesse instante as margens são zero e não podem reescrever as células
-	// carregadas (o load valida e ressincroniza depois).
-	if (pop.cohorts_ready && pop.strata_ready) {
+	// Mas `sync_people` NÃO é idempotente (é um ajuste proporcional às duas
+	// margens): reaplicá-lo a margens que já fecham mudaria as células e o save
+	// deixaria de fazer round-trip bit-exato. Com coortes prontas, só há
+	// ressincronização quando as margens mudam de fato (mobilidade, migração ou
+	// demografia); no load as margens gravadas são idempotentes e as células
+	// ficam intactas. Sem coortes, a atribuição é exatamente a de antes.
+	const bool cohorts = pop.cohorts_ready && pop.strata_ready;
+	if (cohorts) {
+		bool changed = false;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			const double previous = pop.stratum_people[s];
+			if (std::fabs(next[s] - previous) >
+					1e-12 * std::max(1.0, std::fabs(previous))) {
+				changed = true;
+				break;
+			}
+		}
+		if (!changed) {
+			return;
+		}
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_people[s] = next[s];
+	}
+	if (cohorts) {
 		sync_cohorts(pop);
 	}
 }
