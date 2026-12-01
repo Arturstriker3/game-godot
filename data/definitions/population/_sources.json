@@ -1,0 +1,89 @@
+{
+  "generated_by": "tools/data_pipeline/build_*.py",
+  "education_attainment": {
+    "file": "education_attainment.json",
+    "builder": "tools/data_pipeline/build_education_attainment.py",
+    "retrieved": "2026-12-01",
+    "coverage": 140,
+    "sources": [
+      {
+        "id": "barro_lee_2013_v2.2",
+        "file": "BL2013_MF_v2.2.csv",
+        "publisher": "Barro & Lee (2013), Educational Attainment Dataset v2.2",
+        "url": "https://barrolee.github.io/BarroLeeDataSet/BLData/BL2013_MF_v2.2.csv",
+        "retrieved": "2026-12-01",
+        "bytes": 3614949,
+        "sha256": "99046222919f9d47a3bc19db89f25ba0f61b27cfe951f6a5da829387b5cec574"
+      },
+      {
+        "id": "unesco_uis_MYS.1T8.AG25T99",
+        "file": "uis_MYS_1T8_AG25T99_2010.json",
+        "publisher": "UNESCO Institute for Statistics (UIS), API publica",
+        "url": "https://api.uis.unesco.org/api/public/data/indicators?indicator=MYS.1T8.AG25T99&start=2010&end=2010",
+        "retrieved": "2026-12-01",
+        "bytes": 8956,
+        "sha256": "d91a1e5b5e57e8dd69c1d5da4d35f2b194459e1cdd0a9017341e142aa1dd2ffd"
+      }
+    ]
+  },
+  "datasets": [
+    "education_attainment",
+    "mortality_by_age_2026",
+    "urban_trajectory_wup"
+  ],
+  "mortality_by_age_2026": {
+    "file": "mortality_by_age_2026.json",
+    "builder": "tools/data_pipeline/build_mortality_weights.py",
+    "retrieved": "2026-12-01",
+    "coverage": 179,
+    "sources": [
+      {
+        "id": "deaths",
+        "file": "WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz",
+        "publisher": "UN DESA Population Division",
+        "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz",
+        "retrieved": "2026-12-01",
+        "bytes": 48452229,
+        "sha256": "c66a441c5688f168511f9b776b8f6ea8e6092bbb0999203d96e34d93e8eb0efe",
+        "role": "mortes por idade simples e sexo; usa DeathTotal"
+      },
+      {
+        "id": "population",
+        "file": "WPP2024_PopulationByAge5GroupSex_Medium.csv.gz",
+        "publisher": "UN DESA Population Division",
+        "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_PopulationByAge5GroupSex_Medium.csv.gz",
+        "retrieved": "2026-12-01",
+        "bytes": 29948947,
+        "sha256": "a04d7d1486a5eb2832cc812d599448f0a71e8ac9e1e7e6fa4066673d6a2487cd",
+        "role": "populacao por faixa de 5 anos; usa PopTotal"
+      },
+      {
+        "id": "indicators",
+        "file": "WPP2024_Demographic_Indicators_Medium.csv.gz",
+        "publisher": "UN DESA Population Division",
+        "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_Demographic_Indicators_Medium.csv.gz",
+        "retrieved": "2026-12-01",
+        "bytes": 16557272,
+        "sha256": "286ac36bb1415e2e1ade03acfef0a29f0e4c087e2f78e38c48f50c5df89082bc",
+        "role": "LEx, CDR, Deaths e populacao de 1 de julho"
+      }
+    ]
+  },
+  "urban_trajectory_wup": {
+    "file": "urban_trajectory_wup.json",
+    "builder": "tools/data_pipeline/build_urban_trajectory.py",
+    "retrieved": "2026-12-01",
+    "coverage": 179,
+    "sources": [
+      {
+        "id": "wup2025_f15",
+        "file": "WUP2025-F15-National-Definitions_percPop_by_category.xlsx",
+        "publisher": "UN DESA Population Division - World Urbanization Prospects 2025",
+        "url": "https://population.un.org/wup/assets/Download/Countries%20and%20Aggregates/WUP2025-F15-National-Definitions_percPop_by_category.xlsx",
+        "retrieved": "2026-12-01",
+        "bytes": 872960,
+        "sha256": "5fdc43a9bd9b2aa121dee5892736216643c98a3d16f987c8dc31ac45ef8e956c"
+      }
+    ]
+  }
+}
