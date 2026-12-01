@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://dlbawqvxny166"
+
+[deps]
+
+files=["res://tools/agglomerations_2026.name.translation", "res://tools/agglomerations_2026.english.translation", "res://tools/agglomerations_2026.country.translation", "res://tools/agglomerations_2026.iso3.translation", "res://tools/agglomerations_2026.population.translation", "res://tools/agglomerations_2026.status.translation", "res://tools/agglomerations_2026.remark.translation"]
+
+source_file="res://tools/agglomerations_2026.csv"
+dest_files=["res://tools/agglomerations_2026.name.translation", "res://tools/agglomerations_2026.english.translation", "res://tools/agglomerations_2026.country.translation", "res://tools/agglomerations_2026.iso3.translation", "res://tools/agglomerations_2026.population.translation", "res://tools/agglomerations_2026.status.translation", "res://tools/agglomerations_2026.remark.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

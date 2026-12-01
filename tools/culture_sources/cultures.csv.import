@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://c3yej44pjd1m8"
+
+[deps]
+
+files=["res://tools/culture_sources/cultures.name.translation", "res://tools/culture_sources/cultures.name.translation", "res://tools/culture_sources/cultures.name.translation", "res://tools/culture_sources/cultures.family.translation", "res://tools/culture_sources/cultures.language.translation", "res://tools/culture_sources/cultures.religion.translation", "res://tools/culture_sources/cultures.nation.translation", "res://tools/culture_sources/cultures.home.translation", "res://tools/culture_sources/cultures.notes.translation"]
+
+source_file="res://tools/culture_sources/cultures.csv"
+dest_files=["res://tools/culture_sources/cultures.name.translation", "res://tools/culture_sources/cultures.name.translation", "res://tools/culture_sources/cultures.name.translation", "res://tools/culture_sources/cultures.family.translation", "res://tools/culture_sources/cultures.language.translation", "res://tools/culture_sources/cultures.religion.translation", "res://tools/culture_sources/cultures.nation.translation", "res://tools/culture_sources/cultures.home.translation", "res://tools/culture_sources/cultures.notes.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

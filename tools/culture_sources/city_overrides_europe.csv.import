@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://dffdwehu4wn1t"
+
+[deps]
+
+files=["res://tools/culture_sources/city_overrides_europe.culture.translation", "res://tools/culture_sources/city_overrides_europe.share.translation", "res://tools/culture_sources/city_overrides_europe.source.translation"]
+
+source_file="res://tools/culture_sources/city_overrides_europe.csv"
+dest_files=["res://tools/culture_sources/city_overrides_europe.culture.translation", "res://tools/culture_sources/city_overrides_europe.share.translation", "res://tools/culture_sources/city_overrides_europe.source.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true
