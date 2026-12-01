@@ -77,3 +77,18 @@ cada builder grava/atualiza só o próprio bloco (idempotente, ordem indiferente
   (§2.3) — não é semente.
 - Cobertura **179/179** (SOL usa a estrutura da Somália, `proxy_parent`, low).
 
+## D2 — trajetória de urbanização (WUP2025)
+
+- `build_urban_trajectory.py`, arquivo
+  `WUP2025-F15-National-Definitions_percPop_by_category.xlsx` (aba `Urban`,
+  definição nacional, 1950-2050). **Não existe revisão WUP de 2024**: a vigente
+  é a de **2025**, publicada depois do WPP2024 — divergência declarada no script.
+- Sai `urban_share_by_year` (nível publicado, 2026-2050) e `delta_by_year`
+  (nível − nível de 2026). O R5f usa a **variação**; o nível nunca vira alvo.
+- Validação cruzada contra as 10 nações-âncora de `urban_share_reference.json`
+  (World Bank SP.URB.TOTL.IN.ZS, 2025): **diferença 0,000 p.p. nas 10** — as duas
+  fontes são a mesma família WUP. O script só **relata** (tolerância 1 p.p.);
+  nada é sobrescrito.
+- Cobertura **179/179**, sem `no_data`.
+
+

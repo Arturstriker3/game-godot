@@ -28,7 +28,8 @@
   },
   "datasets": [
     "education_attainment",
-    "mortality_by_age_2026"
+    "mortality_by_age_2026",
+    "urban_trajectory_wup"
   ],
   "mortality_by_age_2026": {
     "file": "mortality_by_age_2026.json",
@@ -65,6 +66,23 @@
         "bytes": 16557272,
         "sha256": "286ac36bb1415e2e1ade03acfef0a29f0e4c087e2f78e38c48f50c5df89082bc",
         "role": "LEx, CDR, Deaths e populacao de 1 de julho"
+      }
+    ]
+  },
+  "urban_trajectory_wup": {
+    "file": "urban_trajectory_wup.json",
+    "builder": "tools/data_pipeline/build_urban_trajectory.py",
+    "retrieved": "2026-12-01",
+    "coverage": 179,
+    "sources": [
+      {
+        "id": "wup2025_f15",
+        "file": "WUP2025-F15-National-Definitions_percPop_by_category.xlsx",
+        "publisher": "UN DESA Population Division - World Urbanization Prospects 2025",
+        "url": "https://population.un.org/wup/assets/Download/Countries%20and%20Aggregates/WUP2025-F15-National-Definitions_percPop_by_category.xlsx",
+        "retrieved": "2026-12-01",
+        "bytes": 872960,
+        "sha256": "5fdc43a9bd9b2aa121dee5892736216643c98a3d16f987c8dc31ac45ef8e956c"
       }
     ]
   }
