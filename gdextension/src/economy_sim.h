@@ -817,6 +817,16 @@ public:
 	void set_age_structure(const Variant& data);
 
 	/**
+	 * R5a: carrega a estrutura etaria de OITO faixas por nacao
+	 * (age_structure_8bands_2026.json). Mesma natureza estatica de
+	 * `age_structures`; e' lida por `SimCore::seed_cohorts` quando
+	 * `rework.people.cohorts` esta' ligada. Aceita so' DICTIONARY com
+	 * {"nations": {tag: {"bands": {...}, "female_share": {...}}}}; nacao sem
+	 * entrada (ou com faixas fora de [0,98, 1,02]) fica no caminho legado.
+	 */
+	void set_age_structure8(const Variant& data);
+
+	/**
 	 * B7: carrega a taxa de emprego informal por nação (informality.json) e a
 	 * cobertura de saúde de referência (health_access.json). DEFINIÇÃO estática
 	 * no WorldState (como `age_structures`): a fração inicial é semeada no dia 0
@@ -1569,6 +1579,13 @@ private:
 		std::vector<double> age_bands;
 		double age_bands_written[5] = {};
 		bool age_bands_filled = false;
+		// R5a: coortes 8×5 na ficha (40 células). Reconstruídas só quando o
+		// `cohorts_ready` ou a população do pool mudam (a composição muda uma
+		// vez por mês); `cohorts_ready` é um booleano barato, sempre sincronizado.
+		Array cohorts;
+		bool cohorts_published = false;
+		bool cohorts_ready_written = false;
+		double cohorts_population_written = 0.0;
 		// B2: bloco `pop.income_strata` (5 quintis). Republicado quando o
 		// conteúdo muda (fluxos diários; patrimônio no fechamento do mês).
 		Dictionary income_strata;

@@ -472,6 +472,8 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_sector_employment);
 	ClassDB::bind_method(D_METHOD("set_age_structure", "data"),
 	                     &EconomySim::set_age_structure);
+	ClassDB::bind_method(D_METHOD("set_age_structure8", "data"),
+	                     &EconomySim::set_age_structure8);
 	ClassDB::bind_method(D_METHOD("set_informality", "data"),
 	                     &EconomySim::set_informality);
 	ClassDB::bind_method(D_METHOD("set_health_access", "data"),
@@ -4421,8 +4423,48 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 			? structure->second.deaths_per_1000 : 0.0;
 		out["life_expectancy"] = ogs::life_expectancy_5bands(
 			region.age_band, region.demography_ready, region.deaths_total, cdr);
+		// R5a: a projeção P4 do interior sai como no urbano (5 faixas).
+		Array age_bands;
+		if (region.demography_ready) {
+			age_bands.resize(kAgeBands);
+			for (int band = 0; band < kAgeBands; ++band) {
+				age_bands[band] = std::max(0.0, region.age_band[band]);
+			}
+		}
+		out["age_bands"] = age_bands;
 		out["maslow_spend"] = Array();
 		out["maslow_level"] = Array();
+		// R5a: coortes 8×5 do interior sob demanda (mesmo contrato da cidade).
+		const bool cohorts_ready = region.cohorts_ready
+			&& region.cohorts.size()
+				== static_cast<std::size_t>(kCohortCells);
+		out["cohorts_ready"] = cohorts_ready;
+		Array rows;
+		if (cohorts_ready) {
+			rows.resize(kCohortBands);
+			for (int band = 0; band < kCohortBands; ++band) {
+				Array row;
+				row.resize(kCohortStrata);
+				for (int stratum = 0; stratum < kCohortStrata; ++stratum) {
+					const CohortCell& cell = region.cohorts[
+						static_cast<std::size_t>(
+							band * kCohortStrata + stratum)];
+					Dictionary entry;
+					entry["people"] = cell.people;
+					entry["female"] = cell.female;
+					entry["employed"] = cell.employed;
+					entry["unemployed"] = cell.unemployed;
+					entry["savings"] = cell.savings;
+					entry["edu_years"] = double(cell.edu_years);
+					entry["hires_ema"] = double(cell.hires_ema);
+					entry["layoffs_ema"] = double(cell.layoffs_ema);
+					entry["u_rate_ema"] = double(cell.u_rate_ema);
+					row[stratum] = entry;
+				}
+				rows[band] = row;
+			}
+		}
+		out["cohorts"] = rows;
 	}
 	// Renda em base DIÃRIA (o salÃ¡rio do interior Ã© pago por semana na cadÃªncia
 	// A6; `region.wage_income`/`income`/`taxes` jÃ¡ guardam o equivalente diÃ¡rio).
@@ -5000,6 +5042,75 @@ void EconomySim::set_age_structure(const Variant& data) {
 		return;
 	}
 	ws_.age_structures = std::move(parsed);
+	++status_static_version_;
+}
+
+// ---------------------------------------------------------------------------
+// R5a: ESTRUTURA ETARIA DE OITO FAIXAS (data/definitions/population/
+// age_structure_8bands_2026.json)
+//
+// Mesma fonte/ano/SHA do arquivo de cinco faixas (WPP2024 Medium 2026). Cada
+// nacao traz `bands` (fracao da populacao) e `female_share` (mulheres/pessoas
+// DENTRO da faixa). A soma das oito faixas tem de fechar em ~1 ([0,98, 1,02]),
+// como o de cinco: dado inconsistente nao vira numero de simulacao. O mapa so'
+// e' lido com `rework.people.cohorts`; sem ele a definicao existe e nao muda
+// nenhuma regra.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_age_structure8(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	// Ordem fixa das oito faixas (mesma de `kCohortBands`/sim_constants.h).
+	static constexpr const char* kBandKeys[8] = {
+		"age_0_14", "age_15_24", "age_25_34", "age_35_44",
+		"age_45_54", "age_55_64", "age_65_74", "age_75_plus"};
+	std::map<std::string, AgeStructure8> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		const Dictionary bands = nation.get("bands", Dictionary());
+		const Dictionary female = nation.get("female_share", Dictionary());
+		if (bands.is_empty()) {
+			continue;
+		}
+		AgeStructure8 structure;
+		double total = 0.0;
+		for (int band = 0; band < 8; ++band) {
+			structure.band[band] = std::clamp(
+				static_cast<double>(bands.get(kBandKeys[band], 0.0)),
+				0.0, 1.0);
+			total += structure.band[band];
+			const double share = std::clamp(
+				static_cast<double>(female.get(kBandKeys[band], 0.5)),
+				0.0, 1.0);
+			structure.female_share[band] = share;
+		}
+		if (total < 0.98 || total > 1.02) {
+			continue;
+		}
+		structure.births_per_1000 = std::clamp(
+			static_cast<double>(nation.get("cbr_per_1000", 0.0)), 0.0, 80.0);
+		structure.deaths_per_1000 = std::clamp(
+			static_cast<double>(nation.get("cdr_per_1000", 0.0)), 0.0, 80.0);
+		structure.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = structure;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.age_structures8 = std::move(parsed);
 	++status_static_version_;
 }
 

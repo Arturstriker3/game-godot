@@ -68,6 +68,9 @@ const CURRENCIES_PATH := "res://data/definitions/economy/currencies.json"
 const FX_REGIMES_PATH := "res://data/definitions/economy/fx_regimes_2026.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+## R5a: estrutura de 8 faixas (mesma fonte/ano do arquivo de 5). So' e' lida
+## com `rework.people.cohorts`; sem ela todo pool fica `cohorts_ready = false`.
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
@@ -190,6 +193,11 @@ var _r4_diag := false
 # com a flag desligada o JSON e' exatamente o de antes e o sha nao muda.
 var _r5_diag := false
 const R5_POOL_DAYS := [0, 10, 90, 365]
+# R5a: braço A/B da estrutura de coortes (`--people-cohorts=0/1` /
+# OGS_C1_PEOPLE_COHORTS). Sem override vale o rework.json (bloco `people`, OFF
+# compilado nesta branch). Só laboratório: não é feature do jogador.
+var _people_cohorts_on := false
+var _people_cohorts_set := false
 # R4a (rework.prices.floor_cost): braço A/B do piso = custo variável
 # (`--prices-floor=0/1` / OGS_C1_PRICES_FLOOR). Sem override vale o
 # rework.json — que NAO tem o bloco `prices` nesta branch, ou seja, OFF. Só
@@ -426,6 +434,9 @@ func _init() -> void:
 		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R5_DIAG") != "":
 		_r5_diag = OS.get_environment("OGS_C1_R5_DIAG") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
+		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
+		_people_cohorts_set = true
 	if OS.get_environment("OGS_C1_PRICES_FLOOR") != "":
 		_prices_floor_on = OS.get_environment("OGS_C1_PRICES_FLOOR") != "0"
 		_prices_floor_set = true
@@ -534,6 +545,13 @@ func _init() -> void:
 		elif arg.begins_with("--r5-diag"):
 			_r5_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-cohorts="):
+			_people_cohorts_on = arg.split("=", true, 1)[1] != "0"
+			_people_cohorts_set = true
+		elif arg.begins_with("--people-cohorts"):
+			_people_cohorts_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_people_cohorts_set = true
 		elif arg.begins_with("--prices-floor="):
 			_prices_floor_on = arg.split("=", true, 1)[1] != "0"
 			_prices_floor_set = true
@@ -1134,6 +1152,13 @@ func _make_world() -> Object:
 				if _prices_arb_sell_set:
 					prices_block["arb_sell"] = _prices_arb_sell_on
 				rework_params["prices"] = prices_block
+			# R5a (rework.people): A/B da estrutura de coortes. Sem override
+			# vale o rework.json (bloco `people`; default compilado OFF).
+			if _people_cohorts_set:
+				var people_block: Dictionary = rework_params.get(
+					"people", {})
+				people_block["cohorts"] = _people_cohorts_on
+				rework_params["people"] = people_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
@@ -1186,6 +1211,9 @@ func _make_world() -> Object:
 	sim.set_currencies(_load(CURRENCIES_PATH))
 	sim.set_sector_employment(_load(SECTOR_EMPLOYMENT_PATH))
 	sim.set_age_structure(_load(AGE_STRUCTURE_PATH))
+	# R5a: estrutura de 8 faixas (definicao estatica; lida so' com a flag).
+	if sim.has_method("set_age_structure8"):
+		sim.set_age_structure8(_load(AGE_STRUCTURE_8_PATH))
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -1886,13 +1914,20 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 			"id": city_id,
 			"nation": String(card.get("nation", "")),
 			"population": float(card.get("population", 0.0)),
+			"simulation_population": float(card.get("simulation_population", 0.0)),
 			"unemployment_rate": float(card.get("unemployment_rate", 0.0)),
 			"life_expectancy": float(card.get("life_expectancy", 0.0)),
+			"age_bands": Array(pop.get("age_bands", [])),
 			"cohorts_ready": bool(pop.get("cohorts_ready", false)),
 			"cohorts_size": Array(pop.get("cohorts", [])).size(),
+			"cohorts": Array(pop.get("cohorts", [])),
 			"maslow_spend": Array(pop.get("maslow_spend", [])),
 			"maslow_level": Array(pop.get("maslow_level", [])),
 			"region": {
+				"region_population": float(region.get("region_population", 0.0)),
+				"age_bands": Array(region.get("age_bands", [])),
+				"cohorts_ready": bool(region.get("cohorts_ready", false)),
+				"cohorts": Array(region.get("cohorts", [])),
 				"life_expectancy": float(region.get("life_expectancy", 0.0)),
 				"maslow_spend": Array(region.get("maslow_spend", [])),
 				"maslow_level": Array(region.get("maslow_level", [])),
@@ -1903,7 +1938,7 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 
 ## R5.0: fecha o diagnostico (serie por nacao/dia, pools de gate e agregados do
 ## fecho). A populacao-ponderada usa a populacao exibida de cada nacao.
-func _r5_finish(status_final: Dictionary) -> Dictionary:
+func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 	var nations: Array = Array(status_final.get("nations", []))
 	var population := 0.0
 	var unemployment_weighted := 0.0
@@ -1918,12 +1953,17 @@ func _r5_finish(status_final: Dictionary) -> Dictionary:
 		if e0 > 0.0:
 			life_weighted += e0 * pop
 			life_population += pop
+	var people_flags := {}
+	if sim.has_method("get_rework_params"):
+		people_flags = Dictionary(
+			sim.get_rework_params().get("people", {}))
 	return {
 		"config": {
-			"people_flags": "off (R5.0: instrumentacao sem flag)",
+			"people_flags": people_flags,
 			"pool_days": R5_POOL_DAYS,
 			"status_keys": ["unemployment_rate", "life_expectancy",
-				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready"],
+				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
+				"age_bands"],
 		},
 		"series": _r5_series,
 		"pools": _r5_pools,
@@ -3935,7 +3975,7 @@ func _run() -> void:
 	# R5.0: fecha o diagnostico de pessoas (serie por nacao/dia + pools).
 	var r5_final: Dictionary = {}
 	if _r5_diag:
-		r5_final = _r5_finish(status_final)
+		r5_final = _r5_finish(sim, status_final)
 		var r5_close: Dictionary = r5_final.get("close", {})
 		print("[c1] R5.0: %d dias x %d nacoes; pools=%d; desemprego=%.6f; e0=%.4f"
 			% [int(r5_close.get("series_days", 0)),

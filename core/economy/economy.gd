@@ -123,6 +123,10 @@ const FX_REGIMES_PATH := "res://data/definitions/economy/fx_regimes_2026.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 ## B1: estrutura etária por nação (definição estática; coortes ainda não).
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+## R5a: estrutura de OITO faixas (WPP2024, mesma fonte/ano do arquivo de 5
+## faixas). Definição estática; só é lida com `rework.people.cohorts`.
+## Ausente = todo pool fica no caminho legado (cohorts_ready = false).
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
 ## B7: taxa de emprego informal por nação (ILOSTAT/ILO) e cobertura de saúde
 ## de referência (WHO UHC SCI). O loader tolera arquivo ausente (cai na âncora
 ## de renda / kHealthAccessDefault quando a nação não tem entrada).
@@ -243,6 +247,11 @@ func _ready() -> void:
 	# as demais definições; binário anterior ao B1 não tem o método.
 	if sim.has_method("set_age_structure"):
 		sim.set_age_structure(_load_json_dict(AGE_STRUCTURE_PATH))
+	# R5a: estrutura de 8 faixas (definição estática, lida só com
+	# `rework.people.cohorts`). Opcional: sem o arquivo o núcleo mantém o
+	# caminho legado e o status publica `cohorts_ready = false`.
+	if sim.has_method("set_age_structure8"):
+		sim.set_age_structure8(_load_json_dict_optional(AGE_STRUCTURE_8_PATH))
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
 	if sim.has_method("set_informality"):

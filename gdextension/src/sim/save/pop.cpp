@@ -284,6 +284,11 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		SimCore& core, int version) {
 	Dictionary pop = entry.get("pop", Dictionary());
 	city.pop.population = double(pop.get("population", city.simulation_population));
+	// R5a: populacao gravada — usada para validar as margens de estrato e as
+	// celulas e para restaurar o caminho legado se o bloco `cohorts` for
+	// rejeitado pelo load (o apply_demography troca a populacao pela soma das
+	// celulas so quando elas sao a verdade).
+	const double saved_population = city.pop.population;
 	city.pop.labor_force = double(pop.get("labor_force", 0.0));
 	city.pop.employed = double(pop.get("employed", 0.0));
 	city.pop.unemployed = double(pop.get("unemployed", 0.0));
@@ -441,6 +446,9 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// R5a: as margens de estrato são lidas aqui ANTES da semeadura derivada
 	// (v45→v46) e do `apply_demography`; o bloco `strata` completo continua
 	// sendo lido na posição original (mesmos valores, sem reordenar a escrita).
+	// A validação do estrato (§2.1: Σ people == population) só invalida o
+	// estrato com a flag de coortes ligada — o caminho OFF continua intocado.
+	bool legacy_strata_ok = false;
 	if (version >= 17) {
 		const Dictionary early_strata = pop.get("strata", Dictionary());
 		if (!early_strata.is_empty()) {
@@ -457,6 +465,20 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				}
 			}
 			city.pop.strata_ready = bool(early_strata.get("ready", true));
+			double strata_people_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				strata_people_total += city.pop.stratum_people[s];
+			}
+			legacy_strata_ok = city.pop.strata_ready
+				&& strata_people_total > 0.0
+				&& (saved_population <= 0.0
+					|| std::fabs(strata_people_total - saved_population)
+						<= 1e-6 * std::max(1.0, saved_population));
+			if (ws.people_rework.cohorts && !legacy_strata_ok) {
+				// Margens de estrato que não fecham com a população não podem
+				// semear células: o pool fica no caminho legado (nada inventado).
+				city.pop.strata_ready = false;
+			}
 		}
 	}
 	// R5a (save v46): bloco aditivo `cohorts`. O layout é VERIFICADO
@@ -501,6 +523,28 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			} else {
 				++ws.cohorts_load_errors;
 			}
+			// §3.2.1: `ready` exige Σ people == population (≤ 1e-9 relativo) e
+			// nenhuma celula com mais mulheres que pessoas. Divergencia = bloco
+			// inconsistente (erro de load, sem correcao silenciosa).
+			if (saved_cells_ok) {
+				double cells_total = 0.0;
+				bool female_ok = true;
+				for (const CohortCell& cell : city.pop.cohorts) {
+					cells_total += cell.people;
+					if (cell.female > cell.people + 1e-9) {
+						female_ok = false;
+						break;
+					}
+				}
+				const bool population_ok = saved_population <= 0.0
+					|| std::fabs(cells_total - saved_population)
+						<= 1e-9 * std::max(1.0, saved_population);
+				if (!female_ok || !population_ok) {
+					saved_cells_ok = false;
+					++ws.cohorts_load_errors;
+					city.pop.cohorts.clear();
+				}
+			}
 		}
 	}
 	{
@@ -535,23 +579,31 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		}
 		city.pop.cohorts_ready = saved_cells_ok;
 		if (has_saved_age_values) {
-			if (!city.pop.cohorts_ready) {
-				for (int band = 0; band < kAgeBands; ++band) {
-					city.pop.age_band[band] = saved_age_values[band];
-				}
-			}
-			// R5a (v45→v46): sem o bloco de células e com a flag ON, deriva as
-			// 40 células das margens antigas ANTES do apply_demography, para
-			// a estrutura nova nascer das chaves gravadas (nada inventado).
-			if (!city.pop.cohorts_ready && ws.people_rework.cohorts) {
-				core.seed_cohorts_from_legacy(city);
+			for (int band = 0; band < kAgeBands; ++band) {
+				city.pop.age_band[band] = saved_age_values[band];
 			}
 			city.pop.health_weight_ref = std::max(0.0,
 				double(pop.get("health_weight_ref", 0.0)));
 			city.pop.education_weight_ref = std::max(0.0,
 				double(pop.get("education_weight_ref", 0.0)));
+			// `demography_ready` ANTES da derivacao/apply: a semeadura das
+			// coortes exige o perfil etario pronto (§3.2 regra 1).
 			city.pop.demography_ready = true;
+			if (!city.pop.cohorts_ready && ws.people_rework.cohorts
+					&& legacy_strata_ok) {
+				// v45→v46 (e bloco de celulas rejeitado): as 40 celulas nascem
+				// das margens GRAVADAS (`age_band[5]` × `stratum_people[5]`),
+				// com as razoes do dado de 8 faixas. Nada e' inventado para tras.
+				core.seed_cohorts_from_legacy(city);
+			}
 			core.apply_demography(city);
+			if (!city.pop.cohorts_ready) {
+				// Caminho legado: `apply_demography` so troca a populacao pela
+				// soma das celulas quando elas sao a verdade. Restaura o numero
+				// gravado (bloco rejeitado ou pais sem fonte de 8 faixas).
+				city.pop.population = saved_population;
+				city.simulation_population = std::max(0.0, saved_population);
+			}
 			// O bloco de trabalho acima montou `students` antes de as
 			// coortes existirem (`children` ainda 0). Recalcula aqui para o
 			// status logo após o load e um save sem tick fecharem exato.
@@ -661,6 +713,21 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				std::max(0.0, double(lifecycle[band]));
 		}
 		city.pop.strata_ready = bool(saved_strata.get("ready", true));
+		// R5a: com a flag de coortes ligada, margens de estrato que nao fecham
+		// com a populacao nao valem (Σ stratum_people == population, §2.1).
+		// Sem a flag o comportamento e' exatamente o anterior.
+		if (city.pop.strata_ready && ws.people_rework.cohorts) {
+			double strata_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				strata_total += city.pop.stratum_people[s];
+			}
+			if (strata_total <= 0.0
+					|| (city.pop.population > 0.0
+						&& std::fabs(strata_total - city.pop.population)
+							> 1e-6 * std::max(1.0, city.pop.population))) {
+				city.pop.strata_ready = false;
+			}
+		}
 		// O escalar da cidade É a soma dos quintis (round-trip exato).
 		if (city.pop.strata_ready) {
 			double total = 0.0;
@@ -699,6 +766,9 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 						city.pop.age_band[band] = saved_age_values[band];
 					}
 					core.apply_demography(city);
+					city.pop.population = saved_population;
+					city.simulation_population = std::max(0.0,
+						saved_population);
 					city.pop.students = city.pop.children
 						+ city.pop.studying[0] + city.pop.studying[1];
 					city.pop.dependents = std::max(0.0,
@@ -710,11 +780,14 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// R5a (v45 → v46): o save antigo não tem células. Com a flag ON e as
 	// margens de 5 faixas × estrato carregadas, deriva as 40 células pelas
 	// razões do dado de 8 faixas (nada é inventado para trás; edu = -1).
+	// É o caso de um save < v16 (sem `age_bands` no arquivo): a derivação roda
+	// depois da semeadura de demografia, já com o perfil pronto.
 	if (version < 46 && ws.people_rework.cohorts
 			&& city.pop.cohorts_ready == false
 			&& city.pop.demography_ready && city.pop.strata_ready) {
 		core.seed_cohorts_from_legacy(city);
 		if (city.pop.cohorts_ready) {
+			core.apply_demography(city);
 			city.pop.savings = 0.0;
 			for (int s = 0; s < kIncomeStrata; ++s) {
 				city.pop.savings += city.pop.stratum_savings[s];

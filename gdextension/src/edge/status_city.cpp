@@ -504,6 +504,50 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		}
 		filled = true;
 	}
+	// R5a: coortes 8×5 sob demanda (§3.3). `cohorts_ready` é um booleano barato e
+	// é SEMPRE sincronizado (distingue "sem fonte/flag" de "população 0"); o
+	// payload das 40 células só é reconstruído quando o estado muda (mensal).
+	{
+		const bool cohorts_ready_now = city.pop.cohorts_ready
+			&& city.pop.cohorts.size()
+				== static_cast<std::size_t>(kCohortCells);
+		if (!slot.cohorts_published
+				|| slot.cohorts_ready_written != cohorts_ready_now
+				|| slot.cohorts_population_written != city.pop.population) {
+			Array rows;
+			if (cohorts_ready_now) {
+				rows.resize(kCohortBands);
+				for (int band = 0; band < kCohortBands; ++band) {
+					Array row;
+					row.resize(kCohortStrata);
+					for (int stratum = 0; stratum < kCohortStrata;
+							++stratum) {
+						const CohortCell& cell = city.pop.cohorts[
+							static_cast<std::size_t>(
+								band * kCohortStrata + stratum)];
+						Dictionary entry;
+						entry["people"] = cell.people;
+						entry["female"] = cell.female;
+						entry["employed"] = cell.employed;
+						entry["unemployed"] = cell.unemployed;
+						entry["savings"] = cell.savings;
+						entry["edu_years"] = double(cell.edu_years);
+						entry["hires_ema"] = double(cell.hires_ema);
+						entry["layoffs_ema"] = double(cell.layoffs_ema);
+						entry["u_rate_ema"] = double(cell.u_rate_ema);
+						row[stratum] = entry;
+					}
+					rows[band] = row;
+				}
+			}
+			pop[k.cohorts_ready] = cohorts_ready_now;
+			pop[k.cohorts] = rows;
+			slot.cohorts = rows;
+			slot.cohorts_published = true;
+			slot.cohorts_ready_written = cohorts_ready_now;
+			slot.cohorts_population_written = city.pop.population;
+		}
+	}
 	if (!slot.pop_published) {
 		dict[k.pop] = pop;
 		slot.pop_published = true;

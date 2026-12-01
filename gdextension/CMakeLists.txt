@@ -226,6 +226,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_bop.cpp
         tests/test_save_v45.cpp
         tests/test_prices_cost.cpp
+        tests/test_cohorts.cpp
     tests/test_arbitrage.cpp
     )
 

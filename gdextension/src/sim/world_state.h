@@ -525,6 +525,22 @@ struct PeopleRework {
 	double cushion_months = 6.0;
 	double study_premium_threshold = 1.10;
 	std::string education_seed = "none";
+	// Arrays de 3 (degraus 2, 3, 4) do §4.1; `valid` só é true quando os três
+	// valores vieram do JSON (null = a calibrar na fase). O R5a não os lê: o
+	// bloco é parseado, validado e publicado para o laboratório do R5b.
+	double maslow_elasticity[3] = {};
+	double maslow_income_exponent[3] = {};
+	bool maslow_elasticity_valid = false;
+	bool maslow_income_exponent_valid = false;
+	// `tfr_exponents` (R5c) e as taxas do pendulo (R5d): opcionais, null no
+	// fechamento. Guardados para auditoria/get_rework_params.
+	double tfr_exponent_income = 0.0;
+	double tfr_exponent_education = 0.0;
+	double tfr_exponent_urban = 0.0;
+	bool tfr_exponents_valid = false;
+	double match_rate_month = 0.0;
+	double separation_rate_month = 0.0;
+	bool employment_rates_valid = false;
 	std::string config_note;
 };
 

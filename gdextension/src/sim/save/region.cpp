@@ -337,6 +337,15 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 							coherent = false;
 						}
 					}
+					// §3.2.1: Σ cells.people == population do pool.
+					if (coherent && region.region_pop > 0.0) {
+						const double total = cohorts::people_total(
+							region.cohorts);
+						if (std::fabs(total - region.region_pop)
+								> 1e-9 * std::max(1.0, region.region_pop)) {
+							coherent = false;
+						}
+					}
 				}
 				if (coherent) {
 					region.cohorts_ready = true;
@@ -479,6 +488,16 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		// Reconciliia sem re-semear os quintis já carregados do save
 		// (seed_region resetaria a poupança/people lidas acima).
 		core.recompute_region_mix(city);
+		// R5a (v45→v46): o interior nasce das margens GRAVADAS (5 faixas ×
+		// quintis), com as razões do dado de 8 faixas. Precisa rodar com
+		// `demography_ready`/`strata_ready` já lidos e ANTES do
+		// `apply_region_demography` (que semeia do dado nacional se não houver
+		// células — aqui já há).
+		if (version < 46 && ws.people_rework.cohorts
+				&& !city.region.cohorts_ready
+				&& city.region.demography_ready && city.region.strata_ready) {
+			core.seed_region_cohorts_from_legacy(city);
+		}
 		core.apply_region_demography(city);
 		if (!city.region.strata_ready) {
 			core.seed_region_strata(city, nullptr);

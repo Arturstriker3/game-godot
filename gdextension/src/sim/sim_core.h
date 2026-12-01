@@ -390,6 +390,11 @@ public:
 	// R4a0 (rework.prices): guarda as flags do pilar de precos. Nenhuma regra
 	// as consulta nesta sub-fase; e' so leitura/publicacao (sha-neutra).
 	void set_prices_rework(const PricesRework& flags);
+	// R5a: flags de `rework.people`. Defaults COMPILADOS OFF (PeopleRework{}).
+	// A validacao de combinacao (N10) e' feita no loader e chega aqui apenas o
+	// estado efetivo; o metodo so guarda (nenhuma regra nova no R5a alem de
+	// `cohorts`).
+	void set_people_rework(const PeopleRework& flags);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
