@@ -773,7 +773,7 @@ cidades×produtos.
 
 ## 4. Flags, sub-fases, baselines e gates
 
-### 4.1 Flags (bloco novo `rework.prices`, **default OFF na branch**)
+### 4.1 Flags (bloco novo `rework.prices`; **no R4c1 o JSON do jogo liga só `floor_cost`**)
 
 ```json
 "prices": {
@@ -793,7 +793,11 @@ cidades×produtos.
 - **Compilado = OFF** (`PricesRework{}`, todos os bool false), como o
   `ExternalRework` legado: um mundo sem definitions continua com a regra de
   hoje. O loader **não** aplica default `true` como faz no `external` — o flip
-  é explícito no `rework.json` (§4.2, R4c1/R4c2).
+  é explícito no `rework.json`. O bloco acima é a **lista de flags e
+  sub-parâmetros**; o valor que o jogo usa é o do JSON. **No R4c1
+  (30/11/2026) o JSON do jogo tem `"prices": {"floor_cost": true}`**
+  (`arbitrage` continua false — D17); o combo tudo-false usa
+  `--prices-floor=0` (o fallback compilado) e é ele que reproduce o legado.
 - `floor_cost` e `arbitrage` são independentes. `arbitrage` **exige**
   `external.national_layer` (é o único caminho que mantém o teto compartilhado
   `ws.shipments_today`); pares entre nações exigem também `world_trade`.
