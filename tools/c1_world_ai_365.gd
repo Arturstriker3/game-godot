@@ -1107,8 +1107,9 @@ func _make_world() -> Object:
 				if _bop_set:
 					external_block["bop"] = _bop_on
 				rework_params["external"] = external_block
-			# R4a: piso = custo variavel. O rework.json desta branch nao tem
-			# bloco `prices` (default OFF); o override liga so nesta rodada.
+			# R4a/R4c1: piso = custo variavel. Desde o R4c1 o rework.json do
+			# jogo liga `floor_cost` no default; o override `--prices-floor`
+			# liga/desliga so nesta rodada (o combo tudo-false usa =0).
 			if _prices_floor_set or _prices_arbitrage_set \
 					or _prices_arb_sell_set:
 				var prices_block: Dictionary = rework_params.get("prices", {})

@@ -1,18 +1,19 @@
 extends SceneTree
 
-## R3f -- default do bloco `rework.external` (fechamento do R3).
+## R3f -- default do bloco `rework.external` (fechamento do R3) + R4c1
+## (flip do `rework.prices`).
 ##   godot --headless --path . --script res://tools/rework_defaults_test.gd
 ##
 ## Duas provas, sem inicializar mundo (milissegundos):
 ##   1) `data/definitions/economy/rework.json` liga as seis flags do R3
 ##      (probe, national_layer, freight_owner, world_trade, services_grant, bop)
 ##      e mantem `grant_sunset=false` (alavanca politica) e os numeros
-##      declarados (0,0025 / 1,0 / 0,005) inalterados;
+##      declarados (0,0025 / 1,0 / 0,005) inalterados; desde o R4c1 tambem liga
+##      `prices.floor_cost` e mantem `prices.arbitrage=false` (D17);
 ##   2) o fallback COMPILADO do loader (`set_rework_params({})`, que e' o
-##      definitions SEM o bloco `external` -- o "loader sem json") responde o
-##      mesmo default. O struct `ExternalRework` de `sim/world_state.h`
-##      continua OFF de proposito: ele e' o mundo legado sem definitions
-##      (o CLI), como no R1/R2.
+##      definitions SEM os blocos `external`/`prices` -- o "loader sem json")
+##      responde o mesmo default do R3 e mantem `prices` todo OFF (o mundo
+##      legado do CLI), como no R1/R2/R3.
 
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const DEFAULT_TRUE_FLAGS := [
@@ -50,14 +51,15 @@ func _check_flags(source: String, external: Dictionary,
 				% source)
 
 
-## R4a0 (rework.prices): a sub-fase e' sha-neutra e entra com as flags
-## COMPILADAS OFF. O JSON ainda NAO tem o bloco (ele so' entra no R4c1/R4c2),
-## entao o teste aceita a ausencia e cobra os defaults declarados nos dois
-## caminhos (JSON e loader sem o bloco).
+## R4a0 (rework.prices): a sub-fase entrou sha-neutra, com as flags
+## COMPILADAS OFF. O R4c1 (30/11) liga `floor_cost` no JSON do jogo; o
+## `arbitrage` segue false e o loader sem o bloco (fallback compilado) segue
+## tudo OFF. O teste cobra os dois caminhos: JSON com floor ON / loader OFF.
 func _check_prices(source: String, prices: Dictionary,
-		failures: Array[String]) -> void:
-	if bool(prices.get("floor_cost", false)):
-		failures.append("%s: prices.floor_cost deveria ser false" % source)
+		failures: Array[String], expect_floor: bool) -> void:
+	if bool(prices.get("floor_cost", false)) != expect_floor:
+		failures.append("%s: prices.floor_cost deveria ser %s"
+				% [source, "true" if expect_floor else "false"])
 	if bool(prices.get("arbitrage", false)):
 		failures.append("%s: prices.arbitrage deveria ser false" % source)
 	# R4b-2: sub-parametro da venda; default true (so' age com arbitrage on).
@@ -92,12 +94,13 @@ func _run() -> void:
 		return
 	_check_flags("rework.json",
 			(parsed as Dictionary).get("external", {}), failures)
+	# R4c1: o JSON do jogo liga o piso do preco (floor_cost) e mantem a
+	# arbitragem desligada (D17).
 	_check_prices("rework.json",
-			(parsed as Dictionary).get("prices", {}), failures)
-	# R4b-1: o bloco so' entra no R4c1/R4c2. Nesta branch o JSON fica intocado.
-	if (parsed as Dictionary).has("prices"):
-		failures.append("rework.json: bloco prices nao deveria existir nesta "
-				+ "branch (flip e' R4c1/R4c2)")
+			(parsed as Dictionary).get("prices", {}), failures, true)
+	if not (parsed as Dictionary).has("prices"):
+		failures.append("rework.json: bloco prices ausente (R4c1 ligou "
+				+ "floor_cost no default)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -113,7 +116,7 @@ func _run() -> void:
 	sim.call("set_rework_params", {})
 	var params: Dictionary = sim.call("get_rework_params")
 	_check_flags("loader sem json", params.get("external", {}), failures)
-	_check_prices("loader sem json", params.get("prices", {}), failures)
+	_check_prices("loader sem json", params.get("prices", {}), failures, false)
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
 	# o contrato do plano §4.1 exige.
@@ -139,7 +142,8 @@ func _run() -> void:
 	if failures.is_empty():
 		print("[rework_defaults] OK: 6 flags true no JSON e no loader; "
 				+ "grant_sunset false; numeros declarados intactos; "
-				+ "prices OFF (defaults compilados).")
+				+ "prices.floor_cost true no JSON / false no loader; "
+				+ "prices.arbitrage false nos dois (D17).")
 		quit(0)
 	else:
 		for failure in failures:
