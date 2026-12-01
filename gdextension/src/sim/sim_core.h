@@ -481,6 +481,15 @@ public:
 	// (comportamento anterior) e, com plano, o bit de plantio/colheita do dia:
 	// fora das duas janelas a equipe é liberada e o par não paga folha/opex.
 	bool crop_working_at(std::size_t city_index, int product) const;
+	// R5a (D-126, atrás de `people_rework.cohorts`): a fazenda primária com
+	// ciclo de safra conhecido está na própria entressafra — fora de TODAS as
+	// janelas de colheita do plano — e o plano promete safra (área × rendimento
+	// positivos). Nesse período o relógio de execução da crise (`loss_days` ->
+	// hibernação -> `mothball_grace_days` de manutenção impaga -> leilão) fica
+	// PAUSADO: a carência cobre o ciclo até a próxima colheita. A dormência
+	// sazonal em si continua (sem equipe, custo ocioso contabilizado); plantas
+	// sem plano e o período de colheita seguem a regra de sempre.
+	bool seasonal_offseason_grace(const Building& building) const;
 	// D-099: valor (a `price`) da safra AINDA NÃO ENTREGUE do plano ativo de
 	// (cidade, produto) — lavoura em pé + parcela da colheita em curso que
 	// falta entregar. 0 para par sem plano. Ativo da fazenda na carência de

@@ -1459,7 +1459,15 @@ void SimCore::phase_accounting() {
 				covered_by_stock = collateral > 0.0
 					&& collateral >= -building.profit;
 			}
-			if (building.profit < 0.0 && operating && !covered_by_stock) {
+			// R5a: a fazenda sazonal na própria entressafra (fora da janela de
+			// colheita do plano, com safra prometida) não acumula o relógio de
+			// execução da D-126 — a carência cobre o ciclo até a próxima
+			// colheita. A dormência continua (sem equipe, custo ocioso
+			// contabilizado); só o relógio pausa. Com `people.cohorts` OFF a
+			// consulta devolve `false` e o caminho é o de sempre.
+			const bool seasonal_grace = seasonal_offseason_grace(building);
+			if (building.profit < 0.0 && operating && !covered_by_stock
+					&& !seasonal_grace) {
 				++building.loss_days;
 			} else {
 				building.loss_days = 0;
