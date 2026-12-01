@@ -1,0 +1,61 @@
+# tools/data_pipeline — pipelines de dado do R5 (D1/D2/D3/D6)
+
+Scripts de dado autorizados pelo dono (`R5_plano.md` §6, decisões `R5-D4/D5/D8/D10`).
+Nada aqui roda dentro do jogo: são builders + validador em Python, fora do Godot.
+
+## Regras
+
+- **Nenhum número inventado.** Nação sem dado vai para `coverage.no_data` com o
+  motivo; nunca é interpolada, extrapolada ou preenchida com média regional.
+- **Fonte citável e pinada.** Todo JSON carrega `source`, `url`, `retrieved` e
+  `sources[]` com `bytes` + `sha256` (64 hex) do arquivo-fonte baixado.
+- **Downloads e temporários em `G:\opengs_tmp\r5dados`.** Raiz sobrescrevível por
+  `OPENGS_TMP` ou `--cache`; nada é escrito no C:.
+- **Idempotente.** Rodar duas vezes com o mesmo cache produz o JSON byte a byte
+  igual (o `pins.json` do cache guarda o SHA de cada fonte; divergência aborta).
+- **Mapeamento único de países.** `nation_codes.py` resolve ISO3 → 179 ids do
+  jogo (`direct`, `iso_alias`, `proxy_parent`); nenhum builder tem tabela própria.
+
+## Ordem
+
+```powershell
+$py = "C:\Users\artur\AppData\Local\Python\pythoncore-3.14-64\python.exe"
+& $py tools/data_pipeline/build_education_attainment.py   # D1 -> education_attainment.json
+& $py tools/data_pipeline/build_mortality_weights.py      # D6 -> mortality_by_age_2026.json
+& $py tools/data_pipeline/build_urban_trajectory.py       # D2 -> urban_trajectory_wup.json
+& $py tools/data_pipeline/build_labor_market.py           # D3 -> labor_market_2026.json
+& $py tools/data_pipeline/validate_data_pipeline.py       # valida o que existir
+```
+
+Cada builder aceita `--check` (não escreve; só relata cobertura) e `--cache DIR`.
+
+## Saídas
+
+| ID | Arquivo | Consumidor no R5 |
+| --- | --- | --- |
+| D1 | `data/definitions/population/education_attainment.json` | R5e (semente de `edu_years`) |
+| D6 | `data/definitions/population/mortality_by_age_2026.json` | R5c (`kAgeDeathWeight8`, `e0`) |
+| D2 | `data/definitions/population/urban_trajectory_wup.json` | R5f (ΔWUP por nação) |
+| D3 | `data/definitions/economy/labor_market_2026.json` | R5d/R5x (gate E) |
+
+`data/definitions/population/_sources.json` é o índice de fontes do diretório:
+cada builder grava/atualiza só o próprio bloco (idempotente, ordem indiferente).
+
+## D1 — escolaridade (Barro-Lee v2.2 + UNESCO UIS)
+
+- `build_education_attainment.py`, ano semeado **2010** (último observado da v2.2).
+- Barro-Lee `BL2013_MF_v2.2.csv` (ambos os sexos, grupos de 5 anos): `yr_sch` por
+  faixa é a média **ponderada pela coluna `pop` da própria fonte**.
+- Faixa 0-14: `yr_sch = 0` e `share_level = [1,0,0]` **por construção** (o
+  Barro-Lee começa em 15 anos).
+- `share_level` = `[lu+lp, ls, lh]` — aproxima `<8 / 8-12 / >12` anos por **nível
+  de atendimento**; a distribuição crua fica em `attainment` e a regra em
+  `share_level_rule`. É medida de nível, **não** de anos: não use como gate de
+  identidade do `edu_years`.
+- UNESCO UIS `MYS.1T8.AG25T99` entra só como **complemento nacional** (média 25+):
+  preenche `no_data[].uis_national_yr_sch_25plus` para quem falta no Barro-Lee.
+  Abrir faixas a partir de uma média nacional seria interpolação inventada — não
+  é feito.
+- Códigos legados do Banco Mundial usados pelo Barro-Lee (`ROM`→MDA, `SER`→SRB)
+  são aplicados só quando o rótulo do próprio arquivo confere, e o registro sai
+  com `method: "legacy_wbcode"`.

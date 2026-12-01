@@ -1,0 +1,32 @@
+{
+  "generated_by": "tools/data_pipeline/build_*.py",
+  "education_attainment": {
+    "file": "education_attainment.json",
+    "builder": "tools/data_pipeline/build_education_attainment.py",
+    "retrieved": "2026-12-01",
+    "coverage": 140,
+    "sources": [
+      {
+        "id": "barro_lee_2013_v2.2",
+        "file": "BL2013_MF_v2.2.csv",
+        "publisher": "Barro & Lee (2013), Educational Attainment Dataset v2.2",
+        "url": "https://barrolee.github.io/BarroLeeDataSet/BLData/BL2013_MF_v2.2.csv",
+        "retrieved": "2026-12-01",
+        "bytes": 3614949,
+        "sha256": "99046222919f9d47a3bc19db89f25ba0f61b27cfe951f6a5da829387b5cec574"
+      },
+      {
+        "id": "unesco_uis_MYS.1T8.AG25T99",
+        "file": "uis_MYS_1T8_AG25T99_2010.json",
+        "publisher": "UNESCO Institute for Statistics (UIS), API publica",
+        "url": "https://api.uis.unesco.org/api/public/data/indicators?indicator=MYS.1T8.AG25T99&start=2010&end=2010",
+        "retrieved": "2026-12-01",
+        "bytes": 8956,
+        "sha256": "d91a1e5b5e57e8dd69c1d5da4d35f2b194459e1cdd0a9017341e142aa1dd2ffd"
+      }
+    ]
+  },
+  "datasets": [
+    "education_attainment"
+  ]
+}
