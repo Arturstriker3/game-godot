@@ -59,3 +59,21 @@ cada builder grava/atualiza só o próprio bloco (idempotente, ordem indiferente
 - Códigos legados do Banco Mundial usados pelo Barro-Lee (`ROM`→MDA, `SER`→SRB)
   são aplicados só quando o rótulo do próprio arquivo confere, e o registro sai
   com `method: "legacy_wbcode"`.
+
+## D6 — mortes por faixa etária (WPP2024)
+
+- `build_mortality_weights.py`. O plano cita
+  `WPP2024_DeathsByAge5GroupSex_Medium.csv.gz`; esse arquivo **não existe** na
+  publicação do WPP2024 (que traz mortes por idade **simples**). A agregação para
+  as 8 faixas é feita aqui a partir de `WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz`
+  — mesma fonte e mesma família de arquivos já pinada em `age_structure_2026.json`
+  (os SHAs de população e indicadores conferem com os de lá).
+- `death_weight8[i] = (mortes_i/pop_i) / (Σmortes/Σpop)`; média ponderada por
+  população = 1 (publicado em `diagnostics`). O núcleo usa só a razão entre os
+  pesos, então o total de mortes é preservado por construção.
+- Traz o gradiente que o legado de 5 faixas não tinha: par **65-74 / 75+** e as
+  metades 25-34/35-44 e 45-54/55-64.
+- `e0_wpp` = LEx do WPP2024 em 2026, só para validar o `e0` derivado do modelo
+  (§2.3) — não é semente.
+- Cobertura **179/179** (SOL usa a estrutura da Somália, `proxy_parent`, low).
+

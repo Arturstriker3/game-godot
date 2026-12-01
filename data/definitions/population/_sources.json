@@ -27,6 +27,45 @@
     ]
   },
   "datasets": [
-    "education_attainment"
-  ]
+    "education_attainment",
+    "mortality_by_age_2026"
+  ],
+  "mortality_by_age_2026": {
+    "file": "mortality_by_age_2026.json",
+    "builder": "tools/data_pipeline/build_mortality_weights.py",
+    "retrieved": "2026-12-01",
+    "coverage": 179,
+    "sources": [
+      {
+        "id": "deaths",
+        "file": "WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz",
+        "publisher": "UN DESA Population Division",
+        "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz",
+        "retrieved": "2026-12-01",
+        "bytes": 48452229,
+        "sha256": "c66a441c5688f168511f9b776b8f6ea8e6092bbb0999203d96e34d93e8eb0efe",
+        "role": "mortes por idade simples e sexo; usa DeathTotal"
+      },
+      {
+        "id": "population",
+        "file": "WPP2024_PopulationByAge5GroupSex_Medium.csv.gz",
+        "publisher": "UN DESA Population Division",
+        "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_PopulationByAge5GroupSex_Medium.csv.gz",
+        "retrieved": "2026-12-01",
+        "bytes": 29948947,
+        "sha256": "a04d7d1486a5eb2832cc812d599448f0a71e8ac9e1e7e6fa4066673d6a2487cd",
+        "role": "populacao por faixa de 5 anos; usa PopTotal"
+      },
+      {
+        "id": "indicators",
+        "file": "WPP2024_Demographic_Indicators_Medium.csv.gz",
+        "publisher": "UN DESA Population Division",
+        "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_Demographic_Indicators_Medium.csv.gz",
+        "retrieved": "2026-12-01",
+        "bytes": 16557272,
+        "sha256": "286ac36bb1415e2e1ade03acfef0a29f0e4c087e2f78e38c48f50c5df89082bc",
+        "role": "LEx, CDR, Deaths e populacao de 1 de julho"
+      }
+    ]
+  }
 }
