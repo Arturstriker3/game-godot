@@ -91,4 +91,19 @@ cada builder grava/atualiza só o próprio bloco (idempotente, ordem indiferente
   nada é sobrescrito.
 - Cobertura **179/179**, sem `no_data`.
 
+## D3 — desemprego e classificação de renda (ILOSTAT + Banco Mundial)
+
+- `build_labor_market.py`. ILOSTAT `UNE_DEAP_SEX_AGE_RT_A` pela API pública
+  (`rplumber.ilo.org`), filtro `SEX_T` + `AGE_YTHADULT_YGE15`, **ano mais recente
+  por país** (publicado em `unemployment_year`; 92 nações têm 2025, 20 têm 2024,
+  e 20 ficam entre 2001 e 2019 — o ano real de cada uma está no arquivo).
+- `unemployment_rate` em fração 0..1 e `unemployment_rate_pct` como publicado.
+- `CLASS.xlsx` do Banco Mundial (aba `List of economies`) → `income_group`
+  `HIC/UMC/LMC/LIC/INX`, com `income_group_by_nation` cobrindo as 179. O arquivo
+  **não** carrega o rótulo "FY2026" no corpo: o que se publica é a classificação
+  vigente na coleta (declarado em `income_classification.note`).
+- Cobertura do desemprego: **172/179**; 7 em `no_data` (CAF, ERI, OMN, PRK, SAH,
+  TKM, XKX) — sem interpolação. SAH e VEN sem classificação de renda (`INX`).
+
+
 

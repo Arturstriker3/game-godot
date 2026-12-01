@@ -1,0 +1,1884 @@
+{
+  "version": 1,
+  "dataset": "labor_market_2026",
+  "source": "ILOSTAT UNE_DEAP_SEX_AGE_RT_A (taxa de desemprego, ambos os sexos, 15+) + World Bank Country and Lending Groups (CLASS.xlsx)",
+  "url": "https://ilostat.ilo.org/",
+  "retrieved": "2026-12-01",
+  "units": {
+    "unemployment_rate": "fracao da forca de trabalho (0..1)",
+    "unemployment_rate_pct": "percentual, como publicado",
+    "unemployment_year": "ano da observacao/estimativa usada",
+    "income_group": "HIC | UMC | LMC | LIC | INX (nao classificado)"
+  },
+  "selection": {
+    "sex": "SEX_T",
+    "age_class": "AGE_YTHADULT_YGE15",
+    "year_rule": "ano mais recente disponivel por pais (publicado em unemployment_year)"
+  },
+  "sources": [
+    {
+      "id": "ilostat_une",
+      "file": "ilostat_UNE_DEAP_SEX_AGE_RT_A.csv",
+      "publisher": "ILOSTAT (International Labour Organization)",
+      "url": "https://rplumber.ilo.org/data/indicator/?id=UNE_DEAP_SEX_AGE_RT_A&type=code&format=.csv&lang=en",
+      "retrieved": "2026-12-01",
+      "bytes": 30040250,
+      "sha256": "6e47257dcda402e686aca27e05313030b5c314670eebac795944f072558b0d95"
+    },
+    {
+      "id": "world_bank_class",
+      "file": "CLASS.xlsx",
+      "publisher": "World Bank - Country and Lending Groups",
+      "url": "https://databank.worldbank.org/data/download/site-content/CLASS.xlsx",
+      "retrieved": "2026-12-01",
+      "bytes": 68154,
+      "sha256": "18b4e6447f855a4fc3becb82dbbb45d2be42e70aa20fce6c61d0f501b1e07bb2"
+    }
+  ],
+  "income_classification": {
+    "file": "CLASS.xlsx",
+    "sheet": "List of economies",
+    "note": "CLASS.xlsx nao rotula o exercicio fiscal no corpo da planilha; esta e a classificacao vigente na data de coleta (2026-12-01)",
+    "missing_nations": [
+      "SAH",
+      "VEN"
+    ]
+  },
+  "coverage": {
+    "nations_total": 179,
+    "nations_with_data": 172,
+    "nations_no_data": 7,
+    "by_method": {
+      "direct": 169,
+      "iso_alias": 2,
+      "proxy_parent": 1
+    },
+    "no_data": [
+      {
+        "nation": "CAF",
+        "source_code": "CAF",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      },
+      {
+        "nation": "ERI",
+        "source_code": "ERI",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      },
+      {
+        "nation": "OMN",
+        "source_code": "OMN",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      },
+      {
+        "nation": "PRK",
+        "source_code": "PRK",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      },
+      {
+        "nation": "SAH",
+        "source_code": "ESH",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      },
+      {
+        "nation": "TKM",
+        "source_code": "TKM",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      },
+      {
+        "nation": "XKX",
+        "source_code": "XKX",
+        "reason": "ILOSTAT sem linha SEX_T/AGE_YTHADULT_YGE15"
+      }
+    ]
+  },
+  "income_counts": {
+    "LIC": 29,
+    "LMC": 47,
+    "UMC": 47,
+    "HIC": 54,
+    "INX": 2
+  },
+  "income_group_by_nation": {
+    "AFG": "LIC",
+    "AGO": "LMC",
+    "ALB": "UMC",
+    "ARE": "HIC",
+    "ARG": "UMC",
+    "ARM": "UMC",
+    "ATG": "HIC",
+    "AUS": "HIC",
+    "AUT": "HIC",
+    "AZE": "UMC",
+    "BDI": "LIC",
+    "BEL": "HIC",
+    "BEN": "LMC",
+    "BFA": "LIC",
+    "BGD": "LMC",
+    "BGR": "UMC",
+    "BHR": "HIC",
+    "BHS": "HIC",
+    "BIH": "UMC",
+    "BLR": "UMC",
+    "BLZ": "UMC",
+    "BOL": "LMC",
+    "BRA": "UMC",
+    "BRB": "HIC",
+    "BRN": "HIC",
+    "BTN": "LMC",
+    "BWA": "UMC",
+    "CAF": "LIC",
+    "CAN": "HIC",
+    "CHE": "HIC",
+    "CHL": "HIC",
+    "CHN": "UMC",
+    "CIV": "LMC",
+    "CMR": "LMC",
+    "COD": "LIC",
+    "COG": "LMC",
+    "COL": "UMC",
+    "CRI": "UMC",
+    "CUB": "UMC",
+    "CYP": "HIC",
+    "CZE": "HIC",
+    "DEU": "HIC",
+    "DJI": "LMC",
+    "DMA": "UMC",
+    "DNK": "HIC",
+    "DOM": "UMC",
+    "DZA": "LMC",
+    "ECU": "UMC",
+    "EGY": "LMC",
+    "ERI": "LIC",
+    "ESP": "HIC",
+    "EST": "HIC",
+    "ETH": "LIC",
+    "FIN": "HIC",
+    "FJI": "UMC",
+    "FRA": "HIC",
+    "GAB": "UMC",
+    "GBR": "HIC",
+    "GEO": "UMC",
+    "GHA": "LMC",
+    "GIN": "LIC",
+    "GMB": "LIC",
+    "GNB": "LIC",
+    "GNQ": "UMC",
+    "GRC": "HIC",
+    "GRD": "UMC",
+    "GTM": "UMC",
+    "GUY": "UMC",
+    "HND": "LMC",
+    "HRV": "HIC",
+    "HTI": "LMC",
+    "HUN": "HIC",
+    "IDN": "LMC",
+    "IND": "LMC",
+    "IRL": "HIC",
+    "IRN": "LMC",
+    "IRQ": "UMC",
+    "ISL": "HIC",
+    "ISR": "HIC",
+    "ITA": "HIC",
+    "JAM": "UMC",
+    "JOR": "UMC",
+    "JPN": "HIC",
+    "KAZ": "UMC",
+    "KEN": "LMC",
+    "KGZ": "LMC",
+    "KHM": "LMC",
+    "KNA": "HIC",
+    "KOR": "HIC",
+    "KWT": "HIC",
+    "LAO": "LMC",
+    "LBN": "LMC",
+    "LBR": "LIC",
+    "LBY": "UMC",
+    "LCA": "UMC",
+    "LKA": "LMC",
+    "LSO": "LMC",
+    "LTU": "HIC",
+    "LUX": "HIC",
+    "LVA": "HIC",
+    "MAR": "LMC",
+    "MDA": "UMC",
+    "MDG": "LIC",
+    "MEX": "UMC",
+    "MKD": "UMC",
+    "MLI": "LIC",
+    "MLT": "HIC",
+    "MMR": "LMC",
+    "MNE": "UMC",
+    "MNG": "LMC",
+    "MOZ": "LIC",
+    "MRT": "LMC",
+    "MWI": "LIC",
+    "MYS": "UMC",
+    "NAM": "UMC",
+    "NED": "HIC",
+    "NER": "LIC",
+    "NGA": "LMC",
+    "NIC": "LMC",
+    "NOR": "HIC",
+    "NPL": "LMC",
+    "NZL": "HIC",
+    "OMN": "HIC",
+    "PAK": "LMC",
+    "PAN": "HIC",
+    "PER": "UMC",
+    "PHL": "LMC",
+    "PNG": "LMC",
+    "POL": "HIC",
+    "PRK": "LIC",
+    "PRT": "HIC",
+    "PRY": "UMC",
+    "PSX": "LMC",
+    "QAT": "HIC",
+    "ROU": "HIC",
+    "RUS": "UMC",
+    "RWA": "LIC",
+    "SAH": "INX",
+    "SAU": "HIC",
+    "SDN": "LIC",
+    "SEN": "LMC",
+    "SGP": "HIC",
+    "SLB": "LMC",
+    "SLE": "LIC",
+    "SLV": "LMC",
+    "SOL": "LIC",
+    "SOM": "LIC",
+    "SRB": "UMC",
+    "SSD": "LIC",
+    "SUR": "UMC",
+    "SVK": "HIC",
+    "SVN": "HIC",
+    "SWE": "HIC",
+    "SWZ": "LMC",
+    "SYR": "LIC",
+    "TCD": "LIC",
+    "TGO": "LIC",
+    "THA": "UMC",
+    "TJK": "LMC",
+    "TKM": "UMC",
+    "TLS": "LMC",
+    "TTO": "HIC",
+    "TUN": "LMC",
+    "TUR": "UMC",
+    "TWN": "HIC",
+    "TZA": "LMC",
+    "UGA": "LIC",
+    "UKR": "LMC",
+    "URY": "HIC",
+    "USA": "HIC",
+    "UZB": "LMC",
+    "VCT": "UMC",
+    "VEN": "INX",
+    "VNM": "LMC",
+    "XKX": "UMC",
+    "YEM": "LIC",
+    "ZAF": "UMC",
+    "ZMB": "LIC",
+    "ZWE": "LMC"
+  },
+  "unemployment_years": {
+    "2001": 3,
+    "2008": 1,
+    "2010": 1,
+    "2011": 1,
+    "2012": 3,
+    "2013": 1,
+    "2014": 1,
+    "2016": 2,
+    "2017": 2,
+    "2018": 3,
+    "2019": 2,
+    "2020": 6,
+    "2021": 6,
+    "2022": 21,
+    "2023": 7,
+    "2024": 20,
+    "2025": 92
+  },
+  "code_resolution": {
+    "NED": {
+      "source_code": "NLD",
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "PSX": {
+      "source_code": "PSE",
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "SAH": {
+      "source_code": "ESH",
+      "method": "iso_alias",
+      "confidence": "medium"
+    },
+    "SOL": {
+      "source_code": "SOM",
+      "method": "proxy_parent",
+      "confidence": "low",
+      "parent_share": 0.22481
+    }
+  },
+  "nations": {
+    "AFG": {
+      "unemployment_rate": 0.05679,
+      "unemployment_year": 2021,
+      "unemployment_rate_pct": 5.679,
+      "ilostat_source": "BA:15715",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AGO": {
+      "unemployment_rate": 0.10391,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 10.391,
+      "ilostat_source": "BA:13951",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ALB": {
+      "unemployment_rate": 0.08431,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 8.431,
+      "ilostat_source": "BA:480",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ARE": {
+      "unemployment_rate": 0.01744,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 1.744,
+      "ilostat_source": "BA:716",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ARG": {
+      "unemployment_rate": 0.07377,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.377,
+      "ilostat_source": "BA:150",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ARM": {
+      "unemployment_rate": 0.08298,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 8.298,
+      "ilostat_source": "BB:173",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ATG": {
+      "unemployment_rate": 0.0537,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 5.37,
+      "ilostat_source": "BA:16714",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AUS": {
+      "unemployment_rate": 0.0417,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.17,
+      "ilostat_source": "BA:518",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AUT": {
+      "unemployment_rate": 0.05778,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.778,
+      "ilostat_source": "BA:103",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AZE": {
+      "unemployment_rate": 0.057,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 5.7,
+      "ilostat_source": "BA:125",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BDI": {
+      "unemployment_rate": 0.0103,
+      "unemployment_year": 2020,
+      "unemployment_rate_pct": 1.03,
+      "ilostat_source": "BB:7040",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BEL": {
+      "unemployment_rate": 0.06184,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.184,
+      "ilostat_source": "BA:2257",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BEN": {
+      "unemployment_rate": 0.01685,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 1.685,
+      "ilostat_source": "BB:426",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BFA": {
+      "unemployment_rate": 0.07085,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.085,
+      "ilostat_source": "BA:904",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BGD": {
+      "unemployment_rate": 0.03635,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 3.635,
+      "ilostat_source": "BA:673",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BGR": {
+      "unemployment_rate": 0.03518,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.518,
+      "ilostat_source": "BA:2258",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BHR": {
+      "unemployment_rate": 0.01128,
+      "unemployment_year": 2010,
+      "unemployment_rate_pct": 1.128,
+      "ilostat_source": "AA:597",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BHS": {
+      "unemployment_rate": 0.08154,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 8.154,
+      "ilostat_source": "BA:17",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BIH": {
+      "unemployment_rate": 0.10732,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 10.732,
+      "ilostat_source": "BA:493",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BLR": {
+      "unemployment_rate": 0.02531,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.531,
+      "ilostat_source": "BA:13362",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BLZ": {
+      "unemployment_rate": 0.01028,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 1.028,
+      "ilostat_source": "BA:934",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BOL": {
+      "unemployment_rate": 0.02518,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.518,
+      "ilostat_source": "BA:74",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BRA": {
+      "unemployment_rate": 0.05832,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.832,
+      "ilostat_source": "BX:6355",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BRB": {
+      "unemployment_rate": 0.0603,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 6.03,
+      "ilostat_source": "BA:338",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BRN": {
+      "unemployment_rate": 0.05354,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.354,
+      "ilostat_source": "BA:8230",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BTN": {
+      "unemployment_rate": 0.03359,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.359,
+      "ilostat_source": "BA:625",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BWA": {
+      "unemployment_rate": 0.24433,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 24.433,
+      "ilostat_source": "BX:15710",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CAN": {
+      "unemployment_rate": 0.06819,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.819,
+      "ilostat_source": "BA:147",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CHE": {
+      "unemployment_rate": 0.04841,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.841,
+      "ilostat_source": "BA:253",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CHL": {
+      "unemployment_rate": 0.08894,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.894,
+      "ilostat_source": "BA:460",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CHN": {
+      "unemployment_rate": 0.04569,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 4.569,
+      "ilostat_source": "BA:16044",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CIV": {
+      "unemployment_rate": 0.0231,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 2.31,
+      "ilostat_source": "BB:16197",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CMR": {
+      "unemployment_rate": 0.03275,
+      "unemployment_year": 2021,
+      "unemployment_rate_pct": 3.275,
+      "ilostat_source": "BX:7419",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "COD": {
+      "unemployment_rate": 0.01466,
+      "unemployment_year": 2020,
+      "unemployment_rate_pct": 1.466,
+      "ilostat_source": "BB:7091",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "COG": {
+      "unemployment_rate": 0.1,
+      "unemployment_year": 2012,
+      "unemployment_rate_pct": 10.0,
+      "ilostat_source": "BA:2624",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "COL": {
+      "unemployment_rate": 0.08428,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.428,
+      "ilostat_source": "BA:358",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CRI": {
+      "unemployment_rate": 0.06342,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.342,
+      "ilostat_source": "BA:12883",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CUB": {
+      "unemployment_rate": 0.017,
+      "unemployment_year": 2018,
+      "unemployment_rate_pct": 1.7,
+      "ilostat_source": "BA:361",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CYP": {
+      "unemployment_rate": 0.04354,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.354,
+      "ilostat_source": "BA:36",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CZE": {
+      "unemployment_rate": 0.02785,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.785,
+      "ilostat_source": "BA:149",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DEU": {
+      "unemployment_rate": 0.03824,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.824,
+      "ilostat_source": "BA:2242",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DJI": {
+      "unemployment_rate": 0.37172,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 37.172,
+      "ilostat_source": "BA:16955",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DMA": {
+      "unemployment_rate": 0.1096,
+      "unemployment_year": 2001,
+      "unemployment_rate_pct": 10.96,
+      "ilostat_source": "AA:1074",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DNK": {
+      "unemployment_rate": 0.06316,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.316,
+      "ilostat_source": "BA:2487",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DOM": {
+      "unemployment_rate": 0.05166,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.166,
+      "ilostat_source": "BA:13413",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DZA": {
+      "unemployment_rate": 0.11707,
+      "unemployment_year": 2017,
+      "unemployment_rate_pct": 11.707,
+      "ilostat_source": "BA:269",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ECU": {
+      "unemployment_rate": 0.03232,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.232,
+      "ilostat_source": "BA:19",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "EGY": {
+      "unemployment_rate": 0.05786,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.786,
+      "ilostat_source": "BA:582",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ESP": {
+      "unemployment_rate": 0.10504,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 10.504,
+      "ilostat_source": "BA:2244",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "EST": {
+      "unemployment_rate": 0.0744,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.44,
+      "ilostat_source": "BA:42",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ETH": {
+      "unemployment_rate": 0.03935,
+      "unemployment_year": 2021,
+      "unemployment_rate_pct": 3.935,
+      "ilostat_source": "BA:1126",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "FIN": {
+      "unemployment_rate": 0.09608,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 9.608,
+      "ilostat_source": "BA:2486",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "FJI": {
+      "unemployment_rate": 0.05361,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 5.361,
+      "ilostat_source": "BA:1135",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "FRA": {
+      "unemployment_rate": 0.077,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.7,
+      "ilostat_source": "BA:148",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GAB": {
+      "unemployment_rate": 0.17407,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 17.407,
+      "ilostat_source": "BA:583",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GBR": {
+      "unemployment_rate": 0.04896,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.896,
+      "ilostat_source": "BA:666",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GEO": {
+      "unemployment_rate": 0.08196,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.196,
+      "ilostat_source": "BA:13950",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GHA": {
+      "unemployment_rate": 0.03231,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.231,
+      "ilostat_source": "BA:1163",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GIN": {
+      "unemployment_rate": 0.05018,
+      "unemployment_year": 2019,
+      "unemployment_rate_pct": 5.018,
+      "ilostat_source": "BA:15631",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GMB": {
+      "unemployment_rate": 0.07053,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.053,
+      "ilostat_source": "BA:7014",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GNB": {
+      "unemployment_rate": 0.02666,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 2.666,
+      "ilostat_source": "BB:15952",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GNQ": {
+      "unemployment_rate": 0.06513,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 6.513,
+      "ilostat_source": "BB:16937",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GRC": {
+      "unemployment_rate": 0.08838,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.838,
+      "ilostat_source": "BA:317",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GRD": {
+      "unemployment_rate": 0.0634,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 6.34,
+      "ilostat_source": "BA:1193",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GTM": {
+      "unemployment_rate": 0.02327,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.327,
+      "ilostat_source": "BA:660",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GUY": {
+      "unemployment_rate": 0.06579,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 6.579,
+      "ilostat_source": "BA:1214",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HND": {
+      "unemployment_rate": 0.04851,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.851,
+      "ilostat_source": "BX:504",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HRV": {
+      "unemployment_rate": 0.04853,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.853,
+      "ilostat_source": "BA:2251",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HTI": {
+      "unemployment_rate": 0.13118,
+      "unemployment_year": 2012,
+      "unemployment_rate_pct": 13.118,
+      "ilostat_source": "BB:7725",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HUN": {
+      "unemployment_rate": 0.04415,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.415,
+      "ilostat_source": "BA:656",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IDN": {
+      "unemployment_rate": 0.03845,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 3.845,
+      "ilostat_source": "BA:510",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IND": {
+      "unemployment_rate": 0.04506,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.506,
+      "ilostat_source": "BA:14121",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IRL": {
+      "unemployment_rate": 0.04642,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.642,
+      "ilostat_source": "BA:772",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IRN": {
+      "unemployment_rate": 0.07631,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 7.631,
+      "ilostat_source": "BA:675",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IRQ": {
+      "unemployment_rate": 0.16173,
+      "unemployment_year": 2021,
+      "unemployment_rate_pct": 16.173,
+      "ilostat_source": "BA:16073",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ISL": {
+      "unemployment_rate": 0.04433,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.433,
+      "ilostat_source": "BA:2255",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ISR": {
+      "unemployment_rate": 0.03,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.0,
+      "ilostat_source": "BA:706",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ITA": {
+      "unemployment_rate": 0.06133,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.133,
+      "ilostat_source": "BA:2238",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "JAM": {
+      "unemployment_rate": 0.04174,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 4.174,
+      "ilostat_source": "BA:65",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "JOR": {
+      "unemployment_rate": 0.16804,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 16.804,
+      "ilostat_source": "BA:682",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "JPN": {
+      "unemployment_rate": 0.025,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.5,
+      "ilostat_source": "BA:259",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KAZ": {
+      "unemployment_rate": 0.049,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 4.9,
+      "ilostat_source": "BA:632",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KEN": {
+      "unemployment_rate": 0.05585,
+      "unemployment_year": 2021,
+      "unemployment_rate_pct": 5.585,
+      "ilostat_source": "BX:3465",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KGZ": {
+      "unemployment_rate": 0.03498,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 3.498,
+      "ilostat_source": "BA:496",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KHM": {
+      "unemployment_rate": 0.03275,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.275,
+      "ilostat_source": "BA:1321",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KNA": {
+      "unemployment_rate": 0.05122,
+      "unemployment_year": 2001,
+      "unemployment_rate_pct": 5.122,
+      "ilostat_source": "AA:1328",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KOR": {
+      "unemployment_rate": 0.02789,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.789,
+      "ilostat_source": "BA:222",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KWT": {
+      "unemployment_rate": 0.02164,
+      "unemployment_year": 2016,
+      "unemployment_rate_pct": 2.164,
+      "ilostat_source": "BA:1334",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LAO": {
+      "unemployment_rate": 0.01209,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 1.209,
+      "ilostat_source": "BA:6651",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "LBN": {
+      "unemployment_rate": 0.11301,
+      "unemployment_year": 2019,
+      "unemployment_rate_pct": 11.301,
+      "ilostat_source": "BA:14074",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "LBR": {
+      "unemployment_rate": 0.05931,
+      "unemployment_year": 2017,
+      "unemployment_rate_pct": 5.931,
+      "ilostat_source": "BA:16",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "LBY": {
+      "unemployment_rate": 0.19,
+      "unemployment_year": 2012,
+      "unemployment_rate_pct": 19.0,
+      "ilostat_source": "BA:1347",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LCA": {
+      "unemployment_rate": 0.07661,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.661,
+      "ilostat_source": "BA:1352",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LKA": {
+      "unemployment_rate": 0.03846,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.846,
+      "ilostat_source": "BA:1359",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LSO": {
+      "unemployment_rate": 0.18701,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 18.701,
+      "ilostat_source": "BA:13",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LTU": {
+      "unemployment_rate": 0.06866,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.866,
+      "ilostat_source": "BA:2245",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LUX": {
+      "unemployment_rate": 0.06476,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.476,
+      "ilostat_source": "BA:2261",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LVA": {
+      "unemployment_rate": 0.06886,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.886,
+      "ilostat_source": "BA:2246",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MAR": {
+      "unemployment_rate": 0.1179,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 11.79,
+      "ilostat_source": "BA:615",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MDA": {
+      "unemployment_rate": 0.01279,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 1.279,
+      "ilostat_source": "BA:571",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MDG": {
+      "unemployment_rate": 0.03186,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 3.186,
+      "ilostat_source": "BX:220",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "MEX": {
+      "unemployment_rate": 0.02542,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.542,
+      "ilostat_source": "BA:463",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MKD": {
+      "unemployment_rate": 0.11531,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 11.531,
+      "ilostat_source": "BA:501",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MLI": {
+      "unemployment_rate": 0.045,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 4.5,
+      "ilostat_source": "BA:219",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MLT": {
+      "unemployment_rate": 0.0305,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.05,
+      "ilostat_source": "BA:341",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MMR": {
+      "unemployment_rate": 0.01476,
+      "unemployment_year": 2020,
+      "unemployment_rate_pct": 1.476,
+      "ilostat_source": "BA:7009",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MNE": {
+      "unemployment_rate": 0.10123,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 10.123,
+      "ilostat_source": "BA:14129",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MNG": {
+      "unemployment_rate": 0.05408,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.408,
+      "ilostat_source": "BA:702",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MOZ": {
+      "unemployment_rate": 0.06789,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 6.789,
+      "ilostat_source": "BB:8363",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MRT": {
+      "unemployment_rate": 0.12083,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 12.083,
+      "ilostat_source": "BA:17292",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MWI": {
+      "unemployment_rate": 0.15406,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 15.406,
+      "ilostat_source": "BA:1448",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "MYS": {
+      "unemployment_rate": 0.039,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 3.9,
+      "ilostat_source": "BA:544",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NAM": {
+      "unemployment_rate": 0.3519,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 35.19,
+      "ilostat_source": "AA:1467",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NED": {
+      "unemployment_rate": 0.03848,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.848,
+      "ilostat_source": "BA:2236",
+      "income_group": "HIC",
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "NER": {
+      "unemployment_rate": 0.00403,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 0.403,
+      "ilostat_source": "BB:13367",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NGA": {
+      "unemployment_rate": 0.03886,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.886,
+      "ilostat_source": "BA:8313",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NIC": {
+      "unemployment_rate": 0.052,
+      "unemployment_year": 2018,
+      "unemployment_rate_pct": 5.2,
+      "ilostat_source": "BA:692",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NOR": {
+      "unemployment_rate": 0.04456,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.456,
+      "ilostat_source": "BA:2250",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NPL": {
+      "unemployment_rate": 0.12436,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 12.436,
+      "ilostat_source": "BB:7344",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NZL": {
+      "unemployment_rate": 0.05261,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.261,
+      "ilostat_source": "BA:117",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PAK": {
+      "unemployment_rate": 0.06957,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.957,
+      "ilostat_source": "BA:538",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PAN": {
+      "unemployment_rate": 0.08306,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.306,
+      "ilostat_source": "BA:511",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PER": {
+      "unemployment_rate": 0.04319,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.319,
+      "ilostat_source": "BA:16208",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PHL": {
+      "unemployment_rate": 0.02604,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.604,
+      "ilostat_source": "BA:629",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PNG": {
+      "unemployment_rate": 0.02689,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 2.689,
+      "ilostat_source": "BX:16221",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "POL": {
+      "unemployment_rate": 0.03018,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.018,
+      "ilostat_source": "BA:432",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PRT": {
+      "unemployment_rate": 0.06006,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.006,
+      "ilostat_source": "BA:2252",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PRY": {
+      "unemployment_rate": 0.04527,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.527,
+      "ilostat_source": "BX:14043",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PSX": {
+      "unemployment_rate": 0.2871,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 28.71,
+      "ilostat_source": "BA:592",
+      "income_group": "LMC",
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "QAT": {
+      "unemployment_rate": 0.00103,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 0.103,
+      "ilostat_source": "BA:696",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ROU": {
+      "unemployment_rate": 0.06105,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 6.105,
+      "ilostat_source": "BA:436",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "RUS": {
+      "unemployment_rate": 0.02135,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.135,
+      "ilostat_source": "BA:120",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "RWA": {
+      "unemployment_rate": 0.05363,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.363,
+      "ilostat_source": "BA:1590",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SAU": {
+      "unemployment_rate": 0.03238,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.238,
+      "ilostat_source": "BA:627",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SDN": {
+      "unemployment_rate": 0.0753,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 7.53,
+      "ilostat_source": "BA:1603",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "SEN": {
+      "unemployment_rate": 0.04571,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.571,
+      "ilostat_source": "BA:13368",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SGP": {
+      "unemployment_rate": 0.03255,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.255,
+      "ilostat_source": "BA:5873",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SLB": {
+      "unemployment_rate": 0.00694,
+      "unemployment_year": 2013,
+      "unemployment_rate_pct": 0.694,
+      "ilostat_source": "BB:14050",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SLE": {
+      "unemployment_rate": 0.01646,
+      "unemployment_year": 2018,
+      "unemployment_rate_pct": 1.646,
+      "ilostat_source": "BX:15953",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SLV": {
+      "unemployment_rate": 0.02925,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.925,
+      "ilostat_source": "BX:461",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SOL": {
+      "unemployment_rate": 0.11086,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 11.086,
+      "ilostat_source": "BB:16925",
+      "income_group": "LIC",
+      "method": "proxy_parent",
+      "confidence": "low",
+      "note": "Somalilandia nao e entidade ONU/Banco Mundial; dado da Somalia"
+    },
+    "SOM": {
+      "unemployment_rate": 0.11086,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 11.086,
+      "ilostat_source": "BB:16925",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SRB": {
+      "unemployment_rate": 0.07301,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.301,
+      "ilostat_source": "BA:467",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SSD": {
+      "unemployment_rate": 0.12298,
+      "unemployment_year": 2008,
+      "unemployment_rate_pct": 12.298,
+      "ilostat_source": "AA:2210",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SUR": {
+      "unemployment_rate": 0.06739,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 6.739,
+      "ilostat_source": "BB:15691",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SVK": {
+      "unemployment_rate": 0.05418,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 5.418,
+      "ilostat_source": "BA:398",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SVN": {
+      "unemployment_rate": 0.03876,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 3.876,
+      "ilostat_source": "BA:446",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SWE": {
+      "unemployment_rate": 0.0874,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.74,
+      "ilostat_source": "BA:2519",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SWZ": {
+      "unemployment_rate": 0.28713,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 28.713,
+      "ilostat_source": "BA:1672",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SYR": {
+      "unemployment_rate": 0.14896,
+      "unemployment_year": 2011,
+      "unemployment_rate_pct": 14.896,
+      "ilostat_source": "BA:745",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TCD": {
+      "unemployment_rate": 0.03109,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 3.109,
+      "ilostat_source": "BB:15712",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TGO": {
+      "unemployment_rate": 0.01965,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 1.965,
+      "ilostat_source": "BB:16196",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "THA": {
+      "unemployment_rate": 0.00604,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 0.604,
+      "ilostat_source": "BA:741",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TJK": {
+      "unemployment_rate": 0.00081,
+      "unemployment_year": 2016,
+      "unemployment_rate_pct": 0.081,
+      "ilostat_source": "BA:498",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "U"
+    },
+    "TLS": {
+      "unemployment_rate": 0.01537,
+      "unemployment_year": 2022,
+      "unemployment_rate_pct": 1.537,
+      "ilostat_source": "AA:7002",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TTO": {
+      "unemployment_rate": 0.04006,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 4.006,
+      "ilostat_source": "BA:549",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TUN": {
+      "unemployment_rate": 0.15106,
+      "unemployment_year": 2023,
+      "unemployment_rate_pct": 15.106,
+      "ilostat_source": "BA:743",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TUR": {
+      "unemployment_rate": 0.08348,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 8.348,
+      "ilostat_source": "BA:622",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TWN": {
+      "unemployment_rate": 0.03845,
+      "unemployment_year": 2020,
+      "unemployment_rate_pct": 3.845,
+      "ilostat_source": "BA:1733",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TZA": {
+      "unemployment_rate": 0.02776,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 2.776,
+      "ilostat_source": "BA:1743",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "UGA": {
+      "unemployment_rate": 0.07505,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 7.505,
+      "ilostat_source": "AA:1745",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "UKR": {
+      "unemployment_rate": 0.09834,
+      "unemployment_year": 2021,
+      "unemployment_rate_pct": 9.834,
+      "ilostat_source": "BA:475",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "URY": {
+      "unemployment_rate": 0.07339,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 7.339,
+      "ilostat_source": "BA:348",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "USA": {
+      "unemployment_rate": 0.04282,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 4.282,
+      "ilostat_source": "BA:453",
+      "income_group": "HIC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "UZB": {
+      "unemployment_rate": 0.05293,
+      "unemployment_year": 2020,
+      "unemployment_rate_pct": 5.293,
+      "ilostat_source": "BA:15965",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "VCT": {
+      "unemployment_rate": 0.21147,
+      "unemployment_year": 2001,
+      "unemployment_rate_pct": 21.147,
+      "ilostat_source": "AA:1771",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "VEN": {
+      "unemployment_rate": 0.07526,
+      "unemployment_year": 2020,
+      "unemployment_rate_pct": 7.526,
+      "ilostat_source": "BA:382",
+      "income_group": "INX",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "VNM": {
+      "unemployment_rate": 0.01529,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 1.529,
+      "ilostat_source": "BA:1788",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "YEM": {
+      "unemployment_rate": 0.13467,
+      "unemployment_year": 2014,
+      "unemployment_rate_pct": 13.467,
+      "ilostat_source": "BA:13360",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high",
+      "obs_status": "B"
+    },
+    "ZAF": {
+      "unemployment_rate": 0.29588,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 29.588,
+      "ilostat_source": "BA:595",
+      "income_group": "UMC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ZMB": {
+      "unemployment_rate": 0.0567,
+      "unemployment_year": 2024,
+      "unemployment_rate_pct": 5.67,
+      "ilostat_source": "BA:2212",
+      "income_group": "LIC",
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ZWE": {
+      "unemployment_rate": 0.09164,
+      "unemployment_year": 2025,
+      "unemployment_rate_pct": 9.164,
+      "ilostat_source": "BA:1823",
+      "income_group": "LMC",
+      "method": "direct",
+      "confidence": "high"
+    }
+  }
+}
