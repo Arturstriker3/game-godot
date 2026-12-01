@@ -57,7 +57,7 @@ e contratos longos (futuro), **encargo de capital no piso** (condicional, D4),
 | **D14** | `arb_min_spread = 5%` do preço local nas **DUAS** pernas (entrada na compra; spread do destino na venda) — **default declarado e paramétrico**, não dado observado. | §2.2.2/§2.2.3: as duas pernas usam `kArbMinSpread × ref` (local na compra, destino na venda); §4.1 mantém `arb_min_spread: 0.05` como flag de `rework.json` (mudar não exige recompilar); o gate C (§4.3-C) mede o spread realizado **com** esse mínimo. |
 | **D15** | **R4a2 sem limiar pré-comprometido:** decide-se com `price/var_unit` p50, `arrears` e falências do R4a **em mãos**. | §4.2: R4a2 segue **CONDICIONAL (D4)** e sem número de gatilho; não há critério fixado a priori — a decisão é do dono após o R4a, lendo os três indicadores. |
 | **D16** | *(emenda datada de 30/11/2026 — R4b-2 tentativa 3)* A perna de venda usa **reserva local total** e **fila nacional**: `cover_days × max(demanda local realizada + demanda industrial OPERADA, sold_prev)`, com a demanda industrial pela régua do R4a (D2: capacidade × `output_scale` × `operating_of`, piso de 5%); o excedente do vendedor atende primeiro a demanda não atendida da **própria nação** e só depois pode ser exportado (com `world_trade` ligado). | §2.2.3: substitui a **referência** `daily_ref` da D5/N3 (os dias de cobertura `arb_min_cover_days`/`inventory_cover_days` continuam multiplicando), fechando a causa-raiz do §11.4 do `R4.md` — a reserva zero no exportador puro que reprovava o gate D. A rodada nacional roda antes de qualquer prêmio estrangeiro; a 2ª rodada só existe com `world_trade`. |
-| **D17** | *(decisão do dono, 30/11/2026 — fechamento do R4b-2)* **O R4 fecha só com a perna de compra**; a venda fica implementada atrás de `arb_sell=false`, **não promovida ao default**, com as três tentativas documentadas; revisitar quando **frota real (R8)** e **política** existirem — candidata a alavanca de governo **"livre exportação × prioridade doméstica"**. | §4.2: **R4b-2 = MEDIDA, NÃO PROMOVIDA (fechada por D17)**. `R4c1` liga só `floor_cost`; `R4c2` (arbitragem, incl. a venda) **sai do fechamento do R4** e volta como reabertura futura. `arb_sell` é inerte enquanto `arbitrage=false`; reaberta a arbitragem, a venda entra desligada (`arb_sell=false`) até nova medição. O status do §8 do `R4.md` passa de "NÃO FECHADO" para **MEDIDA, NÃO PROMOVIDA**. |
+| **D17** | *(decisão do dono, 30/11/2026 — fechamento do R4b-2)* **O R4 fecha só com a perna de compra**; a venda fica implementada atrás de `arb_sell=false`, **não promovida ao default**, com as três tentativas documentadas; revisitar quando **frota real (R8)** e **política** existirem — candidata a alavanca de governo **"livre exportação × prioridade doméstica"**. | §4.2: **R4b-2 = MEDIDA, NÃO PROMOVIDA (fechada por D17)**. `R4c1` liga só `floor_cost`; `R4c2` (arbitragem, incl. a venda) **sai do fechamento do R4** e volta como reabertura futura. `arb_sell` é inerte enquanto `arbitrage=false`; reaberta a arbitragem, a venda entra desligada (`arb_sell=false`) até nova medição. O status do §8 do `R4.md` passa de "NÃO FECHADO" para **MEDIDA, NÃO PROMOVIDA**. **Atualização (01/12/2026):** o dono autorizou o flip do `R4c2` no default (`arbitrage=true`, `arb_sell=false`); a venda continua não promovida — ver `R4.md` §R4c2. |
 
 > **Emenda datada — 30/11/2026 (D17, decisão do dono).** Depois das três
 > tentativas do R4b-2 (base, reserva de insumo, D16) e do diagnóstico do §11,
@@ -67,6 +67,12 @@ e contratos longos (futuro), **encargo de capital no piso** (condicional, D4),
 > a política existirem, como alavanca de governo "livre exportação × prioridade
 > doméstica". Não muda D1-D16; o `R4c1` liga só `floor_cost` e o `R4c2` sai do
 > escopo do fechamento do R4.
+
+> **Emenda datada — 01/12/2026 (flip do R4c2, decisão do dono).** O dono
+> autorizou promover a **perna de compra** (`arbitrage=true`, o ON do R4b-1) ao
+> default do jogo, sobre o baseline do R4c1, com a **venda desligada**
+> (`arb_sell=false`). Gates e pins no `R4.md` §R4c2. O resto da D17 continua: a
+> venda **não** é promovida.
 
 > **Emenda datada — 30/11/2026 (R4b-2, tentativa 3).** D16 foi incorporada
 > durante o ciclo de medição do R4b-2, depois de o diagnóstico da tentativa 2
@@ -796,8 +802,13 @@ cidades×produtos.
   é explícito no `rework.json`. O bloco acima é a **lista de flags e
   sub-parâmetros**; o valor que o jogo usa é o do JSON. **No R4c1
   (30/11/2026) o JSON do jogo tem `"prices": {"floor_cost": true}`**
-  (`arbitrage` continua false — D17); o combo tudo-false usa
-  `--prices-floor=0` (o fallback compilado) e é ele que reproduce o legado.
+  (`arbitrage` continua false — D17). **No R4c2 (01/12/2026), autorizado pelo
+  dono, o JSON passa a `{"floor_cost": true, "arbitrage": true,
+  "arb_sell": false}`**: a perna de compra entra (o ON do R4b-1) e a de venda
+  continua não promovida (D17; `arb_sell` tem default compilado `true`, por
+  isso o `false` é explícito). O combo tudo-false usa
+  `--prices-floor=0 --prices-arbitrage=0` (o fallback compilado) e é ele que
+  reproduz o legado.
 - `floor_cost` e `arbitrage` são independentes. `arbitrage` **exige**
   `external.national_layer` (é o único caminho que mantém o teto compartilhado
   `ws.shipments_today`); pares entre nações exigem também `world_trade`.
@@ -840,7 +851,7 @@ bit**, nos três horizontes.
 | **R4b-1 — comprar barato** | §2.2.2, `arbitrage = true` | = ON do R4b-0 | os de R4a **+** gates de arbitragem (§4.3-C) |
 | **R4b-2 — vender caro** | §2.2.3 | = ON do R4b-1 | os acima **+** gate de insumo essencial (§4.3-D) — **MEDIDA, NÃO PROMOVIDA (D17, 30/11)**: as três tentativas seguiram reprovando C1/C2 e `unserved`; a perna fica atrás de `arb_sell=false` e não entra no default |
 | **R4c1 — flip do piso** | `rework.json`: `floor_cost = true` (`arbitrage` ainda false); re-pina o default em **10/90/365**; `GAME_STATE` | = **R4a ON** (mesmas flags: floor true, arb false) | pins novos = R4a-ON; **combo tudo-false em 10/90/365** = `362e6135…`/`3d0d148d…`/`711c1ff8…` |
-| **R4c2 — flip da arbitragem** | **FORA DO FECHAMENTO DO R4 (D17, 30/11)**: a perna de compra (`arbitrage = true`) sobre o baseline do R4c1 fica como reabertura futura, junto da venda (`arb_sell`), quando a frota real (R8) e a política existirem; re-pinaria em **10/90/365** e atualizaria o `GAME_STATE` | = ON do R4b-2 (floor true, arb true, sale off por `arb_sell=false`) | se reaberto: pins novos = R4b-2-ON; **combo tudo-false em 10/90/365** de novo (B8); `-Tier pr` verde; `-Tier nightly` pós-merge |
+| **R4c2 - flip da arbitragem** | **AUTORIZADO E FECHADO EM 01/12/2026** (o dono reverteu a exclusão do D17 para a perna de compra; ver `R4.md` §R4c2): `arbitrage = true` sobre o baseline do R4c1, com a venda desligada (`arb_sell=false`); 365 d reproduz o ON do R4b-1 (`4735e47f`), pins novos 10/90 d `21f15054`/`62c18310`, combo tudo-false intacto (B8) | = ON do R4b-1 (floor true, arb true, sale off por `arb_sell=false`) | pins novos = R4b-1-ON em 365 d; default 10/90 d 2×; **combo tudo-false em 10/90/365**; `-Tier pr` verde; `-Tier nightly` pós-merge |
 
 ### 4.3 Gates
 
