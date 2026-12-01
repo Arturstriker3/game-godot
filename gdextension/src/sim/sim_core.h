@@ -861,6 +861,26 @@ public:
 	// (age_structure_2026.json). Idempotente; sem dado para a nação não faz NADA
 	// (a cidade fica no perfil paramétrico legado — ausência explícita).
 	void seed_demography(City& city);
+	// R5a: semeia as coortes 8×5 (urbano e interior) a partir da estrutura de
+	// 8 faixas, com massa EXATA (Σ células == população do pool) e split
+	// feminino do dado. Só roda com `rework.people.cohorts`; sem dado para a
+	// nação o pool fica `cohorts_ready = false` (caminho legado).
+	void seed_cohorts(City& city);
+	void seed_region_cohorts(City& city);
+	// R5a: migração v45→v46 — deriva as células das chaves antigas
+	// (`age_band[5]` × `stratum_people[5]`), com as razões do dado de 8
+	// faixas. Determinístico; resíduo na célula mais populosa da faixa.
+	void seed_cohorts_from_legacy(City& city);
+	void seed_region_cohorts_from_legacy(City& city);
+	// R5a: ressincroniza as projeções depois de mobilidade/migração (as
+	// margens legadas de estrato mudam sem conhecer as 8 faixas).
+	void sync_cohorts(Pop& pop) const;
+	void sync_region_cohorts(Region& region) const;
+	// R5a: fluxo mensal de 8 faixas (envelhecimento 1/largura, nascimentos
+	// CBR e mortes CDR/legado repartidas nas 8 faixas). NÃO muda a regra
+	// demográfica (TFR é R5c); só a estrutura que a recebe.
+	void apply_cohorts_month(City& city);
+	void apply_region_cohorts_month(City& city);
 	// B1: deriva população total, idade ativa, aposentados, crianças, reserva
 	// recrutável e os fatores de necessidade de saúde/educação das coortes.
 	// Chama seed_demography; sem dado, retorna sem tocar em nada.

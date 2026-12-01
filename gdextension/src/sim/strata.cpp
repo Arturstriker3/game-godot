@@ -22,6 +22,7 @@
 
 #include "sim_core.h"
 
+#include "cohorts.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "urban_types.h"
@@ -324,6 +325,14 @@ void SimCore::seed_strata(City& city, const double* shares) {
 	}
 	pop.strata_ready = true;
 	refresh_saving_rates(city);
+	// R5a: com as coortes ligadas e a fonte de 8 faixas presente, semeia as
+	// células agora (população e margens de estrato já existem).
+	seed_cohorts(city);
+	if (pop.cohorts_ready) {
+		cohorts::project_age_bands(pop.cohorts, pop.age_band);
+		pop.population = cohorts::people_total(pop.cohorts);
+		sync_cohorts(pop);
+	}
 	// B7: semeia a informalidade (urbano + interior) a partir do dado nacional
 	// (ou âncora de renda) e a referência de saúde. Idempotente (flag interna).
 	seed_informality(city);
@@ -340,12 +349,19 @@ void SimCore::rescale_strata_population(Pop& pop) const {
 			pop.stratum_people[s] =
 				safe_nonneg(pop.population) / double(kIncomeStrata);
 		}
-		return;
+	} else {
+		const double population = safe_nonneg(pop.population);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.stratum_people[s] = population
+				* safe_nonneg(pop.stratum_people[s]) / total;
+		}
 	}
-	const double population = safe_nonneg(pop.population);
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.stratum_people[s] = population
-			* safe_nonneg(pop.stratum_people[s]) / total;
+	// R5a: as células acompanham as margens de estrato (a idade preservada).
+	// Antes do bloco de estrato do save a cidade ainda não tem `strata_ready`;
+	// nesse instante as margens são zero e não podem reescrever as células
+	// carregadas (o load valida e ressincroniza depois).
+	if (pop.cohorts_ready && pop.strata_ready) {
+		sync_cohorts(pop);
 	}
 }
 
@@ -709,6 +725,9 @@ void SimCore::phase_strata() {
 						pop.stratum_people[s] = std::max(0.0, next_people[s]);
 						pop.stratum_savings[s] = std::max(0.0, next_savings[s]);
 					}
+					// R5a: a mobilidade move PESSOAS; as células (8 faixas)
+					// acompanham as novas margens preservando a idade.
+					sync_cohorts(pop);
 				}
 			}
 		}

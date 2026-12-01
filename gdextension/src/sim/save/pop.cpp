@@ -4,6 +4,7 @@
 // escrita de chaves). Qualquer reordenação muda os bytes do save.
 #include "save_internal.h"
 
+#include "../cohorts.h"
 #include "../sim_constants.h"
 #include "../sim_core.h"
 
@@ -94,16 +95,62 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	// B1 (save v16): coortes etárias (5 faixas) e os pesos de referência de
 	// saúde/educação do dia da semeadura. Array vazio = cidade sem estrutura
 	// nacional (perfil paramétrico legado, sem coorte a persistir).
+	// R5a: quando as coortes estão prontas, `age_bands` é a PROJEÇÃO P4 das
+	// células (mesma fórmula do load), escrita na hora de salvar.
+	const bool cohorts_ready = city.pop.cohorts_ready
+		&& city.pop.cohorts.size() == static_cast<std::size_t>(kCohortCells);
+	double projected_age[kAgeBands] = {};
+	double projected_people[kIncomeStrata] = {};
+	if (cohorts_ready) {
+		cohorts::project_age_bands(city.pop.cohorts, projected_age);
+		cohorts::project_strata(city.pop.cohorts, projected_people);
+	}
 	Array age_bands = make_array();
 	if (city.pop.demography_ready) {
 		for (int band = 0; band < kAgeBands; ++band) {
-			age_bands.append(std::max(0.0, city.pop.age_band[band]));
+			age_bands.append(cohorts_ready ? projected_age[band]
+				: std::max(0.0, city.pop.age_band[band]));
 		}
 	}
 	pop["age_bands"] = age_bands;
 	pop["health_weight_ref"] = std::max(0.0, city.pop.health_weight_ref);
 	pop["education_weight_ref"] =
 		std::max(0.0, city.pop.education_weight_ref);
+	// R5a (save v46, aditivo): 40 células × 9 campos. Só existe com a flag
+	// `rework.people.cohorts` e fonte demográfica; OFF continua sem a chave e
+	// com o save v45 byte a byte.
+	if (cohorts_ready) {
+		Dictionary cohorts_block = make_object();
+		cohorts_block["ready"] = true;
+		cohorts_block["bands"] = Array{kCohortBands, kCohortStrata};
+		cohorts_block["fields"] = kCohortFields;
+		// A poupança da célula é a projeção da poupança do estrato (mesma
+		// fórmula do load) — o arquivo fecha o invariante em qualquer leitura.
+		std::vector<CohortCell> cohort_view = city.pop.cohorts;
+		cohorts::sync_savings(cohort_view, city.pop.stratum_savings);
+		Array cells = make_array();
+		cells.resize(kCohortCells * kCohortFields);
+		for (int band = 0; band < kCohortBands; ++band) {
+			for (int stratum = 0; stratum < kCohortStrata; ++stratum) {
+				const CohortCell& cell = cohort_view[
+					static_cast<std::size_t>(
+						cohorts::index(band, stratum))];
+				const int base = (band * kCohortStrata + stratum)
+					* kCohortFields;
+				cells[base + 0] = std::max(0.0, cell.people);
+				cells[base + 1] = std::max(0.0, cell.female);
+				cells[base + 2] = std::max(0.0, cell.employed);
+				cells[base + 3] = std::max(0.0, cell.unemployed);
+				cells[base + 4] = std::max(0.0, cell.savings);
+				cells[base + 5] = double(cell.edu_years);
+				cells[base + 6] = double(cell.hires_ema);
+				cells[base + 7] = double(cell.layoffs_ema);
+				cells[base + 8] = double(cell.u_rate_ema);
+			}
+		}
+		cohorts_block["cells"] = cells;
+		pop["cohorts"] = cohorts_block;
+	}
 	// F7: mercado de trabalho e educação (save v9). Bloco aditivo: os campos
 	// de compatibilidade acima continuam iguais.
 	Dictionary labor = make_object();
@@ -170,7 +217,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	Array strata_lifecycle = make_array();
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		strata_income_share.append(city.pop.strata_income_share[s]);
-		strata_people.append(city.pop.stratum_people[s]);
+		strata_people.append(cohorts_ready ? projected_people[s]
+			: city.pop.stratum_people[s]);
 		strata_wage_factor.append(city.pop.stratum_wage_factor[s]);
 		strata_capital_share.append(city.pop.stratum_capital_share[s]);
 		strata_savings.append(city.pop.stratum_savings[s]);
@@ -232,7 +280,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	entry["pop"] = pop;
 }
 
-void read(Dictionary& entry, City& city, const WorldState& ws,
+void read(Dictionary& entry, City& city, WorldState& ws,
 		SimCore& core, int version) {
 	Dictionary pop = entry.get("pop", Dictionary());
 	city.pop.population = double(pop.get("population", city.simulation_population));
@@ -388,18 +436,115 @@ void read(Dictionary& entry, City& city, const WorldState& ws,
 	// reescalada pela razão da idade ativa, para o perfil paramétrico antigo
 	// não ficar inconsistente com as coortes até o primeiro mês. Sem dado
 	// para a nação, a cidade fica no perfil paramétrico legado.
+	double saved_age_values[kAgeBands] = {};
+	bool has_saved_age_values = false;
+	// R5a: as margens de estrato são lidas aqui ANTES da semeadura derivada
+	// (v45→v46) e do `apply_demography`; o bloco `strata` completo continua
+	// sendo lido na posição original (mesmos valores, sem reordenar a escrita).
+	if (version >= 17) {
+		const Dictionary early_strata = pop.get("strata", Dictionary());
+		if (!early_strata.is_empty()) {
+			const Array early_people = early_strata.get("people", Array());
+			const Array early_savings = early_strata.get("savings", Array());
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				if (s < early_people.size()) {
+					city.pop.stratum_people[s] =
+						std::max(0.0, double(early_people[s]));
+				}
+				if (s < early_savings.size()) {
+					city.pop.stratum_savings[s] =
+						std::max(0.0, double(early_savings[s]));
+				}
+			}
+			city.pop.strata_ready = bool(early_strata.get("ready", true));
+		}
+	}
+	// R5a (save v46): bloco aditivo `cohorts`. O layout é VERIFICADO
+	// (`bands == [8,5]`, `fields == 9`, `cells == 360`); qualquer outro valor é
+	// erro de load — o pool cai no caminho legado, sem interpretação parcial.
+	// A coerência com as chaves antigas (`age_bands`) também é checada.
+	bool saved_cells_ok = false;
+	if (version >= 46) {
+		const Dictionary block = pop.get("cohorts", Dictionary());
+		if (!block.is_empty() && bool(block.get("ready", false))) {
+			const Array bands = block.get("bands", Array());
+			const Array cells = block.get("cells", Array());
+			const bool layout_ok = bands.size() == 2
+				&& int(bands[0]) == kCohortBands
+				&& int(bands[1]) == kCohortStrata
+				&& int(block.get("fields", 0)) == kCohortFields
+				&& cells.size() == kCohortCells * kCohortFields;
+			if (layout_ok) {
+				city.pop.cohorts.assign(kCohortCells, CohortCell{});
+				for (int band = 0; band < kCohortBands; ++band) {
+					for (int stratum = 0; stratum < kCohortStrata;
+							++stratum) {
+						const int base = (band * kCohortStrata + stratum)
+							* kCohortFields;
+						CohortCell& cell = city.pop.cohorts[
+							static_cast<std::size_t>(
+								cohorts::index(band, stratum))];
+						cell.people = std::max(0.0, double(cells[base + 0]));
+						cell.female = std::max(0.0, double(cells[base + 1]));
+						cell.employed = std::max(0.0,
+							double(cells[base + 2]));
+						cell.unemployed = std::max(0.0,
+							double(cells[base + 3]));
+						cell.savings = std::max(0.0, double(cells[base + 4]));
+						cell.edu_years = float(double(cells[base + 5]));
+						cell.hires_ema = float(double(cells[base + 6]));
+						cell.layoffs_ema = float(double(cells[base + 7]));
+						cell.u_rate_ema = float(double(cells[base + 8]));
+					}
+				}
+				saved_cells_ok = true;
+			} else {
+				++ws.cohorts_load_errors;
+			}
+		}
+	}
 	{
 		const Array saved_age_bands = pop.get("age_bands", Array());
 		double age_total = 0.0;
 		const bool has_age_bands = version >= 16
 			&& saved_age_bands.size() >= kAgeBands;
 		for (int band = 0; band < kAgeBands && has_age_bands; ++band) {
-			age_total += std::max(0.0, double(saved_age_bands[band]));
+			saved_age_values[band] =
+				std::max(0.0, double(saved_age_bands[band]));
+			age_total += saved_age_values[band];
 		}
-		if (has_age_bands && age_total > 0.0) {
+		has_saved_age_values = has_age_bands && age_total > 0.0;
+		// A idade do save de 8 faixas precisa bater com a projeção das
+		// células (≤ 1e-9 relativo); divergência = erro de load.
+		if (saved_cells_ok && has_saved_age_values) {
+			double projected[kAgeBands];
+			cohorts::project_age_bands(city.pop.cohorts, projected);
 			for (int band = 0; band < kAgeBands; ++band) {
-				city.pop.age_band[band] =
-					std::max(0.0, double(saved_age_bands[band]));
+				const double tolerance =
+					1e-9 * std::max(1.0, saved_age_values[band]);
+				if (std::fabs(projected[band] - saved_age_values[band])
+						> tolerance) {
+					saved_cells_ok = false;
+					break;
+				}
+			}
+			if (!saved_cells_ok) {
+				++ws.cohorts_load_errors;
+				city.pop.cohorts.clear();
+			}
+		}
+		city.pop.cohorts_ready = saved_cells_ok;
+		if (has_saved_age_values) {
+			if (!city.pop.cohorts_ready) {
+				for (int band = 0; band < kAgeBands; ++band) {
+					city.pop.age_band[band] = saved_age_values[band];
+				}
+			}
+			// R5a (v45→v46): sem o bloco de células e com a flag ON, deriva as
+			// 40 células das margens antigas ANTES do apply_demography, para
+			// a estrutura nova nascer das chaves gravadas (nada inventado).
+			if (!city.pop.cohorts_ready && ws.people_rework.cohorts) {
+				core.seed_cohorts_from_legacy(city);
 			}
 			city.pop.health_weight_ref = std::max(0.0,
 				double(pop.get("health_weight_ref", 0.0)));
@@ -523,6 +668,59 @@ void read(Dictionary& entry, City& city, const WorldState& ws,
 				total += city.pop.stratum_savings[s];
 			}
 			city.pop.savings = total;
+		}
+		// R5a: com as células prontas, as margens de estrato do save precisam
+		// bater com a projeção delas (≤ 1e-9 relativo). Divergência = bloco
+		// inconsistente: o pool volta ao caminho legado das chaves antigas.
+		if (city.pop.cohorts_ready) {
+			double projected[kIncomeStrata];
+			cohorts::project_strata(city.pop.cohorts, projected);
+			bool coherent = true;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				const double tolerance = 1e-9 * std::max(1.0,
+					city.pop.stratum_people[s]);
+				if (std::fabs(projected[s] - city.pop.stratum_people[s])
+						> tolerance) {
+					coherent = false;
+					break;
+				}
+			}
+			if (coherent) {
+				// A poupança da célula é a projeção da poupança do estrato
+				// (mesma fórmula da escrita) — round-trip bit-exato.
+				cohorts::sync_savings(city.pop.cohorts,
+					city.pop.stratum_savings);
+			} else {
+				++ws.cohorts_load_errors;
+				city.pop.cohorts.clear();
+				city.pop.cohorts_ready = false;
+				if (has_saved_age_values) {
+					for (int band = 0; band < kAgeBands; ++band) {
+						city.pop.age_band[band] = saved_age_values[band];
+					}
+					core.apply_demography(city);
+					city.pop.students = city.pop.children
+						+ city.pop.studying[0] + city.pop.studying[1];
+					city.pop.dependents = std::max(0.0,
+						city.pop.population - city.pop.labor_force);
+				}
+			}
+		}
+	}
+	// R5a (v45 → v46): o save antigo não tem células. Com a flag ON e as
+	// margens de 5 faixas × estrato carregadas, deriva as 40 células pelas
+	// razões do dado de 8 faixas (nada é inventado para trás; edu = -1).
+	if (version < 46 && ws.people_rework.cohorts
+			&& city.pop.cohorts_ready == false
+			&& city.pop.demography_ready && city.pop.strata_ready) {
+		core.seed_cohorts_from_legacy(city);
+		if (city.pop.cohorts_ready) {
+			city.pop.savings = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				city.pop.savings += city.pop.stratum_savings[s];
+			}
+			cohorts::sync_savings(city.pop.cohorts,
+				city.pop.stratum_savings);
 		}
 	}
 	// B7 (save v22): informalidade, mortalidade e insatisfação (urbano).

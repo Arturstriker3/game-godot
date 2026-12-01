@@ -14,6 +14,7 @@
 // C++ puro (STL via sim_core.h), sem godot_cpp.
 #include "sim_core.h"
 
+#include "cohorts.h"
 #include "profiling.h"
 #include "sim_constants.h"
 
@@ -64,6 +65,14 @@ void SimCore::apply_demography(City& city) {
 	if (!pop.demography_ready) {
 		return;
 	}
+	// R5a: com as coortes ligadas, as células são a verdade da idade e da
+	// população; `age_band[5]` é a projeção P4. Sem células (flag OFF, sem
+	// dado de 8 faixas ou pool com população 0) tudo segue o caminho legado.
+	seed_cohorts(city);
+	if (pop.cohorts_ready) {
+		cohorts::project_age_bands(pop.cohorts, pop.age_band);
+		pop.population = cohorts::people_total(pop.cohorts);
+	}
 	double total = 0.0;
 	for (int band = 0; band < kAgeBands; ++band) {
 		pop.age_band[band] = std::max(0.0, pop.age_band[band]);
@@ -113,6 +122,28 @@ void SimCore::phase_demography() {
 		apply_demography(city);
 		Pop& pop = city.pop;
 		if (!pop.demography_ready) {
+			continue;
+		}
+		// R5a: fluxo mensal nas 8 faixas. A REGRA é a do legado (CBR/CDR e
+		// pesos de morte); só a estrutura que recebe o fluxo tem 8 faixas e o
+		// envelhecimento 1/largura (R5-D15). TFR × mulheres férteis é o R5c.
+		if (pop.cohorts_ready) {
+			const double old_working = std::max(0.0, pop.working_age);
+			apply_cohorts_month(city);
+			double next_band[kAgeBands];
+			cohorts::project_age_bands(pop.cohorts, next_band);
+			const double new_working = next_band[1] + next_band[2]
+				+ next_band[3];
+			const double ratio = std::clamp(
+				new_working / std::max(old_working, 1e-9), 0.5, 2.0);
+			for (int level = 0; level < kEducationLevels; ++level) {
+				pop.education[level] *= ratio;
+			}
+			for (int track = 0; track < kEducationLevels - 1; ++track) {
+				pop.studying[track] *= ratio;
+			}
+			apply_demography(city);
+			reconcile_city_population(city);
 			continue;
 		}
 		const auto found = ws_.age_structures.find(city.nation);

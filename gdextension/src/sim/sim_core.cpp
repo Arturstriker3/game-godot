@@ -4,6 +4,7 @@
 #include "bank.h"
 #include "bop.h"
 #include "central_bank.h"
+#include "cohorts.h"
 #include "deposit.h"
 #include "monetary.h"
 #include "city_gov.h"
@@ -2006,6 +2007,12 @@ void SimCore::apply_region_demography(City& city) {
 	if (!region.demography_ready) {
 		return;
 	}
+	// R5a: as células do interior são a verdade da idade quando prontas.
+	seed_region_cohorts(city);
+	if (region.cohorts_ready) {
+		cohorts::project_age_bands(region.cohorts, region.age_band);
+		region.region_pop = cohorts::people_total(region.cohorts);
+	}
 	double total = 0.0;
 	for (int band = 0; band < kAgeBands; ++band) {
 		region.age_band[band] = std::max(0.0, region.age_band[band]);
@@ -2063,6 +2070,13 @@ void SimCore::seed_region_strata(City& city, const double* shares) {
 	region.strata_ready = true;
 	// B7: semeia a informalidade (urbano + interior) e a referência de saúde.
 	seed_informality(city);
+	// R5a: coortes do interior (população e margens prontas).
+	seed_region_cohorts(city);
+	if (region.cohorts_ready) {
+		cohorts::project_age_bands(region.cohorts, region.age_band);
+		region.region_pop = cohorts::people_total(region.cohorts);
+		sync_region_cohorts(region);
+	}
 }
 
 void SimCore::recompute_region_mix(City& city) {

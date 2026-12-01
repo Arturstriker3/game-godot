@@ -170,7 +170,10 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // parâmetros do cérebro econômico da IA (fase A: previsão de caixa + preço
 // esperado). Save v41 carrega com os defaults do struct (`enabled=false`),
 // que reproduzem as decisões atuais.
-constexpr int kSaveVersion = 45;
+// R5a (save v46, aditivo): bloco `pop.cohorts` / `region.cohorts` (40 células
+// × 9 campos). Um mundo com `rework.people.cohorts = false` continua gravando
+// v45, byte a byte; o v46 só nasce com a flag ligada.
+constexpr int kSaveVersion = 46;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -180,6 +183,22 @@ constexpr int kSaveVersion = 45;
 // Número de coortes: 0-14, 15-24, 25-44, 45-64 e 65+ (mesma ordem do arquivo e
 // de `AgeStructure`/`Pop::age_band`).
 constexpr int kAgeBands = 5;
+// R5a — COORTES 8×5 (R5-D2/P2). Oito faixas etárias (0-14, 15-24, 25-34,
+// 35-44, 45-54, 55-64, 65-74, 75+) × cinco estratos de renda, com o gênero
+// como SPLIT dentro da célula (`people`, `female`) — não é dimensão plena
+// (R5-D3). As oito faixas são uma projeção exata das cinco antigas.
+constexpr int kCohortBands = 8;
+constexpr int kCohortStrata = 5;
+constexpr int kCohortCells = kCohortBands * kCohortStrata;  // 40
+constexpr int kCohortFields = 9;
+// Faixa antiga (5) que contém cada faixa nova (8): 0-14, 15-24, 25-44
+// (25-34 + 35-44), 45-64 (45-54 + 55-64) e 65+ (65-74 + 75+).
+constexpr int kCohortOldBand[8] = {0, 1, 2, 2, 3, 3, 4, 4};
+// Envelhecimento das 8 faixas — MESMA regra do legado, 1/largura da faixa de
+// origem (R5-D15/H1). 75+ é aberta (não tem para onde sair).
+constexpr double kAgeAgingAnnual8[7] = {
+	1.0/15.0, 1.0/10.0, 1.0/10.0, 1.0/10.0,
+	1.0/10.0, 1.0/10.0, 1.0/10.0};
 // Fluxo ANUAL de saída de cada faixa para a seguinte, em fração da faixa de
 // origem: 1/15 (0-14 → 15-24), 1/10 (15-24), 1/20 (25-44) e 1/20 (45-64); o
 // fluxo mensal é este dividido por 12. Leitura mínima de uma população

@@ -76,6 +76,7 @@ add_library(opengs_sim STATIC
     src/sim/investment.cpp
     src/sim/construction.cpp
     src/sim/demography.cpp
+    src/sim/cohorts.cpp
     src/sim/strata.cpp
     src/sim/region.cpp
     src/sim/migration.cpp

@@ -169,6 +169,18 @@ struct AgeStructure {
 	bool valid = false;
 };
 
+// R5a — estrutura etária de OITO faixas (age_structure_8bands_2026.json).
+// Mesma fonte/ano/SHA do arquivo de cinco faixas; `band` é a fração da
+// população e `female_share` a fração feminina DENTRO da faixa. Definição
+// estática, como `AgeStructure` (não é estado do mundo).
+struct AgeStructure8 {
+	double band[8] = {};
+	double female_share[8] = {};
+	double births_per_1000 = 0.0;
+	double deaths_per_1000 = 0.0;
+	bool valid = false;
+};
+
 // C2a (D-103) — série MENSAL do CPI por nação. Só MEDIÇÃO: guarda o índice
 // medido a cada 30 dias (o modelo tem 12 meses de 30 dias = anel de 13
 // amostras, o que dá 12 meses de intervalo) para a inflação anual. O CPI é a
@@ -493,6 +505,26 @@ struct PricesRework {
 	double arb_min_cover_days = 0.5;
 	double bubble_multiple = 3.0;
 	// Diagnostico honesto de configuracao invalida (combinação de flags).
+	std::string config_note;
+};
+
+// R5 (rework.people) — flags de PESSOAS. Defaults COMPILADOS OFF, como
+// `PricesRework`: um mundo sem definitions (CLI/testes) fica bit a bit no
+// mundo de hoje. O R5a liga `cohorts` (estrutura 8×5 + save v46); as demais
+// flags entram nas sub-fases seguintes e, por ora, são validadas mas não
+// mudam regra. Combinações inválidas (maslow/tfr/employment/education sem
+// `cohorts`) são desligadas com o motivo em `config_note` (N10).
+struct PeopleRework {
+	bool cohorts = false;
+	bool maslow = false;
+	bool tfr = false;
+	bool employment = false;
+	bool education = false;
+	bool migration = false;
+	// Declarados no plano, usados só quando a flag da sub-fase estiver ON.
+	double cushion_months = 6.0;
+	double study_premium_threshold = 1.10;
+	std::string education_seed = "none";
 	std::string config_note;
 };
 
@@ -1193,6 +1225,10 @@ struct WorldState {
 	// B1: estrutura etária por tag de nação (age_structure_2026.json ->
 	// set_age_structure). `std::map` para a ordem determinística do dump.
 	std::map<std::string, AgeStructure> age_structures;
+	// R5a: estrutura de OITO faixas (age_structure_8bands_2026.json ->
+	// set_age_structure8). Mesma natureza estática; só é usada com
+	// `people_rework.cohorts`.
+	std::map<std::string, AgeStructure8> age_structures8;
 	// B7: definição estática por tag de nação (informality.json e
 	// health_access.json -> set_informality/set_health_access). NÃO entram no
 	// save (como `age_structures`): a fração inicial é semeada no dia 0 e a
@@ -1383,6 +1419,12 @@ struct WorldState {
 	ExternalRework external_rework;
 	// R4 (rework.prices): flags do pilar de precos (R4a0 = leitura apenas).
 	PricesRework prices_rework;
+	// R5 (rework.people): flags de pessoas (R5a = cohorts).
+	PeopleRework people_rework;
+	// R5a: diagnóstico de load (bloco `cohorts` inconsistente/ilegível). Não
+	// vai ao save; o teste e o status podem ler. Incrementa sem derrubar o
+	// mundo (o pool cai no caminho legado).
+	int cohorts_load_errors = 0;
 	R3Diag r3;
 	WorldPrice world_price;
 	BopState bop;

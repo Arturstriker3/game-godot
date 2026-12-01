@@ -20,6 +20,7 @@
 
 #include "sim_core.h"
 
+#include "cohorts.h"
 #include "housing.h"
 #include "sim_constants.h"
 
@@ -37,12 +38,80 @@ constexpr double kMigEps = 1e-12;
 // por quintil (stratum_savings) + o escalar de dinheiro (region.cash ou
 // pop.savings — em ambos, o invariante é escalar = Σ poupança dos quintis).
 // Region e Pop têm a mesma forma; os ponteiros evitam duplicar a mecânica.
+// R5a: `cohorts` é o vetor 8×5 do mesmo pool (vazio com a flag OFF); quando
+// existe, a retirada/entrada é aplicada também nas células, faixa a faixa.
 struct Pool {
 	double* age_band;         // [kAgeBands]
 	double* stratum_people;   // [kIncomeStrata]
 	double* stratum_savings;  // [kIncomeStrata]
 	double* cash;             // region.cash | pop.savings
+	std::vector<CohortCell>* cohorts;  // nullptr/vazio = sem R5a
 };
+
+// Aplica um delta de PESSOAS nas 5 faixas antigas às 8 faixas do pool. A
+// repartição dentro de cada faixa antiga segue as células correntes; o resíduo
+// vai para a célula maior. As margens de estrato são ressincronizadas depois.
+void cohort_age_delta(std::vector<CohortCell>& cells,
+		const double age_delta[kAgeBands]) {
+	if (cells.size() != static_cast<std::size_t>(kCohortCells)) {
+		return;
+	}
+	for (int old = 0; old < kAgeBands; ++old) {
+		const double delta = age_delta[old];
+		if (std::abs(delta) <= kMigEps) {
+			continue;
+		}
+		double parts_total = 0.0;
+		for (int b = 0; b < kCohortBands; ++b) {
+			if (kCohortOldBand[b] == old) {
+				parts_total += cohorts::band_total(cells, b);
+			}
+		}
+		if (parts_total <= kMigEps) {
+			continue;
+		}
+		for (int b = 0; b < kCohortBands; ++b) {
+			if (kCohortOldBand[b] != old) {
+				continue;
+			}
+			const double band_before = cohorts::band_total(cells, b);
+			double change = delta * band_before / parts_total;
+			if (std::abs(change) <= kMigEps) {
+				continue;
+			}
+			double assigned = 0.0;
+			int largest = 0;
+			double largest_value = -1.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				CohortCell& cell = cells[static_cast<std::size_t>(
+					cohorts::index(b, s))];
+				const double share = band_before > kMigEps
+					? std::max(0.0, cell.people) / band_before
+					: 1.0 / double(kIncomeStrata);
+				const double moved = change * share;
+				cell.people = std::max(0.0, cell.people + moved);
+				assigned += moved;
+				if (cell.people > largest_value) {
+					largest_value = cell.people;
+					largest = s;
+				}
+			}
+			CohortCell& top = cells[static_cast<std::size_t>(
+				cohorts::index(b, largest))];
+			top.people = std::max(0.0, top.people + (change - assigned));
+			const double band_after = cohorts::band_total(cells, b);
+			const double ratio = band_before > kMigEps
+				? std::clamp(cohorts::band_female(cells, b)
+					/ std::max(band_after, kMigEps), 0.0, 1.0)
+				: 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				CohortCell& cell = cells[static_cast<std::size_t>(
+					cohorts::index(b, s))];
+				cell.female = cell.people * ratio;
+			}
+		}
+	}
+}
 
 double pool_population(const Pool& p) {
 	double total = 0.0;
@@ -118,6 +187,9 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 		total_savings += savings_out[s];
 	}
 	// Debita.
+	if (p.cohorts != nullptr && !p.cohorts->empty()) {
+		cohort_age_delta(*p.cohorts, age_out);
+	}
 	for (int b = 0; b < kAgeBands; ++b) {
 		p.age_band[b] = std::max(0.0, p.age_band[b] - age_out[b]);
 	}
@@ -126,6 +198,11 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 		p.stratum_savings[s] = std::max(0.0,
 			p.stratum_savings[s] - savings_out[s]);
 	}
+	if (p.cohorts != nullptr && p.cohorts->size()
+			== static_cast<std::size_t>(kCohortCells)) {
+		cohorts::sync_people(*p.cohorts, p.stratum_people);
+		cohorts::sync_savings(*p.cohorts, p.stratum_savings);
+	}
 	*p.cash = std::max(0.0, *p.cash - total_savings);
 	return migrants;
 }
@@ -133,6 +210,13 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 // Credita migrantes na piscina destino (mesma composição/poupança que saíram).
 void pool_add(Pool& p, const double* age_in, const double* strata_in,
 		const double* savings_in) {
+	if (p.cohorts != nullptr && !p.cohorts->empty()) {
+		double delta[kAgeBands];
+		for (int b = 0; b < kAgeBands; ++b) {
+			delta[b] = std::max(0.0, age_in[b]);
+		}
+		cohort_age_delta(*p.cohorts, delta);
+	}
 	for (int b = 0; b < kAgeBands; ++b) {
 		p.age_band[b] += std::max(0.0, age_in[b]);
 	}
@@ -141,6 +225,11 @@ void pool_add(Pool& p, const double* age_in, const double* strata_in,
 		p.stratum_people[s] += std::max(0.0, strata_in[s]);
 		p.stratum_savings[s] += std::max(0.0, savings_in[s]);
 		total_savings += std::max(0.0, savings_in[s]);
+	}
+	if (p.cohorts != nullptr && p.cohorts->size()
+			== static_cast<std::size_t>(kCohortCells)) {
+		cohorts::sync_people(*p.cohorts, p.stratum_people);
+		cohorts::sync_savings(*p.cohorts, p.stratum_savings);
 	}
 	*p.cash += total_savings;
 }
@@ -250,9 +339,9 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	double moved_urban = 0.0;
 	if (planned_urban > kMigEps) {
 		Pool src{region.age_band, region.stratum_people, region.stratum_savings,
-			&region.cash};
+			&region.cash, &region.cohorts};
 		Pool dst{pop.age_band, pop.stratum_people, pop.stratum_savings,
-			&pop.savings};
+			&pop.savings, &pop.cohorts};
 		double age_out[kAgeBands];
 		double strata_out[kIncomeStrata];
 		double savings_out[kIncomeStrata];
@@ -340,7 +429,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 	// diferencial atrai todas as faixas; só o êxodo rural enviesa o estrato).
 	static constexpr double kUniformStrata[kIncomeStrata] = {1.0, 1.0, 1.0, 1.0, 1.0};
 	Pool sp{spop.age_band, spop.stratum_people, spop.stratum_savings,
-		&spop.savings};
+		&spop.savings, &spop.cohorts};
 	double moved_total = 0.0;
 	for (std::size_t j = 0; j < ws.cities.size(); ++j) {
 		if (j == ci || ws.cities[j].nation != src.nation) {
@@ -364,7 +453,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 		double strata_out[kIncomeStrata];
 		double savings_out[kIncomeStrata];
 		Pool dp{dpop.age_band, dpop.stratum_people, dpop.stratum_savings,
-			&dpop.savings};
+			&dpop.savings, &dpop.cohorts};
 		const double moved = pool_take(sp, m, kMigrationAgeWeight,
 			kUniformStrata, age_out, strata_out, savings_out);
 		pool_add(dp, age_out, strata_out, savings_out);

@@ -632,6 +632,28 @@ struct WorldState;
 		std::string power_nation_b;
 	};
 
+	// ------------------------------------------------------------------
+	// R5a — UMA CÉLULA DE COORTE (8 faixas × 5 estratos). Layout P2 (R5-D2):
+	// 64 B, com o gênero como SPLIT (`people` / `female`), não como dimensão.
+	// `edu_years = -1.0f` é a sentinela `no_data` (N12). O vetor fica VAZIO
+	// quando a flag `rework.people.cohorts` está OFF: a estrutura não é
+	// alocada e o save continua v45.
+	// ------------------------------------------------------------------
+	struct CohortCell {
+		double people = 0.0;       //  0 pessoas na célula (Σ sobre gênero)
+		double female = 0.0;       //  8 mulheres na célula
+		double employed = 0.0;     // 16 emprego PERSISTENTE (R5d)
+		double unemployed = 0.0;   // 24 força − emprego, com memória
+		double wage_income = 0.0;  // 32 salário do dia (derivado; NÃO no save)
+		double savings = 0.0;      // 40 poupança da célula (projeção no R5a)
+		float edu_years = -1.0f;   // 48 escolaridade média (atributo; R5e)
+		float hires_ema = 0.0f;    // 52 contratações (EMA; R5d)
+		float layoffs_ema = 0.0f;  // 56 demissões (EMA; R5d)
+		float u_rate_ema = 0.0f;   // 60 desemprego com história (R5d)
+	};
+	static_assert(sizeof(CohortCell) == 64,
+		"R5a: CohortCell deve ter 64 bytes (plano §3.1, variante A)");
+
 	struct Pop {
 		double population = 0.0;
 		double labor_force = 0.0;
@@ -707,6 +729,11 @@ struct WorldState;
 		// ------------------------------------------------------------------
 		double age_band[5] = {};
 		bool demography_ready = false;
+		// R5a: coortes 8×5 (vazio = flag OFF ou pool sem fonte demográfica).
+		// Quando `cohorts_ready`, as células são a verdade da IDADE e da
+		// população; `age_band[5]`/`stratum_people[5]` são projeções P4.
+		std::vector<CohortCell> cohorts;
+		bool cohorts_ready = false;
 		double children = 0.0;
 		double health_need_factor = 1.0;
 		double education_need_factor = 1.0;
@@ -1504,6 +1531,9 @@ struct Region {
 	// B1: coortes etárias do interior (mesma ordem de Pop::age_band).
 	double age_band[5] = {};
 	bool demography_ready = false;
+	// R5a: coortes 8×5 do interior (mesmo contrato de Pop).
+	std::vector<CohortCell> cohorts;
+	bool cohorts_ready = false;
 	// B2: quintis do interior (20% de pessoas cada; renda por quintil).
 	bool strata_ready = false;
 	double strata_income_share[kIncomeStrata] = {};

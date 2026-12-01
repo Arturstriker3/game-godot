@@ -86,7 +86,7 @@ namespace pop {
 
 void write(Dictionary& entry, const City& city, const WorldState& ws,
 		const SimCore& core);
-void read(Dictionary& entry, City& city, const WorldState& ws, SimCore& core,
+void read(Dictionary& entry, City& city, WorldState& ws, SimCore& core,
 		int version);
 void read_categories(const Dictionary& entry, City& city,
 		const WorldState& ws);
@@ -96,7 +96,7 @@ void read_categories(const Dictionary& entry, City& city,
 namespace region {
 
 void write(Dictionary& entry, const City& city);
-void read(Dictionary& entry, City& city, const WorldState& ws, SimCore& core,
+void read(Dictionary& entry, City& city, WorldState& ws, SimCore& core,
 		int version);
 
 } // namespace region
