@@ -62,7 +62,8 @@
   },
   "prices": {
     "floor_cost": true,
-    "arbitrage": false,
-    "note": "R4c1 (30/11/2026, decisão do dono — R4_plano.md §0.1 D8/D17): piso do preço = CUSTO VARIÁVEL ligado no default do jogo (o combo ON medido no R4a: 10/90/365 d = 36ff6ce2/fa85296a/b154f7a3). `arbitrage` PERMANECE false: a perna de compra (R4b-1) e a de venda (R4b-2) ficam implementadas atrás da flag, não promovidas (D17); reabertura futura com frota real (R8) e política. `arb_sell` não é declarado aqui: default compilado true, inerte enquanto `arbitrage=false`; reaberta a arbitragem, a venda entra desligada (arb_sell=false) até nova medição. Os demais sub-parâmetros da arbitragem (arb_min_spread 0.05, arb_cover_days 1.0, arb_min_cover_days 0.5, bubble_multiple 3.0) seguem os defaults compilados declarados no R4_plano.md §4.1. Os fallbacks compilados (PricesRework OFF em `sim/world_state.h`) ficam no caminho legado do CLI e dos overrides `--prices-floor=0`/`--prices-arbitrage=0`, como no R1/R2/R3."
+    "arbitrage": true,
+    "arb_sell": false,
+    "note": "R4c2 (01/12/2026, decisão do dono — R4_plano.md §0.1 D8/D17 + autorização do flip): piso do preço = CUSTO VARIÁVEL (`floor_cost`, medido no R4a: 10/90/365 d = 36ff6ce2/fa85296a/b154f7a3) e arbitragem de COMPRA (`arbitrage`, ON do R4b-1: 365 d = 4735e47f7097d846b4ac237584e767845ee5a4183e297207f266e17631a25a04, o mesmo mundo do controle `arb_sell=0` do R4b-2) ligados no default do jogo. A perna de VENDA continua NÃO promovida (D17): `arb_sell` é declarado `false` explicitamente — o default compilado é `true`, mas a venda não entra no default até nova medição. Os demais sub-parâmetros da arbitragem (arb_min_spread 0.05, arb_cover_days 1.0, arb_min_cover_days 0.5, bubble_multiple 3.0) seguem os defaults compilados declarados no R4_plano.md §4.1. Os fallbacks compilados (PricesRework OFF em `sim/world_state.h`) ficam no caminho legado do CLI e dos overrides `--prices-floor=0`/`--prices-arbitrage=0`/`--prices-arb-sell=0`, como no R1/R2/R3."
   }
 }
