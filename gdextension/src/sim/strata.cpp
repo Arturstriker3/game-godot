@@ -41,18 +41,6 @@ constexpr double kStrataEps = 1e-9;
 constexpr int kStrataTier[kIncomeStrata] = {
 	TIER_POPULAR, TIER_POPULAR, TIER_MEDIO, TIER_MEDIO, TIER_ALTO};
 
-// Escolaridade da população em idade ativa de cada quintil (soma 1). MODELO:
-// o gradiente de conclusão por renda (educação explica parte — não toda — da
-// desigualdade de renda; o resto é dispersão dentro do nível). A dispersão
-// salarial é calibrada nos quintis OBSERVADOS pela `seed_strata`.
-constexpr double kStrataEducation[kIncomeStrata][kEducationLevels] = {
-	{0.55, 0.33, 0.12},
-	{0.45, 0.38, 0.17},
-	{0.30, 0.42, 0.28},
-	{0.18, 0.40, 0.42},
-	{0.08, 0.32, 0.60},
-};
-
 double safe_nonneg(double value) {
 	return std::max(0.0, std::isfinite(value) ? value : 0.0);
 }

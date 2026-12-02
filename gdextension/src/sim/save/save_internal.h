@@ -95,7 +95,7 @@ void read_categories(const Dictionary& entry, City& city,
 
 namespace region {
 
-void write(Dictionary& entry, const City& city);
+void write(Dictionary& entry, const City& city, const WorldState& ws);
 void read(Dictionary& entry, City& city, WorldState& ws, SimCore& core,
 		int version);
 

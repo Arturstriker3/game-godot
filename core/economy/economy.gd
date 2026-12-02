@@ -130,6 +130,10 @@ const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8
 ## R5c: mortalidade por faixa da WPP (D6/R5-D10). Opcional: sem o arquivo a
 ## repartição de mortes de 65+ fica na duplicação declarada (pesos iguais).
 const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
+## R5e: escolaridade por faixa do Barro-Lee 2010 (D1). Definição estática;
+## só é lida com `rework.people.education` + `education_seed = "barro_lee"`.
+## Nação ausente = no_data declarado (edu_years = -1), nunca interpolação.
+const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
 ## B7: taxa de emprego informal por nação (ILOSTAT/ILO) e cobertura de saúde
 ## de referência (WHO UHC SCI). O loader tolera arquivo ausente (cai na âncora
 ## de renda / kHealthAccessDefault quando a nação não tem entrada).
@@ -261,6 +265,11 @@ func _ready() -> void:
 		var mortality := _load_json_dict_optional(MORTALITY_BY_AGE_PATH)
 		sim.set_mortality_by_age8(mortality)
 		_verify_mortality8_load(sim, mortality)
+	# R5e: escolaridade por faixa (D1). Definição estática, antes do mundo;
+	# ausente = as nações ficam em no_data e o perfil paramétrico legado.
+	if sim.has_method("set_education_attainment"):
+		sim.set_education_attainment(
+			_load_json_dict_optional(EDUCATION_ATTAINMENT_PATH))
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
 	if sim.has_method("set_informality"):

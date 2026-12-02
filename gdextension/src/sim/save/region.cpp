@@ -20,7 +20,7 @@ using namespace detail;
 
 namespace region {
 
-void write(Dictionary& entry, const City& city) {
+void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	const Region& region = city.region;
 	Dictionary region_entry = make_object();
 	region_entry["ready"] = region.ready;
@@ -94,6 +94,17 @@ void write(Dictionary& entry, const City& city) {
 		}
 		cohorts_block["cells"] = cells;
 		region_entry["cohorts"] = cohorts_block;
+	}
+	// R5e (aditivo, so' com a flag de educacao): marcador da semente de
+	// `edu_years` do interior e a origem declarada. O load usa para NAO semear
+	// estado que a memoria nao tinha (mesma regra do R5d).
+	if (ws.people_rework.education) {
+		Dictionary education_state = make_object();
+		education_state["cohorts_ready"] = region_cohorts_ready;
+		education_state["seeded"] = region.education_seeded;
+		education_state["source"] = String(
+			region.education_source.c_str());
+		region_entry["education"] = education_state;
 	}
 	Dictionary region_strata = make_object();
 	region_strata["ready"] = region.strata_ready;
@@ -196,6 +207,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// simulation_population)` (dado já no save), coortes/estratos da nação e
 	// mix neutro (sem dado de urbanização). Nada é inventado.
 	Region region;
+	bool region_education_marker = false;
 	const Dictionary saved_region = entry.get("region", Dictionary());
 	if (version >= 19 && !saved_region.is_empty()) {
 		region.ready = bool(saved_region.get("ready", true));
@@ -207,6 +219,21 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			double(saved_region.get("urban_population", 0.0)));
 		region.region_pop = safe_nonneg(
 			double(saved_region.get("region_pop", 0.0)));
+		// R5e: marcador da semente de escolaridade do interior. Presente =
+		// o documento e' a verdade; o load nao semeia celulas/escolaridade.
+		if (version >= 46) {
+			const Dictionary education_state =
+				saved_region.get("education", Dictionary());
+			if (!education_state.is_empty()) {
+				region_education_marker = true;
+				region.education_seeded =
+					bool(education_state.get("seeded", false));
+				const String source = String(
+					education_state.get("source", String()));
+				region.education_source =
+					std::string(source.utf8().get_data());
+			}
+		}
 		const double urban_share = double(
 			saved_region.get("urban_share", -1.0));
 		region.urban_share = std::isfinite(urban_share)
@@ -494,7 +521,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		const double saved_region_pop = city.region.region_pop;
 		// R5a: as faixas e o `region_pop` gravados são a memória exata; não se
 		// projeta das células (1 ulp após `sync_people`) nem se reescreve o total.
-		core.apply_region_demography(city, false);
+		core.apply_region_demography(city, false, !region_education_marker);
 		if (city.region.cohorts_ready) {
 			// O documento gravado é a verdade: a recomposição da projeção pode
 			// diferir por 1 ulp (soma de faixas) e não é uma mudança de estado.

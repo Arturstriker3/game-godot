@@ -44,6 +44,7 @@ const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employmen
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
 const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
 const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
+const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -60,6 +61,11 @@ var _people_maslow := false
 var _people_tfr := false
 ## R5d: braco do emprego persistente (exige coortes; save com pending_layoffs).
 var _people_employment := false
+## R5e: braco da escolaridade real (exige coortes; save com o marcador
+## aditivo `education`).
+var _people_education := false
+var _education_seed := "barro_lee"
+var _education_seed_set := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
@@ -98,6 +104,13 @@ func _init() -> void:
 			_people_employment = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-employment"):
 			_people_employment = true
+		elif arg.begins_with("--people-education-seed="):
+			_education_seed = arg.split("=", true, 1)[1]
+			_education_seed_set = true
+		elif arg.begins_with("--people-education="):
+			_people_education = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-education"):
+			_people_education = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -113,6 +126,13 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "":
 		_people_employment = \
 			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "":
+		_people_education = \
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
+		_education_seed = String(
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
+		_education_seed_set = true
 	# N10: maslow exige coortes; sem curvas explícitas valem as DECLARADAS.
 	if _people_maslow:
 		_people_cohorts = true
@@ -128,6 +148,11 @@ func _init() -> void:
 	# R5d (N10): emprego persistente tambem exige coortes.
 	if _people_employment:
 		_people_cohorts = true
+	# R5e (N10): escolaridade tambem exige coortes; ON usa o D1 por default.
+	if _people_education:
+		_people_cohorts = true
+		if not _education_seed_set:
+			_education_seed = "barro_lee"
 	_run()
 	if _failures.is_empty():
 		quit(0)
@@ -214,6 +239,17 @@ func _load_chains(sim) -> void:
 			var mortality := _load_dict(MORTALITY_BY_AGE_PATH)
 			if not mortality.is_empty():
 				sim.set_mortality_by_age8(mortality)
+		# R5e: escolaridade por faixa (D1), definicao estatica antes do load.
+		if _people_education and sim.has_method("set_education_attainment"):
+			var education := _load_dict(EDUCATION_ATTAINMENT_PATH)
+			if not education.is_empty():
+				sim.set_education_attainment(education)
+				var info: Variant = {}
+				if sim.has_method("get_education_attainment_info"):
+					info = sim.get_education_attainment_info()
+				print("[rt] R5e D1 escolaridade: %d nacoes (status=%s)" % [
+					int((info as Dictionary).get("nations", 0)),
+					String((info as Dictionary).get("status", "missing"))])
 		# Só o bloco `people`: o teste isola o núcleo (bancos/externo/preços
 		# ficam no default compilado, como no braço sem coortes).
 		var people := {"cohorts": true}
@@ -229,6 +265,9 @@ func _load_chains(sim) -> void:
 			people["tfr"] = true
 		if _people_employment:
 			people["employment"] = true
+		if _people_education:
+			people["education"] = true
+			people["education_seed"] = _education_seed
 		sim.set_rework_params({"people": people})
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.

@@ -680,7 +680,8 @@ public:
 	// Deriva os totais do interior a partir das coortes (region_pop = soma).
 	// `project_from_cells=false` (R5a, só no load): as 5 faixas vêm exatas do
 	// save e não são reescritas pela projeção das células (1 ulp).
-	void apply_region_demography(City& city, bool project_from_cells = true);
+	void apply_region_demography(City& city, bool project_from_cells = true,
+		bool seed_if_missing = true);
 	// Semeia os 5 quintis do interior: 20% de pessoas cada; `shares` (5) são
 	// os quintis de renda observados (ou nullptr = 20% iguais — ausência
 	// explícita). Idempotente.
@@ -913,6 +914,17 @@ public:
 	// faixas. Determinístico; resíduo na célula mais populosa da faixa.
 	void seed_cohorts_from_legacy(City& city);
 	void seed_region_cohorts_from_legacy(City& city);
+	// R5e: semeia `edu_years` por celula a partir do Barro-Lee 2010 (D1).
+	// So' roda com `people.education` + `education_seed = "barro_lee"` e
+	// celulas prontas; nacao ausente = `education_source = "no_data"`, com a
+	// sentinela -1 e o perfil parametrico legado (nada inventado).
+	void seed_education(Pop& pop, const std::string& nation);
+	void seed_region_education(Region& region, const std::string& nation);
+	// Deriva `education[3]` (idade ativa) e `stratum_education_mix` das
+	// celulas. Nao cria uma segunda classificacao: e' a MESMA matriz do R5d.
+	void refresh_education(Pop& pop) const;
+	bool education_on(const Pop& pop) const;
+	bool education_on(const Region& region) const;
 	// R5a: ressincroniza as projeções depois de mobilidade/migração (as
 	// margens legadas de estrato mudam sem conhecer as 8 faixas).
 	void sync_cohorts(Pop& pop) const;

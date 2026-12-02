@@ -206,6 +206,19 @@ struct MortalityByAge8 {
 	bool valid = false;
 };
 
+// R5e - escolaridade por faixa (education_attainment.json, pipeline D1).
+// `years[band]` e' o `yr_sch` medio do Barro-Lee 2010 das 8 faixas; a faixa
+// 0-14 e' 0 por construcao. `share[band][3]` e' o share_level de ATENDIMENTO
+// gravado pelo builder (lu+lp / ls / lh): diagnostico declarado, NAO gate de
+// identidade de anos (R5.md §R5e). Nacao ausente no arquivo fica fora do mapa:
+// no_data honesto, nunca interpolacao.
+struct EducationAttainment {
+	double years[8] = {};
+	double share[8][3] = {};
+	int year = 0;
+	bool valid = false;
+};
+
 // R5c - deriva `k_tfr` [1/ano] do dado ja' carregado, replicando EXATAMENTE a
 // semeadura das celulas (`seed_pool_from_data`): fracoes do arquivo e o
 // residuo de arredondamento (1 - Sigma) na maior faixa, como `close_sum`.
@@ -1314,6 +1327,12 @@ struct WorldState {
 	// set_mortality_by_age8), mesma natureza estática. Só é lida com
 	// `people_rework.tfr` e `R5-D10`; nação ausente fica na duplicação.
 	std::map<std::string, MortalityByAge8> mortality8;
+	// R5e: escolaridade por faixa (education_attainment.json ->
+	// set_education_attainment). Mesma natureza estática: so' e' lida com
+	// `people_rework.education` e `education_seed = "barro_lee"`; nacao
+	// ausente fica com `edu_years = -1` (no_data) e o perfil parametrico
+	// legado, declarado no status.
+	std::map<std::string, EducationAttainment> education_attainments;
 	// B7: definição estática por tag de nação (informality.json e
 	// health_access.json -> set_informality/set_health_access). NÃO entram no
 	// save (como `age_structures`): a fração inicial é semeada no dia 0 e a

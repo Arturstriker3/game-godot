@@ -15,6 +15,7 @@
 #include "sim_core.h"
 
 #include "cohorts.h"
+#include "education.h"
 #include "sim_constants.h"
 
 #include <algorithm>
@@ -43,8 +44,13 @@ void close_sum(double* values, int count, double target) {
 // o split feminino da faixa é preservado.
 template <typename Pool>
 void fill_cells_from_bands(Pool& pool, const AgeStructure8& structure,
-		const double band[kCohortBands], const double women[kCohortBands]) {
+		const double band[kCohortBands], const double women[kCohortBands],
+		const double* band_years = nullptr) {
 	std::vector<CohortCell>& cells = pool.cohorts;
+	double years_factor[kIncomeStrata] = {};
+	if (band_years != nullptr) {
+		education::strata_factor_raw(kStrataEducation, years_factor);
+	}
 	// R5d: o fluxo mensal reconstroi as PESSOAS por faixa/estrato; o EMPREGO
 	// persistente e a historia (EMAs) da celula NAO podem ser zerados pelo
 	// envelhecimento. Guarda o estado anterior e reescala pela variacao de
@@ -104,6 +110,12 @@ void fill_cells_from_bands(Pool& pool, const AgeStructure8& structure,
 				cell.u_rate_ema = old.u_rate_ema;
 				cell.edu_years = old.edu_years;
 			}
+		}
+		// R5e: com a escolaridade ativa, a media de anos vem do fluxo da
+		// coorte (quem envelhece traz os anos da faixa de origem). OFF
+		// preserva o `edu_years` da mesma celula (bit a bit).
+		if (band_years != nullptr) {
+			education::set_band_years(cells, b, band_years[b], years_factor);
 		}
 	}
 	cohorts::sync_savings(cells, pool.stratum_savings);
@@ -210,7 +222,7 @@ void seed_pool_from_data(Pool& pool, const AgeStructure8& structure,
 template <typename Pool>
 void cohort_month(Pool& pool, const AgeStructure8& structure,
 		const double death_band[kAgeBands], const double* death_weight8,
-		bool tfr_on) {
+		bool tfr_on, bool education_on) {
 	std::vector<CohortCell>& cells = pool.cohorts;
 	if (cells.size() != static_cast<std::size_t>(kCohortCells)
 			|| !pool.cohorts_ready) {
@@ -270,7 +282,16 @@ void cohort_month(Pool& pool, const AgeStructure8& structure,
 	for (int b = 0; b < kCohortBands; ++b) {
 		women_next[b] = std::min(women_next[b], next[b]);
 	}
-	fill_cells_from_bands(pool, structure, next, women_next);
+	// R5e: a media de anos por faixa acompanha o envelhecimento (quem sai
+	// leva a propria escolaridade; nascimento entra com 0). OFF = nullptr e
+	// o `edu_years` continua preservado pela celula, bit a bit.
+	double years_next[kCohortBands] = {};
+	const double* years_ptr = nullptr;
+	if (education_on) {
+		education::age_band_years(cells, death8, aging, years_next);
+		years_ptr = years_next;
+	}
+	fill_cells_from_bands(pool, structure, next, women_next, years_ptr);
 }
 
 // Número de nascimentos do mês: a estrutura tem as taxas do arquivo de 5
@@ -290,6 +311,7 @@ void SimCore::seed_cohorts(City& city) {
 		return;
 	}
 	seed_pool_from_data(pop, found->second, std::max(0.0, pop.population));
+	seed_education(pop, city.nation);
 }
 
 void SimCore::seed_region_cohorts(City& city) {
@@ -305,6 +327,7 @@ void SimCore::seed_region_cohorts(City& city) {
 		return;
 	}
 	seed_pool_from_data(region, found->second, std::max(0.0, region.region_pop));
+	seed_region_education(region, city.nation);
 }
 
 void SimCore::seed_cohorts_from_legacy(City& city) {
@@ -318,6 +341,7 @@ void SimCore::seed_cohorts_from_legacy(City& city) {
 		return;
 	}
 	seed_pool_from_legacy(pop, found->second, std::max(0.0, pop.population));
+	seed_education(pop, city.nation);
 }
 
 void SimCore::seed_region_cohorts_from_legacy(City& city) {
@@ -333,6 +357,85 @@ void SimCore::seed_region_cohorts_from_legacy(City& city) {
 	}
 	seed_pool_from_legacy(region, found->second,
 		std::max(0.0, region.region_pop));
+	seed_region_education(region, city.nation);
+}
+
+// R5e — a escolaridade so' e' ativa quando o dado do D1 foi escolhido E o
+// pool tem a semente. `no_data` NAO ativa: o perfil parametrico legado fica
+// declarado no status (nunca um ano de estudo inventado).
+bool SimCore::education_on(const Pop& pop) const {
+	return ws_.people_rework.education
+		&& ws_.people_rework.education_seed == "barro_lee"
+		&& pop.cohorts_ready && pop.education_seeded
+		&& pop.education_source == "barro_lee";
+}
+
+bool SimCore::education_on(const Region& region) const {
+	return ws_.people_rework.education
+		&& ws_.people_rework.education_seed == "barro_lee"
+		&& region.cohorts_ready && region.education_seeded
+		&& region.education_source == "barro_lee";
+}
+
+void SimCore::seed_education(Pop& pop, const std::string& nation) {
+	if (!ws_.people_rework.education
+			|| ws_.people_rework.education_seed != "barro_lee"
+			|| !pop.cohorts_ready
+			|| pop.cohorts.size()
+				!= static_cast<std::size_t>(kCohortCells)
+			|| pop.education_seeded) {
+		return;
+	}
+	const auto found = ws_.education_attainments.find(nation);
+	if (found == ws_.education_attainments.end() || !found->second.valid) {
+		// Ausencia DECLARADA: a sentinela -1 continua e o perfil parametrico
+		// legado vale; o status publica `education_source = "no_data"`.
+		pop.education_seeded = true;
+		pop.education_source = "no_data";
+		return;
+	}
+	double factor[kIncomeStrata];
+	education::strata_factor_raw(kStrataEducation, factor);
+	education::seed_cell_years(pop.cohorts, found->second.years, factor);
+	pop.education_seeded = true;
+	pop.education_source = "barro_lee";
+	refresh_education(pop);
+}
+
+void SimCore::seed_region_education(Region& region, const std::string& nation) {
+	if (!ws_.people_rework.education
+			|| ws_.people_rework.education_seed != "barro_lee"
+			|| !region.cohorts_ready
+			|| region.cohorts.size()
+				!= static_cast<std::size_t>(kCohortCells)
+			|| region.education_seeded) {
+		return;
+	}
+	const auto found = ws_.education_attainments.find(nation);
+	if (found == ws_.education_attainments.end() || !found->second.valid) {
+		region.education_seeded = true;
+		region.education_source = "no_data";
+		return;
+	}
+	double factor[kIncomeStrata];
+	education::strata_factor_raw(kStrataEducation, factor);
+	education::seed_cell_years(region.cohorts, found->second.years, factor);
+	region.education_seeded = true;
+	region.education_source = "barro_lee";
+}
+
+void SimCore::refresh_education(Pop& pop) const {
+	if (!education_on(pop)) {
+		return;
+	}
+	double levels[kEducationLevels] = {};
+	if (education::levels_from_cells(pop.cohorts, levels)) {
+		for (int level = 0; level < kEducationLevels; ++level) {
+			pop.education[level] = levels[level];
+		}
+	}
+	education::stratum_mix_from_cells(pop.cohorts,
+		pop.stratum_education_mix, kStrataEducation);
 }
 
 void SimCore::sync_cohorts(Pop& pop) const {
@@ -369,8 +472,12 @@ void SimCore::apply_cohorts_month(City& city) {
 	const double* death_weight8 = tfr_on
 		&& mortality != ws_.mortality8.end() && mortality->second.valid
 		? mortality->second.weight : nullptr;
-	cohort_month(pop, found->second, death_band, death_weight8, tfr_on);
+	cohort_month(pop, found->second, death_band, death_weight8, tfr_on,
+		education_on(pop));
 	pop.population = cohorts::people_total(pop.cohorts);
+	// R5e: a media de anos por faixa acabou de acompanhar o envelhecimento;
+	// `education[3]` e a matriz de nivel sao derivadas das celulas.
+	refresh_education(pop);
 }
 
 void SimCore::apply_region_cohorts_month(City& city) {
@@ -389,7 +496,8 @@ void SimCore::apply_region_cohorts_month(City& city) {
 	const double* death_weight8 = tfr_on
 		&& mortality != ws_.mortality8.end() && mortality->second.valid
 		? mortality->second.weight : nullptr;
-	cohort_month(region, found->second, death_band, death_weight8, tfr_on);
+	cohort_month(region, found->second, death_band, death_weight8, tfr_on,
+		education_on(region));
 	// O contrato legado do interior é `region_pop == Σ age_band[5]` (o load
 	// recomputa a projeção das células em `apply_region_demography`). Usar a
 	// soma das células aqui deixaria uma diferença de 1 ulp no load.

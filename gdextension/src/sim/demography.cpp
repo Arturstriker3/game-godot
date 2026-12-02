@@ -74,6 +74,10 @@ void SimCore::apply_demography(City& city, bool project_from_cells,
 	// à frente do `age_band`), então não se projeta nem se troca a população.
 	if (seed_cohorts_if_missing) {
 		seed_cohorts(city);
+		// R5e: cobre o save antigo com células restauradas mas sem a semente
+		// de escolaridade. Com o marcador do R5e no save, o load passa
+		// `seed_if_missing = false` e nao cria estado que a memoria nao tinha.
+		seed_education(pop, city.nation);
 	}
 	if (pop.cohorts_ready && project_from_cells) {
 		cohorts::project_age_bands(pop.cohorts, pop.age_band);

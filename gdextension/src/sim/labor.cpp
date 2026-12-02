@@ -5,6 +5,7 @@
 
 #include "bank.h"
 #include "cohorts.h"
+#include "education.h"
 #include "employment.h"
 #include "monetary.h"
 #include "profiling.h"
@@ -345,23 +346,52 @@ double SimCore::labor_day(City& city) {
 	pop.unemployment_history = 0.0;
 	pop.seasonal_layoffs = 0.0;
 	pop.study_enrollment = 0.0;
+	const bool education_active = education_on(pop);
+	if (education_active) {
+		// R5e: `education[3]` e a matriz de nivel sao derivadas das celulas
+		// (a mesma fonte do R5d); o que muda e' a origem, nao o mecanismo.
+		refresh_education(pop);
+	}
 	// 1. QUALIFICAÇÃO — conclusão. A coorte em formação conclui a uma taxa
 	// constante (coorte exponencial com duração média de 3/4 anos): quem
 	// conclui muda de nível de escolaridade e passa a disputar as vagas do
 	// nível acima. A população não muda; só a distribuição de educação.
-	for (int dst = 1; dst < kEducationLevels; ++dst) {
-		double& cohort = pop.studying[dst - 1];
-		const double duration = kLaborStudyDurationDays[dst - 1];
-		if (cohort <= 0.0 || duration <= 0.0) {
-			continue;
+	if (education_active) {
+		// R5e: a conclusao soma ANOS a quem estudava, rateada entre as
+		// celulas do nivel de origem; a duracao da formacao (3/4 anos) E' o
+		// ganho de anos. Nenhum adulto fora da formacao se move de banda.
+		for (int dst = 1; dst < kEducationLevels; ++dst) {
+			double& cohort = pop.studying[dst - 1];
+			const double duration = kLaborStudyDurationDays[dst - 1];
+			if (cohort <= 0.0 || duration <= 0.0) {
+				continue;
+			}
+			const double completed = cohort / duration
+				* (1.0 + kServiceEducationRateBonus
+					* city.private_education_cover);
+			const int src = dst - 1;
+			const double moved = std::min(completed, pop.education[src]);
+			cohort = std::max(0.0, cohort - moved);
+			education::add_completed_years(pop.cohorts, src, moved,
+				duration / 365.0);
 		}
-		const double completed = cohort / duration
-			* (1.0 + kServiceEducationRateBonus * city.private_education_cover);
-		const int src = dst - 1;
-		const double moved = std::min(completed, pop.education[src]);
-		cohort = std::max(0.0, cohort - moved);
-		pop.education[src] = std::max(0.0, pop.education[src] - moved);
-		pop.education[dst] += moved;
+		refresh_education(pop);
+	} else {
+		for (int dst = 1; dst < kEducationLevels; ++dst) {
+			double& cohort = pop.studying[dst - 1];
+			const double duration = kLaborStudyDurationDays[dst - 1];
+			if (cohort <= 0.0 || duration <= 0.0) {
+				continue;
+			}
+			const double completed = cohort / duration
+				* (1.0 + kServiceEducationRateBonus
+					* city.private_education_cover);
+			const int src = dst - 1;
+			const double moved = std::min(completed, pop.education[src]);
+			cohort = std::max(0.0, cohort - moved);
+			pop.education[src] = std::max(0.0, pop.education[src] - moved);
+			pop.education[dst] += moved;
+		}
 	}
 	// 2. QUALIFICAÇÃO — matrícula. O prêmio salarial do nível acima (que
 	// EMERGE do aperto de cada mercado) atrai jovens do nível de origem. Sem
@@ -372,7 +402,12 @@ double SimCore::labor_day(City& city) {
 	// (`study_premium_threshold = 1,10`, comparação ESTRITA `>`), não o
 	// `kLaborStudyPremiumThreshold = 1,15` da base. O fix do piso por nível
 	// (update_wages) é o que faz o prêmio consecutivo existir em país pobre.
-	const double premium_threshold = ws_.people_rework.employment
+	// R5e: a escolaridade usa o MESMO limiar declarado do R5d (1,10 ESTRITO)
+	// quando a flag de educacao esta ON. O premio consecutivo (1,15/1,1304)
+	// e' o que move a matricula; o piso por nivel do R5d e' pre-requisito.
+	const bool r5_study = ws_.people_rework.employment
+		|| ws_.people_rework.education;
+	const double premium_threshold = r5_study
 		? ws_.people_rework.study_premium_threshold
 		: kLaborStudyPremiumThreshold;
 	for (int dst = 1; dst < kEducationLevels; ++dst) {
@@ -914,7 +949,11 @@ void SimCore::update_wages(City& city, double building_margin) {
 	// `floor_lvl = floor_base x ratio[level] / ratio[0]` usa a MESMA razão que
 	// o modelo já calcula no dia; `floor_lvl <= 100` é garantido na expressão
 	// (o clamp nunca recebe lo > hi). OFF mantém o piso escalar bit a bit.
-	const bool employment_floor = ws_.people_rework.employment;
+	// R5e: com a escolaridade ON o piso por nivel do R5d tambem vale. Sem
+	// ele o premio consecutivo nao existe em pais pobre e a escola nao abre
+	// (A8/N3); o mecanismo de salario e' o mesmo, so' passa a valer.
+	const bool employment_floor = ws_.people_rework.employment
+		|| ws_.people_rework.education;
 	const auto floor_for_level = [&](int level, const double* ratio) {
 		if (!employment_floor) {
 			return floor;
@@ -1009,15 +1048,29 @@ void SimCore::apply_labor_profile(City& city) {
 			+ (kLaborRetireeHigh - kLaborRetireeLow) * t);
 		pop.recruit_reserve = pop.working_age * kLaborRecruitShare;
 	}
-	const double basic = kLaborBasicEduLow
-		+ (kLaborBasicEduHigh - kLaborBasicEduLow) * t;
-	double higher = kLaborHigherEduLow
-		+ (kLaborHigherEduHigh - kLaborHigherEduLow) * t;
-	higher = std::min(higher, std::max(0.0, 1.0 - basic - 0.02));
-	const double intermediate = std::max(0.0, 1.0 - basic - higher);
-	pop.education[0] = pop.working_age * basic;
-	pop.education[1] = pop.working_age * intermediate;
-	pop.education[2] = pop.working_age * higher;
+	// R5e: com a escolaridade real semeada, `education[3]` e' DERIVADA das
+	// celulas e `studying` e' a coorte em formacao do estado (nao se re-semeia
+	// o perfil parametrico por cima). OFF/no_data mantem o perfil de hoje
+	// bit a bit.
+	const bool education_active = education_on(pop);
+	if (!education_active) {
+		const double basic = kLaborBasicEduLow
+			+ (kLaborBasicEduHigh - kLaborBasicEduLow) * t;
+		double higher = kLaborHigherEduLow
+			+ (kLaborHigherEduHigh - kLaborHigherEduLow) * t;
+		higher = std::min(higher, std::max(0.0, 1.0 - basic - 0.02));
+		const double intermediate = std::max(0.0, 1.0 - basic - higher);
+		pop.education[0] = pop.working_age * basic;
+		pop.education[1] = pop.working_age * intermediate;
+		pop.education[2] = pop.working_age * higher;
+		const double student_share = kLaborStudentShareLow
+			+ (kLaborStudentShareHigh - kLaborStudentShareLow) * t;
+		const double students = pop.working_age * student_share;
+		pop.studying[0] = students * 0.60;
+		pop.studying[1] = students * 0.40;
+	} else {
+		refresh_education(pop);
+	}
 	const double country_participation = kLaborParticipationLow
 		+ (kLaborParticipationHigh - kLaborParticipationLow) * t;
 	const double scale = country_participation / kLaborParticipationByLevel[0];
@@ -1025,19 +1078,14 @@ void SimCore::apply_labor_profile(City& city) {
 		pop.participation[level] = std::clamp(
 			kLaborParticipationByLevel[level] * scale, 0.35, 0.92);
 	}
-	const double student_share = kLaborStudentShareLow
-		+ (kLaborStudentShareHigh - kLaborStudentShareLow) * t;
-	const double students = pop.working_age * student_share;
-	pop.studying[0] = students * 0.60;
-	pop.studying[1] = students * 0.40;
 	pop.students = pop.children + pop.studying[0] + pop.studying[1];
 	const double factor = labor_income_factor(city.external_income_index);
 	const auto minimum = ws_.minimum_wages.find(city.nation);
 	const double floor = minimum != ws_.minimum_wages.end()
 		? std::max(0.0, minimum->second) : 0.0;
 	pop.labor_force = 0.0;
-	const bool employment_floor = ws_.people_rework.employment
-		&& pop.cohorts_ready;
+	const bool employment_floor = (ws_.people_rework.employment
+		|| ws_.people_rework.education) && pop.cohorts_ready;
 	for (int level = 0; level < kEducationLevels; ++level) {
 		const double studying = level < kEducationLevels - 1
 			? pop.studying[level] : 0.0;
@@ -1073,6 +1121,13 @@ void SimCore::apply_labor_profile(City& city) {
 	// quintis iguais). `set_city_strata` (dado observado) re-semeia depois.
 	if (!pop.strata_ready) {
 		seed_strata(city, nullptr);
+		// R5e: a semente das coortes derivou `education[3]` das celulas
+		// DEPOIS do `refresh_strata` acima; recompila os espelhos para o dia 0
+		// ja' sair coerente com o dado. OFF nao paga este caminho.
+		if (education_on(pop)) {
+			refresh_strata(pop);
+			refresh_income_classes(city);
+		}
 	}
 }
 } // namespace ogs

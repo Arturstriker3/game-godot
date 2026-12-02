@@ -634,6 +634,18 @@ constexpr double kStrataWealthConcentration = 1.6;
 // salarial é semeada com (1 - esta fração) do quintil observado e o capital
 // preenche o resto. Calibrada no sweep de 365 d (B2_strata.md §6).
 constexpr double kStrataCapitalIncomeShare = 0.12;
+// R5e: gradiente DECLARADO de escolaridade por quintil (soma 1 por linha).
+// Mesma matriz que a B2 usa desde `strata.cpp`; o R5e deriva dela o fator de
+// anos por estrato (midpoints das bandas <8 / 8-12 / >12) e calibra a media
+// da faixa no arquivo do Barro-Lee. Nao e dado por pais: e' o modelo de
+// acesso a escola por renda (ver docs/economy/rework/R5.md §R5e).
+constexpr double kStrataEducation[5][3] = {
+	{0.55, 0.33, 0.12},
+	{0.45, 0.38, 0.17},
+	{0.30, 0.42, 0.28},
+	{0.18, 0.40, 0.42},
+	{0.08, 0.32, 0.60},
+};
 // Fração MODELO da renda externa de subsistência repartida IGUAL por pessoa;
 // o resto acompanha a renda de mercado (os serviços/pesca/turismo que geram a
 // receita são de quem trabalha neles). 100% igual achatava o Gini dos países

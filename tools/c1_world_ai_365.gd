@@ -74,6 +74,8 @@ const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8
 ## R5c: mortalidade por faixa da WPP (D6). Definição estática; o núcleo só a lê
 ## com `people.tfr` ON. Ausente = duplicação declarada.
 const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
+## R5e: escolaridade por faixa do Barro-Lee 2010 (D1).
+const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
@@ -216,6 +218,13 @@ var _people_tfr_set := false
 # trabalho do R5c bit a bit.
 var _people_employment_on := false
 var _people_employment_set := false
+# R5e: braco A/B da escolaridade real (`--people-education=0/1` /
+# OGS_C1_PEOPLE_EDUCATION). Exige coortes (N10); o seed e' o D1
+# (`--people-education-seed=barro_lee|none`, default barro_lee).
+var _people_education_on := false
+var _people_education_set := false
+var _people_education_seed := "barro_lee"
+var _people_education_seed_set := false
 # R5d (calibracao, so laboratorio): taxas MENSais do pendulo
 # (`--people-match-rate=` / `--people-separation-rate=`; env
 # OGS_C1_PEOPLE_MATCH_RATE/OGS_C1_PEOPLE_SEPARATION_RATE). Sem override vale
@@ -481,6 +490,14 @@ func _init() -> void:
 		_people_employment_on = \
 			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
 		_people_employment_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "":
+		_people_education_on = \
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "0"
+		_people_education_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
+		_people_education_seed = String(
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
+		_people_education_seed_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE") != "":
 		_people_match_rate = float(
 			OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE"))
@@ -626,6 +643,15 @@ func _init() -> void:
 		elif arg.begins_with("--people-employment"):
 			_people_employment_on = true
 			_people_employment_set = true
+		elif arg.begins_with("--people-education-seed="):
+			_people_education_seed = arg.split("=", true, 1)[1]
+			_people_education_seed_set = true
+		elif arg.begins_with("--people-education="):
+			_people_education_on = arg.split("=", true, 1)[1] != "0"
+			_people_education_set = true
+		elif arg.begins_with("--people-education"):
+			_people_education_on = true
+			_people_education_set = true
 		elif arg.begins_with("--people-match-rate="):
 			_people_match_rate = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--people-separation-rate="):
@@ -791,6 +817,13 @@ func _init() -> void:
 	if _people_employment_on:
 		_people_cohorts_on = true
 		_people_cohorts_set = true
+	# R5e (N10): `education` tambem exige coortes. O default do braco ON e'
+	# o D1 (barro_lee); `--people-education-seed=none` testa o legado.
+	if _people_education_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+		if not _people_education_seed_set:
+			_people_education_seed = "barro_lee"
 	_run()
 
 
@@ -1285,6 +1318,10 @@ func _make_world() -> Object:
 					people_block["tfr"] = _people_tfr_on
 				if _people_employment_set:
 					people_block["employment"] = _people_employment_on
+				if _people_education_set:
+					people_block["education"] = _people_education_on
+				if _people_education_on or _people_education_seed_set:
+					people_block["education_seed"] = _people_education_seed
 				if _people_match_rate >= 0.0 \
 						or _people_separation_rate >= 0.0:
 					if _people_match_rate >= 0.0 \
@@ -1378,6 +1415,24 @@ func _make_world() -> Object:
 			if _people_tfr_on and loaded != expected:
 				push_error("R5c: D6 incompleto (%d/%d) com TFR ON"
 					% [loaded, expected])
+	# R5e: escolaridade por faixa (D1). Definicao estatica, antes do mundo.
+	if sim.has_method("set_education_attainment"):
+		var education: Variant = _load(EDUCATION_ATTAINMENT_PATH)
+		if education is Dictionary:
+			sim.set_education_attainment(education)
+			var edu_info: Dictionary = {}
+			if sim.has_method("get_education_attainment_info"):
+				var info: Variant = sim.get_education_attainment_info()
+				if info is Dictionary:
+					edu_info = info
+			var expected_edu := (education.get("nations", {}) as Dictionary).size()
+			print("[c1] R5e D1 escolaridade: %d/%d nacoes (status=%s, ano=%s, no_data=%s)"
+				% [int(edu_info.get("nations", 0)), expected_edu,
+				String(edu_info.get("status", "missing")),
+				String(edu_info.get("seed_year", 0)),
+				String(edu_info.get("missing", 0))])
+			if _people_education_on and int(edu_info.get("nations", 0)) == 0:
+				push_error("R5e: D1 ausente com education ON")
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -2073,10 +2128,30 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"seasonal_layoffs": float(nation.get("seasonal_layoffs", 0.0)),
 			"study_enrollment": float(nation.get("study_enrollment", 0.0)),
 			"study_premium": Array(nation.get("study_premium", [])),
+			"education_seed": String(nation.get("education_seed", "")),
 		})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["tag"]) < String(b["tag"]))
 	return {"day": day_now, "nations": rows}
+
+
+## R5e: media de anos de estudo do pool, ponderada pelas pessoas e ignorando
+## a sentinela -1 (no_data). -1 quando nenhuma celula tem dado.
+func _pool_mean_edu_years(cohorts: Array) -> float:
+	var people := 0.0
+	var weighted := 0.0
+	for band: Variant in cohorts:
+		if not band is Array:
+			continue
+		for cell: Variant in band:
+			if not cell is Dictionary:
+				continue
+			var p := float((cell as Dictionary).get("people", 0.0))
+			var years := float((cell as Dictionary).get("edu_years", -1.0))
+			if p > 0.0 and years >= 0.0:
+				people += p
+				weighted += p * years
+	return weighted / people if people > 0.0 else -1.0
 
 
 ## R5.0: retrato por pool (cidade urbana + interior) nos dias de gate. Usa a
@@ -2110,6 +2185,8 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 			"employed": float(pop.get("employed", 0.0)),
 			"unemployed": float(pop.get("unemployed", 0.0)),
 			"education": Array(pop.get("education", [])),
+			"education_seed": String(pop.get("education_seed", "")),
+			"edu_years": _pool_mean_edu_years(Array(pop.get("cohorts", []))),
 			"studying": Array(pop.get("studying", [])),
 			"labor_force_by_level": Array(
 				pop.get("labor_force_by_level", [])),
@@ -2183,10 +2260,11 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
 				"age_bands", "tfr", "tfr_k", "tfr_k_source",
 				"tfr_seed_error", "unemployment_history", "seasonal_layoffs",
-				"study_premium", "study_enrollment"],
+				"study_premium", "study_enrollment", "education_seed"],
 			"tfr_source": "wpp2026_pure" if bool(
 				people_flags.get("tfr", false)) else "off",
 			"people_tfr": status_final.get("people_tfr", {}),
+			"people_education": status_final.get("people_education", {}),
 		},
 		"series": _r5_series,
 		"pools": _r5_pools,

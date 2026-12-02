@@ -157,6 +157,19 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		}
 		pop["cohorts"] = cohorts_block;
 	}
+	// R5e (save v46, aditivo, SO com a flag de educacao): marcador da semente
+	// de `edu_years` e a origem declarada. Como no R5d, o load NAO pode
+	// semear escolaridade que a memoria nao tinha (a semeadura e' mensal);
+	// `cohorts_ready` aqui e' a MESMA prontidao das celulas. OFF continua o
+	// save byte a byte anterior.
+	if (ws.people_rework.education) {
+		Dictionary education_state = make_object();
+		education_state["cohorts_ready"] = cohorts_ready;
+		education_state["seeded"] = city.pop.education_seeded;
+		education_state["source"] = String(
+			city.pop.education_source.c_str());
+		pop["education"] = education_state;
+	}
 	// R5d (save v46, aditivo, SO com a flag de emprego): prontidão das coortes
 	// do dia. `labor_day` escolhe o pêndulo × alocação legada por
 	// `cohorts_ready`; como a semeadura é mensal (cadência A6), uma cidade
@@ -506,15 +519,44 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// R5d: bloco `employment` (só existe com a flag de emprego no save). Ele
 	// diz se o pool TINHA células no dia — o load não pode semeá-las.
 	bool employment_marker = false;
-	bool marker_cohorts_ready = false;
+	bool employment_cohorts_ready = false;
 	if (version >= 46) {
 		const Dictionary employment_state =
 			pop.get("employment", Dictionary());
 		if (!employment_state.is_empty()) {
 			employment_marker = true;
-			marker_cohorts_ready =
+			employment_cohorts_ready =
 				bool(employment_state.get("cohorts_ready", false));
 		}
+	}
+	// R5e: marcador proprio da escolaridade (bloco aditivo, so' com a flag).
+	// `cohorts_ready` e' a mesma prontidao das celulas; `seeded`/`source`
+	// dizem se `edu_years` ja' foi semeado na memoria. Os dois marcadores
+	// (emprego e educacao) precisam concordar quando coexistem.
+	bool education_marker = false;
+	bool education_cohorts_ready = false;
+	bool marker_education_seeded = false;
+	std::string marker_education_source;
+	if (version >= 46) {
+		const Dictionary education_state =
+			pop.get("education", Dictionary());
+		if (!education_state.is_empty()) {
+			education_marker = true;
+			education_cohorts_ready =
+				bool(education_state.get("cohorts_ready", false));
+			marker_education_seeded =
+				bool(education_state.get("seeded", false));
+			const String source = String(
+				education_state.get("source", String()));
+			marker_education_source =
+				std::string(source.utf8().get_data());
+		}
+	}
+	bool marker_cohorts_ready = employment_marker
+		? employment_cohorts_ready : education_cohorts_ready;
+	if (employment_marker && education_marker
+			&& employment_cohorts_ready != education_cohorts_ready) {
+		++ws.cohorts_load_errors;
 	}
 	bool saved_cells_ok = false;
 	if (version >= 46) {
@@ -621,10 +663,17 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			}
 		}
 		city.pop.cohorts_ready = saved_cells_ok;
-		// R5d: o marcador de emprego e o bloco `cohorts` têm de concordar;
-		// divergência é erro de load (sem interpretação parcial nem correção
-		// silenciosa do estado).
-		if (employment_marker && marker_cohorts_ready != saved_cells_ok) {
+		// R5e: o marcador da escolaridade e' a verdade da semente; sem o
+		// bloco (save anterior ao R5e) a flag ON migra no proximo passo.
+		city.pop.education_seeded = education_marker
+			? marker_education_seeded : false;
+		city.pop.education_source = education_marker
+			? marker_education_source : std::string();
+		// R5d/R5e: qualquer marcador presente e o bloco `cohorts` têm de
+		// concordar; divergência é erro de load (sem interpretação parcial
+		// nem correção silenciosa do estado).
+		const bool marker_present = employment_marker || education_marker;
+		if (marker_present && marker_cohorts_ready != saved_cells_ok) {
 			++ws.cohorts_load_errors;
 		}
 		if (has_saved_age_values) {
@@ -680,7 +729,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				// save = pool sem células na memória: o load NÃO semeia (a
 				// cadência mensal do caminho direto semeia no mesmo dia nos
 				// dois braços). Só save antigo (sem o bloco) migra aqui.
-				const bool allow_seed = !employment_marker;
+				const bool allow_seed = !marker_present;
 				if (ws.people_rework.cohorts && legacy_strata_ok && allow_seed) {
 					// v45→v46 (e bloco de celulas rejeitado): as 40 celulas
 					// nascem das margens GRAVADAS (`age_band[5]` ×
@@ -689,7 +738,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 					core.seed_cohorts_from_legacy(city);
 				}
 				core.apply_demography(city, true, allow_seed);
-				if (employment_marker) {
+				if (marker_present) {
 					// Sem células, `apply_demography` recalcula os escalares
 					// pelas faixas (pode mover 1 ulp) e trocaria a população
 					// pela soma. Devolve os valores GRAVADOS da memória.

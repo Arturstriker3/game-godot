@@ -528,6 +528,14 @@ void EconomySim::build_nations(StatusCache& cache,
 			nation[k.life_expectancy_no_data] =
 				totals.life_valid_pools == 0 && totals.life_no_data_pools > 0;
 		}
+		// R5e: origem declarada da escolaridade da nacão (só com a flag ON).
+		if (ws_.people_rework.education) {
+			const auto attainment = ws_.education_attainments.find(tag);
+			nation["education_seed"] = String(
+				attainment != ws_.education_attainments.end()
+					&& attainment->second.valid
+					? "barro_lee" : "no_data");
+		}
 		const bool maslow_on = ws_.people_rework.maslow
 			&& ws_.people_rework.maslow_elasticity_valid
 			&& ws_.people_rework.maslow_income_exponent_valid;

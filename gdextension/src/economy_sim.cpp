@@ -482,6 +482,10 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_mortality_by_age8);
 	ClassDB::bind_method(D_METHOD("get_mortality_by_age8_info"),
 	                     &EconomySim::get_mortality_by_age8_info);
+	ClassDB::bind_method(D_METHOD("set_education_attainment", "data"),
+	                     &EconomySim::set_education_attainment);
+	ClassDB::bind_method(D_METHOD("get_education_attainment_info"),
+	                     &EconomySim::get_education_attainment_info);
 	ClassDB::bind_method(D_METHOD("set_informality", "data"),
 	                     &EconomySim::set_informality);
 	ClassDB::bind_method(D_METHOD("set_health_access", "data"),
@@ -5260,6 +5264,113 @@ Dictionary EconomySim::get_mortality_by_age8_info() const {
 	Dictionary out;
 	out["nations"] = static_cast<int64_t>(ws_.mortality8.size());
 	out["tfr"] = ws_.people_rework.tfr;
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// R5e: ESCOLARIDADE POR FAIXA (data/definitions/population/
+// education_attainment.json -> D1/R5-D5)
+//
+// O arquivo traz, por nacao, `year` e as 8 faixas com `yr_sch` medio do
+// Barro-Lee 2010 (a 0-14 e' 0 por construcao) e o `share_level` de
+// ATENDIMENTO (diagnostico, nao gate de anos). A definicao e' ESTATICA: nao
+// entra no save; a semente roda uma vez por pool (`seed_education`).
+// Nacao sem as 8 faixas fica FORA do mapa -> `education_source = "no_data"`
+// (edu_years = -1) e o perfil parametrico legado, declarado no status.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_education_attainment(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	static constexpr const char* kBandKeys[8] = {
+		"age_0_14", "age_15_24", "age_25_34", "age_35_44",
+		"age_45_54", "age_55_64", "age_65_74", "age_75_plus"};
+	std::map<std::string, EducationAttainment> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		EducationAttainment attainment;
+		attainment.year = int(nation.get("year", 0));
+		bool complete = attainment.year > 0;
+		for (int band = 0; band < 8 && complete; ++band) {
+			const Variant band_entry = nation.get(kBandKeys[band], Variant());
+			if (band_entry.get_type() != Variant::DICTIONARY) {
+				complete = false;
+				break;
+			}
+			const Dictionary values = band_entry;
+			const double years = double(values.get("yr_sch", -1.0));
+			if (!std::isfinite(years) || years < 0.0) {
+				complete = false;
+				break;
+			}
+			attainment.years[band] = years;
+			const Array share = values.get("share_level", Array());
+			if (share.size() == 3) {
+				for (int level = 0; level < 3; ++level) {
+					attainment.share[band][level] = std::clamp(
+						double(share[level]), 0.0, 1.0);
+				}
+			}
+		}
+		if (!complete) {
+			continue;
+		}
+		// A faixa 0-14 e' 0 por construcao no Barro-Lee; aceitar outro valor
+		// seria inventar escolaridade de crianca fora da fonte.
+		if (attainment.years[0] > 1e-9) {
+			continue;
+		}
+		attainment.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = attainment;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.education_attainments = std::move(parsed);
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_education_attainment_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int64_t>(ws_.education_attainments.size());
+	int seed_year = 0;
+	for (const auto& entry : ws_.education_attainments) {
+		if (entry.second.valid) {
+			seed_year = entry.second.year;
+			break;
+		}
+	}
+	out["seed_year"] = seed_year;
+	int64_t missing = 0;
+	for (const auto& entry : ws_.age_structures8) {
+		const auto found = ws_.education_attainments.find(entry.first);
+		if (found == ws_.education_attainments.end()
+				|| !found->second.valid) {
+			++missing;
+		}
+	}
+	const String status = ws_.education_attainments.empty()
+		? String("missing")
+		: String(missing > 0 ? "partial" : "ok");
+	out["status"] = status;
+	out["missing"] = missing;
+	out["education"] = ws_.people_rework.education;
+	out["education_seed"] = String(
+		ws_.people_rework.education_seed.c_str());
 	return out;
 }
 

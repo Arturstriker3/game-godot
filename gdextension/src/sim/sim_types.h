@@ -651,6 +651,7 @@ struct WorldState;
 		double wage_income = 0.0;  // 32 salário do dia (derivado; NÃO no save)
 		double savings = 0.0;      // 40 poupança da célula (projeção no R5a)
 		float edu_years = -1.0f;   // 48 escolaridade média (atributo; R5e)
+		                           //    -1 = no_data (nacao sem Barro-Lee)
 		float hires_ema = 0.0f;    // 52 contratações (EMA; R5d)
 		float layoffs_ema = 0.0f;  // 56 demissões (EMA; R5d)
 		float u_rate_ema = 0.0f;   // 60 desemprego com história (R5d)
@@ -745,6 +746,14 @@ struct WorldState;
 		// população; `age_band[5]`/`stratum_people[5]` são projeções P4.
 		std::vector<CohortCell> cohorts;
 		bool cohorts_ready = false;
+		// R5e: `edu_years` foi semeado neste pool? A semente roda uma vez
+		// (dado da nacao) e o marcador impede o load de semear estado que a
+		// memoria nao tinha (a licao do R5d). `education_source` publica a
+		// origem: "barro_lee" quando o pais esta no D1, "no_data" quando nao
+		// esta (edu_years continua -1 e o perfil parametrico legado vale,
+		// declarado no status). Vazio = ainda nao semeado / flag OFF.
+		bool education_seeded = false;
+		std::string education_source;
 		// R5d: demissoes EXTRA pendentes por nivel (hibernacao/fechamento de
 		// planta), consumidas no proximo `labor_day`; vai ao save no bloco
 		// `cohorts` (so' com a flag de emprego). `seasonal_layoffs` e
@@ -1555,6 +1564,10 @@ struct Region {
 	// R5a: coortes 8×5 do interior (mesmo contrato de Pop).
 	std::vector<CohortCell> cohorts;
 	bool cohorts_ready = false;
+	// R5e: marcador de semente da escolaridade do interior (mesmo contrato
+	// de Pop; o interior nao tem education[3]/matriz de nivel, so' anos).
+	bool education_seeded = false;
+	std::string education_source;
 	// B2: quintis do interior (20% de pessoas cada; renda por quintil).
 	bool strata_ready = false;
 	double strata_income_share[kIncomeStrata] = {};

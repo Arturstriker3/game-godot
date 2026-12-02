@@ -616,6 +616,12 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			slot.cohorts_population_written = city.pop.population;
 		}
 	}
+	// R5e: origem declarada da escolaridade do pool (só com a flag ON).
+	// "barro_lee" | "no_data" (sentinela -1 + perfil paramétrico legado).
+	if (ws_.people_rework.education) {
+		pop["education_seed"] = String(
+			city.pop.education_source.c_str());
+	}
 	if (!slot.pop_published) {
 		dict[k.pop] = pop;
 		slot.pop_published = true;

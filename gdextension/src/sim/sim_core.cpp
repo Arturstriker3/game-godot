@@ -2017,7 +2017,8 @@ void SimCore::seed_region_demography(City& city) {
 	region.demography_ready = true;
 }
 
-void SimCore::apply_region_demography(City& city, bool project_from_cells) {
+void SimCore::apply_region_demography(City& city, bool project_from_cells,
+		bool seed_if_missing) {
 	Region& region = city.region;
 	seed_region_demography(city);
 	if (!region.demography_ready) {
@@ -2026,7 +2027,10 @@ void SimCore::apply_region_demography(City& city, bool project_from_cells) {
 	// R5a: as células do interior são a verdade da idade quando prontas.
 	// `project_from_cells=false` (load): as 5 faixas vêm exatas do save e o
 	// `region_pop` gravado (soma das faixas na ordem da memória) é mantido.
-	seed_region_cohorts(city);
+	if (seed_if_missing) {
+		seed_region_cohorts(city);
+		seed_region_education(region, city.nation);
+	}
 	if (region.cohorts_ready && project_from_cells) {
 		cohorts::project_age_bands(region.cohorts, region.age_band);
 		region.region_pop = cohorts::people_total(region.cohorts);

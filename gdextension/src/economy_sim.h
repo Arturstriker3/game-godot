@@ -843,6 +843,25 @@ public:
 	Dictionary get_mortality_by_age8_info() const;
 
 	/**
+	 * R5e: carrega a escolaridade por faixa (education_attainment.json, D1)
+	 * do Barro-Lee 2010. E' definicao ESTATICA (nao entra no save), lida por
+	 * `SimCore::seed_education` com `people.education` +
+	 * `education_seed = "barro_lee"`. Aceita DICTIONARY com
+	 * {"nations": {tag: {"year": 2010, "<band>": {"yr_sch": x, ...}}}}.
+	 * Nacao sem as 8 faixas fica FORA do mapa: no_data honesto, nunca
+	 * interpolacao ou fallback mudo.
+	 */
+	void set_education_attainment(const Variant& data);
+
+	/**
+	 * R5e: info da carga estatica do D1 para o loader GDScript e os testes.
+	 * `{"nations": N, "seed_year": 2010, "status": "ok|partial|missing"}`.
+	 * Sem o bind o arquivo nunca chega ao nucleo e a semente cairia em
+	 * no_data silencioso (mesma guarda do R5c).
+	 */
+	Dictionary get_education_attainment_info() const;
+
+	/**
 	 * B7: carrega a taxa de emprego informal por nação (informality.json) e a
 	 * cobertura de saúde de referência (health_access.json). DEFINIÇÃO estática
 	 * no WorldState (como `age_structures`): a fração inicial é semeada no dia 0

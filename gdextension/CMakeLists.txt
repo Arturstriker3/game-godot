@@ -232,6 +232,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_maslow.cpp
         tests/test_tfr.cpp
         tests/test_employment.cpp
+        tests/test_education.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)
