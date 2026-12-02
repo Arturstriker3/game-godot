@@ -113,7 +113,7 @@ seguem como desenho desta proposta (não eram pergunta ao dono).
 | **A6 / N4** | Faltavam guardas de **base zero** com expoente negativo: `renda_pc = 0` ⇒ `0^a = +∞`; `edu_years = 0` (0-14) idem; `urban_share = 0` idem. | Clamps declarados: `ε = 1e-6` em **todas** as bases (`renda_pc`, `renda_pc_0`, `edu_years`, `edu_years_0`, `urban_share`, `ref_pool`) e regra **`no_data`** quando a *referência* é 0 (fator 1,0 + motivo), nunca `0^negativo`. Tabela de borda no teste unitário C++ e gate "0 NaN/0 inf" por caso. §2.3. |
 | **A4 / N5** | O nível da célula vinha de `edu_years` (R5e, bloqueado por D1) — o "R5d sem D1" valia só para o fix. | **Desacoplado (P11):** o nível vem de `pop.stratum_education_mix[5][3]`, **estado existente** (`strata.cpp:198-207`); o emprego por célula é escalar e se reparte nos níveis por essa matriz (alocação declarada). O R5e **troca a fonte** da mesma matriz quando entrar. §2.4, §2.5. |
 | **A4 / N15** | Captura de `workers` no dia do evento e no fechamento não declarada. | `workers_planta` é lido **no handler do evento** (`phase_crisis`, `sim_day.cpp:241`), que roda **depois** de `labor` (`:98`) — no dia do evento o prédio ainda está aberto e `workers` é o do dia; fechamento usa o mesmo valor antes da remoção. O teste assere `workers > 0` na captura (falha alto se a ordem mudar). §2.4. |
-| **Contrato v46 / N6** | "Aditivo" com `age_band`/`stratum_people`/`stratum_savings` "derivados, não gravados" — chaves que o save **já grava**; derivar não garante round-trip bit a bit. | **Aditivo de verdade:** a única chave nova é `cohorts`; **tudo o que o v45 grava continua sendo gravado**. As projeções são escritas como **função determinística das células** (mesma ordem) e o load **verifica** a coerência (≥ 1e-9) e, com `cohorts_ready = true`, recomputa. Round-trip bit-exato vem da determinização da escrita, não da remoção de chaves. §3.2. |
+| **Contrato v46 / N6** | "Aditivo" com `age_band`/`stratum_people`/`stratum_savings` "derivados, não gravados" — chaves que o save **já grava**; derivar não garante round-trip bit a bit. | **Aditivo de verdade:** a única chave nova é `cohorts`; **tudo o que o v45 grava continua sendo gravado**. As projeções são escritas como **função determinística das células** (mesma ordem) e o load **verifica** a coerência (≥ 1e-9) e, com `cohorts_ready = true`, **restaura o valor gravado (não recomputa**; correção do R5a). Round-trip bit-exato vem da determinização da escrita, não da remoção de chaves. §3.2. |
 | **N7** | `cohorts_ready` sem casa no save nem no status. | Vira **campo do bloco** (`"ready": bool`, gravado) **e** chave de status por cidade; semântica declarada (verdadeiro ⇔ `Σ people == population`). §3.2, §3.3. |
 | **N12** | `edu_years = null` é impossível em `PackedFloat64Array`. | Sentinela **`-1,0` = no_data**, declarada, com regra de leitura (`< 0` ⇒ perfil paramétrico legado + `status.edu_years_source = "none"`). §3.2. |
 | **N13** | `k_tfr` rotulado "adimensional"; `k_n` no anexo com outro nome. | `k_tfr` é **[1/ano]**, com a análise dimensional escrita; um só nome (`k_tfr`) no texto e no anexo. §2.3, anexo. |
@@ -1113,9 +1113,11 @@ a ser:
 
 - **Round-trip bit-exato:** `save → load → save` dá o mesmo arquivo porque a escrita é
   **função determinística** das células (mesma ordem `faixa × estrato × campo`, mesma
-  fórmula). O load, com `ready = true`, **recomputa** as projeções e **verifica** o valor
-  gravado (≤ 1e-9; divergência = erro de load, não correção silenciosa). `ready = false`:
-  nada é recomputado e as chaves antigas são a verdade (caminho legado).
+  fórmula). O load, com `ready = true`, **verifica** o valor gravado (≤ 1e-9) mas
+  **não recomputa**: restaura as projeções gravadas (`project_from_cells = false`, correção do
+  R5a — recomputar produzia a diferença de 1 ulp que quebrava o round-trip bit-exato).
+  Divergência = erro de load, não correção silenciosa. `ready = false`: nada é restaurado e as
+  chaves antigas são a verdade (caminho legado).
 - **As duas primeiras linhas da tabela se sobrepõem de propósito:** `age_band` e as outras
   são **chaves do v45** (logo aditivas, continuam gravadas) **e** têm o valor recomputado
   das células na escrita. "Derivado" descreve **como o valor é produzido**, não uma remoção.

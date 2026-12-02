@@ -293,7 +293,8 @@ TEST_CASE("R5a: load preserva as faixas exatas e o tick seguinte e' identico") {
 		first_difference(after_source, after_target));
 }
 
-TEST_CASE("R5a: v45 -> v46 deriva as celulas das margens gravadas") {	ogs::test::PocketWorld source;
+TEST_CASE("R5a: v45 -> v46 deriva as celulas das margens gravadas") {
+	ogs::test::PocketWorld source;
 	prepare_legacy_demography(source.ws.cities[0], source.core);
 	const double population = source.ws.cities[0].pop.population;
 	const double saved_bands[ogs::kAgeBands] = {
