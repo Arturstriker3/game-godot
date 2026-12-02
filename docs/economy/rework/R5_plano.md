@@ -606,6 +606,15 @@ cesta_completa_mensal = 30 · Σ_{k ∈ {0,2,3,4}} cesta_diária_pc[k]   // aos 
 colchão               = (cushion_months / 12) · cesta_completa_mensal · people_pool
 ```
 
+> **Errata 02/12/2026 (R5c) — unidade do colchão.** A fórmula acima **divide
+> duas vezes**: `cesta_completa_mensal` já é mensal, então o colchão sairia com
+> **½ mês (15 d)**, não 6 meses. A unidade implementada — e a que vale —
+> é `cushion_days = cushion_months × 30` sobre a cesta **diária** por pessoa
+> (`consumption.cpp:632` na poupança-alvo, `services.cpp:152` na abertura de
+> negócio, a **mesma** constante): 6 × 30 = **180 dias** de cesta completa
+> (degraus 0 e 2..4, aluguel fora), como `R5-D7`. O texto acima fica como
+> registro da rev3; quem lê o plano deve usar a forma de 180 d.
+
 A cesta completa é a do §2.2, no **padrão de compra corrente** do pool: degraus **0 (comida)**
 e **2..4 (serviços básicos, conforto, luxo)** aos preços do dia; o **aluguel (degrau 1) não
 entra**: é obrigação reservada, não cesta (`R5-D6`). Sai da unidade "dias de comida" para
@@ -680,6 +689,30 @@ férteis da mesma fonte. O builder grava `k_tfr` por nação em
   **descartada** (a aritmética está no anexo).
 - Nações **sem** `k_tfr` (fixtures AGRIA/PORTUS, ou arquivo ausente): caminho CBR legado e
   `tfr_k_source = "none"` no status. Nunca `k` interpolado.
+
+> **Errata 02/12/2026 (R5c) — `k` e o erro da constante, re-medidos com as
+> shares femininas.** Os números do item "dispersão de `k`" acima são do
+> **anexo A1**, que usa **ambos os sexos** sobre as 5 faixas de
+> `age_structure_2026.json`. Com a forma implementada — `k` derivado das
+> **shares femininas** das 8 faixas (`W15-49 = f[1] + f[2] + f[3] + φ·f[4]`,
+> `derive_tfr_k` em `world_state.h`, replicando a semeadura) sobre o mesmo dado
+> versionado (`age_structure_8bands_2026.json`) — a re-medição dá:
+>
+> - **dispersão:** n=179, `k` ∈ **[0,02706; 0,03709]**, p50 **0,031819**,
+>   spread **1,37×** (não `[0,00826; 0,01800]`, que é a escala de ambos os sexos);
+> - **erro da constante mundial** (o `k` mediano aplicado a todas as nações):
+>   **p50 3,55% / p95 11,59% / máx 16,57%** (piores ARE +16,6%, BLR −15,0%,
+>   RUS −14,2%, MDA −13,6%, BGR −13,2%, SGP +13,0%) — diferente de
+>   **6,49/17,54/44,32%** do anexo A1, que não é comparável por usar ambos os
+>   sexos. A decisão `R5-D9` (k **por nação**, constante mundial descartada)
+>   **não muda**: só encolhe o erro que a constante produziria.
+> - **onde `k` nasce:** o plano manda o **builder** gravar `k_tfr`/`w15_49_frac`/
+>   `φ_45_49` no JSON; a implementação **deriva `k` no load** das mesmas shares
+>   do arquivo (`derive_tfr_k`), valor idêntico e sem campo novo no dado. O
+>   `φ_45_49 = 0,25` é **declarado** (5 dos 10 anos da faixa 45-54, como no
+>   anexo A1), porque o JSON versionado não traz idade simples: `k` e `W15-49`
+>   usam o **mesmo** φ, então a identidade do dia 0 não depende dele.
+>   (Pendência de dado para o fechamento: builder gravar `φ` por nação.)
 
 **Cenário NEUTRO (projeção ONU).** O `WPP2024_Demographic_Indicators_Medium.csv.gz`
 (gitignored; SHA-256 `286ac36b…` no `age_structure_2026.json.files`) contém TFR, CBR, CDR e
