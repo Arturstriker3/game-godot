@@ -144,6 +144,17 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 			}
 		}
 		cohorts_block["cells"] = cells;
+		// R5d: demissões de planta pendentes (estado de um dia). Só existe com
+		// a flag de emprego; OFF mantém o save do R5c byte a byte.
+		if (ws.people_rework.employment) {
+			Array pending;
+			pending.resize(kEducationLevels);
+			for (int level = 0; level < kEducationLevels; ++level) {
+				pending[level] = std::max(0.0,
+					city.pop.pending_layoffs[level]);
+			}
+			cohorts_block["pending_layoffs"] = pending;
+		}
 		pop["cohorts"] = cohorts_block;
 	}
 	// F7: mercado de trabalho e educação (save v9). Bloco aditivo: os campos
@@ -512,6 +523,18 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 						cell.hires_ema = float(double(cells[base + 6]));
 						cell.layoffs_ema = float(double(cells[base + 7]));
 						cell.u_rate_ema = float(double(cells[base + 8]));
+					}
+				}
+				// R5d: demissões de planta pendentes (uma vez, no próximo
+				// labor_day). Ausente = 0 (save do R5c ou flag OFF).
+				for (int level = 0; level < kEducationLevels; ++level) {
+					city.pop.pending_layoffs[level] = 0.0;
+				}
+				const Array pending = block.get("pending_layoffs", Array());
+				if (pending.size() == kEducationLevels) {
+					for (int level = 0; level < kEducationLevels; ++level) {
+						city.pop.pending_layoffs[level] = std::max(0.0,
+							double(pending[level]));
 					}
 				}
 				saved_cells_ok = true;

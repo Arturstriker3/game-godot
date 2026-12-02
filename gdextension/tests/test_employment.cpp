@@ -1,0 +1,301 @@
+// R5d - emprego persistente (pendulo com memoria), layoffs por education_mix
+// e fix do premio consecutivo (piso por nivel).
+//
+// Casos:
+//   1) semeadura a partir da alocacao legada: Sigma employed == legado, nada
+//      negativo e o desemprego e' forca - emprego;
+//   2) pendulo: demissao persiste (nao zera no dia) e a recolocacao pela taxa
+//      mensal aumenta o emprego sem pular de uma vez para a forca cheia;
+//   3) demissoes EXTRA de planta entram pelo education_mix e sao rateadas por
+//      employed x mix (ninguem demite mais do que emprega);
+//   4) premio consecutivo do piso por nivel: 1,15 e 1,1304 > 1,10 ESTRITO; o
+//      piso escalar antigo da 1,00 (a escola nao abriria);
+//   5) o fluxo mensal das faixas PRESERVA o emprego/EMAs das celulas (o
+//      envelhecimento nao pode zerar a memoria do R5d);
+//   6) as taxas declaradas dao equilibrio s* = sep/(match+sep) dentro da faixa
+//      ILOSTAT dos quatro grupos de renda (R5.md §R5d).
+#include "doctest/doctest.h"
+#include "pocket_world.h"
+
+#include "sim/cohorts.h"
+#include "sim/employment.h"
+#include "sim/sim_core.h"
+#include "sim/sim_types.h"
+#include "sim/world_state.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace {
+
+void declared_mix(double mix[ogs::kIncomeStrata][ogs::kEducationLevels]) {
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		mix[s][0] = 0.80;
+		mix[s][1] = 0.15;
+		mix[s][2] = 0.05;
+	}
+}
+
+void declared_participation(double participation[ogs::kEducationLevels]) {
+	participation[0] = 0.70;
+	participation[1] = 0.80;
+	participation[2] = 0.88;
+}
+
+std::vector<ogs::CohortCell> make_cells(double people) {
+	std::vector<ogs::CohortCell> cells(ogs::kCohortCells);
+	for (ogs::CohortCell& cell : cells) {
+		cell.people = people;
+		cell.female = people * 0.5;
+	}
+	return cells;
+}
+
+double sum_employed(const std::vector<ogs::CohortCell>& cells) {
+	double total = 0.0;
+	for (const ogs::CohortCell& cell : cells) {
+		total += cell.employed;
+	}
+	return total;
+}
+
+ogs::AgeStructure8 make_structure8() {
+	ogs::AgeStructure8 structure;
+	const double bands[8] = {0.20, 0.15, 0.13, 0.12,
+		0.11, 0.09, 0.07, 0.13};
+	const double female[8] = {0.49, 0.50, 0.505, 0.51,
+		0.515, 0.52, 0.54, 0.60};
+	for (int band = 0; band < 8; ++band) {
+		structure.band[band] = bands[band];
+		structure.female_share[band] = female[band];
+	}
+	structure.births_per_1000 = 30.0;
+	structure.deaths_per_1000 = 8.0;
+	structure.valid = true;
+	return structure;
+}
+
+void prepare_legacy_demography(ogs::City& city, ogs::SimCore& core) {
+	ogs::Pop& pop = city.pop;
+	const double shares[5] = {0.30, 0.18, 0.28, 0.16, 0.08};
+	const double population = std::max(0.0, pop.population);
+	pop.demography_ready = true;
+	for (int band = 0; band < ogs::kAgeBands; ++band) {
+		pop.age_band[band] = population * shares[band];
+	}
+	core.apply_demography(city);
+}
+
+} // namespace
+
+TEST_CASE("R5d: semeadura do emprego usa a alocacao legada e fecha a forca") {
+	double mix[ogs::kIncomeStrata][ogs::kEducationLevels];
+	double participation[ogs::kEducationLevels];
+	declared_mix(mix);
+	declared_participation(participation);
+	std::vector<ogs::CohortCell> cells = make_cells(100.0);
+	const double target_force[ogs::kEducationLevels] = {2000.0, 400.0, 150.0};
+	const double legacy[ogs::kEducationLevels] = {1200.0, 200.0, 100.0};
+	const ogs::employment::StepResult result = ogs::employment::seed(
+		cells, mix, participation, target_force, legacy);
+	CHECK(result.employed == doctest::Approx(1500.0).epsilon(1e-9));
+	CHECK(result.labor_force == doctest::Approx(2550.0).epsilon(1e-9));
+	CHECK(result.unemployed == doctest::Approx(1050.0).epsilon(1e-9));
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		CHECK(result.employed_by_level[level] >= -1e-12);
+		CHECK(result.employed_by_level[level]
+			<= result.labor_force_by_level[level] + 1e-9);
+	}
+	for (const ogs::CohortCell& cell : cells) {
+		CHECK(cell.employed >= 0.0);
+		CHECK(cell.unemployed >= 0.0);
+		CHECK(cell.employed + cell.unemployed
+			<= cell.people * 0.88 + 1e-9);
+	}
+}
+
+TEST_CASE("R5d: pendulo demite, persiste e recoloca pela taxa (sem pular)") {
+	double mix[ogs::kIncomeStrata][ogs::kEducationLevels];
+	double participation[ogs::kEducationLevels];
+	declared_mix(mix);
+	declared_participation(participation);
+	std::vector<ogs::CohortCell> cells = make_cells(100.0);
+	const double target_force[ogs::kEducationLevels] = {2000.0, 400.0, 150.0};
+	const double legacy[ogs::kEducationLevels] = {1200.0, 200.0, 100.0};
+	const ogs::employment::StepResult seeded = ogs::employment::seed(
+		cells, mix, participation, target_force, legacy);
+	const double employed0 = seeded.employed;
+	ogs::employment::Rates rates;
+	rates.match_day = 0.02;
+	rates.separation_day = 0.01;
+	const double no_vacancy[ogs::kEducationLevels] = {0.0, 0.0, 0.0};
+	double pending[ogs::kEducationLevels] = {0.0, 0.0, 0.0};
+	// Dia sem vaga: a demissao entra uma vez (nao ha recalculo do zero).
+	const ogs::employment::StepResult down = ogs::employment::step(
+		cells, mix, participation, target_force, no_vacancy, rates, pending);
+	CHECK(down.layoffs > 0.0);
+	CHECK(down.hires == doctest::Approx(0.0));
+	CHECK(down.employed < employed0);
+	CHECK(down.employed == doctest::Approx(employed0 - down.layoffs)
+		.epsilon(1e-9));
+	CHECK(sum_employed(cells) == doctest::Approx(down.employed)
+		.epsilon(1e-9));
+	// A memoria (EMA) guarda a demissao e o desemprego do dia.
+	double ema = 0.0;
+	for (const ogs::CohortCell& cell : cells) {
+		ema += cell.layoffs_ema;
+	}
+	CHECK(ema > 0.0);
+	// Dia com vagas abertas: recoloca parte dos desempregados, sem saltar de
+	// uma vez para a forca cheia.
+	const double huge[ogs::kEducationLevels] = {1e9, 1e9, 1e9};
+	const ogs::employment::StepResult up = ogs::employment::step(
+		cells, mix, participation, target_force, huge, rates, pending);
+	CHECK(up.hires > 0.0);
+	CHECK(up.employed > down.employed);
+	CHECK(up.employed < up.labor_force - 1e-9);
+	// Muitos dias com vaga: converge para a forca, nunca passa dela.
+	for (int day = 0; day < 500; ++day) {
+		ogs::employment::step(cells, mix, participation, target_force,
+			huge, rates, pending);
+	}
+	const double final_employed = sum_employed(cells);
+	CHECK(final_employed > up.employed);
+	CHECK(final_employed <= 2550.0 + 1e-6);
+	double unemployment = 0.0;
+	for (const ogs::CohortCell& cell : cells) {
+		unemployment += cell.unemployed;
+	}
+	CHECK(unemployment >= -1e-9);
+}
+
+TEST_CASE("R5d: layoffs de planta entram pelo education_mix e nao estouram") {
+	// Mix degenerado (todo o emprego no nivel 2) para medir o rateio sem
+	// ambiguidade: o pendente do nivel 2 vira demissao do nivel 2.
+	double mix[ogs::kIncomeStrata][ogs::kEducationLevels] = {};
+	double participation[ogs::kEducationLevels];
+	declared_participation(participation);
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		mix[s][2] = 1.0;
+	}
+	std::vector<ogs::CohortCell> cells = make_cells(100.0);
+	const double target_force[ogs::kEducationLevels] = {0.0, 0.0, 2600.0};
+	const double legacy[ogs::kEducationLevels] = {0.0, 0.0, 1500.0};
+	const ogs::employment::StepResult seeded = ogs::employment::seed(
+		cells, mix, participation, target_force, legacy);
+	CHECK(seeded.employed_by_level[2]
+		== doctest::Approx(seeded.employed).epsilon(1e-9));
+	ogs::employment::Rates zero;
+	zero.match_day = 0.0;
+	zero.separation_day = 0.0;
+	const double no_vacancy[ogs::kEducationLevels] = {0.0, 0.0, 0.0};
+	double pending[ogs::kEducationLevels] = {0.0, 0.0, 600.0};
+	const ogs::employment::StepResult result = ogs::employment::step(
+		cells, mix, participation, target_force, no_vacancy, zero, pending);
+	CHECK(result.layoffs == doctest::Approx(600.0).epsilon(1e-9));
+	CHECK(result.employed == doctest::Approx(900.0).epsilon(1e-9));
+	CHECK(pending[0] == doctest::Approx(0.0));
+	CHECK(pending[1] == doctest::Approx(0.0));
+	CHECK(pending[2] == doctest::Approx(0.0));
+	// Pendente maior que o emprego do nivel: limitado ao emprego, nunca
+	// negativo.
+	double huge_pending[ogs::kEducationLevels] = {0.0, 0.0, 1e9};
+	const ogs::employment::StepResult capped = ogs::employment::step(
+		cells, mix, participation, target_force, no_vacancy, zero,
+		huge_pending);
+	CHECK(capped.layoffs <= 900.0 + 1e-9);
+	CHECK(capped.employed >= 0.0);
+}
+
+TEST_CASE("R5d: premio consecutivo do piso por nivel abre a escola (T=1,10)") {
+	// Aritmetica do caso "piso domina" com aperto/margem iguais (A8/N3).
+	const double floor_base = 1.0;
+	const double ratio[ogs::kEducationLevels] = {1.00, 1.15, 1.30};
+	double floor_lvl[ogs::kEducationLevels];
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		floor_lvl[level] = floor_base * ratio[level] / ratio[0];
+	}
+	const double premium_01 = floor_lvl[1] / floor_lvl[0];
+	const double premium_12 = floor_lvl[2] / floor_lvl[1];
+	const double threshold = 1.10;
+	CHECK(premium_01 == doctest::Approx(1.15).epsilon(1e-12));
+	CHECK(premium_12 == doctest::Approx(1.1304347826086956).epsilon(1e-12));
+	CHECK(premium_01 > threshold);
+	CHECK(premium_12 > threshold);
+	CHECK(premium_12 - threshold == doctest::Approx(0.0304347826)
+		.epsilon(1e-9));
+	// Piso ESCALAR antigo: os tres niveis no mesmo piso -> premio 1,00.
+	const double scalar_floor = 1.0;
+	const double old_premium_01 = scalar_floor / scalar_floor;
+	const double old_premium_12 = scalar_floor / scalar_floor;
+	CHECK(old_premium_01 == doctest::Approx(1.0));
+	CHECK(old_premium_12 == doctest::Approx(1.0));
+	CHECK_FALSE(old_premium_01 > threshold);
+	CHECK_FALSE(old_premium_12 > threshold);
+	// Comparacao ESTRITA: o valor exato do limiar NAO abre.
+	const double equal = threshold;
+	CHECK_FALSE(equal > threshold);
+	// Taxas declaradas: s* = sep/(match+sep) = 4,26% dentro das quatro faixas
+	// ILOSTAT [p25, p75] medidas no dado versionado (R5.md §R5d).
+	const double star = ogs::employment::kSeparationRateMonth
+		/ (ogs::employment::kMatchRateMonth
+			+ ogs::employment::kSeparationRateMonth);
+	CHECK(star == doctest::Approx(0.0425531914893617).epsilon(1e-12));
+	const double bands[4][2] = {
+		{0.03845, 0.06476},  // HIC
+		{0.04174, 0.10123},  // UMC
+		{0.028505, 0.101955},  // LMC
+		{0.0312825, 0.0752375},  // LIC
+	};
+	for (const auto& band : bands) {
+		CHECK(star >= band[0]);
+		CHECK(star <= band[1]);
+	}
+}
+
+TEST_CASE("R5d: fluxo mensal das faixas preserva emprego e EMAs das celulas") {
+	ogs::test::PocketWorld world;
+	world.ws.people_rework.cohorts = true;
+	world.ws.age_structures8["AAA"] = make_structure8();
+	ogs::City& city = world.ws.cities[0];
+	prepare_legacy_demography(city, world.core);
+	world.core.seed_cohorts_from_legacy(city);
+	world.core.apply_demography(city);
+	REQUIRE(city.pop.cohorts_ready);
+	const double before = sum_employed(city.pop.cohorts);
+	// Emprega as duas celulas mais populosas (o fluxo mensal reconstroi as
+	// pessoas; o emprego tem de sobreviver).
+	int first = 0;
+	int second = 1;
+	if (city.pop.cohorts[1].people > city.pop.cohorts[0].people) {
+		first = 1;
+		second = 0;
+	}
+	for (int index = 2; index < ogs::kCohortCells; ++index) {
+		if (city.pop.cohorts[index].people
+				> city.pop.cohorts[first].people) {
+			second = first;
+			first = index;
+		} else if (city.pop.cohorts[index].people
+				> city.pop.cohorts[second].people) {
+			second = index;
+		}
+	}
+	city.pop.cohorts[first].employed = 100.0;
+	city.pop.cohorts[first].hires_ema = 3.5f;
+	city.pop.cohorts[second].employed = 40.0;
+	city.pop.cohorts[second].layoffs_ema = 1.5f;
+	const double seeded_employed = before + 140.0;
+	CHECK(sum_employed(city.pop.cohorts) == doctest::Approx(seeded_employed));
+	world.core.apply_cohorts_month(city);
+	const double after = sum_employed(city.pop.cohorts);
+	CHECK(after > 0.0);
+	CHECK(after <= seeded_employed * 1.05 + 1e-6);
+	for (const ogs::CohortCell& cell : city.pop.cohorts) {
+		CHECK(cell.employed >= 0.0);
+		CHECK(cell.employed <= cell.people + 1e-9);
+	}
+	CHECK(city.pop.cohorts[first].hires_ema == doctest::Approx(3.5f));
+	CHECK(city.pop.cohorts[second].layoffs_ema == doctest::Approx(1.5f));
+}

@@ -123,6 +123,19 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	// caminho quente do `pop`, que é detalhe sob demanda).
 	dict[k.unemployment_rate] = city.pop.labor_force > 1e-9
 		? city.pop.unemployed / city.pop.labor_force : 0.0;
+	// R5d: memória (EMA), postos sazonais fechados e prêmio consecutivo. Só
+	// com `people.employment` ON; OFF mantém o status do R5c.
+	if (ws_.people_rework.employment) {
+		dict[k.unemployment_history] = city.pop.unemployment_history;
+		dict[k.seasonal_layoffs] = city.pop.seasonal_layoffs;
+		dict[k.study_enrollment] = city.pop.study_enrollment;
+		Array premium;
+		for (int dst = 1; dst < kEducationLevels; ++dst) {
+			premium.append(city.pop.wage_by_level[dst]
+				/ std::max(city.pop.wage_by_level[dst - 1], 1e-9));
+		}
+		dict[k.study_premium] = premium;
+	}
 	const auto age_structure = ws_.age_structures.find(city.nation);
 	const double nation_cdr = age_structure != ws_.age_structures.end()
 		? age_structure->second.deaths_per_1000 : 0.0;

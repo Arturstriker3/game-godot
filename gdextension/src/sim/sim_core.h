@@ -808,6 +808,10 @@ public:
 
 	// F7: fecha o dia do mercado de trabalho de uma cidade.
 	double labor_day(City& city);
+	// R5d: captura as demissões de uma planta que hiberna/fecha. Lê
+	// `building.workers` do dia (phase_crisis roda depois de labor) e acumula
+	// `pending_layoffs` por nível, consumido no próximo `labor_day`.
+	void record_plant_layoffs(City& city, const Building& building);
 	// F7 — custo diário da cesta completa de um nível de necessidade aos preços
 	// que a cidade pratica, por substituto não-durável mais barato.
 	double level_basket_cost(const City& city, int level_index) const;

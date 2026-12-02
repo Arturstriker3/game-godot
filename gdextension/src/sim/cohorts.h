@@ -357,6 +357,12 @@ inline void sync_people(std::vector<CohortCell>& cells,
 		top.people = std::max(0.0, top.people + residual);
 		top.female = top.people * female_ratio;
 	}
+	// R5d: a mobilidade/migracao pode esvaziar uma celula; o emprego
+	// persistente nunca pode passar das pessoas (o pool continua conservado).
+	for (CohortCell& cell : cells) {
+		cell.employed = std::min(cell.employed, cell.people);
+		cell.unemployed = std::min(cell.unemployed, cell.people);
+	}
 	// A coluna efetiva é a verdade publicada (diferença de arredondamento).
 	project_strata_into(cells, stratum_people);
 }

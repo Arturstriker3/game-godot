@@ -952,6 +952,14 @@ void SimCore::prologue() {
 						it->output_product)) {
 				++ws_.bankrupt_planned_primary;
 			}
+			// R5d: o fechamento (leilão sem comprador/falência) demite os
+			// trabalhadores do dia ANTES de remover o prédio. A ordem é a mesma
+			// do handler de hibernação: `workers` é o do último `labor_day`.
+			if (it->city_index >= 0
+					&& it->city_index < static_cast<int>(ws_.cities.size())) {
+				record_plant_layoffs(ws_.cities[static_cast<std::size_t>(
+					it->city_index)], *it);
+			}
 			it = ws_.buildings.erase(it);
 			continue;
 		}

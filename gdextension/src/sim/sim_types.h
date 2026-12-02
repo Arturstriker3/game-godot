@@ -745,6 +745,16 @@ struct WorldState;
 		// população; `age_band[5]`/`stratum_people[5]` são projeções P4.
 		std::vector<CohortCell> cohorts;
 		bool cohorts_ready = false;
+		// R5d: demissoes EXTRA pendentes por nivel (hibernacao/fechamento de
+		// planta), consumidas no proximo `labor_day`; vai ao save no bloco
+		// `cohorts` (so' com a flag de emprego). `seasonal_layoffs` e
+		// `unemployment_history` sao DERIVADOS do dia (nao vao ao save).
+		double pending_layoffs[kEducationLevels] = {};
+		double seasonal_layoffs = 0.0;
+		double unemployment_history = 0.0;
+		// R5d: matrícula do dia (fluxo derivado; não vai ao save). O estoque
+		// `studying` sozinho não prova que a escola abriu no dia.
+		double study_enrollment = 0.0;
 		double children = 0.0;
 		double health_need_factor = 1.0;
 		double education_need_factor = 1.0;

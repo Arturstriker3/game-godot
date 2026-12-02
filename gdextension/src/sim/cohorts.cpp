@@ -45,6 +45,14 @@ template <typename Pool>
 void fill_cells_from_bands(Pool& pool, const AgeStructure8& structure,
 		const double band[kCohortBands], const double women[kCohortBands]) {
 	std::vector<CohortCell>& cells = pool.cohorts;
+	// R5d: o fluxo mensal reconstroi as PESSOAS por faixa/estrato; o EMPREGO
+	// persistente e a historia (EMAs) da celula NAO podem ser zerados pelo
+	// envelhecimento. Guarda o estado anterior e reescala pela variacao de
+	// pessoas da mesma celula (a distribuicao entre estratos e' preservada).
+	std::vector<CohortCell> previous;
+	if (cells.size() == static_cast<std::size_t>(kCohortCells)) {
+		previous = cells;
+	}
 	if (cells.size() != static_cast<std::size_t>(kCohortCells)) {
 		cells.assign(kCohortCells, CohortCell{});
 	} else {
@@ -82,6 +90,20 @@ void fill_cells_from_bands(Pool& pool, const AgeStructure8& structure,
 			CohortCell& cell = cells[static_cast<std::size_t>(
 				cohorts::index(b, s))];
 			cell.female = cell.people * ratio;
+			if (previous.size() == static_cast<std::size_t>(kCohortCells)) {
+				const CohortCell& old = previous[static_cast<std::size_t>(
+					cohorts::index(b, s))];
+				const double scale = old.people > cohorts::kEps
+					? cell.people / old.people : 0.0;
+				cell.employed = std::min(cell.people,
+					std::max(0.0, old.employed * scale));
+				cell.unemployed = std::min(cell.people,
+					std::max(0.0, old.unemployed * scale));
+				cell.hires_ema = old.hires_ema;
+				cell.layoffs_ema = old.layoffs_ema;
+				cell.u_rate_ema = old.u_rate_ema;
+				cell.edu_years = old.edu_years;
+			}
 		}
 	}
 	cohorts::sync_savings(cells, pool.stratum_savings);

@@ -4,6 +4,8 @@
 #include "sim_core.h"
 
 #include "bank.h"
+#include "cohorts.h"
+#include "employment.h"
 #include "monetary.h"
 #include "profiling.h"
 #include "sim_constants.h"
@@ -338,6 +340,11 @@ void SimCore::update_sector_employment(City& city) {
 }
 double SimCore::labor_day(City& city) {
 	Pop& pop = city.pop;
+	// R5d: métricas DERIVADAS do dia (não vão ao save). OFF fica em 0 para o
+	// status não publicar valor velho de outro braço A/B.
+	pop.unemployment_history = 0.0;
+	pop.seasonal_layoffs = 0.0;
+	pop.study_enrollment = 0.0;
 	// 1. QUALIFICAÇÃO — conclusão. A coorte em formação conclui a uma taxa
 	// constante (coorte exponencial com duração média de 3/4 anos): quem
 	// conclui muda de nível de escolaridade e passa a disputar as vagas do
@@ -360,11 +367,19 @@ double SimCore::labor_day(City& city) {
 	// EMERGE do aperto de cada mercado) atrai jovens do nível de origem. Sem
 	// vagas no destino (desemprego alto), a escola não cresce: não se forma
 	// gente para ficar desempregada. Não há custo de escola nesta fase.
+	//
+	// R5d (A8/N3): com `employment` ON o limiar é o DECLARADO no rework.json
+	// (`study_premium_threshold = 1,10`, comparação ESTRITA `>`), não o
+	// `kLaborStudyPremiumThreshold = 1,15` da base. O fix do piso por nível
+	// (update_wages) é o que faz o prêmio consecutivo existir em país pobre.
+	const double premium_threshold = ws_.people_rework.employment
+		? ws_.people_rework.study_premium_threshold
+		: kLaborStudyPremiumThreshold;
 	for (int dst = 1; dst < kEducationLevels; ++dst) {
 		const int src = dst - 1;
 		const double premium = pop.wage_by_level[dst]
 			/ std::max(pop.wage_by_level[src], 1e-9);
-		if (premium <= kLaborStudyPremiumThreshold) {
+		if (premium <= premium_threshold) {
 			continue;
 		}
 		const double target_supply = pop.labor_force_by_level[dst];
@@ -373,7 +388,7 @@ double SimCore::labor_day(City& city) {
 		const double scarcity = std::clamp(
 			1.0 - target_unemployment / 0.08, 0.0, 1.0);
 		const double annual = std::clamp(
-			(premium - kLaborStudyPremiumThreshold) * kLaborStudyElasticity,
+			(premium - premium_threshold) * kLaborStudyElasticity,
 			0.0, kLaborStudyMaxAnnual) * scarcity;
 		double& cohort = pop.studying[dst - 1];
 		double flow = pop.education[src] * kLaborStudyYouthShare * annual / 365.0;
@@ -385,6 +400,7 @@ double SimCore::labor_day(City& city) {
 				* kLaborStudyMaxDailyShare);
 		if (flow > 0.0) {
 			cohort += flow;
+			pop.study_enrollment += flow;
 		}
 	}
 	// 3. FORÇA DE TRABALHO por nível (estudantes ficam fora; educação de
@@ -437,34 +453,112 @@ double SimCore::labor_day(City& city) {
 	// 5. ALOCAÇÃO: cada trabalhador procura a vaga do SEU nível e, se não
 	// houver, aceita uma vaga ABAIXO (sobrequalificado); nunca o contrário.
 	// `remaining` guarda as vagas não preenchidas por nível (escassez).
+	//
+	// R5d: com `people.employment` ON e as células prontas, a alocação deixa de
+	// ser um recálculo diário do zero: o emprego por célula evolui pelo pêndulo
+	// (contratação - demissão, com memória). A cascata abaixo passa a alocar o
+	// EMPREGO persistente nos slots (para folha/escassez), não a força cheia.
 	double remaining[kEducationLevels];
 	double assigned[kEducationLevels][kEducationLevels] = {};
-	for (int level = 0; level < kEducationLevels; ++level) {
-		remaining[level] = vacancy[level];
-		pop.vacancies_by_level[level] = vacancy[level];
-		pop.unfilled_by_level[level] = 0.0;
-	}
-	for (int edu = kEducationLevels - 1; edu >= 0; --edu) {
-		double supply = pop.labor_force_by_level[edu];
-		for (int slot = edu; slot >= 0 && supply > 1e-12; --slot) {
-			const double take = std::min(supply, remaining[slot]);
-			if (take <= 0.0) {
-				continue;
+	const bool employment_on = ws_.people_rework.employment
+		&& pop.cohorts_ready
+		&& pop.cohorts.size() == static_cast<std::size_t>(kCohortCells);
+	const auto cascade_assign = [&](const double supply_by_level[kEducationLevels]) {
+		for (int level = 0; level < kEducationLevels; ++level) {
+			remaining[level] = vacancy[level];
+			pop.vacancies_by_level[level] = vacancy[level];
+			pop.unfilled_by_level[level] = 0.0;
+		}
+		for (int edu = kEducationLevels - 1; edu >= 0; --edu) {
+			double supply = supply_by_level[edu];
+			for (int slot = edu; slot >= 0 && supply > 1e-12; --slot) {
+				const double take = std::min(supply, remaining[slot]);
+				if (take <= 0.0) {
+					continue;
+				}
+				assigned[edu][slot] += take;
+				remaining[slot] -= take;
+				supply -= take;
 			}
-			assigned[edu][slot] += take;
-			remaining[slot] -= take;
-			supply -= take;
 		}
-		pop.employed_by_level[edu] = 0.0;
-		for (int slot = 0; slot < kEducationLevels; ++slot) {
-			pop.employed_by_level[edu] += assigned[edu][slot];
+		for (int level = 0; level < kEducationLevels; ++level) {
+			pop.unfilled_by_level[level] = std::max(0.0, remaining[level]);
 		}
-		pop.unemployed_by_level[edu] =
-			std::max(0.0, pop.labor_force_by_level[edu]
-				- pop.employed_by_level[edu]);
+	};
+	bool seeded_today = false;
+	if (employment_on) {
+		// Primeiro dia com a flag: semeia o emprego das células a partir da
+		// alocação legada do dia (o mundo que vinha sem memória de emprego).
+		bool needs_seed = true;
+		for (const CohortCell& cell : pop.cohorts) {
+			if (cell.employed > employment::kEmploymentEps
+					|| cell.unemployed > employment::kEmploymentEps) {
+				needs_seed = false;
+				break;
+			}
+		}
+		if (needs_seed && pop.labor_force > employment::kEmploymentEps) {
+			cascade_assign(pop.labor_force_by_level);
+			double legacy_employed[kEducationLevels] = {};
+			for (int level = 0; level < kEducationLevels; ++level) {
+				for (int slot = 0; slot < kEducationLevels; ++slot) {
+					legacy_employed[level] += assigned[level][slot];
+				}
+			}
+			const employment::StepResult seeded = employment::seed(
+				pop.cohorts, pop.stratum_education_mix, pop.participation,
+				pop.labor_force_by_level, legacy_employed);
+			for (int level = 0; level < kEducationLevels; ++level) {
+				pop.employed_by_level[level] = seeded.employed_by_level[level];
+				pop.unemployed_by_level[level] =
+					seeded.unemployed_by_level[level];
+			}
+			seeded_today = true;
+		} else {
+			const employment::Rates rates = employment::rates_from_month(
+				ws_.people_rework.employment_rates_valid
+					? ws_.people_rework.match_rate_month
+					: employment::kMatchRateMonth,
+				ws_.people_rework.employment_rates_valid
+					? ws_.people_rework.separation_rate_month
+					: employment::kSeparationRateMonth);
+			const employment::StepResult step = employment::step(
+				pop.cohorts, pop.stratum_education_mix, pop.participation,
+				pop.labor_force_by_level, vacancy, rates,
+				pop.pending_layoffs);
+			for (int level = 0; level < kEducationLevels; ++level) {
+				pop.employed_by_level[level] = step.employed_by_level[level];
+				pop.unemployed_by_level[level] =
+					step.unemployed_by_level[level];
+			}
+			// A história agregada (EMA ponderada pela força da célula).
+			double weighted = 0.0;
+			double force_total = 0.0;
+			for (const CohortCell& cell : pop.cohorts) {
+				const double cell_force = cell.employed + cell.unemployed;
+				weighted += double(cell.u_rate_ema) * cell_force;
+				force_total += cell_force;
+			}
+			pop.unemployment_history = force_total > 1e-9
+				? weighted / force_total : 0.0;
+			cascade_assign(pop.employed_by_level);
+		}
+	} else {
+		cascade_assign(pop.labor_force_by_level);
+		for (int edu = 0; edu < kEducationLevels; ++edu) {
+			pop.employed_by_level[edu] = 0.0;
+			for (int slot = 0; slot < kEducationLevels; ++slot) {
+				pop.employed_by_level[edu] += assigned[edu][slot];
+			}
+			pop.unemployed_by_level[edu] =
+				std::max(0.0, pop.labor_force_by_level[edu]
+					- pop.employed_by_level[edu]);
+		}
 	}
-	for (int level = 0; level < kEducationLevels; ++level) {
-		pop.unfilled_by_level[level] = std::max(0.0, remaining[level]);
+	if (employment_on && seeded_today) {
+		// Sem pêndulo no dia da semeadura: o emprego do dia É a alocação
+		// legada (senão o primeiro dia com a flag já divergiria por completo).
+		cascade_assign(pop.employed_by_level);
 	}
 	double fill[kEducationLevels];
 	for (int level = 0; level < kEducationLevels; ++level) {
@@ -498,6 +592,17 @@ double SimCore::labor_day(City& city) {
 			// a CAPACIDADE publicada; `workers` é o emprego do dia.
 			const double seasonal = crop_working_at(city_index,
 				building.output_product) ? 1.0 : 0.0;
+			// R5d: postos SAZONAIS fechados no dia (estoque declarado do
+			// calendário, não fluxo): a fazenda fora da janela NÃO emprega e o
+			// desemprego agregado passa a enxergar a entressafra.
+			if (employment_on && seasonal <= 0.0 && !building.mothballed) {
+				double would_be = 0.0;
+				for (int level = 0; level < kEducationLevels; ++level) {
+					would_be += building.jobs * building.education_mix[level]
+						* std::clamp(pop.participation[level], 0.0, 1.0);
+				}
+				pop.seasonal_layoffs += would_be;
+			}
 			building.workers = building.jobs * workers_fraction * seasonal;
 			if (building.mothballed) {
 				building.workers = 0.0;
@@ -669,6 +774,36 @@ double SimCore::labor_day(City& city) {
 	city.service_pay(paid_service_bill, City::kR1Wages);
 	return pop.wage_income;
 }
+
+void SimCore::record_plant_layoffs(City& city, const Building& building) {
+	if (!ws_.people_rework.employment) {
+		return;
+	}
+	Pop& pop = city.pop;
+	if (!pop.cohorts_ready
+			|| pop.cohorts.size() != static_cast<std::size_t>(kCohortCells)) {
+		return;
+	}
+	const double workers = std::max(0.0, building.workers);
+	if (workers <= 1e-12) {
+		// A ordem importa: `phase_crisis` roda DEPOIS de `phase_labor`, então
+		// `building.workers` é o emprego do dia. Se algum dia a ordem mudar, o
+		// teste de unidade (`workers > 0` na captura) reprova em vez de demitir
+		// zero em silêncio.
+		return;
+	}
+	double mix_total = 0.0;
+	for (int level = 0; level < kEducationLevels; ++level) {
+		mix_total += std::max(0.0, building.education_mix[level]);
+	}
+	if (mix_total <= 1e-12) {
+		return;
+	}
+	for (int level = 0; level < kEducationLevels; ++level) {
+		pop.pending_layoffs[level] += workers
+			* std::max(0.0, building.education_mix[level]) / mix_total;
+	}
+}
 void SimCore::refresh_income_classes(City& city) const {
 	Pop& pop = city.pop;
 	const double population = std::max(0.0, city.simulation_population);
@@ -775,6 +910,21 @@ void SimCore::update_wages(City& city, double building_margin) {
 	}
 	const double productivity = effective_productivity(city);
 	const double value_added = std::max(0.0, city.gdp) * productivity;
+	// R5d / R5-D11: o piso de subsistência deixa de achatar os três níveis.
+	// `floor_lvl = floor_base x ratio[level] / ratio[0]` usa a MESMA razão que
+	// o modelo já calcula no dia; `floor_lvl <= 100` é garantido na expressão
+	// (o clamp nunca recebe lo > hi). OFF mantém o piso escalar bit a bit.
+	const bool employment_floor = ws_.people_rework.employment;
+	const auto floor_for_level = [&](int level, const double* ratio) {
+		if (!employment_floor) {
+			return floor;
+		}
+		const double base_ratio = ratio != nullptr
+			? std::max(ratio[0], 1e-9) : kLaborWageRatio[0];
+		const double level_ratio = ratio != nullptr
+			? ratio[level] : kLaborWageRatio[level];
+		return floor * level_ratio / base_ratio;
+	};
 	// TFP nacional (`derived:gdp_ppp`): o valor adicionado POR TRABALHADOR
 	// usado na âncora é o do país relativo à média mundial. O pagamento
 	// continua limitado ao caixa da firma (pay_scale), então a TFP muda a
@@ -784,7 +934,7 @@ void SimCore::update_wages(City& city, double building_margin) {
 		// salários ficam onde estavam (o piso continua valendo).
 		for (int level = 0; level < kEducationLevels; ++level) {
 			pop.wage_by_level[level] = std::max(
-				floor, pop.wage_by_level[level]);
+				floor_for_level(level, nullptr), pop.wage_by_level[level]);
 		}
 		return;
 	}
@@ -826,7 +976,8 @@ void SimCore::update_wages(City& city, double building_margin) {
 	for (int level = 0; level < kEducationLevels; ++level) {
 		// Σ(vagas × salário) = parcela × VA: o salário do nível é o salário
 		// médio e a razão normalizada redistribui a folha entre os níveis.
-		const double target = std::max(floor,
+		const double floor_lvl = floor_for_level(level, ratio);
+		const double target = std::max(floor_lvl,
 			average_target * filled_total * ratio[level] / ratio_weighted);
 		const double current = pop.wage_by_level[level];
 		double next = target;
@@ -834,7 +985,8 @@ void SimCore::update_wages(City& city, double building_margin) {
 			const double step = std::max(current, target) * ws_.wage_rigidity;
 			next = current + std::clamp(target - current, -step, step);
 		}
-		pop.wage_by_level[level] = std::clamp(next, floor, 100.0);
+		pop.wage_by_level[level] = std::clamp(next, floor_lvl,
+			std::max(floor_lvl, 100.0));
 	}
 	pop.wage_anchored = true;
 }
@@ -884,6 +1036,8 @@ void SimCore::apply_labor_profile(City& city) {
 	const double floor = minimum != ws_.minimum_wages.end()
 		? std::max(0.0, minimum->second) : 0.0;
 	pop.labor_force = 0.0;
+	const bool employment_floor = ws_.people_rework.employment
+		&& pop.cohorts_ready;
 	for (int level = 0; level < kEducationLevels; ++level) {
 		const double studying = level < kEducationLevels - 1
 			? pop.studying[level] : 0.0;
@@ -894,7 +1048,11 @@ void SimCore::apply_labor_profile(City& city) {
 		pop.vacancies_by_level[level] = 0.0;
 		pop.unfilled_by_level[level] = 0.0;
 		pop.wage_income_by_level[level] = 0.0;
-		pop.wage_by_level[level] = std::max(floor,
+		// R5d: o piso por nível vale desde a semeadura (o gate "a escola abre"
+		// do dia 0 depende do prêmio consecutivo existir no primeiro salário).
+		const double floor_level = employment_floor
+			? floor * kLaborWageRatio[level] / kLaborWageRatio[0] : floor;
+		pop.wage_by_level[level] = std::max(floor_level,
 			kLaborWageInitial * kLaborWageRatio[level] * factor);
 		pop.labor_force += pop.labor_force_by_level[level];
 	}

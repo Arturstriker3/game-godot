@@ -58,6 +58,8 @@ var _people_cohorts := false
 ## R5b: braço do consumo Maslow (exige coortes) e as duas curvas declaradas.
 var _people_maslow := false
 var _people_tfr := false
+## R5d: braco do emprego persistente (exige coortes; save com pending_layoffs).
+var _people_employment := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
@@ -92,6 +94,10 @@ func _init() -> void:
 			_people_tfr = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-tfr"):
 			_people_tfr = true
+		elif arg.begins_with("--people-employment="):
+			_people_employment = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-employment"):
+			_people_employment = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -104,6 +110,9 @@ func _init() -> void:
 		_people_maslow = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_TFR") != "":
 		_people_tfr = OS.get_environment("OGS_C1_PEOPLE_TFR") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "":
+		_people_employment = \
+			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
 	# N10: maslow exige coortes; sem curvas explícitas valem as DECLARADAS.
 	if _people_maslow:
 		_people_cohorts = true
@@ -115,6 +124,9 @@ func _init() -> void:
 				MASLOW_INCOME_EXPONENT_DECLARED)
 	# R5c (N10): `tfr` tambem exige coortes.
 	if _people_tfr:
+		_people_cohorts = true
+	# R5d (N10): emprego persistente tambem exige coortes.
+	if _people_employment:
 		_people_cohorts = true
 	_run()
 	if _failures.is_empty():
@@ -215,6 +227,8 @@ func _load_chains(sim) -> void:
 				_maslow_income_exponent[2]]
 		if _people_tfr:
 			people["tfr"] = true
+		if _people_employment:
+			people["employment"] = true
 		sim.set_rework_params({"people": people})
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.

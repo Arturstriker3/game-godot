@@ -211,6 +211,11 @@ var _people_maslow_set := false
 # bit a bit. TFR = WPP puro (modificadores OFF).
 var _people_tfr_on := false
 var _people_tfr_set := false
+# R5d: braco A/B do emprego persistente (`--people-employment=0/1` /
+# OGS_C1_PEOPLE_EMPLOYMENT). Exige coortes (N10); OFF mantem o mercado de
+# trabalho do R5c bit a bit.
+var _people_employment_on := false
+var _people_employment_set := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS do laboratório — mesmos valores de
@@ -464,6 +469,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PEOPLE_TFR") != "":
 		_people_tfr_on = OS.get_environment("OGS_C1_PEOPLE_TFR") != "0"
 		_people_tfr_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "":
+		_people_employment_on = \
+			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
+		_people_employment_set = true
 	if OS.get_environment("OGS_C1_MASLOW_ELASTICITY") != "":
 		_maslow_elasticity = _parse_triplet(
 			OS.get_environment("OGS_C1_MASLOW_ELASTICITY"))
@@ -597,6 +606,12 @@ func _init() -> void:
 		elif arg.begins_with("--people-tfr"):
 			_people_tfr_on = true
 			_people_tfr_set = true
+		elif arg.begins_with("--people-employment="):
+			_people_employment_on = arg.split("=", true, 1)[1] != "0"
+			_people_employment_set = true
+		elif arg.begins_with("--people-employment"):
+			_people_employment_on = true
+			_people_employment_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -751,6 +766,10 @@ func _init() -> void:
 				MASLOW_INCOME_EXPONENT_DECLARED)
 	# R5c (N10): `tfr` também exige coortes (mulheres férteis são as células).
 	if _people_tfr_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+	# R5d (N10): `employment` tambem exige coortes (o emprego e' por celula).
+	if _people_employment_on:
 		_people_cohorts_on = true
 		_people_cohorts_set = true
 	_run()
@@ -1232,6 +1251,7 @@ func _make_world() -> Object:
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
+					or _people_employment_set \
 					or _maslow_elasticity.size() == 3 \
 					or _maslow_income_exponent.size() == 3:
 				var people_block: Dictionary = rework_params.get(
@@ -1242,6 +1262,8 @@ func _make_world() -> Object:
 					people_block["maslow"] = _people_maslow_on
 				if _people_tfr_set:
 					people_block["tfr"] = _people_tfr_on
+				if _people_employment_set:
+					people_block["employment"] = _people_employment_on
 				if _maslow_elasticity.size() == 3:
 					people_block["maslow_elasticity"] = [
 						_maslow_elasticity[0], _maslow_elasticity[1],
@@ -2010,6 +2032,11 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"tfr_k": float(nation.get("tfr_k", 0.0)),
 			"tfr_k_source": String(nation.get("tfr_k_source", "")),
 			"tfr_seed_error": float(nation.get("tfr_seed_error", 0.0)),
+			"unemployment_history": float(
+				nation.get("unemployment_history", 0.0)),
+			"seasonal_layoffs": float(nation.get("seasonal_layoffs", 0.0)),
+			"study_enrollment": float(nation.get("study_enrollment", 0.0)),
+			"study_premium": Array(nation.get("study_premium", [])),
 		})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["tag"]) < String(b["tag"]))
@@ -2034,6 +2061,21 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 			"population": float(card.get("population", 0.0)),
 			"simulation_population": float(card.get("simulation_population", 0.0)),
 			"unemployment_rate": float(card.get("unemployment_rate", 0.0)),
+			"unemployment_history": float(
+				card.get("unemployment_history", 0.0)),
+			"seasonal_layoffs": float(card.get("seasonal_layoffs", 0.0)),
+			"study_enrollment": float(card.get("study_enrollment", 0.0)),
+			"study_premium": Array(card.get("study_premium", [])),
+			"labor_force": float(pop.get("labor_force", 0.0)),
+			"employed": float(pop.get("employed", 0.0)),
+			"unemployed": float(pop.get("unemployed", 0.0)),
+			"education": Array(pop.get("education", [])),
+			"studying": Array(pop.get("studying", [])),
+			"labor_force_by_level": Array(
+				pop.get("labor_force_by_level", [])),
+			"employed_by_level": Array(pop.get("employed_by_level", [])),
+			"unemployed_by_level": Array(
+				pop.get("unemployed_by_level", [])),
 			"life_expectancy": float(card.get("life_expectancy", 0.0)),
 			"life_expectancy_no_data": bool(
 				card.get("life_expectancy_no_data", false)),
@@ -2045,6 +2087,14 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 			"maslow_level": Array(pop.get("maslow_level", [])),
 			"region": {
 				"region_population": float(region.get("region_population", 0.0)),
+				"unemployment_rate": float(
+					region.get("unemployment_rate", 0.0)),
+				"unemployment_history": float(
+					region.get("unemployment_history", 0.0)),
+				"unemployment_scope": String(
+					region.get("unemployment_scope", "")),
+				"seasonal_layoffs": float(
+					region.get("seasonal_layoffs", 0.0)),
 				"age_bands": Array(region.get("age_bands", [])),
 				"cohorts_ready": bool(region.get("cohorts_ready", false)),
 				"cohorts": Array(region.get("cohorts", [])),
@@ -2087,7 +2137,8 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 				"life_expectancy_no_data", "mortality_source",
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
 				"age_bands", "tfr", "tfr_k", "tfr_k_source",
-				"tfr_seed_error"],
+				"tfr_seed_error", "unemployment_history", "seasonal_layoffs",
+				"study_premium", "study_enrollment"],
 			"tfr_source": "wpp2026_pure" if bool(
 				people_flags.get("tfr", false)) else "off",
 			"people_tfr": status_final.get("people_tfr", {}),

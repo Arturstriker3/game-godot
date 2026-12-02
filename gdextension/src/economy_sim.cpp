@@ -2150,6 +2150,10 @@ EconomySim::StatusKeys::StatusKeys() :
 		c_expand("c_expand"),
 		wealth_gini("wealth_gini"),
 		unemployment_rate("unemployment_rate"),
+		unemployment_history("unemployment_history"),
+		seasonal_layoffs("seasonal_layoffs"),
+		study_premium("study_premium"),
+		study_enrollment("study_enrollment"),
 		life_expectancy("life_expectancy"),
 		maslow_spend("maslow_spend"),
 		maslow_level("maslow_level"),
@@ -4424,6 +4428,24 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 	out["urban_population"] = region.urban_population;
 	out["region_population"] = region.region_pop;
 	out["urban_share"] = region.urban_share;
+	// R5d: taxa do POLO URBANO com escopo EXPLÍCITO. O interior não tem estado
+	// de indústria/serviços (só o emprego primário é modelado); publicar uma
+	// taxa "do interior" seria inventar o denominador. `unemployment_scope`
+	// declara a cobertura em vez de esconder a lacuna.
+	if (ws_.people_rework.employment) {
+		const Pop& pop = city->pop;
+		out["unemployment_rate"] = pop.labor_force > 1e-9
+			? pop.unemployed / pop.labor_force : 0.0;
+		out["unemployment_history"] = pop.unemployment_history;
+		out["seasonal_layoffs"] = pop.seasonal_layoffs;
+		out["unemployment_scope"] = String("urban_polo");
+		Array premium;
+		for (int dst = 1; dst < kEducationLevels; ++dst) {
+			premium.append(pop.wage_by_level[dst]
+				/ std::max(pop.wage_by_level[dst - 1], 1e-9));
+		}
+		out["study_premium"] = premium;
+	}
 	out["employment"] = region.employment;
 	out["employment_mix"] = Array{region.employment_mix[0],
 		region.employment_mix[1], region.employment_mix[2]};

@@ -236,6 +236,14 @@ void EconomySim::build_nations(StatusCache& cache,
 		// acima mantém a cadência semanal; a taxa agregada é leitura barata).
 		double labor_force_daily = 0.0;
 		double unemployed_daily = 0.0;
+		// R5d: história do desemprego (EMA ponderada pela força), postos
+		// sazonais fechados no dia e salário médio por nível para o prêmio
+		// consecutivo (diagnóstico).
+		double unemployment_ema_weighted = 0.0;
+		double seasonal_layoffs = 0.0;
+		double study_enrollment = 0.0;
+		double wage_level_weighted[kEducationLevels] = {};
+		double wage_level_force[kEducationLevels] = {};
 		double life_weighted = 0.0;
 		double life_population = 0.0;
 		// R5c (fix do QA): pools cujo e0 foi SUPRIMIDO pela guarda 65+ e pools
@@ -287,6 +295,16 @@ void EconomySim::build_nations(StatusCache& cache,
 		// pool, nunca uma soma de mortes de coberturas diferentes.
 		totals.labor_force_daily += city.pop.labor_force;
 		totals.unemployed_daily += city.pop.unemployed;
+		totals.unemployment_ema_weighted += city.pop.unemployment_history
+			* city.pop.labor_force;
+		totals.seasonal_layoffs += city.pop.seasonal_layoffs;
+		totals.study_enrollment += city.pop.study_enrollment;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			const double force = city.pop.labor_force_by_level[level];
+			totals.wage_level_weighted[level] +=
+				city.pop.wage_by_level[level] * force;
+			totals.wage_level_force[level] += force;
+		}
 		for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
 			totals.maslow_spend[k2] += std::max(0.0, city.pop.maslow_spend[k2])
 				+ std::max(0.0, city.region.maslow_spend[k2]);
@@ -419,6 +437,26 @@ void EconomySim::build_nations(StatusCache& cache,
 		// último fechamento (ou a CDR base antes do primeiro mês).
 		nation[k.unemployment_rate] = totals.labor_force_daily > 1e-9
 			? totals.unemployed_daily / totals.labor_force_daily : 0.0;
+		// R5d: só com a flag de emprego; OFF mantém o status do R5c.
+		if (ws_.people_rework.employment) {
+			nation[k.unemployment_history] = totals.labor_force_daily > 1e-9
+				? totals.unemployment_ema_weighted
+					/ totals.labor_force_daily : 0.0;
+			nation[k.seasonal_layoffs] = totals.seasonal_layoffs;
+			nation[k.study_enrollment] = totals.study_enrollment;
+			double wage_level[kEducationLevels] = {};
+			for (int level = 0; level < kEducationLevels; ++level) {
+				wage_level[level] = totals.wage_level_force[level] > 1e-9
+					? totals.wage_level_weighted[level]
+						/ totals.wage_level_force[level] : 0.0;
+			}
+			Array premium;
+			for (int dst = 1; dst < kEducationLevels; ++dst) {
+				premium.append(wage_level[dst]
+					/ std::max(wage_level[dst - 1], 1e-9));
+			}
+			nation[k.study_premium] = premium;
+		}
 		nation[k.life_expectancy] = totals.life_population > 1e-9
 			? totals.life_weighted / totals.life_population : 0.0;
 		// R5c: diagnostico por nacao da demografia TFR (so' com a flag ON; OFF
