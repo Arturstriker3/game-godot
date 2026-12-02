@@ -1428,9 +1428,9 @@ func _make_world() -> Object:
 			var expected_edu := (education.get("nations", {}) as Dictionary).size()
 			print("[c1] R5e D1 escolaridade: %d/%d nacoes (status=%s, ano=%s, no_data=%s)"
 				% [int(edu_info.get("nations", 0)), expected_edu,
-				String(edu_info.get("status", "missing")),
-				String(edu_info.get("seed_year", 0)),
-				String(edu_info.get("missing", 0))])
+				str(edu_info.get("status", "missing")),
+				str(edu_info.get("seed_year", 0)),
+				str(edu_info.get("missing", 0))])
 			if _people_education_on and int(edu_info.get("nations", 0)) == 0:
 				push_error("R5e: D1 ausente com education ON")
 	sim.set_informality(_load(INFORMALITY_PATH))
