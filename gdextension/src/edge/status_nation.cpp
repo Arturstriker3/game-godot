@@ -242,6 +242,11 @@ void EconomySim::build_nations(StatusCache& cache,
 		double unemployment_ema_weighted = 0.0;
 		double seasonal_layoffs = 0.0;
 		double study_enrollment = 0.0;
+		// R5d: desconto de informalidade da metrica ILO. Soma de
+		// `unemployed x informal_share` (absorvidos) e da informalidade
+		// ponderada pela forca. Medicao pura; nunca lida pelo tick.
+		double unemployment_absorbed = 0.0;
+		double informality_weighted = 0.0;
 		double wage_level_weighted[kEducationLevels] = {};
 		double wage_level_force[kEducationLevels] = {};
 		double life_weighted = 0.0;
@@ -295,6 +300,15 @@ void EconomySim::build_nations(StatusCache& cache,
 		// pool, nunca uma soma de mortes de coberturas diferentes.
 		totals.labor_force_daily += city.pop.labor_force;
 		totals.unemployed_daily += city.pop.unemployed;
+		{
+			// R5d: o desconto usa o estado de informalidade VIGENTE da cidade
+			// (B7, ja' saveado). Ponderar o absorvido pelo desemprego de cada
+			// cidade e' a mesma conta do helper por pool, agregada.
+			const double informal =
+				std::clamp(city.pop.informal_share, 0.0, 1.0);
+			totals.unemployment_absorbed += city.pop.unemployed * informal;
+			totals.informality_weighted += informal * city.pop.labor_force;
+		}
 		totals.unemployment_ema_weighted += city.pop.unemployment_history
 			* city.pop.labor_force;
 		totals.seasonal_layoffs += city.pop.seasonal_layoffs;
@@ -437,6 +451,19 @@ void EconomySim::build_nations(StatusCache& cache,
 		// último fechamento (ou a CDR base antes do primeiro mês).
 		nation[k.unemployment_rate] = totals.labor_force_daily > 1e-9
 			? totals.unemployed_daily / totals.labor_force_daily : 0.0;
+		// R5d (decisao do dono, "descontar informalidade"): metrica ILO =
+		// taxa formal menos os absorvidos pela informalidade vigente. A taxa
+		// antiga continua publicada com o MESMO valor em `unemployment_rate`
+		// e tambem pelo nome explicito `unemployment_formal`. `informality_rate`
+		// e' o desconto efetivo (informalidade ponderada pela forca de trabalho).
+		nation[k.unemployment_formal] = nation[k.unemployment_rate];
+		nation[k.unemployment_ilo] = totals.labor_force_daily > 1e-9
+			? std::max(0.0, totals.unemployed_daily
+				- totals.unemployment_absorbed) / totals.labor_force_daily
+			: 0.0;
+		nation[k.informality_rate] = totals.labor_force_daily > 1e-9
+			? std::clamp(totals.informality_weighted
+				/ totals.labor_force_daily, 0.0, 1.0) : 0.0;
 		// R5d: só com a flag de emprego; OFF mantém o status do R5c.
 		if (ws_.people_rework.employment) {
 			nation[k.unemployment_history] = totals.labor_force_daily > 1e-9

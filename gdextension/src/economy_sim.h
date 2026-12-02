@@ -1747,6 +1747,11 @@ private:
 		// na ficha sob demanda.
 		StringName unemployment_rate, life_expectancy, maslow_spend,
 			maslow_level, cohorts, cohorts_ready;
+		// R5d: a mesma taxa de desemprego com o desconto de informalidade
+		// (`unemployment_ilo`), o nome explicito da metrica antiga
+		// (`unemployment_formal`) e a fracao de informalidade vigente usada
+		// como desconto. Medicao pura; `unemployment_rate` nao muda de valor.
+		StringName unemployment_ilo, unemployment_formal, informality_rate;
 		// R5d: memória do desemprego, postos sazonais fechados e o prêmio
 		// salarial consecutivo (diagnóstico), só com `people.employment` ON.
 		StringName unemployment_history, seasonal_layoffs, study_premium;

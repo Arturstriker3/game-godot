@@ -29,11 +29,15 @@
 namespace ogs::employment {
 
 // Taxas DECLARADAS do modelo (R5_plano.md §4.1; o `rework.json` pode
-// sobrescrever). Calibradas para a taxa de desemprego de equilibrio
-// s* = sep / (match + sep) = 0,02 / 0,47 = 4,26% - dentro da faixa [p25, p75]
-// do ILOSTAT 2024 para os QUATRO grupos de renda do World Bank (ver R5.md
-// §R5d). Sao taxa MENSAL aplicada linearmente em 30 dias (declarado).
-constexpr double kMatchRateMonth = 0.45;
+// sobrescrever). A calibração do R5d (R5.md §R5d) escolheu match = 0,75 e
+// sep = 0,02: o equilibrio FORMAL s* = sep / (match + sep) = 0,02 / 0,77 =
+// 2,597% e' mais baixo que a banda ILOSTAT de proposito - a METRICA publicada
+// desconta a informalidade vigente (`unemployment_ilo_rate` abaixo) e a
+// simulacao de 90 d com o desconto fecha o global em 7,07% (banda ILOSTAT
+// p25-p75 = 3,27%-8,22%, alvo pop-weighted 5,20%). 0,90 chegaria a 6,42%,
+// mas e' quase o teto 1,0; 0,75 e' o valor SANO escolhido. Sao taxa MENSAL
+// aplicada linearmente em 30 dias (declarado).
+constexpr double kMatchRateMonth = 0.75;
 constexpr double kSeparationRateMonth = 0.02;
 constexpr double kDaysPerMonth = 30.0;
 // EMA de 30 dias (1/30 por dia) - a memoria do desemprego.
@@ -51,6 +55,28 @@ inline Rates rates_from_month(double match_month, double separation_month) {
 	rates.separation_day = std::clamp(separation_month, 0.0, 1.0)
 		/ kDaysPerMonth;
 	return rates;
+}
+
+// R5d (decisao do dono, "descontar informalidade"): taxa de desemprego NA
+// METRICA ILO. O tick NAO le este valor: e' medicao derivada do estado que o
+// dia ja' publica (nada de feedback para precos/renda/producao).
+//
+// Dos trabalhadores SEM vaga FORMAL (`unemployed`), a fracao absorvida pelo
+// setor informal e' o `informal_share` VIGENTE da cidade - estado B7 ja'
+// saveado, semeado do dado ILOSTAT EMP_NIFL_RT (ou da ancora de renda ILO) e
+// reduzido pela formalizacao mensal de `informality.cpp`. Nao ha' constante
+// nova: o nivel de informalidade vigente E' o desconto. A identidade ILO:
+//     u_ilo = u_formal * (1 - informal_share) / forca_de_trabalho
+// Informalidade 0 (sem dado de nacao ou setor ja' formalizado) devolve a taxa
+// formal EXATA; informalidade 1 absorve todos os sem vaga formal (u_ilo = 0).
+inline double unemployment_ilo_rate(double unemployed, double labor_force,
+		double informal_share) {
+	if (labor_force <= kEmploymentEps) {
+		return 0.0;
+	}
+	const double u = std::clamp(unemployed, 0.0, labor_force);
+	const double absorbed = std::clamp(informal_share, 0.0, 1.0);
+	return u * (1.0 - absorbed) / labor_force;
 }
 
 // Resultado do passo: agregados do pool (mesmo contrato de Pop) + o fluxo do

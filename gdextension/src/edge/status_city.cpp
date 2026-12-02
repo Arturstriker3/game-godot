@@ -2,6 +2,7 @@
 
 #include "economy_sim.h"
 #include "sim/cohorts.h"
+#include "sim/employment.h"
 #include "sim/people_metrics.h"
 
 #include <godot_cpp/variant/array.hpp>
@@ -123,6 +124,14 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	// caminho quente do `pop`, que é detalhe sob demanda).
 	dict[k.unemployment_rate] = city.pop.labor_force > 1e-9
 		? city.pop.unemployed / city.pop.labor_force : 0.0;
+	// R5d (medicao pura, decisao do dono): a metrica ILO desconta dos sem vaga
+	// formal a fracao absorvida pela informalidade VIGENTE da cidade. A chave
+	// antiga `unemployment_rate` NAO muda de valor (tambem publicada como
+	// `unemployment_formal`); nenhum consumidor do tick le nenhuma delas.
+	dict[k.unemployment_formal] = dict[k.unemployment_rate];
+	dict[k.unemployment_ilo] = employment::unemployment_ilo_rate(
+		city.pop.unemployed, city.pop.labor_force, city.pop.informal_share);
+	dict[k.informality_rate] = std::clamp(city.pop.informal_share, 0.0, 1.0);
 	// R5d: memória (EMA), postos sazonais fechados e prêmio consecutivo. Só
 	// com `people.employment` ON; OFF mantém o status do R5c.
 	if (ws_.people_rework.employment) {

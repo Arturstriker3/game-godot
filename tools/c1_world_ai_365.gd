@@ -2055,6 +2055,11 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"tag": String(nation.get("tag", "")),
 			"population": float(nation.get("population", 0.0)),
 			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
+			"unemployment_formal": float(
+				nation.get("unemployment_formal", 0.0)),
+			"unemployment_ilo": float(nation.get("unemployment_ilo", 0.0)),
+			"informality_rate": float(
+				nation.get("informality_rate", 0.0)),
 			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
 			"life_expectancy_no_data": bool(
 				nation.get("life_expectancy_no_data", false)),
@@ -2092,6 +2097,10 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 			"population": float(card.get("population", 0.0)),
 			"simulation_population": float(card.get("simulation_population", 0.0)),
 			"unemployment_rate": float(card.get("unemployment_rate", 0.0)),
+			"unemployment_formal": float(
+				card.get("unemployment_formal", 0.0)),
+			"unemployment_ilo": float(card.get("unemployment_ilo", 0.0)),
+			"informality_rate": float(card.get("informality_rate", 0.0)),
 			"unemployment_history": float(
 				card.get("unemployment_history", 0.0)),
 			"seasonal_layoffs": float(card.get("seasonal_layoffs", 0.0)),
@@ -2145,6 +2154,7 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 	var nations: Array = Array(status_final.get("nations", []))
 	var population := 0.0
 	var unemployment_weighted := 0.0
+	var unemployment_ilo_weighted := 0.0
 	var life_weighted := 0.0
 	var life_population := 0.0
 	for entry: Variant in nations:
@@ -2152,6 +2162,8 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 		var pop := float(nation.get("population", 0.0))
 		population += pop
 		unemployment_weighted += float(nation.get("unemployment_rate", 0.0)) * pop
+		unemployment_ilo_weighted += float(
+			nation.get("unemployment_ilo", 0.0)) * pop
 		var e0 := float(nation.get("life_expectancy", 0.0))
 		if e0 > 0.0:
 			life_weighted += e0 * pop
@@ -2164,7 +2176,9 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 		"config": {
 			"people_flags": people_flags,
 			"pool_days": R5_POOL_DAYS,
-			"status_keys": ["unemployment_rate", "life_expectancy",
+			"status_keys": ["unemployment_rate", "unemployment_formal",
+				"unemployment_ilo", "informality_rate",
+				"life_expectancy",
 				"life_expectancy_no_data", "mortality_source",
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
 				"age_bands", "tfr", "tfr_k", "tfr_k_source",
@@ -2181,6 +2195,8 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 			"day": int(status_final.get("day", 0)),
 			"population": population,
 			"unemployment_rate": unemployment_weighted / population \
+				if population > 0.0 else 0.0,
+			"unemployment_ilo": unemployment_ilo_weighted / population \
 				if population > 0.0 else 0.0,
 			"life_expectancy": life_weighted / life_population \
 				if life_population > 0.0 else 0.0,

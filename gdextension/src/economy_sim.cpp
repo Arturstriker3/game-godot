@@ -14,6 +14,7 @@
 #include "sim/exchange.h"
 #include "sim/monetary.h"
 #include "sim/cohorts.h"
+#include "sim/employment.h"
 #include "sim/people_metrics.h"
 #include "sim/power.h"
 #include "sim/storage.h"
@@ -2150,6 +2151,9 @@ EconomySim::StatusKeys::StatusKeys() :
 		c_expand("c_expand"),
 		wealth_gini("wealth_gini"),
 		unemployment_rate("unemployment_rate"),
+		unemployment_ilo("unemployment_ilo"),
+		unemployment_formal("unemployment_formal"),
+		informality_rate("informality_rate"),
 		unemployment_history("unemployment_history"),
 		seasonal_layoffs("seasonal_layoffs"),
 		study_premium("study_premium"),
@@ -4436,6 +4440,12 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		const Pop& pop = city->pop;
 		out["unemployment_rate"] = pop.labor_force > 1e-9
 			? pop.unemployed / pop.labor_force : 0.0;
+		// R5d: a taxa ILO do MESMO pool (polo urbano, escopo declarado abaixo)
+		// desconta a informalidade vigente; a formal vai tambem pelo nome.
+		out["unemployment_formal"] = out["unemployment_rate"];
+		out["unemployment_ilo"] = employment::unemployment_ilo_rate(
+			pop.unemployed, pop.labor_force, pop.informal_share);
+		out["informality_rate"] = std::clamp(pop.informal_share, 0.0, 1.0);
 		out["unemployment_history"] = pop.unemployment_history;
 		out["seasonal_layoffs"] = pop.seasonal_layoffs;
 		out["unemployment_scope"] = String("urban_polo");

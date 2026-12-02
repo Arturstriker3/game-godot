@@ -271,21 +271,20 @@ TEST_CASE("R5d: premio consecutivo do piso por nivel abre a escola (T=1,10)") {
 	// Comparacao ESTRITA: o valor exato do limiar NAO abre.
 	const double equal = threshold;
 	CHECK_FALSE(equal > threshold);
-	// Taxas declaradas: s* = sep/(match+sep) = 4,26% dentro das quatro faixas
-	// ILOSTAT [p25, p75] medidas no dado versionado (R5.md §R5d).
+	// Taxas declaradas: s* = sep/(match+sep) = 0,02/0,77 = 2,597% - o
+	// equilibrio FORMAL. A metrica publicada (ILO) desconta a informalidade
+	// vigente; a aderencia a banda ILOSTAT e' medida na simulacao de 90 d
+	// (R5.md §R5d), nao neste caso estatico.
 	const double star = ogs::employment::kSeparationRateMonth
 		/ (ogs::employment::kMatchRateMonth
 			+ ogs::employment::kSeparationRateMonth);
-	CHECK(star == doctest::Approx(0.0425531914893617).epsilon(1e-12));
-	const double bands[4][2] = {
-		{0.03845, 0.06476},  // HIC
-		{0.04174, 0.10123},  // UMC
-		{0.028505, 0.101955},  // LMC
-		{0.0312825, 0.0752375},  // LIC
-	};
-	for (const auto& band : bands) {
-		CHECK(star >= band[0]);
-		CHECK(star <= band[1]);
+	CHECK(star == doctest::Approx(0.025974025974026).epsilon(1e-12));
+	// O desconto ILO fica ABAIXO do equilibrio formal para informalidade > 0.
+	for (const double informal : {0.06, 0.36, 0.85}) {
+		const double ilo = ogs::employment::unemployment_ilo_rate(
+			star, 1.0, informal);
+		CHECK(ilo < star);
+		CHECK(ilo == doctest::Approx(star * (1.0 - informal)).epsilon(1e-12));
 	}
 }
 
@@ -333,4 +332,66 @@ TEST_CASE("R5d: fluxo mensal das faixas preserva emprego e EMAs das celulas") {
 	}
 	CHECK(city.pop.cohorts[first].hires_ema == doctest::Approx(3.5f));
 	CHECK(city.pop.cohorts[second].layoffs_ema == doctest::Approx(1.5f));
+}
+
+TEST_CASE("R5d: metrica ILO desconta a informalidade vigente (medicao pura)") {
+	// Sem informalidade (0 = sem dado de nacao OU setor formalizado), a taxa
+	// ILO e' EXATAMENTE a formal - a metrica nao inventa desconto.
+	const double force = 1000.0;
+	const double without_job = 100.0;
+	const double formal = without_job / force;
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			without_job, force, 0.0) == doctest::Approx(formal).epsilon(1e-15));
+	// Informalidade alta absorve parte dos sem vaga formal: ILO < formal.
+	const double ilo_high = ogs::employment::unemployment_ilo_rate(
+		without_job, force, 0.85);
+	CHECK(ilo_high < formal);
+	CHECK(ilo_high == doctest::Approx(formal * 0.15).epsilon(1e-12));
+	// Informalidade 1 absorve todos: nenhum desempregado ILO (piso exato 0).
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			without_job, force, 1.0) == doctest::Approx(0.0).epsilon(1e-15));
+}
+
+TEST_CASE("R5d: metrica ILO e' monotona e limitada") {
+	const double force = 800.0;
+	const double without_job = 200.0;
+	// Monotonica NAO-CRESCENTE na informalidade vigente.
+	double previous = ogs::employment::unemployment_ilo_rate(
+		without_job, force, 0.0);
+	for (int step = 1; step <= 20; ++step) {
+		const double informal = step / 20.0;
+		const double rate = ogs::employment::unemployment_ilo_rate(
+			without_job, force, informal);
+		CHECK(rate <= previous + 1e-15);
+		CHECK(rate >= 0.0);
+		previous = rate;
+	}
+	// Monotonica NAO-DECRESCENTE no desemprego formal (informalidade fixa).
+	double prior = 0.0;
+	for (int step = 0; step <= 20; ++step) {
+		const double unemployed = force * step / 20.0;
+		const double rate = ogs::employment::unemployment_ilo_rate(
+			unemployed, force, 0.5);
+		CHECK(rate >= prior - 1e-15);
+		CHECK(rate <= 0.5 + 1e-15);
+		prior = rate;
+	}
+	// Limites: forca nula -> 0; entradas fora da faixa sao grampeadas; nunca
+	// publica taxa acima da formal nem negativa.
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			10.0, 0.0, 0.5) == doctest::Approx(0.0));
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			-5.0, force, 0.5) == doctest::Approx(0.0));
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			2.0 * force, force, 0.5) == doctest::Approx(0.5));
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			without_job, force, -1.0) == doctest::Approx(without_job / force));
+	CHECK(ogs::employment::unemployment_ilo_rate(
+			without_job, force, 2.0) == doctest::Approx(0.0));
+	// A funcao e' leitura pura: as entradas nao mudam.
+	const double u = without_job;
+	const double inf = 0.3;
+	(void)ogs::employment::unemployment_ilo_rate(u, force, inf);
+	CHECK(u == without_job);
+	CHECK(inf == 0.3);
 }
