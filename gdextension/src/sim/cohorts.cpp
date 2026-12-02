@@ -434,8 +434,14 @@ void SimCore::refresh_education(Pop& pop) const {
 			pop.education[level] = levels[level];
 		}
 	}
-	education::stratum_mix_from_cells(pop.cohorts,
-		pop.stratum_education_mix, kStrataEducation);
+	// R5e-QA (DIAGNOSTICO): `education_parametric_mix` mantem o
+	// `stratum_education_mix` do `seed_strata` (kStrataEducation). A
+	// `education[3]` continua vindo das celulas; so' a matriz de nivel por
+	// quintil fica parametrica. Default false = composicao das celulas.
+	if (!ws_.people_rework.education_parametric_mix) {
+		education::stratum_mix_from_cells(pop.cohorts,
+			pop.stratum_education_mix, kStrataEducation);
+	}
 }
 
 void SimCore::sync_cohorts(Pop& pop) const {

@@ -599,6 +599,15 @@ struct PeopleRework {
 	bool employment = false;
 	bool education = false;
 	bool migration = false;
+	// R5e-QA (DIAGNOSTICO, laboratorio): bits que NAO existem no rework.json e
+	// ficam false no jogo/gates. `education_floor_off` mantem a escolaridade ON
+	// mas devolve o piso salarial ao valor base (sem o escalonamento por nivel
+	// do R5d), para separar o "piso herdado" do efeito da composicao
+	// educacional. `education_parametric_mix` mantem `education[3]` derivada das
+	// celulas mas NAO reescreve `stratum_education_mix` (fica o mix parametrico
+	// declarado), para separar a composicao das celulas do estrato herdado.
+	bool education_floor_off = false;
+	bool education_parametric_mix = false;
 	// Declarados no plano, usados só quando a flag da sub-fase estiver ON.
 	double cushion_months = 6.0;
 	double study_premium_threshold = 1.10;

@@ -871,6 +871,13 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	people.employment = bool(people_block.get("employment", false));
 	people.education = bool(people_block.get("education", false));
 	people.migration = bool(people_block.get("migration", false));
+	// R5e-QA (DIAGNOSTICO): bits de laboratorio, ausentes no rework.json. So
+	// chegam pelo harness (`--edu-floor-off`/`--edu-parametric-mix`); default
+	// false mantem o mundo e os gates bit a bit.
+	people.education_floor_off =
+		bool(people_block.get("education_floor_off", false));
+	people.education_parametric_mix =
+		bool(people_block.get("education_parametric_mix", false));
 	people.cushion_months = std::clamp(
 		double(people_block.get("cushion_months", 6.0)), 0.0, 120.0);
 	people.study_premium_threshold = std::clamp(
@@ -1095,6 +1102,9 @@ Dictionary EconomySim::get_rework_params() const {
 	people["tfr"] = ws_.people_rework.tfr;
 	people["employment"] = ws_.people_rework.employment;
 	people["education"] = ws_.people_rework.education;
+	people["education_floor_off"] = ws_.people_rework.education_floor_off;
+	people["education_parametric_mix"] =
+		ws_.people_rework.education_parametric_mix;
 	people["migration"] = ws_.people_rework.migration;
 	people["cushion_months"] = ws_.people_rework.cushion_months;
 	people["study_premium_threshold"] =

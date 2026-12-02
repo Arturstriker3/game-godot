@@ -952,8 +952,12 @@ void SimCore::update_wages(City& city, double building_margin) {
 	// R5e: com a escolaridade ON o piso por nivel do R5d tambem vale. Sem
 	// ele o premio consecutivo nao existe em pais pobre e a escola nao abre
 	// (A8/N3); o mecanismo de salario e' o mesmo, so' passa a valer.
-	const bool employment_floor = ws_.people_rework.employment
-		|| ws_.people_rework.education;
+	// R5e-QA (DIAGNOSTICO): `education_floor_off` desliga SO' o escalonamento
+	// por nivel (o piso base/subsistencia continua) para isolar o piso herdado
+	// do R5d do efeito da escolaridade. Default false = regra de hoje.
+	const bool employment_floor = (ws_.people_rework.employment
+		|| ws_.people_rework.education)
+		&& !ws_.people_rework.education_floor_off;
 	const auto floor_for_level = [&](int level, const double* ratio) {
 		if (!employment_floor) {
 			return floor;
@@ -1084,8 +1088,11 @@ void SimCore::apply_labor_profile(City& city) {
 	const double floor = minimum != ws_.minimum_wages.end()
 		? std::max(0.0, minimum->second) : 0.0;
 	pop.labor_force = 0.0;
+	// R5e-QA (DIAGNOSTICO): mesmo interruptor do `update_wages`; aqui ele
+	// decide o salario do dia 0 (a escola abre ou nao).
 	const bool employment_floor = (ws_.people_rework.employment
-		|| ws_.people_rework.education) && pop.cohorts_ready;
+		|| ws_.people_rework.education)
+		&& !ws_.people_rework.education_floor_off && pop.cohorts_ready;
 	for (int level = 0; level < kEducationLevels; ++level) {
 		const double studying = level < kEducationLevels - 1
 			? pop.studying[level] : 0.0;

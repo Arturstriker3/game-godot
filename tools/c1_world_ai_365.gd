@@ -13,6 +13,12 @@ const TmpPaths := preload("res://tools/tmp_paths.gd")
 ## medição): o JSON é aplicado com `enabled=0`, então o mundo roda como antes
 ## da D-126. Não existe no jogo: separa o efeito da crise da medição.
 ##
+## R5e-QA (DIAGNOSTICO, so laboratorio): `--edu-floor-off` roda a educacao ON
+## com o piso salarial por nivel desligado (piso base/subsistencia continuam);
+## `--edu-parametric-mix` roda a educacao ON com `education[3]` das celulas mas
+## o `stratum_education_mix` parametrico do R5d. Nenhum dos dois existe no
+## jogo; sem a flag o mundo/gate e' bit a bit o de hoje.
+##
 ## `--power=0` é o braço "sem energia" do A/B (só medição): não aplica o dado
 ## de energia, então o mundo roda como antes da E2/E3. O controle versionado
 ## (`c6_gate_base.json`) é uma rodada antiga sem energia; esta flag reproduz o
@@ -225,6 +231,14 @@ var _people_education_on := false
 var _people_education_set := false
 var _people_education_seed := "barro_lee"
 var _people_education_seed_set := false
+# R5e-QA (DIAGNOSTICO, so laboratorio): com a educacao ON, separa as duas
+# causas possiveis do delta de comida/falencias. `--edu-floor-off` mantem a
+# escolaridade ON mas desliga o piso salarial por nivel (o piso base e o de
+# subsistencia continuam); `--edu-parametric-mix` mantem `education[3]` das
+# celulas mas deixa o `stratum_education_mix` parametrizado do R5d. Defaults
+# false: sem a flag o mundo/gate e' bit a bit o de hoje.
+var _edu_floor_off := false
+var _edu_parametric_mix := false
 # R5d (calibracao, so laboratorio): taxas MENSais do pendulo
 # (`--people-match-rate=` / `--people-separation-rate=`; env
 # OGS_C1_PEOPLE_MATCH_RATE/OGS_C1_PEOPLE_SEPARATION_RATE). Sem override vale
@@ -498,6 +512,11 @@ func _init() -> void:
 		_people_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
 		_people_education_seed_set = true
+	if OS.get_environment("OGS_C1_EDU_FLOOR_OFF") != "":
+		_edu_floor_off = OS.get_environment("OGS_C1_EDU_FLOOR_OFF") != "0"
+	if OS.get_environment("OGS_C1_EDU_PARAMETRIC_MIX") != "":
+		_edu_parametric_mix = \
+			OS.get_environment("OGS_C1_EDU_PARAMETRIC_MIX") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE") != "":
 		_people_match_rate = float(
 			OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE"))
@@ -652,6 +671,12 @@ func _init() -> void:
 		elif arg.begins_with("--people-education"):
 			_people_education_on = true
 			_people_education_set = true
+		elif arg.begins_with("--edu-floor-off"):
+			_edu_floor_off = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--edu-parametric-mix"):
+			_edu_parametric_mix = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-match-rate="):
 			_people_match_rate = float(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--people-separation-rate="):
@@ -819,6 +844,15 @@ func _init() -> void:
 		_people_cohorts_set = true
 	# R5e (N10): `education` tambem exige coortes. O default do braco ON e'
 	# o D1 (barro_lee); `--people-education-seed=none` testa o legado.
+	if _edu_floor_off or _edu_parametric_mix:
+		if _people_education_set and not _people_education_on:
+			push_error("[c1] --edu-floor-off/--edu-parametric-mix exigem "
+				+ "people.education ON (nao use --people-education=0)")
+		# Os dois bracos de diagnostico SAO educacao ON: forca a flag e o D1.
+		_people_education_on = true
+		_people_education_set = true
+		_people_education_seed = "barro_lee"
+		_people_education_seed_set = true
 	if _people_education_on:
 		_people_cohorts_on = true
 		_people_cohorts_set = true
@@ -1303,7 +1337,8 @@ func _make_world() -> Object:
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
-					or _people_employment_set \
+					or _people_employment_set or _people_education_set \
+					or _edu_floor_off or _edu_parametric_mix \
 					or _people_match_rate >= 0.0 \
 					or _people_separation_rate >= 0.0 \
 					or _maslow_elasticity.size() == 3 \
@@ -1322,6 +1357,12 @@ func _make_world() -> Object:
 					people_block["education"] = _people_education_on
 				if _people_education_on or _people_education_seed_set:
 					people_block["education_seed"] = _people_education_seed
+				# R5e-QA (DIAGNOSTICO): bits so do laboratorio; o rework.json
+				# do jogo nao os tem e o loader os deixa false.
+				if _edu_floor_off:
+					people_block["education_floor_off"] = true
+				if _edu_parametric_mix:
+					people_block["education_parametric_mix"] = true
 				if _people_match_rate >= 0.0 \
 						or _people_separation_rate >= 0.0:
 					if _people_match_rate >= 0.0 \
@@ -1426,13 +1467,23 @@ func _make_world() -> Object:
 				if info is Dictionary:
 					edu_info = info
 			var expected_edu := (education.get("nations", {}) as Dictionary).size()
-			print("[c1] R5e D1 escolaridade: %d/%d nacoes (status=%s, ano=%s, no_data=%s)"
+			# R5e-QA (fix do QA): a guarda anti-silencio confere a FONTE
+			# declarada; sem `barro_lee` o D1 nao pode fingir que semeou.
+			var source_text := String(education.get("source", ""))
+			var source_ok := source_text.to_lower().contains("barro")
+			print("[c1] R5e D1 escolaridade: %d/%d nacoes (status=%s, ano=%s, no_data=%s, fonte_ok=%s)"
 				% [int(edu_info.get("nations", 0)), expected_edu,
 				str(edu_info.get("status", "missing")),
 				str(edu_info.get("seed_year", 0)),
-				str(edu_info.get("missing", 0))])
-			if _people_education_on and int(edu_info.get("nations", 0)) == 0:
-				push_error("R5e: D1 ausente com education ON")
+				str(edu_info.get("missing", 0)),
+				"1" if source_ok else "0"])
+			if _people_education_on and (int(edu_info.get("nations", 0)) == 0
+					or str(edu_info.get("status", "missing")) == "missing"
+					or not source_ok):
+				push_error("R5e: D1 ausente/empty/sem fonte Barro-Lee com "
+					+ "education ON (nations=%d, status=%s, source=%s)"
+					% [int(edu_info.get("nations", 0)),
+					str(edu_info.get("status", "missing")), source_text])
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
