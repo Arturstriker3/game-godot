@@ -15,7 +15,6 @@
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
-#include "sim/cohorts.h"
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
@@ -158,23 +157,10 @@ TEST_CASE("R5f: teto aplicado no fluxo campo->cidade") {
 	world.ws.urban_trajectories["AAA"] = make_trajectory(0.10);
 	const double rural_stock = 2.0 * 100000.0;
 	const double before = nation_mass(world.ws);
-	for (const ogs::City& city : world.ws.cities) {
-		MESSAGE("pre " << city.id << " pop_ready=" << city.pop.cohorts_ready
-			<< " region_ready=" << city.region.cohorts_ready
-			<< " cells=" << ogs::cohorts::people_total(city.region.cohorts));
-	}
 
 	world.core.phase_migration();
 
 	const double cap = ogs::kMigrationMonthlyMax * rural_stock;
-	MESSAGE("flow=" << world.ws.migration_flow_last << " mass_before=" << before
-		<< " mass_after=" << nation_mass(world.ws));
-	for (const ogs::City& city : world.ws.cities) {
-		MESSAGE("city " << city.id << " pop=" << city.pop.population
-			<< " region=" << city.region.region_pop
-			<< " rural_in=" << city.region.migration_month_rural_in
-			<< " ring=" << city.region.ring_population);
-	}
 	CHECK(world.ws.migration_anchor_day == 30);
 	REQUIRE(world.ws.migration_anchor_u0.count("AAA") == 1);
 	CHECK(world.ws.migration_anchor_u0["AAA"] == Approx(20000.0 / 220000.0));

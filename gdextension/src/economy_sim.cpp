@@ -5560,7 +5560,7 @@ Dictionary EconomySim::get_migration_trajectory_info() const {
 		row["has_data"] = entry.second.has_data;
 		row["capped"] = entry.second.capped;
 		row["capped_months"] = entry.second.capped_months;
-		nations[sim_str(entry.first.c_str())] = row;
+		nations[String::utf8(entry.first.c_str())] = row;
 	}
 	out["nations"] = nations;
 	return out;
