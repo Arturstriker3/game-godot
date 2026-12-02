@@ -2,6 +2,7 @@
 
 #include "economy_sim.h"
 #include "sim/cohorts.h"
+#include "sim/employment.h"
 #include "sim/people_metrics.h"
 #include "sim/treasury.h"
 
@@ -457,10 +458,19 @@ void EconomySim::build_nations(StatusCache& cache,
 		// e tambem pelo nome explicito `unemployment_formal`. `informality_rate`
 		// e' o desconto efetivo (informalidade ponderada pela forca de trabalho).
 		nation[k.unemployment_formal] = nation[k.unemployment_rate];
-		nation[k.unemployment_ilo] = totals.labor_force_daily > 1e-9
-			? std::max(0.0, totals.unemployed_daily
-				- totals.unemployment_absorbed) / totals.labor_force_daily
-			: 0.0;
+		{
+			// R5d: a nacao usa o MESMO helper do pool. A informalidade efetiva
+			// do desconto e' o absorvido (Sigma u x inf) sobre o desemprego
+			// agregado; assim a formula tem uma fonte so' (employment.h) e a
+			// agregacao nao pode divergir do caminho por cidade.
+			const double effective_informal =
+				totals.unemployed_daily > 1e-12
+				? std::clamp(totals.unemployment_absorbed
+					/ totals.unemployed_daily, 0.0, 1.0) : 0.0;
+			nation[k.unemployment_ilo] = employment::unemployment_ilo_rate(
+				totals.unemployed_daily, totals.labor_force_daily,
+				effective_informal);
+		}
 		nation[k.informality_rate] = totals.labor_force_daily > 1e-9
 			? std::clamp(totals.informality_weighted
 				/ totals.labor_force_daily, 0.0, 1.0) : 0.0;
