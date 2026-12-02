@@ -385,8 +385,13 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		// save novo; nada é inventado para trás).
 		const Dictionary region_migration =
 			saved_region.get("migration", Dictionary());
-		region.migration_rural_in_total = safe_nonneg(
-			double(region_migration.get("rural_in_total", 0.0)));
+		// R5f: o fluxo reverso (trajetoria que declina) torna o acumulado
+		// liquido "interior -> urbano", que pode ser negativo. `safe_nonneg`
+		// truncava o valor no load e quebrava o round-trip bit-exato.
+		const double rural_in_total = double(
+			region_migration.get("rural_in_total", 0.0));
+		region.migration_rural_in_total = std::isfinite(rural_in_total)
+			? rural_in_total : 0.0;
 		region.migration_city_in_total = safe_nonneg(
 			double(region_migration.get("city_in_total", 0.0)));
 		region.migration_city_out_total = safe_nonneg(

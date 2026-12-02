@@ -238,6 +238,13 @@ void pool_add(Pool& p, const double* age_in, const double* strata_in,
 	*p.cash += total_savings;
 }
 
+// R5f: `dependents` e' derivado de `population - labor_force` (labor.cpp).
+// O movimento de pessoas muda a populacao no meio do dia; sem esta passada o
+// valor exibido/salvo fica defasado do que o load reconstroi.
+void refresh_dependents(Pop& pop) {
+	pop.dependents = std::max(0.0, pop.population - pop.labor_force);
+}
+
 // Vaga de moradia no destino (pessoas): unidades vazias × pessoas por
 // domicílio. 0 = sem vaga (destino cheio) — a migração não entra além do que o
 // mercado de moradia comporta.
@@ -374,6 +381,7 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	// totais derivados. O anel não muda o total do interior.
 	core.apply_demography(city);
 	core.apply_region_demography(city);
+	refresh_dependents(city.pop);
 	return moved_urban + moved_ring;
 }
 
@@ -470,11 +478,13 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 		moved_total += moved;
 		core.apply_demography(dst);
 		core.reconcile_city_population(dst);
+		refresh_dependents(dpop);
 	}
 	if (moved_total > kMigEps) {
 		src.region.migration_month_city_out = moved_total;
 		core.apply_demography(src);
 		core.reconcile_city_population(src);
+		refresh_dependents(spop);
 	}
 	return moved_total;
 }
@@ -681,6 +691,7 @@ void SimCore::phase_migration_trajectory() {
 					region.migration_month_rural_in += to_urban;
 					apply_demography(city);
 					apply_region_demography(city);
+					refresh_dependents(pop);
 				}
 				const double to_ring = moved - to_urban;
 				if (to_ring > kMigEps) {
@@ -708,6 +719,7 @@ void SimCore::phase_migration_trajectory() {
 					region.migration_month_rural_in -= moved;
 					apply_demography(city);
 					apply_region_demography(city);
+					refresh_dependents(pop);
 					reconcile_city_population(city);
 				}
 			}
