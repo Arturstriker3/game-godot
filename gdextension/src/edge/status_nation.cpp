@@ -238,6 +238,11 @@ void EconomySim::build_nations(StatusCache& cache,
 		double unemployed_daily = 0.0;
 		double life_weighted = 0.0;
 		double life_population = 0.0;
+		// R5c (fix do QA): pools cujo e0 foi SUPRIMIDO pela guarda 65+ e pools
+		// com e0 publicado. A nação só fica `no_data` quando nenhum pool
+		// contribui e ao menos um foi suprimido (nunca silêncio).
+		int life_no_data_pools = 0;
+		int life_valid_pools = 0;
 		// R5b: eixo Maslow somado (cidade + interior) para o status nacional.
 		double maslow_spend[kMaslowLevels] = {};
 		double maslow_level[kMaslowLevels] = {};
@@ -296,30 +301,49 @@ void EconomySim::build_nations(StatusCache& cache,
 			const auto mortality = ws_.mortality8.find(city.nation);
 			const double* weight8 = tfr_on && mortality != ws_.mortality8.end()
 				&& mortality->second.valid ? mortality->second.weight : nullptr;
-			const double city_life = tfr_on && city.pop.cohorts_ready
-				? cohorts::life_expectancy_8bands(city.pop.cohorts,
-					city.pop.demography_ready, city.pop.deaths_total, cdr,
-					weight8)
-				: ogs::life_expectancy_5bands(city.pop.age_band,
+			double city_life = 0.0;
+			bool city_no_data = false;
+			if (tfr_on && city.pop.cohorts_ready) {
+				const cohorts::LifeTable8 table = cohorts::life_table_8bands(
+					city.pop.cohorts, city.pop.demography_ready,
+					city.pop.deaths_total, cdr, weight8);
+				city_life = table.e0;
+				city_no_data = table.no_data;
+			} else {
+				city_life = ogs::life_expectancy_5bands(city.pop.age_band,
 					city.pop.demography_ready, city.pop.deaths_total, cdr);
+			}
 			const double city_pop = std::max(0.0, city.simulation_population);
-			if (city_life > 0.0 && city_pop > 0.0) {
+			if (city_no_data) {
+				++totals.life_no_data_pools;
+			} else if (city_life > 0.0 && city_pop > 0.0) {
 				totals.life_weighted += city_life * city_pop;
 				totals.life_population += city_pop;
+				++totals.life_valid_pools;
 			}
 			if (city.region.ready) {
-				const double region_life = tfr_on && city.region.cohorts_ready
-					? cohorts::life_expectancy_8bands(city.region.cohorts,
-						city.region.demography_ready,
-						city.region.deaths_total, cdr, weight8)
-					: ogs::life_expectancy_5bands(city.region.age_band,
-						city.region.demography_ready,
+				double region_life = 0.0;
+				bool region_no_data = false;
+				if (tfr_on && city.region.cohorts_ready) {
+					const cohorts::LifeTable8 table =
+						cohorts::life_table_8bands(city.region.cohorts,
+							city.region.demography_ready,
+							city.region.deaths_total, cdr, weight8);
+					region_life = table.e0;
+					region_no_data = table.no_data;
+				} else {
+					region_life = ogs::life_expectancy_5bands(
+						city.region.age_band, city.region.demography_ready,
 						city.region.deaths_total, cdr);
+				}
 				const double region_pop =
 					std::max(0.0, city.region.region_pop);
-				if (region_life > 0.0 && region_pop > 0.0) {
+				if (region_no_data) {
+					++totals.life_no_data_pools;
+				} else if (region_life > 0.0 && region_pop > 0.0) {
 					totals.life_weighted += region_life * region_pop;
 					totals.life_population += region_pop;
+					++totals.life_valid_pools;
 				}
 			}
 		}
@@ -415,6 +439,19 @@ void EconomySim::build_nations(StatusCache& cache,
 				nation[k.tfr_k_source] = String("none");
 				nation[k.tfr_seed_error] = 0.0;
 			}
+			// R5c (fix do QA): o D6 e' DECLARADO por nacao. Nacao sem o
+			// arquivo (ou com o mapa vazio por bind ausente) aparece como
+			// `duplication_fallback` em vez de cair em silencio.
+			const auto mortality = ws_.mortality8.find(tag);
+			const bool d6 = mortality != ws_.mortality8.end()
+				&& mortality->second.valid;
+			nation[k.mortality_source] = String(
+				d6 ? "d6" : "duplication_fallback");
+			// e0 suprimido pela guarda 65+ (nenhum pool contribuiu e ao menos
+			// um foi barrado). Sem nenhum pool pronto, a chave fica false:
+			// ausencia de demografia e' outra coisa, nao esta guarda.
+			nation[k.life_expectancy_no_data] =
+				totals.life_valid_pools == 0 && totals.life_no_data_pools > 0;
 		}
 		const bool maslow_on = ws_.people_rework.maslow
 			&& ws_.people_rework.maslow_elasticity_valid

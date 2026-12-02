@@ -130,18 +130,27 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	// ABREVIADA de 8 faixas (D6 quando a nacao tem o arquivo; duplicacao
 	// declarada no fallback). OFF continua a tabua de 5 faixas, bit a bit.
 	double city_life = 0.0;
+	bool life_no_data = false;
 	if (ws_.people_rework.tfr && city.pop.cohorts_ready) {
 		const auto mortality = ws_.mortality8.find(city.nation);
 		const double* weight8 = mortality != ws_.mortality8.end()
 			&& mortality->second.valid ? mortality->second.weight : nullptr;
-		city_life = cohorts::life_expectancy_8bands(city.pop.cohorts,
-			city.pop.demography_ready, city.pop.deaths_total, nation_cdr,
-			weight8);
+		const cohorts::LifeTable8 table = cohorts::life_table_8bands(
+			city.pop.cohorts, city.pop.demography_ready,
+			city.pop.deaths_total, nation_cdr, weight8);
+		city_life = table.e0;
+		life_no_data = table.no_data;
 	} else {
 		city_life = ogs::life_expectancy_5bands(city.pop.age_band,
 			city.pop.demography_ready, city.pop.deaths_total, nation_cdr);
 	}
 	dict[k.life_expectancy] = city_life;
+	// R5c (fix do QA): com a flag ON este booleano declara que o e0 foi
+	// SUPRIMIDO pela guarda de participacao 65+ (a tabua abreviada nao
+	// estima e0 em coorte idosa minuscula). OFF nao ganha chave nova.
+	if (ws_.people_rework.tfr) {
+		dict[k.life_expectancy_no_data] = life_no_data;
+	}
 	// R1a: com o caixa unico regional, o pool privado real. Chave aditiva - so
 	// existe com a flag ligada (status desligado byte-identico ao anterior).
 	// `firm_cash`/`service_cash` continuam publicados como estatistica por setor.

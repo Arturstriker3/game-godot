@@ -835,6 +835,14 @@ public:
 	void set_mortality_by_age8(const Variant& data);
 
 	/**
+	 * R5c (fix do QA): info da carga estatica do D6 para o loader GDScript e
+	 * os testes. `{"nations": N, "tfr": bool}`. Sem o bind de
+	 * `set_mortality_by_age8` esta chave nunca chega ao GDScript e o split de
+	 * mortes cai na duplicacao em silencio (achado do QA do R5c).
+	 */
+	Dictionary get_mortality_by_age8_info() const;
+
+	/**
 	 * B7: carrega a taxa de emprego informal por nação (informality.json) e a
 	 * cobertura de saúde de referência (health_access.json). DEFINIÇÃO estática
 	 * no WorldState (como `age_structures`): a fração inicial é semeada no dia 0
@@ -1741,6 +1749,9 @@ private:
 			maslow_level, cohorts, cohorts_ready;
 		// R5c: diagnostico da demografia TFR por nacao (so' com a flag ON).
 		StringName tfr, tfr_k, tfr_k_source, tfr_seed_error;
+		// R5c (fix do QA): guarda do e0 (participacao 65+) e origem da
+		// mortalidade por faixa (`d6` | `duplication_fallback`).
+		StringName life_expectancy_no_data, mortality_source;
 		StatusKeys();
 	};
 

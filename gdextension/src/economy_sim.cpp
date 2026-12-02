@@ -475,6 +475,12 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_age_structure);
 	ClassDB::bind_method(D_METHOD("set_age_structure8", "data"),
 	                     &EconomySim::set_age_structure8);
+	// R5c (fix do QA): sem este bind o GDScript pulava o D6 em silencio
+	// (`has_method` falso) e o split de mortes/e0 usava a duplicacao.
+	ClassDB::bind_method(D_METHOD("set_mortality_by_age8", "data"),
+	                     &EconomySim::set_mortality_by_age8);
+	ClassDB::bind_method(D_METHOD("get_mortality_by_age8_info"),
+	                     &EconomySim::get_mortality_by_age8_info);
 	ClassDB::bind_method(D_METHOD("set_informality", "data"),
 	                     &EconomySim::set_informality);
 	ClassDB::bind_method(D_METHOD("set_health_access", "data"),
@@ -2152,7 +2158,9 @@ EconomySim::StatusKeys::StatusKeys() :
 		tfr("tfr"),
 		tfr_k("tfr_k"),
 		tfr_k_source("tfr_k_source"),
-		tfr_seed_error("tfr_seed_error")
+		tfr_seed_error("tfr_seed_error"),
+		life_expectancy_no_data("life_expectancy_no_data"),
+		mortality_source("mortality_source")
 {}
 
 EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
@@ -4431,13 +4439,18 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 			const auto mortality = ws_.mortality8.find(city->nation);
 			const double* weight8 = mortality != ws_.mortality8.end()
 				&& mortality->second.valid ? mortality->second.weight : nullptr;
-			out["life_expectancy"] = cohorts::life_expectancy_8bands(
+			const cohorts::LifeTable8 table = cohorts::life_table_8bands(
 				region.cohorts, region.demography_ready, region.deaths_total,
 				cdr, weight8);
+			out["life_expectancy"] = table.e0;
+			out["life_expectancy_no_data"] = table.no_data;
 		} else {
 			out["life_expectancy"] = ogs::life_expectancy_5bands(
 				region.age_band, region.demography_ready, region.deaths_total,
 				cdr);
+			if (tfr_on) {
+				out["life_expectancy_no_data"] = false;
+			}
 		}
 		// R5a: a projeção P4 do interior sai como no urbano (5 faixas).
 		Array age_bands;
@@ -5208,6 +5221,14 @@ void EconomySim::set_mortality_by_age8(const Variant& data) {
 	}
 	ws_.mortality8 = std::move(parsed);
 	++status_static_version_;
+}
+
+Dictionary EconomySim::get_mortality_by_age8_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int64_t>(ws_.mortality8.size());
+	out["tfr"] = ws_.people_rework.tfr;
+	return out;
 }
 
 // ---------------------------------------------------------------------------

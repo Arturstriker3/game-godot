@@ -216,6 +216,16 @@ func _load_chains(sim) -> void:
 		if _people_tfr:
 			people["tfr"] = true
 		sim.set_rework_params({"people": people})
+		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
+		# split de mortes na duplicacao silenciosa.
+		if _people_tfr and sim.has_method("get_mortality_by_age8_info"):
+			var info: Variant = sim.get_mortality_by_age8_info()
+			var loaded := 0
+			if info is Dictionary:
+				loaded = int((info as Dictionary).get("nations", 0))
+			print("[rt] R5c D6 mortalidade: %d nacoes" % loaded)
+			if loaded == 0:
+				push_error("R5c: D6 vazio no round-trip com TFR ON")
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de

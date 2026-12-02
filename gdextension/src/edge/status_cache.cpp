@@ -412,6 +412,31 @@ Dictionary EconomySim::get_status() {
 	} else {
 		root.erase("maslow");
 	}
+	// R5c (fix do QA): diagnostico da carga do D6 e do fallback declarado.
+	// `mortality_status = "missing"` e' o erro que ANTES era silencioso (bind
+	// ausente -> mapa vazio -> split de mortes na duplicacao). So com a flag
+	// TFR ON; OFF nao ganha chave nova.
+	if (ws_.people_rework.tfr) {
+		Dictionary people;
+		people["age_structure8_nations"] =
+			static_cast<int64_t>(ws_.age_structures8.size());
+		people["mortality8_nations"] =
+			static_cast<int64_t>(ws_.mortality8.size());
+		int64_t fallback = 0;
+		for (const auto& entry : ws_.age_structures8) {
+			const auto found = ws_.mortality8.find(entry.first);
+			if (found == ws_.mortality8.end() || !found->second.valid) {
+				++fallback;
+			}
+		}
+		people["mortality_fallback_nations"] = fallback;
+		people["mortality_status"] = ws_.mortality8.empty()
+			? String("missing")
+			: String(fallback > 0 ? "partial" : "ok");
+		root["people_tfr"] = people;
+	} else {
+		root.erase("people_tfr");
+	}
 	// R1c (QA t177): contadores dos aportes automaticos que a flag desliga.
 	// Com a flag ON `retail_margin` e 0 por construcao; aqui vao o deficit
 	// tarifario NAO coberto, o custo de geracao nao pago e o prejuizo das

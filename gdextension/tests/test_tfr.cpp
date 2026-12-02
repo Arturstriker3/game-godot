@@ -9,7 +9,10 @@
 //   3) `death_split8`: a massa de cada faixa antiga é preservada na
 //      duplicação (pesos iguais) e no gradiente D6;
 //   4) `life_expectancy_8bands`: tábua abreviada finita e sã, e o gradiente
-//      D6 muda a repartição dentro de 65+ sem mudar a massa.
+//      D6 muda a repartição dentro de 65+ sem mudar a massa;
+//   5) guarda do e0 (fix do QA): participação 65+ abaixo do limiar declarado
+//      (2,0%) ou e0 acima do teto de plausibilidade (100 anos) devolve
+//      `no_data`, nunca um e0 de 100+ anos.
 #include "doctest/doctest.h"
 #include "nlohmann/json.hpp"
 #include "pocket_world.h"
@@ -218,4 +221,62 @@ TEST_CASE("R5c: reparticao de mortes preserva a massa da faixa antiga") {
 	CHECK(e0_dup < 100.0);
 	CHECK(e0_grad > 20.0);
 	CHECK(e0_grad < 100.0);
+}
+
+TEST_CASE("R5c: guarda do e0 suprime coorte 65+ minuscula") {
+	ogs::test::PocketWorld world;
+	ogs::City& city = world.ws.cities[0];
+	seed_cells(city);
+	// Pool normal (65+ ~9,6%): e0 publicado, sem no_data.
+	const ogs::cohorts::LifeTable8 normal = ogs::cohorts::life_table_8bands(
+		city.pop.cohorts, true, 0.0, 8.0, nullptr);
+	CHECK_FALSE(normal.no_data);
+	CHECK(normal.e0 > 20.0);
+	CHECK(normal.e0 < 100.0);
+	CHECK(normal.share65 > ogs::cohorts::kE0MinShare65);
+
+	// Pool de migrantes: 65+ ~1,0% (abaixo do limiar declarado). A tábua
+	// abreviada não estima e0 aqui; devolve no_data e ZERO, nunca 100+ anos.
+	std::vector<ogs::CohortCell> young(ogs::kCohortCells);
+	const double band_people[8] = {
+		4000.0, 2000.0, 1800.0, 1500.0, 1200.0, 900.0, 100.0, 20.0};
+	for (int band = 0; band < ogs::kCohortBands; ++band) {
+		for (int s = 0; s < ogs::kCohortStrata; ++s) {
+			ogs::CohortCell& cell = young[static_cast<std::size_t>(
+				band * ogs::kCohortStrata + s)];
+			cell.people = band_people[band] / ogs::kCohortStrata;
+			cell.female = cell.people * 0.45;
+		}
+	}
+	const double weight8[8] = {0.84, 0.29, 0.40, 0.62,
+		1.31, 2.99, 7.39, 21.44};
+	const ogs::cohorts::LifeTable8 guarded = ogs::cohorts::life_table_8bands(
+		young, true, 0.0, 8.0, weight8);
+	CHECK(guarded.no_data);
+	CHECK(guarded.e0 == 0.0);
+	CHECK(guarded.share65 < ogs::cohorts::kE0MinShare65);
+	// O wrapper de compatibilidade devolve 0,0 no caso suprimido.
+	CHECK(ogs::cohorts::life_expectancy_8bands(
+		young, true, 0.0, 8.0, weight8) == 0.0);
+
+	// Teto de plausibilidade (dia 365): a coorte 65+ JA' passou de 2,0% (ela
+	// envelhece dentro do ano), mas a tabua abreviada segue explodindo em
+	// estrutura de migrantes. e0 acima de 100 anos e' artefato -> no_data.
+	std::vector<ogs::CohortCell> exploding(ogs::kCohortCells);
+	const double exploding_bands[8] = {
+		3000.0, 1800.0, 1600.0, 1400.0, 1200.0, 1000.0, 200.0, 60.0};
+	for (int band = 0; band < ogs::kCohortBands; ++band) {
+		for (int s = 0; s < ogs::kCohortStrata; ++s) {
+			ogs::CohortCell& cell = exploding[static_cast<std::size_t>(
+				band * ogs::kCohortStrata + s)];
+			cell.people = exploding_bands[band]
+				/ ogs::kCohortStrata;
+			cell.female = cell.people * 0.45;
+		}
+	}
+	const ogs::cohorts::LifeTable8 ceiling = ogs::cohorts::life_table_8bands(
+		exploding, true, 0.0, 1.0, weight8);
+	CHECK(ceiling.share65 >= ogs::cohorts::kE0MinShare65);
+	CHECK(ceiling.no_data);
+	CHECK(ceiling.e0 == 0.0);
 }

@@ -166,21 +166,52 @@ inline void death_split8(const std::vector<CohortCell>& cells,
 	}
 }
 
+// R5c (fix do QA) - piso DECLARADO da participacao 65+ para publicar e0.
+// Abaixo dele a tabua abreviada de 8 faixas nao estima e0: a coorte idosa e'
+// minuscula (cidade-estado de migrantes) e a faixa 75+ aberta explode o
+// calculo (ARE/QAT chegavam a 118/113 anos sem o D6 e a numeros ainda acima
+// do plausivel com ele). Nesse caso o e0 e' `no_data` (0,0 + flag no status),
+// nunca um numero inventado. O limiar e' o declarado no R5.md §R5c-4:
+// 2,0% de participacao 65+ no pool.
+constexpr double kE0MinShare65 = 0.02;
+
+// Teto DECLARADO de plausibilidade do e0. Mesmo com a coorte 65+ acima de 2%
+// (ela envelhece dentro do ano), a tabua abreviada continua explodindo em
+// estrutura de migrantes (ARE 121,0 e QAT 114,2 no dia 365). Nenhuma populacao
+// real tem e0 acima de ~87 anos (WPP); 100 e' o teto folgado acima do qual o
+// valor e' artefato, nao estimativa. Acima dele: `no_data`, nunca numero
+// absurdo.
+constexpr double kE0MaxPlausible = 100.0;
+
+// Resultado da tabua: `e0` (0,0 quando `no_data`) e o motivo, sempre com a
+// participacao 65+ medida para o status/prova.
+struct LifeTable8 {
+	double e0 = 0.0;
+	bool no_data = false;
+	double share65 = 0.0;
+};
+
 // R5c - expectativa de vida (tabua ABREVIADA) a partir das 8 faixas:
 //   mx_i = mortes_i / pop_i (anualizada), q_i = 1 - exp(-mx_i * largura_i),
 //   75+ aberta (L = sobreviventes / mx), e0 = Sigma L_i / l_0.
 // As mortes usam a mesma base de `mortality_month` (CDR) e a mesma reparticao
 // de `death_split8`; `weight8` e' o D6 (nullptr = duplicacao). Metrica
 // derivada, nunca semeada.
-inline double life_expectancy_8bands(const std::vector<CohortCell>& cells,
+inline LifeTable8 life_table_8bands(const std::vector<CohortCell>& cells,
 		bool ready, double deaths_month, double cdr_per_1000,
 		const double* weight8) {
+	LifeTable8 table;
 	if (!ready || cells.size() != static_cast<std::size_t>(kCohortCells)) {
-		return 0.0;
+		return table;
 	}
 	const double total = people_total(cells);
 	if (total <= 1e-9) {
-		return 0.0;
+		return table;
+	}
+	table.share65 = (band_total(cells, 6) + band_total(cells, 7)) / total;
+	if (table.share65 < kE0MinShare65) {
+		table.no_data = true;
+		return table;
 	}
 	double pop5[kAgeBands] = {};
 	for (int b = 0; b < kCohortBands; ++b) {
@@ -193,13 +224,13 @@ inline double life_expectancy_8bands(const std::vector<CohortCell>& cells,
 		shape5_total += shape5[old];
 	}
 	if (shape5_total <= 1e-12) {
-		return 0.0;
+		return table;
 	}
 	const double base_deaths = total * std::max(0.0, cdr_per_1000)
 		/ 1000.0 / 12.0;
 	const double deaths = std::max(std::max(0.0, deaths_month), base_deaths);
 	if (deaths <= 1e-12) {
-		return 0.0;
+		return table;
 	}
 	double death5[kAgeBands];
 	for (int old = 0; old < kAgeBands; ++old) {
@@ -228,7 +259,20 @@ inline double life_expectancy_8bands(const std::vector<CohortCell>& cells,
 		person_years += 0.5 * (survivors + next) * kWidth[b];
 		survivors = next;
 	}
-	return person_years / total;
+	table.e0 = person_years / total;
+	if (table.e0 > kE0MaxPlausible) {
+		table.e0 = 0.0;
+		table.no_data = true;
+	}
+	return table;
+}
+
+// Compatibilidade (teste/consumidores antigos): e0 puro, 0,0 quando no_data.
+inline double life_expectancy_8bands(const std::vector<CohortCell>& cells,
+		bool ready, double deaths_month, double cdr_per_1000,
+		const double* weight8) {
+	return life_table_8bands(cells, ready, deaths_month, cdr_per_1000, weight8)
+		.e0;
 }
 
 // Projeta as 8 faixas nas 5 antigas (P4): 0-14, 15-24, 25-44, 45-64, 65+.

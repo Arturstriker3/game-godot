@@ -258,8 +258,9 @@ func _ready() -> void:
 	# R5c: mortalidade por faixa (WPP/D6). Definição estática, só lida com
 	# `people.tfr`; ausente = duplicação declarada na repartição de mortes.
 	if sim.has_method("set_mortality_by_age8"):
-		sim.set_mortality_by_age8(
-			_load_json_dict_optional(MORTALITY_BY_AGE_PATH))
+		var mortality := _load_json_dict_optional(MORTALITY_BY_AGE_PATH)
+		sim.set_mortality_by_age8(mortality)
+		_verify_mortality8_load(sim, mortality)
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
 	if sim.has_method("set_informality"):
@@ -526,6 +527,41 @@ func _load_json_dict_optional(path: String) -> Dictionary:
 	var data: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
 	return data if typeof(data) == TYPE_DICTIONARY else {}
+
+
+## R5c (fix do QA): prova de boot da carga do D6 e guarda anti-silêncio. O
+## núcleo reparte as mortes com o D6; antes, sem o bind, o GDScript pulava o
+## arquivo (`has_method` falso) e o split caía na duplicação sem aviso. Aqui
+## o carregamento é conferido contra o próprio JSON quando `people.tfr` está
+## ON: zero ou incompleto é erro visível, nunca silêncio.
+func _verify_mortality8_load(sim: Object, mortality: Dictionary) -> void:
+	var expected := 0
+	var nations_v: Variant = mortality.get("nations", {})
+	if nations_v is Dictionary:
+		expected = (nations_v as Dictionary).size()
+	var loaded := -1
+	if sim.has_method("get_mortality_by_age8_info"):
+		var info: Variant = sim.get_mortality_by_age8_info()
+		if info is Dictionary:
+			loaded = int((info as Dictionary).get("nations", 0))
+	var tfr_on := false
+	if sim.has_method("get_rework_params"):
+		var params: Variant = sim.get_rework_params()
+		if params is Dictionary:
+			var people: Variant = (params as Dictionary).get("people", {})
+			if people is Dictionary:
+				tfr_on = bool((people as Dictionary).get("tfr", false))
+	if not tfr_on:
+		return
+	if loaded < 0:
+		push_error(("R5c: binário sem get_mortality_by_age8_info; "
+			+ "carga do D6 não verificada com people.tfr ON"))
+		return
+	print("[R5c] D6 mortalidade por faixa: %d/%d nações (tfr ON)"
+		% [loaded, expected])
+	if expected > 0 and loaded < expected:
+		push_error(("R5c: D6 incompleto (%d/%d nações) com people.tfr ON; "
+			+ "as nações faltantes usariam a duplicação") % [loaded, expected])
 
 
 ## Lê as nações do cenário (JSON) para `_nations` (tag -> {name, flag}).

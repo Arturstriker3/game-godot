@@ -1310,7 +1310,21 @@ func _make_world() -> Object:
 	# R5c: mortalidade por faixa (WPP/D6); definicao estatica, so' lida com
 	# `people.tfr` ON.
 	if sim.has_method("set_mortality_by_age8"):
-		sim.set_mortality_by_age8(_load(MORTALITY_BY_AGE_PATH))
+		var mortality: Variant = _load(MORTALITY_BY_AGE_PATH)
+		if mortality is Dictionary:
+			sim.set_mortality_by_age8(mortality)
+			# R5c (fix do QA): prova visivel do boot. Sem a chave o D6 nao foi
+			# carregado e o split de mortes cairia na duplicacao.
+			var loaded := -1
+			if sim.has_method("get_mortality_by_age8_info"):
+				var info: Variant = sim.get_mortality_by_age8_info()
+				if info is Dictionary:
+					loaded = int((info as Dictionary).get("nations", 0))
+			var expected := (mortality.get("nations", {}) as Dictionary).size()
+			print("[c1] R5c D6 mortalidade: %d/%d nacoes" % [loaded, expected])
+			if _people_tfr_on and loaded != expected:
+				push_error("R5c: D6 incompleto (%d/%d) com TFR ON"
+					% [loaded, expected])
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -1989,6 +2003,9 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"population": float(nation.get("population", 0.0)),
 			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
 			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
+			"life_expectancy_no_data": bool(
+				nation.get("life_expectancy_no_data", false)),
+			"mortality_source": String(nation.get("mortality_source", "")),
 			"tfr": float(nation.get("tfr", 0.0)),
 			"tfr_k": float(nation.get("tfr_k", 0.0)),
 			"tfr_k_source": String(nation.get("tfr_k_source", "")),
@@ -2018,6 +2035,8 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 			"simulation_population": float(card.get("simulation_population", 0.0)),
 			"unemployment_rate": float(card.get("unemployment_rate", 0.0)),
 			"life_expectancy": float(card.get("life_expectancy", 0.0)),
+			"life_expectancy_no_data": bool(
+				card.get("life_expectancy_no_data", false)),
 			"age_bands": Array(pop.get("age_bands", [])),
 			"cohorts_ready": bool(pop.get("cohorts_ready", false)),
 			"cohorts_size": Array(pop.get("cohorts", [])).size(),
@@ -2030,6 +2049,8 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 				"cohorts_ready": bool(region.get("cohorts_ready", false)),
 				"cohorts": Array(region.get("cohorts", [])),
 				"life_expectancy": float(region.get("life_expectancy", 0.0)),
+				"life_expectancy_no_data": bool(
+					region.get("life_expectancy_no_data", false)),
 				"maslow_spend": Array(region.get("maslow_spend", [])),
 				"maslow_level": Array(region.get("maslow_level", [])),
 			},
@@ -2063,11 +2084,13 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 			"people_flags": people_flags,
 			"pool_days": R5_POOL_DAYS,
 			"status_keys": ["unemployment_rate", "life_expectancy",
+				"life_expectancy_no_data", "mortality_source",
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
 				"age_bands", "tfr", "tfr_k", "tfr_k_source",
 				"tfr_seed_error"],
 			"tfr_source": "wpp2026_pure" if bool(
 				people_flags.get("tfr", false)) else "off",
+			"people_tfr": status_final.get("people_tfr", {}),
 		},
 		"series": _r5_series,
 		"pools": _r5_pools,
