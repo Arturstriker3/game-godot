@@ -13,7 +13,10 @@
 //   5) o fluxo mensal das faixas PRESERVA o emprego/EMAs das celulas (o
 //      envelhecimento nao pode zerar a memoria do R5d);
 //   6) as taxas declaradas dao equilibrio s* = sep/(match+sep) dentro da faixa
-//      ILOSTAT dos quatro grupos de renda (R5.md §R5d).
+//      ILOSTAT dos quatro grupos de renda (R5.md §R5d);
+//   7) quando a matriz FIXA de estrato produz forca bruta ABAIXO do alvo
+//      parametrico, a celula e' escalada para cima (Sigma celulas == pool) -
+//      o clamp antigo deixava a diferenca virar "desemprego" da agregacao.
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
@@ -113,6 +116,38 @@ TEST_CASE("R5d: semeadura do emprego usa a alocacao legada e fecha a forca") {
 		CHECK(cell.employed + cell.unemployed
 			<= cell.people * 0.88 + 1e-9);
 	}
+}
+
+TEST_CASE("R5d: forca da celula alcanca o alvo quando a matriz fixa e menor") {
+	// Correcao do R5d: `kStrataEducation` (fixa) pode dar forca bruta menor
+	// que `pop.education` (parametrica). O clamp antigo em 1,0 deixava a
+	// diferenca fora das celulas e a agregacao por nivel a contava como
+	// desemprego. Aqui o alvo (3950) excede a forca bruta (2240+480+176=2896)
+	// e precisa ser alcancado por escala + teto na populacao.
+	double mix[ogs::kIncomeStrata][ogs::kEducationLevels];
+	double participation[ogs::kEducationLevels];
+	declared_mix(mix);
+	declared_participation(participation);
+	std::vector<ogs::CohortCell> cells = make_cells(100.0);
+	const double target_force[ogs::kEducationLevels] = {3000.0, 700.0, 250.0};
+	const double legacy[ogs::kEducationLevels] = {2000.0, 500.0, 200.0};
+	const ogs::employment::StepResult result = ogs::employment::seed(
+		cells, mix, participation, target_force, legacy);
+	CHECK(result.labor_force == doctest::Approx(3950.0).epsilon(1e-9));
+	CHECK(result.employed == doctest::Approx(2700.0).epsilon(1e-9));
+	CHECK(result.unemployed == doctest::Approx(1250.0).epsilon(1e-9));
+	double force_sum = 0.0;
+	for (const ogs::CohortCell& cell : cells) {
+		const double force = cell.employed + cell.unemployed;
+		force_sum += force;
+		CHECK(force >= -1e-9);
+		CHECK(force <= cell.people + 1e-9);
+	}
+	CHECK(force_sum == doctest::Approx(3950.0).epsilon(1e-9));
+	// A taxa das celulas e a taxa por nivel sao a MESMA (a divergencia que
+	// inflava o status: 26% publicados contra 4,6% das celulas em IND/CHN).
+	CHECK(result.unemployed / result.labor_force
+		== doctest::Approx((3950.0 - 2700.0) / 3950.0).epsilon(1e-12));
 }
 
 TEST_CASE("R5d: pendulo demite, persiste e recoloca pela taxa (sem pular)") {

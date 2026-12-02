@@ -1417,6 +1417,12 @@ volta ao `1/20`.
   que a constante mundial mediana produziria — **p50 6,49% / p95 17,54% / máx 44,32%**,
   com os piores casos nomeados (QAT, OMN, KWT, BHR, NPL, CAF). É a justificativa medida da
   escolha de `k` por nação.
+  - **Errata datada (02/12/2026, QA do R5c):** esses três números são do **anexo A1 com
+    ambos os sexos** e **não são comparáveis** ao `k` versionado (que usa o TFR de ambos os
+    sexos sobre `W15-49`). A medição correta com a entrada do arquivo é **p50 3,55% /
+    p95 11,59% / máx 16,57%** (piores ARE +16,6%, BLR −15,0%, RUS −14,2%). O número
+    corrigido, a população usada e os piores casos estão em **`R5.md` §R5c-4**; o valor
+    acima fica como registro histórico, não como gate.
 - **`e0_modelo`** publicado por nação com a **diferença** para `LEx` do WPP (métrica, não
   gateada) — método declarado no §2.3.
 - **População do mundo em 365 d** dentro de **±1,0%** do WPP Medium 2027 (banda declarada

@@ -114,8 +114,18 @@ inline void split_employment(double employed,
 }
 
 // Forca de cada celula por nivel: `people x mix x participation`, escalada
-// para a forca AGREGADA do nivel (estudantes ja' descontados). A escala e'
-// limitada a 1,0: as celulas nunca representam mais gente do que tem.
+// para a forca AGREGADA do nivel (estudantes ja' descontados).
+//
+// A escala NAO tem teto 1,0 (correcao R5d): a matriz FIXA de estrato
+// (`kStrataEducation`) e a distribuicao PARAMETRICA de `pop.education` nao
+// sao a mesma coisa. Quando a forca bruta fica ABAIXO do alvo, o teto antigo
+// deixava a diferenca de fora das celulas e ela reaparecia como "desemprego"
+// na agregacao por nivel (`labor_force_by_level - employed_by_level`) - a taxa
+// publicada ficava inflada e a EMA das celulas (a memoria real) nao batia com
+// ela. A alocacao e' proporcional a forca bruta, com teto na POPULACAO da
+// celula (por nivel e no total) e redistribuicao determinista do deficit, de
+// modo que `Sigma celulas == pool` sempre. O teto so' morde em combinacao
+// patologica de mix/participacao; no mundo medido (R5.md §R5d) nao morde.
 inline void cell_forces(const std::vector<CohortCell>& cells,
 		const double matrix[kIncomeStrata][kEducationLevels],
 		const double participation[kEducationLevels],
@@ -150,14 +160,74 @@ inline void cell_forces(const std::vector<CohortCell>& cells,
 	double scale[kEducationLevels] = {};
 	for (int level = 0; level < kEducationLevels; ++level) {
 		scale[level] = raw_total[level] > kEmploymentEps
-			? std::clamp(std::max(0.0, target_force[level]) / raw_total[level],
-				0.0, 1.0) : 0.0;
+			? std::max(0.0, target_force[level]) / raw_total[level] : 0.0;
 	}
+	// Por nivel: escala, teto na populacao da celula e redistribuicao do
+	// deficit (determinista, ordem fixa). O loop interno so' percorre os
+	// passes quando o teto morde; no caso normal (deficit 0) e' O(celulas).
+	for (int level = 0; level < kEducationLevels; ++level) {
+		if (scale[level] <= 0.0) {
+			for (int index = 0; index < kCohortCells; ++index) {
+				force_level[index][level] = 0.0;
+			}
+			continue;
+		}
+		double allocated = 0.0;
+		for (int index = 0; index < kCohortCells; ++index) {
+			const double cap = std::max(0.0,
+				cells[static_cast<std::size_t>(index)].people);
+			force_level[index][level] = std::min(
+				force_level[index][level] * scale[level], cap);
+			allocated += force_level[index][level];
+		}
+		double deficit = std::max(0.0, target_force[level]) - allocated;
+		for (int pass = 0;
+				pass < kCohortCells && deficit > kEmploymentEps; ++pass) {
+			double slack_total = 0.0;
+			for (int index = 0; index < kCohortCells; ++index) {
+				const double cap = std::max(0.0,
+					cells[static_cast<std::size_t>(index)].people);
+				slack_total += std::max(0.0,
+					cap - force_level[index][level]);
+			}
+			if (slack_total <= kEmploymentEps) {
+				break;
+			}
+			double moved = 0.0;
+			for (int index = 0; index < kCohortCells; ++index) {
+				const double cap = std::max(0.0,
+					cells[static_cast<std::size_t>(index)].people);
+				const double slack = std::max(0.0,
+					cap - force_level[index][level]);
+				if (slack <= 0.0) {
+					continue;
+				}
+				const double add = std::min(slack,
+					deficit * slack / slack_total);
+				force_level[index][level] += add;
+				moved += add;
+			}
+			if (moved <= kEmploymentEps) {
+				break;
+			}
+			deficit = std::max(0.0, deficit - moved);
+		}
+	}
+	// Teto total da celula: a soma dos niveis nunca passa das pessoas.
 	for (int index = 0; index < kCohortCells; ++index) {
 		double total = 0.0;
 		for (int level = 0; level < kEducationLevels; ++level) {
-			force_level[index][level] *= scale[level];
 			total += force_level[index][level];
+		}
+		const double cap = std::max(0.0,
+			cells[static_cast<std::size_t>(index)].people);
+		if (total > cap && total > kEmploymentEps) {
+			const double factor = cap / total;
+			total = 0.0;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				force_level[index][level] *= factor;
+				total += force_level[index][level];
+			}
 		}
 		force_cell[index] = total;
 	}

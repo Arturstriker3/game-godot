@@ -216,6 +216,14 @@ var _people_tfr_set := false
 # trabalho do R5c bit a bit.
 var _people_employment_on := false
 var _people_employment_set := false
+# R5d (calibracao, so laboratorio): taxas MENSais do pendulo
+# (`--people-match-rate=` / `--people-separation-rate=`; env
+# OGS_C1_PEOPLE_MATCH_RATE/OGS_C1_PEOPLE_SEPARATION_RATE). Sem override vale
+# `employment.h` (0,45 / 0,02). O load exige o PAR valido, entao os dois andam
+# juntos; o artefato de calibracao registra o valor efetivo em
+# `r5_diag.config.people_flags`.
+var _people_match_rate := -1.0
+var _people_separation_rate := -1.0
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS do laboratório — mesmos valores de
@@ -473,6 +481,12 @@ func _init() -> void:
 		_people_employment_on = \
 			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
 		_people_employment_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE") != "":
+		_people_match_rate = float(
+			OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE"))
+	if OS.get_environment("OGS_C1_PEOPLE_SEPARATION_RATE") != "":
+		_people_separation_rate = float(
+			OS.get_environment("OGS_C1_PEOPLE_SEPARATION_RATE"))
 	if OS.get_environment("OGS_C1_MASLOW_ELASTICITY") != "":
 		_maslow_elasticity = _parse_triplet(
 			OS.get_environment("OGS_C1_MASLOW_ELASTICITY"))
@@ -612,6 +626,11 @@ func _init() -> void:
 		elif arg.begins_with("--people-employment"):
 			_people_employment_on = true
 			_people_employment_set = true
+		elif arg.begins_with("--people-match-rate="):
+			_people_match_rate = float(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--people-separation-rate="):
+			_people_separation_rate = float(
+				arg.split("=", true, 1)[1])
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -1252,6 +1271,8 @@ func _make_world() -> Object:
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
 					or _people_employment_set \
+					or _people_match_rate >= 0.0 \
+					or _people_separation_rate >= 0.0 \
 					or _maslow_elasticity.size() == 3 \
 					or _maslow_income_exponent.size() == 3:
 				var people_block: Dictionary = rework_params.get(
@@ -1264,6 +1285,16 @@ func _make_world() -> Object:
 					people_block["tfr"] = _people_tfr_on
 				if _people_employment_set:
 					people_block["employment"] = _people_employment_on
+				if _people_match_rate >= 0.0 \
+						or _people_separation_rate >= 0.0:
+					if _people_match_rate >= 0.0 \
+							and _people_separation_rate >= 0.0:
+						people_block["match_rate_month"] = _people_match_rate
+						people_block["separation_rate_month"] = \
+							_people_separation_rate
+					else:
+						push_error("[c1] --people-match-rate e "
+							+ "--people-separation-rate exigem o par")
 				if _maslow_elasticity.size() == 3:
 					people_block["maslow_elasticity"] = [
 						_maslow_elasticity[0], _maslow_elasticity[1],
