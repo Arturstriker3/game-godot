@@ -878,7 +878,10 @@ public:
 		double food_unit_cost, double* spend_s, double& needs_spent);
 	// R5b: pool de serviços básicos do interior pela mesma forma elástica
 	// (substitui a leitura de `kServiceSpendShare` quando maslow ON).
-	double maslow_region_service_pool(const City& city) const;
+	// `basic_cost_pc` (opcional) devolve o custo per capita/dia da cesta
+	// básica NÃO-alimentar — o chamador usa para decidir o degrau 2.
+	double maslow_region_service_pool(const City& city,
+		double* basic_cost_pc = nullptr) const;
 	bool service_open(City& city, int sector, double capacity,
 		double capital);
 	void service_close(ServiceBusiness& business);

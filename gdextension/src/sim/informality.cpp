@@ -380,13 +380,27 @@ void SimCore::compute_region_informal_services(City& city) {
 		&& ws_.people_rework.maslow_elasticity_valid
 		&& ws_.people_rework.maslow_income_exponent_valid;
 	if (maslow_on) {
-		pool = maslow_region_service_pool(city);
+		double basic_cost_pc = 0.0;
+		pool = maslow_region_service_pool(city, &basic_cost_pc);
 		for (int k = 0; k < kMaslowLevels; ++k) {
 			region.maslow_spend[k] = 0.0;
 			region.maslow_level[k] = 0.0;
 		}
 		region.maslow_spend[0] = std::max(0.0, region.food_spend);
 		region.maslow_spend[2] = pool;
+		// Níveis do interior: o modelo do interior serve comida (0), a posse
+		// de moradia (1, sem aluguel cobrado no interior) e serviços básicos
+		// (2, quando o pool cobre a cesta básica). Conforto/luxo (3/4) não são
+		// comprados pelo interior neste caminho — 0 é o valor honesto, não um
+		// zero inventado. Cumulativo como no urbano: quem não come não sobe.
+		const double region_pop = std::max(0.0, region.region_pop);
+		if (region_pop > 0.0 && region.satisfaction >= 0.5) {
+			region.maslow_level[0] = region_pop;
+			region.maslow_level[1] = region_pop;
+			if (basic_cost_pc * region_pop <= pool + 1e-6) {
+				region.maslow_level[2] = region_pop;
+			}
+		}
 	} else {
 		pool = std::max(0.0, region.income) * kServiceSpendShare;
 	}

@@ -1330,15 +1330,22 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		diag.violations += 1;
 	}
 }
-double SimCore::maslow_region_service_pool(const City& city) const {
+double SimCore::maslow_region_service_pool(const City& city,
+		double* basic_cost_pc_out) const {
 	const Region& region = city.region;
 	const double population = std::max(0.0, region.region_pop);
 	if (!region.ready || population <= 1e-9) {
+		if (basic_cost_pc_out != nullptr) {
+			*basic_cost_pc_out = 0.0;
+		}
 		return 0.0;
 	}
 	const PeopleRework& pr = ws_.people_rework;
 	if (!pr.maslow || !pr.maslow_elasticity_valid
 			|| !pr.maslow_income_exponent_valid) {
+		if (basic_cost_pc_out != nullptr) {
+			*basic_cost_pc_out = 0.0;
+		}
 		return 0.0;
 	}
 	// Custo da cesta básica NÃO-alimentar do degrau 2 aos preços da cidade-polo.
@@ -1371,6 +1378,9 @@ double SimCore::maslow_region_service_pool(const City& city) const {
 	const double share = std::clamp(pr.maslow_elasticity[0]
 		* std::pow(ratio, std::max(0.0, pr.maslow_income_exponent[0])),
 		0.0, 1.0);
+	if (basic_cost_pc_out != nullptr) {
+		*basic_cost_pc_out = basic_cost_pc;
+	}
 	return std::min(basic_cost_pc, share * R_pc) * population;
 }
 
