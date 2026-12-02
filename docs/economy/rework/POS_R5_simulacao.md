@@ -71,6 +71,15 @@
   diária; a simulação passa a sustentar a trajetória a partir do dia 0.
 - O estado de migração já existente (coortes por faixa/estrato, poupança que
   acompanha) é a base; o round-trip bit-exato continua obrigatório.
+- **Muleta declarada (R5f):** a migração por trajetória ΔWUP implementada no
+  R5f **não é** a Migração 2.0. Ela é uma muleta explícita — dado observado
+  (WUP2025) emprestando a direção enquanto o diferencial salário × vaga ainda
+  não existe (fases (a)+(b)). O alvo é a **variação** da série sobre a fração
+  urbana do próprio mundo, nunca o nível do WUP; a flag `people.migration`
+  continua OFF no jogo. Quando (a)+(b) estiverem estáveis, a Migração 2.0
+  substitui a muleta e o WUP volta a ser **apenas calibração**; não estender
+  a trajetória como desenho final nem transformar `urban_trajectory_wup.json`
+  em regra diária permanente.
 
 ## Registro de dados — semente de informalidade
 
