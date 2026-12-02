@@ -219,6 +219,66 @@ struct EducationAttainment {
 	bool valid = false;
 };
 
+// R5f - trajetoria de urbanizacao por nacao (urban_trajectory_wup.json, D2).
+// `delta[y - base_year] = WUP(y) - WUP(base_year)` e' a VARIACAO da serie, a
+// ancora do R5f (o nivel do WUP nunca e' perseguido, §2.6/N1). `share` guarda
+// o nivel (WUP) apenas para o diagnostico `nation_urban_gap_definition`.
+// Definicao ESTATICA: nao entra no save. Nacao ausente fica fora do mapa e
+// continua no mecanismo de gap de utilidade (migration_anchor = "none").
+struct UrbanTrajectory {
+	static constexpr int kMaxYears = 64;
+	double delta[kMaxYears] = {};
+	double share[kMaxYears] = {};
+	int base_year = 0;
+	int last_year = 0;
+	bool valid = false;
+
+	// Interpolacao linear entre os anos da serie (o passo mensal e' 1/12 do
+	// anual). Antes da base = 0 (DeltaWUP(base) = 0 por definicao); depois do
+	// ultimo ano a serie fica no ultimo valor (nunca extrapolamos).
+	double delta_at(double years_since_base) const {
+		if (!valid || last_year <= base_year || years_since_base <= 0.0) {
+			return 0.0;
+		}
+		const double span = double(last_year - base_year);
+		const double position = std::clamp(years_since_base, 0.0, span);
+		const int index = std::min(static_cast<int>(position),
+			last_year - base_year);
+		if (index >= last_year - base_year) {
+			return delta[last_year - base_year];
+		}
+		const double fraction = position - double(index);
+		return delta[index] + (delta[index + 1] - delta[index]) * fraction;
+	}
+
+	double share_at(double years_since_base) const {
+		if (!valid || last_year <= base_year) {
+			return 0.0;
+		}
+		const double span = double(last_year - base_year);
+		const double position = std::clamp(years_since_base, 0.0, span);
+		const int index = std::min(static_cast<int>(position),
+			last_year - base_year);
+		if (index >= last_year - base_year) {
+			return share[last_year - base_year];
+		}
+		const double fraction = position - double(index);
+		return share[index] + (share[index + 1] - share[index]) * fraction;
+	}
+};
+
+// R5f - diagnostico do ultimo fechamento nacional (status/gates; nao e' save).
+struct MigrationNationDiag {
+	double u0 = 0.0;
+	double urban_share = 0.0;
+	double target_delta = 0.0;
+	double flow = 0.0;
+	double wup_level_2026 = 0.0;
+	bool has_data = false;
+	bool capped = false;
+	long long capped_months = 0;
+};
+
 // R5c - deriva `k_tfr` [1/ano] do dado ja' carregado, replicando EXATAMENTE a
 // semeadura das celulas (`seed_pool_from_data`): fracoes do arquivo e o
 // residuo de arredondamento (1 - Sigma) na maior faixa, como `close_sum`.
@@ -1342,6 +1402,32 @@ struct WorldState {
 	// ausente fica com `edu_years = -1` (no_data) e o perfil parametrico
 	// legado, declarado no status.
 	std::map<std::string, EducationAttainment> education_attainments;
+	// R5f: trajetoria de urbanizacao (D2, urban_trajectory_wup.json ->
+	// set_urban_trajectory). Mesma natureza estatica; so' e' lida com
+	// `people_rework.migration`. Nacao sem linha fica fora do mapa e o status
+	// publica `migration_anchor = "none"` (caminho de utilidade legado).
+	std::map<std::string, UrbanTrajectory> urban_trajectories;
+	// R5f: ESTADO do R5f (save aditivo so' com `people.migration`). `u0` e' a
+	// fracao urbana nacional congelada no primeiro tick com a flag
+	// (`Sum sim_population / Sum population`); o alvo persegue a VARIACAO do
+	// WUP sobre ele. `anchor_day` marca quando o congelamento aconteceu.
+	std::map<std::string, double> migration_anchor_u0;
+	int migration_anchor_day = -1;
+	int migration_anchor_base_year = 0;
+	// Diagnostico acumulado (tambem serializado no bloco aditivo): meses em
+	// que o teto `kMigrationMonthlyMax` mordeu, pessoas que nao couberam nas
+	// vagas (nao alocadas), fluxo nacional do ultimo fechamento e o dia dele.
+	long long migration_capped_months = 0;
+	std::map<std::string, long long> migration_capped_nation;
+	double migration_unallocated_total = 0.0;
+	double migration_flow_last = 0.0;
+	int migration_flow_last_day = -1;
+	// R5f: erro de load do bloco `migration_trajectory` (marcador de prontidao
+	// inconsistente). Runtime puro; o status publica quando > 0.
+	int migration_load_errors = 0;
+	// R5f: ultimo diagnostico por nacao (status/gates). Runtime puro, nao vai
+	// ao save; e' recalculado no fechamento nacional.
+	std::map<std::string, MigrationNationDiag> migration_diag;
 	// B7: definição estática por tag de nação (informality.json e
 	// health_access.json -> set_informality/set_health_access). NÃO entram no
 	// save (como `age_structures`): a fração inicial é semeada no dia 0 e a

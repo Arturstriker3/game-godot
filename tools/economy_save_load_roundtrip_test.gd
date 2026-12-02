@@ -45,6 +45,7 @@ const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_202
 const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
 const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
 const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
+const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -66,6 +67,9 @@ var _people_employment := false
 var _people_education := false
 var _education_seed := "barro_lee"
 var _education_seed_set := false
+## R5f: migracao por trajetoria (exige coortes). O D2 e' estatico e entra
+## antes do load; o bloco aditivo `migration_trajectory` viaja no save.
+var _people_migration := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
@@ -111,6 +115,10 @@ func _init() -> void:
 			_people_education = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-education"):
 			_people_education = true
+		elif arg.begins_with("--people-migration="):
+			_people_migration = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-migration"):
+			_people_migration = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -129,6 +137,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "":
 		_people_education = \
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "":
+		_people_migration = \
+			OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -153,6 +164,9 @@ func _init() -> void:
 		_people_cohorts = true
 		if not _education_seed_set:
 			_education_seed = "barro_lee"
+	# R5f (N10): migracao por trajetoria tambem exige coortes.
+	if _people_migration:
+		_people_cohorts = true
 	_run()
 	if _failures.is_empty():
 		quit(0)
@@ -250,6 +264,17 @@ func _load_chains(sim) -> void:
 				print("[rt] R5e D1 escolaridade: %d nacoes (status=%s)" % [
 					int((info as Dictionary).get("nations", 0)),
 					String((info as Dictionary).get("status", "missing"))])
+		# R5f: trajetoria de urbanizacao (D2), definicao estatica antes do load.
+		if _people_migration and sim.has_method("set_urban_trajectory"):
+			var trajectory := _load_dict(URBAN_TRAJECTORY_PATH)
+			if not trajectory.is_empty():
+				sim.set_urban_trajectory(trajectory)
+				var info: Variant = {}
+				if sim.has_method("get_urban_trajectory_info"):
+					info = sim.get_urban_trajectory_info()
+				print("[rt] R5f D2 urbanizacao: %d nacoes (status=%s)" % [
+					int((info as Dictionary).get("nations", 0)),
+					String((info as Dictionary).get("status", "missing"))])
 		# Só o bloco `people`: o teste isola o núcleo (bancos/externo/preços
 		# ficam no default compilado, como no braço sem coortes).
 		var people := {"cohorts": true}
@@ -268,6 +293,8 @@ func _load_chains(sim) -> void:
 		if _people_education:
 			people["education"] = true
 			people["education_seed"] = _education_seed
+		if _people_migration:
+			people["migration"] = true
 		sim.set_rework_params({"people": people})
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.

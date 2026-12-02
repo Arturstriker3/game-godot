@@ -82,6 +82,9 @@ const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8
 const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
 ## R5e: escolaridade por faixa do Barro-Lee 2010 (D1).
 const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
+## R5f: trajetoria de urbanizacao da WUP (D2). Definicao estatica; so' e'
+## lida com `people.migration`.
+const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
@@ -231,6 +234,11 @@ var _people_education_on := false
 var _people_education_set := false
 var _people_education_seed := "barro_lee"
 var _people_education_seed_set := false
+# R5f: braco A/B da migracao por trajetoria (`--people-migration=0/1` /
+# OGS_C1_PEOPLE_MIGRATION). Exige coortes (N10); OFF mantem o mecanismo de
+# gap de utilidade bit a bit.
+var _people_migration_on := false
+var _people_migration_set := false
 # R5e-QA (DIAGNOSTICO, so laboratorio): com a educacao ON, separa as duas
 # causas possiveis do delta de comida/falencias. `--edu-floor-off` mantem a
 # escolaridade ON mas desliga o piso salarial por nivel (o piso base e o de
@@ -512,6 +520,10 @@ func _init() -> void:
 		_people_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
 		_people_education_seed_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "":
+		_people_migration_on = \
+			OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "0"
+		_people_migration_set = true
 	if OS.get_environment("OGS_C1_EDU_FLOOR_OFF") != "":
 		_edu_floor_off = OS.get_environment("OGS_C1_EDU_FLOOR_OFF") != "0"
 	if OS.get_environment("OGS_C1_EDU_PARAMETRIC_MIX") != "":
@@ -671,6 +683,13 @@ func _init() -> void:
 		elif arg.begins_with("--people-education"):
 			_people_education_on = true
 			_people_education_set = true
+		elif arg.begins_with("--people-migration="):
+			_people_migration_on = arg.split("=", true, 1)[1] != "0"
+			_people_migration_set = true
+		elif arg.begins_with("--people-migration"):
+			_people_migration_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_people_migration_set = true
 		elif arg.begins_with("--edu-floor-off"):
 			_edu_floor_off = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
@@ -858,6 +877,10 @@ func _init() -> void:
 		_people_cohorts_set = true
 		if not _people_education_seed_set:
 			_people_education_seed = "barro_lee"
+	# R5f (N10): `migration` tambem exige coortes (o fluxo e' por celula).
+	if _people_migration_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
 	_run()
 
 
@@ -1338,6 +1361,7 @@ func _make_world() -> Object:
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
 					or _people_employment_set or _people_education_set \
+					or _people_migration_set \
 					or _edu_floor_off or _edu_parametric_mix \
 					or _people_match_rate >= 0.0 \
 					or _people_separation_rate >= 0.0 \
@@ -1355,6 +1379,8 @@ func _make_world() -> Object:
 					people_block["employment"] = _people_employment_on
 				if _people_education_set:
 					people_block["education"] = _people_education_on
+				if _people_migration_set:
+					people_block["migration"] = _people_migration_on
 				if _people_education_on or _people_education_seed_set:
 					people_block["education_seed"] = _people_education_seed
 				# R5e-QA (DIAGNOSTICO): bits so do laboratorio; o rework.json
@@ -1484,6 +1510,34 @@ func _make_world() -> Object:
 					+ "education ON (nations=%d, status=%s, source=%s)"
 					% [int(edu_info.get("nations", 0)),
 					str(edu_info.get("status", "missing")), source_text])
+	# R5f: trajetoria de urbanizacao (D2). Definicao estatica, antes do mundo.
+	if sim.has_method("set_urban_trajectory"):
+		var trajectory: Variant = _load(URBAN_TRAJECTORY_PATH)
+		var traj_dict: Dictionary = trajectory if trajectory is Dictionary else {}
+		sim.set_urban_trajectory(traj_dict)
+		var traj_info: Dictionary = {}
+		if sim.has_method("get_urban_trajectory_info"):
+			var info: Variant = sim.get_urban_trajectory_info()
+			if info is Dictionary:
+				traj_info = info
+		var expected_traj := (traj_dict.get("nations", {}) as Dictionary).size()
+		var traj_source := String(traj_dict.get("source", ""))
+		var traj_source_ok := traj_source.to_lower().contains(
+			"world urbanization") or traj_source.to_lower().contains("wup")
+		print("[c1] R5f D2 urbanizacao: %d/%d nacoes (status=%s, base=%s, fonte_ok=%s)"
+			% [int(traj_info.get("nations", 0)), expected_traj,
+			str(traj_info.get("status", "missing")),
+			str(traj_info.get("base_year", 0)),
+			"1" if traj_source_ok else "0"])
+		if _people_migration_on and (int(traj_info.get("nations", 0)) == 0
+				or str(traj_info.get("status", "missing")) == "missing"
+				or not traj_source_ok
+				or int(traj_dict.get("base_year", 0)) != 2026):
+			push_error("R5f: D2 ausente/empty/sem fonte WUP/base 2026 com "
+				+ "migration ON (nations=%d, status=%s, base=%s, source=%s)"
+				% [int(traj_info.get("nations", 0)),
+				str(traj_info.get("status", "missing")),
+				str(traj_dict.get("base_year", 0)), traj_source])
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -2316,6 +2370,7 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 				people_flags.get("tfr", false)) else "off",
 			"people_tfr": status_final.get("people_tfr", {}),
 			"people_education": status_final.get("people_education", {}),
+			"people_migration": status_final.get("people_migration", {}),
 		},
 		"series": _r5_series,
 		"pools": _r5_pools,
@@ -4446,6 +4501,11 @@ func _run() -> void:
 	# gate e agregados do fecho. Sem a flag o JSON continua o de antes.
 	if _r5_diag:
 		out["r5_diag"] = r5_final
+	# R5f: diagnostico por nacao da trajetoria (ancora, fluxo, teto). So'
+	# aparece com a flag ON; o status diario ja' leva o resumo
+	# `people_migration`.
+	if _people_migration_on and sim.has_method("get_migration_trajectory_info"):
+		out["migration_trajectory"] = sim.get_migration_trajectory_info()
 	# R3b (diagnóstico): retratos por cidade de `pop.savings` × soma dos
 	# quintis, só com `--r3-savings-diag=1`. Sem a flag o JSON não muda.
 	if _r3_savings_diag:

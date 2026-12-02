@@ -968,14 +968,19 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		"separation_rate_month", people.separation_rate_month);
 	people.employment_rates_valid = match_rate && separation_rate;
 	// N10: maslow/tfr/employment/education exigem cohorts (orcamento,
-	// `female`, emprego e escolaridade sao por celula).
+	// `female`, emprego e escolaridade sao por celula). R5f: a migracao por
+	// trajetoria tambem move PESSOAS nas coortes; sem celulas nao ha fluxo por
+	// coorte, entao a flag cai no caminho legado e o motivo fica registrado.
 	if (!people.cohorts && (people.maslow || people.tfr
-			|| people.employment || people.education)) {
-		add_people_note("maslow/tfr/employment/education exigem people.cohorts");
+			|| people.employment || people.education
+			|| people.migration)) {
+		add_people_note("maslow/tfr/employment/education/migration exigem "
+			"people.cohorts");
 		people.maslow = false;
 		people.tfr = false;
 		people.employment = false;
 		people.education = false;
+		people.migration = false;
 	}
 	sim_core_.set_people_rework(people);
 	status_invalidate();

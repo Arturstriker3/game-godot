@@ -486,6 +486,14 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_education_attainment);
 	ClassDB::bind_method(D_METHOD("get_education_attainment_info"),
 	                     &EconomySim::get_education_attainment_info);
+	// R5f: trajetoria de urbanizacao (D2). Sem o bind o arquivo nunca chega
+	// ao nucleo e a migracao ON cairia no caminho legado em silencio.
+	ClassDB::bind_method(D_METHOD("set_urban_trajectory", "data"),
+	                     &EconomySim::set_urban_trajectory);
+	ClassDB::bind_method(D_METHOD("get_urban_trajectory_info"),
+	                     &EconomySim::get_urban_trajectory_info);
+	ClassDB::bind_method(D_METHOD("get_migration_trajectory_info"),
+	                     &EconomySim::get_migration_trajectory_info);
 	ClassDB::bind_method(D_METHOD("set_informality", "data"),
 	                     &EconomySim::set_informality);
 	ClassDB::bind_method(D_METHOD("set_health_access", "data"),
@@ -4601,6 +4609,24 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		migration["urban_share"] = city->population > 0.0
 			? city->simulation_population / city->population : 0.0;
 		migration["urban_share_ref"] = region.urban_share;
+		// R5f: ancora efetiva e medida nacional viva. OFF nao ganha chave.
+		if (ws_.people_rework.migration) {
+			const auto trajectory =
+				ws_.urban_trajectories.find(city->nation);
+			migration["anchor"] = trajectory != ws_.urban_trajectories.end()
+				? String("trajectory") : String("none");
+			const auto diag = ws_.migration_diag.find(city->nation);
+			if (diag != ws_.migration_diag.end()) {
+				migration["nation_urban_share"] = diag->second.urban_share;
+				migration["nation_urban_gap_definition"] =
+					diag->second.wup_level_2026 > 0.0
+					? diag->second.wup_level_2026
+						- diag->second.urban_share : 0.0;
+				migration["capped"] = diag->second.capped;
+				migration["capped_months"] =
+					diag->second.capped_months;
+			}
+		}
 		out["migration"] = migration;
 	}
 	// B5: infraestrutura do estado â€” nÃ­veis, manutenÃ§Ã£o do dia e os
@@ -5371,6 +5397,172 @@ Dictionary EconomySim::get_education_attainment_info() const {
 	out["education"] = ws_.people_rework.education;
 	out["education_seed"] = String(
 		ws_.people_rework.education_seed.c_str());
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// R5f: TRAJETORIA DE URBANIZACAO (data/definitions/population/
+// urban_trajectory_wup.json -> D2/R5-D8)
+//
+// O arquivo traz, por nacao, `urban_share_by_year` e `delta_by_year`
+// (WUP(y) - WUP(2026)) de 2026 a 2050. A definicao e' ESTATICA: nao entra no
+// save. O R5f persegue a VARIACAO (nunca o nivel): `alvo = U0 + Delta`. Nacao
+// sem a serie COMPLETA (base 2026 + todos os anos ate' last_year) fica fora do
+// mapa -> `migration_anchor = "none"` e o mecanismo de utilidade legado.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_urban_trajectory(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	std::map<std::string, UrbanTrajectory> parsed;
+	int parsed_base = 0;
+	int parsed_last = 0;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		const int base_year = int(nation.get("base_year",
+			root.get("base_year", 0)));
+		const int last_year = int(nation.get("last_year",
+			root.get("last_year", 0)));
+		if (base_year != 2026 || last_year <= base_year
+				|| last_year - base_year >= UrbanTrajectory::kMaxYears) {
+			continue;
+		}
+		const Variant deltas = nation.get("delta_by_year", Variant());
+		const Variant shares = nation.get("urban_share_by_year", Variant());
+		if (deltas.get_type() != Variant::DICTIONARY
+				|| shares.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary delta_map = deltas;
+		const Dictionary share_map = shares;
+		UrbanTrajectory trajectory;
+		trajectory.base_year = base_year;
+		trajectory.last_year = last_year;
+		bool complete = true;
+		for (int year = base_year; year <= last_year; ++year) {
+			const String key = String::num_int64(year);
+			const Variant delta_value = delta_map.get(key, Variant());
+			const Variant share_value = share_map.get(key, Variant());
+			if (delta_value.get_type() == Variant::NIL
+					|| share_value.get_type() == Variant::NIL) {
+				complete = false;
+				break;
+			}
+			const double delta = double(delta_value);
+			const double share = double(share_value);
+			if (!std::isfinite(delta) || !std::isfinite(share)
+					|| share < 0.0 || share > 1.0) {
+				complete = false;
+				break;
+			}
+			trajectory.delta[year - base_year] = delta;
+			trajectory.share[year - base_year] = share;
+		}
+		if (!complete) {
+			continue;
+		}
+		// DeltaWUP(2026) = 0 por definicao: uma serie que viole a identidade
+		// nao pode virar ancora (seria um degrau artificial no mes 1).
+		if (std::fabs(trajectory.delta[0]) > 1e-12) {
+			continue;
+		}
+		trajectory.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = trajectory;
+		if (parsed_base == 0) {
+			parsed_base = base_year;
+			parsed_last = last_year;
+		}
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.urban_trajectories = std::move(parsed);
+	if (ws_.migration_anchor_base_year == 0) {
+		ws_.migration_anchor_base_year = parsed_base;
+	}
+	(void)parsed_last;
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_urban_trajectory_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int64_t>(ws_.urban_trajectories.size());
+	int base_year = 0;
+	int last_year = 0;
+	for (const auto& entry : ws_.urban_trajectories) {
+		if (entry.second.valid) {
+			base_year = entry.second.base_year;
+			last_year = entry.second.last_year;
+			break;
+		}
+	}
+	out["base_year"] = base_year;
+	out["last_year"] = last_year;
+	int64_t missing = 0;
+	for (const City& city : ws_.cities) {
+		const auto found = ws_.urban_trajectories.find(city.nation);
+		if (found == ws_.urban_trajectories.end()
+				|| !found->second.valid) {
+			++missing;
+		}
+	}
+	out["missing_nations"] = missing;
+	out["status"] = ws_.urban_trajectories.empty()
+		? String("missing")
+		: String(missing > 0 ? "partial" : "ok");
+	out["migration"] = ws_.people_rework.migration;
+	out["anchor_nations"] =
+		static_cast<int64_t>(ws_.migration_anchor_u0.size());
+	out["anchor_day"] = ws_.migration_anchor_day;
+	out["capped_months"] = ws_.migration_capped_months;
+	out["unallocated"] = ws_.migration_unallocated_total;
+	out["flow_last"] = ws_.migration_flow_last;
+	out["flow_last_day"] = ws_.migration_flow_last_day;
+	out["load_errors"] = ws_.migration_load_errors;
+	return out;
+}
+
+Dictionary EconomySim::get_migration_trajectory_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["anchor_day"] = ws_.migration_anchor_day;
+	out["anchor_base_year"] = ws_.migration_anchor_base_year;
+	out["capped_months"] = ws_.migration_capped_months;
+	out["unallocated"] = ws_.migration_unallocated_total;
+	out["flow_last"] = ws_.migration_flow_last;
+	out["flow_last_day"] = ws_.migration_flow_last_day;
+	out["load_errors"] = ws_.migration_load_errors;
+	Dictionary nations;
+	for (const auto& entry : ws_.migration_diag) {
+		Dictionary row;
+		row["u0"] = entry.second.u0;
+		row["urban_share"] = entry.second.urban_share;
+		row["target_delta"] = entry.second.target_delta;
+		row["flow"] = entry.second.flow;
+		row["wup_level_2026"] = entry.second.wup_level_2026;
+		row["gap_definition"] = entry.second.wup_level_2026
+			> 0.0 ? entry.second.wup_level_2026
+				- entry.second.urban_share : 0.0;
+		row["has_data"] = entry.second.has_data;
+		row["capped"] = entry.second.capped;
+		row["capped_months"] = entry.second.capped_months;
+		nations[sim_str(entry.first.c_str())] = row;
+	}
+	out["nations"] = nations;
 	return out;
 }
 

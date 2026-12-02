@@ -706,6 +706,10 @@ public:
 	// (poupança acompanha o migrante). Implementada em migration.cpp.
 	// ------------------------------------------------------------------
 	void phase_migration();
+	// R5f: camada NACIONAL da trajetoria (D2). Roda todo dia para congelar a
+	// ancora, mas so' aplica fluxo no inicio de cada janela mensal. Definida em
+	// migration.cpp.
+	void phase_migration_trajectory();
 
 	// ------------------------------------------------------------------
 	// B5 — INFRAESTRUTURA DA REGIÃO (estrada, energia, água). Multiplicadores

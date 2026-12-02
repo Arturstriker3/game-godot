@@ -134,6 +134,11 @@ const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_a
 ## só é lida com `rework.people.education` + `education_seed = "barro_lee"`.
 ## Nação ausente = no_data declarado (edu_years = -1), nunca interpolação.
 const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
+## R5f: trajetória de urbanização da WUP (D2/R5-D8, base 2026). Definição
+## estática; só é lida com `rework.people.migration`. Ausente = todas as
+## nações ficam no mecanismo de utilidade legado (`migration_anchor = "none"`)
+## e o boot publica erro visível (guarda anti-silêncio do R5e).
+const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
 ## B7: taxa de emprego informal por nação (ILOSTAT/ILO) e cobertura de saúde
 ## de referência (WHO UHC SCI). O loader tolera arquivo ausente (cai na âncora
 ## de renda / kHealthAccessDefault quando a nação não tem entrada).
@@ -271,6 +276,13 @@ func _ready() -> void:
 		var education := _load_json_dict_optional(EDUCATION_ATTAINMENT_PATH)
 		sim.set_education_attainment(education)
 		_verify_education_load(sim, education)
+	# R5f: trajetória de urbanização (D2). Definição estática, antes do mundo;
+	# ausente = as nações ficam no mecanismo de utilidade e o status marca
+	# `migration_anchor = "none"` (a guarda publica o erro com a flag ON).
+	if sim.has_method("set_urban_trajectory"):
+		var trajectory := _load_json_dict_optional(URBAN_TRAJECTORY_PATH)
+		sim.set_urban_trajectory(trajectory)
+		_verify_migration_load(sim, trajectory)
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
 	if sim.has_method("set_informality"):
@@ -644,6 +656,82 @@ func _verify_education_load(sim: Object, education: Dictionary) -> void:
 	for message: String in errors:
 		push_error(("R5e: %s (education ON; a escolaridade cairia em no_data "
 			+ "silencioso)") % message)
+
+
+## R5f (guarda anti-silêncio): com `people.migration` ON, um D2
+## vazio/ausente, sem a fonte WUP declarada ou sem 2026 como base não pode
+## virar "migração legada" muda: o boot publica erro visível. Função pura
+## para o teste de regressão poder chamá-la sem mundo.
+static func migration_boot_status(sim: Object,
+		trajectory: Dictionary) -> Dictionary:
+	var out := {
+		"enabled": false,
+		"expected": 0,
+		"loaded": -1,
+		"status": "missing",
+		"source_ok": false,
+		"base_year": 0,
+		"last_year": 0,
+		"errors": PackedStringArray(),
+	}
+	if sim.has_method("get_rework_params"):
+		var params: Variant = sim.get_rework_params()
+		if params is Dictionary:
+			var people: Variant = (params as Dictionary).get("people", {})
+			if people is Dictionary:
+				out["enabled"] = bool((people as Dictionary).get(
+					"migration", false))
+	if not bool(out["enabled"]):
+		return out
+	var nations: Variant = trajectory.get("nations", {})
+	if nations is Dictionary:
+		out["expected"] = (nations as Dictionary).size()
+	var source := String(trajectory.get("source", ""))
+	var source_lower := source.to_lower()
+	out["source_ok"] = source_lower.contains("world urbanization") \
+		or source_lower.contains("wup")
+	out["base_year"] = int(trajectory.get("base_year", 0))
+	out["last_year"] = int(trajectory.get("last_year", 0))
+	if sim.has_method("get_urban_trajectory_info"):
+		var info: Variant = sim.get_urban_trajectory_info()
+		if info is Dictionary:
+			out["loaded"] = int((info as Dictionary).get("nations", -1))
+			out["status"] = String(
+				(info as Dictionary).get("status", "missing"))
+	var errors: PackedStringArray = out["errors"]
+	if int(out["expected"]) <= 0:
+		errors.append("D2 ausente/vazio (sem nacoes em urban_trajectory_wup)")
+	if not bool(out["source_ok"]):
+		errors.append("D2 sem a fonte declarada WUP (`source`)")
+	if int(out["base_year"]) != 2026:
+		errors.append("D2 sem 2026 como ano-base (base_year=%d)"
+			% int(out["base_year"]))
+	if int(out["loaded"]) <= 0 or String(out["status"]) == "missing":
+		errors.append("D2 nao carregou no nucleo (loaded=%d, status=%s)"
+			% [int(out["loaded"]), out["status"]])
+	elif int(out["loaded"]) < int(out["expected"]):
+		errors.append("D2 incompleto (%d/%d nacoes)"
+			% [int(out["loaded"]), int(out["expected"])])
+	out["errors"] = errors
+	return out
+
+
+## Publica o estado do D2 no boot e transforma cada falha em `push_error`
+## visível. OFF continua silencioso (o caminho legado é válido).
+func _verify_migration_load(sim: Object, trajectory: Dictionary) -> void:
+	var status := migration_boot_status(sim, trajectory)
+	if not bool(status.get("enabled", false)):
+		return
+	print(("[R5f] D2 urbanizacao no boot: %d/%d nacoes, status=%s, "
+		+ "base=%s..%s, fonte_ok=%s")
+		% [int(status.get("loaded", -1)), int(status.get("expected", 0)),
+		String(status.get("status", "missing")), str(status.get("base_year", 0)),
+		str(status.get("last_year", 0)),
+		"1" if bool(status.get("source_ok", false)) else "0"])
+	var errors: PackedStringArray = status.get("errors", PackedStringArray())
+	for message: String in errors:
+		push_error(("R5f: %s (migration ON; a trajetoria cairia no gap de "
+			+ "utilidade em silencio)") % message)
 
 
 ## Lê as nações do cenário (JSON) para `_nations` (tag -> {name, flag}).

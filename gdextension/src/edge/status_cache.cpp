@@ -470,6 +470,54 @@ Dictionary EconomySim::get_status() {
 	} else {
 		root.erase("people_education");
 	}
+	// R5f: diagnostico da carga do D2 e da ancora da migracao. So' com a flag
+	// de migracao ON; OFF nao ganha chave nova. `status = "missing"` com a
+	// flag ON e' o erro que a guarda do boot tambem publica (nada silencioso);
+	// `partial` = nacao sem linha em D2 fica no mecanismo de utilidade legado.
+	if (ws_.people_rework.migration) {
+		Dictionary people;
+		people["trajectory_nations"] =
+			static_cast<int64_t>(ws_.urban_trajectories.size());
+		std::map<std::string, bool> with_data;
+		for (const auto& entry : ws_.urban_trajectories) {
+			with_data[entry.first] = entry.second.valid;
+		}
+		int64_t missing = 0;
+		for (const City& city : ws_.cities) {
+			const auto found = with_data.find(city.nation);
+			if (found == with_data.end() || !found->second) {
+				++missing;
+			}
+		}
+		people["no_data_cities"] = missing;
+		people["status"] = ws_.urban_trajectories.empty()
+			? String("missing")
+			: String(missing > 0 ? "partial" : "ok");
+		int base_year = 0;
+		int last_year = 0;
+		for (const auto& entry : ws_.urban_trajectories) {
+			if (entry.second.valid) {
+				base_year = entry.second.base_year;
+				last_year = entry.second.last_year;
+				break;
+			}
+		}
+		people["base_year"] = base_year;
+		people["last_year"] = last_year;
+		people["anchor_nations"] =
+			static_cast<int64_t>(ws_.migration_anchor_u0.size());
+		people["anchor_day"] = ws_.migration_anchor_day;
+		people["capped_months"] = ws_.migration_capped_months;
+		people["unallocated"] = ws_.migration_unallocated_total;
+		people["flow_last"] = ws_.migration_flow_last;
+		people["flow_last_day"] = ws_.migration_flow_last_day;
+		people["load_errors"] = ws_.migration_load_errors;
+		people["error"] = ws_.urban_trajectories.empty()
+			|| ws_.migration_load_errors > 0;
+		root["people_migration"] = people;
+	} else {
+		root.erase("people_migration");
+	}
 	// R1c (QA t177): contadores dos aportes automaticos que a flag desliga.
 	// Com a flag ON `retail_margin` e 0 por construcao; aqui vao o deficit
 	// tarifario NAO coberto, o custo de geracao nao pago e o prejuizo das

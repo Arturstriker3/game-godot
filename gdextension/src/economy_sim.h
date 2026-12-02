@@ -862,6 +862,31 @@ public:
 	Dictionary get_education_attainment_info() const;
 
 	/**
+	 * R5f: carrega a trajetoria de urbanizacao (urban_trajectory_wup.json, D2).
+	 * Definicao ESTATICA (nao entra no save), lida so' com
+	 * `people.migration`. Aceita DICTIONARY com
+	 * {"base_year": 2026, "nations": {tag: {"delta_by_year": {...},
+	 * "urban_share_by_year": {...}}}}. Nacao sem 2026 como base fica FORA do
+	 * mapa: o status marca `migration_anchor = "none"` e o mecanismo de
+	 * utilidade legado continua para ela. Nunca extrapolamos a serie.
+	 */
+	void set_urban_trajectory(const Variant& data);
+
+	/**
+	 * R5f: info da carga estatica do D2 para o loader GDScript e os testes.
+	 * `{"nations": N, "base_year": 2026, "last_year": 2050,
+	 *   "status": "ok|partial|missing", "migration": bool}`.
+	 */
+	Dictionary get_urban_trajectory_info() const;
+
+	/**
+	 * R5f: diagnostico por nacao da ultima janela nacional (status/gates):
+	 * `u0`, `urban_share`, `target_delta`, `flow`, `wup_level_2026`,
+	 * `capped`, `capped_months`, `has_data`. So' leitura; nao vai ao save.
+	 */
+	Dictionary get_migration_trajectory_info() const;
+
+	/**
 	 * B7: carrega a taxa de emprego informal por nação (informality.json) e a
 	 * cobertura de saúde de referência (health_access.json). DEFINIÇÃO estática
 	 * no WorldState (como `age_structures`): a fração inicial é semeada no dia 0
