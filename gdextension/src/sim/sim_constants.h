@@ -170,9 +170,10 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // parâmetros do cérebro econômico da IA (fase A: previsão de caixa + preço
 // esperado). Save v41 carrega com os defaults do struct (`enabled=false`),
 // que reproduzem as decisões atuais.
-// R5a (save v46, aditivo): bloco `pop.cohorts` / `region.cohorts` (40 células
-// × 9 campos). Um mundo com `rework.people.cohorts = false` continua gravando
-// v45, byte a byte; o v46 só nasce com a flag ligada.
+// R5a (save v46, aditivo): bloco `pop.cohorts` / `region.cohorts` (40 celulas
+// x 9 campos). A flag OFF nao emite o bloco: o CONTEUDO e' o do v45, mas o
+// campo `version` e' 46 em todo save (kSaveVersion); o bloco so' existe com
+// `rework.people.cohorts = true`.
 constexpr int kSaveVersion = 46;
 
 // ---------------------------------------------------------------------------
