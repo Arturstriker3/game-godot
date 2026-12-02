@@ -157,6 +157,18 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		}
 		pop["cohorts"] = cohorts_block;
 	}
+	// R5d (save v46, aditivo, SO com a flag de emprego): prontidão das coortes
+	// do dia. `labor_day` escolhe o pêndulo × alocação legada por
+	// `cohorts_ready`; como a semeadura é mensal (cadência A6), uma cidade
+	// pode estar sem células no dia do save. A ausência do bloco `cohorts`
+	// sozinha não distingue "ainda não semeou" de "save anterior ao v46" — o
+	// marcador é o que o load precisa para NÃO criar estado que a memória não
+	// tinha. OFF mantém o save do R5c byte a byte.
+	if (ws.people_rework.employment) {
+		Dictionary employment_state = make_object();
+		employment_state["cohorts_ready"] = cohorts_ready;
+		pop["employment"] = employment_state;
+	}
 	// F7: mercado de trabalho e educação (save v9). Bloco aditivo: os campos
 	// de compatibilidade acima continuam iguais.
 	Dictionary labor = make_object();
@@ -491,6 +503,19 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// (`bands == [8,5]`, `fields == 9`, `cells == 360`); qualquer outro valor é
 	// erro de load — o pool cai no caminho legado, sem interpretação parcial.
 	// A coerência com as chaves antigas (`age_bands`) também é checada.
+	// R5d: bloco `employment` (só existe com a flag de emprego no save). Ele
+	// diz se o pool TINHA células no dia — o load não pode semeá-las.
+	bool employment_marker = false;
+	bool marker_cohorts_ready = false;
+	if (version >= 46) {
+		const Dictionary employment_state =
+			pop.get("employment", Dictionary());
+		if (!employment_state.is_empty()) {
+			employment_marker = true;
+			marker_cohorts_ready =
+				bool(employment_state.get("cohorts_ready", false));
+		}
+	}
 	bool saved_cells_ok = false;
 	if (version >= 46) {
 		const Dictionary block = pop.get("cohorts", Dictionary());
@@ -596,6 +621,12 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			}
 		}
 		city.pop.cohorts_ready = saved_cells_ok;
+		// R5d: o marcador de emprego e o bloco `cohorts` têm de concordar;
+		// divergência é erro de load (sem interpretação parcial nem correção
+		// silenciosa do estado).
+		if (employment_marker && marker_cohorts_ready != saved_cells_ok) {
+			++ws.cohorts_load_errors;
+		}
 		if (has_saved_age_values) {
 			city.pop.health_weight_ref = std::max(0.0,
 				double(pop.get("health_weight_ref", 0.0)));
@@ -632,7 +663,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				const double saved_dependents = std::max(0.0,
 					double(saved_labor.get("dependents",
 						city.pop.dependents)));
-				core.apply_demography(city, false);
+				core.apply_demography(city, false, false);
 				city.pop.population = saved_population_value;
 				city.simulation_population = saved_simulation;
 				city.pop.working_age = saved_working_age;
@@ -644,21 +675,48 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				for (int band = 0; band < kAgeBands; ++band) {
 					city.pop.age_band[band] = saved_age_values[band];
 				}
-				if (ws.people_rework.cohorts && legacy_strata_ok) {
+				// R5d: com o bloco `employment` (flag de emprego no save) o
+				// estado de prontidão vem do DOCUMENTO. Pool sem células no
+				// save = pool sem células na memória: o load NÃO semeia (a
+				// cadência mensal do caminho direto semeia no mesmo dia nos
+				// dois braços). Só save antigo (sem o bloco) migra aqui.
+				const bool allow_seed = !employment_marker;
+				if (ws.people_rework.cohorts && legacy_strata_ok && allow_seed) {
 					// v45→v46 (e bloco de celulas rejeitado): as 40 celulas
 					// nascem das margens GRAVADAS (`age_band[5]` ×
 					// `stratum_people[5]`), com as razoes do dado de 8 faixas.
 					// Nada e' inventado para tras.
 					core.seed_cohorts_from_legacy(city);
 				}
-				core.apply_demography(city);
-				// O bloco de trabalho acima montou `students` antes de as
-				// coortes existirem (`children` ainda 0). Recalcula aqui para o
-				// status logo após o load e um save sem tick fecharem exato.
-				city.pop.students = city.pop.children
-					+ city.pop.studying[0] + city.pop.studying[1];
-				city.pop.dependents = std::max(0.0,
-					city.pop.population - city.pop.labor_force);
+				core.apply_demography(city, true, allow_seed);
+				if (employment_marker) {
+					// Sem células, `apply_demography` recalcula os escalares
+					// pelas faixas (pode mover 1 ulp) e trocaria a população
+					// pela soma. Devolve os valores GRAVADOS da memória.
+					city.pop.population = saved_population;
+					city.simulation_population = std::max(0.0, saved_population);
+					city.pop.working_age = std::max(0.0,
+						double(saved_labor.get("working_age",
+							city.pop.working_age)));
+					city.pop.retirees = std::max(0.0,
+						double(saved_labor.get("retirees", city.pop.retirees)));
+					city.pop.students = std::max(0.0,
+						double(saved_labor.get("students", city.pop.students)));
+					city.pop.recruit_reserve = std::max(0.0,
+						double(saved_labor.get("recruit_reserve",
+							city.pop.recruit_reserve)));
+					city.pop.dependents = std::max(0.0,
+						double(pop.get("dependents", city.pop.dependents)));
+				} else {
+					// O bloco de trabalho acima montou `students` antes de as
+					// coortes existirem (`children` ainda 0). Recalcula aqui
+					// para o status logo após o load e um save sem tick
+					// fecharem exato.
+					city.pop.students = city.pop.children
+						+ city.pop.studying[0] + city.pop.studying[1];
+					city.pop.dependents = std::max(0.0,
+						city.pop.population - city.pop.labor_force);
+				}
 			}
 		} else {
 			const double old_working = std::max(0.0, city.pop.working_age);

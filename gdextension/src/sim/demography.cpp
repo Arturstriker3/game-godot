@@ -59,7 +59,8 @@ void SimCore::seed_demography(City& city) {
 	pop.demography_ready = true;
 }
 
-void SimCore::apply_demography(City& city, bool project_from_cells) {
+void SimCore::apply_demography(City& city, bool project_from_cells,
+		bool seed_cohorts_if_missing) {
 	seed_demography(city);
 	Pop& pop = city.pop;
 	if (!pop.demography_ready) {
@@ -71,7 +72,9 @@ void SimCore::apply_demography(City& city, bool project_from_cells) {
 	// `project_from_cells=false` é o load: as faixas gravadas são a memória
 	// EXATA (mobilidade de estrato chama `sync_people` e deixa as células 1 ulp
 	// à frente do `age_band`), então não se projeta nem se troca a população.
-	seed_cohorts(city);
+	if (seed_cohorts_if_missing) {
+		seed_cohorts(city);
+	}
 	if (pop.cohorts_ready && project_from_cells) {
 		cohorts::project_age_bands(pop.cohorts, pop.age_band);
 		pop.population = cohorts::people_total(pop.cohorts);

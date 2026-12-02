@@ -377,3 +377,38 @@ TEST_CASE("R5a: layout invalido eh erro de load, sem leitura parcial") {
 			source.ws.cities[0].pop.age_band[old]) <= 1e-12);
 	}
 }
+
+TEST_CASE("R5d: sem coortes no save, load com emprego NAO semeia (marcador)") {
+	// O bug do round-trip do emprego: uma cidade pode estar sem celulas no dia
+	// do save (a semeadura e' mensal, por cadencia A6). O load semeava as
+	// celulas e o motor de emprego (`cohorts_ready`) passava a rodar so' no
+	// braco split. O bloco `employment` grava a prontidao e o load devolve o
+	// estado da MEMORIA, sem reprojetar faixas nem trocar escalares.
+	ogs::test::PocketWorld source;
+	ogs::City& city = source.ws.cities[0];
+	prepare_legacy_demography(city, source.core);
+	enable_cohorts(source.ws);
+	source.ws.people_rework.employment = true;
+	REQUIRE_FALSE(city.pop.cohorts_ready);
+	canonicalize(city.pop);
+	const double age_before = city.pop.age_band[2];
+	const double working_before = city.pop.working_age;
+	const double population_before = city.pop.population;
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	const ogs::save::Value& saved_pop = saved["cities"][0]["pop"];
+	REQUIRE(saved_pop.has("employment"));
+	CHECK_FALSE(bool(saved_pop["employment"]["cohorts_ready"]));
+
+	ogs::test::PocketWorld target;
+	enable_cohorts(target.ws);
+	target.ws.people_rework.employment = true;
+	ogs::save::from_value(target.ws, target.core, saved);
+	CHECK(target.ws.cohorts_load_errors == 0);
+	CHECK_FALSE(target.ws.cities[0].pop.cohorts_ready);
+	CHECK(target.ws.cities[0].pop.cohorts.empty());
+	// Faixas e escalares GRAVADOS (nada reprojetado).
+	CHECK(target.ws.cities[0].pop.age_band[2] == age_before);
+	CHECK(target.ws.cities[0].pop.working_age == working_before);
+	CHECK(target.ws.cities[0].pop.population == population_before);
+}

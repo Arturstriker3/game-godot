@@ -928,7 +928,13 @@ public:
 	// `project_from_cells=false` (R5a, só no load): as 5 faixas já vêm do save
 	// EXATAS (a memória pode estar 1 ulp à frente da projeção das células após
 	// `sync_people`/mobilidade); recalcula só os derivados a partir delas.
-	void apply_demography(City& city, bool project_from_cells = true);
+	// `seed_cohorts_if_missing=false` (R5d, só no load com o bloco de emprego):
+	// NÃO cria células que a memória não tinha — o load devolve o estado
+	// gravado, e a semeadura acontece no mesmo dia do caminho direto (cadência
+	// mensal). Sem isso, um pool sem coortes no save ganhava células no load e
+	// o motor de emprego (`cohorts_ready`) passava a rodar só no braço split.
+	void apply_demography(City& city, bool project_from_cells = true,
+		bool seed_cohorts_if_missing = true);
 	// F9: semeia os grupos a partir dos ativos privados (idempotente).
 	void seed_groups();
 	// Id de receita -> índice no `recipe_lookup` (-1 se não existir).
