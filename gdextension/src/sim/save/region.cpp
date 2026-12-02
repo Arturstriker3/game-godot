@@ -54,20 +54,14 @@ void write(Dictionary& entry, const City& city) {
 	}
 	region_entry["states"] = region_states;
 	// R5a: coortes 8×5 do interior. Mesmo bloco/ordem do urbano; `ready` é o
-	// `cohorts_ready` do pool (§3.2.1) e as projeções P4 vão junto.
+	// `cohorts_ready` do pool (§3.2.1). As faixas vão EXATAS da memória (a
+	// mobilidade de estrato pode deixá-las 1 ulp à frente das células).
 	const bool region_cohorts_ready = region.cohorts_ready
 		&& region.cohorts.size() == static_cast<std::size_t>(kCohortCells);
-	double projected_age[kAgeBands] = {};
-	double projected_people[kIncomeStrata] = {};
-	if (region_cohorts_ready) {
-		cohorts::project_age_bands(region.cohorts, projected_age);
-		cohorts::project_strata(region.cohorts, projected_people);
-	}
 	Array region_age_bands = make_array();
 	if (region.demography_ready) {
 		for (int band = 0; band < kAgeBands; ++band) {
-			region_age_bands.append(region_cohorts_ready ? projected_age[band]
-				: std::max(0.0, region.age_band[band]));
+			region_age_bands.append(std::max(0.0, region.age_band[band]));
 		}
 	}
 	region_entry["age_bands"] = region_age_bands;
@@ -108,8 +102,7 @@ void write(Dictionary& entry, const City& city) {
 	Array region_savings = make_array();
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		region_income_share.append(region.strata_income_share[s]);
-		region_people.append(region_cohorts_ready ? projected_people[s]
-			: region.stratum_people[s]);
+		region_people.append(region.stratum_people[s]);
 		region_savings.append(region.stratum_savings[s]);
 	}
 	region_strata["income_share"] = region_income_share;
@@ -499,7 +492,9 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			core.seed_region_cohorts_from_legacy(city);
 		}
 		const double saved_region_pop = city.region.region_pop;
-		core.apply_region_demography(city);
+		// R5a: as faixas e o `region_pop` gravados são a memória exata; não se
+		// projeta das células (1 ulp após `sync_people`) nem se reescreve o total.
+		core.apply_region_demography(city, false);
 		if (city.region.cohorts_ready) {
 			// O documento gravado é a verdade: a recomposição da projeção pode
 			// diferir por 1 ulp (soma de faixas) e não é uma mudança de estado.

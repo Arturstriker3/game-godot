@@ -18,6 +18,7 @@
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
+#include "sim/sim_day.h"
 #include "sim/world_state.h"
 
 #include <algorithm>
@@ -239,8 +240,60 @@ TEST_CASE("R5a: round-trip v46 preserva as 40 celulas bit a bit") {
 	CHECK_MESSAGE(after_json == before, first_difference(before, after_json));
 }
 
-TEST_CASE("R5a: v45 -> v46 deriva as celulas das margens gravadas") {
+TEST_CASE("R5a: load preserva as faixas exatas e o tick seguinte e' identico") {
+	// O bug do round-trip: a mobilidade de estrato chama `sync_people`, que
+	// redesenha as celulas dentro de cada faixa; a soma por faixa pode ficar
+	// 1 ulp atras do `age_band` da memoria. Gravar a PROJECAO das celulas e
+	// restaura-la no load fazia o proximo tick divergir do caminho direto
+	// (`children`, `students` e `life_expectancy`).
 	ogs::test::PocketWorld source;
+	prepare_legacy_demography(source.ws.cities[0], source.core);
+	enable_cohorts(source.ws);
+	source.core.seed_cohorts_from_legacy(source.ws.cities[0]);
+	source.core.apply_demography(source.ws.cities[0]);
+	canonicalize(source.ws.cities[0].pop);
+	REQUIRE(source.ws.cities[0].pop.cohorts_ready);
+
+	// Faixa 0 um ulp acima da projecao das celulas (o estado que a mobilidade
+	// deixa na memoria), com os derivados recalculados a partir dela — e' o que
+	// um tick de verdade teria no dia do save.
+	ogs::Pop& memory = source.ws.cities[0].pop;
+	const double nudged = std::nextafter(memory.age_band[0],
+		memory.age_band[0] + 1.0);
+	REQUIRE(nudged != memory.age_band[0]);
+	memory.age_band[0] = nudged;
+	source.core.apply_demography(source.ws.cities[0], false);
+	canonicalize(memory);
+	CHECK(memory.children == memory.age_band[0]);
+
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+
+	ogs::test::PocketWorld target;
+	enable_cohorts(target.ws);
+	ogs::save::from_value(target.ws, target.core, saved);
+	REQUIRE(target.ws.cohorts_load_errors == 0);
+	REQUIRE(target.ws.cities[0].pop.cohorts_ready);
+	// O load devolve o valor da memoria, nao a projecao das celulas.
+	CHECK(target.ws.cities[0].pop.age_band[0] == nudged);
+	CHECK(target.ws.cities[0].pop.children == memory.children);
+	CHECK(target.ws.cities[0].pop.health_need_factor
+		== memory.health_need_factor);
+	CHECK(target.ws.cities[0].pop.education_need_factor
+		== memory.education_need_factor);
+
+	// Trajetoria: um tick nos dois lados tem de fechar no mesmo documento.
+	ogs::tick_day(source.ws, source.core);
+	ogs::tick_day(target.ws, target.core);
+	const std::string after_source = ogs::save::dump_json(
+		ogs::save::to_value(source.ws, source.core));
+	const std::string after_target = ogs::save::dump_json(
+		ogs::save::to_value(target.ws, target.core));
+	CHECK_MESSAGE(after_source == after_target,
+		first_difference(after_source, after_target));
+}
+
+TEST_CASE("R5a: v45 -> v46 deriva as celulas das margens gravadas") {	ogs::test::PocketWorld source;
 	prepare_legacy_demography(source.ws.cities[0], source.core);
 	const double population = source.ws.cities[0].pop.population;
 	const double saved_bands[ogs::kAgeBands] = {

@@ -678,7 +678,9 @@ public:
 	// etária nacional). Idempotente; sem dado para a nação NÃO faz nada.
 	void seed_region_demography(City& city);
 	// Deriva os totais do interior a partir das coortes (region_pop = soma).
-	void apply_region_demography(City& city);
+	// `project_from_cells=false` (R5a, só no load): as 5 faixas vêm exatas do
+	// save e não são reescritas pela projeção das células (1 ulp).
+	void apply_region_demography(City& city, bool project_from_cells = true);
 	// Semeia os 5 quintis do interior: 20% de pessoas cada; `shares` (5) são
 	// os quintis de renda observados (ou nullptr = 20% iguais — ausência
 	// explícita). Idempotente.
@@ -898,7 +900,10 @@ public:
 	// B1: deriva população total, idade ativa, aposentados, crianças, reserva
 	// recrutável e os fatores de necessidade de saúde/educação das coortes.
 	// Chama seed_demography; sem dado, retorna sem tocar em nada.
-	void apply_demography(City& city);
+	// `project_from_cells=false` (R5a, só no load): as 5 faixas já vêm do save
+	// EXATAS (a memória pode estar 1 ulp à frente da projeção das células após
+	// `sync_people`/mobilidade); recalcula só os derivados a partir delas.
+	void apply_demography(City& city, bool project_from_cells = true);
 	// F9: semeia os grupos a partir dos ativos privados (idempotente).
 	void seed_groups();
 	// Id de receita -> índice no `recipe_lookup` (-1 se não existir).

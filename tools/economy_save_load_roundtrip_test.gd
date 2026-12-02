@@ -1,26 +1,26 @@
-﻿extends SceneTree
+﻿﻿extends SceneTree
 
-## Teste de determinismo do save/load do nÃºcleo econÃ´mico C++ (revisÃ£o Q-008/S5).
+## Teste de determinismo do save/load do núcleo econômico C++ (revisão Q-008/S5).
 ##
-## Verifica que "salvar no dia N, carregar e rodar atÃ© M" produz exatamente o
-## mesmo estado que "rodar direto atÃ© M". Ã‰ a guarda da migraÃ§Ã£o do estado para
+## Verifica que "salvar no dia N, carregar e rodar até M" produz exatamente o
+## mesmo estado que "rodar direto até M". É a guarda da migração do estado para
 ## `ogs::WorldState` (S5a): se algum campo saiu do save (`to_dict`/
-## `from_dict`) ou algum estado transitÃ³rio do `SimCore` fosse, por engano,
-## necessÃ¡rio ao dia seguinte, o caminho "load + continua" divergiria do "direto".
+## `from_dict`) ou algum estado transitório do `SimCore` fosse, por engano,
+## necessário ao dia seguinte, o caminho "load + continua" divergiria do "direto".
 ##
-## Roda SEM IA (nÃºcleo determinÃ­stico): a IA vive em GDScript (EconomicAI) e o
-## estado dela NÃƒO faz parte do save C++ â€” o determinismo da IA Ã© coberto pelos
-## goldens S0 (`real_60_ai`). Aqui o que se isola Ã© o round-trip do nÃºcleo.
+## Roda SEM IA (núcleo determinístico): a IA vive em GDScript (EconomicAI) e o
+## estado dela NÃO faz parte do save C++ — o determinismo da IA é coberto pelos
+## goldens S0 (`real_60_ai`). Aqui o que se isola é o round-trip do núcleo.
 ##
 ##   godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd \
 ##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1]
 ##
 ## `--people-cohorts=1` (R5a) liga `rework.people.cohorts` e carrega a estrutura
 ## de OITO faixas antes do mundo: exercita o save v46 (bloco `cohorts`) no
-## round-trip real e imprime o tamanho do JSON do save (gate do Â§4.3-C).
+## round-trip real e imprime o tamanho do JSON do save (gate do §4.3-C).
 
 const GeographyServiceScript := preload("res://core/economy/geography_service.gd")
-## B3: dado de regiÃ£o (estados inteiros) â€” anexa `region` a cada cidade.
+## B3: dado de região (estados inteiros) — anexa `region` a cada cidade.
 const RegionDataScript := preload("res://core/economy/region_data.gd")
 
 const AGRIA_CENTER := Vector2(2532.6, 571.4)
@@ -46,10 +46,10 @@ const MUNICIPAL_FINANCE_PATH := "res://data/definitions/economy/municipal_financ
 var _days := 60
 var _save_at := 30
 var _mode := "world"
-## R5a: braÃ§o do save v46 (coortes). Sem a flag, o teste continua o de antes.
+## R5a: braço do save v46 (coortes). Sem a flag, o teste continua o de antes.
 var _people_cohorts := false
 var _failures: Array[String] = []
-## R5a: status final dos dois braÃ§os, para publicar o primeiro campo divergente.
+## R5a: status final dos dois braços, para publicar o primeiro campo divergente.
 var _straight_status_json := ""
 var _split_status_json := ""
 var _straight_save: Dictionary = {}
@@ -112,10 +112,10 @@ func _sha(json_str: String) -> String:
 	return json_str.sha256_text()
 
 
-## Carrega as tabelas externas (bens/receitas/necessidades/serviÃ§os/moedas/
-## emprego) ANTES de inicializar o mundo â€” mesma ordem do jogo ao vivo. O load
-## (`from_dict`) resolve a receita de cada construÃ§Ã£o por id, entÃ£o as
-## tabelas precisam estar carregadas no destino tambÃ©m.
+## Carrega as tabelas externas (bens/receitas/necessidades/serviços/moedas/
+## emprego) ANTES de inicializar o mundo — mesma ordem do jogo ao vivo. O load
+## (`from_dict`) resolve a receita de cada construção por id, então as
+## tabelas precisam estar carregadas no destino também.
 func _load_chains(sim) -> void:
 	sim.set_goods(_load_array(GOODS_PATH))
 	sim.set_recipes(_load_array(RECIPES_PATH))
@@ -128,14 +128,14 @@ func _load_chains(sim) -> void:
 		var sector := _load_dict(SECTOR_EMPLOYMENT_PATH)
 		if not sector.is_empty():
 			sim.set_sector_employment(sector)
-	# B1: estrutura etÃ¡ria por naÃ§Ã£o (definiÃ§Ã£o estÃ¡tica), antes de criar o
-	# mundo â€” e antes do `from_dict`, que semeia as coortes na migraÃ§Ã£o.
+	# B1: estrutura etária por nação (definição estática), antes de criar o
+	# mundo — e antes do `from_dict`, que semeia as coortes na migração.
 	if sim.has_method("set_age_structure"):
 		var age_structure := _load_dict(AGE_STRUCTURE_PATH)
 		if not age_structure.is_empty():
 			sim.set_age_structure(age_structure)
 	# R5a: estrutura de 8 faixas + flag `people.cohorts` (save v46), antes do
-	# mundo e antes do `from_dict` (que deriva as cÃ©lulas do v45 no load).
+	# mundo e antes do `from_dict` (que deriva as células do v45 no load).
 	if _people_cohorts and sim.has_method("set_age_structure8"):
 		var age8 := _load_dict(AGE_STRUCTURE_8_PATH)
 		if not age8.is_empty():
@@ -145,8 +145,8 @@ func _load_chains(sim) -> void:
 		sim.set_rework_params({"people": {"cohorts": true}})
 
 
-## Â§19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
-## cidade). Sem os arquivos, as cidades ficam sem dado urbano â€” o save/load
+## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
+## cidade). Sem os arquivos, as cidades ficam sem dado urbano — o save/load
 ## continua coberto, com os vetores vazios.
 func _load_urban(sim) -> void:
 	if not sim.has_method("set_urban"):
@@ -158,7 +158,7 @@ func _load_urban(sim) -> void:
 		_load_dict(MUNICIPAL_FINANCE_PATH))
 
 
-## Cria o mundo real (cities/ports/buildings.json) sem IA, ou o cenÃ¡rio demo
+## Cria o mundo real (cities/ports/buildings.json) sem IA, ou o cenário demo
 ## AGRIA/PORTUS (initialize_scenario + geografia). Devolve o `EconomySim` pronto.
 func _make_world() -> Object:
 	var sim = EconomySim.new()
@@ -179,18 +179,27 @@ func _make_world() -> Object:
 		_fail("cenario vazio (cidades=%d, construcoes=%d)" % [
 			cities.size(), buildings.size()])
 		return sim
-	# B3: regiÃ£o (estados inteiros) viaja no save pelo bloco `region`.
+	# B3: região (estados inteiros) viaja no save pelo bloco `region`.
 	RegionDataScript.attach(cities)
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
 	return sim
 
 
+## Tica um dia pelo caminho do JOGO (`tick_and_publish` + `get_status`): o
+## retrato semanal de trabalho das nações continua valendo após o load. O
+## `tick_day()` dos goldens desliga a semeadura semanal e, num cache frio
+## (pós-load), publicaria o dia corrente — divergência de STATUS, não de mundo.
+func _tick(sim) -> Dictionary:
+	sim.tick_and_publish()
+	return sim.get_status()
+
+
 ## Tica `days` dias e devolve {save_sha256, status_sha256} do estado final.
 func _run_straight(days: int) -> Dictionary:
 	var sim := _make_world()
 	for day in days:
-		var status: Dictionary = sim.tick_day()
+		var status: Dictionary = _tick(sim)
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
 			_fail("direto: dia %d: invariante violado: %s" % [day + 1, String(violations[0])])
@@ -205,7 +214,7 @@ func _run_straight(days: int) -> Dictionary:
 func _run_split(save_at: int, days: int) -> Dictionary:
 	var sim := _make_world()
 	for day in save_at:
-		var status: Dictionary = sim.tick_day()
+		var status: Dictionary = _tick(sim)
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
 			_fail("split: dia %d: invariante violado antes do save: %s" % [
@@ -240,10 +249,10 @@ func _run_split(save_at: int, days: int) -> Dictionary:
 				str(city_after["pop"].get("strata", {}))])
 
 	for day in range(save_at, days):
-		var status: Dictionary = restored.tick_day()
+		var status: Dictionary = _tick(restored)
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
-			_fail("split: dia %d: invariante violado apÃ³s carregar: %s" % [
+			_fail("split: dia %d: invariante violado após carregar: %s" % [
 				day + 1, String(violations[0])])
 			break
 	_split_save = restored.to_dict()
@@ -251,7 +260,7 @@ func _run_split(save_at: int, days: int) -> Dictionary:
 	return _final_hashes(restored)
 
 
-## Primeiro campo divergente entre dois status (mesma Ã¡rvore de dicionÃ¡rios).
+## Primeiro campo divergente entre dois status (mesma árvore de dicionários).
 func _first_diff(left: Variant, right: Variant, path: String) -> String:
 	if typeof(left) != typeof(right):
 		return "%s: tipo %d != %d" % [path, typeof(left), typeof(right)]
@@ -283,8 +292,8 @@ func _first_diff(left: Variant, right: Variant, path: String) -> String:
 func _final_hashes(sim) -> Dictionary:
 	var save_dict: Dictionary = sim.to_dict()
 	var status_dict: Dictionary = sim.get_status()
-	# Mesma serializaÃ§Ã£o do hash (ordenada, precisÃ£o total): o tamanho medido Ã©
-	# o do JSON do save, a mÃ©trica do gate de tamanho (R5_plano.md Â§4.3-C).
+	# Mesma serialização do hash (ordenada, precisão total): o tamanho medido é
+	# o do JSON do save, a métrica do gate de tamanho (R5_plano.md §4.3-C).
 	var save_json := JSON.stringify(save_dict, "", true, true)
 	return {
 		"save_sha256": _sha(save_json),
@@ -318,13 +327,13 @@ func _run() -> void:
 
 	if _failures.is_empty():
 		if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
-			_fail("save: direto != split (load no dia %d nÃ£o reproduz o estado direto)" % _save_at)
+			_fail("save: direto != split (load no dia %d não reproduz o estado direto)" % _save_at)
 		if String(straight.get("status_sha256", "")) != String(split.get("status_sha256", "")):
-			_fail("status: direto != split (load no dia %d nÃ£o reproduz o estado direto)" % _save_at)
+			_fail("status: direto != split (load no dia %d não reproduz o estado direto)" % _save_at)
 		if int(straight.get("save_bytes", 0)) != int(split.get("save_bytes", 0)):
 			_fail("save: tamanho direto != split (%.2f MB vs %.2f MB)" % [
 				straight_mb, split_mb])
 
 	if _failures.is_empty():
-		print("[roundtrip] OK: save no dia %d + continuar atÃ© %d == rodar %d dias direto (0 diffs)." % [
+		print("[roundtrip] OK: save no dia %d + continuar até %d == rodar %d dias direto (0 diffs)." % [
 			_save_at, _days, _days])

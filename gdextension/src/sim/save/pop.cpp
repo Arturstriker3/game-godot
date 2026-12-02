@@ -95,21 +95,16 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	// B1 (save v16): coortes etárias (5 faixas) e os pesos de referência de
 	// saúde/educação do dia da semeadura. Array vazio = cidade sem estrutura
 	// nacional (perfil paramétrico legado, sem coorte a persistir).
-	// R5a: quando as coortes estão prontas, `age_bands` é a PROJEÇÃO P4 das
-	// células (mesma fórmula do load), escrita na hora de salvar.
+	// R5a: quando as coortes estão prontas, `age_bands` é o VALOR EXATO da
+	// memória — que pode estar 1 ulp à frente da projeção das células após a
+	// mobilidade de estrato (`sync_people`). Gravar a projeção recalculada e
+	// restaurá-la no load fazia o próximo tick divergir do caminho direto.
 	const bool cohorts_ready = city.pop.cohorts_ready
 		&& city.pop.cohorts.size() == static_cast<std::size_t>(kCohortCells);
-	double projected_age[kAgeBands] = {};
-	double projected_people[kIncomeStrata] = {};
-	if (cohorts_ready) {
-		cohorts::project_age_bands(city.pop.cohorts, projected_age);
-		cohorts::project_strata(city.pop.cohorts, projected_people);
-	}
 	Array age_bands = make_array();
 	if (city.pop.demography_ready) {
 		for (int band = 0; band < kAgeBands; ++band) {
-			age_bands.append(cohorts_ready ? projected_age[band]
-				: std::max(0.0, city.pop.age_band[band]));
+			age_bands.append(std::max(0.0, city.pop.age_band[band]));
 		}
 	}
 	pop["age_bands"] = age_bands;
@@ -217,8 +212,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	Array strata_lifecycle = make_array();
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		strata_income_share.append(city.pop.strata_income_share[s]);
-		strata_people.append(cohorts_ready ? projected_people[s]
-			: city.pop.stratum_people[s]);
+		strata_people.append(city.pop.stratum_people[s]);
 		strata_wage_factor.append(city.pop.stratum_wage_factor[s]);
 		strata_capital_share.append(city.pop.stratum_capital_share[s]);
 		strata_savings.append(city.pop.stratum_savings[s]);
@@ -588,13 +582,18 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			// coortes exige o perfil etario pronto (§3.2 regra 1).
 			city.pop.demography_ready = true;
 			if (city.pop.cohorts_ready) {
-				// v46 com células: elas são a verdade da idade e as projeções
-				// gravadas já batem com elas (validadas ≤ 1e-9). `apply_demography`
-				// atualiza os fatores derivados NÃO gravados (saúde/educação);
-				// os escalares GRAVADOS são restaurados do DOCUMENTO em seguida —
-				// o load não pode reescrever por 1 ulp o que veio do save.
-				cohorts::project_age_bands(city.pop.cohorts,
-					city.pop.age_band);
+				// v46 com células: as FAIXAS GRAVADAS são o estado EXATO da
+				// memória e já batem com as células (≤ 1e-9). Elas não são
+				// reescritas pela projeção: `sync_people` (mobilidade de
+				// estrato) deixa as células 1 ulp à frente do `age_band`, e o
+				// load precisa devolver exatamente o que o caminho direto tem.
+				// `apply_demography(..., false)` recalcula só os derivados NÃO
+				// gravados (crianças, fatores de saúde/educação) a partir das
+				// faixas restauradas; os escalares gravados são restaurados do
+				// documento em seguida.
+				for (int band = 0; band < kAgeBands; ++band) {
+					city.pop.age_band[band] = saved_age_values[band];
+				}
 				const double saved_population_value = city.pop.population;
 				const double saved_simulation = city.simulation_population;
 				const double saved_working_age = std::max(0.0,
@@ -610,7 +609,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				const double saved_dependents = std::max(0.0,
 					double(saved_labor.get("dependents",
 						city.pop.dependents)));
-				core.apply_demography(city);
+				core.apply_demography(city, false);
 				city.pop.population = saved_population_value;
 				city.simulation_population = saved_simulation;
 				city.pop.working_age = saved_working_age;

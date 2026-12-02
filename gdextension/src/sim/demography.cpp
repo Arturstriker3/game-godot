@@ -59,7 +59,7 @@ void SimCore::seed_demography(City& city) {
 	pop.demography_ready = true;
 }
 
-void SimCore::apply_demography(City& city) {
+void SimCore::apply_demography(City& city, bool project_from_cells) {
 	seed_demography(city);
 	Pop& pop = city.pop;
 	if (!pop.demography_ready) {
@@ -68,8 +68,11 @@ void SimCore::apply_demography(City& city) {
 	// R5a: com as coortes ligadas, as células são a verdade da idade e da
 	// população; `age_band[5]` é a projeção P4. Sem células (flag OFF, sem
 	// dado de 8 faixas ou pool com população 0) tudo segue o caminho legado.
+	// `project_from_cells=false` é o load: as faixas gravadas são a memória
+	// EXATA (mobilidade de estrato chama `sync_people` e deixa as células 1 ulp
+	// à frente do `age_band`), então não se projeta nem se troca a população.
 	seed_cohorts(city);
-	if (pop.cohorts_ready) {
+	if (pop.cohorts_ready && project_from_cells) {
 		cohorts::project_age_bands(pop.cohorts, pop.age_band);
 		pop.population = cohorts::people_total(pop.cohorts);
 	}
@@ -79,8 +82,10 @@ void SimCore::apply_demography(City& city) {
 		total += pop.age_band[band];
 	}
 	// A população da cidade É a soma das coortes (população variável).
-	city.simulation_population = total;
-	pop.population = total;
+	if (project_from_cells) {
+		city.simulation_population = total;
+		pop.population = total;
+	}
 	pop.children = pop.age_band[0];
 	// Idade ativa = 15-24 + 25-44 + 45-64 (aposentadoria em 65).
 	pop.working_age = pop.age_band[1] + pop.age_band[2] + pop.age_band[3];

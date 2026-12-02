@@ -21,6 +21,115 @@ namespace godot {
 
 using namespace ogs;
 
+Dictionary EconomySim::nation_labor_state_to_dict() const {
+	// R5a: retrato semanal de trabalho das nações como estado de STATUS. Só o
+	// `get_status()` o publica; a simulação não o lê. Vai no documento para um
+	// save→load no mesmo dia publicar o mesmo retrato do caminho direto.
+	Dictionary block;
+	block["day"] = labor_snapshot_day_;
+	Array nations;
+	for (const NationLaborSnapshot& snap : labor_snapshot_) {
+		Dictionary row;
+		row["tag"] = String(snap.tag.c_str());
+		row["working_age"] = snap.working_age;
+		row["labor_force"] = snap.labor_force;
+		row["employed"] = snap.employed;
+		row["unemployed"] = snap.unemployed;
+		row["students"] = snap.students;
+		row["recruit_reserve"] = snap.recruit_reserve;
+		row["income_population"] = snap.income_population;
+		row["productivity_weighted"] = snap.productivity_weighted;
+		row["minimum_wage"] = snap.minimum_wage;
+		row["wage_rigidity"] = snap.wage_rigidity;
+		Array education;
+		Array labor_force_by_level;
+		Array employed_by_level;
+		Array unemployed_by_level;
+		Array vacancies_by_level;
+		Array wage_weighted;
+		Array wage_weight;
+		Array income_share;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			education.append(snap.education[level]);
+			labor_force_by_level.append(snap.labor_force_by_level[level]);
+			employed_by_level.append(snap.employed_by_level[level]);
+			unemployed_by_level.append(snap.unemployed_by_level[level]);
+			vacancies_by_level.append(snap.vacancies_by_level[level]);
+			wage_weighted.append(snap.wage_weighted[level]);
+			wage_weight.append(snap.wage_weight[level]);
+		}
+		for (int level = 0; level < kIncomeLevels; ++level) {
+			income_share.append(snap.income_share[level]);
+		}
+		row["education"] = education;
+		row["labor_force_by_level"] = labor_force_by_level;
+		row["employed_by_level"] = employed_by_level;
+		row["unemployed_by_level"] = unemployed_by_level;
+		row["vacancies_by_level"] = vacancies_by_level;
+		row["wage_weighted"] = wage_weighted;
+		row["wage_weight"] = wage_weight;
+		row["income_share"] = income_share;
+		nations.append(row);
+	}
+	block["nations"] = nations;
+	return block;
+}
+
+void EconomySim::nation_labor_state_from_dict(const Dictionary& data) {
+	labor_snapshot_.clear();
+	labor_snapshot_day_ = -1;
+	if (data.is_empty()) {
+		return;
+	}
+	const Array nations = data.get("nations", Array());
+	for (int i = 0; i < nations.size(); ++i) {
+		if (nations[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary row = nations[i];
+		NationLaborSnapshot snap;
+		snap.tag = std::string(
+			String(row.get("tag", "")).utf8().get_data());
+		snap.working_age = double(row.get("working_age", 0.0));
+		snap.labor_force = double(row.get("labor_force", 0.0));
+		snap.employed = double(row.get("employed", 0.0));
+		snap.unemployed = double(row.get("unemployed", 0.0));
+		snap.students = double(row.get("students", 0.0));
+		snap.recruit_reserve = double(row.get("recruit_reserve", 0.0));
+		snap.income_population = double(row.get("income_population", 0.0));
+		snap.productivity_weighted =
+			double(row.get("productivity_weighted", 0.0));
+		snap.minimum_wage = double(row.get("minimum_wage", 0.0));
+		snap.wage_rigidity = double(row.get("wage_rigidity", 0.0));
+		const auto read_values = [&row](const char* key, double* out,
+				int count) {
+			const Array values = row.get(key, Array());
+			for (int level = 0; level < count && level < values.size();
+					++level) {
+				out[level] = double(values[level]);
+			}
+		};
+		read_values("education", snap.education, kEducationLevels);
+		read_values("labor_force_by_level", snap.labor_force_by_level,
+			kEducationLevels);
+		read_values("employed_by_level", snap.employed_by_level,
+			kEducationLevels);
+		read_values("unemployed_by_level", snap.unemployed_by_level,
+			kEducationLevels);
+		read_values("vacancies_by_level", snap.vacancies_by_level,
+			kEducationLevels);
+		read_values("wage_weighted", snap.wage_weighted,
+			kEducationLevels);
+		read_values("wage_weight", snap.wage_weight, kEducationLevels);
+		read_values("income_share", snap.income_share, kIncomeLevels);
+		labor_snapshot_.push_back(snap);
+	}
+	const int day = int(data.get("day", -1));
+	if (day >= 0) {
+		labor_snapshot_day_ = day;
+	}
+}
+
 void EconomySim::capture_nation_labor() {
 	// S17/A4: o agregado `nations[].labor` Ã© semanal. Capturado no fecho do dia
 	// `day % 7 == 0` como doubles puros, para um `get_status()` sob demanda em

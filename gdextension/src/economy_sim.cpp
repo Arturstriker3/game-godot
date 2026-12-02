@@ -7012,7 +7012,17 @@ bool EconomySim::apply_spend_government(const String& city_id, double amount) {
 
 Dictionary EconomySim::to_dict() const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
-	return ogs::edge::to_dict(ws_, sim_core_, &ai_phase_.potential_cache());
+	Dictionary out = ogs::edge::to_dict(ws_, sim_core_,
+		&ai_phase_.potential_cache());
+	// R5a: o retrato semanal de `nations[].labor` é cache de status; sem ele no
+	// documento, um load no meio da semana faz o `get_status()` seguinte
+	// divergir do caminho direto (cache frio publica o dia corrente). Bloco
+	// ADITIVO: as chaves do save v46 continuam idênticas; a simulação não lê
+	// este bloco. Antes do primeiro tick não há retrato, então ele não existe.
+	if (labor_snapshot_day_ >= 0) {
+		out["nation_labor"] = nation_labor_state_to_dict();
+	}
+	return out;
 }
 
 void EconomySim::set_urban(const Dictionary& urban_land,
@@ -7565,6 +7575,14 @@ void EconomySim::from_dict(const Dictionary& data) {
 	commands_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ogs::edge::from_dict(ws_, sim_core_, data, &ai_phase_.potential_cache());
+	// R5a: o retrato semanal de trabalho das nações volta do documento (bloco
+	// aditivo do `to_dict` com as coortes). Sem o bloco (save antigo/OFF), o
+	// primeiro tick captura o retrato do dia, como antes.
+	{
+		const Dictionary labor_state =
+			data.get("nation_labor", Dictionary());
+		nation_labor_state_from_dict(labor_state);
+	}
 	// R4b-1: um save nao herda os contadores de leitura da arbitragem.
 	sim_core_.reset_arb_stats();
 	// C4 (D-110): o save v31 migrado nÃ£o tem nomes e o v32 pode vir de outro
@@ -7583,7 +7601,12 @@ Dictionary EconomySim::to_snapshot() const {
 	Dictionary snapshot;
 	snapshot["definitions"] =
 		ogs::edge::to_godot(ogs::save::definitions_to(ws_));
-	snapshot["save"] = ogs::edge::to_dict(ws_, sim_core_, &ai_phase_.potential_cache());
+	Dictionary save_block = ogs::edge::to_dict(ws_, sim_core_,
+		&ai_phase_.potential_cache());
+	if (labor_snapshot_day_ >= 0) {
+		save_block["nation_labor"] = nation_labor_state_to_dict();
+	}
+	snapshot["save"] = save_block;
 	return snapshot;
 }
 
@@ -7624,6 +7647,12 @@ void EconomySim::from_snapshot(const Dictionary& snapshot) {
 	ogs::save::definitions_from(ws_, definition_data);
 	ogs::edge::from_dict(ws_, sim_core_,
 		static_cast<Dictionary>(save_block), &ai_phase_.potential_cache());
+	{
+		const Dictionary loaded_save = static_cast<Dictionary>(save_block);
+		const Dictionary labor_state =
+			loaded_save.get("nation_labor", Dictionary());
+		nation_labor_state_from_dict(labor_state);
+	}
 	// R4b-1: um snapshot nao herda os contadores da arbitragem.
 	sim_core_.reset_arb_stats();
 	// `land_capacity` Ã© dado de geografia e sÃ³ pode entrar depois das cidades:

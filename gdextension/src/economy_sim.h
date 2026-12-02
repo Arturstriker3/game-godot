@@ -1935,6 +1935,13 @@ private:
 	const NationLaborSnapshot* find_labor_snapshot(const std::string& tag) const;
 	int labor_snapshot_day_ = -1;
 	std::vector<NationLaborSnapshot> labor_snapshot_;
+	// R5a: o retrato semanal de trabalho das nações é um cache de STATUS (não
+	// entra na simulação), mas o `get_status()` o publica. Sem persistir, um
+	// save→load no mesmo dia faz o primeiro tick capturar um retrato novo e o
+	// status divergir do caminho direto. Vai no documento como bloco aditivo
+	// `nation_labor` (só com `people.cohorts`, para o save OFF ficar o de antes).
+	Dictionary nation_labor_state_to_dict() const;
+	void nation_labor_state_from_dict(const Dictionary& data);
 	// A4: no caminho `tick_day()` (tools/testes/goldens) o primeiro build de um
 	// slot calcula o trabalho do dia corrente, como sempre; no caminho do jogo
 	// (sem status diário) ele é semeado pelo retrato semanal.
