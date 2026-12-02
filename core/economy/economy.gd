@@ -268,8 +268,9 @@ func _ready() -> void:
 	# R5e: escolaridade por faixa (D1). Definição estática, antes do mundo;
 	# ausente = as nações ficam em no_data e o perfil paramétrico legado.
 	if sim.has_method("set_education_attainment"):
-		sim.set_education_attainment(
-			_load_json_dict_optional(EDUCATION_ATTAINMENT_PATH))
+		var education := _load_json_dict_optional(EDUCATION_ATTAINMENT_PATH)
+		sim.set_education_attainment(education)
+		_verify_education_load(sim, education)
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
 	if sim.has_method("set_informality"):
@@ -571,6 +572,78 @@ func _verify_mortality8_load(sim: Object, mortality: Dictionary) -> void:
 	if expected > 0 and loaded < expected:
 		push_error(("R5c: D6 incompleto (%d/%d nações) com people.tfr ON; "
 			+ "as nações faltantes usariam a duplicação") % [loaded, expected])
+
+
+## R5e (fix do QA): guarda anti-silêncio do D1, irmã da R5c do D6. Com
+## `people.education` ON, um D1 vazio/ausente (ou sem a fonte declarada
+## Barro-Lee) não pode virar `status=missing` mudo: o boot publica erro
+## visível. Função pura para o teste de regressão poder chamá-la sem mundo.
+static func education_boot_status(sim: Object,
+		education: Dictionary) -> Dictionary:
+	var out := {
+		"enabled": false,
+		"seed": "",
+		"expected": 0,
+		"loaded": -1,
+		"status": "missing",
+		"source_ok": false,
+		"errors": PackedStringArray(),
+	}
+	if sim.has_method("get_rework_params"):
+		var params: Variant = sim.get_rework_params()
+		if params is Dictionary:
+			var people: Variant = (params as Dictionary).get("people", {})
+			if people is Dictionary:
+				out["enabled"] = bool(
+					(people as Dictionary).get("education", false))
+				out["seed"] = String(
+					(people as Dictionary).get("education_seed", ""))
+	if not bool(out["enabled"]):
+		return out
+	var nations: Variant = education.get("nations", {})
+	if nations is Dictionary:
+		out["expected"] = (nations as Dictionary).size()
+	var source := String(education.get("source", ""))
+	out["source_ok"] = source.to_lower().contains("barro")
+	if sim.has_method("get_education_attainment_info"):
+		var info: Variant = sim.get_education_attainment_info()
+		if info is Dictionary:
+			out["loaded"] = int((info as Dictionary).get("nations", -1))
+			out["status"] = String(
+				(info as Dictionary).get("status", "missing"))
+	var errors: PackedStringArray = out["errors"]
+	if String(out["seed"]) != "barro_lee":
+		errors.append("education_seed efetivo e' '%s' (exige barro_lee)"
+			% out["seed"])
+	if int(out["expected"]) <= 0:
+		errors.append("D1 ausente/vazio (sem nacoes em education_attainment)")
+	if not bool(out["source_ok"]):
+		errors.append("D1 sem a fonte declarada Barro-Lee (`source`)")
+	if int(out["loaded"]) <= 0 or String(out["status"]) == "missing":
+		errors.append("D1 nao carregou no nucleo (loaded=%d, status=%s)"
+			% [int(out["loaded"]), out["status"]])
+	elif int(out["loaded"]) < int(out["expected"]):
+		errors.append("D1 incompleto (%d/%d nacoes)"
+			% [int(out["loaded"]), int(out["expected"])])
+	out["errors"] = errors
+	return out
+
+
+## Publica o estado do D1 no boot e transforma cada falha em `push_error`
+## visível. OFF continua silencioso (o caminho legado é válido).
+func _verify_education_load(sim: Object, education: Dictionary) -> void:
+	var status := education_boot_status(sim, education)
+	if not bool(status.get("enabled", false)):
+		return
+	print(("[R5e] D1 escolaridade no boot: %d/%d nacoes, status=%s, "
+		+ "seed=%s, fonte_ok=%s")
+		% [int(status.get("loaded", -1)), int(status.get("expected", 0)),
+		String(status.get("status", "missing")), String(status.get("seed", "")),
+		"1" if bool(status.get("source_ok", false)) else "0"])
+	var errors: PackedStringArray = status.get("errors", PackedStringArray())
+	for message: String in errors:
+		push_error(("R5e: %s (education ON; a escolaridade cairia em no_data "
+			+ "silencioso)") % message)
 
 
 ## Lê as nações do cenário (JSON) para `_nations` (tag -> {name, flag}).
