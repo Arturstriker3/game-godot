@@ -229,6 +229,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_cohorts.cpp
     tests/test_arbitrage.cpp
         tests/test_seasonal_grace.cpp
+        tests/test_maslow.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

@@ -1293,17 +1293,22 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		}
 	}
 
-	// Identidades do gate B (relativas; 0 = exato).
+	// Identidades do gate B (relativas; 0 = exato). `level_spend` pode estar
+	// menor que `kMaxNeedsLevels` num mundo sem `init_pop_needs` (teste/chamada
+	// direta): a leitura é guardada e devolve 0 como a escrita acima.
+	auto level_spend_at = [&pop](std::size_t index) {
+		return index < pop.level_spend.size() ? pop.level_spend[index] : 0.0;
+	};
 	const double id0 = std::fabs(pop.maslow_spend[0] - pop.food_spend)
 		/ std::max(1.0, std::fabs(pop.food_spend));
 	const double id1 = std::fabs(pop.maslow_spend[1] - rent_total)
 		/ std::max(1.0, std::fabs(rent_total));
 	const double id2 = std::fabs(pop.maslow_spend[2]
-		- (pop.level_spend[0] - pop.food_spend))
+		- (level_spend_at(0) - pop.food_spend))
 		/ std::max(1.0, std::fabs(pop.maslow_spend[2]));
-	const double id3 = std::fabs(pop.maslow_spend[3] - pop.level_spend[1])
+	const double id3 = std::fabs(pop.maslow_spend[3] - level_spend_at(1))
 		/ std::max(1.0, std::fabs(pop.maslow_spend[3]));
-	const double id4 = std::fabs(pop.maslow_spend[4] - pop.level_spend[2])
+	const double id4 = std::fabs(pop.maslow_spend[4] - level_spend_at(2))
 		/ std::max(1.0, std::fabs(pop.maslow_spend[4]));
 	const double identity_error = std::max(std::max(id0, id1),
 		std::max(std::max(id2, id3), id4));

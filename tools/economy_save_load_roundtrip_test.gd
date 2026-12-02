@@ -1,4 +1,4 @@
-﻿﻿extends SceneTree
+﻿extends SceneTree
 
 ## Teste de determinismo do save/load do núcleo econômico C++ (revisão Q-008/S5).
 ##
@@ -13,11 +13,15 @@
 ## goldens S0 (`real_60_ai`). Aqui o que se isola é o round-trip do núcleo.
 ##
 ##   godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd \
-##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1]
+##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1] \
+##     [--people-maslow=0/1] [--maslow-elasticity=e2,e3,e4] \
+##     [--maslow-income-exponent=g2,g3,g4]
 ##
 ## `--people-cohorts=1` (R5a) liga `rework.people.cohorts` e carrega a estrutura
 ## de OITO faixas antes do mundo: exercita o save v46 (bloco `cohorts`) no
 ## round-trip real e imprime o tamanho do JSON do save (gate do §4.3-C).
+## `--people-maslow=1` (R5b) liga o consumo Maslow (exige coortes, N10) e as
+## curvas: sem elas, usa as PROVISÓRIAS DECLARADAS de R5.md §R5b.
 
 const GeographyServiceScript := preload("res://core/economy/geography_service.gd")
 ## B3: dado de região (estados inteiros) — anexa `region` a cada cidade.
@@ -48,6 +52,15 @@ var _save_at := 30
 var _mode := "world"
 ## R5a: braço do save v46 (coortes). Sem a flag, o teste continua o de antes.
 var _people_cohorts := false
+## R5b: braço do consumo Maslow (exige coortes) e as duas curvas declaradas.
+var _people_maslow := false
+var _maslow_elasticity := PackedFloat64Array()
+var _maslow_income_exponent := PackedFloat64Array()
+# R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
+# docs/economy/rework/R5.md §R5b). Só valem quando o teste pede Maslow sem
+# passar as curvas — a calibração substitui os valores no rework.json.
+const MASLOW_ELASTICITY_DECLARED := [0.60, 0.30, 0.15]
+const MASLOW_INCOME_EXPONENT_DECLARED := [0.0, 0.5, 1.0]
 var _failures: Array[String] = []
 ## R5a: status final dos dois braços, para publicar o primeiro campo divergente.
 var _straight_status_json := ""
@@ -67,8 +80,29 @@ func _init() -> void:
 		elif arg.begins_with("--people-cohorts"):
 			_people_cohorts = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-maslow="):
+			_people_maslow = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-maslow"):
+			_people_maslow = true
+		elif arg.begins_with("--maslow-elasticity="):
+			_maslow_elasticity = _parse_triplet(
+				arg.split("=", true, 1)[1])
+		elif arg.begins_with("--maslow-income-exponent="):
+			_maslow_income_exponent = _parse_triplet(
+				arg.split("=", true, 1)[1])
 	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
 		_people_cohorts = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "":
+		_people_maslow = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
+	# N10: maslow exige coortes; sem curvas explícitas valem as DECLARADAS.
+	if _people_maslow:
+		_people_cohorts = true
+		if _maslow_elasticity.size() != 3:
+			_maslow_elasticity = PackedFloat64Array(
+				MASLOW_ELASTICITY_DECLARED)
+		if _maslow_income_exponent.size() != 3:
+			_maslow_income_exponent = PackedFloat64Array(
+				MASLOW_INCOME_EXPONENT_DECLARED)
 	_run()
 	if _failures.is_empty():
 		quit(0)
@@ -112,6 +146,17 @@ func _sha(json_str: String) -> String:
 	return json_str.sha256_text()
 
 
+## R5b: lê uma trinca "a,b,c" das curvas (vazia se a forma for inválida).
+func _parse_triplet(text: String) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var parts := text.split(",", false)
+	if parts.size() != 3:
+		return out
+	for part in parts:
+		out.append(float(part.strip_edges()))
+	return out
+
+
 ## Carrega as tabelas externas (bens/receitas/necessidades/serviços/moedas/
 ## emprego) ANTES de inicializar o mundo — mesma ordem do jogo ao vivo. O load
 ## (`from_dict`) resolve a receita de cada construção por id, então as
@@ -134,7 +179,7 @@ func _load_chains(sim) -> void:
 		var age_structure := _load_dict(AGE_STRUCTURE_PATH)
 		if not age_structure.is_empty():
 			sim.set_age_structure(age_structure)
-	# R5a: estrutura de 8 faixas + flag `people.cohorts` (save v46), antes do
+	# R5a/R5b: estrutura de 8 faixas + flags `people` (save v46), antes do
 	# mundo e antes do `from_dict` (que deriva as células do v45 no load).
 	if _people_cohorts and sim.has_method("set_age_structure8"):
 		var age8 := _load_dict(AGE_STRUCTURE_8_PATH)
@@ -142,7 +187,16 @@ func _load_chains(sim) -> void:
 			sim.set_age_structure8(age8)
 		# Só o bloco `people`: o teste isola o núcleo (bancos/externo/preços
 		# ficam no default compilado, como no braço sem coortes).
-		sim.set_rework_params({"people": {"cohorts": true}})
+		var people := {"cohorts": true}
+		if _people_maslow:
+			people["maslow"] = true
+			people["maslow_elasticity"] = [
+				_maslow_elasticity[0], _maslow_elasticity[1],
+				_maslow_elasticity[2]]
+			people["maslow_income_exponent"] = [
+				_maslow_income_exponent[0], _maslow_income_exponent[1],
+				_maslow_income_exponent[2]]
+		sim.set_rework_params({"people": people})
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de

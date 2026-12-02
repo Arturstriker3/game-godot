@@ -205,6 +205,12 @@ var _people_maslow_on := false
 var _people_maslow_set := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
+# R5b: curvas PROVISÓRIAS DECLARADAS do laboratório — mesmos valores de
+# `sim_constants.h` (kMaslowElasticity/kMaslowIncomeExponent), registrados em
+# docs/economy/rework/R5.md §R5b. Usadas quando o braço A/B pede Maslow sem
+# passar as curvas na linha de comando.
+const MASLOW_ELASTICITY_DECLARED := [0.60, 0.30, 0.15]
+const MASLOW_INCOME_EXPONENT_DECLARED := [0.0, 0.5, 1.0]
 # R4a (rework.prices.floor_cost): braço A/B do piso = custo variável
 # (`--prices-floor=0/1` / OGS_C1_PRICES_FLOOR). Sem override vale o
 # rework.json — que NAO tem o bloco `prices` nesta branch, ou seja, OFF. Só
@@ -715,6 +721,17 @@ func _init() -> void:
 					_goods_diag_ids.append(good_id)
 	if _control_path.is_empty() and OS.get_environment("OGS_C1_CONTROL") != "":
 		_control_path = OS.get_environment("OGS_C1_CONTROL")
+	# R5b (N10): `maslow` exige `cohorts`; o braço A/B liga os dois juntos e,
+	# quando as curvas não vieram na linha de comando, usa as DECLARADAS.
+	if _people_maslow_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+		if _maslow_elasticity.size() != 3:
+			_maslow_elasticity = PackedFloat64Array(
+				MASLOW_ELASTICITY_DECLARED)
+		if _maslow_income_exponent.size() != 3:
+			_maslow_income_exponent = PackedFloat64Array(
+				MASLOW_INCOME_EXPONENT_DECLARED)
 	_run()
 
 

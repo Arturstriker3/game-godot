@@ -585,6 +585,15 @@ constexpr double kServiceAnchorScaleMax = 4.0;
 // preço sub-calibrado que o teto 0,68 mascarava (Q-004).
 constexpr double kServiceMarginCalibration = 0.85;
 constexpr double kServiceSpendShare = 0.45;
+// R5b (R5_plano.md §2.2): curvas PROVISÓRIAS DECLARADAS do alocador Maslow,
+// nos degraus 2, 3 e 4 (`share = e[k] · ratio^g[k]`). O plano NÃO fixa os
+// números (§4.1: o rework.json entrega `null` até a calibração); estes são o
+// default do LABORATÓRIO do R5b, registrado em docs/economy/rework/R5.md
+// §R5b. A forma exige g[4] > g[3] > g[2] >= 0 (validada no load); a
+// calibração medida substitui os valores e os promove ao rework.json.
+// e[2] > e[3] > e[4] mantém a fração de comida decrescente (gate Engel).
+constexpr double kMaslowElasticity[3] = {0.60, 0.30, 0.15};
+constexpr double kMaslowIncomeExponent[3] = {0.0, 0.5, 1.0};
 constexpr double kTaxRate = 0.15;
 constexpr double kTransferShare = 1.0;
 constexpr double kCapitalDistribution = 1.0;
