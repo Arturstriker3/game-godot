@@ -21,7 +21,9 @@
 ## de OITO faixas antes do mundo: exercita o save v46 (bloco `cohorts`) no
 ## round-trip real e imprime o tamanho do JSON do save (gate do §4.3-C).
 ## `--people-maslow=1` (R5b) liga o consumo Maslow (exige coortes, N10) e as
-## curvas: sem elas, usa as PROVISÓRIAS DECLARADAS de R5.md §R5b.
+## curvas: sem elas, usa as PROVISÓRIAS DECLARADAS de R5.md §R5b. Os contadores
+## acumulados do gate B no status (`status.maslow.cells/checks/max_*`) saem da
+## comparação (não são estado salvo); o teste cobra `cells` > 0 e 0 violações.
 
 const GeographyServiceScript := preload("res://core/economy/geography_service.gd")
 ## B3: dado de região (estados inteiros) — anexa `region` a cada cidade.
@@ -249,6 +251,28 @@ func _tick(sim) -> Dictionary:
 	return sim.get_status()
 
 
+## R5b: o bloco `maslow` do status são CONTADORES acumulados de diagnóstico
+## (`cells`, `checks`, `max_*_error`), não estado do mundo — o save não os
+## carrega e, depois do load, eles recomeçam do zero. Comparar o bloco faria o
+## braço direto (60 d de contagem) divergir do split (30 d + 30 d) mesmo com o
+## mundo idêntico. O estado Maslow de verdade (`maslow_spend`/`maslow_level`)
+## continua comparado dentro das fichas de cidade/região; aqui o bloco sai da
+## comparação e é SUBSTITUÍDO por uma checagem explícita: com Maslow ligado o
+## gate B precisa ter rodado (`cells` > 0) e 0 violações (os limiares são os do
+## próprio gate: identidade/orçamento <= 1e-6, partida dobrada <= 1e-9).
+func _status_for_compare(status: Dictionary) -> Dictionary:
+	var out: Dictionary = status.duplicate(true)
+	var diag: Variant = out.get("maslow", {})
+	if diag is Dictionary and not (diag as Dictionary).is_empty():
+		if int((diag as Dictionary).get("cells", 0)) <= 0:
+			_fail("maslow: gate B nao rodou (status.maslow.cells = 0)")
+		var violations := int((diag as Dictionary).get("violations", 0))
+		if violations != 0:
+			_fail("maslow: gate B com %d violacoes" % violations)
+	out.erase("maslow")
+	return out
+
+
 ## Tica `days` dias e devolve {save_sha256, status_sha256} do estado final.
 func _run_straight(days: int) -> Dictionary:
 	var sim := _make_world()
@@ -259,7 +283,8 @@ func _run_straight(days: int) -> Dictionary:
 			_fail("direto: dia %d: invariante violado: %s" % [day + 1, String(violations[0])])
 			break
 	_straight_save = sim.to_dict()
-	_straight_status_json = JSON.stringify(sim.get_status(), "", true, true)
+	_straight_status_json = JSON.stringify(
+		_status_for_compare(sim.get_status()), "", true, true)
 	return _final_hashes(sim)
 
 
@@ -310,7 +335,8 @@ func _run_split(save_at: int, days: int) -> Dictionary:
 				day + 1, String(violations[0])])
 			break
 	_split_save = restored.to_dict()
-	_split_status_json = JSON.stringify(restored.get_status(), "", true, true)
+	_split_status_json = JSON.stringify(
+		_status_for_compare(restored.get_status()), "", true, true)
 	return _final_hashes(restored)
 
 
@@ -345,7 +371,7 @@ func _first_diff(left: Variant, right: Variant, path: String) -> String:
 
 func _final_hashes(sim) -> Dictionary:
 	var save_dict: Dictionary = sim.to_dict()
-	var status_dict: Dictionary = sim.get_status()
+	var status_dict: Dictionary = _status_for_compare(sim.get_status())
 	# Mesma serialização do hash (ordenada, precisão total): o tamanho medido é
 	# o do JSON do save, a métrica do gate de tamanho (R5_plano.md §4.3-C).
 	var save_json := JSON.stringify(save_dict, "", true, true)
