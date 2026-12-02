@@ -14,6 +14,7 @@
 
 #include "sim_constants.h"
 #include "sim_types.h"
+#include "world_state.h"
 
 #include <algorithm>
 #include <cmath>
@@ -82,6 +83,152 @@ inline double savings_total(const std::vector<CohortCell>& cells) {
 		total += std::max(0.0, cell.savings);
 	}
 	return total;
+}
+
+// R5c - mulheres em idade fertil (15-49) das 8 faixas: 15-24, 25-34, 35-44
+// inteiras e a fracao `phi` (45-49) de 45-54. `phi` e' o MESMO usado na
+// derivacao de `k_tfr` no load (kTfrPhi4549).
+inline double female_fertile_total(const std::vector<CohortCell>& cells,
+		double phi) {
+	return band_female(cells, 1) + band_female(cells, 2)
+		+ band_female(cells, 3) + phi * band_female(cells, 4);
+}
+
+// R5c - nascimentos do mes. Flag OFF: a MESMA expressao do legado
+// (`total * CBR/1000/12`), bit a bit. ON com k valido: k * TFR * W15-49 / 12
+// (TFR = WPP puro; modificadores OFF). k invalido (nacao sem TFR/W15-49)
+// mantem o caminho CBR e publica `tfr_k_source = "none"`.
+inline double births_month8(const std::vector<CohortCell>& cells,
+		double total, const AgeStructure8& structure, bool tfr_on) {
+	if (tfr_on && structure.k_valid && structure.tfr > 0.0) {
+		return structure.k_tfr * structure.tfr
+			* female_fertile_total(cells, kTfrPhi4549) / 12.0;
+	}
+	return total * structure.births_per_1000 / 1000.0 / 12.0;
+}
+
+// R5c - reparte as mortes das 5 faixas antigas nas 8. A massa de cada faixa
+// antiga e' FIXA (vem de `mortality_month`, que normaliza por `shape_total`):
+// aqui so' se decide como ela se divide entre as duas metades.
+//
+//   * `weight8 == nullptr` (flag OFF ou nacao sem D6): a duplicacao declarada
+//     do R5a - proporcional as pessoas de cada metade (pesos iguais);
+//   * `weight8 != nullptr` (D6/R5-D10): forma = pessoas * indice WPP da faixa,
+//     que refina o gradiente de 25-44, 45-64 e 65+ sem mudar a massa.
+// Zero pessoas na metade => zero mortes nela (nada e' inventado).
+inline void death_split8(const std::vector<CohortCell>& cells,
+		const double death_band[kAgeBands], const double* weight8,
+		double out[kCohortBands]) {
+	for (int b = 0; b < kCohortBands; ++b) {
+		out[b] = 0.0;
+	}
+	if (cells.size() != static_cast<std::size_t>(kCohortCells)) {
+		return;
+	}
+	for (int old = 0; old < kAgeBands; ++old) {
+		double parts[kCohortBands] = {};
+		double parts_total = 0.0;
+		for (int b = 0; b < kCohortBands; ++b) {
+			if (kCohortOldBand[b] != old) {
+				continue;
+			}
+			parts[b] = std::max(0.0, band_total(cells, b));
+			parts_total += parts[b];
+		}
+		if (parts_total <= kEps) {
+			continue;
+		}
+		const double mass = std::max(0.0, death_band[old]);
+		if (weight8 != nullptr) {
+			double shape[kCohortBands] = {};
+			double shape_total = 0.0;
+			for (int b = 0; b < kCohortBands; ++b) {
+				if (kCohortOldBand[b] != old) {
+					continue;
+				}
+				shape[b] = parts[b] * std::max(0.0, weight8[b]);
+				shape_total += shape[b];
+			}
+			if (shape_total > kEps) {
+				for (int b = 0; b < kCohortBands; ++b) {
+					if (kCohortOldBand[b] == old) {
+						out[b] = mass * shape[b] / shape_total;
+					}
+				}
+				continue;
+			}
+		}
+		for (int b = 0; b < kCohortBands; ++b) {
+			if (kCohortOldBand[b] == old) {
+				out[b] = mass * parts[b] / parts_total;
+			}
+		}
+	}
+}
+
+// R5c - expectativa de vida (tabua ABREVIADA) a partir das 8 faixas:
+//   mx_i = mortes_i / pop_i (anualizada), q_i = 1 - exp(-mx_i * largura_i),
+//   75+ aberta (L = sobreviventes / mx), e0 = Sigma L_i / l_0.
+// As mortes usam a mesma base de `mortality_month` (CDR) e a mesma reparticao
+// de `death_split8`; `weight8` e' o D6 (nullptr = duplicacao). Metrica
+// derivada, nunca semeada.
+inline double life_expectancy_8bands(const std::vector<CohortCell>& cells,
+		bool ready, double deaths_month, double cdr_per_1000,
+		const double* weight8) {
+	if (!ready || cells.size() != static_cast<std::size_t>(kCohortCells)) {
+		return 0.0;
+	}
+	const double total = people_total(cells);
+	if (total <= 1e-9) {
+		return 0.0;
+	}
+	double pop5[kAgeBands] = {};
+	for (int b = 0; b < kCohortBands; ++b) {
+		pop5[kCohortOldBand[b]] += std::max(0.0, band_total(cells, b));
+	}
+	double shape5[kAgeBands];
+	double shape5_total = 0.0;
+	for (int old = 0; old < kAgeBands; ++old) {
+		shape5[old] = std::max(0.0, pop5[old]) * kAgeDeathWeight[old];
+		shape5_total += shape5[old];
+	}
+	if (shape5_total <= 1e-12) {
+		return 0.0;
+	}
+	const double base_deaths = total * std::max(0.0, cdr_per_1000)
+		/ 1000.0 / 12.0;
+	const double deaths = std::max(std::max(0.0, deaths_month), base_deaths);
+	if (deaths <= 1e-12) {
+		return 0.0;
+	}
+	double death5[kAgeBands];
+	for (int old = 0; old < kAgeBands; ++old) {
+		death5[old] = deaths * shape5[old] / shape5_total;
+	}
+	double death8[kCohortBands];
+	death_split8(cells, death5, weight8, death8);
+	// Larguras em anos; 75+ e' aberta (largura 0).
+	static const double kWidth[kCohortBands] = {
+		15.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 0.0};
+	double survivors = total;
+	double person_years = 0.0;
+	for (int b = 0; b < kCohortBands; ++b) {
+		const double people = std::max(0.0, band_total(cells, b));
+		const double mx_year = people > 1e-9
+			? (death8[b] / people) * 12.0 : 0.0;
+		if (b == kCohortBands - 1) {
+			if (mx_year > 1e-12) {
+				person_years += survivors / mx_year;
+			}
+			break;
+		}
+		const double q = std::clamp(
+			1.0 - std::exp(-mx_year * kWidth[b]), 0.0, 1.0);
+		const double next = survivors * (1.0 - q);
+		person_years += 0.5 * (survivors + next) * kWidth[b];
+		survivors = next;
+	}
+	return person_years / total;
 }
 
 // Projeta as 8 faixas nas 5 antigas (P4): 0-14, 15-24, 25-44, 45-64, 65+.

@@ -14,7 +14,7 @@
 ##
 ##   godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd \
 ##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1] \
-##     [--people-maslow=0/1] [--maslow-elasticity=e2,e3,e4] \
+##     [--people-maslow=0/1] [--people-tfr=0/1] [--maslow-elasticity=e2,e3,e4] \
 ##     [--maslow-income-exponent=g2,g3,g4]
 ##
 ## `--people-cohorts=1` (R5a) liga `rework.people.cohorts` e carrega a estrutura
@@ -43,6 +43,7 @@ const CURRENCIES_PATH := "res://data/definitions/economy/currencies.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
 const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -56,6 +57,7 @@ var _mode := "world"
 var _people_cohorts := false
 ## R5b: braço do consumo Maslow (exige coortes) e as duas curvas declaradas.
 var _people_maslow := false
+var _people_tfr := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
@@ -86,6 +88,10 @@ func _init() -> void:
 			_people_maslow = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-maslow"):
 			_people_maslow = true
+		elif arg.begins_with("--people-tfr="):
+			_people_tfr = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-tfr"):
+			_people_tfr = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -96,6 +102,8 @@ func _init() -> void:
 		_people_cohorts = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "":
 		_people_maslow = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_TFR") != "":
+		_people_tfr = OS.get_environment("OGS_C1_PEOPLE_TFR") != "0"
 	# N10: maslow exige coortes; sem curvas explícitas valem as DECLARADAS.
 	if _people_maslow:
 		_people_cohorts = true
@@ -105,6 +113,9 @@ func _init() -> void:
 		if _maslow_income_exponent.size() != 3:
 			_maslow_income_exponent = PackedFloat64Array(
 				MASLOW_INCOME_EXPONENT_DECLARED)
+	# R5c (N10): `tfr` tambem exige coortes.
+	if _people_tfr:
+		_people_cohorts = true
 	_run()
 	if _failures.is_empty():
 		quit(0)
@@ -187,6 +198,10 @@ func _load_chains(sim) -> void:
 		var age8 := _load_dict(AGE_STRUCTURE_8_PATH)
 		if not age8.is_empty():
 			sim.set_age_structure8(age8)
+		if _people_tfr and sim.has_method("set_mortality_by_age8"):
+			var mortality := _load_dict(MORTALITY_BY_AGE_PATH)
+			if not mortality.is_empty():
+				sim.set_mortality_by_age8(mortality)
 		# Só o bloco `people`: o teste isola o núcleo (bancos/externo/preços
 		# ficam no default compilado, como no braço sem coortes).
 		var people := {"cohorts": true}
@@ -198,6 +213,8 @@ func _load_chains(sim) -> void:
 			people["maslow_income_exponent"] = [
 				_maslow_income_exponent[0], _maslow_income_exponent[1],
 				_maslow_income_exponent[2]]
+		if _people_tfr:
+			people["tfr"] = true
 		sim.set_rework_params({"people": people})
 
 

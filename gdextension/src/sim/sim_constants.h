@@ -195,7 +195,13 @@ constexpr int kCohortFields = 9;
 // Faixa antiga (5) que contém cada faixa nova (8): 0-14, 15-24, 25-44
 // (25-34 + 35-44), 45-64 (45-54 + 55-64) e 65+ (65-74 + 75+).
 constexpr int kCohortOldBand[8] = {0, 1, 2, 2, 3, 3, 4, 4};
-// Envelhecimento das 8 faixas — MESMA regra do legado, 1/largura da faixa de
+// R5c - fracao da faixa 45-54 que esta em idade fertil (45-49). O arquivo
+// versionado de 8 faixas nao traz idade simples; o plano (§2.3/M13) manda o
+// builder gravar phi_45_49, mas o dado atual nao o possui. Aproximacao
+// DECLARADA: 5 dos 10 anos da faixa (0,25), a mesma do anexo A1. `k_tfr` e
+// W15-49 usam o MESMO phi, entao a identidade do dia 0 nao depende dele.
+constexpr double kTfrPhi4549 = 0.25;
+// Envelhecimento das 8 faixas - MESMA regra do legado, 1/largura da faixa de
 // origem (R5-D15/H1). 75+ é aberta (não tem para onde sair).
 constexpr double kAgeAgingAnnual8[7] = {
 	1.0/15.0, 1.0/10.0, 1.0/10.0, 1.0/10.0,

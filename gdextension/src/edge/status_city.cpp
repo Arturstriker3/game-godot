@@ -1,6 +1,7 @@
 #include "status_city.h"
 
 #include "economy_sim.h"
+#include "sim/cohorts.h"
 #include "sim/people_metrics.h"
 
 #include <godot_cpp/variant/array.hpp>
@@ -125,9 +126,22 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	const auto age_structure = ws_.age_structures.find(city.nation);
 	const double nation_cdr = age_structure != ws_.age_structures.end()
 		? age_structure->second.deaths_per_1000 : 0.0;
-	dict[k.life_expectancy] = ogs::life_expectancy_5bands(
-		city.pop.age_band, city.pop.demography_ready, city.pop.deaths_total,
-		nation_cdr);
+	// R5c: com a demografia TFR ON e as celulas disponiveis, a e0 sai da tabua
+	// ABREVIADA de 8 faixas (D6 quando a nacao tem o arquivo; duplicacao
+	// declarada no fallback). OFF continua a tabua de 5 faixas, bit a bit.
+	double city_life = 0.0;
+	if (ws_.people_rework.tfr && city.pop.cohorts_ready) {
+		const auto mortality = ws_.mortality8.find(city.nation);
+		const double* weight8 = mortality != ws_.mortality8.end()
+			&& mortality->second.valid ? mortality->second.weight : nullptr;
+		city_life = cohorts::life_expectancy_8bands(city.pop.cohorts,
+			city.pop.demography_ready, city.pop.deaths_total, nation_cdr,
+			weight8);
+	} else {
+		city_life = ogs::life_expectancy_5bands(city.pop.age_band,
+			city.pop.demography_ready, city.pop.deaths_total, nation_cdr);
+	}
+	dict[k.life_expectancy] = city_life;
 	// R1a: com o caixa unico regional, o pool privado real. Chave aditiva - so
 	// existe com a flag ligada (status desligado byte-identico ao anterior).
 	// `firm_cash`/`service_cash` continuam publicados como estatistica por setor.

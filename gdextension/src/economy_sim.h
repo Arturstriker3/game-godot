@@ -827,6 +827,14 @@ public:
 	void set_age_structure8(const Variant& data);
 
 	/**
+	 * R5c: carrega a mortalidade por faixa da WPP (mortality_by_age_2026.json,
+	 * D6/R5-D10): `death_weight8` (indice relativo por faixa) e `e0_wpp`.
+	 * Natureza estatica (nao entra no save). So' e' lida com
+	 * `rework.people.tfr`; nacao ausente fica na duplicacao declarada.
+	 */
+	void set_mortality_by_age8(const Variant& data);
+
+	/**
 	 * B7: carrega a taxa de emprego informal por nação (informality.json) e a
 	 * cobertura de saúde de referência (health_access.json). DEFINIÇÃO estática
 	 * no WorldState (como `age_structures`): a fração inicial é semeada no dia 0
@@ -1731,6 +1739,8 @@ private:
 		// na ficha sob demanda.
 		StringName unemployment_rate, life_expectancy, maslow_spend,
 			maslow_level, cohorts, cohorts_ready;
+		// R5c: diagnostico da demografia TFR por nacao (so' com a flag ON).
+		StringName tfr, tfr_k, tfr_k_source, tfr_seed_error;
 		StatusKeys();
 	};
 

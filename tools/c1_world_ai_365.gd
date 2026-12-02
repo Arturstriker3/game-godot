@@ -71,6 +71,9 @@ const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_202
 ## R5a: estrutura de 8 faixas (mesma fonte/ano do arquivo de 5). So' e' lida
 ## com `rework.people.cohorts`; sem ela todo pool fica `cohorts_ready = false`.
 const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+## R5c: mortalidade por faixa da WPP (D6). Definição estática; o núcleo só a lê
+## com `people.tfr` ON. Ausente = duplicação declarada.
+const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
@@ -203,6 +206,11 @@ var _people_cohorts_set := false
 # Sem override vale o rework.json (arrays `null` = flag desligada no load).
 var _people_maslow_on := false
 var _people_maslow_set := false
+# R5c: braço A/B da demografia TFR (`--people-tfr=0/1` /
+# OGS_C1_PEOPLE_TFR). Exige coortes (N10); OFF mantém a demografia legada
+# bit a bit. TFR = WPP puro (modificadores OFF).
+var _people_tfr_on := false
+var _people_tfr_set := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS do laboratório — mesmos valores de
@@ -453,6 +461,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "":
 		_people_maslow_on = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
 		_people_maslow_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_TFR") != "":
+		_people_tfr_on = OS.get_environment("OGS_C1_PEOPLE_TFR") != "0"
+		_people_tfr_set = true
 	if OS.get_environment("OGS_C1_MASLOW_ELASTICITY") != "":
 		_maslow_elasticity = _parse_triplet(
 			OS.get_environment("OGS_C1_MASLOW_ELASTICITY"))
@@ -580,6 +591,12 @@ func _init() -> void:
 		elif arg.begins_with("--people-maslow"):
 			_people_maslow_on = true
 			_people_maslow_set = true
+		elif arg.begins_with("--people-tfr="):
+			_people_tfr_on = arg.split("=", true, 1)[1] != "0"
+			_people_tfr_set = true
+		elif arg.begins_with("--people-tfr"):
+			_people_tfr_on = true
+			_people_tfr_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -732,6 +749,10 @@ func _init() -> void:
 		if _maslow_income_exponent.size() != 3:
 			_maslow_income_exponent = PackedFloat64Array(
 				MASLOW_INCOME_EXPONENT_DECLARED)
+	# R5c (N10): `tfr` também exige coortes (mulheres férteis são as células).
+	if _people_tfr_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
 	_run()
 
 
@@ -1210,7 +1231,7 @@ func _make_world() -> Object:
 				rework_params["prices"] = prices_block
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
-			if _people_cohorts_set or _people_maslow_set \
+			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
 					or _maslow_elasticity.size() == 3 \
 					or _maslow_income_exponent.size() == 3:
 				var people_block: Dictionary = rework_params.get(
@@ -1219,6 +1240,8 @@ func _make_world() -> Object:
 					people_block["cohorts"] = _people_cohorts_on
 				if _people_maslow_set:
 					people_block["maslow"] = _people_maslow_on
+				if _people_tfr_set:
+					people_block["tfr"] = _people_tfr_on
 				if _maslow_elasticity.size() == 3:
 					people_block["maslow_elasticity"] = [
 						_maslow_elasticity[0], _maslow_elasticity[1],
@@ -1284,6 +1307,10 @@ func _make_world() -> Object:
 	# R5a: estrutura de 8 faixas (definicao estatica; lida so' com a flag).
 	if sim.has_method("set_age_structure8"):
 		sim.set_age_structure8(_load(AGE_STRUCTURE_8_PATH))
+	# R5c: mortalidade por faixa (WPP/D6); definicao estatica, so' lida com
+	# `people.tfr` ON.
+	if sim.has_method("set_mortality_by_age8"):
+		sim.set_mortality_by_age8(_load(MORTALITY_BY_AGE_PATH))
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -1962,6 +1989,10 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"population": float(nation.get("population", 0.0)),
 			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
 			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
+			"tfr": float(nation.get("tfr", 0.0)),
+			"tfr_k": float(nation.get("tfr_k", 0.0)),
+			"tfr_k_source": String(nation.get("tfr_k_source", "")),
+			"tfr_seed_error": float(nation.get("tfr_seed_error", 0.0)),
 		})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["tag"]) < String(b["tag"]))
@@ -2033,7 +2064,10 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 			"pool_days": R5_POOL_DAYS,
 			"status_keys": ["unemployment_rate", "life_expectancy",
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
-				"age_bands"],
+				"age_bands", "tfr", "tfr_k", "tfr_k_source",
+				"tfr_seed_error"],
+			"tfr_source": "wpp2026_pure" if bool(
+				people_flags.get("tfr", false)) else "off",
 		},
 		"series": _r5_series,
 		"pools": _r5_pools,

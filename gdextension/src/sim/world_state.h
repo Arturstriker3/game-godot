@@ -178,8 +178,73 @@ struct AgeStructure8 {
 	double female_share[8] = {};
 	double births_per_1000 = 0.0;
 	double deaths_per_1000 = 0.0;
+	// R5c: TFR do WPP (2026) e `k_tfr` derivado no load desta mesma entrada
+	// (`tfr` = WPP puro; modificadores OFF). `k_tfr` tem dimensao [1/ano]:
+	// k = (CBR/1000) / (TFR * W15-49/P). `k_valid=false` (TFR ou mulheres
+	// ferteis ausentes) mantem o caminho CBR legado e publica
+	// `tfr_k_source = "none"`; nunca se interpola k.
+	double tfr = 0.0;
+	double k_tfr = 0.0;
+	double w15_49_frac = 0.0;
+	// Erro relativo de identidade do dia 0 (motor TFR vs CBR do arquivo),
+	// calculado no load a partir da MESMA conta da semeadura. E' diagnostico
+	// estatico (nao muda com o tempo nem com o save).
+	double seed_identity_error = 0.0;
+	bool k_valid = false;
 	bool valid = false;
 };
+
+// R5c - mortalidade por faixa (mortality_by_age_2026.json, D6/R5-D10).
+// `weight` e' o indice de mortalidade relativa por faixa da WPP2024
+// (mortes_i/pop_i normalizado para media 1 ponderada por populacao). Ele
+// REFINA o gradiente DENTRO de cada par de 8 faixas (25-34/35-44,
+// 45-54/55-64, 65-74/75+) sem mudar a massa de mortes da faixa antiga: a
+// duplicacao de `kAgeDeathWeight` continua sendo o fallback declarado.
+struct MortalityByAge8 {
+	double weight[8] = {};
+	double e0_wpp = 0.0;
+	bool valid = false;
+};
+
+// R5c - deriva `k_tfr` [1/ano] do dado ja' carregado, replicando EXATAMENTE a
+// semeadura das celulas (`seed_pool_from_data`): fracoes do arquivo e o
+// residuo de arredondamento (1 - Sigma) na maior faixa, como `close_sum`.
+// W15-49 = mulheres de 15-24, 25-34, 35-44 + phi de 45-54. Com o mesmo W nos
+// dois lados, o nascimento do dia 0 e' o CBR do arquivo por construcao:
+//   k = (CBR/1000) / (TFR * W15-49/P)   [1/ano]   (R5_plano §2.3/N13)
+// TFR <= 0 ou W15-49 <= 0: k_valid = false (caminho CBR legado; nunca k
+// interpolado).
+inline void derive_tfr_k(AgeStructure8& structure) {
+	double share_sum = 0.0;
+	int largest = 0;
+	for (int band = 0; band < 8; ++band) {
+		share_sum += structure.band[band];
+		if (structure.band[band] > structure.band[largest]) {
+			largest = band;
+		}
+	}
+	double w15_49 = 0.0;
+	for (int band = 1; band <= 3; ++band) {
+		w15_49 += structure.band[band] * structure.female_share[band];
+	}
+	w15_49 += kTfrPhi4549 * structure.band[4] * structure.female_share[4];
+	const double residual = 1.0 - share_sum;
+	const double factor = largest == 4 ? kTfrPhi4549
+		: (largest >= 1 && largest <= 3 ? 1.0 : 0.0);
+	w15_49 += residual * structure.female_share[largest] * factor;
+	structure.w15_49_frac = w15_49;
+	structure.k_tfr = 0.0;
+	structure.k_valid = false;
+	if (structure.tfr > 0.0 && w15_49 > 0.0) {
+		structure.k_tfr = (structure.births_per_1000 / 1000.0)
+			/ (structure.tfr * w15_49);
+		structure.k_valid = structure.k_tfr > 0.0;
+	}
+	const double cbr_rate = structure.births_per_1000 / 1000.0;
+	structure.seed_identity_error = cbr_rate > 0.0
+		? std::fabs(structure.k_tfr * structure.tfr * w15_49 - cbr_rate)
+			/ cbr_rate : 0.0;
+}
 
 // C2a (D-103) — série MENSAL do CPI por nação. Só MEDIÇÃO: guarda o índice
 // medido a cada 30 dias (o modelo tem 12 meses de 30 dias = anel de 13
@@ -1245,6 +1310,10 @@ struct WorldState {
 	// set_age_structure8). Mesma natureza estática; só é usada com
 	// `people_rework.cohorts`.
 	std::map<std::string, AgeStructure8> age_structures8;
+	// R5c: mortalidade por faixa da WPP (mortality_by_age_2026.json ->
+	// set_mortality_by_age8), mesma natureza estática. Só é lida com
+	// `people_rework.tfr` e `R5-D10`; nação ausente fica na duplicação.
+	std::map<std::string, MortalityByAge8> mortality8;
 	// B7: definição estática por tag de nação (informality.json e
 	// health_access.json -> set_informality/set_health_access). NÃO entram no
 	// save (como `age_structures`): a fração inicial é semeada no dia 0 e a

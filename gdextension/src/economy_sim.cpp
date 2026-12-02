@@ -13,6 +13,7 @@
 #include "sim/efficiency.h"
 #include "sim/exchange.h"
 #include "sim/monetary.h"
+#include "sim/cohorts.h"
 #include "sim/people_metrics.h"
 #include "sim/power.h"
 #include "sim/storage.h"
@@ -2147,7 +2148,11 @@ EconomySim::StatusKeys::StatusKeys() :
 		maslow_spend("maslow_spend"),
 		maslow_level("maslow_level"),
 		cohorts("cohorts"),
-		cohorts_ready("cohorts_ready")
+		cohorts_ready("cohorts_ready"),
+		tfr("tfr"),
+		tfr_k("tfr_k"),
+		tfr_k_source("tfr_k_source"),
+		tfr_seed_error("tfr_seed_error")
 {}
 
 EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
@@ -4421,8 +4426,19 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		const auto structure = ws_.age_structures.find(city->nation);
 		const double cdr = structure != ws_.age_structures.end()
 			? structure->second.deaths_per_1000 : 0.0;
-		out["life_expectancy"] = ogs::life_expectancy_5bands(
-			region.age_band, region.demography_ready, region.deaths_total, cdr);
+		const bool tfr_on = ws_.people_rework.tfr;
+		if (tfr_on && region.cohorts_ready) {
+			const auto mortality = ws_.mortality8.find(city->nation);
+			const double* weight8 = mortality != ws_.mortality8.end()
+				&& mortality->second.valid ? mortality->second.weight : nullptr;
+			out["life_expectancy"] = cohorts::life_expectancy_8bands(
+				region.cohorts, region.demography_ready, region.deaths_total,
+				cdr, weight8);
+		} else {
+			out["life_expectancy"] = ogs::life_expectancy_5bands(
+				region.age_band, region.demography_ready, region.deaths_total,
+				cdr);
+		}
 		// R5a: a projeção P4 do interior sai como no urbano (5 faixas).
 		Array age_bands;
 		if (region.demography_ready) {
@@ -5122,6 +5138,11 @@ void EconomySim::set_age_structure8(const Variant& data) {
 			static_cast<double>(nation.get("cbr_per_1000", 0.0)), 0.0, 80.0);
 		structure.deaths_per_1000 = std::clamp(
 			static_cast<double>(nation.get("cdr_per_1000", 0.0)), 0.0, 80.0);
+		structure.tfr = std::clamp(
+			static_cast<double>(nation.get("tfr_2026", 0.0)), 0.0, 10.0);
+		// R5c: k_tfr derivado do dado ja carregado (funcao pura em
+		// world_state.h, testada com o arquivo real). TFR = WPP puro.
+		derive_tfr_k(structure);
 		structure.valid = true;
 		parsed[std::string(tag.utf8().get_data())] = structure;
 	}
@@ -5129,6 +5150,63 @@ void EconomySim::set_age_structure8(const Variant& data) {
 		return;
 	}
 	ws_.age_structures8 = std::move(parsed);
+	++status_static_version_;
+}
+
+// ---------------------------------------------------------------------------
+// R5c: MORTALIDADE POR FAIXA (data/definitions/population/
+// mortality_by_age_2026.json -> D6/R5-D10)
+//
+// `death_weight8` e' o indice de mortalidade relativa por faixa da WPP2024
+// (media 1 ponderada por populacao). Ele refina o gradiente DENTRO de cada par
+// de 8 faixas; a massa de mortes da faixa antiga continua vindo do CDR
+// (`mortality_month`). Nacao ausente fica na duplicacao declarada (fallback);
+// nao se interpola. Definicao estatica: nao entra no save.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_mortality_by_age8(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	std::map<std::string, MortalityByAge8> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		const Variant weights = nation.get("death_weight8", Variant());
+		if (weights.get_type() != Variant::ARRAY
+				|| Array(weights).size() != 8) {
+			continue;
+		}
+		MortalityByAge8 structure;
+		double total = 0.0;
+		for (int band = 0; band < 8; ++band) {
+			structure.weight[band] = std::max(
+				0.0, double(Array(weights)[band]));
+			total += structure.weight[band];
+		}
+		if (total <= 0.0) {
+			continue;
+		}
+		structure.e0_wpp = std::max(
+			0.0, double(nation.get("e0_wpp", 0.0)));
+		structure.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = structure;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.mortality8 = std::move(parsed);
 	++status_static_version_;
 }
 

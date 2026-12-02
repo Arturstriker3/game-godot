@@ -1,6 +1,7 @@
 #include "status_nation.h"
 
 #include "economy_sim.h"
+#include "sim/cohorts.h"
 #include "sim/people_metrics.h"
 #include "sim/treasury.h"
 
@@ -291,18 +292,29 @@ void EconomySim::build_nations(StatusCache& cache,
 			const auto structure = ws_.age_structures.find(city.nation);
 			const double cdr = structure != ws_.age_structures.end()
 				? structure->second.deaths_per_1000 : 0.0;
-			const double city_life = ogs::life_expectancy_5bands(
-				city.pop.age_band, city.pop.demography_ready,
-				city.pop.deaths_total, cdr);
+			const bool tfr_on = ws_.people_rework.tfr;
+			const auto mortality = ws_.mortality8.find(city.nation);
+			const double* weight8 = tfr_on && mortality != ws_.mortality8.end()
+				&& mortality->second.valid ? mortality->second.weight : nullptr;
+			const double city_life = tfr_on && city.pop.cohorts_ready
+				? cohorts::life_expectancy_8bands(city.pop.cohorts,
+					city.pop.demography_ready, city.pop.deaths_total, cdr,
+					weight8)
+				: ogs::life_expectancy_5bands(city.pop.age_band,
+					city.pop.demography_ready, city.pop.deaths_total, cdr);
 			const double city_pop = std::max(0.0, city.simulation_population);
 			if (city_life > 0.0 && city_pop > 0.0) {
 				totals.life_weighted += city_life * city_pop;
 				totals.life_population += city_pop;
 			}
 			if (city.region.ready) {
-				const double region_life = ogs::life_expectancy_5bands(
-					city.region.age_band, city.region.demography_ready,
-					city.region.deaths_total, cdr);
+				const double region_life = tfr_on && city.region.cohorts_ready
+					? cohorts::life_expectancy_8bands(city.region.cohorts,
+						city.region.demography_ready,
+						city.region.deaths_total, cdr, weight8)
+					: ogs::life_expectancy_5bands(city.region.age_band,
+						city.region.demography_ready,
+						city.region.deaths_total, cdr);
 				const double region_pop =
 					std::max(0.0, city.region.region_pop);
 				if (region_life > 0.0 && region_pop > 0.0) {
@@ -385,6 +397,25 @@ void EconomySim::build_nations(StatusCache& cache,
 			? totals.unemployed_daily / totals.labor_force_daily : 0.0;
 		nation[k.life_expectancy] = totals.life_population > 1e-9
 			? totals.life_weighted / totals.life_population : 0.0;
+		// R5c: diagnostico por nacao da demografia TFR (so' com a flag ON; OFF
+		// nao ganha chave nova). `tfr_k_source = "none"` = caminho CBR legado
+		// (nunca k interpolado); `tfr_seed_error` = erro de identidade do dia 0.
+		if (ws_.people_rework.tfr) {
+			const auto structure8 = ws_.age_structures8.find(tag);
+			if (structure8 != ws_.age_structures8.end()) {
+				nation[k.tfr] = structure8->second.tfr;
+				nation[k.tfr_k] = structure8->second.k_tfr;
+				nation[k.tfr_k_source] = String(structure8->second.k_valid
+					? "wpp2026" : "none");
+				nation[k.tfr_seed_error] =
+					structure8->second.seed_identity_error;
+			} else {
+				nation[k.tfr] = 0.0;
+				nation[k.tfr_k] = 0.0;
+				nation[k.tfr_k_source] = String("none");
+				nation[k.tfr_seed_error] = 0.0;
+			}
+		}
 		const bool maslow_on = ws_.people_rework.maslow
 			&& ws_.people_rework.maslow_elasticity_valid
 			&& ws_.people_rework.maslow_income_exponent_valid;

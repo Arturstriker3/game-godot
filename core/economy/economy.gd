@@ -127,6 +127,9 @@ const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_202
 ## faixas). Definição estática; só é lida com `rework.people.cohorts`.
 ## Ausente = todo pool fica no caminho legado (cohorts_ready = false).
 const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+## R5c: mortalidade por faixa da WPP (D6/R5-D10). Opcional: sem o arquivo a
+## repartição de mortes de 65+ fica na duplicação declarada (pesos iguais).
+const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
 ## B7: taxa de emprego informal por nação (ILOSTAT/ILO) e cobertura de saúde
 ## de referência (WHO UHC SCI). O loader tolera arquivo ausente (cai na âncora
 ## de renda / kHealthAccessDefault quando a nação não tem entrada).
@@ -252,6 +255,11 @@ func _ready() -> void:
 	# caminho legado e o status publica `cohorts_ready = false`.
 	if sim.has_method("set_age_structure8"):
 		sim.set_age_structure8(_load_json_dict_optional(AGE_STRUCTURE_8_PATH))
+	# R5c: mortalidade por faixa (WPP/D6). Definição estática, só lida com
+	# `people.tfr`; ausente = duplicação declarada na repartição de mortes.
+	if sim.has_method("set_mortality_by_age8"):
+		sim.set_mortality_by_age8(
+			_load_json_dict_optional(MORTALITY_BY_AGE_PATH))
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
 	if sim.has_method("set_informality"):

@@ -180,12 +180,15 @@ void seed_pool_from_data(Pool& pool, const AgeStructure8& structure,
 }
 
 // Fluxo mensal das 8 faixas. `death_band` chega nas 5 faixas legadas (mesma
-// conta de `mortality_month`); a repartição nas metades é proporcional às
-// pessoas de cada metade e o resíduo volta para a metade maior — a massa de
-// mortes é idêntica à do legado.
+// conta de `mortality_month`); a reparticao nas metades e' proporcional as
+// pessoas de cada metade (duplicacao do R5a) e, com o D6 (`weight8`), o
+// gradiente dentro do par vem do indice WPP - a massa de mortes da faixa
+// antiga e' identica nos dois casos. Nascimentos: CBR legado quando a flag
+// `tfr` esta OFF (bit a bit) ou TFR x mulheres ferteis x k_tfr quando ON.
 template <typename Pool>
 void cohort_month(Pool& pool, const AgeStructure8& structure,
-		const double death_band[kAgeBands]) {
+		const double death_band[kAgeBands], const double* death_weight8,
+		bool tfr_on) {
 	std::vector<CohortCell>& cells = pool.cohorts;
 	if (cells.size() != static_cast<std::size_t>(kCohortCells)
 			|| !pool.cohorts_ready) {
@@ -202,29 +205,11 @@ void cohort_month(Pool& pool, const AgeStructure8& structure,
 	if (total <= cohorts::kEps) {
 		return;
 	}
-	const double births = total * structure.births_per_1000 / 1000.0 / 12.0;
+	double births = cohorts::births_month8(
+		cells, total, structure, tfr_on);
 	// Mortes nas 8 faixas (mesma massa das 5).
 	double death8[kCohortBands] = {};
-	for (int old = 0; old < kAgeBands; ++old) {
-		double parts[kCohortBands] = {};
-		double parts_total = 0.0;
-		for (int b = 0; b < kCohortBands; ++b) {
-			if (kCohortOldBand[b] != old) {
-				continue;
-			}
-			parts[b] = band[b];
-			parts_total += parts[b];
-		}
-		if (parts_total <= cohorts::kEps) {
-			continue;
-		}
-		for (int b = 0; b < kCohortBands; ++b) {
-			if (kCohortOldBand[b] != old) {
-				continue;
-			}
-			death8[b] = std::max(0.0, death_band[old]) * parts[b] / parts_total;
-		}
-	}
+	cohorts::death_split8(cells, death_band, death_weight8, death8);
 	// Envelhecimento 1/largura (R5-D15): fração anual / 12.
 	double aging[kCohortBands - 1] = {};
 	for (int b = 0; b + 1 < kCohortBands; ++b) {
@@ -357,7 +342,12 @@ void SimCore::apply_cohorts_month(City& city) {
 	}
 	double death_band[kAgeBands] = {};
 	mortality_month(pop, city, death_band);
-	cohort_month(pop, found->second, death_band);
+	const bool tfr_on = ws_.people_rework.tfr;
+	const auto mortality = ws_.mortality8.find(city.nation);
+	const double* death_weight8 = tfr_on
+		&& mortality != ws_.mortality8.end() && mortality->second.valid
+		? mortality->second.weight : nullptr;
+	cohort_month(pop, found->second, death_band, death_weight8, tfr_on);
 	pop.population = cohorts::people_total(pop.cohorts);
 }
 
@@ -372,7 +362,12 @@ void SimCore::apply_region_cohorts_month(City& city) {
 	}
 	double death_band[kAgeBands] = {};
 	region_mortality_month(region, city, death_band);
-	cohort_month(region, found->second, death_band);
+	const bool tfr_on = ws_.people_rework.tfr;
+	const auto mortality = ws_.mortality8.find(city.nation);
+	const double* death_weight8 = tfr_on
+		&& mortality != ws_.mortality8.end() && mortality->second.valid
+		? mortality->second.weight : nullptr;
+	cohort_month(region, found->second, death_band, death_weight8, tfr_on);
 	// O contrato legado do interior é `region_pop == Σ age_band[5]` (o load
 	// recomputa a projeção das células em `apply_region_demography`). Usar a
 	// soma das células aqui deixaria uma diferença de 1 ulp no load.
