@@ -393,6 +393,25 @@ Dictionary EconomySim::get_status() {
 	} else {
 		root.erase("firms_own_cash_config_error");
 	}
+	// R5b: diagnóstico ACUMULADO das identidades do `maslow_spend` (máximos de
+	// erro relativo e violações). Só aparece com `people.maslow` ON; OFF não
+	// ganha chave nova (o status do R5a continua bit a bit).
+	if (ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid) {
+		Dictionary maslow;
+		maslow["checks"] = static_cast<int64_t>(ws_.maslow_diag.checks);
+		maslow["cells"] = static_cast<int64_t>(ws_.maslow_diag.cells);
+		maslow["violations"] =
+			static_cast<int64_t>(ws_.maslow_diag.violations);
+		maslow["max_identity_error"] = ws_.maslow_diag.max_identity_error;
+		maslow["max_budget_error"] = ws_.maslow_diag.max_budget_error;
+		maslow["max_double_entry_error"] =
+			ws_.maslow_diag.max_double_entry_error;
+		root["maslow"] = maslow;
+	} else {
+		root.erase("maslow");
+	}
 	// R1c (QA t177): contadores dos aportes automaticos que a flag desliga.
 	// Com a flag ON `retail_margin` e 0 por construcao; aqui vao o deficit
 	// tarifario NAO coberto, o custo de geracao nao pago e o prejuizo das

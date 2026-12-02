@@ -134,6 +134,10 @@ struct WorldState;
 	static constexpr int kMaxConstructionMaterials = 4;
 	// F3: níveis de necessidade (basic/life/luxury, needs.json).
 	static constexpr int kMaxNeedsLevels = 3;
+	// R5b: os 5 degraus de Maslow são um eixo PRÓPRIO (P3), não substituem os 3
+	// níveis de necessidade. Ordem fixa: 0 comida, 1 moradia reservada, 2
+	// serviços básicos, 3 conforto, 4 luxo.
+	static constexpr int kMaslowLevels = 5;
 	// F7 calibração: níveis de consumo alcançáveis pela renda de um estrato
 	// (0 = nenhum, 1 = basic, 2 = life, 3 = luxury). É a fatia da POP por nível
 	// publicada no status — por isso tem uma posição a mais que a cesta.
@@ -698,6 +702,13 @@ struct WorldState;
 		std::vector<double> level_satisfaction;
 		std::vector<double> durable_stock;  // por produto (toneladas)
 		double needs_spend = 0.0;           // life + luxury no dia
+		// R5b — consumo por Maslow (derivado; NÃO é chave do save). Cada
+		// `maslow_spend[k]` é o valor COMPROMETIDO no degrau k (a mesma compra
+		// que escreve `level_spend`); `maslow_level[k]` é o número de PESSOAS
+		// cujo maior degrau plenamente atendido é k. Arrays vazios/zerados com
+		// a flag OFF (o status continua sem valor inventado).
+		double maslow_spend[kMaslowLevels] = {};
+		double maslow_level[kMaslowLevels] = {};
 		double durable_spend = 0.0;         // compras de duráveis no dia
 		double needs_satisfaction = 0.0;
 		int needs_level = 0;
@@ -1554,6 +1565,11 @@ struct Region {
 	double income = 0.0;        // renda disponível do dia
 	double employment = 0.0;    // empregados no setor primário
 	double food_spend = 0.0;    // gasto com comida no dia
+	// R5b: degrau 2 (serviços básicos) do interior. O interior não tem o
+	// orçamento completo por célula do urbano; este é o pool EFETIVO calculado
+	// pela mesma forma elástica (alocador declarado, `maslow_region_service_pool`).
+	double maslow_spend[kMaslowLevels] = {};
+	double maslow_level[kMaslowLevels] = {};
 	double food_need = 0.0;     // necessidade (t-eq de grão)
 	double food_consumed = 0.0; // consumido (t-eq de grão)
 	double satisfaction = 0.0;  // satisfação alimentar (0..1)

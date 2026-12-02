@@ -198,6 +198,13 @@ const R5_POOL_DAYS := [0, 10, 90, 365]
 # compilado nesta branch). Só laboratório: não é feature do jogador.
 var _people_cohorts_on := false
 var _people_cohorts_set := false
+# R5b: braço A/B do consumo Maslow (`--people-maslow=0/1`) e as DUAS curvas
+# declaradas (`--maslow-elasticity=e2,e3,e4` / `--maslow-income-exponent=g2,g3,g4`).
+# Sem override vale o rework.json (arrays `null` = flag desligada no load).
+var _people_maslow_on := false
+var _people_maslow_set := false
+var _maslow_elasticity := PackedFloat64Array()
+var _maslow_income_exponent := PackedFloat64Array()
 # R4a (rework.prices.floor_cost): braço A/B do piso = custo variável
 # (`--prices-floor=0/1` / OGS_C1_PRICES_FLOOR). Sem override vale o
 # rework.json — que NAO tem o bloco `prices` nesta branch, ou seja, OFF. Só
@@ -437,6 +444,15 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
 		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 		_people_cohorts_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "":
+		_people_maslow_on = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
+		_people_maslow_set = true
+	if OS.get_environment("OGS_C1_MASLOW_ELASTICITY") != "":
+		_maslow_elasticity = _parse_triplet(
+			OS.get_environment("OGS_C1_MASLOW_ELASTICITY"))
+	if OS.get_environment("OGS_C1_MASLOW_INCOME_EXPONENT") != "":
+		_maslow_income_exponent = _parse_triplet(
+			OS.get_environment("OGS_C1_MASLOW_INCOME_EXPONENT"))
 	if OS.get_environment("OGS_C1_PRICES_FLOOR") != "":
 		_prices_floor_on = OS.get_environment("OGS_C1_PRICES_FLOOR") != "0"
 		_prices_floor_set = true
@@ -552,6 +568,18 @@ func _init() -> void:
 			_people_cohorts_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_people_cohorts_set = true
+		elif arg.begins_with("--people-maslow="):
+			_people_maslow_on = arg.split("=", true, 1)[1] != "0"
+			_people_maslow_set = true
+		elif arg.begins_with("--people-maslow"):
+			_people_maslow_on = true
+			_people_maslow_set = true
+		elif arg.begins_with("--maslow-elasticity="):
+			_maslow_elasticity = _parse_triplet(
+				arg.split("=", true, 1)[1])
+		elif arg.begins_with("--maslow-income-exponent="):
+			_maslow_income_exponent = _parse_triplet(
+				arg.split("=", true, 1)[1])
 		elif arg.begins_with("--prices-floor="):
 			_prices_floor_on = arg.split("=", true, 1)[1] != "0"
 			_prices_floor_set = true
@@ -1008,6 +1036,17 @@ func _load(path: String) -> Variant:
 	return data
 
 
+## R5b: lê uma trinca "a,b,c" das curvas declaradas (vazia se inválida).
+func _parse_triplet(text: String) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var parts := text.split(",", false)
+	if parts.size() != 3:
+		return out
+	for part in parts:
+		out.append(float(part.strip_edges()))
+	return out
+
+
 ## Merge profundo de dicionários (override de laboratório sobre o JSON base).
 func _merge_dict(base: Dictionary, extra: Dictionary) -> void:
 	for key: Variant in extra:
@@ -1154,10 +1193,24 @@ func _make_world() -> Object:
 				rework_params["prices"] = prices_block
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
-			if _people_cohorts_set:
+			if _people_cohorts_set or _people_maslow_set \
+					or _maslow_elasticity.size() == 3 \
+					or _maslow_income_exponent.size() == 3:
 				var people_block: Dictionary = rework_params.get(
 					"people", {})
-				people_block["cohorts"] = _people_cohorts_on
+				if _people_cohorts_set:
+					people_block["cohorts"] = _people_cohorts_on
+				if _people_maslow_set:
+					people_block["maslow"] = _people_maslow_on
+				if _maslow_elasticity.size() == 3:
+					people_block["maslow_elasticity"] = [
+						_maslow_elasticity[0], _maslow_elasticity[1],
+						_maslow_elasticity[2]]
+				if _maslow_income_exponent.size() == 3:
+					people_block["maslow_income_exponent"] = [
+						_maslow_income_exponent[0],
+						_maslow_income_exponent[1],
+						_maslow_income_exponent[2]]
 				rework_params["people"] = people_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
@@ -1967,6 +2020,7 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 		},
 		"series": _r5_series,
 		"pools": _r5_pools,
+		"maslow": status_final.get("maslow", {}),
 		"close": {
 			"day": int(status_final.get("day", 0)),
 			"population": population,

@@ -237,6 +237,9 @@ void EconomySim::build_nations(StatusCache& cache,
 		double unemployed_daily = 0.0;
 		double life_weighted = 0.0;
 		double life_population = 0.0;
+		// R5b: eixo Maslow somado (cidade + interior) para o status nacional.
+		double maslow_spend[kMaslowLevels] = {};
+		double maslow_level[kMaslowLevels] = {};
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -278,6 +281,12 @@ void EconomySim::build_nations(StatusCache& cache,
 		// pool, nunca uma soma de mortes de coberturas diferentes.
 		totals.labor_force_daily += city.pop.labor_force;
 		totals.unemployed_daily += city.pop.unemployed;
+		for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+			totals.maslow_spend[k2] += std::max(0.0, city.pop.maslow_spend[k2])
+				+ std::max(0.0, city.region.maslow_spend[k2]);
+			totals.maslow_level[k2] += std::max(0.0, city.pop.maslow_level[k2])
+				+ std::max(0.0, city.region.maslow_level[k2]);
+		}
 		{
 			const auto structure = ws_.age_structures.find(city.nation);
 			const double cdr = structure != ws_.age_structures.end()
@@ -376,11 +385,29 @@ void EconomySim::build_nations(StatusCache& cache,
 			? totals.unemployed_daily / totals.labor_force_daily : 0.0;
 		nation[k.life_expectancy] = totals.life_population > 1e-9
 			? totals.life_weighted / totals.life_population : 0.0;
-		if (!slot.people_built) {
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid;
+		if (maslow_on) {
+			if (!slot.maslow_built) {
+				slot.maslow_spend.resize(kMaslowLevels);
+				slot.maslow_level.resize(kMaslowLevels);
+				nation[k.maslow_spend] = slot.maslow_spend;
+				nation[k.maslow_level] = slot.maslow_level;
+				slot.maslow_built = true;
+			}
+			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+				slot.maslow_spend[k2] = totals.maslow_spend[k2];
+				slot.maslow_level[k2] = totals.maslow_level[k2];
+			}
+		} else if (!slot.people_built) {
 			slot.maslow_spend = Array();
 			slot.maslow_level = Array();
 			nation[k.maslow_spend] = slot.maslow_spend;
 			nation[k.maslow_level] = slot.maslow_level;
+			slot.maslow_built = false;
+		}
+		if (!slot.people_built) {
 			slot.people_built = true;
 		}
 		// R1b: saldo do Tesouro da nacao (so com a flag ligada; OFF nao ganha

@@ -492,12 +492,28 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			slot.pop_food_written[ws_.food_products.size() + food] =
 				city.pop.consumed_by_category[food];
 		}
-		// R5.0: contrato das métricas de pessoas que ainda não têm dado. Maslow
-		// (R5b) nasce vazio; coortes (R5a) têm a chave sempre presente e o
-		// payload só na ficha detalhada (§3.3).
-		if (!filled) {
+		// R5.0/R5b: `maslow_spend`/`maslow_level` são arrays vazios com a flag
+		// OFF (contrato do R5a, bit a bit). Com `people.maslow` ON saem os 5
+		// valores derivados da compra do dia (não são chave do save, §3.2).
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid;
+		if (maslow_on) {
+			if (!slot.maslow_built) {
+				slot.maslow_spend.resize(kMaslowLevels);
+				slot.maslow_level.resize(kMaslowLevels);
+				pop[k.maslow_spend] = slot.maslow_spend;
+				pop[k.maslow_level] = slot.maslow_level;
+				slot.maslow_built = true;
+			}
+			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+				slot.maslow_spend[k2] = city.pop.maslow_spend[k2];
+				slot.maslow_level[k2] = city.pop.maslow_level[k2];
+			}
+		} else if (!filled) {
 			pop[k.maslow_spend] = Array();
 			pop[k.maslow_level] = Array();
+			slot.maslow_built = false;
 		}
 		filled = true;
 	}

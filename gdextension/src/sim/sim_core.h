@@ -861,6 +861,24 @@ public:
 	int service_sector_index(const std::string& sector) const;
 	void rebuild_service_indexes();
 	double city_food_reserve(const City& city) const;
+	// R5b: custo per capita/dia da categoria (mesma escolha de substituto do
+	// `level_basket_cost`, sem alterar a conta do caminho OFF).
+	double category_basket_cost_per_capita(const City& city,
+		const NeedsCategory& category) const;
+	// R5b: cesta COMPLETA per capita/dia (comida do degrau 0 + níveis 0..2,
+	// aluguel fora), usada pelo colchão de `cushion_months`.
+	double full_basket_daily_pc(const City& city, double food_unit_cost) const;
+	// R5b: alocador elástico dos 5 degraus (R5_plano.md §2.2). Escreve
+	// `level_spend`/`maslow_spend` no MESMO ato e devolve `spend_s`.
+	void allocate_maslow(City& city, std::size_t city_index,
+		CityAccumScratch& scratch, const double* cumulative_cost,
+		const double* need_s, const double* consumed_s,
+		const double* people_s, double people_total,
+		const double* food_spend_s, const double* needs_budget,
+		double food_unit_cost, double* spend_s, double& needs_spent);
+	// R5b: pool de serviços básicos do interior pela mesma forma elástica
+	// (substitui a leitura de `kServiceSpendShare` quando maslow ON).
+	double maslow_region_service_pool(const City& city) const;
 	bool service_open(City& city, int sector, double capacity,
 		double capital);
 	void service_close(ServiceBusiness& business);

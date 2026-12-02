@@ -345,6 +345,10 @@ void SimCore::compute_region_informal_services(City& city) {
 	region.informal_service_revenue = 0.0;
 	region.informal_service_price = 0.0;
 	region.informal_service_share = 0.0;
+	for (int k = 0; k < kMaslowLevels; ++k) {
+		region.maslow_spend[k] = 0.0;
+		region.maslow_level[k] = 0.0;
+	}
 	if (!region.ready || !region.strata_ready) {
 		return;
 	}
@@ -367,10 +371,25 @@ void SimCore::compute_region_informal_services(City& city) {
 			kInformalDemandPriceElasticity)
 		* (0.5 + 0.5 * 0.4);
 	const double share = std::clamp(compete, 0.0, kInformalDemandMax);
-	// Pool = fração declarada da renda diária do interior (kServiceSpendShare),
-	// paga da poupança dos quintis do interior e creditada a eles mesmos como
-	// renda informal (o caixa agregado da região não muda).
-	const double pool = std::max(0.0, region.income) * kServiceSpendShare;
+	// Pool = demanda EFETIVA do degrau 2 do interior. Com maslow ON o rateio
+	// compulsório de 45% morre e o pool vem da mesma forma elástica do urbano
+	// (`maslow_region_service_pool`, preços da cidade-polo). Com maslow OFF
+	// continua a fração declarada `kServiceSpendShare` (mundo de antes).
+	double pool = 0.0;
+	const bool maslow_on = ws_.people_rework.maslow
+		&& ws_.people_rework.maslow_elasticity_valid
+		&& ws_.people_rework.maslow_income_exponent_valid;
+	if (maslow_on) {
+		pool = maslow_region_service_pool(city);
+		for (int k = 0; k < kMaslowLevels; ++k) {
+			region.maslow_spend[k] = 0.0;
+			region.maslow_level[k] = 0.0;
+		}
+		region.maslow_spend[0] = std::max(0.0, region.food_spend);
+		region.maslow_spend[2] = pool;
+	} else {
+		pool = std::max(0.0, region.income) * kServiceSpendShare;
+	}
 	const double demand_money = pool * share;
 	const double capacity_money = output * price;
 	// A compra é LIMITADA à capacidade de pagamento do interior: sem dinheiro

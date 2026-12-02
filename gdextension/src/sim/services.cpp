@@ -142,6 +142,17 @@ double SimCore::city_food_reserve(const City& city) const {
 	double import = 0.0;
 	double per_ge = 0.0;
 	food_basket_cost(city, need, local, import, per_ge);
+	// R5b (R5-D7): com maslow ON o MESMO `cushion_months` dos dois usos vira
+	// 6 meses (180 dias) de cesta COMPLETA (degraus 0 e 2..4; aluguel fora),
+	// não 3650 dias de comida. A abertura de negócio cai junto com a reserva da
+	// poupança-alvo — os dois são o mesmo colchão.
+	if (ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid) {
+		const double cushion_days = ws_.people_rework.cushion_months * 30.0;
+		return cushion_days * full_basket_daily_pc(city, per_ge)
+			* std::max(0.0, city.simulation_population);
+	}
 	return need * kFoodReserveDays * per_ge;
 }
 bool SimCore::service_open(City& city, int sector, double capacity,

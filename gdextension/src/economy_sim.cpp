@@ -4432,8 +4432,26 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 			}
 		}
 		out["age_bands"] = age_bands;
-		out["maslow_spend"] = Array();
-		out["maslow_level"] = Array();
+		// R5b: arrays do eixo Maslow do interior. Só com a flag e as curvas
+		// válidas; OFF mantém `[]` (contrato do R5.0, sem valor inventado).
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid;
+		if (maslow_on) {
+			Array spend;
+			Array level;
+			spend.resize(kMaslowLevels);
+			level.resize(kMaslowLevels);
+			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+				spend[k2] = region.maslow_spend[k2];
+				level[k2] = region.maslow_level[k2];
+			}
+			out["maslow_spend"] = spend;
+			out["maslow_level"] = level;
+		} else {
+			out["maslow_spend"] = Array();
+			out["maslow_level"] = Array();
+		}
 		// R5a: coortes 8×5 do interior sob demanda (mesmo contrato da cidade).
 		const bool cohorts_ready = region.cohorts_ready
 			&& region.cohorts.size()

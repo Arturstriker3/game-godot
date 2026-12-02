@@ -1587,6 +1587,11 @@ private:
 		bool cohorts_ready_synced = false;
 		bool cohorts_ready_written = false;
 		double cohorts_population_written = 0.0;
+		// R5b: arrays do Maslow (5 valores) reutilizados entre dias; só saem
+		// com `people.maslow` ON (OFF mantém `[]`, bit a bit o status do R5a).
+		Array maslow_spend;
+		Array maslow_level;
+		bool maslow_built = false;
 		// B2: bloco `pop.income_strata` (5 quintis). Republicado quando o
 		// conteúdo muda (fluxos diários; patrimônio no fechamento do mês).
 		Dictionary income_strata;
@@ -1751,6 +1756,7 @@ private:
 		// R5.0: arrays vazios do eixo Maslow (R5b) publicados uma vez.
 		Array maslow_spend;
 		Array maslow_level;
+		bool maslow_built = false;
 		bool fleet_built = false;
 		bool labor_built = false;
 		bool people_built = false;

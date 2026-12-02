@@ -1437,6 +1437,18 @@ struct WorldState {
 	PricesRework prices_rework;
 	// R5 (rework.people): flags de pessoas (R5a = cohorts).
 	PeopleRework people_rework;
+	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
+	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
+	// é publicado no status com `people.maslow` ON.
+	struct MaslowDiag {
+		double max_identity_error = 0.0;
+		double max_budget_error = 0.0;
+		double max_double_entry_error = 0.0;
+		long long checks = 0;
+		long long violations = 0;
+		long long cells = 0;
+	};
+	MaslowDiag maslow_diag;
 	// R5a: diagnóstico de load (bloco `cohorts` inconsistente/ilegível). Não
 	// vai ao save; o teste e o status podem ler. Incrementa sem derrubar o
 	// mundo (o pool cai no caminho legado).

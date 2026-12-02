@@ -927,6 +927,15 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 				"maslow_income_exponent fora da ordem g[4] > g[3] > g[2] >= 0");
 		}
 	}
+	// R5b: `maslow` sem as DUAS curvas declaradas é config inválida (o plano
+	// manda o load desligar com motivo, não inventar e/g). `null` no
+	// rework.json = a calibrar; o laboratório passa os arrays pelo override.
+	if (people.maslow && (!people.maslow_elasticity_valid
+			|| !people.maslow_income_exponent_valid)) {
+		people.maslow = false;
+		add_people_note(
+			"maslow exige maslow_elasticity e maslow_income_exponent validos");
+	}
 	// `tfr_exponents` (R5c) e as taxas do pendulo (R5d): opcionais.
 	const Dictionary tfr_block =
 		people_block.get("tfr_exponents", Dictionary());
