@@ -660,11 +660,24 @@ apagada.
 
 ### 6.8 365 d ON b+c (desanexado)
 
-Run disparado sob o lock após a suíte, gravando
-`G:/opengs_tmp/r6/r6c_on365.json` e `.../r6c_on365.log`. **Não aguardado nesta
-leva** (regra do orquestrador); o resultado é a pendência declarada abaixo. O
-único dado de 365 d já medido é o do desenho (projeção analítica central: USA
-10,72%, CHN 11,56%, NGA 14,81%, SGP 9,96%, BRA 11,44%), que não substitui o run.
+`trajectory_sha256 =
+3fd3af22982bb5d889db3935b6762b026b0f21cd49e84ae7527948f9ff8ef5b7`,
+wall 861,8 s, 0 violações/0 travados, drift +0,002415 (máx. diário 0,007080).
+Comida v2 **54/179** (média 0,877805, mediana 1,0000) e **16 falências**
+(R6b ON 365: 54/179 e 15). Artefato `G:/opengs_tmp/r6/r6c_on365.json`.
+
+ILO no 365 d: global **5,46%**; HIC 5,94, UMC 5,60, LMC 5,31, LIC 4,98, INX
+5,48. Cinco nações: USA 5,38%, CHN 5,49%, NGA 5,38%, SGP 5,29%, BRA 5,69%.
+Informalidade global 52,43→**90,01%** (R5d); UR 55,72%.
+
+Leitura: o run **fecha o ILO muito abaixo da projeção central de 365 d**
+(USA 10,72, CHN 11,56, NGA 14,81, SGP 9,96, BRA 11,44). O motor chega a
+`inf ≈ 0,90` e a fórmula `u(1−inf)/L` satura em ~5–6%; a projeção analítica
+subestimou o fluxo novo (o mesmo motivo já visível na curva rápida de 90 d).
+Nada foi calibrado. O NGA deixa de ser exceção numérica em 365 d (ILO 5,38% com
+`inf` 90,97%), mas isso é a saturação da métrica, não um ganho de bem-estar.
+Comida (54/179) e falências (16 contra 15 do R6b) ficam no patamar do R6b 365;
+o R6c não é canal de comida.
 
 ### 6.9 Suíte e desempenho
 
@@ -692,8 +705,9 @@ node G:\opengs_tmp\r6\extract_r6c.js
 
 ### 6.11 Pendências
 
-- **365 d ON b+c:** rodando desanexado; artefato `r6c_on365.json`. Sem
-  calibrar. Atualizar esta seção quando fechar.
+- **365 d ON b+c:** concluído; ver §6.8 (`3fd3af22…`, ILO global 5,46%,
+  informalidade 90,01%, comida 54/179, 16 falências, drift +0,002415). Sem
+  calibrar.
 - **Flip:** proibido até R6d; o 90 d não fecha sozinho e o LIC não é o alvo do
   R6c (o ganho vem de HIC/UMC).
 - **Semente da duração:** continua sendo decisão declarada (D-R6c-1), não dado;

@@ -229,7 +229,10 @@ grupo do R5g como dia 0.
   +0,003036, 0 violações. Sensibilidade 90 d: lenta 19,22% (global), rápida
   18,34%.
 - `sim_unit_tests` no HEAD: **333/333 casos, 13.474 asserções**, exit 0.
-- 365 d ON b+c desanexado (`G:/opengs_tmp/r6/r6c_on365.json`): **pendente**.
+- 365 d ON b+c desanexado (`3fd3af22…`): ILO global **5,46%** (informalidade
+  90,01%; USA 5,38, CHN 5,49, NGA 5,38, SGP 5,29, BRA 5,69 — abaixo da projeção
+  central de 10,7–14,8%, saturação de `u(1−inf)/L`), comida 54/179, 16
+  falências, drift +0,002415, 0 violações/0 travados. Sem calibrar.
 - O 90 d não fecha sozinho e o LIC não é o alvo; o ganho vem de HIC/UMC. Flip
   segue bloqueado até R6d.
 
