@@ -329,7 +329,14 @@ ATG (0,9533) é o 13º. No ON 90 d a média diária geral é 0,97568 e a dos dia
 2–90 é 0,97619 (mediana 1,0): o dia 1 já não explica o resíduo; SGP/USA/DEU
 fecham em 1,0 e os 27 abaixo do portão são estruturais.
 
-**Pendente desta leva:** 365 d ON rodando desanexado via `run_locked.ps1` em
-`G:/opengs_tmp/r6/r6a_on365.log` (JSON em `r6a_on365.json`). A calibração de
-comida ~111 e falências fica para a Leva 3, com o baseline acima medido.
+**365 d ON (desanexado, `run_locked.ps1`):** `trajectory_sha256 =
+6b0c8db075a0f72ef138e54c1e3eaf38a38d650ba2648feb0b86528b54528df7`,
+portão **55/179**, mediana 1,0000, média do portão 0,8854, drift +0,000383,
+**13 falências** (minas AUS/GIN/BRA/COD, dias 111–346), SGP/USA/DEU = 1,0000,
+parede 743 s. Série diária: média 0,92248 e mediana 1,0000; excluindo o dia 1,
+0,92246 (o artefato de janela já não explica o resíduo). JSON em
+`G:/opengs_tmp/r6/r6a_on365.json`; log em `G:/opengs_tmp/r6/r6a_on365.log`
+(codepage do console corrompe acentos, os números/hashes estão no JSON).
+**Nada foi calibrado:** comida e falências ficam para a Leva 3 com este baseline
+medido.
 
