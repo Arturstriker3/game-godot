@@ -210,17 +210,31 @@ void SimCore::phase_income() {
 		// e lucro voltam para a POP. A condição é de AFORDABILIDADE, não a
 		// satisfação de ontem: cidade nova (sem comida comprada ainda) não pode
 		// cair num laço de "sem serviço → sem renda → sem comida".
-		const double basket_cost = pop.need * food_unit_cost
-			* kServiceFoodGuardDays;
-		const double domestic_income =
-			std::max(0.0, pop.disposable - pop.external_income);
-		double service_base = domestic_income;
-		if (basket_cost > 0.0 && domestic_income + std::max(0.0, pop.savings)
-				< basket_cost) {
-			service_base = std::max(0.0, domestic_income - basket_cost);
+		// R5b: o Maslow exige as células e as duas curvas declaradas (§2.2).
+		// Combinação inválida já foi tratada no load (flag OFF + motivo); aqui
+		// o pool sem coortes prontas cai no caminho legado, por cidade.
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid
+			&& pop.cohorts_ready
+			&& pop.cohorts.size() == static_cast<std::size_t>(kCohortCells);
+		if (maslow_on) {
+			// O rateio compulsório de 45% MORRE: o degrau 2 é pago depois da
+			// comida e da reserva de aluguel, no alocador (mesmo ato de compra).
+			pop.service_spend = 0.0;
+		} else {
+			const double basket_cost = pop.need * food_unit_cost
+				* kServiceFoodGuardDays;
+			const double domestic_income =
+				std::max(0.0, pop.disposable - pop.external_income);
+			double service_base = domestic_income;
+			if (basket_cost > 0.0 && domestic_income + std::max(0.0, pop.savings)
+					< basket_cost) {
+				service_base = std::max(0.0, domestic_income - basket_cost);
+			}
+			pop.service_spend = service_base * kServiceSpendShare;
+			city.service_receive(pop.service_spend);
 		}
-		pop.service_spend = service_base * kServiceSpendShare;
-		city.service_receive(pop.service_spend);
 		// R1b: o imposto de renda do modelo e 100% rebatido (kTransferShare=1),
 		// entao o liquido e zero; se a politica mudar, o liquido passa a entrar
 		// no Tesouro da nacao com a flag ligada.
@@ -609,6 +623,15 @@ void SimCore::phase_income() {
 					cumulative_cost[level_index] = running_cost / basket_population;
 				}
 			}
+			// R5b (R5-D7): colchão de 6 MESES = 180 dias de cesta COMPLETA
+			// (degraus 0 e 2..4; aluguel fora), aos preços do dia. O plano
+			// §2.2 escreve `(cushion_months / 12) · cesta_mensal`, que dá meio
+			// mês — a decisão do dono é 6 meses; a unidade implementada é
+			// `cushion_months × 30` dias. Com maslow OFF fica `kFoodReserveDays`
+			// (3650) e o mundo é bit a bit o de antes.
+			const double cushion_days = ws_.people_rework.cushion_months * 30.0;
+			const double full_basket_pc = maslow_on
+				? full_basket_daily_pc(city, food_unit_cost) : 0.0;
 			int level_cap[kIncomeStrata] = {};
 			for (int s = 0; s < kIncomeStrata; ++s) {
 				const double per_capita = people_s[s] > 1e-9
@@ -645,8 +668,9 @@ void SimCore::phase_income() {
 				const double rent_reserve = tenant_total > 1e-9
 					? rent_obligation * tenant_weight[s] / tenant_total : 0.0;
 				pop.stratum_rent_bill[s] = rent_reserve;
-				const double food_reserve = need_s[s] * kFoodReserveDays
-					* food_unit_cost;
+				const double food_reserve = maslow_on
+					? cushion_days * full_basket_pc * people_s[s]
+					: need_s[s] * kFoodReserveDays * food_unit_cost;
 				const double protected_savings = std::min(
 					std::max(0.0, pop.stratum_savings[s]), food_reserve);
 				const double saving_target = pop.stratum_saving_rate[s]
@@ -656,89 +680,95 @@ void SimCore::phase_income() {
 					- protected_savings - rent_reserve - saving_target);
 			}
 			double needs_spent = 0.0;
-			double weighted = 0.0;
-			double weight_sum = 0.0;
+			double spend_s[kIncomeStrata] = {};
 			for (double& level_spend : pop.level_spend) {
 				level_spend = 0.0;
 			}
-			double spend_s[kIncomeStrata] = {};
-			double spend_total_prev = 0.0;
-			for (int level_index = 0;
-					level_index < static_cast<int>(ws_.needs_levels.size())
-					&& level_index < kMaxNeedsLevels; ++level_index) {
-				const NeedsLevel& level =
-					ws_.needs_levels[static_cast<std::size_t>(level_index)];
-				double level_want = 0.0;
-				double level_got = 0.0;
-				if (level_index == 0) {
-					pop.level_spend[0] += food_spend;
-				}
-				for (int s = 0; s < kIncomeStrata; ++s) {
-					if (people_s[s] <= 1e-9) {
-						continue;
+			if (maslow_on) {
+				allocate_maslow(city, city_index, scratch, cumulative_cost,
+					need_s, consumed_s, people_s, people_total, food_spend_s,
+					needs_budget, food_unit_cost, spend_s, needs_spent);
+			} else {
+				double weighted = 0.0;
+				double weight_sum = 0.0;
+				double spend_total_prev = 0.0;
+				for (int level_index = 0;
+						level_index < static_cast<int>(ws_.needs_levels.size())
+						&& level_index < kMaxNeedsLevels; ++level_index) {
+					const NeedsLevel& level =
+						ws_.needs_levels[static_cast<std::size_t>(level_index)];
+					double level_want = 0.0;
+					double level_got = 0.0;
+					if (level_index == 0) {
+						pop.level_spend[0] += food_spend;
 					}
-					const bool affordable = level_index == 0
-						|| level_index + 1 <= level_cap[s];
-					for (const NeedsCategory& category : level.categories) {
-						// A cesta alimentar básica tem laço próprio (validado) e
-						// já foi consumida acima; reaproveita `need/consumed` do
-						// estrato para não cobrar duas vezes a mesma refeição.
-						if (level_index == ws_.needs_food_level
-								&& category.id == std::string("food")) {
-							level_want += need_s[s];
-							level_got += consumed_s[s];
+					for (int s = 0; s < kIncomeStrata; ++s) {
+						if (people_s[s] <= 1e-9) {
 							continue;
 						}
-						const double want_ge = category.per_capita_day * people_s[s];
-						level_want += want_ge;
-						if (!affordable) {
-							// Renda insuficiente: não compra (o consumo efetivo
-							// respeita a renda), mas a NECESSIDADE entra no
-							// mercado como desejo — o sinal de escassez da IA.
-							register_category_demand(city, category, want_ge);
-							continue;
+						const bool affordable = level_index == 0
+							|| level_index + 1 <= level_cap[s];
+						for (const NeedsCategory& category : level.categories) {
+							// A cesta alimentar básica tem laço próprio (validado) e
+							// já foi consumida acima; reaproveita `need/consumed` do
+							// estrato para não cobrar duas vezes a mesma refeição.
+							if (level_index == ws_.needs_food_level
+									&& category.id == std::string("food")) {
+								level_want += need_s[s];
+								level_got += consumed_s[s];
+								continue;
+							}
+							const double want_ge = category.per_capita_day * people_s[s];
+							level_want += want_ge;
+							if (!affordable) {
+								// Renda insuficiente: não compra (o consumo efetivo
+								// respeita a renda), mas a NECESSIDADE entra no
+								// mercado como desejo — o sinal de escassez da IA.
+								register_category_demand(city, category, want_ge);
+								continue;
+							}
+							level_got += consume_category(
+								city, category, want_ge, needs_budget[s], spend_s[s],
+								scratch, city_index,
+								needs_level_elasticity(level_index));
 						}
-						level_got += consume_category(
-							city, category, want_ge, needs_budget[s], spend_s[s],
-							scratch, city_index,
-							needs_level_elasticity(level_index));
+					}
+					double spend_level = 0.0;
+					for (int s = 0; s < kIncomeStrata; ++s) {
+						spend_level += spend_s[s];
+					}
+					needs_spent = spend_level;
+					pop.level_spend[level_index] += spend_level - spend_total_prev;
+					spend_total_prev = spend_level;
+					pop.level_want[level_index] = level_want;
+					pop.level_consumed[level_index] = level_got;
+					const double satisfaction = level_want > 0.0
+						? std::clamp(level_got / level_want, 0.0, 1.0) : 0.0;
+					pop.level_satisfaction[level_index] = satisfaction;
+					if (level_want > 0.0 && level.weight > 0.0) {
+						weighted += satisfaction * level.weight;
+						weight_sum += level.weight;
 					}
 				}
-				double spend_level = 0.0;
-				for (int s = 0; s < kIncomeStrata; ++s) {
-					spend_level += spend_s[s];
+				pop.needs_satisfaction = weight_sum > 0.0
+					? std::clamp(weighted / weight_sum, 0.0, 1.0) : 0.0;
+				// F8: gancho de saúde privada.
+				pop.needs_satisfaction = std::clamp(pop.needs_satisfaction
+					+ kServiceHealthSatisfactionBonus * city.private_health_cover,
+					0.0, 1.0);
+				// Nível alcançado = maior nível com pelo menos metade da cesta.
+				pop.needs_level = 0;
+				for (int level_index = 0;
+						level_index < static_cast<int>(ws_.needs_levels.size())
+						&& level_index < kMaxNeedsLevels; ++level_index) {
+					if (pop.level_satisfaction[level_index] >= 0.5) {
+						pop.needs_level = level_index + 1;
+					} else {
+						break;
+					}
 				}
-				needs_spent = spend_level;
-				pop.level_spend[level_index] += spend_level - spend_total_prev;
-				spend_total_prev = spend_level;
-				pop.level_want[level_index] = level_want;
-				pop.level_consumed[level_index] = level_got;
-				const double satisfaction = level_want > 0.0
-					? std::clamp(level_got / level_want, 0.0, 1.0) : 0.0;
-				pop.level_satisfaction[level_index] = satisfaction;
-				if (level_want > 0.0 && level.weight > 0.0) {
-					weighted += satisfaction * level.weight;
-					weight_sum += level.weight;
-				}
+				pop.needs_spend = needs_spent;
 			}
-			pop.needs_satisfaction = weight_sum > 0.0
-				? std::clamp(weighted / weight_sum, 0.0, 1.0) : 0.0;
-			// F8: gancho de saúde privada.
-			pop.needs_satisfaction = std::clamp(pop.needs_satisfaction
-				+ kServiceHealthSatisfactionBonus * city.private_health_cover,
-				0.0, 1.0);
-			// Nível alcançado = maior nível com pelo menos metade da cesta.
-			pop.needs_level = 0;
-			for (int level_index = 0;
-					level_index < static_cast<int>(ws_.needs_levels.size())
-					&& level_index < kMaxNeedsLevels; ++level_index) {
-				if (pop.level_satisfaction[level_index] >= 0.5) {
-					pop.needs_level = level_index + 1;
-				} else {
-					break;
-				}
-			}
-			pop.needs_spend = needs_spent;
 			// A sobra do orçamento de necessidades (o que não foi gasto) fica
 			// com o estrato como poupança; o gasto efetivo já saiu de
 			// `needs_budget` por referência.
@@ -928,6 +958,432 @@ double SimCore::level_basket_cost(const City& city,
 	}
 	return cost;
 }
+double SimCore::category_basket_cost_per_capita(const City& city,
+		const NeedsCategory& category) const {
+	// Mesma escolha de `level_basket_cost` (menor preço por unidade de
+	// equivalência; durável cobra a reposição anual), mas devolvendo o custo
+	// por unidade de `per_capita_day` — usado SÓ no colchão do R5b.
+	const double replacement = std::clamp(ws_.durable_decay * 365.0, 0.0, 0.99);
+	double cheapest = 0.0;
+	double cheapest_durable = 0.0;
+	bool has_durable = false;
+	for (std::size_t slot = 0; slot < category.substitutes.size(); ++slot) {
+		const int product = category.substitutes[slot];
+		if (product < 0 || product >= ws_.products) {
+			continue;
+		}
+		const double factor = category.equivalence[slot];
+		if (factor <= 0.0) {
+			continue;
+		}
+		const double price = city.markets[product].price;
+		if (price <= 0.0) {
+			continue;
+		}
+		const double per_ge = price / factor;
+		const bool durable =
+			product < static_cast<int>(ws_.product_durable.size())
+			&& ws_.product_durable[static_cast<std::size_t>(product)] != 0;
+		if (durable) {
+			if (!has_durable || per_ge < cheapest_durable) {
+				has_durable = true;
+				cheapest_durable = per_ge;
+			}
+			continue;
+		}
+		if (cheapest <= 0.0 || per_ge < cheapest) {
+			cheapest = per_ge;
+		}
+	}
+	if (cheapest > 0.0) {
+		return cheapest;
+	}
+	if (has_durable) {
+		return (replacement / 12.0) * cheapest_durable;
+	}
+	return 0.0;
+}
+double SimCore::full_basket_daily_pc(const City& city,
+		double food_unit_cost) const {
+	// Composição declarada (R5-D7/§2.2): comida do degrau 0 aos preços do dia
+	// MAIS as categorias não-alimentares dos níveis 0..2 (serviços básicos,
+	// conforto e luxo). O aluguel (degrau 1) NÃO entra: é reserva, não cesta.
+	double cost = std::max(0.0, kNeedPerCapita) * std::max(0.0, food_unit_cost);
+	const int levels = std::min(static_cast<int>(ws_.needs_levels.size()),
+		kMaxNeedsLevels);
+	for (int level_index = 0; level_index < levels; ++level_index) {
+		const NeedsLevel& level =
+			ws_.needs_levels[static_cast<std::size_t>(level_index)];
+		for (const NeedsCategory& category : level.categories) {
+			if (level_index == ws_.needs_food_level
+					&& category.id == std::string("food")) {
+				continue;
+			}
+			cost += std::max(0.0, category.per_capita_day)
+				* category_basket_cost_per_capita(city, category);
+		}
+	}
+	return cost;
+}
+void SimCore::allocate_maslow(City& city, std::size_t city_index,
+		CityAccumScratch& scratch, const double* cumulative_cost,
+		const double* need_s, const double* consumed_s,
+		const double* people_s, double people_total,
+		const double* food_spend_s, const double* needs_budget,
+		double food_unit_cost, double* spend_s, double& needs_spent) {
+	(void)food_unit_cost;
+	Pop& pop = city.pop;
+	const PeopleRework& pr = ws_.people_rework;
+	const double eps = 1e-9;
+	const int needs_levels = std::min(
+		static_cast<int>(ws_.needs_levels.size()), kMaxNeedsLevels);
+
+	for (int k = 0; k < kMaslowLevels; ++k) {
+		pop.maslow_spend[k] = 0.0;
+		pop.maslow_level[k] = 0.0;
+	}
+
+	double ref_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		ref_total += std::max(0.0, needs_budget[s]);
+	}
+	const double ref_pool = people_total > eps
+		? ref_total / people_total : 0.0;
+
+	// Alvos por estrato (degraus 2, 3 e 4) e demandas por estrato, rateados às
+	// células por população (R5_plano.md §2.2). A célula é o eixo elástico: a
+	// fatia depende da renda per capita DELA contra o orçamento médio do pool.
+	double target[3][kIncomeStrata] = {};
+	double demand_basic[kIncomeStrata] = {};
+	double demand_life[kIncomeStrata] = {};
+	double demand_lux[kIncomeStrata] = {};
+	long long cell_count = 0;
+	double max_budget_error = 0.0;
+	const double cost0 = cumulative_cost[0];
+	const double cost_life = std::max(0.0,
+		cumulative_cost[1] - cumulative_cost[0]);
+	const double cost_lux = std::max(0.0,
+		cumulative_cost[2] - cumulative_cost[1]);
+	for (int band = 0; band < kCohortBands; ++band) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			const CohortCell& cell = pop.cohorts[static_cast<std::size_t>(
+				band * kIncomeStrata + s)];
+			const double p = std::max(0.0, cell.people);
+			if (p <= eps || people_s[s] <= eps) {
+				continue;
+			}
+			const double R = std::max(0.0, needs_budget[s]) * p / people_s[s];
+			const double cesta_pc = food_spend_s[s] / people_s[s];
+			const double rent_pc = pop.stratum_rent_bill[s] / people_s[s];
+			const double renda_pc = R / p;
+			const double ratio = std::clamp(
+				renda_pc / std::max(ref_pool, 1e-6), 1e-6, 1e4);
+			double share[3];
+			for (int k = 0; k < 3; ++k) {
+				share[k] = std::clamp(
+					pr.maslow_elasticity[k] * std::pow(ratio,
+						std::max(0.0, pr.maslow_income_exponent[k])),
+					0.0, 1.0);
+			}
+			const double d_basic = std::max(0.0, cost0 - cesta_pc - rent_pc)
+				* p;
+			const double d_life = cost_life * p;
+			const double d_lux = cost_lux * p;
+			const double g_basic = std::min(d_basic, share[0] * R);
+			const double rest_basic = std::max(0.0, R - g_basic);
+			const double g_life = std::min(d_life, share[1] * rest_basic);
+			const double g_lux = std::min(d_lux,
+				share[2] * std::max(0.0, rest_basic - g_life));
+			target[0][s] += g_basic;
+			target[1][s] += g_life;
+			target[2][s] += g_lux;
+			demand_basic[s] += d_basic;
+			demand_life[s] += d_life;
+			demand_lux[s] += d_lux;
+			const double overspend = (g_basic + g_life + g_lux) - R;
+			max_budget_error = std::max(max_budget_error,
+				std::max(0.0, overspend) / std::max(1.0, std::fabs(R)));
+			++cell_count;
+		}
+	}
+
+	// Degraus 0 e 1 fecham por construção com os agregados que já existem:
+	// comida comprada e reserva de aluguel (o MESMO número, não uma cópia).
+	double rent_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		rent_total += std::max(0.0, pop.stratum_rent_bill[s]);
+	}
+	pop.maslow_spend[0] = pop.food_spend;
+	pop.maslow_spend[1] = rent_total;
+
+	// Degrau 2: serviços básicos. O valor comprometido é pago ao setor de
+	// serviços no mesmo ato (uma saída de caixa; o 45% não existe mais).
+	double total_basic = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		total_basic += target[0][s];
+	}
+	total_basic = std::max(0.0, total_basic);
+	pop.maslow_spend[2] = total_basic;
+	pop.service_spend = total_basic;
+	if (total_basic > 0.0) {
+		city.service_receive(total_basic);
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		spend_s[s] += target[0][s];
+	}
+
+	// Degraus 3 e 4 compram as categorias dos níveis 1 e 2 (`life`/`luxury`),
+	// limitados pelo alvo elástico do estrato. O estoque pode limitar a compra;
+	// a sobra fica na poupança, nunca é consumo inventado.
+	double paid_by_level[2][kIncomeStrata] = {};
+	double got_by_stratum[2][kIncomeStrata] = {};
+	double want_by_stratum[2][kIncomeStrata] = {};
+	for (int slot = 0; slot < 2; ++slot) {
+		const int level_index = slot + 1;
+		if (level_index >= needs_levels) {
+			continue;
+		}
+		const NeedsLevel& level =
+			ws_.needs_levels[static_cast<std::size_t>(level_index)];
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			if (people_s[s] <= eps) {
+				continue;
+			}
+			double budget = std::max(0.0,
+				target[static_cast<std::size_t>(slot + 1)][s]);
+			double spent = 0.0;
+			double want_local = 0.0;
+			double got_local = 0.0;
+			for (const NeedsCategory& category : level.categories) {
+				const double want_ge = std::max(0.0,
+					category.per_capita_day) * people_s[s];
+				want_local += want_ge;
+				got_local += consume_category(city, category, want_ge,
+					budget, spent, scratch, city_index,
+					needs_level_elasticity(level_index));
+			}
+			paid_by_level[slot][s] = spent;
+			got_by_stratum[slot][s] = got_local;
+			want_by_stratum[slot][s] = want_local;
+			spend_s[s] += spent;
+		}
+	}
+
+	// Degrau 0: comida já comprada + a cesta básica NÃO-alimentar entregue como
+	// fração do pool (proxy declarado: o pool é dinheiro; a quantidade é
+	// dinheiro / custo da cesta, não um segundo consumo).
+	double want_level[kMaxNeedsLevels] = {};
+	double got_level[kMaxNeedsLevels] = {};
+	if (needs_levels > 0) {
+		const NeedsLevel& level0 = ws_.needs_levels[0];
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			if (people_s[s] <= eps) {
+				continue;
+			}
+			want_level[0] += need_s[s];
+			got_level[0] += consumed_s[s];
+			const double fraction = demand_basic[s] > eps
+				? std::clamp(target[0][s] / demand_basic[s], 0.0, 1.0) : 1.0;
+			for (const NeedsCategory& category : level0.categories) {
+				if (category.id == std::string("food")) {
+					continue;
+				}
+				const double want_ge = std::max(0.0,
+					category.per_capita_day) * people_s[s];
+				want_level[0] += want_ge;
+				got_level[0] += want_ge * fraction;
+				// O bem não é comprado neste caminho: a necessidade entra no
+				// mercado como desejo/latente (sinal de escassez da IA).
+				register_category_demand(city, category, want_ge);
+			}
+		}
+	}
+	for (int slot = 0; slot < 2; ++slot) {
+		const int level_index = slot + 1;
+		if (level_index >= needs_levels) {
+			continue;
+		}
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			want_level[level_index] += want_by_stratum[slot][s];
+			got_level[level_index] += got_by_stratum[slot][s];
+		}
+	}
+
+	// As duas visões no MESMO ato: `level_spend[0]` inclui a comida (por isso a
+	// subtração do gate), [1] e [2] são os degraus 3 e 4.
+	double total_life = 0.0;
+	double total_lux = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		total_life += paid_by_level[0][s];
+		total_lux += paid_by_level[1][s];
+	}
+	pop.maslow_spend[3] = total_life;
+	pop.maslow_spend[4] = total_lux;
+	if (pop.level_spend.size() >= static_cast<std::size_t>(kMaxNeedsLevels)) {
+		pop.level_spend[0] = pop.food_spend + total_basic;
+		pop.level_spend[1] = total_life;
+		pop.level_spend[2] = total_lux;
+	}
+	needs_spent = total_basic + total_life + total_lux;
+
+	// Satisfação por nível (mesma média ponderada do caminho legado).
+	double weighted = 0.0;
+	double weight_sum = 0.0;
+	for (int level_index = 0; level_index < needs_levels; ++level_index) {
+		const NeedsLevel& level =
+			ws_.needs_levels[static_cast<std::size_t>(level_index)];
+		const double want = want_level[level_index];
+		const double got = got_level[level_index];
+		pop.level_want[level_index] = want;
+		pop.level_consumed[level_index] = got;
+		const double satisfaction = want > 0.0
+			? std::clamp(got / want, 0.0, 1.0) : 0.0;
+		pop.level_satisfaction[level_index] = satisfaction;
+		if (want > 0.0 && level.weight > 0.0) {
+			weighted += satisfaction * level.weight;
+			weight_sum += level.weight;
+		}
+	}
+	pop.needs_satisfaction = weight_sum > 0.0
+		? std::clamp(weighted / weight_sum, 0.0, 1.0) : 0.0;
+	pop.needs_satisfaction = std::clamp(pop.needs_satisfaction
+		+ kServiceHealthSatisfactionBonus * city.private_health_cover,
+		0.0, 1.0);
+	pop.needs_level = 0;
+	for (int level_index = 0; level_index < needs_levels; ++level_index) {
+		if (pop.level_satisfaction[level_index] >= 0.5) {
+			pop.needs_level = level_index + 1;
+		} else {
+			break;
+		}
+	}
+	pop.needs_spend = needs_spent;
+
+	// `maslow_level[k]` = pessoas que atingiram AO MENOS o degrau k (cumulativo,
+	// contagem, não fração). Degrau 1 é a reserva de aluguel, que sempre existe
+	// quando a comida foi paga; os demais exigem a demanda plenamente atendida.
+	for (int band = 0; band < kCohortBands; ++band) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			const CohortCell& cell = pop.cohorts[static_cast<std::size_t>(
+				band * kIncomeStrata + s)];
+			const double p = std::max(0.0, cell.people);
+			if (p <= eps) {
+				continue;
+			}
+			if (pop.satisfaction < 0.5) {
+				continue;
+			}
+			pop.maslow_level[0] += p;
+			pop.maslow_level[1] += p;
+			if (demand_basic[s] > eps
+					&& target[0][s] + 1e-6 < demand_basic[s]) {
+				continue;
+			}
+			pop.maslow_level[2] += p;
+			if (want_by_stratum[0][s] > eps
+					&& got_by_stratum[0][s] + 1e-9 < want_by_stratum[0][s]) {
+				continue;
+			}
+			pop.maslow_level[3] += p;
+			if (want_by_stratum[1][s] > eps
+					&& got_by_stratum[1][s] + 1e-9 < want_by_stratum[1][s]) {
+				continue;
+			}
+			pop.maslow_level[4] += p;
+		}
+	}
+
+	// Identidades do gate B (relativas; 0 = exato). `level_spend` pode estar
+	// menor que `kMaxNeedsLevels` num mundo sem `init_pop_needs` (teste/chamada
+	// direta): a leitura é guardada e devolve 0 como a escrita acima.
+	auto level_spend_at = [&pop](std::size_t index) {
+		return index < pop.level_spend.size() ? pop.level_spend[index] : 0.0;
+	};
+	const double id0 = std::fabs(pop.maslow_spend[0] - pop.food_spend)
+		/ std::max(1.0, std::fabs(pop.food_spend));
+	const double id1 = std::fabs(pop.maslow_spend[1] - rent_total)
+		/ std::max(1.0, std::fabs(rent_total));
+	const double id2 = std::fabs(pop.maslow_spend[2]
+		- (level_spend_at(0) - pop.food_spend))
+		/ std::max(1.0, std::fabs(pop.maslow_spend[2]));
+	const double id3 = std::fabs(pop.maslow_spend[3] - level_spend_at(1))
+		/ std::max(1.0, std::fabs(pop.maslow_spend[3]));
+	const double id4 = std::fabs(pop.maslow_spend[4] - level_spend_at(2))
+		/ std::max(1.0, std::fabs(pop.maslow_spend[4]));
+	const double identity_error = std::max(std::max(id0, id1),
+		std::max(std::max(id2, id3), id4));
+	// Débito e crédito usam o MESMO valor em cada compra (dinheiro conservado).
+	const double double_entry_error = std::fabs(
+		(total_basic + total_life + total_lux + pop.food_spend)
+		- (pop.service_spend + total_life + total_lux + pop.food_spend))
+		/ std::max(1.0, total_basic + total_life + total_lux
+			+ pop.food_spend);
+	WorldState::MaslowDiag& diag = ws_.maslow_diag;
+	diag.checks += 1;
+	diag.cells += cell_count;
+	diag.max_identity_error = std::max(diag.max_identity_error, identity_error);
+	diag.max_budget_error = std::max(diag.max_budget_error, max_budget_error);
+	diag.max_double_entry_error = std::max(diag.max_double_entry_error,
+		double_entry_error);
+	if (identity_error > 1e-6 || max_budget_error > 1e-6
+			|| double_entry_error > 1e-9) {
+		diag.violations += 1;
+	}
+}
+double SimCore::maslow_region_service_pool(const City& city,
+		double* basic_cost_pc_out) const {
+	const Region& region = city.region;
+	const double population = std::max(0.0, region.region_pop);
+	if (!region.ready || population <= 1e-9) {
+		if (basic_cost_pc_out != nullptr) {
+			*basic_cost_pc_out = 0.0;
+		}
+		return 0.0;
+	}
+	const PeopleRework& pr = ws_.people_rework;
+	if (!pr.maslow || !pr.maslow_elasticity_valid
+			|| !pr.maslow_income_exponent_valid) {
+		if (basic_cost_pc_out != nullptr) {
+			*basic_cost_pc_out = 0.0;
+		}
+		return 0.0;
+	}
+	// Custo da cesta básica NÃO-alimentar do degrau 2 aos preços da cidade-polo.
+	double basic_cost_pc = 0.0;
+	if (!ws_.needs_levels.empty()) {
+		const NeedsLevel& level0 = ws_.needs_levels[0];
+		for (const NeedsCategory& category : level0.categories) {
+			if (category.id == std::string("food")) {
+				continue;
+			}
+			basic_cost_pc += std::max(0.0, category.per_capita_day)
+				* category_basket_cost_per_capita(city, category);
+		}
+	}
+	const double food_pc = region.food_need > 1e-9
+		? std::max(0.0, region.food_spend) / region.food_need : 0.0;
+	const double food_cost_pc = std::max(0.0, kNeedPerCapita) * food_pc;
+	const double income_pc = std::max(0.0, region.income) / population;
+	const double R_pc = std::max(0.0, income_pc - food_cost_pc);
+	double reference = R_pc;
+	if (region.strata_ready) {
+		double income_total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			income_total += std::max(0.0, region.stratum_net_income[s]);
+		}
+		reference = std::max(0.0, income_total / population - food_cost_pc);
+	}
+	const double ratio = std::clamp(R_pc / std::max(reference, 1e-6),
+		1e-6, 1e4);
+	const double share = std::clamp(pr.maslow_elasticity[0]
+		* std::pow(ratio, std::max(0.0, pr.maslow_income_exponent[0])),
+		0.0, 1.0);
+	if (basic_cost_pc_out != nullptr) {
+		*basic_cost_pc_out = basic_cost_pc;
+	}
+	return std::min(basic_cost_pc, share * R_pc) * population;
+}
+
 void SimCore::food_basket_cost(const City& city, double need,
 		double& local_cost, double& import_cost, double& per_ge) const {
 	local_cost = 0.0;

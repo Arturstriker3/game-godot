@@ -129,6 +129,26 @@ double SimCore::nation_informal_base(const City& city) const {
 	if (found != ws_.informal_rates.end()) {
 		return std::clamp(found->second, 0.0, 1.0);
 	}
+	// R5g: nação SEM dado ILOSTAT cai no default do grupo de renda do Banco
+	// Mundial (HIC/UMC/LMC/LIC). É um PROXY declarado, não dado observado.
+	// Nação COM dado não chega aqui (o dado vence). Grupo ausente/INX segue
+	// para a ancoragem de renda legada abaixo (ausência explícita).
+	const auto group = ws_.income_groups.find(city.nation);
+	if (group != ws_.income_groups.end()) {
+		const std::string& income_group = group->second;
+		if (income_group == "HIC") {
+			return kInformalDefaultHic;
+		}
+		if (income_group == "UMC") {
+			return kInformalDefaultUmc;
+		}
+		if (income_group == "LMC") {
+			return kInformalDefaultLmc;
+		}
+		if (income_group == "LIC") {
+			return kInformalDefaultLic;
+		}
+	}
 	// Âncora de renda (ILOSTAT por PIB PPP): sector_anchor_values().informal.
 	double anchors[3] = {0.0, 0.0, 0.0};
 	sector_anchor_values(effective_productivity(city), anchors);
@@ -345,6 +365,10 @@ void SimCore::compute_region_informal_services(City& city) {
 	region.informal_service_revenue = 0.0;
 	region.informal_service_price = 0.0;
 	region.informal_service_share = 0.0;
+	for (int k = 0; k < kMaslowLevels; ++k) {
+		region.maslow_spend[k] = 0.0;
+		region.maslow_level[k] = 0.0;
+	}
 	if (!region.ready || !region.strata_ready) {
 		return;
 	}
@@ -367,10 +391,39 @@ void SimCore::compute_region_informal_services(City& city) {
 			kInformalDemandPriceElasticity)
 		* (0.5 + 0.5 * 0.4);
 	const double share = std::clamp(compete, 0.0, kInformalDemandMax);
-	// Pool = fração declarada da renda diária do interior (kServiceSpendShare),
-	// paga da poupança dos quintis do interior e creditada a eles mesmos como
-	// renda informal (o caixa agregado da região não muda).
-	const double pool = std::max(0.0, region.income) * kServiceSpendShare;
+	// Pool = demanda EFETIVA do degrau 2 do interior. Com maslow ON o rateio
+	// compulsório de 45% morre e o pool vem da mesma forma elástica do urbano
+	// (`maslow_region_service_pool`, preços da cidade-polo). Com maslow OFF
+	// continua a fração declarada `kServiceSpendShare` (mundo de antes).
+	double pool = 0.0;
+	const bool maslow_on = ws_.people_rework.maslow
+		&& ws_.people_rework.maslow_elasticity_valid
+		&& ws_.people_rework.maslow_income_exponent_valid;
+	if (maslow_on) {
+		double basic_cost_pc = 0.0;
+		pool = maslow_region_service_pool(city, &basic_cost_pc);
+		for (int k = 0; k < kMaslowLevels; ++k) {
+			region.maslow_spend[k] = 0.0;
+			region.maslow_level[k] = 0.0;
+		}
+		region.maslow_spend[0] = std::max(0.0, region.food_spend);
+		region.maslow_spend[2] = pool;
+		// Níveis do interior: o modelo do interior serve comida (0), a posse
+		// de moradia (1, sem aluguel cobrado no interior) e serviços básicos
+		// (2, quando o pool cobre a cesta básica). Conforto/luxo (3/4) não são
+		// comprados pelo interior neste caminho — 0 é o valor honesto, não um
+		// zero inventado. Cumulativo como no urbano: quem não come não sobe.
+		const double region_pop = std::max(0.0, region.region_pop);
+		if (region_pop > 0.0 && region.satisfaction >= 0.5) {
+			region.maslow_level[0] = region_pop;
+			region.maslow_level[1] = region_pop;
+			if (basic_cost_pc * region_pop <= pool + 1e-6) {
+				region.maslow_level[2] = region_pop;
+			}
+		}
+	} else {
+		pool = std::max(0.0, region.income) * kServiceSpendShare;
+	}
 	const double demand_money = pool * share;
 	const double capacity_money = output * price;
 	// A compra é LIMITADA à capacidade de pagamento do interior: sem dinheiro

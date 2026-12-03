@@ -4,6 +4,7 @@
 // escrita de chaves). Qualquer reordenação muda os bytes do save.
 #include "save_internal.h"
 
+#include "../cohorts.h"
 #include "../sim_constants.h"
 #include "../sim_core.h"
 
@@ -19,7 +20,7 @@ using namespace detail;
 
 namespace region {
 
-void write(Dictionary& entry, const City& city) {
+void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	const Region& region = city.region;
 	Dictionary region_entry = make_object();
 	region_entry["ready"] = region.ready;
@@ -51,13 +52,60 @@ void write(Dictionary& entry, const City& city) {
 		state_entry["area_km2"] = state.area_km2;
 		region_states.append(state_entry);
 	}
-	region_entry["states"] = region_states;			Array region_age_bands = make_array();
+	region_entry["states"] = region_states;
+	// R5a: coortes 8×5 do interior. Mesmo bloco/ordem do urbano; `ready` é o
+	// `cohorts_ready` do pool (§3.2.1). As faixas vão EXATAS da memória (a
+	// mobilidade de estrato pode deixá-las 1 ulp à frente das células).
+	const bool region_cohorts_ready = region.cohorts_ready
+		&& region.cohorts.size() == static_cast<std::size_t>(kCohortCells);
+	Array region_age_bands = make_array();
 	if (region.demography_ready) {
 		for (int band = 0; band < kAgeBands; ++band) {
 			region_age_bands.append(std::max(0.0, region.age_band[band]));
 		}
 	}
 	region_entry["age_bands"] = region_age_bands;
+	if (region_cohorts_ready) {
+		Dictionary cohorts_block = make_object();
+		cohorts_block["ready"] = true;
+		cohorts_block["bands"] = Array{kCohortBands, kCohortStrata};
+		cohorts_block["fields"] = kCohortFields;
+		std::vector<CohortCell> cohort_view = region.cohorts;
+		cohorts::sync_savings(cohort_view, region.stratum_savings);
+		Array cells = make_array();
+		cells.resize(kCohortCells * kCohortFields);
+		for (int band = 0; band < kCohortBands; ++band) {
+			for (int stratum = 0; stratum < kCohortStrata; ++stratum) {
+				const CohortCell& cell = cohort_view[
+					static_cast<std::size_t>(
+						cohorts::index(band, stratum))];
+				const int base = (band * kCohortStrata + stratum)
+					* kCohortFields;
+				cells[base + 0] = std::max(0.0, cell.people);
+				cells[base + 1] = std::max(0.0, cell.female);
+				cells[base + 2] = std::max(0.0, cell.employed);
+				cells[base + 3] = std::max(0.0, cell.unemployed);
+				cells[base + 4] = std::max(0.0, cell.savings);
+				cells[base + 5] = double(cell.edu_years);
+				cells[base + 6] = double(cell.hires_ema);
+				cells[base + 7] = double(cell.layoffs_ema);
+				cells[base + 8] = double(cell.u_rate_ema);
+			}
+		}
+		cohorts_block["cells"] = cells;
+		region_entry["cohorts"] = cohorts_block;
+	}
+	// R5e (aditivo, so' com a flag de educacao): marcador da semente de
+	// `edu_years` do interior e a origem declarada. O load usa para NAO semear
+	// estado que a memoria nao tinha (mesma regra do R5d).
+	if (ws.people_rework.education) {
+		Dictionary education_state = make_object();
+		education_state["cohorts_ready"] = region_cohorts_ready;
+		education_state["seeded"] = region.education_seeded;
+		education_state["source"] = String(
+			region.education_source.c_str());
+		region_entry["education"] = education_state;
+	}
 	Dictionary region_strata = make_object();
 	region_strata["ready"] = region.strata_ready;
 	Array region_income_share = make_array();
@@ -152,13 +200,14 @@ void write(Dictionary& entry, const City& city) {
 	entry["region"] = region_entry;
 }
 
-void read(Dictionary& entry, City& city, const WorldState& ws,
+void read(Dictionary& entry, City& city, WorldState& ws,
 		SimCore& core, int version) {
 	// B3 (save v19): região da cidade (estados inteiros). Save v18 e
 	// anteriores migram no mundo real: `region_pop = max(0, population -
 	// simulation_population)` (dado já no save), coortes/estratos da nação e
 	// mix neutro (sem dado de urbanização). Nada é inventado.
 	Region region;
+	bool region_education_marker = false;
 	const Dictionary saved_region = entry.get("region", Dictionary());
 	if (version >= 19 && !saved_region.is_empty()) {
 		region.ready = bool(saved_region.get("ready", true));
@@ -170,6 +219,21 @@ void read(Dictionary& entry, City& city, const WorldState& ws,
 			double(saved_region.get("urban_population", 0.0)));
 		region.region_pop = safe_nonneg(
 			double(saved_region.get("region_pop", 0.0)));
+		// R5e: marcador da semente de escolaridade do interior. Presente =
+		// o documento e' a verdade; o load nao semeia celulas/escolaridade.
+		if (version >= 46) {
+			const Dictionary education_state =
+				saved_region.get("education", Dictionary());
+			if (!education_state.is_empty()) {
+				region_education_marker = true;
+				region.education_seeded =
+					bool(education_state.get("seeded", false));
+				const String source = String(
+					education_state.get("source", String()));
+				region.education_source =
+					std::string(source.utf8().get_data());
+			}
+		}
 		const double urban_share = double(
 			saved_region.get("urban_share", -1.0));
 		region.urban_share = std::isfinite(urban_share)
@@ -232,6 +296,85 @@ void read(Dictionary& entry, City& city, const WorldState& ws,
 		read_region_strata("income_share", region.strata_income_share);
 		read_region_strata("people", region.stratum_people);
 		read_region_strata("savings", region.stratum_savings);
+		// R5a (save v46): coortes 8×5 do interior. Layout verificado e idade
+		// coerente com `age_bands` (≤ 1e-9 relativo); inválido = caminho legado.
+		if (version >= 46) {
+			const Dictionary block = saved_region.get("cohorts", Dictionary());
+			if (!block.is_empty() && bool(block.get("ready", false))) {
+				const Array bands = block.get("bands", Array());
+				const Array cells = block.get("cells", Array());
+				const bool layout_ok = bands.size() == 2
+					&& int(bands[0]) == kCohortBands
+					&& int(bands[1]) == kCohortStrata
+					&& int(block.get("fields", 0)) == kCohortFields
+					&& cells.size() == kCohortCells * kCohortFields;
+				bool coherent = layout_ok;
+				if (layout_ok) {
+					region.cohorts.assign(kCohortCells, CohortCell{});
+					for (int band = 0; band < kCohortBands; ++band) {
+						for (int stratum = 0; stratum < kCohortStrata;
+								++stratum) {
+							const int base = (band * kCohortStrata + stratum)
+								* kCohortFields;
+							CohortCell& cell = region.cohorts[
+								static_cast<std::size_t>(
+									cohorts::index(band, stratum))];
+							cell.people = std::max(0.0,
+								double(cells[base + 0]));
+							cell.female = std::max(0.0,
+								double(cells[base + 1]));
+							cell.employed = std::max(0.0,
+								double(cells[base + 2]));
+							cell.unemployed = std::max(0.0,
+								double(cells[base + 3]));
+							cell.savings = std::max(0.0,
+								double(cells[base + 4]));
+							cell.edu_years = float(double(cells[base + 5]));
+							cell.hires_ema = float(double(cells[base + 6]));
+							cell.layoffs_ema = float(double(cells[base + 7]));
+							cell.u_rate_ema = float(double(cells[base + 8]));
+						}
+					}
+					double projected[kAgeBands];
+					double projected_people[kIncomeStrata];
+					cohorts::project_age_bands(region.cohorts, projected);
+					cohorts::project_strata(region.cohorts,
+						projected_people);
+					for (int band = 0; band < kAgeBands; ++band) {
+						const double tolerance = 1e-9 * std::max(1.0,
+							region.age_band[band]);
+						if (std::fabs(projected[band]
+								- region.age_band[band]) > tolerance) {
+							coherent = false;
+							break;
+						}
+					}
+					for (int s = 0; s < kIncomeStrata && coherent; ++s) {
+						const double tolerance = 1e-9 * std::max(1.0,
+							region.stratum_people[s]);
+						if (std::fabs(projected_people[s]
+								- region.stratum_people[s]) > tolerance) {
+							coherent = false;
+						}
+					}
+					// §3.2.1: Σ cells.people == population do pool.
+					if (coherent && region.region_pop > 0.0) {
+						const double total = cohorts::people_total(
+							region.cohorts);
+						if (std::fabs(total - region.region_pop)
+								> 1e-9 * std::max(1.0, region.region_pop)) {
+							coherent = false;
+						}
+					}
+				}
+				if (coherent) {
+					region.cohorts_ready = true;
+				} else {
+					++ws.cohorts_load_errors;
+					region.cohorts.clear();
+				}
+			}
+		}
 		// C1 (save v26): salário rural atrasado a receber. v25 e
 		// anteriores = 0.
 		region.arrears_receivable = version >= 26
@@ -242,8 +385,13 @@ void read(Dictionary& entry, City& city, const WorldState& ws,
 		// save novo; nada é inventado para trás).
 		const Dictionary region_migration =
 			saved_region.get("migration", Dictionary());
-		region.migration_rural_in_total = safe_nonneg(
-			double(region_migration.get("rural_in_total", 0.0)));
+		// R5f: o fluxo reverso (trajetoria que declina) torna o acumulado
+		// liquido "interior -> urbano", que pode ser negativo. `safe_nonneg`
+		// truncava o valor no load e quebrava o round-trip bit-exato.
+		const double rural_in_total = double(
+			region_migration.get("rural_in_total", 0.0));
+		region.migration_rural_in_total = std::isfinite(rural_in_total)
+			? rural_in_total : 0.0;
 		region.migration_city_in_total = safe_nonneg(
 			double(region_migration.get("city_in_total", 0.0)));
 		region.migration_city_out_total = safe_nonneg(
@@ -365,7 +513,29 @@ void read(Dictionary& entry, City& city, const WorldState& ws,
 		// Reconciliia sem re-semear os quintis já carregados do save
 		// (seed_region resetaria a poupança/people lidas acima).
 		core.recompute_region_mix(city);
-		core.apply_region_demography(city);
+		// R5a (v45→v46) / R5g Leva 3: qualquer save SEM o marcador de
+		// escolaridade do interior (v45, ou v46+ escrito com as flags OFF)
+		// nasce das margens GRAVADAS (5 faixas × quintis), com as razões do
+		// dado de 8 faixas. Precisa rodar com `demography_ready`/`strata_ready`
+		// já lidos e ANTES do `apply_region_demography`. Semear pelo DADO aqui
+		// (v46 sem bloco) deixava as células incoerentes com as faixas
+		// gravadas e o próximo load rejeitava o bloco — mesma regra da cidade
+		// (`sim/save/pop.cpp`). Marcador presente manda: o load não cria
+		// estado que a memória não tinha.
+		if (!region_education_marker && ws.people_rework.cohorts
+				&& !city.region.cohorts_ready
+				&& city.region.demography_ready && city.region.strata_ready) {
+			core.seed_region_cohorts_from_legacy(city);
+		}
+		const double saved_region_pop = city.region.region_pop;
+		// R5a: as faixas e o `region_pop` gravados são a memória exata; não se
+		// projeta das células (1 ulp após `sync_people`) nem se reescreve o total.
+		core.apply_region_demography(city, false, !region_education_marker);
+		if (city.region.cohorts_ready) {
+			// O documento gravado é a verdade: a recomposição da projeção pode
+			// diferir por 1 ulp (soma de faixas) e não é uma mudança de estado.
+			city.region.region_pop = saved_region_pop;
+		}
 		if (!city.region.strata_ready) {
 			core.seed_region_strata(city, nullptr);
 		}

@@ -393,6 +393,131 @@ Dictionary EconomySim::get_status() {
 	} else {
 		root.erase("firms_own_cash_config_error");
 	}
+	// R5b: diagnóstico ACUMULADO das identidades do `maslow_spend` (máximos de
+	// erro relativo e violações). Só aparece com `people.maslow` ON; OFF não
+	// ganha chave nova (o status do R5a continua bit a bit).
+	if (ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid) {
+		Dictionary maslow;
+		maslow["checks"] = static_cast<int64_t>(ws_.maslow_diag.checks);
+		maslow["cells"] = static_cast<int64_t>(ws_.maslow_diag.cells);
+		maslow["violations"] =
+			static_cast<int64_t>(ws_.maslow_diag.violations);
+		maslow["max_identity_error"] = ws_.maslow_diag.max_identity_error;
+		maslow["max_budget_error"] = ws_.maslow_diag.max_budget_error;
+		maslow["max_double_entry_error"] =
+			ws_.maslow_diag.max_double_entry_error;
+		root["maslow"] = maslow;
+	} else {
+		root.erase("maslow");
+	}
+	// R5c (fix do QA): diagnostico da carga do D6 e do fallback declarado.
+	// `mortality_status = "missing"` e' o erro que ANTES era silencioso (bind
+	// ausente -> mapa vazio -> split de mortes na duplicacao). So com a flag
+	// TFR ON; OFF nao ganha chave nova.
+	if (ws_.people_rework.tfr) {
+		Dictionary people;
+		people["age_structure8_nations"] =
+			static_cast<int64_t>(ws_.age_structures8.size());
+		people["mortality8_nations"] =
+			static_cast<int64_t>(ws_.mortality8.size());
+		int64_t fallback = 0;
+		for (const auto& entry : ws_.age_structures8) {
+			const auto found = ws_.mortality8.find(entry.first);
+			if (found == ws_.mortality8.end() || !found->second.valid) {
+				++fallback;
+			}
+		}
+		people["mortality_fallback_nations"] = fallback;
+		people["mortality_status"] = ws_.mortality8.empty()
+			? String("missing")
+			: String(fallback > 0 ? "partial" : "ok");
+		root["people_tfr"] = people;
+	} else {
+		root.erase("people_tfr");
+	}
+	// R5e: diagnostico da carga do D1 e do no_data declarado. So' com a flag
+	// de educacao ON; OFF nao ganha chave nova. `status` nunca e' silencioso:
+	// "missing" = arquivo/bind ausente; "partial" = nacoes sem dado.
+	if (ws_.people_rework.education) {
+		Dictionary people;
+		people["attainment_nations"] =
+			static_cast<int64_t>(ws_.education_attainments.size());
+		int64_t missing = 0;
+		for (const auto& entry : ws_.age_structures8) {
+			const auto found = ws_.education_attainments.find(entry.first);
+			if (found == ws_.education_attainments.end()
+					|| !found->second.valid) {
+				++missing;
+			}
+		}
+		people["no_data_nations"] = missing;
+		people["status"] = ws_.education_attainments.empty()
+			? String("missing")
+			: String(missing > 0 ? "partial" : "ok");
+		int seed_year = 0;
+		for (const auto& entry : ws_.education_attainments) {
+			if (entry.second.valid) {
+				seed_year = entry.second.year;
+				break;
+			}
+		}
+		people["seed_year"] = seed_year;
+		people["education_seed"] = String(
+			ws_.people_rework.education_seed.c_str());
+		root["people_education"] = people;
+	} else {
+		root.erase("people_education");
+	}
+	// R5f: diagnostico da carga do D2 e da ancora da migracao. So' com a flag
+	// de migracao ON; OFF nao ganha chave nova. `status = "missing"` com a
+	// flag ON e' o erro que a guarda do boot tambem publica (nada silencioso);
+	// `partial` = nacao sem linha em D2 fica no mecanismo de utilidade legado.
+	if (ws_.people_rework.migration) {
+		Dictionary people;
+		people["trajectory_nations"] =
+			static_cast<int64_t>(ws_.urban_trajectories.size());
+		std::map<std::string, bool> with_data;
+		for (const auto& entry : ws_.urban_trajectories) {
+			with_data[entry.first] = entry.second.valid;
+		}
+		int64_t missing = 0;
+		for (const City& city : ws_.cities) {
+			const auto found = with_data.find(city.nation);
+			if (found == with_data.end() || !found->second) {
+				++missing;
+			}
+		}
+		people["no_data_cities"] = missing;
+		people["status"] = ws_.urban_trajectories.empty()
+			? String("missing")
+			: String(missing > 0 ? "partial" : "ok");
+		int base_year = 0;
+		int last_year = 0;
+		for (const auto& entry : ws_.urban_trajectories) {
+			if (entry.second.valid) {
+				base_year = entry.second.base_year;
+				last_year = entry.second.last_year;
+				break;
+			}
+		}
+		people["base_year"] = base_year;
+		people["last_year"] = last_year;
+		people["anchor_nations"] =
+			static_cast<int64_t>(ws_.migration_anchor_u0.size());
+		people["anchor_day"] = ws_.migration_anchor_day;
+		people["capped_months"] = ws_.migration_capped_months;
+		people["unallocated"] = ws_.migration_unallocated_total;
+		people["flow_last"] = ws_.migration_flow_last;
+		people["flow_last_day"] = ws_.migration_flow_last_day;
+		people["load_errors"] = ws_.migration_load_errors;
+		people["error"] = ws_.urban_trajectories.empty()
+			|| ws_.migration_load_errors > 0;
+		root["people_migration"] = people;
+	} else {
+		root.erase("people_migration");
+	}
 	// R1c (QA t177): contadores dos aportes automaticos que a flag desliga.
 	// Com a flag ON `retail_margin` e 0 por construcao; aqui vao o deficit
 	// tarifario NAO coberto, o custo de geracao nao pago e o prejuizo das

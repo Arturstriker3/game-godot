@@ -390,6 +390,11 @@ public:
 	// R4a0 (rework.prices): guarda as flags do pilar de precos. Nenhuma regra
 	// as consulta nesta sub-fase; e' so leitura/publicacao (sha-neutra).
 	void set_prices_rework(const PricesRework& flags);
+	// R5a: flags de `rework.people`. Defaults COMPILADOS OFF (PeopleRework{}).
+	// A validacao de combinacao (N10) e' feita no loader e chega aqui apenas o
+	// estado efetivo; o metodo so guarda (nenhuma regra nova no R5a alem de
+	// `cohorts`).
+	void set_people_rework(const PeopleRework& flags);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -476,6 +481,15 @@ public:
 	// (comportamento anterior) e, com plano, o bit de plantio/colheita do dia:
 	// fora das duas janelas a equipe é liberada e o par não paga folha/opex.
 	bool crop_working_at(std::size_t city_index, int product) const;
+	// R5a (D-126, atrás de `people_rework.cohorts`): a fazenda primária com
+	// ciclo de safra conhecido está na própria entressafra — fora de TODAS as
+	// janelas de colheita do plano — e o plano promete safra (área × rendimento
+	// positivos). Nesse período o relógio de execução da crise (`loss_days` ->
+	// hibernação -> `mothball_grace_days` de manutenção impaga -> leilão) fica
+	// PAUSADO: a carência cobre o ciclo até a próxima colheita. A dormência
+	// sazonal em si continua (sem equipe, custo ocioso contabilizado); plantas
+	// sem plano e o período de colheita seguem a regra de sempre.
+	bool seasonal_offseason_grace(const Building& building) const;
 	// D-099: valor (a `price`) da safra AINDA NÃO ENTREGUE do plano ativo de
 	// (cidade, produto) — lavoura em pé + parcela da colheita em curso que
 	// falta entregar. 0 para par sem plano. Ativo da fazenda na carência de
@@ -664,7 +678,10 @@ public:
 	// etária nacional). Idempotente; sem dado para a nação NÃO faz nada.
 	void seed_region_demography(City& city);
 	// Deriva os totais do interior a partir das coortes (region_pop = soma).
-	void apply_region_demography(City& city);
+	// `project_from_cells=false` (R5a, só no load): as 5 faixas vêm exatas do
+	// save e não são reescritas pela projeção das células (1 ulp).
+	void apply_region_demography(City& city, bool project_from_cells = true,
+		bool seed_if_missing = true);
 	// Semeia os 5 quintis do interior: 20% de pessoas cada; `shares` (5) são
 	// os quintis de renda observados (ou nullptr = 20% iguais — ausência
 	// explícita). Idempotente.
@@ -689,6 +706,10 @@ public:
 	// (poupança acompanha o migrante). Implementada em migration.cpp.
 	// ------------------------------------------------------------------
 	void phase_migration();
+	// R5f: camada NACIONAL da trajetoria (D2). Roda todo dia para congelar a
+	// ancora, mas so' aplica fluxo no inicio de cada janela mensal. Definida em
+	// migration.cpp.
+	void phase_migration_trajectory();
 
 	// ------------------------------------------------------------------
 	// B5 — INFRAESTRUTURA DA REGIÃO (estrada, energia, água). Multiplicadores
@@ -792,6 +813,10 @@ public:
 
 	// F7: fecha o dia do mercado de trabalho de uma cidade.
 	double labor_day(City& city);
+	// R5d: captura as demissões de uma planta que hiberna/fecha. Lê
+	// `building.workers` do dia (phase_crisis roda depois de labor) e acumula
+	// `pending_layoffs` por nível, consumido no próximo `labor_day`.
+	void record_plant_layoffs(City& city, const Building& building);
 	// F7 — custo diário da cesta completa de um nível de necessidade aos preços
 	// que a cidade pratica, por substituto não-durável mais barato.
 	double level_basket_cost(const City& city, int level_index) const;
@@ -845,6 +870,27 @@ public:
 	int service_sector_index(const std::string& sector) const;
 	void rebuild_service_indexes();
 	double city_food_reserve(const City& city) const;
+	// R5b: custo per capita/dia da categoria (mesma escolha de substituto do
+	// `level_basket_cost`, sem alterar a conta do caminho OFF).
+	double category_basket_cost_per_capita(const City& city,
+		const NeedsCategory& category) const;
+	// R5b: cesta COMPLETA per capita/dia (comida do degrau 0 + níveis 0..2,
+	// aluguel fora), usada pelo colchão de `cushion_months`.
+	double full_basket_daily_pc(const City& city, double food_unit_cost) const;
+	// R5b: alocador elástico dos 5 degraus (R5_plano.md §2.2). Escreve
+	// `level_spend`/`maslow_spend` no MESMO ato e devolve `spend_s`.
+	void allocate_maslow(City& city, std::size_t city_index,
+		CityAccumScratch& scratch, const double* cumulative_cost,
+		const double* need_s, const double* consumed_s,
+		const double* people_s, double people_total,
+		const double* food_spend_s, const double* needs_budget,
+		double food_unit_cost, double* spend_s, double& needs_spent);
+	// R5b: pool de serviços básicos do interior pela mesma forma elástica
+	// (substitui a leitura de `kServiceSpendShare` quando maslow ON).
+	// `basic_cost_pc` (opcional) devolve o custo per capita/dia da cesta
+	// básica NÃO-alimentar — o chamador usa para decidir o degrau 2.
+	double maslow_region_service_pool(const City& city,
+		double* basic_cost_pc = nullptr) const;
 	bool service_open(City& city, int sector, double capacity,
 		double capital);
 	void service_close(ServiceBusiness& business);
@@ -861,10 +907,50 @@ public:
 	// (age_structure_2026.json). Idempotente; sem dado para a nação não faz NADA
 	// (a cidade fica no perfil paramétrico legado — ausência explícita).
 	void seed_demography(City& city);
+	// R5a: semeia as coortes 8×5 (urbano e interior) a partir da estrutura de
+	// 8 faixas, com massa EXATA (Σ células == população do pool) e split
+	// feminino do dado. Só roda com `rework.people.cohorts`; sem dado para a
+	// nação o pool fica `cohorts_ready = false` (caminho legado).
+	void seed_cohorts(City& city);
+	void seed_region_cohorts(City& city);
+	// R5a: migração v45→v46 — deriva as células das chaves antigas
+	// (`age_band[5]` × `stratum_people[5]`), com as razões do dado de 8
+	// faixas. Determinístico; resíduo na célula mais populosa da faixa.
+	void seed_cohorts_from_legacy(City& city);
+	void seed_region_cohorts_from_legacy(City& city);
+	// R5e: semeia `edu_years` por celula a partir do Barro-Lee 2010 (D1).
+	// So' roda com `people.education` + `education_seed = "barro_lee"` e
+	// celulas prontas; nacao ausente = `education_source = "no_data"`, com a
+	// sentinela -1 e o perfil parametrico legado (nada inventado).
+	void seed_education(Pop& pop, const std::string& nation);
+	void seed_region_education(Region& region, const std::string& nation);
+	// Deriva `education[3]` (idade ativa) e `stratum_education_mix` das
+	// celulas. Nao cria uma segunda classificacao: e' a MESMA matriz do R5d.
+	void refresh_education(Pop& pop) const;
+	bool education_on(const Pop& pop) const;
+	bool education_on(const Region& region) const;
+	// R5a: ressincroniza as projeções depois de mobilidade/migração (as
+	// margens legadas de estrato mudam sem conhecer as 8 faixas).
+	void sync_cohorts(Pop& pop) const;
+	void sync_region_cohorts(Region& region) const;
+	// R5a: fluxo mensal de 8 faixas (envelhecimento 1/largura, nascimentos
+	// CBR e mortes CDR/legado repartidas nas 8 faixas). NÃO muda a regra
+	// demográfica (TFR é R5c); só a estrutura que a recebe.
+	void apply_cohorts_month(City& city);
+	void apply_region_cohorts_month(City& city);
 	// B1: deriva população total, idade ativa, aposentados, crianças, reserva
 	// recrutável e os fatores de necessidade de saúde/educação das coortes.
 	// Chama seed_demography; sem dado, retorna sem tocar em nada.
-	void apply_demography(City& city);
+	// `project_from_cells=false` (R5a, só no load): as 5 faixas já vêm do save
+	// EXATAS (a memória pode estar 1 ulp à frente da projeção das células após
+	// `sync_people`/mobilidade); recalcula só os derivados a partir delas.
+	// `seed_cohorts_if_missing=false` (R5d, só no load com o bloco de emprego):
+	// NÃO cria células que a memória não tinha — o load devolve o estado
+	// gravado, e a semeadura acontece no mesmo dia do caminho direto (cadência
+	// mensal). Sem isso, um pool sem coortes no save ganhava células no load e
+	// o motor de emprego (`cohorts_ready`) passava a rodar só no braço split.
+	void apply_demography(City& city, bool project_from_cells = true,
+		bool seed_cohorts_if_missing = true);
 	// F9: semeia os grupos a partir dos ativos privados (idempotente).
 	void seed_groups();
 	// Id de receita -> índice no `recipe_lookup` (-1 se não existir).

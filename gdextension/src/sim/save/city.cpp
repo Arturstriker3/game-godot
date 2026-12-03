@@ -201,7 +201,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		// B3 (save v19): região da cidade (estados inteiros). Estado persistente
 		// (população, caixa, coortes e quintis do interior); os fluxos diários
 		// (emprego, renda, comida, satisfação) são derivados e recalculados.
-		region::write(entry, city);
+		region::write(entry, city, ws);
 		entry["government_goods_spend"] = city.government_goods_spend;
 		// §15 (save v12): emprego setorial (agro/indústria/serviços + informal).
 		// É estado DERIVADO, mas o prólogo usa `sector_workers[1]` como base da

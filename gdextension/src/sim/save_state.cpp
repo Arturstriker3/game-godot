@@ -404,6 +404,34 @@ Value to_value(const WorldState& ws, const SimCore& core,
 	if (ws.firms_own_cash) {
 		data["firms_own_cash"] = true;
 	}
+	// R5f: estado da trajetoria de urbanizacao. So' entra quando a flag
+	// `rework.people.migration` esta ligada E a ancora foi congelada; um save
+	// OFF continua sem a chave (byte-identico ao anterior). `ready` e' o
+	// marcador de prontidao: o load so' restaura com ele e com a nacao nao
+	// vazia (licao R5d).
+	if (ws.people_rework.migration && ws.migration_anchor_day >= 0
+			&& !ws.migration_anchor_u0.empty()) {
+		Dictionary block = make_object();
+		block["ready"] = true;
+		block["anchor_day"] = ws.migration_anchor_day;
+		block["base_year"] = ws.migration_anchor_base_year;
+		Dictionary nations = make_object();
+		for (const auto& row : ws.migration_anchor_u0) {
+			nations[sim_str(row.first.c_str())] = row.second;
+		}
+		block["nations"] = nations;
+		block["capped_months"] = ws.migration_capped_months;
+		Dictionary capped_nation = make_object();
+		for (const auto& row : ws.migration_capped_nation) {
+			capped_nation[sim_str(row.first.c_str())] =
+				static_cast<int64_t>(row.second);
+		}
+		block["capped_by_nation"] = capped_nation;
+		block["unallocated"] = ws.migration_unallocated_total;
+		block["flow_last"] = ws.migration_flow_last;
+		block["flow_last_day"] = ws.migration_flow_last_day;
+		data["migration_trajectory"] = block;
+	}
 	data["day"] = ws.day;
 	// A6: cadência por sistema. Muda QUANDO cada cidade fecha o mês/semana, então
 	// é estado verdadeiro do mundo (não configuração de exibição).
@@ -979,6 +1007,69 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// inerte (o mundo do OFF nao ganha estado).
 	ws.bop.reset_all();
 	ws.bop.enabled = ws.external_rework.bop;
+	// R5f: estado da trajetoria. Um save v46 sem a chave (ou com a flag OFF)
+	// nao ganha estado; com a flag ON o bloco so' e' aceito com `ready` e a
+	// ancora preenchida (marcador de prontidao, licao R5d). Divergencia vira
+	// `migration_load_errors`, nunca correcao silenciosa.
+	ws.migration_anchor_u0.clear();
+	ws.migration_anchor_day = -1;
+	ws.migration_anchor_base_year = 0;
+	ws.migration_capped_months = 0;
+	ws.migration_capped_nation.clear();
+	ws.migration_unallocated_total = 0.0;
+	ws.migration_flow_last = 0.0;
+	ws.migration_flow_last_day = -1;
+	ws.migration_diag.clear();
+	ws.migration_load_errors = 0;
+	if (ws.people_rework.migration && data.has("migration_trajectory")) {
+		const Dictionary block = data.get("migration_trajectory", Dictionary());
+		const bool ready = bool(block.get("ready", false));
+		const int anchor_day = int(block.get("anchor_day", -1));
+		const Dictionary nations = block.get("nations", Dictionary());
+		if (!ready || anchor_day < 0 || nations.is_empty()) {
+			++ws.migration_load_errors;
+		} else {
+			ws.migration_anchor_day = anchor_day;
+			ws.migration_anchor_base_year = int(
+				block.get("base_year", 0));
+			for (const auto& row : nations.entries()) {
+				if (row.first.empty() || row.second.get_type() == Variant::NIL) {
+					++ws.migration_load_errors;
+					continue;
+				}
+				const double u0 = double(row.second);
+				if (!std::isfinite(u0) || u0 < 0.0 || u0 > 1.0) {
+					++ws.migration_load_errors;
+					continue;
+				}
+				ws.migration_anchor_u0[row.first] = u0;
+			}
+			ws.migration_capped_months = std::max(0,
+				int(block.get("capped_months", 0)));
+			const Value& capped = block.get(
+				"capped_by_nation", Value());
+			if (capped.get_type() == Value::DICTIONARY) {
+				for (const auto& row : capped.entries()) {
+					if (row.first.empty()
+							|| row.second.get_type() == Variant::NIL) {
+						++ws.migration_load_errors;
+						continue;
+					}
+					ws.migration_capped_nation[row.first] =
+						std::max(0, int(row.second));
+				}
+			}
+			ws.migration_unallocated_total = std::max(0.0,
+				double(block.get("unallocated", 0.0)));
+			ws.migration_flow_last = double(
+				block.get("flow_last", 0.0));
+			ws.migration_flow_last_day = int(
+				block.get("flow_last_day", -1));
+			if (ws.migration_anchor_u0.empty()) {
+				++ws.migration_load_errors;
+			}
+		}
+	}
 	if (version >= 45 && ws.external_rework.bop && data.has("bop")) {
 		const Dictionary block = data.get("bop", Dictionary());
 		const auto read_map = [](const Value& value,

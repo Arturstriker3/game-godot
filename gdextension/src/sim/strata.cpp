@@ -22,6 +22,7 @@
 
 #include "sim_core.h"
 
+#include "cohorts.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "urban_types.h"
@@ -39,18 +40,6 @@ constexpr double kStrataEps = 1e-9;
 // quintis de baixo moram no popular, os dois do meio no médio, o topo no alto.
 constexpr int kStrataTier[kIncomeStrata] = {
 	TIER_POPULAR, TIER_POPULAR, TIER_MEDIO, TIER_MEDIO, TIER_ALTO};
-
-// Escolaridade da população em idade ativa de cada quintil (soma 1). MODELO:
-// o gradiente de conclusão por renda (educação explica parte — não toda — da
-// desigualdade de renda; o resto é dispersão dentro do nível). A dispersão
-// salarial é calibrada nos quintis OBSERVADOS pela `seed_strata`.
-constexpr double kStrataEducation[kIncomeStrata][kEducationLevels] = {
-	{0.55, 0.33, 0.12},
-	{0.45, 0.38, 0.17},
-	{0.30, 0.42, 0.28},
-	{0.18, 0.40, 0.42},
-	{0.08, 0.32, 0.60},
-};
 
 double safe_nonneg(double value) {
 	return std::max(0.0, std::isfinite(value) ? value : 0.0);
@@ -324,6 +313,14 @@ void SimCore::seed_strata(City& city, const double* shares) {
 	}
 	pop.strata_ready = true;
 	refresh_saving_rates(city);
+	// R5a: com as coortes ligadas e a fonte de 8 faixas presente, semeia as
+	// células agora (população e margens de estrato já existem).
+	seed_cohorts(city);
+	if (pop.cohorts_ready) {
+		cohorts::project_age_bands(pop.cohorts, pop.age_band);
+		pop.population = cohorts::people_total(pop.cohorts);
+		sync_cohorts(pop);
+	}
 	// B7: semeia a informalidade (urbano + interior) a partir do dado nacional
 	// (ou âncora de renda) e a referência de saúde. Idempotente (flag interna).
 	seed_informality(city);
@@ -335,17 +332,44 @@ void SimCore::rescale_strata_population(Pop& pop) const {
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		total += safe_nonneg(pop.stratum_people[s]);
 	}
+	double next[kIncomeStrata];
 	if (total <= kStrataEps) {
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			pop.stratum_people[s] =
-				safe_nonneg(pop.population) / double(kIncomeStrata);
+			next[s] = safe_nonneg(pop.population) / double(kIncomeStrata);
 		}
-		return;
+	} else {
+		const double population = safe_nonneg(pop.population);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			next[s] = population * safe_nonneg(pop.stratum_people[s]) / total;
+		}
 	}
-	const double population = safe_nonneg(pop.population);
+	// R5a: as células acompanham as margens de estrato (a idade preservada).
+	// Mas `sync_people` NÃO é idempotente (é um ajuste proporcional às duas
+	// margens): reaplicá-lo a margens que já fecham mudaria as células e o save
+	// deixaria de fazer round-trip bit-exato. Com coortes prontas, só há
+	// ressincronização quando as margens mudam de fato (mobilidade, migração ou
+	// demografia); no load as margens gravadas são idempotentes e as células
+	// ficam intactas. Sem coortes, a atribuição é exatamente a de antes.
+	const bool cohorts = pop.cohorts_ready && pop.strata_ready;
+	if (cohorts) {
+		bool changed = false;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			const double previous = pop.stratum_people[s];
+			if (std::fabs(next[s] - previous) >
+					1e-12 * std::max(1.0, std::fabs(previous))) {
+				changed = true;
+				break;
+			}
+		}
+		if (!changed) {
+			return;
+		}
+	}
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.stratum_people[s] = population
-			* safe_nonneg(pop.stratum_people[s]) / total;
+		pop.stratum_people[s] = next[s];
+	}
+	if (cohorts) {
+		sync_cohorts(pop);
 	}
 }
 
@@ -709,6 +733,9 @@ void SimCore::phase_strata() {
 						pop.stratum_people[s] = std::max(0.0, next_people[s]);
 						pop.stratum_savings[s] = std::max(0.0, next_savings[s]);
 					}
+					// R5a: a mobilidade move PESSOAS; as células (8 faixas)
+					// acompanham as novas margens preservando a idade.
+					sync_cohorts(pop);
 				}
 			}
 		}

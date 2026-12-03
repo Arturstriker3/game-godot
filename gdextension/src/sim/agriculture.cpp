@@ -334,6 +334,59 @@ bool SimCore::crop_working_at(std::size_t city_index, int product) const {
 	return ws_.crop_working[at] != 0;
 }
 
+bool SimCore::seasonal_offseason_grace(const Building& building) const {
+	// R5a — conserto do caso sazonal (sonda `r5a_falencias_diag.md`).
+	//
+	// A fazenda de trigo de CHL-SAN é lucrativa no ciclo completo (receita
+	// 4,22 M, lucro +3,89 M), mas a entressafra dura mais que os 50 dias de
+	// `crisis.mothball_days`: ela acumulava `loss_days` no período sem colheita
+	// (o custo ocioso de 52,83/dia contra uma safra já vendida), hibernava e
+	// era leiloada no 60º dia de manutenção impaga, 14 dias antes da safra
+	// seguinte. A regra de hibernação tratava a entressafra como planta morta.
+	//
+	// Semântica declarada: para a fazenda PRIMÁRIA com ciclo de safra conhecido
+	// (plano com janela de colheita e área × rendimento positivos), o relógio
+	// de EXECUÇÃO da D-126 não corre fora da janela de colheita — a carência
+	// cobre o ciclo até a próxima colheita. A dormência em si continua: a
+	// fazenda não emprega (D-096) e o custo ocioso é contabilizado; nada é
+	// isentado. Margem declarada = 0 dia: o calendário do plano é a fronteira,
+	// e a colheita rearma o relógio sem número inventado. Plantas sem plano
+	// (`crop_planned_at` falso) e o período de colheita seguem a regra antiga:
+	// uma firma sem safra prometida (zumbi) continua morrendo.
+	//
+	// Ligado só com a flag do R5a; com `people.cohorts` OFF nada muda.
+	if (!ws_.people_rework.cohorts) {
+		return false;
+	}
+	if (building.recipe >= 0 || building.input_product >= 0
+			|| building.output_product < 0
+			|| building.output_product >= ws_.products) {
+		return false;
+	}
+	const auto found = ws_.crop_plan_lookup.find(
+		building.city + "|" + std::to_string(building.output_product));
+	if (found == ws_.crop_plan_lookup.end()
+			|| found->second < 0
+			|| found->second >= static_cast<int>(ws_.crop_plans.size())) {
+		return false;
+	}
+	const CropPlan& plan =
+		ws_.crop_plans[static_cast<std::size_t>(found->second)];
+	if (plan.season_count <= 0 || !(plan.area_ha > 0.0)
+			|| !(plan.yield_t_ha > 0.0)) {
+		return false;
+	}
+	const GameDate today = game_date_from_day(ws_.day);
+	for (int index = 0; index < plan.season_count; ++index) {
+		const CropSeasonPlan& season = plan.seasons[index];
+		if (doy_in_window(today.doy, season.harvest_start_doy,
+				season.harvest_end_doy)) {
+			return false;  // há venda possível: o relógio corre
+		}
+	}
+	return true;
+}
+
 double SimCore::city_storage_quality(const City& city) {
 	if (city.storage_quality >= 0.0) {
 		return std::clamp(city.storage_quality, 0.0, 1.0);

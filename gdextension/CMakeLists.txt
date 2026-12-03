@@ -76,6 +76,7 @@ add_library(opengs_sim STATIC
     src/sim/investment.cpp
     src/sim/construction.cpp
     src/sim/demography.cpp
+    src/sim/cohorts.cpp
     src/sim/strata.cpp
     src/sim/region.cpp
     src/sim/migration.cpp
@@ -225,7 +226,15 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_bop.cpp
         tests/test_save_v45.cpp
         tests/test_prices_cost.cpp
+        tests/test_cohorts.cpp
     tests/test_arbitrage.cpp
+        tests/test_seasonal_grace.cpp
+        tests/test_maslow.cpp
+        tests/test_tfr.cpp
+        tests/test_employment.cpp
+        tests/test_education.cpp
+        tests/test_informality_default.cpp
+        tests/test_migration_trajectory.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

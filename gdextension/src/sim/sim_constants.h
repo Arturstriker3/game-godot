@@ -170,7 +170,11 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // parâmetros do cérebro econômico da IA (fase A: previsão de caixa + preço
 // esperado). Save v41 carrega com os defaults do struct (`enabled=false`),
 // que reproduzem as decisões atuais.
-constexpr int kSaveVersion = 45;
+// R5a (save v46, aditivo): bloco `pop.cohorts` / `region.cohorts` (40 celulas
+// x 9 campos). A flag OFF nao emite o bloco: o CONTEUDO e' o do v45, mas o
+// campo `version` e' 46 em todo save (kSaveVersion); o bloco so' existe com
+// `rework.people.cohorts = true`.
+constexpr int kSaveVersion = 46;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -180,6 +184,28 @@ constexpr int kSaveVersion = 45;
 // Número de coortes: 0-14, 15-24, 25-44, 45-64 e 65+ (mesma ordem do arquivo e
 // de `AgeStructure`/`Pop::age_band`).
 constexpr int kAgeBands = 5;
+// R5a — COORTES 8×5 (R5-D2/P2). Oito faixas etárias (0-14, 15-24, 25-34,
+// 35-44, 45-54, 55-64, 65-74, 75+) × cinco estratos de renda, com o gênero
+// como SPLIT dentro da célula (`people`, `female`) — não é dimensão plena
+// (R5-D3). As oito faixas são uma projeção exata das cinco antigas.
+constexpr int kCohortBands = 8;
+constexpr int kCohortStrata = 5;
+constexpr int kCohortCells = kCohortBands * kCohortStrata;  // 40
+constexpr int kCohortFields = 9;
+// Faixa antiga (5) que contém cada faixa nova (8): 0-14, 15-24, 25-44
+// (25-34 + 35-44), 45-64 (45-54 + 55-64) e 65+ (65-74 + 75+).
+constexpr int kCohortOldBand[8] = {0, 1, 2, 2, 3, 3, 4, 4};
+// R5c - fracao da faixa 45-54 que esta em idade fertil (45-49). O arquivo
+// versionado de 8 faixas nao traz idade simples; o plano (§2.3/M13) manda o
+// builder gravar phi_45_49, mas o dado atual nao o possui. Aproximacao
+// DECLARADA: 5 dos 10 anos da faixa (0,25), a mesma do anexo A1. `k_tfr` e
+// W15-49 usam o MESMO phi, entao a identidade do dia 0 nao depende dele.
+constexpr double kTfrPhi4549 = 0.25;
+// Envelhecimento das 8 faixas - MESMA regra do legado, 1/largura da faixa de
+// origem (R5-D15/H1). 75+ é aberta (não tem para onde sair).
+constexpr double kAgeAgingAnnual8[7] = {
+	1.0/15.0, 1.0/10.0, 1.0/10.0, 1.0/10.0,
+	1.0/10.0, 1.0/10.0, 1.0/10.0};
 // Fluxo ANUAL de saída de cada faixa para a seguinte, em fração da faixa de
 // origem: 1/15 (0-14 → 15-24), 1/10 (15-24), 1/20 (25-44) e 1/20 (45-64); o
 // fluxo mensal é este dividido por 12. Leitura mínima de uma população
@@ -257,7 +283,12 @@ constexpr double kRegionSavingsPerCapita = 0.50;
 // Taxa MÁXIMA mensal de migração (fração da população de origem por mês). Teto
 // do fluxo; ordem de grandeza de urbanização rápida (~6%/ano se sempre no teto,
 // o triplo da média mundial real — é o limite, não o valor típico).
-constexpr double kMigrationMonthlyMax = 0.005;
+// R5g-QA: o teto é FLAG-DEPENDENTE. `kMigrationMonthlyMax` é o valor do rework
+// (`people.migration` ON, deliberado da Leva 2); o caminho LEGADO (flag OFF)
+// fica em `kMigrationMonthlyMaxLegacy` (valor da B4), para preservar os gates
+// e os round-trips OFF byte-iguais aos pins do R5f.
+constexpr double kMigrationMonthlyMax = 0.0075;
+constexpr double kMigrationMonthlyMaxLegacy = 0.005;
 // Gap mínimo (relativo) para disparar o êxodo: a renda urbana esperada
 // (salário × chance de emprego − moradia) precisa superar a renda rural por
 // pessoa nesta margem. Evita churn por diferença de 1 ulp e migração quando o
@@ -565,6 +596,15 @@ constexpr double kServiceAnchorScaleMax = 4.0;
 // preço sub-calibrado que o teto 0,68 mascarava (Q-004).
 constexpr double kServiceMarginCalibration = 0.85;
 constexpr double kServiceSpendShare = 0.45;
+// R5b (R5_plano.md §2.2): curvas PROVISÓRIAS DECLARADAS do alocador Maslow,
+// nos degraus 2, 3 e 4 (`share = e[k] · ratio^g[k]`). O plano NÃO fixa os
+// números (§4.1: o rework.json entrega `null` até a calibração); estes são o
+// default do LABORATÓRIO do R5b, registrado em docs/economy/rework/R5.md
+// §R5b. A forma exige g[4] > g[3] > g[2] >= 0 (validada no load); a
+// calibração medida substitui os valores e os promove ao rework.json.
+// e[2] > e[3] > e[4] mantém a fração de comida decrescente (gate Engel).
+constexpr double kMaslowElasticity[3] = {0.60, 0.30, 0.15};
+constexpr double kMaslowIncomeExponent[3] = {0.0, 0.5, 1.0};
 constexpr double kTaxRate = 0.15;
 constexpr double kTransferShare = 1.0;
 constexpr double kCapitalDistribution = 1.0;
@@ -599,6 +639,18 @@ constexpr double kStrataWealthConcentration = 1.6;
 // salarial é semeada com (1 - esta fração) do quintil observado e o capital
 // preenche o resto. Calibrada no sweep de 365 d (B2_strata.md §6).
 constexpr double kStrataCapitalIncomeShare = 0.12;
+// R5e: gradiente DECLARADO de escolaridade por quintil (soma 1 por linha).
+// Mesma matriz que a B2 usa desde `strata.cpp`; o R5e deriva dela o fator de
+// anos por estrato (midpoints das bandas <8 / 8-12 / >12) e calibra a media
+// da faixa no arquivo do Barro-Lee. Nao e dado por pais: e' o modelo de
+// acesso a escola por renda (ver docs/economy/rework/R5.md §R5e).
+constexpr double kStrataEducation[5][3] = {
+	{0.55, 0.33, 0.12},
+	{0.45, 0.38, 0.17},
+	{0.30, 0.42, 0.28},
+	{0.18, 0.40, 0.42},
+	{0.08, 0.32, 0.60},
+};
 // Fração MODELO da renda externa de subsistência repartida IGUAL por pessoa;
 // o resto acompanha a renda de mercado (os serviços/pesca/turismo que geram a
 // receita são de quem trabalha neles). 100% igual achatava o Gini dos países
@@ -1079,6 +1131,16 @@ constexpr double kHousingSlumSatisfaction = 0.05;
 // ---------------------------------------------------------------------------
 // Cobertura de saúde usada como referência neutra quando a nação não tem dado.
 constexpr double kHealthAccessDefault = 0.5;
+// R5g: default de informalidade por grupo de renda do Banco Mundial
+// (HIC/UMC/LMC/LIC) para nações SEM linha ILOSTAT em informality.json. É um
+// PROXY declarado (aproximação ILO World), não dado observado: a pendência de
+// trocar por dado próprio está registrada no R5.md §R5g. Nações COM dado
+// ILOSTAT continuam usando o dado (nada muda para elas); grupo ausente/INX cai
+// na ancoragem de renda legada.
+constexpr double kInformalDefaultHic = 0.13;
+constexpr double kInformalDefaultUmc = 0.35;
+constexpr double kInformalDefaultLmc = 0.55;
+constexpr double kInformalDefaultLic = 0.82;
 // Gradiente de informalidade por quintil (MODELO): a informalidade se concentra
 // na base da distribuição. O quintil só REPARTE a base nacional; a média
 // ponderada por população reproduz exatamente o dado.

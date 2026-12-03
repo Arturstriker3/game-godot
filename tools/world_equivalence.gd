@@ -10,7 +10,7 @@ extends SceneTree
 ##
 ##   godot --headless --path . --script res://tools/world_equivalence.gd \
 ##     -- --days=60 --ai=1 --urban=1 --seed=0 --threads=0 --out=mundo.json \
-##        [--meta-out=golden.json]
+##        [--meta-out=golden.json] [--people-cohorts=0|1]
 ##
 ## - `--out` é obrigatório (sem ele nada roda: 60 d não se repetem de graça).
 ## - `--meta-out` (opcional) grava só o `meta` sem `generated_utc` — um golden
@@ -48,6 +48,8 @@ const CURRENCIES_PATH := "res://data/definitions/economy/currencies.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 ## B1: estrutura etária por nação (definição estática), antes do mundo.
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+## R5a: estrutura de 8 faixas (so' com --people-cohorts=1; A/B de threads).
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
 ## B7: informalidade (ILOSTAT) e cobertura de saúde (OMS/GHO) por nação — os
 ## MESMOS dados que o autoload carrega, senão A0/S0 não rodam o jogo de verdade.
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
@@ -64,6 +66,8 @@ var _urban := true
 var _agriculture := true
 var _seed := 0
 var _threads := 0
+## R5a: liga `rework.people.cohorts` para o A/B de threads com as coortes.
+var _people_cohorts := false
 var _out := ""
 var _meta_out := ""
 
@@ -84,6 +88,9 @@ func _init() -> void:
 			_seed = int(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--threads="):
 			_threads = maxi(0, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--people-cohorts"):
+			_people_cohorts = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--out="):
 			_out = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--meta-out="):
@@ -172,6 +179,12 @@ func _run() -> void:
 		var age_structure := _load_dict(AGE_STRUCTURE_PATH)
 		if not age_structure.is_empty():
 			sim.set_age_structure(age_structure)
+	# R5a: coortes 8x5 (A/B de determinismo threads=1 x 8 com a flag ON).
+	if _people_cohorts and sim.has_method("set_age_structure8"):
+		var age8 := _load_dict(AGE_STRUCTURE_8_PATH)
+		if not age8.is_empty():
+			sim.set_age_structure8(age8)
+		sim.set_rework_params({"people": {"cohorts": true}})
 	# B7: informalidade e saúde por nação (ILOSTAT/OMS), como o autoload do jogo.
 	if sim.has_method("set_informality"):
 		var informality := _load_dict(INFORMALITY_PATH)
@@ -296,6 +309,9 @@ func _run() -> void:
 		"save": save_dict,
 		"status": status_dict,
 	}
+	# R5a: a flag so' aparece no meta quando ligada (goldens OFF ficam iguais).
+	if _people_cohorts:
+		result["meta"]["people_cohorts"] = true
 
 	var text := JSON.stringify(result, "  ", true, true) + "\n"
 

@@ -4,6 +4,7 @@
 #include "bank.h"
 #include "bop.h"
 #include "central_bank.h"
+#include "cohorts.h"
 #include "deposit.h"
 #include "monetary.h"
 #include "city_gov.h"
@@ -951,6 +952,14 @@ void SimCore::prologue() {
 						it->output_product)) {
 				++ws_.bankrupt_planned_primary;
 			}
+			// R5d: o fechamento (leilão sem comprador/falência) demite os
+			// trabalhadores do dia ANTES de remover o prédio. A ordem é a mesma
+			// do handler de hibernação: `workers` é o do último `labor_day`.
+			if (it->city_index >= 0
+					&& it->city_index < static_cast<int>(ws_.cities.size())) {
+				record_plant_layoffs(ws_.cities[static_cast<std::size_t>(
+					it->city_index)], *it);
+			}
 			it = ws_.buildings.erase(it);
 			continue;
 		}
@@ -1458,7 +1467,15 @@ void SimCore::phase_accounting() {
 				covered_by_stock = collateral > 0.0
 					&& collateral >= -building.profit;
 			}
-			if (building.profit < 0.0 && operating && !covered_by_stock) {
+			// R5a: a fazenda sazonal na própria entressafra (fora da janela de
+			// colheita do plano, com safra prometida) não acumula o relógio de
+			// execução da D-126 — a carência cobre o ciclo até a próxima
+			// colheita. A dormência continua (sem equipe, custo ocioso
+			// contabilizado); só o relógio pausa. Com `people.cohorts` OFF a
+			// consulta devolve `false` e o caminho é o de sempre.
+			const bool seasonal_grace = seasonal_offseason_grace(building);
+			if (building.profit < 0.0 && operating && !covered_by_stock
+					&& !seasonal_grace) {
 				++building.loss_days;
 			} else {
 				building.loss_days = 0;
@@ -2000,18 +2017,32 @@ void SimCore::seed_region_demography(City& city) {
 	region.demography_ready = true;
 }
 
-void SimCore::apply_region_demography(City& city) {
+void SimCore::apply_region_demography(City& city, bool project_from_cells,
+		bool seed_if_missing) {
 	Region& region = city.region;
 	seed_region_demography(city);
 	if (!region.demography_ready) {
 		return;
+	}
+	// R5a: as células do interior são a verdade da idade quando prontas.
+	// `project_from_cells=false` (load): as 5 faixas vêm exatas do save e o
+	// `region_pop` gravado (soma das faixas na ordem da memória) é mantido.
+	if (seed_if_missing) {
+		seed_region_cohorts(city);
+		seed_region_education(region, city.nation);
+	}
+	if (region.cohorts_ready && project_from_cells) {
+		cohorts::project_age_bands(region.cohorts, region.age_band);
+		region.region_pop = cohorts::people_total(region.cohorts);
 	}
 	double total = 0.0;
 	for (int band = 0; band < kAgeBands; ++band) {
 		region.age_band[band] = std::max(0.0, region.age_band[band]);
 		total += region.age_band[band];
 	}
-	region.region_pop = total;
+	if (project_from_cells) {
+		region.region_pop = total;
+	}
 	reconcile_city_population(city);
 }
 
@@ -2063,6 +2094,13 @@ void SimCore::seed_region_strata(City& city, const double* shares) {
 	region.strata_ready = true;
 	// B7: semeia a informalidade (urbano + interior) e a referência de saúde.
 	seed_informality(city);
+	// R5a: coortes do interior (população e margens prontas).
+	seed_region_cohorts(city);
+	if (region.cohorts_ready) {
+		cohorts::project_age_bands(region.cohorts, region.age_band);
+		region.region_pop = cohorts::people_total(region.cohorts);
+		sync_region_cohorts(region);
+	}
 }
 
 void SimCore::recompute_region_mix(City& city) {
@@ -2099,9 +2137,27 @@ void SimCore::reconcile_city_population(City& city) {
 	// A população URBANA (unidade de simulação) acompanha a POP (soma das
 	// coortes, já atualizada pela demografia B1); o total exibido é urbano +
 	// interior (invariante B3). Sem esta passada o total não cresce com a B1.
-	city.simulation_population = std::max(0.0, city.pop.population);
-	city.population = city.simulation_population
-		+ (city.region.ready ? std::max(0.0, city.region.region_pop) : 0.0);
+	const double simulation = std::max(0.0, city.pop.population);
+	const double region_pop = city.region.ready
+		? std::max(0.0, city.region.region_pop) : 0.0;
+	const double total = simulation + region_pop;
+	// R5a: com as células prontas, uma diferença de 1 ulp entre a soma e o
+	// valor cacheado não é uma mudança de população — reescrever quebraria o
+	// round-trip do v46 (o save é a verdade). Com a flag OFF, o caminho é o de
+	// sempre, byte a byte.
+	if (city.pop.cohorts_ready) {
+		const bool same_simulation = std::fabs(simulation
+			- city.simulation_population)
+			<= 1e-12 * std::max(1.0,
+				std::fabs(city.simulation_population));
+		const bool same_total = std::fabs(total - city.population)
+			<= 1e-12 * std::max(1.0, std::fabs(city.population));
+		if (same_simulation && same_total) {
+			return;
+		}
+	}
+	city.simulation_population = simulation;
+	city.population = total;
 }
 
 } // namespace ogs

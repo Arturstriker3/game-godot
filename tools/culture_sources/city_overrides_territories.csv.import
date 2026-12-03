@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://cpeibqpjfmgjb"
+
+[deps]
+
+files=["res://tools/culture_sources/city_overrides_territories.culture.translation", "res://tools/culture_sources/city_overrides_territories.share.translation", "res://tools/culture_sources/city_overrides_territories.source.translation"]
+
+source_file="res://tools/culture_sources/city_overrides_territories.csv"
+dest_files=["res://tools/culture_sources/city_overrides_territories.culture.translation", "res://tools/culture_sources/city_overrides_territories.share.translation", "res://tools/culture_sources/city_overrides_territories.source.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

@@ -857,6 +857,132 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		prices.config_note += "arb_food nao suportado";
 	}
 	sim_core_.set_prices_rework(prices);
+	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
+	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
+	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
+	// inventado aqui — os campos numericos `null` ficam sem valor (o R5a so'
+	// le `cohorts`). Combinacoes invalidas (N10) desligam a flag dependente com
+	// o motivo em `config_note`, como no R4.
+	const Dictionary people_block = values.get("people", Dictionary());
+	PeopleRework people;
+	people.cohorts = bool(people_block.get("cohorts", false));
+	people.maslow = bool(people_block.get("maslow", false));
+	people.tfr = bool(people_block.get("tfr", false));
+	people.employment = bool(people_block.get("employment", false));
+	people.education = bool(people_block.get("education", false));
+	people.migration = bool(people_block.get("migration", false));
+	// R5e-QA (DIAGNOSTICO): bits de laboratorio, ausentes no rework.json. So
+	// chegam pelo harness (`--edu-floor-off`/`--edu-parametric-mix`); default
+	// false mantem o mundo e os gates bit a bit.
+	people.education_floor_off =
+		bool(people_block.get("education_floor_off", false));
+	people.education_parametric_mix =
+		bool(people_block.get("education_parametric_mix", false));
+	people.cushion_months = std::clamp(
+		double(people_block.get("cushion_months", 6.0)), 0.0, 120.0);
+	people.study_premium_threshold = std::clamp(
+		double(people_block.get("study_premium_threshold", 1.10)),
+		1.0, 10.0);
+	const auto add_people_note = [&people](const char* text) {
+		if (!people.config_note.empty()) {
+			people.config_note += "; ";
+		}
+		people.config_note += text;
+	};
+	const String education_seed =
+		people_block.get("education_seed", String("none"));
+	if (education_seed == "none" || education_seed == "barro_lee") {
+		people.education_seed =
+			std::string(education_seed.utf8().get_data());
+	} else {
+		add_people_note("education_seed desconhecido: tratado como none");
+		people.education_seed = "none";
+		people.education = false;
+	}
+	// Arrays de 3 (degraus 2, 3, 4). `null`/ausente = a calibrar na fase; o
+	// array so' e' valido com os TRES numeros. A ordem `g[4] > g[3] > g[2] >= 0`
+	// e' validada no load (violacao = maslow desligado + motivo).
+	const auto read_people_triplet = [](const Dictionary& block,
+			const char* key, double out[3], bool& valid) {
+		valid = false;
+		const Variant value = block.get(key, Variant());
+		if (value.get_type() != Variant::ARRAY) {
+			return;
+		}
+		const Array array = value;
+		if (array.size() != 3) {
+			return;
+		}
+		for (int i = 0; i < 3; ++i) {
+			if (array[i].get_type() == Variant::NIL) {
+				return;
+			}
+			out[i] = double(array[i]);
+		}
+		valid = true;
+	};
+	read_people_triplet(people_block, "maslow_elasticity",
+		people.maslow_elasticity, people.maslow_elasticity_valid);
+	read_people_triplet(people_block, "maslow_income_exponent",
+		people.maslow_income_exponent, people.maslow_income_exponent_valid);
+	if (people.maslow_income_exponent_valid) {
+		const double* g = people.maslow_income_exponent;
+		if (g[0] < 0.0 || !(g[1] > g[0]) || !(g[2] > g[1])) {
+			people.maslow_income_exponent_valid = false;
+			people.maslow = false;
+			add_people_note(
+				"maslow_income_exponent fora da ordem g[4] > g[3] > g[2] >= 0");
+		}
+	}
+	// R5b: `maslow` sem as DUAS curvas declaradas é config inválida (o plano
+	// manda o load desligar com motivo, não inventar e/g). `null` no
+	// rework.json = a calibrar; o laboratório passa os arrays pelo override.
+	if (people.maslow && (!people.maslow_elasticity_valid
+			|| !people.maslow_income_exponent_valid)) {
+		people.maslow = false;
+		add_people_note(
+			"maslow exige maslow_elasticity e maslow_income_exponent validos");
+	}
+	// `tfr_exponents` (R5c) e as taxas do pendulo (R5d): opcionais.
+	const Dictionary tfr_block =
+		people_block.get("tfr_exponents", Dictionary());
+	const auto read_optional_number = [](const Dictionary& block,
+			const char* key, double& out) -> bool {
+		const Variant value = block.get(key, Variant());
+		if (value.get_type() == Variant::NIL) {
+			return false;
+		}
+		out = double(value);
+		return true;
+	};
+	const bool tfr_income = read_optional_number(tfr_block, "income",
+		people.tfr_exponent_income);
+	const bool tfr_education = read_optional_number(tfr_block, "education",
+		people.tfr_exponent_education);
+	const bool tfr_urban = read_optional_number(tfr_block, "urban",
+		people.tfr_exponent_urban);
+	people.tfr_exponents_valid = tfr_income && tfr_education && tfr_urban;
+	const bool match_rate = read_optional_number(people_block,
+		"match_rate_month", people.match_rate_month);
+	const bool separation_rate = read_optional_number(people_block,
+		"separation_rate_month", people.separation_rate_month);
+	people.employment_rates_valid = match_rate && separation_rate;
+	// N10: maslow/tfr/employment/education exigem cohorts (orcamento,
+	// `female`, emprego e escolaridade sao por celula). R5f: a migracao por
+	// trajetoria tambem move PESSOAS nas coortes; sem celulas nao ha fluxo por
+	// coorte, entao a flag cai no caminho legado e o motivo fica registrado.
+	if (!people.cohorts && (people.maslow || people.tfr
+			|| people.employment || people.education
+			|| people.migration)) {
+		add_people_note("maslow/tfr/employment/education/migration exigem "
+			"people.cohorts");
+		people.maslow = false;
+		people.tfr = false;
+		people.employment = false;
+		people.education = false;
+		people.migration = false;
+	}
+	sim_core_.set_people_rework(people);
 	status_invalidate();
 }
 
@@ -972,6 +1098,58 @@ Dictionary EconomySim::get_rework_params() const {
 			String(ws_.prices_rework.config_note.c_str());
 	}
 	out["prices"] = prices;
+	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
+	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
+	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.
+	Dictionary people;
+	people["cohorts"] = ws_.people_rework.cohorts;
+	people["maslow"] = ws_.people_rework.maslow;
+	people["tfr"] = ws_.people_rework.tfr;
+	people["employment"] = ws_.people_rework.employment;
+	people["education"] = ws_.people_rework.education;
+	people["education_floor_off"] = ws_.people_rework.education_floor_off;
+	people["education_parametric_mix"] =
+		ws_.people_rework.education_parametric_mix;
+	people["migration"] = ws_.people_rework.migration;
+	people["cushion_months"] = ws_.people_rework.cushion_months;
+	people["study_premium_threshold"] =
+		ws_.people_rework.study_premium_threshold;
+	people["education_seed"] =
+		String(ws_.people_rework.education_seed.c_str());
+	if (ws_.people_rework.maslow_elasticity_valid) {
+		people["maslow_elasticity"] = Array{
+			ws_.people_rework.maslow_elasticity[0],
+			ws_.people_rework.maslow_elasticity[1],
+			ws_.people_rework.maslow_elasticity[2]};
+	} else {
+		people["maslow_elasticity"] = Array();
+	}
+	if (ws_.people_rework.maslow_income_exponent_valid) {
+		people["maslow_income_exponent"] = Array{
+			ws_.people_rework.maslow_income_exponent[0],
+			ws_.people_rework.maslow_income_exponent[1],
+			ws_.people_rework.maslow_income_exponent[2]};
+	} else {
+		people["maslow_income_exponent"] = Array();
+	}
+	Dictionary tfr_exponents;
+	tfr_exponents["income"] = ws_.people_rework.tfr_exponents_valid
+		? Variant(ws_.people_rework.tfr_exponent_income) : Variant();
+	tfr_exponents["education"] = ws_.people_rework.tfr_exponents_valid
+		? Variant(ws_.people_rework.tfr_exponent_education) : Variant();
+	tfr_exponents["urban"] = ws_.people_rework.tfr_exponents_valid
+		? Variant(ws_.people_rework.tfr_exponent_urban) : Variant();
+	people["tfr_exponents"] = tfr_exponents;
+	people["match_rate_month"] = ws_.people_rework.employment_rates_valid
+		? Variant(ws_.people_rework.match_rate_month) : Variant();
+	people["separation_rate_month"] =
+		ws_.people_rework.employment_rates_valid
+		? Variant(ws_.people_rework.separation_rate_month) : Variant();
+	if (!ws_.people_rework.config_note.empty()) {
+		people["config_note"] =
+			String(ws_.people_rework.config_note.c_str());
+	}
+	out["people"] = people;
 	return out;
 }
 

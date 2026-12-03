@@ -13,6 +13,12 @@ const TmpPaths := preload("res://tools/tmp_paths.gd")
 ## medição): o JSON é aplicado com `enabled=0`, então o mundo roda como antes
 ## da D-126. Não existe no jogo: separa o efeito da crise da medição.
 ##
+## R5e-QA (DIAGNOSTICO, so laboratorio): `--edu-floor-off` roda a educacao ON
+## com o piso salarial por nivel desligado (piso base/subsistencia continuam);
+## `--edu-parametric-mix` roda a educacao ON com `education[3]` das celulas mas
+## o `stratum_education_mix` parametrico do R5d. Nenhum dos dois existe no
+## jogo; sem a flag o mundo/gate e' bit a bit o de hoje.
+##
 ## `--power=0` é o braço "sem energia" do A/B (só medição): não aplica o dado
 ## de energia, então o mundo roda como antes da E2/E3. O controle versionado
 ## (`c6_gate_base.json`) é uma rodada antiga sem energia; esta flag reproduz o
@@ -68,7 +74,21 @@ const CURRENCIES_PATH := "res://data/definitions/economy/currencies.json"
 const FX_REGIMES_PATH := "res://data/definitions/economy/fx_regimes_2026.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+## R5a: estrutura de 8 faixas (mesma fonte/ano do arquivo de 5). So' e' lida
+## com `rework.people.cohorts`; sem ela todo pool fica `cohorts_ready = false`.
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+## R5c: mortalidade por faixa da WPP (D6). Definição estática; o núcleo só a lê
+## com `people.tfr` ON. Ausente = duplicação declarada.
+const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
+## R5e: escolaridade por faixa do Barro-Lee 2010 (D1).
+const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
+## R5f: trajetoria de urbanizacao da WUP (D2). Definicao estatica; so' e'
+## lida com `people.migration`.
+const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
+## R5g: grupo de renda por nacao (World Bank CLASS, D3) usado como default de
+## informalidade quando a nacao nao tem dado ILOSTAT.
+const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -184,6 +204,68 @@ var _r3_diag := false
 # dia 30), chain_input/correlacao e a matriz cidade x produto no fecho. So
 # leitura: com a flag desligada o JSON e' exatamente o de antes.
 var _r4_diag := false
+# R5.0 (diagnostico de pessoas): instrumentacao do status (unemployment_rate,
+# life_expectancy, maslow_* vazios, cohorts sob demanda) e export por nacao/dia
+# + por pool nos dias 0/10/90/365 (`--r5-diag` / OGS_C1_R5_DIAG=1). So leitura:
+# com a flag desligada o JSON e' exatamente o de antes e o sha nao muda.
+var _r5_diag := false
+const R5_POOL_DAYS := [0, 10, 90, 365]
+# R5a: braço A/B da estrutura de coortes (`--people-cohorts=0/1` /
+# OGS_C1_PEOPLE_COHORTS). Sem override vale o rework.json (bloco `people`, OFF
+# compilado nesta branch). Só laboratório: não é feature do jogador.
+var _people_cohorts_on := false
+var _people_cohorts_set := false
+# R5b: braço A/B do consumo Maslow (`--people-maslow=0/1`) e as DUAS curvas
+# declaradas (`--maslow-elasticity=e2,e3,e4` / `--maslow-income-exponent=g2,g3,g4`).
+# Sem override vale o rework.json (arrays `null` = flag desligada no load).
+var _people_maslow_on := false
+var _people_maslow_set := false
+# R5c: braço A/B da demografia TFR (`--people-tfr=0/1` /
+# OGS_C1_PEOPLE_TFR). Exige coortes (N10); OFF mantém a demografia legada
+# bit a bit. TFR = WPP puro (modificadores OFF).
+var _people_tfr_on := false
+var _people_tfr_set := false
+# R5d: braco A/B do emprego persistente (`--people-employment=0/1` /
+# OGS_C1_PEOPLE_EMPLOYMENT). Exige coortes (N10); OFF mantem o mercado de
+# trabalho do R5c bit a bit.
+var _people_employment_on := false
+var _people_employment_set := false
+# R5e: braco A/B da escolaridade real (`--people-education=0/1` /
+# OGS_C1_PEOPLE_EDUCATION). Exige coortes (N10); o seed e' o D1
+# (`--people-education-seed=barro_lee|none`, default barro_lee).
+var _people_education_on := false
+var _people_education_set := false
+var _people_education_seed := "barro_lee"
+var _people_education_seed_set := false
+# R5f: braco A/B da migracao por trajetoria (`--people-migration=0/1` /
+# OGS_C1_PEOPLE_MIGRATION). Exige coortes (N10); OFF mantem o mecanismo de
+# gap de utilidade bit a bit.
+var _people_migration_on := false
+var _people_migration_set := false
+# R5e-QA (DIAGNOSTICO, so laboratorio): com a educacao ON, separa as duas
+# causas possiveis do delta de comida/falencias. `--edu-floor-off` mantem a
+# escolaridade ON mas desliga o piso salarial por nivel (o piso base e o de
+# subsistencia continuam); `--edu-parametric-mix` mantem `education[3]` das
+# celulas mas deixa o `stratum_education_mix` parametrizado do R5d. Defaults
+# false: sem a flag o mundo/gate e' bit a bit o de hoje.
+var _edu_floor_off := false
+var _edu_parametric_mix := false
+# R5d (calibracao, so laboratorio): taxas MENSais do pendulo
+# (`--people-match-rate=` / `--people-separation-rate=`; env
+# OGS_C1_PEOPLE_MATCH_RATE/OGS_C1_PEOPLE_SEPARATION_RATE). Sem override vale
+# `employment.h` (0,45 / 0,02). O load exige o PAR valido, entao os dois andam
+# juntos; o artefato de calibracao registra o valor efetivo em
+# `r5_diag.config.people_flags`.
+var _people_match_rate := -1.0
+var _people_separation_rate := -1.0
+var _maslow_elasticity := PackedFloat64Array()
+var _maslow_income_exponent := PackedFloat64Array()
+# R5b: curvas PROVISÓRIAS DECLARADAS do laboratório — mesmos valores de
+# `sim_constants.h` (kMaslowElasticity/kMaslowIncomeExponent), registrados em
+# docs/economy/rework/R5.md §R5b. Usadas quando o braço A/B pede Maslow sem
+# passar as curvas na linha de comando.
+const MASLOW_ELASTICITY_DECLARED := [0.60, 0.30, 0.15]
+const MASLOW_INCOME_EXPONENT_DECLARED := [0.0, 0.5, 1.0]
 # R4a (rework.prices.floor_cost): braço A/B do piso = custo variável
 # (`--prices-floor=0/1` / OGS_C1_PRICES_FLOOR). Sem override vale o
 # rework.json — que NAO tem o bloco `prices` nesta branch, ou seja, OFF. Só
@@ -213,6 +295,9 @@ var _r4_price_series: Array = []
 var _r4_stock_series: Array = []
 var _r4_sell_stock_series: Array = []
 var _r4_essential_inputs: Array = []
+# R5.0: acumuladores do diagnostico de pessoas (so com --r5-diag).
+var _r5_series: Array = []
+var _r5_pools: Array = []
 # R3a (rework.external.national_layer): braço A/B da camada nacional
 # (`--national-layer=0/1` / OGS_C1_NATIONAL_LAYER=1). Sem override vale o
 # rework.json (default true desde o R3f). Com a flag ON, o excedente de uma cidade atende
@@ -415,6 +500,50 @@ func _init() -> void:
 		_r3_diag = OS.get_environment("OGS_C1_R3_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R4_DIAG") != "":
 		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
+	if OS.get_environment("OGS_C1_R5_DIAG") != "":
+		_r5_diag = OS.get_environment("OGS_C1_R5_DIAG") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
+		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
+		_people_cohorts_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "":
+		_people_maslow_on = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
+		_people_maslow_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_TFR") != "":
+		_people_tfr_on = OS.get_environment("OGS_C1_PEOPLE_TFR") != "0"
+		_people_tfr_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "":
+		_people_employment_on = \
+			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
+		_people_employment_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "":
+		_people_education_on = \
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "0"
+		_people_education_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
+		_people_education_seed = String(
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
+		_people_education_seed_set = true
+	if OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "":
+		_people_migration_on = \
+			OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "0"
+		_people_migration_set = true
+	if OS.get_environment("OGS_C1_EDU_FLOOR_OFF") != "":
+		_edu_floor_off = OS.get_environment("OGS_C1_EDU_FLOOR_OFF") != "0"
+	if OS.get_environment("OGS_C1_EDU_PARAMETRIC_MIX") != "":
+		_edu_parametric_mix = \
+			OS.get_environment("OGS_C1_EDU_PARAMETRIC_MIX") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE") != "":
+		_people_match_rate = float(
+			OS.get_environment("OGS_C1_PEOPLE_MATCH_RATE"))
+	if OS.get_environment("OGS_C1_PEOPLE_SEPARATION_RATE") != "":
+		_people_separation_rate = float(
+			OS.get_environment("OGS_C1_PEOPLE_SEPARATION_RATE"))
+	if OS.get_environment("OGS_C1_MASLOW_ELASTICITY") != "":
+		_maslow_elasticity = _parse_triplet(
+			OS.get_environment("OGS_C1_MASLOW_ELASTICITY"))
+	if OS.get_environment("OGS_C1_MASLOW_INCOME_EXPONENT") != "":
+		_maslow_income_exponent = _parse_triplet(
+			OS.get_environment("OGS_C1_MASLOW_INCOME_EXPONENT"))
 	if OS.get_environment("OGS_C1_PRICES_FLOOR") != "":
 		_prices_floor_on = OS.get_environment("OGS_C1_PRICES_FLOOR") != "0"
 		_prices_floor_set = true
@@ -520,6 +649,67 @@ func _init() -> void:
 		elif arg.begins_with("--r4-diag"):
 			_r4_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r5-diag"):
+			_r5_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-cohorts="):
+			_people_cohorts_on = arg.split("=", true, 1)[1] != "0"
+			_people_cohorts_set = true
+		elif arg.begins_with("--people-cohorts"):
+			_people_cohorts_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_people_cohorts_set = true
+		elif arg.begins_with("--people-maslow="):
+			_people_maslow_on = arg.split("=", true, 1)[1] != "0"
+			_people_maslow_set = true
+		elif arg.begins_with("--people-maslow"):
+			_people_maslow_on = true
+			_people_maslow_set = true
+		elif arg.begins_with("--people-tfr="):
+			_people_tfr_on = arg.split("=", true, 1)[1] != "0"
+			_people_tfr_set = true
+		elif arg.begins_with("--people-tfr"):
+			_people_tfr_on = true
+			_people_tfr_set = true
+		elif arg.begins_with("--people-employment="):
+			_people_employment_on = arg.split("=", true, 1)[1] != "0"
+			_people_employment_set = true
+		elif arg.begins_with("--people-employment"):
+			_people_employment_on = true
+			_people_employment_set = true
+		elif arg.begins_with("--people-education-seed="):
+			_people_education_seed = arg.split("=", true, 1)[1]
+			_people_education_seed_set = true
+		elif arg.begins_with("--people-education="):
+			_people_education_on = arg.split("=", true, 1)[1] != "0"
+			_people_education_set = true
+		elif arg.begins_with("--people-education"):
+			_people_education_on = true
+			_people_education_set = true
+		elif arg.begins_with("--people-migration="):
+			_people_migration_on = arg.split("=", true, 1)[1] != "0"
+			_people_migration_set = true
+		elif arg.begins_with("--people-migration"):
+			_people_migration_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_people_migration_set = true
+		elif arg.begins_with("--edu-floor-off"):
+			_edu_floor_off = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--edu-parametric-mix"):
+			_edu_parametric_mix = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-match-rate="):
+			_people_match_rate = float(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--people-separation-rate="):
+			_people_separation_rate = float(
+				arg.split("=", true, 1)[1])
+		elif arg.begins_with("--maslow-elasticity="):
+			_maslow_elasticity = _parse_triplet(
+				arg.split("=", true, 1)[1])
+		elif arg.begins_with("--maslow-income-exponent="):
+			_maslow_income_exponent = _parse_triplet(
+				arg.split("=", true, 1)[1])
 		elif arg.begins_with("--prices-floor="):
 			_prices_floor_on = arg.split("=", true, 1)[1] != "0"
 			_prices_floor_set = true
@@ -655,6 +845,45 @@ func _init() -> void:
 					_goods_diag_ids.append(good_id)
 	if _control_path.is_empty() and OS.get_environment("OGS_C1_CONTROL") != "":
 		_control_path = OS.get_environment("OGS_C1_CONTROL")
+	# R5b (N10): `maslow` exige `cohorts`; o braço A/B liga os dois juntos e,
+	# quando as curvas não vieram na linha de comando, usa as DECLARADAS.
+	if _people_maslow_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+		if _maslow_elasticity.size() != 3:
+			_maslow_elasticity = PackedFloat64Array(
+				MASLOW_ELASTICITY_DECLARED)
+		if _maslow_income_exponent.size() != 3:
+			_maslow_income_exponent = PackedFloat64Array(
+				MASLOW_INCOME_EXPONENT_DECLARED)
+	# R5c (N10): `tfr` também exige coortes (mulheres férteis são as células).
+	if _people_tfr_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+	# R5d (N10): `employment` tambem exige coortes (o emprego e' por celula).
+	if _people_employment_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+	# R5e (N10): `education` tambem exige coortes. O default do braco ON e'
+	# o D1 (barro_lee); `--people-education-seed=none` testa o legado.
+	if _edu_floor_off or _edu_parametric_mix:
+		if _people_education_set and not _people_education_on:
+			push_error("[c1] --edu-floor-off/--edu-parametric-mix exigem "
+				+ "people.education ON (nao use --people-education=0)")
+		# Os dois bracos de diagnostico SAO educacao ON: forca a flag e o D1.
+		_people_education_on = true
+		_people_education_set = true
+		_people_education_seed = "barro_lee"
+		_people_education_seed_set = true
+	if _people_education_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
+		if not _people_education_seed_set:
+			_people_education_seed = "barro_lee"
+	# R5f (N10): `migration` tambem exige coortes (o fluxo e' por celula).
+	if _people_migration_on:
+		_people_cohorts_on = true
+		_people_cohorts_set = true
 	_run()
 
 
@@ -976,6 +1205,17 @@ func _load(path: String) -> Variant:
 	return data
 
 
+## R5b: lê uma trinca "a,b,c" das curvas declaradas (vazia se inválida).
+func _parse_triplet(text: String) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var parts := text.split(",", false)
+	if parts.size() != 3:
+		return out
+	for part in parts:
+		out.append(float(part.strip_edges()))
+	return out
+
+
 ## Merge profundo de dicionários (override de laboratório sobre o JSON base).
 func _merge_dict(base: Dictionary, extra: Dictionary) -> void:
 	for key: Variant in extra:
@@ -1120,6 +1360,58 @@ func _make_world() -> Object:
 				if _prices_arb_sell_set:
 					prices_block["arb_sell"] = _prices_arb_sell_on
 				rework_params["prices"] = prices_block
+			# R5a (rework.people): A/B da estrutura de coortes. Sem override
+			# vale o rework.json (bloco `people`; default compilado OFF).
+			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
+					or _people_employment_set or _people_education_set \
+					or _people_migration_set \
+					or _edu_floor_off or _edu_parametric_mix \
+					or _people_match_rate >= 0.0 \
+					or _people_separation_rate >= 0.0 \
+					or _maslow_elasticity.size() == 3 \
+					or _maslow_income_exponent.size() == 3:
+				var people_block: Dictionary = rework_params.get(
+					"people", {})
+				if _people_cohorts_set:
+					people_block["cohorts"] = _people_cohorts_on
+				if _people_maslow_set:
+					people_block["maslow"] = _people_maslow_on
+				if _people_tfr_set:
+					people_block["tfr"] = _people_tfr_on
+				if _people_employment_set:
+					people_block["employment"] = _people_employment_on
+				if _people_education_set:
+					people_block["education"] = _people_education_on
+				if _people_migration_set:
+					people_block["migration"] = _people_migration_on
+				if _people_education_on or _people_education_seed_set:
+					people_block["education_seed"] = _people_education_seed
+				# R5e-QA (DIAGNOSTICO): bits so do laboratorio; o rework.json
+				# do jogo nao os tem e o loader os deixa false.
+				if _edu_floor_off:
+					people_block["education_floor_off"] = true
+				if _edu_parametric_mix:
+					people_block["education_parametric_mix"] = true
+				if _people_match_rate >= 0.0 \
+						or _people_separation_rate >= 0.0:
+					if _people_match_rate >= 0.0 \
+							and _people_separation_rate >= 0.0:
+						people_block["match_rate_month"] = _people_match_rate
+						people_block["separation_rate_month"] = \
+							_people_separation_rate
+					else:
+						push_error("[c1] --people-match-rate e "
+							+ "--people-separation-rate exigem o par")
+				if _maslow_elasticity.size() == 3:
+					people_block["maslow_elasticity"] = [
+						_maslow_elasticity[0], _maslow_elasticity[1],
+						_maslow_elasticity[2]]
+				if _maslow_income_exponent.size() == 3:
+					people_block["maslow_income_exponent"] = [
+						_maslow_income_exponent[0],
+						_maslow_income_exponent[1],
+						_maslow_income_exponent[2]]
+				rework_params["people"] = people_block
 			sim.set_rework_params(rework_params)
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
@@ -1172,6 +1464,96 @@ func _make_world() -> Object:
 	sim.set_currencies(_load(CURRENCIES_PATH))
 	sim.set_sector_employment(_load(SECTOR_EMPLOYMENT_PATH))
 	sim.set_age_structure(_load(AGE_STRUCTURE_PATH))
+	# R5a: estrutura de 8 faixas (definicao estatica; lida so' com a flag).
+	if sim.has_method("set_age_structure8"):
+		sim.set_age_structure8(_load(AGE_STRUCTURE_8_PATH))
+	# R5c: mortalidade por faixa (WPP/D6); definicao estatica, so' lida com
+	# `people.tfr` ON.
+	if sim.has_method("set_mortality_by_age8"):
+		var mortality: Variant = _load(MORTALITY_BY_AGE_PATH)
+		if mortality is Dictionary:
+			sim.set_mortality_by_age8(mortality)
+			# R5c (fix do QA): prova visivel do boot. Sem a chave o D6 nao foi
+			# carregado e o split de mortes cairia na duplicacao.
+			var loaded := -1
+			if sim.has_method("get_mortality_by_age8_info"):
+				var info: Variant = sim.get_mortality_by_age8_info()
+				if info is Dictionary:
+					loaded = int((info as Dictionary).get("nations", 0))
+			var expected := (mortality.get("nations", {}) as Dictionary).size()
+			print("[c1] R5c D6 mortalidade: %d/%d nacoes" % [loaded, expected])
+			if _people_tfr_on and loaded != expected:
+				push_error("R5c: D6 incompleto (%d/%d) com TFR ON"
+					% [loaded, expected])
+	# R5e: escolaridade por faixa (D1). Definicao estatica, antes do mundo.
+	if sim.has_method("set_education_attainment"):
+		var education: Variant = _load(EDUCATION_ATTAINMENT_PATH)
+		if education is Dictionary:
+			sim.set_education_attainment(education)
+			var edu_info: Dictionary = {}
+			if sim.has_method("get_education_attainment_info"):
+				var info: Variant = sim.get_education_attainment_info()
+				if info is Dictionary:
+					edu_info = info
+			var expected_edu := (education.get("nations", {}) as Dictionary).size()
+			# R5e-QA (fix do QA): a guarda anti-silencio confere a FONTE
+			# declarada; sem `barro_lee` o D1 nao pode fingir que semeou.
+			var source_text := String(education.get("source", ""))
+			var source_ok := source_text.to_lower().contains("barro")
+			print("[c1] R5e D1 escolaridade: %d/%d nacoes (status=%s, ano=%s, no_data=%s, fonte_ok=%s)"
+				% [int(edu_info.get("nations", 0)), expected_edu,
+				str(edu_info.get("status", "missing")),
+				str(edu_info.get("seed_year", 0)),
+				str(edu_info.get("missing", 0)),
+				"1" if source_ok else "0"])
+			if _people_education_on and (int(edu_info.get("nations", 0)) == 0
+					or str(edu_info.get("status", "missing")) == "missing"
+					or not source_ok):
+				push_error("R5e: D1 ausente/empty/sem fonte Barro-Lee com "
+					+ "education ON (nations=%d, status=%s, source=%s)"
+					% [int(edu_info.get("nations", 0)),
+					str(edu_info.get("status", "missing")), source_text])
+	# R5f: trajetoria de urbanizacao (D2). Definicao estatica, antes do mundo.
+	if sim.has_method("set_urban_trajectory"):
+		var trajectory: Variant = _load(URBAN_TRAJECTORY_PATH)
+		var traj_dict: Dictionary = trajectory if trajectory is Dictionary else {}
+		sim.set_urban_trajectory(traj_dict)
+		var traj_info: Dictionary = {}
+		if sim.has_method("get_urban_trajectory_info"):
+			var info: Variant = sim.get_urban_trajectory_info()
+			if info is Dictionary:
+				traj_info = info
+		var expected_traj := (traj_dict.get("nations", {}) as Dictionary).size()
+		var traj_source := String(traj_dict.get("source", ""))
+		var traj_source_ok := traj_source.to_lower().contains(
+			"world urbanization") or traj_source.to_lower().contains("wup")
+		print("[c1] R5f D2 urbanizacao: %d/%d nacoes (status=%s, base=%s, fonte_ok=%s)"
+			% [int(traj_info.get("nations", 0)), expected_traj,
+			str(traj_info.get("status", "missing")),
+			str(traj_info.get("base_year", 0)),
+			"1" if traj_source_ok else "0"])
+		if _people_migration_on and (int(traj_info.get("nations", 0)) == 0
+				or str(traj_info.get("status", "missing")) == "missing"
+				or not traj_source_ok
+				or int(traj_dict.get("base_year", 0)) != 2026):
+			push_error("R5f: D2 ausente/empty/sem fonte WUP/base 2026 com "
+				+ "migration ON (nations=%d, status=%s, base=%s, source=%s)"
+				% [int(traj_info.get("nations", 0)),
+				str(traj_info.get("status", "missing")),
+				str(traj_dict.get("base_year", 0)), traj_source])
+	if sim.has_method("set_income_groups"):
+		var labor_market: Variant = _load(LABOR_MARKET_PATH)
+		var labor_dict: Dictionary = labor_market if labor_market is Dictionary else {}
+		sim.set_income_groups(labor_dict)
+		if sim.has_method("get_income_groups_info"):
+			var group_info: Variant = sim.get_income_groups_info()
+			var gi: Dictionary = group_info if group_info is Dictionary else {}
+			var counts: Dictionary = gi.get("groups", {}) as Dictionary
+			print("[c1] R5g grupo de renda: %d nacoes (HIC=%d UMC=%d LMC=%d LIC=%d INX=%d)"
+				% [int(gi.get("nations", 0)),
+				int(counts.get("HIC", 0)), int(counts.get("UMC", 0)),
+				int(counts.get("LMC", 0)), int(counts.get("LIC", 0)),
+				int(counts.get("INX", 0))])
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -1835,6 +2217,193 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 		"matrix_path": matrix_path,
 		"matrix_sha256": matrix_sha,
 		"matrix_rows": matrix.size(),
+	}
+
+
+## R5.0: uma linha diaria do diagnostico de pessoas, agregada por nacao.
+## Le `status.nations` (chaves novas do R5.0: `unemployment_rate` e
+## `life_expectancy`); nada aqui muda o mundo.
+func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
+	var rows: Array = []
+	for entry: Variant in Array(status.get("nations", [])):
+		var nation := entry as Dictionary
+		rows.append({
+			"tag": String(nation.get("tag", "")),
+			"population": float(nation.get("population", 0.0)),
+			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
+			"unemployment_formal": float(
+				nation.get("unemployment_formal", 0.0)),
+			"unemployment_ilo": float(nation.get("unemployment_ilo", 0.0)),
+			"informality_rate": float(
+				nation.get("informality_rate", 0.0)),
+			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
+			"life_expectancy_no_data": bool(
+				nation.get("life_expectancy_no_data", false)),
+			"mortality_source": String(nation.get("mortality_source", "")),
+			"tfr": float(nation.get("tfr", 0.0)),
+			"tfr_k": float(nation.get("tfr_k", 0.0)),
+			"tfr_k_source": String(nation.get("tfr_k_source", "")),
+			"tfr_seed_error": float(nation.get("tfr_seed_error", 0.0)),
+			"unemployment_history": float(
+				nation.get("unemployment_history", 0.0)),
+			"seasonal_layoffs": float(nation.get("seasonal_layoffs", 0.0)),
+			"study_enrollment": float(nation.get("study_enrollment", 0.0)),
+			"study_premium": Array(nation.get("study_premium", [])),
+			"education_seed": String(nation.get("education_seed", "")),
+		})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return String(a["tag"]) < String(b["tag"]))
+	return {"day": day_now, "nations": rows}
+
+
+## R5e: media de anos de estudo do pool, ponderada pelas pessoas e ignorando
+## a sentinela -1 (no_data). -1 quando nenhuma celula tem dado.
+func _pool_mean_edu_years(cohorts: Array) -> float:
+	var people := 0.0
+	var weighted := 0.0
+	for band: Variant in cohorts:
+		if not band is Array:
+			continue
+		for cell: Variant in band:
+			if not cell is Dictionary:
+				continue
+			var p := float((cell as Dictionary).get("people", 0.0))
+			var years := float((cell as Dictionary).get("edu_years", -1.0))
+			if p > 0.0 and years >= 0.0:
+				people += p
+				weighted += p * years
+	return weighted / people if people > 0.0 else -1.0
+
+
+## R5.0: retrato por pool (cidade urbana + interior) nos dias de gate. Usa a
+## ficha pesada (`get_city_status`) — so nesses dias —, de onde saem os arrays
+## Maslow (vazios ate o R5b), `cohorts` (vazio ate o R5a) e a e0 do interior.
+func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Dictionary:
+	var pools: Array = []
+	for entry: Variant in Array(status.get("cities", [])):
+		var city_id := String((entry as Dictionary).get("id", ""))
+		var card: Dictionary = sim.get_city_status(city_id)
+		var pop: Dictionary = card.get("pop", {})
+		var region: Dictionary = {}
+		if sim.has_method("get_region_status"):
+			region = sim.get_region_status(city_id)
+		pools.append({
+			"id": city_id,
+			"nation": String(card.get("nation", "")),
+			"population": float(card.get("population", 0.0)),
+			"simulation_population": float(card.get("simulation_population", 0.0)),
+			"unemployment_rate": float(card.get("unemployment_rate", 0.0)),
+			"unemployment_formal": float(
+				card.get("unemployment_formal", 0.0)),
+			"unemployment_ilo": float(card.get("unemployment_ilo", 0.0)),
+			"informality_rate": float(card.get("informality_rate", 0.0)),
+			"unemployment_history": float(
+				card.get("unemployment_history", 0.0)),
+			"seasonal_layoffs": float(card.get("seasonal_layoffs", 0.0)),
+			"study_enrollment": float(card.get("study_enrollment", 0.0)),
+			"study_premium": Array(card.get("study_premium", [])),
+			"labor_force": float(pop.get("labor_force", 0.0)),
+			"employed": float(pop.get("employed", 0.0)),
+			"unemployed": float(pop.get("unemployed", 0.0)),
+			"education": Array(pop.get("education", [])),
+			"education_seed": String(pop.get("education_seed", "")),
+			"edu_years": _pool_mean_edu_years(Array(pop.get("cohorts", []))),
+			"studying": Array(pop.get("studying", [])),
+			"labor_force_by_level": Array(
+				pop.get("labor_force_by_level", [])),
+			"employed_by_level": Array(pop.get("employed_by_level", [])),
+			"unemployed_by_level": Array(
+				pop.get("unemployed_by_level", [])),
+			"life_expectancy": float(card.get("life_expectancy", 0.0)),
+			"life_expectancy_no_data": bool(
+				card.get("life_expectancy_no_data", false)),
+			"age_bands": Array(pop.get("age_bands", [])),
+			"cohorts_ready": bool(pop.get("cohorts_ready", false)),
+			"cohorts_size": Array(pop.get("cohorts", [])).size(),
+			"cohorts": Array(pop.get("cohorts", [])),
+			"maslow_spend": Array(pop.get("maslow_spend", [])),
+			"maslow_level": Array(pop.get("maslow_level", [])),
+			"region": {
+				"region_population": float(region.get("region_population", 0.0)),
+				"unemployment_rate": float(
+					region.get("unemployment_rate", 0.0)),
+				"unemployment_history": float(
+					region.get("unemployment_history", 0.0)),
+				"unemployment_scope": String(
+					region.get("unemployment_scope", "")),
+				"seasonal_layoffs": float(
+					region.get("seasonal_layoffs", 0.0)),
+				"age_bands": Array(region.get("age_bands", [])),
+				"cohorts_ready": bool(region.get("cohorts_ready", false)),
+				"cohorts": Array(region.get("cohorts", [])),
+				"life_expectancy": float(region.get("life_expectancy", 0.0)),
+				"life_expectancy_no_data": bool(
+					region.get("life_expectancy_no_data", false)),
+				"maslow_spend": Array(region.get("maslow_spend", [])),
+				"maslow_level": Array(region.get("maslow_level", [])),
+			},
+		})
+	return {"day": day_now, "pools": pools}
+
+
+## R5.0: fecha o diagnostico (serie por nacao/dia, pools de gate e agregados do
+## fecho). A populacao-ponderada usa a populacao exibida de cada nacao.
+func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
+	var nations: Array = Array(status_final.get("nations", []))
+	var population := 0.0
+	var unemployment_weighted := 0.0
+	var unemployment_ilo_weighted := 0.0
+	var life_weighted := 0.0
+	var life_population := 0.0
+	for entry: Variant in nations:
+		var nation := entry as Dictionary
+		var pop := float(nation.get("population", 0.0))
+		population += pop
+		unemployment_weighted += float(nation.get("unemployment_rate", 0.0)) * pop
+		unemployment_ilo_weighted += float(
+			nation.get("unemployment_ilo", 0.0)) * pop
+		var e0 := float(nation.get("life_expectancy", 0.0))
+		if e0 > 0.0:
+			life_weighted += e0 * pop
+			life_population += pop
+	var people_flags := {}
+	if sim.has_method("get_rework_params"):
+		people_flags = Dictionary(
+			sim.get_rework_params().get("people", {}))
+	return {
+		"config": {
+			"people_flags": people_flags,
+			"pool_days": R5_POOL_DAYS,
+			"status_keys": ["unemployment_rate", "unemployment_formal",
+				"unemployment_ilo", "informality_rate",
+				"life_expectancy",
+				"life_expectancy_no_data", "mortality_source",
+				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
+				"age_bands", "tfr", "tfr_k", "tfr_k_source",
+				"tfr_seed_error", "unemployment_history", "seasonal_layoffs",
+				"study_premium", "study_enrollment", "education_seed"],
+			"tfr_source": "wpp2026_pure" if bool(
+				people_flags.get("tfr", false)) else "off",
+			"people_tfr": status_final.get("people_tfr", {}),
+			"people_education": status_final.get("people_education", {}),
+			"people_migration": status_final.get("people_migration", {}),
+		},
+		"series": _r5_series,
+		"pools": _r5_pools,
+		"maslow": status_final.get("maslow", {}),
+		"close": {
+			"day": int(status_final.get("day", 0)),
+			"population": population,
+			"unemployment_rate": unemployment_weighted / population \
+				if population > 0.0 else 0.0,
+			"unemployment_ilo": unemployment_ilo_weighted / population \
+				if population > 0.0 else 0.0,
+			"life_expectancy": life_weighted / life_population \
+				if life_population > 0.0 else 0.0,
+			"nations": nations.size(),
+			"series_days": _r5_series.size(),
+			"pool_snapshots": _r5_pools.size(),
+		},
 	}
 
 
@@ -3594,6 +4163,9 @@ func _run() -> void:
 		print("[c1] cenário C2b2: reservas = %d dias de importação no dia 30"
 			% _fx_seed_days)
 	var money_start := float(sim.get_status().get("money_total", 0.0))
+	# R5.0: retrato por pool do dia 0 (antes do primeiro tick). So com --r5-diag.
+	if _r5_diag:
+		_r5_pools.append(_r5_pool_snapshot(sim, sim.get_status(), 0))
 	# R2a: retrato do dia 0 (mundo novo, seed pendente) antes do primeiro tick.
 	if _banks_diag:
 		var status_d0: Dictionary = sim.get_status()
@@ -3700,6 +4272,10 @@ func _run() -> void:
 			r3_diag.append(_r3_diag_row(sim, status, day_now))
 		if _r4_diag:
 			_r4_series.append(_r4_diag_row(sim, day_now))
+		if _r5_diag:
+			_r5_series.append(_r5_nation_row(status, day_now))
+			if R5_POOL_DAYS.has(day_now):
+				_r5_pools.append(_r5_pool_snapshot(sim, status, day_now))
 		if _r3_savings_diag and _r3_savings_days.has(day_now):
 			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
@@ -3822,6 +4398,17 @@ func _run() -> void:
 			% [_r4_series.size(), String(r4_final.get("matrix_path", "")),
 				int(r4_final.get("matrix_rows", 0)),
 				String(r4_final.get("matrix_sha256", "")).substr(0, 8)])
+	# R5.0: fecha o diagnostico de pessoas (serie por nacao/dia + pools).
+	var r5_final: Dictionary = {}
+	if _r5_diag:
+		r5_final = _r5_finish(sim, status_final)
+		var r5_close: Dictionary = r5_final.get("close", {})
+		print("[c1] R5.0: %d dias x %d nacoes; pools=%d; desemprego=%.6f; e0=%.4f"
+			% [int(r5_close.get("series_days", 0)),
+				int(r5_close.get("nations", 0)),
+				int(r5_close.get("pool_snapshots", 0)),
+				float(r5_close.get("unemployment_rate", 0.0)),
+				float(r5_close.get("life_expectancy", 0.0))])
 	var food := _food_gate(history)
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
@@ -3926,6 +4513,15 @@ func _run() -> void:
 	# flag o JSON continua exatamente o de antes.
 	if _r4_diag:
 		out["r4_diag"] = r4_final
+	# R5.0 (diagnostico): serie por nacao/dia, retratos por pool nos dias de
+	# gate e agregados do fecho. Sem a flag o JSON continua o de antes.
+	if _r5_diag:
+		out["r5_diag"] = r5_final
+	# R5f: diagnostico por nacao da trajetoria (ancora, fluxo, teto). So'
+	# aparece com a flag ON; o status diario ja' leva o resumo
+	# `people_migration`.
+	if _people_migration_on and sim.has_method("get_migration_trajectory_info"):
+		out["migration_trajectory"] = sim.get_migration_trajectory_info()
 	# R3b (diagnóstico): retratos por cidade de `pop.savings` × soma dos
 	# quintis, só com `--r3-savings-diag=1`. Sem a flag o JSON não muda.
 	if _r3_savings_diag:

@@ -14,6 +14,7 @@
 // C++ puro (STL via sim_core.h), sem godot_cpp.
 #include "sim_core.h"
 
+#include "cohorts.h"
 #include "profiling.h"
 #include "sim_constants.h"
 
@@ -58,11 +59,29 @@ void SimCore::seed_demography(City& city) {
 	pop.demography_ready = true;
 }
 
-void SimCore::apply_demography(City& city) {
+void SimCore::apply_demography(City& city, bool project_from_cells,
+		bool seed_cohorts_if_missing) {
 	seed_demography(city);
 	Pop& pop = city.pop;
 	if (!pop.demography_ready) {
 		return;
+	}
+	// R5a: com as coortes ligadas, as células são a verdade da idade e da
+	// população; `age_band[5]` é a projeção P4. Sem células (flag OFF, sem
+	// dado de 8 faixas ou pool com população 0) tudo segue o caminho legado.
+	// `project_from_cells=false` é o load: as faixas gravadas são a memória
+	// EXATA (mobilidade de estrato chama `sync_people` e deixa as células 1 ulp
+	// à frente do `age_band`), então não se projeta nem se troca a população.
+	if (seed_cohorts_if_missing) {
+		seed_cohorts(city);
+		// R5e: cobre o save antigo com células restauradas mas sem a semente
+		// de escolaridade. Com o marcador do R5e no save, o load passa
+		// `seed_if_missing = false` e nao cria estado que a memoria nao tinha.
+		seed_education(pop, city.nation);
+	}
+	if (pop.cohorts_ready && project_from_cells) {
+		cohorts::project_age_bands(pop.cohorts, pop.age_band);
+		pop.population = cohorts::people_total(pop.cohorts);
 	}
 	double total = 0.0;
 	for (int band = 0; band < kAgeBands; ++band) {
@@ -70,8 +89,10 @@ void SimCore::apply_demography(City& city) {
 		total += pop.age_band[band];
 	}
 	// A população da cidade É a soma das coortes (população variável).
-	city.simulation_population = total;
-	pop.population = total;
+	if (project_from_cells) {
+		city.simulation_population = total;
+		pop.population = total;
+	}
 	pop.children = pop.age_band[0];
 	// Idade ativa = 15-24 + 25-44 + 45-64 (aposentadoria em 65).
 	pop.working_age = pop.age_band[1] + pop.age_band[2] + pop.age_band[3];
@@ -113,6 +134,28 @@ void SimCore::phase_demography() {
 		apply_demography(city);
 		Pop& pop = city.pop;
 		if (!pop.demography_ready) {
+			continue;
+		}
+		// R5a: fluxo mensal nas 8 faixas. A REGRA é a do legado (CBR/CDR e
+		// pesos de morte); só a estrutura que recebe o fluxo tem 8 faixas e o
+		// envelhecimento 1/largura (R5-D15). TFR × mulheres férteis é o R5c.
+		if (pop.cohorts_ready) {
+			const double old_working = std::max(0.0, pop.working_age);
+			apply_cohorts_month(city);
+			double next_band[kAgeBands];
+			cohorts::project_age_bands(pop.cohorts, next_band);
+			const double new_working = next_band[1] + next_band[2]
+				+ next_band[3];
+			const double ratio = std::clamp(
+				new_working / std::max(old_working, 1e-9), 0.5, 2.0);
+			for (int level = 0; level < kEducationLevels; ++level) {
+				pop.education[level] *= ratio;
+			}
+			for (int track = 0; track < kEducationLevels - 1; ++track) {
+				pop.studying[track] *= ratio;
+			}
+			apply_demography(city);
+			reconcile_city_population(city);
 			continue;
 		}
 		const auto found = ws_.age_structures.find(city.nation);

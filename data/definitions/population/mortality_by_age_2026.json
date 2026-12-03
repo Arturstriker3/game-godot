@@ -1,0 +1,3361 @@
+{
+  "version": 1,
+  "dataset": "mortality_by_age_2026",
+  "source": "UN DESA Population Division, World Population Prospects 2024 (WPP2024), Standard Projections, Medium variant, ano 2026",
+  "url": "https://population.un.org/wpp/",
+  "retrieved": "2026-12-01",
+  "year": 2026,
+  "variant": "Medium",
+  "units": {
+    "death_weight8": "indice de mortalidade relativa por faixa: (mortes_i/pop_i) / (Soma mortes/Soma pop); media ponderada por populacao = 1",
+    "deaths_2026": "milhares de obitos (WPP2024)",
+    "population_2026": "milhares de pessoas (WPP2024, 1 de julho)",
+    "crude_death_rate_per_1000": "obitos por mil habitantes",
+    "e0_wpp": "expectativa de vida ao nascer, ambos os sexos, anos"
+  },
+  "bands": [
+    {
+      "key": "age_0_14",
+      "min_age": 0,
+      "max_age": 14
+    },
+    {
+      "key": "age_15_24",
+      "min_age": 15,
+      "max_age": 24
+    },
+    {
+      "key": "age_25_34",
+      "min_age": 25,
+      "max_age": 34
+    },
+    {
+      "key": "age_35_44",
+      "min_age": 35,
+      "max_age": 44
+    },
+    {
+      "key": "age_45_54",
+      "min_age": 45,
+      "max_age": 54
+    },
+    {
+      "key": "age_55_64",
+      "min_age": 55,
+      "max_age": 64
+    },
+    {
+      "key": "age_65_74",
+      "min_age": 65,
+      "max_age": 74
+    },
+    {
+      "key": "age_75_plus",
+      "min_age": 75,
+      "max_age": null
+    }
+  ],
+  "sources": [
+    {
+      "id": "deaths",
+      "file": "WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz",
+      "publisher": "UN DESA Population Division",
+      "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_DeathsBySingleAgeSex_Medium_2024-2100.csv.gz",
+      "retrieved": "2026-12-01",
+      "bytes": 48452229,
+      "sha256": "c66a441c5688f168511f9b776b8f6ea8e6092bbb0999203d96e34d93e8eb0efe",
+      "role": "mortes por idade simples e sexo; usa DeathTotal"
+    },
+    {
+      "id": "population",
+      "file": "WPP2024_PopulationByAge5GroupSex_Medium.csv.gz",
+      "publisher": "UN DESA Population Division",
+      "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_PopulationByAge5GroupSex_Medium.csv.gz",
+      "retrieved": "2026-12-01",
+      "bytes": 29948947,
+      "sha256": "a04d7d1486a5eb2832cc812d599448f0a71e8ac9e1e7e6fa4066673d6a2487cd",
+      "role": "populacao por faixa de 5 anos; usa PopTotal"
+    },
+    {
+      "id": "indicators",
+      "file": "WPP2024_Demographic_Indicators_Medium.csv.gz",
+      "publisher": "UN DESA Population Division",
+      "url": "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_Demographic_Indicators_Medium.csv.gz",
+      "retrieved": "2026-12-01",
+      "bytes": 16557272,
+      "sha256": "286ac36bb1415e2e1ade03acfef0a29f0e4c087e2f78e38c48f50c5df89082bc",
+      "role": "LEx, CDR, Deaths e populacao de 1 de julho"
+    }
+  ],
+  "coverage": {
+    "nations_total": 179,
+    "nations_with_data": 179,
+    "nations_no_data": 0,
+    "by_method": {
+      "direct": 175,
+      "iso_alias": 3,
+      "proxy_parent": 1
+    },
+    "no_data": []
+  },
+  "code_resolution": {
+    "NED": {
+      "source_code": "NLD",
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "PSX": {
+      "source_code": "PSE",
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "SAH": {
+      "source_code": "ESH",
+      "method": "iso_alias",
+      "confidence": "medium"
+    },
+    "SOL": {
+      "source_code": "SOM",
+      "method": "proxy_parent",
+      "confidence": "low",
+      "parent_share": 0.22481
+    }
+  },
+  "diagnostics": {
+    "weight_mean_by_population": {
+      "min": 0.999999696,
+      "max": 1.000000305,
+      "note": "death_weight8 normalizado para media 1 ponderada por populacao"
+    },
+    "deaths_vs_indicators_max_abs_diff_thousands": {
+      "value": 0.009,
+      "note": "soma das mortes por idade x coluna Deaths do arquivo de indicadores"
+    }
+  },
+  "nations": {
+    "AFG": {
+      "death_weight8": [
+        0.841035,
+        0.289717,
+        0.397521,
+        0.624344,
+        1.308077,
+        2.988717,
+        7.385335,
+        21.441045
+      ],
+      "deaths_2026": 248.524,
+      "population_2026": 45047.066,
+      "crude_death_rate_per_1000": 5.517,
+      "e0_wpp": 66.771,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AGO": {
+      "death_weight8": [
+        0.842143,
+        0.255786,
+        0.398462,
+        0.665777,
+        1.266675,
+        2.664696,
+        6.17622,
+        17.287629
+      ],
+      "deaths_2026": 268.924,
+      "population_2026": 40215.179,
+      "crude_death_rate_per_1000": 6.687,
+      "e0_wpp": 65.169,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ALB": {
+      "death_weight8": [
+        0.069217,
+        0.043701,
+        0.063056,
+        0.1275,
+        0.289901,
+        0.68713,
+        1.823197,
+        8.710454
+      ],
+      "deaths_2026": 24.237,
+      "population_2026": 2751.026,
+      "crude_death_rate_per_1000": 8.812,
+      "e0_wpp": 80.132,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ARE": {
+      "death_weight8": [
+        0.456809,
+        0.272869,
+        0.306693,
+        0.499581,
+        1.117475,
+        2.619552,
+        9.79429,
+        57.762434
+      ],
+      "deaths_2026": 11.114,
+      "population_2026": 11574.681,
+      "crude_death_rate_per_1000": 0.96,
+      "e0_wpp": 83.39,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ARG": {
+      "death_weight8": [
+        0.084183,
+        0.094075,
+        0.121096,
+        0.200478,
+        0.459367,
+        1.182598,
+        2.778799,
+        9.851409
+      ],
+      "deaths_2026": 361.465,
+      "population_2026": 46003.733,
+      "crude_death_rate_per_1000": 7.857,
+      "e0_wpp": 77.829,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ARM": {
+      "death_weight8": [
+        0.07439,
+        0.046302,
+        0.071981,
+        0.178606,
+        0.475775,
+        1.123586,
+        2.644789,
+        10.035127
+      ],
+      "deaths_2026": 27.827,
+      "population_2026": 2930.916,
+      "crude_death_rate_per_1000": 9.496,
+      "e0_wpp": 76.181,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ATG": {
+      "death_weight8": [
+        0.084756,
+        0.096416,
+        0.174705,
+        0.258863,
+        0.49204,
+        1.204993,
+        2.807502,
+        9.922771
+      ],
+      "deaths_2026": 0.685,
+      "population_2026": 94.628,
+      "crude_death_rate_per_1000": 7.239,
+      "e0_wpp": 78.112,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AUS": {
+      "death_weight8": [
+        0.034151,
+        0.042223,
+        0.065833,
+        0.127688,
+        0.276646,
+        0.61155,
+        1.434094,
+        8.235128
+      ],
+      "deaths_2026": 187.031,
+      "population_2026": 27227.097,
+      "crude_death_rate_per_1000": 6.869,
+      "e0_wpp": 84.341,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AUT": {
+      "death_weight8": [
+        0.022179,
+        0.025513,
+        0.038526,
+        0.075376,
+        0.199638,
+        0.571465,
+        1.386895,
+        6.837597
+      ],
+      "deaths_2026": 93.677,
+      "population_2026": 9107.267,
+      "crude_death_rate_per_1000": 10.286,
+      "e0_wpp": 82.454,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "AZE": {
+      "death_weight8": [
+        0.155055,
+        0.079651,
+        0.112374,
+        0.225502,
+        0.609484,
+        1.613017,
+        3.93979,
+        14.559107
+      ],
+      "deaths_2026": 71.735,
+      "population_2026": 10454.857,
+      "crude_death_rate_per_1000": 6.862,
+      "e0_wpp": 74.888,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BDI": {
+      "death_weight8": [
+        0.77512,
+        0.454622,
+        0.620295,
+        0.824093,
+        1.283466,
+        2.517964,
+        6.161023,
+        17.16346
+      ],
+      "deaths_2026": 96.877,
+      "population_2026": 14729.159,
+      "crude_death_rate_per_1000": 6.577,
+      "e0_wpp": 64.138,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BEL": {
+      "death_weight8": [
+        0.022896,
+        0.025275,
+        0.045149,
+        0.089366,
+        0.226167,
+        0.611534,
+        1.384992,
+        6.979406
+      ],
+      "deaths_2026": 115.903,
+      "population_2026": 11774.643,
+      "crude_death_rate_per_1000": 9.844,
+      "e0_wpp": 82.59,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BEN": {
+      "death_weight8": [
+        0.9151,
+        0.387538,
+        0.519145,
+        0.682279,
+        1.060082,
+        2.044204,
+        4.834644,
+        13.925182
+      ],
+      "deaths_2026": 129.777,
+      "population_2026": 15170.419,
+      "crude_death_rate_per_1000": 8.555,
+      "e0_wpp": 61.321,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BFA": {
+      "death_weight8": [
+        0.928543,
+        0.35918,
+        0.48028,
+        0.649377,
+        1.078005,
+        2.307738,
+        5.862964,
+        18.276848
+      ],
+      "deaths_2026": 191.225,
+      "population_2026": 24601.7,
+      "crude_death_rate_per_1000": 7.773,
+      "e0_wpp": 61.647,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BGD": {
+      "death_weight8": [
+        0.328346,
+        0.166849,
+        0.180024,
+        0.324213,
+        0.858562,
+        2.07867,
+        4.67577,
+        15.160009
+      ],
+      "deaths_2026": 913.455,
+      "population_2026": 177818.041,
+      "crude_death_rate_per_1000": 5.137,
+      "e0_wpp": 75.468,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BGR": {
+      "death_weight8": [
+        0.029204,
+        0.030176,
+        0.050842,
+        0.117678,
+        0.333906,
+        0.799058,
+        1.680809,
+        5.891062
+      ],
+      "deaths_2026": 102.226,
+      "population_2026": 6667.659,
+      "crude_death_rate_per_1000": 15.333,
+      "e0_wpp": 76.126,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BHR": {
+      "death_weight8": [
+        0.22225,
+        0.172415,
+        0.178953,
+        0.329368,
+        0.805392,
+        2.45558,
+        7.115753,
+        28.448327
+      ],
+      "deaths_2026": 3.741,
+      "population_2026": 1675.574,
+      "crude_death_rate_per_1000": 2.233,
+      "e0_wpp": 81.743,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BHS": {
+      "death_weight8": [
+        0.100329,
+        0.140512,
+        0.240542,
+        0.387966,
+        0.671397,
+        1.151199,
+        2.792528,
+        8.199905
+      ],
+      "deaths_2026": 3.642,
+      "population_2026": 404.629,
+      "crude_death_rate_per_1000": 8.993,
+      "e0_wpp": 75.011,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BIH": {
+      "death_weight8": [
+        0.026358,
+        0.02659,
+        0.034673,
+        0.085026,
+        0.235632,
+        0.728911,
+        1.684553,
+        6.328813
+      ],
+      "deaths_2026": 42.697,
+      "population_2026": 3114.241,
+      "crude_death_rate_per_1000": 13.71,
+      "e0_wpp": 78.421,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BLR": {
+      "death_weight8": [
+        0.016249,
+        0.03094,
+        0.084807,
+        0.209487,
+        0.462039,
+        1.057304,
+        2.102635,
+        7.103281
+      ],
+      "deaths_2026": 119.041,
+      "population_2026": 8937.017,
+      "crude_death_rate_per_1000": 13.32,
+      "e0_wpp": 74.967,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BLZ": {
+      "death_weight8": [
+        0.152287,
+        0.132631,
+        0.241134,
+        0.486423,
+        1.142494,
+        2.652787,
+        5.817118,
+        17.548487
+      ],
+      "deaths_2026": 2.171,
+      "population_2026": 428.645,
+      "crude_death_rate_per_1000": 5.074,
+      "e0_wpp": 74.082,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BOL": {
+      "death_weight8": [
+        0.474784,
+        0.195188,
+        0.310825,
+        0.50578,
+        0.955249,
+        2.073996,
+        4.898942,
+        14.076349
+      ],
+      "deaths_2026": 91.522,
+      "population_2026": 12749.293,
+      "crude_death_rate_per_1000": 7.179,
+      "e0_wpp": 69.065,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BRA": {
+      "death_weight8": [
+        0.129459,
+        0.177809,
+        0.202771,
+        0.305631,
+        0.588805,
+        1.276436,
+        2.824128,
+        10.121172
+      ],
+      "deaths_2026": 1566.18,
+      "population_2026": 213562.669,
+      "crude_death_rate_per_1000": 7.334,
+      "e0_wpp": 76.374,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BRB": {
+      "death_weight8": [
+        0.086515,
+        0.058712,
+        0.094536,
+        0.195932,
+        0.411078,
+        0.850885,
+        1.906237,
+        8.606701
+      ],
+      "deaths_2026": 2.936,
+      "population_2026": 282.724,
+      "crude_death_rate_per_1000": 10.388,
+      "e0_wpp": 76.645,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BRN": {
+      "death_weight8": [
+        0.123808,
+        0.126731,
+        0.167886,
+        0.315045,
+        0.77213,
+        1.874004,
+        4.595711,
+        15.416368
+      ],
+      "deaths_2026": 2.614,
+      "population_2026": 469.776,
+      "crude_death_rate_per_1000": 5.564,
+      "e0_wpp": 75.833,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BTN": {
+      "death_weight8": [
+        0.237713,
+        0.111017,
+        0.155925,
+        0.271561,
+        0.699112,
+        1.866744,
+        5.077387,
+        17.999175
+      ],
+      "deaths_2026": 4.82,
+      "population_2026": 802.215,
+      "crude_death_rate_per_1000": 6.017,
+      "e0_wpp": 73.8,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "BWA": {
+      "death_weight8": [
+        0.523388,
+        0.21433,
+        0.340866,
+        0.596685,
+        1.239975,
+        2.696631,
+        6.332185,
+        16.931017
+      ],
+      "deaths_2026": 14.979,
+      "population_2026": 2603.39,
+      "crude_death_rate_per_1000": 5.754,
+      "e0_wpp": 69.574,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CAF": {
+      "death_weight8": [
+        1.006171,
+        0.341188,
+        0.599256,
+        0.943382,
+        1.538459,
+        2.755776,
+        5.372433,
+        11.196738
+      ],
+      "deaths_2026": 52.066,
+      "population_2026": 5698.982,
+      "crude_death_rate_per_1000": 9.136,
+      "e0_wpp": 58.154,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CAN": {
+      "death_weight8": [
+        0.039328,
+        0.049095,
+        0.082611,
+        0.11885,
+        0.256242,
+        0.656455,
+        1.536188,
+        7.214854
+      ],
+      "deaths_2026": 331.402,
+      "population_2026": 40467.73,
+      "crude_death_rate_per_1000": 8.189,
+      "e0_wpp": 83.053,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CHE": {
+      "death_weight8": [
+        0.029222,
+        0.024673,
+        0.034572,
+        0.065558,
+        0.179588,
+        0.492019,
+        1.238129,
+        7.295299
+      ],
+      "deaths_2026": 76.99,
+      "population_2026": 9007.798,
+      "crude_death_rate_per_1000": 8.547,
+      "e0_wpp": 84.366,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CHL": {
+      "death_weight8": [
+        0.060478,
+        0.065592,
+        0.100507,
+        0.169878,
+        0.393905,
+        0.918773,
+        2.271789,
+        9.182654
+      ],
+      "deaths_2026": 134.95,
+      "population_2026": 19945.848,
+      "crude_death_rate_per_1000": 6.766,
+      "e0_wpp": 81.715,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CHN": {
+      "death_weight8": [
+        0.060719,
+        0.05396,
+        0.086897,
+        0.140896,
+        0.375962,
+        0.885954,
+        2.47712,
+        9.178916
+      ],
+      "deaths_2026": 11482.042,
+      "population_2026": 1412914.089,
+      "crude_death_rate_per_1000": 8.126,
+      "e0_wpp": 79.022,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CIV": {
+      "death_weight8": [
+        0.751911,
+        0.28182,
+        0.49647,
+        0.851552,
+        1.536485,
+        3.008245,
+        6.175695,
+        15.042863
+      ],
+      "deaths_2026": 251.623,
+      "population_2026": 33494.346,
+      "crude_death_rate_per_1000": 7.513,
+      "e0_wpp": 62.44,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CMR": {
+      "death_weight8": [
+        0.833986,
+        0.273529,
+        0.427534,
+        0.693009,
+        1.260933,
+        2.571363,
+        6.306483,
+        18.301669
+      ],
+      "deaths_2026": 208.552,
+      "population_2026": 30640.817,
+      "crude_death_rate_per_1000": 6.806,
+      "e0_wpp": 64.51,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "COD": {
+      "death_weight8": [
+        0.929445,
+        0.374391,
+        0.503638,
+        0.661352,
+        1.054404,
+        2.042492,
+        4.870476,
+        14.000598
+      ],
+      "deaths_2026": 958.931,
+      "population_2026": 116452.162,
+      "crude_death_rate_per_1000": 8.235,
+      "e0_wpp": 62.388,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "COG": {
+      "death_weight8": [
+        0.528757,
+        0.244132,
+        0.449481,
+        0.810387,
+        1.522494,
+        3.026361,
+        6.867195,
+        19.344072
+      ],
+      "deaths_2026": 40.989,
+      "population_2026": 6637.786,
+      "crude_death_rate_per_1000": 6.175,
+      "e0_wpp": 66.415,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "COL": {
+      "death_weight8": [
+        0.155432,
+        0.195967,
+        0.241525,
+        0.29476,
+        0.500159,
+        1.162832,
+        2.924934,
+        12.760995
+      ],
+      "deaths_2026": 304.669,
+      "population_2026": 53936.226,
+      "crude_death_rate_per_1000": 5.649,
+      "e0_wpp": 78.272,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CRI": {
+      "death_weight8": [
+        0.086451,
+        0.12291,
+        0.176227,
+        0.24627,
+        0.447263,
+        1.017779,
+        2.156667,
+        10.561887
+      ],
+      "deaths_2026": 29.902,
+      "population_2026": 5174.79,
+      "crude_death_rate_per_1000": 5.778,
+      "e0_wpp": 81.383,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CUB": {
+      "death_weight8": [
+        0.040131,
+        0.039584,
+        0.065523,
+        0.13147,
+        0.353907,
+        0.899227,
+        2.080065,
+        7.162485
+      ],
+      "deaths_2026": 115.769,
+      "population_2026": 10892.662,
+      "crude_death_rate_per_1000": 10.628,
+      "e0_wpp": 78.624,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CYP": {
+      "death_weight8": [
+        0.030555,
+        0.02254,
+        0.035133,
+        0.087661,
+        0.231088,
+        0.717656,
+        2.163612,
+        10.145035
+      ],
+      "deaths_2026": 9.79,
+      "population_2026": 1382.332,
+      "crude_death_rate_per_1000": 7.08,
+      "e0_wpp": 82.153,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "CZE": {
+      "death_weight8": [
+        0.016736,
+        0.027923,
+        0.045209,
+        0.088798,
+        0.245896,
+        0.668436,
+        1.724285,
+        6.414166
+      ],
+      "deaths_2026": 117.685,
+      "population_2026": 10527.783,
+      "crude_death_rate_per_1000": 11.178,
+      "e0_wpp": 80.251,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DEU": {
+      "death_weight8": [
+        0.019029,
+        0.018153,
+        0.030795,
+        0.067301,
+        0.189063,
+        0.544907,
+        1.200286,
+        6.142982
+      ],
+      "deaths_2026": 1042.382,
+      "population_2026": 83644.259,
+      "crude_death_rate_per_1000": 12.462,
+      "e0_wpp": 81.863,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DJI": {
+      "death_weight8": [
+        0.599349,
+        0.3166,
+        0.4195,
+        0.565356,
+        0.954754,
+        1.894818,
+        4.701135,
+        14.150613
+      ],
+      "deaths_2026": 9.029,
+      "population_2026": 1199.46,
+      "crude_death_rate_per_1000": 7.527,
+      "e0_wpp": 66.614,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DMA": {
+      "death_weight8": [
+        0.148845,
+        0.084798,
+        0.080786,
+        0.169025,
+        0.411177,
+        1.067455,
+        2.863151,
+        10.07554
+      ],
+      "deaths_2026": 0.812,
+      "population_2026": 65.513,
+      "crude_death_rate_per_1000": 12.44,
+      "e0_wpp": 71.618,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DNK": {
+      "death_weight8": [
+        0.023514,
+        0.01804,
+        0.032201,
+        0.06727,
+        0.213105,
+        0.630184,
+        1.468999,
+        6.629784
+      ],
+      "deaths_2026": 59.116,
+      "population_2026": 6023.521,
+      "crude_death_rate_per_1000": 9.814,
+      "e0_wpp": 82.385,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DOM": {
+      "death_weight8": [
+        0.327633,
+        0.174624,
+        0.263781,
+        0.411063,
+        0.805947,
+        1.626441,
+        3.895227,
+        11.908152
+      ],
+      "deaths_2026": 74.576,
+      "population_2026": 11609.497,
+      "crude_death_rate_per_1000": 6.424,
+      "e0_wpp": 74.12,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "DZA": {
+      "death_weight8": [
+        0.285837,
+        0.111053,
+        0.15666,
+        0.265853,
+        0.554259,
+        1.514441,
+        4.787649,
+        18.487776
+      ],
+      "deaths_2026": 224.898,
+      "population_2026": 48028.335,
+      "crude_death_rate_per_1000": 4.683,
+      "e0_wpp": 76.89,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ECU": {
+      "death_weight8": [
+        0.175308,
+        0.183164,
+        0.25319,
+        0.35117,
+        0.628441,
+        1.38987,
+        3.144913,
+        13.986034
+      ],
+      "deaths_2026": 98.155,
+      "population_2026": 18444.507,
+      "crude_death_rate_per_1000": 5.322,
+      "e0_wpp": 77.938,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "EGY": {
+      "death_weight8": [
+        0.211934,
+        0.107747,
+        0.147348,
+        0.272014,
+        0.876624,
+        2.771264,
+        7.038565,
+        20.557935
+      ],
+      "deaths_2026": 672.441,
+      "population_2026": 120101.174,
+      "crude_death_rate_per_1000": 5.599,
+      "e0_wpp": 72.163,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ERI": {
+      "death_weight8": [
+        0.543668,
+        0.330662,
+        0.446348,
+        0.602131,
+        1.064174,
+        2.183144,
+        5.506024,
+        17.614805
+      ],
+      "deaths_2026": 21.702,
+      "population_2026": 3682.669,
+      "crude_death_rate_per_1000": 5.893,
+      "e0_wpp": 69.398,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ESP": {
+      "death_weight8": [
+        0.019993,
+        0.017628,
+        0.029457,
+        0.06377,
+        0.205183,
+        0.524236,
+        1.13214,
+        6.824926
+      ],
+      "deaths_2026": 460.476,
+      "population_2026": 47850.79,
+      "crude_death_rate_per_1000": 9.623,
+      "e0_wpp": 84.083,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "EST": {
+      "death_weight8": [
+        0.016687,
+        0.031729,
+        0.068449,
+        0.12495,
+        0.298762,
+        0.721507,
+        1.552089,
+        6.165251
+      ],
+      "deaths_2026": 16.504,
+      "population_2026": 1331.064,
+      "crude_death_rate_per_1000": 12.398,
+      "e0_wpp": 79.637,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ETH": {
+      "death_weight8": [
+        0.713378,
+        0.367581,
+        0.493252,
+        0.658606,
+        1.14895,
+        2.33197,
+        5.791317,
+        17.999946
+      ],
+      "deaths_2026": 795.185,
+      "population_2026": 138902.186,
+      "crude_death_rate_per_1000": 5.725,
+      "e0_wpp": 68.149,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "FIN": {
+      "death_weight8": [
+        0.014676,
+        0.034697,
+        0.051808,
+        0.085732,
+        0.205804,
+        0.536629,
+        1.267846,
+        5.89694
+      ],
+      "deaths_2026": 61.225,
+      "population_2026": 5621.739,
+      "crude_death_rate_per_1000": 10.89,
+      "e0_wpp": 82.401,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "FJI": {
+      "death_weight8": [
+        0.15904,
+        0.079665,
+        0.137594,
+        0.342911,
+        1.014914,
+        2.598882,
+        5.635386,
+        13.715412
+      ],
+      "deaths_2026": 8.969,
+      "population_2026": 937.281,
+      "crude_death_rate_per_1000": 9.563,
+      "e0_wpp": 67.771,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "FRA": {
+      "death_weight8": [
+        0.027656,
+        0.02847,
+        0.049087,
+        0.100545,
+        0.266448,
+        0.63414,
+        1.212329,
+        6.255072
+      ],
+      "deaths_2026": 631.108,
+      "population_2026": 66746.403,
+      "crude_death_rate_per_1000": 9.455,
+      "e0_wpp": 83.703,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GAB": {
+      "death_weight8": [
+        0.479902,
+        0.208015,
+        0.353576,
+        0.634074,
+        1.254509,
+        2.65373,
+        5.971217,
+        16.969206
+      ],
+      "deaths_2026": 16.278,
+      "population_2026": 2647.401,
+      "crude_death_rate_per_1000": 6.148,
+      "e0_wpp": 68.877,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GBR": {
+      "death_weight8": [
+        0.029307,
+        0.02904,
+        0.056207,
+        0.11907,
+        0.262569,
+        0.602271,
+        1.473196,
+        7.226668
+      ],
+      "deaths_2026": 677.694,
+      "population_2026": 69931.528,
+      "crude_death_rate_per_1000": 9.691,
+      "e0_wpp": 81.75,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GEO": {
+      "death_weight8": [
+        0.044311,
+        0.050117,
+        0.089197,
+        0.198562,
+        0.476905,
+        1.082493,
+        2.285405,
+        8.406114
+      ],
+      "deaths_2026": 44.975,
+      "population_2026": 3804.641,
+      "crude_death_rate_per_1000": 11.82,
+      "e0_wpp": 74.978,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GHA": {
+      "death_weight8": [
+        0.593962,
+        0.378362,
+        0.508048,
+        0.680857,
+        1.115172,
+        2.21783,
+        5.32704,
+        16.335457
+      ],
+      "deaths_2026": 248.775,
+      "population_2026": 35697.56,
+      "crude_death_rate_per_1000": 6.969,
+      "e0_wpp": 66.077,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GIN": {
+      "death_weight8": [
+        1.001833,
+        0.346309,
+        0.463962,
+        0.607183,
+        0.962196,
+        1.886088,
+        4.531538,
+        13.355201
+      ],
+      "deaths_2026": 136.481,
+      "population_2026": 15441.991,
+      "crude_death_rate_per_1000": 8.839,
+      "e0_wpp": 61.227,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GMB": {
+      "death_weight8": [
+        0.690842,
+        0.399726,
+        0.540995,
+        0.719359,
+        1.20762,
+        2.421344,
+        5.779789,
+        17.864243
+      ],
+      "deaths_2026": 17.811,
+      "population_2026": 2884.078,
+      "crude_death_rate_per_1000": 6.176,
+      "e0_wpp": 66.451,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GNB": {
+      "death_weight8": [
+        0.83728,
+        0.274227,
+        0.422975,
+        0.685739,
+        1.238725,
+        2.489997,
+        5.846261,
+        16.021451
+      ],
+      "deaths_2026": 15.958,
+      "population_2026": 2297.806,
+      "crude_death_rate_per_1000": 6.944,
+      "e0_wpp": 64.586,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GNQ": {
+      "death_weight8": [
+        0.768373,
+        0.229835,
+        0.361211,
+        0.598159,
+        1.1352,
+        2.392824,
+        5.539933,
+        15.393691
+      ],
+      "deaths_2026": 15.386,
+      "population_2026": 1984.47,
+      "crude_death_rate_per_1000": 7.753,
+      "e0_wpp": 64.299,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GRC": {
+      "death_weight8": [
+        0.015541,
+        0.011811,
+        0.025177,
+        0.060582,
+        0.178241,
+        0.456947,
+        1.165336,
+        5.943465
+      ],
+      "deaths_2026": 124.938,
+      "population_2026": 9897.113,
+      "crude_death_rate_per_1000": 12.624,
+      "e0_wpp": 82.395,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GRD": {
+      "death_weight8": [
+        0.106797,
+        0.06601,
+        0.133465,
+        0.256525,
+        0.569436,
+        1.385649,
+        2.866147,
+        9.2615
+      ],
+      "deaths_2026": 1.059,
+      "population_2026": 117.363,
+      "crude_death_rate_per_1000": 9.016,
+      "e0_wpp": 75.667,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GTM": {
+      "death_weight8": [
+        0.316803,
+        0.274615,
+        0.38041,
+        0.635643,
+        1.155836,
+        2.340424,
+        4.910058,
+        18.169699
+      ],
+      "deaths_2026": 93.481,
+      "population_2026": 18967.978,
+      "crude_death_rate_per_1000": 4.929,
+      "e0_wpp": 73.043,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "GUY": {
+      "death_weight8": [
+        0.209513,
+        0.124121,
+        0.269075,
+        0.481274,
+        1.058601,
+        2.402908,
+        4.732079,
+        11.866745
+      ],
+      "deaths_2026": 6.423,
+      "population_2026": 840.891,
+      "crude_death_rate_per_1000": 7.631,
+      "e0_wpp": 70.571,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HND": {
+      "death_weight8": [
+        0.260856,
+        0.198199,
+        0.266234,
+        0.48452,
+        1.134029,
+        2.731309,
+        6.791162,
+        20.377325
+      ],
+      "deaths_2026": 51.442,
+      "population_2026": 11184.759,
+      "crude_death_rate_per_1000": 4.599,
+      "e0_wpp": 73.385,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HRV": {
+      "death_weight8": [
+        0.021053,
+        0.02133,
+        0.032417,
+        0.075702,
+        0.218717,
+        0.608994,
+        1.408376,
+        6.45605
+      ],
+      "deaths_2026": 53.433,
+      "population_2026": 3822.346,
+      "crude_death_rate_per_1000": 13.979,
+      "e0_wpp": 79.093,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HTI": {
+      "death_weight8": [
+        0.584483,
+        0.242093,
+        0.337605,
+        0.523948,
+        1.031953,
+        2.290889,
+        5.474983,
+        15.613314
+      ],
+      "deaths_2026": 94.319,
+      "population_2026": 12037.506,
+      "crude_death_rate_per_1000": 7.835,
+      "e0_wpp": 65.452,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "HUN": {
+      "death_weight8": [
+        0.019776,
+        0.021626,
+        0.040303,
+        0.094186,
+        0.339269,
+        0.915459,
+        1.822687,
+        6.221989
+      ],
+      "deaths_2026": 128.369,
+      "population_2026": 9585.818,
+      "crude_death_rate_per_1000": 13.391,
+      "e0_wpp": 77.499,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IDN": {
+      "death_weight8": [
+        0.192193,
+        0.140291,
+        0.188206,
+        0.340634,
+        0.78345,
+        1.86037,
+        4.467931,
+        13.827055
+      ],
+      "deaths_2026": 2247.436,
+      "population_2026": 287886.78,
+      "crude_death_rate_per_1000": 7.807,
+      "e0_wpp": 71.581,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IND": {
+      "death_weight8": [
+        0.29857,
+        0.117324,
+        0.192633,
+        0.365223,
+        0.805396,
+        2.009291,
+        4.69053,
+        13.151596
+      ],
+      "deaths_2026": 9888.274,
+      "population_2026": 1476625.579,
+      "crude_death_rate_per_1000": 6.697,
+      "e0_wpp": 72.716,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IRL": {
+      "death_weight8": [
+        0.029469,
+        0.037158,
+        0.064692,
+        0.113506,
+        0.270691,
+        0.682184,
+        1.804019,
+        9.161447
+      ],
+      "deaths_2026": 37.689,
+      "population_2026": 5356.95,
+      "crude_death_rate_per_1000": 7.035,
+      "e0_wpp": 82.924,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IRN": {
+      "death_weight8": [
+        0.161521,
+        0.159633,
+        0.186266,
+        0.264569,
+        0.524522,
+        1.251146,
+        3.333014,
+        16.054861
+      ],
+      "deaths_2026": 460.933,
+      "population_2026": 93168.5,
+      "crude_death_rate_per_1000": 4.947,
+      "e0_wpp": 78.249,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "IRQ": {
+      "death_weight8": [
+        0.421864,
+        0.191946,
+        0.267352,
+        0.459808,
+        1.145228,
+        2.880285,
+        7.927747,
+        24.858031
+      ],
+      "deaths_2026": 203.072,
+      "population_2026": 48007.437,
+      "crude_death_rate_per_1000": 4.23,
+      "e0_wpp": 72.632,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ISL": {
+      "death_weight8": [
+        0.015081,
+        0.043181,
+        0.06972,
+        0.106717,
+        0.225714,
+        0.642867,
+        1.774905,
+        9.960439
+      ],
+      "deaths_2026": 2.681,
+      "population_2026": 402.328,
+      "crude_death_rate_per_1000": 6.669,
+      "e0_wpp": 83.3,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ISR": {
+      "death_weight8": [
+        0.052821,
+        0.05035,
+        0.071204,
+        0.13163,
+        0.356972,
+        0.924992,
+        2.403525,
+        11.387558
+      ],
+      "deaths_2026": 53.827,
+      "population_2026": 9647.687,
+      "crude_death_rate_per_1000": 5.579,
+      "e0_wpp": 82.897,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ITA": {
+      "death_weight8": [
+        0.015912,
+        0.017861,
+        0.026337,
+        0.05437,
+        0.149328,
+        0.380243,
+        0.959281,
+        5.926334
+      ],
+      "deaths_2026": 669.401,
+      "population_2026": 58926.165,
+      "crude_death_rate_per_1000": 11.36,
+      "e0_wpp": 84.176,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "JAM": {
+      "death_weight8": [
+        0.156513,
+        0.105862,
+        0.167989,
+        0.315488,
+        0.736456,
+        1.728378,
+        4.011418,
+        12.782205
+      ],
+      "deaths_2026": 24.089,
+      "population_2026": 2833.4,
+      "crude_death_rate_per_1000": 8.501,
+      "e0_wpp": 71.856,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "JOR": {
+      "death_weight8": [
+        0.289015,
+        0.109873,
+        0.152708,
+        0.278847,
+        0.789273,
+        2.213673,
+        6.310686,
+        24.031771
+      ],
+      "deaths_2026": 37.661,
+      "population_2026": 11589.533,
+      "crude_death_rate_per_1000": 3.25,
+      "e0_wpp": 78.299,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "JPN": {
+      "death_weight8": [
+        0.01329,
+        0.018745,
+        0.029188,
+        0.055251,
+        0.141865,
+        0.327152,
+        0.830487,
+        4.527312
+      ],
+      "deaths_2026": 1563.215,
+      "population_2026": 122427.733,
+      "crude_death_rate_per_1000": 12.768,
+      "e0_wpp": 85.147,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KAZ": {
+      "death_weight8": [
+        0.093585,
+        0.09517,
+        0.214618,
+        0.453102,
+        0.836858,
+        1.778822,
+        3.828674,
+        12.870817
+      ],
+      "deaths_2026": 143.325,
+      "population_2026": 21083.625,
+      "crude_death_rate_per_1000": 6.798,
+      "e0_wpp": 74.807,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KEN": {
+      "death_weight8": [
+        0.479567,
+        0.272391,
+        0.575888,
+        1.048976,
+        1.802489,
+        3.204001,
+        5.953116,
+        15.169658
+      ],
+      "deaths_2026": 417.825,
+      "population_2026": 58636.414,
+      "crude_death_rate_per_1000": 7.126,
+      "e0_wpp": 64.189,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KGZ": {
+      "death_weight8": [
+        0.172641,
+        0.095321,
+        0.191092,
+        0.501133,
+        1.061905,
+        2.389638,
+        5.666362,
+        18.229948
+      ],
+      "deaths_2026": 45.067,
+      "population_2026": 7400.465,
+      "crude_death_rate_per_1000": 6.09,
+      "e0_wpp": 72.107,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KHM": {
+      "death_weight8": [
+        0.318963,
+        0.266537,
+        0.357458,
+        0.488023,
+        0.863844,
+        1.855374,
+        4.637577,
+        14.869636
+      ],
+      "deaths_2026": 118.567,
+      "population_2026": 18051.221,
+      "crude_death_rate_per_1000": 6.568,
+      "e0_wpp": 71.138,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KNA": {
+      "death_weight8": [
+        0.080784,
+        0.119231,
+        0.141491,
+        0.261956,
+        0.603129,
+        1.446587,
+        3.248961,
+        10.881532
+      ],
+      "deaths_2026": 0.471,
+      "population_2026": 46.996,
+      "crude_death_rate_per_1000": 10.065,
+      "e0_wpp": 72.584,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KOR": {
+      "death_weight8": [
+        0.022203,
+        0.014557,
+        0.024917,
+        0.068205,
+        0.188092,
+        0.55553,
+        1.583067,
+        7.63877
+      ],
+      "deaths_2026": 385.355,
+      "population_2026": 51600.387,
+      "crude_death_rate_per_1000": 7.468,
+      "e0_wpp": 84.637,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "KWT": {
+      "death_weight8": [
+        0.280066,
+        0.272015,
+        0.335144,
+        0.301315,
+        0.698442,
+        1.788767,
+        7.351854,
+        43.590124
+      ],
+      "deaths_2026": 9.19,
+      "population_2026": 5102.774,
+      "crude_death_rate_per_1000": 1.801,
+      "e0_wpp": 80.965,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LAO": {
+      "death_weight8": [
+        0.444387,
+        0.185617,
+        0.257341,
+        0.434113,
+        0.990816,
+        2.409512,
+        6.050885,
+        18.935413
+      ],
+      "deaths_2026": 49.169,
+      "population_2026": 7974.02,
+      "crude_death_rate_per_1000": 6.166,
+      "e0_wpp": 69.705,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LBN": {
+      "death_weight8": [
+        0.195121,
+        0.063025,
+        0.085196,
+        0.150836,
+        0.402379,
+        1.124373,
+        3.269148,
+        13.246948
+      ],
+      "deaths_2026": 36.46,
+      "population_2026": 5897.467,
+      "crude_death_rate_per_1000": 6.183,
+      "e0_wpp": 78.218,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LBR": {
+      "death_weight8": [
+        0.753919,
+        0.253654,
+        0.406816,
+        0.694294,
+        1.296707,
+        2.669168,
+        6.117966,
+        16.628529
+      ],
+      "deaths_2026": 46.36,
+      "population_2026": 5853.951,
+      "crude_death_rate_per_1000": 7.92,
+      "e0_wpp": 62.618,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LBY": {
+      "death_weight8": [
+        0.138181,
+        0.186291,
+        0.264582,
+        0.439386,
+        0.958037,
+        2.165071,
+        5.21255,
+        18.021573
+      ],
+      "deaths_2026": 37.074,
+      "population_2026": 7539.854,
+      "crude_death_rate_per_1000": 4.917,
+      "e0_wpp": 75.181,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LCA": {
+      "death_weight8": [
+        0.144944,
+        0.09863,
+        0.132393,
+        0.248341,
+        0.604125,
+        1.473554,
+        3.541152,
+        11.551649
+      ],
+      "deaths_2026": 1.617,
+      "population_2026": 180.486,
+      "crude_death_rate_per_1000": 8.927,
+      "e0_wpp": 73.151,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LKA": {
+      "death_weight8": [
+        0.063476,
+        0.050901,
+        0.093645,
+        0.207279,
+        0.48197,
+        1.202001,
+        3.034507,
+        10.577128
+      ],
+      "deaths_2026": 169.567,
+      "population_2026": 23348.313,
+      "crude_death_rate_per_1000": 7.262,
+      "e0_wpp": 78.032,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LSO": {
+      "death_weight8": [
+        0.516345,
+        0.268856,
+        0.600669,
+        1.056471,
+        1.692692,
+        2.904834,
+        5.055533,
+        11.283113
+      ],
+      "deaths_2026": 24.272,
+      "population_2026": 2389.337,
+      "crude_death_rate_per_1000": 10.158,
+      "e0_wpp": 58.633,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LTU": {
+      "death_weight8": [
+        0.020439,
+        0.036738,
+        0.091652,
+        0.199066,
+        0.403049,
+        0.833441,
+        1.643734,
+        6.165532
+      ],
+      "deaths_2026": 39.709,
+      "population_2026": 2797.336,
+      "crude_death_rate_per_1000": 14.194,
+      "e0_wpp": 76.48,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LUX": {
+      "death_weight8": [
+        0.044062,
+        0.047469,
+        0.059282,
+        0.086326,
+        0.264186,
+        0.723851,
+        1.80359,
+        9.386239
+      ],
+      "deaths_2026": 5.058,
+      "population_2026": 687.45,
+      "crude_death_rate_per_1000": 7.362,
+      "e0_wpp": 82.636,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "LVA": {
+      "death_weight8": [
+        0.016888,
+        0.036315,
+        0.085433,
+        0.179487,
+        0.371379,
+        0.793317,
+        1.589739,
+        5.790883
+      ],
+      "deaths_2026": 27.25,
+      "population_2026": 1835.932,
+      "crude_death_rate_per_1000": 14.84,
+      "e0_wpp": 76.629,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MAR": {
+      "death_weight8": [
+        0.199009,
+        0.092602,
+        0.125034,
+        0.221032,
+        0.580922,
+        1.591294,
+        4.414385,
+        15.081553
+      ],
+      "deaths_2026": 229.022,
+      "population_2026": 38762.445,
+      "crude_death_rate_per_1000": 5.908,
+      "e0_wpp": 75.859,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MDA": {
+      "death_weight8": [
+        0.053541,
+        0.040654,
+        0.098235,
+        0.255409,
+        0.564932,
+        1.2566,
+        2.556673,
+        7.163211
+      ],
+      "deaths_2026": 42.143,
+      "population_2026": 2961.255,
+      "crude_death_rate_per_1000": 14.232,
+      "e0_wpp": 71.596,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MDG": {
+      "death_weight8": [
+        0.853093,
+        0.365965,
+        0.491164,
+        0.655546,
+        1.073523,
+        2.122895,
+        5.190353,
+        14.923956
+      ],
+      "deaths_2026": 246.616,
+      "population_2026": 33522.053,
+      "crude_death_rate_per_1000": 7.357,
+      "e0_wpp": 64.253,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MEX": {
+      "death_weight8": [
+        0.143337,
+        0.175672,
+        0.286214,
+        0.413952,
+        0.769936,
+        1.652055,
+        3.489074,
+        12.251657
+      ],
+      "deaths_2026": 844.431,
+      "population_2026": 132997.658,
+      "crude_death_rate_per_1000": 6.349,
+      "e0_wpp": 75.629,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MKD": {
+      "death_weight8": [
+        0.040312,
+        0.02325,
+        0.037847,
+        0.089796,
+        0.268661,
+        0.805449,
+        2.086856,
+        8.095184
+      ],
+      "deaths_2026": 20.312,
+      "population_2026": 1804.064,
+      "crude_death_rate_per_1000": 11.26,
+      "e0_wpp": 77.814,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MLI": {
+      "death_weight8": [
+        1.05335,
+        0.331983,
+        0.44807,
+        0.60368,
+        1.003826,
+        2.153575,
+        5.621379,
+        17.184577
+      ],
+      "deaths_2026": 213.841,
+      "population_2026": 25932.275,
+      "crude_death_rate_per_1000": 8.246,
+      "e0_wpp": 61.11,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MLT": {
+      "death_weight8": [
+        0.052348,
+        0.030276,
+        0.04884,
+        0.088686,
+        0.218936,
+        0.592518,
+        1.50436,
+        6.968271
+      ],
+      "deaths_2026": 4.339,
+      "population_2026": 549.014,
+      "crude_death_rate_per_1000": 7.9,
+      "e0_wpp": 83.782,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MMR": {
+      "death_weight8": [
+        0.350376,
+        0.175252,
+        0.243199,
+        0.393751,
+        0.804544,
+        1.819077,
+        4.390423,
+        12.758888
+      ],
+      "deaths_2026": 513.962,
+      "population_2026": 55184.82,
+      "crude_death_rate_per_1000": 9.313,
+      "e0_wpp": 67.499,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MNE": {
+      "death_weight8": [
+        0.028048,
+        0.036747,
+        0.05453,
+        0.116361,
+        0.313012,
+        0.877585,
+        2.128069,
+        7.723067
+      ],
+      "deaths_2026": 7.27,
+      "population_2026": 626.234,
+      "crude_death_rate_per_1000": 11.613,
+      "e0_wpp": 77.603,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MNG": {
+      "death_weight8": [
+        0.123047,
+        0.117719,
+        0.235576,
+        0.54962,
+        1.279203,
+        2.577887,
+        5.192353,
+        16.473147
+      ],
+      "deaths_2026": 21.269,
+      "population_2026": 3556.801,
+      "crude_death_rate_per_1000": 5.979,
+      "e0_wpp": 72.487,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MOZ": {
+      "death_weight8": [
+        0.829274,
+        0.265583,
+        0.433869,
+        0.731064,
+        1.361941,
+        2.741862,
+        6.767034,
+        19.381882
+      ],
+      "deaths_2026": 246.99,
+      "population_2026": 36639.853,
+      "crude_death_rate_per_1000": 6.741,
+      "e0_wpp": 64.139,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MRT": {
+      "death_weight8": [
+        0.586784,
+        0.243849,
+        0.317358,
+        0.551717,
+        1.241078,
+        2.986779,
+        7.562049,
+        22.925036
+      ],
+      "deaths_2026": 28.554,
+      "population_2026": 5461.323,
+      "crude_death_rate_per_1000": 5.228,
+      "e0_wpp": 69.155,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MWI": {
+      "death_weight8": [
+        0.629835,
+        0.265623,
+        0.447951,
+        0.801774,
+        1.591992,
+        3.300032,
+        7.468548,
+        21.535269
+      ],
+      "deaths_2026": 118.126,
+      "population_2026": 22785.535,
+      "crude_death_rate_per_1000": 5.184,
+      "e0_wpp": 67.92,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "MYS": {
+      "death_weight8": [
+        0.088227,
+        0.113739,
+        0.156109,
+        0.345945,
+        0.792035,
+        1.847635,
+        4.271217,
+        13.990165
+      ],
+      "deaths_2026": 198.323,
+      "population_2026": 36385.112,
+      "crude_death_rate_per_1000": 5.451,
+      "e0_wpp": 77.158,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NAM": {
+      "death_weight8": [
+        0.467009,
+        0.239739,
+        0.443191,
+        0.791252,
+        1.501297,
+        2.93631,
+        5.958721,
+        15.161389
+      ],
+      "deaths_2026": 19.538,
+      "population_2026": 3153.244,
+      "crude_death_rate_per_1000": 6.197,
+      "e0_wpp": 67.805,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NED": {
+      "death_weight8": [
+        0.027334,
+        0.022202,
+        0.036826,
+        0.07378,
+        0.206941,
+        0.580984,
+        1.433529,
+        7.111032
+      ],
+      "deaths_2026": 171.309,
+      "population_2026": 18448.778,
+      "crude_death_rate_per_1000": 9.286,
+      "e0_wpp": 82.608,
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "NER": {
+      "death_weight8": [
+        1.213763,
+        0.23553,
+        0.325424,
+        0.465734,
+        0.839779,
+        1.862649,
+        4.819216,
+        15.274876
+      ],
+      "deaths_2026": 243.2,
+      "population_2026": 28814.88,
+      "crude_death_rate_per_1000": 8.44,
+      "e0_wpp": 61.882,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NGA": {
+      "death_weight8": [
+        0.979323,
+        0.434677,
+        0.580692,
+        0.749403,
+        1.06425,
+        1.951574,
+        4.421108,
+        11.672835
+      ],
+      "deaths_2026": 2780.787,
+      "population_2026": 242431.83,
+      "crude_death_rate_per_1000": 11.47,
+      "e0_wpp": 54.953,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NIC": {
+      "death_weight8": [
+        0.206715,
+        0.156477,
+        0.298596,
+        0.506968,
+        0.959113,
+        2.260253,
+        4.748066,
+        17.550446
+      ],
+      "deaths_2026": 33.655,
+      "population_2026": 7097.332,
+      "crude_death_rate_per_1000": 4.742,
+      "e0_wpp": 75.429,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NOR": {
+      "death_weight8": [
+        0.019558,
+        0.033054,
+        0.051685,
+        0.08327,
+        0.202407,
+        0.548228,
+        1.506145,
+        7.788159
+      ],
+      "deaths_2026": 44.36,
+      "population_2026": 5652.986,
+      "crude_death_rate_per_1000": 7.847,
+      "e0_wpp": 83.761,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NPL": {
+      "death_weight8": [
+        0.261729,
+        0.14547,
+        0.201673,
+        0.346372,
+        0.816268,
+        2.027375,
+        5.328456,
+        16.153961
+      ],
+      "deaths_2026": 207.362,
+      "population_2026": 29629.411,
+      "crude_death_rate_per_1000": 6.999,
+      "e0_wpp": 71.164,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "NZL": {
+      "death_weight8": [
+        0.044451,
+        0.056051,
+        0.075818,
+        0.120922,
+        0.296051,
+        0.670913,
+        1.617676,
+        8.402547
+      ],
+      "deaths_2026": 39.924,
+      "population_2026": 5287.481,
+      "crude_death_rate_per_1000": 7.551,
+      "e0_wpp": 82.523,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "OMN": {
+      "death_weight8": [
+        0.42712,
+        0.263557,
+        0.232386,
+        0.411598,
+        0.955791,
+        2.807429,
+        8.260861,
+        37.081999
+      ],
+      "deaths_2026": 10.554,
+      "population_2026": 5671.46,
+      "crude_death_rate_per_1000": 1.861,
+      "e0_wpp": 80.652,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PAK": {
+      "death_weight8": [
+        0.712432,
+        0.181553,
+        0.252494,
+        0.42207,
+        0.958055,
+        2.340877,
+        5.850503,
+        18.265139
+      ],
+      "deaths_2026": 1664.084,
+      "population_2026": 259299.794,
+      "crude_death_rate_per_1000": 6.418,
+      "e0_wpp": 68.065,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PAN": {
+      "death_weight8": [
+        0.188999,
+        0.15516,
+        0.227674,
+        0.289542,
+        0.554896,
+        1.230317,
+        2.995126,
+        12.415977
+      ],
+      "deaths_2026": 23.227,
+      "population_2026": 4625.717,
+      "crude_death_rate_per_1000": 5.021,
+      "e0_wpp": 80.148,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PER": {
+      "death_weight8": [
+        0.176727,
+        0.141318,
+        0.219225,
+        0.340497,
+        0.673236,
+        1.482648,
+        3.262922,
+        11.440482
+      ],
+      "deaths_2026": 200.301,
+      "population_2026": 34922.147,
+      "crude_death_rate_per_1000": 5.736,
+      "e0_wpp": 78.297,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PHL": {
+      "death_weight8": [
+        0.277531,
+        0.146146,
+        0.263823,
+        0.491316,
+        1.079542,
+        2.364825,
+        5.617015,
+        15.872667
+      ],
+      "deaths_2026": 775.841,
+      "population_2026": 117724.469,
+      "crude_death_rate_per_1000": 6.59,
+      "e0_wpp": 70.174,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PNG": {
+      "death_weight8": [
+        0.490015,
+        0.268077,
+        0.361494,
+        0.604433,
+        1.272932,
+        2.89174,
+        6.783693,
+        18.322603
+      ],
+      "deaths_2026": 72.66,
+      "population_2026": 10947.85,
+      "crude_death_rate_per_1000": 6.637,
+      "e0_wpp": 66.505,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "POL": {
+      "death_weight8": [
+        0.023086,
+        0.034129,
+        0.06204,
+        0.134289,
+        0.343739,
+        0.874984,
+        1.849582,
+        6.53553
+      ],
+      "deaths_2026": 419.459,
+      "population_2026": 37843.188,
+      "crude_death_rate_per_1000": 11.084,
+      "e0_wpp": 79.152,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PRK": {
+      "death_weight8": [
+        0.144841,
+        0.121321,
+        0.166211,
+        0.230977,
+        0.458491,
+        0.940813,
+        2.493188,
+        10.108422
+      ],
+      "deaths_2026": 267.793,
+      "population_2026": 26633.69,
+      "crude_death_rate_per_1000": 10.054,
+      "e0_wpp": 73.979,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PRT": {
+      "death_weight8": [
+        0.019245,
+        0.018534,
+        0.03262,
+        0.079864,
+        0.229888,
+        0.503268,
+        1.060973,
+        5.829289
+      ],
+      "deaths_2026": 118.977,
+      "population_2026": 10395.361,
+      "crude_death_rate_per_1000": 11.445,
+      "e0_wpp": 82.893,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PRY": {
+      "death_weight8": [
+        0.24603,
+        0.180999,
+        0.223338,
+        0.386367,
+        0.826818,
+        2.076689,
+        4.453057,
+        15.228369
+      ],
+      "deaths_2026": 41.123,
+      "population_2026": 7095.278,
+      "crude_death_rate_per_1000": 5.796,
+      "e0_wpp": 74.238,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "PSX": {
+      "death_weight8": [
+        0.345341,
+        0.154828,
+        0.215583,
+        0.37132,
+        0.998438,
+        2.784402,
+        7.852163,
+        27.67787
+      ],
+      "deaths_2026": 16.411,
+      "population_2026": 5692.792,
+      "crude_death_rate_per_1000": 2.883,
+      "e0_wpp": 77.423,
+      "method": "iso_alias",
+      "confidence": "high"
+    },
+    "QAT": {
+      "death_weight8": [
+        0.510451,
+        0.324905,
+        0.279973,
+        0.46154,
+        1.117482,
+        3.322863,
+        11.974124,
+        57.352178
+      ],
+      "deaths_2026": 3.266,
+      "population_2026": 3173.558,
+      "crude_death_rate_per_1000": 1.03,
+      "e0_wpp": 82.827,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ROU": {
+      "death_weight8": [
+        0.03455,
+        0.03118,
+        0.053369,
+        0.126804,
+        0.373766,
+        0.864902,
+        1.806131,
+        6.72305
+      ],
+      "deaths_2026": 255.926,
+      "population_2026": 18800.604,
+      "crude_death_rate_per_1000": 13.613,
+      "e0_wpp": 76.397,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "RUS": {
+      "death_weight8": [
+        0.029245,
+        0.060205,
+        0.133407,
+        0.320703,
+        0.616152,
+        1.146996,
+        2.065015,
+        6.666519
+      ],
+      "deaths_2026": 1868.411,
+      "population_2026": 143394.458,
+      "crude_death_rate_per_1000": 13.03,
+      "e0_wpp": 73.702,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "RWA": {
+      "death_weight8": [
+        0.494187,
+        0.22524,
+        0.380069,
+        0.691133,
+        1.329689,
+        2.895991,
+        6.58638,
+        18.374562
+      ],
+      "deaths_2026": 86.68,
+      "population_2026": 14889.695,
+      "crude_death_rate_per_1000": 5.821,
+      "e0_wpp": 68.465,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SAH": {
+      "death_weight8": [
+        0.291364,
+        0.124519,
+        0.175136,
+        0.311555,
+        0.75947,
+        1.984044,
+        5.149972,
+        15.528325
+      ],
+      "deaths_2026": 4.031,
+      "population_2026": 610.814,
+      "crude_death_rate_per_1000": 6.598,
+      "e0_wpp": 71.976,
+      "method": "iso_alias",
+      "confidence": "medium",
+      "note": "fonte ESH inclui campos de refugiados de Tindouf; territorio e menor"
+    },
+    "SAU": {
+      "death_weight8": [
+        0.286026,
+        0.328803,
+        0.276501,
+        0.416362,
+        1.018686,
+        2.846962,
+        7.693878,
+        30.311239
+      ],
+      "deaths_2026": 81.744,
+      "population_2026": 35165.789,
+      "crude_death_rate_per_1000": 2.325,
+      "e0_wpp": 79.4,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SDN": {
+      "death_weight8": [
+        0.811096,
+        0.351957,
+        0.469749,
+        0.628196,
+        1.08103,
+        2.22885,
+        5.587755,
+        17.069172
+      ],
+      "deaths_2026": 330.518,
+      "population_2026": 53282.721,
+      "crude_death_rate_per_1000": 6.203,
+      "e0_wpp": 66.89,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SEN": {
+      "death_weight8": [
+        0.550236,
+        0.25287,
+        0.362936,
+        0.558314,
+        1.106803,
+        2.536487,
+        6.754297,
+        23.812281
+      ],
+      "deaths_2026": 104.057,
+      "population_2026": 19366.55,
+      "crude_death_rate_per_1000": 5.373,
+      "e0_wpp": 69.387,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SGP": {
+      "death_weight8": [
+        0.037562,
+        0.03799,
+        0.055276,
+        0.117392,
+        0.338082,
+        0.891418,
+        2.313644,
+        10.518169
+      ],
+      "deaths_2026": 30.817,
+      "population_2026": 5905.748,
+      "crude_death_rate_per_1000": 5.218,
+      "e0_wpp": 84.128,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SLB": {
+      "death_weight8": [
+        0.309723,
+        0.223314,
+        0.308468,
+        0.52821,
+        1.214506,
+        2.925371,
+        7.634667,
+        24.559204
+      ],
+      "deaths_2026": 4.3,
+      "population_2026": 858.29,
+      "crude_death_rate_per_1000": 5.006,
+      "e0_wpp": 70.978,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SLE": {
+      "death_weight8": [
+        1.011491,
+        0.252605,
+        0.314089,
+        0.49869,
+        0.990086,
+        2.258578,
+        5.697916,
+        16.295201
+      ],
+      "deaths_2026": 72.455,
+      "population_2026": 8996.746,
+      "crude_death_rate_per_1000": 8.054,
+      "e0_wpp": 62.329,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SLV": {
+      "death_weight8": [
+        0.116623,
+        0.217433,
+        0.352853,
+        0.566531,
+        0.866808,
+        1.655384,
+        3.242672,
+        12.213064
+      ],
+      "deaths_2026": 48.104,
+      "population_2026": 6391.253,
+      "crude_death_rate_per_1000": 7.526,
+      "e0_wpp": 72.743,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SOL": {
+      "death_weight8": [
+        1.089902,
+        0.397431,
+        0.532936,
+        0.655719,
+        0.976779,
+        1.836005,
+        4.316613,
+        11.798612
+      ],
+      "deaths_2026": 193.982,
+      "population_2026": 20305.907,
+      "crude_death_rate_per_1000": 9.553,
+      "e0_wpp": 59.263,
+      "method": "proxy_parent",
+      "confidence": "low",
+      "note": "Somalilandia nao e entidade ONU/Banco Mundial; dado da Somalia"
+    },
+    "SOM": {
+      "death_weight8": [
+        1.089902,
+        0.397431,
+        0.532936,
+        0.655719,
+        0.976779,
+        1.836005,
+        4.316613,
+        11.798612
+      ],
+      "deaths_2026": 193.982,
+      "population_2026": 20305.907,
+      "crude_death_rate_per_1000": 9.553,
+      "e0_wpp": 59.263,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SRB": {
+      "death_weight8": [
+        0.023569,
+        0.022375,
+        0.039958,
+        0.095675,
+        0.278043,
+        0.754924,
+        1.877265,
+        5.943715
+      ],
+      "deaths_2026": 95.3,
+      "population_2026": 6641.964,
+      "crude_death_rate_per_1000": 14.348,
+      "e0_wpp": 77.328,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SSD": {
+      "death_weight8": [
+        0.995104,
+        0.411644,
+        0.547075,
+        0.713125,
+        1.059017,
+        1.935331,
+        4.461676,
+        12.171056
+      ],
+      "deaths_2026": 123.091,
+      "population_2026": 12436.039,
+      "crude_death_rate_per_1000": 9.898,
+      "e0_wpp": 57.969,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SUR": {
+      "death_weight8": [
+        0.14263,
+        0.131881,
+        0.244839,
+        0.419573,
+        0.83624,
+        1.887878,
+        3.896008,
+        12.328206
+      ],
+      "deaths_2026": 4.507,
+      "population_2026": 645.256,
+      "crude_death_rate_per_1000": 6.982,
+      "e0_wpp": 74.04,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SVK": {
+      "death_weight8": [
+        0.031424,
+        0.033237,
+        0.05433,
+        0.122221,
+        0.348884,
+        0.897257,
+        1.979422,
+        7.200723
+      ],
+      "deaths_2026": 56.997,
+      "population_2026": 5451.341,
+      "crude_death_rate_per_1000": 10.457,
+      "e0_wpp": 78.814,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SVN": {
+      "death_weight8": [
+        0.012595,
+        0.022816,
+        0.034955,
+        0.069231,
+        0.204275,
+        0.606255,
+        1.372931,
+        6.833746
+      ],
+      "deaths_2026": 22.31,
+      "population_2026": 2114.574,
+      "crude_death_rate_per_1000": 10.549,
+      "e0_wpp": 82.095,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SWE": {
+      "death_weight8": [
+        0.017889,
+        0.030559,
+        0.050619,
+        0.068266,
+        0.164579,
+        0.476178,
+        1.291786,
+        6.922756
+      ],
+      "deaths_2026": 97.656,
+      "population_2026": 10701.048,
+      "crude_death_rate_per_1000": 9.126,
+      "e0_wpp": 83.728,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SWZ": {
+      "death_weight8": [
+        0.50401,
+        0.244294,
+        0.470406,
+        0.8423,
+        1.487846,
+        2.78226,
+        5.346025,
+        12.447529
+      ],
+      "deaths_2026": 9.885,
+      "population_2026": 1269.858,
+      "crude_death_rate_per_1000": 7.786,
+      "e0_wpp": 64.544,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "SYR": {
+      "death_weight8": [
+        0.385902,
+        0.21433,
+        0.281946,
+        0.421588,
+        0.937539,
+        2.313413,
+        6.123853,
+        20.442812
+      ],
+      "deaths_2026": 125.882,
+      "population_2026": 26472.496,
+      "crude_death_rate_per_1000": 4.755,
+      "e0_wpp": 73.427,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TCD": {
+      "death_weight8": [
+        1.061533,
+        0.446208,
+        0.593546,
+        0.763813,
+        1.109784,
+        2.005408,
+        4.540228,
+        12.2183
+      ],
+      "deaths_2026": 235.923,
+      "population_2026": 21560.381,
+      "crude_death_rate_per_1000": 10.942,
+      "e0_wpp": 55.581,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TGO": {
+      "death_weight8": [
+        0.732801,
+        0.360074,
+        0.4835,
+        0.655168,
+        1.10252,
+        2.362996,
+        6.060394,
+        18.111403
+      ],
+      "deaths_2026": 75.183,
+      "population_2026": 9930.92,
+      "crude_death_rate_per_1000": 7.571,
+      "e0_wpp": 63.328,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "THA": {
+      "death_weight8": [
+        0.090083,
+        0.125157,
+        0.174683,
+        0.362108,
+        0.608199,
+        0.98815,
+        1.96649,
+        7.156636
+      ],
+      "deaths_2026": 661.898,
+      "population_2026": 71559.614,
+      "crude_death_rate_per_1000": 9.25,
+      "e0_wpp": 77.061,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TJK": {
+      "death_weight8": [
+        0.390043,
+        0.107047,
+        0.220311,
+        0.469596,
+        1.094886,
+        2.951451,
+        7.283892,
+        24.00063
+      ],
+      "deaths_2026": 50.921,
+      "population_2026": 10978.598,
+      "crude_death_rate_per_1000": 4.638,
+      "e0_wpp": 72.188,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TKM": {
+      "death_weight8": [
+        0.39858,
+        0.121831,
+        0.225634,
+        0.454466,
+        1.018746,
+        2.452862,
+        5.970523,
+        19.201493
+      ],
+      "deaths_2026": 45.985,
+      "population_2026": 7736.635,
+      "crude_death_rate_per_1000": 5.943,
+      "e0_wpp": 70.454,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TLS": {
+      "death_weight8": [
+        0.459214,
+        0.188288,
+        0.256193,
+        0.420684,
+        0.957991,
+        2.207731,
+        5.638504,
+        16.436594
+      ],
+      "deaths_2026": 10.205,
+      "population_2026": 1436.923,
+      "crude_death_rate_per_1000": 7.101,
+      "e0_wpp": 68.334,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TTO": {
+      "death_weight8": [
+        0.113016,
+        0.124984,
+        0.204391,
+        0.283348,
+        0.552055,
+        1.237081,
+        2.846383,
+        9.464493
+      ],
+      "deaths_2026": 13.879,
+      "population_2026": 1513.272,
+      "crude_death_rate_per_1000": 9.172,
+      "e0_wpp": 73.887,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TUN": {
+      "death_weight8": [
+        0.119705,
+        0.085955,
+        0.129463,
+        0.20842,
+        0.434545,
+        1.250339,
+        3.789051,
+        14.155215
+      ],
+      "deaths_2026": 78.29,
+      "population_2026": 12415.139,
+      "crude_death_rate_per_1000": 6.306,
+      "e0_wpp": 77.102,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TUR": {
+      "death_weight8": [
+        0.093542,
+        0.039397,
+        0.078518,
+        0.170191,
+        0.436103,
+        1.30481,
+        3.32189,
+        12.960773
+      ],
+      "deaths_2026": 565.455,
+      "population_2026": 87926.082,
+      "crude_death_rate_per_1000": 6.431,
+      "e0_wpp": 78.377,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TWN": {
+      "death_weight8": [
+        0.030893,
+        0.038846,
+        0.065453,
+        0.168691,
+        0.3665,
+        0.730209,
+        1.632305,
+        7.269714
+      ],
+      "deaths_2026": 208.872,
+      "population_2026": 23011.293,
+      "crude_death_rate_per_1000": 9.077,
+      "e0_wpp": 81.135,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "TZA": {
+      "death_weight8": [
+        0.596151,
+        0.26623,
+        0.482789,
+        0.873085,
+        1.662327,
+        3.285869,
+        6.801901,
+        16.672266
+      ],
+      "deaths_2026": 405.954,
+      "population_2026": 72563.78,
+      "crude_death_rate_per_1000": 5.594,
+      "e0_wpp": 67.634,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "UGA": {
+      "death_weight8": [
+        0.681475,
+        0.306379,
+        0.53902,
+        0.965248,
+        1.902457,
+        3.84518,
+        7.486487,
+        17.31396
+      ],
+      "deaths_2026": 245.643,
+      "population_2026": 52761.468,
+      "crude_death_rate_per_1000": 4.656,
+      "e0_wpp": 68.921,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "UKR": {
+      "death_weight8": [
+        0.02769,
+        0.040015,
+        0.110507,
+        0.257517,
+        0.468069,
+        1.00356,
+        2.113638,
+        6.395295
+      ],
+      "deaths_2026": 527.215,
+      "population_2026": 39535.847,
+      "crude_death_rate_per_1000": 13.335,
+      "e0_wpp": 75.02,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "URY": {
+      "death_weight8": [
+        0.047926,
+        0.081599,
+        0.105697,
+        0.174244,
+        0.355285,
+        0.945533,
+        2.162137,
+        7.690864
+      ],
+      "deaths_2026": 33.732,
+      "population_2026": 3382.537,
+      "crude_death_rate_per_1000": 9.972,
+      "e0_wpp": 78.616,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "USA": {
+      "death_weight8": [
+        0.047235,
+        0.073555,
+        0.139059,
+        0.202417,
+        0.405063,
+        0.917755,
+        1.822677,
+        7.151716
+      ],
+      "deaths_2026": 3136.204,
+      "population_2026": 349035.494,
+      "crude_death_rate_per_1000": 8.985,
+      "e0_wpp": 79.758,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "UZB": {
+      "death_weight8": [
+        0.213187,
+        0.131988,
+        0.212296,
+        0.415993,
+        0.976852,
+        2.404412,
+        5.260517,
+        16.845878
+      ],
+      "deaths_2026": 228.6,
+      "population_2026": 37724.223,
+      "crude_death_rate_per_1000": 6.06,
+      "e0_wpp": 72.782,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "VCT": {
+      "death_weight8": [
+        0.080594,
+        0.107571,
+        0.165847,
+        0.286715,
+        0.563793,
+        1.344582,
+        2.924916,
+        9.730171
+      ],
+      "deaths_2026": 1.153,
+      "population_2026": 99.244,
+      "crude_death_rate_per_1000": 11.617,
+      "e0_wpp": 71.652,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "VEN": {
+      "death_weight8": [
+        0.165743,
+        0.29901,
+        0.349243,
+        0.363385,
+        0.60587,
+        1.390959,
+        3.027614,
+        11.143952
+      ],
+      "deaths_2026": 226.498,
+      "population_2026": 28633.712,
+      "crude_death_rate_per_1000": 7.91,
+      "e0_wpp": 73.008,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "VNM": {
+      "death_weight8": [
+        0.228552,
+        0.187502,
+        0.25214,
+        0.338629,
+        0.6326,
+        1.334775,
+        3.302539,
+        12.223225
+      ],
+      "deaths_2026": 695.502,
+      "population_2026": 102177.433,
+      "crude_death_rate_per_1000": 6.807,
+      "e0_wpp": 75.049,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "XKX": {
+      "death_weight8": [
+        0.099455,
+        0.033658,
+        0.060388,
+        0.131746,
+        0.409676,
+        1.172962,
+        3.414471,
+        13.396199
+      ],
+      "deaths_2026": 10.428,
+      "population_2026": 1666.995,
+      "crude_death_rate_per_1000": 6.257,
+      "e0_wpp": 78.609,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "YEM": {
+      "death_weight8": [
+        0.713063,
+        0.249609,
+        0.348356,
+        0.559296,
+        1.261818,
+        3.071962,
+        7.855431,
+        25.130959
+      ],
+      "deaths_2026": 198.678,
+      "population_2026": 42961.652,
+      "crude_death_rate_per_1000": 4.625,
+      "e0_wpp": 69.73,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ZAF": {
+      "death_weight8": [
+        0.261548,
+        0.188579,
+        0.458266,
+        0.764277,
+        1.247574,
+        2.2157,
+        4.053558,
+        9.161088
+      ],
+      "deaths_2026": 609.623,
+      "population_2026": 65453.084,
+      "crude_death_rate_per_1000": 9.314,
+      "e0_wpp": 66.656,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ZMB": {
+      "death_weight8": [
+        0.856156,
+        0.272671,
+        0.410064,
+        0.702694,
+        1.387857,
+        2.990729,
+        8.170398,
+        25.572984
+      ],
+      "deaths_2026": 114.941,
+      "population_2026": 22521.916,
+      "crude_death_rate_per_1000": 5.104,
+      "e0_wpp": 66.878,
+      "method": "direct",
+      "confidence": "high"
+    },
+    "ZWE": {
+      "death_weight8": [
+        0.501688,
+        0.267936,
+        0.551934,
+        1.035852,
+        1.684535,
+        3.129678,
+        6.481613,
+        15.135521
+      ],
+      "deaths_2026": 125.982,
+      "population_2026": 17273.581,
+      "crude_death_rate_per_1000": 7.294,
+      "e0_wpp": 63.629,
+      "method": "direct",
+      "confidence": "high"
+    }
+  }
+}

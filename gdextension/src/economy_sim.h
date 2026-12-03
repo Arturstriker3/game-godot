@@ -817,6 +817,76 @@ public:
 	void set_age_structure(const Variant& data);
 
 	/**
+	 * R5a: carrega a estrutura etaria de OITO faixas por nacao
+	 * (age_structure_8bands_2026.json). Mesma natureza estatica de
+	 * `age_structures`; e' lida por `SimCore::seed_cohorts` quando
+	 * `rework.people.cohorts` esta' ligada. Aceita so' DICTIONARY com
+	 * {"nations": {tag: {"bands": {...}, "female_share": {...}}}}; nacao sem
+	 * entrada (ou com faixas fora de [0,98, 1,02]) fica no caminho legado.
+	 */
+	void set_age_structure8(const Variant& data);
+
+	/**
+	 * R5c: carrega a mortalidade por faixa da WPP (mortality_by_age_2026.json,
+	 * D6/R5-D10): `death_weight8` (indice relativo por faixa) e `e0_wpp`.
+	 * Natureza estatica (nao entra no save). So' e' lida com
+	 * `rework.people.tfr`; nacao ausente fica na duplicacao declarada.
+	 */
+	void set_mortality_by_age8(const Variant& data);
+
+	/**
+	 * R5c (fix do QA): info da carga estatica do D6 para o loader GDScript e
+	 * os testes. `{"nations": N, "tfr": bool}`. Sem o bind de
+	 * `set_mortality_by_age8` esta chave nunca chega ao GDScript e o split de
+	 * mortes cai na duplicacao em silencio (achado do QA do R5c).
+	 */
+	Dictionary get_mortality_by_age8_info() const;
+
+	/**
+	 * R5e: carrega a escolaridade por faixa (education_attainment.json, D1)
+	 * do Barro-Lee 2010. E' definicao ESTATICA (nao entra no save), lida por
+	 * `SimCore::seed_education` com `people.education` +
+	 * `education_seed = "barro_lee"`. Aceita DICTIONARY com
+	 * {"nations": {tag: {"year": 2010, "<band>": {"yr_sch": x, ...}}}}.
+	 * Nacao sem as 8 faixas fica FORA do mapa: no_data honesto, nunca
+	 * interpolacao ou fallback mudo.
+	 */
+	void set_education_attainment(const Variant& data);
+
+	/**
+	 * R5e: info da carga estatica do D1 para o loader GDScript e os testes.
+	 * `{"nations": N, "seed_year": 2010, "status": "ok|partial|missing"}`.
+	 * Sem o bind o arquivo nunca chega ao nucleo e a semente cairia em
+	 * no_data silencioso (mesma guarda do R5c).
+	 */
+	Dictionary get_education_attainment_info() const;
+
+	/**
+	 * R5f: carrega a trajetoria de urbanizacao (urban_trajectory_wup.json, D2).
+	 * Definicao ESTATICA (nao entra no save), lida so' com
+	 * `people.migration`. Aceita DICTIONARY com
+	 * {"base_year": 2026, "nations": {tag: {"delta_by_year": {...},
+	 * "urban_share_by_year": {...}}}}. Nacao sem 2026 como base fica FORA do
+	 * mapa: o status marca `migration_anchor = "none"` e o mecanismo de
+	 * utilidade legado continua para ela. Nunca extrapolamos a serie.
+	 */
+	void set_urban_trajectory(const Variant& data);
+
+	/**
+	 * R5f: info da carga estatica do D2 para o loader GDScript e os testes.
+	 * `{"nations": N, "base_year": 2026, "last_year": 2050,
+	 *   "status": "ok|partial|missing", "migration": bool}`.
+	 */
+	Dictionary get_urban_trajectory_info() const;
+
+	/**
+	 * R5f: diagnostico por nacao da ultima janela nacional (status/gates):
+	 * `u0`, `urban_share`, `target_delta`, `flow`, `wup_level_2026`,
+	 * `capped`, `capped_months`, `has_data`. So' leitura; nao vai ao save.
+	 */
+	Dictionary get_migration_trajectory_info() const;
+
+	/**
 	 * B7: carrega a taxa de emprego informal por nação (informality.json) e a
 	 * cobertura de saúde de referência (health_access.json). DEFINIÇÃO estática
 	 * no WorldState (como `age_structures`): a fração inicial é semeada no dia 0
@@ -827,6 +897,18 @@ public:
 	 */
 	void set_informality(const Variant& data);
 	void set_health_access(const Variant& data);
+
+	/**
+	 * R5g: carrega o grupo de renda por nação (labor_market_2026.json ->
+	 * `income_group_by_nation`) como definição estática. Sem esse mapa, a
+	 * nação sem dado ILOSTAT de informalidade cairia no default único legado;
+	 * com ele, cai no default do grupo (HIC 0,13 / UMC 0,35 / LMC 0,55 /
+	 * LIC 0,82). Nação COM dado não usa o grupo. Aceita {"nations": ...} por
+	 * compatibilidade com o layout de `set_informality`.
+	 */
+	void set_income_groups(const Variant& data);
+	/** R5g: contagem por grupo e defaults (diagnóstico/guarda anti-silêncio). */
+	Dictionary get_income_groups_info() const;
 
 	/**
 	 * B5 (D-089): NÍVEL INICIAL de infraestrutura do estado (estrada/energia/
@@ -1569,6 +1651,19 @@ private:
 		std::vector<double> age_bands;
 		double age_bands_written[5] = {};
 		bool age_bands_filled = false;
+		// R5a: coortes 8×5 na ficha (40 células). Reconstruídas só quando o
+		// `cohorts_ready` ou a população do pool mudam (a composição muda uma
+		// vez por mês); `cohorts_ready` é um booleano barato, sempre sincronizado.
+		Array cohorts;
+		bool cohorts_published = false;
+		bool cohorts_ready_synced = false;
+		bool cohorts_ready_written = false;
+		double cohorts_population_written = 0.0;
+		// R5b: arrays do Maslow (5 valores) reutilizados entre dias; só saem
+		// com `people.maslow` ON (OFF mantém `[]`, bit a bit o status do R5a).
+		Array maslow_spend;
+		Array maslow_level;
+		bool maslow_built = false;
 		// B2: bloco `pop.income_strata` (5 quintis). Republicado quando o
 		// conteúdo muda (fluxos diários; patrimônio no fechamento do mês).
 		Dictionary income_strata;
@@ -1702,6 +1797,27 @@ private:
 		// B6: Gini de riqueza (poupança + imóvel + terra + participações) da
 		// cidade e da nação.
 		wealth_gini;
+		// R5.0: métricas de pessoas (instrumentação sem flag). `unemployment_rate`
+		// e `life_expectancy` são escalares por cidade/nação; `maslow_spend` e
+		// `maslow_level` nascem vazios (R5b) e `cohorts`/`cohorts_ready` só saem
+		// na ficha sob demanda.
+		StringName unemployment_rate, life_expectancy, maslow_spend,
+			maslow_level, cohorts, cohorts_ready;
+		// R5d: a mesma taxa de desemprego com o desconto de informalidade
+		// (`unemployment_ilo`), o nome explicito da metrica antiga
+		// (`unemployment_formal`) e a fracao de informalidade vigente usada
+		// como desconto. Medicao pura; `unemployment_rate` nao muda de valor.
+		StringName unemployment_ilo, unemployment_formal, informality_rate;
+		// R5d: memória do desemprego, postos sazonais fechados e o prêmio
+		// salarial consecutivo (diagnóstico), só com `people.employment` ON.
+		StringName unemployment_history, seasonal_layoffs, study_premium;
+		// R5d: matrícula do dia (fluxo), só com `people.employment` ON.
+		StringName study_enrollment;
+		// R5c: diagnostico da demografia TFR por nacao (so' com a flag ON).
+		StringName tfr, tfr_k, tfr_k_source, tfr_seed_error;
+		// R5c (fix do QA): guarda do e0 (participacao 65+) e origem da
+		// mortalidade por faixa (`d6` | `duplication_fallback`).
+		StringName life_expectancy_no_data, mortality_source;
 		StatusKeys();
 	};
 
@@ -1724,8 +1840,13 @@ private:
 		Array wage_by_level;
 		Array income_share;
 		Array fleet_health;
+		// R5.0: arrays vazios do eixo Maslow (R5b) publicados uma vez.
+		Array maslow_spend;
+		Array maslow_level;
+		bool maslow_built = false;
 		bool fleet_built = false;
 		bool labor_built = false;
+		bool people_built = false;
 	};
 	struct StatusCache {
 		Dictionary root;
@@ -1907,6 +2028,13 @@ private:
 	const NationLaborSnapshot* find_labor_snapshot(const std::string& tag) const;
 	int labor_snapshot_day_ = -1;
 	std::vector<NationLaborSnapshot> labor_snapshot_;
+	// R5a: o retrato semanal de trabalho das nações é um cache de STATUS (não
+	// entra na simulação), mas o `get_status()` o publica. Sem persistir, um
+	// save→load no mesmo dia faz o primeiro tick capturar um retrato novo e o
+	// status divergir do caminho direto. Vai no documento como bloco aditivo
+	// `nation_labor` (só com `people.cohorts`, para o save OFF ficar o de antes).
+	Dictionary nation_labor_state_to_dict() const;
+	void nation_labor_state_from_dict(const Dictionary& data);
 	// A4: no caminho `tick_day()` (tools/testes/goldens) o primeiro build de um
 	// slot calcula o trabalho do dia corrente, como sempre; no caminho do jogo
 	// (sem status diário) ele é semeado pelo retrato semanal.

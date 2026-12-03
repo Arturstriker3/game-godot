@@ -6,7 +6,8 @@
 // Modelo (docs/economy/B4_migration.md):
 //   - Êxodo rural: migra quando a renda urbana esperada (salário × chance de
 //     emprego − custo de moradia) supera a renda rural por pessoa pela margem
-//     `kMigrationGapThreshold`. O fluxo é `kMigrationMonthlyMax` por mês,
+//     `kMigrationGapThreshold`. O fluxo é `migration_monthly_max(ws)` por mês
+//     (0,0075 com a flag `people.migration`; 0,005 no legado OFF),
 //     saturado pelo diferencial e limitado pela VAGA de moradia no destino
 //     (unidades vazias do mercado de moradia, W3).
 //   - Cidade → cidade (mesma nação): a fonte empurra para as cidades de maior
@@ -20,6 +21,7 @@
 
 #include "sim_core.h"
 
+#include "cohorts.h"
 #include "housing.h"
 #include "sim_constants.h"
 
@@ -33,16 +35,91 @@ namespace {
 
 constexpr double kMigEps = 1e-12;
 
+// R5g-QA: teto mensal dependente da flag `people.migration`. OFF fica no valor
+// legado da B4 (pins R5f byte-iguais); ON usa o teto calibrado do rework.
+double migration_monthly_max(const WorldState& ws) {
+	return ws.people_rework.migration
+		? kMigrationMonthlyMax : kMigrationMonthlyMaxLegacy;
+}
+
 // Piscina de pessoas: coortes (age_band) + quintis (stratum_people) + poupança
 // por quintil (stratum_savings) + o escalar de dinheiro (region.cash ou
 // pop.savings — em ambos, o invariante é escalar = Σ poupança dos quintis).
 // Region e Pop têm a mesma forma; os ponteiros evitam duplicar a mecânica.
+// R5a: `cohorts` é o vetor 8×5 do mesmo pool (vazio com a flag OFF); quando
+// existe, a retirada/entrada é aplicada também nas células, faixa a faixa.
 struct Pool {
 	double* age_band;         // [kAgeBands]
 	double* stratum_people;   // [kIncomeStrata]
 	double* stratum_savings;  // [kIncomeStrata]
 	double* cash;             // region.cash | pop.savings
+	std::vector<CohortCell>* cohorts;  // nullptr/vazio = sem R5a
 };
+
+// Aplica um delta de PESSOAS nas 5 faixas antigas às 8 faixas do pool. A
+// repartição dentro de cada faixa antiga segue as células correntes; o resíduo
+// vai para a célula maior. As margens de estrato são ressincronizadas depois.
+void cohort_age_delta(std::vector<CohortCell>& cells,
+		const double age_delta[kAgeBands]) {
+	if (cells.size() != static_cast<std::size_t>(kCohortCells)) {
+		return;
+	}
+	for (int old = 0; old < kAgeBands; ++old) {
+		const double delta = age_delta[old];
+		if (std::abs(delta) <= kMigEps) {
+			continue;
+		}
+		double parts_total = 0.0;
+		for (int b = 0; b < kCohortBands; ++b) {
+			if (kCohortOldBand[b] == old) {
+				parts_total += cohorts::band_total(cells, b);
+			}
+		}
+		if (parts_total <= kMigEps) {
+			continue;
+		}
+		for (int b = 0; b < kCohortBands; ++b) {
+			if (kCohortOldBand[b] != old) {
+				continue;
+			}
+			const double band_before = cohorts::band_total(cells, b);
+			double change = delta * band_before / parts_total;
+			if (std::abs(change) <= kMigEps) {
+				continue;
+			}
+			double assigned = 0.0;
+			int largest = 0;
+			double largest_value = -1.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				CohortCell& cell = cells[static_cast<std::size_t>(
+					cohorts::index(b, s))];
+				const double share = band_before > kMigEps
+					? std::max(0.0, cell.people) / band_before
+					: 1.0 / double(kIncomeStrata);
+				const double moved = change * share;
+				cell.people = std::max(0.0, cell.people + moved);
+				assigned += moved;
+				if (cell.people > largest_value) {
+					largest_value = cell.people;
+					largest = s;
+				}
+			}
+			CohortCell& top = cells[static_cast<std::size_t>(
+				cohorts::index(b, largest))];
+			top.people = std::max(0.0, top.people + (change - assigned));
+			const double band_after = cohorts::band_total(cells, b);
+			const double ratio = band_before > kMigEps
+				? std::clamp(cohorts::band_female(cells, b)
+					/ std::max(band_after, kMigEps), 0.0, 1.0)
+				: 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				CohortCell& cell = cells[static_cast<std::size_t>(
+					cohorts::index(b, s))];
+				cell.female = cell.people * ratio;
+			}
+		}
+	}
+}
 
 double pool_population(const Pool& p) {
 	double total = 0.0;
@@ -118,6 +195,13 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 		total_savings += savings_out[s];
 	}
 	// Debita.
+	if (p.cohorts != nullptr && !p.cohorts->empty()) {
+		double age_removed[kAgeBands];
+		for (int b = 0; b < kAgeBands; ++b) {
+			age_removed[b] = -age_out[b];
+		}
+		cohort_age_delta(*p.cohorts, age_removed);
+	}
 	for (int b = 0; b < kAgeBands; ++b) {
 		p.age_band[b] = std::max(0.0, p.age_band[b] - age_out[b]);
 	}
@@ -126,6 +210,11 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 		p.stratum_savings[s] = std::max(0.0,
 			p.stratum_savings[s] - savings_out[s]);
 	}
+	if (p.cohorts != nullptr && p.cohorts->size()
+			== static_cast<std::size_t>(kCohortCells)) {
+		cohorts::sync_people(*p.cohorts, p.stratum_people);
+		cohorts::sync_savings(*p.cohorts, p.stratum_savings);
+	}
 	*p.cash = std::max(0.0, *p.cash - total_savings);
 	return migrants;
 }
@@ -133,6 +222,13 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 // Credita migrantes na piscina destino (mesma composição/poupança que saíram).
 void pool_add(Pool& p, const double* age_in, const double* strata_in,
 		const double* savings_in) {
+	if (p.cohorts != nullptr && !p.cohorts->empty()) {
+		double delta[kAgeBands];
+		for (int b = 0; b < kAgeBands; ++b) {
+			delta[b] = std::max(0.0, age_in[b]);
+		}
+		cohort_age_delta(*p.cohorts, delta);
+	}
 	for (int b = 0; b < kAgeBands; ++b) {
 		p.age_band[b] += std::max(0.0, age_in[b]);
 	}
@@ -142,7 +238,19 @@ void pool_add(Pool& p, const double* age_in, const double* strata_in,
 		p.stratum_savings[s] += std::max(0.0, savings_in[s]);
 		total_savings += std::max(0.0, savings_in[s]);
 	}
+	if (p.cohorts != nullptr && p.cohorts->size()
+			== static_cast<std::size_t>(kCohortCells)) {
+		cohorts::sync_people(*p.cohorts, p.stratum_people);
+		cohorts::sync_savings(*p.cohorts, p.stratum_savings);
+	}
 	*p.cash += total_savings;
+}
+
+// R5f: `dependents` e' derivado de `population - labor_force` (labor.cpp).
+// O movimento de pessoas muda a populacao no meio do dia; sem esta passada o
+// valor exibido/salvo fica defasado do que o load reconstroi.
+void refresh_dependents(Pop& pop) {
+	pop.dependents = std::max(0.0, pop.population - pop.labor_force);
 }
 
 // Vaga de moradia no destino (pessoas): unidades vazias × pessoas por
@@ -223,7 +331,7 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	}
 	const double drive = std::clamp(
 		(gap - kMigrationGapThreshold) / kMigrationGapScale, 0.0, 1.0);
-	double migrants = rural_pop * kMigrationMonthlyMax * drive;
+	double migrants = rural_pop * migration_monthly_max(ws) * drive;
 	// B5: região sem infraestrutura expulsa mais gente (fator sobre o fluxo,
 	// sinal correto: infra baixa → fator > 1; pessoas continuam conservadas).
 	migrants *= core.infra_exodus_multiplier(region);
@@ -250,9 +358,9 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	double moved_urban = 0.0;
 	if (planned_urban > kMigEps) {
 		Pool src{region.age_band, region.stratum_people, region.stratum_savings,
-			&region.cash};
+			&region.cash, &region.cohorts};
 		Pool dst{pop.age_band, pop.stratum_people, pop.stratum_savings,
-			&pop.savings};
+			&pop.savings, &pop.cohorts};
 		double age_out[kAgeBands];
 		double strata_out[kIncomeStrata];
 		double savings_out[kIncomeStrata];
@@ -281,6 +389,7 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	// totais derivados. O anel não muda o total do interior.
 	core.apply_demography(city);
 	core.apply_region_demography(city);
+	refresh_dependents(city.pop);
 	return moved_urban + moved_ring;
 }
 
@@ -323,7 +432,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 	}
 	const double drive = std::clamp(
 		(gap - kMigrationGapThreshold) / kMigrationGapScale, 0.0, 1.0);
-	const double out_total = src_pop * kMigrationMonthlyMax * drive;
+	const double out_total = src_pop * migration_monthly_max(ws) * drive;
 	if (out_total <= kMigEps) {
 		return 0.0;
 	}
@@ -340,7 +449,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 	// diferencial atrai todas as faixas; só o êxodo rural enviesa o estrato).
 	static constexpr double kUniformStrata[kIncomeStrata] = {1.0, 1.0, 1.0, 1.0, 1.0};
 	Pool sp{spop.age_band, spop.stratum_people, spop.stratum_savings,
-		&spop.savings};
+		&spop.savings, &spop.cohorts};
 	double moved_total = 0.0;
 	for (std::size_t j = 0; j < ws.cities.size(); ++j) {
 		if (j == ci || ws.cities[j].nation != src.nation) {
@@ -364,7 +473,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 		double strata_out[kIncomeStrata];
 		double savings_out[kIncomeStrata];
 		Pool dp{dpop.age_band, dpop.stratum_people, dpop.stratum_savings,
-			&dpop.savings};
+			&dpop.savings, &dpop.cohorts};
 		const double moved = pool_take(sp, m, kMigrationAgeWeight,
 			kUniformStrata, age_out, strata_out, savings_out);
 		pool_add(dp, age_out, strata_out, savings_out);
@@ -377,16 +486,263 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 		moved_total += moved;
 		core.apply_demography(dst);
 		core.reconcile_city_population(dst);
+		refresh_dependents(dpop);
 	}
 	if (moved_total > kMigEps) {
 		src.region.migration_month_city_out = moved_total;
 		core.apply_demography(src);
 		core.reconcile_city_population(src);
+		refresh_dependents(spop);
 	}
 	return moved_total;
 }
 
+// ---------------------------------------------------------------------------
+// R5f - trajetoria nacional (D2): variavel agregada por nacao. `population` e'
+// `Sum city.population` (a populacao exibida da nacao), `urban` e'
+// `Sum simulation_population` e `rural` e' `Sum (region_pop - ring_population)`.
+// ---------------------------------------------------------------------------
+struct NationTotals {
+	double population = 0.0;
+	double urban = 0.0;
+	double rural = 0.0;
+	std::vector<std::size_t> cities;
+};
+
+double rural_pop_of(const Region& region) {
+	return std::max(0.0, std::max(0.0, region.region_pop)
+		- std::max(0.0, region.ring_population));
+}
+
+std::map<std::string, NationTotals> nation_totals(const WorldState& ws) {
+	std::map<std::string, NationTotals> out;
+	for (std::size_t i = 0; i < ws.cities.size(); ++i) {
+		const City& city = ws.cities[i];
+		if (city.nation.empty()) {
+			continue;
+		}
+		NationTotals& totals = out[city.nation];
+		totals.population += std::max(0.0, city.population);
+		totals.urban += std::max(0.0, city.simulation_population);
+		totals.rural += city.region.ready
+			? rural_pop_of(city.region) : 0.0;
+		totals.cities.push_back(i);
+	}
+	return out;
+}
+
+// Congela U_n(0) no primeiro tick com a flag: a ancora e' o nivel do PROPRIO
+// mundo, nunca o nivel do WUP. Nacao sem D2 nao recebe ancora.
+void freeze_migration_anchors(WorldState& ws,
+		const std::map<std::string, NationTotals>& totals) {
+	bool added = false;
+	for (const auto& row : totals) {
+		if (row.second.population <= kMigEps) {
+			continue;
+		}
+		if (ws.urban_trajectories.find(row.first)
+				== ws.urban_trajectories.end()) {
+			continue;
+		}
+		if (ws.migration_anchor_u0.find(row.first)
+				!= ws.migration_anchor_u0.end()) {
+			continue;
+		}
+		ws.migration_anchor_u0[row.first] = std::clamp(
+			row.second.urban / row.second.population, 0.0, 1.0);
+		added = true;
+	}
+	if (added && ws.migration_anchor_day < 0) {
+		ws.migration_anchor_day = ws.day;
+	}
+	if (ws.migration_anchor_base_year == 0) {
+		for (const auto& row : ws.urban_trajectories) {
+			if (row.second.valid) {
+				ws.migration_anchor_base_year = row.second.base_year;
+				break;
+			}
+		}
+	}
+}
+
+double move_pool_people(Pool& src, Pool& dst, double planned) {
+	double age_out[kAgeBands];
+	double strata_out[kIncomeStrata];
+	double savings_out[kIncomeStrata];
+	const double moved = pool_take(src, planned, kMigrationAgeWeight,
+		kMigrationStrataWeight, age_out, strata_out, savings_out);
+	if (moved > kMigEps) {
+		pool_add(dst, age_out, strata_out, savings_out);
+	}
+	return moved;
+}
+
 } // namespace
+
+void SimCore::phase_migration_trajectory() {
+	if (!ws_.people_rework.migration) {
+		return;
+	}
+	const std::map<std::string, NationTotals> totals = nation_totals(ws_);
+	freeze_migration_anchors(ws_, totals);
+	const int period = std::max(1, ws_.cadence.monthly_period);
+	if (ws_.day <= 0 || (ws_.day % period) != 0) {
+		return;
+	}
+	std::map<std::string, MigrationNationDiag> diag;
+	double flow_last = 0.0;
+	for (const auto& row : totals) {
+		const std::string& nation = row.first;
+		const NationTotals& t = row.second;
+		if (t.population <= kMigEps) {
+			continue;
+		}
+		MigrationNationDiag entry;
+		entry.urban_share = std::clamp(t.urban / t.population, 0.0, 1.0);
+		const auto capped_previous =
+			ws_.migration_capped_nation.find(nation);
+		if (capped_previous != ws_.migration_capped_nation.end()) {
+			entry.capped_months = capped_previous->second;
+		}
+		const auto trajectory = ws_.urban_trajectories.find(nation);
+		if (trajectory == ws_.urban_trajectories.end()
+				|| !trajectory->second.valid) {
+			entry.has_data = false;
+			diag[nation] = entry;
+			continue;
+		}
+		entry.has_data = true;
+		entry.wup_level_2026 = trajectory->second.share[0];
+		const auto anchor = ws_.migration_anchor_u0.find(nation);
+		if (anchor == ws_.migration_anchor_u0.end()) {
+			diag[nation] = entry;
+			continue;
+		}
+		entry.u0 = anchor->second;
+		const double years = double(ws_.day) / 365.0;
+		const double current_delta = trajectory->second.delta_at(years);
+		const double next_delta = trajectory->second.delta_at(
+			years + 1.0 / 12.0);
+		const double target = std::clamp(
+			entry.u0 + next_delta, 0.0, 1.0);
+		entry.target_delta = next_delta;
+		double flow = (target - entry.urban_share) * t.population;
+		// Trajetoria crescente: nao ha migracao de volta (plano §2.6). Decrescente
+		// (DeltaWUP negativo) o fluxo reverso e' permitido, com o MESMO teto.
+		const bool declining = next_delta < current_delta - kMigEps;
+		if (!declining) {
+			flow = std::max(0.0, flow);
+		}
+		if (std::fabs(flow) <= kMigEps) {
+			diag[nation] = entry;
+			continue;
+		}
+		const double source_stock = flow > 0.0 ? t.rural : t.urban;
+		double cap = migration_monthly_max(ws_) * source_stock;
+		cap = std::min(cap, source_stock);
+		if (std::fabs(flow) > cap + kMigEps) {
+			flow = flow > 0.0 ? cap : -cap;
+			entry.capped = true;
+			++entry.capped_months;
+			++ws_.migration_capped_months;
+			++ws_.migration_capped_nation[nation];
+		}
+		entry.flow = flow;
+		flow_last += flow;
+		const double magnitude = std::fabs(flow);
+		double moved_nation = 0.0;
+		for (const std::size_t ci : t.cities) {
+			if (ci >= ws_.cities.size()) {
+				continue;
+			}
+			City& city = ws_.cities[ci];
+			Region& region = city.region;
+			Pop& pop = city.pop;
+			if (!region.ready) {
+				continue;
+			}
+			const double source_i = flow > 0.0
+				? rural_pop_of(region)
+				: std::max(0.0, city.simulation_population);
+			if (source_i <= kMigEps || source_stock <= kMigEps) {
+				continue;
+			}
+			const double planned = magnitude * source_i / source_stock;
+			if (planned <= kMigEps) {
+				continue;
+			}
+			if (!region.demography_ready || !region.strata_ready
+					|| !pop.demography_ready || !pop.strata_ready) {
+				ws_.migration_unallocated_total += planned;
+				continue;
+			}
+			double moved = 0.0;
+			if (flow > 0.0) {
+				const double urban_room = urban_vacancy_people(ws_, ci);
+				const double ring_room = ring_vacancy_people(city);
+				const double room = urban_room + ring_room;
+				if (room <= kMigEps) {
+					ws_.migration_unallocated_total += planned;
+					continue;
+				}
+				moved = std::min(planned, room);
+				const double to_urban = std::min(moved, urban_room);
+				if (to_urban > kMigEps) {
+					Pool src{region.age_band, region.stratum_people,
+						region.stratum_savings, &region.cash,
+						&region.cohorts};
+					Pool dst{pop.age_band, pop.stratum_people,
+						pop.stratum_savings, &pop.savings,
+						&pop.cohorts};
+					move_pool_people(src, dst, to_urban);
+					region.migration_rural_in_total += to_urban;
+					region.migration_month_rural_in += to_urban;
+					apply_demography(city);
+					apply_region_demography(city);
+					refresh_dependents(pop);
+				}
+				const double to_ring = moved - to_urban;
+				if (to_ring > kMigEps) {
+					const double ring_cap = std::max(0.0,
+						region.region_pop - region.ring_population);
+					const double ring_moved = std::min(to_ring, ring_cap);
+					region.ring_population += ring_moved;
+					region.migration_ring_in_total += ring_moved;
+					region.migration_month_ring_in += ring_moved;
+					moved = to_urban + ring_moved;
+				}
+				reconcile_city_population(city);
+			} else {
+				moved = std::min(planned,
+					std::max(0.0, pop.population));
+				if (moved > kMigEps) {
+					Pool src{pop.age_band, pop.stratum_people,
+						pop.stratum_savings, &pop.savings,
+						&pop.cohorts};
+					Pool dst{region.age_band, region.stratum_people,
+						region.stratum_savings, &region.cash,
+						&region.cohorts};
+					move_pool_people(src, dst, moved);
+					region.migration_rural_in_total -= moved;
+					region.migration_month_rural_in -= moved;
+					apply_demography(city);
+					apply_region_demography(city);
+					refresh_dependents(pop);
+					reconcile_city_population(city);
+				}
+			}
+			moved_nation += moved;
+			if (planned - moved > kMigEps) {
+				ws_.migration_unallocated_total += planned - moved;
+			}
+		}
+		(void)moved_nation;
+		diag[nation] = entry;
+	}
+	ws_.migration_diag = std::move(diag);
+	ws_.migration_flow_last = flow_last;
+	ws_.migration_flow_last_day = ws_.day;
+}
 
 void SimCore::phase_migration() {
 	// Laço SERIAL (determinístico). A utilidade de cada cidade é um retrato
@@ -394,13 +750,23 @@ void SimCore::phase_migration() {
 	// cidade não realimenta a decisão de outra no MESMO dia.
 	const int month_period = ws_.cadence.monthly_period;
 	const std::size_t n = ws_.cities.size();
+	const bool trajectory_on = ws_.people_rework.migration;
+	if (trajectory_on) {
+		// R5f: camada NACIONAL da trajetória. Congela U_n(0) no primeiro tick
+		// com a flag e, no início de cada janela mensal (dia % período == 0),
+		// calcula F_n e rateia pro rata do estoque de ORIGEM. Nação sem D2
+		// continua no mecanismo de utilidade abaixo.
+		phase_migration_trajectory();
+	}
 	std::vector<double> utility(n, 0.0);
 	for (std::size_t i = 0; i < n; ++i) {
 		utility[i] = city_utility(ws_, *this, i);
 	}
 	// Passada 1 — RESET dos fluxos do mês para as cidades que fecham HOJE.
 	// Roda ANTES de qualquer migração: a entrada cidade→cidade de outra cidade
-	// no mesmo dia não pode ser zerada por um reset posterior.
+	// no mesmo dia não pode ser zerada por um reset posterior. R5f: os fluxos
+	// rurais do fechamento nacional ficam publicados até a próxima janela (o
+	// reset do dia da cadência não os apaga).
 	for (std::size_t i = 0; i < n; ++i) {
 		if (!cadence_due(ws_.day, i, month_period)) {
 			continue;
@@ -409,15 +775,22 @@ void SimCore::phase_migration() {
 		if (!region.ready) {
 			continue;  // sem dado de região = inerte
 		}
-		region.migration_month_rural_in = 0.0;
-		region.migration_month_ring_in = 0.0;
+		const bool national_anchor = trajectory_on
+			&& ws_.urban_trajectories.find(
+				ws_.cities[i].nation) != ws_.urban_trajectories.end();
+		if (!national_anchor) {
+			region.migration_month_rural_in = 0.0;
+			region.migration_month_ring_in = 0.0;
+		}
 		region.migration_month_city_in = 0.0;
 		region.migration_month_city_out = 0.0;
 		region.migration_month_net = 0.0;
 		region.migration_month_rate = 0.0;
 	}
 	// Passada 2 — MIGRAÇÃO: êxodo rural (interior → polo urbano) e cidade →
-	// cidade (mesma nação), na ordem fixa das cidades.
+	// cidade (mesma nação), na ordem fixa das cidades. R5f: na nação com
+	// trajetória o êxodo já rodou na camada nacional; o gap de utilidade fica
+	// só para a nação sem D2 (no_data honesto).
 	for (std::size_t i = 0; i < n; ++i) {
 		if (!cadence_due(ws_.day, i, month_period)) {
 			continue;
@@ -426,7 +799,12 @@ void SimCore::phase_migration() {
 		if (!city.region.ready) {
 			continue;
 		}
-		migrate_region_to_urban(ws_, *this, i);
+		const bool national_anchor = trajectory_on
+			&& ws_.urban_trajectories.find(city.nation)
+				!= ws_.urban_trajectories.end();
+		if (!national_anchor) {
+			migrate_region_to_urban(ws_, *this, i);
+		}
 		migrate_city_out(ws_, *this, i, utility);
 	}
 	// Passada 3 — TAXA LÍQUIDA do mês (fração da população exibida), já com a

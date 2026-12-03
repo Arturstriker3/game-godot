@@ -13,6 +13,9 @@
 #include "sim/efficiency.h"
 #include "sim/exchange.h"
 #include "sim/monetary.h"
+#include "sim/cohorts.h"
+#include "sim/employment.h"
+#include "sim/people_metrics.h"
 #include "sim/power.h"
 #include "sim/storage.h"
 #include "sim/profiling.h"
@@ -471,10 +474,36 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_sector_employment);
 	ClassDB::bind_method(D_METHOD("set_age_structure", "data"),
 	                     &EconomySim::set_age_structure);
+	ClassDB::bind_method(D_METHOD("set_age_structure8", "data"),
+	                     &EconomySim::set_age_structure8);
+	// R5c (fix do QA): sem este bind o GDScript pulava o D6 em silencio
+	// (`has_method` falso) e o split de mortes/e0 usava a duplicacao.
+	ClassDB::bind_method(D_METHOD("set_mortality_by_age8", "data"),
+	                     &EconomySim::set_mortality_by_age8);
+	ClassDB::bind_method(D_METHOD("get_mortality_by_age8_info"),
+	                     &EconomySim::get_mortality_by_age8_info);
+	ClassDB::bind_method(D_METHOD("set_education_attainment", "data"),
+	                     &EconomySim::set_education_attainment);
+	ClassDB::bind_method(D_METHOD("get_education_attainment_info"),
+	                     &EconomySim::get_education_attainment_info);
+	// R5f: trajetoria de urbanizacao (D2). Sem o bind o arquivo nunca chega
+	// ao nucleo e a migracao ON cairia no caminho legado em silencio.
+	ClassDB::bind_method(D_METHOD("set_urban_trajectory", "data"),
+	                     &EconomySim::set_urban_trajectory);
+	ClassDB::bind_method(D_METHOD("get_urban_trajectory_info"),
+	                     &EconomySim::get_urban_trajectory_info);
+	ClassDB::bind_method(D_METHOD("get_migration_trajectory_info"),
+	                     &EconomySim::get_migration_trajectory_info);
 	ClassDB::bind_method(D_METHOD("set_informality", "data"),
 	                     &EconomySim::set_informality);
 	ClassDB::bind_method(D_METHOD("set_health_access", "data"),
 	                     &EconomySim::set_health_access);
+	// R5g: grupo de renda por nacao (default de informalidade quando nao ha
+	// dado ILOSTAT) e o diagnostico da carga.
+	ClassDB::bind_method(D_METHOD("set_income_groups", "data"),
+	                     &EconomySim::set_income_groups);
+	ClassDB::bind_method(D_METHOD("get_income_groups_info"),
+	                     &EconomySim::get_income_groups_info);
 	ClassDB::bind_method(D_METHOD("set_region_infra", "data"),
 	                     &EconomySim::set_region_infra);
 	ClassDB::bind_method(D_METHOD("set_region_property", "data"),
@@ -2138,7 +2167,26 @@ EconomySim::StatusKeys::StatusKeys() :
 		c_output_product("c_output_product"),
 		c_capacity("c_capacity"),
 		c_expand("c_expand"),
-		wealth_gini("wealth_gini")
+		wealth_gini("wealth_gini"),
+		unemployment_rate("unemployment_rate"),
+		unemployment_ilo("unemployment_ilo"),
+		unemployment_formal("unemployment_formal"),
+		informality_rate("informality_rate"),
+		unemployment_history("unemployment_history"),
+		seasonal_layoffs("seasonal_layoffs"),
+		study_premium("study_premium"),
+		study_enrollment("study_enrollment"),
+		life_expectancy("life_expectancy"),
+		maslow_spend("maslow_spend"),
+		maslow_level("maslow_level"),
+		cohorts("cohorts"),
+		cohorts_ready("cohorts_ready"),
+		tfr("tfr"),
+		tfr_k("tfr_k"),
+		tfr_k_source("tfr_k_source"),
+		tfr_seed_error("tfr_seed_error"),
+		life_expectancy_no_data("life_expectancy_no_data"),
+		mortality_source("mortality_source")
 {}
 
 EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
@@ -4402,9 +4450,119 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 	out["urban_population"] = region.urban_population;
 	out["region_population"] = region.region_pop;
 	out["urban_share"] = region.urban_share;
+	// R5d: taxa do POLO URBANO com escopo EXPLÍCITO. O interior não tem estado
+	// de indústria/serviços (só o emprego primário é modelado); publicar uma
+	// taxa "do interior" seria inventar o denominador. `unemployment_scope`
+	// declara a cobertura em vez de esconder a lacuna.
+	if (ws_.people_rework.employment) {
+		const Pop& pop = city->pop;
+		out["unemployment_rate"] = pop.labor_force > 1e-9
+			? pop.unemployed / pop.labor_force : 0.0;
+		// R5d: a taxa ILO do MESMO pool (polo urbano, escopo declarado abaixo)
+		// desconta a informalidade vigente; a formal vai tambem pelo nome.
+		out["unemployment_formal"] = out["unemployment_rate"];
+		out["unemployment_ilo"] = employment::unemployment_ilo_rate(
+			pop.unemployed, pop.labor_force, pop.informal_share);
+		out["informality_rate"] = std::clamp(pop.informal_share, 0.0, 1.0);
+		out["unemployment_history"] = pop.unemployment_history;
+		out["seasonal_layoffs"] = pop.seasonal_layoffs;
+		out["unemployment_scope"] = String("urban_polo");
+		Array premium;
+		for (int dst = 1; dst < kEducationLevels; ++dst) {
+			premium.append(pop.wage_by_level[dst]
+				/ std::max(pop.wage_by_level[dst - 1], 1e-9));
+		}
+		out["study_premium"] = premium;
+	}
 	out["employment"] = region.employment;
 	out["employment_mix"] = Array{region.employment_mix[0],
 		region.employment_mix[1], region.employment_mix[2]};
+	// R5.0: métricas de pessoas do interior (derivadas, sem flag). O interior
+	// não tem estado de desemprego (só o emprego primário é modelado); a chave
+	// `unemployment_rate` fica ausente em vez de publicar um zero inventado.
+	{
+		const auto structure = ws_.age_structures.find(city->nation);
+		const double cdr = structure != ws_.age_structures.end()
+			? structure->second.deaths_per_1000 : 0.0;
+		const bool tfr_on = ws_.people_rework.tfr;
+		if (tfr_on && region.cohorts_ready) {
+			const auto mortality = ws_.mortality8.find(city->nation);
+			const double* weight8 = mortality != ws_.mortality8.end()
+				&& mortality->second.valid ? mortality->second.weight : nullptr;
+			const cohorts::LifeTable8 table = cohorts::life_table_8bands(
+				region.cohorts, region.demography_ready, region.deaths_total,
+				cdr, weight8);
+			out["life_expectancy"] = table.e0;
+			out["life_expectancy_no_data"] = table.no_data;
+		} else {
+			out["life_expectancy"] = ogs::life_expectancy_5bands(
+				region.age_band, region.demography_ready, region.deaths_total,
+				cdr);
+			if (tfr_on) {
+				out["life_expectancy_no_data"] = false;
+			}
+		}
+		// R5a: a projeção P4 do interior sai como no urbano (5 faixas).
+		Array age_bands;
+		if (region.demography_ready) {
+			age_bands.resize(kAgeBands);
+			for (int band = 0; band < kAgeBands; ++band) {
+				age_bands[band] = std::max(0.0, region.age_band[band]);
+			}
+		}
+		out["age_bands"] = age_bands;
+		// R5b: arrays do eixo Maslow do interior. Só com a flag e as curvas
+		// válidas; OFF mantém `[]` (contrato do R5.0, sem valor inventado).
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid;
+		if (maslow_on) {
+			Array spend;
+			Array level;
+			spend.resize(kMaslowLevels);
+			level.resize(kMaslowLevels);
+			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+				spend[k2] = region.maslow_spend[k2];
+				level[k2] = region.maslow_level[k2];
+			}
+			out["maslow_spend"] = spend;
+			out["maslow_level"] = level;
+		} else {
+			out["maslow_spend"] = Array();
+			out["maslow_level"] = Array();
+		}
+		// R5a: coortes 8×5 do interior sob demanda (mesmo contrato da cidade).
+		const bool cohorts_ready = region.cohorts_ready
+			&& region.cohorts.size()
+				== static_cast<std::size_t>(kCohortCells);
+		out["cohorts_ready"] = cohorts_ready;
+		Array rows;
+		if (cohorts_ready) {
+			rows.resize(kCohortBands);
+			for (int band = 0; band < kCohortBands; ++band) {
+				Array row;
+				row.resize(kCohortStrata);
+				for (int stratum = 0; stratum < kCohortStrata; ++stratum) {
+					const CohortCell& cell = region.cohorts[
+						static_cast<std::size_t>(
+							band * kCohortStrata + stratum)];
+					Dictionary entry;
+					entry["people"] = cell.people;
+					entry["female"] = cell.female;
+					entry["employed"] = cell.employed;
+					entry["unemployed"] = cell.unemployed;
+					entry["savings"] = cell.savings;
+					entry["edu_years"] = double(cell.edu_years);
+					entry["hires_ema"] = double(cell.hires_ema);
+					entry["layoffs_ema"] = double(cell.layoffs_ema);
+					entry["u_rate_ema"] = double(cell.u_rate_ema);
+					row[stratum] = entry;
+				}
+				rows[band] = row;
+			}
+		}
+		out["cohorts"] = rows;
+	}
 	// Renda em base DIÃRIA (o salÃ¡rio do interior Ã© pago por semana na cadÃªncia
 	// A6; `region.wage_income`/`income`/`taxes` jÃ¡ guardam o equivalente diÃ¡rio).
 	// Os totais semanais (brutos) ficam explÃ­citos com o sufixo `_weekly`.
@@ -4457,6 +4615,24 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		migration["urban_share"] = city->population > 0.0
 			? city->simulation_population / city->population : 0.0;
 		migration["urban_share_ref"] = region.urban_share;
+		// R5f: ancora efetiva e medida nacional viva. OFF nao ganha chave.
+		if (ws_.people_rework.migration) {
+			const auto trajectory =
+				ws_.urban_trajectories.find(city->nation);
+			migration["anchor"] = trajectory != ws_.urban_trajectories.end()
+				? String("trajectory") : String("none");
+			const auto diag = ws_.migration_diag.find(city->nation);
+			if (diag != ws_.migration_diag.end()) {
+				migration["nation_urban_share"] = diag->second.urban_share;
+				migration["nation_urban_gap_definition"] =
+					diag->second.wup_level_2026 > 0.0
+					? diag->second.wup_level_2026
+						- diag->second.urban_share : 0.0;
+				migration["capped"] = diag->second.capped;
+				migration["capped_months"] =
+					diag->second.capped_months;
+			}
+		}
 		out["migration"] = migration;
 	}
 	// B5: infraestrutura do estado â€” nÃ­veis, manutenÃ§Ã£o do dia e os
@@ -4985,6 +5161,418 @@ void EconomySim::set_age_structure(const Variant& data) {
 }
 
 // ---------------------------------------------------------------------------
+// R5a: ESTRUTURA ETARIA DE OITO FAIXAS (data/definitions/population/
+// age_structure_8bands_2026.json)
+//
+// Mesma fonte/ano/SHA do arquivo de cinco faixas (WPP2024 Medium 2026). Cada
+// nacao traz `bands` (fracao da populacao) e `female_share` (mulheres/pessoas
+// DENTRO da faixa). A soma das oito faixas tem de fechar em ~1 ([0,98, 1,02]),
+// como o de cinco: dado inconsistente nao vira numero de simulacao. O mapa so'
+// e' lido com `rework.people.cohorts`; sem ele a definicao existe e nao muda
+// nenhuma regra.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_age_structure8(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	// Ordem fixa das oito faixas (mesma de `kCohortBands`/sim_constants.h).
+	static constexpr const char* kBandKeys[8] = {
+		"age_0_14", "age_15_24", "age_25_34", "age_35_44",
+		"age_45_54", "age_55_64", "age_65_74", "age_75_plus"};
+	std::map<std::string, AgeStructure8> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		const Dictionary bands = nation.get("bands", Dictionary());
+		const Dictionary female = nation.get("female_share", Dictionary());
+		if (bands.is_empty()) {
+			continue;
+		}
+		AgeStructure8 structure;
+		double total = 0.0;
+		for (int band = 0; band < 8; ++band) {
+			structure.band[band] = std::clamp(
+				static_cast<double>(bands.get(kBandKeys[band], 0.0)),
+				0.0, 1.0);
+			total += structure.band[band];
+			const double share = std::clamp(
+				static_cast<double>(female.get(kBandKeys[band], 0.5)),
+				0.0, 1.0);
+			structure.female_share[band] = share;
+		}
+		if (total < 0.98 || total > 1.02) {
+			continue;
+		}
+		structure.births_per_1000 = std::clamp(
+			static_cast<double>(nation.get("cbr_per_1000", 0.0)), 0.0, 80.0);
+		structure.deaths_per_1000 = std::clamp(
+			static_cast<double>(nation.get("cdr_per_1000", 0.0)), 0.0, 80.0);
+		structure.tfr = std::clamp(
+			static_cast<double>(nation.get("tfr_2026", 0.0)), 0.0, 10.0);
+		// R5c: k_tfr derivado do dado ja carregado (funcao pura em
+		// world_state.h, testada com o arquivo real). TFR = WPP puro.
+		derive_tfr_k(structure);
+		structure.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = structure;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.age_structures8 = std::move(parsed);
+	++status_static_version_;
+}
+
+// ---------------------------------------------------------------------------
+// R5c: MORTALIDADE POR FAIXA (data/definitions/population/
+// mortality_by_age_2026.json -> D6/R5-D10)
+//
+// `death_weight8` e' o indice de mortalidade relativa por faixa da WPP2024
+// (media 1 ponderada por populacao). Ele refina o gradiente DENTRO de cada par
+// de 8 faixas; a massa de mortes da faixa antiga continua vindo do CDR
+// (`mortality_month`). Nacao ausente fica na duplicacao declarada (fallback);
+// nao se interpola. Definicao estatica: nao entra no save.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_mortality_by_age8(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	std::map<std::string, MortalityByAge8> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		const Variant weights = nation.get("death_weight8", Variant());
+		if (weights.get_type() != Variant::ARRAY
+				|| Array(weights).size() != 8) {
+			continue;
+		}
+		MortalityByAge8 structure;
+		double total = 0.0;
+		for (int band = 0; band < 8; ++band) {
+			structure.weight[band] = std::max(
+				0.0, double(Array(weights)[band]));
+			total += structure.weight[band];
+		}
+		if (total <= 0.0) {
+			continue;
+		}
+		structure.e0_wpp = std::max(
+			0.0, double(nation.get("e0_wpp", 0.0)));
+		structure.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = structure;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.mortality8 = std::move(parsed);
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_mortality_by_age8_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int64_t>(ws_.mortality8.size());
+	out["tfr"] = ws_.people_rework.tfr;
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// R5e: ESCOLARIDADE POR FAIXA (data/definitions/population/
+// education_attainment.json -> D1/R5-D5)
+//
+// O arquivo traz, por nacao, `year` e as 8 faixas com `yr_sch` medio do
+// Barro-Lee 2010 (a 0-14 e' 0 por construcao) e o `share_level` de
+// ATENDIMENTO (diagnostico, nao gate de anos). A definicao e' ESTATICA: nao
+// entra no save; a semente roda uma vez por pool (`seed_education`).
+// Nacao sem as 8 faixas fica FORA do mapa -> `education_source = "no_data"`
+// (edu_years = -1) e o perfil parametrico legado, declarado no status.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_education_attainment(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	static constexpr const char* kBandKeys[8] = {
+		"age_0_14", "age_15_24", "age_25_34", "age_35_44",
+		"age_45_54", "age_55_64", "age_65_74", "age_75_plus"};
+	std::map<std::string, EducationAttainment> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		EducationAttainment attainment;
+		attainment.year = int(nation.get("year", 0));
+		bool complete = attainment.year > 0;
+		for (int band = 0; band < 8 && complete; ++band) {
+			const Variant band_entry = nation.get(kBandKeys[band], Variant());
+			if (band_entry.get_type() != Variant::DICTIONARY) {
+				complete = false;
+				break;
+			}
+			const Dictionary values = band_entry;
+			const double years = double(values.get("yr_sch", -1.0));
+			if (!std::isfinite(years) || years < 0.0) {
+				complete = false;
+				break;
+			}
+			attainment.years[band] = years;
+			const Array share = values.get("share_level", Array());
+			if (share.size() == 3) {
+				for (int level = 0; level < 3; ++level) {
+					attainment.share[band][level] = std::clamp(
+						double(share[level]), 0.0, 1.0);
+				}
+			}
+		}
+		if (!complete) {
+			continue;
+		}
+		// A faixa 0-14 e' 0 por construcao no Barro-Lee; aceitar outro valor
+		// seria inventar escolaridade de crianca fora da fonte.
+		if (attainment.years[0] > 1e-9) {
+			continue;
+		}
+		attainment.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = attainment;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.education_attainments = std::move(parsed);
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_education_attainment_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int64_t>(ws_.education_attainments.size());
+	int seed_year = 0;
+	for (const auto& entry : ws_.education_attainments) {
+		if (entry.second.valid) {
+			seed_year = entry.second.year;
+			break;
+		}
+	}
+	out["seed_year"] = seed_year;
+	int64_t missing = 0;
+	for (const auto& entry : ws_.age_structures8) {
+		const auto found = ws_.education_attainments.find(entry.first);
+		if (found == ws_.education_attainments.end()
+				|| !found->second.valid) {
+			++missing;
+		}
+	}
+	const String status = ws_.education_attainments.empty()
+		? String("missing")
+		: String(missing > 0 ? "partial" : "ok");
+	out["status"] = status;
+	out["missing"] = missing;
+	out["education"] = ws_.people_rework.education;
+	out["education_seed"] = String(
+		ws_.people_rework.education_seed.c_str());
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// R5f: TRAJETORIA DE URBANIZACAO (data/definitions/population/
+// urban_trajectory_wup.json -> D2/R5-D8)
+//
+// O arquivo traz, por nacao, `urban_share_by_year` e `delta_by_year`
+// (WUP(y) - WUP(2026)) de 2026 a 2050. A definicao e' ESTATICA: nao entra no
+// save. O R5f persegue a VARIACAO (nunca o nivel): `alvo = U0 + Delta`. Nacao
+// sem a serie COMPLETA (base 2026 + todos os anos ate' last_year) fica fora do
+// mapa -> `migration_anchor = "none"` e o mecanismo de utilidade legado.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_urban_trajectory(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	std::map<std::string, UrbanTrajectory> parsed;
+	int parsed_base = 0;
+	int parsed_last = 0;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary nation = entry;
+		const int base_year = int(nation.get("base_year",
+			root.get("base_year", 0)));
+		const int last_year = int(nation.get("last_year",
+			root.get("last_year", 0)));
+		if (base_year != 2026 || last_year <= base_year
+				|| last_year - base_year >= UrbanTrajectory::kMaxYears) {
+			continue;
+		}
+		const Variant deltas = nation.get("delta_by_year", Variant());
+		const Variant shares = nation.get("urban_share_by_year", Variant());
+		if (deltas.get_type() != Variant::DICTIONARY
+				|| shares.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary delta_map = deltas;
+		const Dictionary share_map = shares;
+		UrbanTrajectory trajectory;
+		trajectory.base_year = base_year;
+		trajectory.last_year = last_year;
+		bool complete = true;
+		for (int year = base_year; year <= last_year; ++year) {
+			const String key = String::num_int64(year);
+			const Variant delta_value = delta_map.get(key, Variant());
+			const Variant share_value = share_map.get(key, Variant());
+			if (delta_value.get_type() == Variant::NIL
+					|| share_value.get_type() == Variant::NIL) {
+				complete = false;
+				break;
+			}
+			const double delta = double(delta_value);
+			const double share = double(share_value);
+			if (!std::isfinite(delta) || !std::isfinite(share)
+					|| share < 0.0 || share > 1.0) {
+				complete = false;
+				break;
+			}
+			trajectory.delta[year - base_year] = delta;
+			trajectory.share[year - base_year] = share;
+		}
+		if (!complete) {
+			continue;
+		}
+		// DeltaWUP(2026) = 0 por definicao: uma serie que viole a identidade
+		// nao pode virar ancora (seria um degrau artificial no mes 1).
+		if (std::fabs(trajectory.delta[0]) > 1e-12) {
+			continue;
+		}
+		trajectory.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = trajectory;
+		if (parsed_base == 0) {
+			parsed_base = base_year;
+			parsed_last = last_year;
+		}
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.urban_trajectories = std::move(parsed);
+	if (ws_.migration_anchor_base_year == 0) {
+		ws_.migration_anchor_base_year = parsed_base;
+	}
+	(void)parsed_last;
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_urban_trajectory_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int64_t>(ws_.urban_trajectories.size());
+	int base_year = 0;
+	int last_year = 0;
+	for (const auto& entry : ws_.urban_trajectories) {
+		if (entry.second.valid) {
+			base_year = entry.second.base_year;
+			last_year = entry.second.last_year;
+			break;
+		}
+	}
+	out["base_year"] = base_year;
+	out["last_year"] = last_year;
+	int64_t missing = 0;
+	for (const City& city : ws_.cities) {
+		const auto found = ws_.urban_trajectories.find(city.nation);
+		if (found == ws_.urban_trajectories.end()
+				|| !found->second.valid) {
+			++missing;
+		}
+	}
+	out["missing_nations"] = missing;
+	out["status"] = ws_.urban_trajectories.empty()
+		? String("missing")
+		: String(missing > 0 ? "partial" : "ok");
+	out["migration"] = ws_.people_rework.migration;
+	out["anchor_nations"] =
+		static_cast<int64_t>(ws_.migration_anchor_u0.size());
+	out["anchor_day"] = ws_.migration_anchor_day;
+	out["capped_months"] = ws_.migration_capped_months;
+	out["unallocated"] = ws_.migration_unallocated_total;
+	out["flow_last"] = ws_.migration_flow_last;
+	out["flow_last_day"] = ws_.migration_flow_last_day;
+	out["load_errors"] = ws_.migration_load_errors;
+	return out;
+}
+
+Dictionary EconomySim::get_migration_trajectory_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["anchor_day"] = ws_.migration_anchor_day;
+	out["anchor_base_year"] = ws_.migration_anchor_base_year;
+	out["capped_months"] = ws_.migration_capped_months;
+	out["unallocated"] = ws_.migration_unallocated_total;
+	out["flow_last"] = ws_.migration_flow_last;
+	out["flow_last_day"] = ws_.migration_flow_last_day;
+	out["load_errors"] = ws_.migration_load_errors;
+	Dictionary nations;
+	for (const auto& entry : ws_.migration_diag) {
+		Dictionary row;
+		row["u0"] = entry.second.u0;
+		row["urban_share"] = entry.second.urban_share;
+		row["target_delta"] = entry.second.target_delta;
+		row["flow"] = entry.second.flow;
+		row["wup_level_2026"] = entry.second.wup_level_2026;
+		row["gap_definition"] = entry.second.wup_level_2026
+			> 0.0 ? entry.second.wup_level_2026
+				- entry.second.urban_share : 0.0;
+		row["has_data"] = entry.second.has_data;
+		row["capped"] = entry.second.capped;
+		row["capped_months"] = entry.second.capped_months;
+		nations[String::utf8(entry.first.c_str())] = row;
+	}
+	out["nations"] = nations;
+	return out;
+}
+
+// ---------------------------------------------------------------------------
 // B7 â€” INFORMALIDADE E ACESSO Ã€ SAÃšDE (data/definitions/economy/informality.json
 // e data/definitions/population/health_access.json).
 //
@@ -5083,6 +5671,89 @@ void EconomySim::set_health_access(const Variant& data) {
 	}
 	ws_.health_access = std::move(parsed);
 	++status_static_version_;
+}
+
+// ---------------------------------------------------------------------------
+// R5g - GRUPO DE RENDA POR NAÇÃO
+// (data/definitions/economy/labor_market_2026.json -> income_group_by_nation;
+// World Bank CLASS.xlsx, o mesmo mapa já usado pela calibração de desemprego).
+//
+// DEFINIÇÃO estática, não entra no save. O grupo só é consultado por
+// `nation_informal_base` quando a nação NÃO tem linha ILOSTAT em
+// informality.json; nação COM dado não muda. `INX` (não classificado) é
+// preservado para o fallback legado declarado (âncora de renda).
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_income_groups(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	Dictionary nations = root.get("income_group_by_nation", Dictionary());
+	if (nations.is_empty()) {
+		nations = root.get("nations", Dictionary());
+	}
+	if (nations.is_empty()) {
+		return;
+	}
+	const Array tags = nations.keys();
+	std::map<std::string, std::string> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		std::string group;
+		if (entry.get_type() == Variant::STRING) {
+			group = std::string(String(entry).utf8().get_data());
+		} else if (entry.get_type() == Variant::DICTIONARY) {
+			const Dictionary entry_dict = entry;
+			const Variant value = entry_dict.get("income_group",
+				entry_dict.get("group", Variant()));
+			if (value.get_type() == Variant::STRING) {
+				group = std::string(String(value).utf8().get_data());
+			}
+		}
+		if (group != "HIC" && group != "UMC" && group != "LMC"
+				&& group != "LIC" && group != "INX") {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = group;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.income_groups = std::move(parsed);
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_income_groups_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary groups;
+	groups["HIC"] = 0;
+	groups["UMC"] = 0;
+	groups["LMC"] = 0;
+	groups["LIC"] = 0;
+	groups["INX"] = 0;
+	for (const auto& entry : ws_.income_groups) {
+		const String key = String(entry.second.c_str());
+		if (groups.has(key)) {
+			groups[key] = int(groups[key]) + 1;
+		}
+	}
+	Dictionary defaults;
+	defaults["HIC"] = kInformalDefaultHic;
+	defaults["UMC"] = kInformalDefaultUmc;
+	defaults["LMC"] = kInformalDefaultLmc;
+	defaults["LIC"] = kInformalDefaultLic;
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.income_groups.size());
+	out["groups"] = groups;
+	out["defaults"] = defaults;
+	out["source"] = String("labor_market_2026.json:income_group_by_nation");
+	return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -6882,7 +7553,17 @@ bool EconomySim::apply_spend_government(const String& city_id, double amount) {
 
 Dictionary EconomySim::to_dict() const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
-	return ogs::edge::to_dict(ws_, sim_core_, &ai_phase_.potential_cache());
+	Dictionary out = ogs::edge::to_dict(ws_, sim_core_,
+		&ai_phase_.potential_cache());
+	// R5a: o retrato semanal de `nations[].labor` é cache de status; sem ele no
+	// documento, um load no meio da semana faz o `get_status()` seguinte
+	// divergir do caminho direto (cache frio publica o dia corrente). Bloco
+	// ADITIVO: as chaves do save v46 continuam idênticas; a simulação não lê
+	// este bloco. Antes do primeiro tick não há retrato, então ele não existe.
+	if (labor_snapshot_day_ >= 0) {
+		out["nation_labor"] = nation_labor_state_to_dict();
+	}
+	return out;
 }
 
 void EconomySim::set_urban(const Dictionary& urban_land,
@@ -7435,6 +8116,14 @@ void EconomySim::from_dict(const Dictionary& data) {
 	commands_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ogs::edge::from_dict(ws_, sim_core_, data, &ai_phase_.potential_cache());
+	// R5a: o retrato semanal de trabalho das nações volta do documento (bloco
+	// aditivo do `to_dict` com as coortes). Sem o bloco (save antigo/OFF), o
+	// primeiro tick captura o retrato do dia, como antes.
+	{
+		const Dictionary labor_state =
+			data.get("nation_labor", Dictionary());
+		nation_labor_state_from_dict(labor_state);
+	}
 	// R4b-1: um save nao herda os contadores de leitura da arbitragem.
 	sim_core_.reset_arb_stats();
 	// C4 (D-110): o save v31 migrado nÃ£o tem nomes e o v32 pode vir de outro
@@ -7453,7 +8142,12 @@ Dictionary EconomySim::to_snapshot() const {
 	Dictionary snapshot;
 	snapshot["definitions"] =
 		ogs::edge::to_godot(ogs::save::definitions_to(ws_));
-	snapshot["save"] = ogs::edge::to_dict(ws_, sim_core_, &ai_phase_.potential_cache());
+	Dictionary save_block = ogs::edge::to_dict(ws_, sim_core_,
+		&ai_phase_.potential_cache());
+	if (labor_snapshot_day_ >= 0) {
+		save_block["nation_labor"] = nation_labor_state_to_dict();
+	}
+	snapshot["save"] = save_block;
 	return snapshot;
 }
 
@@ -7494,6 +8188,12 @@ void EconomySim::from_snapshot(const Dictionary& snapshot) {
 	ogs::save::definitions_from(ws_, definition_data);
 	ogs::edge::from_dict(ws_, sim_core_,
 		static_cast<Dictionary>(save_block), &ai_phase_.potential_cache());
+	{
+		const Dictionary loaded_save = static_cast<Dictionary>(save_block);
+		const Dictionary labor_state =
+			loaded_save.get("nation_labor", Dictionary());
+		nation_labor_state_from_dict(labor_state);
+	}
 	// R4b-1: um snapshot nao herda os contadores da arbitragem.
 	sim_core_.reset_arb_stats();
 	// `land_capacity` Ã© dado de geografia e sÃ³ pode entrar depois das cidades:

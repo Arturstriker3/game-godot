@@ -134,6 +134,10 @@ struct WorldState;
 	static constexpr int kMaxConstructionMaterials = 4;
 	// F3: níveis de necessidade (basic/life/luxury, needs.json).
 	static constexpr int kMaxNeedsLevels = 3;
+	// R5b: os 5 degraus de Maslow são um eixo PRÓPRIO (P3), não substituem os 3
+	// níveis de necessidade. Ordem fixa: 0 comida, 1 moradia reservada, 2
+	// serviços básicos, 3 conforto, 4 luxo.
+	static constexpr int kMaslowLevels = 5;
 	// F7 calibração: níveis de consumo alcançáveis pela renda de um estrato
 	// (0 = nenhum, 1 = basic, 2 = life, 3 = luxury). É a fatia da POP por nível
 	// publicada no status — por isso tem uma posição a mais que a cesta.
@@ -632,6 +636,29 @@ struct WorldState;
 		std::string power_nation_b;
 	};
 
+	// ------------------------------------------------------------------
+	// R5a — UMA CÉLULA DE COORTE (8 faixas × 5 estratos). Layout P2 (R5-D2):
+	// 64 B, com o gênero como SPLIT (`people` / `female`), não como dimensão.
+	// `edu_years = -1.0f` é a sentinela `no_data` (N12). O vetor fica VAZIO
+	// quando a flag `rework.people.cohorts` está OFF: a estrutura não é
+	// alocada e o save continua v45.
+	// ------------------------------------------------------------------
+	struct CohortCell {
+		double people = 0.0;       //  0 pessoas na célula (Σ sobre gênero)
+		double female = 0.0;       //  8 mulheres na célula
+		double employed = 0.0;     // 16 emprego PERSISTENTE (R5d)
+		double unemployed = 0.0;   // 24 força − emprego, com memória
+		double wage_income = 0.0;  // 32 salário do dia (derivado; NÃO no save)
+		double savings = 0.0;      // 40 poupança da célula (projeção no R5a)
+		float edu_years = -1.0f;   // 48 escolaridade média (atributo; R5e)
+		                           //    -1 = no_data (nacao sem Barro-Lee)
+		float hires_ema = 0.0f;    // 52 contratações (EMA; R5d)
+		float layoffs_ema = 0.0f;  // 56 demissões (EMA; R5d)
+		float u_rate_ema = 0.0f;   // 60 desemprego com história (R5d)
+	};
+	static_assert(sizeof(CohortCell) == 64,
+		"R5a: CohortCell deve ter 64 bytes (plano §3.1, variante A)");
+
 	struct Pop {
 		double population = 0.0;
 		double labor_force = 0.0;
@@ -676,6 +703,13 @@ struct WorldState;
 		std::vector<double> level_satisfaction;
 		std::vector<double> durable_stock;  // por produto (toneladas)
 		double needs_spend = 0.0;           // life + luxury no dia
+		// R5b — consumo por Maslow (derivado; NÃO é chave do save). Cada
+		// `maslow_spend[k]` é o valor COMPROMETIDO no degrau k (a mesma compra
+		// que escreve `level_spend`); `maslow_level[k]` é o número de PESSOAS
+		// cujo maior degrau plenamente atendido é k. Arrays vazios/zerados com
+		// a flag OFF (o status continua sem valor inventado).
+		double maslow_spend[kMaslowLevels] = {};
+		double maslow_level[kMaslowLevels] = {};
 		double durable_spend = 0.0;         // compras de duráveis no dia
 		double needs_satisfaction = 0.0;
 		int needs_level = 0;
@@ -707,6 +741,29 @@ struct WorldState;
 		// ------------------------------------------------------------------
 		double age_band[5] = {};
 		bool demography_ready = false;
+		// R5a: coortes 8×5 (vazio = flag OFF ou pool sem fonte demográfica).
+		// Quando `cohorts_ready`, as células são a verdade da IDADE e da
+		// população; `age_band[5]`/`stratum_people[5]` são projeções P4.
+		std::vector<CohortCell> cohorts;
+		bool cohorts_ready = false;
+		// R5e: `edu_years` foi semeado neste pool? A semente roda uma vez
+		// (dado da nacao) e o marcador impede o load de semear estado que a
+		// memoria nao tinha (a licao do R5d). `education_source` publica a
+		// origem: "barro_lee" quando o pais esta no D1, "no_data" quando nao
+		// esta (edu_years continua -1 e o perfil parametrico legado vale,
+		// declarado no status). Vazio = ainda nao semeado / flag OFF.
+		bool education_seeded = false;
+		std::string education_source;
+		// R5d: demissoes EXTRA pendentes por nivel (hibernacao/fechamento de
+		// planta), consumidas no proximo `labor_day`; vai ao save no bloco
+		// `cohorts` (so' com a flag de emprego). `seasonal_layoffs` e
+		// `unemployment_history` sao DERIVADOS do dia (nao vao ao save).
+		double pending_layoffs[kEducationLevels] = {};
+		double seasonal_layoffs = 0.0;
+		double unemployment_history = 0.0;
+		// R5d: matrícula do dia (fluxo derivado; não vai ao save). O estoque
+		// `studying` sozinho não prova que a escola abriu no dia.
+		double study_enrollment = 0.0;
 		double children = 0.0;
 		double health_need_factor = 1.0;
 		double education_need_factor = 1.0;
@@ -1504,6 +1561,13 @@ struct Region {
 	// B1: coortes etárias do interior (mesma ordem de Pop::age_band).
 	double age_band[5] = {};
 	bool demography_ready = false;
+	// R5a: coortes 8×5 do interior (mesmo contrato de Pop).
+	std::vector<CohortCell> cohorts;
+	bool cohorts_ready = false;
+	// R5e: marcador de semente da escolaridade do interior (mesmo contrato
+	// de Pop; o interior nao tem education[3]/matriz de nivel, so' anos).
+	bool education_seeded = false;
+	std::string education_source;
 	// B2: quintis do interior (20% de pessoas cada; renda por quintil).
 	bool strata_ready = false;
 	double strata_income_share[kIncomeStrata] = {};
@@ -1524,6 +1588,11 @@ struct Region {
 	double income = 0.0;        // renda disponível do dia
 	double employment = 0.0;    // empregados no setor primário
 	double food_spend = 0.0;    // gasto com comida no dia
+	// R5b: degrau 2 (serviços básicos) do interior. O interior não tem o
+	// orçamento completo por célula do urbano; este é o pool EFETIVO calculado
+	// pela mesma forma elástica (alocador declarado, `maslow_region_service_pool`).
+	double maslow_spend[kMaslowLevels] = {};
+	double maslow_level[kMaslowLevels] = {};
 	double food_need = 0.0;     // necessidade (t-eq de grão)
 	double food_consumed = 0.0; // consumido (t-eq de grão)
 	double satisfaction = 0.0;  // satisfação alimentar (0..1)

@@ -400,4 +400,11 @@ void SimCore::set_prices_rework(const PricesRework& flags) {
 	ws_.prices_rework = flags;
 }
 
+void SimCore::set_people_rework(const PeopleRework& flags) {
+	// R5a: o estado efetivo das flags de pessoas. Um mundo sem definitions
+	// fica com `PeopleRework{}` (OFF compilado) e, sem `cohorts`, nenhum pool
+	// aloca celula: save e trajetoria continuam os de antes.
+	ws_.people_rework = flags;
+}
+
 } // namespace ogs

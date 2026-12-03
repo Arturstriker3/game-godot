@@ -1,6 +1,9 @@
 #include "status_city.h"
 
 #include "economy_sim.h"
+#include "sim/cohorts.h"
+#include "sim/employment.h"
+#include "sim/people_metrics.h"
 
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -115,6 +118,61 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	sync_scalar(k.tariff_revenue, scalars.tariff_revenue);
 	sync_scalar(k.productivity_index, scalars.productivity_index);
 	slot.scalar_written_filled = true;
+	// R5.0 (instrumentação sem flag): métricas de pessoas no bloco leve da
+	// cidade. São derivadas do estado que o tick já publica — nenhuma regra lê
+	// de volta. `unemployment_rate` é um escalar por cidade (não entra no
+	// caminho quente do `pop`, que é detalhe sob demanda).
+	dict[k.unemployment_rate] = city.pop.labor_force > 1e-9
+		? city.pop.unemployed / city.pop.labor_force : 0.0;
+	// R5d (medicao pura, decisao do dono): a metrica ILO desconta dos sem vaga
+	// formal a fracao absorvida pela informalidade VIGENTE da cidade. A chave
+	// antiga `unemployment_rate` NAO muda de valor (tambem publicada como
+	// `unemployment_formal`); nenhum consumidor do tick le nenhuma delas.
+	dict[k.unemployment_formal] = dict[k.unemployment_rate];
+	dict[k.unemployment_ilo] = employment::unemployment_ilo_rate(
+		city.pop.unemployed, city.pop.labor_force, city.pop.informal_share);
+	dict[k.informality_rate] = std::clamp(city.pop.informal_share, 0.0, 1.0);
+	// R5d: memória (EMA), postos sazonais fechados e prêmio consecutivo. Só
+	// com `people.employment` ON; OFF mantém o status do R5c.
+	if (ws_.people_rework.employment) {
+		dict[k.unemployment_history] = city.pop.unemployment_history;
+		dict[k.seasonal_layoffs] = city.pop.seasonal_layoffs;
+		dict[k.study_enrollment] = city.pop.study_enrollment;
+		Array premium;
+		for (int dst = 1; dst < kEducationLevels; ++dst) {
+			premium.append(city.pop.wage_by_level[dst]
+				/ std::max(city.pop.wage_by_level[dst - 1], 1e-9));
+		}
+		dict[k.study_premium] = premium;
+	}
+	const auto age_structure = ws_.age_structures.find(city.nation);
+	const double nation_cdr = age_structure != ws_.age_structures.end()
+		? age_structure->second.deaths_per_1000 : 0.0;
+	// R5c: com a demografia TFR ON e as celulas disponiveis, a e0 sai da tabua
+	// ABREVIADA de 8 faixas (D6 quando a nacao tem o arquivo; duplicacao
+	// declarada no fallback). OFF continua a tabua de 5 faixas, bit a bit.
+	double city_life = 0.0;
+	bool life_no_data = false;
+	if (ws_.people_rework.tfr && city.pop.cohorts_ready) {
+		const auto mortality = ws_.mortality8.find(city.nation);
+		const double* weight8 = mortality != ws_.mortality8.end()
+			&& mortality->second.valid ? mortality->second.weight : nullptr;
+		const cohorts::LifeTable8 table = cohorts::life_table_8bands(
+			city.pop.cohorts, city.pop.demography_ready,
+			city.pop.deaths_total, nation_cdr, weight8);
+		city_life = table.e0;
+		life_no_data = table.no_data;
+	} else {
+		city_life = ogs::life_expectancy_5bands(city.pop.age_band,
+			city.pop.demography_ready, city.pop.deaths_total, nation_cdr);
+	}
+	dict[k.life_expectancy] = city_life;
+	// R5c (fix do QA): com a flag ON este booleano declara que o e0 foi
+	// SUPRIMIDO pela guarda de participacao 65+ (a tabua abreviada nao
+	// estima e0 em coorte idosa minuscula). OFF nao ganha chave nova.
+	if (ws_.people_rework.tfr) {
+		dict[k.life_expectancy_no_data] = life_no_data;
+	}
 	// R1a: com o caixa unico regional, o pool privado real. Chave aditiva - so
 	// existe com a flag ligada (status desligado byte-identico ao anterior).
 	// `firm_cash`/`service_cash` continuam publicados como estatistica por setor.
@@ -479,7 +537,90 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			slot.pop_food_written[ws_.food_products.size() + food] =
 				city.pop.consumed_by_category[food];
 		}
+		// R5.0/R5b: `maslow_spend`/`maslow_level` são arrays vazios com a flag
+		// OFF (contrato do R5a, bit a bit). Com `people.maslow` ON saem os 5
+		// valores derivados da compra do dia (não são chave do save, §3.2).
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid;
+		if (maslow_on) {
+			if (!slot.maslow_built) {
+				slot.maslow_spend.resize(kMaslowLevels);
+				slot.maslow_level.resize(kMaslowLevels);
+				pop[k.maslow_spend] = slot.maslow_spend;
+				pop[k.maslow_level] = slot.maslow_level;
+				slot.maslow_built = true;
+			}
+			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+				slot.maslow_spend[k2] = city.pop.maslow_spend[k2];
+				slot.maslow_level[k2] = city.pop.maslow_level[k2];
+			}
+		} else if (!filled) {
+			pop[k.maslow_spend] = Array();
+			pop[k.maslow_level] = Array();
+			slot.maslow_built = false;
+		}
 		filled = true;
+	}
+	// R5a: coortes 8×5 (§3.3). `cohorts_ready` é um booleano barato e é sempre
+	// sincronizado (distingue "sem fonte/flag" de "população 0"); o payload das
+	// 40 células é GRANDE e só sai na ficha detalhada (`heavy` = get_city_status).
+	// No status diário/colunas a chave `cohorts` fica vazia, como no R5.0.
+	{
+		const bool cohorts_ready_now = city.pop.cohorts_ready
+			&& city.pop.cohorts.size()
+				== static_cast<std::size_t>(kCohortCells);
+		const bool ready_changed = !slot.cohorts_ready_synced
+			|| slot.cohorts_ready_written != cohorts_ready_now;
+		if (ready_changed) {
+			pop[k.cohorts_ready] = cohorts_ready_now;
+			slot.cohorts_ready_synced = true;
+			slot.cohorts_ready_written = cohorts_ready_now;
+		}
+		const bool rebuild = heavy && (!slot.cohorts_published
+			|| ready_changed
+			|| slot.cohorts_population_written != city.pop.population);
+		if (!heavy && !slot.cohorts_published) {
+			pop[k.cohorts] = Array();
+			slot.cohorts_published = true;
+		} else if (rebuild) {
+			Array rows;
+			if (cohorts_ready_now) {
+				rows.resize(kCohortBands);
+				for (int band = 0; band < kCohortBands; ++band) {
+					Array row;
+					row.resize(kCohortStrata);
+					for (int stratum = 0; stratum < kCohortStrata;
+							++stratum) {
+						const CohortCell& cell = city.pop.cohorts[
+							static_cast<std::size_t>(
+								band * kCohortStrata + stratum)];
+						Dictionary entry;
+						entry["people"] = cell.people;
+						entry["female"] = cell.female;
+						entry["employed"] = cell.employed;
+						entry["unemployed"] = cell.unemployed;
+						entry["savings"] = cell.savings;
+						entry["edu_years"] = double(cell.edu_years);
+						entry["hires_ema"] = double(cell.hires_ema);
+						entry["layoffs_ema"] = double(cell.layoffs_ema);
+						entry["u_rate_ema"] = double(cell.u_rate_ema);
+						row[stratum] = entry;
+					}
+					rows[band] = row;
+				}
+			}
+			pop[k.cohorts] = rows;
+			slot.cohorts = rows;
+			slot.cohorts_published = true;
+			slot.cohorts_population_written = city.pop.population;
+		}
+	}
+	// R5e: origem declarada da escolaridade do pool (só com a flag ON).
+	// "barro_lee" | "no_data" (sentinela -1 + perfil paramétrico legado).
+	if (ws_.people_rework.education) {
+		pop["education_seed"] = String(
+			city.pop.education_source.c_str());
 	}
 	if (!slot.pop_published) {
 		dict[k.pop] = pop;

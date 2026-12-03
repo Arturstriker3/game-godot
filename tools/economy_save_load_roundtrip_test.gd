@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Teste de determinismo do save/load do núcleo econômico C++ (revisão Q-008/S5).
 ##
@@ -13,7 +13,17 @@ extends SceneTree
 ## goldens S0 (`real_60_ai`). Aqui o que se isola é o round-trip do núcleo.
 ##
 ##   godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd \
-##     [--days=60] [--save-at=30] [--mode=world|demo]
+##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1] \
+##     [--people-maslow=0/1] [--people-tfr=0/1] [--maslow-elasticity=e2,e3,e4] \
+##     [--maslow-income-exponent=g2,g3,g4]
+##
+## `--people-cohorts=1` (R5a) liga `rework.people.cohorts` e carrega a estrutura
+## de OITO faixas antes do mundo: exercita o save v46 (bloco `cohorts`) no
+## round-trip real e imprime o tamanho do JSON do save (gate do §4.3-C).
+## `--people-maslow=1` (R5b) liga o consumo Maslow (exige coortes, N10) e as
+## curvas: sem elas, usa as PROVISÓRIAS DECLARADAS de R5.md §R5b. Os contadores
+## acumulados do gate B no status (`status.maslow.cells/checks/max_*`) saem da
+## comparação (não são estado salvo); o teste cobra `cells` > 0 e 0 violações.
 
 const GeographyServiceScript := preload("res://core/economy/geography_service.gd")
 ## B3: dado de região (estados inteiros) — anexa `region` a cada cidade.
@@ -32,15 +42,55 @@ const SERVICES_PATH := "res://data/definitions/economy/services.json"
 const CURRENCIES_PATH := "res://data/definitions/economy/currencies.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
+const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
+const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
+const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
 const HOUSING_PATH := "res://data/definitions/economy/housing.json"
 const MUNICIPAL_FINANCE_PATH := "res://data/definitions/economy/municipal_finance.json"
+## R5g: grupo de renda por nacao (D3). So' e' carregado quando o braco
+## `--r5g-income-groups=1` pede, para que o round-trip default continue com os
+## pins de antes da semente (a semantica de save/load nao muda; a semente muda
+## apenas o VALOR inicial de `informal_share` de um mundo novo).
+const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 
 var _days := 60
 var _save_at := 30
 var _mode := "world"
+## R5a: braço do save v46 (coortes). Sem a flag, o teste continua o de antes.
+var _people_cohorts := false
+## R5b: braço do consumo Maslow (exige coortes) e as duas curvas declaradas.
+var _people_maslow := false
+var _people_tfr := false
+## R5d: braco do emprego persistente (exige coortes; save com pending_layoffs).
+var _people_employment := false
+## R5e: braco da escolaridade real (exige coortes; save com o marcador
+## aditivo `education`).
+var _people_education := false
+var _education_seed := "barro_lee"
+var _education_seed_set := false
+## R5f: migracao por trajetoria (exige coortes). O D2 e' estatico e entra
+## antes do load; o bloco aditivo `migration_trajectory` viaja no save.
+var _people_migration := false
+## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
+## false = pins de save/load inalterados; true = exercita o seed novo.
+var _informality_groups := false
+var _maslow_elasticity := PackedFloat64Array()
+var _maslow_income_exponent := PackedFloat64Array()
+# R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
+# docs/economy/rework/R5.md §R5b). Só valem quando o teste pede Maslow sem
+# passar as curvas — a calibração substitui os valores no rework.json.
+const MASLOW_ELASTICITY_DECLARED := [0.60, 0.30, 0.15]
+const MASLOW_INCOME_EXPONENT_DECLARED := [0.0, 0.5, 1.0]
 var _failures: Array[String] = []
+## R5a: status final dos dois braços, para publicar o primeiro campo divergente.
+var _straight_status_json := ""
+var _split_status_json := ""
+var _straight_save: Dictionary = {}
+var _split_save: Dictionary = {}
 
 
 func _init() -> void:
@@ -51,6 +101,87 @@ func _init() -> void:
 			_save_at = clampi(int(arg.split("=", true, 1)[1]), 1, _days - 1)
 		elif arg.begins_with("--mode="):
 			_mode = String(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--people-cohorts"):
+			_people_cohorts = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-maslow="):
+			_people_maslow = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-maslow"):
+			_people_maslow = true
+		elif arg.begins_with("--people-tfr="):
+			_people_tfr = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-tfr"):
+			_people_tfr = true
+		elif arg.begins_with("--people-employment="):
+			_people_employment = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-employment"):
+			_people_employment = true
+		elif arg.begins_with("--people-education-seed="):
+			_education_seed = arg.split("=", true, 1)[1]
+			_education_seed_set = true
+		elif arg.begins_with("--people-education="):
+			_people_education = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-education"):
+			_people_education = true
+		elif arg.begins_with("--people-migration="):
+			_people_migration = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--people-migration"):
+			_people_migration = true
+		elif arg.begins_with("--r5g-income-groups="):
+			_informality_groups = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r5g-income-groups"):
+			_informality_groups = true
+		elif arg.begins_with("--maslow-elasticity="):
+			_maslow_elasticity = _parse_triplet(
+				arg.split("=", true, 1)[1])
+		elif arg.begins_with("--maslow-income-exponent="):
+			_maslow_income_exponent = _parse_triplet(
+				arg.split("=", true, 1)[1])
+	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
+		_people_cohorts = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "":
+		_people_maslow = OS.get_environment("OGS_C1_PEOPLE_MASLOW") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_TFR") != "":
+		_people_tfr = OS.get_environment("OGS_C1_PEOPLE_TFR") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "":
+		_people_employment = \
+			OS.get_environment("OGS_C1_PEOPLE_EMPLOYMENT") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "":
+		_people_education = \
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "":
+		_people_migration = \
+			OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "0"
+	if OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "":
+		_informality_groups = \
+			OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "0"
+	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
+		_education_seed = String(
+			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
+		_education_seed_set = true
+	# N10: maslow exige coortes; sem curvas explícitas valem as DECLARADAS.
+	if _people_maslow:
+		_people_cohorts = true
+		if _maslow_elasticity.size() != 3:
+			_maslow_elasticity = PackedFloat64Array(
+				MASLOW_ELASTICITY_DECLARED)
+		if _maslow_income_exponent.size() != 3:
+			_maslow_income_exponent = PackedFloat64Array(
+				MASLOW_INCOME_EXPONENT_DECLARED)
+	# R5c (N10): `tfr` tambem exige coortes.
+	if _people_tfr:
+		_people_cohorts = true
+	# R5d (N10): emprego persistente tambem exige coortes.
+	if _people_employment:
+		_people_cohorts = true
+	# R5e (N10): escolaridade tambem exige coortes; ON usa o D1 por default.
+	if _people_education:
+		_people_cohorts = true
+		if not _education_seed_set:
+			_education_seed = "barro_lee"
+	# R5f (N10): migracao por trajetoria tambem exige coortes.
+	if _people_migration:
+		_people_cohorts = true
 	_run()
 	if _failures.is_empty():
 		quit(0)
@@ -94,6 +225,17 @@ func _sha(json_str: String) -> String:
 	return json_str.sha256_text()
 
 
+## R5b: lê uma trinca "a,b,c" das curvas (vazia se a forma for inválida).
+func _parse_triplet(text: String) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var parts := text.split(",", false)
+	if parts.size() != 3:
+		return out
+	for part in parts:
+		out.append(float(part.strip_edges()))
+	return out
+
+
 ## Carrega as tabelas externas (bens/receitas/necessidades/serviços/moedas/
 ## emprego) ANTES de inicializar o mundo — mesma ordem do jogo ao vivo. O load
 ## (`from_dict`) resolve a receita de cada construção por id, então as
@@ -116,6 +258,69 @@ func _load_chains(sim) -> void:
 		var age_structure := _load_dict(AGE_STRUCTURE_PATH)
 		if not age_structure.is_empty():
 			sim.set_age_structure(age_structure)
+	# R5a/R5b: estrutura de 8 faixas + flags `people` (save v46), antes do
+	# mundo e antes do `from_dict` (que deriva as células do v45 no load).
+	if _people_cohorts and sim.has_method("set_age_structure8"):
+		var age8 := _load_dict(AGE_STRUCTURE_8_PATH)
+		if not age8.is_empty():
+			sim.set_age_structure8(age8)
+		if _people_tfr and sim.has_method("set_mortality_by_age8"):
+			var mortality := _load_dict(MORTALITY_BY_AGE_PATH)
+			if not mortality.is_empty():
+				sim.set_mortality_by_age8(mortality)
+		# R5e: escolaridade por faixa (D1), definicao estatica antes do load.
+		if _people_education and sim.has_method("set_education_attainment"):
+			var education := _load_dict(EDUCATION_ATTAINMENT_PATH)
+			if not education.is_empty():
+				sim.set_education_attainment(education)
+				var info: Variant = {}
+				if sim.has_method("get_education_attainment_info"):
+					info = sim.get_education_attainment_info()
+				print("[rt] R5e D1 escolaridade: %d nacoes (status=%s)" % [
+					int((info as Dictionary).get("nations", 0)),
+					String((info as Dictionary).get("status", "missing"))])
+		# R5f: trajetoria de urbanizacao (D2), definicao estatica antes do load.
+		if _people_migration and sim.has_method("set_urban_trajectory"):
+			var trajectory := _load_dict(URBAN_TRAJECTORY_PATH)
+			if not trajectory.is_empty():
+				sim.set_urban_trajectory(trajectory)
+				var info: Variant = {}
+				if sim.has_method("get_urban_trajectory_info"):
+					info = sim.get_urban_trajectory_info()
+				print("[rt] R5f D2 urbanizacao: %d nacoes (status=%s)" % [
+					int((info as Dictionary).get("nations", 0)),
+					String((info as Dictionary).get("status", "missing"))])
+		# Só o bloco `people`: o teste isola o núcleo (bancos/externo/preços
+		# ficam no default compilado, como no braço sem coortes).
+		var people := {"cohorts": true}
+		if _people_maslow:
+			people["maslow"] = true
+			people["maslow_elasticity"] = [
+				_maslow_elasticity[0], _maslow_elasticity[1],
+				_maslow_elasticity[2]]
+			people["maslow_income_exponent"] = [
+				_maslow_income_exponent[0], _maslow_income_exponent[1],
+				_maslow_income_exponent[2]]
+		if _people_tfr:
+			people["tfr"] = true
+		if _people_employment:
+			people["employment"] = true
+		if _people_education:
+			people["education"] = true
+			people["education_seed"] = _education_seed
+		if _people_migration:
+			people["migration"] = true
+		sim.set_rework_params({"people": people})
+		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
+		# split de mortes na duplicacao silenciosa.
+		if _people_tfr and sim.has_method("get_mortality_by_age8_info"):
+			var info: Variant = sim.get_mortality_by_age8_info()
+			var loaded := 0
+			if info is Dictionary:
+				loaded = int((info as Dictionary).get("nations", 0))
+			print("[rt] R5c D6 mortalidade: %d nacoes" % loaded)
+			if loaded == 0:
+				push_error("R5c: D6 vazio no round-trip com TFR ON")
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
@@ -154,20 +359,66 @@ func _make_world() -> Object:
 		return sim
 	# B3: região (estados inteiros) viaja no save pelo bloco `region`.
 	RegionDataScript.attach(cities)
+	# R5g: a semente por grupo de renda precisa entrar ANTES do mundo (a
+	# informalidade e' semeada em `initialize_world`). Sem a flag, os pins
+	# default de save/load continuam identicos.
+	if _informality_groups and sim.has_method("set_income_groups"):
+		sim.set_income_groups(_load_dict(LABOR_MARKET_PATH))
+		var group_info: Dictionary = {}
+		if sim.has_method("get_income_groups_info"):
+			var raw: Variant = sim.get_income_groups_info()
+			if raw is Dictionary:
+				group_info = raw
+		print("[rt] R5g grupos de renda: %d nacoes" \
+			% int(group_info.get("nations", 0)))
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
 	return sim
+
+
+## Tica um dia pelo caminho do JOGO (`tick_and_publish` + `get_status`): o
+## retrato semanal de trabalho das nações continua valendo após o load. O
+## `tick_day()` dos goldens desliga a semeadura semanal e, num cache frio
+## (pós-load), publicaria o dia corrente — divergência de STATUS, não de mundo.
+func _tick(sim) -> Dictionary:
+	sim.tick_and_publish()
+	return sim.get_status()
+
+
+## R5b: o bloco `maslow` do status são CONTADORES acumulados de diagnóstico
+## (`cells`, `checks`, `max_*_error`), não estado do mundo — o save não os
+## carrega e, depois do load, eles recomeçam do zero. Comparar o bloco faria o
+## braço direto (60 d de contagem) divergir do split (30 d + 30 d) mesmo com o
+## mundo idêntico. O estado Maslow de verdade (`maslow_spend`/`maslow_level`)
+## continua comparado dentro das fichas de cidade/região; aqui o bloco sai da
+## comparação e é SUBSTITUÍDO por uma checagem explícita: com Maslow ligado o
+## gate B precisa ter rodado (`cells` > 0) e 0 violações (os limiares são os do
+## próprio gate: identidade/orçamento <= 1e-6, partida dobrada <= 1e-9).
+func _status_for_compare(status: Dictionary) -> Dictionary:
+	var out: Dictionary = status.duplicate(true)
+	var diag: Variant = out.get("maslow", {})
+	if diag is Dictionary and not (diag as Dictionary).is_empty():
+		if int((diag as Dictionary).get("cells", 0)) <= 0:
+			_fail("maslow: gate B nao rodou (status.maslow.cells = 0)")
+		var violations := int((diag as Dictionary).get("violations", 0))
+		if violations != 0:
+			_fail("maslow: gate B com %d violacoes" % violations)
+	out.erase("maslow")
+	return out
 
 
 ## Tica `days` dias e devolve {save_sha256, status_sha256} do estado final.
 func _run_straight(days: int) -> Dictionary:
 	var sim := _make_world()
 	for day in days:
-		var status: Dictionary = sim.tick_day()
+		var status: Dictionary = _tick(sim)
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
 			_fail("direto: dia %d: invariante violado: %s" % [day + 1, String(violations[0])])
 			break
+	_straight_save = sim.to_dict()
+	_straight_status_json = JSON.stringify(
+		_status_for_compare(sim.get_status()), "", true, true)
 	return _final_hashes(sim)
 
 
@@ -176,33 +427,91 @@ func _run_straight(days: int) -> Dictionary:
 func _run_split(save_at: int, days: int) -> Dictionary:
 	var sim := _make_world()
 	for day in save_at:
-		var status: Dictionary = sim.tick_day()
+		var status: Dictionary = _tick(sim)
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
 			_fail("split: dia %d: invariante violado antes do save: %s" % [
 				day + 1, String(violations[0])])
 			break
 	var snapshot: Dictionary = sim.to_dict()
+	# Diagnóstico: serializa o snapshot ANTES do load (o load não pode mutar o
+	# documento) e compara com o que o mundo carregado devolve.
+	var snapshot_json := JSON.stringify(snapshot, "", true, true)
 
 	var restored = EconomySim.new()
 	_load_chains(restored)
 	restored.from_dict(snapshot)
+	var reloaded_json := JSON.stringify(restored.to_dict(), "", true, true)
+	if snapshot_json == reloaded_json:
+		print("[roundtrip] load diff: nenhum")
+	else:
+		var before: Variant = JSON.parse_string(snapshot_json)
+		var after: Variant = JSON.parse_string(reloaded_json)
+		var load_diff := _first_diff(before, after, "load")
+		print("[roundtrip] load diff: " + load_diff)
+		var re := RegEx.new()
+		re.compile("cities\\[(\\d+)\\]")
+		var match := re.search(load_diff)
+		if match != null:
+			var index := int(match.get_string(1))
+			var city_before: Dictionary = before["cities"][index]
+			var city_after: Dictionary = after["cities"][index]
+			print("[roundtrip] city %s: strata antes=%s depois=%s" % [
+				String(city_before.get("id", "?")),
+				str(city_before["pop"].get("strata", {})),
+				str(city_after["pop"].get("strata", {}))])
 
 	for day in range(save_at, days):
-		var status: Dictionary = restored.tick_day()
+		var status: Dictionary = _tick(restored)
 		var violations: Array = status.get("invariant_violations", [])
 		if violations.size() > 0:
 			_fail("split: dia %d: invariante violado após carregar: %s" % [
 				day + 1, String(violations[0])])
 			break
+	_split_save = restored.to_dict()
+	_split_status_json = JSON.stringify(
+		_status_for_compare(restored.get_status()), "", true, true)
 	return _final_hashes(restored)
+
+
+## Primeiro campo divergente entre dois status (mesma árvore de dicionários).
+func _first_diff(left: Variant, right: Variant, path: String) -> String:
+	if typeof(left) != typeof(right):
+		return "%s: tipo %d != %d" % [path, typeof(left), typeof(right)]
+	if left is Dictionary:
+		for key: Variant in left.keys():
+			if not right.has(key):
+				return "%s.%s: ausente no split" % [path, String(key)]
+			var diff := _first_diff(left[key], right[key], path + "." + String(key))
+			if not diff.is_empty():
+				return diff
+		for key: Variant in right.keys():
+			if not left.has(key):
+				return "%s.%s: ausente no direto" % [path, String(key)]
+		return ""
+	if left is Array:
+		if left.size() != right.size():
+			return "%s: tamanho %d != %d" % [path, left.size(), right.size()]
+		for index in left.size():
+			var diff := _first_diff(left[index], right[index],
+				path + "[%d]" % index)
+			if not diff.is_empty():
+				return diff
+		return ""
+	if left != right:
+		return "%s: %s != %s" % [path, str(left), str(right)]
+	return ""
 
 
 func _final_hashes(sim) -> Dictionary:
 	var save_dict: Dictionary = sim.to_dict()
-	var status_dict: Dictionary = sim.get_status()
+	var status_dict: Dictionary = _status_for_compare(sim.get_status())
+	# Mesma serialização do hash (ordenada, precisão total): o tamanho medido é
+	# o do JSON do save, a métrica do gate de tamanho (R5_plano.md §4.3-C).
+	var save_json := JSON.stringify(save_dict, "", true, true)
 	return {
-		"save_sha256": _sha(JSON.stringify(save_dict, "", true, true)),
+		"save_sha256": _sha(save_json),
+		"save_bytes": save_json.length(),
 		"status_sha256": _sha(JSON.stringify(status_dict, "", true, true)),
 	}
 
@@ -210,17 +519,34 @@ func _final_hashes(sim) -> Dictionary:
 func _run() -> void:
 	var straight := _run_straight(_days)
 	var split := _run_split(_save_at, _days)
+	var straight_mb := float(straight.get("save_bytes", 0)) / 1048576.0
+	var split_mb := float(split.get("save_bytes", 0)) / 1048576.0
 
-	print("[roundtrip] direto %dd     save=%s status=%s" % [
-		_days, straight.get("save_sha256", "?"), straight.get("status_sha256", "?")])
-	print("[roundtrip] split %d+%dd  save=%s status=%s" % [
-		_save_at, _days - _save_at, split.get("save_sha256", "?"), split.get("status_sha256", "?")])
+	print("[roundtrip] direto %dd     save=%s (%.2f MB) status=%s" % [
+		_days, straight.get("save_sha256", "?"), straight_mb,
+		straight.get("status_sha256", "?")])
+	print("[roundtrip] split %d+%dd  save=%s (%.2f MB) status=%s" % [
+		_save_at, _days - _save_at, split.get("save_sha256", "?"), split_mb,
+		split.get("status_sha256", "?")])
+	if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
+		var save_diff := _first_diff(_straight_save, _split_save, "save")
+		if not save_diff.is_empty():
+			print("[roundtrip] primeiro diff no save: " + save_diff)
+	if String(straight.get("status_sha256", "")) != String(split.get("status_sha256", "")):
+		var straight_status: Variant = JSON.parse_string(_straight_status_json)
+		var split_status: Variant = JSON.parse_string(_split_status_json)
+		var diff := _first_diff(straight_status, split_status, "status")
+		if not diff.is_empty():
+			print("[roundtrip] primeiro diff: " + diff)
 
 	if _failures.is_empty():
 		if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
 			_fail("save: direto != split (load no dia %d não reproduz o estado direto)" % _save_at)
 		if String(straight.get("status_sha256", "")) != String(split.get("status_sha256", "")):
 			_fail("status: direto != split (load no dia %d não reproduz o estado direto)" % _save_at)
+		if int(straight.get("save_bytes", 0)) != int(split.get("save_bytes", 0)):
+			_fail("save: tamanho direto != split (%.2f MB vs %.2f MB)" % [
+				straight_mb, split_mb])
 
 	if _failures.is_empty():
 		print("[roundtrip] OK: save no dia %d + continuar até %d == rodar %d dias direto (0 diffs)." % [

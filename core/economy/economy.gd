@@ -123,10 +123,30 @@ const FX_REGIMES_PATH := "res://data/definitions/economy/fx_regimes_2026.json"
 const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employment.json"
 ## B1: estrutura etária por nação (definição estática; coortes ainda não).
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
+## R5a: estrutura de OITO faixas (WPP2024, mesma fonte/ano do arquivo de 5
+## faixas). Definição estática; só é lida com `rework.people.cohorts`.
+## Ausente = todo pool fica no caminho legado (cohorts_ready = false).
+const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
+## R5c: mortalidade por faixa da WPP (D6/R5-D10). Opcional: sem o arquivo a
+## repartição de mortes de 65+ fica na duplicação declarada (pesos iguais).
+const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
+## R5e: escolaridade por faixa do Barro-Lee 2010 (D1). Definição estática;
+## só é lida com `rework.people.education` + `education_seed = "barro_lee"`.
+## Nação ausente = no_data declarado (edu_years = -1), nunca interpolação.
+const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_attainment.json"
+## R5f: trajetória de urbanização da WUP (D2/R5-D8, base 2026). Definição
+## estática; só é lida com `rework.people.migration`. Ausente = todas as
+## nações ficam no mecanismo de utilidade legado (`migration_anchor = "none"`)
+## e o boot publica erro visível (guarda anti-silêncio do R5e).
+const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
 ## B7: taxa de emprego informal por nação (ILOSTAT/ILO) e cobertura de saúde
 ## de referência (WHO UHC SCI). O loader tolera arquivo ausente (cai na âncora
 ## de renda / kHealthAccessDefault quando a nação não tem entrada).
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
+## R5g: grupo de renda por nação (World Bank CLASS.xlsx, o mesmo D3 da
+## calibração de desemprego). O núcleo usa o grupo como default de
+## informalidade APENAS para nação sem dado ILOSTAT (proxy declarado).
+const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 ## §19 (W0): solo urbano, moradia e prefeitura por cidade.
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
@@ -243,8 +263,39 @@ func _ready() -> void:
 	# as demais definições; binário anterior ao B1 não tem o método.
 	if sim.has_method("set_age_structure"):
 		sim.set_age_structure(_load_json_dict(AGE_STRUCTURE_PATH))
+	# R5a: estrutura de 8 faixas (definição estática, lida só com
+	# `rework.people.cohorts`). Opcional: sem o arquivo o núcleo mantém o
+	# caminho legado e o status publica `cohorts_ready = false`.
+	if sim.has_method("set_age_structure8"):
+		sim.set_age_structure8(_load_json_dict_optional(AGE_STRUCTURE_8_PATH))
+	# R5c: mortalidade por faixa (WPP/D6). Definição estática, só lida com
+	# `people.tfr`; ausente = duplicação declarada na repartição de mortes.
+	if sim.has_method("set_mortality_by_age8"):
+		var mortality := _load_json_dict_optional(MORTALITY_BY_AGE_PATH)
+		sim.set_mortality_by_age8(mortality)
+		_verify_mortality8_load(sim, mortality)
+	# R5e: escolaridade por faixa (D1). Definição estática, antes do mundo;
+	# ausente = as nações ficam em no_data e o perfil paramétrico legado.
+	if sim.has_method("set_education_attainment"):
+		var education := _load_json_dict_optional(EDUCATION_ATTAINMENT_PATH)
+		sim.set_education_attainment(education)
+		_verify_education_load(sim, education)
+	# R5f: trajetória de urbanização (D2). Definição estática, antes do mundo;
+	# ausente = as nações ficam no mecanismo de utilidade e o status marca
+	# `migration_anchor = "none"` (a guarda publica o erro com a flag ON).
+	if sim.has_method("set_urban_trajectory"):
+		var trajectory := _load_json_dict_optional(URBAN_TRAJECTORY_PATH)
+		sim.set_urban_trajectory(trajectory)
+		_verify_migration_load(sim, trajectory)
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
+	# R5g: grupo de renda por nação ANTES da informalidade. Sem o mapa, a
+	# nação sem dado ILOSTAT voltaria ao default único legado; a guarda
+	# `_verify_income_groups_load` torna essa ausência visível no boot.
+	if sim.has_method("set_income_groups"):
+		var labor_market := _load_json_dict_optional(LABOR_MARKET_PATH)
+		sim.set_income_groups(labor_market)
+		_verify_income_groups_load(sim, labor_market)
 	if sim.has_method("set_informality"):
 		sim.set_informality(_load_json_dict_optional(INFORMALITY_PATH))
 	if sim.has_method("set_health_access"):
@@ -509,6 +560,219 @@ func _load_json_dict_optional(path: String) -> Dictionary:
 	var data: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
 	return data if typeof(data) == TYPE_DICTIONARY else {}
+
+
+## R5g (guarda anti-silêncio): prova de boot da carga do grupo de renda. Sem
+## `income_group_by_nation`, a nação sem dado ILOSTAT de informalidade cairia
+## no default único legado SEM aviso — exatamente o que o R5g remove. Arquivo
+## ausente/vazio ou sem o mapa é erro visível; na ausência do método (binário
+## antigo), a carga nem é tentada.
+func _verify_income_groups_load(sim: Object, labor_market: Dictionary) -> void:
+	var expected := 0
+	var by_nation: Variant = labor_market.get("income_group_by_nation", {})
+	if by_nation is Dictionary:
+		expected = (by_nation as Dictionary).size()
+	var info: Dictionary = {}
+	if sim.has_method("get_income_groups_info"):
+		var raw: Variant = sim.get_income_groups_info()
+		if raw is Dictionary:
+			info = raw
+	var loaded := int(info.get("nations", 0))
+	if expected > 0 and loaded == expected:
+		print("[R5g] grupo de renda: %d nações (HIC=%d UMC=%d LMC=%d LIC=%d INX=%d)"
+			% [loaded,
+			int((info.get("groups", {}) as Dictionary).get("HIC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("UMC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("LMC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("LIC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("INX", 0))])
+		return
+	push_error(("R5g: grupo de renda ausente/incompleto (%d/%d nações); "
+		+ "nações sem dado ILOSTAT de informalidade usariam o default legado "
+		+ "em silêncio") % [loaded, expected])
+
+
+## R5c (fix do QA): prova de boot da carga do D6 e guarda anti-silêncio. O
+## núcleo reparte as mortes com o D6; antes, sem o bind, o GDScript pulava o
+## arquivo (`has_method` falso) e o split caía na duplicação sem aviso. Aqui
+## o carregamento é conferido contra o próprio JSON quando `people.tfr` está
+## ON: zero ou incompleto é erro visível, nunca silêncio.
+func _verify_mortality8_load(sim: Object, mortality: Dictionary) -> void:
+	var expected := 0
+	var nations_v: Variant = mortality.get("nations", {})
+	if nations_v is Dictionary:
+		expected = (nations_v as Dictionary).size()
+	var loaded := -1
+	if sim.has_method("get_mortality_by_age8_info"):
+		var info: Variant = sim.get_mortality_by_age8_info()
+		if info is Dictionary:
+			loaded = int((info as Dictionary).get("nations", 0))
+	var tfr_on := false
+	if sim.has_method("get_rework_params"):
+		var params: Variant = sim.get_rework_params()
+		if params is Dictionary:
+			var people: Variant = (params as Dictionary).get("people", {})
+			if people is Dictionary:
+				tfr_on = bool((people as Dictionary).get("tfr", false))
+	if not tfr_on:
+		return
+	if loaded < 0:
+		push_error(("R5c: binário sem get_mortality_by_age8_info; "
+			+ "carga do D6 não verificada com people.tfr ON"))
+		return
+	print("[R5c] D6 mortalidade por faixa: %d/%d nações (tfr ON)"
+		% [loaded, expected])
+	if expected > 0 and loaded < expected:
+		push_error(("R5c: D6 incompleto (%d/%d nações) com people.tfr ON; "
+			+ "as nações faltantes usariam a duplicação") % [loaded, expected])
+
+
+## R5e (fix do QA): guarda anti-silêncio do D1, irmã da R5c do D6. Com
+## `people.education` ON, um D1 vazio/ausente (ou sem a fonte declarada
+## Barro-Lee) não pode virar `status=missing` mudo: o boot publica erro
+## visível. Função pura para o teste de regressão poder chamá-la sem mundo.
+static func education_boot_status(sim: Object,
+		education: Dictionary) -> Dictionary:
+	var out := {
+		"enabled": false,
+		"seed": "",
+		"expected": 0,
+		"loaded": -1,
+		"status": "missing",
+		"source_ok": false,
+		"errors": PackedStringArray(),
+	}
+	if sim.has_method("get_rework_params"):
+		var params: Variant = sim.get_rework_params()
+		if params is Dictionary:
+			var people: Variant = (params as Dictionary).get("people", {})
+			if people is Dictionary:
+				out["enabled"] = bool(
+					(people as Dictionary).get("education", false))
+				out["seed"] = String(
+					(people as Dictionary).get("education_seed", ""))
+	if not bool(out["enabled"]):
+		return out
+	var nations: Variant = education.get("nations", {})
+	if nations is Dictionary:
+		out["expected"] = (nations as Dictionary).size()
+	var source := String(education.get("source", ""))
+	out["source_ok"] = source.to_lower().contains("barro")
+	if sim.has_method("get_education_attainment_info"):
+		var info: Variant = sim.get_education_attainment_info()
+		if info is Dictionary:
+			out["loaded"] = int((info as Dictionary).get("nations", -1))
+			out["status"] = String(
+				(info as Dictionary).get("status", "missing"))
+	var errors: PackedStringArray = out["errors"]
+	if String(out["seed"]) != "barro_lee":
+		errors.append("education_seed efetivo e' '%s' (exige barro_lee)"
+			% out["seed"])
+	if int(out["expected"]) <= 0:
+		errors.append("D1 ausente/vazio (sem nacoes em education_attainment)")
+	if not bool(out["source_ok"]):
+		errors.append("D1 sem a fonte declarada Barro-Lee (`source`)")
+	if int(out["loaded"]) <= 0 or String(out["status"]) == "missing":
+		errors.append("D1 nao carregou no nucleo (loaded=%d, status=%s)"
+			% [int(out["loaded"]), out["status"]])
+	elif int(out["loaded"]) < int(out["expected"]):
+		errors.append("D1 incompleto (%d/%d nacoes)"
+			% [int(out["loaded"]), int(out["expected"])])
+	out["errors"] = errors
+	return out
+
+
+## Publica o estado do D1 no boot e transforma cada falha em `push_error`
+## visível. OFF continua silencioso (o caminho legado é válido).
+func _verify_education_load(sim: Object, education: Dictionary) -> void:
+	var status := education_boot_status(sim, education)
+	if not bool(status.get("enabled", false)):
+		return
+	print(("[R5e] D1 escolaridade no boot: %d/%d nacoes, status=%s, "
+		+ "seed=%s, fonte_ok=%s")
+		% [int(status.get("loaded", -1)), int(status.get("expected", 0)),
+		String(status.get("status", "missing")), String(status.get("seed", "")),
+		"1" if bool(status.get("source_ok", false)) else "0"])
+	var errors: PackedStringArray = status.get("errors", PackedStringArray())
+	for message: String in errors:
+		push_error(("R5e: %s (education ON; a escolaridade cairia em no_data "
+			+ "silencioso)") % message)
+
+
+## R5f (guarda anti-silêncio): com `people.migration` ON, um D2
+## vazio/ausente, sem a fonte WUP declarada ou sem 2026 como base não pode
+## virar "migração legada" muda: o boot publica erro visível. Função pura
+## para o teste de regressão poder chamá-la sem mundo.
+static func migration_boot_status(sim: Object,
+		trajectory: Dictionary) -> Dictionary:
+	var out := {
+		"enabled": false,
+		"expected": 0,
+		"loaded": -1,
+		"status": "missing",
+		"source_ok": false,
+		"base_year": 0,
+		"last_year": 0,
+		"errors": PackedStringArray(),
+	}
+	if sim.has_method("get_rework_params"):
+		var params: Variant = sim.get_rework_params()
+		if params is Dictionary:
+			var people: Variant = (params as Dictionary).get("people", {})
+			if people is Dictionary:
+				out["enabled"] = bool((people as Dictionary).get(
+					"migration", false))
+	if not bool(out["enabled"]):
+		return out
+	var nations: Variant = trajectory.get("nations", {})
+	if nations is Dictionary:
+		out["expected"] = (nations as Dictionary).size()
+	var source := String(trajectory.get("source", ""))
+	var source_lower := source.to_lower()
+	out["source_ok"] = source_lower.contains("world urbanization") \
+		or source_lower.contains("wup")
+	out["base_year"] = int(trajectory.get("base_year", 0))
+	out["last_year"] = int(trajectory.get("last_year", 0))
+	if sim.has_method("get_urban_trajectory_info"):
+		var info: Variant = sim.get_urban_trajectory_info()
+		if info is Dictionary:
+			out["loaded"] = int((info as Dictionary).get("nations", -1))
+			out["status"] = String(
+				(info as Dictionary).get("status", "missing"))
+	var errors: PackedStringArray = out["errors"]
+	if int(out["expected"]) <= 0:
+		errors.append("D2 ausente/vazio (sem nacoes em urban_trajectory_wup)")
+	if not bool(out["source_ok"]):
+		errors.append("D2 sem a fonte declarada WUP (`source`)")
+	if int(out["base_year"]) != 2026:
+		errors.append("D2 sem 2026 como ano-base (base_year=%d)"
+			% int(out["base_year"]))
+	if int(out["loaded"]) <= 0 or String(out["status"]) == "missing":
+		errors.append("D2 nao carregou no nucleo (loaded=%d, status=%s)"
+			% [int(out["loaded"]), out["status"]])
+	elif int(out["loaded"]) < int(out["expected"]):
+		errors.append("D2 incompleto (%d/%d nacoes)"
+			% [int(out["loaded"]), int(out["expected"])])
+	out["errors"] = errors
+	return out
+
+
+## Publica o estado do D2 no boot e transforma cada falha em `push_error`
+## visível. OFF continua silencioso (o caminho legado é válido).
+func _verify_migration_load(sim: Object, trajectory: Dictionary) -> void:
+	var status := migration_boot_status(sim, trajectory)
+	if not bool(status.get("enabled", false)):
+		return
+	print(("[R5f] D2 urbanizacao no boot: %d/%d nacoes, status=%s, "
+		+ "base=%s..%s, fonte_ok=%s")
+		% [int(status.get("loaded", -1)), int(status.get("expected", 0)),
+		String(status.get("status", "missing")), str(status.get("base_year", 0)),
+		str(status.get("last_year", 0)),
+		"1" if bool(status.get("source_ok", false)) else "0"])
+	var errors: PackedStringArray = status.get("errors", PackedStringArray())
+	for message: String in errors:
+		push_error(("R5f: %s (migration ON; a trajetoria cairia no gap de "
+			+ "utilidade em silencio)") % message)
 
 
 ## Lê as nações do cenário (JSON) para `_nations` (tag -> {name, flag}).

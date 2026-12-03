@@ -169,6 +169,156 @@ struct AgeStructure {
 	bool valid = false;
 };
 
+// R5a — estrutura etária de OITO faixas (age_structure_8bands_2026.json).
+// Mesma fonte/ano/SHA do arquivo de cinco faixas; `band` é a fração da
+// população e `female_share` a fração feminina DENTRO da faixa. Definição
+// estática, como `AgeStructure` (não é estado do mundo).
+struct AgeStructure8 {
+	double band[8] = {};
+	double female_share[8] = {};
+	double births_per_1000 = 0.0;
+	double deaths_per_1000 = 0.0;
+	// R5c: TFR do WPP (2026) e `k_tfr` derivado no load desta mesma entrada
+	// (`tfr` = WPP puro; modificadores OFF). `k_tfr` tem dimensao [1/ano]:
+	// k = (CBR/1000) / (TFR * W15-49/P). `k_valid=false` (TFR ou mulheres
+	// ferteis ausentes) mantem o caminho CBR legado e publica
+	// `tfr_k_source = "none"`; nunca se interpola k.
+	double tfr = 0.0;
+	double k_tfr = 0.0;
+	double w15_49_frac = 0.0;
+	// Erro relativo de identidade do dia 0 (motor TFR vs CBR do arquivo),
+	// calculado no load a partir da MESMA conta da semeadura. E' diagnostico
+	// estatico (nao muda com o tempo nem com o save).
+	double seed_identity_error = 0.0;
+	bool k_valid = false;
+	bool valid = false;
+};
+
+// R5c - mortalidade por faixa (mortality_by_age_2026.json, D6/R5-D10).
+// `weight` e' o indice de mortalidade relativa por faixa da WPP2024
+// (mortes_i/pop_i normalizado para media 1 ponderada por populacao). Ele
+// REFINA o gradiente DENTRO de cada par de 8 faixas (25-34/35-44,
+// 45-54/55-64, 65-74/75+) sem mudar a massa de mortes da faixa antiga: a
+// duplicacao de `kAgeDeathWeight` continua sendo o fallback declarado.
+struct MortalityByAge8 {
+	double weight[8] = {};
+	double e0_wpp = 0.0;
+	bool valid = false;
+};
+
+// R5e - escolaridade por faixa (education_attainment.json, pipeline D1).
+// `years[band]` e' o `yr_sch` medio do Barro-Lee 2010 das 8 faixas; a faixa
+// 0-14 e' 0 por construcao. `share[band][3]` e' o share_level de ATENDIMENTO
+// gravado pelo builder (lu+lp / ls / lh): diagnostico declarado, NAO gate de
+// identidade de anos (R5.md §R5e). Nacao ausente no arquivo fica fora do mapa:
+// no_data honesto, nunca interpolacao.
+struct EducationAttainment {
+	double years[8] = {};
+	double share[8][3] = {};
+	int year = 0;
+	bool valid = false;
+};
+
+// R5f - trajetoria de urbanizacao por nacao (urban_trajectory_wup.json, D2).
+// `delta[y - base_year] = WUP(y) - WUP(base_year)` e' a VARIACAO da serie, a
+// ancora do R5f (o nivel do WUP nunca e' perseguido, §2.6/N1). `share` guarda
+// o nivel (WUP) apenas para o diagnostico `nation_urban_gap_definition`.
+// Definicao ESTATICA: nao entra no save. Nacao ausente fica fora do mapa e
+// continua no mecanismo de gap de utilidade (migration_anchor = "none").
+struct UrbanTrajectory {
+	static constexpr int kMaxYears = 64;
+	double delta[kMaxYears] = {};
+	double share[kMaxYears] = {};
+	int base_year = 0;
+	int last_year = 0;
+	bool valid = false;
+
+	// Interpolacao linear entre os anos da serie (o passo mensal e' 1/12 do
+	// anual). Antes da base = 0 (DeltaWUP(base) = 0 por definicao); depois do
+	// ultimo ano a serie fica no ultimo valor (nunca extrapolamos).
+	double delta_at(double years_since_base) const {
+		if (!valid || last_year <= base_year || years_since_base <= 0.0) {
+			return 0.0;
+		}
+		const double span = double(last_year - base_year);
+		const double position = std::clamp(years_since_base, 0.0, span);
+		const int index = std::min(static_cast<int>(position),
+			last_year - base_year);
+		if (index >= last_year - base_year) {
+			return delta[last_year - base_year];
+		}
+		const double fraction = position - double(index);
+		return delta[index] + (delta[index + 1] - delta[index]) * fraction;
+	}
+
+	double share_at(double years_since_base) const {
+		if (!valid || last_year <= base_year) {
+			return 0.0;
+		}
+		const double span = double(last_year - base_year);
+		const double position = std::clamp(years_since_base, 0.0, span);
+		const int index = std::min(static_cast<int>(position),
+			last_year - base_year);
+		if (index >= last_year - base_year) {
+			return share[last_year - base_year];
+		}
+		const double fraction = position - double(index);
+		return share[index] + (share[index + 1] - share[index]) * fraction;
+	}
+};
+
+// R5f - diagnostico do ultimo fechamento nacional (status/gates; nao e' save).
+struct MigrationNationDiag {
+	double u0 = 0.0;
+	double urban_share = 0.0;
+	double target_delta = 0.0;
+	double flow = 0.0;
+	double wup_level_2026 = 0.0;
+	bool has_data = false;
+	bool capped = false;
+	long long capped_months = 0;
+};
+
+// R5c - deriva `k_tfr` [1/ano] do dado ja' carregado, replicando EXATAMENTE a
+// semeadura das celulas (`seed_pool_from_data`): fracoes do arquivo e o
+// residuo de arredondamento (1 - Sigma) na maior faixa, como `close_sum`.
+// W15-49 = mulheres de 15-24, 25-34, 35-44 + phi de 45-54. Com o mesmo W nos
+// dois lados, o nascimento do dia 0 e' o CBR do arquivo por construcao:
+//   k = (CBR/1000) / (TFR * W15-49/P)   [1/ano]   (R5_plano §2.3/N13)
+// TFR <= 0 ou W15-49 <= 0: k_valid = false (caminho CBR legado; nunca k
+// interpolado).
+inline void derive_tfr_k(AgeStructure8& structure) {
+	double share_sum = 0.0;
+	int largest = 0;
+	for (int band = 0; band < 8; ++band) {
+		share_sum += structure.band[band];
+		if (structure.band[band] > structure.band[largest]) {
+			largest = band;
+		}
+	}
+	double w15_49 = 0.0;
+	for (int band = 1; band <= 3; ++band) {
+		w15_49 += structure.band[band] * structure.female_share[band];
+	}
+	w15_49 += kTfrPhi4549 * structure.band[4] * structure.female_share[4];
+	const double residual = 1.0 - share_sum;
+	const double factor = largest == 4 ? kTfrPhi4549
+		: (largest >= 1 && largest <= 3 ? 1.0 : 0.0);
+	w15_49 += residual * structure.female_share[largest] * factor;
+	structure.w15_49_frac = w15_49;
+	structure.k_tfr = 0.0;
+	structure.k_valid = false;
+	if (structure.tfr > 0.0 && w15_49 > 0.0) {
+		structure.k_tfr = (structure.births_per_1000 / 1000.0)
+			/ (structure.tfr * w15_49);
+		structure.k_valid = structure.k_tfr > 0.0;
+	}
+	const double cbr_rate = structure.births_per_1000 / 1000.0;
+	structure.seed_identity_error = cbr_rate > 0.0
+		? std::fabs(structure.k_tfr * structure.tfr * w15_49 - cbr_rate)
+			/ cbr_rate : 0.0;
+}
+
 // C2a (D-103) — série MENSAL do CPI por nação. Só MEDIÇÃO: guarda o índice
 // medido a cada 30 dias (o modelo tem 12 meses de 30 dias = anel de 13
 // amostras, o que dá 12 meses de intervalo) para a inflação anual. O CPI é a
@@ -493,6 +643,51 @@ struct PricesRework {
 	double arb_min_cover_days = 0.5;
 	double bubble_multiple = 3.0;
 	// Diagnostico honesto de configuracao invalida (combinação de flags).
+	std::string config_note;
+};
+
+// R5 (rework.people) — flags de PESSOAS. Defaults COMPILADOS OFF, como
+// `PricesRework`: um mundo sem definitions (CLI/testes) fica bit a bit no
+// mundo de hoje. O R5a liga `cohorts` (estrutura 8×5 + save v46); as demais
+// flags entram nas sub-fases seguintes e, por ora, são validadas mas não
+// mudam regra. Combinações inválidas (maslow/tfr/employment/education sem
+// `cohorts`) são desligadas com o motivo em `config_note` (N10).
+struct PeopleRework {
+	bool cohorts = false;
+	bool maslow = false;
+	bool tfr = false;
+	bool employment = false;
+	bool education = false;
+	bool migration = false;
+	// R5e-QA (DIAGNOSTICO, laboratorio): bits que NAO existem no rework.json e
+	// ficam false no jogo/gates. `education_floor_off` mantem a escolaridade ON
+	// mas devolve o piso salarial ao valor base (sem o escalonamento por nivel
+	// do R5d), para separar o "piso herdado" do efeito da composicao
+	// educacional. `education_parametric_mix` mantem `education[3]` derivada das
+	// celulas mas NAO reescreve `stratum_education_mix` (fica o mix parametrico
+	// declarado), para separar a composicao das celulas do estrato herdado.
+	bool education_floor_off = false;
+	bool education_parametric_mix = false;
+	// Declarados no plano, usados só quando a flag da sub-fase estiver ON.
+	double cushion_months = 6.0;
+	double study_premium_threshold = 1.10;
+	std::string education_seed = "none";
+	// Arrays de 3 (degraus 2, 3, 4) do §4.1; `valid` só é true quando os três
+	// valores vieram do JSON (null = a calibrar na fase). O R5a não os lê: o
+	// bloco é parseado, validado e publicado para o laboratório do R5b.
+	double maslow_elasticity[3] = {};
+	double maslow_income_exponent[3] = {};
+	bool maslow_elasticity_valid = false;
+	bool maslow_income_exponent_valid = false;
+	// `tfr_exponents` (R5c) e as taxas do pendulo (R5d): opcionais, null no
+	// fechamento. Guardados para auditoria/get_rework_params.
+	double tfr_exponent_income = 0.0;
+	double tfr_exponent_education = 0.0;
+	double tfr_exponent_urban = 0.0;
+	bool tfr_exponents_valid = false;
+	double match_rate_month = 0.0;
+	double separation_rate_month = 0.0;
+	bool employment_rates_valid = false;
 	std::string config_note;
 };
 
@@ -1193,12 +1388,57 @@ struct WorldState {
 	// B1: estrutura etária por tag de nação (age_structure_2026.json ->
 	// set_age_structure). `std::map` para a ordem determinística do dump.
 	std::map<std::string, AgeStructure> age_structures;
+	// R5a: estrutura de OITO faixas (age_structure_8bands_2026.json ->
+	// set_age_structure8). Mesma natureza estática; só é usada com
+	// `people_rework.cohorts`.
+	std::map<std::string, AgeStructure8> age_structures8;
+	// R5c: mortalidade por faixa da WPP (mortality_by_age_2026.json ->
+	// set_mortality_by_age8), mesma natureza estática. Só é lida com
+	// `people_rework.tfr` e `R5-D10`; nação ausente fica na duplicação.
+	std::map<std::string, MortalityByAge8> mortality8;
+	// R5e: escolaridade por faixa (education_attainment.json ->
+	// set_education_attainment). Mesma natureza estática: so' e' lida com
+	// `people_rework.education` e `education_seed = "barro_lee"`; nacao
+	// ausente fica com `edu_years = -1` (no_data) e o perfil parametrico
+	// legado, declarado no status.
+	std::map<std::string, EducationAttainment> education_attainments;
+	// R5f: trajetoria de urbanizacao (D2, urban_trajectory_wup.json ->
+	// set_urban_trajectory). Mesma natureza estatica; so' e' lida com
+	// `people_rework.migration`. Nacao sem linha fica fora do mapa e o status
+	// publica `migration_anchor = "none"` (caminho de utilidade legado).
+	std::map<std::string, UrbanTrajectory> urban_trajectories;
+	// R5f: ESTADO do R5f (save aditivo so' com `people.migration`). `u0` e' a
+	// fracao urbana nacional congelada no primeiro tick com a flag
+	// (`Sum sim_population / Sum population`); o alvo persegue a VARIACAO do
+	// WUP sobre ele. `anchor_day` marca quando o congelamento aconteceu.
+	std::map<std::string, double> migration_anchor_u0;
+	int migration_anchor_day = -1;
+	int migration_anchor_base_year = 0;
+	// Diagnostico acumulado (tambem serializado no bloco aditivo): meses em
+	// que o teto `kMigrationMonthlyMax` mordeu, pessoas que nao couberam nas
+	// vagas (nao alocadas), fluxo nacional do ultimo fechamento e o dia dele.
+	long long migration_capped_months = 0;
+	std::map<std::string, long long> migration_capped_nation;
+	double migration_unallocated_total = 0.0;
+	double migration_flow_last = 0.0;
+	int migration_flow_last_day = -1;
+	// R5f: erro de load do bloco `migration_trajectory` (marcador de prontidao
+	// inconsistente). Runtime puro; o status publica quando > 0.
+	int migration_load_errors = 0;
+	// R5f: ultimo diagnostico por nacao (status/gates). Runtime puro, nao vai
+	// ao save; e' recalculado no fechamento nacional.
+	std::map<std::string, MigrationNationDiag> migration_diag;
 	// B7: definição estática por tag de nação (informality.json e
 	// health_access.json -> set_informality/set_health_access). NÃO entram no
 	// save (como `age_structures`): a fração inicial é semeada no dia 0 e a
 	// referência de saúde só é lida na semeadura/formalização.
 	std::map<std::string, double> informal_rates;
 	std::map<std::string, double> health_access;
+	// R5g: grupo de renda por tag de nação (HIC/UMC/LMC/LIC/INX) carregado de
+	// labor_market_2026.json (`income_group_by_nation`). Definição estática,
+	// não entra no save; só é lida quando a nação não tem dado ILOSTAT de
+	// informalidade (default por grupo, ver sim_constants.h).
+	std::map<std::string, std::string> income_groups;
 	// ------------------------------------------------------------------
 	// G — AGRICULTURA SAZONAL (save v24). Ver gdextension/src/sim/agriculture.h
 	// e docs/economy/agriculture_seasonal.md.
@@ -1383,6 +1623,24 @@ struct WorldState {
 	ExternalRework external_rework;
 	// R4 (rework.prices): flags do pilar de precos (R4a0 = leitura apenas).
 	PricesRework prices_rework;
+	// R5 (rework.people): flags de pessoas (R5a = cohorts).
+	PeopleRework people_rework;
+	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
+	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
+	// é publicado no status com `people.maslow` ON.
+	struct MaslowDiag {
+		double max_identity_error = 0.0;
+		double max_budget_error = 0.0;
+		double max_double_entry_error = 0.0;
+		long long checks = 0;
+		long long violations = 0;
+		long long cells = 0;
+	};
+	MaslowDiag maslow_diag;
+	// R5a: diagnóstico de load (bloco `cohorts` inconsistente/ilegível). Não
+	// vai ao save; o teste e o status podem ler. Incrementa sem derrubar o
+	// mundo (o pool cai no caminho legado).
+	int cohorts_load_errors = 0;
 	R3Diag r3;
 	WorldPrice world_price;
 	BopState bop;

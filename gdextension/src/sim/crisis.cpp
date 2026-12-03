@@ -1244,7 +1244,6 @@ bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 
 bool mothball(WorldState& ws, SimCore& core, const std::string& city_id,
 		const std::string& building_id, std::string* error) {
-	(void)core;
 	Building* building = find_building(ws, city_id, building_id);
 	if (building == nullptr) {
 		if (error != nullptr) {
@@ -1257,6 +1256,12 @@ bool mothball(WorldState& ws, SimCore& core, const std::string& city_id,
 			*error = "construcao ja hibernada";
 		}
 		return false;
+	}
+	// R5d: a planta hibernada DEMITE os trabalhadores do dia (workers lido
+	// antes de zerar a folha). O consumo fica no próximo `labor_day`.
+	City* city = find_city(ws, city_id);
+	if (city != nullptr) {
+		core.record_plant_layoffs(*city, *building);
 	}
 	building->mothballed = true;
 	building->mothball_day = ws.day;

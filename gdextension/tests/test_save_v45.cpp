@@ -1,12 +1,16 @@
-// R3e - save v45: BoP/fx_private + anel do MA30 do preco mundial.
+﻿// R3e - save v45 (agora v46 com o R5a): BoP/fx_private + anel do MA30 do
+// preco mundial. O bump v45 -> v46 e' ADITIVO (bloco `pop.cohorts`); estes
+// casos continuam valendo byte a byte quando `rework.people.cohorts` esta'
+// OFF, que e' o default compilado.
 //
 // Casos:
 //   a) save com as flags OFF nao ganha as chaves `bop`/`world_price` (o
-//      mundo/arquivo continua o do v44);
+//      mundo/arquivo continua o do v44) nem `cohorts`;
 //   b) um save v44 carrega limpo: bop/fx_private vazios, world_price vazio,
 //      sem semear nada para tras;
-//   c) round-trip v45 com BoP e preco mundial ligados devolve o MESMO
-//      documento (ordem de chaves e tipos preservados).
+//   c) round-trip com BoP e preco mundial ligados devolve o MESMO documento
+//      (ordem de chaves e tipos preservados).
+//   d) save sem `bop` carregado com a flag ON nao semeia BoP.
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
@@ -31,13 +35,14 @@ void enable_world_price(ogs::WorldState& ws) {
 
 } // namespace
 
-TEST_CASE("R3e: save v45 sem as flags nao grava bop/world_price") {
+TEST_CASE("R3e: save OFF sem as flags nao grava bop/world_price nem cohorts") {
 	ogs::test::PocketWorld world;
 	const ogs::save::Value saved =
 		ogs::save::to_value(world.ws, world.core);
-	CHECK(int(saved["version"]) == 45);
+	CHECK(int(saved["version"]) == 46);
 	CHECK_FALSE(saved.has("bop"));
 	CHECK_FALSE(saved.has("world_price"));
+	CHECK_FALSE(saved["cities"][0]["pop"].has("cohorts"));
 }
 
 TEST_CASE("R3e: save v44 carrega limpo (migracao sem semear)") {
@@ -58,14 +63,14 @@ TEST_CASE("R3e: save v44 carrega limpo (migracao sem semear)") {
 	CHECK(target.ws.world_price.ring.empty());
 	const ogs::save::Value after =
 		ogs::save::to_value(target.ws, target.core);
-	CHECK(int(after["version"]) == 45);
+	CHECK(int(after["version"]) == 46);
 }
 
-TEST_CASE("R3e: save v45 OFF carregado com flag ON nao semeia BoP") {
+TEST_CASE("R3e: save sem bop carregado com flag ON nao semeia BoP") {
 	ogs::test::PocketWorld source;  // flags OFF: o documento nao tem `bop`
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
-	REQUIRE(int(saved["version"]) == 45);
+	REQUIRE(int(saved["version"]) == 46);
 	REQUIRE_FALSE(saved.has("bop"));
 	ogs::test::PocketWorld target;
 	enable_bop(target.ws);

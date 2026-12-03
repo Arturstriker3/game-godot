@@ -1,6 +1,9 @@
 #include "status_nation.h"
 
 #include "economy_sim.h"
+#include "sim/cohorts.h"
+#include "sim/employment.h"
+#include "sim/people_metrics.h"
 #include "sim/treasury.h"
 
 #include <godot_cpp/variant/array.hpp>
@@ -19,6 +22,115 @@
 namespace godot {
 
 using namespace ogs;
+
+Dictionary EconomySim::nation_labor_state_to_dict() const {
+	// R5a: retrato semanal de trabalho das nações como estado de STATUS. Só o
+	// `get_status()` o publica; a simulação não o lê. Vai no documento para um
+	// save→load no mesmo dia publicar o mesmo retrato do caminho direto.
+	Dictionary block;
+	block["day"] = labor_snapshot_day_;
+	Array nations;
+	for (const NationLaborSnapshot& snap : labor_snapshot_) {
+		Dictionary row;
+		row["tag"] = String(snap.tag.c_str());
+		row["working_age"] = snap.working_age;
+		row["labor_force"] = snap.labor_force;
+		row["employed"] = snap.employed;
+		row["unemployed"] = snap.unemployed;
+		row["students"] = snap.students;
+		row["recruit_reserve"] = snap.recruit_reserve;
+		row["income_population"] = snap.income_population;
+		row["productivity_weighted"] = snap.productivity_weighted;
+		row["minimum_wage"] = snap.minimum_wage;
+		row["wage_rigidity"] = snap.wage_rigidity;
+		Array education;
+		Array labor_force_by_level;
+		Array employed_by_level;
+		Array unemployed_by_level;
+		Array vacancies_by_level;
+		Array wage_weighted;
+		Array wage_weight;
+		Array income_share;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			education.append(snap.education[level]);
+			labor_force_by_level.append(snap.labor_force_by_level[level]);
+			employed_by_level.append(snap.employed_by_level[level]);
+			unemployed_by_level.append(snap.unemployed_by_level[level]);
+			vacancies_by_level.append(snap.vacancies_by_level[level]);
+			wage_weighted.append(snap.wage_weighted[level]);
+			wage_weight.append(snap.wage_weight[level]);
+		}
+		for (int level = 0; level < kIncomeLevels; ++level) {
+			income_share.append(snap.income_share[level]);
+		}
+		row["education"] = education;
+		row["labor_force_by_level"] = labor_force_by_level;
+		row["employed_by_level"] = employed_by_level;
+		row["unemployed_by_level"] = unemployed_by_level;
+		row["vacancies_by_level"] = vacancies_by_level;
+		row["wage_weighted"] = wage_weighted;
+		row["wage_weight"] = wage_weight;
+		row["income_share"] = income_share;
+		nations.append(row);
+	}
+	block["nations"] = nations;
+	return block;
+}
+
+void EconomySim::nation_labor_state_from_dict(const Dictionary& data) {
+	labor_snapshot_.clear();
+	labor_snapshot_day_ = -1;
+	if (data.is_empty()) {
+		return;
+	}
+	const Array nations = data.get("nations", Array());
+	for (int i = 0; i < nations.size(); ++i) {
+		if (nations[i].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary row = nations[i];
+		NationLaborSnapshot snap;
+		snap.tag = std::string(
+			String(row.get("tag", "")).utf8().get_data());
+		snap.working_age = double(row.get("working_age", 0.0));
+		snap.labor_force = double(row.get("labor_force", 0.0));
+		snap.employed = double(row.get("employed", 0.0));
+		snap.unemployed = double(row.get("unemployed", 0.0));
+		snap.students = double(row.get("students", 0.0));
+		snap.recruit_reserve = double(row.get("recruit_reserve", 0.0));
+		snap.income_population = double(row.get("income_population", 0.0));
+		snap.productivity_weighted =
+			double(row.get("productivity_weighted", 0.0));
+		snap.minimum_wage = double(row.get("minimum_wage", 0.0));
+		snap.wage_rigidity = double(row.get("wage_rigidity", 0.0));
+		const auto read_values = [&row](const char* key, double* out,
+				int count) {
+			const Array values = row.get(key, Array());
+			for (int level = 0; level < count && level < values.size();
+					++level) {
+				out[level] = double(values[level]);
+			}
+		};
+		read_values("education", snap.education, kEducationLevels);
+		read_values("labor_force_by_level", snap.labor_force_by_level,
+			kEducationLevels);
+		read_values("employed_by_level", snap.employed_by_level,
+			kEducationLevels);
+		read_values("unemployed_by_level", snap.unemployed_by_level,
+			kEducationLevels);
+		read_values("vacancies_by_level", snap.vacancies_by_level,
+			kEducationLevels);
+		read_values("wage_weighted", snap.wage_weighted,
+			kEducationLevels);
+		read_values("wage_weight", snap.wage_weight, kEducationLevels);
+		read_values("income_share", snap.income_share, kIncomeLevels);
+		labor_snapshot_.push_back(snap);
+	}
+	const int day = int(data.get("day", -1));
+	if (day >= 0) {
+		labor_snapshot_day_ = day;
+	}
+}
 
 void EconomySim::capture_nation_labor() {
 	// S17/A4: o agregado `nations[].labor` Ã© semanal. Capturado no fecho do dia
@@ -121,6 +233,33 @@ void EconomySim::build_nations(StatusCache& cache,
 		// B6: patrimÃ´nio por quintil somado nas cidades + regiÃµes da naÃ§Ã£o
 		// (poupanÃ§a + imÃ³vel + terra + participaÃ§Ãµes) â€” base do Gini de riqueza.
 		double wealth[kIncomeStrata] = {};
+		// R5.0: métricas de pessoas (derivadas). Somadas TODO dia (o `labor`
+		// acima mantém a cadência semanal; a taxa agregada é leitura barata).
+		double labor_force_daily = 0.0;
+		double unemployed_daily = 0.0;
+		// R5d: história do desemprego (EMA ponderada pela força), postos
+		// sazonais fechados no dia e salário médio por nível para o prêmio
+		// consecutivo (diagnóstico).
+		double unemployment_ema_weighted = 0.0;
+		double seasonal_layoffs = 0.0;
+		double study_enrollment = 0.0;
+		// R5d: desconto de informalidade da metrica ILO. Soma de
+		// `unemployed x informal_share` (absorvidos) e da informalidade
+		// ponderada pela forca. Medicao pura; nunca lida pelo tick.
+		double unemployment_absorbed = 0.0;
+		double informality_weighted = 0.0;
+		double wage_level_weighted[kEducationLevels] = {};
+		double wage_level_force[kEducationLevels] = {};
+		double life_weighted = 0.0;
+		double life_population = 0.0;
+		// R5c (fix do QA): pools cujo e0 foi SUPRIMIDO pela guarda 65+ e pools
+		// com e0 publicado. A nação só fica `no_data` quando nenhum pool
+		// contribui e ao menos um foi suprimido (nunca silêncio).
+		int life_no_data_pools = 0;
+		int life_valid_pools = 0;
+		// R5b: eixo Maslow somado (cidade + interior) para o status nacional.
+		double maslow_spend[kMaslowLevels] = {};
+		double maslow_level[kMaslowLevels] = {};
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -155,6 +294,91 @@ void EconomySim::build_nations(StatusCache& cache,
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			totals.wealth[s] += std::max(0.0, city.pop.stratum_wealth[s])
 				+ std::max(0.0, city.region.stratum_wealth[s]);
+		}
+		// R5.0: força e expectativa de vida somadas todo dia para as métricas de
+		// pessoas (nada aqui alimenta uma regra). A e0 da nação é a média
+		// ponderada de cidade + interior: a mesma tábua de 5 faixas em cada
+		// pool, nunca uma soma de mortes de coberturas diferentes.
+		totals.labor_force_daily += city.pop.labor_force;
+		totals.unemployed_daily += city.pop.unemployed;
+		{
+			// R5d: o desconto usa o estado de informalidade VIGENTE da cidade
+			// (B7, ja' saveado). Ponderar o absorvido pelo desemprego de cada
+			// cidade e' a mesma conta do helper por pool, agregada.
+			const double informal =
+				std::clamp(city.pop.informal_share, 0.0, 1.0);
+			totals.unemployment_absorbed += city.pop.unemployed * informal;
+			totals.informality_weighted += informal * city.pop.labor_force;
+		}
+		totals.unemployment_ema_weighted += city.pop.unemployment_history
+			* city.pop.labor_force;
+		totals.seasonal_layoffs += city.pop.seasonal_layoffs;
+		totals.study_enrollment += city.pop.study_enrollment;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			const double force = city.pop.labor_force_by_level[level];
+			totals.wage_level_weighted[level] +=
+				city.pop.wage_by_level[level] * force;
+			totals.wage_level_force[level] += force;
+		}
+		for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+			totals.maslow_spend[k2] += std::max(0.0, city.pop.maslow_spend[k2])
+				+ std::max(0.0, city.region.maslow_spend[k2]);
+			totals.maslow_level[k2] += std::max(0.0, city.pop.maslow_level[k2])
+				+ std::max(0.0, city.region.maslow_level[k2]);
+		}
+		{
+			const auto structure = ws_.age_structures.find(city.nation);
+			const double cdr = structure != ws_.age_structures.end()
+				? structure->second.deaths_per_1000 : 0.0;
+			const bool tfr_on = ws_.people_rework.tfr;
+			const auto mortality = ws_.mortality8.find(city.nation);
+			const double* weight8 = tfr_on && mortality != ws_.mortality8.end()
+				&& mortality->second.valid ? mortality->second.weight : nullptr;
+			double city_life = 0.0;
+			bool city_no_data = false;
+			if (tfr_on && city.pop.cohorts_ready) {
+				const cohorts::LifeTable8 table = cohorts::life_table_8bands(
+					city.pop.cohorts, city.pop.demography_ready,
+					city.pop.deaths_total, cdr, weight8);
+				city_life = table.e0;
+				city_no_data = table.no_data;
+			} else {
+				city_life = ogs::life_expectancy_5bands(city.pop.age_band,
+					city.pop.demography_ready, city.pop.deaths_total, cdr);
+			}
+			const double city_pop = std::max(0.0, city.simulation_population);
+			if (city_no_data) {
+				++totals.life_no_data_pools;
+			} else if (city_life > 0.0 && city_pop > 0.0) {
+				totals.life_weighted += city_life * city_pop;
+				totals.life_population += city_pop;
+				++totals.life_valid_pools;
+			}
+			if (city.region.ready) {
+				double region_life = 0.0;
+				bool region_no_data = false;
+				if (tfr_on && city.region.cohorts_ready) {
+					const cohorts::LifeTable8 table =
+						cohorts::life_table_8bands(city.region.cohorts,
+							city.region.demography_ready,
+							city.region.deaths_total, cdr, weight8);
+					region_life = table.e0;
+					region_no_data = table.no_data;
+				} else {
+					region_life = ogs::life_expectancy_5bands(
+						city.region.age_band, city.region.demography_ready,
+						city.region.deaths_total, cdr);
+				}
+				const double region_pop =
+					std::max(0.0, city.region.region_pop);
+				if (region_no_data) {
+					++totals.life_no_data_pools;
+				} else if (region_life > 0.0 && region_pop > 0.0) {
+					totals.life_weighted += region_life * region_pop;
+					totals.life_population += region_pop;
+					++totals.life_valid_pools;
+				}
+			}
 		}
 		if (labor_due) {
 			totals.working_age += city.pop.working_age;
@@ -223,6 +447,120 @@ void EconomySim::build_nations(StatusCache& cache,
 		}
 		nation[k.name] = String(display);
 		nation[k.city_count] = totals.city_count;
+		// R5.0: métricas de pessoas do agregado nacional (sem flag). A taxa usa
+		// a força do dia; a expectativa de vida usa as coortes e as mortes do
+		// último fechamento (ou a CDR base antes do primeiro mês).
+		nation[k.unemployment_rate] = totals.labor_force_daily > 1e-9
+			? totals.unemployed_daily / totals.labor_force_daily : 0.0;
+		// R5d (decisao do dono, "descontar informalidade"): metrica ILO =
+		// taxa formal menos os absorvidos pela informalidade vigente. A taxa
+		// antiga continua publicada com o MESMO valor em `unemployment_rate`
+		// e tambem pelo nome explicito `unemployment_formal`. `informality_rate`
+		// e' o desconto efetivo (informalidade ponderada pela forca de trabalho).
+		nation[k.unemployment_formal] = nation[k.unemployment_rate];
+		{
+			// R5d: a nacao usa o MESMO helper do pool. A informalidade efetiva
+			// do desconto e' o absorvido (Sigma u x inf) sobre o desemprego
+			// agregado; assim a formula tem uma fonte so' (employment.h) e a
+			// agregacao nao pode divergir do caminho por cidade.
+			const double effective_informal =
+				totals.unemployed_daily > 1e-12
+				? std::clamp(totals.unemployment_absorbed
+					/ totals.unemployed_daily, 0.0, 1.0) : 0.0;
+			nation[k.unemployment_ilo] = employment::unemployment_ilo_rate(
+				totals.unemployed_daily, totals.labor_force_daily,
+				effective_informal);
+		}
+		nation[k.informality_rate] = totals.labor_force_daily > 1e-9
+			? std::clamp(totals.informality_weighted
+				/ totals.labor_force_daily, 0.0, 1.0) : 0.0;
+		// R5d: só com a flag de emprego; OFF mantém o status do R5c.
+		if (ws_.people_rework.employment) {
+			nation[k.unemployment_history] = totals.labor_force_daily > 1e-9
+				? totals.unemployment_ema_weighted
+					/ totals.labor_force_daily : 0.0;
+			nation[k.seasonal_layoffs] = totals.seasonal_layoffs;
+			nation[k.study_enrollment] = totals.study_enrollment;
+			double wage_level[kEducationLevels] = {};
+			for (int level = 0; level < kEducationLevels; ++level) {
+				wage_level[level] = totals.wage_level_force[level] > 1e-9
+					? totals.wage_level_weighted[level]
+						/ totals.wage_level_force[level] : 0.0;
+			}
+			Array premium;
+			for (int dst = 1; dst < kEducationLevels; ++dst) {
+				premium.append(wage_level[dst]
+					/ std::max(wage_level[dst - 1], 1e-9));
+			}
+			nation[k.study_premium] = premium;
+		}
+		nation[k.life_expectancy] = totals.life_population > 1e-9
+			? totals.life_weighted / totals.life_population : 0.0;
+		// R5c: diagnostico por nacao da demografia TFR (so' com a flag ON; OFF
+		// nao ganha chave nova). `tfr_k_source = "none"` = caminho CBR legado
+		// (nunca k interpolado); `tfr_seed_error` = erro de identidade do dia 0.
+		if (ws_.people_rework.tfr) {
+			const auto structure8 = ws_.age_structures8.find(tag);
+			if (structure8 != ws_.age_structures8.end()) {
+				nation[k.tfr] = structure8->second.tfr;
+				nation[k.tfr_k] = structure8->second.k_tfr;
+				nation[k.tfr_k_source] = String(structure8->second.k_valid
+					? "wpp2026" : "none");
+				nation[k.tfr_seed_error] =
+					structure8->second.seed_identity_error;
+			} else {
+				nation[k.tfr] = 0.0;
+				nation[k.tfr_k] = 0.0;
+				nation[k.tfr_k_source] = String("none");
+				nation[k.tfr_seed_error] = 0.0;
+			}
+			// R5c (fix do QA): o D6 e' DECLARADO por nacao. Nacao sem o
+			// arquivo (ou com o mapa vazio por bind ausente) aparece como
+			// `duplication_fallback` em vez de cair em silencio.
+			const auto mortality = ws_.mortality8.find(tag);
+			const bool d6 = mortality != ws_.mortality8.end()
+				&& mortality->second.valid;
+			nation[k.mortality_source] = String(
+				d6 ? "d6" : "duplication_fallback");
+			// e0 suprimido pela guarda 65+ (nenhum pool contribuiu e ao menos
+			// um foi barrado). Sem nenhum pool pronto, a chave fica false:
+			// ausencia de demografia e' outra coisa, nao esta guarda.
+			nation[k.life_expectancy_no_data] =
+				totals.life_valid_pools == 0 && totals.life_no_data_pools > 0;
+		}
+		// R5e: origem declarada da escolaridade da nacão (só com a flag ON).
+		if (ws_.people_rework.education) {
+			const auto attainment = ws_.education_attainments.find(tag);
+			nation["education_seed"] = String(
+				attainment != ws_.education_attainments.end()
+					&& attainment->second.valid
+					? "barro_lee" : "no_data");
+		}
+		const bool maslow_on = ws_.people_rework.maslow
+			&& ws_.people_rework.maslow_elasticity_valid
+			&& ws_.people_rework.maslow_income_exponent_valid;
+		if (maslow_on) {
+			if (!slot.maslow_built) {
+				slot.maslow_spend.resize(kMaslowLevels);
+				slot.maslow_level.resize(kMaslowLevels);
+				nation[k.maslow_spend] = slot.maslow_spend;
+				nation[k.maslow_level] = slot.maslow_level;
+				slot.maslow_built = true;
+			}
+			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
+				slot.maslow_spend[k2] = totals.maslow_spend[k2];
+				slot.maslow_level[k2] = totals.maslow_level[k2];
+			}
+		} else if (!slot.people_built) {
+			slot.maslow_spend = Array();
+			slot.maslow_level = Array();
+			nation[k.maslow_spend] = slot.maslow_spend;
+			nation[k.maslow_level] = slot.maslow_level;
+			slot.maslow_built = false;
+		}
+		if (!slot.people_built) {
+			slot.people_built = true;
+		}
 		// R1b: saldo do Tesouro da nacao (so com a flag ligada; OFF nao ganha
 		// chave nova, preservando o status anterior).
 		if (ws_.national_treasury) {

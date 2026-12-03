@@ -27,6 +27,13 @@ void region_demography_month(WorldState& ws, SimCore& core, City& city) {
 	if (!region.ready || !region.demography_ready) {
 		return;
 	}
+	// R5a: com as células prontas, o fluxo mensal corre nas 8 faixas (mesma
+	// regra de nascimentos/mortes; envelhecimento 1/largura). Sem células, o
+	// caminho legado abaixo continua bit a bit.
+	if (region.cohorts_ready) {
+		core.apply_region_cohorts_month(city);
+		return;
+	}
 	const auto found = ws.age_structures.find(city.nation);
 	if (found == ws.age_structures.end() || !found->second.valid) {
 		return;
