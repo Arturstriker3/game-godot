@@ -139,6 +139,36 @@ TEST_CASE("R6b services_demand: folha unica conserva dinheiro (D2/C1)") {
 	CHECK(ogs::services_demand::payroll_paid(-1.0, 100.0) == 0.0);
 }
 
+TEST_CASE("R6b services_demand: publicado e' formal+legado no ON (fix 4)") {
+	// D2/fix 4: no fecho da contabilidade (`phase_accounting`) o ON publica a
+	// folha unica e NAO e' puxado de volta para o alvo residual.
+	struct Case {
+		double formal;
+		double legacy;
+	};
+	const Case cases[] = {{0.0, 0.0}, {123.5, 0.0}, {0.0, 42.0},
+		{1000.0, 2500.0}};
+	for (const Case& item : cases) {
+		const double published =
+			ogs::services_demand::published_jobs(item.formal, item.legacy);
+		CHECK(published == Approx(item.formal + item.legacy));
+		// Alvo residual bem acima do publicado: com ON ele e' ignorado (era o
+		// defeito: o ajuste residual de 10%/dia somava ao publicado).
+		const double close_on = ogs::services_demand::accounting_jobs(
+			true, 999.0, item.formal, item.legacy, 5.0e8,
+			ogs::kServiceAdjust);
+		CHECK(close_on == Approx(item.formal + item.legacy));
+	}
+	// OFF inalterado: mesmo ajuste residual de 10% do gap por dia, para cima
+	// e para baixo (o caminho de hoje nao muda).
+	const double close_off_up = ogs::services_demand::accounting_jobs(
+		false, 100.0, 40.0, 30.0, 200.0, ogs::kServiceAdjust);
+	CHECK(close_off_up == Approx(110.0));
+	const double close_off_down = ogs::services_demand::accounting_jobs(
+		false, 200.0, 0.0, 0.0, 50.0, ogs::kServiceAdjust);
+	CHECK(close_off_down == Approx(185.0));
+}
+
 TEST_CASE("R6b services_demand: legado decai monotonico e nao reposto") {
 	const double separation_day = 0.02 / 30.0;
 	double legacy = 1.0e6;

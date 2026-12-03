@@ -13,7 +13,8 @@
 //       constante do grupo; comida/aluguel ficam fora (nao sao comprados como
 //       servico no modelo).
 //   D2  folha unica: `service_jobs_formal` = Sigma business.jobs; o publicado
-//       `service_jobs` = formal + legado.
+//       `service_jobs` = formal + legado. No fecho da contabilidade o ON NAO
+//       volta ao alvo residual (`accounting_jobs`, fix 4 do R6b).
 //   D3  legado decai pela separacao natural do R5d e nao e' reposto.
 //   D5  demanda total = familias + B2B + governo + exportacao.
 //   D6  V_posted = min(V_ema, caixa / (w x kServiceCashBufferDays)).
@@ -127,6 +128,25 @@ inline double posted_cap(double cash, double v_ema, double wage,
 		return v_ema;
 	}
 	return std::min(v_ema, cash / (wage * buffer_days));
+}
+
+// D2 — folha publicada: exatamente formal + legado (o legado ja' vem decaido
+// por `legacy_after_separation`). Nenhum reajuste residual entra aqui.
+inline double published_jobs(double formal, double legacy) {
+	return formal + legacy;
+}
+
+// D2/fix 4 — fecho da contabilidade (`phase_accounting`). Com ON o publicado
+// e' a folha unica e NAO e' puxado de volta para `service_supply` (o defeito
+// media +0,14M..+6,42M por nacao no 90 d). Com OFF o ajuste residual de sempre
+// fica intocado: 10% do gap por dia (`kServiceAdjust`).
+inline double accounting_jobs(bool services_demand_on, double current,
+		double formal, double legacy, double service_supply,
+		double adjust) {
+	if (services_demand_on) {
+		return published_jobs(formal, legacy);
+	}
+	return current + (service_supply - current) * adjust;
 }
 
 // D3 — separacao natural do legado (taxa DIARIA; `kSeparationRateMonth/30` no

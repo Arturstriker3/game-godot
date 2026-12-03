@@ -9,6 +9,7 @@
 #include "monetary.h"
 #include "city_gov.h"
 #include "profiling.h"
+#include "services_demand.h"
 #include "storage.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -1556,8 +1557,15 @@ void SimCore::phase_accounting() {
 		// 48,8%), porque a receita de serviços é uma fração da renda das
 		// famílias e não acompanha a parcela do trabalho no valor adicionado.
 		(void)subsistence_wage;
-		city.service_jobs += (service_supply - city.service_jobs)
-			* kServiceAdjust;
+		// R6b fix 4 (D2): com `services_demand` ON o publicado e' a folha
+		// unica (`formal + legado`) e NAO volta ao alvo residual — o ajuste de
+		// 10%/dia aqui depois do `labor_day` violava o contrato D2 e sujava
+		// status/UI (o `labor_day` seguinte recalculava a alocacao, entao a
+		// simulacao ficava igual). Sem a flag, o ajuste residual de sempre.
+		city.service_jobs = services_demand::accounting_jobs(
+			ws_.services_demand, city.service_jobs,
+			city.service_jobs_formal, city.service_jobs_legacy,
+			service_supply, kServiceAdjust);
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseAccounting);
