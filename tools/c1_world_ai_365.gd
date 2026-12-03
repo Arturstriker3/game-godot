@@ -2556,6 +2556,23 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 		if e0 > 0.0:
 			life_weighted += e0 * pop
 			life_population += pop
+	# R6d: o `labor` nacional e' semanal; o close global do subemprego usa o
+	# retrato por pool do ULTIMO dia de gate (emprego/forca do dia), a mesma
+	# fonte diaria das taxas por nacao. Sem pools, fica o acumulado das nacoes.
+	if not _r5_pools.is_empty():
+		var last_pool: Dictionary = _r5_pools[_r5_pools.size() - 1]
+		var pool_under := 0.0
+		var pool_employed := 0.0
+		var pool_labor_force := 0.0
+		for entry: Variant in Array(last_pool.get("pools", [])):
+			var pool := entry as Dictionary
+			pool_under += float(pool.get("underemployment", 0.0))
+			pool_employed += float(pool.get("employed", 0.0))
+			pool_labor_force += float(pool.get("labor_force", 0.0))
+		if pool_employed > 0.0:
+			underemployment_people = pool_under
+			employed_people = pool_employed
+			labor_force_people = pool_labor_force
 	var people_flags := {}
 	if sim.has_method("get_rework_params"):
 		people_flags = Dictionary(
