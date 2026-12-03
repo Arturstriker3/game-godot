@@ -227,6 +227,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_save_v45.cpp
         tests/test_prices_cost.cpp
         tests/test_basket_split.cpp
+        tests/test_services_demand.cpp
         tests/test_cohorts.cpp
     tests/test_arbitrage.cpp
         tests/test_seasonal_grace.cpp
