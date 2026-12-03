@@ -328,6 +328,27 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		block["unemployed_prev"] = city.pop.informal_unemployed_prev;
 		pop["informality_endogenous"] = block;
 	}
+	// R6d (rework.underemployment, D5): bloco ADITIVO por cidade. So' com a
+	// flag ON e depois da primeira matriz gravada: matriz 3x3 (origem -> slot)
+	// + marcador `last_day`. Save OFF nao ganha a chave e continua
+	// byte-identico. Load antigo/bloco ausente semeia vazio (ninguem marcado).
+	if (ws.underemployment && city.pop.underemployment_ready) {
+		Dictionary block;
+		block["version"] = 1;
+		block["enabled"] = true;
+		Array matrix = make_array();
+		for (int origin = 0; origin < kEducationLevels; ++origin) {
+			Array row = make_array();
+			for (int slot = 0; slot < kEducationLevels; ++slot) {
+				row.append(std::max(0.0, slot < origin
+					? city.pop.underemployed_matrix[origin][slot] : 0.0));
+			}
+			matrix.append(row);
+		}
+		block["matrix"] = matrix;
+		block["last_day"] = city.pop.underemployment_last_day;
+		pop["underemployment"] = block;
+	}
 	pop["mortality"] = save_mortality_block(city.pop.deaths_expected,		city.pop.deaths_total, city.pop.excess_deaths_total,
 		city.pop.excess_deaths_famine_total, city.pop.famine_months,
 		city.pop.food_price_ref, city.pop.food_inflation_month,
@@ -1064,6 +1085,63 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				// duas leituras em `phase_social`, entao o load reproduz o
 				// estado salvo sem depender da data do save.
 				core.refresh_informality_endogenous_shares(city.pop);
+			}
+		}
+	}
+	// R6d (rework.underemployment, D5): estado ADITIVO. Com o bloco, le a
+	// matriz 3x3 e NUNCA re-semeia; sem o bloco, o marcador fica falso e o
+	// primeiro `labor_day` recomputa a partir da cascata (dia 0 honesto:
+	// ninguem marcado). O save OFF ignora a chave.
+	city.pop.underemployment_ready = false;
+	city.pop.underemployment_last_day = -1;
+	city.pop.underemployed = 0.0;
+	city.pop.underemployment_rate = 0.0;
+	city.pop.underemployment_share_labor_force = 0.0;
+	city.pop.underemployed_displaced_today = 0.0;
+	city.pop.underemployment_conservation_residual = 0.0;
+	city.pop.underemployment_identity_residual = 0.0;
+	for (int origin = 0; origin < kEducationLevels; ++origin) {
+		city.pop.underemployed_by_origin[origin] = 0.0;
+		city.pop.underemployed_by_slot[origin] = 0.0;
+		city.pop.underemployed_rate_by_origin[origin] = 0.0;
+		city.pop.underemployed_income_gap[origin] = 0.0;
+		city.pop.underemployed_avg_slot_wage[origin] = 0.0;
+		city.pop.underemployed_promoted_today[origin] = 0.0;
+		city.pop.underemployed_reserved_today[origin] = 0.0;
+		for (int slot = 0; slot < kEducationLevels; ++slot) {
+			city.pop.underemployed_matrix[origin][slot] = 0.0;
+		}
+	}
+	if (ws.underemployment) {
+		const Variant found = pop.get("underemployment", Variant());
+		if (found.get_type() == Variant::DICTIONARY) {
+			const Dictionary block = found;
+			const Array matrix = block.get("matrix", Array());
+			for (int origin = 0; origin < kEducationLevels
+					&& origin < matrix.size(); ++origin) {
+				if (matrix[origin].get_type() != Variant::ARRAY) {
+					continue;
+				}
+				const Array row = matrix[origin];
+				for (int slot = 0; slot < kEducationLevels
+						&& slot < row.size(); ++slot) {
+					if (slot >= origin) {
+						continue;
+					}
+					const double value = double(row[slot]);
+					city.pop.underemployed_matrix[origin][slot] =
+						std::isfinite(value) ? std::max(0.0, value) : 0.0;
+				}
+			}
+			city.pop.underemployment_last_day =
+				int(block.get("last_day", -1));
+			city.pop.underemployment_ready =
+				bool(block.get("enabled", true))
+				&& int(block.get("version", 0)) >= 1;
+			if (city.pop.underemployment_ready) {
+				// Totais/taxas/renda/residuos DERIVADOS da matriz. A matriz
+				// persistida e' a fonte; nenhum numero e' re-semeado.
+				core.refresh_underemployment(city.pop);
 			}
 		}
 	}
