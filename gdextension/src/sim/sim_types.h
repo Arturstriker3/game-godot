@@ -906,6 +906,27 @@ struct WorldState;
 		// semeada do dado nacional e formaliza mensalmente (cadência A6).
 		double informal_share = 0.0;
 		double informal_labor_share[kIncomeStrata] = {};
+		// R6d (rework.underemployment): SUBEMPREGO D4. Trabalhador de origem
+		// `origin` ocupando vaga `slot < origin` e' subempregado. A matriz 3x3
+		// e' o estado persistido (save aditivo so' ON); `by_origin`/`by_slot`
+		// e os totais/taxas sao derivados dela. `promoted_today`/`reserved_today`
+		// e `displaced_today` sao medicao do dia (nao vao ao save).
+		double underemployed_matrix[kEducationLevels][kEducationLevels] = {};
+		double underemployed_by_origin[kEducationLevels] = {};
+		double underemployed_by_slot[kEducationLevels] = {};
+		double underemployed = 0.0;
+		double underemployment_rate = 0.0;
+		double underemployment_share_labor_force = 0.0;
+		double underemployed_rate_by_origin[kEducationLevels] = {};
+		double underemployed_income_gap[kEducationLevels] = {};
+		double underemployed_avg_slot_wage[kEducationLevels] = {};
+		double underemployed_promoted_today[kEducationLevels] = {};
+		double underemployed_reserved_today[kEducationLevels] = {};
+		double underemployed_displaced_today = 0.0;
+		double underemployment_conservation_residual = 0.0;
+		double underemployment_identity_residual = 0.0;
+		bool underemployment_ready = false;
+		int underemployment_last_day = -1;
 		// R6c (rework.informality_endogenous): estoque informal POR ESTRATO
 		// (pessoas cortadas de `unemployed`), as 4 faixas de duracao do fluxo
 		// novo (0-3, 3-6, 6-12, 12+ meses) e o marcador da semeadura/rampa.

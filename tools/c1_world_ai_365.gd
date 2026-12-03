@@ -308,6 +308,11 @@ var _services_demand_set := false
 var _informality_endogenous_on := false
 var _informality_endogenous_set := false
 var _informality_curve := "central"
+# R6d (rework.underemployment): braco A/B do subemprego D4
+# (`--underemployment=0/1` / OGS_C1_UNDEREMPLOYMENT). Sem override vale o
+# rework.json (default FALSE -- flip proibido nesta leva).
+var _underemployment_on := false
+var _underemployment_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -598,6 +603,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_INFORMALITY_CURVE") != "":
 		_informality_curve = \
 			OS.get_environment("OGS_C1_INFORMALITY_CURVE").to_lower()
+	if OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "":
+		_underemployment_on = \
+			OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "0"
+		_underemployment_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -801,6 +810,13 @@ func _init() -> void:
 			_informality_endogenous_set = true
 		elif arg.begins_with("--informality-curve="):
 			_informality_curve = arg.split("=", true, 1)[1].to_lower()
+		elif arg.begins_with("--underemployment="):
+			_underemployment_on = arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
+		elif arg.begins_with("--underemployment"):
+			_underemployment_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1449,6 +1465,10 @@ func _make_world() -> Object:
 			if _informality_endogenous_set:
 				rework_params["informality_endogenous"] = \
 					_informality_endogenous_on
+			# R6d (rework.underemployment): A/B do subemprego D4. Sem override
+			# vale o rework.json (default OFF; flip proibido nesta leva).
+			if _underemployment_set:
+				rework_params["underemployment"] = _underemployment_on
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1521,6 +1541,9 @@ func _make_world() -> Object:
 				float(rework_params.get("informality_hazard_delay", 3.0)),
 				float(rework_params.get("informality_hazard_slope", 0.04)),
 				float(rework_params.get("informality_hazard_max", 0.40))])
+			print("[c1] R6d subemprego D4: underemployment=%s" % [
+				"1" if bool(rework_params.get(
+					"underemployment", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
@@ -2344,6 +2367,31 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"unemployment_ilo": float(nation.get("unemployment_ilo", 0.0)),
 			"informality_rate": float(
 				nation.get("informality_rate", 0.0)),
+			"underemployment": float(nation.get("underemployment", 0.0)),
+			"underemployment_rate": float(
+				nation.get("underemployment_rate", 0.0)),
+			"underemployment_share_labor_force": float(
+				nation.get("underemployment_share_labor_force", 0.0)),
+			"underemployed_by_origin": Array(
+				nation.get("underemployed_by_origin", [])),
+			"underemployed_by_slot": Array(
+				nation.get("underemployed_by_slot", [])),
+			"underemployment_rate_by_level": Array(
+				nation.get("underemployment_rate_by_level", [])),
+			"underemployed_matrix": Array(
+				nation.get("underemployed_matrix", [])),
+			"underemployed_income_gap": Array(
+				nation.get("underemployed_income_gap", [])),
+			"underemployed_promoted_today": Array(
+				nation.get("underemployed_promoted_today", [])),
+			"underemployed_reserved_today": Array(
+				nation.get("underemployed_reserved_today", [])),
+			"underemployed_displaced_today": float(
+				nation.get("underemployed_displaced_today", 0.0)),
+			"underemployment_conservation_residual": float(
+				nation.get("underemployment_conservation_residual", 0.0)),
+			"underemployment_identity_residual": float(
+				nation.get("underemployment_identity_residual", 0.0)),
 			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
 			"life_expectancy_no_data": bool(
 				nation.get("life_expectancy_no_data", false)),
@@ -2405,6 +2453,31 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 				card.get("unemployment_formal", 0.0)),
 			"unemployment_ilo": float(card.get("unemployment_ilo", 0.0)),
 			"informality_rate": float(card.get("informality_rate", 0.0)),
+			"underemployment": float(card.get("underemployment", 0.0)),
+			"underemployment_rate": float(
+				card.get("underemployment_rate", 0.0)),
+			"underemployment_share_labor_force": float(
+				card.get("underemployment_share_labor_force", 0.0)),
+			"underemployed_by_origin": Array(
+				card.get("underemployed_by_origin", [])),
+			"underemployed_by_slot": Array(
+				card.get("underemployed_by_slot", [])),
+			"underemployment_rate_by_level": Array(
+				card.get("underemployment_rate_by_level", [])),
+			"underemployed_matrix": Array(
+				card.get("underemployed_matrix", [])),
+			"underemployed_income_gap": Array(
+				card.get("underemployed_income_gap", [])),
+			"underemployed_promoted_today": Array(
+				card.get("underemployed_promoted_today", [])),
+			"underemployed_reserved_today": Array(
+				card.get("underemployed_reserved_today", [])),
+			"underemployed_displaced_today": float(
+				card.get("underemployed_displaced_today", 0.0)),
+			"underemployment_conservation_residual": float(
+				card.get("underemployment_conservation_residual", 0.0)),
+			"underemployment_identity_residual": float(
+				card.get("underemployment_identity_residual", 0.0)),
 			"unemployment_history": float(
 				card.get("unemployment_history", 0.0)),
 			"seasonal_layoffs": float(card.get("seasonal_layoffs", 0.0)),
@@ -2461,6 +2534,9 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 	var population := 0.0
 	var unemployment_weighted := 0.0
 	var unemployment_ilo_weighted := 0.0
+	var underemployment_people := 0.0
+	var employed_people := 0.0
+	var labor_force_people := 0.0
 	var life_weighted := 0.0
 	var life_population := 0.0
 	for entry: Variant in nations:
@@ -2470,6 +2546,12 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 		unemployment_weighted += float(nation.get("unemployment_rate", 0.0)) * pop
 		unemployment_ilo_weighted += float(
 			nation.get("unemployment_ilo", 0.0)) * pop
+		underemployment_people += float(
+			nation.get("underemployment", 0.0))
+		var force := float(nation.get("labor_force", 0.0))
+		var unemployed := float(nation.get("unemployed", 0.0))
+		labor_force_people += force
+		employed_people += maxf(0.0, force - unemployed)
 		var e0 := float(nation.get("life_expectancy", 0.0))
 		if e0 > 0.0:
 			life_weighted += e0 * pop
@@ -2484,6 +2566,13 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 			"pool_days": R5_POOL_DAYS,
 			"status_keys": ["unemployment_rate", "unemployment_formal",
 				"unemployment_ilo", "informality_rate",
+				"underemployment", "underemployment_rate",
+				"underemployment_share_labor_force",
+				"underemployed_by_origin", "underemployed_by_slot",
+				"underemployed_matrix", "underemployment_rate_by_level",
+				"underemployed_displaced_today",
+				"underemployment_conservation_residual",
+				"underemployment_identity_residual",
 				"life_expectancy",
 				"life_expectancy_no_data", "mortality_source",
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
@@ -2506,6 +2595,12 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 				if population > 0.0 else 0.0,
 			"unemployment_ilo": unemployment_ilo_weighted / population \
 				if population > 0.0 else 0.0,
+			"underemployment": underemployment_people,
+			"underemployment_rate": underemployment_people / employed_people \
+				if employed_people > 0.0 else 0.0,
+			"underemployment_share_labor_force": \
+				underemployment_people / labor_force_people \
+				if labor_force_people > 0.0 else 0.0,
 			"life_expectancy": life_weighted / life_population \
 				if life_population > 0.0 else 0.0,
 			"nations": nations.size(),

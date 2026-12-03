@@ -119,6 +119,10 @@ func _run() -> void:
 	if bool((parsed as Dictionary).get("informality_endogenous", true)):
 		failures.append("rework.json: informality_endogenous deveria ser false "
 				+ "(sem flip ate R6d)")
+	# R6d: o subemprego D4 e' default FALSE e nao foi virado (sem flip).
+	if bool((parsed as Dictionary).get("underemployment", true)):
+		failures.append("rework.json: underemployment deveria ser false "
+				+ "(sem flip nesta leva)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -143,6 +147,10 @@ func _run() -> void:
 	# R6c: fallback compilado da informalidade endogena tambem e' false.
 	if bool(params.get("informality_endogenous", true)):
 		failures.append("loader sem json: informality_endogenous deveria ser "
+				+ "false (fallback compilado)")
+	# R6d: fallback compilado do subemprego tambem e' false.
+	if bool(params.get("underemployment", true)):
+		failures.append("loader sem json: underemployment deveria ser "
 				+ "false (fallback compilado)")
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como

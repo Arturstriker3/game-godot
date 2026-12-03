@@ -417,6 +417,12 @@ public:
 	void seed_informality_endogenous_city(City& city);
 	void advance_informality(City& city);
 	void sync_informality_after_labor(City& city);
+	// R6d (rework.underemployment): liga o subemprego D4. A flag e'
+	// configuracao (nao vai ao save); a matriz 3x3 e' estado aditivo so' ON.
+	// `refresh_underemployment` recomputa totais/taxas/renda a partir da
+	// matriz (usado no load e nos testes); o passo diario vive em `labor_day`.
+	void set_underemployment(bool on);
+	void refresh_underemployment(Pop& pop) const;
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.

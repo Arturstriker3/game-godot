@@ -416,6 +416,10 @@ void SimCore::sync_informality_after_labor(City& city) {
 	if (!ws_.informality_endogenous || !pop.strata_ready) {
 		return;
 	}
+	// R6d (D-R6d-3): o subempregado e' `employed`, nao entra no pool de
+	// desemprego nem nas faixas do fluxo novo - o relogio h(d) PAUSA enquanto
+	// ele esta' subempregado. Quando ele separa, o desemprego agregado sobe e
+	// a entrada nova cai no bin 0-3 abaixo, como qualquer separacao.
 	if (!pop.informal_endogenous_ready) {
 		seed_informality_endogenous_city(city);
 		return;

@@ -12,6 +12,7 @@
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "services_demand.h"
+#include "underemployment.h"
 
 #include <algorithm>
 #include <array>
@@ -590,6 +591,22 @@ double SimCore::labor_day(City& city) {
 		}
 	};
 	bool seeded_today = false;
+	// R6d (rework.underemployment): retrato do subemprego de ONTEM antes de
+	// qualquer passo. A reserva/promocao compara com ele; no primeiro dia ON
+	// (ou load antigo sem bloco) ele e' vazio - dia 0 honesto, ninguem marcado.
+	double under_prev[kEducationLevels] = {};
+	double own_prev[kEducationLevels] = {};
+	if (ws_.underemployment) {
+		for (int level = 0; level < kEducationLevels; ++level) {
+			under_prev[level] = underemployment::safe_nonneg(
+				pop.underemployed_by_origin[level]);
+			own_prev[level] = std::max(0.0,
+				pop.employed_by_level[level] - under_prev[level]);
+		}
+	}
+	double reserved_today[kEducationLevels] = {};
+	double promoted_today[kEducationLevels] = {};
+	double displaced_today = 0.0;
 	if (employment_on) {
 		// Primeiro dia com a flag: semeia o emprego das células a partir da
 		// alocação legada do dia (o mundo que vinha sem memória de emprego).
@@ -640,10 +657,50 @@ double SimCore::labor_day(City& city) {
 				ws_.people_rework.employment_rates_valid
 					? ws_.people_rework.separation_rate_month
 					: employment::kSeparationRateMonth);
+			// R6d (D2): a vaga do proprio nivel e' reservada para o
+			// subemprego de ontem ANTES do matching; so' o residual vai ao
+			// `employment::step`. A cascata abaixo continua com a vaga CHEIA
+			// (ela aloca o emprego persistente, nao o fluxo de contratacao).
+			double vacancy_match[kEducationLevels];
+			for (int level = 0; level < kEducationLevels; ++level) {
+				vacancy_match[level] = vacancy[level];
+			}
+			double reserved_total = 0.0;
+			if (ws_.underemployment) {
+				for (int level = 0; level < kEducationLevels; ++level) {
+					reserved_today[level] = underemployment::reservation(
+						under_prev[level], vacancy[level]);
+					reserved_total += reserved_today[level];
+					vacancy_match[level] = std::max(0.0,
+						vacancy[level] - reserved_today[level]);
+				}
+			}
+			// D9: o deslocamento e' a diferenca de contratacoes do MESMO
+			// passo com a vaga cheia (sem reserva). A copia e' feita antes do
+			// passo real porque ele consome `pending_layoffs` e atualiza as
+			// celulas; a medicao nao muda o estado do jogo.
+			std::vector<CohortCell> shadow;
+			double shadow_layoffs[kEducationLevels] = {};
+			const bool measure_displacement =
+				ws_.underemployment && reserved_total > 0.0;
+			if (measure_displacement) {
+				shadow = pop.cohorts;
+				for (int level = 0; level < kEducationLevels; ++level) {
+					shadow_layoffs[level] = pop.pending_layoffs[level];
+				}
+			}
 			const employment::StepResult step = employment::step(
 				pop.cohorts, pop.stratum_education_mix, pop.participation,
-				pop.labor_force_by_level, vacancy, rates,
+				pop.labor_force_by_level, vacancy_match, rates,
 				pop.pending_layoffs);
+			if (measure_displacement) {
+				const employment::StepResult counter = employment::step(
+					shadow, pop.stratum_education_mix, pop.participation,
+					pop.labor_force_by_level, vacancy, rates,
+					shadow_layoffs);
+				displaced_today = std::max(0.0,
+					counter.hires - step.hires);
+			}
 			for (int level = 0; level < kEducationLevels; ++level) {
 				pop.employed_by_level[level] = step.employed_by_level[level];
 				pop.unemployed_by_level[level] =
@@ -936,6 +993,76 @@ double SimCore::labor_day(City& city) {
 	// 0-3). Sem a flag, nenhuma linha roda e o dia e' o de hoje.
 	if (ws_.informality_endogenous) {
 		sync_informality_after_labor(city);
+	}
+	// R6d (D2/D5/D6): passo 5 do desenho - grava a matriz 3x3 da cascata
+	// (origem -> slot) e deriva totais/taxas/renda/residuos. O R6c ja' fechou
+	// o estoque informal do dia, entao a visao da coorte e' a final. A matriz
+	// e' o unico estado; o resto e' leitura. Sem a flag, nada aqui roda.
+	if (ws_.underemployment) {
+		// Reproduz a MESMA cascata do fim do dia (origem de cima para baixo,
+		// slot do proprio nivel para baixo) sobre `employed_by_level`. Usar
+		// `assigned` diretamente somaria a semeadura do dia 0 (que acumula);
+		// aqui a matriz e' a alocacao efetiva do emprego, na ordem fixa.
+		double slot_remaining[kEducationLevels] = {};
+		for (int level = 0; level < kEducationLevels; ++level) {
+			slot_remaining[level] = std::max(0.0, vacancy[level]);
+		}
+		double matrix_assigned[kEducationLevels][kEducationLevels] = {};
+		for (int origin = kEducationLevels - 1; origin >= 0; --origin) {
+			double supply = std::max(0.0, pop.employed_by_level[origin]);
+			for (int slot = origin; slot >= 0
+					&& supply > underemployment::kEps; --slot) {
+				const double take = std::min(supply, slot_remaining[slot]);
+				if (take <= 0.0) {
+					continue;
+				}
+				matrix_assigned[origin][slot] += take;
+				slot_remaining[slot] -= take;
+				supply -= take;
+			}
+		}
+		double matrix[kEducationLevels][kEducationLevels] = {};
+		double total = 0.0;
+		for (int origin = 0; origin < kEducationLevels; ++origin) {
+			for (int slot = 0; slot < origin; ++slot) {
+				const double value = underemployment::safe_nonneg(
+					matrix_assigned[origin][slot]);
+				matrix[origin][slot] = value;
+				total += value;
+			}
+		}
+		// Borda: subemprego nunca passa do emprego. A escala e' declarada e
+		// preserva a proporcao origem/slot.
+		const double employed_total = underemployment::safe_nonneg(
+			pop.employed);
+		if (total > employed_total + underemployment::kEps
+				&& total > underemployment::kEps) {
+			const double keep = employed_total / total;
+			for (int origin = 0; origin < kEducationLevels; ++origin) {
+				for (int slot = 0; slot < origin; ++slot) {
+					matrix[origin][slot] *= keep;
+				}
+			}
+		}
+		for (int origin = 0; origin < kEducationLevels; ++origin) {
+			for (int slot = 0; slot < kEducationLevels; ++slot) {
+				pop.underemployed_matrix[origin][slot] = matrix[origin][slot];
+			}
+		}
+		// Promocao efetiva do dia (so' no caminho com pendulo; no dia da
+		// semeadura nao houve promocao, foi semeadura).
+		for (int level = 0; level < kEducationLevels; ++level) {
+			promoted_today[level] = (employment_on && !seeded_today)
+				? underemployment::promotion(
+					matrix_assigned[level][level], own_prev[level])
+				: 0.0;
+			pop.underemployed_promoted_today[level] = promoted_today[level];
+			pop.underemployed_reserved_today[level] = reserved_today[level];
+		}
+		pop.underemployed_displaced_today = displaced_today;
+		refresh_underemployment(pop);
+		pop.underemployment_ready = true;
+		pop.underemployment_last_day = ws_.day;
 	}
 	return pop.wage_income;
 }

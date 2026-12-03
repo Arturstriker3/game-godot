@@ -1651,6 +1651,12 @@ struct WorldState {
 	double informality_hazard_max = kInformalHazardMax;
 	int informality_ramp_months = kInformalRampMonths;
 	double informality_formalization_demand = kFormalizationDemand;
+	// R6d (rework.underemployment): subemprego D4. Default COMPILADO FALSE e
+	// flip PROIBIDO nesta leva. ON liga o estado matriz 3x3, a reserva da vaga
+	// do nivel antes do matching, a publicacao por origem/slot e a correcao da
+	// media paga por nivel na distribuicao de estratos. A flag e' configuracao
+	// de fluxo (nao vai ao save); o bloco de estado so' existe com ela ON.
+	bool underemployment = false;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.

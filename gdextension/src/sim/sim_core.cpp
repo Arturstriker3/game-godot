@@ -14,6 +14,7 @@
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "treasury.h"
+#include "underemployment.h"
 
 #include <algorithm>
 #include <array>
@@ -1995,6 +1996,53 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		if (!std::isfinite(group.cash) || group.cash < -1e-6) {
 			violations.push_back("caixa de grupo inválido (" + group.id + "): "
 				+ std::to_string(group.cash));
+		}
+	}
+
+	// R6d (rework.underemployment): o subemprego e' estado de PESSOAS. NaN,
+	// negativo, matriz acima do emprego ou identidade por nivel fora da
+	// tolerancia e' violacao; o tick reverte (D-R6d-8). So' com a flag ON e a
+	// matriz pronta; OFF nao paga este custo.
+	if (ws_.underemployment) {
+		for (const City& city : ws_.cities) {
+			const Pop& pop = city.pop;
+			if (!pop.underemployment_ready) {
+				continue;
+			}
+			const double employed = underemployment::safe_nonneg(pop.employed);
+			const double tolerance = std::max(1e-6,
+				std::abs(employed) * 1e-12);
+			if (!std::isfinite(pop.underemployed)
+					|| pop.underemployed < -tolerance
+					|| pop.underemployed > employed + tolerance) {
+				violations.push_back("subemprego invalido em " + city.id
+					+ ": total=" + std::to_string(pop.underemployed)
+					+ " emprego=" + std::to_string(employed));
+			}
+			for (int origin = 0; origin < kEducationLevels; ++origin) {
+				for (int slot = 0; slot < kEducationLevels; ++slot) {
+					const double value =
+						pop.underemployed_matrix[origin][slot];
+					if (!std::isfinite(value) || value < -tolerance) {
+						violations.push_back("matriz de subemprego invalida em "
+							+ city.id + " [" + std::to_string(origin) + "]["
+							+ std::to_string(slot) + "]="
+							+ std::to_string(value));
+					}
+				}
+			}
+			const double people = std::max(1.0, pop.population);
+			const double identity_tolerance = std::max(1e-6,
+				people * 1e-9);
+			if (!std::isfinite(pop.underemployment_identity_residual)
+					|| std::abs(pop.underemployment_identity_residual)
+						> identity_tolerance) {
+				violations.push_back(
+					"identidade de pessoas do subemprego nao fecha em "
+					+ city.id + ": residual="
+					+ std::to_string(
+						pop.underemployment_identity_residual));
+			}
 		}
 	}
 

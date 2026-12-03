@@ -889,6 +889,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	ws_.informality_formalization_demand = std::clamp(double(
 		values.get("informality_formalization_demand", kFormalizationDemand)),
 		0.0, 1.0);
+	// R6d (rework.underemployment): subemprego D4. Default COMPILADO false e
+	// flip PROIBIDO nesta leva. A flag e' configuracao de fluxo (nao vai ao
+	// save); o estado novo (matriz 3x3) so' existe com ela ON.
+	sim_core_.set_underemployment(
+		bool(values.get("underemployment", false)));
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1142,6 +1147,8 @@ Dictionary EconomySim::get_rework_params() const {
 	out["informality_ramp_months"] = ws_.informality_ramp_months;
 	out["informality_formalization_demand"] =
 		ws_.informality_formalization_demand;
+	// R6d (rework.underemployment): estado efetivo da flag do subemprego.
+	out["underemployment"] = ws_.underemployment;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.
