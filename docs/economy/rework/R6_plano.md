@@ -263,6 +263,24 @@ cascata.
   a flag; load antigo cai em zero declarado.
 - OFF: cascata e publicação atuais sem o bloco novo.
 
+### Estado: DESENHO (leva 1, 03/12/2026)
+
+Leva 1 concluída sem implementação: `R6d_desenho.md` cobre (a)–(j) e o
+diagnóstico do equilíbrio (Parte B). Nenhuma flag, campo, save ou status novo;
+`rework.underemployment` ainda **não está no JSON** (default compilado false na
+leva 2). Achados principais: (i) D4 é majoritariamente **estado + publicação** —
+a cascata já aceita a vaga abaixo e o salário já é o da vaga ocupada; (ii) D4
+**não reduz o ILO** (subempregado é `employed`; a fórmula ILO só olha
+`unemployed`), e a prioridade de promoção pode até subir o ILO em ~1 p.p. em
+USA/SGP; (iii) o equilíbrio de 365 d (inf. 90,01%, ILO 5,46%) é saturação da
+medição e falta de demanda formal financiada — a demanda de serviço implicava
+~0,80 M vagas nos EUA e ~41,6 mil em SGP (formais existentes: 0,84 M/44,9 mil)
+contra 56,2 M/2,84 M necessárias para 87% de emprego formal (inf. 13%). O
+equilíbrio é critério do **flip**, não desta leva. Decisões D-R6d-1..10 no
+documento; recomendação: implementar D4 primeiro
+(barato, aditivo, sem dependência de calibração) e tratar o equilíbrio (fase b,
+D1/ICP, `jobs_per_unit` datado) antes do flip.
+
 ## Ordem e gates
 
 a→b→c→d; cada sub-fase só flipa default após QA. Pendências herdadas do R5g que
