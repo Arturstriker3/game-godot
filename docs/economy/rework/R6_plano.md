@@ -5,6 +5,22 @@ informalidade e subemprego (fase (a) do `POS_R5_simulacao.md`). Método R5: cada
 sub-fase atrás de flag, OFF byte-idêntico até flip, estado novo em bloco aditivo
 do save, round-trip `N = K + (N−K)` bit-exato, suíte completa, QA independente.
 
+## Doutrina: jogo > planilha
+
+O R6 é um jogo, não uma planilha a reproduzir. O realismo que perseguimos é
+**âncora do dia 0 + banda de sanidade**: o dia 0 é ancorado em dado/proxy
+declarado, e a simulação tem de ficar dentro de uma banda plausível — não
+aderir ao número diário de nenhuma fonte. Depois da âncora, **quem manda são os
+mecanismos do jogo e o player**: preço, caixa, matching, demanda e decisão
+política sustentam o mundo; o dado não vira regra diária nem trava o tick.
+
+O alvo é **aproximação na média**, nunca aderência dia a dia. Toda
+"muleta" (constante, proxy, curva declarada) entra com nome, fórmula, dono e
+**data para morrer** — quando o dado real ou o mecanismo definitivo chegar, ela
+sai. Nenhum número é inventado para fechar um gate; se o dado não existe, o
+sistema declara a ausência ou a proxy, e o gate mede o que o mecanismo
+produziu.
+
 ## Contexto herdado do R5g
 
 O QA do R5g (`docs/economy/rework/qa/qa_r5g.md`) fechou com três pendências que
