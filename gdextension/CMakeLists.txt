@@ -238,6 +238,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_education.cpp
         tests/test_informality_default.cpp
         tests/test_informality_endogenous.cpp
+        tests/test_underemployment.cpp
         tests/test_migration_trajectory.cpp
     )
 
