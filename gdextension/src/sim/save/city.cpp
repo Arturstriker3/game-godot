@@ -104,6 +104,22 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			entry["firm_debt_claims"] = claims;
 		}
 		entry["service_jobs"] = city.service_jobs;
+		// R6b (rework.services_demand, D7): bloco ADITIVO por cidade. So' e'
+		// gravado com a flag ON (e depois da semeadura): EMA da demanda em
+		// unidades por setor, estoque legado e o marcador do ultimo dia. Nada
+		// de `vacancies`/`filled` (derivados). Save OFF nao ganha a chave.
+		if (ws.services_demand && city.service_demand_day >= 0) {
+			Dictionary block;
+			block["version"] = 1;
+			Array demand_ema = make_array();
+			for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+				demand_ema.append(city.service_demand_ema[sector]);
+			}
+			block["demand_units_ema"] = demand_ema;
+			block["service_jobs_legacy"] = city.service_jobs_legacy;
+			block["last_day"] = city.service_demand_day;
+			entry["services_demand"] = block;
+		}
 		entry["service_wage"] = city.service_wage;
 		entry["service_wage_bill"] = city.service_wage_bill;
 		entry["service_revenue"] = city.service_revenue;
@@ -739,6 +755,36 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.income_gini = std::clamp(
 			double(entry.get("income_gini", 0.0)), 0.0, 1.0);
 		city.service_jobs = double(entry.get("service_jobs", 0.0));
+		// R6b (rework.services_demand, D7): estado ADITIVO. Sem o bloco (save
+		// antigo/ON novo), o marcador fica -1 e a semeadura de transicao roda
+		// no fim do load pelo estado corrente. Com o bloco, le-se e NUNCA se
+		// re-semeia. Com a flag OFF o bloco e' ignorado (mundo inerte).
+		city.service_jobs_formal = 0.0;
+		city.service_jobs_legacy = 0.0;
+		city.service_jobs_posted = 0.0;
+		city.service_demand_day = -1;
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			city.service_demand_ema[sector] = 0.0;
+			city.service_v_star[sector] = 0.0;
+			city.service_v_posted[sector] = 0.0;
+		}
+		if (ws.services_demand) {
+			const Variant demand_block = entry.get("services_demand", Variant());
+			if (demand_block.get_type() == Variant::DICTIONARY) {
+				const Dictionary block = demand_block;
+				const Array saved_ema = block.get("demand_units_ema", Array());
+				for (int sector = 0; sector < kMaxServiceSectors
+						&& sector < saved_ema.size(); ++sector) {
+					const double value = double(saved_ema[sector]);
+					city.service_demand_ema[sector] =
+						std::isfinite(value) ? std::max(0.0, value) : 0.0;
+				}
+				city.service_jobs_legacy = std::max(0.0,
+					double(block.get("service_jobs_legacy", 0.0)));
+				city.service_demand_day = int(block.get("last_day", -1));
+				ws.services_demand_ready = true;
+			}
+		}
 		city.service_wage = double(entry.get("service_wage", 0.0));
 		city.service_wage_bill = double(entry.get("service_wage_bill", 0.0));
 		city.service_revenue = double(entry.get("service_revenue", 0.0));

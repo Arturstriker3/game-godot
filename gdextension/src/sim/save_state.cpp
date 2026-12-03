@@ -1021,6 +1021,9 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	ws.migration_flow_last_day = -1;
 	ws.migration_diag.clear();
 	ws.migration_load_errors = 0;
+	// R6b: o marcador de semeadura do canal de servicos e' derivado do bloco
+	// aditivo do save; recomeca FALSO em todo load (nunca herda da instancia).
+	ws.services_demand_ready = false;
 	if (ws.people_rework.migration && data.has("migration_trajectory")) {
 		const Dictionary block = data.get("migration_trajectory", Dictionary());
 		const bool ready = bool(block.get("ready", false));
@@ -2175,6 +2178,14 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// C6 (D-114): v33 e anteriores recebem os bancos CALMOS (confianca 1,0),
 	// fundo 0 e nenhum evento; v34+ carrega o estado salvo.
 	bank_crisis::after_load(ws, version);
+	// R6b (rework.services_demand, D7): sem bloco (save antigo ou ON novo) a
+	// transicao e' semeada pelo estado CORRENTE — dia 0 = estado atual, sem
+	// salto (legado = service_jobs - Sigma business.jobs; EMA = demanda do
+	// dia). `seed_services_demand` pula cidade com marcador, entao um save com
+	// bloco nunca e' re-semeado. Com a flag OFF nada e' tocado.
+	if (ws.services_demand) {
+		core.seed_services_demand();
+	}
 }
 
 } // namespace ogs::save
