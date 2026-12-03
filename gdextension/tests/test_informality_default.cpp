@@ -4,11 +4,14 @@
 //   1) nacao COM dado ILOSTAT usa o dado, mesmo que o grupo diga outro valor
 //      (o dado vence; nada muda para as nacoes com dado);
 //   2) nacao SEM dado cai no default EXATO do grupo de renda do Banco Mundial
-//      (HIC 0,13 / UMC 0,35 / LMC 0,55 / LIC 0,82);
+//      (HIC 0,13 / UMC 0,35 / LMC 0,55 / LIC 0,82) em `nation_informal_base`;
 //   3) grupo ausente ou INX (nao classificado) mantem o fallback legado
 //      declarado (ancora de renda), sem virar default de grupo;
 //   4) a reparticao por quintil reproduz a base do grupo (media ponderada) e
-//      concentra a informalidade na base (Q1 > Q5);
+//      concentra a informalidade na base (Q1 > Q5) ENQUANTO nenhum quintil
+//      satura no clamp 1,0. A partir de base ~0,6516 (populacao uniforme) o
+//      Q1 chega a 1,0 e o agregado semeado fica abaixo da base: limite
+//      PRE-EXISTENTE do modelo, coberto aqui e declarado no R5.md §R5g;
 //   5) a semeadura e' idempotente (segunda chamada nao muda a fracao).
 #include "doctest/doctest.h"
 
@@ -66,14 +69,22 @@ TEST_CASE("R5g: default exato por grupo de renda") {
 	ws.income_groups["LMC"] = "LMC";
 	ws.income_groups["LIC"] = "LIC";
 	ogs::SimCore core(ws);
-	CHECK(seed_and_read(ws, core, "HIC") == doctest::Approx(ogs::kInformalDefaultHic));
-	CHECK(seed_and_read(ws, core, "UMC") == doctest::Approx(ogs::kInformalDefaultUmc));
-	CHECK(seed_and_read(ws, core, "LMC") == doctest::Approx(ogs::kInformalDefaultLmc));
-	CHECK(seed_and_read(ws, core, "LIC") == doctest::Approx(ogs::kInformalDefaultLic));
+	// A base nacional (o DADO efetivo) e' exata por grupo.
+	CHECK(core.nation_informal_base(make_city("HIC")) == doctest::Approx(ogs::kInformalDefaultHic));
+	CHECK(core.nation_informal_base(make_city("UMC")) == doctest::Approx(ogs::kInformalDefaultUmc));
+	CHECK(core.nation_informal_base(make_city("LMC")) == doctest::Approx(ogs::kInformalDefaultLmc));
+	CHECK(core.nation_informal_base(make_city("LIC")) == doctest::Approx(ogs::kInformalDefaultLic));
 	CHECK(ogs::kInformalDefaultHic == doctest::Approx(0.13));
 	CHECK(ogs::kInformalDefaultUmc == doctest::Approx(0.35));
 	CHECK(ogs::kInformalDefaultLmc == doctest::Approx(0.55));
 	CHECK(ogs::kInformalDefaultLic == doctest::Approx(0.82));
+	// Sem saturacao de quintil (base <= ~0,6516), a semeadura reproduz a base.
+	CHECK(seed_and_read(ws, core, "HIC") == doctest::Approx(ogs::kInformalDefaultHic));
+	CHECK(seed_and_read(ws, core, "UMC") == doctest::Approx(ogs::kInformalDefaultUmc));
+	CHECK(seed_and_read(ws, core, "LMC") == doctest::Approx(ogs::kInformalDefaultLmc));
+	// LIC (0,82) satura o Q1 no clamp 1,0: base exata, agregado menor. Limite
+	// pre-existente do modelo (nao introduzido pelo R5g), declarado no R5.md.
+	CHECK(seed_and_read(ws, core, "LIC") < ogs::kInformalDefaultLic);
 }
 
 TEST_CASE("R5g: grupo INX ou ausente mantem o fallback legado") {
@@ -82,18 +93,23 @@ TEST_CASE("R5g: grupo INX ou ausente mantem o fallback legado") {
 	ws.income_groups["INX"] = "INX";
 	ogs::SimCore core(ws);
 	// Com productivity_index 0,37 a ancora legada devolve 0,92 (NGA).
-	CHECK(seed_and_read(ws, core, "INX") == doctest::Approx(0.92));
-	CHECK(seed_and_read(ws, core, "SEMGRUPO") == doctest::Approx(0.92));
+	CHECK(core.nation_informal_base(make_city("INX")) == doctest::Approx(0.92));
+	CHECK(core.nation_informal_base(make_city("SEMGRUPO")) == doctest::Approx(0.92));
+	// INX nao vira default de grupo: a base e' a ancoragem de renda, nao 0,82.
+	CHECK(core.nation_informal_base(make_city("INX"))
+		!= doctest::Approx(ogs::kInformalDefaultLic));
+	// A semeadura dessas nacoes satura o Q1 (base 0,92 > 0,6516).
+	CHECK(seed_and_read(ws, core, "INX") < 0.92);
 }
 
 TEST_CASE("R5g: quintis reproduzem a base do grupo e concentram na base") {
 	ogs::WorldState ws;
 	ws.world_mode = true;
-	ws.income_groups["AAA"] = "LIC";
+	ws.income_groups["AAA"] = "UMC";
 	ogs::SimCore core(ws);
 	ogs::City city;
 	const double share = seed_and_read(ws, core, "AAA", &city);
-	CHECK(share == doctest::Approx(ogs::kInformalDefaultLic));
+	CHECK(share == doctest::Approx(ogs::kInformalDefaultUmc));
 	double people_total = 0.0;
 	double weighted = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
@@ -102,9 +118,22 @@ TEST_CASE("R5g: quintis reproduzem a base do grupo e concentram na base") {
 			* city.pop.stratum_people[s];
 	}
 	CHECK(people_total > 0.0);
-	CHECK(weighted / people_total == doctest::Approx(ogs::kInformalDefaultLic));
+	CHECK(weighted / people_total == doctest::Approx(ogs::kInformalDefaultUmc));
 	CHECK(city.pop.informal_labor_share[0]
 		> city.pop.informal_labor_share[ogs::kIncomeStrata - 1]);
+}
+
+TEST_CASE("R5g: base alta satura o quintil de baixo (limite declarado)") {
+	ogs::WorldState ws;
+	ws.world_mode = true;
+	ws.income_groups["AAA"] = "LIC";
+	ogs::SimCore core(ws);
+	ogs::City city;
+	const double share = seed_and_read(ws, core, "AAA", &city);
+	CHECK(core.nation_informal_base(make_city("AAA")) == doctest::Approx(ogs::kInformalDefaultLic));
+	CHECK(city.pop.informal_labor_share[0] == doctest::Approx(1.0));
+	CHECK(share < ogs::kInformalDefaultLic);
+	CHECK(share > ogs::kInformalDefaultLmc);
 }
 
 TEST_CASE("R5g: semeadura e' idempotente") {
