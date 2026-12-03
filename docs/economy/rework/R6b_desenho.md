@@ -1,9 +1,10 @@
-# R6b — serviços por demanda (leva 1: desenho)
+# R6b - serviços por demanda (leva 1: desenho; leva 2: implementação)
 
-> **Status:** DESENHO. Nenhuma linha de jogo foi alterada nesta leva.
-> Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD
-> `21e1cf87` (R6a: flip do default de `basket_split`). Flag proposta:
-> `rework.services_demand`, default **false**, OFF byte-idêntico ao mundo atual.
+> **Status:** leva 1 (desenho) concluída; leva 2 (implementação)
+> **atrás de flag, não flipada** (03/12/2026). Worktree
+> `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`. Flag
+> `rework.services_demand`, default **false**, OFF byte-idêntico ao mundo
+> atual. Provas e pendências da leva 2 na §8.
 >
 > Objetivo (fase (a) do `POS_R5_simulacao.md`): as vagas de serviço deixam de
 > ser o resíduo contábil
@@ -13,8 +14,8 @@
 >
 > Este documento entrega o diagnóstico do mecanismo atual, a proposta com os
 > nove itens pedidos (a–i), as decisões que precisam do orquestrador e as provas
-> exigidas para a leva 2. Não é autorização para implementar nem para flipar o
-> default.
+> exigidas para a leva 2. A §8 registra a implementação e a caracterização
+> 10/90 da leva 2.
 
 ## 0. Escopo e não-objetivos
 
@@ -643,3 +644,204 @@ Pontos que o orquestrador/QA devem atacar primeiro:
    de R6c/R6d?
 5. O portão de comida deve aparecer no aceite do R6b como “sem regressão
    medida” ou fica fora? A recomendação é fora, com medição declarada.
+
+## 8. Implementação (leva 2, 03/12/2026)
+
+Estado: **implementada atrás de flag, NÃO flipada**. `rework.services_demand`
+tem default compilado e JSON `false`; o flip continua proibido nesta leva
+(decisão D4), e o harness liga só por `--services-demand=1` /
+`OGS_C1_SERVICES_DEMAND=1`.
+
+### 8.1 Contrato e arquivos
+
+- `data/definitions/economy/rework.json`: `"services_demand": false` + nota.
+- `edge/definitions_loader.cpp`: lê a flag (default `false`) e publica em
+  `get_rework_params`.
+- Núcleo: `services_demand.h` (funções puras), `consumption.cpp` (envelope D1,
+  `maslow_service_money`), `services.cpp` (`seed_services_demand`, V*/EMA),
+  `labor.cpp` (D2/D3/D6 e as três correções do dia 0), `sim_types.h` /
+  `world_state.h` / `sim_constants.h` (estado e constantes), `economy_sim.cpp`
+  (contrato de leitura só no caminho ON).
+- Save: `save/city.cpp` e `save_state.cpp` (bloco aditivo, §8.5).
+- Teste C++: `tests/test_services_demand.cpp` + `CMakeLists.txt`.
+- Harness: `tools/c1_world_ai_365.gd` e
+  `tools/economy_save_load_roundtrip_test.gd` (`--services-demand=0/1`).
+
+### 8.2 Matriz proxy D1 (declarada, não observada)
+
+O envelope doméstico usa a fração de serviço no orçamento discricionário
+(degraus 2..4 do Maslow; comida e aluguel ficam fora porque o modelo não os
+compra como serviço). Os cinco quintis de `allocate_maslow` são mapeados nos
+quatro grupos ICP/COICOP; o topo repete HIC — nenhum quinto valor é inventado.
+
+| quintil | grupo | fração agregada `T` |
+| --- | --- | --- |
+| Q1 (0–20%) | LIC | 0,30 |
+| Q2 (20–40%) | LMC | 0,40 |
+| Q3 (40–60%) | UMC | 0,50 |
+| Q4 (60–80%) | HIC | 0,60 |
+| Q5 (80–100%) | HIC (repete) | 0,60 |
+
+Dentro do quintil, a matriz por degrau (`l = 2,3,4`) usa inclinação declarada
+`kServicesShareSlope = 0,10` e offsets fixos `{-1, 0, +2}` em torno da média
+ponderada do próprio dia:
+
+```
+mean      = Σ_l target_l / total * offset_l
+share_l   = clamp(T + 0,10 * (offset_l - mean), 0, 1)
+money_l   = share_l * target_l
+```
+
+Antes do clamp, `Σ_l money_l = T * Σ_l target_l`: o serviço compete com os bens
+no MESMO orçamento (nada de renda nova) e o agregado do quintil reproduz a
+constante do grupo. Os valores são **PROXY declarado** (mesmo padrão dos
+`kInformalDefault*`); a pendência de dado real (ICP/COICOP por grupo de renda)
+está registrada em §8.6. Nenhuma nação é tratada como observação.
+
+### 8.3 As três correções do dia 0
+
+1. **Semeadura pelo estoque de serviço.** No primeiro tick ON, a cascata de
+   emprego recebe `vacancy_seed = V_posted + max(0, service_jobs − posted) ×
+   power × mix`; o legado (já empregado no mundo de hoje) ocupa o slot. Sem
+   isso, só os postos financiados seriam preenchidos e quase toda a força de
+   trabalho cairia em desemprego no dia 0.
+2. **Folha não entra 2× no dia 0.** No dia da semeadura, `assigned[][]` é
+   zerado antes de `cascade_assign(pop.employed_by_level, vacancy)`, porque a
+   renda de serviço é creditada explicitamente pela folha única (D2). Sem isso,
+   a mesma folha entrava na cascata e no crédito explícito.
+3. **`filled_by_slot` soma o estoque de serviço.** `max(0, service_jobs −
+   posted) × power × mix × fill` entra nos preenchidos do slot; sem isso,
+   `update_wages` via só as construções preenchidas, o salário-alvo explodia e
+   a dívida de serviço dobrava ao dia (medido nos runs ON anteriores).
+
+As três mudam o caminho ON; com a flag OFF nenhum desses ramos é executado.
+
+### 8.4 Caracterização 10/90 (sem calibrar)
+
+Baseline (R6a ON, `basket_split=1`, pessoas ON) e ON do R6b, mesmo comando
+`c1_world_ai_365.gd`, banda de comida v2 (dias 2..N):
+
+| métrica | R6a ON 10 d | R6b ON 10 d | R6a ON 90 d | R6b ON 90 d |
+| --- | --- | --- | --- | --- |
+| portão de comida v2 | 0/179 (legado 13) | **0/179 (legado 13)** | 27/179 | **25/179** |
+| média do portão | 0,99996 | 0,99996 | 0,947085 | 0,948466 |
+| mediana | 1,0000 | 1,0000 | 1,0000 | 1,0000 |
+| falências | 0 | 0 | 0 | 0 |
+| drift | −0,003502 | −0,003506 | +0,000793 | +0,003122 |
+| violações | 0 | 0 | 0 | 0 |
+| `trajectory_sha256` | `d5365133…` | `59ba136a…` | `f6feb1ef…` | `1ee8a66c…` |
+| ILO global | 18,09% | 19,85% | 7,71% | **21,80%** |
+| desemprego (UR) | 39,89% | 43,23% | 19,76% | **46,32%** |
+
+ILO por grupo de renda no 90 d (ponderado por população; R6a ON → R6b ON):
+
+| grupo | ILO antes | ILO depois | Δ |
+| --- | --- | --- | --- |
+| HIC | 7,84% | 37,15% | +29,31 p.p. |
+| UMC | 7,49% | 27,61% | +20,12 p.p. |
+| LMC | 7,22% | 14,28% | +7,06 p.p. |
+| LIC | 10,52% | 13,32% | +2,80 p.p. |
+| INX | 6,60% | 21,23% | +14,63 p.p. |
+| **global** | **7,71%** | **21,80%** | **+14,09 p.p.** |
+
+A informalidade global não muda (51,23% nos dois): o R6b não é o canal do R6c.
+
+`service_jobs` por nação no 90 d (probe de serviço com a pipeline do c1;
+OFF = mundo de hoje, ON = `services_demand=1`). O dia 0 é o mesmo nos dois
+braços: USA 39.437.792; CHN 107.291.297; NGA 14.266.500; SGP 1.833.353;
+BRA 24.717.315.
+
+| nação | OFF 90 d | ON 90 d (publicado) | formal | legado | V_posted |
+| --- | --- | --- | --- | --- | --- |
+| USA | 61.814.921 | 40.238.933 | 683.095 | 37.151.917 | 576.050 |
+| CHN | 168.252.213 | 110.857.067 | 3.344.181 | 101.091.984 | 3.084.021 |
+| NGA | 19.069.688 | 14.668.355 | 737.165 | 13.438.481 | 319.717 |
+| SGP | 3.126.945 | 1.907.610 | 43.890 | 1.727.250 | 37.985 |
+| BRA | 38.969.297 | 26.281.993 | 1.579.183 | 23.282.007 | 2.753.686 |
+
+Leitura: o resíduo sai (o legado decai pela separação natural e não é
+reposto), mas o setor formal (Σ `business.jobs`) é ~1–2 ordens de grandeza
+menor que o estoque legado, e `V_posted` também é pequeno. O ON, sozinho,
+transforma o absorvedor residual em desemprego; é exatamente a dependência
+D4/D9 de R6c/R6d. Nada foi calibrado.
+
+**Achado medido (bloqueante do flip, não corrigido nesta leva):** o ajuste
+residual de `phase_accounting` (`sim_core.cpp:1559`) continua rodando com ON,
+DEPOIS do `labor_day`, e puxa `city.service_jobs` de volta para
+`service_supply`. A coluna “publicado” acima, o status e o campo do save são o
+valor pós-ajuste, não `formal + legado` (diferença medida: USA +2.403.921;
+CHN +6.420.902; NGA +492.708; SGP +136.471; BRA +1.420.804). Não altera a
+alocação do dia seguinte (o `labor_day` seguinte recalcula), mas viola o
+contrato D2 (“service_jobs publicado = formal + legado”) e engana a UI. Fix
+candidato (4ª correção): gatear o bloco residual com `!ws_.services_demand` +
+teste; exige nova rodada 10/90/365 e novo round-trip, por isso fica registrado
+e não silenciado.
+
+### 8.4b 365 d ON (desanexado, sem calibrar)
+
+`trajectory_sha256 = f252016310aa41ea7edc9f9cf576fa3b81f07e9fd1968814255477b707787584`,
+gate v2 **54/179** (média 0,882194, mediana 1,0000), **15 falências**
+(baseline R6a: 13), drift +0,002141, 0 violações/0 travados, wall 732,0 s.
+Artefato `G:/opengs_tmp/r6/r6b_on365.json`; log `.../r6b_on365.log` (a codepage
+do console corrompe acentos; os números/hashes estão no JSON).
+
+ILO no 365 d (R6a ON → R6b ON): global 7,72% → **28,54%**; HIC 5,32 → 46,73;
+UMC 7,46 → 35,87; LMC 7,91 → 19,70; LIC 11,29 → 17,21; INX 6,06 → 35,74.
+UR 18,73 → 55,73%; informalidade 47,54% nos dois. O horizonte longo confirma a
+leitura do 90 d: o legado decai e o setor formal não o repõe; R6c/R6d são
+necessários antes do flip. Nada foi calibrado.
+
+### 8.5 Save e round-trip
+
+Bloco aditivo por cidade, gravado só com ON e marcador `last_day >= 0`:
+`version=1`, `demand_units_ema[20]`, `service_jobs_legacy`, `last_day`.
+Derivados (V*, V_posted, formal) não vão ao save. Load antigo/ON novo semeia
+pelo estado corrente; load com bloco nunca re-semeia.
+
+| prova (31 = 30+1) | save | status |
+| --- | --- | --- |
+| ON (pessoas ON + `--services-demand=1`) | `8501561768d03daf0f93c60d7cdc2e558f05f07c7b39c28d08b67b62f988ced3` | `fbbdbf32cd6803bc378bc3a8cc64dba688e431563b1718308060e35c505f1af9` |
+| OFF (pessoas OFF) | `215745443c4f9d14974748b391cd1a9d4606b3742157c093169d337fe6cfa911` | `634fabfe418517661d38530e8177a4f8e03d4660d21600110d686dedfb375d8c` |
+
+Os dois braços fecham `load diff: nenhum` e 0 diffs direto × split. No ON,
+`load diff: nenhum` prova que o bloco aditivo viaja: o `to_dict()` do snapshot
+antes do load é idêntico ao do mundo recarregado (se o bloco faltasse, o load
+re-semearia a EMA e o legado e o diff apareceria). O save OFF é byte-igual aos
+pins do R5g/R6a (`21574544…`/`634fabfe…`).
+
+Suíte C++ no HEAD commitado: **322/322 casos, 13.304 asserções, exit 0**
+(`sim_unit_tests.exe` reconstruído; o binário das 15:31 era ANTERIOR ao último
+fix de `labor.cpp` das 15:34, então foi recompilado antes da prova).
+
+### 8.6 Pendências
+
+- **365 d ON:** concluído; ver §8.4b (54/179, 15 falências, `f2520163…`,
+  drift +0,002141). Sem calibrar.
+- **Residual de `phase_accounting`:** ver §8.4; gatear antes do flip.
+- **Dado real do D1:** a matriz §8.2 é proxy declarada; falta ICP/COICOP por
+  grupo de renda para substituir os `kServicesShare*`.
+- **Flip:** proibido até R6c (informalidade endógena) e R6d (subemprego D4)
+  absorverem a diferença; o ON 90 d mede ILO global 21,80% vs 7,71% do
+  baseline.
+- **Comida:** 25/179 no ON 90 d (27/179 no R6a); o R6b não é canal de comida —
+  medir e declarar, não calibrar.
+
+### 8.7 Reprodução
+
+Artefatos em `G:/opengs_tmp/r6/` (`r6b_on10_v3.json`, `r6b_on90.json`,
+`r6b_svc90_on.json`, `r6b_svc90_off.json`, `r6b_rt_on31.log`,
+`r6b_rt_off31b.log`, `r6b_head_unit_tests.log`), sempre sob
+`G:/opengs_tmp/opengs_godot_test.lock` via `run_locked.ps1`:
+
+```powershell
+# ON 90 d
+powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
+  "--headless --path G:/projetos/opengs-wt-r6 --script res://tools/c1_world_ai_365.gd -- --days=90 --r5-diag --r3-diag --services-demand=1 --out=G:/opengs_tmp/r6/r6b_on90.json"
+
+# round-trip ON 31 = 30+1
+powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
+  "--headless --path G:/projetos/opengs-wt-r6 --script res://tools/economy_save_load_roundtrip_test.gd -- --days=31 --save-at=30 --people-cohorts=1 --people-maslow=1 --people-tfr=1 --people-employment=1 --people-education=1 --people-migration=1 --r5g-income-groups=1 --services-demand=1"
+
+# suíte C++ (sem lock de Godot)
+G:\opengs_tmp\r6\build-unit-tests\sim_unit_tests.exe
+```

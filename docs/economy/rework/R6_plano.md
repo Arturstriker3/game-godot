@@ -153,6 +153,23 @@ o emprego é o resíduo, não uma decisão econômica.
   dia; estado publicado por setor/quintil para o status e a IA.
 - OFF: caminho residual de hoje, bit a bit.
 
+### Estado: IMPLEMENTADA atrás de flag (03/12/2026)
+
+- Flag `rework.services_demand` (default false; flip proibido). ON: D1 envelope
+  doméstico (proxy declarado 0,30/0,40/0,50/0,60 por quintil), D5 demanda total,
+  V*/V_ema (30 d)/V_posted (só com caixa, D6), folha única D2 e legado D3.
+- Save aditivo por cidade (EMA + legado + marcador); round-trip ON 31 = 30+1
+  `85015617…`/`fbbdbf32…` (0 diffs) e OFF `21574544…`/`634fabfe…` (pins).
+- Gates ON: 10 d 0/179 (traj `59ba136a…`), 90 d 25/179 (traj `1ee8a66c…`),
+  0 falências, drift +0,003122; 365 d desanexado v2 54/179 (traj `f2520163…`),
+  15 falências, drift +0,002141.
+- Caracterização 90 d: ILO global 21,80% (baseline 7,71%), HIC 37,15%;
+  `service_jobs` ON cai (USA 61,8M→40,2M; formal 0,68M, legado 37,2M). O ON
+  sozinho não substitui o absorvedor residual; flip depende de R6c/R6d (D4/D9).
+- Achado: o ajuste residual de `phase_accounting` ainda roda com ON e sobrescreve
+  `service_jobs` publicado (formal+legado) no fim do dia; fix 4 pendente.
+- Suíte C++ no HEAD: 322/322 casos, 13.304 asserts.
+
 ## R6c — informalidade endógena (flag rework.informality_endogenous)
 
 Fração informal reage a custo de formalização, demanda e desemprego (canal
