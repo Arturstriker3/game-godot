@@ -1,0 +1,235 @@
+# R6 — Trabalho real
+
+Objetivo: substituir o resíduo contábil de serviços e dar canais reais a demanda,
+informalidade e subemprego (fase (a) do `POS_R5_simulacao.md`). Método R5: cada
+sub-fase atrás de flag, OFF byte-idêntico até flip, estado novo em bloco aditivo
+do save, round-trip `N = K + (N−K)` bit-exato, suíte completa, QA independente.
+
+## Contexto herdado do R5g
+
+O QA do R5g (`docs/economy/rework/qa/qa_r5g.md`) fechou com três pendências que
+esta fase cobre:
+
+| pendência | origem | sub-fase |
+| --- | --- | --- |
+| repartição da cesta (`need × Π(1 − share_i)`) | `consumption.cpp` | R6a |
+| comida global ~111 (não atingida; 119 no 365 d) | QA R5g §3.9 | R6a |
+| LIC estrutural (ILO 10,07% vs banda 8,22%) | QA R5g §4g | R6b (canal de vagas) |
+| SGP com educação alta abaixo do portão de comida | QA R5g §3.8 | R6a |
+
+Números de referência do QA (artefatos em `G:/opengs_tmp/r5/`):
+
+- 10 d ON (`r5g_fixqa_on10.json`): 130/179 nações abaixo do portão de comida
+  (0,975), mediana 0,9027, drift −0,003821; SGP `food_avg30 = 0,7859`.
+- 10 d OFF (`r5g_fixqa_off10.json`): 113/179, mediana 0,9283; SGP 0,8649.
+- protótipo de correção local (`OGS_LEVA2_FIXALLOC`, `leva2_fixalloc10.json`):
+  13/179, mediana 1,0000, drift −0,003507, hash `8e0afc70`; SGP 0,9 (o resíduo
+  é o dia 1 sem compra: 9 dias ÷ janela de 10).
+
+## R6a — repartição da cesta (flag rework.basket_split)
+
+Corrigir o defeito pré-existente `need×Π(1−share)` documentado no QA do R5g:
+com estoque dividido entre produtos, o consumo encolhe multiplicativamente em
+vez de repartir. Desenho: consumo reparte a necessidade sobre a soma das shares
+disponíveis (alocação proporcional com substituição declarada), sem criar bem
+do nada e conservando massa/dinheiro. ON re-baselina o mundo (QA mediu gate 10 d
+130→13/179 com protótipo: caracterizar o novo baseline e RECALIBRAR as
+constantes de consumo/produção para os alvos: comida global ~111, falências
+~9±2, SGP com educação alta sem derrubar comida). Gates 10/90 ON + OFF
+byte-igual + round-trip.
+
+### Defeito (código atual)
+
+`gdextension/src/sim/consumption.cpp:397-453` (loop da cesta alimentar em
+`phase_income`):
+
+- `avail_ge[slot] = market.stock × food_calories(product)`;
+- `want_ge = remaining_need_total × (avail_ge[slot] / total_avail)`, com
+  `total_avail` calculado UMA vez, antes do loop;
+- `remaining_need_total -= quantity × factor`.
+
+Com `k` produtos e shares `s_i = avail_ge_i / total_avail`, a fração consumida
+quando estoque e caixa não prendem é `1 − Π(1 − s_i)`, não `Σ s_i = 1`. Casos
+medidos: SGP dia 2 (0,102/0,898) → 90,8%; dia 9 (0,692/0,308) → 78,7%; cinco
+produtos com shares iguais (0,2 cada) → 67,2%.
+
+### Desenho
+
+1. Necessidade `N` (t-eq), fator de elasticidade `demand_scale` e orçamento `B`
+   como hoje. `N_eff = N × demand_scale`.
+2. Disponibilidade calórica por produto `A_i = S_i × f_i`; conjunto ativo
+   `Active = {i : A_i > 0, f_i > 0, p_i > 0}` e `A_active = Σ_{Active} A_i`.
+3. Alocação proporcional estática: `x_i = N_eff × A_i / A_active` (soma exata
+   `N_eff`). Forma sequencial equivalente (water-filling, determinística na
+   ordem dos slots): a cada produto, `x_i = min(R, R × A_i / A_active)`; ao
+   esgotar um produto, ele sai do conjunto ativo e `A_active` é recalculado. É
+   a correção do denominador: `total_avail` inicial → `A_active` corrente.
+4. Subordinação física: `t_i = x_i / f_i ≤ S_i` (o estoque limita; a sobra de
+   calorias é redistribuída entre os demais ativos).
+5. Orçamento: se `Σ t_i p_i > B`, declarar a regra de substituição — comprar
+   primeiro o menor custo por caloria (`p_i / f_i`) e escalar o restante; o que
+   não couber fica não consumido (satisfação < 1, sem inventar consumo).
+6. Bordas: `A_i = 0` → produto fora do conjunto ativo (nunca divide por zero);
+   produto único → `x = min(N_eff, A)`; estoque zero → nada comprado; preço ou
+   fator inválidos → produto pulado, como hoje; `A_active = 0` → retorno 0 sem
+   efeito colateral.
+7. Conservação: para cada produto, `quantidade` removida do estoque é
+   exatamente a registrada em `consumed_total/consumed_today`; o pagamento é
+   `quantidade × preço` e sai do caixa para `firm_receive`/`revenue_by_product`.
+   Nenhum bem ou dinheiro é criado; `consumed_ge ≤ N_eff ≤ N` e
+   `satisfaction = consumed / need ∈ [0, 1]`.
+
+### Re-baseline e calibração
+
+- O protótipo de QA (só o denominador corrigido) derrubou o portão de 10 d de
+  130 para 13/179 e levou a mediana a 1,0000. O baseline ON novo precisa ser
+  caracterizado em 10/90/365 d antes de qualquer ajuste de constante.
+- Alvos declarados: comida global ~111 em 365 d; falências ~9 ± 2; SGP com
+  educação alta sem queda de comida. Constantes candidatas (só depois de
+  medir): `kNeedPerCapita`, `kPriceElasticityBasic`, `kExternalIncomePerCapita`,
+  `kServiceFoodGuardDays` e o envelope de produção de alimentos. Nenhum número
+  será escolhido para "fechar o portão"; cada mudança terá causa medida.
+- O resíduo de 0,9 em 13 nações com o protótipo é o dia 1 sem compra (9/10),
+  não deficit de repartição — a caracterização deve separar o artefato de
+  janela do consumo real.
+
+### Gates
+
+10 d e 90 d ON (com o default do jogo) e OFF byte-igual ao pin R5g; round-trip
+`31 = 30 + 1` bit-exato nos dois braços.
+
+## R6b — serviços por demanda (flag rework.services_demand)
+
+Vagas de serviço deixam de ser o resíduo `força−plantas` (`sim_core.cpp:1541-1560`)
+e respondem ao gasto Maslow das famílias por nível/quintil, com preço,
+produtividade e liquidez do setor. OFF mantém o resíduo atual.
+
+### Código atual
+
+`gdextension/src/sim/sim_core.cpp:1541-1560` (`phase_accounting`):
+
+```
+residual_labor   = max(0, labor_force − modeled_jobs_total)
+service_supply   = residual_labor × (1 − natural_unemployment)
+service_jobs    += (service_supply − service_jobs) × kServiceAdjust
+```
+
+O alvo `service_supply` não olha demanda, preço nem caixa do setor. O salário do
+setor (`service_wage`) e a folha são resolvidos em `labor_day`/`services_day`;
+o emprego é o resíduo, não uma decisão econômica.
+
+### Desenho
+
+- Demanda: `pop.maslow_spend[2]` (serviços básicos) e, quando Maslow OFF, o
+  gasto de serviço legado (`pop.service_spend`); por quintil,
+  `stratum_service_spend[s]`.
+- Conversão em vagas: `vagas = gasto / (preço do serviço × produtividade por
+  trabalhador)`, com piso zero; preço vem de `city.service_markets` e a
+  produtividade do valor adicionado por trabalhador do setor.
+- Liquidez: teto pela capacidade de pagar a folha (`service_cash`/`service_sub`
+  no R1a); sem caixa, a vaga não abre.
+- Suavização declarada (`kServiceAdjust` ou equivalente) para não oscilar dia a
+  dia; estado publicado por setor/quintil para o status e a IA.
+- OFF: caminho residual de hoje, bit a bit.
+
+## R6c — informalidade endógena (flag rework.informality_endogenous)
+
+Fração informal reage a custo de formalização, demanda e desemprego (canal
+esboçado em `informality.cpp`), mantendo a medição ILO do R5d e a semente por
+grupo do R5g como dia 0.
+
+### Código atual
+
+- Semente: `seed_informality` (`informality.cpp:166`) + `nation_informal_base`
+  (ILOSTAT > default por grupo de renda > âncora de renda).
+- Ajuste: `formalize_informality` (`informality.cpp:223-265`), mensal (A6):
+  `target = share × (1 − driver)`, com `driver = kFormalizationIncome ×
+  income_index + kFormalizationEducation × education_above +
+  kFormalizationInfra × infra + kFormalizationEnforcement`, aproximado por
+  `kInformalFormalizationRate = 0,02`. O canal de demanda e desemprego não
+  existe.
+
+### Desenho
+
+- Manter a semente do R5g como dia 0 (dado/proxy declarado) e a identidade ILO
+  de medição do R5d como contrato de status.
+- Tornar o alvo mensal função de: custo de formalização (driver atual),
+  demanda de serviços (R6b) e desemprego/ociosidade do quintil; declarar o
+  sinal e a elasticidade de cada termo, com limites [0, 1].
+- Estado novo por quintil (alvo/velocidade/última atualização) em bloco
+  aditivo do save; OFF mantém `formalize_informality` exatamente como hoje.
+
+## R6d — subemprego D4 (flag rework.underemployment)
+
+Trabalhador aceita vaga abaixo da qualificação; excedente vira subemprego
+declarado com métrica publicada (usar a cascata de slots do `labor_day`;
+adicionar estado + publicação + bloco de save).
+
+### Código atual
+
+`gdextension/src/sim/labor.cpp:488-522`: `cascade_assign` percorre
+`edu` de cima para baixo e preenche `slot <= edu`; o sobrequalificado já ocupa
+a vaga de baixo (`assigned[edu][slot]`), mas o excedente não é publicado nem
+persistido. Campos existentes: `vacancies_by_level`, `unfilled_by_level`,
+`filled_by_slot`; `employment.h` já declara vagas abertas por slot para a
+cascata.
+
+### Desenho
+
+- Métrica: `underemployed[level] = Σ_{slot < level} assigned[level][slot]`
+  (pessoa qualificada `level` ocupando vaga `slot` inferior); taxa =
+  subemprego / emprego do nível, publicada por cidade/nação.
+- Estado: matriz/diagonal por nível no `Pop`, atualizada no `labor_day`; com
+  `people.employment` ON, o pêndulo passa a considerar a vaga ocupada por
+  sobrequalificado como preenchida (não cria vaga).
+- Save: bloco aditivo `underemployment` (por nível e agregado), presente só com
+  a flag; load antigo cai em zero declarado.
+- OFF: cascata e publicação atuais sem o bloco novo.
+
+## Ordem e gates
+
+a→b→c→d; cada sub-fase só flipa default após QA. Pendências herdadas do R5g que
+este plano cobre: SGP/educação (R6a), comida ~111 (R6a), LIC estrutural (R6b dá
+o canal de vagas).
+
+Para cada sub-fase:
+
+1. Flag em `data/definitions/economy/rework.json` (grupo novo `rework`, default
+   compilado false) lida em `definitions_loader.cpp` e publicada em
+   `get_rework_params`; harness com `--rework-*=0/1`.
+2. OFF byte-idêntico: save, status e `trajectory_sha256` iguais ao pin anterior.
+3. ON: gates 10/90 d (e 365 d quando o efeito for de longo prazo), com
+   caracterização do novo baseline.
+4. Round-trip `N = K + (N−K)` bit-exato com ON; OFF igual ao anterior.
+5. Suíte C++ completa (`sim_unit_tests`) + testes headless de economia.
+6. QA independente antes do flip de default; nenhum merge sem aceite do dono.
+
+## Arquivos e contratos afetados
+
+- C++ núcleo: `consumption.cpp`, `sim_core.cpp`, `informality.cpp`, `labor.cpp`,
+  `sim_core.h`, `sim_types.h`, `world_state.h`, `sim_constants.h`,
+  `edge/definitions_loader.cpp`, `sim/save_state.cpp` e `sim/save/*`,
+  `edge/status_city.cpp`, `economy_sim.cpp` (binds).
+- Dados: `data/definitions/economy/rework.json` (grupo `rework`).
+- Ferramentas: `tools/c1_world_ai_365.gd` (flags A/B), testes R6 novos em
+  `tools/economy_*` e `tools/r6_*`.
+- GDScript de economia: `core/economy/economy.gd` já repassa o dicionário do
+  `rework.json`; só muda se o contrato de status exigir.
+- Save: versão 46 mantida; blocos novos só existem com a flag e são lidos por
+  presença (mesmo padrão do R5a/R5g), sem reprojeção no load.
+
+## Riscos
+
+- Re-baseline do mundo inteiro no R6a (todos os pins OFF/ON anteriores deixam de
+  valer como referência de mecânica, não de dado).
+- Artefato de janela no dia 1 (0,9) confundido com deficit de consumo.
+- Calibrar constante contra o portão em vez da causa medida.
+- Estado novo sem round-trip bit-exato (subemprego/informalidade).
+- Performance do 365 d (~680 s no R5g) piorar com a publicação nova.
+- Migração de save v45/v46 com blocos antigos e flags novas.
+
+## Critério de aceite
+
+Por sub-fase: flag OFF byte-idêntica; ON medida e documentada; round-trip
+bit-exato; suíte C++ e headless verdes; QA independente aprovado; `R6.md`,
+`GAME_STATE.md` e o QA atualizados antes do flip.
