@@ -1630,6 +1630,14 @@ struct WorldState {
 	// o caminho antigo de `consumption.cpp` (phase_income) continua byte a
 	// byte o de hoje. Nao e' chave do save: a flag e' configuracao, nao estado.
 	bool basket_split = false;
+	// R6b (rework.services_demand): servicos por DEMANDA. Default compilado
+	// FALSE: OFF = caminho atual intocado (residuo de `phase_accounting`, save
+	// e status byte-identicos). ON: envelope D1 no consumo, V*/V_ema/V_posted,
+	// folha unica e legado D3. `services_demand_ready` e' o marcador de
+	// semeadura (D7): um load sem o bloco semeia pelo estado corrente; um load
+	// com o bloco NUNCA re-semeia. Nenhum dos dois vai ao save.
+	bool services_demand = false;
+	bool services_demand_ready = false;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.

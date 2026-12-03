@@ -1141,6 +1141,23 @@ constexpr double kInformalDefaultHic = 0.13;
 constexpr double kInformalDefaultUmc = 0.35;
 constexpr double kInformalDefaultLmc = 0.55;
 constexpr double kInformalDefaultLic = 0.82;
+// R6b (rework.services_demand): ENVELOPE DOMESTICO de servicos por nivel Maslow
+// e grupo de renda. PROXY DECLARADO, no mesmo padrao dos `kInformalDefault*`
+// acima: a fracao de servicos no consumo discricionario (degraus 2..4 do
+// Maslow; comida e aluguel ficam fora porque o modelo nao os compra como
+// servico) seria ~0,30 (LIC), 0,40 (LMC), 0,50 (UMC) e 0,60 (HIC) no agregado.
+// A PENDENCIA de dado real (ICP/COICOP por grupo de renda) esta registrada no
+// docs/economy/rework/R6b_desenho.md; nenhuma nacao e' tratada como observacao.
+// kServicesShareSlope e' a inclinacao DECLARADA da matriz por nivel: a fracao
+// de servico cresce de "servicos basicos" (degrau 2) para "conforto" (3) e
+// "luxo" (4) em torno da media ponderada do dia, mantendo o agregado do grupo.
+constexpr double kServicesShareLic = 0.30;
+constexpr double kServicesShareLmc = 0.40;
+constexpr double kServicesShareUmc = 0.50;
+constexpr double kServicesShareHic = 0.60;
+constexpr double kServicesShareSlope = 0.10;
+// EMA de 30 dias do alvo de vagas (o MESMO 1/30 do R5d, employment::kEmaAlpha).
+constexpr double kServicesDemandEmaAlpha = 1.0 / 30.0;
 // Gradiente de informalidade por quintil (MODELO): a informalidade se concentra
 // na base da distribuição. O quintil só REPARTE a base nacional; a média
 // ponderada por população reproduz exatamente o dado.

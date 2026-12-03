@@ -710,6 +710,11 @@ struct WorldState;
 		// a flag OFF (o status continua sem valor inventado).
 		double maslow_spend[kMaslowLevels] = {};
 		double maslow_level[kMaslowLevels] = {};
+		// R6b (rework.services_demand): dinheiro do envelope D1 por degrau
+		// Maslow (2 = basicos, 3 = conforto, 4 = luxo). Derivado todo dia em
+		// `allocate_maslow`; NAO e' chave do save (a demanda e' reconstruida
+		// pelo estado do dia). Array zerado com a flag OFF.
+		double maslow_service_money[kMaslowLevels] = {};
 		double durable_spend = 0.0;         // compras de duráveis no dia
 		double needs_satisfaction = 0.0;
 		int needs_level = 0;
@@ -2537,6 +2542,22 @@ struct Region {
 		// ancorada no PIB PPP per capita e sigma derivado do Gini.
 		double income_gini = 0.0;
 		double service_jobs = 0.0;
+		// R6b (rework.services_demand): estoque de servico separado em formal
+		// (Sigma business.jobs ativos) e legado (a diferenca do primeiro tick
+		// ON, que decai pela separacao natural e nao e' reposta). `service_jobs`
+		// publicado continua o TOTAL (formal + legado) para compatibilidade com
+		// a UI; com a flag OFF os dois campos ficam 0 e o caminho e' o de hoje.
+		double service_jobs_formal = 0.0;
+		double service_jobs_legacy = 0.0;
+		// R6b: EMA de 30 d da demanda em unidades por setor (estado D7,
+		// persistido no bloco aditivo), alvo bruto V* e vaga postada do dia
+		// (derivados). `service_demand_day` e' o marcador de dia do ultimo
+		// decaimento do legado (evita decair duas vezes na mesma data).
+		double service_demand_ema[kMaxServiceSectors] = {};
+		double service_v_star[kMaxServiceSectors] = {};
+		double service_v_posted[kMaxServiceSectors] = {};
+		double service_jobs_posted = 0.0;
+		int service_demand_day = -1;
 		// F8: vagas de serviço efetivamente preenchidas (ver labor_day).
 		double service_workers = 0.0;
 		// F9: vagas de serviço PAGAS (preenchidas pelo setor simulado). O

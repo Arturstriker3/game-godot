@@ -6130,6 +6130,26 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 	out["service_export_revenue"] = city.service_export_revenue;
 	out["service_government_revenue"] = city.service_government_revenue;
 	out["service_input_cost"] = city.service_input_cost;
+	// R6b (rework.services_demand): contrato de leitura SO' no caminho ON. O
+	// status OFF nao ganha chave nova (contrato do R5a/R6a).
+	if (ws_.services_demand) {
+		out["services_demand"] = true;
+		out["service_jobs_formal"] = city.service_jobs_formal;
+		out["service_jobs_legacy"] = city.service_jobs_legacy;
+		out["service_jobs_posted"] = city.service_jobs_posted;
+		Array demand_ema;
+		Array v_star;
+		Array v_posted;
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			demand_ema.append(city.service_demand_ema[sector]);
+			v_star.append(city.service_v_star[sector]);
+			v_posted.append(city.service_v_posted[sector]);
+		}
+		out["service_demand_ema"] = demand_ema;
+		out["service_v_star"] = v_star;
+		out["service_v_posted"] = v_posted;
+		out["service_demand_day"] = city.service_demand_day;
+	}
 	return out;
 }
 

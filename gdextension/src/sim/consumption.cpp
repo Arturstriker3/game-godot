@@ -6,6 +6,7 @@
 #include "bop.h"
 #include "profiling.h"
 #include "housing.h"
+#include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "treasury.h"
@@ -1288,6 +1289,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	for (int k = 0; k < kMaslowLevels; ++k) {
 		pop.maslow_spend[k] = 0.0;
 		pop.maslow_level[k] = 0.0;
+		pop.maslow_service_money[k] = 0.0;
 	}
 
 	double ref_total = 0.0;
@@ -1363,20 +1365,61 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	pop.maslow_spend[0] = pop.food_spend;
 	pop.maslow_spend[1] = rent_total;
 
+	// R6b (rework.services_demand, D1): envelope DOMESTICO de servicos. Para
+	// cada quintil, a fatia de SERVICO dos degraus 2..4 e' derivada do proprio
+	// orcamento (`target`) com as constantes PROXY declaradas — o agregado do
+	// quintil reproduz `kServicesShare*`. Nada de renda nova: o dinheiro sai do
+	// MESMO `target` e o que nao vira servico continua disponivel para os bens
+	// (ou fica na poupanca, como hoje quando a cesta basica nao e' comprada).
+	double service_money[services_demand::kEnvelopeLevels][kIncomeStrata] = {};
+	double basic_service_total = 0.0;
+	double life_service_total = 0.0;
+	double lux_service_total = 0.0;
+	if (ws_.services_demand) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			double slot_target[services_demand::kEnvelopeLevels] = {
+				target[0][s], target[1][s], target[2][s]};
+			double slot_money[services_demand::kEnvelopeLevels];
+			services_demand::service_envelope(slot_target, s, slot_money);
+			for (int slot = 0; slot < services_demand::kEnvelopeLevels;
+					++slot) {
+				service_money[slot][s] = slot_money[slot];
+			}
+			basic_service_total += slot_money[0];
+			life_service_total += slot_money[1];
+			lux_service_total += slot_money[2];
+		}
+	}
+	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] =
+		basic_service_total;
+	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 1] =
+		life_service_total;
+	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] =
+		lux_service_total;
+
 	// Degrau 2: serviços básicos. O valor comprometido é pago ao setor de
-	// serviços no mesmo ato (uma saída de caixa; o 45% não existe mais).
+	// serviços no mesmo ato (uma saída de caixa; o 45% não existe mais). Com
+	// R6b ON, só a fatia de serviço do degrau entra aqui; a fatia de bem
+	// básico segue o caminho existente (desejo no mercado, sem gasto).
 	double total_basic = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		total_basic += target[0][s];
 	}
 	total_basic = std::max(0.0, total_basic);
-	pop.maslow_spend[2] = total_basic;
-	pop.service_spend = total_basic;
-	if (total_basic > 0.0) {
-		city.service_receive(total_basic);
+	const double basic_service_spend = ws_.services_demand
+		? std::min(std::max(0.0, total_basic), basic_service_total)
+		: total_basic;
+	pop.maslow_spend[2] = basic_service_spend;
+	pop.service_spend = ws_.services_demand
+		? basic_service_spend + life_service_total + lux_service_total
+		: total_basic;
+	if (pop.service_spend > 0.0) {
+		city.service_receive(pop.service_spend);
 	}
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		spend_s[s] += target[0][s];
+		spend_s[s] += ws_.services_demand
+			? service_money[0][s] + service_money[1][s] + service_money[2][s]
+			: target[0][s];
 	}
 
 	// Degraus 3 e 4 compram as categorias dos níveis 1 e 2 (`life`/`luxury`),
@@ -1398,6 +1441,10 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			}
 			double budget = std::max(0.0,
 				target[static_cast<std::size_t>(slot + 1)][s]);
+			if (ws_.services_demand) {
+				budget = std::max(0.0, budget - service_money[
+					static_cast<std::size_t>(slot + 1)][s]);
+			}
 			double spent = 0.0;
 			double want_local = 0.0;
 			double got_local = 0.0;
@@ -1464,14 +1511,20 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		total_life += paid_by_level[0][s];
 		total_lux += paid_by_level[1][s];
 	}
-	pop.maslow_spend[3] = total_life;
-	pop.maslow_spend[4] = total_lux;
+	// R6b: o degrau COMPROMETIDO inclui a fatia de servico (paga no mesmo
+	// ato); sem a flag os totais sao os de hoje.
+	const double life_committed = total_life
+		+ (ws_.services_demand ? life_service_total : 0.0);
+	const double lux_committed = total_lux
+		+ (ws_.services_demand ? lux_service_total : 0.0);
+	pop.maslow_spend[3] = life_committed;
+	pop.maslow_spend[4] = lux_committed;
 	if (pop.level_spend.size() >= static_cast<std::size_t>(kMaxNeedsLevels)) {
-		pop.level_spend[0] = pop.food_spend + total_basic;
-		pop.level_spend[1] = total_life;
-		pop.level_spend[2] = total_lux;
+		pop.level_spend[0] = pop.food_spend + basic_service_spend;
+		pop.level_spend[1] = life_committed;
+		pop.level_spend[2] = lux_committed;
 	}
-	needs_spent = total_basic + total_life + total_lux;
+	needs_spent = basic_service_spend + life_committed + lux_committed;
 
 	// Satisfação por nível (mesma média ponderada do caminho legado).
 	double weighted = 0.0;
@@ -1522,8 +1575,10 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			}
 			pop.maslow_level[0] += p;
 			pop.maslow_level[1] += p;
+			const double basic_commit = ws_.services_demand
+				? service_money[0][s] : target[0][s];
 			if (demand_basic[s] > eps
-					&& target[0][s] + 1e-6 < demand_basic[s]) {
+					&& basic_commit + 1e-6 < demand_basic[s]) {
 				continue;
 			}
 			pop.maslow_level[2] += p;
@@ -1561,10 +1616,11 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		std::max(std::max(id2, id3), id4));
 	// Débito e crédito usam o MESMO valor em cada compra (dinheiro conservado).
 	const double double_entry_error = std::fabs(
-		(total_basic + total_life + total_lux + pop.food_spend)
+		(basic_service_spend + life_committed + lux_committed
+			+ pop.food_spend)
 		- (pop.service_spend + total_life + total_lux + pop.food_spend))
-		/ std::max(1.0, total_basic + total_life + total_lux
-			+ pop.food_spend);
+		/ std::max(1.0, basic_service_spend + life_committed
+			+ lux_committed + pop.food_spend);
 	WorldState::MaslowDiag& diag = ws_.maslow_diag;
 	diag.checks += 1;
 	diag.cells += cell_count;

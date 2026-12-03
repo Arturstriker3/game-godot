@@ -5,6 +5,7 @@
 
 #include "bop.h"
 #include "profiling.h"
+#include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "urban_land.h"
@@ -15,6 +16,11 @@
 
 namespace ogs {
 void SimCore::phase_services() {
+	// R6b (rework.services_demand): garante a transicao semeada antes do
+	// primeiro dia de servicos (serial, uma vez por mundo).
+	if (ws_.services_demand && !ws_.services_demand_ready) {
+		seed_services_demand();
+	}
 	// R3d: a oferta externa do dia (unidades e preco unitario por cidade/setor)
 	// e scratch de runtime. Zerada aqui, antes do laco paralelo, que so escreve
 	// nas fatias da propria cidade.
@@ -348,6 +354,58 @@ void SimCore::seed_services() {
 		}
 	}
 }
+void SimCore::set_services_demand(bool on) {
+	// R6b: configuracao de fluxo diario; nao e' serializada como flag. OFF
+	// limpa o marcador para um ON posterior re-semear do estado do dia.
+	ws_.services_demand = on;
+	if (!on) {
+		ws_.services_demand_ready = false;
+	}
+}
+
+void SimCore::seed_services_demand() {
+	// D3/D7 — transicao A: no primeiro tick ON o mundo NAO salta. A EMA nasce
+	// da demanda publicada do dia e o legado e' a diferenca entre o
+	// `service_jobs` corrente e os postos formais (Sigma business.jobs). Nada
+	// de recalcular emprego: o estoque legado decai pela separacao natural do
+	// R5d a partir daqui. Cidade que ja' tem marcador (`service_demand_day >=
+	// 0`, inclusive vindo do save) NUNCA e' re-semeada.
+	if (!ws_.services_demand) {
+		return;
+	}
+	for (std::size_t city_index = 0; city_index < ws_.cities.size();
+			++city_index) {
+		City& city = ws_.cities[city_index];
+		if (city.service_demand_day >= 0) {
+			continue;
+		}
+		double formal = 0.0;
+		if (city_index < ws_.service_by_city.size()) {
+			for (const int index : ws_.service_by_city[city_index]) {
+				const ServiceBusiness& business =
+					ws_.service_businesses[static_cast<std::size_t>(index)];
+				if (business.bankrupt || business.sector < 0
+						|| business.sector >= kMaxServiceSectors) {
+					continue;
+				}
+				formal += std::max(0.0, business.jobs);
+			}
+		}
+		city.service_jobs_formal = formal;
+		city.service_jobs_legacy = std::max(0.0,
+			city.service_jobs - formal);
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			city.service_demand_ema[sector] = std::max(0.0,
+				city.service_markets[sector].demand);
+			city.service_v_star[sector] = 0.0;
+			city.service_v_posted[sector] = 0.0;
+		}
+		city.service_jobs_posted = 0.0;
+		city.service_demand_day = ws_.day;
+	}
+	ws_.services_demand_ready = true;
+}
+
 void SimCore::services_day(City& city, double* foreign_slots,
 		double& savings_surplus_out) {
 	if (!ws_.services_loaded || ws_.service_sectors.empty()) {
@@ -385,12 +443,35 @@ void SimCore::services_day(City& city, double* foreign_slots,
 	}
 	double weight[kMaxServiceSectors] = {};
 	double weight_total = 0.0;
+	// R6b: o envelope D1 exige dinheiro de servico alocado pelo Maslow. Sem
+	// Maslow ON (ou sem orcamento no dia) o peso cai no caminho legado — o
+	// `pop.service_spend` continua o pool e nao fica dinheiro parado.
+	double envelope_money_total = 0.0;
+	if (ws_.services_demand) {
+		for (int level = 0; level < kMaxNeedsLevels; ++level) {
+			envelope_money_total += std::max(0.0, pop.maslow_service_money[
+				services_demand::kEnvelopeMaslowBase + level]);
+		}
+	}
+	const bool use_envelope = ws_.services_demand && envelope_money_total > 0.0;
 	for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 		const ServiceSector& definition =
 			ws_.service_sectors[static_cast<std::size_t>(sector)];
 		double value = 0.0;
-		for (int level = 0; level < kMaxNeedsLevels; ++level) {
-			value += class_pop[level] * definition.pop_share[level];
+		if (use_envelope) {
+			// R6b (D1): o peso do setor e' o DINHEIRO do envelope por degrau
+			// Maslow (2 basicos, 3 conforto, 4 luxo), nao a populacao da
+			// classe: o gasto de servico compete com os bens no mesmo
+			// orcamento e o setor responde a esse gasto.
+			for (int level = 0; level < kMaxNeedsLevels; ++level) {
+				value += std::max(0.0, pop.maslow_service_money[
+						services_demand::kEnvelopeMaslowBase + level])
+					* definition.pop_share[level];
+			}
+		} else {
+			for (int level = 0; level < kMaxNeedsLevels; ++level) {
+				value += class_pop[level] * definition.pop_share[level];
+			}
 		}
 		weight[sector] = value;
 		weight_total += value;
@@ -562,11 +643,23 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		const double total_demand = domestic_demand + market.exports;
 		market.demand = total_demand;
 		for (int level = 0; level < kMaxNeedsLevels; ++level) {
-			market.pop_demand[level] = weight_total > 0.0 && market.price > 1e-12
-				? formal_household_pool * class_pop[level]
-					* ws_.service_sectors[static_cast<std::size_t>(sector)].pop_share[level]
-					/ weight_total / market.price
-				: 0.0;
+			const double sector_share = ws_.service_sectors[
+				static_cast<std::size_t>(sector)].pop_share[level];
+			if (use_envelope) {
+				market.pop_demand[level] = weight_total > 0.0
+					&& market.price > 1e-12
+					? formal_household_pool
+						* std::max(0.0, pop.maslow_service_money[
+							services_demand::kEnvelopeMaslowBase + level])
+						* sector_share / weight_total / market.price
+					: 0.0;
+			} else {
+				market.pop_demand[level] = weight_total > 0.0
+					&& market.price > 1e-12
+					? formal_household_pool * class_pop[level]
+						* sector_share / weight_total / market.price
+					: 0.0;
+			}
 		}
 		const double served = std::min(market.supply, total_demand);
 		const double domestic_served = std::max(0.0,
@@ -777,6 +870,25 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		market.price = std::clamp(market.price,
 			market.base_price * kServicePriceBandLow,
 			market.base_price * kServicePriceBandHigh);
+	}
+
+	// 9-R6b (rework.services_demand): V* e a EMA de 30 dias do alvo ECONOMICO
+	// de postos. `V* = demanda_unidades x jobs_per_unit` — a demanda TOTAL do
+	// dia (familias + B2B + governo + exportacao, D5). A vaga postada do dia
+	// (`V_posted`, so' com caixa, D6) e' calculada no `labor_day` seguinte, com
+	// o caixa do momento do anúncio; aqui publica-se o alvo bruto e a memoria.
+	if (ws_.services_demand) {
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			const ServiceSector& definition =
+				ws_.service_sectors[static_cast<std::size_t>(sector)];
+			const ServiceMarket& market = city.service_markets[sector];
+			const double demand_units = std::max(0.0, market.demand);
+			city.service_v_star[sector] = services_demand::jobs_for_demand(
+				demand_units, definition.jobs_per_unit);
+			city.service_demand_ema[sector] = services_demand::ema_step(
+				city.service_demand_ema[sector], demand_units,
+				kServicesDemandEmaAlpha);
+		}
 	}
 
 	(void)total_units_served;

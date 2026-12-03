@@ -862,6 +862,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// `consumption.cpp` continua byte a byte o de hoje. A flag e' configuracao
 	// de fluxo diario e nao vai ao save.
 	sim_core_.set_basket_split(bool(values.get("basket_split", false)));
+	// R6b (rework.services_demand): servicos por DEMANDA. Default COMPILADO
+	// false: sem a chave, o residuo de `phase_accounting`, o save e o status
+	// continuam byte a byte os de hoje. O flip e' PROIBIDO nesta leva (so'
+	// depois de R6c/R6d); o harness liga por `--services-demand=1`.
+	sim_core_.set_services_demand(bool(values.get("services_demand", false)));
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1105,6 +1110,8 @@ Dictionary EconomySim::get_rework_params() const {
 	out["prices"] = prices;
 	// R6a (rework.basket_split): estado efetivo da reparticao da cesta.
 	out["basket_split"] = ws_.basket_split;
+	// R6b (rework.services_demand): estado efetivo dos servicos por demanda.
+	out["services_demand"] = ws_.services_demand;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

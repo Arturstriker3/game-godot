@@ -398,6 +398,13 @@ public:
 	// R6a (rework.basket_split): liga a reparticao corrigida da cesta. O
 	// default continua false; a flag nao e' serializada (configuracao).
 	void set_basket_split(bool on);
+	// R6b (rework.services_demand): liga os servicos por demanda. A flag e'
+	// configuracao (nao vai ao save); o estado novo (EMA + legado) so existe
+	// com ela ON. `seed_services_demand` e' a transicao declarada (D3/D7): dia
+	// 0 = estado corrente — EMA = demanda do dia, legado = service_jobs atual -
+	// Sigma business.jobs. Nunca re-semeia cidade que ja' tem marcador.
+	void set_services_demand(bool on);
+	void seed_services_demand();
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
