@@ -87,6 +87,10 @@ var _services_demand_set := false
 # override vale o rework.json (default FALSE — flip proibido ate R6d).
 var _informality_endogenous_on := false
 var _informality_endogenous_set := false
+# R6d (rework.underemployment): A/B do subemprego D4. Sem override vale o
+# rework.json (default FALSE - flip proibido nesta leva).
+var _underemployment_on := false
+var _underemployment_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -164,6 +168,13 @@ func _init() -> void:
 			_informality_endogenous_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_informality_endogenous_set = true
+		elif arg.begins_with("--underemployment="):
+			_underemployment_on = arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
+		elif arg.begins_with("--underemployment"):
+			_underemployment_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -195,6 +206,10 @@ func _init() -> void:
 		_services_demand_on = \
 			OS.get_environment("OGS_C1_SERVICES_DEMAND") != "0"
 		_services_demand_set = true
+	if OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "":
+		_underemployment_on = \
+			OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "0"
+		_underemployment_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -369,6 +384,11 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("informality_endogenous", false))
 		if _informality_endogenous_set:
 			params["informality_endogenous"] = _informality_endogenous_on
+		# R6d (rework.underemployment): default do JSON (false).
+		params["underemployment"] = bool(
+			_load_dict(REWORK_PATH).get("underemployment", false))
+		if _underemployment_set:
+			params["underemployment"] = _underemployment_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
