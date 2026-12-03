@@ -283,6 +283,11 @@ var _prices_arbitrage_set := false
 # `=0` e' o braco OFF/controle que reproduz o ON do R4b-1 bit a bit.
 var _prices_arb_sell_on := true
 var _prices_arb_sell_set := false
+# R6a (rework.basket_split): braço A/B da repartição corrigida da cesta
+# alimentar (`--basket-split=0/1` / OGS_C1_BASKET_SPLIT). Sem override vale o
+# rework.json (default FALSE). Só laboratório: o flip do jogo é o R6c.
+var _basket_split_on := false
+var _basket_split_set := false
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -555,6 +560,9 @@ func _init() -> void:
 		_prices_arb_sell_on = \
 			OS.get_environment("OGS_C1_PRICES_ARB_SELL") != "0"
 		_prices_arb_sell_set = true
+	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
+		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
+		_basket_split_set = true
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -731,6 +739,13 @@ func _init() -> void:
 			_prices_arb_sell_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_prices_arb_sell_set = true
+		elif arg.begins_with("--basket-split="):
+			_basket_split_on = arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
+		elif arg.begins_with("--basket-split"):
+			_basket_split_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1360,6 +1375,10 @@ func _make_world() -> Object:
 				if _prices_arb_sell_set:
 					prices_block["arb_sell"] = _prices_arb_sell_on
 				rework_params["prices"] = prices_block
+			# R6a (rework.basket_split): A/B da reparticao da cesta. Sem
+			# override vale o rework.json (default FALSE).
+			if _basket_split_set:
+				rework_params["basket_split"] = _basket_split_on
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
@@ -1413,6 +1432,8 @@ func _make_world() -> Object:
 						_maslow_income_exponent[2]]
 				rework_params["people"] = people_block
 			sim.set_rework_params(rework_params)
+			print("[c1] R6a reparticao da cesta: basket_split=%s" % [
+				"1" if bool(rework_params.get("basket_split", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",

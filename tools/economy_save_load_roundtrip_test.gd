@@ -75,6 +75,9 @@ var _education_seed_set := false
 ## R5f: migracao por trajetoria (exige coortes). O D2 e' estatico e entra
 ## antes do load; o bloco aditivo `migration_trajectory` viaja no save.
 var _people_migration := false
+# R6a (rework.basket_split): A/B da reparticao corrigida da cesta.
+var _basket_split_on := false
+var _basket_split_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -131,6 +134,13 @@ func _init() -> void:
 			_informality_groups = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r5g-income-groups"):
 			_informality_groups = true
+		elif arg.begins_with("--basket-split="):
+			_basket_split_on = arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
+		elif arg.begins_with("--basket-split"):
+			_basket_split_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -155,6 +165,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "":
 		_informality_groups = \
 			OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "0"
+	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
+		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
+		_basket_split_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -310,7 +323,12 @@ func _load_chains(sim) -> void:
 			people["education_seed"] = _education_seed
 		if _people_migration:
 			people["migration"] = true
-		sim.set_rework_params({"people": people})
+		var params := {"people": people}
+		# R6a: a flag entra no dict só quando o teste pede (OFF = default
+		# compilado, o mesmo pin do R5g).
+		if _basket_split_set:
+			params["basket_split"] = _basket_split_on
+		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
 		if _people_tfr and sim.has_method("get_mortality_by_age8_info"):
