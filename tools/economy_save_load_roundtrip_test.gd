@@ -75,7 +75,8 @@ var _education_seed_set := false
 ## R5f: migracao por trajetoria (exige coortes). O D2 e' estatico e entra
 ## antes do load; o bloco aditivo `migration_trajectory` viaja no save.
 var _people_migration := false
-# R6a (rework.basket_split): A/B da reparticao corrigida da cesta.
+# R6a (rework.basket_split): A/B da reparticao corrigida da cesta. Sem
+# override vale o rework.json (default ON desde o flip R6a).
 var _basket_split_on := false
 var _basket_split_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
@@ -324,8 +325,11 @@ func _load_chains(sim) -> void:
 		if _people_migration:
 			people["migration"] = true
 		var params := {"people": people}
-		# R6a: a flag entra no dict só quando o teste pede (OFF = default
-		# compilado, o mesmo pin do R5g).
+		# R6a: sem override vale o rework.json (default ON desde o flip do
+		# R6a); o `--basket-split=0` explicito reproduz o caminho legado bit
+		# a bit (o pin OFF do R5g).
+		params["basket_split"] = bool(
+			_load_dict(REWORK_PATH).get("basket_split", false))
 		if _basket_split_set:
 			params["basket_split"] = _basket_split_on
 		sim.set_rework_params(params)

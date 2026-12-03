@@ -292,7 +292,7 @@ var _prices_arb_sell_on := true
 var _prices_arb_sell_set := false
 # R6a (rework.basket_split): braço A/B da repartição corrigida da cesta
 # alimentar (`--basket-split=0/1` / OGS_C1_BASKET_SPLIT). Sem override vale o
-# rework.json (default FALSE). Só laboratório: o flip do jogo é o R6c.
+# rework.json (default ON desde o flip R6a); `=0` reproduz o caminho legado.
 var _basket_split_on := false
 var _basket_split_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
@@ -1397,7 +1397,7 @@ func _make_world() -> Object:
 					prices_block["arb_sell"] = _prices_arb_sell_on
 				rework_params["prices"] = prices_block
 			# R6a (rework.basket_split): A/B da reparticao da cesta. Sem
-			# override vale o rework.json (default FALSE).
+			# override vale o rework.json (default ON desde o flip R6a).
 			if _basket_split_set:
 				rework_params["basket_split"] = _basket_split_on
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override

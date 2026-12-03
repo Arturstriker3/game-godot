@@ -98,6 +98,27 @@ produtos com shares iguais (0,2 cada) → 67,2%.
 10 d e 90 d ON (com o default do jogo) e OFF byte-igual ao pin R5g; round-trip
 `31 = 30 + 1` bit-exato nos dois braços.
 
+### Estado: COMPLETA (03/12/2026)
+
+R6a fechada com o flip do default autorizado pelo dono:
+
+- `data/definitions/economy/rework.json` → `"basket_split": true`. `false`
+  explícito (JSON ou `--basket-split=0`) continua respeitado e volta ao
+  caminho antigo de `consumption.cpp` bit a bit.
+- A flag é **configuração de fluxo diário, não estado**: não entra no save
+  (`world_state.h`: "Nao e' chave do save") e **não exige migração** de save.
+- Harness `economy_save_load_roundtrip_test.gd` passou a ler o default do JSON
+  quando não há override (o `c1_world_ai_365.gd` já fazia); `--basket-split=0/1`
+  continua soberano.
+- Evidência sob o lock (`G:/opengs_tmp/r6/r6a_flip_*`): default 10 d
+  `trajectory=d5365133…` (v2 0/179), round-trip ON 31 = 30+1
+  `d7d78696…`/`d1b23430…` (0 diffs), OFF explícito `b2ffb101…` (v2 105/179;
+  legado 113/179), boot headless sem `push_error` logando
+  `[R6a] cesta alimentar: basket_split=1 (reparticao corrigida)`;
+  `sim_unit_tests` **314/314**, 5.903 asserções, exit 0.
+- Pendências medidas (alvo de falências 9±2, 55 casos de comida e corte de
+  elasticidade) seguem no R6b, como documentado no `R6a_desenho.md` §8.
+
 ## R6b — serviços por demanda (flag rework.services_demand)
 
 Vagas de serviço deixam de ser o resíduo `força−plantas` (`sim_core.cpp:1541-1560`)

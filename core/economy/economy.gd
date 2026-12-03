@@ -240,6 +240,14 @@ func _ready() -> void:
 		var rework := _load_json_dict_optional(REWORK_PATH)
 		if not rework.is_empty():
 			sim.set_rework_params(rework)
+			# R6a: log do estado efetivo da reparticao da cesta (flip: ON).
+			if sim.has_method("get_rework_params"):
+				var rework_state: Variant = sim.get_rework_params()
+				var basket_split := bool(
+					(rework_state as Dictionary).get("basket_split", false))
+				print("[R6a] cesta alimentar: basket_split=%s (%s)" % [
+					"1" if basket_split else "0",
+					"reparticao corrigida" if basket_split else "legado"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap := _load_json_dict_optional(BOOTSTRAP_INDUSTRY_PATH)
 		if not bootstrap.is_empty():
