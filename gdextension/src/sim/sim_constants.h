@@ -283,7 +283,12 @@ constexpr double kRegionSavingsPerCapita = 0.50;
 // Taxa MÁXIMA mensal de migração (fração da população de origem por mês). Teto
 // do fluxo; ordem de grandeza de urbanização rápida (~6%/ano se sempre no teto,
 // o triplo da média mundial real — é o limite, não o valor típico).
+// R5g-QA: o teto é FLAG-DEPENDENTE. `kMigrationMonthlyMax` é o valor do rework
+// (`people.migration` ON, deliberado da Leva 2); o caminho LEGADO (flag OFF)
+// fica em `kMigrationMonthlyMaxLegacy` (valor da B4), para preservar os gates
+// e os round-trips OFF byte-iguais aos pins do R5f.
 constexpr double kMigrationMonthlyMax = 0.0075;
+constexpr double kMigrationMonthlyMaxLegacy = 0.005;
 // Gap mínimo (relativo) para disparar o êxodo: a renda urbana esperada
 // (salário × chance de emprego − moradia) precisa superar a renda rural por
 // pessoa nesta margem. Evita churn por diferença de 1 ulp e migração quando o

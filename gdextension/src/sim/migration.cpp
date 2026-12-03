@@ -6,7 +6,8 @@
 // Modelo (docs/economy/B4_migration.md):
 //   - Êxodo rural: migra quando a renda urbana esperada (salário × chance de
 //     emprego − custo de moradia) supera a renda rural por pessoa pela margem
-//     `kMigrationGapThreshold`. O fluxo é `kMigrationMonthlyMax` por mês,
+//     `kMigrationGapThreshold`. O fluxo é `migration_monthly_max(ws)` por mês
+//     (0,0075 com a flag `people.migration`; 0,005 no legado OFF),
 //     saturado pelo diferencial e limitado pela VAGA de moradia no destino
 //     (unidades vazias do mercado de moradia, W3).
 //   - Cidade → cidade (mesma nação): a fonte empurra para as cidades de maior
@@ -33,6 +34,13 @@ namespace ogs {
 namespace {
 
 constexpr double kMigEps = 1e-12;
+
+// R5g-QA: teto mensal dependente da flag `people.migration`. OFF fica no valor
+// legado da B4 (pins R5f byte-iguais); ON usa o teto calibrado do rework.
+double migration_monthly_max(const WorldState& ws) {
+	return ws.people_rework.migration
+		? kMigrationMonthlyMax : kMigrationMonthlyMaxLegacy;
+}
 
 // Piscina de pessoas: coortes (age_band) + quintis (stratum_people) + poupança
 // por quintil (stratum_savings) + o escalar de dinheiro (region.cash ou
@@ -323,7 +331,7 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	}
 	const double drive = std::clamp(
 		(gap - kMigrationGapThreshold) / kMigrationGapScale, 0.0, 1.0);
-	double migrants = rural_pop * kMigrationMonthlyMax * drive;
+	double migrants = rural_pop * migration_monthly_max(ws) * drive;
 	// B5: região sem infraestrutura expulsa mais gente (fator sobre o fluxo,
 	// sinal correto: infra baixa → fator > 1; pessoas continuam conservadas).
 	migrants *= core.infra_exodus_multiplier(region);
@@ -424,7 +432,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 	}
 	const double drive = std::clamp(
 		(gap - kMigrationGapThreshold) / kMigrationGapScale, 0.0, 1.0);
-	const double out_total = src_pop * kMigrationMonthlyMax * drive;
+	const double out_total = src_pop * migration_monthly_max(ws) * drive;
 	if (out_total <= kMigEps) {
 		return 0.0;
 	}
@@ -630,7 +638,7 @@ void SimCore::phase_migration_trajectory() {
 			continue;
 		}
 		const double source_stock = flow > 0.0 ? t.rural : t.urban;
-		double cap = kMigrationMonthlyMax * source_stock;
+		double cap = migration_monthly_max(ws_) * source_stock;
 		cap = std::min(cap, source_stock);
 		if (std::fabs(flow) > cap + kMigEps) {
 			flow = flow > 0.0 ? cap : -cap;
