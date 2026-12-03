@@ -256,3 +256,80 @@ que precisam de aceite explícito:
    proporcional simples;
 3. publicação de `market.effective` como quantidade financiada (muda preço);
 4. constante/limiar de elasticidade por produto vs. escala agregada da cesta.
+
+## 7. Implementação (Leva 2, 03/12/2026)
+
+Implementado no worktree `G:/projetos/opengs-wt-r6` (branch `rework/r6-trabalho`,
+base `6c2d21c5`), em GDScript/C++ conforme o desenho acima. As decisões 1–4 do
+orquestrador foram **aceitas** e são as que estão no código:
+
+1. **Passo 2 completo**: water-filling determinístico (proporção por
+   disponibilidade `A_i = S_i f_i`, cap no estoque, sobra redistribuída entre os
+   não saturados; cada passada usa o `R` do início, nunca o decrementa dentro do
+   laço — isso reproduziria o defeito). Resultado algébrico:
+   `Σ x_i = min(N, A)`; produto com `S_i = 0` sai do ativo e os demais recebem a
+   share renormalizada.
+2. **Orçamento por custo/caloria crescente** (`p_i / f_i`), com desempate por
+   slot (ordem estável). A substituição por preço é DECLARADA: o que não couber
+   fica não consumido.
+3. **`market.effective` = quantidade financiada** (pós-orçamento);
+   **`desired`/`latent` = desejo físico** (D-091/D-092). O desejo físico é o
+   alvo do passo 1; `latent = max(0, desejo − financiado)`.
+4. **Elasticidade POR PRODUTO** (`scale_i = price_demand_scale(p_i, base_i,
+   kPriceElasticityBasic)`), como hoje. **LIMITAÇÃO DECLARADA:** o corte por
+   elasticidade de preço NÃO é redistribuído entre produtos nesta leva; a
+   substituição por preço acontece só pela ordem de orçamento. Refinamento para
+   o R6b.
+
+Flag: `rework.basket_split` em `data/definitions/economy/rework.json`, default
+**false**, lida em `definitions_loader.cpp` (`set_rework_params`) e publicada em
+`get_rework_params`; harness `--basket-split=0/1` /
+`OGS_C1_BASKET_SPLIT` (`c1_world_ai_365.gd` e
+`economy_save_load_roundtrip_test.gd`). **OFF** mantém o laço antigo de
+`consumption.cpp:397-453` intacto atrás do `if`; **nenhum estado novo vai ao
+save** — a flag é configuração de fluxo diário, não chave serializada.
+
+**Produto duplicado:** a lista da cesta é tratada como CONJUNTO; o primeiro slot
+vence, o duplicado não recebe desejo nem compra (declarado no código e no teste).
+
+Bordas cobertas (teste `gdextension/tests/test_basket_split.cpp`): `A = 0`,
+produto único, orçamento zero, `N = 0`, preço/fator inválido, estoque zero e
+duplicado. `A = 0` não compra e mantém o desejo físico no primeiro produto válido
+(mesmo fallback do caminho legado, para a IA ver a falta).
+
+### Provas
+
+OFF (comando idêntico ao pin do R5g):
+
+| prova | valor |
+| --- | --- |
+| OFF 10 d | `trajectory_sha256 = b2ffb101243ae2da0547365ec85c9eb7b18bcae9173cbb6da5e7fa99e4665bdc` (igual ao pin b2ffb101), portão 113/179, mediana 0,9283, drift −0,003771 |
+| round-trip OFF 31 = 30+1 | save `215745443c4f9d14974748b391cd1a9d4606b3742157c093169d337fe6cfa911`, status `634fabfe418517661d38530e8177a4f8e03d4660d21600110d686dedfb375d8c` (os dois hashes do pin R5g), 0 diffs |
+
+Suíte C++: **314/314 casos, 5903 asserções**, incluindo os 12 casos novos
+(`r6a_leva2_unit_tests.log`).
+
+ON (`rework.basket_split=1`, default do jogo para os demais blocos):
+
+| gate | portão (<0,975) | mediana | drift | SGP | USA | DEU | `trajectory_sha256` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| ON 10 d | **13/179** | 1,0000 | −0,003502 | 0,9000 | 1,0000 | 1,0000 | `d5365133642d7bc4bb944a06312ee4e92cc9447df4ded0a1b427615e2141abe2` |
+| ON 90 d | **27/179** | 1,0000 | +0,000793 | 1,0000 | 1,0000 | 1,0000 | `f6feb1ef81dc6065a25a6d5ed09c7a6fa8e355718d2919829f4cfabb2d394c31` |
+
+Round-trip ON 31 = 30+1 bit-exato: save
+`d7d786964d4199288e7948ce3f445a76e424b6d48247e6584cb1967de483d299`, status
+`d1b23430166e92f478653d23d4015326140d25e0ad698d4e72311b595d58d7fa` (direto e
+split iguais, 0 diffs).
+
+**Artefato do dia 1 sem compra (separado da média):** no ON 10 d o dia 1 tem
+média diária 0,9303; a média dos dias 2–10 é **0,99996** e a mediana é 1,0000.
+Os 12 países exatamente em ~0,900 (GNQ, SAH, TWN, ISL, SOL, XKX, NZL, SGP, KNA,
+BRB, BHR, DJI) são 9 dias consumidos ÷ janela de 10 — não deficit de repartição;
+ATG (0,9533) é o 13º. No ON 90 d a média diária geral é 0,97568 e a dos dias
+2–90 é 0,97619 (mediana 1,0): o dia 1 já não explica o resíduo; SGP/USA/DEU
+fecham em 1,0 e os 27 abaixo do portão são estruturais.
+
+**Pendente desta leva:** 365 d ON rodando desanexado via `run_locked.ps1` em
+`G:/opengs_tmp/r6/r6a_on365.log` (JSON em `r6a_on365.json`). A calibração de
+comida ~111 e falências fica para a Leva 3, com o baseline acima medido.
+

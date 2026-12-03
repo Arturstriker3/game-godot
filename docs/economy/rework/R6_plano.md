@@ -233,3 +233,13 @@ Para cada sub-fase:
 Por sub-fase: flag OFF byte-idêntica; ON medida e documentada; round-trip
 bit-exato; suíte C++ e headless verdes; QA independente aprovado; `R6.md`,
 `GAME_STATE.md` e o QA atualizados antes do flip.
+
+## Conexões futuras registradas
+
+**Informalidade ↔ base fiscal ↔ previdência:** quando o fiscal nacional existir
+(R8 ou fase fiscal própria), imposto de renda/folha incide SÓ sobre emprego
+formal (alta informalidade = base estreita), alíquota de folha entra no custo de
+formalização do R6c (loop de política emergente), e previdência = transferência
+aos 65+ das coortes do R5c financiada pela folha formal. Nada hardcoded;
+registrado em 03/12/2026 a pedido do dono.
+
