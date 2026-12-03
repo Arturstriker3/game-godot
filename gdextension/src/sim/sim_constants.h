@@ -1172,6 +1172,20 @@ constexpr double kFormalizationIncome = 0.35;
 constexpr double kFormalizationEducation = 0.25;
 constexpr double kFormalizationInfra = 0.20;
 constexpr double kFormalizationEnforcement = 0.0;
+// R6c (rework.informality_endogenous): duracao sem vaga formal -> trabalho
+// informal. A curva e' MODELO DECLARADO (nao e' dado observado): carencia
+// `kInformalHazardDelayMonths` sem conversao, taxa mensal linear
+// `kInformalHazardSlope` ate o teto `kInformalHazardMax`. A rampa de
+// `kInformalRampMonths` aposenta o residuo inicial do dia 0 (1/12 por mes).
+// `kFormalizationDemand` e' o peso do sinal de vaga formal no driver da
+// formalizacao (D-R6c-6); `kFormalizationCost` e' o gancho fiscal (custo 0
+// hoje, R8). Valores declarados, sem calibracao contra ILO.
+constexpr double kInformalHazardDelayMonths = 3.0;
+constexpr double kInformalHazardSlope = 0.04;
+constexpr double kInformalHazardMax = 0.40;
+constexpr int kInformalRampMonths = 12;
+constexpr double kFormalizationDemand = 0.10;
+constexpr double kFormalizationCost = 1.0;
 // Renda do trabalho informal: fração da formal (mesmo quintil). A folha total
 // NÃO muda — o peso do quintil é renormalizado (conservação de dinheiro).
 constexpr double kInformalWagePenalty = 0.75;

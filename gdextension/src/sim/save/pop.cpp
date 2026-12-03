@@ -297,8 +297,38 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		city.pop.informal_service_output, city.pop.informal_service_demand,
 		city.pop.informal_service_revenue, city.pop.informal_service_price,
 		city.pop.informal_service_share);
-	pop["mortality"] = save_mortality_block(city.pop.deaths_expected,
-		city.pop.deaths_total, city.pop.excess_deaths_total,
+	// R6c (rework.informality_endogenous, D7): bloco ADITIVO por cidade. So'
+	// e' gravado com a flag ON e depois da semeadura: estoque por estrato, as
+	// 4 faixas de duracao do fluxo novo, a rampa restante, o ultimo mes e os
+	// fluxos do ultimo fechamento. `informal_share` NAO e' gravado (derivado
+	// no load). Save OFF nao ganha a chave e continua byte-identico.
+	if (ws.informality_endogenous && city.pop.informal_endogenous_ready) {
+		Dictionary block;
+		block["version"] = 1;
+		block["enabled"] = true;
+		Array stock = make_array();
+		Array bins = make_array();
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			stock.append(std::max(0.0, city.pop.informal_stock[s]));
+			Array row = make_array();
+			for (int bin = 0; bin < 4; ++bin) {
+				row.append(std::max(0.0,
+					city.pop.informal_duration_bins[s][bin]));
+			}
+			bins.append(row);
+		}
+		block["informal_stock"] = stock;
+		block["duration_bins"] = bins;
+		block["ramp_months_left"] = city.pop.informal_ramp_months_left;
+		block["last_month"] = city.pop.informal_last_month;
+		block["converted_month"] = city.pop.informal_converted_month;
+		block["formalized_month"] = city.pop.informal_formalized_month;
+		// Desemprego do ultimo sync (derivado do dia). Salvo para o round-trip
+		// bit-exato: entre o sync e o fim do dia outra fase pode mexer em U.
+		block["unemployed_prev"] = city.pop.informal_unemployed_prev;
+		pop["informality_endogenous"] = block;
+	}
+	pop["mortality"] = save_mortality_block(city.pop.deaths_expected,		city.pop.deaths_total, city.pop.excess_deaths_total,
 		city.pop.excess_deaths_famine_total, city.pop.famine_months,
 		city.pop.food_price_ref, city.pop.food_inflation_month,
 		city.pop.health_access_ref, city.pop.satisfaction_prev);
@@ -975,6 +1005,67 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			city.pop.dissatisfaction_food, city.pop.dissatisfaction_inflation,
 			city.pop.dissatisfaction_informality);
 		city.pop.informality_seeded = true;
+	}
+	// R6c (rework.informality_endogenous, D7): estado ADITIVO. Com o bloco,
+	// le e NUNCA re-semeia; sem o bloco, o marcador fica falso e o load (fim de
+	// `from_value`) semeia pela rampa com o estado CORRENTE (dia 0 = estado
+	// atual). O save OFF ignora a chave.
+	city.pop.informal_endogenous_ready = false;
+	city.pop.informal_ramp_months_left = 0;
+	city.pop.informal_last_month = -1;
+	city.pop.informal_converted_month = 0.0;
+	city.pop.informal_formalized_month = 0.0;
+	city.pop.informal_unemployed_prev = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		city.pop.informal_stock[s] = 0.0;
+		for (int bin = 0; bin < 4; ++bin) {
+			city.pop.informal_duration_bins[s][bin] = 0.0;
+		}
+	}
+	if (ws.informality_endogenous) {
+		const Variant found = pop.get("informality_endogenous", Variant());
+		if (found.get_type() == Variant::DICTIONARY) {
+			const Dictionary block = found;
+			const Array stock = block.get("informal_stock", Array());
+			for (int s = 0; s < kIncomeStrata && s < stock.size(); ++s) {
+				const double value = double(stock[s]);
+				city.pop.informal_stock[s] =
+					std::isfinite(value) ? std::max(0.0, value) : 0.0;
+			}
+			const Array bins = block.get("duration_bins", Array());
+			for (int s = 0; s < kIncomeStrata && s < bins.size(); ++s) {
+				if (bins[s].get_type() != Variant::ARRAY) {
+					continue;
+				}
+				const Array row = bins[s];
+				for (int bin = 0; bin < 4 && bin < row.size(); ++bin) {
+					const double value = double(row[bin]);
+					city.pop.informal_duration_bins[s][bin] =
+						std::isfinite(value) ? std::max(0.0, value) : 0.0;
+				}
+			}
+			city.pop.informal_ramp_months_left = std::clamp(
+				int(block.get("ramp_months_left", 0)), 0, 120);
+			city.pop.informal_last_month =
+				int(block.get("last_month", -1));
+			city.pop.informal_converted_month = std::max(0.0,
+				double(block.get("converted_month", 0.0)));
+			city.pop.informal_formalized_month = std::max(0.0,
+				double(block.get("formalized_month", 0.0)));
+			city.pop.informal_endogenous_ready =
+				bool(block.get("enabled", true))
+				&& int(block.get("version", 0)) >= 1;
+			city.pop.informal_unemployed_prev = std::max(0.0,
+				double(block.get("unemployed_prev",
+					city.pop.unemployed)));
+			if (city.pop.informal_endogenous_ready) {
+				// R5d: `informal_share` DERIVADO do estoque no load e leituras
+				// por estrato recomputadas do mesmo estoque. A fonte fecha as
+				// duas leituras em `phase_social`, entao o load reproduz o
+				// estado salvo sem depender da data do save.
+				core.refresh_informality_endogenous_shares(city.pop);
+			}
+		}
 	}
 }
 

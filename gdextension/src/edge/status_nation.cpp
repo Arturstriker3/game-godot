@@ -248,6 +248,10 @@ void EconomySim::build_nations(StatusCache& cache,
 		// ponderada pela forca. Medicao pura; nunca lida pelo tick.
 		double unemployment_absorbed = 0.0;
 		double informality_weighted = 0.0;
+		// R6c: estoque informal explicito (ON) e truly_unemployed agregados.
+		double informal_stock = 0.0;
+		double informality_force_weighted = 0.0;
+		double truly_unemployed = 0.0;
 		double wage_level_weighted[kEducationLevels] = {};
 		double wage_level_force[kEducationLevels] = {};
 		double life_weighted = 0.0;
@@ -309,6 +313,16 @@ void EconomySim::build_nations(StatusCache& cache,
 				std::clamp(city.pop.informal_share, 0.0, 1.0);
 			totals.unemployment_absorbed += city.pop.unemployed * informal;
 			totals.informality_weighted += informal * city.pop.labor_force;
+		}
+		if (ws_.informality_endogenous && city.pop.informal_endogenous_ready) {
+			double stock = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				stock += std::max(0.0, city.pop.informal_stock[s]);
+			}
+			totals.informal_stock += stock;
+			totals.informality_force_weighted += stock;
+			totals.truly_unemployed += std::max(0.0,
+				city.pop.unemployed - stock);
 		}
 		totals.unemployment_ema_weighted += city.pop.unemployment_history
 			* city.pop.labor_force;
@@ -474,6 +488,17 @@ void EconomySim::build_nations(StatusCache& cache,
 		nation[k.informality_rate] = totals.labor_force_daily > 1e-9
 			? std::clamp(totals.informality_weighted
 				/ totals.labor_force_daily, 0.0, 1.0) : 0.0;
+		// R6c (so' ON): estoque explicito e a leitura B7 (fracao da forca).
+		// `unemployment_ilo` acima continua a formula do R5d com a leitura do
+		// desemprego; nada aqui alimenta o tick.
+		if (ws_.informality_endogenous) {
+			nation["informal_stock"] = totals.informal_stock;
+			nation["truly_unemployed"] = totals.truly_unemployed;
+			nation["informality_force_share"] =
+				totals.labor_force_daily > 1e-9
+				? std::clamp(totals.informality_force_weighted
+					/ totals.labor_force_daily, 0.0, 1.0) : 0.0;
+		}
 		// R5d: só com a flag de emprego; OFF mantém o status do R5c.
 		if (ws_.people_rework.employment) {
 			nation[k.unemployment_history] = totals.labor_force_daily > 1e-9

@@ -23,6 +23,7 @@
 #include "sim_core.h"
 
 #include "cohorts.h"
+#include "informality_endogenous.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "urban_types.h"
@@ -81,9 +82,9 @@ void compute_strata_market(Pop& pop) {
 	double informal_factor[kIncomeStrata] = {};
 	double wage_total_weight = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		informal_factor[s] = (1.0 - pop.informal_labor_share[s])
-			+ pop.informal_labor_share[s] * kInformalWagePenalty
-				* pop.informal_crisis_factor;
+		informal_factor[s] = informality_endogenous::informal_wage_factor(
+			pop.informal_labor_share[s], kInformalWagePenalty,
+			pop.informal_crisis_factor);
 		wage_weight[s] *= informal_factor[s];
 		wage_total_weight += wage_weight[s];
 	}
@@ -740,6 +741,13 @@ void SimCore::phase_strata() {
 			}
 		}
 		if (cadence_due(ws_.day, city_index, month_period)) {
+			// R6c: passo MENSAL da informalidade endogena (rampa -> curva),
+			// antes da formalizacao. Ordem declarada e testada.
+			if (ws_.informality_endogenous && city.pop.informal_endogenous_ready
+					&& city.pop.informal_last_month != ws_.day) {
+				advance_informality(city);
+				city.pop.informal_last_month = ws_.day;
+			}
 			update_strata_wealth(city);
 			// B7: formalização mensal do trabalho informal (urbano + interior,
 			// cadência A6 — mesmo dia do fechamento de estratos).

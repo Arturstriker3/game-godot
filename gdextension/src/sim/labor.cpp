@@ -931,6 +931,12 @@ double SimCore::labor_day(City& city) {
 	pop.wage_income = pop.wage_income_by_level[0]
 		+ pop.wage_income_by_level[1] + pop.wage_income_by_level[2];
 	city.service_pay(paid_service_bill, City::kR1Wages);
+	// R6c: reconcilia o estoque informal com o desemprego final do dia
+	// (hires reduzem o pool na mesma fracao; separacoes novas entram no bin
+	// 0-3). Sem a flag, nenhuma linha roda e o dia e' o de hoje.
+	if (ws_.informality_endogenous) {
+		sync_informality_after_labor(city);
+	}
 	return pop.wage_income;
 }
 

@@ -867,6 +867,28 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// continuam byte a byte os de hoje. O flip e' PROIBIDO nesta leva (so'
 	// depois de R6c/R6d); o harness liga por `--services-demand=1`.
 	sim_core_.set_services_demand(bool(values.get("services_demand", false)));
+	// R6c (rework.informality_endogenous): informalidade endogena. Default
+	// COMPILADO false e flip PROIBIDO nesta fase (so' depois de R6d). A curva
+	// e a rampa sao configuracao DECLARADA (laboratorio de sensibilidade); nao
+	// vao ao save e nunca sao calibradas contra o ILO. `informality_endogenous`
+	// liga o canal; os `informality_hazard_*`/`informality_ramp_months` so'
+	// mudam a curva (defaults = D2/D1).
+	sim_core_.set_informality_endogenous(
+		bool(values.get("informality_endogenous", false)));
+	ws_.informality_hazard_delay = std::clamp(double(
+		values.get("informality_hazard_delay", kInformalHazardDelayMonths)),
+		0.0, 60.0);
+	ws_.informality_hazard_slope = std::clamp(double(
+		values.get("informality_hazard_slope", kInformalHazardSlope)),
+		0.0, 1.0);
+	ws_.informality_hazard_max = std::clamp(double(
+		values.get("informality_hazard_max", kInformalHazardMax)),
+		0.0, 1.0);
+	ws_.informality_ramp_months = std::clamp(int(
+		values.get("informality_ramp_months", kInformalRampMonths)), 0, 120);
+	ws_.informality_formalization_demand = std::clamp(double(
+		values.get("informality_formalization_demand", kFormalizationDemand)),
+		0.0, 1.0);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1112,6 +1134,14 @@ Dictionary EconomySim::get_rework_params() const {
 	out["basket_split"] = ws_.basket_split;
 	// R6b (rework.services_demand): estado efetivo dos servicos por demanda.
 	out["services_demand"] = ws_.services_demand;
+	// R6c (rework.informality_endogenous): estado efetivo + curva declarada.
+	out["informality_endogenous"] = ws_.informality_endogenous;
+	out["informality_hazard_delay"] = ws_.informality_hazard_delay;
+	out["informality_hazard_slope"] = ws_.informality_hazard_slope;
+	out["informality_hazard_max"] = ws_.informality_hazard_max;
+	out["informality_ramp_months"] = ws_.informality_ramp_months;
+	out["informality_formalization_demand"] =
+		ws_.informality_formalization_demand;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

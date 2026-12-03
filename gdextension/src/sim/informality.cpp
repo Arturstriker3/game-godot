@@ -12,6 +12,8 @@
 
 #include "sim_core.h"
 
+#include "informality_endogenous.h"
+#include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 
@@ -217,6 +219,256 @@ void SimCore::refresh_informal_aggregate(Region& region) const {
 }
 
 // ---------------------------------------------------------------------------
+// R6c - informalidade endogena (rework.informality_endogenous, default false).
+//
+// DUAS LEITURAS DECLARADAS do mesmo estoque (D-R6c-5):
+//   * R5d: `informal_share` = stock / DESEMPREGO (e' o desconto da metrica
+//     ILO `u x (1 - inf) / L`; `informal_labor_share[s]` guarda a leitura por
+//     estrato, stock_s / unemployed_s);
+//   * B7: fracao da FORCA (`informality_force_share` no status) e o canal de
+//     servico informal, que usa o ESTOQUE explicito (`informal_stock`).
+// A separacao e' intencional: a formula do ILO do R5d sempre leu `informal`
+// como fracao do desemprego; o B7 sempre leu como fracao da forca. O R6c nao
+// muda nenhuma das duas metricas, so' publica o estoque que as reconcilia.
+// ---------------------------------------------------------------------------
+
+void SimCore::set_informality_endogenous(bool on) {
+	ws_.informality_endogenous = on;
+}
+
+void SimCore::refresh_informality_endogenous_shares(Pop& pop) const {
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += std::max(0.0, pop.stratum_people[s]);
+	}
+	const double unemployed = std::max(0.0, pop.unemployed);
+	double stock_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		stock_total += std::max(0.0, pop.informal_stock[s]);
+	}
+	// R5d: fracao do desemprego absorvido.
+	pop.informal_share = informality_endogenous::share_of_pool(
+		stock_total, unemployed);
+	// B7 (por estrato): a leitura publicada por estrato e' a do R5d
+	// (stock_s / unemployed_s), que reproduz a semente do R5g no dia 0 e a
+	// fracao da forca quando o desemprego muda. O status publica a leitura da
+	// FORCA separadamente (`informality_force_share`), sem inventar um campo.
+	if (people_total <= kB7Eps) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.informal_labor_share[s] = 0.0;
+		}
+		return;
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double people = std::max(0.0, pop.stratum_people[s]);
+		const double unemployed_s = unemployed * people / people_total;
+		pop.informal_labor_share[s] = informality_endogenous::share_of_pool(
+			pop.informal_stock[s], unemployed_s);
+	}
+}
+
+void SimCore::add_informal_stock_proportional(Pop& pop, double people) {
+	if (!(people > 0.0) || !std::isfinite(people)) {
+		return;
+	}
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += std::max(0.0, pop.stratum_people[s]);
+	}
+	if (people_total <= kB7Eps) {
+		return;
+	}
+	double assigned = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double share = s == kIncomeStrata - 1
+			? 1.0 - assigned / people
+			: std::max(0.0, pop.stratum_people[s]) / people_total;
+		const double add = s == kIncomeStrata - 1
+			? people - assigned : people * share;
+		pop.informal_stock[s] += std::max(0.0, add);
+		assigned += std::max(0.0, add);
+	}
+}
+
+void SimCore::seed_informality_endogenous_city(City& city) {
+	Pop& pop = city.pop;
+	if (!ws_.informality_endogenous || pop.informal_endogenous_ready
+			|| !pop.strata_ready) {
+		return;
+	}
+	// Cenario sintetico (AGRIA/PORTUS): sem dado de nacao, inf = 0 e nenhuma
+	// conversao (ausencia explicita). A flag fica "pronta" para nao re-semear.
+	if (!ws_.world_mode) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.informal_stock[s] = 0.0;
+			for (int bin = 0; bin < 4; ++bin) {
+				pop.informal_duration_bins[s][bin] = 0.0;
+			}
+		}
+		pop.informal_ramp_months_left = 0;
+		pop.informal_last_month = ws_.day;
+		pop.informal_unemployed_prev = std::max(0.0, pop.unemployed);
+		pop.informal_endogenous_ready = true;
+		refresh_informality_endogenous_shares(pop);
+		return;
+	}
+	// Dia 0 = estado corrente (D1/D7): o estoque ja' absorvido e' inf0 x U,
+	// repartido pela populacao do estrato (deterministico). O fluxo novo
+	// comeca com as faixas vazias; a rampa aposenta o residuo inicial.
+	const double unemployed = std::max(0.0, pop.unemployed);
+	const double inf0 = std::clamp(pop.informal_share, 0.0, 1.0);
+	const double stock_total = inf0 * unemployed;
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += std::max(0.0, pop.stratum_people[s]);
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double share = people_total > kB7Eps
+			? std::max(0.0, pop.stratum_people[s]) / people_total : 0.0;
+		pop.informal_stock[s] = stock_total * share;
+		for (int bin = 0; bin < 4; ++bin) {
+			pop.informal_duration_bins[s][bin] = 0.0;
+		}
+	}
+	pop.informal_ramp_months_left = unemployed > kB7Eps
+		? std::clamp(ws_.informality_ramp_months, 0, 120) : 0;
+	pop.informal_last_month = ws_.day;
+	pop.informal_converted_month = 0.0;
+	pop.informal_formalized_month = 0.0;
+	pop.informal_unemployed_prev = unemployed;
+	pop.informal_endogenous_ready = true;
+	refresh_informality_endogenous_shares(pop);
+}
+
+void SimCore::seed_informality_endogenous() {
+	if (!ws_.informality_endogenous) {
+		return;
+	}
+	for (City& city : ws_.cities) {
+		seed_informality_endogenous_city(city);
+	}
+}
+
+void SimCore::advance_informality(City& city) {
+	Pop& pop = city.pop;
+	if (!ws_.informality_endogenous || !pop.informal_endogenous_ready) {
+		return;
+	}
+	pop.informal_converted_month = 0.0;
+	pop.informal_formalized_month = 0.0;
+	const double unemployed = std::max(0.0, pop.unemployed);
+	double stock_total = 0.0;
+	double bins_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		stock_total += std::max(0.0, pop.informal_stock[s]);
+		for (int bin = 0; bin < 4; ++bin) {
+			bins_total += std::max(0.0, pop.informal_duration_bins[s][bin]);
+		}
+	}
+	// 1. Rampa do estoque inicial: 1/meses_restantes do pool de transicao
+	// (desemprego que ainda nao e' informal nem entrou nas faixas do fluxo).
+	if (pop.informal_ramp_months_left > 0) {
+		const double ramp_pool = std::max(0.0,
+			unemployed - stock_total - bins_total);
+		const double converted = informality_endogenous::ramp_conversion(
+			ramp_pool, pop.informal_ramp_months_left);
+		if (converted > 0.0) {
+			add_informal_stock_proportional(pop, converted);
+			pop.informal_converted_month += converted;
+		}
+		pop.informal_ramp_months_left -= 1;
+	}
+	// 2. Curva de duracao do fluxo novo (por estrato, faixa 0 -> 3). A ordem
+	// e' declarada: converte no d atual e envelhece; o fluxo do dia entra no
+	// bin 0 pelo `sync_informality_after_labor`.
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double converted = informality_endogenous::convert_and_age(
+			pop.informal_duration_bins[s], ws_.informality_hazard_delay,
+			ws_.informality_hazard_slope, ws_.informality_hazard_max);
+		pop.informal_stock[s] += converted;
+		pop.informal_converted_month += converted;
+	}
+	// 3. Conservacao (borda numerica): stock + faixas nunca passa do
+	// desemprego. O excedente so' pode vir de arredondamento do rateio.
+	stock_total = 0.0;
+	bins_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		stock_total += std::max(0.0, pop.informal_stock[s]);
+		for (int bin = 0; bin < 4; ++bin) {
+			bins_total += std::max(0.0, pop.informal_duration_bins[s][bin]);
+		}
+	}
+	const double pool = stock_total + bins_total;
+	if (pool > unemployed && pool > kB7Eps) {
+		const double keep = unemployed / pool;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.informal_stock[s] *= keep;
+			for (int bin = 0; bin < 4; ++bin) {
+				pop.informal_duration_bins[s][bin] *= keep;
+			}
+		}
+	}
+	refresh_informality_endogenous_shares(pop);
+}
+
+void SimCore::sync_informality_after_labor(City& city) {
+	Pop& pop = city.pop;
+	if (!ws_.informality_endogenous || !pop.strata_ready) {
+		return;
+	}
+	if (!pop.informal_endogenous_ready) {
+		seed_informality_endogenous_city(city);
+		return;
+	}
+	const double unemployed = std::max(0.0, pop.unemployed);
+	const double previous = std::max(0.0, pop.informal_unemployed_prev);
+	double stock_total = 0.0;
+	double bins_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		stock_total += std::max(0.0, pop.informal_stock[s]);
+		for (int bin = 0; bin < 4; ++bin) {
+			bins_total += std::max(0.0, pop.informal_duration_bins[s][bin]);
+		}
+	}
+	if (unemployed > previous + kB7Eps) {
+		// Separacoes novas (fluxo do dia) entram na faixa 0-3, repartidas
+		// pela populacao do estrato (deterministico).
+		const double inflow = unemployed - previous;
+		double people_total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			people_total += std::max(0.0, pop.stratum_people[s]);
+		}
+		if (people_total > kB7Eps) {
+			double assigned = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				const double share = s == kIncomeStrata - 1
+					? 1.0 - assigned / inflow
+					: std::max(0.0, pop.stratum_people[s]) / people_total;
+				const double add = s == kIncomeStrata - 1
+					? inflow - assigned : inflow * share;
+				pop.informal_duration_bins[s][0] += std::max(0.0, add);
+				assigned += std::max(0.0, add);
+			}
+		}
+	} else if (unemployed < previous - kB7Eps && previous > kB7Eps) {
+		// Hires: reduz estoque E faixas na MESMA fracao do pool, de modo que o
+		// pool de transicao (derivado) tambem caia proporcionalmente. Nenhuma
+		// pessoa e' criada/apagada; a contratacao formal sai do pool.
+		const double keep = std::clamp(
+			1.0 - (previous - unemployed) / previous, 0.0, 1.0);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.informal_stock[s] *= keep;
+			for (int bin = 0; bin < 4; ++bin) {
+				pop.informal_duration_bins[s][bin] *= keep;
+			}
+		}
+	}
+	pop.informal_unemployed_prev = unemployed;
+	refresh_informality_endogenous_shares(pop);
+}
+
+
+// ---------------------------------------------------------------------------
 // Formalização mensal (cadência A6, mesmo dia do fechamento de estratos).
 // ---------------------------------------------------------------------------
 
@@ -225,7 +477,84 @@ void SimCore::formalize_informality(City& city) {
 		effective_productivity(city), 0.0, 1.0);
 	const double infra = infra_coverage(city.region);
 	Pop& pop = city.pop;
-	if (pop.strata_ready) {
+	// R6c (D-R6c-6): sinal de demanda formal V_posted/V* entra no driver com
+	// o peso declarado `kFormalizationDemand`. O sinal e' DERIVADO do estado
+	// SALVO (EMA da demanda + caixa/salarios do fechamento anterior), nao dos
+	// `service_v_posted`/`service_v_star` do dia (derivados, nao vao ao save):
+	// assim o load e o caminho direto leem o mesmo numero no mesmo dia.
+	double posted_sum = 0.0;
+	double star_sum = 0.0;
+	if (ws_.services_demand) {
+		const double cash = std::max(0.0, city.service_liquidity());
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			const ServiceSector& definition =
+				ws_.service_sectors[static_cast<std::size_t>(sector)];
+			const double v_ema = std::max(0.0,
+				city.service_demand_ema[sector])
+				* std::max(0.0, definition.jobs_per_unit);
+			double wage_sector = 0.0;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				wage_sector += std::max(0.0, definition.education_mix[level])
+					* std::max(0.0, pop.wage_by_level[level]);
+			}
+			posted_sum += services_demand::posted_cap(cash, v_ema, wage_sector,
+				kServiceCashBufferDays);
+			star_sum += v_ema;
+		}
+	}
+	const double demand_signal =
+		informality_endogenous::formalization_demand_signal(
+			posted_sum, star_sum);
+	// Custo de formalizacao: 0 hoje (nao ha fiscal nacional); o gancho
+	// `kFormalizationCost` existe para o R8. Nao inventa numero.
+	const double formalization_cost = 0.0;
+	const bool flag_on = ws_.informality_endogenous;
+	const bool endogenous = flag_on && pop.informal_endogenous_ready;
+	if (flag_on && !endogenous) {
+		// Dia 0 ainda nao semeado: nada de formalizar sobre um estoque que
+		// nao existe (a semeadura roda no primeiro `labor_day`).
+		return;
+	}
+	if (endogenous) {
+		double people_total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			people_total += std::max(0.0, pop.stratum_people[s]);
+		}
+		const double unemployed = std::max(0.0, pop.unemployed);
+		if (pop.strata_ready) {
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				const double education_above = 1.0
+					- pop.stratum_education_mix[s][0];
+				const double driver = kFormalizationIncome * income_index
+					+ kFormalizationEducation * education_above
+					+ kFormalizationInfra * infra
+					+ kFormalizationEnforcement
+					+ ws_.informality_formalization_demand * demand_signal
+					- kFormalizationCost * formalization_cost;
+				const double share_before =
+					std::clamp(pop.informal_labor_share[s], 0.0, 1.0);
+				const double target = std::clamp(
+					share_before * (1.0 - driver), 0.0, 1.0);
+				const double next = std::clamp(share_before
+					+ (target - share_before) * kInformalFormalizationRate,
+					0.0, 1.0);
+				// A leitura guardada e' stock_s / unemployed_s; a fracao
+				// removida vira PESSOAS pelo desemprego do estrato.
+				const double people = std::max(0.0, pop.stratum_people[s]);
+				const double unemployed_s = people_total > kB7Eps
+					? unemployed * people / people_total : 0.0;
+				const double formalized = std::min(
+					std::max(0.0, pop.informal_stock[s]),
+					std::max(0.0, share_before - next) * unemployed_s);
+				pop.informal_stock[s] -= formalized;
+				pop.informal_formalized_month += formalized;
+			}
+			refresh_informality_endogenous_shares(pop);
+		}
+		// Interior: bloco simplificado sem `unemployed`/estoque proprio. A
+		// formalizacao do interior segue o caminho B7 de hoje (declarado;
+		// o R6c leva 2 cobre o urbano, que e' onde a metrica ILO agrega).
+	} else if (pop.strata_ready) {
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			// Escolaridade acima do básico do quintil (níveis 1 e 2).
 			const double education_above = 1.0
@@ -244,6 +573,8 @@ void SimCore::formalize_informality(City& city) {
 		}
 		refresh_informal_aggregate(pop);
 	}
+	// O interior continua no caminho B7 de hoje nos dois bracos (nao ha
+	// `unemployed` por estrato no bloco simplificado do interior).
 	Region& region = city.region;
 	if (region.ready && region.strata_ready) {
 		// O interior não tem escolaridade por quintil (bloco simplificado):
@@ -293,10 +624,18 @@ double SimCore::compute_informal_services(City& city) {
 	}
 	// Trabalhadores informais: força de trabalho repartida pelos quintis × a
 	// fração informal de cada um × a participação do serviço informal.
+	// R6c: com a flag ON o canal usa o ESTOQUE explicito (pessoas absorvidas),
+	// nao a fracao da forca. OFF preserva a formula B7 de hoje bit a bit.
 	double workers = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		workers += (pop.labor_force * std::max(0.0, pop.stratum_people[s])
-			/ people_total) * pop.informal_labor_share[s];
+	if (ws_.informality_endogenous && pop.informal_endogenous_ready) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			workers += std::max(0.0, pop.informal_stock[s]);
+		}
+	} else {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			workers += (pop.labor_force * std::max(0.0, pop.stratum_people[s])
+				/ people_total) * pop.informal_labor_share[s];
+		}
 	}
 	workers *= kInformalServiceEmploymentShare;
 	const double output = workers * kInformalServiceUnitsPerWorker
@@ -742,6 +1081,17 @@ void SimCore::compute_dissatisfaction(City& city) {
 }
 
 void SimCore::phase_social() {
+	// R6c: fecha as DUAS leituras do estoque no fim do dia, depois de toda
+	// fase que move populacao (migracao/servicos). E' medicao derivada: nao
+	// move dinheiro nem pessoas; deixa o save consistente para o load derivar
+	// `informal_share` sem depender de quando o ultimo sync rodou.
+	if (ws_.informality_endogenous) {
+		for (City& city : ws_.cities) {
+			if (city.pop.informal_endogenous_ready) {
+				refresh_informality_endogenous_shares(city.pop);
+			}
+		}
+	}
 	// Insatisfação é MEDIÇÃO pura (não move dinheiro nem pessoas): laço SERIAL
 	// para a ordem de soma ficar determinística (não há acumulador global, mas
 	// a ordem fixa preserva o determinismo como nas demais fases mensais).

@@ -405,6 +405,18 @@ public:
 	// Sigma business.jobs. Nunca re-semeia cidade que ja' tem marcador.
 	void set_services_demand(bool on);
 	void seed_services_demand();
+	// R6c (rework.informality_endogenous): liga a informalidade endogena.
+	// `seed_informality_endogenous` e a transicao declarada (D1/D7): dia 0 =
+	// estado corrente (estoque = inf x desemprego, faixas do fluxo zeradas,
+	// rampa = 12). Nunca re-semeia cidade com marcador. `advance_informality`
+	// e' o passo MENSAL (rampa -> curva -> formalizacao) e
+	// `sync_informality_after_labor` reconcilia o estoque com hires/separacoes
+	// do dia na mesma proporcao do pool (conservacao de pessoas).
+	void set_informality_endogenous(bool on);
+	void seed_informality_endogenous();
+	void seed_informality_endogenous_city(City& city);
+	void advance_informality(City& city);
+	void sync_informality_after_labor(City& city);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -760,6 +772,12 @@ public:
 	// pessoa). Preserva a soma/determinismo.
 	void refresh_informal_aggregate(Pop& pop) const;
 	void refresh_informal_aggregate(Region& region) const;
+	// R6c: recalcula as DUAS leituras do estoque (R5d = stock/desemprego;
+	// B7 = stock/forca por estrato). So' roda com a flag ON.
+	void refresh_informality_endogenous_shares(Pop& pop) const;
+	// R6c: distribui uma quantidade de pessoas pelos estratos na proporcao da
+	// populacao (deterministico) e soma no estoque; usado pela rampa.
+	void add_informal_stock_proportional(Pop& pop, double people);
 	// Formalização mensal (cadência A6) do trabalho informal, urbano e interior.
 	void formalize_informality(City& city);
 	// Serviços informais agregados (sem firma): desvia uma fatia do gasto

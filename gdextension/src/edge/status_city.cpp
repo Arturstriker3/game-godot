@@ -132,6 +132,17 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	dict[k.unemployment_ilo] = employment::unemployment_ilo_rate(
 		city.pop.unemployed, city.pop.labor_force, city.pop.informal_share);
 	dict[k.informality_rate] = std::clamp(city.pop.informal_share, 0.0, 1.0);
+	// R6c: leitura B7 (fracao da forca) publicada SEPARADA da leitura R5d
+	// (`informality_rate` = fracao do desemprego absorvido). So' com a flag ON;
+	// OFF nao ganha chave e o status continua byte-identico.
+	if (ws_.informality_endogenous && city.pop.informal_endogenous_ready) {
+		double stock_total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			stock_total += std::max(0.0, city.pop.informal_stock[s]);
+		}
+		dict["informality_force_share"] = city.pop.labor_force > 1e-9
+			? std::clamp(stock_total / city.pop.labor_force, 0.0, 1.0) : 0.0;
+	}
 	// R5d: memória (EMA), postos sazonais fechados e prêmio consecutivo. Só
 	// com `people.employment` ON; OFF mantém o status do R5c.
 	if (ws_.people_rework.employment) {
@@ -648,6 +659,49 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		service["price"] = city.pop.informal_service_price;
 		service["share"] = city.pop.informal_service_share;
 		informal["service"] = service;
+		// R6c (so' ON): estoque explicito para auditoria (D-R6c-5). As duas
+		// leituras e as faixas de duracao do fluxo novo sao publicadas sem
+		// alimentar o tick. OFF nao ganha o bloco.
+		if (ws_.informality_endogenous && city.pop.informal_endogenous_ready) {
+			Dictionary endogenous;
+			double stock_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				stock_total += std::max(0.0, city.pop.informal_stock[s]);
+			}
+			endogenous["informal_share_r5d"] = city.pop.informal_share;
+			endogenous["informality_force_share"] =
+				city.pop.labor_force > 1e-9
+				? std::clamp(stock_total / city.pop.labor_force, 0.0, 1.0)
+				: 0.0;
+			Array stock;
+			stock.resize(kIncomeStrata);
+			Array bins;
+			double bins_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				stock[s] = city.pop.informal_stock[s];
+				Array row;
+				row.resize(4);
+				for (int bin = 0; bin < 4; ++bin) {
+					row[bin] = city.pop.informal_duration_bins[s][bin];
+					bins_total += std::max(0.0,
+						city.pop.informal_duration_bins[s][bin]);
+				}
+				bins.append(row);
+			}
+			endogenous["stock"] = stock;
+			endogenous["duration_bins"] = bins;
+			endogenous["truly_unemployed"] = std::max(0.0,
+				city.pop.unemployed - stock_total);
+			endogenous["flow_unemployed"] = bins_total;
+			endogenous["ramp_unemployed"] = std::max(0.0,
+				city.pop.unemployed - stock_total - bins_total);
+			endogenous["ramp_months_left"] = city.pop.informal_ramp_months_left;
+			endogenous["converted_month"] =
+				city.pop.informal_converted_month;
+			endogenous["formalized_month"] =
+				city.pop.informal_formalized_month;
+			informal["endogenous"] = endogenous;
+		}
 		dict["informal"] = informal;
 
 		Dictionary mortality;

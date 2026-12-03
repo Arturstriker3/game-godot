@@ -2186,6 +2186,14 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	if (ws.services_demand) {
 		core.seed_services_demand();
 	}
+	// R6c (rework.informality_endogenous, D7): sem bloco (save antigo/ON novo)
+	// a semeadura usa o estado CORRENTE (dia 0 = estado atual): estoque =
+	// inf x desemprego, faixas do fluxo vazias, rampa = 12. Cidade com bloco
+	// nunca e' re-semeada (`informal_endogenous_ready`). Com a flag OFF nada
+	// e' tocado e o load continua byte-identico.
+	if (ws.informality_endogenous) {
+		core.seed_informality_endogenous();
+	}
 }
 
 } // namespace ogs::save

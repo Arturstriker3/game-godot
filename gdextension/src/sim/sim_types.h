@@ -906,6 +906,24 @@ struct WorldState;
 		// semeada do dado nacional e formaliza mensalmente (cadência A6).
 		double informal_share = 0.0;
 		double informal_labor_share[kIncomeStrata] = {};
+		// R6c (rework.informality_endogenous): estoque informal POR ESTRATO
+		// (pessoas cortadas de `unemployed`), as 4 faixas de duracao do fluxo
+		// novo (0-3, 3-6, 6-12, 12+ meses) e o marcador da semeadura/rampa.
+		// `informal_share` (R5d) = stock total / desemprego; a leitura B7 e'
+		// publicada como `informal_labor_share` = stock / forca do estrato.
+		// Bloco ADITIVO no save, so' gravado com a flag ON.
+		double informal_stock[kIncomeStrata] = {};
+		double informal_duration_bins[kIncomeStrata][4] = {};
+		int informal_ramp_months_left = 0;
+		int informal_last_month = -1;
+		bool informal_endogenous_ready = false;
+		// Fluxos do ultimo fechamento mensal (auditoria; vao ao save ON para o
+		// round-trip bit-exato nao depender da data do save).
+		double informal_converted_month = 0.0;
+		double informal_formalized_month = 0.0;
+		// Derivado do dia (NAO vai ao save): desemprego do dia anterior, usado
+		// para reconciliar hires/separacoes com o estoque na MESMA proporcao.
+		double informal_unemployed_prev = 0.0;
 		double informal_income[kIncomeStrata] = {};
 		double informal_wage_bill = 0.0;
 		// Serviços informais (agregado, SEM firma individual).

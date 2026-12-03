@@ -1638,6 +1638,19 @@ struct WorldState {
 	// com o bloco NUNCA re-semeia. Nenhum dos dois vai ao save.
 	bool services_demand = false;
 	bool services_demand_ready = false;
+	// R6c (rework.informality_endogenous): informalidade endogena. Default
+	// COMPILADO FALSE, flip PROIBIDO nesta fase (so' depois de R6d). ON liga a
+	// transicao desempregado->informal por duracao, a rampa de 12 meses, o
+	// estoque explicito e o bloco aditivo do save. A curva e' declarada e
+	// parametrizavel para o laboratorio (nunca calibrada contra o ILO):
+	// `informality_hazard_*` e `informality_ramp_months` sao configuracao, nao
+	// estado; nao vao ao save.
+	bool informality_endogenous = false;
+	double informality_hazard_delay = kInformalHazardDelayMonths;
+	double informality_hazard_slope = kInformalHazardSlope;
+	double informality_hazard_max = kInformalHazardMax;
+	int informality_ramp_months = kInformalRampMonths;
+	double informality_formalization_demand = kFormalizationDemand;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.
