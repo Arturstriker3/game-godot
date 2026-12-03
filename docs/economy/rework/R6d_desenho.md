@@ -648,3 +648,151 @@ para o R6c, `--informality-endogenous=1`; o 365 d é o artefato
 | D-R6d-8 | ILO | D4 não reduz o ILO; medir subemprego separado |
 | D-R6d-9 | prioridade | manter prioridade + medir deslocamento; gate usa banda real |
 | D-R6d-10 | ordem | D4 primeiro; equilíbrio (fase b/D1/ICP) antes do flip |
+
+## 8. Implementação (leva 2, 03/12/2026)
+
+> **Status:** implementado atrás de `rework.underemployment` **default false**,
+> **sem flip** e sem calibração. Worktree `G:/projetos/opengs-wt-r6`, branch
+> `rework/r6-trabalho`. Commits `93f4c683` (núcleo), `357bd901` (save),
+> `aacc054a` (testes), `25cb9a71` (harness RT) e `fc5f6bb3` (close global).
+> O flip continua aguardando o equilíbrio da Parte B; D4 não é alavanca de ILO.
+
+### 8.1 O que foi implementado
+
+1. **Estado (D5).** `Pop` ganhou a matriz 3×3 `underemployed_matrix[origem][slot]`
+   (somente `slot < origem`) e o marcador `underemployment_ready`/`last_day`.
+   `by_origin`, `by_slot`, total, taxas, perda de renda, média paga e resíduos
+   são **derivados** da matriz (`underemployment.cpp`/`underemployment.h`).
+   Helper puro `build_matrix` garante a ordem fixa origem→slot e nunca cria
+   pessoas (`safe_nonneg` + `isfinite`).
+2. **Ordem/promoção (D2).** Em `labor_day`, antes do `employment::step`,
+   `reserved[level] = min(underemployed_prev[level], vacancy[level])`; só
+   `vacancy − reserved` vai ao matching. A cascata de alocação continua com a
+   vaga **cheia** e grava a matriz do dia. O deslocamento é o mesmo passo rodado
+   numa cópia das células com a vaga cheia (`counter.hires − step.hires`).
+3. **Relógio R6c (D3).** Não há caminho novo: o subempregado é `employed`, não
+   entra no pool de desemprego nem nas faixas; o `h(d)` pausa por construção.
+   A separação dele sobe o desemprego agregado e entra na faixa 0–3 no
+   `sync_informality_after_labor` (comentário explícito no código).
+4. **Salário/distribuição (D4).** O salário continua o do slot. Quando ON,
+   `compute_strata_market` usa `avg_paid[level] = wage_income_by_level /
+   employed_by_level` (fallback `wage_by_level` se o nível estiver vazio) e
+   renormaliza os pesos, preservando `pop.wage_income`; OFF mantém a fórmula
+   antiga bit a bit.
+5. **Save/status (D5/D1).** Bloco aditivo por cidade
+   `underemployment: {version, enabled, matrix, last_day}` só com a flag ON e a
+   matriz pronta; load com bloco lê e nunca re-semeia; load antigo/sem bloco
+   zera o marcador e o primeiro `labor_day` recomputa da cascata (dia 0
+   honesto). Status cidade/nação publica total, taxa no emprego,
+   `share_LF`, `rate_by_level`, `by_origin`, `by_slot`, matriz, `income_gap`,
+   `avg_slot_wage`, `promoted_today`, `reserved_today`, `displaced_today` e os
+   resíduos. OFF não ganha chave.
+6. **Invariante (D6/D8).** `check_invariants` rejeita (e o tick reverte) NaN,
+   negativo, matriz acima do emprego e identidade por nível fora da tolerância
+   quando a flag está ON; o resíduo é sempre publicado.
+7. **Flag/harness (D7).** `data/definitions/economy/rework.json` tem
+   `"underemployment": false`; `definitions_loader.cpp` publica o estado
+   efetivo em `get_rework_params`. `tools/c1_world_ai_365.gd` e
+   `tools/economy_save_load_roundtrip_test.gd` aceitam `--underemployment=0/1`
+   e `OGS_C1_UNDEREMPLOYMENT`.
+
+### 8.2 Provas de determinismo e regressão
+
+| prova | resultado |
+|---|---|
+| OFF 10 d (`c1`) | `trajectory_sha256 = d5365133…` (byte-igual ao pin) |
+| RT OFF 31 = 30+1 | `save = 21574544…`, `status = 634fabfe…` (pins R6c) |
+| RT ON b+c+d 31 = 30+1 | `save = 47b2a45c…`, `status = fc63c757…`, 0 diffs, save 48,97 MB |
+| `sim_unit_tests` | **341/341 casos, 13.559 asserts**, exit 0 |
+| ON b+c+d 90 d | `trajectory_sha256 = 5b2c258d…`, drift +0,002908, max diário 0,004671, comida v2 26/179, 0 falências, 0 violações |
+| ON b+c+d 365 d | `trajectory_sha256 = bdcdd746…`, drift +0,002277, max diário 0,005463, comida v2 55/179, 15 falências, 0 violações, 888 s |
+
+O save ON 31 d cresceu de 48,85 MB (R6c) para 48,97 MB; a matriz é
+~9 × 8 B × 834 cidades (~60 KB brutos) + overhead JSON, dentro do previsto.
+
+### 8.3 Caracterização 90 d (sem calibrar)
+
+Global: 22.314.463 subempregados = **4,032% do emprego** / **2,218% da força**.
+ILO global **19,0324%** vs b+c **19,0308%** (Δ **+0,0016 p.p.**). A fórmula do
+ILO não olha o subempregado (ele é `employed`), como o desenho previu.
+
+| nação | subemprego (pessoas) | taxa no emprego | share da força | ILO ON | ILO b+c | Δ p.p. |
+|---|---:|---:|---:|---:|---:|---:|
+| USA | 601.774 | 1,617% | 0,931% | 29,234% | 29,234% | −0,0001 |
+| CHN | 2.498.572 | 2,496% | 1,414% | 23,665% | 23,661% | +0,004 |
+| NGA | 266.286 | 2,920% | 1,332% | 11,960% | 11,962% | −0,002 |
+| SGP | 33.326 | 1,940% | 1,020% | 32,585% | 32,605% | −0,020 |
+| BRA | 2.602.826 | 11,130% | 6,372% | 23,035% | 23,034% | +0,001 |
+
+Deslocamento acumulado em 90 d: **21,55 contratações**; reservado 291,4 M e
+promovido 229,4 mil. A reserva é quase inerte porque, na maioria dos dias, a
+vaga do próprio nível já está ocupada pelos incumbentes (o matching não teria
+slot aberto de qualquer forma). Não há ganho de ILO; o estoque é de status e
+renda (D-R6d-8/9).
+
+### 8.4 Caracterização 365 d (b+c+d, desanexada)
+
+Global: 22.817.342 subempregados = **4,934% do emprego** / **2,242% da força**.
+ILO global **5,46105%** vs b+c **5,46153%** (Δ **−0,0005 p.p.**); informalidade
+**90,0155%** vs **90,0141%**; UR **55,7206%** vs **55,7193%**. O equilíbrio
+saturado de 365 d não muda: D4 é leitura, não alavanca.
+
+| nação | subemprego (pessoas) | taxa no emprego | share da força | ILO ON | ILO b+c | Δ p.p. |
+|---|---:|---:|---:|---:|---:|---:|
+| USA | 1.014.751 | 3,273% | 1,568% | 5,3855% | 5,38% | ~0 |
+| CHN | 1.504.590 | 1,809% | 0,847% | 5,4829% | 5,49% | ~−0,007 |
+| NGA | 395.106 | 5,130% | 1,914% | 5,3680% | 5,38% | ~−0,012 |
+| SGP | 37.747 | 2,633% | 1,140% | 5,2896% | 5,29% | ~0 |
+| BRA | 2.298.308 | 11,782% | 5,564% | 5,6867% | 5,69% | ~0 |
+
+Deslocamento acumulado em 365 d: **13.700 contratações**; reservado 2,006 B e
+promovido 659,4 mil. O estoque cresce de 4,03% para 4,93% do emprego entre 90 e
+365 d; o ILO e a informalidade ficam dentro de 0,001 p.p. do b+c. Resíduos de
+identidade ~1e-9 ou menores; nenhuma violação.
+
+### 8.5 Leitura e limites
+
+- **A reserva é majoritariamente declarativa.** Ela só desloca contratação
+  quando a vaga do nível excede o emprego do nível; como a cascata e o pêndulo
+  mantêm os incumbentes nos slots, o deslocamento medido é pequeno (21,55 em
+  90 d; 13.700 em 365 d). O número é publicado, não escondido.
+- **O estoque de subemprego é baixo no mundo medido** (4,03%/4,93% do emprego),
+  concentrado em BRA (11,1%/11,8%) e nos níveis 1–2; não é a informalidade
+  (90% do desemprego) nem o ILO (5,5% no 365 d).
+- **A correção de estrato** muda a distribuição (média paga), não o total; o
+  efeito de comida ficou em 26/179 (90 d) e 55/179 (365 d), praticamente o
+  mesmo do b+c (26 e 54).
+- **Nada foi calibrado.** O flip segue bloqueado; o critério é o equilíbrio da
+  Parte B (demanda formal financiada), não o ILO saturado nem D4.
+
+### 8.6 Reprodução
+
+Artefatos em `G:/opengs_tmp/r6/` (fora do repositório), sob o lock
+`G:/opengs_tmp/opengs_godot_test.lock`:
+
+```powershell
+# OFF 10 d (pin)
+& $godot --headless --path . --script res://tools/c1_world_ai_365.gd -- `
+    --days=10 --r5-diag --out=G:/opengs_tmp/r6/r6d_off10.json
+
+# RT ON b+c+d 31 = 30+1
+& $godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd -- `
+    --days=31 --save-at=30 --people-cohorts=1 --people-maslow=1 --people-tfr=1 `
+    --people-employment=1 --people-education=1 --people-migration=1 `
+    --r5g-income-groups=1 --basket-split=1 --services-demand=1 `
+    --informality-endogenous=1 --underemployment=1
+
+# ON b+c+d 90 d / 365 d
+& $godot --headless --path . --script res://tools/c1_world_ai_365.gd -- `
+    --days=90 --r5-diag --r3-diag --services-demand=1 `
+    --informality-endogenous=1 --underemployment=1 `
+    --out=G:/opengs_tmp/r6/r6d_on90.json
+& $godot --headless --path . --script res://tools/c1_world_ai_365.gd -- `
+    --days=365 --r5-diag --r3-diag --services-demand=1 `
+    --informality-endogenous=1 --underemployment=1 `
+    --out=G:/opengs_tmp/r6/r6d_on365.json
+```
+
+O `r6d_on90.json` foi gerado antes do ajuste do close global por pool; a taxa
+global de 4,032% acima vem da soma dos pools do dia 90 (mesma fonte diária). O
+`r6d_on365.json` já traz o close corrigido.

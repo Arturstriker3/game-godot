@@ -263,23 +263,42 @@ cascata.
   a flag; load antigo cai em zero declarado.
 - OFF: cascata e publicação atuais sem o bloco novo.
 
-### Estado: DESENHO (leva 1, 03/12/2026)
+### Estado: IMPLEMENTADO atrás de flag (leva 2, 03/12/2026)
 
-Leva 1 concluída sem implementação: `R6d_desenho.md` cobre (a)–(j) e o
-diagnóstico do equilíbrio (Parte B). Nenhuma flag, campo, save ou status novo;
-`rework.underemployment` ainda **não está no JSON** (default compilado false na
-leva 2). Achados principais: (i) D4 é majoritariamente **estado + publicação** —
-a cascata já aceita a vaga abaixo e o salário já é o da vaga ocupada; (ii) D4
-**não reduz o ILO** (subempregado é `employed`; a fórmula ILO só olha
-`unemployed`), e a prioridade de promoção pode até subir o ILO em ~1 p.p. em
-USA/SGP; (iii) o equilíbrio de 365 d (inf. 90,01%, ILO 5,46%) é saturação da
-medição e falta de demanda formal financiada — a demanda de serviço implicava
-~0,80 M vagas nos EUA e ~41,6 mil em SGP (formais existentes: 0,84 M/44,9 mil)
-contra 56,2 M/2,84 M necessárias para 87% de emprego formal (inf. 13%). O
-equilíbrio é critério do **flip**, não desta leva. Decisões D-R6d-1..10 no
-documento; recomendação: implementar D4 primeiro
-(barato, aditivo, sem dependência de calibração) e tratar o equilíbrio (fase b,
-D1/ICP, `jobs_per_unit` datado) antes do flip.
+Leva 2 implementada com `rework.underemployment` **default false** e **sem
+flip**. `R6d_desenho.md` §8 registra o contrato executado e as medições. O que
+entrou: matriz 3×3 por cidade (origem → slot) como único estado; reserva da vaga
+do próprio nível antes do `employment::step` (o resíduo vai ao matching) e
+deslocamento medido pelo mesmo passo com a vaga cheia; pausa do `h(d)` do R6c
+enquanto subempregado (separação entra em 0–3); `compute_strata_market` com a
+média paga por nível quando ON, preservando o total; status por origem/slot,
+taxa no emprego, `share_LF`, perda de renda e resíduos; save aditivo (matriz +
+`last_day`, load antigo semeia vazio); invariante de pessoas (NaN/negativo/
+matriz acima do emprego/identidade fora da tolerância reverte o tick).
+
+**Provas (03/12/2026, worktree `G:/projetos/opengs-wt-r6`).** OFF 10 d
+`trajectory_sha256=d5365133…` (byte-igual ao pin). RT OFF 31 = 30+1
+`save=21574544…`/`status=634fabfe…` (pins do R6c). RT ON b+c+d 31 = 30+1
+`save=47b2a45c…`/`status=fc63c757…` (0 diffs; save 48,97 MB). ON b+c+d 90 d
+`5b2c258d…`: drift +0,002908, max diário 0,004671, comida v2 26/179, 0
+falências, 0 violações. Subemprego global no d90: **4,032% do emprego** /
+**2,218% da força** (22,31 M pessoas). Por nação (taxa no emprego / share da
+força): USA 1,617%/0,931%, CHN 2,496%/1,414%, NGA 2,920%/1,332%, SGP
+1,940%/1,020%, BRA 11,130%/6,372%. O ILO **não cai**: global 19,032% vs b+c
+19,031% (Δ +0,0016 p.p.); por nação Δ ≤ 0,02 p.p. (SGP −0,020, CHN +0,004, NGA
+−0,002, BRA +0,001, USA −0,0001). Deslocamento medido em 90 d: **21,55
+contratações**; reservado acumulado 291,4 M e promovido 229,4 mil — a reserva é
+quase inerte porque a vaga do nível já está ocupada pelos incumbentes. Resíduos
+de identidade ~1e-10. `sim_unit_tests` **341/341 casos, 13.559 asserts**.
+
+**365 d b+c+d desanexado:** `trajectory_sha256=bdcdd746…`, drift +0,002277,
+max diário 0,005463, comida v2 55/179, 15 falências, 0 violações, 888 s. ILO
+global **5,46105%** vs b+c 5,46153%; informalidade **90,0155%** vs 90,0141%; UR
+**55,7206%** vs 55,7193%; subemprego global **4,934% do emprego** / **2,242%
+da força** (22,82 M). Deslocamento acumulado 13.700 contratações (reservado
+2,006 B, promovido 659,4 mil). **O flip continua bloqueado**: D4 é métrica de
+status/renda, não alavanca de ILO; o equilíbrio (Parte B, demanda formal
+financiada) é o critério. Nada foi calibrado nesta leva.
 
 ## Ordem e gates
 
