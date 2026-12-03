@@ -101,6 +101,13 @@ const BANK_SEED_PATH := "res://data/definitions/economy/bank_seed.json"
 
 const GATE := 0.975
 const WINDOW := 30
+# R6a Leva 3 — banda re-derivada do portão de comida. O limiar físico é o
+# mesmo (0,975 = no máximo 2,5% da necessidade mensal não atendida); a janela
+# começa no dia 2 porque o dia 1 não tem compra de mercado em nenhum run (14
+# nações fecham o dia 1 em razão 0; no 10 d isso vale 10% da média). A banda
+# antiga (dias 1..N) fica em `--food-gate=legacy` para comparabilidade.
+# Diagnóstico completo: G:/opengs_tmp/r6/r6a_gate_diag.md.
+const GATE_V2_MIN_DAY := 2
 # E2/E3/E5 (D-117) — diagnóstico fino: a lista de edifícios é fotografada a
 # cada N dias e sempre no dia em que o contador de falências muda, para nomear
 # a firma que fechou (o núcleo apaga o edifício no tick, então só um retrato
@@ -288,6 +295,10 @@ var _prices_arb_sell_set := false
 # rework.json (default FALSE). Só laboratório: o flip do jogo é o R6c.
 var _basket_split_on := false
 var _basket_split_set := false
+# R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
+# OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
+# `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
+var _food_gate_mode := "v2"
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -563,6 +574,8 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
 		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
 		_basket_split_set = true
+	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
+		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -742,6 +755,8 @@ func _init() -> void:
 		elif arg.begins_with("--basket-split="):
 			_basket_split_on = arg.split("=", true, 1)[1] != "0"
 			_basket_split_set = true
+		elif arg.begins_with("--food-gate="):
+			_food_gate_mode = arg.split("=", true, 1)[1].to_lower()
 		elif arg.begins_with("--basket-split"):
 			_basket_split_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
@@ -860,6 +875,12 @@ func _init() -> void:
 					_goods_diag_ids.append(good_id)
 	if _control_path.is_empty() and OS.get_environment("OGS_C1_CONTROL") != "":
 		_control_path = OS.get_environment("OGS_C1_CONTROL")
+	# R6a Leva 3: só `legacy` desvia do default; qualquer outro valor é `v2`.
+	if _food_gate_mode != "legacy":
+		if _food_gate_mode != "v2":
+			push_warning("[c1] --food-gate=%s desconhecido; usando v2"
+				% _food_gate_mode)
+		_food_gate_mode = "v2"
 	# R5b (N10): `maslow` exige `cohorts`; o braço A/B liga os dois juntos e,
 	# quando as curvas não vieram na linha de comando, usa as DECLARADAS.
 	if _people_maslow_on:
@@ -3768,7 +3789,7 @@ func _print_oil_report(report: Dictionary) -> void:
 		float(usa.get("mine_capacity", 0.0))])
 
 
-func _food_gate(history: Array) -> Dictionary:
+func _food_gate(history: Array, gate_value: float = GATE) -> Dictionary:
 	var tags: Dictionary = {}
 	for day_ratio in history:
 		for tag in (day_ratio as Dictionary):
@@ -3793,10 +3814,11 @@ func _food_gate(history: Array) -> Dictionary:
 				+ float(values[middle]["food_avg30"])) / 2.0
 	var below: Array = []
 	for row: Dictionary in values:
-		if float(row["food_avg30"]) < GATE:
+		if float(row["food_avg30"]) < gate_value:
 			below.append(String(row["nation"]))
 	return {
 		"nations": values.size(),
+		"gate": gate_value,
 		"median": median,
 		"mean": mean_acc / float(maxi(1, values.size())),
 		"below_gate": below.size(),
@@ -4192,6 +4214,9 @@ func _run() -> void:
 		var status_d0: Dictionary = sim.get_status()
 		_banks_timeline.append(_banks_snapshot(sim, 0, status_d0))
 	var history: Array = []
+	# R6a Leva 3: janela da banda nova (dias 2..N). Independente de `--r3-diag`
+	# e pequena (≤30 entradas); `history` continua sendo a janela histórica.
+	var gate_history: Array = []
 	# R3.0/R3a (diagnóstico): série diária completa do portão de comida.
 	var food_history: Array = []
 	var violation_count := 0
@@ -4282,6 +4307,10 @@ func _run() -> void:
 		history.append(ratio)
 		if history.size() > WINDOW:
 			history.pop_front()
+		if day_now >= GATE_V2_MIN_DAY:
+			gate_history.append(ratio.duplicate())
+			if gate_history.size() > WINDOW:
+				gate_history.pop_front()
 		# Série diária completa (o `history` acima é a janela de 30 d do
 		# portão); usada só pela sonda `--r3-diag`.
 		if _r3_diag:
@@ -4430,7 +4459,9 @@ func _run() -> void:
 				int(r5_close.get("pool_snapshots", 0)),
 				float(r5_close.get("unemployment_rate", 0.0)),
 				float(r5_close.get("life_expectancy", 0.0))])
-	var food := _food_gate(history)
+	var food_legacy := _food_gate(history, GATE)
+	var food_v2 := _food_gate(gate_history, GATE)
+	var food: Dictionary = food_v2 if _food_gate_mode == "v2" else food_legacy
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
 	# E2/E3/E5 (D-117) — diagnóstico fino do portão e da escala econômica.
@@ -4465,7 +4496,11 @@ func _run() -> void:
 			status_final.get("bank_money_delta_total", 0.0)),
 		"drift": (money_end - money_start) / money_start if money_start > 0.0 else 0.0,
 		"max_daily_drift": max_drift,
-		"food_gate": food,
+		# R6a Leva 3: as duas bandas lado a lado. `food_gate` é a banda velha
+		# (dias 1..N), preservada para comparabilidade; `food_gate_v2` é a banda
+		# nova (dias 2..N). A manchete (`portão=`/`food_chain`) segue o modo.
+		"food_gate": food_legacy,
+		"food_gate_v2": food_v2,
 		"balance": balance,
 		"trajectory_sha256": trajectory,
 		"trajectory_fields": TrajectoryDigest.FIELDS,
@@ -4589,6 +4624,15 @@ func _run() -> void:
 		+ "portão=%d/%d mediana=%.4f trajectory=%s"
 		% [int(food["below_gate"]), int(food["nations"]),
 			float(food["median"]), String(out["trajectory_sha256"]).substr(0, 8)])
+	var gate_window_label := "dias 2..N" if _food_gate_mode == "v2" \
+		else "dias 1..N (legado)"
+	print("[c1] gate R6a: modo=%s limiar=%.3f janela=%s | v2 abaixo=%d/%d "
+		% [_food_gate_mode, float(food_v2.get("gate", GATE)),
+			gate_window_label, int(food_v2["below_gate"]),
+			int(food_v2["nations"])]
+		+ "mediana=%.4f | legado abaixo=%d/%d mediana=%.4f"
+		% [float(food_v2["median"]), int(food_legacy["below_gate"]),
+			int(food_legacy["nations"]), float(food_legacy["median"])])
 	print("[c1] D-117: extras vs controle=%d %s | falências por entidade=%d"
 		% [gate_extras.size(), str(gate_extras), bankruptcies_detail.size()])
 	if not bankruptcies_detail.is_empty():
@@ -5551,7 +5595,11 @@ func _control_below() -> Array:
 	var data: Variant = _load(_control_path)
 	if typeof(data) != TYPE_DICTIONARY:
 		return []
-	var gate: Variant = (data as Dictionary).get("food_gate", {})
+	var gate: Variant = (data as Dictionary).get(
+		"food_gate_v2" if _food_gate_mode == "v2" else "food_gate", {})
+	if typeof(gate) != TYPE_DICTIONARY and _food_gate_mode == "v2":
+		# Controle antigo (sem a banda v2): compara com a banda legada dele.
+		gate = (data as Dictionary).get("food_gate", {})
 	if typeof(gate) != TYPE_DICTIONARY:
 		return []
 	var below: Variant = (gate as Dictionary).get("below", [])
