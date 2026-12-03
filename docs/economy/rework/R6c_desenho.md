@@ -501,3 +501,204 @@ copiado para o script. 109 cidades-alvo; sem override de A/B além de
    tick e tamanho na leva 2 (o R5g já roda ~680 s/365 d).
 7. **Determinismo.** Ordem fixa; nenhuma iteração sobre `Dictionary`/`HashMap`;
    nenhuma EMA nova sem hash.
+
+## 6. Implementação (leva 2, 03/12/2026)
+
+Estado: **implementada atrás de flag, NÃO flipada**. `rework.informality_endogenous`
+é `false` no JSON e no default compilado; o flip segue proibido até R6d
+(D-R6c-8/D-R6c-9). O harness liga só por `--informality-endogenous=1` /
+`OGS_C1_INFORMALITY_ENDOGENOUS`; `--informality-curve=slow|fast` troca a curva
+declarada apenas para medir sensibilidade — nenhum valor foi calibrado contra o
+ILO.
+
+### 6.1 Contrato e arquivos
+
+- `data/definitions/economy/rework.json`: `"informality_endogenous": false` +
+  nota de escopo; `informality_hazard_delay/slope/max` e
+  `informality_ramp_months` são configuração declarada (não vão ao save).
+- `edge/definitions_loader.cpp`: lê a flag e a curva e publica em
+  `get_rework_params`.
+- Núcleo: `informality_endogenous.h` (funções puras), `informality.cpp`
+  (semeadura, rampa, curva, formalização e sync), `labor.cpp` (sync depois do
+  dia de trabalho), `strata.cpp` (passo mensal e fator de renda),
+  `sim_types.h`/`world_state.h`/`sim_constants.h`, `edge/status_city.cpp` e
+  `edge/status_nation.cpp` (status só ON), `save/pop.cpp`/`save_state.cpp`
+  (bloco aditivo).
+- Teste: `tests/test_informality_endogenous.cpp` (10 casos) + `CMakeLists.txt`.
+- Harness: `tools/c1_world_ai_365.gd`,
+  `tools/economy_save_load_roundtrip_test.gd`, `tools/rework_defaults_test.gd`.
+- Commits da leva: `388434c6` (núcleo), `80158907` (testes + CMake) e
+  `1a82b804` (harness).
+
+### 6.2 Decisões aplicadas
+
+D-R6c-1: rampa de 12 meses do estoque inicial + curva `h(d)` para o fluxo novo.
+D-R6c-2: curva central `d0 = 3`, `slope = 0,04/mês`, `hmax = 0,40` (declarada,
+com variantes só de medição). D-R6c-3: `kInformalWagePenalty = 0,75` mantido
+(renormalização da folha, dinheiro conservado). D-R6c-4: funding existente
+(renormalização + D1 do serviço informal). D-R6c-5: ILO mantido em
+`u × (1 − inf) / L`, com estoque explícito publicado para auditoria. D-R6c-6:
+`kFormalizationDemand = 0,10` no driver da formalização + pêndulo. D-R6c-7:
+estoque + 4 faixas por estrato no save; `informal_share` derivado no load.
+
+Ordem do mês: rampa → curva (converte e envelhece as faixas) → formalização;
+o sync diário reconcilia contratações/separações depois do `labor_day`. A ordem
+é fixa (estrato → faixa), sem iteração sobre hash.
+
+### 6.3 Fix do sinal de demanda (round-trip bit-exato)
+
+O termo de demanda formal (`V_posted/V*`) lê **apenas o estado salvo** — a EMA
+da demanda e o caixa/salários do fechamento anterior —, nunca o estado ainda em
+construção no mesmo dia; no load, `informal_share` e as leituras por estrato são
+**derivadas** do estoque. Antes do fix o RT ON b+c 31 d divergia; depois:
+
+| prova 31 = 30+1 | save | status |
+| --- | --- | --- |
+| ON b+c (pessoas ON + `--services-demand=1` + `--informality-endogenous=1`) | `4bba272130b97c319ded2bcecf0f2bd0a359e0c86e0a8504275a911ee9991068` | `5d3b0257ca5e7a3e8791540384d07d98ef5bf6816130c55f67f7d15604383e53` |
+| OFF (pessoas OFF) | `215745443c4f9d14974748b391cd1a9d4606b3742157c093169d337fe6cfa911` | `634fabfe418517661d38530e8177a4f8e03d4660d21600110d686dedfb375d8c` |
+
+Os dois braços fecham `load diff: nenhum` e direto × split com 0 diffs; o save
+OFF é byte-igual aos pins do R5g/R6a. O bloco aditivo grava `version=1`,
+`enabled`, `informal_stock[5]`, `duration_bins[5][4]`, `ramp_months_left`,
+`last_month`, `converted_month`, `formalized_month` e `unemployed_prev` (este
+último só para o RT não depender da data do save); cidade com bloco nunca é
+re-semeada.
+
+### 6.4 Caracterização 10/90 (sem calibrar)
+
+Mesmo pipeline do `c1_world_ai_365.gd`; OFF = R6b ON, c OFF; ON = b+c. Banda de
+comida v2 (dias 2..N), ILO global ponderado por população (convenção do
+`r5_diag.close`).
+
+| métrica | OFF 10 d | ON b+c 10 d | OFF 90 d | ON b+c 90 d (central) |
+| --- | ---: | ---: | ---: | ---: |
+| portão de comida v2 | 0/179 | **0/179** | 25/179 | **26/179** |
+| média do portão | 0,999958 | 0,999958 | 0,948466 | 0,948434 |
+| mediana | 1,0000 | 1,0000 | 1,0000 | 1,0000 |
+| falências | 0 | 0 | 0 | 0 |
+| drift | −0,003502 | −0,003506 | +0,003122 | +0,003036 |
+| drift máx. diário | 0,004206 | 0,004206 | 0,004675 | 0,004753 |
+| violações | 0 | 0 | 0 | 0 |
+| `trajectory_sha256` | `d5365133…` | `46da2c34…` | `1ee8a66c…` | `6d31213d…` |
+| ILO global | 18,09% | 19,56% | 21,80% | **19,03%** |
+| desemprego (UR) | 39,89% | 43,23% | 46,32% | **46,32%** |
+| informalidade global d1→dN | 52,41→52,25% | 52,43→52,96% | 52,41→51,23% | 52,43→**57,56%** |
+
+ILO por grupo de renda no 90 d (ponderado por população):
+
+| grupo | OFF 90 d | central | lenta | rápida |
+| --- | ---: | ---: | ---: | ---: |
+| HIC | 37,16% | **29,31%** | 29,51% | 28,62% |
+| UMC | 27,60% | **23,02%** | 23,22% | 22,29% |
+| LMC | 14,28% | 13,99% | 14,17% | 13,30% |
+| LIC | 13,29% | 13,01% | 13,17% | 12,42% |
+| INX | 26,96% | 22,46% | 22,82% | 21,34% |
+| **global** | **21,80%** | **19,03%** | **19,22%** | **18,34%** |
+
+Leitura: o R6c **melhora HIC/UMC** (−7,85/−4,58 p.p. contra o OFF) e deixa
+LMC/LIC praticamente planos (−0,29/−0,28 p.p.); o global cai 2,77 p.p. em 90 d.
+O 10 d ainda está no transiente da semeadura/rampa (UR ON 43,23% contra 39,89%
+do OFF) e não deve ser lido como gate; nada foi calibrado. Comida, falências e
+drift ficam dentro do baseline (26 vs 25 nações no portão v2; 0 falências;
+drift +0,003036 contra +0,003122).
+
+### 6.5 Medido vs projeção central (90 d, 5 nações)
+
+Projeção do desenho = cenário "rampa" (m3 = 90 d) de `r6c_proj.json`; medido =
+fim do run c1 de 90 d. Valores em %; Δ = medido − projeção central.
+
+| nação | OFF 90 d | proj. central | **medido central** | Δ | proj. lenta | medido lenta | proj. rápida | medido rápida |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| USA | 37,14% | 29,00% | **29,23%** | +0,23 | 29,00% | 29,40% | 28,92% | 28,61% |
+| CHN | 28,72% | 23,47% | **23,66%** | +0,19 | 23,47% | 23,87% | 23,39% | 22,93% |
+| NGA | 11,44% | 12,26% | **11,96%** | −0,30 | 12,26% | 12,07% | 12,18% | 11,44% |
+| SGP | 41,54% | 31,64% | **32,61%** | +0,97 | 31,64% | 32,86% | 31,58% | 31,71% |
+| BRA | 27,68% | 22,17% | **23,03%** | +0,86 | 22,17% | 23,23% | 22,10% | 22,30% |
+
+A projeção central reproduz o medido dentro de ~1 p.p. (erro absoluto médio
+0,51 p.p.); a diferença maior é SGP/BRA. O 90 d é dominado pela rampa de 12
+meses, não pela curva — como o desenho já previa.
+
+### 6.6 Sensibilidade 90 d (só reportar)
+
+| curva | ILO global | USA | CHN | NGA | SGP | BRA | inf. global d90 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| central | 19,03% | 29,23% | 23,66% | 11,96% | 32,61% | 23,03% | 57,56% |
+| lenta (d0=6, 0,03, 0,30) | 19,22% | 29,40% | 23,87% | 12,07% | 32,86% | 23,23% | 57,15% |
+| rápida (d0=0, 0,06, 0,50) | 18,34% | 28,61% | 22,93% | 11,44% | 31,71% | 22,30% | 59,10% |
+
+A lenta quase não muda o 90 d (+0,19 p.p. no global): `d0 = 6` meses está fora
+da janela de 90 d e a rampa domina. A rápida baixa o global em 0,69 p.p.
+(0,5–0,9 p.p. por nação) — mais do que a projeção analítica previa (0,08 p.p.),
+o que é consistente com o fluxo novo do motor incluir separações além dos
+2%/mês do legado usados na projeção (hipótese declarada, não medida isolada). Ainda assim, **o 90 d não fecha sozinho** (D-R6c-8 mantida): o
+ganho real é de HIC/UMC e o NGA não melhora. Nenhuma curva foi escolhida ou
+calibrada nesta leva; a central segue como default declarado.
+
+### 6.7 Estoque, faixas e dupla leitura (d1→d91, central)
+
+Probe de leitura (pipeline do c1 + fichas pesadas das 5 nações; artefato
+`G:/opengs_tmp/r6/r6c_probe91.json`). `inf R5d` = `stock/desemprego`
+(`informality_rate`); `força` = `stock/força` (leitura B7). Estoque em milhões
+de pessoas; faixas em milhares.
+
+| nação | inf R5d d1 | inf R5d d91 | força d1 | força d91 | estoque d91 | 0–3 | 3–6 | 6–12 | 12+ | rampa | conv./mês | form./mês |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| USA | 13,00% | 31,09% | 5,05% | 13,19% | 8,52 M | 444 | 782 | 741 | 239 | 9 | 1.961 | 152 |
+| CHN | 35,00% | 45,44% | 14,04% | 19,71% | 34,83 M | 1.114 | 2.386 | 2.243 | 851 | 9 | 4.274 | 531 |
+| NGA | 80,58% | 78,05% | 41,36% | 42,49% | 8,50 M | 191 | 247 | 232 | 36 | 9 | 205 | 76 |
+| SGP | 13,00% | 31,23% | 5,69% | 14,82% | 0,48 M | 6 | 56 | 40 | 25 | 9 | 114 | 9 |
+| BRA | 36,50% | 46,26% | 14,19% | 19,79% | 8,09 M | 289 | 573 | 540 | 191 | 9 | 949 | 116 |
+
+O dia 1 é exatamente a semente do R5g (`stock = inf0 × U`, faixas vazias,
+rampa 12); no dia 91 as faixas 6–12 e 12+ já têm gente (o fluxo envelheceu), a
+rampa está em 9 meses e `converted_month` inclui a aposentadoria da rampa. As
+duas leituras são declaradas e separadas: R5d (fração do desemprego) e B7
+(fração da força). `truly_unemployed` = `u − stock` inclui o fluxo em trânsito
+(`flow_unemployed`) e a rampa (`ramp_unemployed`); nenhuma pessoa é criada ou
+apagada.
+
+### 6.8 365 d ON b+c (desanexado)
+
+Run disparado sob o lock após a suíte, gravando
+`G:/opengs_tmp/r6/r6c_on365.json` e `.../r6c_on365.log`. **Não aguardado nesta
+leva** (regra do orquestrador); o resultado é a pendência declarada abaixo. O
+único dado de 365 d já medido é o do desenho (projeção analítica central: USA
+10,72%, CHN 11,56%, NGA 14,81%, SGP 9,96%, BRA 11,44%), que não substitui o run.
+
+### 6.9 Suíte e desempenho
+
+- `sim_unit_tests` no HEAD commitado: **333/333 casos, 13.474 asserções, exit 0**
+  (`G:/opengs_tmp/r6/r6c_head_unit_tests.log`), incluindo os 10 casos do R6c.
+- Wall do harness ON 90 d 211,1 s contra 175,5 s do OFF (+20%; não é medida
+  isolada de tick). Save ON b+c 48,85 MB contra 40,81 MB do OFF no RT de 31 d —
+  delta conjunto de `services_demand` + `informality_endogenous`, não atribuível
+  só ao R6c (o bloco cru é 5 × 5 doubles por cidade).
+
+### 6.10 Reprodução
+
+Artefatos em `G:/opengs_tmp/r6/` (`r6c_on10.json`, `r6c_on90.json`,
+`r6c_on90_slow.json`, `r6c_on90_fast.json`, `r6c_probe91.json`,
+`r6c_extract.json`, `r6c_head_unit_tests.log`), sempre sob
+`G:/opengs_tmp/opengs_godot_test.lock` via `run_locked.ps1`:
+
+```powershell
+powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
+  "--headless --path G:/projetos/opengs-wt-r6 --script res://tools/c1_world_ai_365.gd -- --days=90 --r5-diag --r3-diag --services-demand=1 --informality-endogenous=1 --out=G:\opengs_tmp\r6\r6c_on90.json"
+# idem com --informality-curve=slow|fast para a sensibilidade.
+# estoque/faixas: G:/opengs_tmp/r6/r6c_probe.gd --days=91 --curve=central
+node G:\opengs_tmp\r6\extract_r6c.js
+```
+
+### 6.11 Pendências
+
+- **365 d ON b+c:** rodando desanexado; artefato `r6c_on365.json`. Sem
+  calibrar. Atualizar esta seção quando fechar.
+- **Flip:** proibido até R6d; o 90 d não fecha sozinho e o LIC não é o alvo do
+  R6c (o ganho vem de HIC/UMC).
+- **Semente da duração:** continua sendo decisão declarada (D-R6c-1), não dado;
+  a rampa de 12 meses foi a escolha implementada.
+- **Comida:** 26/179 no ON 90 d contra 25/179 no OFF; o R6c não é canal de
+  comida — medir e declarar, não calibrar.
+- **Custo:** wall do harness +20% e save +19,7% no par b+c; falta medir o tick
+  isolado e o bloco R6c sozinho no save.

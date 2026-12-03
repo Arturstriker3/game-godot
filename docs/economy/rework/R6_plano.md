@@ -213,6 +213,26 @@ grupo do R5g como dia 0.
 - Estado novo por quintil (alvo/velocidade/última atualização) em bloco
   aditivo do save; OFF mantém `formalize_informality` exatamente como hoje.
 
+### Status da leva 2 (03/12/2026)
+
+- Implementada atrás de `rework.informality_endogenous` (default `false`; flip
+  proibido até R6d): rampa de 12 meses, curva central `d0=3`/`0,04`/`0,40`,
+  `kFormalizationDemand=0,10`, estoque por estrato + 4 faixas, dupla leitura
+  (R5d e B7), save aditivo. Commits `388434c6` (núcleo), `80158907`
+  (testes+CMake), `1a82b804` (harness); detalhe em `R6c_desenho.md` §6.
+- Fix do sinal de demanda: o driver de formalização lê só o estado salvo e o
+  load deriva os shares; RT ON b+c 31 d bit-exato (save `4bba2721…`), OFF nos
+  pins `21574544…`/`634fabfe…`, `load diff: nenhum`.
+- ON b+c 90 d (sem calibrar): ILO global 21,80% → **19,03%**; USA 37,14% →
+  **29,23%** (projeção central 29,00%), CHN 28,72→23,66, NGA 11,44→11,96, SGP
+  41,54→32,61, BRA 27,68→23,03; comida 26/179 (OFF 25), 0 falências, drift
+  +0,003036, 0 violações. Sensibilidade 90 d: lenta 19,22% (global), rápida
+  18,34%.
+- `sim_unit_tests` no HEAD: **333/333 casos, 13.474 asserções**, exit 0.
+- 365 d ON b+c desanexado (`G:/opengs_tmp/r6/r6c_on365.json`): **pendente**.
+- O 90 d não fecha sozinho e o LIC não é o alvo; o ganho vem de HIC/UMC. Flip
+  segue bloqueado até R6d.
+
 ## R6d — subemprego D4 (flag rework.underemployment)
 
 Trabalhador aceita vaga abaixo da qualificação; excedente vira subemprego
