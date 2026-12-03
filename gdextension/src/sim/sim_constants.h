@@ -283,7 +283,7 @@ constexpr double kRegionSavingsPerCapita = 0.50;
 // Taxa MÁXIMA mensal de migração (fração da população de origem por mês). Teto
 // do fluxo; ordem de grandeza de urbanização rápida (~6%/ano se sempre no teto,
 // o triplo da média mundial real — é o limite, não o valor típico).
-constexpr double kMigrationMonthlyMax = 0.005;
+constexpr double kMigrationMonthlyMax = 0.0075;
 // Gap mínimo (relativo) para disparar o êxodo: a renda urbana esperada
 // (salário × chance de emprego − moradia) precisa superar a renda rural por
 // pessoa nesta margem. Evita churn por diferença de 1 ulp e migração quando o
