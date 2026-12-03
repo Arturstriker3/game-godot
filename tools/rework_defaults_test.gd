@@ -115,6 +115,10 @@ func _run() -> void:
 	# R6a: o flip do default liga a reparticao corrigida no JSON do jogo.
 	if not bool((parsed as Dictionary).get("basket_split", false)):
 		failures.append("rework.json: basket_split deveria ser true (flip R6a)")
+	# R6c: a flag da informalidade endogena e' default FALSE e nao foi virada.
+	if bool((parsed as Dictionary).get("informality_endogenous", true)):
+		failures.append("rework.json: informality_endogenous deveria ser false "
+				+ "(sem flip ate R6d)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -136,6 +140,10 @@ func _run() -> void:
 	if bool(params.get("basket_split", true)):
 		failures.append("loader sem json: basket_split deveria ser false "
 				+ "(fallback compilado)")
+	# R6c: fallback compilado da informalidade endogena tambem e' false.
+	if bool(params.get("informality_endogenous", true)):
+		failures.append("loader sem json: informality_endogenous deveria ser "
+				+ "false (fallback compilado)")
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
 	# o contrato do plano §4.1 exige.

@@ -83,6 +83,10 @@ var _basket_split_set := false
 # vale o rework.json (default FALSE — flip proibido nesta leva).
 var _services_demand_on := false
 var _services_demand_set := false
+# R6c (rework.informality_endogenous): A/B da informalidade endogena. Sem
+# override vale o rework.json (default FALSE — flip proibido ate R6d).
+var _informality_endogenous_on := false
+var _informality_endogenous_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -153,6 +157,13 @@ func _init() -> void:
 			_services_demand_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_services_demand_set = true
+		elif arg.begins_with("--informality-endogenous="):
+			_informality_endogenous_on = arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--informality-endogenous"):
+			_informality_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -353,6 +364,11 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("services_demand", false))
 		if _services_demand_set:
 			params["services_demand"] = _services_demand_on
+		# R6c (rework.informality_endogenous): default do JSON (false).
+		params["informality_endogenous"] = bool(
+			_load_dict(REWORK_PATH).get("informality_endogenous", false))
+		if _informality_endogenous_set:
+			params["informality_endogenous"] = _informality_endogenous_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -371,8 +387,15 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("services_demand", false))
 		if _services_demand_set:
 			services_on = _services_demand_on
-		if services_on:
-			sim.set_rework_params({"services_demand": services_on})
+		var informality_on := bool(
+			_load_dict(REWORK_PATH).get("informality_endogenous", false))
+		if _informality_endogenous_set:
+			informality_on = _informality_endogenous_on
+		if services_on or informality_on:
+			sim.set_rework_params({
+				"services_demand": services_on,
+				"informality_endogenous": informality_on,
+			})
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de

@@ -300,6 +300,14 @@ var _basket_split_set := false
 # rework.json (default FALSE — flip proibido nesta leva).
 var _services_demand_on := false
 var _services_demand_set := false
+# R6c (rework.informality_endogenous): braço A/B da informalidade endógena
+# (`--informality-endogenous=0/1` / OGS_C1_INFORMALITY_ENDOGENOUS). Sem
+# override vale o rework.json (default FALSE — flip proibido até R6d).
+# `--informality-curve=slow|fast` só troca a curva DECLARADA para medir
+# sensibilidade; não é calibração e não escolhe variante.
+var _informality_endogenous_on := false
+var _informality_endogenous_set := false
+var _informality_curve := "central"
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -583,6 +591,13 @@ func _init() -> void:
 		_services_demand_on = \
 			OS.get_environment("OGS_C1_SERVICES_DEMAND") != "0"
 		_services_demand_set = true
+	if OS.get_environment("OGS_C1_INFORMALITY_ENDOGENOUS") != "":
+		_informality_endogenous_on = \
+			OS.get_environment("OGS_C1_INFORMALITY_ENDOGENOUS") != "0"
+		_informality_endogenous_set = true
+	if OS.get_environment("OGS_C1_INFORMALITY_CURVE") != "":
+		_informality_curve = \
+			OS.get_environment("OGS_C1_INFORMALITY_CURVE").to_lower()
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -777,6 +792,15 @@ func _init() -> void:
 			_services_demand_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_services_demand_set = true
+		elif arg.begins_with("--informality-endogenous="):
+			_informality_endogenous_on = arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--informality-endogenous"):
+			_informality_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--informality-curve="):
+			_informality_curve = arg.split("=", true, 1)[1].to_lower()
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1420,6 +1444,19 @@ func _make_world() -> Object:
 			# override vale o rework.json (default OFF; flip proibido).
 			if _services_demand_set:
 				rework_params["services_demand"] = _services_demand_on
+			# R6c (rework.informality_endogenous): A/B do absorvedor informal.
+			# A curva só é sobrescrita quando pedida (sensibilidade declarada).
+			if _informality_endogenous_set:
+				rework_params["informality_endogenous"] = \
+					_informality_endogenous_on
+			if _informality_curve == "slow":
+				rework_params["informality_hazard_delay"] = 6.0
+				rework_params["informality_hazard_slope"] = 0.03
+				rework_params["informality_hazard_max"] = 0.30
+			elif _informality_curve == "fast":
+				rework_params["informality_hazard_delay"] = 0.0
+				rework_params["informality_hazard_slope"] = 0.06
+				rework_params["informality_hazard_max"] = 0.50
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
@@ -1477,6 +1514,13 @@ func _make_world() -> Object:
 				"1" if bool(rework_params.get("basket_split", false)) else "0"])
 			print("[c1] R6b servicos por demanda: services_demand=%s" % [
 				"1" if bool(rework_params.get("services_demand", false)) else "0"])
+			print("[c1] R6c informalidade endogena: informality_endogenous=%s curva=%s d0=%.2f slope=%.2f hmax=%.2f" % [
+				"1" if bool(rework_params.get(
+					"informality_endogenous", false)) else "0",
+				_informality_curve,
+				float(rework_params.get("informality_hazard_delay", 3.0)),
+				float(rework_params.get("informality_hazard_slope", 0.04)),
+				float(rework_params.get("informality_hazard_max", 0.40))])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
