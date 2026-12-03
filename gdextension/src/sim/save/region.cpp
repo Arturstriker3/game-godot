@@ -513,12 +513,16 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		// Reconciliia sem re-semear os quintis já carregados do save
 		// (seed_region resetaria a poupança/people lidas acima).
 		core.recompute_region_mix(city);
-		// R5a (v45→v46): o interior nasce das margens GRAVADAS (5 faixas ×
-		// quintis), com as razões do dado de 8 faixas. Precisa rodar com
-		// `demography_ready`/`strata_ready` já lidos e ANTES do
-		// `apply_region_demography` (que semeia do dado nacional se não houver
-		// células — aqui já há).
-		if (version < 46 && ws.people_rework.cohorts
+		// R5a (v45→v46) / R5g Leva 3: qualquer save SEM o marcador de
+		// escolaridade do interior (v45, ou v46+ escrito com as flags OFF)
+		// nasce das margens GRAVADAS (5 faixas × quintis), com as razões do
+		// dado de 8 faixas. Precisa rodar com `demography_ready`/`strata_ready`
+		// já lidos e ANTES do `apply_region_demography`. Semear pelo DADO aqui
+		// (v46 sem bloco) deixava as células incoerentes com as faixas
+		// gravadas e o próximo load rejeitava o bloco — mesma regra da cidade
+		// (`sim/save/pop.cpp`). Marcador presente manda: o load não cria
+		// estado que a memória não tinha.
+		if (!region_education_marker && ws.people_rework.cohorts
 				&& !city.region.cohorts_ready
 				&& city.region.demography_ready && city.region.strata_ready) {
 			core.seed_region_cohorts_from_legacy(city);
