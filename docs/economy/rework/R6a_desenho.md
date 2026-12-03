@@ -340,3 +340,150 @@ parede 743 s. Série diária: média 0,92248 e mediana 1,0000; excluindo o dia 1
 **Nada foi calibrado:** comida e falências ficam para a Leva 3 com este baseline
 medido.
 
+## 8. Calibração e gate re-derivado (Leva 3, 03/12/2026)
+
+Baseline: ON com `rework.basket_split=1`, worktree `G:/projetos/opengs-wt-r6`
+(HEAD da Leva 2 `e8fd332f`). Diagnóstico completo e a banda proposta **antes**
+de aplicar: `G:/opengs_tmp/r6/r6a_gate_diag.md`. Nenhuma constante de mundo,
+preço, custo ou produção foi alterada nesta leva.
+
+### 8.1 Primeiro: o número do portão é contagem de FALHAS
+
+O harness imprime `portão=N/179` a partir de `food_gate.below_gate`
+(`tools/c1_world_ai_365.gd`, `_food_gate`): são as nações com
+`food_avg30 < 0,975`, ou seja, **falhas**. A taxa de aprovação é `179-N`.
+Os números do baseline da Leva 2 (13/27/55) são falhas; a aprovação
+**subiu** contra o mundo com o defeito de repartição:
+
+| horizonte | falhas no mundo velho | falhas no mundo corrigido | aprovação velha → nova |
+| --- | --- | --- | --- |
+| 10 d | 130/179 | **13/179** | 49 → 166 |
+| 90 d | 110/179 | **27/179** | 69 → 152 |
+| 365 d | 118/179 | **55/179** | 61 → 124 |
+
+No mundo velho **40 das 54 nações HIC falhavam**; no corrigido, 9. As falhas
+do mundo novo se concentram em LIC/LMC (30 de 55 em 365 d) — o oposto da
+assinatura universal do defeito de repartição.
+
+### 8.2 Distribuição e separação dos casos
+
+`food_avg30` no 365 d é bimodal: **119 nações exatamente em 1,0** (comem a
+necessidade) e 60 com déficit. Histograma (faixas de 0,05):
+`0,05-0,10: 3; 0,10-0,15: 1; 0,15-0,20: 2; 0,20-0,25: 1; 0,25-0,30: 1;
+0,30-0,35: 2; 0,35-0,40: 2; 0,40-0,45: 1; 0,45-0,50: 5; 0,55-0,60: 4;
+0,60-0,65: 4; 0,65-0,70: 3; 0,70-0,75: 6; 0,75-0,80: 3; 0,80-0,85: 3;
+0,85-0,90: 4; 0,90-0,95: 5; 0,95-1,00: 10; 1,000: 119`.
+
+- **(a) Artefato de janela no dia 1 — 13 casos, só no 10 d.** O dia 1 não
+  tem compra de mercado em nenhum run (14 nações fecham o dia 1 em razão 0:
+  SOL, SGP, ISL, SAH, TWN, GNQ, NZL, XKX, KNA, BRB, BHR, DJI, ATG, LCA).
+  No 10 d um zero vale 10% da média: 12 nações fecham em 0,9000 (9 dias em
+  1,0) e ATG em 0,9533 (dia 1 em 0,533 + 9 dias em 1,0). Nos dias 2-10 a
+  série diária tem **0 nações abaixo de 0,975**. Elas comem 1,0; falhavam
+  pela inicialização, não por fome.
+- **(b) Déficit REAL — 27 no 90 d e 55 no 365 d.** São **retratos distintos**:
+  16 nações falham nos dois; 11 do 90 d recuperaram até o 365 d (ESP, GBR,
+  GNQ, GRD, KOR, LCA, MNG, NER, SDN, SSD, TCD) e 39 entram depois (deterioração
+  ao longo do ano, ex.: JPN, ARE, SAU, IDN, MYS, MEX, COL, ECU, NGA). O portão
+  mede a janela de 30 d no horizonte, não o acumulado do ano; por isso as duas
+  listas são diferentes. No fecho do 365 d, 44 das 55 fecham o dia com
+  satisfação <1,0 e 11 já recuperaram para 1,0 mas passaram fome dentro da
+  janela de 30 d.
+  Bloqueio dominante: **infra 25** (energia/racionamento ou cidades
+  isoladas), **renda 9** (PIB per capita <0,003), **preço 1** (JPN 1,12;
+  JOR 1,06 é renda), **importação/distribuição sem bloqueio único 20**
+  (ARE, SAU, IDN, MYS, MEX, COL, ECU, VEN, YEM, HND, CUB, PAN, ISR, RWA,
+  SYR, GHA, SUR, KNA, BHR, OMN). **Todas as 55 importam comida no fecho**
+  (soma dos 5 produtos alimentares); a falha não é ausência de comércio, é
+  energia, last-mile, renda ou preço. **Nada é calibrado agora**; a lista
+  fica declarada para o R6b (serviços/demanda).
+- **(c) Dia 1 no 365 d.** A janela é dos dias 336-365; o dia 1 não está
+  nela. Um zero no dia 1 não explica nenhuma das 55 falhas.
+
+### 8.3 Banda re-derivada (aplicada)
+
+**Definição:** passa quem tem média diária de satisfação alimentar
+(`consumed/need`) **≥ 0,975** sobre a janela, **começando no dia 2**
+(`GATE = 0,975`, `GATE_V2_MIN_DAY = 2`). Para N≥31 a janela de 30 d já não
+contém o dia 1; a mudança só age em horizontes <30 d.
+
+**Justificativa física**
+
+1. 0,975 = no máximo **2,5% da necessidade calórica mensal não atendida**
+   (~0,75 dia/mês). É piso de segurança alimentar, não teto; não foi tirado
+   do defeito e continua reprovando o mundo OFF quebrado (105/179 no 10 d).
+2. O dia 1 é inicialização (sem compra), não fome; incluí-lo media o motor,
+   não o mundo. É correção de medição, aplicada igualmente a 10/90/365.
+3. **Sem exceção por renda**: o critério mede calorias, não caixa; renda
+   entra no diagnóstico. Banda mais frouxa para LIC transformaria fome em
+   regra e não tem fonte física.
+4. **0,99/0,985 rejeitados**: em 365 d acrescentariam LCA (0,9765), ESP
+   (0,9799), GRD (0,9832) e BFA (0,9875), que fecham o dia em 1,0 e não têm
+   sinal de déficit crônico. Apertar sem causa seria número inventado.
+
+Implementação no harness: `--food-gate=v2|legacy` (default **v2**); a banda
+velha (dias 1..N) fica em `legacy` para comparabilidade. O JSON publica os
+dois blocos (`food_gate` legado e `food_gate_v2` novo) e o log imprime os
+dois lado a lado. A manchete `portão=`/`food_chain` segue o modo.
+
+| horizonte | banda velha (falhas) | banda nova (falhas) | aprovação nova |
+| --- | --- | --- | --- |
+| 10 d ON | 13 | **0** | 179/179 |
+| 90 d ON | 27 | **27** | 152/179 (84,9%) |
+| 365 d ON | 55 | **55** | 124/179 (69,3%) |
+
+Medido no 10 d (`r6a_on10_v2`): `portão=0/179`, mediana 1,0000,
+`trajectory=d5365133…` (idêntico ao ON 10 da Leva 2); o bloco legado no
+mesmo JSON dá 13/179. No OFF 10 (`r6a_off10_v2`), a banda nova dá
+105/179 (o legado 113/179): o mundo com o defeito continua reprovado, e o
+`trajectory=b2ffb101…` é o pin do R5g. No 90 d (`r6a_on90_v2`) a banda nova
+dá 27/179, igual ao legado, `trajectory=f6feb1ef…`. No 365 d
+(`r6a_on365_cal`) dá 55/179, igual ao legado, `trajectory=6b0c8db0…`,
+13 falências e drift +0,000383 — o mesmo mundo da Leva 2.
+
+A banda nova remove o artefato de 10 d e **mantém** as 55 falhas reais do
+ano; não foi calibrada para produzir aprovação.
+
+### 8.4 Constantes de simulação: nenhuma mudou
+
+Esta leva não alterou `data/definitions/economy/*`, o núcleo C++ nem o
+comportamento do mundo. A única mudança é a janela de medição do portão.
+O braço OFF continua byte-igual: `trajectory_sha256 = b2ffb101…` no 10 d
+(round-trip OFF com os hashes do pin R5g).
+
+### 8.5 Falências: 13 (alvo 9±2) — causa documentada, sem constante
+
+As 13 são **13 leilões sem comprador** (`crisis.auctions_unsold = 13`),
+todas minas: 7 de ferro, 4 de bauxita e 2 de cobre (AUS, GIN, BRA, COD). Em
+todas: `market_sold = 0`, `market_demand = 0`, `workers = 0`,
+`utilization = 0` e estoque na casa dos milhares de toneladas. O mecanismo
+é o já declarado D-083 (estágio de mina/labor): mina fora do piso de estágio
+conta como operante, mas sem trabalhador não produz nem vende; paga opex e
+energia, acumula prejuízo, hiberna aos 50 d e vai a leilão sem comprador aos
+~110 d. A classe é a mesma do mundo velho: 10 no ON antigo (`r5g_leva3`),
+14 no OFF antigo (`r5g_fixqa_off365`, pessoas OFF). O 13 está dentro da
+dispersão 10-14 da mesma classe; **nenhuma falência de comida, indústria ou
+serviço** aparece. Não há constante de custo/liquidez datada do mundo velho
+para recalibrar; mexer em `crisis.bankrupt_days`/`mothball_grace_days`
+atingiria OFF e todos os setores sem causa do `basket_split`. Fica
+**declarado para o R6b** (trabalho/demanda de mina); alvo 9±2 não fechado por
+2 unidades, com causa e classe documentadas.
+
+### 8.6 Provas da leva
+
+- Gates ON 10/90, 365 d desanexado e round-trips ON/OFF 31 sob o lock
+  `G:/opengs_tmp/opengs_godot_test.lock`; artefatos em
+  `G:/opengs_tmp/r6/r6a_*_v2.json`, `r6a_on365_cal.json` e logs
+  `r6a_*_v2.log`/`r6a_on365_cal.log`.
+- OFF 10: `trajectory_sha256 = b2ffb101…` (pin R5g), 0 diffs.
+- ON 10: `trajectory = d5365133…` (igual à Leva 2); ON 90:
+  `f6feb1ef…` (igual à Leva 2); ON 365: `6b0c8db0…` (igual à Leva 2),
+  55/179, 13 falências, drift +0,000383.
+- Round-trip ON 31 = 30+1: save `d7d78696…`, status `d1b23430…`, 0 diffs
+  (os mesmos da Leva 2). Round-trip OFF 31: save `21574544…`, status
+  `634fabfe…`, 0 diffs (os mesmos do pin R5g).
+- Suíte C++: 314/314 casos, 5903 asserções (`r6a_leva3_unit_tests.log`).
+  GDScript de economia: `economy_integration_test`, `economy_ai_test` e
+  `population_demo_test` com exit 0 e "OK" (`r6a_leva3_gd_tests.log`).
+
+
