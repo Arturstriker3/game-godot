@@ -498,6 +498,12 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_informality);
 	ClassDB::bind_method(D_METHOD("set_health_access", "data"),
 	                     &EconomySim::set_health_access);
+	// R5g: grupo de renda por nacao (default de informalidade quando nao ha
+	// dado ILOSTAT) e o diagnostico da carga.
+	ClassDB::bind_method(D_METHOD("set_income_groups", "data"),
+	                     &EconomySim::set_income_groups);
+	ClassDB::bind_method(D_METHOD("get_income_groups_info"),
+	                     &EconomySim::get_income_groups_info);
 	ClassDB::bind_method(D_METHOD("set_region_infra", "data"),
 	                     &EconomySim::set_region_infra);
 	ClassDB::bind_method(D_METHOD("set_region_property", "data"),
@@ -5665,6 +5671,89 @@ void EconomySim::set_health_access(const Variant& data) {
 	}
 	ws_.health_access = std::move(parsed);
 	++status_static_version_;
+}
+
+// ---------------------------------------------------------------------------
+// R5g - GRUPO DE RENDA POR NAÇÃO
+// (data/definitions/economy/labor_market_2026.json -> income_group_by_nation;
+// World Bank CLASS.xlsx, o mesmo mapa já usado pela calibração de desemprego).
+//
+// DEFINIÇÃO estática, não entra no save. O grupo só é consultado por
+// `nation_informal_base` quando a nação NÃO tem linha ILOSTAT em
+// informality.json; nação COM dado não muda. `INX` (não classificado) é
+// preservado para o fallback legado declarado (âncora de renda).
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_income_groups(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	Dictionary nations = root.get("income_group_by_nation", Dictionary());
+	if (nations.is_empty()) {
+		nations = root.get("nations", Dictionary());
+	}
+	if (nations.is_empty()) {
+		return;
+	}
+	const Array tags = nations.keys();
+	std::map<std::string, std::string> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		std::string group;
+		if (entry.get_type() == Variant::STRING) {
+			group = std::string(String(entry).utf8().get_data());
+		} else if (entry.get_type() == Variant::DICTIONARY) {
+			const Dictionary entry_dict = entry;
+			const Variant value = entry_dict.get("income_group",
+				entry_dict.get("group", Variant()));
+			if (value.get_type() == Variant::STRING) {
+				group = std::string(String(value).utf8().get_data());
+			}
+		}
+		if (group != "HIC" && group != "UMC" && group != "LMC"
+				&& group != "LIC" && group != "INX") {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = group;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.income_groups = std::move(parsed);
+	++status_static_version_;
+}
+
+Dictionary EconomySim::get_income_groups_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary groups;
+	groups["HIC"] = 0;
+	groups["UMC"] = 0;
+	groups["LMC"] = 0;
+	groups["LIC"] = 0;
+	groups["INX"] = 0;
+	for (const auto& entry : ws_.income_groups) {
+		const String key = String(entry.second.c_str());
+		if (groups.has(key)) {
+			groups[key] = int(groups[key]) + 1;
+		}
+	}
+	Dictionary defaults;
+	defaults["HIC"] = kInformalDefaultHic;
+	defaults["UMC"] = kInformalDefaultUmc;
+	defaults["LMC"] = kInformalDefaultLmc;
+	defaults["LIC"] = kInformalDefaultLic;
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.income_groups.size());
+	out["groups"] = groups;
+	out["defaults"] = defaults;
+	out["source"] = String("labor_market_2026.json:income_group_by_nation");
+	return out;
 }
 
 // ---------------------------------------------------------------------------

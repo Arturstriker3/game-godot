@@ -51,6 +51,11 @@ const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
 const HOUSING_PATH := "res://data/definitions/economy/housing.json"
 const MUNICIPAL_FINANCE_PATH := "res://data/definitions/economy/municipal_finance.json"
+## R5g: grupo de renda por nacao (D3). So' e' carregado quando o braco
+## `--r5g-income-groups=1` pede, para que o round-trip default continue com os
+## pins de antes da semente (a semantica de save/load nao muda; a semente muda
+## apenas o VALOR inicial de `informal_share` de um mundo novo).
+const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 
 var _days := 60
 var _save_at := 30
@@ -70,6 +75,9 @@ var _education_seed_set := false
 ## R5f: migracao por trajetoria (exige coortes). O D2 e' estatico e entra
 ## antes do load; o bloco aditivo `migration_trajectory` viaja no save.
 var _people_migration := false
+## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
+## false = pins de save/load inalterados; true = exercita o seed novo.
+var _informality_groups := false
 var _maslow_elasticity := PackedFloat64Array()
 var _maslow_income_exponent := PackedFloat64Array()
 # R5b: curvas PROVISÓRIAS DECLARADAS (mesmos números de sim_constants.h e de
@@ -119,6 +127,10 @@ func _init() -> void:
 			_people_migration = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-migration"):
 			_people_migration = true
+		elif arg.begins_with("--r5g-income-groups="):
+			_informality_groups = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--r5g-income-groups"):
+			_informality_groups = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -140,6 +152,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "":
 		_people_migration = \
 			OS.get_environment("OGS_C1_PEOPLE_MIGRATION") != "0"
+	if OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "":
+		_informality_groups = \
+			OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -344,6 +359,18 @@ func _make_world() -> Object:
 		return sim
 	# B3: região (estados inteiros) viaja no save pelo bloco `region`.
 	RegionDataScript.attach(cities)
+	# R5g: a semente por grupo de renda precisa entrar ANTES do mundo (a
+	# informalidade e' semeada em `initialize_world`). Sem a flag, os pins
+	# default de save/load continuam identicos.
+	if _informality_groups and sim.has_method("set_income_groups"):
+		sim.set_income_groups(_load_dict(LABOR_MARKET_PATH))
+		var group_info: Dictionary = {}
+		if sim.has_method("get_income_groups_info"):
+			var raw: Variant = sim.get_income_groups_info()
+			if raw is Dictionary:
+				group_info = raw
+		print("[rt] R5g grupos de renda: %d nacoes" \
+			% int(group_info.get("nations", 0)))
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
 	return sim

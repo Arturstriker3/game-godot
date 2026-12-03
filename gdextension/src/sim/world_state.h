@@ -1434,6 +1434,11 @@ struct WorldState {
 	// referência de saúde só é lida na semeadura/formalização.
 	std::map<std::string, double> informal_rates;
 	std::map<std::string, double> health_access;
+	// R5g: grupo de renda por tag de nação (HIC/UMC/LMC/LIC/INX) carregado de
+	// labor_market_2026.json (`income_group_by_nation`). Definição estática,
+	// não entra no save; só é lida quando a nação não tem dado ILOSTAT de
+	// informalidade (default por grupo, ver sim_constants.h).
+	std::map<std::string, std::string> income_groups;
 	// ------------------------------------------------------------------
 	// G — AGRICULTURA SAZONAL (save v24). Ver gdextension/src/sim/agriculture.h
 	// e docs/economy/agriculture_seasonal.md.

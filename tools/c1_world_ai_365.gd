@@ -86,6 +86,9 @@ const EDUCATION_ATTAINMENT_PATH := "res://data/definitions/population/education_
 ## lida com `people.migration`.
 const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajectory_wup.json"
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
+## R5g: grupo de renda por nacao (World Bank CLASS, D3) usado como default de
+## informalidade quando a nacao nao tem dado ILOSTAT.
+const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -1538,6 +1541,19 @@ func _make_world() -> Object:
 				% [int(traj_info.get("nations", 0)),
 				str(traj_info.get("status", "missing")),
 				str(traj_dict.get("base_year", 0)), traj_source])
+	if sim.has_method("set_income_groups"):
+		var labor_market: Variant = _load(LABOR_MARKET_PATH)
+		var labor_dict: Dictionary = labor_market if labor_market is Dictionary else {}
+		sim.set_income_groups(labor_dict)
+		if sim.has_method("get_income_groups_info"):
+			var group_info: Variant = sim.get_income_groups_info()
+			var gi: Dictionary = group_info if group_info is Dictionary else {}
+			var counts: Dictionary = gi.get("groups", {}) as Dictionary
+			print("[c1] R5g grupo de renda: %d nacoes (HIC=%d UMC=%d LMC=%d LIC=%d INX=%d)"
+				% [int(gi.get("nations", 0)),
+				int(counts.get("HIC", 0)), int(counts.get("UMC", 0)),
+				int(counts.get("LMC", 0)), int(counts.get("LIC", 0)),
+				int(counts.get("INX", 0))])
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)

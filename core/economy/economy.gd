@@ -143,6 +143,10 @@ const URBAN_TRAJECTORY_PATH := "res://data/definitions/population/urban_trajecto
 ## de referência (WHO UHC SCI). O loader tolera arquivo ausente (cai na âncora
 ## de renda / kHealthAccessDefault quando a nação não tem entrada).
 const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
+## R5g: grupo de renda por nação (World Bank CLASS.xlsx, o mesmo D3 da
+## calibração de desemprego). O núcleo usa o grupo como default de
+## informalidade APENAS para nação sem dado ILOSTAT (proxy declarado).
+const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
 ## §19 (W0): solo urbano, moradia e prefeitura por cidade.
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
@@ -285,6 +289,13 @@ func _ready() -> void:
 		_verify_migration_load(sim, trajectory)
 	# B7: informalidade e cobertura de saúde por nação (definições estáticas).
 	# Antes do mundo; ausência de arquivo vira {} e o núcleo cai na âncora.
+	# R5g: grupo de renda por nação ANTES da informalidade. Sem o mapa, a
+	# nação sem dado ILOSTAT voltaria ao default único legado; a guarda
+	# `_verify_income_groups_load` torna essa ausência visível no boot.
+	if sim.has_method("set_income_groups"):
+		var labor_market := _load_json_dict_optional(LABOR_MARKET_PATH)
+		sim.set_income_groups(labor_market)
+		_verify_income_groups_load(sim, labor_market)
 	if sim.has_method("set_informality"):
 		sim.set_informality(_load_json_dict_optional(INFORMALITY_PATH))
 	if sim.has_method("set_health_access"):
@@ -549,6 +560,36 @@ func _load_json_dict_optional(path: String) -> Dictionary:
 	var data: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
 	return data if typeof(data) == TYPE_DICTIONARY else {}
+
+
+## R5g (guarda anti-silêncio): prova de boot da carga do grupo de renda. Sem
+## `income_group_by_nation`, a nação sem dado ILOSTAT de informalidade cairia
+## no default único legado SEM aviso — exatamente o que o R5g remove. Arquivo
+## ausente/vazio ou sem o mapa é erro visível; na ausência do método (binário
+## antigo), a carga nem é tentada.
+func _verify_income_groups_load(sim: Object, labor_market: Dictionary) -> void:
+	var expected := 0
+	var by_nation: Variant = labor_market.get("income_group_by_nation", {})
+	if by_nation is Dictionary:
+		expected = (by_nation as Dictionary).size()
+	var info: Dictionary = {}
+	if sim.has_method("get_income_groups_info"):
+		var raw: Variant = sim.get_income_groups_info()
+		if raw is Dictionary:
+			info = raw
+	var loaded := int(info.get("nations", 0))
+	if expected > 0 and loaded == expected:
+		print("[R5g] grupo de renda: %d nações (HIC=%d UMC=%d LMC=%d LIC=%d INX=%d)"
+			% [loaded,
+			int((info.get("groups", {}) as Dictionary).get("HIC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("UMC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("LMC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("LIC", 0)),
+			int((info.get("groups", {}) as Dictionary).get("INX", 0))])
+		return
+	push_error(("R5g: grupo de renda ausente/incompleto (%d/%d nações); "
+		+ "nações sem dado ILOSTAT de informalidade usariam o default legado "
+		+ "em silêncio") % [loaded, expected])
 
 
 ## R5c (fix do QA): prova de boot da carga do D6 e guarda anti-silêncio. O

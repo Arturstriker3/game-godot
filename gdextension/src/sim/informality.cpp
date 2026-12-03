@@ -129,6 +129,26 @@ double SimCore::nation_informal_base(const City& city) const {
 	if (found != ws_.informal_rates.end()) {
 		return std::clamp(found->second, 0.0, 1.0);
 	}
+	// R5g: nação SEM dado ILOSTAT cai no default do grupo de renda do Banco
+	// Mundial (HIC/UMC/LMC/LIC). É um PROXY declarado, não dado observado.
+	// Nação COM dado não chega aqui (o dado vence). Grupo ausente/INX segue
+	// para a ancoragem de renda legada abaixo (ausência explícita).
+	const auto group = ws_.income_groups.find(city.nation);
+	if (group != ws_.income_groups.end()) {
+		const std::string& income_group = group->second;
+		if (income_group == "HIC") {
+			return kInformalDefaultHic;
+		}
+		if (income_group == "UMC") {
+			return kInformalDefaultUmc;
+		}
+		if (income_group == "LMC") {
+			return kInformalDefaultLmc;
+		}
+		if (income_group == "LIC") {
+			return kInformalDefaultLic;
+		}
+	}
 	// Âncora de renda (ILOSTAT por PIB PPP): sector_anchor_values().informal.
 	double anchors[3] = {0.0, 0.0, 0.0};
 	sector_anchor_values(effective_productivity(city), anchors);

@@ -1126,6 +1126,16 @@ constexpr double kHousingSlumSatisfaction = 0.05;
 // ---------------------------------------------------------------------------
 // Cobertura de saúde usada como referência neutra quando a nação não tem dado.
 constexpr double kHealthAccessDefault = 0.5;
+// R5g: default de informalidade por grupo de renda do Banco Mundial
+// (HIC/UMC/LMC/LIC) para nações SEM linha ILOSTAT em informality.json. É um
+// PROXY declarado (aproximação ILO World), não dado observado: a pendência de
+// trocar por dado próprio está registrada no R5.md §R5g. Nações COM dado
+// ILOSTAT continuam usando o dado (nada muda para elas); grupo ausente/INX cai
+// na ancoragem de renda legada.
+constexpr double kInformalDefaultHic = 0.13;
+constexpr double kInformalDefaultUmc = 0.35;
+constexpr double kInformalDefaultLmc = 0.55;
+constexpr double kInformalDefaultLic = 0.82;
 // Gradiente de informalidade por quintil (MODELO): a informalidade se concentra
 // na base da distribuição. O quintil só REPARTE a base nacional; a média
 // ponderada por população reproduz exatamente o dado.

@@ -899,6 +899,18 @@ public:
 	void set_health_access(const Variant& data);
 
 	/**
+	 * R5g: carrega o grupo de renda por nação (labor_market_2026.json ->
+	 * `income_group_by_nation`) como definição estática. Sem esse mapa, a
+	 * nação sem dado ILOSTAT de informalidade cairia no default único legado;
+	 * com ele, cai no default do grupo (HIC 0,13 / UMC 0,35 / LMC 0,55 /
+	 * LIC 0,82). Nação COM dado não usa o grupo. Aceita {"nations": ...} por
+	 * compatibilidade com o layout de `set_informality`.
+	 */
+	void set_income_groups(const Variant& data);
+	/** R5g: contagem por grupo e defaults (diagnóstico/guarda anti-silêncio). */
+	Dictionary get_income_groups_info() const;
+
+	/**
 	 * B5 (D-089): NÍVEL INICIAL de infraestrutura do estado (estrada/energia/
 	 * água, 0..kInfraMaxLevel) por id de estado de `state_regions.json`. O
 	 * GDScript aplica a regra %->nível do dado real
