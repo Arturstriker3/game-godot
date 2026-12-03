@@ -79,6 +79,10 @@ var _people_migration := false
 # override vale o rework.json (default ON desde o flip R6a).
 var _basket_split_on := false
 var _basket_split_set := false
+# R6b (rework.services_demand): A/B dos servicos por demanda. Sem override
+# vale o rework.json (default FALSE — flip proibido nesta leva).
+var _services_demand_on := false
+var _services_demand_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -142,6 +146,13 @@ func _init() -> void:
 			_basket_split_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_basket_split_set = true
+		elif arg.begins_with("--services-demand="):
+			_services_demand_on = arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
+		elif arg.begins_with("--services-demand"):
+			_services_demand_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -169,6 +180,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
 		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
 		_basket_split_set = true
+	if OS.get_environment("OGS_C1_SERVICES_DEMAND") != "":
+		_services_demand_on = \
+			OS.get_environment("OGS_C1_SERVICES_DEMAND") != "0"
+		_services_demand_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -332,6 +347,12 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("basket_split", false))
 		if _basket_split_set:
 			params["basket_split"] = _basket_split_on
+		# R6b (rework.services_demand): sem override vale o rework.json
+		# (default FALSE — flip proibido).
+		params["services_demand"] = bool(
+			_load_dict(REWORK_PATH).get("services_demand", false))
+		if _services_demand_set:
+			params["services_demand"] = _services_demand_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -343,6 +364,15 @@ func _load_chains(sim) -> void:
 			print("[rt] R5c D6 mortalidade: %d nacoes" % loaded)
 			if loaded == 0:
 				push_error("R5c: D6 vazio no round-trip com TFR ON")
+	else:
+		# R6b: sem coortes o bloco `people` fica OFF; a flag de servicos por
+		# demanda e' ortogonal e ainda pode ser ligada no laboratorio.
+		var services_on := bool(
+			_load_dict(REWORK_PATH).get("services_demand", false))
+		if _services_demand_set:
+			services_on = _services_demand_on
+		if services_on:
+			sim.set_rework_params({"services_demand": services_on})
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de

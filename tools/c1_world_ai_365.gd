@@ -295,6 +295,11 @@ var _prices_arb_sell_set := false
 # rework.json (default ON desde o flip R6a); `=0` reproduz o caminho legado.
 var _basket_split_on := false
 var _basket_split_set := false
+# R6b (rework.services_demand): braço A/B dos serviços por demanda
+# (`--services-demand=0/1` / OGS_C1_SERVICES_DEMAND). Sem override vale o
+# rework.json (default FALSE — flip proibido nesta leva).
+var _services_demand_on := false
+var _services_demand_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -574,6 +579,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
 		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
 		_basket_split_set = true
+	if OS.get_environment("OGS_C1_SERVICES_DEMAND") != "":
+		_services_demand_on = \
+			OS.get_environment("OGS_C1_SERVICES_DEMAND") != "0"
+		_services_demand_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -761,6 +770,13 @@ func _init() -> void:
 			_basket_split_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_basket_split_set = true
+		elif arg.begins_with("--services-demand="):
+			_services_demand_on = arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
+		elif arg.begins_with("--services-demand"):
+			_services_demand_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1400,6 +1416,10 @@ func _make_world() -> Object:
 			# override vale o rework.json (default ON desde o flip R6a).
 			if _basket_split_set:
 				rework_params["basket_split"] = _basket_split_on
+			# R6b (rework.services_demand): A/B dos servicos por demanda. Sem
+			# override vale o rework.json (default OFF; flip proibido).
+			if _services_demand_set:
+				rework_params["services_demand"] = _services_demand_on
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
@@ -1455,6 +1475,8 @@ func _make_world() -> Object:
 			sim.set_rework_params(rework_params)
 			print("[c1] R6a reparticao da cesta: basket_split=%s" % [
 				"1" if bool(rework_params.get("basket_split", false)) else "0"])
+			print("[c1] R6b servicos por demanda: services_demand=%s" % [
+				"1" if bool(rework_params.get("services_demand", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
