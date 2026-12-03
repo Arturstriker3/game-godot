@@ -751,13 +751,13 @@ OFF = mundo de hoje, ON = `services_demand=1`). O dia 0 é o mesmo nos dois
 braços: USA 39.437.792; CHN 107.291.297; NGA 14.266.500; SGP 1.833.353;
 BRA 24.717.315.
 
-| nação | OFF 90 d | ON 90 d (publicado) | formal | legado | V_posted |
+| nação | OFF 90 d | ON 90 d (publicado, fix 4) | formal | legado | V_posted |
 | --- | --- | --- | --- | --- | --- |
-| USA | 61.814.921 | 40.238.933 | 683.095 | 37.151.917 | 576.050 |
-| CHN | 168.252.213 | 110.857.067 | 3.344.181 | 101.091.984 | 3.084.021 |
-| NGA | 19.069.688 | 14.668.355 | 737.165 | 13.438.481 | 319.717 |
-| SGP | 3.126.945 | 1.907.610 | 43.890 | 1.727.250 | 37.985 |
-| BRA | 38.969.297 | 26.281.993 | 1.579.183 | 23.282.007 | 2.753.686 |
+| USA | 61.814.921 | 37.835.012 | 683.095 | 37.151.917 | 576.050 |
+| CHN | 168.252.213 | 104.436.165 | 3.344.181 | 101.091.984 | 3.084.021 |
+| NGA | 19.069.688 | 14.175.647 | 737.165 | 13.438.481 | 319.717 |
+| SGP | 3.126.945 | 1.771.140 | 43.890 | 1.727.250 | 37.985 |
+| BRA | 38.969.297 | 24.861.190 | 1.579.183 | 23.282.007 | 2.753.686 |
 
 Leitura: o resíduo sai (o legado decai pela separação natural e não é
 reposto), mas o setor formal (Σ `business.jobs`) é ~1–2 ordens de grandeza
@@ -765,17 +765,23 @@ menor que o estoque legado, e `V_posted` também é pequeno. O ON, sozinho,
 transforma o absorvedor residual em desemprego; é exatamente a dependência
 D4/D9 de R6c/R6d. Nada foi calibrado.
 
-**Achado medido (bloqueante do flip, não corrigido nesta leva):** o ajuste
-residual de `phase_accounting` (`sim_core.cpp:1559`) continua rodando com ON,
-DEPOIS do `labor_day`, e puxa `city.service_jobs` de volta para
-`service_supply`. A coluna “publicado” acima, o status e o campo do save são o
-valor pós-ajuste, não `formal + legado` (diferença medida: USA +2.403.921;
-CHN +6.420.902; NGA +492.708; SGP +136.471; BRA +1.420.804). Não altera a
-alocação do dia seguinte (o `labor_day` seguinte recalcula), mas viola o
-contrato D2 (“service_jobs publicado = formal + legado”) e engana a UI. Fix
-candidato (4ª correção): gatear o bloco residual com `!ws_.services_demand` +
-teste; exige nova rodada 10/90/365 e novo round-trip, por isso fica registrado
-e não silenciado.
+**Fix 4 (03/12/2026) — corrigido.** O ajuste residual de
+`phase_accounting` (`sim_core.cpp:1559`) rodava com `services_demand` ON,
+DEPOIS do `labor_day`, e puxava `city.service_jobs` de volta para
+`service_supply`: a coluna “publicado” acima, o status e o campo do save eram o
+valor pós-ajuste, não `formal + legado` (diferença pré-fix: USA +2.403.921;
+CHN +6.420.902; NGA +492.708; SGP +136.471; BRA +1.420.804). O ajuste agora é
+gateado por `services_demand::accounting_jobs`: com ON o publicado é
+exatamente `formal + legado`; com OFF o ajuste residual de 10%/dia fica
+intocado. Prova no ON 90 d (`r6b_fix4_svc90_on.json`): `publicado −
+(formal+legado) = 0,000000` nas cinco nações; `formal`, `legado` e `V_posted`
+são idênticos aos de antes (o fix só toca o publicado). Digests: OFF 10 d
+segue `d5365133…`; ON 10 d segue `59ba136a…`; ON 90 d segue `1ee8a66c…` — o
+hash canônico não inclui `service_jobs`, então a trajetória não muda. O
+round-trip ON 31 mudou onde o campo é publicado/salvo: save `85015617…` →
+`b2987fd7…` e status `fbbdbf32…` → `64dba8f9…`, com `load diff: nenhum`.
+Suíte C++: **323/323 casos, 13.314 asserções, exit 0**
+(`r6b_fix4_unit_tests.log`).
 
 ### 8.4b 365 d ON (desanexado, sem calibrar)
 
@@ -791,6 +797,11 @@ UR 18,73 → 55,73%; informalidade 47,54% nos dois. O horizonte longo confirma a
 leitura do 90 d: o legado decai e o setor formal não o repõe; R6c/R6d são
 necessários antes do flip. Nada foi calibrado.
 
+Este run 365 é **PRÉ-fix 4** (fechou antes do gate do residual de
+`phase_accounting`); os números acima não mudam com o fix porque o hash
+canônico não inclui `service_jobs`, mas o campo publicado dele não é
+`formal + legado`. Re-rodar 365 com o fix fica para a próxima leva.
+
 ### 8.5 Save e round-trip
 
 Bloco aditivo por cidade, gravado só com ON e marcador `last_day >= 0`:
@@ -800,24 +811,27 @@ pelo estado corrente; load com bloco nunca re-semeia.
 
 | prova (31 = 30+1) | save | status |
 | --- | --- | --- |
-| ON (pessoas ON + `--services-demand=1`) | `8501561768d03daf0f93c60d7cdc2e558f05f07c7b39c28d08b67b62f988ced3` | `fbbdbf32cd6803bc378bc3a8cc64dba688e431563b1718308060e35c505f1af9` |
+| ON (pessoas ON + `--services-demand=1`) | `b2987fd70209ac2784ebee82ea278d006819a6ee9a193960192f03e9f0d3a2b5` | `64dba8f94727ba9e54083120432eb4191f3151b6001d6490c5833a778069c059` |
 | OFF (pessoas OFF) | `215745443c4f9d14974748b391cd1a9d4606b3742157c093169d337fe6cfa911` | `634fabfe418517661d38530e8177a4f8e03d4660d21600110d686dedfb375d8c` |
 
 Os dois braços fecham `load diff: nenhum` e 0 diffs direto × split. No ON,
 `load diff: nenhum` prova que o bloco aditivo viaja: o `to_dict()` do snapshot
 antes do load é idêntico ao do mundo recarregado (se o bloco faltasse, o load
 re-semearia a EMA e o legado e o diff apareceria). O save OFF é byte-igual aos
-pins do R5g/R6a (`21574544…`/`634fabfe…`).
+pins do R5g/R6a (`21574544…`/`634fabfe…`). Os digests ON acima são do fix 4
+(publicado = `formal + legado`); antes do fix eram `85015617…`/`fbbdbf32…`.
 
-Suíte C++ no HEAD commitado: **322/322 casos, 13.304 asserções, exit 0**
+Suíte C++ no HEAD commitado: **323/323 casos, 13.314 asserções, exit 0**
 (`sim_unit_tests.exe` reconstruído; o binário das 15:31 era ANTERIOR ao último
-fix de `labor.cpp` das 15:34, então foi recompilado antes da prova).
+fix de `labor.cpp` das 15:34, então foi recompilado antes da prova; o fix 4
+acrescentou 1 caso e 10 asserções).
 
 ### 8.6 Pendências
 
 - **365 d ON:** concluído; ver §8.4b (54/179, 15 falências, `f2520163…`,
   drift +0,002141). Sem calibrar.
-- **Residual de `phase_accounting`:** ver §8.4; gatear antes do flip.
+- **Residual de `phase_accounting`:** corrigido no fix 4 (03/12/2026); ver
+  §8.4 (publicado = formal + legado; OFF 10 d segue `d5365133…`).
 - **Dado real do D1:** a matriz §8.2 é proxy declarada; falta ICP/COICOP por
   grupo de renda para substituir os `kServicesShare*`.
 - **Flip:** proibido até R6c (informalidade endógena) e R6d (subemprego D4)
@@ -830,13 +844,18 @@ fix de `labor.cpp` das 15:34, então foi recompilado antes da prova).
 
 Artefatos em `G:/opengs_tmp/r6/` (`r6b_on10_v3.json`, `r6b_on90.json`,
 `r6b_svc90_on.json`, `r6b_svc90_off.json`, `r6b_rt_on31.log`,
-`r6b_rt_off31b.log`, `r6b_head_unit_tests.log`), sempre sob
+`r6b_rt_off31b.log`, `r6b_head_unit_tests.log`; fix 4: `r6b_fix4_off10.json`,
+`r6b_fix4_on10.json`, `r6b_fix4_on90.json`, `r6b_fix4_svc90_on.json`,
+`r6b_fix4_rt_on31.log`, `r6b_fix4_unit_tests.log`), sempre sob
 `G:/opengs_tmp/opengs_godot_test.lock` via `run_locked.ps1`:
 
 ```powershell
+# OFF 10 d (fix 4: compara o digest d5365133)
+powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
+  "--headless --path G:/projetos/opengs-wt-r6 --script res://tools/c1_world_ai_365.gd -- --days=10 --r5-diag --out=G:/opengs_tmp/r6/r6b_fix4_off10.json"
 # ON 90 d
 powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
-  "--headless --path G:/projetos/opengs-wt-r6 --script res://tools/c1_world_ai_365.gd -- --days=90 --r5-diag --r3-diag --services-demand=1 --out=G:/opengs_tmp/r6/r6b_on90.json"
+  "--headless --path G:/projetos/opengs-wt-r6 --script res://tools/c1_world_ai_365.gd -- --days=90 --r5-diag --r3-diag --services-demand=1 --out=G:/opengs_tmp/r6/r6b_fix4_on90.json"
 
 # round-trip ON 31 = 30+1
 powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
