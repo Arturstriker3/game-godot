@@ -2,6 +2,18 @@
   "schema": 1,
   "source": "REWORK_spec_mestre §1.2/§1.4/§12 (R1a/R1b) — decisão de design, não dado de mundo",
   "note": "Flags do rework R1. Lido por core/economy/economy.gd (REWORK_PATH) e por tools/c1_world_ai_365.gd; o núcleo recebe em EconomySim.set_rework_params(). Cada flag desligada mantém o mundo byte-a-byte anterior (save, status e digest).",
+  "people": {
+    "cohorts": true,
+    "maslow": true,
+    "maslow_elasticity": [0.60, 0.30, 0.15],
+    "maslow_income_exponent": [0.0, 0.5, 1.0],
+    "tfr": true,
+    "employment": true,
+    "education": true,
+    "education_seed": "barro_lee",
+    "migration": true,
+    "note": "R5g Leva 3 (03/12/2026, decisão do dono): as flags do rework de pessoas passam a LIGADAS no default do jogo — novo jogo nasce com coortes 8x5, Maslow (curvas DECLARADAS, as mesmas do laboratório), TFR, emprego, escolaridade (D1 Barro-Lee) e migração por trajetória (D2). Antes o jogo nascia com o bloco `people` ausente e o load compilado caía em OFF. As flags continuam existindo e desligáveis: `false` explícito (no JSON ou por `--people-*=0` nos harnesses) volta ao caminho legado bit a bit, inclusive o pin OFF do R5f. Save anterior sem os blocos `people.*` migra no load para o mesmo estado do boot (semeadura por célula/marcador; nada é re-semeado quando o bloco existe). O dado de mundo não muda; só o default. Ver docs/economy/rework/R5.md §R5g/Leva 3."
+  },
   "regional_cash": {
     "enabled": true,
     "external_subceiling": "off",
