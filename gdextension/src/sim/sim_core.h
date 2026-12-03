@@ -395,6 +395,9 @@ public:
 	// estado efetivo; o metodo so guarda (nenhuma regra nova no R5a alem de
 	// `cohorts`).
 	void set_people_rework(const PeopleRework& flags);
+	// R6a (rework.basket_split): liga a reparticao corrigida da cesta. O
+	// default continua false; a flag nao e' serializada (configuracao).
+	void set_basket_split(bool on);
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -830,6 +833,16 @@ public:
 	// F3: registra o desejo da categoria sem comprar (sinal de escassez).
 	void register_category_demand(City& city,
 		const NeedsCategory& category, double want_ge);
+	// R6a (rework.basket_split): reparticao corrigida da cesta alimentar —
+	// alocacao proporcional por disponibilidade (A_i = S_i f_i), water-filling
+	// deterministico com cap no estoque, elasticidade POR PRODUTO e orcamento
+	// em ordem de custo/caloria crescente (desempate por slot). Publica
+	// `desired`/`latent` como desejo fisico e `effective` como a quantidade
+	// FINANCIADA (D-091/D-092). Nao cria nem destroi bem/dinheiro; produto
+	// duplicado na lista e' tratado como conjunto (primeiro slot vence).
+	void consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
+		CityAccumScratch& scratch);
 	// F3: consome uma categoria de necessidade e debita o orçamento do dia.
 	// S16: grava as compras no scratch de redução por cidade (não no acumulador
 	// global) para a fase de renda rodar paralela e determinística.

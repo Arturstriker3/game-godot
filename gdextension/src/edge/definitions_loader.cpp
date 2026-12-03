@@ -857,6 +857,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		prices.config_note += "arb_food nao suportado";
 	}
 	sim_core_.set_prices_rework(prices);
+	// R6a (rework.basket_split): reparticao corrigida da cesta alimentar.
+	// Default COMPILADO false: sem a chave o caminho antigo de
+	// `consumption.cpp` continua byte a byte o de hoje. A flag e' configuracao
+	// de fluxo diario e nao vai ao save.
+	sim_core_.set_basket_split(bool(values.get("basket_split", false)));
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1098,6 +1103,8 @@ Dictionary EconomySim::get_rework_params() const {
 			String(ws_.prices_rework.config_note.c_str());
 	}
 	out["prices"] = prices;
+	// R6a (rework.basket_split): estado efetivo da reparticao da cesta.
+	out["basket_split"] = ws_.basket_split;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

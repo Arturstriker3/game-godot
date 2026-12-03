@@ -52,6 +52,244 @@ void SimCore::init_pop_needs(Pop& pop) const {
 }
 
 // ------------------------------------------------------------------
+// R6a — repartição CORRIGIDA da cesta alimentar (rework.basket_split).
+// Diagnóstico: docs/economy/rework/R6a_desenho.md. O caminho antigo (loop
+// de `phase_income`) reparte a necessidade por shares e a reduz
+// multiplicativamente a cada produto; aqui a alocação é proporcional com
+// water-filling determinístico, a elasticidade é POR PRODUTO e o orçamento
+// corta na ordem de custo/caloria (substituição declarada). Nenhum bem é
+// criado: só se compra até o estoque. Somas sempre em ordem fixa de slot.
+// ------------------------------------------------------------------
+void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
+		CityAccumScratch& scratch) {
+	const int product_count = ws_.products;
+	const int slot_count = static_cast<int>(ws_.food_products.size());
+	if (product_count <= 0 || slot_count <= 0) {
+		return;
+	}
+	if (!std::isfinite(need_total) || !(need_total > 1e-12)) {
+		return;
+	}
+	if (!std::isfinite(budget)) {
+		budget = 0.0;
+	}
+	// Linha da cesta: um único registro por PRODUTO (a lista pode repetir um
+	// id; o primeiro slot vence — tratar como conjunto, declarado no doc).
+	struct BasketRow {
+		int slot = -1;
+		int product = -1;
+		double factor = 0.0;
+		double price = 0.0;
+		double stock = 0.0;
+		double avail_ge = 0.0;   // A_i = S_i * f_i
+		double desire_ge = 0.0;  // passo 1: x_i = N * A_i / A
+		double buy_tons = 0.0;   // passo 3: x_i * scale_i / f_i
+		double cost_per_cal = 0.0;
+		double quantity = 0.0;   // financiado (pós-orçamento)
+	};
+	std::vector<BasketRow> rows;
+	rows.reserve(static_cast<std::size_t>(slot_count));
+	std::vector<char> seen(static_cast<std::size_t>(product_count), 0);
+	double avail_total = 0.0;
+	for (int slot = 0; slot < slot_count; ++slot) {
+		const int product = food_product(slot);
+		if (product < 0 || product >= product_count) {
+			continue;
+		}
+		if (seen[static_cast<std::size_t>(product)] != 0) {
+			continue;  // produto duplicado: conjunto (primeiro slot manda)
+		}
+		seen[static_cast<std::size_t>(product)] = 1;
+		BasketRow row;
+		row.slot = slot;
+		row.product = product;
+		row.factor = food_calories(product);
+		const Market& market = city.markets[product];
+		row.price = market.price;
+		row.stock = std::max(0.0, market.stock);
+		// Passo 1: produto inválido (fator/preço) ou sem estoque sai do ativo.
+		if (!(row.factor > 0.0) || !(row.price > 0.0)
+				|| !(row.stock > 0.0)) {
+			continue;
+		}
+		row.avail_ge = row.stock * row.factor;
+		if (!std::isfinite(row.avail_ge) || !(row.avail_ge > 0.0)) {
+			continue;
+		}
+		avail_total += row.avail_ge;  // ordem fixa de slot
+		rows.push_back(row);
+	}
+	if (rows.empty() || !std::isfinite(avail_total)
+			|| !(avail_total > 0.0)) {
+		// A = 0: não há alocação física. A compra é zero e nada é criado; o
+		// desejo físico continua publicado no primeiro produto válido (mesmo
+		// fallback do caminho legado) para a IA enxergar a falta.
+		for (int slot = 0; slot < slot_count; ++slot) {
+			const int product = food_product(slot);
+			if (product < 0 || product >= product_count) {
+				continue;
+			}
+			const double factor = food_calories(product);
+			Market& market = city.markets[product];
+			if (!(factor > 0.0) || !(market.price > 0.0)) {
+				continue;
+			}
+			const double desire_tons = need_total / factor;
+			market.desired += desire_tons;
+			market.latent += desire_tons;
+			if (slot < static_cast<int>(city.pop.desired_by_category.size())) {
+				city.pop.desired_by_category[static_cast<std::size_t>(slot)]
+					+= desire_tons;
+			}
+			break;
+		}
+		return;
+	}
+	// Passo 1: alvo físico proporcional à disponibilidade.
+	for (BasketRow& row : rows) {
+		row.desire_ge = need_total * (row.avail_ge / avail_total);
+	}
+	// Passo 2: water-filling determinístico. Cada passada usa o R do INÍCIO
+	// (não o decrementa dentro do laço — isso reproduziria o defeito), limita
+	// cada produto pelo estoque e redistribui a sobra entre os não saturados.
+	std::vector<double> capacity(rows.size());
+	std::vector<double> alloc(rows.size(), 0.0);
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		capacity[i] = rows[i].avail_ge;
+	}
+	double remaining = need_total;
+	for (std::size_t pass = 0; pass <= rows.size()
+			&& remaining > 1e-12; ++pass) {
+		double active_total = 0.0;
+		for (std::size_t i = 0; i < rows.size(); ++i) {
+			if (capacity[i] > 1e-12) {
+				active_total += rows[i].avail_ge;
+			}
+		}
+		if (!(active_total > 0.0)) {
+			break;
+		}
+		double assigned = 0.0;
+		for (std::size_t i = 0; i < rows.size(); ++i) {
+			if (capacity[i] <= 1e-12) {
+				continue;
+			}
+			const double share = remaining * (rows[i].avail_ge / active_total);
+			double take = std::min(share, capacity[i]);
+			if (!std::isfinite(take) || take < 0.0) {
+				take = 0.0;
+			}
+			alloc[i] += take;
+			capacity[i] = std::max(0.0, capacity[i] - take);
+			assigned += take;
+		}
+		if (!(assigned > 0.0)) {
+			break;
+		}
+		remaining = std::max(0.0, remaining - assigned);
+	}
+	// Passo 3: elasticidade POR PRODUTO (scale_i, como hoje) e orçamento.
+	const double available_budget = std::max(0.0, budget);
+	double planned = 0.0;
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		BasketRow& row = rows[i];
+		const double scale = price_demand_scale(
+			row.price, base_price(row.product), kPriceElasticityBasic);
+		row.buy_tons = (alloc[i] * scale) / row.factor;
+		if (!std::isfinite(row.buy_tons) || row.buy_tons < 0.0) {
+			row.buy_tons = 0.0;
+		}
+		row.buy_tons = std::min(row.buy_tons, row.stock);
+		row.cost_per_cal = row.price / row.factor;
+		planned += row.buy_tons * row.price;
+	}
+	double money = available_budget;
+	std::vector<std::size_t> order(rows.size());
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		order[i] = i;
+	}
+	if (!(planned <= available_budget)) {
+		// Substituição por preço DECLARADA: menor custo por caloria primeiro,
+		// desempate por slot. O que não couber fica NÃO consumido.
+		std::stable_sort(order.begin(), order.end(),
+			[&rows](std::size_t a, std::size_t b) {
+				const double ca = rows[a].cost_per_cal;
+				const double cb = rows[b].cost_per_cal;
+				if (ca < cb) {
+					return true;
+				}
+				if (ca > cb) {
+					return false;
+				}
+				return rows[a].slot < rows[b].slot;
+			});
+		for (const std::size_t index : order) {
+			BasketRow& row = rows[index];
+			if (row.buy_tons <= 0.0 || !(row.price > 0.0)) {
+				continue;
+			}
+			const double affordable = money / row.price;
+			row.quantity = std::max(0.0,
+				std::min(row.buy_tons, affordable));
+			row.quantity = std::min(row.quantity, row.stock);
+			money = std::max(0.0, money - row.quantity * row.price);
+		}
+	} else {
+		// Orçamento cobre o plano: compra o alvo elástico, em ordem de slot.
+		for (BasketRow& row : rows) {
+			if (!(row.price > 0.0)) {
+				continue;
+			}
+			row.quantity = std::min(row.buy_tons, row.stock);
+			row.quantity = std::min(row.quantity, money / row.price);
+			row.quantity = std::max(0.0, row.quantity);
+			money = std::max(0.0, money - row.quantity * row.price);
+		}
+	}
+	// Publicação e compra em ordem fixa de slot. `desired`/`latent` são o
+	// desejo FÍSICO (D-091/D-092); `effective` é só a quantidade financiada.
+	const std::size_t n_products = static_cast<std::size_t>(product_count);
+	for (BasketRow& row : rows) {
+		Market& market = city.markets[row.product];
+		const double desire_tons = row.desire_ge / row.factor;
+		market.desired += desire_tons;
+		market.effective += row.quantity;
+		market.latent += std::max(0.0, desire_tons - row.quantity);
+		if (row.slot >= 0 && row.slot
+				< static_cast<int>(city.pop.desired_by_category.size())) {
+			city.pop.desired_by_category[static_cast<std::size_t>(row.slot)]
+				+= desire_tons;
+		}
+		if (row.quantity <= 0.0) {
+			continue;
+		}
+		const double paid = row.quantity * row.price;
+		market.stock = std::max(0.0, market.stock - row.quantity);
+		market.demand += row.quantity;
+		market.sold += row.quantity;
+		budget = std::max(0.0, budget - paid);
+		spend += paid;
+		consumed += row.quantity * row.factor;
+		if (row.slot >= 0 && row.slot
+				< static_cast<int>(city.pop.consumed_by_category.size())) {
+			city.pop.consumed_by_category[static_cast<std::size_t>(row.slot)]
+				+= row.quantity;
+		}
+		city.revenue_by_product[row.product] += paid;
+		city.firm_receive(paid);
+		const std::size_t index = city_index * n_products
+			+ static_cast<std::size_t>(row.product);
+		if (index < scratch.consumed_total.size()) {
+			scratch.consumed_total[index] += row.quantity;
+		}
+		if (index < scratch.consumed_today.size()) {
+			scratch.consumed_today[index] += row.quantity;
+		}
+	}
+}
+
+// ------------------------------------------------------------------
 // F7/F9 — renda das famílias, impostos, transferências e consumo (cesta
 // alimentar, níveis de necessidade e classes de renda).
 // ------------------------------------------------------------------
@@ -394,6 +632,7 @@ void SimCore::phase_income() {
 			remaining_need_total += need_s[s];
 		}
 		double food_budget = cash_total();
+		if (!ws_.basket_split) {
 		for (int slot = 0;
 				slot < static_cast<int>(ws_.food_products.size())
 				&& remaining_need_total > 1e-12; ++slot) {
@@ -450,6 +689,14 @@ void SimCore::phase_income() {
 			scratch.consumed_today[city_index * n_products
 				+ static_cast<std::size_t>(product)] += quantity;
 			remaining_need_total -= quantity * factor;
+		}
+		} else {
+			// R6a (rework.basket_split): repartição corrigida. O caminho
+			// antigo acima continua intocado atrás do if; este só roda com a
+			// flag ligada. `desired`/`latent` recebem o desejo físico e
+			// `effective` a quantidade financiada (D-091/D-092).
+			consume_food_basket_split(city, city_index, remaining_need_total,
+				food_budget, consumed, food_spend, scratch);
 		}
 		// Atribuição por pessoa: necessidade e custo da cesta.
 		pop.need = 0.0;

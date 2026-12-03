@@ -1625,6 +1625,11 @@ struct WorldState {
 	PricesRework prices_rework;
 	// R5 (rework.people): flags de pessoas (R5a = cohorts).
 	PeopleRework people_rework;
+	// R6a (rework.basket_split): reparticao CORRIGIDA da cesta alimentar
+	// (water-filling + orcamento por custo/caloria). Default compilado FALSE:
+	// o caminho antigo de `consumption.cpp` (phase_income) continua byte a
+	// byte o de hoje. Nao e' chave do save: a flag e' configuracao, nao estado.
+	bool basket_split = false;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.
