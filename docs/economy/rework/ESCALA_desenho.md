@@ -86,7 +86,27 @@ adicional, aponta para o canal `investment_endogenous`, ainda não flipado).
 
 ---
 
-## 2. Medições (dia 90, XGS/dia)
+## 2. Medições (dia 90, XGS)
+
+### 2.0 Valores mensais (×30), para leitura direta
+
+| Métrica mensal (XGS/mês) | EUA | NGA |
+|---|---:|---:|
+| Massa salarial total (formal+informal, `wage_income`) | **27.553.878** | **8.882.691** |
+| — parcela informal (`informal_wage_bill`) | 6.471.851 | 5.107.360 |
+| Gasto total das famílias | **67.324.861** | **19.965.096** |
+| — gasto em serviço (`pop.service_spend`) | **8.095.295** | **458.521** |
+| Receita bruta de serviço (inclui frete/construção) | 42.806.822 | 40.628.776 |
+| Envelope de demanda dos 20 setores | **6.153.046** | **312.102** |
+| — B2B (`opex_revenue`) | 754.298 | 18.573 |
+| — governo | 11.732 | 819 |
+| — exportação | 5.131 | 70 |
+| Salário formal contratado (média por vaga) | **6,29** | **2,81** |
+| Salário efetivamente pago (por posto) | **0,73** | **0,66** |
+| Receita necessária por vaga (demanda ÷ implicados) | **9,05** | **3,31** |
+| Postos implicados pela demanda | 679.773 | 94.400 |
+| Postos formais efetivos | 55.086 | 84.237 |
+| Postos de legado | 37.151.917 | 13.438.481 |
 
 ### 2.1 EUA
 
