@@ -688,11 +688,11 @@ etapa 4 e o harness A/B estão em `0bbbb2c3`. A flag continua **default
 
 ### 8.2 Suíte
 
-`sim_unit_tests` **357/357** (13.701 asserções), incluindo os oito casos novos
-do investimento (EMA/semeadura, gate, projeto/orçamento, funding, depreciação,
-saída, bordas sem banco/setor vazio, flag OFF inerte, fechamento mensal e
-round-trip ON). Os artefatos de build/run estão em `G:/opengs_tmp/r6/`
-(`fb1_build_unit*.log`, `fb1_unit_tests*.log`).
+`sim_unit_tests` **357/357** (13.701 asserções), incluindo os nove casos novos
+desta correção (EMA/semeadura, gate, projeto/orçamento, funding, depreciação,
+saída, bordas sem banco/setor vazio, flag OFF inerte e fechamento mensal) e o
+round-trip ON já existente. Os artefatos de build/run estão em
+`G:/opengs_tmp/r6/` (`fb1_build_unit*.log`, `fb1_unit_tests*.log`).
 
 ### 8.3 Gates sob lock (DLL de debug recompilada)
 
