@@ -324,6 +324,22 @@ planta (15), 2.598 falências de serviço (17.986, −86% porque o `loss_days`
 antigo não roda com ON), 0 violações/0 travados, dinheiro 6.577,2 M (6.569,8 M).
 **Sem merge/flip.**
 
+**Calibração b1 (03/12/2026):** braço C adotado — retenção 60% (era 50%),
+fila K=16 (era 8), gatilho ON margem 6%/unmet 8% (eram 8%/10%), warm-up 15
+observações (era 30) e limiar de margem do ON separado do gate legado. O 90 d
+ON final é `d254fe5a…`: **1.118.707** formais de serviço e 5.259.160 de capex
+(base 769.055/3,55 M; OFF 6,39 M). **O alvo de transição de 6,39 M não foi
+atingido** (17,5%): com `capital_per_unit/jobs_per_unit ≈ 2,67`, o patamar OFF
+exigiria ~17 M de capex em 90 d — acima do teto do orçamento mesmo com
+retenção de 100% (~8,8 M) e do "teto" do próprio desenho (~4,6 M). O
+diagnóstico mostra crédito C3/C4 ativo (58,7% do capex base; 62,6% em C),
+poupança zero pela reserva alimentar de 6 meses e `budget_low` dominante;
+nenhum bug de crédito a consertar. Tabela dos braços e diagnóstico em
+`FB_desenho.md` §8.6. Gates: RT ON 31 `7c0a28a2…`/`90f0c11b…` (0 diffs),
+OFF 10 d `d5365133…`, `sim_unit_tests` 357/357, headless OK. O 365 d ON final
+(`fb1_cal_on365.json`) fecha em separado e o resultado entra no §8.6.
+**Sem merge/flip.**
+
 Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb_diag.json`): o teto
 `kServiceMaxPerSector = 4` (e `kServiceOpensPerDay = 5`) existe, mas no run de
 90 d **não é a restrição agregada** (8,2 nascimentos/cidade/90d contra 450

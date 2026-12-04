@@ -769,3 +769,106 @@ grandeza do dinheiro ficam no mesmo patamar. O `c1` não publica o bloco
 `investment` no JSON; os contadores D-FB-16 do fecho de 365 d não foram
 exportados (só o probe de 90 d os lê — §8.4). **Nada aqui foi commitado no
 código**: os artefatos ficam em `G:/opengs_tmp/r6/`.
+
+### 8.6 Calibração da entrada (leva b1, 03/12/2026)
+
+**Pergunta:** com o gate antigo desligado, o braço ON consegue, em 90 d,
+sustentar o emprego formal de serviço do braço OFF (6,39 M nas 5 nações) com
+tendência de crescimento, sem reabrir `services_open_close` e sem criar
+dinheiro?
+
+**Resposta medida: não com as alavancas declaradas.** A calibração adotada
+(braço C) leva o emprego formal de 0,77 M para **1,12 M** (+45,5%) e o capex
+de 3,55 M para 5,26 M, com fila e crédito funcionando; ainda assim fica em
+**17,5% do patamar OFF**. A causa é aritmética, não um portão escondido: o
+orçamento mensal é `r × lucro` (D-FB-03) e, com `capital_per_unit /
+jobs_per_unit ≈ 2,67` (§1(e)), os 6,39 M exigiriam ~17 M de capex em 90 d.
+O teto do orçamento com `r = 100%` (impossível na prática, e reduziria a
+demanda) seria ~8,8 M de capex — ainda ~metade do necessário. O próprio
+desenho (§1(e)) estima o equilíbrio central em ~2,1 M de vagas para essas
+5 nações; o patamar OFF (6,39 M) está acima até do "teto" teórico (~4,6 M)
+daquela tabela. O 6,39 M é, portanto, um artefato do caminho antigo, não um
+alvo que o circuito fechado consiga reproduzir sem reabrir o gate ou criar
+dinheiro. O relatório declara o teto e adota a melhor transição; **não**
+força a constante contra o portão.
+
+#### Diagnóstico do orçamento e do crédito (90 d ON-base, `c80070c0…`)
+
+Sonda read-only `fb1_cal_probe.gd` (cópia do probe com `investment.budget`,
+`capex_queue` e `from_cash/from_savings/from_credit`); o `trajectory_sha256`
+reproduz `c80070c0…`, provando que a instrumentação é neutra.
+
+| nação | capex | caixa | poupança | crédito | crédito/capex | cidades com crédito | budget_low |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| USA | 426.161 | 284.534 | 0 | 141.627 | 33,2% | 11 | 239 |
+| CHN | 1.689.398 | 514.973 | 0 | 1.174.425 | 69,5% | 23 | 470 |
+| NGA | 410.421 | 409.853 | 0 | 568 | 0,1% | 1 | 83 |
+| SGP | 55.109 | 12.926 | 0 | 42.183 | 76,5% | 1 | 0 |
+| BRA | 972.006 | 244.339 | 0 | 727.668 | 74,9% | 7 | 445 |
+| **total** | **3.553.097** | **1.466.626** | **0** | **2.086.471** | **58,7%** | **43** | **1.237** |
+
+O crédito C3/C4 **não está inerte**: financiou 58,7% do capex (169 projetos
+só-crédito, 51 mistos, 343 só-caixa). Não há bug de integração a consertar.
+A poupança é zero porque, com `maslow` ON, `city_food_reserve` exige 6 meses
+de cesta completa (R5b/R5-D7) e a poupança das famílias fica abaixo dessa
+reserva; o crédito entra como último da ordem declarada (D-FB-06). O campo
+`investment.budget` publicado é o **gasto** do mês, não o teto; a evidência
+de que o teto é ativo é `budget_low` (1.237) dominar `margin_low` (986) e
+`queue_full` (336), com `no_land = affordable_low = sector_cap = 0`.
+
+#### Braços pré-registrados e medidos (90 d, 5 nações)
+
+Base ON `c80070c0…`; OFF `5b2c258d…` (6.391.333 formais, 4.004 nascimentos).
+
+| braço | constantes | nasc | formais | capex | crédito | budget_low | margin_low | queue_full | drift | comida v2 | sha |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| base | 50% / K8 / 8% / 10% / 30 | 289 | 769.055 | 3.553.095 | 2.086.471 | 1.237 | 986 | 336 | −0,002783 | 26/179 | `c80070c0` |
+| A | 60% / K16 | 321 | 840.323 | 4.650.170 | 3.041.539 | 1.311 | 985 | 0 | −0,002547 | 25/179 | `cbca1b60` |
+| B | 6% / 8% / 15 obs | 409 | 1.027.569 | 4.250.505 | 2.486.323 | 1.364 | 1.386 | 306 | −0,002776 | 25/179 | `a7cad1ab` |
+| C | A+B | 452 | **1.118.707** | **5.259.160** | 3.290.460 | 1.390 | 1.387 | 0 | −0,002425 | 26/179 | `d254fe5a` |
+
+Leitura: A sozinho sobe o capex 31%, mas o emprego só 9,3% porque o capex
+extra cai no último mês e ainda está em obra no dia 90. B é o vencedor
+isolado (+33,6%) porque o warm-up de 15 observações libera um fechamento
+mensal extra para as cidades cujo offset de cadência já passou de 15
+(capex no mês 0–29: 498.839 contra 0 na base). C combina os dois: 916
+projetos iniciados, 452 concluídos, capex/mês `0,50 / 2,35 / 2,41 M`, fila
+`queue_full = 0`. O ILO (23,99%) e a informalidade (46,4%) ficam estáveis;
+0 falências, 0 violações, 0 travados; comida 26/179 (igual à base).
+
+#### Escolha e constantes (antes → depois)
+
+Adota-se **C** — a menor mudança que usa as duas alavancas vencedoras e
+maximiza o emprego sem dinheiro novo. O 70% de retenção não foi testado
+(limite de 3 braços): a extrapolação linear daria +~17% de capex sobre C,
+ainda ~20% do alvo, e mexe mais na distribuição sem fechar a lacuna.
+
+| constante | antes | depois | causa |
+|---|---:|---:|---|
+| `kServiceInvestmentRetention` | 0,50 | **0,60** | orçamento = retenção × lucro; é o teto dominante |
+| `kServiceInvestmentQueueMax` | 8 | **16** | `queue_full` 336 → 0; a fila era o 2º gargalo |
+| `kServiceInvestmentMinObs` | 30 | **15** | libera o 1º fechamento das cidades com offset ≥15 |
+| `kServiceInvestmentUnmetShare` | 0,10 | **0,08** | mais setores elegíveis na transição |
+| `kServiceInvestmentEntryMargin` | — | **0,06** | gatilho ON; **novo** para não tocar o gate legado |
+| `kServiceEntryMargin` | 0,08 | **0,08** | inalterado: o caminho OFF continua byte-idêntico |
+
+O limiar de margem do ON foi separado do `kServiceEntryMargin` legado
+(`services.cpp:1085`) justamente para preservar o pin OFF. O load de save
+normaliza `service_margin_obs` para a janela declarada; os testes C++ passam
+a ler as constantes em vez de fixar 30/8%/10%/50%.
+
+#### Gates da calibração
+
+| gate | resultado |
+|---|---|
+| 90 d ON final (C) | `d254fe5a…`; 1.118.707 formais; 5.259.160 capex; 0 falências/violações |
+| RT ON 31 = 30+1 | `save=7c0a28a2…` / `status=90f0c11b…` (0 diffs, 44,25 MB) |
+| OFF 10 d | `d5365133…` byte-igual ao pin; drift −0,003502; comida 0/179 |
+| `sim_unit_tests` | **357/357** (13.701 asserções) |
+| headless | `economy_integration_test`, `economy_ai_test`, `population_demo_test` OK |
+
+Artefatos: `G:/opengs_tmp/r6/fb1_cal_diag.md`, `fb1_cal_arms.md`,
+`fb1_cal_on90_{base,final}.json`, `fb1_cal_{A,B,C}90.json`,
+`fb1_cal_probe.gd`, `fb1_cal_off10.json`, `fb1_cal_rt_on31.log`. O 365 d ON
+final (`fb1_cal_on365.json`) é medido em separado; o resultado entra neste
+§8.6 e no `R6_plano.md` quando fechar.
