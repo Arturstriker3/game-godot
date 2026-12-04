@@ -476,3 +476,298 @@ $a = @('--headless','--path','G:/projetos/opengs-wt-r6',
    leva seguinte? Sem ele, H1–H4 não viram emprego formal.
 5. **Revisão:** este doc é diagnóstico e não altera contrato; ainda assim, pedir
    leitura do `qa-docs` antes de qualquer implementação de H1/H3.
+
+---
+
+## 10. Correção do legado — desenho da leva 2 (NÃO implementado)
+
+> **Status:** desenho. Nenhuma regra, constante ou dado foi alterado nesta seção.
+> Números de base: `G:/opengs_tmp/r6/escala_diag.json` (dia 90, USA) e a
+> instrumentação da leva 1 (`get_services_detail`, caminho ON:
+> `service_wage_anchor`, `service_payroll_full`, `service_payroll_paid`,
+> `service_jobs_implied`, receita decomposta). A implementação é da leva 2.
+
+### 10.1 Semântica nova da transição
+
+Hoje o setor publica `service_jobs = formal + legado` e paga
+`paid = min(folha_cheia, caixa+receita)` **espalhado por todos os postos**:
+`service_wage = paid / service_jobs = 0,0242` (o salário contratado é 0,2095).
+A correção troca a diluição por **concentração**:
+
+1. A folha devida do setor é `formal_due + legado_devido`, com
+   `formal_due = Σ business.jobs × w_contratado` e
+   `legado_devido = postos_legado × w_contratado`. `w_contratado` é o
+   `service_payroll_per_job` já usado em `labor_day` (mistura × preenchimento ×
+   salário por nível), não um número novo.
+2. A folha **financiada** é `funded = min(folha_devida, receita_ontem + caixa)`
+   (a mesma janela C1 do `full_service_bill`). O setor paga salário **cheio** a
+   `funded / w_contratado` postos; o excedente de legado
+   (`postos_legado − (funded − formal_due)/w_contratado`) **não é posto pago** —
+   sai do livro e vai ao pool de desempregados, onde o R6c o absorve ao próprio
+   ritmo (rampa/curva), em vez de todos receberem 1/9.
+3. `service_jobs` publicado passa a ser **formal + legado financiado**. O legado
+   não financiado é publicado como `service_jobs_unfunded` (ON) e não entra na
+   renda, no salário médio nem em `market.jobs`.
+4. A renda creditada às famílias é a folha financiada, distribuída pela mistura
+   de escolaridade/preenchimento **dos postos financiados**. O `paid_ratio`
+   global não pode diluir de novo a folha de serviço; ele continua valendo só
+   para a folha das plantas.
+5. C1 (atraso): `service_wage_arrears = max(0, folha_financiada − pago)`. O
+   excedente não financiado **não é dívida** (não foi devido); o atraso de
+   serviço deixa de acumular o passivo fictício de 37 M de postos.
+6. O legado financiado continua decaindo pela separação natural
+   (`legacy_after_separation`, D3/R6b). O legado não financiado é separado de
+   uma vez (ou pela rampa declarada, D-ESC-1) e entra no pool. Nenhuma pessoa é
+   criada/apagada: muda de classificação, como no R6c.
+
+O `kServiceShare = 0,30` **morre** como semente; o dia 0 passa a vir do emprego
+por setor da ILO (§10.3). O cenário sintético AGRIA/PORTUS (`world_mode=false`)
+mantém o comportamento atual (sem dado de nação; ausência explícita).
+
+### 10.2 Conservação e o salto do dia 0
+
+O flip é **neutro em dinheiro**: a folha paga é a mesma (900.111 XGS/dia no USA
+dia 90); o que muda é quantas pessoas a recebem. Com o salário contratado de
+0,2095, a mesma folha paga **4,296 M postos**, não 37,207 M:
+
+| Métrica (USA, dia 90 → dia 0 do flip) | Hoje | Correção |
+|---|---:|---:|
+| Folha paga de serviço (XGS/dia) | 900.111 | **900.111** (mesma) |
+| Salário por posto pago (XGS/dia) | 0,0242 | **0,2095** (8,66×) |
+| Postos pagos ao salário cheio | 37,207 M (a 1/9) | **4,296 M** |
+| — formal (negócios) | 55.086 | 55.086 |
+| — legado financiado | 37,152 M (a 1/9) | **4,241 M** |
+| Legado não financiado → pool | 0 | **32,911 M** |
+| Desempregados (`unemployed`) | 27,365 M | **60,278 M** (UR 93,3%) |
+| Estoque informal R6c | 8,525 M | 8,525 M + absorção do pool |
+| ILO `u(1−inf)/L` | 29,2% | **~80,1% no dia 0**; volta a ~29% quando o pool é absorvido |
+| Informalidade `stock/u` | 31,1% | 14,1% no dia 0 → **~68,7%** após absorção |
+| Informalidade de força `stock/L` | 13,2% | **~64,1%** após absorção |
+
+> A tabela usa o **estado atual** (semente `kServiceShare=0,30`, 37,2 M de legado).
+> Com a semente ILO de §10.3 (`S0 ≈ 29,6 M` no USA), o excedente cai para
+> ~25,3 M e o ponto de partida do UR sobe (o emprego inicial seria 29,6 M, não
+> 37,2 M); o **UR final do dia 0 é o mesmo** (o funding paga 4,3 M de qualquer
+> forma), mas o **salto** é menor (35,0 M → 60,3 M em vez de 27,4 M → 60,3 M).
+> A escolha do nível da semente muda o tamanho do choque, não o funding.
+
+Leituras obrigatórias:
+
+- **O ILO de longo prazo é invariante.** Hoje há 18,84 M verdadeiramente
+  desempregados (`u − stock = 27,365 − 8,525`). Depois do flip, quando o pool
+  de 32,911 M for absorvido pelo R6c, `u = 60,278 M` e `stock = 41,436 M` →
+  `truly_unemployed = 18,84 M`. A fórmula `u(1−inf)/L` dá o mesmo ~29%; o que
+  muda é a **classificação** (32,9 M deixam de ser “empregados a 1/9” e viram
+  informais) e a **distribuição da renda**.
+- **O ILO do dia 0 salta para ~80%** porque as separações entram nas faixas de
+  duração do R6c, não no estoque: a curva central converte ~6% na faixa 3–6,
+  ~24% na 6–12 e ~40% na 12+, então o grosso do pool é absorvido em ~4–6 meses
+  e o ILO cai de ~80% para ~37% em 90 d e ~29% em 12–18 meses (estimativa
+  analítica; medir na leva 2). O **UR** salta para 93,3% no dia 0 e cai junto.
+- **Comparação com a rampa do R6c:** sem a correção, o R6c 365 d satura o ILO
+  global em 5,4% (USA 5,38%) porque o pool é 27 M. Com a correção, o pool é
+  60 M; a absorção do R6c leva o estoque a ~41 M e o ILO de 365 d fica ~29%
+  (USA), não 5%. O R6c não fecha o ILO quando o excedente é contabilizado; a
+  saturação de 5% era artefato de manter 37 M de “empregados” a 1/9. Medir na
+  leva 2.
+- **A informalidade de força (~64%) não é o ILO informal (13% proxy).** O
+  estoque do R6c é um **pool de transição** (fração do desemprego absorvido),
+  não o emprego informal total da ILOSTAT. O `informality_force_share` atual
+  (13,2%) coincide com o proxy HIC por acidente; depois da correção ele não pode
+  ser lido como a taxa ILO. Ver D-ESC-8.
+- **A transição imediata é um choque de 93% de UR no dia 0.** Se o dono quiser
+  a transição honesta sem o degrau, a rampa declarada (D-ESC-1) distribui o
+  excedente em 12 meses, alinhada à rampa do R6c; a escolha muda o gate de
+  comida (D-101), o UR e o ILO do primeiro ano.
+
+### 10.3 Semente do dia 0 com dado ILO setorial
+
+**Fonte exata (já citada no repo):** `data/definitions/economy/sector_employment.json`
+usa ILOSTAT — *share of total employment by sector (modelled estimates, 2023)*.
+O arquivo hoje guarda **agricultura e indústria** para 5 nações-âncora
+(NGA, IND, BRA, DEU, USA) e **interpolação linear no log do índice de renda**
+para as demais. Serviços = `1 − agricultura − indústria` (USA 0,795; NGA 0,53;
+IND 0,32; BRA 0,71; DEU 0,717). O pipeline da leva 2/3 deve:
+
+1. acrescentar `services_share` por nação (setor `ECO_SECTOR_SER` / resíduo) e
+   gravar `status` (`ok`/`partial`/`missing`), `year` e `source` por linha;
+2. manter a interpolação por índice de renda como **proxy declarado** para
+   nação sem dado; nunca inventar um valor por país;
+3. para a informalidade, usar `informality.json` (ILOSTAT `EMP_NIFL_SEX_RT`,
+   95/179 nações com dado). **USA, CHN e SGP estão missing** e caem no proxy de
+   grupo: HIC 0,13, UMC 0,35, LMC 0,55, LIC 0,82. O “formal” de USA (0,87) é
+   proxy HIC, não observação; declarar isso no status (`no_data`).
+
+**Fórmula recomendada (composição ILO, nível consistente com a simulação):**
+
+```
+E_sim  = labor_force − building_jobs − u_sim      # emprego que a simulação já comporta
+S0     = E_sim × services_share                   # semente de serviço (ILO)
+formal = Σ business.jobs                          # livro formal existente (não fabricar)
+legacy = max(0, S0 − formal)                      # residual; o funding do §10.1 o corta
+alvo_formal_ILO = S0 × (1 − informal_rate)        # alvo de H6, não semente de posto
+```
+
+Por que **não** usar `E0 = labor_force × (1 − u_ILO)` como nível: para o USA,
+`u_ILO ≈ 4,1%`, `E0 ≈ 61,9 M` e `S0 ≈ 49,2 M` — 25% acima da semente atual
+(39,4 M). Com o funding de 4,3 M, o excedente iria a ~44,9 M (vs 32,9 M) e o
+choque do dia 0 pioraria. A **composição** vem da ILO; o **nível** fica no
+emprego que a simulação comporta. O alvo formal da ILO (43,2 M no USA) é a
+meta de H6, não um posto que se possa semear sem negócio.
+
+**Cobertura esperada:** o pipeline deve publicar `sector_nations_ok`,
+`sector_nations_proxy`, `informality_nations_ok` e `informality_nations_proxy`.
+Hoje o repo tem 5 âncoras setoriais e 95/179 nações de informalidade; não há
+dado setorial completo para flipar a semente. A leva 2/3 fecha o pipeline; a
+leva 2 pode rodar com o proxy declarado e o gate mede a diferença.
+
+### 10.4 Interação com os elos (5,0× / 5,4× / 1,8× / oferta)
+
+A correção é **neutra em folha**: a renda disponível total não muda, a força de
+trabalho não muda, a demanda agregada do dia 0 não muda. Logo:
+
+| Elo | Hoje | Correção (payroll-neutra) | Recuperação |
+|---|---:|---:|---:|
+| Renda disponível por trabalhador (disposable/L) | 0,0523 | 0,0523 | **0×** |
+| Receita por vaga (demanda/postos implicados) | 0,302 | 0,302 | **0×** |
+| Razão do elo 1 | 0,173 | 0,173 | **0×** (não fecha o 5,0×) |
+| Serviço ÷ consumo | 12,0% | 12,6–19,8% (se a propensão de serviço dos 4,3 M for 20–30%) | **1,05–1,65×** |
+| 1 + B2B/governo/exportação | 1,10 | 1,10 | **0×** |
+| Demanda atendida ÷ demanda | 10,6% | 10,6% | **0×** |
+
+- **Elo 1 (5,0×): não é fechado.** O salário do posto financiado sobe 8,66×
+  (0,024 → 0,2095), mas a renda **média** por trabalhador da força não muda: a
+  mesma folha agora paga 4,3 M em vez de 37,2 M. Redefinir o denominador para
+  “trabalhadores pagos” faria a razão parecer 0,87, mas seria troca de medida,
+  não ganho econômico. O 5,0× é um problema de **nível de demanda/preço**; só
+  H2 (preço ancorado no salário pago) ou renda/produtividade (H1/H4/H6) o move.
+- **Elo 2 (5,4×): melhora limitada pela concentração.** Os 4,3 M pagos a 0,2095
+  têm propensão a serviço maior que a média; se gastarem 20–30% da renda em
+  serviço (contra 12% da média), o gasto de serviço sobe ~85–175 mil/dia
+  (+31–65%) e a fatia vai a 15,8–19,8% do consumo, fechando 1,3–1,65× do 5,4×.
+  Se a propensão for a mesma 12%, fecha só 1,05×; 40% daria 2,0×, mas não está
+  medido. O cálculo já desconta o gasto de serviço que os 32,9 M separados
+  deixam de fazer. **Medir a propensão por estrato na leva 2**; não assumir o
+  teto.
+- **Elo 3 (1,8×) e oferta (9,4×): inalterados.** B2B/governo/exportação e o
+  estoque de 553 negócios não mudam com a folha; H4/H6 continuam necessários.
+
+### 10.5 O que re-baselina
+
+1. **`service_jobs` publicado** deixa de ser formal + legado + não financiado e
+   passa a ser formal + legado financiado. UI, histórico, `sector_workers`,
+   `sector_share`, migração e `market.jobs` mudam de nível (coordenar com a UI,
+   fora do escopo deste agente). Publicar `service_jobs_unfunded` (ON) para a
+   leitura da transição.
+2. **`service_wage` do status** deixa de ser a folha diluída (0,024) e passa a
+   ser o salário contratado (0,2095). O rótulo da UI e os números do 70× mudam;
+   não comparar séries antigas com novas sem a nota de quebra.
+3. **`service_payroll_full`** passa a ser a folha **financiada** (900 mil), não
+   a folha cheia de 7,8 M (que era a soma dos postos não financiados); o
+   `t16` passa a comparar a folha financiada com receita+caixa e as 2.587
+   violações do USA desaparecem por construção (se sobrar violação, o funding
+   está errado).
+4. **Atraso de serviço (C1).** O passivo fictício acumulado (`atrasado=9,86 B`
+   no log OFF de 10 d) é zerado na migração; o balanço (`arrears_service`,
+   `arrears_receivable`) re-baselina. Publicar `service_arrears_cleared` no
+   relatório de migração; não pagar o passivo antigo.
+5. **Informalidade/ILO/UR.** O ILO de longo prazo é invariante (~29% no USA),
+   mas `informality_rate`, `informality_force_share`, `truly_unemployed` e o UR
+   do primeiro ano mudam; o gate de comida (D-101) pode ser sensível à renda
+   dos 32,9 M separados (mesmo com a folha total conservada, a distribuição
+   muda).
+6. **Save/contrato.** Novos campos (`service_jobs_legacy_funded`,
+   `service_jobs_unfunded`, `service_payroll_funded`, marcador da rampa),
+   versão nova e migração; save antigo aplica o corte no primeiro tick ON, com
+   a mesma fórmula. Round-trip ON deve comparar o dia seguinte ao load.
+7. **Dados/constantes.** `sector_employment.json` ganha `services_share`;
+   `rework.json` ganha a flag e a janela de transição; `kServiceShare = 0,30`
+   sai do caminho do mundo (o fixture AGRIA/PORTUS mantém o comportamento
+   atual, `world_mode=false`).
+8. **Gates.** OFF byte-igual (flag nova false); ON 10/90/365 re-baselinam
+   comida, ILO, UR, drift, falências e t16; o doc do 70× e as séries de
+   `service_jobs`/`service_wage` são re-escritos com a nota de quebra.
+
+### 10.6 Bordas
+
+- **Nação/cidade sem dado ILO:** proxy de grupo/índice de renda, `no_data`
+  explícito; nenhum valor por país inventado.
+- **`S0 < Σ business.jobs`:** legado = 0, o livro formal vence; nunca negativo.
+- **`w_contratado <= 0` ou `power = 0`:** `funded = 0`, sem divisão; o legado
+  vai ao pool; só o livro formal pode ter atraso C1.
+- **Caixa/receita negativos ou choque:** `funded = 0`, todo o legado ao pool;
+  não criar posto negativo nem dívida do não financiado.
+- **Dia 0 antes do primeiro tick:** não há split; o primeiro tick ON aplica o
+  corte com a mesma fórmula; o status antes do tick mantém o valor salvo.
+- **Save/load:** determinismo; o corte roda no primeiro tick após o load, não
+  no load; comparar o dia seguinte no round-trip.
+- **`informality_endogenous` OFF:** o pool separado não tem absorvedor; o UR
+  salta e fica. A correção deve exigir R6c ON (ou declarar o choque); não
+  rodar a correção com o absorvedor desligado por padrão.
+- **`underemployment` ON:** a ordem é separação → pool → matriz R6d; o
+  subempregado não entra duas vezes (D-R6d-3).
+- **`services_demand` OFF:** sem semente/legado; a correção é ON-only e o pin
+  OFF continua byte-igual.
+- **Migração de save antigo:** limpar o atraso fictício; não pagar o passivo
+  de 37 M; publicar o valor limpo.
+- **Negativos/NaN:** todos os campos novos com `max(0, ...)` e guarda de
+  divisão; `std::clamp` nos shares.
+
+### 10.7 Decisões restantes (com recomendação)
+
+1. **D-ESC-1 — velocidade da transição.** Imediata (o texto do pedido) vs rampa
+   declarada de 12 meses alinhada ao R6c. **Recomendo a rampa de 12 meses**:
+   a imediata produz UR 93% e ILO ~80% no dia 0; a rampa distribui o mesmo
+   excedente e mantém o ILO/UR dentro de uma trajetória mensurável. Se o dono
+   quiser o choque honesto, a imediata fica registrada como variante.
+2. **D-ESC-2 — nível da semente.** `E0 = L × (1 − u_ILO)` (49,2 M no USA) vs
+   `E_sim` consistente com a simulação (29,6 M). **Recomendo `E_sim` × share
+   ILO**: a composição é dado, o nível não inventa um choque de 25%; o alvo
+   formal da ILO vira meta de H6.
+3. **D-ESC-3 — split formal/legado.** Não fabricar `service_jobs_formal` a
+   partir do share formal da ILO; o formal é `Σ business.jobs`. **Recomendo
+   manter o livro como a única fonte de formal** e usar o share ILO como alvo
+   de criação de negócio (H6).
+4. **D-ESC-4 — crédito da renda.** Pagar a folha financiada pela mistura dos
+   postos financiados; não aplicar o `paid_ratio` global à folha de serviço.
+   **Recomendo sim**; sem isso a diluição volta pela porta dos fundos.
+5. **D-ESC-5 — atraso antigo.** Zerar o atraso fictício na migração vs manter
+   com sunset. **Recomendo zerar** e publicar o valor; o passivo não tem lastro
+   (não foi devido), e mantê-lo infla as famílias sem dinheiro.
+6. **D-ESC-6 — contrato de status/UI.** `service_jobs` = formal + financiado;
+   `service_jobs_unfunded`/`service_jobs_seed` como diagnóstico. **Recomendo**
+   a mudança com nota de quebra e atualização da UI na mesma leva.
+7. **D-ESC-7 — flag.** Nova `rework.services_legacy_funding` default **false**,
+   sob `services_demand`, mantendo os pins ON atuais (55 k/37 M) reproduzíveis
+   até o gate de 90 d; flipar só depois do gate.
+8. **D-ESC-8 — medição da informalidade.** O estoque R6c é pool de transição,
+   não emprego informal ILO. **Recomendo** publicar
+   `informal_employment_share = stock/(formal+stock)` separado de
+   `informality_force_share` e comparar com o ILO (13% proxy HIC); não usar o
+   pool como a taxa ILO.
+9. **D-ESC-9 — gate de comida.** Medir com a rampa e o R6c; se o gate falhar,
+   a velocidade da transição ou o teto de funding é a alavanca, não calibrar
+   contra o ILO.
+10. **D-ESC-10 — sequência.** H1 (legado) → H2/H3 (preço/folha-alvo) → H4
+    (envelope) → H6 (oferta) → H5 (comida/composição). A correção do legado
+    sozinha não cria emprego formal; ela só para de esconder o desemprego.
+
+### 10.8 Resposta curta: quanto a correção fecha do 70×
+
+- **Diluição do salário:** 8,66× → 1× para o posto financiado. **Fecha 100%**
+  desse sintoma (é o que a leva 1 passa a medir).
+- **70× da demanda (680 mil implicados vs 49,7 M reais):** a correção é
+  payroll-neutra, então **fecha 0× diretamente**. O único canal indireto é o
+  elo 2 (serviço/consumo): 1,0–1,65×; na faixa central 1,3–1,5×, 73× vai para
+  **49–56×**; no teto 1,65×, ~44×. Isso fecha **~25–40% do 70×** no melhor
+  caso medido (e 0% se a propensão de serviço dos 4,3 M for a mesma média).
+- **Gap de emprego formal de negócio (55 mil vs 49,7 M):** **0×**; o estoque de
+  553 negócios não muda. Se o legado financiado (4,3 M) for contado como
+  emprego pago, o gap ao alvo formal ILO do USA (43,2 M) cai de ~900× para
+  ~10×, mas isso é **reclassificação** de legado pago, não criação de negócio
+  formal. H6 é o único canal que fecha o gap de negócio.
+- **Conclusão:** a correção é **necessária para a honestidade do livro** e para
+  destravar a leitura do 5,0×/5,4×, mas **não é suficiente** para o 70×. O 70×
+  é demanda + oferta; a correção do legado remove o sintoma (salário diluído),
+  não a causa (envelope formal pequeno). A ordem recomendada continua a do §7,
+  com a correção do legado como pré-requisito de H1/H3, não como substituto.
