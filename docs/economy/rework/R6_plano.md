@@ -302,10 +302,25 @@ financiada) é o critério. Nada foi calibrado nesta leva.
 
 ## Fase B (b) — investimento endógeno: leva 1 de desenho (03/12/2026)
 
-**Status: DESENHO CONCLUÍDO, SEM IMPLEMENTAÇÃO.** O contrato completo está em
-`docs/economy/rework/FB_desenho.md`; nada de jogo, dado, save, cena ou UI foi
-alterado. Flag proposta `rework.investment_endogenous`, default **false**;
-OFF byte-idêntico aos pins atuais.
+**Status: IMPLEMENTADO atrás da flag (b1, 03/12/2026), default `false`; sem
+flip.** O contrato completo e a caracterização estão em
+`docs/economy/rework/FB_desenho.md` §8. Núcleo/assert t16/save aditivo v46 em
+`9d110ea2`/`24f24b6b`/`b4864913`; correção dos dois testes (EMA pura e shrink
+por capacidade) + harness A/B em `0bbbb2c3`.
+
+Gates: `sim_unit_tests` **357/357** (13.701 asserções); OFF 10 d
+`trajectory=d5365133…` byte-igual; RT OFF `21574544…`/`634fabfe…`; RT ON
+b+c+d+invest 31 = 30+1 `758fbc28…`/`87423848…` (0 diffs); 90 d b+c+d SEM
+invest `5b2c258d…` (probe neutro) e ON `c80070c0…`, comida 26/179 nos dois, 0
+falências, 0 violações. Com ON o caminho antigo de entrada/saída semanal é
+substituído pelo fechamento mensal: nascimentos 4.004 → 289 e emprego formal de
+serviço 6,39 M → 0,77 M nas 5 nações do diagnóstico (USA/CHN/NGA/SGP/BRA),
+ILO e informalidade praticamente estáveis. Contador D-FB-16 dominante (sem
+`no_data`): `budget_low=1.237` > `margin_low=986` > `queue_full=336` >
+`daily_cap=63` > `unmet_low=48`; `affordable_low=no_land=sector_cap=0`. O
+contador é cidade×setor (sem dimensão de renda). O 365 d ON b+c+d+invest está
+desanexado (`G:/opengs_tmp/r6/fb1_on365.json`) e o resultado fica pendente
+para a próxima sessão. **Sem merge/flip.**
 
 Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb_diag.json`): o teto
 `kServiceMaxPerSector = 4` (e `kServiceOpensPerDay = 5`) existe, mas no run de

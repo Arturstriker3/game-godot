@@ -1,9 +1,9 @@
 # Fase B — investimento endógeno (leva 1: DESENHO)
 
-> **Status:** desenho aprovado para implementação futura. **Nada foi implementado**
-> nesta leva: sem mudança de jogo, dado, save, cena ou UI. O único código tocado
-> foi um probe temporário em `G:/opengs_tmp/r6/` (fora do repositório).
-> Flag proposta: `rework.investment_endogenous` — **default `false`**.
+> **Status:** desenho aprovado; **leva b1 IMPLEMENTADA atrás da flag**
+> (`rework.investment_endogenous`, default `false`) em 03/12/2026 — ver §8.
+> Núcleo/teste/save: `9d110ea2`/`24f24b6b`/`b4864913`; correção dos dois testes
+> (EMA pura e shrink) + harness: `0bbbb2c3`. Sem flip nesta leva.
 > Base: `rework/r6-trabalho` @ `06199c22` (R6a ON; R6b/c/d OFF; IA e bancos ON).
 
 ## 0. Resumo executivo
@@ -658,3 +658,104 @@ O probe só lê `get_status`, `get_services_detail`, `get_city_status` e
 3. Assert t16 + testes de conservação (`money_total`, ativos, dívida).
 4. Prova OFF byte-idêntica, RT `N = K + (N−K)`, ON 10/90/365, long-run 3650.
 5. QA independente antes de qualquer flip. **Sem merge/flip nesta leva.**
+
+## 8. Implementação (leva b1 — 03/12/2026)
+
+**Estado:** núcleo, assert t16 e save aditivo v46 commitados
+(`9d110ea2`, `24f24b6b`, `b4864913`); a correção dos dois testes que falharam na
+etapa 4 e o harness A/B estão em `0bbbb2c3`. A flag continua **default
+`false`**; nada foi calibrado e não houve flip.
+
+### 8.1 Decisões de implementação (as duas falhas da etapa 4)
+
+1. **`ema_step` é função PURA e não semeia.** Ao contrário do primeiro teste,
+   a função (`investment_endogenous.h:57`) só faz
+   `current + α × (sample − current)`, com `α = 1/30`; o único caso de
+   "semeadura" é `current` não finito, que adota a amostra. Quem semeia é o
+   chamador: `service_investment_observe` (`services.cpp:1423`) grava a amostra
+   inteira quando `service_margin_obs == 0` e só depois passa a usar a EMA. O
+   teste foi dividido: `ema_step` pura (passo `0,20/30`, `α=1` salta, `α=0`
+   congela, amostra inválida mantém a memória) e um teste próprio da integração
+   (primeira observação entra inteira; a segunda aplica `1/30`).
+2. **`shrink_business` corta CAPACIDADE, não demite proporcionalmente.** A
+   função (`investment_endogenous.h:231`) reduz `capacity` e `jobs` em
+   10%/mês e aplica `workers = min(workers, jobs)`; a demissão só acontece
+   quando a capacidade de emprego fica abaixo dos trabalhadores. O teste cobre
+   a escada `jobs 100 → 90 → 81 → 72,9` com 80 trabalhadores: nas duas
+   primeiras rodadas `released = 0`; na terceira, 7,1 são liberados. A
+   demissão proporcional foi rejeitada (decisão do orquestrador) e a regra
+   está documentada no comentário do teste.
+
+### 8.2 Suíte
+
+`sim_unit_tests` **357/357** (13.701 asserções), incluindo os oito casos novos
+do investimento (EMA/semeadura, gate, projeto/orçamento, funding, depreciação,
+saída, bordas sem banco/setor vazio, flag OFF inerte, fechamento mensal e
+round-trip ON). Os artefatos de build/run estão em `G:/opengs_tmp/r6/`
+(`fb1_build_unit*.log`, `fb1_unit_tests*.log`).
+
+### 8.3 Gates sob lock (DLL de debug recompilada)
+
+| Gate | Comando | Resultado |
+|---|---|---|
+| OFF 10 d | `c1 --days=10 --r5-diag` | `trajectory=d5365133…` (byte-igual ao pin), drift −0,003502, comida v2 0/179, 0 falências, 0 violações |
+| RT OFF 31 = 30+1 | `economy_save_load_roundtrip_test --days=31 --save-at=30` (people/serviços/underemployment OFF) | save `21574544…`, status `634fabfe…`, `load diff: nenhum` |
+| RT ON b+c+d+invest 31 = 30+1 | mesmo + `--investment-endogenous=1` | save `758fbc28…`, status `87423848…`, direto == split (0 diffs, 44,22 MB) |
+| 90 d b+c+d SEM invest | probe instrumentado, `--investment-endogenous=0` | `5b2c258d…` (igual ao pin do R6d; diagnostica é neutro), drift +0,002908, comida 26/179 |
+| 90 d b+c+d+invest | probe instrumentado, `--investment-endogenous=1` | `c80070c0…`, drift −0,002783, comida 26/179, 0 falências, 0 violações |
+
+Os JSON/logs de 90 d e o probe: `G:/opengs_tmp/r6/fb1_*.json/.log`. O probe
+(`fb1_diag_invest.gd`, fora do repositório) é a cópia de diagnóstico do `c1`
+que lê `get_services_detail`/`get_city_status`; ele reproduz `5b2c258d` no
+braço sem investimento, o que prova que a instrumentação não altera o mundo.
+
+### 8.4 Caracterização 90 d (b+c+d, SEM calibrar)
+
+Com a flag ON, o caminho antigo de entrada/saída semanal
+(`services_open_close`) **não roda**: entrada, saída e depreciação passam a ser
+decididas no fechamento mensal (`service_investment_monthly`) e na conclusão
+diária dos projetos. Por isso o número de nascimentos de negócios de serviço cai
+muito e não há mortes por `loss_days` no braço ON. Não é um ajuste de
+balanceamento — é o desenho (b) substituindo o gate antigo; a calibração é a
+próxima leva.
+
+| nação | nasc OFF | nasc ON | mortes OFF | mortes ON | emprego formal serviço OFF | emprego formal serviço ON | ILO OFF | ILO ON | informalidade OFF | informalidade ON |
+|---|---|---|---|---|---|---|---|---|---|---|
+| USA | 1.085 | 67 | 87 | 0 | 738.998 | 48.994 | 29,234% | 29,201% | 31,062% | 31,095% |
+| CHN | 1.447 | 132 | 8 | 0 | 3.344.839 | 417.523 | 23,665% | 23,495% | 45,403% | 45,636% |
+| NGA | 498 | 49 | 1 | 0 | 716.402 | 67.747 | 11,960% | 11,881% | 77,374% | 77,515% |
+| SGP | 41 | 8 | 2 | 0 | 43.649 | 12.324 | 32,585% | 32,491% | 31,295% | 31,358% |
+| BRA | 933 | 33 | 2 | 0 | 1.547.445 | 222.467 | 23,035% | 22,882% | 46,117% | 46,326% |
+| **total 5** | **4.004** | **289** | **100** | **0** | **6.391.333** | **769.055** | — | — | — | — |
+
+- **Investimento ON (5 nações):** capex 3.553.095,42; 563 projetos iniciados e
+  289 concluídos. O ILO e a informalidade praticamente não se movem (±0,2 p.p.);
+  a comida fica igual (26/179, mediana 1,0) e o drift ON é −0,002783 (máx.
+  diário 0,004671) contra +0,002908 no OFF.
+- **Contador D-FB-16 dominante (ON, 5 nações, cidade×setor, cumulativo):**
+  `no_data=3.307` (elegibilidade: menos de 30 observações, receita zero ou
+  `s_l` fora da banda), `budget_low=1.237`, `margin_low=986`,
+  `queue_full=336`, `daily_cap=63`, `unmet_low=48`, `affordable_low=0`,
+  `no_land=0`, `sector_cap=0`. Excluindo `no_data`, a **restrição dominante é o
+  orçamento mensal** (`budget_low`), seguida da margem (`margin_low`); solo e
+  teto de setor **não** são gargalo neste braço. O contador é por cidade×setor
+  (contrato implementado); ele **não** tem dimensão de grupo de renda, e nenhuma
+  foi inventada aqui.
+- **Setores (ON, 5 nações, nascimentos):** `maintenance_repair` 49,
+  `passenger_transport` 42, `personal_services` 42, `telecom` 42,
+  `cleaning_security_waste` 29, `it` 22, `food_service` 20, `retail` 20,
+  `leisure_culture` 15, `education` 6, `finance` 1, `health` 1.
+- **Empregos formais de serviço** caem de 6,39 M para 0,77 M nos cinco países
+  porque o braço OFF acumula aberturas automáticas do caminho antigo; o braço
+  ON só tem a semente + os projetos mensais. É o efeito a calibrar, não um
+  resultado a esconder.
+
+### 8.5 Pendência: 365 d
+
+O 365 d ON b+c+d+invest está **desanexado** (script
+`G:/opengs_tmp/r6/fb1_run365.ps1`, saída `fb1_on365.json`, log
+`fb1_on365.log`) e roda sob o lock `G:/opengs_tmp/opengs_godot_test.lock`.
+Resultado pendente nesta escrita; a próxima sessão deve ler
+`trajectory_sha256`, comida v2, drift, falências, violações e os contadores do
+`fb_diag` do fecho. **Nada aqui foi commitado no código**: os artefatos ficam em
+`G:/opengs_tmp/r6/`.
