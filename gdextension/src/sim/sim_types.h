@@ -1071,6 +1071,34 @@ struct WorldState;
 		unsigned long long name_seed = 0;
 	};
 
+	// FB b1 (rework.investment_endogenous): projeto de capex de servico na
+	// fila por cidade. O financiamento e o capital sao decididos uma vez (no
+	// fechamento mensal); a capacidade entra em `service_open_funded` depois
+	// de `kServiceInvestmentBuildDays`. Nenhum campo e' dinheiro: o caixa ja'
+	// foi movido no ato do funding; `capital` e' o ativo criado.
+	struct ServiceCapexProject {
+		// 0 = aguardando funding; 1 = em obra (financiado).
+		static constexpr int kQueued = 0;
+		static constexpr int kBuilding = 1;
+		// Origem do funding (relatorio; nunca decide sozinha).
+		static constexpr int kFundingNone = 0;
+		static constexpr int kFundingCash = 1;
+		static constexpr int kFundingSavings = 2;
+		static constexpr int kFundingCredit = 3;
+		static constexpr int kFundingMixed = 4;
+		int sector = -1;
+		double capacity = 0.0;
+		double capital = 0.0;
+		int created_day = 0;
+		int ready_day = 0;
+		double ema_at_decision = 0.0;
+		int funding_source = kFundingNone;
+		int status = kQueued;
+		double from_cash = 0.0;
+		double from_savings = 0.0;
+		double from_credit = 0.0;
+	};
+
 	// Reserva mineral do território da cidade para um produto. D-086 (decisão do
 	// dono): é só REFERÊNCIA de profundidade — escala a curva de custo do
 	// aprofundamento e a fatia que cada estágio reivindica; a extração NUNCA
@@ -2597,6 +2625,57 @@ struct Region {
 		double service_v_posted[kMaxServiceSectors] = {};
 		double service_jobs_posted = 0.0;
 		int service_demand_day = -1;
+		// ------------------------------------------------------------------
+		// FB b1 (rework.investment_endogenous, SERVICOS): estado por cidade.
+		// So' e' escrito, publicado e serializado com a flag ON; OFF nao
+		// ganha chave, campo nem caminho (pins do R6a/R6b/R6c/R6d valem).
+		//
+		// EMA de 30 d da margem por setor calculada do LIVRO do negocio
+		// (fallback no mercado quando nao ha negocio formal). `obs` conta dias
+		// validos ate 30; antes disso o setor fica `no_data` e nao investe.
+		// `shrinking` e' a saida gradual D-FB-09; `depreciation_acc` e' a baixa
+		// contabil acumulada (nao e' dinheiro).
+		// ------------------------------------------------------------------
+		double service_margin_ema[kMaxServiceSectors] = {};
+		int service_margin_obs[kMaxServiceSectors] = {};
+		int service_margin_last_day[kMaxServiceSectors] = {};
+		double service_depreciation_acc[kMaxServiceSectors] = {};
+		double service_capital_stock[kMaxServiceSectors] = {};
+		// Baixa do mes corrente ainda nao consumida pela contabilidade (custo
+		// nao monetario que reduz o dividendo; ver phase_accounting).
+		double service_depreciation_month = 0.0;
+		bool service_shrinking[kMaxServiceSectors] = {};
+		int service_shrink_months[kMaxServiceSectors] = {};
+		std::vector<ServiceCapexProject> service_capex_queue;
+		double service_profit_month = 0.0;
+		double service_investment_budget = 0.0;
+		// Caixa ja' comprometido com projetos NESTE mes. O pagamento a obra
+		// fica no proprio pool de servicos (construcao e' servico), entao o
+		// mesmo caixa nao pode financiar dois projetos no mesmo fechamento.
+		double service_investment_cash_committed = 0.0;
+		int service_investment_day = -1;
+		double service_investment_capex_total = 0.0;
+		int service_investment_started = 0;
+		int service_investment_completed = 0;
+		int service_opens_today = 0;
+		// Contadores D-FB-16 (diagnostico obrigatorio). Primeiro gate que barra
+		// o setor no fechamento mensal; acumulados no run (nao mudam o mundo).
+		int service_diag_unmet_low[kMaxServiceSectors] = {};
+		int service_diag_margin_low[kMaxServiceSectors] = {};
+		int service_diag_affordable_low[kMaxServiceSectors] = {};
+		int service_diag_no_land[kMaxServiceSectors] = {};
+		int service_diag_daily_cap[kMaxServiceSectors] = {};
+		int service_diag_sector_cap[kMaxServiceSectors] = {};
+		int service_diag_queue_full[kMaxServiceSectors] = {};
+		int service_diag_no_data[kMaxServiceSectors] = {};
+		int service_diag_budget_low[kMaxServiceSectors] = {};
+		// QA t16 (D-FB-13): diagnostico do assert salario <= receita + caixa
+		// no pagamento da folha de servicos. Runtime puro (nao decide nada,
+		// nao vai ao save); `service_revenue_prev` guarda a receita do dia
+		// anterior antes do reset, porque a folha roda antes da contabilidade.
+		double service_revenue_prev = 0.0;
+		double service_t16_headroom = 0.0;
+		long long service_t16_violations = 0;
 		// F8: vagas de serviço efetivamente preenchidas (ver labor_day).
 		double service_workers = 0.0;
 		// F9: vagas de serviço PAGAS (preenchidas pelo setor simulado). O

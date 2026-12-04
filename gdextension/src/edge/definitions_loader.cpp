@@ -894,6 +894,12 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// save); o estado novo (matriz 3x3) so' existe com ela ON.
 	sim_core_.set_underemployment(
 		bool(values.get("underemployment", false)));
+	// FB b1 (rework.investment_endogenous): investimento endogeno em SERVICOS.
+	// Default COMPILADO false e SEM flip nesta leva; o harness liga por
+	// `--investment-endogenous=1`. OFF = nenhum calculo/campo/save/status novo.
+	// A industria (b2) continua congelada (D-FB-11).
+	sim_core_.set_investment_endogenous(
+		bool(values.get("investment_endogenous", false)));
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1149,6 +1155,11 @@ Dictionary EconomySim::get_rework_params() const {
 		ws_.informality_formalization_demand;
 	// R6d (rework.underemployment): estado efetivo da flag do subemprego.
 	out["underemployment"] = ws_.underemployment;
+	// FB b1 (rework.investment_endogenous): estado efetivo + escopo declarado.
+	// O bloco "investment_endogenous_scope" evita ler o "false" da industria
+	// (b2) como se o investimento de servico estivesse desligado.
+	out["investment_endogenous"] = ws_.investment_endogenous;
+	out["investment_endogenous_industry"] = false;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

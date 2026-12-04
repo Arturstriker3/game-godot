@@ -442,6 +442,26 @@ constexpr double kServiceEducationNeedPerCapita = 0.000015;
 constexpr double kServiceHealthSatisfactionBonus = 0.03;
 constexpr double kServiceEducationRateBonus = 0.60;
 
+// FB b1 (rework.investment_endogenous) - investimento endogeno em SERVICOS.
+// Defaults DECLARADOS do desenho (docs/economy/rework/FB_desenho.md,
+// D-FB-01..16); nao sao dado observado e a calibracao fica para depois.
+// Nada aqui roda com a flag OFF.
+constexpr double kServiceInvestmentEmaAlpha = 1.0 / 30.0;
+constexpr int kServiceInvestmentMinObs = 30;
+constexpr double kServiceInvestmentRetention = 0.50;
+constexpr double kServiceInvestmentUnmetShare = 0.10;
+constexpr double kServiceInvestmentLaborShareMin = 0.20;
+constexpr double kServiceInvestmentLaborShareMax = 0.95;
+constexpr double kServiceInvestmentDepreciationService = 0.04;  // ao ano
+constexpr double kServiceInvestmentDepreciationStructure = 0.02;  // ao ano
+constexpr double kServiceInvestmentMaintenanceShare = 0.50;
+constexpr double kServiceInvestmentShrinkMargin = -0.05;
+constexpr int kServiceInvestmentShrinkMonths = 6;
+constexpr double kServiceInvestmentShrinkRate = 0.10;
+constexpr int kServiceInvestmentBuildDays = 30;
+constexpr int kServiceInvestmentQueueMax = 8;
+constexpr int kServiceInvestmentDaysPerMonth = 30;
+
 // Até esta distância, o vendedor do mesmo país é considerado mercado regional.
 constexpr double kRegionalRadiusKm = 500.0;
 

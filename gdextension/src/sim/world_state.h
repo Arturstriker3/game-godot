@@ -1657,6 +1657,18 @@ struct WorldState {
 	// media paga por nivel na distribuicao de estratos. A flag e' configuracao
 	// de fluxo (nao vai ao save); o bloco de estado so' existe com ela ON.
 	bool underemployment = false;
+	// FB b1 (rework.investment_endogenous): investimento endogeno em SERVICOS.
+	// Default COMPILADO FALSE e SEM flip nesta leva. OFF = nenhum calculo,
+	// chave de status ou bloco de save novo (pins do R6a/R6b/R6c/R6d valem).
+	// ON liga a EMA de 30 d da margem por cidade x setor, o gatilho
+	// margem>=8% + unmet>=10%, a fila/orcamento mensal de projetos, o funding
+	// caixa->poupanca->credito, a depreciacao e a saida gradual. A flag e'
+	// configuracao de fluxo (nao vai ao save); o bloco aditivo `investment` so'
+	// existe com ela ON e o marcador `service_investment_day` por cidade.
+	bool investment_endogenous = false;
+	// Indústria (b2) fica congelada nesta leva; o desenho D-FB-11 limita o
+	// escopo a serviços. O campo existe só para o status declarar o escopo.
+	bool investment_endogenous_industry = false;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.

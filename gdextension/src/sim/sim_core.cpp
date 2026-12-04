@@ -1077,6 +1077,10 @@ void SimCore::phase_reset() {
 		city.government_goods_spend = 0.0;
 		city.tariff_revenue = 0.0;
 		city.service_wage_bill = 0.0;
+		// QA t16: a folha roda antes da contabilidade do dia; guarda a receita
+		// realizada ONTEM para o assert salario <= receita + caixa. Runtime
+		// puro (nao entra no save nem decide nada).
+		city.service_revenue_prev = city.service_revenue;
 		city.service_revenue = 0.0;
 		city.service_profit = 0.0;
 		city.opex_revenue = 0.0;
@@ -1389,9 +1393,26 @@ void SimCore::phase_accounting() {
 		// quase nunca era alcançado e retinha o lucro para sempre: a cidade
 		// pagava serviços sem receber o lucro de volta e esgotava a poupança
 		// que compra comida (SDN-KHA, SOL-HAR em 365 d, F8).
-		const double service_distribution = std::min(
-			std::max(0.0, city.service_profit * kCapitalDistribution),
-			service_surplus);
+		// FB b1 (rework.investment_endogenous): retencao de 50% do lucro de
+		// servico (D-FB-03) e a depreciacao como custo nao monetario. O que
+		// fica retido permanece no service_cash e e' o orcamento dos projetos
+		// do mes; nada e' criado/destruido. OFF mantem a expressao de sempre,
+		// termo a termo.
+		double service_distribution = 0.0;
+		if (ws_.investment_endogenous) {
+			const double profit_after_depreciation = std::max(0.0,
+				city.service_profit - city.service_depreciation_month);
+			city.service_profit_month += profit_after_depreciation;
+			service_distribution = std::min(
+				profit_after_depreciation * kCapitalDistribution
+					* (1.0 - kServiceInvestmentRetention),
+				service_surplus);
+			city.service_depreciation_month = 0.0;
+		} else {
+			service_distribution = std::min(
+				std::max(0.0, city.service_profit * kCapitalDistribution),
+				service_surplus);
+		}
 		city.service_pay(service_distribution, City::kR1Dividends);
 		city.government_budget += state_distribution;
 		// §19 W3: a renda de capital do dia SOMA ao crédito pendente em vez de

@@ -937,8 +937,23 @@ public:
 		double* basic_cost_pc = nullptr) const;
 	bool service_open(City& city, int sector, double capacity,
 		double capital);
+	// FB b1: cria o negocio ja' financiado (o caixa saiu no ato do funding;
+	// aqui so' nasce o ativo, sem debitar de novo). `pop_capital` e' a parcela
+	// da POP devolvida no fechamento, como em `service_open`.
+	bool service_open_funded(City& city, int sector, double capacity,
+		double capital, double pop_capital);
 	void service_close(ServiceBusiness& business);
 	void seed_services();
+	// FB b1: liga o investimento endogeno de servicos (configuracao de fluxo).
+	void set_investment_endogenous(bool on);
+	// FB b1: observacao diaria da margem (fim do dia, serial por cidade).
+	void service_investment_observe(City& city);
+	// FB b1: conclusao diaria dos projetos prontos (serial por cidade).
+	void service_investment_daily(City& city);
+	// FB b1: fechamento mensal (depreciacao, saida, funding e novos projetos).
+	void service_investment_monthly(City& city);
+	// FB b1: tenta financiar um projeto da fila; devolve true se ficou em obra.
+	bool service_investment_fund(City& city, ServiceCapexProject& project);
 
 	// ------------------------------------------------------------------
 	// S6b — helpers de load/setup movidos da fachada.

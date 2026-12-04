@@ -6149,6 +6149,91 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		out["service_v_star"] = v_star;
 		out["service_v_posted"] = v_posted;
 		out["service_demand_day"] = city.service_demand_day;
+		// QA t16: diagnostico do assert folha <= receita(ontem) + caixa.
+		out["t16_wage_headroom"] = city.service_t16_headroom;
+		out["t16_violations"] = city.service_t16_violations;
+	}
+	// FB b1 (rework.investment_endogenous): contrato de leitura SO' no ON.
+	// OFF nao ganha chave nova (pins R6a/R6b/R6c/R6d).
+	if (ws_.investment_endogenous) {
+		Dictionary investment;
+		investment["on"] = true;
+		investment["last_day"] = city.service_investment_day;
+		investment["profit_month"] = city.service_profit_month;
+		investment["budget"] = city.service_investment_budget;
+		investment["capex_total"] =
+			city.service_investment_capex_total;
+		investment["started"] = city.service_investment_started;
+		investment["completed"] = city.service_investment_completed;
+		Array margin_ema;
+		Array margin_obs;
+		Array depreciation;
+		Array capital_stock;
+		Array shrinking;
+		Array shrink_months;
+		Array diag_no_data;
+		Array diag_unmet_low;
+		Array diag_margin_low;
+		Array diag_affordable_low;
+		Array diag_no_land;
+		Array diag_daily_cap;
+		Array diag_sector_cap;
+		Array diag_queue_full;
+		Array diag_budget_low;
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			margin_ema.append(city.service_margin_ema[sector]);
+			margin_obs.append(city.service_margin_obs[sector]);
+			depreciation.append(city.service_depreciation_acc[sector]);
+			capital_stock.append(city.service_capital_stock[sector]);
+			shrinking.append(city.service_shrinking[sector]);
+			shrink_months.append(city.service_shrink_months[sector]);
+			diag_no_data.append(city.service_diag_no_data[sector]);
+			diag_unmet_low.append(city.service_diag_unmet_low[sector]);
+			diag_margin_low.append(city.service_diag_margin_low[sector]);
+			diag_affordable_low.append(
+				city.service_diag_affordable_low[sector]);
+			diag_no_land.append(city.service_diag_no_land[sector]);
+			diag_daily_cap.append(city.service_diag_daily_cap[sector]);
+			diag_sector_cap.append(city.service_diag_sector_cap[sector]);
+			diag_queue_full.append(city.service_diag_queue_full[sector]);
+			diag_budget_low.append(city.service_diag_budget_low[sector]);
+		}
+		investment["margin_ema"] = margin_ema;
+		investment["margin_obs"] = margin_obs;
+		investment["depreciation_acc"] = depreciation;
+		investment["capital_stock"] = capital_stock;
+		investment["shrinking"] = shrinking;
+		investment["shrink_months"] = shrink_months;
+		Dictionary diag;
+		diag["no_data"] = diag_no_data;
+		diag["unmet_low"] = diag_unmet_low;
+		diag["margin_low"] = diag_margin_low;
+		diag["affordable_low"] = diag_affordable_low;
+		diag["no_land"] = diag_no_land;
+		diag["daily_cap"] = diag_daily_cap;
+		diag["sector_cap"] = diag_sector_cap;
+		diag["queue_full"] = diag_queue_full;
+		diag["budget_low"] = diag_budget_low;
+		investment["diag"] = diag;
+		Array queue;
+		for (const ServiceCapexProject& project :
+				city.service_capex_queue) {
+			Dictionary row;
+			row["sector"] = project.sector;
+			row["capacity"] = project.capacity;
+			row["capital"] = project.capital;
+			row["created_day"] = project.created_day;
+			row["ready_day"] = project.ready_day;
+			row["ema_at_decision"] = project.ema_at_decision;
+			row["funding_source"] = project.funding_source;
+			row["status"] = project.status;
+			row["from_cash"] = project.from_cash;
+			row["from_savings"] = project.from_savings;
+			row["from_credit"] = project.from_credit;
+			queue.append(row);
+		}
+		investment["capex_queue"] = queue;
+		out["investment"] = investment;
 	}
 	return out;
 }
