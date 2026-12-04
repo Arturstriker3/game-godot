@@ -98,6 +98,9 @@ var _underemployment_set := false
 # SERVICOS. Sem override vale o rework.json (default FALSE; sem flip).
 var _investment_endogenous_on := false
 var _investment_endogenous_set := false
+# FB b2: sub-chave industrial (`--investment-industry=0/1`).
+var _investment_industry_on := false
+var _investment_industry_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -190,6 +193,14 @@ func _init() -> void:
 			_investment_endogenous_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-industry="):
+			_investment_industry_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
+		elif arg.begins_with("--investment-industry"):
+			_investment_industry_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -229,6 +240,10 @@ func _init() -> void:
 		_investment_endogenous_on = \
 			OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "0"
 		_investment_endogenous_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "":
+		_investment_industry_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
+		_investment_industry_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -437,6 +452,12 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("investment_endogenous", false))
 		if _investment_endogenous_set:
 			params["investment_endogenous"] = _investment_endogenous_on
+		params["investment_endogenous_industry"] = bool(
+			_load_dict(REWORK_PATH).get(
+				"investment_endogenous_industry", false))
+		if _investment_industry_set:
+			params["investment_endogenous_industry"] = \
+				_investment_industry_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -463,11 +484,17 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("investment_endogenous", false))
 		if _investment_endogenous_set:
 			investment_on = _investment_endogenous_on
-		if services_on or informality_on or investment_on:
+		var industry_on := bool(
+			_load_dict(REWORK_PATH).get(
+				"investment_endogenous_industry", false))
+		if _investment_industry_set:
+			industry_on = _investment_industry_on
+		if services_on or informality_on or investment_on or industry_on:
 			sim.set_rework_params({
 				"services_demand": services_on,
 				"informality_endogenous": informality_on,
 				"investment_endogenous": investment_on,
+				"investment_endogenous_industry": industry_on,
 			})
 
 
@@ -666,6 +693,17 @@ func _run() -> void:
 	print("[roundtrip] split %d+%dd  save=%s (%.2f MB) status=%s" % [
 		_save_at, _days - _save_at, split.get("save_sha256", "?"), split_mb,
 		split.get("status_sha256", "?")])
+	var block_bytes := 0
+	var block_plants := 0
+	if _straight_save.has("investment_industry"):
+		var block: Variant = _straight_save["investment_industry"]
+		var block_json := JSON.stringify(block, "", true, true)
+		block_bytes = block_json.length()
+		if block is Dictionary:
+			var plants: Dictionary = (block as Dictionary).get("plants", {})
+			block_plants = plants.size()
+	print("[roundtrip] bloco investment_industry: %d bytes, %d plantas" % [
+		block_bytes, block_plants])
 	if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
 		var save_diff := _first_diff(_straight_save, _split_save, "save")
 		if not save_diff.is_empty():

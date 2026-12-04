@@ -997,6 +997,9 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// das flags) e preservado por `reset_all`. Nenhuma chave do save muda.
 	ws.r3.reset_all();
 	ws.world_price.reset();
+	// FB b2: o marcador do bloco industrial e' derivado do save; recomeca -1
+	// em todo load (nunca herda da instancia anterior).
+	ws.investment_industry_day = -1;
 	// R3b: a base de rateio da rampa do `transport_cash` tambem e runtime puro;
 	// o estoque legado (que E serializado) continua no save e sera devolvido
 	// conforme a atividade de frete medida daqui em diante.

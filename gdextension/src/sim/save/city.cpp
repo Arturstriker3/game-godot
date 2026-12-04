@@ -211,6 +211,25 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			block["capex_queue"] = queue;
 			entry["investment"] = block;
 		}
+		// FB b2: estado industrial POR CIDADE (orcamento/lucro do mes, baixa
+		// acumulada e contadores). Aditivo, so' com a sub-chave ON; sem ele o
+		// load deixa zerado. O bloco por predio fica no nivel do save
+		// (`investment_industry`).
+		if (ws.investment_endogenous && ws.investment_endogenous_industry
+				&& city.industry_investment_day >= 0) {
+			Dictionary block;
+			block["version"] = 1;
+			block["last_day"] = city.industry_investment_day;
+			block["profit_month"] = city.industry_profit_month;
+			block["budget"] = city.industry_investment_budget;
+			block["depreciation_month"] = city.industry_depreciation_month;
+			block["depreciation_due"] = city.industry_depreciation_due;
+			block["capital_stock"] = city.industry_capital_stock;
+			block["capex_total"] = city.industry_investment_capex_total;
+			block["started"] = city.industry_investment_started;
+			block["completed"] = city.industry_investment_completed;
+			entry["investment_industry_city"] = block;
+		}
 		entry["service_wage"] = city.service_wage;
 		entry["service_wage_bill"] = city.service_wage_bill;
 		entry["service_revenue"] = city.service_revenue;
@@ -404,6 +423,40 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 	}
 	data["buildings"] = buildings;
 
+	// FB b2 (rework.investment_endogenous + industry): bloco ADITIVO por
+	// predio, so' com a sub-chave ON e depois do marcador. Sem o bloco (save
+	// antigo/ON novo) o load deixa o estado zerado e a primeira observacao
+	// semeia a EMA do livro corrente, sem reprojetar projeto nenhum.
+	if (ws.investment_endogenous && ws.investment_endogenous_industry
+			&& ws.investment_industry_day >= 0) {
+		Dictionary block = make_object();
+		block["version"] = 1;
+		block["on"] = true;
+		block["last_day"] = ws.investment_industry_day;
+		Dictionary plants = make_object();
+		for (const Building& building : ws.buildings) {
+			if (building.margin_obs <= 0 && building.capital_stock <= 0.0
+					&& building.idle_days <= 0 && !building.shrinking
+					&& !building.hibernated_by_b2
+					&& building.consecutive_loss_months <= 0) {
+				continue;
+			}
+			Dictionary row = make_object();
+			row["margin_ema"] = building.margin_ema;
+			row["margin_obs"] = building.margin_obs;
+			row["margin_last_day"] = building.margin_last_day;
+			row["capital_stock"] = building.capital_stock;
+			row["consecutive_loss_months"] =
+				building.consecutive_loss_months;
+			row["shrinking"] = building.shrinking;
+			row["idle_days"] = building.idle_days;
+			row["hibernated_by_b2"] = building.hibernated_by_b2;
+			plants[sim_str(building.id.c_str())] = row;
+		}
+		block["plants"] = plants;
+		data["investment_industry"] = block;
+	}
+
 	// §15 (save v12): obras de construção em andamento. Save v11 e anteriores
 	// não têm a chave: não há projeto em voo (migração trivial).
 	Array construction_projects = make_array();
@@ -432,6 +485,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["partner_group"] = sim_str(project.partner_group.c_str());
 		entry["strategic"] = project.strategic;
 		entry["expand_existing"] = project.expand_existing;
+		entry["industry_expansion"] = project.industry_expansion;
 		entry["total_cost"] = project.total_cost;
 		entry["labor_cost_total"] = project.labor_cost_total;
 		entry["paid"] = project.paid;
@@ -1039,6 +1093,48 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 				}
 			}
 		}
+		// FB b2: estado industrial POR CIDADE. Sem o bloco, zerado (load antigo
+		// semeia a EMA do livro corrente na primeira observacao).
+		city.industry_investment_day = -1;
+		city.industry_profit_month = 0.0;
+		city.industry_investment_budget = 0.0;
+		city.industry_depreciation_month = 0.0;
+		city.industry_depreciation_due = 0.0;
+		city.industry_capital_stock = 0.0;
+		city.industry_investment_capex_total = 0.0;
+		city.industry_investment_started = 0;
+		city.industry_investment_completed = 0;
+		if (ws.investment_endogenous && ws.investment_endogenous_industry) {
+			const Variant industry_city_value =
+				entry.get("investment_industry_city", Variant());
+			if (industry_city_value.get_type() == Variant::DICTIONARY) {
+				const Dictionary block = industry_city_value;
+				city.industry_investment_day = int(
+					block.get("last_day", -1));
+				const auto read_nonneg = [&block](const char* key,
+						double fallback) {
+					const double value = double(block.get(key, fallback));
+					return std::isfinite(value) ? std::max(0.0, value)
+						: 0.0;
+				};
+				city.industry_profit_month = double(
+					block.get("profit_month", 0.0));
+				city.industry_investment_budget = read_nonneg(
+					"budget", 0.0);
+				city.industry_depreciation_month = read_nonneg(
+					"depreciation_month", 0.0);
+				city.industry_depreciation_due = read_nonneg(
+					"depreciation_due", 0.0);
+				city.industry_capital_stock = read_nonneg(
+					"capital_stock", 0.0);
+				city.industry_investment_capex_total = read_nonneg(
+					"capex_total", 0.0);
+				city.industry_investment_started = std::max(0,
+					int(block.get("started", 0)));
+				city.industry_investment_completed = std::max(0,
+					int(block.get("completed", 0)));
+			}
+		}
 		city.service_wage = double(entry.get("service_wage", 0.0));
 		city.service_wage_bill = double(entry.get("service_wage_bill", 0.0));
 		city.service_revenue = double(entry.get("service_revenue", 0.0));
@@ -1390,6 +1486,43 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		ws.buildings.push_back(building);
 	}
 
+	// FB b2: estado industrial ADITIVO por predio. Sem o bloco, o estado fica
+	// zerado (primeira observacao semeia a EMA do livro corrente). A flag OFF
+	// ignora o bloco: o mundo do OFF nao ganha estado.
+	ws.investment_industry_day = -1;
+	const Variant industry_block = data.get("investment_industry", Variant());
+	if (ws.investment_endogenous && ws.investment_endogenous_industry
+			&& industry_block.get_type() == Variant::DICTIONARY) {
+		const Dictionary block = industry_block;
+		ws.investment_industry_day = int(block.get("last_day", -1));
+		const Dictionary plants = block.get("plants", Dictionary());
+		for (Building& building : ws.buildings) {
+			const Variant plant_value = plants.get(
+				String(building.id.c_str()), Variant());
+			if (plant_value.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary row = plant_value;
+			const double ema = double(row.get("margin_ema", 0.0));
+			building.margin_ema = std::isfinite(ema) ? ema : 0.0;
+			building.margin_obs = std::clamp(
+				int(row.get("margin_obs", 0)), 0,
+				kIndustryInvestmentMinObs);
+			building.margin_last_day = int(
+				row.get("margin_last_day", 0));
+			const double capital = double(row.get("capital_stock", 0.0));
+			building.capital_stock = std::isfinite(capital)
+				? std::max(0.0, capital) : 0.0;
+			building.consecutive_loss_months = std::max(0,
+				int(row.get("consecutive_loss_months", 0)));
+			building.shrinking = bool(row.get("shrinking", false));
+			building.idle_days = std::max(0,
+				int(row.get("idle_days", 0)));
+			building.hibernated_by_b2 = bool(
+				row.get("hibernated_by_b2", false));
+		}
+	}
+
 	// §15 (save v12): obras em andamento. Save v11 e anteriores não têm a chave:
 	// lista vazia (nenhum projeto em voo no mundo antigo — migração trivial).
 	ws.construction_projects.clear();
@@ -1493,6 +1626,8 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			String(entry.get("partner_group", "")).utf8().get_data());
 		project.strategic = bool(entry.get("strategic", false));
 		project.expand_existing = bool(entry.get("expand_existing", false));
+		project.industry_expansion = bool(
+			entry.get("industry_expansion", false));
 		project.total_cost = std::max(0.0, double(entry.get("total_cost", 0.0)));
 		project.labor_cost_total = std::max(0.0,
 			double(entry.get("labor_cost_total", 0.0)));

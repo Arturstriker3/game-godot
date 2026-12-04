@@ -1672,9 +1672,15 @@ struct WorldState {
 	// configuracao de fluxo (nao vai ao save); o bloco aditivo `investment` so'
 	// existe com ela ON e o marcador `service_investment_day` por cidade.
 	bool investment_endogenous = false;
-	// Indústria (b2) fica congelada nesta leva; o desenho D-FB-11 limita o
-	// escopo a serviços. O campo existe só para o status declarar o escopo.
+	// FB b2 (sub-chave `industry`, default false): liga o caminho INDUSTRIAL
+	// do investimento endogeno (EMA por planta, gatilho com gate de insumo,
+	// depreciacao/saida e ociosidade D-083). A mestra continua dona do bloco
+	// de estado; OFF em qualquer uma mantem o mundo byte-identico.
 	bool investment_endogenous_industry = false;
+	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
+	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
+	// sem reprojetar projeto nenhum.
+	int investment_industry_day = -1;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.

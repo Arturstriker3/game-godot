@@ -265,6 +265,9 @@ void SimCore::industry_investment_observe(City& city) {
 	if (city.industry_investment_day < 0) {
 		city.industry_investment_day = ws_.day;
 	}
+	if (ws_.investment_industry_day < 0) {
+		ws_.investment_industry_day = ws_.day;
+	}
 	const std::size_t city_index =
 		static_cast<std::size_t>(&city - ws_.cities.data());
 	if (city_index >= ws_.buildings_by_city.size()) {
@@ -326,6 +329,9 @@ void SimCore::industry_investment_monthly(City& city) {
 	}
 	if (city.industry_investment_day < 0) {
 		city.industry_investment_day = ws_.day;
+	}
+	if (ws_.investment_industry_day < 0) {
+		ws_.investment_industry_day = ws_.day;
 	}
 	const std::size_t city_index =
 		static_cast<std::size_t>(&city - ws_.cities.data());
