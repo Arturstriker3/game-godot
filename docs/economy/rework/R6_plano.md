@@ -337,8 +337,12 @@ poupança zero pela reserva alimentar de 6 meses e `budget_low` dominante;
 nenhum bug de crédito a consertar. Tabela dos braços e diagnóstico em
 `FB_desenho.md` §8.6. Gates: RT ON 31 `7c0a28a2…`/`90f0c11b…` (0 diffs),
 OFF 10 d `d5365133…`, `sim_unit_tests` 357/357, headless OK. O 365 d ON final
-(`fb1_cal_on365.json`) fecha em separado e o resultado entra no §8.6.
-**Sem merge/flip.**
+(`fb1_cal_on365.json`) fechou `174e81dc…`: comida v2 **52/179** (base 56),
+drift **0,004371** (base 0,003406), **10 falências de planta** (base 14),
+**2.709 falências de serviço** (base 2.598; b+c+d 17.986), 0 violações/0
+travados, dinheiro 6.583,6 M (base 6.577,2 M) — estável, sem colapso. O
+`c1` não publica emprego formal por setor em 365 d; o número exato não é
+afirmado. Detalhe no §8.6. **Sem merge/flip.**
 
 Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb_diag.json`): o teto
 `kServiceMaxPerSector = 4` (e `kServiceOpensPerDay = 5`) existe, mas no run de

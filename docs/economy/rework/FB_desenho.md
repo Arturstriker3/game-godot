@@ -869,6 +869,27 @@ a ler as constantes em vez de fixar 30/8%/10%/50%.
 
 Artefatos: `G:/opengs_tmp/r6/fb1_cal_diag.md`, `fb1_cal_arms.md`,
 `fb1_cal_on90_{base,final}.json`, `fb1_cal_{A,B,C}90.json`,
-`fb1_cal_probe.gd`, `fb1_cal_off10.json`, `fb1_cal_rt_on31.log`. O 365 d ON
-final (`fb1_cal_on365.json`) é medido em separado; o resultado entra neste
-§8.6 e no `R6_plano.md` quando fechar.
+`fb1_cal_probe.gd`, `fb1_cal_off10.json`, `fb1_cal_rt_on31.log`.
+
+#### 365 d ON final (04/12/2026)
+
+`fb1_cal_on365.json` terminou em 365 d: `trajectory=174e81dc…`, comida v2
+**52/179** abaixo do portão (base 56/179; b+c+d sem invest 55/179), drift
+**0,004371** (máx. diário 0,005443; base 0,003406), **10 falências de planta**
+(base 14; b+c+d 15), **2.709 falências de serviço** (base 2.598; b+c+d 17.986),
+**0 violações / 0 travados**, dinheiro final **6.583.563.124,28** (base
+6.577.233.630,75). O crédito segue ativo no ano: 16.615 empréstimos, dívida
+3.506.160, 154 calotes, baixas 7.076.339.
+
+O 365 d do `c1` **não publica** emprego formal por setor (só o probe de 90 d
+publica); por isso não se afirma o número de 365 d. O que se pode afirmar:
+o mundo não colapsa (0 violações/travados, falências de planta abaixo da
+base), a comida melhora 4 nações e as falências de serviço ficam 85% abaixo
+do b+c+d sem invest. A tendência de emprego é de alta: o 90 d fechou com
+1,12 M e o capex do último mês (2,41 M) ainda estava em obra no dia 90;
+com o mesmo `jobs_per_unit/capital_per_unit`, esse capex concluído
+acrescentaria **até ~0,9 M** de vagas ao patamar (parte dele pode já ter
+concluído no dia 90), sem contar o crescimento do orçamento nos meses
+seguintes. O patamar OFF de 6,39 M continua fora de
+alcance pelas razões aritméticas acima; o 365 d confirma que o circuito é
+estável, não que ele reproduce o gate antigo.
