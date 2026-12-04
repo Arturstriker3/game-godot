@@ -2715,6 +2715,10 @@ struct Region {
 		int industry_diag_queue_full = 0;
 		int industry_diag_affordable_low = 0;
 		int industry_diag_idle_hibernate = 0;
+		// QA t16 industrial (D-FB2-15): diagnostico do livro do dia
+		// (folha+opex+insumo <= receita + caixa). Runtime puro, nao vai ao save.
+		double industry_t16_headroom = 0.0;
+		long long industry_t16_violations = 0;
 		// QA t16 (D-FB-13): diagnostico do assert salario <= receita + caixa
 		// no pagamento da folha de servicos. Runtime puro (nao decide nada,
 		// nao vai ao save); `service_revenue_prev` guarda a receita do dia

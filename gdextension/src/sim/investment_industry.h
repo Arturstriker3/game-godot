@@ -118,6 +118,22 @@ inline bool should_close(double capacity, double capital_stock,
 		|| capacity < min_capacity - 1e-9 || capital_stock <= 1e-9;
 }
 
+// QA t16 estendido ao setor industrial (D-FB2-15): o livro do dia nao pode
+// pagar mais folha/opex/insumo do que a receita + o caixa disponivel. E'
+// diagnostico (nao muda o mundo): a correcao da contabilidade e' decisao
+// separada. NaN/inf nunca passam.
+inline double book_headroom(double costs, double revenue, double cash) {
+	return std::max(0.0, finite(revenue) ? revenue : 0.0)
+		+ std::max(0.0, finite(cash) ? cash : 0.0)
+		- std::max(0.0, finite(costs) ? costs : 0.0);
+}
+
+inline bool book_within_revenue_cash(double costs, double revenue,
+		double cash) {
+	return finite(costs) && finite(revenue) && finite(cash)
+		&& book_headroom(costs, revenue, cash) >= -1e-9;
+}
+
 // Saldo de capital da planta para a depreciacao (inicializa no primeiro mes).
 inline double capital_stock(double current, double capacity,
 		double capital_per_capacity) {

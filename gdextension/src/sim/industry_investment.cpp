@@ -169,7 +169,8 @@ bool industry_has_downstream(const WorldState& ws, const City& city,
 	if (product < 0 || product >= ws.products) {
 		return false;
 	}
-	if (city.markets[product].demand > 1e-9) {
+	if (std::max(city.markets[product].desired,
+			city.markets[product].demand) > 1e-9) {
 		return true;
 	}
 	if (city_index < ws.buildings_by_city.size()) {
@@ -277,6 +278,16 @@ void SimCore::industry_investment_observe(City& city) {
 		Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
 		if (building.bankrupt) {
 			continue;
+		}
+		const double costs = building.paid_wages + building.paid_opex
+			+ building.input_value;
+		const double owner_cash = industry_owner_cash(ws_, city, building);
+		const double headroom = investment_industry::book_headroom(
+			costs, building.revenue, owner_cash);
+		city.industry_t16_headroom = headroom;
+		if (!investment_industry::book_within_revenue_cash(costs,
+				building.revenue, owner_cash)) {
+			++city.industry_t16_violations;
 		}
 		const double sample = investment_endogenous::margin_sample(
 			building.revenue, building.paid_wages, building.input_value,
