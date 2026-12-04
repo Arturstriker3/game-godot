@@ -68,11 +68,14 @@ adicional, aponta para o canal `investment_endogenous`, ainda não flipado).
   `initialize_world` (mesmo caminho do harness `c1_world_ai_365.gd`). A sonda lê
   `get_status()` (status leve) + `get_city_status()` (bloco `pop`/`informal`) +
   `get_services_detail()` (setores, formal/legado/posted, t16).
-- **`service_revenue` NÃO é valor adicionado.** Ele soma a receita realizada do
-  mercado **mais** a receita de insumos de serviço intermediários (repasse entre
-  setores) — há dupla contagem. Por isso a razão (d) e o "% do PIB" são lidos com
-  essa ressalva; o envelope de demanda (`demand_money`) e o gasto doméstico
-  (`pop.service_spend`) são as medidas limpas.
+- **`service_revenue` é receita BRUTA de serviço, não valor adicionado.** O núcleo
+  calcula `city.service_revenue = pop.service_spend + opex_revenue + freight_revenue
+  + construction_revenue + service_export_revenue + service_government_revenue`
+  (`sim_core.cpp`), ou seja, inclui **frete e construção** além do mercado dos 20
+  setores. O envelope de demanda (`demand_money` = Σ preço×demanda dos 20 setores)
+  e o gasto doméstico (`pop.service_spend`) são as medidas limpas; `service_revenue`
+  serve só como teto de ordem de grandeza e superestima a participação de serviço
+  no PIB (que também é `value_added + service_revenue`).
 - **`service_jobs` publicado = formal + legado.** `service_jobs_formal` =
   `Σ business.jobs`; `service_jobs_legacy` = estoque residual semeado no dia 0 e
   decaído pela separação natural (D3 do R6b). O status leve não publica
@@ -101,7 +104,7 @@ adicional, aponta para o canal `investment_endogenous`, ainda não flipado).
 | — serviço (`pop.service_spend`) | **269.843 (12,0%)** |
 | — bens vida/luxo (`needs_spend`) | 277.650 |
 | PIB diário (VA + receita de serviço) | 2.814.350 |
-| Receita de serviço publicada (com dupla contagem) | 1.426.894 (50,7% do PIB) |
+| Receita bruta de serviço (inclui frete/construção) | 1.426.894 (50,7% do PIB) |
 | Envelope de demanda (`demand_money` = Σ preço×demanda) | **205.102** |
 | — doméstico formal (`service_spend − informal`) | ≈180.192 |
 | — B2B (`opex_revenue`) | **25.143 (9,3% do doméstico)** |
@@ -147,8 +150,9 @@ adicional, aponta para o canal `investment_endogenous`, ainda não flipado).
 
 NGA confirma o mesmo padrão, com os dois primeiros elos ainda mais extremos:
 comida em 94% do consumo e serviço em 2,3%; nenhum B2B (4% do doméstico). A leitura
-de "% do PIB em serviço" (90%) é artefato da dupla contagem de insumos de serviço e
-**não** deve ser usada como valor adicionado.
+de "% do PIB em serviço" (90%) é artefato de `service_revenue` incluir frete e
+construção sobre uma base de valor adicionado muito pequena; **não** deve ser usada
+como valor adicionado.
 
 ---
 
@@ -196,10 +200,10 @@ de "% do PIB em serviço" (90%) é artefato da dupla contagem de insumos de serv
 
 ### (d) Participação de serviço no PIB
 
-- **Jogo (EUA):** receita de serviço ÷ PIB diário = **50,7%**; mas a receita está
-  inflada por dupla contagem de insumos de serviço. O envelope de demanda ÷ PIB é
-  **7,3%** — o piso. O valor adicionado real de serviço fica entre os dois e não é
-  publicado hoje.
+- **Jogo (EUA):** receita bruta de serviço ÷ PIB diário = **50,7%**, mas a receita
+  bruta inclui frete e construção e o PIB do núcleo é `value_added + service_revenue`,
+  então a razão não é valor adicionado. O envelope de demanda ÷ PIB é **7,3%** — o
+  piso. O valor adicionado real de serviço fica entre os dois e não é publicado hoje.
 - **Mundo real:** serviço ≈ **65–80%** do valor adicionado em economias de alta
   renda (World Bank WDI `NV.SRV.TOTL.ZS`; BEA: indústrias produtoras de serviço
   ~77% do valor adicionado privado).
@@ -359,8 +363,9 @@ canal, a demanda não vira capacidade.
 - **Toca:** `services.json` (`business_share`, `government_share`,
   `government_spend_share`), dados COFOG/OCDE de insumo-serviço.
 - **Efeito:** B2B/governo de ~10% para ~50–100% do doméstico → **1,5–2×** postos.
-- **Risco:** dupla contagem de insumo-serviço (já existe), custo fiscal, e o B2B
-  sai do opex que hoje financia outras coisas.
+- **Risco:** o insumo de serviço já é transferência entre setores; ampliar o B2B
+  exige separar receita de valor adicionado, custo fiscal e o opex que hoje financia
+  outras coisas.
 
 ### H5 — Composição do consumo (comida 69% vs real 10–15%)
 
@@ -390,9 +395,9 @@ canal, a demanda não vira capacidade.
 
 1. **Instrumentar o livro (sem mudar regra):** publicar no diag/status
    `service_wage_anchor`, `service_payroll_full`, `service_payroll_paid`,
-   `service_jobs_funded`, `service_revenue_domestic` (sem insumos intermediários).
-   Sem isso, toda calibração fica sobre um livro com dupla contagem e com dois
-   conceitos de salário.
+   `service_jobs_funded`, e o detalhamento de `service_revenue` (doméstico, B2B,
+   frete, construção, exportação, governo). Sem isso, toda calibração fica sobre um
+   livro de receita bruta com dois conceitos de salário.
 2. **H1 (semente/legado) primeiro, em laboratório**, com R6c/R6d ON e o gate 90 d
    + comida. É a maior alavanca e a mais defensável: `kServiceShare = 0,30` é um
    seed de modelo, não um dado observado. Medir: postos formais, salário pago,
