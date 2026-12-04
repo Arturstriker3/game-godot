@@ -341,7 +341,7 @@ void SimCore::industry_investment_monthly(City& city) {
 	city.industry_capital_stock = 0.0;
 	for (const int bi : indexes) {
 		Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
-		if (building.bankrupt || !investment_industry::is_industrial(building)) {
+		if (building.bankrupt) {
 			continue;
 		}
 		const double cpc = industry_capital_per_capacity(ws_, building);
@@ -380,12 +380,19 @@ void SimCore::industry_investment_monthly(City& city) {
 		city.industry_depreciation_month += depreciation.writeoff;
 		city.industry_capital_stock += building.capacity * cpc;
 	}
+	// A baixa do mes e' custo nao monetario: ela reduz o dividendo no proximo
+	// fechamento contabil ate' ser consumida (phase_accounting).
+	city.industry_depreciation_due += city.industry_depreciation_month;
 
 	// 2. Saida D-FB2-08: -5% por 6 meses -> encolhe 10%/mes -> hiberna/fecha
 	// abaixo do piso. A divida segue com o tomador (o C6 e' quem provisiona).
 	for (const int bi : indexes) {
 		Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
 		if (building.bankrupt) {
+			continue;
+		}
+		// k.9: cpc degenerado fica fora do bloco de depreciacao/exit.
+		if (industry_capital_per_capacity(ws_, building) <= 0.0) {
 			continue;
 		}
 		const double margin = building.margin_ema;
@@ -438,6 +445,35 @@ void SimCore::industry_investment_monthly(City& city) {
 					nullptr)) {
 				// Sem comprador: `auction_building` ja' marca `bankrupt`; o
 				// projeto/ativo e' removido pela regra existente do tick.
+			}
+		}
+	}
+
+	// 2b. Reabertura das hibernadas pelo b2 (D-083/k.1): quando ha demanda
+	// insatisfeita e o dono paga o custo de reabertura do C6. A divida nunca e'
+	// tocada; o capital e a eficiencia sao preservados pela hibernacao.
+	for (const int bi : indexes) {
+		Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
+		if (!building.mothballed || !building.hibernated_by_b2
+				|| building.bankrupt) {
+			continue;
+		}
+		const Market& market = city.markets[building.output_product];
+		const double demand = std::max(market.desired, market.demand);
+		const double unit = building.capacity > 1e-9
+			? (std::max(0.0, building.opex)
+				+ std::max(0.0, building.jobs)
+					* std::max(0.0, building.wage))
+				/ building.capacity
+			: 0.0;
+		const bool price_ok = market.price > unit * 1.05 && unit > 0.0;
+		const double reopen_cost = std::max(0.0, building.capacity)
+			* std::max(0.0, ws_.crisis.reopen_cost_per_capacity);
+		if (market.shortage > 1e-9 && (demand > 1e-9 || price_ok)
+				&& industry_owner_cash(ws_, city, building) + 1e-9
+					>= reopen_cost) {
+			if (crisis::reopen(ws_, *this, city.id, building.id, nullptr)) {
+				building.hibernated_by_b2 = false;
 			}
 		}
 	}

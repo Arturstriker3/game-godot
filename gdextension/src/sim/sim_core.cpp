@@ -1369,8 +1369,19 @@ void SimCore::phase_accounting() {
 				row[1], row[2], city, firm_surplus);
 		}
 		firm_surplus = std::max(0.0, city.firm_liquidity() - firm_target);
+		double industry_depreciation = 0.0;
+		if (ws_.investment_endogenous
+				&& ws_.investment_endogenous_industry) {
+			const double gross_positive = std::max(0.0, private_profit)
+				+ std::max(0.0, state_profit);
+			industry_depreciation = std::min(
+				std::max(0.0, city.industry_depreciation_due),
+				gross_positive);
+			city.industry_depreciation_due = std::max(0.0,
+				city.industry_depreciation_due - industry_depreciation);
+		}
 		const double positive_total = std::max(0.0, private_profit)
-			+ std::max(0.0, state_profit);
+			+ std::max(0.0, state_profit) - industry_depreciation;
 		const double distributable = std::min(
 			positive_total * kCapitalDistribution, firm_surplus);
 		const double private_share = positive_total > 0.0
