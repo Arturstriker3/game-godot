@@ -750,12 +750,22 @@ próxima leva.
   ON só tem a semente + os projetos mensais. É o efeito a calibrar, não um
   resultado a esconder.
 
-### 8.5 Pendência: 365 d
+### 8.5 365 d (resultado)
 
-O 365 d ON b+c+d+invest está **desanexado** (script
-`G:/opengs_tmp/r6/fb1_run365.ps1`, saída `fb1_on365.json`, log
-`fb1_on365.log`) e roda sob o lock `G:/opengs_tmp/opengs_godot_test.lock`.
-Resultado pendente nesta escrita; a próxima sessão deve ler
-`trajectory_sha256`, comida v2, drift, falências, violações e os contadores do
-`fb_diag` do fecho. **Nada aqui foi commitado no código**: os artefatos ficam em
-`G:/opengs_tmp/r6/`.
+O 365 d ON b+c+d+invest terminou em 825 s (`fb1_on365.json`, log
+`fb1_on365.log`): `trajectory=3c920722…`, comida v2 **56/179** abaixo do portão
+(mediana 1,0), drift **0,003406** (máx. diário 0,004671), **14 falências de
+planta**, **2.598 falências de serviço**, 0 violações, 0 travados, dinheiro final
+**6.577.233.630,75**. O ILO converge para ~5,4% nas duas rotas (USA 5,40% ON
+contra 5,39% no R6d; mundo 5,48% contra 5,46%) e a informalidade vai a ~89,6%
+em todas as cinco nações.
+
+Contra o b+c+d **sem** invest (`r6d_on365`, `bdcdd746…`): comida 55/179
+(praticamente igual, +1), drift 0,002277, 15 falências de planta, 17.986
+falências de serviço, dinheiro 6.569.833.038,21. A diferença estrutural é a
+saída de serviço: com ON o caminho antigo de `loss_days` não roda e as
+falências de serviço caem ~86%; comida, plantas/plantas falidas e a ordem de
+grandeza do dinheiro ficam no mesmo patamar. O `c1` não publica o bloco
+`investment` no JSON; os contadores D-FB-16 do fecho de 365 d não foram
+exportados (só o probe de 90 d os lê — §8.4). **Nada aqui foi commitado no
+código**: os artefatos ficam em `G:/opengs_tmp/r6/`.

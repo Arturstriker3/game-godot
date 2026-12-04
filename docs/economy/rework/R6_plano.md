@@ -318,9 +318,11 @@ serviço 6,39 M → 0,77 M nas 5 nações do diagnóstico (USA/CHN/NGA/SGP/BRA),
 ILO e informalidade praticamente estáveis. Contador D-FB-16 dominante (sem
 `no_data`): `budget_low=1.237` > `margin_low=986` > `queue_full=336` >
 `daily_cap=63` > `unmet_low=48`; `affordable_low=no_land=sector_cap=0`. O
-contador é cidade×setor (sem dimensão de renda). O 365 d ON b+c+d+invest está
-desanexado (`G:/opengs_tmp/r6/fb1_on365.json`) e o resultado fica pendente
-para a próxima sessão. **Sem merge/flip.**
+contador é cidade×setor (sem dimensão de renda). O 365 d ON b+c+d+invest terminou com `3c920722…`: comida v2 56/179 (contra
+55/179 no b+c+d sem invest), drift 0,003406 (contra 0,002277), 14 falências de
+planta (15), 2.598 falências de serviço (17.986, −86% porque o `loss_days`
+antigo não roda com ON), 0 violações/0 travados, dinheiro 6.577,2 M (6.569,8 M).
+**Sem merge/flip.**
 
 Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb_diag.json`): o teto
 `kServiceMaxPerSector = 4` (e `kServiceOpensPerDay = 5`) existe, mas no run de
