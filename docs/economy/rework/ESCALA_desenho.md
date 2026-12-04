@@ -267,7 +267,8 @@ não movem o resultado.
 
 A renda disponível por trabalhador é **0,0523/dia**; a receita necessária por vaga
 é **0,302/dia** → uma vaga “custa” **5,8×** a renda diária de um trabalhador. No
-mundo real a razão é ~2–3. A causa: o preço do serviço é ancorado ao **salário
+mundo real a vaga custa ~**1,1–2×** a renda diária (razão renda/receita 0,5–0,87).
+O fator jogo/real é ~**5×**. A causa: o preço do serviço é ancorado ao **salário
 contratado** (`city.service_wage` ≈ 0,21–0,25), mas a renda efetiva é ~1/9 disso
 (folha diluída). O serviço fica caro em relação à renda que o financia.
 
