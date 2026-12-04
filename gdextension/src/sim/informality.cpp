@@ -165,6 +165,21 @@ double SimCore::nation_health_access(const City& city) const {
 	return kHealthAccessDefault;
 }
 
+double SimCore::nation_service_share(const City& city) const {
+	// R6b: o DADO (ICP 2021 `share_total`) vence; nação sem linha cai no
+	// fallback DECLARADO do grupo de renda (mediana ICP do grupo) e, sem grupo
+	// (INX/ausente), na mediana geral do ICP. Nenhum valor por país é inventado.
+	const auto found = ws_.service_consumption_shares.find(city.nation);
+	if (found != ws_.service_consumption_shares.end()) {
+		return std::clamp(found->second, 0.0, 1.0);
+	}
+	const auto group = ws_.income_groups.find(city.nation);
+	if (group != ws_.income_groups.end()) {
+		return services_demand::fallback_share(group->second);
+	}
+	return services_demand::fallback_share(std::string());
+}
+
 void SimCore::seed_informality(City& city) {
 	// Cenário sintético (AGRIA/PORTUS, world_mode false) não tem dado de nação:
 	// informalidade fica 0 (ausência explícita) e o comportamento legado é

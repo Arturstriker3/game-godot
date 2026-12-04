@@ -3,7 +3,8 @@
 // Prova as funcoes PURAS do canal (services_demand.h), que sao o contrato
 // usado por `consumption.cpp` (envelope D1), `services.cpp` (V*/EMA) e
 // `labor.cpp` (D2/D3/D6):
-//   a) envelope por nivel/grupo soma <= renda e reproduz o agregado do quintil;
+//   a) envelope por nivel/nação soma <= renda e reproduz o agregado (dado ICP
+//      ou fallback do grupo);
 //   b) fracao de servico crescente por nivel Maslow (basico < conforto < luxo);
 //   c) EMA de 30 d (passo, alpha 0/1 e valor invalido);
 //   d) cap de caixa D6 (sem caixa = 0, caixa insuficiente corta, salario 0);
@@ -17,8 +18,12 @@
 
 #include "sim/services_demand.h"
 #include "sim/sim_constants.h"
+#include "sim/sim_core.h"
+#include "sim/sim_types.h"
+#include "sim/world_state.h"
 
 #include <cmath>
+#include <string>
 
 using doctest::Approx;
 
@@ -26,35 +31,43 @@ namespace {
 
 constexpr int kEnvelope = ogs::services_demand::kEnvelopeLevels;
 
+// Shares de referencia: fallback dos quatro grupos + mediana geral (INX).
+const double kNationShares[] = {
+	ogs::kServicesShareLic, ogs::kServicesShareLmc, ogs::kServicesShareUmc,
+	ogs::kServicesShareHic, ogs::kServicesShareInx};
+
+ogs::City make_city(const std::string& nation) {
+	ogs::City city;
+	city.nation = nation;
+	return city;
+}
+
 }  // namespace
 
-TEST_CASE("R6b services_demand: envelope soma <= orcamento e reproduz o grupo") {
+TEST_CASE("R6b services_demand: envelope soma <= orcamento e reproduz o agregado") {
 	const double target[kEnvelope] = {1000.0, 500.0, 100.0};
 	const double total_target = 1600.0;
-	for (int stratum = 0; stratum < 5; ++stratum) {
+	for (double aggregate : kNationShares) {
 		double out[kEnvelope] = {};
-		ogs::services_demand::service_envelope(target, stratum, out);
+		ogs::services_demand::service_envelope(target, aggregate, out);
 		double total = 0.0;
-		double share_total = 0.0;
 		for (int level = 0; level < kEnvelope; ++level) {
 			CHECK(out[level] >= 0.0);
 			CHECK(out[level] <= target[level] + 1e-12);
 			total += out[level];
-			share_total += out[level];
 		}
 		// Nada de renda nova: o servico cabe no MESMO orcamento.
 		CHECK(total <= total_target + 1e-9);
-		// O agregado do quintil e' a constante PROXY declarada do grupo.
-		CHECK(share_total / total_target
-			== Approx(ogs::services_demand::aggregate_share(stratum)));
+		// O agregado da nacao e' exatamente o share (dado/fallback).
+		CHECK(total / total_target == Approx(aggregate));
 	}
 }
 
 TEST_CASE("R6b services_demand: fracao de servico cresce por nivel Maslow") {
 	const double target[kEnvelope] = {400.0, 800.0, 800.0};
-	for (int stratum = 0; stratum < 5; ++stratum) {
+	for (double aggregate : kNationShares) {
 		double out[kEnvelope] = {};
-		ogs::services_demand::service_envelope(target, stratum, out);
+		ogs::services_demand::service_envelope(target, aggregate, out);
 		const double share_basic = out[0] / target[0];
 		const double share_life = out[1] / target[1];
 		const double share_lux = out[2] / target[2];
@@ -64,10 +77,32 @@ TEST_CASE("R6b services_demand: fracao de servico cresce por nivel Maslow") {
 	}
 }
 
+TEST_CASE("R6b services_demand: agregado bate mesmo quando o clamp apertaria") {
+	// Orcamento concentrado no degrau basico: a inclinacao ingenua estouraria
+	// 1,0 no luxo. A renormalizacao comprime a inclinacao (nao a soma).
+	const double target[kEnvelope] = {1000.0, 10.0, 10.0};
+	const double total = 1020.0;
+	for (double aggregate : {0.0, 0.375, 0.508, 0.565, 0.604, 0.764734,
+			0.999, 1.0}) {
+		double out[kEnvelope] = {};
+		ogs::services_demand::service_envelope(target, aggregate, out);
+		double spent = 0.0;
+		for (int level = 0; level < kEnvelope; ++level) {
+			CHECK(out[level] >= 0.0);
+			CHECK(out[level] <= target[level] + 1e-9);
+			spent += out[level];
+			if (target[level] > 0.0) {
+				CHECK(out[level] / target[level] <= 1.0 + 1e-12);
+			}
+		}
+		CHECK(spent == Approx(aggregate * total));
+	}
+}
+
 TEST_CASE("R6b services_demand: envelope sem orcamento nao inventa gasto") {
 	double target[kEnvelope] = {0.0, 0.0, 0.0};
 	double out[kEnvelope] = {1.0, 2.0, 3.0};
-	ogs::services_demand::service_envelope(target, 4, out);
+	ogs::services_demand::service_envelope(target, 1.0, out);
 	for (int level = 0; level < kEnvelope; ++level) {
 		CHECK(out[level] == 0.0);
 	}
@@ -75,7 +110,7 @@ TEST_CASE("R6b services_demand: envelope sem orcamento nao inventa gasto") {
 	target[0] = -100.0;
 	target[1] = -1.0;
 	target[2] = -5.0;
-	ogs::services_demand::service_envelope(target, 0, out);
+	ogs::services_demand::service_envelope(target, 0.0, out);
 	for (int level = 0; level < kEnvelope; ++level) {
 		CHECK(out[level] == 0.0);
 	}
@@ -202,4 +237,66 @@ TEST_CASE("R6b services_demand: V* e bordas de demanda/produtividade") {
 	CHECK(ogs::services_demand::jobs_for_demand(10.0, -2.0) == 0.0);
 	// Entrada invalida nunca devolve vaga negativa.
 	CHECK(ogs::services_demand::jobs_for_demand(-10.0, 3.0) == 0.0);
+}
+
+TEST_CASE("R6b services_demand: dado ICP vence; sem dado cai na mediana do grupo") {
+	ogs::WorldState ws;
+	ws.world_mode = true;
+	// Dado ICP 2021 (share_total): USA (HIC 0,606318) e BRA (UMC 0,523337).
+	ws.service_consumption_shares["USA"] = 0.606318;
+	ws.service_consumption_shares["BRA"] = 0.523337;
+	ws.income_groups["USA"] = "HIC";  // grupo nao sobrescreve o dado
+	ws.income_groups["BRA"] = "UMC";
+	ws.income_groups["NGA"] = "LMC";  // sem dado -> mediana LMC
+	ws.income_groups["AAA"] = "LIC";  // sem dado -> mediana LIC
+	ws.income_groups["XXX"] = "HIC";  // sem dado -> mediana HIC
+	ws.income_groups["INX"] = "INX";  // sem dado e sem grupo -> mediana geral
+	ogs::SimCore core(ws);
+	CHECK(core.nation_service_share(make_city("USA")) == Approx(0.606318));
+	CHECK(core.nation_service_share(make_city("BRA")) == Approx(0.523337));
+	// Nacao sem linha usa a mediana ICP do grupo (fallback declarado).
+	CHECK(core.nation_service_share(make_city("NGA"))
+		== Approx(ogs::kServicesShareLmc));
+	CHECK(core.nation_service_share(make_city("AAA"))
+		== Approx(ogs::kServicesShareLic));
+	CHECK(core.nation_service_share(make_city("XXX"))
+		== Approx(ogs::kServicesShareHic));
+	// INX/ausente: mediana geral do ICP (nunca um valor inventado por pais).
+	CHECK(core.nation_service_share(make_city("INX"))
+		== Approx(ogs::kServicesShareInx));
+	CHECK(core.nation_service_share(make_city("SEM_GRUPO"))
+		== Approx(ogs::kServicesShareInx));
+	// Constantes exatas pedidas pelo orquestrador (mediana ICP do grupo).
+	CHECK(ogs::kServicesShareLic == Approx(0.375));
+	CHECK(ogs::kServicesShareLmc == Approx(0.508));
+	CHECK(ogs::kServicesShareUmc == Approx(0.565));
+	CHECK(ogs::kServicesShareHic == Approx(0.604));
+}
+
+TEST_CASE("R6b services_demand: arquivo ausente com flag OFF e' inerte") {
+	ogs::WorldState ws;
+	ws.world_mode = true;
+	ws.services_demand = false;  // caminho OFF: o envelope nao e' chamado
+	ws.income_groups["AAA"] = "HIC";
+	CHECK(ws.service_consumption_shares.empty());
+	ogs::SimCore core(ws);
+	// Sem arquivo nao ha dado inventado; se o envelope ON fosse chamado, a
+	// nacao cairia no fallback do grupo. Com OFF o consumo usa o caminho de
+	// sempre (prova bit a bit no run OFF 10 d, fora deste teste).
+	CHECK(core.nation_service_share(make_city("AAA"))
+		== Approx(ogs::kServicesShareHic));
+}
+
+TEST_CASE("R6b services_demand: share do dado reproduz no envelope da nacao") {
+	ogs::WorldState ws;
+	ws.world_mode = true;
+	ws.service_consumption_shares["SGP"] = 0.764734;
+	ogs::SimCore core(ws);
+	const double share = core.nation_service_share(make_city("SGP"));
+	const double target[kEnvelope] = {1234.5, 678.9, 321.0};
+	double out[kEnvelope] = {};
+	ogs::services_demand::service_envelope(target, share, out);
+	const double spent = out[0] + out[1] + out[2];
+	const double total = target[0] + target[1] + target[2];
+	CHECK(spent == Approx(share * total));
 }

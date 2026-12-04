@@ -1365,22 +1365,26 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	pop.maslow_spend[0] = pop.food_spend;
 	pop.maslow_spend[1] = rent_total;
 
-	// R6b (rework.services_demand, D1): envelope DOMESTICO de servicos. Para
-	// cada quintil, a fatia de SERVICO dos degraus 2..4 e' derivada do proprio
-	// orcamento (`target`) com as constantes PROXY declaradas — o agregado do
-	// quintil reproduz `kServicesShare*`. Nada de renda nova: o dinheiro sai do
-	// MESMO `target` e o que nao vira servico continua disponivel para os bens
-	// (ou fica na poupanca, como hoje quando a cesta basica nao e' comprada).
+	// R6b (rework.services_demand, D1): envelope DOMESTICO de servicos. A
+	// participacao de servicos no consumo e' a da NACAO — dado ICP 2021
+	// (`share_total`) ou fallback declarado do grupo de renda. Para cada
+	// quintil, a fatia de SERVICO dos degraus 2..4 e' derivada do proprio
+	// orcamento (`target`) e renormalizada para que o agregado bata exatamente
+	// esse share. Nada de renda nova: o dinheiro sai do MESMO `target` e o que
+	// nao vira servico continua disponivel para os bens (ou fica na poupanca,
+	// como hoje quando a cesta basica nao e' comprada).
 	double service_money[services_demand::kEnvelopeLevels][kIncomeStrata] = {};
 	double basic_service_total = 0.0;
 	double life_service_total = 0.0;
 	double lux_service_total = 0.0;
 	if (ws_.services_demand) {
+		const double nation_share = nation_service_share(city);
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			double slot_target[services_demand::kEnvelopeLevels] = {
 				target[0][s], target[1][s], target[2][s]};
 			double slot_money[services_demand::kEnvelopeLevels];
-			services_demand::service_envelope(slot_target, s, slot_money);
+			services_demand::service_envelope(
+				slot_target, nation_share, slot_money);
 			for (int slot = 0; slot < services_demand::kEnvelopeLevels;
 					++slot) {
 				service_money[slot][s] = slot_money[slot];

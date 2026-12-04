@@ -771,6 +771,12 @@ public:
 	double nation_informal_base(const City& city) const;
 	// Cobertura de saúde de referência da nação (dado ou kHealthAccessDefault).
 	double nation_health_access(const City& city) const;
+	// R6b (rework.services_demand): participacao de SERVICOS no consumo da
+	// nacao (0..1). Dado ICP 2021 `share_total` (definicao estatica no
+	// WorldState) quando existe; sem dado, fallback declarado do grupo de renda
+	// (mediana ICP) e, sem grupo, a mediana geral do ICP (INX/ausente). So' e'
+	// lida no caminho ON (envelope D1 de `allocate_maslow`).
+	double nation_service_share(const City& city) const;
 	// Semeia a informalidade (urbano + interior) e a referência de saúde a
 	// partir do dado nacional. Idempotente (guarda `informality_seeded`).
 	void seed_informality(City& city);
