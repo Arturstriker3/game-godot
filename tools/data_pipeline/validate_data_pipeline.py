@@ -44,6 +44,9 @@ DATASETS = {
     "mortality_by_age_2026": os.path.join(POP_DIR, "mortality_by_age_2026.json"),
     "urban_trajectory_wup": os.path.join(POP_DIR, "urban_trajectory_wup.json"),
     "labor_market_2026": os.path.join(ECO_DIR, "labor_market_2026.json"),
+    "service_consumption_shares": os.path.join(
+        ECO_DIR, "service_consumption_shares.json"
+    ),
 }
 
 BANDS8 = [
@@ -188,11 +191,42 @@ def check_labor(name: str, payload: dict, errors: List[str]) -> None:
             errors.append("%s: %s income_group inesperado" % (name, code))
 
 
+def check_service(name: str, payload: dict, errors: List[str]) -> None:
+    for code, entry in payload["nations"].items():
+        if entry.get("year") != payload.get("year"):
+            errors.append("%s: %s com ano != year" % (name, code))
+        total = entry.get("share_total")
+        if total is None or not (0.0 < total < 1.0):
+            errors.append("%s: %s share_total fora de (0,1): %s" % (name, code, total))
+        household = entry.get("share_total_household_hfce")
+        if household is None or not (0.0 < household < 1.0):
+            errors.append(
+                "%s: %s share_total_household_hfce fora de (0,1): %s"
+                % (name, code, household)
+            )
+        shares = entry.get("shares_of_aic") or {}
+        if not shares:
+            errors.append("%s: %s sem shares_of_aic" % (name, code))
+            continue
+        if abs(sum(shares.values()) - total) > 1e-4:
+            errors.append(
+                "%s: %s shares_of_aic soma %.6f != share_total %.6f"
+                % (name, code, sum(shares.values()), total)
+            )
+        for key, value in shares.items():
+            if not (0.0 <= value < 1.0):
+                errors.append(
+                    "%s: %s shares_of_aic[%s] fora de [0,1): %s"
+                    % (name, code, key, value)
+                )
+
+
 CHECKS = {
     "education_attainment": check_education,
     "mortality_by_age_2026": check_mortality,
     "urban_trajectory_wup": check_urban,
     "labor_market_2026": check_labor,
+    "service_consumption_shares": check_service,
 }
 
 

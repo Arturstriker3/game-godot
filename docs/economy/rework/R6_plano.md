@@ -185,6 +185,13 @@ o emprego é o resíduo, não uma decisão econômica.
 - Achado: o ajuste residual de `phase_accounting` ainda roda com ON e sobrescreve
   `service_jobs` publicado (formal+legado) no fim do dia; fix 4 pendente.
 - Suíte C++ no HEAD: 322/322 casos, 13.304 asserts.
+- Dado ICP 2021 pronto (04/12/2026): `data/definitions/economy/service_consumption_shares.json`
+  (builder `tools/data_pipeline/build_service_consumption.py`), **161/179** nações.
+  Mediana real de serviços no consumo por grupo de renda vs proxy declarado:
+  LIC 0,375 vs 0,30, LMC 0,508 vs 0,40, UMC 0,565 vs 0,50, HIC 0,604 vs 0,60
+  (`share_total` no AIC; piso só-famílias e teto *actual* no JSON/README). O
+  consumo passa a usar o dado numa **leva futura do R6b**, com re-caracterização;
+  `kServicesShare*` permanece até lá (OFF/ON inalterados nesta leva).
 
 ## R6c — informalidade endógena (flag rework.informality_endogenous)
 
