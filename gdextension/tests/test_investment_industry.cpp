@@ -542,3 +542,44 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	REQUIRE(buyer.cash >= 0.0);
 	CHECK(seller.cash > 0.0);
 }
+
+TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
+	ogs::test::PocketWorld world;
+	world.ws.regional_cash = true;
+	enable_industry(world);
+	world.core.set_national_treasury(true, 1.0, 0.5, 0.35, 0.5);
+	world.ws.day = 2;  // fora da cadencia mensal das duas cidades
+	ogs::City& city = world.ws.cities[0];
+	city.unified_cash = true;
+	city.simulation_population = 0.0;
+	city.pop.population = 0.0;
+	city.pop.savings = 0.0;
+	city.firm_sub = 100000.0;
+	city.firm_cash = 100000.0;
+	city.service_sub = 0.0;
+	city.service_cash = 0.0;
+	city.private_cash = 100000.0;
+	city.government_budget = 0.0;
+	city.regional_budget_open_services = 0.0;
+	city.regional_budget_open_works = 0.0;
+	ogs::Building* priv = add_factory(world, "dep-priv", city.id,
+		"planks", 10.0);
+	// O accounting recalcula o livro da planta: receita rateada do produto e
+	// custo = folha + opex + insumo. Receita 2.000 e custo 1.000 => lucro
+	// privado 1.000. Nao ha planta estatal, entao o lucro estatal e' zero.
+	city.revenue_by_product[priv->output_product] = 2000.0;
+	priv->paid_wages = 1000.0;
+	priv->paid_opex = 0.0;
+	priv->input_value = 0.0;
+	// A depreciação não monetária do b2 consome metade do lucro: o total
+	// positivo fica 500, abaixo do lucro privado (1000). Sem o teto em [0,1]
+	// da fatia privada, a parcela estatal vira −500 e o crédito de
+	// `capital_income_next` excede o débito da firma em exatamente 500.
+	city.industry_depreciation_due = 500.0;
+	const double money_before = world.core.money_total();
+
+	world.core.phase_accounting();
+
+	CHECK(city.government_budget == Approx(0.0).epsilon(1e-9));
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+}

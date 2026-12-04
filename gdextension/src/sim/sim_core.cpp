@@ -1384,8 +1384,15 @@ void SimCore::phase_accounting() {
 			+ std::max(0.0, state_profit) - industry_depreciation;
 		const double distributable = std::min(
 			positive_total * kCapitalDistribution, firm_surplus);
+		// FB b2: a depreciacao industrial nao monetaria pode consumir o lucro
+		// estatal inteiro e ainda encostar no privado, deixando
+		// `positive_total < private_profit`. A fatia tem de ficar em [0,1];
+		// sem o teto, `state_distribution` virava NEGATIVA e o credito de
+		// `capital_income_next` excedia o debito da firma (dinheiro criado;
+		// drift 5.053,83 no dia 90 do gate ON).
 		const double private_share = positive_total > 0.0
-			? std::max(0.0, private_profit) / positive_total : 0.0;
+			? std::clamp(std::max(0.0, private_profit) / positive_total,
+				0.0, 1.0) : 0.0;
 		const double modeled_distribution = distributable * private_share;
 		const double state_distribution = distributable - modeled_distribution;
 		const double service_target =
