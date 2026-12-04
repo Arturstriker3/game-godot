@@ -960,6 +960,15 @@ public:
 	void service_investment_monthly(City& city);
 	// FB b1: tenta financiar um projeto da fila; devolve true se ficou em obra.
 	bool service_investment_fund(City& city, ServiceCapexProject& project);
+	// FB b2: liga o investimento endogeno INDUSTRIAL (sub-chave da mestra).
+	void set_investment_industry(bool on);
+	// FB b2: observacao diaria da margem por planta + ociosidade D-083.
+	void industry_investment_observe(City& city);
+	// FB b2: fechamento mensal (depreciacao, saida, orcamento e projetos).
+	void industry_investment_monthly(City& city);
+	// FB b2: cria a expansao fisica ja' financiada (cash/savings/credit).
+	void industry_start_project(City& city, int building_index,
+		double capacity, double capital);
 
 	// ------------------------------------------------------------------
 	// S6b — helpers de load/setup movidos da fachada.

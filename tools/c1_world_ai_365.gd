@@ -322,6 +322,11 @@ var _underemployment_set := false
 # Sem override vale o rework.json (default FALSE -- sem flip nesta leva).
 var _investment_endogenous_on := false
 var _investment_endogenous_set := false
+# FB b2 (sub-chave `industry`): braco A/B do investimento INDUSTRIAL
+# (`--investment-industry=0/1` / OGS_C1_INVESTMENT_INDUSTRY). Sem override
+# vale o rework.json (default FALSE -- sem flip nesta leva).
+var _investment_industry_on := false
+var _investment_industry_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -620,6 +625,10 @@ func _init() -> void:
 		_investment_endogenous_on = \
 			OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "0"
 		_investment_endogenous_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "":
+		_investment_industry_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
+		_investment_industry_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -838,6 +847,14 @@ func _init() -> void:
 			_investment_endogenous_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-industry="):
+			_investment_industry_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
+		elif arg.begins_with("--investment-industry"):
+			_investment_industry_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1495,6 +1512,9 @@ func _make_world() -> Object:
 			if _investment_endogenous_set:
 				rework_params["investment_endogenous"] = \
 					_investment_endogenous_on
+			if _investment_industry_set:
+				rework_params["investment_endogenous_industry"] = \
+					_investment_industry_on
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1573,6 +1593,9 @@ func _make_world() -> Object:
 			print("[c1] FB b1 investimento endogeno (servicos): investment_endogenous=%s" % [
 				"1" if bool(rework_params.get(
 					"investment_endogenous", false)) else "0"])
+			print("[c1] FB b2 investimento industrial: investment_endogenous_industry=%s" % [
+				"1" if bool(rework_params.get(
+					"investment_endogenous_industry", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",

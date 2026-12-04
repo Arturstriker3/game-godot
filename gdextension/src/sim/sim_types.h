@@ -464,6 +464,22 @@ struct WorldState;
 		double reopen_paid_today = 0.0;
 		// D-126: a redução de área da fazenda é única por episódio de crise.
 		bool farm_area_reduced = false;
+		// ------------------------------------------------------------------
+		// FB b2 (rework.investment_endogenous + industry): estado ADITIVO por
+		// planta. So' e' escrito/serializado com a sub-chave ON; OFF mantem
+		// todos os campos em zero e nenhum caminho novo roda.
+		// `margin_ema` e' a EMA de 30 d do livro da planta (profit/revenue);
+		// `capital_stock` e' o valor de reposicao depreciado; `shrinking` e'
+		// a saida gradual; `idle_days` e' a rota D-083 (ociosidade -> hiberna).
+		// ------------------------------------------------------------------
+		double margin_ema = 0.0;
+		int margin_obs = 0;
+		int margin_last_day = 0;
+		double capital_stock = 0.0;
+		int consecutive_loss_months = 0;
+		bool shrinking = false;
+		int idle_days = 0;
+		bool hibernated_by_b2 = false;
 	};
 
 	// ------------------------------------------------------------------
@@ -568,6 +584,10 @@ struct WorldState;
 		std::string partner_group;
 		bool strategic = false;      // planta estratégica (bootstrap industrial)
 		bool expand_existing = false; // true = soma capacidade a building_id
+		// FB b2: expansão criada pelo canal industrial. Ao concluir, além da
+		// capacidade, soma `jobs`/`opex` na mesma proporção e repõe a rampa de
+		// 90 dias (o ativo novo/reformado precisa formar carteira).
+		bool industry_expansion = false;
 		std::string building_id;     // prédio final (obra) ou alvo (expansão)
 		// Economia do projeto: `total_cost` é o orçamento estimado; o dono paga
 		// conforme a obra avança (não tudo no início).
@@ -2669,6 +2689,32 @@ struct Region {
 		int service_diag_queue_full[kMaxServiceSectors] = {};
 		int service_diag_no_data[kMaxServiceSectors] = {};
 		int service_diag_budget_low[kMaxServiceSectors] = {};
+		// ------------------------------------------------------------------
+		// FB b2 (rework.investment_endogenous + industry): estado por cidade.
+		// So' escrito/publicado com a sub-chave ON; OFF nao ganha chave.
+		// `profit_month` e' o lucro industrial positivo acumulado do mes;
+		// `budget` e' o orcamento retido do fechamento mensal; os contadores
+		// D-FB2 sao diagnostico (nao mudam o mundo e nao vao ao save).
+		// ------------------------------------------------------------------
+		double industry_profit_month = 0.0;
+		double industry_investment_budget = 0.0;
+		double industry_investment_capex_total = 0.0;
+		int industry_investment_started = 0;
+		int industry_investment_completed = 0;
+		int industry_investment_day = -1;
+		double industry_depreciation_month = 0.0;
+		double industry_depreciation_due = 0.0;
+		double industry_capital_stock = 0.0;
+		int industry_diag_no_data = 0;
+		int industry_diag_no_input = 0;
+		int industry_diag_no_import = 0;
+		int industry_diag_no_downstream = 0;
+		int industry_diag_margin_low = 0;
+		int industry_diag_unmet_low = 0;
+		int industry_diag_budget_low = 0;
+		int industry_diag_queue_full = 0;
+		int industry_diag_affordable_low = 0;
+		int industry_diag_idle_hibernate = 0;
 		// QA t16 (D-FB-13): diagnostico do assert salario <= receita + caixa
 		// no pagamento da folha de servicos. Runtime puro (nao decide nada,
 		// nao vai ao save); `service_revenue_prev` guarda a receita do dia

@@ -1394,6 +1394,10 @@ void note_reject(City& city, int sector,
 		case R::kBudgetLow:
 			++city.service_diag_budget_low[sector];
 			break;
+		case R::kNoInput:
+		case R::kNoImport:
+		case R::kNoDownstream:
+		case R::kIdleHibernate:
 		case R::kNone:
 			break;
 	}

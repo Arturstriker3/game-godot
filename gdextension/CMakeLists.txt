@@ -74,6 +74,7 @@ add_library(opengs_sim STATIC
     src/sim/state_levers.cpp
     src/sim/fx.cpp
     src/sim/investment.cpp
+    src/sim/industry_investment.cpp
     src/sim/construction.cpp
     src/sim/demography.cpp
     src/sim/cohorts.cpp

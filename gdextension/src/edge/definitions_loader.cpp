@@ -897,9 +897,24 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// FB b1 (rework.investment_endogenous): investimento endogeno em SERVICOS.
 	// Default COMPILADO false e SEM flip nesta leva; o harness liga por
 	// `--investment-endogenous=1`. OFF = nenhum calculo/campo/save/status novo.
-	// A industria (b2) continua congelada (D-FB-11).
-	sim_core_.set_investment_endogenous(
-		bool(values.get("investment_endogenous", false)));
+	// FB b2: a sub-chave `industry` (default false) liga SÓ o caminho
+	// industrial; a mestra continua dona do bloco de estado. Aceita tanto o
+	// formato atual (booleano + chave separada) quanto o bloco aninhado.
+	const Variant investment_value =
+		values.get("investment_endogenous", false);
+	bool investment_on = false;
+	bool industry_on = false;
+	if (investment_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary block = investment_value;
+		investment_on = bool(block.get("on", false));
+		industry_on = bool(block.get("industry", false));
+	} else {
+		investment_on = bool(investment_value);
+		industry_on = bool(values.get(
+			"investment_endogenous_industry", false));
+	}
+	sim_core_.set_investment_endogenous(investment_on);
+	sim_core_.set_investment_industry(industry_on);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1226,7 +1241,8 @@ Dictionary EconomySim::get_rework_params() const {
 	// O bloco "investment_endogenous_scope" evita ler o "false" da industria
 	// (b2) como se o investimento de servico estivesse desligado.
 	out["investment_endogenous"] = ws_.investment_endogenous;
-	out["investment_endogenous_industry"] = false;
+	out["investment_endogenous_industry"] =
+		ws_.investment_endogenous_industry;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

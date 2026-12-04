@@ -34,6 +34,11 @@ enum class Reject : int {
 	kSectorCap = 7,
 	kQueueFull = 8,
 	kBudgetLow = 9,
+	// FB b2 (industria): gates da cadeia de insumo e ociosidade D-083.
+	kNoInput = 10,
+	kNoImport = 11,
+	kNoDownstream = 12,
+	kIdleHibernate = 13,
 };
 
 inline bool finite(double value) {

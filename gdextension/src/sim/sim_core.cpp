@@ -1588,6 +1588,19 @@ void SimCore::phase_accounting() {
 			ws_.services_demand, city.service_jobs,
 			city.service_jobs_formal, city.service_jobs_legacy,
 			service_supply, kServiceAdjust);
+
+		// FB b2 (industria): a observacao da margem por planta roda no fim do
+		// livro do dia; o fechamento (depreciacao/saida/orcamento/projetos)
+		// usa a cadencia mensal A6. OFF (mestra ou sub-chave) nao executa.
+		if (ws_.investment_endogenous
+				&& ws_.investment_endogenous_industry) {
+			industry_investment_observe(city);
+			const int month_period = std::max(1,
+				ws_.cadence.monthly_period);
+			if (cadence_due(ws_.day, city_index, month_period)) {
+				industry_investment_monthly(city);
+			}
+		}
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseAccounting);

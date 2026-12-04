@@ -465,6 +465,29 @@ constexpr int kServiceInvestmentBuildDays = 30;
 constexpr int kServiceInvestmentQueueMax = 16;
 constexpr int kServiceInvestmentDaysPerMonth = 30;
 
+// FB b2 (rework.investment_endogenous + sub-chave industry) - investimento
+// endogeno INDUSTRIAL. Defaults DECLARADOS do desenho FB2 (D-FB2-01..15);
+// nenhum numero e' dado observado. Tudo guardado pela flag mestra E pela
+// sub-chave; OFF nao executa nenhuma linha nova.
+constexpr double kIndustryInvestmentEmaAlpha = 1.0 / 30.0;
+constexpr int kIndustryInvestmentMinObs = 30;
+constexpr double kIndustryInvestmentEntryMargin = 0.06;
+constexpr double kIndustryInvestmentUnmetShare = 0.08;
+constexpr double kIndustryInvestmentRetention = 0.60;
+constexpr int kIndustryInvestmentQueueMax = 16;
+constexpr double kIndustryInvestmentDepreciationEquipment = 0.04; // ao ano
+constexpr double kIndustryInvestmentDepreciationStructure = 0.02; // ao ano
+constexpr double kIndustryInvestmentMaintenanceShare = 0.50;
+constexpr double kIndustryInvestmentShrinkMargin = -0.05;
+constexpr int kIndustryInvestmentShrinkMonths = 6;
+constexpr double kIndustryInvestmentShrinkRate = 0.10;
+constexpr int kIndustryInvestmentIdleDays = 30;
+constexpr double kIndustryInvestmentMinCapacity = 0.05;
+// k.9: capital_per_capacity degenerado (refinarias semeadas com ~1) nao usa a
+// formula de depreciacao; abaixo deste piso o ativo fica fora do bloco.
+constexpr double kIndustryInvestmentMinCapitalPerCapacity = 10.0;
+constexpr double kIndustryInvestmentCapacityProbe = 1.25;
+
 // Até esta distância, o vendedor do mesmo país é considerado mercado regional.
 constexpr double kRegionalRadiusKm = 500.0;
 
