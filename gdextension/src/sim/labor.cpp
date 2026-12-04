@@ -7,10 +7,13 @@
 #include "cohorts.h"
 #include "education.h"
 #include "employment.h"
+#include "investment_endogenous.h"
 #include "monetary.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
+#include "services_demand.h"
+#include "underemployment.h"
 
 #include <algorithm>
 #include <array>
@@ -25,6 +28,13 @@ void SimCore::phase_labor() {
 	// nas suas construções; lê só dados globais imutáveis no dia) — paralelizável
 	// com resultado bit-idêntico ao serial. A redução não é necessária (não há
 	// acumulador global nesta fase).
+	// R6b (rework.services_demand): a transicao D3/D7 e' semeada ANTES do
+	// primeiro `labor_day` com a flag ON — dia 0 = estado corrente (legado =
+	// service_jobs - Sigma business.jobs, EMA = demanda do dia). Serial, fora do
+	// laco paralelo; uma vez por mundo.
+	if (ws_.services_demand && !ws_.services_demand_ready) {
+		seed_services_demand();
+	}
 	auto process_city = [this](std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -455,9 +465,69 @@ double SimCore::labor_day(City& city) {
 	// receita/setor). É a DEMANDA que o mercado de trabalho precisa preencher.
 	double vacancy[kEducationLevels] = {};
 	const double service_power = std::clamp(city.power_service_factor, 0.0, 1.0);
-	for (int level = 0; level < kEducationLevels; ++level) {
-		vacancy[level] += city.service_jobs * service_power
-			* kLaborServiceMix[level];
+	// R6b (rework.services_demand): a vaga de servico nasce da DEMANDA, nao do
+	// residuo de forca. O estoque de servico e' separado em formal (Sigma
+	// business.jobs) + legado (D2/D3): o legado decai pela separacao natural do
+	// R5d uma vez por dia e NAO e' reposto; as vagas novas sao apenas
+	// `V_posted` (D6: so com caixa). O caminho OFF continua exatamente abaixo.
+	double service_posted_total = 0.0;
+	if (ws_.services_demand) {
+		double formal = 0.0;
+		const std::size_t city_index =
+			static_cast<std::size_t>(&city - ws_.cities.data());
+		if (city_index < ws_.service_by_city.size()) {
+			for (const int index : ws_.service_by_city[city_index]) {
+				const ServiceBusiness& business =
+					ws_.service_businesses[static_cast<std::size_t>(index)];
+				if (business.bankrupt || business.sector < 0
+						|| business.sector >= kMaxServiceSectors) {
+					continue;
+				}
+				formal += std::max(0.0, business.jobs);
+			}
+		}
+		city.service_jobs_formal = formal;
+		if (city.service_demand_day >= 0
+				&& city.service_demand_day < ws_.day) {
+			const double separation_day = employment::kSeparationRateMonth
+				/ employment::kDaysPerMonth;
+			city.service_jobs_legacy = services_demand::
+				legacy_after_separation(city.service_jobs_legacy,
+					separation_day);
+			city.service_demand_day = ws_.day;
+		}
+		city.service_jobs = city.service_jobs_formal
+			+ city.service_jobs_legacy;
+		// D6: vaga so' com caixa. O teto e' por setor (design §2(b)): o salario
+		// do setor vem da matriz de escolaridade dele e o caixa e' o disponivel
+		// do dia (`service_liquidity`, sem credito novo).
+		const double cash = std::max(0.0, city.service_liquidity());
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			const ServiceSector& definition =
+				ws_.service_sectors[static_cast<std::size_t>(sector)];
+			double wage_sector = 0.0;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				wage_sector += std::max(0.0, definition.education_mix[level])
+					* std::max(0.0, pop.wage_by_level[level]);
+			}
+			const double v_ema = std::max(0.0,
+				city.service_demand_ema[sector])
+				* std::max(0.0, definition.jobs_per_unit);
+			const double posted = services_demand::posted_cap(cash, v_ema,
+				wage_sector, kServiceCashBufferDays);
+			city.service_v_posted[sector] = posted;
+			service_posted_total += posted;
+		}
+		city.service_jobs_posted = service_posted_total;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			vacancy[level] += service_posted_total * service_power
+				* kLaborServiceMix[level];
+		}
+	} else {
+		for (int level = 0; level < kEducationLevels; ++level) {
+			vacancy[level] += city.service_jobs * service_power
+				* kLaborServiceMix[level];
+		}
 	}
 	const std::size_t city_index =
 		static_cast<std::size_t>(&city - ws_.cities.data());
@@ -498,10 +568,11 @@ double SimCore::labor_day(City& city) {
 	const bool employment_on = ws_.people_rework.employment
 		&& pop.cohorts_ready
 		&& pop.cohorts.size() == static_cast<std::size_t>(kCohortCells);
-	const auto cascade_assign = [&](const double supply_by_level[kEducationLevels]) {
+	const auto cascade_assign = [&](const double supply_by_level[kEducationLevels],
+			const double slots[kEducationLevels]) {
 		for (int level = 0; level < kEducationLevels; ++level) {
-			remaining[level] = vacancy[level];
-			pop.vacancies_by_level[level] = vacancy[level];
+			remaining[level] = slots[level];
+			pop.vacancies_by_level[level] = slots[level];
 			pop.unfilled_by_level[level] = 0.0;
 		}
 		for (int edu = kEducationLevels - 1; edu >= 0; --edu) {
@@ -521,6 +592,22 @@ double SimCore::labor_day(City& city) {
 		}
 	};
 	bool seeded_today = false;
+	// R6d (rework.underemployment): retrato do subemprego de ONTEM antes de
+	// qualquer passo. A reserva/promocao compara com ele; no primeiro dia ON
+	// (ou load antigo sem bloco) ele e' vazio - dia 0 honesto, ninguem marcado.
+	double under_prev[kEducationLevels] = {};
+	double own_prev[kEducationLevels] = {};
+	if (ws_.underemployment) {
+		for (int level = 0; level < kEducationLevels; ++level) {
+			under_prev[level] = underemployment::safe_nonneg(
+				pop.underemployed_by_origin[level]);
+			own_prev[level] = std::max(0.0,
+				pop.employed_by_level[level] - under_prev[level]);
+		}
+	}
+	double reserved_today[kEducationLevels] = {};
+	double promoted_today[kEducationLevels] = {};
+	double displaced_today = 0.0;
 	if (employment_on) {
 		// Primeiro dia com a flag: semeia o emprego das células a partir da
 		// alocação legada do dia (o mundo que vinha sem memória de emprego).
@@ -533,7 +620,21 @@ double SimCore::labor_day(City& city) {
 			}
 		}
 		if (needs_seed && pop.labor_force > employment::kEmploymentEps) {
-			cascade_assign(pop.labor_force_by_level);
+			// R6b: o DIA 0 e' o estado corrente. Com a vaga ON vindo da
+			// demanda, a semeadura usaria so' os postos financiados e jogaria
+			// quase toda a forca em desemprego (o legado ja' esta empregado).
+			// A RESTAURACAO abaixo devolve ao slot o estoque de servico nao
+			// postado (formal + legado), reproduzindo a alocacao de hoje.
+			double vacancy_seed[kEducationLevels];
+			for (int level = 0; level < kEducationLevels; ++level) {
+				vacancy_seed[level] = vacancy[level];
+				if (ws_.services_demand) {
+					vacancy_seed[level] += std::max(0.0,
+						city.service_jobs - service_posted_total)
+						* service_power * kLaborServiceMix[level];
+				}
+			}
+			cascade_assign(pop.labor_force_by_level, vacancy_seed);
 			double legacy_employed[kEducationLevels] = {};
 			for (int level = 0; level < kEducationLevels; ++level) {
 				for (int slot = 0; slot < kEducationLevels; ++slot) {
@@ -557,10 +658,50 @@ double SimCore::labor_day(City& city) {
 				ws_.people_rework.employment_rates_valid
 					? ws_.people_rework.separation_rate_month
 					: employment::kSeparationRateMonth);
+			// R6d (D2): a vaga do proprio nivel e' reservada para o
+			// subemprego de ontem ANTES do matching; so' o residual vai ao
+			// `employment::step`. A cascata abaixo continua com a vaga CHEIA
+			// (ela aloca o emprego persistente, nao o fluxo de contratacao).
+			double vacancy_match[kEducationLevels];
+			for (int level = 0; level < kEducationLevels; ++level) {
+				vacancy_match[level] = vacancy[level];
+			}
+			double reserved_total = 0.0;
+			if (ws_.underemployment) {
+				for (int level = 0; level < kEducationLevels; ++level) {
+					reserved_today[level] = underemployment::reservation(
+						under_prev[level], vacancy[level]);
+					reserved_total += reserved_today[level];
+					vacancy_match[level] = std::max(0.0,
+						vacancy[level] - reserved_today[level]);
+				}
+			}
+			// D9: o deslocamento e' a diferenca de contratacoes do MESMO
+			// passo com a vaga cheia (sem reserva). A copia e' feita antes do
+			// passo real porque ele consome `pending_layoffs` e atualiza as
+			// celulas; a medicao nao muda o estado do jogo.
+			std::vector<CohortCell> shadow;
+			double shadow_layoffs[kEducationLevels] = {};
+			const bool measure_displacement =
+				ws_.underemployment && reserved_total > 0.0;
+			if (measure_displacement) {
+				shadow = pop.cohorts;
+				for (int level = 0; level < kEducationLevels; ++level) {
+					shadow_layoffs[level] = pop.pending_layoffs[level];
+				}
+			}
 			const employment::StepResult step = employment::step(
 				pop.cohorts, pop.stratum_education_mix, pop.participation,
-				pop.labor_force_by_level, vacancy, rates,
+				pop.labor_force_by_level, vacancy_match, rates,
 				pop.pending_layoffs);
+			if (measure_displacement) {
+				const employment::StepResult counter = employment::step(
+					shadow, pop.stratum_education_mix, pop.participation,
+					pop.labor_force_by_level, vacancy, rates,
+					shadow_layoffs);
+				displaced_today = std::max(0.0,
+					counter.hires - step.hires);
+			}
 			for (int level = 0; level < kEducationLevels; ++level) {
 				pop.employed_by_level[level] = step.employed_by_level[level];
 				pop.unemployed_by_level[level] =
@@ -576,10 +717,10 @@ double SimCore::labor_day(City& city) {
 			}
 			pop.unemployment_history = force_total > 1e-9
 				? weighted / force_total : 0.0;
-			cascade_assign(pop.employed_by_level);
+			cascade_assign(pop.employed_by_level, vacancy);
 		}
 	} else {
-		cascade_assign(pop.labor_force_by_level);
+		cascade_assign(pop.labor_force_by_level, vacancy);
 		for (int edu = 0; edu < kEducationLevels; ++edu) {
 			pop.employed_by_level[edu] = 0.0;
 			for (int slot = 0; slot < kEducationLevels; ++slot) {
@@ -593,7 +734,17 @@ double SimCore::labor_day(City& city) {
 	if (employment_on && seeded_today) {
 		// Sem pêndulo no dia da semeadura: o emprego do dia É a alocação
 		// legada (senão o primeiro dia com a flag já divergiria por completo).
-		cascade_assign(pop.employed_by_level);
+		// R6b: a semeadura acima usou o ESTOQUE de servico; zerar `assigned`
+		// aqui impede que a folha de servico entre duas vezes no dia 0 (a
+		// renda do servico e' creditada explicitamente mais abaixo).
+		if (ws_.services_demand) {
+			for (int edu = 0; edu < kEducationLevels; ++edu) {
+				for (int slot = 0; slot < kEducationLevels; ++slot) {
+					assigned[edu][slot] = 0.0;
+				}
+			}
+		}
+		cascade_assign(pop.employed_by_level, vacancy);
 	}
 	double fill[kEducationLevels];
 	for (int level = 0; level < kEducationLevels; ++level) {
@@ -604,6 +755,20 @@ double SimCore::labor_day(City& city) {
 		// Vagas efetivamente preenchidas: peso da folha no salário ancorado no
 		// valor adicionado (inclui o sobrequalificado que ocupa a vaga de baixo).
 		pop.filled_by_slot[level] = std::max(0.0, vacancy[level] - remaining[level]);
+	}
+	// R6b (rework.services_demand): o estoque de servico (legado + formal) e'
+	// EMPREGO ja' preenchido, nao vaga aberta. `filled_by_slot` alimenta a
+	// ancora salarial (`update_wages`: valor adicionado / preenchidos); sem
+	// somar o estoque, os preenchidos viram so' as construcoes, o salario-alvo
+	// explode e a folha de servico sai do controle (medido: divida dobrando
+	// ao dia no ON). O posto de `V_posted` ja' entra pela cascata acima.
+	if (ws_.services_demand) {
+		const double service_stock = std::max(0.0,
+			city.service_jobs - service_posted_total) * service_power;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			pop.filled_by_slot[level] += service_stock
+				* kLaborServiceMix[level] * fill[level];
+		}
 	}
 	// 6. FOLHA: cada construção emprega `jobs × Σ(mix × preenchimento)` e paga
 	// o salário do NÍVEL DA VAGA. Vaga qualificada sem trabalhador qualificado
@@ -685,6 +850,23 @@ double SimCore::labor_day(City& city) {
 		}
 	}
 	pop.dependents = std::max(0.0, pop.population - pop.labor_force);
+	// R6b (rework.services_demand): com a vaga de servico vindo da DEMANDA, a
+	// cascata nao preenche mais os postos de servico antigos e a renda do
+	// trabalho perderia a folha do setor (a folha paga sairia do caixa sem
+	// credito das familias — dinheiro destruido). A folha UNICA (D2) credita a
+	// renda de servico explicitamente pelo nivel de escolaridade do setor, o
+	// MESMO numero debitado abaixo (`service_jobs x power x mix x fill x
+	// wage`). Os postos de `V_posted` ja' entram na cascata: desconta para nao
+	// contar duas vezes.
+	if (ws_.services_demand) {
+		const double service_income_jobs = std::max(0.0,
+			city.service_jobs - service_posted_total) * service_power;
+		for (int level = 0; level < kEducationLevels; ++level) {
+			pop.wage_income_by_level[level] += service_income_jobs
+				* kLaborServiceMix[level] * fill[level]
+				* pop.wage_by_level[level];
+		}
+	}
 	// F9: decompõe o emprego do dia em agro/indústria/serviços + informalidade.
 	update_sector_employment(city);
 	// F7 calibração: estratos de renda = escolaridade/ocupação (ver
@@ -759,6 +941,21 @@ double SimCore::labor_day(City& city) {
 	city.firm_pay(firm_payroll, City::kR1Wages);
 	const double full_service_bill = city.service_jobs * service_power
 		* service_payroll_per_job;
+	// QA t16 (D-FB-13, ressalva do verificador): assert de que a folha de
+	// servicos cabe na receita do dia anterior + caixa disponivel. E' SO'
+	// diagnostico (nao muda o pagamento nem o mundo); no caminho ON de
+	// `services_demand` e' o gate que impede calibrar o circuito sobre um
+	// livro inconsistente (salario publicado x livro do negocio).
+	if (ws_.services_demand) {
+		city.service_t16_headroom =
+			investment_endogenous::wage_headroom(full_service_bill,
+				city.service_revenue_prev, city.service_liquidity());
+		if (!investment_endogenous::wage_within_revenue_cash(
+				full_service_bill, city.service_revenue_prev,
+				city.service_liquidity())) {
+			++city.service_t16_violations;
+		}
+	}
 	const double paid_service_bill = std::min(full_service_bill,
 		std::max(0.0, city.service_liquidity()));
 	// C1: atraso da folha do setor de serviços (caixa insuficiente) — passivo
@@ -807,6 +1004,82 @@ double SimCore::labor_day(City& city) {
 	pop.wage_income = pop.wage_income_by_level[0]
 		+ pop.wage_income_by_level[1] + pop.wage_income_by_level[2];
 	city.service_pay(paid_service_bill, City::kR1Wages);
+	// R6c: reconcilia o estoque informal com o desemprego final do dia
+	// (hires reduzem o pool na mesma fracao; separacoes novas entram no bin
+	// 0-3). Sem a flag, nenhuma linha roda e o dia e' o de hoje.
+	if (ws_.informality_endogenous) {
+		sync_informality_after_labor(city);
+	}
+	// R6d (D2/D5/D6): passo 5 do desenho - grava a matriz 3x3 da cascata
+	// (origem -> slot) e deriva totais/taxas/renda/residuos. O R6c ja' fechou
+	// o estoque informal do dia, entao a visao da coorte e' a final. A matriz
+	// e' o unico estado; o resto e' leitura. Sem a flag, nada aqui roda.
+	if (ws_.underemployment) {
+		// Reproduz a MESMA cascata do fim do dia (origem de cima para baixo,
+		// slot do proprio nivel para baixo) sobre `employed_by_level`. Usar
+		// `assigned` diretamente somaria a semeadura do dia 0 (que acumula);
+		// aqui a matriz e' a alocacao efetiva do emprego, na ordem fixa.
+		double slot_remaining[kEducationLevels] = {};
+		for (int level = 0; level < kEducationLevels; ++level) {
+			slot_remaining[level] = std::max(0.0, vacancy[level]);
+		}
+		double matrix_assigned[kEducationLevels][kEducationLevels] = {};
+		for (int origin = kEducationLevels - 1; origin >= 0; --origin) {
+			double supply = std::max(0.0, pop.employed_by_level[origin]);
+			for (int slot = origin; slot >= 0
+					&& supply > underemployment::kEps; --slot) {
+				const double take = std::min(supply, slot_remaining[slot]);
+				if (take <= 0.0) {
+					continue;
+				}
+				matrix_assigned[origin][slot] += take;
+				slot_remaining[slot] -= take;
+				supply -= take;
+			}
+		}
+		double matrix[kEducationLevels][kEducationLevels] = {};
+		double total = 0.0;
+		for (int origin = 0; origin < kEducationLevels; ++origin) {
+			for (int slot = 0; slot < origin; ++slot) {
+				const double value = underemployment::safe_nonneg(
+					matrix_assigned[origin][slot]);
+				matrix[origin][slot] = value;
+				total += value;
+			}
+		}
+		// Borda: subemprego nunca passa do emprego. A escala e' declarada e
+		// preserva a proporcao origem/slot.
+		const double employed_total = underemployment::safe_nonneg(
+			pop.employed);
+		if (total > employed_total + underemployment::kEps
+				&& total > underemployment::kEps) {
+			const double keep = employed_total / total;
+			for (int origin = 0; origin < kEducationLevels; ++origin) {
+				for (int slot = 0; slot < origin; ++slot) {
+					matrix[origin][slot] *= keep;
+				}
+			}
+		}
+		for (int origin = 0; origin < kEducationLevels; ++origin) {
+			for (int slot = 0; slot < kEducationLevels; ++slot) {
+				pop.underemployed_matrix[origin][slot] = matrix[origin][slot];
+			}
+		}
+		// Promocao efetiva do dia (so' no caminho com pendulo; no dia da
+		// semeadura nao houve promocao, foi semeadura).
+		for (int level = 0; level < kEducationLevels; ++level) {
+			promoted_today[level] = (employment_on && !seeded_today)
+				? underemployment::promotion(
+					matrix_assigned[level][level], own_prev[level])
+				: 0.0;
+			pop.underemployed_promoted_today[level] = promoted_today[level];
+			pop.underemployed_reserved_today[level] = reserved_today[level];
+		}
+		pop.underemployed_displaced_today = displaced_today;
+		refresh_underemployment(pop);
+		pop.underemployment_ready = true;
+		pop.underemployment_last_day = ws_.day;
+	}
 	return pop.wage_income;
 }
 

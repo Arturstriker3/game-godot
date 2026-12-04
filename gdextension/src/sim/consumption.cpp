@@ -6,6 +6,7 @@
 #include "bop.h"
 #include "profiling.h"
 #include "housing.h"
+#include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "treasury.h"
@@ -48,6 +49,244 @@ void SimCore::init_pop_needs(Pop& pop) const {
 	// `resize` preserva o prefixo: um bem novo não zera o estoque durável.
 	if (pop.durable_stock.size() != static_cast<std::size_t>(std::max(0, ws_.products))) {
 		pop.durable_stock.resize(static_cast<std::size_t>(std::max(0, ws_.products)), 0.0);
+	}
+}
+
+// ------------------------------------------------------------------
+// R6a — repartição CORRIGIDA da cesta alimentar (rework.basket_split).
+// Diagnóstico: docs/economy/rework/R6a_desenho.md. O caminho antigo (loop
+// de `phase_income`) reparte a necessidade por shares e a reduz
+// multiplicativamente a cada produto; aqui a alocação é proporcional com
+// water-filling determinístico, a elasticidade é POR PRODUTO e o orçamento
+// corta na ordem de custo/caloria (substituição declarada). Nenhum bem é
+// criado: só se compra até o estoque. Somas sempre em ordem fixa de slot.
+// ------------------------------------------------------------------
+void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
+		CityAccumScratch& scratch) {
+	const int product_count = ws_.products;
+	const int slot_count = static_cast<int>(ws_.food_products.size());
+	if (product_count <= 0 || slot_count <= 0) {
+		return;
+	}
+	if (!std::isfinite(need_total) || !(need_total > 1e-12)) {
+		return;
+	}
+	if (!std::isfinite(budget)) {
+		budget = 0.0;
+	}
+	// Linha da cesta: um único registro por PRODUTO (a lista pode repetir um
+	// id; o primeiro slot vence — tratar como conjunto, declarado no doc).
+	struct BasketRow {
+		int slot = -1;
+		int product = -1;
+		double factor = 0.0;
+		double price = 0.0;
+		double stock = 0.0;
+		double avail_ge = 0.0;   // A_i = S_i * f_i
+		double desire_ge = 0.0;  // passo 1: x_i = N * A_i / A
+		double buy_tons = 0.0;   // passo 3: x_i * scale_i / f_i
+		double cost_per_cal = 0.0;
+		double quantity = 0.0;   // financiado (pós-orçamento)
+	};
+	std::vector<BasketRow> rows;
+	rows.reserve(static_cast<std::size_t>(slot_count));
+	std::vector<char> seen(static_cast<std::size_t>(product_count), 0);
+	double avail_total = 0.0;
+	for (int slot = 0; slot < slot_count; ++slot) {
+		const int product = food_product(slot);
+		if (product < 0 || product >= product_count) {
+			continue;
+		}
+		if (seen[static_cast<std::size_t>(product)] != 0) {
+			continue;  // produto duplicado: conjunto (primeiro slot manda)
+		}
+		seen[static_cast<std::size_t>(product)] = 1;
+		BasketRow row;
+		row.slot = slot;
+		row.product = product;
+		row.factor = food_calories(product);
+		const Market& market = city.markets[product];
+		row.price = market.price;
+		row.stock = std::max(0.0, market.stock);
+		// Passo 1: produto inválido (fator/preço) ou sem estoque sai do ativo.
+		if (!(row.factor > 0.0) || !(row.price > 0.0)
+				|| !(row.stock > 0.0)) {
+			continue;
+		}
+		row.avail_ge = row.stock * row.factor;
+		if (!std::isfinite(row.avail_ge) || !(row.avail_ge > 0.0)) {
+			continue;
+		}
+		avail_total += row.avail_ge;  // ordem fixa de slot
+		rows.push_back(row);
+	}
+	if (rows.empty() || !std::isfinite(avail_total)
+			|| !(avail_total > 0.0)) {
+		// A = 0: não há alocação física. A compra é zero e nada é criado; o
+		// desejo físico continua publicado no primeiro produto válido (mesmo
+		// fallback do caminho legado) para a IA enxergar a falta.
+		for (int slot = 0; slot < slot_count; ++slot) {
+			const int product = food_product(slot);
+			if (product < 0 || product >= product_count) {
+				continue;
+			}
+			const double factor = food_calories(product);
+			Market& market = city.markets[product];
+			if (!(factor > 0.0) || !(market.price > 0.0)) {
+				continue;
+			}
+			const double desire_tons = need_total / factor;
+			market.desired += desire_tons;
+			market.latent += desire_tons;
+			if (slot < static_cast<int>(city.pop.desired_by_category.size())) {
+				city.pop.desired_by_category[static_cast<std::size_t>(slot)]
+					+= desire_tons;
+			}
+			break;
+		}
+		return;
+	}
+	// Passo 1: alvo físico proporcional à disponibilidade.
+	for (BasketRow& row : rows) {
+		row.desire_ge = need_total * (row.avail_ge / avail_total);
+	}
+	// Passo 2: water-filling determinístico. Cada passada usa o R do INÍCIO
+	// (não o decrementa dentro do laço — isso reproduziria o defeito), limita
+	// cada produto pelo estoque e redistribui a sobra entre os não saturados.
+	std::vector<double> capacity(rows.size());
+	std::vector<double> alloc(rows.size(), 0.0);
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		capacity[i] = rows[i].avail_ge;
+	}
+	double remaining = need_total;
+	for (std::size_t pass = 0; pass <= rows.size()
+			&& remaining > 1e-12; ++pass) {
+		double active_total = 0.0;
+		for (std::size_t i = 0; i < rows.size(); ++i) {
+			if (capacity[i] > 1e-12) {
+				active_total += rows[i].avail_ge;
+			}
+		}
+		if (!(active_total > 0.0)) {
+			break;
+		}
+		double assigned = 0.0;
+		for (std::size_t i = 0; i < rows.size(); ++i) {
+			if (capacity[i] <= 1e-12) {
+				continue;
+			}
+			const double share = remaining * (rows[i].avail_ge / active_total);
+			double take = std::min(share, capacity[i]);
+			if (!std::isfinite(take) || take < 0.0) {
+				take = 0.0;
+			}
+			alloc[i] += take;
+			capacity[i] = std::max(0.0, capacity[i] - take);
+			assigned += take;
+		}
+		if (!(assigned > 0.0)) {
+			break;
+		}
+		remaining = std::max(0.0, remaining - assigned);
+	}
+	// Passo 3: elasticidade POR PRODUTO (scale_i, como hoje) e orçamento.
+	const double available_budget = std::max(0.0, budget);
+	double planned = 0.0;
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		BasketRow& row = rows[i];
+		const double scale = price_demand_scale(
+			row.price, base_price(row.product), kPriceElasticityBasic);
+		row.buy_tons = (alloc[i] * scale) / row.factor;
+		if (!std::isfinite(row.buy_tons) || row.buy_tons < 0.0) {
+			row.buy_tons = 0.0;
+		}
+		row.buy_tons = std::min(row.buy_tons, row.stock);
+		row.cost_per_cal = row.price / row.factor;
+		planned += row.buy_tons * row.price;
+	}
+	double money = available_budget;
+	std::vector<std::size_t> order(rows.size());
+	for (std::size_t i = 0; i < rows.size(); ++i) {
+		order[i] = i;
+	}
+	if (!(planned <= available_budget)) {
+		// Substituição por preço DECLARADA: menor custo por caloria primeiro,
+		// desempate por slot. O que não couber fica NÃO consumido.
+		std::stable_sort(order.begin(), order.end(),
+			[&rows](std::size_t a, std::size_t b) {
+				const double ca = rows[a].cost_per_cal;
+				const double cb = rows[b].cost_per_cal;
+				if (ca < cb) {
+					return true;
+				}
+				if (ca > cb) {
+					return false;
+				}
+				return rows[a].slot < rows[b].slot;
+			});
+		for (const std::size_t index : order) {
+			BasketRow& row = rows[index];
+			if (row.buy_tons <= 0.0 || !(row.price > 0.0)) {
+				continue;
+			}
+			const double affordable = money / row.price;
+			row.quantity = std::max(0.0,
+				std::min(row.buy_tons, affordable));
+			row.quantity = std::min(row.quantity, row.stock);
+			money = std::max(0.0, money - row.quantity * row.price);
+		}
+	} else {
+		// Orçamento cobre o plano: compra o alvo elástico, em ordem de slot.
+		for (BasketRow& row : rows) {
+			if (!(row.price > 0.0)) {
+				continue;
+			}
+			row.quantity = std::min(row.buy_tons, row.stock);
+			row.quantity = std::min(row.quantity, money / row.price);
+			row.quantity = std::max(0.0, row.quantity);
+			money = std::max(0.0, money - row.quantity * row.price);
+		}
+	}
+	// Publicação e compra em ordem fixa de slot. `desired`/`latent` são o
+	// desejo FÍSICO (D-091/D-092); `effective` é só a quantidade financiada.
+	const std::size_t n_products = static_cast<std::size_t>(product_count);
+	for (BasketRow& row : rows) {
+		Market& market = city.markets[row.product];
+		const double desire_tons = row.desire_ge / row.factor;
+		market.desired += desire_tons;
+		market.effective += row.quantity;
+		market.latent += std::max(0.0, desire_tons - row.quantity);
+		if (row.slot >= 0 && row.slot
+				< static_cast<int>(city.pop.desired_by_category.size())) {
+			city.pop.desired_by_category[static_cast<std::size_t>(row.slot)]
+				+= desire_tons;
+		}
+		if (row.quantity <= 0.0) {
+			continue;
+		}
+		const double paid = row.quantity * row.price;
+		market.stock = std::max(0.0, market.stock - row.quantity);
+		market.demand += row.quantity;
+		market.sold += row.quantity;
+		budget = std::max(0.0, budget - paid);
+		spend += paid;
+		consumed += row.quantity * row.factor;
+		if (row.slot >= 0 && row.slot
+				< static_cast<int>(city.pop.consumed_by_category.size())) {
+			city.pop.consumed_by_category[static_cast<std::size_t>(row.slot)]
+				+= row.quantity;
+		}
+		city.revenue_by_product[row.product] += paid;
+		city.firm_receive(paid);
+		const std::size_t index = city_index * n_products
+			+ static_cast<std::size_t>(row.product);
+		if (index < scratch.consumed_total.size()) {
+			scratch.consumed_total[index] += row.quantity;
+		}
+		if (index < scratch.consumed_today.size()) {
+			scratch.consumed_today[index] += row.quantity;
+		}
 	}
 }
 
@@ -394,6 +633,7 @@ void SimCore::phase_income() {
 			remaining_need_total += need_s[s];
 		}
 		double food_budget = cash_total();
+		if (!ws_.basket_split) {
 		for (int slot = 0;
 				slot < static_cast<int>(ws_.food_products.size())
 				&& remaining_need_total > 1e-12; ++slot) {
@@ -450,6 +690,14 @@ void SimCore::phase_income() {
 			scratch.consumed_today[city_index * n_products
 				+ static_cast<std::size_t>(product)] += quantity;
 			remaining_need_total -= quantity * factor;
+		}
+		} else {
+			// R6a (rework.basket_split): repartição corrigida. O caminho
+			// antigo acima continua intocado atrás do if; este só roda com a
+			// flag ligada. `desired`/`latent` recebem o desejo físico e
+			// `effective` a quantidade financiada (D-091/D-092).
+			consume_food_basket_split(city, city_index, remaining_need_total,
+				food_budget, consumed, food_spend, scratch);
 		}
 		// Atribuição por pessoa: necessidade e custo da cesta.
 		pop.need = 0.0;
@@ -1041,6 +1289,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	for (int k = 0; k < kMaslowLevels; ++k) {
 		pop.maslow_spend[k] = 0.0;
 		pop.maslow_level[k] = 0.0;
+		pop.maslow_service_money[k] = 0.0;
 	}
 
 	double ref_total = 0.0;
@@ -1116,20 +1365,65 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	pop.maslow_spend[0] = pop.food_spend;
 	pop.maslow_spend[1] = rent_total;
 
+	// R6b (rework.services_demand, D1): envelope DOMESTICO de servicos. A
+	// participacao de servicos no consumo e' a da NACAO — dado ICP 2021
+	// (`share_total`) ou fallback declarado do grupo de renda. Para cada
+	// quintil, a fatia de SERVICO dos degraus 2..4 e' derivada do proprio
+	// orcamento (`target`) e renormalizada para que o agregado bata exatamente
+	// esse share. Nada de renda nova: o dinheiro sai do MESMO `target` e o que
+	// nao vira servico continua disponivel para os bens (ou fica na poupanca,
+	// como hoje quando a cesta basica nao e' comprada).
+	double service_money[services_demand::kEnvelopeLevels][kIncomeStrata] = {};
+	double basic_service_total = 0.0;
+	double life_service_total = 0.0;
+	double lux_service_total = 0.0;
+	if (ws_.services_demand) {
+		const double nation_share = nation_service_share(city);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			double slot_target[services_demand::kEnvelopeLevels] = {
+				target[0][s], target[1][s], target[2][s]};
+			double slot_money[services_demand::kEnvelopeLevels];
+			services_demand::service_envelope(
+				slot_target, nation_share, slot_money);
+			for (int slot = 0; slot < services_demand::kEnvelopeLevels;
+					++slot) {
+				service_money[slot][s] = slot_money[slot];
+			}
+			basic_service_total += slot_money[0];
+			life_service_total += slot_money[1];
+			lux_service_total += slot_money[2];
+		}
+	}
+	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] =
+		basic_service_total;
+	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 1] =
+		life_service_total;
+	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] =
+		lux_service_total;
+
 	// Degrau 2: serviços básicos. O valor comprometido é pago ao setor de
-	// serviços no mesmo ato (uma saída de caixa; o 45% não existe mais).
+	// serviços no mesmo ato (uma saída de caixa; o 45% não existe mais). Com
+	// R6b ON, só a fatia de serviço do degrau entra aqui; a fatia de bem
+	// básico segue o caminho existente (desejo no mercado, sem gasto).
 	double total_basic = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		total_basic += target[0][s];
 	}
 	total_basic = std::max(0.0, total_basic);
-	pop.maslow_spend[2] = total_basic;
-	pop.service_spend = total_basic;
-	if (total_basic > 0.0) {
-		city.service_receive(total_basic);
+	const double basic_service_spend = ws_.services_demand
+		? std::min(std::max(0.0, total_basic), basic_service_total)
+		: total_basic;
+	pop.maslow_spend[2] = basic_service_spend;
+	pop.service_spend = ws_.services_demand
+		? basic_service_spend + life_service_total + lux_service_total
+		: total_basic;
+	if (pop.service_spend > 0.0) {
+		city.service_receive(pop.service_spend);
 	}
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		spend_s[s] += target[0][s];
+		spend_s[s] += ws_.services_demand
+			? service_money[0][s] + service_money[1][s] + service_money[2][s]
+			: target[0][s];
 	}
 
 	// Degraus 3 e 4 compram as categorias dos níveis 1 e 2 (`life`/`luxury`),
@@ -1151,6 +1445,10 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			}
 			double budget = std::max(0.0,
 				target[static_cast<std::size_t>(slot + 1)][s]);
+			if (ws_.services_demand) {
+				budget = std::max(0.0, budget - service_money[
+					static_cast<std::size_t>(slot + 1)][s]);
+			}
 			double spent = 0.0;
 			double want_local = 0.0;
 			double got_local = 0.0;
@@ -1217,14 +1515,20 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		total_life += paid_by_level[0][s];
 		total_lux += paid_by_level[1][s];
 	}
-	pop.maslow_spend[3] = total_life;
-	pop.maslow_spend[4] = total_lux;
+	// R6b: o degrau COMPROMETIDO inclui a fatia de servico (paga no mesmo
+	// ato); sem a flag os totais sao os de hoje.
+	const double life_committed = total_life
+		+ (ws_.services_demand ? life_service_total : 0.0);
+	const double lux_committed = total_lux
+		+ (ws_.services_demand ? lux_service_total : 0.0);
+	pop.maslow_spend[3] = life_committed;
+	pop.maslow_spend[4] = lux_committed;
 	if (pop.level_spend.size() >= static_cast<std::size_t>(kMaxNeedsLevels)) {
-		pop.level_spend[0] = pop.food_spend + total_basic;
-		pop.level_spend[1] = total_life;
-		pop.level_spend[2] = total_lux;
+		pop.level_spend[0] = pop.food_spend + basic_service_spend;
+		pop.level_spend[1] = life_committed;
+		pop.level_spend[2] = lux_committed;
 	}
-	needs_spent = total_basic + total_life + total_lux;
+	needs_spent = basic_service_spend + life_committed + lux_committed;
 
 	// Satisfação por nível (mesma média ponderada do caminho legado).
 	double weighted = 0.0;
@@ -1275,8 +1579,10 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			}
 			pop.maslow_level[0] += p;
 			pop.maslow_level[1] += p;
+			const double basic_commit = ws_.services_demand
+				? service_money[0][s] : target[0][s];
 			if (demand_basic[s] > eps
-					&& target[0][s] + 1e-6 < demand_basic[s]) {
+					&& basic_commit + 1e-6 < demand_basic[s]) {
 				continue;
 			}
 			pop.maslow_level[2] += p;
@@ -1314,10 +1620,11 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		std::max(std::max(id2, id3), id4));
 	// Débito e crédito usam o MESMO valor em cada compra (dinheiro conservado).
 	const double double_entry_error = std::fabs(
-		(total_basic + total_life + total_lux + pop.food_spend)
+		(basic_service_spend + life_committed + lux_committed
+			+ pop.food_spend)
 		- (pop.service_spend + total_life + total_lux + pop.food_spend))
-		/ std::max(1.0, total_basic + total_life + total_lux
-			+ pop.food_spend);
+		/ std::max(1.0, basic_service_spend + life_committed
+			+ lux_committed + pop.food_spend);
 	WorldState::MaslowDiag& diag = ws_.maslow_diag;
 	diag.checks += 1;
 	diag.cells += cell_count;

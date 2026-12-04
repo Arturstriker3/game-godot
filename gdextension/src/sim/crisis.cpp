@@ -1317,7 +1317,8 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 }
 
 bool auction(WorldState& ws, SimCore& core, const std::string& city_id,
-		const std::string& building_id, std::string* error) {
+		const std::string& building_id, std::string* error,
+		double* bank_money_delta) {
 	Building* building = find_building(ws, city_id, building_id);
 	if (building == nullptr) {
 		if (error != nullptr) {
@@ -1325,7 +1326,7 @@ bool auction(WorldState& ws, SimCore& core, const std::string& city_id,
 		}
 		return false;
 	}
-	return auction_building(ws, core, *building, nullptr, error);
+	return auction_building(ws, core, *building, bank_money_delta, error);
 }
 
 void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
@@ -1356,7 +1357,15 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 		probe_money = bank_crisis::probe_money_total(ws);
 	}
 	// 1. Construções (inclui refinarias e fazendas), na ordem do save.
+	// FB b2: com a sub-chave industrial ON, o canal b2 decide QUANDO encolher/
+	// hibernar/fechar (e chama as acoes C6 abaixo); o relogio legado de
+	// `loss_days` nao pode antecipar a saida. OFF mantem o caminho de sempre.
+	const bool b2_buildings = ws.investment_endogenous
+		&& ws.investment_endogenous_industry;
 	for (Building& building : ws.buildings) {
+		if (b2_buildings) {
+			break;
+		}
 		if (building.bankrupt || building.strategic) {
 			continue;
 		}

@@ -9,10 +9,12 @@
 #include "monetary.h"
 #include "city_gov.h"
 #include "profiling.h"
+#include "services_demand.h"
 #include "storage.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "treasury.h"
+#include "underemployment.h"
 
 #include <algorithm>
 #include <array>
@@ -1075,6 +1077,10 @@ void SimCore::phase_reset() {
 		city.government_goods_spend = 0.0;
 		city.tariff_revenue = 0.0;
 		city.service_wage_bill = 0.0;
+		// QA t16: a folha roda antes da contabilidade do dia; guarda a receita
+		// realizada ONTEM para o assert salario <= receita + caixa. Runtime
+		// puro (nao entra no save nem decide nada).
+		city.service_revenue_prev = city.service_revenue;
 		city.service_revenue = 0.0;
 		city.service_profit = 0.0;
 		city.opex_revenue = 0.0;
@@ -1363,12 +1369,30 @@ void SimCore::phase_accounting() {
 				row[1], row[2], city, firm_surplus);
 		}
 		firm_surplus = std::max(0.0, city.firm_liquidity() - firm_target);
+		double industry_depreciation = 0.0;
+		if (ws_.investment_endogenous
+				&& ws_.investment_endogenous_industry) {
+			const double gross_positive = std::max(0.0, private_profit)
+				+ std::max(0.0, state_profit);
+			industry_depreciation = std::min(
+				std::max(0.0, city.industry_depreciation_due),
+				gross_positive);
+			city.industry_depreciation_due = std::max(0.0,
+				city.industry_depreciation_due - industry_depreciation);
+		}
 		const double positive_total = std::max(0.0, private_profit)
-			+ std::max(0.0, state_profit);
+			+ std::max(0.0, state_profit) - industry_depreciation;
 		const double distributable = std::min(
 			positive_total * kCapitalDistribution, firm_surplus);
+		// FB b2: a depreciacao industrial nao monetaria pode consumir o lucro
+		// estatal inteiro e ainda encostar no privado, deixando
+		// `positive_total < private_profit`. A fatia tem de ficar em [0,1];
+		// sem o teto, `state_distribution` virava NEGATIVA e o credito de
+		// `capital_income_next` excedia o debito da firma (dinheiro criado;
+		// drift 5.053,83 no dia 90 do gate ON).
 		const double private_share = positive_total > 0.0
-			? std::max(0.0, private_profit) / positive_total : 0.0;
+			? std::clamp(std::max(0.0, private_profit) / positive_total,
+				0.0, 1.0) : 0.0;
 		const double modeled_distribution = distributable * private_share;
 		const double state_distribution = distributable - modeled_distribution;
 		const double service_target =
@@ -1387,9 +1411,26 @@ void SimCore::phase_accounting() {
 		// quase nunca era alcançado e retinha o lucro para sempre: a cidade
 		// pagava serviços sem receber o lucro de volta e esgotava a poupança
 		// que compra comida (SDN-KHA, SOL-HAR em 365 d, F8).
-		const double service_distribution = std::min(
-			std::max(0.0, city.service_profit * kCapitalDistribution),
-			service_surplus);
+		// FB b1 (rework.investment_endogenous): retencao de 50% do lucro de
+		// servico (D-FB-03) e a depreciacao como custo nao monetario. O que
+		// fica retido permanece no service_cash e e' o orcamento dos projetos
+		// do mes; nada e' criado/destruido. OFF mantem a expressao de sempre,
+		// termo a termo.
+		double service_distribution = 0.0;
+		if (ws_.investment_endogenous) {
+			const double profit_after_depreciation = std::max(0.0,
+				city.service_profit - city.service_depreciation_month);
+			city.service_profit_month += profit_after_depreciation;
+			service_distribution = std::min(
+				profit_after_depreciation * kCapitalDistribution
+					* (1.0 - kServiceInvestmentRetention),
+				service_surplus);
+			city.service_depreciation_month = 0.0;
+		} else {
+			service_distribution = std::min(
+				std::max(0.0, city.service_profit * kCapitalDistribution),
+				service_surplus);
+		}
 		city.service_pay(service_distribution, City::kR1Dividends);
 		city.government_budget += state_distribution;
 		// §19 W3: a renda de capital do dia SOMA ao crédito pendente em vez de
@@ -1556,8 +1597,28 @@ void SimCore::phase_accounting() {
 		// 48,8%), porque a receita de serviços é uma fração da renda das
 		// famílias e não acompanha a parcela do trabalho no valor adicionado.
 		(void)subsistence_wage;
-		city.service_jobs += (service_supply - city.service_jobs)
-			* kServiceAdjust;
+		// R6b fix 4 (D2): com `services_demand` ON o publicado e' a folha
+		// unica (`formal + legado`) e NAO volta ao alvo residual — o ajuste de
+		// 10%/dia aqui depois do `labor_day` violava o contrato D2 e sujava
+		// status/UI (o `labor_day` seguinte recalculava a alocacao, entao a
+		// simulacao ficava igual). Sem a flag, o ajuste residual de sempre.
+		city.service_jobs = services_demand::accounting_jobs(
+			ws_.services_demand, city.service_jobs,
+			city.service_jobs_formal, city.service_jobs_legacy,
+			service_supply, kServiceAdjust);
+
+		// FB b2 (industria): a observacao da margem por planta roda no fim do
+		// livro do dia; o fechamento (depreciacao/saida/orcamento/projetos)
+		// usa a cadencia mensal A6. OFF (mestra ou sub-chave) nao executa.
+		if (ws_.investment_endogenous
+				&& ws_.investment_endogenous_industry) {
+			industry_investment_observe(city);
+			const int month_period = std::max(1,
+				ws_.cadence.monthly_period);
+			if (cadence_due(ws_.day, city_index, month_period)) {
+				industry_investment_monthly(city);
+			}
+		}
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseAccounting);
@@ -1987,6 +2048,53 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		if (!std::isfinite(group.cash) || group.cash < -1e-6) {
 			violations.push_back("caixa de grupo inválido (" + group.id + "): "
 				+ std::to_string(group.cash));
+		}
+	}
+
+	// R6d (rework.underemployment): o subemprego e' estado de PESSOAS. NaN,
+	// negativo, matriz acima do emprego ou identidade por nivel fora da
+	// tolerancia e' violacao; o tick reverte (D-R6d-8). So' com a flag ON e a
+	// matriz pronta; OFF nao paga este custo.
+	if (ws_.underemployment) {
+		for (const City& city : ws_.cities) {
+			const Pop& pop = city.pop;
+			if (!pop.underemployment_ready) {
+				continue;
+			}
+			const double employed = underemployment::safe_nonneg(pop.employed);
+			const double tolerance = std::max(1e-6,
+				std::abs(employed) * 1e-12);
+			if (!std::isfinite(pop.underemployed)
+					|| pop.underemployed < -tolerance
+					|| pop.underemployed > employed + tolerance) {
+				violations.push_back("subemprego invalido em " + city.id
+					+ ": total=" + std::to_string(pop.underemployed)
+					+ " emprego=" + std::to_string(employed));
+			}
+			for (int origin = 0; origin < kEducationLevels; ++origin) {
+				for (int slot = 0; slot < kEducationLevels; ++slot) {
+					const double value =
+						pop.underemployed_matrix[origin][slot];
+					if (!std::isfinite(value) || value < -tolerance) {
+						violations.push_back("matriz de subemprego invalida em "
+							+ city.id + " [" + std::to_string(origin) + "]["
+							+ std::to_string(slot) + "]="
+							+ std::to_string(value));
+					}
+				}
+			}
+			const double people = std::max(1.0, pop.population);
+			const double identity_tolerance = std::max(1e-6,
+				people * 1e-9);
+			if (!std::isfinite(pop.underemployment_identity_residual)
+					|| std::abs(pop.underemployment_identity_residual)
+						> identity_tolerance) {
+				violations.push_back(
+					"identidade de pessoas do subemprego nao fecha em "
+					+ city.id + ": residual="
+					+ std::to_string(
+						pop.underemployment_identity_residual));
+			}
 		}
 	}
 

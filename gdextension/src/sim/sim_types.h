@@ -464,6 +464,22 @@ struct WorldState;
 		double reopen_paid_today = 0.0;
 		// D-126: a redução de área da fazenda é única por episódio de crise.
 		bool farm_area_reduced = false;
+		// ------------------------------------------------------------------
+		// FB b2 (rework.investment_endogenous + industry): estado ADITIVO por
+		// planta. So' e' escrito/serializado com a sub-chave ON; OFF mantem
+		// todos os campos em zero e nenhum caminho novo roda.
+		// `margin_ema` e' a EMA de 30 d do livro da planta (profit/revenue);
+		// `capital_stock` e' o valor de reposicao depreciado; `shrinking` e'
+		// a saida gradual; `idle_days` e' a rota D-083 (ociosidade -> hiberna).
+		// ------------------------------------------------------------------
+		double margin_ema = 0.0;
+		int margin_obs = 0;
+		int margin_last_day = 0;
+		double capital_stock = 0.0;
+		int consecutive_loss_months = 0;
+		bool shrinking = false;
+		int idle_days = 0;
+		bool hibernated_by_b2 = false;
 	};
 
 	// ------------------------------------------------------------------
@@ -568,6 +584,10 @@ struct WorldState;
 		std::string partner_group;
 		bool strategic = false;      // planta estratégica (bootstrap industrial)
 		bool expand_existing = false; // true = soma capacidade a building_id
+		// FB b2: expansão criada pelo canal industrial. Ao concluir, além da
+		// capacidade, soma `jobs`/`opex` na mesma proporção e repõe a rampa de
+		// 90 dias (o ativo novo/reformado precisa formar carteira).
+		bool industry_expansion = false;
 		std::string building_id;     // prédio final (obra) ou alvo (expansão)
 		// Economia do projeto: `total_cost` é o orçamento estimado; o dono paga
 		// conforme a obra avança (não tudo no início).
@@ -710,6 +730,11 @@ struct WorldState;
 		// a flag OFF (o status continua sem valor inventado).
 		double maslow_spend[kMaslowLevels] = {};
 		double maslow_level[kMaslowLevels] = {};
+		// R6b (rework.services_demand): dinheiro do envelope D1 por degrau
+		// Maslow (2 = basicos, 3 = conforto, 4 = luxo). Derivado todo dia em
+		// `allocate_maslow`; NAO e' chave do save (a demanda e' reconstruida
+		// pelo estado do dia). Array zerado com a flag OFF.
+		double maslow_service_money[kMaslowLevels] = {};
 		double durable_spend = 0.0;         // compras de duráveis no dia
 		double needs_satisfaction = 0.0;
 		int needs_level = 0;
@@ -901,6 +926,45 @@ struct WorldState;
 		// semeada do dado nacional e formaliza mensalmente (cadência A6).
 		double informal_share = 0.0;
 		double informal_labor_share[kIncomeStrata] = {};
+		// R6d (rework.underemployment): SUBEMPREGO D4. Trabalhador de origem
+		// `origin` ocupando vaga `slot < origin` e' subempregado. A matriz 3x3
+		// e' o estado persistido (save aditivo so' ON); `by_origin`/`by_slot`
+		// e os totais/taxas sao derivados dela. `promoted_today`/`reserved_today`
+		// e `displaced_today` sao medicao do dia (nao vao ao save).
+		double underemployed_matrix[kEducationLevels][kEducationLevels] = {};
+		double underemployed_by_origin[kEducationLevels] = {};
+		double underemployed_by_slot[kEducationLevels] = {};
+		double underemployed = 0.0;
+		double underemployment_rate = 0.0;
+		double underemployment_share_labor_force = 0.0;
+		double underemployed_rate_by_origin[kEducationLevels] = {};
+		double underemployed_income_gap[kEducationLevels] = {};
+		double underemployed_avg_slot_wage[kEducationLevels] = {};
+		double underemployed_promoted_today[kEducationLevels] = {};
+		double underemployed_reserved_today[kEducationLevels] = {};
+		double underemployed_displaced_today = 0.0;
+		double underemployment_conservation_residual = 0.0;
+		double underemployment_identity_residual = 0.0;
+		bool underemployment_ready = false;
+		int underemployment_last_day = -1;
+		// R6c (rework.informality_endogenous): estoque informal POR ESTRATO
+		// (pessoas cortadas de `unemployed`), as 4 faixas de duracao do fluxo
+		// novo (0-3, 3-6, 6-12, 12+ meses) e o marcador da semeadura/rampa.
+		// `informal_share` (R5d) = stock total / desemprego; a leitura B7 e'
+		// publicada como `informal_labor_share` = stock / forca do estrato.
+		// Bloco ADITIVO no save, so' gravado com a flag ON.
+		double informal_stock[kIncomeStrata] = {};
+		double informal_duration_bins[kIncomeStrata][4] = {};
+		int informal_ramp_months_left = 0;
+		int informal_last_month = -1;
+		bool informal_endogenous_ready = false;
+		// Fluxos do ultimo fechamento mensal (auditoria; vao ao save ON para o
+		// round-trip bit-exato nao depender da data do save).
+		double informal_converted_month = 0.0;
+		double informal_formalized_month = 0.0;
+		// Derivado do dia (NAO vai ao save): desemprego do dia anterior, usado
+		// para reconciliar hires/separacoes com o estoque na MESMA proporcao.
+		double informal_unemployed_prev = 0.0;
 		double informal_income[kIncomeStrata] = {};
 		double informal_wage_bill = 0.0;
 		// Serviços informais (agregado, SEM firma individual).
@@ -1025,6 +1089,34 @@ struct WorldState;
 		// Semente estável do nome: o rótulo é gerado no GDScript por cultura do
 		// dono (`BusinessNameGenerator`); o núcleo guarda só o número.
 		unsigned long long name_seed = 0;
+	};
+
+	// FB b1 (rework.investment_endogenous): projeto de capex de servico na
+	// fila por cidade. O financiamento e o capital sao decididos uma vez (no
+	// fechamento mensal); a capacidade entra em `service_open_funded` depois
+	// de `kServiceInvestmentBuildDays`. Nenhum campo e' dinheiro: o caixa ja'
+	// foi movido no ato do funding; `capital` e' o ativo criado.
+	struct ServiceCapexProject {
+		// 0 = aguardando funding; 1 = em obra (financiado).
+		static constexpr int kQueued = 0;
+		static constexpr int kBuilding = 1;
+		// Origem do funding (relatorio; nunca decide sozinha).
+		static constexpr int kFundingNone = 0;
+		static constexpr int kFundingCash = 1;
+		static constexpr int kFundingSavings = 2;
+		static constexpr int kFundingCredit = 3;
+		static constexpr int kFundingMixed = 4;
+		int sector = -1;
+		double capacity = 0.0;
+		double capital = 0.0;
+		int created_day = 0;
+		int ready_day = 0;
+		double ema_at_decision = 0.0;
+		int funding_source = kFundingNone;
+		int status = kQueued;
+		double from_cash = 0.0;
+		double from_savings = 0.0;
+		double from_credit = 0.0;
 	};
 
 	// Reserva mineral do território da cidade para um produto. D-086 (decisão do
@@ -2537,6 +2629,103 @@ struct Region {
 		// ancorada no PIB PPP per capita e sigma derivado do Gini.
 		double income_gini = 0.0;
 		double service_jobs = 0.0;
+		// R6b (rework.services_demand): estoque de servico separado em formal
+		// (Sigma business.jobs ativos) e legado (a diferenca do primeiro tick
+		// ON, que decai pela separacao natural e nao e' reposta). `service_jobs`
+		// publicado continua o TOTAL (formal + legado) para compatibilidade com
+		// a UI; com a flag OFF os dois campos ficam 0 e o caminho e' o de hoje.
+		double service_jobs_formal = 0.0;
+		double service_jobs_legacy = 0.0;
+		// R6b: EMA de 30 d da demanda em unidades por setor (estado D7,
+		// persistido no bloco aditivo), alvo bruto V* e vaga postada do dia
+		// (derivados). `service_demand_day` e' o marcador de dia do ultimo
+		// decaimento do legado (evita decair duas vezes na mesma data).
+		double service_demand_ema[kMaxServiceSectors] = {};
+		double service_v_star[kMaxServiceSectors] = {};
+		double service_v_posted[kMaxServiceSectors] = {};
+		double service_jobs_posted = 0.0;
+		int service_demand_day = -1;
+		// ------------------------------------------------------------------
+		// FB b1 (rework.investment_endogenous, SERVICOS): estado por cidade.
+		// So' e' escrito, publicado e serializado com a flag ON; OFF nao
+		// ganha chave, campo nem caminho (pins do R6a/R6b/R6c/R6d valem).
+		//
+		// EMA de 30 d da margem por setor calculada do LIVRO do negocio
+		// (fallback no mercado quando nao ha negocio formal). `obs` conta dias
+		// validos ate 30; antes disso o setor fica `no_data` e nao investe.
+		// `shrinking` e' a saida gradual D-FB-09; `depreciation_acc` e' a baixa
+		// contabil acumulada (nao e' dinheiro).
+		// ------------------------------------------------------------------
+		double service_margin_ema[kMaxServiceSectors] = {};
+		int service_margin_obs[kMaxServiceSectors] = {};
+		int service_margin_last_day[kMaxServiceSectors] = {};
+		double service_depreciation_acc[kMaxServiceSectors] = {};
+		double service_capital_stock[kMaxServiceSectors] = {};
+		// Baixa do mes corrente ainda nao consumida pela contabilidade (custo
+		// nao monetario que reduz o dividendo; ver phase_accounting).
+		double service_depreciation_month = 0.0;
+		bool service_shrinking[kMaxServiceSectors] = {};
+		int service_shrink_months[kMaxServiceSectors] = {};
+		std::vector<ServiceCapexProject> service_capex_queue;
+		double service_profit_month = 0.0;
+		double service_investment_budget = 0.0;
+		// Caixa ja' comprometido com projetos NESTE mes. O pagamento a obra
+		// fica no proprio pool de servicos (construcao e' servico), entao o
+		// mesmo caixa nao pode financiar dois projetos no mesmo fechamento.
+		double service_investment_cash_committed = 0.0;
+		int service_investment_day = -1;
+		double service_investment_capex_total = 0.0;
+		int service_investment_started = 0;
+		int service_investment_completed = 0;
+		int service_opens_today = 0;
+		// Contadores D-FB-16 (diagnostico obrigatorio). Primeiro gate que barra
+		// o setor no fechamento mensal; acumulados no run (nao mudam o mundo).
+		int service_diag_unmet_low[kMaxServiceSectors] = {};
+		int service_diag_margin_low[kMaxServiceSectors] = {};
+		int service_diag_affordable_low[kMaxServiceSectors] = {};
+		int service_diag_no_land[kMaxServiceSectors] = {};
+		int service_diag_daily_cap[kMaxServiceSectors] = {};
+		int service_diag_sector_cap[kMaxServiceSectors] = {};
+		int service_diag_queue_full[kMaxServiceSectors] = {};
+		int service_diag_no_data[kMaxServiceSectors] = {};
+		int service_diag_budget_low[kMaxServiceSectors] = {};
+		// ------------------------------------------------------------------
+		// FB b2 (rework.investment_endogenous + industry): estado por cidade.
+		// So' escrito/publicado com a sub-chave ON; OFF nao ganha chave.
+		// `profit_month` e' o lucro industrial positivo acumulado do mes;
+		// `budget` e' o orcamento retido do fechamento mensal; os contadores
+		// D-FB2 sao diagnostico (nao mudam o mundo e nao vao ao save).
+		// ------------------------------------------------------------------
+		double industry_profit_month = 0.0;
+		double industry_investment_budget = 0.0;
+		double industry_investment_capex_total = 0.0;
+		int industry_investment_started = 0;
+		int industry_investment_completed = 0;
+		int industry_investment_day = -1;
+		double industry_depreciation_month = 0.0;
+		double industry_depreciation_due = 0.0;
+		double industry_capital_stock = 0.0;
+		int industry_diag_no_data = 0;
+		int industry_diag_no_input = 0;
+		int industry_diag_no_import = 0;
+		int industry_diag_no_downstream = 0;
+		int industry_diag_margin_low = 0;
+		int industry_diag_unmet_low = 0;
+		int industry_diag_budget_low = 0;
+		int industry_diag_queue_full = 0;
+		int industry_diag_affordable_low = 0;
+		int industry_diag_idle_hibernate = 0;
+		// QA t16 industrial (D-FB2-15): diagnostico do livro do dia
+		// (folha+opex+insumo <= receita + caixa). Runtime puro, nao vai ao save.
+		double industry_t16_headroom = 0.0;
+		long long industry_t16_violations = 0;
+		// QA t16 (D-FB-13): diagnostico do assert salario <= receita + caixa
+		// no pagamento da folha de servicos. Runtime puro (nao decide nada,
+		// nao vai ao save); `service_revenue_prev` guarda a receita do dia
+		// anterior antes do reset, porque a folha roda antes da contabilidade.
+		double service_revenue_prev = 0.0;
+		double service_t16_headroom = 0.0;
+		long long service_t16_violations = 0;
 		// F8: vagas de serviço efetivamente preenchidas (ver labor_day).
 		double service_workers = 0.0;
 		// F9: vagas de serviço PAGAS (preenchidas pelo setor simulado). O

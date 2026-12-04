@@ -395,6 +395,20 @@ void complete_project(WorldState& ws, const ConstructionProject& p) {
 			if (building.id == p.building_id && building.city == p.city) {
 				const double old_capacity = std::max(1e-9, building.capacity);
 				building.capacity += std::max(0.0, p.capacity);
+				// FB b2: a expansão industrial soma também vagas/opex na mesma
+				// proporção e repõe a rampa de 90 d. Só o projeto criado pelo
+				// canal (`industry_expansion`) faz isso; OFF nem chega aqui.
+				if (p.industry_expansion) {
+					building.jobs += std::max(0.0, p.jobs);
+					building.opex += std::max(0.0, p.opex);
+					building.ramp_days = std::max(building.ramp_days, kRampDays);
+					for (City& city : ws.cities) {
+						if (city.id == p.city) {
+							++city.industry_investment_completed;
+							break;
+						}
+					}
+				}
 				// D-086: aprofundamento — abre o estágio novo na MESMA mina, usando
 				// a reserva de REFERÊNCIA da jazida (não o saldo restante), e volta
 				// a produzir 100% enquanto ela durar. A folha/opex sobem na mesma

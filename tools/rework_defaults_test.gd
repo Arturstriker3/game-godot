@@ -17,6 +17,8 @@ extends SceneTree
 ##      responde o mesmo default do R3 e mantem `prices` todo OFF (o mundo
 ##      legado do CLI), com `arb_sell` no default compilado true, como no
 ##      R1/R2/R3.
+##   R6a (03/12/2026): o JSON do jogo liga `basket_split` (flip do default) e o
+##   loader sem json mantem o fallback compilado false (caminho legado).
 
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const DEFAULT_TRUE_FLAGS := [
@@ -110,6 +112,17 @@ func _run() -> void:
 	if not (parsed as Dictionary).has("prices"):
 		failures.append("rework.json: bloco prices ausente (R4c2 ligou "
 				+ "floor_cost e arbitrage no default)")
+	# R6a: o flip do default liga a reparticao corrigida no JSON do jogo.
+	if not bool((parsed as Dictionary).get("basket_split", false)):
+		failures.append("rework.json: basket_split deveria ser true (flip R6a)")
+	# R6c: a flag da informalidade endogena e' default FALSE e nao foi virada.
+	if bool((parsed as Dictionary).get("informality_endogenous", true)):
+		failures.append("rework.json: informality_endogenous deveria ser false "
+				+ "(sem flip ate R6d)")
+	# R6d: o subemprego D4 e' default FALSE e nao foi virado (sem flip).
+	if bool((parsed as Dictionary).get("underemployment", true)):
+		failures.append("rework.json: underemployment deveria ser false "
+				+ "(sem flip nesta leva)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -127,6 +140,18 @@ func _run() -> void:
 	_check_flags("loader sem json", params.get("external", {}), failures)
 	_check_prices("loader sem json", params.get("prices", {}), failures,
 			false, false, true)
+	# R6a: sem o JSON o loader cai no fallback compilado false (legado).
+	if bool(params.get("basket_split", true)):
+		failures.append("loader sem json: basket_split deveria ser false "
+				+ "(fallback compilado)")
+	# R6c: fallback compilado da informalidade endogena tambem e' false.
+	if bool(params.get("informality_endogenous", true)):
+		failures.append("loader sem json: informality_endogenous deveria ser "
+				+ "false (fallback compilado)")
+	# R6d: fallback compilado do subemprego tambem e' false.
+	if bool(params.get("underemployment", true)):
+		failures.append("loader sem json: underemployment deveria ser "
+				+ "false (fallback compilado)")
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
 	# o contrato do plano §4.1 exige.
@@ -154,7 +179,8 @@ func _run() -> void:
 				+ "grant_sunset false; numeros declarados intactos; "
 				+ "prices floor_cost+arbitrage true e arb_sell false no "
 				+ "JSON; loader sem json com prices tudo OFF e arb_sell "
-				+ "true (default compilado).")
+				+ "true (default compilado); basket_split true no JSON e "
+				+ "false no loader sem json.")
 		quit(0)
 	else:
 		for failure in failures:

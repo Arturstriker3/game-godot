@@ -3,8 +3,12 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "bank.h"
 #include "bop.h"
+#include "crisis.h"
+#include "investment_endogenous.h"
 #include "profiling.h"
+#include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
 #include "urban_land.h"
@@ -15,6 +19,11 @@
 
 namespace ogs {
 void SimCore::phase_services() {
+	// R6b (rework.services_demand): garante a transicao semeada antes do
+	// primeiro dia de servicos (serial, uma vez por mundo).
+	if (ws_.services_demand && !ws_.services_demand_ready) {
+		seed_services_demand();
+	}
 	// R3d: a oferta externa do dia (unidades e preco unitario por cidade/setor)
 	// e scratch de runtime. Zerada aqui, antes do laco paralelo, que so escreve
 	// nas fatias da propria cidade.
@@ -80,6 +89,15 @@ void SimCore::phase_services() {
 		}
 	}
 
+	// FB b1: conclusao diaria dos projetos de servico financiados (ordem
+	// fixa de cidade e de fila). OFF nao executa nenhuma linha.
+	if (ws_.investment_endogenous) {
+		for (std::size_t city_index = 0; city_index < ws_.cities.size();
+				++city_index) {
+			service_investment_daily(ws_.cities[city_index]);
+		}
+	}
+
 	// 2ª passada serial: abertura/fechamento em ordem fixa (cidade -> setor),
 	// com o savings_surplus do TOPO do dia (mesmo valor do serial). A6: decisão
 	// SEMANAL por cidade (`(dia - índice) % 7 == 0`); demanda e faturamento
@@ -94,6 +112,20 @@ void SimCore::phase_services() {
 			}
 			services_open_close(ws_.cities[city_index],
 				savings_surplus_scratch[city_index]);
+		}
+	}
+
+	// FB b1: fechamento MENSAL do investimento endogeno. Roda na cadencia
+	// mensal propria (independente da semanal: o dia 30 nao precisa cair no
+	// mesmo resto de 7). OFF nao executa.
+	if (ws_.investment_endogenous) {
+		const int month_period = std::max(1, ws_.cadence.monthly_period);
+		for (std::size_t city_index = 0; city_index < ws_.cities.size();
+				++city_index) {
+			if (!cadence_due(ws_.day, city_index, month_period)) {
+				continue;
+			}
+			service_investment_monthly(ws_.cities[city_index]);
 		}
 	}
 
@@ -244,6 +276,75 @@ bool SimCore::service_open(City& city, int sector, double capacity,
 	city.service_business_count += 1;
 	return true;
 }
+
+bool SimCore::service_open_funded(City& city, int sector, double capacity,
+		double capital, double pop_capital) {
+	// FB b1: o caixa ja' foi movido no ato do funding (preservado/creditado
+	// para o setor de servicos, que inclui a construcao). Aqui nasce somente o
+	// ATIVO: nenhum debito/credito monetario novo. O capital de abertura e'
+	// `capital` (equity total) e `pop_capital` e' a parcela que a POP aportou
+	// (devolvida no fechamento, como em `service_open`).
+	if (sector < 0 || sector >= static_cast<int>(ws_.service_sectors.size())) {
+		return false;
+	}
+	const ServiceSector& definition =
+		ws_.service_sectors[static_cast<std::size_t>(sector)];
+	capacity = std::max(0.0, capacity);
+	capital = std::max(0.0, capital);
+	if (capacity <= 0.0) {
+		return false;
+	}
+	if (!ws_.land.empty() && ws_.land.size() == ws_.cities.size()) {
+		const std::size_t urban_index =
+			static_cast<std::size_t>(&city - ws_.cities.data());
+		const double jobs = std::max(1.0, capacity * definition.jobs_per_unit);
+		if (!urban_land::zone_has_room(ws_, urban_index, ZONE_COM, jobs)) {
+			urban_land::signal_zone_demand(ws_.land[urban_index], ZONE_COM);
+			return false;
+		}
+	}
+	ServiceBusiness business;
+	business.id = ws_.next_service_business_id++;
+	business.sector = sector;
+	business.city = city.id;
+	business.owner_stratum = kEducationLevels - 1;
+	business.capacity = capacity;
+	business.jobs = capacity * definition.jobs_per_unit;
+	business.workers = business.jobs;
+	business.capital = std::clamp(pop_capital, 0.0, capital);
+	business.capital_left = capital;
+	business.opened_day = ws_.day;
+	unsigned long long seed = 1469598103934665603ULL;
+	auto mix = [&seed](const std::string& text) {
+		for (const char c : text) {
+			seed ^= static_cast<unsigned char>(c);
+			seed *= 1099511628211ULL;
+		}
+		seed ^= 0xffULL;
+		seed *= 1099511628211ULL;
+	};
+	mix(city.id);
+	mix(definition.id);
+	mix(std::to_string(business.id));
+	business.name_seed = seed;
+	const int index = static_cast<int>(ws_.service_businesses.size());
+	ws_.service_businesses.push_back(std::move(business));
+	const auto found = ws_.city_lookup.find(city.id);
+	if (found != ws_.city_lookup.end()) {
+		if (ws_.service_by_city.size() != ws_.cities.size()) {
+			ws_.service_by_city.assign(ws_.cities.size(), {});
+		}
+		ws_.service_by_city[static_cast<std::size_t>(found->second)].push_back(
+			index);
+	}
+	if (ws_.service_by_sector.size() != ws_.service_sectors.size()) {
+		ws_.service_by_sector.assign(ws_.service_sectors.size(), {});
+	}
+	ws_.service_by_sector[static_cast<std::size_t>(sector)].push_back(index);
+	city.service_business_count += 1;
+	return true;
+}
+
 void SimCore::service_close(ServiceBusiness& business) {
 	if (business.bankrupt) {
 		return;
@@ -348,6 +449,66 @@ void SimCore::seed_services() {
 		}
 	}
 }
+void SimCore::set_services_demand(bool on) {
+	// R6b: configuracao de fluxo diario; nao e' serializada como flag. OFF
+	// limpa o marcador para um ON posterior re-semear do estado do dia.
+	ws_.services_demand = on;
+	if (!on) {
+		ws_.services_demand_ready = false;
+	}
+}
+
+void SimCore::set_investment_endogenous(bool on) {
+	// FB b1: configuracao de fluxo. O estado por cidade so' e' escrito com a
+	// flag ligada e o save so' ganha o bloco aditivo nesse caminho. Desligar
+	// nao apaga o estado (um ON posterior continua a serie), mas nenhum
+	// calculo roda com OFF - o mundo e' o de antes, byte a byte.
+	ws_.investment_endogenous = on;
+}
+
+void SimCore::seed_services_demand() {
+	// D3/D7 — transicao A: no primeiro tick ON o mundo NAO salta. A EMA nasce
+	// da demanda publicada do dia e o legado e' a diferenca entre o
+	// `service_jobs` corrente e os postos formais (Sigma business.jobs). Nada
+	// de recalcular emprego: o estoque legado decai pela separacao natural do
+	// R5d a partir daqui. Cidade que ja' tem marcador (`service_demand_day >=
+	// 0`, inclusive vindo do save) NUNCA e' re-semeada.
+	if (!ws_.services_demand) {
+		return;
+	}
+	for (std::size_t city_index = 0; city_index < ws_.cities.size();
+			++city_index) {
+		City& city = ws_.cities[city_index];
+		if (city.service_demand_day >= 0) {
+			continue;
+		}
+		double formal = 0.0;
+		if (city_index < ws_.service_by_city.size()) {
+			for (const int index : ws_.service_by_city[city_index]) {
+				const ServiceBusiness& business =
+					ws_.service_businesses[static_cast<std::size_t>(index)];
+				if (business.bankrupt || business.sector < 0
+						|| business.sector >= kMaxServiceSectors) {
+					continue;
+				}
+				formal += std::max(0.0, business.jobs);
+			}
+		}
+		city.service_jobs_formal = formal;
+		city.service_jobs_legacy = std::max(0.0,
+			city.service_jobs - formal);
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			city.service_demand_ema[sector] = std::max(0.0,
+				city.service_markets[sector].demand);
+			city.service_v_star[sector] = 0.0;
+			city.service_v_posted[sector] = 0.0;
+		}
+		city.service_jobs_posted = 0.0;
+		city.service_demand_day = ws_.day;
+	}
+	ws_.services_demand_ready = true;
+}
+
 void SimCore::services_day(City& city, double* foreign_slots,
 		double& savings_surplus_out) {
 	if (!ws_.services_loaded || ws_.service_sectors.empty()) {
@@ -385,12 +546,35 @@ void SimCore::services_day(City& city, double* foreign_slots,
 	}
 	double weight[kMaxServiceSectors] = {};
 	double weight_total = 0.0;
+	// R6b: o envelope D1 exige dinheiro de servico alocado pelo Maslow. Sem
+	// Maslow ON (ou sem orcamento no dia) o peso cai no caminho legado — o
+	// `pop.service_spend` continua o pool e nao fica dinheiro parado.
+	double envelope_money_total = 0.0;
+	if (ws_.services_demand) {
+		for (int level = 0; level < kMaxNeedsLevels; ++level) {
+			envelope_money_total += std::max(0.0, pop.maslow_service_money[
+				services_demand::kEnvelopeMaslowBase + level]);
+		}
+	}
+	const bool use_envelope = ws_.services_demand && envelope_money_total > 0.0;
 	for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 		const ServiceSector& definition =
 			ws_.service_sectors[static_cast<std::size_t>(sector)];
 		double value = 0.0;
-		for (int level = 0; level < kMaxNeedsLevels; ++level) {
-			value += class_pop[level] * definition.pop_share[level];
+		if (use_envelope) {
+			// R6b (D1): o peso do setor e' o DINHEIRO do envelope por degrau
+			// Maslow (2 basicos, 3 conforto, 4 luxo), nao a populacao da
+			// classe: o gasto de servico compete com os bens no mesmo
+			// orcamento e o setor responde a esse gasto.
+			for (int level = 0; level < kMaxNeedsLevels; ++level) {
+				value += std::max(0.0, pop.maslow_service_money[
+						services_demand::kEnvelopeMaslowBase + level])
+					* definition.pop_share[level];
+			}
+		} else {
+			for (int level = 0; level < kMaxNeedsLevels; ++level) {
+				value += class_pop[level] * definition.pop_share[level];
+			}
 		}
 		weight[sector] = value;
 		weight_total += value;
@@ -562,11 +746,23 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		const double total_demand = domestic_demand + market.exports;
 		market.demand = total_demand;
 		for (int level = 0; level < kMaxNeedsLevels; ++level) {
-			market.pop_demand[level] = weight_total > 0.0 && market.price > 1e-12
-				? formal_household_pool * class_pop[level]
-					* ws_.service_sectors[static_cast<std::size_t>(sector)].pop_share[level]
-					/ weight_total / market.price
-				: 0.0;
+			const double sector_share = ws_.service_sectors[
+				static_cast<std::size_t>(sector)].pop_share[level];
+			if (use_envelope) {
+				market.pop_demand[level] = weight_total > 0.0
+					&& market.price > 1e-12
+					? formal_household_pool
+						* std::max(0.0, pop.maslow_service_money[
+							services_demand::kEnvelopeMaslowBase + level])
+						* sector_share / weight_total / market.price
+					: 0.0;
+			} else {
+				market.pop_demand[level] = weight_total > 0.0
+					&& market.price > 1e-12
+					? formal_household_pool * class_pop[level]
+						* sector_share / weight_total / market.price
+					: 0.0;
+			}
 		}
 		const double served = std::min(market.supply, total_demand);
 		const double domestic_served = std::max(0.0,
@@ -779,6 +975,25 @@ void SimCore::services_day(City& city, double* foreign_slots,
 			market.base_price * kServicePriceBandHigh);
 	}
 
+	// 9-R6b (rework.services_demand): V* e a EMA de 30 dias do alvo ECONOMICO
+	// de postos. `V* = demanda_unidades x jobs_per_unit` — a demanda TOTAL do
+	// dia (familias + B2B + governo + exportacao, D5). A vaga postada do dia
+	// (`V_posted`, so' com caixa, D6) e' calculada no `labor_day` seguinte, com
+	// o caixa do momento do anúncio; aqui publica-se o alvo bruto e a memoria.
+	if (ws_.services_demand) {
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			const ServiceSector& definition =
+				ws_.service_sectors[static_cast<std::size_t>(sector)];
+			const ServiceMarket& market = city.service_markets[sector];
+			const double demand_units = std::max(0.0, market.demand);
+			city.service_v_star[sector] = services_demand::jobs_for_demand(
+				demand_units, definition.jobs_per_unit);
+			city.service_demand_ema[sector] = services_demand::ema_step(
+				city.service_demand_ema[sector], demand_units,
+				kServicesDemandEmaAlpha);
+		}
+	}
+
 	(void)total_units_served;
 	(void)total_service_cost;
 }
@@ -805,6 +1020,22 @@ void SimCore::services_open_close(City& city, double savings_surplus) {
 			continue;
 		}
 		++active_by_sector[business.sector];
+	}
+
+	// FB b1: com a flag ON a entrada e a saida do servico sao decididas no
+	// fechamento MENSAL (`service_investment_monthly`, cadencia propria) e a
+	// conclusao dos projetos roda diariamente. Esta passada semanal so'
+	// republica a contagem de negocios ativos; o caminho antigo (entrada por
+	// margem esperada e fechamento por loss_days) NAO roda com ON.
+	if (ws_.investment_endogenous) {
+		city.service_business_count = 0;
+		for (const int index : ws_.service_by_city[city_index]) {
+			if (!ws_.service_businesses[static_cast<std::size_t>(index)]
+					.bankrupt) {
+				++city.service_business_count;
+			}
+		}
+		return;
 	}
 
 	// 9. Entrada e saída. Entrada só com demanda não atendida, margem esperada
@@ -899,6 +1130,15 @@ void SimCore::services_open_close(City& city, double savings_surplus) {
 // com caixa, a oferta entra em `unserved_services[nacao][setor]`.
 void SimCore::phase_services_external() {
 	trade_services_external();
+	// FB b1: a observacao da margem roda no FIM do dia de servicos (o
+	// `trade_services_external` acima ja' creditou a exportacao real ao livro
+	// dos negocios). Serial por cidade; escreve so' no estado da propria
+	// cidade. OFF nao executa.
+	if (ws_.investment_endogenous) {
+		for (City& city : ws_.cities) {
+			service_investment_observe(city);
+		}
+	}
 }
 
 void SimCore::trade_services_external() {
@@ -1064,4 +1304,522 @@ void SimCore::trade_services_external() {
 		}
 	}
 }
+
+// ------------------------------------------------------------------
+// FB b1 (rework.investment_endogenous) - circuito de capital de SERVICOS.
+// ------------------------------------------------------------------
+namespace {
+
+// Agregado do livro de um setor numa cidade: receita/folha/insumos/servico e
+// numero de negocios ativos. Sem negocio formal, o fallback e' o mercado do
+// dia (D-FB-02): receita realizada, insumos, folha estimada pelos postos e
+// servico intermediario. Tudo leitura; nenhuma escrita.
+struct SectorBook {
+	double revenue = 0.0;
+	double wages = 0.0;
+	double input_cost = 0.0;
+	double service_cost = 0.0;
+	int businesses = 0;
+};
+
+SectorBook sector_book(const WorldState& ws, const City& city,
+		const std::vector<int>& indexes, int sector) {
+	SectorBook book;
+	for (const int index : indexes) {
+		const ServiceBusiness& business =
+			ws.service_businesses[static_cast<std::size_t>(index)];
+		if (business.bankrupt || business.sector != sector) {
+			continue;
+		}
+		book.revenue += business.revenue;
+		book.wages += business.wages;
+		book.input_cost += business.input_cost;
+		book.service_cost += business.service_cost;
+		++book.businesses;
+	}
+	if (book.businesses == 0) {
+		const ServiceMarket& market = city.service_markets[sector];
+		book.revenue = market.revenue;
+		book.input_cost = market.input_cost;
+		book.service_cost = market.service_cost;
+		book.wages = market.jobs * std::max(0.0, city.service_wage);
+	}
+	return book;
+}
+
+int active_business_count(const WorldState& ws, const City& city,
+		const std::vector<int>& indexes, int sector) {
+	int count = 0;
+	for (const int index : indexes) {
+		const ServiceBusiness& business =
+			ws.service_businesses[static_cast<std::size_t>(index)];
+		if (!business.bankrupt && business.sector == sector) {
+			++count;
+		}
+	}
+	return count;
+}
+
+void note_reject(City& city, int sector,
+		investment_endogenous::Reject reason) {
+	using R = investment_endogenous::Reject;
+	if (sector < 0 || sector >= kMaxServiceSectors) {
+		return;
+	}
+	switch (reason) {
+		case R::kNoData:
+			++city.service_diag_no_data[sector];
+			break;
+		case R::kUnmetLow:
+			++city.service_diag_unmet_low[sector];
+			break;
+		case R::kMarginLow:
+			++city.service_diag_margin_low[sector];
+			break;
+		case R::kAffordableLow:
+			++city.service_diag_affordable_low[sector];
+			break;
+		case R::kNoLand:
+			++city.service_diag_no_land[sector];
+			break;
+		case R::kDailyCap:
+			++city.service_diag_daily_cap[sector];
+			break;
+		case R::kSectorCap:
+			++city.service_diag_sector_cap[sector];
+			break;
+		case R::kQueueFull:
+			++city.service_diag_queue_full[sector];
+			break;
+		case R::kBudgetLow:
+			++city.service_diag_budget_low[sector];
+			break;
+		case R::kNoInput:
+		case R::kNoImport:
+		case R::kNoDownstream:
+		case R::kIdleHibernate:
+		case R::kNone:
+			break;
+	}
+}
+
+}  // namespace
+
+void SimCore::service_investment_observe(City& city) {
+	if (!ws_.investment_endogenous) {
+		return;
+	}
+	const std::size_t city_index =
+		static_cast<std::size_t>(&city - ws_.cities.data());
+	const std::vector<int> empty;
+	const std::vector<int>& indexes = city_index < ws_.service_by_city.size()
+		? ws_.service_by_city[city_index] : empty;
+	const int sectors = std::min<int>(kMaxServiceSectors,
+		static_cast<int>(ws_.service_sectors.size()));
+	for (int sector = 0; sector < sectors; ++sector) {
+		const SectorBook book = sector_book(ws_, city, indexes, sector);
+		const double sample = investment_endogenous::margin_sample(
+			book.revenue, book.wages, book.input_cost, book.service_cost);
+		if (!std::isfinite(sample)) {
+			// D-FB-02/borda 2: nao atualiza; mantem o ultimo valor valido.
+			continue;
+		}
+		if (city.service_margin_obs[sector] == 0) {
+			city.service_margin_ema[sector] = sample;
+		} else {
+			city.service_margin_ema[sector] =
+				investment_endogenous::ema_step(
+					city.service_margin_ema[sector], sample);
+		}
+		if (city.service_margin_obs[sector] < kServiceInvestmentMinObs) {
+			++city.service_margin_obs[sector];
+		}
+		city.service_margin_last_day[sector] = ws_.day;
+	}
+}
+
+void SimCore::service_investment_daily(City& city) {
+	if (!ws_.investment_endogenous) {
+		return;
+	}
+	// Marcador do bloco aditivo (save antigo com ON ganha o dia no 1o tick).
+	if (city.service_investment_day < 0) {
+		city.service_investment_day = ws_.day;
+	}
+	city.service_opens_today = 0;
+	const std::size_t city_index =
+		static_cast<std::size_t>(&city - ws_.cities.data());
+	const std::vector<int> empty;
+	const std::vector<int>& indexes = city_index < ws_.service_by_city.size()
+		? ws_.service_by_city[city_index] : empty;
+	std::vector<ServiceCapexProject> remaining;
+	remaining.reserve(city.service_capex_queue.size());
+	for (ServiceCapexProject& project : city.service_capex_queue) {
+		if (project.status != ServiceCapexProject::kBuilding
+				|| project.ready_day > ws_.day) {
+			remaining.push_back(project);
+			continue;
+		}
+		const int sector = project.sector;
+		if (sector < 0 || sector >= static_cast<int>(
+				ws_.service_sectors.size())) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kNoData);
+			continue;  // projeto invalido: nunca vira ativo
+		}
+		const ServiceSector& definition =
+			ws_.service_sectors[static_cast<std::size_t>(sector)];
+		if (city.service_opens_today >= kServiceOpensPerDay) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kDailyCap);
+			remaining.push_back(project);
+			continue;
+		}
+		if (active_business_count(ws_, city, indexes, sector)
+				>= kServiceMaxPerSector) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kSectorCap);
+			remaining.push_back(project);
+			continue;
+		}
+		const double jobs = std::max(1.0,
+			project.capacity * definition.jobs_per_unit);
+		if (!ws_.land.empty() && ws_.land.size() == ws_.cities.size()
+				&& !urban_land::zone_has_room(ws_, city_index, ZONE_COM,
+					jobs)) {
+			urban_land::signal_zone_demand(ws_.land[city_index], ZONE_COM);
+			note_reject(city, sector,
+				investment_endogenous::Reject::kNoLand);
+			remaining.push_back(project);
+			continue;
+		}
+		if (!service_open_funded(city, sector, project.capacity,
+				project.capital, project.from_savings)) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kNoLand);
+			remaining.push_back(project);
+			continue;
+		}
+		++city.service_opens_today;
+		++city.service_investment_completed;
+		// Projeto concluido: removido da fila (nao persistido).
+	}
+	city.service_capex_queue = std::move(remaining);
+}
+
+bool SimCore::service_investment_fund(City& city,
+		ServiceCapexProject& project) {
+	if (!ws_.investment_endogenous
+			|| project.status != ServiceCapexProject::kQueued) {
+		return false;
+	}
+	if (project.sector < 0 || project.sector >= static_cast<int>(
+			ws_.service_sectors.size()) || project.capital <= 0.0) {
+		note_reject(city, project.sector,
+			investment_endogenous::Reject::kNoData);
+		return false;
+	}
+	const double food_reserve = city_food_reserve(city);
+	const double savings_surplus = std::max(0.0,
+		city.pop.savings - food_reserve);
+	const double cash_available = std::max(0.0,
+		city.service_liquidity() - city.service_investment_cash_committed);
+	investment_endogenous::FundingPlan plan =
+		investment_endogenous::plan_funding(project.capital,
+			cash_available, savings_surplus);
+	// Credito C3/C4: ultimo da ordem declarada. So' entra se o banco existir
+	// e o teto de credito da cidade cobrir o que falta. Nenhum dinheiro novo
+	// alem' do M1 contra a divida do tomador (registrado no banco do dia).
+	if (plan.credit > 1e-9) {
+		const double credit_needed = plan.credit;
+		const std::size_t city_index =
+			static_cast<std::size_t>(&city - ws_.cities.data());
+		const double limit = crisis::city_credit_limit(ws_, city_index);
+		if (limit + 1e-9 < plan.credit) {
+			note_reject(city, project.sector,
+				investment_endogenous::Reject::kAffordableLow);
+			return false;
+		}
+		double granted = 0.0;
+		std::string error;
+		if (!bank::lend_city(ws_, city.id, plan.credit, &granted, &error)
+				|| granted <= 1e-9) {
+			note_reject(city, project.sector,
+				investment_endogenous::Reject::kAffordableLow);
+			return false;
+		}
+		// Credito concedido DENTRO do tick: o M1 criado entra no delta do dia
+		// (o invariante soma `bank_money_today`). `crisis::borrow_city` nao e'
+		// usado aqui porque ele ja' acumula em `bank_money_delta_total`
+		// (fora do tick).
+		ws_.bank_money_today += granted;
+		ws_.crisis_loans += granted;
+		city.firm_credit_rate_add = std::max(city.firm_credit_rate_add,
+			ws_.crisis.credit_rate_add);
+		const double moved = city.firm_pay(granted, City::kR1Invest);
+		city.service_receive(moved);
+		plan.credit = granted;
+		if (granted + 1e-9 < credit_needed) {
+			// Parcial: o emprestimo ja' existe e o dinheiro esta' no pool.
+			// O projeto continua na fila; o caixa extra entra no funding do
+			// mes seguinte (nada de ativo sem custo).
+			return false;
+		}
+	}
+	// Poupanca acima da reserva alimentar: move savings -> service_cash
+	// (B2: debita por quintil; conserva o total).
+	if (plan.savings > 0.0) {
+		charge_households(city.pop, plan.savings);
+		city.service_receive(plan.savings);
+	}
+	// O capital da obra e' receita do setor de construcao (que vive no pool
+	// de servicos). O dinheiro NAO sai do pool; o ativo nasce no fim do
+	// prazo. A soma das fontes e' exatamente o capital.
+	city.construction_revenue_pending += project.capital;
+	project.from_cash = plan.cash;
+	project.from_savings = plan.savings;
+	project.from_credit = plan.credit;
+	project.funding_source = investment_endogenous::funding_source(plan);
+	project.status = ServiceCapexProject::kBuilding;
+	project.ready_day = ws_.day + kServiceInvestmentBuildDays;
+	// O caixa ja' comprometido nao pode financiar outro projeto no MESMO
+	// fechamento (o pagamento a obra permanece no proprio pool).
+	city.service_investment_cash_committed += project.capital;
+	city.service_investment_capex_total += project.capital;
+	++city.service_investment_started;
+	return true;
+}
+
+void SimCore::service_investment_monthly(City& city) {
+	if (!ws_.investment_endogenous) {
+		return;
+	}
+	if (city.service_investment_day < 0) {
+		city.service_investment_day = ws_.day;
+	}
+	const std::size_t city_index =
+		static_cast<std::size_t>(&city - ws_.cities.data());
+	const std::vector<int> empty;
+	const std::vector<int>& indexes = city_index < ws_.service_by_city.size()
+		? ws_.service_by_city[city_index] : empty;
+	city.service_investment_cash_committed = 0.0;
+	// 1. Depreciacao D-FB-07 (4%/ano no servico; manutencao = metade da
+	// baixa). Nao move dinheiro: e' baixa contabil + perda de ativo.
+	for (int sector = 0; sector < static_cast<int>(
+			ws_.service_sectors.size()); ++sector) {
+		const ServiceSector& definition =
+			ws_.service_sectors[static_cast<std::size_t>(sector)];
+		double stock = 0.0;
+		for (const int index : indexes) {
+			ServiceBusiness& business =
+				ws_.service_businesses[static_cast<std::size_t>(index)];
+			if (business.bankrupt || business.sector != sector) {
+				continue;
+			}
+			const double maintenance =
+				investment_endogenous::maintenance_cost(business.capacity,
+					definition.capital_per_unit);
+			const bool paid = city.service_liquidity() + 1e-9 >= maintenance;
+			const investment_endogenous::Depreciation depreciation =
+				investment_endogenous::depreciate(business.capacity,
+					business.capital_left,
+					kServiceInvestmentDepreciationService,
+					definition.min_capacity, paid);
+			business.capacity = depreciation.capacity;
+			business.capital_left = depreciation.capital_left;
+			business.jobs = std::min(business.jobs,
+				business.capacity * definition.jobs_per_unit);
+			business.workers = std::min(business.workers, business.jobs);
+			if (!paid) {
+				++business.loss_days;
+			}
+			city.service_depreciation_acc[sector] += depreciation.writeoff;
+			city.service_depreciation_month += depreciation.writeoff;
+			stock += business.capacity * definition.capital_per_unit;
+		}
+		city.service_capital_stock[sector] = stock;
+	}
+	// 2. Saida gradual D-FB-09: 6 meses de margem < -5% marcam; encolhe
+	// 10%/mes; fecha abaixo de `min_capacity` ou sem capital. A divida do
+	// tomador NAO e' tocada aqui; o C6/service_close segue o rito normal.
+	for (int sector = 0; sector < static_cast<int>(
+			ws_.service_sectors.size()); ++sector) {
+		const ServiceSector& definition =
+			ws_.service_sectors[static_cast<std::size_t>(sector)];
+		const double margin = city.service_margin_ema[sector];
+		if (std::isfinite(margin) && margin < kServiceInvestmentShrinkMargin) {
+			if (city.service_shrink_months[sector] <
+					kServiceInvestmentShrinkMonths) {
+				++city.service_shrink_months[sector];
+			}
+		} else {
+			city.service_shrink_months[sector] = 0;
+		}
+		if (investment_endogenous::should_shrink(
+				city.service_shrink_months[sector])) {
+			city.service_shrinking[sector] = true;
+		}
+		if (!city.service_shrinking[sector]) {
+			continue;
+		}
+		for (const int index : indexes) {
+			ServiceBusiness& business =
+				ws_.service_businesses[static_cast<std::size_t>(index)];
+			if (business.bankrupt || business.sector != sector) {
+				continue;
+			}
+			const double released =
+				investment_endogenous::shrink_business(business);
+			investment_endogenous::add_layoffs(city.pop, released,
+				definition.education_mix);
+			business.capital_left *= (1.0 - kServiceInvestmentShrinkRate);
+			if (investment_endogenous::should_close(business.capacity,
+					business.capital_left, definition.min_capacity)) {
+				service_close(business);
+			}
+		}
+	}
+	// 3. Fila de projetos: tenta financiar o que ficou do mes anterior, em
+	// ordem de criacao (deterministica).
+	for (ServiceCapexProject& project : city.service_capex_queue) {
+		if (project.status == ServiceCapexProject::kQueued) {
+			service_investment_fund(city, project);
+		}
+	}
+	// 4. Orcamento do mes e novos candidatos (um por setor/cidade por mes).
+	const double budget = investment_endogenous::monthly_budget(
+		city.service_profit_month);
+	city.service_profit_month = 0.0;
+	city.service_investment_budget = budget;
+	double budget_remaining = budget;
+	const double food_reserve = city_food_reserve(city);
+	const double savings_surplus = std::max(0.0,
+		city.pop.savings - food_reserve);
+	// Soma a receita de trabalho do livro para a sanidade de s_L; o fallback
+	// do mercado usa os postos pagos.
+	struct Candidate {
+		int sector = -1;
+		double score = 0.0;
+		double capacity = 0.0;
+		double capital = 0.0;
+		double ema = 0.0;
+	};
+	std::vector<Candidate> candidates;
+	std::vector<int> queued_sectors;
+	for (const ServiceCapexProject& project : city.service_capex_queue) {
+		if (project.sector >= 0 && project.sector < kMaxServiceSectors) {
+			queued_sectors.push_back(project.sector);
+		}
+	}
+	for (int sector = 0; sector < static_cast<int>(
+			ws_.service_sectors.size()); ++sector) {
+		const ServiceSector& definition =
+			ws_.service_sectors[static_cast<std::size_t>(sector)];
+		bool already_queued = false;
+		for (const int queued : queued_sectors) {
+			if (queued == sector) {
+				already_queued = true;
+				break;
+			}
+		}
+		if (already_queued) {
+			continue;
+		}
+		const SectorBook book = sector_book(ws_, city, indexes, sector);
+		const double s_l = investment_endogenous::labor_share(book.wages,
+			book.revenue);
+		const double share_unmet = investment_endogenous::unmet_share(
+			city.service_markets[sector].unmet,
+			city.service_markets[sector].demand);
+		const int active = active_business_count(ws_, city, indexes, sector);
+		const investment_endogenous::Reject reject =
+			investment_endogenous::entry_gate(
+				city.service_margin_ema[sector],
+				city.service_margin_obs[sector], share_unmet,
+				book.revenue, s_l, active);
+		if (reject != investment_endogenous::Reject::kNone) {
+			note_reject(city, sector, reject);
+			continue;
+		}
+		const double finance_base = std::max(0.0,
+			city.service_liquidity()) + savings_surplus;
+		const double affordable = finance_base > 0.0
+			? finance_base / (definition.capital_per_unit
+				* kServiceCapitalReserve) : 0.0;
+		const double capacity = investment_endogenous::project_capacity(
+			city.service_markets[sector].unmet,
+			definition.min_capacity, affordable);
+		if (capacity <= 0.0) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kAffordableLow);
+			continue;
+		}
+		const double capital = capacity * definition.capital_per_unit;
+		if (capital > budget_remaining + 1e-9) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kBudgetLow);
+			continue;
+		}
+		if (static_cast<int>(city.service_capex_queue.size()
+				+ candidates.size()) >= kServiceInvestmentQueueMax) {
+			note_reject(city, sector,
+				investment_endogenous::Reject::kQueueFull);
+			continue;
+		}
+		const double jobs = std::max(1.0,
+			capacity * definition.jobs_per_unit);
+		if (!ws_.land.empty() && ws_.land.size() == ws_.cities.size()
+				&& !urban_land::zone_has_room(ws_, city_index, ZONE_COM,
+					jobs)) {
+			urban_land::signal_zone_demand(ws_.land[city_index], ZONE_COM);
+			note_reject(city, sector,
+				investment_endogenous::Reject::kNoLand);
+			continue;
+		}
+		Candidate candidate;
+		candidate.sector = sector;
+		candidate.capacity = capacity;
+		candidate.capital = capital;
+		candidate.ema = city.service_margin_ema[sector];
+		// Ordem do desenho: (margem - 8%) x unmet decrescente, desempate por
+		// setor. O setor entra na fila e o funding tenta no mesmo fechamento.
+		candidate.score = (city.service_margin_ema[sector]
+			- kServiceInvestmentEntryMargin) * share_unmet;
+		candidates.push_back(candidate);
+	}
+	std::stable_sort(candidates.begin(), candidates.end(),
+		[](const Candidate& left, const Candidate& right) {
+			if (left.score != right.score) {
+				return left.score > right.score;
+			}
+			return left.sector < right.sector;
+		});
+	for (const Candidate& candidate : candidates) {
+		if (static_cast<int>(city.service_capex_queue.size())
+				>= kServiceInvestmentQueueMax) {
+			note_reject(city, candidate.sector,
+				investment_endogenous::Reject::kQueueFull);
+			continue;
+		}
+		if (candidate.capital > budget_remaining + 1e-9) {
+			note_reject(city, candidate.sector,
+				investment_endogenous::Reject::kBudgetLow);
+			continue;
+		}
+		ServiceCapexProject project;
+		project.sector = candidate.sector;
+		project.capacity = candidate.capacity;
+		project.capital = candidate.capital;
+		project.created_day = ws_.day;
+		project.ema_at_decision = candidate.ema;
+		project.status = ServiceCapexProject::kQueued;
+		budget_remaining = std::max(0.0,
+			budget_remaining - candidate.capital);
+		city.service_capex_queue.push_back(project);
+		ServiceCapexProject& added = city.service_capex_queue.back();
+		service_investment_fund(city, added);
+	}
+	city.service_investment_budget = budget - budget_remaining;
+}
+
 } // namespace ogs

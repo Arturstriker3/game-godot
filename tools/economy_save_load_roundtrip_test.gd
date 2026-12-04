@@ -56,6 +56,9 @@ const MUNICIPAL_FINANCE_PATH := "res://data/definitions/economy/municipal_financ
 ## pins de antes da semente (a semantica de save/load nao muda; a semente muda
 ## apenas o VALOR inicial de `informal_share` de um mundo novo).
 const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
+## R6b: share_total ICP 2021 por nacao (envelope D1 com `--services-demand=1`).
+## A carga e' inerte com a flag OFF, entao nao altera os pins default.
+const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
 
 var _days := 60
 var _save_at := 30
@@ -75,6 +78,29 @@ var _education_seed_set := false
 ## R5f: migracao por trajetoria (exige coortes). O D2 e' estatico e entra
 ## antes do load; o bloco aditivo `migration_trajectory` viaja no save.
 var _people_migration := false
+# R6a (rework.basket_split): A/B da reparticao corrigida da cesta. Sem
+# override vale o rework.json (default ON desde o flip R6a).
+var _basket_split_on := false
+var _basket_split_set := false
+# R6b (rework.services_demand): A/B dos servicos por demanda. Sem override
+# vale o rework.json (default FALSE — flip proibido nesta leva).
+var _services_demand_on := false
+var _services_demand_set := false
+# R6c (rework.informality_endogenous): A/B da informalidade endogena. Sem
+# override vale o rework.json (default FALSE — flip proibido ate R6d).
+var _informality_endogenous_on := false
+var _informality_endogenous_set := false
+# R6d (rework.underemployment): A/B do subemprego D4. Sem override vale o
+# rework.json (default FALSE - flip proibido nesta leva).
+var _underemployment_on := false
+var _underemployment_set := false
+# FB b1 (rework.investment_endogenous): A/B do investimento endogeno em
+# SERVICOS. Sem override vale o rework.json (default FALSE; sem flip).
+var _investment_endogenous_on := false
+var _investment_endogenous_set := false
+# FB b2: sub-chave industrial (`--investment-industry=0/1`).
+var _investment_industry_on := false
+var _investment_industry_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -131,6 +157,50 @@ func _init() -> void:
 			_informality_groups = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r5g-income-groups"):
 			_informality_groups = true
+		elif arg.begins_with("--basket-split="):
+			_basket_split_on = arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
+		elif arg.begins_with("--basket-split"):
+			_basket_split_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
+		elif arg.begins_with("--services-demand="):
+			_services_demand_on = arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
+		elif arg.begins_with("--services-demand"):
+			_services_demand_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
+		elif arg.begins_with("--informality-endogenous="):
+			_informality_endogenous_on = arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--informality-endogenous"):
+			_informality_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--underemployment="):
+			_underemployment_on = arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
+		elif arg.begins_with("--underemployment"):
+			_underemployment_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
+		elif arg.begins_with("--investment-endogenous="):
+			_investment_endogenous_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-endogenous"):
+			_investment_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-industry="):
+			_investment_industry_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
+		elif arg.begins_with("--investment-industry"):
+			_investment_industry_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -155,6 +225,25 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "":
 		_informality_groups = \
 			OS.get_environment("OGS_C1_R5G_INCOME_GROUPS") != "0"
+	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
+		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
+		_basket_split_set = true
+	if OS.get_environment("OGS_C1_SERVICES_DEMAND") != "":
+		_services_demand_on = \
+			OS.get_environment("OGS_C1_SERVICES_DEMAND") != "0"
+		_services_demand_set = true
+	if OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "":
+		_underemployment_on = \
+			OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "0"
+		_underemployment_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "":
+		_investment_endogenous_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "0"
+		_investment_endogenous_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "":
+		_investment_industry_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
+		_investment_industry_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -252,6 +341,30 @@ func _load_chains(sim) -> void:
 		var sector := _load_dict(SECTOR_EMPLOYMENT_PATH)
 		if not sector.is_empty():
 			sim.set_sector_employment(sector)
+	# R5g/R6b: definições estáticas POR NAÇÃO, antes do mundo E antes do
+	# `from_dict` (o load não as carrega do save). A informalidade semeia o
+	# dia 0; o envelope D1 lê o share ICP TODO dia, então o mundo restaurado
+	# precisa do mesmo mapa. Sem a flag R5g, os pins default não mudam.
+	if _informality_groups and sim.has_method("set_income_groups"):
+		sim.set_income_groups(_load_dict(LABOR_MARKET_PATH))
+		var group_info: Dictionary = {}
+		if sim.has_method("get_income_groups_info"):
+			var raw: Variant = sim.get_income_groups_info()
+			if raw is Dictionary:
+				group_info = raw
+		print("[rt] R5g grupos de renda: %d nacoes" \
+			% int(group_info.get("nations", 0)))
+	# R6b: share_total ICP 2021 (flag OFF = inerte; ON = lido todo dia).
+	if sim.has_method("set_service_consumption_shares"):
+		sim.set_service_consumption_shares(
+			_load_dict(SERVICE_CONSUMPTION_SHARES_PATH))
+		var shares_info: Dictionary = {}
+		if sim.has_method("get_service_consumption_shares_info"):
+			var raw: Variant = sim.get_service_consumption_shares_info()
+			if raw is Dictionary:
+				shares_info = raw
+		print("[rt] R6b share_total ICP: %d nacoes" \
+			% int(shares_info.get("nations", 0)))
 	# B1: estrutura etária por nação (definição estática), antes de criar o
 	# mundo — e antes do `from_dict`, que semeia as coortes na migração.
 	if sim.has_method("set_age_structure"):
@@ -310,7 +423,42 @@ func _load_chains(sim) -> void:
 			people["education_seed"] = _education_seed
 		if _people_migration:
 			people["migration"] = true
-		sim.set_rework_params({"people": people})
+		var params := {"people": people}
+		# R6a: sem override vale o rework.json (default ON desde o flip do
+		# R6a); o `--basket-split=0` explicito reproduz o caminho legado bit
+		# a bit (o pin OFF do R5g).
+		params["basket_split"] = bool(
+			_load_dict(REWORK_PATH).get("basket_split", false))
+		if _basket_split_set:
+			params["basket_split"] = _basket_split_on
+		# R6b (rework.services_demand): sem override vale o rework.json
+		# (default FALSE — flip proibido).
+		params["services_demand"] = bool(
+			_load_dict(REWORK_PATH).get("services_demand", false))
+		if _services_demand_set:
+			params["services_demand"] = _services_demand_on
+		# R6c (rework.informality_endogenous): default do JSON (false).
+		params["informality_endogenous"] = bool(
+			_load_dict(REWORK_PATH).get("informality_endogenous", false))
+		if _informality_endogenous_set:
+			params["informality_endogenous"] = _informality_endogenous_on
+		# R6d (rework.underemployment): default do JSON (false).
+		params["underemployment"] = bool(
+			_load_dict(REWORK_PATH).get("underemployment", false))
+		if _underemployment_set:
+			params["underemployment"] = _underemployment_on
+		# FB b1: investimento endogeno em SERVICOS (default false).
+		params["investment_endogenous"] = bool(
+			_load_dict(REWORK_PATH).get("investment_endogenous", false))
+		if _investment_endogenous_set:
+			params["investment_endogenous"] = _investment_endogenous_on
+		params["investment_endogenous_industry"] = bool(
+			_load_dict(REWORK_PATH).get(
+				"investment_endogenous_industry", false))
+		if _investment_industry_set:
+			params["investment_endogenous_industry"] = \
+				_investment_industry_on
+		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
 		if _people_tfr and sim.has_method("get_mortality_by_age8_info"):
@@ -321,6 +469,33 @@ func _load_chains(sim) -> void:
 			print("[rt] R5c D6 mortalidade: %d nacoes" % loaded)
 			if loaded == 0:
 				push_error("R5c: D6 vazio no round-trip com TFR ON")
+	else:
+		# R6b: sem coortes o bloco `people` fica OFF; a flag de servicos por
+		# demanda e' ortogonal e ainda pode ser ligada no laboratorio.
+		var services_on := bool(
+			_load_dict(REWORK_PATH).get("services_demand", false))
+		if _services_demand_set:
+			services_on = _services_demand_on
+		var informality_on := bool(
+			_load_dict(REWORK_PATH).get("informality_endogenous", false))
+		if _informality_endogenous_set:
+			informality_on = _informality_endogenous_on
+		var investment_on := bool(
+			_load_dict(REWORK_PATH).get("investment_endogenous", false))
+		if _investment_endogenous_set:
+			investment_on = _investment_endogenous_on
+		var industry_on := bool(
+			_load_dict(REWORK_PATH).get(
+				"investment_endogenous_industry", false))
+		if _investment_industry_set:
+			industry_on = _investment_industry_on
+		if services_on or informality_on or investment_on or industry_on:
+			sim.set_rework_params({
+				"services_demand": services_on,
+				"informality_endogenous": informality_on,
+				"investment_endogenous": investment_on,
+				"investment_endogenous_industry": industry_on,
+			})
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
@@ -359,18 +534,8 @@ func _make_world() -> Object:
 		return sim
 	# B3: região (estados inteiros) viaja no save pelo bloco `region`.
 	RegionDataScript.attach(cities)
-	# R5g: a semente por grupo de renda precisa entrar ANTES do mundo (a
-	# informalidade e' semeada em `initialize_world`). Sem a flag, os pins
-	# default de save/load continuam identicos.
-	if _informality_groups and sim.has_method("set_income_groups"):
-		sim.set_income_groups(_load_dict(LABOR_MARKET_PATH))
-		var group_info: Dictionary = {}
-		if sim.has_method("get_income_groups_info"):
-			var raw: Variant = sim.get_income_groups_info()
-			if raw is Dictionary:
-				group_info = raw
-		print("[rt] R5g grupos de renda: %d nacoes" \
-			% int(group_info.get("nations", 0)))
+	# R5g/R6b já carregaram as definições estáticas no `_load_chains`, comum ao
+	# mundo direto e ao restaurado (o `from_dict` não as traz do save).
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
 	return sim
@@ -528,6 +693,17 @@ func _run() -> void:
 	print("[roundtrip] split %d+%dd  save=%s (%.2f MB) status=%s" % [
 		_save_at, _days - _save_at, split.get("save_sha256", "?"), split_mb,
 		split.get("status_sha256", "?")])
+	var block_bytes := 0
+	var block_plants := 0
+	if _straight_save.has("investment_industry"):
+		var block: Variant = _straight_save["investment_industry"]
+		var block_json := JSON.stringify(block, "", true, true)
+		block_bytes = block_json.length()
+		if block is Dictionary:
+			var plants: Dictionary = (block as Dictionary).get("plants", {})
+			block_plants = plants.size()
+	print("[roundtrip] bloco investment_industry: %d bytes, %d plantas" % [
+		block_bytes, block_plants])
 	if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
 		var save_diff := _first_diff(_straight_save, _split_save, "save")
 		if not save_diff.is_empty():

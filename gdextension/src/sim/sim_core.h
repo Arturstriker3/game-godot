@@ -395,6 +395,34 @@ public:
 	// estado efetivo; o metodo so guarda (nenhuma regra nova no R5a alem de
 	// `cohorts`).
 	void set_people_rework(const PeopleRework& flags);
+	// R6a (rework.basket_split): liga a reparticao corrigida da cesta. O
+	// default continua false; a flag nao e' serializada (configuracao).
+	void set_basket_split(bool on);
+	// R6b (rework.services_demand): liga os servicos por demanda. A flag e'
+	// configuracao (nao vai ao save); o estado novo (EMA + legado) so existe
+	// com ela ON. `seed_services_demand` e' a transicao declarada (D3/D7): dia
+	// 0 = estado corrente — EMA = demanda do dia, legado = service_jobs atual -
+	// Sigma business.jobs. Nunca re-semeia cidade que ja' tem marcador.
+	void set_services_demand(bool on);
+	void seed_services_demand();
+	// R6c (rework.informality_endogenous): liga a informalidade endogena.
+	// `seed_informality_endogenous` e a transicao declarada (D1/D7): dia 0 =
+	// estado corrente (estoque = inf x desemprego, faixas do fluxo zeradas,
+	// rampa = 12). Nunca re-semeia cidade com marcador. `advance_informality`
+	// e' o passo MENSAL (rampa -> curva -> formalizacao) e
+	// `sync_informality_after_labor` reconcilia o estoque com hires/separacoes
+	// do dia na mesma proporcao do pool (conservacao de pessoas).
+	void set_informality_endogenous(bool on);
+	void seed_informality_endogenous();
+	void seed_informality_endogenous_city(City& city);
+	void advance_informality(City& city);
+	void sync_informality_after_labor(City& city);
+	// R6d (rework.underemployment): liga o subemprego D4. A flag e'
+	// configuracao (nao vai ao save); a matriz 3x3 e' estado aditivo so' ON.
+	// `refresh_underemployment` recomputa totais/taxas/renda a partir da
+	// matriz (usado no load e nos testes); o passo diario vive em `labor_day`.
+	void set_underemployment(bool on);
+	void refresh_underemployment(Pop& pop) const;
 	// Depois do load: a flag do save (ou a configuracao) manda; cidade que veio
 	// sem `private_cash` e sincronizada a partir dos dois espelhos e os
 	// sub-saldos sao normalizados.
@@ -743,6 +771,12 @@ public:
 	double nation_informal_base(const City& city) const;
 	// Cobertura de saúde de referência da nação (dado ou kHealthAccessDefault).
 	double nation_health_access(const City& city) const;
+	// R6b (rework.services_demand): participacao de SERVICOS no consumo da
+	// nacao (0..1). Dado ICP 2021 `share_total` (definicao estatica no
+	// WorldState) quando existe; sem dado, fallback declarado do grupo de renda
+	// (mediana ICP) e, sem grupo, a mediana geral do ICP (INX/ausente). So' e'
+	// lida no caminho ON (envelope D1 de `allocate_maslow`).
+	double nation_service_share(const City& city) const;
 	// Semeia a informalidade (urbano + interior) e a referência de saúde a
 	// partir do dado nacional. Idempotente (guarda `informality_seeded`).
 	void seed_informality(City& city);
@@ -750,6 +784,12 @@ public:
 	// pessoa). Preserva a soma/determinismo.
 	void refresh_informal_aggregate(Pop& pop) const;
 	void refresh_informal_aggregate(Region& region) const;
+	// R6c: recalcula as DUAS leituras do estoque (R5d = stock/desemprego;
+	// B7 = stock/forca por estrato). So' roda com a flag ON.
+	void refresh_informality_endogenous_shares(Pop& pop) const;
+	// R6c: distribui uma quantidade de pessoas pelos estratos na proporcao da
+	// populacao (deterministico) e soma no estoque; usado pela rampa.
+	void add_informal_stock_proportional(Pop& pop, double people);
 	// Formalização mensal (cadência A6) do trabalho informal, urbano e interior.
 	void formalize_informality(City& city);
 	// Serviços informais agregados (sem firma): desvia uma fatia do gasto
@@ -830,6 +870,16 @@ public:
 	// F3: registra o desejo da categoria sem comprar (sinal de escassez).
 	void register_category_demand(City& city,
 		const NeedsCategory& category, double want_ge);
+	// R6a (rework.basket_split): reparticao corrigida da cesta alimentar —
+	// alocacao proporcional por disponibilidade (A_i = S_i f_i), water-filling
+	// deterministico com cap no estoque, elasticidade POR PRODUTO e orcamento
+	// em ordem de custo/caloria crescente (desempate por slot). Publica
+	// `desired`/`latent` como desejo fisico e `effective` como a quantidade
+	// FINANCIADA (D-091/D-092). Nao cria nem destroi bem/dinheiro; produto
+	// duplicado na lista e' tratado como conjunto (primeiro slot vence).
+	void consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
+		CityAccumScratch& scratch);
 	// F3: consome uma categoria de necessidade e debita o orçamento do dia.
 	// S16: grava as compras no scratch de redução por cidade (não no acumulador
 	// global) para a fase de renda rodar paralela e determinística.
@@ -893,8 +943,32 @@ public:
 		double* basic_cost_pc = nullptr) const;
 	bool service_open(City& city, int sector, double capacity,
 		double capital);
+	// FB b1: cria o negocio ja' financiado (o caixa saiu no ato do funding;
+	// aqui so' nasce o ativo, sem debitar de novo). `pop_capital` e' a parcela
+	// da POP devolvida no fechamento, como em `service_open`.
+	bool service_open_funded(City& city, int sector, double capacity,
+		double capital, double pop_capital);
 	void service_close(ServiceBusiness& business);
 	void seed_services();
+	// FB b1: liga o investimento endogeno de servicos (configuracao de fluxo).
+	void set_investment_endogenous(bool on);
+	// FB b1: observacao diaria da margem (fim do dia, serial por cidade).
+	void service_investment_observe(City& city);
+	// FB b1: conclusao diaria dos projetos prontos (serial por cidade).
+	void service_investment_daily(City& city);
+	// FB b1: fechamento mensal (depreciacao, saida, funding e novos projetos).
+	void service_investment_monthly(City& city);
+	// FB b1: tenta financiar um projeto da fila; devolve true se ficou em obra.
+	bool service_investment_fund(City& city, ServiceCapexProject& project);
+	// FB b2: liga o investimento endogeno INDUSTRIAL (sub-chave da mestra).
+	void set_investment_industry(bool on);
+	// FB b2: observacao diaria da margem por planta + ociosidade D-083.
+	void industry_investment_observe(City& city);
+	// FB b2: fechamento mensal (depreciacao, saida, orcamento e projetos).
+	void industry_investment_monthly(City& city);
+	// FB b2: cria a expansao fisica ja' financiada (cash/savings/credit).
+	void industry_start_project(City& city, int building_index,
+		double capacity, double capital);
 
 	// ------------------------------------------------------------------
 	// S6b — helpers de load/setup movidos da fachada.

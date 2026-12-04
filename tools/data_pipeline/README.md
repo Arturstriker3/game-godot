@@ -24,6 +24,7 @@ $py = "C:\Users\artur\AppData\Local\Python\pythoncore-3.14-64\python.exe"
 & $py tools/data_pipeline/build_mortality_weights.py      # D6 -> mortality_by_age_2026.json
 & $py tools/data_pipeline/build_urban_trajectory.py       # D2 -> urban_trajectory_wup.json
 & $py tools/data_pipeline/build_labor_market.py           # D3 -> labor_market_2026.json
+& $py tools/data_pipeline/build_service_consumption.py    # D-SERV -> service_consumption_shares.json
 & $py tools/data_pipeline/validate_data_pipeline.py       # valida o que existir
 ```
 
@@ -37,6 +38,7 @@ Cada builder aceita `--check` (não escreve; só relata cobertura) e `--cache DI
 | D6 | `data/definitions/population/mortality_by_age_2026.json` | R5c (`kAgeDeathWeight8`, `e0`) |
 | D2 | `data/definitions/population/urban_trajectory_wup.json` | R5f (ΔWUP por nação) |
 | D3 | `data/definitions/economy/labor_market_2026.json` | R5d/R5x (gate E) |
+| D-SERV | `data/definitions/economy/service_consumption_shares.json` | R6b (leva futura: substitui `kServicesShare*`) |
 
 `data/definitions/population/_sources.json` é o índice de fontes do diretório:
 cada builder grava/atualiza só o próprio bloco (idempotente, ordem indiferente).
@@ -104,6 +106,60 @@ cada builder grava/atualiza só o próprio bloco (idempotente, ordem indiferente
   vigente na coleta (declarado em `income_classification.note`).
 - Cobertura do desemprego: **172/179**; 7 em `no_data` (CAF, ERI, OMN, PRK, SAH,
   TKM, XKX) — sem interpolação. SAH e VEN sem classificação de renda (`INX`).
+
+## D-SERV — participação de serviços no consumo (ICP 2021)
+
+- `build_service_consumption.py` → `data/definitions/economy/service_consumption_shares.json`.
+  Substitui **como dado** o proxy do R6b (`kServicesShareLic/Lmc/Umc/Hic` =
+  0,30/0,40/0,50/0,60 em `sim_constants.h`). O código de consumo continua no
+  proxy até uma leva futura do R6b re-caracterizá-lo.
+- **Fonte**: World Bank, International Comparison Program (ICP) 2021, DataBank
+  (referência 2021; publicado em maio/2024), medida
+  `Expenditure, PPP-based (US$, billions)`, relatório `ICP-2021-Cycle`
+  (`id 3a11040d`). Cada share é a razão entre duas despesas PPP da **mesma
+  tabela/ano**; a lista de países da API do Banco Mundial entra só para
+  `nome → ISO3`. O JSON pina `bytes` + `sha256` dos dois arquivos.
+- **Cesta (COICOP/ICP)**: 07.3 serviços de transporte (1107300), 08 comunicação
+  (1108000), 09 recreação/cultura (9110000), 10 educação (9120000),
+  11 restaurantes/hotéis (1111000), 06 saúde (9080000), 12 serviços diversos
+  (9140000). **Fora**: 01 alimentos, 02 álcool/tabaco, 03 vestuário, 04 moradia/
+  utilidades (9060000; já modelada à parte), 05 mobiliário, 07.1 veículos,
+  13 compras líquidas no exterior — são bens ou ajustes, não serviços.
+- **Duas leituras declaradas** (o ICP 2021 público só expõe saúde, educação,
+  recreação e serviços diversos como rubricas *actual* = famílias + governo):
+  - `share_total` = as 7 rubricas / AIC (`9020000`), derivada das despesas PPP
+    (inclui provisão pública nas 4 rubricas *actual*);
+  - `share_total_household_hfce` = só as 3 rubricas publicadas só para as
+    famílias / HFCE (`9100000`) — **piso**, pois a parte privada das outras 4
+    não está no release público e não é inventada.
+  - `share_discretionary_household_strict` e `share_discretionary_actual_upper`
+    usam o denominador conceitual do proxy (`9260000 − 1101000`: consumo das
+    famílias sem moradia e sem alimentos). O teto pode passar de 1,0.
+- **Cobertura**: **161/179**; 18 em `coverage.no_data` — 16 economias ausentes
+  do ICP 2021 (AFG, BHS, BRB, CUB, ERI, HTI, IRN, LBY, MMR, PNG, PRK, SLB, TKM,
+  TLS, VEN, YEM), SAH (ESH não é economia ICP) e XKX (linha inconsistente no
+  export). Nenhuma é preenchida por média regional.
+- **Proxy × real por grupo de renda** (mediana; `share_total` no AIC):
+
+  | grupo | n | proxy R6b | mediana real | Δ (real−proxy) | piso só-famílias/HFCE | banda discricionária (piso/teto) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | LIC | 25 | 0,30 | 0,375 | +0,075 | 0,088 | 0,153 / 0,840 |
+  | LMC | 41 | 0,40 | 0,508 | +0,108 | 0,117 | 0,197 / 1,047 |
+  | UMC | 43 | 0,50 | 0,565 | +0,065 | 0,119 | 0,194 / 1,155 |
+  | HIC | 52 | 0,60 | 0,604 | +0,004 | 0,107 | 0,162 / 1,216 |
+
+  Leitura: o proxy está **0,4–10,8 p.p. abaixo** da leitura real de 7 rubricas
+  no AIC (quase exato em HIC) e dentro da banda `[piso, teto]` em todos os
+  grupos. O piso so-famílias é muito menor porque 4 das 7 rubricas só existem
+  como *actual* no ICP público.
+- **Download manual** (fallback se o DataBank recusar o export): abra
+  `https://databank.worldbank.org/embed/ICP-2021-Cycle/id/3a11040d?inf=n`,
+  escolha Classification = *Expenditure, PPP-based (US$, billions)*, Time =
+  *2021*, Download → Excel, salve como
+  `G:\opengs_tmp\r6\sevcons\ICP2021_expenditure_ppp_usd_bn_2021.xls`. O builder
+  confere o SHA-256 e aborta se o arquivo mudar.
+- Cache padrão: `G:\opengs_tmp\r6\sevcons` (respeita `OPENGS_TMP`); aceita
+  `--cache DIR` e `--check`.
 
 
 

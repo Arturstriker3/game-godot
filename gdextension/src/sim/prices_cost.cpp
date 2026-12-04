@@ -407,4 +407,10 @@ void SimCore::set_people_rework(const PeopleRework& flags) {
 	ws_.people_rework = flags;
 }
 
+void SimCore::set_basket_split(bool on) {
+	// R6a: configuracao de fluxo diario, nunca serializada. OFF = caminho
+	// antigo de `phase_income` intocado.
+	ws_.basket_split = on;
+}
+
 } // namespace ogs

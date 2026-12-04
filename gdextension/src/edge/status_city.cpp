@@ -132,6 +132,77 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	dict[k.unemployment_ilo] = employment::unemployment_ilo_rate(
 		city.pop.unemployed, city.pop.labor_force, city.pop.informal_share);
 	dict[k.informality_rate] = std::clamp(city.pop.informal_share, 0.0, 1.0);
+	// R6c: leitura B7 (fracao da forca) publicada SEPARADA da leitura R5d
+	// (`informality_rate` = fracao do desemprego absorvido). So' com a flag ON;
+	// OFF nao ganha chave e o status continua byte-identico.
+	if (ws_.informality_endogenous && city.pop.informal_endogenous_ready) {
+		double stock_total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			stock_total += std::max(0.0, city.pop.informal_stock[s]);
+		}
+		dict["informality_force_share"] = city.pop.labor_force > 1e-9
+			? std::clamp(stock_total / city.pop.labor_force, 0.0, 1.0) : 0.0;
+	}
+	// R6d (rework.underemployment, D1): metricas do subemprego publicadas
+	// SEPARADAS do ILO e da informalidade. So' com a flag ON e a matriz ja'
+	// gravada; OFF nao ganha chave e o status continua byte-identico.
+	if (ws_.underemployment && city.pop.underemployment_ready) {
+		dict["underemployment"] = city.pop.underemployed;
+		dict["underemployment_rate"] = city.pop.underemployment_rate;
+		dict["underemployment_share_labor_force"] =
+			city.pop.underemployment_share_labor_force;
+		dict["underemployment_last_day"] =
+			city.pop.underemployment_last_day;
+		Array by_origin;
+		Array by_slot;
+		Array rate_by_origin;
+		Array income_gap;
+		Array avg_slot_wage;
+		Array promoted;
+		Array reserved;
+		by_origin.resize(kEducationLevels);
+		by_slot.resize(kEducationLevels);
+		rate_by_origin.resize(kEducationLevels);
+		income_gap.resize(kEducationLevels);
+		avg_slot_wage.resize(kEducationLevels);
+		promoted.resize(kEducationLevels);
+		reserved.resize(kEducationLevels);
+		for (int level = 0; level < kEducationLevels; ++level) {
+			by_origin[level] = city.pop.underemployed_by_origin[level];
+			by_slot[level] = city.pop.underemployed_by_slot[level];
+			rate_by_origin[level] =
+				city.pop.underemployed_rate_by_origin[level];
+			income_gap[level] = city.pop.underemployed_income_gap[level];
+			avg_slot_wage[level] =
+				city.pop.underemployed_avg_slot_wage[level];
+			promoted[level] = city.pop.underemployed_promoted_today[level];
+			reserved[level] = city.pop.underemployed_reserved_today[level];
+		}
+		dict["underemployed_by_origin"] = by_origin;
+		dict["underemployed_by_slot"] = by_slot;
+		dict["underemployment_rate_by_level"] = rate_by_origin;
+		dict["underemployed_income_gap"] = income_gap;
+		dict["underemployed_avg_slot_wage"] = avg_slot_wage;
+		dict["underemployed_promoted_today"] = promoted;
+		dict["underemployed_reserved_today"] = reserved;
+		dict["underemployed_displaced_today"] =
+			city.pop.underemployed_displaced_today;
+		dict["underemployment_conservation_residual"] =
+			city.pop.underemployment_conservation_residual;
+		dict["underemployment_identity_residual"] =
+			city.pop.underemployment_identity_residual;
+		Array matrix;
+		matrix.resize(kEducationLevels);
+		for (int origin = 0; origin < kEducationLevels; ++origin) {
+			Array row;
+			row.resize(kEducationLevels);
+			for (int slot = 0; slot < kEducationLevels; ++slot) {
+				row[slot] = city.pop.underemployed_matrix[origin][slot];
+			}
+			matrix[origin] = row;
+		}
+		dict["underemployed_matrix"] = matrix;
+	}
 	// R5d: memória (EMA), postos sazonais fechados e prêmio consecutivo. Só
 	// com `people.employment` ON; OFF mantém o status do R5c.
 	if (ws_.people_rework.employment) {
@@ -648,6 +719,49 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		service["price"] = city.pop.informal_service_price;
 		service["share"] = city.pop.informal_service_share;
 		informal["service"] = service;
+		// R6c (so' ON): estoque explicito para auditoria (D-R6c-5). As duas
+		// leituras e as faixas de duracao do fluxo novo sao publicadas sem
+		// alimentar o tick. OFF nao ganha o bloco.
+		if (ws_.informality_endogenous && city.pop.informal_endogenous_ready) {
+			Dictionary endogenous;
+			double stock_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				stock_total += std::max(0.0, city.pop.informal_stock[s]);
+			}
+			endogenous["informal_share_r5d"] = city.pop.informal_share;
+			endogenous["informality_force_share"] =
+				city.pop.labor_force > 1e-9
+				? std::clamp(stock_total / city.pop.labor_force, 0.0, 1.0)
+				: 0.0;
+			Array stock;
+			stock.resize(kIncomeStrata);
+			Array bins;
+			double bins_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				stock[s] = city.pop.informal_stock[s];
+				Array row;
+				row.resize(4);
+				for (int bin = 0; bin < 4; ++bin) {
+					row[bin] = city.pop.informal_duration_bins[s][bin];
+					bins_total += std::max(0.0,
+						city.pop.informal_duration_bins[s][bin]);
+				}
+				bins.append(row);
+			}
+			endogenous["stock"] = stock;
+			endogenous["duration_bins"] = bins;
+			endogenous["truly_unemployed"] = std::max(0.0,
+				city.pop.unemployed - stock_total);
+			endogenous["flow_unemployed"] = bins_total;
+			endogenous["ramp_unemployed"] = std::max(0.0,
+				city.pop.unemployed - stock_total - bins_total);
+			endogenous["ramp_months_left"] = city.pop.informal_ramp_months_left;
+			endogenous["converted_month"] =
+				city.pop.informal_converted_month;
+			endogenous["formalized_month"] =
+				city.pop.informal_formalized_month;
+			informal["endogenous"] = endogenous;
+		}
 		dict["informal"] = informal;
 
 		Dictionary mortality;

@@ -857,6 +857,64 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		prices.config_note += "arb_food nao suportado";
 	}
 	sim_core_.set_prices_rework(prices);
+	// R6a (rework.basket_split): reparticao corrigida da cesta alimentar.
+	// Default COMPILADO false: sem a chave o caminho antigo de
+	// `consumption.cpp` continua byte a byte o de hoje. A flag e' configuracao
+	// de fluxo diario e nao vai ao save.
+	sim_core_.set_basket_split(bool(values.get("basket_split", false)));
+	// R6b (rework.services_demand): servicos por DEMANDA. Default COMPILADO
+	// false: sem a chave, o residuo de `phase_accounting`, o save e o status
+	// continuam byte a byte os de hoje. O flip e' PROIBIDO nesta leva (so'
+	// depois de R6c/R6d); o harness liga por `--services-demand=1`.
+	sim_core_.set_services_demand(bool(values.get("services_demand", false)));
+	// R6c (rework.informality_endogenous): informalidade endogena. Default
+	// COMPILADO false e flip PROIBIDO nesta fase (so' depois de R6d). A curva
+	// e a rampa sao configuracao DECLARADA (laboratorio de sensibilidade); nao
+	// vao ao save e nunca sao calibradas contra o ILO. `informality_endogenous`
+	// liga o canal; os `informality_hazard_*`/`informality_ramp_months` so'
+	// mudam a curva (defaults = D2/D1).
+	sim_core_.set_informality_endogenous(
+		bool(values.get("informality_endogenous", false)));
+	ws_.informality_hazard_delay = std::clamp(double(
+		values.get("informality_hazard_delay", kInformalHazardDelayMonths)),
+		0.0, 60.0);
+	ws_.informality_hazard_slope = std::clamp(double(
+		values.get("informality_hazard_slope", kInformalHazardSlope)),
+		0.0, 1.0);
+	ws_.informality_hazard_max = std::clamp(double(
+		values.get("informality_hazard_max", kInformalHazardMax)),
+		0.0, 1.0);
+	ws_.informality_ramp_months = std::clamp(int(
+		values.get("informality_ramp_months", kInformalRampMonths)), 0, 120);
+	ws_.informality_formalization_demand = std::clamp(double(
+		values.get("informality_formalization_demand", kFormalizationDemand)),
+		0.0, 1.0);
+	// R6d (rework.underemployment): subemprego D4. Default COMPILADO false e
+	// flip PROIBIDO nesta leva. A flag e' configuracao de fluxo (nao vai ao
+	// save); o estado novo (matriz 3x3) so' existe com ela ON.
+	sim_core_.set_underemployment(
+		bool(values.get("underemployment", false)));
+	// FB b1 (rework.investment_endogenous): investimento endogeno em SERVICOS.
+	// Default COMPILADO false e SEM flip nesta leva; o harness liga por
+	// `--investment-endogenous=1`. OFF = nenhum calculo/campo/save/status novo.
+	// FB b2: a sub-chave `industry` (default false) liga SÓ o caminho
+	// industrial; a mestra continua dona do bloco de estado. Aceita tanto o
+	// formato atual (booleano + chave separada) quanto o bloco aninhado.
+	const Variant investment_value =
+		values.get("investment_endogenous", false);
+	bool investment_on = false;
+	bool industry_on = false;
+	if (investment_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary block = investment_value;
+		investment_on = bool(block.get("on", false));
+		industry_on = bool(block.get("industry", false));
+	} else {
+		investment_on = bool(investment_value);
+		industry_on = bool(values.get(
+			"investment_endogenous_industry", false));
+	}
+	sim_core_.set_investment_endogenous(investment_on);
+	sim_core_.set_investment_industry(industry_on);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -986,6 +1044,73 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	status_invalidate();
 }
 
+// ---------------------------------------------------------------------------
+// R6b (rework.services_demand) - DADO ICP 2021 DO ENVELOPE D1
+// (data/definitions/economy/service_consumption_shares.json ->
+// `nations.<tag>.share_total`). DEFINICAO estatica, nao entra no save e so' e'
+// lida no caminho ON (`SimCore::nation_service_share`). Nacao sem linha usa o
+// fallback declarado do grupo de renda (mediana ICP do grupo). O arquivo e'
+// opcional no binario, mas a guarda do GDScript torna ausencia visivel quando
+// `services_demand` esta ON (push_error); com a flag OFF a carga e' inerte.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_service_consumption_shares(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	Dictionary nations = root.get("nations", Dictionary());
+	if (nations.is_empty()) {
+		return;
+	}
+	const Array tags = nations.keys();
+	std::map<std::string, double> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		double value = -1.0;
+		if (entry.get_type() == Variant::DICTIONARY) {
+			const Dictionary d = entry;
+			value = static_cast<double>(d.get("share_total", -1.0));
+			if (value < 0.0) {
+				value = static_cast<double>(d.get("share", -1.0));
+			}
+		} else if (entry.get_type() == Variant::FLOAT
+				|| entry.get_type() == Variant::INT) {
+			value = static_cast<double>(entry);
+		}
+		if (!std::isfinite(value) || value < 0.0 || value > 1.0) {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = value;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.service_consumption_shares = std::move(parsed);
+	status_invalidate();
+}
+
+Dictionary EconomySim::get_service_consumption_shares_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.service_consumption_shares.size());
+	Dictionary fallbacks;
+	fallbacks["LIC"] = kServicesShareLic;
+	fallbacks["LMC"] = kServicesShareLmc;
+	fallbacks["UMC"] = kServicesShareUmc;
+	fallbacks["HIC"] = kServicesShareHic;
+	fallbacks["INX"] = kServicesShareInx;
+	out["fallback"] = fallbacks;
+	out["source"] =
+		String("service_consumption_shares.json:nations.share_total");
+	return out;
+}
+
 Dictionary EconomySim::get_rework_params() const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	Dictionary out;
@@ -1098,6 +1223,26 @@ Dictionary EconomySim::get_rework_params() const {
 			String(ws_.prices_rework.config_note.c_str());
 	}
 	out["prices"] = prices;
+	// R6a (rework.basket_split): estado efetivo da reparticao da cesta.
+	out["basket_split"] = ws_.basket_split;
+	// R6b (rework.services_demand): estado efetivo dos servicos por demanda.
+	out["services_demand"] = ws_.services_demand;
+	// R6c (rework.informality_endogenous): estado efetivo + curva declarada.
+	out["informality_endogenous"] = ws_.informality_endogenous;
+	out["informality_hazard_delay"] = ws_.informality_hazard_delay;
+	out["informality_hazard_slope"] = ws_.informality_hazard_slope;
+	out["informality_hazard_max"] = ws_.informality_hazard_max;
+	out["informality_ramp_months"] = ws_.informality_ramp_months;
+	out["informality_formalization_demand"] =
+		ws_.informality_formalization_demand;
+	// R6d (rework.underemployment): estado efetivo da flag do subemprego.
+	out["underemployment"] = ws_.underemployment;
+	// FB b1 (rework.investment_endogenous): estado efetivo + escopo declarado.
+	// O bloco "investment_endogenous_scope" evita ler o "false" da industria
+	// (b2) como se o investimento de servico estivesse desligado.
+	out["investment_endogenous"] = ws_.investment_endogenous;
+	out["investment_endogenous_industry"] =
+		ws_.investment_endogenous_industry;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

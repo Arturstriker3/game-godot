@@ -1439,6 +1439,12 @@ struct WorldState {
 	// não entra no save; só é lida quando a nação não tem dado ILOSTAT de
 	// informalidade (default por grupo, ver sim_constants.h).
 	std::map<std::string, std::string> income_groups;
+	// R6b (rework.services_demand): participação de serviços no consumo por
+	// tag de nação (0..1) carregada de service_consumption_shares.json
+	// (`nations.<tag>.share_total`, ICP 2021). Definição estática, não entra no
+	// save; só é lida no envelope ON (`SimCore::nation_service_share`). Nação
+	// sem entrada usa o fallback declarado do grupo de renda.
+	std::map<std::string, double> service_consumption_shares;
 	// ------------------------------------------------------------------
 	// G — AGRICULTURA SAZONAL (save v24). Ver gdextension/src/sim/agriculture.h
 	// e docs/economy/agriculture_seasonal.md.
@@ -1625,6 +1631,56 @@ struct WorldState {
 	PricesRework prices_rework;
 	// R5 (rework.people): flags de pessoas (R5a = cohorts).
 	PeopleRework people_rework;
+	// R6a (rework.basket_split): reparticao CORRIGIDA da cesta alimentar
+	// (water-filling + orcamento por custo/caloria). Default compilado FALSE:
+	// o caminho antigo de `consumption.cpp` (phase_income) continua byte a
+	// byte o de hoje. Nao e' chave do save: a flag e' configuracao, nao estado.
+	bool basket_split = false;
+	// R6b (rework.services_demand): servicos por DEMANDA. Default compilado
+	// FALSE: OFF = caminho atual intocado (residuo de `phase_accounting`, save
+	// e status byte-identicos). ON: envelope D1 no consumo, V*/V_ema/V_posted,
+	// folha unica e legado D3. `services_demand_ready` e' o marcador de
+	// semeadura (D7): um load sem o bloco semeia pelo estado corrente; um load
+	// com o bloco NUNCA re-semeia. Nenhum dos dois vai ao save.
+	bool services_demand = false;
+	bool services_demand_ready = false;
+	// R6c (rework.informality_endogenous): informalidade endogena. Default
+	// COMPILADO FALSE, flip PROIBIDO nesta fase (so' depois de R6d). ON liga a
+	// transicao desempregado->informal por duracao, a rampa de 12 meses, o
+	// estoque explicito e o bloco aditivo do save. A curva e' declarada e
+	// parametrizavel para o laboratorio (nunca calibrada contra o ILO):
+	// `informality_hazard_*` e `informality_ramp_months` sao configuracao, nao
+	// estado; nao vao ao save.
+	bool informality_endogenous = false;
+	double informality_hazard_delay = kInformalHazardDelayMonths;
+	double informality_hazard_slope = kInformalHazardSlope;
+	double informality_hazard_max = kInformalHazardMax;
+	int informality_ramp_months = kInformalRampMonths;
+	double informality_formalization_demand = kFormalizationDemand;
+	// R6d (rework.underemployment): subemprego D4. Default COMPILADO FALSE e
+	// flip PROIBIDO nesta leva. ON liga o estado matriz 3x3, a reserva da vaga
+	// do nivel antes do matching, a publicacao por origem/slot e a correcao da
+	// media paga por nivel na distribuicao de estratos. A flag e' configuracao
+	// de fluxo (nao vai ao save); o bloco de estado so' existe com ela ON.
+	bool underemployment = false;
+	// FB b1 (rework.investment_endogenous): investimento endogeno em SERVICOS.
+	// Default COMPILADO FALSE e SEM flip nesta leva. OFF = nenhum calculo,
+	// chave de status ou bloco de save novo (pins do R6a/R6b/R6c/R6d valem).
+	// ON liga a EMA de 30 d da margem por cidade x setor, o gatilho
+	// margem>=8% + unmet>=10%, a fila/orcamento mensal de projetos, o funding
+	// caixa->poupanca->credito, a depreciacao e a saida gradual. A flag e'
+	// configuracao de fluxo (nao vai ao save); o bloco aditivo `investment` so'
+	// existe com ela ON e o marcador `service_investment_day` por cidade.
+	bool investment_endogenous = false;
+	// FB b2 (sub-chave `industry`, default false): liga o caminho INDUSTRIAL
+	// do investimento endogeno (EMA por planta, gatilho com gate de insumo,
+	// depreciacao/saida e ociosidade D-083). A mestra continua dona do bloco
+	// de estado; OFF em qualquer uma mantem o mundo byte-identico.
+	bool investment_endogenous_industry = false;
+	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
+	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
+	// sem reprojetar projeto nenhum.
+	int investment_industry_day = -1;
 	// R5b: diagnóstico acumulado das identidades do `maslow_spend` (máximos de
 	// erro relativo e contagem de violações). Só leitura; não vai ao save e só
 	// é publicado no status com `people.maslow` ON.

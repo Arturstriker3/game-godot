@@ -148,6 +148,10 @@ const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 ## informalidade APENAS para nação sem dado ILOSTAT (proxy declarado).
 const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
+## R6b: participação de serviços no consumo por nação (ICP 2021, `share_total`).
+## Só é lida com `rework.services_demand` ON; a nação sem linha usa o fallback
+## declarado do grupo de renda. Ausente com a flag ON é erro visível (guarda).
+const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
 ## §19 (W0): solo urbano, moradia e prefeitura por cidade.
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -236,10 +240,21 @@ func _ready() -> void:
 	# Antes do mundo; ausente/desligada nao cria nada.
 	# R1a: flags do rework (regional_cash). Antes do mundo, como crise/brain.
 	# Ausente ou desligada: nenhuma mudanca (mundo bit-identico).
+	# R6b: `services_demand` controla a guarda do dado ICP (flag OFF = inerte).
+	var services_demand_on := false
 	if sim.has_method("set_rework_params"):
 		var rework := _load_json_dict_optional(REWORK_PATH)
 		if not rework.is_empty():
 			sim.set_rework_params(rework)
+			services_demand_on = bool(rework.get("services_demand", false))
+			# R6a: log do estado efetivo da reparticao da cesta (flip: ON).
+			if sim.has_method("get_rework_params"):
+				var rework_state: Variant = sim.get_rework_params()
+				var basket_split := bool(
+					(rework_state as Dictionary).get("basket_split", false))
+				print("[R6a] cesta alimentar: basket_split=%s (%s)" % [
+					"1" if basket_split else "0",
+					"reparticao corrigida" if basket_split else "legado"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap := _load_json_dict_optional(BOOTSTRAP_INDUSTRY_PATH)
 		if not bootstrap.is_empty():
@@ -296,6 +311,12 @@ func _ready() -> void:
 		var labor_market := _load_json_dict_optional(LABOR_MARKET_PATH)
 		sim.set_income_groups(labor_market)
 		_verify_income_groups_load(sim, labor_market)
+	# R6b: dado ICP 2021 do envelope de servicos. O arquivo e' opcional com a
+	# flag OFF; com `services_demand` ON, ausencia/vazio e' erro visivel.
+	var service_shares := _load_json_dict_optional(SERVICE_CONSUMPTION_SHARES_PATH)
+	if sim.has_method("set_service_consumption_shares"):
+		sim.set_service_consumption_shares(service_shares)
+	_verify_service_consumption_shares_load(sim, service_shares, services_demand_on)
 	if sim.has_method("set_informality"):
 		sim.set_informality(_load_json_dict_optional(INFORMALITY_PATH))
 	if sim.has_method("set_health_access"):
@@ -590,6 +611,32 @@ func _verify_income_groups_load(sim: Object, labor_market: Dictionary) -> void:
 	push_error(("R5g: grupo de renda ausente/incompleto (%d/%d nações); "
 		+ "nações sem dado ILOSTAT de informalidade usariam o default legado "
 		+ "em silêncio") % [loaded, expected])
+
+
+## R6b (guarda anti-silêncio): com `rework.services_demand` ON, o envelope D1
+## usa o dado ICP 2021 (`share_total` por nação). Arquivo ausente/vazio ou sem
+## as nações esperadas faria o envelope cair no fallback do grupo SEM aviso; é
+## erro visível. Com a flag OFF a carga é inerte (nenhum erro).
+func _verify_service_consumption_shares_load(
+		sim: Object, shares: Dictionary, services_on: bool) -> void:
+	if not services_on:
+		return
+	var expected := 0
+	var nations: Variant = shares.get("nations", {})
+	if nations is Dictionary:
+		expected = (nations as Dictionary).size()
+	var loaded := -1
+	if sim.has_method("get_service_consumption_shares_info"):
+		var raw: Variant = sim.get_service_consumption_shares_info()
+		if raw is Dictionary:
+			loaded = int((raw as Dictionary).get("nations", -1))
+	if expected > 0 and loaded == expected:
+		print("[R6b] servicos por demanda: %d nacoes com share_total ICP 2021"
+			% loaded)
+		return
+	push_error(("R6b: services_demand ON e service_consumption_shares.json "
+		+ "ausente/vazio/incompleto (%d/%d nações); o envelope D1 usaria o "
+		+ "fallback do grupo em silêncio") % [loaded, expected])
 
 
 ## R5c (fix do QA): prova de boot da carga do D6 e guarda anti-silêncio. O

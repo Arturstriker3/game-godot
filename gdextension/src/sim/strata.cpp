@@ -23,8 +23,10 @@
 #include "sim_core.h"
 
 #include "cohorts.h"
+#include "informality_endogenous.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
+#include "underemployment.h"
 #include "urban_types.h"
 
 #include <algorithm>
@@ -66,14 +68,23 @@ void normalize(double* values, int count) {
 // capital e aluguel recebido pelos donos. A folha total NÃO muda: o peso do
 // quintil é multiplicado pelo fator informal e renormalizado. `informal_income`
 // guarda a renda informal do dia por quintil (informativa).
-void compute_strata_market(Pop& pop) {
+void compute_strata_market(Pop& pop, bool use_paid_average) {
 	// 1. Salário: peso por quintil (composição educacional × dispersão).
+	// R6d (D-R6d-4): com o subemprego ON, o peso usa a MEDIA PAGA por nivel
+	// (`wage_income_by_level / employed_by_level`), nao o salario de mercado.
+	// A renormalizacao abaixo preserva `pop.wage_income` (nada e' criado); a
+	// perda do subemprego passa a aparecer na distribuicao por estrato. OFF
+	// mantem a formula antiga bit a bit (`wage_by_level`).
+	double paid_average[kEducationLevels] = {};
+	underemployment::paid_average(pop.wage_income_by_level,
+		pop.employed_by_level, pop.wage_by_level, use_paid_average,
+		paid_average);
 	double wage_weight[kIncomeStrata] = {};
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		double w = 0.0;
 		for (int e = 0; e < kEducationLevels; ++e) {
 			w += pop.stratum_education_mix[s][e]
-				* safe_nonneg(pop.wage_by_level[e]);
+				* paid_average[e];
 		}
 		w *= std::max(pop.stratum_wage_factor[s], 0.02);
 		wage_weight[s] = w * std::max(pop.stratum_people[s], 0.0);
@@ -81,9 +92,9 @@ void compute_strata_market(Pop& pop) {
 	double informal_factor[kIncomeStrata] = {};
 	double wage_total_weight = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		informal_factor[s] = (1.0 - pop.informal_labor_share[s])
-			+ pop.informal_labor_share[s] * kInformalWagePenalty
-				* pop.informal_crisis_factor;
+		informal_factor[s] = informality_endogenous::informal_wage_factor(
+			pop.informal_labor_share[s], kInformalWagePenalty,
+			pop.informal_crisis_factor);
 		wage_weight[s] *= informal_factor[s];
 		wage_total_weight += wage_weight[s];
 	}
@@ -424,7 +435,7 @@ void SimCore::refresh_strata_taxes(City& city) {
 	}
 	rescale_strata_population(pop);
 	refresh_saving_rates(city);
-	compute_strata_market(pop);
+	compute_strata_market(pop, ws_.underemployment);
 	// B7: o imposto incide SÓ sobre a parcela FORMAL do salário (o informal não
 	// paga imposto de renda nem contribuição); capital e aluguel por inteiro.
 	double taxes_total = 0.0;
@@ -444,7 +455,7 @@ void SimCore::refresh_strata_income(City& city) {
 	rescale_strata_population(pop);
 	refresh_saving_rates(city);
 	// 1-2. Salário (com penalidade informal), capital e aluguel pelos donos.
-	compute_strata_market(pop);
+	compute_strata_market(pop, ws_.underemployment);
 	// 3. Transferências (devolução do imposto) e renda externa de subsistência.
 	// A transferência é pro-rata ao imposto pago (orçamento equilibrado). A
 	// renda externa mistura um piso igual (comida) com a renda de mercado (ver
@@ -740,6 +751,13 @@ void SimCore::phase_strata() {
 			}
 		}
 		if (cadence_due(ws_.day, city_index, month_period)) {
+			// R6c: passo MENSAL da informalidade endogena (rampa -> curva),
+			// antes da formalizacao. Ordem declarada e testada.
+			if (ws_.informality_endogenous && city.pop.informal_endogenous_ready
+					&& city.pop.informal_last_month != ws_.day) {
+				advance_informality(city);
+				city.pop.informal_last_month = ws_.day;
+			}
 			update_strata_wealth(city);
 			// B7: formalização mensal do trabalho informal (urbano + interior,
 			// cadência A6 — mesmo dia do fechamento de estratos).

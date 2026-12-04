@@ -90,6 +90,10 @@ const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 ## informalidade quando a nacao nao tem dado ILOSTAT.
 const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
+## R6b: participacao de servicos no consumo por nacao (ICP 2021, share_total).
+## So' e' lida com --services-demand=1; sem o arquivo a nacao cai no fallback
+## do grupo (guarda anti-silencio imprime o erro quando a flag esta ON).
+const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
 const HOUSING_PATH := "res://data/definitions/economy/housing.json"
@@ -101,6 +105,13 @@ const BANK_SEED_PATH := "res://data/definitions/economy/bank_seed.json"
 
 const GATE := 0.975
 const WINDOW := 30
+# R6a Leva 3 — banda re-derivada do portão de comida. O limiar físico é o
+# mesmo (0,975 = no máximo 2,5% da necessidade mensal não atendida); a janela
+# começa no dia 2 porque o dia 1 não tem compra de mercado em nenhum run (14
+# nações fecham o dia 1 em razão 0; no 10 d isso vale 10% da média). A banda
+# antiga (dias 1..N) fica em `--food-gate=legacy` para comparabilidade.
+# Diagnóstico completo: G:/opengs_tmp/r6/r6a_gate_diag.md.
+const GATE_V2_MIN_DAY := 2
 # E2/E3/E5 (D-117) — diagnóstico fino: a lista de edifícios é fotografada a
 # cada N dias e sempre no dia em que o contador de falências muda, para nomear
 # a firma que fechou (o núcleo apaga o edifício no tick, então só um retrato
@@ -283,6 +294,43 @@ var _prices_arbitrage_set := false
 # `=0` e' o braco OFF/controle que reproduz o ON do R4b-1 bit a bit.
 var _prices_arb_sell_on := true
 var _prices_arb_sell_set := false
+# R6a (rework.basket_split): braço A/B da repartição corrigida da cesta
+# alimentar (`--basket-split=0/1` / OGS_C1_BASKET_SPLIT). Sem override vale o
+# rework.json (default ON desde o flip R6a); `=0` reproduz o caminho legado.
+var _basket_split_on := false
+var _basket_split_set := false
+# R6b (rework.services_demand): braço A/B dos serviços por demanda
+# (`--services-demand=0/1` / OGS_C1_SERVICES_DEMAND). Sem override vale o
+# rework.json (default FALSE — flip proibido nesta leva).
+var _services_demand_on := false
+var _services_demand_set := false
+# R6c (rework.informality_endogenous): braço A/B da informalidade endógena
+# (`--informality-endogenous=0/1` / OGS_C1_INFORMALITY_ENDOGENOUS). Sem
+# override vale o rework.json (default FALSE — flip proibido até R6d).
+# `--informality-curve=slow|fast` só troca a curva DECLARADA para medir
+# sensibilidade; não é calibração e não escolhe variante.
+var _informality_endogenous_on := false
+var _informality_endogenous_set := false
+var _informality_curve := "central"
+# R6d (rework.underemployment): braco A/B do subemprego D4
+# (`--underemployment=0/1` / OGS_C1_UNDEREMPLOYMENT). Sem override vale o
+# rework.json (default FALSE -- flip proibido nesta leva).
+var _underemployment_on := false
+var _underemployment_set := false
+# FB b1 (rework.investment_endogenous): braco A/B do investimento endogeno em
+# SERVICOS (`--investment-endogenous=0/1` / OGS_C1_INVESTMENT_ENDOGENOUS).
+# Sem override vale o rework.json (default FALSE -- sem flip nesta leva).
+var _investment_endogenous_on := false
+var _investment_endogenous_set := false
+# FB b2 (sub-chave `industry`): braco A/B do investimento INDUSTRIAL
+# (`--investment-industry=0/1` / OGS_C1_INVESTMENT_INDUSTRY). Sem override
+# vale o rework.json (default FALSE -- sem flip nesta leva).
+var _investment_industry_on := false
+var _investment_industry_set := false
+# R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
+# OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
+# `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
+var _food_gate_mode := "v2"
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -555,6 +603,34 @@ func _init() -> void:
 		_prices_arb_sell_on = \
 			OS.get_environment("OGS_C1_PRICES_ARB_SELL") != "0"
 		_prices_arb_sell_set = true
+	if OS.get_environment("OGS_C1_BASKET_SPLIT") != "":
+		_basket_split_on = OS.get_environment("OGS_C1_BASKET_SPLIT") != "0"
+		_basket_split_set = true
+	if OS.get_environment("OGS_C1_SERVICES_DEMAND") != "":
+		_services_demand_on = \
+			OS.get_environment("OGS_C1_SERVICES_DEMAND") != "0"
+		_services_demand_set = true
+	if OS.get_environment("OGS_C1_INFORMALITY_ENDOGENOUS") != "":
+		_informality_endogenous_on = \
+			OS.get_environment("OGS_C1_INFORMALITY_ENDOGENOUS") != "0"
+		_informality_endogenous_set = true
+	if OS.get_environment("OGS_C1_INFORMALITY_CURVE") != "":
+		_informality_curve = \
+			OS.get_environment("OGS_C1_INFORMALITY_CURVE").to_lower()
+	if OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "":
+		_underemployment_on = \
+			OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "0"
+		_underemployment_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "":
+		_investment_endogenous_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "0"
+		_investment_endogenous_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "":
+		_investment_industry_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
+		_investment_industry_set = true
+	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
+		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
 		_national_layer_on = \
 			OS.get_environment("OGS_C1_NATIONAL_LAYER") != "0"
@@ -731,6 +807,54 @@ func _init() -> void:
 			_prices_arb_sell_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_prices_arb_sell_set = true
+		elif arg.begins_with("--basket-split="):
+			_basket_split_on = arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
+		elif arg.begins_with("--food-gate="):
+			_food_gate_mode = arg.split("=", true, 1)[1].to_lower()
+		elif arg.begins_with("--basket-split"):
+			_basket_split_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_basket_split_set = true
+		elif arg.begins_with("--services-demand="):
+			_services_demand_on = arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
+		elif arg.begins_with("--services-demand"):
+			_services_demand_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_services_demand_set = true
+		elif arg.begins_with("--informality-endogenous="):
+			_informality_endogenous_on = arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--informality-endogenous"):
+			_informality_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_informality_endogenous_set = true
+		elif arg.begins_with("--informality-curve="):
+			_informality_curve = arg.split("=", true, 1)[1].to_lower()
+		elif arg.begins_with("--underemployment="):
+			_underemployment_on = arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
+		elif arg.begins_with("--underemployment"):
+			_underemployment_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_underemployment_set = true
+		elif arg.begins_with("--investment-endogenous="):
+			_investment_endogenous_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-endogenous"):
+			_investment_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-industry="):
+			_investment_industry_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
+		elif arg.begins_with("--investment-industry"):
+			_investment_industry_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_industry_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -845,6 +969,12 @@ func _init() -> void:
 					_goods_diag_ids.append(good_id)
 	if _control_path.is_empty() and OS.get_environment("OGS_C1_CONTROL") != "":
 		_control_path = OS.get_environment("OGS_C1_CONTROL")
+	# R6a Leva 3: só `legacy` desvia do default; qualquer outro valor é `v2`.
+	if _food_gate_mode != "legacy":
+		if _food_gate_mode != "v2":
+			push_warning("[c1] --food-gate=%s desconhecido; usando v2"
+				% _food_gate_mode)
+		_food_gate_mode = "v2"
 	# R5b (N10): `maslow` exige `cohorts`; o braço A/B liga os dois juntos e,
 	# quando as curvas não vieram na linha de comando, usa as DECLARADAS.
 	if _people_maslow_on:
@@ -1360,6 +1490,39 @@ func _make_world() -> Object:
 				if _prices_arb_sell_set:
 					prices_block["arb_sell"] = _prices_arb_sell_on
 				rework_params["prices"] = prices_block
+			# R6a (rework.basket_split): A/B da reparticao da cesta. Sem
+			# override vale o rework.json (default ON desde o flip R6a).
+			if _basket_split_set:
+				rework_params["basket_split"] = _basket_split_on
+			# R6b (rework.services_demand): A/B dos servicos por demanda. Sem
+			# override vale o rework.json (default OFF; flip proibido).
+			if _services_demand_set:
+				rework_params["services_demand"] = _services_demand_on
+			# R6c (rework.informality_endogenous): A/B do absorvedor informal.
+			# A curva só é sobrescrita quando pedida (sensibilidade declarada).
+			if _informality_endogenous_set:
+				rework_params["informality_endogenous"] = \
+					_informality_endogenous_on
+			# R6d (rework.underemployment): A/B do subemprego D4. Sem override
+			# vale o rework.json (default OFF; flip proibido nesta leva).
+			if _underemployment_set:
+				rework_params["underemployment"] = _underemployment_on
+			# FB b1: investimento endogeno em SERVICOS. Sem override vale o
+			# rework.json (default FALSE; sem flip nesta leva).
+			if _investment_endogenous_set:
+				rework_params["investment_endogenous"] = \
+					_investment_endogenous_on
+			if _investment_industry_set:
+				rework_params["investment_endogenous_industry"] = \
+					_investment_industry_on
+			if _informality_curve == "slow":
+				rework_params["informality_hazard_delay"] = 6.0
+				rework_params["informality_hazard_slope"] = 0.03
+				rework_params["informality_hazard_max"] = 0.30
+			elif _informality_curve == "fast":
+				rework_params["informality_hazard_delay"] = 0.0
+				rework_params["informality_hazard_slope"] = 0.06
+				rework_params["informality_hazard_max"] = 0.50
 			# R5a (rework.people): A/B da estrutura de coortes. Sem override
 			# vale o rework.json (bloco `people`; default compilado OFF).
 			if _people_cohorts_set or _people_maslow_set or _people_tfr_set \
@@ -1413,6 +1576,26 @@ func _make_world() -> Object:
 						_maslow_income_exponent[2]]
 				rework_params["people"] = people_block
 			sim.set_rework_params(rework_params)
+			print("[c1] R6a reparticao da cesta: basket_split=%s" % [
+				"1" if bool(rework_params.get("basket_split", false)) else "0"])
+			print("[c1] R6b servicos por demanda: services_demand=%s" % [
+				"1" if bool(rework_params.get("services_demand", false)) else "0"])
+			print("[c1] R6c informalidade endogena: informality_endogenous=%s curva=%s d0=%.2f slope=%.2f hmax=%.2f" % [
+				"1" if bool(rework_params.get(
+					"informality_endogenous", false)) else "0",
+				_informality_curve,
+				float(rework_params.get("informality_hazard_delay", 3.0)),
+				float(rework_params.get("informality_hazard_slope", 0.04)),
+				float(rework_params.get("informality_hazard_max", 0.40))])
+			print("[c1] R6d subemprego D4: underemployment=%s" % [
+				"1" if bool(rework_params.get(
+					"underemployment", false)) else "0"])
+			print("[c1] FB b1 investimento endogeno (servicos): investment_endogenous=%s" % [
+				"1" if bool(rework_params.get(
+					"investment_endogenous", false)) else "0"])
+			print("[c1] FB b2 investimento industrial: investment_endogenous_industry=%s" % [
+				"1" if bool(rework_params.get(
+					"investment_endogenous_industry", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
@@ -1554,6 +1737,19 @@ func _make_world() -> Object:
 				int(counts.get("HIC", 0)), int(counts.get("UMC", 0)),
 				int(counts.get("LMC", 0)), int(counts.get("LIC", 0)),
 				int(counts.get("INX", 0))])
+	if sim.has_method("set_service_consumption_shares"):
+		sim.set_service_consumption_shares(_load(SERVICE_CONSUMPTION_SHARES_PATH))
+		if sim.has_method("get_service_consumption_shares_info"):
+			var shares_info: Variant = sim.get_service_consumption_shares_info()
+			var si: Dictionary = shares_info if shares_info is Dictionary else {}
+			print("[c1] R6b ICP 2021: %d nacoes com share_total"
+				% int(si.get("nations", 0)))
+			var services_on := false
+			if sim.has_method("get_rework_params"):
+				var rp: Variant = sim.get_rework_params()
+				services_on = bool((rp as Dictionary).get("services_demand", false))
+			if services_on and int(si.get("nations", 0)) <= 0:
+				push_error("R6b: services_demand ON e share_total ICP ausente/vazio")
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -2236,6 +2432,31 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"unemployment_ilo": float(nation.get("unemployment_ilo", 0.0)),
 			"informality_rate": float(
 				nation.get("informality_rate", 0.0)),
+			"underemployment": float(nation.get("underemployment", 0.0)),
+			"underemployment_rate": float(
+				nation.get("underemployment_rate", 0.0)),
+			"underemployment_share_labor_force": float(
+				nation.get("underemployment_share_labor_force", 0.0)),
+			"underemployed_by_origin": Array(
+				nation.get("underemployed_by_origin", [])),
+			"underemployed_by_slot": Array(
+				nation.get("underemployed_by_slot", [])),
+			"underemployment_rate_by_level": Array(
+				nation.get("underemployment_rate_by_level", [])),
+			"underemployed_matrix": Array(
+				nation.get("underemployed_matrix", [])),
+			"underemployed_income_gap": Array(
+				nation.get("underemployed_income_gap", [])),
+			"underemployed_promoted_today": Array(
+				nation.get("underemployed_promoted_today", [])),
+			"underemployed_reserved_today": Array(
+				nation.get("underemployed_reserved_today", [])),
+			"underemployed_displaced_today": float(
+				nation.get("underemployed_displaced_today", 0.0)),
+			"underemployment_conservation_residual": float(
+				nation.get("underemployment_conservation_residual", 0.0)),
+			"underemployment_identity_residual": float(
+				nation.get("underemployment_identity_residual", 0.0)),
 			"life_expectancy": float(nation.get("life_expectancy", 0.0)),
 			"life_expectancy_no_data": bool(
 				nation.get("life_expectancy_no_data", false)),
@@ -2297,6 +2518,31 @@ func _r5_pool_snapshot(sim: Object, status: Dictionary, day_now: int) -> Diction
 				card.get("unemployment_formal", 0.0)),
 			"unemployment_ilo": float(card.get("unemployment_ilo", 0.0)),
 			"informality_rate": float(card.get("informality_rate", 0.0)),
+			"underemployment": float(card.get("underemployment", 0.0)),
+			"underemployment_rate": float(
+				card.get("underemployment_rate", 0.0)),
+			"underemployment_share_labor_force": float(
+				card.get("underemployment_share_labor_force", 0.0)),
+			"underemployed_by_origin": Array(
+				card.get("underemployed_by_origin", [])),
+			"underemployed_by_slot": Array(
+				card.get("underemployed_by_slot", [])),
+			"underemployment_rate_by_level": Array(
+				card.get("underemployment_rate_by_level", [])),
+			"underemployed_matrix": Array(
+				card.get("underemployed_matrix", [])),
+			"underemployed_income_gap": Array(
+				card.get("underemployed_income_gap", [])),
+			"underemployed_promoted_today": Array(
+				card.get("underemployed_promoted_today", [])),
+			"underemployed_reserved_today": Array(
+				card.get("underemployed_reserved_today", [])),
+			"underemployed_displaced_today": float(
+				card.get("underemployed_displaced_today", 0.0)),
+			"underemployment_conservation_residual": float(
+				card.get("underemployment_conservation_residual", 0.0)),
+			"underemployment_identity_residual": float(
+				card.get("underemployment_identity_residual", 0.0)),
 			"unemployment_history": float(
 				card.get("unemployment_history", 0.0)),
 			"seasonal_layoffs": float(card.get("seasonal_layoffs", 0.0)),
@@ -2353,6 +2599,9 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 	var population := 0.0
 	var unemployment_weighted := 0.0
 	var unemployment_ilo_weighted := 0.0
+	var underemployment_people := 0.0
+	var employed_people := 0.0
+	var labor_force_people := 0.0
 	var life_weighted := 0.0
 	var life_population := 0.0
 	for entry: Variant in nations:
@@ -2362,10 +2611,33 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 		unemployment_weighted += float(nation.get("unemployment_rate", 0.0)) * pop
 		unemployment_ilo_weighted += float(
 			nation.get("unemployment_ilo", 0.0)) * pop
+		underemployment_people += float(
+			nation.get("underemployment", 0.0))
+		var force := float(nation.get("labor_force", 0.0))
+		var unemployed := float(nation.get("unemployed", 0.0))
+		labor_force_people += force
+		employed_people += maxf(0.0, force - unemployed)
 		var e0 := float(nation.get("life_expectancy", 0.0))
 		if e0 > 0.0:
 			life_weighted += e0 * pop
 			life_population += pop
+	# R6d: o `labor` nacional e' semanal; o close global do subemprego usa o
+	# retrato por pool do ULTIMO dia de gate (emprego/forca do dia), a mesma
+	# fonte diaria das taxas por nacao. Sem pools, fica o acumulado das nacoes.
+	if not _r5_pools.is_empty():
+		var last_pool: Dictionary = _r5_pools[_r5_pools.size() - 1]
+		var pool_under := 0.0
+		var pool_employed := 0.0
+		var pool_labor_force := 0.0
+		for entry: Variant in Array(last_pool.get("pools", [])):
+			var pool := entry as Dictionary
+			pool_under += float(pool.get("underemployment", 0.0))
+			pool_employed += float(pool.get("employed", 0.0))
+			pool_labor_force += float(pool.get("labor_force", 0.0))
+		if pool_employed > 0.0:
+			underemployment_people = pool_under
+			employed_people = pool_employed
+			labor_force_people = pool_labor_force
 	var people_flags := {}
 	if sim.has_method("get_rework_params"):
 		people_flags = Dictionary(
@@ -2376,6 +2648,13 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 			"pool_days": R5_POOL_DAYS,
 			"status_keys": ["unemployment_rate", "unemployment_formal",
 				"unemployment_ilo", "informality_rate",
+				"underemployment", "underemployment_rate",
+				"underemployment_share_labor_force",
+				"underemployed_by_origin", "underemployed_by_slot",
+				"underemployed_matrix", "underemployment_rate_by_level",
+				"underemployed_displaced_today",
+				"underemployment_conservation_residual",
+				"underemployment_identity_residual",
 				"life_expectancy",
 				"life_expectancy_no_data", "mortality_source",
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
@@ -2398,6 +2677,12 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 				if population > 0.0 else 0.0,
 			"unemployment_ilo": unemployment_ilo_weighted / population \
 				if population > 0.0 else 0.0,
+			"underemployment": underemployment_people,
+			"underemployment_rate": underemployment_people / employed_people \
+				if employed_people > 0.0 else 0.0,
+			"underemployment_share_labor_force": \
+				underemployment_people / labor_force_people \
+				if labor_force_people > 0.0 else 0.0,
 			"life_expectancy": life_weighted / life_population \
 				if life_population > 0.0 else 0.0,
 			"nations": nations.size(),
@@ -3747,7 +4032,7 @@ func _print_oil_report(report: Dictionary) -> void:
 		float(usa.get("mine_capacity", 0.0))])
 
 
-func _food_gate(history: Array) -> Dictionary:
+func _food_gate(history: Array, gate_value: float = GATE) -> Dictionary:
 	var tags: Dictionary = {}
 	for day_ratio in history:
 		for tag in (day_ratio as Dictionary):
@@ -3772,10 +4057,11 @@ func _food_gate(history: Array) -> Dictionary:
 				+ float(values[middle]["food_avg30"])) / 2.0
 	var below: Array = []
 	for row: Dictionary in values:
-		if float(row["food_avg30"]) < GATE:
+		if float(row["food_avg30"]) < gate_value:
 			below.append(String(row["nation"]))
 	return {
 		"nations": values.size(),
+		"gate": gate_value,
 		"median": median,
 		"mean": mean_acc / float(maxi(1, values.size())),
 		"below_gate": below.size(),
@@ -4171,6 +4457,9 @@ func _run() -> void:
 		var status_d0: Dictionary = sim.get_status()
 		_banks_timeline.append(_banks_snapshot(sim, 0, status_d0))
 	var history: Array = []
+	# R6a Leva 3: janela da banda nova (dias 2..N). Independente de `--r3-diag`
+	# e pequena (≤30 entradas); `history` continua sendo a janela histórica.
+	var gate_history: Array = []
 	# R3.0/R3a (diagnóstico): série diária completa do portão de comida.
 	var food_history: Array = []
 	var violation_count := 0
@@ -4261,6 +4550,10 @@ func _run() -> void:
 		history.append(ratio)
 		if history.size() > WINDOW:
 			history.pop_front()
+		if day_now >= GATE_V2_MIN_DAY:
+			gate_history.append(ratio.duplicate())
+			if gate_history.size() > WINDOW:
+				gate_history.pop_front()
 		# Série diária completa (o `history` acima é a janela de 30 d do
 		# portão); usada só pela sonda `--r3-diag`.
 		if _r3_diag:
@@ -4409,7 +4702,9 @@ func _run() -> void:
 				int(r5_close.get("pool_snapshots", 0)),
 				float(r5_close.get("unemployment_rate", 0.0)),
 				float(r5_close.get("life_expectancy", 0.0))])
-	var food := _food_gate(history)
+	var food_legacy := _food_gate(history, GATE)
+	var food_v2 := _food_gate(gate_history, GATE)
+	var food: Dictionary = food_v2 if _food_gate_mode == "v2" else food_legacy
 	var balance := _balance_report(sim, status_final)
 	var trajectory := TrajectoryDigest.sha256(hash_lines)
 	# E2/E3/E5 (D-117) — diagnóstico fino do portão e da escala econômica.
@@ -4444,7 +4739,11 @@ func _run() -> void:
 			status_final.get("bank_money_delta_total", 0.0)),
 		"drift": (money_end - money_start) / money_start if money_start > 0.0 else 0.0,
 		"max_daily_drift": max_drift,
-		"food_gate": food,
+		# R6a Leva 3: as duas bandas lado a lado. `food_gate` é a banda velha
+		# (dias 1..N), preservada para comparabilidade; `food_gate_v2` é a banda
+		# nova (dias 2..N). A manchete (`portão=`/`food_chain`) segue o modo.
+		"food_gate": food_legacy,
+		"food_gate_v2": food_v2,
 		"balance": balance,
 		"trajectory_sha256": trajectory,
 		"trajectory_fields": TrajectoryDigest.FIELDS,
@@ -4568,6 +4867,15 @@ func _run() -> void:
 		+ "portão=%d/%d mediana=%.4f trajectory=%s"
 		% [int(food["below_gate"]), int(food["nations"]),
 			float(food["median"]), String(out["trajectory_sha256"]).substr(0, 8)])
+	var gate_window_label := "dias 2..N" if _food_gate_mode == "v2" \
+		else "dias 1..N (legado)"
+	print("[c1] gate R6a: modo=%s limiar=%.3f janela=%s | v2 abaixo=%d/%d "
+		% [_food_gate_mode, float(food_v2.get("gate", GATE)),
+			gate_window_label, int(food_v2["below_gate"]),
+			int(food_v2["nations"])]
+		+ "mediana=%.4f | legado abaixo=%d/%d mediana=%.4f"
+		% [float(food_v2["median"]), int(food_legacy["below_gate"]),
+			int(food_legacy["nations"]), float(food_legacy["median"])])
 	print("[c1] D-117: extras vs controle=%d %s | falências por entidade=%d"
 		% [gate_extras.size(), str(gate_extras), bankruptcies_detail.size()])
 	if not bankruptcies_detail.is_empty():
@@ -5530,7 +5838,11 @@ func _control_below() -> Array:
 	var data: Variant = _load(_control_path)
 	if typeof(data) != TYPE_DICTIONARY:
 		return []
-	var gate: Variant = (data as Dictionary).get("food_gate", {})
+	var gate: Variant = (data as Dictionary).get(
+		"food_gate_v2" if _food_gate_mode == "v2" else "food_gate", {})
+	if typeof(gate) != TYPE_DICTIONARY and _food_gate_mode == "v2":
+		# Controle antigo (sem a banda v2): compara com a banda legada dele.
+		gate = (data as Dictionary).get("food_gate", {})
 	if typeof(gate) != TYPE_DICTIONARY:
 		return []
 	var below: Variant = (gate as Dictionary).get("below", [])

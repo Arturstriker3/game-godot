@@ -442,6 +442,52 @@ constexpr double kServiceEducationNeedPerCapita = 0.000015;
 constexpr double kServiceHealthSatisfactionBonus = 0.03;
 constexpr double kServiceEducationRateBonus = 0.60;
 
+// FB b1 (rework.investment_endogenous) - investimento endogeno em SERVICOS.
+// Defaults DECLARADOS do desenho (docs/economy/rework/FB_desenho.md,
+// D-FB-01..16); nao sao dado observado e a calibracao fica para depois.
+// Nada aqui roda com a flag OFF.
+constexpr double kServiceInvestmentEmaAlpha = 1.0 / 30.0;
+constexpr int kServiceInvestmentMinObs = 15;
+// FB b1 calibracao: limiar do gatilho ENDOGENO e' separado do gate legado
+// (`kServiceEntryMargin`, que segue 8% e mantem o braco OFF byte-identico).
+constexpr double kServiceInvestmentEntryMargin = 0.06;
+constexpr double kServiceInvestmentRetention = 0.60;
+constexpr double kServiceInvestmentUnmetShare = 0.08;
+constexpr double kServiceInvestmentLaborShareMin = 0.20;
+constexpr double kServiceInvestmentLaborShareMax = 0.95;
+constexpr double kServiceInvestmentDepreciationService = 0.04;  // ao ano
+constexpr double kServiceInvestmentDepreciationStructure = 0.02;  // ao ano
+constexpr double kServiceInvestmentMaintenanceShare = 0.50;
+constexpr double kServiceInvestmentShrinkMargin = -0.05;
+constexpr int kServiceInvestmentShrinkMonths = 6;
+constexpr double kServiceInvestmentShrinkRate = 0.10;
+constexpr int kServiceInvestmentBuildDays = 30;
+constexpr int kServiceInvestmentQueueMax = 16;
+constexpr int kServiceInvestmentDaysPerMonth = 30;
+
+// FB b2 (rework.investment_endogenous + sub-chave industry) - investimento
+// endogeno INDUSTRIAL. Defaults DECLARADOS do desenho FB2 (D-FB2-01..15);
+// nenhum numero e' dado observado. Tudo guardado pela flag mestra E pela
+// sub-chave; OFF nao executa nenhuma linha nova.
+constexpr double kIndustryInvestmentEmaAlpha = 1.0 / 30.0;
+constexpr int kIndustryInvestmentMinObs = 30;
+constexpr double kIndustryInvestmentEntryMargin = 0.06;
+constexpr double kIndustryInvestmentUnmetShare = 0.08;
+constexpr double kIndustryInvestmentRetention = 0.60;
+constexpr int kIndustryInvestmentQueueMax = 16;
+constexpr double kIndustryInvestmentDepreciationEquipment = 0.04; // ao ano
+constexpr double kIndustryInvestmentDepreciationStructure = 0.02; // ao ano
+constexpr double kIndustryInvestmentMaintenanceShare = 0.50;
+constexpr double kIndustryInvestmentShrinkMargin = -0.05;
+constexpr int kIndustryInvestmentShrinkMonths = 6;
+constexpr double kIndustryInvestmentShrinkRate = 0.10;
+constexpr int kIndustryInvestmentIdleDays = 30;
+constexpr double kIndustryInvestmentMinCapacity = 0.05;
+// k.9: capital_per_capacity degenerado (refinarias semeadas com ~1) nao usa a
+// formula de depreciacao; abaixo deste piso o ativo fica fora do bloco.
+constexpr double kIndustryInvestmentMinCapitalPerCapacity = 10.0;
+constexpr double kIndustryInvestmentCapacityProbe = 1.25;
+
 // Até esta distância, o vendedor do mesmo país é considerado mercado regional.
 constexpr double kRegionalRadiusKm = 500.0;
 
@@ -1141,6 +1187,30 @@ constexpr double kInformalDefaultHic = 0.13;
 constexpr double kInformalDefaultUmc = 0.35;
 constexpr double kInformalDefaultLmc = 0.55;
 constexpr double kInformalDefaultLic = 0.82;
+// R6b (rework.services_demand): ENVELOPE DOMESTICO de servicos por nivel Maslow
+// e grupo de renda. A fracao de servicos no consumo vem do DADO ICP 2021
+// (data/definitions/economy/service_consumption_shares.json -> `share_total`
+// por nacao, 161/179). As constantes abaixo sao o FALLBACK DECLARADO para
+// nacao SEM dado: a MEDIANA ICP 2021 do grupo de renda
+// (`diagnostics.proxy_comparison.median_share_total`: LIC 0,374544 /
+// LMC 0,507903 / UMC 0,564649 / HIC 0,603624, arredondadas a 3 casas), no
+// mesmo padrao dos `kInformalDefault*` acima. Nenhuma nacao e' tratada como
+// observacao e nenhum numero por pais e' inventado.
+// kServicesShareSlope e' a inclinacao DECLARADA da matriz por nivel: a fracao
+// de servico cresce de "servicos basicos" (degrau 2) para "conforto" (3) e
+// "luxo" (4) em torno da media ponderada do dia, renormalizada para que o
+// agregado da nacao bata o share do dado (ou o fallback do grupo).
+constexpr double kServicesShareLic = 0.375;
+constexpr double kServicesShareLmc = 0.508;
+constexpr double kServicesShareUmc = 0.565;
+constexpr double kServicesShareHic = 0.604;
+// Nacao SEM dado e SEM grupo de renda (INX/ausente): mediana GERAL do ICP 2021
+// (`diagnostics.share_total_stats.median` = 0,555556), ultimo recurso declarado
+// (SAH/VEN sao INX e nao tem linha no ICP; nao se inventa valor por pais).
+constexpr double kServicesShareInx = 0.555556;
+constexpr double kServicesShareSlope = 0.10;
+// EMA de 30 dias do alvo de vagas (o MESMO 1/30 do R5d, employment::kEmaAlpha).
+constexpr double kServicesDemandEmaAlpha = 1.0 / 30.0;
 // Gradiente de informalidade por quintil (MODELO): a informalidade se concentra
 // na base da distribuição. O quintil só REPARTE a base nacional; a média
 // ponderada por população reproduz exatamente o dado.
@@ -1155,6 +1225,20 @@ constexpr double kFormalizationIncome = 0.35;
 constexpr double kFormalizationEducation = 0.25;
 constexpr double kFormalizationInfra = 0.20;
 constexpr double kFormalizationEnforcement = 0.0;
+// R6c (rework.informality_endogenous): duracao sem vaga formal -> trabalho
+// informal. A curva e' MODELO DECLARADO (nao e' dado observado): carencia
+// `kInformalHazardDelayMonths` sem conversao, taxa mensal linear
+// `kInformalHazardSlope` ate o teto `kInformalHazardMax`. A rampa de
+// `kInformalRampMonths` aposenta o residuo inicial do dia 0 (1/12 por mes).
+// `kFormalizationDemand` e' o peso do sinal de vaga formal no driver da
+// formalizacao (D-R6c-6); `kFormalizationCost` e' o gancho fiscal (custo 0
+// hoje, R8). Valores declarados, sem calibracao contra ILO.
+constexpr double kInformalHazardDelayMonths = 3.0;
+constexpr double kInformalHazardSlope = 0.04;
+constexpr double kInformalHazardMax = 0.40;
+constexpr int kInformalRampMonths = 12;
+constexpr double kFormalizationDemand = 0.10;
+constexpr double kFormalizationCost = 1.0;
 // Renda do trabalho informal: fração da formal (mesmo quintil). A folha total
 // NÃO muda — o peso do quintil é renormalizado (conservação de dinheiro).
 constexpr double kInformalWagePenalty = 0.75;
