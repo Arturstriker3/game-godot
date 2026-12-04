@@ -6157,6 +6157,65 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		// QA t16: diagnostico do assert folha <= receita(ontem) + caixa.
 		out["t16_wage_headroom"] = city.service_t16_headroom;
 		out["t16_violations"] = city.service_t16_violations;
+		// ESCALA leva 1 (instrumentacao, sem mudanca de regra): o livro do
+		// setor de servico por cidade. `service_wage` do status leve e' o
+		// efetivamente pago por posto PUBLICADO (folha paga / service_jobs);
+		// aqui ficam lado a lado a ancora de preco (`service_wage_anchor`, o
+		// `city.service_wage` que o passo 8 usa) e o pago por posto/trabalhador,
+		// a folha contratada x paga, a receita decomposta e os postos
+		// formal/legado/implicados. Todos so' no caminho ON; OFF nao ganha
+		// chave (pins do R5a/R6a/R6b).
+		const double service_wage_paid_per_job = city.service_jobs > 1e-9
+			? city.service_wage_bill / city.service_jobs : 0.0;
+		const double service_wage_paid_per_worker = city.service_workers > 1e-9
+			? city.service_wage_bill / city.service_workers : 0.0;
+		double service_jobs_implied = 0.0;
+		double service_demand_money = 0.0;
+		double service_units_served = 0.0;
+		double service_units_demand = 0.0;
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			const ServiceMarket& market = city.service_markets[sector];
+			service_jobs_implied += std::max(0.0, city.service_v_star[sector]);
+			service_demand_money += std::max(0.0, market.price)
+				* std::max(0.0, market.demand);
+			service_units_served += std::max(0.0,
+				std::min(market.supply, market.demand));
+			service_units_demand += std::max(0.0, market.demand);
+		}
+		const double household_service_spend =
+			std::max(0.0, city.pop.service_spend);
+		const double household_service_informal =
+			std::max(0.0, city.pop.informal_service_revenue);
+		out["service_wage_anchor"] = city.service_wage;
+		out["service_wage_paid_per_job"] = service_wage_paid_per_job;
+		out["service_wage_paid_per_worker"] = service_wage_paid_per_worker;
+		out["service_payroll_full"] = city.service_payroll_full;
+		out["service_payroll_paid"] = city.service_wage_bill;
+		out["service_payroll_arrears"] = city.service_wage_arrears;
+		out["service_payroll_paid_share"] = city.service_payroll_full > 1e-9
+			? std::clamp(city.service_wage_bill / city.service_payroll_full,
+				0.0, 1.0) : 0.0;
+		// Postos que a folha PAGA sustentaria se pagasse o salario ancora (a
+		// leitura de H3: receita x folha_share / salario).
+		out["service_jobs_funded"] = city.service_wage > 1e-9
+			? city.service_wage_bill / city.service_wage : 0.0;
+		out["service_jobs_implied"] = service_jobs_implied;
+		out["service_revenue_households"] = household_service_spend;
+		out["service_revenue_households_formal"] = std::max(0.0,
+			household_service_spend - household_service_informal);
+		out["service_revenue_households_informal"] =
+			household_service_informal;
+		out["service_revenue_b2b"] = city.opex_revenue;
+		out["service_revenue_government"] =
+			city.service_government_revenue;
+		out["service_revenue_export"] = city.service_export_revenue;
+		out["service_revenue_freight"] = city.freight_revenue;
+		out["service_revenue_construction"] = city.construction_revenue;
+		out["service_revenue_total"] = city.service_revenue;
+		out["service_demand_money"] = service_demand_money;
+		out["service_demand_served_share"] = service_units_demand > 1e-9
+			? std::clamp(service_units_served / service_units_demand,
+				0.0, 1.0) : 0.0;
 	}
 	// FB b1 (rework.investment_endogenous): contrato de leitura SO' no ON.
 	// OFF nao ganha chave nova (pins R6a/R6b/R6c/R6d).

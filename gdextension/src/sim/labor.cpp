@@ -947,6 +947,10 @@ double SimCore::labor_day(City& city) {
 	// `services_demand` e' o gate que impede calibrar o circuito sobre um
 	// livro inconsistente (salario publicado x livro do negocio).
 	if (ws_.services_demand) {
+		// ESCALA leva 1: publica a folha CONTRATADA do setor (postos x
+		// potencia x salario por posto). So' leitura para o status; nao entra
+		// em nenhuma conta do dia. OFF nao escreve o campo.
+		city.service_payroll_full = std::max(0.0, full_service_bill);
 		city.service_t16_headroom =
 			investment_endogenous::wage_headroom(full_service_bill,
 				city.service_revenue_prev, city.service_liquidity());

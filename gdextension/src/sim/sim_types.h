@@ -2732,6 +2732,13 @@ struct Region {
 		// emprego estrutural de serviços vai em `sector_workers[2]` e
 		// `service_workers`; o salário do setor continua saindo daqui.
 		double service_jobs_filled = 0.0;
+		// ESCALA leva 1 (instrumentacao SEM mudanca de regra): folha
+		// CONTRATADA do dia = postos de servico x potencia servida x salario
+		// por posto preenchido (a mesma `full_service_bill` de `labor_day`).
+		// Runtime puro: nao decide nada, nao vai ao save e so' e' escrito no
+		// caminho `services_demand` ON. O efetivamente pago continua
+		// `service_wage_bill`.
+		double service_payroll_full = 0.0;
 		// F9 — emprego setorial (docs/economy/sector_employment_report.md).
 		// `sector_workers`: 0 agropecuária, 1 indústria/mineração, 2 serviços
 		// (residual), 3 informal (SOBREPOSIÇÃO: parte dos três primeiros; não
