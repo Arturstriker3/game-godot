@@ -169,29 +169,36 @@ o emprego é o resíduo, não uma decisão econômica.
   dia; estado publicado por setor/quintil para o status e a IA.
 - OFF: caminho residual de hoje, bit a bit.
 
-### Estado: IMPLEMENTADA atrás de flag (03/12/2026)
+### Estado: IMPLEMENTADA atrás de flag (03/12/2026; dado ICP plugado 04/12/2026)
 
 - Flag `rework.services_demand` (default false; flip proibido). ON: D1 envelope
-  doméstico (proxy declarado 0,30/0,40/0,50/0,60 por quintil), D5 demanda total,
+  doméstico **com o share de serviços da nação do ICP 2021** (dado `share_total`
+  ou fallback declarado do grupo; §8.8 do `R6b_desenho.md`), D5 demanda total,
   V*/V_ema (30 d)/V_posted (só com caixa, D6), folha única D2 e legado D3.
 - Save aditivo por cidade (EMA + legado + marcador); round-trip ON 31 = 30+1
-  `85015617…`/`fbbdbf32…` (0 diffs) e OFF `21574544…`/`634fabfe…` (pins).
-- Gates ON: 10 d 0/179 (traj `59ba136a…`), 90 d 25/179 (traj `1ee8a66c…`),
-  0 falências, drift +0,003122; 365 d desanexado v2 54/179 (traj `f2520163…`),
-  15 falências, drift +0,002141.
-- Caracterização 90 d: ILO global 21,80% (baseline 7,71%), HIC 37,15%;
-  `service_jobs` ON cai (USA 61,8M→40,2M; formal 0,68M, legado 37,2M). O ON
-  sozinho não substitui o absorvedor residual; flip depende de R6c/R6d (D4/D9).
-- Achado: o ajuste residual de `phase_accounting` ainda roda com ON e sobrescreve
-  `service_jobs` publicado (formal+legado) no fim do dia; fix 4 pendente.
-- Suíte C++ no HEAD: 322/322 casos, 13.304 asserts.
-- Dado ICP 2021 pronto (04/12/2026): `data/definitions/economy/service_consumption_shares.json`
-  (builder `tools/data_pipeline/build_service_consumption.py`), **161/179** nações.
-  Mediana real de serviços no consumo por grupo de renda vs proxy declarado:
-  LIC 0,375 vs 0,30, LMC 0,508 vs 0,40, UMC 0,565 vs 0,50, HIC 0,604 vs 0,60
-  (`share_total` no AIC; piso só-famílias e teto *actual* no JSON/README). O
-  consumo passa a usar o dado numa **leva futura do R6b**, com re-caracterização;
-  `kServicesShare*` permanece até lá (OFF/ON inalterados nesta leva).
+  `85015617…`/`fbbdbf32…` (pré-ICP, 0 diffs) e, com o dado ICP,
+  `860167f8…`/`6c0f5296…` (mesmo `load diff: nenhum`); OFF
+  `21574544…`/`634fabfe…` (pins). O harness RT recarrega as definições estáticas
+  no `_load_chains`, comum ao mundo direto e ao restaurado (`94fef1b4`).
+- Gates ON (proxy/leva 2): 10 d 0/179 (traj `59ba136a…`), 90 d 25/179 (traj
+  `1ee8a66c…`), 365 d desanexado v2 54/179 (traj `f2520163…`, 15 falências).
+  Com o dado ICP, 90 d `06580bd0…` e 365 d `96725787…` (comida 54/179,
+  15 falências, ILO 5,490%, informalidade 89,939%, drift +0,003353).
+- Caracterização 90 d com ICP: ILO global 18,891% e informalidade 57,76% (ambos
+  iguais aos da calibração C `d254fe5a…`); formais de serviço 1.118.707 →
+  1.032.386 (−7,7%), capex 5.259.160 → 4.843.670, `budget_low` 1.390 → 1.433,
+  comida 26/179, 0 falências/violações, drift −0,002602.
+- Achado: subir o share de demanda quase não moveu o formal em 90 d; o gargalo
+  segue no orçamento de investimento (leitura para a síntese do flip). A
+  separação público/privado das rubricas `actual` fica para o R8. O residual de
+  `phase_accounting` está corrigido pelo fix 4 (§8.4 do `R6b_desenho.md`).
+- Suíte C++ no HEAD: 357/357 casos, 13.701 asserts.
+- Dado ICP 2021 plugado (04/12/2026): `data/definitions/economy/service_consumption_shares.json`
+  (builder `tools/data_pipeline/build_service_consumption.py`), **161/179**
+  nações; fallback = mediana ICP do grupo (LIC 0,375/LMC 0,508/UMC 0,565/
+  HIC 0,604; INX/ausente 0,555556). Guarda `push_error` quando a flag está ON e
+  o arquivo falta/está incompleto; OFF inerte. Commits `4d96c411`/`a210cb80`/
+  `543b7fbc`/`94fef1b4`. Detalhe em `R6b_desenho.md` §8.8.
 
 ## R6c — informalidade endógena (flag rework.informality_endogenous)
 

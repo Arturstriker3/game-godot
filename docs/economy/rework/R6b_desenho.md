@@ -698,6 +698,9 @@ constante do grupo. Os valores são **PROXY declarado** (mesmo padrão dos
 `kInformalDefault*`); a pendência de dado real (ICP/COICOP por grupo de renda)
 está registrada em §8.6. Nenhuma nação é tratada como observação.
 
+Em 04/12/2026 a matriz proxy acima foi substituída pelo dado ICP 2021 (§8.8);
+os valores ficam como histórico da leva 2.
+
 ### 8.3 As três correções do dia 0
 
 1. **Semeadura pelo estoque de serviço.** No primeiro tick ON, a cascata de
@@ -832,8 +835,9 @@ acrescentou 1 caso e 10 asserções).
   drift +0,002141). Sem calibrar.
 - **Residual de `phase_accounting`:** corrigido no fix 4 (03/12/2026); ver
   §8.4 (publicado = formal + legado; OFF 10 d segue `d5365133…`).
-- **Dado real do D1:** a matriz §8.2 é proxy declarada; falta ICP/COICOP por
-  grupo de renda para substituir os `kServicesShare*`.
+- **Dado real do D1:** resolvido em §8.8 (ICP 2021 `share_total`, 161/179
+  nações; fallback = mediana do grupo). A matriz §8.2 fica como histórico; a
+  separação público/privado das rubricas `actual` segue pendente → R8.
 - **Flip:** proibido até R6c (informalidade endógena) e R6d (subemprego D4)
   absorverem a diferença; o ON 90 d mede ILO global 21,80% vs 7,71% do
   baseline.
@@ -864,3 +868,145 @@ powershell -NoProfile -File G:\opengs_tmp\r6\run_locked.ps1 -Extra `
 # suíte C++ (sem lock de Godot)
 G:\opengs_tmp\r6\build-unit-tests\sim_unit_tests.exe
 ```
+
+### 8.8 Dado ICP plugado (04/12/2026)
+
+Estado: **plugado atrás de `rework.services_demand`; sem flip.** O envelope D1
+deixou o proxy por quintil e passou a usar a participação de serviços no consumo
+da **nação**, do ICP 2021 (World Bank DataBank). Commits: `4d96c411` (dado),
+`a210cb80` (loader + fallback + guarda), `543b7fbc` (envelope por nação com
+alpha) e `94fef1b4` (harness RT recarrega definições estáticas). O caminho OFF
+continua idêntico; a leitura só acontece no ON.
+
+**Dado e loader.** `data/definitions/economy/service_consumption_shares.json`
+(builder `tools/data_pipeline/build_service_consumption.py`) traz sete rubricas
+COICOP de serviço — transporte, comunicação, recreação/cultura, educação,
+restaurantes/hotéis, saúde e serviços diversos — com `share_total` por nação no
+consumo (`actual individual consumption`, AIC). **161/179** nações têm linha; 18
+ficam sem dado (AFG, BHS, BRB, CUB, ERI, HTI, IRN, LBY, MMR, PNG, PRK, SAH, SLB,
+TKM, TLS, VEN, XKX, YEM). `EconomySim::set_service_consumption_shares` +
+`get_service_consumption_shares_info` (`economy_sim.cpp`/`.h` e
+`edge/definitions_loader.cpp`) leem `nations.<tag>.share_total` (aceitam `share`
+e número direto por compatibilidade), só valor finito em [0, 1]; entrada
+inválida é ignorada e dicionário vazio/malformado é no-op. O mapa vira
+**definição estática** no `WorldState` (não entra no save) e
+`SimCore::nation_service_share` é o único leitor, no caminho ON.
+
+**Fallback declarado (mediana ICP do grupo).** Nação sem linha cai no fallback
+do grupo de renda; INX/desconhecido/sem grupo cai na mediana geral. Os valores
+são a mediana ICP 2021 (precisão do JSON entre parênteses):
+
+| grupo | fallback | mediana ICP 2021 | proxy anterior |
+| --- | --- | --- | --- |
+| LIC | 0,375 | 0,374544 | 0,30 |
+| LMC | 0,508 | 0,507903 | 0,40 |
+| UMC | 0,565 | 0,564649 | 0,50 |
+| HIC | 0,604 | 0,603624 | 0,60 |
+| INX/ausente | 0,555556 | mediana geral (n=161) | — |
+
+`kServicesShareSlope = 0,10` permanece (básico < conforto < luxo); os
+`kServicesShare*` deixam de ser proxy de quintil e passam a ser fallback por
+grupo.
+
+**Guarda anti-silêncio.** `core/economy/economy.gd`
+(`_verify_service_consumption_shares_load`): com `rework.services_demand` ON,
+arquivo ausente/vazio ou contagem carregada diferente da esperada dispara
+`push_error` explícito ("o envelope D1 usaria o fallback do grupo em silêncio");
+com a flag OFF a carga é inerte (nenhum erro). O harness `c1_world_ai_365.gd` e
+o teste round-trip carregam o dado antes do mundo e imprimem
+`[c1]/[rt] R6b ICP 2021: 161 nacoes com share_total`.
+
+**Envelope por nação com alpha.** Para cada quintil, `target[3]` é o orçamento
+dos degraus 2..4 e `aggregate` é o share da nação (dado ou fallback). A
+inclinação Maslow vira desvio em torno da média do dia e é comprimida por
+`alpha ∈ [0, 1]` quando o clamp apertaria:
+
+```
+dev_l   = 0,10 × (offset_l − mean),  offset = {−1, 0, +2}
+alpha   = min(1, min_l {(1−aggregate)/dev_l se dev_l>0; aggregate/−dev_l se dev_l<0})
+share_l = aggregate + alpha × dev_l   (por construção em [0, 1])
+money_l = share_l × target_l
+```
+
+Como `Σ_l dev_l × target_l = 0`, a soma continua exatamente
+`aggregate × Σ_l target_l` mesmo com compressão: o serviço compete com os bens
+no MESMO orçamento (nada de renda nova) e o agregado da nação reproduz o
+`share_total`. Comida e aluguel ficam fora (não são comprados como serviço).
+Detalhe em `services_demand.h`.
+
+**Fix do harness RT (`94fef1b4`).** `set_income_groups` e
+`set_service_consumption_shares` saíram de `_make_world` e entraram em
+`_load_chains`, chamado tanto pelo mundo direto quanto pelo restaurado, **antes**
+do `from_dict` (o load não traz definições estáticas do save; o envelope D1 lê o
+share todos os dias). Sem isso, a cadeia restaurada rodava o dia seguinte sem o
+mapa ICP e a comparação direto × split não media o mesmo mundo. Prova: RT ON
+31 = 30+1 (com o dado ICP) `save=860167f8…`/`status=6c0f5296…`, `load diff: nenhum`
+(`r6b_icp_rt_on31b.log`; o log mostra as três cargas — direto, split e
+restaurado). OFF segue nos pins `21574544…`/`634fabfe…` (o dado é inerte com a
+flag OFF).
+
+**90 d: calibração C sem ICP (`d254fe5a`) × com ICP (`06580bd0`).** Mesmo
+comando do `c1` (`--days=90 --r5-diag --r3-diag`, pessoas ON, b+c+d+invest),
+banda de comida v2, sob o lock. O braço C é a calibração publicada em
+`FB_desenho.md` §8.6; o braço ICP é o mesmo caminho com `--services-demand=1` e
+o arquivo de shares.
+
+| métrica | C90 `d254fe5a…` | ICP 90 `06580bd0…` | Δ |
+| --- | --- | --- | --- |
+| formais de serviço (5 nações) | 1.118.707 | 1.032.386 | −86.321 (−7,7%) |
+| ILO global (ponderado por população) | 18,891% | 18,891% | 0,000 p.p. |
+| informalidade global | 57,76% | 57,76% | 0,00 p.p. |
+| `budget_low` (D-FB-16, 5 nações) | 1.390 | 1.433 | +43 |
+| capex (5 nações) | 5.259.160 | 4.843.670 | −415.490 (−7,9%) |
+| comida v2 | 26/179 | 26/179 | 0 |
+| falências / violações | 0 / 0 | 0 / 0 | — |
+| drift (max diário) | −0,002425 (0,004655) | −0,002602 (0,004655) | −0,000177 |
+| `trajectory_sha256` | `d254fe5a…` | `06580bd0…` | — |
+
+Shares do dado por nação (o proxy anterior do grupo entre parênteses): USA
+0,606318 (0,60), CHN 0,593292 (0,50), NGA 0,534020 (0,40), SGP 0,764734 (0,60),
+BRA 0,523337 (0,50). No formal por nação o sinal é misto: USA 61.056 → 57.097;
+CHN 632.199 → 619.462; NGA 90.961 → 91.416; SGP 20.231 → 25.011; BRA 314.261 →
+239.399. Nascimentos 452 → 441; `money_end` 6.539,01 M → 6.537,85 M
+(−1,16 M). A média simples de ILO das cinco nações é 23,991% nos dois braços
+(BRA 22,887% → 22,886% no arredondamento).
+
+**Achado declarado.** Subir o share de demanda quase não moveu o formal em
+90 d: nas cinco nações o líquido é **−86.321 formais (−7,7%)**, com sinais
+mistos, e ILO/informalidade globais ficaram idênticos (18,891%/57,76%). O
+`capex` caiu 7,9% e `budget_low` subiu 1.390 → 1.433: **o gargalo segue no
+orçamento de investimento**, não no share de demanda. É leitura para a síntese
+do flip (junto de R6c/R6d e FB b1), não calibração. A separação público/privado
+das rubricas `actual` (saúde, educação, recreação/cultura e serviços diversos)
+não existe no ICP público e **não foi inventada**: fica para o R8
+(fiscal/público-privado).
+
+**365 d: ICP (`96725787`) × calibração C (`174e81dc`).** Mesmas flags e
+defaults do braço C (`fb1_cal_run365.ps1` e `r6b_icp_run365.ps1` diferem só no
+`--out`), sob o lock; artefato `G:/opengs_tmp/r6/r6b_icp_on365.json`, wall
+724,7 s. O run fechou completo (`days=365`, `final_day=365`; o primeiro disparo
+morreu com a máquina dormindo e foi descartado).
+
+| métrica | C365 `174e81dc…` | ICP 365 `96725787…` | Δ |
+| --- | --- | --- | --- |
+| comida v2 | 52/179 (média 0,881653) | 54/179 (média 0,879255) | +2 |
+| falências de planta | 10 | 15 | +5 |
+| falências de serviço | 2.709 | 2.738 | +29 |
+| drift (max diário) | +0,004371 (0,005443) | +0,003353 (0,005652) | −0,001018 |
+| ILO global (ponderado por população) | 5,478% | 5,490% | +0,012 p.p. |
+| informalidade global | 89,961% | 89,939% | −0,022 p.p. |
+| `money_end` | 6.583.563.124,28 | 6.576.890.083,48 | −6.673.040,80 |
+| violações / travados | 0 / 0 | 0 / 0 | — |
+| `trajectory_sha256` | `174e81dc…` | `96725787…` | — |
+
+Leitura: no horizonte longo o share de demanda também quase não move o
+ILO/informalidade (5,478% → 5,490% e 89,961% → 89,939%); o sistema satura no
+equilíbrio de R6c/R6d (`u(1−inf)/L`), como já registrado no 365 b+c. O custo
+aparece na margem: comida 52 → 54, falências de planta 10 → 15 e de serviço
+2.709 → 2.738, com drift menor. Por grupo, a maior variação é HIC (ILO
+5,963% → 6,138%; informalidade 88,342% → 88,038%); UMC/LMC/LIC/INX ficam dentro
+de ±0,06 p.p. de ILO. Por nação: USA 5,400% (igual), CHN 5,442 → 5,449, NGA
+5,359 → 5,372, SGP 5,389 → 5,394, BRA 5,655 → 5,624. O achado do 90 d se
+sustenta: **o gargalo segue no orçamento de investimento**, não no share de
+demanda; a diferença de longo prazo é de composição/margem, não de alavanca de
+emprego formal.
