@@ -5,7 +5,8 @@
 // D-FB-01..16). A integracao com o dia vive em `services.cpp`/`sim_core.cpp`;
 // aqui ficam somente as regras testaveis sem Godot nem mundo:
 //   a) margem do livro e EMA de 30 d (D-FB-01/02);
-//   b) gatilho (margem >= 8% E unmet >= 10%) e sanidade de s_L (D-FB-04/08);
+//   b) gatilho (margem >= kServiceInvestmentEntryMargin E unmet >=
+//      kServiceInvestmentUnmetShare) e sanidade de s_L (D-FB-04/08);
 //   c) tamanho do projeto e orcamento mensal (D-FB-03/05);
 //   d) funding em ordem, sem dinheiro novo (D-FB-06);
 //   e) depreciacao com piso (D-FB-07) e saida gradual (D-FB-09).
@@ -104,7 +105,7 @@ inline Reject entry_gate(double ema, int observations, double share_unmet,
 	if (share_unmet < kServiceInvestmentUnmetShare) {
 		return Reject::kUnmetLow;
 	}
-	if (ema < kServiceEntryMargin) {
+	if (ema < kServiceInvestmentEntryMargin) {
 		return Reject::kMarginLow;
 	}
 	return Reject::kNone;

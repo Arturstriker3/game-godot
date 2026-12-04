@@ -251,30 +251,33 @@ TEST_CASE("FB b1: integracao semeia a EMA na primeira observacao") {
 	CHECK(city.service_margin_obs[0] == 2);
 }
 
-TEST_CASE("FB b1: gatilho exige 30 observacoes, margem, unmet e teto") {
+TEST_CASE("FB b1: gatilho exige janela de observacoes, margem, unmet e teto") {
 	namespace inv = ogs::investment_endogenous;
 	using inv::Reject;
 	const double ema = 0.15;
 	const double unmet = 0.20;
 	const double revenue = 100.0;
 	const double s_l = 0.40;
-	CHECK(inv::entry_gate(ema, 29, unmet, revenue, s_l, 1) == Reject::kNoData);
-	CHECK(inv::entry_gate(ema, 30, unmet, revenue, s_l, 1) == Reject::kNone);
-	// Margem abaixo de 8%.
-	CHECK(inv::entry_gate(0.07, 30, unmet, revenue, s_l, 1)
-		== Reject::kMarginLow);
-	// Demanda insatisfeita abaixo de 10%.
-	CHECK(inv::entry_gate(ema, 30, 0.09, revenue, s_l, 1)
-		== Reject::kUnmetLow);
+	const int min_obs = ogs::kServiceInvestmentMinObs;
+	CHECK(inv::entry_gate(ema, min_obs - 1, unmet, revenue, s_l, 1)
+		== Reject::kNoData);
+	CHECK(inv::entry_gate(ema, min_obs, unmet, revenue, s_l, 1)
+		== Reject::kNone);
+	// Margem abaixo do limiar do gatilho endogeno.
+	CHECK(inv::entry_gate(ogs::kServiceInvestmentEntryMargin - 0.01, min_obs,
+		unmet, revenue, s_l, 1) == Reject::kMarginLow);
+	// Demanda insatisfeita abaixo do limiar declarado.
+	CHECK(inv::entry_gate(ema, min_obs, ogs::kServiceInvestmentUnmetShare - 0.01,
+		revenue, s_l, 1) == Reject::kUnmetLow);
 	// Teto de 4 mantido (D-FB-10).
-	CHECK(inv::entry_gate(ema, 30, unmet, revenue, s_l, 4)
+	CHECK(inv::entry_gate(ema, min_obs, unmet, revenue, s_l, 4)
 		== Reject::kSectorCap);
 	// Sem dado: receita zero, s_L fora da banda, NaN.
-	CHECK(inv::entry_gate(ema, 30, unmet, 0.0, s_l, 1)
+	CHECK(inv::entry_gate(ema, min_obs, unmet, 0.0, s_l, 1)
 		== Reject::kNoData);
-	CHECK(inv::entry_gate(ema, 30, unmet, revenue, 0.10, 1)
+	CHECK(inv::entry_gate(ema, min_obs, unmet, revenue, 0.10, 1)
 		== Reject::kNoData);
-	CHECK(inv::entry_gate(std::nan(""), 30, unmet, revenue, s_l, 1)
+	CHECK(inv::entry_gate(std::nan(""), min_obs, unmet, revenue, s_l, 1)
 		== Reject::kNoData);
 }
 
@@ -286,8 +289,9 @@ TEST_CASE("FB b1: tamanho do projeto e orcamento mensal") {
 	CHECK(inv::project_capacity(100.0, 5.0, 20.0) == Approx(20.0));
 	CHECK(inv::project_capacity(100.0, 5.0, 4.0) == 0.0);
 	CHECK(inv::project_capacity(std::nan(""), 5.0, 100.0) == 0.0);
-	// B_city = 50% do lucro positivo.
-	CHECK(inv::monthly_budget(1000.0) == Approx(500.0));
+	// B_city = retencao declarada x lucro positivo (D-FB-03).
+	CHECK(inv::monthly_budget(1000.0)
+		== Approx(1000.0 * ogs::kServiceInvestmentRetention));
 	CHECK(inv::monthly_budget(-10.0) == 0.0);
 	CHECK(inv::monthly_budget(std::nan("")) == 0.0);
 	CHECK(inv::monthly_budget(1000.0, 0.3) == Approx(300.0));
@@ -493,7 +497,8 @@ TEST_CASE("FB b1: save/load roundtrip preserva o bloco investment ON") {
 	ogs::City& city = source.ws.cities[0];
 	city.service_investment_day = 5;
 	city.service_margin_ema[0] = 0.123;
-	city.service_margin_obs[0] = 30;
+	// O contador satura na janela declarada (o load normaliza para ela).
+	city.service_margin_obs[0] = ogs::kServiceInvestmentMinObs;
 	city.service_margin_last_day[0] = 5;
 	city.service_depreciation_acc[0] = 7.5;
 	city.service_capital_stock[0] = 100.0;
@@ -535,7 +540,7 @@ TEST_CASE("FB b1: save/load roundtrip preserva o bloco investment ON") {
 	const ogs::City& loaded = target.ws.cities[0];
 	CHECK(loaded.service_investment_day == 5);
 	CHECK(loaded.service_margin_ema[0] == Approx(0.123));
-	CHECK(loaded.service_margin_obs[0] == 30);
+	CHECK(loaded.service_margin_obs[0] == ogs::kServiceInvestmentMinObs);
 	CHECK(loaded.service_depreciation_acc[0] == Approx(7.5));
 	CHECK(loaded.service_capital_stock[0] == Approx(100.0));
 	CHECK(loaded.service_shrinking[0]);

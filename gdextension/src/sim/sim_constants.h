@@ -447,9 +447,12 @@ constexpr double kServiceEducationRateBonus = 0.60;
 // D-FB-01..16); nao sao dado observado e a calibracao fica para depois.
 // Nada aqui roda com a flag OFF.
 constexpr double kServiceInvestmentEmaAlpha = 1.0 / 30.0;
-constexpr int kServiceInvestmentMinObs = 30;
-constexpr double kServiceInvestmentRetention = 0.50;
-constexpr double kServiceInvestmentUnmetShare = 0.10;
+constexpr int kServiceInvestmentMinObs = 15;
+// FB b1 calibracao: limiar do gatilho ENDOGENO e' separado do gate legado
+// (`kServiceEntryMargin`, que segue 8% e mantem o braco OFF byte-identico).
+constexpr double kServiceInvestmentEntryMargin = 0.06;
+constexpr double kServiceInvestmentRetention = 0.60;
+constexpr double kServiceInvestmentUnmetShare = 0.08;
 constexpr double kServiceInvestmentLaborShareMin = 0.20;
 constexpr double kServiceInvestmentLaborShareMax = 0.95;
 constexpr double kServiceInvestmentDepreciationService = 0.04;  // ao ano
@@ -459,7 +462,7 @@ constexpr double kServiceInvestmentShrinkMargin = -0.05;
 constexpr int kServiceInvestmentShrinkMonths = 6;
 constexpr double kServiceInvestmentShrinkRate = 0.10;
 constexpr int kServiceInvestmentBuildDays = 30;
-constexpr int kServiceInvestmentQueueMax = 8;
+constexpr int kServiceInvestmentQueueMax = 16;
 constexpr int kServiceInvestmentDaysPerMonth = 30;
 
 // Até esta distância, o vendedor do mesmo país é considerado mercado regional.

@@ -1780,7 +1780,7 @@ void SimCore::service_investment_monthly(City& city) {
 		// Ordem do desenho: (margem - 8%) x unmet decrescente, desempate por
 		// setor. O setor entra na fila e o funding tenta no mesmo fechamento.
 		candidate.score = (city.service_margin_ema[sector]
-			- kServiceEntryMargin) * share_unmet;
+			- kServiceInvestmentEntryMargin) * share_unmet;
 		candidates.push_back(candidate);
 	}
 	std::stable_sort(candidates.begin(), candidates.end(),
