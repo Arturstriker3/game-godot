@@ -1029,6 +1029,73 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	status_invalidate();
 }
 
+// ---------------------------------------------------------------------------
+// R6b (rework.services_demand) - DADO ICP 2021 DO ENVELOPE D1
+// (data/definitions/economy/service_consumption_shares.json ->
+// `nations.<tag>.share_total`). DEFINICAO estatica, nao entra no save e so' e'
+// lida no caminho ON (`SimCore::nation_service_share`). Nacao sem linha usa o
+// fallback declarado do grupo de renda (mediana ICP do grupo). O arquivo e'
+// opcional no binario, mas a guarda do GDScript torna ausencia visivel quando
+// `services_demand` esta ON (push_error); com a flag OFF a carga e' inerte.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_service_consumption_shares(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	Dictionary nations = root.get("nations", Dictionary());
+	if (nations.is_empty()) {
+		return;
+	}
+	const Array tags = nations.keys();
+	std::map<std::string, double> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		double value = -1.0;
+		if (entry.get_type() == Variant::DICTIONARY) {
+			const Dictionary d = entry;
+			value = static_cast<double>(d.get("share_total", -1.0));
+			if (value < 0.0) {
+				value = static_cast<double>(d.get("share", -1.0));
+			}
+		} else if (entry.get_type() == Variant::FLOAT
+				|| entry.get_type() == Variant::INT) {
+			value = static_cast<double>(entry);
+		}
+		if (!std::isfinite(value) || value < 0.0 || value > 1.0) {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = value;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.service_consumption_shares = std::move(parsed);
+	status_invalidate();
+}
+
+Dictionary EconomySim::get_service_consumption_shares_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.service_consumption_shares.size());
+	Dictionary fallbacks;
+	fallbacks["LIC"] = kServicesShareLic;
+	fallbacks["LMC"] = kServicesShareLmc;
+	fallbacks["UMC"] = kServicesShareUmc;
+	fallbacks["HIC"] = kServicesShareHic;
+	fallbacks["INX"] = kServicesShareInx;
+	out["fallback"] = fallbacks;
+	out["source"] =
+		String("service_consumption_shares.json:nations.share_total");
+	return out;
+}
+
 Dictionary EconomySim::get_rework_params() const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	Dictionary out;

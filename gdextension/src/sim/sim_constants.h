@@ -1165,19 +1165,26 @@ constexpr double kInformalDefaultUmc = 0.35;
 constexpr double kInformalDefaultLmc = 0.55;
 constexpr double kInformalDefaultLic = 0.82;
 // R6b (rework.services_demand): ENVELOPE DOMESTICO de servicos por nivel Maslow
-// e grupo de renda. PROXY DECLARADO, no mesmo padrao dos `kInformalDefault*`
-// acima: a fracao de servicos no consumo discricionario (degraus 2..4 do
-// Maslow; comida e aluguel ficam fora porque o modelo nao os compra como
-// servico) seria ~0,30 (LIC), 0,40 (LMC), 0,50 (UMC) e 0,60 (HIC) no agregado.
-// A PENDENCIA de dado real (ICP/COICOP por grupo de renda) esta registrada no
-// docs/economy/rework/R6b_desenho.md; nenhuma nacao e' tratada como observacao.
+// e grupo de renda. A fracao de servicos no consumo vem do DADO ICP 2021
+// (data/definitions/economy/service_consumption_shares.json -> `share_total`
+// por nacao, 161/179). As constantes abaixo sao o FALLBACK DECLARADO para
+// nacao SEM dado: a MEDIANA ICP 2021 do grupo de renda
+// (`diagnostics.proxy_comparison.median_share_total`: LIC 0,374544 /
+// LMC 0,507903 / UMC 0,564649 / HIC 0,603624, arredondadas a 3 casas), no
+// mesmo padrao dos `kInformalDefault*` acima. Nenhuma nacao e' tratada como
+// observacao e nenhum numero por pais e' inventado.
 // kServicesShareSlope e' a inclinacao DECLARADA da matriz por nivel: a fracao
 // de servico cresce de "servicos basicos" (degrau 2) para "conforto" (3) e
-// "luxo" (4) em torno da media ponderada do dia, mantendo o agregado do grupo.
-constexpr double kServicesShareLic = 0.30;
-constexpr double kServicesShareLmc = 0.40;
-constexpr double kServicesShareUmc = 0.50;
-constexpr double kServicesShareHic = 0.60;
+// "luxo" (4) em torno da media ponderada do dia, renormalizada para que o
+// agregado da nacao bata o share do dado (ou o fallback do grupo).
+constexpr double kServicesShareLic = 0.375;
+constexpr double kServicesShareLmc = 0.508;
+constexpr double kServicesShareUmc = 0.565;
+constexpr double kServicesShareHic = 0.604;
+// Nacao SEM dado e SEM grupo de renda (INX/ausente): mediana GERAL do ICP 2021
+// (`diagnostics.share_total_stats.median` = 0,555556), ultimo recurso declarado
+// (SAH/VEN sao INX e nao tem linha no ICP; nao se inventa valor por pais).
+constexpr double kServicesShareInx = 0.555556;
 constexpr double kServicesShareSlope = 0.10;
 // EMA de 30 dias do alvo de vagas (o MESMO 1/30 do R5d, employment::kEmaAlpha).
 constexpr double kServicesDemandEmaAlpha = 1.0 / 30.0;

@@ -911,6 +911,19 @@ public:
 	Dictionary get_income_groups_info() const;
 
 	/**
+	 * R6b: carrega a participação de SERVIÇOS no consumo por nação
+	 * (service_consumption_shares.json -> `nations.<tag>.share_total`, ICP
+	 * 2021) como definição estática do D1. Só é lida com
+	 * `rework.services_demand` ON; sem a nação, o envelope cai no fallback
+	 * declarado do grupo de renda (mediana ICP do grupo). Aceita só DICTIONARY
+	 * com {"nations": {tag: {"share_total": 0..1}}} (número direto por
+	 * compatibilidade).
+	 */
+	void set_service_consumption_shares(const Variant& data);
+	/** R6b: contagem carregada + fallback (diagnóstico/guarda anti-silêncio). */
+	Dictionary get_service_consumption_shares_info() const;
+
+	/**
 	 * B5 (D-089): NÍVEL INICIAL de infraestrutura do estado (estrada/energia/
 	 * água, 0..kInfraMaxLevel) por id de estado de `state_regions.json`. O
 	 * GDScript aplica a regra %->nível do dado real

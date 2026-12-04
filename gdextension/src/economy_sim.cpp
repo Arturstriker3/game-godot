@@ -504,6 +504,11 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_income_groups);
 	ClassDB::bind_method(D_METHOD("get_income_groups_info"),
 	                     &EconomySim::get_income_groups_info);
+	// R6b: dado ICP 2021 do envelope de servicos (share_total por nacao).
+	ClassDB::bind_method(D_METHOD("set_service_consumption_shares", "data"),
+	                     &EconomySim::set_service_consumption_shares);
+	ClassDB::bind_method(D_METHOD("get_service_consumption_shares_info"),
+	                     &EconomySim::get_service_consumption_shares_info);
 	ClassDB::bind_method(D_METHOD("set_region_infra", "data"),
 	                     &EconomySim::set_region_infra);
 	ClassDB::bind_method(D_METHOD("set_region_property", "data"),

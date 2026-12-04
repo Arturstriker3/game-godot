@@ -56,6 +56,9 @@ const MUNICIPAL_FINANCE_PATH := "res://data/definitions/economy/municipal_financ
 ## pins de antes da semente (a semantica de save/load nao muda; a semente muda
 ## apenas o VALOR inicial de `informal_share` de um mundo novo).
 const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
+## R6b: share_total ICP 2021 por nacao (envelope D1 com `--services-demand=1`).
+## A carga e' inerte com a flag OFF, entao nao altera os pins default.
+const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
 
 var _days := 60
 var _save_at := 30
@@ -492,6 +495,17 @@ func _make_world() -> Object:
 				group_info = raw
 		print("[rt] R5g grupos de renda: %d nacoes" \
 			% int(group_info.get("nations", 0)))
+	# R6b: dado ICP 2021 do envelope D1. Flag OFF = inerte (nao muda o pin
+	# default); ON = o share por nacao entra antes do mundo.
+	if sim.has_method("set_service_consumption_shares"):
+		sim.set_service_consumption_shares(_load_dict(SERVICE_CONSUMPTION_SHARES_PATH))
+		var shares_info: Dictionary = {}
+		if sim.has_method("get_service_consumption_shares_info"):
+			var raw: Variant = sim.get_service_consumption_shares_info()
+			if raw is Dictionary:
+				shares_info = raw
+		print("[rt] R6b share_total ICP: %d nacoes" \
+			% int(shares_info.get("nations", 0)))
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
 	return sim

@@ -1439,6 +1439,12 @@ struct WorldState {
 	// não entra no save; só é lida quando a nação não tem dado ILOSTAT de
 	// informalidade (default por grupo, ver sim_constants.h).
 	std::map<std::string, std::string> income_groups;
+	// R6b (rework.services_demand): participação de serviços no consumo por
+	// tag de nação (0..1) carregada de service_consumption_shares.json
+	// (`nations.<tag>.share_total`, ICP 2021). Definição estática, não entra no
+	// save; só é lida no envelope ON (`SimCore::nation_service_share`). Nação
+	// sem entrada usa o fallback declarado do grupo de renda.
+	std::map<std::string, double> service_consumption_shares;
 	// ------------------------------------------------------------------
 	// G — AGRICULTURA SAZONAL (save v24). Ver gdextension/src/sim/agriculture.h
 	// e docs/economy/agriculture_seasonal.md.

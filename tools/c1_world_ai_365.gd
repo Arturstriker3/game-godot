@@ -90,6 +90,10 @@ const INFORMALITY_PATH := "res://data/definitions/economy/informality.json"
 ## informalidade quando a nacao nao tem dado ILOSTAT.
 const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.json"
 const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.json"
+## R6b: participacao de servicos no consumo por nacao (ICP 2021, share_total).
+## So' e' lida com --services-demand=1; sem o arquivo a nacao cai no fallback
+## do grupo (guarda anti-silencio imprime o erro quando a flag esta ON).
+const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
 const HOUSING_PATH := "res://data/definitions/economy/housing.json"
@@ -1710,6 +1714,19 @@ func _make_world() -> Object:
 				int(counts.get("HIC", 0)), int(counts.get("UMC", 0)),
 				int(counts.get("LMC", 0)), int(counts.get("LIC", 0)),
 				int(counts.get("INX", 0))])
+	if sim.has_method("set_service_consumption_shares"):
+		sim.set_service_consumption_shares(_load(SERVICE_CONSUMPTION_SHARES_PATH))
+		if sim.has_method("get_service_consumption_shares_info"):
+			var shares_info: Variant = sim.get_service_consumption_shares_info()
+			var si: Dictionary = shares_info if shares_info is Dictionary else {}
+			print("[c1] R6b ICP 2021: %d nacoes com share_total"
+				% int(si.get("nations", 0)))
+			var services_on := false
+			if sim.has_method("get_rework_params"):
+				var rp: Variant = sim.get_rework_params()
+				services_on = bool((rp as Dictionary).get("services_demand", false))
+			if services_on and int(si.get("nations", 0)) <= 0:
+				push_error("R6b: services_demand ON e share_total ICP ausente/vazio")
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
