@@ -300,6 +300,27 @@ da força** (22,82 M). Deslocamento acumulado 13.700 contratações (reservado
 status/renda, não alavanca de ILO; o equilíbrio (Parte B, demanda formal
 financiada) é o critério. Nada foi calibrado nesta leva.
 
+## Fase B (b) — investimento endógeno: leva 1 de desenho (03/12/2026)
+
+**Status: DESENHO CONCLUÍDO, SEM IMPLEMENTAÇÃO.** O contrato completo está em
+`docs/economy/rework/FB_desenho.md`; nada de jogo, dado, save, cena ou UI foi
+alterado. Flag proposta `rework.investment_endogenous`, default **false**;
+OFF byte-idêntico aos pins atuais.
+
+Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb_diag.json`): o teto
+`kServiceMaxPerSector = 4` (e `kServiceOpensPerDay = 5`) existe, mas no run de
+90 d **não é a restrição agregada** (8,2 nascimentos/cidade/90d contra 450
+possíveis); o gate de entrada + solo comercial é o primeiro gargalo. O caixa
+também não é: margens de 12,5–36,6% e `unmet` de 14–93% com envelope de
+poupança 240–746 anos do capex mensal. Nada deprecia (só moradia, mina e
+frota); planta/serviço só saem por prejuízo de 60 d ou crise D-126 (90 d:
+399 liquidações, 650 hibernações, 2.667 falências de serviço). O circuito
+isolado equilibra em ~1,3–2,5× o emprego formal de negócios (0,1–0,4% da
+força), não em 87%: o gap de 59–73× é de demanda, não de capex (~2,67
+XGS/vaga). A reconciliação salário×receita (t16) é gate obrigatório antes de
+calibrar. Decisões D-FB-01..16 e o assert t16 estão no `FB_desenho.md` §2(k)
+e §3.
+
 ## Ordem e gates
 
 a→b→c→d; cada sub-fase só flipa default após QA. Pendências herdadas do R5g que
