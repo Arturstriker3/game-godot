@@ -91,6 +91,10 @@ var _informality_endogenous_set := false
 # rework.json (default FALSE - flip proibido nesta leva).
 var _underemployment_on := false
 var _underemployment_set := false
+# FB b1 (rework.investment_endogenous): A/B do investimento endogeno em
+# SERVICOS. Sem override vale o rework.json (default FALSE; sem flip).
+var _investment_endogenous_on := false
+var _investment_endogenous_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -175,6 +179,14 @@ func _init() -> void:
 			_underemployment_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_underemployment_set = true
+		elif arg.begins_with("--investment-endogenous="):
+			_investment_endogenous_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_investment_endogenous_set = true
+		elif arg.begins_with("--investment-endogenous"):
+			_investment_endogenous_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_investment_endogenous_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -210,6 +222,10 @@ func _init() -> void:
 		_underemployment_on = \
 			OS.get_environment("OGS_C1_UNDEREMPLOYMENT") != "0"
 		_underemployment_set = true
+	if OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "":
+		_investment_endogenous_on = \
+			OS.get_environment("OGS_C1_INVESTMENT_ENDOGENOUS") != "0"
+		_investment_endogenous_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -389,6 +405,11 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("underemployment", false))
 		if _underemployment_set:
 			params["underemployment"] = _underemployment_on
+		# FB b1: investimento endogeno em SERVICOS (default false).
+		params["investment_endogenous"] = bool(
+			_load_dict(REWORK_PATH).get("investment_endogenous", false))
+		if _investment_endogenous_set:
+			params["investment_endogenous"] = _investment_endogenous_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -411,10 +432,15 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("informality_endogenous", false))
 		if _informality_endogenous_set:
 			informality_on = _informality_endogenous_on
-		if services_on or informality_on:
+		var investment_on := bool(
+			_load_dict(REWORK_PATH).get("investment_endogenous", false))
+		if _investment_endogenous_set:
+			investment_on = _investment_endogenous_on
+		if services_on or informality_on or investment_on:
 			sim.set_rework_params({
 				"services_demand": services_on,
 				"informality_endogenous": informality_on,
+				"investment_endogenous": investment_on,
 			})
 
 
