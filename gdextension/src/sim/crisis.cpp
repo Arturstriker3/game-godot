@@ -1317,7 +1317,8 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 }
 
 bool auction(WorldState& ws, SimCore& core, const std::string& city_id,
-		const std::string& building_id, std::string* error) {
+		const std::string& building_id, std::string* error,
+		double* bank_money_delta) {
 	Building* building = find_building(ws, city_id, building_id);
 	if (building == nullptr) {
 		if (error != nullptr) {
@@ -1325,7 +1326,7 @@ bool auction(WorldState& ws, SimCore& core, const std::string& city_id,
 		}
 		return false;
 	}
-	return auction_building(ws, core, *building, nullptr, error);
+	return auction_building(ws, core, *building, bank_money_delta, error);
 }
 
 void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {

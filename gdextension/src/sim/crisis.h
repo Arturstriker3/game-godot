@@ -62,8 +62,13 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, std::string* error);
 // Leilão imediato (teste/validação). Se não houver comprador, o prédio é
 // marcado `bankrupt` e a remoção segue a regra existente do início do tick.
+// `bank_money_delta` (opcional) recebe a destruição/criação de dinheiro
+// bancário do leilão (os credores do vendedor são pagos com os depósitos do
+// banco): o chamador que roda fora do `crisis::phase` precisa somá-lo em
+// `bank_money_today`. Mesmo contrato dos outros callers de `auction_building`.
 bool auction(WorldState& ws, SimCore& core, const std::string& city_id,
-	const std::string& building_id, std::string* error);
+	const std::string& building_id, std::string* error,
+	double* bank_money_delta = nullptr);
 
 } // namespace crisis
 } // namespace ogs

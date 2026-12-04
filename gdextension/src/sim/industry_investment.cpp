@@ -458,10 +458,19 @@ void SimCore::industry_investment_monthly(City& city) {
 				building.capital_stock, kIndustryInvestmentMinCapacity)) {
 			if (building.strategic || sole_supplier) {
 				crisis::mothball(ws_, *this, city.id, building.id, nullptr);
-			} else if (!crisis::auction(ws_, *this, city.id, building.id,
-					nullptr)) {
-				// Sem comprador: `auction_building` ja' marca `bankrupt`; o
-				// projeto/ativo e' removido pela regra existente do tick.
+			} else {
+				// D-FB2 fix: o leilao industrial tambem move dinheiro bancario
+				// (os credores do vendedor sao pagos com os depositos do banco).
+				// O delta tem de entrar em `bank_money_today`, como nos outros
+				// callers de `auction_building`; sem isso o invariante do dia
+				// acusa dinheiro nao conservado e reverte o tick.
+				double bank_money_delta = 0.0;
+				if (!crisis::auction(ws_, *this, city.id, building.id,
+						nullptr, &bank_money_delta)) {
+					// Sem comprador: `auction_building` ja' marca `bankrupt`;
+					// o projeto/ativo e' removido pela regra existente do tick.
+				}
+				ws_.bank_money_today += bank_money_delta;
 			}
 		}
 	}

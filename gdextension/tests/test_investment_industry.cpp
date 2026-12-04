@@ -19,12 +19,14 @@
 
 #include "sim/bank.h"
 #include "sim/crisis.h"
+#include "sim/deposit.h"
 #include "sim/investment_endogenous.h"
 #include "sim/investment_industry.h"
 #include "sim/save_state.h"
 #include "sim/sim_core.h"
 
 #include <cmath>
+#include <stdexcept>
 #include <string>
 
 using doctest::Approx;
@@ -67,6 +69,24 @@ void seed_book(ogs::Building& building, double revenue, double wages,
 	building.paid_opex = opex;
 	building.costs = wages + input + opex;
 	building.profit = revenue - building.costs;
+}
+
+ogs::Group& group_by_id(ogs::test::PocketWorld& world, const std::string& id) {
+	for (ogs::Group& group : world.ws.groups) {
+		if (group.id == id) {
+			return group;
+		}
+	}
+	throw std::runtime_error("pocket_world: grupo ausente: " + id);
+}
+
+ogs::City& city_by_id(ogs::test::PocketWorld& world, const std::string& id) {
+	for (ogs::City& city : world.ws.cities) {
+		if (city.id == id) {
+			return city;
+		}
+	}
+	throw std::runtime_error("pocket_world: cidade ausente: " + id);
 }
 
 std::string first_difference(const std::string& left,
@@ -437,4 +457,88 @@ TEST_CASE("FB2: save/load roundtrip preserva o bloco industrial") {
 	const std::string after = ogs::save::dump_json(
 		ogs::save::to_value(target.ws, target.core));
 	CHECK_MESSAGE(after == before, first_difference(before, after));
+}
+
+// D-FB2 (fix de conservacao): o fechamento industrial chama `crisis::auction`
+// fora do `crisis::phase`. O leilao paga os credores do vendedor com os
+// depositos do banco (dinheiro fora do `money_total`), entao o delta precisa
+// entrar em `bank_money_today`; sem isso o invariante do dia acusa dinheiro
+// nao conservado e reverte o tick (ON 90 d parava no dia 90).
+TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
+	ogs::test::PocketWorld world;
+	world.ws.regional_cash = true;
+	ogs::BanksRework cfg;
+	cfg.enabled = true;
+	cfg.capital = true;
+	cfg.deposits = true;
+	world.core.set_banks_rework(cfg);
+	enable_industry(world);
+	ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRolePublic);
+	bank.name = "AAA bank";
+	bank.name_status = "present";
+
+	ogs::Building* mill = world.building("PORTUS_SAWMILL");
+	REQUIRE(mill != nullptr);
+	ogs::Group& seller = group_by_id(world, "AAA_WOOD");
+	ogs::Group& buyer = group_by_id(world, "AAA_FUEL");
+	ogs::City& portus = city_by_id(world, "PORTUS");
+
+	// Estado de teste: caixa/deposito limpos, o vendedor deve 1000 ao banco e
+	// o comprador tem caixa para o leilao (o preco fica abaixo de 10000).
+	for (ogs::Group& group : world.ws.groups) {
+		group.cash = 0.0;
+		group.debt = 0.0;
+		group.credit_arrears = 0.0;
+		group.debt_claims.clear();
+		group.bank_deposit = 0.0;
+		group.deposit_bank_id.clear();
+	}
+	for (auto& row : world.ws.banks) {
+		row.second.loans = 0.0;
+		row.second.arrears = 0.0;
+		row.second.deposits = 0.0;
+		row.second.deposits_funding = 0.0;
+		row.second.cash = 0.0;
+	}
+	seller.debt_claims = { ogs::BankLoan{bank.id, 800.0, 200.0, 0.0, 0} };
+	seller.debt = 800.0;
+	seller.credit_arrears = 200.0;
+	bank.loans = 800.0;
+	bank.arrears = 200.0;
+	bank.deposits = 1000.0;
+	buyer.cash = 10000.0;
+	ogs::deposit::link(world.ws);
+
+	// Planta no limiar de fechamento: cpc alto, capacidade no piso e 6 meses
+	// de margem < -5%; o encolhe de 10% leva a capacidade abaixo do minimo.
+	mill->capital_per_capacity = 100000.0;
+	mill->capacity = ogs::kIndustryInvestmentMinCapacity;
+	mill->jobs = mill->capacity;
+	mill->workers = 0.0;
+	mill->capital_stock = 0.0;
+	mill->margin_ema = -0.10;
+	mill->consecutive_loss_months = ogs::kIndustryInvestmentShrinkMonths;
+	mill->shrinking = false;
+
+	world.ws.bank_money_today = 0.0;
+	const double money_before = world.core.money_total();
+	world.core.industry_investment_monthly(portus);
+
+	// O predio passou pelo leilao (comprador AAA_FUEL, nao falencia) e a
+	// divida do vendedor foi quitada com os depositos do banco.
+	REQUIRE(world.ws.crisis_auctions == 1);
+	CHECK(mill->owner == "national:AAA_FUEL");
+	CHECK_FALSE(mill->bankrupt);
+	CHECK(seller.debt == Approx(0.0));
+	CHECK(seller.credit_arrears == Approx(0.0));
+	CHECK(bank.deposits == Approx(0.0));
+	// O dinheiro bancario destruido (deposito pago ao credor) foi registrado:
+	// a conservacao global fecha com o delta do dia.
+	CHECK(world.ws.bank_money_today == Approx(-1000.0));
+	const double money_after = world.core.money_total();
+	CHECK(money_after == Approx(money_before + world.ws.bank_money_today));
+	// Comprador pagou o preco; vendedor recebeu o resto depois dos credores.
+	REQUIRE(buyer.cash >= 0.0);
+	CHECK(seller.cash > 0.0);
 }
