@@ -326,6 +326,30 @@ func _load_chains(sim) -> void:
 		var sector := _load_dict(SECTOR_EMPLOYMENT_PATH)
 		if not sector.is_empty():
 			sim.set_sector_employment(sector)
+	# R5g/R6b: definições estáticas POR NAÇÃO, antes do mundo E antes do
+	# `from_dict` (o load não as carrega do save). A informalidade semeia o
+	# dia 0; o envelope D1 lê o share ICP TODO dia, então o mundo restaurado
+	# precisa do mesmo mapa. Sem a flag R5g, os pins default não mudam.
+	if _informality_groups and sim.has_method("set_income_groups"):
+		sim.set_income_groups(_load_dict(LABOR_MARKET_PATH))
+		var group_info: Dictionary = {}
+		if sim.has_method("get_income_groups_info"):
+			var raw: Variant = sim.get_income_groups_info()
+			if raw is Dictionary:
+				group_info = raw
+		print("[rt] R5g grupos de renda: %d nacoes" \
+			% int(group_info.get("nations", 0)))
+	# R6b: share_total ICP 2021 (flag OFF = inerte; ON = lido todo dia).
+	if sim.has_method("set_service_consumption_shares"):
+		sim.set_service_consumption_shares(
+			_load_dict(SERVICE_CONSUMPTION_SHARES_PATH))
+		var shares_info: Dictionary = {}
+		if sim.has_method("get_service_consumption_shares_info"):
+			var raw: Variant = sim.get_service_consumption_shares_info()
+			if raw is Dictionary:
+				shares_info = raw
+		print("[rt] R6b share_total ICP: %d nacoes" \
+			% int(shares_info.get("nations", 0)))
 	# B1: estrutura etária por nação (definição estática), antes de criar o
 	# mundo — e antes do `from_dict`, que semeia as coortes na migração.
 	if sim.has_method("set_age_structure"):
@@ -483,29 +507,8 @@ func _make_world() -> Object:
 		return sim
 	# B3: região (estados inteiros) viaja no save pelo bloco `region`.
 	RegionDataScript.attach(cities)
-	# R5g: a semente por grupo de renda precisa entrar ANTES do mundo (a
-	# informalidade e' semeada em `initialize_world`). Sem a flag, os pins
-	# default de save/load continuam identicos.
-	if _informality_groups and sim.has_method("set_income_groups"):
-		sim.set_income_groups(_load_dict(LABOR_MARKET_PATH))
-		var group_info: Dictionary = {}
-		if sim.has_method("get_income_groups_info"):
-			var raw: Variant = sim.get_income_groups_info()
-			if raw is Dictionary:
-				group_info = raw
-		print("[rt] R5g grupos de renda: %d nacoes" \
-			% int(group_info.get("nations", 0)))
-	# R6b: dado ICP 2021 do envelope D1. Flag OFF = inerte (nao muda o pin
-	# default); ON = o share por nacao entra antes do mundo.
-	if sim.has_method("set_service_consumption_shares"):
-		sim.set_service_consumption_shares(_load_dict(SERVICE_CONSUMPTION_SHARES_PATH))
-		var shares_info: Dictionary = {}
-		if sim.has_method("get_service_consumption_shares_info"):
-			var raw: Variant = sim.get_service_consumption_shares_info()
-			if raw is Dictionary:
-				shares_info = raw
-		print("[rt] R6b share_total ICP: %d nacoes" \
-			% int(shares_info.get("nations", 0)))
+	# R5g/R6b já carregaram as definições estáticas no `_load_chains`, comum ao
+	# mundo direto e ao restaurado (o `from_dict` não as traz do save).
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
 	return sim
