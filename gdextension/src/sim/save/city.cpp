@@ -485,7 +485,11 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["partner_group"] = sim_str(project.partner_group.c_str());
 		entry["strategic"] = project.strategic;
 		entry["expand_existing"] = project.expand_existing;
-		entry["industry_expansion"] = project.industry_expansion;
+		// FB b2: chave ADITIVA so' quando a expansao veio do canal industrial;
+		// OFF nao ganha a chave (pin do save inalterado).
+		if (project.industry_expansion) {
+			entry["industry_expansion"] = true;
+		}
 		entry["total_cost"] = project.total_cost;
 		entry["labor_cost_total"] = project.labor_cost_total;
 		entry["paid"] = project.paid;
