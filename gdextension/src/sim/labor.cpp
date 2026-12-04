@@ -7,6 +7,7 @@
 #include "cohorts.h"
 #include "education.h"
 #include "employment.h"
+#include "investment_endogenous.h"
 #include "monetary.h"
 #include "profiling.h"
 #include "sim_constants.h"
@@ -940,6 +941,21 @@ double SimCore::labor_day(City& city) {
 	city.firm_pay(firm_payroll, City::kR1Wages);
 	const double full_service_bill = city.service_jobs * service_power
 		* service_payroll_per_job;
+	// QA t16 (D-FB-13, ressalva do verificador): assert de que a folha de
+	// servicos cabe na receita do dia anterior + caixa disponivel. E' SO'
+	// diagnostico (nao muda o pagamento nem o mundo); no caminho ON de
+	// `services_demand` e' o gate que impede calibrar o circuito sobre um
+	// livro inconsistente (salario publicado x livro do negocio).
+	if (ws_.services_demand) {
+		city.service_t16_headroom =
+			investment_endogenous::wage_headroom(full_service_bill,
+				city.service_revenue_prev, city.service_liquidity());
+		if (!investment_endogenous::wage_within_revenue_cash(
+				full_service_bill, city.service_revenue_prev,
+				city.service_liquidity())) {
+			++city.service_t16_violations;
+		}
+	}
 	const double paid_service_bill = std::min(full_service_bill,
 		std::max(0.0, city.service_liquidity()));
 	// C1: atraso da folha do setor de serviços (caixa insuficiente) — passivo
