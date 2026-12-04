@@ -372,6 +372,39 @@ XGS/vaga). A reconciliação salário×receita (t16) é gate obrigatório antes 
 calibrar. Decisões D-FB-01..16 e o assert t16 estão no `FB_desenho.md` §2(k)
 e §3.
 
+### Fase B (b2) — investimento endógeno INDUSTRIAL: leva de DESENHO (04/12/2026)
+
+**Status: desenho entregue, nada implementado.** Contrato completo em
+`docs/economy/rework/FB2_desenho.md`. Base `a55e199b`; sem merge/flip.
+
+- **Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb2_diag.json`, 5 nações,
+  `trajectory=f6feb1ef…`):** 74 investimentos (50 privados + 24 de grupo), mas
+  a capacidade **industrial** líquida nova foi **47,1 t/dia** contra **580,8
+  t/dia primários**; 14 nascimentos de prédio (7 primários + 7 industriais),
+  0 mortes (a saída foi pela D-126). O estoque industrial é 283 plantas /
+  31.998 t/dia / 245.046 vagas, com livro diário de receita 506.076 e lucro
+  394.080 (margem 77,9% — artefato t16). O canal de hoje investe em
+  comida/mineração, não em fábrica.
+- **Nada deprecia planta** (só moradia/mina/frota; o b1 deprecia serviço). A
+  classe **D-083** (mina sem trabalhador: 13–14 falências no 365 d do QA R6a)
+  não tem canal de saída; o b2 a trata como **ociosidade → hibernação**.
+- **Proposta:** margem EMA **por planta** (`profit/revenue`, α=1/30); gatilho
+  mensal margem ≥ 6% + `unmet` ≥ 8%; tamanho
+  `clamp(unmet×1,25, min_viável, affordable)` com a escala do bootstrap (não
+  `kMinCapacity=2`); funding caixa→poupança→crédito C3/C4 com identidade
+  fechada; depreciação 4%/2% com manutenção 50%; saída −5%/6 m → 10%/mês →
+  hiberna/fecha (dívida segue no C6); gate de insumo local/importável/
+  downstream; **flag mestra `investment_endogenous` + sub-chave `industry`**
+  (placeholder já existe: `world_state.h:1677`, `definitions_loader.cpp:1229`);
+  save aditivo por prédio (versão 46, ~0,5–1 MB).
+- **Projeção honesta:** o canal adiciona ordem de 8–40 mil vagas numa rampa de
+  10× (4 M XGS/90 d), +1–5% da base formal de serviço (769 mil) e um
+  arredondamento diante do gap de 59–73×. A indústria real é 19–27% do emprego
+  (ILOSTAT), mas o nível é **demanda**, não capex; b2 é transmissão/reparo.
+- **Decisões pendentes:** D-FB2-01..15 (escopo, janela, gatilho, tamanho,
+  funding, depreciação, saída, D-083, flag, save, insumo, projeção, estratégica,
+  t16). Recomendações no `FB2_desenho.md` §2(m).
+
 ## Ordem e gates
 
 a→b→c→d; cada sub-fase só flipa default após QA. Pendências herdadas do R5g que
