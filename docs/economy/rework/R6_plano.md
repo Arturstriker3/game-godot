@@ -374,8 +374,22 @@ e §3.
 
 ### Fase B (b2) — investimento endógeno INDUSTRIAL: leva de DESENHO (04/12/2026)
 
-**Status: desenho entregue, nada implementado.** Contrato completo em
+**Status (04/12/2026): IMPLEMENTADO atrás da flag (mestra
+`investment_endogenous` + sub-chave `industry`, default false), sem flip. A
+implementação está completa (b1 + calibração + ICP + b2), mas o gate ON 90 d
+está BLOQUEADO por um drift de conservação fora do leilão — ver
+`FB2_desenho.md` §7.** Contrato completo em
 `docs/economy/rework/FB2_desenho.md`. Base `a55e199b`; sem merge/flip.
+
+- **Implementação:** `cbf9a0db` (EMA/gatilho/fila), `0a38c289`
+  (depreciação/saída/D-083), `646fb123` (save aditivo), `9955e7de` (teste
+  C++), `49bf4690` (chave industrial só quando verdadeira preserva o pin OFF)
+  e `870b5663` (fix do leilão, `bank_money_delta`).
+- **Gate 90 d:** OFF 10 d `d5365133…` byte-igual; ON 90 d b+c+d+invest+industry
+  ainda reverte o dia 90 (`drift=5053.831216`, `auctions=0`), enquanto o
+  controle sem indústria fechou 90 d verde (`06580bd0…`). O fix do leilão é
+  necessário e testado, mas não era a causa do stall herdado. 365 d não rodado
+  até o bloqueio cair.
 
 - **Diagnóstico (run 90 d default, `G:/opengs_tmp/r6/fb2_diag.json`, 5 nações,
   `trajectory=f6feb1ef…`):** 74 investimentos (50 privados + 24 de grupo), mas

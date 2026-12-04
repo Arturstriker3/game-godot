@@ -523,3 +523,74 @@ O probe só lê `get_status`, `get_services_detail`, `get_city_status` e
 3. Assert t16 + testes de conservação (`money_total`, ativos, dívida).
 4. Prova OFF byte-idêntica, RT `N = K + (N−K)`, ON 10/90/365, long-run 3650.
 5. QA independente antes de qualquer flip. **Sem merge/flip nesta leva.**
+
+## 7. Implementação (04/12/2026, branch `rework/r6-trabalho`)
+
+**Status: implementado atrás da flag (mestra + sub-chave `industry`), sem
+flip. O gate ON 90 d ainda NÃO fecha** — ver o bloqueio abaixo.
+
+### 7.1 Commits
+
+| commit | conteúdo |
+| --- | --- |
+| `cbf9a0db` | flag industrial, EMA por planta, gatilho com gate de insumo e fila/orçamento |
+| `0a38c289` | depreciação/manutenção, saída turnos→hibernação→fechamento e rota D-083 |
+| `646fb123` | save aditivo por prédio + marcador; load antigo semeia do estado atual |
+| `9955e7de` | `test_investment_industry.cpp` (EMA, gatilho, funding, depreciação, D-083, bordas, OFF e t16) |
+| `49bf4690` | chave `industry_expansion` gravada só quando verdadeira (pin OFF) |
+| `870b5663` | fix de conservação do leilão + teste C++ de reprodução |
+
+### 7.2 Fix do leilão (causa)
+
+`crisis::auction` chamava `auction_building(..., nullptr, ...)` e descartava o
+`bank_money_delta`. Quando o vendedor tinha dívida, o produto do leilão pagava
+os credores com os depósitos do banco (dinheiro bancário fora do
+`money_total`); o delta não entrava em `bank_money_today`, e o invariante do
+dia acusava dinheiro não conservado. O caller industrial do fechamento b2 roda
+fora do `crisis::phase`, então precisava somar o delta como os outros callers.
+
+- A assinatura de `crisis::auction` aceita `double* bank_money_delta` opcional
+  (default `nullptr`, preserva a API de debug `crisis_auction`), e
+  `industry_investment.cpp` soma o delta em `bank_money_today`.
+- `test_investment_industry.cpp` reproduz o fechamento com leilão + claim
+  quitado e fecha a conservação global. Prova negativa: sem o acúmulo, o teste
+  falha por exatamente o valor do claim (1.000, não 5.053,83).
+- **O fix é correto e necessário, mas não era o causador do abort do ON 90 d
+  herdado**: o run tem `crisis.auctions=0` e `power_auctions=0` (nenhum leilão
+  no mundo) e o drift de 5.053,83 continua idêntico. O t3 levantou a hipótese
+  do leilão; ela não se sustenta para este cenário.
+
+### 7.3 Gates (sob o lock `G:/opengs_tmp/opengs_godot_test.lock`)
+
+| braço | comando | resultado |
+| --- | --- | --- |
+| OFF 10 d | `c1 --days=10 --r5-diag` | `trajectory=d5365133…` **byte-igual ao pin**; drift −0,003502; comida v2 0/179; 0 violações |
+| ON 90 d b+c+d+invest+industry | probe `fb2_diag_run.gd`, `--days=90`, env `OGS_C1_INVESTMENT_ENDOGENOUS=1`/`OGS_C1_INVESTMENT_INDUSTRY=1` | `final_day=89`, `stalled_days=1` (dia 90 revertido), invariante `drift=5053.831216`; `crisis.auctions=0`; `trajectory_end=7d4ee3f1…` |
+| controle ON 90 d sem indústria | mesmo probe, `OGS_C1_INVESTMENT_INDUSTRY=0` | **verde**: `stalled_days=0`, `trajectory=06580bd0…`, drift −0,002602 |
+
+O drift do dia 90 desaparece no controle sem indústria, mas não há leilão no
+braço ON. A sonda por fase (`OGS_BANK_TRACE`) mostra o resíduo nascendo entre
+`accounting`/`prices`/`monetary` (não no leilão); desligar a manutenção b2
+temporariamente reduz o drift a 492,59, ainda acima da tolerância. A causa
+restante é um vazamento de conservação **do canal b2** (manutenção/estado
+público) fora do escopo do fix do leilão; fica bloqueando o gate.
+
+### 7.4 Caracterização medida no ON 90 d (final do dia 89 por causa do revert)
+
+- **Nascimentos/capacidade industrial nova (amostra de 5 nações do probe):**
+  CHN 7 nascimentos, +52,79 t/dia de capacidade; USA/BRA/NGA/SGP 0. Contra
+  **47,1 t/dia** de capacidade industrial nova do canal antigo no diagnóstico
+  §1.1, o b2 não escalou em 90 d.
+- **D-083 / D-126:** `mothballs=34`, `reopens=0`, `auctions=0`,
+  `auctions_unsold=0`, `layoffs=23`. O contador de hibernação é compartilhado
+  com o C6; o probe não publica a fatia `hibernated_by_b2`.
+- **Emprego industrial (5 nações):** USA 17.828; CHN 209.304; BRA 15.304;
+  NGA 44; SGP 58 (≈242,5 mil no recorte).
+- **ILO:** `unemployment_ilo=18,89%`; `unemployment_rate=46,17%`;
+  `underemployment_share_labor_force=0,64%`.
+- **Comida v2:** 25/179 nações abaixo de 0,975; mediana 1,0000.
+- **Save:** 174 KB / 861 plantas (medida do t3, não repetida aqui).
+- **365 d:** não rodado; herdaria o mesmo stall do dia 90.
+
+Artefatos: `G:/opengs_tmp/r6/fb2_on90_fix.json` e `.log`,
+`fb2_noindustry90.json`, `fb2_trace90.log`, `fb2_off10_fix.json`.
