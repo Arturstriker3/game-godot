@@ -16,9 +16,11 @@
 
 #include "sim/bank.h"
 #include "sim/investment_endogenous.h"
+#include "sim/save_state.h"
 #include "sim/sim_core.h"
 
 #include <cmath>
+#include <string>
 
 using doctest::Approx;
 
@@ -61,6 +63,37 @@ void fill_household_savings(ogs::City& city, double each) {
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
 		city.pop.stratum_savings[stratum] = each;
 	}
+}
+
+std::string first_difference(const std::string& left,
+		const std::string& right) {
+	std::size_t line = 1;
+	std::size_t begin_left = 0;
+	std::size_t begin_right = 0;
+	std::string previous;
+	while (begin_left <= left.size() && begin_right <= right.size()) {
+		std::size_t end_left = left.find('\n', begin_left);
+		std::size_t end_right = right.find('\n', begin_right);
+		if (end_left == std::string::npos) { end_left = left.size(); }
+		if (end_right == std::string::npos) { end_right = right.size(); }
+		const std::string left_line = left.substr(begin_left,
+			end_left - begin_left);
+		const std::string right_line = right.substr(begin_right,
+			end_right - begin_right);
+		if (left_line != right_line) {
+			return "linha " + std::to_string(line) + "\n  contexto: "
+				+ previous + "\n  antes: " + left_line
+				+ "\n  depois: " + right_line;
+		}
+		previous = left_line;
+		if (end_left == left.size() || end_right == right.size()) {
+			break;
+		}
+		begin_left = end_left + 1;
+		begin_right = end_right + 1;
+		++line;
+	}
+	return "sem linha diferente (tamanho diverge)";
 }
 
 }  // namespace
@@ -146,6 +179,71 @@ TEST_CASE("FB b1: credito e' M1 contra divida, nunca dinheiro gratis") {
 		== Approx(project.from_credit));
 	CHECK(city.firm_debt == Approx(project.from_credit));
 	CHECK(world.ws.bank_money_today == Approx(project.from_credit));
+}
+
+TEST_CASE("FB b1: save/load roundtrip preserva o bloco investment ON") {
+	ogs::test::PocketWorld source;
+	setup_service(source);
+	source.core.set_investment_endogenous(true);
+	ogs::City& city = source.ws.cities[0];
+	city.service_investment_day = 5;
+	city.service_margin_ema[0] = 0.123;
+	city.service_margin_obs[0] = 30;
+	city.service_margin_last_day[0] = 5;
+	city.service_depreciation_acc[0] = 7.5;
+	city.service_capital_stock[0] = 100.0;
+	city.service_shrinking[0] = true;
+	city.service_shrink_months[0] = 6;
+	city.service_profit_month = 42.0;
+	city.service_investment_budget = 21.0;
+	city.service_investment_cash_committed = 3.0;
+	city.service_depreciation_month = 1.25;
+	city.service_investment_capex_total = 20.0;
+	city.service_investment_started = 1;
+	city.service_investment_completed = 0;
+	city.service_opens_today = 0;
+	city.service_diag_margin_low[0] = 4;
+	city.service_diag_no_land[0] = 2;
+	source.ws.service_businesses.push_back(ogs::ServiceBusiness{});
+	source.ws.service_businesses.back().id = 1;
+	source.ws.service_businesses.back().sector = 0;
+	source.ws.service_businesses.back().city = city.id;
+	source.ws.service_businesses.back().capacity = 10.0;
+	source.ws.service_businesses.back().jobs = 10.0;
+	// Nome estavel: o load migra seed 0 para um hash (save antigo); usar um
+	// valor nao nulo mantem o round-trip do documento exato.
+	source.ws.service_businesses.back().name_seed = 123456789ULL;
+	source.core.rebuild_service_indexes();
+	ogs::ServiceCapexProject project = make_project();
+	project.status = ogs::ServiceCapexProject::kBuilding;
+	project.ready_day = 30;
+	project.from_savings = 20.0;
+	project.funding_source = ogs::ServiceCapexProject::kFundingSavings;
+	city.service_capex_queue.push_back(project);
+	const std::string before = ogs::save::dump_json(
+		ogs::save::to_value(source.ws, source.core));
+
+	ogs::test::PocketWorld target;
+	target.core.set_investment_endogenous(true);
+	ogs::save::from_value(target.ws, target.core,
+		ogs::save::to_value(source.ws, source.core));
+	const ogs::City& loaded = target.ws.cities[0];
+	CHECK(loaded.service_investment_day == 5);
+	CHECK(loaded.service_margin_ema[0] == Approx(0.123));
+	CHECK(loaded.service_margin_obs[0] == 30);
+	CHECK(loaded.service_depreciation_acc[0] == Approx(7.5));
+	CHECK(loaded.service_capital_stock[0] == Approx(100.0));
+	CHECK(loaded.service_shrinking[0]);
+	CHECK(loaded.service_shrink_months[0] == 6);
+	CHECK(loaded.service_profit_month == Approx(42.0));
+	CHECK(loaded.service_investment_budget == Approx(21.0));
+	CHECK(loaded.service_diag_margin_low[0] == 4);
+	REQUIRE(loaded.service_capex_queue.size() == 1);
+	CHECK(loaded.service_capex_queue[0].ready_day == 30);
+	CHECK(loaded.service_capex_queue[0].from_savings == Approx(20.0));
+	const std::string after = ogs::save::dump_json(
+		ogs::save::to_value(target.ws, target.core));
+	CHECK_MESSAGE(after == before, first_difference(before, after));
 }
 
 TEST_CASE("FB b1: fechamento nao apaga a divida do tomador") {
