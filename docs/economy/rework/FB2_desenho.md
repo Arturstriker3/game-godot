@@ -527,7 +527,9 @@ O probe só lê `get_status`, `get_services_detail`, `get_city_status` e
 ## 7. Implementação (04/12/2026, branch `rework/r6-trabalho`)
 
 **Status: implementado atrás da flag (mestra + sub-chave `industry`), sem
-flip. O gate ON 90 d ainda NÃO fecha** — ver o bloqueio abaixo.
+flip. O gate ON 90 d FECHA** (sem aborto; `stalled=0`, `drift −0,002447`).
+A causa do drift de 5.053,83 era a fatia privada da distribuição passando de
+1 quando a depreciação b2 consumia o lucro estatal — ver §7.3.
 
 ### 7.1 Commits
 
@@ -539,8 +541,9 @@ flip. O gate ON 90 d ainda NÃO fecha** — ver o bloqueio abaixo.
 | `9955e7de` | `test_investment_industry.cpp` (EMA, gatilho, funding, depreciação, D-083, bordas, OFF e t16) |
 | `49bf4690` | chave `industry_expansion` gravada só quando verdadeira (pin OFF) |
 | `870b5663` | fix de conservação do leilão + teste C++ de reprodução |
+| `fc8e3da4` | fix da distribuição (fatia privada em [0,1]) + teste C++ do drift |
 
-### 7.2 Fix do leilão (causa)
+### 7.2 Fix do leilão (necessário, mas não era a causa)
 
 `crisis::auction` chamava `auction_building(..., nullptr, ...)` e descartava o
 `bank_money_delta`. Quando o vendedor tinha dívida, o produto do leilão pagava
@@ -560,37 +563,98 @@ fora do `crisis::phase`, então precisava somar o delta como os outros callers.
   no mundo) e o drift de 5.053,83 continua idêntico. O t3 levantou a hipótese
   do leilão; ela não se sustenta para este cenário.
 
-### 7.3 Gates (sob o lock `G:/opengs_tmp/opengs_godot_test.lock`)
+### 7.3 Fix da distribuição (causa do drift do dia 90)
+
+O drift não vinha da manutenção nem do leilão. `industry_depreciation_due`
+(a depreciação NÃO monetária do b2) entra em
+`positive_total = max(0, private_profit) + max(0, state_profit) −
+depreciação`. Quando a depreciação consome o lucro estatal inteiro e ainda
+encosta no privado, `positive_total < private_profit`; a fatia privada
+`max(0, private_profit) / positive_total` passava de 1 e
+`state_distribution = distributable − modeled` ficava **negativa**. O crédito
+de `capital_income_next` (modeled) excedia o débito de `firm_pay`, e a parcela
+negativa jogava `government_budget` abaixo de zero — onde o `max(0, ...)` do
+reconcile não a vê. Resultado: dinheiro criado.
+
+No dia 90 do gate ON havia exatamente dois ofensores:
+
+| cidade | `state_distribution` | settled no accounting |
+| --- | --- | --- |
+| CHN-HAR | −7.448,18 | +4.340,466925 |
+| CHN-WEI | −7.713,14 | +3.165,436432 |
+| **soma** | | **+7.505,903356** |
+
+A sonda por fase inline (`OGS_BANK_TRACE`, medida temporária) mostrava o
+salto do `settled` (dinheiro − pendência de contadores) entre `trade`
+(≈0) e `accounting` (+7.505,903356); o fiscal reduzia parte e o invariante
+do dia acusava o resíduo de **5.053,831216**.
+
+- **Fix:** `private_share` limitada a [0,1] (`sim_core.cpp`). A parcela
+  estatal nunca fica negativa e o crédito nunca excede o débito.
+- **Prova negativa:** `test_investment_industry.cpp`, caso "depreciacao
+  industrial nao cria dinheiro na distribuicao" (lucro privado 1.000,
+  depreciação 500). Sem o fix: `government_budget = −500` e `money_total
+  +500`; com o fix: 0 e 0. A suíte completa (375 casos) fica verde.
+- O fix do leilão (§7.2) continua necessário e independente.
+
+### 7.4 Gates (sob o lock `G:/opengs_tmp/opengs_godot_test.lock`)
 
 | braço | comando | resultado |
 | --- | --- | --- |
 | OFF 10 d | `c1 --days=10 --r5-diag` | `trajectory=d5365133…` **byte-igual ao pin**; drift −0,003502; comida v2 0/179; 0 violações |
-| ON 90 d b+c+d+invest+industry | probe `fb2_diag_run.gd`, `--days=90`, env `OGS_C1_INVESTMENT_ENDOGENOUS=1`/`OGS_C1_INVESTMENT_INDUSTRY=1` | `final_day=89`, `stalled_days=1` (dia 90 revertido), invariante `drift=5053.831216`; `crisis.auctions=0`; `trajectory_end=7d4ee3f1…` |
-| controle ON 90 d sem indústria | mesmo probe, `OGS_C1_INVESTMENT_INDUSTRY=0` | **verde**: `stalled_days=0`, `trajectory=06580bd0…`, drift −0,002602 |
+| ON 90 d b+c+d+invest+industry | probe `fb2_diag_run.gd`, `--days=90`, env `OGS_C1_INVESTMENT_ENDOGENOUS=1`/`OGS_C1_INVESTMENT_INDUSTRY=1` | **verde**: `final_day=90`, `stalled_days=0`, 0 violações, `drift=−0,002447`; `trajectory=c2097284…`; comida v2 26/179 |
+| controle ON 90 d sem indústria | mesmo probe, `OGS_C1_INVESTMENT_INDUSTRY=0` | **verde** na medição anterior: `trajectory=06580bd0…`, drift −0,002602. O clamp é identidade quando `industry_depreciation_due=0` (só existe com a indústria b2 ligada) |
+| RT ON 31 d | `economy_save_load_roundtrip_test.gd --days=31 --save-at=30` | **bit-exato** (0 diffs): `save=05026b40…`, `status=1a41ebf7…`, 44,64 MB; bloco `investment_industry` 174.025 bytes / 861 plantas |
+| ON 365 d | probe `fb2_diag_run.gd`, `--days=365` | ver §7.6 |
 
-O drift do dia 90 desaparece no controle sem indústria, mas não há leilão no
-braço ON. A sonda por fase (`OGS_BANK_TRACE`) mostra o resíduo nascendo entre
-`accounting`/`prices`/`monetary` (não no leilão); desligar a manutenção b2
-temporariamente reduz o drift a 492,59, ainda acima da tolerância. A causa
-restante é um vazamento de conservação **do canal b2** (manutenção/estado
-público) fora do escopo do fix do leilão; fica bloqueando o gate.
+O drift do dia 90 não era manutenção nem leilão: era a distribuição com
+`private_share > 1` (§7.3). Desligar a manutenção reduzia o drift porque
+mudava a liquidez que disparava a distribuição negativa, não porque a
+manutenção fosse o vazamento.
 
-### 7.4 Caracterização medida no ON 90 d (final do dia 89 por causa do revert)
+### 7.5 Caracterização medida no ON 90 d (dia 90 fechado)
 
 - **Nascimentos/capacidade industrial nova (amostra de 5 nações do probe):**
-  CHN 7 nascimentos, +52,79 t/dia de capacidade; USA/BRA/NGA/SGP 0. Contra
-  **47,1 t/dia** de capacidade industrial nova do canal antigo no diagnóstico
-  §1.1, o b2 não escalou em 90 d.
+  CHN 8 nascimentos, +57,13 t/dia de capacidade; USA/BRA/NGA/SGP 0. O total
+  fica pouco acima dos **47,1 t/dia** do canal antigo no diagnóstico §1.1, mas
+  concentrado só na CHN: o b2 ainda não escalou em 90 d.
 - **D-083 / D-126:** `mothballs=34`, `reopens=0`, `auctions=0`,
-  `auctions_unsold=0`, `layoffs=23`. O contador de hibernação é compartilhado
-  com o C6; o probe não publica a fatia `hibernated_by_b2`.
-- **Emprego industrial (5 nações):** USA 17.828; CHN 209.304; BRA 15.304;
-  NGA 44; SGP 58 (≈242,5 mil no recorte).
-- **ILO:** `unemployment_ilo=18,89%`; `unemployment_rate=46,17%`;
-  `underemployment_share_labor_force=0,64%`.
-- **Comida v2:** 25/179 nações abaixo de 0,975; mediana 1,0000.
-- **Save:** 174 KB / 861 plantas (medida do t3, não repetida aqui).
-- **365 d:** não rodado; herdaria o mesmo stall do dia 90.
+  `auctions_unsold=0`, `layoffs=23`, `jobs_cut=195,09`,
+  `liquidations=0`. O contador de hibernação é compartilhado com o C6; o
+  probe não publica a fatia `hibernated_by_b2`.
+- **Emprego industrial (5 nações):** USA 17.827,94; CHN 209.265,32;
+  BRA 15.304,15; NGA 44,06; SGP 57,80 (≈242,5 mil no recorte).
+- **ILO:** `unemployment_ilo=18,885%`; `unemployment_rate=46,211%`;
+  `underemployment_share_labor_force=1,912%`.
+- **Comida v2:** 26/179 nações abaixo de 0,975; mediana 1,0000; média 0,9488.
+- **Crédito/IA (C3/D-131):** 78 investimentos (49 privados + 29 de grupo);
+  empréstimos 96,59 M; 120 renegociações; multa 35.295,56; rescisão
+  234.102,76.
+- **Dinheiro:** `money_end=6.538.873.440,10`;
+  `bank_money_delta_total=13.038.691,05`.
+- **Save:** 44,64 MB no dia 31; 861 plantas; bloco industrial 174.025 bytes.
 
-Artefatos: `G:/opengs_tmp/r6/fb2_on90_fix.json` e `.log`,
-`fb2_noindustry90.json`, `fb2_trace90.log`, `fb2_off10_fix.json`.
+### 7.6 365 d (desanexado, fechado)
+
+- **Gate:** `final_day=365`, `stalled=0`, 0 violações, `drift=+0,006053`
+  (máximo diário +0,006220); `trajectory=84bd0f8c…`. Sem aborto.
+- **Indústria (amostra de 5 nações):** 96 nascimentos (CHN 80, +2.017,83 t/dia
+  de capacidade; USA 12, +198,96; BRA 4, +59,99; NGA/SGP 0). A CHN termina com
+  27.730 t/dia e 207.902 vagas industriais; a capacidade cresce devagar, mas
+  agora de forma contínua.
+- **D-126 / D-083:** `mothballs=66`, `reopens=0`, `auctions=0`,
+  `auctions_unsold=0`, `layoffs=29`, `jobs_cut=214,80`, `liquidations=0`,
+  `renegotiations=296`, rescisão 257.758,17.
+- **ILO:** `unemployment_ilo=5,463%`; `unemployment_rate=55,574%`;
+  `underemployment_share_labor_force=2,284%`.
+- **Comida v2:** 53/179 nações abaixo de 0,975; mediana 1,0000; média 0,8813
+  (pior PNG 0,0802). No patamar do 365 d do R6b ICP (54/179).
+- **Dinheiro:** `money_end=6.594.584.790,70`;
+  `bank_money_delta_total=62.936.738,44`.
+- **IA/crédito:** 272 investimentos (216 privados + 56 de grupo); 16.389
+  empréstimos; 125 calotes; baixas 6.148.732,73.
+
+Artefatos: `G:/opengs_tmp/r6/fb2_on90_final.json` e `.log`,
+`fb2_off10_final.json` e `.log`, `fb2_rt_on31_final.log`,
+`fb2_on365.json` e `.log`; reprodução do drift sem o fix em
+`fb2_trace_nofix.log`/`.json`.
