@@ -152,6 +152,11 @@ const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.jso
 ## Só é lida com `rework.services_demand` ON; a nação sem linha usa o fallback
 ## declarado do grupo de renda. Ausente com a flag ON é erro visível (guarda).
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+## ESCALA leva 4 (D-ESC-11/12): emprego setorial ILO 2026 e salario
+## convergido do estrato. So' sao lidos com `rework.day0_realistic` ON;
+## ausencia com a flag ON e' erro visivel (nunca kServiceShare=0,30 nem 0,15).
+const SECTOR_EMPLOYMENT_2026_PATH := "res://data/definitions/economy/sector_employment_2026.json"
+const SERVICE_WAGE_SEED_PATH := "res://data/definitions/economy/service_wage_seed_2026.json"
 ## §19 (W0): solo urbano, moradia e prefeitura por cidade.
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
@@ -242,11 +247,13 @@ func _ready() -> void:
 	# Ausente ou desligada: nenhuma mudanca (mundo bit-identico).
 	# R6b: `services_demand` controla a guarda do dado ICP (flag OFF = inerte).
 	var services_demand_on := false
+	var day0_realistic_on := false
 	if sim.has_method("set_rework_params"):
 		var rework := _load_json_dict_optional(REWORK_PATH)
 		if not rework.is_empty():
 			sim.set_rework_params(rework)
 			services_demand_on = bool(rework.get("services_demand", false))
+			day0_realistic_on = bool(rework.get("day0_realistic", false))
 			# R6a: log do estado efetivo da reparticao da cesta (flip: ON).
 			if sim.has_method("get_rework_params"):
 				var rework_state: Variant = sim.get_rework_params()
@@ -274,6 +281,17 @@ func _ready() -> void:
 	# compilado das mesmas âncoras.
 	if sim.has_method("set_sector_employment"):
 		sim.set_sector_employment(_load_json_dict(SECTOR_EMPLOYMENT_PATH))
+	# ESCALA leva 4: emprego setorial ILO 2026 e salario convergido do estrato.
+	# As duas definicoes sao opcionais no binario; com `day0_realistic` ON a
+	# guarda abaixo torna ausencia visivel (push_error) e o seed recusa.
+	var sector_2026 := _load_json_dict_optional(SECTOR_EMPLOYMENT_2026_PATH)
+	if sim.has_method("set_sector_employment_2026"):
+		sim.set_sector_employment_2026(sector_2026)
+	var service_wage_seed := _load_json_dict_optional(SERVICE_WAGE_SEED_PATH)
+	if sim.has_method("set_service_wage_seed"):
+		sim.set_service_wage_seed(service_wage_seed)
+	_verify_day0_realistic_load(sim, sector_2026, service_wage_seed,
+		day0_realistic_on)
 	# B1: estrutura etária por nação (definição estática). Antes do mundo, como
 	# as demais definições; binário anterior ao B1 não tem o método.
 	if sim.has_method("set_age_structure"):
@@ -372,6 +390,11 @@ func _ready() -> void:
 	# Aplica a geografia real (aptidão de culturas + reservas minerais) desde o
 	# início — sem prospecção: todo depósito é conhecido.
 	geo.apply_to_sim(sim, _cities_with_center())
+	# ESCALA leva 4 (D-ESC-17): seed do dia 0 realista, DEPOIS da geografia
+	# (forca de trabalho/renda/precos finais) e antes do primeiro tick. No-op
+	# com a flag OFF. O load nunca chama este metodo (save nao re-semeia).
+	if sim.has_method("apply_day0_realistic"):
+		sim.apply_day0_realistic()
 	# G (D-096): agricultura sazonal DEPOIS da geografia (a área por cidade vem
 	# da capacidade de terra que a geografia declara). Declara plano de safra,
 	# estoque inicial, perdas, prateleira e fertilizante; sem os arquivos o
@@ -637,6 +660,46 @@ func _verify_service_consumption_shares_load(
 	push_error(("R6b: services_demand ON e service_consumption_shares.json "
 		+ "ausente/vazio/incompleto (%d/%d nações); o envelope D1 usaria o "
 		+ "fallback do grupo em silêncio") % [loaded, expected])
+
+
+## ESCALA leva 4 (guarda anti-silencio): com `rework.day0_realistic` ON, o seed
+## usa sector_employment_2026.json e service_wage_seed_2026.json. Ausencia/vazio
+## faria o mundo voltar em silencio ao kServiceShare=0,30 / w=0,15; e' erro
+## visivel. Com a flag OFF a carga e' inerte (nenhum erro).
+func _verify_day0_realistic_load(sim: Object, sector: Dictionary,
+		wage: Dictionary, day0_on: bool) -> void:
+	if not day0_on:
+		return
+	var expected_sector := 0
+	var sector_nations: Variant = sector.get("nations", {})
+	if sector_nations is Dictionary:
+		expected_sector = (sector_nations as Dictionary).size()
+	var loaded_sector := -1
+	if sim.has_method("get_sector_employment_2026_info"):
+		var raw: Variant = sim.get_sector_employment_2026_info()
+		if raw is Dictionary:
+			loaded_sector = int((raw as Dictionary).get("nations", -1))
+	if expected_sector <= 0 or loaded_sector != expected_sector:
+		push_error(("ESCALA: day0_realistic ON e sector_employment_2026.json "
+			+ "ausente/vazio/incompleto (%d/%d nacoes); o seed recusa em vez "
+			+ "de cair no kServiceShare=0,30") % [loaded_sector, expected_sector])
+	var expected_wage := 0
+	var wage_nations: Variant = wage.get("nations", {})
+	if wage_nations is Dictionary:
+		expected_wage = (wage_nations as Dictionary).size()
+	var loaded_wage := -1
+	if sim.has_method("get_service_wage_seed_info"):
+		var raw_wage: Variant = sim.get_service_wage_seed_info()
+		if raw_wage is Dictionary:
+			loaded_wage = int((raw_wage as Dictionary).get("nations", -1))
+	if expected_wage <= 0 or loaded_wage != expected_wage:
+		push_error(("ESCALA: day0_realistic ON e service_wage_seed_2026.json "
+			+ "ausente/vazio/incompleto (%d/%d nacoes); o seed recusa em vez "
+			+ "de usar w=0,15 em silencio") % [loaded_wage, expected_wage])
+	if expected_sector > 0 and loaded_sector == expected_sector \
+			and expected_wage > 0 and loaded_wage == expected_wage:
+		print("[ESCALA] day0_realistic: %d nacoes de emprego ILO + %d de w_s"
+			% [loaded_sector, loaded_wage])
 
 
 ## R5c (fix do QA): prova de boot da carga do D6 e guarda anti-silêncio. O

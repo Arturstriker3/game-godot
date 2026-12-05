@@ -231,10 +231,11 @@ double zone_usage(const WorldState& ws, std::size_t city_index, int zone) {
 		return std::max(0.0, usage - std::max(0.0, house.informal_units));
 	}
 	if (zone == ZONE_COM) {
-		// Empregos dos negócios de serviço ativos (cada negócio declara `jobs`).
-		// Índice por cidade (montado no início do dia) evita varrer 60 mil
-		// negócios a cada decisão de abertura; o fallback cobre um estado em
-		// que o índice ainda não foi refeito.
+		// Empregos dos negócios de serviço ativos (cada negócio declara `jobs`),
+		// nas DUAS representações: individuais + agregado cidade×setor
+		// (D-MEM-01). Índice por cidade (montado no início do dia) evita varrer
+		// 60 mil negócios a cada decisão de abertura; o fallback cobre um estado
+		// em que o índice ainda não foi refeito.
 		if (city_index < ws.service_by_city.size()) {
 			for (const int business_index : ws.service_by_city[city_index]) {
 				if (business_index >= 0
@@ -246,11 +247,39 @@ double zone_usage(const WorldState& ws, std::size_t city_index, int zone) {
 						static_cast<std::size_t>(business_index)].jobs);
 				}
 			}
-			return usage;
+		} else {
+			for (const ServiceBusiness& business : ws.service_businesses) {
+				if (!business.bankrupt && business.city == city_id) {
+					usage += std::max(0.0, business.jobs);
+				}
+			}
 		}
-		for (const ServiceBusiness& business : ws.service_businesses) {
-			if (!business.bankrupt && business.city == city_id) {
-				usage += std::max(0.0, business.jobs);
+		// FIX (ESCALA §12.13): a cauda agregada ocupa a MESMA zona que as
+		// firmas individuais. Sem esta soma a zona parecia vazia no caminho ON
+		// e o crescimento era aprovado sem solo.
+		if (city_index < ws.service_aggregate_by_city.size()) {
+			for (const int aggregate_index :
+					ws.service_aggregate_by_city[city_index]) {
+				if (aggregate_index < 0
+						|| static_cast<std::size_t>(aggregate_index)
+							>= ws.service_aggregates.size()) {
+					continue;
+				}
+				const ServiceAggregate& aggregate =
+					ws.service_aggregates[
+						static_cast<std::size_t>(aggregate_index)];
+				if (aggregate.count > 0 && aggregate.sector >= 0
+						&& aggregate.sector < kMaxServiceSectors) {
+					usage += std::max(0.0, aggregate.jobs);
+				}
+			}
+		} else {
+			for (const ServiceAggregate& aggregate : ws.service_aggregates) {
+				if (aggregate.count > 0 && aggregate.city == city_id
+						&& aggregate.sector >= 0
+						&& aggregate.sector < kMaxServiceSectors) {
+					usage += std::max(0.0, aggregate.jobs);
+				}
 			}
 		}
 		return usage;
@@ -377,6 +406,7 @@ void phase_month(WorldState& ws) {
 		usage[index * ZONE_COUNT + ZONE_RES] = units;
 	}
 	const bool have_service_index = ws.service_by_city.size() >= count;
+	const bool have_aggregate_index = ws.service_aggregate_by_city.size() >= count;
 	for (std::size_t index = 0; index < count; ++index) {
 		if (!due_mask[index]) {
 			continue;
@@ -395,18 +425,47 @@ void phase_month(WorldState& ws) {
 				usage[index * ZONE_COUNT + ZONE_COM]
 					+= std::max(0.0, business.jobs);
 			}
-			continue;
-		}
-		// Índice indisponível (mundo recém-carregado sem o catálogo): varredura
-		// global, o caminho anterior — ausência explícita, sem inventar uso.
-		for (const ServiceBusiness& business : ws.service_businesses) {
-			if (business.bankrupt) {
-				continue;
+		} else {
+			// Índice indisponível (mundo recém-carregado sem o catálogo): varredura
+			// global, o caminho anterior — ausência explícita, sem inventar uso.
+			for (const ServiceBusiness& business : ws.service_businesses) {
+				if (business.bankrupt) {
+					continue;
+				}
+				const int found = city_index_of(ws, business.city);
+				if (found >= 0 && static_cast<std::size_t>(found) == index) {
+					usage[index * ZONE_COUNT + ZONE_COM]
+						+= std::max(0.0, business.jobs);
+				}
 			}
-			const int found = city_index_of(ws, business.city);
-			if (found >= 0 && static_cast<std::size_t>(found) == index) {
+		}
+		// FIX (ESCALA §12.13): a cauda agregada ocupa a mesma zona COM.
+		if (have_aggregate_index) {
+			for (const int aggregate_index :
+					ws.service_aggregate_by_city[index]) {
+				if (aggregate_index < 0 || static_cast<std::size_t>(
+						aggregate_index) >= ws.service_aggregates.size()) {
+					continue;
+				}
+				const ServiceAggregate& aggregate =
+					ws.service_aggregates[static_cast<std::size_t>(
+						aggregate_index)];
+				if (aggregate.count <= 0) {
+					continue;
+				}
 				usage[index * ZONE_COUNT + ZONE_COM]
-					+= std::max(0.0, business.jobs);
+					+= std::max(0.0, aggregate.jobs);
+			}
+		} else {
+			for (const ServiceAggregate& aggregate : ws.service_aggregates) {
+				if (aggregate.count <= 0) {
+					continue;
+				}
+				const int found = city_index_of(ws, aggregate.city);
+				if (found >= 0 && static_cast<std::size_t>(found) == index) {
+					usage[index * ZONE_COUNT + ZONE_COM]
+						+= std::max(0.0, aggregate.jobs);
+				}
 			}
 		}
 	}

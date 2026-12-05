@@ -454,6 +454,83 @@ Para cada sub-fase:
 - Save: versão 46 mantida; blocos novos só existem com a flag e são lidos por
   presença (mesmo padrão do R5a/R5g), sem reprojeção no load.
 
+## Dieta de memória M2 (D-MEM, 05/12/2026)
+
+**Objetivo:** cortar a cauda de serviços (2,72 M firmas no seed dia-0) para um
+agregado cidade×setor sem mudar o resultado econômico; save v47 e RT em dois
+processos. Detalhe em `ESCALA_desenho.md` §12.11. **Flip proibido.**
+
+### Passos e commits
+
+| Passo | Commit | Conteúdo |
+|---|---|---|
+| 1 | `dcd01cd1` | `ServiceAggregate` cidade×setor + equivalência de somas |
+| 2 | `802a35e2` | caminho ON usa os agregados nas equações |
+| 3 | `e533d60a` | save v47 (`service_aggregates`/`service_aggregate_layout`, individuais com `owner_kind`/`group_id`, compactação one-time e contagem publicada) |
+| 4 | `5c7d70f6` | harness RT em dois processos (`--phase=straight/split/both`, digest SHA-256 do arquivo, transporte binário) |
+
+O fix de build do passo 3 foi o helper `field(value, key)` em
+`tests/test_service_aggregate_save.cpp` (`Value::get` exige fallback) e os
+pins de versão 46 → 47. `sim_unit_tests` **388/388 (14.069 asserções)**.
+
+### Equivalência OFF (31 = 30+1)
+
+- RT OFF no HEAD: `save=7f53cd2e…`, `status=634fabfe…`, `load diff: nenhum`,
+  0 diffs, 41,63 MB.
+- O status é o pin `634fabfe…`; o save re-baselinou de `21574544…` (schema
+  v46) para `7f53cd2e…` por causa do `"version": 47` — o único campo que muda
+  no caminho OFF, como o desenho previu.
+
+### Validação final (passo 5, desanexada)
+
+Driver `G:/opengs_tmp/r6/escala_diet_val.ps1` (run_locked + guarda de 6 GB):
+probe de memória por fase, dia 0 × tabela §11.2 e RT ON
+(`day0_realistic + b+c+d + invest + industry + service_tail_aggregate`).
+Saída: `G:/opengs_tmp/r6/escala_diet_val.json`; status em
+`escala_diet_val_status.txt`. Disparado em 05/12/2026 ~11:40 BRT, sem espera.
+
+**Resultado: PASS (pós-fix do harness).** As três fases saíram com `exit=0`;
+o FAIL inicial era bug do driver (`String(...)` nas linhas 104–106 e exit
+code contaminado pelo output do `run_locked`). O harness corrigido foi
+versionado em `tools/escala_diet_val.ps1` (com `-NoRun`) e o veredito foi
+regenerado só dos artefatos: `rt_ok=true`, save `5a96f6b5…`/status
+`2f49d16b…` idênticos, `load_diff` vazio; picos 0,69/0,66/1,44 GB. Dia 0
+USA/NGA ≤0,023% do §11.2 nos campos comparáveis. Achado NGA:
+`employed`/`unemployment_rate` são o contador **formal**
+(`u_ILO = u_formal×(1−informal)`); semântica, não bug do seed — detalhe em
+`ESCALA_desenho.md` §11.8.1.
+
+### Fix pós-QA (05/12/2026)
+
+O QA reprovou o caminho ON em dois pontos; ambos corrigidos com teste próprio,
+sem flip e sem merge:
+
+| Fix | Commit | Causa | Correção e prova |
+|---|---|---|---|
+| 1 (bloqueador) | `af7cebbb` | `labor.cpp` e `seed_services_demand` somavam formal só de `service_businesses`; no dia 1 o formal zerava (ILO ~20%) | `SimCore::service_formal_jobs` soma businesses + aggregates; `test_service_formal_aggregate` prova 80 = 80 em ≤1e-9 no seed e no dia 1 |
+| 2 (zona) | `17cacb51` | `zone_usage(ZONE_COM)` ignorava o agregado; o seed e o crescimento não enxergavam a COM ocupada | uso soma agregados; seed limita o formal à capacidade COM e declara o excedente no split informal + `day0_config_note`; `service_open`/`funded` barram com a zona cheia; testes em `test_service_aggregate_zone` e `test_day0_realistic` |
+
+`sim_unit_tests` **393/393 (14.112 asserções)**, exit 0. A DLL Debug foi
+refeita (14:08 BRT) e os gates pós-fix rodam desanexados com guarda de 6 GB:
+`G:/opengs_tmp/r6/escala_fix_on10.json` / `escala_fix_on90.json`
+(status `gates_fix_r6_status.txt`). O 10 d fechou com trajectory `604febe0…`,
+drift −0,003497, comida v2 0/179 e 0 violações; o ILO global ficou em
+20,9098% — **não caiu** vs o pré-fix (20,9105% no dia 10), porque o formal
+publicado não é o total que alimenta o matching (`service_jobs = formal +
+legado`); o bloqueador era de publicação, não do emprego total. O 90 d segue
+em execução. Detalhe e hipótese em `ESCALA_desenho.md` §12.13.
+
+### Pendências
+
+- Gates 10 d / 90 d do mundo novo pós-dieta (`escala_diet_on10.json` /
+  `escala_diet_on90.json`) em disparo desanexado; fecham a caracterização da
+  leva 4 para o QA. Os gates **pós-fix** são `escala_fix_on10.json` /
+  `escala_fix_on90.json` (§12.13) e substituem a leitura daqueles.
+- UI da cauda (D-MEM-05) e flip (só com a validação final + aceite do dono).
+- `from_snapshot_file` não restaura `nation_labor`/nomes de banco no v47; o RT
+  contorna com `var_to_bytes` e o conserto fica para uma leva própria.
+- Dieta do bloco `cities` (segunda ordem).
+
 ## Riscos
 
 - Re-baseline do mundo inteiro no R6a (todos os pins OFF/ON anteriores deixam de
@@ -479,3 +556,68 @@ formalização do R6c (loop de política emergente), e previdência = transferê
 aos 65+ das coortes do R5c financiada pela folha formal. Nada hardcoded;
 registrado em 03/12/2026 a pedido do dono.
 
+## Sustentação leva A — contrato do seed (05/12/2026)
+
+Diagnóstico em `ESCALA_desenho.md` §14; implementação e série antes/depois em
+§14.8. Base `280bca19`; commits `13c4f8cd` (C-EMP-SEED), `d978e987`
+(C-WAGE-SEED), `c361da91` (C-H4-DENOM) e `ebeefca9` (C-MATCH). Quatro fixes
+de **contrato**; nenhuma constante de comportamento calibrada; o caminho OFF
+continua byte-igual.
+
+| contrato | arquivo | prova |
+|---|---|---|
+| C-EMP-SEED | `labor.cpp` | o 1º tick nasce do E0 (`employed_by_level`), não das vagas; dia 1 == E0 (EUA 61,39 M) |
+| C-WAGE-SEED | `day0_realistic.cpp` | `Σ(mix × wage_by_level) == w_s`; folha cheia do dia 1 = `S × power × w_s` (EUA 10,29 M) |
+| C-H4-DENOM | `day0_realistic.{h,cpp}` | W/R/H4 na base total `S × w_s`; NGA W 0,0484 → 0,706 M |
+| C-MATCH | `labor.cpp` | matching recebe posição total (emprego + V_posted); separação reposta com vaga+caixa |
+
+**Medições (desanexadas, guarda de 6 GB).** Sonda `G:/opengs_tmp/r6/sustA_diag11.*`:
+EUA ILO 4,28 → 4,28 (dia 1) → 3,69 (dia 10); NGA 11,02 → 11,02 → 10,42;
+folha cheia do dia 1 = P (EUA 10,29 M; NGA 0,60 M), sem salto. Gates
+`escala_sustA_on10.json` (`trajectory=d3e6a502`, 0 falências, 0 violações,
+drift −0,003497, comida 0/179) e `escala_sustA_on90.json`
+(`trajectory=27d5d471`, 0 falências, 0 violações, drift −0,002988, comida
+23/179). **OFF 10 d `d5365133`** byte-igual ao pin. **RT ON 31 = 30+1**
+`save=41e5d53e…`/`status=36c279ce…`, 0 diffs (46,44 MB). `sim_unit_tests`
+**396/396 casos, 14.135 asserções**, exit 0.
+
+## Sustentação leva B — demanda de serviço (05/12/2026)
+
+Fecha o **C-HH-H** do §14.6/`ESCALA_desenho.md` §14.9. Base `5c279422`;
+commits `97b57a51` (serviço aditivo como fatia do consumo total),
+`e30f56b0` (OFF bit a bit) e `4126e73d` (σ do agregado + water-filling).
+Nenhuma constante de comportamento calibrada.
+
+**Causa.** O envelope D1 era aplicado só ao orçamento discricionário dos
+degraus Maslow 2..4 (`target` sem comida/aluguel), e o serviço era carvado
+de dentro da cesta de bens. O agregado batia `σ` do orçamento, não do
+consumo: EUA dia 10, 0,618 M sobre 3,683 M = **16,8%** contra `σ=60,6%`.
+Além disso, `S/(S+N)=σ` é da **cidade**, não de cada quintil; por quintil,
+o pobre batia no teto e o rico (N pequeno) não puxava o total (53,2%).
+
+**Contrato.** `S = σ/(1−σ)·N`, com `N` = comida + aluguel + bens realizados;
+serviço **aditivo** à cesta, pago depois dos bens, capado pelo orçamento do
+dia (`needs_budget − bens`). O total é único por cidade e o water-filling
+distribui por `N_s`, capando cada quintil e redistribuindo a sobra. Comida,
+aluguel e poupança-alvo continuam na frente; sem renda, `S` fica abaixo de
+`σ·C`. OFF 10 d `d5365133` byte-igual.
+
+**Resultado (EUA, sonda `sustB_diag11_final.json`).** Gasto de serviço
+0,618 M → **4,844 M** no dia 10 (×7,8); `serv/C` 16,8% → **60,6%**;
+receita de serviço 7,73 M → 11,96 M; famílias 0,62 M → 4,84 M; B2B+governo
+~6,66 M (o circuito deixa de ser sustentado só pelo H4). NGA 0,068 →
+0,729 M (×10,7), `serv/C` 52,97% com `σ=53,40%`. ILO EUA 3,69% e NGA
+10,33% no dia 10 (mesma trajetória da leva A).
+
+**Resíduo (desenho, não calibrado).** H alvo 8,55 M vs 4,84 M porque
+`C` realizado = 7,99 M (não os 11,07 M do ponto fixo): `N` = 3,15 M contra
+4,36 M. O envelope entrega `σ×C`; falta tamanho da cesta não-serviço/
+piso de poupança — re-âncora com dado é decisão do dono.
+
+**Provas.** `sim_unit_tests` **399/399** (14.152 asserções); OFF 10 d
+`d5365133`; RT ON 31 `dbd383d6…`/`5749ee9b…` 0 diffs (46,59 MB); gates
+ON `escala_sustB_on10.json` (`c45c74ec`, comida `0/179`, drift
+`−0,0034969`) e `escala_sustB_on90.json` (`96c44cd1`, comida `23/179`,
+drift `−0,003151`), 0 falências/0 violações. No 90 d o R5.0 global cai de
+0,122015 (leva A) para **0,106011** (mais demanda de serviço → mais
+emprego), sem falência/violação; comida v2 23/179, igual à leva A.

@@ -29,6 +29,25 @@
     ]
   },
   "datasets": [
+    "sector_employment_2026",
     "service_consumption_shares"
-  ]
+  ],
+  "sector_employment_2026": {
+    "file": "sector_employment_2026.json",
+    "builder": "tools/data_pipeline/build_sector_employment.py",
+    "retrieved": "2026-12-04",
+    "coverage": 170,
+    "sources": [
+      {
+        "id": "ilostat_emp_sector",
+        "file": "ilostat_EMP_TEMP_SEX_ECO_NB_A.csv",
+        "publisher": "ILOSTAT (International Labour Organization)",
+        "url": "https://rplumber.ilo.org/data/indicator/?id=EMP_TEMP_SEX_ECO_NB_A&type=code&format=.csv&lang=en",
+        "retrieved": "2026-12-04",
+        "bytes": 44676830,
+        "sha256": "7ee93c023443e913100bb1b766859c9c3ae7f0bab0149f3e78b50c69f993d1ea",
+        "role": "emprego por setor, ambos os sexos (milhares)"
+      }
+    ]
+  }
 }

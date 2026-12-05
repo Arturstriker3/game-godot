@@ -9,6 +9,7 @@
 #include "sim/bank_crisis.h"
 #include "sim/central_bank.h"
 #include "sim/crisis.h"
+#include "sim/day0_realistic.h"
 #include "sim/ai_brain.h"
 #include "sim/efficiency.h"
 #include "sim/exchange.h"
@@ -509,6 +510,17 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_service_consumption_shares);
 	ClassDB::bind_method(D_METHOD("get_service_consumption_shares_info"),
 	                     &EconomySim::get_service_consumption_shares_info);
+	// ESCALA leva 4: emprego setorial ILO 2026 + salario convergido do estrato.
+	ClassDB::bind_method(D_METHOD("set_sector_employment_2026", "data"),
+	                     &EconomySim::set_sector_employment_2026);
+	ClassDB::bind_method(D_METHOD("get_sector_employment_2026_info"),
+	                     &EconomySim::get_sector_employment_2026_info);
+	ClassDB::bind_method(D_METHOD("set_service_wage_seed", "data"),
+	                     &EconomySim::set_service_wage_seed);
+	ClassDB::bind_method(D_METHOD("get_service_wage_seed_info"),
+	                     &EconomySim::get_service_wage_seed_info);
+	ClassDB::bind_method(D_METHOD("apply_day0_realistic"),
+	                     &EconomySim::apply_day0_realistic);
 	ClassDB::bind_method(D_METHOD("set_region_infra", "data"),
 	                     &EconomySim::set_region_infra);
 	ClassDB::bind_method(D_METHOD("set_region_property", "data"),
@@ -3774,6 +3786,14 @@ Dictionary EconomySim::get_day_summary() {
 	root[k.depleted_mines] = ws_.depleted_mines;
 	root[k.service_businesses] = get_service_business_count();
 	root[k.service_bankruptcies] = ws_.service_bankruptcies;
+	// D-MEM-04/05: layout agregado e relatorio one-time (so' quando ativos).
+	if (ws_.service_tail_aggregate || !ws_.service_aggregates.empty()) {
+		root["service_aggregate_layout"] = 1;
+	}
+	if (ws_.service_aggregate_compacted) {
+		root["service_aggregate_compacted_firms"] =
+			ws_.service_aggregate_compacted_firms;
+	}
 	Array violations;
 	violations.resize(static_cast<int>(ws_.invariant_violations.size()));
 	for (std::size_t index = 0; index < ws_.invariant_violations.size(); ++index) {
@@ -5095,6 +5115,15 @@ void EconomySim::set_sector_employment(const Variant& data) {
 	status_invalidate();
 }
 
+// ESCALA leva 4 (D-ESC-17): aplica o seed do dia 0 realista. Chamado pelo
+// GDScript depois da geografia (forca/renda/precos finais) e antes do primeiro
+// tick. No-op com a flag OFF; o load nao passa por aqui.
+void EconomySim::apply_day0_realistic() {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sim_core_.seed_day0_realistic();
+	status_invalidate();
+}
+
 // ---------------------------------------------------------------------------
 // B1 â€” ESTRUTURA ETÃRIA (data/definitions/population/age_structure_2026.json)
 //
@@ -5731,6 +5760,34 @@ void EconomySim::set_income_groups(const Variant& data) {
 		return;
 	}
 	ws_.income_groups = std::move(parsed);
+	// ESCALA leva 4 (D-ESC-11): o MESMO labor_market_2026.json traz a taxa ILO
+	// em `nations.<tag>.unemployment_rate`. O mapa de grupos costuma vir de
+	// `income_group_by_nation` (tags -> string), entao a taxa e' lida do bloco
+	// `nations` separadamente. Valor invalido fica fora: o seed recusa a
+	// nacao (no_data), nunca inventa 0%.
+	const Dictionary rate_nations = root.get("nations", Dictionary());
+	const Array rate_tags = rate_nations.keys();
+	for (int index = 0; index < rate_tags.size(); ++index) {
+		const String tag = String(rate_tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = rate_nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary entry_dict = entry;
+		double rate = static_cast<double>(
+			entry_dict.get("unemployment_rate", -1.0));
+		if (!std::isfinite(rate) || rate < 0.0 || rate >= 1.0) {
+			rate = static_cast<double>(
+				entry_dict.get("unemployment_rate_pct", -1.0)) / 100.0;
+		}
+		if (!std::isfinite(rate) || rate < 0.0 || rate >= 1.0) {
+			continue;
+		}
+		ws_.unemployment_rates[std::string(tag.utf8().get_data())] = rate;
+	}
 	++status_static_version_;
 }
 
@@ -6099,6 +6156,8 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		entry["id"] = business.id;
 		entry["sector"] = String(
 			ws_.service_sectors[static_cast<std::size_t>(business.sector)].id.c_str());
+		entry["owner_kind"] = business.owner_kind;
+		entry["group_id"] = String(business.group_id.c_str());
 		entry["owner_stratum"] = business.owner_stratum;
 		entry["capacity"] = business.capacity;
 		entry["jobs"] = business.jobs;
@@ -6117,6 +6176,42 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		businesses.append(entry);
 	}
 	out["businesses"] = businesses;
+	// D-MEM-05: uma linha por setor com a contagem estatistica. A UI nova
+	// (leva separada) lista individuais + esta linha; o total continua em
+	// `service_businesses`.
+	Array aggregates;
+	const std::size_t detail_city_index =
+		static_cast<std::size_t>(found->second);
+	if (detail_city_index < ws_.service_aggregate_by_city.size()) {
+		for (const int index :
+				ws_.service_aggregate_by_city[detail_city_index]) {
+			const ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= static_cast<int>(
+						ws_.service_sectors.size())) {
+				continue;
+			}
+			Dictionary entry;
+			entry["sector"] = String(ws_.service_sectors[
+				static_cast<std::size_t>(aggregate.sector)].id.c_str());
+			entry["count"] = aggregate.count;
+			entry["jobs"] = aggregate.jobs;
+			entry["workers"] = aggregate.workers;
+			entry["capacity"] = aggregate.capacity;
+			entry["revenue"] = aggregate.revenue;
+			entry["wages"] = aggregate.wages;
+			entry["input_cost"] = aggregate.input_cost;
+			entry["service_cost"] = aggregate.service_cost;
+			entry["profit"] = aggregate.profit;
+			entry["avg_size"] = aggregate.capacity
+				/ static_cast<double>(aggregate.count);
+			entry["name_seed"] = static_cast<double>(
+				aggregate.name_seed % 9007199254740991ULL);
+			aggregates.append(entry);
+		}
+	}
+	out["aggregates"] = aggregates;
 	out["private_health_cover"] = city.private_health_cover;
 	out["private_education_cover"] = city.private_education_cover;
 	out["service_jobs"] = city.service_jobs;
@@ -6157,6 +6252,103 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		// QA t16: diagnostico do assert folha <= receita(ontem) + caixa.
 		out["t16_wage_headroom"] = city.service_t16_headroom;
 		out["t16_violations"] = city.service_t16_violations;
+		// ESCALA leva 1 (instrumentacao, sem mudanca de regra): o livro do
+		// setor de servico por cidade. `service_wage` do status leve e' o
+		// efetivamente pago por posto PUBLICADO (folha paga / service_jobs);
+		// aqui ficam lado a lado a ancora de preco (`service_wage_anchor`, o
+		// `city.service_wage` que o passo 8 usa) e o pago por posto/trabalhador,
+		// a folha contratada x paga, a receita decomposta e os postos
+		// formal/legado/implicados. Todos so' no caminho ON; OFF nao ganha
+		// chave (pins do R5a/R6a/R6b).
+		const double service_wage_paid_per_job = city.service_jobs > 1e-9
+			? city.service_wage_bill / city.service_jobs : 0.0;
+		const double service_wage_paid_per_worker = city.service_workers > 1e-9
+			? city.service_wage_bill / city.service_workers : 0.0;
+		double service_jobs_implied = 0.0;
+		double service_demand_money = 0.0;
+		double service_units_served = 0.0;
+		double service_units_demand = 0.0;
+		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+			const ServiceMarket& market = city.service_markets[sector];
+			service_jobs_implied += std::max(0.0, city.service_v_star[sector]);
+			service_demand_money += std::max(0.0, market.price)
+				* std::max(0.0, market.demand);
+			service_units_served += std::max(0.0,
+				std::min(market.supply, market.demand));
+			service_units_demand += std::max(0.0, market.demand);
+		}
+		const double household_service_spend =
+			std::max(0.0, city.pop.service_spend);
+		const double household_service_informal =
+			std::max(0.0, city.pop.informal_service_revenue);
+		out["service_wage_anchor"] = city.service_wage;
+		out["service_wage_paid_per_job"] = service_wage_paid_per_job;
+		out["service_wage_paid_per_worker"] = service_wage_paid_per_worker;
+		out["service_payroll_full"] = city.service_payroll_full;
+		out["service_payroll_paid"] = city.service_wage_bill;
+		out["service_payroll_arrears"] = city.service_wage_arrears;
+		out["service_payroll_paid_share"] = city.service_payroll_full > 1e-9
+			? std::clamp(city.service_wage_bill / city.service_payroll_full,
+				0.0, 1.0) : 0.0;
+		// Postos que a folha PAGA sustentaria se pagasse o salario ancora (a
+		// leitura de H3: receita x folha_share / salario).
+		out["service_jobs_funded"] = city.service_wage > 1e-9
+			? city.service_wage_bill / city.service_wage : 0.0;
+		out["service_jobs_implied"] = service_jobs_implied;
+		out["service_revenue_households"] = household_service_spend;
+		out["service_revenue_households_formal"] = std::max(0.0,
+			household_service_spend - household_service_informal);
+		out["service_revenue_households_informal"] =
+			household_service_informal;
+		out["service_revenue_b2b"] = city.opex_revenue;
+		out["service_revenue_government"] =
+			city.service_government_revenue;
+		out["service_revenue_export"] = city.service_export_revenue;
+		out["service_revenue_freight"] = city.freight_revenue;
+		out["service_revenue_construction"] = city.construction_revenue;
+		out["service_revenue_total"] = city.service_revenue;
+		out["service_demand_money"] = service_demand_money;
+		out["service_demand_served_share"] = service_units_demand > 1e-9
+			? std::clamp(service_units_served / service_units_demand,
+				0.0, 1.0) : 0.0;
+	}
+	// ESCALA leva 4 (D-ESC-17/19): contrato do dia 0 realista. OFF nao ganha
+	// chave; ON publica os alvos do seed, o split informal e o capital de giro.
+	if (ws_.day0_realistic) {
+		out["day0_realistic"] = true;
+		if (city.day0_seeded) {
+			out["service_jobs_seed"] = city.service_jobs;
+			out["service_jobs_ilo_target"] = city.day0_service_jobs_ilo;
+			out["service_jobs_informal"] = city.service_jobs_informal;
+			out["service_firms_seed"] = city.day0_firms;
+			out["service_working_capital"] = city.day0_working_capital;
+			out["service_working_capital_transfer"] =
+				city.day0_working_capital_transfer;
+			// H4: alvo e transferencia efetiva do pool nao-familias.
+			out["service_revenue_target"] =
+				city.day0_service_revenue_target;
+			out["service_nonhousehold_target"] =
+				city.day0_nonhousehold_target;
+			out["service_b2b_paid"] = city.day0_b2b_paid;
+			out["service_government_paid"] = city.day0_government_paid;
+			Dictionary mix;
+			mix["households"] = std::max(0.0, city.pop.service_spend);
+			mix["b2b"] = std::max(0.0, city.opex_revenue);
+			mix["government"] = std::max(0.0,
+				city.service_government_revenue);
+			mix["export"] = std::max(0.0, city.service_export_revenue);
+			mix["target_households"] =
+				day0_realistic::kSeedHouseholdShare;
+			mix["target_non_households"] =
+				1.0 - day0_realistic::kSeedHouseholdShare;
+			mix["b2b_share"] = city.day0_b2b_share;
+			mix["government_share"] = city.day0_government_share;
+			mix["target_b2b"] = city.day0_nonhousehold_target
+				* city.day0_b2b_share;
+			mix["target_government"] = city.day0_nonhousehold_target
+				* city.day0_government_share;
+			out["service_revenue_mix"] = mix;
+		}
 	}
 	// FB b1 (rework.investment_endogenous): contrato de leitura SO' no ON.
 	// OFF nao ganha chave nova (pins R6a/R6b/R6c/R6d).
@@ -6296,7 +6488,14 @@ void EconomySim::apply_set_service_business_state(int business_id, int loss_days
 }
 
 int EconomySim::get_service_business_count() const {
+	// D-MEM-05: contagem estatistica publicada = Sigma aggregate.count +
+	// individuais ativos. `status.service_businesses` nao muda de contrato.
 	int count = 0;
+	for (const ServiceAggregate& aggregate : ws_.service_aggregates) {
+		if (aggregate.count > 0) {
+			count += aggregate.count;
+		}
+	}
 	for (const ServiceBusiness& business : ws_.service_businesses) {
 		if (!business.bankrupt) {
 			++count;
@@ -8226,6 +8425,13 @@ void EconomySim::from_dict(const Dictionary& data) {
 	commands_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ogs::edge::from_dict(ws_, sim_core_, data, &ai_phase_.potential_cache());
+	// D-MEM-04: relatorio da compactacao one-time de save antigo com a flag ON.
+	if (ws_.service_aggregate_compacted) {
+		UtilityFunctions::print(String(("economia: cauda de servicos "
+			"compactada no load — " + std::to_string(
+				ws_.service_aggregate_compacted_firms)
+			+ " firmas ativas agregadas").c_str()));
+	}
 	// R5a: o retrato semanal de trabalho das nações volta do documento (bloco
 	// aditivo do `to_dict` com as coortes). Sem o bloco (save antigo/OFF), o
 	// primeiro tick captura o retrato do dia, como antes.

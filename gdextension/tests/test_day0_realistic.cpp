@@ -1,0 +1,503 @@
+// ESCALA leva 4 — dia 0 realista (D-ESC-11/12/17/18).
+//
+// Prova o contrato do seed:
+//   a) ponto fixo fecha (P = formal x w_s; R = P/h; H = phi R;
+//      C >= H + piso da cesta e C <= Y);
+//   b) split informal soma (formal + informal_service == service_jobs) e a
+//      conta unica usa S x w_s como teto;
+//   c) firmas contam: Sigma business.jobs == formal e Sigma capital_left ==
+//      service_cash (nada impresso);
+//   d) conservacao do seed: money_total antes == depois (W e' transferencia);
+//   e) H4: o pool nao-familias e' transferido das firmas/governo para o
+//      servico, sem mudar money_total;
+//   f) flag OFF e' inerte (nenhum campo/caminho novo);
+//   g) nacao sem dado = no_data visivel, nunca kServiceShare=0,30.
+//
+// Os numeros do fixture sao PARAMETROS DO TESTE (mundo de bolso), nao dado de
+// jogo. O objetivo e' a identidade contabil, nao a aderencia a USA/NGA.
+#include "doctest/doctest.h"
+
+#include "pocket_world.h"
+
+#include "sim/day0_realistic.h"
+#include "sim/employment.h"
+#include "sim/sim_constants.h"
+#include "sim/sim_core.h"
+#include "sim/sim_labor.h"
+#include "sim/sim_types.h"
+#include "sim/world_state.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+using doctest::Approx;
+
+namespace {
+
+ogs::day0_realistic::Inputs sample_inputs() {
+	ogs::day0_realistic::Inputs in;
+	in.labor_force = 1000.0;
+	in.unemployment_rate = 0.10;
+	in.agriculture_share = 0.20;
+	in.industry_share = 0.30;
+	in.services_share = 0.50;
+	in.informal_share = 0.20;
+	in.service_wage = 0.20;
+	in.sigma = 0.50;
+	in.food_spend = 1.0;
+	in.service_cash = 0.0;
+	return in;
+}
+
+void load_pocket_services(ogs::test::PocketWorld& world) {
+	world.ws.service_sectors.assign(2, ogs::ServiceSector{});
+	for (int sector = 0; sector < 2; ++sector) {
+		ogs::ServiceSector& definition =
+			world.ws.service_sectors[static_cast<std::size_t>(sector)];
+		definition.id = "s" + std::to_string(sector);
+		definition.name_pt = definition.id;
+		definition.name_en = definition.id;
+		definition.name_es = definition.id;
+		definition.price = 1.0;
+		definition.min_capacity = 5.0;
+		definition.jobs_per_unit = 2.0;
+		definition.capital_per_unit = 1.0;
+		for (int level = 0; level < ogs::kMaxNeedsLevels; ++level) {
+			definition.pop_share[level] = sector == 0 ? 1.0 : 0.5;
+		}
+	}
+	world.ws.services_loaded = true;
+}
+
+void seed_pocket_nation(ogs::test::PocketWorld& world) {
+	// A fixture tem uma nacao (AAA) e duas cidades. Forca/manha/caixa sao
+	// numeros do TESTE.
+	for (ogs::City& city : world.ws.cities) {
+		city.nation = "AAA";
+		city.simulation_population = 500.0;
+		city.pop.population = 500.0;
+		city.pop.labor_force = 250.0;
+		city.pop.savings = 100.0;
+		city.service_cash = 10.0;
+		// Fontes do H4 (pool nao-familias): caixa das firmas e orcamento do
+		// governo. Sao numeros do TESTE, so para a transferencia existir.
+		city.firm_cash = 40.0;
+		city.government_budget = 20.0;
+		city.pop.informal_share = 0.0;
+		city.external_income_index = 1.0;
+	}
+	world.ws.informal_rates["AAA"] = 0.20;
+	world.ws.service_consumption_shares["AAA"] = 0.60;
+	ogs::WorldState::SectorEmployment2026 row;
+	row.agriculture = 0.20;
+	row.industry = 0.30;
+	row.services = 0.50;
+	row.valid = true;
+	row.status = "ok";
+	world.ws.sector_employment_2026["AAA"] = row;
+	world.ws.sector_employment_2026_loaded = true;
+	world.ws.unemployment_rates["AAA"] = 0.10;
+	world.ws.service_wage_seed["AAA"] = 0.20;
+	world.ws.service_wage_seed_loaded = true;
+	load_pocket_services(world);
+}
+
+// Prepara o mercado de trabalho PERSISTENTE para o contrato do seed: perfil
+// de trabalho/educacao antes do seed, sem coorte em formacao (a forca por
+// nivel nao muda entre a semeadura e o primeiro dia) e celulas etarias com
+// `people` (a fixture nao carrega dado demografico; so' o rateio importa).
+void prime_persistent_employment(ogs::test::PocketWorld& world) {
+	world.ws.people_rework.employment = true;
+	for (ogs::City& city : world.ws.cities) {
+		world.core.apply_labor_profile(city);
+		for (int level = 0; level < ogs::kEducationLevels; ++level) {
+			city.pop.studying[level] = 0.0;
+		}
+		city.pop.cohorts.assign(ogs::kCohortCells, ogs::CohortCell{});
+		const double people_each =
+			city.pop.population / double(ogs::kCohortCells);
+		for (ogs::CohortCell& cell : city.pop.cohorts) {
+			cell.people = people_each;
+			cell.female = people_each * 0.5;
+		}
+		city.pop.cohorts_ready = true;
+	}
+}
+
+double service_payroll_per_job(const ogs::City& city) {
+	double per_job = 0.0;
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		per_job += ogs::kLaborServiceMix[level]
+			* city.pop.wage_by_level[level];
+	}
+	return per_job;
+}
+
+}  // namespace
+
+TEST_CASE("ESCALA day0: ponto fixo fecha e consumo paga a cesta") {
+	const auto in = sample_inputs();
+	const ogs::day0_realistic::Plan plan = ogs::day0_realistic::plan(in);
+	REQUIRE(plan.valid);
+	CHECK(plan.employed_ilo == Approx(900.0));
+	CHECK(plan.service_jobs == Approx(450.0));
+	CHECK(plan.informal_service_jobs == Approx(90.0));
+	CHECK(plan.formal_service_jobs == Approx(360.0));
+	// P = S_formal x w_s; o teto S x w_s e' publicado a parte.
+	CHECK(plan.payroll == Approx(360.0 * 0.20));
+	CHECK(plan.total_payroll == Approx(450.0 * 0.20));
+	// C-H4-DENOM: R/H4 e W usam a base TOTAL (a mesma folha do tick).
+	CHECK(plan.revenue == Approx(plan.total_payroll / 0.69));
+	CHECK(plan.household_spend == Approx(0.45 * plan.revenue));
+	// C = max(H/0,5, H + comida); com sigma 0,5 o envelope manda.
+	CHECK(plan.consumption == Approx(plan.household_spend / 0.50));
+	CHECK(plan.consumption >= plan.household_spend + in.food_spend - 1e-9);
+	CHECK(plan.consumption <= plan.income + 1e-9);
+	CHECK(plan.working_capital == Approx(plan.total_payroll));
+}
+
+TEST_CASE("ESCALA day0: split informal soma e bordas recusam") {
+	const auto in = sample_inputs();
+	const ogs::day0_realistic::Plan plan = ogs::day0_realistic::plan(in);
+	REQUIRE(plan.valid);
+	CHECK(plan.formal_service_jobs + plan.informal_service_jobs
+		== Approx(plan.service_jobs));
+	// Shamas que nao fecham em 1, w<=0, u fora de [0,1) e L<=0 recusam.
+	auto bad = in;
+	bad.services_share = 0.40;
+	CHECK_FALSE(ogs::day0_realistic::plan(bad).valid);
+	bad = in;
+	bad.service_wage = 0.0;
+	CHECK_FALSE(ogs::day0_realistic::plan(bad).valid);
+	bad = in;
+	bad.unemployment_rate = 1.0;
+	CHECK_FALSE(ogs::day0_realistic::plan(bad).valid);
+	bad = in;
+	bad.labor_force = 0.0;
+	CHECK_FALSE(ogs::day0_realistic::plan(bad).valid);
+}
+
+TEST_CASE("ESCALA day0: seed conserva dinheiro, conta firmas e split") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	const double money_before = world.core.money_total();
+	const double jobs_before = world.ws.cities[0].service_jobs;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	CHECK(world.core.money_total() == Approx(money_before));
+	double formal = 0.0;
+	double informal = 0.0;
+	double total = 0.0;
+	double business_jobs = 0.0;
+	double capital = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		formal += city.service_jobs_formal;
+		informal += city.service_jobs_informal;
+		total += city.service_jobs;
+		CHECK(city.service_jobs_formal + city.service_jobs_informal
+			== Approx(city.service_jobs));
+		CHECK(city.service_jobs > jobs_before);
+		CHECK(city.service_wage == Approx(0.20));
+	}
+	for (const ogs::ServiceBusiness& business : world.ws.service_businesses) {
+		business_jobs += business.jobs;
+		capital += business.capital_left;
+	}
+	CHECK(formal + informal == Approx(total));
+	CHECK(business_jobs == Approx(formal));
+	CHECK(capital == Approx(world.ws.cities[0].service_cash
+		+ world.ws.cities[1].service_cash));
+	// W foi transferido da poupanca (nao impresso): o caixa subiu.
+	CHECK(world.ws.cities[0].service_cash > 10.0);
+	CHECK(world.ws.cities[0].pop.savings < 100.0);
+}
+
+TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	const double money_before = world.core.money_total();
+	const double firms_before = world.ws.cities[0].firm_cash
+		+ world.ws.cities[1].firm_cash;
+	const double government_before = world.ws.cities[0].government_budget
+		+ world.ws.cities[1].government_budget;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	// A transferencia e' entre fontes e o setor de servico: o total de
+	// dinheiro do mundo nao muda.
+	CHECK(world.core.money_total() == Approx(money_before));
+	double b2b_paid = 0.0;
+	double government_paid = 0.0;
+	double target = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		CHECK(city.day0_b2b_share + city.day0_government_share
+			== Approx(1.0));
+		// C-H4-DENOM: W e' a folha TOTAL (a mesma que o tick paga), nao a
+		// formal. Com 20% de informalidade o alvo e' MAIOR que o formal.
+		CHECK(city.day0_working_capital
+			== Approx(city.service_jobs * city.service_wage));
+		CHECK(city.day0_working_capital > city.service_jobs_formal
+			* city.service_wage + 1e-9);
+		// O alvo e' (1 - phi) x R, com R = P/h do proprio seed.
+		CHECK(city.day0_nonhousehold_target == Approx(
+			(1.0 - ogs::day0_realistic::kSeedHouseholdShare)
+			* city.day0_working_capital
+			/ ogs::day0_realistic::kSeedPayrollShare));
+		CHECK(city.day0_b2b_paid + city.day0_government_paid
+			<= city.day0_nonhousehold_target + 1e-9);
+		CHECK(city.opex_revenue >= city.day0_b2b_paid - 1e-9);
+		CHECK(city.service_government_revenue
+			>= city.day0_government_paid - 1e-9);
+		b2b_paid += city.day0_b2b_paid;
+		government_paid += city.day0_government_paid;
+		target += city.day0_nonhousehold_target;
+	}
+	CHECK(target > 0.0);
+	CHECK(b2b_paid + government_paid > 0.0);
+	// O caixa das fontes CAIU exatamente o que o servico recebeu.
+	const double firms_after = world.ws.cities[0].firm_cash
+		+ world.ws.cities[1].firm_cash;
+	const double government_after = world.ws.cities[0].government_budget
+		+ world.ws.cities[1].government_budget;
+	CHECK((firms_before - firms_after) + (government_before
+		- government_after) == Approx(b2b_paid + government_paid));
+}
+
+TEST_CASE("ESCALA day0: agregado substitui a cauda e preserva somas") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	world.core.set_day0_realistic(true);
+	world.core.set_service_tail_aggregate(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	// A cauda nao cria mais linha por firma; tudo vira agregado cidade x setor.
+	CHECK(world.ws.service_businesses.empty());
+	CHECK_FALSE(world.ws.service_aggregates.empty());
+	double formal = 0.0;
+	double aggregate_jobs = 0.0;
+	double aggregate_capital = 0.0;
+	double service_cash = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		formal += city.service_jobs_formal;
+		service_cash += city.service_cash;
+	}
+	int aggregate_count = 0;
+	for (const ogs::ServiceAggregate& aggregate : world.ws.service_aggregates) {
+		aggregate_count += aggregate.count;
+		aggregate_jobs += aggregate.jobs;
+		aggregate_capital += aggregate.capital_left;
+	}
+	CHECK(aggregate_jobs == Approx(formal).epsilon(1e-9));
+	CHECK(aggregate_capital == Approx(service_cash).epsilon(1e-9));
+	// Contagem publicada = Sigma aggregate.count (nenhuma firma individual).
+	CHECK(world.ws.cities[0].service_business_count
+		+ world.ws.cities[1].service_business_count == aggregate_count);
+	CHECK(aggregate_count > 0);
+}
+
+TEST_CASE("ESCALA day0: zona COM lotada limita o agregado e declara o excedente") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	// Capacidade COM por cidade = 50 trabalhadores (FAR LOW=1, 25 m2/worker).
+	constexpr double kCapacityWorkers = 50.0;
+	const double com_km2 = kCapacityWorkers * 25.0 / 1.0e6;
+	world.ws.land.assign(world.ws.cities.size(), ogs::CityLand{});
+	for (ogs::CityLand& land : world.ws.land) {
+		land.area_km2[ogs::ZONE_COM] = com_km2;
+		land.max_density[ogs::ZONE_COM] = ogs::DENSITY_LOW;
+		land.zone_fill[ogs::ZONE_COM] = 1.0;
+	}
+	world.core.set_day0_realistic(true);
+	world.core.set_service_tail_aggregate(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	double formal = 0.0;
+	double informal = 0.0;
+	double aggregate_jobs = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		formal += city.service_jobs_formal;
+		informal += city.service_jobs_informal;
+		CHECK(city.service_jobs_formal <= kCapacityWorkers + 1e-9);
+		CHECK(city.service_jobs_formal + city.service_jobs_informal
+			== Approx(city.service_jobs));
+	}
+	for (const ogs::ServiceAggregate& aggregate : world.ws.service_aggregates) {
+		aggregate_jobs += aggregate.jobs;
+	}
+	CHECK(aggregate_jobs == Approx(formal).epsilon(1e-9));
+	// O excedente foi DECLARADO, nunca descartado em silencio.
+	CHECK(world.ws.day0_config_note.find("com cheio") != std::string::npos);
+}
+
+TEST_CASE("ESCALA day0: flag OFF e' inerte") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	const double jobs = world.ws.cities[0].service_jobs;
+	const std::size_t businesses = world.ws.service_businesses.size();
+	world.core.set_day0_realistic(false);
+	world.core.seed_day0_realistic();
+	CHECK(world.ws.cities[0].service_jobs == Approx(jobs));
+	CHECK(world.ws.service_businesses.size() == businesses);
+	CHECK_FALSE(world.ws.day0_seeded);
+	CHECK_FALSE(world.ws.cities[0].day0_seeded);
+}
+
+// Sustentacao leva A (ESCALA §14.6 C-EMP-SEED): o E0 semeado e' o ESTOQUE de
+// emprego que o tick le. O primeiro `labor_day` do mundo com `day0_realistic`
+// NAO pode re-semear as celulas a partir das vagas de servico: industria e
+// agricultura ILO do dia 0 nao tem vaga modelada e virariam desemprego em um
+// tick. O teste liga o mercado persistente, sintetiza as celulas e prova que
+// o dia 1 conserva o E0 (a semeadura do dia nao aplica separacao).
+TEST_CASE("ESCALA sust C-EMP-SEED: dia 1 preserva o E0 do seed") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	prime_persistent_employment(world);
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	double e0 = 0.0;
+	double service_jobs = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		e0 += city.pop.employed;
+		service_jobs += city.service_jobs;
+	}
+	REQUIRE(e0 > 0.0);
+	// O E0 do desenho inclui industria+agricultura: e' MAIOR que o estoque de
+	// servico. Sem o fix, o primeiro dia perderia essa diferenca.
+	REQUIRE(e0 > service_jobs);
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	double e1 = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		e1 += city.pop.employed;
+	}
+	CHECK(e1 == Approx(e0).epsilon(1e-9));
+}
+
+// Sustentacao leva A (ESCALA §14.6 C-WAGE-SEED): o `w_s` do seed E' o
+// `pop.wage_by_level` que a folha le. A folha por posto do dia 1 tem de ser
+// `w_s` (uma fonte so') e o fechamento do dia nao pode reancorar direto na
+// TFP (salto), porque a ancora ja' vem marcada.
+TEST_CASE("ESCALA sust C-WAGE-SEED: folha do dia 1 = P e sem salto") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	prime_persistent_employment(world);
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	for (const ogs::City& city : world.ws.cities) {
+		CHECK(city.pop.wage_anchored);
+		// Sigma(mix x salario) == w_s: a folha por posto paga o w_s do seed.
+		CHECK(service_payroll_per_job(city) == Approx(0.20).epsilon(1e-12));
+	}
+	// Caixa folgado: a folha do dia 1 e' a CONTRATADA (sem C1), para medir o P.
+	for (ogs::City& city : world.ws.cities) {
+		city.service_cash = 1.0e6;
+	}
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	for (const ogs::City& city : world.ws.cities) {
+		const double power = std::clamp(city.power_service_factor, 0.0, 1.0);
+		const double expected = city.service_jobs * power * 0.20;
+		CHECK(city.service_wage_bill == Approx(expected).epsilon(1e-9));
+	}
+}
+
+// Sustentacao leva A (ESCALA §14.6 C-MATCH): `V_posted` e' um FLUXO de vagas
+// novas, nao estoque total. O `employment::step` subtrai o emprego do estoque;
+// passar so' o fluxo zerava `open_slot` e as separacoes nunca eram repostas.
+// Com vaga+caixa o dia seguinte repoe a separacao; sem caixa (V_posted=0) o
+// emprego apenas decai pela separacao natural.
+void prime_match_world(ogs::test::PocketWorld& world, bool with_cash) {
+	seed_pocket_nation(world);
+	prime_persistent_employment(world);
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	// A fixture traz 2 setores; `labor_day` percorre kMaxServiceSectors.
+	world.ws.service_sectors.resize(ogs::kMaxServiceSectors);
+	world.ws.services_demand = true;
+	for (ogs::City& city : world.ws.cities) {
+		for (int sector = 0; sector < ogs::kMaxServiceSectors; ++sector) {
+			// Demanda em unidades = 100 x jobs_per_unit -> V_ema ~ 200.
+			city.service_markets[sector].demand = 100.0;
+		}
+		city.service_cash = with_cash ? 1.0e6 : 0.0;
+	}
+	world.core.seed_services_demand();
+}
+
+TEST_CASE("ESCALA sust C-MATCH: separacoes repostas com vaga e caixa") {
+	REQUIRE(ogs::kMaxServiceSectors >= 3);
+	const double sep = ogs::employment::kSeparationRateMonth
+		/ ogs::employment::kDaysPerMonth;
+	{
+		ogs::test::PocketWorld world;
+		prime_match_world(world, true);
+		REQUIRE(world.ws.day0_seeded);
+		double e1 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e1 += city.pop.employed;
+		}
+		REQUIRE(e1 > 0.0);
+		world.ws.day = 1;
+		double e2 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e2 += city.pop.employed;
+		}
+		// A separacao natural foi reposta: o emprego NAO cai a taxa de
+		// separacao (o defeito antigo zerava `open_slot`).
+		CHECK(e2 > e1 * (1.0 - sep) + 1e-9);
+	}
+	{
+		ogs::test::PocketWorld world;
+		prime_match_world(world, false);
+		REQUIRE(world.ws.day0_seeded);
+		double e1 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e1 += city.pop.employed;
+		}
+		REQUIRE(e1 > 0.0);
+		world.ws.day = 1;
+		double e2 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e2 += city.pop.employed;
+		}
+		// Sem caixa nao ha vaga postada: so' a separacao natural.
+		CHECK(e2 <= e1);
+		CHECK(e2 == Approx(e1 * (1.0 - sep)).epsilon(1e-6));
+	}
+}
+
+TEST_CASE("ESCALA day0: nacao sem dado e' no_data visivel") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	world.ws.sector_employment_2026.clear();
+	world.ws.sector_employment_2026_loaded = false;
+	const double jobs = world.ws.cities[0].service_jobs;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	CHECK_FALSE(world.ws.day0_seeded);
+	CHECK(world.ws.day0_config_note.find("no_data") != std::string::npos);
+	// Nunca cai no kServiceShare=0,30: o emprego de hoje fica intacto.
+	CHECK(world.ws.cities[0].service_jobs == Approx(jobs));
+}

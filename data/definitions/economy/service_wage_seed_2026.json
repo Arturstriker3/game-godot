@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "dataset": "service_wage_seed_2026",
+  "source": "ESCALA leva 2/3 - escala_probe.gd, service_wage_market_per_job no dia 90 (mundo de laboratorio com people+R1/R2/R3/R4+R6a+b+c+d+invest+industria)",
+  "measured_day": 90,
+  "units": {
+    "wage": "XGS por dia por posto preenchido (salario contratado/ancla do estrato de servico)"
+  },
+  "note": "Nao e' dado observado de salario: e' o salario de equilibrio que o proprio jogo converge no dia 90 (D-ESC-12). Apenas as cinco nacoes medidas estao em `nations`. Nacao sem medida usa a mediana declarada do grupo de renda da amostra; sem grupo, a mediana global. Nunca um valor por pais inventado.",
+  "nations": {
+    "USA": {
+      "wage": 0.209523003440908,
+      "group": "HIC",
+      "confidence": "measured"
+    },
+    "NGA": {
+      "wage": 0.0935638374465971,
+      "group": "LMC",
+      "confidence": "measured"
+    },
+    "CHN": {
+      "wage": 0.126890826860869,
+      "group": "UMC",
+      "confidence": "measured"
+    },
+    "IND": {
+      "wage": 0.0766579981325169,
+      "group": "LMC",
+      "confidence": "measured"
+    },
+    "BRA": {
+      "wage": 0.0323116700219188,
+      "group": "UMC",
+      "confidence": "measured"
+    }
+  },
+  "proxy": {
+    "method": "group_median",
+    "sample": ["USA", "NGA", "CHN", "IND", "BRA"],
+    "by_group": {
+      "HIC": 0.209523003440908,
+      "UMC": 0.0796012484413939,
+      "LMC": 0.085110917789557,
+      "LIC": 0.0935638374465971,
+      "INX": 0.0935638374465971
+    },
+    "global": 0.0935638374465971
+  }
+}

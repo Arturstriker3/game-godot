@@ -1068,9 +1068,18 @@ struct WorldState;
 	};
 
 	struct ServiceBusiness {
+		// D-MEM-02: origem do negocio. A cauda generica (0) e' absorvida pelo
+		// agregado por cidade x setor quando `service_tail_aggregate` esta ON;
+		// so' as individuais (1..3) viram linha. `group_id` vazio = sem grupo.
+		static constexpr int kOwnerTail = 0;
+		static constexpr int kOwnerIconic = 1;
+		static constexpr int kOwnerState = 2;
+		static constexpr int kOwnerPlayer = 3;
 		int id = 0;
 		int sector = -1;
 		std::string city;
+		int owner_kind = kOwnerTail;
+		std::string group_id;
 		int owner_stratum = kEducationLevels - 1;
 		double capacity = 0.0;
 		double jobs = 0.0;
@@ -1088,6 +1097,31 @@ struct WorldState;
 		int opened_day = 0;
 		// Semente estável do nome: o rótulo é gerado no GDScript por cultura do
 		// dono (`BusinessNameGenerator`); o núcleo guarda só o número.
+		unsigned long long name_seed = 0;
+	};
+
+	// D-MEM-01 (ESCALA §12.3): agregado representativo da cauda de servicos
+	// por cidade x setor. Substitui as firmas genericas homogeneas; os campos
+	// sao as SOMAS das firmas representadas e `count` e' a contagem
+	// estatistica publicada. Nao guarda derivados (`capacity_per_firm`,
+	// `jobs_per_firm`): sao `soma/count` e sao recomputados.
+	struct ServiceAggregate {
+		std::string city;
+		int sector = -1;
+		int count = 0;
+		double capacity = 0.0;
+		double jobs = 0.0;
+		double workers = 0.0;
+		double capital = 0.0;
+		double capital_left = 0.0;
+		double utilization = 0.0;
+		double revenue = 0.0;
+		double wages = 0.0;
+		double input_cost = 0.0;
+		double service_cost = 0.0;
+		double profit = 0.0;
+		int loss_days = 0;
+		int opened_day = 0;
 		unsigned long long name_seed = 0;
 	};
 
@@ -2636,6 +2670,35 @@ struct Region {
 		// a UI; com a flag OFF os dois campos ficam 0 e o caminho e' o de hoje.
 		double service_jobs_formal = 0.0;
 		double service_jobs_legacy = 0.0;
+		// ESCALA leva 4 (D-ESC-18/D-ESC-19): o pool informal de servico e' uma
+		// ALOCACAO declarada (share_servico x emprego informal da nacao), nao
+		// uma segunda contagem de postos. `service_jobs` continua o total
+		// (formal + informal); `service_jobs_formal` e' o que as firmas
+		// formais declaram; `service_jobs_informal` e' o pool own-account.
+		// So' e' escrito com `day0_realistic` ON; OFF fica 0 (sem chave nova).
+		double service_jobs_informal = 0.0;
+		// Diagnostico do seed (ON): alvo ILO por setor, firmas semeadas, capital
+		// de giro transferido e o marcador de que a cidade recebeu a semente.
+		// Runtime/save aditivo; OFF nao ganha chave.
+		double day0_service_jobs_ilo = 0.0;
+		double day0_industry_jobs_ilo = 0.0;
+		double day0_agri_jobs_ilo = 0.0;
+		double day0_firms = 0.0;
+		double day0_working_capital = 0.0;
+		double day0_working_capital_transfer = 0.0;
+		// D-ESC-15 / H4: o pool NAO-familias do dia 0 (compra intermediaria de
+		// servicos pelas firmas + compra do governo) e re-ancorado na receita
+		// de servico do seed: (1 - phi) x R. O peso B2B/governo vem dos
+		// `business_share`/`government_share` de services.json (nao e' numero
+		// novo). `day0_*_paid` guarda a transferencia efetiva (capada pelo
+		// caixa/liquidez da fonte); nenhuma moeda e' criada.
+		double day0_service_revenue_target = 0.0;
+		double day0_nonhousehold_target = 0.0;
+		double day0_b2b_share = 0.0;
+		double day0_government_share = 0.0;
+		double day0_b2b_paid = 0.0;
+		double day0_government_paid = 0.0;
+		bool day0_seeded = false;
 		// R6b: EMA de 30 d da demanda em unidades por setor (estado D7,
 		// persistido no bloco aditivo), alvo bruto V* e vaga postada do dia
 		// (derivados). `service_demand_day` e' o marcador de dia do ultimo
@@ -2732,6 +2795,13 @@ struct Region {
 		// emprego estrutural de serviços vai em `sector_workers[2]` e
 		// `service_workers`; o salário do setor continua saindo daqui.
 		double service_jobs_filled = 0.0;
+		// ESCALA leva 1 (instrumentacao SEM mudanca de regra): folha
+		// CONTRATADA do dia = postos de servico x potencia servida x salario
+		// por posto preenchido (a mesma `full_service_bill` de `labor_day`).
+		// Runtime puro: nao decide nada, nao vai ao save e so' e' escrito no
+		// caminho `services_demand` ON. O efetivamente pago continua
+		// `service_wage_bill`.
+		double service_payroll_full = 0.0;
 		// F9 — emprego setorial (docs/economy/sector_employment_report.md).
 		// `sector_workers`: 0 agropecuária, 1 indústria/mineração, 2 serviços
 		// (residual), 3 informal (SOBREPOSIÇÃO: parte dos três primeiros; não
@@ -3198,6 +3268,7 @@ struct Region {
 		std::vector<Building> buildings;
 		std::vector<ConstructionProject> construction_projects;
 		std::vector<ServiceBusiness> service_businesses;
+		std::vector<ServiceAggregate> service_aggregates;
 		int next_service_business_id = 1;
 		int service_bankruptcies = 0;
 		std::vector<Shipment> transit;

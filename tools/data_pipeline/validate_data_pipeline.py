@@ -47,6 +47,9 @@ DATASETS = {
     "service_consumption_shares": os.path.join(
         ECO_DIR, "service_consumption_shares.json"
     ),
+    "sector_employment_2026": os.path.join(
+        ECO_DIR, "sector_employment_2026.json"
+    ),
 }
 
 BANDS8 = [
@@ -221,12 +224,87 @@ def check_service(name: str, payload: dict, errors: List[str]) -> None:
                 )
 
 
+def check_sector_employment(name: str, payload: dict, errors: List[str]) -> None:
+    statuses: Dict[str, int] = {}
+    for code, entry in payload["nations"].items():
+        shares = [entry.get("agri"), entry.get("industry"), entry.get("services")]
+        if any(value is None for value in shares):
+            errors.append("%s: %s sem agri/industry/services" % (name, code))
+        else:
+            if any(not (0.0 <= value <= 1.0) for value in shares):
+                errors.append("%s: %s share de setor fora de [0,1]: %s"
+                              % (name, code, shares))
+            elif abs(sum(shares) - 1.0) > 1e-6:
+                errors.append("%s: %s agri+industry+services = %.9f"
+                              % (name, code, sum(shares)))
+        status = entry.get("status")
+        statuses[status] = statuses.get(status, 0) + 1
+        year = entry.get("year")
+        if status == "ok":
+            if year is None or year < 2022:
+                errors.append("%s: %s ok com year=%s" % (name, code, year))
+        elif status == "stale":
+            if year is None or not (2015 <= year <= 2021):
+                errors.append("%s: %s stale com year=%s" % (name, code, year))
+        elif status == "proxy":
+            if year is not None:
+                errors.append("%s: %s proxy com year observado=%s" % (name, code, year))
+            group_n = entry.get("group_n")
+            if not isinstance(group_n, int) or group_n < 5:
+                errors.append("%s: %s proxy sem group_n >= 5: %s"
+                              % (name, code, group_n))
+        else:
+            errors.append("%s: %s status inesperado: %s" % (name, code, status))
+        share_total = entry.get("share_of_total")
+        nag = entry.get("not_classified")
+        for key, value in (("share_of_total", share_total),
+                           ("not_classified", nag),
+                           ("non_agriculture_share",
+                            entry.get("non_agriculture_share"))):
+            if value is not None and not (0.0 <= value <= 1.0):
+                errors.append("%s: %s %s fora de [0,1]: %s"
+                              % (name, code, key, value))
+        if share_total is not None and nag is not None and share_total + nag > 1.0 + 1e-6:
+            errors.append("%s: %s share_of_total + not_classified > 1" % (name, code))
+
+    cov = payload.get("coverage") or {}
+    declared = cov.get("by_status") or {}
+    for status, count in declared.items():
+        if statuses.get(status, 0) != count:
+            errors.append("%s: coverage.by_status[%s]=%s != %s"
+                          % (name, status, count, statuses.get(status, 0)))
+    if sum(declared.values()) != len(payload["nations"]):
+        errors.append("%s: by_status nao soma nations" % name)
+    if cov.get("nations_with_data") != len(payload["nations"]):
+        errors.append("%s: nations_with_data != len(nations)" % name)
+    if cov.get("nations_usable") != declared.get("ok", 0) + declared.get("stale", 0):
+        errors.append("%s: nations_usable != ok + stale" % name)
+    groups = payload.get("income_group_by_nation") or {}
+    if set(groups) != set(nation_codes.game_ids()):
+        errors.append("%s: income_group_by_nation nao cobre as nacoes do jogo" % name)
+    proxy = payload.get("proxy") or {}
+    for group, block in (proxy.get("groups") or {}).items():
+        values = [block.get("agri"), block.get("industry"), block.get("services")]
+        if any(value is None for value in values):
+            errors.append("%s: proxy %s sem mediana completa" % (name, group))
+        elif abs(sum(values) - 1.0) > 1e-6:
+            errors.append("%s: proxy %s mediana soma %.9f" % (name, group, sum(values)))
+        if not isinstance(block.get("group_n"), int) or block["group_n"] < 5:
+            errors.append("%s: proxy %s group_n < 5" % (name, group))
+    global_block = proxy.get("global") or {}
+    values = [global_block.get("agri"), global_block.get("industry"),
+              global_block.get("services")]
+    if any(value is None for value in values) or abs(sum(values) - 1.0) > 1e-6:
+        errors.append("%s: proxy global invalido" % name)
+
+
 CHECKS = {
     "education_attainment": check_education,
     "mortality_by_age_2026": check_mortality,
     "urban_trajectory_wup": check_urban,
     "labor_market_2026": check_labor,
     "service_consumption_shares": check_service,
+    "sector_employment_2026": check_sector_employment,
 }
 
 

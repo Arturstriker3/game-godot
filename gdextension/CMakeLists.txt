@@ -69,6 +69,7 @@ add_library(opengs_sim STATIC
     src/sim/consumption.cpp
     src/sim/labor.cpp
     src/sim/services.cpp
+    src/sim/day0_realistic.cpp
     src/sim/fiscal.cpp
     src/sim/treasury.cpp
     src/sim/state_levers.cpp
@@ -230,6 +231,12 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_prices_cost.cpp
         tests/test_basket_split.cpp
         tests/test_services_demand.cpp
+        tests/test_day0_realistic.cpp
+        tests/test_service_aggregate.cpp
+        tests/test_service_aggregate_day.cpp
+        tests/test_service_aggregate_save.cpp
+        tests/test_service_aggregate_zone.cpp
+        tests/test_service_formal_aggregate.cpp
         tests/test_cohorts.cpp
     tests/test_arbitrage.cpp
         tests/test_seasonal_grace.cpp

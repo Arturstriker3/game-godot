@@ -402,9 +402,33 @@ public:
 	// configuracao (nao vai ao save); o estado novo (EMA + legado) so existe
 	// com ela ON. `seed_services_demand` e' a transicao declarada (D3/D7): dia
 	// 0 = estado corrente — EMA = demanda do dia, legado = service_jobs atual -
-	// Sigma business.jobs. Nunca re-semeia cidade que ja' tem marcador.
+	// (Sigma business.jobs + Sigma aggregate.jobs). Nunca re-semeia cidade que
+	// ja' tem marcador.
 	void set_services_demand(bool on);
 	void seed_services_demand();
+	// ESCALA leva 4 (D-ESC-17): seed do dia 0 realista. A flag e' configuracao
+	// de mundo novo (nao vai ao save); `seed_day0_realistic` so' roda uma vez,
+	// chamado no fim de initialize_world. Nao re-semeia cidade/save que ja'
+	// tem `day0_seeded` e e' no-op com a flag OFF.
+	void set_day0_realistic(bool on);
+	void seed_day0_realistic();
+	// D-MEM-03: liga a cauda agregada cidade x setor. Configuracao de fluxo
+	// (nao vai ao save). O caminho ON so' existe com `day0_realistic`; OFF e o
+	// caminho por firma de hoje.
+	void set_service_tail_aggregate(bool on);
+	// D-MEM-04: compacta a cauda generica (owner_kind == tail) de
+	// `service_businesses` em `service_aggregates`, preservando todas as somas.
+	// Nao mexe em caixa/dinheiro; individuais (owner_kind != 0) ficam. Usado no
+	// load de save antigo com a flag ON (uma vez) e nos testes de equivalencia.
+	void compact_service_tail();
+	// D-MEM-02: absorve um entrante generico no agregado cidade x setor
+	// (cria o representante se ainda nao existe). `capital` e' o aporte da POP
+	// e `capital_left` a equity total, como em ServiceBusiness.
+	void service_absorb_aggregate(City& city, int sector, double capacity,
+		double jobs, double capital, double capital_left);
+	// D-MEM-04/09: fecha TODAS as firmas representadas por um agregado
+	// (devolve o aporte da POP e conta as falencias pelo `count`).
+	void service_close_aggregate(City& city, ServiceAggregate& aggregate);
 	// R6c (rework.informality_endogenous): liga a informalidade endogena.
 	// `seed_informality_endogenous` e a transicao declarada (D1/D7): dia 0 =
 	// estado corrente (estoque = inf x desemprego, faixas do fluxo zeradas,
@@ -919,6 +943,11 @@ public:
 	// F8: serviços.
 	int service_sector_index(const std::string& sector) const;
 	void rebuild_service_indexes();
+	// FIX da dieta (ESCALA §12.13): emprego formal de serviço da cidade =
+	// Sigma business.jobs + Sigma aggregate.jobs. O agregado representa a
+	// cauda migrada (D-MEM-01); seed, matching e status usam esta MESMA fonte,
+	// senão o formal zera no dia 1 no caminho ON.
+	double service_formal_jobs(std::size_t city_index) const;
 	double city_food_reserve(const City& city) const;
 	// R5b: custo per capita/dia da categoria (mesma escolha de substituto do
 	// `level_basket_cost`, sem alterar a conta do caminho OFF).
