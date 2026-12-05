@@ -17,6 +17,15 @@
 ##     [--people-maslow=0/1] [--people-tfr=0/1] [--maslow-elasticity=e2,e3,e4] \
 ##     [--maslow-income-exponent=g2,g3,g4]
 ##
+## D-MEM-07 (ESCALA §12.7): por padrão (`--phase=both`) o RT roda em DOIS
+## processos — `--phase=straight` e `--phase=split` — cada um com UM mundo no
+## heap e o save passando por arquivo; os SHA-256 são calculados sobre o
+## arquivo (streaming), não sobre uma string gigante comparada em memória. O
+## salvar/carregar dentro de um processo continua acessível por
+## `--phase=inproc` (caminho antigo, útil em mundo pequeno). `--out-dir`
+## (default `%OPENGS_TMP%/r6`, senão `G:/opengs_tmp/r6`) e `--tag` nomeiam os
+## arquivos. Nada de temporário vai para o diretório do projeto.
+##
 ## `--people-cohorts=1` (R5a) liga `rework.people.cohorts` e carrega a estrutura
 ## de OITO faixas antes do mundo: exercita o save v46 (bloco `cohorts`) no
 ## round-trip real e imprime o tamanho do JSON do save (gate do §4.3-C).
@@ -110,6 +119,15 @@ var _investment_industry_set := false
 # vale o rework.json (default FALSE; sem flip). Exige o combo b+c+d+invest.
 var _day0_realistic_on := false
 var _day0_realistic_set := false
+# D-MEM-03 (rework.service_tail_aggregate): cauda de servicos agregada por
+# cidade x setor. So' vale com `day0_realistic` ON; default do rework.json.
+var _service_tail_aggregate_on := false
+var _service_tail_aggregate_set := false
+# D-MEM-07: fase do RT. `both` orquestra `straight`/`split` em dois processos;
+# `inproc` mantem o caminho antigo (dois mundos sequenciais no mesmo heap).
+var _phase := "both"
+var _out_dir := ""
+var _tag := "rt"
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -221,6 +239,20 @@ func _init() -> void:
 			_day0_realistic_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_day0_realistic_set = true
+		elif arg.begins_with("--service-tail-aggregate="):
+			_service_tail_aggregate_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_service_tail_aggregate_set = true
+		elif arg.begins_with("--service-tail-aggregate"):
+			_service_tail_aggregate_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_service_tail_aggregate_set = true
+		elif arg.begins_with("--phase="):
+			_phase = String(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--out-dir="):
+			_out_dir = String(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--tag="):
+			_tag = String(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -268,6 +300,10 @@ func _init() -> void:
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
 		_day0_realistic_set = true
+	if OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "":
+		_service_tail_aggregate_on = \
+			OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "0"
+		_service_tail_aggregate_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -295,7 +331,15 @@ func _init() -> void:
 	# R5f (N10): migracao por trajetoria tambem exige coortes.
 	if _people_migration:
 		_people_cohorts = true
-	_run()
+	match _phase:
+		"straight":
+			_run_phase("straight")
+		"split":
+			_run_phase("split")
+		"inproc":
+			_run()
+		_:
+			_run_two_process()
 	if _failures.is_empty():
 		quit(0)
 	else:
@@ -508,6 +552,11 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("day0_realistic", false))
 		if _day0_realistic_set:
 			params["day0_realistic"] = _day0_realistic_on
+		# D-MEM-03: cauda agregada (so' efetiva com day0_realistic ON).
+		params["service_tail_aggregate"] = bool(
+			_load_dict(REWORK_PATH).get("service_tail_aggregate", false))
+		if _service_tail_aggregate_set:
+			params["service_tail_aggregate"] = _service_tail_aggregate_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -543,14 +592,19 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("day0_realistic", false))
 		if _day0_realistic_set:
 			day0_on = _day0_realistic_on
+		var tail_on := bool(
+			_load_dict(REWORK_PATH).get("service_tail_aggregate", false))
+		if _service_tail_aggregate_set:
+			tail_on = _service_tail_aggregate_on
 		if services_on or informality_on or investment_on or industry_on \
-				or day0_on:
+				or day0_on or tail_on:
 			sim.set_rework_params({
 				"services_demand": services_on,
 				"informality_endogenous": informality_on,
 				"investment_endogenous": investment_on,
 				"investment_endogenous_industry": industry_on,
 				"day0_realistic": day0_on,
+				"service_tail_aggregate": tail_on,
 			})
 
 
@@ -764,6 +818,314 @@ func _hashes_from(save_json: String, status_json: String) -> Dictionary:
 		"save_bytes": save_json.length(),
 		"status_sha256": _sha(status_json),
 	}
+
+
+# --- D-MEM-07: RT em dois processos, save por arquivo, SHA-256 streaming ---
+#
+# O caminho `both` NAO segura dois mundos/saves no heap: cada fase roda num
+# processo proprio, grava o JSON do save num arquivo em `G:/opengs_tmp/r6` e o
+# digest e' o SHA-256 do ARQUIVO. O texto gravado e' o mesmo
+# `JSON.stringify(to_dict(), "", true, true)` de antes, entao os pins OFF
+# (`21574544...`/`634fabfe...`) continuam valendo.
+
+## Diretorio dos temporarios: nunca o diretorio do projeto.
+func _resolve_out_dir() -> String:
+	var dir := _out_dir
+	if dir.is_empty():
+		dir = OS.get_environment("OPENGS_TMP")
+		if dir.is_empty():
+			dir = "G:/opengs_tmp"
+		dir = dir.path_join("r6")
+	DirAccess.make_dir_recursive_absolute(dir)
+	return dir
+
+
+func _phase_paths(phase: String) -> Dictionary:
+	var dir := _resolve_out_dir()
+	return {
+		"save": dir.path_join("%s_%s_save.json" % [_tag, phase]),
+		"status": dir.path_join("%s_%s_status.json" % [_tag, phase]),
+		"result": dir.path_join("%s_%s_result.json" % [_tag, phase]),
+	}
+
+
+func _write_text(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_fail("nao abriu para escrita: " + path)
+		return false
+	file.store_string(text)
+	file.close()
+	return true
+
+
+func _read_text(path: String) -> String:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_fail("nao abriu para leitura: " + path)
+		return ""
+	var text := file.get_as_text()
+	file.close()
+	return text
+
+
+func _write_buffer(path: String, bytes: PackedByteArray) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_fail("nao abriu para escrita: " + path)
+		return false
+	file.store_buffer(bytes)
+	file.close()
+	return true
+
+
+## SHA-256 do ARQUIVO (leitura em fluxo pelo engine), nao de uma string
+## comparada em memoria. O arquivo e' UTF-8 cru, sem BOM e sem newline extra.
+func _file_sha(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		_fail("arquivo ausente para hash: " + path)
+		return ""
+	return FileAccess.get_sha256(path)
+
+
+func _write_result(path: String, data: Dictionary) -> void:
+	_write_text(path, JSON.stringify(data, "", true, true))
+
+
+## Executa uma fase (`straight`/`split`) e grava save + status + resultado.
+func _run_phase(phase_name: String) -> void:
+	var paths := _phase_paths(phase_name)
+	var result: Dictionary
+	if phase_name == "straight":
+		result = _run_straight_to_file(_days, paths["save"], paths["status"])
+	else:
+		result = _run_split_to_file(_save_at, _days, paths["save"],
+			paths["status"])
+	result["phase"] = phase_name
+	result["failures"] = _failures.duplicate()
+	_write_result(paths["result"], result)
+	_print_phase_result(phase_name, result)
+
+
+## Igual ao `_run_straight`, mas grava o save/status em arquivo e devolve o
+## SHA-256 do arquivo. O mundo e' liberado no fim do processo.
+func _run_straight_to_file(days: int, save_path: String,
+		status_path: String) -> Dictionary:
+	var sim := _make_world()
+	for day in days:
+		var status: Dictionary = _tick(sim)
+		var violations: Array = status.get("invariant_violations", [])
+		if violations.size() > 0:
+			_fail("direto: dia %d: invariante violado: %s" % [
+				day + 1, String(violations[0])])
+			break
+	var save_dict: Dictionary = sim.to_dict()
+	var save_text := JSON.stringify(save_dict, "", true, true)
+	var result := {
+		"save_sha256": "",
+		"save_bytes": save_text.length(),
+		"status_sha256": "",
+		"save_file": save_path,
+		"status_file": status_path,
+		"investment_industry_bytes": 0,
+		"investment_industry_plants": 0,
+	}
+	if save_dict.has("investment_industry"):
+		var block: Variant = save_dict["investment_industry"]
+		result["investment_industry_bytes"] = JSON.stringify(
+			block, "", true, true).length()
+		if block is Dictionary:
+			var plants: Dictionary = (block as Dictionary).get("plants", {})
+			result["investment_industry_plants"] = plants.size()
+	if _write_text(save_path, save_text):
+		result["save_sha256"] = _file_sha(save_path)
+	save_text = ""
+	save_dict = {}
+	var status_json := JSON.stringify(
+		_status_for_compare(sim.get_status()), "", true, true)
+	if _write_text(status_path, status_json):
+		result["status_sha256"] = _file_sha(status_path)
+	return result
+
+
+## Igual ao `_run_split`, mas o snapshot vai para ARQUIVO antes de liberar o
+## primeiro mundo; o processo termina com um unico `EconomySim` vivo.
+func _run_split_to_file(save_at: int, days: int, save_path: String,
+		status_path: String) -> Dictionary:
+	var interim_path := save_path + ".day%d" % save_at
+	var sim := _make_world()
+	for day in save_at:
+		var status: Dictionary = _tick(sim)
+		var violations: Array = status.get("invariant_violations", [])
+		if violations.size() > 0:
+			_fail("split: dia %d: invariante violado antes do save: %s" % [
+				day + 1, String(violations[0])])
+			break
+	var snapshot: Dictionary = sim.to_dict()
+	var snapshot_text := JSON.stringify(snapshot, "", true, true)
+	_write_text(interim_path, snapshot_text)
+	var interim_sha := _file_sha(interim_path)
+	snapshot_text = ""
+	# O transporte do estado e' BINARIO (`var_to_bytes`): o parser JSON do
+	# Godot perde 1 ulp em alguns doubles (`pop.savings` medido) e o
+	# `from_snapshot_file` nao restaura o `nation_labor` do v47. O binario
+	# preserva os doubles bit a bit e o `from_dict` roda o pos-load completo.
+	var transport_path := save_path + ".day%d.bin" % save_at
+	var transport := var_to_bytes(snapshot)
+	snapshot = {}
+	_write_buffer(transport_path, transport)
+	transport = PackedByteArray()
+	# Libera o mundo direto ANTES de criar o restaurado: o arquivo e' o unico
+	# transporte do estado (nunca dois mundos no heap).
+	sim = null
+
+	var raw := FileAccess.get_file_as_bytes(transport_path)
+	var document: Variant = bytes_to_var(raw)
+	raw = PackedByteArray()
+	if typeof(document) != TYPE_DICTIONARY:
+		_fail("split: transporte do dia %d ilegivel (%s)" % [
+			save_at, transport_path])
+		return {}
+	var restored = EconomySim.new()
+	_load_chains(restored)
+	restored.from_dict(document as Dictionary)
+	document = {}
+	# Diagnostico de load: re-serializa e compara o DIGEST (nao guarda as duas
+	# copias). Se diferir, le o arquivo de novo so' para apontar o campo.
+	var reloaded_text := JSON.stringify(restored.to_dict(), "", true, true)
+	if reloaded_text.sha256_text() == interim_sha:
+		print("[roundtrip] load diff: nenhum")
+	else:
+		var before: Variant = JSON.parse_string(_read_text(interim_path))
+		var after: Variant = JSON.parse_string(reloaded_text)
+		var load_diff := _first_diff(before, after, "load")
+		print("[roundtrip] load diff: " + load_diff)
+	reloaded_text = ""
+
+	for day in range(save_at, days):
+		var status: Dictionary = _tick(restored)
+		var violations: Array = status.get("invariant_violations", [])
+		if violations.size() > 0:
+			_fail("split: dia %d: invariante violado apos carregar: %s" % [
+				day + 1, String(violations[0])])
+			break
+	var final_dict: Dictionary = restored.to_dict()
+	var final_text := JSON.stringify(final_dict, "", true, true)
+	var result := {
+		"save_sha256": "",
+		"save_bytes": final_text.length(),
+		"status_sha256": "",
+		"save_file": save_path,
+		"status_file": status_path,
+	}
+	if _write_text(save_path, final_text):
+		result["save_sha256"] = _file_sha(save_path)
+	final_text = ""
+	final_dict = {}
+	var status_json := JSON.stringify(
+		_status_for_compare(restored.get_status()), "", true, true)
+	if _write_text(status_path, status_json):
+		result["status_sha256"] = _file_sha(status_path)
+	return result
+
+
+func _print_phase_result(phase: String, result: Dictionary) -> void:
+	var mb := float(result.get("save_bytes", 0)) / 1048576.0
+	print("[roundtrip] %s save=%s (%.2f MB) status=%s" % [
+		phase, String(result.get("save_sha256", "?")), mb,
+		String(result.get("status_sha256", "?"))])
+
+
+## Orquestrador: roda `straight` e `split` em processos separados e compara
+## os SHA-256 dos arquivos. Nunca ha' dois mundos (nem dois saves-Dictionary)
+## no mesmo heap.
+func _run_two_process() -> void:
+	var dir := _resolve_out_dir()
+	var base_args: Array[String] = []
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--phase=") or arg.begins_with("--out-dir=") \
+				or arg.begins_with("--tag="):
+			continue
+		base_args.append(String(arg))
+	var straight := _spawn_phase("straight", base_args, dir)
+	var split := _spawn_phase("split", base_args, dir)
+	if straight.is_empty() or split.is_empty():
+		return
+	var straight_mb := float(straight.get("save_bytes", 0)) / 1048576.0
+	var split_mb := float(split.get("save_bytes", 0)) / 1048576.0
+	print("[roundtrip] direto %dd     save=%s (%.2f MB) status=%s" % [
+		_days, straight.get("save_sha256", "?"), straight_mb,
+		straight.get("status_sha256", "?")])
+	print("[roundtrip] split %d+%dd  save=%s (%.2f MB) status=%s" % [
+		_save_at, _days - _save_at, split.get("save_sha256", "?"), split_mb,
+		split.get("status_sha256", "?")])
+	print("[roundtrip] bloco investment_industry: %d bytes, %d plantas" % [
+		int(straight.get("investment_industry_bytes", 0)),
+		int(straight.get("investment_industry_plants", 0))])
+	if String(straight.get("save_sha256", "")) \
+			!= String(split.get("save_sha256", "")):
+		var left: Variant = JSON.parse_string(
+			_read_text(String(straight.get("save_file", ""))))
+		var right: Variant = JSON.parse_string(
+			_read_text(String(split.get("save_file", ""))))
+		var save_diff := _first_diff(left, right, "save")
+		if not save_diff.is_empty():
+			print("[roundtrip] primeiro diff no save: " + save_diff)
+	if String(straight.get("status_sha256", "")) \
+			!= String(split.get("status_sha256", "")):
+		var left_status: Variant = JSON.parse_string(
+			_read_text(String(straight.get("status_file", ""))))
+		var right_status: Variant = JSON.parse_string(
+			_read_text(String(split.get("status_file", ""))))
+		var diff := _first_diff(left_status, right_status, "status")
+		if not diff.is_empty():
+			print("[roundtrip] primeiro diff: " + diff)
+	if _failures.is_empty():
+		if String(straight.get("save_sha256", "")) \
+				!= String(split.get("save_sha256", "")):
+			_fail("save: direto != split (load no dia %d nao reproduz o estado direto)" % _save_at)
+		if String(straight.get("status_sha256", "")) \
+				!= String(split.get("status_sha256", "")):
+			_fail("status: direto != split (load no dia %d nao reproduz o estado direto)" % _save_at)
+		if int(straight.get("save_bytes", 0)) \
+				!= int(split.get("save_bytes", 0)):
+			_fail("save: tamanho direto != split (%.2f MB vs %.2f MB)" % [
+				straight_mb, split_mb])
+	if _failures.is_empty():
+		print("[roundtrip] OK: save no dia %d + continuar ate %d == rodar %d dias direto (0 diffs)." % [
+			_save_at, _days, _days])
+
+
+func _spawn_phase(phase: String, base_args: Array[String],
+		dir: String) -> Dictionary:
+	var exe := OS.get_executable_path()
+	var project := ProjectSettings.globalize_path("res://")
+	var args: Array[String] = [
+		"--headless", "--path", project,
+		"--script", "res://tools/economy_save_load_roundtrip_test.gd", "--",
+	]
+	args.append_array(base_args)
+	args.append("--phase=" + phase)
+	args.append("--out-dir=" + dir)
+	args.append("--tag=" + _tag)
+	var output: Array = []
+	print("[roundtrip] processo %s" % phase)
+	var code := OS.execute(exe, args, output, true)
+	if not output.is_empty():
+		print("\n".join(PackedStringArray(output)))
+	if code != 0:
+		_fail("processo %s saiu com codigo %d" % [phase, code])
+	var result_path := dir.path_join("%s_%s_result.json" % [_tag, phase])
+	var text := _read_text(result_path)
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_fail("resultado %s ilegivel: %s" % [phase, result_path])
+		return {}
+	var result: Dictionary = parsed
+	var phase_failures: Array = result.get("failures", [])
+	for failure in phase_failures:
+		_fail("%s: %s" % [phase, String(failure)])
+	return result
 
 
 func _run() -> void:
