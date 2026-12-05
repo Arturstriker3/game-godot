@@ -20,6 +20,7 @@
 #include "pocket_world.h"
 
 #include "sim/day0_realistic.h"
+#include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 #include "sim/sim_types.h"
 #include "sim/world_state.h"
@@ -312,6 +313,58 @@ TEST_CASE("ESCALA day0: flag OFF e' inerte") {
 	CHECK(world.ws.service_businesses.size() == businesses);
 	CHECK_FALSE(world.ws.day0_seeded);
 	CHECK_FALSE(world.ws.cities[0].day0_seeded);
+}
+
+// Sustentacao leva A (ESCALA §14.6 C-EMP-SEED): o E0 semeado e' o ESTOQUE de
+// emprego que o tick le. O primeiro `labor_day` do mundo com `day0_realistic`
+// NAO pode re-semear as celulas a partir das vagas de servico: industria e
+// agricultura ILO do dia 0 nao tem vaga modelada e virariam desemprego em um
+// tick. O teste liga o mercado persistente, sintetiza as celulas e prova que
+// o dia 1 conserva o E0 (a semeadura do dia nao aplica separacao).
+TEST_CASE("ESCALA sust C-EMP-SEED: dia 1 preserva o E0 do seed") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	world.ws.people_rework.employment = true;
+	for (ogs::City& city : world.ws.cities) {
+		// Perfil de trabalho/educacao ANTES do seed (o E0 e' calculado sobre
+		// ele). Zera a coorte em formacao para a forca por nivel nao mudar
+		// entre a semeadura e o primeiro dia.
+		world.core.apply_labor_profile(city);
+		for (int level = 0; level < ogs::kEducationLevels; ++level) {
+			city.pop.studying[level] = 0.0;
+		}
+		// Celulas etarias: a fixture nao carrega dado demografico; aqui so'
+		// `people` importa, para o rateio do emprego existir.
+		city.pop.cohorts.assign(ogs::kCohortCells, ogs::CohortCell{});
+		const double people_each =
+			city.pop.population / double(ogs::kCohortCells);
+		for (ogs::CohortCell& cell : city.pop.cohorts) {
+			cell.people = people_each;
+			cell.female = people_each * 0.5;
+		}
+		city.pop.cohorts_ready = true;
+	}
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	double e0 = 0.0;
+	double service_jobs = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		e0 += city.pop.employed;
+		service_jobs += city.service_jobs;
+	}
+	REQUIRE(e0 > 0.0);
+	// O E0 do desenho inclui industria+agricultura: e' MAIOR que o estoque de
+	// servico. Sem o fix, o primeiro dia perderia essa diferenca.
+	REQUIRE(e0 > service_jobs);
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	double e1 = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		e1 += city.pop.employed;
+	}
+	CHECK(e1 == Approx(e0).epsilon(1e-9));
 }
 
 TEST_CASE("ESCALA day0: nacao sem dado e' no_data visivel") {

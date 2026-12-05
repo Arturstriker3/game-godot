@@ -638,20 +638,37 @@ double SimCore::labor_day(City& city) {
 			// quase toda a forca em desemprego (o legado ja' esta empregado).
 			// A RESTAURACAO abaixo devolve ao slot o estoque de servico nao
 			// postado (formal + legado), reproduzindo a alocacao de hoje.
-			double vacancy_seed[kEducationLevels];
-			for (int level = 0; level < kEducationLevels; ++level) {
-				vacancy_seed[level] = vacancy[level];
-				if (ws_.services_demand) {
-					vacancy_seed[level] += std::max(0.0,
-						city.service_jobs - service_posted_total)
-						* service_power * kLaborServiceMix[level];
-				}
-			}
-			cascade_assign(pop.labor_force_by_level, vacancy_seed);
+			//
+			// C-EMP-SEED (ESCALA §14.6): com o seed do dia 0 realista, o E0
+			// JA' e' o estoque de emprego que o desenho publica (servico +
+			// industria + agricultura ILO). Re-semear as celulas a partir das
+			// vagas perderia os postos sem vaga modelada e faria o ILO saltar
+			// no primeiro tick. A celula nasce do E0 (`employed_by_level`),
+			// nunca de uma releitura das vagas. O caminho sem o seed mantem a
+			// restauracao de servico de hoje, bit a bit.
 			double legacy_employed[kEducationLevels] = {};
-			for (int level = 0; level < kEducationLevels; ++level) {
-				for (int slot = 0; slot < kEducationLevels; ++slot) {
-					legacy_employed[level] += assigned[level][slot];
+			bool seeded_from_day0 = false;
+			if (ws_.day0_realistic && city.day0_seeded) {
+				for (int level = 0; level < kEducationLevels; ++level) {
+					legacy_employed[level] =
+						std::max(0.0, pop.employed_by_level[level]);
+				}
+				seeded_from_day0 = true;
+			} else {
+				double vacancy_seed[kEducationLevels];
+				for (int level = 0; level < kEducationLevels; ++level) {
+					vacancy_seed[level] = vacancy[level];
+					if (ws_.services_demand) {
+						vacancy_seed[level] += std::max(0.0,
+							city.service_jobs - service_posted_total)
+							* service_power * kLaborServiceMix[level];
+					}
+				}
+				cascade_assign(pop.labor_force_by_level, vacancy_seed);
+				for (int level = 0; level < kEducationLevels; ++level) {
+					for (int slot = 0; slot < kEducationLevels; ++slot) {
+						legacy_employed[level] += assigned[level][slot];
+					}
 				}
 			}
 			const employment::StepResult seeded = employment::seed(
