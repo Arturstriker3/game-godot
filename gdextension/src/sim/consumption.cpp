@@ -1460,37 +1460,106 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	// modo que a soma bens+servico nunca passa da renda disponivel.
 	if (ws_.services_demand) {
 		const double nation_share = nation_service_share(city);
+		// O share sigma e' do CONSUMO AGREGADO da cidade. Aplicar a identidade
+		// por quintil e depois somar subestima: o quintil pobre bate no teto de
+		// renda e o rico, com consumo nao-servico pequeno, nao puxa o total.
+		// Aqui o total S e' unico (Sigma S_s / (Sigma S_s + Sigma N_s) == sigma)
+		// e o water-filling distribui por consumo nao-servico, capado pelo
+		// orcamento de cada quintil; a sobra dos capados vai aos com folga.
+		double non_service_s[kIncomeStrata] = {};
+		double room_s[kIncomeStrata] = {};
+		double shape_s[kIncomeStrata] = {};
+		double service_s[kIncomeStrata] = {};
+		double non_service_total = 0.0;
+		double room_total = 0.0;
+		double shape_total = 0.0;
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			const double goods_spend = paid_by_level[0][s] + paid_by_level[1][s];
-			const double non_service = std::max(0.0, food_spend_s[s])
+			non_service_s[s] = std::max(0.0, food_spend_s[s])
 				+ std::max(0.0, pop.stratum_rent_bill[s])
 				+ std::max(0.0, goods_spend);
-			const double budget_room = std::max(0.0,
+			room_s[s] = std::max(0.0,
 				needs_budget[s] - std::max(0.0, goods_spend));
-			const double service_total =
-				services_demand::service_total_for_consumption(
-					non_service, budget_room, nation_share);
-			if (!(service_total > 1e-12)) {
-				continue;
-			}
-			const double shape_total = service_money[0][s]
-				+ service_money[1][s] + service_money[2][s];
-			if (shape_total > 1e-12) {
-				const double scale = service_total / shape_total;
-				for (int slot = 0; slot < services_demand::kEnvelopeLevels;
-						++slot) {
-					service_money[slot][s] *= scale;
-				}
-			} else {
-				// Sem alvo discricionario (renda so cobre comida/aluguel): o
-				// servico incide sobre a cesta basica.
-				service_money[0][s] = service_total;
-			}
-			basic_service_total += service_money[0][s];
-			life_service_total += service_money[1][s];
-			lux_service_total += service_money[2][s];
-			spend_s[s] += service_money[0][s] + service_money[1][s]
+			shape_s[s] = service_money[0][s] + service_money[1][s]
 				+ service_money[2][s];
+			non_service_total += non_service_s[s];
+			room_total += room_s[s];
+			shape_total += shape_s[s];
+		}
+		const double service_total =
+			services_demand::service_total_for_consumption(
+				non_service_total, room_total, nation_share);
+		if (service_total > 1e-12) {
+			double weight_s[kIncomeStrata] = {};
+			double weight_total = 0.0;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				weight_s[s] = non_service_total > 1e-12
+					? non_service_s[s] : shape_s[s];
+				weight_total += weight_s[s];
+			}
+			if (weight_total > 1e-12) {
+				char active[kIncomeStrata] = {};
+				for (int s = 0; s < kIncomeStrata; ++s) {
+					active[s] = 1;
+				}
+				double remaining = service_total;
+				for (int pass = 0; pass <= kIncomeStrata
+						&& remaining > 1e-12; ++pass) {
+					double active_weight = 0.0;
+					for (int s = 0; s < kIncomeStrata; ++s) {
+						if (active[s] != 0) {
+							active_weight += weight_s[s];
+						}
+					}
+					if (!(active_weight > 0.0)) {
+						break;
+					}
+					double assigned = 0.0;
+					for (int s = 0; s < kIncomeStrata; ++s) {
+						if (active[s] == 0) {
+							continue;
+						}
+						const double share = remaining
+							* weight_s[s] / active_weight;
+						const double allowed = std::max(0.0,
+							room_s[s] - service_s[s]);
+						double take = std::min(share, allowed);
+						if (!std::isfinite(take) || take < 0.0) {
+							take = 0.0;
+						}
+						service_s[s] += take;
+						assigned += take;
+						if (service_s[s] >= room_s[s] - 1e-9) {
+							active[s] = 0;
+						}
+					}
+					if (!(assigned > 0.0)) {
+						break;
+					}
+					remaining = std::max(0.0, remaining - assigned);
+				}
+				for (int s = 0; s < kIncomeStrata; ++s) {
+					if (!(service_s[s] > 1e-12)) {
+						continue;
+					}
+					if (shape_s[s] > 1e-12) {
+						const double scale = service_s[s] / shape_s[s];
+						for (int slot = 0;
+								slot < services_demand::kEnvelopeLevels;
+								++slot) {
+							service_money[slot][s] *= scale;
+						}
+					} else {
+						// Sem alvo discricionario (renda so cobre comida/
+						// aluguel): o servico incide sobre a cesta basica.
+						service_money[0][s] = service_s[s];
+					}
+					basic_service_total += service_money[0][s];
+					life_service_total += service_money[1][s];
+					lux_service_total += service_money[2][s];
+					spend_s[s] += service_s[s];
+				}
+			}
 		}
 		basic_service_spend = basic_service_total;
 		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] =
