@@ -420,6 +420,14 @@ public:
 	// Nao mexe em caixa/dinheiro; individuais (owner_kind != 0) ficam. Usado no
 	// load de save antigo com a flag ON (uma vez) e nos testes de equivalencia.
 	void compact_service_tail();
+	// D-MEM-02: absorve um entrante generico no agregado cidade x setor
+	// (cria o representante se ainda nao existe). `capital` e' o aporte da POP
+	// e `capital_left` a equity total, como em ServiceBusiness.
+	void service_absorb_aggregate(City& city, int sector, double capacity,
+		double jobs, double capital, double capital_left);
+	// D-MEM-04/09: fecha TODAS as firmas representadas por um agregado
+	// (devolve o aporte da POP e conta as falencias pelo `count`).
+	void service_close_aggregate(City& city, ServiceAggregate& aggregate);
 	// R6c (rework.informality_endogenous): liga a informalidade endogena.
 	// `seed_informality_endogenous` e a transicao declarada (D1/D7): dia 0 =
 	// estado corrente (estoque = inf x desemprego, faixas do fluxo zeradas,

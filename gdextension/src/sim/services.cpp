@@ -298,6 +298,102 @@ void SimCore::compact_service_tail() {
 	}
 	rebuild_service_indexes();
 }
+
+void SimCore::service_absorb_aggregate(City& city, int sector, double capacity,
+		double jobs, double capital, double capital_left) {
+	if (sector < 0 || sector >= static_cast<int>(ws_.service_sectors.size())) {
+		return;
+	}
+	ServiceAggregate* aggregate = nullptr;
+	for (ServiceAggregate& candidate : ws_.service_aggregates) {
+		if (candidate.city == city.id && candidate.sector == sector) {
+			aggregate = &candidate;
+			break;
+		}
+	}
+	bool rebuilt_index = false;
+	if (aggregate == nullptr) {
+		ServiceAggregate created;
+		created.city = city.id;
+		created.sector = sector;
+		unsigned long long seed = 1469598103934665603ULL;
+		auto mix = [&seed](const std::string& text) {
+			for (const char c : text) {
+				seed ^= static_cast<unsigned char>(c);
+				seed *= 1099511628211ULL;
+			}
+			seed ^= 0xffULL;
+			seed *= 1099511628211ULL;
+		};
+		mix(created.city);
+		mix(std::to_string(sector));
+		created.name_seed = seed;
+		ws_.service_aggregates.push_back(std::move(created));
+		aggregate = &ws_.service_aggregates.back();
+		rebuilt_index = true;
+	}
+	if (aggregate->count <= 0) {
+		// Reusa um representante fechado: zera as somas antigas, mantendo o
+		// nome/cidade/setor.
+		aggregate->count = 0;
+		aggregate->capacity = 0.0;
+		aggregate->jobs = 0.0;
+		aggregate->workers = 0.0;
+		aggregate->capital = 0.0;
+		aggregate->capital_left = 0.0;
+		aggregate->utilization = 0.0;
+		aggregate->revenue = 0.0;
+		aggregate->wages = 0.0;
+		aggregate->input_cost = 0.0;
+		aggregate->service_cost = 0.0;
+		aggregate->profit = 0.0;
+		aggregate->loss_days = 0;
+		aggregate->opened_day = ws_.day;
+		rebuilt_index = true;
+	}
+	aggregate->count += 1;
+	aggregate->capacity += std::max(0.0, capacity);
+	aggregate->jobs += std::max(0.0, jobs);
+	aggregate->workers += std::max(0.0, jobs);
+	aggregate->capital += std::max(0.0, capital);
+	aggregate->capital_left += std::max(0.0, capital_left);
+	if (rebuilt_index) {
+		rebuild_service_indexes();
+	}
+}
+
+void SimCore::service_close_aggregate(City& city,
+		ServiceAggregate& aggregate) {
+	if (aggregate.count <= 0) {
+		return;
+	}
+	// Mesmo rito de `service_close` para a firma representada: devolve o
+	// aporte da POP (teto pelo caixa) e conta uma falencia por firma
+	// representada. O `count` publicado cai junto.
+	const double returned = std::min(std::max(0.0, aggregate.capital_left),
+		std::max(0.0, aggregate.capital));
+	const double paid_back = std::min(returned,
+		std::max(0.0, city.service_liquidity()));
+	city.service_pay(paid_back);
+	credit_households(city.pop, paid_back);
+	city.service_business_count = std::max(0,
+		city.service_business_count - aggregate.count);
+	ws_.service_bankruptcies += aggregate.count;
+	aggregate.count = 0;
+	aggregate.capacity = 0.0;
+	aggregate.jobs = 0.0;
+	aggregate.workers = 0.0;
+	aggregate.capital = 0.0;
+	aggregate.capital_left = 0.0;
+	aggregate.utilization = 0.0;
+	aggregate.revenue = 0.0;
+	aggregate.wages = 0.0;
+	aggregate.input_cost = 0.0;
+	aggregate.service_cost = 0.0;
+	aggregate.profit = 0.0;
+	aggregate.loss_days = 0;
+}
+
 double SimCore::city_food_reserve(const City& city) const {
 	// F8 v2: reserva alimentar robusta (XGS) que a poupança deve preservar antes
 	// de financiar abertura de negócio. Usa a MESMA regra prudencial da F3
@@ -369,6 +465,15 @@ bool SimCore::service_open(City& city, int sector, double capacity,
 		charge_households(city.pop, from_savings);
 		city.service_receive(from_savings);
 	}
+	// D-MEM-02: entrante generico e' absorvido pelo agregado (count += 1 e
+	// somas += ativo), sem criar linha. So' o caminho ON; OFF segue identico.
+	if (ws_.service_tail_aggregate) {
+		service_absorb_aggregate(city, sector, capacity,
+			capacity * definition.jobs_per_unit, from_savings,
+			from_sector + from_savings);
+		city.service_business_count += 1;
+		return true;
+	}
 	ServiceBusiness business;
 	business.id = ws_.next_service_business_id++;
 	business.sector = sector;
@@ -437,6 +542,15 @@ bool SimCore::service_open_funded(City& city, int sector, double capacity,
 			urban_land::signal_zone_demand(ws_.land[urban_index], ZONE_COM);
 			return false;
 		}
+	}
+	// D-MEM-02: projeto concluido entra no agregado como mais uma firma
+	// representada; o ativo (capacity/jobs/capital) soma no representante.
+	if (ws_.service_tail_aggregate) {
+		service_absorb_aggregate(city, sector, capacity,
+			capacity * definition.jobs_per_unit,
+			std::clamp(pop_capital, 0.0, capital), capital);
+		city.service_business_count += 1;
+		return true;
 	}
 	ServiceBusiness business;
 	business.id = ws_.next_service_business_id++;
@@ -507,6 +621,8 @@ void SimCore::service_close(ServiceBusiness& business) {
 void SimCore::seed_services() {
 	ws_.service_businesses.clear();
 	ws_.service_businesses.shrink_to_fit();
+	ws_.service_aggregates.clear();
+	ws_.service_aggregates.shrink_to_fit();
 	ws_.service_bankruptcies = 0;
 	ws_.next_service_business_id = 1;
 	ws_.service_by_city.assign(ws_.cities.size(), {});
@@ -820,6 +936,27 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		sector_supply[business.sector] += capacity;
 		++active_by_sector[business.sector];
 	}
+	// D-MEM-01/§12.3: a oferta do agregado e' a soma das capacidades efetivas
+	// das firmas representadas (utilizacao comum). `active_by_sector` conta a
+	// LINHA representativa para o teto de objetos, nao a contagem estatistica.
+	if (ws_.service_tail_aggregate && city_index
+			< ws_.service_aggregate_by_city.size()) {
+		for (const int index : ws_.service_aggregate_by_city[city_index]) {
+			const ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= kMaxServiceSectors) {
+				continue;
+			}
+			const double capacity = std::max(0.0,
+				aggregate.capacity * std::clamp(
+					aggregate.utilization > 0.0
+						? aggregate.utilization : 1.0, 0.05, 1.0))
+				* power_supply;
+			sector_supply[aggregate.sector] += capacity;
+			++active_by_sector[aggregate.sector];
+		}
+	}
 	const double external_factor = std::clamp(city.external_income_index, 0.2, 3.0);
 	// R3d: com comprador real o fantasma NAO paga. A fatia exportavel continua
 	// reservada da oferta domestica (market.exports acima), mas a receita so e
@@ -1030,6 +1167,92 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		total_input_cost += business.input_cost;
 		total_service_cost += business.service_cost;
 	}
+	// D-MEM-01/§12.3: MESMAS equacoes lineares, uma vez por representante.
+	// - utilizacao comum u = min(1, demanda/oferta) (por construcao do seed);
+	// - units = capacity x u; revenue = market.revenue x capacity/supply;
+	// - workers = jobs x clamp(u, 0,05, 1); wages = workers x wage;
+	// - insumo escasso: min(needed_total, stock), que preserva 100% dos
+	//   totais e o estoque final (rateio prorata por capacity, D-MEM-08);
+	// - servico intermediario e lucro somam exatamente o livro por firma.
+	if (ws_.service_tail_aggregate && city_index
+			< ws_.service_aggregate_by_city.size()) {
+		for (const int index : ws_.service_aggregate_by_city[city_index]) {
+			ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= kMaxServiceSectors) {
+				continue;
+			}
+			ServiceMarket& market = city.service_markets[aggregate.sector];
+			const ServiceSector& definition = ws_.service_sectors[
+				static_cast<std::size_t>(aggregate.sector)];
+			market.businesses += static_cast<double>(aggregate.count);
+			const double capacity = std::max(0.0, aggregate.capacity);
+			double units = 0.0;
+			if (market.supply > 1e-12) {
+				units = std::min(capacity, market.supply > 0.0
+					? std::max(0.0, market.demand) * capacity / market.supply
+					: 0.0);
+				units = std::min(units, capacity);
+			}
+			aggregate.utilization = capacity > 1e-12
+				? units / capacity : 0.0;
+			aggregate.workers = aggregate.jobs * std::clamp(
+				aggregate.utilization, 0.05, 1.0);
+			const double share = market.supply > 1e-12
+				? capacity / market.supply : 0.0;
+			aggregate.revenue = market.revenue * share;
+			double input_cost = 0.0;
+			for (const ServiceSector::Input& input : definition.inputs) {
+				if (input.product < 0 || input.product >= ws_.products) {
+					continue;
+				}
+				Market& goods = city.markets[input.product];
+				const double needed = input.qty * units;
+				const double bought = std::min(needed,
+					std::max(0.0, goods.stock));
+				if (bought <= 0.0) {
+					continue;
+				}
+				const double paid = bought * goods.price;
+				goods.stock -= bought;
+				goods.demand += bought;
+				goods.sold += bought;
+				goods.desired += needed;
+				goods.effective += needed;
+				city.revenue_by_product[input.product] += paid;
+				input_cost += paid;
+			}
+			aggregate.input_cost = input_cost;
+			double service_cost = 0.0;
+			for (std::size_t slot = 0; slot < definition.service_inputs.size();
+					++slot) {
+				const int supplier = definition.service_inputs[slot];
+				if (supplier < 0 || supplier >= kMaxServiceSectors) {
+					continue;
+				}
+				const double qty = definition.service_input_qty[slot] * units;
+				const double price = city.service_markets[supplier].price;
+				const double paid = qty * price;
+				service_cost += paid;
+				sector_revenue_gain[static_cast<std::size_t>(supplier)]
+					+= paid;
+			}
+			aggregate.service_cost = service_cost;
+			aggregate.wages = aggregate.workers * wage;
+			aggregate.profit = aggregate.revenue - aggregate.wages
+				- aggregate.input_cost - aggregate.service_cost;
+			aggregate.capital_left = std::max(0.0,
+				aggregate.capital_left + aggregate.profit);
+			if (aggregate.profit < 0.0 && aggregate.utilization > 1e-9) {
+				++aggregate.loss_days;
+			} else if (aggregate.profit > 0.0) {
+				aggregate.loss_days = 0;
+			}
+			total_input_cost += aggregate.input_cost;
+			total_service_cost += aggregate.service_cost;
+		}
+	}
 	// Receita dos fornecedores de serviços: aumenta o pool publicado do setor.
 	for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 		if (sector_revenue_gain[static_cast<std::size_t>(sector)] > 0.0) {
@@ -1056,6 +1279,29 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		business.profit += gain * share;
 		business.capital_left += gain * share;
 	}
+	if (ws_.service_tail_aggregate && city_index
+			< ws_.service_aggregate_by_city.size()) {
+		for (const int index : ws_.service_aggregate_by_city[city_index]) {
+			ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= kMaxServiceSectors) {
+				continue;
+			}
+			const double gain = sector_revenue_gain[
+				static_cast<std::size_t>(aggregate.sector)];
+			if (gain <= 0.0) {
+				continue;
+			}
+			const double supply =
+				city.service_markets[aggregate.sector].supply;
+			const double share = supply > 1e-12
+				? aggregate.capacity / supply : 0.0;
+			aggregate.revenue += gain * share;
+			aggregate.profit += gain * share;
+			aggregate.capital_left += gain * share;
+		}
+	}
 	// Paga os insumos de bens: service_cash → firm_cash.
 	const double paid_inputs = std::min(total_input_cost,
 		std::max(0.0, city.service_liquidity()));
@@ -1080,6 +1326,19 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		}
 		jobs_weight[business.sector] += std::max(0.0, business.jobs);
 		jobs_total += std::max(0.0, business.jobs);
+	}
+	if (ws_.service_tail_aggregate && city_index
+			< ws_.service_aggregate_by_city.size()) {
+		for (const int index : ws_.service_aggregate_by_city[city_index]) {
+			const ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= kMaxServiceSectors) {
+				continue;
+			}
+			jobs_weight[aggregate.sector] += std::max(0.0, aggregate.jobs);
+			jobs_total += std::max(0.0, aggregate.jobs);
+		}
 	}
 	if (jobs_total <= 1e-12) {
 		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
@@ -1180,6 +1439,17 @@ void SimCore::services_open_close(City& city, double savings_surplus) {
 			if (!ws_.service_businesses[static_cast<std::size_t>(index)]
 					.bankrupt) {
 				++city.service_business_count;
+			}
+		}
+		// D-MEM-05: contagem publicada = Sigma aggregate.count + individuais.
+		if (ws_.service_tail_aggregate && city_index
+				< ws_.service_aggregate_by_city.size()) {
+			for (const int index : ws_.service_aggregate_by_city[city_index]) {
+				const ServiceAggregate& aggregate =
+					ws_.service_aggregates[static_cast<std::size_t>(index)];
+				if (aggregate.count > 0) {
+					city.service_business_count += aggregate.count;
+				}
 			}
 		}
 		return;
@@ -1484,6 +1754,27 @@ SectorBook sector_book(const WorldState& ws, const City& city,
 		book.service_cost += business.service_cost;
 		++book.businesses;
 	}
+	// D-MEM-01: o livro do setor soma os agregados. A linha representativa
+	// conta 1 para o fallback (D-FB-02), nunca a contagem estatistica.
+	if (ws.service_tail_aggregate && !ws.cities.empty()) {
+		const std::size_t city_index =
+			static_cast<std::size_t>(&city - ws.cities.data());
+		if (city_index < ws.service_aggregate_by_city.size()) {
+			for (const int index :
+					ws.service_aggregate_by_city[city_index]) {
+				const ServiceAggregate& aggregate =
+					ws.service_aggregates[static_cast<std::size_t>(index)];
+				if (aggregate.count <= 0 || aggregate.sector != sector) {
+					continue;
+				}
+				book.revenue += aggregate.revenue;
+				book.wages += aggregate.wages;
+				book.input_cost += aggregate.input_cost;
+				book.service_cost += aggregate.service_cost;
+				++book.businesses;
+			}
+		}
+	}
 	if (book.businesses == 0) {
 		const ServiceMarket& market = city.service_markets[sector];
 		book.revenue = market.revenue;
@@ -1502,6 +1793,22 @@ int active_business_count(const WorldState& ws, const City& city,
 			ws.service_businesses[static_cast<std::size_t>(index)];
 		if (!business.bankrupt && business.sector == sector) {
 			++count;
+		}
+	}
+	// D-MEM-02: o teto por setor e' de LINHAS. O agregado ocupa uma linha,
+	// independentemente de quantas firmas estatisticas representa.
+	if (ws.service_tail_aggregate && !ws.cities.empty()) {
+		const std::size_t city_index =
+			static_cast<std::size_t>(&city - ws.cities.data());
+		if (city_index < ws.service_aggregate_by_city.size()) {
+			for (const int index :
+					ws.service_aggregate_by_city[city_index]) {
+				const ServiceAggregate& aggregate =
+					ws.service_aggregates[static_cast<std::size_t>(index)];
+				if (aggregate.count > 0 && aggregate.sector == sector) {
+					++count;
+				}
+			}
 		}
 	}
 	return count;
@@ -1784,6 +2091,44 @@ void SimCore::service_investment_monthly(City& city) {
 			city.service_depreciation_month += depreciation.writeoff;
 			stock += business.capacity * definition.capital_per_unit;
 		}
+		// D-MEM-08 (borda de manutencao): compara a manutencao de UMA firma
+		// (total/count) com o caixa, nao o total, para nao pagar menos que o
+		// original. A depreciacao e' linear e o piso vira min_capacity x count.
+		if (ws_.service_tail_aggregate && city_index
+				< ws_.service_aggregate_by_city.size()) {
+			for (const int index : ws_.service_aggregate_by_city[city_index]) {
+				ServiceAggregate& aggregate =
+					ws_.service_aggregates[static_cast<std::size_t>(index)];
+				if (aggregate.count <= 0 || aggregate.sector != sector) {
+					continue;
+				}
+				const double maintenance = investment_endogenous::maintenance_cost(
+					aggregate.capacity / static_cast<double>(aggregate.count),
+					definition.capital_per_unit);
+				const bool paid = city.service_liquidity() + 1e-9
+					>= maintenance;
+				const investment_endogenous::Depreciation depreciation =
+					investment_endogenous::depreciate(aggregate.capacity,
+						aggregate.capital_left,
+						kServiceInvestmentDepreciationService,
+						definition.min_capacity
+							* static_cast<double>(aggregate.count), paid);
+				aggregate.capacity = depreciation.capacity;
+				aggregate.capital_left = depreciation.capital_left;
+				aggregate.jobs = std::min(aggregate.jobs,
+					aggregate.capacity * definition.jobs_per_unit);
+				aggregate.workers = std::min(aggregate.workers,
+					aggregate.jobs);
+				if (!paid) {
+					++aggregate.loss_days;
+				}
+				city.service_depreciation_acc[sector]
+					+= depreciation.writeoff;
+				city.service_depreciation_month
+					+= depreciation.writeoff;
+				stock += aggregate.capacity * definition.capital_per_unit;
+			}
+		}
 		city.service_capital_stock[sector] = stock;
 	}
 	// 2. Saida gradual D-FB-09: 6 meses de margem < -5% marcam; encolhe
@@ -1823,6 +2168,39 @@ void SimCore::service_investment_monthly(City& city) {
 			if (investment_endogenous::should_close(business.capacity,
 					business.capital_left, definition.min_capacity)) {
 				service_close(business);
+			}
+		}
+		// D-MEM-08/§12.3: encolhe o representante na MESMA proporcao e fecha
+		// quando a capacidade media cai abaixo de `min_capacity` (ou zera o
+		// capital). Os demitidos sao a soma dos liberados por firma.
+		if (ws_.service_tail_aggregate && city_index
+				< ws_.service_aggregate_by_city.size()) {
+			for (const int index : ws_.service_aggregate_by_city[city_index]) {
+				ServiceAggregate& aggregate =
+					ws_.service_aggregates[static_cast<std::size_t>(index)];
+				if (aggregate.count <= 0 || aggregate.sector != sector) {
+					continue;
+				}
+				const double before = std::max(0.0, aggregate.workers);
+				aggregate.capacity = std::max(0.0,
+					aggregate.capacity
+						* (1.0 - kServiceInvestmentShrinkRate));
+				aggregate.jobs = std::max(0.0,
+					aggregate.jobs
+						* (1.0 - kServiceInvestmentShrinkRate));
+				aggregate.workers = std::min(
+					std::max(0.0, aggregate.workers), aggregate.jobs);
+				const double released = std::max(0.0,
+					before - aggregate.workers);
+				investment_endogenous::add_layoffs(city.pop, released,
+					definition.education_mix);
+				aggregate.capital_left *= (1.0
+					- kServiceInvestmentShrinkRate);
+				if (aggregate.capacity / static_cast<double>(aggregate.count)
+						< definition.min_capacity - 1e-9
+						|| aggregate.capital_left <= 1e-9) {
+					service_close_aggregate(city, aggregate);
+				}
 			}
 		}
 	}

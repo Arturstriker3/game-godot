@@ -920,9 +920,10 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
 	// tratada como desligada e o motivo vai para o log/status. O seed so' roda
 	// em mundo novo (initialize_world); load nunca re-semeia.
+	bool day0_valid = false;
 	{
 		const bool day0_flag = bool(values.get("day0_realistic", false));
-		const bool day0_valid = day0_flag && ws_.services_demand
+		day0_valid = day0_flag && ws_.services_demand
 			&& ws_.informality_endogenous && investment_on;
 		if (day0_flag && !day0_valid) {
 			UtilityFunctions::push_error(
@@ -932,6 +933,17 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		}
 		sim_core_.set_day0_realistic(day0_valid);
 	}
+	// D-MEM-03 (rework.service_tail_aggregate): cauda agregada por
+	// cidade x setor. Default COMPILADO false; so' vale com `day0_realistic`
+	// ON (a cauda so' existe la). OFF mantem o caminho por firma byte a byte.
+	const bool tail_flag = bool(
+		values.get("service_tail_aggregate", false));
+	if (tail_flag && !day0_valid) {
+		UtilityFunctions::push_error(
+			"rework.service_tail_aggregate exige rework.day0_realistic ON: "
+			"flag tratada como desligada");
+	}
+	sim_core_.set_service_tail_aggregate(tail_flag && day0_valid);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1403,6 +1415,8 @@ Dictionary EconomySim::get_rework_params() const {
 	out["services_demand"] = ws_.services_demand;
 	// ESCALA leva 4 (rework.day0_realistic): estado efetivo do seed do dia 0.
 	out["day0_realistic"] = ws_.day0_realistic;
+	// D-MEM-03: estado efetivo da cauda agregada.
+	out["service_tail_aggregate"] = ws_.service_tail_aggregate;
 	if (!ws_.day0_config_note.empty()) {
 		out["day0_config_note"] = String(ws_.day0_config_note.c_str());
 	}

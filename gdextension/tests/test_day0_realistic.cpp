@@ -229,6 +229,41 @@ TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
 		- government_after) == Approx(b2b_paid + government_paid));
 }
 
+TEST_CASE("ESCALA day0: agregado substitui a cauda e preserva somas") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	world.core.set_day0_realistic(true);
+	world.core.set_service_tail_aggregate(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	// A cauda nao cria mais linha por firma; tudo vira agregado cidade x setor.
+	CHECK(world.ws.service_businesses.empty());
+	CHECK_FALSE(world.ws.service_aggregates.empty());
+	double formal = 0.0;
+	double aggregate_jobs = 0.0;
+	double aggregate_capital = 0.0;
+	double service_cash = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		formal += city.service_jobs_formal;
+		service_cash += city.service_cash;
+	}
+	int aggregate_count = 0;
+	for (const ogs::ServiceAggregate& aggregate : world.ws.service_aggregates) {
+		aggregate_count += aggregate.count;
+		aggregate_jobs += aggregate.jobs;
+		aggregate_capital += aggregate.capital_left;
+	}
+	CHECK(aggregate_jobs == Approx(formal).epsilon(1e-9));
+	CHECK(aggregate_capital == Approx(service_cash).epsilon(1e-9));
+	// Contagem publicada = Sigma aggregate.count (nenhuma firma individual).
+	CHECK(world.ws.cities[0].service_business_count
+		+ world.ws.cities[1].service_business_count == aggregate_count);
+	CHECK(aggregate_count > 0);
+}
+
 TEST_CASE("ESCALA day0: flag OFF e' inerte") {
 	ogs::test::PocketWorld world;
 	seed_pocket_nation(world);

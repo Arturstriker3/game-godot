@@ -135,6 +135,8 @@ void SimCore::seed_day0_realistic() {
 	// 2/3. Plano por nacao e rateio para as cidades.
 	ws_.service_businesses.clear();
 	ws_.service_businesses.shrink_to_fit();
+	ws_.service_aggregates.clear();
+	ws_.service_aggregates.shrink_to_fit();
 	ws_.service_by_city.assign(ws_.cities.size(), {});
 	ws_.service_by_sector.assign(ws_.service_sectors.size(), {});
 	ws_.next_service_business_id = 1;
@@ -351,9 +353,12 @@ void SimCore::seed_day0_realistic() {
 				+ city.construction_revenue
 				+ city.service_export_revenue
 				+ city.service_government_revenue;
-			// 6. Firmas formais: razao alvo S_formal/28,5, capada por cidade.
+			// 6. Firmas formais: razao alvo S_formal/28,5. D-MEM-06: com o
+			// agregado a cauda NAO cria objeto por firma, entao o teto de
+			// 6.000/cidade (dieta provisoria) e' levantado e a contagem
+			// publicada volta a S/28,5. OFF mantem o teto de hoje.
 			double firms = formal_jobs / day0_realistic::kJobsPerFirm;
-			if (firms > kDay0MaxFirmsPerCity) {
+			if (!ws_.service_tail_aggregate && firms > kDay0MaxFirmsPerCity) {
 				firms = kDay0MaxFirmsPerCity;
 			}
 			const int firm_count = formal_jobs > 0.0
@@ -416,6 +421,27 @@ void SimCore::seed_day0_realistic() {
 				const double jobs_each = jobs_sector / count;
 				const double capital_each = service_cash
 					* (jobs_sector / std::max(formal_jobs, 1e-9)) / count;
+				if (ws_.service_tail_aggregate) {
+					// D-MEM-01: uma linha por cidade x setor; `count` e' a
+					// contagem estatistica e os campos sao as somas exatas da
+					// cauda que o caminho OFF criaria.
+					ServiceAggregate aggregate;
+					aggregate.city = city.id;
+					aggregate.sector = static_cast<int>(sector);
+					aggregate.count = count;
+					aggregate.capacity = jobs_sector
+						/ service_jobs_per_unit(definition);
+					aggregate.jobs = jobs_sector;
+					aggregate.workers = jobs_sector;
+					aggregate.capital = 0.0;
+					aggregate.capital_left = capital_each
+						* static_cast<double>(count);
+					aggregate.opened_day = 0;
+					aggregate.name_seed = service_name_seed(city.id,
+						definition.id, 0);
+					ws_.service_aggregates.push_back(std::move(aggregate));
+					continue;
+				}
 				for (int index = 0; index < count; ++index) {
 					ServiceBusiness business;
 					business.id = ws_.next_service_business_id++;

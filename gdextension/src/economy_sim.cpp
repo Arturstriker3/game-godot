@@ -6148,6 +6148,8 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		entry["id"] = business.id;
 		entry["sector"] = String(
 			ws_.service_sectors[static_cast<std::size_t>(business.sector)].id.c_str());
+		entry["owner_kind"] = business.owner_kind;
+		entry["group_id"] = String(business.group_id.c_str());
 		entry["owner_stratum"] = business.owner_stratum;
 		entry["capacity"] = business.capacity;
 		entry["jobs"] = business.jobs;
@@ -6166,6 +6168,42 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		businesses.append(entry);
 	}
 	out["businesses"] = businesses;
+	// D-MEM-05: uma linha por setor com a contagem estatistica. A UI nova
+	// (leva separada) lista individuais + esta linha; o total continua em
+	// `service_businesses`.
+	Array aggregates;
+	const std::size_t detail_city_index =
+		static_cast<std::size_t>(found->second);
+	if (detail_city_index < ws_.service_aggregate_by_city.size()) {
+		for (const int index :
+				ws_.service_aggregate_by_city[detail_city_index]) {
+			const ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= static_cast<int>(
+						ws_.service_sectors.size())) {
+				continue;
+			}
+			Dictionary entry;
+			entry["sector"] = String(ws_.service_sectors[
+				static_cast<std::size_t>(aggregate.sector)].id.c_str());
+			entry["count"] = aggregate.count;
+			entry["jobs"] = aggregate.jobs;
+			entry["workers"] = aggregate.workers;
+			entry["capacity"] = aggregate.capacity;
+			entry["revenue"] = aggregate.revenue;
+			entry["wages"] = aggregate.wages;
+			entry["input_cost"] = aggregate.input_cost;
+			entry["service_cost"] = aggregate.service_cost;
+			entry["profit"] = aggregate.profit;
+			entry["avg_size"] = aggregate.capacity
+				/ static_cast<double>(aggregate.count);
+			entry["name_seed"] = static_cast<double>(
+				aggregate.name_seed % 9007199254740991ULL);
+			aggregates.append(entry);
+		}
+	}
+	out["aggregates"] = aggregates;
 	out["private_health_cover"] = city.private_health_cover;
 	out["private_education_cover"] = city.private_education_cover;
 	out["service_jobs"] = city.service_jobs;
@@ -6442,7 +6480,14 @@ void EconomySim::apply_set_service_business_state(int business_id, int loss_days
 }
 
 int EconomySim::get_service_business_count() const {
+	// D-MEM-05: contagem estatistica publicada = Sigma aggregate.count +
+	// individuais ativos. `status.service_businesses` nao muda de contrato.
 	int count = 0;
+	for (const ServiceAggregate& aggregate : ws_.service_aggregates) {
+		if (aggregate.count > 0) {
+			count += aggregate.count;
+		}
+	}
 	for (const ServiceBusiness& business : ws_.service_businesses) {
 		if (!business.bankrupt) {
 			++count;

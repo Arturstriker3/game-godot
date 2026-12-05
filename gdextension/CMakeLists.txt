@@ -233,6 +233,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_services_demand.cpp
         tests/test_day0_realistic.cpp
         tests/test_service_aggregate.cpp
+        tests/test_service_aggregate_day.cpp
         tests/test_cohorts.cpp
     tests/test_arbitrage.cpp
         tests/test_seasonal_grace.cpp
