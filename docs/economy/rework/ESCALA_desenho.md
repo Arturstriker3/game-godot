@@ -3006,3 +3006,306 @@ como constante silenciosa.
   de serviço → mais emprego), sem falência/violação; a comida v2 fica em
   23/179, igual à leva A. Não é desestabilização do ILO: é o canal de
   emprego respondendo ao gasto que passou a fluir.
+
+## 15. DISTRIBUIÇÃO ILO POR NAÇÃO — DIAGNÓSTICO (05/12/2026)
+
+**Escopo: diagnóstico, sem implementar correção.** Esta seção responde à
+pendência do QA final (`docs/economy/rework/qa/qa_escala.md`, §8): o ILO
+global cai a 2,70% no dia 90 (banda [3,27; 8,22]) e o gate ±2 p.p. reprova
+122/172 nações no 90 d (36/172 no 10 d). Nada aqui vira default, flag ou
+constante; as correções do §15.4 são **desenho derivado de dado**.
+
+### 15.0 Método, artefatos e o que não foi rodado
+
+- **Fonte do alvo.** `data/definitions/economy/labor_market_2026.json`
+  (`nations[TAG].unemployment_rate`, ILOSTAT `UNE_DEAP_SEX_AGE_RT_A`, 172
+  nações com dado; 7 `no_data`: CAF, ERI, OMN, PRK, SAH, TKM, XKX). Grupo de
+  renda em `income_group_by_nation` (World Bank `CLASS.xlsx`; INX = VEN/SAH).
+- **Simulado.** `r5_diag.series[].nations[].unemployment_ilo` nos gates
+  `escala_sustB_on10.json` (`trajectory=c45c74ec`) e `escala_sustB_on90.json`
+  (`trajectory=96c44cd1`). A métrica é a identidade do `employment.h`:
+  `u_ilo = u_formal × (1 − informal_share)`.
+- **Fluxos por nação (10 d).** `sustB_diag11_final.json` é o **mesmo run** do
+  gate on10 (`u_ilo` EUA idêntico: 0,036947) e já traz, por nação,
+  `hires_est = Δemp + sep_natural_est`, `posted` (`V_posted`),
+  `jobs`, `legacy`, `cash_days`, `informality_force_share`. **Nenhuma sonda
+  nova foi rodada** — não foi preciso pagar lock/guarda de 6 GB; os artefatos
+  existentes bastaram. Temporários só em `G:/opengs_tmp/r6/diag_ilo_*.js`.
+- **Erro** = `u_ilo_sim × 100 − alvo × 100` (p.p.). Sinal: **sub** (erro
+  < −2), **sobre** (erro > +2), **dentro** (|erro| ≤ 2). Ponderado por
+  população onde indicado (`pw`).
+
+### 15.1 Tabela por nação (agregada por grupo e por sinal do erro)
+
+**Dia 10** — 136/172 dentro; o erro é quase todo **sobre** (35 sobre, 1 sub).
+
+| grupo | n | ILOsim(pw) | ILOalvo(pw) | bias med (pp) | MAE (pp) | sub | sobre | dentro ±2 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LIC | 26 | 9,71% | 5,79% | **+2,72** | 4,33 | 0 | **19** | 7/26 |
+| LMC | 47 | 7,14% | 4,91% | −0,25 | 1,41 | 0 | 10 | 37/47 |
+| UMC | 45 | 4,96% | 5,60% | −0,60 | 1,44 | 1 | 5 | 39/45 |
+| HIC | 53 | 4,20% | 4,81% | −0,57 | 1,14 | 0 | 1 | 52/53 |
+| INX | 1 | 6,95% | 7,53% | −0,58 | 0,58 | 0 | 0 | 1/1 |
+| **total** | 172 | 6,26% | 5,20% | −0,37 | 1,77 | 1 | 35 | 136/172 |
+
+**Dia 90** — 50/172 dentro; o erro é quase todo **sub** (105 sub, 17 sobre).
+
+| grupo | n | ILOsim(pw) | ILOalvo(pw) | bias med (pp) | MAE (pp) | sub | sobre | dentro ±2 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LIC | 26 | 7,81% | 5,78% | +0,54 | 3,10 | 5 | 9 | 12/26 |
+| LMC | 47 | 2,31% | 4,91% | **−2,56** | 4,12 | **30** | 5 | 12/47 |
+| UMC | 45 | 1,83% | 5,60% | **−3,92** | 5,40 | **33** | 1 | 11/45 |
+| HIC | 53 | 2,05% | 4,81% | **−2,90** | 3,32 | **36** | 2 | 15/53 |
+| INX | 1 | 2,08% | 7,53% | −5,44 | 5,44 | 1 | 0 | 0/1 |
+| **total** | 172 | 2,65% | 5,20% | −2,63 | 4,06 | 105 | 17 | 50/172 |
+
+- O global ponderado (172 com alvo) é **6,26% (10 d) / 2,65% (90 d)**; o QA
+  (§8) reporta 6,32/2,70 no conjunto de 179 — mesma leitura.
+- O erro tem **dois regimes temporais**: no 10 d o problema é LIC
+  **sobre** (agri/baixo serviço/seed inviável); no 90 d é LMC/UMC/HIC
+  **sub** (dreno a um piso comum). A troca de sinal em LIC (de +2,72 para
+  +0,54) mostra que os dois regimes não são o mesmo fenômeno.
+- Piores no 90 d: ZAF −25,4 (alvo 29,6/sim 4,2), NAM −17,9, PSX −16,5,
+  JOR −14,2, DJI −13,5, IRQ −13,4, TUN −12,8, VCT −12,1 — todos de alvo
+  alto e sim baixo. Os piores **sobre** no 90 d são TCD +11,6, SDN +8,1,
+  BFA +6,8 (o regime do §15.2-e).
+
+### 15.2 Teste das hipóteses (a)–(e)
+
+#### (a) Composição setorial do seed vs demanda de vagas do tick — CONFIRMADA (10 d)
+
+O seed usa `services_share × employed_ilo` (`day0_realistic.h`, `plan()`) e
+distribui `agriculture_jobs`/`industry_jobs` como legado; o tick abre vagas
+novas a partir de `service_demand_ema × jobs_per_unit` capado por caixa
+(`services.cpp`, `seed_services_demand`; `labor.cpp`, `C-MATCH`). Quando o
+estoque semeado de serviço excede o que o tick financia, `posted/lf` fica
+baixo e o desemprego formal não drena na velocidade do resto do mundo.
+
+| variável (10 d, n=172) | corr com o erro | leitura |
+|---|---:|---|
+| share de agricultura do seed | **+0,592** | mais agricultura → mais sobre |
+| share de serviço do seed | **−0,555** | mais serviço → menos sobre |
+| `posted/lf` (vagas novas do tick) | **−0,543** | menos vagas → mais sobre |
+| `legacy/emp` | +0,270 | mais legado → mais sobre |
+| `u_formal` | +0,612 | sobre carrega o u_formal do seed |
+
+- Quartil mais baixo de `posted/lf` (< 9,4% da força): erro mediano **+3,10**,
+  MAE 4,66, **13/43** dentro. Os dois quartis de cima: **42/42 e 44/44**
+  dentro. O fracasso do 10 d concentra-se nas nações de baixa vaga nova.
+- Quartil mais alto de `legacy/emp` (> 46,6%): erro mediano **+2,71**, MAE
+  4,42, **17/44** dentro, `posted/lf` 8,1%.
+- Exemplos: NGA +6,4 (posted/lf 12,7%), BEN +6,5 (8,6%), GNB +5,5 (7,7%),
+  TGO +5,0 (7,6%), ZWE +4,7 (7,6%), SEN +4,3 (8,0%). Todos LIC/LMC de baixo
+  serviço.
+
+#### (b) Informalidade semeada por grupo vs taxa país-específica — REFUTADA como fonte; CONFIRMADA como **semântica**
+
+- **Cobertura da fonte.** `informality.json` (`EMP_NIFL_SEX_RT`, *informal
+  employment rate = informal employment / total employment*) tem **95/179**
+  nações; **77 das 172** com alvo usam o default de grupo
+  (HIC 0,13 / UMC 0,35 / LMC 0,55 / LIC 0,82). Por grupo: LIC 12 D/14 G,
+  LMC 22/25, UMC 30/15, HIC 31/22, INX 0/1.
+- **A fonte não concentra o erro.** 10 d: MAE `dado` 2,02 vs `grupo` 1,46;
+  90 d: 4,27 vs 3,81. As nações em default de grupo erram **menos**, não mais.
+  A hipótese “o default de grupo é a causa” **não se sustenta**.
+- **Mas a semântica sim.** O seed usa a *share de emprego informal* como se
+  fosse a *fração de desempregados absorvida*:
+  `u_formal = u_alvo / (1 − informal)` (`day0_realistic.cpp` ~309). A
+  amplificação mediana `u_formal/u_alvo` no dia 1 é **LIC 5,57×** (máx 65×),
+  **LMC 2,22×**, **UMC 1,60×**, **HIC 1,15×**. Para NGA (inf 93,15%) o
+  `u_formal` semeado vira 55–57% — é o que o artefato publica.
+
+#### (c) C-MATCH uniforme global (não respeita fricção local) — CONFIRMADA (dominante no 90 d)
+
+As taxas são **globais** (`employment.h`): `kMatchRateMonth = 0,75`,
+`kSeparationRateMonth = 0,02` → equilíbrio formal
+`s* = sep/(match+sep) = 0,02/0,77 = 2,597%`, **igual para toda nação**.
+
+| evidência (90 d) | valor |
+|---|---|
+| `u_formal` a ≤ 1 p.p. do piso `s*` | **77/172** |
+| corr(`u_ilo`, `u_formal`) | **+0,901** |
+| corr(erro, alvo) | **−0,668** (alvo alto → subsimula mais) |
+| corr(`u_ilo`, alvo) | +0,651 |
+| `u_formal` mediano por grupo | LIC 35,3 / LMC 4,66 / UMC 3,80 / HIC **2,98%** |
+
+- A trajetória global (ponderada, 172) é um dreno monotônico rumo ao piso:
+  `u_formal` 21,71 → 20,75 (10 d) → 17,12 (31 d) → 12,75 (61 d) → **10,45%
+  (90 d)**; `u_ilo` 6,77 → 6,26 → 4,87 → 3,37 → **2,65%**. O global só não
+  zera porque LIC (população grande, alto `u_formal`) fica preso por falta de
+  vaga.
+- Fora de LIC, `u_formal` converge para ~3–5% independentemente do alvo
+  (ZAF 41,3%→8,3%; ESP 3,6%; JOR 7,1%). O ILO resultante é
+  `u_formal_global × (1−informal)`, ou seja, **a dispersão entre nações passa
+  a vir da informalidade, não do alvo**. É exatamente o que o gate reprova.
+
+#### (d) Proxy/stale/no_data do pipeline — LOCAL, não dominante
+
+O `21 stale / 14 proxy / 9 no_data` é do **pipeline setorial**
+(`sector_employment_2026.json`), não do alvo ILO. Erro por status setorial:
+
+| status | n (10 d) | MAE 10 d | dentro 10 d | MAE 90 d | dentro 90 d |
+|---|---:|---:|---:|---:|---:|
+| ok | 135 | 1,62 | 106/135 | 4,12 | 36/135 |
+| stale | 21 | **0,88** | 20/21 | 3,78 | 8/21 |
+| proxy | 13 | 1,38 | 10/13 | 3,01 | 6/13 |
+| no_data | 3 | **16,59** | 0/3 | 7,93 | 0/3 |
+
+- `stale` e `proxy` erram **menos** que `ok`; não concentram o erro. A
+  hipótese “proxy/stale são a causa” **não se sustenta** para a maioria.
+- **Exceção real: `no_data` setorial.** O seed faz `continue` quando não há
+  linha (`day0_realistic.cpp` ~150), então essas nações **nunca são semeadas**.
+  Das 9, três têm alvo ILO: KNA +24,9, DMA +16,3, LBY +8,5 p.p. (10 d). É um
+  defeito local de 3 nações, grande em magnitude.
+- A idade do alvo ILO (não do setor) pesa em poucos: alvos de 2001/2012
+  (KNA 2001, LBY 2012, VCT 2001) aparecem entre os piores, mas são < 5 casos.
+
+#### (e) Achado novo dos dados — seed **inviável** zera o emprego de 8 nações
+
+A fórmula `u_formal = u_alvo/(1 − inf)` só tem domínio válido quando
+`u_alvo < 1 − inf`. Em **8 nações** o quociente passa de 1 e o `std::clamp`
+(`day0_realistic.cpp` ~312) joga o desempregado formal para 100% da força,
+**zerando o emprego já no dia 0** (não é deriva; é seed):
+
+| tag | grupo | inf (EMP_NIFL) | alvo | alvo/(1−inf) | ILO 10 d | erro 10 d | erro 90 d |
+|---|---|---:|---:|---:|---:|---:|---:|
+| AGO | LMC | 95,3% | 10,4% | 2,20 | 17,5% | +7,1 | +4,6 |
+| MWI | LIC | 92,5% | 15,4% | 2,07 | 18,5% | +3,1 | +0,6 |
+| LSO | LMC | 89,1% | 18,7% | 1,72 | 19,7% | +1,0 | −2,4 |
+| SDN | LIC | 94,2% | 7,5% | 1,30 | 18,9% | +11,4 | +8,1 |
+| TCD | LIC | 97,6% | 3,1% | 1,28 | 16,9% | +13,8 | +11,6 |
+| GAB | UMC | 86,1% | 17,4% | 1,25 | 21,9% | +4,5 | −1,0 |
+| BFA | LIC | 93,8% | 7,1% | 1,13 | 18,8% | +11,8 | +6,8 |
+| BWA | UMC | 75,6% | 24,4% | 1,00 | 27,2% | +2,7 | −3,3 |
+
+- Prova: `sustB_diag11_final.json` mostra `emp = 0,000 M` no **dia 0** para
+  TCD/BFA/AGO/SDN, com `u_formal = 100%`; o ILO publicado é
+  `100% × (1−inf_efetiva)` = 15–27%, e não o alvo.
+- Efeito colateral: `legacy/emp > 1` em 15 nações (SDN 209×, MWI 188×, LSO
+  67×, AGO/BFA/TCD/GAB 18–24×). Essas 15 têm |erro| médio **6,11 p.p.** e só
+  **3/15** dentro de ±2. O `legacy ≫ emp` é a assinatura do `emp` zerado, não
+  uma causa independente.
+- Os 8 explicam os **maiores** erros LIC (§15.1): 4 dos 19 LIC “sobre” do
+  10 d são deste conjunto (TCD/BFA/SDN/MWI), mas carregam TCD/BFA/SDN no
+  topo. Os outros LIC “sobre” são o canal (a) de baixa vaga.
+
+#### Resumo numérico do 10 d (por regime)
+
+| regime | n | erro med | MAE | dentro |
+|---|---:|---:|---:|---:|
+| seed inviável (`alvo/(1−inf) ≥ 1`) | 8 | +5,82 | 6,94 | 1/8 |
+| `posted/lf` < 9,4% (sem os 8) | 35 | +2,72 | 4,14 | 12/35 |
+| demais | 129 | −0,58 | 0,81 | 123/129 |
+
+### 15.3 Causas dominantes (ranking)
+
+1. **(c) C-MATCH uniforme global — dominante no 90 d e no nível global.**
+   Equilíbrio formal único `s* = 2,597%`; 77/172 a ≤ 1 p.p. dele; o ILO vira
+   `u_formal_global × (1−informal)`. Explica o global 2,65% e as 105 subsims.
+2. **(b)/(e) semântica da informalidade + seed inviável — dominante no 10 d
+   LIC.** `EMP_NIFL` (share de emprego informal) usado como absorção dos
+   desempregados; em 8 nações o quociente estoura e zera o emprego; nos
+   demais amplifica o `u_formal` (5,57× em LIC).
+3. **(a) composição setorial / vaga do tick — secundária, 10 d.** Baixo
+   `posted/lf` e alto `legacy` empurram o erro para +2 a +3 p.p. (corr 0,54–0,59).
+4. **(d) `no_data` setorial — local.** 3 nações com alvo (+8,5 a +24,9 p.p.);
+   `stale`/`proxy` não concentram erro.
+5. **Cobertura de informalidade — higiene.** 77/172 em default de grupo;
+   empiricamente não pior, mas é proxy declarado, não dado.
+
+### 15.4 Correções candidatas (derivadas do dado, **sem implementar**)
+
+Ranking por alcance × risco. Nenhuma constante nova: cada uma usa um dado já
+baixado (ILOSTAT `UNE_DEAP`, `EMP_NIFL`, `EMP_TEMP`/World Bank) ou o próprio
+alvo.
+
+**C1 — Consertar o domínio do split formal/informal (resolve (b)/(e)).**
+- *Problema:* `u_formal = u_alvo/(1−inf)` é inviável quando `inf ≥ 1−u_alvo`.
+- *Candidata A (preferida, coerente com o dado):* parar de usar `EMP_NIFL`
+  como denominador de absorção. Semear `desempregado = u_alvo × lf`
+  (ILOSTAT `UNE_DEAP`) e manter o estoque informal como
+  `inf × empregado` (bloco B7/`informality_endogenous` já existente); publicar
+  `u_ilo = desempregado/lf` (= alvo no dia 0 por construção), sem o fator
+  `(1−inf)`.
+- *Candidata B (mínima, limitada):* manter a fórmula com
+  `u_formal = min(u_alvo/(1−inf), 1−ε)` e, onde `inf ≥ 1−u_alvo`, declarar
+  `clamped`/`no_data` e publicar `u_ilo = u_alvo` direto — remove o emprego
+  zero, mas deixa a semântica torta.
+- *Dado:* `UNE_DEAP_SEX_AGE_RT_A` (alvo) e `EMP_NIFL_SEX_RT` (inf, com a
+  ressalva de que é *share de emprego*, não absorção).
+- *Efeito:* elimina os 8 empregos zerados e a amplificação 5,57×; re-baselina
+  E0, folha formal e W/H4 (§11.8.1).
+
+**C2 — Fricção de matching por nação derivada do alvo (resolve (c)).**
+- *Âncora:* `s*_n = u_alvo_n/(1−inf_n)` (ou `u_alvo_n` se C1-A entrar).
+- *Opção i (separa a fricção, recomendada):* manter `sep = 0,02` (o medido
+  global) e derivar `match_n = sep × (1−s*_n)/s*_n`, com `match_n ∈ (0, 1]`.
+  Nações de `s*` alto recebem `match` pequeno — a “fricção local” que o
+  C-MATCH uniforme hoje ignora.
+- *Opção ii:* manter `match = 0,75` e derivar
+  `sep_n = match × s*_n/(1−s*_n)`, com clamp e declaração para `s* > 0,99`.
+- *Viabilidade medida* (172, `inf` efetiva): `s*` mediano **10,2%**, p10
+  3,5%, p90 39,7%, máx 94,3%; `sep` implícito (opção ii) mediano 0,085,
+  p90 0,494, máx 12,3 (clamp). A opção i mantém `match` sempre finito.
+- *Ressalva honesta:* o alvo é **estoque** (foto), não fluxo; isto ancora o
+  equilíbrio, não calibra transições. A versão rica usaria taxas de
+  transição ILOSTAT/OCDE onde houver (não baixadas). Nação sem alvo mantém o
+  default global e declara `no_data`.
+
+**C3 — Alinhar o seed setorial à vaga do tick (resolve (a)).**
+- *Problema:* o seed fixa `service_jobs = services_share × employed`, mas a
+  `service_demand_ema` nasce da demanda publicada (`services.cpp` ~785), que
+  pode ser muito menor → `posted/lf` baixo e sobre.
+- *Candidata:* semear `service_demand_ema[setor]` e `service_v_posted` a
+  partir de `day0_service_jobs_ilo / jobs_per_unit` por setor, de modo que a
+  vaga do **primeiro tick** seja o emprego de serviço semeado (dado:
+  `EMP_TEMP`/`sector_employment_2026`). Tratar `agriculture_jobs`/
+  `industry_jobs` como estoque legado **declarado** com taxa de separação
+  explícita (ou constante), em vez de `legacy = service_jobs − formal`
+  absorver a diferença.
+- *Efeito:* remove o `legacy/emp ≫ 1` e o sobre de baixa vaga.
+
+**C4 — Proxy declarado para `no_data` setorial (resolve (d)).**
+- O `sector_employment_2026.proxy` já define a regra (mediana do grupo,
+  renormalizada, `< 5 obs` ou INX → mediana global). Carregar essa linha como
+  `valid` (`status=proxy`/`no_data`) em vez de `continue` no seed. Corrige
+  KNA/DMA/LBY (+8,5 a +24,9 p.p.) sem número inventado.
+
+**C5 — Estender a cobertura de informalidade (higiene de (b)).**
+- Coletar `EMP_NIFL` em anos anteriores a 2022 com flag `stale` (a nota do
+  arquivo já lista PAK 2021, ETH 2021, UGA 2021, KEN 2019, TUN 2019, etc.)
+  em vez de default de grupo. Prioridade baixa (o default não piora o erro),
+  mas troca proxy por dado.
+
+### 15.5 Riscos, o que re-baselina e testes (quando implementar)
+
+- **OFF bit a bit.** Tudo é caminho ON (`rework.day0_realistic`,
+  `services_demand`, `employment`); o OFF 10 d tem de continuar
+  `trajectory=d5365133`.
+- **Re-baseline.** C1/C2 mudam E0, folha formal, W/H4 e o ILO; a tabela
+  P/R/H do §11.8.1 e os gates on10/on90 têm de ser re-medidos. C2 pode
+  **subir a folha** (mais contratação); rodar depois do gate de caixa (C1).
+- **Determinismo/RT.** C2 é por nação: provar 31 = 30+1 (straight == split,
+  save/status idênticos) e `sim_unit_tests`.
+- **Testes da leva:** `sim_unit_tests`; `economy_integration_test`,
+  `economy_ai_test`, `population_demo_test`; `economy_long_run_test` (90 e
+  365 d); RT ON 31; OFF 10 d; gates on10/on90 sob lock.
+- **Declaração.** Onde não há alvo (`no_data`), manter o default global e
+  publicar `no_data` — não inventar taxa por nação.
+
+### 15.6 Veredito
+
+- O gate global (2,70%) e a reprovação 122/172 **não são um bug do seed**:
+  são a assinatura de **dois mecanismos**: (1) o C-MATCH global com
+  `s* = 2,597%` drenando todas as nações para um piso comum no 90 d; (2) a
+  semântica de `EMP_NIFL` no split `u_formal = u_alvo/(1−inf)`, que
+  **zera o emprego de 8 nações já no dia 0** e amplifica o `u_formal` em
+  LIC/LMC. A composição setorial (baixa vaga) e o `no_data` setorial são
+  causas secundárias/locais; `stale`/`proxy` e a fonte de informalidade
+  (dado vs grupo) **não** concentram erro.
+- Correção candidata dominante: **C1** (domínio do split) + **C2** (fricção
+  por nação derivada do alvo); **C3** e **C4** fecham o resíduo; **C5** é
+  higiene. Nada implementado nesta seção.
+- Reprodução: `G:/opengs_tmp/r6/diag_ilo_dist.js`, `diag_ilo_hyp.js`,
+  `diag_ilo_flow.js`, `diag_ilo_fix.js`, `diag_ilo_tables.js` (só leitura
+  dos artefatos; nenhuma sonda nova, nenhum lock).
