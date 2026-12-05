@@ -2407,6 +2407,310 @@ já **rejeitado no §13** por arbitragem de preço e ausência de PLI por país;
 (3) **denominador/cesta** — HFCE × AIC, com ou sem serviço no denominador, e o
 tamanho da cesta não-serviço. Esta leva **mede e declara**; não escolhe o alvo.
 
+### 13.10 Re-âncora da cesta não-serviço — proposta (05/12/2026)
+
+> **Escopo:** desenho apenas. Nenhum código, dado, save, gate ou flag foi
+> alterado; **nenhum run de Godot** nesta tarefa. Fonte dos números:
+> `G:/opengs_tmp/r6/h5_sonda_{off,on}.json` (10 d, 179 nações, dia 10) e os
+> dois arquivos ICP já no repositório (`service_consumption_shares.json`,
+> `food_consumption_shares.json`). Por serem do dia 10 e não da janela de 30 d
+> do gate, os shares abaixo são **leitura de diagnóstico**, não gate.
+>
+> **Hipótese testada:** o `C` das famílias fica abaixo do ponto fixo do
+> §11.2 e, por isso, a comida pesa demais no consumo mesmo com o anchor de
+> preço. A conclusão é **parcialmente** confirmada: o `C` está 3,07 M abaixo
+> do §11.2.2 no USA, mas o defeito dominante **não é o tamanho do
+> não-serviço** — é a **composição** dentro dele (comida ocupa 52% do
+> não-serviço no USA e 93% no NGA, contra 17% e 43% do ICP). A alavanca é a
+> **cesta de bens/duráveis fora de comida e aluguel**, que no jogo vale
+> 0,30% / 0,12% do consumo contra 17,28% / 9,57% do ICP.
+
+#### 13.10.1 Correção de denominador — o "+serv" do §13.9 conta o serviço duas vezes
+
+O §13.9 publicou `comida/C base` e `comida/C +serv` como duas convenções de
+denominador. A medição da sonda mostra que **a coluna `base` já inclui o
+serviço**; a coluna `+serv` soma o serviço de novo. Provas, todas no mesmo
+arquivo:
+
+1. `household_total_spend = Σ maslow_spend + durable_spend` e
+   `maslow_spend[2..4] = needs_spend`, que é
+   `basic_service + life_committed + lux_committed` (`consumption.cpp:1569-1581`).
+   No USA dia 10: `needs_spend` = **4,861 M** e `household_service_spend` =
+   **4,844 M** — o serviço está **dentro** de `C_base`.
+2. Com o serviço dentro, `serviço/C` = **60,57% (USA)** e **52,97% (NGA)**,
+   contra o `share_total` do ICP de **60,63%** e **53,40%**. É a própria prova
+   de que a coluna `base` é o consumo total.
+3. Se `C_base` excluísse serviço, `serviço/C_base` seria `S/N` = 60,57% e o
+   water-filling implementado (`S = σ/(1−σ)·N`, `services_demand.h:175-193`)
+   pediria 12,3 M, não os 4,844 M medidos — e a sonda não separa "pediu menos"
+   de "capou no orçamento". Essa prova sozinha é ambígua; as duas primeiras
+   (estrutura do código e soma) decidem.
+
+**Consequência:** valem as colunas `base` e `k_n base`; as colunas `+serv` e
+`k_n +serv` do §13.9 (USA 12,74%/0,6021; NGA 27,67%/0,6580) **não são share
+de HFCE** e não entram em nenhuma decisão. Os números corretos são:
+
+| Nação | comida/C OFF | comida/C ON (k=0,69) | k_n OFF | k_n ON |
+|---|---:|---:|---:|---:|
+| USA | **20,45%** | **17,27%** | 0,2822 | 0,3475 |
+| NGA | **43,64%** | **42,44%** | 0,3250 | 0,3414 |
+
+Ou seja: o gap de comida **aumenta**, não diminui, quando se usa o
+denominador certo — o anchor entrega 3,18 p.p. (USA) e 1,20 p.p. (NGA) de um
+gap de 13,7 e 23,5 p.p. contra o alvo. Nada do §13.9 (pins, gates, provas)
+muda: muda só a leitura do denominador.
+
+#### 13.10.2 O gap USA/NGA, componente a componente
+
+`F` = comida; `A` = aluguel (`maslow_spend[1]`); `G` = bens + duráveis
+(`Σ maslow[2..4] − household_service_spend + durable_spend`); `H` = serviço
+das famílias. Tudo em M XGS/dia, dia 10.
+
+**USA — atual (anchor OFF) × ponto fixo §11.2.2 × ICP na mesma `C`:**
+
+| Componente | Atual (OFF) | §11.2.2 (C=11,07) | ICP em C=11,07 |
+|---|---:|---:|---:|
+| comida `F` | 1,6355 | 1,5609 (14,1%) | **0,7489** (6,77%) |
+| aluguel `A` | 1,4931 | não separado | 1,6964 (15,32%) |
+| bens/duráveis `G` | **0,0244** | não separado | 1,9128 (17,28%) |
+| aluguel+bens | 1,5175 | 2,7991 | **3,6092** (32,60%) |
+| serviço `H` | 4,8443 (60,57%) | 6,7100 (60,63%) | 6,7119 (60,63%) |
+| **`C`** | **7,9972** | **11,0700** | **11,0700** |
+
+Conta do buraco de **3,0728 M** (ponto fixo − atual):
+
+```
+ΔF = 1,5609 − 1,6355 = −0,0746     (a comida já está no nível do desenho)
+ΔA+ΔG = 2,7991 − 1,5175 = +1,2816  (cesta não-serviço subdimensionada)
+ΔH = 6,7100 − 4,8443 = +1,8657     (serviço abaixo do H do desenho)
+ΔC = −0,0746 + 1,2816 + 1,8657 = +3,0727
+```
+
+**Onde foram os 3,1 M:** 61% no **serviço** (+1,87 M) e 42% na **cesta
+não-serviço** (+1,28 M), com a comida 0,07 M acima do desenho. Mas há uma
+segunda inconsistência, mais grave: **o próprio ponto fixo do §11.2.2 não é
+ICP-consistente**. Na mesma `C` = 11,07, o ICP exige `F` = 0,749 e
+`A+G` = 3,609; o desenho carrega `F` = 1,561 (+0,812) e `A+G` = 2,799
+(−0,810). O desenho já embutia o mesmo viés que tenta corrigir, só menor. A
+cesta real do jogo está pior: `F` +0,887 M acima do ICP e `A+G` **−2,09 M**
+abaixo. A comida não é o problema de **nível**; é o problema de **razão**.
+
+**NGA — atual × §11.2.3 (C=1,20) × ICP na mesma `C`:**
+
+| Componente | Atual (OFF) | §11.2.3 (C=1,20) | ICP em C=1,20 |
+|---|---:|---:|---:|
+| comida `F` | 0,6005 (43,64%) | 0,6240 (52,0%) | **0,2413** (20,11%) |
+| aluguel `A` | 0,0450 (3,27%) | — | 0,2031 (16,92%)* |
+| bens/duráveis `G` | **0,0016** (0,12%) | — | 0,1149* |
+| aluguel+bens | 0,0466 (3,39%) | **−0,0020** (0%) | **0,3179** (26,49%) |
+| serviço `H` | 0,7289 (52,97%) | 0,5780 (48,17%) | 0,6408 (53,40%) |
+| **`C`** | **1,3760** | **1,2000** | **1,2000** |
+
+\* divisão ilustrativa pela share de moradia do ICP; ver o alerta da §13.10.3.
+
+O NGA **não tem** buraco de 3,1 M: a `C` atual (1,376) está **acima** do piso
+do §11.2.3 (1,200). O defeito é de composição: a comida ocupa 43,6% (alvo
+20,1%) e a cesta não-serviço vale 0,047 M contra 0,318 M que o ICP pede na
+mesma `C`. O §11.2.3 já declarava isso ("C mínimo com a comida atual, sem
+aluguel e sem bens"); o que se acrescenta aqui é a conta do resíduo e a
+fórmula que o fecha.
+
+**Em uma frase:** `serviço/C` já está no ICP nos dois países (60,57%/52,97%).
+O que sobra é o **split de `N`**: comida demais e bens de menos.
+
+#### 13.10.3 Fórmula fechada da re-âncora (dado, sem constante)
+
+Sejam, por nação `n`, dois shares do **mesmo** arquivo ICP/HFCE e a comida
+física já medida:
+
+```
+t_n  = share_food_hfce      (food_consumption_shares.json; 161/179 com dado)
+σ_n  = share_total          (service_consumption_shares.json; AIC/HFCE, o σ do §14.2)
+F_n  = food_spend           (need × preço; o anchor k já aplicado, se houver)
+```
+
+A re-âncora é a **segunda identidade de share** (a primeira, do serviço, já
+está implementada):
+
+```
+C_n = F_n / t_n                              # consumo total implícito
+H_n = σ_n · C_n = σ_n/(1−σ_n) · N_n          # serviço (water-filling existente)
+N_n = (1 − σ_n) · C_n = (1 − σ_n)/t_n · F_n  # não-serviço (comida + aluguel + bens)
+B_n = N_n − F_n = (1 − t_n − σ_n)/t_n · F_n  # cesta não-serviço FORA da comida
+```
+
+`B_n` é o alvo de **valor** de aluguel + bens + duráveis. `H_n` é idêntico ao
+`S = σ/(1−σ)·N` do C-HH-H — a fórmula do serviço **não muda**; muda o que se
+passa como `N`: hoje é o realizado (`food + rent + goods` comprados), com a
+re-âncora passa a ser `(1−σ)/t · F`. Não há constante nova: `t` e `σ` são
+dado, `F` é necessidade física × preço. `kNeedPerCapita` fica **intocado**.
+
+**Aluguel × bens.** `B_n` é um bloco; o aluguel continua sendo o que o modelo
+de moradia produz e os bens são `max(0, B_n − aluguel)`. **Não** se usa a
+share de moradia do ICP na fórmula: `h = (hfce − household_without_housing)/
+hfce` (USA 15,32%, NGA 16,92%) está em base mista (moradia do AIC × HFCE) e
+em **31/161** nações `1 − t − σ − h < 0` — usá-la geraria cesta negativa. Ela
+fica publicada como plausibilidade, não como regra. O aluguel que o modelo
+não produzir é **dívida declarada do modelo de moradia**, nunca inventada
+na cesta.
+
+**Guardas.** `t ≤ 0`, `t ≥ 1`, `F ≤ 0`, `t + σ ≥ 1` ou `NaN` → nação fora da
+re-âncora (`no_data`), sem divisão. Cobertura verificada: **161/161** nações
+com `t` e `σ` têm `t + σ < 1` (nenhuma degenerada); 16 no_data + SAH/VEN
+(INX) ficam fora, como no serviço e na comida.
+
+#### 13.10.4 O que muda na identidade do jogo (decisão do dono)
+
+**Muda a quantidade da cesta, não o preço.** A re-âncora substitui o alvo de
+bens/duráveis (hoje frações declaradas da âncora de comida em `needs.json`,
+`per_capita_t_month` "estimated") por um alvo de **valor** derivado do
+resíduo ICP; a quantidade comprada passa a ser `B_n / custo unitário`, a
+preços correntes. O orçamento discricionário (`needs_budget`) continua sendo
+o teto: se a renda ou a oferta não cobrirem, a realização fica abaixo do
+alvo e o resíduo é publicado. **Nada de dinheiro novo, nada de preço de bens
+mexido, nada de `kNeedPerCapita`.**
+
+Consequências que o dono precisa aprovar:
+
+1. **Orçamento.** No USA, `C` = 12,09 M é **88,8%** do disposable medido no
+   braço ON (k=0,69; limite superior) — cabe se a poupança-alvo cair de ~52%
+   para ≤11% do disposable. No NGA, `C` = 1,49 M é **116,6%** do disposable
+   medido: **não cabe**; faltam ~0,21 M (+16,6%) de renda. Sem isso, o NGA
+   realiza `C` ≤ disposable e a comida para em ~23,4% (não 20,1%).
+2. **Ordem do orçamento.** O código compra bens **antes** do serviço e capa o
+   serviço pelo que sobra (`consumption.cpp:1466-1568`). Com a cesta maior,
+   essa ordem pode espremer `H` e quebrar `σ`. A implementação tem de
+   resolver `B` e `H` **juntos** sob o orçamento (water-filling de dois
+   shares) ou financiar `H` = σC antes dos bens. Sem isso a re-âncora troca
+   um share quebrado por outro.
+3. **Oferta.** `B` é valor; se a produção/importação de bens não entregar a
+   quantidade, a realização cai e a comida volta a subir — resíduo de
+   **oferta**, declarado, não calibrado.
+4. **Preço da comida.** O `k` deixa de ser instrumento do share e passa a ser
+   só o **nível**: qualquer `k` fecha o share por construção (`C = F/t`), mas
+   `k` escolhe `C`. A 0,69 a `C` do USA vira 16,68 M (123% do disposable);
+   a **0,50** (piso de solvência medido) vira 12,09 M. Recomendação: levar o
+   fator ao `k_solvency` medido (0,50), não manter 0,69.
+5. **Serviço.** `H` sobe por identidade: USA 4,84 → **7,33 M** (+51%), NGA
+   0,729 → **0,797 M** (+9%). `R = H/φ` vai a 16,29 / 1,77 M e a folha
+   (10,29 / 0,886 M) fica em `h` = **63,2% / 50,0%** — dentro da faixa
+   medida 48–69%. O pool não-famílias (`0,55R`) sobe para 8,96 / 0,97 M: o
+   gap do H4 aumenta 9% (USA) e 38% (NGA). É o preço de manter σ.
+6. **O que NÃO muda:** comida física (need × preço), portão 0,975, regra do
+   serviço (`S = σ/(1−σ)N`), IPC/CPI, save (nada é estado; `t`/`σ` vêm da
+   definição), e o caminho OFF bit a bit.
+
+Em resumo para decisão: **preço relativo de bens não é a alavanca; a
+quantidade/orçamento da cesta é.** A re-âncora dá o alvo certo e o fecha por
+identidade; quem decide se ele é realizável é a renda (H1/H3/H4) e a oferta
+de bens.
+
+#### 13.10.5 Consistência — qual `k_n` o anchor precisa depois
+
+Por construção `C = F/t`, logo
+
+```
+k_n = t·(C − F) / ((1 − t)·F) = t·(F/t − F)/((1−t)F) = 1,000
+```
+
+Ou seja, **com a cesta re-ancorada o anchor não precisa cortar preço para
+fechar o share**: `k_n = 1` em qualquer `k`. O anchor vira **complementar**
+(escolhe o nível `C`; o `k_solvency` = 0,50 é o limite), não o instrumento do
+share. O caminho alternativo — **congelar `C` no ponto fixo** e só re-ancorar
+a composição — exigiria `k` = **0,458 (USA)** e **0,402 (NGA)**, ambos
+**abaixo do piso 0,50/solvência**: rejeitado. É por isso que a re-âncora
+**move o ponto fixo** (+9,2% USA, +24,4% NGA a k=0,50), em vez de manter
+11,07/1,20.
+
+**Projeção (dia 10; `k`=0,50; aluguel projetado no valor medido do braço ON):**
+
+| Nação | estado | F | aluguel | bens/dur | serviço | C | comida/C | serv/C | C/disp | k_n |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| USA | OFF | 1,636 | 1,493 | 0,024 | 4,844 | 7,997 | 20,45% | 60,57% | 0,509 | 0,2822 |
+| USA | ON 0,69 | 1,129 | 1,432 | 0,013 | 3,960 | 6,533 | 17,27% | 60,62% | 0,480 | 0,3475 |
+| USA | **re-âncora 0,50** | **0,818** | **1,432** | **2,509** | **7,329** | **12,088** | **6,77%** | **60,63%** | **0,888** | **1,000** |
+| NGA | OFF | 0,600 | 0,045 | 0,002 | 0,729 | 1,376 | 43,64% | 52,97% | 0,869 | 0,3250 |
+| NGA | ON 0,69 | 0,418 | 0,039 | 0,002 | 0,526 | 0,986 | 42,44% | 53,40% | 0,769 | 0,3414 |
+| NGA | **re-âncora 0,50** | **0,300** | **0,039** | **0,356** | **0,797** | **1,493** | **20,11%** | **53,40%** | **1,166** | **1,000** |
+
+Leituras:
+
+- **USA fecha** comida e serviço exatamente (`F/C` = 6,765%, `H/C` =
+  60,632%) e sobra 20,76% de bens (ICP 17,28%) porque o aluguel medido
+  (11,84% de `C`) está abaixo dos 15,32% do ICP — resíduo do modelo de
+  moradia, não da fórmula.
+- **NGA fecha as duas shares por construção**, mas `C/disp` = 116,6%: o
+  alvo não é realizável sem +16,6% de renda. Com o orçamento capando em
+  `disposable`, a projeção realizada é `F/C` ≈ **23,4%** (gap 3,3 p.p.)
+  — ainda assim, muito melhor que os 42,4% de hoje.
+- **Grupos** (medianas do §13.1/§13.9; multiplicador aproximado
+  `C'/C = 0,5/(t + k_n(1−t))`, não linear — o gate mede por nação):
+
+| Grupo | t (mediana) | k_n OFF | `C` × a k=0,50 | `C` × sem anchor (k=1) |
+|---|---:|---:|---:|---:|
+| LIC | 21,5% | 0,0926 | **1,74×** | 3,48× |
+| LMC | 20,0% | 0,2635 | **1,22×** | 2,43× |
+| UMC | 14,7% | 0,2819 | **1,29×** | 2,58× |
+| HIC | 11,0% | 0,3886 | **1,10×** | 2,19× |
+| INX | no_data | — | — | — |
+
+O `k_n` de grupo **colapsa para 1,000** por construção (com alvo); deixa de
+ser o diagnóstico. O diagnóstico novo é **`C`/disposable** e
+**realizado/alvo da cesta**: LIC/LMC são exatamente onde o orçamento morde
+(o NGA é o caso medido). Sem o anchor (k=1), a cesta multiplicaria o consumo
+por 2,2–3,5× e não caberia em nenhum grupo — por isso o anchor **fica**, como
+controle de nível.
+
+#### 13.10.6 Bordas, o que re-baselina e decisões
+
+**Bordas.** (i) no_data/INX: fora da re-âncora, como no serviço e na comida;
+(ii) `1 − t − σ < 0`: não ocorre (0/161), mas a guarda fica; (iii) aluguel >
+`B`: bens = 0 e o excedente é declarado; (iv) oferta de bens capa a
+realização: share realizado publicado; (v) orçamento capa: idem; (vi) save
+antigo: nada muda (nada é estado); (vii) o `aluguel imputado` ausente (§13.6)
+continua subestimando o denominador — declarado.
+
+**O que re-baselina (mundo novo).** `C`, `H`, `R`, `h`, a demanda de bens e
+de serviço, o pool não-famílias, `C/Y` (USA 72,0% → **78,6%**; NGA 54,7% →
+**68,0%**) e a poupança implícita. Comida física, CPI, portão 0,975, save e o
+caminho OFF **não** mudam.
+
+**Decisões (com recomendação).**
+
+1. **D-ESC-31 — cesta.** Alvo `B_n = (1 − t_n − σ_n)/t_n · F_n`, derivado dos
+   dois shares ICP; nada de constante calibrada. **Recomendo.**
+2. **D-ESC-32 — preço de bens.** Não ancorar preço de bens (não há PLI nem
+   dado); a quantidade é que sobe. O `k` da comida fica só como nível, no
+   `k_solvency` medido (0,50). **Recomendo.**
+3. **D-ESC-33 — orçamento.** Realizar `B` e `H` **juntos** sob o orçamento
+   (water-filling de dois shares), publicando realizado/alvo; não comprar
+   bens antes e capar serviço. **Recomendo.**
+4. **D-ESC-34 — aluguel.** Fica com o modelo de moradia; a diferença para a
+   share ICP é dívida declarada daquele modelo, não da cesta. **Recomendo.**
+5. **D-ESC-35 — ordem e gate.** H1/H3/H4 (renda/envelope) primeiro ou junto:
+   sem a renda, o NGA não realiza o alvo. Gate publica `food/HFCE`,
+   `service/HFCE`, realizado/alvo e `C`/disposable por nação, além do portão
+   0,975. **Recomendo.**
+
+#### 13.10.7 Resposta curta
+
+- **O gap do USA** é 3,07 M: serviço +1,87, cesta não-serviço +1,28, comida
+  −0,07. O `C` está abaixo do ponto fixo, mas o defeito dominante é a
+  **composição de `N`**: comida 20,45% (alvo 6,77%) e bens/duráveis 0,30%
+  (ICP 17,28%). No NGA não há `C` faltando (1,376 > 1,200); falta cesta
+  (0,047 vs 0,318) e sobra comida (43,6% vs 20,1%).
+- **A fórmula** é `C = F/t`, `N = (1−σ)C`, `H = σC = σ/(1−σ)N`,
+  `B = N − F`. Só `t`, `σ` e `F`; nenhuma constante; `kNeedPerCapita`
+  intocado.
+- **O que muda:** a quantidade/orçamento da cesta de bens (valor derivado,
+  preço intacto). Não muda preço de bens, comida física, serviço, CPI, save
+  nem o caminho OFF.
+- **O `k_n` depois** é 1,000 por identidade: o anchor deixa de ser o
+  instrumento do share e fica como controle de nível (k=0,50). Congelar
+  `C` no desenho exigiria k=0,458/0,402 — abaixo do piso, rejeitado.
+- **Realizabilidade:** USA cabe (88,8% do disposable); NGA **não** (116,6%),
+  faltam +16,6% de renda. É a pendência que a re-âncora expõe, não resolve.
+
 ---
 
 ## 14. SUSTENTAÇÃO — por que o circuito do ponto fixo não fecha no dia a dia
