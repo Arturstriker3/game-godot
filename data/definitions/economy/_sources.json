@@ -37,7 +37,7 @@
     "file": "sector_employment_2026.json",
     "builder": "tools/data_pipeline/build_sector_employment.py",
     "retrieved": "2026-12-04",
-    "coverage": 170,
+    "coverage": 179,
     "sources": [
       {
         "id": "ilostat_emp_sector",

@@ -356,6 +356,122 @@ TEST_CASE("ESCALA day0: flag OFF e' inerte") {
 	CHECK_FALSE(world.ws.cities[0].day0_seeded);
 }
 
+// C1 (ESCALA §15.4-A): as 8 nacoes em que `alvo/(1-inf) >= 1` tinham o
+// emprego ZERADO no dia 0 (clamp do desemprego formal em 100% da forca). Com
+// `u_formal = u_alvo` o emprego fica > 0 e a taxa formal reproduz o alvo.
+// Os pares inf/alvo abaixo sao os do diagnostico §15.1 (dado ILOSTAT), nao
+// numeros de jogo; o mundo de bolso so' troca a nacao AAA.
+TEST_CASE("ESCALA C1: alvo ILO vira u_formal e nao zera o emprego") {
+	struct Case {
+		const char* tag;
+		double informality;
+		double target;
+	};
+	const Case cases[] = {
+		{"AGO", 0.953, 0.104},
+		{"MWI", 0.925, 0.154},
+		{"LSO", 0.891, 0.187},
+		{"SDN", 0.942, 0.075},
+		{"TCD", 0.976, 0.031},
+		{"GAB", 0.861, 0.174},
+		{"BFA", 0.938, 0.071},
+		{"BWA", 0.756, 0.244},
+	};
+	for (const Case& item : cases) {
+		CAPTURE(item.tag);
+		ogs::test::PocketWorld world;
+		seed_pocket_nation(world);
+		world.ws.informal_rates["AAA"] = item.informality;
+		world.ws.unemployment_rates["AAA"] = item.target;
+		world.core.set_day0_realistic(true);
+		world.core.seed_day0_realistic();
+		REQUIRE(world.ws.day0_seeded);
+		for (const ogs::City& city : world.ws.cities) {
+			REQUIRE(city.day0_seeded);
+			REQUIRE(city.pop.labor_force > 0.0);
+			// u_formal = u_alvo (o alvo NAO e' mais dividido por 1-inf).
+			CHECK(city.pop.unemployed / city.pop.labor_force
+				== Approx(item.target).epsilon(1e-9));
+			CHECK(city.pop.unemployed
+				== Approx(item.target * city.pop.labor_force).epsilon(1e-9));
+			CHECK(city.pop.employed > 0.0);
+			// C1-A: a metrica publicada no mundo ON e' a taxa do desemprego,
+			// sem o desconto, e reproduz o alvo ja' no dia 0.
+			CHECK(ogs::employment::published_ilo_rate(
+				city.pop.unemployed, city.pop.labor_force, item.informality,
+				true) == Approx(item.target).epsilon(1e-9));
+			// OFF mantem a formula R5d (u_formal x (1 - informal)).
+			CHECK(ogs::employment::published_ilo_rate(
+				city.pop.unemployed, city.pop.labor_force, item.informality,
+				false) == Approx(item.target * (1.0 - item.informality))
+				.epsilon(1e-9));
+		}
+	}
+}
+
+// C2 (ESCALA §15.4): a friccao por nacao e' derivada do alvo. Com o desenho
+// C1-A (metrica ILO sem o fator 1-inf) o equilibrio formal do pendulo
+// `sep/(match+sep)` e' s* = u_alvo e a metrica publicada (= s*) reproduz o
+// alvo. Alvo no teto satura em 0,999 sem match negativo/divisao por zero.
+TEST_CASE("ESCALA C2: friccao por nacao reproduz o alvo no equilibrio") {
+	const double targets[] = {0.0481, 0.075, 0.104, 0.187};
+	for (const double target : targets) {
+		const double separation = ogs::employment::kSeparationRateMonth;
+		const double s_star = ogs::employment::c2_equilibrium_formal(target);
+		REQUIRE(s_star > 0.0);
+		REQUIRE(s_star < 1.0);
+		const double match = ogs::employment::c2_match_rate_month(
+			s_star, separation);
+		REQUIRE(match > 0.0);
+		REQUIRE(match <= 1.0);
+		const double equilibrium = ogs::employment::equilibrium_formal_rate(
+			match, separation);
+		CHECK(equilibrium == Approx(s_star).epsilon(1e-12));
+		// C1-A: a metrica publicada e' a propria taxa formal (sem desconto);
+		// o equilibrio reproduz o alvo.
+		CHECK(equilibrium == Approx(target).epsilon(1e-9));
+	}
+	// Alvo no teto (>= 0,999) satura, match no piso, sem NaN.
+	const double saturated = ogs::employment::c2_equilibrium_formal(1.2);
+	CHECK(saturated == Approx(ogs::employment::kC2EquilibriumCap));
+	const double floor_match = ogs::employment::c2_match_rate_month(
+		saturated, ogs::employment::kSeparationRateMonth);
+	CHECK(floor_match > 0.0);
+	CHECK(floor_match <= 1.0);
+}
+
+// C3 (ESCALA §15.4): `service_demand_ema` e `service_v_posted` nascem do
+// emprego de servico semeado (`day0_service_jobs_ilo / jobs_per_unit`), de
+// modo que a vaga do primeiro tick seja o proprio estoque semeado.
+TEST_CASE("ESCALA C3: EMA e V_posted nascem do emprego de servico semeado") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	world.ws.services_demand = true;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		double ema_jobs = 0.0;
+		double posted = 0.0;
+		for (int sector = 0; sector < ogs::kMaxServiceSectors; ++sector) {
+			const std::size_t index = static_cast<std::size_t>(sector);
+			if (index < world.ws.service_sectors.size()) {
+				ema_jobs += std::max(0.0, city.service_demand_ema[sector])
+					* std::max(0.0,
+						world.ws.service_sectors[index].jobs_per_unit);
+			}
+			posted += std::max(0.0, city.service_v_posted[sector]);
+		}
+		CHECK(ema_jobs == Approx(city.day0_service_jobs_ilo).epsilon(1e-9));
+		CHECK(posted == Approx(city.day0_service_jobs_ilo).epsilon(1e-9));
+		CHECK(city.service_demand_day == world.ws.day);
+	}
+}
+
+
 // Sustentacao leva A (ESCALA §14.6 C-EMP-SEED): o E0 semeado e' o ESTOQUE de
 // emprego que o tick le. O primeiro `labor_day` do mundo com `day0_realistic`
 // NAO pode re-semear as celulas a partir das vagas de servico: industria e
@@ -429,6 +545,13 @@ void prime_match_world(ogs::test::PocketWorld& world, bool with_cash) {
 	prime_persistent_employment(world);
 	world.core.set_day0_realistic(true);
 	world.core.seed_day0_realistic();
+	// C2 (friccao por nacao) e' neutralizado: este caso mede o FLUXO
+	// V_posted do C-MATCH, nao a derivacao do alvo. O override explicito de
+	// `people.*_rate_month` vence a derivacao (mesma regra do loader).
+	world.ws.people_rework.employment_rates_valid = true;
+	world.ws.people_rework.match_rate_month = ogs::employment::kMatchRateMonth;
+	world.ws.people_rework.separation_rate_month =
+		ogs::employment::kSeparationRateMonth;
 	// A fixture traz 2 setores; `labor_day` percorre kMaxServiceSectors.
 	world.ws.service_sectors.resize(ogs::kMaxServiceSectors);
 	world.ws.services_demand = true;
@@ -438,6 +561,8 @@ void prime_match_world(ogs::test::PocketWorld& world, bool with_cash) {
 			city.service_markets[sector].demand = 100.0;
 		}
 		city.service_cash = with_cash ? 1.0e6 : 0.0;
+		// C3 marcaria a cidade no seed; aqui a demanda do teste manda.
+		city.service_demand_day = -1;
 	}
 	world.core.seed_services_demand();
 }

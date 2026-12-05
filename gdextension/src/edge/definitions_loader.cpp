@@ -1337,6 +1337,7 @@ void EconomySim::set_sector_employment_2026(const Variant& data) {
 			String(d.get("method", "")).utf8().get_data());
 		row.group = std::string(
 			String(d.get("group", "")).utf8().get_data());
+		row.proxy = bool(d.get("proxy", false));
 		const double sum = row.agriculture + row.industry + row.services;
 		if (!std::isfinite(sum) || row.agriculture < 0.0
 				|| row.industry < 0.0 || row.services < 0.0
@@ -1362,6 +1363,7 @@ Dictionary EconomySim::get_sector_employment_2026_info() const {
 	int ok = 0;
 	int stale = 0;
 	int proxy = 0;
+	int proxy_flag = 0;
 	for (const auto& entry : ws_.sector_employment_2026) {
 		if (entry.second.status == "ok") {
 			++ok;
@@ -1370,10 +1372,14 @@ Dictionary EconomySim::get_sector_employment_2026_info() const {
 		} else {
 			++proxy;
 		}
+		if (entry.second.proxy) {
+			++proxy_flag;
+		}
 	}
 	out["status_ok"] = ok;
 	out["status_stale"] = stale;
 	out["status_proxy"] = proxy;
+	out["proxy_flag"] = proxy_flag;
 	out["source"] = String("sector_employment_2026.json:nations");
 	return out;
 }

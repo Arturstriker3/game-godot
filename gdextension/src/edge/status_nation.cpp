@@ -528,9 +528,9 @@ void EconomySim::build_nations(StatusCache& cache,
 				totals.unemployed_daily > 1e-12
 				? std::clamp(totals.unemployment_absorbed
 					/ totals.unemployed_daily, 0.0, 1.0) : 0.0;
-			nation[k.unemployment_ilo] = employment::unemployment_ilo_rate(
+			nation[k.unemployment_ilo] = employment::published_ilo_rate(
 				totals.unemployed_daily, totals.labor_force_daily,
-				effective_informal);
+				effective_informal, ws_.day0_realistic);
 		}
 		nation[k.informality_rate] = totals.labor_force_daily > 1e-9
 			? std::clamp(totals.informality_weighted

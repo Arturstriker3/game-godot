@@ -683,13 +683,29 @@ double SimCore::labor_day(City& city) {
 			}
 			seeded_today = true;
 		} else {
+			double match_month = ws_.people_rework.employment_rates_valid
+				? ws_.people_rework.match_rate_month
+				: employment::kMatchRateMonth;
+			const double separation_month =
+				ws_.people_rework.employment_rates_valid
+				? ws_.people_rework.separation_rate_month
+				: employment::kSeparationRateMonth;
+			// ESCALA §15.4 C2: no mundo day0_realistic a friccao e' POR NACAO,
+			// derivada do alvo ILO (C1-A: s* = u_alvo; match = sep(1-s*)/s*).
+			// O override explicito de `people.match_rate_month` vence (braco
+			// de laboratorio); nacao sem alvo mantem o default global.
+			if (ws_.day0_realistic
+					&& !ws_.people_rework.employment_rates_valid) {
+				const auto target = ws_.unemployment_rates.find(city.nation);
+				if (target != ws_.unemployment_rates.end()) {
+					const double equilibrium =
+						employment::c2_equilibrium_formal(target->second);
+					match_month = employment::c2_match_rate_month(equilibrium,
+						separation_month);
+				}
+			}
 			const employment::Rates rates = employment::rates_from_month(
-				ws_.people_rework.employment_rates_valid
-					? ws_.people_rework.match_rate_month
-					: employment::kMatchRateMonth,
-				ws_.people_rework.employment_rates_valid
-					? ws_.people_rework.separation_rate_month
-					: employment::kSeparationRateMonth);
+				match_month, separation_month);
 			// R6d (D2): a vaga do proprio nivel e' reservada para o
 			// subemprego de ontem ANTES do matching; so' o residual vai ao
 			// `employment::step`. A cascata abaixo continua com a vaga CHEIA

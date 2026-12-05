@@ -57,6 +57,44 @@ inline Rates rates_from_month(double match_month, double separation_month) {
 	return rates;
 }
 
+// ESCALA §15.4 C2 - friccao de matching POR NACAO derivada do alvo ILO.
+//
+// O mundo day0_realistic nao usa mais o match global unico (0,75). Com o
+// desenho C1-A (§15.4: a metrica ILO e' a taxa de desemprego, sem o fator
+// `1 - informal`), o alvo ILOSTAT E' o proprio equilibrio formal:
+//     s*_n = u_alvo_n        (o "ou u_alvo_n se C1-A entrar" do §15.4-C2)
+// Mantendo a separacao global (sep = 0,02), a friccao que entrega esse
+// equilibrio e'
+//     match_n = sep x (1 - s*_n) / s*_n.
+// Alvo no teto (>= 0,999) satura: o match cai ao piso positivo e o formal
+// converge para o maximo, sem match negativo nem divisao por zero. Nacao sem
+// alvo continua no default global; o `day0_config_note` ja' declara `no_data`.
+constexpr double kC2EquilibriumCap = 0.999;
+constexpr double kC2MatchFloor = 1e-9;
+
+inline double c2_equilibrium_formal(double target) {
+	if (!std::isfinite(target)) {
+		return kC2EquilibriumCap;
+	}
+	return std::clamp(target, 0.0, kC2EquilibriumCap);
+}
+
+inline double c2_match_rate_month(double equilibrium, double separation_month) {
+	if (!(equilibrium > kEmploymentEps)) {
+		return 1.0;
+	}
+	return std::clamp(separation_month * (1.0 - equilibrium) / equilibrium,
+		kC2MatchFloor, 1.0);
+}
+
+inline double equilibrium_formal_rate(double match_month,
+		double separation_month) {
+	const double match = std::max(0.0, match_month);
+	const double separation = std::max(0.0, separation_month);
+	return (match + separation) > kEmploymentEps
+		? separation / (match + separation) : 0.0;
+}
+
 // R5d (decisao do dono, "descontar informalidade"): taxa de desemprego NA
 // METRICA ILO. O tick NAO le este valor: e' medicao derivada do estado que o
 // dia ja' publica (nada de feedback para precos/renda/producao).
@@ -77,6 +115,24 @@ inline double unemployment_ilo_rate(double unemployed, double labor_force,
 	const double u = std::clamp(unemployed, 0.0, labor_force);
 	const double absorbed = std::clamp(informal_share, 0.0, 1.0);
 	return u * (1.0 - absorbed) / labor_force;
+}
+
+// ESCALA §15.4 C1-A - TAXA ILO PUBLICADA.
+//
+// No mundo day0_realistic a informalidade e' um estoque de EMPREGO separado
+// (EMP_NIFL e' share do emprego, nao absorcao dos desempregados). A metrica
+// ILO e' a taxa de desemprego da forca, SEM o fator (1 - informal): o alvo
+// ILOSTAT ja' e' a taxa do desemprego e o seed publica `u_formal = u_alvo`.
+// OFF mantem a formula R5d (`u_formal x (1 - informal)`) bit a bit.
+inline double published_ilo_rate(double unemployed, double labor_force,
+		double informal_share, bool day0_realistic) {
+	if (day0_realistic) {
+		if (labor_force <= kEmploymentEps) {
+			return 0.0;
+		}
+		return std::clamp(unemployed, 0.0, labor_force) / labor_force;
+	}
+	return unemployment_ilo_rate(unemployed, labor_force, informal_share);
 }
 
 // Resultado do passo: agregados do pool (mesmo contrato de Pop) + o fluxo do

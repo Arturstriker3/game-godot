@@ -1476,6 +1476,10 @@ struct WorldState {
 		std::string status;
 		std::string method;
 		std::string group;
+		// C4 (ESCALA §15.4): a linha veio do preenchimento declarado das 9
+		// nacoes `no_data` (mediana do grupo/global). Nao vai ao save: e'
+		// definicao estatica, so' diagnostico.
+		bool proxy = false;
 		bool valid = false;
 	};
 	std::map<std::string, SectorEmployment2026> sector_employment_2026;

@@ -303,12 +303,15 @@ void SimCore::seed_day0_realistic() {
 			city.day0_service_jobs_ilo = service_jobs;
 			city.day0_industry_jobs_ilo = national.industry_jobs * weight;
 			city.day0_agri_jobs_ilo = national.agriculture_jobs * weight;
-			// D-ESC-18/19: o desemprego FORMAL sobe para que a metrica ILO
-			// (u_formal x (1 - informal)) reproduza o u_ILO do dado. A forca e'
-			// a mesma; a informalidade absorve o resto. Cap em L.
+			// C1 (ESCALA §15.4-A): o alvo ILOSTAT (UNE_DEAP) e' taxa do
+			// DESEMPREGO, nao a fracao absorvida. A formula antiga
+			// `u_alvo/(1 - informal)` estourava >= 1 em 8 nacoes (AGO, MWI,
+			// LSO, SDN, TCD, GAB, BFA, BWA) e o clamp zerava o emprego ja' no
+			// dia 0. `u_formal = u_alvo`; o estoque informal continua separado
+			// (service_jobs_informal no serviço e o bloco B7 endogeno), com a
+			// semantica de EMP_NIFL = share do emprego, nao absorcao.
 			const double lf = std::max(0.0, city.pop.labor_force);
-			const double formal_u = (1.0 - informal) > 1e-9
-				? (rate->second * lf) / (1.0 - informal) : rate->second * lf;
+			const double formal_u = rate->second * lf;
 			city.pop.unemployed = std::clamp(formal_u, 0.0, lf);
 			city.pop.employed = std::max(0.0, lf - city.pop.unemployed);
 			for (int level = 0; level < kEducationLevels; ++level) {
@@ -467,6 +470,17 @@ void SimCore::seed_day0_realistic() {
 				++allocated;
 			}
 			const double service_cash = std::max(0.0, city.service_cash);
+			// C3 (ESCALA §15.4): a vaga do PRIMEIRO tick nasce do emprego de
+			// servico semeado, nao da demanda publicada do dia. A EMA e' o
+			// `day0_service_jobs_ilo / jobs_per_unit` por setor (mesmos pesos
+			// das firmas) e `V_posted` ja' sai com esses postos; o legado
+			// agri/ind continua declarado FORA do servico (legacy = 0 aqui).
+			if (ws_.services_demand) {
+				for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+					city.service_demand_ema[sector] = 0.0;
+					city.service_v_posted[sector] = 0.0;
+				}
+			}
 			for (std::size_t sector = 0; sector < sectors; ++sector) {
 				const int count = firms_by_sector[sector];
 				if (count <= 0) {
@@ -475,6 +489,15 @@ void SimCore::seed_day0_realistic() {
 				const ServiceSector& definition = ws_.service_sectors[sector];
 				const double jobs_sector = formal_jobs
 					* weights[sector] / weight_sum;
+				if (ws_.services_demand) {
+					const double jobs_ilo_sector = city.day0_service_jobs_ilo
+						* weights[sector] / weight_sum;
+					const double per_unit =
+						service_jobs_per_unit(definition);
+					city.service_demand_ema[sector] = per_unit > 1e-9
+						? jobs_ilo_sector / per_unit : 0.0;
+					city.service_v_posted[sector] = jobs_ilo_sector;
+				}
 				const double jobs_each = jobs_sector / count;
 				const double capital_each = service_cash
 					* (jobs_sector / std::max(formal_jobs, 1e-9)) / count;
@@ -516,6 +539,12 @@ void SimCore::seed_day0_realistic() {
 						definition.id, business.id);
 					ws_.service_businesses.push_back(std::move(business));
 				}
+			}
+			if (ws_.services_demand) {
+				// Marcador: o `seed_services_demand` do primeiro tick nao
+				// reescreve a EMA/V_posted semeados aqui.
+				city.service_jobs_posted = city.day0_service_jobs_ilo;
+				city.service_demand_day = ws_.day;
 			}
 			city.day0_seeded = true;
 		}

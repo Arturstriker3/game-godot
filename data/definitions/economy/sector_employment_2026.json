@@ -62,65 +62,150 @@
   },
   "coverage": {
     "nations_total": 179,
-    "nations_with_data": 170,
-    "nations_no_data": 9,
+    "nations_with_data": 179,
+    "nations_no_data": 0,
     "nations_usable": 156,
+    "nations_observed": 170,
     "by_status": {
       "stale": 21,
       "ok": 135,
-      "proxy": 14
+      "proxy": 23
     },
     "by_method": {
       "direct": 153,
-      "group_median": 14,
+      "group_median": 22,
       "iso_alias": 2,
-      "proxy_parent": 1
+      "proxy_parent": 1,
+      "global_median": 1
     },
     "no_data": [
       {
         "nation": "CAF",
         "source_code": "CAF",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para CAF"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para CAF",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "LIC"
       },
       {
         "nation": "DMA",
         "source_code": "DMA",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para DMA"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para DMA",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "UMC"
       },
       {
         "nation": "ERI",
         "source_code": "ERI",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para ERI"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para ERI",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "LIC"
       },
       {
         "nation": "KNA",
         "source_code": "KNA",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para KNA"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para KNA",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "HIC"
       },
       {
         "nation": "LBY",
         "source_code": "LBY",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para LBY"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para LBY",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "UMC"
       },
       {
         "nation": "PRK",
         "source_code": "PRK",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para PRK"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para PRK",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "LIC"
       },
       {
         "nation": "SAH",
         "source_code": "ESH",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para ESH"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para ESH",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "global_median",
+        "proxy_group": "INX"
       },
       {
         "nation": "TKM",
         "source_code": "TKM",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para TKM"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para TKM",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "UMC"
       },
       {
         "nation": "XKX",
         "source_code": "XKX",
-        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para XKX"
+        "reason": "ILOSTAT sem ano com ECO_SECTOR_AGR/IND/SER para XKX",
+        "proxy": true,
+        "proxy_status": "proxy",
+        "proxy_method": "group_median",
+        "proxy_group": "UMC"
+      }
+    ],
+    "proxy_fill": [
+      {
+        "nation": "CAF",
+        "group": "LIC",
+        "method": "group_median"
+      },
+      {
+        "nation": "DMA",
+        "group": "UMC",
+        "method": "group_median"
+      },
+      {
+        "nation": "ERI",
+        "group": "LIC",
+        "method": "group_median"
+      },
+      {
+        "nation": "KNA",
+        "group": "HIC",
+        "method": "group_median"
+      },
+      {
+        "nation": "LBY",
+        "group": "UMC",
+        "method": "group_median"
+      },
+      {
+        "nation": "PRK",
+        "group": "LIC",
+        "method": "group_median"
+      },
+      {
+        "nation": "SAH",
+        "group": "INX",
+        "method": "global_median"
+      },
+      {
+        "nation": "TKM",
+        "group": "UMC",
+        "method": "group_median"
+      },
+      {
+        "nation": "XKX",
+        "group": "UMC",
+        "method": "group_median"
       }
     ]
   },
@@ -4247,6 +4332,168 @@
         "total": 5820.335,
         "not_classified": 2381.62
       }
+    },
+    "CAF": {
+      "agri": 0.556198,
+      "industry": 0.106146,
+      "services": 0.337656,
+      "share_of_total": 0.333438,
+      "not_classified": 0.000608,
+      "non_agriculture_share": 0.45075,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "LIC",
+      "group_n": 14,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/LIC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo LIC, renormalizada para fechar em 1"
+    },
+    "DMA": {
+      "agri": 0.132194,
+      "industry": 0.204417,
+      "services": 0.663389,
+      "share_of_total": 0.619503,
+      "not_classified": 5.9e-05,
+      "non_agriculture_share": 0.872245,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "UMC",
+      "group_n": 39,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/UMC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo UMC, renormalizada para fechar em 1"
+    },
+    "ERI": {
+      "agri": 0.556198,
+      "industry": 0.106146,
+      "services": 0.337656,
+      "share_of_total": 0.333438,
+      "not_classified": 0.000608,
+      "non_agriculture_share": 0.45075,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "LIC",
+      "group_n": 14,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/LIC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo LIC, renormalizada para fechar em 1"
+    },
+    "KNA": {
+      "agri": 0.026888,
+      "industry": 0.208969,
+      "services": 0.764143,
+      "share_of_total": 0.743577,
+      "not_classified": 0.000863,
+      "non_agriculture_share": 0.971868,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "HIC",
+      "group_n": 47,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/HIC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo HIC, renormalizada para fechar em 1"
+    },
+    "LBY": {
+      "agri": 0.132194,
+      "industry": 0.204417,
+      "services": 0.663389,
+      "share_of_total": 0.619503,
+      "not_classified": 5.9e-05,
+      "non_agriculture_share": 0.872245,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "UMC",
+      "group_n": 39,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/UMC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo UMC, renormalizada para fechar em 1"
+    },
+    "PRK": {
+      "agri": 0.556198,
+      "industry": 0.106146,
+      "services": 0.337656,
+      "share_of_total": 0.333438,
+      "not_classified": 0.000608,
+      "non_agriculture_share": 0.45075,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "LIC",
+      "group_n": 14,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/LIC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo LIC, renormalizada para fechar em 1"
+    },
+    "SAH": {
+      "agri": 0.132743,
+      "industry": 0.202425,
+      "services": 0.664832,
+      "share_of_total": 0.617885,
+      "not_classified": 0.000437,
+      "non_agriculture_share": 0.874321,
+      "year": null,
+      "status": "proxy",
+      "method": "global_median",
+      "group": "INX",
+      "group_n": 134,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/INX",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana global INX, renormalizada para fechar em 1"
+    },
+    "TKM": {
+      "agri": 0.132194,
+      "industry": 0.204417,
+      "services": 0.663389,
+      "share_of_total": 0.619503,
+      "not_classified": 5.9e-05,
+      "non_agriculture_share": 0.872245,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "UMC",
+      "group_n": 39,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/UMC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo UMC, renormalizada para fechar em 1"
+    },
+    "XKX": {
+      "agri": 0.132194,
+      "industry": 0.204417,
+      "services": 0.663389,
+      "share_of_total": 0.619503,
+      "not_classified": 5.9e-05,
+      "non_agriculture_share": 0.872245,
+      "year": null,
+      "status": "proxy",
+      "method": "group_median",
+      "group": "UMC",
+      "group_n": 39,
+      "source": "ILOSTAT EMP_TEMP_SEX_ECO_NB_A/UMC",
+      "confidence": "low",
+      "employment_thousands": null,
+      "proxy": true,
+      "note": "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado pela mediana do grupo UMC, renormalizada para fechar em 1"
     }
   }
 }
