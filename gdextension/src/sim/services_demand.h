@@ -159,6 +159,39 @@ inline double posted_cap(double cash, double v_ema, double wage,
 	return std::min(v_ema, cash / (wage * buffer_days));
 }
 
+// C-HH-H (sustentacao leva B) — TOTAL de servico do dia a partir do CONSUMO.
+//
+// O envelope acima entrega a fatia de servico de um ORCAMENTO (os degraus
+// 2..4 do Maslow). O contrato do consumo, porem, e' a PARTICIPACAO de servico
+// no CONSUMO TOTAL (comida + aluguel + bens + servico): com `aggregate` = sigma
+// do dado, S/(S + nao_servico) == sigma => S = sigma/(1-sigma) * nao_servico.
+// Isso e' a definicao de share, nao uma constante nova. O servico e' ADDITIVO
+// aos bens (nao sai da cesta de bens); a comida e o aluguel continuam pagos
+// primeiro. `budget_room` e' o que o orcamento do dia ainda pode pagar em
+// bens+servico (renda acima do piso de comida/poupanca-alvo): o total nunca
+// passa dele, entao sem renda sobrando a fatia realizada fica abaixo de sigma
+// em vez de inventar gasto. `aggregate >= 1` nao tem solucao com piso de
+// comida; vale o `budget_room`.
+inline double service_total_for_consumption(double non_service,
+		double budget_room, double aggregate) {
+	if (!(budget_room > 0.0) || !std::isfinite(budget_room)) {
+		return 0.0;
+	}
+	const double share = std::isfinite(aggregate)
+		? std::clamp(aggregate, 0.0, 1.0) : 0.0;
+	if (!(non_service > 0.0) || !std::isfinite(non_service) || share <= 0.0) {
+		return 0.0;
+	}
+	if (share >= 1.0) {
+		return budget_room;
+	}
+	const double desired = share / (1.0 - share) * non_service;
+	if (!std::isfinite(desired) || !(desired > 0.0)) {
+		return 0.0;
+	}
+	return std::min(desired, budget_room);
+}
+
 // D2 — folha publicada: exatamente formal + legado (o legado ja' vem decaido
 // por `legacy_after_separation`). Nenhum reajuste residual entra aqui.
 inline double published_jobs(double formal, double legacy) {

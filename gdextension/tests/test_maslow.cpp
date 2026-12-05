@@ -246,6 +246,72 @@ TEST_CASE("R5b maslow: degrau nao pago nao desce") {
 	CHECK(city.pop.maslow_level[3] <= population + 1e-9);
 }
 
+TEST_CASE("C-HH-H: servico e' sigma do consumo total com renda disponivel") {
+	ogs::test::PocketWorld world;
+	const int product = world.product("planks");
+	REQUIRE(product >= 0);
+	load_needs(world.ws, product);
+	enable_maslow(world.ws);
+	world.ws.services_demand = true;
+	world.ws.service_consumption_shares["AAA"] = 0.5;
+	ogs::City& city = world.ws.cities[kCityIndex];
+	city.nation = "AAA";
+	seed_city(city, 100.0, 1000.0);
+	city.pop.food_spend = 5.0;
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		city.pop.stratum_rent_bill[s] = 0.5;
+	}
+	city.markets[product].stock = 1.0e6;
+	// Cesta barata contra um orcamento grande: sobra renda para o servico.
+	MaslowInputs in = make_inputs(100.0, 0.001, 0.0001, 0.0001);
+	ogs::CityAccumScratch scratch = make_scratch(world.ws);
+	world.core.allocate_maslow(city, kCityIndex, scratch, in.cumulative_cost,
+		in.need_s, in.consumed_s, in.people_s, kPeoplePerStratum
+			* ogs::kIncomeStrata, in.food_spend_s, in.needs_budget,
+		in.food_unit_cost, in.spend_s, in.needs_spent);
+
+	double consumption = 0.0;
+	for (double value : city.pop.maslow_spend) {
+		consumption += std::max(0.0, value);
+	}
+	REQUIRE(city.pop.service_spend > 0.0);
+	REQUIRE(consumption > 0.0);
+	// Contrato C-HH-H: S/(S+nao-servico) == sigma do dado.
+	CHECK(relative_error(city.pop.service_spend / consumption, 0.5) <= 1e-9);
+	// O piso de comida continua pago e o servico nao o consome.
+	CHECK(city.pop.maslow_spend[0] == city.pop.food_spend);
+	CHECK(consumption >= city.pop.food_spend);
+	CHECK(world.ws.maslow_diag.violations == 0);
+}
+
+TEST_CASE("C-HH-H: sem renda o servico nao inventa gasto (piso de comida)") {
+	ogs::test::PocketWorld world;
+	const int product = world.product("planks");
+	REQUIRE(product >= 0);
+	load_needs(world.ws, product);
+	enable_maslow(world.ws);
+	world.ws.services_demand = true;
+	world.ws.service_consumption_shares["AAA"] = 0.5;
+	ogs::City& city = world.ws.cities[kCityIndex];
+	city.nation = "AAA";
+	seed_city(city, 0.0, 0.0);
+	city.pop.food_spend = 5.0;
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		city.pop.stratum_rent_bill[s] = 0.5;
+	}
+	city.markets[product].stock = 1.0e6;
+	MaslowInputs in = make_inputs(0.0, 0.001, 0.0001, 0.0001);
+	ogs::CityAccumScratch scratch = make_scratch(world.ws);
+	world.core.allocate_maslow(city, kCityIndex, scratch, in.cumulative_cost,
+		in.need_s, in.consumed_s, in.people_s, kPeoplePerStratum
+			* ogs::kIncomeStrata, in.food_spend_s, in.needs_budget,
+		in.food_unit_cost, in.spend_s, in.needs_spent);
+
+	CHECK(city.pop.service_spend == 0.0);
+	CHECK(city.pop.maslow_spend[0] == city.pop.food_spend);
+	CHECK(world.ws.maslow_diag.violations == 0);
+}
+
 TEST_CASE("R5b maslow: colchao de 6 meses de cesta COMPLETA (180 d)") {
 	ogs::test::PocketWorld world;
 	const int wheat = world.product("wheat");
