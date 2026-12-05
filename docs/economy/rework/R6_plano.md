@@ -652,10 +652,10 @@ mean 0,999833, drift −0,003692, ILO 0,209394, 0 falências/0 violações (OFF
 (−0,003151), ILO 0,106112 (0,106011), 0/0.
 
 **RT 31 = 30+1.** OFF reproduz o pin `dbd383d6…`/`5749ee9b…` (0 diffs). ON
-**não** é bit-exato no último bit (`load diff: nenhum`, `applied=0,69` nos dois
-lados; primeiro diff `bop.ca.AFG` 0,31/1,71 M e `arrears_rural` ~90/8,49 G):
-hipótese de gap de runtime/1 ulp pré-existente na trajetória do day0,
-re-baselinada pelo anchor, não campo do H5.
+**bit-exato** (`fea2d68d…`/`911b22fc…`, 0 diffs; status igual ao do direto):
+a causa era o `base_prices` não gravado — o anchor o multiplica por k no boot
+e o load refazia o catálogo sem o k. Fix: bloco aditivo `food_price_anchor`
+(só com a flag ON) com `applied` + `base_prices` efetivos, restaurado no load.
 
 **Pergunta aberta (orquestrador).** Baixar `k_min`? `k_n` por nação (já
 rejeitado no §13 por arbitragem/PLI)? Denominador/cesta (HFCE×AIC, com/sem

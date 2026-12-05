@@ -2394,11 +2394,15 @@ gates desanexados `escala_h5_on10.json` / `escala_h5_on90.json` (guarda 6 GB):
 **27/179** (OFF 23/179), mean 0,942078 (OFF 0,949186), drift **−0,002872**
 (OFF −0,003151), ILO 0,106112 (OFF 0,106011), 0 falências/0 violações. RT OFF
 31 = 30+1 reproduz o pin `dbd383d6…`/`5749ee9b…` (0 diffs, 46,59 MB); RT ON 31
-**não** é bit-exato no último bit (`load diff: nenhum`, `applied` 0,69 nos dois
-lados; primeiro diff `bop.ca.AFG` 0,31 em 1,71 M e `arrears_rural` ~90 em
-8,49 G). Hipótese: gap de estado de runtime/1 ulp pré-existente na trajetória
-completa do `day0`, re-baselinada pelo anchor — não é campo do H5 (nenhum
-campo do anchor é lido no tick fora do dia 0; `applied` é idêntico).
+**bit-exato** (`fea2d68d…`/`911b22fc…`, 0 diffs, 46,73 MB; o status é o do
+direto, então o mundo novo não mudou). **Causa-raiz do 1 ulp:** o `to_dict`
+não gravava `base_prices` — `apply_food_price_anchor` muta essa definição no
+boot (× k) e o snapshot as grava, mas o save não; o load refazia os preços do
+`goods.json` sem o k e o `base` do `phase_prices` (piso de custo e passo
+diário) divergia no dia seguinte (`bop.ca`/`arrears_rural` eram sintoma).
+**Fix:** bloco aditivo `food_price_anchor` só com a flag ON (`applied`,
+diagnóstico e `base_prices` efetivos), restaurado no `from_dict`; OFF
+byte-idêntico.
 
 **Pergunta de desenho (ABERTA — não respondida nesta leva).** O alvo continua
 sendo decisão do orquestrador: (1) **baixar `k_min`** de 0,5 (a banda residual

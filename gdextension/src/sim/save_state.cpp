@@ -894,6 +894,29 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["gold_swap_day"] = ws.bop.gold_swap_day;
 		data["bop"] = block;
 	}
+	// H5 (D-ESC-28): estado EXATO da ancora da comida. O `initialize_world`
+	// multiplica `base_prices` dos alimentos por `applied` (definicao mutada no
+	// boot, nao uma definicao pura do goods.json). Sem bloco, o load refazia
+	// `base_prices` do catalogo (sem o k) e o preco do dia seguinte divergia no
+	// RT (`base` entra no piso de custo e no passo diario do `phase_prices`).
+	// So' entra com a flag ON: um save OFF continua byte-identico ao anterior.
+	if (ws.food_price_anchor) {
+		Dictionary block = make_object();
+		block["version"] = 1;
+		block["applied"] = ws.food_price_anchor_applied;
+		block["solvency"] = ws.food_price_anchor_solvency;
+		block["binding_nation"] =
+			sim_str(ws.food_price_anchor_binding_nation.c_str());
+		block["solvency_bound"] = ws.food_price_anchor_solvency_bound;
+		block["solvency_above_one"] = ws.food_price_anchor_solvency_above_one;
+		block["applied_done"] = ws.food_price_anchor_applied_done;
+		Array prices = make_array();
+		for (int index = 0; index < ws.products; ++index) {
+			prices.append(ws.base_prices[index]);
+		}
+		block["base_prices"] = prices;
+		data["food_price_anchor"] = block;
+	}
 	// R3e (save v45): anel do MA30 do preco mundial (divida do R3c). So entra
 	// com `world_trade`; a flag OFF mantem o save anterior. Inclui o ultimo
 	// fornecedor e a base do yoy para o matching continuar identico no load.
@@ -1138,6 +1161,39 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.bop.reserves_financing_day =
 			double(block.get("reserves_financing_day", 0.0));
 		ws.bop.gold_swap_day = double(block.get("gold_swap_day", 0.0));
+	}
+	// H5 (D-ESC-28): restaura o estado EXATO da ancora da comida (o `applied`
+	// efetivo e os `base_prices` ja' re-escalados), em vez de refazer as
+	// definicoes do catalogo. Layout verificado: so' restaura com o array
+	// completo do catalogo ativo; save sem o bloco (antigo/OFF) mantem o
+	// comportamento anterior (nenhuma migracao silenciosa).
+	if (ws.food_price_anchor && data.has("food_price_anchor")) {
+		const Dictionary block = data.get("food_price_anchor", Dictionary());
+		const Array prices = block.get("base_prices", Array());
+		if (prices.size() == ws.products) {
+			for (int index = 0; index < ws.products; ++index) {
+				const double value = double(prices[index]);
+				if (std::isfinite(value)) {
+					ws.base_prices[index] = value;
+				}
+			}
+			const double applied = double(block.get("applied",
+				ws.food_price_anchor_applied));
+			if (std::isfinite(applied) && applied > 0.0) {
+				ws.food_price_anchor_applied = applied;
+			}
+			ws.food_price_anchor_solvency = double(block.get("solvency",
+				ws.food_price_anchor_solvency));
+			ws.food_price_anchor_binding_nation = std::string(
+				String(block.get("binding_nation", String())).utf8().get_data());
+			ws.food_price_anchor_solvency_bound = bool(block.get(
+				"solvency_bound", ws.food_price_anchor_solvency_bound));
+			ws.food_price_anchor_solvency_above_one = bool(block.get(
+				"solvency_above_one",
+				ws.food_price_anchor_solvency_above_one));
+			ws.food_price_anchor_applied_done = bool(block.get(
+				"applied_done", ws.food_price_anchor_applied_done));
+		}
 	}
 	if (version >= 45 && ws.external_rework.world_trade
 			&& data.has("world_price")) {
