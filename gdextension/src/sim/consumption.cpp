@@ -1376,6 +1376,10 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	// continuam pagos primeiro e a poupanca-alvo continua reservada. Sem renda
 	// sobrando a fatia realizada fica abaixo de sigma — nunca inventa gasto.
 	double service_money[services_demand::kEnvelopeLevels][kIncomeStrata] = {};
+	double basic_service_total = 0.0;
+	double life_service_total = 0.0;
+	double lux_service_total = 0.0;
+	double basic_service_spend = 0.0;
 	if (ws_.services_demand) {
 		const double nation_share = nation_service_share(city);
 		for (int s = 0; s < kIncomeStrata; ++s) {
@@ -1388,6 +1392,26 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 					++slot) {
 				service_money[slot][s] = slot_money[slot];
 			}
+		}
+	} else {
+		// OFF: caminho legado bit a bit. O rateio do degrau basico acontece
+		// ANTES da compra de life/luxury, como antes do C-HH-H.
+		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] = 0.0;
+		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 1] = 0.0;
+		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] = 0.0;
+		double total_basic = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			total_basic += target[0][s];
+		}
+		total_basic = std::max(0.0, total_basic);
+		basic_service_spend = total_basic;
+		pop.maslow_spend[2] = basic_service_spend;
+		pop.service_spend = total_basic;
+		if (pop.service_spend > 0.0) {
+			city.service_receive(pop.service_spend);
+		}
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			spend_s[s] += target[0][s];
 		}
 	}
 
@@ -1434,10 +1458,6 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	// `budget_room` = o que ainda cabe no orcamento do dia depois dos bens
 	// (comida, aluguel e poupanca-alvo ja' reservados em `needs_budget`), de
 	// modo que a soma bens+servico nunca passa da renda disponivel.
-	double basic_service_total = 0.0;
-	double life_service_total = 0.0;
-	double lux_service_total = 0.0;
-	double basic_service_spend = 0.0;
 	if (ws_.services_demand) {
 		const double nation_share = nation_service_share(city);
 		for (int s = 0; s < kIncomeStrata; ++s) {
@@ -1473,29 +1493,18 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 				+ service_money[2][s];
 		}
 		basic_service_spend = basic_service_total;
-	} else {
-		double total_basic = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			total_basic += target[0][s];
+		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] =
+			basic_service_total;
+		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 1] =
+			life_service_total;
+		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] =
+			lux_service_total;
+		pop.maslow_spend[2] = basic_service_spend;
+		pop.service_spend = basic_service_spend + life_service_total
+			+ lux_service_total;
+		if (pop.service_spend > 0.0) {
+			city.service_receive(pop.service_spend);
 		}
-		total_basic = std::max(0.0, total_basic);
-		basic_service_spend = total_basic;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			spend_s[s] += target[0][s];
-		}
-	}
-	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] =
-		basic_service_total;
-	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 1] =
-		life_service_total;
-	pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] =
-		lux_service_total;
-	pop.maslow_spend[2] = basic_service_spend;
-	pop.service_spend = ws_.services_demand
-		? basic_service_spend + life_service_total + lux_service_total
-		: basic_service_spend;
-	if (pop.service_spend > 0.0) {
-		city.service_receive(pop.service_spend);
 	}
 
 	// Degrau 0: comida já comprada + a cesta básica NÃO-alimentar entregue como
