@@ -22,9 +22,11 @@
 #include "sim/day0_realistic.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
+#include "sim/sim_labor.h"
 #include "sim/sim_types.h"
 #include "sim/world_state.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -98,6 +100,37 @@ void seed_pocket_nation(ogs::test::PocketWorld& world) {
 	world.ws.service_wage_seed["AAA"] = 0.20;
 	world.ws.service_wage_seed_loaded = true;
 	load_pocket_services(world);
+}
+
+// Prepara o mercado de trabalho PERSISTENTE para o contrato do seed: perfil
+// de trabalho/educacao antes do seed, sem coorte em formacao (a forca por
+// nivel nao muda entre a semeadura e o primeiro dia) e celulas etarias com
+// `people` (a fixture nao carrega dado demografico; so' o rateio importa).
+void prime_persistent_employment(ogs::test::PocketWorld& world) {
+	world.ws.people_rework.employment = true;
+	for (ogs::City& city : world.ws.cities) {
+		world.core.apply_labor_profile(city);
+		for (int level = 0; level < ogs::kEducationLevels; ++level) {
+			city.pop.studying[level] = 0.0;
+		}
+		city.pop.cohorts.assign(ogs::kCohortCells, ogs::CohortCell{});
+		const double people_each =
+			city.pop.population / double(ogs::kCohortCells);
+		for (ogs::CohortCell& cell : city.pop.cohorts) {
+			cell.people = people_each;
+			cell.female = people_each * 0.5;
+		}
+		city.pop.cohorts_ready = true;
+	}
+}
+
+double service_payroll_per_job(const ogs::City& city) {
+	double per_job = 0.0;
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		per_job += ogs::kLaborServiceMix[level]
+			* city.pop.wage_by_level[level];
+	}
+	return per_job;
 }
 
 }  // namespace
@@ -324,26 +357,7 @@ TEST_CASE("ESCALA day0: flag OFF e' inerte") {
 TEST_CASE("ESCALA sust C-EMP-SEED: dia 1 preserva o E0 do seed") {
 	ogs::test::PocketWorld world;
 	seed_pocket_nation(world);
-	world.ws.people_rework.employment = true;
-	for (ogs::City& city : world.ws.cities) {
-		// Perfil de trabalho/educacao ANTES do seed (o E0 e' calculado sobre
-		// ele). Zera a coorte em formacao para a forca por nivel nao mudar
-		// entre a semeadura e o primeiro dia.
-		world.core.apply_labor_profile(city);
-		for (int level = 0; level < ogs::kEducationLevels; ++level) {
-			city.pop.studying[level] = 0.0;
-		}
-		// Celulas etarias: a fixture nao carrega dado demografico; aqui so'
-		// `people` importa, para o rateio do emprego existir.
-		city.pop.cohorts.assign(ogs::kCohortCells, ogs::CohortCell{});
-		const double people_each =
-			city.pop.population / double(ogs::kCohortCells);
-		for (ogs::CohortCell& cell : city.pop.cohorts) {
-			cell.people = people_each;
-			cell.female = people_each * 0.5;
-		}
-		city.pop.cohorts_ready = true;
-	}
+	prime_persistent_employment(world);
 	world.core.set_day0_realistic(true);
 	world.core.seed_day0_realistic();
 	REQUIRE(world.ws.day0_seeded);
@@ -365,6 +379,36 @@ TEST_CASE("ESCALA sust C-EMP-SEED: dia 1 preserva o E0 do seed") {
 		e1 += city.pop.employed;
 	}
 	CHECK(e1 == Approx(e0).epsilon(1e-9));
+}
+
+// Sustentacao leva A (ESCALA §14.6 C-WAGE-SEED): o `w_s` do seed E' o
+// `pop.wage_by_level` que a folha le. A folha por posto do dia 1 tem de ser
+// `w_s` (uma fonte so') e o fechamento do dia nao pode reancorar direto na
+// TFP (salto), porque a ancora ja' vem marcada.
+TEST_CASE("ESCALA sust C-WAGE-SEED: folha do dia 1 = P e sem salto") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	prime_persistent_employment(world);
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	for (const ogs::City& city : world.ws.cities) {
+		CHECK(city.pop.wage_anchored);
+		// Sigma(mix x salario) == w_s: a folha por posto paga o w_s do seed.
+		CHECK(service_payroll_per_job(city) == Approx(0.20).epsilon(1e-12));
+	}
+	// Caixa folgado: a folha do dia 1 e' a CONTRATADA (sem C1), para medir o P.
+	for (ogs::City& city : world.ws.cities) {
+		city.service_cash = 1.0e6;
+	}
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	for (const ogs::City& city : world.ws.cities) {
+		const double power = std::clamp(city.power_service_factor, 0.0, 1.0);
+		const double expected = city.service_jobs * power * 0.20;
+		CHECK(city.service_wage_bill == Approx(expected).epsilon(1e-9));
+	}
 }
 
 TEST_CASE("ESCALA day0: nacao sem dado e' no_data visivel") {

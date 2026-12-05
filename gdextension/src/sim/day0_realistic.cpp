@@ -23,6 +23,7 @@
 #include "sim/day0_realistic.h"
 
 #include "sim/sim_core.h"
+#include "sim/sim_labor.h"
 #include "sim/sim_types.h"
 #include "sim/urban_land.h"
 #include "sim/world_state.h"
@@ -279,6 +280,26 @@ void SimCore::seed_day0_realistic() {
 			city.service_jobs_informal = informal_jobs;
 			city.service_jobs_legacy = 0.0;
 			city.service_wage = wage;
+			// C-WAGE-SEED (ESCALA §14.6): o `w_s` do desenho E' o salario da
+			// folha. A folha do tick le `pop.wage_by_level`, nao
+			// `city.service_wage`; semear um e nao o outro deixava o dia 1
+			// pagar com o palpite inicial e o dia 2 reancorar na TFP (salto
+			// 3,4x). Distribui `w_s` pela razao de escolaridade DECLARADA de
+			// modo que a folha por posto (Sigma mix x salario) seja `w_s`, e
+			// marca a ancora para o `update_wages` usar a rigidez em vez de
+			// entrar direto no primeiro dia.
+			double wage_weight = 0.0;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				wage_weight += kLaborServiceMix[level]
+					* kLaborWageRatio[level];
+			}
+			if (wage_weight > 1e-9) {
+				for (int level = 0; level < kEducationLevels; ++level) {
+					city.pop.wage_by_level[level] = wage
+						* kLaborWageRatio[level] / wage_weight;
+				}
+			}
+			city.pop.wage_anchored = true;
 			city.day0_service_jobs_ilo = service_jobs;
 			city.day0_industry_jobs_ilo = national.industry_jobs * weight;
 			city.day0_agri_jobs_ilo = national.agriculture_jobs * weight;
