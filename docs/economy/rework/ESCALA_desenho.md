@@ -1863,3 +1863,351 @@ reexecutar fase):
 - Os gates 10 d / 90 d do mundo novo pós-dieta ficam para o disparo
   desanexado na sequência (`escala_diet_on10.json` / `escala_diet_on90.json`),
   com a mesma guarda de 6 GB.
+
+---
+
+## 13. H5 — RE-ÂNCORA DA COMIDA (desenho curto; **NÃO implementado**)
+
+> Pedido do coordenador: decidir o que re-ancora a comida do dia 0 realista
+> (`kNeedPerCapita` × preço), com **dado próprio da comida**, sem calibrar o
+> serviço contra a comida nem a comida contra o serviço. Gate: portão de comida
+> do M2/D-101 (banda v2 0,975). Esta leva entrega **desenho**; nenhuma regra,
+> constante, definição ou save muda. Sem flip e sem merge.
+
+### 13.0 O problema — e o denominador certo
+
+O §11.2.3 mede a comida do NGA em **28,4% da renda** (0,624/2,195 M) e **51,9%
+do consumo mínimo** (0,624/1,20 M). São dois denominadores diferentes:
+
+| Denominador do §11.2.3 | NGA | USA | O que ele é |
+|---|---:|---:|---|
+| Renda `Y` | **28,4%** | **10,1%** | P + capital + externo (≠ consumo) |
+| Consumo `C` do ponto fixo | **51,9%** | **14,1%** | **bases diferentes**: NGA = piso H+comida (sem aluguel/bens); USA = H/σ com σ do AIC (inclui provisão pública) |
+| ICP `food/HFCE` (§13.1) | **20,1%** | **6,8%** | consumo final das famílias, a régua do jogo |
+| ICP `food/AIC` | 17,7% | 6,2% | inclui saúde/educação **pública** — o jogo não tem esse gasto no consumo das famílias |
+
+O `C` do ponto fixo **não é uma base única**: no NGA ele é o piso `H + comida`
+(0,578 + 0,624 = 1,20, sem aluguel e sem bens); no USA ele é `H/σ` com o
+σ do **AIC** (portanto inclui provisão pública). Comparar 51,9% ou 14,1% com o
+ICP é comparar bases diferentes — e é isso que faz o fator parecer 2,6×. A
+régua certa para o jogo é **HFCE** (consumo final das famílias), porque o jogo
+contabiliza renda e gasto das famílias, não provisão pública. Consequências:
+
+1. O alvo do NGA é **20,1%, não 17,7%**; o 17,7% é AIC. Usar AIC no gate infla
+   a correção necessária em ~14% (1,60× em vez de 1,41×).
+2. O fator de correção na base **renda** é **1,41× (NGA)** e **1,49× (USA)** —
+   dentro da ponta baixa do "1,4–2,3×" do §11.2.4. O 2,07×/2,58× (base `C`)
+   é artefato de bases misturadas (AIC no USA, piso no NGA), não um alvo.
+3. Um fator perto de **1,45×** (k ≈ **0,69**, corte de ~31% no preço relativo)
+   fecha NGA e USA **na base renda** — ou seja, se o consumo das famílias for
+   próximo da renda (poupança ~0). Com a taxa de poupança do jogo hoje
+   (USA `C/Y` = 72%), o `k_n` do USA na base **HCE** é ≈ **0,48**; o global
+   fica entre ~0,48 e ~0,71 e a dispersão é a **poupança**, não a comida. Esse
+   é o número de partida do desenho; ele é **derivado** (razão entre o share
+   ICP e o share medido), não digitado.
+
+O "2,6×" do NGA é, portanto, o fator sobre uma base que **não é consumo das
+famílias**. Corrigir a taxa de poupança do jogo (`C/Y` = 72,0% USA e 54,7% NGA
+no ponto fixo, sem fonte) move o denominador e o fator do USA de ~2,07× (base
+`C`) para ~1,5× (base renda). **Por isso a primeira decisão é o denominador
+(D-ESC-21), não o preço.**
+
+### 13.1 (a) DADO — a participação da comida já existe no ICP baixado
+
+O arquivo que o jogo já carrega
+(`data/definitions/economy/service_consumption_shares.json`, builder
+`tools/data_pipeline/build_service_consumption.py`) **já lê a rubrica 1101000**
+("Alimentos e bebidas não alcoólicas") e grava `food_ppp_usd_bn` por nação —
+ela foi excluída das *categorias de serviço*, mas o valor está no arquivo. O
+share é uma divisão que ninguém faz hoje:
+
+- `share_food_aic = food_ppp_usd_bn / aic_ppp_usd_bn`
+- `share_food_hfce = food_ppp_usd_bn / hfce_ppp_usd_bn`
+- `food_ppp_usd_per_capita_year = food_ppp_usd_bn × 1e9 / population`
+  (população de `data/definitions/scenario/nations.csv`; é **nível**, só para
+  plausibilidade — ver abaixo por que não entra na regra).
+
+**Extração:** extensão do `build_service_consumption.py` (3 campos por nação),
+sem download novo e sem tocar nas categorias de serviço já publicadas. O
+carregador C++ atual (`set_service_consumption_shares`) lê **só**
+`nations.<tag>.share_total`; os campos novos são aditivos e não mudam o
+contrato do serviço.
+
+**Cobertura e alvo por grupo** (161/179 com dado; 18 sem dado; mediana do grupo
+de renda, a mesma regra do serviço):
+
+| Grupo | n | `food/HFCE` mediana (p10–p90) | `food/AIC` mediana | Fallback declarado |
+|---|---:|---:|---:|---:|
+| LIC | 25 | **21,5%** (17,7–29,2) | 18,6% | `kFoodShareLic = 0,215` |
+| LMC | 41 | **20,0%** (14,8–25,1) | 15,9% | `kFoodShareLmc = 0,200` |
+| UMC | 43 | **14,7%** (10,5–19,6) | 11,9% | `kFoodShareUmc = 0,147` |
+| HIC | 52 | **11,0%** (7,7–13,3) | 7,7% | `kFoodShareHic = 0,110` |
+| Mundo (peso HFCE) | 161 | **12,0%** | 9,9% (peso AIC) | — |
+
+Âncoras do desenho, por nação: **USA 6,8% / 6,2%** (HFCE/AIC), **NGA 20,1% /
+17,7%**, IND 16,3/14,7, BRA 13,2/10,9, ETH 23,0/20,3, BGD 24,2/22,1,
+SGP 5,9/4,9, SAU 10,5/8,0. O 17,7% do §11.2.3 é o AIC do NGA — confere com o
+dado, mas é a régua errada.
+
+**Sem dado (18):** AFG, BHS, BRB, CUB, ERI, HTI, IRN, LBY, MMR, PNG, PRK, SAH,
+SLB, TKM, TLS, VEN, XKX, YEM. Recebem a **mediana do grupo de renda declarada**
+(`labor_market_2026.income_group_by_nation`: AFG/ERI/PRK/YEM → LIC
+21,5%; HTI/IRN/MMR/PNG/SLB/TLS → LMC 20,0%; CUB/LBY/TKM/XKX → UMC 14,7%;
+BHS/BRB → HIC 11,0%), com `method = "group_median"` publicado. **SAH e VEN são
+`INX`** (sem grupo de renda): ficam `no_data` (sem alvo), como no serviço —
+nenhum valor por país é inventado.
+
+**O nível (PPP) fica declarado e fora da regra.** `food_ppp_usd_per_capita_year`
+pode ser derivado (≈ 1,6 US$ PPP/pessoa/dia no NGA e ≈ 8,7 no USA, a preços
+de 2021 PPP com a população 2026), mas o XGS do jogo não tem
+numerário em dólar nem nível de preços (o `price_local` da UI é só exibição,
+F5); comparar o gasto per capita do jogo com o PPP exigiria um fator de
+conversão que **não existe no repositório**. O dado de nível entra no arquivo
+para auditoria e fica fora da fórmula.
+
+### 13.2 (b) MECANISMO — o que re-ancora, pela causa
+
+**A necessidade física (kcal) não é o instrumento.** `kNeedPerCapita = 0,0003
+t-eq/dia` = 0,3 kg-eq/dia ≈ **1.000 kcal** (trigo 3.400 kcal/kg); uma dieta de
+2.100 kcal exige ≈ 0,62 kg-eq/dia. O valor é, portanto, um **piso de
+subsistência** — já 2,1× abaixo de uma dieta real. Reduzi-lo "resolve" o share
+criando fome escondida e esvazia o significado do portão de comida. **A
+necessidade kcal é universal e não muda por país; fica intocada.**
+
+**O share sozinho não identifica o lado.** `comida/consumo = (need × preço) /
+renda`. O ICP dá a razão, não diz se o preço está alto ou a renda baixa. O
+desempate tem de vir de um dado *independente* da razão: o nível de preço dos
+alimentos (ICP PLI/FAO CPI) ou a quantidade real da dieta (FAO FBS). **Nenhum
+dos dois está no repositório** — ausência declarada, não se inventa.
+
+**O que o repositório mostra sobre o lado que está solto:**
+
+- os cinco preços-base de alimento do jogo (`wheat` 40, `rice` 55, `maize` 42,
+  `potato` 35, `soy` 45) têm `base_price_source = "calibrated:legacy"` — **não
+  são dado observado**; é o único lado da razão sem âncora de dado;
+- a renda/salário está ancorada em ILO/ILOSTAT (`sector_employment_2026`,
+  `labor_market_2026`) e no PIB PPP por nação (`nations.csv`), que são dado;
+- a composição (qual cultura, fator calórico) é dado físico (`kCaloricFactor`
+  1,0/1,0/1,0/0,25/1,3, USDA/FAO), mas **por cultura, não por país** — a dieta
+  por país (FAO FBS) não está no repo.
+
+Logo, o número **não observado** é o **preço relativo** da comida; é ele que o
+dado da comida (o share ICP) deve ancorar. A necessidade fica; a composição
+fica para uma leva própria (H5b, quando houver FAO FBS).
+
+**Por que não uma cunha no preço pago pela família (wedge fiscal).** Um fator
+`m < 1` no caixa da família exigiria alguém pagando a diferença. Ordem de
+grandeza no dia 0: a cunha do NGA a 31% é **≈ 0,19 M/dia**; a receita de
+governo medida do NGA no dia 0 é **≈ 21,6 mil/dia** (`service_government_revenue`
+do `day0_probe.json`) — **~9× maior que o orçamento**, e o orçamento é
+exatamente mais apertado onde a correção é maior. Cunha do Estado **rejeitada**
+por aritmética, não por gosto. A alternativa "margem do varejo" não existe: o
+jogo paga o preço cheio ao vendedor (`city.firm_receive(paid)`) e não modela
+margem de varejo separada.
+
+**Por que não um preço de mercado por nação.** (i) o preço local é único e o
+arbitraje de comida (`rework.prices.arb_food`) fecharia a diferença; (ii) o
+dado para o nível de preço por nação (PLI) não existe no repo. Preço de mercado
+**global** é o instrumento; a dispersão por nação é **residual declarada**, não
+calibrada.
+
+**Composição (segunda alavanca, fora desta leva).** O jogo compra o alimento
+na proporção do estoque disponível e na ordem dos substitutos; a dieta por país
+(qual grão/raiz) não existe no repo. FAO FBS (kcal/pessoa/dia e quantidade por
+produto) é o dado que falta para que a *quantidade* suba com a renda em vez de
+ficar no piso. Sem ele, a re-âncora de preço dá o share certo com a dieta de
+subsistência — uma limitação declarada (D-ESC-29).
+
+**Instrumento escolhido:** um fator **global `k`** aplicado ao **preço de
+mercado** da cesta de comida (os 5 primários + os processados da cadeia,
+mesmo `k`), resolvido pelo share mundial e **limitado pela solvência da
+fazenda**. Sem cunha, sem preço por nação, sem mexer na necessidade.
+
+### 13.3 (c) Fórmula da re-âncora
+
+```
+HCE_n   = maslow_spend_n + durable_spend_n + service_spend_n + rent_bill_n
+          # consumo final das famílias (HFCE-like); o `household_total_spend`
+          # do probe hoje = maslow + durable, SEM aluguel e SEM serviço —
+          # o gate precisa do denominador completo (D-ESC-21)
+F_n     = food_spend_n          # Σ quintil, média de 30 d, dias 2..N (regra v2)
+O_n     = HCE_n − F_n
+t_n     = ICP food/HFCE_n       # ou mediana do grupo se no_data
+k_n     = t_n × O_n / ((1 − t_n) × F_n)        # fator exato por nação (diagnóstico)
+k_share = t_w × O_w / ((1 − t_w) × F_w)        # fator global pelo agregado
+          # t_w = 12,0% (ICP food/HFCE com peso HFCE); O_w = HCE_w − F_w
+k       = clamp( max(k_share, k_solvency), k_min, 1.0 )
+```
+
+- **`k_n`** é o fator que faria a nação bater o ICP com o denominador medido.
+  Ele é **publicado por nação** mesmo que o instrumento seja global: é o
+  diagnóstico do resíduo (a dispersão que o fator global não fecha).
+- **`k_share`** é o fator global resolvido no **agregado mundial** (peso HFCE,
+  §13.1), não a média dos `k_n`: a identidade do share é não linear. As nações
+  pobres dominam o gasto alimentar mundial, então o agregado pende para elas.
+- **`k_solvency`** é o piso de solvência da fazenda: o menor `k` em que o
+  portão de falências/loss-days da G/D-099 continua dentro do limite. É
+  **medido**, não escolhido; se `k_solvency > k_share`, o alvo de share **não
+  é atingido** e a banda residual é declarada (mesma postura da banda
+  LMC/LIC).
+- **`k ≤ 1,0` sempre**: a âncora só barateia comida; subir o preço ao consumidor
+  para bater um share nunca se justifica (machucaria o portão 0,975). Nação
+  cujo `k_n > 1` é declarada acima do alvo e **não é tocada**.
+- **Piso de segurança alimentar:** a quantidade não muda (need fixo) e o fator
+  só reduz o preço; a compra continua limitada pelo orçamento e o portão 0,975
+  continua medindo a satisfação. Ninguém semeia abaixo da necessidade física —
+  o `k_min` (proposto 0,50) só limita o quanto o preço pode cair.
+- **Aplicação:** `k` multiplica o preço de mercado dos 5 primários e dos
+  processados da cadeia (mesmo fator, preços relativos preservados), no
+  `initialize_world` do mundo novo. É definição estática (`rework.json`,
+  `food_price_anchor.factor`, default 1,0), **não vai ao save**; save antigo
+  mantém os preços salvos (nenhuma migração silenciosa).
+
+**Constantes que precisam acompanhar `k` (senão a âncora vaza):**
+
+| Constante | Por quê | Regra |
+|---|---|---|
+| `kExternalIncomePerCapita = 0,012` | é `0,0003 × 40` (necessidade × preço do trigo) — piso de renda externa das cidades sem terra | escalar por `k` (0,012 × k) |
+| `subsistence_wage` (sim_core) | é `need × comida mais barata/caloria`; piso da folha | escala sozinho (preço) — **declarar** que o piso da folha cai 1/k |
+| `kIncomeAnchorWorldMean = 2` cestas | limiar de classe em cestas de comida; comida mais barata = cestas mais baratas | escala sozinho — **declarar** o shift de classe (mais life/luxury) |
+| CPI (D-103) | índice é **só de comida** (`food_weights`), `preço/base` | re-basear `base_prices` junto; sem isso o BC vê deflação de 31% |
+| `kGovernmentGoodsFoodShare = 0,05` | fração da cesta — não é preço | automático |
+
+### 13.4 (d) Interações
+
+1. **Portão de comida v2 (0,975).** Continua sendo a régua de **satisfação**
+   (`consumed/need`, dias 2..N, janela de 30 d). O share é **gasto**
+   (`F/HCE`); são réguas diferentes e **não se substituem**: um share bonito
+   com satisfação < 0,975 é fome; uma satisfação 1,0 com share alto é
+   composição errada. O gate novo publica os dois, nunca um só.
+2. **Agricultura/produção local.** O preço de mercado cai 1/k também para o
+   produtor: receita por tonelada, valor do ativo da lavoura (D-099), valor da
+   terra (B6) e payback da IA caem. A proteção é o `k_solvency` (o limite de
+   corte que o portão de falências permite). A demanda física não cai (need) e
+   pode até subir onde havia fome; o que cai é o valor por tonelada — os
+   importadores de comida (que compram ao CIF) ganham mais que os exportadores.
+3. **LIC estrutural.** O piso de renda externa (`kExternalIncomePerCapita`) e o
+   piso da folha (`subsistence_wage`) são derivados do preço da comida. Sem o
+   ajuste da tabela do §13.3, o piso externo pagaria 1/k a mais e viraria
+   transferência silenciosa exatamente nas nações sem terra (EGY/SAH/SGP...).
+4. **Banco central/CPI.** O IPC do jogo é um índice **de comida** (pesos
+   calóricos); um `k` aplicado só ao preço de mercado apareceria como deflação
+   de 31% e a regra de Taylor reagiria. Re-basear o índice no `initialize_world`
+   (`base_prices` × k) mantém o IPC neutro; **nunca** re-ancorar um save antigo
+   (a série mensal de 12 meses quebraria).
+5. **Serviço.** Nada muda: o envelope de serviço (σ ICP), o salário de serviço
+   (F8) e a folha continuam como estão. A regra do dono é respeitada nos dois
+   sentidos: o share de comida **não** é usado para mexer no serviço, e o
+   serviço **não** é usado para mexer na comida.
+6. **Classes de consumo.** Com comida mais barata, `2 cestas` compram menos
+   valor e mais gente sobe para life/luxury. É efeito real da correção de preço
+   relativo, mas muda a demanda de bens de conforto — medir no 90 d, não
+   "consertar" no seed.
+
+### 13.5 (e) O que re-baselina
+
+1. Preços de mercado dos 5 primários e da cadeia processada (novo mundo).
+2. `living_standard` (renda/baskets) e `income` do status (satura em 1,0).
+3. Piso da folha (`subsistence_wage`) e o piso de renda externa.
+4. Limiares de classe (`kIncomeAnchorWorldMean` em cestas) e a fração
+   basic/life/luxury do dia 0.
+5. Receita da fazenda, valor do ativo da lavoura, valor da terra, payback da IA
+   agrícola e o portão de falências (G/D-099).
+6. IPC (nível re-baseado) e a política monetária (C2b1) por um dia.
+7. O share `comida/HCE` do dia 0 e o share `comida/AIC` publicado.
+8. Os pins do mundo novo (save/status/trajectory) e o portão de comida v2 —
+   **re-medir**, não comparar com o pin antigo.
+9. **Não** re-baselina: `kNeedPerCapita`, a composição dos 5 substitutos, o
+   serviço, o save schema (definições estáticas), os goldens OFF/legado.
+
+### 13.6 (f) Bordas
+
+- **NGA (93,15% informal).** É o caso extremo: o share é medido sobre a renda
+  que inclui a folha informal; se a informalidade for subcontada, o share sobe
+  artificialmente. O gate usa **HCE** (gasto), não a folha formal. Na base
+  renda (poupança baixa, `HCE ≈ Y`) k ≈ 0,69 leva o NGA de 28,4% para ~19,6%
+  (alvo 20,1%) — fecha; o "94% comida" do mundo antigo cai por construção +
+  H1/H3, não por esta âncora sozinha.
+- **Exportadores de comida (USA, BRA, ARG, UKR, AUS, THA).** Receita de
+  exportação, valor da terra e do ativo caem com k; o próprio share deles já é
+  baixo (USA 6,8%), então o resíduo global pode ficar acima do alvo — banda
+  declarada, não se aperta o k para "fechar" um exportador.
+- **City-states (SGP e cidades-âncora).** SGP tem um dos menores shares do
+  arquivo (5,9% HFCE) e não tem fazenda doméstica: o k barateia a importação
+  (CIF) sem ferir produtor local. O share é nacional; a cidade única recebe o
+  total, sem estrutura própria inventada.
+- **Sem dado (18).** Mediana do grupo, `method` publicado. Se o `k_n` da nação
+  sem dado divergir muito da mediana, isso aparece no gate como resíduo — não
+  se inventa um preço.
+- **Aluguel imputado ausente.** O `HCE` soma aluguel pago (`rent_bill`), não o
+  aluguel imputado do proprietário; em países de alta propriedade (ROM, etc.)
+  o denominador fica subestimado e o share superestimado. Declarado.
+- **Nações com `k_n > 1`** (share do jogo abaixo do ICP): declaradas, não
+  tocadas (a âncora não encarece comida).
+- **Save antigo.** Os preços de mercado estão no save; o k é definição, então
+  um save antigo mantém os preços antigos (mundo novo apenas). Nenhuma
+  migração, nenhum re-âncora no load.
+- **Guardas.** `F ≤ 0`, `HCE ≤ F`, `t ≤ 0` ou `t ≥ 1`, `k` NaN → nação fora
+  do mapa (`no_data`), sem divisão; `k_min`/`k_solvency` publicados.
+
+### 13.7 (g) Decisões numeradas (com recomendação)
+
+1. **D-ESC-21 — régua do share.** `food/HFCE` como alvo primário (o jogo mede
+   consumo das famílias); `food/AIC` publicado como secundário; o `C` do
+   §11.2.3 **não** é denominador ICP. **Recomendo**; corrige o alvo do NGA de
+   17,7% para 20,1% e evita uma correção 14% maior que a necessária.
+2. **D-ESC-22 — dado.** Estender `build_service_consumption.py` com
+   `share_food_aic`, `share_food_hfce` e `food_ppp_usd_per_capita_year`; sem
+   download novo; no_data = mediana do grupo declarada. **Recomendo**; é a
+   única extração desta leva e não muda o contrato do serviço.
+3. **D-ESC-23 — necessidade.** `kNeedPerCapita` **não muda** (0,3 kg-eq/dia é
+   piso de subsistência, não dieta). O alvo de quantidade (FAO FBS) fica para
+   H5b. **Recomendo**; cortar a necessidade é fome escondida.
+4. **D-ESC-24 — instrumento.** Preço de mercado **global** `k` sobre a cesta
+   (5 primários + processados), com resíduo por nação publicado; rejeitar cunha
+   fiscal (NGA: 0,19 M/dia contra 21,6 mil/dia de receita de governo) e preço
+   por nação (arbitraje + PLI ausente). **Recomendo.**
+5. **D-ESC-25 — fórmula e limites.** `k = clamp(max(k_share, k_solvency),
+   0,50, 1,0)`; `k ≤ 1`; `k_solvency` medido no portão de falências da G.
+   **Recomendo**; o alvo de share cede à solvência da fazenda, e o resíduo é
+   declarado em banda (como LMC/LIC).
+6. **D-ESC-26 — gate.** Publicar `food/HCE` (30 d, dias 2..N) **junto** com o
+   portão de satisfação 0,975; nenhum dos dois decide o outro. **Recomendo**;
+   são réguas de gasto e de fome.
+7. **D-ESC-27 — companheiros de k.** Escalar `kExternalIncomePerCapita` por k e
+   re-basear o IPC no `initialize_world`; declarar o shift de classes e do piso
+   da folha. **Recomendo**; sem isso a âncora vaza pelo piso externo e pelo BC.
+8. **D-ESC-28 — flag e mundo.** `rework.food_price_anchor` default `false`,
+   só com `day0_realistic`; definição estática, fora do save; save antigo
+   mantém preços; pins do mundo novo re-baselinados. **Recomendo.**
+9. **D-ESC-29 — limite declarado.** A âncora dá o share certo com a dieta de
+   subsistência; **não** aumenta a quantidade (kcal). FAO FBS (kcal/pessoa/dia
+   e quantidade por produto) não está no repo — H5b só com o dado. **Recomendo**
+   declarar a ausência e não preencher com estimativa.
+10. **D-ESC-30 — ordem.** H1/H2/H4 (renda/envelope) primeiro; medir `HCE`;
+    resolver `k_share`; medir `k_solvency`; só então aplicar k; composição
+    (H5b) depois. **Recomendo**; o share do dia 0 é razão, e a razão não
+    identifica o lado — a ordem evita calibrar comida contra serviço.
+
+### 13.8 Resposta curta
+
+- **Alvo por grupo (`food/HFCE`, a régua do jogo):** LIC **21,5%**, LMC
+  **20,0%**, UMC **14,7%**, HIC **11,0%** (medianas ICP 2021; p10–p90 na
+  §13.1); nação com dado usa o próprio valor (NGA 20,1%, USA 6,8%), sem dado
+  usa a mediana do grupo, declarada. O 17,7% do §11.2.3 é AIC e não é a régua.
+- **Mecanismo:** **preço relativo** (não `kNeedPerCapita`), num fator global
+  `k` no preço de mercado da cesta; na base renda `k ≈ 0,69` (corte de ~31%)
+  fecha NGA e USA; na base **HCE** com a poupança atual do jogo (USA 28%) o
+  `k_n` do USA é ≈ 0,48, então o global fica entre ~0,48 e ~0,71 e
+  `k_solvency` pode forçá-lo para cima — nos dois casos a banda residual é
+  declarada.
+- **Números do dia 0 que sustentam a decisão:** fator **1,41× (NGA)** e
+  **1,49× (USA)** na base renda; **2,07×/2,58×** no `C` truncado; na base HCE
+  o USA pede ≈2,07× (k≈0,48) por causa da poupança de 28% — a dispersão é a
+  poupança, não a comida; cunha fiscal impossível (0,19 M/dia contra 21,6
+  mil/dia no NGA); preços-base de comida `calibrated:legacy` (o lado sem
+  dado); renda ancorada em ILO/PIB PPP (o lado com dado).
+- **O que fica aberto:** o nível de preço da comida por nação (ICP PLI) e a
+  dieta real (FAO FBS) não estão no repositório; sem eles, a dispersão por
+  nação fica em banda declarada e a quantidade continua no piso de
+  subsistência. Nada disso é implementado nesta leva.
