@@ -94,6 +94,7 @@ const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.jso
 ## So' e' lida com --services-demand=1; sem o arquivo a nacao cai no fallback
 ## do grupo (guarda anti-silencio imprime o erro quando a flag esta ON).
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+const FOOD_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/food_consumption_shares.json"
 ## ESCALA leva 4 (D-ESC-11/12): emprego setorial ILO 2026 e w_s convergido.
 ## So' sao LIDOS com `day0_realistic` ON; a carga e' inerte no OFF.
 const SECTOR_EMPLOYMENT_2026_PATH := "res://data/definitions/economy/sector_employment_2026.json"
@@ -342,6 +343,12 @@ var _day0_realistic_set := false
 # Exige day0_realistic ON; sem override vale o rework.json (default FALSE).
 var _service_tail_aggregate_on := false
 var _service_tail_aggregate_set := false
+# H5 (rework.food_price_anchor): braco A/B da re-ancora da comida pelo preco
+# relativo (`--food-price-anchor=F` / OGS_C1_FOOD_PRICE_ANCHOR). F e' o fator k
+# estatico (0 desliga; >0 liga com o fator). Exige day0_realistic ON.
+var _food_price_anchor_on := false
+var _food_price_anchor_set := false
+var _food_price_anchor_factor := 0.69
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -652,6 +659,14 @@ func _init() -> void:
 		_service_tail_aggregate_on = \
 			OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "0"
 		_service_tail_aggregate_set = true
+	if OS.get_environment("OGS_C1_FOOD_PRICE_ANCHOR") != "":
+		var anchor_text := OS.get_environment("OGS_C1_FOOD_PRICE_ANCHOR")
+		var anchor_value := float(anchor_text)
+		_food_price_anchor_on = anchor_value > 0.0
+		# `=1` liga com o fator recomendado (0,69); `=F` usa F como k.
+		_food_price_anchor_factor = 0.69 if anchor_text == "1" \
+			else anchor_value
+		_food_price_anchor_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -898,6 +913,17 @@ func _init() -> void:
 			_service_tail_aggregate_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_service_tail_aggregate_set = true
+		elif arg.begins_with("--food-price-anchor="):
+			var anchor_text := arg.split("=", true, 1)[1]
+			var anchor_value := float(anchor_text)
+			_food_price_anchor_on = anchor_value > 0.0
+			_food_price_anchor_factor = 0.69 if anchor_text == "1" \
+				else anchor_value
+			_food_price_anchor_set = true
+		elif arg.begins_with("--food-price-anchor"):
+			_food_price_anchor_on = true
+			_food_price_anchor_factor = 0.69
+			_food_price_anchor_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1565,6 +1591,14 @@ func _make_world() -> Object:
 			if _service_tail_aggregate_set:
 				rework_params["service_tail_aggregate"] = \
 					_service_tail_aggregate_on
+			# H5: re-ancora da comida pelo preco relativo (fator estatico).
+			if _food_price_anchor_set:
+				var food_block: Dictionary = rework_params.get(
+					"food_price_anchor", {})
+				food_block["enabled"] = _food_price_anchor_on
+				food_block["factor"] = _food_price_anchor_factor
+				food_block["k_min"] = 0.5
+				rework_params["food_price_anchor"] = food_block
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1652,6 +1686,12 @@ func _make_world() -> Object:
 			print("[c1] D-MEM-03 cauda de servicos agregada: service_tail_aggregate=%s" % [
 				"1" if bool(rework_params.get(
 					"service_tail_aggregate", false)) else "0"])
+			var anchor: Dictionary = rework_params.get(
+				"food_price_anchor", {})
+			print("[c1] H5 ancora da comida: enabled=%s fator=%.4f k_min=%.2f" % [
+				"1" if bool(anchor.get("enabled", false)) else "0",
+				float(anchor.get("factor", 1.0)),
+				float(anchor.get("k_min", 0.5))])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
@@ -1824,6 +1864,15 @@ func _make_world() -> Object:
 				services_on = bool((rp as Dictionary).get("services_demand", false))
 			if services_on and int(si.get("nations", 0)) <= 0:
 				push_error("R6b: services_demand ON e share_total ICP ausente/vazio")
+	# H5: dado ICP da comida (share_food_hfce por nacao). Leitura inerte com a
+	# ancora OFF; com ela ON, ausencia e' erro visivel.
+	if sim.has_method("set_food_consumption_shares"):
+		sim.set_food_consumption_shares(_load(FOOD_CONSUMPTION_SHARES_PATH))
+		if sim.has_method("get_food_consumption_shares_info"):
+			var food_info: Variant = sim.get_food_consumption_shares_info()
+			var fi: Dictionary = food_info if food_info is Dictionary else {}
+			print("[c1] H5 ICP 2021: %d nacoes com food/HFCE"
+				% int(fi.get("nations", 0)))
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)

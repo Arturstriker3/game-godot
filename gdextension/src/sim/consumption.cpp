@@ -329,6 +329,9 @@ void SimCore::phase_income() {
 			const double nominal = ws_.external_rework.grant_sunset ? 0.0
 				: std::max(0.0, city.simulation_population
 					* kExternalIncomePerCapita
+					// H5/D-ESC-27: o piso externo acompanha o preco da comida
+					// (1,0 com a ancora OFF: bit a bit).
+					* ws_.food_price_anchor_applied
 					* std::min(city.external_income_index,
 						kExternalIncomeIndexCap));
 			grant_nominal_city[ci] = nominal;
@@ -396,6 +399,8 @@ void SimCore::phase_income() {
 		// vem do valor adicionado (salário + lucro), medido na cidade.
 		pop.external_income = city.simulation_population
 			* kExternalIncomePerCapita
+			// H5/D-ESC-27: mesmo fator do preco da comida no piso externo.
+			* ws_.food_price_anchor_applied
 			* std::min(city.external_income_index, kExternalIncomeIndexCap);
 		// R3d (§2.7): com os tetos ligados, o pagamento do dia e o do orcamento
 		// da cidade (`grant_budget_city_`). Cidade COM estrato aplica o corte

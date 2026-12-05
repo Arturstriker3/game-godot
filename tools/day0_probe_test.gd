@@ -36,6 +36,7 @@ const SECTOR_EMPLOYMENT_PATH := "res://data/definitions/economy/sector_employmen
 const SECTOR_EMPLOYMENT_2026_PATH := "res://data/definitions/economy/sector_employment_2026.json"
 const SERVICE_WAGE_SEED_PATH := "res://data/definitions/economy/service_wage_seed_2026.json"
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+const FOOD_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/food_consumption_shares.json"
 const AGE_STRUCTURE_PATH := "res://data/definitions/population/age_structure_2026.json"
 const AGE_STRUCTURE_8_PATH := "res://data/definitions/population/age_structure_8bands_2026.json"
 const MORTALITY_BY_AGE_PATH := "res://data/definitions/population/mortality_by_age_2026.json"
@@ -55,6 +56,11 @@ const NATIONS: Array[String] = ["USA", "NGA", "CHN", "IND", "BRA"]
 
 var _days := 1
 var _out := "G:/opengs_tmp/r6/day0_probe.json"
+# H5: braco ON/OFF da re-ancora da comida. Sem a flag vale o rework.json
+# (default FALSE); `--food-price-anchor=F` liga com o fator estatico F e
+# `--food-price-anchor=1` usa o fator recomendado (0,69).
+var _food_anchor_on := false
+var _food_anchor_factor := 0.69
 
 
 func _init() -> void:
@@ -63,6 +69,13 @@ func _init() -> void:
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--out="):
 			_out = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--food-price-anchor="):
+			var text := arg.split("=", true, 1)[1]
+			var value := float(text)
+			_food_anchor_on = value > 0.0
+			_food_anchor_factor = 0.69 if text == "1" else value
+		elif arg.begins_with("--food-price-anchor"):
+			_food_anchor_on = true
 	_run.call_deferred()
 
 
@@ -99,6 +112,15 @@ func _make_world() -> Object:
 		rework["day0_realistic"] = true
 		# D-MEM-03: cauda de servicos agregada (exige day0_realistic).
 		rework["service_tail_aggregate"] = true
+		# H5: so' liga a ancora quando o probe pediu (o default do jogo fica
+		# FALSE e o OFF e' o mundo atual).
+		if _food_anchor_on:
+			var food_block: Dictionary = rework.get(
+				"food_price_anchor", {})
+			food_block["enabled"] = true
+			food_block["factor"] = _food_anchor_factor
+			food_block["k_min"] = 0.5
+			rework["food_price_anchor"] = food_block
 		sim.set_rework_params(rework)
 	if sim.has_method("set_bootstrap_industry"):
 		sim.set_bootstrap_industry(_load(BOOTSTRAP_PATH))
@@ -113,6 +135,8 @@ func _make_world() -> Object:
 		sim.set_service_wage_seed(_load(SERVICE_WAGE_SEED_PATH))
 	if sim.has_method("set_service_consumption_shares"):
 		sim.set_service_consumption_shares(_load(SERVICE_CONSUMPTION_SHARES_PATH))
+	if sim.has_method("set_food_consumption_shares"):
+		sim.set_food_consumption_shares(_load(FOOD_CONSUMPTION_SHARES_PATH))
 	sim.set_age_structure(_load(AGE_STRUCTURE_PATH))
 	if sim.has_method("set_age_structure8"):
 		sim.set_age_structure8(_load(AGE_STRUCTURE_8_PATH))
@@ -409,6 +433,22 @@ func _agg(sim: Object) -> Dictionary:
 		row["consumption_over_wage"] = (float(row["household_total_spend"]) / wage) if wage > 0.0 else 0.0
 		row["consumption_over_disposable"] = (float(row["household_total_spend"]) / float(row["disposable"])) if float(row["disposable"]) > 0.0 else 0.0
 		row["service_over_consumption"] = (float(row["household_service_spend"]) / float(row["household_total_spend"])) if float(row["household_total_spend"]) > 0.0 else 0.0
+		# H5: comida/HCE (a regua do gate, D-ESC-21) e o alvo ICP da nacao
+		# (proprio ou mediana do grupo; -1 = no_data).
+		var hce := float(row["household_total_spend"])
+		row["food_over_hce"] = (float(row["food_spend"]) / hce) if hce > 0.0 else 0.0
+		row["food_target_hfce"] = -1.0
+		if sim.has_method("get_food_consumption_share"):
+			row["food_target_hfce"] = float(sim.get_food_consumption_share(tag))
+		# H5: k_n diagnostico do §13.3 (o fator que fecharia o alvo com a
+		# comida e o resto medidos no dia; <0 quando nao ha alvo).
+		var other := hce - float(row["food_spend"])
+		var target := float(row["food_target_hfce"])
+		if target > 0.0 and target < 1.0 and float(row["food_spend"]) > 0.0 \
+				and other > 0.0:
+			row["k_n_diag"] = target * other / ((1.0 - target) * float(row["food_spend"]))
+		else:
+			row["k_n_diag"] = -1.0
 		# Familias por vaga formal de servico (household size declarado 2.5).
 		var households := float(row["population"]) / 2.5
 		row["households"] = households
@@ -440,6 +480,16 @@ func _run() -> void:
 		"dayN": {},
 	}
 	report["day0"] = _agg(sim)
+	if sim.has_method("get_food_price_anchor_info"):
+		var anchor_info: Variant = sim.get_food_price_anchor_info()
+		report["food_price_anchor"] = anchor_info
+		if anchor_info is Dictionary:
+			print("[H5] ancora: enabled=%s fator=%.4f aplicado=%.4f solvencia=%.4f binding=%s" % [
+				"1" if bool((anchor_info as Dictionary).get("enabled", false)) else "0",
+				float((anchor_info as Dictionary).get("factor", 1.0)),
+				float((anchor_info as Dictionary).get("applied", 1.0)),
+				float((anchor_info as Dictionary).get("solvency", 0.0)),
+				String((anchor_info as Dictionary).get("binding_nation", ""))])
 	var rework_state: Dictionary = sim.get_rework_params()
 	if not bool(rework_state.get("day0_realistic", false)):
 		print("[escala] FALHA: day0_realistic nao efetivou (combo incompleto?)")

@@ -412,6 +412,14 @@ public:
 	// tem `day0_seeded` e e' no-op com a flag OFF.
 	void set_day0_realistic(bool on);
 	void seed_day0_realistic();
+	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Configuracao
+	// de mundo novo (nao vai ao save); so' age com `day0_realistic` ON, antes
+	// do seed. `factor` e' a definicao estatica (`rework.food_price_anchor.
+	// factor`, default 1,0) e `k_min` o piso declarado. `apply` escala o
+	// preco-base/mercados dos produtos de comida e guarda a resolucao de
+	// solvencia da fazenda. `kNeedPerCapita` NAO muda (piso de subsistencia).
+	void set_food_price_anchor(bool on, double factor, double k_min);
+	void apply_food_price_anchor();
 	// D-MEM-03: liga a cauda agregada cidade x setor. Configuracao de fluxo
 	// (nao vai ao save). O caminho ON so' existe com `day0_realistic`; OFF e o
 	// caminho por firma de hoje.

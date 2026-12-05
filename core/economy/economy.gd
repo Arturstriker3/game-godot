@@ -152,6 +152,10 @@ const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.jso
 ## Só é lida com `rework.services_demand` ON; a nação sem linha usa o fallback
 ## declarado do grupo de renda. Ausente com a flag ON é erro visível (guarda).
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+## H5 (D-ESC-21/22): participacao da comida no consumo das familias (ICP 2021,
+## `share_food_hfce`). Definição estática do gate; só a re-âncora de preço
+## (`rework.food_price_anchor`) a usa. Ausente com a flag ON é erro visível.
+const FOOD_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/food_consumption_shares.json"
 ## ESCALA leva 4 (D-ESC-11/12): emprego setorial ILO 2026 e salario
 ## convergido do estrato. So' sao lidos com `rework.day0_realistic` ON;
 ## ausencia com a flag ON e' erro visivel (nunca kServiceShare=0,30 nem 0,15).
@@ -248,12 +252,21 @@ func _ready() -> void:
 	# R6b: `services_demand` controla a guarda do dado ICP (flag OFF = inerte).
 	var services_demand_on := false
 	var day0_realistic_on := false
+	var food_anchor_on := false
 	if sim.has_method("set_rework_params"):
 		var rework := _load_json_dict_optional(REWORK_PATH)
 		if not rework.is_empty():
 			sim.set_rework_params(rework)
 			services_demand_on = bool(rework.get("services_demand", false))
 			day0_realistic_on = bool(rework.get("day0_realistic", false))
+			# H5: a re-âncora só vale com day0_realistic (o loader C++ desliga
+			# a combinação inválida; aqui só espelhamos para a guarda do dado).
+			var food_block: Variant = rework.get("food_price_anchor", {})
+			if food_block is Dictionary:
+				food_anchor_on = bool((food_block as Dictionary).get(
+					"enabled", false)) and day0_realistic_on
+			else:
+				food_anchor_on = bool(food_block) and day0_realistic_on
 			# R6a: log do estado efetivo da reparticao da cesta (flip: ON).
 			if sim.has_method("get_rework_params"):
 				var rework_state: Variant = sim.get_rework_params()
@@ -335,6 +348,12 @@ func _ready() -> void:
 	if sim.has_method("set_service_consumption_shares"):
 		sim.set_service_consumption_shares(service_shares)
 	_verify_service_consumption_shares_load(sim, service_shares, services_demand_on)
+	# H5 (D-ESC-22): dado ICP da comida. Só a re-âncora de preço o lê; com a
+	# flag ON, ausência/vazio é erro visível (nunca mediana do grupo em silêncio).
+	var food_shares := _load_json_dict_optional(FOOD_CONSUMPTION_SHARES_PATH)
+	if sim.has_method("set_food_consumption_shares"):
+		sim.set_food_consumption_shares(food_shares)
+	_verify_food_consumption_shares_load(sim, food_shares, food_anchor_on)
 	if sim.has_method("set_informality"):
 		sim.set_informality(_load_json_dict_optional(INFORMALITY_PATH))
 	if sim.has_method("set_health_access"):
@@ -660,6 +679,32 @@ func _verify_service_consumption_shares_load(
 	push_error(("R6b: services_demand ON e service_consumption_shares.json "
 		+ "ausente/vazio/incompleto (%d/%d nações); o envelope D1 usaria o "
 		+ "fallback do grupo em silêncio") % [loaded, expected])
+
+
+## H5 (guarda anti-silêncio): com `rework.food_price_anchor` ON, o gate usa
+## food_consumption_shares.json (`share_food_hfce` por nação e as medianas de
+## grupo). Ausência/vazio faria o alvo cair no grupo sem aviso; é erro visível.
+## Com a flag OFF a carga é inerte (nenhum erro).
+func _verify_food_consumption_shares_load(
+		sim: Object, shares: Dictionary, anchor_on: bool) -> void:
+	if not anchor_on:
+		return
+	var expected := 0
+	var nations: Variant = shares.get("nations", {})
+	if nations is Dictionary:
+		expected = (nations as Dictionary).size()
+	var loaded := -1
+	if sim.has_method("get_food_consumption_shares_info"):
+		var raw: Variant = sim.get_food_consumption_shares_info()
+		if raw is Dictionary:
+			loaded = int((raw as Dictionary).get("nations", -1))
+	if expected > 0 and loaded == expected:
+		print("[H5] re-ancora da comida: %d nacoes com food/HFCE ICP 2021"
+			% loaded)
+		return
+	push_error(("H5: food_price_anchor ON e food_consumption_shares.json "
+		+ "ausente/vazio/incompleto (%d/%d nações); o alvo cairia na mediana "
+		+ "do grupo em silêncio") % [loaded, expected])
 
 
 ## ESCALA leva 4 (guarda anti-silencio): com `rework.day0_realistic` ON, o seed

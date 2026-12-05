@@ -1445,6 +1445,18 @@ struct WorldState {
 	// save; só é lida no envelope ON (`SimCore::nation_service_share`). Nação
 	// sem entrada usa o fallback declarado do grupo de renda.
 	std::map<std::string, double> service_consumption_shares;
+	// H5 (D-ESC-21/22): participacao da comida no consumo das familias por
+	// tag de nacao (`share_food_hfce`, ICP 2021) carregada de
+	// food_consumption_shares.json. `share_food_aic` e' o secundario publicado
+	// (nao usado na regra). `food_consumption_group_median` guarda a mediana do
+	// grupo de renda (fallback declarado para nacao sem dado). Definicao
+	// estatica de boot: nao entra no save; so' e' lida pelo diagnostico H5 e
+	// pelo gate. `food_consumption_loaded` e' o marcador da guarda
+	// anti-silencio.
+	std::map<std::string, double> food_consumption_shares;
+	std::map<std::string, double> food_consumption_share_aic;
+	std::map<std::string, double> food_consumption_group_median;
+	bool food_consumption_loaded = false;
 	// ------------------------------------------------------------------
 	// ESCALA leva 4 (D-ESC-12 / D-ESC-17): definicoes estaticas do dia 0
 	// realista. `sector_employment_2026` e' o arquivo novo da leva 3
@@ -1691,6 +1703,22 @@ struct WorldState {
 	// `day0_realistic` ON (a cauda so' existe la). OFF mantem o caminho por
 	// firma byte a byte. A flag e' configuracao e nao vai ao save.
 	bool service_tail_aggregate = false;
+	// H5 (D-ESC-28): re-ancora da comida pelo PREÇO RELATIVO. Default FALSE e
+	// so' vale com `day0_realistic` ON (mundo novo). `factor` e' a definicao
+	// estatica (`rework.food_price_anchor.factor`, default 1,0); `k_min` e' o
+	// piso declarado; `applied` e' o fator efetivo (pode subir por solvencia da
+	// fazenda). `kNeedPerCapita` NAO muda: a necessidade fisica e' piso de
+	// subsistencia. Nenhum destes campos vai ao save (as consequencias — os
+	// precos — ja' estao em `base_prices`/mercados do save).
+	bool food_price_anchor = false;
+	double food_price_anchor_factor = 1.0;
+	double food_price_anchor_k_min = 0.5;
+	double food_price_anchor_applied = 1.0;
+	double food_price_anchor_solvency = 0.0;
+	std::string food_price_anchor_binding_nation;
+	bool food_price_anchor_solvency_bound = false;
+	bool food_price_anchor_solvency_above_one = false;
+	bool food_price_anchor_applied_done = false;
 	// D-MEM-04: relatorio da compactacao one-time no load (save antigo com a
 	// flag ON). Transitorio de runtime; nao vai ao save.
 	bool service_aggregate_compacted = false;

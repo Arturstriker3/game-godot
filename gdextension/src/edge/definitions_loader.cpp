@@ -944,6 +944,34 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"flag tratada como desligada");
 	}
 	sim_core_.set_service_tail_aggregate(tail_flag && day0_valid);
+	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Default FALSE;
+	// so' vale com `day0_realistic` ON (mundo novo realista). A definicao
+	// estatica e' `factor` (default 1,0) e `k_min` (default 0,5); `factor > 1`
+	// e' tratado como 1,0 (a ancora so' barateia comida — D-ESC-25). Nenhum
+	// destes valores vai ao save.
+	bool food_anchor_flag = false;
+	double food_anchor_factor = 1.0;
+	double food_anchor_k_min = 0.5;
+	{
+		const Variant anchor_value = values.get("food_price_anchor", Variant());
+		if (anchor_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary block = anchor_value;
+			food_anchor_flag = bool(block.get("enabled", false));
+			food_anchor_factor = std::clamp(
+				double(block.get("factor", 1.0)), 0.0, 1.0);
+			food_anchor_k_min = std::clamp(
+				double(block.get("k_min", 0.5)), 0.0, 1.0);
+		} else if (anchor_value.get_type() == Variant::BOOL) {
+			food_anchor_flag = bool(anchor_value);
+		}
+		if (food_anchor_flag && !day0_valid) {
+			UtilityFunctions::push_error(
+				"rework.food_price_anchor exige rework.day0_realistic ON: "
+				"flag tratada como desligada");
+		}
+		sim_core_.set_food_price_anchor(food_anchor_flag && day0_valid,
+			food_anchor_factor, food_anchor_k_min);
+	}
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1137,6 +1165,133 @@ Dictionary EconomySim::get_service_consumption_shares_info() const {
 	out["fallback"] = fallbacks;
 	out["source"] =
 		String("service_consumption_shares.json:nations.share_total");
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// H5 (D-ESC-21/22) - DADO ICP 2021 DA COMIDA
+// (data/definitions/economy/food_consumption_shares.json ->
+// `nations.<tag>.share_food_hfce`). DEFINICAO estatica, nao entra no save.
+// `share_food_aic` e' o denominador secundario (publicado, fora da regra).
+// Nacao sem linha fica AUSENTE; o alvo efetivo usa a mediana do grupo de
+// renda (`group_medians`, declarada) e SAH/VEN (sem grupo) ficam no_data.
+// A guarda anti-silencio do GDScript torna ausencia visivel com a flag ON.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_food_consumption_shares(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	if (nations.is_empty()) {
+		return;
+	}
+	std::map<std::string, double> shares;
+	std::map<std::string, double> shares_aic;
+	const Array tags = nations.keys();
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary d = entry;
+		const double hfce = static_cast<double>(
+			d.get("share_food_hfce", -1.0));
+		if (!std::isfinite(hfce) || hfce <= 0.0 || hfce >= 1.0) {
+			continue;
+		}
+		shares[std::string(tag.utf8().get_data())] = hfce;
+		const double aic = static_cast<double>(
+			d.get("share_food_aic", -1.0));
+		if (std::isfinite(aic) && aic > 0.0 && aic < 1.0) {
+			shares_aic[std::string(tag.utf8().get_data())] = aic;
+		}
+	}
+	if (shares.empty()) {
+		return;
+	}
+	ws_.food_consumption_shares = std::move(shares);
+	ws_.food_consumption_share_aic = std::move(shares_aic);
+	ws_.food_consumption_group_median.clear();
+	const Dictionary groups = root.get("group_medians", Dictionary());
+	const Array group_keys = groups.keys();
+	for (int index = 0; index < group_keys.size(); ++index) {
+		const String group = String(group_keys[index]);
+		const Variant entry = groups.get(group, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const double median = static_cast<double>(
+			(Dictionary(entry)).get("median_share_food_hfce", -1.0));
+		if (std::isfinite(median) && median > 0.0 && median < 1.0) {
+			ws_.food_consumption_group_median[
+				std::string(group.utf8().get_data())] = median;
+		}
+	}
+	ws_.food_consumption_loaded = true;
+	status_invalidate();
+}
+
+Dictionary EconomySim::get_food_consumption_shares_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.food_consumption_shares.size());
+	out["loaded"] = ws_.food_consumption_loaded;
+	Dictionary medians;
+	for (const auto& entry : ws_.food_consumption_group_median) {
+		medians[String(entry.first.c_str())] = entry.second;
+	}
+	out["group_medians"] = medians;
+	out["source"] =
+		String("food_consumption_shares.json:nations.share_food_hfce");
+	return out;
+}
+
+double EconomySim::get_food_consumption_share(const String& nation) const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	const std::string tag(nation.utf8().get_data());
+	const auto own = ws_.food_consumption_shares.find(tag);
+	if (own != ws_.food_consumption_shares.end()) {
+		return own->second;
+	}
+	// Fallback declarado: mediana do grupo de renda. Nacao sem grupo (INX,
+	// SAH/VEN) e' no_data (-1): nenhum valor por pais e' inventado.
+	const auto group = ws_.income_groups.find(tag);
+	if (group == ws_.income_groups.end()) {
+		return -1.0;
+	}
+	const auto median = ws_.food_consumption_group_median.find(group->second);
+	if (median == ws_.food_consumption_group_median.end()) {
+		return -1.0;
+	}
+	return median->second;
+}
+
+Dictionary EconomySim::get_food_price_anchor_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["enabled"] = ws_.food_price_anchor;
+	out["factor"] = ws_.food_price_anchor_factor;
+	out["k_min"] = ws_.food_price_anchor_k_min;
+	out["applied"] = ws_.food_price_anchor_applied;
+	out["solvency"] = ws_.food_price_anchor_solvency;
+	out["binding_nation"] =
+		String(ws_.food_price_anchor_binding_nation.c_str());
+	out["solvency_bound"] = ws_.food_price_anchor_solvency_bound;
+	out["solvency_above_one"] = ws_.food_price_anchor_solvency_above_one;
+	out["applied_done"] = ws_.food_price_anchor_applied_done;
+	out["source"] = String("rework.food_price_anchor");
+	Array products;
+	for (const int product : ws_.food_products) {
+		products.append(product);
+	}
+	out["food_products"] = products;
 	return out;
 }
 
@@ -1417,6 +1572,13 @@ Dictionary EconomySim::get_rework_params() const {
 	out["day0_realistic"] = ws_.day0_realistic;
 	// D-MEM-03: estado efetivo da cauda agregada.
 	out["service_tail_aggregate"] = ws_.service_tail_aggregate;
+	// H5: estado efetivo da ancora da comida (configuracao de mundo novo).
+	Dictionary food_anchor;
+	food_anchor["enabled"] = ws_.food_price_anchor;
+	food_anchor["factor"] = ws_.food_price_anchor_factor;
+	food_anchor["k_min"] = ws_.food_price_anchor_k_min;
+	food_anchor["applied"] = ws_.food_price_anchor_applied;
+	out["food_price_anchor"] = food_anchor;
 	if (!ws_.day0_config_note.empty()) {
 		out["day0_config_note"] = String(ws_.day0_config_note.c_str());
 	}

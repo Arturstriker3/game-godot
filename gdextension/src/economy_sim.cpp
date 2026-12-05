@@ -510,6 +510,16 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_service_consumption_shares);
 	ClassDB::bind_method(D_METHOD("get_service_consumption_shares_info"),
 	                     &EconomySim::get_service_consumption_shares_info);
+	// H5: dado ICP 2021 da comida (share_food_hfce por nacao) e o fator da
+	// ancora de preco (diagnostico/gate).
+	ClassDB::bind_method(D_METHOD("set_food_consumption_shares", "data"),
+	                     &EconomySim::set_food_consumption_shares);
+	ClassDB::bind_method(D_METHOD("get_food_consumption_shares_info"),
+	                     &EconomySim::get_food_consumption_shares_info);
+	ClassDB::bind_method(D_METHOD("get_food_consumption_share", "nation"),
+	                     &EconomySim::get_food_consumption_share);
+	ClassDB::bind_method(D_METHOD("get_food_price_anchor_info"),
+	                     &EconomySim::get_food_price_anchor_info);
 	// ESCALA leva 4: emprego setorial ILO 2026 + salario convergido do estrato.
 	ClassDB::bind_method(D_METHOD("set_sector_employment_2026", "data"),
 	                     &EconomySim::set_sector_employment_2026);
@@ -5120,6 +5130,10 @@ void EconomySim::set_sector_employment(const Variant& data) {
 // tick. No-op com a flag OFF; o load nao passa por aqui.
 void EconomySim::apply_day0_realistic() {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	// H5 (D-ESC-28): a ancora da comida roda ANTES do seed — a geografia ja'
+	// aplicou a aptidao das fazendas e o `food_basket_cost` do seed le o preco
+	// re-ancorado. No-op com a flag OFF ou depois do primeiro mundo.
+	sim_core_.apply_food_price_anchor();
 	sim_core_.seed_day0_realistic();
 	status_invalidate();
 }

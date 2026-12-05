@@ -924,6 +924,22 @@ public:
 	Dictionary get_service_consumption_shares_info() const;
 
 	/**
+	 * H5 (D-ESC-21/22): carrega a participação da COMIDA no consumo das
+	 * famílias (food_consumption_shares.json -> `nations.<tag>.share_food_hfce`,
+	 * ICP 2021; `share_food_aic` é o secundário). Definição estática do gate;
+	 * a nação sem linha usa a mediana do grupo de renda (`group_medians`), e
+	 * SAH/VEN (sem grupo) ficam no_data. Com `rework.food_price_anchor` ON a
+	 * ausência é erro visível (guarda do GDScript).
+	 */
+	void set_food_consumption_shares(const Variant& data);
+	/** H5: contagem carregada + medianas de grupo (diagnóstico/guarda). */
+	Dictionary get_food_consumption_shares_info() const;
+	/** H5: alvo efetivo da nação (próprio ou mediana do grupo; -1 = no_data). */
+	double get_food_consumption_share(const String& nation) const;
+	/** H5: fator configurado/efetivo, solvência e nação que fixa o piso. */
+	Dictionary get_food_price_anchor_info() const;
+
+	/**
 	 * ESCALA leva 4 (D-ESC-11): carrega o emprego setorial ILO
 	 * (sector_employment_2026.json -> `nations.<tag>.{agri,industry,services}`)
 	 * como definição estática do seed do dia 0. Só é lida com
