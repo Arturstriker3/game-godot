@@ -264,6 +264,43 @@ TEST_CASE("ESCALA day0: agregado substitui a cauda e preserva somas") {
 	CHECK(aggregate_count > 0);
 }
 
+TEST_CASE("ESCALA day0: zona COM lotada limita o agregado e declara o excedente") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	// Capacidade COM por cidade = 50 trabalhadores (FAR LOW=1, 25 m2/worker).
+	constexpr double kCapacityWorkers = 50.0;
+	const double com_km2 = kCapacityWorkers * 25.0 / 1.0e6;
+	world.ws.land.assign(world.ws.cities.size(), ogs::CityLand{});
+	for (ogs::CityLand& land : world.ws.land) {
+		land.area_km2[ogs::ZONE_COM] = com_km2;
+		land.max_density[ogs::ZONE_COM] = ogs::DENSITY_LOW;
+		land.zone_fill[ogs::ZONE_COM] = 1.0;
+	}
+	world.core.set_day0_realistic(true);
+	world.core.set_service_tail_aggregate(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	double formal = 0.0;
+	double informal = 0.0;
+	double aggregate_jobs = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		formal += city.service_jobs_formal;
+		informal += city.service_jobs_informal;
+		CHECK(city.service_jobs_formal <= kCapacityWorkers + 1e-9);
+		CHECK(city.service_jobs_formal + city.service_jobs_informal
+			== Approx(city.service_jobs));
+	}
+	for (const ogs::ServiceAggregate& aggregate : world.ws.service_aggregates) {
+		aggregate_jobs += aggregate.jobs;
+	}
+	CHECK(aggregate_jobs == Approx(formal).epsilon(1e-9));
+	// O excedente foi DECLARADO, nunca descartado em silencio.
+	CHECK(world.ws.day0_config_note.find("com cheio") != std::string::npos);
+}
+
 TEST_CASE("ESCALA day0: flag OFF e' inerte") {
 	ogs::test::PocketWorld world;
 	seed_pocket_nation(world);

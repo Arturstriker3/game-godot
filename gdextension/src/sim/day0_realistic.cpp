@@ -24,6 +24,7 @@
 
 #include "sim/sim_core.h"
 #include "sim/sim_types.h"
+#include "sim/urban_land.h"
 #include "sim/world_state.h"
 
 #include <algorithm>
@@ -239,9 +240,40 @@ void SimCore::seed_day0_realistic() {
 			const double informal = std::clamp(nation_informal_base(city),
 				0.0, 0.999999);
 			const double service_jobs = national.service_jobs * weight;
-			const double informal_jobs = service_jobs * informal;
-			const double formal_jobs = std::max(0.0,
+			double informal_jobs = service_jobs * informal;
+			double formal_jobs = std::max(0.0,
 				service_jobs - informal_jobs);
+			// FIX (ESCALA §12.13): o estoque formal do dia 0 tem de caber na
+			// zona COMERCIAL. O agregado (D-MEM-01) ocupa o mesmo envelope que
+			// as firmas individuais; se a cidade nao comporta, o excedente e'
+			// DECLARADO — sai do formal, entra no split informal (nunca some) e
+			// o motivo fica no `day0_config_note`.
+			double com_overflow = 0.0;
+			if (ws_.service_tail_aggregate && !ws_.land.empty()
+					&& ws_.land.size() == ws_.cities.size()) {
+				const double capacity = urban_land::zone_capacity_for(
+					ws_, city_index, ZONE_COM);
+				const double usage = urban_land::zone_usage(
+					ws_, city_index, ZONE_COM);
+				const double room = std::max(0.0, capacity - usage);
+				if (formal_jobs > room) {
+					com_overflow = formal_jobs - room;
+					formal_jobs = room;
+					// Sinaliza a prefeitura (W2): faltou zona, nao demanda.
+					urban_land::signal_zone_demand(
+						ws_.land[city_index], ZONE_COM);
+					if (!note.empty()) {
+						note += "; ";
+					}
+					note += city.id + ": com cheio: "
+						+ std::to_string(static_cast<long long>(
+							std::llround(com_overflow)))
+						+ " postos formais -> informal";
+				}
+			}
+			if (com_overflow > 0.0) {
+				informal_jobs += com_overflow;
+			}
 			city.service_jobs = service_jobs;
 			city.service_jobs_formal = formal_jobs;
 			city.service_jobs_informal = informal_jobs;
