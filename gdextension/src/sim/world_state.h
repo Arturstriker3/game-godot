@@ -1599,6 +1599,12 @@ struct WorldState {
 	double industry_labor_exponent = 1.4486;
 	std::vector<ServiceSector> service_sectors;
 	std::vector<ServiceBusiness> service_businesses;
+	// D-MEM-01: cauda agregada cidade x setor. `service_aggregates` existe em
+	// paralelo as individuais; a flag decide qual caminho as equacoes usam e o
+	// save v47 grava o bloco (OFF mantem o save antigo). O indice por cidade e'
+	// derivado (rebuild_service_indexes).
+	std::vector<ServiceAggregate> service_aggregates;
+	std::vector<std::vector<int>> service_aggregate_by_city;
 	std::vector<std::vector<int>> service_by_city;
 	std::vector<std::vector<int>> service_by_sector;
 	int next_service_business_id = 1;
@@ -1680,6 +1686,11 @@ struct WorldState {
 	bool day0_realistic = false;
 	bool day0_seeded = false;
 	std::string day0_config_note;
+	// D-MEM-03 (rework.service_tail_aggregate): cauda generica por
+	// cidade x setor. Default COMPILADO FALSE; so' tem efeito com
+	// `day0_realistic` ON (a cauda so' existe la). OFF mantem o caminho por
+	// firma byte a byte. A flag e' configuracao e nao vai ao save.
+	bool service_tail_aggregate = false;
 	// R6c (rework.informality_endogenous): informalidade endogena. Default
 	// COMPILADO FALSE, flip PROIBIDO nesta fase (so' depois de R6d). ON liga a
 	// transicao desempregado->informal por duracao, a rampa de 12 meses, o

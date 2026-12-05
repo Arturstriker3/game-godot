@@ -1068,9 +1068,18 @@ struct WorldState;
 	};
 
 	struct ServiceBusiness {
+		// D-MEM-02: origem do negocio. A cauda generica (0) e' absorvida pelo
+		// agregado por cidade x setor quando `service_tail_aggregate` esta ON;
+		// so' as individuais (1..3) viram linha. `group_id` vazio = sem grupo.
+		static constexpr int kOwnerTail = 0;
+		static constexpr int kOwnerIconic = 1;
+		static constexpr int kOwnerState = 2;
+		static constexpr int kOwnerPlayer = 3;
 		int id = 0;
 		int sector = -1;
 		std::string city;
+		int owner_kind = kOwnerTail;
+		std::string group_id;
 		int owner_stratum = kEducationLevels - 1;
 		double capacity = 0.0;
 		double jobs = 0.0;
@@ -1088,6 +1097,31 @@ struct WorldState;
 		int opened_day = 0;
 		// Semente estável do nome: o rótulo é gerado no GDScript por cultura do
 		// dono (`BusinessNameGenerator`); o núcleo guarda só o número.
+		unsigned long long name_seed = 0;
+	};
+
+	// D-MEM-01 (ESCALA §12.3): agregado representativo da cauda de servicos
+	// por cidade x setor. Substitui as firmas genericas homogeneas; os campos
+	// sao as SOMAS das firmas representadas e `count` e' a contagem
+	// estatistica publicada. Nao guarda derivados (`capacity_per_firm`,
+	// `jobs_per_firm`): sao `soma/count` e sao recomputados.
+	struct ServiceAggregate {
+		std::string city;
+		int sector = -1;
+		int count = 0;
+		double capacity = 0.0;
+		double jobs = 0.0;
+		double workers = 0.0;
+		double capital = 0.0;
+		double capital_left = 0.0;
+		double utilization = 0.0;
+		double revenue = 0.0;
+		double wages = 0.0;
+		double input_cost = 0.0;
+		double service_cost = 0.0;
+		double profit = 0.0;
+		int loss_days = 0;
+		int opened_day = 0;
 		unsigned long long name_seed = 0;
 	};
 
@@ -3234,6 +3268,7 @@ struct Region {
 		std::vector<Building> buildings;
 		std::vector<ConstructionProject> construction_projects;
 		std::vector<ServiceBusiness> service_businesses;
+		std::vector<ServiceAggregate> service_aggregates;
 		int next_service_business_id = 1;
 		int service_bankruptcies = 0;
 		std::vector<Shipment> transit;

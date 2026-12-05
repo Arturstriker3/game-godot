@@ -411,6 +411,15 @@ public:
 	// tem `day0_seeded` e e' no-op com a flag OFF.
 	void set_day0_realistic(bool on);
 	void seed_day0_realistic();
+	// D-MEM-03: liga a cauda agregada cidade x setor. Configuracao de fluxo
+	// (nao vai ao save). O caminho ON so' existe com `day0_realistic`; OFF e o
+	// caminho por firma de hoje.
+	void set_service_tail_aggregate(bool on);
+	// D-MEM-04: compacta a cauda generica (owner_kind == tail) de
+	// `service_businesses` em `service_aggregates`, preservando todas as somas.
+	// Nao mexe em caixa/dinheiro; individuais (owner_kind != 0) ficam. Usado no
+	// load de save antigo com a flag ON (uma vez) e nos testes de equivalencia.
+	void compact_service_tail();
 	// R6c (rework.informality_endogenous): liga a informalidade endogena.
 	// `seed_informality_endogenous` e a transicao declarada (D1/D7): dia 0 =
 	// estado corrente (estoque = inf x desemprego, faixas do fluxo zeradas,

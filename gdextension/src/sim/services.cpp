@@ -162,6 +162,141 @@ void SimCore::rebuild_service_indexes() {
 			ws_.service_by_sector[static_cast<std::size_t>(business.sector)].push_back(index);
 		}
 	}
+	// D-MEM-01: indice derivado dos agregados por cidade (mesmo contrato do
+	// indice por firma; nao vai ao save).
+	ws_.service_aggregate_by_city.assign(ws_.cities.size(), {});
+	for (int index = 0;
+			index < static_cast<int>(ws_.service_aggregates.size()); ++index) {
+		const ServiceAggregate& aggregate =
+			ws_.service_aggregates[static_cast<std::size_t>(index)];
+		if (aggregate.count <= 0) {
+			continue;
+		}
+		const auto found = ws_.city_lookup.find(aggregate.city);
+		if (found != ws_.city_lookup.end()) {
+			ws_.service_aggregate_by_city[
+				static_cast<std::size_t>(found->second)].push_back(index);
+		}
+	}
+}
+
+void SimCore::set_service_tail_aggregate(bool on) {
+	// Configuracao de fluxo: o estado agregado, se existir, continua no mundo
+	// para um ON posterior (mesmo contrato das demais flags de leva).
+	ws_.service_tail_aggregate = on;
+}
+
+void SimCore::compact_service_tail() {
+	// D-MEM-04: soma as firmas genericas por cidade x setor. A operacao e'
+	// uma MIGRACAO de representacao: nenhum campo somado muda de total e
+	// nenhum caixa e' tocado. Firmas individuais (owner_kind != tail) ficam;
+	// falidas (tombstone) saem. A ordem das somas e' cidade -> firma (a mesma
+	// do vetor original), entao o teste de equivalencia fecha dentro de 1e-9.
+	const std::size_t stride = std::max<std::size_t>(
+		ws_.service_sectors.size(), static_cast<std::size_t>(1));
+	const std::size_t slots = ws_.cities.size() * stride;
+	std::vector<int> slot_to_aggregate(slots, -1);
+	std::vector<double> used_units(slots, 0.0);
+	std::vector<ServiceAggregate> aggregates;
+	std::vector<ServiceBusiness> individuals;
+	individuals.reserve(ws_.service_businesses.size());
+	auto city_index_for = [this](const std::string& city) -> int {
+		const auto found = ws_.city_lookup.find(city);
+		return found == ws_.city_lookup.end() ? -1 : found->second;
+	};
+	auto mix_seed = [](unsigned long long& seed, const std::string& text) {
+		for (const char c : text) {
+			seed ^= static_cast<unsigned char>(c);
+			seed *= 1099511628211ULL;
+		}
+		seed ^= 0xffULL;
+		seed *= 1099511628211ULL;
+	};
+	for (const ServiceBusiness& business : ws_.service_businesses) {
+		if (business.bankrupt) {
+			continue;
+		}
+		const int city = city_index_for(business.city);
+		if (business.owner_kind != ServiceBusiness::kOwnerTail
+				|| city < 0 || business.sector < 0
+				|| static_cast<std::size_t>(business.sector) >= stride) {
+			// Individual ou sem representacao agregada possivel: nunca some.
+			individuals.push_back(business);
+			continue;
+		}
+		const std::size_t slot = static_cast<std::size_t>(city) * stride
+			+ static_cast<std::size_t>(business.sector);
+		int index = slot_to_aggregate[slot];
+		if (index < 0) {
+			index = static_cast<int>(aggregates.size());
+			slot_to_aggregate[slot] = index;
+			ServiceAggregate aggregate;
+			aggregate.city = business.city;
+			aggregate.sector = business.sector;
+			aggregate.opened_day = business.opened_day;
+			unsigned long long seed = 1469598103934665603ULL;
+			mix_seed(seed, business.city);
+			mix_seed(seed, std::to_string(business.sector));
+			aggregate.name_seed = seed;
+			aggregates.push_back(std::move(aggregate));
+		}
+		ServiceAggregate& aggregate =
+			aggregates[static_cast<std::size_t>(index)];
+		++aggregate.count;
+		aggregate.capacity += business.capacity;
+		aggregate.jobs += business.jobs;
+		aggregate.workers += business.workers;
+		aggregate.capital += business.capital;
+		aggregate.capital_left += business.capital_left;
+		aggregate.revenue += business.revenue;
+		aggregate.wages += business.wages;
+		aggregate.input_cost += business.input_cost;
+		aggregate.service_cost += business.service_cost;
+		aggregate.profit += business.profit;
+		aggregate.loss_days = std::max(aggregate.loss_days,
+			business.loss_days);
+		aggregate.opened_day = std::min(aggregate.opened_day,
+			business.opened_day);
+		used_units[slot] += std::max(0.0, business.capacity)
+			* std::clamp(business.utilization, 0.0, 1.0);
+	}
+	// Utilizacao do representante: media ponderada por capacidade. No seed ela
+	// e' comum a todas as firmas (por construcao), entao o valor e' o mesmo.
+	for (std::size_t slot = 0; slot < slots; ++slot) {
+		const int index = slot_to_aggregate[slot];
+		if (index < 0) {
+			continue;
+		}
+		ServiceAggregate& aggregate =
+			aggregates[static_cast<std::size_t>(index)];
+		if (aggregate.capacity > 1e-12) {
+			aggregate.utilization = std::clamp(
+				used_units[slot] / aggregate.capacity, 0.0, 1.0);
+		}
+	}
+	ws_.service_businesses.swap(individuals);
+	ws_.service_aggregates.swap(aggregates);
+	// Individuais vazias/antigas saem do heap; o vetor antigo morre no fim.
+	std::vector<ServiceBusiness>().swap(individuals);
+	std::vector<ServiceAggregate>().swap(aggregates);
+	// Contagem publicada: Sigma agregado + individuais ativos (D-MEM-05).
+	for (City& city : ws_.cities) {
+		city.service_business_count = 0;
+	}
+	for (const ServiceAggregate& aggregate : ws_.service_aggregates) {
+		const int city = city_index_for(aggregate.city);
+		if (city >= 0) {
+			ws_.cities[static_cast<std::size_t>(city)].service_business_count +=
+				aggregate.count;
+		}
+	}
+	for (const ServiceBusiness& business : ws_.service_businesses) {
+		const int city = city_index_for(business.city);
+		if (city >= 0) {
+			++ws_.cities[static_cast<std::size_t>(city)].service_business_count;
+		}
+	}
+	rebuild_service_indexes();
 }
 double SimCore::city_food_reserve(const City& city) const {
 	// F8 v2: reserva alimentar robusta (XGS) que a poupança deve preservar antes

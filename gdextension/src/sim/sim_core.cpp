@@ -777,6 +777,7 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.buildings = ws_.buildings;
 	out.construction_projects = ws_.construction_projects;
 	out.service_businesses = ws_.service_businesses;
+	out.service_aggregates = ws_.service_aggregates;
 	out.next_service_business_id = ws_.next_service_business_id;
 	out.service_bankruptcies = ws_.service_bankruptcies;
 	out.transit = ws_.in_transit;
@@ -1659,6 +1660,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.buildings = in.buildings;
 	ws_.construction_projects = in.construction_projects;
 	ws_.service_businesses = in.service_businesses;
+	ws_.service_aggregates = in.service_aggregates;
 	ws_.next_service_business_id = in.next_service_business_id;
 	ws_.service_bankruptcies = in.service_bankruptcies;
 	ws_.in_transit = in.transit;
