@@ -14,8 +14,11 @@
 //   6. estoque de firmas formais com jobs agregados (D-ESC-16), capital do
 //      caixa existente rateado (soma igual, nenhum dinheiro impresso).
 //
-// H4 (pool nao-familias) e H5 (comida) NAO estao nesta leva: o seed publica
-// os alvos e o gap, mas nao cria fluxo de B2B/governo nem re-ancora comida.
+// H4 (pool nao-familias, D-ESC-15) ENTRA nesta leva: o seed re-ancora a
+// compra intermediaria das firmas + a compra do governo em (1 - phi) x R,
+// com os pesos de services.json, e o tick mantem o alvo por transferencia
+// (labor/services) enquanto o caixa das fontes sustentar. H5 (comida) fica
+// FORA: o seed publica o piso alimentar, mas nao re-ancora preco/necessidade.
 
 #include "sim/day0_realistic.h"
 
@@ -39,6 +42,32 @@ namespace {
 // objetos, muito abaixo do 1,72 M bruto do USA e ainda com receita/firma
 // plausivel para o porte.
 constexpr double kDay0MaxFirmsPerCity = 6000.0;
+
+// H4 (D-ESC-15): o pool nao-familias e' dividido entre a compra intermediaria
+// das firmas e a compra do governo pelos pesos DECLARADOS de services.json
+// (soma de `business_share` e de `government_share`). Nao e' numero novo: a
+// mesma tabela que ja' reparte o pool B2B/governo do tick. Sem peso, o pool
+// inteiro fica em B2B (compra intermediaria), que e' o canal do H4.
+struct PoolWeights {
+	double b2b = 1.0;
+	double government = 0.0;
+};
+
+PoolWeights service_pool_weights(const std::vector<ServiceSector>& sectors) {
+	double business = 0.0;
+	double government = 0.0;
+	for (const ServiceSector& definition : sectors) {
+		business += std::max(0.0, definition.business_share);
+		government += std::max(0.0, definition.government_share);
+	}
+	const double total = business + government;
+	PoolWeights out;
+	if (total > 1e-9) {
+		out.b2b = std::clamp(business / total, 0.0, 1.0);
+		out.government = std::clamp(government / total, 0.0, 1.0);
+	}
+	return out;
+}
 
 double service_jobs_per_unit(const ServiceSector& definition) {
 	return definition.jobs_per_unit > 1e-9 ? definition.jobs_per_unit : 1.0;
@@ -109,6 +138,7 @@ void SimCore::seed_day0_realistic() {
 	ws_.service_by_city.assign(ws_.cities.size(), {});
 	ws_.service_by_sector.assign(ws_.service_sectors.size(), {});
 	ws_.next_service_business_id = 1;
+	const PoolWeights pool_weights = service_pool_weights(ws_.service_sectors);
 	std::size_t seeded_nations = 0;
 	std::string note;
 	for (const auto& [nation, labor] : nation_labor) {
@@ -252,6 +282,75 @@ void SimCore::seed_day0_realistic() {
 			}
 			city.day0_working_capital = working_capital;
 			city.day0_working_capital_transfer = transfer;
+			// ------------------------------------------------------------------
+			// H4 (D-ESC-15) - POOL NAO-FAMILIAS RE-ANCorado na receita.
+			// O ponto fixo pede R = P/h; as familias pagam phi x R e o resto
+			// (1-phi) x R tem de vir de B2B + governo. No seed essa compra e'
+			// transferencia (firm_liquidity/government_budget -> service_cash),
+			// nunca emissao. O peso B2B/governo vem da propria services.json.
+			// O top-up diario (labor/services) mantem o alvo enquanto o caixa
+			// das fontes sustentar; o cap e' a prova do gate.
+			// ------------------------------------------------------------------
+			const double service_revenue_target =
+				working_capital / day0_realistic::kSeedPayrollShare;
+			const double nonhousehold_target =
+				(1.0 - day0_realistic::kSeedHouseholdShare)
+				* service_revenue_target;
+			const double b2b_target = nonhousehold_target
+				* pool_weights.b2b;
+			const double government_target = nonhousehold_target
+				* pool_weights.government;
+			const double b2b_room = std::max(0.0, city.firm_liquidity());
+			const double b2b_paid = b2b_target > 0.0
+				? city.firm_pay(std::min(b2b_target, b2b_room)) : 0.0;
+			if (b2b_paid > 0.0) {
+				city.service_receive(b2b_paid);
+				city.opex_revenue += b2b_paid;
+			}
+			double government_room = std::max(0.0, city.government_budget);
+			if (ws_.national_treasury) {
+				// Sob o Tesouro o orcamento regional e' LIMITE, nao dinheiro:
+				// debita o saldo do Tesouro e o contador juntos, para o
+				// reconcile nao debitar duas vezes (a identidade do seed fica
+				// fechada sem moeda nova).
+				const auto treasury_row = ws_.nation_treasury.find(nation);
+				const double treasury_cash = treasury_row
+					!= ws_.nation_treasury.end()
+					? std::max(0.0, treasury_row->second) : 0.0;
+				government_room = std::min(government_room,
+					std::min(treasury_cash,
+						std::max(0.0,
+							city.regional_budget_open_services)));
+			}
+			const double government_paid = std::min(government_target,
+				government_room);
+			if (government_paid > 0.0) {
+				city.government_budget = std::max(0.0,
+					city.government_budget - government_paid);
+				if (ws_.national_treasury) {
+					const auto treasury_row = ws_.nation_treasury.find(nation);
+					if (treasury_row != ws_.nation_treasury.end()) {
+						treasury_row->second = std::max(0.0,
+							treasury_row->second - government_paid);
+					}
+					city.regional_budget_open_services = std::max(0.0,
+						city.regional_budget_open_services
+						- government_paid);
+				}
+				city.service_receive(government_paid);
+				city.service_government_revenue += government_paid;
+			}
+			city.day0_service_revenue_target = service_revenue_target;
+			city.day0_nonhousehold_target = nonhousehold_target;
+			city.day0_b2b_share = pool_weights.b2b;
+			city.day0_government_share = pool_weights.government;
+			city.day0_b2b_paid = b2b_paid;
+			city.day0_government_paid = government_paid;
+			city.service_revenue = std::max(0.0, city.pop.service_spend)
+				+ city.opex_revenue + city.freight_revenue
+				+ city.construction_revenue
+				+ city.service_export_revenue
+				+ city.service_government_revenue;
 			// 6. Firmas formais: razao alvo S_formal/28,5, capada por cidade.
 			double firms = formal_jobs / day0_realistic::kJobsPerFirm;
 			if (firms > kDay0MaxFirmsPerCity) {

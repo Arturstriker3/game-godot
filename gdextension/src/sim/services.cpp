@@ -632,6 +632,18 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		const double daily_flow = std::max(0.0, pop.taxes);
 		government_pool = std::min(daily_flow * ws_.service_government_share,
 			std::max(0.0, city.government_budget));
+		// ESCALA leva 4 / H4 (D-ESC-15): o governo compra servicos ate' o
+		// alvo COFOG derivado do pool nao-familias do seed, capado pelo
+		// orcamento regional (limite/tesouro). A compra e' transferencia:
+		// government_budget -> service_cash; o reconcile do Tesouro paga o
+		// limite, sem dinheiro novo.
+		if (ws_.day0_realistic && city.day0_seeded
+				&& city.day0_nonhousehold_target > 0.0) {
+			const double government_target = city.day0_nonhousehold_target
+				* city.day0_government_share;
+			government_pool = std::max(government_pool, std::min(
+				government_target, std::max(0.0, city.government_budget)));
+		}
 		city.government_budget -= government_pool;
 		city.service_receive(government_pool);
 		city.service_government_revenue += government_pool;

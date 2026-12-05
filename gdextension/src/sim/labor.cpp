@@ -84,6 +84,27 @@ void SimCore::phase_labor() {
 			const double opex_paid = city.firm_pay(paid_opex);
 			city.service_receive(opex_paid);
 			city.opex_revenue = opex_paid;
+			// ESCALA leva 4 / H4 (D-ESC-15): o seed re-ancorou o pool
+			// nao-familias na receita de servico; aqui o B2B e' mantido no alvo
+			// enquanto a liquidez das firmas sustentar. E' transferencia
+			// (firm_pay -> service_receive): nenhuma moeda e' criada. O cap
+			// pela liquidez e' exatamente o gate "o caixa/receita das firmas
+			// sustenta o pool" - sem caixa, o B2B nao infla.
+			if (ws_.day0_realistic && city.day0_seeded
+					&& city.day0_nonhousehold_target > 0.0) {
+				const double b2b_target = city.day0_nonhousehold_target
+					* city.day0_b2b_share;
+				const double b2b_want = std::max(0.0,
+					b2b_target - city.opex_revenue);
+				if (b2b_want > 0.0) {
+					const double b2b_paid = city.firm_pay(std::min(b2b_want,
+						std::max(0.0, city.firm_liquidity())));
+					if (b2b_paid > 0.0) {
+						city.service_receive(b2b_paid);
+						city.opex_revenue += b2b_paid;
+					}
+				}
+			}
 		}
 	};
 	pool().parallel_for(ws_.cities.size(), process_city);

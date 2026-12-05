@@ -2652,6 +2652,18 @@ struct Region {
 		double day0_firms = 0.0;
 		double day0_working_capital = 0.0;
 		double day0_working_capital_transfer = 0.0;
+		// D-ESC-15 / H4: o pool NAO-familias do dia 0 (compra intermediaria de
+		// servicos pelas firmas + compra do governo) e re-ancorado na receita
+		// de servico do seed: (1 - phi) x R. O peso B2B/governo vem dos
+		// `business_share`/`government_share` de services.json (nao e' numero
+		// novo). `day0_*_paid` guarda a transferencia efetiva (capada pelo
+		// caixa/liquidez da fonte); nenhuma moeda e' criada.
+		double day0_service_revenue_target = 0.0;
+		double day0_nonhousehold_target = 0.0;
+		double day0_b2b_share = 0.0;
+		double day0_government_share = 0.0;
+		double day0_b2b_paid = 0.0;
+		double day0_government_paid = 0.0;
 		bool day0_seeded = false;
 		// R6b: EMA de 30 d da demanda em unidades por setor (estado D7,
 		// persistido no bloco aditivo), alvo bruto V* e vaga postada do dia

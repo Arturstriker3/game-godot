@@ -6278,6 +6278,13 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 			out["service_working_capital"] = city.day0_working_capital;
 			out["service_working_capital_transfer"] =
 				city.day0_working_capital_transfer;
+			// H4: alvo e transferencia efetiva do pool nao-familias.
+			out["service_revenue_target"] =
+				city.day0_service_revenue_target;
+			out["service_nonhousehold_target"] =
+				city.day0_nonhousehold_target;
+			out["service_b2b_paid"] = city.day0_b2b_paid;
+			out["service_government_paid"] = city.day0_government_paid;
 			Dictionary mix;
 			mix["households"] = std::max(0.0, city.pop.service_spend);
 			mix["b2b"] = std::max(0.0, city.opex_revenue);
@@ -6288,6 +6295,12 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 				day0_realistic::kSeedHouseholdShare;
 			mix["target_non_households"] =
 				1.0 - day0_realistic::kSeedHouseholdShare;
+			mix["b2b_share"] = city.day0_b2b_share;
+			mix["government_share"] = city.day0_government_share;
+			mix["target_b2b"] = city.day0_nonhousehold_target
+				* city.day0_b2b_share;
+			mix["target_government"] = city.day0_nonhousehold_target
+				* city.day0_government_share;
 			out["service_revenue_mix"] = mix;
 		}
 	}

@@ -94,6 +94,10 @@ const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.jso
 ## So' e' lida com --services-demand=1; sem o arquivo a nacao cai no fallback
 ## do grupo (guarda anti-silencio imprime o erro quando a flag esta ON).
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+## ESCALA leva 4 (D-ESC-11/12): emprego setorial ILO 2026 e w_s convergido.
+## So' sao LIDOS com `day0_realistic` ON; a carga e' inerte no OFF.
+const SECTOR_EMPLOYMENT_2026_PATH := "res://data/definitions/economy/sector_employment_2026.json"
+const SERVICE_WAGE_SEED_PATH := "res://data/definitions/economy/service_wage_seed_2026.json"
 const URBAN_LAND_PATH := "res://data/definitions/economy/urban_land.json"
 const HOUSING_CITY_PATH := "res://data/definitions/economy/housing_city.json"
 const HOUSING_PATH := "res://data/definitions/economy/housing.json"
@@ -327,6 +331,12 @@ var _investment_endogenous_set := false
 # vale o rework.json (default FALSE -- sem flip nesta leva).
 var _investment_industry_on := false
 var _investment_industry_set := false
+# ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
+# (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
+# rework.json (default FALSE -- SEM flip nesta leva). So' roda em mundo novo e
+# exige services_demand + informality_endogenous + investment_endogenous.
+var _day0_realistic_on := false
+var _day0_realistic_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -629,6 +639,10 @@ func _init() -> void:
 		_investment_industry_on = \
 			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
 		_investment_industry_set = true
+	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
+		_day0_realistic_on = \
+			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
+		_day0_realistic_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -688,6 +702,10 @@ func _init() -> void:
 		_bank_seed_path = OS.get_environment("OGS_C1_BANK_SEED")
 	if OS.get_environment("OGS_C1_BANKS_DIAG") != "":
 		_banks_diag = OS.get_environment("OGS_C1_BANKS_DIAG") != "0"
+	if OS.get_environment("OGS_C1_DAYS") != "":
+		_days = maxi(1, int(OS.get_environment("OGS_C1_DAYS")))
+	if OS.get_environment("OGS_C1_OUT") != "":
+		_out = OS.get_environment("OGS_C1_OUT")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--days="):
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
@@ -855,6 +873,14 @@ func _init() -> void:
 			_investment_industry_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_investment_industry_set = true
+		elif arg.begins_with("--day0-realistic="):
+			_day0_realistic_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_day0_realistic_set = true
+		elif arg.begins_with("--day0-realistic"):
+			_day0_realistic_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_day0_realistic_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1515,6 +1541,10 @@ func _make_world() -> Object:
 			if _investment_industry_set:
 				rework_params["investment_endogenous_industry"] = \
 					_investment_industry_on
+			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
+			# rework.json (default FALSE; SEM flip nesta leva).
+			if _day0_realistic_set:
+				rework_params["day0_realistic"] = _day0_realistic_on
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1596,6 +1626,9 @@ func _make_world() -> Object:
 			print("[c1] FB b2 investimento industrial: investment_endogenous_industry=%s" % [
 				"1" if bool(rework_params.get(
 					"investment_endogenous_industry", false)) else "0"])
+			print("[c1] ESCALA dia 0 realista: day0_realistic=%s" % [
+				"1" if bool(rework_params.get(
+					"day0_realistic", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
@@ -1646,6 +1679,24 @@ func _make_world() -> Object:
 		sim.set_fx_regimes(_load(FX_REGIMES_PATH))
 	sim.set_currencies(_load(CURRENCIES_PATH))
 	sim.set_sector_employment(_load(SECTOR_EMPLOYMENT_PATH))
+	# ESCALA leva 4 (D-ESC-11/12): emprego setorial ILO 2026 e w_s convergido.
+	# Carga inerte no OFF; com day0_realistic ON a ausencia e' defeito visivel
+	# no proprio seed (no_data), nunca fallback mudo para 0,30 / 0,15.
+	if sim.has_method("set_sector_employment_2026"):
+		sim.set_sector_employment_2026(
+			_load(SECTOR_EMPLOYMENT_2026_PATH))
+	if sim.has_method("get_sector_employment_2026_info"):
+		var info: Variant = sim.get_sector_employment_2026_info()
+		if info is Dictionary:
+			print("[c1] ESCALA emprego ILO 2026: %d nacoes" % [
+				int((info as Dictionary).get("nations", 0))])
+	if sim.has_method("set_service_wage_seed"):
+		sim.set_service_wage_seed(_load(SERVICE_WAGE_SEED_PATH))
+	if sim.has_method("get_service_wage_seed_info"):
+		var wage_info: Variant = sim.get_service_wage_seed_info()
+		if wage_info is Dictionary:
+			print("[c1] ESCALA w_s medido: %d nacoes" % [
+				int((wage_info as Dictionary).get("nations", 0))])
 	sim.set_age_structure(_load(AGE_STRUCTURE_PATH))
 	# R5a: estrutura de 8 faixas (definicao estatica; lida so' com a flag).
 	if sim.has_method("set_age_structure8"):
@@ -1796,6 +1847,11 @@ func _make_world() -> Object:
 				float(city.get("y", 0.0))),
 		})
 	geo.apply_to_sim(sim, centers)
+	# ESCALA leva 4 (D-ESC-17): seed do dia 0 depois da geografia (forca/renda/
+	# precos finais) e antes do primeiro tick. No-op com a flag OFF; o load de
+	# save nunca chama este metodo (save legado nao re-semeia).
+	if sim.has_method("apply_day0_realistic"):
+		sim.apply_day0_realistic()
 	# B6 (patrimônio da região): o autoload aplica em produção; aqui é opcional
 	# para o A/B do 365 d continuar comparável ao mundo da D-101.
 	if _property:

@@ -8,8 +8,10 @@
 //   c) firmas contam: Sigma business.jobs == formal e Sigma capital_left ==
 //      service_cash (nada impresso);
 //   d) conservacao do seed: money_total antes == depois (W e' transferencia);
-//   e) flag OFF e' inerte (nenhum campo/caminho novo);
-//   f) nacao sem dado = no_data visivel, nunca kServiceShare=0,30.
+//   e) H4: o pool nao-familias e' transferido das firmas/governo para o
+//      servico, sem mudar money_total;
+//   f) flag OFF e' inerte (nenhum campo/caminho novo);
+//   g) nacao sem dado = no_data visivel, nunca kServiceShare=0,30.
 //
 // Os numeros do fixture sao PARAMETROS DO TESTE (mundo de bolso), nao dado de
 // jogo. O objetivo e' a identidade contabil, nao a aderencia a USA/NGA.
@@ -74,6 +76,10 @@ void seed_pocket_nation(ogs::test::PocketWorld& world) {
 		city.pop.labor_force = 250.0;
 		city.pop.savings = 100.0;
 		city.service_cash = 10.0;
+		// Fontes do H4 (pool nao-familias): caixa das firmas e orcamento do
+		// governo. Sao numeros do TESTE, so para a transferencia existir.
+		city.firm_cash = 40.0;
+		city.government_budget = 20.0;
 		city.pop.informal_share = 0.0;
 		city.external_income_index = 1.0;
 	}
@@ -173,6 +179,54 @@ TEST_CASE("ESCALA day0: seed conserva dinheiro, conta firmas e split") {
 	// W foi transferido da poupanca (nao impresso): o caixa subiu.
 	CHECK(world.ws.cities[0].service_cash > 10.0);
 	CHECK(world.ws.cities[0].pop.savings < 100.0);
+}
+
+TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	const double money_before = world.core.money_total();
+	const double firms_before = world.ws.cities[0].firm_cash
+		+ world.ws.cities[1].firm_cash;
+	const double government_before = world.ws.cities[0].government_budget
+		+ world.ws.cities[1].government_budget;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	// A transferencia e' entre fontes e o setor de servico: o total de
+	// dinheiro do mundo nao muda.
+	CHECK(world.core.money_total() == Approx(money_before));
+	double b2b_paid = 0.0;
+	double government_paid = 0.0;
+	double target = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		if (!city.day0_seeded) {
+			continue;
+		}
+		CHECK(city.day0_b2b_share + city.day0_government_share
+			== Approx(1.0));
+		// O alvo e' (1 - phi) x R, com R = P/h do proprio seed.
+		CHECK(city.day0_nonhousehold_target == Approx(
+			(1.0 - ogs::day0_realistic::kSeedHouseholdShare)
+			* city.day0_working_capital
+			/ ogs::day0_realistic::kSeedPayrollShare));
+		CHECK(city.day0_b2b_paid + city.day0_government_paid
+			<= city.day0_nonhousehold_target + 1e-9);
+		CHECK(city.opex_revenue >= city.day0_b2b_paid - 1e-9);
+		CHECK(city.service_government_revenue
+			>= city.day0_government_paid - 1e-9);
+		b2b_paid += city.day0_b2b_paid;
+		government_paid += city.day0_government_paid;
+		target += city.day0_nonhousehold_target;
+	}
+	CHECK(target > 0.0);
+	CHECK(b2b_paid + government_paid > 0.0);
+	// O caixa das fontes CAIU exatamente o que o servico recebeu.
+	const double firms_after = world.ws.cities[0].firm_cash
+		+ world.ws.cities[1].firm_cash;
+	const double government_after = world.ws.cities[0].government_budget
+		+ world.ws.cities[1].government_budget;
+	CHECK((firms_before - firms_after) + (government_before
+		- government_after) == Approx(b2b_paid + government_paid));
 }
 
 TEST_CASE("ESCALA day0: flag OFF e' inerte") {

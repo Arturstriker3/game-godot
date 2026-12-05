@@ -270,6 +270,15 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			day0["working_capital"] = city.day0_working_capital;
 			day0["working_capital_transfer"] =
 				city.day0_working_capital_transfer;
+			// H4: alvo de receita e pool nao-familias (B2B + governo). O
+			// top-up diario le estes campos; o save legado nao os tem.
+			day0["service_revenue_target"] =
+				city.day0_service_revenue_target;
+			day0["nonhousehold_target"] = city.day0_nonhousehold_target;
+			day0["b2b_share"] = city.day0_b2b_share;
+			day0["government_share"] = city.day0_government_share;
+			day0["b2b_paid"] = city.day0_b2b_paid;
+			day0["government_paid"] = city.day0_government_paid;
 			entry["day0_realistic"] = day0;
 		}
 		entry["private_health_cover"] = city.private_health_cover;
@@ -931,6 +940,12 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.day0_firms = 0.0;
 		city.day0_working_capital = 0.0;
 		city.day0_working_capital_transfer = 0.0;
+		city.day0_service_revenue_target = 0.0;
+		city.day0_nonhousehold_target = 0.0;
+		city.day0_b2b_share = 0.0;
+		city.day0_government_share = 0.0;
+		city.day0_b2b_paid = 0.0;
+		city.day0_government_paid = 0.0;
 		city.day0_seeded = false;
 		if (ws.day0_realistic) {
 			const Variant day0_value = entry.get("day0_realistic", Variant());
@@ -950,6 +965,18 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 					double(day0.get("working_capital", 0.0)));
 				city.day0_working_capital_transfer = std::max(0.0,
 					double(day0.get("working_capital_transfer", 0.0)));
+				city.day0_service_revenue_target = std::max(0.0,
+					double(day0.get("service_revenue_target", 0.0)));
+				city.day0_nonhousehold_target = std::max(0.0,
+					double(day0.get("nonhousehold_target", 0.0)));
+				city.day0_b2b_share = std::clamp(
+					double(day0.get("b2b_share", 0.0)), 0.0, 1.0);
+				city.day0_government_share = std::clamp(
+					double(day0.get("government_share", 0.0)), 0.0, 1.0);
+				city.day0_b2b_paid = std::max(0.0,
+					double(day0.get("b2b_paid", 0.0)));
+				city.day0_government_paid = std::max(0.0,
+					double(day0.get("government_paid", 0.0)));
 				city.day0_seeded = bool(day0.get("seeded", false));
 				ws.day0_seeded = ws.day0_seeded || city.day0_seeded;
 			}
