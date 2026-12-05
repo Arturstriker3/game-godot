@@ -1864,6 +1864,73 @@ reexecutar fase):
   desanexado na sequência (`escala_diet_on10.json` / `escala_diet_on90.json`),
   com a mesma guarda de 6 GB.
 
+### 12.13 Fix pós-QA da dieta (05/12/2026)
+
+O QA da leva M2 encontrou **1 bloqueador e 1 contrato de zona quebrado** no
+caminho ON. Os dois foram corrigidos nesta leva, cada um com commit e teste
+próprios, sem flip e sem merge.
+
+#### (1) Bloqueador — emprego formal zerava no dia 1
+
+**Causa.** `sim/labor.cpp` e `seed_services_demand` somavam o formal apenas de
+`service_businesses`. Com a compactação ON, a cauda inteira vive em
+`service_aggregates`; no primeiro `labor_day` o formal virava 0 (o dump
+`escala_diet_val` media USA/NGA formal = 0 contra 42,73 M sem agregado) e o
+ILO subia para ~20%.
+
+**Fix.** `SimCore::service_formal_jobs(city_index)` (`sim/services.cpp`) soma
+**as duas representações** do livro (Σ `business.jobs` + Σ `aggregate.jobs`,
+com `count > 0` e setor válido). `seed_services_demand` (transição D3/D7) e
+`labor_day` usam essa mesma fonte; o legado continua `service_jobs − formal`.
+Nenhum número de simulação muda: é a contagem de um livro que já existia.
+
+**Teste.** `gdextension/tests/test_service_formal_aggregate.cpp` monta o mesmo
+livro de 80 jobs em 4 firmas individuais × 1 agregado (`count = 4`) e roda
+`seed_services_demand` + `labor_day` (dia 1). Formal, legado, `service_jobs`,
+`V_posted`, preenchidos, `service_workers` e folha paga/devida fecham em
+≤1e-9 relativo; o formal do dia 1 é 80 nas duas representações (não 0).
+
+**Commit:** `af7cebbb`.
+
+#### (2) Contrato de zona — COM ignorava o agregado
+
+**Causas e fixes.**
+
+- **(a) uso da zona.** `urban_land::zone_usage(ZONE_COM)` contava só as firmas
+  individuais; o agregado ocupava solo e não aparecia. Agora soma
+  `Σ aggregate.jobs` (índice por cidade + fallback por id), na mesma unidade
+  das firmas. `phase_month` usa a mesma fonte para o sinal mensal.
+- **(b) seed do dia 0.** `day0_realistic.cpp` cria o estoque formal sem olhar
+  a zona. Agora, com o agregado ON e solo carregado, o seed mede
+  `zone_capacity_for − zone_usage` na COM: o que não cabe **sai do formal,
+  entra no split informal** (o total `service_jobs` não muda) e o motivo fica
+  em `day0_config_note` (`<cidade>: com cheio: N postos formais -> informal`).
+  A decisão barrada também sinaliza `zone_demand` para a prefeitura. Nunca é
+  silencioso; o caminho OFF (firma por firma) fica intocado.
+- **(c) crescimento.** `service_open` e `service_open_funded` já chamavam
+  `zone_has_room` antes de criar/absorver o entrante. Com (a), a checagem passa
+  a enxergar o agregado e o crescimento é barrado quando a COM está cheia —
+  sem código novo de gate, a fonte de uso é que estava errada.
+- **(d) teste de ocupação.** `gdextension/tests/test_service_aggregate_zone.cpp`
+  prova o uso COM com agregado, a cidade lotada barrando
+  `service_open`/`service_open_funded` (com `zone_demand` sinalizado) e o caso
+  com folga atualizando `count`/`jobs`/`capacity`. O caso do seed com COM
+  limitada e excedente declarado entrou em `test_day0_realistic.cpp`.
+
+**Commit:** `17cacb51`.
+
+#### Verificação
+
+- Build da DLL do Godot (`economy_gdextension`, Debug) refeito em 05/12/2026
+  14:08 BRT.
+- `sim_unit_tests` **393/393 casos, 14.112/14.112 asserções**, exit 0 (depois
+  dos dois fixes; os 2 arquivos novos entram na lista do CMake).
+- Gates 10 d / 90 d pós-fix disparados **desanexados** sob `run_locked.ps1`
+  com guarda de 6 GB: saídas `G:/opengs_tmp/r6/escala_fix_on10.json` e
+  `escala_fix_on90.json` (status em `gates_fix_r6_status.txt`). A leitura
+  (ILO, comida v2, drift, memória) fica para quando os artefatos fecharem; o
+  esperado é o ILO sair da casa dos ~20% porque o formal volta a ser contado.
+
 ---
 
 ## 13. H5 — RE-ÂNCORA DA COMIDA (desenho curto; **NÃO implementado**)

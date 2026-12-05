@@ -500,11 +500,27 @@ USA/NGA ≤0,023% do §11.2 nos campos comparáveis. Achado NGA:
 (`u_ILO = u_formal×(1−informal)`); semântica, não bug do seed — detalhe em
 `ESCALA_desenho.md` §11.8.1.
 
+### Fix pós-QA (05/12/2026)
+
+O QA reprovou o caminho ON em dois pontos; ambos corrigidos com teste próprio,
+sem flip e sem merge:
+
+| Fix | Commit | Causa | Correção e prova |
+|---|---|---|---|
+| 1 (bloqueador) | `af7cebbb` | `labor.cpp` e `seed_services_demand` somavam formal só de `service_businesses`; no dia 1 o formal zerava (ILO ~20%) | `SimCore::service_formal_jobs` soma businesses + aggregates; `test_service_formal_aggregate` prova 80 = 80 em ≤1e-9 no seed e no dia 1 |
+| 2 (zona) | `17cacb51` | `zone_usage(ZONE_COM)` ignorava o agregado; o seed e o crescimento não enxergavam a COM ocupada | uso soma agregados; seed limita o formal à capacidade COM e declara o excedente no split informal + `day0_config_note`; `service_open`/`funded` barram com a zona cheia; testes em `test_service_aggregate_zone` e `test_day0_realistic` |
+
+`sim_unit_tests` **393/393 (14.112 asserções)**, exit 0. A DLL Debug foi
+refeita (14:08 BRT) e os gates pós-fix rodam desanexados com guarda de 6 GB:
+`G:/opengs_tmp/r6/escala_fix_on10.json` / `escala_fix_on90.json`
+(status `gates_fix_r6_status.txt`). Detalhe em `ESCALA_desenho.md` §12.13.
+
 ### Pendências
 
 - Gates 10 d / 90 d do mundo novo pós-dieta (`escala_diet_on10.json` /
   `escala_diet_on90.json`) em disparo desanexado; fecham a caracterização da
-  leva 4 para o QA.
+  leva 4 para o QA. Os gates **pós-fix** são `escala_fix_on10.json` /
+  `escala_fix_on90.json` (§12.13) e substituem a leitura daqueles.
 - UI da cauda (D-MEM-05) e flip (só com a validação final + aceite do dono).
 - `from_snapshot_file` não restaura `nation_labor`/nomes de banco no v47; o RT
   contorna com `var_to_bytes` e o conserto fica para uma leva própria.
