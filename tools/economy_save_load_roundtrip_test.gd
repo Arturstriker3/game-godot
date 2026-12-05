@@ -122,10 +122,14 @@ const MASLOW_ELASTICITY_DECLARED := [0.60, 0.30, 0.15]
 const MASLOW_INCOME_EXPONENT_DECLARED := [0.0, 0.5, 1.0]
 var _failures: Array[String] = []
 ## R5a: status final dos dois braços, para publicar o primeiro campo divergente.
+## Guarda o JSON (não o dicionário) do save: com o seed dia-0 o dicionário do
+## mundo segura vários GB em Variants e o split estourava a memória.
 var _straight_status_json := ""
 var _split_status_json := ""
-var _straight_save: Dictionary = {}
-var _split_save: Dictionary = {}
+var _straight_save_json := ""
+var _split_save_json := ""
+var _straight_block_bytes := 0
+var _straight_block_plants := 0
 
 
 func _init() -> void:
@@ -653,10 +657,18 @@ func _run_straight(days: int) -> Dictionary:
 		if violations.size() > 0:
 			_fail("direto: dia %d: invariante violado: %s" % [day + 1, String(violations[0])])
 			break
-	_straight_save = sim.to_dict()
+	var save_dict: Dictionary = sim.to_dict()
+	_straight_save_json = JSON.stringify(save_dict, "", true, true)
+	if save_dict.has("investment_industry"):
+		var block: Variant = save_dict["investment_industry"]
+		_straight_block_bytes = JSON.stringify(block, "", true, true).length()
+		if block is Dictionary:
+			var plants: Dictionary = (block as Dictionary).get("plants", {})
+			_straight_block_plants = plants.size()
+	save_dict = {}
 	_straight_status_json = JSON.stringify(
 		_status_for_compare(sim.get_status()), "", true, true)
-	return _final_hashes(sim)
+	return _hashes_from(_straight_save_json, _straight_status_json)
 
 
 ## Tica `save_at` dias, salva, carrega num EconomySim novo e tica o restante.
@@ -674,10 +686,14 @@ func _run_split(save_at: int, days: int) -> Dictionary:
 	# Diagnóstico: serializa o snapshot ANTES do load (o load não pode mutar o
 	# documento) e compara com o que o mundo carregado devolve.
 	var snapshot_json := JSON.stringify(snapshot, "", true, true)
+	# Libera o mundo direto antes de criar o restaurado (pico de memória do
+	# split com o seed dia-0); o snapshot em Variant basta para o load.
+	sim = null
 
 	var restored = EconomySim.new()
 	_load_chains(restored)
 	restored.from_dict(snapshot)
+	snapshot = {}
 	var reloaded_json := JSON.stringify(restored.to_dict(), "", true, true)
 	if snapshot_json == reloaded_json:
 		print("[roundtrip] load diff: nenhum")
@@ -705,10 +721,10 @@ func _run_split(save_at: int, days: int) -> Dictionary:
 			_fail("split: dia %d: invariante violado após carregar: %s" % [
 				day + 1, String(violations[0])])
 			break
-	_split_save = restored.to_dict()
+	_split_save_json = JSON.stringify(restored.to_dict(), "", true, true)
 	_split_status_json = JSON.stringify(
 		_status_for_compare(restored.get_status()), "", true, true)
-	return _final_hashes(restored)
+	return _hashes_from(_split_save_json, _split_status_json)
 
 
 ## Primeiro campo divergente entre dois status (mesma árvore de dicionários).
@@ -740,16 +756,13 @@ func _first_diff(left: Variant, right: Variant, path: String) -> String:
 	return ""
 
 
-func _final_hashes(sim) -> Dictionary:
-	var save_dict: Dictionary = sim.to_dict()
-	var status_dict: Dictionary = _status_for_compare(sim.get_status())
-	# Mesma serialização do hash (ordenada, precisão total): o tamanho medido é
-	# o do JSON do save, a métrica do gate de tamanho (R5_plano.md §4.3-C).
-	var save_json := JSON.stringify(save_dict, "", true, true)
+## Hash a partir dos JSONs já serializados (mesma forma ordenada/precisão
+## total do gate de tamanho, R5_plano.md §4.3-C).
+func _hashes_from(save_json: String, status_json: String) -> Dictionary:
 	return {
 		"save_sha256": _sha(save_json),
 		"save_bytes": save_json.length(),
-		"status_sha256": _sha(JSON.stringify(status_dict, "", true, true)),
+		"status_sha256": _sha(status_json),
 	}
 
 
@@ -765,19 +778,12 @@ func _run() -> void:
 	print("[roundtrip] split %d+%dd  save=%s (%.2f MB) status=%s" % [
 		_save_at, _days - _save_at, split.get("save_sha256", "?"), split_mb,
 		split.get("status_sha256", "?")])
-	var block_bytes := 0
-	var block_plants := 0
-	if _straight_save.has("investment_industry"):
-		var block: Variant = _straight_save["investment_industry"]
-		var block_json := JSON.stringify(block, "", true, true)
-		block_bytes = block_json.length()
-		if block is Dictionary:
-			var plants: Dictionary = (block as Dictionary).get("plants", {})
-			block_plants = plants.size()
 	print("[roundtrip] bloco investment_industry: %d bytes, %d plantas" % [
-		block_bytes, block_plants])
+		_straight_block_bytes, _straight_block_plants])
 	if String(straight.get("save_sha256", "")) != String(split.get("save_sha256", "")):
-		var save_diff := _first_diff(_straight_save, _split_save, "save")
+		var save_diff := _first_diff(
+			JSON.parse_string(_straight_save_json),
+			JSON.parse_string(_split_save_json), "save")
 		if not save_diff.is_empty():
 			print("[roundtrip] primeiro diff no save: " + save_diff)
 	if String(straight.get("status_sha256", "")) != String(split.get("status_sha256", "")):
