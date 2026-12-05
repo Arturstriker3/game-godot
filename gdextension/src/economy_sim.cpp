@@ -3786,6 +3786,14 @@ Dictionary EconomySim::get_day_summary() {
 	root[k.depleted_mines] = ws_.depleted_mines;
 	root[k.service_businesses] = get_service_business_count();
 	root[k.service_bankruptcies] = ws_.service_bankruptcies;
+	// D-MEM-04/05: layout agregado e relatorio one-time (so' quando ativos).
+	if (ws_.service_tail_aggregate || !ws_.service_aggregates.empty()) {
+		root["service_aggregate_layout"] = 1;
+	}
+	if (ws_.service_aggregate_compacted) {
+		root["service_aggregate_compacted_firms"] =
+			ws_.service_aggregate_compacted_firms;
+	}
 	Array violations;
 	violations.resize(static_cast<int>(ws_.invariant_violations.size()));
 	for (std::size_t index = 0; index < ws_.invariant_violations.size(); ++index) {
@@ -8417,6 +8425,13 @@ void EconomySim::from_dict(const Dictionary& data) {
 	commands_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ogs::edge::from_dict(ws_, sim_core_, data, &ai_phase_.potential_cache());
+	// D-MEM-04: relatorio da compactacao one-time de save antigo com a flag ON.
+	if (ws_.service_aggregate_compacted) {
+		UtilityFunctions::print(String(("economia: cauda de servicos "
+			"compactada no load — " + std::to_string(
+				ws_.service_aggregate_compacted_firms)
+			+ " firmas ativas agregadas").c_str()));
+	}
 	// R5a: o retrato semanal de trabalho das nações volta do documento (bloco
 	// aditivo do `to_dict` com as coortes). Sem o bloco (save antigo/OFF), o
 	// primeiro tick captura o retrato do dia, como antes.

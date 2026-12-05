@@ -1691,6 +1691,10 @@ struct WorldState {
 	// `day0_realistic` ON (a cauda so' existe la). OFF mantem o caminho por
 	// firma byte a byte. A flag e' configuracao e nao vai ao save.
 	bool service_tail_aggregate = false;
+	// D-MEM-04: relatorio da compactacao one-time no load (save antigo com a
+	// flag ON). Transitorio de runtime; nao vai ao save.
+	bool service_aggregate_compacted = false;
+	int service_aggregate_compacted_firms = 0;
 	// R6c (rework.informality_endogenous): informalidade endogena. Default
 	// COMPILADO FALSE, flip PROIBIDO nesta fase (so' depois de R6d). ON liga a
 	// transicao desempregado->informal por duracao, a rampa de 12 meses, o

@@ -754,6 +754,9 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["id"] = business.id;
 		entry["sector"] = business.sector;
 		entry["city"] = sim_str(business.city.c_str());
+		// save v47 (D-MEM-02): origem/grupo aditivos nas individuais.
+		entry["owner_kind"] = business.owner_kind;
+		entry["group_id"] = sim_str(business.group_id.c_str());
 		entry["owner_stratum"] = business.owner_stratum;
 		entry["capacity"] = business.capacity;
 		entry["jobs"] = business.jobs;
@@ -772,8 +775,43 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["name_seed"] = static_cast<double>(business.name_seed % 9007199254740991ULL);
 		service_businesses.append(entry);
 	}
+	// save v47 (D-MEM-04): as linhas individuais ganham origem/grupo (aditivo)
+	// e a cauda vira `service_aggregates` por cidade x setor. O bloco so' sai
+	// quando ha agregado ou a flag ON; OFF continua sem chave nova.
 	data["service_businesses"] = service_businesses;
 	data["service_bankruptcies"] = ws.service_bankruptcies;
+	if (!ws.service_aggregates.empty() || ws.service_tail_aggregate) {
+		Array service_aggregates = make_array();
+		for (const ServiceAggregate& aggregate : ws.service_aggregates) {
+			if (aggregate.count <= 0) {
+				continue;
+			}
+			Dictionary entry = make_object();
+			entry["city"] = sim_str(aggregate.city.c_str());
+			entry["sector"] = aggregate.sector;
+			entry["count"] = aggregate.count;
+			entry["capacity"] = aggregate.capacity;
+			entry["jobs"] = aggregate.jobs;
+			entry["workers"] = aggregate.workers;
+			entry["capital"] = aggregate.capital;
+			entry["capital_left"] = aggregate.capital_left;
+			entry["utilization"] = aggregate.utilization;
+			entry["revenue"] = aggregate.revenue;
+			entry["wages"] = aggregate.wages;
+			entry["input_cost"] = aggregate.input_cost;
+			entry["service_cost"] = aggregate.service_cost;
+			entry["profit"] = aggregate.profit;
+			entry["loss_days"] = aggregate.loss_days;
+			entry["opened_day"] = aggregate.opened_day;
+			entry["name_seed"] = static_cast<double>(
+				aggregate.name_seed % 9007199254740991ULL);
+			service_aggregates.append(entry);
+		}
+		data["service_aggregates"] = service_aggregates;
+		// Marcador do layout: o loader reconhece o bloco sem depender da flag
+		// (um save ON carregado com a config OFF continua agregado).
+		data["service_aggregate_layout"] = 1;
+	}
 }
 
 // Linhas 3348–4459 (cidades, edificações e obras): dacdcf7495213a5e.
@@ -1763,8 +1801,57 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 
 void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 	ws.service_businesses.clear();
+	ws.service_aggregates.clear();
+	ws.service_aggregate_compacted = false;
+	ws.service_aggregate_compacted_firms = 0;
 	ws.next_service_business_id = 1;
 	ws.service_bankruptcies = int(data.get("service_bankruptcies", 0));
+	// save v47 (D-MEM-04): `service_aggregates` presente = mundo ja' agregado.
+	// Ausente = save antigo por firma; com a flag ON o loader compacta uma vez.
+	const bool has_aggregates = data.has("service_aggregates");
+	if (has_aggregates) {
+		const Array saved_aggregates =
+			data.get("service_aggregates", Array());
+		for (int index = 0; index < saved_aggregates.size(); ++index) {
+			if (saved_aggregates[index].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary entry = saved_aggregates[index];
+			ServiceAggregate aggregate;
+			aggregate.city = std::string(
+				String(entry.get("city", "")).utf8().get_data());
+			aggregate.sector = int(entry.get("sector", -1));
+			aggregate.count = std::max(0, int(entry.get("count", 0)));
+			if (aggregate.count <= 0) {
+				continue;
+			}
+			aggregate.capacity = safe_nonneg(
+				double(entry.get("capacity", 0.0)));
+			aggregate.jobs = safe_nonneg(double(entry.get("jobs", 0.0)));
+			aggregate.workers = safe_nonneg(
+				double(entry.get("workers", 0.0)));
+			aggregate.capital = safe_nonneg(
+				double(entry.get("capital", 0.0)));
+			aggregate.capital_left = safe_nonneg(
+				double(entry.get("capital_left", 0.0)));
+			aggregate.utilization = std::clamp(
+				double(entry.get("utilization", 0.0)), 0.0, 1.0);
+			aggregate.revenue = double(entry.get("revenue", 0.0));
+			aggregate.wages = safe_nonneg(double(entry.get("wages", 0.0)));
+			aggregate.input_cost = safe_nonneg(
+				double(entry.get("input_cost", 0.0)));
+			aggregate.service_cost = safe_nonneg(
+				double(entry.get("service_cost", 0.0)));
+			aggregate.profit = double(entry.get("profit", 0.0));
+			aggregate.loss_days = std::max(
+				0, int(entry.get("loss_days", 0)));
+			aggregate.opened_day = int(entry.get("opened_day", 0));
+			const double seed = double(entry.get("name_seed", 0.0));
+			aggregate.name_seed = seed > 0.0
+				? static_cast<unsigned long long>(seed) : 0ULL;
+			ws.service_aggregates.push_back(std::move(aggregate));
+		}
+	}
 	const Array saved_businesses = data.get("service_businesses", Array());
 	for (int index = 0; index < saved_businesses.size(); ++index) {
 		if (saved_businesses[index].get_type() != Variant::DICTIONARY) {
@@ -1776,6 +1863,11 @@ void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 		business.sector = int(entry.get("sector", -1));
 		business.city = std::string(
 			String(entry.get("city", "")).utf8().get_data());
+		business.owner_kind = std::clamp(
+			int(entry.get("owner_kind", ServiceBusiness::kOwnerTail)),
+			0, ServiceBusiness::kOwnerPlayer);
+		business.group_id = std::string(
+			String(entry.get("group_id", "")).utf8().get_data());
 		business.owner_stratum = std::clamp(
 			int(entry.get("owner_stratum", kEducationLevels - 1)),
 			0, kEducationLevels - 1);
@@ -1809,7 +1901,24 @@ void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 			ws.next_service_business_id, business.id + 1);
 		ws.service_businesses.push_back(std::move(business));
 	}
-	if (ws.service_businesses.empty() && ws.services_loaded) {
+	// D-MEM-04: save antigo por firma + flag ON -> compactacao ONE-TIME. O
+	// dinheiro nao muda (migracao de representacao) e o relatorio declara
+	// quantas firmas ativas foram agregadas.
+	if (!has_aggregates && ws.service_tail_aggregate
+			&& !ws.service_businesses.empty()) {
+		int active = 0;
+		for (const ServiceBusiness& business : ws.service_businesses) {
+			if (!business.bankrupt
+					&& business.owner_kind == ServiceBusiness::kOwnerTail) {
+				++active;
+			}
+		}
+		core.compact_service_tail();
+		ws.service_aggregate_compacted = true;
+		ws.service_aggregate_compacted_firms = active;
+	}
+	if (ws.service_businesses.empty() && ws.service_aggregates.empty()
+			&& ws.services_loaded) {
 		core.seed_services();
 	} else {
 		core.rebuild_service_indexes();

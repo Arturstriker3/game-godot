@@ -174,7 +174,10 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // x 9 campos). A flag OFF nao emite o bloco: o CONTEUDO e' o do v45, mas o
 // campo `version` e' 46 em todo save (kSaveVersion); o bloco so' existe com
 // `rework.people.cohorts = true`.
-constexpr int kSaveVersion = 46;
+// v47 (D-MEM-04): bloco `service_aggregates` + `service_aggregate_layout`
+// (cauda de servicos agregada por cidade x setor); individuais ganham
+// `owner_kind`/`group_id`. Saves anteriores continuam legiveis.
+constexpr int kSaveVersion = 47;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
