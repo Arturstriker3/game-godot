@@ -321,10 +321,14 @@ void SimCore::seed_day0_realistic() {
 				city.pop.employed_by_level[level] = std::max(0.0,
 					level_force - level_unemployed);
 			}
-			// D-ESC-14: W = um dia de folha FORMAL; transfere so' o que falta
-			// no caixa do setor, capado pela poupanca acima da reserva de
-			// comida. Nunca imprime: `money_total` fica igual.
-			const double working_capital = formal_jobs * wage;
+			// D-ESC-14 + C-H4-DENOM (ESCALA §14.6): W = um dia da folha que o
+			// tick realmente paga. A folha do tick usa `city.service_jobs`
+			// TOTAL (formal + informal); financiar W/H4 so' sobre o formal
+			// re-baselizava o alvo (NGA: 6,8% do desenho). A mesma base nos
+			// dois lados (P e W/H4). Transfere so' o que falta no caixa do
+			// setor, capado pela poupanca acima da reserva de comida. Nunca
+			// imprime: `money_total` fica igual.
+			const double working_capital = service_jobs * wage;
 			const double cash = std::max(0.0, city.service_cash);
 			const double need_cash = std::max(0.0, working_capital - cash);
 			const double food_reserve = city_food_reserve(city);

@@ -9,10 +9,11 @@
 //   informal_service = S x informal_share   (D-ESC-18: alocacao declarada)
 //   formal = S - informal_service
 //   P  = formal x w_s         (folha FORMAL; o pool informal e' medido a parte)
-//   R  = P / h; H = phi x R
+//   S x w_s                   (teto total; base da folha que o tick paga)
+//   R  = (S x w_s) / h; H = phi x R
 //   C  = max(H / sigma, H + comida + aluguel + bens) <= Y
 //   firmas = formal / jobs_per_firm
-//   W  = P (um dia de folha)
+//   W  = S x w_s (um dia de folha na MESMA base que o tick paga)
 // Nenhum numero de nacao mora aqui: L, shares, u e w_s chegam do dado/boot.
 // O `seed_day0_realistic` (SimCore) so' aplica o plano as cidades, rateando
 // pela forca de trabalho e conservando o dinheiro.
@@ -150,7 +151,7 @@ inline Plan plan(const Inputs& in, double jobs_per_firm = kJobsPerFirm,
 	out.payroll = out.formal_service_jobs * in.service_wage;
 	out.total_payroll = out.service_jobs * in.service_wage;
 	out.informal_payroll = out.informal_service_jobs * in.service_wage;
-	out.revenue = h > kEps ? out.payroll / h : 0.0;
+	out.revenue = h > kEps ? out.total_payroll / h : 0.0;
 	out.household_spend = phi * out.revenue;
 	out.consumption = consumption_floor(out.household_spend, in.sigma,
 		in.food_spend, in.rent_spend, in.goods_spend);
@@ -162,7 +163,7 @@ inline Plan plan(const Inputs& in, double jobs_per_firm = kJobsPerFirm,
 	if (max_firms > kEps && out.firms > max_firms) {
 		out.firms = max_firms;
 	}
-	out.working_capital = out.payroll;
+	out.working_capital = out.total_payroll;
 	out.working_capital_transfer = std::max(0.0,
 		out.working_capital - std::max(0.0, in.service_cash));
 	out.valid = true;

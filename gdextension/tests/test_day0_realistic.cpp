@@ -146,13 +146,14 @@ TEST_CASE("ESCALA day0: ponto fixo fecha e consumo paga a cesta") {
 	// P = S_formal x w_s; o teto S x w_s e' publicado a parte.
 	CHECK(plan.payroll == Approx(360.0 * 0.20));
 	CHECK(plan.total_payroll == Approx(450.0 * 0.20));
-	CHECK(plan.revenue == Approx(plan.payroll / 0.69));
+	// C-H4-DENOM: R/H4 e W usam a base TOTAL (a mesma folha do tick).
+	CHECK(plan.revenue == Approx(plan.total_payroll / 0.69));
 	CHECK(plan.household_spend == Approx(0.45 * plan.revenue));
 	// C = max(H/0,5, H + comida); com sigma 0,5 o envelope manda.
 	CHECK(plan.consumption == Approx(plan.household_spend / 0.50));
 	CHECK(plan.consumption >= plan.household_spend + in.food_spend - 1e-9);
 	CHECK(plan.consumption <= plan.income + 1e-9);
-	CHECK(plan.working_capital == Approx(plan.payroll));
+	CHECK(plan.working_capital == Approx(plan.total_payroll));
 }
 
 TEST_CASE("ESCALA day0: split informal soma e bordas recusam") {
@@ -238,6 +239,12 @@ TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
 		}
 		CHECK(city.day0_b2b_share + city.day0_government_share
 			== Approx(1.0));
+		// C-H4-DENOM: W e' a folha TOTAL (a mesma que o tick paga), nao a
+		// formal. Com 20% de informalidade o alvo e' MAIOR que o formal.
+		CHECK(city.day0_working_capital
+			== Approx(city.service_jobs * city.service_wage));
+		CHECK(city.day0_working_capital > city.service_jobs_formal
+			* city.service_wage + 1e-9);
 		// O alvo e' (1 - phi) x R, com R = P/h do proprio seed.
 		CHECK(city.day0_nonhousehold_target == Approx(
 			(1.0 - ogs::day0_realistic::kSeedHouseholdShare)
