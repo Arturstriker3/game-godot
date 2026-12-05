@@ -68,6 +68,8 @@ const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.jso
 ## R6b: share_total ICP 2021 por nacao (envelope D1 com `--services-demand=1`).
 ## A carga e' inerte com a flag OFF, entao nao altera os pins default.
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+## H5: share_food_hfce ICP 2021 e a ancora de preco (carga inerte no OFF).
+const FOOD_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/food_consumption_shares.json"
 ## ESCALA leva 4 (D-ESC-11/12/17): emprego setorial ILO 2026 e w_s convergido.
 ## Lidos sempre (carga inerte no OFF); com `day0_realistic` ON a ausencia faz o
 ## seed recusar em vez de cair no kServiceShare=0,30 / w=0,15.
@@ -123,6 +125,10 @@ var _day0_realistic_set := false
 # cidade x setor. So' vale com `day0_realistic` ON; default do rework.json.
 var _service_tail_aggregate_on := false
 var _service_tail_aggregate_set := false
+# H5 (rework.food_price_anchor): ancora da comida pelo preco relativo.
+var _food_anchor_on := false
+var _food_anchor_factor := 0.69
+var _food_anchor_set := false
 # D-MEM-07: fase do RT. `both` orquestra `straight`/`split` em dois processos;
 # `inproc` mantem o caminho antigo (dois mundos sequenciais no mesmo heap).
 var _phase := "both"
@@ -247,6 +253,16 @@ func _init() -> void:
 			_service_tail_aggregate_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_service_tail_aggregate_set = true
+		elif arg.begins_with("--food-price-anchor="):
+			var anchor_text := arg.split("=", true, 1)[1]
+			var anchor_value := float(anchor_text)
+			_food_anchor_on = anchor_value > 0.0
+			_food_anchor_factor = 0.69 if anchor_text == "1" \
+				else anchor_value
+			_food_anchor_set = true
+		elif arg.begins_with("--food-price-anchor"):
+			_food_anchor_on = true
+			_food_anchor_set = true
 		elif arg.begins_with("--phase="):
 			_phase = String(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--out-dir="):
@@ -433,6 +449,20 @@ func _load_chains(sim) -> void:
 				shares_info = raw
 		print("[rt] R6b share_total ICP: %d nacoes" \
 			% int(shares_info.get("nations", 0)))
+	# H5: share_food_hfce ICP 2021 por nacao (carga inerte com a flag OFF). O
+	# mesmo mapa precisa estar no mundo restaurado: o `from_dict` nao o traz do
+	# save e o mecanismo le no tick. Sem a carga, a guarda H5 cairia na mediana
+	# do grupo em silencio.
+	if sim.has_method("set_food_consumption_shares"):
+		sim.set_food_consumption_shares(
+			_load_dict(FOOD_CONSUMPTION_SHARES_PATH))
+		var food_info: Dictionary = {}
+		if sim.has_method("get_food_consumption_shares_info"):
+			var raw_food: Variant = sim.get_food_consumption_shares_info()
+			if raw_food is Dictionary:
+				food_info = raw_food
+		print("[rt] H5 food/HFCE ICP: %d nacoes" \
+			% int(food_info.get("nations", 0)))
 	# ESCALA leva 4 (D-ESC-12): emprego setorial ILO 2026 + w_s convergido.
 	# Carga inerte no OFF; o seed dia-0 usa no mundo direto (nunca no load).
 	if sim.has_method("set_sector_employment_2026"):
@@ -557,6 +587,9 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("service_tail_aggregate", false))
 		if _service_tail_aggregate_set:
 			params["service_tail_aggregate"] = _service_tail_aggregate_on
+		# H5: re-ancora da comida pelo preco relativo (so' vale com
+		# day0_realistic ON; k_min fica 0,5 pela decisao em aberto do §13).
+		params["food_price_anchor"] = _food_anchor_param()
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -596,8 +629,9 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("service_tail_aggregate", false))
 		if _service_tail_aggregate_set:
 			tail_on = _service_tail_aggregate_on
+		var food_anchor := _food_anchor_param()
 		if services_on or informality_on or investment_on or industry_on \
-				or day0_on or tail_on:
+				or day0_on or tail_on or bool(food_anchor.get("enabled", false)):
 			sim.set_rework_params({
 				"services_demand": services_on,
 				"informality_endogenous": informality_on,
@@ -605,7 +639,25 @@ func _load_chains(sim) -> void:
 				"investment_endogenous_industry": industry_on,
 				"day0_realistic": day0_on,
 				"service_tail_aggregate": tail_on,
+				"food_price_anchor": food_anchor,
 			})
+
+
+## H5: bloco `food_price_anchor` efetivo (override > rework.json). Sem override
+## vale o JSON (default FALSE); `--food-price-anchor=1` liga com o fator
+## recomendado (0,69) e `=F` com F. `k_min` FICA 0,5 — a decisao do alvo e'
+## do orquestrador, nao deste harness.
+func _food_anchor_param() -> Dictionary:
+	var block: Dictionary = {}
+	var raw: Variant = _load_dict(REWORK_PATH).get("food_price_anchor", {})
+	if raw is Dictionary:
+		block = (raw as Dictionary).duplicate(true)
+	if _food_anchor_set:
+		block["enabled"] = _food_anchor_on
+		if _food_anchor_on:
+			block["factor"] = _food_anchor_factor
+			block["k_min"] = 0.5
+	return block
 
 
 ## ESCALA leva 4: `day0_realistic` efetivo (override > rework.json).
@@ -632,6 +684,11 @@ func _load_urban(sim) -> void:
 ## AGRIA/PORTUS (initialize_scenario + geografia). Devolve o `EconomySim` pronto.
 func _make_world() -> Object:
 	var sim = EconomySim.new()
+	# Determinismo: o RT isola o NUCLEO. Os gates c1 e a sonda rodam com
+	# `set_sim_threads(1)`; aqui o mesmo, para que a unica variavel seja o
+	# save/load (nenhuma sensibilidade a ordem de reducao entre os mundos).
+	if sim.has_method("set_sim_threads"):
+		sim.set_sim_threads(1)
 	_load_chains(sim)
 	if _mode == "demo":
 		sim.initialize_scenario()
@@ -668,6 +725,21 @@ func _make_world() -> Object:
 		var effective := bool(rework_state.get("day0_realistic", false))
 		print("[rt] ESCALA day0_realistic=1 efetivo=%s" % [
 			"sim" if effective else "nao"])
+		# H5: o fator EFETIVO (a solvencia da fazenda pode subir `applied`
+		# acima do `factor` configurado). Evidencia para a sonda/gates.
+		if sim.has_method("get_food_price_anchor_info"):
+			var raw_anchor: Variant = sim.get_food_price_anchor_info()
+			if raw_anchor is Dictionary:
+				var anchor: Dictionary = raw_anchor
+				print(("[rt] H5 ancora enabled=%s factor=%.4f applied=%.4f " +
+					"solvency=%.4f bound=%s nation=%s") % [
+						"1" if bool(anchor.get("enabled", false)) else "0",
+						float(anchor.get("factor", 1.0)),
+						float(anchor.get("applied", 1.0)),
+						float(anchor.get("solvency", 0.0)),
+						"1" if bool(anchor.get(
+							"solvency_bound", false)) else "0",
+						String(anchor.get("binding_nation", ""))])
 	return sim
 
 
