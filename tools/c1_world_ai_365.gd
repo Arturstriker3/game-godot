@@ -337,6 +337,11 @@ var _investment_industry_set := false
 # exige services_demand + informality_endogenous + investment_endogenous.
 var _day0_realistic_on := false
 var _day0_realistic_set := false
+# D-MEM-03 (rework.service_tail_aggregate): braco A/B da cauda de servicos
+# agregada (`--service-tail-aggregate=0/1` / OGS_C1_SERVICE_TAIL_AGGREGATE).
+# Exige day0_realistic ON; sem override vale o rework.json (default FALSE).
+var _service_tail_aggregate_on := false
+var _service_tail_aggregate_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -643,6 +648,10 @@ func _init() -> void:
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
 		_day0_realistic_set = true
+	if OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "":
+		_service_tail_aggregate_on = \
+			OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "0"
+		_service_tail_aggregate_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -881,6 +890,14 @@ func _init() -> void:
 			_day0_realistic_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_day0_realistic_set = true
+		elif arg.begins_with("--service-tail-aggregate="):
+			_service_tail_aggregate_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_service_tail_aggregate_set = true
+		elif arg.begins_with("--service-tail-aggregate"):
+			_service_tail_aggregate_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_service_tail_aggregate_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1545,6 +1562,9 @@ func _make_world() -> Object:
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
 				rework_params["day0_realistic"] = _day0_realistic_on
+			if _service_tail_aggregate_set:
+				rework_params["service_tail_aggregate"] = \
+					_service_tail_aggregate_on
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1629,6 +1649,9 @@ func _make_world() -> Object:
 			print("[c1] ESCALA dia 0 realista: day0_realistic=%s" % [
 				"1" if bool(rework_params.get(
 					"day0_realistic", false)) else "0"])
+			print("[c1] D-MEM-03 cauda de servicos agregada: service_tail_aggregate=%s" % [
+				"1" if bool(rework_params.get(
+					"service_tail_aggregate", false)) else "0"])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
