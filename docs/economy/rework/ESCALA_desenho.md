@@ -1336,3 +1336,333 @@ declarado, não escondido.
   de firmas vs performance; (iv) a migração de save legado. Sem (i), o
   ponto fixo é contábil, não financiado; sem (ii), o NGA não chega ao ICP;
   sem (iii), o seed pode não rodar; sem (iv), o save antigo fica no §10.
+
+---
+
+## 12. DIETA DE MEMÓRIA — medição e desenho (M1; **NÃO implementado**)
+
+Status: **medição feita** no worktree `G:/projetos/opengs-wt-r6` (branch
+`rework/r6-trabalho`, HEAD `881555ab`), Godot 4.7.2, mundo novo com
+`day0_realistic` ON, parando no dia 1. Este §12 **não muda** regra, dado nem
+save: é o desenho da dieta e o orçamento de memória do gate do flip.
+Decisão do dono já confirmada: grupos/empresas icônicas continuam
+**individuais** no bloco dos grupos privados (C3); a cauda longa de firmas de
+serviço vira **agregado representativo por setor×cidade**, com a contagem
+estatística publicada. O §11.3 (D-ESC-16) já antecipava a necessidade; aqui ela
+é medida e fechada.
+
+### 12.0 Orçamento do dono (gate oficial do flip)
+
+| Cenário | Alvo | Teto |
+|---|---:|---:|
+| Simulação normal (jogo) | **4–6 GB** | 8 GB (com militar futuro) |
+| Mundo novo hoje (RT com 2 mundos) | — | **12–15 GB — inaceitável** |
+
+### 12.1 Medição real (dia 0→1, `day0_realistic` ON)
+
+Sonda `G:/opengs_tmp/r6/mem_diag_probe.gd` (só leitura) + amostrador de
+working set do próprio PID (`ws.ps1`, `WorkingSet64`). Fases:
+
+| Fase | Working set | Alocador Godot | Firmas (ativas) |
+|---|---:|---:|---:|
+| P0 definições carregadas | 409 MB | 186 MB | 0 |
+| P1 prédios resolvidos (3.210) | 572 MB | 297 MB | 0 |
+| P2 `initialize_world` | 640 MB | 328 MB | 12.608 |
+| **P3 `apply_day0_realistic`** | **1.098 MB** | 360 MB | **2.718.307** |
+| P4 mundo completo | 1.144 MB | 360 MB | 2.718.307 |
+| P5 antes do tick (após trim) | 999 MB | 241 MB | 2.718.307 |
+| **P6 após o dia 1** | **1.473 MB** | 249 MB | 2.718.307 |
+| P7 `to_dict()` | **não terminou em 300 s** (morto) | — | — |
+
+- **Custo por firma no mundo:** P2→P3 delta = 458 MB para +2.705.699 firmas =
+  **~177 B/firma** (struct `ServiceBusiness` ~152–160 B + folga de capacidade
+  do vetor + os dois índices `service_by_city`/`service_by_sector`, ~8 B/firma).
+- **Custo por firma no save (Dicionário Godot):** microbench de 100.000
+  dicionários com as 19 chaves do save de firma → **1.932 B/dict** no alocador
+  do engine e **2.624 B/dict** de working set; **524 B** serializados em JSON.
+  (O save real das 12.608 firmas deu 519,4 B/firma serializado — confere.)
+- **O que estourou:** `to_dict()` de 2,72 M firmas não terminou em 5 min. Não é
+  lentidão de tick: é a construção de 2,72 M `Dictionary` de 19 chaves
+  (≈5,2 GB) mais a serialização.
+- **Salto do tick:** P6−P5 = **+474 MB**. É o `snapshot_buffer` persistente
+  (`snapshot_state` copia `ws_.service_businesses` inteiro todo dia, para
+  reverter tick) — ~460 MB com 2,72 M firmas.
+
+### 12.2 Onde vão os GB (decomposição medida + estimada)
+
+Medição de controle com `day0_realistic` **OFF** (12.608 firmas, mesmo mundo):
+`to_dict()` cabe em memória e permite separar os blocos.
+
+| Bloco (mundo ON, dia 1) | Serializado | Em memória (estimado) | Origem |
+|---|---:|---:|---|
+| Objetos `ServiceBusiness` (2,718 M) + índices | 1.412 MB | **~480 MB** | medido P2→P3 |
+| `snapshot_buffer` (cópia diária) | — | **~460 MB** | medido P6−P5 |
+| `buildings` (3.773) | 5,1 MB | ~10–20 MB | medido (OFF) |
+| Coortes R5 (`CohortCell` 40×64 B × 849) | ~3–6 MB | **2,2 MB** | cálculo exato |
+| Mercados/setores (20 por cidade) | < 2 MB | < 5 MB | medido (OFF) |
+| `cities` (resto: bens, pop, preços, coortes dentro do bloco) | 53,9 MB | ~400 MB | medido (OFF) |
+| Demais top keys (power/urban/banks/groups…) | ~18 MB | ~50 MB | medido (OFF) |
+| **Save completo `to_dict`** | **~1.482 MB** | **~5,6 GB** | 401 MB base + 2,718 M × 1.932 B |
+
+**Por que o RT chega a 12–15 GB:** o teste segura dois mundos e materializa o
+save em `Dictionary` dos dois lados (snapshot e restaurado), mais as strings
+JSON. Pico aproximado do braço `split`:
+`world B (≈1,5) + snapshot dict (≈5,6) + restored dict (≈5,6) + 2 JSON (≈3,0)`
+≈ **15,7 GB** — a faixa medida pelo dono. O que domina não é o tick: é o
+**save em Variants** (≈5,6 GB por cópia) e a **cópia diária do snapshot**.
+
+### 12.3 (a) Agregado representativo por setor×cidade
+
+**Estrutura proposta** (substitui as firmas genéricas da cauda; o vetor
+`service_businesses` fica só com as individuais):
+
+```cpp
+struct ServiceAggregate {
+    std::string city;
+    int sector = -1;
+    int count = 0;              // nº de firmas representadas (publicado)
+    double capacity = 0.0;      // Σ capacity
+    double jobs = 0.0;          // Σ jobs
+    double workers = 0.0;       // Σ workers
+    double capital = 0.0;       // Σ capital
+    double capital_left = 0.0;  // Σ capital_left
+    double utilization = 0.0;   // fração comum (por construção)
+    double revenue = 0.0;       // Σ revenue
+    double wages = 0.0;         // Σ wages
+    double input_cost = 0.0;    // Σ input_cost
+    double service_cost = 0.0;  // Σ service_cost
+    double profit = 0.0;        // Σ profit
+    int loss_days = 0;          // representante (só caminho OFF legado)
+    int opened_day = 0;
+    unsigned long long name_seed = 0;  // semente do nome representativo
+};
+```
+
+Não se persiste `capacity_per_firm`/`jobs_per_firm`: são derivados
+(`Σ/count`) e recomputados.
+
+**Prova de equivalência das somas (o que o R6b/fase b já faz):**
+
+1. O seed do dia 0 cria as firmas de um setor×cidade **homogêneas**:
+   `capacity = jobs_each / jobs_per_unit`, `jobs = jobs_each`, mesmo
+   `capital_left` rateado (`services.cpp`, seed §6 do `day0_realistic`).
+2. No dia, todas as fórmulas por firma são **lineares em capacity/jobs** e
+   usam quantidades de mercado que já são por cidade×setor:
+   - utilização `u = min(1, demand/supply)` é a mesma para todas as firmas do
+     setor (`services_day` passo 6);
+   - `units_i = capacity_i·u`; `revenue_i = market.revenue·capacity_i/supply`;
+   - `workers_i = jobs_i·clamp(u,0,05,1)`; `wages_i = workers_i·wage`;
+   - `service_cost_i = Σ qty_s·units_i·price_s`;
+   - `input_cost_i = Σ_p min(qty_p·units_i, stock_p)`.
+   Logo `Σ_i f_i = f(Σ_i capacity_i, Σ_i jobs_i)` para todas as parcelas,
+   exceto o `min` de estoque.
+3. As decisões do caminho **ON** já operam sobre somas:
+   `sector_book()` soma `revenue/wages/input_cost/service_cost`; `jobs_weight`
+   soma `jobs`; `service_margin_ema`/`service_demand_ema`/`V_posted` são por
+   cidade×setor; depreciação, encolhimento e fechamento usam `margin_ema`,
+   `capacity` e `capital_left` do setor. O agregado entrega exatamente esses
+   números, sem laço por firma.
+4. **Bordas não lineares declaradas:**
+   - *Estoque de insumo escasso:* o original aplica `min(needed, stock)` firma a
+     firma (depende da ordem); o total `Σ input` e o `stock` final são iguais,
+     mas a atribuição por firma não. O agregado rateia **pró-rata por capacity**
+     e preserva 100% dos totais. Só afeta o caminho legado de `loss_days` (ver
+     abaixo), não os resultados publicados.
+   - *Manutenção paga:* o original compara a manutenção **de uma firma** com o
+     caixa; o agregado compara `maintenance_total/count` com o caixa (não o
+     total), para não pagar menos que o original.
+   - *Fechamento por `min_capacity`:* o agregado fecha quando
+     `capacity_total/count < min_capacity`.
+   - *`loss_days` por firma:* **não é usado** com `investment_endogenous` ON
+     (a saída é mensal por `margin_ema` do setor + encolhimento de 10%). O
+     agregado só precisa do contador representante para o caminho OFF, que
+     **não é agregado** nesta leva.
+5. **Ordem de soma / ponto flutuante:** a soma agregada muda a associação
+   (`Σ` por setor em vez de por firma). O resultado econômico é o mesmo; os
+   últimos bits podem mudar. Tolerância declarada: **≤ 1e-9 relativo** nos
+   campos; hashes de save/status **re-baselinam uma vez** (ver §12.9).
+
+### 12.4 (b) O que fica individual e o contrato entre os dois níveis
+
+**Ficam individuais (objetos):**
+- os **grupos privados C3** (`ws_.groups`, 260 hoje) — nome, caixa, dívida,
+  `profit_by_host`, crédito; já são individuais e **não mudam**;
+- **estatais** (`state_owned`) e as **empresas do jogador** (futuras);
+- uma **lista curada de empresas icônicas/nomeadas** (dado declarado, por
+  cidade/setor), que nasce como `ServiceBusiness` individual com
+  `owner_kind = iconic` e `group_id` opcional;
+- plantas industriais (`buildings`), que já são individuais e têm `group_id`.
+
+**Contrato entre níveis:**
+- `ServiceBusiness` ganha `owner_kind` (0 = tail agregada — nunca vira linha;
+  1 = icônica individual; 2 = estatal; 3 = jogador) e `group_id` (vazio =
+  sem grupo). O agregado é o *default* das firmas genéricas.
+- **Entrantes genéricos** (capex/`service_open`) são absorvidos pelo agregado
+  (`count += 1`, somas += ativo), em vez de criar linha. Só um `spawn` explícito
+  de icônica/estatal/jogador cria linha individual.
+- **Fluxos financeiros:** o lucro do agregado continua indo para
+  `city.service_profit` e a distribuição por estrato como hoje. Lucro de
+  individual com `group_id` vai para o grupo (C3); estatal para o Tesouro;
+  jogador para o caixa do jogador. Nenhuma moeda nova.
+- **Invariante de migração:** após qualquer fase,
+  `Σ agregado + Σ individuais == Σ campos das firmas antigas` (para os campos
+  somados) e `money_total` inalterado. Teste de migração compara os dois lados
+  no dia do save.
+
+### 12.5 (c) Contagem estatística publicada
+
+- **Memória vê** no máximo `cidades × setores` objetos (849 × 20 = **16.980**;
+  não vazios hoje ~poucos milhares). O mundo não cria 2,72 M objetos.
+- **O jogador vê** a contagem estatística: `get_service_business_count()` passa
+  a devolver `Σ aggregate.count + individuais ativos`. A chave pública
+  `status.service_businesses` (já existente, `economy_sim.cpp:3787`) publica
+  esse número — **sem mudar o contrato**.
+- `get_services_detail(city)` mantém `businesses` (agora só individuais) e
+  ganha `aggregates` (uma linha por setor: `count`, `jobs`, `capacity`,
+  `revenue`, `profit`, `avg_size`). `service_businesses` continua o total.
+- O **teto por cidade** `kDay0MaxFirmsPerCity = 6.000` (`day0_realistic.cpp`)
+  foi a dieta provisória; ele **distorce a contagem** (o USA tem 33 cidades →
+  no máximo 198 mil objetos, não os 1,72 M do §11.3). Com o agregado, o teto
+  pode ser **levantado** e a contagem publicada volta a `S_formal/28,5`.
+- UI (`services_screen.gd`, fora do escopo desta leva): passa a listar
+  individuais + uma linha agregada por setor; a tabela não pode tentar montar
+  2,72 M linhas. i18n: o rótulo da contagem deve dizer que é o total
+  estatístico de empresas, não a lista de objetos.
+
+### 12.6 (d) Save: bloco agregado substitui a cauda por firma
+
+**Formato (save v47, próxima versão após a v46):**
+- top-level `service_aggregates`: `Array` de objetos com as chaves do struct
+  acima;
+- `service_businesses`: só as **individuais** (icônicas/estatais/jogador),
+  com `owner_kind`/`group_id` aditivos;
+- `city.service_business_count` continua o total publicado.
+
+**Tamanho estimado (mundo ON):**
+
+| Bloco | Hoje | Pós-dieta |
+|---|---:|---:|
+| `service_businesses` (firmas) | 1.412 MB | icônicas (~0,5 MB) |
+| `service_aggregates` (~17 mil) | — | **~6 MB** |
+| Resto do save (OFF medido) | 70,3 MB | 70,3 MB |
+| **Save serializado total** | **~1.482 MB** | **~77 MB** |
+| Save em Dicionários Godot | ~5,6 GB | **~0,44 GB** |
+
+- **Load:** se `service_aggregates` existe, usa o caminho agregado; se não,
+  usa o caminho por firma (compatibilidade). Com a flag ON e save antigo, o
+  loader **compacta** a cauda em agregados uma vez (soma os campos; preserva
+  `money_total`), declarando no relatório quantas firmas foram agregadas.
+- **Save v11/compat:** o teste de compatibilidade ganha o braço "save antigo
+  por firma → compactado" e cobra a igualdade de somas.
+
+### 12.7 (e) Harness RT: comparar por hash/streaming sem segurar 2 mundos
+
+O `to_snapshot_file` atual **não resolve**: `dump_json` monta o DOM
+`Value → Json` inteiro e depois uma `std::string` (`save_value.cpp:487`), ou
+seja, pico de vários GB com 1,48 GB serializados. Proposta:
+
+1. **Escritor streaming no C++** (`save_stream`): percorre `WorldState` e
+   escreve o JSON campo a campo num `JsonStreamWriter` (arquivo + SHA-256),
+   sem DOM e sem string única. A ordem das chaves é a mesma do `dump_json`
+   (para o hash ser comparável). Pico de memória: buffers de ~64 KB.
+2. **Hash de estado no C++** (`state_digest`): alternativa mais barata para o
+   RT — visita os mesmos campos e alimenta um SHA-256, sem produzir JSON.
+   O status continua sendo comparado por campos selecionados (não pelo JSON
+   gigante).
+3. **RT em dois processos, não dois mundos:** `--phase=straight` e
+   `--phase=split` rodam em processos separados (`OS.execute`), cada um grava
+   `save_stream` em `G:\opengs_tmp\r6\`; o segundo processo compara os
+   SHA-256. Sem `snapshot` em Variant e sem segundo mundo no heap.
+   - Alternativa dentro de um processo: liberar `sim` **antes** do load e usar
+     snapshot em **arquivo** (nunca `Dictionary`), como o teste já tenta fazer
+     com `sim = null`, mas sem manter `snapshot`/`snapshot_json`.
+4. **Critério:** `save_stream` do straight e do split com o mesmo SHA-256;
+   status comparado campo a campo; pico de RT ≤ 3,5 GB.
+
+### 12.8 (f) Memória pós-dieta vs orçamento
+
+| Item | Hoje (ON, dia 1) | Pós-dieta |
+|---|---:|---:|
+| Firmas no mundo C++ | 480 MB | ~3 MB (agregados) |
+| `snapshot_buffer` diário | ~460 MB | ~3 MB |
+| Mundo residente (P4–P6) | 1,14–1,47 GB | **~0,65–1,0 GB** |
+| Save em Dicionários (uma cópia) | ~5,6 GB | **~0,44 GB** |
+| Save JSON | ~1,48 GB | **~0,077 GB** |
+| **Pico RT (2 mundos ou streaming)** | **12–15 GB** | **~2,5–3,5 GB** |
+| Jogo normal (1 mundo + status/UI) | ~2–3 GB | **~1,0–1,5 GB** |
+
+- **Gate 4–6 GB:** passa com folga (~3,5 GB no pior caso do RT).
+- **Teto 8 GB com militar futuro:** passa; a folga de ~4,5 GB cobre o
+  recrutamento/exército e o crescimento de longo prazo.
+- **Segunda ordem (não nesta leva):** o bloco `cities` do save (53,9 MB
+  serializados / ~400 MB em Dicionários) domina depois da dieta. Se o gate
+  ainda apertar, o mesmo tratamento (streaming + colunar) vale para ele.
+
+### 12.9 (g) O que re-baselina (e a tolerância)
+
+- **OFF:** nada muda. A flag nova fica **desligada** por padrão; o caminho por
+  firma continua idêntico. Todos os pins/goldens OFF ficam intocados.
+- **ON:** os resultados (V_posted, folha, EMA, investimento, saída, mercados)
+  **não mudam** por construção (§12.3). Mudam:
+  1. a **forma do save** (v47: `service_aggregates` + individuais) — hash de
+     save re-baselina uma vez;
+  2. a **associação de ponto flutuante** nas somas — tolerância **≤1e-9
+     relativo** nos campos; não se exige hash byte-a-byte do status.
+- **Gates 10/90/365:** comparam métricas econômicas com a tolerância acima,
+  não o hash bruto. Se algum gate comparar JSON exato, ele passa a comparar
+  `state_digest`/campos.
+- **Goldens ON:** re-baselinar **somente** os do caminho ON (10 d/90 d/365 d),
+  com o relatório de equivalência (somas antigas × agregadas) anexado.
+
+### 12.10 (h) Decisões numeradas (com recomendação)
+
+1. **D-MEM-01 — granularidade do agregado.** Agregado por **cidade×setor**
+   (≤16.980 objetos), campos somados + `count`. **Recomendo.**
+2. **D-MEM-02 — o que fica individual.** Grupos privados C3 (260), estatais,
+   jogador e lista curada de icônicas; entrantes genéricos entram no agregado.
+   **Recomendo.**
+3. **D-MEM-03 — flag.** `rework.service_tail_aggregate`, default **false**;
+   ON só com `day0_realistic` (a cauda só existe lá); OFF/legado intocados.
+   **Recomendo.**
+4. **D-MEM-04 — save v47.** `service_aggregates` + `service_businesses`
+   individuais; loader antigo por firma; compactação one-time com relatório.
+   **Recomendo.**
+5. **D-MEM-05 — contagem publicada.** `get_service_business_count()` = Σ
+   `count` + individuais; `status.service_businesses` já publica; UI ganha
+   `aggregates` e para de montar a cauda. **Recomendo** (UI em leva separada).
+6. **D-MEM-06 — teto por cidade.** Levantar `kDay0MaxFirmsPerCity=6.000` com
+   o agregado, restaurando `S/28,5` (USA 1,72 M; NGA 332 mil). **Recomendo**;
+   o teto atual distorce a contagem e a receita/firma.
+7. **D-MEM-07 — harness RT.** `save_stream` + `state_digest` no C++; RT em dois
+   processos por SHA-256; nunca dois mundos/save-Dictionary no mesmo heap.
+   **Recomendo.**
+8. **D-MEM-08 — borda de insumo escasso.** Agregado rateia pró-rata; totais e
+   estoque exatos; `loss_days` por firma só no caminho OFF (não agregado).
+   **Recomendo**, com teste de escassez declarado.
+9. **D-MEM-09 — gate de memória.** Medir com a mesma sonda pós-dieta: RT
+   ≤3,5 GB e jogo ≤1,5 GB; senão, segunda ordem no bloco `cities`.
+   **Recomendo.**
+10. **D-MEM-10 — ordem de implementação.** (1) struct + load/save + sonda;
+    (2) substituir o laço por firma por acumulação por setor; (3) migração de
+    save; (4) harness RT; (5) UI. **Recomendo** nesta ordem; cada passo com
+    teste de equivalência de somas antes do próximo.
+
+### 12.11 Evidências e reprodutibilidade
+
+- Sonda (só leitura): `G:/opengs_tmp/r6/mem_diag_probe.gd`.
+- Saídas: `G:/opengs_tmp/r6/mem_diag_off.json` (controle OFF, save medido),
+  `G:/opengs_tmp/r6/mem_counts_on.json` (contagens ON), logs
+  `mem_diag.log`/`mem_diag_off.log`/`mem_counts_on.log`.
+- Comando: `godot --headless --path G:/projetos/opengs-wt-r6 --script
+  G:/opengs_tmp/r6/mem_diag_probe.gd -- --day0=1 --skip-save=1 --skip-tick=1
+  --out=...` (ON medido sem `to_dict`; o `to_dict` de 2,72 M firmas estoura e
+  é a própria evidência).
+- Não commitar `mem_diag*.json`/logs (ficam em `G:\opengs_tmp\r6\`).
+
+### 12.12 O que **não** entra nesta leva
+
+- Implementação do agregado, flag, save v47, streaming e UI — o M1 é medição
+  + desenho. O flip continua proibido.
+- Dieta do bloco `cities` (segunda ordem) e dos grupos C3 (já pequenos).
+- Mudança de resultado econômico: se a equivalência de somas não fechar no
+  teste, **não** se ajusta o número; investiga-se a borda.
