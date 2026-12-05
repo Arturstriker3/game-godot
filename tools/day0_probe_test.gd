@@ -61,6 +61,9 @@ var _out := "G:/opengs_tmp/r6/day0_probe.json"
 # `--food-price-anchor=1` usa o fator recomendado (0,69).
 var _food_anchor_on := false
 var _food_anchor_factor := 0.69
+## H5/sonda: agrega TODAS as nacoes (default: as cinco de NATIONS). Usado para
+## as medianas de k_n por grupo de renda; nao muda o mundo.
+var _all_nations := false
 
 
 func _init() -> void:
@@ -69,6 +72,8 @@ func _init() -> void:
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--out="):
 			_out = arg.split("=", true, 1)[1]
+		elif arg.begins_with("--nations="):
+			_all_nations = arg.split("=", true, 1)[1] == "all"
 		elif arg.begins_with("--food-price-anchor="):
 			var text := arg.split("=", true, 1)[1]
 			var value := float(text)
@@ -210,10 +215,71 @@ func _arr_sum(d: Dictionary, key: String) -> float:
 	return total
 
 
+## H5 §13.3: fator k que fecharia o alvo `target` = comida/(comida+other).
+## Devolve -1 quando o alvo/insumo nao existe (no_data honesto).
+func _k_n(target: float, food: float, other: float) -> float:
+	if target > 0.0 and target < 1.0 and food > 0.0 and other > 0.0:
+		return target * other / ((1.0 - target) * food)
+	return -1.0
+
+
+func _median(values: Array) -> float:
+	if values.is_empty():
+		return -1.0
+	var sorted := values.duplicate()
+	sorted.sort()
+	var n := sorted.size()
+	if n % 2 == 1:
+		return float(sorted[n / 2])
+	return (float(sorted[n / 2 - 1]) + float(sorted[n / 2])) * 0.5
+
+
+## Mediana de k_n (base e +servico) por grupo de renda, lendo o mapa do
+## labor_market_2026.json. So' publica grupo com pelo menos uma nacao valida.
+func _group_medians(rows: Dictionary) -> Dictionary:
+	var group_map: Dictionary = {}
+	var labor: Variant = _load(LABOR_MARKET_PATH)
+	if labor is Dictionary:
+		var nats: Variant = (labor as Dictionary).get("nations", {})
+		if nats is Dictionary:
+			for tag: Variant in (nats as Dictionary).keys():
+				var info: Variant = (nats as Dictionary)[tag]
+				if info is Dictionary:
+					group_map[String(tag)] = String(
+						(info as Dictionary).get("income_group", ""))
+	var groups := {"LIC": [], "LMC": [], "UMC": [], "HIC": [], "INX": []}
+	var counts := {"LIC": 0, "LMC": 0, "UMC": 0, "HIC": 0, "INX": 0}
+	var base_values := {"LIC": [], "LMC": [], "UMC": [], "HIC": [], "INX": []}
+	var serv_values := {"LIC": [], "LMC": [], "UMC": [], "HIC": [], "INX": []}
+	for tag: Variant in rows.keys():
+		var row: Dictionary = rows[tag]
+		var group := String(group_map.get(String(tag), ""))
+		if not base_values.has(group):
+			continue
+		counts[group] = int(counts[group]) + 1
+		var kb := float(row.get("k_n_base", -1.0))
+		var ks := float(row.get("k_n_serv", -1.0))
+		if kb > 0.0:
+			(base_values[group] as Array).append(kb)
+		if ks > 0.0:
+			(serv_values[group] as Array).append(ks)
+	var out: Dictionary = {}
+	for group: String in groups.keys():
+		out[group] = {
+			"nations": int(counts[group]),
+			"k_n_base_median": _median(base_values[group]),
+			"k_n_serv_median": _median(serv_values[group]),
+			"k_n_base_valid": (base_values[group] as Array).size(),
+			"k_n_serv_valid": (serv_values[group] as Array).size(),
+		}
+	return out
+
+
 func _new_nation() -> Dictionary:
 	return {
 		"cities": 0, "population": 0.0, "labor_force": 0.0,
 		"employed": 0.0, "unemployed": 0.0,
+		"unemployment_ilo_w": 0.0, "unemployment_ilo": 0.0,
 		"wage_income": 0.0, "capital_income": 0.0, "external_income": 0.0,
 		"transfers": 0.0, "taxes": 0.0, "disposable": 0.0, "savings": 0.0,
 		"informal_wage_bill": 0.0, "informal_service_revenue": 0.0,
@@ -249,8 +315,14 @@ func _agg(sim: Object) -> Dictionary:
 	for sector: Dictionary in sim.get_service_sectors():
 		jpu_by_id[String(sector.get("id", ""))] = float(sector.get("jobs_per_unit", 0.0))
 	var totals: Dictionary = {}
-	for tag in NATIONS:
-		totals[tag] = _new_nation()
+	if _all_nations:
+		for city: Dictionary in status.get("cities", []):
+			var tag_all := String(city.get("nation", ""))
+			if not tag_all.is_empty() and not totals.has(tag_all):
+				totals[tag_all] = _new_nation()
+	else:
+		for tag in NATIONS:
+			totals[tag] = _new_nation()
 	for city: Dictionary in status.get("cities", []):
 		var tag := String(city.get("nation", ""))
 		if not totals.has(tag):
@@ -261,10 +333,15 @@ func _agg(sim: Object) -> Dictionary:
 		var informal: Dictionary = heavy.get("informal", {})
 		var inf_service: Dictionary = informal.get("service", {})
 		row["cities"] = int(row["cities"]) + 1
-		row["population"] = float(row["population"]) + _f(pop, "population")
+		var ppl := _f(pop, "population")
+		row["population"] = float(row["population"]) + ppl
 		row["labor_force"] = float(row["labor_force"]) + _f(pop, "labor_force")
 		row["employed"] = float(row["employed"]) + _f(pop, "employed")
 		row["unemployed"] = float(row["unemployed"]) + _f(pop, "unemployed")
+		# ILO (R5d): `unemployment_ilo` vem do status leve da cidade; a sonda
+		# agrega ponderado por populacao (mesma leitura do gate R5.0).
+		row["unemployment_ilo_w"] = float(row["unemployment_ilo_w"]) \
+			+ _f(city, "unemployment_ilo") * ppl
 		row["wage_income"] = float(row["wage_income"]) + _f(pop, "wage_income")
 		row["capital_income"] = float(row["capital_income"]) + _f(pop, "capital_income")
 		row["external_income"] = float(row["external_income"]) + _f(pop, "external_income")
@@ -370,11 +447,13 @@ func _agg(sim: Object) -> Dictionary:
 			srow["wage_x_jobs"] = float(srow["wage_x_jobs"]) + wage_sector_base * _f(sector, "jobs")
 			srow["jobs_market"] = float(srow["jobs_market"]) + _f(sector, "jobs")
 			(row["sectors"] as Dictionary)[sid] = srow
-	# Fecha as derivadas por nacao.
-	for tag in NATIONS:
+	# Fecha as derivadas por nacao (todas, quando `--nations=all`).
+	for tag: Variant in totals.keys():
 		var row: Dictionary = totals[tag]
 		var lf := float(row["labor_force"])
 		row["unemployment_rate"] = float(row["unemployed"]) / lf if lf > 0.0 else 0.0
+		var pp := float(row["population"])
+		row["unemployment_ilo"] = float(row["unemployment_ilo_w"]) / pp if pp > 0.0 else 0.0
 		var jobs_market := float(row["service_jobs_market"])
 		for sid: Variant in (row["sectors"] as Dictionary):
 			var srow: Dictionary = (row["sectors"] as Dictionary)[sid]
@@ -436,19 +515,29 @@ func _agg(sim: Object) -> Dictionary:
 		# H5: comida/HCE (a regua do gate, D-ESC-21) e o alvo ICP da nacao
 		# (proprio ou mediana do grupo; -1 = no_data).
 		var hce := float(row["household_total_spend"])
-		row["food_over_hce"] = (float(row["food_spend"]) / hce) if hce > 0.0 else 0.0
+		var service_spend := float(row["household_service_spend"])
+		var c_base := hce
+		var c_serv := hce + service_spend
+		var food_spend := float(row["food_spend"])
+		row["consumption_base"] = c_base
+		row["consumption_with_services"] = c_serv
+		row["food_over_hce"] = (food_spend / c_base) if c_base > 0.0 else 0.0
+		row["food_over_c_base"] = row["food_over_hce"]
+		row["food_over_c_serv"] = (food_spend / c_serv) if c_serv > 0.0 else 0.0
+		row["food_over_hce_base"] = row["food_over_hce"]
+		row["food_over_hce_serv"] = row["food_over_c_serv"]
+		row["service_over_c_base"] = (service_spend / c_base) if c_base > 0.0 else 0.0
+		row["service_over_c_serv"] = (service_spend / c_serv) if c_serv > 0.0 else 0.0
 		row["food_target_hfce"] = -1.0
 		if sim.has_method("get_food_consumption_share"):
 			row["food_target_hfce"] = float(sim.get_food_consumption_share(tag))
 		# H5: k_n diagnostico do §13.3 (o fator que fecharia o alvo com a
-		# comida e o resto medidos no dia; <0 quando nao ha alvo).
-		var other := hce - float(row["food_spend"])
+		# comida e o resto medidos no dia; <0 quando nao ha alvo). Publica as
+		# DUAS convencoes de denominador: maslow+durable e +servico.
 		var target := float(row["food_target_hfce"])
-		if target > 0.0 and target < 1.0 and float(row["food_spend"]) > 0.0 \
-				and other > 0.0:
-			row["k_n_diag"] = target * other / ((1.0 - target) * float(row["food_spend"]))
-		else:
-			row["k_n_diag"] = -1.0
+		row["k_n_diag"] = _k_n(target, food_spend, c_base - food_spend)
+		row["k_n_base"] = row["k_n_diag"]
+		row["k_n_serv"] = _k_n(target, food_spend, c_serv - food_spend)
 		# Familias por vaga formal de servico (household size declarado 2.5).
 		var households := float(row["population"]) / 2.5
 		row["households"] = households
@@ -480,6 +569,7 @@ func _run() -> void:
 		"dayN": {},
 	}
 	report["day0"] = _agg(sim)
+	report["day0_group_k_n"] = _group_medians(report["day0"])
 	if sim.has_method("get_food_price_anchor_info"):
 		var anchor_info: Variant = sim.get_food_price_anchor_info()
 		report["food_price_anchor"] = anchor_info
@@ -507,6 +597,7 @@ func _run() -> void:
 		if (day + 1) % 30 == 0 or day + 1 == _days:
 			print("[escala] dia %d" % (day + 1))
 	report["dayN"] = _agg(sim)
+	report["dayN_group_k_n"] = _group_medians(report["dayN"])
 	report["wall_s"] = float(Time.get_ticks_msec() - t0) / 1000.0
 	DirAccess.make_dir_recursive_absolute(_out.get_base_dir())
 	var file := FileAccess.open(_out, FileAccess.WRITE)
