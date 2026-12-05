@@ -621,3 +621,42 @@ ON `escala_sustB_on10.json` (`c45c74ec`, comida `0/179`, drift
 drift `−0,003151`), 0 falências/0 violações. No 90 d o R5.0 global cai de
 0,122015 (leva A) para **0,106011** (mais demanda de serviço → mais
 emprego), sem falência/violação; comida v2 23/179, igual à leva A.
+
+## H5 — re-âncora da comida (leva H5, 05/12/2026)
+
+Implementa o desenho do `ESCALA_desenho.md` §13 atrás de
+`rework.food_price_anchor` (default `false`; só vale com `day0_realistic` ON).
+`k_min` fica **0,5**. O dado é o `food_consumption_shares.json` (ICP 2021,
+`share_food_hfce` por nação + mediana do grupo); o loader tem guarda
+anti-silêncio. No `initialize_world`, `apply_food_price_anchor` roda antes do
+seed, mede a solvência das fazendas primárias, resolve
+`k = clamp(max(factor, solvency), k_min, 1,0)`, multiplica os preços-base dos 5
+primários + cadeia pelo mesmo `k` (preços relativos preservados), re-baseia o
+IPC e escala `kExternalIncomePerCapita` por `k`; `kNeedPerCapita` fica
+intocado. O load não re-ancora (os preços viajam no save).
+
+**Sonda 10 d (`G:/opengs_tmp/r6/h5_sonda.json`, 179 nações, OFF→ON).** Anchor
+efetivo `applied=0,69`, `solvency=0,50` (CHN, não binding), `k_min=0,5`.
+USA: comida/C 20,45%→17,27%, +serviço 12,74%→10,76%, `k_n` base
+0,2822→0,3475, ILO 3,6947%→3,6947%. NGA: comida/C 43,64%→42,44%, +serviço
+28,53%→27,67%, `k_n` base 0,3250→0,3414, ILO 10,3299%→10,3420%. Alvos ICP
+6,77%/20,11%: o anchor reduz mas **não fecha** o alvo em 10 d. `k_n` mediano
+por grupo (OFF): LIC 0,0926/0,1616, LMC 0,2635/0,4903, UMC 0,2819/0,5276,
+HIC 0,3886/0,7066 (base/+serv). Banda com `k=0,5`: 157/179 abaixo do piso, gap
+mediano 9,58 p.p. (OFF) → 146/179, 8,73 p.p. (ON).
+
+**Gates 10/90 (desanexados, guarda 6 GB).** ON 10 d `62706222`: food v2 0/179,
+mean 0,999833, drift −0,003692, ILO 0,209394, 0 falências/0 violações (OFF
+`c45c74ec`: 0/179, 0,999958, −0,003497, 0,208859). ON 90 d `9a9280a9`: food v2
+27/179 (OFF `96c44cd1` 23/179), mean 0,942078 (0,949186), drift −0,002872
+(−0,003151), ILO 0,106112 (0,106011), 0/0.
+
+**RT 31 = 30+1.** OFF reproduz o pin `dbd383d6…`/`5749ee9b…` (0 diffs). ON
+**não** é bit-exato no último bit (`load diff: nenhum`, `applied=0,69` nos dois
+lados; primeiro diff `bop.ca.AFG` 0,31/1,71 M e `arrears_rural` ~90/8,49 G):
+hipótese de gap de runtime/1 ulp pré-existente na trajetória do day0,
+re-baselinada pelo anchor, não campo do H5.
+
+**Pergunta aberta (orquestrador).** Baixar `k_min`? `k_n` por nação (já
+rejeitado no §13 por arbitragem/PLI)? Denominador/cesta (HFCE×AIC, com/sem
+serviço)? A leva mede e declara; não escolhe o alvo.

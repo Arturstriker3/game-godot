@@ -1957,7 +1957,7 @@ livro de 80 jobs em 4 firmas individuais × 1 agregado (`count = 4`) e roda
 
 ---
 
-## 13. H5 — RE-ÂNCORA DA COMIDA (desenho curto; **NÃO implementado**)
+## 13. H5 — RE-ÂNCORA DA COMIDA (implementado atrás de flag; leva H5, 05/12/2026)
 
 > Pedido do coordenador: decidir o que re-ancora a comida do dia 0 realista
 > (`kNeedPerCapita` × preço), com **dado próprio da comida**, sem calibrar o
@@ -2301,7 +2301,111 @@ k       = clamp( max(k_share, k_solvency), k_min, 1.0 )
 - **O que fica aberto:** o nível de preço da comida por nação (ICP PLI) e a
   dieta real (FAO FBS) não estão no repositório; sem eles, a dispersão por
   nação fica em banda declarada e a quantidade continua no piso de
-  subsistência. Nada disso é implementado nesta leva.
+  subsistência. A implementação atrás de flag está no §13.9; a pergunta de
+  desenho continua aberta.
+
+### 13.9 Implementação (leva H5, 05/12/2026)
+
+**Escopo.** O mecanismo entrou atrás de `rework.food_price_anchor` (default
+`false`) e só vale com `day0_realistic` ON (mundo novo). O load de save antigo
+**não** re-ancora: os preços viajam no save. `k_min` fica **0,5** nesta leva; a
+decisão do alvo fica em aberto para o orquestrador (ver a última subseção).
+Nenhum dado de mundo foi inventado.
+
+**Dado e loader.** `data/definitions/economy/food_consumption_shares.json`
+(ICP 2021; `share_food_hfce` por nação como alvo, `share_food_aic` secundário,
+mediana do grupo declarada) é carregado por `set_food_consumption_shares` antes
+do mundo **e** no mundo restaurado (o `from_dict` não traz a definição). Com a
+flag ON, ausência/vazio/incompleto é `push_error` visível (nunca mediana do
+grupo em silêncio). Cobertura: 161/179 nações com dado; 18 no_data recebem a
+mediana do grupo; SAH/VEN (INX) ficam no_data. O harness
+`economy_save_load_roundtrip_test.gd` ganhou `--food-price-anchor=F` e a carga
+do arquivo; a sonda é o `day0_probe_test.gd --nations=all`.
+
+**Mecanismo.** No `initialize_world` do mundo novo, `apply_food_price_anchor`
+roda **antes** do seed: mede a solvência das fazendas primárias
+(custo/receita; a pior nação fixa o piso), resolve
+`k = clamp(max(factor, solvency), k_min, 1,0)`, multiplica `base_prices` e
+mercados dos 5 primários **e** da cadeia processada pelo mesmo `k` (preços
+relativos preservados), re-baseia o IPC junto e escala
+`kExternalIncomePerCapita` por `k`. `kNeedPerCapita` fica **intocado** (piso de
+subsistência, D-ESC-23). O load não re-ancora; o estado que importa no tick
+(`applied`) é reconstruído de `factor`/`k_min` e coincide nos dois caminhos.
+
+**Fator efetivo medido (sonda 10 d, `h5_sonda.json`).** `factor=0,69`,
+`applied=0,69`, `k_min=0,50`, `solvency=0,50` (pior relação custo/receita na
+fazenda primária: **CHN**; `solvency_bound=false` — 0,50 < 0,69, então a
+solvência **não** eleva o fator). O piso e a solvência coincidem em 0,50; o
+fator aplicado é o configurado.
+
+**Sonda 10 d USA/NGA, antes (OFF) → depois (ON).** Denominadores explícitos:
+`C_base` = maslow + duráveis; `C_serv` = `C_base` + serviço das famílias.
+`comida/C` e `comida/HCE` usam o **mesmo** denominador em cada coluna (o HCE
+do jogo não inclui serviço no caminho base; a coluna +serv inclui).
+
+| Nação | comida/C base | comida/C +serv | serviço/C base | k_n base | k_n +serv | ILO |
+|---|---:|---:|---:|---:|---:|---:|
+| USA OFF | 20,45% | 12,74% | 60,57% | 0,2822 | 0,4972 | 3,6947% |
+| USA ON | 17,27% | 10,76% | 60,62% | 0,3475 | 0,6021 | 3,6947% |
+| NGA OFF | 43,64% | 28,53% | 52,97% | 0,3250 | 0,6305 | 10,3299% |
+| NGA ON | 42,44% | 27,67% | 53,40% | 0,3414 | 0,6580 | 10,3420% |
+
+Alvos ICP `food/HFCE`: USA **6,77%**, NGA **20,11%**. O anchor barateia a
+comida e reduz o share, mas **não fecha** o alvo na janela de 10 d: USA
+20,45 → 17,27% (−3,18 p.p.) e NGA 43,64 → 42,44% (−1,20 p.p.). O `k_n`
+remanescente **sobe** (é o fator que ainda faltaria): USA 0,2822 → 0,3475 e
+NGA 0,3250 → 0,3414 — o anchor já entregou parte do corte. O `serviço/C` fica
+praticamente parado (+0,04 p.p. USA, +0,43 p.p. NGA) e o ILO também
+(Δ ≤ 0,012 p.p.). A comida/HCE do jogo no dia 10 (20,45% USA) é maior que a
+estimativa do ponto fixo do §13.0 (14,1%): o `C` simulado é menor que o `C` do
+ponto fixo, então o `k_n` medido é **menor** que o 0,48 do desenho — a
+dispersão é o `C`, não a comida.
+
+**k_n por grupo (mediana do k_n calculado, dia 10, OFF).**
+
+| Grupo | n | k_n base | k_n +serv |
+|---|---:|---:|---:|
+| LIC | 26 | 0,0926 | 0,1616 |
+| LMC | 47 | 0,2635 | 0,4903 |
+| UMC | 45 | 0,2819 | 0,5276 |
+| HIC | 53 | 0,3886 | 0,7066 |
+| INX | 1 | no_data | no_data |
+
+O `k_n` é o fator que **fecharia** o alvo ICP com a comida e o resto medidos no
+dia. Na base `C_base`, todos os grupos pedem `k_n < 0,5` (LIC 0,09; HIC 0,39);
+na base `+serv`, LMC/UMC/HIC ficam em 0,49/0,53/0,71. A escolha do denominador
+muda a leitura do grupo — por isso os dois são publicados.
+
+**Banda residual com `k = 0,5` (piso atual).** Com o piso, a nação ainda fica
+**acima** do alvo quando `k_n < 0,5` (o piso impede o corte maior). No dia 10
+OFF: **157/179** nações abaixo do piso, gap mediano **9,58 p.p.** e médio
+18,22 p.p. (LIC é a ponta: BDI `k_n` 0,002, gap 78 p.p.); **1/179** com
+`k_n > 1` (ATG 1,42; a âncora só barateia, então não sobe o share) e 2 no_data
+(SAH/VEN). No ON o residual cai para **146/179** e **8,73 p.p.** mediano. Por
+nação, no piso: USA sairia de 20,45% para **11,39%** (gap +4,62 p.p. vs
+6,77%); NGA de 43,64% para **27,91%** (gap +7,80 p.p. vs 20,11%). **A banda
+declara o que falta com k=0,5; não é calibração.**
+
+**Provas.** Sonda `G:/opengs_tmp/r6/h5_sonda.json` (10 d, 179 nações, OFF/ON);
+gates desanexados `escala_h5_on10.json` / `escala_h5_on90.json` (guarda 6 GB):
+10 d trajectory **`62706222`**, food v2 **0/179**, mean 0,999833, drift
+**−0,003692**, ILO global 0,209394, 0 falências/0 violações (OFF `c45c74ec`,
+0/179, 0,999958, −0,003497, 0,208859); 90 d trajectory **`9a9280a9`**, food v2
+**27/179** (OFF 23/179), mean 0,942078 (OFF 0,949186), drift **−0,002872**
+(OFF −0,003151), ILO 0,106112 (OFF 0,106011), 0 falências/0 violações. RT OFF
+31 = 30+1 reproduz o pin `dbd383d6…`/`5749ee9b…` (0 diffs, 46,59 MB); RT ON 31
+**não** é bit-exato no último bit (`load diff: nenhum`, `applied` 0,69 nos dois
+lados; primeiro diff `bop.ca.AFG` 0,31 em 1,71 M e `arrears_rural` ~90 em
+8,49 G). Hipótese: gap de estado de runtime/1 ulp pré-existente na trajetória
+completa do `day0`, re-baselinada pelo anchor — não é campo do H5 (nenhum
+campo do anchor é lido no tick fora do dia 0; `applied` é idêntico).
+
+**Pergunta de desenho (ABERTA — não respondida nesta leva).** O alvo continua
+sendo decisão do orquestrador: (1) **baixar `k_min`** de 0,5 (a banda residual
+mostra o que sobra acima do alvo com o piso atual); (2) **`k_n` por nação** —
+já **rejeitado no §13** por arbitragem de preço e ausência de PLI por país;
+(3) **denominador/cesta** — HFCE × AIC, com ou sem serviço no denominador, e o
+tamanho da cesta não-serviço. Esta leva **mede e declara**; não escolhe o alvo.
 
 ---
 
