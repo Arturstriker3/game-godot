@@ -454,6 +454,48 @@ Para cada sub-fase:
 - Save: versão 46 mantida; blocos novos só existem com a flag e são lidos por
   presença (mesmo padrão do R5a/R5g), sem reprojeção no load.
 
+## Dieta de memória M2 (D-MEM, 05/12/2026)
+
+**Objetivo:** cortar a cauda de serviços (2,72 M firmas no seed dia-0) para um
+agregado cidade×setor sem mudar o resultado econômico; save v47 e RT em dois
+processos. Detalhe em `ESCALA_desenho.md` §12.11. **Flip proibido.**
+
+### Passos e commits
+
+| Passo | Commit | Conteúdo |
+|---|---|---|
+| 1 | `dcd01cd1` | `ServiceAggregate` cidade×setor + equivalência de somas |
+| 2 | `802a35e2` | caminho ON usa os agregados nas equações |
+| 3 | `e533d60a` | save v47 (`service_aggregates`/`service_aggregate_layout`, individuais com `owner_kind`/`group_id`, compactação one-time e contagem publicada) |
+| 4 | `5c7d70f6` | harness RT em dois processos (`--phase=straight/split/both`, digest SHA-256 do arquivo, transporte binário) |
+
+O fix de build do passo 3 foi o helper `field(value, key)` em
+`tests/test_service_aggregate_save.cpp` (`Value::get` exige fallback) e os
+pins de versão 46 → 47. `sim_unit_tests` **388/388 (14.069 asserções)**.
+
+### Equivalência OFF (31 = 30+1)
+
+- RT OFF no HEAD: `save=7f53cd2e…`, `status=634fabfe…`, `load diff: nenhum`,
+  0 diffs, 41,63 MB.
+- O status é o pin `634fabfe…`; o save re-baselinou de `21574544…` (schema
+  v46) para `7f53cd2e…` por causa do `"version": 47` — o único campo que muda
+  no caminho OFF, como o desenho previu.
+
+### Validação final (passo 5, desanexada)
+
+Driver `G:/opengs_tmp/r6/escala_diet_val.ps1` (run_locked + guarda de 6 GB):
+probe de memória por fase, dia 0 × tabela §11.2 e RT ON
+(`day0_realistic + b+c+d + invest + industry + service_tail_aggregate`).
+Saída: `G:/opengs_tmp/r6/escala_diet_val.json`; status em
+`escala_diet_val_status.txt`. Disparado em 05/12/2026 ~11:40 BRT, sem espera.
+
+### Pendências
+
+- UI da cauda (D-MEM-05) e flip (só com a validação final + aceite do dono).
+- `from_snapshot_file` não restaura `nation_labor`/nomes de banco no v47; o RT
+  contorna com `var_to_bytes` e o conserto fica para uma leva própria.
+- Dieta do bloco `cities` (segunda ordem).
+
 ## Riscos
 
 - Re-baseline do mundo inteiro no R6a (todos os pins OFF/ON anteriores deixam de

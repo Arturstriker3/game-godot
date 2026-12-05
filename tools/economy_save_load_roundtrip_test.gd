@@ -992,13 +992,14 @@ func _run_split_to_file(save_at: int, days: int, save_path: String,
 	document = {}
 	# Diagnostico de load: re-serializa e compara o DIGEST (nao guarda as duas
 	# copias). Se diferir, le o arquivo de novo so' para apontar o campo.
+	var load_diff := ""
 	var reloaded_text := JSON.stringify(restored.to_dict(), "", true, true)
 	if reloaded_text.sha256_text() == interim_sha:
 		print("[roundtrip] load diff: nenhum")
 	else:
 		var before: Variant = JSON.parse_string(_read_text(interim_path))
 		var after: Variant = JSON.parse_string(reloaded_text)
-		var load_diff := _first_diff(before, after, "load")
+		load_diff = _first_diff(before, after, "load")
 		print("[roundtrip] load diff: " + load_diff)
 	reloaded_text = ""
 
@@ -1017,6 +1018,7 @@ func _run_split_to_file(save_at: int, days: int, save_path: String,
 		"status_sha256": "",
 		"save_file": save_path,
 		"status_file": status_path,
+		"load_diff": load_diff,
 	}
 	if _write_text(save_path, final_text):
 		result["save_sha256"] = _file_sha(save_path)

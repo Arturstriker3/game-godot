@@ -1579,6 +1579,13 @@ seja, pico de vários GB com 1,48 GB serializados. Proposta:
 4. **Critério:** `save_stream` do straight e do split com o mesmo SHA-256;
    status comparado campo a campo; pico de RT ≤ 3,5 GB.
 
+> **Implementado no passo 4 (§12.11):** o digest é o SHA-256 do arquivo que
+> contém o mesmo `JSON.stringify(to_dict())` do jogo, e o transporte dia-save
+> → load é binário (`var_to_bytes`). Não foi preciso `save_stream`/
+> `state_digest` no C++: o parser JSON do Godot perde 1 ulp e o
+> `from_snapshot_file` não restaura `nation_labor` no v47. O porte do escritor
+> streaming no C++ fica como otimização opcional (não bloqueia o gate).
+
 ### 12.8 (f) Memória pós-dieta vs orçamento
 
 | Item | Hoje (ON, dia 1) | Pós-dieta |
@@ -1647,22 +1654,96 @@ seja, pico de vários GB com 1,48 GB serializados. Proposta:
     save; (4) harness RT; (5) UI. **Recomendo** nesta ordem; cada passo com
     teste de equivalência de somas antes do próximo.
 
-### 12.11 Evidências e reprodutibilidade
+### 12.11 Implementação (leva M2, 05/12/2026)
 
-- Sonda (só leitura): `G:/opengs_tmp/r6/mem_diag_probe.gd`.
-- Saídas: `G:/opengs_tmp/r6/mem_diag_off.json` (controle OFF, save medido),
-  `G:/opengs_tmp/r6/mem_counts_on.json` (contagens ON), logs
-  `mem_diag.log`/`mem_diag_off.log`/`mem_counts_on.log`.
-- Comando: `godot --headless --path G:/projetos/opengs-wt-r6 --script
-  G:/opengs_tmp/r6/mem_diag_probe.gd -- --day0=1 --skip-save=1 --skip-tick=1
-  --out=...` (ON medido sem `to_dict`; o `to_dict` de 2,72 M firmas estoura e
-  é a própria evidência).
-- Não commitar `mem_diag*.json`/logs (ficam em `G:\opengs_tmp\r6\`).
+**Status: passos 1–4 commitados; passo 5 (validação final) disparado
+desanexado com guarda de 6 GB.** O flip continua proibido.
+
+| Passo | Commit | O que entrou |
+|---|---|---|
+| 1 | `dcd01cd1` | `ServiceAggregate` cidade×setor, `set_service_tail_aggregate`, equivalência de somas |
+| 2 | `802a35e2` | caminho ON usa os agregados nas equações (não só no save) |
+| 3 | `e533d60a` | **save v47**: `service_aggregates` + `service_aggregate_layout`; individuais com `owner_kind`/`group_id`; compactação ONE-TIME de save antigo com a flag ON e contagem publicada; `get_day_summary` publica layout/contagem |
+| 4 | `5c7d70f6` | harness RT em **dois processos** por arquivo/digest (`--phase=straight/split/both/inproc`) |
+
+**Fix de build do passo 3.** `tests/test_service_aggregate_save.cpp` usava
+`save::Value::get(chave)` sem fallback; entrou o helper `field(value, key)`
+(mesmo do `pocket_world.cpp`) e os pins de versão dos testes foram de 46 para
+47 (`test_save_v45`, `test_ai_brain`). `sim_unit_tests` **388/388 casos,
+14.069/14.069 asserções**, exit 0.
+
+**Passo 4 — desvio consciente do §12.7.** O RT por digest não precisou de
+`save_stream`/`state_digest` no C++: cada fase grava o MESMO
+`JSON.stringify(to_dict(), "", true, true)` (o que produz o `save_sha256` do
+jogo) em `G:/opengs_tmp/r6` e o digest é o SHA-256 do ARQUIVO
+(`FileAccess.get_sha256`). O transporte dia-save → load é **binário**
+(`var_to_bytes`/`bytes_to_var`), porque:
+- o parser JSON do Godot perde **1 ulp** em alguns doubles (`pop.savings`
+  medido: `...148 != ...147`) — o round-trip bit-exato não sobrevive a texto;
+- `from_snapshot_file` (v47) não restaura o bloco `nation_labor` (nem os nomes
+  de banco de `bank_defs_`), então ele não substitui o `from_dict` no RT.
+
+O binário preserva os doubles bit a bit e roda o `from_dict` completo; o JSON
+em arquivo continua sendo a evidência e o digest. Nenhum processo segura dois
+mundos: no `split`, o primeiro `EconomySim` é liberado antes de criar o
+restaurado.
+
+**Equivalência OFF (31 = 30+1).** RT com o harness novo, dois processos,
+cenário OFF leve:
+
+- `save = 7f53cd2e…`, `status = 634fabfe…`, `load diff: nenhum`, 0 diffs,
+  41,63 MB.
+- O `status` é o pin `634fabfe…` (mundo/status não mudaram).
+- O pin de save `21574544…` era do schema **v46**; o v47 grava
+  `"version": 47` em todo save, então o hash de save re-baselina uma vez para
+  `7f53cd2e…` — exatamente o que o §12.9 previu ("hash de save re-baselina
+  uma vez; não se exige hash byte-a-byte do status"). O `load diff: nenhum`
+  prova que a mudança é só o campo de versão.
+
+**Passo 5 — validação final (desanexada).** Driver
+`G:/opengs_tmp/r6/escala_diet_val.ps1`, três fases sob
+`run_locked.ps1` com guarda que aborta acima de **6 GB** de working set:
+
+1. `escala_diet_val_probe.gd` (`--day0=1 --skip-save=1 --skip-tick=1`) —
+   working set por fase P0–P4 com `service_tail_aggregate=1`;
+2. `tools/day0_probe_test.gd --days=1` — dia 0 medido para a tabela §11.2;
+3. `tools/economy_save_load_roundtrip_test.gd` ON
+   (`day0_realistic + b+c+d + invest + industry + service_tail_aggregate`,
+   31 = 30+1) em dois processos por digest.
+
+Saídas: `G:/opengs_tmp/r6/escala_diet_val.json` (working set por fase, dia 0 ×
+§11.2, hashes e digest do RT), `escala_diet_val_status.txt`,
+`escala_diet_val_mem.json`, `escala_diet_val_day0.json`,
+`escala_diet_val_{straight,split}_result.json` e os logs `*.out`/`*.err`.
+O driver foi disparado em 05/12/2026 ~11:40 BRT (PID anotado no status) e
+**não é aguardado em foreground**; o resultado é lido no `escala_diet_val.json`.
+
+**Evidências antigas (M1, mantidas para o antes/depois):**
+`G:/opengs_tmp/r6/mem_diag_probe.gd` e
+`mem_diag_off.json`/`mem_counts_on.json`/`mem_diag.log` (ON sem `to_dict`; o
+`to_dict` de 2,72 M firmas estourava e era a própria evidência). Não commitar
+`mem_diag*.json`/logs nem `escala_diet_val*` — ficam em `G:\opengs_tmp\r6\`.
+
+**Reprodução (OFF leve):**
+
+```powershell
+& $godot --headless --path G:/projetos/opengs-wt-r6 `
+  --script res://tools/economy_save_load_roundtrip_test.gd -- `
+  --days=31 --save-at=30 --tag=rt_off31
+```
+
+**Pendências:** UI param de montar a cauda e passa a ler o agregado
+(D-MEM-05, leva separada); flip proibido até a medição final do passo 5; a
+migração de cidades (segunda ordem) e o `from_snapshot_file` continuam fora
+deste escopo.
 
 ### 12.12 O que **não** entra nesta leva
 
-- Implementação do agregado, flag, save v47, streaming e UI — o M1 é medição
-  + desenho. O flip continua proibido.
+- **Flip** da `rework.service_tail_aggregate` (default `false`; só depois da
+  validação final e do aceite do dono).
+- UI do agregado (D-MEM-05) — a leva M2 entrega núcleo/save/harness.
 - Dieta do bloco `cities` (segunda ordem) e dos grupos C3 (já pequenos).
+- Correção do `from_snapshot_file` (restaurar `nation_labor`/bancos) — o RT
+  contorna pelo transporte binário; fica registrado para uma leva própria.
 - Mudança de resultado econômico: se a equivalência de somas não fechar no
   teste, **não** se ajusta o número; investiga-se a borda.

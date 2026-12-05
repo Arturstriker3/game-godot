@@ -97,6 +97,8 @@ func _make_world() -> Object:
 		rework["investment_endogenous"] = true
 		rework["investment_endogenous_industry"] = true
 		rework["day0_realistic"] = true
+		# D-MEM-03: cauda de servicos agregada (exige day0_realistic).
+		rework["service_tail_aggregate"] = true
 		sim.set_rework_params(rework)
 	if sim.has_method("set_bootstrap_industry"):
 		sim.set_bootstrap_industry(_load(BOOTSTRAP_PATH))
@@ -432,7 +434,7 @@ func _run() -> void:
 	var report := {
 		"generated": Time.get_datetime_string_from_system(true),
 		"days": _days,
-		"flags": "people+R1/R2/R3/R4+R6a + services_demand + informality_endogenous + underemployment + investment_endogenous + industry",
+		"flags": "people+R1/R2/R3/R4+R6a + services_demand + informality_endogenous + underemployment + investment_endogenous + industry + service_tail_aggregate",
 		"nations": NATIONS,
 		"day0": {},
 		"dayN": {},
