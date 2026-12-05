@@ -255,6 +255,23 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["service_input_cost"] = city.service_input_cost;
 		entry["service_business_profit"] = city.service_business_profit;
 		entry["service_business_count"] = city.service_business_count;
+		// ESCALA leva 4 (D-ESC-17): bloco aditivo do dia 0 realista. OFF nao
+		// grava a chave; ON grava o split informal e o diagnostico do seed. O
+		// load nunca re-semeia: se o bloco falta, o save e' legado/§10.
+		if (ws.day0_realistic) {
+			Dictionary day0;
+			day0["seeded"] = city.day0_seeded;
+			day0["service_jobs_informal"] = city.service_jobs_informal;
+			day0["service_jobs_ilo_target"] =
+				city.day0_service_jobs_ilo;
+			day0["industry_jobs_ilo"] = city.day0_industry_jobs_ilo;
+			day0["agri_jobs_ilo"] = city.day0_agri_jobs_ilo;
+			day0["firms"] = city.day0_firms;
+			day0["working_capital"] = city.day0_working_capital;
+			day0["working_capital_transfer"] =
+				city.day0_working_capital_transfer;
+			entry["day0_realistic"] = day0;
+		}
 		entry["private_health_cover"] = city.private_health_cover;
 		entry["private_education_cover"] = city.private_education_cover;
 		entry["service_tonnage_prev"] = city.service_tonnage_prev;
@@ -904,6 +921,39 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.income_gini = std::clamp(
 			double(entry.get("income_gini", 0.0)), 0.0, 1.0);
 		city.service_jobs = double(entry.get("service_jobs", 0.0));
+		// ESCALA leva 4 (D-ESC-17): estado aditivo do dia 0. So' e' lido com a
+		// flag ON e o bloco presente; save legado/sem bloco mantem o caminho de
+		// hoje e NUNCA re-semeia (load nao chama seed_day0_realistic).
+		city.service_jobs_informal = 0.0;
+		city.day0_service_jobs_ilo = 0.0;
+		city.day0_industry_jobs_ilo = 0.0;
+		city.day0_agri_jobs_ilo = 0.0;
+		city.day0_firms = 0.0;
+		city.day0_working_capital = 0.0;
+		city.day0_working_capital_transfer = 0.0;
+		city.day0_seeded = false;
+		if (ws.day0_realistic) {
+			const Variant day0_value = entry.get("day0_realistic", Variant());
+			if (day0_value.get_type() == Variant::DICTIONARY) {
+				const Dictionary day0 = day0_value;
+				city.service_jobs_informal = std::max(0.0,
+					double(day0.get("service_jobs_informal", 0.0)));
+				city.day0_service_jobs_ilo = std::max(0.0,
+					double(day0.get("service_jobs_ilo_target", 0.0)));
+				city.day0_industry_jobs_ilo = std::max(0.0,
+					double(day0.get("industry_jobs_ilo", 0.0)));
+				city.day0_agri_jobs_ilo = std::max(0.0,
+					double(day0.get("agri_jobs_ilo", 0.0)));
+				city.day0_firms = std::max(0.0,
+					double(day0.get("firms", 0.0)));
+				city.day0_working_capital = std::max(0.0,
+					double(day0.get("working_capital", 0.0)));
+				city.day0_working_capital_transfer = std::max(0.0,
+					double(day0.get("working_capital_transfer", 0.0)));
+				city.day0_seeded = bool(day0.get("seeded", false));
+				ws.day0_seeded = ws.day0_seeded || city.day0_seeded;
+			}
+		}
 		// R6b (rework.services_demand, D7): estado ADITIVO. Sem o bloco (save
 		// antigo/ON novo), o marcador fica -1 e a semeadura de transicao roda
 		// no fim do load pelo estado corrente. Com o bloco, le-se e NUNCA se

@@ -1446,6 +1446,34 @@ struct WorldState {
 	// sem entrada usa o fallback declarado do grupo de renda.
 	std::map<std::string, double> service_consumption_shares;
 	// ------------------------------------------------------------------
+	// ESCALA leva 4 (D-ESC-12 / D-ESC-17): definicoes estaticas do dia 0
+	// realista. `sector_employment_2026` e' o arquivo novo da leva 3
+	// (sector_employment_2026.json -> set_sector_employment_2026); os shares
+	// fecham em 1 e a nacao ausente/invalida fica FORA do mapa (no_data), nunca
+	// cai no kServiceShare=0,30. `service_wage_seed` e' o salario convergido
+	// medido pelo proprio jogo (D-ESC-12), com proxy declarado por grupo de
+	// renda. `unemployment_rates` vem do mesmo labor_market_2026.json.
+	// Nenhum dos tres entra no save: sao definicoes de boot.
+	// ------------------------------------------------------------------
+	struct SectorEmployment2026 {
+		double agriculture = 0.0;
+		double industry = 0.0;
+		double services = 0.0;
+		double share_of_total = 0.0;
+		int year = 0;
+		std::string status;
+		std::string method;
+		std::string group;
+		bool valid = false;
+	};
+	std::map<std::string, SectorEmployment2026> sector_employment_2026;
+	bool sector_employment_2026_loaded = false;
+	std::map<std::string, double> unemployment_rates;
+	std::map<std::string, double> service_wage_seed;
+	std::map<std::string, double> service_wage_seed_by_group;
+	double service_wage_seed_global = 0.0;
+	bool service_wage_seed_loaded = false;
+	// ------------------------------------------------------------------
 	// G — AGRICULTURA SAZONAL (save v24). Ver gdextension/src/sim/agriculture.h
 	// e docs/economy/agriculture_seasonal.md.
 	//
@@ -1644,6 +1672,14 @@ struct WorldState {
 	// com o bloco NUNCA re-semeia. Nenhum dos dois vai ao save.
 	bool services_demand = false;
 	bool services_demand_ready = false;
+	// ESCALA leva 4 (D-ESC-17): seed do dia 0 realista. Default compilado
+	// FALSE e SEM flip nesta leva; so' vale com services_demand +
+	// informality_endogenous + investment_endogenous ON. A flag e'
+	// configuracao de MUNDO NOVO: o load nunca re-semeia. `day0_seeded` marca
+	// que a semente rodou (save legado/save ON nao roda de novo).
+	bool day0_realistic = false;
+	bool day0_seeded = false;
+	std::string day0_config_note;
 	// R6c (rework.informality_endogenous): informalidade endogena. Default
 	// COMPILADO FALSE, flip PROIBIDO nesta fase (so' depois de R6d). ON liga a
 	// transicao desempregado->informal por duracao, a rampa de 12 meses, o

@@ -915,6 +915,23 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	}
 	sim_core_.set_investment_endogenous(investment_on);
 	sim_core_.set_investment_industry(industry_on);
+	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
+	// So' vale com o combo completo (services_demand + informality_endogenous +
+	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
+	// tratada como desligada e o motivo vai para o log/status. O seed so' roda
+	// em mundo novo (initialize_world); load nunca re-semeia.
+	{
+		const bool day0_flag = bool(values.get("day0_realistic", false));
+		const bool day0_valid = day0_flag && ws_.services_demand
+			&& ws_.informality_endogenous && investment_on;
+		if (day0_flag && !day0_valid) {
+			UtilityFunctions::push_error(
+				"rework.day0_realistic exige services_demand + "
+				"informality_endogenous + investment_endogenous: flag tratada "
+				"como desligada");
+		}
+		sim_core_.set_day0_realistic(day0_valid);
+	}
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1111,6 +1128,163 @@ Dictionary EconomySim::get_service_consumption_shares_info() const {
 	return out;
 }
 
+// ---------------------------------------------------------------------------
+// ESCALA leva 4 (D-ESC-11) - EMPREGO SETORIAL ILO 2026
+// (data/definitions/economy/sector_employment_2026.json ->
+// `nations.<tag>.{agri,industry,services}`). DEFINICAO estatica, so' lida com
+// `rework.day0_realistic` ON. Shares tem de fechar em 1; nacao invalida fica
+// FORA do mapa (no_data) e o seed recusa. Nenhum fallback para 0,30.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_sector_employment_2026(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	if (nations.is_empty()) {
+		return;
+	}
+	std::map<std::string, WorldState::SectorEmployment2026> parsed;
+	const Array tags = nations.keys();
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary d = entry;
+		WorldState::SectorEmployment2026 row;
+		row.agriculture = static_cast<double>(d.get("agri", -1.0));
+		row.industry = static_cast<double>(d.get("industry", -1.0));
+		row.services = static_cast<double>(d.get("services", -1.0));
+		row.share_of_total = static_cast<double>(d.get("share_of_total", -1.0));
+		row.year = int(d.get("year", 0));
+		row.status = std::string(
+			String(d.get("status", "")).utf8().get_data());
+		row.method = std::string(
+			String(d.get("method", "")).utf8().get_data());
+		row.group = std::string(
+			String(d.get("group", "")).utf8().get_data());
+		const double sum = row.agriculture + row.industry + row.services;
+		if (!std::isfinite(sum) || row.agriculture < 0.0
+				|| row.industry < 0.0 || row.services < 0.0
+				|| std::fabs(sum - 1.0) > 1e-4) {
+			continue;
+		}
+		row.valid = true;
+		parsed[std::string(tag.utf8().get_data())] = row;
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.sector_employment_2026 = std::move(parsed);
+	ws_.sector_employment_2026_loaded = true;
+	status_invalidate();
+}
+
+Dictionary EconomySim::get_sector_employment_2026_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.sector_employment_2026.size());
+	out["loaded"] = ws_.sector_employment_2026_loaded;
+	int ok = 0;
+	int stale = 0;
+	int proxy = 0;
+	for (const auto& entry : ws_.sector_employment_2026) {
+		if (entry.second.status == "ok") {
+			++ok;
+		} else if (entry.second.status == "stale") {
+			++stale;
+		} else {
+			++proxy;
+		}
+	}
+	out["status_ok"] = ok;
+	out["status_stale"] = stale;
+	out["status_proxy"] = proxy;
+	out["source"] = String("sector_employment_2026.json:nations");
+	return out;
+}
+
+// ---------------------------------------------------------------------------
+// ESCALA leva 4 (D-ESC-12) - SALARIO CONVERGIDO DO ESTRATO
+// (data/definitions/economy/service_wage_seed_2026.json). DEFINICAO estatica,
+// so' lida com `rework.day0_realistic` ON. `nations.<tag>.wage` e' medido;
+// `proxy.by_group`/`proxy.global` sao a mediana declarada da amostra. Nacao
+// sem medida usa o proxy do grupo; sem grupo, o global; nunca 0,15 silencioso.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_service_wage_seed(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	const Array tags = nations.keys();
+	std::map<std::string, double> parsed;
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		double wage = -1.0;
+		if (entry.get_type() == Variant::DICTIONARY) {
+			const Dictionary d = entry;
+			wage = static_cast<double>(d.get("wage", -1.0));
+		} else if (entry.get_type() == Variant::FLOAT
+				|| entry.get_type() == Variant::INT) {
+			wage = static_cast<double>(entry);
+		}
+		if (!std::isfinite(wage) || wage <= 0.0) {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = wage;
+	}
+	const Dictionary proxy = root.get("proxy", Dictionary());
+	const Dictionary by_group = proxy.get("by_group", Dictionary());
+	std::map<std::string, double> group_proxy;
+	const Array groups = by_group.keys();
+	for (int index = 0; index < groups.size(); ++index) {
+		const String group = String(groups[index]);
+		const double value = static_cast<double>(by_group.get(group, -1.0));
+		if (!group.is_empty() && std::isfinite(value) && value > 0.0) {
+			group_proxy[std::string(group.utf8().get_data())] = value;
+		}
+	}
+	const double global = static_cast<double>(proxy.get("global", -1.0));
+	if (parsed.empty() && group_proxy.empty()) {
+		return;
+	}
+	ws_.service_wage_seed = std::move(parsed);
+	ws_.service_wage_seed_by_group = std::move(group_proxy);
+	ws_.service_wage_seed_global = (std::isfinite(global) && global > 0.0)
+		? global : 0.0;
+	ws_.service_wage_seed_loaded = true;
+	status_invalidate();
+}
+
+Dictionary EconomySim::get_service_wage_seed_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.service_wage_seed.size());
+	out["loaded"] = ws_.service_wage_seed_loaded;
+	Dictionary by_group;
+	for (const auto& entry : ws_.service_wage_seed_by_group) {
+		by_group[String(entry.first.c_str())] = entry.second;
+	}
+	out["by_group"] = by_group;
+	out["global"] = ws_.service_wage_seed_global;
+	out["source"] = String("service_wage_seed_2026.json:nations.wage");
+	return out;
+}
+
 Dictionary EconomySim::get_rework_params() const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	Dictionary out;
@@ -1227,6 +1401,11 @@ Dictionary EconomySim::get_rework_params() const {
 	out["basket_split"] = ws_.basket_split;
 	// R6b (rework.services_demand): estado efetivo dos servicos por demanda.
 	out["services_demand"] = ws_.services_demand;
+	// ESCALA leva 4 (rework.day0_realistic): estado efetivo do seed do dia 0.
+	out["day0_realistic"] = ws_.day0_realistic;
+	if (!ws_.day0_config_note.empty()) {
+		out["day0_config_note"] = String(ws_.day0_config_note.c_str());
+	}
 	// R6c (rework.informality_endogenous): estado efetivo + curva declarada.
 	out["informality_endogenous"] = ws_.informality_endogenous;
 	out["informality_hazard_delay"] = ws_.informality_hazard_delay;

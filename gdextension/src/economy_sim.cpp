@@ -9,6 +9,7 @@
 #include "sim/bank_crisis.h"
 #include "sim/central_bank.h"
 #include "sim/crisis.h"
+#include "sim/day0_realistic.h"
 #include "sim/ai_brain.h"
 #include "sim/efficiency.h"
 #include "sim/exchange.h"
@@ -509,6 +510,17 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_service_consumption_shares);
 	ClassDB::bind_method(D_METHOD("get_service_consumption_shares_info"),
 	                     &EconomySim::get_service_consumption_shares_info);
+	// ESCALA leva 4: emprego setorial ILO 2026 + salario convergido do estrato.
+	ClassDB::bind_method(D_METHOD("set_sector_employment_2026", "data"),
+	                     &EconomySim::set_sector_employment_2026);
+	ClassDB::bind_method(D_METHOD("get_sector_employment_2026_info"),
+	                     &EconomySim::get_sector_employment_2026_info);
+	ClassDB::bind_method(D_METHOD("set_service_wage_seed", "data"),
+	                     &EconomySim::set_service_wage_seed);
+	ClassDB::bind_method(D_METHOD("get_service_wage_seed_info"),
+	                     &EconomySim::get_service_wage_seed_info);
+	ClassDB::bind_method(D_METHOD("apply_day0_realistic"),
+	                     &EconomySim::apply_day0_realistic);
 	ClassDB::bind_method(D_METHOD("set_region_infra", "data"),
 	                     &EconomySim::set_region_infra);
 	ClassDB::bind_method(D_METHOD("set_region_property", "data"),
@@ -5095,6 +5107,15 @@ void EconomySim::set_sector_employment(const Variant& data) {
 	status_invalidate();
 }
 
+// ESCALA leva 4 (D-ESC-17): aplica o seed do dia 0 realista. Chamado pelo
+// GDScript depois da geografia (forca/renda/precos finais) e antes do primeiro
+// tick. No-op com a flag OFF; o load nao passa por aqui.
+void EconomySim::apply_day0_realistic() {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	sim_core_.seed_day0_realistic();
+	status_invalidate();
+}
+
 // ---------------------------------------------------------------------------
 // B1 â€” ESTRUTURA ETÃRIA (data/definitions/population/age_structure_2026.json)
 //
@@ -5731,6 +5752,34 @@ void EconomySim::set_income_groups(const Variant& data) {
 		return;
 	}
 	ws_.income_groups = std::move(parsed);
+	// ESCALA leva 4 (D-ESC-11): o MESMO labor_market_2026.json traz a taxa ILO
+	// em `nations.<tag>.unemployment_rate`. O mapa de grupos costuma vir de
+	// `income_group_by_nation` (tags -> string), entao a taxa e' lida do bloco
+	// `nations` separadamente. Valor invalido fica fora: o seed recusa a
+	// nacao (no_data), nunca inventa 0%.
+	const Dictionary rate_nations = root.get("nations", Dictionary());
+	const Array rate_tags = rate_nations.keys();
+	for (int index = 0; index < rate_tags.size(); ++index) {
+		const String tag = String(rate_tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = rate_nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary entry_dict = entry;
+		double rate = static_cast<double>(
+			entry_dict.get("unemployment_rate", -1.0));
+		if (!std::isfinite(rate) || rate < 0.0 || rate >= 1.0) {
+			rate = static_cast<double>(
+				entry_dict.get("unemployment_rate_pct", -1.0)) / 100.0;
+		}
+		if (!std::isfinite(rate) || rate < 0.0 || rate >= 1.0) {
+			continue;
+		}
+		ws_.unemployment_rates[std::string(tag.utf8().get_data())] = rate;
+	}
 	++status_static_version_;
 }
 
@@ -6216,6 +6265,31 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		out["service_demand_served_share"] = service_units_demand > 1e-9
 			? std::clamp(service_units_served / service_units_demand,
 				0.0, 1.0) : 0.0;
+	}
+	// ESCALA leva 4 (D-ESC-17/19): contrato do dia 0 realista. OFF nao ganha
+	// chave; ON publica os alvos do seed, o split informal e o capital de giro.
+	if (ws_.day0_realistic) {
+		out["day0_realistic"] = true;
+		if (city.day0_seeded) {
+			out["service_jobs_seed"] = city.service_jobs;
+			out["service_jobs_ilo_target"] = city.day0_service_jobs_ilo;
+			out["service_jobs_informal"] = city.service_jobs_informal;
+			out["service_firms_seed"] = city.day0_firms;
+			out["service_working_capital"] = city.day0_working_capital;
+			out["service_working_capital_transfer"] =
+				city.day0_working_capital_transfer;
+			Dictionary mix;
+			mix["households"] = std::max(0.0, city.pop.service_spend);
+			mix["b2b"] = std::max(0.0, city.opex_revenue);
+			mix["government"] = std::max(0.0,
+				city.service_government_revenue);
+			mix["export"] = std::max(0.0, city.service_export_revenue);
+			mix["target_households"] =
+				day0_realistic::kSeedHouseholdShare;
+			mix["target_non_households"] =
+				1.0 - day0_realistic::kSeedHouseholdShare;
+			out["service_revenue_mix"] = mix;
+		}
 	}
 	// FB b1 (rework.investment_endogenous): contrato de leitura SO' no ON.
 	// OFF nao ganha chave nova (pins R6a/R6b/R6c/R6d).

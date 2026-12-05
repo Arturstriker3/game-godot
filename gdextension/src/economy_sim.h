@@ -924,6 +924,36 @@ public:
 	Dictionary get_service_consumption_shares_info() const;
 
 	/**
+	 * ESCALA leva 4 (D-ESC-11): carrega o emprego setorial ILO
+	 * (sector_employment_2026.json -> `nations.<tag>.{agri,industry,services}`)
+	 * como definição estática do seed do dia 0. Só é lida com
+	 * `rework.day0_realistic` ON. Nação com shares que não fecham em 1 ou
+	 * negativas fica FORA do mapa (no_data); NUNCA cai no kServiceShare=0,30.
+	 */
+	void set_sector_employment_2026(const Variant& data);
+	/** Contagem carregada e cobertura (diagnóstico/guarda anti-silêncio). */
+	Dictionary get_sector_employment_2026_info() const;
+
+	/**
+	 * ESCALA leva 4 (D-ESC-12): carrega o salário convergido do estrato de
+	 * serviço (service_wage_seed_2026.json). `nations.<tag>.wage` é a medida
+	 * (dia 90 do laboratório); `proxy.by_group`/`proxy.global` são a mediana
+	 * declarada da amostra para nação sem medida. Só é lido com
+	 * `rework.day0_realistic` ON; sem valor, o seed recusa (nunca 0,15 mudo).
+	 */
+	void set_service_wage_seed(const Variant& data);
+	/** Contagem carregada + proxy (diagnóstico/guarda anti-silêncio). */
+	Dictionary get_service_wage_seed_info() const;
+
+	/**
+	 * ESCALA leva 4 (D-ESC-17): aplica o seed do dia 0 realista ao mundo NOVO.
+	 * Chamado pelo GDScript DEPOIS da geografia (L/renda/preços finais) e antes
+	 * do primeiro tick. No-op com a flag OFF ou se o mundo já foi semeado; o
+	 * load NUNCA chama este método (save legado/ON não re-semeia).
+	 */
+	void apply_day0_realistic();
+
+	/**
 	 * B5 (D-089): NÍVEL INICIAL de infraestrutura do estado (estrada/energia/
 	 * água, 0..kInfraMaxLevel) por id de estado de `state_regions.json`. O
 	 * GDScript aplica a regra %->nível do dado real

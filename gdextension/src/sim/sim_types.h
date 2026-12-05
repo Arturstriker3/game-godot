@@ -2636,6 +2636,23 @@ struct Region {
 		// a UI; com a flag OFF os dois campos ficam 0 e o caminho e' o de hoje.
 		double service_jobs_formal = 0.0;
 		double service_jobs_legacy = 0.0;
+		// ESCALA leva 4 (D-ESC-18/D-ESC-19): o pool informal de servico e' uma
+		// ALOCACAO declarada (share_servico x emprego informal da nacao), nao
+		// uma segunda contagem de postos. `service_jobs` continua o total
+		// (formal + informal); `service_jobs_formal` e' o que as firmas
+		// formais declaram; `service_jobs_informal` e' o pool own-account.
+		// So' e' escrito com `day0_realistic` ON; OFF fica 0 (sem chave nova).
+		double service_jobs_informal = 0.0;
+		// Diagnostico do seed (ON): alvo ILO por setor, firmas semeadas, capital
+		// de giro transferido e o marcador de que a cidade recebeu a semente.
+		// Runtime/save aditivo; OFF nao ganha chave.
+		double day0_service_jobs_ilo = 0.0;
+		double day0_industry_jobs_ilo = 0.0;
+		double day0_agri_jobs_ilo = 0.0;
+		double day0_firms = 0.0;
+		double day0_working_capital = 0.0;
+		double day0_working_capital_transfer = 0.0;
+		bool day0_seeded = false;
 		// R6b: EMA de 30 d da demanda em unidades por setor (estado D7,
 		// persistido no bloco aditivo), alvo bruto V* e vaga postada do dia
 		// (derivados). `service_demand_day` e' o marcador de dia do ultimo

@@ -405,6 +405,12 @@ public:
 	// Sigma business.jobs. Nunca re-semeia cidade que ja' tem marcador.
 	void set_services_demand(bool on);
 	void seed_services_demand();
+	// ESCALA leva 4 (D-ESC-17): seed do dia 0 realista. A flag e' configuracao
+	// de mundo novo (nao vai ao save); `seed_day0_realistic` so' roda uma vez,
+	// chamado no fim de initialize_world. Nao re-semeia cidade/save que ja'
+	// tem `day0_seeded` e e' no-op com a flag OFF.
+	void set_day0_realistic(bool on);
+	void seed_day0_realistic();
 	// R6c (rework.informality_endogenous): liga a informalidade endogena.
 	// `seed_informality_endogenous` e a transicao declarada (D1/D7): dia 0 =
 	// estado corrente (estoque = inf x desemprego, faixas do fluxo zeradas,
