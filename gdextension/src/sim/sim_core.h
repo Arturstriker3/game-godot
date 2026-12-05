@@ -402,7 +402,8 @@ public:
 	// configuracao (nao vai ao save); o estado novo (EMA + legado) so existe
 	// com ela ON. `seed_services_demand` e' a transicao declarada (D3/D7): dia
 	// 0 = estado corrente — EMA = demanda do dia, legado = service_jobs atual -
-	// Sigma business.jobs. Nunca re-semeia cidade que ja' tem marcador.
+	// (Sigma business.jobs + Sigma aggregate.jobs). Nunca re-semeia cidade que
+	// ja' tem marcador.
 	void set_services_demand(bool on);
 	void seed_services_demand();
 	// ESCALA leva 4 (D-ESC-17): seed do dia 0 realista. A flag e' configuracao
@@ -942,6 +943,11 @@ public:
 	// F8: serviços.
 	int service_sector_index(const std::string& sector) const;
 	void rebuild_service_indexes();
+	// FIX da dieta (ESCALA §12.13): emprego formal de serviço da cidade =
+	// Sigma business.jobs + Sigma aggregate.jobs. O agregado representa a
+	// cauda migrada (D-MEM-01); seed, matching e status usam esta MESMA fonte,
+	// senão o formal zera no dia 1 no caminho ON.
+	double service_formal_jobs(std::size_t city_index) const;
 	double city_food_reserve(const City& city) const;
 	// R5b: custo per capita/dia da categoria (mesma escolha de substituto do
 	// `level_basket_cost`, sem alterar a conta do caminho OFF).

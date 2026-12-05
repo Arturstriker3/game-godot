@@ -488,26 +488,18 @@ double SimCore::labor_day(City& city) {
 	const double service_power = std::clamp(city.power_service_factor, 0.0, 1.0);
 	// R6b (rework.services_demand): a vaga de servico nasce da DEMANDA, nao do
 	// residuo de forca. O estoque de servico e' separado em formal (Sigma
-	// business.jobs) + legado (D2/D3): o legado decai pela separacao natural do
-	// R5d uma vez por dia e NAO e' reposto; as vagas novas sao apenas
-	// `V_posted` (D6: so com caixa). O caminho OFF continua exatamente abaixo.
+	// business.jobs + Sigma aggregate.jobs) + legado (D2/D3): o legado decai
+	// pela separacao natural do R5d uma vez por dia e NAO e' reposto; as vagas
+	// novas sao apenas `V_posted` (D6: so com caixa). O caminho OFF continua
+	// exatamente abaixo.
 	double service_posted_total = 0.0;
 	if (ws_.services_demand) {
-		double formal = 0.0;
+		// FIX da dieta (ESCALA §12.13): formal = Sigma business.jobs +
+		// Sigma aggregate.jobs. A cauda agregada representa as firmas
+		// migradas (D-MEM-01); sem somar as duas, o dia 1 zerava o formal.
 		const std::size_t city_index =
 			static_cast<std::size_t>(&city - ws_.cities.data());
-		if (city_index < ws_.service_by_city.size()) {
-			for (const int index : ws_.service_by_city[city_index]) {
-				const ServiceBusiness& business =
-					ws_.service_businesses[static_cast<std::size_t>(index)];
-				if (business.bankrupt || business.sector < 0
-						|| business.sector >= kMaxServiceSectors) {
-					continue;
-				}
-				formal += std::max(0.0, business.jobs);
-			}
-		}
-		city.service_jobs_formal = formal;
+		city.service_jobs_formal = service_formal_jobs(city_index);
 		if (city.service_demand_day >= 0
 				&& city.service_demand_day < ws_.day) {
 			const double separation_day = employment::kSeparationRateMonth

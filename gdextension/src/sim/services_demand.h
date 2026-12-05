@@ -15,7 +15,8 @@
 //       2021 do grupo) e a inclinacao `kServicesShareSlope` mantem a
 //       distribuicao basico < conforto < luxo; comida/aluguel ficam fora (nao
 //       sao comprados como servico no modelo).
-//   D2  folha unica: `service_jobs_formal` = Sigma business.jobs; o publicado
+//   D2  folha unica: `service_jobs_formal` = Sigma business.jobs +
+//       Sigma aggregate.jobs (a cauda migrada da D-MEM); o publicado
 //       `service_jobs` = formal + legado. No fecho da contabilidade o ON NAO
 //       volta ao alvo residual (`accounting_jobs`, fix 4 do R6b).
 //   D3  legado decai pela separacao natural do R5d e nao e' reposto.

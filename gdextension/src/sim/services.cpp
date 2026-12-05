@@ -180,6 +180,48 @@ void SimCore::rebuild_service_indexes() {
 	}
 }
 
+double SimCore::service_formal_jobs(std::size_t city_index) const {
+	// FIX da dieta (ESCALA §12.13): o livro formal e' a soma das DUAS
+	// representacoes. Os agregados substituem as firmas genericas da cauda
+	// (D-MEM-01/D-MEM-04), entao contar so' `service_businesses` zera o
+	// emprego formal no dia 1 quando a compactacao esta ON.
+	if (city_index >= ws_.cities.size()) {
+		return 0.0;
+	}
+	double formal = 0.0;
+	if (city_index < ws_.service_by_city.size()) {
+		for (const int index : ws_.service_by_city[city_index]) {
+			if (index < 0 || static_cast<std::size_t>(index)
+					>= ws_.service_businesses.size()) {
+				continue;
+			}
+			const ServiceBusiness& business =
+				ws_.service_businesses[static_cast<std::size_t>(index)];
+			if (business.bankrupt || business.sector < 0
+					|| business.sector >= kMaxServiceSectors) {
+				continue;
+			}
+			formal += std::max(0.0, business.jobs);
+		}
+	}
+	if (city_index < ws_.service_aggregate_by_city.size()) {
+		for (const int index : ws_.service_aggregate_by_city[city_index]) {
+			if (index < 0 || static_cast<std::size_t>(index)
+					>= ws_.service_aggregates.size()) {
+				continue;
+			}
+			const ServiceAggregate& aggregate =
+				ws_.service_aggregates[static_cast<std::size_t>(index)];
+			if (aggregate.count <= 0 || aggregate.sector < 0
+					|| aggregate.sector >= kMaxServiceSectors) {
+				continue;
+			}
+			formal += std::max(0.0, aggregate.jobs);
+		}
+	}
+	return formal;
+}
+
 void SimCore::set_service_tail_aggregate(bool on) {
 	// Configuracao de fluxo: o estado agregado, se existir, continua no mundo
 	// para um ON posterior (mesmo contrato das demais flags de leva).
@@ -720,10 +762,10 @@ void SimCore::set_investment_endogenous(bool on) {
 void SimCore::seed_services_demand() {
 	// D3/D7 — transicao A: no primeiro tick ON o mundo NAO salta. A EMA nasce
 	// da demanda publicada do dia e o legado e' a diferenca entre o
-	// `service_jobs` corrente e os postos formais (Sigma business.jobs). Nada
-	// de recalcular emprego: o estoque legado decai pela separacao natural do
-	// R5d a partir daqui. Cidade que ja' tem marcador (`service_demand_day >=
-	// 0`, inclusive vindo do save) NUNCA e' re-semeada.
+	// `service_jobs` corrente e os postos formais (Sigma business.jobs +
+	// Sigma aggregate.jobs). Nada de recalcular emprego: o estoque legado decai
+	// pela separacao natural do R5d a partir daqui. Cidade que ja' tem marcador
+	// (`service_demand_day >= 0`, inclusive vindo do save) NUNCA e' re-semeada.
 	if (!ws_.services_demand) {
 		return;
 	}
@@ -733,18 +775,9 @@ void SimCore::seed_services_demand() {
 		if (city.service_demand_day >= 0) {
 			continue;
 		}
-		double formal = 0.0;
-		if (city_index < ws_.service_by_city.size()) {
-			for (const int index : ws_.service_by_city[city_index]) {
-				const ServiceBusiness& business =
-					ws_.service_businesses[static_cast<std::size_t>(index)];
-				if (business.bankrupt || business.sector < 0
-						|| business.sector >= kMaxServiceSectors) {
-					continue;
-				}
-				formal += std::max(0.0, business.jobs);
-			}
-		}
+		// FIX da dieta (ESCALA §12.13): formal = businesses + aggregates. O
+		// agregado e' a representacao da cauda, nao um emprego a parte.
+		const double formal = service_formal_jobs(city_index);
 		city.service_jobs_formal = formal;
 		city.service_jobs_legacy = std::max(0.0,
 			city.service_jobs - formal);
