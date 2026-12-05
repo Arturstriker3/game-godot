@@ -47,6 +47,9 @@ DATASETS = {
     "service_consumption_shares": os.path.join(
         ECO_DIR, "service_consumption_shares.json"
     ),
+    "food_consumption_shares": os.path.join(
+        ECO_DIR, "food_consumption_shares.json"
+    ),
     "sector_employment_2026": os.path.join(
         ECO_DIR, "sector_employment_2026.json"
     ),
@@ -224,6 +227,55 @@ def check_service(name: str, payload: dict, errors: List[str]) -> None:
                 )
 
 
+def check_food(name: str, payload: dict, errors: List[str]) -> None:
+    for code, entry in payload["nations"].items():
+        if entry.get("year") != payload.get("year"):
+            errors.append("%s: %s com ano != year" % (name, code))
+        hfce = entry.get("share_food_hfce")
+        aic = entry.get("share_food_aic")
+        if hfce is None or not (0.0 < hfce < 1.0):
+            errors.append("%s: %s share_food_hfce fora de (0,1): %s"
+                          % (name, code, hfce))
+        if aic is None or not (0.0 < aic < 1.0):
+            errors.append("%s: %s share_food_aic fora de (0,1): %s"
+                          % (name, code, aic))
+        if hfce is not None and aic is not None and aic > hfce + 1e-6:
+            errors.append(
+                "%s: %s share_food_aic > share_food_hfce (AIC deveria ser o "
+                "denominador maior): %s > %s" % (name, code, aic, hfce)
+            )
+        food = entry.get("food_ppp_usd_bn")
+        hfce_bn = entry.get("hfce_ppp_usd_bn")
+        aic_bn = entry.get("aic_ppp_usd_bn")
+        if food is None or hfce_bn is None or aic_bn is None:
+            errors.append("%s: %s sem food/hfce/aic_ppp_usd_bn" % (name, code))
+        elif not (0.0 < food < hfce_bn <= aic_bn):
+            errors.append(
+                "%s: %s despesas fora de 0 < food < hfce <= aic: %s/%s/%s"
+                % (name, code, food, hfce_bn, aic_bn)
+            )
+        per_capita = entry.get("food_ppp_usd_per_capita_year")
+        if per_capita is not None and per_capita <= 0:
+            errors.append("%s: %s food per capita <= 0: %s"
+                          % (name, code, per_capita))
+    groups = payload.get("group_medians") or {}
+    for group in ("LIC", "LMC", "UMC", "HIC"):
+        block = groups.get(group) or {}
+        if not isinstance(block.get("n"), int):
+            errors.append("%s: group_medians[%s] sem n" % (name, group))
+            continue
+        if block["n"] > 0:
+            median = block.get("median_share_food_hfce")
+            if median is None or not (0.0 < median < 1.0):
+                errors.append("%s: group_medians[%s] mediana invalida: %s"
+                              % (name, group, median))
+    world = (payload.get("diagnostics") or {}).get(
+        "world_share_food_hfce_weighted")
+    if world is None or not (0.0 < world < 1.0):
+        errors.append("%s: world_share_food_hfce_weighted invalido: %s"
+                      % (name, world))
+
+
 def check_sector_employment(name: str, payload: dict, errors: List[str]) -> None:
     statuses: Dict[str, int] = {}
     for code, entry in payload["nations"].items():
@@ -304,6 +356,7 @@ CHECKS = {
     "urban_trajectory_wup": check_urban,
     "labor_market_2026": check_labor,
     "service_consumption_shares": check_service,
+    "food_consumption_shares": check_food,
     "sector_employment_2026": check_sector_employment,
 }
 
