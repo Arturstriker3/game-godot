@@ -1309,6 +1309,95 @@ declarado, não escondido.
     1/90/365; se B2B ou comida falharem, desligar a flag (não re-calibrar o
     dado); OFF pin preservado. **Recomendo**.
 
+#### 11.8.1 Fecho da leva 4 — dia 0 medido, memória e RT (05/12/2026)
+
+**Status: IMPLEMENTADO atrás de `rework.day0_realistic` (default false); sem
+flip e sem merge** (HEAD `de2fd9b0`; commits `b7555afc`, `0485846c`,
+`881555ab`). A validação final roda com o combo
+`day0_realistic + b+c+d + invest(serviços+indústria) + service_tail_aggregate`.
+Fonte medida: `G:/opengs_tmp/r6/escala_diet_val_day0.json` (probe
+`tools/day0_probe_test.gd --days=1`); fonte do desenho: §11.2.2 (USA) e
+§11.2.3 (NGA).
+
+##### Dia 0 medido × desenho
+
+| Variável | USA desenho | USA medido | NGA desenho | NGA medido |
+|---|---:|---:|---:|---:|
+| L | 64,57 M | **64.565.922** (−0,006%) | 19,78 M | **19.775.490** (−0,023%) |
+| u_ILO | 4,282% | **4,282%** (via `u_formal×(1−inf)`) | 3,886% | **3,886%** (idem) |
+| E0 = L(1−u_ILO) | 61,81 M | **61.801.209** | 19,01 M | **19.007.014** |
+| S (serviço) | 49,13 M | **49.120.405** (−0,020%) | 9,47 M | **9.471.290** (+0,014%) |
+| S formal / informal | (split) | **42.734.752 / 6.385.653** (13,000%) | (split) | **648.783 / 8.822.507** (93,150%) |
+| w_s | 0,2095 | **0,209523** | 0,09356 | **0,0935638** |
+| P (folha formal) | 10,29 M (teto) | **8,954 M** | 0,886 M (teto) | **0,0607 M** |
+| R = P/h | 14,92 M | **12,977 M** | 1,284 M | **0,0880 M** |
+| H = φR | 6,71 M | **5,840 M** | 0,578 M | **0,0396 M** |
+| pool 0,55R | 8,21 M | **7,137 M** | 0,706 M | **0,0484 M** |
+| firmas (S_formal/28,5) | 1,72 M | **1.499.465** | 332 mil | **22.764** |
+| `pop.employed` (formal) | — | **61.388.091** | — | **8.556.869** |
+
+- Os campos comparáveis (L, S, w_s) ficam dentro do arredondamento do desenho
+  (≤0,023%); a validação registra **PASS** (§12.12).
+- A folha implementada é **formal × w_s** (D-ESC-18), não S × w_s (teto da
+  tabela). USA fica em 87% do teto; NGA em 6,9%, porque 93,15% do serviço é
+  informal.
+- A receita do dia 0 é o **pool H4** (0,55R): USA 7,137 M; NGA 0,0484 M. A
+  parte das famílias (H) não é receita semeada; vem do gasto.
+- Com `service_tail_aggregate=1` o teto de 6.000 firmas/cidade do OFF é
+  levantado: as firmas publicadas são a contagem estatística `S_formal/28,5`
+  (USA 1.499.465; NGA 22.764), sem um objeto por firma.
+
+##### Memória (guarda de 6 GB)
+
+| Fase | Working set | Firmas (contagem estatística) |
+|---|---:|---:|
+| P0 definições | 409,0 MB | 0 |
+| P1 prédios resolvidos | 569,9 MB | 0 |
+| P2 `initialize_world` | 640,2 MB | 12.608 |
+| **P3 `apply_day0_realistic`** | **680,1 MB** | **12.156.875** |
+| P4 mundo completo | 728,4 MB | 12.156.875 |
+
+- Pico do guard por fase: **mem 0,69 GB; dia 0 0,66 GB; RT 1,44 GB** — todos
+  muito abaixo do teto de 6 GB e do orçamento de 4–6 GB do §12.0.
+- O pico do alocador Godot no P4 é 602,3 MB; o working set de 728,4 MB inclui
+  código/estruturas do processo.
+- 12.156.875 é `Σ aggregate.count` (contagem estatística cidade×setor), não
+  objetos por firma; a dieta substituiu a cauda por agregados.
+
+##### Round-trip (31 = 30+1, dois processos)
+
+- `straight` e `split` com **os mesmos digests**: save `5a96f6b5…` e status
+  `2f49d16b…`; `load_diff` vazio; `failures` vazio.
+- Save de **49.633.114 B (49,63 MB)**; indústria de investimento **861**
+  plantas / **173.995** B no arquivo.
+- O RT não segura dois mundos: o `split` libera o primeiro `EconomySim` antes
+  de restaurar o segundo (transporte binário, §12.11).
+
+##### Achado NGA — `employed`/`unemployment_rate` são o contador FORMAL
+
+No dia 0 o probe publica NGA `employed = 8,56 M` e
+`unemployment_rate = 56,73%`, contra o desenho E0 = 19,01 M e u_ILO = 3,886%.
+**Não é bug do seed; é semântica de campo.** O seed
+(`sim/day0_realistic.cpp:253-260`, D-ESC-18/19) grava
+`pop.unemployed = (u_ILO × L)/(1 − informal)` e
+`pop.employed = L − pop.unemployed`; a métrica ILO é derivada por
+`unemployment_ilo_rate` (`sim/employment.h:60-80`):
+`u_ILO = u_formal × (1 − informal_share)`.
+
+- NGA: `0,567299 × (1 − 0,93150) = 0,03886` = u_ILO 3,886%.
+- USA: `0,049218 × (1 − 0,13000) = 0,04282` = u_ILO 4,282%.
+- E0 ILO = `pop.employed + pop.unemployed × informal` = 19.007.014 (NGA) /
+  61.801.209 (USA); ele é semeado em S/I/A, não em `pop.employed`.
+
+Os absorvidos pela informalidade ficam de propósito no contador formal
+(`pop.unemployed`) e são representados em `service_jobs_informal`. O probe
+agrega só `pop.unemployed/labor_force` como `unemployment_rate` e **não
+publica** `unemployment_ilo`; por isso o campo cru parece 56,7% contra os
+3,886% do desenho. Para comparar com o §11.2, use S/E0/w_s ou derive
+`u_ILO = u_formal × (1 − informal)`. **Nada a consertar no seed nesta leva**;
+fica como item de QA/leitura publicar `unemployment_ilo` e `informal_share` no
+probe do dia 0 (não muda regra).
+
 ### 11.9 Resposta curta: quanto o dia 0 realista fecha do 70×
 
 - **Os quatro elos, com o seed realista (USA/NGA):**
@@ -1747,3 +1836,30 @@ deste escopo.
   contorna pelo transporte binário; fica registrado para uma leva própria.
 - Mudança de resultado econômico: se a equivalência de somas não fechar no
   teste, **não** se ajusta o número; investiga-se a borda.
+
+#### Validação final (PASS pós-fix do harness, 05/12/2026)
+
+O passo 5 rodou em 05/12/2026 (~11:40 BRT) e as três fases saíram com
+`exit=0`; o status gravou **FAIL** apenas por um bug do driver. O
+`escala_diet_val.ps1` original chamava `String(...)` (inexistente no
+PowerShell) nas linhas 104–106, o que deixava `saveEqual`/`statusEqual`
+nulos, e o output do `run_locked` contaminava o retorno de `Invoke-Phase`
+(o exit code virava array). O harness corrigido está versionado em
+`tools/escala_diet_val.ps1` (comparação com `[string]`, `Out-Host` e
+`-NoRun`).
+
+O veredito foi **regenerado só a partir dos artefatos** (`-NoRun`, sem
+reexecutar fase):
+
+- `rt_ok = true`; save `5a96f6b5…` e status `2f49d16b…` idênticos entre
+  `straight` e `split`; `load_diff` vazio; `failures` vazio.
+- `exit_codes = {mem: 0, day0: 0, rt: 0}`; picos do guard **0,69 / 0,66 /
+  1,44 GB**.
+- Dia 0 USA/NGA dentro do arredondamento do §11.2 nos campos comparáveis
+  (≤0,023%); o achado do campo NGA é semântica de `employed`/`unemployment_rate`
+  (contador formal), documentado em §11.8.1.
+- **Status: PASS.** A leva 4 fica caracterizada para o QA; o flip continua
+  proibido (default `false`, sem merge) até o aceite do dono.
+- Os gates 10 d / 90 d do mundo novo pós-dieta ficam para o disparo
+  desanexado na sequência (`escala_diet_on10.json` / `escala_diet_on90.json`),
+  com a mesma guarda de 6 GB.

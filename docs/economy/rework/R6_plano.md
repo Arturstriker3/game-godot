@@ -489,8 +489,22 @@ probe de memória por fase, dia 0 × tabela §11.2 e RT ON
 Saída: `G:/opengs_tmp/r6/escala_diet_val.json`; status em
 `escala_diet_val_status.txt`. Disparado em 05/12/2026 ~11:40 BRT, sem espera.
 
+**Resultado: PASS (pós-fix do harness).** As três fases saíram com `exit=0`;
+o FAIL inicial era bug do driver (`String(...)` nas linhas 104–106 e exit
+code contaminado pelo output do `run_locked`). O harness corrigido foi
+versionado em `tools/escala_diet_val.ps1` (com `-NoRun`) e o veredito foi
+regenerado só dos artefatos: `rt_ok=true`, save `5a96f6b5…`/status
+`2f49d16b…` idênticos, `load_diff` vazio; picos 0,69/0,66/1,44 GB. Dia 0
+USA/NGA ≤0,023% do §11.2 nos campos comparáveis. Achado NGA:
+`employed`/`unemployment_rate` são o contador **formal**
+(`u_ILO = u_formal×(1−informal)`); semântica, não bug do seed — detalhe em
+`ESCALA_desenho.md` §11.8.1.
+
 ### Pendências
 
+- Gates 10 d / 90 d do mundo novo pós-dieta (`escala_diet_on10.json` /
+  `escala_diet_on90.json`) em disparo desanexado; fecham a caracterização da
+  leva 4 para o QA.
 - UI da cauda (D-MEM-05) e flip (só com a validação final + aceite do dono).
 - `from_snapshot_file` não restaura `nation_labor`/nomes de banco no v47; o RT
   contorna com `var_to_bytes` e o conserto fica para uma leva própria.
