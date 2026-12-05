@@ -2501,6 +2501,21 @@ regra de consumo. Ela não os produz:
 desenho). A comida e a poupança são os dois canais que absorvem o
 orçamento; o timing do pagamento é secundário (elo 4).
 
+**Causa exata (fechada na leva B, 05/12/2026).** O envelope D1 existia e
+rodava, mas era aplicado ao **orçamento discricionário** (`target` dos
+degraus 2..4), não ao consumo total. O serviço era carvado de dentro da
+cesta de bens: `service_money = share_l × target_l`, com `Σ target_l`
+excluindo comida e aluguel. O agregado batia `σ` do *orçamento*, nunca
+`σ` do consumo — EUA dia 10, `pop.service_spend` 0,618 M sobre um consumo
+de 3,683 M = **16,8%**, contra o `share_total` ICP de **60,6%**. A segunda
+metade do erro é a agregação: `S/(S+N)=σ` é da **cidade**, não de cada
+quintil. Aplicada por quintil, o pobre bate no teto de renda e o rico
+(com N pequeno) não puxa o total; a soma ficava em **53,2%** no dia 10.
+O conserto (C-HH-H, §14.9) deriva o total do consumo agregado,
+`S = σ/(1−σ)·N`, com o serviço **aditivo** aos bens, e distribui por
+water-filling com teto de orçamento por estrato. Comida, aluguel e
+poupança-alvo continuam pagos primeiro; nenhuma constante nova.
+
 #### Elo 4 — C1: a receita chega, mas depois e menor que a folha
 
 A folha é paga no **início** do dia, do caixa de ontem; a receita chega
@@ -2810,8 +2825,70 @@ separações são repostas, não zeradas.
   0 diffs (46,44 MB).
 - **`sim_unit_tests`:** 396/396 casos, 14.135 asserções, exit 0.
 
-**Pendência declarada (Leva B — C-HH-H).** O gasto de serviço das famílias
-(H) **não sobe** com a renda em dia: EUA 0,827 M (dia 1) → 0,618 M (dia
-10) contra um H alvo de 6,71–8,02 M. A Leva A só garante que o circuito
-começa no ponto fixo (E0, P, W/H4 e matching consistentes); a demanda
-doméstica de serviço continua sendo o próximo elo (§14.6, C-HH-H).
+**Pendência da Leva A (resolvida na leva B).** O gasto de serviço das
+famílias (H) **não subia** com a renda em dia: EUA 0,827 M (dia 1) → 0,618 M
+(dia 10) contra um H alvo de 6,71–8,02 M. A causa e o conserto estão no
+§14.9.
+
+### 14.9 Implementação da leva B — C-HH-H (05/12/2026)
+
+Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, base
+`5c279422`; commits `97b57a51` (contrato aditivo), `e30f56b0` (OFF bit a
+bit) e `4126e73d` (share agregado + water-filling). **Nenhuma constante
+nova**: `σ` é o `share_total` do ICP 2021 (`service_consumption_shares.json`)
+e `σ/(1−σ)` é a definição de participação.
+
+**Contrato.** O envelope D1 guarda a **forma** por degrau (básico <
+conforto < luxo) e o **total** do serviço é `S = σ/(1−σ)·N`, onde `N` é o
+consumo não-serviço realizado (comida + aluguel + bens). O serviço é
+**aditivo** à cesta (não reduz `target`), pago **depois** dos bens. O teto
+é o orçamento do dia (`needs_budget − bens`), então comida, aluguel e
+poupança-alvo continuam na frente; sem renda, `S` fica abaixo de `σ·C` e
+não inventa gasto. `S` é **único por cidade**: o water-filling distribui
+por `N_s`, capa cada quintil pelo seu orçamento e manda a sobra aos que têm
+folga. `services_demand=false` continua no caminho legado, na mesma ordem
+de operações (OFF 10 d `d5365133` byte-igual).
+
+**Arquivos.** `gdextension/src/sim/services_demand.h` (helper
+`service_total_for_consumption`), `gdextension/src/sim/consumption.cpp`
+(`allocate_maslow`) e `gdextension/tests/test_maslow.cpp` (3 casos C-HH-H,
+um deles com 2 quintis sem orçamento e 3 com folga).
+
+**Medição (sonda `G:/opengs_tmp/r6/sustB_diag11_final.json`, EUA; XGS/dia).**
+
+| dia | gasto serv antes | gasto serv depois | C depois | serv/C | rev. famílias | B2B | governo | H alvo (φR) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 0,827 M | **2,534 M** | 4,180 M | 0,6063 | 2,534 M | 4,541 M | 3,662 M | 6,712 M |
+| 2 | 0,751 M | **4,834 M** | 7,972 M | 0,6063 | 4,834 M | 4,117 M | 3,662 M | 6,969 M |
+| 5 | 0,707 M | **4,834 M** | 7,973 M | 0,6063 | 4,834 M | 3,479 M | 3,662 M | 7,567 M |
+| 10 | 0,618 M | **4,844 M** | 7,990 M | 0,6063 | 4,844 M | 2,995 M | 3,662 M | 8,545 M |
+
+EUA: serviço **×7,8** no dia 10 e a participação no consumo vai de
+**16,8% para 60,6%** (exatamente o `σ` ICP). A receita total de serviço
+sobe de 7,73 M para 11,96 M; as famílias passam a pagar 4,84 M (antes
+0,62 M) e o H4 (B2B+governo) fica em ~6,66 M — o circuito deixa de ser
+sustentado só pelo H4. NGA: 0,068 → 0,729 M (×10,7), `serv/C` 52,97% com
+`σ=53,40%` (o teto de orçamento morde um pouco). ILO EUA 4,28 → 3,69% e
+NGA 11,02 → 10,33% no dia 10: a mesma trajetória estável da leva A.
+
+**Resíduo declarado (não calibrado).** O H alvo de φR é 8,55 M e o gasto
+realizado é 4,84 M porque o **C** realizado é 7,99 M, não os 11,07 M do
+ponto fixo: o consumo não-serviço `N` é 3,15 M contra 4,36 M. O envelope
+entrega `σ×C` exato; o que falta é o tamanho da cesta não-serviço
+(bens/aluguel) e/ou o piso de poupança. Re-ancorar `needs.json`/cesta ou o
+piso de poupança exige dado e decisão do dono — fica como **desenho**, não
+como constante silenciosa.
+
+**Provas.**
+- `sim_unit_tests`: **399/399**, 14.152 asserções, exit 0.
+- **OFF 10 d:** `trajectory=d5365133` byte-igual ao pin.
+- **RT ON 31 = 30+1:** save `dbd383d6…`/status `5749ee9b…`, 0 diffs
+  (46,59 MB); straight == split.
+- **Gates ON (desanexados, guarda de 6 GB):** `escala_sustB_on10.json`
+  `trajectory=c45c74ec`, 0 falências/0 violações, drift `−0,0034969`, comida
+  `0/179`; `escala_sustB_on90.json` `trajectory=96c44cd1`, 0
+  falências/0 violações, drift `−0,003151`, comida `23/179`. No 90 d o
+  R5.0 global cai de **0,122015** (leva A) para **0,106011** (mais demanda
+  de serviço → mais emprego), sem falência/violação; a comida v2 fica em
+  23/179, igual à leva A. Não é desestabilização do ILO: é o canal de
+  emprego respondendo ao gasto que passou a fluir.

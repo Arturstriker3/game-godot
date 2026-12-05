@@ -581,7 +581,43 @@ drift −0,003497, comida 0/179) e `escala_sustA_on90.json`
 `save=41e5d53e…`/`status=36c279ce…`, 0 diffs (46,44 MB). `sim_unit_tests`
 **396/396 casos, 14.135 asserções**, exit 0.
 
-**Pendência declarada (Leva B):** o gasto de serviço das famílias não sobe
-com a renda em dia (EUA 0,827 M no dia 1 → 0,618 M no dia 10 contra um H
-alvo de 6,7–8,0 M). É o C-HH-H do §14.6 — fora desta leva.
+## Sustentação leva B — demanda de serviço (05/12/2026)
 
+Fecha o **C-HH-H** do §14.6/`ESCALA_desenho.md` §14.9. Base `5c279422`;
+commits `97b57a51` (serviço aditivo como fatia do consumo total),
+`e30f56b0` (OFF bit a bit) e `4126e73d` (σ do agregado + water-filling).
+Nenhuma constante de comportamento calibrada.
+
+**Causa.** O envelope D1 era aplicado só ao orçamento discricionário dos
+degraus Maslow 2..4 (`target` sem comida/aluguel), e o serviço era carvado
+de dentro da cesta de bens. O agregado batia `σ` do orçamento, não do
+consumo: EUA dia 10, 0,618 M sobre 3,683 M = **16,8%** contra `σ=60,6%`.
+Além disso, `S/(S+N)=σ` é da **cidade**, não de cada quintil; por quintil,
+o pobre batia no teto e o rico (N pequeno) não puxava o total (53,2%).
+
+**Contrato.** `S = σ/(1−σ)·N`, com `N` = comida + aluguel + bens realizados;
+serviço **aditivo** à cesta, pago depois dos bens, capado pelo orçamento do
+dia (`needs_budget − bens`). O total é único por cidade e o water-filling
+distribui por `N_s`, capando cada quintil e redistribuindo a sobra. Comida,
+aluguel e poupança-alvo continuam na frente; sem renda, `S` fica abaixo de
+`σ·C`. OFF 10 d `d5365133` byte-igual.
+
+**Resultado (EUA, sonda `sustB_diag11_final.json`).** Gasto de serviço
+0,618 M → **4,844 M** no dia 10 (×7,8); `serv/C` 16,8% → **60,6%**;
+receita de serviço 7,73 M → 11,96 M; famílias 0,62 M → 4,84 M; B2B+governo
+~6,66 M (o circuito deixa de ser sustentado só pelo H4). NGA 0,068 →
+0,729 M (×10,7), `serv/C` 52,97% com `σ=53,40%`. ILO EUA 3,69% e NGA
+10,33% no dia 10 (mesma trajetória da leva A).
+
+**Resíduo (desenho, não calibrado).** H alvo 8,55 M vs 4,84 M porque
+`C` realizado = 7,99 M (não os 11,07 M do ponto fixo): `N` = 3,15 M contra
+4,36 M. O envelope entrega `σ×C`; falta tamanho da cesta não-serviço/
+piso de poupança — re-âncora com dado é decisão do dono.
+
+**Provas.** `sim_unit_tests` **399/399** (14.152 asserções); OFF 10 d
+`d5365133`; RT ON 31 `dbd383d6…`/`5749ee9b…` 0 diffs (46,59 MB); gates
+ON `escala_sustB_on10.json` (`c45c74ec`, comida `0/179`, drift
+`−0,0034969`) e `escala_sustB_on90.json` (`96c44cd1`, comida `23/179`,
+drift `−0,003151`), 0 falências/0 violações. No 90 d o R5.0 global cai de
+0,122015 (leva A) para **0,106011** (mais demanda de serviço → mais
+emprego), sem falência/violação; comida v2 23/179, igual à leva A.
