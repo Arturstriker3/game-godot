@@ -1927,9 +1927,23 @@ livro de 80 jobs em 4 firmas individuais × 1 agregado (`count = 4`) e roda
   dos dois fixes; os 2 arquivos novos entram na lista do CMake).
 - Gates 10 d / 90 d pós-fix disparados **desanexados** sob `run_locked.ps1`
   com guarda de 6 GB: saídas `G:/opengs_tmp/r6/escala_fix_on10.json` e
-  `escala_fix_on90.json` (status em `gates_fix_r6_status.txt`). A leitura
-  (ILO, comida v2, drift, memória) fica para quando os artefatos fecharem; o
-  esperado é o ILO sair da casa dos ~20% porque o formal volta a ser contado.
+  `escala_fix_on90.json` (status em `gates_fix_r6_status.txt`).
+- **Gate 10 d fechado (`escala_fix_on10.json`, 05/12 14:10 BRT):**
+  `trajectory_sha256 = 604febe0…`, `drift = −0,003497`, comida v2 **0/179**
+  (mediana 1,0000), 0 violações, 0 falências, 0 travados; pico do guard
+  **1,17 GB**. ILO global **20,9098%** (USA 20,34%, NGA 13,00%; formal
+  `unemployment_rate` global 53,26%).
+- **Achado do gate 10 d (não maquiar):** o ILO **não caiu** — o pré-fix
+  `escala_diet_on90.json` no dia 10 marcava 20,9105% (Δ −6,8e−6, ruído de
+  float). Isso é esperado *depois* da causa: o bug do formal era de
+  **publicação** (`service_jobs_formal = 0`), não do total. O matching e a
+  renda usam `service_jobs = formal + legado`; como o legado absorvia o
+  formal zerado, o total era o mesmo e o `pop.unemployed` não mudava. O ILO
+  de ~20% é o nível estrutural do R6b neste mundo, não o efeito direto do
+  campo publicado. A avaliação contra a banda R5d fica de pé, mas **sem**
+  esperar que este fix, sozinho, derrube o ILO. O gate 90 d
+  (`escala_fix_on90.json`) segue em execução para confirmar o nível/tendência
+  e o equilíbrio; os caminhos ficam anotados para leitura posterior.
 
 ---
 

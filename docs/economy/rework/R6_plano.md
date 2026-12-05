@@ -513,7 +513,12 @@ sem flip e sem merge:
 `sim_unit_tests` **393/393 (14.112 asserções)**, exit 0. A DLL Debug foi
 refeita (14:08 BRT) e os gates pós-fix rodam desanexados com guarda de 6 GB:
 `G:/opengs_tmp/r6/escala_fix_on10.json` / `escala_fix_on90.json`
-(status `gates_fix_r6_status.txt`). Detalhe em `ESCALA_desenho.md` §12.13.
+(status `gates_fix_r6_status.txt`). O 10 d fechou com trajectory `604febe0…`,
+drift −0,003497, comida v2 0/179 e 0 violações; o ILO global ficou em
+20,9098% — **não caiu** vs o pré-fix (20,9105% no dia 10), porque o formal
+publicado não é o total que alimenta o matching (`service_jobs = formal +
+legado`); o bloqueador era de publicação, não do emprego total. O 90 d segue
+em execução. Detalhe e hipótese em `ESCALA_desenho.md` §12.13.
 
 ### Pendências
 
