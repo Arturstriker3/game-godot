@@ -59,6 +59,11 @@ const LABOR_MARKET_PATH := "res://data/definitions/economy/labor_market_2026.jso
 ## R6b: share_total ICP 2021 por nacao (envelope D1 com `--services-demand=1`).
 ## A carga e' inerte com a flag OFF, entao nao altera os pins default.
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+## ESCALA leva 4 (D-ESC-11/12/17): emprego setorial ILO 2026 e w_s convergido.
+## Lidos sempre (carga inerte no OFF); com `day0_realistic` ON a ausencia faz o
+## seed recusar em vez de cair no kServiceShare=0,30 / w=0,15.
+const SECTOR_EMPLOYMENT_2026_PATH := "res://data/definitions/economy/sector_employment_2026.json"
+const SERVICE_WAGE_SEED_PATH := "res://data/definitions/economy/service_wage_seed_2026.json"
 
 var _days := 60
 var _save_at := 30
@@ -101,6 +106,10 @@ var _investment_endogenous_set := false
 # FB b2: sub-chave industrial (`--investment-industry=0/1`).
 var _investment_industry_on := false
 var _investment_industry_set := false
+# ESCALA leva 4 (rework.day0_realistic): seed do dia 0 realista. Sem override
+# vale o rework.json (default FALSE; sem flip). Exige o combo b+c+d+invest.
+var _day0_realistic_on := false
+var _day0_realistic_set := false
 ## R5g: carrega o grupo de renda ANTES do mundo (semente por grupo). Default
 ## false = pins de save/load inalterados; true = exercita o seed novo.
 var _informality_groups := false
@@ -201,6 +210,13 @@ func _init() -> void:
 			_investment_industry_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_investment_industry_set = true
+		elif arg.begins_with("--day0-realistic="):
+			_day0_realistic_on = arg.split("=", true, 1)[1] != "0"
+			_day0_realistic_set = true
+		elif arg.begins_with("--day0-realistic"):
+			_day0_realistic_on = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+			_day0_realistic_set = true
 		elif arg.begins_with("--maslow-elasticity="):
 			_maslow_elasticity = _parse_triplet(
 				arg.split("=", true, 1)[1])
@@ -244,6 +260,10 @@ func _init() -> void:
 		_investment_industry_on = \
 			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
 		_investment_industry_set = true
+	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
+		_day0_realistic_on = \
+			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
+		_day0_realistic_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -365,6 +385,27 @@ func _load_chains(sim) -> void:
 				shares_info = raw
 		print("[rt] R6b share_total ICP: %d nacoes" \
 			% int(shares_info.get("nations", 0)))
+	# ESCALA leva 4 (D-ESC-12): emprego setorial ILO 2026 + w_s convergido.
+	# Carga inerte no OFF; o seed dia-0 usa no mundo direto (nunca no load).
+	if sim.has_method("set_sector_employment_2026"):
+		sim.set_sector_employment_2026(
+			_load_dict(SECTOR_EMPLOYMENT_2026_PATH))
+		var sector_info: Dictionary = {}
+		if sim.has_method("get_sector_employment_2026_info"):
+			var raw_sector: Variant = sim.get_sector_employment_2026_info()
+			if raw_sector is Dictionary:
+				sector_info = raw_sector
+		print("[rt] ESCALA emprego ILO 2026: %d nacoes" \
+			% int(sector_info.get("nations", 0)))
+	if sim.has_method("set_service_wage_seed"):
+		sim.set_service_wage_seed(_load_dict(SERVICE_WAGE_SEED_PATH))
+		var wage_info: Dictionary = {}
+		if sim.has_method("get_service_wage_seed_info"):
+			var raw_wage: Variant = sim.get_service_wage_seed_info()
+			if raw_wage is Dictionary:
+				wage_info = raw_wage
+		print("[rt] ESCALA w_s medido: %d nacoes" \
+			% int(wage_info.get("nations", 0)))
 	# B1: estrutura etária por nação (definição estática), antes de criar o
 	# mundo — e antes do `from_dict`, que semeia as coortes na migração.
 	if sim.has_method("set_age_structure"):
@@ -458,6 +499,11 @@ func _load_chains(sim) -> void:
 		if _investment_industry_set:
 			params["investment_endogenous_industry"] = \
 				_investment_industry_on
+		# ESCALA leva 4 (rework.day0_realistic): default do JSON (false).
+		params["day0_realistic"] = bool(
+			_load_dict(REWORK_PATH).get("day0_realistic", false))
+		if _day0_realistic_set:
+			params["day0_realistic"] = _day0_realistic_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -489,13 +535,26 @@ func _load_chains(sim) -> void:
 				"investment_endogenous_industry", false))
 		if _investment_industry_set:
 			industry_on = _investment_industry_on
-		if services_on or informality_on or investment_on or industry_on:
+		var day0_on := bool(
+			_load_dict(REWORK_PATH).get("day0_realistic", false))
+		if _day0_realistic_set:
+			day0_on = _day0_realistic_on
+		if services_on or informality_on or investment_on or industry_on \
+				or day0_on:
 			sim.set_rework_params({
 				"services_demand": services_on,
 				"informality_endogenous": informality_on,
 				"investment_endogenous": investment_on,
 				"investment_endogenous_industry": industry_on,
+				"day0_realistic": day0_on,
 			})
+
+
+## ESCALA leva 4: `day0_realistic` efetivo (override > rework.json).
+func _day0_enabled() -> bool:
+	if _day0_realistic_set:
+		return _day0_realistic_on
+	return bool(_load_dict(REWORK_PATH).get("day0_realistic", false))
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
@@ -538,6 +597,19 @@ func _make_world() -> Object:
 	# mundo direto e ao restaurado (o `from_dict` não as traz do save).
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
+	# ESCALA leva 4 (D-ESC-17): seed do dia 0 realista so' no mundo direto,
+	# depois das definicoes e do urbano, antes do primeiro tick. O load nunca
+	# chama este metodo; o save carrega `day0_seeded=true` e nao re-semeia.
+	if _day0_enabled() and sim.has_method("apply_day0_realistic"):
+		sim.apply_day0_realistic()
+		var rework_state: Dictionary = {}
+		if sim.has_method("get_rework_params"):
+			var raw_params: Variant = sim.get_rework_params()
+			if raw_params is Dictionary:
+				rework_state = raw_params
+		var effective := bool(rework_state.get("day0_realistic", false))
+		print("[rt] ESCALA day0_realistic=1 efetivo=%s" % [
+			"sim" if effective else "nao"])
 	return sim
 
 
