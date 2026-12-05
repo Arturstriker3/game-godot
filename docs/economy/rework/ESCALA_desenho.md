@@ -3617,3 +3617,86 @@ alvo.
 - Reprodução: `G:/opengs_tmp/r6/diag_ilo_dist.js`, `diag_ilo_hyp.js`,
   `diag_ilo_flow.js`, `diag_ilo_fix.js`, `diag_ilo_tables.js` (só leitura
   dos artefatos; nenhuma sonda nova, nenhum lock).
+
+## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
+
+**Escopo: implementação das correções do §15.4, todas gated por
+`rework.day0_realistic` ON.** O mundo default OFF (flag false) não muda: o
+gate 10 d continua `trajectory=d5365133` e o RT OFF 31 mantém os pins
+`21574544`/`634fabfe`. C5 (cobertura EMP_NIFL) fica fora desta leva.
+
+### 16.1 C1 — domínio do split formal/informal (C1-A do §15.4)
+
+- **Seed** (`gdextension/src/sim/day0_realistic.cpp`):
+  `u_formal = u_alvo` (sem `/ (1 - informal)`), `desempregado = u_alvo × L` e
+  `empregado = L − desempregado`. O quociente antigo estourava ≥ 1 em AGO,
+  MWI, LSO, SDN, TCD, GAB, BFA e BWA e o clamp zerava o emprego no dia 0.
+- **Métrica publicada** (`gdextension/src/sim/employment.h`,
+  `published_ilo_rate`): com `day0_realistic` ON, `u_ilo = desempregado / L`
+  (sem o fator `1 − informal`); foi a variante C1-A, coerente com EMP_NIFL =
+  share do emprego. OFF mantém `u_formal × (1 − informal)` bit a bit. Os três
+  pontos de publicação (`status_city`, `status_nation`, `get_region_status`)
+  usam o helper.
+- **Teste** `ESCALA C1` em `gdextension/tests/test_day0_realistic.cpp` cobre
+  as 8 nações: emprego > 0, `u_formal = alvo` e a métrica ON = alvo.
+
+### 16.2 C2 — fricção por nação derivada do alvo
+
+- Áncoras no `employment.h`: `s* = u_alvo` (o “ou `u_alvo_n` se C1-A entrar”
+  do §15.4-C2), `match_n = sep × (1 − s*) / s*`, com `sep = 0,02` global,
+  `match_n ∈ (0, 1]` e piso positivo para alvo no teto.
+- `gdextension/src/sim/labor.cpp` aplica `match_n` por `city.nation` quando
+  `day0_realistic` ON e não há override explícito de
+  `people.match_rate_month` (o override de laboratório vence). Nação sem alvo
+  fica no default global; o seed já marca `no_data`.
+- **Teste** `ESCALA C2`: `sep / (match + sep) = s* = alvo`, saturação em 0,999
+  sem match negativo/divisão por zero.
+
+### 16.3 C3 — seed da demanda de serviço alinhado à vaga do tick
+
+- `gdextension/src/sim/day0_realistic.cpp`: para cada setor,
+  `service_demand_ema[setor] = (day0_service_jobs_ilo × peso_setor) /
+  jobs_per_unit` e `service_v_posted[setor] = day0_service_jobs_ilo ×
+  peso_setor` (mesmos pesos das firmas). O marcador `service_demand_day` evita
+  que o `seed_services_demand` do primeiro tick reescreva a EMA. Agricultura e
+  indústria continuam estoque legado declarado fora do serviço (`legacy = 0`).
+- **Teste** `ESCALA C3`: `Σ EMA × jobs_per_unit = Σ V_posted =
+  day0_service_jobs_ilo` e o marcador igual ao dia.
+
+### 16.4 C4 — proxy declarado para os 9 `no_data` setoriais
+
+- `tools/data_pipeline/build_sector_employment.py`: as 9 nações sem nenhum ano
+  completo (CAF, DMA, ERI, KNA, LBY, PRK, SAH, TKM, XKX) recebem a MESMA regra
+  de proxy do arquivo (mediana do grupo renormalizada; grupo com < 5
+  observações ou INX → mediana global), `status=proxy`, `proxy=true` e a flag
+  no diagnóstico (`coverage.proxy_fill`). `data/definitions/economy/
+  sector_employment_2026.json` foi regenerado; os 170 registros observados não
+  mudaram.
+- `gdextension/src/edge/definitions_loader.cpp` lê `proxy` e o info publica
+  `proxy_flag`; o seed aceita a linha como `valid` (não cai no `continue`).
+- **Teste** de dados: a suíte C++ continua 408/408; os 3 `no_data` com alvo
+  ILO (DMA, KNA, LBY) ficam dentro de ±2 p.p. na sonda de 10 d.
+
+### 16.5 Medição da sonda ON 10 d (`day0_probe --nations=all`)
+
+Artefato: `G:/opengs_tmp/r6/ilo_fix_on10.json` (bruto
+`ilo_fix_on10_raw.json`; lock `G:/opengs_tmp/opengs_godot_test.lock`, guarda
+6 GB). Baseline do §15.1: **136/172 dentro, ILO global 6,26%**.
+
+| grupo | n | dentro ±2 | ILOsim(pw) | ILOalvo(pw) | bias (pp) |
+|---|---:|---:|---:|---:|---:|
+| LIC | 26 | 26 | 5,77% | 5,60% | +0,17 |
+| LMC | 47 | 47 | 5,39% | 5,15% | +0,24 |
+| UMC | 45 | 45 | 5,97% | 5,90% | +0,07 |
+| HIC | 53 | 53 | 4,54% | 4,53% | +0,02 |
+| INX | 1 | 1 | 7,60% | 7,53% | +0,08 |
+| **total** | **172** | **172** | **5,42%** | **5,30%** | **+0,12** |
+
+- As 8 nações do §15.1 (e) ficam em `u_ilo = alvo` (erro +0,04 a +0,54 p.p.).
+- Nenhuma nação fora de ±2 p.p.; o ILO global vai de 6,26% para 5,42% (alvo
+  ponderado 5,30%).
+- **Round-trip 31 = 30+1:** OFF save `7f53cd2e`/status `634fabfe` (pin v47;
+  `21574544` era v46); ON save `18bf2487`/status `4d12f59f` (0 diffs nos dois).
+  O ON re-baselina por construção (C1–C4 mudam o mundo `day0_realistic`); o
+  OFF não muda.
+- O gate ON 90 d fica para o gate seguinte (não foi rodado nesta tarefa).
