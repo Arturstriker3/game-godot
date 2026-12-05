@@ -2383,6 +2383,11 @@ cheia do mundo salta **34,93 → 118,69 M no dia 1→2** (3,4×) e a receita
 degraus** (dia 1 e dia 2) e um platô. O resto da tabela é a conta dessa
 fratura.
 
+**Implementação (05/12/2026):** os quatro contratos do §14.6
+(C-EMP-SEED, C-WAGE-SEED, C-H4-DENOM, C-MATCH) foram implementados e
+medidos. A série diária antes/depois, os gates e a pendência da Leva B
+estão no **§14.8**.
+
 ### 14.2 A cadeia do vazamento, elo por elo
 
 #### Elo 0 — dia 0→1: o E0 do seed não é estoque de vagas
@@ -2728,3 +2733,85 @@ canal; ele é **desmontado no seed** em três pontos (E0 × vagas, w_s ×
 são consequências. A leva certa é **A (contrato do seed)**, depois
 **B (demanda/H4)** e só então **C (H5/LIC)**; sem A, qualquer calibração
 de h/φ/H4 mede um mundo que não começou no ponto fixo.
+
+### 14.8 Implementação da leva A — os 4 contratos (05/12/2026)
+
+Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, base
+`280bca19` (diagnóstico; HEAD da medição `ebeefca9`). Quatro fixes de
+**CONTRATO**, nenhuma constante de comportamento calibrada: o objetivo é o
+dia 1 == dia 0 em emprego/folha (± separações naturais) por construção.
+Sonda de leitura `G:/opengs_tmp/r6/sustA_diag11.*` (11 estados, 10 ticks,
+~71 s); gates `escala_sustA_on10/on90.json` sob o lock e guarda de 6 GB.
+
+**Os contratos e onde estão.**
+
+- **C-EMP-SEED** (`labor.cpp`, `SimCore::labor_day`): no primeiro tick com
+  `rework.day0_realistic`, as células de emprego nascem do **E0**
+  (`pop.employed_by_level`), não da releitura das vagas de serviço. O E0
+  inclui indústria/agricultura ILO, que não têm vaga modelada; passar pelas
+  vagas jogava **288,5 M** de empregos no mundo para o desemprego em um
+  tick. Sem o seed, a restauração do estoque de serviço continua bit a bit.
+- **C-WAGE-SEED** (`day0_realistic.cpp`): o seed distribui `w_s` por
+  `pop.wage_by_level` (razão de escolaridade declarada) de modo que
+  `Σ(mix × salário) == w_s`, e marca `wage_anchored`. A folha do dia 1 paga
+  o **P do desenho**; o `update_wages` usa a rigidez em vez de entrar
+  direto na âncora de TFP.
+- **C-H4-DENOM** (`day0_realistic.{h,cpp}`): W, R e H4 usam a **mesma
+  base da folha que sustentam** (`S_total × w_s`), não o formal. EUA +15%
+  (W 8,95 → 10,29 M; H4 7,135 → 8,21 M); NGA 14,6× (W 0,061 → 0,886 M;
+  H4 0,0484 → 0,706 M). A transferência continua limitada à poupança acima
+  da reserva de comida e nunca imprime dinheiro.
+- **C-MATCH** (`labor.cpp`): `V_posted` é um **fluxo de vagas NOVAS**; o
+  matching recebe a posição total (emprego atual + `V_posted`) e o
+  `employment::step` subtrai o emprego, sobrando o fluxo. As separações
+  naturais são repostas quando há vaga + caixa. Sem `services_demand` o
+  caminho continua o de hoje.
+
+**Série diária — EUA** (milhões de XGS/dia; ILO em %; sonda realista).
+
+| dia | ILO antes | ILO depois | E antes | E depois | folha cheia antes | folha cheia depois | C1 depois |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 4,28 | 4,28 | 61,39 | 61,39 | 0,00 | 0,00 | 0,00 |
+| 1 | 20,77 | **4,28** | 49,15 | **61,39** | 4,21 | **10,29** | 0,00 |
+| 2 | 20,82 | 4,23 | 49,12 | 61,43 | 32,43 | 10,65 | 0,00 |
+| 5 | 20,62 | 4,01 | 49,02 | 61,54 | 31,70 | 11,28 | 1,22 |
+| 10 | 20,34 | **3,69** | 48,86 | **61,71** | 30,42 | 12,30 (8,51 pago) | 3,79 |
+
+**Série diária — NGA** (milhões).
+
+| dia | ILO antes | ILO depois | E antes | E depois | folha cheia antes | folha cheia depois |
+|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 11,02 | 11,02 | 8,56 | 8,56 | 0,00 | 0,00 |
+| 1 | 13,13 | **11,02** | 6,40 | **8,56** | 0,28 | **0,60** |
+| 2 | 13,15 | 10,99 | 6,40 | 8,57 | 0,71 | 0,87 |
+| 10 | 13,00 | **10,42** | 6,37 | **8,80** | 0,70 | 0,84 (100% pago) |
+
+**Leitura.** O ILO do dia 0→1 deixa de saltar: EUA 4,28 → 4,28 (antes
+20,77), NGA 11,02 → 11,02 (antes 13,13). Em 10 dias os dois ficam **perto
+do semeado** (EUA 3,69%, NGA 10,42%), com a deriva de matching para baixo
+(EUA +0,32 M de empregos; NGA +0,24 M). A folha cheia do EUA do dia 1 é o
+**P do desenho** (10,29 M) e não salta no dia 2 (10,65 M); o C1 do dia 10
+cai de 22,76 M (antes) para 3,79 M. As contratações implícitas
+(`ΔE + sep·E`, sep = 0,02/30) são **≈73–80 mil/dia** no EUA e **≈17–42
+mil/dia** no NGA, contra **32,6 mil / 4,25 mil** de separação — as
+separações são repostas, não zeradas.
+
+**Gates (sob o lock).**
+
+- `escala_sustA_on10.json`: `trajectory=d3e6a502`, 0 falências, 0
+  violações, drift −0,003497, comida v2 0/179; R5.0 `desemprego=0,211389`
+  (antes 0,532571).
+- `escala_sustA_on90.json`: `trajectory=27d5d471`, 0 falências, 0
+  violações, drift −0,002988, comida 23/179; R5.0 `desemprego=0,122015`
+  (antes 0,557911).
+- **OFF 10 d:** `trajectory=d5365133` byte-igual ao pin (nada disto toca
+  OFF).
+- **RT ON 31 = 30+1:** save `41e5d53e…`/status `36c279ce…` idênticos,
+  0 diffs (46,44 MB).
+- **`sim_unit_tests`:** 396/396 casos, 14.135 asserções, exit 0.
+
+**Pendência declarada (Leva B — C-HH-H).** O gasto de serviço das famílias
+(H) **não sobe** com a renda em dia: EUA 0,827 M (dia 1) → 0,618 M (dia
+10) contra um H alvo de 6,71–8,02 M. A Leva A só garante que o circuito
+começa no ponto fixo (E0, P, W/H4 e matching consistentes); a demanda
+doméstica de serviço continua sendo o próximo elo (§14.6, C-HH-H).

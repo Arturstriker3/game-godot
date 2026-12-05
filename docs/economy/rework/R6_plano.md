@@ -556,3 +556,32 @@ formalização do R6c (loop de política emergente), e previdência = transferê
 aos 65+ das coortes do R5c financiada pela folha formal. Nada hardcoded;
 registrado em 03/12/2026 a pedido do dono.
 
+## Sustentação leva A — contrato do seed (05/12/2026)
+
+Diagnóstico em `ESCALA_desenho.md` §14; implementação e série antes/depois em
+§14.8. Base `280bca19`; commits `13c4f8cd` (C-EMP-SEED), `d978e987`
+(C-WAGE-SEED), `c361da91` (C-H4-DENOM) e `ebeefca9` (C-MATCH). Quatro fixes
+de **contrato**; nenhuma constante de comportamento calibrada; o caminho OFF
+continua byte-igual.
+
+| contrato | arquivo | prova |
+|---|---|---|
+| C-EMP-SEED | `labor.cpp` | o 1º tick nasce do E0 (`employed_by_level`), não das vagas; dia 1 == E0 (EUA 61,39 M) |
+| C-WAGE-SEED | `day0_realistic.cpp` | `Σ(mix × wage_by_level) == w_s`; folha cheia do dia 1 = `S × power × w_s` (EUA 10,29 M) |
+| C-H4-DENOM | `day0_realistic.{h,cpp}` | W/R/H4 na base total `S × w_s`; NGA W 0,0484 → 0,706 M |
+| C-MATCH | `labor.cpp` | matching recebe posição total (emprego + V_posted); separação reposta com vaga+caixa |
+
+**Medições (desanexadas, guarda de 6 GB).** Sonda `G:/opengs_tmp/r6/sustA_diag11.*`:
+EUA ILO 4,28 → 4,28 (dia 1) → 3,69 (dia 10); NGA 11,02 → 11,02 → 10,42;
+folha cheia do dia 1 = P (EUA 10,29 M; NGA 0,60 M), sem salto. Gates
+`escala_sustA_on10.json` (`trajectory=d3e6a502`, 0 falências, 0 violações,
+drift −0,003497, comida 0/179) e `escala_sustA_on90.json`
+(`trajectory=27d5d471`, 0 falências, 0 violações, drift −0,002988, comida
+23/179). **OFF 10 d `d5365133`** byte-igual ao pin. **RT ON 31 = 30+1**
+`save=41e5d53e…`/`status=36c279ce…`, 0 diffs (46,44 MB). `sim_unit_tests`
+**396/396 casos, 14.135 asserções**, exit 0.
+
+**Pendência declarada (Leva B):** o gasto de serviço das famílias não sobe
+com a renda em dia (EUA 0,827 M no dia 1 → 0,618 M no dia 10 contra um H
+alvo de 6,7–8,0 M). É o C-HH-H do §14.6 — fora desta leva.
+
