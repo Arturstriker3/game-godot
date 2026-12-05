@@ -33,6 +33,11 @@ O produto dos três elos de demanda (5,0 × 5,4 × 1,8) ≈ **51×**; a razão o
 entre postos implicados pela demanda e o mundo real é **~73×** (a diferença é
 benchmark/arredondamento). A **oferta** é um gargalo separado: apenas 10,6% da
 demanda é atendida, o que adiciona **~9,4×** e leva o total aparente a ~690–900×.
+
+> **Nota de aritmética (QA, 05/12/2026):** o produto exato dos três elos é **48,6×**
+> (5,0 × 5,4 × 1,8) e **≈49,5×** com os valores precisos; o "≈51×" deste parágrafo e
+> da tabela do §4 é arredondamento para cima e não muda a leitura do 70×.
+
 A razão (a) — quantos salários-mês o gasto anual de serviço compra — é o **sintoma**
 desse conjunto: 1 trabalhador de serviço por ~40 famílias no salário contratado,
 ~59 pela receita por vaga, e ~955 nos postos efetivamente formais (55 mil), contra
@@ -1346,6 +1351,11 @@ Fonte medida: `G:/opengs_tmp/r6/escala_diet_val_day0.json` (probe
 - Com `service_tail_aggregate=1` o teto de 6.000 firmas/cidade do OFF é
   levantado: as firmas publicadas são a contagem estatística `S_formal/28,5`
   (USA 1.499.465; NGA 22.764), sem um objeto por firma.
+
+> **Nota (QA, 05/12/2026):** esta tabela foi medida **antes** do C-H4-DENOM
+> (`c361da91`, leva A); depois dele W/R/H4 usam a base total da folha — W
+> 8,95 → **10,29 M** (EUA) e 0,061 → 0,886 M (NGA), H4 7,135 → 8,21 M (§14.8).
+> Os valores de P/R/H acima não são o estado atual do seed.
 
 ##### Memória (guarda de 6 GB)
 
