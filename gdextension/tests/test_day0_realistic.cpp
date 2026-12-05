@@ -20,6 +20,7 @@
 #include "pocket_world.h"
 
 #include "sim/day0_realistic.h"
+#include "sim/employment.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 #include "sim/sim_labor.h"
@@ -415,6 +416,75 @@ TEST_CASE("ESCALA sust C-WAGE-SEED: folha do dia 1 = P e sem salto") {
 		const double power = std::clamp(city.power_service_factor, 0.0, 1.0);
 		const double expected = city.service_jobs * power * 0.20;
 		CHECK(city.service_wage_bill == Approx(expected).epsilon(1e-9));
+	}
+}
+
+// Sustentacao leva A (ESCALA §14.6 C-MATCH): `V_posted` e' um FLUXO de vagas
+// novas, nao estoque total. O `employment::step` subtrai o emprego do estoque;
+// passar so' o fluxo zerava `open_slot` e as separacoes nunca eram repostas.
+// Com vaga+caixa o dia seguinte repoe a separacao; sem caixa (V_posted=0) o
+// emprego apenas decai pela separacao natural.
+void prime_match_world(ogs::test::PocketWorld& world, bool with_cash) {
+	seed_pocket_nation(world);
+	prime_persistent_employment(world);
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	// A fixture traz 2 setores; `labor_day` percorre kMaxServiceSectors.
+	world.ws.service_sectors.resize(ogs::kMaxServiceSectors);
+	world.ws.services_demand = true;
+	for (ogs::City& city : world.ws.cities) {
+		for (int sector = 0; sector < ogs::kMaxServiceSectors; ++sector) {
+			// Demanda em unidades = 100 x jobs_per_unit -> V_ema ~ 200.
+			city.service_markets[sector].demand = 100.0;
+		}
+		city.service_cash = with_cash ? 1.0e6 : 0.0;
+	}
+	world.core.seed_services_demand();
+}
+
+TEST_CASE("ESCALA sust C-MATCH: separacoes repostas com vaga e caixa") {
+	REQUIRE(ogs::kMaxServiceSectors >= 3);
+	const double sep = ogs::employment::kSeparationRateMonth
+		/ ogs::employment::kDaysPerMonth;
+	{
+		ogs::test::PocketWorld world;
+		prime_match_world(world, true);
+		REQUIRE(world.ws.day0_seeded);
+		double e1 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e1 += city.pop.employed;
+		}
+		REQUIRE(e1 > 0.0);
+		world.ws.day = 1;
+		double e2 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e2 += city.pop.employed;
+		}
+		// A separacao natural foi reposta: o emprego NAO cai a taxa de
+		// separacao (o defeito antigo zerava `open_slot`).
+		CHECK(e2 > e1 * (1.0 - sep) + 1e-9);
+	}
+	{
+		ogs::test::PocketWorld world;
+		prime_match_world(world, false);
+		REQUIRE(world.ws.day0_seeded);
+		double e1 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e1 += city.pop.employed;
+		}
+		REQUIRE(e1 > 0.0);
+		world.ws.day = 1;
+		double e2 = 0.0;
+		for (ogs::City& city : world.ws.cities) {
+			world.core.labor_day(city);
+			e2 += city.pop.employed;
+		}
+		// Sem caixa nao ha vaga postada: so' a separacao natural.
+		CHECK(e2 <= e1);
+		CHECK(e2 == Approx(e1 * (1.0 - sep)).epsilon(1e-6));
 	}
 }
 

@@ -493,6 +493,7 @@ double SimCore::labor_day(City& city) {
 	// novas sao apenas `V_posted` (D6: so com caixa). O caminho OFF continua
 	// exatamente abaixo.
 	double service_posted_total = 0.0;
+	double service_posted_by_level[kEducationLevels] = {};
 	if (ws_.services_demand) {
 		// FIX da dieta (ESCALA §12.13): formal = Sigma business.jobs +
 		// Sigma aggregate.jobs. A cauda agregada representa as firmas
@@ -533,8 +534,9 @@ double SimCore::labor_day(City& city) {
 		}
 		city.service_jobs_posted = service_posted_total;
 		for (int level = 0; level < kEducationLevels; ++level) {
-			vacancy[level] += service_posted_total * service_power
-				* kLaborServiceMix[level];
+			service_posted_by_level[level] = service_posted_total
+				* service_power * kLaborServiceMix[level];
+			vacancy[level] += service_posted_by_level[level];
 		}
 	} else {
 		for (int level = 0; level < kEducationLevels; ++level) {
@@ -692,9 +694,21 @@ double SimCore::labor_day(City& city) {
 			// subemprego de ontem ANTES do matching; so' o residual vai ao
 			// `employment::step`. A cascata abaixo continua com a vaga CHEIA
 			// (ela aloca o emprego persistente, nao o fluxo de contratacao).
+			// C-MATCH (ESCALA §14.6): `employment::step` le a vaga como
+			// ESTOQUE total (subtrai o emprego para achar a vaga aberta). No
+			// caminho de demanda, `service_posted_total` e' um FLUXO de vagas
+			// NOVAS; passar so' ele fazia `open_slot = 0` (o emprego existente
+			// e' maior) e as separacoes nunca eram repostas. A vaga do
+			// matching e' a posicao TOTAL de hoje mais o fluxo postado; o
+			// passo subtrai o emprego e sobra o V_posted.
 			double vacancy_match[kEducationLevels];
+			double vacancy_counter[kEducationLevels];
 			for (int level = 0; level < kEducationLevels; ++level) {
-				vacancy_match[level] = vacancy[level];
+				vacancy_counter[level] = ws_.services_demand
+					? std::max(0.0, pop.employed_by_level[level])
+						+ service_posted_by_level[level]
+					: vacancy[level];
+				vacancy_match[level] = vacancy_counter[level];
 			}
 			double reserved_total = 0.0;
 			if (ws_.underemployment) {
@@ -703,7 +717,7 @@ double SimCore::labor_day(City& city) {
 						under_prev[level], vacancy[level]);
 					reserved_total += reserved_today[level];
 					vacancy_match[level] = std::max(0.0,
-						vacancy[level] - reserved_today[level]);
+						vacancy_counter[level] - reserved_today[level]);
 				}
 			}
 			// D9: o deslocamento e' a diferenca de contratacoes do MESMO
@@ -727,7 +741,7 @@ double SimCore::labor_day(City& city) {
 			if (measure_displacement) {
 				const employment::StepResult counter = employment::step(
 					shadow, pop.stratum_education_mix, pop.participation,
-					pop.labor_force_by_level, vacancy, rates,
+					pop.labor_force_by_level, vacancy_counter, rates,
 					shadow_layoffs);
 				displaced_today = std::max(0.0,
 					counter.hires - step.hires);
