@@ -2292,3 +2292,439 @@ k       = clamp( max(k_share, k_solvency), k_min, 1.0 )
   dieta real (FAO FBS) não estão no repositório; sem eles, a dispersão por
   nação fica em banda declarada e a quantidade continua no piso de
   subsistência. Nada disso é implementado nesta leva.
+
+---
+
+## 14. SUSTENTAÇÃO — por que o circuito do ponto fixo não fecha no dia a dia
+
+### 14.0 Método, escopo e o que não foi tocado
+
+- **Worktree:** `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`,
+  HEAD `8cae28e2` (gate 10 d pós-fix). Nenhuma regra, dado ou cena foi
+  alterada nesta leva: o diagnóstico é uma sonda de leitura.
+- **Sonda:** `G:/opengs_tmp/r6/escala_sust_diag.gd` (cópia do boot do
+  `tools/day0_probe_test.gd`, sem alterar o boot), rodada headless com as
+  flags do gate realista: `people.*` + R1/R2/R3/R4 + R6a +
+  `services_demand` + `informality_endogenous` + `underemployment` +
+  `investment_endogenous` + `investment_endogenous_industry` +
+  `day0_realistic` + `service_tail_aggregate`; 11 estados (dia 0 a 10),
+  10 ticks, **70–84 s** de parede, 5,5 MB de JSON.
+- **Dump:** `G:/opengs_tmp/r6/escala_sust_diag.json`; séries por cidade
+  agregadas por nação (EUA/NGA) e mundo. O log fica em
+  `escala_sust_diag.log`; a sonda de 3 dias que fecha a aritmética do
+  salário (`gdp`, `service_jobs_filled`, salário por posto) é
+  `escala_sust_diag2.json`.
+- **Campos medidos:** `pop.*` (emprego/desemprego/renda/gasto/poupança),
+  `service_jobs*` (formal/legado/postado/preenchido), a folha cheia e paga,
+  o atraso C1, a receita decomposta (famílias/B2B/governo/exportação/
+  frete/construção), `service_cash`, preço/atendimento e o salário-âncora.
+  `get_services_detail` já publica o livro completo (§ESCALA leva 1);
+  nenhum campo novo de contrato foi necessário.
+- **Duas ressalvas de leitura, declaradas:**
+  1. o **3,886% do dia 0** é o alvo do seed do NGA, **não** o ILO
+     publicado. O seed calcula o desemprego formal com
+     `nation_informal_base` 93,15% (`day0_realistic.cpp:285-302`), mas a
+     métrica lê o `informal_share` B7 vigente (80,58%). O NGA publica
+     **11,02%** no dia 0; o mundo publica **6,54%**. O alvo de 3,886% só
+     apareceria com a absorção de 93,15%.
+  2. o gate 10 d publica ILO global **20,9098%** com peso por **nação**;
+     a tabela abaixo pondera por **população da cidade** e fecha em
+     **22,09%**. A diferença é de peso (cidade × nação), não de sinal;
+     a forma da curva é a mesma.
+- **O que é estimado:** o status não publica contratações/demissões
+  diárias. A coluna “contr./sep” usa `Δemprego + 0,02/30 × emprego` como
+  contratação implícita e `0,02/30 × emprego` como separação natural
+  (taxa mensal declarada em `employment.h:40-42`); o dia 1 é marcado como
+  “semente” porque o Δ inclui a re-semeadura, não um fluxo.
+
+### 14.1 A tabela diária
+
+#### EUA (milhões de XGS/dia; % = taxa)
+
+| dia | ILO% | E | U | vagas postas | folha full | paga | atraso C1 | pago% | receita | famílias | B2B | gov | export | caixa | gasto serv | H | gasto/H | comida | comida% | Δpoup | contr./sep (k/dia) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 4,28 | 61,39 | 3,18 | 0,00 | 0,00 | 0,00 | 0,00 | — | 7,14 | 0,00 | 3,95 | 3,19 | 0,00 | 19,32 | 0,00 | 0,00 | — | 0,00 | — | — | — |
+| 1 | 20,77 | 49,15 | 15,41 | 0,00 | 4,21 | 4,21 | 0,00 | 100 | 13,27¹ | 0,48 | 3,95 | 3,19 | 0,03 | 22,72 | 0,48 | 2,74 | 0,17 | 1,64 | 77,3 | +2,84 | semente / 0,04 |
+| 2 | 20,82 | 49,12 | 15,45 | 5,95 | 32,43 | 22,76 | 9,67 | 70,2 | 7,69 | 0,84 | 3,59 | 3,19 | 0,06 | 7,50 | 0,84 | 21,15 | 0,04 | 1,64 | 51,1 | +21,62 | 0,0 / 32,8 |
+| 3 | 20,77 | 49,09 | 15,48 | 5,18 | 32,20 | 7,54 | 24,66 | 23,4 | 7,61 | 0,76 | 3,39 | 3,19 | 0,25 | 7,50 | 0,76 | 21,00 | 0,04 | 1,64 | 52,3 | +6,52 | 0,4 / 32,7 |
+| 5 | 20,62 | 49,02 | 15,54 | 6,59 | 31,70 | 7,56 | 24,14 | 23,9 | 7,52 | 0,74 | 3,31 | 3,19 | 0,22 | 7,63 | 0,74 | 20,68 | 0,04 | 1,64 | 52,5 | +6,54 | 0,9 / 32,7 |
+| 10 | 20,34 | 48,86 | 15,70 | 8,33 | 30,42 | 7,66 | 22,76 | 25,2 | 7,07 | 0,72 | 2,79 | 3,19 | 0,25 | 7,13 | 0,72 | 19,84 | 0,04 | 1,64 | 52,9 | +6,68 | 0,4 / 32,6 |
+
+¹ O dia 1 inclui **5,61 M** de receita de construção (one-off). A receita
+recorrente do dia 1 é ~7,66 M; o dia 2 já é a régua limpa.
+
+#### NGA (milhões de XGS/dia; % = taxa)
+
+| dia | ILO% | E | U | vagas postas | folha full | paga | atraso C1 | pago% | receita | famílias | B2B | gov | export | caixa | gasto serv | H | gasto/H | comida | comida% | Δpoup | contr./sep (k/dia) |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 11,02 | 8,56 | 11,22 | 0,00 | 0,00 | 0,00 | 0,00 | — | 0,05 | 0,00 | 0,03 | 0,02 | 0,00 | 2,43 | 0,00 | 0,00 | — | 0,00 | — | — | — |
+| 1 | 13,13 | 6,40 | 13,38 | 0,00 | 0,28 | 0,28 | 0,00 | 100 | 0,06 | 0,005 | 0,035 | 0,022 | 0,00 | 2,69 | 0,005 | 0,18 | 0,03 | 0,72 | 99,3 | -0,29 | semente / 0,006 |
+| 2 | 13,15 | 6,40 | 13,38 | 0,05 | 0,71 | 0,71 | 0,00 | 100 | 0,18 | 0,113 | 0,034 | 0,022 | 0,00 | 2,58 | 0,113 | 0,46 | 0,24 | 0,72 | 83,7 | +0,66 | 0,6 / 4,3 |
+| 3 | 13,14 | 6,40 | 13,39 | 0,08 | 0,71 | 0,71 | 0,00 | 100 | 0,18 | 0,112 | 0,034 | 0,022 | 0,00 | 2,49 | 0,112 | 0,46 | 0,24 | 0,71 | 83,6 | +0,64 | 1,0 / 4,3 |
+| 5 | 13,18 | 6,39 | 13,40 | 0,15 | 0,70 | 0,63 | 0,07 | 90,0 | 0,18 | 0,108 | 0,034 | 0,022 | 0,00 | 2,41 | 0,108 | 0,46 | 0,23 | 0,70 | 83,7 | +0,60 | 0,2 / 4,3 |
+| 10 | 13,00 | 6,37 | 13,46 | 0,26 | 0,70 | 0,41 | 0,28 | 59,3 | 0,14 | 0,068 | 0,022 | 0,022 | 0,00 | 3,51 | 0,068 | 0,45 | 0,15 | 0,60 | 85,9 | +0,29 | 0,2 / 4,3 |
+
+#### Mundo (soma das 179 nações; milhões)
+
+| dia | ILO% | E | U | folha full | paga | receita | famílias | B2B | gov | export | caixa | gasto serv | comida |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 0 | 6,54 | 834,68 | 167,25 | 0,00 | 0,00 | 41,07 | 0,00 | 22,73 | 18,33 | 0,00 | 177,72 | 0,00 | 0,00 |
+| 1 | 22,09 | 546,18 | 455,83 | 34,93 | 34,93 | 78,12 | 4,91 | 22,83 | 18,33 | 0,13 | 194,03 | 4,91 | 29,32 |
+| 2 | 22,10 | 545,82 | 456,30 | 118,69 | 104,63 | 48,12 | 7,93 | 20,72 | 18,33 | 0,46 | 143,33 | 7,93 | 29,36 |
+| 3 | 22,11 | 545,47 | 456,80 | 118,35 | 72,24 | 48,86 | 7,76 | 20,85 | 18,33 | 1,05 | 124,96 | 7,76 | 29,13 |
+| 5 | 22,05 | 544,77 | 457,71 | 117,24 | 56,60 | 48,63 | 7,14 | 19,81 | 18,33 | 0,88 | 114,07 | 7,14 | 28,66 |
+| 10 | 22,00 | 543,00 | 460,09 | 113,63 | 48,11 | 48,57 | 6,33 | 18,55 | 18,33 | 0,86 | 119,04 | 6,33 | 27,66 |
+
+**Leitura de uma linha:** o ILO do mundo salta **6,54% → 22,09% no dia
+0→1** e depois fica **plano** (22,09 → 22,00 no dia 10). O EUA salta
+4,28 → 20,77 (+16,49 p.p.); o NGA 11,02 → 13,13 (+2,11 p.p.). A folha
+cheia do mundo salta **34,93 → 118,69 M no dia 1→2** (3,4×) e a receita
+**cai** de 78,12 → 48,12 M. O “derretimento” não é gradual: são **dois
+degraus** (dia 1 e dia 2) e um platô. O resto da tabela é a conta dessa
+fratura.
+
+### 14.2 A cadeia do vazamento, elo por elo
+
+#### Elo 0 — dia 0→1: o E0 do seed não é estoque de vagas
+
+O seed grava `pop.employed = L × (1 − u_ILO)` e distribui os postos
+ILO por setor (`day0_realistic.cpp:277-302`), mas o primeiro
+`labor_day` **re-semeia as células de emprego a partir das vagas**
+(`labor.cpp:636-649`): `vacancy_seed = vagas de serviço × service_power
++ vagas das construções`. A restauração só devolve o **estoque de
+serviço** (`(service_jobs − postado) × power`), não os postos
+indústria/agricultura do ILO. O que não tem vaga vira desemprego **em
+um dia**:
+
+- **EUA:** E 61,39 → **49,15 M** (−12,24 M); o ILO 4,28 → **20,77%**.
+  A perda é ≈ os postos ILO de indústria (11,74 M) + agricultura
+  (0,94 M) = **12,68 M** — o que não virou vaga de construção. O
+  `service_jobs` de serviço (49,12 M) é o que sobra; as construções
+  contribuem **0,03 M**.
+- **NGA:** E 8,56 → **6,40 M** (−2,15 M); o ILO 11,02 → **13,13%**.
+  Aqui a perda é o **`service_power` 0,672** aplicado ao estoque de
+  serviço (9,47 M × 0,672 = 6,37 M), não a indústria/agricultura. O E0
+  formal (8,56 M) e o estoque de serviço total (9,47 M) já eram contas
+  diferentes no dia 0.
+- **Mundo:** E 834,68 → **546,18 M** (−288,5 M, −34,6%); U +288,6 M. O
+  ILO sobe **+15,55 p.p. em um tick**. Depois, o mesmo estoque só decai
+  pela separação natural (0,02/mês): −0,09 p.p. em 9 dias.
+
+**Este é o primeiro elo que quebra e o maior.** O ponto fixo §11.2 nunca
+é testado: no primeiro tick o mundo já não está no E0 que o desenho
+publicou. O conserto pós-dieta do formal (`af7cebbb`/`17cacb51`) corrigiu
+a **publicação** (`service_jobs_formal`), mas não esta re-semeadura — por
+isso o ILO não caiu.
+
+#### Elo 1 — dia 1→2: o w_s do seed não é o salário que o tick paga
+
+O seed grava `city.service_wage = w_s` (`day0_realistic.cpp:281`), mas a
+folha usa `pop.wage_by_level` (`labor.cpp:845-847`), que é semeado por
+`apply_labor_profile` (`labor.cpp:1400`) e **reancorado no fechamento do
+primeiro dia** por `update_wages` (`sim_core.cpp:1559`; regra em
+`labor.cpp:1189-1324`): `wage_bill_target = labor_share × city.gdp ×
+produtividade`, dividido por `filled_by_slot`. O `w_s` do seed **nunca
+entra na folha**. Resultado:
+
+- **EUA:** folha cheia **4,21 → 32,43 M** (+671%); por posto
+  **0,0856 → 0,6603** (7,7×); o `w_s` do desenho era **0,2095**. O dia 1
+  paga com o palpite inicial (`kLaborWageInitial`); o dia 2 paga com a
+  âncora de TFP. A folha cheia é **3,15× o P do §11.2** (32,43 vs
+  10,29 M).
+- **NGA:** folha cheia **0,28 → 0,71 M** (+155%); por posto
+  **0,0313 → 0,0748**. O P do tick (0,71 M) fica perto do desenho
+  (0,886 M), mas **11,6×** o capital de giro que o seed reservou
+  (0,061 M, ver elo 2).
+
+**Este é o primeiro elo financeiro.** A partir do dia 2, a receita
+(7,69 M EUA / 0,18 M NGA) não paga a folha cheia (32,43 / 0,71 M); o
+caixa paga o que dá e o resto vira C1.
+
+#### Elo 2 — o seed financia W/H4 na base **formal**; o tick paga na base **total**
+
+O seed calcula o capital de giro e o alvo H4 sobre `formal_jobs`
+(`day0_realistic.cpp:306-382`): `working_capital = formal_jobs × w_s`;
+`R = working_capital / 0,69`; `H4 = 0,55 × R`. O tick paga a folha sobre
+`city.service_jobs` **total** (`labor.cpp:955-956`), que inclui o split
+informal. A base é a mesma só quando a informalidade é pequena:
+
+- **EUA:** formal 42,73 M / total 49,12 M = **87,0%**. W = **8,95 M**
+  (vs P do desenho 10,29 M); H4 = **7,135 M** (vs desenho 8,21 M).
+  O dia 0 paga exatamente **7,136 M** de B2B+governo — o alvo formal,
+  não o do §11.2. O caixa do dia 0 (19,32 M) é maior que W, então a
+  **transferência de capital de giro é 0** (o desenho previa 9,40 M a
+  partir de um caixa de 0,90 M; o caixa real é 19,32 M).
+- **NGA:** formal 0,649 M / total 9,47 M = **6,8%**. W = **0,061 M**;
+  H4 = **0,0484 M** (vs desenho 0,706 M). O dia 0 paga exatamente
+  **0,0484 M** de B2B+governo. O tick paga **0,70 M** de folha: o seed
+  financia **8,6%** de um dia de folha. O caixa de 2,43 M (herdado do
+  mundo anterior) mascara o buraco por ~4 dias; depois o C1 aparece
+  (dia 6: 62,7% pago; dia 10: 59,3%).
+
+**Este é o elo que explica o NGA.** O 14,6× entre o desenho (0,706 M) e
+o alvo semeado (0,0484 M) não é um pool que “não flui”: é um alvo
+**re-baselizado** pelo split formal/informal, enquanto a folha do tick
+continua na base total. O H4 efetivo do NGA é **116% do alvo semeado**
+(0,056 / 0,0484) — flui; o alvo é que é 6,8% do desenho. No EUA o H4
+flui **100% → 84%** do alvo semeado (7,14 → 6,0 M no dia 10), capado
+pela liquidez das firmas; não é o ladrão principal.
+
+#### Elo 3 — as famílias não gastam H
+
+O seed financia só os 55% não-famílias; os 45% (H) ficam por conta da
+regra de consumo. Ela não os produz:
+
+- **EUA:** H semeado = 0,45 × 12,973 = **5,84 M/dia**. O gasto de
+  serviço medido é **0,48 M (dia 1) → 0,84 M (dia 2) → 0,72 M (dia 10)**
+  — **8–12% do H semeado**. Contra o H implícito na folha do tick
+  (0,45 × P/0,69 = 21,15 M no dia 2), é **4%**. O gasto total das
+  famílias é 3,09 M; comida 1,64 M (53%); a poupança **cresce 6,5 M/dia**
+  com um `disposable` de 9,7 M. O consumo não gasta H porque
+  `needs_budget = caixa − reserva de comida − aluguel − poupança-alvo`
+  (`consumption.cpp:900-938`) e o envelope Maslow só converte uma fração
+  do que sobra em serviço (`consumption.cpp:1276-1421`). **φ não é um
+  parâmetro do consumo; é um resultado.** O §11.2 tratou φ como escolha;
+  o consumo não lê φ.
+- **NGA:** H semeado = 0,45 × 0,088 = **0,0396 M/dia** (o desenho usa
+  0,578 M na base total). O gasto de serviço medido é **0,0049 → 0,113
+  → 0,068 M** — **12% do H semeado** no dia 1, 24% no dia 2; comida é
+  **84–99%** do gasto total. O H do desenho (0,578 M) é 14,6× o H
+  semeado; o gasto real é 0,7–20% dele.
+
+**Este é o maior vazamento de receita do EUA:** −5,1 M/dia (H 5,84 →
+0,72); no NGA, −0,035 M/dia contra o H semeado (ou −0,46 M contra o
+desenho). A comida e a poupança são os dois canais que absorvem o
+orçamento; o timing do pagamento é secundário (elo 4).
+
+#### Elo 4 — C1: a receita chega, mas depois e menor que a folha
+
+A folha é paga no **início** do dia, do caixa de ontem; a receita chega
+**depois** (consumo/serviços/comércio). O capital de giro precisa cobrir
+um dia de folha:
+
+- **EUA:** caixa 19,32 M (dia 0, > W 8,95; sem transferência) → 22,72 M
+  (dia 1) → **7,50 M** (dia 2) e fica em 7,1–7,6 M. Isso é **0,23 dia**
+  da folha cheia (32,4 M). O pago cai de 100% (dia 1) para **70,2%**
+  (dia 2) e **23–25%** (dia 3–10); o atraso C1 fica em **22,8–24,7 M/dia**
+  (76–77% da folha).
+- **NGA:** caixa 2,43 M → 3,51 M; como a folha é 0,70 M, isso é **3,4–5
+  dias**. O setor paga 100% até o dia 4; depois **90% (dia 5), 63% (dia
+  6), 59% (dia 10)**; o C1 fica em 0,07–0,28 M/dia.
+
+**O C1 não é um choque de caixa inicial; é estrutural.** O caixa do EUA
+cobre menos de um dia da folha reancorada; o do NGA cobre quatro dias
+porque herdou 2,43 M do mundo anterior. A receita chega a tempo no
+sentido contábil (o dia fecha), mas **não chega a tempo de pagar a folha
+do mesmo dia**: o buffer é menor que um dia de P. Não há demissão por
+falta de caixa no modelo — o C1 é passivo (`service_wage_arrears`), não
+layoff. A falta de caixa reduz `V_posted` (D6), não aumenta separação.
+
+#### Elo 5 — matching: as separações naturais não são repostas
+
+`V_posted` cresce (EUA 5,95 → 8,33 M; NGA 0,045 → 0,258 M), mas as
+contratações medidas são **≈0**: EUA 0,0–1,1 mil/dia contra
+**32,6 mil/dia** de separação natural; NGA 0,2–4,6 mil/dia contra
+**4,25 mil/dia**. O emprego cai exatamente à taxa de separação
+(EUA −32 mil/dia; NGA −4 mil/dia). A causa é semântica: `V_posted` é um
+fluxo de **vagas novas**, mas `employment::step` o trata como **estoque
+total de vagas** e subtrai o emprego existente (`labor.cpp:678-709`;
+`employment.h:394-429`). Com 49 M empregados e 6–8 M de `V_posted`,
+`open_slot = 0`; não há contratação. O canal de matching está **morto
+por construção**, não por falta de caixa.
+
+O efeito em 10 dias é pequeno (EUA −0,5% da força; NGA −0,7%), mas é o
+gotejamento que, em 90 dias, leva o ILO de ~20% para ~29% no R6b. Não é
+a fratura principal; é a ausência de reposição.
+
+#### Elo 6 — preço, demanda e o que mais o dia a dia revelou
+
+- **Atendimento sobe, preço não explode:** `served_share` EUA 36,9% →
+  89,0%; NGA 45,5% → 61,4%. O `demand_money` fica em ~7,2 M (EUA) e
+  ~0,086 M (NGA). A demanda de serviço é **limitada por caixa**, não por
+  preço; não há espiral de preço em 10 dias.
+- **NGA tem `service_power` 0,672:** só 67,2% dos postos de serviço são
+  energizados; o `service_jobs_filled` é 6,37 M de 9,47 M. O EUA tem
+  power 1,0. Isso explica a perda do dia 1 no NGA e parte do P menor.
+- **O dia 1 do EUA tem um one-off de construção de 5,61 M**; a receita
+  recorrente é ~7,66 M. Não ler o dia 1 como run-rate.
+- **A transferência de capital de giro é 0** nos dois países (caixa >
+  W formal). O desenho previa 9,40 M no EUA a partir de um caixa de
+  0,90 M; o caixa real é 19,32 M. O “W de um dia” do §11.2.4 não é o
+  buffer que o mundo tem.
+- **O ILO do NGA no dia 0 é 11,02%, não 3,886%** (ver §14.0). O alvo do
+  seed não é o publicado; a diferença é a base de informalidade usada no
+  desemprego formal (93,15%) contra a que a métrica lê (80,58%).
+
+### 14.3 O elo que quebra primeiro
+
+Em ordem de **causalidade**, não de tamanho:
+
+1. **Dia 0→1 — re-semeadura do emprego (elo 0).** É a primeira fratura e
+   a maior: o E0 do seed não é o estoque de vagas do tick; 12,24 M de
+   postos ILO do EUA (indústria+agricultura) e 2,15 M do NGA (serviço ×
+   power) viram desemprego em um tick. O ILO do mundo salta 15,55 p.p. e
+   fica plano depois. **Sem esse elo, o mundo começaria em 4,28% (EUA) /
+   11,02% (NGA) e não em 20,8% / 13,1%.**
+2. **Dia 1→2 — re-âncora do salário (elo 1).** É a primeira fratura
+   **financeira**: o `w_s` do seed não é o salário que a folha usa; o
+   `update_wages` reancora em ~0,46 (âncora) / 0,66 (folha por posto) e
+   a folha cheia do EUA salta 4,21 → 32,43 M (3,15× o P do desenho). A
+   partir daí o C1 é permanente.
+3. **Dia 1+ — H das famílias (elo 3).** Não é um “break” de um dia; é
+   um vazamento contínuo: o consumo produz 8–12% do H semeado. É a maior
+   perda de **receita** (EUA −5,1 M/dia; NGA −0,035 M/dia contra o H
+   semeado).
+4. **Dia 0+ — base formal × total (elo 2).** No EUA é 13%; no NGA é
+   14,6× e transforma o H4 em alvo nominal. É o elo que faz o NGA nunca
+   ter o circuito financiado.
+5. **Dia 2+ — C1 (elo 4).** É o **sintoma** dos elos 1–3, não a causa.
+6. **Dia 2+ — matching (elo 5).** É o gotejamento de longo prazo; não
+   explica o platô de 20%, mas explica a deriva de 90/365 d.
+
+**Resposta curta:** o circuito do §11.2 fecha no papel porque usa
+`E0`, `w_s`, `P`, `H` e `H4` como se fossem o mesmo objeto do tick. Na
+prática, o tick re-semeia `E0` pelas vagas (elo 0), paga `P` com
+`wage_by_level` e não com `w_s` (elo 1), financia `W/H4` na base formal
+e paga na base total (elo 2), e o consumo não lê `φ` (elo 3). O primeiro
+elo que quebra é o **emprego no dia 0→1**; o primeiro que quebra o
+**caixa** é o **salário no dia 1→2**.
+
+### 14.4 Respostas diretas às hipóteses (a)–(e)
+
+**(a) As famílias gastam H de verdade?** **Não.** O gasto de serviço é
+0,72–0,84 M/dia no EUA (8–12% do H semeado; 4% do H implícito na folha
+do tick) e 0,068–0,113 M no NGA (12–24% do H semeado). A comida e a
+poupança absorvem o orçamento: no EUA a comida é 51–53% do gasto total e
+a poupança cresce 6,5 M/dia; no NGA a comida é 84–86%. O timing do
+pagamento não é a causa primária; o tamanho do gasto é.
+
+**(b) A receita chega às firmas a tempo de pagar a folha?** **Chega
+depois e é menor.** A folha é paga no início do dia; a receita chega no
+consumo/serviços/comércio. O caixa do EUA cobre 0,23 dia da folha cheia
+a partir do dia 2; o C1 fica em 76–77% da folha. O do NGA cobre 3,4–5
+dias (caixa herdado) e o C1 aparece no dia 5–6 (10–40%). **Não há
+separação por falta de caixa** no modelo: o C1 é passivo; a falta de
+caixa reduz `V_posted` (D6), não demite.
+
+**(c) O pool não-famílias (H4) flui ou só foi semeado como alvo?**
+**Flui, mas sobre uma base re-baselizada.** EUA: alvo semeado 7,135 M
+(100% no dia 0), 6,77 M no dia 2 (95%), 5,97 M no dia 10 (84%); o
+desenho 8,21 M é 15% maior porque usa o total de postos, não o formal.
+NGA: alvo semeado **0,0484 M** (não 0,706 M), efetivo 0,056 M (116% do
+alvo semeado) — o H4 flui; o alvo é **6,8% do desenho** por causa do
+split formal/total. **O H4 não é o ladrão principal do EUA; no NGA ele é
+um alvo nominal, não um fluxo de 0,706 M.** O cap de liquidez das firmas
+morde no EUA (B2B 3,95 → 2,79 M) e o governo fica constante (3,19 M).
+
+**(d) As separações naturais são repostas?** **Não.** `V_posted` cresce
+(5,95 → 8,33 M EUA; 0,045 → 0,258 M NGA), mas as contratações medidas são
+≈0 (0,0–1,1 mil/dia EUA; 0,2–4,6 mil/dia NGA) contra 32,6 mil / 4,25 mil
+de separação. O `employment::step` usa `V_posted` como estoque total e
+subtrai os 49 M empregados → `open_slot = 0`. O emprego cai à taxa de
+separação (0,02/mês). O canal D6 (caixa) limita o **tamanho** de
+`V_posted`, mas o problema é a **semântica** (fluxo × estoque), não o
+caixa.
+
+**(e) Algo mais que o dia a dia revele?** (i) o NGA tem `service_power`
+0,672 (só 2/3 dos postos energizados); o EUA tem 1,0. (ii) O ILO do NGA
+no dia 0 é 11,02%, não 3,886%, pela base de informalidade divergente.
+(iii) A transferência de capital de giro é 0 (caixa > W formal), não os
+9,40 M do desenho. (iv) O dia 1 do EUA tem 5,61 M de construção one-off;
+não é run-rate. (v) A poupança das famílias do EUA cresce 6,5 M/dia — é
+o espelho do H que não é gasto.
+
+### 14.5 Relação com H5 (comida) e H4 (pool não-famílias)
+
+**H5 — comida.** No EUA, a comida **não** é o ladrão absoluto: o gasto
+(1,64 M/dia) está próximo do desenho (1,56 M) e a participação alta
+(51–53%) vem do gasto total pequeno + poupança, não de um preço
+explosivo. Num corte de 30% do preço, H5 liberaria ~0,5 M/dia no EUA,
+mas a poupança continuaria absorvendo o resto; **H5 não resolve o EUA**. No
+NGA, a comida é **84–86%** do gasto total; o gasto (0,60–0,72 M) está
+próximo do desenho (0,624 M), mas a renda disponível é 1,0–1,55 M. H5
+(LIC) libera ~0,2–0,5 M/dia e pode dobrar o gasto de serviço (0,07 →
+0,15–0,25 M), mas ainda fica abaixo do H do desenho (0,578 M). **H5 é
+um ladrão real no NGA/LIC, não no EUA/HIC.** A comida também entra no
+piso de subsistência de `update_wages` (`labor.cpp:1215-1234`), mas no
+EUA a âncora medida (0,46–0,66) é o termo dominante; o piso de comida não
+foi isolado nesta sonda. No NGA o piso precisa ser medido com o preço da
+cesta antes de atribuir a ele o P.
+
+**H4 — pool não-famílias.** O H4 do §11.2 (8,21 M EUA; 0,706 M NGA) é
+calculado sobre o **total** de postos de serviço (49,13 M / 9,47 M). O
+seed calcula sobre o **formal** (42,73 M / 0,649 M): 7,135 M / 0,0484 M.
+A diferença é 15% no EUA e **14,6×** no NGA. O H4 **flui** (84–116% do
+alvo semeado), mas o alvo do NGA é 6,8% do desenho; e o tick paga a
+folha sobre o total. **Antes de calibrar H4, é preciso decidir a base:
+formal ou total, nos dois lados (W/H4 e P).** Sem isso, o NGA não tem
+circuito, e o EUA tem um H4 15% menor do que o desenho supõe.
+
+### 14.6 Correções candidatas pela causa (SEM implementar)
+
+| id | causa | mudança | efeito estimado | o que re-baselina | risco / teste |
+|---|---|---|---|---|---|
+| **C-EMP-SEED** | E0 do seed não é estoque de vagas (elo 0) | (i) semear as células a partir do E0 (não das vagas); ou (ii) criar um estoque `legacy` explícito para indústria/agricultura ILO (como o legado de serviço) e usá-lo no `vacancy_seed`; ou (iii) declarar o E0 não modelado e publicar o ILO maior desde o dia 0 | remove o salto de 15,55 p.p. do dia 1; o ILO do EUA fica ~4,3% e o do NGA ~11,0% no dia 0, com deriva de 0,7% em 10 d (sem C-MATCH) | dia 1 E/ILO, status, save (bloco `legacy`), gate R5d, expectativa do 20,9% | alto: muda a banda do gate; o dono tem de decidir se indústria/agricultura ILO são “legado declarado” ou construção real |
+| **C-WAGE-SEED** | `city.service_wage` não é o `pop.wage_by_level` da folha (elo 1) | (i) semear `pop.wage_by_level`/`wage_anchored` a partir do `w_s` (ou fazer a folha ler `city.service_wage`); ou (ii) declarar uma carência (ex. 30–90 d) antes do `update_wages` reancorar | EUA: folha cheia 32,43 → 10,29 M (P do desenho); NGA: 0,71 → 0,886 M (ou 0,061 M se a base for formal); o C1 do EUA cai de 76% para ~25% (a receita 7,7 M ainda não paga 10,3 M) | P, C1, caixa, renda do trabalho, consumo, H4 | alto: se a âncora de TFP (0,66) for o “verdadeiro” salário do modelo, o `w_s` 0,2095 está errado e o §11.2 (P/R/H) tem de ser refeito; medir os dois braços antes de escolher |
+| **C-H4-DENOM** | W/H4 na base formal, P na base total (elo 2) | calcular W/H4 sobre a mesma base de `city.service_jobs` que a folha paga (ou aplicar o split formal ao P do tick) | EUA: W 8,95 → 10,29 M; H4 7,135 → 8,21 M (+15%); NGA: W 0,061 → 0,886 M; H4 0,0484 → 0,706 M (14,6×) | W, transferência, H4, receita, C1; o caixa (19,32/2,43 M) ainda é maior que W, então a transferência continua 0 | médio: o H4 do NGA 14,6× maior só é real se firmas/governo pagarem; o cap de liquidez/COFOG é o gate; testar o caixa das fontes |
+| **C-MATCH** | `V_posted` é fluxo novo usado como estoque total (elo 5) | `open_slot = min(V_posted, desempregados)` ou `vacancies = employed_by_level + V_posted` no `employment::step` | EUA: contrata até 2,5%/dia dos 15,7 M desempregados, capado por V_posted 6–8 M; repõe as 32,6 mil separações/dia e pode estabilizar ou subir E; ILO cai para o equilíbrio de caixa | E, ILO, folha, caixa, `V_posted`; save do emprego | médio: mais contratação = mais folha; rodar depois de C-WAGE/C-H4-DENOM ou com o caixa gate; teste de determinismo |
+| **C-HH-H** | o consumo não gasta φR (elo 3) | reconciliar o envelope Maslow com H: (i) elevar a fatia de serviço do envelope; (ii) reduzir a poupança-alvo/reserva; (iii) permitir dissaving; ou (iv) aceitar φ menor e re-baselinar R com H4 maior | EUA: +5,1 M/dia de receita de serviço (0,72 → 5,84 M), levando a receita total a ~12,2 M contra R 14,9 M; NGA: +0,035 M/dia (até H semeado) ou +0,46 M (até o desenho) | consumo, poupança, receita de serviço, H4, PIB, preço de serviço | alto: mexe no comportamento das famílias; H5 antes/depois muda a composição; testar fome/mortalidade e o gate HCE |
+| **C-H5** | comida cara/participação alta no NGA (H5) | reancorar preço/necessidade da comida só no LIC (fator 1,4–2,3×, §13) | NGA: comida 0,72 → ~0,50 M, libera 0,2–0,5 M/dia; serviço pode ir de 0,07 para 0,15–0,25 M, ainda abaixo de 0,578 M; EUA: efeito pequeno (~0,5 M) e absorvido pela poupança | comida, consumo, mortalidade, HCE, preço | alto no NGA (fome/mortalidade); só depois de C-HH-H; gate D-101 |
+| **C-CASH-BUFFER** | buffer de W de 1 dia (elo 4) | aumentar W para 8 dias (como o buffer de `V_posted`), ou 30 d | **não fecha**: EUA 8 × 32,4 = 259 M > poupança 76 M; no P do desenho 8 × 10,3 = 82 M, ainda > 76 M. Só atrasa a insolvência | caixa, C1 | rejeitada como causa; o problema é P > R, não o buffer |
+
+**Ordem recomendada (por causa, não por sintoma):**
+
+1. **Leva A — contrato do seed (sem calibrar h/φ):** C-EMP-SEED,
+   C-WAGE-SEED, C-H4-DENOM, C-MATCH. São correções de consistência:
+   o E0 vira o estoque de vagas, o `w_s` vira o salário pago, W/H4 usam
+   a mesma base de P, e `V_posted` vira vaga nova. Não escolhem h, φ nem
+   preço; só fazem o mundo começar no ponto que o desenho descreve.
+   **Efeito esperado:** o ILO do dia 10 sai de 20,9% e fica perto do dia
+   0 (4,3% EUA / 11,0% NGA) com deriva de 0,7% em 10 d; a folha cheia
+   fica no P do desenho; o C1 do EUA cai para ~25% (a receita 7,7 M
+   ainda não paga 10,3 M) e o do NGA fica ~0 se H4 for financiado.
+2. **Leva B — demanda (com dado):** C-HH-H + medir HCE/H4. Só depois de
+   A, porque antes de A o H é medido num mundo que não começou no ponto
+   fixo. Aqui se decide φ/σ com o consumo real, não com a álgebra.
+3. **Leva C — composição (H5):** só no LIC, depois de B; o EUA não
+   precisa de H5 para o serviço.
+
+**O que não fazer:** calibrar h, φ ou H4 contra o mundo atual; flipar;
+mergear; aumentar o buffer de caixa. O mundo atual nunca chega ao ponto
+fixo, então qualquer calibração feita nele assa os bugs do seed.
+
+### 14.7 Testes e riscos da leva (quando implementar)
+
+- **Testes:** `economy_integration_test.gd` (contrato/regras),
+  `economy_ai_test.gd`, `population_demo_test.gd`, `economy_long_run_test.gd`
+  (90 d e 365 d; o ILO de 10 d é curto para a deriva de matching),
+  `sim_unit_tests` (C++); se o save ganhar bloco `legacy`, rodar o
+  `economy_save_load_roundtrip_test.gd` (31 = 30+1) e o
+  `turbo_equivalence_test.gd` se o tick mudar. Nenhum teste de UI.
+- **Riscos:** (i) C-EMP-SEED muda o ILO do dia 1 de 20,9% para ~4,3%
+  (EUA) / ~11,0% (NGA), mundo ~6,5%, e a banda do gate R5d; é uma decisão
+  do dono, não um ajuste silencioso.
+  (ii) C-WAGE-SEED pode mascarar a âncora de TFP: se o modelo “quer”
+  0,66, o `w_s` 0,2095 do §11.2 é que está errado; medir o braço
+  “segurar o seed” × “deixar convergir” antes de escolher. (iii)
+  C-H4-DENOM aumenta o H4 do NGA 14,6×; o cap de liquidez/COFOG tem de
+  ser provado com o caixa das fontes, senão o H4 vira alvo nominal de
+  novo. (iv) C-MATCH pode aumentar a folha e piorar o C1; rodar depois
+  de C-WAGE ou com o gate de caixa. (v) C-HH-H mexe em consumo/poupança
+  e pode afetar fome/mortalidade; C-H5 é o gate mais sensível do NGA.
+- **Pendências abertas:** (a) decidir se indústria/agricultura ILO são
+  legado declarado ou construção real; (b) decidir a base formal × total
+  do W/H4/P (o NGA não fecha sem isso); (c) medir o piso de subsistência
+  do NGA com o preço da cesta antes de atribuir a H5 o P; (d) o ILO do
+  dia 0 do NGA (11,02% vs 3,886%) é uma divergência de base de
+  informalidade a declarar no gate, não um número a “corrigir” sem
+  decisão.
+
+**Resumo do diagnóstico:** o ponto fixo §11.2 não vaza por um único
+canal; ele é **desmontado no seed** em três pontos (E0 × vagas, w_s ×
+`wage_by_level`, formal × total) e **subfinanciado na demanda** em um
+(consumo não gasta φR). O primeiro elo que quebra é o **emprego no dia
+0→1** (ILO 6,54 → 22,09% no mundo); o primeiro elo financeiro é o
+**salário no dia 1→2** (folha cheia 34,93 → 118,69 M). O C1 e o matching
+são consequências. A leva certa é **A (contrato do seed)**, depois
+**B (demanda/H4)** e só então **C (H5/LIC)**; sem A, qualquer calibração
+de h/φ/H4 mede um mundo que não começou no ponto fixo.
