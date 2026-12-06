@@ -4479,6 +4479,12 @@ País com alvo abaixo disso exigiria `match_mês > 1` e cai no piso: `TJK`
 `THA` 0,604% (3,29) e `SLB` 0,694% (2,86) — os cinco alvos <2% do dado.
 No 90 d eles param em 2,042–2,084% (piso + composição), não no alvo.
 
+**Lista declarada do piso (06/12/2026).** Com o alvo ILO lido no §18.3.5,
+**BDI** (1,03%) e **COD** (1,47%) também ficam abaixo de 1,9608% e entram na
+lista declarada do piso — o resíduo `piso − alvo` deles é estrutural, não
+deriva nova. Para os dois, o critério de leitura também é
+`max(±2 p.p., piso)`.
+
 **Declaração:** o piso é propriedade do passo diário, não defeito do dado;
 o resíduo `piso − alvo` é **estrutural e declarado** e NÃO se calibra (nem
 se mexe em `sep`, no clamp do match ou no alvo observado). Para o gate de
@@ -5726,6 +5732,12 @@ O piso foi dimensionado para o **estoque do dia 0**: em um ano ele cobre **97–
 
 Alvos de BDI (1,03%) e COD (1,47%) estão **abaixo** do equilíbrio mínimo de match (§15.9: `sep/(1+sep) = 1,9608%`). Pelo critério `max(±2 p.p., piso)`, BDI falha por **0,04 p.p.** e COD por 0,26 p.p. — parte do "desvio" é o **piso declarado** que já estava no §15.9, não a deriva nova. TJK (+2,01) é o mesmo caso, inalterado desde o d90.
 
+**Lista declarada do piso (06/12/2026).** A lista do §15.9 — TJK, QAT, NER,
+THA e SLB — passa a incluir **BDI** e **COD**: os dois têm alvo ILO abaixo de
+`sep/(1+sep) = 1,9608%` e o resíduo `piso − alvo` é estrutural e declarado,
+não erro de calibração. O critério de leitura neles é `max(±2 p.p., piso)`,
+como nos outros cinco.
+
 ### 18.4 Correções candidatas (derivadas do dado; **ranqueadas**, nada implementado)
 
 Critério de ranking: fidelidade à doutrina (dado real no dia 0; a simulação **sustenta** a estrutura, não calibra contra o alvo) e custo/risco.
@@ -5759,6 +5771,14 @@ Critério de ranking: fidelidade à doutrina (dado real no dia 0; a simulação 
 6. **Preço da comida por nação ao longo do ano.** Só existe `food_price_ratio` no fecho (P365/P1) e o `wheat.ma30` mundial.
 7. **Desemprego por escolaridade** (só `underemployment_by_level` é publicado).
 
+**Status (06/12/2026, PARTE 2).** As sete séries e a massa salarial/renda
+passaram a ser publicadas em `r5_diag.series[].nations[]` (`--r5-diag`), por
+nação/dia — nomes e fontes no §18.9. A correção do `agro_output_t` (safra
+real via `crop_plan`/`agri_harvests_today`, não
+`capacity × utilization × output_scale`) entrou junto. Publicação apenas:
+`sim_unit_tests` 450/450 e o gate OFF 10 d `trajectory=d5365133…` não mudam
+(§18.9).
+
 ### 18.7 Reprodutibilidade
 
 Sem Godot. Só leitura do raw (367,6 MB) com streaming por seção (o `r5_diag` tem 364 MB e não cabe em `json.loads` inteiro). Nesta máquina `python` = `C:\Users\artur\AppData\Local\Python\bin\python.exe` (o alias do WindowsApps não resolve):
@@ -5790,4 +5810,28 @@ Saídas em `G:/opengs_tmp/r6/p18_out/`. Este diagnóstico **não alterou nenhum 
 | sonda ON 10 d núcleo (`day0_probe --nations=all`) | `G:/opengs_tmp/r6/v0fix_on10.json`: **172/172** dentro de ±2 p.p.; ILO global **5,4217%** vs alvo **5,3044%** (+0,117 p.p., o mesmo valor do §15.7) |
 
 **Resíduo declarado.** Esta leva mede só o 10 d: o efeito da correção na deriva lenta do ILO (contagem 170/172 em d90–d300 e os 5 fora no d365, §18.3) **não está medido** e fica para o gate de 90/365 d — a correção 1 muda o contrato do piso, não a calibração, e a alegação plurianual do §18.5 segue valendo até a medição. Sem flip/merge/push.
+
+### 18.9 Séries publicadas na PARTE 2 (06/12/2026) — nomes no raw
+
+Com `--r5-diag`, cada linha `r5_diag.series[].nations[]` de `c1_world_ai_365`
+passa a levar as sete séries do §18.6 e a massa salarial/renda, por nação/dia.
+A publicação é só de leitura: nenhum campo entra no tick, no save ou no
+`trajectory_sha256`.
+
+| # | campo no raw | fonte | sentinela |
+|---|---|---|---|
+| 1 | `food_ratio` (+ `food_need_t`, `food_consumed_t`) | `light.p_consumed/p_need` (a mesma conta de `TrajectoryDigest.food_ratios`) | -1 se a nação não está no status leve; necessidade 0 vale 1,0, como no portão |
+| 2 | `harvest_today_t`, `production_year_t` | `get_agriculture_status` → `crops[].delivered_today_t` / `production_year_t` (safra real por `crop_plan`) | -1 sem `get_agriculture_status`; 0 sem safra local |
+| 3 | `food_import_t` | `get_city_columns().food_import_t` = Σ `city.imported` dos produtos alimentares | -1 sem colunas |
+| 4 | `labor_force_day`, `employed_day`, `unemployed_day` | `light.p_labor_force`/`p_unemployed` (`employed_day = max(0, L−U)`) | -1 sem status leve |
+| 5 | `service_jobs_posted`, `service_flow_floor`, `service_flow_constrained` | `get_city_columns()` (só com `rework.services_demand` ON); `constrained` = nº de cidades com a flag | -1 com `services_demand` OFF |
+| 6 | `food_price` | `light.m_price/m_stock` ponderado por `max(1, estoque)`, a mesma conta de `_food_price_by_nation` | -1 sem preço |
+| 7 | `unemployment_by_level`, `labor_force_by_level` | `get_city_columns().unemployed_l0..l2` / `labor_force_l0..l2` | 0 quando a força do nível é 0 |
+| — | `wage_income`, `disposable` | `get_city_columns()` = Σ `pop.wage_income` / `pop.disposable` | -1 sem colunas |
+
+O `food_chain.agro_output_t` (fecho) também passou a sair da safra real
+(`delivered_today_t` somado nos produtos alimentares), não de
+`capacity × utilization × output_scale`; `food_output_t` continua a saída
+industrial de comida processada. A lista declarada do piso (§15.9/§18.3.5)
+passa a incluir BDI e COD.
 
