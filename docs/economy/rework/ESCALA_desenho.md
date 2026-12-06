@@ -5592,7 +5592,7 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 
 **Verificação da leva A.** `sim_unit_tests` **448/448** (21.272 asserções); a checagem de mundo (OFF byte-idêntico, RT e sonda 10 d) fica para a fase com lock, conforme a pendência acima.
 
-## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico; **nada implementado**, 06/12/2026)
+## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
 
@@ -5730,7 +5730,7 @@ Alvos de BDI (1,03%) e COD (1,47%) estão **abaixo** do equilíbrio mínimo de m
 
 Critério de ranking: fidelidade à doutrina (dado real no dia 0; a simulação **sustenta** a estrutura, não calibra contra o alvo) e custo/risco.
 
-1. **C-MATCH-FLOOR-RATE — o piso como taxa, não nível.** `v0_t = sep_dia × (1 − s*) × L_t` (ou declarar `constrained` contra esse fluxo, em vez de E0). O helper **já existe e está sem chamador**: `employment::flow_floor` (`employment.h:121-126`) — é trocar a montagem à mão do `labor.cpp:751-755` pela chamada com `pop.labor_force`. É correção de **contrato** (mesma natureza do C-MATCH-TIME): não usa constante nova, não mexe no caminho OFF, e o teste `ESCALA 15.7 C-MATCH-TIME` cobre o ramo. *Fidelidade alta; risco baixo; 1 arquivo (`labor.cpp`) + teste.*
+1. **C-MATCH-FLOOR-RATE — o piso como taxa, não nível.** `v0_t = sep_dia × (1 − s*) × L_t` (ou declarar `constrained` contra esse fluxo, em vez de E0). O helper **já existe e está sem chamador**: `employment::flow_floor` (`employment.h:121-126`) — é trocar a montagem à mão do `labor.cpp:751-755` pela chamada com `pop.labor_force`. É correção de **contrato** (mesma natureza do C-MATCH-TIME): não usa constante nova, não mexe no caminho OFF, e o teste `ESCALA 15.7 C-MATCH-TIME` cobre o ramo. *Fidelidade alta; risco baixo; 1 arquivo (`labor.cpp`) + teste.* **Status (06/12/2026): implementada em `dd7eeee1` — ver §18.8.**
 2. **Publicar as séries ausentes (§18.6) — só medição.** Sem `service_jobs_posted`/`constrained` por nação, comida consumida/necessidade por nação/dia, safra por nação e importação por nação, **qualquer** correção do FOOD/ILO é calibração às cegas. *Fidelidade máxima (não inventa número); risco zero de trajetória; custo: 1 sonda.*
 3. **§15.8 candidata (1) — preservar o nível da célula no fechamento mensal.** Já declarada no §15.8 para CZE; remove a saída/volta da força e, com ela, parte da injeção de `L` que hoje vira desemprego. *Fidelidade alta (dado = anos de estudo reais); risco médio (toca `cohorts`); precisa do 90 d antes/depois.*
 4. **Demanda formal (R6b Parte B).** É o canal "natural" já prometido para a perna da renda: emprego formal respondendo à demanda. É o bloqueador declarado dos flips do R6b/c/d — e é a mesma perna que o FOOD aponta (`gdp/pc` corr +0,67). *Fidelidade alta; risco alto; fora desta leva.*
@@ -5773,4 +5773,21 @@ python G:/opengs_tmp/r6/p18_prev.py         # os cinco 365 d anteriores (food_ga
 ```
 
 Saídas em `G:/opengs_tmp/r6/p18_out/`. Este diagnóstico **não alterou nenhum outro arquivo do repo**: `data/definitions/`, `project.godot`, `docs/economy_ai/decisions.json` e o núcleo C++/GDScript **intocados**; nenhum flip, nenhuma rodada. A alteração pendente que já existia em `docs/economy_ai/decisions.json` no worktree **não** foi incluída no commit.
+
+### 18.8 Status da correção 1 — C-MATCH-FLOOR-RATE (implementada 06/12/2026, commit `dd7eeee1`)
+
+**O que mudou.** O único ponto de código é o chamador em `labor.cpp` (fluxo `day0_realistic`): no lugar de montar `v0 = sep_dia × (day0_service_jobs_ilo + day0_industry_jobs_ilo + day0_agri_jobs_ilo)` — o estoque congelado do dia 0 —, usa o helper que já existia e estava sem chamador, `employment::flow_floor(equilibrium_formal, separation_day, pop.labor_force)` = `sep_dia × (1 − s*) × L_t`. No dia 0 a taxa reproduz o nível do seed (`sep × E0`); depois o piso acompanha a força do dia e `u* = 1 − v/(sep × L_t)` continua em `s*`. Sem constante nova, `employment.h` intocado, caminho OFF byte a byte.
+
+**Testes.** Dois casos novos: `ESCALA 18.4 C-MATCH-FLOOR-RATE: piso por taxa acompanha L e u nao deriva` (`test_employment.cpp`; proporcionalidade a `L_t` nos anos 1–3, `u* = s*`, contraprova do piso-nível derivando) e `ESCALA 18.4 C-MATCH-FLOOR-RATE: piso do dia acompanha L_t` (`test_day0_realistic.cpp`; o `labor_day` publica piso proporcional a `pop.labor_force`, `service_flow_u_implicit = alvo`, sem `constrained`). Suíte `sim_unit_tests` **450/450 casos, 21.313 asserções, 0 falhas** (`G:/opengs_tmp/r6/`).
+
+**Provas de mundo sob o lock:**
+
+| prova | resultado |
+|---|---|
+| OFF 10 d (`c1_world_ai_365`) | `trajectory=d5365133…` (pin, byte-igual) |
+| RT OFF 31 = 30+1 | save `7f53cd2e…`/status `634fabfe…` (pins v47, 0 diffs) |
+| RT ON 2 d núcleo (sem `day0_goods`) | straight × split 0 diffs; save `9f9098ca…`/status `60c2be88…` |
+| sonda ON 10 d núcleo (`day0_probe --nations=all`) | `G:/opengs_tmp/r6/v0fix_on10.json`: **172/172** dentro de ±2 p.p.; ILO global **5,4217%** vs alvo **5,3044%** (+0,117 p.p., o mesmo valor do §15.7) |
+
+**Resíduo declarado.** Esta leva mede só o 10 d: o efeito da correção na deriva lenta do ILO (contagem 170/172 em d90–d300 e os 5 fora no d365, §18.3) **não está medido** e fica para o gate de 90/365 d — a correção 1 muda o contrato do piso, não a calibração, e a alegação plurianual do §18.5 segue valendo até a medição. Sem flip/merge/push.
 
