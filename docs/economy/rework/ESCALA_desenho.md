@@ -5228,3 +5228,56 @@ contra o §17.0):
    (pico 0,84 GB na sonda); re-medir em 90/365 d antes do flip.
 5. **G3** (cauda ocupa a zona IND e expande por obra), **G4** (comprador
    família) e **G5** (demanda/split COICOP) seguem fora desta leva.
+
+#### Status de implementação — G4/G5 (06/12/2026)
+
+**Escopo entregue.** G5: `sim/goods_demand.h` (normalização de shares e
+`target_with_demand` puros), `goods_consumption_shares.json` (ICP 2021 COICOP,
+nação × produto; 177 nações; fontes em `_sources.json`), loader
+`set_goods_consumption_shares` e `SimCore::consume_goods_value` (compra por
+produto com alvo e orçamento em VALOR; desejo em `desired`, parcela financiada
+em `effective`, carência em `latent`). G4: `WorldState::goods_demand_prev`
+(demanda financiada de bens finais do dia anterior), regra nacional em
+`production.cpp` (o alvo repõe estoque só quando a demanda supera `sold_prev`,
+sem inventar demanda) e comprador **família** no `trade_goods`
+(firma→governo→poupança; o bem chega pelo `phase_arrival`). Tudo atrás de
+`rework.day0_goods` + `day0_realistic` + `basket_reanchor`. Pipeline
+`tools/data_pipeline/build_goods_consumption.py` e testes
+`tests/test_goods_g4_g5.cpp` (split soma 1; normalização rejeita lixo; alvo só
+com sinal; conservação do dinheiro na compra; catálogo das 16). Commits
+`f0b4cdf7` (G4+G5) e `45508b46` (o buffer entra no save; sem ele o RT ON 2 d
+divergia em `save.bop.ca`/`balance.arrears_rural` — sintoma, como no 1 ulp do
+H5).
+
+**Provas.**
+- `sim_unit_tests` **434/434 casos, 21.138/21.138 asserções**, exit 0.
+- **OFF 10 d:** `trajectory=d5365133` byte-igual ao pin.
+- **RT OFF 31 = 30+1:** save `7f53cd2e…` / status `634fabfe…`, 0 diffs.
+- **RT ON 2 d combo completo** (`day0_realistic` + `food_price_anchor` +
+  `basket_reanchor` + `day0_goods`): save `e9499ebf…` / status `7648da85…`,
+  `load diff: nenhum`, 0 diffs, 96,99 MB.
+- **Sonda ON 10 d** (`G:/opengs_tmp/r6/goods_g4_on10.json`, 179 nações, sob o
+  lock e < 6 GB): **16/16** categorias com oferta > 0; capacidade/alvo
+  **39,32%**, produção/alvo **0,56%**; `shortfall_offer` **11,20 M**,
+  `shortfall_budget` **23,48 M**.
+- **Shares intactos (USA):** `basket_food_share` **6,7652%** (alvo ICP 6,77%)
+  e `basket_service_share` **60,6318%** — a re-âncora §13.10 não foi quebrada.
+- **Conservação (RT ON, dia 2):** `money_total` = `balance.money_total`,
+  `balance.ok=true`, `cash_residual` −1,9e−6, `financial_sum` 6,7e−6,
+  `invariant_violations=[]`, `bank_money_delta_total=0`. **BoP fechado** no
+  save: `closed_day=2`, `unclosed=false`, `violations=0`,
+  `nation_violations=0`, `identity_residual` 2,4e−8, `max_abs_residual` 3,5e−8
+  e `Σ dF = −Σ CA` (mirror). Os testes de conservação do `consume_goods_value`
+  (money_total constante) também estão na suíte.
+
+**ACHADO DECLARADO — o gargalo real é a CADEIA DE INSUMOS.** A categoria
+`clothes` vende **251,6 t/dia** do estoque semeado, mas a produção realizada
+fica em **26,5 t/dia** (0,56% do alvo) porque o primeiro insumo da receita
+(`clothes_a`: `fabric`, qtd 1) está com **estoque 0** nas cidades amostradas e
+o `scale` do lote fica **≈ 0** (`stock_in0=0,00`, `scale=0,00000` no
+diagnóstico de 10 d, medido antes da remoção dos prints). O G4 está correto
+como mecanismo — a planta recebe o sinal nacional da demanda financiada e
+dimensiona o alvo — mas **não destrava sozinho**: sem o intermediário `fabric`
+(e a fechadura transitiva completa), a produção continua presa. A causa raiz é
+a cadeia (G3/G6), não a demanda nem o share; não se recalibra o dado para
+fechar o gate.
