@@ -5459,7 +5459,7 @@ está ON e o operador não pediu lista explícita. Nada do tick muda.
 
 **Commits.** Código `7c494ff9`; docs em commit separado. Sem flip/merge/push.
 
-### 17.12 Onde o escoamento de bens morre — 1024/1024 em todos os dias (2026-12-06) — status: diagnóstico, sem implementação
+### 17.12 Onde o escoamento de bens morre — 1024/1024 em todos os dias (2026-12-06) — status: leva A IMPLEMENTADA (`80d0d88a`); candidatas 1, 5 e 6 seguem fora
 
 **Escopo e artefatos.** `goods_combo2_on90_raw.json` (158,9 MB; `trajectory_sha256` `c9f6e625…`; 90 d; combo `day0_goods` + `day0_realistic` + `basket_reanchor`), `goods_fix_on10.json` (seed do dia 10) e o código do worktree r6 (HEAD `8ec80d72`; código do combo em `7c494ff9`). **Nenhuma rodada nova.** O raw tem série diária de `basket` por nação, `food_series`, `r3_diag` e `food_chain` amostrado; **não** tem série diária por categoria/produto (ver §17.12.9).
 
@@ -5545,6 +5545,8 @@ A série que sobe de **37,56% para 59,80%** no raw é `goods_feasible / goods_ta
 
 #### 17.12.8 Correções candidatas (ranqueadas; sem calibrar)
 
+**Leva A implementada (06/12/2026, `80d0d88a`):** candidatas **2** (raiz no seed), **3** (camada mundial) e **4** (reserva de comida dinâmica), ver §17.12.10. A candidata **1** (orçamento de embarques derivado da logística) e as **5/6** (gate e dimensionamento do R6b) seguem fora desta leva; a **7** permanece intocada (piso de margem não é a causa).
+
 1. **Trocar o teto fixo de contagem por orçamento derivado da logística existente.** O 1024 é declarado no código como "a capacidade das duas camadas pré-R3a" (`world_state.h` 1281–1286), não como capacidade modelada. O jogo **já tem** capacidade de porto (`kPortBaseTons = 1.000 t` + 2 kg/hab/dia, teto 50.000 t/dia; fila/demurrage em `logistics.cpp` 108–141), frota (`fleet_capacity_scale`) e links. **Existe:** porto, frota, frete, comboios. **Nasce:** `shipment_budget(dia)` = f(Σ capacidade de porto / lote médio, frota), ou remover o teto de contagem e deixar `port_charge` + frota limitarem, mantendo só uma guarda de performance. Sem calibração: a entrada é o estado de infraestrutura que já existe. É a correção que resolve insumo, varejo e comida **ao mesmo tempo**, porque aumenta o bolo em vez de reparti-lo.
 2. **Fechar a cadeia na raiz dentro do seed.** Hoje o seed fecha fabric→clothes na mesma cidade, mas não fecha cotton→fabric (`goods_seed.cpp` 506–566 e 537–540). **Existe:** agricultura/`cotton_seed`, jazidas/extração, aptidão de solo. **Nasce:** checagem de fechamento (cada final semeada precisa de raiz local, ou de raiz a uma rota logística declarada) e semeadura/relocação da raiz; ou declarar explicitamente "raiz importada" e reservar rota. É o que faz a cadeia se auto-alimentar como o alcohol.
 3. **Corrigir a fome da camada mundial.** Com o combo, nacional enche 512 e `trade_world` começa em 512 com teto 512 → **zero**. **Existe:** camada R3c testada. **Nasce:** alocação por necessidade (ou piso para a camada mundial) dentro do bolo **já escalado** pelo item 1. Sem o item 1, qualquer repartição é soma zero.
@@ -5562,5 +5564,31 @@ A série que sobe de **37,56% para 59,80%** no raw é `goods_feasible / goods_ta
 - **Não há custo unitário por categoria** — margem não está 100% excluída, mas o piso de 25% a rebaixa a co-fator.
 - **Hipóteses em aberto:** (a) o estoque de cotton/oil chega a zero na cidade da fábrica (precisa de sonda por produto); (b) dentro dos 512, o limitante exato é contagem, caixa do comprador ou capacidade de porto (precisa de conteúdo por embarque). Nenhuma das duas muda o fato de que o total é 1024/1024 em 90/90 dias.
 
-**Verificação.** Nenhum teste ou rodada nesta entrega: diagnóstico sobre artefato existente. Quando implementar: `sim_unit_tests` + `economy_integration_test.gd` + `turbo_equivalence_test.gd` (OFF byte-idêntico) e um gate de 30/90 d com o mesmo combo.
+**Atualização da leva A (`e56e9666`, sem rodada):** as séries faltantes acima passam a ser publicadas pela sonda. `day0_probe_test.gd` grava `goods_flow` (por dia: `shipments_by_layer` e, por bem de `B_GOODS`, `capacity_units`/`output_units`/`supply_units`/`sold_units`, no global e por nação); `c1_world_ai_365.gd` ganha `capacity/output_avg30_by_nation`, `daily` no `goods_diag` e `shipments_by_layer` derivado do `r3_diag`. A rodada que preenche o `goods_flow_on10.json` fica para a fase com lock.
+
+#### 17.12.10 Leva A implementada (2026-12-06)
+
+**Commits.** Núcleo + testes `80d0d88a` (sobre `c068ad78`); sonda `e56e9666`. Sem flip, sem merge/push; `project.godot`, `data/definitions/` e `docs/economy_ai/decisions.json` intocados.
+
+**Candidata 2 — raiz no seed (`goods_seed.{h,cpp}`, `goods_seed_apply.cpp`).** A fechadura transitiva parava no primário sem receita; ele só ganhava estoque de abertura de 10 d e a cadeia morria na raiz. Para cada raiz exigida pela BOM das linhas semeadas:
+- par cidade×produto com **plano de safra declarado**: o DADO cobre (`root_data_t`); nenhuma lavoura paralela é criada;
+- aptidão `>= kRootSuitabilityMin` (**0,30**, o mesmo limiar do fechamento de cadeia já existente em `definitions_loader`; não é número calibrado): lavoura/mina local com capacidade `necessidade / aptidão`, limitada por `land_capacity` quando declarado — entrega nominal igual à demanda downstream; engenharia (empregos/salário/opex) vem da tabela única dos primários (`ai_templates`);
+- aptidão abaixo do limiar: **raiz IMPORTADA declarada** (`root_imported_t`), sem planta inventada; o estoque de abertura e a camada mundial movem a tonelada.
+Publicação: `get_goods_seed_info` (`root_capacity`, `roots`, `root_local_t`, `root_data_t`, `root_imported_t` e os mapas `root_*_by_good`) e bloco aditivo do save (`day0_goods_seed`).
+
+**Candidatas 3/4 — reserva dinâmica e partilha nacional×mundial (`ensure_shipment_plan` em `trade.cpp`/`sim_core.h`).** Com o combo G4 (`day0_goods && day0_realistic && basket_reanchor`):
+- reserva de comida = `min(1024, ceil(min(necessidade_ge, ofertável_ge) / kPortBaseTons) + kFoodPlanSlack)` — lote médio do porto e folga já declarados;
+- teto nacional = `reserva + floor((1024 − reserva) × share_nacional)`, com `share_nacional = demanda_nacional / (demanda_nacional + demanda_mundial)`; teto mundial = `1024 − reserva`;
+- o teto global de **1024 não muda** (candidata 1 fica para a leva B); sem o combo o plano não é usado e as camadas voltam ao caminho de antes (OFF/OFF-combo bit-idênticos).
+Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`, `food_need_ge`, `food_sellable_ge`, `layer_demand_national`, `layer_demand_world`.
+
+**Contador `shipments_world`.** `trade_world` publica o delta da própria camada no dia (mesma convenção de `shipments_food`/`shipments_goods`); `world_matched` já publicava a tonelagem liquidada. A pendência do t57 era só o contador.
+
+**Testes.** +3 em `test_goods_seed.cpp` (raiz dimensionada pela BOM; sem aptidão = importada; plano de safra vence) e +3 no novo `test_goods_flow.cpp` (camada mundial viva sob o combo; reserva acompanha a demanda; sem combo o plano não existe). `sim_unit_tests` **448/448 casos, 21.272 asserções, 0 falhas**. A primeira execução crashou em `food_calories`: o teste novo setava `food_products` sem o vetor paralelo `food_factors` (leitura fora dos limites); corrigido setando os dois juntos, como em `test_arbitrage.cpp`.
+
+**Sonda (sem rodada).** `day0_probe_test.gd` publica `goods_flow` (§17.12.9); `c1_world_ai_365.gd` publica capacidade/realizado e `shipments_by_layer`. Só checagem de parse (`--check-only`, exit 0).
+
+**Pendente (fase com lock).** Pins OFF 10 d `d5365133`, RT OFF 31 save `7f53cd2e…`/status `634fabfe…`, RT ON 2 d do combo e a sonda 10 d `goods_flow_on10.json` — esta última para medir `shipments_world`, a cobertura `root_*` e o realizado/capacidade. Candidatas 1, 5 e 6 seguem fora.
+
+**Verificação da leva A.** `sim_unit_tests` **448/448** (21.272 asserções); a checagem de mundo (OFF byte-idêntico, RT e sonda 10 d) fica para a fase com lock, conforme a pendência acima.
 
