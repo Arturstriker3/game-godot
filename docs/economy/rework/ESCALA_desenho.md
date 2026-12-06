@@ -5459,3 +5459,108 @@ está ON e o operador não pediu lista explícita. Nada do tick muda.
 
 **Commits.** Código `7c494ff9`; docs em commit separado. Sem flip/merge/push.
 
+### 17.12 Onde o escoamento de bens morre — 1024/1024 em todos os dias (2026-12-06) — status: diagnóstico, sem implementação
+
+**Escopo e artefatos.** `goods_combo2_on90_raw.json` (158,9 MB; `trajectory_sha256` `c9f6e625…`; 90 d; combo `day0_goods` + `day0_realistic` + `basket_reanchor`), `goods_fix_on10.json` (seed do dia 10) e o código do worktree r6 (HEAD `8ec80d72`; código do combo em `7c494ff9`). **Nenhuma rodada nova.** O raw tem série diária de `basket` por nação, `food_series`, `r3_diag` e `food_chain` amostrado; **não** tem série diária por categoria/produto (ver §17.12.9).
+
+#### 17.12.1 O teto fecha em 1024 todos os dias
+
+| dia | nacional | comida | bens | total |
+|---:|---:|---:|---:|---:|
+| 1 | 512 | 48 | 464 | 1024 |
+| 10 | 512 | 98 | 414 | 1024 |
+| 30 | 512 | 178 | 334 | 1024 |
+| 45 | 512 | 252 | 260 | 1024 |
+| 60 | 512 | 368 | 144 | 1024 |
+| 90 | 512 | 496 | 16 | 1024 |
+
+O total é **exatamente 1024 em 90/90 dias (mín = máx = 1024)**: o teto não é folga, é a restrição ativa do dia. A camada **nacional (insumo) fica cravada em 512 desde o d1**; a **comida sobe 48→496**; o **canal de bens (insumo restante + varejo de bens finais) cai 464→16**. O `national_demand` desaba de 354.682 (d1) para 11.573 (d90) e o `national_matched` de 33.656 para 501 — ou seja, os 512 embarques passam a carregar cada vez menos, porque a própria demanda de insumo encolhe junto com a produção. Não há dia sem saturação.
+
+#### 17.12.2 Onde morre: na produção, não no embarque final nem na venda
+
+Cesta agregada (soma das 179 nações), em M/dia:
+
+| dia | G alvo | G factível | G realizado | carência oferta | carência renda | orçamento |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 47,98 | 14,79 | 3,99 | 10,81 | 33,18 | 60,8 |
+| 10 | 36,34 | 13,65 | 3,56 | 10,09 | 22,69 | 74,3 |
+| 30 | 36,24 | 15,46 | 2,09 | 13,36 | 20,78 | 138,7 |
+| 45 | 37,73 | 18,76 | 1,35 | 17,41 | 18,97 | 236,5 |
+| 60 | 37,26 | 19,18 | 1,02 | 18,16 | 18,09 | 347,5 |
+| 90 | 35,22 | 21,06 | 0,60 | 20,47 | 14,16 | 661,5 |
+
+- Realizado/alvo **9,79% → 1,69%**; **carência de oferta > carência de renda já no d90** (20,47 vs 14,16 M): o orçamento cresce 60,8→661,5 M, mas o consumo realizado **cai** de 77,8 (d10) para 59,4 M (d90). O limite é oferta, não renda.
+- **CHN (roupas):** alvo 7,71→7,67 M, realizado 0,82→0,28 M (**10,69% → 3,68%**); factível/alvo chega a **100% no d60 e no d90** — a renda não limita, a oferta sim.
+- **USA:** alvo 4,00→4,36 M, realizado 0,61→0,08 M (**15,31% → 1,93%**), factível/alvo 70,5%.
+- **Não é "produz e não vende" (estoque acumulando):** no último 30 d, vendido/oferta é **> 1** nas categorias que colapsam — medicine 2,82, vaccines 4,02, shoes 2,02, furniture 1,69, gasoline 1,54, clothes 1,23. O estoque está sendo **drenado**, não empilhado. E o preço médio (ma30/base) está **acima** da base: medicine 2,28×, vaccines 2,87×, antibiotics 2,60×, gasoline 1,14×, shoes 1,12×, clothes 1,09×. Preço subindo + venda > oferta = **produção é o gargalo**, não demanda nem margem.
+- **Escala do colapso:** a oferta de bens finais no último 30 d vale **0,29 M/dia** a preço-base, contra **9,84 M/dia** de capacidade semeada (`seed_value` do `goods_fix_on10`) = **2,9% de utilização** — a mesma ordem do 2,8% do gate.
+
+#### 17.12.3 A raiz que não nasce: 10 dias de estoque e a cadeia multiplica
+
+O seed fecha a cadeia **na mesma cidade** (`goods_seed.cpp`: "cada linha final puxa os insumos da receita na mesma cidade"), mas só cria planta para produto **com receita**. Produto sem receita — `cotton`, `oil`, `gas`, `coal`, `maize`, `wood` — **não ganha planta**: recebe apenas **estoque de abertura de 10 dias** (`kDay0GateDays = 10`; `goods_seed.cpp` 660–726, o §17.2.5 do desenho). Confirmado no seed do d10: CHN tem `clothes 3.174 t/d`, `fabric 2.227 t/d`, `chemicals 13.457 t/d`, `plastic 6.667 t/d` e **`cotton`, `oil`, `gas`, `maize`, `wood` ausentes**; `coal` só 3,7 t/d.
+
+Depois do d10 o buffer acaba e a raiz tem de ser **produzida localmente ou embarcada**. A produção multiplica o insumo disponível: `scale = min(stock/needed)` por insumo (`production.cpp` 418–449) e `output = batch × scale × yield`. Uma cobertura `r` na raiz vira `r^k` em `k` estágios. A utilização medida (oferta média d61–90 ÷ capacidade semeada do d10) ordena exatamente por profundidade da cadeia:
+
+| categoria | raiz (estágios) | utilização medida |
+|---|---|---|
+| alcohol | grão (wheat/rice/maize/potato), 1, movido pelo `trade_food` | IND **73,3%**, TUR **66,0%**, BRA **93,3%**, IDN **73,0%** |
+| clothes | fabric←cotton, 2 | CHN **7,6%**, IND 4,2%, TUR 8,8%, BRA 11,9%, USA 14,8% |
+| shoes | fabric←cotton + plastic←oil, 2–3 | IND 11,1%, USA 8,7%, BRA 7,2%, PAK 47,5% |
+| medicine | chemicals←oil/gas/coal + plastic, 2–3 | CHN **0,0%**, USA 0,5%, IND 6,1%, BRA 23,0% |
+| vaccines | medicine←chemicals, 3–4 | CHN 0%, USA 0%, IND 2,1%, BRA 10,4% |
+| gasoline | oil/ethanol, 1 | CHN **1,4%**, USA 6,7%, IND 0,8% |
+| furniture | planks←wood, 2 | 0–4,7% |
+
+O **controle natural** é o alcohol: sua raiz é um **grão alimentar**, movido pelo `trade_food` (que tem prioridade e 512 embarques reservados), e ele sobrevive a 66–93% em IND/TUR/BRA/IDN. Quem tem raiz **não alimentar** (cotton, oil, gas, wood) morre a 0–15%. A assinatura temporal (produção cheia até ~d10, queda contínua até ~d45) é o buffer de 10 dias acabando; não é rampa, não é falência, não é energia (servida 99,6%, racionamento 0,4%) nem trabalho (desemprego/underemployment ~21%).
+
+#### 17.12.4 Intermediários: a cadeia é puxada pela demanda, mas a camada mundial está em zero
+
+- **A cadeia se auto-alimenta?** Em desenho, sim: os finais produzem contra a **demanda financiada de ontem** (`production.cpp` 276–311) e os intermediários contra `sold_prev` (venda de ontem, 337–341) — ninguém produz para estoque. Na prática, ela **drena o estoque de abertura e para na raiz**: o intermediário existe na cidade, mas o `cotton`/`oil`/`gas` que ele precisa não é garantido ali pelo seed. O problema não é sobreprodução; é raiz ausente.
+- **Os intermediários competem pelo teto com os finais?** Competem, mas o problema é o **tamanho do bolo**, não a fila. Todos os canais dividem o mesmo contador `shipments_today` (`trade.cpp` 3361–3363): nacional (insumo, 512) → mundial (insumo, 512) → comida (1024) → bens (1024, insumo restante + varejo). Com o combo, a camada nacional enche o contador em **512 todo dia**; a camada mundial começa em 512 e tem teto 512, então **`trade_world()` executa zero iterações desde o d1** (`trade.cpp` 2057 e 2176–2178). O comércio internacional de insumo da R3c está morto por construção; o que ainda importa é o canal legado `trade_goods` (fantasma), que roda depois da comida e fica com 16–464 embarques.
+- Isso explica o padrão por nação: **BRA** (petróleo/agro/wood locais) tem medicine 23,0% e clothes 11,9%; **CHN** (sem oil/gas/cotton no seed) tem gasoline 1,4% e medicine 0,0%. É endowment local, não margem.
+
+#### 17.12.5 Comida depois do d45: mesma contenção, lista de base
+
+A comida não degrada por uma causa nova; ela bate no **próprio teto reservado de 512** conforme o volume cresce:
+
+| dia | embarques de comida | nações abaixo (dia) | nações abaixo (janela 30 d) |
+|---:|---:|---:|---:|
+| 30 | 178 | 1 | 10 |
+| 45 | 252 | 7 | 7 |
+| 60 | 368 | 17 | 14 |
+| 75 | 420 | 24 | 21 |
+| 90 | 496 | 26 | **28** |
+
+O conjunto do d90 **contém os 7 do d45 sem nenhuma saída** (7/7) e é a lista de base do vflow — isolados/pequenos: CAF, SAH, TCD, SDN, VCT, GRD, LCA, SLB, PNG, CMR, COD, AGO, BDI, HTI, COG, SOM, GAB, MNG, GBR, NER, FJI, SSD, BWA, CUB, ESP, VEN. O **28/179** da janela do d90 é o baseline (27 do vflow + IDN), não um colapso novo. A diferença em relação ao d30 é o volume de comida (178→496) encostando nos 512: o mesmo mecanismo do item 17.12.1, só que do lado da comida.
+
+#### 17.12.6 Margem não é o freio
+
+- Nas categorias que colapsam, o preço está **acima** da base (medicine 2,28×, vaccines 2,87×, antibiotics 2,60×, clothes 1,09×, gasoline 1,14×): não há prejuízo profundo que justifique o corte.
+- Mesmo no pior caso, o corte por margem tem **piso de 25%** (`kProductionMarginFloor = 0.25`, `production.cpp` 402–415). Um piso de 25% não produz utilização de 0–6%; é preciso um fator **multiplicativo adicional** — o `scale` de insumo. A margem pode agravar um subconjunto, mas não é a causa primeira.
+- As categorias com preço **abaixo** da base (appliances 0,62×, furniture 0,82×, phone 0,72×, jewelry 0,73×, luxury_furniture 0,62×, drone 0,51×) têm **cobertura 0 no seed** e produção ~0: o preço é artefato de mercado fino, não sinal de corte. Não mexer em `kProductionMarginFloor` sem série de custo unitário (não existe no raw).
+
+#### 17.12.7 O que a série 37,6%→59,8% realmente mede
+
+A série que sobe de **37,56% para 59,80%** no raw é `goods_feasible / goods_target`: **orçamento factível**, não capacidade instalada (`services_demand.h` 261–262 e 299–307; `consumption.cpp` 1834–1858). Ela sobe porque o orçamento cresce 60,8→661,5 M, não porque R6b construiu capacidade. A capacidade instalada que o raw permite medir é o **seed do d10**: `seed_value = 9,84 M/dia` a preço-base contra `target_value = 15,99 M/dia` no dia 0 (**61,5%**) e contra o alvo de runtime de **35–48 M/dia** (**20–28%**). R6b investiu (37 investimentos de grupo; 654.658 tentativas; 47.317 rejeições por `cap_max` no `ai_brain`), mas o raw **não publica a capacidade resultante** — então "capacidade/alvo 59,8%" não é evidência de investimento; é evidência de renda. A conclusão do gate continua válida (limite é oferta), mas o numerador certo é `supply` (~0,29 M/dia), não `goods_feasible`.
+
+#### 17.12.8 Correções candidatas (ranqueadas; sem calibrar)
+
+1. **Trocar o teto fixo de contagem por orçamento derivado da logística existente.** O 1024 é declarado no código como "a capacidade das duas camadas pré-R3a" (`world_state.h` 1281–1286), não como capacidade modelada. O jogo **já tem** capacidade de porto (`kPortBaseTons = 1.000 t` + 2 kg/hab/dia, teto 50.000 t/dia; fila/demurrage em `logistics.cpp` 108–141), frota (`fleet_capacity_scale`) e links. **Existe:** porto, frota, frete, comboios. **Nasce:** `shipment_budget(dia)` = f(Σ capacidade de porto / lote médio, frota), ou remover o teto de contagem e deixar `port_charge` + frota limitarem, mantendo só uma guarda de performance. Sem calibração: a entrada é o estado de infraestrutura que já existe. É a correção que resolve insumo, varejo e comida **ao mesmo tempo**, porque aumenta o bolo em vez de reparti-lo.
+2. **Fechar a cadeia na raiz dentro do seed.** Hoje o seed fecha fabric→clothes na mesma cidade, mas não fecha cotton→fabric (`goods_seed.cpp` 506–566 e 537–540). **Existe:** agricultura/`cotton_seed`, jazidas/extração, aptidão de solo. **Nasce:** checagem de fechamento (cada final semeada precisa de raiz local, ou de raiz a uma rota logística declarada) e semeadura/relocação da raiz; ou declarar explicitamente "raiz importada" e reservar rota. É o que faz a cadeia se auto-alimentar como o alcohol.
+3. **Corrigir a fome da camada mundial.** Com o combo, nacional enche 512 e `trade_world` começa em 512 com teto 512 → **zero**. **Existe:** camada R3c testada. **Nasce:** alocação por necessidade (ou piso para a camada mundial) dentro do bolo **já escalado** pelo item 1. Sem o item 1, qualquer repartição é soma zero.
+4. **Prioridade da comida como piso dinâmico, não 512 fixo.** Manter Maslow é lei, mas expressar a reserva como "toneladas de comida do dia ÷ lote médio", que cresce com a demanda, em vez de metade fixa. **Existe:** a ordem §13.10/§17.11. **Nasce:** reserva dinâmica.
+5. **Gate do R6b com factibilidade de insumo.** O gate usa preço, custo corrente, margem, `shortage` e payback (`ai_group.cpp` 597–644 e 757–768), mas **não** verifica se a raiz da receita tem estoque/rota. Com oferta escassa o preço sobe, o payback passa e a capacidade cresce para um gargalo que não alimenta — exatamente "capacidade sobe, utilização cai". **Existe:** o gate. **Nasce:** termo de factibilidade de insumo (cobertura local/nacional da raiz) como guarda, não como número calibrado.
+6. **Dimensionar o seed pelo alvo de runtime (ou declarar a cobertura).** `seed_value` 9,84 M/dia cobre 61,5% do alvo do dia 0 (15,99 M) e 20–28% do alvo de runtime (35–48 M). R6b deveria fechar a diferença, mas os itens 1–2 precisam vir antes; senão a capacidade nova nasce morta. É decisão declarada (§17.2), não bug — mas precisa aparecer no gate.
+7. **Não mexer em `kProductionMarginFloor`.** A evidência (preço > base nas categorias que colapsam; piso 25%) não sustenta o corte como causa primeira.
+
+#### 17.12.9 Séries ausentes e hipóteses em aberto
+
+- **Não há série diária por categoria/produto.** `goods_diag` guarda só `ma30_first/last`, `ratio_last_base`, `producing_nations_30d` e `supply/sold_avg30_by_nation` (`c1_world_ai_365.gd` 6458–6466 e 6495–6502). Logo **cotton/fabric/chemicals não são observáveis dia a dia**; a prova da raiz é indireta (d10 + ordenação por profundidade + controle do alcohol). O prompt pedia "GOODS_FINAL_DIAG dia a dia": essa série **não existe no raw**.
+- **Não há capacidade instalada pós-R6b** no raw de 90 d (`goods_seed` só no `goods_fix_on10`, dia 10). Por isso 37,6→59,8% foi lido como orçamento.
+- **Não há conteúdo/tonelagem por embarque nem contador separado da camada mundial.** `world = 0` é derivado do código (contador compartilhado), não medido; falta a série para confirmar.
+- **Não há `workers/jobs`** — trabalho não está 100% excluído, embora underemployment ~21% e energia 99,6% tornem a hipótese fraca.
+- **Não há custo unitário por categoria** — margem não está 100% excluída, mas o piso de 25% a rebaixa a co-fator.
+- **Hipóteses em aberto:** (a) o estoque de cotton/oil chega a zero na cidade da fábrica (precisa de sonda por produto); (b) dentro dos 512, o limitante exato é contagem, caixa do comprador ou capacidade de porto (precisa de conteúdo por embarque). Nenhuma das duas muda o fato de que o total é 1024/1024 em 90/90 dias.
+
+**Verificação.** Nenhum teste ou rodada nesta entrega: diagnóstico sobre artefato existente. Quando implementar: `sim_unit_tests` + `economy_integration_test.gd` + `turbo_equivalence_test.gd` (OFF byte-idêntico) e um gate de 30/90 d com o mesmo combo.
+
