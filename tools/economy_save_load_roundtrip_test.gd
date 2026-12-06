@@ -45,6 +45,10 @@ const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 const GOODS_PATH := "res://data/definitions/economy/goods.json"
+# ESCALA §17 (G2): definicao estatica do G1 (share por nacao x categoria).
+# Carga inerte com `day0_goods` OFF; precisa existir nos DOIS mundos do RT
+# (o `from_dict` nao a traz do save).
+const GOODS_PRODUCTION_PATH := "res://data/definitions/economy/goods_production_2026.json"
 const RECIPES_PATH := "res://data/definitions/economy/recipes.json"
 const NEEDS_PATH := "res://data/definitions/economy/needs.json"
 const SERVICES_PATH := "res://data/definitions/economy/services.json"
@@ -134,6 +138,10 @@ var _food_anchor_set := false
 # com day0_realistic ON.
 var _basket_reanchor_on := false
 var _basket_reanchor_set := false
+# ESCALA §17 (rework.day0_goods): seed da industria de bens por valor. Sem
+# override vale o rework.json (default FALSE); so' efetiva com day0_realistic.
+var _day0_goods_on := false
+var _day0_goods_set := false
 # D-MEM-07: fase do RT. `both` orquestra `straight`/`split` em dois processos;
 # `inproc` mantem o caminho antigo (dois mundos sequenciais no mesmo heap).
 var _phase := "both"
@@ -274,6 +282,12 @@ func _init() -> void:
 		elif arg.begins_with("--basket-reanchor"):
 			_basket_reanchor_on = true
 			_basket_reanchor_set = true
+		elif arg.begins_with("--day0-goods="):
+			_day0_goods_on = arg.split("=", true, 1)[1] != "0"
+			_day0_goods_set = true
+		elif arg.begins_with("--day0-goods"):
+			_day0_goods_on = true
+			_day0_goods_set = true
 		elif arg.begins_with("--phase="):
 			_phase = String(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--out-dir="):
@@ -432,6 +446,10 @@ func _load_chains(sim) -> void:
 		sim.set_services(_load_dict(SERVICES_PATH))
 	if sim.has_method("set_currencies"):
 		sim.set_currencies(_load_dict(CURRENCIES_PATH))
+	# ESCALA §17 (G2): a definicao do G1 nao vai ao save; carrega nos dois
+	# mundos do RT. Inerte enquanto `day0_goods` estiver OFF.
+	if sim.has_method("set_goods_production"):
+		sim.set_goods_production(_load_dict(GOODS_PRODUCTION_PATH))
 	if sim.has_method("set_sector_employment"):
 		var sector := _load_dict(SECTOR_EMPLOYMENT_PATH)
 		if not sector.is_empty():
@@ -606,6 +624,11 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("basket_reanchor", false))
 		if _basket_reanchor_set:
 			params["basket_reanchor"] = _basket_reanchor_on
+		# ESCALA §17 (G2): seed da industria de bens por valor.
+		params["day0_goods"] = bool(
+			_load_dict(REWORK_PATH).get("day0_goods", false))
+		if _day0_goods_set:
+			params["day0_goods"] = _day0_goods_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -650,8 +673,13 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("basket_reanchor", false))
 		if _basket_reanchor_set:
 			basket_reanchor_on = _basket_reanchor_on
+		var day0_goods_on := bool(
+			_load_dict(REWORK_PATH).get("day0_goods", false))
+		if _day0_goods_set:
+			day0_goods_on = _day0_goods_on
 		if services_on or informality_on or investment_on or industry_on \
 				or day0_on or tail_on or basket_reanchor_on \
+				or day0_goods_on \
 				or bool(food_anchor.get("enabled", false)):
 			sim.set_rework_params({
 				"services_demand": services_on,
@@ -662,6 +690,7 @@ func _load_chains(sim) -> void:
 				"service_tail_aggregate": tail_on,
 				"food_price_anchor": food_anchor,
 				"basket_reanchor": basket_reanchor_on,
+				"day0_goods": day0_goods_on,
 			})
 
 

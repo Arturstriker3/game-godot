@@ -489,12 +489,12 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			Dictionary entry = make_object();
 			entry["city"] = sim_str(building.city.c_str());
 			entry["good"] = sim_str(building.resource.c_str());
+			// So' estado persistido: `workers`/`utilization`/`revenue` sao
+			// derivados do tick e voltam a 0 no load; publica-los aqui
+			// quebraria o RT (o bloco nao e' lido de volta).
 			entry["count"] = building.aggregate_count;
 			entry["capacity"] = building.capacity;
 			entry["jobs"] = building.jobs;
-			entry["workers"] = building.workers;
-			entry["utilization"] = building.utilization;
-			entry["revenue"] = building.revenue;
 			aggregates.append(entry);
 		}
 		block["goods_aggregates"] = aggregates;
