@@ -4047,7 +4047,10 @@ só o crédito.
 
 ### 15.7 Diagnóstico do C3 — por que `V_posted` como fluxo piora o 90 d (06/12/2026)
 
-> **Escopo: diagnóstico, nada implementado.** Nenhum run novo do Godot; só
+> **Escopo original: diagnóstico; a correção do §15.7.4 foi IMPLEMENTADA em
+> 06/12/2026 (commit `73e90470`, status e medições em §15.7.7).** O texto
+> abaixo é o diagnóstico que fechou a álgebra, mantido como registro. Nenhum
+> run novo do Godot naquele momento; só
 > leitura dos artefatos já publicados. Comparados:
 > `G:/opengs_tmp/r6/ilo_fix_on90.json` + `_raw` (C1+C2+C4 + **C3-v1**,
 > `V_posted` = estoque, §16.3) e `c3fix_on90.json` + `_raw` (C3-v2, `0f889eeb`,
@@ -4263,10 +4266,10 @@ que o caixa e a demanda não financiam (D6) — voltaria a morder pelo
 **Declaração obrigatória.** Quando `v < σ_dia(1−s*)L` (caixa/demanda abaixo da
 reposição), publicar `constrained` (como `no_data`) em vez de derivar em
 silêncio; aí `u* = 1 − v/(σ_dia·L)`. O teste
-`ESCALA 15.6-A C3` (`test_day0_realistic.cpp:569-605`) hoje **codifica a base
-de estoque** (`posted < 0,01 × day0_service_jobs_ilo`) e não testa o ponto
-fixo; precisa de um teste de `u` em 30/90 d, senão a suíte passa com o contrato
-incompatível.
+`ESCALA 15.6-A C3` (`test_day0_realistic.cpp`) codificava a base
+de estoque (`posted < 0,01 × day0_service_jobs_ilo`) e não testava o ponto
+fixo; foi reescrito para a base de fluxo e ganhou o teste de ponto fixo em
+§15.7.7, senão a suíte passaria com o contrato incompatível.
 
 #### 15.7.5 Food gate v2 — ESP/GBR/CUB (2 parágrafos; vira item de QA)
 
@@ -4304,6 +4307,58 @@ portão mede "tonelada-equivalente disponível na prateleira", não fome.
   o SDN preso mesmo com o fluxo corrigido — daí a declaração `constrained`;
   (iii) `posted` como fluxo não pode voltar a ser usado como base da folha (a
   folha usa `service_jobs`, correto desde `0f889eeb`).
+
+#### 15.7.7 Implementação (06/12/2026) — C-MATCH-TIME e C-KNIFE
+
+**Forma escolhida:** o fecho primário do §15.7.4,
+`hires = min(m_n·U, v_posted·power·mix[level])`, realizado pelo equivalente
+algébrico que o próprio §15.7.4 autoriza: a vaga entregue ao
+`employment::step` é `V_eff = v/match_day` somada ao emprego do nível (o
+passo subtrai o emprego para achar a vaga aberta). Não houve mudança de
+assinatura nem de constante; o caminho OFF passa a vaga legada byte a byte.
+
+- `gdextension/src/sim/employment.h` — helpers do contrato:
+  `flow_vacancy_equivalent(v, match_day)` (C-MATCH-TIME),
+  `flow_floor(s*, sep_dia, L)` e `flow_equilibrium(v, sep_dia, L)`
+  (C-KNIFE).
+- `gdextension/src/sim/labor.cpp` — no caminho `services_demand`, a vaga do
+  matching é `employed_by_level + v_posted_by_level/match_day`; o piso
+  `v0 = sep_dia × E0` é publicado por cidade e, abaixo dele, a cidade sai
+  `constrained` com `u* = 1 − v/(sep_dia·L)`; acima, `u* = s*`.
+- `gdextension/src/sim/day0_realistic.cpp` — o seed publica o piso `v0`
+  (`E0 × sep_dia = σ_dia(1−s*)L0`), `constrained = false` e `u* = alvo`.
+- `gdextension/src/sim/sim_types.h` e `gdextension/src/economy_sim.cpp` —
+  campos derivados `service_flow_floor`/`service_flow_constrained`/
+  `service_flow_u_implicit`, somente no status ON (`services_detail`);
+  `tools/day0_probe_test.gd` agrega os três por nação.
+
+**Testes.** `ESCALA 15.6-A C3` deixou de codificar a base de estoque: agora
+exige `posted = v0 = σ_dia(1−s*)L0`, `service_flow_floor = v0`,
+`constrained = false` e `u* implícito = alvo` no seed. Novo
+`ESCALA 15.7 C-MATCH-TIME` roda o `employment::step` com `{sep, match_n, v0}`
+do seed e prova que `u` converge para o alvo partindo dos dois lados, em
+SDN-like (7,53%) e HIC (4,28%); abaixo de `0,5·v0` o ponto fixo é
+`1 − v/(sep_dia·L)` (o ramo `constrained`), e a álgebra
+`match_day·min(U, v/match_day) = min(match_day·U, v)` fecha em `1e-12`.
+Suíte C++ **420/420** (15.014 asserções).
+
+**Medições (06/12/2026, sob o lock; artefatos em `G:/opengs_tmp/r6/vflow_*`).**
+
+- **OFF intocado:** gate 10 d `trajectory=d5365133`; RT OFF 31 save
+  `7f53cd2e…`/status `634fabfe…` (0 diffs).
+- **RT ON 2 d:** save `a61d4231…`/status `223c3a88…` (0 diffs). O resíduo de
+  1 ulp do ON 31 é o pré-existente de §15.6-A(f), não piorou.
+- **Sonda ON 10 d** (`vflow_on10.json`; mesmos args do `c3fix_on10`, sem
+  `basket_reanchor`): **172/172** dentro de ±2 p.p. (c3fix 171/172; PAK
+  +2,31 → +1,92 p.p.) e ILO global **5,4217%** vs alvo 5,3044%
+  (+0,117 p.p.; c3fix +0,163). NGA folha 558,8k e disposable 1,204M
+  (diferença < 0,003% vs c3fix: sem regressão).
+- **Piso no dado real:** `service_flow_floor` por nação reproduz a tabela do
+  §15.7.2(c) — SDN 2.444,7 · HTI 915,5 · USA 41.200,8 vagas/dia. No dia 10
+  nenhuma cidade está abaixo do piso (`constrained = 0`): o fluxo postado
+  ainda é ≫ v0; a declaração existe para o caso de caixa/demanda baixos.
+- **90 d:** re-gate lançado desanexado com os mesmos args do `c3fix_on90`
+  (`vflow_on90_raw.json` + `vflow_on90.json`), ainda em execução na entrega.
 
 ## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
 
