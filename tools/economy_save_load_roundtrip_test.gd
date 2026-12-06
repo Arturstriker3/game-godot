@@ -129,6 +129,11 @@ var _service_tail_aggregate_set := false
 var _food_anchor_on := false
 var _food_anchor_factor := 0.69
 var _food_anchor_set := false
+# ESCALA §13.10/§13.11 (rework.basket_reanchor): re-ancora da cesta
+# nao-servico. Sem override vale o rework.json (default FALSE); so' efetiva
+# com day0_realistic ON.
+var _basket_reanchor_on := false
+var _basket_reanchor_set := false
 # D-MEM-07: fase do RT. `both` orquestra `straight`/`split` em dois processos;
 # `inproc` mantem o caminho antigo (dois mundos sequenciais no mesmo heap).
 var _phase := "both"
@@ -263,6 +268,12 @@ func _init() -> void:
 		elif arg.begins_with("--food-price-anchor"):
 			_food_anchor_on = true
 			_food_anchor_set = true
+		elif arg.begins_with("--basket-reanchor="):
+			_basket_reanchor_on = arg.split("=", true, 1)[1] != "0"
+			_basket_reanchor_set = true
+		elif arg.begins_with("--basket-reanchor"):
+			_basket_reanchor_on = true
+			_basket_reanchor_set = true
 		elif arg.begins_with("--phase="):
 			_phase = String(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--out-dir="):
@@ -590,6 +601,11 @@ func _load_chains(sim) -> void:
 		# H5: re-ancora da comida pelo preco relativo (so' vale com
 		# day0_realistic ON; k_min fica 0,5 pela decisao em aberto do §13).
 		params["food_price_anchor"] = _food_anchor_param()
+		# ESCALA §13.10/§13.11: re-ancora da cesta nao-servico.
+		params["basket_reanchor"] = bool(
+			_load_dict(REWORK_PATH).get("basket_reanchor", false))
+		if _basket_reanchor_set:
+			params["basket_reanchor"] = _basket_reanchor_on
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -630,8 +646,13 @@ func _load_chains(sim) -> void:
 		if _service_tail_aggregate_set:
 			tail_on = _service_tail_aggregate_on
 		var food_anchor := _food_anchor_param()
+		var basket_reanchor_on := bool(
+			_load_dict(REWORK_PATH).get("basket_reanchor", false))
+		if _basket_reanchor_set:
+			basket_reanchor_on = _basket_reanchor_on
 		if services_on or informality_on or investment_on or industry_on \
-				or day0_on or tail_on or bool(food_anchor.get("enabled", false)):
+				or day0_on or tail_on or basket_reanchor_on \
+				or bool(food_anchor.get("enabled", false)):
 			sim.set_rework_params({
 				"services_demand": services_on,
 				"informality_endogenous": informality_on,
@@ -640,6 +661,7 @@ func _load_chains(sim) -> void:
 				"day0_realistic": day0_on,
 				"service_tail_aggregate": tail_on,
 				"food_price_anchor": food_anchor,
+				"basket_reanchor": basket_reanchor_on,
 			})
 
 

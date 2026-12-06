@@ -895,6 +895,26 @@ struct WorldState;
 		double stratum_rent_bill[kIncomeStrata] = {};
 		double stratum_food_spend[kIncomeStrata] = {};
 		double stratum_need[kIncomeStrata] = {};
+		// ESCALA §13.10/§13.11 (rework.basket_reanchor): publicacao DERIVADA
+		// do dia. Nao e' estado de simulação nem vai ao save; so' e' preenchida
+		// com a flag ON (OFF mantem zero e nao publica).
+		bool basket_reanchor_valid = false;
+		double basket_food_share = 0.0;        // t (share_food_hfce)
+		double basket_service_share = 0.0;     // sigma (service share_total)
+		double basket_budget = 0.0;            // disposivel para bens+servico
+		double basket_consumption_target = 0.0; // C = F/t
+		double basket_consumption_realized = 0.0;
+		double basket_target = 0.0;            // B = aluguel + bens (alvo)
+		double basket_realized = 0.0;          // aluguel + bens realizados
+		double basket_shortfall = 0.0;         // max(0, alvo - realizado)
+		double basket_goods_target = 0.0;      // G = max(0, B - aluguel)
+		double basket_goods_feasible = 0.0;    // G sob o orcamento
+		double basket_goods_realized = 0.0;
+		double basket_shortfall_budget = 0.0;  // alvo - factivel (renda)
+		double basket_shortfall_offer = 0.0;   // factivel - realizado (oferta)
+		double basket_service_target = 0.0;    // H = sigma*C
+		double basket_service_realized = 0.0;
+		bool basket_budget_capped = false;
 		double stratum_consumed[kIncomeStrata] = {};
 		// Dispersão salarial DENTRO do nível de escolaridade (experiência,
 		// jornada, informalidade): normalizada para média 1 no dia da

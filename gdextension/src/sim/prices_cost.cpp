@@ -413,4 +413,11 @@ void SimCore::set_basket_split(bool on) {
 	ws_.basket_split = on;
 }
 
+void SimCore::set_basket_reanchor(bool on) {
+	// ESCALA §13.10/§13.11: configuracao de fluxo diario (nao serializada).
+	// So' age com `day0_realistic` ON (o loader garante); OFF = caminho
+	// legado de `allocate_maslow` intocado.
+	ws_.basket_reanchor = on;
+}
+
 } // namespace ogs

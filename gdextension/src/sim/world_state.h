@@ -1723,6 +1723,12 @@ struct WorldState {
 	bool food_price_anchor_solvency_bound = false;
 	bool food_price_anchor_solvency_above_one = false;
 	bool food_price_anchor_applied_done = false;
+	// ESCALA §13.10/§13.11 (rework.basket_reanchor): re-ancora da cesta
+	// NAO-SERVICO pelo DADO ICP (`t` = food/HFCE, `sigma` = service/HFCE) e o
+	// aluguel do modelo de moradia. Default FALSE; so' vale com
+	// `day0_realistic` ON. Configuracao de fluxo: nao vai ao save (nada e'
+	// estado; `t`/`sigma` vem da definicao e o realizado e' derivado todo dia).
+	bool basket_reanchor = false;
 	// D-MEM-04: relatorio da compactacao one-time no load (save antigo com a
 	// flag ON). Transitorio de runtime; nao vai ao save.
 	bool service_aggregate_compacted = false;

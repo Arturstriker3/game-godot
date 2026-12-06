@@ -73,6 +73,9 @@ var _out := "G:/opengs_tmp/r6/day0_probe.json"
 # `--food-price-anchor=1` usa o fator recomendado (0,69).
 var _food_anchor_on := false
 var _food_anchor_factor := 0.69
+# ESCALA §13.10/§13.11: braco ON da re-ancora da cesta NAO-SERVICO (t/sigma do
+# ICP). Só vale com day0_realistic ON; default FALSE.
+var _basket_reanchor_on := false
 ## H5/sonda: agrega TODAS as nacoes (default: as cinco de NATIONS). Usado para
 ## as medianas de k_n por grupo de renda; nao muda o mundo.
 var _all_nations := false
@@ -93,6 +96,10 @@ func _init() -> void:
 			_food_anchor_factor = 0.69 if text == "1" else value
 		elif arg.begins_with("--food-price-anchor"):
 			_food_anchor_on = true
+		elif arg.begins_with("--basket-reanchor="):
+			_basket_reanchor_on = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--basket-reanchor"):
+			_basket_reanchor_on = true
 	_run.call_deferred()
 
 
@@ -138,6 +145,9 @@ func _make_world() -> Object:
 			food_block["factor"] = _food_anchor_factor
 			food_block["k_min"] = 0.5
 			rework["food_price_anchor"] = food_block
+		# ESCALA §13.10: re-ancora da cesta nao-servico (so' com day0 ON).
+		if _basket_reanchor_on:
+			rework["basket_reanchor"] = true
 		sim.set_rework_params(rework)
 	if sim.has_method("set_bootstrap_industry"):
 		sim.set_bootstrap_industry(_load(BOOTSTRAP_PATH))
@@ -287,6 +297,68 @@ func _group_medians(rows: Dictionary) -> Dictionary:
 	return out
 
 
+## ESCALA §13.10/§13.11: resumo por grupo de renda do braco da cesta —
+## comida/C e comida/HCE (mediana), serv/C (mediana), carencia e disposable.
+func _group_basket(rows: Dictionary) -> Dictionary:
+	var group_map: Dictionary = {}
+	var labor: Variant = _load(LABOR_MARKET_PATH)
+	if labor is Dictionary:
+		var nats: Variant = (labor as Dictionary).get("nations", {})
+		if nats is Dictionary:
+			for tag: Variant in (nats as Dictionary).keys():
+				var info: Variant = (nats as Dictionary)[tag]
+				if info is Dictionary:
+					group_map[String(tag)] = String(
+						(info as Dictionary).get("income_group", ""))
+	var groups := ["LIC", "LMC", "UMC", "HIC", "INX"]
+	var out: Dictionary = {}
+	for group: String in groups:
+		var food_c: Array = []
+		var food_target: Array = []
+		var service_c: Array = []
+		var shortfall_share: Array = []
+		var sums := {
+			"disposable": 0.0, "basket_target": 0.0,
+			"basket_realized": 0.0, "basket_shortfall": 0.0,
+			"basket_goods_target": 0.0, "basket_goods_realized": 0.0,
+			"basket_consumption_target": 0.0,
+			"basket_consumption_realized": 0.0,
+		}
+		var valid := 0
+		for tag: Variant in rows.keys():
+			var row: Dictionary = rows[tag]
+			if String(group_map.get(String(tag), "")) != group:
+				continue
+			if not bool(row.get("basket_valid", false)):
+				continue
+			valid += 1
+			food_c.append(float(row.get("food_over_hce", 0.0)))
+			food_target.append(float(row.get("food_target_hfce", -1.0)))
+			service_c.append(float(row.get("service_over_c_base", 0.0)))
+			shortfall_share.append(float(row.get(
+				"basket_shortfall_share", 0.0)))
+			for key: String in sums.keys():
+				sums[key] = float(sums[key]) + float(row.get(key, 0.0))
+		out[group] = {
+			"nations_valid": valid,
+			"food_over_c_median": _median(food_c),
+			"food_over_c_target_median": _median(food_target),
+			"service_over_c_median": _median(service_c),
+			"shortfall_share_median": _median(shortfall_share),
+			"disposable": sums["disposable"],
+			"basket_target": sums["basket_target"],
+			"basket_realized": sums["basket_realized"],
+			"basket_shortfall": sums["basket_shortfall"],
+			"basket_goods_target": sums["basket_goods_target"],
+			"basket_goods_realized": sums["basket_goods_realized"],
+			"basket_consumption_target":
+				sums["basket_consumption_target"],
+			"basket_consumption_realized":
+				sums["basket_consumption_realized"],
+		}
+	return out
+
+
 func _new_nation() -> Dictionary:
 	return {
 		"cities": 0, "population": 0.0, "labor_force": 0.0,
@@ -327,6 +399,19 @@ func _new_nation() -> Dictionary:
 		"b_output_units": 0.0, "b_output_value": 0.0,
 		"b_build_capacity_units": 0.0, "b_build_capacity_value": 0.0,
 		"b_products": {},
+		# ESCALA §13.10/§13.11: alvo/realizado/carencia da cesta nao-servico
+		# (derivado do core; so' preenchido com basket_reanchor ON).
+		"basket_valid": false, "basket_valid_cities": 0.0,
+		"basket_no_data_cities": 0.0, "basket_budget_capped_cities": 0.0,
+		"basket_food_share": -1.0, "basket_service_share": -1.0,
+		"basket_food_spend": 0.0, "basket_rent": 0.0, "basket_budget": 0.0,
+		"basket_consumption_target": 0.0, "basket_consumption_realized": 0.0,
+		"basket_target": 0.0, "basket_realized": 0.0,
+		"basket_shortfall": 0.0, "basket_goods_target": 0.0,
+		"basket_goods_feasible": 0.0, "basket_goods_realized": 0.0,
+		"basket_shortfall_budget": 0.0, "basket_shortfall_offer": 0.0,
+		"basket_service_target": 0.0, "basket_service_realized": 0.0,
+		"basket_shortfall_share": 0.0,
 	}
 
 
@@ -682,6 +767,47 @@ func _agg(sim: Object) -> Dictionary:
 					bp3["build_capacity_units"] = float(bp3["build_capacity_units"]) + ccap
 					bp3["build_capacity_value"] = float(bp3["build_capacity_value"]) + ccap * pr3
 					(rb["b_products"] as Dictionary)[pn2] = bp3
+	# ESCALA §13.10/§13.11: alvo/realizado/carencia por nacao (metodo do core).
+	if sim.has_method("get_basket_reanchor_info"):
+		var info: Variant = sim.get_basket_reanchor_info()
+		if info is Dictionary:
+			var rows: Variant = (info as Dictionary).get("nations", {})
+			if rows is Dictionary:
+				# O metodo do core usa os nomes SEM o prefixo `basket_`;
+				# o row da sonda usa o prefixo para nao colidir com `pop`.
+				var mapping := {
+					"basket_valid_cities": "valid_cities",
+					"basket_no_data_cities": "no_data_cities",
+					"basket_budget_capped_cities": "budget_capped_cities",
+					"basket_food_share": "food_share",
+					"basket_service_share": "service_share",
+					"basket_food_spend": "food_spend",
+					"basket_rent": "rent",
+					"basket_budget": "budget",
+					"basket_consumption_target": "consumption_target",
+					"basket_consumption_realized": "consumption_realized",
+					"basket_target": "basket_target",
+					"basket_realized": "basket_realized",
+					"basket_shortfall": "basket_shortfall",
+					"basket_goods_target": "goods_target",
+					"basket_goods_feasible": "goods_feasible",
+					"basket_goods_realized": "goods_realized",
+					"basket_shortfall_budget": "shortfall_budget",
+					"basket_shortfall_offer": "shortfall_offer",
+					"basket_service_target": "service_target",
+					"basket_service_realized": "service_realized",
+					"basket_shortfall_share": "shortfall_share",
+				}
+				for tag_b: Variant in (rows as Dictionary).keys():
+					var tag_key := String(tag_b)
+					if not totals.has(tag_key):
+						continue
+					var src: Dictionary = (rows as Dictionary)[tag_b]
+					var dst: Dictionary = totals[tag_key]
+					dst["basket_valid"] = bool(src.get("valid", false))
+					for dst_key: String in mapping.keys():
+						dst[dst_key] = float(src.get(
+							mapping[dst_key], dst.get(dst_key, 0.0)))
 	return totals
 
 
@@ -731,6 +857,9 @@ func _run() -> void:
 			print("[escala] dia %d" % (day + 1))
 	report["dayN"] = _agg(sim)
 	report["dayN_group_k_n"] = _group_medians(report["dayN"])
+	report["dayN_group_basket"] = _group_basket(report["dayN"])
+	report["basket_reanchor_enabled"] = bool(
+		(sim.get_rework_params() as Dictionary).get("basket_reanchor", false))
 	report["wall_s"] = float(Time.get_ticks_msec() - t0) / 1000.0
 	DirAccess.make_dir_recursive_absolute(_out.get_base_dir())
 	var file := FileAccess.open(_out, FileAccess.WRITE)

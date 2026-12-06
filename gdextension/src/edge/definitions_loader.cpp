@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -972,6 +973,18 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		sim_core_.set_food_price_anchor(food_anchor_flag && day0_valid,
 			food_anchor_factor, food_anchor_k_min);
 	}
+	// ESCALA §13.10/§13.11: re-ancora da cesta NAO-SERVICO (t/sigma do ICP,
+	// aluguel do modelo). Default FALSE; so' vale com `day0_realistic` ON
+	// (mundo novo realista). Nada e' estado: a flag e' configuracao de fluxo e
+	// nao vai ao save; OFF mantem `allocate_maslow` byte a byte.
+	const bool basket_reanchor_flag = bool(
+		values.get("basket_reanchor", false));
+	if (basket_reanchor_flag && !day0_valid) {
+		UtilityFunctions::push_error(
+			"rework.basket_reanchor exige rework.day0_realistic ON: "
+			"flag tratada como desligada");
+	}
+	sim_core_.set_basket_reanchor(basket_reanchor_flag && day0_valid);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1295,6 +1308,121 @@ Dictionary EconomySim::get_food_price_anchor_info() const {
 	return out;
 }
 
+Dictionary EconomySim::get_basket_reanchor_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["enabled"] = ws_.basket_reanchor;
+	out["source"] = String("rework.basket_reanchor");
+	out["food_shares_loaded"] = ws_.food_consumption_loaded;
+	out["food_share_nations"] =
+		static_cast<int>(ws_.food_consumption_shares.size());
+	out["service_share_nations"] =
+		static_cast<int>(ws_.service_consumption_shares.size());
+	Dictionary nations;
+	if (!ws_.basket_reanchor) {
+		out["nations"] = nations;
+		return out;
+	}
+	struct BasketRow {
+		int cities = 0;
+		int valid_cities = 0;
+		int no_data_cities = 0;
+		int capped_cities = 0;
+		double food_share = -1.0;
+		double service_share = -1.0;
+		double food_spend = 0.0;
+		double rent = 0.0;
+		double budget = 0.0;
+		double consumption_target = 0.0;
+		double consumption_realized = 0.0;
+		double basket_target = 0.0;
+		double basket_realized = 0.0;
+		double shortfall = 0.0;
+		double goods_target = 0.0;
+		double goods_feasible = 0.0;
+		double goods_realized = 0.0;
+		double shortfall_budget = 0.0;
+		double shortfall_offer = 0.0;
+		double service_target = 0.0;
+		double service_realized = 0.0;
+	};
+	std::map<std::string, BasketRow> rows;
+	for (const City& city : ws_.cities) {
+		BasketRow& row = rows[city.nation];
+		++row.cities;
+		const Pop& pop = city.pop;
+		if (!pop.basket_reanchor_valid) {
+			++row.no_data_cities;
+			continue;
+		}
+		++row.valid_cities;
+		if (pop.basket_food_share > 0.0) {
+			row.food_share = pop.basket_food_share;
+		}
+		if (pop.basket_service_share >= 0.0) {
+			row.service_share = pop.basket_service_share;
+		}
+		if (pop.basket_budget_capped) {
+			++row.capped_cities;
+		}
+		row.food_spend += std::max(0.0, pop.food_spend);
+		row.rent += std::max(0.0, pop.basket_realized
+			- pop.basket_goods_realized);
+		row.budget += std::max(0.0, pop.basket_budget);
+		row.consumption_target += std::max(0.0,
+			pop.basket_consumption_target);
+		row.consumption_realized += std::max(0.0,
+			pop.basket_consumption_realized);
+		row.basket_target += std::max(0.0, pop.basket_target);
+		row.basket_realized += std::max(0.0, pop.basket_realized);
+		row.shortfall += std::max(0.0, pop.basket_shortfall);
+		row.goods_target += std::max(0.0, pop.basket_goods_target);
+		row.goods_feasible += std::max(0.0, pop.basket_goods_feasible);
+		row.goods_realized += std::max(0.0, pop.basket_goods_realized);
+		row.shortfall_budget += std::max(0.0,
+			pop.basket_shortfall_budget);
+		row.shortfall_offer += std::max(0.0,
+			pop.basket_shortfall_offer);
+		row.service_target += std::max(0.0, pop.basket_service_target);
+		row.service_realized += std::max(0.0, pop.basket_service_realized);
+	}
+	for (const auto& entry : rows) {
+		const BasketRow& row = entry.second;
+		Dictionary data;
+		data["cities"] = row.cities;
+		data["valid"] = row.valid_cities > 0;
+		data["valid_cities"] = row.valid_cities;
+		data["no_data_cities"] = row.no_data_cities;
+		data["budget_capped_cities"] = row.capped_cities;
+		data["food_share"] = row.food_share;
+		data["service_share"] = row.service_share;
+		data["food_spend"] = row.food_spend;
+		data["rent"] = row.rent;
+		data["budget"] = row.budget;
+		data["consumption_target"] = row.consumption_target;
+		data["consumption_realized"] = row.consumption_realized;
+		data["basket_target"] = row.basket_target;
+		data["basket_realized"] = row.basket_realized;
+		data["basket_shortfall"] = row.shortfall;
+		data["goods_target"] = row.goods_target;
+		data["goods_feasible"] = row.goods_feasible;
+		data["goods_realized"] = row.goods_realized;
+		data["shortfall_budget"] = row.shortfall_budget;
+		data["shortfall_offer"] = row.shortfall_offer;
+		data["service_target"] = row.service_target;
+		data["service_realized"] = row.service_realized;
+		data["food_over_c"] = row.consumption_realized > 0.0
+			? row.food_spend / row.consumption_realized : 0.0;
+		data["service_over_c"] = row.consumption_realized > 0.0
+			? row.service_realized / row.consumption_realized : 0.0;
+		data["shortfall_share"] = row.basket_target > 0.0
+			? row.shortfall / row.basket_target : 0.0;
+		nations[String(entry.first.c_str())] = data;
+	}
+	out["nations"] = nations;
+	return out;
+}
+
 // ---------------------------------------------------------------------------
 // ESCALA leva 4 (D-ESC-11) - EMPREGO SETORIAL ILO 2026
 // (data/definitions/economy/sector_employment_2026.json ->
@@ -1585,6 +1713,8 @@ Dictionary EconomySim::get_rework_params() const {
 	food_anchor["k_min"] = ws_.food_price_anchor_k_min;
 	food_anchor["applied"] = ws_.food_price_anchor_applied;
 	out["food_price_anchor"] = food_anchor;
+	// ESCALA §13.10/§13.11: estado efetivo da re-ancora da cesta.
+	out["basket_reanchor"] = ws_.basket_reanchor;
 	if (!ws_.day0_config_note.empty()) {
 		out["day0_config_note"] = String(ws_.day0_config_note.c_str());
 	}

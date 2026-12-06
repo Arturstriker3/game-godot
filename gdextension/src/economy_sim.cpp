@@ -520,6 +520,9 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::get_food_consumption_share);
 	ClassDB::bind_method(D_METHOD("get_food_price_anchor_info"),
 	                     &EconomySim::get_food_price_anchor_info);
+	// ESCALA §13.10/§13.11: re-ancora da cesta nao-servico (publicacao).
+	ClassDB::bind_method(D_METHOD("get_basket_reanchor_info"),
+	                     &EconomySim::get_basket_reanchor_info);
 	// ESCALA leva 4: emprego setorial ILO 2026 + salario convergido do estrato.
 	ClassDB::bind_method(D_METHOD("set_sector_employment_2026", "data"),
 	                     &EconomySim::set_sector_employment_2026);

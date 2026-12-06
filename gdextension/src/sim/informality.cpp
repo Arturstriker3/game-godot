@@ -180,6 +180,26 @@ double SimCore::nation_service_share(const City& city) const {
 	return services_demand::fallback_share(std::string());
 }
 
+double SimCore::nation_food_share(const City& city) const {
+	// ESCALA §13.10: o DADO (ICP 2021 `share_food_hfce`) vence. Nacao sem
+	// linha usa a mediana DECLARADA do grupo de renda (mesma regra do loader
+	// H5); sem grupo/mediana devolve -1 (no_data) e a re-ancora fica fora.
+	const auto found = ws_.food_consumption_shares.find(city.nation);
+	if (found != ws_.food_consumption_shares.end()) {
+		return std::clamp(found->second, 0.0, 1.0);
+	}
+	const auto group = ws_.income_groups.find(city.nation);
+	if (group == ws_.income_groups.end()) {
+		return -1.0;
+	}
+	const auto median =
+		ws_.food_consumption_group_median.find(group->second);
+	if (median == ws_.food_consumption_group_median.end()) {
+		return -1.0;
+	}
+	return std::clamp(median->second, 0.0, 1.0);
+}
+
 void SimCore::seed_informality(City& city) {
 	// Cenário sintético (AGRIA/PORTUS, world_mode false) não tem dado de nação:
 	// informalidade fica 0 (ausência explícita) e o comportamento legado é

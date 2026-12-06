@@ -398,6 +398,11 @@ public:
 	// R6a (rework.basket_split): liga a reparticao corrigida da cesta. O
 	// default continua false; a flag nao e' serializada (configuracao).
 	void set_basket_split(bool on);
+	// ESCALA §13.10/§13.11 (rework.basket_reanchor): re-ancora a cesta
+	// NAO-SERVICO no dado ICP (t=food/HFCE, sigma=service/HFCE). Default
+	// false; so' vale com `day0_realistic` ON (mundo novo). Configuracao de
+	// fluxo: nao vai ao save. OFF mantem o caminho legado byte a byte.
+	void set_basket_reanchor(bool on);
 	// R6b (rework.services_demand): liga os servicos por demanda. A flag e'
 	// configuracao (nao vai ao save); o estado novo (EMA + legado) so existe
 	// com ela ON. `seed_services_demand` e' a transicao declarada (D3/D7): dia
@@ -809,6 +814,11 @@ public:
 	// (mediana ICP) e, sem grupo, a mediana geral do ICP (INX/ausente). So' e'
 	// lida no caminho ON (envelope D1 de `allocate_maslow`).
 	double nation_service_share(const City& city) const;
+	// ESCALA §13.10 (rework.basket_reanchor): share_food_hfce do ICP 2021
+	// (definicao estatica `WorldState::food_consumption_shares`). Nacao sem
+	// linha usa a mediana declarada do grupo de renda; sem grupo/mediana
+	// devolve -1 (no_data), como `EconomySim::get_food_consumption_share`.
+	double nation_food_share(const City& city) const;
 	// Semeia a informalidade (urbano + interior) e a referência de saúde a
 	// partir do dado nacional. Idempotente (guarda `informality_seeded`).
 	void seed_informality(City& city);

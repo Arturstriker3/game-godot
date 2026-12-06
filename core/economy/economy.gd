@@ -253,6 +253,7 @@ func _ready() -> void:
 	var services_demand_on := false
 	var day0_realistic_on := false
 	var food_anchor_on := false
+	var basket_reanchor_on := false
 	if sim.has_method("set_rework_params"):
 		var rework := _load_json_dict_optional(REWORK_PATH)
 		if not rework.is_empty():
@@ -267,6 +268,11 @@ func _ready() -> void:
 					"enabled", false)) and day0_realistic_on
 			else:
 				food_anchor_on = bool(food_block) and day0_realistic_on
+			# ESCALA §13.10/§13.11: re-âncora da cesta não-serviço (ICP).
+			# Só vale com day0_realistic ON (o loader C++ desliga o resto);
+			# aqui só espelhamos para a guarda do dado ICP.
+			basket_reanchor_on = bool(
+				rework.get("basket_reanchor", false)) and day0_realistic_on
 			# R6a: log do estado efetivo da reparticao da cesta (flip: ON).
 			if sim.has_method("get_rework_params"):
 				var rework_state: Variant = sim.get_rework_params()
@@ -353,7 +359,8 @@ func _ready() -> void:
 	var food_shares := _load_json_dict_optional(FOOD_CONSUMPTION_SHARES_PATH)
 	if sim.has_method("set_food_consumption_shares"):
 		sim.set_food_consumption_shares(food_shares)
-	_verify_food_consumption_shares_load(sim, food_shares, food_anchor_on)
+	_verify_food_consumption_shares_load(sim, food_shares,
+		food_anchor_on or basket_reanchor_on)
 	if sim.has_method("set_informality"):
 		sim.set_informality(_load_json_dict_optional(INFORMALITY_PATH))
 	if sim.has_method("set_health_access"):

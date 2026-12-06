@@ -231,4 +231,153 @@ inline double payroll_paid(double bill, double cash) {
 	return std::min(std::max(0.0, bill), std::max(0.0, cash));
 }
 
+// ESCALA §13.10/§13.11 — re-ancora da cesta NAO-SERVICO (rework.basket_reanchor).
+//
+// Identidades fechadas do §13.10.3, sem constante calibrada:
+//   C = F / t                              consumo total implicito
+//   N = (1 - sigma) * C                    nao-servico (comida + aluguel + bens)
+//   H = sigma * C = sigma/(1-sigma) * N    servico (a mesma formula do C-HH-H)
+//   B = N - F = (1 - t - sigma)/t * F      cesta fora da comida (aluguel+bens)
+//   G = max(0, B - aluguel)                alvo de bens/duráveis
+// `budget` e' o que o orcamento do dia ainda pode pagar em bens+servico (a
+// comida e o aluguel ja' foram reservados). Onde o alvo nao cabe, `C` e' capado
+// em `F + aluguel + budget` e as duas shares caem JUNTAS (realizacao
+// proporcional) — nunca se inventa renda. O resíduo (alvo - factivel) e' a
+// carencia PUBLICADA; o resíduo de oferta aparece depois (realizado < factivel).
+struct BasketAnchorPlan {
+	bool valid = false;
+	double food_share = 0.0;            // t (share_food_hfce)
+	double service_share = 0.0;         // sigma (service share_total)
+	double food_spend = 0.0;            // F
+	double rent = 0.0;                  // aluguel do modelo de moradia
+	double budget = 0.0;                // disposivel para bens+servico
+	double consumption_target = 0.0;    // C = F/t
+	double non_service_target = 0.0;    // N = (1-sigma)C
+	double basket_target = 0.0;         // B = N - F (aluguel+bens)
+	double goods_target = 0.0;          // G = max(0, B - aluguel)
+	double service_target = 0.0;        // H = sigma*C
+	double consumption_cap = 0.0;       // C_max = F + aluguel + budget
+	double consumption_feasible = 0.0;  // min(C, C_max)
+	double goods_feasible = 0.0;        // G sob o orcamento
+	double service_feasible = 0.0;      // H sob o orcamento
+	double shortfall_budget = 0.0;      // G - G_factivel (carencia de renda)
+	bool budget_capped = false;
+};
+
+// Calcula o plano da re-ancora. Guardas do §13.10.3: t <= 0, t >= 1, F <= 0,
+// sigma fora de [0,1), t+sigma >= 1, NaN/Inf ou budget negativo -> invalido
+// (`no_data`), sem divisao e sem alterar o caminho legado.
+inline BasketAnchorPlan basket_anchor(double food_spend, double rent,
+		double service_share, double food_share, double budget) {
+	BasketAnchorPlan plan;
+	if (!std::isfinite(food_spend) || !std::isfinite(rent)
+			|| !std::isfinite(service_share) || !std::isfinite(food_share)
+			|| !std::isfinite(budget)) {
+		return plan;
+	}
+	if (!(food_spend > 0.0) || rent < 0.0 || budget < 0.0
+			|| !(food_share > 0.0) || !(food_share < 1.0)
+			|| service_share < 0.0 || !(service_share < 1.0)
+			|| food_share + service_share >= 1.0) {
+		return plan;
+	}
+	const double consumption = food_spend / food_share;
+	if (!std::isfinite(consumption) || !(consumption > 0.0)) {
+		return plan;
+	}
+	const double non_service = (1.0 - service_share) * consumption;
+	const double basket = non_service - food_spend;
+	if (!std::isfinite(non_service) || !std::isfinite(basket)) {
+		return plan;
+	}
+	const double goods = std::max(0.0, basket - rent);
+	const double service = service_share * consumption;
+	const double consumption_cap = food_spend + rent + budget;
+	const double consumption_feasible = std::min(consumption,
+		consumption_cap);
+	const bool capped = consumption > consumption_cap;
+	double goods_feasible = goods;
+	double service_feasible = service;
+	if (capped) {
+		goods_feasible = std::max(0.0,
+			(1.0 - service_share) * consumption_feasible
+				- food_spend - rent);
+		service_feasible = std::max(0.0,
+			std::min(service_share * consumption_feasible,
+				budget - goods_feasible));
+	}
+	plan.valid = true;
+	plan.food_share = food_share;
+	plan.service_share = service_share;
+	plan.food_spend = food_spend;
+	plan.rent = rent;
+	plan.budget = budget;
+	plan.consumption_target = consumption;
+	plan.non_service_target = non_service;
+	plan.basket_target = basket;
+	plan.goods_target = goods;
+	plan.service_target = service;
+	plan.consumption_cap = consumption_cap;
+	plan.consumption_feasible = consumption_feasible;
+	plan.goods_feasible = goods_feasible;
+	plan.service_feasible = service_feasible;
+	plan.shortfall_budget = std::max(0.0, goods - goods_feasible);
+	plan.budget_capped = capped;
+	return plan;
+}
+
+// Water-filling deterministico: distribui `total` por `weight`, capado por
+// `cap`; a sobra dos capados vai aos que tem folga. Mesma regra/ordem do
+// water-filling do servico em consumption.cpp (D-ESC-33). `count` pequeno
+// (faixas de renda); nada de iteracao sobre hash.
+inline void water_fill(double total, const double* weight,
+		const double* cap, int count, double* out) {
+	for (int index = 0; index < count; ++index) {
+		out[index] = 0.0;
+	}
+	if (!(total > 0.0) || !std::isfinite(total) || count <= 0) {
+		return;
+	}
+	bool active[32] = {};
+	if (count > 32) {
+		count = 32;
+	}
+	double remaining = total;
+	for (int index = 0; index < count; ++index) {
+		active[index] = weight[index] > 0.0 && cap[index] > 0.0;
+	}
+	for (int pass = 0; pass <= count && remaining > 1e-12; ++pass) {
+		double active_weight = 0.0;
+		for (int index = 0; index < count; ++index) {
+			if (active[index]) {
+				active_weight += weight[index];
+			}
+		}
+		if (!(active_weight > 0.0)) {
+			break;
+		}
+		double assigned = 0.0;
+		for (int index = 0; index < count; ++index) {
+			if (!active[index]) {
+				continue;
+			}
+			const double share = remaining * weight[index] / active_weight;
+			const double allowed = std::max(0.0, cap[index] - out[index]);
+			double take = std::min(share, allowed);
+			if (!std::isfinite(take) || take < 0.0) {
+				take = 0.0;
+			}
+			out[index] += take;
+			assigned += take;
+			if (out[index] >= cap[index] - 1e-12) {
+				active[index] = false;
+			}
+		}
+		if (!(assigned > 0.0)) {
+			break;
+		}
+		remaining = std::max(0.0, remaining - assigned);
+	}
+}
+
 }  // namespace ogs::services_demand

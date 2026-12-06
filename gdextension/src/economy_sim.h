@@ -940,6 +940,14 @@ public:
 	Dictionary get_food_price_anchor_info() const;
 
 	/**
+	 * ESCALA §13.10/§13.11 (rework.basket_reanchor): publica, por nação, o
+	 * alvo/realizado da cesta não-serviço e a carência (renda × oferta).
+	 * Derivado do dia; só devolve linhas com a flag ON. Nação sem `t`/`sigma`
+	 * válidos sai como `valid=false` (no_data), nunca com número inventado.
+	 */
+	Dictionary get_basket_reanchor_info() const;
+
+	/**
 	 * ESCALA leva 4 (D-ESC-11): carrega o emprego setorial ILO
 	 * (sector_employment_2026.json -> `nations.<tag>.{agri,industry,services}`)
 	 * como definição estática do seed do dia 0. Só é lida com
