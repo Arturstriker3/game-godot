@@ -946,6 +946,9 @@ public:
 	 * válidos sai como `valid=false` (no_data), nunca com número inventado.
 	 */
 	Dictionary get_basket_reanchor_info() const;
+	// ESCALA §17 (G2): relatorio do seed da industria de bens (icônicas,
+	// cauda, cobertura por categoria, cortes de solo/emprego). So' leitura.
+	Dictionary get_goods_seed_info() const;
 
 	/**
 	 * ESCALA leva 4 (D-ESC-11): carrega o emprego setorial ILO
@@ -2213,6 +2216,9 @@ private:
 	 * nada (mundo bit-idêntico).
 	 */
 	void set_bootstrap_industry(const Dictionary& values);
+	// ESCALA §17 (G2): definicao estatica do G1 (`goods_production_2026.json`)
+	// — share de valor por nacao x categoria. Antes do mundo; OFF nao a le.
+	void set_goods_production(const Dictionary& values);
 
 	/**
 	 * R1a - flag `rework.regional_cash` (data/definitions/economy/rework.json).

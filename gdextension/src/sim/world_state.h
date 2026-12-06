@@ -8,6 +8,7 @@
 #include "sim_types.h"
 #include "urban_types.h"
 #include "power.h"
+#include "sim/goods_data.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1702,6 +1703,14 @@ struct WorldState {
 	bool day0_realistic = false;
 	bool day0_seeded = false;
 	std::string day0_config_note;
+	// ESCALA §17 (rework.day0_goods): seed da industria de bens (16
+	// categorias). Default FALSE; so' vale com `day0_realistic` ON e mundo
+	// novo. `day0_goods_seeded` impede a segunda semeadura; o load nunca
+	// re-semeia. `goods_production` e' a definicao estatica do G1.
+	bool day0_goods = false;
+	bool day0_goods_seeded = false;
+	GoodsProductionData goods_production;
+	GoodsSeedReport day0_goods_report;
 	// D-MEM-03 (rework.service_tail_aggregate): cauda generica por
 	// cidade x setor. Default COMPILADO FALSE; so' tem efeito com
 	// `day0_realistic` ON (a cauda so' existe la). OFF mantem o caminho por

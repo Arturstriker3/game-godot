@@ -417,6 +417,13 @@ public:
 	// tem `day0_seeded` e e' no-op com a flag OFF.
 	void set_day0_realistic(bool on);
 	void seed_day0_realistic();
+	// ESCALA §17 (rework.day0_goods): seed da industria de bens (16
+	// categorias) por valor (`B_n`), icônicas + cauda agregada cidade x
+	// categoria + fechadura transitiva dos insumos. Default OFF; so' vale com
+	// `day0_realistic` ON, mundo novo e uma vez. Nao vai ao save como
+	// configuracao; o estado resultante (predios/aggregate_count) sim.
+	void set_day0_goods(bool on);
+	void seed_goods_day0();
 	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Configuracao
 	// de mundo novo (nao vai ao save); so' age com `day0_realistic` ON, antes
 	// do seed. `factor` e' a definicao estatica (`rework.food_price_anchor.

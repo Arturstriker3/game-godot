@@ -94,6 +94,8 @@ add_library(opengs_sim STATIC
     src/sim/actions.cpp
     src/sim/potential_demand.cpp
     src/sim/bootstrap.cpp
+    src/sim/goods_seed.cpp
+    src/sim/goods_seed_apply.cpp
     src/sim/ai/ai_templates.cpp
     src/sim/ai/ai_view.cpp
     src/sim/ai/ai_risk.cpp
@@ -218,7 +220,8 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_determinism.cpp
         tests/test_crisis.cpp
         tests/test_ai_brain.cpp
-        tests/test_g2_bootstrap.cpp
+        tests/test_g2_bootstrap.cpp     
+        tests/test_goods_seed.cpp       
         tests/test_regional_cash.cpp
         tests/test_national_treasury.cpp
         tests/test_firms_own_cash.cpp

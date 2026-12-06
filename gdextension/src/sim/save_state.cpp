@@ -455,6 +455,51 @@ Value to_value(const WorldState& ws, const SimCore& core,
 	data["bankruptcies"] = ws.bankruptcies;
 	data["depleted_mines"] = ws.depleted_mines;
 	data["industry_seeded"] = ws.industry_seeded;
+	// ESCALA §17 (G2): relatorio do seed da industria de bens + a contagem
+	// das linhas agregadas. So' com a flag ON (OFF byte-identico). O estado
+	// real sao os predios (`buildings`, com `aggregate_count`); este bloco e'
+	// a publicacao/auditoria pedida pelo §17.2.
+	if (ws.day0_goods) {
+		Dictionary block = make_object();
+		block["enabled"] = true;
+		block["seeded"] = ws.day0_goods_seeded;
+		block["source"] = sim_str(ws.day0_goods_report.source.c_str());
+		block["target_value"] = ws.day0_goods_report.target_value;
+		block["seed_value"] = ws.day0_goods_report.seed_value;
+		block["icons"] = ws.day0_goods_report.icons;
+		block["aggregates"] = ws.day0_goods_report.aggregates;
+		block["icon_capacity"] = ws.day0_goods_report.icon_capacity;
+		block["aggregate_capacity"] =
+			ws.day0_goods_report.aggregate_capacity;
+		block["firm_count"] = ws.day0_goods_report.firm_count;
+		block["shortfall_land"] = ws.day0_goods_report.shortfall_land;
+		block["shortfall_jobs"] = ws.day0_goods_report.shortfall_jobs;
+		block["icon_capped_share"] =
+			ws.day0_goods_report.icon_capped_share;
+		Dictionary coverage = make_object();
+		for (const auto& row : ws.day0_goods_report.coverage) {
+			coverage[sim_str(row.first.c_str())] = row.second;
+		}
+		block["coverage"] = coverage;
+		Array aggregates = make_array();
+		for (const Building& building : ws.buildings) {
+			if (building.aggregate_count <= 0.0) {
+				continue;
+			}
+			Dictionary entry = make_object();
+			entry["city"] = sim_str(building.city.c_str());
+			entry["good"] = sim_str(building.resource.c_str());
+			entry["count"] = building.aggregate_count;
+			entry["capacity"] = building.capacity;
+			entry["jobs"] = building.jobs;
+			entry["workers"] = building.workers;
+			entry["utilization"] = building.utilization;
+			entry["revenue"] = building.revenue;
+			aggregates.append(entry);
+		}
+		block["goods_aggregates"] = aggregates;
+		data["day0_goods_seed"] = block;
+	}
 	// D-126 (v41): parâmetros de crise aplicados + contadores da reação. O
 	// bloco preserva o balanceamento que gerou o mundo; v40 chega sem ele.
 	{
@@ -1468,6 +1513,44 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	ws.bankrupt_planned_primary = 0;
 	ws.depleted_mines = int(data.get("depleted_mines", 0));
 	ws.industry_seeded = bool(data.get("industry_seeded", false));
+	// ESCALA §17 (G2): restaura o relatorio publicado. O load NUNCA
+	// re-semeia; se o bloco falta, o mundo e' legado e o seed nao roda.
+	ws.day0_goods_seeded = false;
+	ws.day0_goods_report = GoodsSeedReport{};
+	if (ws.day0_goods && data.has("day0_goods_seed")) {
+		const Dictionary block = data.get("day0_goods_seed", Dictionary());
+		ws.day0_goods_seeded = bool(block.get("seeded", false));
+		ws.day0_goods_report.enabled = true;
+		ws.day0_goods_report.seeded = ws.day0_goods_seeded;
+		ws.day0_goods_report.source =
+			std::string(String(block.get("source", "")).utf8().get_data());
+		ws.day0_goods_report.target_value =
+			double(block.get("target_value", 0.0));
+		ws.day0_goods_report.seed_value =
+			double(block.get("seed_value", 0.0));
+		ws.day0_goods_report.icons = double(block.get("icons", 0.0));
+		ws.day0_goods_report.aggregates =
+			double(block.get("aggregates", 0.0));
+		ws.day0_goods_report.icon_capacity =
+			double(block.get("icon_capacity", 0.0));
+		ws.day0_goods_report.aggregate_capacity =
+			double(block.get("aggregate_capacity", 0.0));
+		ws.day0_goods_report.firm_count =
+			double(block.get("firm_count", 0.0));
+		ws.day0_goods_report.shortfall_land =
+			double(block.get("shortfall_land", 0.0));
+		ws.day0_goods_report.shortfall_jobs =
+			double(block.get("shortfall_jobs", 0.0));
+		ws.day0_goods_report.icon_capped_share =
+			double(block.get("icon_capped_share", 0.0));
+		const Value& coverage = block.get("coverage", Value());
+		if (coverage.get_type() == Value::DICTIONARY) {
+			for (const auto& row : coverage.entries()) {
+				ws.day0_goods_report.coverage[row.first] =
+					double(row.second);
+			}
+		}
+	}
 	// D-126 (v41): parâmetros e contadores da sobrevivência em crise. Save v40
 	// e anteriores não têm o bloco: o WorldState mantém os defaults declarados
 	// e nenhuma reação em curso é inventada.

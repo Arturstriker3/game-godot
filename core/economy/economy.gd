@@ -100,6 +100,9 @@ const NEEDS_PATH := "res://data/definitions/economy/needs.json"
 ## G2: bootstrap industrial (semente por produtores reais). Ausente/desligado
 ## mantem o mundo bit-identico (nenhuma planta nova no dia 0).
 const BOOTSTRAP_INDUSTRY_PATH := "res://data/definitions/economy/bootstrap_industry.json"
+## ESCALA §17 (G2): share de valor por nacao x categoria da industria de bens
+## (G1). Definição estática; só é lida com `rework.day0_goods` ON.
+const GOODS_PRODUCTION_PATH := "res://data/definitions/economy/goods_production_2026.json"
 ## R1a (rework): flags do rework em `rework.json`. `regional_cash.enabled` liga
 ## o caixa unico do setor privado (firm_cash + service_cash = City.private_cash).
 ## Ligado por default desde o merge do R1 (27/11/2026); desligado mantem o mundo
@@ -252,6 +255,7 @@ func _ready() -> void:
 	# R6b: `services_demand` controla a guarda do dado ICP (flag OFF = inerte).
 	var services_demand_on := false
 	var day0_realistic_on := false
+	var goods_day0_on := false
 	var food_anchor_on := false
 	var basket_reanchor_on := false
 	if sim.has_method("set_rework_params"):
@@ -260,6 +264,8 @@ func _ready() -> void:
 			sim.set_rework_params(rework)
 			services_demand_on = bool(rework.get("services_demand", false))
 			day0_realistic_on = bool(rework.get("day0_realistic", false))
+			goods_day0_on = bool(rework.get("day0_goods", false)) \
+				and day0_realistic_on
 			# H5: a re-âncora só vale com day0_realistic (o loader C++ desliga
 			# a combinação inválida; aqui só espelhamos para a guarda do dado).
 			var food_block: Variant = rework.get("food_price_anchor", {})
@@ -285,6 +291,12 @@ func _ready() -> void:
 		var bootstrap := _load_json_dict_optional(BOOTSTRAP_INDUSTRY_PATH)
 		if not bootstrap.is_empty():
 			sim.set_bootstrap_industry(bootstrap)
+	# ESCALA §17 (G2): definição estática do G1. Só é lida com a flag ON; a
+	# guarda abaixo torna ausência visível (o seed recusa com no_data).
+	var goods_production := _load_json_dict_optional(GOODS_PRODUCTION_PATH)
+	if sim.has_method("set_goods_production"):
+		sim.set_goods_production(goods_production)
+	_verify_goods_production_load(sim, goods_production, goods_day0_on)
 	# F8: serviços (catálogo). Antes do mundo: os negócios iniciais e o preço-âncora
 	# dos 20 setores dependem dele.
 	sim.set_services(_load_json_dict(SERVICES_PATH))
@@ -712,6 +724,25 @@ func _verify_food_consumption_shares_load(
 	push_error(("H5: food_price_anchor ON e food_consumption_shares.json "
 		+ "ausente/vazio/incompleto (%d/%d nações); o alvo cairia na mediana "
 		+ "do grupo em silêncio") % [loaded, expected])
+
+
+## ESCALA §17 (G2, guarda anti-silencio): com `rework.day0_goods` ON o seed
+## usa `goods_production_2026.json`. Ausencia/vazio faria a industria de bens
+## cair no bootstrap antigo (massa) sem aviso; e' erro visivel.
+func _verify_goods_production_load(sim: Object, goods: Dictionary,
+		goods_on: bool) -> void:
+	if not goods_on:
+		return
+	var goods_block: Variant = goods.get("goods", {})
+	var expected := 0
+	if goods_block is Dictionary:
+		expected = (goods_block as Dictionary).size()
+	if expected >= 16:
+		print("[G2] industria de bens: %d categorias do dado G1" % expected)
+		return
+	push_error(("G2: day0_goods ON e goods_production_2026.json "
+		+ "ausente/vazio/incompleto (%d categorias); o seed recusa em vez de "
+		+ "voltar ao bootstrap de massa") % expected)
 
 
 ## ESCALA leva 4 (guarda anti-silencio): com `rework.day0_realistic` ON, o seed

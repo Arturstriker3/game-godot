@@ -27,6 +27,7 @@ const EFFICIENCY_PATH := "res://data/definitions/production/efficiency.json"
 const CRISIS_PATH := "res://data/definitions/economy/crisis.json"
 const AI_BRAIN_PATH := "res://data/definitions/economy/ai_brain.json"
 const BOOTSTRAP_PATH := "res://data/definitions/economy/bootstrap_industry.json"
+const GOODS_PRODUCTION_PATH := "res://data/definitions/economy/goods_production_2026.json"
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const NEEDS_PATH := "res://data/definitions/economy/needs.json"
 const SERVICES_PATH := "res://data/definitions/economy/services.json"
@@ -76,6 +77,9 @@ var _food_anchor_factor := 0.69
 # ESCALA §13.10/§13.11: braco ON da re-ancora da cesta NAO-SERVICO (t/sigma do
 # ICP). Só vale com day0_realistic ON; default FALSE.
 var _basket_reanchor_on := false
+# ESCALA §17 (G2): braco ON do seed da industria de bens por valor. So' vale
+# com day0_realistic ON (default FALSE no jogo).
+var _goods_day0_on := false
 ## H5/sonda: agrega TODAS as nacoes (default: as cinco de NATIONS). Usado para
 ## as medianas de k_n por grupo de renda; nao muda o mundo.
 var _all_nations := false
@@ -100,6 +104,10 @@ func _init() -> void:
 			_basket_reanchor_on = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--basket-reanchor"):
 			_basket_reanchor_on = true
+		elif arg.begins_with("--goods-day0="):
+			_goods_day0_on = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--goods-day0"):
+			_goods_day0_on = true
 	_run.call_deferred()
 
 
@@ -148,9 +156,14 @@ func _make_world() -> Object:
 		# ESCALA §13.10: re-ancora da cesta nao-servico (so' com day0 ON).
 		if _basket_reanchor_on:
 			rework["basket_reanchor"] = true
+		# ESCALA §17: seed da industria de bens por valor.
+		if _goods_day0_on:
+			rework["day0_goods"] = true
 		sim.set_rework_params(rework)
 	if sim.has_method("set_bootstrap_industry"):
 		sim.set_bootstrap_industry(_load(BOOTSTRAP_PATH))
+	if sim.has_method("set_goods_production"):
+		sim.set_goods_production(_load(GOODS_PRODUCTION_PATH))
 	sim.set_services(_load(SERVICES_PATH))
 	if sim.has_method("set_fx_regimes"):
 		sim.set_fx_regimes(_load(FX_REGIMES_PATH))
@@ -848,6 +861,16 @@ func _run() -> void:
 				float((anchor_info as Dictionary).get("applied", 1.0)),
 				float((anchor_info as Dictionary).get("solvency", 0.0)),
 				String((anchor_info as Dictionary).get("binding_nation", ""))])
+	if sim.has_method("get_goods_seed_info"):
+		var goods_info: Variant = sim.get_goods_seed_info()
+		report["goods_seed"] = goods_info
+		if goods_info is Dictionary:
+			print("[G2] bens: icônicas=%.0f cauda=%.0f firmas=%.0f alvo=%.0f semente=%.0f" % [
+				float((goods_info as Dictionary).get("icons", 0.0)),
+				float((goods_info as Dictionary).get("aggregates", 0.0)),
+				float((goods_info as Dictionary).get("firm_count", 0.0)),
+				float((goods_info as Dictionary).get("target_value", 0.0)),
+				float((goods_info as Dictionary).get("seed_value", 0.0))])
 	var rework_state: Dictionary = sim.get_rework_params()
 	if not bool(rework_state.get("day0_realistic", false)):
 		print("[escala] FALHA: day0_realistic nao efetivou (combo incompleto?)")

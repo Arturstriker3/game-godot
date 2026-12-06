@@ -622,11 +622,26 @@ void EconomySim::seed_industry() {
 		ws_.bootstrap_rows = plan.rows;
 		ws_.bootstrap_shortfall = plan.shortfall;
 		ws_.bootstrap_unseeded_share = plan.unseeded_share;
+		// G2 §17: com `day0_goods` ON as 16 categorias finais vem do seed por
+		// VALOR (goods_seed), nao da ancora de massa do bootstrap. Os insumos
+		// do bootstrap (fabric, plastic, chips...) continuam entrando.
+		const auto is_goods_category = [](const std::string& id) {
+			return id == "clothes" || id == "shoes" || id == "phone"
+				|| id == "computer" || id == "gasoline" || id == "medicine"
+				|| id == "antibiotics" || id == "vaccines"
+				|| id == "furniture" || id == "luxury_furniture"
+				|| id == "appliances" || id == "alcohol"
+				|| id == "premium_spirits" || id == "jewelry"
+				|| id == "car" || id == "drone";
+		};
 		int seeded_plants = 0;
 		for (const BootstrapPlanRow& row : plan.rows) {
 			if (!row.seeded || row.city.empty() || row.recipe < 0
 					|| row.recipe >= static_cast<int>(ws_.recipes.size())) {
 				continue;
+			}
+			if (ws_.day0_goods && is_goods_category(row.good)) {
+				continue;  // seed §17 substitui a ancora de massa
 			}
 			const int product = product_index(String(row.good.c_str()));
 			if (product < 0) {
@@ -658,6 +673,13 @@ void EconomySim::seed_industry() {
 		}
 		ws_.bootstrap_plants = seeded_plants;
 		created += seeded_plants;
+	}
+	// ESCALA §17 (G2): seed da industria de bens por valor. So' com a flag
+	// propria ON (e day0_realistic, garantido pelo loader de params).
+	sim_core_.seed_goods_day0();
+	if (ws_.day0_goods_report.seeded) {
+		created += static_cast<int>(ws_.day0_goods_report.icons
+			+ ws_.day0_goods_report.aggregates);
 	}
 	bootstrap_construction_ = previous_bootstrap;
 	ws_.industry_seeded = true;
@@ -985,6 +1007,16 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"flag tratada como desligada");
 	}
 	sim_core_.set_basket_reanchor(basket_reanchor_flag && day0_valid);
+	// ESCALA §17 (G2): seed da industria de bens por valor. Default FALSE;
+	// so' vale com `day0_realistic` ON (mundo novo). OFF = caminho atual
+	// byte a byte (o arquivo novo nao e' lido).
+	const bool goods_seed_flag = bool(values.get("day0_goods", false));
+	if (goods_seed_flag && !day0_valid) {
+		UtilityFunctions::push_error(
+			"rework.day0_goods exige rework.day0_realistic ON: flag tratada "
+			"como desligada");
+	}
+	sim_core_.set_day0_goods(goods_seed_flag && day0_valid);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1305,6 +1337,31 @@ Dictionary EconomySim::get_food_price_anchor_info() const {
 		products.append(product);
 	}
 	out["food_products"] = products;
+	return out;
+}
+
+Dictionary EconomySim::get_goods_seed_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	const GoodsSeedReport& report = ws_.day0_goods_report;
+	out["enabled"] = ws_.day0_goods;
+	out["seeded"] = ws_.day0_goods_seeded;
+	out["source"] = String(report.source.c_str());
+	out["target_value"] = report.target_value;
+	out["seed_value"] = report.seed_value;
+	out["icons"] = report.icons;
+	out["aggregates"] = report.aggregates;
+	out["icon_capacity"] = report.icon_capacity;
+	out["aggregate_capacity"] = report.aggregate_capacity;
+	out["firm_count"] = report.firm_count;
+	out["shortfall_land"] = report.shortfall_land;
+	out["shortfall_jobs"] = report.shortfall_jobs;
+	out["icon_capped_share"] = report.icon_capped_share;
+	Dictionary coverage;
+	for (const auto& row : report.coverage) {
+		coverage[String(row.first.c_str())] = row.second;
+	}
+	out["coverage"] = coverage;
 	return out;
 }
 
@@ -1706,6 +1763,8 @@ Dictionary EconomySim::get_rework_params() const {
 	out["day0_realistic"] = ws_.day0_realistic;
 	// D-MEM-03: estado efetivo da cauda agregada.
 	out["service_tail_aggregate"] = ws_.service_tail_aggregate;
+	out["day0_goods"] = ws_.day0_goods;
+	out["day0_goods_seeded"] = ws_.day0_goods_seeded;
 	// H5: estado efetivo da ancora da comida (configuracao de mundo novo).
 	Dictionary food_anchor;
 	food_anchor["enabled"] = ws_.food_price_anchor;
@@ -1851,6 +1910,37 @@ void EconomySim::set_bootstrap_industry(const Dictionary& values) {	const std::l
 	ws_.bootstrap_shortfall = 0.0;
 	ws_.bootstrap_unseeded_share = 0.0;
 	ws_.bootstrap_plants = 0;
+	status_invalidate();
+}
+
+void EconomySim::set_goods_production(const Dictionary& values) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	GoodsProductionData data;
+	const Dictionary goods = values.get("goods", Dictionary());
+	for (const Variant& key : goods.keys()) {
+		const Dictionary entry = goods.get(key, Dictionary());
+		GoodsProductionCategory category;
+		category.id = std::string(String(key).utf8().get_data());
+		category.world_value_usd = std::max(0.0,
+			double(entry.get("world_value_usd", 0.0)));
+		const Dictionary nations = entry.get("nations", Dictionary());
+		for (const Variant& nation_key : nations.keys()) {
+			const Dictionary nation = nations.get(nation_key, Dictionary());
+			const double share = double(nation.get("share", 0.0));
+			if (!std::isfinite(share) || share <= 0.0) {
+				continue;
+			}
+			category.nations.push_back({
+				std::string(String(nation_key).utf8().get_data()), share});
+		}
+		if (category.id.empty() || category.nations.empty()) {
+			continue;
+		}
+		data.index[category.id] = data.categories.size();
+		data.categories.push_back(std::move(category));
+	}
+	data.loaded = !data.categories.empty();
+	ws_.goods_production = std::move(data);
 	status_invalidate();
 }
 

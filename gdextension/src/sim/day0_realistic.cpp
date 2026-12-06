@@ -345,6 +345,19 @@ void SimCore::seed_day0_realistic() {
 			}
 			city.day0_working_capital = working_capital;
 			city.day0_working_capital_transfer = transfer;
+			// §17.2 (G2): renda/comida do dia 0 para o alvo de VALOR da
+			// industria de bens. Derivado do mesmo plano do servico; nenhum
+			// numero novo.
+			{
+				const double need = std::max(0.0,
+					city.simulation_population * kNeedPerCapita);
+				double local_cost = 0.0;
+				double import_cost = 0.0;
+				double per_ge = 0.0;
+				food_basket_cost(city, need, local_cost, import_cost, per_ge);
+				city.day0_food_spend_value = need * per_ge;
+			}
+			city.day0_household_income = national.income * weight;
 			// ------------------------------------------------------------------
 			// H4 (D-ESC-15) - POOL NAO-FAMILIAS RE-ANCorado na receita.
 			// O ponto fixo pede R = P/h; as familias pagam phi x R e o resto

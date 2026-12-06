@@ -1,0 +1,620 @@
+#include "sim/goods_seed.h"
+
+#include "sim/sim_constants.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <set>
+#include <utility>
+
+namespace ogs::goods_seed {
+namespace {
+
+int product_index(const WorldState& ws, const std::string& id) {
+	for (std::size_t i = 0; i < ws.product_names.size(); ++i) {
+		if (ws.product_names[i] == id) {
+			return static_cast<int>(i);
+		}
+	}
+	return -1;
+}
+
+int first_recipe(const WorldState& ws, int product) {
+	for (std::size_t i = 0; i < ws.recipes.size(); ++i) {
+		if (ws.recipes[i].output == product) {
+			return static_cast<int>(i);
+		}
+	}
+	return -1;
+}
+
+double recipe_jobs_per_ton(const WorldState& ws, int recipe) {
+	if (recipe < 0 || recipe >= static_cast<int>(ws.recipes.size())) {
+		return 0.0;
+	}
+	return std::max(0.0, ws.recipes[static_cast<std::size_t>(recipe)].jobs_per_ton);
+}
+
+double existing_capacity(const WorldState& ws, const std::string& city,
+		int product) {
+	double total = 0.0;
+	for (const Building& building : ws.buildings) {
+		if (building.city == city && building.output_product == product
+				&& building.recipe >= 0) {
+			total += std::max(0.0, building.capacity);
+		}
+	}
+	return total;
+}
+
+double existing_industrial_jobs(const WorldState& ws, const std::string& city) {
+	double total = 0.0;
+	for (const Building& building : ws.buildings) {
+		if (building.city == city && (building.recipe >= 0
+				|| building.input_product >= 0)) {
+			total += std::max(0.0, building.jobs);
+		}
+	}
+	return total;
+}
+
+std::vector<int> nation_cities(const WorldState& ws, const std::string& nation,
+		bool require_icon_min) {
+	std::vector<int> cities;
+	for (int i = 0; i < static_cast<int>(ws.cities.size()); ++i) {
+		const City& city = ws.cities[static_cast<std::size_t>(i)];
+		if (city.nation != nation) {
+			continue;
+		}
+		if (require_icon_min) {
+			const double cap = kMaxPlantCapacityPer100k
+				* city.simulation_population / 100000.0;
+			if (cap + 1e-9 < kPlantMinCapacity) {
+				continue;
+			}
+		}
+		cities.push_back(i);
+	}
+	std::sort(cities.begin(), cities.end(), [&ws](int left, int right) {
+		const City& a = ws.cities[static_cast<std::size_t>(left)];
+		const City& b = ws.cities[static_cast<std::size_t>(right)];
+		if (a.simulation_population != b.simulation_population) {
+			return a.simulation_population > b.simulation_population;
+		}
+		return a.id < b.id;
+	});
+	return cities;
+}
+
+double city_power(const City& city) {
+	return std::max(0.0, city.simulation_population);
+}
+
+void add_row(Plan& plan, Row row) {
+	plan.rows.push_back(std::move(row));
+}
+
+struct ChainNeed {
+	// city -> product -> toneladas por dia de insumo necessario.
+	std::map<std::string, std::map<int, double>> need;
+	std::map<int, int> depth;
+	std::set<std::pair<std::string, int>> visiting;
+};
+
+int add_need(const WorldState& ws, ChainNeed& chain, const std::string& city,
+		int product, double need, int depth) {
+	if (need <= 1e-9 || depth > 12) {
+		return depth;
+	}
+	if (product < 0 || product >= ws.products) {
+		return depth;
+	}
+	const double local = existing_capacity(ws, city, product);
+	const double remaining = std::max(0.0, need - local);
+	if (remaining <= 1e-9) {
+		return depth;
+	}
+	const int recipe = first_recipe(ws, product);
+	if (recipe < 0) {
+		// Primario sem receita: estoque de abertura (nao inventa mina/fazenda).
+		chain.need[city][product] += remaining;
+		chain.depth[product] = std::max(chain.depth[product], depth);
+		return depth;
+	}
+	const std::pair<std::string, int> key{city, product};
+	if (chain.visiting.count(key) != 0) {
+		return depth;
+	}
+	chain.visiting.insert(key);
+	const Recipe& chosen = ws.recipes[static_cast<std::size_t>(recipe)];
+	int next_depth = depth + 1;
+	if (chosen.yield > 1e-12) {
+		for (int slot = 0; slot < chosen.input_count; ++slot) {
+			const int input = chosen.inputs[slot];
+			if (input < 0 || input >= ws.products) {
+				continue;
+			}
+			const double input_need = remaining * chosen.input_qty[slot]
+				/ chosen.yield;
+			next_depth = std::max(next_depth,
+				add_need(ws, chain, city, input, input_need, depth + 1));
+		}
+	}
+	chain.visiting.erase(key);
+	// A necessidade e' registrada DEPOIS dos insumos: a criacao das linhas
+	// segue `depth` desc, entao o pai fica depois das fontes.
+	chain.need[city][product] += remaining;
+	chain.depth[product] = std::max(chain.depth[product], depth);
+	return next_depth;
+}
+
+double seeded_fraction(int level) {
+	// §17.2.1: basic/life = 0,90; luxury = 0,10.
+	return level > 0 ? 0.10 : 0.90;
+}
+
+struct CategoryLevel {
+	const char* id;
+	int level;
+};
+
+// Classificacao §17.1.3 x needs.json (basic/life/luxury). `clothes` e'
+// basic; `computer`/`car`/`drone` e as tres linhas de status/tech sao luxo.
+const CategoryLevel kLevels[] = {
+	{"clothes", 0}, {"shoes", 0}, {"medicine", 0}, {"antibiotics", 0},
+	{"vaccines", 0}, {"furniture", 0}, {"appliances", 0}, {"phone", 0},
+	{"alcohol", 0}, {"gasoline", 0}, {"luxury_furniture", 1},
+	{"premium_spirits", 1}, {"jewelry", 1}, {"computer", 1},
+	{"drone", 1}, {"car", 1},
+};
+
+}  // namespace
+
+int goods_level(const std::string& id) {
+	for (const CategoryLevel& entry : kLevels) {
+		if (id == entry.id) {
+			return entry.level;
+		}
+	}
+	return 0;
+}
+
+bool is_luxury(const std::string& id) {
+	return goods_level(id) > 0;
+}
+
+Plan plan(const WorldState& ws, const ProductionData& data,
+		const std::map<std::string, double>& nation_goods_value,
+		const std::map<std::string, double>& land_room_jobs) {
+	Plan plan;
+	if (!data.loaded || data.categories.empty()) {
+		plan.error = "no_data: goods_production_2026 ausente/vazio";
+		return plan;
+	}
+	if (nation_goods_value.empty()) {
+		plan.error = "no_data: valor da cesta por nacao ausente";
+		return plan;
+	}
+	double total_world_value = 0.0;
+	for (const ProductionCategory& category : data.categories) {
+		total_world_value += std::max(0.0, category.world_value_usd);
+	}
+	if (total_world_value <= 1e-9) {
+		plan.error = "no_data: world_value_usd zerado";
+		return plan;
+	}
+	double world_basket = 0.0;
+	for (const auto& row : nation_goods_value) {
+		world_basket += std::max(0.0, row.second);
+	}
+	if (world_basket <= 1e-9) {
+		plan.error = "no_data: B_n zerado";
+		return plan;
+	}
+	plan.target_value = world_basket;
+
+	std::vector<Row> final_rows;
+	std::set<std::string> final_products;
+	double icon_count = 0.0;
+	double aggregate_count = 0.0;
+	double icon_capacity = 0.0;
+	double aggregate_capacity = 0.0;
+
+	for (const ProductionCategory& category : data.categories) {
+		CategoryReport report;
+		report.id = category.id;
+		const int product = product_index(ws, category.id);
+		const int recipe = product >= 0 ? first_recipe(ws, product) : -1;
+		const double price = product >= 0 && product < ws.products
+			? ws.base_prices[static_cast<std::size_t>(product)] : 0.0;
+		if (product < 0 || recipe < 0 || !(price > 1e-9)) {
+			report.x_required = 0.0;
+			plan.categories.push_back(report);
+			continue;
+		}
+		const int level = goods_level(category.id);
+		const double fraction = seeded_fraction(level);
+		const double share = std::max(0.0, category.world_value_usd)
+			/ total_world_value;
+		report.value_target = world_basket * share;
+		report.target_units = report.value_target / price;
+		report.x_required = 0.0;
+
+		// Alvo nacional (valor -> toneladas). O share global do dado e' o
+		// proxy declarado do split ICP ate' o G5 (`goods_consumption_shares`).
+		struct NationTarget {
+			std::string nation;
+			double share = 0.0;
+			double target_units = 0.0;
+			double seed_units = 0.0;
+			double icon_units = 0.0;
+		};
+		std::vector<NationTarget> targets;
+		double share_sum = 0.0;
+		for (const auto& row : category.nations) {
+			const double nation_share = std::max(0.0, row.second);
+			if (nation_share <= 0.0) {
+				continue;
+			}
+			const auto value = nation_goods_value.find(row.first);
+			if (value == nation_goods_value.end() || value->second <= 1e-9) {
+				continue;
+			}
+			NationTarget target;
+			target.nation = row.first;
+			target.share = nation_share;
+			target.target_units = value->second * share / price;
+			target.seed_units = target.target_units * fraction;
+			if (target.seed_units > 1e-9) {
+				targets.push_back(target);
+				share_sum += nation_share;
+			}
+		}
+		std::sort(targets.begin(), targets.end(),
+			[](const NationTarget& a, const NationTarget& b) {
+				if (a.share != b.share) {
+					return a.share > b.share;
+				}
+				return a.nation < b.nation;
+			});
+		// X_c = 1 - epsilon_c; epsilon e' a soma dos shares cujo alvo
+		// nacional NAO paga uma planta minima (300 t/dia). Nao e' numero
+		// escolhido no olho.
+		double epsilon = 0.0;
+		for (const NationTarget& target : targets) {
+			if (target.seed_units < kPlantMinCapacity) {
+				epsilon += target.share;
+			}
+		}
+		const double x_required = std::clamp(1.0 - epsilon, 0.0, 1.0);
+		report.x_required = x_required;
+		double covered_share = 0.0;
+
+		// Iconicas: top produtores ate' X_c (ou o teto de memoria).
+		for (NationTarget& target : targets) {
+			if (covered_share >= x_required && icon_count > 0) {
+				break;
+			}
+			if (icon_count >= static_cast<double>(kIconTarget)) {
+				break;
+			}
+			std::vector<int> cities = nation_cities(ws, target.nation, true);
+			if (cities.empty()) {
+				continue;
+			}
+			double remaining = target.seed_units;
+			double seeded = 0.0;
+			bool any = false;
+			for (const int city_index : cities) {
+				if (remaining <= 1e-9
+						|| icon_count >= static_cast<double>(kIconTarget)) {
+					break;
+				}
+				const City& city = ws.cities[static_cast<std::size_t>(city_index)];
+				double city_cap = std::min(kPlantMaxCapacity,
+					kMaxPlantCapacityPer100k * city.simulation_population
+						/ 100000.0);
+				city_cap = std::min(city_cap, kPlantHardCap);
+				if (city_cap + 1e-9 < kPlantMinCapacity) {
+					continue;
+				}
+				double chunk = std::min(remaining, city_cap);
+				if (chunk + 1e-9 < kPlantMinCapacity) {
+					continue;
+				}
+				// Varias plantas no mesmo pais/cidade quando o alvo passa do
+				// teto da planta; o teto de memoria e' declarado.
+				while (chunk > 1e-9
+						&& icon_count < static_cast<double>(kIconTarget)) {
+					const double capacity = std::min(chunk, city_cap);
+					if (capacity + 1e-9 < kPlantMinCapacity) {
+						break;
+					}
+					Row row;
+					row.kind = RowKind::Plant;
+					row.good = category.id;
+					row.nation = target.nation;
+					row.city = city.id;
+					row.product = product;
+					row.recipe = recipe;
+					row.capacity = capacity;
+					row.jobs = capacity * recipe_jobs_per_ton(ws, recipe);
+					row.iconic = true;
+					row.luxury = level > 0;
+					final_rows.push_back(row);
+					final_products.insert(category.id);
+					++icon_count;
+					++report.icons;
+					seeded += capacity;
+					target.icon_units += capacity;
+					icon_capacity += capacity;
+					remaining -= capacity;
+					chunk -= capacity;
+					any = true;
+					// A planta minima e' o piso; abaixo disso a cauda
+					// representa a producao residual.
+					if (remaining + 1e-9 < kPlantMinCapacity) {
+						break;
+					}
+				}
+				if (remaining + 1e-9 < kPlantMinCapacity) {
+					break;
+				}
+			}
+			if (any) {
+				covered_share += target.share;
+				report.icons += 1;
+			}
+			(void)seeded;
+		}
+		report.icon_share = std::min(covered_share, share_sum);
+		if (covered_share < x_required) {
+			plan.icon_capped_share += std::max(0.0, x_required - covered_share);
+		}
+
+		// Cauda: tudo o que o pais nao semeou como icônica (inclui os paises
+		// abaixo do corte). Uma linha por cidade x categoria, com `count`
+		// publicado. O solo/emprego e' cortado no passo seguinte.
+		for (NationTarget& target : targets) {
+			const double remaining = std::max(0.0,
+				target.seed_units - target.icon_units);
+			if (remaining <= 1e-9) {
+				continue;
+			}
+			std::vector<int> cities = nation_cities(ws, target.nation, false);
+			if (cities.empty()) {
+				continue;
+			}
+			double weight_total = 0.0;
+			for (const int city_index : cities) {
+				weight_total += city_power(
+					ws.cities[static_cast<std::size_t>(city_index)]);
+			}
+			if (weight_total <= 1e-9) {
+				continue;
+			}
+			bool any = false;
+			for (const int city_index : cities) {
+				const City& city = ws.cities[static_cast<std::size_t>(city_index)];
+				const double weight = city_power(city) / weight_total;
+				const double capacity = remaining * weight;
+				if (capacity <= 1e-9) {
+					continue;
+				}
+				Row row;
+				row.kind = RowKind::Aggregate;
+				row.good = category.id;
+				row.nation = target.nation;
+				row.city = city.id;
+				row.product = product;
+				row.recipe = recipe;
+				row.capacity = capacity;
+				row.jobs = capacity * recipe_jobs_per_ton(ws, recipe);
+				row.count = std::max(1.0,
+					std::ceil(capacity / kPlantHardCap));
+				row.luxury = level > 0;
+				final_rows.push_back(row);
+				final_products.insert(category.id);
+				aggregate_capacity += capacity;
+				aggregate_count += row.count;
+				any = true;
+			}
+			if (any) {
+				report.tail_share += target.share;
+				report.aggregates += 1;
+			}
+		}
+		report.seed_units = 0.0;
+		report.value_seed = 0.0;
+		plan.categories.push_back(report);
+	}
+
+	// Fechadura transitiva: cada linha final puxa os insumos da receita na
+	// mesma cidade. A necessidade e' acumulada por cidade x produto e as
+	// linhas de insumo sao criadas em ordem de profundidade (fontes antes).
+	ChainNeed chain;
+	for (const Row& row : final_rows) {
+		add_need(ws, chain, row.city, row.product, row.capacity, 0);
+	}
+	std::vector<std::pair<int, int>> depth_order;  // (depth, product)
+	for (const auto& city_row : chain.need) {
+		for (const auto& product_row : city_row.second) {
+			const int product = product_row.first;
+			const int depth = chain.depth.count(product) != 0
+				? chain.depth[product] : 0;
+			depth_order.push_back({depth, product});
+		}
+	}
+	std::sort(depth_order.begin(), depth_order.end(),
+		[](const std::pair<int, int>& a, const std::pair<int, int>& b) {
+			if (a.first != b.first) {
+				return a.first > b.first;
+			}
+			return a.second < b.second;
+		});
+	std::vector<int> order;
+	std::set<int> seen;
+	for (const auto& entry : depth_order) {
+		if (seen.insert(entry.second).second) {
+			order.push_back(entry.second);
+		}
+	}
+	for (const int product : order) {
+		const int recipe = first_recipe(ws, product);
+		if (recipe < 0) {
+			continue;
+		}
+		if (product >= 0 && product < static_cast<int>(ws.product_names.size())
+				&& final_products.count(ws.product_names[
+					static_cast<std::size_t>(product)]) != 0) {
+			continue;
+		}
+		for (const auto& city_row : chain.need) {
+			const auto found = city_row.second.find(product);
+			if (found == city_row.second.end() || found->second <= 1e-9) {
+				continue;
+			}
+			Row row;
+			row.kind = RowKind::Aggregate;
+			row.good = ws.product_names[static_cast<std::size_t>(product)];
+			row.city = city_row.first;
+			row.product = product;
+			row.recipe = recipe;
+			row.capacity = found->second;
+			row.jobs = row.capacity * recipe_jobs_per_ton(ws, recipe);
+			row.count = std::max(1.0,
+				std::ceil(row.capacity / kPlantHardCap));
+			row.chain = true;
+			add_row(plan, row);
+			aggregate_capacity += row.capacity;
+			aggregate_count += row.count;
+		}
+	}
+	// Estoque de abertura dos primarios que a cadeia consome (uma t/dia
+	// necessaria; o dia 1 nao nasce sem insumo). Nao e' producao inventada:
+	// e' o estoque herdado do mundo real, como o estoque inicial de comida.
+	for (const auto& city_row : chain.need) {
+		for (const auto& product_row : city_row.second) {
+			const int product = product_row.first;
+			if (first_recipe(ws, product) >= 0) {
+				continue;
+			}
+			const double needed = product_row.second;
+			const auto city_it = std::find_if(ws.cities.begin(), ws.cities.end(),
+				[&city_row](const City& city) { return city.id == city_row.first; });
+			if (city_it == ws.cities.end()) {
+				continue;
+			}
+			const double stock = product >= 0 && product < kMaxProducts
+				? std::max(0.0, city_it->markets[product].stock) : 0.0;
+			const double missing = std::max(0.0, needed - stock);
+			if (missing <= 1e-9) {
+				continue;
+			}
+			Row row;
+			row.kind = RowKind::Stock;
+			row.good = ws.product_names[static_cast<std::size_t>(product)];
+			row.city = city_row.first;
+			row.product = product;
+			row.stock = missing;
+			row.chain = true;
+			add_row(plan, row);
+		}
+	}
+	// Finais depois das fontes.
+	for (Row& row : final_rows) {
+		plan.rows.push_back(std::move(row));
+	}
+
+	// Teto de emprego em cadeia (I >= MFG >= 16) e solo IND. O chamador
+	// entrega o espaco livre da zona IND; sem entrada, o limite e' o proprio
+	// `day0_industry_jobs_ilo` menos as plantas ja' existentes.
+	std::map<std::string, double> planned_jobs;
+	std::map<std::string, double> planned_capacity;
+	std::map<std::string, double> planned_count;
+	for (const Row& row : plan.rows) {
+		if (row.kind == RowKind::Stock || row.city.empty()) {
+			continue;
+		}
+		planned_jobs[row.city] += std::max(0.0, row.jobs);
+		planned_capacity[row.city] += std::max(0.0, row.capacity);
+		planned_count[row.city] += std::max(0.0, row.count);
+	}
+	for (const City& city : ws.cities) {
+		const auto jobs_row = planned_jobs.find(city.id);
+		if (jobs_row == planned_jobs.end() || jobs_row->second <= 1e-9) {
+			continue;
+		}
+		const double industry_cap = std::max(0.0, city.day0_industry_jobs_ilo);
+		const double existing = existing_industrial_jobs(ws, city.id);
+		const double cap_room = std::max(0.0, industry_cap - existing);
+		double room = cap_room;
+		const auto land_row = land_room_jobs.find(city.id);
+		if (land_row != land_room_jobs.end()) {
+			room = std::min(room, std::max(0.0, land_row->second));
+		}
+		const double planned = jobs_row->second;
+		if (planned <= room + 1e-9) {
+			continue;
+		}
+		const double factor = room / planned;
+		for (Row& row : plan.rows) {
+			if (row.city != city.id || row.kind == RowKind::Stock) {
+				continue;
+			}
+			row.capacity *= factor;
+			row.jobs *= factor;
+			row.count *= factor;
+		}
+		const double capacity_short = planned_capacity[city.id] * (1.0 - factor);
+		plan.shortfall_jobs += planned - room;
+		if (land_row != land_room_jobs.end()
+				&& land_row->second + 1e-9 < cap_room) {
+			plan.shortfall_land += capacity_short;
+			plan.shortfall_land_by_city[city.id] = capacity_short;
+		}
+	}
+
+	// Relatorios por categoria e totais.
+	std::map<std::string, double> seed_units;
+	std::map<std::string, double> seed_value;
+	std::map<std::string, int> aggregates;
+	for (const Row& row : plan.rows) {
+		if (row.kind == RowKind::Stock || row.chain) {
+			continue;
+		}
+		const int product = row.product;
+		const double price = product >= 0 && product < ws.products
+			? ws.base_prices[static_cast<std::size_t>(product)] : 0.0;
+		seed_units[row.good] += row.capacity;
+		seed_value[row.good] += row.capacity * price;
+		if (row.kind == RowKind::Aggregate) {
+			++aggregates[row.good];
+		}
+	}
+	for (CategoryReport& report : plan.categories) {
+		const auto units = seed_units.find(report.id);
+		if (units != seed_units.end()) {
+			report.seed_units = units->second;
+		}
+		const auto value = seed_value.find(report.id);
+		if (value != seed_value.end()) {
+			report.value_seed = value->second;
+		}
+		const auto agg = aggregates.find(report.id);
+		if (agg != aggregates.end()) {
+			report.aggregates = agg->second;
+		}
+		plan.seed_value += report.value_seed;
+	}
+	plan.icons = icon_count;
+	plan.aggregates = aggregate_count;
+	plan.icon_capacity = icon_capacity;
+	plan.aggregate_capacity = aggregate_capacity;
+	plan.aggregate_count = aggregate_count;
+	plan.valid = !plan.rows.empty();
+	return plan;
+}
+
+}  // namespace ogs::goods_seed

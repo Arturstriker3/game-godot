@@ -347,6 +347,10 @@ struct WorldState;
 		double input_per_output = 0.0;
 		double capital_per_capacity = 2000.0;
 		double jobs = 0.0;
+		// ESCALA §17 (G2): contagem estatistica de firmas representadas
+		// quando o predio e' a linha AGREGADA cidade x categoria. 0 = planta
+		// individual (icônica/construcao normal). Serializado so' quando > 0.
+		double aggregate_count = 0.0;
 		double wage = 0.0;
 		double opex = 0.0;
 		double workers = 0.0;
@@ -2706,6 +2710,10 @@ struct Region {
 		double day0_firms = 0.0;
 		double day0_working_capital = 0.0;
 		double day0_working_capital_transfer = 0.0;
+		// §17.2 (G2): renda e comida do dia 0 usadas para estimar B_n no
+		// seed da industria de bens (valor, nao massa). So' com ON.
+		double day0_household_income = 0.0;
+		double day0_food_spend_value = 0.0;
 		// D-ESC-15 / H4: o pool NAO-familias do dia 0 (compra intermediaria de
 		// servicos pelas firmas + compra do governo) e re-ancorado na receita
 		// de servico do seed: (1 - phi) x R. O peso B2B/governo vem dos

@@ -463,6 +463,8 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_needs);
 	ClassDB::bind_method(D_METHOD("set_bootstrap_industry", "values"),
 	                     &EconomySim::set_bootstrap_industry);
+	ClassDB::bind_method(D_METHOD("set_goods_production", "values"),
+	                     &EconomySim::set_goods_production);
 	// R1a: flags do rework (regional_cash). Sem o binding o GDScript nao liga a
 	// flag (`has_method` falso) e o mundo ON fica identico ao OFF.
 	ClassDB::bind_method(D_METHOD("set_rework_params", "values"),
@@ -523,6 +525,8 @@ void EconomySim::_bind_methods() {
 	// ESCALA §13.10/§13.11: re-ancora da cesta nao-servico (publicacao).
 	ClassDB::bind_method(D_METHOD("get_basket_reanchor_info"),
 	                     &EconomySim::get_basket_reanchor_info);
+	ClassDB::bind_method(D_METHOD("get_goods_seed_info"),
+	                     &EconomySim::get_goods_seed_info);
 	// ESCALA leva 4: emprego setorial ILO 2026 + salario convergido do estrato.
 	ClassDB::bind_method(D_METHOD("set_sector_employment_2026", "data"),
 	                     &EconomySim::set_sector_employment_2026);
