@@ -2715,6 +2715,71 @@ caminho OFF **não** mudam.
 - **Realizabilidade:** USA cabe (88,8% do disposable); NGA **não** (116,6%),
   faltam +16,6% de renda. É a pendência que a re-âncora expõe, não resolve.
 
+#### 13.10.8 Implementação (leva H6, 06/12/2026) — status: implementado atrás de flag
+
+**Escopo.** O mecanismo entrou atrás de `rework.basket_reanchor` (bool, default
+`false`) e só age com `day0_realistic` ON (mundo novo). A âncora da comida fica
+como está (`0,69`/`k_min` `0,5`, controle de nível) e `kNeedPerCapita` fica
+**intocado** (piso físico). Nada é estado: a flag não vai ao save; o realizado e
+a carência são derivados todo dia. Nenhuma constante nova e nenhum dado novo —
+`t`/`sigma` são os dois arquivos ICP já carregados.
+
+**Fórmula e mecanismo (código).** `services_demand::basket_anchor` (helper puro
+em `gdextension/src/sim/services_demand.h`) fecha
+`C=F/t`, `N=(1−sigma)C`, `H=sigma*C`, `B=N−F`, `G=max(0,B−aluguel)` com as
+guardas do §13.10.3 (`t<=0`, `t>=1`, `F<=0`, `sigma` fora de `[0,1)`,
+`t+sigma>=1`, NaN/Inf/budget negativo → `no_data`, sem divisão). Em
+`SimCore::allocate_maslow` (`consumption.cpp`), com a flag ON:
+`B` é um **valor**; o alvo de bens `G` é distribuído por estrato pelo
+`services_demand::water_fill` (mesma regra do serviço: capa no orçamento do
+quintil e manda a sobra a quem tem folga) e a **quantidade desejada** é
+`G/custo da cesta` aos preços do dia (`level_basket_cost`). O desejo integral
+vai ao mercado (`desired`/`latent` = sinal R6b); o orçamento factível limita só
+a compra. Onde o orçamento não cobre, `C` é capado em `F+aluguel+budget` e
+`B`/`H` caem **juntos** (realização proporcional). O serviço continua
+`S=sigma/(1−sigma)*N` sobre o `N` **realizado** (C-HH-H), então `serv/C` não
+quebra. Sem dinheiro novo: comprador paga só o realizado, vendedor recebe.
+
+**Publicação.** `Pop.basket_*` (derivado, fora do save) + método
+`EconomySim::get_basket_reanchor_info()` e o bloco `basket_reanchor` do status
+nacional (só com a flag ON): `basket_target`, `basket_realized`,
+`basket_shortfall`, `shortfall_budget` (renda) × `shortfall_offer`
+(oferta/estoque), `goods_target/goods_feasible/goods_realized`,
+`consumption_target/realized`, `service_target/realized`, `food_over_c`,
+`service_over_c`. O caminho OFF é byte a byte o de antes (nenhum campo novo).
+
+**Provas (worktree `G:/projetos/opengs-wt-r6`, HEAD `29b5e740`; commit
+`957dc041`).**
+- `sim_unit_tests`: **419/419 casos, 14.997 asserções**, exit 0 (6 novos:
+  ponto fixo USA 6,77%/NGA 20,11%, guardas, carência LIC/HIC, water-filling,
+  integração+conservação, OFF).
+- **OFF 10 d:** `trajectory=d5365133` byte-igual (gate
+  `G:/opengs_tmp/r6/reancora_gate_off10.json`).
+- **RT OFF 31=30+1:** save `7f53cd2e…`/status `634fabfe…`, 0 diffs.
+- **RT ON 2 d (basket_reanchor ON):** save `00252b6e…`/status `0549debd…`,
+  0 diffs (o RT ON 31 tem o resíduo de 1 ulp pré-existente do §15.6-A(f);
+  não é desta leva e não piorou a classe).
+- **Sonda ON 10 d** (`G:/opengs_tmp/r6/reancora_on10.json`, 179 nações,
+  anchor 0,69 + basket_reanchor ON):
+  - **Alvo** `t` = **6,77% (USA)** / **20,11% (NGA)** — o alvo é exato por
+    construção (`C=F/t`). `serv/C` **60,62%/53,37%** contra `sigma`
+    60,63%/53,40% (ICP intacto; controle anchor-ON sem re-âncora dá o mesmo
+    `serv/C`, deltas por grupo ≤0,2 p.p.). `disposable` 13,63 M/1,204 M
+    (não caiu).
+  - **Realizado** `food/C` 17,22%/42,47%: a cesta `B` (5,44 M/0,55 M) não é
+    realizável porque **a oferta de bens não entrega** (`b_desired`
+    4,44 M/0,62 M vs `b_sold` 18,5 k/1,6 k = 0,4%/0,25%) e o alvo `C`
+    (16,68 M/2,08 M) excede o orçamento/salário-alvo (`C_real`
+    6,55 M/0,99 M). A carência é **publicada**: `shortfall_share`
+    73,3%/92,6%, `shortfall_budget` 1,66 M/0,44 M (renda) e
+    `shortfall_offer` 2,33 M/0,07 M (oferta). É a leitura do §13.11, não
+    calibração: o alvo agora está certo; realizá-lo é H1/H3/H4 + oferta.
+  - Grupos (mediana, alvo × realizado): LIC 21,5%×73,4%, LMC 20,0%×45,4%,
+    UMC 14,8%×33,8%, HIC 11,0%×18,8%; `serv/C` 21,0/48,4/52,6/60,4%.
+
+**Commits.** Código `957dc041` (flag/helper/consumo/status/harness/testes);
+docs em commit separado. Sem merge/push.
+
 ---
 
 ### 13.11 Viabilidade da re-âncora — medição (05/12/2026)
