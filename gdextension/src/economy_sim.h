@@ -2056,6 +2056,14 @@ private:
 			stockpile = 0.0, need = 0.0, deficit = 0.0, consumed = 0.0,
 			in_transit = 0.0, fx_rate = 0.0, tariff_revenue = 0.0,
 			productivity_index = 0.0;
+		// ESCALA §18.6 (PARTE 2, publicação): séries por nação/dia que o raw
+		// não lia. Só leitura de campos já derivados pela simulação — nenhum
+		// deles entra no tick nem no save.
+		double wage_income = 0.0, disposable = 0.0, food_import_t = 0.0,
+			service_jobs_posted = 0.0, service_flow_floor = 0.0,
+			service_flow_constrained = 0.0;
+		double labor_force_by_level[kEducationLevels] = {};
+		double unemployed_by_level[kEducationLevels] = {};
 	};
 	CityScalars city_scalars(std::size_t city_index, double in_transit) const;
 

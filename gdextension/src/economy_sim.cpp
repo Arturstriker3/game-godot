@@ -2304,6 +2304,30 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.fx_rate = fx_rate(city.nation);
 	s.tariff_revenue = city.tariff_revenue;
 	s.productivity_index = effective_productivity(city);
+	// ESCALA §18.6 (PARTE 2): as colunas que a sonda diária agrega por nação.
+	// `food_import_t` é a tonelagem de comida IMPORTADA da cidade no dia
+	// (`city.imported` por produto alimentar) — o que o raw só publicava no
+	// total mundial (`flows.food_import_tons`).
+	s.wage_income = city.pop.wage_income;
+	s.disposable = city.pop.disposable;
+	for (int food = 0; food < static_cast<int>(ws_.food_products.size());
+			++food) {
+		const int product = food_product(food);
+		if (product >= 0) {
+			s.food_import_t += city.imported[product];
+		}
+	}
+	for (int level = 0; level < kEducationLevels; ++level) {
+		s.labor_force_by_level[level] =
+			city.pop.labor_force_by_level[level];
+		s.unemployed_by_level[level] =
+			city.pop.unemployed_by_level[level];
+	}
+	// `service_*` só têm valor no caminho `rework.services_demand` ON; OFF
+	// publica o zero do estado (a sonda declara a ausência, não inventa).
+	s.service_jobs_posted = city.service_jobs_posted;
+	s.service_flow_floor = city.service_flow_floor;
+	s.service_flow_constrained = city.service_flow_constrained ? 1.0 : 0.0;
 	return s;
 }
 
@@ -3919,6 +3943,12 @@ Dictionary EconomySim::get_city_columns() {
 		"living_standard", "production", "jobs", "income",
 		"industrialization", "stockpile", "need", "deficit", "consumed",
 		"in_transit", "fx_rate", "tariff_revenue", "productivity_index",
+		// ESCALA §18.6 (PARTE 2): colunas de publicação por nação/dia.
+		"wage_income", "disposable", "food_import_t",
+		"labor_force_l0", "labor_force_l1", "labor_force_l2",
+		"unemployed_l0", "unemployed_l1", "unemployed_l2",
+		"service_jobs_posted", "service_flow_floor",
+		"service_flow_constrained",
 	};
 	constexpr int kScalars = static_cast<int>(sizeof(kScalarNames)
 		/ sizeof(kScalarNames[0]));
@@ -3971,6 +4001,16 @@ Dictionary EconomySim::get_city_columns() {
 			values_out.need, values_out.deficit, values_out.consumed,
 			values_out.in_transit, values_out.fx_rate,
 			values_out.tariff_revenue, values_out.productivity_index,
+			values_out.wage_income, values_out.disposable,
+			values_out.food_import_t,
+			values_out.labor_force_by_level[0],
+			values_out.labor_force_by_level[1],
+			values_out.labor_force_by_level[2],
+			values_out.unemployed_by_level[0],
+			values_out.unemployed_by_level[1],
+			values_out.unemployed_by_level[2],
+			values_out.service_jobs_posted, values_out.service_flow_floor,
+			values_out.service_flow_constrained,
 		};
 		for (int s = 0; s < kScalars; ++s) {
 			scalar_ptrs[s][index] = values[s];
