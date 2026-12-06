@@ -448,12 +448,19 @@ inline StepResult seed(std::vector<CohortCell>& cells,
 // Passo diario do pendulo. `pending_layoffs` e' consumido (zerado) pelo passo:
 // as demissoes extra da planta entram uma vez, no primeiro `labor_day` depois
 // do evento (phase_crisis roda depois de labor no dia do evento).
+//
+// `vacancy_in_flow_equivalent` diz a BASE da vaga recebida. No caminho de
+// FLUXO (services_demand) o `labor.cpp` soma o emprego a `v / match_day`, de
+// modo que a vaga aberta do slot tambem esta' em fluxo-equivalente (pessoas);
+// no caminho de ESTOQUE (OFF) ela e' posicao em pessoas. O decremento do
+// `open_slot` depende da base (ver o loop de contratacao).
 inline StepResult step(std::vector<CohortCell>& cells,
 		const double matrix[kIncomeStrata][kEducationLevels],
 		const double participation[kEducationLevels],
 		const double target_force[kEducationLevels],
 		const double vacancies[kEducationLevels], const Rates& rates,
-		double pending_layoffs[kEducationLevels]) {
+		double pending_layoffs[kEducationLevels],
+		bool vacancy_in_flow_equivalent = false) {
 	StepResult result;
 	if (static_cast<int>(cells.size()) != kCohortCells) {
 		return result;
@@ -487,6 +494,9 @@ inline StepResult step(std::vector<CohortCell>& cells,
 	// `vagas - emprego_no_slot`, nao `vagas - emprego_do_nivel_do_trabalhador`
 	// (essa leitura bloquearia a contratacao e faria o emprego decair). E' a
 	// mesma cascata do `labor_day`; o gate continua `filled_by_slot <= vagas`.
+	// A BASE de `open_slot` e' a da vaga recebida: estoque em OFF e
+	// fluxo-equivalente (`v / match_day`) no `services_demand` - ver o
+	// decremento no loop de contratacao e `vacancy_in_flow_equivalent`.
 	double open_slot[kEducationLevels] = {};
 	for (int level = 0; level < kEducationLevels; ++level) {
 		open_slot[level] = std::max(0.0, vacancies[level]);
@@ -507,8 +517,18 @@ inline StepResult step(std::vector<CohortCell>& cells,
 		}
 	}
 	// Contratacao: a taxa mensal do dia e' aplicada aos candidatos que cabem
-	// nas vagas abertas do proprio nivel ou ABAIXO (mesma cascata). A vaga so'
-	// fecha pela fracao efetivamente contratada.
+	// nas vagas abertas do proprio nivel ou ABAIXO (mesma cascata). A vaga
+	// fecha pelo que foi CONSUMIDO na base em que `open_slot` esta':
+	//
+	//   * ESTOQUE (OFF): a vaga e' posicao em pessoas e cada contratado ocupa
+	//     uma posicao -> `hired` (= match_dia x take), bit a bit como antes;
+	//   * FLUXO (services_demand): a vaga e' o fluxo-equivalente `v/match_dia`
+	//     (pessoas). Contratar `hired` pessoas gasta `take` unidades dessa
+	//     vaga, porque `hires = match_dia x take`; decrementar por `hired`
+	//     (= match_dia x take) deixaria ~97% da vaga aberta e o MESMO slot
+	//     serviria 2-3 escolaridades no dia (ate' ~3 x v, capado por m x U),
+	//     quebrando o `min(m x U, v)` do §15.7.4 por (escolaridade, slot).
+	//     O QA de 06/12 mediu o caso e pediu o teste de 2 escolaridades.
 	double hires_by_edu[kEducationLevels] = {};
 	for (int edu = kEducationLevels - 1; edu >= 0; --edu) {
 		double supply = unemployed_by_edu[edu];
@@ -519,7 +539,8 @@ inline StepResult step(std::vector<CohortCell>& cells,
 			}
 			const double hired = rates.match_day * take;
 			hires_by_edu[edu] += hired;
-			open_slot[slot] = std::max(0.0, open_slot[slot] - hired);
+			open_slot[slot] = std::max(0.0, open_slot[slot]
+				- (vacancy_in_flow_equivalent ? take : hired));
 			supply -= take;
 		}
 	}

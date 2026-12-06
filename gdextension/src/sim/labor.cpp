@@ -789,12 +789,12 @@ double SimCore::labor_day(City& city) {
 			const employment::StepResult step = employment::step(
 				pop.cohorts, pop.stratum_education_mix, pop.participation,
 				pop.labor_force_by_level, vacancy_match, rates,
-				pop.pending_layoffs);
+				pop.pending_layoffs, ws_.services_demand);
 			if (measure_displacement) {
 				const employment::StepResult counter = employment::step(
 					shadow, pop.stratum_education_mix, pop.participation,
 					pop.labor_force_by_level, vacancy_counter, rates,
-					shadow_layoffs);
+					shadow_layoffs, ws_.services_demand);
 				displaced_today = std::max(0.0,
 					counter.hires - step.hires);
 			}

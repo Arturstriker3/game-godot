@@ -654,7 +654,7 @@ double flow_fixed_point(double target, double initial_u, double flow_scale,
 				rates.match_day);
 		double pending[ogs::kEducationLevels] = {};
 		state = ogs::employment::step(cells, matrix, participation,
-			target_force, vacancy, rates, pending);
+			target_force, vacancy, rates, pending, /*flow=*/true);
 	}
 	return state.labor_force > ogs::employment::kEmploymentEps
 		? state.unemployed / state.labor_force : 0.0;
@@ -694,6 +694,49 @@ TEST_CASE("ESCALA 15.7 C-MATCH-TIME: fluxo converge para u_alvo (SDN-like e HIC)
 			ogs::employment::flow_vacancy_equivalent(v, match_day))
 			== Approx(std::min(match_day * candidates, v)).epsilon(1e-12));
 	}
+}
+
+// ESCALA §15.7.4 (QA de 06/12, §22/§27): a vaga ABERTA do slot e' um recurso
+// do DIA, nao por escolaridade. Duas escolaridades sem vaga propria (2 e 1)
+// disputam o mesmo slot 0 com fluxo `v`; com a vaga em fluxo-equivalente a
+// contratacao total fica limitada a `v`. Com o decremento por `hired`
+// (= match_dia x take) o slot reabria e as duas escolaridades somavam ~2v.
+// E' o teste de 2 escolaridades pedido pelo QA.
+TEST_CASE("ESCALA 15.7 vaga aberta nao serve 2 escolaridades no mesmo dia") {
+	constexpr double kLaborForcePair = 2000.0;  // 2 niveis x 1000 cada
+	constexpr double kFlowPerDay = 30.0;         // fluxo do unico slot aberto
+	double matrix[ogs::kIncomeStrata][ogs::kEducationLevels] = {};
+	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
+		matrix[stratum][1] = 0.5;
+		matrix[stratum][2] = 0.5;
+	}
+	double participation[ogs::kEducationLevels] = {0.0, 1.0, 1.0};
+	double target_force[ogs::kEducationLevels] = {
+		0.0, kLaborForcePair / 2.0, kLaborForcePair / 2.0};
+	double legacy[ogs::kEducationLevels] = {};
+	std::vector<ogs::CohortCell> cells(ogs::kCohortCells);
+	for (ogs::CohortCell& cell : cells) {
+		cell.people = 100.0;
+		cell.female = 50.0;
+	}
+	const ogs::employment::StepResult seeded = ogs::employment::seed(
+		cells, matrix, participation, target_force, legacy);
+	REQUIRE(seeded.labor_force == Approx(kLaborForcePair).epsilon(1e-9));
+	const ogs::employment::Rates rates = ogs::employment::rates_from_month(
+		1.0, ogs::employment::kSeparationRateMonth);  // match_dia = 1/30
+	double vacancy[ogs::kEducationLevels] = {};
+	// So' o slot 0 tem vaga, e ela chega em FLUXO-equivalente (pessoas).
+	vacancy[0] = ogs::employment::flow_vacancy_equivalent(
+		kFlowPerDay, rates.match_day);
+	double pending[ogs::kEducationLevels] = {};
+	const ogs::employment::StepResult step = ogs::employment::step(
+		cells, matrix, participation, target_force, vacancy, rates, pending,
+		/*vacancy_in_flow_equivalent=*/true);
+	// A vaga e' um fluxo: a contratacao total nao passa de `v`. Com o bug
+	// (decremento por `hired`) as duas escolaridades reusavam o mesmo slot e
+	// o total passava de ~2v.
+	CHECK(step.hires <= kFlowPerDay + 1e-9);
+	CHECK(step.hires == Approx(kFlowPerDay).epsilon(1e-12));
 }
 
 
