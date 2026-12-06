@@ -4009,3 +4009,585 @@ Artefato: `G:/opengs_tmp/r6/ilo_fix_on10.json` (bruto
   O ON re-baselina por construção (C1–C4 mudam o mundo `day0_realistic`); o
   OFF não muda.
 - O gate ON 90 d fica para o gate seguinte (não foi rodado nesta tarefa).
+
+---
+
+## 17. DIA 0 REALISTA DA INDÚSTRIA DE BENS — desenho (06/12/2026; **NÃO implementado**)
+
+> **Escopo:** desenho apenas. Nenhum código, dado, save, flag ou gate foi
+> alterado; **nenhum run de Godot** nesta tarefa. Fonte dos números: o próprio
+> repositório (`data/definitions/economy/*.json`,
+> `data/definitions/scenario/cities.json`) e as medições já publicadas do
+> §13.11 (`reancora_probe.json`/`reancora_viabilidade.json`, dia 10). Tudo o
+> que depende de fonte externa ainda não baixada está marcado **`[VERIFICAR]`**.
+> A doutrina é a do `R6_plano.md` §"jogo > planilha": o dia 0 é ancorado no
+> dado, e depois dele quem manda são os mecanismos do jogo (preço, caixa,
+> matching, demanda, investimento); o dado não vira regra diária.
+
+### 17.0 A decisão e o problema em cinco números
+
+O dono autorizou duas coisas acopladas: **dia 0 realista da indústria de bens**
+e **re-âncora da cesta (§13.10)**. Elas são a mesma tarefa vista de dois lados:
+a re-âncora define o **alvo de valor** da cesta; a indústria de bens é quem
+**entrega** esse valor. Sem a segunda, a primeira publica uma carência; sem a
+primeira, a indústria semeia uma massa que ninguém compra.
+
+O §13.11 mediu o abismo (dia 10, 179 nações, `day0_realistic` ON + âncora de
+comida ON):
+
+| Medida | Valor | Leitura |
+|---|---:|---|
+| Alvo de bens re-ancorado (`B − aluguel`) | **24,86 M XGS/dia** | o que a cesta pede |
+| Capacidade instalada das 16 categorias | **8,28 M** | **0,33×** do alvo |
+| Produção realizada (utilização × capacidade) | **0,31 M** | **0,011×** do alvo |
+| Categorias com produtor semeado | **5/16** | `clothes`, `shoes`, `phone`, `computer`, `gasoline` |
+| Categorias com desejo corrente e oferta ≈ 0 | **5** | `medicine`, `jewelry`, `alcohol`, `car`, `furniture` (6,46 M de desejo) |
+
+A produção **não é 1,1% só por falta de fábrica**: a capacidade instalada já
+cobre 33% do alvo, mas está **ociosa**. Duas causas distintas, que o desenho
+separa:
+
+1. **Cobertura** — 11/16 categorias não têm produtor em nenhuma cidade; sem
+   produtor não há de onde importar (o "fantasma" não vende bens com
+   `world_trade` ON: `production.cpp:508`).
+2. **Operação** — a planta semeada não roda porque falta **insumo** (a cadeia
+   a montante não existe), **trabalhador** (a semente usa `jobs` da receita,
+   não do dado) ou porque nasceu **`strategic`** com prejuízo coberto.
+
+E há uma terceira, que este desenho trata como causa-raiz da escala: **a âncora
+de massa do `needs.json` não é a âncora de valor da cesta**. Exemplo aritmético
+com o dado do repo: `communication` pede 0,000225 t/mês por pessoa; com a
+população simulada de **1,37 B** (`cities.json`, 849 cidades) isso dá
+**10.134 t/dia** de `phone`; ao preço do jogo (`46.896,01 XGS/t`) são
+**475 M XGS/dia** — **19×** o `B` mundial inteiro (24,86 M). O orçamento capa
+o desejo e o resultado publicado é "desejo ≈ 0" para as categorias caras. Não
+é um bug de consumo: é o sintoma de que **massa não é valor**.
+
+### 17.1 DADO — quem produz o quê e quanto, por país × categoria
+
+#### 17.1.1 Fontes candidatas, licença e papel
+
+| Fonte | Conteúdo | Janela | Licença | Papel proposto |
+|---|---|---|---|---|
+| **World Bank WDI** `NV.IND.MANF.CD` | valor adicionado manufatureiro (US$ correntes) por país | até 2024 | aberta (CC BY 4.0) | **nível** do país (tamanho da manufatura) |
+| **OECD STAN** (e TiVA) | valor adicionado/produção por ISIC Rev.4 | até 2022/2023 | aberta (termos OECD) | **mix** ISIC do país (OECD + parceiros) |
+| **WIOD 2016 release** | output e comércio por ISIC Rev.4, 43 países + RoW, 2000–2014 | 2014 | aberta p/ pesquisa | **prior global** do mix e razão output/exportação |
+| **UN Comtrade** | exportações/importações HS6 (país × país) | 2023–2025 | aberta (API; **chave obrigatória p/ volume — `[VERIFICAR]`**) | split intra-classe, mix quando STAN falta, validação; `stale` se ≥ 2 anos |
+| **UNIDO INDSTAT4** | valor da produção e emprego por ISIC 4 dígitos | ~2019–2024 | **NÃO aberta** (assinatura) `[VERIFICAR]` | **canônica**, se o dono licenciar; senão só verificação (não redistribuir) |
+| **ILOSTAT ISIC 2 dígitos** | emprego por classe ISIC | 2015–2025 | aberta (CC BY 4.0) `[VERIFICAR indicador]` | distribuição/validação do emprego por classe |
+| **ICP 2021** (já no repo) | despesa por rubrica COICOP | 2021 | aberta | split da **demanda** (não da produção) |
+
+**Regra de escolha.** 2024–2026 é preferido; observação < 2015 é `stale`;
+ausência é `proxy` = **mediana do grupo de renda** (`labor_market_2026.json`,
+mesma classificação do §11.1.3; nunca uma segunda tabela), e `no_data` quando
+nem o grupo existe. **A UNIDO INDSTAT é a fonte canônica do pedido, mas a
+licença não é aberta**: se o dono não a licenciar, o caminho aberto
+(WDI + STAN + WIOD + Comtrade) entrega o mesmo contrato, com o custo declarado
+de uma mistura de vintage (nível 2023/24, mix 2014/2022).
+
+#### 17.1.2 O que o dado entrega — e o que ele não entrega
+
+| O pedido | O que existe | O que o desenho faz |
+|---|---|---|
+| valor da produção por país × categoria | MVA por país + mix ISIC (ou INDSTAT) | `share_valor(c,n)` = MVA·mix·split / Σ |
+| tonelagem por categoria | **não existe** | converte `valor / preço` do jogo (§17.2.1), não inventa tonelada |
+| "quem produz" no nível da firma | **não existe** | icônicas = **plantas dos países produtores top**; não são empresas reais |
+| `luxury_furniture` e `premium_spirits` separados | **não existe** (subset de HS 9403/2208) | split por **valor unitário** (p90 da linha), `status=proxy` |
+| emprego por classe | ILOSTAT/INDSTAT | teto do seed (§17.2.4) |
+
+**Assunção declarada (A-17-1).** Dentro de uma categoria o bem do jogo é
+homogêneo (um `product`, um `base_price`): **share de valor = share de
+quantidade**. O erro que isso introduz é o diferencial de preço entre países,
+que o jogo não modela hoje; fica publicado, não escondido.
+
+**Assunção declarada (A-17-2).** "Icônica" é a planta de um país produtor
+top — **não** é uma empresa real, nem usa nome/marca real. O dado público
+usado não tem firma; inventar firma seria violar a doutrina.
+
+#### 17.1.3 Mapeamento ISIC Rev.4 → 16 categorias
+
+| Categoria do jogo | ISIC Rev.4 | Split intra-classe (fonte) |
+|---|---|---|
+| `clothes` | C14 (vestuário) | direto |
+| `shoes` | C15 (couro/calçado) | direto |
+| `phone` | C26 (eletrônicos) | Comtrade HS 8517.1x / C26 exportado |
+| `computer` | C26 | Comtrade HS 8471 / C26 |
+| `gasoline` | C19 (coque/refino) | Comtrade HS 2710.12 / C19 |
+| `medicine` | C21 (farmacêutico) | Comtrade HS 3004 / C21 |
+| `antibiotics` | C21 | Comtrade HS 2941 / C21 |
+| `vaccines` | C21 | Comtrade HS 3002.4x / C21 |
+| `furniture` | C31 (móveis) | 9403 abaixo do p90 de valor unitário |
+| `luxury_furniture` | C31 | 9403 **acima** do p90 (proxy) |
+| `appliances` | C27 (elétricos domésticos) | Comtrade 8418/8422/8450/8508-8510/8516 |
+| `alcohol` | C11 (bebidas) | 2203–2206 + 2208 abaixo do p90 |
+| `premium_spirits` | C11 | 2208 acima do p90 (proxy) |
+| `jewelry` | C32.1 (joalheria) | direto |
+| `car` | C29 (veículos) | HS 8703 / C29 |
+| `drone` | C30.30 (aeronaves) | HS 8806 / C30 (proxy declarado) |
+
+As classes **não mapeadas** (C10, C12, C13, C16–C18, C20, C22–C25, C28, C33)
+formam a "outra manufatura": elas entram no **teto de emprego** e na
+**subtração** do valor, mas **não** viram planta desta leva (viram agregado da
+cauda só na forma de "outra manufatura", §17.2.3, ou ficam fora — decisão
+D-IND-05).
+
+#### 17.1.4 Mapeamento HS6 → 16 categorias (Comtrade)
+
+`clothes` 61+62 · `shoes` 64 · `phone` 8517.12/13/14/18 · `computer` 8471.30/
+41/49/50 · `gasoline` 2710.12 · `medicine` 3004 · `furniture` 9401–9403 (menos
+9405/9406) · `appliances` 8418, 8422, 8450, 8508–8510, 8516 · `alcohol`
+2203–2206, 2208 · `jewelry` 7113, 7114, 7116 · `car` 8703 · `antibiotics`
+2941 · `vaccines` 3002.41–3002.49 · `drone` 8806. `luxury_furniture` e
+`premium_spirits` **não têm linha HS**: saem do **valor unitário** da linha-mãe
+(≥ p90), publicados como `proxy`.
+
+#### 17.1.5 Builder, contrato e status
+
+- Script: `tools/data_pipeline/build_goods_production.py`, no padrão do
+  `build_sector_employment.py` (`common.py`, `--check`, `--cache`,
+  `_sources.json`, **SHA-256 pinado** por vintage; um vintage novo é decisão
+  explícita, não update silencioso).
+- Saída: `data/definitions/economy/goods_production_2026.json` (**arquivo
+  novo**). O `bootstrap_industry.json` v2 continua válido no caminho OFF.
+- Cache: `G:/opengs_tmp/r6/goods` (respeita `OPENGS_TMP`).
+- Schema mínimo:
+  `{version, dataset, retrieved, sources[], selection, income_group_by_nation,
+  coverage{ok,stale,proxy,no_data}, goods{<categoria>:{isic, hs[], year,
+  status, world_value_usd, within_class, nations{<ISO3>:{value_usd, share,
+  status, method, group_n}}}}}`.
+- `status`: `ok` (ano ≥ 2023), `stale` (2015–2022), `proxy` (mediana do
+  grupo), `no_data` (fora do seed, declarado — nunca interpolar).
+- **Split intra-classe** por Comtrade (exportações por HS da classe); quando
+  não há Comtrade, o split da classe cai para a mediana do grupo e o registro
+  vira `proxy` (não `ok`).
+- **Validador** (`validate_data_pipeline.py`, entrada nova): shares somam
+  1 ± 1e-6 por categoria; nenhum negativo; `stale` com `year`; `proxy` com
+  `group_n`; SHA 64 hex; cobertura declarada; `luxury_*`/`premium_*` com
+  `method=unit_value_p90`; nenhum país fora de `nations.json`.
+- **Falha explícita:** arquivo ausente no caminho ON → o seed recusa com
+  `status=no_data` e motivo no log/status; **não** volta em silêncio para o
+  `bootstrap_industry.json` antigo.
+- `anchor_check`: comparar a soma das 16 com a MVA mundial do WDI e com o
+  `world_value_usd` do arquivo; **só relatar**, nunca sobrescrever.
+
+#### 17.1.6 Cobertura esperada e itens a verificar
+
+Cobertura: o WDI publica MVA para ~200 economias (≈ 175/179 do jogo); o mix
+ISIC cobre OECD+parceiros (~60) e o WIOD cobre 43; o resto vira `proxy` de
+grupo. Comtrade cobre ~150 reportantes. **`[VERIFICAR]`:** (i) termos/chave da
+API do Comtrade em 2026; (ii) nome exato do indicador ILOSTAT de emprego ISIC
+2 dígitos; (iii) licença UNIDO (se o dono licenciar, ela substitui
+nível+mix); (iv) vintage do STAN (2022/2023) e do WIOD (2014). Nenhum número
+do arquivo é preenchido à mão: onde a fonte não responde, o registro sai
+`proxy`/`no_data`.
+
+### 17.2 SEED — como as firmas nascem no dia 0
+
+#### 17.2.1 O alvo é valor, não massa (a correção que destrava o resto)
+
+Com o §13.10, o alvo da cesta é **`B_n = (1 − t_n − σ_n)/t_n · F_n`**, um
+**valor**. O seed não usa o `potential_demand_world` (massa do `needs.json`)
+para as 16 categorias; ele usa:
+
+```
+alvo_valor_n,c = B_n × share_ICP(c)          # split COICOP (§17.4.1)
+alvo_t_n,c     = alvo_valor_n,c / preço_c    # preço corrente da categoria
+seed_t_n,c     = alvo_t_n,c × seed_fraction(c)
+```
+
+`seed_fraction(c)` segue o princípio do G3 já implementado ("bem de necessidade
+básica maduro nasce ~abastecido"): `basic` e `life` = **0,90** (o mundo real
+nasce construído); `luxury` = **0,10** (escasso por desenho, a fila de
+investimento cresce). O que não é semeado vira **carência publicada** — não é
+arredondado nem escondido.
+
+Isso mata três anomalias de uma vez: o `phone` de 475 M XGS/dia, as 6
+categorias com desejo ≈ 0 (caras demais para a massa) e a capacidade de 33% do
+alvo (que comparava valor com massa).
+
+#### 17.2.2 Icônicas — critério derivado do dado
+
+Para cada categoria `c`:
+
+1. Ordenar países por `share_valor(c)` desc.
+2. **`X_c` = 1 − ε_c**, onde `ε_c` é a soma dos shares dos países cujo alvo
+   nacional **não paga uma planta mínima** (alvo_t < `capacity_min` naquele
+   país). Ou seja, **`X` é a cobertura que as icônicas
+   precisam ter porque a cauda não consegue representar planta antieconômica**
+   — não é um número escolhido no olho.
+3. Plantas por país = `ceil(seed_t_n,c / teto_da_planta)`, com
+   `teto_da_planta = max_plant_capacity_per_100k × pop_cidade/100k` (mecanismo
+   G3 correção 2, já no núcleo) — limitado pela **zona IND** (§17.2.3) e por
+   `capacity_max` quando a categoria não declara teto proporcional.
+4. Praça: a mesma regra do G2/G3 (1ª cidade ≥ 5 M; sem ela, a maior ≥ 1 M;
+   ordem por `city_score` — insumo local, escolaridade, orçamento). Plantas
+   do mesmo país podem se distribuir entre cidades ≥ 5 M até a zona IND
+   encher.
+5. **Teto de memória (declarado):** se o número de icônicas passar de
+   **3.000**, sobe-se o corte para o próximo país do ranking e publica-se o
+   que ficou de fora (`icons_capped_share`). O builder publica
+   `plant_count_estimate` por categoria; o gate G1 confere contra o teto.
+
+Contagem esperada (ordem de grandeza, a confirmar no G1): 16 categorias ×
+~15–40 países × 1–4 plantas ≈ **300 a 1.500 icônicas** — "centenas a poucos
+milhares", como o dono pediu. A propriedade é do grupo privado nacional (C3)
+quando existe; senão `private`; `strategic=true` **só** enquanto a categoria
+não tiver demanda realizada (com data para morrer, D-IND-09).
+
+#### 17.2.3 Cauda agregada cidade×categoria (a restrição de solo que o dono exige)
+
+O resto da produção nacional **não vira objeto por firma**: vira um
+`GoodsAggregate` por **cidade×produto**, espelhando o `ServiceAggregate` do
+§12.3 (mesma prova de linearidade, com `Building` no lugar de
+`ServiceBusiness`):
+
+```cpp
+struct GoodsAggregate {
+    std::string city;
+    int product = -1;
+    int count = 0;              // firmas representadas (publicado)
+    double capacity = 0.0;      // Σ t/dia
+    double jobs = 0.0;          // Σ postos
+    double workers = 0.0;       // Σ ocupados
+    double capital = 0.0;
+    double capital_left = 0.0;
+    double utilization = 0.0;   // fração comum (por construção)
+    double revenue = 0.0;
+    double wages = 0.0;
+    double input_cost = 0.0;
+    double opex = 0.0;
+    double profit = 0.0;
+    int opened_day = 0;
+    unsigned long long name_seed = 0;
+};
+```
+
+Regras de solo (a restrição explícita do dono):
+
+- **A cauda ocupa a zona IND.** `urban_land::zone_usage(ZONE_IND)` passa a somar
+  `aggregate.jobs` (hoje soma `building.jobs` + obras,
+  `urban_land.cpp:287-311`). Sem isso o agregado é solo grátis e a expansão
+  urbana é aprovada sem área — exatamente o bug que o §12.13 corrigiu no COM.
+- **Se a zona IND não comporta**, o excedente **não é inventado**: vira
+  `seed_shortfall_land` da cidade, chama `signal_zone_demand(ZONE_IND)` e a
+  prefeitura expande a zona pelo canal existente (`city_gov.cpp`
+  `URBAN_PROJECT_EXPAND`). A produção daquele país fica abaixo do alvo até a
+  obra concluir — declarado, com prazo.
+- **Nada de planta em zona RES/COM**; `is_urban_factory` continua a régua.
+- O agregado entra no laço de produção como bloco (capacity/jobs somados),
+  credita o mercado da cidade, paga folha/insumo e distribui lucro como hoje
+  (`city.goods_profit`); mesma tolerância de `≤ 1e-9` relativo nas somas do
+  §12.3.
+
+#### 17.2.4 Consistência com o emprego já semeado — o teto em cadeia
+
+O §11 semeia `E0 = L(1−u_ILO)` e o parte em `S/I/A`; `city.day0_industry_jobs_ilo
+= i × E0` já existe (`day0_realistic.cpp:305`) mas **não limita nada**. A regra
+nova é uma cadeia de tetos, cada elo vindo do dado:
+
+```
+cap_IND  = i × E0                                   # ILO 1 dígito (já existe)
+cap_MFG  = cap_IND × share_manufatura_do_IND        # ILOSTAT 2 dígitos
+cap_16   = cap_MFG × share_das_16_no_emprego_mfg    # dado de emprego por ISIC
+jobs_seed(c,n) = min( capacity × jobs_per_ton(receita),
+                      cap_16(c,n) alocado por peso de cidade )
+```
+
+- **Se a receita pede mais gente que o dado**: corta-se **capacidade** (não
+  emprego), publica-se `labor_productivity_gap` por categoria e a produção fica
+  abaixo do alvo. O dado de emprego nunca é violado para "fechar" o valor.
+- **Se a receita pede menos**: o excedente do `cap_16` **não** é semeado como
+  planta (não há output para ele); ele fica no bloco de trabalho (`employed`)
+  e é pago pela cascata existente (`labor.cpp:1002-1069`). O gate cobra que a
+  folha de planta + folha de serviço + folha residual **não pague o mesmo posto
+  duas vezes** e que a soma fique ≤ `P` do §11.2.
+- O `jobs_per_ton` das receitas (3–8) é **parâmetro de balanceamento**, não
+  dado (`params_source: declared:balancing`); o desenho o trata como tal e
+  publica a razão `dado/receita`. A correção dele é calibração, com dono e data
+  para morrer — não entra nesta leva.
+
+#### 17.2.5 A cadeia de insumos e a prova de que a planta roda
+
+Capacidade semeada sem insumo é o caso medido (produção 1,1% com capacidade
+33%). O seed, portanto, semeia **um nível de cadeia** para as 16 categorias,
+reusando o `capacity_from` já implementado no G3 L2 (hoje estacionado):
+
+```
+need_insumo(c, i) = Σ_plantas(c) capacity × qty_i / yield_i
+seed_insumo(i)    = need_insumo(c,i) × seed_fraction(c)   # mesma fração do pai
+```
+
+Os insumos **diretos** das 16, lidos das receitas do repo, são: `fabric`/
+`synthetic_fabric` (C13), `plastic`/`plastic_parts`/`chemicals` (C20),
+`steel_sheet` (C24), `planks` (C16), `containers` (C17/C22),
+`circuit_board`/`microchips`/`electronic_components`/`sensors`/`batteries`
+(C26), `micromotor` (C27), `chassis`/`engine`/`tires` (C29/C22),
+`gold_bar`/`diamond`, `oil`/`ethanol`, e os primários `wheat`/`rice`/`maize`/
+`potato`. Desses, **já existem** no `bootstrap_industry.json` v2: `fabric`,
+`plastic`, `plastic_parts`, `chemicals`, `chips`, `microchips`,
+`circuit_board`, `electronic_components`, `sensors`, `batteries`, `gold_bar`.
+Faltam ~10 intermediários (`synthetic_fabric`, `planks`, `steel_sheet`,
+`containers`, `micromotor`, `chassis`, `engine`, `tires`) — o seed calcula a
+**fechadura transitiva** dos insumos que faltam e semeia cada um com
+`capacity_from` do seu consumidor, **em ordem de dependência** (regra G3:
+o bem-fonte é declarado antes). As participações por país vêm do mesmo arquivo
+(classe ISIC do insumo), normalizadas **sem** o residual "outros" (o insumo do
+lote precisa ser coberto — regra G3 já implementada).
+
+**Gate de operação (o que faltou no G2):** no dia 1, `produzido(c) > 0` em
+pelo menos X% das categorias semeadas, com `utilization > 0` e sem
+`no_input`. Se uma categoria semear e não produzir, o seed é decorativo e o
+gate reprova.
+
+#### 17.2.6 Propriedade, financiamento e o "strategic"
+
+- **Funding `none`** (ativo herdado do dia 0) para todas as icônicas e para a
+  cauda: nada é debitado do orçamento municipal, nada vira receita de obra
+  (regra G3 correção 2). O custo fica como valor de livro.
+- **Proprietário**: grupo privado nacional (C3) quando existir; senão
+  `private`. O lucro vai ao grupo/cidade como hoje; nenhuma moeda nova.
+- **`strategic`**: só nas categorias que ainda não têm demanda realizada
+  (hoje, as 6 com desejo ≈ 0). Com a re-âncora ligada, o `strategic` cai
+  para as que continuarem sem demanda no gate de 90 d, com **data para morrer**
+  (D-IND-09). `strategic` é muleta declarada, não estado permanente.
+
+### 17.3 COMÉRCIO — da produção à oferta local + importação/exportação
+
+#### 17.3.1 O que já existe (mapa de código, verificado)
+
+| Peça | Onde | Estado |
+|---|---|---|
+| Comércio nacional e mundial de bens **não alimentares** | `trade.cpp:1256` `trade_goods`, `2018` `trade_world`, `2383` `settle_shipment`, `3308` `phase_trade` | funciona, **só para demanda de INSUMO** |
+| Comprador e pagamento do comércio de bens | `trade.cpp:1611-1669` (`trade_firm_room` + `government_budget`) | firma + governo pagam; **famílias não compram** |
+| Comércio de comida (com famílias) | `trade.cpp:955-1105` (firma → governo → poupança; `charge_households`) | **precedente** do canal que falta |
+| Frete, portos, frota | `freight.cpp` (leg/frete por modo), `logistics.cpp` (`port_charge`, `fleet_capacity_scale`), `phase_arrival` | completo, sem dado novo |
+| Preço CIF e tarifa | `trade.cpp:1691-1695` (`import_price` = origem + tarifa), tarifa 0 default | completo |
+| BOP (CA/KA/dR/dF, identidade) | `bop.cpp:65` `close_day`, `174` `measure_trade`, `208` `note_ca` | completo |
+| Exportação ao "fantasma" | `production.cpp:508` (com `world_trade` ON o fantasma **não compra bens**) | fechado por desenho |
+| Compra de bens finais pelas famílias | `consumption.cpp:269` `min(quantity, market.stock)` | **só do estoque local** |
+| Zona IND e obras | `urban_land.cpp:287-311`, `city_gov.cpp` `URBAN_PROJECT_EXPAND` | completo |
+| Fila de investimento industrial (R6b) | `industry_investment.cpp`, `investment_industry.h` | completo, atrás de flag |
+
+**Conclusão do mapa:** o comércio de bens existe e é sólido; o que **não
+existe** é o comprador **família** para bens finais. Hoje, país sem produtor
+não importa: a família compra `min(desejo, estoque)` e o resto vira carência
+muda. O "fantasma" poderia importar, mas foi desligado de propósito (R3c).
+
+#### 17.3.2 O que nasce: o canal de bens finais para as famílias
+
+Mínimo necessário, copiando o desenho do `trade_food` (que já paga com
+poupança e chega ao mercado):
+
+1. **Comprador novo no laço de bens**: `gap_retail(city, c) =
+   max(0, alvo_estoque − (estoque + em trânsito))`, com
+   `alvo_estoque = desejo_diário × inventory_cover_days`. Entra no mesmo
+   `trade_goods`, sem criar mercado agregado artificial.
+2. **Pagamento**: ordem **firma → governo → poupança das famílias**
+   (`household_payable`, `trade.cpp:985-988`); o vendedor recebe
+   `firm_receive(goods_value)`; o frete vai ao dono da frota; a tarifa (0
+   default) ao governo do comprador. **É o mesmo dinheiro**, não transferência
+   nova — idêntico ao precedente da comida.
+3. **Chegada**: o bem entra em `city.markets[product]` pelo `phase_arrival`
+   existente (com atraso de trânsito **declarado**: a compra do dia 1 chega no
+   dia 1+viagem; por isso o alvo é buffer, não spot).
+4. **Só importa se houver produtor real em outra cidade.** Não há "fornecedor
+   do além": o mundo do jogo é fechado (849 cidades). Categoria sem produtor
+   nenhum continua com **carência publicada** — e é exatamente o que o seed do
+   §17.2 resolve.
+5. **Preço**: FOB (âncora de origem do vendedor) + frete (modelo de
+   transporte, não dado) + tarifa. **Nenhum "margem de importação" inventada**;
+   o varejo não tem margem própria nesta leva (o lucro é o do pool privado que
+   pagou e revendeu).
+
+#### 17.3.3 Sem criar dinheiro — as identidades que o gate cobra
+
+```
+comprador:  Σ débitos (firma + governo + famílias) = CIF × toneladas
+vendedor:   recebe FOB; frota recebe frete; governo do comprador recebe tarifa
+BOP:        CA_vendedor += FOB;  CA_comprador −= FOB;  Σ CA = 0 no par
+mundo:      money_total(antes) == money_total(depois); foreign_cash = −Σ CA
+```
+
+Testes: a invariante `phase_invariants`/`money_total` que já existe; a
+identidade BOP por nação do `bop::close_day`; e a prova de que a importação
+**não** aparece quando há oferta local suficiente (senão o comércio vira
+dinheiro por arbitragem).
+
+### 17.4 DEMANDA — re-âncora §13.10 e o circuito fechado
+
+#### 17.4.1 Split do `B_n` por categoria (dado de consumo)
+
+O §13.10 dá `B_n` (valor total de bens fora comida/serviço). O split por
+categoria usa o **mesmo ICP 2021 já no repo** (que deu `t` e `σ`), por rubrica
+COICOP, num pipeline irmão: `build_goods_consumption.py` →
+`goods_consumption_shares.json` (nação × categoria, cobertura ~161/179,
+`stale` por 2021, declarado). O mapeamento COICOP → 10 categorias de
+necessidade é direto para vestuário/calçado (03), mobiliário (05), saúde (06),
+comunicação (08), transporte (09); **status/luxo** (12) e o split
+`medicine/antibiotics/vaccines`, `furniture/luxury_furniture`,
+`alcohol/premium_spirits` são **declarados** (proxy), porque o COICOP não
+desce ao produto.
+
+Ordem do orçamento (herdada de D-ESC-33): `B` e `H` são resolvidos **juntos**
+sob o orçamento (water-filling de dois shares), publicando
+`realizado/alvo` por categoria. Comprar bens antes e capar serviço quebra `σ`
+— a re-âncora trocaria um share quebrado por outro.
+
+#### 17.4.2 Onde a demanda encontra oferta — e onde não encontra
+
+| Situação | O que acontece | O que é publicado | Sinal |
+|---|---|---|---|
+| oferta local ≥ desejo | compra local, preço de mercado | `served/demand` | — |
+| oferta local < desejo e **há produtor** em outra cidade | importa (§17.3.2) | `import_value`, `import_price` (CIF) | preço sobe onde falta |
+| **não há produtor nenhum** | carência | `market.shortage`, `desired`, `unmet_share` | **fila R6b** + `ai_emit_build` |
+| há produtor, mas a planta está ociosa | carência de **insumo/trabalho** | `utilization`, `no_input`, `workers/jobs` | fila de **insumo** (cadeia), não de fábrica |
+| renda não cobre `B` (NGA 116,6%) | realiza abaixo do alvo | `C/disposable`, `realizado/alvo` | é problema de **renda** (H1/H3/H4), não de oferta |
+
+O circuito, fechado:
+
+```
+§13.10 B_n (valor)
+   └─ ICP COICOP → alvo_valor_n,c → alvo_t_n,c = valor/preço        [G5]
+        ├─ seed (dia 0): icônicas + cauda + cadeia                   [G2/G3]
+        ├─ produção: capacity × utilização × energia × insumo        [existe]
+        ├─ comércio: local → nacional → internacional (§17.3)        [G4]
+        ├─ compra das famílias (B×H juntos)                          [existe + G5]
+        └─ carência publicada → fila R6b / IA                        [existe]
+                 └─ nova capacidade (retenção+poupança+crédito, sem moeda)
+```
+
+Nada aqui imprime dinheiro: a demanda paga, o vendedor recebe, o BOP registra,
+o investimento usa retenção/poupança/crédito (R6b), e a obra paga material e
+mão de obra existentes.
+
+### 17.5 MEMÓRIA — a conta e a prova contra o orçamento de 4–6 GB
+
+Base: 849 cidades (×16 = **13.584** agregados no máximo), pós-dieta M2
+(§12.8: mundo 0,65–1,0 GB; RT ≤ 3,5 GB; save 77 MB; `buildings` 3.773 =
+5,1 MB serializados ≈ 1,35 KB cada; `ServiceAggregate` ≈ 353 B serializado).
+
+| Bloco novo | Quantidade | Serializado | Em memória |
+|---|---:|---:|---:|
+| `GoodsAggregate` (cidade×produto) | ≤ 13.584 (não vazios: menos) | 13.584 × 350 B ≈ **4,8 MB** | **2,4 MB** + índice |
+| Icônicas (`Building`) | 300–1.500 (teto 3.000) | 1.500 × 1,35 KB ≈ **2,0 MB** | **5–8 MB** |
+| Save/status aditivo (`day0_goods_seed`, cobertura) | 1 bloco | < 0,2 MB | < 0,1 MB |
+| **Δ total** | | **+7 MB (77 → ~84 MB)** | **+10 MB** |
+
+Prova: o pior caso (3.000 icônicas + 13.584 agregados) fica em **~+13 MB de
+save e ~+20 MB de mundo** — **duas ordens de grandeza abaixo** dos 4–6 GB
+(save em `Dictionary` pós-dieta ~0,44 GB; RT ~2,5–3,5 GB). O custo que **não**
+é memória é **tick**: +1.500 prédios é +40% dos 3.773 atuais no laço de
+produção; o gate do G3 mede o dia e, se passar de **+5%**, mais produção migra
+para o agregado (é para isso que ele existe). O agregado **não** guarda
+`capacity_per_firm`/`jobs_per_firm`: são derivados.
+
+### 17.6 FASEAMENTO — fases curtas, gate por fase
+
+| Fase | Entrega | Gate (prova) | Toca |
+|---|---|---|---|
+| **G1 DADO** | `build_goods_production.py` + `goods_production_2026.json` + validador + `_sources.json` | shares fecham; `stale`/`proxy` corretos; SHA; cobertura; **nenhuma mudança de jogo**; pin OFF | dados/tools |
+| **G2a CATÁLOGO** | as 11 categorias que faltam + fechadura transitiva dos insumos no `bootstrap_industry.json` (mecanismo existente, `capacity_from`) | **16/16 com produtor**; produção realizada dia 1 > 0; 10 d; OFF byte-igual | dados |
+| **G2b ÂNCORA+EMPREGO** | alvo valor→tonelada; `jobs_seed` com o teto ILO; `labor_productivity_gap`; `seed_shortfall_land` | `jobs ≤ cap_16`; t16; dia 1 == desenho; 10 d | núcleo + dados |
+| **G3 CAUDA** | `GoodsAggregate` + zona IND + save **v48** + status + índice | somas = firmas antigas (≤1e-9); zona IND fechada; RT 31=30+1; memória ≤3,5 GB; tick +≤5% | núcleo |
+| **G4 COMÉRCIO** | comprador família no `trade_goods`; pagamento firma→governo→poupança; chegada | `money_total` invariante; BOP por nação; importa só com produtor real; 10/90 d | núcleo |
+| **G5 DEMANDA** | split COICOP do `B_n` + water-filling `B×H` **junto** com o §13.10 | shares `food/HFCE`, `service/HFCE`, `realizado/alvo`; sem compra dupla; 10/90 d | núcleo + dados |
+| **G6 LONGO PRAZO** | fila R6b alimentada pela carência; IA para categoria sem produtor | 365 d: cobertura sobe, sem colapso, `stalled=0`, drift no gate; proposta de flip ao dono | núcleo |
+
+Regras de todas as fases: flag própria (`rework.day0_goods`), default
+**false**, ON só com `day0_realistic`; OFF byte-idêntico (o arquivo novo não é
+lido); save aditivo; round-trip `N = K + (N−K)`; QA independente antes de
+qualquer flip. **G5 não anda sem o §13.10**: são a mesma decisão.
+
+### 17.7 O que re-baselina, bordas e riscos
+
+**Re-baselina (mundo ON):** contagem de plantas e de empresas; capacidade,
+produção, preço e importação das 16 categorias; `goods_profit`; folha industrial
+e `wage_income`; `B` realizado e `C`; BOP de bens; `status` (campos novos);
+save v48. O caminho OFF e os pins atuais **não** mudam.
+
+**Bordas:** (i) país sem cidade ≥ 1 M → `no_city`, sem planta (declarado);
+(ii) cidade sem zona IND → `seed_shortfall_land` + obra (nunca solo grátis);
+(iii) `cap_16` = 0 (dado sem emprego da classe) → `no_data`, sem planta;
+(iv) categoria sem dado de produção → `proxy` de grupo; sem grupo → `no_data`;
+(v) `luxury_*`/`premium_*` sem linha HS → `proxy` de valor unitário;
+(vi) preço de categoria zero/NaN → seed recusa a categoria (guarda);
+(vii) importação com poupança abaixo da reserva de comida → não importa
+(regra prudencial existente); (viii) planta semeada que não produz no dia 1 →
+gate reprova, não "conserta" com subsídio.
+
+**Riscos:** (1) o `jobs_per_ton` da receita é o parâmetro que decide a
+viabilidade — se o teto ILO cortar muita capacidade, a produção fica abaixo do
+alvo e a carência é de **produtividade**, publicada; (2) o canal de importação
+das famílias pode virar arbitragem se o preço interno divergir muito do CIF —
+o teste "não importa com oferta local" é obrigatório; (3) a cadeia de insumos
+pode reprovar o gate de operação por insumo faltante — aí o problema é a
+cadeia, não a semente; (4) a re-âncora + indústria juntas mexem em `C`, `H`,
+folha e preços ao mesmo tempo: **uma fase por vez, com gate**, nunca as duas
+no mesmo commit.
+
+### 17.8 Decisões numeradas (com recomendação)
+
+1. **D-IND-01 — fonte.** Nível pelo WDI MVA, mix por STAN/WIOD, split por
+   Comtrade; UNIDO INDSTAT só se licenciada (senão verificação, sem
+   redistribuir). **Recomendo**; é o único caminho com licença aberta.
+2. **D-IND-02 — alvo.** O seed usa **valor** (`B_n × share ICP / preço`), não
+   a massa do `needs.json`. **Recomendo**; sem isso o `phone` pede 475 M/dia.
+3. **D-IND-03 — icônicas.** `X_c` derivado da planta mínima viável; teto de
+   3.000 com corte publicado; planta por país = alvo/teto da cidade.
+   **Recomendo.**
+4. **D-IND-04 — cauda.** `GoodsAggregate` por cidade×produto, ocupando a zona
+   IND e expandindo por obra; excedente declarado. **Recomendo**; é a
+   restrição de solo que o dono exigiu.
+5. **D-IND-05 — escopo do agregado.** A cauda cobre **só as 16 categorias**;
+   a "outra manufatura" (C10, C12, C16–C18, C20, C22–C25, C28, C33) fica fora
+   do seed desta leva, mas entra no teto de emprego. **Recomendo** (mínimo
+   necessário primeiro).
+6. **D-IND-06 — emprego.** Teto em cadeia (`I ≥ MFG ≥ 16`), corte por
+   **capacidade** quando a receita pede mais gente, `labor_productivity_gap`
+   publicado; sem posto pago duas vezes. **Recomendo.**
+7. **D-IND-07 — cadeia.** Semear a **fechadura transitiva** dos insumos que
+   faltam (~10 intermediários, ordem de dependência), cada um com
+   `capacity_from` do consumidor e `seed_fraction` do pai; gate de produção
+   realizada > 0 no dia 1. **Recomendo**; sem isso a planta nasce ociosa.
+8. **D-IND-08 — comércio.** Comprador família no `trade_goods` com pagamento
+   firma→governo→poupança e chegada no mercado; sem fantasma, sem margem
+   inventada. **Recomendo.**
+9. **D-IND-09 — propriedade.** Grupo privado quando existe; `strategic` só
+   para categoria sem demanda, com data para morrer e prazo no gate de 90 d.
+   **Recomendo.**
+10. **D-IND-10 — save.** v48 com `goods_aggregates` + `day0_goods_seed`
+    (arquivo, SHA, cobertura, ano por nação, `cap_16`, `jobs_seed`, gap);
+    loader antigo por prédio; compactação one-time com relatório.
+    **Recomendo.**
+11. **D-IND-11 — faseamento.** G1→G2a→G2b→G3→G4→G5→G6, cada uma com gate;
+    G5 só junto com o §13.10. **Recomendo.**
+12. **D-IND-12 — gate e rollback.** Flip só depois do 365 d; se o gate de
+    operação (produção > 0) ou o de memória/tick falharem, desliga a flag;
+    nunca re-calibrar o dado para fechar o gate. **Recomendo.**
+
+### 17.9 Resposta curta
+
+- **Dado:** WDI (nível) + STAN/WIOD (mix ISIC) + Comtrade (split HS), com
+  UNIDO INDSTAT como canônica **se licenciada** — mesmo contrato do §11.1
+  (`ok`/`stale`/`proxy`/`no_data`, SHA pinado, proxy = mediana de grupo).
+- **Seed:** alvo em **valor** (`B_n`), não massa; icônicas = plantas dos países
+  produtores com `X_c` derivado da planta mínima; cauda agregada
+  cidade×categoria **dentro da zona IND**, expandindo por obra; teto de
+  emprego em cadeia (`I ≥ MFG ≥ 16`), corte por capacidade e gap publicado.
+- **Cadeia:** a fechadura transitiva dos insumos com `capacity_from` (≈10
+  intermediários; ~11 já existem no G2/G3); sem ela a planta nasce ociosa — é
+  a causa medida dos 1,1%.
+- **Comércio:** o de bens já existe (frete, porto, CIF, BOP), mas só compra
+  **insumo**; nasce o comprador **família** para bens finais, pago
+  firma→governo→poupança, com chegada no mercado — mesmo padrão da comida,
+  **sem dinheiro novo** e sem "fantasma".
+- **Demanda:** `B_n` do §13.10 → split COICOP → tonelada a preço corrente →
+  produção/importação → compra com `B×H` juntos → carência publicada →
+  fila R6b/IA. Circuito fechado, com `realizado/alvo` e `C/disposable`
+  publicados.
+- **Memória:** +7 MB de save e +10 MB de mundo no caso base (+13/+20 MB no
+  pior) — cabe folgado nos 4–6 GB; o custo real é **tick** (+1.500 prédios), e
+  o agregado é a válvula.
+- **Fases:** G1 dado → G2a catálogo (11 categorias que faltam) → G2b valor+
+  emprego → G3 cauda/save v48 → G4 comércio → G5 demanda (junto com o §13.10)
+  → G6 365 d. Nenhuma flipa sem gate; OFF byte-idêntico em todas.
