@@ -827,3 +827,215 @@ Fonte: `G:/opengs_tmp/r6/goods_chain_on10.json` (179 nações), script `qa4_anal
 | 7 | Conferência G1/COICOP/cobertura/trailers | `qa4_fidelity.txt`, `qa4_rt_keys.js`, `qa4_rt_bop.js` |
 
 > Runs sob o lock global; a guarda de 6 GB não abortou nenhum processo (picos do pai < 1,2 GB), mas **não cobre os filhos** do RT (ver §32). Nenhum comando destrutivo de Git; nenhum merge/push/stash/reset/checkout --; nenhum flip; nenhum arquivo de `data/definitions/`, `project.godot` ou `decisions.json` tocado. O RT ON 2 d levou ~5 min de parede (09:31:10–09:36:08) e terminou com 0 diffs.
+
+---
+
+# QA independente — Seção 5: flip dos defaults do núcleo (ESCALA)
+
+- Worktree/branch: `G:/projetos/opengs-wt-r6`, `rework/r6-trabalho`, HEAD `2b58cda9`.
+- Pacote avaliado: `ac2f2202..2b58cda9` (15 commits: leva A §17.12
+  `80d0d88a`/`e56e9666`/`655d8cb4`, diagnósticos §18 `ec0764f7`, correção
+  v0 `dd7eeee1`, séries §18.6 `35c62655`, docs `152b00c0`/`2b58cda9`), **sem**
+  `day0_goods`.
+- Data: 2026-12-06. Autor do QA: qa-docs. Runs só sob `run_locked.ps1`
+  (guarda 6 GB); temporários em `G:/opengs_tmp/r6/`. **Nenhum flip, nenhum
+  merge/push/stash/reset/checkout --, nenhum arquivo de `data/definitions/`,
+  `project.godot` ou `decisions.json` tocado.**
+
+## 36. Veredito
+
+**APROVA COM RESSALVAS o flip dos defaults do núcleo.** Todos os critérios
+declarados do gate de 365 d são cumpridos no HEAD atual: comida **52/179**
+(≤97), falências **0** (≤3), drift **−0,001336** (<0,03), **0** violações e
+**0** travados, RAM de pico **5,33 GB** (<6). A ressalva não é de regressão: é
+que **a correção v0 não muda o mundo** — o 365 d no HEAD é **bit-idêntico** ao
+run anterior (`a78439e3`), e o ILO continua **167/172**, não "melhora" como a
+expectativa supunha. O flip pode avançar com o resíduo **declarado**, mas os
+docs não podem atribuir ao v0 uma melhora de ILO que ele não produz, e o
+procedimento de flip precisa ligar as nove flags (duas ainda ausentes do
+`rework.json`).
+
+| critério declarado (R1.md §620 / §18.5) | medido no HEAD | veredito |
+|---|---:|---|
+| comida abaixo do portão (365 d) | 52/179 | **passa** (≤97) |
+| falências de núcleo | 0 | **passa** (≤3) |
+| drift de conservação | −0,001336 | **passa** (<0,03) |
+| violações / travados | 0 / 0 | **passa** |
+| RAM de pico (365 d) | 5,33 GB | **passa** (<6) |
+| ILO d365 dentro de ±2 p.p. | **167/172** | **passa no piso (≥167), sem melhorar** |
+
+## 37. O que foi reproduzido (não só lido)
+
+| # | comando | saída | exit |
+|---|---|---|---:|
+| 1 | rebuild `sim_unit_tests` (ninja) + exe | **recompilou `labor.cpp`** (binário estava desatualizado); **450/450 casos, 21.313 asserções, 0 falhas** | 0 |
+| 2 | gate 10 d OFF (`c1_world_ai_365.gd --days=10 --r5-diag`) sob lock | `trajectory=d5365133`, drift −0,003502, comida 0/179, 0/0/0; pico 1,15 GB | 0 |
+| 3 | RT OFF 31 (30+1) sob lock | save `7f53cd2e…`, status `634fabfe…`, `load diff: nenhum`, 0 diffs, 41,63 MB; pico 0,71 GB | 0 |
+| 4 | RT ON 2 d núcleo (sem `day0_goods`) sob lock | save `9f9098ca…`, status `60c2be88…`, 0 diffs, 44,67 MB; pico 0,62 GB | 0 |
+| 5 | **365 d do núcleo no HEAD** (`core_on365b`, mesmos args de `core_on365`) sob lock | ver §38; 12 min 41 s; pico 5,33 GB; raw 411,1 MB | 0 |
+| 6 | pin 10 d do mundo novo (`r6qa_on10_new`/`r6qa_on10_default`) sob lock | `trajectory=b0d2a9c5…` **com e sem** `--r5-diag/--r3-diag`; drift −0,003692; comida 0/179; pico 1,13 GB | 0 |
+| 7 | pós-processamento `ilo_fix_post90.py` + série `r6qa_series.py` | `core_on365b.json` e 65.335 linhas (179×365) com as 7 séries novas | 0 |
+
+> Suíte e binários: o `sim_unit_tests.exe` de `build-unit-tests/` **não**
+> refletia o HEAD (o ninja recompilou `labor.cpp`, `test_employment`,
+> `test_day0_realistic`). Rodar o exe antigo teria "passado" sem o v0. O pin
+> §18.8 (450/450) só vale depois do rebuild.
+
+## 38. 365 d no HEAD atual × anterior (o v0 fix)
+
+O run anterior (`core_on365`, `a78439e3`) foi feito **antes** de `dd7eeee1`.
+Reexecutei com **os mesmos args** (`core_on365b.args`) no HEAD atual.
+
+| métrica | antigo `core_on365` | novo `core_on365b` (HEAD) |
+|---|---|---:|
+| `trajectory_sha256` | `a78439e3…87a5` | **`a78439e3…87a5` (idêntico)** |
+| ILO dentro de ±2 p.p. (d365) | 167/172 | **167/172** |
+| global `u_ilo` / alvo (pw) | 5,6326% / 5,2048% | **5,6326% / 5,2048%** |
+| viés LIC (pw, d90→d365) | +0,442 → +1,081 | **+0,442 → +1,081** |
+| fora no d365 | GHA/COD/GNQ/BDI/TJK | **os mesmos 5** (GHA +2,78, COD +2,26, GNQ +2,23, BDI +2,04, TJK +2,01) |
+| comida v2 (d90/180/240/300/365) | 28/47/42/46/52 | **28/47/42/46/52** |
+| comida (média / mediana, d365) | 0,8747 / 1,0000 | **0,8747 / 1,0000** |
+| drift / máx. diário | −0,0013357 / 0,0045736 | **idêntico** |
+| falências de núcleo / violações / travados | 0 / 0 / 0 | **0 / 0 / 0** |
+| `money_start → money_end` | 6.554.910.216,59 → 6.546.154.758,07 | **idêntico** |
+| RAM de pico (guard) | 4,65 GB | **5,33 GB** |
+| raw | 367,6 MB | **411,1 MB** |
+
+Diferença máxima de `unemployment_ilo` por nação entre os dois runs: **0,0**;
+de alvo: **0,0**. O único delta material é o tamanho do raw/RAM (as séries
+novas do §18.6 e a publicação extra), não o mundo.
+
+**A deriva d90→d365 não mudou:** o viés LIC vai de +0,442 a +1,081 p.p. nos
+dois runs, e a contagem 170→170→170→170→167 é a mesma do §18.1. A "melhora
+esperada" com o v0 por taxa **não ocorreu** — e, pelo código, não podia (§39).
+
+## 39. O achado central: o v0 é **declaração**, não postagem
+
+O commit `dd7eeee1` troca a montagem de `v0_floor` por
+`employment::flow_floor(equilibrium_formal, separation_day, pop.labor_force)`.
+Esse `v0_floor` alimenta **apenas** `city.service_flow_floor`,
+`city.service_flow_constrained` e `city.service_flow_u_implicit`
+(`labor.cpp:759-767`) — campos **publicados**. A postagem real continua em
+`posted_cap(caixa, V_ema, salário, buffer)`; o piso **não** entra no matching.
+Por isso o `trajectory`, o ILO e o FOOD são bit-idênticos.
+
+Prova de que o binário usado **tem** o fix (não é DLL velha): o piso publicado
+passou a acompanhar `L_t`, como o contrato manda —
+
+| nação | piso publicado d365 | piso-nível antigo (§18.3.4) |
+|---|---:|---:|
+| BDI | **364,2** | 350,3 |
+| COD | **6.873,4** | 6.582,6 |
+| GHA | **3.114,2** | 2.957,8 |
+| GNQ | **48,8** | 46,7 |
+
+(BDI/COD, abaixo de 1,9608%, usam o equilíbrio do piso; por isso 364,2 <
+`sep·(1−s*)·L` com o alvo nominal.)
+
+**O freio dos 5 fora não é o piso.** Com as séries novas, `service_flow_constrained`
+no d365 é **0** em GHA/GNQ/TJK e **1** (BDI) / **3** (COD) cidades — o piso por
+taxa não é a restrição nacional. Qual freio morde (caixa, demanda, entrada de
+força) segue não atribuído; o que se prova é que **não é o piso** e que trocar
+nível por taxa **não move o resultado**.
+
+## 40. Resíduo FOOD com as séries novas (§18.6): onde a renda fica para trás
+
+A cauda do §18.2 se **confirma** com as séries publicadas (n=52 no portão):
+
+| coorte (d365) | n | salário/pessoa med. (d90→d365) | disponível/pessoa med. | preço da comida med. | safra med. (t) | import. med. (t) |
+|---|---:|---:|---:|---:|---:|---:|
+| **no portão** | 52 | **−73,4%** | **−50,0%** | 0,774 | 165,6 | 293,1 |
+| fora do portão | 127 | −30,5% | −17,1% | 0,784 | 308,8 | 0,0 |
+
+Correlação com `food_final30` nas 52: salário **+0,264**, disponível **+0,266**,
+safra **+0,283**, importação **+0,375**, preço **+0,042**. A renda realizada
+por pessoa é a perna que se separa; o **preço não é a perna** (mediana quase
+igual e correlação ~0); a importação sobe no portão (quem importa é quem
+precisa). É a mesma leitura do §18.2.5, agora medida na fonte e não por proxy.
+
+Cauda anual (§18.2.1) conferida no run novo: **34/52** fecham com
+`final30 < 0,7`; **19** com `gate_day ≤ 90` e **33** com `gate_day > 90`.
+
+## 41. Resíduos declarados × medido
+
+| declaração | fonte | medido no HEAD | confere? |
+|---|---|---|---:|
+| piso friccional `sep/(1+sep)` | §15.9 | **1,9608%**; 7 alvos abaixo (TJK 0,081; QAT 0,103; NER 0,403; THA 0,604; SLB 0,694; BDI 1,03; COD 1,466) | **sim** |
+| BDI/COD no portão por piso, não por deriva | §18.3.5 | BDI +2,04 e COD +2,26; ambos abaixo de 1,9608% | **sim** |
+| GHA/GNQ acima do piso = deriva | §18.3.1 | +2,78 / +2,23; alvos 3,23% / 6,51% (> piso) | **sim** |
+| ILO 167/172 e viés LIC +1,081 | §18.1 | idêntico | **sim** |
+| FOOD 52/179, média 0,8747; cauda 34/52 <0,7 | §18.1/§18.2.1 | idêntico | **sim** |
+| "v0 muda o contrato, não a calibração" | §18.8 | contrato do **piso publicado** muda; **mundo não** | **sim, mas sem efeito de resultado** |
+
+## 42. Régua pós-flip
+
+Com os defaults do núcleo em `true` (flip), o mundo default passa a ser o do
+ON; o OFF vira caminho legado atrás de `false` explícito. Proposta de régua,
+com as medições deste QA:
+
+| gate | pré-flip (hoje) | pós-flip (default) | legado (regressão) |
+|---|---|---|---|
+| 10 d trajectory | `d5365133` (OFF default) | **`b0d2a9c5`** (ON medido, com/sem diag) | `d5365133` com flags `false` |
+| RT 2 d (núcleo) | — | **`9f9098ca` / `60c2be88`** (0 diffs) | — |
+| RT 30+1 | `7f53cd2e` / `634fabfe` | **a pinar** (não rodado) | `7f53cd2e` / `634fabfe` com flags `false` |
+| 365 d | — | **167/172; 52/179; 0/0; drift −0,001336** | — |
+
+- O pin `d5365133` **continua reproduzível** com os defaults de hoje (e é o pin
+  legado pós-flip): a suíte de regressão roda os dois mundos por flags
+  explícitas, como já faz com R1–R4.
+- Para o flip valer o mundo medido, `rework.json` precisa ligar **nove** flags:
+  `services_demand`, `day0_realistic`, `informality_endogenous`,
+  `underemployment`, `investment_endogenous`, `basket_reanchor`,
+  `food_price_anchor.enabled` (existentes) **e** `investment_industry` e
+  `service_tail_aggregate` (hoje **ausentes** do JSON → default `false`). Ligar
+  só as sete presentes daria um mundo **diferente** de `b0d2a9c5`.
+- O pin `b0d2a9c5` foi medido por CLI (valores iguais aos do JSON flipado), não
+  por um `rework.json` já flipado — o ato do flip deve **re-rodar e re-pinar** o
+  10 d e o RT para fechar o ciclo.
+- Pendências recomendadas antes de release amplo (não bloqueiam o default):
+  RT de **365 d** (load/carga não medido; §32 projetou 6,3–6,7 GB **para o mundo
+  com bens**, que não é este pacote) e gate de **2 anos** (`--days=730`). O
+  guard de 6 GB está com margem de 0,67 GB no 365 d.
+
+## 43. Doutrina
+
+- **Nada calibrado:** `sim_constants.h` não muda em `ac2f2202..HEAD`; nenhum
+  limiar do gate alterado. O literal novo `kRootSuitabilityMin = 0.30` (leva A
+  §17.12) é guarda de desenho, não número ajustado a gate.
+- **`decisions.json`:** modificado no worktree **antes** deste QA
+  (`git status`: ` M docs/economy_ai/decisions.json`; SHA-256
+  `339283D4…`); nenhum dos 15 commits o toca; este QA não o alterou.
+- **`project.godot`:** intocado no range.
+- **Trailers:** 15/15 commits com `Co-Authored-By: Claude Fable 5
+  <noreply@anthropic.com>` exato; `Claude-Session` presente em 15/15, **mas com
+  `session_` (underscore)** em vez de `session/` (barra). O commit deste QA usa
+  a forma canônica (barra).
+
+## 44. Achados por severidade
+
+| Sev. | Achado | Evidência |
+|---|---|---|
+| **Alta** | A correção v0 (`dd7eeee1`) **não muda o mundo**: só publica piso/`constrained`/`u_implicit`. O 365 d no HEAD é bit-idêntico ao pré-v0 (`a78439e3`) e o ILO fica **167/172**. Qualquer doc que prometa melhoria de ILO com o v0 seria falso. | §38/§39; `labor.cpp:759-767`; piso BDI 350,3→364,2 |
+| **Média** | RAM do 365 d subiu **4,65 → 5,33 GB** (raw 367,6 → 411,1 MB) com as séries novas; margem de **0,67 GB** até o guard. RT/load de 365 d **não medido**. | guard logs; §38 |
+| **Média** | `service_bankruptcies = 2.745.432` no raw é contador legado, **não** falência (núcleo 0, detalhe 0), idêntico ao run antigo; o gate precisa continuar lendo `bankruptcies.core`. | `core_on365b.json`; §benef. |
+| **Média** | O flip só reproduz `b0d2a9c5` se ligar `investment_industry` e `service_tail_aggregate` (ausentes do `rework.json`). Ligar só as chaves presentes dá outro mundo/default. | §42; `rework.json`; `definitions_loader.cpp:941,964` |
+| **Baixa** | Trailers `Claude-Session` com `session_` (underscore) em 15/15, contra a forma canônica `session/`. | §43 |
+| **Info** | `decisions.json` modificado pré-existente; não entra em commit. | `git status`; SHA `339283D4…` |
+
+## Anexo F — Comandos e artefatos desta seção
+
+| # | Comando (resumo) | Artefato |
+|---|---|---|
+| 1 | `ninja -C G:/opengs_tmp/r6/build-unit-tests sim_unit_tests` + exe (cwd = raiz) | `r6qa_unit.log` |
+| 2 | `run_locked.ps1` OFF 10 d (`--days=10 --r5-diag`) | `r6qa_off10.{args,json,out,err,guard.log}` |
+| 3 | `run_locked.ps1` RT OFF 31 (`--days=31 --save-at=30`) | `r6qa_rt_off31.*` |
+| 4 | `run_locked.ps1` RT ON 2 d núcleo | `r6qa_rt_on2d.*` |
+| 5 | `run_locked.ps1` 365 d núcleo (`core_on365b.args`) | `core_on365b_raw.{json,out,err,guard.log}`, `core_on365b.json` |
+| 6 | `run_locked.ps1` ON 10 d (com/sem diag) | `r6qa_on10_new.*`, `r6qa_on10_default.*` |
+| 7 | `python ilo_fix_post90.py core_on365b_raw.json core_on365b.json` | resumo do gate |
+| 8 | `python r6qa_series.py` + `r6qa_metrics.py` | `r6qa_out/new_series.csv` (65.335 linhas) |
+
+> Não executado: bateria headless de 111 casos (proibida nesta tarefa);
+> capturas de UI/mapa (sem mudança visual); RT de 365 d e gate de 730 d
+> (recomendados no §42); nenhum flip, merge, push, stash, reset ou
+> `checkout --`.
