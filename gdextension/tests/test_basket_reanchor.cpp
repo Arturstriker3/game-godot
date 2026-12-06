@@ -210,6 +210,14 @@ TEST_CASE("ESC13.11: carencia > 0 na renda curta e = 0 no HIC-like") {
 	CHECK(lic.goods_feasible >= 0.0);
 	CHECK(lic.goods_feasible + lic.service_feasible
 		== Approx(0.5).epsilon(1e-12));
+	// §13.10/§13.11 (Maslow): a comida e' paga ANTES da re-ancora; o corte
+	// de renda cai so' em B e H, nunca em F. C factivel = F + aluguel +
+	// orcamento (o piso fisico e' preservado).
+	CHECK(lic.food_spend == Approx(1.0));
+	CHECK(lic.consumption_feasible == Approx(
+		lic.food_spend + lic.rent + lic.budget).epsilon(1e-12));
+	CHECK(lic.goods_feasible < lic.goods_target);
+	CHECK(lic.service_feasible < lic.service_target);
 	// A share do servico e' respeitada quando o piso de renda permite.
 	CHECK(lic.service_feasible <= 0.53 * lic.consumption_feasible + 1e-12);
 }

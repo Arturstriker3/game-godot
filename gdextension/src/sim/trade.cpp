@@ -1848,6 +1848,16 @@ void SimCore::trade_national() {
 	if (ws_.cities.empty() || ws_.products <= 0) {
 		return;
 	}
+	// ESCALA §13.10/§17 (Maslow e' lei): teto compartilhado de embarques.
+	// A camada nacional/mundial move INSUMO industrial (a comida fica no
+	// `trade_food`). Com o combo G4 ligado (`day0_goods` + `basket_reanchor`)
+	// ela para no piso de `kMaxShipmentsPerDay`, reservando o resto do teto
+	// para a comida — que roda depois, em `phase_trade`. Sem o combo a regra
+	// e' a de antes (bit a bit): o teto cheio.
+	const bool food_priority = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	const std::size_t shipment_cap = food_priority
+		? kMaxShipmentsPerDay : kMaxShipmentsPerDayShared;
 	OGS_SIM_ZONE(kPhaseTradeNational);
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
@@ -1987,7 +1997,7 @@ void SimCore::trade_national() {
 					return left.city_index < right.city_index;
 				});
 			for (NatBuyer& buyer : buyers) {
-				if (shipments >= kMaxShipmentsPerDayShared) {
+				if (shipments >= shipment_cap) {
 					break;
 				}
 				City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
@@ -2010,8 +2020,7 @@ void SimCore::trade_national() {
 					city_port, city_to_port_dist, seller_indices,
 					ladder_params, offers);
 				for (const ArbOffer& offer : offers) {
-					if (remaining <= 1e-9
-							|| shipments >= kMaxShipmentsPerDayShared) {
+					if (remaining <= 1e-9 || shipments >= shipment_cap) {
 						break;
 					}
 					City& seller = ws_.cities[static_cast<std::size_t>(
@@ -2079,6 +2088,12 @@ void SimCore::trade_world() {
 		return;
 	}
 	ws_.world_price.ensure(ws_.products);
+	// Mesmo piso da camada nacional (§13.10/§17, Maslow): com o combo G4 a
+	// camada mundial nao consome o que o `trade_food` ainda vai precisar.
+	const bool food_priority = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	const std::size_t shipment_cap = food_priority
+		? kMaxShipmentsPerDay : kMaxShipmentsPerDayShared;
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
 
@@ -2201,7 +2216,7 @@ void SimCore::trade_world() {
 				return left.city_index < right.city_index;
 			});
 		for (WorldBuyer& buyer : buyers) {
-			if (shipments >= kMaxShipmentsPerDayShared) {
+			if (shipments >= shipment_cap) {
 				break;
 			}
 			City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
@@ -2253,8 +2268,7 @@ void SimCore::trade_world() {
 				ws_.r3.note("world_demand", buyer_city.nation, remaining);
 			}
 			for (const ArbOffer& offer : offers) {
-				if (remaining <= 1e-9
-						|| shipments >= kMaxShipmentsPerDayShared) {
+				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
 				}
 				City& seller = ws_.cities[static_cast<std::size_t>(

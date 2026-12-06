@@ -544,6 +544,14 @@ const FUEL_IDS: Array[String] = ["gasoline", "diesel", "jet_fuel"]
 # Bens-controle do diagnóstico: se trigo e petróleo medem oferta/demanda e os
 # combustíveis não, o zero é do mercado (não da leitura).
 const CONTROL_GOODS: Array[String] = ["wheat", "oil"]
+# ESCALA §17.4.1: as 16 categorias de bens finais do split COICOP. Com o
+# combo G4 ligado o diag de bens é ligado por padrão para medir a evolução
+# de produção/alvo e a estabilidade dos shares no 365 d (só medição).
+const GOODS_FINAL_DIAG: Array[String] = [
+	"clothes", "shoes", "medicine", "antibiotics", "vaccines", "furniture",
+	"appliances", "phone", "alcohol", "gasoline", "luxury_furniture",
+	"premium_spirits", "jewelry", "computer", "drone", "car",
+]
 # Metadados de goods.json: setor, se é comida e o tipo (raw/processed).
 var _goods_sector: Dictionary = {}
 var _goods_food: Dictionary = {}
@@ -1648,6 +1656,14 @@ func _make_world() -> Object:
 			# ESCALA §17 (G2/G5): seed da indústria de bens por valor.
 			if _day0_goods_set:
 				rework_params["day0_goods"] = _day0_goods_on
+			# Instrumentação (§13.10/§17, R6b): com o combo G4 ligado, vigia
+			# os 16 bens finais por padrão (produção/venda/preço por
+			# nação/dia) quando o operador não pediu uma lista explícita.
+			# Só medição; nada do tick muda.
+			if _basket_reanchor_on and _day0_goods_on \
+					and _goods_diag_ids.is_empty():
+				for good_id: String in GOODS_FINAL_DIAG:
+					_goods_diag_ids.append(good_id)
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -2609,11 +2625,19 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 ## R5.0: uma linha diaria do diagnostico de pessoas, agregada por nacao.
 ## Le `status.nations` (chaves novas do R5.0: `unemployment_rate` e
 ## `life_expectancy`); nada aqui muda o mundo.
-func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
+func _r5_nation_row(sim: Object, status: Dictionary, day_now: int) -> Dictionary:
+	# Instrumentação §13.10/§17: com a re-âncora ON, publica por nação o
+	# realizado/alvo da cesta e a carência separada (renda × oferta). Só
+	# leitura do status derivado; nada entra no save.
+	var basket_by_tag: Dictionary = {}
+	if _basket_reanchor_on and sim != null \
+			and sim.has_method("get_basket_reanchor_info"):
+		var basket_info: Dictionary = sim.get_basket_reanchor_info()
+		basket_by_tag = basket_info.get("nations", {})
 	var rows: Array = []
 	for entry: Variant in Array(status.get("nations", [])):
 		var nation := entry as Dictionary
-		rows.append({
+		var row := {
 			"tag": String(nation.get("tag", "")),
 			"population": float(nation.get("population", 0.0)),
 			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
@@ -2661,7 +2685,11 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"study_enrollment": float(nation.get("study_enrollment", 0.0)),
 			"study_premium": Array(nation.get("study_premium", [])),
 			"education_seed": String(nation.get("education_seed", "")),
-		})
+		}
+		if not basket_by_tag.is_empty():
+			row["basket"] = basket_by_tag.get(
+				String(nation.get("tag", "")), {})
+		rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["tag"]) < String(b["tag"]))
 	return {"day": day_now, "nations": rows}
@@ -4759,7 +4787,7 @@ func _run() -> void:
 		if _r4_diag:
 			_r4_series.append(_r4_diag_row(sim, day_now))
 		if _r5_diag:
-			_r5_series.append(_r5_nation_row(status, day_now))
+			_r5_series.append(_r5_nation_row(sim, status, day_now))
 			if R5_POOL_DAYS.has(day_now):
 				_r5_pools.append(_r5_pool_snapshot(sim, status, day_now))
 		if _r3_savings_diag and _r3_savings_days.has(day_now):
