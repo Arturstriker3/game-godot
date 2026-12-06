@@ -5592,3 +5592,185 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 
 **Verificação da leva A.** `sim_unit_tests` **448/448** (21.272 asserções); a checagem de mundo (OFF byte-idêntico, RT e sonda 10 d) fica para a fase com lock, conforme a pendência acima.
 
+## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico; **nada implementado**, 06/12/2026)
+
+**Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
+
+### 18.1 O número que precisa fechar e o primeiro achado: **não é regressão**
+
+| métrica | d90 | d180 | d240 | d300 | d365 | fonte |
+|---|---:|---:|---:|---:|---:|---|
+| FOOD abaixo do portão (janela 30 d, `<0,975`) | **28**/179 | 47 | 42 | 46 | **52**/179 | `food_series[].below_gate_window` |
+| FOOD média (janela 30 d) | 0,9253 | 0,8877 | 0,9076 | 0,8899 | **0,8738** | `food_series[].mean` |
+| FOOD mediana (janela 30 d) | 1,0000 | 1,0000 | 1,0000 | 1,0000 | 1,0000 | idem |
+| ILO dentro de ±2 p.p. | **170**/172 | 170 | 170 | 170 | **167**/172 | `core_on365.json` + série R5 |
+| viés LIC (ponderado por população, p.p.) | +0,442 | +0,539 | +0,575 | +0,759 | **+1,081** | idem |
+| u_ilo global | 5,483% | 5,594% | — | 5,495% | 5,633% | idem |
+
+**O mesmo par (28→52) existe em todos os cinco runs de 365 d anteriores:** 27→**55** (r6a), 25→**54** (r6b), 26→**54** (r6b_icp), 26→**54** (r6c), 26→**55** (r6d). O run do núcleo (`a78439e3`) fecha em **52**, o **menor** dos seis, com a **menor** média (0,8738 vs 0,8854 / 0,8822 / 0,8793 / 0,8778 / 0,8803). Ou seja: a leva A **melhorou** o portão de comida; a "deriva" é propriedade estável do modelo desde o R6a, não efeito da leva A e não regressão de nada desta semana.
+
+Segundo achado: o FOOD **platôa** — 47 (d180), 42 (d240), 46 (d300), 52 (d365) e a média oscilando em 0,87–0,91 desde o d180. Não é queda livre: é um **patamar** com ~1 nação nova a cada 10–12 dias no fim do ano (46→52 nos últimos 65 d). O ILO é ainda mais estável: **170/172 de d90 a d300** e a perda dos 3 acontece nos últimos 2 meses.
+
+### 18.2 FOOD — qual perna fica para trás
+
+#### 18.2.1 Quem entra e onde está a cauda
+
+`food_chain[].gate_day` (dia em que a janela de 30 d cruza o portão pela primeira vez) distribui as 52 nações assim: **19 com `gate_day ≤ 90`** e **33 com `gate_day > 90`** (uma a cada ~8 dias: 96, 104, 112, 114, 114, 120, 124, 125, 126, 132, 134, 146, 165, 175, 175, 189, 191, 193, 203, 240, 253, 254, 267, 270, 271, 284, 284, 297, 323, 334, 355, 359, 364). Das 52, **34 fecham com `food_final30 < 0,7`** — a cauda não é marginal: ela cai para 6–70% da necessidade.
+
+#### 18.2.2 A conta, nação por nação (d90 → d365)
+
+Todas as colunas são **por habitante** e as variações são nominais **relativas ao deflator mundial** (o gasto total por pessoa caiu 22,5% no mundo no mesmo período — sem descontar isso, qualquer queda pareceria colapso). `comida real` = `food_spend`/hab ÷ `food_price_ratio` (preço do fechamento ÷ preço do dia 1, medido no próprio raw); `despesa total` = comida + aluguel + bens realizados + serviços realizados.
+
+| nação | grupo | gate_day | final30 | pop | preço (P365/P1) | comida real (rel.) | despesa total (rel.) | gdp/pc | cidades isoladas | casas de comida |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| PSX | LMC | 175 | **0,179** | +1,57% | 1,129 | **−59,9%** | **−64,7%** | 0,00226 | 0 | 2 |
+| LBR | LIC | 175 | **0,196** | +1,28% | 0,475 | **−56,0%** | **−85,1%** | 0,00272 | 2 | 2 |
+| NAM | UMC | 114 | **0,313** | +1,13% | 1,077 | **−62,2%** | **−63,0%** | 0,00243 | 3 | 3 |
+| ERI | n/d¹ | 112 | **0,364** | +1,37% | 0,832 | **−77,7%** | **−76,8%** | 0,00162 | 2 | 2 |
+| JOR | UMC | 297 | **0,413** | +1,16% | 0,811 | **−42,4%** | **−60,1%** | 0,00320 | 0 | 2 |
+| MOZ | LIC | 240 | **0,414** | +2,07% | 0,933 | **−60,2%** | **−63,1%** | 0,00434 | 4 | 4 |
+| QAT | HIC | 271 | **0,423** | +0,64% | 0,995 | **−42,7%** | **+31,0%** | 0,00745 | 0 | 2 |
+| OMN | n/d¹ | 254 | **0,498** | +1,02% | 0,750 | **−23,7%** | **−41,1%** | 0,00980 | 0 | 3 |
+| _(controle)_ UGA | LIC | 104 | 0,653 | +2,02% | 0,659 | −44,4% | −56,6% | 0,00424 | 4 | 4 |
+| _(controle)_ COL | LMC | 125 | 0,642 | +0,30% | 0,708 | +4,0% | −42,4% | 0,01179 | 0 | 7 |
+
+¹ `ERI`/`OMN` estão entre as 7 nações sem alvo ILO (`CAF, ERI, OMN, PRK, SAH, TKM, XKX`) e por isso não entram no `by_group`.
+
+**Leitura da tabela.** A necessidade (população) **cresce** em todas (+0,6% a +2,1%). O preço da comida **cai** em 46 das 52 nações (0,475–1,129; **mediana 0,775**, média 0,796). A comida real por habitante **desaba** (−24% a −78%) e a despesa total real desaba **mais** (−41% a −85%) — exceto QAT, onde a renda real subiu e a comida ainda caiu 43% (aí a perna é **oferta**, não renda). Quem tem dinheiro (QAT) e mesmo assim corta comida em 43% está limitado pela **mercadoria disponível**, não pelo bolso; quem perdeu a renda (PSX, LBR, NAM, ERI, MOZ) cai nas duas pontas.
+
+#### 18.2.3 O agregado do portão contra o resto do mundo
+
+| coorte | n | comida real p10 | mediana | despesa real mediana | pop mediana |
+|---|---:|---:|---:|---:|---:|
+| **no portão** (`food_gate_v2.ratios < 0,975`) | 50 | −60,2% | **−14,6%** | **−41,8%** | +1,08% |
+| **fora do portão** | 127 | −32,0% | **+6,3%** | **+10,4%** | +0,25% |
+
+A comida real cai 21 p.p. a mais no portão do que fora dele; a despesa real cai **52 p.p.** a mais. A **perna da renda é a que mais se separa** — e ela é a hipótese (ii) do §15 ligada ao ILO.
+
+#### 18.2.4 Correlações no fecho (52 nações do portão, `food_final30` como alvo; as duas pernas de renda/comida têm n=50)
+
+| métrica de fecho | corr | leitura |
+|---|---:|---|
+| `satisfaction` | +0,857 | **consequência** da mesma fome; não é causa |
+| `gdp_per_capita` | **+0,668** | renda/desenvolvimento é o eixo mais forte |
+| `isolated_cities` (sem porto/rede) | **−0,453** | acesso a mercado é o segundo eixo |
+| crescimento populacional d90→d365 | −0,275 | necessidade crescendo corrói a margem |
+| comida real relativa (d90→d365) | +0,232 | confirma o sentido, mas mede mal o nível |
+| despesa total relativa | +0,264 | idem |
+| `food_buildings`/hab | −0,153 | capacidade local **não** explica a cauda |
+| `food_price_ratio` | **+0,042** | **preço não é a perna** |
+| `power_served` | +0,084 | energia não explica |
+
+#### 18.2.5 O que a tabela **elimina** e o que **sobra**
+
+- **(iv) preço — eliminado.** A comida fica mais barata em **46 das 52** (mediana 0,775 do preço do dia 1) e a correlação com o portão é +0,04. Deflação com necessidade não atendida é sinal de **preço que não limpa o mercado**, não de preço alto. O `wheat` mundial (`r3_diag.world_price.wheat.ma30`) fica em 55–66 o ano inteiro (62,7 → 55,2 → 65,7 → 52,4 → 61,9).
+- **(iii) logística — confirmado para quem importa.** A tonelagem de comida importada no mundo (`flows.food_import_tons`, média de 30 d) sobe a **337.599 t/dia no d90** e cai para **190.685 t/dia no d365 (−43,5%)**; `world_matched` cai 3.339 → 2.551 t/dia (−24%); o número de embarques de comida (`shipments_food`) sobe 428 → 554/dia (mais embarques, menos tonelada). O isolamento (cidades sem rede/porto) correlaciona −0,45 com o portão. A tonelagem **importada por nação não existe no raw** (§18.6), então essa perna é global, não atribuída.
+- **(ii) renda — é a perna que fica para trás.** É a maior separação medida (despesa real −42% no portão vs +10% fora) e o maior correlato estrutural (`gdp/pc`, +0,668). Não é "renda LIC" apenas: QAT (HIC) e ARE (HIC) também entram no portão — a renda que conta é a **renda realizada por habitante**, e ela cai também nos ricos isolados.
+- **(i) capacidade agrícola estática — não medível neste raw, e o canal existe.** O `food_chain.agro_output_t` e `food_output_t` saem **0,000 nas 52 nações** enquanto `food_revenue` é positiva em quase todas (LBR 2.802; SAH 10,29; QAT 0,145) e `food_buildings` vai de 2 a 19: o campo da sonda é `capacity × utilization × output_scale` (`c1_world_ai_365.gd:6206-6208`), mas a safra roda pelo **plano de safra** (`agriculture.cpp`, `crop_plan`/`agri_harvests_today`), não por `building.utilization` — **o 0,000 é ausência de série, não produção zero**. E o canal de expansão **existe**: a IA constrói fazenda de comida (`kFood = wheat/rice/maize/potato/soy`, `ai_templates.cpp:76`), com teto de terra (`ai_private.cpp:748`) e decisão por preço/payback. O que falta não é o canal — é o **sinal**: comida deflacionando (mediana 0,775) não paga expansão. Isso conversa com a candidata 5 do §17.12.8 (o gate do R6b não checa insumo/rota) e com o `food_price_anchor` (o fator sai da solvência da fazenda, `food_price_anchor.cpp:22-55`).
+
+**Resposta à pergunta 1:** a produção/importação **não acompanha** a população — mas a decomposição não aponta o preço (cai) nem a capacidade instalada (fraca e não medida). A perna que fica para trás é a **renda/entitlement realizado por habitante** (−42% mediano no portão vs +10% fora; `gdp/pc` corr +0,67), com a **logística mundial** (−44% de tonelada importada a partir do d90) como segunda perna para os importadores, e o **isolamento** como condicionante.
+
+### 18.3 ILO — a assinatura dos quatro que saem
+
+#### 18.3.1 Quem sai e quando
+
+Fora no d365 (`|u_ilo − alvo| > 2 p.p.`, 167/172 dentro): **GHA +2,78**, **COD +2,26**, **GNQ +2,23**, **BDI +2,04**, **TJK +2,01**. `TJK` já estava fora no d90 (**+2,00**) — não é saída nova. `CZE` **volta** (+2,23 → **+0,12**), como o §15.8 previu. BDI/COD entram no último trimestre (d330 → d365: BDI +1,45 → +2,04; COD +1,76 → +3,73); GHA salta **no d364** (+1,56 p.p. em um dia) e GNQ em **d312 e d342** (+1,17 cada).
+
+#### 18.3.2 A conta: força de trabalho × emprego (snapshots de pool: d0, d10, d90, d365)
+
+`u_ilo = 1 − E/L` é **identidade exata** nos quatro snapshots (conferida célula a célula; `status_nation.cpp:587-589` publica `desempregado/força`, sem o fator `(1−inf)` quando `day0_realistic`).
+
+| nação | E0 | L90 | E90 | L365 | E365 | ΔL | ΔE | Δpop | E0/L365 | `u_impl` = 1−E0/L365 | alvo |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| BDI | 525.379 | 537.708 | 526.284 | 557.193 | 540.102 | **+3,62%** | **+2,63%** | +1,63% | 94,29% | **5,71%** | 1,03% |
+| COD | 9.873.864 | 10.157.117 | 9.945.681 | 10.516.242 | 10.124.008 | **+3,54%** | **+1,79%** | +1,96% | 93,89% | **6,11%** | 1,47% |
+| GHA | 4.436.626 | 4.677.428 | 4.493.634 | 4.827.223 | 4.537.126 | **+3,20%** | **+0,97%** | +1,41% | 91,91% | **8,09%** | 3,23% |
+| GNQ | 70.045 | 75.857 | 70.589 | 78.376 | 71.520 | **+3,32%** | **+1,32%** | +1,16% | 89,37% | **10,63%** | 6,51% |
+| CZE (contraste) | 956.202 | 983.562 | 934.208 | 953.020 | 925.338 | **−3,11%** | −0,95% | −1,00% | 100,33% | −0,33% | 2,79% |
+| UGA (fica dentro) | 2.096.683 | 2.306.936 | 2.119.043 | 2.417.713 | 2.199.006 | +4,80% | **+3,77%** | +2,02% | 86,72% | 13,28% | 7,51% |
+
+**Leitura.** Nos quatro, a força cresce **+3,2% a +3,6%** e o emprego **+1,0% a +2,6%** — o emprego anda com a **população** (+1,2% a +2,0%), não com a força. UGA, que fica dentro do portão, é o caso em que o emprego cresceu quase tanto quanto a força (+3,77% vs +4,80%). A deriva é, portanto, **força crescendo mais rápido que emprego**, e não um choque de separação.
+
+#### 18.3.3 É a assinatura do §15.8? **Não — é outra dinâmica.**
+
+O §15.8 mostrou CZE **oscilando** 2,18%↔5,54% a cada fechamento mensal, sem deriva: o `set_band_years` reimpõe o gradiente, ~33,6 mil pessoas cruzam a fronteira de 8 anos, saem da força e voltam 3–17 d depois. Nos quatro:
+
+- **A força não oscila, cresce.** Não há retorno ao patamar: o d365 é o máximo da série nos quatro.
+- **O `u` tem serrilhado de fechamento, mas a deriva é o resíduo dele**, não o pêndulo: BDI cai ~0,004 p.p./dia entre fechamentos e salta em d321/d335/d351; a inclinação média vence os saltos-limpeza.
+- **Os saltos grandes coincidem com a recomposição do ESTOQUE INFORMAL, não com a escolaridade.** Em GHA, `informality_rate` cai **79,20% → 50,07% em dois dias (d363→d365)** exatamente quando `u` salta +1,56 e +0,71 p.p.; em GNQ os saltos de d312/d342 vêm com a informalidade mudando 84,88% → 87,57% (d311) e depois 69,39% (d360). O `informality_endogenous` (R6c) move um estoque separado e a métrica ILO **não desconta** informalidade (`published_ilo_rate`, `employment.h:167-176`), então a co-movimentação é esperada — **mas o fluxo informal→emprego/força não é publicado**, logo a atribuição causal desses dois saltos fica pendente da sonda.
+- **A composição por escolaridade muda pouco e no sentido contrário:** GHA vai de 56,0/44,0 (nível 0/1) para 58,8/41,2 na força — o nível 0 tem participação *menor* (12,5% vs 14,2%), então o deslocamento de escolaridade **reduziria** `L/pop`, não aumentaria. `L/pop` subiu (13,28% → 13,51%). O canal de escolaridade não é o motor aqui.
+
+#### 18.3.4 O contrato C-MATCH: o **piso** é nível, não taxa
+
+O que o código diz (sem inferência):
+
+- `v0` é o **piso** do contrato de fluxo, publicado pelo seed como `v0 = s_dia × E0 = s_dia × (1−s*) × L0` (`day0_realistic.cpp:577-581`, `employment.h:116-135`).
+- O `labor.cpp` **recalcula `v0` a cada tick a partir de constantes do dia 0**: `v0_floor = max(0, day0_service_jobs_ilo + day0_industry_jobs_ilo + day0_agri_jobs_ilo) × separation_day` (`labor.cpp:751-755`). `day0_*_jobs_ilo` é escrito **uma vez** (`day0_realistic.cpp:304-306`) e nunca reescrito (grep em `gdextension/src`: só semeadura e leitura).
+- O **match** é taxa (`kMatchRateMonth/kDaysPerMonth`, `c2_match_rate_month`); o **piso** é **nível**. Com L crescente, `v0/L` cai exatamente na proporção do crescimento da força.
+- O helper **taxa** já existe e **não tem chamador**: `employment::flow_floor(equilibrio, sep_dia, labor_force)` devolve `sep_dia × (1−s*) × L` (`employment.h:121-126`). O `labor.cpp` usa a versão nível, montada à mão a partir de `day0_*_jobs_ilo`.
+
+A conta para os quatro no d365 (`sep_dia = 0,02/30 = 6,667e-4`):
+
+| nação | `v0` (vagas/dia) | `sep×E365` (separações/dia) | `v0 / sep×E365` | `v_req` para sustentar o alvo | `v0` vs `v_req` | `match×U` no d365 |
+|---|---:|---:|---:|---:|---:|---:|
+| BDI | 350,3 | 360,1 | 97,3% | 364,2 | **−3,8%** | 427/dia |
+| COD | 6.582,6 | 6.749,3 | 97,5% | 6.873,4 | **−4,2%** | 9.806/dia |
+| GHA | 2.957,8 | 3.024,8 | 97,8% | 3.114,2 | **−5,0%** | 7.252/dia |
+| GNQ | 46,7 | 47,7 | 97,9% | 48,9 | **−4,4%** | 171/dia |
+
+O piso foi dimensionado para o **estoque do dia 0**: em um ano ele cobre **97–98% das separações correntes** e fica **3,8%–5,0% abaixo** do fluxo que sustentaria o alvo. Se a postagem fosse `v0`, `u` convergiria para `1 − E0/L_t` = **5,7% / 6,1% / 8,1% / 10,6%** (BDI/COD/GHA/GNQ) — e o `u` observado (3,07 / 3,73 / 6,01 / 8,75) fica **entre** o alvo e esse valor, como se a postagem estivesse apenas um pouco acima do piso.
+
+**O que NÃO se pode concluir do raw (dito sem maquiar):** `v0` **não é aplicado** como mínimo — `service_flow_floor` só alimenta a declaração `constrained`/`u_implicit` (`labor.cpp:756-764`; `employment::flow_floor` não tem chamador). A postagem real é `posted_cap(caixa, V_ema, salário, buffer)` (`labor.cpp:535-538`). E `service_jobs_posted`, `service_flow_floor` e `service_flow_constrained` são publicados **só** por `get_city_status` (`economy_sim.cpp:6263-6269`) — a sonda de 365 d **não os agrega por nação**. Logo: a deriva é compatível com o piso-nível, mas **qual freio morde (caixa, demanda ou piso) não está medido**. Isso é uma série ausente, não uma hipótese vencedora.
+
+#### 18.3.5 BDI/COD: parte do erro é piso declarado, não deriva
+
+Alvos de BDI (1,03%) e COD (1,47%) estão **abaixo** do equilíbrio mínimo de match (§15.9: `sep/(1+sep) = 1,9608%`). Pelo critério `max(±2 p.p., piso)`, BDI falha por **0,04 p.p.** e COD por 0,26 p.p. — parte do "desvio" é o **piso declarado** que já estava no §15.9, não a deriva nova. TJK (+2,01) é o mesmo caso, inalterado desde o d90.
+
+### 18.4 Correções candidatas (derivadas do dado; **ranqueadas**, nada implementado)
+
+Critério de ranking: fidelidade à doutrina (dado real no dia 0; a simulação **sustenta** a estrutura, não calibra contra o alvo) e custo/risco.
+
+1. **C-MATCH-FLOOR-RATE — o piso como taxa, não nível.** `v0_t = sep_dia × (1 − s*) × L_t` (ou declarar `constrained` contra esse fluxo, em vez de E0). O helper **já existe e está sem chamador**: `employment::flow_floor` (`employment.h:121-126`) — é trocar a montagem à mão do `labor.cpp:751-755` pela chamada com `pop.labor_force`. É correção de **contrato** (mesma natureza do C-MATCH-TIME): não usa constante nova, não mexe no caminho OFF, e o teste `ESCALA 15.7 C-MATCH-TIME` cobre o ramo. *Fidelidade alta; risco baixo; 1 arquivo (`labor.cpp`) + teste.*
+2. **Publicar as séries ausentes (§18.6) — só medição.** Sem `service_jobs_posted`/`constrained` por nação, comida consumida/necessidade por nação/dia, safra por nação e importação por nação, **qualquer** correção do FOOD/ILO é calibração às cegas. *Fidelidade máxima (não inventa número); risco zero de trajetória; custo: 1 sonda.*
+3. **§15.8 candidata (1) — preservar o nível da célula no fechamento mensal.** Já declarada no §15.8 para CZE; remove a saída/volta da força e, com ela, parte da injeção de `L` que hoje vira desemprego. *Fidelidade alta (dado = anos de estudo reais); risco médio (toca `cohorts`); precisa do 90 d antes/depois.*
+4. **Demanda formal (R6b Parte B).** É o canal "natural" já prometido para a perna da renda: emprego formal respondendo à demanda. É o bloqueador declarado dos flips do R6b/c/d — e é a mesma perna que o FOOD aponta (`gdp/pc` corr +0,67). *Fidelidade alta; risco alto; fora desta leva.*
+5. **Acesso a mercado (candidata 1 do §17.12.8) + factibilidade no gate do R6b (candidata 5).** Orçamento de embarques derivado de porto/frota e checagem de insumo/rota no build. Explica a perna de logística (−44% de tonelada importada) e o isolamento (−0,45). *Fidelidade alta; risco médio; já mapeada.*
+6. **NÃO mexer** em `kNeedPerCapita`, `kProductionMarginFloor`, no limiar 0,975 do portão nem no `share_food_hfce`. Nada nos dados sustenta calibrar contra o alvo: o preço cai, a capacidade local não explica a cauda e o piso de margem não é a causa (§17.12.6).
+
+### 18.5 Veredito: **não bloqueia o flip; obriga a declarar o resíduo e a corrigir o contrato**
+
+**Não bloqueia** pelos critérios que o gate de 365 d cobra hoje (R1.md:620: comida **≤97/179**, falências **≤3**, drift **<0,03**, **0** violações). O run do núcleo fecha **52/179**, **0** falências, drift **−0,001336**, **0** violações — passa com folga em todos. Além disso, o FOOD **melhorou** em relação aos cinco 365 d anteriores (52 vs 54–55) — não há regressão a bloquear.
+
+**É resíduo estrutural de longo prazo, com três condições declaradas:**
+
+1. **A deriva é estável e reprodutível** (seis runs, mesmas faixas), **lenta no ano 1** (FOOD em patamar 0,87–0,91 desde o d180; ILO 170/172 até o d300) e **não composta por um choque**. Mas ela **não é desprezível em regime**: o viés do grupo LIC cresce **+0,64 p.p. em um ano** (0,44 → 1,08) e a cauda do FOOD adensa ~1 nação/11 dias no fim. **Projeção declarada (não medida):** mantida a inclinação, o viés LIC chega a ~1,7 p.p. no ano 2 e mais nações cruzam a banda por nação. O flip do núcleo pode passar, mas **nenhuma alegação de estabilidade plurianual está provada**; isso tem de ir escrito no gate.
+2. **O canal de correção natural existe e está agendado**: FOOD → leva B da logística (§17.12.8 candidata 1) + factibilidade do R6b (candidata 5) + o sinal de preço hoje invertido; ILO → demanda formal do R6b (Parte B) + §15.8 candidata (1) + o contrato do piso (correção 1). Nenhum deles exige calibrar contra o alvo.
+3. **A correção 1 (piso como taxa) e a 2 (séries) devem ir junto do flip**, porque são baratas, de doutrina e sem elas o ano 2 é medido às cegas. A correção 1, em particular, é a única em que o contrato atual está **errado por construção** (piso nível vs alvo taxa) e não apenas "a calibrar".
+
+**Recomendação honesta:** liberar o flip do núcleo com o resíduo declarado (FOOD ≤ 52/179 no ano 1, ILO 167/172 com 2 dos 5 abaixo do piso §15.9), **desde que** (a) o gate passe a publicar contagem ILO de 365 d explicitamente, (b) a correção 1 entre no mesmo pacote, (c) a sonda publique as séries do §18.6, e (d) o próximo gate seja de **2 anos** (`--days=730`) — é o único que decide se o resíduo é estacionário ou acumulativo. Se o dono exigir 170/172 no d365 **antes** do flip, então **bloqueia** para GHA/GNQ/COD/BDI e a correção 1 vira pré-requisito.
+
+### 18.6 Séries ausentes (o que o raw **não** publica — e que decide as perguntas)
+
+1. **Rácio de comida por nação e por dia** (`p_consumed/p_need`, `trajectory_digest.gd:92-114`). `food_series` publica só a lista de `below`, os 5 piores, média e mediana (`c1_world_ai_365.gd:4325-4374`) — a matriz 179×365 (≈65 mil floats, 1,6 MB) não existe. Sem ela, a trajetória por nação da cauda não é observável.
+2. **Safra/produção de comida por nação** (t/dia). `food_chain.agro_output_t`/`food_output_t` leem `capacity×utilization×output_scale` e saem 0,000 nas 52; a safra real passa por `crop_plan`/`agri_harvests_today`.
+3. **Importação de comida por nação** (t/dia). Só existe a tonelagem **mundial** (`flows.food_import_tons`) e o contador de embarques.
+4. **Força de trabalho / emprego / desemprego por nação e por dia.** `status_nation.cpp:37-69` publica os três, mas `_r5_nation_row` (`c1_world_ai_365.gd:2653-2720`) **não os copia** — só os 4 snapshots de pool (d0/d10/d90/d365) têm `labor_force/employed/unemployed` (`:2794-2805`). Foi com eles que a §18.3.2 foi feita; a série diária permitiria separar o serrilhado da deriva dia a dia.
+5. **`service_jobs_posted` / `service_flow_floor` / `service_flow_constrained` por nação.** Publicados só em `get_city_status` (`economy_sim.cpp:6263-6269`); a sonda não agrega. É a série que decide se o freio é caixa, demanda ou piso.
+6. **Preço da comida por nação ao longo do ano.** Só existe `food_price_ratio` no fecho (P365/P1) e o `wheat.ma30` mundial.
+7. **Desemprego por escolaridade** (só `underemployment_by_level` é publicado).
+
+### 18.7 Reprodutibilidade
+
+Sem Godot. Só leitura do raw (367,6 MB) com streaming por seção (o `r5_diag` tem 364 MB e não cabe em `json.loads` inteiro). Nesta máquina `python` = `C:\Users\artur\AppData\Local\Python\bin\python.exe` (o alias do WindowsApps não resolve):
+
+```
+python G:/opengs_tmp/r6/p18_extract.py      # food_series/food_chain/r3_diag + r5.csv (65.335 linhas)
+python G:/opengs_tmp/r6/p18_pools.py        # pools_nation.csv (d0/d10/d90/d365, 179 nações)
+python G:/opengs_tmp/r6/p18_food6.py        # pernas por nação, deflator mundial, portão vs resto
+python G:/opengs_tmp/r6/p18_ilo3.py         # contagem ±2 p.p. por dia
+python G:/opengs_tmp/r6/p18_v0.py           # E0/L, u_impl, v0/sep·E
+python G:/opengs_tmp/r6/p18_prev.py         # os cinco 365 d anteriores (food_gate)
+```
+
+Saídas em `G:/opengs_tmp/r6/p18_out/`. Este diagnóstico **não alterou nenhum outro arquivo do repo**: `data/definitions/`, `project.godot`, `docs/economy_ai/decisions.json` e o núcleo C++/GDScript **intocados**; nenhum flip, nenhuma rodada. A alteração pendente que já existia em `docs/economy_ai/decisions.json` no worktree **não** foi incluída no commit.
+
