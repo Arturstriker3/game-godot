@@ -92,6 +92,14 @@ struct Plan {
 	double aggregate_count = 0.0;
 	double shortfall_land = 0.0;  // t/dia que nao coube na zona IND
 	double shortfall_jobs = 0.0;  // postos de planta cortados pelo teto ILO
+	// §17.2.4: teto em cadeia I >= MFG >= 16. `cap_16` e' a soma dos postos
+	// que as 16 categorias podem ocupar, derivada da share da classe no VA
+	// da manufatura (G1) sobre o cap_IND; o emprego ISIC 2 digitos nao esta
+	// carregado, entao a fonte e' publicada como proxy declarado.
+	double cap_16 = 0.0;              // postos (soma das cidades)
+	double shortfall_cap16 = 0.0;     // postos cortados pelo cap_16
+	bool cap_16_available = false;    // alguma nacao com dado de classe
+	std::string cap_16_source;        // proveniencia publicada
 	double icon_capped_share = 0.0;
 	// §17.2.5/G3: estoque de abertura dos INSUMOS de cada linha que consome
 	// (finais e intermediarios), em dias de consumo da propria capacidade.

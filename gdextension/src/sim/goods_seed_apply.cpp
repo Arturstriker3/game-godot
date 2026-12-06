@@ -175,7 +175,10 @@ void SimCore::seed_goods_day0() {
 		building.equipment = 1.0;
 		building.equipment_active = true;
 		building.ramp_days = 0;
-		building.strategic = true;
+		// §17.2.6: `strategic` e' muleta declarada so' da icônica (categoria
+		// ainda sem demanda realizada), com data para morrer. A cauda
+		// agregada e a cadeia de insumos NAO sao estrategicas.
+		building.strategic = row.iconic;
 		const std::size_t building_index = ws_.buildings.size();
 		ws_.buildings.push_back(std::move(building));
 		const std::size_t city_index = static_cast<std::size_t>(
@@ -201,6 +204,10 @@ void SimCore::seed_goods_day0() {
 	ws_.day0_goods_report.firm_count = plan.aggregate_count;
 	ws_.day0_goods_report.shortfall_land = plan.shortfall_land;
 	ws_.day0_goods_report.shortfall_jobs = plan.shortfall_jobs;
+	ws_.day0_goods_report.shortfall_cap16 = plan.shortfall_cap16;
+	ws_.day0_goods_report.cap_16 = plan.cap_16;
+	ws_.day0_goods_report.cap_16_available = plan.cap_16_available;
+	ws_.day0_goods_report.cap_16_source = plan.cap_16_source;
 	ws_.day0_goods_report.icon_capped_share = plan.icon_capped_share;
 	for (const goods_seed::CategoryReport& report : plan.categories) {
 		ws_.day0_goods_report.coverage[report.id] = report.icon_share;

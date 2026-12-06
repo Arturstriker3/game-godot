@@ -1357,12 +1357,52 @@ Dictionary EconomySim::get_goods_seed_info() const {
 	out["firm_count"] = report.firm_count;
 	out["shortfall_land"] = report.shortfall_land;
 	out["shortfall_jobs"] = report.shortfall_jobs;
+	// §17.2.4: teto em cadeia, publicado com a fonte/proxy declarado.
+	out["cap_16"] = report.cap_16;
+	out["cap_16_available"] = report.cap_16_available;
+	out["cap_16_source"] = String(report.cap_16_source.c_str());
+	out["shortfall_cap16"] = report.shortfall_cap16;
 	out["icon_capped_share"] = report.icon_capped_share;
 	Dictionary coverage;
 	for (const auto& row : report.coverage) {
 		coverage[String(row.first.c_str())] = row.second;
 	}
 	out["coverage"] = coverage;
+	// Alocacao publicada (nao e' save): capacidade semeada por nacao x
+	// categoria, so' das linhas `SEED-GOODS-*`. Permite comparar com o share
+	// do dado G1 sem confundir com a industria pre-existente do bootstrap.
+	Dictionary nations;
+	for (const Building& building : ws_.buildings) {
+		if (building.id.rfind("SEED-GOODS-", 0) != 0
+				|| building.resource.empty() || building.city.empty()) {
+			continue;
+		}
+		std::string nation;
+		const auto lookup = ws_.city_lookup.find(building.city);
+		if (lookup != ws_.city_lookup.end()
+				&& lookup->second >= 0
+				&& lookup->second < static_cast<int>(ws_.cities.size())) {
+			nation = ws_.cities[static_cast<std::size_t>(
+				lookup->second)].nation;
+		} else {
+			for (const City& city : ws_.cities) {
+				if (city.id == building.city) {
+					nation = city.nation;
+					break;
+				}
+			}
+		}
+		if (nation.empty()) {
+			continue;
+		}
+		const String tag(nation.c_str());
+		Dictionary row = nations.get(tag, Dictionary());
+		const String good(building.resource.c_str());
+		row[good] = double(row.get(good, 0.0))
+			+ std::max(0.0, building.capacity);
+		nations[tag] = row;
+	}
+	out["nations"] = nations;
 	return out;
 }
 
@@ -1924,6 +1964,8 @@ void EconomySim::set_goods_production(const Dictionary& values) {
 		category.id = std::string(String(key).utf8().get_data());
 		category.world_value_usd = std::max(0.0,
 			double(entry.get("world_value_usd", 0.0)));
+		category.isic_class =
+			std::string(String(entry.get("class", "")).utf8().get_data());
 		const Dictionary nations = entry.get("nations", Dictionary());
 		for (const Variant& nation_key : nations.keys()) {
 			const Dictionary nation = nations.get(nation_key, Dictionary());
@@ -1931,8 +1973,18 @@ void EconomySim::set_goods_production(const Dictionary& values) {
 			if (!std::isfinite(share) || share <= 0.0) {
 				continue;
 			}
-			category.nations.push_back({
-				std::string(String(nation_key).utf8().get_data()), share});
+			const std::string nation_id =
+				std::string(String(nation_key).utf8().get_data());
+			category.nations.push_back({nation_id, share});
+			// §17.2.4: share da classe no VA da manufatura (G1). E' a
+			// unica medida de classe carregada; o seed a declara como
+			// proxy do emprego MFG/ISIC ao publicar `cap_16`.
+			const double class_share =
+				double(nation.get("class_share_of_manufacturing", 0.0));
+			if (std::isfinite(class_share) && class_share > 0.0) {
+				category.class_share_of_manufacturing[nation_id] =
+					std::min(1.0, class_share);
+			}
 		}
 		if (category.id.empty() || category.nations.empty()) {
 			continue;

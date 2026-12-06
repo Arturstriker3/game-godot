@@ -222,6 +222,40 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		return plan;
 	}
 	plan.target_value = world_basket;
+	// G5 (§17.4.1): o split do alvo por categoria e' o ICP/COICOP carregado
+	// em `goods_consumption_shares`. Sem o dado, cai no share de producao
+	// mundial do G1 (proxy declarado do G2) — nunca inventa categoria.
+	const bool icp_loaded = ws.goods_consumption_loaded
+		&& !ws.goods_consumption_shares.empty();
+	// §17.2.4: peso das 16 no emprego manufatureiro. O G1 carrega a share da
+	// CLASSE ISIC no VA da manufatura (ou mediana do grupo); somamos cada
+	// classe UMA vez por nacao (varias categorias compartilham C26/C21/C31).
+	// Sem o dado, o cap_16 fica indisponivel e o teto efetivo segue cap_IND.
+	std::map<std::string, double> class_share_16_by_nation;
+	{
+		std::map<std::string, std::set<std::string>> seen_classes;
+		for (const ProductionCategory& category : data.categories) {
+			if (category.isic_class.empty()) {
+				continue;
+			}
+			for (const auto& row : category.nations) {
+				const auto share = category.class_share_of_manufacturing.find(
+					row.first);
+				if (share == category.class_share_of_manufacturing.end()) {
+					continue;
+				}
+				if (!seen_classes[row.first].insert(
+						category.isic_class).second) {
+					continue;
+				}
+				class_share_16_by_nation[row.first] +=
+					std::max(0.0, share->second);
+			}
+		}
+		for (auto& row : class_share_16_by_nation) {
+			row.second = std::clamp(row.second, 0.0, 1.0);
+		}
+	}
 
 	std::vector<Row> final_rows;
 	std::set<std::string> final_products;
@@ -244,14 +278,41 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		}
 		const int level = goods_level(category.id);
 		const double fraction = seeded_fraction(level);
-		const double share = std::max(0.0, category.world_value_usd)
-			/ total_world_value;
-		report.value_target = world_basket * share;
-		report.target_units = report.value_target / price;
+		const double production_share = std::max(0.0,
+			category.world_value_usd) / total_world_value;
+		// §17.2.1: alvo_valor_n,c = B_n x share_ICP(n,c). O share de
+		// producao mundial so' e' fallback para nacao sem ICP (declarado).
+		double value_target = 0.0;
+		if (icp_loaded) {
+			for (const auto& row : nation_goods_value) {
+				const double nation_value = std::max(0.0, row.second);
+				if (nation_value <= 1e-9) {
+					continue;
+				}
+				double icp_share = production_share;
+				const auto icp =
+					ws.goods_consumption_shares.find(row.first);
+				if (icp != ws.goods_consumption_shares.end()
+						&& product >= 0
+						&& product < static_cast<int>(icp->second.size())) {
+					icp_share = std::max(0.0,
+						icp->second[static_cast<std::size_t>(product)]);
+				}
+				value_target += nation_value * icp_share;
+			}
+		} else {
+			value_target = world_basket * production_share;
+		}
+		report.value_target = value_target;
+		report.target_units = value_target / price;
 		report.x_required = 0.0;
 
-		// Alvo nacional (valor -> toneladas). O share global do dado e' o
-		// proxy declarado do split ICP ate' o G5 (`goods_consumption_shares`).
+		// §17.2.2: a CAPACIDADE semeada segue quem o DADO diz que produz
+		// (share_n,c), nao o tamanho da demanda da nacao. O total mundial da
+		// categoria e' a demanda (ICP) x seed_fraction; a distribuicao entre
+		// produtores e' o share do G1. Quem nao produz nao ganha planta: a
+		// demanda dele fica para o comercio/importacao e aparece no
+		// `shortfall_offer` do canal G5 existente.
 		struct NationTarget {
 			std::string nation;
 			double share = 0.0;
@@ -261,23 +322,26 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		};
 		std::vector<NationTarget> targets;
 		double share_sum = 0.0;
+		double producer_share_sum = 0.0;
 		for (const auto& row : category.nations) {
-			const double nation_share = std::max(0.0, row.second);
-			if (nation_share <= 0.0) {
-				continue;
-			}
-			const auto value = nation_goods_value.find(row.first);
-			if (value == nation_goods_value.end() || value->second <= 1e-9) {
-				continue;
-			}
-			NationTarget target;
-			target.nation = row.first;
-			target.share = nation_share;
-			target.target_units = value->second * share / price;
-			target.seed_units = target.target_units * fraction;
-			if (target.seed_units > 1e-9) {
-				targets.push_back(target);
-				share_sum += nation_share;
+			producer_share_sum += std::max(0.0, row.second);
+		}
+		if (producer_share_sum > 1e-12) {
+			const double world_seed_units = report.target_units * fraction;
+			for (const auto& row : category.nations) {
+				const double nation_share = std::max(0.0, row.second);
+				if (nation_share <= 0.0) {
+					continue;
+				}
+				NationTarget target;
+				target.nation = row.first;
+				target.share = nation_share / producer_share_sum;
+				target.target_units = world_seed_units * target.share;
+				target.seed_units = target.target_units;
+				if (target.seed_units > 1e-9) {
+					targets.push_back(target);
+					share_sum += target.share;
+				}
 			}
 		}
 		std::sort(targets.begin(), targets.end(),
@@ -519,6 +583,34 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		planned_capacity[row.city] += std::max(0.0, row.capacity);
 		planned_count[row.city] += std::max(0.0, row.count);
 	}
+	// §17.2.4: cap_16 por cidade = cap_IND x share das 16 classes (G1).
+	// Sem a share da classe a nacao nao tem cap_16 (publica no_data) e o
+	// teto efetivo continua cap_IND — nunca inventa emprego.
+	std::map<std::string, double> cap16_by_city;
+	std::map<std::string, bool> cap16_available_by_city;
+	for (const City& city : ws.cities) {
+		const double cap_ind_city = std::max(0.0,
+			city.day0_industry_jobs_ilo);
+		double share16 = 1.0;
+		bool available = false;
+		const auto class_share = class_share_16_by_nation.find(city.nation);
+		if (class_share != class_share_16_by_nation.end()
+				&& class_share->second > 1e-9) {
+			share16 = class_share->second;
+			available = true;
+		}
+		const double cap16_city = cap_ind_city * share16;
+		cap16_by_city[city.id] = cap16_city;
+		cap16_available_by_city[city.id] = available;
+		plan.cap_16 += cap16_city;
+		plan.cap_16_available = plan.cap_16_available || available;
+	}
+	plan.cap_16_source = plan.cap_16_available
+		? "goods_production_2026:class_share_of_manufacturing (VA) sobre "
+			"cap_IND; emprego ISIC 2 digitos ausente"
+		: "no_data: share da classe no VA da manufatura ausente; teto "
+			"efetivo = cap_IND";
+
 	for (const City& city : ws.cities) {
 		const auto jobs_row = planned_jobs.find(city.id);
 		if (jobs_row == planned_jobs.end() || jobs_row->second <= 1e-9) {
@@ -529,8 +621,16 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		const double cap_room = std::max(0.0, industry_cap - existing);
 		double room = cap_room;
 		const auto land_row = land_room_jobs.find(city.id);
-		if (land_row != land_room_jobs.end()) {
-			room = std::min(room, std::max(0.0, land_row->second));
+		const bool land_available = land_row != land_room_jobs.end();
+		const double land_room = land_available
+			? std::max(0.0, land_row->second) : cap_room;
+		room = std::min(room, land_room);
+		const double cap16 = cap16_by_city[city.id];
+		const bool cap16_available = cap16_available_by_city[city.id];
+		const bool cap16_binds = cap16_available
+			&& cap16 + 1e-9 < room;
+		if (cap16_binds) {
+			room = cap16;
 		}
 		const double planned = jobs_row->second;
 		if (planned <= room + 1e-9) {
@@ -547,8 +647,11 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		}
 		const double capacity_short = planned_capacity[city.id] * (1.0 - factor);
 		plan.shortfall_jobs += planned - room;
-		if (land_row != land_room_jobs.end()
-				&& land_row->second + 1e-9 < cap_room) {
+		if (cap16_binds) {
+			plan.shortfall_cap16 += planned - room;
+		}
+		if (!cap16_binds && land_available
+				&& land_room + 1e-9 < cap_room) {
 			plan.shortfall_land += capacity_short;
 			plan.shortfall_land_by_city[city.id] = capacity_short;
 		}

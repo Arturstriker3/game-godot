@@ -15,6 +15,12 @@ struct GoodsProductionCategory {
 	std::string id;
 	double world_value_usd = 0.0;
 	std::vector<std::pair<std::string, double>> nations;  // ISO3 -> share
+	// G1: classe ISIC Rev.4 da categoria (ex. "C14") e share da classe no
+	// valor adicionado da manufatura por nacao. O plano §17.2.4 usa a soma
+	// das classes unicas das 16 como proxy DECLARADO do peso das 16 no
+	// emprego manufatureiro (o emprego ISIC 2 digitos nao esta carregado).
+	std::string isic_class;
+	std::map<std::string, double> class_share_of_manufacturing;
 
 	double nation_share(const std::string& nation) const {
 		for (const auto& row : nations) {
@@ -53,6 +59,10 @@ struct GoodsSeedReport {
 	double firm_count = 0.0;
 	double shortfall_land = 0.0;
 	double shortfall_jobs = 0.0;
+	double shortfall_cap16 = 0.0;
+	double cap_16 = 0.0;
+	bool cap_16_available = false;
+	std::string cap_16_source;
 	double icon_capped_share = 0.0;
 	std::map<std::string, double> coverage;  // categoria -> share coberto
 };
