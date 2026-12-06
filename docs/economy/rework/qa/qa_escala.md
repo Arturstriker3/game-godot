@@ -246,3 +246,229 @@ Somente leitura + derivações; nenhum run de mundo, teste ou gate.
 > Capturas de UI e de mapa: **não executadas** — a tarefa é de relatório e não
 > houve mudança visual nesta rodada. Re-caracterização de 365 d: **não
 > executada** (sem artefato no HEAD).
+
+---
+
+# QA independente — Seção 2: distribuição ILO por nação (C1–C4, condição 2)
+
+- Worktree/branch: `G:/projetos/opengs-wt-r6`, `rework/r6-trabalho`.
+- Pacote avaliado: `a6d147b2` (§15, diagnóstico) → `2d820c6f` (código, dados e
+  testes) → `9625e65f` (§16 e `GAME_STATE.md`).
+- Data: 2026-12-05. Autor do QA: qa-docs (DeepSeek Flash).
+- Escopo: **condição 2 do flip** — §11.6: `unemployment_ilo` a ±2 p.p. do alvo
+  por nação e global em [3,27; 8,22]%. Sonda/gates só na mão do lock; nenhum
+  arquivo de jogo foi alterado por este QA.
+
+## 11. Veredito
+
+**Aprovado com ressalvas.** O mecanismo do pacote está implementado como o
+desenho descreve, o OFF não foi tocado, a suíte está verde e a sonda de 10 d
+reproduz **172/172** bit a bit. A ressalva é de resultado, não de
+implementação: no **90 d** a condição 2 **não fecha** — 13/172 nações ficam
+fora de ±2 p.p., **todas para cima**, num viés sistemático que cresce de forma
+quase linear. Isso não é declarado no §16 (que não rodou o 90 d); precisa ser
+declarado com tolerância e tratado antes do flip.
+
+## 12. O que foi reproduzido (não só lido)
+
+| # | Comando | Saída | Exit |
+|---|---|---|---:|
+| 1 | rebuild `sim_unit_tests` (ninja) + `gdextension/build-unit-tests/sim_unit_tests.exe` | `ninja: no work to do` (binário = HEAD); **408 casos / 14.340 asserções, 0 falhas** | 0 |
+| 2 | gate 10 d OFF, sem flags (`c1_world_ai_365.gd --days=10 --r5-diag`), sob `run_locked.ps1` | `trajectory=d5365133`, drift −0,0035024, comida 0/179, 0 falências/0 violações/0 travados; pico 1,13 GB | 0 |
+| 3 | RT OFF 31 = 30+1 (`economy_save_load_roundtrip_test.gd`), sob lock | save `7f53cd2e…`, status `634fabfe…`, `load diff: nenhum`, 0 diffs; pico 0,72 GB | 0 |
+| 4 | sonda ON 10 d (`day0_probe_test.gd --days=10 --nations=all`), sob lock | **172/172**, global 5,4223% (alvo pw 5,3044%); **idêntica** ao artefato do pacote (Δu máx = 0); pico 0,82 GB | 0 |
+| 5 | recomputo do 90 d a partir de `ilo_fix_on90_raw.json` | **159/172**, global 5,5725% (alvo 5,2009%, +0,372 p.p.); drift −0,003865; 0/0/0; `trajectory=e466bca7` | — |
+| 6 | baseline com **os mesmos flags** (`escala_h5_on90.json`, `9a9280a9`) | 51/172, global 2,6531%; `escala_sustB_on90.json` (`96c44cd1`): 50/172, 2,6544% | — |
+| 7 | conferência dos dados: 170 observados × 9 proxies | 0 linhas observadas alteradas; os 9 proxies = mediana declarada do grupo/global (reproduzida à mão), soma 1,000000 | — |
+
+Números do 90 d do pacote conferem com o material: drift −0,0039, 0
+falências/violações, `e466bca7`. O 90 d **não foi reexecutado** (custo/tempo);
+o resumo foi recalculado do bruto determinístico e confere com o
+`ilo_fix_on90.json`.
+
+## 13. Código × desenho (C1–C4) e referências
+
+| Item | Onde | Veredito |
+|---|---|---|
+| C1 seed `u_formal = u_alvo` | `gdextension/src/sim/day0_realistic.cpp:313-316` | OK — sem `/ (1−inf)`; `desempregado = alvo×L`, `empregado = L−desempregado`; `service+agri+ind = employed` preservado |
+| C1 métrica ON `u_ilo = desempregado/L` | `employment.h:127-136` (`published_ilo_rate`) | OK — os 3 pontos de publicação (`status_city.cpp:132`, `status_nation.cpp:531`, `economy_sim.cpp:4499`) usam o helper; OFF delega a `unemployment_ilo_rate` |
+| C2 `s* = u_alvo`; `match = sep(1−s*)/s*` | `employment.h:60-96`; aplicado em `labor.cpp:697-708` | OK — `sep = 0,02` global, `match ∈ [1e-9, 1]`, override explícito vence, nação sem alvo no default |
+| C2 coerência com C1-A | `employment.h:60-71` (comentário e fórmula) | Coerente: com `s* = u_alvo`, `sep/(match+sep) = u_alvo`; a métrica ON é a taxa formal. Ver §16 abaixo o limite estrutural |
+| C3 EMA/V_posted do seed | `day0_realistic.cpp:478-500, 540-547` | OK — `EMA = jobs_ilo/jpu`, `V_posted = jobs_ilo`, marcador `service_demand_day`; `seed_services_demand` respeita o marcador (`services.cpp:775`) |
+| C4 pipeline (9 `no_data`) | `tools/data_pipeline/build_sector_employment.py:426-479` | OK — mesma regra de mediana (`PROXY_MIN_GROUP_N=5`; INX → global), `status=proxy`, `proxy=true`, `coverage.proxy_fill` |
+| C4 loader | `definitions_loader.cpp:1340, 1366-1382` | OK — lê `proxy`, publica `proxy_flag`; a linha proxy passa `valid` (soma = 1) e o seed não cai no `continue` |
+
+- **Referências do §15 conferem** com o commit `a6d147b2`: fórmula em
+  `day0_realistic.cpp:309-311` e clamp em `:312` (o texto diz "~309/~312");
+  `continue` do setor em `:155` ("~150"); `services.cpp:785` do
+  `seed_services_demand` é exato.
+- O §16 **não cita arquivo:linha**, só identificadores — todos existem e batem
+  (conferidos acima). O §16 também não tem números do 90 d.
+- O acoplamento C3 × `services_demand` é seguro: `day0_realistic` só é válido
+  com `services_demand + informality_endogenous + investment_endogenous`
+  (`definitions_loader.cpp:923-935`; combinação inválida desliga a flag e
+  emite `push_error`).
+
+## 14. Gating e determinismo
+
+- **OFF intacto.** O gate 10 d OFF reproduzido agora dá `d5365133` (mesmo hash,
+  mesmo drift −0,0035024, mesmo pico de comida 0/179). O caminho OFF de
+  `published_ilo_rate` é a própria `unemployment_ilo_rate`, bit a bit.
+- **RT OFF 31** reexecutado: `7f53cd2e…`/`634fabfe…`, 0 diffs — iguais aos pins
+  do §16. **RT ON 31** não foi reexecutado (artefato do pacote já mostra
+  `18bf2487…`/`4d12f59f…`, 0 diffs, 46,69 MB, rodado depois do commit).
+- **Determinismo da sonda:** a sonda ON 10 d reproduzida é **bit-idêntica** ao
+  `ilo_fix_on10.json` do pacote (172/172, global 5,4223%, Δu = 0 por nação).
+
+## 15. Testes — 408/408 e o que os novos casos cobrem
+
+`sim_unit_tests` **408/408** (14.340 asserções), rebuild = no work to do.
+
+| Caso | Cobre o que diz? | Lacuna |
+|---|---|---|
+| `ESCALA C1` (8 nações) | Sim no nível da fórmula: empregado > 0, `u_formal = alvo`, métrica ON = alvo, OFF = alvo×(1−inf). | Usa a nação de bolso `AAA` (não as linhas de dado); não checa postos de serviço/agro/indústria nem o estoque informal |
+| `ESCALA C2` | Só as funções puras: `sep/(match+sep) = s*` e saturação em 0,999. | **Não testa o fio em `labor.cpp`**: aplicação por nação, precedência do override e ramo "sem alvo → default" |
+| `ESCALA C3` | Sim para o seed: `ΣEMA×jpu = ΣV_posted = day0_service_jobs_ilo` e marcador = dia. | Não testa o consumo no 1º tick nem que `seed_services_demand` pula de fato |
+| C4 | **Não há teste unitário.** | Falta o óbvio: loader aceita `proxy` como `valid`, `proxy_flag` no info, e o seed semeia DMA/KNA/LBY |
+
+Não há teste de regressão dos 13 fora de ±2 p.p. no 90 d — o próprio gate é o
+teste; um caso determinístico de 90 d é caro e não é o papel da suíte.
+
+## 16. Resultado 90 d — os 13 fora de ±2 p.p.
+
+| grupo | n | dentro ±2 | ILOsim(pw) | ILOalvo(pw) | viés (p.p.) |
+|---|---:|---:|---:|---:|---:|
+| LIC | 26 | 19 | 7,01% | 5,78% | +1,22 |
+| LMC | 47 | 43 | 5,35% | 4,91% | +0,44 |
+| UMC | 45 | 44 | 5,74% | 5,60% | +0,13 |
+| HIC | 53 | 52 | 4,92% | 4,81% | +0,12 |
+| INX | 1 | 1 | 8,25% | 7,53% | +0,73 |
+| **total** | **172** | **159** | **5,57%** | **5,20%** | **+0,37** |
+
+| tag | grupo | erro (p.p.) | sim | alvo |
+|---|---|---:|---:|---:|
+| LSO | LMC | +4,17 | 22,87% | 18,70% |
+| MWI | LIC | +3,74 | 19,15% | 15,41% |
+| MOZ | LIC | +3,39 | 10,18% | 6,79% |
+| SWZ | LMC | +2,99 | 31,71% | 28,71% |
+| SSD | LIC | +2,89 | 15,19% | 12,30% |
+| NER | LIC | +2,86 | 3,26% | 0,40% |
+| NAM | UMC | +2,85 | 38,04% | 35,19% |
+| DJI | LMC | +2,84 | 40,02% | 37,17% |
+| UGA | LIC | +2,77 | 10,28% | 7,51% |
+| YEM | LIC | +2,57 | 16,04% | 13,47% |
+| CZE | HIC | +2,23 | 5,02% | 2,79% |
+| BDI | LIC | +2,22 | 3,25% | 1,03% |
+| TJK | LMC | +2,00 | 2,08% | 0,08% |
+
+Classificação: **resíduo sistemático de transição, não ruído e não a causa do
+§15.** Evidência:
+
+1. **Todas as 13 são "sobre"** (0 sub); no baseline eram 105 sub. O colapso
+   uniforme do §15(c) sumiu (`match` por nação funcionou no dia 1: as 13
+   partem exatamente do alvo).
+2. O viés é **geral e crescente**: 159/172 nações sobem do dia 1 ao 90
+   (mediana +0,36 p.p., média +0,59, p90 +1,51); a inclinação é ~constante
+   nas janelas 31→61→90 (ex.: LSO +1,32 e +1,33 p.p./30 d) — não é um degrau
+   de seed nem ruído.
+3. Corr(drift, alvo) = 0,42; corr(drift, crescimento populacional) = 0,36;
+   corr(drift, informalidade) = 0,11; corr(drift, subemprego) = −0,32. O
+   mecanismo é o pêndulo de matching (a âncora é de **estoque**, como o
+   §15.4-C2 já ressalvava), não a informalidade.
+4. **Limite estrutural derivável do dado:** com `match ∈ (0,1]` e
+   `sep = 0,02`, o menor equilíbrio possível é `sep/(1+sep) = 1,96%`. Três
+   dos 13 (NER 0,40%, BDI 1,03%, TJK 0,08%) têm alvo abaixo disso e nunca
+   podem fechar ±2 p.p. se o drift positivo continuar. O §15.4-C2 não declara
+   esse piso.
+5. **LSO e MWI são do conjunto §15(e)** (seed inviável): o C1 curou o seed (10
+   d dentro), mas são justamente os dois piores do 90 d — a causa "estoque
+   inicial" foi tratada; a de "sustentação" não.
+6. A inclinação linear projeta piora além de 90 d; o gate de **365 d** (§11.6,
+   mesma banda) provavelmente reprova mais nações e precisa ser rodado antes
+   do flip.
+
+Conclusão da classificação: **não é resíduo "aceitável declarado"** (nada foi
+declarado no §16, que não rodou o 90 d) e **não é a causa do §15 não
+tratada** (o colapso e o seed inviável foram corrigidos). É um resíduo novo,
+de transição, com piso estrutural; a condição 2 fica **aberta** até (a)
+declaração com tolerância e (b) sonda de fluxo (`posted`, hires/sep) que
+explique o drift por nação.
+
+## 17. Comida v2 — 28/179 vs 27/179: a contagem esconde a cauda
+
+Contra o baseline **de mesmos flags** (`escala_h5_on90`, 27/179):
+
+| indicador | h5 (9a9280a9) | pós C1–C4 | Δ |
+|---|---:|---:|---:|
+| abaixo de 0,975 | 27 | 28 | +1 |
+| abaixo de 0,950 | 24 | 25 | +1 |
+| abaixo de 0,900 | 20 | 23 | +3 |
+| abaixo de 0,800 | 17 | 19 | +2 |
+| p10 | 0,806 | 0,678 | −0,128 |
+| média | 0,9421 | 0,9346 | −0,0075 |
+
+- **ESP/GBR não "entraram"**: já estavam abaixo no baseline (0,968 / 0,972) e
+  praticamente não mudaram (Δ +0,0000 / −0,0004). Quem entrou foi **CIV**
+  (1,0000 → 0,9391). A premissa do brief está invertida.
+- A contagem é o indicador mais fraco: a cauda esquerda piorou muito em
+  magnitude — **TCD 0,901 → 0,438**, **SOM 0,791 → 0,551**, GNQ 0,409 → 0,243,
+  HTI 0,954 → 0,842, MNG 0,565 → 0,454; e melhorou em VCT (0,281 → 0,365) e
+  SDN (0,375 → 0,407). É redistribuição entre nações, com média pior; a
+  divergência aparece tarde (médias dos dias 1/5/10 idênticas, dia 30 difere
+  0,0002, e a cauda separa entre 61 e 90 d).
+- A comida já é pendência declarada (QA §9: 27/179 vs gate 0/179). O pacote
+  **não** a piora por construção, mas o mascaramento da cauda precisa ser
+  declarado e o TCD investigado pelo dono da comida.
+
+## 18. Doutrina
+
+- **Sem flip de default:** `rework.json` mantém `day0_realistic=false` e
+  `services_demand=false`; nenhum commit toca `project.godot` nem
+  `rework.json`. Flags off não mudam o OFF (gate `d5365133`).
+- **Sem número calibrado:** C1 usa o alvo ILOSTAT; C2 usa `sep` global e o
+  alvo; C3 usa `jobs_per_unit`/pesos do setor; C4 usa a mediana declarada
+  (conferi os 9 valores contra a regra: batem exatamente, inclusive SAH no
+  global). As únicas constantes novas são guardas de borda (`0,999` e `1e-9`).
+- **`docs/economy_ai/decisions.json`:** os commits não o tocam. O worktree o
+  traz **modificado desde 15:24** (antes do pacote; efeito de run de gate) —
+  não pertence ao pacote e não pode entrar em commit (`git add -A` é
+  armadilha).
+- **Trailers:** os dois commits têm exatamente `Co-Authored-By: Claude Fable 5
+  <noreply@anthropic.com>` e `Claude-Session:
+  https://claude.ai/code/session_015K1t1hkbGLS1SJrL54f2Jm`. Cosmético: o
+  subject de `2d820c6f` traz **BOM (U+FEFF)**, padrão que já vinha de
+  `b7555afc`.
+- **Metadado de cobertura:** `sector_employment_2026.json` agora tem
+  `nations_with_data=179`/`nations_no_data=0` (com `nations_observed=170`) e
+  `_sources.json` `coverage: 179`. O validador
+  (`validate_data_pipeline.py:330`) só checa a identidade — proxy passou a
+  contar como dado. `coverage.proxy_fill` preserva a verdade; o rótulo devia
+  dizer "179 (170 observados + 9 proxy)".
+
+## 19. Achados por severidade
+
+| Sev. | Achado | Evidência |
+|---|---|---|
+| **Alta** | 90 d não fecha a condição 2: 13/172 fora de ±2 p.p., todas positivas, drift sistemático e linear; não declarado no §16 | §16 aqui; `ilo_fix_on90_raw.json` d1/31/61/90 |
+| **Alta** | Piso estrutural `match ≤ 1` → mínimo 1,96%: alvos abaixo disso (NER/TJK/BDI) não têm como fechar ±2 p.p. com drift; o §15.4-C2 não declara | `employment.h:82-88`; tabela §16 |
+| **Média** | Comida: contagem 28/27 esconde a cauda (p10 0,806→0,678; TCD 0,901→0,438; SOM 0,791→0,551) | `food_gate_v2` dos dois brutos |
+| **Média** | Lacunas de teste: C4 sem teste; C2 sem teste do fio em `labor.cpp`/override/default; C3 só o seed | §15 acima |
+| **Baixa** | Baseline do artefato do 90 d hardcoded em 50/172 e 2,597% (teórico) vs medido com os mesmos flags 51/172 e 2,653% | `ilo_fix_post90.py:105-111` e recomputo §12 |
+| **Baixa** | Cobertura de dados passou a contar 9 proxies como "com dado" (`179/0`; `_sources coverage: 179`) | arquivos e validador |
+| **Baixa (cosmético)** | BOM no subject de `2d820c6f` | `git show` |
+| **Info** | `decisions.json` modificado no worktree (15:24, pré-existente) | `git status` |
+
+## Anexo C — Comandos e artefatos desta seção
+
+| # | Comando (resumo) | Artefato |
+|---|---|---|
+| 1 | `cmake --build gdextension/build-unit-tests --target sim_unit_tests` + exe | `gdextension/build-unit-tests/sim_unit_tests.exe` |
+| 2 | `run_locked.ps1 -Script res://tools/c1_world_ai_365.gd` (args `--days=10 --r5-diag`) | `G:/opengs_tmp/r6/qa_ilo_off10.{args,json,out,err}` |
+| 3 | `run_locked.ps1 -Script res://tools/economy_save_load_roundtrip_test.gd` (args `--days=31 --save-at=30 --tag=qa_ilo_rt_off31`) | `G:/opengs_tmp/r6/qa_ilo_rt_off31.*` |
+| 4 | `run_locked.ps1 -Script res://tools/day0_probe_test.gd` (args `--days=10 --nations=all`) | `G:/opengs_tmp/r6/qa_ilo_on10.{args,json,out,err}` |
+| 5 | `python ilo_fix_post.py qa_ilo_on10_raw.json qa_ilo_on10.json` | `G:/opengs_tmp/r6/qa_ilo_on10.json` |
+| 6 | `python qa_ilo_compare.py` (baselines + food diff, só leitura) | `G:/opengs_tmp/r6/qa_ilo_compare.py` |
+
+> Nenhum comando destrutivo de Git; nenhum merge/push/stash/reset. Run sob o
+> lock global `G:/opengs_tmp/opengs_godot_test.lock`; guarda de 6 GB nunca
+> mordeu (picos 0,72 / 0,82 / 1,13 GB).
