@@ -23,12 +23,15 @@
 #include "sim/employment.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
+#include "sim/save_value.h"
 #include "sim/sim_labor.h"
 #include "sim/sim_types.h"
 #include "sim/world_state.h"
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 #include <string>
 
 using doctest::Approx;
@@ -440,6 +443,123 @@ TEST_CASE("ESCALA C2: friccao por nacao reproduz o alvo no equilibrio") {
 	CHECK(floor_match <= 1.0);
 }
 
+// C2-b (ESCALA §15.4): o FIO do laboratorio, nao so' as funcoes puras. O
+// `labor.cpp` deriva a friccao do alvo da nacao (`c2_match_rate_month`) quando
+// `day0_realistic` esta' ON e nao ha override explicito; nacao sem alvo fica no
+// match global legado. O override explicito de `people.*_rate_month` vence a
+// derivacao; com a flag OFF o alvo por nacao nao entra (match global de hoje).
+//
+// A sonda mede o pool DEPOIS de dois `labor_day`: o primeiro semeia as celulas
+// (o passo de matching nao roda) e o segundo aplica as taxas. Entre os dois,
+// 20% do emprego da celula e' liberado para que exista desemprego concorrendo a
+// vaga; com vaga/caixa fartos a contratacao e' `match_day x desempregados`.
+struct LaborProbeOutcome {
+	double employed = 0.0;
+	double unemployed = 0.0;
+};
+
+LaborProbeOutcome run_c2_labor_probe(bool day0_realistic, bool rates_valid,
+		bool has_target, double target, double match_month) {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	prime_persistent_employment(world);
+	world.core.set_day0_realistic(day0_realistic);
+	world.core.seed_day0_realistic();
+	if (has_target) {
+		world.ws.unemployment_rates["AAA"] = target;
+	} else {
+		world.ws.unemployment_rates.erase("AAA");
+	}
+	if (rates_valid) {
+		// Override explicito do laboratorio (mesma regra do loader).
+		world.ws.people_rework.employment_rates_valid = true;
+		world.ws.people_rework.match_rate_month = match_month;
+		world.ws.people_rework.separation_rate_month =
+			ogs::employment::kSeparationRateMonth;
+	}
+	// Caixa e vaga de servico fartos: o matching aplica a taxa cheia ao pool.
+	for (ogs::City& city : world.ws.cities) {
+		city.service_jobs = 400.0;
+		city.service_cash = 1.0e6;
+	}
+	// Dia 1: semeia as celulas persistentes com o E0/estoque.
+	world.ws.day += 1;
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	// Abre desemprego para o passo seguinte: 20% do emprego da celula.
+	for (ogs::City& city : world.ws.cities) {
+		for (ogs::CohortCell& cell : city.pop.cohorts) {
+			cell.employed *= 0.8;
+		}
+	}
+	// Dia 2: o unico passo que aplica `rates.match_day`.
+	world.ws.day += 1;
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	LaborProbeOutcome out;
+	for (const ogs::City& city : world.ws.cities) {
+		out.employed += city.pop.employed;
+		out.unemployed += city.pop.unemployed;
+	}
+	return out;
+}
+
+TEST_CASE("ESCALA C2: labor_day usa a friccao por nacao e o override vence") {
+	constexpr double kTarget = 0.10;
+	const double separation = ogs::employment::kSeparationRateMonth;
+	const double expected_match = ogs::employment::c2_match_rate_month(
+		kTarget, separation);
+	// C1-A: s* = u_alvo; match = sep x (1 - s*) / s* = 0,18.
+	CHECK(expected_match == Approx(0.18).epsilon(1e-12));
+
+	const LaborProbeOutcome c2 = run_c2_labor_probe(
+		true, false, true, kTarget, 0.0);
+	const LaborProbeOutcome explicit_derived = run_c2_labor_probe(
+		true, true, true, kTarget, expected_match);
+	const LaborProbeOutcome explicit_legacy = run_c2_labor_probe(
+		true, true, true, kTarget, ogs::employment::kMatchRateMonth);
+	const LaborProbeOutcome fallback = run_c2_labor_probe(
+		true, false, false, kTarget, 0.0);
+
+	// O match que a cidade usa e' o C2 da nacao: explicitar o mesmo valor
+	// produz o MESMO dia (nenhuma outra friccao no caminho).
+	CHECK(c2.employed == Approx(explicit_derived.employed).epsilon(1e-12));
+	CHECK(c2.unemployed
+		== Approx(explicit_derived.unemployed).epsilon(1e-12));
+	// O override explicito (0,75 legado) VENCE os 0,18 do C2: mais
+	// contratacoes no dia, menos desemprego no fim.
+	CHECK(explicit_legacy.unemployed < c2.unemployed - 1e-6);
+	CHECK(explicit_legacy.employed > c2.employed + 1e-6);
+	// Nacao sem alvo: fallback global legado (0,75 / 0,02).
+	CHECK(fallback.employed
+		== Approx(explicit_legacy.employed).epsilon(1e-12));
+	CHECK(fallback.unemployed
+		== Approx(explicit_legacy.unemployed).epsilon(1e-12));
+
+	// Flag OFF: o alvo por nacao nao e' lido; o match global legado fica
+	// inalterado (com e sem alvo no mapa, mesmo dia).
+	const LaborProbeOutcome off_target = run_c2_labor_probe(
+		false, false, true, 0.40, 0.0);
+	const LaborProbeOutcome off_no_target = run_c2_labor_probe(
+		false, false, false, 0.0, 0.0);
+	const LaborProbeOutcome off_legacy = run_c2_labor_probe(
+		false, true, true, 0.40, ogs::employment::kMatchRateMonth);
+	const LaborProbeOutcome off_zero = run_c2_labor_probe(
+		false, true, true, 0.40, 0.0);
+	CHECK(off_target.employed
+		== Approx(off_no_target.employed).epsilon(1e-12));
+	CHECK(off_target.unemployed
+		== Approx(off_no_target.unemployed).epsilon(1e-12));
+	CHECK(off_target.employed
+		== Approx(off_legacy.employed).epsilon(1e-12));
+	CHECK(off_target.unemployed
+		== Approx(off_legacy.unemployed).epsilon(1e-12));
+	// Contraprova: a sonda realmente sente o match (match 0 nao contrata).
+	CHECK(off_legacy.employed > off_zero.employed + 1e-6);
+}
+
 // C3 (ESCALA §15.4): `service_demand_ema` e `service_v_posted` nascem do
 // emprego de servico semeado (`day0_service_jobs_ilo / jobs_per_unit`), de
 // modo que a vaga do primeiro tick seja o proprio estoque semeado.
@@ -471,6 +591,119 @@ TEST_CASE("ESCALA C3: EMA e V_posted nascem do emprego de servico semeado") {
 	}
 }
 
+
+// C4 (ESCALA §15.4): as 9 nacoes `no_data` entram no dado por PROXY declarado
+// (mediana do grupo/global renormalizada), com `proxy=true`; o loader aceita a
+// linha como valida e publica a contagem em `proxy_flag`. As 170 observadas
+// NAO levam a flag — inclusive as 14 que ja' vinham de `group_median` sem
+// serem `no_data` (status "proxy", flag falsa). O doctest le o JSON REAL e
+// aplica a MESMA regra de aceitacao do loader (share em 1 +- 1e-4); depois
+// prova que o seed consome a linha proxy como VALIDA (DMA semeia o share de
+// servico do proxy, nunca kServiceShare=0,30).
+TEST_CASE("ESCALA C4: 9 no_data entram por proxy e o seed as consome") {
+	ogs::save::Value root;
+	std::string error;
+	REQUIRE(ogs::save::parse_json_file(std::string(OPENGS_REPO_DIR)
+		+ "/data/definitions/economy/sector_employment_2026.json",
+		root, error));
+	const ogs::save::Value empty;
+	const ogs::save::Value& nations = root.get("nations", empty);
+	REQUIRE(nations.get_type() == ogs::save::Value::DICTIONARY);
+	std::map<std::string, ogs::WorldState::SectorEmployment2026> parsed;
+	for (const auto& [tag, entry] : nations.entries()) {
+		if (entry.get_type() != ogs::save::Value::DICTIONARY) {
+			continue;
+		}
+		ogs::WorldState::SectorEmployment2026 row;
+		row.agriculture = double(entry.get("agri",
+			ogs::save::Value(-1.0)));
+		row.industry = double(entry.get("industry",
+			ogs::save::Value(-1.0)));
+		row.services = double(entry.get("services",
+			ogs::save::Value(-1.0)));
+		row.share_of_total = double(entry.get("share_of_total",
+			ogs::save::Value(-1.0)));
+		row.status = std::string(entry.get("status",
+			ogs::save::Value("")));
+		row.proxy = bool(entry.get("proxy", ogs::save::Value(false)));
+		// Regra de aceitacao do loader (definitions_loader.cpp: termos
+		// nao-negativos e soma em 1 +- 1e-4; a linha proxy tambem passa).
+		const double sum = row.agriculture + row.industry + row.services;
+		if (!std::isfinite(sum) || row.agriculture < 0.0
+				|| row.industry < 0.0 || row.services < 0.0
+				|| std::fabs(sum - 1.0) > 1e-4) {
+			continue;
+		}
+		row.valid = true;
+		parsed[tag] = row;
+	}
+	// 179 linhas aceitas (170 observadas + 9 proxy): nenhuma cai no
+	// `continue`, inclusive as 9 no_data.
+	CHECK(parsed.size() == 179);
+	int proxy_flag = 0;
+	int status_proxy = 0;
+	std::set<std::string> flagged;
+	for (const auto& [tag, row] : parsed) {
+		CHECK(row.valid);
+		CHECK(std::fabs(row.agriculture + row.industry + row.services - 1.0)
+			<= 1e-4);
+		if (row.status == "proxy") {
+			++status_proxy;
+		}
+		if (row.proxy) {
+			++proxy_flag;
+			flagged.insert(tag);
+		}
+	}
+	// `status_proxy` (23) NAO e' a flag: 14 linhas sao mediana de grupo com
+	// dado; so' as 9 `no_data` recebem proxy=true.
+	CHECK(status_proxy == 23);
+	CHECK(proxy_flag == 9);
+	const std::set<std::string> no_data = {
+		"CAF", "DMA", "ERI", "KNA", "LBY", "PRK", "SAH", "TKM", "XKX"};
+	CHECK(flagged == no_data);
+	CHECK(static_cast<int>(parsed.size()) - proxy_flag == 170);
+	for (const auto& [tag, row] : parsed) {
+		if (no_data.count(tag) == 0) {
+			CHECK_FALSE(row.proxy);
+		}
+	}
+	// Shares dos 9 fecham em 1 no aperto (foram renormalizados).
+	for (const std::string& tag : no_data) {
+		const auto found = parsed.find(tag);
+		REQUIRE(found != parsed.end());
+		const double sum = found->second.agriculture
+			+ found->second.industry + found->second.services;
+		CHECK(std::fabs(sum - 1.0) <= 1e-6);
+	}
+
+	// O seed consome a linha proxy como VALIDADE (o loader a aceita): a cidade
+	// DMA semeia o share de servico do proxy, com o alvo C1 do dia 0.
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	world.ws.sector_employment_2026 = parsed;
+	world.ws.sector_employment_2026_loaded = true;
+	world.ws.informal_rates["DMA"] = 0.20;
+	world.ws.service_consumption_shares["DMA"] = 0.60;
+	world.ws.unemployment_rates["DMA"] = 0.10;
+	world.ws.service_wage_seed["DMA"] = 0.20;
+	for (ogs::City& city : world.ws.cities) {
+		city.nation = "DMA";
+	}
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	const double services_share = parsed.at("DMA").services;
+	for (const ogs::City& city : world.ws.cities) {
+		REQUIRE(city.day0_seeded);
+		// Plano C1: employed = L x (1 - u_alvo); servico = plano x share.
+		const double expected_jobs = city.pop.labor_force * (1.0 - 0.10)
+			* services_share;
+		CHECK(city.service_jobs == Approx(expected_jobs).epsilon(1e-9));
+		CHECK(city.service_jobs_formal + city.service_jobs_informal
+			== Approx(city.service_jobs));
+	}
+}
 
 // Sustentacao leva A (ESCALA §14.6 C-EMP-SEED): o E0 semeado e' o ESTOQUE de
 // emprego que o tick le. O primeiro `labor_day` do mundo com `day0_realistic`
