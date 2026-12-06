@@ -3966,11 +3966,19 @@ só o crédito.
   pós-C1-C4; caracterizar no bruto de 90 d.
 - **Caminho OFF intacto**: gate 10 d `trajectory=d5365133`; RT OFF 31 save
   `7f53cd2e`/status `634fabfe`, 0 diffs.
-- **Pendência conhecida (RT ON)**: o round-trip ON 31 (30+1) deixou de ser
-  bit-exato após o fix — drift de 1 ulp nos fluxos do dia seguinte ao load
-  (todas as ações salvas batem; apenas derivados de fluxo divergem). O
-  controle com `day0-realistic=0` dá 0 diffs. Fica registrado para leva
-  própria; nada foi calibrado para mascará-lo.
+- **RT ON 2 d fechado (t30, 06/12/2026; commit `02dd95ce`)**: a migração diária
+  subtrai `age_band[0]` sem re-derivar `pop.children` (só o mês demográfico o
+  faz). O save gravava `students` (derivado do `children` **stale**), mas não o
+  `children`; o load o refazia do `age_band` já migrado e o `students` do dia
+  seguinte divergia (3e-5 absoluto, 5,5e-9 relativo). Bloco aditivo
+  `labor.children` **só** com a flag de migração (OFF byte-idêntico); suíte C++
+  413/413. RT ON 2 d `6da0ee3e`/`84c1870d` (0 diffs).
+- **Pendência do RT ON 31 (não fechada por este fix)**: com `children`/`students`
+  exatos o RT ON 31 (30+1) **ainda** diverge: 1º diff no save
+  `bop.ca.BIH` (1 ulp — `19180.2184641969` nos dois, bits diferentes) e no
+  status `cities[12].service_profit` (1 ulp). `students` saiu da lista de
+  divergências. É a mesma classe (derivado de fluxo recomputado no load), mas
+  fica para leva própria — nada foi calibrado para mascará-la.
 
 ## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
 
