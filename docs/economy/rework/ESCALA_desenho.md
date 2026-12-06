@@ -2740,6 +2740,13 @@ a compra. Onde o orçamento não cobre, `C` é capado em `F+aluguel+budget` e
 `S=sigma/(1−sigma)*N` sobre o `N` **realizado** (C-HH-H), então `serv/C` não
 quebra. Sem dinheiro novo: comprador paga só o realizado, vendedor recebe.
 
+> **Nota (06/12/2026 — §17.11).** A cascata de orçamento já paga a comida
+> primeiro (F antes de B/H); o corte de renda só cai em B e H. O colapso de
+> comida medido no 90 d do combo G4 **não vinha do orçamento**: vinha do teto
+> compartilhado de embarques em `trade.cpp` (nacional/mundial rodam antes de
+> `trade_food`). Regra nova: com o combo ON, as duas camadas param em 512,
+> reservando o resto para a comida (ver §17.11).
+
 **Publicação.** `Pop.basket_*` (derivado, fora do save) + método
 `EconomySim::get_basket_reanchor_info()` e o bloco `basket_reanchor` do status
 nacional (só com a flag ON): `basket_target`, `basket_realized`,
@@ -5395,4 +5402,60 @@ OFF byte-idêntico. O que mudou e a prova:
   `fabric`/`cotton` drena o estoque de abertura (o gate de janela passa);
   `drone` ~0 no dia 10 (capacidade > 0, teste do dia 1 passa); 46 icônicas
   (era 54) e 40.606 agregados (era 39.330) — reavaliar no 90 d.
+
+### 17.11 Comida primeiro no teto de embarques (2026-12-06) — status: implementado
+
+**Sintoma.** Com o combo G4 ligado (`day0_goods` + `day0_realistic` +
+`basket_reanchor`), a comida caía de **75,5k para 50,7k t/dia** no 90 d e o
+portão v2 fechava em **110/179** abaixo de 0,975 (mediana 0,7789, média
+0,6424). No 10 d o mesmo combo já mostrava 28–32 nações abaixo (média 0,889).
+
+**Causa real — não era orçamento.** A cascata de orçamento (§13.10/§13.11) já
+pagava a comida **antes** da re-âncora; o corte era **logístico**. As camadas
+`trade_national` e `trade_world` de bens não-alimentares rodam antes de
+`trade_food` em `phase_trade` e **saturavam o teto compartilhado de 1024
+embarques/dia** (`kMaxShipmentsPerDayShared`) antes da comida rodar. Com a
+cesta G5 pedindo importação de bem final, a comida ficava sem orçamento de
+embarque e a importação ia a zero.
+
+**Regra (Maslow é lei, na logística também).** Com o combo ligado
+(`ws_.day0_goods && ws_.day0_realistic && ws_.basket_reanchor`), `trade.cpp`
+usa `shipment_cap = kMaxShipmentsPerDay` (512) nas camadas nacional e mundial —
+metade do teto por camada, reservando o resto para o `trade_food`, que roda
+depois. Sem o combo a regra é **bit a bit a de antes** (`kMaxShipmentsPerDayShared`,
+teto cheio). Nenhuma fração nova, nenhuma constante calibrada: é a ordem
+comida-primeiro aplicada ao recurso escasso (embarque), simétrica à ordem de
+Maslow no orçamento.
+
+**Se a comida não voltasse**, o próximo passo autorizado era mover `trade_food`
+para antes de `phase_national`/`phase_world` sob o combo (mais invasivo que o
+piso de 512). **Não foi necessário**: a comida voltou com o piso.
+
+**Instrumentação (só medição).** O harness `c1_world_ai_365.gd` publica, com a
+re-âncora ON, o bloco `basket` por nação/dia na série R5
+(`get_basket_reanchor_info` → `basket_target/realized`, `goods_*`,
+`food_share`, `service_share`, `shortfall_budget/offer`, `budget_capped_cities`)
+e liga `GOODS_FINAL_DIAG` (as 16 categorias COICOP) por padrão quando o combo
+está ON e o operador não pediu lista explícita. Nada do tick muda.
+
+**Provas (worktree `G:/projetos/opengs-wt-r6`, commit `7c494ff9`).**
+- `sim_unit_tests` **442/442** (21.216 asserções), exit 0.
+- **OFF 10 d:** `trajectory=d5365133` (drift −0,003502, comida 0/179) —
+  byte-igual ao pin.
+- **RT OFF 31=30+1:** save `7f53cd2e…`/status `634fabfe…`, 0 diffs.
+- **RT ON 2 d combo:** save `3bc0964b…`/status `e2ec0858…`, 0 diffs. Os hashes
+  ON mudam em relação a `6d78c3b4…`/`2441ea0e…` (§17.10) porque o combo agora
+  reserva o teto — mudança pretendida; o caminho OFF não muda.
+- **Sonda ON 10 d combo** (`goods_combo_fix_on10_raw.json`): portão v2
+  **0/179** abaixo de 0,975 (mediana 1,0000, média 0,99985; era 30/179 e
+  média 0,9065 no mesmo combo antes do fix). Shares USA intactos:
+  `food_share` **6,7652%**, `service_share` **60,6318%** (`serv/C` =
+  `sigma`); `food_over_c` 13,99%. Produção/alvo (bens, realizado/alvo da
+  cesta): **9,79%** dia 10 / **9,50%** na janela 2..10; cesta
+  **29,37%** / **28,81%**; consumo **49,77%** e serviço **49,84%**.
+  `shortfall_offer` e `shortfall_budget` agora separados por nação no `basket`.
+- **90 d combo:** relançado em `goods_combo2_on90` (mesmos args + a
+  instrumentação), resultado pendente na hora do commit.
+
+**Commits.** Código `7c494ff9`; docs em commit separado. Sem flip/merge/push.
 
