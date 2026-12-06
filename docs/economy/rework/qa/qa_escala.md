@@ -635,3 +635,195 @@ classificação por nação e não tratar o número como fome.
 > Run sob o lock global; guarda de 6 GB não mordeu (picos < 1,2 GB). Nenhum
 > comando destrutivo de Git; nenhum merge/push/stash/reset/checkout --; a única
 > alteração em `tools/` foi o dump de QA, revertido ao original.
+
+# QA independente — Seção 4: pacote indústria de bens (G1–G6 do §17)
+
+- Worktree: `G:/projetos/opengs-wt-r6`
+- Branch: `rework/r6-trabalho`
+- HEAD avaliado: `5549d83c` (commits G1 `6aa6cd52`; G2 `fba17059`+`a6bc9bca`+`089362e9`; G4/G5 `f0b4cdf7`+`45508b46`+`f4414298`; G3/G6 `dc4ab79d`+`5549d83c`)
+- Data: 2026-12-06
+- Autor do QA: qa-docs (DeepSeek Flash)
+- Escopo: pacote indústria de bens (G1–G6 do §17). **Os gates de 10 d OFF, RT OFF 31 e RT ON 2 d foram re-executados**; a sonda de 10 d ON foi reanalisada do artefato do pacote; o 90 d não existe. Runs sob `G:/opengs_tmp/r6/run_locked.ps1` (lock global, guarda 6 GB) e com temporários só em `G:/opengs_tmp/r6/`. Nenhum flip, nenhum commit de código; o único arquivo do repo alterado por este QA é este relatório.
+
+## 28. Veredito
+
+**Aprovado com ressalvas.** Mecanismo, determinismo, testes e conservação passam (438/438; OFF 10 d `d5365133`; RT OFF `7f53cd2e`/`634fabfe`; RT ON 2 d `5adcbfe8`/`7b814a0c`; `money_total`/BoP fechados). **Flip não recomendado** neste HEAD: o seed não é fiel ao “quem produz” do dado (a alocação por nação usa `B_n`, não o share nacional) e usa o mix de produção no lugar do split ICP que o §17.2.1 exige — mesmo com o G5 já entregue. Somam-se o `strategic=true` em todos os prédios semeados, o `cap_16` ausente e o custo de tick/objetos acima do previsto no §17.5. Nada disso é corrigido neste QA.
+
+| Item | Veredito | Resumo |
+|---|---|---|
+| 1. Suíte + gates de equivalência | Aprovado | 438/438, 21.188 asserções, exit 0; os três gates reproduzem os pins |
+| 2. Código × §17 | **Ressalva alta** | seed por valor correto no total; alocação por nação e mix de categoria divergem do §17.1/§17.2.1 |
+| 3. Resultados 10 d | Aprovado com ressalva | 16/16 com produção; `clothes` 3.163,5 ≥ 3.088,5; razões usam alvo do dia 10 (34,87 M), não o do seed (15,99 M) |
+| 4. 90 d | **Não executado** | `goods_combo_on90` não existe; nenhum processo rodando; fica para o QA do flip |
+| 5. Doutrina | Aprovado com ressalva | flags OFF; `decisions.json` intocado; 9/9 trailers; desvios de doc listados no §33 |
+
+## 29. O que foi reproduzido (não só lido)
+
+| # | Comando (resumo) | Resultado | Artefato |
+|---|---|---|---|
+| 1 | `ninja -C G:/opengs_tmp/r6/build-unit-tests sim_unit_tests` + `sim_unit_tests.exe` (cwd = raiz) | build exit 0; **438/438 casos, 21.188/21.188 asserções, exit 0** | `qa4_build_unit.log`, `qa4_unit_tests.log`, `qa4_unit.status` |
+| 2 | `run_locked.ps1` `c1_world_ai_365.gd --days=10 --r5-diag` | `trajectory=d5365133`, drift `-0.003502`, 0 falências/0 violações/0 travados, exit 0, pico 1,13 GB, `wall_s=21,384` | `qa4_off10.{args,json,out,err,out.guard.log}` |
+| 3 | `run_locked.ps1` `economy_save_load_roundtrip_test.gd --days=31 --save-at=30` | save `7f53cd2e…`, status `634fabfe…`, `load diff: nenhum`, 0 diffs, 43.651.875 B, exit 0, pico 0,74 GB | `qa4_rt_off31.*` |
+| 4 | `run_locked.ps1` RT ON 2 d (combo completo; args no arquivo) | straight e split com save `5adcbfe8…`, status `7b814a0c…`, `load diff: nenhum`, 0 diffs, 101.478.393 B (96,78 MiB), 40.469 plantas, exit 0 | `qa4_rt_on2d.*` |
+| 5 | 10 d ON (`goods_chain_on10.json`, já do pacote) reanalisado | cap/alvo 26,97%; out/alvo 11,84%; 16/16; `clothes` 3.163,5/3.088,5 t/d | `qa4_chain_metrics.txt` (script `qa4_analyze.ps1`) |
+| 6 | Comparação profunda `qa4_off10.json` × `t45_off10.json` | **única diferença: `wall_s`** (21,384 vs 21,367 s); estado idêntico | `qa4_diff.js` |
+| 7 | Conferência de dado/COICOP/commits | shares fecham, SHA confere, 9/9 trailers | `qa4_fidelity.txt`, `qa4_fidelity.ps1` |
+
+Observação de honestidade: o “byte-idêntico” do OFF é **de estado**, não de arquivo — o JSON difere só no campo `wall_s`; o digest `d5365133` é igual.
+
+## 30. Código × §17
+
+### 30.1 G1 — dado
+
+- `goods_production_2026.json`: 16 categorias, 179 nações, `world_output_usd` 13,9586 T; SHA-256 `7d9617db…` confere com `goods_data_coverage.json`; **6 fontes com SHA** no próprio JSON (WDI, OECD STAN 2025, WIOD 2016, BACI HS22 2022/derivado).
+- Shares por categoria somam 1 ± 4e−9; nenhum negativo; `luxury_furniture`/`premium_spirits` com `unit_value_p90`/flags; `drone` proxy declarado. `anchor_check` só relata (VA mapeado 3,6367 T = 22,6% da MVA WDI; output/VA implícito 3,84).
+- **Cobertura real:** por categoria das 13 com dado, **28 `ok` + 12 `stale` + 139 `proxy`**; as 3 de luxo/`drone` são 179 `proxy`. Ou seja, 78% das nações são mediana de grupo de renda. É declarado, mas não aparece no bloco de status do §17 e enfraquece a leitura de “quem produz”.
+- Forma: as fontes estão no JSON; o `_sources.json` do repo não registra `goods_production_2026` (registra outros datasets). Divergência de forma com o §17.1.5, sem perda de pin.
+
+### 30.2 Seed por valor — o ponto que mais pesa
+
+O total mundial está certo, mas **a distribuição por nação não usa o dado**. Em `gdextension/src/sim/goods_seed.cpp:269-277`:
+
+```cpp
+target.target_units = value->second * share / price;  // value = B_n; share = share GLOBAL da categoria
+target.seed_units   = target.target_units * fraction;
+```
+
+`target.share` (o share do país no dado) só entra em ε (`:294-299`), na cobertura (`:375`) e em `tail_share` (`:433`); **nunca multiplica a capacidade**. Resultado: toda nação com `B_n > 0` semeia todas as 16 categorias, inclusive quem não produz. Exemplos da sonda de 10 d:
+
+| Categoria | País | share no dado | capacidade semeada |
+|---|---|---:|---:|
+| gasoline | BRA | 0,000% | 33,2 t/d |
+| gasoline | NGA | 0,090% | 427,8 t/d |
+| gasoline | CHN | 33,2% | 7.081,1 t/d |
+| clothes | CHN | 55,1% | 2.202,1 t/d |
+| clothes | USA | 0,499% | 1.347,3 t/d |
+
+A capacidade segue `B_n` (consumo), não o share de produção: NGA tem 0,09% do dado e recebe 6,0% da capacidade de gasolina da CHN (que tem 33,2% do dado). Isso contradiz o §17.1 (“quem produz o quê”) e a checagem pedida.
+
+### 30.3 Mix de categoria — produção × ICP
+
+O mesmo bloco usa `share = category.world_value_usd / total_world_value` (mix de **produção**) para o alvo do seed. O §17.2.1 manda usar `share_ICP(c)`; o comentário `:253-254` admite “proxy declarado até o G5”, mas o G5 já existe (`goods_consumption_shares.json`) e o seed não o consome. A demanda usa ICP (`consumption.cpp:1564-1604`), então oferta e demanda têm mixes diferentes:
+
+| Categoria | share produção (seed) | share ICP EUA (demanda) | Leitura |
+|---|---:|---:|---|
+| car | 25,63% | 5,69% | seed superdimensiona ~4,5× |
+| gasoline | 19,04% | 7,10% | ~2,7× |
+| medicine | 10,80% | 25,04% | ~0,43× |
+| jewelry | 2,49% | 23,12% | ~0,11× |
+| computer | 7,18% | 14,20% | ~0,51× |
+
+Isso explica parte do desequilíbrio de 10 d: gasolina com 33.756 t/d de capacidade e 4.558 t/d vendidos; joia com 2,5 t/d de capacidade e 393 t/d de desejo. Ou o seed passa a usar ICP, ou o desvio é declarado como regra econômica (produção ≠ consumo) — hoje o doc diz uma coisa e o código faz outra.
+
+### 30.4 Icônicas (54) e cauda
+
+- `X_c = 1 − ε_c` com `kPlantMinCapacity = 300 t/d` (`goods_seed.h:27`), como no desenho. ε é a soma dos shares cujo alvo nacional não paga 300 t/d (`goods_seed.cpp:290-299`). Em 9/16 categorias o topo não paga 300 t/d aos preços correntes, então **não há icônica** (`coverage=0`); as 54 saem das 7 restantes. É fiel à regra; a estimativa “300–1.500” do §17.2.2 supunha 16 categorias × 15–40 países e não se confirma. **Não é corte de memória.**
+- Cauda: `Building` com `aggregate_count` (não o `GoodsAggregate` do §17.2.3); `count = ceil(capacity/3000)`. A equivalência de somas é testada (`test_goods_seed.cpp`: “cauda agregada preserva as somas e a contagem”) e passa. Mas o número real de agregados é **39.330** na sonda (39.599 no RT) contra ≤13.584 do §17.5; a tabela de memória subestima objetos e save (ver §32).
+
+### 30.5 Teto ILO, W e cadeia
+
+- **Teto ILO:** o código usa `city.day0_industry_jobs_ilo − jobs existentes` (`goods_seed.cpp:527-529`) e corta capacidade/jobs/count por fator, publicando `shortfall_jobs`. Na sonda de 10 d `shortfall_jobs=0` (não bindou) e o teste cobre o corte. **`cap_16` não existe**: `git grep cap_16` não retorna nada; o §17.2.4 (cadeia I ≥ MFG ≥ 16, `share_manufatura_do_IND`, `labor_productivity_gap`) não está implementado. O gate “jobs ≤ cap_16” não pode ser provado; o que se prova é `jobs ≤ cap_IND`.
+- **W = 10 d:** `stock_days = max(kDay0GateDays=10, clamp(inventory_cover_days=3, 1, 30))` (`goods_seed.cpp:566-567`); o teste “W nunca cai abaixo do gate de 10 d” passa. É janela de gate derivada do §17.6, não parâmetro econômico calibrado.
+- **BOM/fechadura transitiva:** recursão com profundidade 12, subtrai capacidade existente, registra o pai depois das fontes e cria linhas `Stock` com capacidade 0 para todos os insumos das linhas (finais e intermediárias). Testes de BOM e “produção > 0 no dia 1 nas 16 categorias” passam. Ponto fino: o seed usa `first_recipe` enquanto a produção escolhe a receita mais barata do dia — pode subestimar insumo de uma receita alternativa; sem efeito medido no 10 d.
+
+### 30.6 Comprador COICOP e conservação
+
+- `goods_consumption_shares.json`: 177 nações; soma por nação entre 0,999999996 e 1,000000003 (0 fora de 1±1e−6); loader normaliza e rejeita lixo (`definitions_loader.cpp:1949-2009`); `consume_goods_value` limita por desejo, orçamento e estoque e credita `city.firm_receive(paid)` (`consumption.cpp:2292-2343`). `goods_demand_prev` é persistido (`consumption.cpp:1880-1900`; `save_state.cpp:505-513/1570-1576`), e o comprador família do `trade_goods` só age com demanda financiada de ontem (`trade.cpp:1281-1297`), sem fantasma.
+- Fluxo: firma → governo → poupança; vendedor recebe FOB, frota o frete, governo a tarifa (`trade.cpp:1591-1675`). A família **também** paga a importação pela poupança e depois compra no varejo; o dinheiro fecha, mas é transferência de riqueza família→firma sem claim. É o precedente da comida; caracterizar no 90 d (não é criação de dinheiro).
+- **Conservação RT ON 2 d:** `money_total` = `balance.money_total` = 6.523.551.982,90; `balance.ok=true`; `cash_residual` 5,7e−6; `financial_sum` 0; `invariant_violations=[]`; `bank_money_delta_total=0`. BoP: `closed_day=2`, `unclosed=false`, `violations=0`, `nation_violations=0`, `identity_residual=−2,4e−8`, `max_abs_residual=3,2e−8`. Reproduz exatamente o bloco G3/G6 do §17.
+
+## 31. Resultados 10 d e a leitura do alvo
+
+Fonte: `G:/opengs_tmp/r6/goods_chain_on10.json` (179 nações), script `qa4_analyze.ps1`.
+
+| Medida | Valor |
+|---|---:|
+| Capacidade (valor) | 9.406.009 |
+| Produção realizada (valor) | 4.127.603 |
+| Alvo de bens (`basket_goods_target`, dia 10) | 34.873.819 |
+| Realizado da cesta | 3.624.923 |
+| capacidade / alvo | **26,97%** |
+| produção / alvo | **11,84%** |
+| `shortfall` total | 31.248.896 |
+| `shortfall_offer` | 9.556.892 |
+| `shortfall_budget` | 21.692.004 |
+| Seed: alvo / semente | 15.987.059 / 9.595.807 (60,0%) |
+| Icônicas / firmas | 54 / 39.330 |
+| `icon_capacity` / `aggregate_capacity` | 41.116,6 / 107.191,6 t/d |
+| `icon_capped_share` / `shortfall_land` / `shortfall_jobs` | 3,76% / 0 / 0 |
+| Categorias com produção > 0 | **16/16** (15/16 ≥ 1 t/d; `drone` 0,028 t/d) |
+| `clothes` produção / venda | **3.163,5 / 3.088,5 t/d** (produção ≥ venda) |
+
+**Ressalva de denominador.** O alvo do seed é o `B_n` do dia 0 (15,99 M); o alvo usado nas razões é o `basket_goods_target` do dia 10 (34,87 M), que é **2,18×** o do seed. Contra o alvo do seed, a capacidade é **58,8%** e a produção **25,8%** — não 26,97%/11,84%. A comparação G4→G3 (0,56%→11,84%) é válida porque as duas usam o mesmo alvo do dia 10; já o “capacidade caiu de 38,8% para 26,97%” é, em boa parte, preço/valor e crescimento do alvo, não perda de capacidade. O doc precisa publicar as duas bases.
+
+**Clothes e margem.** `clothes` deixou de ser 1,5e−16: produz 3.163,5 t/d e vende 3.088,5 t/d de verdade (16/16 com produção). A diferença produção/capacidade (4.127.603/9.406.009 = **43,9%**) não é só margem: `kProductionMarginFloor = 0,25` (`sim_constants.h:878-879`) é um piso de produção para prejuízo profundo, e o próprio `goods_chain` mede mistura de margem + trabalho + energia + insumo. **O `kProductionMarginFloor` é pré-existente**: nasceu em `81344d01` (D-092, 2026-11-18) e `6dcb5e0b` (F0, 2026-11-23), ambos ancestrais do HEAD; não foi introduzido por G1–G6. Caracterizar no 90 d; não recalibrar.
+
+## 32. Memória, tick e projeção 90/365 d
+
+| Run (10 d salvo indicação) | Pico (guard) | `wall_s` interno | Observação |
+|---|---:|---:|---|
+| OFF 10 d | 1,13 GB | 21,4 | caminho OFF |
+| ON sem goods (`reancora_control_on10`) | 0,72 GB | 62,1 | controle |
+| ON com goods (`goods_chain_on10`) | **0,85 GB** | **111,9** | +0,13 GB e **+80%** de tick vs controle |
+| 90 d pré-goods (`vflow_on90_raw`) | 1,92 GB | — | referência de dias |
+| RT ON 2 d | 0,67 GB (parent) | — | 101.478.393 B de save; **40.469 plantas**, 39.599 agregados |
+
+- O guard só mede o processo que ele iniciou. No RT, o filho `--phase=split` foi amostrado por `Get-Process` em **~1,83–1,94 GB** durante o load do save de 99 MB, sem o guard ver; a fase straight/split ainda terminou com 0 diffs. Ou seja, os “picos de RT” históricos (0,69/0,77 GB) são do processo pai, não do filho, e subestimam o load.
+- **Projeção:** 90 d ≈ **2,0–2,2 GB** (1,92 do 90 d pré-goods + delta fixo de ~0,13 GB do seed); 365 d em regime ≈ **2,7–3,6 GB** (save de 365 d pré-goods ~289 MB em `fb2_on365.json`; com goods ~350 MB; RT do §17 prevê ≤3,5 GB). **O orçamento de 4–6 GB segura o regime estacionário**, mas o load de 365 d é o risco: 1,83–1,94 GB para 101 MB, linear, daria ~6,3–6,7 GB para ~350 MB — acima do guard de 6 GB, e o mundo de 365 d também é maior que o de 2 d. Recomendo teste de load de 365 d e/ou loader em streaming antes do flip.
+- O custo de objetos é o ponto fora do §17.5: **39.330–39.599 agregados e 40.469 plantas** (não ≤13.584 + 1.500), save de 101,5 MB no dia 2 vs 43,65 MB do RT OFF 31 (delta ~+58 MB, não +7 MB). O tick de 10 d subiu **+80%** vs controle (111,9 vs 62,1 s), longe do gate “tick +≤5%” do §17.6; nenhum artefato do pacote publica essa medida.
+
+## 33. Doutrina
+
+- **Flags OFF:** `world_state.h:1717` (`day0_goods=false`), `economy.gd:268` lê `rework.day0_goods` default `false`; `project.godot` não tem `day0_goods`/`day0-realistic`/`basket_reanchor` ligados. O seed exige `day0_realistic` + `world_mode`; o comprador família exige também `basket_reanchor`; o G5 exige `day0_goods`. O 10 d OFF reproduz `d5365133` e o estado é idêntico (só `wall_s`).
+- **Nada calibrado:** os literais novos são de desenho/guarda — 300/1.500/3.000 t/d, 10 d do gate, 1 d de piso, 12 níveis de recursão, `kMaxPlantCapacityPer100k=10`; o `0,9/0,1` vem do §17.2.1. `kProductionMarginFloor` é pré-existente. Não há constante ajustada para fechar gate.
+- **`decisions.json`:** o worktree já o trazia modificado antes deste QA (`git status`: ` M docs/economy_ai/decisions.json`; SHA-256 `339283D4…`); nenhum dos 9 commits o toca e este QA não o alterou.
+- **Trailers:** 9/9 commits com exatamente `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>` e `Claude-Session: https://claude.ai/code/session/015K1t1hkbGLS1SJrL54f2Jm`; nenhum toca `project.godot`.
+- **Docs × código (divergências):**
+  1. §17.2.1 manda `share_ICP`; o seed usa share de produção (§30.3).
+  2. §17.2.1/§17.2.2 mandam distribuir por share do dado; o código usa `B_n` (§30.2).
+  3. §17.2.3 descreve `GoodsAggregate`; o código usa `Building` + `aggregate_count` (o status G2 já diz isso; o desenho não foi atualizado).
+  4. §17.2.4 exige `cap_16`; o código só usa `cap_IND` (§30.5).
+  5. §17.2.6 diz `strategic` só para categoria sem demanda, com data para morrer; `goods_seed_apply.cpp:178` põe `strategic=true` em **todos** os prédios semeados, sem timer; com `firms_own_cash=false`, o governo cobre o prejuízo e a falência é pulada (`sim_core.cpp:1256-1268`, `1534`; `crisis.cpp:1369`). “Falências 0” não é evidência independente para essas plantas.
+  6. §17.5 estima ≤13.584 agregados e +7 MB; medido 39.330–39.599 e 101,5 MB (§32).
+  7. §17.0 usa alvo 24,86 M; a sonda mede 34,87 M sem reconciliar (§31).
+  8. Status G2 fala “13/16 ≥1 t/d”; a sonda mostra 15/16 (só `drone` <1); a diferença é de limiar, mas o doc deve dizer qual.
+  9. `_sources.json` não registra o dataset G1 (as fontes estão no JSON).
+
+## 34. Achados por severidade
+
+| Sev. | Achado | Evidência |
+|---|---|---|
+| **Alta** | Alocação nacional ignora o share do dado: capacidade ∝ `B_n`, não ∝ `share_n,c`; toda nação semeia toda categoria (gasolina BRA 0,000% → 33,2 t/d; NGA 0,090% → 427,8; CHN 33,2% → 7.081) | `goods_seed.cpp:269-277`; `goods_chain_on10.json` |
+| **Alta** | Seed usa mix de produção no lugar de ICP (G5 já existe): carro 25,6% vs ICP 5,7%; joia 2,5% vs 23,1%; remédio 10,8% vs 25,0%; gasolina 19,0% vs 7,1% | `goods_seed.cpp:247-254`; `goods_consumption_shares.json`; §17.2.1 |
+| **Alta** | `strategic=true` em todos os prédios semeados, contra §17.2.6; com `firms_own_cash=false` há subsídio e a falência é pulada — “0 falências” é por construção | `goods_seed_apply.cpp:178`; `sim_core.cpp:1256-1268/1534`; `crisis.cpp:1369` |
+| **Alta** | 39.330–39.599 agregados e 40.469 plantas (vs ≤13.584+1.500 do §17.5); save 101,5 MB; tick +80% (111,9 vs 62,1 s), contra o gate +≤5% | `goods_chain_on10.json`; `qa4_rt_on2d_straight_result.json`; guard logs |
+| **Média** | `cap_16` (§17.2.4) inexistente; só `cap_IND`; `labor_productivity_gap`/share manufatura não implementados; “jobs ≤ cap_16” não provado | `git grep cap_16` vazio; `goods_seed.cpp:527-529` |
+| **Média** | Razões de 10 d usam alvo do dia 10 (34,87 M), 2,18× o alvo do seed (15,99 M); contra o seed: capacidade 58,8%, produção 25,8%; 26,97%/11,84% não são comparáveis ao G2/§17.0 | `goods_chain_on10.json`; `goods_seed.target_value` |
+| **Média** | Cobertura G1: 28 `ok` + 12 `stale` + 139 `proxy` por categoria; 78% do “quem produz” é mediana de grupo; 3 categorias 100% proxy | `qa4_fidelity.txt`; `goods_data_coverage.json` |
+| **Média** | Guard de 6 GB só mede o processo pai; o filho `split` do RT foi amostrado em ~1,8–1,9 GB no load de 101 MB; projeção linear para 365 d ~6,3–6,7 GB, acima do guard | `Get-Process` durante `qa4_rt_on2d`; guard 0,67 GB |
+| **Baixa** | `_sources.json` não registra `goods_production_2026` (fontes estão no JSON) | `data/definitions/economy/_sources.json` |
+| **Baixa** | `owner` sempre `private`, §17.2.6 manda grupo privado nacional quando existir | `goods_seed_apply.cpp:156` |
+| **Baixa** | `report.icons` incrementa por linha e de novo por país (campo não publicado; sem efeito visível) | `goods_seed.cpp:357/376` |
+| **Info** | `decisions.json` modificado no worktree é pré-existente; não entrou em commit | `git status`; SHA `339283D4…` |
+| **Info** | Sonda de 10 d não publica `money_total`/BoP; a conservação vem do RT 2 d (save/status) e dos testes | `qa4_rt_on2d_straight_status.json` |
+
+## 35. Recomendações (54 icônicas, marginFloor e antes do flip)
+
+- **54 icônicas:** manter. É a regra `X_c=1−ε` com planta mínima de 300 t/d; 9/16 categorias não pagam a planta mínima no topo e ficam sem icônica. A estimativa 300–1.500 do desenho estava errada; não inflar o número. Reavaliar depois de corrigir a alocação/mix, que muda ε e a cobertura.
+- **`kProductionMarginFloor`:** não mexer nesta leva. É pré-existente (D-092/F0), e a diferença 11,84% vs 26,97% não é só margem (produção/capacidade = 43,9%; há trabalho/energia/insumo). Medir por categoria no 90 d com a cadeia completa; só calibrar com dono e data.
+- **Antes do flip:** (i) decidir e implementar a alocação por `share_n,c` do dado (e o mix ICP do §17.2.1 ou declarar o mix de produção como regra); (ii) tornar `strategic` seletivo e com data de morte; (iii) implementar/declarar `cap_16`; (iv) rodar `goods_combo_on90` (ILO ≥170/172, produção/alvo nas duas bases, food/serv, falências/violações, RAM/tick); (v) testar load de save de 365 d; (vi) corrigir §17.5 (39,6k agregados/101,5 MB) e §17.0 (alvo 34,87 M).
+- **Não flipar** com base nos 10 d: o 90 d não existe (`goods_combo_on90` ausente; nenhum processo rodando) e os dois achados Altos de alocação/mix ainda estão no código.
+
+## Anexo E — Comandos e artefatos desta seção
+
+| # | Comando (resumo) | Artefato |
+|---|---|---|
+| 1 | `ninja -C G:/opengs_tmp/r6/build-unit-tests sim_unit_tests` + exe (cwd = raiz) | `qa4_build_unit.log`, `qa4_unit_tests.log`, `qa4_unit.status` |
+| 2 | `run_locked.ps1` gate 10 d OFF (`c1_world_ai_365.gd --days=10 --r5-diag`) | `qa4_off10.{args,json,out,err,guard.log}` |
+| 3 | `run_locked.ps1` RT OFF 31 (`--days=31 --save-at=30`) | `qa4_rt_off31.*` |
+| 4 | `run_locked.ps1` RT ON 2 d (combo completo, args em `qa4_rt_on2d.args`) | `qa4_rt_on2d.*` |
+| 5 | Reanálise de `goods_chain_on10.json` (179 nações) | `qa4_chain_metrics.txt` |
+| 6 | Diff profundo `qa4_off10.json` × `t45_off10.json` (só `wall_s`) | `qa4_diff.js` |
+| 7 | Conferência G1/COICOP/cobertura/trailers | `qa4_fidelity.txt`, `qa4_rt_keys.js`, `qa4_rt_bop.js` |
+
+> Runs sob o lock global; a guarda de 6 GB não abortou nenhum processo (picos do pai < 1,2 GB), mas **não cobre os filhos** do RT (ver §32). Nenhum comando destrutivo de Git; nenhum merge/push/stash/reset/checkout --; nenhum flip; nenhum arquivo de `data/definitions/`, `project.godot` ou `decisions.json` tocado. O RT ON 2 d levou ~5 min de parede (09:31:10–09:36:08) e terminou com 0 diffs.
