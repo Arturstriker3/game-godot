@@ -30,6 +30,7 @@
   },
   "datasets": [
     "food_consumption_shares",
+    "goods_consumption_shares",
     "sector_employment_2026",
     "service_consumption_shares"
   ],
@@ -76,6 +77,34 @@
         "bytes": 164900,
         "sha256": "ef2c80ff930f1075fd6e385a0ae02e0d66fe3c6df4fcb6764821a57b47fcc15a",
         "role": "nome do pais -> ISO3 / regiao (mapeamento)"
+      }
+    ]
+  },
+  "goods_consumption_shares": {
+    "file": "goods_consumption_shares.json",
+    "builder": "tools/data_pipeline/build_goods_consumption.py",
+    "retrieved": "2026-12-06",
+    "coverage": 177,
+    "sources": [
+      {
+        "id": "wb_icp2021_ppp_expenditure_goods",
+        "file": "ICP2021_expenditure_ppp_usd_bn_2021.xls",
+        "publisher": "World Bank - ICP 2021, DataBank (Expenditure, PPP-based, US$ billions)",
+        "url": "https://databank.worldbank.org/embed/ICP-2021-Cycle/id/3a11040d?inf=n",
+        "retrieved": "2026-12-04",
+        "bytes": 449349,
+        "sha256": "594ffb69f748431e1e693b90bb9b0400c9bf52db2ebf05ae8ba4757a752577f5",
+        "role": "despesa PPP por rubrica COICOP, 2021 (split da cesta de bens)"
+      },
+      {
+        "id": "wb_countries_goods",
+        "file": "wb_countries.json",
+        "publisher": "World Bank API v2 - country list",
+        "url": "https://api.worldbank.org/v2/country?format=json&per_page=400",
+        "retrieved": "2026-12-04",
+        "bytes": 164900,
+        "sha256": "ef2c80ff930f1075fd6e385a0ae02e0d66fe3c6df4fcb6764821a57b47fcc15a",
+        "role": "nome do pais -> ISO3 (mapeamento)"
       }
     ]
   }

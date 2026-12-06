@@ -101,5 +101,9 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 // 0,10), §17.2.1. Fora das 16 categorias o chamador usa `seed_fraction`.
 int goods_level(const std::string& id);
 bool is_luxury(const std::string& id);
+// §17: produto e' uma das 16 categorias de bem final do seed (nao um
+// insumo da cadeia). Usado pelo G4 para limitar a regra de demanda corrente
+// ao varejo — insumo nao vira alvo de producao por demanda de consumo.
+bool is_final_goods(const std::string& id);
 
 }  // namespace ogs::goods_seed

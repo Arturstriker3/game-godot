@@ -465,6 +465,8 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_bootstrap_industry);
 	ClassDB::bind_method(D_METHOD("set_goods_production", "values"),
 	                     &EconomySim::set_goods_production);
+	ClassDB::bind_method(D_METHOD("set_goods_consumption_shares", "values"),
+	                     &EconomySim::set_goods_consumption_shares);
 	// R1a: flags do rework (regional_cash). Sem o binding o GDScript nao liga a
 	// flag (`has_method` falso) e o mundo ON fica identico ao OFF.
 	ClassDB::bind_method(D_METHOD("set_rework_params", "values"),

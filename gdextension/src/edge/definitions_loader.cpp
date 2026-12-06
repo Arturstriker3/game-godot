@@ -4,6 +4,7 @@
 #include "sim/bootstrap.h"
 #include "sim/central_bank.h"
 #include "sim/exchange.h"
+#include "sim/goods_demand.h"
 
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -1941,6 +1942,72 @@ void EconomySim::set_goods_production(const Dictionary& values) {
 	}
 	data.loaded = !data.categories.empty();
 	ws_.goods_production = std::move(data);
+	status_invalidate();
+}
+
+// ESCALA §17.4.1 (G5) — DADO ICP 2021 DO SPLIT COICOP DO `B_n`
+// (`goods_consumption_shares.json` -> `nations.<tag>.shares.<produto>`).
+// Definicao estatica de boot: nao entra no save e so' e' lida no caminho ON.
+// A share e' normalizada para 1; produto desconhecido no catalogo e' ignorado
+// (se o arquivo nao casar com o mundo, a nacao fica ausente e o consumo cai no
+// caminho existente, declarado).
+void EconomySim::set_goods_consumption_shares(const Dictionary& values) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	const Dictionary nations = values.get("nations", Dictionary());
+	if (nations.is_empty() || ws_.products <= 0) {
+		return;
+	}
+	std::map<std::string, std::vector<double>> parsed;
+	for (const Variant& key : nations.keys()) {
+		const String tag = String(key);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(key, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary d = entry;
+		const Dictionary shares = d.get("shares", Dictionary());
+		if (shares.is_empty()) {
+			continue;
+		}
+		std::vector<double> vec(static_cast<std::size_t>(ws_.products), 0.0);
+		double sum = 0.0;
+		for (const Variant& product_key : shares.keys()) {
+			const String product = String(product_key);
+			int index = -1;
+			for (int p = 0; p < ws_.products; ++p) {
+				if (ws_.product_names[static_cast<std::size_t>(p)]
+						== std::string(product.utf8().get_data())) {
+					index = p;
+					break;
+				}
+			}
+			if (index < 0) {
+				continue;
+			}
+			const double value = std::max(0.0,
+				double(shares.get(product_key, 0.0)));
+			if (!std::isfinite(value) || value <= 0.0) {
+				continue;
+			}
+			vec[static_cast<std::size_t>(index)] += value;
+			sum += value;
+		}
+		if (!(sum > 0.0)) {
+			continue;
+		}
+		if (!goods_demand::normalize_shares(vec.data(), vec.size())) {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = std::move(vec);
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.goods_consumption_shares = std::move(parsed);
+	ws_.goods_consumption_loaded = true;
 	status_invalidate();
 }
 

@@ -936,6 +936,14 @@ public:
 		double want_ge, double& budget, double& spend,
 		CityAccumScratch& scratch, std::size_t city_index,
 		double elasticity);
+	// ESCALA §17.4.1/G5: compra UM produto de bem final com um alvo de VALOR
+	// (split COICOP do `B_n`) e um teto de orcamento tambem em valor. O
+	// desejo (`want_value/preco`) vai a `desired`; a parcela financiada
+	// (`min(want, budget)/preco`) a `effective`; a compra e' limitada por
+	// estoque e orcamento. Devolve o valor pago (o mesmo que a firma recebe).
+	double consume_goods_value(City& city, int product, double want_value,
+		double budget_value, CityAccumScratch& scratch,
+		std::size_t city_index);
 	// F3: compra institucional do governo (paper/computer) no dia.
 	void consume_government(City& city,
 		CityAccumScratch& scratch, std::size_t city_index);

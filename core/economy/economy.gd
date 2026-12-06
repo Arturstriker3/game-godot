@@ -103,6 +103,7 @@ const BOOTSTRAP_INDUSTRY_PATH := "res://data/definitions/economy/bootstrap_indus
 ## ESCALA §17 (G2): share de valor por nacao x categoria da industria de bens
 ## (G1). Definição estática; só é lida com `rework.day0_goods` ON.
 const GOODS_PRODUCTION_PATH := "res://data/definitions/economy/goods_production_2026.json"
+const GOODS_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/goods_consumption_shares.json"
 ## R1a (rework): flags do rework em `rework.json`. `regional_cash.enabled` liga
 ## o caixa unico do setor privado (firm_cash + service_cash = City.private_cash).
 ## Ligado por default desde o merge do R1 (27/11/2026); desligado mantem o mundo
@@ -297,6 +298,13 @@ func _ready() -> void:
 	if sim.has_method("set_goods_production"):
 		sim.set_goods_production(goods_production)
 	_verify_goods_production_load(sim, goods_production, goods_day0_on)
+	# ESCALA §17.4.1 (G5): split COICOP do B_n. Definição estática; o caminho
+	# OFF nunca a lê. Ausência não derruba o jogo: o consumo cai no caminho
+	# por categoria (declarado), mas a guarda abaixo avisa com a flag ON.
+	var goods_consumption := _load_json_dict_optional(
+		GOODS_CONSUMPTION_SHARES_PATH)
+	if sim.has_method("set_goods_consumption_shares"):
+		sim.set_goods_consumption_shares(goods_consumption)
 	# F8: serviços (catálogo). Antes do mundo: os negócios iniciais e o preço-âncora
 	# dos 20 setores dependem dele.
 	sim.set_services(_load_json_dict(SERVICES_PATH))

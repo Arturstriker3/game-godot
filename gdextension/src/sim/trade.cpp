@@ -3,6 +3,7 @@
 #include "sim_core.h"
 
 #include "bop.h"
+#include "goods_seed.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -1271,7 +1272,29 @@ void SimCore::trade_goods() {
 	const std::size_t city_count = ws_.cities.size();
 	// Necessidade diária de insumo por cidade/produto (capacidade nominal,
 	// não a produção do dia: o estoque-alvo é o que mantém a fábrica operando).
-	const std::vector<double> city_demand = city_input_demand();
+	std::vector<double> city_demand = city_input_demand();
+	// ESCALA §17/G4 (combo day0_realistic + basket_reanchor + day0_goods):
+	// o comprador FAMILIA de bens finais entra no mesmo `trade_goods` que ja'
+	// atende insumo. O alvo e' estoque de varejo (`daily x cover_days`), nao
+	// spot: a compra chega pelo `phase_arrival` existente. `daily` e' a
+	// demanda FINANCIADA de ontem (G5); sem sinal, nao ha' pedido.
+	const bool g4_retail = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	if (g4_retail && ws_.goods_demand_prev.size() == city_demand.size()) {
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			for (int product = 0; product < ws_.products; ++product) {
+				if (!goods_seed::is_final_goods(
+						ws_.product_names[static_cast<std::size_t>(product)])) {
+					continue;
+				}
+				const std::size_t offset =
+					ci * static_cast<std::size_t>(ws_.products)
+					+ static_cast<std::size_t>(product);
+				city_demand[offset] += std::max(0.0,
+					ws_.goods_demand_prev[offset]);
+			}
+		}
+	}
 	// Trânsito a caminho da cidade, por produto.
 	std::vector<double> in_transit(city_demand.size(), 0.0);
 	for (const Shipment& shipment : ws_.in_transit) {
@@ -1565,9 +1588,20 @@ void SimCore::trade_goods() {
 				// EXTERNO; outra cidade do mesmo país usa o sub-saldo.
 				const bool abroad = seller.nation != buyer_city.nation;
 				const double unit_cost = offer.unit_cost;
+				// G4: familia e' a compradora FINAL do varejo. Como no
+				// `trade_food` (mesmo precedente), quando firma+governo nao
+				// cobrem a carga a poupanca das familias paga; o bem chega ao
+				// mercado e ela o compra no dia seguinte — o mesmo dinheiro,
+				// nao uma transferencia nova. Sem a flag, so' firma+governo.
+				const double savings = g4_retail
+					? (ws_.external_rework.freight_owner
+						? household_payable(buyer_city.pop)
+						: std::max(0.0, buyer_city.pop.savings))
+					: 0.0;
 				const double payable = buyer_city.trade_firm_room(abroad,
 						amount * unit_cost)
-					+ std::max(0.0, buyer_city.government_budget);
+					+ std::max(0.0, buyer_city.government_budget)
+					+ savings;
 				if (amount * unit_cost > payable) {
 					amount = unit_cost > 0.0 ? payable / unit_cost : 0.0;
 				}
@@ -1613,9 +1647,14 @@ void SimCore::trade_goods() {
 					buyer_city.trade_firm_room(abroad));
 				const double gov_share = std::min(total_cost - firm_share,
 					std::max(0.0, buyer_city.government_budget));
-				const double paid = firm_share + gov_share;
+				const double savings_share = g4_retail
+					? std::max(0.0, total_cost - firm_share - gov_share) : 0.0;
+				const double paid = firm_share + gov_share + savings_share;
 				if (paid <= 1e-9) {
 					continue;
+				}
+				if (savings_share > 0.0) {
+					charge_households(buyer_city.pop, savings_share);
 				}
 				const double goods_value = amount * offer.origin_anchor;
 				const double freight = amount * offer.unit_freight;

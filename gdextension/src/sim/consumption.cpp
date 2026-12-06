@@ -4,6 +4,7 @@
 #include "sim_core.h"
 
 #include "bop.h"
+#include "goods_seed.h"
 #include "profiling.h"
 #include "housing.h"
 #include "services_demand.h"
@@ -14,6 +15,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace ogs {
 
@@ -305,6 +308,13 @@ void SimCore::phase_income() {
 	CityAccumScratch scratch;
 	scratch.foreign.assign(ws_.cities.size(), 0.0);
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
+	// G4: o buffer de demanda corrente e' runtime; um load o perde e ele
+	// reaquece no primeiro consumo (derivado de fluxo, nao vai ao save).
+	if (ws_.day0_goods && ws_.day0_realistic && ws_.basket_reanchor
+			&& ws_.goods_demand_prev.size()
+				!= ws_.cities.size() * n_products) {
+		ws_.goods_demand_prev.assign(ws_.cities.size() * n_products, 0.0);
+	}
 	scratch.consumed_total.assign(ws_.cities.size() * n_products, 0.0);
 	scratch.consumed_today.assign(ws_.cities.size() * n_products, 0.0);
 	scratch.n_products = n_products;
@@ -1382,6 +1392,14 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	services_demand::BasketAnchorPlan reanchor_plan;
 	double reanchor_food_total = 0.0;
 	double reanchor_scale[2][kIncomeStrata] = {};
+	// G5 (§17.4.1): split COICOP do `B_n`. O alvo de valor de cada estrato
+	// (`reanchor_goods_raw`) e o orcamento factivel (`reanchor_goods_budget`)
+	// sao distribuidos pelas shares da nacao; sem dado da nacao o caminho
+	// existente (massa do needs.json) continua, declarado.
+	double reanchor_goods_raw[kIncomeStrata] = {};
+	double reanchor_goods_budget[kIncomeStrata] = {};
+	const std::vector<double>* reanchor_shares = nullptr;
+	bool reanchor_g5 = false;
 	if (ws_.basket_reanchor && ws_.day0_realistic) {
 		const double food_share = nation_food_share(city);
 		const double service_share = nation_service_share(city);
@@ -1425,6 +1443,23 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			}
 			services_demand::water_fill(reanchor_plan.goods_feasible,
 				weight, cap, kIncomeStrata, goods_budget_s);
+			// G5: shares COICOP por produto da nacao. Soma 1 no loader; a
+			// verificacao aqui impede um arquivo corrompido de virar regra.
+			if (ws_.day0_goods) {
+				const auto found = ws_.goods_consumption_shares.find(
+					city.nation);
+				if (found != ws_.goods_consumption_shares.end()
+						&& found->second.size()
+							== static_cast<std::size_t>(ws_.products)) {
+					double share_sum = 0.0;
+					for (const double share : found->second) {
+						share_sum += std::max(0.0, share);
+					}
+					if (share_sum > eps) {
+						reanchor_shares = &found->second;
+					}
+				}
+			}
 			const double population = std::max(1e-9,
 				city.simulation_population);
 			const double life_cost =
@@ -1445,6 +1480,8 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 					* (1.0 - life_share);
 				const double want_life = raw_s * life_share;
 				const double want_lux = raw_s * (1.0 - life_share);
+				reanchor_goods_raw[s] = raw_s;
+				reanchor_goods_budget[s] = goods_budget_s[s];
 				const double catalog_life = life_cost * people_s[s];
 				const double catalog_lux = lux_cost * people_s[s];
 				reanchor_scale[0][s] = catalog_life > eps
@@ -1458,6 +1495,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 				target[1][s] = budget_life;
 				target[2][s] = budget_lux;
 			}
+			reanchor_g5 = reanchor_shares != nullptr;
 		}
 	}
 
@@ -1517,7 +1555,55 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	double paid_by_level[2][kIncomeStrata] = {};
 	double got_by_stratum[2][kIncomeStrata] = {};
 	double want_by_stratum[2][kIncomeStrata] = {};
-	for (int slot = 0; slot < 2; ++slot) {
+	// G5 (§17.4.1): compra por PRODUTO com o split COICOP. Cada produto
+	// recebe a fatia de valor do estrato no alvo (`B`) e no orcamento
+	// factivel; a familia paga o preco do dia e a firma recebe pelo canal
+	// existente (`firm_receive`). O desejo integral entra em `desired`; a
+	// compra e' limitada por orcamento e estoque — a carência continua
+	// publicada e nao ha' compra dupla com o caminho por categoria.
+	if (reanchor_g5 && reanchor_valid && reanchor_shares != nullptr) {
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			if (people_s[s] <= eps) {
+				continue;
+			}
+			const double raw_value = std::max(0.0, reanchor_goods_raw[s]);
+			const double budget_value = std::max(0.0,
+				reanchor_goods_budget[s]);
+			if (!(raw_value > eps) && !(budget_value > eps)) {
+				continue;
+			}
+			double paid_local[2] = {};
+			double want_local[2] = {};
+			double got_local[2] = {};
+			for (int product = 0; product < ws_.products; ++product) {
+				const double share = std::max(0.0,
+					(*reanchor_shares)[static_cast<std::size_t>(product)]);
+				if (share <= 0.0) {
+					continue;
+				}
+				const std::string& id =
+					ws_.product_names[static_cast<std::size_t>(product)];
+				if (!goods_seed::is_final_goods(id)) {
+					continue;
+				}
+				const int slot = goods_seed::is_luxury(id) ? 1 : 0;
+				const double want_value = raw_value * share;
+				const double product_budget = budget_value * share;
+				const double paid = consume_goods_value(city, product,
+					want_value, product_budget, scratch, city_index);
+				want_local[slot] += want_value;
+				got_local[slot] += paid;
+				paid_local[slot] += paid;
+			}
+			for (int slot = 0; slot < 2; ++slot) {
+				paid_by_level[slot][s] = paid_local[slot];
+				got_by_stratum[slot][s] = got_local[slot];
+				want_by_stratum[slot][s] = want_local[slot];
+				spend_s[s] += paid_local[slot];
+			}
+		}
+	}
+	for (int slot = 0; slot < 2 && !reanchor_g5; ++slot) {
 		const int level_index = slot + 1;
 		if (level_index >= needs_levels) {
 			continue;
@@ -1788,6 +1874,28 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			pop.basket_service_target = 0.0;
 			pop.basket_service_realized = 0.0;
 			pop.basket_budget_capped = false;
+		}
+	}
+
+	// G4: guarda a demanda FINANCIADA de bens finais para a producao do dia
+	// seguinte (a producao roda antes do consumo). So' com o combo ON; fora
+	// dele o buffer nem e' escrito. `effective` ja' e' o que o orcamento
+	// bancou — o desejo latente nao vira alvo de producao.
+	if (ws_.day0_goods && ws_.day0_realistic && ws_.basket_reanchor
+			&& !ws_.goods_demand_prev.empty()) {
+		for (int product = 0; product < ws_.products; ++product) {
+			const std::string& id =
+				ws_.product_names[static_cast<std::size_t>(product)];
+			if (!goods_seed::is_final_goods(id)) {
+				continue;
+			}
+			const std::size_t offset = city_index
+				* static_cast<std::size_t>(ws_.products)
+				+ static_cast<std::size_t>(product);
+			if (offset < ws_.goods_demand_prev.size()) {
+				ws_.goods_demand_prev[offset] = std::max(0.0,
+					city.markets[product].effective);
+			}
 		}
 	}
 
@@ -2180,6 +2288,58 @@ double SimCore::consume_category(City& city,
 		}
 	}
 	return consumed_ge;
+}
+double SimCore::consume_goods_value(City& city, int product,
+		double want_value, double budget_value,
+		CityAccumScratch& scratch, std::size_t city_index) {
+	if (product < 0 || product >= ws_.products) {
+		return 0.0;
+	}
+	Market& market = city.markets[static_cast<std::size_t>(product)];
+	const double price = market.price;
+	if (!(price > 0.0) || !std::isfinite(price)) {
+		return 0.0;
+	}
+	const double want_value_sane = std::max(0.0,
+		std::isfinite(want_value) ? want_value : 0.0);
+	const double budget_sane = std::max(0.0,
+		std::isfinite(budget_value) ? budget_value : 0.0);
+	if (!(want_value_sane > 0.0) && !(budget_sane > 0.0)) {
+		return 0.0;
+	}
+	const double want_tons = want_value_sane / price;
+	const double budget_tons = budget_sane / price;
+	// Sinal de mercado: desejo integral e parcela FINANCIADA (D-091).
+	market.desired += want_tons;
+	const double backed_tons = std::min(want_tons, budget_tons);
+	market.effective += std::max(0.0, backed_tons);
+	market.latent += std::max(0.0, want_tons - backed_tons);
+	double quantity = std::min(want_tons,
+		std::min(std::max(0.0, market.stock), budget_tons));
+	if (!(quantity > 1e-12)) {
+		return 0.0;
+	}
+	const double paid = quantity * price;
+	market.stock = std::max(0.0, market.stock - quantity);
+	market.demand += quantity;
+	market.sold += quantity;
+	city.revenue_by_product[static_cast<std::size_t>(product)] += paid;
+	city.firm_receive(paid);
+	scratch.consumed_total[city_index * scratch.n_products
+		+ static_cast<std::size_t>(product)] += quantity;
+	scratch.consumed_today[city_index * scratch.n_products
+		+ static_cast<std::size_t>(product)] += quantity;
+	const bool durable =
+		product < static_cast<int>(ws_.product_durable.size())
+		&& ws_.product_durable[static_cast<std::size_t>(product)] != 0;
+	if (durable) {
+		if (product < static_cast<int>(city.pop.durable_stock.size())) {
+			city.pop.durable_stock[static_cast<std::size_t>(product)]
+				+= quantity;
+		}
+		city.pop.durable_spend += paid;
+	}
+	return paid;
 }
 void SimCore::consume_government(City& city,
 		CityAccumScratch& scratch, std::size_t city_index) {

@@ -2219,6 +2219,10 @@ private:
 	// ESCALA §17 (G2): definicao estatica do G1 (`goods_production_2026.json`)
 	// — share de valor por nacao x categoria. Antes do mundo; OFF nao a le.
 	void set_goods_production(const Dictionary& values);
+	// ESCALA §17.4.1 (G5): split COICOP do `B_n`
+	// (`goods_consumption_shares.json` — nacao x produto, soma 1). Deficao
+	// estatica; o consumo ON usa o vetor e o OFF nunca o le.
+	void set_goods_consumption_shares(const Dictionary& values);
 
 	/**
 	 * R1a - flag `rework.regional_cash` (data/definitions/economy/rework.json).

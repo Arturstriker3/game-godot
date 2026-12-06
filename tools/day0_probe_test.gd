@@ -28,6 +28,7 @@ const CRISIS_PATH := "res://data/definitions/economy/crisis.json"
 const AI_BRAIN_PATH := "res://data/definitions/economy/ai_brain.json"
 const BOOTSTRAP_PATH := "res://data/definitions/economy/bootstrap_industry.json"
 const GOODS_PRODUCTION_PATH := "res://data/definitions/economy/goods_production_2026.json"
+const GOODS_CONSUMPTION_PATH := "res://data/definitions/economy/goods_consumption_shares.json"
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const NEEDS_PATH := "res://data/definitions/economy/needs.json"
 const SERVICES_PATH := "res://data/definitions/economy/services.json"
@@ -164,6 +165,8 @@ func _make_world() -> Object:
 		sim.set_bootstrap_industry(_load(BOOTSTRAP_PATH))
 	if sim.has_method("set_goods_production"):
 		sim.set_goods_production(_load(GOODS_PRODUCTION_PATH))
+	if sim.has_method("set_goods_consumption_shares"):
+		sim.set_goods_consumption_shares(_load(GOODS_CONSUMPTION_PATH))
 	sim.set_services(_load(SERVICES_PATH))
 	if sim.has_method("set_fx_regimes"):
 		sim.set_fx_regimes(_load(FX_REGIMES_PATH))

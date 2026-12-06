@@ -184,6 +184,15 @@ bool is_luxury(const std::string& id) {
 	return goods_level(id) > 0;
 }
 
+bool is_final_goods(const std::string& id) {
+	for (const CategoryLevel& entry : kLevels) {
+		if (id == entry.id) {
+			return true;
+		}
+	}
+	return false;
+}
+
 Plan plan(const WorldState& ws, const ProductionData& data,
 		const std::map<std::string, double>& nation_goods_value,
 		const std::map<std::string, double>& land_room_jobs) {

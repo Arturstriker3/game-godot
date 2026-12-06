@@ -1458,6 +1458,13 @@ struct WorldState {
 	std::map<std::string, double> food_consumption_share_aic;
 	std::map<std::string, double> food_consumption_group_median;
 	bool food_consumption_loaded = false;
+	// ESCALA §17.4.1/G5 (rework.day0_goods): split do orcamento `B_n` por
+	// categoria de bem (ICP 2021 COICOP; `goods_consumption_shares.json`).
+	// Vetor no indice de produto (`ws_.products`), soma 1. Definicao estatica
+	// de boot; nao entra no save. Nacao sem entrada usa o fallback do G2
+	// (share da producao mundial) no consumo — nunca uma share inventada.
+	std::map<std::string, std::vector<double>> goods_consumption_shares;
+	bool goods_consumption_loaded = false;
 	// ------------------------------------------------------------------
 	// ESCALA leva 4 (D-ESC-12 / D-ESC-17): definicoes estaticas do dia 0
 	// realista. `sector_employment_2026` e' o arquivo novo da leva 3
@@ -1810,6 +1817,13 @@ struct WorldState {
 	double consumed_total[kMaxProducts] = {};
 	double produced_today[kMaxProducts] = {};
 	double consumed_today[kMaxProducts] = {};
+	// ESCALA §17/G4: demanda FINANCIADA de bens finais das familias no dia
+	// anterior (cidade x produto, `market.effective` apos o consumo). A
+	// producao roda ANTES do consumo, entao este buffer de runtime e' o sinal
+	// que tira a planta do `sold_prev` (G2 declarou o gargalo). Nao entra no
+	// save: um load perde um dia de sinal e reaquece pelo bootstrap, como
+	// qualquer derivado de fluxo.
+	std::vector<double> goods_demand_prev;
 	// Produtos ativos (set_goods). 21 por padrão (cenário de validação).
 	int products = 21;
 	std::vector<std::string> product_names;
