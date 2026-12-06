@@ -660,3 +660,21 @@ e o load refazia o catálogo sem o k. Fix: bloco aditivo `food_price_anchor`
 **Pergunta aberta (orquestrador).** Baixar `k_min`? `k_n` por nação (já
 rejeitado no §13 por arbitragem/PLI)? Denominador/cesta (HFCE×AIC, com/sem
 serviço)? A leva mede e declara; não escolhe o alvo.
+
+## Flip do núcleo da ESCALA (06/12/2026)
+
+O dono autorizou o flip do núcleo (QA `qa/qa_escala.md` §36–§42). O JSON do
+jogo liga nove flags — `services_demand`, `day0_realistic`,
+`informality_endogenous`, `underemployment`, `investment_endogenous`,
+`investment_endogenous_industry` (chave de topo do loader; CLI
+`--investment-industry`), `service_tail_aggregate`, `basket_reanchor` e
+`food_price_anchor.enabled` — e mantém `day0_goods=false`. O detalhe dos pins
+(default 10 d `b0d2a9c5`; RT default 2 d `6dc63cd8`/`44722916`; RT default 31
+`2a94a28b`/`3a0dc9b4`; legado 10 d `d5365133`; legado RT 31
+`7f53cd2e`/`634fabfe`) está no `ESCALA_desenho.md` §18.10.
+
+**Resíduo declarado:** o v0 é **declarativo** — não muda o posting e o 365 d
+segue bit-idêntico ao pré-v0 (`a78439e3`). O ILO continua **170→167/172** no
+ano (viés LIC +0,442→+1,081 p.p.) e a comida fecha **52/179** (34/52 com
+`final30<0,7`; 19 com `gate_day≤90`, 33 >90). Nenhuma melhoria de ILO pode ser
+atribuída ao v0; o resíduo fica declarado para o gate de 2 anos.

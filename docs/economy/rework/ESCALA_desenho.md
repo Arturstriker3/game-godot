@@ -5835,3 +5835,21 @@ O `food_chain.agro_output_t` (fecho) também passou a sair da safra real
 industrial de comida processada. A lista declarada do piso (§15.9/§18.3.5)
 passa a incluir BDI e COD.
 
+### 18.10 Flip do núcleo (06/12/2026) — nove flags no default, `day0_goods` fora
+
+O dono autorizou o flip do núcleo da ESCALA (QA `docs/economy/rework/qa/qa_escala.md` §36–§42, HEAD `6bcadacb`). `rework.json` passa a `true` em `services_demand`, `day0_realistic`, `informality_endogenous`, `underemployment`, `investment_endogenous`, `investment_endogenous_industry`, `service_tail_aggregate`, `basket_reanchor` e `food_price_anchor.enabled`; `day0_goods` fica **`false` explícito**. A chave do investimento industrial é a de topo que o loader lê quando `investment_endogenous` é booleano (`definitions_loader.cpp:927-941`; o CLI a chama `--investment-industry`); ela e `service_tail_aggregate` estavam ausentes do JSON. `false` explícito em qualquer flag volta ao caminho OFF byte a byte.
+
+**Pins medidos sob o lock (`G:/opengs_tmp/r6/flip_*`, guarda 6 GB):**
+
+| prova | resultado |
+|---|---|
+| 10 d DEFAULT (`--days=10 --r5-diag`, sem flags) | `trajectory=b0d2a9c5…`; drift −0,003692; comida v2 0/179; 0 falências/0 violações/0 travados; pico 1,18 GB |
+| 10 d LEGADO (nove flags `false` explícitas) | `trajectory=d5365133…`; drift −0,003502; pico 1,15 GB |
+| RT DEFAULT 2 d straight × split | save `6dc63cd8…`/status `44722916…`; 0 diffs; 44,74 MB; H5 `applied=0,69`, `solvency=0,4375` (NED) |
+| RT DEFAULT 31 = 30+1 | save `2a94a28b…`/status `3a0dc9b4…`; 0 diffs; 46,88 MB |
+| RT LEGADO 31 = 30+1 (nove flags `false`) | save `7f53cd2e…`/status `634fabfe…`; 0 diffs; 41,63 MB |
+
+**O `9f9098ca`/`60c2be88` do §42 é outro mundo.** Aquele pin foi medido no QA sem `food_price_anchor` e sem `basket_reanchor` (o log do RT mostra `H5 ancora enabled=0`). Ele continua reproduzível com `--food-price-anchor=0 --basket-reanchor=0`, mas **não** é o default das nove flags: o default pós-flip é `6dc63cd8…`/`44722916…` no 2 d e `2a94a28b…`/`3a0dc9b4…` no 30+1. Os dois hashes vivem lado a lado na régua; esta nota corrige a leitura do §42.
+
+**Resíduos declarados.** O v0 (`dd7eeee1`) é **declarativo**: alimenta só `service_flow_floor`, `service_flow_constrained` e `service_flow_u_implicit`; o posting segue em `posted_cap` e o mundo de 365 d é **bit-idêntico** ao pré-v0 (`a78439e3`). Portanto o flip **não** melhora o ILO: a contagem 170/172 de d90 a d300 cai a **167/172** no d365, com viés LIC de +0,442→+1,081 p.p. (§18.1/§18.3), e a comida fecha **52/179** no ano (34/52 com `final30<0,7`; 19 com `gate_day≤90`, 33 com `gate_day>90`; §18.2/§40). Nada calibrado: `sim_constants.h` intocado; `project.godot` e `decisions.json` não entram no commit.
+
