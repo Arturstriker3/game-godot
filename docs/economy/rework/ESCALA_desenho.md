@@ -4315,7 +4315,9 @@ portão mede "tonelada-equivalente disponível na prateleira", não fome.
 algébrico que o próprio §15.7.4 autoriza: a vaga entregue ao
 `employment::step` é `V_eff = v/match_day` somada ao emprego do nível (o
 passo subtrai o emprego para achar a vaga aberta). Não houve mudança de
-assinatura nem de constante; o caminho OFF passa a vaga legada byte a byte.
+constante; a assinatura só ganhou o parâmetro com default
+`vacancy_in_flow_equivalent` no fix do QA de 06/12 (§15.7.8), sem tocar o
+caminho OFF.
 
 - `gdextension/src/sim/employment.h` — helpers do contrato:
   `flow_vacancy_equivalent(v, match_day)` (C-MATCH-TIME),
@@ -4359,6 +4361,125 @@ Suíte C++ **420/420** (15.014 asserções).
   ainda é ≫ v0; a declaração existe para o caso de caixa/demanda baixos.
 - **90 d:** re-gate lançado desanexado com os mesmos args do `c3fix_on90`
   (`vflow_on90_raw.json` + `vflow_on90.json`), ainda em execução na entrega.
+
+#### 15.7.8 Fix do decremento de `open_slot` (QA 06/12, §22/§27)
+
+O QA mediu que o decremento da vaga aberta usava `hired` (= `match_dia ×
+take`) mesmo quando a vaga chega em fluxo-equivalente (`v/match_dia`,
+pessoas). Nessa base, contratar `hired` pessoas consome `take` unidades da
+vaga; com `-= hired` sobravam ~97% do slot e o MESMO slot podia servir 2–3
+escolaridades no dia (até ~3×`v`, capado por `m·U`), quebrando o
+`min(m·U, v)` do §15.7.4 por (escolaridade, slot) — o teste 15.7 cobria só
+um nível.
+
+**Correção.** `employment::step` ganhou o parâmetro
+`vacancy_in_flow_equivalent` (default `false`). No caminho
+`services_demand` (`labor.cpp`) o decremento é `-= take`; no caminho de
+ESTOQUE (OFF) continua `-= hired` (ali a vaga é posição em pessoas e cada
+contratado ocupa uma posição) — por isso o OFF segue bit a bit. Não há
+constante nova. Novo teste **`ESCALA 15.7 vaga aberta não serve 2
+escolaridades no mesmo dia`**: duas escolaridades sem vaga própria
+disputam o slot 0 com fluxo `v = 30`; a contratação total é exatamente `v`
+(com `-= hired` passaria de ~2`v`).
+
+**Medições (06/12/2026, sob o lock; `G:/opengs_tmp/r6/r6fix_*`).** Suíte
+C++ **428/428** (15.080 asserções; 427 do HEAD + o teste novo). Gate 10 d
+OFF `trajectory=d5365133`; RT OFF 31 save `7f53cd2e…`/status `634fabfe…`
+(0 diffs). 90 d ON re-medido com o fix: **170/172**, ILO global 5,4829%,
+`trajectory=94cc0ee2…`; CZE e TJK seguem os dois únicos fora — o fix não
+toca o caso CZE (§15.8; a vaga postada de CZE é ≫ `m·U`).
+
+### 15.8 CZE no 90 d — a taxa oscila por COMPOSIÇÃO da força (escolaridade/idade), não por separação × contratação (06/12/2026)
+
+**Observação.** CZE fechou o 90 d em **5,018%** (alvo 2,785%; +2,233 p.p.)
+e o dia 10 em 2,765%. Não é deriva monótona: a série diária do `r5_diag`
+oscila **2,18% ↔ 5,54%** a cada fechamento mensal e o dia 90 caiu na fase
+alta (média dos dias 2–90 = 3,55%, mediana 2,81%). Os dois braços dão o
+mesmo valor no dia 90 (`vflow_on90_raw.json` e `c3fix_on90_raw.json`,
+Δ = 5,7e-7) e a sonda nova com o fix do `open_slot` (§15.7.8) também
+(`r6fix_on90_raw.json`, 5,018%) — não é o C3/15.7 nem o item 522.
+
+**Qual fluxo descola: a FORÇA, não o emprego.** Sonda somente-leitura
+`G:/opengs_tmp/r6/cze_probe_raw.json` (cópia do harness do c1 com
+`--r5-diag`; `trajectory=a21c3044…`, idêntico ao gate) — cidade PRA:
+
+| dia | `labor_force` | `employed` | `unemployed` | `education[0]` | `hires_ema` / `layoffs_ema` |
+|---:|---:|---:|---:|---:|---:|
+| 33 | 781.221 | 759.197 | 22.023 | 0 | 336 / 335 |
+| 34 | 754.955 | 738.511 | 16.444 | 33.556 | 337 / 340 |
+| 36 | 754.997 | 738.296 | 16.700 | 33.556 | 341 / 350 |
+| 37 | 780.688 | 738.790 | 41.898 | 0 | 362 / 355 |
+
+O fechamento mensal da demografia (`cadence_due`, período 30) reimpõe em
+`education::set_band_years` o gradiente DECLARADO de anos por quintil
+(`kStrataEducation`). Na faixa jovem a média fica logo abaixo de
+`kBandLowYears = 8` num quintil: **33.556 pessoas de PRA** (8.694 de BRN)
+passam de nível 1 para nível 0 (`level_for_years`), e como a participação
+do nível 0 é 0, elas saem da força. O `add_completed_years` diário
+(+3 anos / 1.095 d sobre a coorte que estuda) empurra os anos de volta
+acima de 8 em 3–17 dias; o retorno entra na força **sem contratação
+correspondente** (no mergulho `m·U` era baixo) e aparece como desemprego
+instantâneo: +25,2 mil em PRA (dia 36→37) e +6,5 mil em BRN (35→36). BRN
+repete em 33–36 e PRA em 64–81; o dia 90 cai na cauda desse retorno.
+
+O `split_employment` mantém o emprego da célula no nível 1 pela folga do
+nível 0 (o resíduo vai aos níveis com espaço) — o mergulho reduz o
+desemprego, não o emprego: é a mesma massa de emprego vista por outra
+composição. O fechamento mensal ainda reescala o emprego das células pela
+variação de pessoas da faixa (`fill_cells_from_bands`): −20,7 mil em PRA e
+−5,4 mil em BRN no dia do fechamento, sem demissão de planta (o
+`crisis.jobs_cut` do mundo inteiro no 90 d é 121,8).
+
+**O que NÃO é.** Não é separação > contratação em setor algum: no dia do
+salto de PRA, `hires_ema` (362) > `layoffs_ema` (355), e no dia 90, 663 vs
+471; o emprego até sobe. Também não é a informalidade (o C1-A publica
+`u = U/L` sem o fator `1−inf`; o `informality_rate` sobe/desce junto
+porque o estoque informal é derivado do desemprego, não o contrário), nem
+o item 522: a vaga postada de PRA é ~200 mil/dia e `v/match_dia` ≫ `U` —
+o slot nunca morde nessa cidade.
+
+**Resíduo estrutural (declarado, sem calibrar).** Fora da oscilação, o
+nível 1 de CZE fica em ~5,7–7,6% enquanto o nível 2 fica em ~3,07%: a
+força é 57% nível 2 (Barro-Lee: anos > 12) e a mistura fixa das vagas de
+serviço é 62/30/8 (`kLaborServiceMix`); ~184 mil pessoas de nível 2 ficam
+subempregadas nos slots 0/1 e ocupam a vaga que o nível 1 disputaria. É a
+mesma composição que o §23 viu em CZE/EST/CHE; não se calibra contra o
+alvo.
+
+**Correção candidata (derivada do dado, não implementada).** (1) Preservar
+o NÍVEL das células no fechamento mensal: `set_band_years` não pode fazer
+uma célula cruzar as fronteiras de 8/12 anos só por reimpor o gradiente
+declarado — só a conclusão/envelhecimento real move o nível (evita a
+saída/volta de 33,6 mil pessoas da força). (2) Reescalar o emprego das
+células pelo fator do POOL no fechamento (`fill_cells_from_bands`), não por
+faixa, para o fechamento não destruir emprego fora do pêndulo. A (1) é a
+que ataca o salto de +2,5 p.p. que derruba o dia 90; a (2) remove o
+vazamento de emprego de −2,7% no mesmo dia. Nenhuma constante nova.
+
+### 15.9 Piso friccional estrutural ≈ 1,9608% (`match_mês ≤ 1`) — declaração (06/12/2026)
+
+O contrato do §15.7.4 aplica acima do piso uma taxa de match derivada do
+alvo (`match_n = sep(1−s*)/s*`). O passo diário aceita no máximo **1
+match por trabalhador por mês**: `rates_from_month` prende `match_month` em
+[0, 1] (`employment.h:52-58`) e `c2_match_rate_month` também
+(`employment.h:82-88`). Com `sep = 0,02/mês`, o menor equilíbrio
+alcançável é
+
+    s*_piso = sep / (1 + sep) = 0,02 / 1,02 = 1,9608%.
+
+País com alvo abaixo disso exigiria `match_mês > 1` e cai no piso: `TJK`
+0,081% (match exigido 24,67), `QAT` 0,103% (19,40), `NER` 0,403% (4,94),
+`THA` 0,604% (3,29) e `SLB` 0,694% (2,86) — os cinco alvos <2% do dado.
+No 90 d eles param em 2,042–2,084% (piso + composição), não no alvo.
+
+**Declaração:** o piso é propriedade do passo diário, não defeito do dado;
+o resíduo `piso − alvo` é **estrutural e declarado** e NÃO se calibra (nem
+se mexe em `sep`, no clamp do match ou no alvo observado). Para o gate de
+90/365 d a leitura correta nesses países é `max(±2 p.p., piso)`: o TJK
+falha hoje por 0,003 p.p. acima do limite justamente porque o piso está
+dentro da banda (erro 2,003 p.p.); NER (1,66), QAT (1,94), THA (1,45) e
+SLB (1,35) ficam dentro porque o erro `piso − alvo` cabe em ±2 p.p. Fica
+registrado para o gate de 365 d do §16.5.
 
 ## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
 
