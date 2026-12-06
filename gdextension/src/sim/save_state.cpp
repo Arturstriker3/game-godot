@@ -498,6 +498,20 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			aggregates.append(entry);
 		}
 		block["goods_aggregates"] = aggregates;
+		// G4 (save aditivo): demanda financiada de bens finais do dia
+		// anterior. E' derivada do consumo, mas o RT 2 d exige bit-exatidao:
+		// sem o buffer o load perde o sinal do dia 1 e o dia 2 diverge
+		// (`bop.ca`/`arrears_rural` como sintoma, §17).
+		if (!ws.goods_demand_prev.empty()) {
+			Array demand = make_array();
+			demand.resize(static_cast<int>(ws.goods_demand_prev.size()));
+			for (std::size_t index = 0;
+					index < ws.goods_demand_prev.size(); ++index) {
+				demand[static_cast<int>(index)] =
+					ws.goods_demand_prev[index];
+			}
+			block["goods_demand_prev"] = demand;
+		}
 		data["day0_goods_seed"] = block;
 	}
 	// D-126 (v41): parâmetros de crise aplicados + contadores da reação. O
@@ -1548,6 +1562,19 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			for (const auto& row : coverage.entries()) {
 				ws.day0_goods_report.coverage[row.first] =
 					double(row.second);
+			}
+		}
+		// G4 (save aditivo): restaura a demanda financiada do dia anterior.
+		// Save antigo (ou mundo legado) sem o campo mantem o buffer vazio e
+		// reaproveita o reaquecimento documentado; nunca inventa sinal.
+		const Value& demand = block.get("goods_demand_prev", Value());
+		ws.goods_demand_prev.clear();
+		if (demand.get_type() == Value::ARRAY) {
+			ws.goods_demand_prev.reserve(
+				static_cast<std::size_t>(demand.size()));
+			for (int index = 0; index < demand.size(); ++index) {
+				ws.goods_demand_prev.push_back(
+					std::max(0.0, double(demand[index])));
 			}
 		}
 	}

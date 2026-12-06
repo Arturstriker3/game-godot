@@ -1820,9 +1820,9 @@ struct WorldState {
 	// ESCALA §17/G4: demanda FINANCIADA de bens finais das familias no dia
 	// anterior (cidade x produto, `market.effective` apos o consumo). A
 	// producao roda ANTES do consumo, entao este buffer de runtime e' o sinal
-	// que tira a planta do `sold_prev` (G2 declarou o gargalo). Nao entra no
-	// save: um load perde um dia de sinal e reaquece pelo bootstrap, como
-	// qualquer derivado de fluxo.
+	// que tira a planta do `sold_prev` (G2 declarou o gargalo). Entra no save
+	// (bloco `day0_goods_seed`) para o RT ser bit-exato; save antigo sem o
+	// campo volta vazio e reaquece pelo bootstrap, sem inventar sinal.
 	std::vector<double> goods_demand_prev;
 	// Produtos ativos (set_goods). 21 por padrão (cenário de validação).
 	int products = 21;
