@@ -400,6 +400,164 @@ TEST_CASE("G3 §17: o estoque de insumo morre no dia 2 sem recarga (o gate e' do
 }
 
 
+namespace {
+
+// Mundo sintetico com os produtos finais pedidos e uma cidade grande por
+// nacao. Os precos sao 100 e a receita nao tem insumo: isola alocacao/split.
+ogs::WorldState make_goods_world(const std::vector<std::string>& products,
+		const std::vector<std::string>& nations) {
+	ogs::WorldState ws;
+	ws.products = static_cast<int>(products.size());
+	ws.product_names = products;
+	for (int product = 0; product < ws.products; ++product) {
+		ws.base_prices[product] = 100.0;
+		add_recipe(ws, products[static_cast<std::size_t>(product)], product,
+			1.0, {}, 1.0);
+	}
+	for (const std::string& nation : nations) {
+		add_city(ws, nation + "_BIG", nation, 10000000.0, 50000000.0);
+	}
+	ws.day0_realistic = true;
+	ws.world_mode = true;
+	ws.day0_goods = true;
+	ws.goods_production.loaded = true;
+	return ws;
+}
+
+}  // namespace
+
+TEST_CASE("G2 §17: capacidade segue o share do DADO (BRA 0% nao ganha planta)") {
+	ogs::WorldState ws = make_goods_world(
+		{"raw", "gasoline", "vaccines"}, {"CHN", "BRA", "USA", "IRL"});
+	ws.goods_production.categories.push_back(
+		{"gasoline", 100.0, {{"CHN", 0.332106548},
+			{"USA", 0.667893452}, {"BRA", 0.0}}});
+	ws.goods_production.categories.back().isic_class = "C19";
+	ws.goods_production.categories.push_back(
+		{"vaccines", 100.0, {{"IRL", 0.5}, {"CHN", 0.5}}});
+	ws.goods_production.categories.back().isic_class = "C21";
+	ws.goods_production.index["gasoline"] = 0;
+	ws.goods_production.index["vaccines"] = 1;
+	const std::map<std::string, double> value = {
+		{"CHN", 1000000.0}, {"BRA", 1000000.0},
+		{"USA", 1000000.0}, {"IRL", 1000000.0}};
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production, value, {});
+	REQUIRE(plan.valid);
+	std::map<std::string, double> gasoline;
+	std::map<std::string, double> vaccines;
+	for (const auto& row : plan.rows) {
+		if (row.kind == ogs::goods_seed::RowKind::Stock) {
+			continue;
+		}
+		if (row.good == "gasoline") {
+			gasoline[row.nation] += row.capacity;
+		} else if (row.good == "vaccines") {
+			vaccines[row.nation] += row.capacity;
+		}
+	}
+	// BRA tem share 0 no dado: nenhuma capacidade semeada, por mais demanda
+	// que a cesta dele tenha (a demanda vai para comercio/importacao).
+	CHECK(gasoline["BRA"] == Approx(0.0).epsilon(1e-12));
+	CHECK(gasoline["CHN"] > 0.0);
+	CHECK(gasoline["USA"] > 0.0);
+	// O total da categoria e' distribuido pelo share do dado, nao por B_n.
+	const double gasoline_total = gasoline["CHN"] + gasoline["USA"];
+	CHECK(gasoline["CHN"] / gasoline_total
+		== Approx(0.332106548).epsilon(1e-9));
+	// IRL vacinas: produtor de dado com demanda pequena continua produzindo.
+	CHECK(vaccines["IRL"] > 0.0);
+	const double vaccines_total = vaccines["IRL"] + vaccines["CHN"];
+	CHECK(vaccines["IRL"] / vaccines_total == Approx(0.5).epsilon(1e-9));
+}
+
+TEST_CASE("G5 §17.2.1: o split do alvo usa o ICP, nao o mix de producao") {
+	ogs::WorldState ws = make_goods_world(
+		{"raw", "car", "jewelry", "medicine"}, {"AAA"});
+	for (const char* id : {"car", "jewelry", "medicine"}) {
+		ws.goods_production.categories.push_back(
+			{id, 100.0, {{"AAA", 1.0}}});
+	}
+	for (std::size_t index = 0; index < 3; ++index) {
+		ws.goods_production.index[
+			ws.goods_production.categories[index].id] = index;
+	}
+	// Mesmo mix de producao (100/100/100); o ICP e' que manda no alvo.
+	ws.goods_consumption_shares["AAA"] = {
+		0.0, 0.056862997, 0.231162995, 0.711974008};
+	ws.goods_consumption_loaded = true;
+	const std::map<std::string, double> value = {{"AAA", 1000000.0}};
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production, value, {});
+	REQUIRE(plan.valid);
+	REQUIRE(plan.categories.size() == 3);
+	// Mesma ordem do arquivo: car, jewelry, medicine.
+	CHECK(plan.categories[0].value_target
+		== Approx(1000000.0 * 0.056862997).epsilon(1e-9));
+	CHECK(plan.categories[1].value_target
+		== Approx(1000000.0 * 0.231162995).epsilon(1e-9));
+	CHECK(plan.categories[2].value_target
+		== Approx(1000000.0 * 0.711974008).epsilon(1e-9));
+	CHECK(plan.target_value == Approx(1000000.0).epsilon(1e-9));
+}
+
+TEST_CASE("G2 §17: strategic so' na icônica; cauda agregada nao e' estrategica") {
+	ogs::WorldState ws = make_world();
+	ogs::SimCore core(ws);
+	core.set_day0_goods(true);
+	core.seed_goods_day0();
+	REQUIRE(ws.day0_goods_report.seeded);
+	bool saw_icon = false;
+	bool saw_aggregate = false;
+	for (const ogs::Building& building : ws.buildings) {
+		const bool icon =
+			building.id.rfind("SEED-GOODS-ICON-", 0) == 0;
+		const bool aggregate =
+			building.id.rfind("SEED-GOODS-AGG-", 0) == 0;
+		if (icon) {
+			saw_icon = true;
+			CHECK(building.strategic);
+		}
+		if (aggregate) {
+			saw_aggregate = true;
+			CHECK_FALSE(building.strategic);
+		}
+	}
+	CHECK(saw_icon);
+	CHECK(saw_aggregate);
+}
+
+TEST_CASE("G2 §17.2.4: cap_16 corta os postos das 16 e publica a fonte") {
+	ogs::WorldState ws = make_world();
+	for (ogs::City& city : ws.cities) {
+		city.day0_industry_jobs_ilo = 1000.0;
+	}
+	// Duas classes ISIC: AAA = 0,1 + 0,2 = 0,3; BBB = 0,4 + 0,1 = 0,5.
+	ws.goods_production.categories[0].isic_class = "C14";
+	ws.goods_production.categories[0].class_share_of_manufacturing["AAA"] = 0.1;
+	ws.goods_production.categories[0].class_share_of_manufacturing["BBB"] = 0.4;
+	ws.goods_production.categories[1].isic_class = "C15";
+	ws.goods_production.categories[1].class_share_of_manufacturing["AAA"] = 0.2;
+	ws.goods_production.categories[1].class_share_of_manufacturing["BBB"] = 0.1;
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production, nation_value(), {});
+	REQUIRE(plan.valid);
+	CHECK(plan.cap_16_available);
+	CHECK_FALSE(plan.cap_16_source.empty());
+	// cap_16 = cap_IND x share da classe: AAA 2 cidades x 300 + BBB 1 x 500.
+	CHECK(plan.cap_16 == Approx(1100.0).epsilon(1e-9));
+	CHECK(plan.shortfall_cap16 > 0.0);
+	std::map<std::string, double> seeded_jobs;
+	for (const auto& row : plan.rows) {
+		if (row.kind != ogs::goods_seed::RowKind::Stock) {
+			seeded_jobs[row.city] += row.jobs;
+		}
+	}
+	CHECK(seeded_jobs["AAA_BIG"] <= 300.0 + 1e-6);
+	CHECK(seeded_jobs["AAA_SMALL"] <= 300.0 + 1e-6);
+	CHECK(seeded_jobs["BBB_BIG"] <= 500.0 + 1e-6);
+}
+
 TEST_CASE("G2 §17: aplicacao publica aggregate_count e nao cria dinheiro") {
 	ogs::WorldState ws = make_world();
 	ogs::SimCore core(ws);
