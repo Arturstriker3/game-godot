@@ -5352,3 +5352,47 @@ constante calibrada nesta leva). O `drone` segue numericamente ~0 e a
 produção realizada fica abaixo do alvo — ambos a caracterizar no 90 d com a
 mesma disciplina: medir, declarar, não recalibrar o dado.
 
+### 17.10 Fixes do QA de escala (2026-12-06)
+
+Pacote fechado no worktree r6 (HEAD `ac2f2202`), gated por `day0_goods`;
+OFF byte-idêntico. O que mudou e a prova:
+
+- **Alocação pelo DADO (§17.2.2):** a capacidade semeada por nação×categoria
+  é o total mundial da categoria (demanda ICP × `seed_fraction`) distribuído
+  pelo `share` do `goods_production_2026.json`, não por `B_n`. BRA gasolina
+  0% não recebe planta; CHN 33,2% recebe 33,2% da gasolina semeada. A
+  demanda de quem não produz fica no `shortfall_offer` do canal G5; nenhum
+  canal novo. Evidência: `goods_fix_on10.json` (top-5 semeado = G1 em
+  gasolina/vacinas/roupas/carro/joia; BRA gasolina ausente).
+- **Split ICP no seed (§17.2.1):** o alvo por categoria do seed usa o
+  `share_ICP` de `goods_consumption_shares.json` (COICOP), com fallback
+  declarado ao share de produção só para nação sem ICP. Teste novo
+  `G5 17.2.1`.
+- **`strategic` (§17.2.6):** só a icônica nasce estratégica; cauda agregada
+  e cadeia de insumos não. Teste novo `strategic`.
+- **`cap_16` (§17.2.4):** publicado em `get_goods_seed_info`
+  (`cap_16`, `cap_16_available`, `cap_16_source`, `shortfall_cap16`) a partir
+  da share da classe ISIC no VA da manufatura (G1) sobre `cap_IND`; emprego
+  ISIC 2 dígitos não está carregado, então a fonte é proxy DECLARADO. Não
+  bindou no 10 d (75,1 M de postos, `shortfall_cap16=0`). Teste novo
+  `cap_16`.
+- **Harness:** `c1_world_ai_365.gd` ganha `--basket-reanchor=` e
+  `--day0-goods=` (e `--profile` só-leitura). `--profile` mede o tick:
+  produção **190,8 ms/dia** (4% de 4,48 s), AI view/private/forecast
+  dominam; o +80% do QA era o agregado `get_city_status` da sonda, não o
+  tick do jogo: `c1 ON 10 d` = **59,9 s** vs controle 62,1 s (QA), enquanto
+  a sonda diag = 116,6 s.
+- **Provas:** `sim_unit_tests` **442/442 (21.216 asserções)**; OFF 10 d
+  `d5365133`; RT OFF 31 `7f53cd2e`/`634fabfe`; RT ON 2 d combo
+  `6d78c3b4`/`2441ea0e` 0 diffs (98,66 MB, 41.854 plantas); sonda ON 10 d
+  `goods_fix_on10.json` (pico 0,88 GB) — produção/alvo **12,09%** (dia 10)
+  e **26,40%** (alvo do seed), capacidade/alvo **24,52%** e **53,53%**,
+  `shortfall_offer` 9,47 M, `clothes` dia 10 **1.089,0/1.253,7** t/d
+  (janela 10 d 1.994,7 ≥ 1.217,8), shares USA intactos (food 6,7652%,
+  serv 60,6318%).
+- **Pendências declaradas:** a alocação por dado concentra a roupa em CHN
+  (55%); no dia 10 o snapshot fica abaixo da venda porque a cadeia de
+  `fabric`/`cotton` drena o estoque de abertura (o gate de janela passa);
+  `drone` ~0 no dia 10 (capacidade > 0, teste do dia 1 passa); 46 icônicas
+  (era 54) e 40.606 agregados (era 39.330) — reavaliar no 90 d.
+
