@@ -55,6 +55,12 @@ const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 const GOODS_PATH := "res://data/definitions/economy/goods.json"
+## ESCALA §17 (G1/G5): dado de produção por nação×categoria e split ICP do
+## B_n. Só é lido com `rework.day0_goods` ON; inerte no OFF.
+const GOODS_PRODUCTION_PATH := \
+	"res://data/definitions/economy/goods_production_2026.json"
+const GOODS_CONSUMPTION_SHARES_PATH := \
+	"res://data/definitions/economy/goods_consumption_shares.json"
 const RECIPES_PATH := "res://data/definitions/economy/recipes.json"
 ## D-125: defaults de balanceamento da eficiência de produção (mesmo caminho
 ## do autoload; o espelho C++ é o fallback).
@@ -349,10 +355,23 @@ var _service_tail_aggregate_set := false
 var _food_price_anchor_on := false
 var _food_price_anchor_set := false
 var _food_price_anchor_factor := 0.69
+# ESCALA §13.10/§13.11 (rework.basket_reanchor): re-âncora da cesta não-serviço
+# (`--basket-reanchor=0/1` / OGS_C1_BASKET_REANCHOR). Sem override vale o
+# rework.json (default FALSE); só é efetiva com day0_realistic ON.
+var _basket_reanchor_on := false
+var _basket_reanchor_set := false
+# ESCALA §17 (G2/G5) (rework.day0_goods): seed da indústria de bens por valor
+# (`--day0-goods=0/1` / OGS_C1_DAY0_GOODS). Sem override vale o rework.json
+# (default FALSE); só é efetiva com day0_realistic ON.
+var _day0_goods_on := false
+var _day0_goods_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
 var _food_gate_mode := "v2"
+# Perfil por fase do tick (`--profile` / OGS_C1_PROFILE). So' leitura: liga o
+# profiler do nucleo (Debug) e publica `get_profile()` no JSON; nao muda regra.
+var _profile_on := false
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -572,6 +591,8 @@ func _init() -> void:
 		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R5_DIAG") != "":
 		_r5_diag = OS.get_environment("OGS_C1_R5_DIAG") != "0"
+	if OS.get_environment("OGS_C1_PROFILE") != "":
+		_profile_on = OS.get_environment("OGS_C1_PROFILE") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
 		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 		_people_cohorts_set = true
@@ -667,6 +688,13 @@ func _init() -> void:
 		_food_price_anchor_factor = 0.69 if anchor_text == "1" \
 			else anchor_value
 		_food_price_anchor_set = true
+	if OS.get_environment("OGS_C1_BASKET_REANCHOR") != "":
+		_basket_reanchor_on = \
+			OS.get_environment("OGS_C1_BASKET_REANCHOR") != "0"
+		_basket_reanchor_set = true
+	if OS.get_environment("OGS_C1_DAY0_GOODS") != "":
+		_day0_goods_on = OS.get_environment("OGS_C1_DAY0_GOODS") != "0"
+		_day0_goods_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -769,6 +797,9 @@ func _init() -> void:
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r5-diag"):
 			_r5_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--profile"):
+			_profile_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-cohorts="):
 			_people_cohorts_on = arg.split("=", true, 1)[1] != "0"
@@ -924,6 +955,18 @@ func _init() -> void:
 			_food_price_anchor_on = true
 			_food_price_anchor_factor = 0.69
 			_food_price_anchor_set = true
+		elif arg.begins_with("--basket-reanchor="):
+			_basket_reanchor_on = arg.split("=", true, 1)[1] != "0"
+			_basket_reanchor_set = true
+		elif arg.begins_with("--basket-reanchor"):
+			_basket_reanchor_on = true
+			_basket_reanchor_set = true
+		elif arg.begins_with("--day0-goods="):
+			_day0_goods_on = arg.split("=", true, 1)[1] != "0"
+			_day0_goods_set = true
+		elif arg.begins_with("--day0-goods"):
+			_day0_goods_on = true
+			_day0_goods_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1599,6 +1642,12 @@ func _make_world() -> Object:
 				food_block["factor"] = _food_price_anchor_factor
 				food_block["k_min"] = 0.5
 				rework_params["food_price_anchor"] = food_block
+			# ESCALA §13.10/§13.11: re-âncora da cesta não-serviço.
+			if _basket_reanchor_set:
+				rework_params["basket_reanchor"] = _basket_reanchor_on
+			# ESCALA §17 (G2/G5): seed da indústria de bens por valor.
+			if _day0_goods_set:
+				rework_params["day0_goods"] = _day0_goods_on
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1686,6 +1735,12 @@ func _make_world() -> Object:
 			print("[c1] D-MEM-03 cauda de servicos agregada: service_tail_aggregate=%s" % [
 				"1" if bool(rework_params.get(
 					"service_tail_aggregate", false)) else "0"])
+			print("[c1] ESCALA re-ancora da cesta: basket_reanchor=%s" % [
+				"1" if bool(rework_params.get(
+					"basket_reanchor", false)) else "0"])
+			print("[c1] ESCALA industria de bens: day0_goods=%s" % [
+				"1" if bool(rework_params.get(
+					"day0_goods", false)) else "0"])
 			var anchor: Dictionary = rework_params.get(
 				"food_price_anchor", {})
 			print("[c1] H5 ancora da comida: enabled=%s fator=%.4f k_min=%.2f" % [
@@ -1736,6 +1791,13 @@ func _make_world() -> Object:
 			sim.set_bootstrap_industry(bootstrap_params)
 			print("[c1] G2 bootstrap industrial: enabled=%s"
 				% ["1" if bool(bootstrap_params.get("enabled", false)) else "0"])
+	# ESCALA §17 (G1/G5): dado de produção e split ICP do B_n. Definição
+	# estática de boot; inerte no OFF e só lida com `day0_goods` ON.
+	if sim.has_method("set_goods_production"):
+		sim.set_goods_production(_load(GOODS_PRODUCTION_PATH))
+	if sim.has_method("set_goods_consumption_shares"):
+		sim.set_goods_consumption_shares(
+			_load(GOODS_CONSUMPTION_SHARES_PATH))
 	sim.set_services(_load(SERVICES_PATH))
 	# C2c (D-108): regime real por moeda ANTES do carregamento das moedas.
 	if sim.has_method("set_fx_regimes"):
@@ -4555,6 +4617,9 @@ func _run() -> void:
 	if sim == null:
 		quit(1)
 		return
+	# Perfil por fase: liga depois do seed do dia 0 (mede o tick, não o boot).
+	if _profile_on and sim.has_method("set_profiling"):
+		sim.set_profiling(true)
 	# D-125: índice do algodão no mundo (diagnóstico do algodão).
 	_products = sim.get_products()
 	# R1a (t163): livro de medição por cidade (só com --r1-diag).
@@ -4851,6 +4916,9 @@ func _run() -> void:
 		service_failed = int(sim.get_service_bankruptcies())
 	var out := {
 		"days": _days,
+		# Perfil por fase (µs acumulados); vazio sem `--profile`.
+		"profile": (sim.get_profile()
+			if (_profile_on and sim.has_method("get_profile")) else {}),
 		"threads": 1,
 		"property": _property,
 		"final_day": int(status_final.get("day", 0)),
