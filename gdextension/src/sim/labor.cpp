@@ -743,15 +743,21 @@ double SimCore::labor_day(City& city) {
 			// Declarar `constrained` (como `no_data`) em vez de derivar em
 			// silencio; `power` e o mix de escolaridade apertam o vinculo por
 			// nivel e ficam visiveis nos insumos do matching.
+			//
+			// ESCALA §18.4 (C-MATCH-FLOOR-RATE): o piso é TAXA, não nível.
+			// v0_t = separacao_dia x (1 - s*) x L_t acompanha a força do dia;
+			// montar o piso a partir de `day0_*_jobs_ilo` congelava o estoque
+			// do dia 0 e, com L crescendo (~3,2-3,6%/ano), cobria só 89-94%
+			// do fluxo exigido (deriva do ILO no §18.3.4). `flow_floor` já é
+			// a mesma conta do seed no dia 0 (E0 = (1 - s*) x L0), sem
+			// constante nova; abaixo do piso o `constrained` publica o desvio.
 			const double equilibrium_formal =
 				employment::equilibrium_formal_rate(match_month,
 					separation_month);
 			const double separation_day =
 				employment::kSeparationRateMonth / employment::kDaysPerMonth;
-			const double seeded_employment = city.day0_service_jobs_ilo
-				+ city.day0_industry_jobs_ilo + city.day0_agri_jobs_ilo;
-			const double v0_floor = std::max(0.0, seeded_employment)
-				* separation_day;
+			const double v0_floor = employment::flow_floor(equilibrium_formal,
+				separation_day, pop.labor_force);
 			city.service_flow_floor = v0_floor;
 			const bool flow_constrained = ws_.day0_realistic
 				&& city.day0_seeded && v0_floor > 0.0

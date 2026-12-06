@@ -1067,3 +1067,99 @@ TEST_CASE("ESCALA day0: nacao sem dado e' no_data visivel") {
 	// Nunca cai no kServiceShare=0,30: o emprego de hoje fica intacto.
 	CHECK(world.ws.cities[0].service_jobs == Approx(jobs));
 }
+
+// ESCALA §18.4 (C-MATCH-FLOOR-RATE): o chamador do piso por TAXA. O `labor_day`
+// publicava v0 = sep x E0 (nivel do seed); com L crescendo o piso ficava para
+// tras e o `constrained`/u* comparavam contra o estoque do dia 0. Agora
+// `flow_floor(s*, sep, pop.labor_force)` acompanha a forca do dia: o piso
+// cresce proporcional a L e, com a postagem no piso, u* continua em s*.
+TEST_CASE("ESCALA 18.4 C-MATCH-FLOOR-RATE: piso do dia acompanha L_t") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	// `labor_day` percorre kMaxServiceSectors: o fixture cresce para a mesma
+	// dimensao (mesma preparacao de test_service_formal_aggregate.cpp).
+	world.ws.service_sectors.assign(ogs::kMaxServiceSectors,
+		ogs::ServiceSector{});
+	world.ws.services_loaded = true;
+	for (int sector = 0; sector < ogs::kMaxServiceSectors; ++sector) {
+		ogs::ServiceSector& definition = world.ws.service_sectors[
+			static_cast<std::size_t>(sector)];
+		definition.id = "s" + std::to_string(sector);
+		definition.name_pt = definition.id;
+		definition.name_en = definition.id;
+		definition.name_es = definition.id;
+		definition.price = 1.0;
+		definition.jobs_per_unit = 2.0;
+		definition.capital_per_unit = 1.0;
+		definition.min_capacity = 5.0;
+		for (int level = 0; level < ogs::kMaxNeedsLevels; ++level) {
+			definition.pop_share[level] = 1.0;
+		}
+	}
+	prime_persistent_employment(world);
+	world.ws.services_demand = true;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+
+	const double target = 0.10;
+	const double separation_day = ogs::employment::kSeparationRateMonth
+		/ ogs::employment::kDaysPerMonth;
+	const double growth = 1.10;  // L_t = 1,10 x L0 (parametro do teste)
+	world.ws.day = 1;
+	for (ogs::City& city : world.ws.cities) {
+		REQUIRE(city.day0_seeded);
+		// Caixa folgado: a vaga postada e' a EMA, nao o cap de liquidez.
+		city.service_cash = 1.0e6;
+		// Sem fluxo de escola: a forca cresce EXATAMENTE pela escala das
+		// celulas (o premio 1,15 abriria `studying` e tiraria gente da forca).
+		city.pop.wage_by_level[1] = city.pop.wage_by_level[0];
+		city.pop.wage_by_level[2] = city.pop.wage_by_level[0];
+	}
+	// Dia 1: semeia o emprego persistente das celulas (o piso ainda e' o do
+	// seed, calculado com a forca de ANTES de zerar `studying`). O segundo
+	// `labor_day` com L0 constante publica o piso por TAXA na forca do dia.
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	for (ogs::City& city : world.ws.cities) {
+		const double labor0 = city.pop.labor_force;
+		REQUIRE(labor0 > 0.0);
+		const double floor0 = city.service_flow_floor;
+		// No dia 1 o piso por taxa reproduz o nivel do seed: sep x E0.
+		CHECK(floor0 == Approx(separation_day * (1.0 - target) * labor0)
+			.epsilon(1e-9));
+		// Cresce L (educacao e celulas na MESMA proporcao).
+		city.pop.population *= growth;
+		for (int level = 0; level < ogs::kEducationLevels; ++level) {
+			city.pop.education[level] *= growth;
+		}
+		for (ogs::CohortCell& cell : city.pop.cohorts) {
+			cell.people *= growth;
+			cell.female *= growth;
+		}
+		const double expected_labor = labor0 * growth;
+		const double expected_floor = separation_day * (1.0 - target)
+			* expected_labor;
+		// Posta exatamente o piso por TAXA: cada setor entrega
+		// `piso / (kMaxServiceSectors x jobs_per_unit)`.
+		const double ema = expected_floor
+			/ (double(ogs::kMaxServiceSectors) * 2.0);
+		for (int sector = 0; sector < ogs::kMaxServiceSectors; ++sector) {
+			city.service_demand_ema[sector] = ema;
+		}
+		world.core.labor_day(city);
+		CHECK(city.pop.labor_force == Approx(expected_labor).epsilon(1e-9));
+		CHECK(city.service_flow_floor == Approx(expected_floor).epsilon(1e-9));
+		CHECK(city.service_flow_floor / floor0 == Approx(growth)
+			.epsilon(1e-9));
+		CHECK(city.service_jobs_posted == Approx(expected_floor)
+			.epsilon(1e-9));
+		CHECK_FALSE(city.service_flow_constrained);
+		// u* implicito NAO deriva: continua o alvo.
+		CHECK(city.service_flow_u_implicit == Approx(target).epsilon(1e-9));
+	}
+}
