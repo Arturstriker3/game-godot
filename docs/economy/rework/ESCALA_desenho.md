@@ -3980,6 +3980,266 @@ só o crédito.
   divergências. É a mesma classe (derivado de fluxo recomputado no load), mas
   fica para leva própria — nada foi calibrado para mascará-la.
 
+### 15.7 Diagnóstico do C3 — por que `V_posted` como fluxo piora o 90 d (06/12/2026)
+
+> **Escopo: diagnóstico, nada implementado.** Nenhum run novo do Godot; só
+> leitura dos artefatos já publicados. Comparados:
+> `G:/opengs_tmp/r6/ilo_fix_on90.json` + `_raw` (C1+C2+C4 + **C3-v1**,
+> `V_posted` = estoque, §16.3) e `c3fix_on90.json` + `_raw` (C3-v2, `0f889eeb`,
+> t29). Para o fluxo de vagas, os probes de 10 d que publicam
+> `service_jobs_posted`: `reancora_probe.json` (v1) e `c3fix_on10_raw.json`
+> (v2). Decomposição bruta em `G:/opengs_tmp/r6/diag_157_flows.js` (só leitura;
+> temporário fora do repo). HEAD `29b5e740`.
+
+**Resposta curta.** O C3 corrigido trocou a **base de tempo de `V`** (estoque →
+fluxo) sem trocar a **fórmula que consome `V`** — e ela é de estoque. O
+`employment::step` faz `hires = match_dia × min(U, V)`; com `V` em vagas *por
+dia*, o produto tem unidade de vagas/dia² e o ponto fixo deixa de ser
+`sep/(match+sep)` e passa a ser `1 − (match/sep)(V/L)`. Onde o fluxo postado
+do tick fica **abaixo do estoque de desempregados** (`V < U`) o vínculo morde;
+onde `V ≫ U` (HIC) nada muda. Os 7 novos fora são exatamente as nações cujo
+`V/U` cruzou de ≥1 para <1 entre o C3-v1 e o C3-v2.
+
+#### 15.7.1 O que mudou (números)
+
+| métrica | pré (C3-v1, estoque) | pós (C3-v2, fluxo) |
+|---|---:|---:|
+| dentro de ±2 p.p. | **159/172** | **152/172** |
+| ILO global (pw, 172) | **5,5725%** | **5,6888%** |
+| alvo pw | 5,2009% | 5,2009% |
+| bias global (p.p.) | +0,372 | +0,488 |
+| bias LIC (pw, p.p.) | +1,222 | **+2,000** |
+| bias LMC (pw, p.p.) | +0,437 | +0,519 |
+| bias UMC (pw, p.p.) | +0,133 | +0,149 |
+| bias HIC (pw, p.p.) | +0,118 | +0,118 |
+| fora do gate | 13 | **20** |
+
+- O erro **não é uniforme**: HIC fica 52/53 e UMC 44→43/45; quem muda é LMC
+  (43→38) e LIC (19→18, bias +1,22 → +2,00). A piora está onde o estoque formal
+  de serviço é pequeno perto da força (alta informalidade), não no mundo rico.
+- **Todos os 20 fora do pós-fix (e os 13 do pré) são positivos** — o viés é
+  sempre desemprego alto demais, nunca baixo. Os **7 novos** fora são todos de
+  informalidade medida alta no dia 0: SDN 0,810 · AGO 0,815 · HTI 0,550 ·
+  COG 0,550 · MRT 0,550 · PSX 0,485 · VCT 0,350 (5 LMC, 1 LIC, 1 UMC).
+- (b) do brief, medido: CZE **+0,0026 p.p.**, LSO **+0,00017**, MWI **−0,0081**,
+  TJK **−0,00009** — na prática intocados, mas não literalmente bit-idênticos.
+  A razão está no §15.7.3.
+
+#### 15.7.2 A conta do equilíbrio real vs alvo
+
+##### (a) O que o código faz (não o ideal)
+
+- `employment.h:450-485` — `open_slot = max(0, vacancies[level]) −
+  emprego_no_slot`; `hires = match_dia × min(U_edu, open_slot)`;
+  `layoffs = sep_dia × E`. A função lê `vacancies` como **estoque de posições**
+  (subtrai o emprego para achar a vaga aberta).
+- `labor.cpp:727-733` — com `services_demand`,
+  `vacancies = employed_by_level + service_posted_by_level`; logo
+  `open_slot = service_posted` — um **fluxo diário** entrando no lugar do
+  estoque.
+- `employment.h:82-88` (C2) — `match_n = sep × (1 − s*)/s*`.
+
+##### (b) O ponto fixo que o código implementa
+
+Seja `m` o match mensal e `σ = 0,02` a separação mensal (diários `m/30`,
+`σ/30`). Com `V` **estoque**:
+
+```
+σ·E = m·min(U, V)   →   V ≥ u·L :  u* = σ/(m+σ) = s*      (o alvo do C2)
+                        V < u·L :  u* = 1 − (m/σ)·(V/L)
+```
+
+O vínculo começa em `V < s*·L` (Beveridge: `V = U`). Com `V` **fluxo** `v`:
+
+```
+hires = (m/30)·v   [unidade errada]  →  E* = (m/σ)·v
+sob esta fórmula, o fluxo que sustentaria o alvo seria  v = s*·L
+sob o contrato de fluxo correto (§15.7.4),            v* = σ_dia·(1−s*)·L
+```
+
+E o seed do C3-v2 é `v0 = σ_dia·E0 = σ_dia·(1−s*)·L`. Logo
+
+```
+v0 / v* = σ_dia·(1−s*) / s* = m_dia = m/30
+```
+
+ou seja, **o seed está curto por `1/m_dia`** — de 67× (EUA) a 227× (HTI).
+Isso não invalida o seed: ele é exatamente a *reposição diária* do alvo. O que
+está errado é multiplicá-lo por `m_dia` no matching.
+
+##### (c) Conta para SDN/HTI (ruins) e USA (bom)
+
+`σ_dia = 0,000667`; `v0 = E0·σ_dia`; `V* = s*·L`; `hires_0` do seed no contrato
+de estoque (`m_dia·v0`) contra a reposição `σ_dia·E0`:
+
+| nação | L (M) | E0 (M) | s* | m_mês | m_dia | v0 = E0·σ_dia | V* = s*·L | v0/V* = m_dia | hires_0 × reposição |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| SDN | 3,966 | 3,667 | 7,53% | 0,2457 | 0,00819 | **2.445** | **298.600** | 0,00819 | 20 × 2.445 (×122) |
+| HTI | 1,581 | 1,373 | 13,12% | 0,1324 | 0,00441 | **915** | **207.400** | 0,00441 | 4 × 915 (×227) |
+| USA | 64,566 | 61,801 | 4,28% | 0,4471 | 0,01490 | **41.200** | **2.765.000** | 0,01490 | 614 × 41.200 (×67) |
+
+O seed sozinho já ficaria abaixo da reposição em **todas** as nações; o que
+separa SDN/HTI de USA é o **tick**: o fluxo postado do dia 10
+(`c3fix_on10_raw.json`, `service_jobs_posted`) é `0,76×U` no SDN e `0,66×U` no
+HTI, mas `5,9×U` nos EUA. Esses `V` produzem:
+
+| nação | s* | V_posted d10 | U d10 | V/U | `u* = 1 − (1−s*)/s*·(V/L)` | u90 observado |
+|---|---:|---:|---:|---:|---:|---:|
+| SDN | 7,53% | 240,0k | 314,7k | **0,76** | **25,7%** | 11,41% |
+| HTI | 13,12% | 141,3k | 214,1k | **0,66** | **40,8%** | 16,71% |
+| AGO | 10,39% | 422,0k | 568,6k | 0,74 | 30,3% | 13,73% |
+| COG | 10,00% | 151,9k | 171,2k | 0,89 | 17,3% | 12,19% |
+| MRT | 12,08% | 74,3k | 87,5k | 0,85 | 22,4% | 14,34% |
+| PSX | 28,71% | 93,9k | 264,2k | 0,36 | 74,3% | 31,37% |
+| VCT | 21,15% | 1,4k | 2,5k | 0,57 | 54,3% | 24,24% |
+| USA | 4,28% | 16.260k | 2.762k | **5,89** | não vincula (→ s*) | 4,317% |
+
+- O `u*` implícito **não** é o valor de 90 d: o sistema está a caminho dele, e
+  o `V` anda junto (caixa/demanda). O que importa é o sinal e a ordem: quanto
+  menor `V/U`, maior o alvo implícito e mais rápida a deriva.
+- A deriva medida (`u90 − u10`, p.p.) é maior exatamente nos 7:
+  SDN +3,48 (pré +1,43) · HTI +3,18 (+1,94) · AGO +2,84 (+1,49) ·
+  VCT +2,70 (+1,45) · PSX +2,28 (+1,71) · COG +1,84 (+0,93) · MRT +1,79 (+1,11).
+  Note que o pré-fix **também** derivava — mais devagar (ver §15.7.3).
+- O teste que fecha a hipótese: **27 nações** cruzaram `V/U` de ≥1 para <1
+  entre v1 e v2. Todos os 7 novos fora estão nessas 27; as outras 20 seguem
+  dentro no 90 d mas todas derivam (DJI +2,96, MOZ +4,26, SSD +3,92, UGA +3,38,
+  YEM +3,87 p.p.). `corr(log V/U, erro 10 d) = −0,455`; quem está com `V/U<1`
+  erra +0,47 p.p. contra +0,13 de quem não está.
+
+##### (d) O segundo vínculo — escolaridade e energia (declarar, não calibrar)
+
+SDN e HTI têm **100% da força no nível 0**, e o mix de serviço é
+`{0,62; 0,30; 0,08}` (`sim_labor.h:56`). A vaga efetiva do nível 0 é
+`0,62 × V_posted × service_power` — em SDN, dia 10, ≈149k × `service_power`
+contra `U = 315k`, que morde antes do agregado. O `hires_ema` medido em SDN no
+dia 10 (**200/dia**) só fecha com `service_power ≈ 0,16`. O contrato precisa
+declarar que o `V` do matching é `V_posted × power × mix[level]`, não o
+`V_posted` bruto.
+
+##### (e) O dado que falta
+
+O `_raw` de 90 d **não publica** `service_jobs_posted` por nação (só o probe de
+10 d publica). Os snapshots `r5_diag.pools` (dias 0/10/90) trazem
+`hires_ema`/`layoffs_ema` por célula, mas não `V_posted`. Sem esse campo não é
+possível medir `V/U` **no dia 90** — só no dia 10. Não rodei sonda por isso: a
+série diária de `u` + os fluxos de contratação/separação já separam o canal.
+
+#### 15.7.3 Veredito: artefato × inconsistência nova
+
+**As duas medições são artefatos de naturezas diferentes.**
+
+- **Pré-fix (C3-v1) — 159/172 é artefato de contabilidade dupla.** `V` era o
+  estoque inteiro de serviço (`V ≫ U` → `min(U,V)=U` → `u* = s*`), então o
+  equilíbrio estava no alvo *por construção*. Mas o estoque de serviço contava
+  duas vezes com significados incompatíveis: **vaga aberta** para o matching
+  (`posted` = estoque inteiro) e **emprego a pagar** para a folha (só a parte
+  formal, `service_jobs = formal`). O ILO estava certo sobre um `V` que a folha
+  não pagava. Daí ILO bom + folha zerada (§15.6-A). A deriva de 90 d já
+  aparecia em versão lenta (+0,9 a +1,9 p.p. nos 7) porque o estoque semeado
+  decai/é capeado.
+- **Pós-fix (C3-v2) — 152/172 é inconsistência nova, de unidade.** O C3
+  acertou a folha (formal+informal+legado pago; `E0` como reposição), mas o
+  `V_posted` — um fluxo — continua entrando na fórmula de **estoque** do
+  `employment::step`. Não é consequência do dado: a separação é idêntica nos
+  dois runs; só a contratação mudou, e só onde `V` caiu abaixo de `U`.
+
+Prova numérica do "só a contratação mudou" (EMA por célula, `pools`, em
+milhões/dia):
+
+| nação | posted d10 v1→v2 | hires d10 v1→v2 | layoffs d10 v1→v2 | hires d90 v1→v2 | layoffs d90 v1→v2 |
+|---|---:|---:|---:|---:|---:|
+| SDN | 1.481,2k → 240,0k | 0,600 → **0,200** | 0,600 → 0,600 | 1,400 → **0,600** | 2,300 → 2,300 |
+| HTI | 632,4k → 141,3k | 0,200 → **0,100** | 0,200 → 0,200 | 0,400 → **0,300** | 0,900 → 0,800 |
+| AGO | 1.834,4k → 422,0k | 0,800 → **0,300** | 0,800 → 0,800 | 1,900 → **1,100** | 3,000 → 2,900 |
+| USA | 52.120k → 16.260k | 10,8 → **10,8** | 10,8 → 10,8 | 39,5 → **39,5** | 39,2 → 39,2 |
+
+- **CZE/LSO/MWI/TJK (b) têm explicação:** LSO/MWI já estavam com
+  `V/U = 0,42/0,43` **nos dois** runs — o `posted_cap` de caixa já limitava o
+  "estoque" do v1, então o v2 não muda nada; CZE (25,2 → 9,0) e TJK (51,0 →
+  18,0) continuam acima de 1. Por isso o C3 não os toca: o erro deles é resíduo
+  pré-C3, não C3.
+- **Nota de método:** o gate ON 10 d (171/172, +0,16 p.p.) **era verde e
+  continua verde** — essa classe de erro é uma deriva lenta e só aparece no
+  90 d. O gate de 10 d está cego para o C3-v2.
+
+#### 15.7.4 Correção fechada em álgebra (sem calibrar)
+
+Contratos no mesmo espírito dos C-*:
+
+- **C-MATCH-TIME.** `hires = m_n·min(U, V)` é contrato de **estoque**
+  (`V` = posições). Para **fluxo** `v` (vagas novas/dia) o contrato é
+  `hires = min(m_n·U, v)`.
+- **C-KNIFE.** `u* = s*` exige `V ≥ s*·L` (estoque) **ou**
+  `v ≥ σ_dia·(1−s*)·L` (fluxo) — no estoque, `V = U` (Beveridge).
+- **C-SEED.** `v0 = σ_dia·E0 = σ_dia·(1−s*)·L0` — é o seed do C3-v2 e é o
+  **piso** do fluxo de reposição. Está certo *para o contrato de fluxo*.
+
+Fecho recomendado (fluxo; mantém o seed e a folha):
+
+```
+hires = min( m_n · U ,  v_posted · power · mix[level] )
+```
+
+Equivalente algébrico **sem tocar `employment.h`**: passar ao passo a vaga em
+"estoque-equivalente" `V_eff = v / m_dia`, porque
+`m_dia·min(U, v/m_dia) = min(m_dia·U, v)`. Uma divisão no `labor.cpp`, sem
+constante nova.
+
+Por que **não** re-derivar `match_n` com o `V` de fluxo: exigir `u*=s*` com
+`hires = m·v0` e `sep = σ·E0` dá `m = σ(1−s*)L/v0 = 1` — 100% ao dia, toda
+vaga preenchida no mesmo dia. Não é calibração pequena; é outro modelo.
+
+Por que **não** semear `V = s*·L` (opção estoque, C3-v1 sem o duplo uso): a
+álgebra fecha, mas exige postar `s*·L` por dia (298,6k no SDN, 2,77M nos EUA),
+que o caixa e a demanda não financiam (D6) — voltaria a morder pelo
+`posted_cap`. O fluxo só exige `σ(1−s*)L` (2,4k no SDN), que a demanda financia.
+
+**Declaração obrigatória.** Quando `v < σ_dia(1−s*)L` (caixa/demanda abaixo da
+reposição), publicar `constrained` (como `no_data`) em vez de derivar em
+silêncio; aí `u* = 1 − v/(σ_dia·L)`. O teste
+`ESCALA 15.6-A C3` (`test_day0_realistic.cpp:569-605`) hoje **codifica a base
+de estoque** (`posted < 0,01 × day0_service_jobs_ilo`) e não testa o ponto
+fixo; precisa de um teste de `u` em 30/90 d, senão a suíte passa com o contrato
+incompatível.
+
+#### 15.7.5 Food gate v2 — ESP/GBR/CUB (2 parágrafos; vira item de QA)
+
+**Não é razão de preço.** O portão (`TrajectoryDigest.food_ratios` →
+`status.light.p_need/p_consumed` → `pop.need`/`pop.consumed`,
+`consumption.cpp:708-800`) compara **toneladas-equivalentes de grão**:
+`need` é físico (`simulation_population × kNeedPerCapita`, depois `Σ need_s`) e
+`consumed` é `quantidade × food_calories`. ESP 0,9683, GBR 0,9715 e CUB 0,9449
+contra o limiar 0,975 significam 0,7–3,5% da necessidade diária não comprada —
+não fome (a média mundial é 0,940 e a mediana 1,000), e o C3 não toca nisso
+(ESP idêntico a 4 casas pré/pós; GBR/CUB ±0,002).
+
+**O que pode ser artefato é a composição, não o preço.** A compra é
+`min(buy_tons, market.stock)` e a cesta split financia `effective`; um mix de
+produtos com baixo `food_calories`/tonelada, um stock-out de item ou
+`effective < desired` derrubam o numerador sem fome. Item de QA: para
+ESP/GBR/CUB, publicar `pop.need`, `pop.consumed`, `consumed_by_category` e
+`market.stock`/`price` por produto no dia do portão e classificar (i) stock-out,
+(ii) mix calórico, (iii) financiamento (`basket_split`). Se for (i)/(ii), o
+portão mede "tonelada-equivalente disponível na prateleira", não fome.
+
+#### 15.7.6 Riscos, o que re-baselina e testes (quando implementar)
+
+- **Contrato.** C-MATCH-TIME é mudança de contrato C++ (mesmo que via
+  `V_eff`): exige teste novo do ponto fixo e revisão do `qa-docs` antes de
+  entrar. O `ESCALA 15.6-A C3` atual precisa ser reescrito para a base de fluxo.
+- **Re-baseline.** Implementar o fluxo sobe a contratação nas 27 → folha e
+  caixa sobem; re-medir o gate de caixa (§14), o §16.5 (10 d) e o 90 d.
+- **OFF intocado.** O fluxo só existe em `services_demand` + `day0_realistic`;
+  o gate OFF 10 d tem de continuar `trajectory=d5365133` e o RT OFF 31 nos pins
+  `7f53cd2e`/`634fabfe`. RT ON 31 = 30+1 continua pendente da classe
+  `bop.ca.BIH`/`service_profit` (1 ulp) já registrada em §15.6-A(f).
+- **Regressões a vigiar:** (i) subir `hires` sem caixa aumenta a dívida do
+  serviço; (ii) o vínculo por escolaridade/energia (`power × mix`) pode manter
+  o SDN preso mesmo com o fluxo corrigido — daí a declaração `constrained`;
+  (iii) `posted` como fluxo não pode voltar a ser usado como base da folha (a
+  folha usa `service_jobs`, correto desde `0f889eeb`).
+
 ## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
 
 **Escopo: implementação das correções do §15.4, todas gated por
