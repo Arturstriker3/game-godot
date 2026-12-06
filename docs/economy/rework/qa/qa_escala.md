@@ -472,3 +472,166 @@ Contra o baseline **de mesmos flags** (`escala_h5_on90`, 27/179):
 > Nenhum comando destrutivo de Git; nenhum merge/push/stash/reset. Run sob o
 > lock global `G:/opengs_tmp/opengs_godot_test.lock`; guarda de 6 GB nunca
 > mordeu (picos 0,72 / 0,82 / 1,13 GB).
+
+---
+
+# QA independente — Seção 3: pacote da rodada (15.6-A, 15.7, re-âncora e G1)
+
+- Worktree/branch: `G:/projetos/opengs-wt-r6`, `rework/r6-trabalho`, HEAD
+  `d05a1fa2`.
+- Pacote avaliado: C3 `0f889eeb`+`62574bd3`; `children` `02dd95ce`+`29b5e740`;
+  15.7 C-MATCH-TIME `73e90470`+`d535f307`+`d05a1fa2`; re-âncora `957dc041`+
+  `1319dd75`; G1 `6aa6cd52`; diagnósticos `fb4e7088`/`5da9aa45`/`977bdf63`.
+- Data: 2026-12-06. Autor do QA: qa-docs (DeepSeek Flash).
+- Testes rodados por mim, sob o lock; nenhum arquivo de jogo alterado
+  (a sonda de comida acrescentou um dump só-leitura a
+  `tools/c1_world_ai_365.gd`, revertido ao original depois — SHA
+  `2466edf8…` conferido).
+
+## 20. Veredito
+
+**Aprovado com ressalvas.** O que o pacote promete está no código e nos gates:
+suíte **420/420**, OFF **bit a bit** (`d5365133`, `7f53cd2e`/`634fabfe`), 90 d
+com **170/172** (`a21c3044`), re-âncora fiel ao §13.10 e G1 **idempotente**
+(dois builds byte-idênticos ao commitado). As ressalvas são de contrato e de
+declaração, não de mecanismo: (1) o decremento de `open_slot` em
+`employment.h:522` não acompanhou a troca de base da 15.7 (o `min(m·U,v)` vale
+por escolaridade×slot, não por slot/dia); (2) o piso estrutural de **1,96%**
+(`match_mês ≤ 1`) não está declarado e é o único motivo da falha do TJK;
+(3) CZE (alvo 2,785%, simulado 5,018%) **não é piso** e precisa diagnóstico
+próprio; (4) a comida de ESP/GBR/CUB é artefato de financiamento/estoque na
+sonda, não fome — falta declarar no §15.7.5.
+
+## 21. O que foi reproduzido (não só lido)
+
+| # | Comando | Saída | Exit |
+|---|---|---|---:|
+| 1 | `sim_unit_tests.exe` (rebuild `ninja`: no work to do) | **420 casos / 15.014 asserções, 0 falhas** | 0 |
+| 2 | gate 10 d OFF sem flags (`c1_world_ai_365.gd --days=10 --r5-diag`) | `trajectory=d5365133`, drift −0,003502, comida 0/179, 0/0/0 | 0 |
+| 3 | RT OFF 31 (`economy_save_load_roundtrip_test.gd --days=31 --save-at=30`) | save `7f53cd2e…`, status `634fabfe…`, 0 diffs | 0 |
+| 4 | RT ON 2 d (flags do laboratório + `--r5-diag`) | save `a61d4231…`, status `223c3a88…`, 0 diffs | 0 |
+| 4b | RT ON 2 d **com `--basket-reanchor=1`** (re-âncora no HEAD) | save `95ecd51a…`, status `fa587fa0…`, 0 diffs (pin novo; o `00252b6e…` do pacote é pré-15.7) | 0 |
+| 5 | recomputo do 90 d a partir de `vflow_on90_raw.json` | **170/172**, `a21c3044…`, global 5,4829% vs 5,2009% (+0,282 p.p.), drift −0,002973, 0/0/0, comida 27/179 | — |
+| 6 | G1: `build_goods_production.py` 2× para arquivo temporário | `sha256(json)=7d9617db…` nos dois = o do commit | 0 |
+| 7 | `validate_data_pipeline.py --dataset=sector_employment_2026` | FALHA: 9 nações em `nations` **e** `no_data` (pré-existente) | 1 |
+| 8 | `validate_data_pipeline.py --dataset=goods_production_2026` | ok (179/179) | 0 |
+
+## 22. Código × desenho
+
+| Item | Onde | Veredito |
+|---|---|---|
+| C-MATCH-TIME `V_eff = v/match_dia` | `employment.h:108-113`; `labor.cpp:725-738` | OK na álgebra por (escolaridade, slot): `match×min(U, v/match)=min(match×U, v)`. Ressalva no decremento (abaixo) |
+| C-KNIFE piso `v0 = σ_dia(1−s*)L0` | `labor.cpp:746-764`; seed `day0_realistic.cpp:484-493` | OK — `E0 = (1−s*)L` é fixado em `day0_realistic.h:139-143` e o seed publica `v0 = E0·sep_dia`; `constrained`/`u* implícito` só com `day0_realistic`+`day0_seeded` |
+| Re-âncora §13.10 (`C=F/t`, `B` residual, water-filling) | `services_demand.h` (`basket_anchor`, `water_fill`); `consumption.cpp:1373-1460` | OK — guardas do §13.10.3, `B` como valor, quantidade = `G/custo`, carência `basket_shortfall_budget`/`_offer` separadas |
+| Conservação (dinheiro não nasce) | `consumption.cpp:251-289` (debita `budget`/crédito ao vendedor, `firm_receive`) | OK — gate ON publica `balanço: financeiro=0,000011` e `invariant_violations=0`; 90 d drift −0,002973 |
+| `kNeedPerCapita` intocado | `sim_constants.h:564` | OK — nenhum commit do pacote o toca; a re-âncora só muda alvos de valor |
+| Decremento de `open_slot` | `employment.h:522` | **Inconsistência de unidade**: com `open_slot` em fluxo-equivalente (`v/m`), o correto é `-= take`; `-= hired` (=`m·take`) deixa ~29/30 da capacidade do slot e permite cada slot servir até 3 escolaridades (≈3×`v` no dia, capado por `m·U`). Não invalida o OFF nem os gates; o teste `ESCALA 15.7` cobre só um nível |
+| Reserva de subemprego | `labor.cpp:765-773` | Observação: `reserved_today` (pessoas) é subtraído de `v/m` (estoque-equivalente); o efeito é limitado por `reservation ≤ vacancy[level]`, mas a base é mista — merece teste próprio |
+
+## 23. Resultado 90 d — 170/172, CZE/TJK e o piso ~2%
+
+| grupo | n | dentro ±2 | ILOsim(pw) | ILOalvo(pw) | viés (p.p.) |
+|---|---:|---:|---:|---:|---:|
+| LIC | 26 | 26 | 6,23% | 5,78% | +0,44 |
+| LMC | 47 | 46 | 5,32% | 4,91% | +0,41 |
+| UMC | 45 | 45 | 5,74% | 5,60% | +0,13 |
+| HIC | 53 | 52 | 4,92% | 4,81% | +0,12 |
+| INX | 1 | 1 | 8,23% | 7,53% | +0,70 |
+| **total** | **172** | **170** | **5,48%** | **5,20%** | **+0,28** |
+
+Fora da banda: **CZE** (HIC) 5,018% vs 2,785% (+2,233 p.p.) e **TJK** (LMC)
+2,084% vs 0,081% (+2,003 p.p., 0,003 acima do limite). Contra o braço anterior
+(`c3fix_on90`, 152/172) a 15.7 recuperou 18 nações; CZE e TJK **não se
+moveram** (Δ = 5,7e-7 e 2e-14 em fração) — estão fora do caminho corrigido
+(contratação limitada pela oferta `m·U`, não por `v`).
+
+**Piso estrutural.** Com `match_mês ≤ 1` (um match por trabalhador por dia) e
+`sep = 0,02/mês`, o menor equilíbrio possível é `sep/(1+sep) = 1,9608%`. A
+sonda ON 10 d publica exatamente `u* implícito = 0,019607843` para
+TJK/NER/QAT/THA/SLB (`match = 1`); no 90 d eles param em 2,042–2,084%. Logo:
+
+- **TJK**: o alvo (0,081%) está abaixo do piso por construção; não há como
+  fechar ±2 p.p. sem violar a física do passo diário. **Resíduo estrutural**,
+  não defeito do pacote.
+- **CZE**: alvo 2,785% **acima** do piso e o dia 10 já estava no alvo
+  (2,765%); a deriva até 5,018% no 90 d é **resíduo próprio**, precisa
+  diagnóstico (hipótese: mismatch por escolaridade na cascata
+  `open_slot`/`unemployed_by_edu`, possivelmente agravado pelo item 522).
+- O piso é risco para o gate de 365 d **apenas** nas nações com alvo baixo
+  (o erro é `piso − alvo`, constante); a recomendação é declarar o piso e
+  avaliar o gate como `max(±2 p.p., piso)` nessas nações, sem calibrar.
+
+## 24. G1 — pipeline do dia-0 da indústria de bens
+
+| Verificação | Resultado |
+|---|---|
+| SHA do JSON | `7d9617db09675d…` = `coverage.sha256_json` do próprio arquivo |
+| Idempotência | 2 builds em arquivos temporários, **byte-idênticos ao commitado** |
+| `--check` | reproduz cobertura e os 6 pins das fontes (WDI `360e41b0`, STAN `9a6ad8d0`, WIOD `8cf5ed3d`, BACI `fbbc0e42`, EXPORTS `de20dcf3`, UNIT `0f3a6b0e`) |
+| Cobertura | ok=28, stale=12, **proxy=139**, no_data=0 (179/179); `by_method`: nível WDI 166 + mediana de grupo 13; mix STAN 37/WIOD 11/global 76/grupo 55 |
+| Proxies declarados | 3 categorias 100% proxy (`luxury_furniture`, `premium_spirits`, `drone`) + 139 por nação; `status`/`method`/`proxy_reason` por linha |
+| Top-5 plausível | carro CHN 1,26T/DEU 436B/JPN 320B; roupa CHN 740B/IND 128B/TUR 82B; celular CHN 709B/USA 199B; joia IND 168B; remédio CHN 316B/USA 220B/IRL 161B |
+| Âncora | MVA WDI 1,593e13; VA mapeado 3,637e12 (22,6% do MVA); output/VA 3,838 — declarado como relatório, não sobrescreve |
+| Validador | `sector_employment_2026` FALHA por 9 nações em `nations` **e** `no_data` — **pré-existente** (proxy C4 `2d820c6f`; o check já existia no validador pai). `goods_production_2026` ok. Item aberto, fora do pacote |
+
+## 25. Comida — ESP/GBR/CUB (sonda de 90 d)
+
+Sonda: mesmo mundo/args do `vflow_on90` + `--food-detail=ESP,GBR,CUB`, só
+leitura; `trajectory=a21c3044` **idêntico** ao gate (o dump não perturbou).
+No dia 90: ESP 0,9552, GBR **1,0000**, CUB 0,9441; o gate (média dias 2–90)
+registra 0,9683 / 0,9715 / 0,9449.
+
+| Nação | Leitura | Classificação |
+|---|---|---|
+| ESP | 9 cidades, need 5.230 t-eq, consumed 4.996; **só a batata** comprada abaixo do desejo (1.575,6 t de 2.511,9 t; estoque de fim de dia 138.304 t) — a perda 234 t-eq fecha 100% do déficit | **(iii) financiamento**: orçamento de comida abaixo do plano; a batata (24,15 XGS/t, fator 0,25 → 96,6 XGS/t-eq vs trigo 26,3) é a primeira cortada pela ordem custo/caloria de `basket_split` |
+| CUB | 2 cidades; 4 dos 5 produtos com estoque/desejo zero; só soja disponível, 589,2 t de 624,1 t (fator 1,3 → 766 de 811 t-eq); gasto 16,1k vs custo da necessidade ~22,7k | **(i) stock-out** de 4 produtos + **(iii)** no único disponível; oferta/importação, não preço |
+| GBR | 11 cidades; dia 90 **fechado** (need = consumed = 10.298 t-eq, estoque alto) | O déficit do gate é de **outros dias** (hipótese (i) stock-out/chegada de importação); não é preço (elasticidade 0,10 e preços abaixo da base) nem fome |
+
+Conclusão: o portão mede **toneladas-equivalentes disponíveis na prateleira e
+pagas**, não fome — como o §15.7.5 já previa. O que falta é declarar a
+classificação por nação e não tratar o número como fome.
+
+## 26. Doutrina
+
+- **Sem flip:** `rework.json` com `day0_realistic=false`, `basket_reanchor=
+  false`, `services_demand=false` e `food_price_anchor.enabled=false`
+  (`basket_split=true` é flip anterior, R6a). Nenhum commit toca
+  `project.godot`.
+- **Sem número calibrado:** os únicos literais novos nos diffs de código são
+  guardas (`1e-9`, `1e-12`); `t`/`σ`/`F`/aluguel vêm do dado e do modelo.
+- **`decisions.json`:** nenhum dos 13 commits o toca; o worktree o traz
+  modificado **antes** desta QA (backup e SHA registrados) — não entrou em
+  commit.
+- **Trailers:** 13/13 com exatamente 1× `Co-Authored-By: Claude Fable 5
+  <noreply@anthropic.com>` e 1× `Claude-Session:
+  https://claude.ai/code/session_015K1t1hkbGLS1SJrL54f2Jm`.
+- **§§:** §13.10.8, §15.6-A, §15.7 (incl. 15.7.7) e §17 existem e batem com o
+  código; `GAME_STATE.md` registra as duas linhas novas.
+
+## 27. Achados por severidade
+
+| Sev. | Achado | Evidência |
+|---|---|---|
+| **Alta** | `employment.h:522` decrementa `open_slot` (fluxo-equivalente `v/m`) por `hired` (=`m·take`) em vez de `take`: cada slot pode servir até 3 escolaridades no mesmo dia (≈3×`v`, capado por `m·U`); o `min(m·U,v)` do §15.7.4 vale por (escolaridade, slot), não por slot/dia | `employment.h:512-524`; teste 15.7 cobre um nível |
+| **Alta** | Piso estrutural 1,96% (`match_mês ≤ 1`) não declarado; TJK falha por 0,003 p.p. e NER/QAT/THA/SLB param nele | `employment.h:82-88`; `u* implícito=1/51` na sonda 10 d |
+| **Alta** | CZE (alvo 2,785%, simulado 5,018%, +2,233 p.p.) é resíduo próprio, não piso, e não tem diagnóstico | 90 d `a21c3044`; dia 10 em 2,765% |
+| **Média** | Comida ESP/GBR/CUB: artefato de financiamento/estoque (sonda); falta declarar no §15.7.5 e não tratar como fome | §25 acima |
+| **Média** | Reserva de subemprego subtrai estoque (pessoas) de `v/m` (fluxo-equivalente) em `labor.cpp:765-773` | código; efeito limitado, sem teste |
+| **Baixa** | Validador falha em `sector_employment_2026` (9 nações em `nations`+`no_data`) — pré-existente do C4, fora do pacote | `qa3_validator_sector.out`; `2d820c6f` |
+| **Baixa** | `sim_unit_tests.exe` roda com cwd = raiz do projeto; fora dela dá access violation (robustez do runner, não do teste) | reproduzido |
+| **Info** | `decisions.json` modificado no worktree (pré-existente; backup/SHA em `G:/opengs_tmp/r6/qa3_decisions_before.json`) | `git status` |
+
+## Anexo D — Comandos e artefatos desta seção
+
+| # | Comando (resumo) | Artefato |
+|---|---|---|
+| 1 | `ninja -C build-unit-tests sim_unit_tests` + exe | `qa3_unit_tests.log` |
+| 2 | `run_locked.ps1` gate 10 d OFF | `qa3_off10.{args,json,out,err}` |
+| 3 | `run_locked.ps1` RT OFF 31 / RT ON 2 d | `qa3_rt_off31.*`, `qa3_rt_on2d.*` |
+| 4 | `run_locked.ps1` gate 90 d + `--food-detail=ESP,GBR,CUB` | `qa3_food90.{args,out,err}`, `qa3_food90_raw.json` |
+| 5 | `build_goods_production.py` 2× (cópias com `OUT_JSON` temporário) | `qa3_goods_build1/2.json`, `qa3_goods_check1.out` |
+| 6 | `validate_data_pipeline.py --dataset=…` | `qa3_validator_sector.out` |
+
+> Run sob o lock global; guarda de 6 GB não mordeu (picos < 1,2 GB). Nenhum
+> comando destrutivo de Git; nenhum merge/push/stash/reset/checkout --; a única
+> alteração em `tools/` foi o dump de QA, revertido ao original.
