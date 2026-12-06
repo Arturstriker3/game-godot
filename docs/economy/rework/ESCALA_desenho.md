@@ -4566,13 +4566,15 @@ Artefato: `G:/opengs_tmp/r6/ilo_fix_on10.json` (bruto
 
 ---
 
-## 17. DIA 0 REALISTA DA INDÚSTRIA DE BENS — desenho (06/12/2026; **G2 implementado**)
+## 17. DIA 0 REALISTA DA INDÚSTRIA DE BENS — desenho (06/12/2026; **G2/G3/G4/G5/G6 implementados**)
 
 > **Escopo do desenho original:** nenhum código, dado, save, flag ou gate
-> alterado. **Status:** o **G2 (seed por valor + icônicas + cauda + cadeia)**
-> foi implementado em 06/12/2026 atrás de `rework.day0_goods` (OFF por
-> default); medição e pendências no bloco "Status de implementação" ao fim
-> desta seção. G3/G4/G5 seguem desenho. Fonte dos números: o próprio
+> alterado. **Status:** o **G2 (seed por valor + icônicas + cauda + cadeia)**,
+> o **G4/G5 (demanda financiada + split COICOP)** e o **G3/G6 (estoque de
+> abertura por BOM, W = 10 d do gate §17.6)** foram implementados em
+> 06/12/2026 atrás de `rework.day0_goods` (OFF por default); medição e
+> pendências nos blocos "Status de implementação" ao fim desta seção. Fonte
+> dos números: o próprio
 > repositório (`data/definitions/economy/*.json`,
 > `data/definitions/scenario/cities.json`) e as medições já publicadas do
 > §13.11 (`reancora_probe.json`/`reancora_viabilidade.json`, dia 10). Tudo o
@@ -5281,3 +5283,72 @@ dimensiona o alvo — mas **não destrava sozinho**: sem o intermediário `fabri
 (e a fechadura transitiva completa), a produção continua presa. A causa raiz é
 a cadeia (G3/G6), não a demanda nem o share; não se recalibra o dado para
 fechar o gate.
+
+#### Status de implementação — G3/G6 (06/12/2026)
+
+**Escopo entregue.** `sim/goods_seed.{h,cpp}` passa a abrir o estoque do dia 0
+dos **INSUMOS de toda linha que CONSOME** — finais e intermediários da
+fechadura transitiva (G6), não só os primários do G2. O coeficiente é o da
+**própria receita da linha** (`qty/yield`, o mesmo da fechadura), aplicado à
+capacidade publicada da linha, por cidade; a linha de estoque nasce como
+`RowKind::Stock` com capacidade 0 — **não é produção inventada**: é o estoque
+herdado do dia 0, como o estoque de abertura dos primários do §17.2.5/G2.
+Campos publicados no plano: `stock_days` e `input_stock_t` (toneladas abertas,
+soma das linhas). O bloco antigo que abria só primários foi removido
+(substituído pela cobertura BOM geral).
+
+**W = 10 d — derivado do gate §17.6 e validado.** `W = max(kDay0GateDays,
+clamp(inventory_cover_days, kInputStockDaysFloor, 30))`; `kDay0GateDays =
+10` vem da janela do §17.6 ("produzido dia 1 > 0; 10 d") e
+`inventory_cover_days` (§17.3.2; `balance.json` = 3) entra como piso de
+segurança, nunca abaixo de 1 d (`kInputStockDaysFloor`). A abertura cobre a
+janela inteira para o gate observar a **cadeia operando**, não o estoque
+acabando no meio da medição. O valor 10 d foi derivado pelo desenho e
+**validado pelo orquestrador**; sem isso o 1º insumo do bem final nasce com
+estoque 0 e o lote do dia 1 fica em `scale=0` (o achado do G4/G5).
+
+**Provas.**
+- `sim_unit_tests` **438/438 casos, 21.188/21.188 asserções**, exit 0 (4 novos
+  em `test_goods_seed.cpp`: W cobre W dias de cada consumidor pelo BOM; W
+  nunca cai abaixo do gate de 10 d; produção > 0 no dia 1 nas 16 categorias;
+  o estoque aberto não é produção — linhas de estoque têm capacidade 0).
+  OFF também não toca o mercado (2 asserções novas no teste OFF).
+- **OFF 10 d:** `trajectory=d5365133` byte-igual ao pin; drift −0,003502,
+  comida 0/179, 0 falências/0 violações/0 travados; pico 1,13 GB
+  (`G:/opengs_tmp/r6/t45_off10.*`).
+- **RT OFF 31 = 30+1:** save `7f53cd2e…` / status `634fabfe…`, 0 diffs,
+  41,63 MB; pico 0,72 GB.
+- **RT ON 2 d combo completo** (`day0_realistic` + `food_price_anchor` +
+  `basket_reanchor` + `day0_goods`): save `5adcbfe8…` / status `7b814a0c…`,
+  `load diff: nenhum`, 0 diffs, 96,78 MB; pico 0,77 GB.
+- **Sonda ON 10 d** (`G:/opengs_tmp/r6/goods_chain_on10.json`, 179 nações, sob
+  o lock e < 6 GB): produção/alvo **11,84%** (era **0,56%** no G4/G5 —
+  **21×**), capacidade/alvo **26,97%**; **16/16** categorias com oferta e
+  produção > 0 (13/16 ≥ 1 t/dia; `drone` = 0,028 t/dia, numericamente > 0 e
+  efetivamente ~0); `clothes` **produção 3.163,5 ≥ venda 3.088,5 t/dia** — a
+  produção deixou de depender do estoque semeado para vender; `shortfall`
+  31,25 M, `shortfall_offer` **9,56 M**, `shortfall_budget` **21,69 M**.
+- **Shares intactos (USA, dia 10 da sonda):** `basket_food_share` **6,7652%**
+  (alvo ICP 6,77%) e `basket_service_share` **60,6318%** — a re-âncora
+  §13.10/§13.11 não foi quebrada.
+- **Conservação (RT ON, dia 2):** `money_total` = `balance.money_total` =
+  6.523.551.982,90, `balance.ok=true`, `cash_residual` 5,7e−6,
+  `financial_sum` 0,0, `invariant_violations=[]`,
+  `bank_money_delta_total=0`. **BoP fechado** no save: `closed_day=2`,
+  `unclosed=false`, `violations=0`, `nation_violations=0`,
+  `identity_residual` −2,4e−8, `max_abs_residual` 3,2e−8 e `Σ dF = −Σ CA`
+  (resíduo 1,9e−9).
+
+**ACHADO DECLARADO — o teto prático agora é o CORTE DE MARGEM do
+intermediário.** Com o insumo disponível, quem limita a cadeia é o
+`kProductionMarginFloor = 0,25` (`sim_constants.h:879`; o corte começa em
+prejuízo de 25% do custo, `kProductionMarginCutStart`, e chega ao piso em
+−100% — `production.cpp:409-415/478-483`): o intermediário em prejuízo
+profundo produz no máximo **25% do lote desejado** — `fabric` roda ~25% da
+capacidade. O G3/G6 está correto como mecanismo (o estoque de abertura
+destrava o dia 1) e a produção subiu 21×, mas o teto seguinte é de **margem**,
+não de insumo nem de demanda. **Caracterizar no 90 d, não forçar** (nenhuma
+constante calibrada nesta leva). O `drone` segue numericamente ~0 e a
+produção realizada fica abaixo do alvo — ambos a caracterizar no 90 d com a
+mesma disciplina: medir, declarar, não recalibrar o dado.
+
