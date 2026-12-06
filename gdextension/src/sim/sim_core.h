@@ -1311,6 +1311,21 @@ private:
 	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
 	// com bonus de permanencia declarado. So roda com `world_trade`.
 	void trade_world();
+	// §17.12 leva A (candidatas 3/4): plano do dia do teto COMPARTILHADO de
+	// embarques, derivado do estado (nunca de um 512/1024 novo):
+	//   * comida: reserva = volume de importacao do dia / lote medio do porto
+	//     (`kPortBaseTons`) + folga pequena declarada (`kFoodPlanSlack`);
+	//   * nacional x mundial: a sobra e' partida na proporcao da demanda que
+	//     cada camada consegue atender (nacional = min(oferta, deficit) por
+	//     nacao; mundial = deficit que a nacao nao cobre localmente).
+	// Sem o combo (day0_goods + day0_realistic + basket_reanchor) o plano nao
+	// e' usado e as camadas voltam ao teto unico de antes (OFF/OFF-combo
+	// bit-identicos).
+	void ensure_shipment_plan();
+	std::size_t shipment_plan_food_reserve_ = 0;
+	std::size_t shipment_plan_national_cap_ = 0;
+	std::size_t shipment_plan_world_cap_ = 0;
+	int shipment_plan_day_ = -1;
 	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).

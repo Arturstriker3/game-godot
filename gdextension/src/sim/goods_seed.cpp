@@ -1,5 +1,6 @@
 #include "sim/goods_seed.h"
 
+#include "sim/ai/ai_templates.h"
 #include "sim/sim_constants.h"
 
 #include <algorithm>
@@ -152,6 +153,30 @@ int add_need(const WorldState& ws, ChainNeed& chain, const std::string& city,
 double seeded_fraction(int level) {
 	// §17.2.1: basic/life = 0,90; luxury = 0,10.
 	return level > 0 ? 0.10 : 0.90;
+}
+
+// §17.12 leva A (candidata 2): o par (cidade, produto) tem plano de safra
+// declarado? O `crop_planned` e' o indice derivado do nucleo (agricultura);
+// quando ele nao existe (mundo de teste sem `rebuild_crop_indexes`) cai na
+// varredura das definicoes carregadas. Dado existente vence proxy: onde ha'
+// plano, a raiz ja' nasce pela safra e nao ganha lavoura inventada.
+bool crop_plan_at(const WorldState& ws, std::size_t city_index, int product) {
+	if (product < 0 || product >= ws.products) {
+		return false;
+	}
+	const std::size_t at = city_index * static_cast<std::size_t>(ws.products)
+		+ static_cast<std::size_t>(product);
+	if (at < ws.crop_planned.size()) {
+		return ws.crop_planned[at] != 0;
+	}
+	const std::string& city_id =
+		ws.cities[city_index].id;
+	for (const CropPlan& plan : ws.crop_plans) {
+		if (plan.product == product && plan.city == city_id) {
+			return true;
+		}
+	}
+	return false;
 }
 
 struct CategoryLevel {
@@ -510,6 +535,118 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	for (const Row& row : final_rows) {
 		add_need(ws, chain, row.city, row.product, row.capacity, 0);
 	}
+	// ---------------------------------------------------------------------
+	// §17.12 leva A (candidata 2): FECHAR A RAIZ NO SEED.
+	//
+	// A fechadura transitiva acima para no primario SEM receita (`add_need`
+	// devolve so' `chain.need`), que ate' aqui virava apenas estoque de
+	// abertura de 10 d. Passados os 10 d a cadeia perde a raiz (algodao,
+	// petroleo, gas, madeira, minerais...) e a producao final cai. Este bloco
+	// semeia a PRODUCAO LOCAL da raiz, dimensionada pela MESMA demanda
+	// downstream que o G3/G6 (t/dia que a BOM exige da linha semeada) e pela
+	// aptidao real da cidade:
+	//   * planta de safra JA' declarada para o par (crop plan) -> o DADO cobre;
+	//     nenhuma lavoura paralela e' criada (a producao diaria da fazenda com
+	//     plano e' suprimida pelo nucleo de qualquer forma).
+	//   * aptidao >= kRootSuitabilityMin -> lavoura/mina local com capacidade
+	//     `necessidade / aptidao`, limitada pelo teto fisico de solo do produto
+	//     (`land_capacity`, quando declarado). Assim a entrega nominal na
+	//     aptidao corrente e' exatamente a demanda downstream.
+	//   * sem aptidao -> RAIZ IMPORTADA declarada (nenhum numero inventado):
+	//     o estoque de abertura continua e a camada mundial (candidata 3) e'
+	//     quem move a tonelada.
+	// A tabela de engenharia dos primarios (empregos/salario/opex por t) e' a
+	// unica copia do projeto (`ai_templates.cpp`, kPrimaries).
+	std::map<std::string, AiTemplate> primary_info;
+	for (const PrimaryTemplateInfo& entry : primary_template_table()) {
+		AiTemplate info;
+		info.resource = entry.resource;
+		info.jobs_per_ton = entry.jobs_per_ton;
+		info.wage = entry.wage;
+		info.opex_per_ton = entry.opex_per_ton;
+		primary_info[entry.resource] = info;
+	}
+	std::vector<Row> root_rows;
+	for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+		const City& city = ws.cities[ci];
+		const auto city_found = chain.need.find(city.id);
+		if (city_found == chain.need.end()) {
+			continue;
+		}
+		for (const auto& product_row : city_found->second) {
+			const int product = product_row.first;
+			const double need = product_row.second;
+			if (need <= 1e-9 || product < 0
+					|| product >= static_cast<int>(ws.product_names.size())) {
+				continue;
+			}
+			// So' a RAIZ: produto sem receita. Intermediario ja' ganha linha
+			// no laco abaixo.
+			if (first_recipe(ws, product) >= 0) {
+				continue;
+			}
+			const std::string& good = ws.product_names[
+				static_cast<std::size_t>(product)];
+			if (crop_plan_at(ws, ci, product)) {
+				plan.root_data_t += need;
+				plan.root_data_by_good[good] += need;
+				continue;
+			}
+			const double suitability = std::clamp(
+				city.suitability[product], 0.0, 1.0);
+			if (suitability + 1e-9 < kRootSuitabilityMin) {
+				plan.root_imported_t += need;
+				plan.root_imported_by_good[good] += need;
+				continue;
+			}
+			// Capacidade nominal para entregar `need` na aptidao declarada.
+			double capacity = need / suitability;
+			const double land_cap = std::max(0.0,
+				city.land_capacity[product]);
+			if (land_cap > 1e-9) {
+				capacity = std::min(capacity, land_cap);
+			}
+			const double covered = std::min(need, capacity * suitability);
+			if (covered <= 1e-9) {
+				plan.root_imported_t += need;
+				plan.root_imported_by_good[good] += need;
+				continue;
+			}
+			const double uncovered = std::max(0.0, need - covered);
+			plan.root_local_t += covered;
+			plan.root_local_by_good[good] += covered;
+			if (uncovered > 1e-9) {
+				plan.root_imported_t += uncovered;
+				plan.root_imported_by_good[good] += uncovered;
+			}
+			Row row;
+			row.kind = RowKind::Aggregate;
+			row.good = good;
+			row.nation = city.nation;
+			row.city = city.id;
+			row.product = product;
+			row.recipe = -1;
+			row.capacity = capacity;
+			row.count = std::max(1.0,
+				std::ceil(capacity / kPlantHardCap));
+			const auto info = primary_info.find(good);
+			if (info != primary_info.end()) {
+				row.jobs = capacity * info->second.jobs_per_ton;
+				row.wage = info->second.wage;
+				row.opex = capacity * info->second.opex_per_ton;
+			}
+			row.root = true;
+			row.chain = true;
+			plan.root_capacity += capacity;
+			++plan.root_rows;
+			root_rows.push_back(row);
+		}
+	}
+	// Fontes antes dos pais, como o resto do plano (o apply nao depende da
+	// ordem, mas o plano fica legivel como a cadeia).
+	for (Row& row : root_rows) {
+		add_row(plan, row);
+	}
 	std::vector<std::pair<int, int>> depth_order;  // (depth, product)
 	for (const auto& city_row : chain.need) {
 		for (const auto& product_row : city_row.second) {
@@ -576,7 +713,7 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	std::map<std::string, double> planned_capacity;
 	std::map<std::string, double> planned_count;
 	for (const Row& row : plan.rows) {
-		if (row.kind == RowKind::Stock || row.city.empty()) {
+		if (row.kind == RowKind::Stock || row.city.empty() || row.root) {
 			continue;
 		}
 		planned_jobs[row.city] += std::max(0.0, row.jobs);
@@ -638,7 +775,8 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 		}
 		const double factor = room / planned;
 		for (Row& row : plan.rows) {
-			if (row.city != city.id || row.kind == RowKind::Stock) {
+			if (row.city != city.id || row.kind == RowKind::Stock
+					|| row.root) {
 				continue;
 			}
 			row.capacity *= factor;

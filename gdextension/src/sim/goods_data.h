@@ -65,6 +65,15 @@ struct GoodsSeedReport {
 	std::string cap_16_source;
 	double icon_capped_share = 0.0;
 	std::map<std::string, double> coverage;  // categoria -> share coberto
+	// §17.12 leva A (candidata 2): raiz da cadeia fechada no seed.
+	double root_capacity = 0.0;
+	double roots = 0.0;
+	double root_local_t = 0.0;
+	double root_data_t = 0.0;
+	double root_imported_t = 0.0;
+	std::map<std::string, double> root_local_by_good;
+	std::map<std::string, double> root_data_by_good;
+	std::map<std::string, double> root_imported_by_good;
 };
 
 }  // namespace ogs

@@ -1363,6 +1363,21 @@ Dictionary EconomySim::get_goods_seed_info() const {
 	out["cap_16_source"] = String(report.cap_16_source.c_str());
 	out["shortfall_cap16"] = report.shortfall_cap16;
 	out["icon_capped_share"] = report.icon_capped_share;
+	out["root_capacity"] = report.root_capacity;
+	out["roots"] = report.roots;
+	out["root_local_t"] = report.root_local_t;
+	out["root_data_t"] = report.root_data_t;
+	out["root_imported_t"] = report.root_imported_t;
+	auto root_map = [](const std::map<std::string, double>& rows) {
+		Dictionary out_map;
+		for (const auto& row : rows) {
+			out_map[String(row.first.c_str())] = row.second;
+		}
+		return out_map;
+	};
+	out["root_local_by_good"] = root_map(report.root_local_by_good);
+	out["root_data_by_good"] = root_map(report.root_data_by_good);
+	out["root_imported_by_good"] = root_map(report.root_imported_by_good);
 	Dictionary coverage;
 	for (const auto& row : report.coverage) {
 		coverage[String(row.first.c_str())] = row.second;

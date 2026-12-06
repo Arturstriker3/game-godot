@@ -38,6 +38,12 @@ constexpr double kInputStockDaysFloor = 1.0;
 // A abertura cobre a janela inteira para o gate observar a CADEIA operando,
 // e nao o estoque acabando no meio da medicao.
 constexpr double kDay0GateDays = 10.0;
+// §17.12 (leva A, candidata 2): aptidao minima para a RAIZ nascer local.
+// Mesmo limiar do fechamento de cadeia ja' existente no `seed_final_chain`
+// (definitions_loader: `city.suitability[raw] < 0.30` -> sem cadeia local).
+// Nao e' numero calibrado: abaixo dele o proprio jogo ja' trata a lavoura como
+// inviavel e a raiz passa a ser declarada IMPORTADA (sem planta inventada).
+constexpr double kRootSuitabilityMin = 0.30;
 
 using ProductionCategory = GoodsProductionCategory;
 using ProductionData = GoodsProductionData;
@@ -62,6 +68,12 @@ struct Row {
 	bool iconic = false;
 	bool luxury = false;
 	bool chain = false;      // insumo da fechadura transitiva
+	// §17.12 leva A (candidata 2): MATERIA-PRIMA da raiz (produto SEM receita)
+	// semeada como lavoura/mina no dia 0, dimensionada pela demanda downstream.
+	// `recipe` fica -1 e o apply cria a extracao primaria direto.
+	bool root = false;
+	double wage = 0.0;   // salario/t da raiz (tabela de primarios)
+	double opex = 0.0;   // opex/t da raiz (tabela de primarios)
 };
 
 struct CategoryReport {
@@ -107,6 +119,19 @@ struct Plan {
 	// estoque da industria; balance.json = 3 dias). Sem o parametro, 1 dia.
 	double stock_days = 0.0;
 	double input_stock_t = 0.0;  // toneladas de insumo abertas (soma das linhas)
+	// §17.12 leva A (candidata 2): raiz da cadeia. `root_local_t` e' a demanda
+	// downstream coberta por planta local; `root_data_t` e' a coberta pelo dado
+	// de safra ja' declarado (crop plan — nada inventado); `root_imported_t` e'
+	// a que NAO tem endowment local (raiz importada declarada, movida pela
+	// camada mundial). As somas por bem ficam publicadas para a sonda.
+	double root_capacity = 0.0;   // t/dia nominais semeadas
+	int root_rows = 0;
+	double root_local_t = 0.0;
+	double root_data_t = 0.0;
+	double root_imported_t = 0.0;
+	std::map<std::string, double> root_local_by_good;
+	std::map<std::string, double> root_data_by_good;
+	std::map<std::string, double> root_imported_by_good;
 	std::map<std::string, double> shortfall_land_by_city;
 };
 

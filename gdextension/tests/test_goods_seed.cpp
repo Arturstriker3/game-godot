@@ -124,7 +124,9 @@ TEST_CASE("G2 §17: cauda agregada preserva as somas e a contagem") {
 	double aggregate_jobs = 0.0;
 	double aggregate_count = 0.0;
 	for (const auto& row : plan.rows) {
-		if (row.kind != ogs::goods_seed::RowKind::Aggregate) {
+		if (row.kind != ogs::goods_seed::RowKind::Aggregate || row.root) {
+			// §17.12 leva A: as linhas de RAIZ tambem sao `Aggregate`, mas nao
+			// entram na contagem §17.2 da cauda/cadeia (tem contador proprio).
 			continue;
 		}
 		aggregate_capacity += row.capacity;
@@ -147,8 +149,89 @@ TEST_CASE("G2 §17: cauda agregada preserva as somas e a contagem") {
 	CHECK(plan.aggregate_count == Approx(aggregate_count).epsilon(1e-9));
 }
 
-TEST_CASE("G2 §17: nacao abaixo da planta minima vira cauda, nao icônica") {
+// §17.12 leva A (candidata 2): a fechadura do G2 desce ate' a raiz SEM receita
+// e semeia a producao local dimensionada pela demanda downstream. Fixture
+// sintetica: `raw` (sem receita) -> `mid` -> finalA/finalB.
+TEST_CASE("G2 §17.12: raiz semeada onde a BOM exige, pelo tamanho da demanda") {
 	ogs::WorldState ws = make_world();
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production, nation_value(), {});
+	REQUIRE(plan.valid);
+	double mid_capacity = 0.0;
+	double root_capacity = 0.0;
+	int root_rows = 0;
+	for (const auto& row : plan.rows) {
+		if (row.root) {
+			CHECK(row.product == 0);  // `raw`: o unico primario da BOM
+			CHECK(row.recipe < 0);
+			CHECK(row.jobs >= 0.0);
+			root_capacity += row.capacity;
+			++root_rows;
+			continue;
+		}
+		if (row.kind == ogs::goods_seed::RowKind::Aggregate
+				&& row.product == 1 && row.chain) {
+			mid_capacity += row.capacity;
+		}
+	}
+	REQUIRE(root_rows > 0);
+	CHECK(root_rows == plan.root_rows);
+	// Aptidao 1,0: a capacidade nominal da raiz e' exatamente o insumo que o
+	// intermediario semeado consome (raw 1:1) — nada calibrado.
+	CHECK(root_capacity == doctest::Approx(mid_capacity).epsilon(1e-9));
+	CHECK(plan.root_capacity == doctest::Approx(root_capacity).epsilon(1e-9));
+	CHECK(plan.root_local_t == doctest::Approx(mid_capacity).epsilon(1e-9));
+	CHECK(plan.root_imported_t == doctest::Approx(0.0));
+	CHECK(plan.root_local_by_good.count("raw") == 1);
+}
+
+TEST_CASE("G2 §17.12: sem aptidao a raiz e' declarada IMPORTADA (nada inventado)") {
+	ogs::WorldState ws = make_world();
+	ws.cities[0].suitability[0] = 0.0;  // AAA_BIG sem endowment para `raw`
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production, nation_value(), {});
+	REQUIRE(plan.valid);
+	double local = 0.0;
+	double imported = 0.0;
+	for (const auto& row : plan.rows) {
+		if (!row.root) {
+			continue;
+		}
+		CHECK(row.city != "AAA_BIG");
+		local += row.capacity;
+	}
+	imported = plan.root_imported_t;
+	CHECK(imported > 0.0);
+	CHECK(plan.root_local_t == doctest::Approx(local).epsilon(1e-9));
+	CHECK(plan.root_capacity == doctest::Approx(local).epsilon(1e-9));
+	double imported_by_good = 0.0;
+	for (const auto& row : plan.root_imported_by_good) {
+		imported_by_good += row.second;
+	}
+	CHECK(imported == doctest::Approx(imported_by_good).epsilon(1e-9));
+	CHECK(plan.root_imported_by_good.count("raw") == 1);
+}
+
+TEST_CASE("G2 §17.12: plano de safra existente vence a lavoura do seed") {
+	ogs::WorldState ws = make_world();
+	// Dado de safra ja' declarado para (AAA_BIG, raw): nenhuma lavoura paralela
+	// nasce; a tonelada entra como coberta pelo DADO.
+	ws.crop_planned.assign(ws.cities.size()
+		* static_cast<std::size_t>(ws.products), 0);
+	ws.crop_planned[0 * static_cast<std::size_t>(ws.products) + 0] = 1;
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production, nation_value(), {});
+	REQUIRE(plan.valid);
+	for (const auto& row : plan.rows) {
+		if (row.root) {
+			CHECK(row.city != "AAA_BIG");
+		}
+	}
+	CHECK(plan.root_data_t > 0.0);
+	CHECK(plan.root_data_by_good.count("raw") == 1);
+}
+
+TEST_CASE("G2 §17: nacao abaixo da planta minima vira cauda, nao icônica") {	ogs::WorldState ws = make_world();
 	// finalB: alvo mundial 1e6 x 0,5 / 100 = 5000 t; se a nacao valer so'
 	// 30 XGS/dia, o alvo fica abaixo de 300 t e epsilon inclui o share.
 	std::map<std::string, double> value{{"AAA", 30.0}, {"BBB", 1000000.0}};

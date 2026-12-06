@@ -125,13 +125,18 @@ void SimCore::seed_goods_day0() {
 			}
 			continue;
 		}
-		if (row.recipe < 0 || row.recipe >= static_cast<int>(ws_.recipes.size())) {
+		if (row.recipe < 0 && !row.root) {
 			continue;
 		}
-		const Recipe& recipe =
-			ws_.recipes[static_cast<std::size_t>(row.recipe)];
+		const Recipe* recipe = nullptr;
+		if (row.recipe >= 0) {
+			if (row.recipe >= static_cast<int>(ws_.recipes.size())) {
+				continue;
+			}
+			recipe = &ws_.recipes[static_cast<std::size_t>(row.recipe)];
+		}
 		const bool aggregate = row.kind == goods_seed::RowKind::Aggregate;
-		if (aggregate) {
+		if (aggregate && recipe != nullptr) {
 			const std::pair<std::string, int> key{row.city, row.product};
 			const auto found = aggregate_index.find(key);
 			if (found != aggregate_index.end()) {
@@ -141,7 +146,7 @@ void SimCore::seed_goods_day0() {
 				building.aggregate_count += row.count;
 				building.capital_per_capacity = std::max(
 					building.capital_per_capacity,
-					recipe.capital_per_capacity);
+					recipe->capital_per_capacity);
 				continue;
 			}
 		}
@@ -159,14 +164,25 @@ void SimCore::seed_goods_day0() {
 		building.recipe = row.recipe;
 		building.capacity = std::max(0.0, row.capacity);
 		building.input_per_output = 0.0;
-		building.capital_per_capacity =
-			std::max(1.0, recipe.capital_per_capacity);
-		building.jobs = std::max(0.0, row.jobs);
-		building.aggregate_count = aggregate ? std::max(0.0, row.count) : 0.0;
-		building.wage = 0.0;
-		building.opex = 0.0;
-		for (int level = 0; level < kEducationLevels; ++level) {
-			building.education_mix[level] = recipe.education_mix[level];
+		if (row.root) {
+			// §17.12 leva A (candidata 2): lavoura/mina da raiz. Ativo herdado
+			// do dia 0 como as demais linhas do seed; a engenharia
+			// (empregos/salario/opex) vem da tabela unica dos primarios.
+			building.capital_per_capacity = kCapitalPerCapacity;
+			building.jobs = std::max(0.0, row.jobs);
+			building.aggregate_count = std::max(0.0, row.count);
+			building.wage = std::max(0.0, row.wage);
+			building.opex = std::max(0.0, row.opex);
+		} else {
+			building.capital_per_capacity =
+				std::max(1.0, recipe->capital_per_capacity);
+			building.jobs = std::max(0.0, row.jobs);
+			building.aggregate_count = aggregate ? std::max(0.0, row.count) : 0.0;
+			building.wage = 0.0;
+			building.opex = 0.0;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				building.education_mix[level] = recipe->education_mix[level];
+			}
 		}
 		// Ativo herdado do dia 0: maduro, sem rampa e sem carencia de
 		// falencia (mesmo tratamento do bootstrap `funding none`).
@@ -186,6 +202,13 @@ void SimCore::seed_goods_day0() {
 		if (city_index < ws_.buildings_by_city.size()) {
 			ws_.buildings_by_city[city_index].push_back(
 				static_cast<int>(building_index));
+		}
+		// §17.12 leva A: mina da raiz entra no fluxo de estagio da jazida
+		// (mesmo contrato de `action_build`); sem jazida rastreada a extracao
+		// segue ilimitada como no caminho legado.
+		if (row.root && SimCore::is_mine_building(city,
+				ws_.buildings[building_index])) {
+			SimCore::set_mine_stage(city, ws_.buildings[building_index], 0);
 		}
 		if (aggregate) {
 			aggregate_index[{row.city, row.product}] = building_index;
@@ -209,6 +232,14 @@ void SimCore::seed_goods_day0() {
 	ws_.day0_goods_report.cap_16_available = plan.cap_16_available;
 	ws_.day0_goods_report.cap_16_source = plan.cap_16_source;
 	ws_.day0_goods_report.icon_capped_share = plan.icon_capped_share;
+	ws_.day0_goods_report.root_capacity = plan.root_capacity;
+	ws_.day0_goods_report.roots = static_cast<double>(plan.root_rows);
+	ws_.day0_goods_report.root_local_t = plan.root_local_t;
+	ws_.day0_goods_report.root_data_t = plan.root_data_t;
+	ws_.day0_goods_report.root_imported_t = plan.root_imported_t;
+	ws_.day0_goods_report.root_local_by_good = plan.root_local_by_good;
+	ws_.day0_goods_report.root_data_by_good = plan.root_data_by_good;
+	ws_.day0_goods_report.root_imported_by_good = plan.root_imported_by_good;
 	for (const goods_seed::CategoryReport& report : plan.categories) {
 		ws_.day0_goods_report.coverage[report.id] = report.icon_share;
 	}

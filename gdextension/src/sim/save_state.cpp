@@ -481,6 +481,27 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			coverage[sim_str(row.first.c_str())] = row.second;
 		}
 		block["coverage"] = coverage;
+		// §17.12 leva A (candidata 2): raiz fechada no seed. Derivado do plano
+		// do dia 0, mas serializado porque o bloco e' comparado no RT (validar
+		// o save e' o contrato): sem ele o load perde a proveniencia da raiz.
+		block["root_capacity"] = ws.day0_goods_report.root_capacity;
+		block["roots"] = ws.day0_goods_report.roots;
+		block["root_local_t"] = ws.day0_goods_report.root_local_t;
+		block["root_data_t"] = ws.day0_goods_report.root_data_t;
+		block["root_imported_t"] = ws.day0_goods_report.root_imported_t;
+		auto root_map = [&](const std::map<std::string, double>& rows) {
+			Dictionary out = make_object();
+			for (const auto& row : rows) {
+				out[sim_str(row.first.c_str())] = row.second;
+			}
+			return out;
+		};
+		block["root_local_by_good"] =
+			root_map(ws.day0_goods_report.root_local_by_good);
+		block["root_data_by_good"] =
+			root_map(ws.day0_goods_report.root_data_by_good);
+		block["root_imported_by_good"] =
+			root_map(ws.day0_goods_report.root_imported_by_good);
 		Array aggregates = make_array();
 		for (const Building& building : ws.buildings) {
 			if (building.aggregate_count <= 0.0) {
@@ -1564,6 +1585,34 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 					double(row.second);
 			}
 		}
+		// §17.12 leva A (candidata 2): raiz do seed. Ausente em save antigo =
+		// zero (nada inventado).
+		ws.day0_goods_report.root_capacity =
+			double(block.get("root_capacity", 0.0));
+		ws.day0_goods_report.roots = double(block.get("roots", 0.0));
+		ws.day0_goods_report.root_local_t =
+			double(block.get("root_local_t", 0.0));
+		ws.day0_goods_report.root_data_t =
+			double(block.get("root_data_t", 0.0));
+		ws.day0_goods_report.root_imported_t =
+			double(block.get("root_imported_t", 0.0));
+		auto read_root_map = [&block](const char* key,
+				std::map<std::string, double>& out) {
+			out.clear();
+			const Value& rows = block.get(key, Value());
+			if (rows.get_type() != Value::DICTIONARY) {
+				return;
+			}
+			for (const auto& row : rows.entries()) {
+				out[row.first] = double(row.second);
+			}
+		};
+		read_root_map("root_local_by_good",
+			ws.day0_goods_report.root_local_by_good);
+		read_root_map("root_data_by_good",
+			ws.day0_goods_report.root_data_by_good);
+		read_root_map("root_imported_by_good",
+			ws.day0_goods_report.root_imported_by_good);
 		// G4 (save aditivo): restaura a demanda financiada do dia anterior.
 		// Save antigo (ou mundo legado) sem o campo mantem o buffer vazio e
 		// reaproveita o reaquecimento documentado; nunca inventa sinal.
