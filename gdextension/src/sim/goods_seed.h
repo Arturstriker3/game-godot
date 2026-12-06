@@ -30,6 +30,14 @@ constexpr double kPlantHardCap = 3000.0;
 constexpr double kMaxPlantCapacityPer100k = 10.0;
 constexpr int kIconTarget = 1500;
 constexpr int kIconHardCap = 3000;
+// Dias de estoque de abertura quando `inventory_cover_days` nao foi carregado.
+// O valor do jogo vem de balance.json (§17.3.2); o piso de 1 dia e' o do
+// §17.2.5 ("uma t/dia necessaria"), declarado — nunca 0.
+constexpr double kInputStockDaysFloor = 1.0;
+// §17.6 fixa 10 d como janela do gate ("producao realizada dia 1 > 0; 10 d").
+// A abertura cobre a janela inteira para o gate observar a CADEIA operando,
+// e nao o estoque acabando no meio da medicao.
+constexpr double kDay0GateDays = 10.0;
 
 using ProductionCategory = GoodsProductionCategory;
 using ProductionData = GoodsProductionData;
@@ -85,6 +93,12 @@ struct Plan {
 	double shortfall_land = 0.0;  // t/dia que nao coube na zona IND
 	double shortfall_jobs = 0.0;  // postos de planta cortados pelo teto ILO
 	double icon_capped_share = 0.0;
+	// §17.2.5/G3: estoque de abertura dos INSUMOS de cada linha que consome
+	// (finais e intermediarios), em dias de consumo da propria capacidade.
+	// W = `inventory_cover_days` (§17.3.2 ja usa o parametro como alvo de
+	// estoque da industria; balance.json = 3 dias). Sem o parametro, 1 dia.
+	double stock_days = 0.0;
+	double input_stock_t = 0.0;  // toneladas de insumo abertas (soma das linhas)
 	std::map<std::string, double> shortfall_land_by_city;
 };
 

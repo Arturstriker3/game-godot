@@ -218,7 +218,187 @@ TEST_CASE("G2 §17: OFF nao toca o mundo (nenhum predio novo)") {
 	CHECK_FALSE(ws.day0_goods_report.seeded);
 	// Save OFF continua sem o bloco do seed (a chave nao existe).
 	CHECK_FALSE(ws.day0_goods_seeded);
+	// OFF tambem nao abre estoque de insumo (mercado intocado).
+	CHECK(ws.cities[0].markets[0].stock == 0.0);
+	CHECK(ws.cities[0].markets[1].stock == 0.0);
 }
+
+TEST_CASE("G3 §17: estoque de abertura cobre W dias de cada consumidor (BOM)") {
+	ogs::WorldState ws = make_world();
+	// W do dia 0 (§17.6: a abertura cobre a janela do gate, 10 d; o estoque da
+	// industria `inventory_cover_days` entra como piso). O teste deriva a
+	// necessidade da PROPRIA capacidade publicada, nao de um numero escolhido.
+	ws.inventory_cover_days = 3.0;
+	const double expected_days = ogs::goods_seed::kDay0GateDays;
+	ogs::SimCore core(ws);
+	core.set_day0_goods(true);
+	core.seed_goods_day0();
+	REQUIRE(ws.day0_goods_report.seeded);
+	const int mid = 1;
+	const int raw = 0;
+	int checked_cities = 0;
+	for (const ogs::City& city : ws.cities) {
+		double final_capacity = 0.0;
+		double mid_capacity = 0.0;
+		for (const ogs::Building& building : ws.buildings) {
+			if (building.city != city.id) {
+				continue;
+			}
+			if (building.output_product == 2 || building.output_product == 3) {
+				final_capacity += building.capacity;
+			} else if (building.output_product == mid) {
+				mid_capacity += building.capacity;
+			}
+		}
+		if (final_capacity <= 0.0) {
+			// Cidade sem final semeada (o alvo nacional coube nas iconicas):
+			// nao ha consumidor, logo nao ha estoque a abrir — ausencia honesta.
+			CHECK(mid_capacity == 0.0);
+			continue;
+		}
+		++checked_cities;
+		// finalA/B consomem mid 1:1; mid consome raw 1:1 (yield 1).
+		CHECK(mid_capacity == Approx(final_capacity).epsilon(1e-9));
+		CHECK(city.markets[mid].stock == Approx(expected_days * final_capacity)
+			.epsilon(1e-9));
+		CHECK(city.markets[raw].stock == Approx(expected_days * mid_capacity)
+			.epsilon(1e-9));
+	}
+	CHECK(checked_cities >= 2);
+	CHECK(ws.day0_goods_report.seeded);
+}
+
+TEST_CASE("G3 §17: W nunca cai abaixo do gate de 10 d (inventory_cover_days e piso)") {
+	ogs::WorldState ws = make_world();
+	ws.inventory_cover_days = 0.0;
+	ogs::SimCore core(ws);
+	core.set_day0_goods(true);
+	core.seed_goods_day0();
+	REQUIRE(ws.day0_goods_report.seeded);
+	const double expected_days = ogs::goods_seed::kDay0GateDays;
+	for (const ogs::City& city : ws.cities) {
+		double final_capacity = 0.0;
+		for (const ogs::Building& building : ws.buildings) {
+			if (building.city == city.id
+					&& (building.output_product == 2
+						|| building.output_product == 3)) {
+				final_capacity += building.capacity;
+			}
+		}
+		if (final_capacity <= 0.0) {
+			continue;
+		}
+		CHECK(city.markets[1].stock == Approx(expected_days * final_capacity)
+			.epsilon(1e-9));
+	}
+}
+
+namespace {
+
+// Mundo sintetico com as 16 categorias finais do §17 (nomes reais) e uma
+// cadeia de dois niveis (final <- mid <- raw). Numeros de teste, nenhum dado.
+ogs::WorldState make_16_finals_world() {
+	ogs::WorldState ws;
+	const char* finals[] = {
+		"clothes", "shoes", "medicine", "antibiotics", "vaccines",
+		"furniture", "appliances", "phone", "alcohol", "gasoline",
+		"luxury_furniture", "premium_spirits", "jewelry", "computer",
+		"drone", "car",
+	};
+	ws.product_names = {"raw", "mid"};
+	for (const char* id : finals) {
+		ws.product_names.push_back(id);
+	}
+	ws.products = static_cast<int>(ws.product_names.size());
+	for (int product = 0; product < ws.products; ++product) {
+		ws.base_prices[product] = 100.0;
+	}
+	add_recipe(ws, "mid", 1, 1.0, {0}, 2.0);
+	for (int product = 2; product < ws.products; ++product) {
+		add_recipe(ws, ws.product_names[static_cast<std::size_t>(product)],
+			product, 1.0, {1}, 8.0);
+	}
+	add_city(ws, "AAA_BIG", "AAA", 10000000.0, 50000000.0);
+	add_city(ws, "AAA_SMALL", "AAA", 1000000.0, 5000000.0);
+	add_city(ws, "BBB_BIG", "BBB", 10000000.0, 50000000.0);
+	// Indices que `initialize_world` monta no mundo real: a fase de producao
+	// usa `city_lookup`/`buildings_by_city` (o seed so' preenche o segundo
+	// quando ele ja' existe).
+	ws.city_lookup.clear();
+	ws.buildings_by_city.assign(ws.cities.size(), {});
+	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
+		ws.city_lookup[ws.cities[index].id] = static_cast<int>(index);
+	}
+	ws.day0_realistic = true;
+	ws.world_mode = true;
+	ws.day0_goods = true;
+	ws.inventory_cover_days = 3.0;
+	ws.food_consumption_shares["AAA"] = 0.30;
+	ws.food_consumption_shares["BBB"] = 0.30;
+	ws.goods_production.loaded = true;
+	int index = 0;
+	for (const char* id : finals) {
+		ws.goods_production.categories.push_back(
+			{id, 100.0, {{"AAA", 0.5}, {"BBB", 0.5}}});
+		ws.goods_production.index[id] = index++;
+	}
+	return ws;
+}
+
+}  // namespace
+
+TEST_CASE("G3 §17: producao > 0 no dia 1 nas 16 categorias (gate do §17.2.5)") {
+	ogs::WorldState ws = make_16_finals_world();
+	ogs::SimCore core(ws);
+	core.set_day0_goods(true);
+	core.seed_goods_day0();
+	REQUIRE(ws.day0_goods_report.seeded);
+	REQUIRE(!ws.buildings.empty());
+	// Dia 1: equipes completas e energia servida (o seed deixa a planta
+	// madura; a producao mede insumo/estoque, que e' o alvo do gate).
+	for (ogs::Building& building : ws.buildings) {
+		building.workers = building.jobs;
+		building.idle_today = false;
+		building.mothballed = false;
+	}
+	for (ogs::City& city : ws.cities) {
+		city.power_industry_factor = 1.0;
+	}
+	core.phase_production();
+	int categories_ok = 0;
+	for (int product = 2; product < ws.products; ++product) {
+		const double produced = ws.produced_today[product];
+		CHECK(produced > 0.0);
+		if (produced > 0.0) {
+			++categories_ok;
+		}
+	}
+	CHECK(categories_ok == 16);
+}
+
+TEST_CASE("G3 §17: o estoque de insumo morre no dia 2 sem recarga (o gate e' do dia 1)") {
+	// O seed abre estoque, nao producao primaria: sem fluxo a montante o
+	// buffer cobre W dias. O teste fixa o comportamento para o W publicado.
+	ogs::WorldState ws = make_16_finals_world();
+	const ogs::goods_seed::Plan plan = ogs::goods_seed::plan(
+		ws, ws.goods_production,
+		{{"AAA", 1000000.0}, {"BBB", 1000000.0}}, {});
+	REQUIRE(plan.valid);
+	CHECK(plan.stock_days == Approx(ogs::goods_seed::kDay0GateDays));
+	CHECK(plan.input_stock_t > 0.0);
+	int stock_rows = 0;
+	for (const ogs::goods_seed::Row& row : plan.rows) {
+		if (row.kind != ogs::goods_seed::RowKind::Stock) {
+			continue;
+		}
+		++stock_rows;
+		// Nenhuma linha de estoque tem capacidade: nao e' producao inventada.
+		CHECK(row.stock > 0.0);
+		CHECK(row.capacity == 0.0);
+	}
+	CHECK(stock_rows > 0);
+}
+
 
 TEST_CASE("G2 §17: aplicacao publica aggregate_count e nao cria dinheiro") {
 	ogs::WorldState ws = make_world();

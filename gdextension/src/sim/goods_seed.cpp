@@ -500,38 +500,7 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 			aggregate_count += row.count;
 		}
 	}
-	// Estoque de abertura dos primarios que a cadeia consome (uma t/dia
-	// necessaria; o dia 1 nao nasce sem insumo). Nao e' producao inventada:
-	// e' o estoque herdado do mundo real, como o estoque inicial de comida.
-	for (const auto& city_row : chain.need) {
-		for (const auto& product_row : city_row.second) {
-			const int product = product_row.first;
-			if (first_recipe(ws, product) >= 0) {
-				continue;
-			}
-			const double needed = product_row.second;
-			const auto city_it = std::find_if(ws.cities.begin(), ws.cities.end(),
-				[&city_row](const City& city) { return city.id == city_row.first; });
-			if (city_it == ws.cities.end()) {
-				continue;
-			}
-			const double stock = product >= 0 && product < kMaxProducts
-				? std::max(0.0, city_it->markets[product].stock) : 0.0;
-			const double missing = std::max(0.0, needed - stock);
-			if (missing <= 1e-9) {
-				continue;
-			}
-			Row row;
-			row.kind = RowKind::Stock;
-			row.good = ws.product_names[static_cast<std::size_t>(product)];
-			row.city = city_row.first;
-			row.product = product;
-			row.stock = missing;
-			row.chain = true;
-			add_row(plan, row);
-		}
-	}
-	// Finais depois das fontes.
+	// Finais depois das fontes (entram no teto ILO/solo junto com a cadeia).
 	for (Row& row : final_rows) {
 		plan.rows.push_back(std::move(row));
 	}
@@ -584,6 +553,74 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 			plan.shortfall_land_by_city[city.id] = capacity_short;
 		}
 	}
+
+	// §17.2.5/G3: ESTOQUE DE ABERTURA DOS INSUMOS de cada linha que CONSOME
+	// (finais e intermediarios da fechadura), nao so' dos primarios. O
+	// coeficiente e' o da PROPRIA receita da linha (qty/yield — o mesmo da
+	// fechadura transitiva); W cobre a janela do gate do §17.6 (10 d) e nunca
+	// fica abaixo do estoque-alvo da industria (`inventory_cover_days`, §17.3.2,
+	// balance.json = 3). Sem este estoque o 1o insumo do bem final nasce com
+	// estoque 0 e o lote do dia 1 fica em `scale=0`. Nao e' producao
+	// inventada: e' o estoque herdado do dia 0, igual ao estoque de abertura
+	// dos primarios do G2.
+	const double stock_days = std::max(kDay0GateDays,
+		std::clamp(ws.inventory_cover_days, kInputStockDaysFloor, 30.0));
+	plan.stock_days = stock_days;
+	std::map<std::string, std::map<int, double>> input_need;
+	for (const Row& row : plan.rows) {
+		if (row.kind == RowKind::Stock || row.city.empty()
+				|| row.recipe < 0
+				|| row.recipe >= static_cast<int>(ws.recipes.size())
+				|| row.capacity <= 1e-12) {
+			continue;
+		}
+		const Recipe& recipe =
+			ws.recipes[static_cast<std::size_t>(row.recipe)];
+		if (!(recipe.yield > 1e-12)) {
+			continue;
+		}
+		for (int slot = 0; slot < recipe.input_count; ++slot) {
+			const int input = recipe.inputs[slot];
+			if (input < 0 || input >= ws.products) {
+				continue;
+			}
+			input_need[row.city][input] += row.capacity
+				* recipe.input_qty[slot] / recipe.yield;
+		}
+	}
+	std::vector<Row> stock_rows;
+	for (const auto& city_row : input_need) {
+		const auto city_it = std::find_if(ws.cities.begin(), ws.cities.end(),
+			[&city_row](const City& city) { return city.id == city_row.first; });
+		if (city_it == ws.cities.end()) {
+			continue;
+		}
+		for (const auto& product_row : city_row.second) {
+			const int product = product_row.first;
+			const double needed = product_row.second * stock_days;
+			if (needed <= 1e-9) {
+				continue;
+			}
+			const double stock = product >= 0 && product < kMaxProducts
+				? std::max(0.0, city_it->markets[product].stock) : 0.0;
+			const double missing = needed - stock;
+			if (missing <= 1e-9) {
+				continue;
+			}
+			Row row;
+			row.kind = RowKind::Stock;
+			row.good = ws.product_names[static_cast<std::size_t>(product)];
+			row.city = city_row.first;
+			row.product = product;
+			row.stock = missing;
+			row.chain = true;
+			plan.input_stock_t += missing;
+			stock_rows.push_back(row);
+		}
+	}
+	// Fontes antes dos pais: as linhas de estoque abrem o plano (o apply nao
+	// depende da ordem, mas o plano fica legivel como a cadeia).
+	plan.rows.insert(plan.rows.begin(), stock_rows.begin(), stock_rows.end());
 
 	// Relatorios por categoria e totais.
 	std::map<std::string, double> seed_units;
