@@ -111,14 +111,33 @@ def check_coverage(name: str, payload: dict, errors: List[str]) -> None:
         errors.append(
             "%s: cobertura incoerente (%s + %s != %s)" % (name, with_data, no_data, total)
         )
-    listed = {entry["nation"] for entry in cov.get("no_data", [])}
+    entries = cov.get("no_data", []) or []
+    # C4 (ESCALA §15.4): nacao `no_data` preenchida por PROXY declarado
+    # (`proxy: true` / `proxy_status: "proxy"`) continua na lista como
+    # PROVENIENCIA do preenchimento, mas NAO e' mais ausencia de dado: ela
+    # entra em `nations` e nao conta em `nations_no_data` (a contagem ja'
+    # publicada no coverage e' `nations_with_data=179, nations_no_data=0`).
+    def _proxy_filled(entry: dict) -> bool:
+        return entry.get("proxy_status") == "proxy" or entry.get("proxy") is True
+
+    listed = {entry["nation"] for entry in entries
+              if isinstance(entry, dict) and not _proxy_filled(entry)}
+    filled = {entry["nation"] for entry in entries
+              if isinstance(entry, dict) and _proxy_filled(entry)}
+    if no_data is not None and len(listed) != no_data:
+        errors.append("%s: nations_no_data=%s != %s entradas sem proxy"
+                      % (name, no_data, len(listed)))
     present = set((payload.get("nations") or {}).keys())
     if present & listed:
         errors.append("%s: nacao em `nations` e em `no_data`: %s"
                       % (name, sorted(present & listed)))
-    if present | listed != set(nation_codes.game_ids()):
+    missing_proxy = filled - present
+    if missing_proxy:
+        errors.append("%s: proxy em `no_data` fora de `nations`: %s"
+                      % (name, sorted(missing_proxy)))
+    if present | listed | filled != set(nation_codes.game_ids()):
         errors.append("%s: nacoes do jogo nao classificadas: %s"
-                      % (name, sorted(set(nation_codes.game_ids()) - present - listed)))
+                      % (name, sorted(set(nation_codes.game_ids()) - present - listed - filled)))
 
 
 def check_finite(name: str, payload: dict, errors: List[str]) -> None:
