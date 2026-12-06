@@ -6255,6 +6255,12 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		out["service_jobs_formal"] = city.service_jobs_formal;
 		out["service_jobs_legacy"] = city.service_jobs_legacy;
 		out["service_jobs_posted"] = city.service_jobs_posted;
+		// ESCALA §15.7.4 (C-KNIFE): piso do fluxo (v0), declaracao
+		// `constrained` e u* implicito quando o fluxo postado fica abaixo do
+		// piso de reposicao do alvo.
+		out["service_flow_floor"] = city.service_flow_floor;
+		out["service_flow_constrained"] = city.service_flow_constrained;
+		out["service_flow_u_implicit"] = city.service_flow_u_implicit;
 		Array demand_ema;
 		Array v_star;
 		Array v_posted;

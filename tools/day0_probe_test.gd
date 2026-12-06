@@ -381,6 +381,8 @@ func _new_nation() -> Dictionary:
 		"service_jobs_formal": 0.0, "service_jobs_legacy": 0.0,
 		"service_jobs_informal": 0.0, "service_firms_seed": 0.0,
 		"service_jobs_posted": 0.0, "service_workers": 0.0,
+		"service_flow_floor": 0.0, "service_flow_constrained": 0,
+		"service_flow_u_implicit_w": 0.0, "service_flow_u_implicit": 0.0,
 		"service_wage_bill_paid": 0.0,
 		"service_export_revenue": 0.0, "service_government_revenue": 0.0,
 		"service_input_cost": 0.0, "service_businesses": 0.0,
@@ -519,6 +521,12 @@ func _agg(sim: Object) -> Dictionary:
 		row["service_firms_seed"] = float(row["service_firms_seed"]) + _f(detail, "service_firms_seed")
 		row["service_jobs_legacy"] = float(row["service_jobs_legacy"]) + _f(detail, "service_jobs_legacy")
 		row["service_jobs_posted"] = float(row["service_jobs_posted"]) + _f(detail, "service_jobs_posted")
+		# ESCALA §15.7.4 (C-KNIFE): piso do fluxo (v0), cidades `constrained`
+		# e u* implicito ponderado pela populacao (bloco ON do services detail).
+		row["service_flow_floor"] = float(row["service_flow_floor"]) + _f(detail, "service_flow_floor")
+		if bool(detail.get("service_flow_constrained", false)):
+			row["service_flow_constrained"] = int(row["service_flow_constrained"]) + 1
+		row["service_flow_u_implicit_w"] = float(row["service_flow_u_implicit_w"]) + _f(detail, "service_flow_u_implicit") * ppl
 		row["service_businesses"] = float(row["service_businesses"]) + _f(detail, "service_businesses")
 		row["t16_violations"] = float(row.get("t16_violations", 0.0)) + _f(detail, "t16_violations")
 		row["service_export_revenue"] = float(row["service_export_revenue"]) + _f(detail, "service_export_revenue")
@@ -572,6 +580,7 @@ func _agg(sim: Object) -> Dictionary:
 		row["unemployment_rate"] = float(row["unemployed"]) / lf if lf > 0.0 else 0.0
 		var pp := float(row["population"])
 		row["unemployment_ilo"] = float(row["unemployment_ilo_w"]) / pp if pp > 0.0 else 0.0
+		row["service_flow_u_implicit"] = float(row["service_flow_u_implicit_w"]) / pp if pp > 0.0 else 0.0
 		var jobs_market := float(row["service_jobs_market"])
 		for sid: Variant in (row["sectors"] as Dictionary):
 			var srow: Dictionary = (row["sectors"] as Dictionary)[sid]

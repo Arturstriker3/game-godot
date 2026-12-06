@@ -715,22 +715,53 @@ double SimCore::labor_day(City& city) {
 			// subemprego de ontem ANTES do matching; so' o residual vai ao
 			// `employment::step`. A cascata abaixo continua com a vaga CHEIA
 			// (ela aloca o emprego persistente, nao o fluxo de contratacao).
-			// C-MATCH (ESCALA §14.6): `employment::step` le a vaga como
-			// ESTOQUE total (subtrai o emprego para achar a vaga aberta). No
-			// caminho de demanda, `service_posted_total` e' um FLUXO de vagas
-			// NOVAS; passar so' ele fazia `open_slot = 0` (o emprego existente
-			// e' maior) e as separacoes nunca eram repostas. A vaga do
-			// matching e' a posicao TOTAL de hoje mais o fluxo postado; o
-			// passo subtrai o emprego e sobra o V_posted.
+			// ESCALA §15.7.4 (C-MATCH-TIME): `V_posted` e' FLUXO de vagas
+			// novas/dia; `employment::step` le a vaga como ESTOQUE total de
+			// posicoes. A vaga do matching e' o estoque-equivalente
+			// (v / match_day) somado ao emprego (o passo subtrai o emprego
+			// para achar a vaga aberta), de modo que
+			//     match_day x min(U, v / match_day) = min(match_day x U, v).
+			// OFF continua passando a vaga do caminho legado, byte a byte.
 			double vacancy_match[kEducationLevels];
 			double vacancy_counter[kEducationLevels];
 			for (int level = 0; level < kEducationLevels; ++level) {
-				vacancy_counter[level] = ws_.services_demand
-					? std::max(0.0, pop.employed_by_level[level])
-						+ service_posted_by_level[level]
-					: vacancy[level];
+				if (ws_.services_demand) {
+					vacancy_counter[level] =
+						std::max(0.0, pop.employed_by_level[level])
+						+ employment::flow_vacancy_equivalent(
+							service_posted_by_level[level],
+							rates.match_day);
+				} else {
+					vacancy_counter[level] = vacancy[level];
+				}
 				vacancy_match[level] = vacancy_counter[level];
 			}
+			// ESCALA §15.7.4 (C-KNIFE): o seed publica
+			// v0 = separacao_dia x E0 = separacao_dia x (1 - s*) x L0 como
+			// PISO do contrato de fluxo. Quando caixa/demanda postam menos
+			// que v0, o alvo deixa de ser s*: u* = 1 - v / (sep_dia x L).
+			// Declarar `constrained` (como `no_data`) em vez de derivar em
+			// silencio; `power` e o mix de escolaridade apertam o vinculo por
+			// nivel e ficam visiveis nos insumos do matching.
+			const double equilibrium_formal =
+				employment::equilibrium_formal_rate(match_month,
+					separation_month);
+			const double separation_day =
+				employment::kSeparationRateMonth / employment::kDaysPerMonth;
+			const double seeded_employment = city.day0_service_jobs_ilo
+				+ city.day0_industry_jobs_ilo + city.day0_agri_jobs_ilo;
+			const double v0_floor = std::max(0.0, seeded_employment)
+				* separation_day;
+			city.service_flow_floor = v0_floor;
+			const bool flow_constrained = ws_.day0_realistic
+				&& city.day0_seeded && v0_floor > 0.0
+				&& service_posted_total
+					< v0_floor - 1e-9 * std::max(1.0, v0_floor);
+			city.service_flow_constrained = flow_constrained;
+			city.service_flow_u_implicit = flow_constrained
+				? employment::flow_equilibrium(service_posted_total,
+					separation_day, pop.labor_force)
+				: equilibrium_formal;
 			double reserved_total = 0.0;
 			if (ws_.underemployment) {
 				for (int level = 0; level < kEducationLevels; ++level) {

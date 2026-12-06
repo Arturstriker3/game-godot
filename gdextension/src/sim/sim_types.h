@@ -2727,6 +2727,14 @@ struct Region {
 		double service_v_star[kMaxServiceSectors] = {};
 		double service_v_posted[kMaxServiceSectors] = {};
 		double service_jobs_posted = 0.0;
+		// ESCALA §15.7.4 (C-KNIFE): piso do contrato de FLUXO
+		// (v0 = separacao_dia x E0), a declaracao `constrained` quando o
+		// v_posted do dia fica abaixo dele e o u* implicito
+		// (1 - v/(sep_dia x L); igual a s* quando o fluxo nao morde).
+		// Derivados do dia, fora do save.
+		double service_flow_floor = 0.0;
+		bool service_flow_constrained = false;
+		double service_flow_u_implicit = 0.0;
 		int service_demand_day = -1;
 		// ------------------------------------------------------------------
 		// FB b1 (rework.investment_endogenous, SERVICOS): estado por cidade.

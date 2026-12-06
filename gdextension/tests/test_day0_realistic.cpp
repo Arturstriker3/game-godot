@@ -33,6 +33,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 using doctest::Approx;
 
@@ -596,11 +597,102 @@ TEST_CASE("ESCALA 15.6-A C3: V_posted do seed e' fluxo de vagas, nao estoque") {
 		CHECK(expected_flow > 0.0);
 		CHECK(ema_jobs == Approx(expected_flow).epsilon(1e-9));
 		CHECK(posted == Approx(expected_flow).epsilon(1e-9));
-		// Ordem de grandeza de vagas/dia: 1 dia de reposicao natural, nunca o
-		// estoque empregado.
-		CHECK(posted < 0.01 * city.day0_service_jobs_ilo);
+		// C-SEED (ESCALA §15.7.4): o seed entrega o PISO do contrato de
+		// FLUXO — v0 = sigma_dia x (1 - s*) x L0 — e nao um pedaco do
+		// estoque. No dia 0 o fluxo e' exatamente o piso: nada `constrained`
+		// e o u* implicito e' o proprio alvo.
+		const double target = 0.10;
+		const double floor_flow = separation_day * (1.0 - target)
+			* city.pop.labor_force;
+		CHECK(expected_flow == Approx(floor_flow).epsilon(1e-9));
+		CHECK(city.service_flow_floor == Approx(floor_flow).epsilon(1e-9));
+		CHECK_FALSE(city.service_flow_constrained);
+		CHECK(city.service_flow_u_implicit == Approx(target).epsilon(1e-9));
 		CHECK(city.service_jobs_posted == Approx(expected_flow).epsilon(1e-9));
 		CHECK(city.service_demand_day == world.ws.day);
+	}
+}
+
+// ESCALA §15.7.4/§15.7.6 — C-MATCH-TIME: o ponto fixo do contrato de fluxo.
+// Com {sep, match_n, v0} do seed e `hires = min(match_day x U, v)` (via a
+// vaga em estoque-equivalente `v / match_day`), `u` converge para o alvo
+// tanto na alta informalidade (SDN-like) quanto no HIC. Abaixo de v0 o alvo
+// implicito e' `1 - v/(sep_dia x L)` — a declaracao `constrained`.
+namespace {
+
+double flow_fixed_point(double target, double initial_u, double flow_scale,
+		int days) {
+	constexpr double kLaborForce = 3000.0;
+	double matrix[ogs::kIncomeStrata][ogs::kEducationLevels] = {};
+	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
+		matrix[stratum][0] = 1.0;
+	}
+	double participation[ogs::kEducationLevels] = {};
+	participation[0] = 1.0;
+	double target_force[ogs::kEducationLevels] = {kLaborForce, 0.0, 0.0};
+	double legacy[ogs::kEducationLevels] = {
+		kLaborForce * (1.0 - initial_u), 0.0, 0.0};
+	std::vector<ogs::CohortCell> cells(ogs::kCohortCells);
+	for (ogs::CohortCell& cell : cells) {
+		cell.people = 100.0;  // 40 celulas x 100 > 3000 (teto nao morde)
+		cell.female = 50.0;
+	}
+	ogs::employment::StepResult state = ogs::employment::seed(
+		cells, matrix, participation, target_force, legacy);
+	const double separation_month = ogs::employment::kSeparationRateMonth;
+	const double equilibrium = ogs::employment::c2_equilibrium_formal(target);
+	const ogs::employment::Rates rates = ogs::employment::rates_from_month(
+		ogs::employment::c2_match_rate_month(equilibrium, separation_month),
+		separation_month);
+	const double v0 = ogs::employment::flow_floor(equilibrium,
+		rates.separation_day, kLaborForce);
+	const double flow = std::max(0.0, flow_scale) * v0;
+	for (int day = 0; day < days; ++day) {
+		double vacancy[ogs::kEducationLevels] = {};
+		vacancy[0] = state.employed_by_level[0]
+			+ ogs::employment::flow_vacancy_equivalent(flow,
+				rates.match_day);
+		double pending[ogs::kEducationLevels] = {};
+		state = ogs::employment::step(cells, matrix, participation,
+			target_force, vacancy, rates, pending);
+	}
+	return state.labor_force > ogs::employment::kEmploymentEps
+		? state.unemployed / state.labor_force : 0.0;
+}
+
+}  // namespace
+
+TEST_CASE("ESCALA 15.7 C-MATCH-TIME: fluxo converge para u_alvo (SDN-like e HIC)") {
+	// u_alvo medidos: SDN 7,53% (informalidade 0,81) e USA 4,28% (HIC).
+	const double targets[] = {0.0753, 0.0428};
+	for (const double target : targets) {
+		// Os dois lados do ponto fixo: partindo acima e abaixo do alvo.
+		const double from_high = flow_fixed_point(target, 0.30, 1.0, 30000);
+		const double from_low = flow_fixed_point(target, 0.01, 1.0, 30000);
+		CHECK(std::fabs(from_high - target) < 1e-5);
+		CHECK(std::fabs(from_low - target) < 1e-5);
+	}
+	// Abaixo do piso (v = 0,5 v0) o alvo implicito e' 1 - v/(sep_dia L),
+	// multiplicando (1 - s*) por 0,5; acima do piso o fluxo nao morde.
+	const double target = 0.0753;
+	const double separation_day = ogs::employment::kSeparationRateMonth
+		/ ogs::employment::kDaysPerMonth;
+	const double labor_force = 3000.0;
+	const double equilibrium = ogs::employment::c2_equilibrium_formal(target);
+	const double v0 = ogs::employment::flow_floor(equilibrium, separation_day,
+		labor_force);
+	const double half = flow_fixed_point(target, 0.10, 0.5, 30000);
+	CHECK(std::fabs(half - ogs::employment::flow_equilibrium(0.5 * v0,
+		separation_day, labor_force)) < 1e-5);
+	CHECK(half > target + 0.01);
+	// C-MATCH-TIME na algebra: estoque-equivalente e fluxo sao a mesma conta.
+	for (const double flow : {0.0, 0.5, 1.0, 2.0, 10.0}) {
+		const double v = flow * v0;
+		const double match_day = 0.01;
+		const double candidates = 100.0;
+		CHECK(match_day * std::min(candidates,
+			ogs::employment::flow_vacancy_equivalent(v, match_day))
+			== Approx(std::min(match_day * candidates, v)).epsilon(1e-12));
 	}
 }
 

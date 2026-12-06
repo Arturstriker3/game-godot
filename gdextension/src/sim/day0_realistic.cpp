@@ -485,6 +485,10 @@ void SimCore::seed_day0_realistic() {
 				/ employment::kDaysPerMonth;
 			const double seeded_employment = city.day0_service_jobs_ilo
 				+ city.day0_industry_jobs_ilo + city.day0_agri_jobs_ilo;
+			// C-SEED (ESCALA §15.7.4): v0 = sigma_dia x E0 =
+			// sigma_dia x (1 - s*) x L0. E' o PISO do contrato de fluxo: o
+			// matching consome v (nao `match x v`) e, abaixo de v0, o
+			// `labor.cpp` publica `constrained` com u* implicito.
 			const double posted_flow = std::max(0.0,
 				seeded_employment * separation_day);
 			if (ws_.services_demand) {
@@ -557,6 +561,13 @@ void SimCore::seed_day0_realistic() {
 				// reescreve a EMA/V_posted semeados aqui. O publicado e' o
 				// FLUXO de vagas novas, nunca o estoque empregado.
 				city.service_jobs_posted = posted_flow;
+				// C-SEED (ESCALA §15.7.4): o seed entrega o PISO do contrato
+				// de fluxo por construcao: v0 = sigma_dia x (1 - s*) x L0 e
+				// u* = s* = alvo. Nada `constrained` no dia 0.
+				city.service_flow_floor = posted_flow;
+				city.service_flow_constrained = false;
+				city.service_flow_u_implicit = std::clamp(rate->second,
+					0.0, 1.0);
 				city.service_demand_day = ws_.day;
 			}
 			city.day0_seeded = true;

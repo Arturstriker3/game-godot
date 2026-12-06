@@ -95,6 +95,46 @@ inline double equilibrium_formal_rate(double match_month,
 		? separation / (match + separation) : 0.0;
 }
 
+// ESCALA §15.7.4 - C-MATCH-TIME: contrato de FLUXO de vagas.
+//
+// O `step` abaixo le a vaga como ESTOQUE TOTAL de posicoes (subtrai o
+// emprego para achar a vaga aberta) e contrata
+//     hires = match_day x min(U, estoque).
+// No caminho `services_demand` o `V_posted` e' um FLUXO (vagas NOVAS/dia).
+// A vaga em estoque-equivalente e' `v / match_day`, porque
+//     match_day x min(U, v / match_day) = min(match_day x U, v).
+// Nenhuma constante nova: a propria taxa de matching converte a base de tempo.
+// `match_day <= 0` nao contrata (fluxo equivalente 0).
+inline double flow_vacancy_equivalent(double flow, double match_day) {
+	if (!(match_day > kEmploymentEps)) {
+		return 0.0;
+	}
+	return std::max(0.0, flow) / match_day;
+}
+
+// ESCALA §15.7.4 - C-KNIFE: PISO do fluxo que sustenta `u* = s*`.
+// v0 = separacao_dia x (1 - s*) x L: a reposicao diaria do emprego de
+// equilibrio, o mesmo `v0` semeado pelo C3 (`E0 x separacao_dia`). Abaixo
+// dele o fluxo de vagas morde e o desemprego implicito e'
+//     u* = 1 - v / (separacao_dia x L),
+// publicado como `constrained` pelo `labor.cpp` em vez de derivar calado.
+inline double flow_floor(double equilibrium, double separation_day,
+		double labor_force) {
+	return std::max(0.0, separation_day)
+		* std::clamp(1.0 - equilibrium, 0.0, 1.0)
+		* std::max(0.0, labor_force);
+}
+
+inline double flow_equilibrium(double flow, double separation_day,
+		double labor_force) {
+	const double denominator = std::max(0.0, separation_day)
+		* std::max(0.0, labor_force);
+	if (denominator <= kEmploymentEps) {
+		return 0.0;
+	}
+	return std::clamp(1.0 - std::max(0.0, flow) / denominator, 0.0, 1.0);
+}
+
 // R5d (decisao do dono, "descontar informalidade"): taxa de desemprego NA
 // METRICA ILO. O tick NAO le este valor: e' medicao derivada do estado que o
 // dia ja' publica (nada de feedback para precos/renda/producao).
