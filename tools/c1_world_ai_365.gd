@@ -530,6 +530,11 @@ var _goods_diag_ids: Array[String] = []
 var _goods_diag_prices: Dictionary = {}
 var _goods_diag_supply: Dictionary = {}
 var _goods_diag_sold: Dictionary = {}
+# ESCALA §17.12 leva A: capacidade instalada e realizado (capacidade x
+# utilizacao) por nacao/dia, mais o calendario da amostra. So' medicao.
+var _goods_diag_capacity: Dictionary = {}
+var _goods_diag_output: Dictionary = {}
+var _goods_diag_days: Array[int] = []
 var _goods_price_base: Dictionary = {}
 var _products: PackedStringArray = PackedStringArray()
 # Agregado do mercado de algodão do snapshot corrente (medido dentro da mesma
@@ -2128,6 +2133,26 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 		flows.get("services_import_paid", 0.0))
 	out["services_unserved_today"] = float(flows.get("services_unserved", 0.0))
 	out["grant"] = probe.get("grant", {})
+	return out
+
+
+## ESCALA §17.12 leva A: serie explicita dos embarques por camada (o
+## `r3_diag[].flows` continua sendo a fonte). `national` e' o contador da
+## camada nacional (cumulativo desde zero, porque ela roda primeiro);
+## `food`/`goods`/`world` sao os deltas da propria camada no dia.
+func _shipments_by_layer_series(rows: Array) -> Array:
+	var out: Array = []
+	for row: Dictionary in rows:
+		var flows: Dictionary = row.get("flows", {})
+		out.append({
+			"day": int(row.get("day", 0)),
+			"food": float(flows.get("shipments_food", 0.0)),
+			"national": float(flows.get("shipments_national", 0.0)),
+			"world": float(flows.get("shipments_world", 0.0)),
+			"goods": float(flows.get("shipments_goods", 0.0)),
+			"food_import_tons": float(flows.get("food_import_tons", 0.0)),
+			"world_matched": float(flows.get("world_matched", 0.0)),
+		})
 	return out
 
 
@@ -5030,6 +5055,8 @@ func _run() -> void:
 	if _r3_diag:
 		out["r3_diag"] = r3_diag
 		out["r3_diag_final"] = r3_final
+		# ESCALA §17.12 leva A: leitura direta dos contadores por camada.
+		out["shipments_by_layer"] = _shipments_by_layer_series(r3_diag)
 		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
 		out["food_series"] = _food_series(food_history)
 	# R4a0 (diagnostico): serie diaria, chain_corr, dispersao e matriz. Sem a
@@ -6417,9 +6444,14 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 	var prices: PackedFloat64Array = light.get("m_price", PackedFloat64Array())
 	var sold: PackedFloat64Array = light.get("m_sold", PackedFloat64Array())
 	var supply: PackedFloat64Array = light.get("m_supply", PackedFloat64Array())
+	var b_offs: Array = light.get("b_offset", [])
+	var b_out: Array = light.get("b_output_product", [])
+	var b_cap: Array = light.get("b_capacity", [])
+	var b_util: Array = light.get("b_utilization", [])
 	var cities: Array = status.get("cities", [])
 	if per_city <= 0 or products.is_empty():
 		return
+	_goods_diag_days.append(day)
 	for good_id: String in _goods_diag_ids:
 		var index := products.find(good_id)
 		if index < 0:
@@ -6430,12 +6462,15 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 		var priced := 0
 		var by_nation: Dictionary = {}
 		var sold_by_nation: Dictionary = {}
+		var capacity_by_nation: Dictionary = {}
+		var output_by_nation: Dictionary = {}
 		for slot in cities.size():
 			var at: int = slot * per_city + index
 			if at >= prices.size():
 				break
 			var price := float(prices[at])
 			var quantity := float(sold[at]) if at < sold.size() else 0.0
+			var nation := String((cities[slot] as Dictionary).get("nation", ""))
 			if price > 0.0:
 				priced += 1
 				plain += price
@@ -6443,13 +6478,29 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 				weight += quantity
 			var produced := float(supply[at]) if at < supply.size() else 0.0
 			if produced > 0.0 or quantity > 0.0:
-				var nation := String((cities[slot] as Dictionary).get("nation", ""))
 				if not nation.is_empty():
 					if produced > 0.0:
 						by_nation[nation] = float(by_nation.get(nation, 0.0)) + produced
 					if quantity > 0.0:
 						sold_by_nation[nation] = \
 							float(sold_by_nation.get(nation, 0.0)) + quantity
+			# ESCALA §17.12 leva A: capacidade instalada e realizado
+			# (capacidade x utilizacao) da firma, por nacao. Mesmos arrays
+			# `light` que a IA le; nada do tick muda.
+			if slot + 1 < b_offs.size() and not nation.is_empty():
+				var b0 := int(b_offs[slot])
+				var b1 := int(b_offs[slot + 1])
+				for bi in range(b0, b1):
+					if bi >= b_out.size() or int(b_out[bi]) != index:
+						continue
+					var cap := float(b_cap[bi]) if bi < b_cap.size() else 0.0
+					var util := float(b_util[bi]) if bi < b_util.size() else 0.0
+					if cap > 0.0:
+						capacity_by_nation[nation] = float(
+							capacity_by_nation.get(nation, 0.0)) + cap
+					if cap * util > 0.0:
+						output_by_nation[nation] = float(
+							output_by_nation.get(nation, 0.0)) + cap * util
 		var mean := 0.0
 		if weight > 0.0:
 			mean = weighted / weight
@@ -6464,6 +6515,12 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 		var sold_series: Array = _goods_diag_sold.get(good_id, [])
 		sold_series.append(sold_by_nation)
 		_goods_diag_sold[good_id] = sold_series
+		var capacity_series: Array = _goods_diag_capacity.get(good_id, [])
+		capacity_series.append(capacity_by_nation)
+		_goods_diag_capacity[good_id] = capacity_series
+		var output_series: Array = _goods_diag_output.get(good_id, [])
+		output_series.append(output_by_nation)
+		_goods_diag_output[good_id] = output_series
 
 
 func _mean_price(series: Array) -> float:
@@ -6492,6 +6549,41 @@ func _avg30_by_nation(series: Array) -> Dictionary:
 	return {"by_nation": by_nation, "days": days}
 
 
+func _sum_by_nation(row: Dictionary) -> float:
+	var total := 0.0
+	for value: Variant in row.values():
+		total += float(value)
+	return total
+
+
+## ESCALA §17.12 leva A: serie diaria do bem (global, somando as nacoes) com
+## capacidade instalada, realizado (capacidade x utilizacao), oferta de
+## mercado e vendido; `realized_over_capacity` e' a razao do dia.
+func _goods_diag_daily(good_id: String) -> Array:
+	var capacity_series: Array = _goods_diag_capacity.get(good_id, [])
+	var output_series: Array = _goods_diag_output.get(good_id, [])
+	var supply_series: Array = _goods_diag_supply.get(good_id, [])
+	var sold_series: Array = _goods_diag_sold.get(good_id, [])
+	var count := mini(_goods_diag_days.size(),
+		mini(capacity_series.size(), mini(output_series.size(),
+		mini(supply_series.size(), sold_series.size()))))
+	var daily: Array = []
+	for i in count:
+		var capacity := _sum_by_nation(capacity_series[i])
+		var output := _sum_by_nation(output_series[i])
+		var supply := _sum_by_nation(supply_series[i])
+		var sold := _sum_by_nation(sold_series[i])
+		daily.append({
+			"day": int(_goods_diag_days[i]),
+			"capacity_units": capacity,
+			"output_units": output,
+			"supply_units": supply,
+			"sold_units": sold,
+			"realized_over_capacity": (output / capacity) if capacity > 0.0 else 0.0,
+		})
+	return daily
+
+
 func _goods_diag_report() -> Dictionary:
 	var out: Dictionary = {}
 	for good_id: String in _goods_diag_ids:
@@ -6500,6 +6592,8 @@ func _goods_diag_report() -> Dictionary:
 		var last := series.slice(maxi(0, series.size() - WINDOW), series.size())
 		var supply := _avg30_by_nation(_goods_diag_supply.get(good_id, []))
 		var sold := _avg30_by_nation(_goods_diag_sold.get(good_id, []))
+		var capacity := _avg30_by_nation(_goods_diag_capacity.get(good_id, []))
+		var output := _avg30_by_nation(_goods_diag_output.get(good_id, []))
 		var nations: Dictionary = {}
 		for nation in supply["by_nation"]:
 			if float(supply["by_nation"][nation]) > 1e-9:
@@ -6509,6 +6603,8 @@ func _goods_diag_report() -> Dictionary:
 				nations[nation] = true
 		var base := float(_goods_price_base.get(good_id, 0.0))
 		var ma30_last := _mean_price(last)
+		var capacity_total := _sum_by_nation(capacity["by_nation"])
+		var output_total := _sum_by_nation(output["by_nation"])
 		out[good_id] = {
 			"base_price": base,
 			"ma30_first": _mean_price(first),
@@ -6517,6 +6613,11 @@ func _goods_diag_report() -> Dictionary:
 			"producing_nations_30d": nations.size(),
 			"supply_avg30_by_nation": supply["by_nation"],
 			"sold_avg30_by_nation": sold["by_nation"],
+			"capacity_avg30_by_nation": capacity["by_nation"],
+			"output_avg30_by_nation": output["by_nation"],
+			"realized_over_capacity_avg30": (output_total / capacity_total) \
+				if capacity_total > 0.0 else 0.0,
+			"daily": _goods_diag_daily(good_id),
 		}
 	return out
 

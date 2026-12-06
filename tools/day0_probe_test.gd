@@ -9,6 +9,11 @@ extends SceneTree
 ##   receita de servico, preco medio, receita por vaga vs salario da vaga,
 ##   B2B/governo/exportacao de servico e participacao no PIB.
 ##
+## §17.12 leva A (escoamento): publica tambem a serie diaria `goods_flow` com
+## o REALIZADO vs CAPACIDADE dos 16 bens finais (B_GOODS, capacidade x
+## utilizacao da firma) e os EMBARQUES POR CAMADA do dia (comida, nacional,
+## mundial, bens) lidos da sonda R3. So' leitura; nada do tick muda.
+##
 ## NAO muda regra nem dado: monta o mundo, roda o tick e le o status.
 
 const GeoScript := preload("res://core/economy/geography_service.gd")
@@ -236,6 +241,11 @@ func _make_world() -> Object:
 	var refining := RefiningScript.new()
 	refining.apply_to_sim(sim, cities, ports, {"geo": geo})
 	sim.set_ai_enabled(true)
+	# §17.12 leva A: liga a sonda R3 (leitura pura) para publicar os
+	# contadores de embarque por camada no `goods_flow`. Sem a sonda os
+	# fluxos nao sao escritos; liga-la nao muda dinheiro nem tick.
+	if sim.has_method("set_r3_diag"):
+		sim.set_r3_diag(true)
 	return sim
 
 
@@ -443,6 +453,118 @@ func _new_b_good() -> Dictionary:
 		"output_units": 0.0, "output_value": 0.0,
 		"build_capacity_units": 0.0, "build_capacity_value": 0.0,
 	}
+
+
+## §17.12 leva A: contadores de embarque por camada do dia. Le a sonda R3
+## (`get_r3_diag_status`), que so' mede. `national` e' o contador da camada
+## nacional (cumulativo desde zero, porque ela roda primeiro); `food`, `goods`
+## e `world` sao os deltas da propria camada no dia.
+func _shipment_layers(sim: Object) -> Dictionary:
+	if not sim.has_method("get_r3_diag_status"):
+		return {}
+	var probe: Variant = sim.get_r3_diag_status()
+	if not probe is Dictionary:
+		return {}
+	var flows: Dictionary = (probe as Dictionary).get("flows", {})
+	return {
+		"food": _f(flows, "shipments_food"),
+		"national": _f(flows, "shipments_national"),
+		"world": _f(flows, "shipments_world"),
+		"goods": _f(flows, "shipments_goods"),
+		"food_import_tons": _f(flows, "food_import_tons"),
+		"world_matched": _f(flows, "world_matched"),
+	}
+
+
+## §17.12 leva A: REALIZADO vs CAPACIDADE dos B_GOODS por nacao no dia.
+## `output_units = capacidade x utilizacao` (o que a firma realizou); o
+## `status.light` traz os mesmos arrays que a IA le. So' medicao: nao mexe no
+## mundo. Agrega por nao e publica o global do bem no dia.
+func _goods_flow_row(sim: Object, day: int) -> Dictionary:
+	var status: Dictionary = sim.get_status()
+	var row := {
+		"day": day,
+		"shipments_by_layer": _shipment_layers(sim),
+		"goods": {},
+	}
+	var light: Dictionary = status.get("light", {})
+	var per_city := int(light.get("product_count", 0))
+	var products: Array = status.get("products", [])
+	if per_city <= 0 or products.is_empty():
+		return row
+	var prices: PackedFloat64Array = light.get("m_price", PackedFloat64Array())
+	var supply: PackedFloat64Array = light.get("m_supply", PackedFloat64Array())
+	var sold: PackedFloat64Array = light.get("m_sold", PackedFloat64Array())
+	var b_offs: Array = light.get("b_offset", [])
+	var b_out: Array = light.get("b_output_product", [])
+	var b_cap: Array = light.get("b_capacity", [])
+	var b_util: Array = light.get("b_utilization", [])
+	var cities: Array = status.get("cities", [])
+	var goods: Dictionary = row["goods"]
+	for good_id: String in B_GOODS.keys():
+		var index := products.find(good_id)
+		if index < 0:
+			continue
+		var capacity := 0.0
+		var output := 0.0
+		var capacity_value := 0.0
+		var output_value := 0.0
+		var supply_units := 0.0
+		var sold_units := 0.0
+		var capacity_by_nation: Dictionary = {}
+		var output_by_nation: Dictionary = {}
+		var supply_by_nation: Dictionary = {}
+		var sold_by_nation: Dictionary = {}
+		for slot in cities.size():
+			var at: int = slot * per_city + index
+			if at >= prices.size():
+				break
+			var price := float(prices[at])
+			var nation := String((cities[slot] as Dictionary).get("nation", ""))
+			var q_supply := float(supply[at]) if at < supply.size() else 0.0
+			var q_sold := float(sold[at]) if at < sold.size() else 0.0
+			supply_units += q_supply
+			sold_units += q_sold
+			if not nation.is_empty():
+				if q_supply > 0.0:
+					supply_by_nation[nation] = float(
+						supply_by_nation.get(nation, 0.0)) + q_supply
+				if q_sold > 0.0:
+					sold_by_nation[nation] = float(
+						sold_by_nation.get(nation, 0.0)) + q_sold
+			if slot + 1 >= b_offs.size():
+				continue
+			var b0 := int(b_offs[slot])
+			var b1 := int(b_offs[slot + 1])
+			for bi in range(b0, b1):
+				if bi >= b_out.size() or int(b_out[bi]) != index:
+					continue
+				var cap := float(b_cap[bi]) if bi < b_cap.size() else 0.0
+				var util := float(b_util[bi]) if bi < b_util.size() else 0.0
+				var made := cap * util
+				capacity += cap
+				output += made
+				capacity_value += cap * price
+				output_value += made * price
+				if not nation.is_empty():
+					capacity_by_nation[nation] = float(
+						capacity_by_nation.get(nation, 0.0)) + cap
+					output_by_nation[nation] = float(
+						output_by_nation.get(nation, 0.0)) + made
+		goods[good_id] = {
+			"capacity_units": capacity,
+			"output_units": output,
+			"supply_units": supply_units,
+			"sold_units": sold_units,
+			"capacity_value": capacity_value,
+			"output_value": output_value,
+			"realized_over_capacity": (output / capacity) if capacity > 0.0 else 0.0,
+			"capacity_units_by_nation": capacity_by_nation,
+			"output_units_by_nation": output_by_nation,
+			"supply_units_by_nation": supply_by_nation,
+			"sold_units_by_nation": sold_by_nation,
+		}
+	return row
 
 
 func _agg(sim: Object) -> Dictionary:
@@ -846,13 +968,16 @@ func _run() -> void:
 	var report := {
 		"generated": Time.get_datetime_string_from_system(true),
 		"days": _days,
-		"flags": "people+R1/R2/R3/R4+R6a + services_demand + informality_endogenous + underemployment + investment_endogenous + industry + service_tail_aggregate",
+		"flags": "people+R1/R2/R3/R4+R6a + services_demand + informality_endogenous + underemployment + investment_endogenous + industry + service_tail_aggregate + r3_diag(leitura)",
 		"b_goods_set": (B_GOODS as Dictionary).keys(),
 		"nations": NATIONS,
 		"day0": {},
 		"dayN": {},
 	}
+	# §17.12 leva A: serie diaria realizada/capacidade + embarques por camada.
+	var goods_flow: Array = []
 	report["day0"] = _agg(sim)
+	goods_flow.append(_goods_flow_row(sim, 0))
 	report["day0_group_k_n"] = _group_medians(report["day0"])
 	if sim.has_method("get_food_price_anchor_info"):
 		var anchor_info: Variant = sim.get_food_price_anchor_info()
@@ -888,9 +1013,11 @@ func _run() -> void:
 		return
 	for day in _days:
 		sim.tick_day()
+		goods_flow.append(_goods_flow_row(sim, day + 1))
 		if (day + 1) % 30 == 0 or day + 1 == _days:
 			print("[escala] dia %d" % (day + 1))
 	report["dayN"] = _agg(sim)
+	report["goods_flow"] = goods_flow
 	report["dayN_group_k_n"] = _group_medians(report["dayN"])
 	report["dayN_group_basket"] = _group_basket(report["dayN"])
 	report["basket_reanchor_enabled"] = bool(
