@@ -1313,7 +1313,8 @@ private:
 	void trade_world();
 	// §17.12 leva A (candidatas 3/4): plano do dia do teto COMPARTILHADO de
 	// embarques, derivado do estado (nunca de um 512/1024 novo):
-	//   * comida: reserva = volume de importacao do dia / lote medio do porto
+	//   * comida: reserva = necessidade do dia (populacao x kNeedPerCapita,
+	//     a conta do portao de comida) / lote medio do porto
 	//     (`kPortBaseTons`) + folga pequena declarada (`kFoodPlanSlack`);
 	//   * nacional x mundial: a sobra e' partida na proporcao da demanda que
 	//     cada camada consegue atender (nacional = min(oferta, deficit) por

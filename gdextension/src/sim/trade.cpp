@@ -1865,7 +1865,7 @@ void SimCore::ensure_shipment_plan() {
 	// 1. Posicao alimentar que o `trade_food` vai encontrar. O `trade_food`
 	// roda em `phase_trade`, DEPOIS de `phase_income` consumir a refeicao do
 	// dia; aqui (4c-bis, logo apos a producao) o estoque ainda tem essa
-	// refeicao. Descontar um dia de `pop.need` reproduz a posicao da fase —
+	// refeicao. Descontar um dia de necessidade reproduz a posicao da fase —
 	// declarado, sem numero novo.
 	std::vector<double> food_ge(city_count, 0.0);
 	for (std::size_t i = 0; i < city_count; ++i) {
@@ -1886,20 +1886,29 @@ void SimCore::ensure_shipment_plan() {
 		food_ge[static_cast<std::size_t>(found->second)] += shipment.amount
 			* food_calories(shipment.product);
 	}
+	// Necessidade fisica do dia pela POPULACAO — a mesma conta do portao de
+	// comida (`population x kNeedPerCapita`). O campo `pop.need` NAO serve
+	// aqui: o `phase_reset` o zera antes desta fase, entao le-lo dava zero e a
+	// reserva nascia so' com a folga (8); a comida ficava com as sobras do
+	// teto e TWN/XKX/LCA zeravam no d10 (sonda goods_flow_on10). Sem cesta
+	// alimentar no mundo (fixtures), nao ha' comida a reservar.
+	const bool has_food_basket = !ws_.food_products.empty();
 	double food_need_ge = 0.0;
 	double food_sellable_ge = 0.0;
 	for (std::size_t i = 0; i < city_count; ++i) {
 		const City& city = ws_.cities[i];
-		const double after_meal = std::max(0.0, food_ge[i] - city.pop.need);
-		food_sellable_ge += std::max(0.0, after_meal - city.pop.need);
+		const double need_ge = has_food_basket
+			? city.simulation_population * kNeedPerCapita : 0.0;
+		const double after_meal = std::max(0.0, food_ge[i] - need_ge);
+		food_sellable_ge += std::max(0.0, after_meal - need_ge);
 		food_need_ge += std::max(0.0,
-			city.pop.need * ws_.inventory_cover_days - after_meal);
+			need_ge * ws_.inventory_cover_days - after_meal);
 	}
-	// Reserva: volume importavel do dia (a menor das duas pontas) / lote medio
-	// do porto. `kPortBaseTons` e' a capacidade-base do cais ja' declarada
+	// Reserva: volume importavel do dia (a NECESSIDADE medida) / lote medio do
+	// porto. `kPortBaseTons` e' a capacidade-base do cais ja' declarada
 	// (logistics), usada aqui como lote medio — nenhuma constante nova. A
 	// folga pequena reusa `kFoodPlanSlack` (mesma folga do plano de comida).
-	const double importable = std::min(food_need_ge, food_sellable_ge);
+	const double importable = food_need_ge;
 	std::size_t reserve = 0;
 	if (importable > 1e-9) {
 		reserve = static_cast<std::size_t>(

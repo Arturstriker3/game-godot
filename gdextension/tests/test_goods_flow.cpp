@@ -131,43 +131,106 @@ TEST_CASE("§17.12 leva A: camada mundial viva no dia 1 (partilha derivada)") {
 		ogs::kMaxShipmentsPerDayShared));
 }
 
-TEST_CASE("§17.12 leva A: reserva de comida acompanha a demanda do dia") {
-	// Sem estoque de comida: a reserva e' so' a folga declarada.
+TEST_CASE("§17.12 leva A: reserva de comida nasce da necessidade do dia") {
+	// A necessidade vem da POPULACAO (`pop.need` e' zerado pelo phase_reset
+	// antes desta fase — era o bug do d10: reserva = 8, so' a folga).
+	// Duas cidades de 1 M hab: necessidade de um dia = 600 t-eq; alvo de
+	// cobertura de 3 d = 1.800 t-eq -> reserva >= 2 lotes de 1.000 t.
 	ogs::test::PocketWorld hungry;
 	const int wheat = hungry.product("wheat");
 	REQUIRE(wheat >= 0);
 	hungry.ws.food_products = {wheat};
 	hungry.ws.food_factors = {1.0};
-	hungry.ws.cities[0].pop.need = 1000.0;
-	hungry.ws.cities[1].pop.need = 1000.0;
-	hungry.ws.cities[0].markets[wheat].stock = 0.0;
-	hungry.ws.cities[1].markets[wheat].stock = 0.0;
+	for (ogs::City& city : hungry.ws.cities) {
+		city.population = 1000000.0;
+		city.simulation_population = 1000000.0;
+		city.pop.population = 1000000.0;
+		city.pop.need = 0.0;  // posicao do phase_reset, nao a do dia anterior
+		city.markets[wheat].stock = 0.0;
+	}
 	seed_cash(hungry, 1000000.0);
 	enable_combo(hungry);
 	hungry.core.phase_national();
 	const double hungry_reserve =
 		hungry.ws.r3.day_flow["shipment_food_reserve"];
 
-	// Com oferta de comida no mundo, o volume importavel do dia entra na
-	// reserva: ela cresce com a demanda (nunca e' 512/1024 fixo).
+	// Com estoque acima do alvo de cobertura a cidade nao precisa importar:
+	// a reserva cai para a folga declarada.
 	ogs::test::PocketWorld fed;
 	fed.ws.food_products = {wheat};
 	fed.ws.food_factors = {1.0};
-	fed.ws.cities[0].pop.need = 1000.0;
-	fed.ws.cities[1].pop.need = 1000.0;
-	fed.ws.cities[0].markets[wheat].stock = 0.0;
-	fed.ws.cities[1].markets[wheat].stock = 8000.0;
+	for (ogs::City& city : fed.ws.cities) {
+		city.population = 1000000.0;
+		city.simulation_population = 1000000.0;
+		city.pop.population = 1000000.0;
+		city.pop.need = 0.0;
+		city.markets[wheat].stock = 8000.0;
+	}
 	seed_cash(fed, 1000000.0);
 	enable_combo(fed);
 	fed.core.phase_national();
 	const double fed_reserve = fed.ws.r3.day_flow["shipment_food_reserve"];
 
-	CHECK(hungry_reserve > 0.0);
-	CHECK(fed_reserve > hungry_reserve);
-	CHECK(fed_reserve < static_cast<double>(ogs::kMaxShipmentsPerDayShared));
-	// A reserva e' a menor das pontas (necessidade x oferta) / lote do porto.
-	CHECK(fed.ws.r3.day_flow["food_need_ge"] > 0.0);
-	CHECK(fed.ws.r3.day_flow["food_sellable_ge"] > 0.0);
+	// O valor antigo (8) e' exatamente a folga: a reserva tem de passar dele.
+	CHECK(hungry_reserve > 8.0);
+	CHECK(hungry_reserve >= 2.0);
+	CHECK(fed_reserve < hungry_reserve);
+	// A necessidade publicada e' a da populacao, nao a de `pop.need` (zero).
+	CHECK(hungry.ws.r3.day_flow["food_need_ge"] == Approx(1800.0));
+	CHECK(fed.ws.r3.day_flow["food_need_ge"] == 0.0);
+}
+
+TEST_CASE("§17.12 leva A: d1 reserva pela necessidade e TWN-like recebe comida") {
+	// Cidade que precisa importar TUDO (estoque zero, como TWN/XKX/LCA) num
+	// mundo recem-nascido: `pop.need` esta zerado (phase_reset), mas a
+	// populacao ja' conhece a necessidade desde o d0.
+	ogs::test::PocketWorld world;
+	const int wheat = world.product("wheat");
+	REQUIRE(wheat >= 0);
+	world.ws.food_products = {wheat};
+	world.ws.food_factors = {1.0};
+	ogs::City& twn_like = world.ws.cities[0];
+	ogs::City& seller = world.ws.cities[1];
+	twn_like.population = 10000000.0;
+	twn_like.simulation_population = 10000000.0;
+	twn_like.pop.population = 10000000.0;
+	twn_like.pop.need = 0.0;
+	twn_like.markets[wheat].stock = 0.0;
+	twn_like.markets[wheat].price = world.ws.base_prices[wheat];
+	seller.population = 500000.0;
+	seller.simulation_population = 500000.0;
+	seller.pop.population = 500000.0;
+	seller.pop.need = 0.0;
+	seller.markets[wheat].stock = 100000.0;
+	seller.markets[wheat].price = world.ws.base_prices[wheat];
+	twn_like.center = {0.0, 0.0};
+	seller.center = {1200.0, 800.0};
+	seed_cash(world, 10000000.0);
+	enable_combo(world);
+
+	world.core.phase_national();
+	const double reserve = world.ws.r3.day_flow["shipment_food_reserve"];
+	// Necessidade importavel do d1: 10 M x kNeedPerCapita x cover_days.
+	const double importable =
+		twn_like.simulation_population * ogs::kNeedPerCapita
+		* world.ws.inventory_cover_days;
+	CHECK(reserve >= std::ceil(importable / ogs::kPortBaseTons));
+	CHECK(reserve > 8.0);  // o valor do bug (so' kFoodPlanSlack)
+
+	// Posicao do `trade_food` no dia: a fase de renda ja' materializou a
+	// refeicao (pop.need). O importador recebe embarque de comida no d1.
+	for (ogs::City& city : world.ws.cities) {
+		city.pop.need = city.simulation_population * ogs::kNeedPerCapita;
+	}
+	world.core.phase_trade();
+	bool shipped = false;
+	for (const ogs::Shipment& shipment : world.ws.in_transit) {
+		if (shipment.to_city == twn_like.id && shipment.product == wheat
+				&& shipment.amount > 0.0) {
+			shipped = true;
+		}
+	}
+	CHECK(shipped);
 }
 
 TEST_CASE("§17.12 leva A: sem o combo o plano nao existe (OFF intocado)") {
