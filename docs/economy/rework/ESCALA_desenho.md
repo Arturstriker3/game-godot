@@ -2717,6 +2717,146 @@ caminho OFF **não** mudam.
 
 ---
 
+### 13.11 Viabilidade da re-âncora — medição (05/12/2026)
+
+> **Escopo:** medição pré-implementação da pendência declarada no §13.10 ("medir
+> o disposable a k=0,50 e a oferta de bens"). **Nenhuma regra, dado, save, flag
+> ou gate foi alterado.** Uma sonda de 10 d (`tools/day0_probe_test.gd`,
+> `--nations=all`, anchor ON 0,69 = `--food-price-anchor=1`) rodou sob
+> `G:/opengs_tmp/r6/run_locked.ps1` no HEAD `9de67955`. O probe ganhou um bloco
+> de **leitura** (`b_*`) que soma, por nação, o desejo/oferta/venda do mercado de
+> bens finais, a capacidade instalada e a fila de obras. Artefatos em
+> `G:/opengs_tmp/r6/`: `reancora_probe.json` (bruto), `reancora_viabilidade.py`
+> e `reancora_viabilidade.json` (pós-processado). **Único arquivo de jogo
+> tocado:** `tools/day0_probe_test.gd` (leitura) e este documento. `t`/`σ` vêm
+> de `food_consumption_shares.json` / `service_consumption_shares.json`
+> (161/179 com dado; 0/161 degeneradas em `t+σ≥1`).
+
+**Fórmula (idêntica ao §13.10.3, sem constante).** `C(k)=F(k)/t`,
+`F(k)=F(0,69)·k/0,69`, `N=(1−σ)C`, `H=σC`, `B=N−F`, alvo de bens
+`= max(0, B − aluguel)`. A projeção a `k=0,50` escala `F` (e `C`) por
+`0,50/0,69`; o `disposable` (renda) é o da sonda e não depende de `k`. O cálculo
+**reproduz o §13.10** no build pré-C1-C4 (`h5_sonda_on`): USA **88,8%**, NGA
+**117,7%** (o §13.10 publicou 116,6% com `F` 0,02% menor) — a fórmula está fechada.
+
+**Confundidor declarado.** O HEAD inclui os fixes ILO C1-C4 (`2d820c6f`), que
+**derrubaram a folha de serviços** e, com ela, o `disposable`, sobretudo em
+LIC/LMC (NGA: emprego 8,86 M → 19,04 M e folha de serviço paga 684 k → 38 k;
+`disposable` −34,5%). Para não atribuir à re-âncora um efeito que é do C1-C4, as
+tabelas trazem **duas colunas**: HEAD (mundo atual) e pré-C1-C4 (mesmo `C`-alvo,
+`disposable` do `h5_sonda_on`).
+
+**Custo/disposable por grupo (k=0,50; razão `C/disposable`):**
+
+| Grupo | nações c/ dado | cabem | razão mediana (HEAD) | razão mediana (pré-C1-C4) | alvo de bens / capacidade instalada |
+|---|---:|---:|---:|---:|---:|
+| LIC | 25 | 1 | **3,847** | 1,485 | 1,44 M / **0** |
+| LMC | 41 | 8 | **1,691** | 1,246 | 6,79 M / 2,58 M = **0,38** |
+| UMC | 43 | 6 | **1,440** | 1,197 | 9,51 M / 5,05 M = **0,53** |
+| HIC | 52 | 41 | **0,721** | 0,680 | 7,12 M / 0,65 M = **0,09** |
+| INX | 0 | — | — | — | — |
+| **Mundo** | **161** | **56** | **1,325** | **1,104** | **24,86 M / 8,28 M = 0,33** |
+
+Razão agregada (ΣC / Σdisposable): HEAD **1,189**; pré-C1-C4 **1,048**. Veredito
+estrutural: **só HIC cabe** (41/52 agora, 42/52 no build pré-fix); **LIC/LMC/UMC
+não cabem nem no build pré-C1-C4** (medianas 1,49 / 1,25 / 1,20) — o C1-C4 só
+aumenta o tamanho do buraco, não muda o sinal.
+
+**USA e NGA (os dois casos medidos do §13.10):**
+
+| Nação | disposable HEAD | C(0,50) | razão HEAD | razão pré-C1-C4 | §13.10 |
+|---|---:|---:|---:|---:|---:|
+| USA | 12,817 M | 12,088 M | **0,943 (cabe)** | 0,888 | 0,888 |
+| NGA | 0,839 M | 1,508 M | **1,798** | 1,177 | 1,166 |
+
+**Onde não cabe, o que domina o excesso.** `C(0,50)` decompõe em
+`F + aluguel + bens + H`; `H=σC` (σ≈0,5–0,6) é o **maior termo em todos os
+casos** — no NGA, `H/disp = 0,96`, bens 0,45, comida 0,36, aluguel 0,03. O
+excesso é, portanto, **dominado pelo serviço** (a identidade `H=σC` já
+implementada), e o **bloco novo** que a re-âncora acrescenta é o de **bens**: no
+NGA ele sai de ~0,002 M realizados para **0,376 M** de alvo (`B − aluguel`).
+No topo dos piores, o driver é `service` em 7 de 10 e `goods` em TCD/SDN/GMB.
+
+**10 piores casos (HEAD, k=0,50; `C`/disposable; XGS/dia):**
+
+| # | Nação | Grupo | razão | C(0,50) | disposable | déficit | driver |
+|---:|---|---|---:|---:|---:|---:|---|
+| 1 | BDI | LIC | 18,46 | 70,8 k | 3,8 k | 67,0 k | service |
+| 2 | TZA | LMC | 10,40 | 629,4 k | 60,5 k | 568,9 k | service |
+| 3 | MOZ | LIC | 7,12 | 159,8 k | 22,4 k | 137,4 k | service |
+| 4 | ZWE | LMC | 5,70 | 125,2 k | 22,0 k | 103,2 k | service |
+| 5 | TCD | LIC | 5,52 | 63,3 k | 11,5 k | 51,8 k | goods |
+| 6 | RWA | LIC | 5,42 | 95,2 k | 17,6 k | 77,7 k | service |
+| 7 | SDN | LIC | 5,35 | 303,8 k | 56,8 k | 247,1 k | goods |
+| 8 | TGO | LIC | 5,35 | 125,9 k | 23,5 k | 102,4 k | service |
+| 9 | UGA | LIC | 5,02 | 223,1 k | 44,4 k | 178,7 k | service |
+| 10 | GMB | LIC | 4,43 | 46,2 k | 10,4 k | 35,8 k | goods |
+
+(deficit = `C − disposable`. Os 10 piores são LIC/LMC: é onde o C1-C4 pesa mais.)
+
+**Oferta de bens — a produção atual cobre a demanda `B` re-ancorada? NÃO.**
+
+Mundo, dia 10 (mesmo mundo das tabelas): alvo de bens re-ancorado **24,86 M**;
+capacidade instalada das firmas de bens **8,28 M** (razão **0,33**); capacidade
+**em obra** (fila R6b) **36,8 k**; **produção realizada** (utilização ×
+capacidade, ao preço do mercado) **0,31 M** — razão realizada/alvo **0,011**.
+Ou seja, **antes da re-âncora** a demanda corrente já está **1,1%** atendida
+(oferta 0,31 M contra desejo 27,66 M). A indústria de bens finais está
+**ociosa** (capacidade > 0, produção ≈ 0: falta insumo/trabalhador/rampa) — não
+é só falta de fábrica.
+
+Por categoria (16 bens finais, `b_goods_set` do probe): **só 5 têm produtor
+semeado no mundo** — `clothes` (16 nações), `shoes` (11), `phone` (6),
+`computer` (6), `gasoline` (66). **11 não têm produtor em nação nenhuma**, e 5
+delas já carregam desejo corrente (6,46 M): `medicine`, `jewelry`, `alcohol`,
+`car`, `furniture`; as outras 6 (`antibiotics`, `vaccines`, `appliances`,
+`drone`, `luxury_furniture`, `premium_spirits`) têm desejo e oferta ≈ 0.
+
+Por grupo (capacidade instalada / alvo re-ancorado, agregado): LIC **0,00**
+(0 de capacidade), LMC **0,38**, UMC **0,53**, HIC **0,09**; mediana por nação
+**0** em LIC/LMC/UMC e **0,012** em HIC. Nenhum grupo cobre. HIC surpreende para
+baixo porque é produtor de poucas categorias (clothes/computer) e a demanda `B`
+é larga — a cobertura agregada mundial (0,33) é puxada por CHN/IND/BRA.
+
+**O canal existe e não cria dinheiro novo.** A lacuna vira fila de obras/vagas,
+não moeda:
+
+1. **R6b — `investment_endogenous_industry`**
+   (`gdextension/src/sim/industry_investment.cpp`): orça a partir de **retenção
+   de lucro industrial** (`monthly_budget(city.industry_profit_month, …)`),
+   escolhe candidatos pela **escassez/desejo do mercado** (`market.shortage`,
+   `share_unmet`) e financia com **caixa do dono + sobra de poupança + crédito
+   bancário** (`plan_funding`; `bank::lend`/`crisis::borrow_city` = **empréstimo**,
+   não emissão), debita `industry_debit_owner`, cobra `charge_households(savings)`
+   e cria `ConstructionProject` (`industry_expansion=true`) com **vagas de
+   construção** e rampa de capacidade (`kServiceInvestmentBuildDays`/`kRampDays`).
+2. **Produto sem fábrica** (os 11 acima): planta nova é **ação de construção**
+   (`actions.cpp`) emitida pela IA de governo/grupos (`ai_government.cpp`
+   `ai_emit_build`, com `build_gate` de cooldown e teto por tipo). O próprio
+   status declara o desenho: *"publicar `desired` permite a fábrica nascer onde há
+   demanda real"* (`status_cache.cpp`, F3).
+
+Portanto a re-âncora **não exige dinheiro novo**; exige **tempo, insumo e mão de
+obra** para a fila andar. No dia 10 a fila é de só **36,8 k** (≈0,15% do alvo): o
+gargalo é a **velocidade do investimento** e a **utilização** das plantas já
+semeadas, não a ausência de canal.
+
+**Sumário para a decisão do dono (5 linhas).**
+
+1. **Cabe em HIC** (41/52; mediana 0,72; USA 0,94), com o serviço dominando o custo.
+2. **Não cabe em LIC/LMC/UMC** nem no build pré-C1-C4 (medianas 1,49 / 1,25 /
+   1,20; mundo 1,05); no HEAD atual piorou para 3,85 / 1,69 / 1,44 (mundo 1,19).
+3. **Onde não cabe, o serviço (`σC`) é o maior termo**; o bloco **novo** é o de
+   **bens**, que hoje vale ~0 e a re-âncora pede `B − aluguel`.
+4. **A oferta de bens não cobre**: 11/16 categorias não têm produtor em lugar
+   nenhum; capacidade instalada cobre 33% do alvo e a produção realizada 1,1%.
+5. **O canal R6b/IA existe e não imprime dinheiro** (retenção + poupança +
+   crédito, obra com vagas e rampa); a re-âncora exige fila/tempo/insumo, não
+   dinheiro novo — e o `disposable` do HEAD está deprimido pelo C1-C4, a
+   corrigir à parte.
+
+---
+
 ## 14. SUSTENTAÇÃO — por que o circuito do ponto fixo não fecha no dia a dia
 
 ### 14.0 Método, escopo e o que não foi tocado

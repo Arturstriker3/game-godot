@@ -54,6 +54,18 @@ const BANK_SEED_PATH := "res://data/definitions/economy/bank_seed.json"
 
 const NATIONS: Array[String] = ["USA", "NGA", "CHN", "IND", "BRA"]
 
+## §13.11: bens finais NAO-alimentares da cesta (substitutos de needs.json,
+## exceto comida). A re-ancora do §13.10 troca o ALVO de valor de bens/duráveis
+## por B = N - F; aqui se mede a oferta corrente desses produtos (capacidade das
+## firmas + fila de obras) contra essa demanda. So' leitura.
+const B_GOODS := {
+	"clothes": true, "shoes": true, "medicine": true, "antibiotics": true,
+	"vaccines": true, "furniture": true, "appliances": true, "phone": true,
+	"alcohol": true, "jewelry": true, "luxury_furniture": true,
+	"premium_spirits": true, "computer": true, "drone": true, "car": true,
+	"gasoline": true,
+}
+
 var _days := 1
 var _out := "G:/opengs_tmp/r6/day0_probe.json"
 # H5: braco ON/OFF da re-ancora da comida. Sem a flag vale o rework.json
@@ -306,6 +318,27 @@ func _new_nation() -> Dictionary:
 		"service_wage_market_x_jobs": 0.0, "service_jobs_market": 0.0,
 		"sectors": {},
 		"wage_sample": [], "service_wage_paid_per_job_sample": [],
+		# §13.11: oferta/demanda de bens finais (nao-alimentares) somadas das
+		# cidades da nacao. Valores em XGS/dia (quantidade x preco do mercado).
+		"b_desired_units": 0.0, "b_desired_value": 0.0,
+		"b_supply_units": 0.0, "b_supply_value": 0.0,
+		"b_sold_units": 0.0, "b_sold_value": 0.0,
+		"b_capacity_units": 0.0, "b_capacity_value": 0.0,
+		"b_output_units": 0.0, "b_output_value": 0.0,
+		"b_build_capacity_units": 0.0, "b_build_capacity_value": 0.0,
+		"b_products": {},
+	}
+
+
+## §13.11: acumulador por produto de bens finais (quantidade e valor).
+func _new_b_good() -> Dictionary:
+	return {
+		"desired_units": 0.0, "desired_value": 0.0,
+		"supply_units": 0.0, "supply_value": 0.0,
+		"sold_units": 0.0, "sold_value": 0.0,
+		"capacity_units": 0.0, "capacity_value": 0.0,
+		"output_units": 0.0, "output_value": 0.0,
+		"build_capacity_units": 0.0, "build_capacity_value": 0.0,
 	}
 
 
@@ -550,6 +583,105 @@ func _agg(sim: Object) -> Dictionary:
 		row["service_salary_months_bought"] = (
 			annual_service_spend / monthly_service_wage) if monthly_service_wage > 0.0 else 0.0
 		row["service_workers_sustained_by_hh_spend"] = float(row["service_salary_months_bought"]) / 12.0
+	# --- §13.11: oferta/demanda de bens finais NAO-alimentares por nacao ---
+	# Le o bloco `light` do status (mesmos arrays planos que a IA le). Nao muda
+	# o mundo: so' soma por nacao o desejado/ofertado/vendido do mercado, a
+	# capacidade instalada das firmas e a capacidade em obra (fila do R6b),
+	# tudo valorizado pelo preco do mercado da cidade.
+	var light: Dictionary = status.get("light", {})
+	if not light.is_empty():
+		var products: Array = status.get("products", [])
+		var pcount := int(light.get("product_count", products.size()))
+		var b_offs: Array = light.get("b_offset", [])
+		var b_out: Array = light.get("b_output_product", [])
+		var b_cap: Array = light.get("b_capacity", [])
+		var b_util: Array = light.get("b_utilization", [])
+		var c_offs: Array = light.get("c_offset", [])
+		var c_out: Array = light.get("c_output_product", [])
+		var c_cap: Array = light.get("c_capacity", [])
+		var m_des: Array = light.get("m_desired", [])
+		var m_sup: Array = light.get("m_supply", [])
+		var m_sold: Array = light.get("m_sold", [])
+		var m_price: Array = light.get("m_price", [])
+		var cities_list: Array = status.get("cities", [])
+		for city_index in cities_list.size():
+			var tag_b := String((cities_list[city_index] as Dictionary).get("nation", ""))
+			if not totals.has(tag_b):
+				continue
+			var rb: Dictionary = totals[tag_b]
+			var mbase := city_index * pcount
+			for pidx in mini(pcount, products.size()):
+				var pname := String(products[pidx])
+				if not B_GOODS.has(pname):
+					continue
+				var at := mbase + pidx
+				var price := float(m_price[at]) if at < m_price.size() else 0.0
+				var des := float(m_des[at]) if at < m_des.size() else 0.0
+				var sup := float(m_sup[at]) if at < m_sup.size() else 0.0
+				var sold := float(m_sold[at]) if at < m_sold.size() else 0.0
+				rb["b_desired_units"] = float(rb["b_desired_units"]) + des
+				rb["b_desired_value"] = float(rb["b_desired_value"]) + des * price
+				rb["b_supply_units"] = float(rb["b_supply_units"]) + sup
+				rb["b_supply_value"] = float(rb["b_supply_value"]) + sup * price
+				rb["b_sold_units"] = float(rb["b_sold_units"]) + sold
+				rb["b_sold_value"] = float(rb["b_sold_value"]) + sold * price
+				var bp: Dictionary = (rb["b_products"] as Dictionary).get(pname, _new_b_good())
+				bp["desired_units"] = float(bp["desired_units"]) + des
+				bp["desired_value"] = float(bp["desired_value"]) + des * price
+				bp["supply_units"] = float(bp["supply_units"]) + sup
+				bp["supply_value"] = float(bp["supply_value"]) + sup * price
+				bp["sold_units"] = float(bp["sold_units"]) + sold
+				bp["sold_value"] = float(bp["sold_value"]) + sold * price
+				(rb["b_products"] as Dictionary)[pname] = bp
+			# Firmas de bens ja instaladas (buildings_by_city da cidade).
+			if city_index + 1 < b_offs.size():
+				var b0 := int(b_offs[city_index])
+				var b1 := int(b_offs[city_index + 1])
+				for bi in range(b0, b1):
+					if bi >= b_out.size():
+						continue
+					var bprod := int(b_out[bi])
+					if bprod < 0 or bprod >= products.size():
+						continue
+					var pn := String(products[bprod])
+					if not B_GOODS.has(pn):
+						continue
+					var cap := float(b_cap[bi]) if bi < b_cap.size() else 0.0
+					var util := float(b_util[bi]) if bi < b_util.size() else 0.0
+					var at2 := mbase + bprod
+					var pr2 := float(m_price[at2]) if at2 < m_price.size() else 0.0
+					rb["b_capacity_units"] = float(rb["b_capacity_units"]) + cap
+					rb["b_capacity_value"] = float(rb["b_capacity_value"]) + cap * pr2
+					rb["b_output_units"] = float(rb["b_output_units"]) + cap * util
+					rb["b_output_value"] = float(rb["b_output_value"]) + cap * util * pr2
+					var bp2: Dictionary = (rb["b_products"] as Dictionary).get(pn, _new_b_good())
+					bp2["capacity_units"] = float(bp2["capacity_units"]) + cap
+					bp2["capacity_value"] = float(bp2["capacity_value"]) + cap * pr2
+					bp2["output_units"] = float(bp2["output_units"]) + cap * util
+					bp2["output_value"] = float(bp2["output_value"]) + cap * util * pr2
+					(rb["b_products"] as Dictionary)[pn] = bp2
+			# Fila de obras de bens (capacidade a nascer = canal R6b/investimento).
+			if city_index + 1 < c_offs.size():
+				var c0 := int(c_offs[city_index])
+				var c1 := int(c_offs[city_index + 1])
+				for ci in range(c0, c1):
+					if ci >= c_out.size():
+						continue
+					var cprod := int(c_out[ci])
+					if cprod < 0 or cprod >= products.size():
+						continue
+					var pn2 := String(products[cprod])
+					if not B_GOODS.has(pn2):
+						continue
+					var ccap := float(c_cap[ci]) if ci < c_cap.size() else 0.0
+					var at3 := mbase + cprod
+					var pr3 := float(m_price[at3]) if at3 < m_price.size() else 0.0
+					rb["b_build_capacity_units"] = float(rb["b_build_capacity_units"]) + ccap
+					rb["b_build_capacity_value"] = float(rb["b_build_capacity_value"]) + ccap * pr3
+					var bp3: Dictionary = (rb["b_products"] as Dictionary).get(pn2, _new_b_good())
+					bp3["build_capacity_units"] = float(bp3["build_capacity_units"]) + ccap
+					bp3["build_capacity_value"] = float(bp3["build_capacity_value"]) + ccap * pr3
+					(rb["b_products"] as Dictionary)[pn2] = bp3
 	return totals
 
 
@@ -564,6 +696,7 @@ func _run() -> void:
 		"generated": Time.get_datetime_string_from_system(true),
 		"days": _days,
 		"flags": "people+R1/R2/R3/R4+R6a + services_demand + informality_endogenous + underemployment + investment_endogenous + industry + service_tail_aggregate",
+		"b_goods_set": (B_GOODS as Dictionary).keys(),
 		"nations": NATIONS,
 		"day0": {},
 		"dayN": {},
