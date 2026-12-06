@@ -3769,6 +3769,14 @@ alvo.
 > lock; nenhum arquivo de jogo tocado. Decomposição bruta em
 > `G:/opengs_tmp/r6/diag_c1c4_income.json` (script `diag_c1c4_income.py`).
 
+> **Atualização t29 (06/12/2026): corrigido** (código em `0f889eeb`).
+> A correção proposta em (e) foi implementada e medida em
+> `G:/opengs_tmp/r6/c3fix_on10_raw.json` (10 d ON, consolidado em
+> `c3fix_on10.json`): folha (`wage_income`) do NGA 41,2k → **558,8k**,
+> disposable 0,839M → **1,204M** e food/C (serv) 0,369 → **0,277**
+> (pré 0,2767). ILO 171/172 dentro de ±2 p.p., global +0,16 p.p.; o único
+> fora é o PAK (+2,31 p.p., resíduo estrutural — nota em (f)).
+
 **Pergunta.** A medição do §13.11 viu o `disposable` cair no build pós-C1-C4,
 sobretudo em LIC/LMC (NGA −34,5%). Qual componente caiu — emprego, salário-médio
 ou folha — e é efeito correto do dado ou bug?
@@ -3891,7 +3899,7 @@ nações, com média pior"). Conclusão: a queda do disposable **explica a cauda
 TCD/SDN e o timing (61-90 d)**; em SOM é consistente, mas exige o bruto de
 90 d para fechar.
 
-#### (e) Veredito e correção proposta (sem implementar)
+#### (e) Veredito e correção proposta
 
 **É bug do C3, não consequência correta do dado.** O nível de folha
 pré-C1-C4 (estoque formal + informal × salário de mercado, com a penalidade
@@ -3899,7 +3907,7 @@ pré-C1-C4 (estoque formal + informal × salário de mercado, com a penalidade
 ao bloco B7; o pós-C1-C4 paga o informal **zero**. O dado ILO
 (`EMP_NIFL` = share do emprego) não autoriza informal sem renda.
 
-Correção fiel ao dado (a implementar em leva própria):
+Correção fiel ao dado (implementada no t29 — ver (f)):
 
 1. **Estoque pago = formal + informal + legado.** No tick,
    `city.service_jobs` (e `full_service_bill`, `labor.cpp:1002-1003`) devem
@@ -3926,6 +3934,43 @@ nível pré, que o §15 já aceitava; (iii) `paid_ratio` é um corte **global** 
 enquanto a folha de serviço estiver subcontada, ele derruba também a folha
 industrial/agrícola, então o conserto precisa acertar `full_service_bill`, não
 só o crédito.
+
+#### (f) Correção implementada — status: corrigido (t29, 06/12/2026)
+
+- **Código** (commit `0f889eeb`): estoque pago = formal + informal + legado
+  (`labor.cpp:518`); o legado passa a ser o resíduo **além** do pool informal
+  (`services.cpp:787`); o fecho ON publica `formal + informal + legado`
+  (`services_demand.h:197-205`, `sim_core.cpp:1609`); e `V_posted` é **fluxo**
+  (`E0 × separação_dia`, `day0_realistic.cpp:473-546`), não estoque. Suíte
+  C++ 412/412.
+- **Números** (10 d ON; pré → bug → corrigido; consolidado em
+  `G:/opengs_tmp/r6/c3fix_on10.json`):
+
+| Nação | folha (`wage_income`) | disposable | food/C (serv) |
+|---|---:|---:|---:|
+| NGA | 687,0k → 41,2k → **558,8k** | 1,281M → 0,839M → **1,204M** | 0,277 → 0,369 → **0,277** |
+| TCD | 55,8k → 3,2k → 17,9k | 58,2k → 11,5k → 20,7k | 0,670 → 0,992 → 0,986 |
+| SDN | 311,0k → 4,6k → 79,0k | 320,4k → 56,8k → 106,9k | 0,767 → 0,973 → 0,947 |
+| TZA | 83,2k → 8,5k → 83,6k | 117,4k → 60,5k → 118,8k | 0,789 → 0,995 → 0,769 |
+| USA | 11,591M → 10,897M → 11,621M | 13,609M → 12,817M → 13,640M | 0,173 → 0,185 → 0,173 |
+
+- **ILO**: 171/172 dentro de ±2 p.p.; global 5,467% contra alvo 5,304%
+  (+0,16 p.p.). Único fora: **PAK** (+2,31 p.p.).
+- **PAK (resíduo aceito)**: `--underemployment=0` reproduz o PAK bit a bit
+  (`G:/opengs_tmp/r6/c3fix_pak_under0.json`); o desvio **não** vem da
+  reserva/fluxo de vagas do subemprego, e sim de feedback de renda/estrutura.
+  Aceito como resíduo (171/172), sem calibrar.
+- **TCD/SDN**: folha e food/C continuam abaixo do pré mesmo corrigidos, mas
+  **não** pelo clamp do C3 — `service_wage_market_per_job` desabou no
+  pós-C1-C4 (TCD 0,534 → 0,085; SDN 12,99 → 0,090). É salário por posto
+  pós-C1-C4; caracterizar no bruto de 90 d.
+- **Caminho OFF intacto**: gate 10 d `trajectory=d5365133`; RT OFF 31 save
+  `7f53cd2e`/status `634fabfe`, 0 diffs.
+- **Pendência conhecida (RT ON)**: o round-trip ON 31 (30+1) deixou de ser
+  bit-exato após o fix — drift de 1 ulp nos fluxos do dia seguinte ao load
+  (todas as ações salvas batem; apenas derivados de fluxo divergem). O
+  controle com `day0-realistic=0` dá 0 diffs. Fica registrado para leva
+  própria; nada foi calibrado para mascará-lo.
 
 ## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
 
