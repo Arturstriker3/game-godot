@@ -1599,14 +1599,14 @@ void SimCore::phase_accounting() {
 		// famílias e não acompanha a parcela do trabalho no valor adicionado.
 		(void)subsistence_wage;
 		// R6b fix 4 (D2): com `services_demand` ON o publicado e' a folha
-		// unica (`formal + legado`) e NAO volta ao alvo residual — o ajuste de
+		// unica (`formal + legado + informal`) e NAO volta ao alvo residual — o ajuste de
 		// 10%/dia aqui depois do `labor_day` violava o contrato D2 e sujava
 		// status/UI (o `labor_day` seguinte recalculava a alocacao, entao a
 		// simulacao ficava igual). Sem a flag, o ajuste residual de sempre.
 		city.service_jobs = services_demand::accounting_jobs(
 			ws_.services_demand, city.service_jobs,
 			city.service_jobs_formal, city.service_jobs_legacy,
-			service_supply, kServiceAdjust);
+			service_supply, kServiceAdjust, city.service_jobs_informal);
 
 		// FB b2 (industria): a observacao da margem por planta roda no fim do
 		// livro do dia; o fechamento (depreciacao/saida/orcamento/projetos)

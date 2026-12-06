@@ -510,8 +510,13 @@ double SimCore::labor_day(City& city) {
 					separation_day);
 			city.service_demand_day = ws_.day;
 		}
+		// ESCALA §15.6-A: o estoque PAGO e' formal + legado + informal. O pool
+		// informal do seed (`service_jobs_informal`) e' emprego own-account ja'
+		// ocupado; deixa-lo fora de `service_jobs` zerava o credito da folha
+		// (`service_jobs - posted` clampado em 0) e derrubava a renda informal.
+		// Com `day0_realistic` OFF o campo e' 0 e o caminho fica identico.
 		city.service_jobs = city.service_jobs_formal
-			+ city.service_jobs_legacy;
+			+ city.service_jobs_legacy + city.service_jobs_informal;
 		// D6: vaga so' com caixa. O teto e' por setor (design §2(b)): o salario
 		// do setor vem da matriz de escolaridade dele e o caixa e' o disponivel
 		// do dia (`service_liquidity`, sem credito novo).

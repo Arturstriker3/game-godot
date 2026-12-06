@@ -777,10 +777,14 @@ void SimCore::seed_services_demand() {
 		}
 		// FIX da dieta (ESCALA §12.13): formal = businesses + aggregates. O
 		// agregado e' a representacao da cauda, nao um emprego a parte.
+		// ESCALA §15.6-A: o legado e' o residuo ALEM do pool informal semeado
+		// (`service_jobs_informal`, 0 sem `day0_realistic`). Sem descontar o
+		// informal, o tick somaria formal + legado + informal e contaria o pool
+		// duas vezes.
 		const double formal = service_formal_jobs(city_index);
 		city.service_jobs_formal = formal;
 		city.service_jobs_legacy = std::max(0.0,
-			city.service_jobs - formal);
+			city.service_jobs - formal - city.service_jobs_informal);
 		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 			city.service_demand_ema[sector] = std::max(0.0,
 				city.service_markets[sector].demand);

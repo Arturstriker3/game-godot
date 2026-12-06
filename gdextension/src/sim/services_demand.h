@@ -192,10 +192,14 @@ inline double service_total_for_consumption(double non_service,
 	return std::min(desired, budget_room);
 }
 
-// D2 — folha publicada: exatamente formal + legado (o legado ja' vem decaido
-// por `legacy_after_separation`). Nenhum reajuste residual entra aqui.
-inline double published_jobs(double formal, double legacy) {
-	return formal + legacy;
+// D2 — folha publicada: exatamente formal + legado + informal (o legado ja'
+// vem decaido por `legacy_after_separation`). ESCALA §15.6-A: o pool informal
+// semeado (`service_jobs_informal`) e' EMPREGO pago, nao uma segunda contagem
+// de vagas; exclui-lo do estoque tirava a folha de quem o ocupa (bug do C3).
+// Nenhum reajuste residual entra aqui.
+inline double published_jobs(double formal, double legacy,
+		double informal = 0.0) {
+	return formal + legacy + std::max(0.0, informal);
 }
 
 // D2/fix 4 — fecho da contabilidade (`phase_accounting`). Com ON o publicado
@@ -204,9 +208,9 @@ inline double published_jobs(double formal, double legacy) {
 // fica intocado: 10% do gap por dia (`kServiceAdjust`).
 inline double accounting_jobs(bool services_demand_on, double current,
 		double formal, double legacy, double service_supply,
-		double adjust) {
+		double adjust, double informal = 0.0) {
 	if (services_demand_on) {
-		return published_jobs(formal, legacy);
+		return published_jobs(formal, legacy, informal);
 	}
 	return current + (service_supply - current) * adjust;
 }

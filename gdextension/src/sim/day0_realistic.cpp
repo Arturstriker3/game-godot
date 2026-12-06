@@ -22,6 +22,7 @@
 
 #include "sim/day0_realistic.h"
 
+#include "sim/employment.h"
 #include "sim/sim_core.h"
 #include "sim/sim_labor.h"
 #include "sim/sim_types.h"
@@ -470,11 +471,22 @@ void SimCore::seed_day0_realistic() {
 				++allocated;
 			}
 			const double service_cash = std::max(0.0, city.service_cash);
-			// C3 (ESCALA §15.4): a vaga do PRIMEIRO tick nasce do emprego de
-			// servico semeado, nao da demanda publicada do dia. A EMA e' o
-			// `day0_service_jobs_ilo / jobs_per_unit` por setor (mesmos pesos
-			// das firmas) e `V_posted` ja' sai com esses postos; o legado
-			// agri/ind continua declarado FORA do servico (legacy = 0 aqui).
+			// C3 corrigido (ESCALA §15.6-A): `V_posted` e' FLUXO de vagas
+			// NOVAS (C-MATCH, §14), nao estoque. O fluxo do primeiro tick e' a
+			// reposicao natural do E0 semeado (servico + industria +
+			// agricultura), `E0 x separacao_dia` — a mesma taxa que decai o
+			// legado. A EMA nasce desse fluxo convertido em unidades de demanda
+			// (`/ jobs_per_unit`), de modo que o `labor_day` do primeiro tick
+			// calcule a MESMA vaga. O estoque (formal + informal + legado) e'
+			// emprego ja' ocupado e nao vira vaga: semear o estoque inteiro
+			// fazia `service_jobs - posted` clampar em 0 e zerava a folha
+			// informal (`labor.cpp`).
+			const double separation_day = employment::kSeparationRateMonth
+				/ employment::kDaysPerMonth;
+			const double seeded_employment = city.day0_service_jobs_ilo
+				+ city.day0_industry_jobs_ilo + city.day0_agri_jobs_ilo;
+			const double posted_flow = std::max(0.0,
+				seeded_employment * separation_day);
 			if (ws_.services_demand) {
 				for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 					city.service_demand_ema[sector] = 0.0;
@@ -482,22 +494,22 @@ void SimCore::seed_day0_realistic() {
 				}
 			}
 			for (std::size_t sector = 0; sector < sectors; ++sector) {
-				const int count = firms_by_sector[sector];
-				if (count <= 0) {
-					continue;
-				}
 				const ServiceSector& definition = ws_.service_sectors[sector];
-				const double jobs_sector = formal_jobs
-					* weights[sector] / weight_sum;
 				if (ws_.services_demand) {
-					const double jobs_ilo_sector = city.day0_service_jobs_ilo
+					const double flow_sector = posted_flow
 						* weights[sector] / weight_sum;
 					const double per_unit =
 						service_jobs_per_unit(definition);
 					city.service_demand_ema[sector] = per_unit > 1e-9
-						? jobs_ilo_sector / per_unit : 0.0;
-					city.service_v_posted[sector] = jobs_ilo_sector;
+						? flow_sector / per_unit : 0.0;
+					city.service_v_posted[sector] = flow_sector;
 				}
+				const int count = firms_by_sector[sector];
+				if (count <= 0) {
+					continue;
+				}
+				const double jobs_sector = formal_jobs
+					* weights[sector] / weight_sum;
 				const double jobs_each = jobs_sector / count;
 				const double capital_each = service_cash
 					* (jobs_sector / std::max(formal_jobs, 1e-9)) / count;
@@ -542,8 +554,9 @@ void SimCore::seed_day0_realistic() {
 			}
 			if (ws_.services_demand) {
 				// Marcador: o `seed_services_demand` do primeiro tick nao
-				// reescreve a EMA/V_posted semeados aqui.
-				city.service_jobs_posted = city.day0_service_jobs_ilo;
+				// reescreve a EMA/V_posted semeados aqui. O publicado e' o
+				// FLUXO de vagas novas, nunca o estoque empregado.
+				city.service_jobs_posted = posted_flow;
 				city.service_demand_day = ws_.day;
 			}
 			city.day0_seeded = true;

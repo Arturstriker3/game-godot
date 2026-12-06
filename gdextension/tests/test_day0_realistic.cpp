@@ -560,20 +560,28 @@ TEST_CASE("ESCALA C2: labor_day usa a friccao por nacao e o override vence") {
 	CHECK(off_legacy.employed > off_zero.employed + 1e-6);
 }
 
-// C3 (ESCALA §15.4): `service_demand_ema` e `service_v_posted` nascem do
-// emprego de servico semeado (`day0_service_jobs_ilo / jobs_per_unit`), de
-// modo que a vaga do primeiro tick seja o proprio estoque semeado.
-TEST_CASE("ESCALA C3: EMA e V_posted nascem do emprego de servico semeado") {
+// C3 corrigido (ESCALA §15.6-A): `service_demand_ema` e `service_v_posted`
+// nascem do FLUXO de vagas novas do primeiro tick (`E0 x separacao_dia`), nao
+// do estoque de servico semeado. O fluxo e' a reposicao natural do E0
+// (servico + industria + agricultura), a mesma taxa que decai o legado; a EMA
+// e' o fluxo convertido para unidades (`/ jobs_per_unit`). Semear o estoque
+// inteiro fazia `service_jobs - posted` clampar em 0 e zerava a folha.
+TEST_CASE("ESCALA 15.6-A C3: V_posted do seed e' fluxo de vagas, nao estoque") {
 	ogs::test::PocketWorld world;
 	seed_pocket_nation(world);
 	world.ws.services_demand = true;
 	world.core.set_day0_realistic(true);
 	world.core.seed_day0_realistic();
 	REQUIRE(world.ws.day0_seeded);
+	const double separation_day = ogs::employment::kSeparationRateMonth
+		/ ogs::employment::kDaysPerMonth;
 	for (const ogs::City& city : world.ws.cities) {
 		if (!city.day0_seeded) {
 			continue;
 		}
+		const double e0 = city.day0_service_jobs_ilo
+			+ city.day0_industry_jobs_ilo + city.day0_agri_jobs_ilo;
+		const double expected_flow = e0 * separation_day;
 		double ema_jobs = 0.0;
 		double posted = 0.0;
 		for (int sector = 0; sector < ogs::kMaxServiceSectors; ++sector) {
@@ -585,8 +593,13 @@ TEST_CASE("ESCALA C3: EMA e V_posted nascem do emprego de servico semeado") {
 			}
 			posted += std::max(0.0, city.service_v_posted[sector]);
 		}
-		CHECK(ema_jobs == Approx(city.day0_service_jobs_ilo).epsilon(1e-9));
-		CHECK(posted == Approx(city.day0_service_jobs_ilo).epsilon(1e-9));
+		CHECK(expected_flow > 0.0);
+		CHECK(ema_jobs == Approx(expected_flow).epsilon(1e-9));
+		CHECK(posted == Approx(expected_flow).epsilon(1e-9));
+		// Ordem de grandeza de vagas/dia: 1 dia de reposicao natural, nunca o
+		// estoque empregado.
+		CHECK(posted < 0.01 * city.day0_service_jobs_ilo);
+		CHECK(city.service_jobs_posted == Approx(expected_flow).epsilon(1e-9));
 		CHECK(city.service_demand_day == world.ws.day);
 	}
 }
@@ -766,6 +779,66 @@ TEST_CASE("ESCALA sust C-WAGE-SEED: folha do dia 1 = P e sem salto") {
 		const double expected = city.service_jobs * power * 0.20;
 		CHECK(city.service_wage_bill == Approx(expected).epsilon(1e-9));
 	}
+}
+
+// ESCALA §15.6-A (fix do C3): no tick ON o estoque PAGO de servico e'
+// formal + informal + legado. O pool informal do seed e' emprego own-account
+// (caso NGA-like: informalidade alta) e tem de entrar em `service_jobs` e na
+// folha (`service_payroll_full`); antes do fix o credito
+// `service_jobs - posted` clampava em 0 e a folha informal sumia.
+TEST_CASE("ESCALA 15.6-A: folha ON paga informal e legado") {
+	ogs::test::PocketWorld world;
+	seed_pocket_nation(world);
+	// NGA-like: informalidade alta — 85% do servico e' own-account.
+	world.ws.informal_rates["AAA"] = 0.85;
+	prime_persistent_employment(world);
+	world.ws.services_demand = true;
+	world.core.set_day0_realistic(true);
+	world.core.seed_day0_realistic();
+	REQUIRE(world.ws.day0_seeded);
+	double stock = 0.0;
+	double informal = 0.0;
+	double formal = 0.0;
+	for (ogs::City& city : world.ws.cities) {
+		REQUIRE(city.day0_seeded);
+		// Um legado residual declarado: o fix soma informal E legado.
+		city.service_jobs_legacy = 0.10 * city.service_jobs_informal;
+		// Caixa folgado: o caso mede a BASE da folha, nao a liquidez.
+		city.service_cash = 1.0e6;
+		stock += city.service_jobs;
+		informal += city.service_jobs_informal;
+		formal += city.service_jobs_formal;
+	}
+	REQUIRE(informal > 0.0);
+	REQUIRE(formal > 0.0);
+	for (ogs::City& city : world.ws.cities) {
+		world.core.labor_day(city);
+	}
+	double full_bill = 0.0;
+	double wage_income = 0.0;
+	for (const ogs::City& city : world.ws.cities) {
+		// O total do tick inclui formal + informal + legado.
+		CHECK(city.service_jobs == Approx(city.service_jobs_formal
+			+ city.service_jobs_informal + city.service_jobs_legacy)
+			.epsilon(1e-9));
+		CHECK(city.service_jobs > city.service_jobs_formal);
+		const double power = std::clamp(city.power_service_factor, 0.0, 1.0);
+		const double per_job = service_payroll_per_job(city);
+		const double expected = city.service_jobs * power * per_job;
+		// A folha cheia cobre todo o estoque pago (informal + legado + formal).
+		CHECK(city.service_payroll_full
+			== Approx(expected).epsilon(1e-9));
+		CHECK(city.service_payroll_full > city.service_jobs_formal
+			* power * per_job);
+		full_bill += city.service_payroll_full;
+		wage_income += city.pop.wage_income;
+	}
+	// Nao colapsa: a folha do setor cobre o informal (e o legado) no salario
+	// por posto semeado. Sem o fix, `full_service_bill` contava so' o formal.
+	CHECK(full_bill > 0.9 * informal * 0.20);
+	CHECK(wage_income > 0.5 * informal * 0.20);
+	// Informalidade alta: o pool own-account domina o estoque semeado.
+	CHECK(informal > 0.8 * stock);
 }
 
 // Sustentacao leva A (ESCALA §14.6 C-MATCH): `V_posted` e' um FLUXO de vagas
