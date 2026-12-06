@@ -3758,6 +3758,175 @@ alvo.
   `diag_ilo_flow.js`, `diag_ilo_fix.js`, `diag_ilo_tables.js` (só leitura
   dos artefatos; nenhuma sonda nova, nenhum lock).
 
+### 15.6-A (apêndice) — efeito renda do C1–C4 (diagnóstico, 06/12/2026)
+
+> Apêndice pedido como §15.6; recebe o sufixo `-A` para não colidir com o
+> Veredito 15.6 já publicado. **Nada implementado**: só leitura dos artefatos
+> `G:/opengs_tmp/r6/h5_sonda_on.json` (pré-C1-C4, HEAD 9a9280a9, 10 d) e
+> `reancora_probe.json` (pós-C1-C4, HEAD 9de67955/977bdf63, 10 d), ambos
+> `day0_probe --nations=all --food-price-anchor=1`, mesmo mundo
+> `day0_realistic` ON + serviços por demanda ON. Nenhuma sonda nova; nenhum
+> lock; nenhum arquivo de jogo tocado. Decomposição bruta em
+> `G:/opengs_tmp/r6/diag_c1c4_income.json` (script `diag_c1c4_income.py`).
+
+**Pergunta.** A medição do §13.11 viu o `disposable` cair no build pós-C1-C4,
+sobretudo em LIC/LMC (NGA −34,5%). Qual componente caiu — emprego, salário-médio
+ou folha — e é efeito correto do dado ou bug?
+
+#### (a) O que caiu: a folha, não o emprego nem o salário-médio
+
+Os campos abaixo já existem no `dayN` do `day0_probe`; a comparação é nação a
+nação, pre → pós.
+
+| Nação | grupo | disposable | wage_income | informal_wage_bill | service_jobs | legacy | posted | employed |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| NGA | LMC | 1,281M → 0,839M (−34,5%) | 687,0k → 41,2k (−94,0%) | 525,3k → 30,4k (−94,2%) | 9,417M → 0,647M (−93,1%) | 8,770M → 0 | 2,329M → 9,144M | 8,862M → 19,036M (+114,8%) |
+| TCD | LIC | 58,2k → 11,5k (−80,3%) | 55,8k → 3,2k (−94,3%) | 43,8k → 2,3k (−94,8%) | 0,220M → 39,3k (−82,1%) | 0,215M → 34,8k (−83,8%) | 22,1k → 177k | 10,4k → 895k |
+| SDN | LIC | 320,4k → 56,8k (−82,3%) | 311,0k → 4,6k (−98,5%) | 42,5k → 0,7k (−98,3%) | 1,686M → 98,5k (−94,2%) | 1,596M → 0 | 70,2k → 1,481M | 9,8k → 3,667M |
+| TZA | LMC | 117k → 60,5k (−48,4%) | 83,2k → 8,5k (−89,8%) | 62,7k → 6,0k (−90,4%) | 1,329M → 0,123M (−90,8%) | 1,235M → 0 | 0,272M → 1,210M | 3,038M → 4,206M (+38,5%) |
+| MOZ | LIC | 28,7k → 22,4k (−21,9%) | 14,3k → 4,2k (−70,7%) | 10,1k → 2,9k (−71,7%) | 0,320M → 82,1k (−74,3%) | 0,286M → 29,8k (−89,6%) | 47,4k → 263k | 1,065M → 1,598M (+50,0%) |
+| ZWE | LMC | 37,0k → 22,0k (−40,7%) | 22,3k → 3,4k (−84,9%) | 15,9k → 2,4k (−85,1%) | 0,379M → 57,1k (−84,9%) | 0,333M → 0 | 101k → 377k | 0,555M → 1,267M (+128,2%) |
+| USA | HIC | 13,609M → 12,817M (−5,8%) | 11,591M → 10,897M (−6,0%) | 1,508M → 1,413M (−6,3%) | 49,014M → 42,667M (−12,9%) | 6,354M → 5,7k (−99,9%) | 16,199M → 52,121M | 61,706M → 61,806M (+0,2%) |
+
+- O **emprego sobe** em todas (C1: `u_formal = u_alvo`, sem `/(1−inf)`); o
+  **salário pago por posto** quase não muda (NGA 0,0726 → 0,0585, −19%).
+- O que cai é a **base paga da folha** (`service_jobs`, formal + legado) — e
+  com ela `wage_income` e `informal_wage_bill`. A queda do disposable é
+  **folha**: no NGA a folha cai 645,8k e o disposable 442,4k (o capital sobe
+  213,7k e compensa 48% da queda); a folha responde por 112,7% (TCD), 116,3%
+  (SDN), 131,4% (TZA), 161,4% (MOZ) e 125,6% (ZWE) da queda de disposable
+  (o excedente é capital, que sobe).
+- Por grupo (agregado): mundo disposable −11,8% / folha −26,5% / emprego
+  +11,6% / `service_jobs` −38,0%; LIC −29,3% / −82,0% / +71,1% / −69,8%; LMC
+  −20,6% / −74,1% / +30,3% / −73,1%; UMC −11,6% / −38,6% / +3,2% / −37,7%;
+  HIC −7,5% / −8,2% / +0,1% / −11,6%. **Quanto mais informal o grupo, maior a
+  queda** — a assinatura de um estoque informal sem folha.
+
+#### (b) Onde a renda informal nasce (e onde ela deixou de nascer)
+
+`pop.wage_income` é a soma de `wage_income_by_level` (`labor.cpp:1068-1069`).
+No caminho `services_demand` ela tem dois componentes:
+
+1. a cascata `assigned[level][slot] × wage_by_level[slot]`
+   (`labor.cpp:906-910`), alimentada por `vacancy`, que inclui
+   `service_posted_by_level` (`labor.cpp:536-540`);
+2. o crédito explícito de serviço
+   `service_income_jobs × mix × fill × wage` (`labor.cpp:921-928`), com
+   `service_income_jobs = max(0, service_jobs − service_posted_total)`
+   (`labor.cpp:922-923`).
+
+Depois, `paid_ratio = paid_total / full_level_total` (`labor.cpp:1057-1069`)
+escala a folha **cheia** pela fração efetivamente paga (liquidez); `paid_total`
+inclui `paid_service_bill = min(full_service_bill, service_liquidity)` e
+`full_service_bill = service_jobs × power × payroll_per_job`
+(`labor.cpp:1002-1024`).
+
+O estoque informal é semeado em `service_jobs_informal`
+(`day0_realistic.cpp:280`) e **não entra em `service_jobs` no tick**:
+`service_jobs = service_jobs_formal + service_jobs_legacy`
+(`labor.cpp:503,513`). A `informal_income[s]` (`strata.cpp:105-108`) é
+**distributiva**: renormaliza `pop.wage_income` entre os quintis (com
+`kInformalWagePenalty = 0,75`, `sim_constants.h:1247`), **não cria renda**.
+Logo o informal só recebe se estiver dentro de `service_jobs` (via legado) ou
+do crédito explícito.
+
+- **Pré-C1-C4:** `seed_services_demand` (`services.cpp:775-791`) roda no
+  primeiro tick e faz `service_jobs_legacy = service_jobs − formal ≈ estoque
+  informal` (NGA 8,77M). Assim `service_jobs` = 9,42M, `posted` = 2,33M (EMA
+  da demanda publicada), `service_income_jobs` = 7,09M > 0 e a folha de
+  serviço = 683,6k. O informal recebia ~525k (76,5% da folha).
+- **Pós-C1-C4:** C3 semeia `service_v_posted = day0_service_jobs_ilo`
+  (`day0_realistic.cpp:499`) — o **estoque inteiro** de serviço — e marca
+  `service_jobs_posted = day0_service_jobs_ilo; service_demand_day = ws_.day`
+  (`day0_realistic.cpp:546-547`). O marcador faz `seed_services_demand`
+  **pular a cidade** (`services.cpp:775`), então `service_jobs_legacy` fica 0
+  (`day0_realistic.cpp:281`). No tick: `service_jobs = formal + 0 = 646,9k`;
+  `posted` = 9,14M; `service_income_jobs = max(0, 646,9k − 9,14M) = 0`;
+  `full_service_bill = 646,9k × wage ≈ 37,8k`; `paid_ratio` desaba e
+  `pop.wage_income` cai a 41,2k. **O informal (8,82M) fica sem folha.**
+
+A hipótese do brief ("o informal virou estoque separado e ficou sem renda")
+está **certa no efeito e errada na atribuição**: o estoque já era separado
+antes (`service_jobs_informal` existe no seed pré-C1-C4); quem cortou a renda
+foi o **C3**, ao (i) zerar o legado e (ii) semear `V_posted` como o estoque
+inteiro. O C1 só tornou o estoque sem folha **visível** (19,0M empregados
+contra 41k de folha); o que estava errado no pré-C1-C4 era o contador
+`employed`/`u_ilo`, não a folha.
+
+#### (c) Canais C1 / C2 / C3: quem puxa o quê
+
+- **C3 é o canal dominante e suficiente.** Ele mexe exatamente nas duas
+  variáveis da identidade da folha: `legacy` (8,77M → 0 no NGA) e `posted`
+  (2,33M → 9,14M, +292,7%). O crédito `service_jobs − posted` vira negativo e
+  clampa em 0; `full_service_bill` passa a contar só o formal. Sem o C3, o
+  `seed_services_demand` restauraria `legacy ≈ informal` e a folha voltaria ao
+  nível pré (argumento de código; não há flag que isole C3, então não rodei
+  braço novo).
+- **C1 não é causa.** Ele sobe o emprego (8,86M → 19,04M no NGA) mas não toca
+  `service_jobs`, `legacy`, `posted` nem a fórmula do crédito. Sozinho, com o
+  C3 off, a folha ficaria no nível pré.
+- **C2 não é causa no 10 d.** Ele re-ancora o `match` ao alvo
+  (`employment.h:72-88`, `labor.cpp:697-708`); o `u_ilo` pós já fecha o alvo
+  (NGA 0,0401 vs 0,0389; 172/172 dentro de ±2 p.p. no §16.5). O emprego sobe,
+  não cai.
+- **C4 não toca renda** (só as 9 nações `no_data`; proxy declarado).
+
+#### (d) Elo com a cauda do food gate
+
+O QA (§17 de `qa_escala.md`, linhas 397-421) mediu, no gate v2 de 90 d,
+TCD 0,901 → 0,438 e SOM 0,791 → 0,551, com a média 0,9421 → 0,9346 e a
+divergência aparecendo no dia 30 (0,0002) e separando entre 61 e 90 d.
+
+No 10 d o `food_spend` **não muda** (TCD 24,9k, SOM 26,3k: comida é piso,
+paga antes das outras necessidades), mas o disposable cai 80,3% (TCD) e 46,3%
+(SOM), `needs_spend` cai 99,1% / 68,1% e `consumption_over_disposable` sobe
+0,639 → 2,189 (TCD) e 0,607 → 0,971 (SOM). Em TCD o déficit diário
+(`household_total_spend − disposable`) é 25,1k − 11,5k = 13,6k/dia; em 90
+dias ≈ 1,22M, contra 1,07M de poupança → o buffer acaba por volta do dia 79,
+**exatamente na janela em que a cauda separa**. Para SOM o retrato de 10 d
+ainda não tem déficit (28,6k de gasto vs 29,4k de disposable), mas a razão
+consumo/disposable já foi a 0,971; o elo ali é plausível, **não provado** pelo
+artefato de 10 d (o QA já classifica o movimento como "redistribuição entre
+nações, com média pior"). Conclusão: a queda do disposable **explica a cauda
+TCD/SDN e o timing (61-90 d)**; em SOM é consistente, mas exige o bruto de
+90 d para fechar.
+
+#### (e) Veredito e correção proposta (sem implementar)
+
+**É bug do C3, não consequência correta do dado.** O nível de folha
+pré-C1-C4 (estoque formal + informal × salário de mercado, com a penalidade
+`kInformalWagePenalty` só na distribuição por estrato) é o fiel ao §15.4-C1 e
+ao bloco B7; o pós-C1-C4 paga o informal **zero**. O dado ILO
+(`EMP_NIFL` = share do emprego) não autoriza informal sem renda.
+
+Correção fiel ao dado (a implementar em leva própria):
+
+1. **Estoque pago = formal + informal + legado.** No tick,
+   `city.service_jobs` (e `full_service_bill`, `labor.cpp:1002-1003`) devem
+   cobrir `service_jobs_informal` já semeado — ou restaurar, no primeiro tick,
+   `service_jobs_legacy = service_jobs − service_jobs_formal` antes de marcar
+   `service_demand_day` (`services.cpp:782-783`).
+2. **`V_posted` é fluxo, não estoque.** Se o C3 mantiver "a vaga do primeiro
+   tick = emprego semeado", o crédito **não pode** subtrair
+   `service_posted_total` (`labor.cpp:922-923`) da mesma base; ou o C3 semeia
+   `service_demand_ema` (demanda) e deixa `service_v_posted` como vaga **nova**
+   (0 no dia 0 se o estoque já está empregado).
+3. **Sem constante nova.** Usa `service_jobs_informal` e `jobs_per_unit` do
+   seed; a penalidade informal continua em `kInformalWagePenalty` na
+   distribuição.
+4. **Testes da correção:** `sim_unit_tests` (C++), `economy_integration_test`,
+   `economy_ai_test`, `population_demo_test`; OFF 10 d tem de continuar
+   `trajectory=d5365133`; ON 10 d re-baselina (folha e food gate); RT ON 31 =
+   30+1. Re-medir o §16.5 e o gate de comida depois.
+
+**Regressões a vigiar:** (i) se `posted` voltar a ser fluxo, a vaga do
+primeiro tick pode cair e reabrir o bug do §16.3 (sobre de baixa vaga);
+(ii) pagar o informal no salário de mercado sem a penalidade agregada é o
+nível pré, que o §15 já aceitava; (iii) `paid_ratio` é um corte **global** —
+enquanto a folha de serviço estiver subcontada, ele derruba também a folha
+industrial/agrícola, então o conserto precisa acertar `full_service_bill`, não
+só o crédito.
+
 ## 16. DISTRIBUIÇÃO ILO — IMPLEMENTAÇÃO C1–C4 (05/12/2026)
 
 **Escopo: implementação das correções do §15.4, todas gated por
