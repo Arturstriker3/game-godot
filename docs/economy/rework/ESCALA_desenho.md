@@ -4445,10 +4445,13 @@ Artefato: `G:/opengs_tmp/r6/ilo_fix_on10.json` (bruto
 
 ---
 
-## 17. DIA 0 REALISTA DA INDÚSTRIA DE BENS — desenho (06/12/2026; **NÃO implementado**)
+## 17. DIA 0 REALISTA DA INDÚSTRIA DE BENS — desenho (06/12/2026; **G2 implementado**)
 
-> **Escopo:** desenho apenas. Nenhum código, dado, save, flag ou gate foi
-> alterado; **nenhum run de Godot** nesta tarefa. Fonte dos números: o próprio
+> **Escopo do desenho original:** nenhum código, dado, save, flag ou gate
+> alterado. **Status:** o **G2 (seed por valor + icônicas + cauda + cadeia)**
+> foi implementado em 06/12/2026 atrás de `rework.day0_goods` (OFF por
+> default); medição e pendências no bloco "Status de implementação" ao fim
+> desta seção. G3/G4/G5 seguem desenho. Fonte dos números: o próprio
 > repositório (`data/definitions/economy/*.json`,
 > `data/definitions/scenario/cities.json`) e as medições já publicadas do
 > §13.11 (`reancora_probe.json`/`reancora_viabilidade.json`, dia 10). Tudo o
@@ -5024,3 +5027,83 @@ no mesmo commit.
 - **Fases:** G1 dado → G2a catálogo (11 categorias que faltam) → G2b valor+
   emprego → G3 cauda/save v48 → G4 comércio → G5 demanda (junto com o §13.10)
   → G6 365 d. Nenhuma flipa sem gate; OFF byte-idêntico em todas.
+
+#### Status de implementação — G2 (06/12/2026)
+
+**Escopo entregue.** `gdextension/src/sim/goods_seed.{h,cpp}` (planejador puro:
+alvo de valor `B_n` × share do G1 → tonelada; `X_c = 1 − ε_c` com a planta
+mínima de 300 t/dia; icônicas top-N + cauda agregada cidade×categoria com
+`aggregate_count`; fechadura transitiva dos insumos com estoque de abertura dos
+primários; teto de emprego ILO e solo IND publicando os cortes),
+`goods_seed_apply.cpp` (`SimCore::seed_goods_day0`), o loader do
+`goods_production_2026.json` (G1), os campos aditivos de save
+(`Building::aggregate_count`, `City::day0_household_income`,
+`City::day0_food_spend_value`, bloco `day0_goods_seed`) e
+`rework.day0_goods` (default **OFF**; exige `day0_realistic` + mundo novo).
+Arquivos: `CMakeLists.txt`, `economy_sim.{h,cpp}`, `edge/definitions_loader.cpp`,
+`sim/{day0_realistic,save/city,save_state,sim_core,sim_types,world_state}`,
+`core/economy/economy.gd`, `tools/day0_probe_test.gd` e
+`tests/test_goods_seed.cpp` (7 casos). Nada em `data/definitions/economy/`,
+`project.godot` ou `docs/economy_ai/decisions.json`.
+
+**Commits:** código+testes `fba17059`; fix de round-trip + suporte do harness
+`a6bc9bca` (o bloco de auditoria passou a gravar só estado persistido —
+`workers`/`utilization`/`revenue` são derivados e quebravam o RT); docs em
+commit separado.
+
+**Provas.**
+- `sim_unit_tests` **427/427 casos, 15.077/15.077 asserções**, exit 0 (420 +
+  7 novos).
+- **OFF 10 d:** `trajectory=d5365133…` byte-igual ao pin; pico 1,13 GB.
+- **RT OFF 31 = 30+1:** save `7f53cd2e…` / status `634fabfe…`, `load diff:
+  nenhum`, 0 diffs, 41,63 MB; pico 0,69 GB.
+- **RT ON 2 d** (combo completo: `day0_realistic` + `food_price_anchor` +
+  `basket_reanchor` + `day0_goods`): save `38cf0a0a…` / status `e157c7ff…`,
+  `load diff: nenhum`, 0 diffs, 96,47 MB; pico 0,74 GB.
+- **Sonda ON 10 d** (`goods_on10.json`, 179 nações, combo completo): pico
+  **0,84 GB** (< 6 GB).
+
+**Medição ON 10 d** (contra a mesma sonda sem G2, `reancora_on10_raw.json`, e
+contra o §17.0):
+
+| Medida | §17.0 (baseline) | Sonda sem G2 | Sonda com G2 |
+|---|---:|---:|---:|
+| Categorias com oferta > 0 | 5/16 | 4/16 | **16/16** (15/16 com oferta real; `clothes` = 1,5e-16) |
+| Capacidade instalada / alvo | 0,33× | 22,6% | **38,8%** (13,55 M / 34,93 M) |
+| Produção realizada / alvo | 0,011× | 0,91% | **0,55%** (0,19 M / 34,93 M) |
+| `shortfall_offer` (XGS/dia) | — | 11,60 M | **11,25 M** (−3,0%) |
+| Icônicas / firmas publicadas | 300–1.500 (estimativa) | — | **54 / 39.330** |
+
+- **Seed publicado:** alvo 15.987.059 XGS/dia; semente 9.595.807 (60,0%);
+  `icon_capacity` 41.116,6 t/dia; `aggregate_capacity` 107.191,6 t/dia;
+  `icon_capped_share` 3,76%; `shortfall_land`/`shortfall_jobs` = 0.
+- **Cobertura das icônicas (`icon_share`):** `antibiotics` 90,3%,
+  `gasoline` 87,5%, `clothes` 70,6%, `shoes` 51,2%, `alcohol` 44,7%,
+  `medicine` 44,0%, `furniture` 24,8%; `appliances`, `vaccines`, `phone`,
+  `luxury_furniture`, `premium_spirits`, `jewelry`, `computer`, `drone` e
+  `car` = 0 (todo o share cai em ε porque o alvo nacional não paga a planta
+  mínima no preço corrente — a cauda os representa).
+- **Produção/alvo por grupo de renda** (`goods_realized/goods_target`):
+  HIC 0,67%, UMC 0,52%, LMC 0,47%, LIC 0,13%.
+- **`shortfall` total:** 36,05 M → 34,75 M (−3,6%); `shortfall_budget`
+  24,45 M → 23,50 M (−3,9%).
+
+**Leitura honesta / pendências.**
+1. **A produção caiu** (0,91% → 0,55% nesta sonda; §17.0 mede 1,1%). A
+   capacidade subiu, mas a operação não acompanhou. A hipótese medida é
+   **demanda/caixa**: a produção industrial segue `sold_prev` (sem venda, cai
+   ao piso de bootstrap) e `clothes` já vendia **0** na sonda sem G2 — herda a
+   falta de comprador do §13.11, não é criada pela semente. Atacar em
+   **G4 (comprador família)** e no capital de giro da semente, não recalibrando
+   o dado.
+2. **`clothes` = 1,5e-16 t/dia** no dia 10: oferta numericamente > 0, mas
+   efetivamente zero. O gate §17.2.5 (produzido > 0 / utilização > 0) passa
+   em 15/16 com oferta real; `clothes` fica declarado como falha de demanda.
+3. **54 icônicas** contra os 300–1.500 estimados no desenho: com
+   `X_c = 1 − ε_c` derivado da planta mínima e os preços correntes, a maior
+   parte dos alvos nacionais fica abaixo de 300 t/dia. É consequência da regra,
+   não do corte de memória; revisar junto com G5 (demanda) antes de flipar.
+4. **39.330 firmas representadas** na cauda: memória/tick ficam nos gates
+   (pico 0,84 GB na sonda); re-medir em 90/365 d antes do flip.
+5. **G3** (cauda ocupa a zona IND e expande por obra), **G4** (comprador
+   família) e **G5** (demanda/split COICOP) seguem fora desta leva.
