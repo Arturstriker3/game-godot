@@ -270,6 +270,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			day0["working_capital"] = city.day0_working_capital;
 			day0["working_capital_transfer"] =
 				city.day0_working_capital_transfer;
+			day0["household_income"] = city.day0_household_income;
+			day0["food_spend_value"] = city.day0_food_spend_value;
 			// H4: alvo de receita e pool nao-familias (B2B + governo). O
 			// top-up diario le estes campos; o save legado nao os tem.
 			day0["service_revenue_target"] =
@@ -403,6 +405,11 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["input_per_output"] = building.input_per_output;
 		entry["capital_per_capacity"] = building.capital_per_capacity;
 		entry["jobs"] = building.jobs;
+		// ESCALA §17 (G2): contagem da cauda agregada. So' entra quando > 0;
+		// um save OFF/legado continua sem a chave (byte-identico).
+		if (building.aggregate_count > 0.0) {
+			entry["aggregate_count"] = building.aggregate_count;
+		}
 		entry["wage"] = building.wage;
 		entry["opex"] = building.opex;
 		// F7: mistura de escolaridade das vagas (save v9).
@@ -1003,6 +1010,10 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 					double(day0.get("working_capital", 0.0)));
 				city.day0_working_capital_transfer = std::max(0.0,
 					double(day0.get("working_capital_transfer", 0.0)));
+				city.day0_household_income = std::max(0.0,
+					double(day0.get("household_income", 0.0)));
+				city.day0_food_spend_value = std::max(0.0,
+					double(day0.get("food_spend_value", 0.0)));
 				city.day0_service_revenue_target = std::max(0.0,
 					double(day0.get("service_revenue_target", 0.0)));
 				city.day0_nonhousehold_target = std::max(0.0,
@@ -1507,6 +1518,8 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		building.capital_per_capacity = std::max(1.0, safe_nonneg(
 			double(entry.get("capital_per_capacity", kCapitalPerCapacity))));
 		building.jobs = double(entry.get("jobs", 0.0));
+		building.aggregate_count = std::max(0.0,
+			double(entry.get("aggregate_count", 0.0)));
 		building.wage = double(entry.get("wage", 0.0));
 		building.opex = double(entry.get("opex", 0.0));
 		// F7: mistura de escolaridade. Save v8 sem a chave: usa a da receita

@@ -455,6 +455,86 @@ Value to_value(const WorldState& ws, const SimCore& core,
 	data["bankruptcies"] = ws.bankruptcies;
 	data["depleted_mines"] = ws.depleted_mines;
 	data["industry_seeded"] = ws.industry_seeded;
+	// ESCALA §17 (G2): relatorio do seed da industria de bens + a contagem
+	// das linhas agregadas. So' com a flag ON (OFF byte-identico). O estado
+	// real sao os predios (`buildings`, com `aggregate_count`); este bloco e'
+	// a publicacao/auditoria pedida pelo §17.2.
+	if (ws.day0_goods) {
+		Dictionary block = make_object();
+		block["enabled"] = true;
+		block["seeded"] = ws.day0_goods_seeded;
+		block["source"] = sim_str(ws.day0_goods_report.source.c_str());
+		block["target_value"] = ws.day0_goods_report.target_value;
+		block["seed_value"] = ws.day0_goods_report.seed_value;
+		block["icons"] = ws.day0_goods_report.icons;
+		block["aggregates"] = ws.day0_goods_report.aggregates;
+		block["icon_capacity"] = ws.day0_goods_report.icon_capacity;
+		block["aggregate_capacity"] =
+			ws.day0_goods_report.aggregate_capacity;
+		block["firm_count"] = ws.day0_goods_report.firm_count;
+		block["shortfall_land"] = ws.day0_goods_report.shortfall_land;
+		block["shortfall_jobs"] = ws.day0_goods_report.shortfall_jobs;
+		block["icon_capped_share"] =
+			ws.day0_goods_report.icon_capped_share;
+		Dictionary coverage = make_object();
+		for (const auto& row : ws.day0_goods_report.coverage) {
+			coverage[sim_str(row.first.c_str())] = row.second;
+		}
+		block["coverage"] = coverage;
+		// §17.12 leva A (candidata 2): raiz fechada no seed. Derivado do plano
+		// do dia 0, mas serializado porque o bloco e' comparado no RT (validar
+		// o save e' o contrato): sem ele o load perde a proveniencia da raiz.
+		block["root_capacity"] = ws.day0_goods_report.root_capacity;
+		block["roots"] = ws.day0_goods_report.roots;
+		block["root_local_t"] = ws.day0_goods_report.root_local_t;
+		block["root_data_t"] = ws.day0_goods_report.root_data_t;
+		block["root_imported_t"] = ws.day0_goods_report.root_imported_t;
+		auto root_map = [&](const std::map<std::string, double>& rows) {
+			Dictionary out = make_object();
+			for (const auto& row : rows) {
+				out[sim_str(row.first.c_str())] = row.second;
+			}
+			return out;
+		};
+		block["root_local_by_good"] =
+			root_map(ws.day0_goods_report.root_local_by_good);
+		block["root_data_by_good"] =
+			root_map(ws.day0_goods_report.root_data_by_good);
+		block["root_imported_by_good"] =
+			root_map(ws.day0_goods_report.root_imported_by_good);
+		Array aggregates = make_array();
+		for (const Building& building : ws.buildings) {
+			if (building.aggregate_count <= 0.0) {
+				continue;
+			}
+			Dictionary entry = make_object();
+			entry["city"] = sim_str(building.city.c_str());
+			entry["good"] = sim_str(building.resource.c_str());
+			// So' estado persistido: `workers`/`utilization`/`revenue` sao
+			// derivados do tick e voltam a 0 no load; publica-los aqui
+			// quebraria o RT (o bloco nao e' lido de volta).
+			entry["count"] = building.aggregate_count;
+			entry["capacity"] = building.capacity;
+			entry["jobs"] = building.jobs;
+			aggregates.append(entry);
+		}
+		block["goods_aggregates"] = aggregates;
+		// G4 (save aditivo): demanda financiada de bens finais do dia
+		// anterior. E' derivada do consumo, mas o RT 2 d exige bit-exatidao:
+		// sem o buffer o load perde o sinal do dia 1 e o dia 2 diverge
+		// (`bop.ca`/`arrears_rural` como sintoma, §17).
+		if (!ws.goods_demand_prev.empty()) {
+			Array demand = make_array();
+			demand.resize(static_cast<int>(ws.goods_demand_prev.size()));
+			for (std::size_t index = 0;
+					index < ws.goods_demand_prev.size(); ++index) {
+				demand[static_cast<int>(index)] =
+					ws.goods_demand_prev[index];
+			}
+			block["goods_demand_prev"] = demand;
+		}
+		data["day0_goods_seed"] = block;
+	}
 	// D-126 (v41): parâmetros de crise aplicados + contadores da reação. O
 	// bloco preserva o balanceamento que gerou o mundo; v40 chega sem ele.
 	{
@@ -894,6 +974,29 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["gold_swap_day"] = ws.bop.gold_swap_day;
 		data["bop"] = block;
 	}
+	// H5 (D-ESC-28): estado EXATO da ancora da comida. O `initialize_world`
+	// multiplica `base_prices` dos alimentos por `applied` (definicao mutada no
+	// boot, nao uma definicao pura do goods.json). Sem bloco, o load refazia
+	// `base_prices` do catalogo (sem o k) e o preco do dia seguinte divergia no
+	// RT (`base` entra no piso de custo e no passo diario do `phase_prices`).
+	// So' entra com a flag ON: um save OFF continua byte-identico ao anterior.
+	if (ws.food_price_anchor) {
+		Dictionary block = make_object();
+		block["version"] = 1;
+		block["applied"] = ws.food_price_anchor_applied;
+		block["solvency"] = ws.food_price_anchor_solvency;
+		block["binding_nation"] =
+			sim_str(ws.food_price_anchor_binding_nation.c_str());
+		block["solvency_bound"] = ws.food_price_anchor_solvency_bound;
+		block["solvency_above_one"] = ws.food_price_anchor_solvency_above_one;
+		block["applied_done"] = ws.food_price_anchor_applied_done;
+		Array prices = make_array();
+		for (int index = 0; index < ws.products; ++index) {
+			prices.append(ws.base_prices[index]);
+		}
+		block["base_prices"] = prices;
+		data["food_price_anchor"] = block;
+	}
 	// R3e (save v45): anel do MA30 do preco mundial (divida do R3c). So entra
 	// com `world_trade`; a flag OFF mantem o save anterior. Inclui o ultimo
 	// fornecedor e a base do yoy para o matching continuar identico no load.
@@ -1138,6 +1241,39 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.bop.reserves_financing_day =
 			double(block.get("reserves_financing_day", 0.0));
 		ws.bop.gold_swap_day = double(block.get("gold_swap_day", 0.0));
+	}
+	// H5 (D-ESC-28): restaura o estado EXATO da ancora da comida (o `applied`
+	// efetivo e os `base_prices` ja' re-escalados), em vez de refazer as
+	// definicoes do catalogo. Layout verificado: so' restaura com o array
+	// completo do catalogo ativo; save sem o bloco (antigo/OFF) mantem o
+	// comportamento anterior (nenhuma migracao silenciosa).
+	if (ws.food_price_anchor && data.has("food_price_anchor")) {
+		const Dictionary block = data.get("food_price_anchor", Dictionary());
+		const Array prices = block.get("base_prices", Array());
+		if (prices.size() == ws.products) {
+			for (int index = 0; index < ws.products; ++index) {
+				const double value = double(prices[index]);
+				if (std::isfinite(value)) {
+					ws.base_prices[index] = value;
+				}
+			}
+			const double applied = double(block.get("applied",
+				ws.food_price_anchor_applied));
+			if (std::isfinite(applied) && applied > 0.0) {
+				ws.food_price_anchor_applied = applied;
+			}
+			ws.food_price_anchor_solvency = double(block.get("solvency",
+				ws.food_price_anchor_solvency));
+			ws.food_price_anchor_binding_nation = std::string(
+				String(block.get("binding_nation", String())).utf8().get_data());
+			ws.food_price_anchor_solvency_bound = bool(block.get(
+				"solvency_bound", ws.food_price_anchor_solvency_bound));
+			ws.food_price_anchor_solvency_above_one = bool(block.get(
+				"solvency_above_one",
+				ws.food_price_anchor_solvency_above_one));
+			ws.food_price_anchor_applied_done = bool(block.get(
+				"applied_done", ws.food_price_anchor_applied_done));
+		}
 	}
 	if (version >= 45 && ws.external_rework.world_trade
 			&& data.has("world_price")) {
@@ -1412,6 +1548,85 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	ws.bankrupt_planned_primary = 0;
 	ws.depleted_mines = int(data.get("depleted_mines", 0));
 	ws.industry_seeded = bool(data.get("industry_seeded", false));
+	// ESCALA §17 (G2): restaura o relatorio publicado. O load NUNCA
+	// re-semeia; se o bloco falta, o mundo e' legado e o seed nao roda.
+	ws.day0_goods_seeded = false;
+	ws.day0_goods_report = GoodsSeedReport{};
+	if (ws.day0_goods && data.has("day0_goods_seed")) {
+		const Dictionary block = data.get("day0_goods_seed", Dictionary());
+		ws.day0_goods_seeded = bool(block.get("seeded", false));
+		ws.day0_goods_report.enabled = true;
+		ws.day0_goods_report.seeded = ws.day0_goods_seeded;
+		ws.day0_goods_report.source =
+			std::string(String(block.get("source", "")).utf8().get_data());
+		ws.day0_goods_report.target_value =
+			double(block.get("target_value", 0.0));
+		ws.day0_goods_report.seed_value =
+			double(block.get("seed_value", 0.0));
+		ws.day0_goods_report.icons = double(block.get("icons", 0.0));
+		ws.day0_goods_report.aggregates =
+			double(block.get("aggregates", 0.0));
+		ws.day0_goods_report.icon_capacity =
+			double(block.get("icon_capacity", 0.0));
+		ws.day0_goods_report.aggregate_capacity =
+			double(block.get("aggregate_capacity", 0.0));
+		ws.day0_goods_report.firm_count =
+			double(block.get("firm_count", 0.0));
+		ws.day0_goods_report.shortfall_land =
+			double(block.get("shortfall_land", 0.0));
+		ws.day0_goods_report.shortfall_jobs =
+			double(block.get("shortfall_jobs", 0.0));
+		ws.day0_goods_report.icon_capped_share =
+			double(block.get("icon_capped_share", 0.0));
+		const Value& coverage = block.get("coverage", Value());
+		if (coverage.get_type() == Value::DICTIONARY) {
+			for (const auto& row : coverage.entries()) {
+				ws.day0_goods_report.coverage[row.first] =
+					double(row.second);
+			}
+		}
+		// §17.12 leva A (candidata 2): raiz do seed. Ausente em save antigo =
+		// zero (nada inventado).
+		ws.day0_goods_report.root_capacity =
+			double(block.get("root_capacity", 0.0));
+		ws.day0_goods_report.roots = double(block.get("roots", 0.0));
+		ws.day0_goods_report.root_local_t =
+			double(block.get("root_local_t", 0.0));
+		ws.day0_goods_report.root_data_t =
+			double(block.get("root_data_t", 0.0));
+		ws.day0_goods_report.root_imported_t =
+			double(block.get("root_imported_t", 0.0));
+		auto read_root_map = [&block](const char* key,
+				std::map<std::string, double>& out) {
+			out.clear();
+			const Value& rows = block.get(key, Value());
+			if (rows.get_type() != Value::DICTIONARY) {
+				return;
+			}
+			for (const auto& row : rows.entries()) {
+				out[row.first] = double(row.second);
+			}
+		};
+		read_root_map("root_local_by_good",
+			ws.day0_goods_report.root_local_by_good);
+		read_root_map("root_data_by_good",
+			ws.day0_goods_report.root_data_by_good);
+		read_root_map("root_imported_by_good",
+			ws.day0_goods_report.root_imported_by_good);
+		// G4 (save aditivo): restaura a demanda financiada do dia anterior.
+		// Save antigo (ou mundo legado) sem o campo mantem o buffer vazio e
+		// reaproveita o reaquecimento documentado; nunca inventa sinal.
+		const Value& demand = block.get("goods_demand_prev", Value());
+		ws.goods_demand_prev.clear();
+		if (demand.get_type() == Value::ARRAY) {
+			ws.goods_demand_prev.reserve(
+				static_cast<std::size_t>(demand.size()));
+			for (int index = 0; index < demand.size(); ++index) {
+				ws.goods_demand_prev.push_back(
+					std::max(0.0, double(demand[index])));
+			}
+		}
+	}
 	// D-126 (v41): parâmetros e contadores da sobrevivência em crise. Save v40
 	// e anteriores não têm o bloco: o WorldState mantém os defaults declarados
 	// e nenhuma reação em curso é inventada.

@@ -19,6 +19,11 @@ extends SceneTree
 ##      R1/R2/R3.
 ##   R6a (03/12/2026): o JSON do jogo liga `basket_split` (flip do default) e o
 ##   loader sem json mantem o fallback compilado false (caminho legado).
+##   ESCALA (06/12/2026): o flip do nucleo liga as nove flags no JSON do jogo
+##   (services_demand, day0_realistic, informality_endogenous, underemployment,
+##   investment_endogenous, investment_endogenous_industry (b2),
+##   service_tail_aggregate, basket_reanchor e food_price_anchor.enabled) e
+##   mantem `day0_goods=false`; o loader sem json segue com TODAS em false.
 
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const DEFAULT_TRUE_FLAGS := [
@@ -28,6 +33,16 @@ const DEFAULT_TRUE_FLAGS := [
 	"world_trade",
 	"services_grant",
 	"bop",
+]
+const DEFAULT_TRUE_ESCALA_FLAGS := [
+	"services_demand",
+	"day0_realistic",
+	"informality_endogenous",
+	"underemployment",
+	"investment_endogenous",
+	"investment_endogenous_industry",
+	"service_tail_aggregate",
+	"basket_reanchor",
 ]
 
 
@@ -87,6 +102,31 @@ func _check_prices(source: String, prices: Dictionary,
 		failures.append("%s: prices.bubble_multiple fora do default" % source)
 
 
+## ESCALA (06/12/2026): as nove flags do flip. O JSON do jogo grava todas
+## true (day0_goods fica false); o loader sem json mantem o fallback compilado
+## false em todas, preservando o caminho legado bit a bit.
+func _check_escala(source: String, params: Dictionary, expected: bool,
+		failures: Array[String]) -> void:
+	for flag in DEFAULT_TRUE_ESCALA_FLAGS:
+		if bool(params.get(flag, false)) != expected:
+			failures.append("%s: %s deveria ser %s" % [source, flag,
+					"true" if expected else "false"])
+	var food: Dictionary = params.get("food_price_anchor", {})
+	if bool(food.get("enabled", false)) != expected:
+		failures.append("%s: food_price_anchor.enabled deveria ser %s" % [
+				source, "true" if expected else "false"])
+	if bool(params.get("day0_goods", true)):
+		failures.append("%s: day0_goods deveria continuar false" % source)
+	# O JSON declara 0,69; o loader sem json cai no fator compilado 1,0.
+	var expected_factor := 0.69 if expected else 1.0
+	if not is_equal_approx(float(food.get("factor", 0.0)), expected_factor):
+		failures.append("%s: food_price_anchor.factor fora do default %s"
+				% [source, str(expected_factor)])
+	if not is_equal_approx(float(food.get("k_min", 0.0)), 0.5):
+		failures.append("%s: food_price_anchor.k_min fora do default 0,5"
+				% source)
+
+
 func _run() -> void:
 	var failures: Array[String] = []
 
@@ -115,14 +155,9 @@ func _run() -> void:
 	# R6a: o flip do default liga a reparticao corrigida no JSON do jogo.
 	if not bool((parsed as Dictionary).get("basket_split", false)):
 		failures.append("rework.json: basket_split deveria ser true (flip R6a)")
-	# R6c: a flag da informalidade endogena e' default FALSE e nao foi virada.
-	if bool((parsed as Dictionary).get("informality_endogenous", true)):
-		failures.append("rework.json: informality_endogenous deveria ser false "
-				+ "(sem flip ate R6d)")
-	# R6d: o subemprego D4 e' default FALSE e nao foi virado (sem flip).
-	if bool((parsed as Dictionary).get("underemployment", true)):
-		failures.append("rework.json: underemployment deveria ser false "
-				+ "(sem flip nesta leva)")
+	# ESCALA: as nove flags do flip do nucleo no JSON do jogo (day0_goods
+	# continua false; o seed de bens nao entra neste pacote).
+	_check_escala("rework.json", parsed as Dictionary, true, failures)
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -144,14 +179,9 @@ func _run() -> void:
 	if bool(params.get("basket_split", true)):
 		failures.append("loader sem json: basket_split deveria ser false "
 				+ "(fallback compilado)")
-	# R6c: fallback compilado da informalidade endogena tambem e' false.
-	if bool(params.get("informality_endogenous", true)):
-		failures.append("loader sem json: informality_endogenous deveria ser "
-				+ "false (fallback compilado)")
-	# R6d: fallback compilado do subemprego tambem e' false.
-	if bool(params.get("underemployment", true)):
-		failures.append("loader sem json: underemployment deveria ser "
-				+ "false (fallback compilado)")
+	# ESCALA: o fallback compilado sem o JSON mantem as nove flags OFF (o
+	# caminho legado do CLI/definitions).
+	_check_escala("loader sem json", params, false, failures)
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
 	# o contrato do plano §4.1 exige.
@@ -175,12 +205,15 @@ func _run() -> void:
 	sim = null
 
 	if failures.is_empty():
-		print("[rework_defaults] OK: 6 flags true no JSON e no loader; "
-				+ "grant_sunset false; numeros declarados intactos; "
+		print("[rework_defaults] OK: 6 flags external true no JSON e no "
+				+ "loader; grant_sunset false; numeros declarados intactos; "
 				+ "prices floor_cost+arbitrage true e arb_sell false no "
 				+ "JSON; loader sem json com prices tudo OFF e arb_sell "
 				+ "true (default compilado); basket_split true no JSON e "
-				+ "false no loader sem json.")
+				+ "false no loader sem json; ESCALA: 9 flags true no JSON "
+				+ "(inclui investment_endogenous_industry e "
+				+ "service_tail_aggregate) e false no loader sem json; "
+				+ "day0_goods false nos dois.")
 		quit(0)
 	else:
 		for failure in failures:

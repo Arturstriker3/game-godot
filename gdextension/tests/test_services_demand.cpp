@@ -204,6 +204,27 @@ TEST_CASE("R6b services_demand: publicado e' formal+legado no ON (fix 4)") {
 	CHECK(close_off_down == Approx(185.0));
 }
 
+TEST_CASE("ESCALA 15.6-A: fecho ON publica formal+informal+legado") {
+	// O pool informal semeado e' emprego pago (ESCALA §15.6-A): o publicado do
+	// fecho ON e' formal + legado + informal. O default sem o 3o argumento
+	// preserva o caminho antigo; informal negativo nunca subtrai.
+	const double formal = 100.0;
+	const double legacy = 25.0;
+	const double informal = 875.0;
+	CHECK(ogs::services_demand::published_jobs(formal, legacy, informal)
+		== Approx(1000.0));
+	const double close_on = ogs::services_demand::accounting_jobs(
+		true, 0.0, formal, legacy, 5.0e8, ogs::kServiceAdjust, informal);
+	CHECK(close_on == Approx(1000.0));
+	// OFF: o ajuste residual legado ignora o pool informal (bit a bit).
+	CHECK(ogs::services_demand::accounting_jobs(false, 100.0, formal, legacy,
+		200.0, ogs::kServiceAdjust, informal) == Approx(110.0));
+	CHECK(ogs::services_demand::published_jobs(formal, legacy)
+		== Approx(125.0));
+	CHECK(ogs::services_demand::published_jobs(formal, legacy, -5.0)
+		== Approx(125.0));
+}
+
 TEST_CASE("R6b services_demand: legado decai monotonico e nao reposto") {
 	const double separation_day = 0.02 / 30.0;
 	double legacy = 1.0e6;

@@ -398,6 +398,11 @@ public:
 	// R6a (rework.basket_split): liga a reparticao corrigida da cesta. O
 	// default continua false; a flag nao e' serializada (configuracao).
 	void set_basket_split(bool on);
+	// ESCALA §13.10/§13.11 (rework.basket_reanchor): re-ancora a cesta
+	// NAO-SERVICO no dado ICP (t=food/HFCE, sigma=service/HFCE). Default
+	// false; so' vale com `day0_realistic` ON (mundo novo). Configuracao de
+	// fluxo: nao vai ao save. OFF mantem o caminho legado byte a byte.
+	void set_basket_reanchor(bool on);
 	// R6b (rework.services_demand): liga os servicos por demanda. A flag e'
 	// configuracao (nao vai ao save); o estado novo (EMA + legado) so existe
 	// com ela ON. `seed_services_demand` e' a transicao declarada (D3/D7): dia
@@ -412,6 +417,21 @@ public:
 	// tem `day0_seeded` e e' no-op com a flag OFF.
 	void set_day0_realistic(bool on);
 	void seed_day0_realistic();
+	// ESCALA §17 (rework.day0_goods): seed da industria de bens (16
+	// categorias) por valor (`B_n`), icônicas + cauda agregada cidade x
+	// categoria + fechadura transitiva dos insumos. Default OFF; so' vale com
+	// `day0_realistic` ON, mundo novo e uma vez. Nao vai ao save como
+	// configuracao; o estado resultante (predios/aggregate_count) sim.
+	void set_day0_goods(bool on);
+	void seed_goods_day0();
+	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Configuracao
+	// de mundo novo (nao vai ao save); so' age com `day0_realistic` ON, antes
+	// do seed. `factor` e' a definicao estatica (`rework.food_price_anchor.
+	// factor`, default 1,0) e `k_min` o piso declarado. `apply` escala o
+	// preco-base/mercados dos produtos de comida e guarda a resolucao de
+	// solvencia da fazenda. `kNeedPerCapita` NAO muda (piso de subsistencia).
+	void set_food_price_anchor(bool on, double factor, double k_min);
+	void apply_food_price_anchor();
 	// D-MEM-03: liga a cauda agregada cidade x setor. Configuracao de fluxo
 	// (nao vai ao save). O caminho ON so' existe com `day0_realistic`; OFF e o
 	// caminho por firma de hoje.
@@ -801,6 +821,11 @@ public:
 	// (mediana ICP) e, sem grupo, a mediana geral do ICP (INX/ausente). So' e'
 	// lida no caminho ON (envelope D1 de `allocate_maslow`).
 	double nation_service_share(const City& city) const;
+	// ESCALA §13.10 (rework.basket_reanchor): share_food_hfce do ICP 2021
+	// (definicao estatica `WorldState::food_consumption_shares`). Nacao sem
+	// linha usa a mediana declarada do grupo de renda; sem grupo/mediana
+	// devolve -1 (no_data), como `EconomySim::get_food_consumption_share`.
+	double nation_food_share(const City& city) const;
 	// Semeia a informalidade (urbano + interior) e a referência de saúde a
 	// partir do dado nacional. Idempotente (guarda `informality_seeded`).
 	void seed_informality(City& city);
@@ -911,6 +936,14 @@ public:
 		double want_ge, double& budget, double& spend,
 		CityAccumScratch& scratch, std::size_t city_index,
 		double elasticity);
+	// ESCALA §17.4.1/G5: compra UM produto de bem final com um alvo de VALOR
+	// (split COICOP do `B_n`) e um teto de orcamento tambem em valor. O
+	// desejo (`want_value/preco`) vai a `desired`; a parcela financiada
+	// (`min(want, budget)/preco`) a `effective`; a compra e' limitada por
+	// estoque e orcamento. Devolve o valor pago (o mesmo que a firma recebe).
+	double consume_goods_value(City& city, int product, double want_value,
+		double budget_value, CityAccumScratch& scratch,
+		std::size_t city_index);
 	// F3: compra institucional do governo (paper/computer) no dia.
 	void consume_government(City& city,
 		CityAccumScratch& scratch, std::size_t city_index);
@@ -1278,6 +1311,22 @@ private:
 	// uma cidade atende a demanda insatisfeita de uma cidade de OUTRA nacao,
 	// com bonus de permanencia declarado. So roda com `world_trade`.
 	void trade_world();
+	// §17.12 leva A (candidatas 3/4): plano do dia do teto COMPARTILHADO de
+	// embarques, derivado do estado (nunca de um 512/1024 novo):
+	//   * comida: reserva = necessidade do dia (populacao x kNeedPerCapita,
+	//     a conta do portao de comida) / lote medio do porto
+	//     (`kPortBaseTons`) + folga pequena declarada (`kFoodPlanSlack`);
+	//   * nacional x mundial: a sobra e' partida na proporcao da demanda que
+	//     cada camada consegue atender (nacional = min(oferta, deficit) por
+	//     nacao; mundial = deficit que a nacao nao cobre localmente).
+	// Sem o combo (day0_goods + day0_realistic + basket_reanchor) o plano nao
+	// e' usado e as camadas voltam ao teto unico de antes (OFF/OFF-combo
+	// bit-identicos).
+	void ensure_shipment_plan();
+	std::size_t shipment_plan_food_reserve_ = 0;
+	std::size_t shipment_plan_national_cap_ = 0;
+	std::size_t shipment_plan_world_cap_ = 0;
+	int shipment_plan_day_ = -1;
 	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).

@@ -5,6 +5,8 @@
 
 #include "bop.h"
 #include "efficiency.h"
+#include "goods_demand.h"
+#include "goods_seed.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -12,6 +14,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
 
 namespace ogs {
 // Eficiência da extração (0.5..1). Sem reserva declarada não há qualidade
@@ -136,8 +141,61 @@ void SimCore::phase_production() {
 	std::vector<double> produced_scratch(n_buildings * n_products, 0.0);
 	std::vector<double> produced_today_scratch(n_buildings * n_products, 0.0);
 
+	// ESCALA §17/G4 (rework.day0_goods + basket_reanchor): o varejo de bens
+	// finais produz contra a DEMANDA CORRENTE financiada no dia anterior, nao
+	// so' contra `sold_prev`. Sem venda no dia 1 a planta ficava no piso de
+	// bootstrap e a familia nao tinha o que comprar (o loop sem saida que o
+	// G2 mediu em 0,55% do alvo). O sinal e' `market.effective` do consumo
+	// anterior (demanda COM orcamento), nunca o desejo latente.
+	const bool g4_demand = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	std::vector<char> final_good(n_products, 0);
+	if (g4_demand) {
+		for (std::size_t product = 0; product < n_products; ++product) {
+			final_good[product] = goods_seed::is_final_goods(
+				ws_.product_names[product]) ? 1 : 0;
+		}
+	}
+	const bool demand_prev_ready = g4_demand
+		&& ws_.goods_demand_prev.size()
+			== ws_.cities.size() * n_products;
+	// G4 (2a correcao): o varejo e' NACIONAL. A cidade sem planta nao tem
+	// como sinalizar producao so' pelo estoque local; o comercio move estoque,
+	// nao encomenda. Por isso a demanda corrente e a capacidade sao agregadas
+	// por nacao x produto e o alvo de cada planta e' a fatia de capacidade
+	// dela no total nacional. O estoque nacional define o alvo de reposicao —
+	// a mesma formula de `sold_prev`, agora no mercado que a firma atende.
+	std::map<std::string, std::vector<double>> national_demand;
+	std::map<std::string, std::vector<double>> national_stock;
+	std::map<std::string, std::vector<double>> national_capacity;
+	if (demand_prev_ready) {
+		for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+			const City& city = ws_.cities[ci];
+			std::vector<double>& demand = national_demand[city.nation];
+			std::vector<double>& stock = national_stock[city.nation];
+			std::vector<double>& capacity = national_capacity[city.nation];
+			if (demand.empty()) {
+				demand.assign(n_products, 0.0);
+				stock.assign(n_products, 0.0);
+				capacity.assign(n_products, 0.0);
+			}
+			for (std::size_t product = 0; product < n_products; ++product) {
+				if (final_good[product] == 0) {
+					continue;
+				}
+				const std::size_t offset = ci * n_products + product;
+				demand[product] += std::max(0.0,
+					ws_.goods_demand_prev[offset]);
+				stock[product] += std::max(0.0,
+					city.markets[product].stock);
+				capacity[product] += capacity_by_city_product[ci][product];
+			}
+		}
+	}
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,
-			&produced_today_scratch, n_products](
+			&produced_today_scratch, n_products, &final_good,
+			demand_prev_ready, &national_demand, &national_stock,
+			&national_capacity](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -213,7 +271,47 @@ void SimCore::phase_production() {
 				// Isso evita tanto a produção infinita (excedente acumulado) quanto a
 				// parada brusca quando o estoque está acima do necessário.
 				double target = sold_prev;
-				if (sold_prev <= 0.0) {
+				double demand_current = 0.0;
+				bool national_demand_applied = false;
+				if (demand_prev_ready
+						&& final_good[static_cast<std::size_t>(
+							building.output_product)] != 0) {
+					const int product = building.output_product;
+					const auto demand_found =
+						national_demand.find(city.nation);
+					const auto stock_found =
+						national_stock.find(city.nation);
+					const auto capacity_found =
+						national_capacity.find(city.nation);
+					if (demand_found != national_demand.end()
+							&& stock_found != national_stock.end()
+							&& capacity_found != national_capacity.end()) {
+						const double nation_daily = std::max(0.0,
+							demand_found->second[
+								static_cast<std::size_t>(product)]);
+						demand_current = nation_daily;
+						const double nation_capacity = capacity_found->second[
+							static_cast<std::size_t>(product)];
+						const double nation_target =
+							goods_demand::target_with_demand(0.0,
+								nation_daily,
+								stock_found->second[
+									static_cast<std::size_t>(product)],
+								ws_.inventory_cover_days,
+								ws_.inventory_recovery);
+						// `target` e' NACIONAL aqui: o rateio por capacidade
+						// acontece UMA vez, no `desired_output` abaixo
+						// (`target * capacity_share`). Multiplicar aqui daria
+						// share^2 e afundaria a planta.
+						if (nation_target >= 0.0 && nation_capacity > 1e-9) {
+							target = nation_target;
+							national_demand_applied = true;
+						}
+					}
+				}
+				if (national_demand_applied) {
+					// Alvo nacional rateado por capacidade (ver bloco acima).
+				} else if (sold_prev <= 0.0) {
 					// Produtor novo (ou sem vendas) garante a PRIMEIRA oferta
 					// observável do produto — e SÓ ela. Industrial
 					// (receita/insumo) repõe a capacidade enquanto o estoque

@@ -347,6 +347,10 @@ struct WorldState;
 		double input_per_output = 0.0;
 		double capital_per_capacity = 2000.0;
 		double jobs = 0.0;
+		// ESCALA §17 (G2): contagem estatistica de firmas representadas
+		// quando o predio e' a linha AGREGADA cidade x categoria. 0 = planta
+		// individual (icônica/construcao normal). Serializado so' quando > 0.
+		double aggregate_count = 0.0;
 		double wage = 0.0;
 		double opex = 0.0;
 		double workers = 0.0;
@@ -895,6 +899,26 @@ struct WorldState;
 		double stratum_rent_bill[kIncomeStrata] = {};
 		double stratum_food_spend[kIncomeStrata] = {};
 		double stratum_need[kIncomeStrata] = {};
+		// ESCALA §13.10/§13.11 (rework.basket_reanchor): publicacao DERIVADA
+		// do dia. Nao e' estado de simulação nem vai ao save; so' e' preenchida
+		// com a flag ON (OFF mantem zero e nao publica).
+		bool basket_reanchor_valid = false;
+		double basket_food_share = 0.0;        // t (share_food_hfce)
+		double basket_service_share = 0.0;     // sigma (service share_total)
+		double basket_budget = 0.0;            // disposivel para bens+servico
+		double basket_consumption_target = 0.0; // C = F/t
+		double basket_consumption_realized = 0.0;
+		double basket_target = 0.0;            // B = aluguel + bens (alvo)
+		double basket_realized = 0.0;          // aluguel + bens realizados
+		double basket_shortfall = 0.0;         // max(0, alvo - realizado)
+		double basket_goods_target = 0.0;      // G = max(0, B - aluguel)
+		double basket_goods_feasible = 0.0;    // G sob o orcamento
+		double basket_goods_realized = 0.0;
+		double basket_shortfall_budget = 0.0;  // alvo - factivel (renda)
+		double basket_shortfall_offer = 0.0;   // factivel - realizado (oferta)
+		double basket_service_target = 0.0;    // H = sigma*C
+		double basket_service_realized = 0.0;
+		bool basket_budget_capped = false;
 		double stratum_consumed[kIncomeStrata] = {};
 		// Dispersão salarial DENTRO do nível de escolaridade (experiência,
 		// jornada, informalidade): normalizada para média 1 no dia da
@@ -2686,6 +2710,10 @@ struct Region {
 		double day0_firms = 0.0;
 		double day0_working_capital = 0.0;
 		double day0_working_capital_transfer = 0.0;
+		// §17.2 (G2): renda e comida do dia 0 usadas para estimar B_n no
+		// seed da industria de bens (valor, nao massa). So' com ON.
+		double day0_household_income = 0.0;
+		double day0_food_spend_value = 0.0;
 		// D-ESC-15 / H4: o pool NAO-familias do dia 0 (compra intermediaria de
 		// servicos pelas firmas + compra do governo) e re-ancorado na receita
 		// de servico do seed: (1 - phi) x R. O peso B2B/governo vem dos
@@ -2707,6 +2735,14 @@ struct Region {
 		double service_v_star[kMaxServiceSectors] = {};
 		double service_v_posted[kMaxServiceSectors] = {};
 		double service_jobs_posted = 0.0;
+		// ESCALA §15.7.4 (C-KNIFE): piso do contrato de FLUXO
+		// (v0 = separacao_dia x E0), a declaracao `constrained` quando o
+		// v_posted do dia fica abaixo dele e o u* implicito
+		// (1 - v/(sep_dia x L); igual a s* quando o fluxo nao morde).
+		// Derivados do dia, fora do save.
+		double service_flow_floor = 0.0;
+		bool service_flow_constrained = false;
+		double service_flow_u_implicit = 0.0;
 		int service_demand_day = -1;
 		// ------------------------------------------------------------------
 		// FB b1 (rework.investment_endogenous, SERVICOS): estado por cidade.

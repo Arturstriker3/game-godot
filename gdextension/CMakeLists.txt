@@ -70,6 +70,7 @@ add_library(opengs_sim STATIC
     src/sim/labor.cpp
     src/sim/services.cpp
     src/sim/day0_realistic.cpp
+    src/sim/food_price_anchor.cpp
     src/sim/fiscal.cpp
     src/sim/treasury.cpp
     src/sim/state_levers.cpp
@@ -93,6 +94,8 @@ add_library(opengs_sim STATIC
     src/sim/actions.cpp
     src/sim/potential_demand.cpp
     src/sim/bootstrap.cpp
+    src/sim/goods_seed.cpp
+    src/sim/goods_seed_apply.cpp
     src/sim/ai/ai_templates.cpp
     src/sim/ai/ai_view.cpp
     src/sim/ai/ai_risk.cpp
@@ -217,7 +220,9 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_determinism.cpp
         tests/test_crisis.cpp
         tests/test_ai_brain.cpp
-        tests/test_g2_bootstrap.cpp
+        tests/test_g2_bootstrap.cpp     
+        tests/test_goods_seed.cpp       
+        tests/test_goods_g4_g5.cpp
         tests/test_regional_cash.cpp
         tests/test_national_treasury.cpp
         tests/test_firms_own_cash.cpp
@@ -225,11 +230,14 @@ if(OPENGS_BUILD_UNIT_TESTS)
     tests/test_national_layer.cpp
         tests/test_freight_owner.cpp
         tests/test_world_trade.cpp
+    tests/test_goods_flow.cpp
         tests/test_services_grant.cpp
         tests/test_bop.cpp
         tests/test_save_v45.cpp
         tests/test_prices_cost.cpp
         tests/test_basket_split.cpp
+        tests/test_basket_reanchor.cpp
+        tests/test_food_price_anchor.cpp
         tests/test_services_demand.cpp
         tests/test_day0_realistic.cpp
         tests/test_service_aggregate.cpp

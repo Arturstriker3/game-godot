@@ -924,6 +924,33 @@ public:
 	Dictionary get_service_consumption_shares_info() const;
 
 	/**
+	 * H5 (D-ESC-21/22): carrega a participação da COMIDA no consumo das
+	 * famílias (food_consumption_shares.json -> `nations.<tag>.share_food_hfce`,
+	 * ICP 2021; `share_food_aic` é o secundário). Definição estática do gate;
+	 * a nação sem linha usa a mediana do grupo de renda (`group_medians`), e
+	 * SAH/VEN (sem grupo) ficam no_data. Com `rework.food_price_anchor` ON a
+	 * ausência é erro visível (guarda do GDScript).
+	 */
+	void set_food_consumption_shares(const Variant& data);
+	/** H5: contagem carregada + medianas de grupo (diagnóstico/guarda). */
+	Dictionary get_food_consumption_shares_info() const;
+	/** H5: alvo efetivo da nação (próprio ou mediana do grupo; -1 = no_data). */
+	double get_food_consumption_share(const String& nation) const;
+	/** H5: fator configurado/efetivo, solvência e nação que fixa o piso. */
+	Dictionary get_food_price_anchor_info() const;
+
+	/**
+	 * ESCALA §13.10/§13.11 (rework.basket_reanchor): publica, por nação, o
+	 * alvo/realizado da cesta não-serviço e a carência (renda × oferta).
+	 * Derivado do dia; só devolve linhas com a flag ON. Nação sem `t`/`sigma`
+	 * válidos sai como `valid=false` (no_data), nunca com número inventado.
+	 */
+	Dictionary get_basket_reanchor_info() const;
+	// ESCALA §17 (G2): relatorio do seed da industria de bens (icônicas,
+	// cauda, cobertura por categoria, cortes de solo/emprego). So' leitura.
+	Dictionary get_goods_seed_info() const;
+
+	/**
 	 * ESCALA leva 4 (D-ESC-11): carrega o emprego setorial ILO
 	 * (sector_employment_2026.json -> `nations.<tag>.{agri,industry,services}`)
 	 * como definição estática do seed do dia 0. Só é lida com
@@ -2029,6 +2056,14 @@ private:
 			stockpile = 0.0, need = 0.0, deficit = 0.0, consumed = 0.0,
 			in_transit = 0.0, fx_rate = 0.0, tariff_revenue = 0.0,
 			productivity_index = 0.0;
+		// ESCALA §18.6 (PARTE 2, publicação): séries por nação/dia que o raw
+		// não lia. Só leitura de campos já derivados pela simulação — nenhum
+		// deles entra no tick nem no save.
+		double wage_income = 0.0, disposable = 0.0, food_import_t = 0.0,
+			service_jobs_posted = 0.0, service_flow_floor = 0.0,
+			service_flow_constrained = 0.0;
+		double labor_force_by_level[kEducationLevels] = {};
+		double unemployed_by_level[kEducationLevels] = {};
 	};
 	CityScalars city_scalars(std::size_t city_index, double in_transit) const;
 
@@ -2189,6 +2224,13 @@ private:
 	 * nada (mundo bit-idêntico).
 	 */
 	void set_bootstrap_industry(const Dictionary& values);
+	// ESCALA §17 (G2): definicao estatica do G1 (`goods_production_2026.json`)
+	// — share de valor por nacao x categoria. Antes do mundo; OFF nao a le.
+	void set_goods_production(const Dictionary& values);
+	// ESCALA §17.4.1 (G5): split COICOP do `B_n`
+	// (`goods_consumption_shares.json` — nacao x produto, soma 1). Deficao
+	// estatica; o consumo ON usa o vetor e o OFF nunca o le.
+	void set_goods_consumption_shares(const Dictionary& values);
 
 	/**
 	 * R1a - flag `rework.regional_cash` (data/definitions/economy/rework.json).

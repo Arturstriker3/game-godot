@@ -278,6 +278,25 @@ void EconomySim::build_nations(StatusCache& cache,
 		// R5b: eixo Maslow somado (cidade + interior) para o status nacional.
 		double maslow_spend[kMaslowLevels] = {};
 		double maslow_level[kMaslowLevels] = {};
+		// ESCALA §13.10/§13.11: cesta nao-servico derivada (so' ON).
+		int basket_valid_cities = 0;
+		int basket_no_data_cities = 0;
+		int basket_capped_cities = 0;
+		double basket_food_spend = 0.0;
+		double basket_rent = 0.0;
+		double basket_budget = 0.0;
+		double basket_consumption_target = 0.0;
+		double basket_consumption_realized = 0.0;
+		double basket_target = 0.0;
+		double basket_realized = 0.0;
+		double basket_shortfall = 0.0;
+		double basket_goods_target = 0.0;
+		double basket_goods_feasible = 0.0;
+		double basket_goods_realized = 0.0;
+		double basket_shortfall_budget = 0.0;
+		double basket_shortfall_offer = 0.0;
+		double basket_service_target = 0.0;
+		double basket_service_realized = 0.0;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -386,6 +405,43 @@ void EconomySim::build_nations(StatusCache& cache,
 				+ std::max(0.0, city.region.maslow_spend[k2]);
 			totals.maslow_level[k2] += std::max(0.0, city.pop.maslow_level[k2])
 				+ std::max(0.0, city.region.maslow_level[k2]);
+		}
+		if (ws_.basket_reanchor) {
+			const Pop& pop = city.pop;
+			if (pop.basket_reanchor_valid) {
+				++totals.basket_valid_cities;
+			} else {
+				++totals.basket_no_data_cities;
+			}
+			if (pop.basket_budget_capped) {
+				++totals.basket_capped_cities;
+			}
+			totals.basket_food_spend += std::max(0.0, pop.food_spend);
+			totals.basket_rent += std::max(0.0, pop.basket_realized
+				- pop.basket_goods_realized);
+			totals.basket_budget += std::max(0.0, pop.basket_budget);
+			totals.basket_consumption_target += std::max(0.0,
+				pop.basket_consumption_target);
+			totals.basket_consumption_realized += std::max(0.0,
+				pop.basket_consumption_realized);
+			totals.basket_target += std::max(0.0, pop.basket_target);
+			totals.basket_realized += std::max(0.0, pop.basket_realized);
+			totals.basket_shortfall += std::max(0.0,
+				pop.basket_shortfall);
+			totals.basket_goods_target += std::max(0.0,
+				pop.basket_goods_target);
+			totals.basket_goods_feasible += std::max(0.0,
+				pop.basket_goods_feasible);
+			totals.basket_goods_realized += std::max(0.0,
+				pop.basket_goods_realized);
+			totals.basket_shortfall_budget += std::max(0.0,
+				pop.basket_shortfall_budget);
+			totals.basket_shortfall_offer += std::max(0.0,
+				pop.basket_shortfall_offer);
+			totals.basket_service_target += std::max(0.0,
+				pop.basket_service_target);
+			totals.basket_service_realized += std::max(0.0,
+				pop.basket_service_realized);
 		}
 		{
 			const auto structure = ws_.age_structures.find(city.nation);
@@ -528,9 +584,9 @@ void EconomySim::build_nations(StatusCache& cache,
 				totals.unemployed_daily > 1e-12
 				? std::clamp(totals.unemployment_absorbed
 					/ totals.unemployed_daily, 0.0, 1.0) : 0.0;
-			nation[k.unemployment_ilo] = employment::unemployment_ilo_rate(
+			nation[k.unemployment_ilo] = employment::published_ilo_rate(
 				totals.unemployed_daily, totals.labor_force_daily,
-				effective_informal);
+				effective_informal, ws_.day0_realistic);
 		}
 		nation[k.informality_rate] = totals.labor_force_daily > 1e-9
 			? std::clamp(totals.informality_weighted
@@ -690,6 +746,45 @@ void EconomySim::build_nations(StatusCache& cache,
 			nation[k.maslow_spend] = slot.maslow_spend;
 			nation[k.maslow_level] = slot.maslow_level;
 			slot.maslow_built = false;
+		}
+		// ESCALA §13.10/§13.11: carencia da cesta nao-servico por nacao (so'
+		// com a flag ON; OFF nao ganha chave nova).
+		if (ws_.basket_reanchor) {
+			Dictionary basket;
+			basket["valid_cities"] = totals.basket_valid_cities;
+			basket["no_data_cities"] = totals.basket_no_data_cities;
+			basket["budget_capped_cities"] =
+				totals.basket_capped_cities;
+			basket["food_spend"] = totals.basket_food_spend;
+			basket["rent"] = totals.basket_rent;
+			basket["budget"] = totals.basket_budget;
+			basket["consumption_target"] =
+				totals.basket_consumption_target;
+			basket["consumption_realized"] =
+				totals.basket_consumption_realized;
+			basket["basket_target"] = totals.basket_target;
+			basket["basket_realized"] = totals.basket_realized;
+			basket["basket_shortfall"] = totals.basket_shortfall;
+			basket["goods_target"] = totals.basket_goods_target;
+			basket["goods_feasible"] = totals.basket_goods_feasible;
+			basket["goods_realized"] = totals.basket_goods_realized;
+			basket["shortfall_budget"] =
+				totals.basket_shortfall_budget;
+			basket["shortfall_offer"] = totals.basket_shortfall_offer;
+			basket["service_target"] = totals.basket_service_target;
+			basket["service_realized"] =
+				totals.basket_service_realized;
+			basket["shortfall_share"] = totals.basket_target > 0.0
+				? totals.basket_shortfall / totals.basket_target : 0.0;
+			basket["food_over_c"] =
+				totals.basket_consumption_realized > 0.0
+					? totals.basket_food_spend
+						/ totals.basket_consumption_realized : 0.0;
+			basket["service_over_c"] =
+				totals.basket_consumption_realized > 0.0
+					? totals.basket_service_realized
+						/ totals.basket_consumption_realized : 0.0;
+			nation["basket_reanchor"] = basket;
 		}
 		if (!slot.people_built) {
 			slot.people_built = true;

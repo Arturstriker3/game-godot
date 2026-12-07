@@ -57,6 +57,84 @@ inline Rates rates_from_month(double match_month, double separation_month) {
 	return rates;
 }
 
+// ESCALA §15.4 C2 - friccao de matching POR NACAO derivada do alvo ILO.
+//
+// O mundo day0_realistic nao usa mais o match global unico (0,75). Com o
+// desenho C1-A (§15.4: a metrica ILO e' a taxa de desemprego, sem o fator
+// `1 - informal`), o alvo ILOSTAT E' o proprio equilibrio formal:
+//     s*_n = u_alvo_n        (o "ou u_alvo_n se C1-A entrar" do §15.4-C2)
+// Mantendo a separacao global (sep = 0,02), a friccao que entrega esse
+// equilibrio e'
+//     match_n = sep x (1 - s*_n) / s*_n.
+// Alvo no teto (>= 0,999) satura: o match cai ao piso positivo e o formal
+// converge para o maximo, sem match negativo nem divisao por zero. Nacao sem
+// alvo continua no default global; o `day0_config_note` ja' declara `no_data`.
+constexpr double kC2EquilibriumCap = 0.999;
+constexpr double kC2MatchFloor = 1e-9;
+
+inline double c2_equilibrium_formal(double target) {
+	if (!std::isfinite(target)) {
+		return kC2EquilibriumCap;
+	}
+	return std::clamp(target, 0.0, kC2EquilibriumCap);
+}
+
+inline double c2_match_rate_month(double equilibrium, double separation_month) {
+	if (!(equilibrium > kEmploymentEps)) {
+		return 1.0;
+	}
+	return std::clamp(separation_month * (1.0 - equilibrium) / equilibrium,
+		kC2MatchFloor, 1.0);
+}
+
+inline double equilibrium_formal_rate(double match_month,
+		double separation_month) {
+	const double match = std::max(0.0, match_month);
+	const double separation = std::max(0.0, separation_month);
+	return (match + separation) > kEmploymentEps
+		? separation / (match + separation) : 0.0;
+}
+
+// ESCALA §15.7.4 - C-MATCH-TIME: contrato de FLUXO de vagas.
+//
+// O `step` abaixo le a vaga como ESTOQUE TOTAL de posicoes (subtrai o
+// emprego para achar a vaga aberta) e contrata
+//     hires = match_day x min(U, estoque).
+// No caminho `services_demand` o `V_posted` e' um FLUXO (vagas NOVAS/dia).
+// A vaga em estoque-equivalente e' `v / match_day`, porque
+//     match_day x min(U, v / match_day) = min(match_day x U, v).
+// Nenhuma constante nova: a propria taxa de matching converte a base de tempo.
+// `match_day <= 0` nao contrata (fluxo equivalente 0).
+inline double flow_vacancy_equivalent(double flow, double match_day) {
+	if (!(match_day > kEmploymentEps)) {
+		return 0.0;
+	}
+	return std::max(0.0, flow) / match_day;
+}
+
+// ESCALA §15.7.4 - C-KNIFE: PISO do fluxo que sustenta `u* = s*`.
+// v0 = separacao_dia x (1 - s*) x L: a reposicao diaria do emprego de
+// equilibrio, o mesmo `v0` semeado pelo C3 (`E0 x separacao_dia`). Abaixo
+// dele o fluxo de vagas morde e o desemprego implicito e'
+//     u* = 1 - v / (separacao_dia x L),
+// publicado como `constrained` pelo `labor.cpp` em vez de derivar calado.
+inline double flow_floor(double equilibrium, double separation_day,
+		double labor_force) {
+	return std::max(0.0, separation_day)
+		* std::clamp(1.0 - equilibrium, 0.0, 1.0)
+		* std::max(0.0, labor_force);
+}
+
+inline double flow_equilibrium(double flow, double separation_day,
+		double labor_force) {
+	const double denominator = std::max(0.0, separation_day)
+		* std::max(0.0, labor_force);
+	if (denominator <= kEmploymentEps) {
+		return 0.0;
+	}
+	return std::clamp(1.0 - std::max(0.0, flow) / denominator, 0.0, 1.0);
+}
+
 // R5d (decisao do dono, "descontar informalidade"): taxa de desemprego NA
 // METRICA ILO. O tick NAO le este valor: e' medicao derivada do estado que o
 // dia ja' publica (nada de feedback para precos/renda/producao).
@@ -77,6 +155,24 @@ inline double unemployment_ilo_rate(double unemployed, double labor_force,
 	const double u = std::clamp(unemployed, 0.0, labor_force);
 	const double absorbed = std::clamp(informal_share, 0.0, 1.0);
 	return u * (1.0 - absorbed) / labor_force;
+}
+
+// ESCALA §15.4 C1-A - TAXA ILO PUBLICADA.
+//
+// No mundo day0_realistic a informalidade e' um estoque de EMPREGO separado
+// (EMP_NIFL e' share do emprego, nao absorcao dos desempregados). A metrica
+// ILO e' a taxa de desemprego da forca, SEM o fator (1 - informal): o alvo
+// ILOSTAT ja' e' a taxa do desemprego e o seed publica `u_formal = u_alvo`.
+// OFF mantem a formula R5d (`u_formal x (1 - informal)`) bit a bit.
+inline double published_ilo_rate(double unemployed, double labor_force,
+		double informal_share, bool day0_realistic) {
+	if (day0_realistic) {
+		if (labor_force <= kEmploymentEps) {
+			return 0.0;
+		}
+		return std::clamp(unemployed, 0.0, labor_force) / labor_force;
+	}
+	return unemployment_ilo_rate(unemployed, labor_force, informal_share);
 }
 
 // Resultado do passo: agregados do pool (mesmo contrato de Pop) + o fluxo do
@@ -352,12 +448,19 @@ inline StepResult seed(std::vector<CohortCell>& cells,
 // Passo diario do pendulo. `pending_layoffs` e' consumido (zerado) pelo passo:
 // as demissoes extra da planta entram uma vez, no primeiro `labor_day` depois
 // do evento (phase_crisis roda depois de labor no dia do evento).
+//
+// `vacancy_in_flow_equivalent` diz a BASE da vaga recebida. No caminho de
+// FLUXO (services_demand) o `labor.cpp` soma o emprego a `v / match_day`, de
+// modo que a vaga aberta do slot tambem esta' em fluxo-equivalente (pessoas);
+// no caminho de ESTOQUE (OFF) ela e' posicao em pessoas. O decremento do
+// `open_slot` depende da base (ver o loop de contratacao).
 inline StepResult step(std::vector<CohortCell>& cells,
 		const double matrix[kIncomeStrata][kEducationLevels],
 		const double participation[kEducationLevels],
 		const double target_force[kEducationLevels],
 		const double vacancies[kEducationLevels], const Rates& rates,
-		double pending_layoffs[kEducationLevels]) {
+		double pending_layoffs[kEducationLevels],
+		bool vacancy_in_flow_equivalent = false) {
 	StepResult result;
 	if (static_cast<int>(cells.size()) != kCohortCells) {
 		return result;
@@ -391,6 +494,9 @@ inline StepResult step(std::vector<CohortCell>& cells,
 	// `vagas - emprego_no_slot`, nao `vagas - emprego_do_nivel_do_trabalhador`
 	// (essa leitura bloquearia a contratacao e faria o emprego decair). E' a
 	// mesma cascata do `labor_day`; o gate continua `filled_by_slot <= vagas`.
+	// A BASE de `open_slot` e' a da vaga recebida: estoque em OFF e
+	// fluxo-equivalente (`v / match_day`) no `services_demand` - ver o
+	// decremento no loop de contratacao e `vacancy_in_flow_equivalent`.
 	double open_slot[kEducationLevels] = {};
 	for (int level = 0; level < kEducationLevels; ++level) {
 		open_slot[level] = std::max(0.0, vacancies[level]);
@@ -411,8 +517,18 @@ inline StepResult step(std::vector<CohortCell>& cells,
 		}
 	}
 	// Contratacao: a taxa mensal do dia e' aplicada aos candidatos que cabem
-	// nas vagas abertas do proprio nivel ou ABAIXO (mesma cascata). A vaga so'
-	// fecha pela fracao efetivamente contratada.
+	// nas vagas abertas do proprio nivel ou ABAIXO (mesma cascata). A vaga
+	// fecha pelo que foi CONSUMIDO na base em que `open_slot` esta':
+	//
+	//   * ESTOQUE (OFF): a vaga e' posicao em pessoas e cada contratado ocupa
+	//     uma posicao -> `hired` (= match_dia x take), bit a bit como antes;
+	//   * FLUXO (services_demand): a vaga e' o fluxo-equivalente `v/match_dia`
+	//     (pessoas). Contratar `hired` pessoas gasta `take` unidades dessa
+	//     vaga, porque `hires = match_dia x take`; decrementar por `hired`
+	//     (= match_dia x take) deixaria ~97% da vaga aberta e o MESMO slot
+	//     serviria 2-3 escolaridades no dia (ate' ~3 x v, capado por m x U),
+	//     quebrando o `min(m x U, v)` do §15.7.4 por (escolaridade, slot).
+	//     O QA de 06/12 mediu o caso e pediu o teste de 2 escolaridades.
 	double hires_by_edu[kEducationLevels] = {};
 	for (int edu = kEducationLevels - 1; edu >= 0; --edu) {
 		double supply = unemployed_by_edu[edu];
@@ -423,7 +539,8 @@ inline StepResult step(std::vector<CohortCell>& cells,
 			}
 			const double hired = rates.match_day * take;
 			hires_by_edu[edu] += hired;
-			open_slot[slot] = std::max(0.0, open_slot[slot] - hired);
+			open_slot[slot] = std::max(0.0, open_slot[slot]
+				- (vacancy_in_flow_equivalent ? take : hired));
 			supply -= take;
 		}
 	}

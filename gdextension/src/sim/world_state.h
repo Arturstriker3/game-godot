@@ -8,6 +8,7 @@
 #include "sim_types.h"
 #include "urban_types.h"
 #include "power.h"
+#include "sim/goods_data.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1445,6 +1446,25 @@ struct WorldState {
 	// save; só é lida no envelope ON (`SimCore::nation_service_share`). Nação
 	// sem entrada usa o fallback declarado do grupo de renda.
 	std::map<std::string, double> service_consumption_shares;
+	// H5 (D-ESC-21/22): participacao da comida no consumo das familias por
+	// tag de nacao (`share_food_hfce`, ICP 2021) carregada de
+	// food_consumption_shares.json. `share_food_aic` e' o secundario publicado
+	// (nao usado na regra). `food_consumption_group_median` guarda a mediana do
+	// grupo de renda (fallback declarado para nacao sem dado). Definicao
+	// estatica de boot: nao entra no save; so' e' lida pelo diagnostico H5 e
+	// pelo gate. `food_consumption_loaded` e' o marcador da guarda
+	// anti-silencio.
+	std::map<std::string, double> food_consumption_shares;
+	std::map<std::string, double> food_consumption_share_aic;
+	std::map<std::string, double> food_consumption_group_median;
+	bool food_consumption_loaded = false;
+	// ESCALA §17.4.1/G5 (rework.day0_goods): split do orcamento `B_n` por
+	// categoria de bem (ICP 2021 COICOP; `goods_consumption_shares.json`).
+	// Vetor no indice de produto (`ws_.products`), soma 1. Definicao estatica
+	// de boot; nao entra no save. Nacao sem entrada usa o fallback do G2
+	// (share da producao mundial) no consumo — nunca uma share inventada.
+	std::map<std::string, std::vector<double>> goods_consumption_shares;
+	bool goods_consumption_loaded = false;
 	// ------------------------------------------------------------------
 	// ESCALA leva 4 (D-ESC-12 / D-ESC-17): definicoes estaticas do dia 0
 	// realista. `sector_employment_2026` e' o arquivo novo da leva 3
@@ -1464,6 +1484,10 @@ struct WorldState {
 		std::string status;
 		std::string method;
 		std::string group;
+		// C4 (ESCALA §15.4): a linha veio do preenchimento declarado das 9
+		// nacoes `no_data` (mediana do grupo/global). Nao vai ao save: e'
+		// definicao estatica, so' diagnostico.
+		bool proxy = false;
 		bool valid = false;
 	};
 	std::map<std::string, SectorEmployment2026> sector_employment_2026;
@@ -1686,11 +1710,41 @@ struct WorldState {
 	bool day0_realistic = false;
 	bool day0_seeded = false;
 	std::string day0_config_note;
+	// ESCALA §17 (rework.day0_goods): seed da industria de bens (16
+	// categorias). Default FALSE; so' vale com `day0_realistic` ON e mundo
+	// novo. `day0_goods_seeded` impede a segunda semeadura; o load nunca
+	// re-semeia. `goods_production` e' a definicao estatica do G1.
+	bool day0_goods = false;
+	bool day0_goods_seeded = false;
+	GoodsProductionData goods_production;
+	GoodsSeedReport day0_goods_report;
 	// D-MEM-03 (rework.service_tail_aggregate): cauda generica por
 	// cidade x setor. Default COMPILADO FALSE; so' tem efeito com
 	// `day0_realistic` ON (a cauda so' existe la). OFF mantem o caminho por
 	// firma byte a byte. A flag e' configuracao e nao vai ao save.
 	bool service_tail_aggregate = false;
+	// H5 (D-ESC-28): re-ancora da comida pelo PREÇO RELATIVO. Default FALSE e
+	// so' vale com `day0_realistic` ON (mundo novo). `factor` e' a definicao
+	// estatica (`rework.food_price_anchor.factor`, default 1,0); `k_min` e' o
+	// piso declarado; `applied` e' o fator efetivo (pode subir por solvencia da
+	// fazenda). `kNeedPerCapita` NAO muda: a necessidade fisica e' piso de
+	// subsistencia. Nenhum destes campos vai ao save (as consequencias — os
+	// precos — ja' estao em `base_prices`/mercados do save).
+	bool food_price_anchor = false;
+	double food_price_anchor_factor = 1.0;
+	double food_price_anchor_k_min = 0.5;
+	double food_price_anchor_applied = 1.0;
+	double food_price_anchor_solvency = 0.0;
+	std::string food_price_anchor_binding_nation;
+	bool food_price_anchor_solvency_bound = false;
+	bool food_price_anchor_solvency_above_one = false;
+	bool food_price_anchor_applied_done = false;
+	// ESCALA §13.10/§13.11 (rework.basket_reanchor): re-ancora da cesta
+	// NAO-SERVICO pelo DADO ICP (`t` = food/HFCE, `sigma` = service/HFCE) e o
+	// aluguel do modelo de moradia. Default FALSE; so' vale com
+	// `day0_realistic` ON. Configuracao de fluxo: nao vai ao save (nada e'
+	// estado; `t`/`sigma` vem da definicao e o realizado e' derivado todo dia).
+	bool basket_reanchor = false;
 	// D-MEM-04: relatorio da compactacao one-time no load (save antigo com a
 	// flag ON). Transitorio de runtime; nao vai ao save.
 	bool service_aggregate_compacted = false;
@@ -1763,6 +1817,13 @@ struct WorldState {
 	double consumed_total[kMaxProducts] = {};
 	double produced_today[kMaxProducts] = {};
 	double consumed_today[kMaxProducts] = {};
+	// ESCALA §17/G4: demanda FINANCIADA de bens finais das familias no dia
+	// anterior (cidade x produto, `market.effective` apos o consumo). A
+	// producao roda ANTES do consumo, entao este buffer de runtime e' o sinal
+	// que tira a planta do `sold_prev` (G2 declarou o gargalo). Entra no save
+	// (bloco `day0_goods_seed`) para o RT ser bit-exato; save antigo sem o
+	// campo volta vazio e reaquece pelo bootstrap, sem inventar sinal.
+	std::vector<double> goods_demand_prev;
 	// Produtos ativos (set_goods). 21 por padrão (cenário de validação).
 	int products = 21;
 	std::vector<std::string> product_names;

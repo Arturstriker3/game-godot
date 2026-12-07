@@ -22,6 +22,7 @@
 
 #include "sim/day0_realistic.h"
 
+#include "sim/employment.h"
 #include "sim/sim_core.h"
 #include "sim/sim_labor.h"
 #include "sim/sim_types.h"
@@ -303,12 +304,15 @@ void SimCore::seed_day0_realistic() {
 			city.day0_service_jobs_ilo = service_jobs;
 			city.day0_industry_jobs_ilo = national.industry_jobs * weight;
 			city.day0_agri_jobs_ilo = national.agriculture_jobs * weight;
-			// D-ESC-18/19: o desemprego FORMAL sobe para que a metrica ILO
-			// (u_formal x (1 - informal)) reproduza o u_ILO do dado. A forca e'
-			// a mesma; a informalidade absorve o resto. Cap em L.
+			// C1 (ESCALA §15.4-A): o alvo ILOSTAT (UNE_DEAP) e' taxa do
+			// DESEMPREGO, nao a fracao absorvida. A formula antiga
+			// `u_alvo/(1 - informal)` estourava >= 1 em 8 nacoes (AGO, MWI,
+			// LSO, SDN, TCD, GAB, BFA, BWA) e o clamp zerava o emprego ja' no
+			// dia 0. `u_formal = u_alvo`; o estoque informal continua separado
+			// (service_jobs_informal no serviço e o bloco B7 endogeno), com a
+			// semantica de EMP_NIFL = share do emprego, nao absorcao.
 			const double lf = std::max(0.0, city.pop.labor_force);
-			const double formal_u = (1.0 - informal) > 1e-9
-				? (rate->second * lf) / (1.0 - informal) : rate->second * lf;
+			const double formal_u = rate->second * lf;
 			city.pop.unemployed = std::clamp(formal_u, 0.0, lf);
 			city.pop.employed = std::max(0.0, lf - city.pop.unemployed);
 			for (int level = 0; level < kEducationLevels; ++level) {
@@ -341,6 +345,19 @@ void SimCore::seed_day0_realistic() {
 			}
 			city.day0_working_capital = working_capital;
 			city.day0_working_capital_transfer = transfer;
+			// §17.2 (G2): renda/comida do dia 0 para o alvo de VALOR da
+			// industria de bens. Derivado do mesmo plano do servico; nenhum
+			// numero novo.
+			{
+				const double need = std::max(0.0,
+					city.simulation_population * kNeedPerCapita);
+				double local_cost = 0.0;
+				double import_cost = 0.0;
+				double per_ge = 0.0;
+				food_basket_cost(city, need, local_cost, import_cost, per_ge);
+				city.day0_food_spend_value = need * per_ge;
+			}
+			city.day0_household_income = national.income * weight;
 			// ------------------------------------------------------------------
 			// H4 (D-ESC-15) - POOL NAO-FAMILIAS RE-ANCorado na receita.
 			// O ponto fixo pede R = P/h; as familias pagam phi x R e o resto
@@ -467,12 +484,47 @@ void SimCore::seed_day0_realistic() {
 				++allocated;
 			}
 			const double service_cash = std::max(0.0, city.service_cash);
+			// C3 corrigido (ESCALA §15.6-A): `V_posted` e' FLUXO de vagas
+			// NOVAS (C-MATCH, §14), nao estoque. O fluxo do primeiro tick e' a
+			// reposicao natural do E0 semeado (servico + industria +
+			// agricultura), `E0 x separacao_dia` — a mesma taxa que decai o
+			// legado. A EMA nasce desse fluxo convertido em unidades de demanda
+			// (`/ jobs_per_unit`), de modo que o `labor_day` do primeiro tick
+			// calcule a MESMA vaga. O estoque (formal + informal + legado) e'
+			// emprego ja' ocupado e nao vira vaga: semear o estoque inteiro
+			// fazia `service_jobs - posted` clampar em 0 e zerava a folha
+			// informal (`labor.cpp`).
+			const double separation_day = employment::kSeparationRateMonth
+				/ employment::kDaysPerMonth;
+			const double seeded_employment = city.day0_service_jobs_ilo
+				+ city.day0_industry_jobs_ilo + city.day0_agri_jobs_ilo;
+			// C-SEED (ESCALA §15.7.4): v0 = sigma_dia x E0 =
+			// sigma_dia x (1 - s*) x L0. E' o PISO do contrato de fluxo: o
+			// matching consome v (nao `match x v`) e, abaixo de v0, o
+			// `labor.cpp` publica `constrained` com u* implicito.
+			const double posted_flow = std::max(0.0,
+				seeded_employment * separation_day);
+			if (ws_.services_demand) {
+				for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+					city.service_demand_ema[sector] = 0.0;
+					city.service_v_posted[sector] = 0.0;
+				}
+			}
 			for (std::size_t sector = 0; sector < sectors; ++sector) {
+				const ServiceSector& definition = ws_.service_sectors[sector];
+				if (ws_.services_demand) {
+					const double flow_sector = posted_flow
+						* weights[sector] / weight_sum;
+					const double per_unit =
+						service_jobs_per_unit(definition);
+					city.service_demand_ema[sector] = per_unit > 1e-9
+						? flow_sector / per_unit : 0.0;
+					city.service_v_posted[sector] = flow_sector;
+				}
 				const int count = firms_by_sector[sector];
 				if (count <= 0) {
 					continue;
 				}
-				const ServiceSector& definition = ws_.service_sectors[sector];
 				const double jobs_sector = formal_jobs
 					* weights[sector] / weight_sum;
 				const double jobs_each = jobs_sector / count;
@@ -516,6 +568,20 @@ void SimCore::seed_day0_realistic() {
 						definition.id, business.id);
 					ws_.service_businesses.push_back(std::move(business));
 				}
+			}
+			if (ws_.services_demand) {
+				// Marcador: o `seed_services_demand` do primeiro tick nao
+				// reescreve a EMA/V_posted semeados aqui. O publicado e' o
+				// FLUXO de vagas novas, nunca o estoque empregado.
+				city.service_jobs_posted = posted_flow;
+				// C-SEED (ESCALA §15.7.4): o seed entrega o PISO do contrato
+				// de fluxo por construcao: v0 = sigma_dia x (1 - s*) x L0 e
+				// u* = s* = alvo. Nada `constrained` no dia 0.
+				city.service_flow_floor = posted_flow;
+				city.service_flow_constrained = false;
+				city.service_flow_u_implicit = std::clamp(rate->second,
+					0.0, 1.0);
+				city.service_demand_day = ws_.day;
 			}
 			city.day0_seeded = true;
 		}

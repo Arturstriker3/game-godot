@@ -30,6 +30,8 @@
 #include <cmath>
 #include <vector>
 
+using doctest::Approx;
+
 namespace {
 
 void declared_mix(double mix[ogs::kIncomeStrata][ogs::kEducationLevels]) {
@@ -394,4 +396,50 @@ TEST_CASE("R5d: metrica ILO e' monotona e limitada") {
 	(void)ogs::employment::unemployment_ilo_rate(u, force, inf);
 	CHECK(u == without_job);
 	CHECK(inf == 0.3);
+}
+
+TEST_CASE("ESCALA 18.4 C-MATCH-FLOOR-RATE: piso por taxa acompanha L e u nao deriva") {
+	// §18.3.4: com L crescendo (~3,2-3,6%/ano nos quatro), o piso-NIVEL
+	// (sep x E0) fica para tras e v0/(sep x L_t) cai; o piso-TAXA
+	// (sep x (1-s*) x L_t) acompanha a forca do dia e o u* implicito
+	// continua em s*. Numeros do teste (u_alvo SDN-like do C-MATCH-TIME).
+	const double equilibrium = 0.0753;
+	const double separation_month = ogs::employment::kSeparationRateMonth;
+	const double separation_day = separation_month
+		/ ogs::employment::kDaysPerMonth;
+	const double labor0 = 3000.0;
+	const double e0 = (1.0 - equilibrium) * labor0;
+	const double v0 = ogs::employment::flow_floor(equilibrium,
+		separation_day, labor0);
+	// No dia 0 a taxa reproduz o NIVEL do seed: sep x E0.
+	CHECK(v0 == Approx(separation_day * e0).epsilon(1e-12));
+	double prior = v0;
+	for (int year = 1; year <= 3; ++year) {
+		const double ratio = 1.0 + 0.035 * year;
+		const double labor = labor0 * ratio;
+		const double floor_rate = ogs::employment::flow_floor(equilibrium,
+			separation_day, labor);
+		// v0_t cresce PROPORCIONAL a L_t.
+		CHECK(floor_rate == Approx(v0 * ratio).epsilon(1e-12));
+		CHECK(floor_rate / v0 == Approx(ratio).epsilon(1e-12));
+		CHECK(floor_rate > prior);
+		// Postando o piso por TAXA, u* = 1 - v0_t/(sep x L_t) = s*.
+		CHECK(ogs::employment::flow_equilibrium(floor_rate, separation_day,
+			labor) == Approx(equilibrium).epsilon(1e-12));
+		prior = floor_rate;
+	}
+	// Contraprova: o piso-NIVEL do contrato v0 (sep x E0) deriva para cima
+	// com L - e' o que o §18.3.4 mediu no d365.
+	for (int year = 1; year <= 3; ++year) {
+		const double ratio = 1.0 + 0.035 * year;
+		const double labor = labor0 * ratio;
+		const double level_floor = separation_day * e0;
+		CHECK(level_floor == Approx(v0).epsilon(1e-12));
+		const double drifted = ogs::employment::flow_equilibrium(level_floor,
+			separation_day, labor);
+		CHECK(drifted > equilibrium + 0.015 * year);
+		CHECK(drifted > ogs::employment::flow_equilibrium(
+			ogs::employment::flow_floor(equilibrium, separation_day, labor),
+			separation_day, labor) + 0.015 * year);
+	}
 }

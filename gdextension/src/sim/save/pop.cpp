@@ -188,6 +188,14 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	labor["working_age"] = city.pop.working_age;
 	labor["retirees"] = city.pop.retirees;
 	labor["students"] = city.pop.students;
+	// 15.6-A(f): `children` e' derivado de `age_band[0]`, mas a migracao diaria
+	// move a faixa sem re-derivar o escalar (so' o mes demografico o faz). Sem
+	// gravar, o load refazia `children` do `age_band` ja' migrado e o
+	// `students` do dia seguinte divergia no RT (campo derivado recomputado).
+	// Aditivo e SO' com a flag de migracao: save OFF continua byte a byte.
+	if (ws.people_rework.migration) {
+		labor["children"] = city.pop.children;
+	}
 	labor["recruit_reserve"] = city.pop.recruit_reserve;
 	labor["education"] = Array{city.pop.education[0],
 		city.pop.education[1], city.pop.education[2]};
@@ -433,6 +441,14 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 			double(saved_labor.get("retirees", 0.0)));
 		labor_pop.students = std::max(0.0,
 			double(saved_labor.get("students", 0.0)));
+		// 15.6-A(f): restaura o `children` EXATO gravado (pode estar atras do
+		// `age_band[0]` depois do fluxo diario de migracao). Sem o campo
+		// (save antigo/OFF) mantem o comportamento anterior; com ele, o
+		// `students` recomputado logo abaixo usa a mesma memoria do save.
+		if (ws.people_rework.migration && saved_labor.has("children")) {
+			labor_pop.children = std::max(0.0,
+				double(saved_labor.get("children", labor_pop.children)));
+		}
 		labor_pop.recruit_reserve = std::max(0.0,
 			double(saved_labor.get("recruit_reserve", 0.0)));
 		const auto read_levels = [&saved_labor](const char* key,
@@ -769,6 +785,15 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 				city.pop.working_age = saved_working_age;
 				city.pop.retirees = saved_retirees;
 				city.pop.students = saved_students;
+				// 15.6-A(f): mesmo motivo do bloco acima — o
+				// `apply_demography` refez `children` do `age_band`; devolve o
+				// escalar gravado para o proximo `labor_day` partir da mesma
+				// memoria do save.
+				if (ws.people_rework.migration && saved_labor.has("children")) {
+					city.pop.children = std::max(0.0,
+						double(saved_labor.get("children",
+							city.pop.children)));
+				}
 				city.pop.recruit_reserve = saved_recruit;
 				city.pop.dependents = saved_dependents;
 			} else {
@@ -802,6 +827,14 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 						double(saved_labor.get("retirees", city.pop.retirees)));
 					city.pop.students = std::max(0.0,
 						double(saved_labor.get("students", city.pop.students)));
+					// 15.6-A(f): o `apply_demography` acima refez `children`
+					// do `age_band`; o valor gravado e' a memoria do save.
+					if (ws.people_rework.migration
+							&& saved_labor.has("children")) {
+						city.pop.children = std::max(0.0,
+							double(saved_labor.get("children",
+								city.pop.children)));
+					}
 					city.pop.recruit_reserve = std::max(0.0,
 						double(saved_labor.get("recruit_reserve",
 							city.pop.recruit_reserve)));
@@ -812,6 +845,14 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 					// coortes existirem (`children` ainda 0). Recalcula aqui
 					// para o status logo após o load e um save sem tick
 					// fecharem exato.
+					// 15.6-A(f): usa o `children` GRAVADO (o `age_band` ja'
+					// migrou); sem o campo, o derivado abaixo.
+					if (ws.people_rework.migration
+							&& saved_labor.has("children")) {
+						city.pop.children = std::max(0.0,
+							double(saved_labor.get("children",
+								city.pop.children)));
+					}
 					city.pop.students = city.pop.children
 						+ city.pop.studying[0] + city.pop.studying[1];
 					city.pop.dependents = std::max(0.0,
@@ -978,6 +1019,14 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 					city.pop.population = saved_population;
 					city.simulation_population = std::max(0.0,
 						saved_population);
+					// 15.6-A(f): devolve o `children` gravado (ou o derivado,
+					// num save sem o campo) antes de recomputar `students`.
+					if (ws.people_rework.migration
+							&& saved_labor.has("children")) {
+						city.pop.children = std::max(0.0,
+							double(saved_labor.get("children",
+								city.pop.children)));
+					}
 					city.pop.students = city.pop.children
 						+ city.pop.studying[0] + city.pop.studying[1];
 					city.pop.dependents = std::max(0.0,

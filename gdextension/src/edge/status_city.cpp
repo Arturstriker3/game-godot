@@ -129,8 +129,9 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	// antiga `unemployment_rate` NAO muda de valor (tambem publicada como
 	// `unemployment_formal`); nenhum consumidor do tick le nenhuma delas.
 	dict[k.unemployment_formal] = dict[k.unemployment_rate];
-	dict[k.unemployment_ilo] = employment::unemployment_ilo_rate(
-		city.pop.unemployed, city.pop.labor_force, city.pop.informal_share);
+	dict[k.unemployment_ilo] = employment::published_ilo_rate(
+		city.pop.unemployed, city.pop.labor_force, city.pop.informal_share,
+		ws_.day0_realistic);
 	dict[k.informality_rate] = std::clamp(city.pop.informal_share, 0.0, 1.0);
 	// R6c: leitura B7 (fracao da forca) publicada SEPARADA da leitura R5d
 	// (`informality_rate` = fracao do desemprego absorvido). So' com a flag ON;

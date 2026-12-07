@@ -18,6 +18,7 @@
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
+#include "sim/sim_day.h"
 #include "sim/world_state.h"
 
 #include <algorithm>
@@ -258,4 +259,53 @@ TEST_CASE("R5f: OFF nao grava a chave migration_trajectory") {
 	const std::string dump = ogs::save::dump_json(
 		ogs::save::to_value(source.ws, source.core));
 	CHECK(dump.find("migration_trajectory") == std::string::npos);
+}
+
+TEST_CASE("15.6-A(f): load restaura `children` exato e o tick seguinte fecha") {
+	// A migracao diaria move `age_band[0]` sem re-derivar `children` (so' o
+	// mes demografico o faz). O save gravava `students` (derivado do children
+	// STALE), mas nao o `children`; o load o refazia do band ja' migrado e o
+	// `students` do dia seguinte divergia no RT. Com a migracao ON o valor
+	// exato viaja no bloco `labor`.
+	ogs::test::PocketWorld source;
+	source.ws.people_rework.migration = true;
+	ogs::City& city = source.ws.cities[0];
+	ogs::Pop& memory = city.pop;
+	memory.demography_ready = true;
+	const double shares[5] = {0.30, 0.18, 0.28, 0.16, 0.08};
+	const double population = std::max(0.0, memory.population);
+	for (int band = 0; band < ogs::kAgeBands; ++band) {
+		memory.age_band[band] = population * shares[band];
+	}
+	source.core.apply_demography(city);
+	memory.studying[0] = 1200.0;
+	memory.studying[1] = 800.0;
+	// Fluxo de migracao: a faixa cai, o escalar `children` fica atras.
+	memory.age_band[0] -= 3.0;
+	memory.students = memory.children + memory.studying[0]
+		+ memory.studying[1];
+	memory.dependents = std::max(0.0,
+		memory.population - memory.labor_force);
+	const double stale_children = memory.children;
+	const double stale_students = memory.students;
+	REQUIRE(stale_children != memory.age_band[0]);
+
+	const ogs::save::Value saved = ogs::save::to_value(
+		source.ws, source.core);
+
+	ogs::test::PocketWorld target;
+	target.ws.people_rework.migration = true;
+	ogs::save::from_value(target.ws, target.core, saved);
+	CHECK(target.ws.cities[0].pop.children == stale_children);
+	CHECK(target.ws.cities[0].pop.students == stale_students);
+
+	ogs::tick_day(source.ws, source.core);
+	ogs::tick_day(target.ws, target.core);
+	// O proximo `labor_day` recomputa `students` do `children`: a memoria tem
+	// de ser a mesma dos dois lados (o fixture de bolso diverge em
+	// `foreign_cash` por falta de definicao, fora deste bloco).
+	CHECK(source.ws.cities[0].pop.children
+		== target.ws.cities[0].pop.children);
+	CHECK(source.ws.cities[0].pop.students
+		== target.ws.cities[0].pop.students);
 }

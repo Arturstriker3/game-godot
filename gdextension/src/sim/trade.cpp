@@ -3,6 +3,7 @@
 #include "sim_core.h"
 
 #include "bop.h"
+#include "goods_seed.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -50,6 +51,18 @@ constexpr int kFoodScanBudget = 1024;
 struct FoodScanTail {
 	int radius = 0;  // primeiro raio NÃO varrido (fronteira de retomada)
 	int budget = 0;  // células que sobraram do orçamento da varredura
+};
+
+// §17.12 leva A (candidata 3): partilha DERIVADA da sobra do teto entre a
+// camada nacional e a mundial. A nacional serve o deficit que a propria nacao
+// consegue cobrir (`min(oferta vendavel, deficit)` por produto/nacao); a
+// mundial serve o que sobra desse deficit (`max(0, deficit - oferta)`), que e'
+// exatamente a "demanda nao-atendivel localmente". Nada de constante nova: os
+// dois numeros saem do estado do dia (mesma conta de
+// `trade_national`/`trade_world`: `city_input_demand` + estoque + transito).
+struct LayerDemandTons {
+	double national = 0.0;
+	double world = 0.0;
 };
 }  // namespace
 
@@ -195,6 +208,8 @@ void SimCore::trade_food() {
 	std::size_t shipments = shared_shipment_cap
 		? static_cast<std::size_t>(std::max(0, ws_.shipments_today)) : 0;
 	const std::size_t shipments_start = shipments;
+	// Medicao: toneladas de comida efetivamente importadas no dia.
+	double food_tons_day = 0.0;
 
 	{
 	OGS_SIM_ZONE(kPhaseTradeFoodPrep);
@@ -246,8 +261,10 @@ void SimCore::trade_food() {
 		}
 	}
 	if (buyers.empty()) {
+		ws_.r3.note("food_buyers", "", 0.0);
 		return;
 	}
+	ws_.r3.note("food_buyers", "", static_cast<double>(buyers.size()));
 
 	// Quantos vendedores existem no mundo hoje. Sem nenhum, nenhum comprador
 	// pode ser atendido: sair aqui evita varrer a grade inteira por comprador
@@ -1242,6 +1259,7 @@ void SimCore::trade_food() {
 			}
 			remaining -= ge;
 			++shipments;
+			food_tons_day += amount_tons;
 		}
 		}
 		}
@@ -1252,6 +1270,7 @@ void SimCore::trade_food() {
 	// Medicao (so com a sonda): embarques de comida do dia.
 	ws_.r3.note("shipments_food", "",
 		static_cast<double>(shipments - shipments_start));
+	ws_.r3.note("food_import_tons", "", food_tons_day);
 }
 void SimCore::trade_goods() {
 	// Comércio inter-cidades de TODOS os bens não alimentares (insumos e bens
@@ -1271,7 +1290,29 @@ void SimCore::trade_goods() {
 	const std::size_t city_count = ws_.cities.size();
 	// Necessidade diária de insumo por cidade/produto (capacidade nominal,
 	// não a produção do dia: o estoque-alvo é o que mantém a fábrica operando).
-	const std::vector<double> city_demand = city_input_demand();
+	std::vector<double> city_demand = city_input_demand();
+	// ESCALA §17/G4 (combo day0_realistic + basket_reanchor + day0_goods):
+	// o comprador FAMILIA de bens finais entra no mesmo `trade_goods` que ja'
+	// atende insumo. O alvo e' estoque de varejo (`daily x cover_days`), nao
+	// spot: a compra chega pelo `phase_arrival` existente. `daily` e' a
+	// demanda FINANCIADA de ontem (G5); sem sinal, nao ha' pedido.
+	const bool g4_retail = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	if (g4_retail && ws_.goods_demand_prev.size() == city_demand.size()) {
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			for (int product = 0; product < ws_.products; ++product) {
+				if (!goods_seed::is_final_goods(
+						ws_.product_names[static_cast<std::size_t>(product)])) {
+					continue;
+				}
+				const std::size_t offset =
+					ci * static_cast<std::size_t>(ws_.products)
+					+ static_cast<std::size_t>(product);
+				city_demand[offset] += std::max(0.0,
+					ws_.goods_demand_prev[offset]);
+			}
+		}
+	}
 	// Trânsito a caminho da cidade, por produto.
 	std::vector<double> in_transit(city_demand.size(), 0.0);
 	for (const Shipment& shipment : ws_.in_transit) {
@@ -1565,9 +1606,20 @@ void SimCore::trade_goods() {
 				// EXTERNO; outra cidade do mesmo país usa o sub-saldo.
 				const bool abroad = seller.nation != buyer_city.nation;
 				const double unit_cost = offer.unit_cost;
+				// G4: familia e' a compradora FINAL do varejo. Como no
+				// `trade_food` (mesmo precedente), quando firma+governo nao
+				// cobrem a carga a poupanca das familias paga; o bem chega ao
+				// mercado e ela o compra no dia seguinte — o mesmo dinheiro,
+				// nao uma transferencia nova. Sem a flag, so' firma+governo.
+				const double savings = g4_retail
+					? (ws_.external_rework.freight_owner
+						? household_payable(buyer_city.pop)
+						: std::max(0.0, buyer_city.pop.savings))
+					: 0.0;
 				const double payable = buyer_city.trade_firm_room(abroad,
 						amount * unit_cost)
-					+ std::max(0.0, buyer_city.government_budget);
+					+ std::max(0.0, buyer_city.government_budget)
+					+ savings;
 				if (amount * unit_cost > payable) {
 					amount = unit_cost > 0.0 ? payable / unit_cost : 0.0;
 				}
@@ -1613,9 +1665,14 @@ void SimCore::trade_goods() {
 					buyer_city.trade_firm_room(abroad));
 				const double gov_share = std::min(total_cost - firm_share,
 					std::max(0.0, buyer_city.government_budget));
-				const double paid = firm_share + gov_share;
+				const double savings_share = g4_retail
+					? std::max(0.0, total_cost - firm_share - gov_share) : 0.0;
+				const double paid = firm_share + gov_share + savings_share;
 				if (paid <= 1e-9) {
 					continue;
+				}
+				if (savings_share > 0.0) {
+					charge_households(buyer_city.pop, savings_share);
 				}
 				const double goods_value = amount * offer.origin_anchor;
 				const double freight = amount * offer.unit_freight;
@@ -1787,6 +1844,156 @@ void SimCore::phase_national() {
 	trade_national();
 }
 
+void SimCore::ensure_shipment_plan() {
+	// §17.12 leva A (candidatas 3 e 4). O teto global de 1024 NAO muda
+	// (candidata 1 fica para a leva B); o que muda e' COMO ele e' partido:
+	// a comida reserva o volume de importacao do dia e a sobra vai para
+	// nacional x mundial na proporcao do que cada uma consegue atender.
+	const bool combo = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	if (!combo) {
+		return;
+	}
+	if (shipment_plan_day_ == ws_.day) {
+		return;  // plano do dia ja' calculado (a nacional roda 2x por dia)
+	}
+	shipment_plan_day_ = ws_.day;
+	const std::size_t shared = kMaxShipmentsPerDayShared;
+	const std::size_t city_count = ws_.cities.size();
+	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
+
+	// 1. Posicao alimentar que o `trade_food` vai encontrar. O `trade_food`
+	// roda em `phase_trade`, DEPOIS de `phase_income` consumir a refeicao do
+	// dia; aqui (4c-bis, logo apos a producao) o estoque ainda tem essa
+	// refeicao. Descontar um dia de necessidade reproduz a posicao da fase —
+	// declarado, sem numero novo.
+	std::vector<double> food_ge(city_count, 0.0);
+	for (std::size_t i = 0; i < city_count; ++i) {
+		const City& city = ws_.cities[i];
+		double ge = 0.0;
+		for (int slot = 0; slot < static_cast<int>(ws_.food_products.size());
+				++slot) {
+			const int product = food_product(slot);
+			ge += city.markets[product].stock * food_calories(product);
+		}
+		food_ge[i] = ge;
+	}
+	for (const Shipment& shipment : ws_.in_transit) {
+		const auto found = ws_.city_lookup.find(shipment.to_city);
+		if (found == ws_.city_lookup.end()) {
+			continue;
+		}
+		food_ge[static_cast<std::size_t>(found->second)] += shipment.amount
+			* food_calories(shipment.product);
+	}
+	// Necessidade fisica do dia pela POPULACAO — a mesma conta do portao de
+	// comida (`population x kNeedPerCapita`). O campo `pop.need` NAO serve
+	// aqui: o `phase_reset` o zera antes desta fase, entao le-lo dava zero e a
+	// reserva nascia so' com a folga (8); a comida ficava com as sobras do
+	// teto e TWN/XKX/LCA zeravam no d10 (sonda goods_flow_on10). Sem cesta
+	// alimentar no mundo (fixtures), nao ha' comida a reservar.
+	const bool has_food_basket = !ws_.food_products.empty();
+	double food_need_ge = 0.0;
+	double food_sellable_ge = 0.0;
+	for (std::size_t i = 0; i < city_count; ++i) {
+		const City& city = ws_.cities[i];
+		const double need_ge = has_food_basket
+			? city.simulation_population * kNeedPerCapita : 0.0;
+		const double after_meal = std::max(0.0, food_ge[i] - need_ge);
+		food_sellable_ge += std::max(0.0, after_meal - need_ge);
+		food_need_ge += std::max(0.0,
+			need_ge * ws_.inventory_cover_days - after_meal);
+	}
+	// Reserva: volume importavel do dia (a NECESSIDADE medida) / lote medio do
+	// porto. `kPortBaseTons` e' a capacidade-base do cais ja' declarada
+	// (logistics), usada aqui como lote medio — nenhuma constante nova. A
+	// folga pequena reusa `kFoodPlanSlack` (mesma folga do plano de comida).
+	const double importable = food_need_ge;
+	std::size_t reserve = 0;
+	if (importable > 1e-9) {
+		reserve = static_cast<std::size_t>(
+			std::ceil(importable / kPortBaseTons));
+	}
+	reserve = std::min(shared, reserve
+		+ static_cast<std::size_t>(kFoodPlanSlack));
+	shipment_plan_food_reserve_ = reserve;
+
+	// 2. Demanda de insumo industrial por camada (mesma conta das camadas:
+	// necessidade diaria das construcoes + estoque + transito).
+	const std::vector<double> city_demand = city_input_demand();
+	std::vector<double> in_transit(city_demand.size(), 0.0);
+	for (const Shipment& shipment : ws_.in_transit) {
+		const auto found = ws_.city_lookup.find(shipment.to_city);
+		if (found == ws_.city_lookup.end()) {
+			continue;
+		}
+		const std::size_t offset =
+			static_cast<std::size_t>(found->second) * n_products
+			+ static_cast<std::size_t>(shipment.product);
+		if (offset < in_transit.size()) {
+			in_transit[offset] += shipment.amount;
+		}
+	}
+	LayerDemandTons demand;
+	for (int product = 0; product < ws_.products; ++product) {
+		if (food_calories(product) > 0.0) {
+			continue;  // cesta alimentar: `trade_food`
+		}
+		std::map<std::string, std::array<double, 2>> by_nation;
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const City& city = ws_.cities[ci];
+			const std::size_t offset = ci * n_products
+				+ static_cast<std::size_t>(product);
+			const double daily = city_demand[offset];
+			const double stock = std::max(0.0, city.markets[product].stock);
+			double gap = 0.0;
+			if (daily > 1e-9) {
+				gap = std::max(0.0, daily * ws_.inventory_cover_days
+					- (stock + in_transit[offset]));
+			}
+			const double sellable = std::max(0.0, stock - daily);
+			std::array<double, 2>& row = by_nation[city.nation];
+			row[0] += sellable;
+			row[1] += gap;
+		}
+		for (const auto& row : by_nation) {
+			const double servable = std::min(row.second[0], row.second[1]);
+			demand.national += servable;
+			demand.world += std::max(0.0, row.second[1] - row.second[0]);
+		}
+	}
+	const std::size_t remaining = shared - std::min(shared, reserve);
+	const double total = demand.national + demand.world;
+	double national_share = 0.0;
+	if (total > 1e-9) {
+		national_share = demand.national / total;
+	} else if (demand.world > 0.0) {
+		national_share = 0.0;
+	} else {
+		// Sem demanda medida: nenhuma camada tem o que mover; a comida fica com
+		// a propria reserva e o resto nao e' gasto em embarque vazio.
+		national_share = 0.0;
+	}
+	const std::size_t national_extra = static_cast<std::size_t>(
+		static_cast<double>(remaining) * national_share);
+	shipment_plan_national_cap_ = reserve + national_extra;
+	// A mundial para na sobra do teto (a reserva da comida nunca e' consumida
+	// pelas camadas de insumo).
+	shipment_plan_world_cap_ = shared - reserve;
+	if (ws_.r3.enabled) {
+		ws_.r3.note("shipment_food_reserve", "",
+			static_cast<double>(reserve));
+		ws_.r3.note("shipment_national_cap", "",
+			static_cast<double>(shipment_plan_national_cap_));
+		ws_.r3.note("shipment_world_budget", "",
+			static_cast<double>(shared - reserve));
+		ws_.r3.note("food_need_ge", "", food_need_ge);
+		ws_.r3.note("food_sellable_ge", "", food_sellable_ge);
+		ws_.r3.note("layer_demand_national", "", demand.national);
+		ws_.r3.note("layer_demand_world", "", demand.world);
+	}
+}
+
 void SimCore::trade_national() {
 	// R3a - camada nacional (`rework.external.national_layer`). Antes da
 	// exportacao ao fantasma (`phase_raw`), o excedente de uma cidade atende a
@@ -1809,6 +2016,20 @@ void SimCore::trade_national() {
 	if (ws_.cities.empty() || ws_.products <= 0) {
 		return;
 	}
+	// ESCALA §13.10/§17 (Maslow e' lei): teto compartilhado de embarques.
+	// A camada nacional/mundial move INSUMO industrial (a comida fica no
+	// `trade_food`). Com o combo G4 ligado (`day0_goods` + `basket_reanchor`)
+	// o teto do dia vem do PLANO DERIVADO (§17.12 leva A): a comida reserva o
+	// volume de importacao do dia e a sobra e' partida entre nacional e
+	// mundial pela demanda que cada uma consegue atender (`ensure_shipment_plan`).
+	// Sem o combo a regra e' a de antes (bit a bit): o teto cheio.
+	const bool combo = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	if (combo) {
+		ensure_shipment_plan();
+	}
+	const std::size_t shipment_cap = combo
+		? shipment_plan_national_cap_ : kMaxShipmentsPerDayShared;
 	OGS_SIM_ZONE(kPhaseTradeNational);
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
@@ -1948,7 +2169,7 @@ void SimCore::trade_national() {
 					return left.city_index < right.city_index;
 				});
 			for (NatBuyer& buyer : buyers) {
-				if (shipments >= kMaxShipmentsPerDayShared) {
+				if (shipments >= shipment_cap) {
 					break;
 				}
 				City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
@@ -1971,8 +2192,7 @@ void SimCore::trade_national() {
 					city_port, city_to_port_dist, seller_indices,
 					ladder_params, offers);
 				for (const ArbOffer& offer : offers) {
-					if (remaining <= 1e-9
-							|| shipments >= kMaxShipmentsPerDayShared) {
+					if (remaining <= 1e-9 || shipments >= shipment_cap) {
 						break;
 					}
 					City& seller = ws_.cities[static_cast<std::size_t>(
@@ -2040,6 +2260,16 @@ void SimCore::trade_world() {
 		return;
 	}
 	ws_.world_price.ensure(ws_.products);
+	// Mesmo piso da camada nacional (§13.10/§17, Maslow): com o combo G4 a
+	// camada mundial para na sobra do teto medida pelo plano do dia — a
+	// reserva de comida derivada nunca e' consumida pelas camadas de insumo.
+	const bool combo = ws_.day0_goods && ws_.day0_realistic
+		&& ws_.basket_reanchor;
+	if (combo) {
+		ensure_shipment_plan();
+	}
+	const std::size_t shipment_cap = combo
+		? shipment_plan_world_cap_ : kMaxShipmentsPerDayShared;
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
 
@@ -2121,6 +2351,7 @@ void SimCore::trade_world() {
 
 	std::size_t shipments = static_cast<std::size_t>(
 		std::max(0, ws_.shipments_today));
+	const std::size_t shipments_start = shipments;
 	for (int product = 0; product < ws_.products; ++product) {
 		if (food_calories(product) > 0.0) {
 			continue;  // cesta alimentar: `trade_food` (prioridade de fase)
@@ -2162,7 +2393,7 @@ void SimCore::trade_world() {
 				return left.city_index < right.city_index;
 			});
 		for (WorldBuyer& buyer : buyers) {
-			if (shipments >= kMaxShipmentsPerDayShared) {
+			if (shipments >= shipment_cap) {
 				break;
 			}
 			City& buyer_city = ws_.cities[static_cast<std::size_t>(buyer.city_index)];
@@ -2214,8 +2445,7 @@ void SimCore::trade_world() {
 				ws_.r3.note("world_demand", buyer_city.nation, remaining);
 			}
 			for (const ArbOffer& offer : offers) {
-				if (remaining <= 1e-9
-						|| shipments >= kMaxShipmentsPerDayShared) {
+				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
 				}
 				City& seller = ws_.cities[static_cast<std::size_t>(
@@ -2245,6 +2475,10 @@ void SimCore::trade_world() {
 		}
 	}
 	ws_.shipments_today = static_cast<int>(shipments);
+	// Medicao (so com a sonda): embarques de bens da camada MUNDIAL no dia
+	// (delta desta camada; `shipments` e' cumulativo desde `trade_food`).
+	ws_.r3.note("shipments_world", "",
+		static_cast<double>(shipments - shipments_start));
 }
 
 

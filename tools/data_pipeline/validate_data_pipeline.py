@@ -11,7 +11,8 @@ Checa, para cada JSON que existir:
   * nenhuma nação em `nations` sem entrada em `no_data` e vice-versa;
   * nenhum NaN/Infinity em qualquer número;
   * invariantes por dataset (soma de `share_level`, soma dos pesos de morte,
-    monotonicidade da série urbana, faixas de idade esperadas).
+    monotonicidade da série urbana, faixas de idade esperadas, shares das 16
+    categorias de bens e status `ok`/`stale`/`proxy`/`no_data`).
 
 Uso:
 
@@ -47,8 +48,14 @@ DATASETS = {
     "service_consumption_shares": os.path.join(
         ECO_DIR, "service_consumption_shares.json"
     ),
+    "food_consumption_shares": os.path.join(
+        ECO_DIR, "food_consumption_shares.json"
+    ),
     "sector_employment_2026": os.path.join(
         ECO_DIR, "sector_employment_2026.json"
+    ),
+    "goods_production_2026": os.path.join(
+        ECO_DIR, "goods_production_2026.json"
     ),
 }
 
@@ -104,14 +111,33 @@ def check_coverage(name: str, payload: dict, errors: List[str]) -> None:
         errors.append(
             "%s: cobertura incoerente (%s + %s != %s)" % (name, with_data, no_data, total)
         )
-    listed = {entry["nation"] for entry in cov.get("no_data", [])}
+    entries = cov.get("no_data", []) or []
+    # C4 (ESCALA §15.4): nacao `no_data` preenchida por PROXY declarado
+    # (`proxy: true` / `proxy_status: "proxy"`) continua na lista como
+    # PROVENIENCIA do preenchimento, mas NAO e' mais ausencia de dado: ela
+    # entra em `nations` e nao conta em `nations_no_data` (a contagem ja'
+    # publicada no coverage e' `nations_with_data=179, nations_no_data=0`).
+    def _proxy_filled(entry: dict) -> bool:
+        return entry.get("proxy_status") == "proxy" or entry.get("proxy") is True
+
+    listed = {entry["nation"] for entry in entries
+              if isinstance(entry, dict) and not _proxy_filled(entry)}
+    filled = {entry["nation"] for entry in entries
+              if isinstance(entry, dict) and _proxy_filled(entry)}
+    if no_data is not None and len(listed) != no_data:
+        errors.append("%s: nations_no_data=%s != %s entradas sem proxy"
+                      % (name, no_data, len(listed)))
     present = set((payload.get("nations") or {}).keys())
     if present & listed:
         errors.append("%s: nacao em `nations` e em `no_data`: %s"
                       % (name, sorted(present & listed)))
-    if present | listed != set(nation_codes.game_ids()):
+    missing_proxy = filled - present
+    if missing_proxy:
+        errors.append("%s: proxy em `no_data` fora de `nations`: %s"
+                      % (name, sorted(missing_proxy)))
+    if present | listed | filled != set(nation_codes.game_ids()):
         errors.append("%s: nacoes do jogo nao classificadas: %s"
-                      % (name, sorted(set(nation_codes.game_ids()) - present - listed)))
+                      % (name, sorted(set(nation_codes.game_ids()) - present - listed - filled)))
 
 
 def check_finite(name: str, payload: dict, errors: List[str]) -> None:
@@ -224,6 +250,55 @@ def check_service(name: str, payload: dict, errors: List[str]) -> None:
                 )
 
 
+def check_food(name: str, payload: dict, errors: List[str]) -> None:
+    for code, entry in payload["nations"].items():
+        if entry.get("year") != payload.get("year"):
+            errors.append("%s: %s com ano != year" % (name, code))
+        hfce = entry.get("share_food_hfce")
+        aic = entry.get("share_food_aic")
+        if hfce is None or not (0.0 < hfce < 1.0):
+            errors.append("%s: %s share_food_hfce fora de (0,1): %s"
+                          % (name, code, hfce))
+        if aic is None or not (0.0 < aic < 1.0):
+            errors.append("%s: %s share_food_aic fora de (0,1): %s"
+                          % (name, code, aic))
+        if hfce is not None and aic is not None and aic > hfce + 1e-6:
+            errors.append(
+                "%s: %s share_food_aic > share_food_hfce (AIC deveria ser o "
+                "denominador maior): %s > %s" % (name, code, aic, hfce)
+            )
+        food = entry.get("food_ppp_usd_bn")
+        hfce_bn = entry.get("hfce_ppp_usd_bn")
+        aic_bn = entry.get("aic_ppp_usd_bn")
+        if food is None or hfce_bn is None or aic_bn is None:
+            errors.append("%s: %s sem food/hfce/aic_ppp_usd_bn" % (name, code))
+        elif not (0.0 < food < hfce_bn <= aic_bn):
+            errors.append(
+                "%s: %s despesas fora de 0 < food < hfce <= aic: %s/%s/%s"
+                % (name, code, food, hfce_bn, aic_bn)
+            )
+        per_capita = entry.get("food_ppp_usd_per_capita_year")
+        if per_capita is not None and per_capita <= 0:
+            errors.append("%s: %s food per capita <= 0: %s"
+                          % (name, code, per_capita))
+    groups = payload.get("group_medians") or {}
+    for group in ("LIC", "LMC", "UMC", "HIC"):
+        block = groups.get(group) or {}
+        if not isinstance(block.get("n"), int):
+            errors.append("%s: group_medians[%s] sem n" % (name, group))
+            continue
+        if block["n"] > 0:
+            median = block.get("median_share_food_hfce")
+            if median is None or not (0.0 < median < 1.0):
+                errors.append("%s: group_medians[%s] mediana invalida: %s"
+                              % (name, group, median))
+    world = (payload.get("diagnostics") or {}).get(
+        "world_share_food_hfce_weighted")
+    if world is None or not (0.0 < world < 1.0):
+        errors.append("%s: world_share_food_hfce_weighted invalido: %s"
+                      % (name, world))
+
+
 def check_sector_employment(name: str, payload: dict, errors: List[str]) -> None:
     statuses: Dict[str, int] = {}
     for code, entry in payload["nations"].items():
@@ -298,23 +373,251 @@ def check_sector_employment(name: str, payload: dict, errors: List[str]) -> None
         errors.append("%s: proxy global invalido" % name)
 
 
+GOODS_CATEGORIES = [
+    "clothes", "shoes", "phone", "computer", "gasoline", "medicine",
+    "antibiotics", "vaccines", "furniture", "luxury_furniture", "appliances",
+    "alcohol", "premium_spirits", "jewelry", "car", "drone",
+]
+GOODS_STATUSES = ("ok", "stale", "proxy", "no_data")
+GOODS_OK_MIN_YEAR = 2023
+GOODS_STALE_MIN_YEAR = 2000
+GROUPS5 = ("HIC", "UMC", "LMC", "LIC", "INX")
+
+
+def check_goods_production(name: str, payload: dict, errors: List[str]) -> None:
+    ids = set(nation_codes.game_ids())
+    goods = payload.get("goods") or {}
+    if set(goods) != set(GOODS_CATEGORIES):
+        errors.append(
+            "%s: categorias %s != 16 esperadas" % (name, sorted(goods))
+        )
+    coverage = payload.get("coverage") or {}
+    by_category = coverage.get("by_category") or {}
+    by_group = coverage.get("by_group") or {}
+    group_category = coverage.get("by_group_category") or {}
+
+    for cat in GOODS_CATEGORIES:
+        block = goods.get(cat)
+        if not block:
+            errors.append("%s: categoria ausente `%s`" % (name, cat))
+            continue
+        nations = block.get("nations") or {}
+        present = set(nations)
+        if present != ids:
+            errors.append(
+                "%s/%s: nacoes faltando=%s extra=%s"
+                % (name, cat, sorted(ids - present), sorted(present - ids))
+            )
+        counts = {status: 0 for status in GOODS_STATUSES}
+        shares_sum = 0.0
+        values_sum = 0.0
+        for iso, record in nations.items():
+            if iso not in ids:
+                errors.append("%s/%s: nacao fora de nations.json: %s" % (name, cat, iso))
+                continue
+            value = record.get("value_usd")
+            if value is None or value < 0:
+                errors.append("%s/%s/%s: value_usd invalido: %s" % (name, cat, iso, value))
+            else:
+                values_sum += value
+            share = record.get("share")
+            if share is None or not (0.0 <= share <= 1.0):
+                errors.append("%s/%s/%s: share fora de [0,1]: %s" % (name, cat, iso, share))
+            else:
+                shares_sum += share
+            status = record.get("status")
+            counts[status] = counts.get(status, 0) + 1
+            year = record.get("year")
+            if status == "ok":
+                if not isinstance(year, int) or year < GOODS_OK_MIN_YEAR:
+                    errors.append("%s/%s/%s: ok com year=%s" % (name, cat, iso, year))
+            elif status == "stale":
+                if not isinstance(year, int) or not (GOODS_STALE_MIN_YEAR <= year <= 2022):
+                    errors.append("%s/%s/%s: stale com year=%s" % (name, cat, iso, year))
+            elif status == "proxy":
+                if record.get("group_n") is None and not record.get("proxy_reason"):
+                    errors.append("%s/%s/%s: proxy sem group_n/proxy_reason" % (name, cat, iso))
+                if year is not None:
+                    errors.append("%s/%s/%s: proxy com year=%s" % (name, cat, iso, year))
+            elif status == "no_data":
+                if record.get("value_usd") not in (0, 0.0):
+                    errors.append("%s/%s/%s: no_data com value_usd!=0" % (name, cat, iso))
+            else:
+                errors.append("%s/%s/%s: status inesperado: %s" % (name, cat, iso, status))
+            export_share = record.get("export_share")
+            if export_share is not None and not (0.0 <= export_share <= 1.0):
+                errors.append("%s/%s/%s: export_share fora de [0,1]: %s"
+                              % (name, cat, iso, export_share))
+            raw = record.get("export_share_raw")
+            if raw is not None and raw < 0:
+                errors.append("%s/%s/%s: export_share_raw negativo" % (name, cat, iso))
+            within = record.get("within_class")
+            if within is not None and not (0.0 <= within <= 1.0):
+                errors.append("%s/%s/%s: within_class fora de [0,1]: %s"
+                              % (name, cat, iso, within))
+            class_share = record.get("class_share_of_manufacturing")
+            if class_share is not None and not (0.0 <= class_share <= 1.0):
+                errors.append("%s/%s/%s: class_share_of_manufacturing fora de [0,1]: %s"
+                              % (name, cat, iso, class_share))
+
+        if abs(shares_sum - 1.0) > 1e-6:
+            errors.append("%s/%s: shares somam %.9f" % (name, cat, shares_sum))
+        world = block.get("world_value_usd")
+        if world is None or world <= 0:
+            errors.append("%s/%s: world_value_usd invalido: %s" % (name, cat, world))
+        elif abs(world - values_sum) > 1e-6 * max(1.0, world):
+            errors.append("%s/%s: world_value_usd %.3f != soma %.3f"
+                          % (name, cat, world, values_sum))
+        declared = block.get("status_counts") or {}
+        for status in GOODS_STATUSES:
+            if declared.get(status, 0) != counts[status]:
+                errors.append("%s/%s: status_counts[%s]=%s != %s"
+                              % (name, cat, status, declared.get(status, 0), counts[status]))
+        if cat in ("luxury_furniture", "premium_spirits"):
+            unit = block.get("unit_value_split") or {}
+            if unit.get("method") != "unit_value_p90_global":
+                errors.append("%s/%s: unit_value_split.method != unit_value_p90_global" % (name, cat))
+            above = unit.get("above_share")
+            if above is None or not (0.0 < above <= 1.0):
+                errors.append("%s/%s: above_share invalido: %s" % (name, cat, above))
+            if counts.get("proxy", 0) != len(ids):
+                errors.append("%s/%s: luxury/premium deveria ser proxy em todas as nacoes" % (name, cat))
+        if cat == "drone":
+            if counts.get("proxy", 0) != len(ids):
+                errors.append("%s/%s: drone deveria ser proxy em todas as nacoes" % (name, cat))
+
+        declared_cat = by_category.get(cat) or {}
+        for status in GOODS_STATUSES:
+            if declared_cat.get(status, 0) != counts[status]:
+                errors.append("%s: coverage.by_category[%s][%s]=%s != %s"
+                              % (name, cat, status, declared_cat.get(status, 0), counts[status]))
+
+    # cobertura por grupo: cada celula nacao x categoria conta uma vez
+    expected_group = {group: {status: 0 for status in GOODS_STATUSES}
+                      for group in GROUPS5}
+    expected_group_cat: Dict[str, Dict[str, Dict[str, int]]] = {}
+    income = payload.get("income_group_by_nation") or {}
+    if set(income) != ids:
+        errors.append("%s: income_group_by_nation nao cobre as nacoes do jogo" % name)
+    for cat in GOODS_CATEGORIES:
+        for iso, record in (goods.get(cat, {}).get("nations") or {}).items():
+            group = income.get(iso, "INX")
+            status = record.get("status")
+            if group in expected_group and status in GOODS_STATUSES:
+                expected_group[group][status] += 1
+                expected_group_cat.setdefault(group, {}).setdefault(
+                    cat, {s: 0 for s in GOODS_STATUSES}
+                )[status] += 1
+    for group in GROUPS5:
+        declared = by_group.get(group) or {}
+        for status in GOODS_STATUSES:
+            if declared.get(status, 0) != expected_group[group][status]:
+                errors.append("%s: coverage.by_group[%s][%s]=%s != %s"
+                              % (name, group, status, declared.get(status, 0),
+                                 expected_group[group][status]))
+        for cat in GOODS_CATEGORIES:
+            declared_cat = (group_category.get(group) or {}).get(cat) or {}
+            for status in GOODS_STATUSES:
+                expected = expected_group_cat.get(group, {}).get(cat, {}).get(status, 0)
+                if declared_cat.get(status, 0) != expected:
+                    errors.append(
+                        "%s: by_group_category[%s][%s][%s]=%s != %s"
+                        % (name, group, cat, status, declared_cat.get(status, 0), expected)
+                    )
+
+    total_cells = len(GOODS_CATEGORIES) * len(ids)
+    if sum(sum(v.values()) for v in expected_group.values()) != total_cells:
+        errors.append("%s: by_group nao soma %d celulas nacao x categoria" % (name, total_cells))
+
+    if not payload.get("anchor_check"):
+        errors.append("%s: sem anchor_check" % name)
+    unit = payload.get("unit_value_split") or {}
+    for kind in ("furniture", "spirits"):
+        block = unit.get(kind) or {}
+        cut = block.get("p90_usd_per_kg")
+        if cut is None or cut <= 0:
+            errors.append("%s: unit_value_split.%s sem p90 valido" % (name, kind))
+    if not payload.get("verification"):
+        errors.append("%s: sem bloco verification (substituicoes declaradas)" % name)
+
+
 CHECKS = {
     "education_attainment": check_education,
     "mortality_by_age_2026": check_mortality,
     "urban_trajectory_wup": check_urban,
     "labor_market_2026": check_labor,
     "service_consumption_shares": check_service,
+    "food_consumption_shares": check_food,
     "sector_employment_2026": check_sector_employment,
+    "goods_production_2026": check_goods_production,
 }
+
+
+def write_coverage_report(path: str, name: str, payload: dict,
+                          errors: List[str]) -> None:
+    """Relatorio de cobertura publicado fora do repo (G:/opengs_tmp/...)."""
+    cov = payload.get("coverage") or {}
+    report = {
+        "dataset": name,
+        "retrieved": payload.get("retrieved"),
+        "generated_from": os.path.relpath(DATASETS[name], ROOT).replace("\\", "/"),
+        "sha256_json": common_sha(DATASETS[name]),
+        "sources": [
+            {key: src.get(key) for key in (
+                "id", "file", "publisher", "url", "retrieved", "bytes",
+                "sha256", "role", "vintage",
+            )}
+            for src in (payload.get("sources") or [])
+        ],
+        "coverage": {
+            "nations_total": cov.get("nations_total"),
+            "nations_with_data": cov.get("nations_with_data"),
+            "nations_no_data": cov.get("nations_no_data"),
+            "nations_by_status": cov.get("by_status"),
+            "by_method": cov.get("by_method"),
+            "by_category": cov.get("by_category"),
+            "by_group": cov.get("by_group"),
+            "by_group_category": cov.get("by_group_category"),
+            "top5_by_category": cov.get("top5_by_category"),
+        },
+        "anchor_check": payload.get("anchor_check"),
+        "unit_value_split": payload.get("unit_value_split"),
+        "validation": {
+            "ok": not errors,
+            "errors": errors,
+        },
+        "needs_verification": payload.get("verification"),
+    }
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=False)
+        fh.write("\n")
+    print("relatorio: %s" % path)
+
+
+def common_sha(path: str) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--dataset", default=None, help="valida so um dataset")
+    ap.add_argument("--report", default=None,
+                    help="grava relatorio de cobertura do goods_production_2026")
     args = ap.parse_args()
 
     errors: List[str] = []
     checked = 0
+    goods_payload = None
+    goods_errors: List[str] = []
     for name, path in DATASETS.items():
         if args.dataset and args.dataset != name:
             continue
@@ -339,6 +642,13 @@ def main() -> int:
                 payload["coverage"]["nations_total"],
             )
         )
+        if name == "goods_production_2026":
+            goods_payload = payload
+            goods_errors = errors[errors_before:]
+
+    if args.report and goods_payload is not None:
+        write_coverage_report(args.report, "goods_production_2026",
+                              goods_payload, goods_errors)
 
     if errors:
         print("\n%d erro(s):" % len(errors), file=sys.stderr)

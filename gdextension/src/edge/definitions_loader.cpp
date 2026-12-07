@@ -4,6 +4,7 @@
 #include "sim/bootstrap.h"
 #include "sim/central_bank.h"
 #include "sim/exchange.h"
+#include "sim/goods_demand.h"
 
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -621,11 +623,26 @@ void EconomySim::seed_industry() {
 		ws_.bootstrap_rows = plan.rows;
 		ws_.bootstrap_shortfall = plan.shortfall;
 		ws_.bootstrap_unseeded_share = plan.unseeded_share;
+		// G2 §17: com `day0_goods` ON as 16 categorias finais vem do seed por
+		// VALOR (goods_seed), nao da ancora de massa do bootstrap. Os insumos
+		// do bootstrap (fabric, plastic, chips...) continuam entrando.
+		const auto is_goods_category = [](const std::string& id) {
+			return id == "clothes" || id == "shoes" || id == "phone"
+				|| id == "computer" || id == "gasoline" || id == "medicine"
+				|| id == "antibiotics" || id == "vaccines"
+				|| id == "furniture" || id == "luxury_furniture"
+				|| id == "appliances" || id == "alcohol"
+				|| id == "premium_spirits" || id == "jewelry"
+				|| id == "car" || id == "drone";
+		};
 		int seeded_plants = 0;
 		for (const BootstrapPlanRow& row : plan.rows) {
 			if (!row.seeded || row.city.empty() || row.recipe < 0
 					|| row.recipe >= static_cast<int>(ws_.recipes.size())) {
 				continue;
+			}
+			if (ws_.day0_goods && is_goods_category(row.good)) {
+				continue;  // seed §17 substitui a ancora de massa
 			}
 			const int product = product_index(String(row.good.c_str()));
 			if (product < 0) {
@@ -657,6 +674,13 @@ void EconomySim::seed_industry() {
 		}
 		ws_.bootstrap_plants = seeded_plants;
 		created += seeded_plants;
+	}
+	// ESCALA §17 (G2): seed da industria de bens por valor. So' com a flag
+	// propria ON (e day0_realistic, garantido pelo loader de params).
+	sim_core_.seed_goods_day0();
+	if (ws_.day0_goods_report.seeded) {
+		created += static_cast<int>(ws_.day0_goods_report.icons
+			+ ws_.day0_goods_report.aggregates);
 	}
 	bootstrap_construction_ = previous_bootstrap;
 	ws_.industry_seeded = true;
@@ -944,6 +968,56 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"flag tratada como desligada");
 	}
 	sim_core_.set_service_tail_aggregate(tail_flag && day0_valid);
+	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Default FALSE;
+	// so' vale com `day0_realistic` ON (mundo novo realista). A definicao
+	// estatica e' `factor` (default 1,0) e `k_min` (default 0,5); `factor > 1`
+	// e' tratado como 1,0 (a ancora so' barateia comida — D-ESC-25). Nenhum
+	// destes valores vai ao save.
+	bool food_anchor_flag = false;
+	double food_anchor_factor = 1.0;
+	double food_anchor_k_min = 0.5;
+	{
+		const Variant anchor_value = values.get("food_price_anchor", Variant());
+		if (anchor_value.get_type() == Variant::DICTIONARY) {
+			const Dictionary block = anchor_value;
+			food_anchor_flag = bool(block.get("enabled", false));
+			food_anchor_factor = std::clamp(
+				double(block.get("factor", 1.0)), 0.0, 1.0);
+			food_anchor_k_min = std::clamp(
+				double(block.get("k_min", 0.5)), 0.0, 1.0);
+		} else if (anchor_value.get_type() == Variant::BOOL) {
+			food_anchor_flag = bool(anchor_value);
+		}
+		if (food_anchor_flag && !day0_valid) {
+			UtilityFunctions::push_error(
+				"rework.food_price_anchor exige rework.day0_realistic ON: "
+				"flag tratada como desligada");
+		}
+		sim_core_.set_food_price_anchor(food_anchor_flag && day0_valid,
+			food_anchor_factor, food_anchor_k_min);
+	}
+	// ESCALA §13.10/§13.11: re-ancora da cesta NAO-SERVICO (t/sigma do ICP,
+	// aluguel do modelo). Default FALSE; so' vale com `day0_realistic` ON
+	// (mundo novo realista). Nada e' estado: a flag e' configuracao de fluxo e
+	// nao vai ao save; OFF mantem `allocate_maslow` byte a byte.
+	const bool basket_reanchor_flag = bool(
+		values.get("basket_reanchor", false));
+	if (basket_reanchor_flag && !day0_valid) {
+		UtilityFunctions::push_error(
+			"rework.basket_reanchor exige rework.day0_realistic ON: "
+			"flag tratada como desligada");
+	}
+	sim_core_.set_basket_reanchor(basket_reanchor_flag && day0_valid);
+	// ESCALA §17 (G2): seed da industria de bens por valor. Default FALSE;
+	// so' vale com `day0_realistic` ON (mundo novo). OFF = caminho atual
+	// byte a byte (o arquivo novo nao e' lido).
+	const bool goods_seed_flag = bool(values.get("day0_goods", false));
+	if (goods_seed_flag && !day0_valid) {
+		UtilityFunctions::push_error(
+			"rework.day0_goods exige rework.day0_realistic ON: flag tratada "
+			"como desligada");
+	}
+	sim_core_.set_day0_goods(goods_seed_flag && day0_valid);
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -1141,6 +1215,328 @@ Dictionary EconomySim::get_service_consumption_shares_info() const {
 }
 
 // ---------------------------------------------------------------------------
+// H5 (D-ESC-21/22) - DADO ICP 2021 DA COMIDA
+// (data/definitions/economy/food_consumption_shares.json ->
+// `nations.<tag>.share_food_hfce`). DEFINICAO estatica, nao entra no save.
+// `share_food_aic` e' o denominador secundario (publicado, fora da regra).
+// Nacao sem linha fica AUSENTE; o alvo efetivo usa a mediana do grupo de
+// renda (`group_medians`, declarada) e SAH/VEN (sem grupo) ficam no_data.
+// A guarda anti-silencio do GDScript torna ausencia visivel com a flag ON.
+// ---------------------------------------------------------------------------
+
+void EconomySim::set_food_consumption_shares(const Variant& data) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	if (data.get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const Dictionary root = data;
+	const Dictionary nations = root.get("nations", Dictionary());
+	if (nations.is_empty()) {
+		return;
+	}
+	std::map<std::string, double> shares;
+	std::map<std::string, double> shares_aic;
+	const Array tags = nations.keys();
+	for (int index = 0; index < tags.size(); ++index) {
+		const String tag = String(tags[index]);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(tag, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary d = entry;
+		const double hfce = static_cast<double>(
+			d.get("share_food_hfce", -1.0));
+		if (!std::isfinite(hfce) || hfce <= 0.0 || hfce >= 1.0) {
+			continue;
+		}
+		shares[std::string(tag.utf8().get_data())] = hfce;
+		const double aic = static_cast<double>(
+			d.get("share_food_aic", -1.0));
+		if (std::isfinite(aic) && aic > 0.0 && aic < 1.0) {
+			shares_aic[std::string(tag.utf8().get_data())] = aic;
+		}
+	}
+	if (shares.empty()) {
+		return;
+	}
+	ws_.food_consumption_shares = std::move(shares);
+	ws_.food_consumption_share_aic = std::move(shares_aic);
+	ws_.food_consumption_group_median.clear();
+	const Dictionary groups = root.get("group_medians", Dictionary());
+	const Array group_keys = groups.keys();
+	for (int index = 0; index < group_keys.size(); ++index) {
+		const String group = String(group_keys[index]);
+		const Variant entry = groups.get(group, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const double median = static_cast<double>(
+			(Dictionary(entry)).get("median_share_food_hfce", -1.0));
+		if (std::isfinite(median) && median > 0.0 && median < 1.0) {
+			ws_.food_consumption_group_median[
+				std::string(group.utf8().get_data())] = median;
+		}
+	}
+	ws_.food_consumption_loaded = true;
+	status_invalidate();
+}
+
+Dictionary EconomySim::get_food_consumption_shares_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["nations"] = static_cast<int>(ws_.food_consumption_shares.size());
+	out["loaded"] = ws_.food_consumption_loaded;
+	Dictionary medians;
+	for (const auto& entry : ws_.food_consumption_group_median) {
+		medians[String(entry.first.c_str())] = entry.second;
+	}
+	out["group_medians"] = medians;
+	out["source"] =
+		String("food_consumption_shares.json:nations.share_food_hfce");
+	return out;
+}
+
+double EconomySim::get_food_consumption_share(const String& nation) const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	const std::string tag(nation.utf8().get_data());
+	const auto own = ws_.food_consumption_shares.find(tag);
+	if (own != ws_.food_consumption_shares.end()) {
+		return own->second;
+	}
+	// Fallback declarado: mediana do grupo de renda. Nacao sem grupo (INX,
+	// SAH/VEN) e' no_data (-1): nenhum valor por pais e' inventado.
+	const auto group = ws_.income_groups.find(tag);
+	if (group == ws_.income_groups.end()) {
+		return -1.0;
+	}
+	const auto median = ws_.food_consumption_group_median.find(group->second);
+	if (median == ws_.food_consumption_group_median.end()) {
+		return -1.0;
+	}
+	return median->second;
+}
+
+Dictionary EconomySim::get_food_price_anchor_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["enabled"] = ws_.food_price_anchor;
+	out["factor"] = ws_.food_price_anchor_factor;
+	out["k_min"] = ws_.food_price_anchor_k_min;
+	out["applied"] = ws_.food_price_anchor_applied;
+	out["solvency"] = ws_.food_price_anchor_solvency;
+	out["binding_nation"] =
+		String(ws_.food_price_anchor_binding_nation.c_str());
+	out["solvency_bound"] = ws_.food_price_anchor_solvency_bound;
+	out["solvency_above_one"] = ws_.food_price_anchor_solvency_above_one;
+	out["applied_done"] = ws_.food_price_anchor_applied_done;
+	out["source"] = String("rework.food_price_anchor");
+	Array products;
+	for (const int product : ws_.food_products) {
+		products.append(product);
+	}
+	out["food_products"] = products;
+	return out;
+}
+
+Dictionary EconomySim::get_goods_seed_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	const GoodsSeedReport& report = ws_.day0_goods_report;
+	out["enabled"] = ws_.day0_goods;
+	out["seeded"] = ws_.day0_goods_seeded;
+	out["source"] = String(report.source.c_str());
+	out["target_value"] = report.target_value;
+	out["seed_value"] = report.seed_value;
+	out["icons"] = report.icons;
+	out["aggregates"] = report.aggregates;
+	out["icon_capacity"] = report.icon_capacity;
+	out["aggregate_capacity"] = report.aggregate_capacity;
+	out["firm_count"] = report.firm_count;
+	out["shortfall_land"] = report.shortfall_land;
+	out["shortfall_jobs"] = report.shortfall_jobs;
+	// §17.2.4: teto em cadeia, publicado com a fonte/proxy declarado.
+	out["cap_16"] = report.cap_16;
+	out["cap_16_available"] = report.cap_16_available;
+	out["cap_16_source"] = String(report.cap_16_source.c_str());
+	out["shortfall_cap16"] = report.shortfall_cap16;
+	out["icon_capped_share"] = report.icon_capped_share;
+	out["root_capacity"] = report.root_capacity;
+	out["roots"] = report.roots;
+	out["root_local_t"] = report.root_local_t;
+	out["root_data_t"] = report.root_data_t;
+	out["root_imported_t"] = report.root_imported_t;
+	auto root_map = [](const std::map<std::string, double>& rows) {
+		Dictionary out_map;
+		for (const auto& row : rows) {
+			out_map[String(row.first.c_str())] = row.second;
+		}
+		return out_map;
+	};
+	out["root_local_by_good"] = root_map(report.root_local_by_good);
+	out["root_data_by_good"] = root_map(report.root_data_by_good);
+	out["root_imported_by_good"] = root_map(report.root_imported_by_good);
+	Dictionary coverage;
+	for (const auto& row : report.coverage) {
+		coverage[String(row.first.c_str())] = row.second;
+	}
+	out["coverage"] = coverage;
+	// Alocacao publicada (nao e' save): capacidade semeada por nacao x
+	// categoria, so' das linhas `SEED-GOODS-*`. Permite comparar com o share
+	// do dado G1 sem confundir com a industria pre-existente do bootstrap.
+	Dictionary nations;
+	for (const Building& building : ws_.buildings) {
+		if (building.id.rfind("SEED-GOODS-", 0) != 0
+				|| building.resource.empty() || building.city.empty()) {
+			continue;
+		}
+		std::string nation;
+		const auto lookup = ws_.city_lookup.find(building.city);
+		if (lookup != ws_.city_lookup.end()
+				&& lookup->second >= 0
+				&& lookup->second < static_cast<int>(ws_.cities.size())) {
+			nation = ws_.cities[static_cast<std::size_t>(
+				lookup->second)].nation;
+		} else {
+			for (const City& city : ws_.cities) {
+				if (city.id == building.city) {
+					nation = city.nation;
+					break;
+				}
+			}
+		}
+		if (nation.empty()) {
+			continue;
+		}
+		const String tag(nation.c_str());
+		Dictionary row = nations.get(tag, Dictionary());
+		const String good(building.resource.c_str());
+		row[good] = double(row.get(good, 0.0))
+			+ std::max(0.0, building.capacity);
+		nations[tag] = row;
+	}
+	out["nations"] = nations;
+	return out;
+}
+
+Dictionary EconomySim::get_basket_reanchor_info() const {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	Dictionary out;
+	out["enabled"] = ws_.basket_reanchor;
+	out["source"] = String("rework.basket_reanchor");
+	out["food_shares_loaded"] = ws_.food_consumption_loaded;
+	out["food_share_nations"] =
+		static_cast<int>(ws_.food_consumption_shares.size());
+	out["service_share_nations"] =
+		static_cast<int>(ws_.service_consumption_shares.size());
+	Dictionary nations;
+	if (!ws_.basket_reanchor) {
+		out["nations"] = nations;
+		return out;
+	}
+	struct BasketRow {
+		int cities = 0;
+		int valid_cities = 0;
+		int no_data_cities = 0;
+		int capped_cities = 0;
+		double food_share = -1.0;
+		double service_share = -1.0;
+		double food_spend = 0.0;
+		double rent = 0.0;
+		double budget = 0.0;
+		double consumption_target = 0.0;
+		double consumption_realized = 0.0;
+		double basket_target = 0.0;
+		double basket_realized = 0.0;
+		double shortfall = 0.0;
+		double goods_target = 0.0;
+		double goods_feasible = 0.0;
+		double goods_realized = 0.0;
+		double shortfall_budget = 0.0;
+		double shortfall_offer = 0.0;
+		double service_target = 0.0;
+		double service_realized = 0.0;
+	};
+	std::map<std::string, BasketRow> rows;
+	for (const City& city : ws_.cities) {
+		BasketRow& row = rows[city.nation];
+		++row.cities;
+		const Pop& pop = city.pop;
+		if (!pop.basket_reanchor_valid) {
+			++row.no_data_cities;
+			continue;
+		}
+		++row.valid_cities;
+		if (pop.basket_food_share > 0.0) {
+			row.food_share = pop.basket_food_share;
+		}
+		if (pop.basket_service_share >= 0.0) {
+			row.service_share = pop.basket_service_share;
+		}
+		if (pop.basket_budget_capped) {
+			++row.capped_cities;
+		}
+		row.food_spend += std::max(0.0, pop.food_spend);
+		row.rent += std::max(0.0, pop.basket_realized
+			- pop.basket_goods_realized);
+		row.budget += std::max(0.0, pop.basket_budget);
+		row.consumption_target += std::max(0.0,
+			pop.basket_consumption_target);
+		row.consumption_realized += std::max(0.0,
+			pop.basket_consumption_realized);
+		row.basket_target += std::max(0.0, pop.basket_target);
+		row.basket_realized += std::max(0.0, pop.basket_realized);
+		row.shortfall += std::max(0.0, pop.basket_shortfall);
+		row.goods_target += std::max(0.0, pop.basket_goods_target);
+		row.goods_feasible += std::max(0.0, pop.basket_goods_feasible);
+		row.goods_realized += std::max(0.0, pop.basket_goods_realized);
+		row.shortfall_budget += std::max(0.0,
+			pop.basket_shortfall_budget);
+		row.shortfall_offer += std::max(0.0,
+			pop.basket_shortfall_offer);
+		row.service_target += std::max(0.0, pop.basket_service_target);
+		row.service_realized += std::max(0.0, pop.basket_service_realized);
+	}
+	for (const auto& entry : rows) {
+		const BasketRow& row = entry.second;
+		Dictionary data;
+		data["cities"] = row.cities;
+		data["valid"] = row.valid_cities > 0;
+		data["valid_cities"] = row.valid_cities;
+		data["no_data_cities"] = row.no_data_cities;
+		data["budget_capped_cities"] = row.capped_cities;
+		data["food_share"] = row.food_share;
+		data["service_share"] = row.service_share;
+		data["food_spend"] = row.food_spend;
+		data["rent"] = row.rent;
+		data["budget"] = row.budget;
+		data["consumption_target"] = row.consumption_target;
+		data["consumption_realized"] = row.consumption_realized;
+		data["basket_target"] = row.basket_target;
+		data["basket_realized"] = row.basket_realized;
+		data["basket_shortfall"] = row.shortfall;
+		data["goods_target"] = row.goods_target;
+		data["goods_feasible"] = row.goods_feasible;
+		data["goods_realized"] = row.goods_realized;
+		data["shortfall_budget"] = row.shortfall_budget;
+		data["shortfall_offer"] = row.shortfall_offer;
+		data["service_target"] = row.service_target;
+		data["service_realized"] = row.service_realized;
+		data["food_over_c"] = row.consumption_realized > 0.0
+			? row.food_spend / row.consumption_realized : 0.0;
+		data["service_over_c"] = row.consumption_realized > 0.0
+			? row.service_realized / row.consumption_realized : 0.0;
+		data["shortfall_share"] = row.basket_target > 0.0
+			? row.shortfall / row.basket_target : 0.0;
+		nations[String(entry.first.c_str())] = data;
+	}
+	out["nations"] = nations;
+	return out;
+}
+
+// ---------------------------------------------------------------------------
 // ESCALA leva 4 (D-ESC-11) - EMPREGO SETORIAL ILO 2026
 // (data/definitions/economy/sector_employment_2026.json ->
 // `nations.<tag>.{agri,industry,services}`). DEFINICAO estatica, so' lida com
@@ -1182,6 +1578,7 @@ void EconomySim::set_sector_employment_2026(const Variant& data) {
 			String(d.get("method", "")).utf8().get_data());
 		row.group = std::string(
 			String(d.get("group", "")).utf8().get_data());
+		row.proxy = bool(d.get("proxy", false));
 		const double sum = row.agriculture + row.industry + row.services;
 		if (!std::isfinite(sum) || row.agriculture < 0.0
 				|| row.industry < 0.0 || row.services < 0.0
@@ -1207,6 +1604,7 @@ Dictionary EconomySim::get_sector_employment_2026_info() const {
 	int ok = 0;
 	int stale = 0;
 	int proxy = 0;
+	int proxy_flag = 0;
 	for (const auto& entry : ws_.sector_employment_2026) {
 		if (entry.second.status == "ok") {
 			++ok;
@@ -1215,10 +1613,14 @@ Dictionary EconomySim::get_sector_employment_2026_info() const {
 		} else {
 			++proxy;
 		}
+		if (entry.second.proxy) {
+			++proxy_flag;
+		}
 	}
 	out["status_ok"] = ok;
 	out["status_stale"] = stale;
 	out["status_proxy"] = proxy;
+	out["proxy_flag"] = proxy_flag;
 	out["source"] = String("sector_employment_2026.json:nations");
 	return out;
 }
@@ -1417,6 +1819,17 @@ Dictionary EconomySim::get_rework_params() const {
 	out["day0_realistic"] = ws_.day0_realistic;
 	// D-MEM-03: estado efetivo da cauda agregada.
 	out["service_tail_aggregate"] = ws_.service_tail_aggregate;
+	out["day0_goods"] = ws_.day0_goods;
+	out["day0_goods_seeded"] = ws_.day0_goods_seeded;
+	// H5: estado efetivo da ancora da comida (configuracao de mundo novo).
+	Dictionary food_anchor;
+	food_anchor["enabled"] = ws_.food_price_anchor;
+	food_anchor["factor"] = ws_.food_price_anchor_factor;
+	food_anchor["k_min"] = ws_.food_price_anchor_k_min;
+	food_anchor["applied"] = ws_.food_price_anchor_applied;
+	out["food_price_anchor"] = food_anchor;
+	// ESCALA §13.10/§13.11: estado efetivo da re-ancora da cesta.
+	out["basket_reanchor"] = ws_.basket_reanchor;
 	if (!ws_.day0_config_note.empty()) {
 		out["day0_config_note"] = String(ws_.day0_config_note.c_str());
 	}
@@ -1553,6 +1966,115 @@ void EconomySim::set_bootstrap_industry(const Dictionary& values) {	const std::l
 	ws_.bootstrap_shortfall = 0.0;
 	ws_.bootstrap_unseeded_share = 0.0;
 	ws_.bootstrap_plants = 0;
+	status_invalidate();
+}
+
+void EconomySim::set_goods_production(const Dictionary& values) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	GoodsProductionData data;
+	const Dictionary goods = values.get("goods", Dictionary());
+	for (const Variant& key : goods.keys()) {
+		const Dictionary entry = goods.get(key, Dictionary());
+		GoodsProductionCategory category;
+		category.id = std::string(String(key).utf8().get_data());
+		category.world_value_usd = std::max(0.0,
+			double(entry.get("world_value_usd", 0.0)));
+		category.isic_class =
+			std::string(String(entry.get("class", "")).utf8().get_data());
+		const Dictionary nations = entry.get("nations", Dictionary());
+		for (const Variant& nation_key : nations.keys()) {
+			const Dictionary nation = nations.get(nation_key, Dictionary());
+			const double share = double(nation.get("share", 0.0));
+			if (!std::isfinite(share) || share <= 0.0) {
+				continue;
+			}
+			const std::string nation_id =
+				std::string(String(nation_key).utf8().get_data());
+			category.nations.push_back({nation_id, share});
+			// §17.2.4: share da classe no VA da manufatura (G1). E' a
+			// unica medida de classe carregada; o seed a declara como
+			// proxy do emprego MFG/ISIC ao publicar `cap_16`.
+			const double class_share =
+				double(nation.get("class_share_of_manufacturing", 0.0));
+			if (std::isfinite(class_share) && class_share > 0.0) {
+				category.class_share_of_manufacturing[nation_id] =
+					std::min(1.0, class_share);
+			}
+		}
+		if (category.id.empty() || category.nations.empty()) {
+			continue;
+		}
+		data.index[category.id] = data.categories.size();
+		data.categories.push_back(std::move(category));
+	}
+	data.loaded = !data.categories.empty();
+	ws_.goods_production = std::move(data);
+	status_invalidate();
+}
+
+// ESCALA §17.4.1 (G5) — DADO ICP 2021 DO SPLIT COICOP DO `B_n`
+// (`goods_consumption_shares.json` -> `nations.<tag>.shares.<produto>`).
+// Definicao estatica de boot: nao entra no save e so' e' lida no caminho ON.
+// A share e' normalizada para 1; produto desconhecido no catalogo e' ignorado
+// (se o arquivo nao casar com o mundo, a nacao fica ausente e o consumo cai no
+// caminho existente, declarado).
+void EconomySim::set_goods_consumption_shares(const Dictionary& values) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	const Dictionary nations = values.get("nations", Dictionary());
+	if (nations.is_empty() || ws_.products <= 0) {
+		return;
+	}
+	std::map<std::string, std::vector<double>> parsed;
+	for (const Variant& key : nations.keys()) {
+		const String tag = String(key);
+		if (tag.is_empty()) {
+			continue;
+		}
+		const Variant entry = nations.get(key, Variant());
+		if (entry.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary d = entry;
+		const Dictionary shares = d.get("shares", Dictionary());
+		if (shares.is_empty()) {
+			continue;
+		}
+		std::vector<double> vec(static_cast<std::size_t>(ws_.products), 0.0);
+		double sum = 0.0;
+		for (const Variant& product_key : shares.keys()) {
+			const String product = String(product_key);
+			int index = -1;
+			for (int p = 0; p < ws_.products; ++p) {
+				if (ws_.product_names[static_cast<std::size_t>(p)]
+						== std::string(product.utf8().get_data())) {
+					index = p;
+					break;
+				}
+			}
+			if (index < 0) {
+				continue;
+			}
+			const double value = std::max(0.0,
+				double(shares.get(product_key, 0.0)));
+			if (!std::isfinite(value) || value <= 0.0) {
+				continue;
+			}
+			vec[static_cast<std::size_t>(index)] += value;
+			sum += value;
+		}
+		if (!(sum > 0.0)) {
+			continue;
+		}
+		if (!goods_demand::normalize_shares(vec.data(), vec.size())) {
+			continue;
+		}
+		parsed[std::string(tag.utf8().get_data())] = std::move(vec);
+	}
+	if (parsed.empty()) {
+		return;
+	}
+	ws_.goods_consumption_shares = std::move(parsed);
+	ws_.goods_consumption_loaded = true;
 	status_invalidate();
 }
 

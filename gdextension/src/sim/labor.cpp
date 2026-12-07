@@ -510,8 +510,13 @@ double SimCore::labor_day(City& city) {
 					separation_day);
 			city.service_demand_day = ws_.day;
 		}
+		// ESCALA §15.6-A: o estoque PAGO e' formal + legado + informal. O pool
+		// informal do seed (`service_jobs_informal`) e' emprego own-account ja'
+		// ocupado; deixa-lo fora de `service_jobs` zerava o credito da folha
+		// (`service_jobs - posted` clampado em 0) e derrubava a renda informal.
+		// Com `day0_realistic` OFF o campo e' 0 e o caminho fica identico.
 		city.service_jobs = city.service_jobs_formal
-			+ city.service_jobs_legacy;
+			+ city.service_jobs_legacy + city.service_jobs_informal;
 		// D6: vaga so' com caixa. O teto e' por setor (design §2(b)): o salario
 		// do setor vem da matriz de escolaridade dele e o caixa e' o disponivel
 		// do dia (`service_liquidity`, sem credito novo).
@@ -683,33 +688,86 @@ double SimCore::labor_day(City& city) {
 			}
 			seeded_today = true;
 		} else {
+			double match_month = ws_.people_rework.employment_rates_valid
+				? ws_.people_rework.match_rate_month
+				: employment::kMatchRateMonth;
+			const double separation_month =
+				ws_.people_rework.employment_rates_valid
+				? ws_.people_rework.separation_rate_month
+				: employment::kSeparationRateMonth;
+			// ESCALA §15.4 C2: no mundo day0_realistic a friccao e' POR NACAO,
+			// derivada do alvo ILO (C1-A: s* = u_alvo; match = sep(1-s*)/s*).
+			// O override explicito de `people.match_rate_month` vence (braco
+			// de laboratorio); nacao sem alvo mantem o default global.
+			if (ws_.day0_realistic
+					&& !ws_.people_rework.employment_rates_valid) {
+				const auto target = ws_.unemployment_rates.find(city.nation);
+				if (target != ws_.unemployment_rates.end()) {
+					const double equilibrium =
+						employment::c2_equilibrium_formal(target->second);
+					match_month = employment::c2_match_rate_month(equilibrium,
+						separation_month);
+				}
+			}
 			const employment::Rates rates = employment::rates_from_month(
-				ws_.people_rework.employment_rates_valid
-					? ws_.people_rework.match_rate_month
-					: employment::kMatchRateMonth,
-				ws_.people_rework.employment_rates_valid
-					? ws_.people_rework.separation_rate_month
-					: employment::kSeparationRateMonth);
+				match_month, separation_month);
 			// R6d (D2): a vaga do proprio nivel e' reservada para o
 			// subemprego de ontem ANTES do matching; so' o residual vai ao
 			// `employment::step`. A cascata abaixo continua com a vaga CHEIA
 			// (ela aloca o emprego persistente, nao o fluxo de contratacao).
-			// C-MATCH (ESCALA §14.6): `employment::step` le a vaga como
-			// ESTOQUE total (subtrai o emprego para achar a vaga aberta). No
-			// caminho de demanda, `service_posted_total` e' um FLUXO de vagas
-			// NOVAS; passar so' ele fazia `open_slot = 0` (o emprego existente
-			// e' maior) e as separacoes nunca eram repostas. A vaga do
-			// matching e' a posicao TOTAL de hoje mais o fluxo postado; o
-			// passo subtrai o emprego e sobra o V_posted.
+			// ESCALA §15.7.4 (C-MATCH-TIME): `V_posted` e' FLUXO de vagas
+			// novas/dia; `employment::step` le a vaga como ESTOQUE total de
+			// posicoes. A vaga do matching e' o estoque-equivalente
+			// (v / match_day) somado ao emprego (o passo subtrai o emprego
+			// para achar a vaga aberta), de modo que
+			//     match_day x min(U, v / match_day) = min(match_day x U, v).
+			// OFF continua passando a vaga do caminho legado, byte a byte.
 			double vacancy_match[kEducationLevels];
 			double vacancy_counter[kEducationLevels];
 			for (int level = 0; level < kEducationLevels; ++level) {
-				vacancy_counter[level] = ws_.services_demand
-					? std::max(0.0, pop.employed_by_level[level])
-						+ service_posted_by_level[level]
-					: vacancy[level];
+				if (ws_.services_demand) {
+					vacancy_counter[level] =
+						std::max(0.0, pop.employed_by_level[level])
+						+ employment::flow_vacancy_equivalent(
+							service_posted_by_level[level],
+							rates.match_day);
+				} else {
+					vacancy_counter[level] = vacancy[level];
+				}
 				vacancy_match[level] = vacancy_counter[level];
 			}
+			// ESCALA §15.7.4 (C-KNIFE): o seed publica
+			// v0 = separacao_dia x E0 = separacao_dia x (1 - s*) x L0 como
+			// PISO do contrato de fluxo. Quando caixa/demanda postam menos
+			// que v0, o alvo deixa de ser s*: u* = 1 - v / (sep_dia x L).
+			// Declarar `constrained` (como `no_data`) em vez de derivar em
+			// silencio; `power` e o mix de escolaridade apertam o vinculo por
+			// nivel e ficam visiveis nos insumos do matching.
+			//
+			// ESCALA §18.4 (C-MATCH-FLOOR-RATE): o piso é TAXA, não nível.
+			// v0_t = separacao_dia x (1 - s*) x L_t acompanha a força do dia;
+			// montar o piso a partir de `day0_*_jobs_ilo` congelava o estoque
+			// do dia 0 e, com L crescendo (~3,2-3,6%/ano), cobria só 89-94%
+			// do fluxo exigido (deriva do ILO no §18.3.4). `flow_floor` já é
+			// a mesma conta do seed no dia 0 (E0 = (1 - s*) x L0), sem
+			// constante nova; abaixo do piso o `constrained` publica o desvio.
+			const double equilibrium_formal =
+				employment::equilibrium_formal_rate(match_month,
+					separation_month);
+			const double separation_day =
+				employment::kSeparationRateMonth / employment::kDaysPerMonth;
+			const double v0_floor = employment::flow_floor(equilibrium_formal,
+				separation_day, pop.labor_force);
+			city.service_flow_floor = v0_floor;
+			const bool flow_constrained = ws_.day0_realistic
+				&& city.day0_seeded && v0_floor > 0.0
+				&& service_posted_total
+					< v0_floor - 1e-9 * std::max(1.0, v0_floor);
+			city.service_flow_constrained = flow_constrained;
+			city.service_flow_u_implicit = flow_constrained
+				? employment::flow_equilibrium(service_posted_total,
+					separation_day, pop.labor_force)
+				: equilibrium_formal;
 			double reserved_total = 0.0;
 			if (ws_.underemployment) {
 				for (int level = 0; level < kEducationLevels; ++level) {
@@ -737,12 +795,12 @@ double SimCore::labor_day(City& city) {
 			const employment::StepResult step = employment::step(
 				pop.cohorts, pop.stratum_education_mix, pop.participation,
 				pop.labor_force_by_level, vacancy_match, rates,
-				pop.pending_layoffs);
+				pop.pending_layoffs, ws_.services_demand);
 			if (measure_displacement) {
 				const employment::StepResult counter = employment::step(
 					shadow, pop.stratum_education_mix, pop.participation,
 					pop.labor_force_by_level, vacancy_counter, rates,
-					shadow_layoffs);
+					shadow_layoffs, ws_.services_demand);
 				displaced_today = std::max(0.0,
 					counter.hires - step.hires);
 			}

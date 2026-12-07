@@ -463,6 +463,10 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_needs);
 	ClassDB::bind_method(D_METHOD("set_bootstrap_industry", "values"),
 	                     &EconomySim::set_bootstrap_industry);
+	ClassDB::bind_method(D_METHOD("set_goods_production", "values"),
+	                     &EconomySim::set_goods_production);
+	ClassDB::bind_method(D_METHOD("set_goods_consumption_shares", "values"),
+	                     &EconomySim::set_goods_consumption_shares);
 	// R1a: flags do rework (regional_cash). Sem o binding o GDScript nao liga a
 	// flag (`has_method` falso) e o mundo ON fica identico ao OFF.
 	ClassDB::bind_method(D_METHOD("set_rework_params", "values"),
@@ -510,6 +514,21 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::set_service_consumption_shares);
 	ClassDB::bind_method(D_METHOD("get_service_consumption_shares_info"),
 	                     &EconomySim::get_service_consumption_shares_info);
+	// H5: dado ICP 2021 da comida (share_food_hfce por nacao) e o fator da
+	// ancora de preco (diagnostico/gate).
+	ClassDB::bind_method(D_METHOD("set_food_consumption_shares", "data"),
+	                     &EconomySim::set_food_consumption_shares);
+	ClassDB::bind_method(D_METHOD("get_food_consumption_shares_info"),
+	                     &EconomySim::get_food_consumption_shares_info);
+	ClassDB::bind_method(D_METHOD("get_food_consumption_share", "nation"),
+	                     &EconomySim::get_food_consumption_share);
+	ClassDB::bind_method(D_METHOD("get_food_price_anchor_info"),
+	                     &EconomySim::get_food_price_anchor_info);
+	// ESCALA §13.10/§13.11: re-ancora da cesta nao-servico (publicacao).
+	ClassDB::bind_method(D_METHOD("get_basket_reanchor_info"),
+	                     &EconomySim::get_basket_reanchor_info);
+	ClassDB::bind_method(D_METHOD("get_goods_seed_info"),
+	                     &EconomySim::get_goods_seed_info);
 	// ESCALA leva 4: emprego setorial ILO 2026 + salario convergido do estrato.
 	ClassDB::bind_method(D_METHOD("set_sector_employment_2026", "data"),
 	                     &EconomySim::set_sector_employment_2026);
@@ -2285,6 +2304,30 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.fx_rate = fx_rate(city.nation);
 	s.tariff_revenue = city.tariff_revenue;
 	s.productivity_index = effective_productivity(city);
+	// ESCALA §18.6 (PARTE 2): as colunas que a sonda diária agrega por nação.
+	// `food_import_t` é a tonelagem de comida IMPORTADA da cidade no dia
+	// (`city.imported` por produto alimentar) — o que o raw só publicava no
+	// total mundial (`flows.food_import_tons`).
+	s.wage_income = city.pop.wage_income;
+	s.disposable = city.pop.disposable;
+	for (int food = 0; food < static_cast<int>(ws_.food_products.size());
+			++food) {
+		const int product = food_product(food);
+		if (product >= 0) {
+			s.food_import_t += city.imported[product];
+		}
+	}
+	for (int level = 0; level < kEducationLevels; ++level) {
+		s.labor_force_by_level[level] =
+			city.pop.labor_force_by_level[level];
+		s.unemployed_by_level[level] =
+			city.pop.unemployed_by_level[level];
+	}
+	// `service_*` só têm valor no caminho `rework.services_demand` ON; OFF
+	// publica o zero do estado (a sonda declara a ausência, não inventa).
+	s.service_jobs_posted = city.service_jobs_posted;
+	s.service_flow_floor = city.service_flow_floor;
+	s.service_flow_constrained = city.service_flow_constrained ? 1.0 : 0.0;
 	return s;
 }
 
@@ -3900,6 +3943,12 @@ Dictionary EconomySim::get_city_columns() {
 		"living_standard", "production", "jobs", "income",
 		"industrialization", "stockpile", "need", "deficit", "consumed",
 		"in_transit", "fx_rate", "tariff_revenue", "productivity_index",
+		// ESCALA §18.6 (PARTE 2): colunas de publicação por nação/dia.
+		"wage_income", "disposable", "food_import_t",
+		"labor_force_l0", "labor_force_l1", "labor_force_l2",
+		"unemployed_l0", "unemployed_l1", "unemployed_l2",
+		"service_jobs_posted", "service_flow_floor",
+		"service_flow_constrained",
 	};
 	constexpr int kScalars = static_cast<int>(sizeof(kScalarNames)
 		/ sizeof(kScalarNames[0]));
@@ -3952,6 +4001,16 @@ Dictionary EconomySim::get_city_columns() {
 			values_out.need, values_out.deficit, values_out.consumed,
 			values_out.in_transit, values_out.fx_rate,
 			values_out.tariff_revenue, values_out.productivity_index,
+			values_out.wage_income, values_out.disposable,
+			values_out.food_import_t,
+			values_out.labor_force_by_level[0],
+			values_out.labor_force_by_level[1],
+			values_out.labor_force_by_level[2],
+			values_out.unemployed_by_level[0],
+			values_out.unemployed_by_level[1],
+			values_out.unemployed_by_level[2],
+			values_out.service_jobs_posted, values_out.service_flow_floor,
+			values_out.service_flow_constrained,
 		};
 		for (int s = 0; s < kScalars; ++s) {
 			scalar_ptrs[s][index] = values[s];
@@ -4486,8 +4545,9 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		// R5d: a taxa ILO do MESMO pool (polo urbano, escopo declarado abaixo)
 		// desconta a informalidade vigente; a formal vai tambem pelo nome.
 		out["unemployment_formal"] = out["unemployment_rate"];
-		out["unemployment_ilo"] = employment::unemployment_ilo_rate(
-			pop.unemployed, pop.labor_force, pop.informal_share);
+		out["unemployment_ilo"] = employment::published_ilo_rate(
+			pop.unemployed, pop.labor_force, pop.informal_share,
+			ws_.day0_realistic);
 		out["informality_rate"] = std::clamp(pop.informal_share, 0.0, 1.0);
 		out["unemployment_history"] = pop.unemployment_history;
 		out["seasonal_layoffs"] = pop.seasonal_layoffs;
@@ -5120,6 +5180,10 @@ void EconomySim::set_sector_employment(const Variant& data) {
 // tick. No-op com a flag OFF; o load nao passa por aqui.
 void EconomySim::apply_day0_realistic() {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	// H5 (D-ESC-28): a ancora da comida roda ANTES do seed — a geografia ja'
+	// aplicou a aptidao das fazendas e o `food_basket_cost` do seed le o preco
+	// re-ancorado. No-op com a flag OFF ou depois do primeiro mundo.
+	sim_core_.apply_food_price_anchor();
 	sim_core_.seed_day0_realistic();
 	status_invalidate();
 }
@@ -6237,6 +6301,12 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		out["service_jobs_formal"] = city.service_jobs_formal;
 		out["service_jobs_legacy"] = city.service_jobs_legacy;
 		out["service_jobs_posted"] = city.service_jobs_posted;
+		// ESCALA §15.7.4 (C-KNIFE): piso do fluxo (v0), declaracao
+		// `constrained` e u* implicito quando o fluxo postado fica abaixo do
+		// piso de reposicao do alvo.
+		out["service_flow_floor"] = city.service_flow_floor;
+		out["service_flow_constrained"] = city.service_flow_constrained;
+		out["service_flow_u_implicit"] = city.service_flow_u_implicit;
 		Array demand_ema;
 		Array v_star;
 		Array v_posted;

@@ -55,6 +55,12 @@ const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 const GOODS_PATH := "res://data/definitions/economy/goods.json"
+## ESCALA §17 (G1/G5): dado de produção por nação×categoria e split ICP do
+## B_n. Só é lido com `rework.day0_goods` ON; inerte no OFF.
+const GOODS_PRODUCTION_PATH := \
+	"res://data/definitions/economy/goods_production_2026.json"
+const GOODS_CONSUMPTION_SHARES_PATH := \
+	"res://data/definitions/economy/goods_consumption_shares.json"
 const RECIPES_PATH := "res://data/definitions/economy/recipes.json"
 ## D-125: defaults de balanceamento da eficiência de produção (mesmo caminho
 ## do autoload; o espelho C++ é o fallback).
@@ -94,6 +100,7 @@ const HEALTH_ACCESS_PATH := "res://data/definitions/population/health_access.jso
 ## So' e' lida com --services-demand=1; sem o arquivo a nacao cai no fallback
 ## do grupo (guarda anti-silencio imprime o erro quando a flag esta ON).
 const SERVICE_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/service_consumption_shares.json"
+const FOOD_CONSUMPTION_SHARES_PATH := "res://data/definitions/economy/food_consumption_shares.json"
 ## ESCALA leva 4 (D-ESC-11/12): emprego setorial ILO 2026 e w_s convergido.
 ## So' sao LIDOS com `day0_realistic` ON; a carga e' inerte no OFF.
 const SECTOR_EMPLOYMENT_2026_PATH := "res://data/definitions/economy/sector_employment_2026.json"
@@ -223,6 +230,10 @@ var _r4_diag := false
 # life_expectancy, maslow_* vazios, cohorts sob demanda) e export por nacao/dia
 # + por pool nos dias 0/10/90/365 (`--r5-diag` / OGS_C1_R5_DIAG=1). So leitura:
 # com a flag desligada o JSON e' exatamente o de antes e o sha nao muda.
+# §18.6 (PARTE 2): com `--r5-diag`, cada linha de `r5_diag.series[].nations[]`
+# tambem leva as 7 series ausentes (comida, safra real, importacao, trabalho,
+# servico, preco) + massa salarial/renda, por nacao/dia. Publicacao apenas:
+# nao muda o tick nem o `trajectory_sha256`.
 var _r5_diag := false
 const R5_POOL_DAYS := [0, 10, 90, 365]
 # R5a: braço A/B da estrutura de coortes (`--people-cohorts=0/1` /
@@ -342,10 +353,29 @@ var _day0_realistic_set := false
 # Exige day0_realistic ON; sem override vale o rework.json (default FALSE).
 var _service_tail_aggregate_on := false
 var _service_tail_aggregate_set := false
+# H5 (rework.food_price_anchor): braco A/B da re-ancora da comida pelo preco
+# relativo (`--food-price-anchor=F` / OGS_C1_FOOD_PRICE_ANCHOR). F e' o fator k
+# estatico (0 desliga; >0 liga com o fator). Exige day0_realistic ON.
+var _food_price_anchor_on := false
+var _food_price_anchor_set := false
+var _food_price_anchor_factor := 0.69
+# ESCALA §13.10/§13.11 (rework.basket_reanchor): re-âncora da cesta não-serviço
+# (`--basket-reanchor=0/1` / OGS_C1_BASKET_REANCHOR). Sem override vale o
+# rework.json (default FALSE); só é efetiva com day0_realistic ON.
+var _basket_reanchor_on := false
+var _basket_reanchor_set := false
+# ESCALA §17 (G2/G5) (rework.day0_goods): seed da indústria de bens por valor
+# (`--day0-goods=0/1` / OGS_C1_DAY0_GOODS). Sem override vale o rework.json
+# (default FALSE); só é efetiva com day0_realistic ON.
+var _day0_goods_on := false
+var _day0_goods_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
 var _food_gate_mode := "v2"
+# Perfil por fase do tick (`--profile` / OGS_C1_PROFILE). So' leitura: liga o
+# profiler do nucleo (Debug) e publica `get_profile()` no JSON; nao muda regra.
+var _profile_on := false
 # R4a0: acumuladores do diagnostico (preenchidos so com --r4-diag).
 var _r4_series: Array = []
 var _r4_chain_input: Array = []
@@ -504,6 +534,11 @@ var _goods_diag_ids: Array[String] = []
 var _goods_diag_prices: Dictionary = {}
 var _goods_diag_supply: Dictionary = {}
 var _goods_diag_sold: Dictionary = {}
+# ESCALA §17.12 leva A: capacidade instalada e realizado (capacidade x
+# utilizacao) por nacao/dia, mais o calendario da amostra. So' medicao.
+var _goods_diag_capacity: Dictionary = {}
+var _goods_diag_output: Dictionary = {}
+var _goods_diag_days: Array[int] = []
 var _goods_price_base: Dictionary = {}
 var _products: PackedStringArray = PackedStringArray()
 # Agregado do mercado de algodão do snapshot corrente (medido dentro da mesma
@@ -518,6 +553,14 @@ const FUEL_IDS: Array[String] = ["gasoline", "diesel", "jet_fuel"]
 # Bens-controle do diagnóstico: se trigo e petróleo medem oferta/demanda e os
 # combustíveis não, o zero é do mercado (não da leitura).
 const CONTROL_GOODS: Array[String] = ["wheat", "oil"]
+# ESCALA §17.4.1: as 16 categorias de bens finais do split COICOP. Com o
+# combo G4 ligado o diag de bens é ligado por padrão para medir a evolução
+# de produção/alvo e a estabilidade dos shares no 365 d (só medição).
+const GOODS_FINAL_DIAG: Array[String] = [
+	"clothes", "shoes", "medicine", "antibiotics", "vaccines", "furniture",
+	"appliances", "phone", "alcohol", "gasoline", "luxury_furniture",
+	"premium_spirits", "jewelry", "computer", "drone", "car",
+]
 # Metadados de goods.json: setor, se é comida e o tipo (raw/processed).
 var _goods_sector: Dictionary = {}
 var _goods_food: Dictionary = {}
@@ -565,6 +608,8 @@ func _init() -> void:
 		_r4_diag = OS.get_environment("OGS_C1_R4_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R5_DIAG") != "":
 		_r5_diag = OS.get_environment("OGS_C1_R5_DIAG") != "0"
+	if OS.get_environment("OGS_C1_PROFILE") != "":
+		_profile_on = OS.get_environment("OGS_C1_PROFILE") != "0"
 	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
 		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 		_people_cohorts_set = true
@@ -652,6 +697,21 @@ func _init() -> void:
 		_service_tail_aggregate_on = \
 			OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "0"
 		_service_tail_aggregate_set = true
+	if OS.get_environment("OGS_C1_FOOD_PRICE_ANCHOR") != "":
+		var anchor_text := OS.get_environment("OGS_C1_FOOD_PRICE_ANCHOR")
+		var anchor_value := float(anchor_text)
+		_food_price_anchor_on = anchor_value > 0.0
+		# `=1` liga com o fator recomendado (0,69); `=F` usa F como k.
+		_food_price_anchor_factor = 0.69 if anchor_text == "1" \
+			else anchor_value
+		_food_price_anchor_set = true
+	if OS.get_environment("OGS_C1_BASKET_REANCHOR") != "":
+		_basket_reanchor_on = \
+			OS.get_environment("OGS_C1_BASKET_REANCHOR") != "0"
+		_basket_reanchor_set = true
+	if OS.get_environment("OGS_C1_DAY0_GOODS") != "":
+		_day0_goods_on = OS.get_environment("OGS_C1_DAY0_GOODS") != "0"
+		_day0_goods_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -754,6 +814,9 @@ func _init() -> void:
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r5-diag"):
 			_r5_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--profile"):
+			_profile_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--people-cohorts="):
 			_people_cohorts_on = arg.split("=", true, 1)[1] != "0"
@@ -898,6 +961,29 @@ func _init() -> void:
 			_service_tail_aggregate_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_service_tail_aggregate_set = true
+		elif arg.begins_with("--food-price-anchor="):
+			var anchor_text := arg.split("=", true, 1)[1]
+			var anchor_value := float(anchor_text)
+			_food_price_anchor_on = anchor_value > 0.0
+			_food_price_anchor_factor = 0.69 if anchor_text == "1" \
+				else anchor_value
+			_food_price_anchor_set = true
+		elif arg.begins_with("--food-price-anchor"):
+			_food_price_anchor_on = true
+			_food_price_anchor_factor = 0.69
+			_food_price_anchor_set = true
+		elif arg.begins_with("--basket-reanchor="):
+			_basket_reanchor_on = arg.split("=", true, 1)[1] != "0"
+			_basket_reanchor_set = true
+		elif arg.begins_with("--basket-reanchor"):
+			_basket_reanchor_on = true
+			_basket_reanchor_set = true
+		elif arg.begins_with("--day0-goods="):
+			_day0_goods_on = arg.split("=", true, 1)[1] != "0"
+			_day0_goods_set = true
+		elif arg.begins_with("--day0-goods"):
+			_day0_goods_on = true
+			_day0_goods_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1565,6 +1651,28 @@ func _make_world() -> Object:
 			if _service_tail_aggregate_set:
 				rework_params["service_tail_aggregate"] = \
 					_service_tail_aggregate_on
+			# H5: re-ancora da comida pelo preco relativo (fator estatico).
+			if _food_price_anchor_set:
+				var food_block: Dictionary = rework_params.get(
+					"food_price_anchor", {})
+				food_block["enabled"] = _food_price_anchor_on
+				food_block["factor"] = _food_price_anchor_factor
+				food_block["k_min"] = 0.5
+				rework_params["food_price_anchor"] = food_block
+			# ESCALA §13.10/§13.11: re-âncora da cesta não-serviço.
+			if _basket_reanchor_set:
+				rework_params["basket_reanchor"] = _basket_reanchor_on
+			# ESCALA §17 (G2/G5): seed da indústria de bens por valor.
+			if _day0_goods_set:
+				rework_params["day0_goods"] = _day0_goods_on
+			# Instrumentação (§13.10/§17, R6b): com o combo G4 ligado, vigia
+			# os 16 bens finais por padrão (produção/venda/preço por
+			# nação/dia) quando o operador não pediu uma lista explícita.
+			# Só medição; nada do tick muda.
+			if _basket_reanchor_on and _day0_goods_on \
+					and _goods_diag_ids.is_empty():
+				for good_id: String in GOODS_FINAL_DIAG:
+					_goods_diag_ids.append(good_id)
 			if _informality_curve == "slow":
 				rework_params["informality_hazard_delay"] = 6.0
 				rework_params["informality_hazard_slope"] = 0.03
@@ -1652,6 +1760,18 @@ func _make_world() -> Object:
 			print("[c1] D-MEM-03 cauda de servicos agregada: service_tail_aggregate=%s" % [
 				"1" if bool(rework_params.get(
 					"service_tail_aggregate", false)) else "0"])
+			print("[c1] ESCALA re-ancora da cesta: basket_reanchor=%s" % [
+				"1" if bool(rework_params.get(
+					"basket_reanchor", false)) else "0"])
+			print("[c1] ESCALA industria de bens: day0_goods=%s" % [
+				"1" if bool(rework_params.get(
+					"day0_goods", false)) else "0"])
+			var anchor: Dictionary = rework_params.get(
+				"food_price_anchor", {})
+			print("[c1] H5 ancora da comida: enabled=%s fator=%.4f k_min=%.2f" % [
+				"1" if bool(anchor.get("enabled", false)) else "0",
+				float(anchor.get("factor", 1.0)),
+				float(anchor.get("k_min", 0.5))])
 			var rc: Dictionary = rework_params.get("regional_cash", {})
 			print("[c1] R1a caixa unico regional: enabled=%s sub-teto=%s" % [
 				"1" if bool(rc.get("enabled", false)) else "0",
@@ -1696,6 +1816,13 @@ func _make_world() -> Object:
 			sim.set_bootstrap_industry(bootstrap_params)
 			print("[c1] G2 bootstrap industrial: enabled=%s"
 				% ["1" if bool(bootstrap_params.get("enabled", false)) else "0"])
+	# ESCALA §17 (G1/G5): dado de produção e split ICP do B_n. Definição
+	# estática de boot; inerte no OFF e só lida com `day0_goods` ON.
+	if sim.has_method("set_goods_production"):
+		sim.set_goods_production(_load(GOODS_PRODUCTION_PATH))
+	if sim.has_method("set_goods_consumption_shares"):
+		sim.set_goods_consumption_shares(
+			_load(GOODS_CONSUMPTION_SHARES_PATH))
 	sim.set_services(_load(SERVICES_PATH))
 	# C2c (D-108): regime real por moeda ANTES do carregamento das moedas.
 	if sim.has_method("set_fx_regimes"):
@@ -1824,6 +1951,15 @@ func _make_world() -> Object:
 				services_on = bool((rp as Dictionary).get("services_demand", false))
 			if services_on and int(si.get("nations", 0)) <= 0:
 				push_error("R6b: services_demand ON e share_total ICP ausente/vazio")
+	# H5: dado ICP da comida (share_food_hfce por nacao). Leitura inerte com a
+	# ancora OFF; com ela ON, ausencia e' erro visivel.
+	if sim.has_method("set_food_consumption_shares"):
+		sim.set_food_consumption_shares(_load(FOOD_CONSUMPTION_SHARES_PATH))
+		if sim.has_method("get_food_consumption_shares_info"):
+			var food_info: Variant = sim.get_food_consumption_shares_info()
+			var fi: Dictionary = food_info if food_info is Dictionary else {}
+			print("[c1] H5 ICP 2021: %d nacoes com food/HFCE"
+				% int(fi.get("nations", 0)))
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
 	sim.set_sim_threads(1)
@@ -2001,6 +2137,26 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 		flows.get("services_import_paid", 0.0))
 	out["services_unserved_today"] = float(flows.get("services_unserved", 0.0))
 	out["grant"] = probe.get("grant", {})
+	return out
+
+
+## ESCALA §17.12 leva A: serie explicita dos embarques por camada (o
+## `r3_diag[].flows` continua sendo a fonte). `national` e' o contador da
+## camada nacional (cumulativo desde zero, porque ela roda primeiro);
+## `food`/`goods`/`world` sao os deltas da propria camada no dia.
+func _shipments_by_layer_series(rows: Array) -> Array:
+	var out: Array = []
+	for row: Dictionary in rows:
+		var flows: Dictionary = row.get("flows", {})
+		out.append({
+			"day": int(row.get("day", 0)),
+			"food": float(flows.get("shipments_food", 0.0)),
+			"national": float(flows.get("shipments_national", 0.0)),
+			"world": float(flows.get("shipments_world", 0.0)),
+			"goods": float(flows.get("shipments_goods", 0.0)),
+			"food_import_tons": float(flows.get("food_import_tons", 0.0)),
+			"world_matched": float(flows.get("world_matched", 0.0)),
+		})
 	return out
 
 
@@ -2495,15 +2651,210 @@ func _r4_finish(sim: Object, out_path: String) -> Dictionary:
 	}
 
 
+## §18.6 (PARTE 2): as 7 séries por nação/dia que o raw não publicava + a
+## massa salarial/renda. Só leitura: razão do portão (`ratios`), status leve
+## (força/desemprego/preço da comida), colunas cacheadas do dia (folha/renda,
+## importação, serviço, desemprego por escolaridade) e o status da agricultura
+## (safra real por `crop_plan`/`agri_harvests_today`). Nação sem fonte fica com
+## a sentinela -1 (não se inventa zero).
+func _nation_day_series(sim: Object, status: Dictionary,
+		ratios: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	# 1) Razão consumido/necessidade: a mesma conta do portão.
+	for tag: Variant in ratios:
+		var row := _nation_day_row(out, String(tag))
+		row["food_ratio"] = float(ratios[tag])
+	# 2/4/6) Uma passada no status leve: comida, força, emprego e preço.
+	var light: Dictionary = status.get("light", {})
+	var need: PackedFloat64Array = light.get("p_need", PackedFloat64Array())
+	var consumed: PackedFloat64Array = light.get(
+		"p_consumed", PackedFloat64Array())
+	var force: PackedFloat64Array = light.get(
+		"p_labor_force", PackedFloat64Array())
+	var unemployed: PackedFloat64Array = light.get(
+		"p_unemployed", PackedFloat64Array())
+	var price: PackedFloat64Array = light.get(
+		"m_price", PackedFloat64Array())
+	var stock: PackedFloat64Array = light.get(
+		"m_stock", PackedFloat64Array())
+	var cities: Array = Array(status.get("cities", []))
+	var product_count := int(light.get("product_count", _products.size()))
+	if cities.size() > 0 and need.size() >= cities.size() \
+			and consumed.size() >= cities.size() \
+			and force.size() >= cities.size() \
+			and unemployed.size() >= cities.size():
+		for slot in cities.size():
+			var tag := String((cities[slot] as Dictionary).get("nation", ""))
+			if tag.is_empty():
+				continue
+			var row := _nation_day_row(out, tag)
+			row["food_need_t"] = float(row.get("food_need_t", 0.0)) \
+				+ float(need[slot])
+			row["food_consumed_t"] = float(row.get("food_consumed_t", 0.0)) \
+				+ float(consumed[slot])
+			var f := float(force[slot])
+			var u := float(unemployed[slot])
+			row["labor_force_day"] = float(
+				row.get("labor_force_day", 0.0)) + f
+			row["unemployed_day"] = float(
+				row.get("unemployed_day", 0.0)) + u
+			row["employed_day"] = float(row.get("employed_day", 0.0)) \
+				+ maxf(0.0, f - u)
+			if product_count <= 0 \
+					or price.size() < (slot + 1) * product_count \
+					or stock.size() < (slot + 1) * product_count:
+				continue
+			var sum := float(row.get("food_price_sum", 0.0))
+			var weight := float(row.get("food_price_weight", 0.0))
+			var base := slot * product_count
+			for product in mini(product_count, _products.size()):
+				var good_id := String(_products[product])
+				if not bool(_goods_food.get(good_id, false)):
+					continue
+				var w := maxf(1.0, float(stock[base + product]))
+				sum += float(price[base + product]) * w
+				weight += w
+			row["food_price_sum"] = sum
+			row["food_price_weight"] = weight
+	# 3/4/7 + massa salarial/renda + serviço) Colunas cacheadas do dia.
+	_nation_columns_day(sim, out)
+	# 2) Safra real por nação.
+	_nation_agri_day(sim, out)
+	for tag: Variant in out:
+		var row: Dictionary = out[tag]
+		var weight := float(row.get("food_price_weight", 0.0))
+		row["food_price"] = float(row.get("food_price_sum", 0.0)) / weight \
+			if weight > 0.0 else -1.0
+		row.erase("food_price_sum")
+		row.erase("food_price_weight")
+		var by_level: Array = Array(row.get("labor_force_by_level", []))
+		var un_level: Array = Array(row.get("unemployed_by_level", []))
+		var rates: Array = []
+		for level in un_level.size():
+			var lf := float(by_level[level]) if level < by_level.size() else 0.0
+			rates.append(float(un_level[level]) / lf if lf > 1e-9 else 0.0)
+		row["unemployment_by_level"] = rates
+	return out
+
+
+func _nation_day_row(out: Dictionary, tag: String) -> Dictionary:
+	var row: Dictionary = out.get(tag, {})
+	out[tag] = row
+	return row
+
+
+## Colunas do dia (`get_city_columns`, cacheada pelo núcleo): soma por nação.
+## `service_*` só tem valor com `rework.services_demand` ON; quem chama decide
+## se publica o número ou a sentinela -1.
+func _nation_columns_day(sim: Object, out: Dictionary) -> void:
+	if not sim.has_method("get_city_columns"):
+		return
+	var columns: Dictionary = sim.get_city_columns()
+	var nations: PackedStringArray = columns.get("nation", PackedStringArray())
+	if nations.is_empty():
+		return
+	var columns_to_sum := {
+		"wage_income": "wage_income",
+		"disposable": "disposable",
+		"food_import_t": "food_import_t",
+		"service_jobs_posted": "service_jobs_posted",
+		"service_flow_floor": "service_flow_floor",
+	}
+	for column: String in columns_to_sum:
+		var values: PackedFloat64Array = columns.get(
+			column, PackedFloat64Array())
+		var key := String(columns_to_sum[column])
+		for index in mini(nations.size(), values.size()):
+			var row := _nation_day_row(out, String(nations[index]))
+			row[key] = float(row.get(key, 0.0)) + float(values[index])
+	var constrained: PackedFloat64Array = columns.get(
+		"service_flow_constrained", PackedFloat64Array())
+	for index in mini(nations.size(), constrained.size()):
+		var row := _nation_day_row(out, String(nations[index]))
+		row["service_flow_constrained"] = int(
+			row.get("service_flow_constrained", 0)) \
+			+ (1 if float(constrained[index]) > 0.5 else 0)
+	# Desemprego por escolaridade: acumula as três colunas e publica os arrays.
+	var force_level: Array = []
+	var un_level: Array = []
+	for level in 3:
+		force_level.append(columns.get(
+			"labor_force_l%d" % level, PackedFloat64Array()))
+		un_level.append(columns.get(
+			"unemployed_l%d" % level, PackedFloat64Array()))
+	var force_acc: Dictionary = {}
+	var un_acc: Dictionary = {}
+	for index in nations.size():
+		var tag := String(nations[index])
+		var f: Array = force_acc.get(tag, [0.0, 0.0, 0.0])
+		var u: Array = un_acc.get(tag, [0.0, 0.0, 0.0])
+		for level in 3:
+			var force_values: PackedFloat64Array = force_level[level]
+			var un_values: PackedFloat64Array = un_level[level]
+			if index < force_values.size():
+				f[level] = float(f[level]) + float(force_values[index])
+			if index < un_values.size():
+				u[level] = float(u[level]) + float(un_values[index])
+		force_acc[tag] = f
+		un_acc[tag] = u
+	for tag: Variant in force_acc:
+		var row := _nation_day_row(out, String(tag))
+		row["labor_force_by_level"] = force_acc[tag]
+		row["unemployed_by_level"] = un_acc[tag]
+
+
+## Safra real por nação: `delivered_today_t` e `production_year_t` dos planos
+## de cultura (`get_agriculture_status`), filtrando os produtos alimentares.
+func _nation_agri_day(sim: Object, out: Dictionary) -> void:
+	if not sim.has_method("get_agriculture_status"):
+		return
+	var agri: Dictionary = sim.get_agriculture_status()
+	for entry: Variant in Array(agri.get("nations", [])):
+		var nation := entry as Dictionary
+		var tag := String(nation.get("nation", ""))
+		if tag.is_empty():
+			continue
+		var harvest := 0.0
+		var production := 0.0
+		for crop: Variant in Array(nation.get("crops", [])):
+			var crop_row := crop as Dictionary
+			var product := String(crop_row.get("product", ""))
+			if not bool(_goods_food.get(product, false)):
+				continue
+			harvest += float(crop_row.get("delivered_today_t", 0.0))
+			production += float(crop_row.get("production_year_t", 0.0))
+		var row := _nation_day_row(out, tag)
+		row["harvest_today_t"] = harvest
+		row["production_year_t"] = production
+
+
 ## R5.0: uma linha diaria do diagnostico de pessoas, agregada por nacao.
 ## Le `status.nations` (chaves novas do R5.0: `unemployment_rate` e
-## `life_expectancy`); nada aqui muda o mundo.
-func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
+## `life_expectancy`); nada aqui muda o mundo. Desde a PARTE 2 do §18.6 cada
+## linha também leva as séries por nação/dia (ver `_nation_day_series`).
+func _r5_nation_row(sim: Object, status: Dictionary, day_now: int,
+		ratios: Dictionary) -> Dictionary:
+	# Instrumentação §13.10/§17: com a re-âncora ON, publica por nação o
+	# realizado/alvo da cesta e a carência separada (renda × oferta). Só
+	# leitura do status derivado; nada entra no save.
+	var basket_by_tag: Dictionary = {}
+	if _basket_reanchor_on and sim != null \
+			and sim.has_method("get_basket_reanchor_info"):
+		var basket_info: Dictionary = sim.get_basket_reanchor_info()
+		basket_by_tag = basket_info.get("nations", {})
+	var day_series := _nation_day_series(sim, status, ratios)
+	# `service_jobs_posted`/`service_flow_*` só existem com a flag ON; sem ela a
+	# linha publica -1 (sem dado), nunca o zero do estado não usado.
+	var services_on := false
+	if sim != null and sim.has_method("get_rework_params"):
+		services_on = bool(Dictionary(sim.get_rework_params()).get(
+			"services_demand", false))
 	var rows: Array = []
 	for entry: Variant in Array(status.get("nations", [])):
 		var nation := entry as Dictionary
-		rows.append({
-			"tag": String(nation.get("tag", "")),
+		var tag := String(nation.get("tag", ""))
+		var row := {
+			"tag": tag,
 			"population": float(nation.get("population", 0.0)),
 			"unemployment_rate": float(nation.get("unemployment_rate", 0.0)),
 			"unemployment_formal": float(
@@ -2550,7 +2901,41 @@ func _r5_nation_row(status: Dictionary, day_now: int) -> Dictionary:
 			"study_enrollment": float(nation.get("study_enrollment", 0.0)),
 			"study_premium": Array(nation.get("study_premium", [])),
 			"education_seed": String(nation.get("education_seed", "")),
-		})
+		}
+		# §18.6 (PARTE 2): séries por nação/dia. Sentinela -1 onde a fonte não
+		# existe para a nação naquele dia.
+		var series: Dictionary = day_series.get(tag, {})
+		row["food_ratio"] = float(series.get("food_ratio", -1.0))
+		row["food_need_t"] = float(series.get("food_need_t", -1.0))
+		row["food_consumed_t"] = float(series.get("food_consumed_t", -1.0))
+		row["labor_force_day"] = float(series.get("labor_force_day", -1.0))
+		row["employed_day"] = float(series.get("employed_day", -1.0))
+		row["unemployed_day"] = float(series.get("unemployed_day", -1.0))
+		row["harvest_today_t"] = float(series.get("harvest_today_t", -1.0))
+		row["production_year_t"] = float(
+			series.get("production_year_t", -1.0))
+		row["food_import_t"] = float(series.get("food_import_t", -1.0))
+		row["food_price"] = float(series.get("food_price", -1.0))
+		row["wage_income"] = float(series.get("wage_income", -1.0))
+		row["disposable"] = float(series.get("disposable", -1.0))
+		row["labor_force_by_level"] = Array(
+			series.get("labor_force_by_level", []))
+		row["unemployment_by_level"] = Array(
+			series.get("unemployment_by_level", []))
+		if services_on:
+			row["service_jobs_posted"] = float(
+				series.get("service_jobs_posted", 0.0))
+			row["service_flow_floor"] = float(
+				series.get("service_flow_floor", 0.0))
+			row["service_flow_constrained"] = int(
+				series.get("service_flow_constrained", 0))
+		else:
+			row["service_jobs_posted"] = -1.0
+			row["service_flow_floor"] = -1.0
+			row["service_flow_constrained"] = -1
+		if not basket_by_tag.is_empty():
+			row["basket"] = basket_by_tag.get(tag, {})
+		rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["tag"]) < String(b["tag"]))
 	return {"day": day_now, "nations": rows}
@@ -2718,9 +3103,11 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 			employed_people = pool_employed
 			labor_force_people = pool_labor_force
 	var people_flags := {}
+	var services_demand := false
 	if sim.has_method("get_rework_params"):
-		people_flags = Dictionary(
-			sim.get_rework_params().get("people", {}))
+		var rework: Dictionary = sim.get_rework_params()
+		people_flags = Dictionary(rework.get("people", {}))
+		services_demand = bool(rework.get("services_demand", false))
 	return {
 		"config": {
 			"people_flags": people_flags,
@@ -2739,7 +3126,34 @@ func _r5_finish(sim: Object, status_final: Dictionary) -> Dictionary:
 				"maslow_spend", "maslow_level", "cohorts", "cohorts_ready",
 				"age_bands", "tfr", "tfr_k", "tfr_k_source",
 				"tfr_seed_error", "unemployment_history", "seasonal_layoffs",
-				"study_premium", "study_enrollment", "education_seed"],
+				"study_premium", "study_enrollment", "education_seed",
+				# §18.6 (PARTE 2): séries por nação/dia publicadas em cada
+				# linha de `series[].nations[]` (sentinelas: -1 sem dado,
+				# `service_*` = -1 sem `services_demand`).
+				"food_ratio", "food_need_t", "food_consumed_t",
+				"labor_force_day", "employed_day", "unemployed_day",
+				"labor_force_by_level", "unemployment_by_level",
+				"harvest_today_t", "production_year_t", "food_import_t",
+				"food_price", "wage_income", "disposable",
+				"service_jobs_posted", "service_flow_floor",
+				"service_flow_constrained"],
+			"nation_day_series": [
+				"food_ratio (need/consumed por nação-dia; §18.6-1)",
+				"harvest_today_t + production_year_t (safra real via "
+					+ "get_agriculture_status; §18.6-2)",
+				"food_import_t (importação alimentar da cidade somada por "
+					+ "nação; §18.6-3)",
+				"labor_force_day/employed_day/unemployed_day (§18.6-4)",
+				"service_jobs_posted/service_flow_floor/"
+					+ "service_flow_constrained (só ON; §18.6-5)",
+				"food_price (preço médio da comida ponderado por estoque; "
+					+ "§18.6-6)",
+				"unemployment_by_level (desemprego por escolaridade; "
+					+ "§18.6-7)",
+				"wage_income/disposable (massa salarial e renda "
+					+ "disponível por nação-dia)",
+			],
+			"services_demand": services_demand,
 			"tfr_source": "wpp2026_pure" if bool(
 				people_flags.get("tfr", false)) else "off",
 			"people_tfr": status_final.get("people_tfr", {}),
@@ -4506,6 +4920,9 @@ func _run() -> void:
 	if sim == null:
 		quit(1)
 		return
+	# Perfil por fase: liga depois do seed do dia 0 (mede o tick, não o boot).
+	if _profile_on and sim.has_method("set_profiling"):
+		sim.set_profiling(true)
 	# D-125: índice do algodão no mundo (diagnóstico do algodão).
 	_products = sim.get_products()
 	# R1a (t163): livro de medição por cidade (só com --r1-diag).
@@ -4645,7 +5062,7 @@ func _run() -> void:
 		if _r4_diag:
 			_r4_series.append(_r4_diag_row(sim, day_now))
 		if _r5_diag:
-			_r5_series.append(_r5_nation_row(status, day_now))
+			_r5_series.append(_r5_nation_row(sim, status, day_now, ratio))
 			if R5_POOL_DAYS.has(day_now):
 				_r5_pools.append(_r5_pool_snapshot(sim, status, day_now))
 		if _r3_savings_diag and _r3_savings_days.has(day_now):
@@ -4802,6 +5219,9 @@ func _run() -> void:
 		service_failed = int(sim.get_service_bankruptcies())
 	var out := {
 		"days": _days,
+		# Perfil por fase (µs acumulados); vazio sem `--profile`.
+		"profile": (sim.get_profile()
+			if (_profile_on and sim.has_method("get_profile")) else {}),
 		"threads": 1,
 		"property": _property,
 		"final_day": int(status_final.get("day", 0)),
@@ -4885,6 +5305,8 @@ func _run() -> void:
 	if _r3_diag:
 		out["r3_diag"] = r3_diag
 		out["r3_diag_final"] = r3_final
+		# ESCALA §17.12 leva A: leitura direta dos contadores por camada.
+		out["shipments_by_layer"] = _shipments_by_layer_series(r3_diag)
 		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
 		out["food_series"] = _food_series(food_history)
 	# R4a0 (diagnostico): serie diaria, chain_corr, dispersao e matriz. Sem a
@@ -6002,6 +6424,26 @@ func _food_chain(sim: Object, status: Dictionary, power: Dictionary,
 		return []
 	var products: PackedStringArray = sim.get_products()
 	var power_cities: Dictionary = power.get("cities", {})
+	# §18.6-2: a safra REAL por nação vem de `crop_plan`/
+	# `agri_harvests_today` (`get_agriculture_status`), não de
+	# `capacity × utilization × output_scale` — que saía 0,000 nas 52 do
+	# portão. `food_output_t` segue a saída industrial (processados).
+	var harvest_by_nation: Dictionary = {}
+	if sim.has_method("get_agriculture_status"):
+		var agri: Dictionary = sim.get_agriculture_status()
+		for entry: Variant in Array(agri.get("nations", [])):
+			var nation := entry as Dictionary
+			var harvest_tag := String(nation.get("nation", ""))
+			if harvest_tag.is_empty():
+				continue
+			var harvest := 0.0
+			for crop: Variant in Array(nation.get("crops", [])):
+				var crop_row := crop as Dictionary
+				if bool(_goods_food.get(
+						String(crop_row.get("product", "")), false)):
+					harvest += float(
+						crop_row.get("delivered_today_t", 0.0))
+			harvest_by_nation[harvest_tag] = harvest
 	var acc: Dictionary = {}
 	for city_row: Dictionary in (status.get("cities", []) as Array):
 		var tag := String(city_row.get("nation", ""))
@@ -6034,10 +6476,9 @@ func _food_chain(sim: Object, status: Dictionary, power: Dictionary,
 			var produced := float(building_row.get("capacity", 0.0)) \
 				* float(building_row.get("utilization", 0.0)) \
 				* float(building_row.get("output_scale", 0.0))
-			if String(_goods_kind.get(good_id, "")) == "raw":
-				entry["agro_output_t"] = float(entry["agro_output_t"]) \
-					+ produced
-			else:
+			# A safra bruta é medida pela agricultura (acima); aqui fica só a
+			# saída industrial de comida processada.
+			if String(_goods_kind.get(good_id, "")) != "raw":
 				entry["food_output_t"] = float(entry["food_output_t"]) \
 					+ produced
 			entry["food_revenue"] = float(entry["food_revenue"]) \
@@ -6102,7 +6543,9 @@ func _food_chain(sim: Object, status: Dictionary, power: Dictionary,
 				if people > 0.0 else 0.0,
 			"food_spend_per_capita": float(entry["food_spend"]) / people \
 				if people > 0.0 else 0.0,
-			"agro_output_t": float(entry["agro_output_t"]),
+			# Safra real do dia (t/dia) por nação; 0 quando a nação não tem
+			# plano de cultura (não há safra local a medir).
+			"agro_output_t": float(harvest_by_nation.get(tag_text, 0.0)),
 			"food_output_t": float(entry["food_output_t"]),
 			"food_buildings": int(entry["food_buildings"]),
 			"food_revenue": float(entry["food_revenue"]),
@@ -6272,9 +6715,14 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 	var prices: PackedFloat64Array = light.get("m_price", PackedFloat64Array())
 	var sold: PackedFloat64Array = light.get("m_sold", PackedFloat64Array())
 	var supply: PackedFloat64Array = light.get("m_supply", PackedFloat64Array())
+	var b_offs: Array = light.get("b_offset", [])
+	var b_out: Array = light.get("b_output_product", [])
+	var b_cap: Array = light.get("b_capacity", [])
+	var b_util: Array = light.get("b_utilization", [])
 	var cities: Array = status.get("cities", [])
 	if per_city <= 0 or products.is_empty():
 		return
+	_goods_diag_days.append(day)
 	for good_id: String in _goods_diag_ids:
 		var index := products.find(good_id)
 		if index < 0:
@@ -6285,12 +6733,15 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 		var priced := 0
 		var by_nation: Dictionary = {}
 		var sold_by_nation: Dictionary = {}
+		var capacity_by_nation: Dictionary = {}
+		var output_by_nation: Dictionary = {}
 		for slot in cities.size():
 			var at: int = slot * per_city + index
 			if at >= prices.size():
 				break
 			var price := float(prices[at])
 			var quantity := float(sold[at]) if at < sold.size() else 0.0
+			var nation := String((cities[slot] as Dictionary).get("nation", ""))
 			if price > 0.0:
 				priced += 1
 				plain += price
@@ -6298,13 +6749,29 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 				weight += quantity
 			var produced := float(supply[at]) if at < supply.size() else 0.0
 			if produced > 0.0 or quantity > 0.0:
-				var nation := String((cities[slot] as Dictionary).get("nation", ""))
 				if not nation.is_empty():
 					if produced > 0.0:
 						by_nation[nation] = float(by_nation.get(nation, 0.0)) + produced
 					if quantity > 0.0:
 						sold_by_nation[nation] = \
 							float(sold_by_nation.get(nation, 0.0)) + quantity
+			# ESCALA §17.12 leva A: capacidade instalada e realizado
+			# (capacidade x utilizacao) da firma, por nacao. Mesmos arrays
+			# `light` que a IA le; nada do tick muda.
+			if slot + 1 < b_offs.size() and not nation.is_empty():
+				var b0 := int(b_offs[slot])
+				var b1 := int(b_offs[slot + 1])
+				for bi in range(b0, b1):
+					if bi >= b_out.size() or int(b_out[bi]) != index:
+						continue
+					var cap := float(b_cap[bi]) if bi < b_cap.size() else 0.0
+					var util := float(b_util[bi]) if bi < b_util.size() else 0.0
+					if cap > 0.0:
+						capacity_by_nation[nation] = float(
+							capacity_by_nation.get(nation, 0.0)) + cap
+					if cap * util > 0.0:
+						output_by_nation[nation] = float(
+							output_by_nation.get(nation, 0.0)) + cap * util
 		var mean := 0.0
 		if weight > 0.0:
 			mean = weighted / weight
@@ -6319,6 +6786,12 @@ func _goods_diag_sample(day: int, status: Dictionary) -> void:
 		var sold_series: Array = _goods_diag_sold.get(good_id, [])
 		sold_series.append(sold_by_nation)
 		_goods_diag_sold[good_id] = sold_series
+		var capacity_series: Array = _goods_diag_capacity.get(good_id, [])
+		capacity_series.append(capacity_by_nation)
+		_goods_diag_capacity[good_id] = capacity_series
+		var output_series: Array = _goods_diag_output.get(good_id, [])
+		output_series.append(output_by_nation)
+		_goods_diag_output[good_id] = output_series
 
 
 func _mean_price(series: Array) -> float:
@@ -6347,6 +6820,41 @@ func _avg30_by_nation(series: Array) -> Dictionary:
 	return {"by_nation": by_nation, "days": days}
 
 
+func _sum_by_nation(row: Dictionary) -> float:
+	var total := 0.0
+	for value: Variant in row.values():
+		total += float(value)
+	return total
+
+
+## ESCALA §17.12 leva A: serie diaria do bem (global, somando as nacoes) com
+## capacidade instalada, realizado (capacidade x utilizacao), oferta de
+## mercado e vendido; `realized_over_capacity` e' a razao do dia.
+func _goods_diag_daily(good_id: String) -> Array:
+	var capacity_series: Array = _goods_diag_capacity.get(good_id, [])
+	var output_series: Array = _goods_diag_output.get(good_id, [])
+	var supply_series: Array = _goods_diag_supply.get(good_id, [])
+	var sold_series: Array = _goods_diag_sold.get(good_id, [])
+	var count := mini(_goods_diag_days.size(),
+		mini(capacity_series.size(), mini(output_series.size(),
+		mini(supply_series.size(), sold_series.size()))))
+	var daily: Array = []
+	for i in count:
+		var capacity := _sum_by_nation(capacity_series[i])
+		var output := _sum_by_nation(output_series[i])
+		var supply := _sum_by_nation(supply_series[i])
+		var sold := _sum_by_nation(sold_series[i])
+		daily.append({
+			"day": int(_goods_diag_days[i]),
+			"capacity_units": capacity,
+			"output_units": output,
+			"supply_units": supply,
+			"sold_units": sold,
+			"realized_over_capacity": (output / capacity) if capacity > 0.0 else 0.0,
+		})
+	return daily
+
+
 func _goods_diag_report() -> Dictionary:
 	var out: Dictionary = {}
 	for good_id: String in _goods_diag_ids:
@@ -6355,6 +6863,8 @@ func _goods_diag_report() -> Dictionary:
 		var last := series.slice(maxi(0, series.size() - WINDOW), series.size())
 		var supply := _avg30_by_nation(_goods_diag_supply.get(good_id, []))
 		var sold := _avg30_by_nation(_goods_diag_sold.get(good_id, []))
+		var capacity := _avg30_by_nation(_goods_diag_capacity.get(good_id, []))
+		var output := _avg30_by_nation(_goods_diag_output.get(good_id, []))
 		var nations: Dictionary = {}
 		for nation in supply["by_nation"]:
 			if float(supply["by_nation"][nation]) > 1e-9:
@@ -6364,6 +6874,8 @@ func _goods_diag_report() -> Dictionary:
 				nations[nation] = true
 		var base := float(_goods_price_base.get(good_id, 0.0))
 		var ma30_last := _mean_price(last)
+		var capacity_total := _sum_by_nation(capacity["by_nation"])
+		var output_total := _sum_by_nation(output["by_nation"])
 		out[good_id] = {
 			"base_price": base,
 			"ma30_first": _mean_price(first),
@@ -6372,6 +6884,11 @@ func _goods_diag_report() -> Dictionary:
 			"producing_nations_30d": nations.size(),
 			"supply_avg30_by_nation": supply["by_nation"],
 			"sold_avg30_by_nation": sold["by_nation"],
+			"capacity_avg30_by_nation": capacity["by_nation"],
+			"output_avg30_by_nation": output["by_nation"],
+			"realized_over_capacity_avg30": (output_total / capacity_total) \
+				if capacity_total > 0.0 else 0.0,
+			"daily": _goods_diag_daily(good_id),
 		}
 	return out
 

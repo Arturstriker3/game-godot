@@ -426,6 +426,54 @@ def main() -> int:
         by_status[status] = by_status.get(status, 0) + 1
         by_method[payload["method"]] = by_method.get(payload["method"], 0) + 1
 
+    # C4 (ESCALA §15.4): as nacoes SEM nenhum ano completo recebem a MESMA
+    # regra de proxy declarada do arquivo (mediana do grupo, renormalizada;
+    # < PROXY_MIN_GROUP_N ou INX -> mediana global). A linha entra em `nations`
+    # como status=proxy e a flag `proxy` fica no diagnostico - nenhum numero
+    # novo e' inventado. E' o que faz KNA/DMA/LBY etc. serem semeados no
+    # day0_realistic em vez do `continue` de no_data.
+    proxy_fill: List[dict] = []
+    for entry in no_data:
+        code = entry["nation"]
+        group = income.get(code) or ("LIC" if code == "SOL" else "INX")
+        base = medians.get(group)
+        method = "group_median"
+        if base is None or base["group_n"] < PROXY_MIN_GROUP_N:
+            base = global_median
+            method = "global_median"
+        nations[code] = {
+            "agri": base["agri"],
+            "industry": base["industry"],
+            "services": base["services"],
+            "share_of_total": base["share_of_total"],
+            "not_classified": base["not_classified"],
+            "non_agriculture_share": base["non_agriculture_share"],
+            "year": None,
+            "status": "proxy",
+            "method": method,
+            "group": group,
+            "group_n": base["group_n"],
+            "source": "ILOSTAT %s/%s" % (INDICATOR, group),
+            "confidence": "low",
+            "employment_thousands": None,
+            "proxy": True,
+            "note": (
+                "no_data setorial (nenhum ano com AGR/IND/SER); proxy declarado "
+                "pela mediana %s %s, renormalizada para fechar em 1"
+                % (
+                    "do grupo" if method == "group_median" else "global",
+                    group,
+                )
+            ),
+        }
+        by_status["proxy"] = by_status.get("proxy", 0) + 1
+        by_method[method] = by_method.get(method, 0) + 1
+        entry["proxy"] = True
+        entry["proxy_status"] = "proxy"
+        entry["proxy_method"] = method
+        entry["proxy_group"] = group
+        proxy_fill.append({"nation": code, "group": group, "method": method})
+
     total_ids = len(ids)
     usable = by_status.get("ok", 0) + by_status.get("stale", 0)
 
@@ -549,9 +597,11 @@ def main() -> int:
             "nations_with_data": len(nations),
             "nations_no_data": total_ids - len(nations),
             "nations_usable": usable,
+            "nations_observed": total_ids - len(proxy_fill),
             "by_status": by_status,
             "by_method": by_method,
             "no_data": no_data,
+            "proxy_fill": proxy_fill,
         },
         "income_group_by_nation": {code: income.get(code, "INX") for code in ids},
         "proxy": {
@@ -574,12 +624,14 @@ def main() -> int:
     }
 
     print(
-        "cobertura: ok=%d stale=%d proxy=%d no_data=%d (bruta %d/%d; usavel %d)"
+        "cobertura: ok=%d stale=%d proxy=%d no_data=%d proxy_fill=%d "
+        "(bruta %d/%d; usavel %d)"
         % (
             by_status.get("ok", 0),
             by_status.get("stale", 0),
             by_status.get("proxy", 0),
             len(no_data),
+            len(proxy_fill),
             len(nations),
             total_ids,
             usable,
