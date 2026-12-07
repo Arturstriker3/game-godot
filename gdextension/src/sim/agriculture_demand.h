@@ -1,25 +1,26 @@
 #pragma once
-// ESCALA §17.16 (fix pontual da industria): DEMANDA DERIVADA DA AGRICULTURA.
+// ESCALA §17.16 (religacao da Parte E): FERTILIZANTE DA AGRICULTURA.
 //
-// A lavoura compra o bem `fertilizer` no mercado da cidade, mas a compra nao
-// entrava na demanda postada (`city_input_demand`) nem na necessidade
-// derivada da BOM (`need_N`). Desde o §17.16.4 a demanda postada e' esse
-// fluxo e, desde o fecho do §17.16, a COMPRA e' o mesmo fluxo diario (a
-// lavoura compra anual/365 por dia no ciclo, nao o anual de uma vez no
-// plantio). Como nenhuma receita consome
-// fertilizante, `need_N[fertilizer]` era zero por construcao: a fabrica de
-// fertilizante nao encontrava alvo, o fosfato nao tinha consumidor e as minas
-// hibernavam. Este helper fecha o canal de fluxo com o dado que ja' existe no
-// plano de safra:
+// A fonte de verdade do consumo e' a COMPRA REAL da lavoura no mercado da
+// cidade (`agriculture.cpp`: `buy_fertilizer`). Ela posta `desired`/`effective`
+// e paga, entao o formulario de demanda sintetica do §17.16.4 sai do caminho
+// diario (`city_input_demand`/`need_N`): nada de dupla contagem.
 //
-//   N anual da cultura = n_kg_ha * area_ha * area_scale * sum(share)
-//   fertilizante anual = N anual / (conteudo de N do bem * 1000)
-//   demanda diaria     = fertilizante anual / 365
+// Este helper fica com os dois usos de SEED, ambos so' com `day0_goods` ON:
+//   1. dimensionar a industria de fertilizante na fechadura transitiva do dia 0
+//      (`goods_seed.cpp`), que e' o dado que cria a planta;
+//   2. o ESTOQUE DE ABERTURA da primeira janela de plantio (bootstrap), o
+//      analogo do estoque de abertura dos insumos (§17.2.5): a primeira janela
+//      nao pode nascer sem adubo.
 //
-// Nenhum numero novo: `n_kg_ha` (IFA FUBC), `area_ha` (FAOSTAT), `share` da
-// janela (regra declarada pelo AgricultureService) e a constante do bem
-// (`kAgriFertilizerNContent`). So' e' lido com `day0_goods` ON; OFF devolve
-// zero e nenhuma expressao do caminho legado muda.
+// A conta e' a do dado, sem numero novo:
+//   N da safra = n_kg_ha * area_ha * area_scale * share
+//   fertilizante = N / (kAgriFertilizerNContent * 1000)
+//   taxa diaria  = fertilizante anual / 365 (dimensao da industria)
+//
+// `n_kg_ha` (IFA FUBC), `area_ha` (FAOSTAT), `share` (janela declarada pelo
+// AgricultureService) e a constante do bem. OFF devolve zero e nenhuma
+// expressao do caminho legado muda.
 #include "sim_constants.h"
 #include "world_state.h"
 
@@ -89,6 +90,66 @@ inline double crop_plan_fertilizer_t_per_day(const CropPlan& plan) {
 		* plan.area_scale * share
 		/ (kAgriFertilizerNContent * 1000.0);
 	return annual_fertilizer_t / 365.0;
+}
+
+// Toneladas de fertilizante da PRIMEIRA janela de plantio do plano no ano
+// civil (a de menor `plant_start_doy`). E' o estoque de abertura do dia 0: o
+// lote IFA da primeira safra e' comprado no plantio e o mercado precisa ter o
+// bem para a janela nao nascer morta. Uma janela que atravessa o ano e ja'
+// estava em curso no dia 0 nao compra retroativo (o estoque carregado
+// representa), mas a mesma janela volta a ser a primeira do ano seguinte.
+inline double crop_plan_bootstrap_fertilizer_t(const CropPlan& plan) {
+	if (!(plan.n_kg_ha > 0.0) || !(plan.area_ha > 0.0)
+			|| !(plan.area_scale > 0.0)) {
+		return 0.0;
+	}
+	int first = -1;
+	int first_start = 0;
+	for (int index = 0; index < plan.season_count; ++index) {
+		const int start = plan.seasons[index].plant_start_doy;
+		if (plan.seasons[index].share <= 0.0 || start <= 0) {
+			continue;
+		}
+		if (first < 0 || start < first_start) {
+			first = index;
+			first_start = start;
+		}
+	}
+	if (first < 0) {
+		return 0.0;
+	}
+	return crop_season_fertilizer_t_annual(plan, first);
+}
+
+// Cidade x produto (mesma indexacao de `city_input_demand`) com o estoque de
+// abertura da primeira janela de plantio, em toneladas. So' com `day0_goods`
+// ON; devolve zero no OFF (nenhum caminho legado muda).
+inline std::vector<double> agriculture_fertilizer_bootstrap(
+		const WorldState& ws) {
+	const std::size_t cities = ws.cities.size();
+	const std::size_t products = static_cast<std::size_t>(
+		std::max(0, ws.products));
+	std::vector<double> out(cities * products, 0.0);
+	if (!ws.day0_goods) {
+		return out;
+	}
+	const int fert = fertilizer_product_index(ws);
+	if (fert < 0 || fert >= ws.products) {
+		return out;
+	}
+	for (const CropPlan& plan : ws.crop_plans) {
+		if (plan.city_index < 0
+				|| plan.city_index >= static_cast<int>(cities)) {
+			continue;
+		}
+		const double need = crop_plan_bootstrap_fertilizer_t(plan);
+		if (!(need > 0.0)) {
+			continue;
+		}
+		out[static_cast<std::size_t>(plan.city_index) * products
+			+ static_cast<std::size_t>(fert)] += need;
+	}
+	return out;
 }
 
 // Cidade x produto (mesma indexacao de `city_input_demand`), em t/dia.

@@ -303,8 +303,9 @@ void SimCore::rebuild_crop_indexes() {
 }
 
 std::vector<double> SimCore::agriculture_input_demand() const {
-	// Fonte unica do §17.16: a mesma conta usada pela demanda derivada
-	// (`production.cpp`) e pela fechadura do seed (`goods_seed.cpp`).
+	// §17.16 religado: conta de SEED/DIAGNOSTICO (t/dia anualizada). A
+	// demanda diaria real e' a compra em `buy_fertilizer`; esta taxa dimensione
+	// a fabrica na fechadura do seed e alimenta o diag dos testes.
 	return agriculture_fertilizer_demand(ws_);
 }
 
@@ -532,6 +533,7 @@ double SimCore::crop_liquidity_factor(const City& city,
 void SimCore::phase_agriculture() {
 	ws_.agri_delivered_today = 0.0;
 	ws_.agri_harvests_today = 0;
+	ws_.agri_fertilizer_today = 0.0;
 	if (ws_.crop_plans.empty() && ws_.agri_chain.empty()) {
 		return;
 	}
@@ -642,26 +644,40 @@ void SimCore::phase_agriculture() {
 		return;
 	}
 
-	// 2. Plantio: fertilizante cobrado como FLUXO diario. Sem estoque do bem
-	//    no mercado da cidade o rendimento da safra cai (piso de solo natural,
+	// 2. Plantio: fertilizante comprado do mercado REAL da cidade. Sem
+	//    estoque do bem o rendimento da safra cai (piso de solo natural,
 	//    declarado) — o plantio não zera a safra.
 	//
-	//    §17.16 (fecho): a lavoura compra a MESMA taxa que posta em
-	//    `city_input_demand` (anual / 365, `agriculture_demand.h`) todos os
-	//    dias do ciclo, como qualquer consumidor industrial. A compra anual
-	//    lump no plantio era um sinal que o mercado (alvo de
-	//    `inventory_cover_days` dias de fluxo) nunca conseguia atender: o
-	//    estoque era drenado de uma vez e nao voltava a fechar no resto do
-	//    ano. Com `day0_goods` OFF o caminho legado roda byte-identico.
+	//    ON (§17.16 religado): a compra é a única fonte de demanda. O lote da
+	//    safra (fórmula IFA) é distribuído pelos dias da janela de plantio e
+	//    posta `desired`/`effective`; o rendimento acompanha o aplicado. O
+	//    estoque de abertura da primeira janela vem do seed (bootstrap).
+	//    OFF mantém o lote único do caminho legado, byte a byte.
+	//
+	//    A demanda sintética que o §17.16.4 postava em `city_input_demand` e
+	//    no `need_N` saiu do caminho diário: era a mesma tonelada contada duas
+	//    vezes. `agriculture_demand.h` fica só com os usos de seed.
 	const int fert = ws_.fertilizer_product;
 	auto buy_fertilizer = [&](CropPlan& plan, double need_t) {
 		if (!(need_t > 0.0) || fert < 0 || fert >= ws_.products) {
+			return 0.0;
+		}
+		if (plan.city_index < 0
+				|| plan.city_index >= static_cast<int>(ws_.cities.size())) {
 			return 0.0;
 		}
 		const std::size_t city_index =
 			static_cast<std::size_t>(plan.city_index);
 		City& city = ws_.cities[city_index];
 		Market& market = city.markets[fert];
+		// A compra REAL e' a fonte da demanda: o pedido do plantio e' postado
+		// como `desired` (industria) e `effective` (comercio), e a tonelada
+		// que casa vira `demand`/`sold`. Nada de demanda sintetica paralela.
+		// OFF mantem o caminho legado, sem sinal novo.
+		if (ws_.day0_goods) {
+			market.desired += need_t;
+			market.effective += need_t;
+		}
 		const double bought = std::min(need_t,
 			std::max(0.0, market.stock));
 		if (bought > 0.0) {
@@ -703,8 +719,21 @@ void SimCore::phase_agriculture() {
 		return bought;
 	};
 	if (ws_.day0_goods) {
+		// Religacao da Parte E (§17.16): a lavoura compra a FORMULA IFA da
+		// safra no PLANTIO, do mercado real da cidade. A compra e' distribuita
+		// pelos dias da janela de plantio (lote diario = necessario/duracao),
+		// para o fabricante ter sinal dia a dia e o rendimento acompanhar o
+		// que foi efetivamente aplicado. O total da janela e' exatamente
+		// `n_kg_ha * area * area_scale * share / (N do bem * 1000)`.
+		//
+		// Uma janela ja' em curso no primeiro dia visto (inicio do mundo em
+		// janeiro ou load de save sem o estado) nao compra retroativo: o
+		// plantio/adubacao aconteceram antes do relogio e o estoque carregado
+		// ja' representa (mesma regra da colheita em curso). O rendimento
+		// nasce cheio nesse caso.
 		for (CropPlan& plan : ws_.crop_plans) {
-			if (plan.city_index < 0) {
+			if (plan.city_index < 0
+					|| plan.city_index >= static_cast<int>(ws_.cities.size())) {
 				continue;
 			}
 			for (int index = 0; index < plan.season_count; ++index) {
@@ -712,37 +741,49 @@ void SimCore::phase_agriculture() {
 				if (season.share <= 0.0) {
 					continue;
 				}
-				// Ciclo da safra: do inicio do plantio ao fim da colheita.
+				const int length = window_length(season.plant_start_doy,
+					season.plant_end_doy);
+				if (length <= 0) {
+					continue;
+				}
 				const int position = window_position(today.doy,
-					season.plant_start_doy, season.harvest_end_doy);
+					season.plant_start_doy, season.plant_end_doy);
 				if (position < 0) {
 					continue;
 				}
 				CropSeasonState& state = plan.state[index];
 				const int key = window_start_year(today.year, today.doy,
 					season.plant_start_doy);
+				const double need_t =
+					crop_season_fertilizer_t_annual(plan, index);
 				if (state.planted_year != key) {
 					state.planted_year = key;
 					state.fertilizer_t = 0.0;
 					state.planted_area_scale = plan.area_scale;
 					state.harvest_area_scale = plan.area_scale;
+					state.yield_scale = need_t > 0.0
+						? kAgriNoFertilizerYieldFloor : 1.0;
+					if (position > 0 && need_t > 0.0) {
+						state.fertilizer_t = need_t;
+						state.yield_scale = 1.0;
+					}
 				}
-				const double season_annual =
-					crop_season_fertilizer_t_annual(plan, index);
-				const double daily_need = season_annual / 365.0;
-				const double bought = buy_fertilizer(plan, daily_need);
-				state.fertilizer_t += bought;
-				// Rendimento = fracao da necessidade DIARIA acumulada que o
-				// mercado entregou ate' aqui (o sinal postado usa a mesma
-				// taxa). Piso de solo natural: sem N comprado a safra ainda
-				// rende a fracao declarada (agricultura de sequeiro); o
-				// insumo leva ao rendimento cheio.
-				const double elapsed = std::min(365.0,
-					static_cast<double>(position + 1));
-				const double need_to_date = season_annual * elapsed / 365.0;
-				const double ratio = need_to_date > 0.0
-					? std::clamp(state.fertilizer_t / need_to_date,
-						0.0, 1.0) : 1.0;
+				if (!(need_t > 0.0)) {
+					continue;
+				}
+				// Lote diario do plantio: necessario/duracao da janela. Se o
+				// mercado entrega menos, o rendimento fica proporcional ao
+				// aplicado e o dia seguinte tenta o restante do lote.
+				const double daily = need_t / static_cast<double>(length);
+				const double wanted = std::clamp(
+					need_t - state.fertilizer_t, 0.0, daily);
+				if (wanted > 0.0) {
+					const double bought = buy_fertilizer(plan, wanted);
+					state.fertilizer_t += bought;
+					ws_.agri_fertilizer_today += bought;
+				}
+				const double ratio = std::clamp(
+					state.fertilizer_t / need_t, 0.0, 1.0);
 				state.yield_scale = kAgriNoFertilizerYieldFloor
 					+ (1.0 - kAgriNoFertilizerYieldFloor) * ratio;
 			}

@@ -1606,6 +1606,10 @@ struct WorldState {
 	// teste de sazonalidade.
 	double agri_delivered_today = 0.0;
 	int agri_harvests_today = 0;
+	// §17.16 religado: fertilizante comprado pela lavoura no plantio hoje
+	// (toneladas). Medição do dia, não é estado de save; só é publicado com
+	// `day0_goods` ON para o status OFF continuar bit-idêntico.
+	double agri_fertilizer_today = 0.0;
 	// B5 (D-089) - gancho de LABORATÓRIO (set_balance): penalidade MÁXIMA de
 	// acesso (estrada 0) usada por `SimCore::infra_access_multiplier`. Padrão =
 	// kInfraAccessPenaltyMax; só o A/B da infra a zera para isolar o frete.

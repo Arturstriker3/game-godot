@@ -237,26 +237,6 @@ void SimCore::phase_production() {
 	// cadeia não recebe demanda derivada (não se produz para o que ninguém
 	// absorve).
 		if (demand_prev_ready && ws_.day0_goods) {
-		// §17.16: a agricultura e' mais um consumidor da BOM. O plantio compra
-		// `fertilizer`; a necessidade diaria derivada do plano de safra entra
-		// na fronteira da mesma propagacao que desce para fosfato/gas. Sem
-		// ela, `need_N[fertilizer]` era zero por construcao (nenhuma receita
-		// consome fertilizante) e nenhuma mina de fosfato tinha alvo.
-		std::map<std::string, double> agriculture_need;
-		const int fert = fertilizer_product_index(ws_);
-		if (fert >= 0) {
-			const std::vector<double> agriculture =
-				agriculture_fertilizer_demand(ws_);
-			if (agriculture.size() == ws_.cities.size() * n_products) {
-				for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
-					const double need = agriculture[ci * n_products
-						+ static_cast<std::size_t>(fert)];
-					if (need > 0.0) {
-						agriculture_need[ws_.cities[ci].nation] += need;
-					}
-				}
-			}
-		}
 		auto seed_nation = [&](const std::string& nation,
 				const std::vector<double>* final_need) {
 			double demand_total = 0.0;
@@ -291,12 +271,6 @@ void SimCore::phase_production() {
 					need[product] += seeded;
 					frontier[product] = seeded;
 				}
-			}
-			const auto agriculture = agriculture_need.find(nation);
-			if (agriculture != agriculture_need.end() && fert >= 0) {
-				const std::size_t at = static_cast<std::size_t>(fert);
-				need[at] += agriculture->second;
-				frontier[at] += agriculture->second;
 			}
 			bool any = false;
 			for (std::size_t product = 0; product < n_products; ++product) {
@@ -356,11 +330,6 @@ void SimCore::phase_production() {
 		};
 		for (const auto& entry : national_demand) {
 			seed_nation(entry.first, &entry.second);
-		}
-		for (const auto& entry : agriculture_need) {
-			if (national_demand.find(entry.first) == national_demand.end()) {
-				seed_nation(entry.first, nullptr);
-			}
 		}
 	}
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,

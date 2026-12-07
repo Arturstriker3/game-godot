@@ -568,12 +568,12 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	for (const Row& row : final_rows) {
 		add_need(ws, chain, row.city, row.product, row.capacity, 0);
 	}
-	// §17.16: a lavoura e' consumidora de fertilizante. A demanda derivada do
-	// plano de safra (t/dia, ver `agriculture_demand.h`) entra na MESMA
-	// fechadura transitiva dos finais: o seed cria a planta de fertilizante e
-	// desce para fosfato/gas. So' com `day0_goods` ON (o plano do seed nem e'
-	// executado no OFF); sem a linha, a fabrica nao existia e o fosfato nao
-	// tinha consumidor.
+	// §17.16 religado: esta linha e' SEED-ONLY. A demanda diaria real da
+	// lavoura saiu de `city_input_demand`/`need_N` (a compra em
+	// `agriculture.cpp` e' a fonte unica); aqui a taxa do plano serve para
+	// DIMENSIONAR a fabrica de fertilizante na fechadura transitiva dos finais
+	// e descer para fosfato/gas. So' com `day0_goods` ON (o plano do seed nem
+	// e' executado no OFF); sem ela, a fabrica nao existia.
 	if (ws.day0_goods) {
 		const int fert = fertilizer_product_index(ws);
 		const std::size_t products = static_cast<std::size_t>(

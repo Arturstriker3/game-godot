@@ -74,6 +74,9 @@ struct GoodsSeedReport {
 	std::map<std::string, double> root_local_by_good;
 	std::map<std::string, double> root_data_by_good;
 	std::map<std::string, double> root_imported_by_good;
+	// §17.16 religado: estoque de abertura de fertilizante da PRIMEIRA janela
+	// de plantio (soma do mundo). Só é preenchido com `day0_goods` ON.
+	double fertilizer_bootstrap_t = 0.0;
 };
 
 }  // namespace ogs

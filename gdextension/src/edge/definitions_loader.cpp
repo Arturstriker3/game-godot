@@ -1418,6 +1418,8 @@ Dictionary EconomySim::get_goods_seed_info() const {
 	out["root_local_by_good"] = root_map(report.root_local_by_good);
 	out["root_data_by_good"] = root_map(report.root_data_by_good);
 	out["root_imported_by_good"] = root_map(report.root_imported_by_good);
+	// §17.16 religado: estoque de abertura do fertilizante (primeira janela).
+	out["fertilizer_bootstrap_t"] = report.fertilizer_bootstrap_t;
 	Dictionary coverage;
 	for (const auto& row : report.coverage) {
 		coverage[String(row.first.c_str())] = row.second;

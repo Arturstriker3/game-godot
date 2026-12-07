@@ -104,18 +104,11 @@ std::vector<double> SimCore::city_input_demand() const {
 			}
 		}
 	}
-	// §17.16: a lavoura e' consumidora de `fertilizer` como qualquer planta.
-	// A demanda do plantio entra na camada de comercio (nacional/mundial) que
-	// usa este helper; so' com `day0_goods` ON. OFF nao executa a soma.
-	if (ws_.day0_goods) {
-		const std::vector<double> agriculture =
-			agriculture_fertilizer_demand(ws_);
-		if (agriculture.size() == city_demand.size()) {
-			for (std::size_t at = 0; at < city_demand.size(); ++at) {
-				city_demand[at] += agriculture[at];
-			}
-		}
-	}
+	// §17.16 religado: o fertilizante da lavoura NÃO entra mais por aqui.
+	// A compra real (`agriculture.cpp::buy_fertilizer`) posta `desired` e
+	// `effective` no mercado da cidade; a arbitragem lê esse sinal e o
+	// fabricante reage à venda. A fórmula do plano não é uma segunda fonte de
+	// demanda (nada de dupla contagem).
 	return city_demand;
 }
 

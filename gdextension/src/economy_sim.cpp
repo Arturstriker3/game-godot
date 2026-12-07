@@ -9012,6 +9012,11 @@ Dictionary EconomySim::get_agriculture_status() const {
 	out["date"] = date;
 	out["delivered_today_t"] = ws_.agri_delivered_today;
 	out["harvests_today"] = ws_.agri_harvests_today;
+	// §17.16 religado: consumo real de fertilizante do plantio no dia. Campo
+	// só com a flag ON, para o status do caminho OFF continuar bit-idêntico.
+	if (ws_.day0_goods) {
+		out["fertilizer_today_t"] = ws_.agri_fertilizer_today;
+	}
 
 	// Slot de cada produto na lista da cadeia (Ã­ndice do livro de perdas).
 	std::vector<int> slot_of(static_cast<std::size_t>(ws_.products), -1);

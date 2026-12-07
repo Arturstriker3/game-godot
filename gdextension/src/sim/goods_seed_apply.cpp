@@ -7,6 +7,7 @@
 // com `rework.day0_goods` ON + `day0_realistic` ON, em mundo NOVO e uma vez.
 #include "sim/goods_seed.h"
 
+#include "sim/agriculture_demand.h"
 #include "sim/services_demand.h"
 #include "sim/sim_core.h"
 #include "sim/sim_types.h"
@@ -212,6 +213,33 @@ void SimCore::seed_goods_day0() {
 		}
 		if (aggregate) {
 			aggregate_index[{row.city, row.product}] = building_index;
+		}
+	}
+	// §17.16 religado — BOOTSTRAP DO FERTILIZANTE. O análogo do estoque de
+	// abertura dos insumos (§17.2.5): a primeira janela de plantio compra o
+	// lote IFA do mercado, então o mercado precisa abrir com o lote da
+	// primeira janela. A quantidade é a fórmula do dado (`n_kg_ha`, área,
+	// share e N do bem), não um número calibrado. A indústria de fertilizante
+	// é semeada pela fechadura transitiva acima (demanda de seed do plano).
+	{
+		const int fert_index = fertilizer_product_index(ws_);
+		if (fert_index >= 0 && fert_index < ws_.products) {
+			double bootstrap_t = 0.0;
+			for (const CropPlan& plan : ws_.crop_plans) {
+				if (plan.city_index < 0
+						|| plan.city_index >= static_cast<int>(
+							ws_.cities.size())) {
+					continue;
+				}
+				const double need = crop_plan_bootstrap_fertilizer_t(plan);
+				if (!(need > 0.0)) {
+					continue;
+				}
+				ws_.cities[static_cast<std::size_t>(plan.city_index)]
+					.markets[fert_index].stock += need;
+				bootstrap_t += need;
+			}
+			ws_.day0_goods_report.fertilizer_bootstrap_t = bootstrap_t;
 		}
 	}
 	// Publica o relatorio (§17.2): icônicas, cauda, cobertura e cortes.
