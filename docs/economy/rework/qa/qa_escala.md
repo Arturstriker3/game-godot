@@ -1267,3 +1267,317 @@ mínimos = B3) se sustenta; o "30" não sai dos artefatos.
 > determinismo com B2 **ativo** (o runner não aceita as flags — achado acima);
 > save/load com 2.004 portos; nenhum flip, merge, push, stash, reset ou
 > `checkout --`.
+
+# QA independente — Seção 7: flip da indústria (G1–G6 + §17.14–§17.16)
+
+- Worktree/branch: `G:/projetos/opengs-wt-r6`, `rework/r6-trabalho`, HEAD
+  `94f2dd5d` (o único commit depois do gate é o doc do §17.16.6; o código é o
+  de `ca01b44e`).
+- Pacote avaliado: G1–G6 (`fba17059..089362e9`, `f0b4cdf7..f4414298`,
+  `dc4ab79d`/`5549d83c`), escoamento levas A/B (`80d0d88a..20ca123f`) e fixes
+  da indústria §17.14–§17.16 (`8a4b68b3`, `b64b3ed3`, `90fef698`, `50cd15e8`,
+  `92ff22b1`, `73361740`, `c095b1ef`, `ca01b44e`) + docs/diagnósticos.
+- Data: 2026-12-07. Autor do QA: qa-docs. Runs sob
+  `G:/opengs_tmp/r6/run_locked.ps1` (lock global, guarda de 6 GB); temporários
+  só em `G:/opengs_tmp/r6/`. **Nenhum flip, merge, push, stash, reset ou
+  `checkout --`; nenhum arquivo de código, cena, `project.godot`,
+  `data/definitions/` ou `decisions.json` alterado por este QA; o único
+  arquivo do repo alterado é este relatório.**
+- Alvo do veredito: os 3 flags `day0_goods`, `ports_day0` e
+  `external.port_budget`.
+
+## 53. Veredito
+
+**APROVA COM RESSALVAS o FLIP dos 3 flags.** O mecanismo, o determinismo, a
+suíte, os 4 pins, o save/load dos campos novos e o gate de 90 d do combo10
+fecham; o critério re-escrito do §17.16.6 é **defensável, não maquiagem**, mas
+é uma redefinição **post-hoc** e a barra substituta (realização do
+fertilizante) **não tem limiar numérico**. O flip pode avançar com (a) o dono
+ratificando o critério e (b) um bug de save/load do mundo default a 31 d
+triado em separado (achado 61.1, fora do pacote).
+
+| item | veredito | resumo |
+|---|---|---|
+| 1. Suíte + pins 4/4 | Aprovado | **471/471**, 21.475 asserções, exit 0; default `b0d2a9c5`, legado `d5365133`, RT OFF `7f53cd2e`/`634fabfe`, RT ON 2 d `46b06a7a`/`f933cbf5` (0 diffs) |
+| 2. Código × docs §17.14–16 | Aprovado | alvo derivado, isenção C-REOPEN, compra diária do fertilizante e teto do depósito (`land_capacity`) conferem com o texto; 2 constantes declaradas |
+| 3. Combo10 | Aprovado | **reproduzido** `26dcdb93`: d90/d10 **0,887**, 16 finais ≥46%, ILO **170/172**, comida **27/179**, conservação **0/0/0**, RAM **3,32 GB**, 42 fosfato |
+| 4. Critério §17.16.6 | Aprovado com ressalva | clearing de excedente é a leitura correta dos números; falta barra numérica para o fertilizante e ratificação do dono |
+| 5. Item t96 (isenção × D-126) | Aprovado com ressalva | o caminho de falência/crise **não passa** pela isenção; resta zumbi de receita zero, sem caso medido |
+| 6. RT com os 3 flags (2 d) | Aprovado | 0 diffs; bloco `investment_industry` 8.805.902 B / 42.512 plantas |
+| 7. Doutrina | Aprovado com ressalva | nada calibrado; `decisions.json` pré-existente e intocado; 16/16 `Co-Authored-By` exatos, mas `Claude-Session` com `session_` (underscore) |
+
+## 54. O que foi reproduzido (não só lido)
+
+| # | comando (resumo) | saída | exit |
+|---|---|---|---:|
+| 1 | `cmake --build gdextension/build-debug` + `cmake --build gdextension/build-unit-tests --target sim_unit_tests` | `ninja: no work to do` nas duas — binários correspondem ao HEAD | 0 |
+| 2 | `sim_unit_tests.exe` | **471 casos / 21.475 asserções, 0 falhas** (`qa7_unit2.out`) | 0 |
+| 3 | `run_locked.ps1` DEFAULT 10 d (`c1_world_ai_365.gd`, `qa7_default10.args`) | `trajectory=b0d2a9c5`, drift −0,003692, comida 0/179 | 0 |
+| 4 | `run_locked.ps1` LEGADO 10 d (`qa7_legacy10.args`) | `trajectory=d5365133`, drift −0,003502, pico 1,15 GB | 0 |
+| 5 | `run_locked.ps1` RT OFF 31=30+1 (`qa7_rt_off31b.args`) | save `7f53cd2e…`, status `634fabfe…`, 41,63 MB, 0 diffs | 0 |
+| 6 | `run_locked.ps1` RT ON 2 d (`qa7_rt_on2d.args`, combo completo + 3 flags) | save `46b06a7a…`, status `f933cbf5…`, 101,08 MB, 0 diffs | 0 |
+| 7 | `run_locked.ps1` combo10 90 d (`qa7_combo10_on90.args`) | `trajectory=26dcdb93`, wall 1.559 s, pico **3,32 GB**, 178.419.317 B | 0 |
+| 8 | `python qa7_c10_summary90.py` + `ilo_fix_post90.py` sobre o raw novo | `qa7_combo10_on90_summary.json` / `qa7_combo10_on90_ilo.json`; números idênticos ao artefato original | 0 |
+| 9 | `python` contagem de `deposits.json` | fosfato: **447** depósitos, **93** nações, **2.611** sites | 0 |
+| 10 | RT do mundo default 31 d sem flags (`qa7_rt_off31.args`) e com `--service-tail-aggregate=0` | **FALHA** (achado 61.1); não é das 3 flags | 0/0 (teste reporta falha) |
+
+Os pins 4/4 usaram a mesma forma do §17.16.5: `--days=31 --save-at=30` com as
+flags **explícitas** de OFF no RT OFF (`c9pin`); rodar o RT a 31 d sem flags lê
+os defaults do `rework.json` (mundo default, não o pin de legado).
+
+## 55. Combo10: confere e reproduz
+
+O raw novo (`qa7_combo10_on90_raw.json`) reproduziu **bit a bit** a
+`trajectory_sha256` **`26dcdb93…`** do artefato do pacote. O sumário
+recalculado por cópias dos mesmos scripts (só os caminhos mudam) deu os mesmos
+números:
+
+| métrica (critério §17.16.3) | gate | medido | veredito |
+|---|---|---:|---|
+| produção ponderada d90/d10 | ≥0,8 | **58,41% / 65,85% = 0,887** | passa |
+| finais profundos no d90 | ≥15% | **16/16**; menor `vaccines` **46,36%** (`medicine` 46,54%, `car` 49,87%) | passa |
+| ILO dentro de ±2 p.p. | ~170/172 | **170/172** (global 5,4852% vs alvo 5,2009%) | passa |
+| comida (food gate v2) | ≤~28/179 | **27/179** (média 0,9385, mediana 1,000) | passa |
+| conservação | 0/0/0 | **0** falências, **0** violações, **0** travados; drift −0,001976, máx. diário 0,004680 | passa |
+| RAM de pico | <6 GB | **3,32 GB** | passa |
+| raízes COM demanda hibernadas | ≤2/raiz | **fosfato 42**, chumbo 1; urânio 60 fora (sem consumidor) | **reprovava** no critério antigo; coberto pelo §17.16.6 |
+| canal do fertilizante | posted/matched >0 | **1.161.548 / 15.728 t/dia** (1,35%) | passa (canal), item aberto na realização |
+| fosfato | — | **174.317 / 82.834** nacional (47,5%); **155.300 / 29.704** mundial (19,1%) | oferta > casada |
+| `input_unavailable` no d90 | — | **193 plantas** (`containers` 192, `flour` 1); **0** fosfato/fertilizante/carvão | cobre a ausência de shortage |
+
+Contexto do artefato: `crisis_mothballs` 132, `reopens` 5, `mothballed_plants`
+24, `root_mothballed_total` **103** (sem urânio **43** = 42 fosfato + 1
+chumbo); estágios `{5: 108}`. O doc do §17.16.6 declara que o raw **não**
+serializa `buildings[]` e que não é possível nomear as 42 sem uma rodada nova
+— o QA confirma o limite: os saves existentes (RT ON 2 d e RT OFF 31 d) não
+são esse mundo (`phosphate=0` nos dois).
+
+## 56. Código × docs §17.14–§17.16
+
+- **Alvo derivado (C-DERIVED-DEMAND).** `production.cpp` usa
+  `realização = Σ sold_prev(finais) / Σ demanda_financiada(finais)` e
+  `need_N[f] = demanda_financiada[f] × realização`; a propagação desce a BOM
+  pela primeira receita, para na raiz declarada e respeita
+  `kDerivedDemandDepth = 12`. O alvo é
+  `need + (need × cover − stock) × recovery` (a mesma
+  `goods_demand::target_with_demand`), aplicado como **maior** entre a venda
+  local e o alvo nacional derivado. Confere com o §17.14.10.
+- **Isenção C-REOPEN.** `refresh_reopen_downstream_signal`
+  (`industry_investment.cpp:84-165`) liga o sinal por
+  `desired − demand > 0` no mercado da cidade, `input_unavailable` de planta
+  ativa e propagação transitiva pela BOM (primeira receita), parando na raiz.
+  `industry_investment_observe` exige `!demanded_today` **apenas** no caminho
+  `idle → mothball` da mina; `idle_days` continua contando nos dias com sinal.
+  Confere com o §17.16.5.
+- **Fertilizante.** `agriculture_demand.h` calcula
+  `N anual = n_kg_ha × area_ha × area_scale × Σshare`,
+  `fertilizante = N / (kAgriFertilizerNContent × 1000)` e a demanda
+  **diária = anual / 365**; `agriculture.cpp` compra essa taxa todos os dias
+  do ciclo (não o anual no plantio) e publica no mercado;
+  `city_input_demand` posta a mesma taxa e `production.cpp` injeta na
+  fronteira do `need_N` (fertilizante → fosfato/gás), independente da
+  realização dos finais; `goods_seed.cpp` fecha a cadeia no dia 0. Confere com
+  o §17.16.4/§17.16.5. **Nuance documentada:** a compra é um saque direto do
+  estoque local (`market.stock -= bought; market.demand += bought;
+  market.sold += bought`), como no caminho legado — o que o gate lê como
+  `matched` inclui essa compra; o posted é o fluxo de `city_input_demand`.
+- **Teto do depósito (`land_capacity`).** `production.cpp` usa
+  `extraction_ceiling = land_capacity × aptidão × estágio` quando
+  `day0_goods` ON; a eficiência da **qualidade** fica no custo/aprofundamento,
+  não no teto; sem depósito rastreado ou sem teto declarado vale a capacidade
+  efetiva legada. `geography_service.gd` declara `max_rate_kt_day × 1000` no
+  canal `land_capacity` só com ON. Confere com o §17.15.7.
+- **Binários.** `industry_investment.cpp` mtime 10:12:03, DLL 10:12:20;
+  `sim_unit_tests.exe` 10:36:17; ninja respondeu `no work to do` para os dois
+  builds — o que rodou é o código do HEAD.
+
+## 57. O critério re-escrito do §17.16.6: clearing ou maquiagem?
+
+**Julgamento independente: é clearing, não maquiagem — com duas ressalvas
+metodológicas.**
+
+O que sustenta o clearing:
+
+1. **O sinal é nacional, não da mina.** Qualquer shortage de fosfato ou
+   fertilizante em qualquer cidade da nação bloquearia a hibernação (o mesmo
+   `reopen_downstream_signal`). As 42 cruzaram o limiar em nações sem esse
+   sinal; `input_unavailable` de fosfato/fertilizante é **zero** no d90.
+2. **A oferta postada supera a casada.** Fosfato 174.317/82.834 (47,5%
+   nacional) e 155.300/29.704 (19,1% mundial); fertilizante 1.161.548/15.728
+   (1,35%). Não é falta de produto: é demanda não financiada/casada.
+3. **A proporção fecha a história.** 42/245 = 17,1% do c7 e 9,4% dos 447
+   depósitos; as outras 7 raízes zeraram porque o mercado/shortage delas
+   mantém o sinal vivo. O gargalo que sobra é o **casamento do fertilizante**,
+   não a mina — exatamente o item aberto do §17.16.4.
+4. **O gate antigo media o sintoma, não o objetivo.** Contar minas hibernadas
+   não mede se o mercado foi atendido; medir `matched/posted` do fertilizante
+   mede.
+
+As ressalvas (por que "com ressalvas", não "aprovado sem ressalva"):
+
+1. **É post-hoc.** O critério foi re-escrito vendo as 42; a mesma régua
+   aplicada ao c8 (331 fosfato) também o absolveria, porque o sinal já era
+   zero. Isso não prova o contrário — mas exige ratificação explícita do dono,
+   não aprovação tácita do QA.
+2. **A barra substituta não tem número.** "O gate do fosfato passa a ser a
+   realização do fertilizante" sem um piso (ex.: `matched/posted ≥ X%`) é um
+   monitor, não um gate. Sem limiar, o item fica aberto indefinidamente.
+3. **O sinal é de um dia, e a reabertura custa 10 dias + caixa.** Um único dia
+   de `desired − demand = 0` pode hibernar capacidade que a semana seguinte
+   pediria; o critério não olha janela nem histerese. O 90 d medido não sofre
+   (0,887, finais ≥46%), mas 365 d do mundo pós-flip não foi medido.
+4. **O raw não nomeia as 42** (limite declarado e confirmado): a conclusão é
+   agregada, não por mina. É honesto, mas é evidência indireta.
+
+Recomendação: o flip pode avançar com (a) ratificação do critério pelo dono e
+(b) uma barra declarada para `matched/posted` do fertilizante (ou status
+"monitorado, sem gate" escrito no §17.16.6) + a medição de 365 d/31 d do
+default pós-flip.
+
+## 58. Item t96: a isenção pode manter viva planta falida?
+
+**Não pelo caminho D-126; o caminho de falência/crise não passa pela isenção.**
+Leitura do código:
+
+- Com `investment_endogenous_industry` ON (o mundo do flip), o laço legado da
+  D-126 para **prédios** é **pulado inteiro** (`crisis.cpp`, `b2_buildings` →
+  `break` no primeiro prédio). A isenção vive só em
+  `industry_investment_observe`, que faz `early-return` sem a sub-chave
+  industrial (`industry_investment.cpp:353-357`). Os dois caminhos são
+  mutuamente exclusivos: **quando a D-126 roda, a isenção não existe; quando a
+  isenção roda, a D-126 de prédios não roda.**
+- A saída de falência do b2 é o bloco mensal
+  (`industry_investment_monthly`): margem EMA < −5% por 6 meses → encolhe
+  10%/mês → abaixo do piso → leilão/`bankrupt` (ou `mothball` se
+  estratégica/único fornecedor). Esse bloco **não consulta** `demanded_today`;
+  a isenção não o mascara.
+- **Mina fisicamente morta (estágio esgotado)** já é tratada como não
+  insolvente pela D-086 (`mine_stage_factor <= floor` → `operating=false`,
+  `loss_days` não acumula; "o poço parado aguarda aprofundamento; não faliu e
+  não pode desaparecer"). A isenção só impede a hibernação; não muda essa
+  regra.
+- **O buraco real (baixo):** mina com **receita zero** tem
+  `margin_sample = NaN` (receita ≤ eps), a EMA não atualiza e ela **nunca
+  entra no shrink mensal**; com a isenção, também não hiberna. Ela fica aberta
+  como casco: não produz, a folha é zerada por `operating`, mas `jobs`/`workers`
+  podem permanecer na alocação. Não há caso medido no combo10 (as 42 são
+  excedente com oferta, não cascas) e o ILO fecha 170/172; o risco é de
+  zumbi silencioso, não de "planta falida mantida pelo D-126". Guarda
+  recomendada: tratar receita zero com custo > 0 como perda no caminho
+  mensal, ou exigir estoque/venda para a isenção.
+
+## 59. RT e save/load
+
+| pin | save | status | tamanho | diffs | guarda |
+|---|---|---|---|---|---|
+| DEFAULT 10 d | `b0d2a9c5…` | — | — | — | pico 1,17 GB, sem aborto |
+| LEGADO 10 d | `d5365133…` | — | — | — | pico 1,15 GB |
+| RT OFF 31=30+1 | `7f53cd2e…` | `634fabfe…` | 41,63 MB | **0** | pico 0,67 GB, sem aborto |
+| RT ON 2 d (3 flags) | `46b06a7a…` | `f933cbf5…` | 101,08 MB | **0** | sem aborto |
+
+O bloco novo `investment_industry` no RT ON 2 d tem **8.805.902 bytes /
+42.512 plantas**; o save/load dos campos novos (incluindo `day0_goods`,
+`ports_day0` e `port_budget`) fecha 0 diffs. O pin OFF é o de flags
+**explícitas** (`--services-demand=0 … --basket-reanchor=0`); o RT sem flags
+lê o mundo **default** e não é o pin de legado.
+
+**Achado 61.1 (fora do pacote).** O RT a 31 d do mundo **default** (sem
+flags) falha: `load.cities[0].service_business_count: 0.0 != 12.0`; save
+direto 31,59 MB vs split 36,03 MB; primeiro diff de save `bop.ca.AFG`;
+primeiro diff de status `balance.arrears_service`. Reproduz também com
+`--service-tail-aggregate=0` (36,75 MB), então **não é** a cauda agregada nem
+as 3 flags (`day0_goods=0` nesse run). O campo é de serviços
+(`service_business_count`, derivado no load/compactação); o caminho suspeito é
+o default `day0_realistic`/`services_demand`, pré-existente ao pacote da
+indústria. O gate de 4 pins não cobre essa combinação (RT OFF é legado; RT ON
+é 2 d). **Triagem separada é necessária antes de release**, mas o flip da
+indústria não é a causa; a correção não deve ser feita "para o teste passar".
+
+## 60. Doutrina
+
+- **Nada calibrado.** O diff de `gdextension/src/sim/sim_constants.h` no range
+  só acrescenta `kInputCoverageUnavailable = 0.5` (limiar do desenho
+  §17.14.7, "<0,5") e `kDerivedDemandDepth = 12` (o mesmo teto do seed); os
+  dois comentários dizem "não calibrado contra o gate". Nenhum limiar de gate
+  foi alterado.
+- **`decisions.json`:** já modificado no worktree **antes** deste QA
+  (` M docs/economy_ai/decisions.json`; SHA-256
+  `339283D46F8C6197CC54A9B1D9F1580E8575B94465E750AC46C0B31B4D83F2DD`, 6.136
+  linhas). Nenhum dos 16 commits nomeados o toca; este QA não o alterou e ele
+  **não entra no commit**. É artefato de `economy_ai_test.gd` quando
+  `OPENGS_TMP` não está setado.
+- **`project.godot`:** intocado no range. **`data/definitions/`:** o range
+  muda `rework.json`, `_sources.json`, `goods_consumption_shares.json` e
+  `ports_2026.json` (flip da ESCALA/G5/B1 já commitados); este QA não tocou
+  em nada.
+- **Trailers:** 16/16 commits nomeados têm
+  `Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>` **exato**; o
+  `Claude-Session` aparece em 16/16, mas com **`session_` (underscore)** em vez
+  de `session/` (barra) — o mesmo desvio já registrado na Seção 6. O commit
+  deste QA usa a forma canônica (barra).
+- **Docs × código:** os números do §17.16.5 (c9) e do §17.16.6 (c10) batem com
+  os artefatos; a contagem de fosfato (447/93/2.611) bate com
+  `deposits.json`; o §17.16.6 declara os limites do raw (não nomear as 42, não
+  separar b2 de D-126). Nada inventado.
+
+## 61. Achados por severidade
+
+| Sev. | Achado | Evidência |
+|---|---|---|
+| **Alta (fora do pacote)** | RT do mundo default a 31 d falha no save/load (`service_business_count` 0 vs 12; 31,59 vs 36,03/36,75 MB; `bop.ca.AFG`, `arrears_service`). Não é das 3 flags (`day0_goods=0`) nem da cauda agregada (`service-tail=0` também falha). | `qa7_rt_off31.out`, `qa7_rt_def31_notail.out`; §59 |
+| **Média** | Critério do §17.16.6 é post-hoc e a barra substituta (realização do fertilizante, 1,35%) não tem limiar numérico; exige ratificação do dono. | §57; `qa7_combo10_on90_summary.json` |
+| **Média** | Sinal de um dia + reabertura de 10 d/caixa pode hibernar capacidade num vale curto; 365 d do default pós-flip não medido. | §57; código `industry_investment.cpp` |
+| **Baixa** | Mina de receita zero (`margin_sample` NaN) não entra no shrink mensal e, com a isenção, não hiberna: casco com `jobs`/`workers`, sem produção. Sem caso medido. | §58; `investment_endogenous.h` |
+| **Baixa** | `Claude-Session` com `session_` (underscore) em 16/16 commits. | §60 |
+| **Info** | 42 fosfato + 60 urânio + 1 chumbo; 60 urânio sem consumidor fica fora do gate por declaração. | §55; `goods_combo10_on90.json` |
+| **Info** | `matched` do fertilizante inclui a compra diária direta da lavoura (saque de estoque), não só o matching do comércio. | §56; `agriculture.cpp` |
+| **Info** | RT ON 2 d: pico do processo monitorado 0,60 GB; o pico confiável do mundo é o do 90 d (3,32 GB). | `qa7_rt_on2d.out.guard.log` |
+
+## 62. Chaves a flipar e régua pós-flip
+
+Chaves exatas em `data/definitions/economy/rework.json` (nenhuma delas foi
+flipada nesta tarefa):
+
+```json
+"day0_goods": true,
+"ports_day0": true,
+"external": { "port_budget": true }
+```
+
+As três `*_note` correspondentes precisam ser reescritas (hoje dizem
+"permanece false"). Não há outras chaves: `ports_day0` e `port_budget` já
+existem; `external.port_budget` é a única sub-chave.
+
+Régua pós-flip:
+
+1. **Novo default com indústria:** rodar 10 d com o `rework.json` já flipado
+   (default + as 3) e registrar a nova `trajectory_sha256`. **Não medida nesta
+   tarefa** (o flip é proibido); não reutilizar `b0d2a9c5` como default.
+2. **Legado explícito:** manter `b0d2a9c5` (default pré-flip, `day0_goods=0`,
+   `ports=0`) e `d5365133` (tudo OFF) como pins nomeados, sempre com flags
+   explícitas.
+3. **RT:** manter `7f53cd2e`/`634fabfe` (OFF explícito) e
+   `46b06a7a`/`f933cbf5` (ON 2 d — este **já inclui** as 3 flags, é o RT
+   pós-flip). Depois de corrigir o achado 61.1, acrescentar um RT de 31 d do
+   default pós-flip.
+4. **Gate:** 90 d do combo10 com o default flipado, repetindo §17.16.3/
+   §17.16.6, e a barra declarada do fertilizante.
+
+## Anexo H — Comandos e artefatos desta seção
+
+| # | comando (resumo) | artefato |
+|---|---|---|
+| 1 | `cmake --build gdextension/build-debug` e `.../build-unit-tests --target sim_unit_tests` | `ninja: no work to do`; `qa7_unit2.out` |
+| 2 | `run_locked.ps1` DEFAULT 10 d (`qa7_default10.args`) | `qa7_default10.{out,err,guard.log}`, `qa7_default10.json` |
+| 3 | `run_locked.ps1` LEGADO 10 d (`qa7_legacy10.args`) | `qa7_legacy10.{out,err,guard.log}`, `qa7_legacy10.json` |
+| 4 | `run_locked.ps1` RT OFF 31 (`qa7_rt_off31b.args`) | `qa7_rt_off31b.*`, saves/status `qa7_rt_off31b_*` |
+| 5 | `run_locked.ps1` RT ON 2 d (`qa7_rt_on2d.args`) | `qa7_rt_on2d.*`, saves/status `qa7_rt_on2d_*` |
+| 6 | `run_locked.ps1` combo10 90 d (`qa7_combo10_on90.args`) | `qa7_combo10_on90.{out,err,guard.log}`, `qa7_combo10_on90_raw.json` |
+| 7 | `qa7_c10_summary90.py` + `ilo_fix_post90.py` | `qa7_combo10_on90_summary.json`, `qa7_combo10_on90_ilo.json` |
+| 8 | RT default 31 d (`qa7_rt_off31.args`) e `--service-tail-aggregate=0` (`qa7_rt_def31_notail.args`) | `qa7_rt_off31.*`, `qa7_rt_def31_notail.*` (achado 61.1) |
+| 9 | contagem de `deposits.json` | fosfato 447/93/2.611 |
+
+> Não executado: bateria headless de 111 casos (proibida nesta tarefa); gate
+> de 365 d; default pós-flip de 10 d (o flip não foi feito); capturas de
+> UI/mapa (sem mudança visual); nenhum flip, merge, push, stash, reset ou
+> `checkout --`.
