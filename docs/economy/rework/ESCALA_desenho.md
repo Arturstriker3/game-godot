@@ -5619,9 +5619,9 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 
 **90 d.** Gate ON `goods_combo3_on90` (args do `combo2`, `--day0-goods=1`) lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB), wrapper PID **24208**; terminou em ~10 min (exit 0, pico 2,62 GB). `food_gate_v2` **47/179** (média 0,9318; 170/172 ILO, 0 travados, 0 violações; `trajectory_sha256 5e506bc9…`). O baseline `goods_combo2_on90` (28/179) foi rodado em `7c494ff9`, **anterior à leva A** (sem camada mundial): os 47 medem leva A + este fix, não o fix isolado — a comparação que isola o fix é o 10 d acima. No d90 a reserva chega a **509** (metade do teto) e a camada mundial fica em 0 no último dia (460 no d89); a reserva dos 3 dias de cobertura crescendo com a fome é o ponto a monitorar na leva B (candidata 1).
 
-### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (B1 implementado em 2026-12-07; B2/B3 em desenho)
+### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (B1 e B2 implementados em 2026-12-07; B3 em desenho)
 
-**Nota de escopo (atualizada em 2026-12-07).** O desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) segue como registrado em §17.13.0; **só B1 foi implementado** — dado, seed e leitura da capacidade no núcleo, atrás de `rework.ports_day0` (default OFF). B2/B3 continuam desenho, sem código. Onde um número não existe, esta seção diz que não existe; nenhum número foi inventado para fechar conta. A evidência de B1 está em §17.13.11.
+**Nota de escopo (atualizada em 2026-12-07, no fechamento das ressalvas do QA da leva B).** O desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) segue como registrado em §17.13.0; **B1 e B2 estão implementados** — dado, seed e leitura da capacidade no núcleo, atrás de `rework.ports_day0`, e o teto de embarques por cais atrás de `rework.external.port_budget` (ambas default OFF, sem flip). B3 continua desenho, sem código. Onde um número não existe, esta seção diz que não existe; nenhum número foi inventado para fechar conta. A evidência de B1 está em §17.13.11; a de B2 em §17.13.12.
 
 #### 17.13.0 Requisito do dono (R-B) — vinculante, registrado sem reinterpretação
 
@@ -5900,6 +5900,19 @@ tem mediana 0,14×; 14 das 138 nações passam de 1× e só 4 passam de 2,3×
 mínimo. No agregado mundial o pior dia medido fecha em 4,2%
 (768.646 t bloqueadas + 29.824 t usadas sobre 18,98 M t/dia).
 
+**`demand_pressure` é contada por TENTATIVA, não por tonelada não atendida
+(QA da leva B, §50).** Cada oferta bloqueada soma o lote inteiro e o mesmo
+excedente tentado contra vários compradores é contado várias vezes — logo a
+métrica **superestima** o estrangulamento e **não** pode ser lida como "nação
+bloqueada". O indicador de saturação real é o **máximo por porto** (a
+utilização do porto mais carregado da nação), não a pressão agregada: TLS
+aparece com **586,84×** e `max=0,00` (3 portos, 32,5 t/d), MLT 31,85×
+(`max=0,11`), IRL 11,57× (`max=0,16`), BEN 10,58× (`max=0,00`), MDA 7,00× e
+SVN 6,22× (`max=0,00`) — nenhum porto saturado. Das 61 nações com pressão
+> 0,90, só **54** têm algum porto saturado. A métrica é instrumentação (não
+muda a simulação); quem "estrangula" é o porto no `max`, não a nação na
+pressão.
+
 **Critério do dono — "nenhuma nação estrangulada": ATENDIDO.** Comida v2
 **0/179** (nenhuma nação abaixo do portão); os embarques da camada mundial
 sobem de 881 para 3.927 no período (o mundo não volta a zero por starvation);
@@ -5910,8 +5923,33 @@ capacidade ou calibração.
 **Resíduo declarado.** O gate de **90 d ON** foi lançado como
 `goods_combo4_on90` (args do `goods_combo3_on90` + `--ports-day0=1` +
 `--port-budget=1`) sob o mesmo lock; o resultado fica para a próxima leva.
-Sem flip: `rework.json` fixa `port_budget=false`. `project.godot` e
-`docs/economy_ai/decisions.json` intocados.
+Sem flip: `rework.json` fixa `external.port_budget=false` explicitamente.
+`project.godot` e `docs/economy_ai/decisions.json` intocados.
+
+**Ressalvas do QA da leva B (§52) — fechadas em 2026-12-07.**
+
+- **Runner de RT (antes "não parseia as flags").** Commit `c45234c7`:
+  `tools/economy_save_load_roundtrip_test.gd` aceita `--ports-day0` e
+  `--port-budget` (e `OGS_C1_PORTS_DAY0`/`OGS_C1_PORT_BUDGET`), escolhe
+  `ports_2026.json` pelo mesmo predicado do `c1` e do autoload (exige
+  `day0_realistic` + combo, com fallback sintético declarado) e entrega
+  `external.port_budget` ao núcleo; o log imprime as flags efetivas.
+- **`rework.json` (antes a chave "citada" não existia).** O mesmo commit grava
+  `external.port_budget=false` explícito + nota; o OFF deixa de depender só do
+  default compilado (`definitions_loader.cpp`).
+- **Determinismo com B2 ativo (antes "não coberto").** RT **ON 2 d** com o
+  combo completo + `--ports-day0=1 --port-budget=1`: **2.004 portos** no seed
+  e no save (com `capacity_t_per_day` do dado), `ports_day0=1`/`port_budget=1`
+  efetivos (status com `port_budget.blocked_by_nation`), save
+  `91f40ebf…`, status `be41b04c…`, **0 diffs** (`load diff: nenhum`),
+  101,32 MB, pico 0,57 GB medido no pai (a guarda do lock não vê os filhos do
+  RT — mesma limitação do QA §32). O save com 2.004 portos cresce ~0,8 MB
+  sobre o combo sem portos (100,52 MB), o que confirma a estimativa de
+  0,7–0,9 MB do §17.13.7.
+- **Build da prova.** A rodada fechou às 02:16:15, antes de a extensão ser
+  reconstruída às 02:16:32 (commit `8a4b68b3`, §17.14 leva 1); os processos
+  do RT usaram o mesmo binário anterior. O par straight/split continua sendo
+  o que fecha o determinismo; se o núcleo mudar, o RT deve ser re-rodado.
 
 ### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **nada implementado**)
 
