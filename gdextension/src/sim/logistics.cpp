@@ -92,6 +92,27 @@ void SimCore::init_port_capacities() {
 	// `port_of` válido (mundo sem dono declarado para o cais), usa a cidade da
 	// nação/massa mais próxima do cais; sem nenhuma, o piso de referência.
 	for (Port& port : ws_.ports) {
+		// ESCALA §17.13/B1: porto semeado do arquivo real ja' traz K_p(0).
+		// A capacidade e' do dado (inclusive 0 declarado para `no_data`) e nao
+		// pode ser sobrescrita pela formula de populacao. A cidade-sede vazia
+		// ainda e' resolvida pelo fallback, so' para status/roteamento.
+		if (port.data_capacity) {
+			if (port.host_city.empty()) {
+				const int near = city_index_near(port.nation, port.landmass,
+					port.center);
+				if (near >= 0) {
+					port.host_city =
+						ws_.cities[static_cast<std::size_t>(near)].id;
+				}
+			}
+			port.used_today_t = 0.0;
+			port.queue_t = 0.0;
+			port.delay_hours = 0.0;
+			port.demurrage = 0.0;
+			port.pending_capacity_t_per_day = 0.0;
+			port.pending_days = 0;
+			continue;
+		}
 		double population = 0.0;
 		const City* host = port.host_city.empty()
 			? nullptr : find_city(port.host_city);

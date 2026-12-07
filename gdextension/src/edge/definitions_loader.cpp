@@ -957,6 +957,20 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		}
 		sim_core_.set_day0_realistic(day0_valid);
 	}
+	// ESCALA §17.13/B1 (rework.ports_day0): seed dos portos reais. Default
+	// FALSE; so' vale com `day0_realistic` ON (mundo novo). O GDScript so'
+	// troca o arquivo de portos quando o mesmo predicado vale; aqui o nucleo
+	// marca que `capacity_t_per_day` do arquivo pode ser lido. OFF mantem a
+	// formula por populacao byte a byte.
+	{
+		const bool ports_flag = bool(values.get("ports_day0", false));
+		if (ports_flag && !day0_valid) {
+			UtilityFunctions::push_error(
+				"rework.ports_day0 exige rework.day0_realistic ON: flag "
+				"tratada como desligada");
+		}
+		ws_.ports_day0 = ports_flag && day0_valid;
+	}
 	// D-MEM-03 (rework.service_tail_aggregate): cauda agregada por
 	// cidade x setor. Default COMPILADO false; so' vale com `day0_realistic`
 	// ON (a cauda so' existe la). OFF mantem o caminho por firma byte a byte.
@@ -1817,6 +1831,8 @@ Dictionary EconomySim::get_rework_params() const {
 	out["services_demand"] = ws_.services_demand;
 	// ESCALA leva 4 (rework.day0_realistic): estado efetivo do seed do dia 0.
 	out["day0_realistic"] = ws_.day0_realistic;
+	// ESCALA §17.13/B1: estado efetivo do seed dos portos reais.
+	out["ports_day0"] = ws_.ports_day0;
 	// D-MEM-03: estado efetivo da cauda agregada.
 	out["service_tail_aggregate"] = ws_.service_tail_aggregate;
 	out["day0_goods"] = ws_.day0_goods;

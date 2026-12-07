@@ -78,6 +78,9 @@ const START_UNIX := 1798761600
 const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 ## Portos do cenário (gerados de data/definitions/scenario/ports.csv).
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
+## ESCALA §17.13/B1: portos reais do dia 0 (PortWatch + UNCTAD). Só é lido
+## com `rework.ports_day0` ON e `day0_realistic` ON (mundo novo).
+const PORTS_2026_PATH := "res://data/definitions/economy/ports_2026.json"
 ## Construções do cenário (geradas de data/definitions/scenario/buildings.csv).
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 ## Bens (id, nome, preço-base) — data-driven, editáveis sem recompilar o C++.
@@ -179,6 +182,9 @@ var sim: RefCounted
 var last_summary: Dictionary = {}
 var speed: int = 1
 var _nations: Dictionary = {}  # tag -> {id, name, flag}
+## ESCALA §17.13/B1: efetivo do seed dos portos reais. Só vale com
+## `rework.ports_day0` + `day0_realistic` (e o combo válido do dia 0).
+var ports_day0_on := false
 
 ## G (decisão do dono): calendário de safra gravado na REGIÃO no início do mundo
 ## — `{ city_id: nação original }`, do `cities.json` (antes de qualquer
@@ -280,6 +286,28 @@ func _ready() -> void:
 			# aqui só espelhamos para a guarda do dado ICP.
 			basket_reanchor_on = bool(
 				rework.get("basket_reanchor", false)) and day0_realistic_on
+			# ESCALA §17.13/B1: portos reais do dia 0. O C++ só aceita a flag
+			# com o combo completo do `day0_realistic` (services_demand +
+			# informality_endogenous + investment_endogenous); aqui o mesmo
+			# predicado escolhe o arquivo, para OFF ser o seed sintético.
+			var informality_on := bool(
+				rework.get("informality_endogenous", false))
+			var investment_value: Variant = rework.get(
+				"investment_endogenous", false)
+			var investment_on := false
+			if investment_value is Dictionary:
+				investment_on = bool(
+					(investment_value as Dictionary).get("on", false))
+			else:
+				investment_on = bool(investment_value)
+			var day0_combo_ok := day0_realistic_on and services_demand_on \
+				and informality_on and investment_on
+			var ports_day0_raw := bool(rework.get("ports_day0", false))
+			ports_day0_on = ports_day0_raw and day0_combo_ok
+			if ports_day0_raw:
+				print("[ESCALA] portos reais: ports_day0=%s (%s)" % [
+					"1" if ports_day0_on else "0",
+					"ports_2026.json" if ports_day0_on else "fallback sintetico"])
 			# R6a: log do estado efetivo da reparticao da cesta (flip: ON).
 			if sim.has_method("get_rework_params"):
 				var rework_state: Variant = sim.get_rework_params()
@@ -577,17 +605,38 @@ func _load_cities() -> Array:
 
 
 ## Lê os portos do cenário (JSON) e devolve o array para o núcleo C++.
+## ESCALA §17.13/B1: com `ports_day0` ON + combo do dia 0, lê o arquivo real
+## (`ports_2026.json`). OFF continua lendo exatamente `ports.json`.
 func _load_ports() -> Array:
-	var file := FileAccess.open(PORTS_PATH, FileAccess.READ)
+	var path := PORTS_2026_PATH if ports_day0_on else PORTS_PATH
+	var data := _read_ports_file(path)
+	if data.is_empty() and path != PORTS_PATH:
+		push_error(("Economy: ports_day0 ON mas %s ausente/invalido; "
+			+ "usando o seed sintetico (declarado)") % path)
+		data = _read_ports_file(PORTS_PATH)
+	return data
+
+
+## O seed sintético é um array; o arquivo real (`ports_2026.json`) é um
+## objeto com o bloco `ports` + cabeçalho de fontes/cobertura. Devolve sempre
+## a lista de portos para o núcleo.
+func _read_ports_file(path: String) -> Array:
+	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		push_error("Economy: não abriu %s" % PORTS_PATH)
+		push_error("Economy: não abriu %s" % path)
 		return []
 	var data: Variant = JSON.parse_string(file.get_as_text())
 	file.close()
-	if typeof(data) != TYPE_ARRAY:
-		push_error("Economy: %s não é um array JSON" % PORTS_PATH)
+	if data is Dictionary:
+		var ports: Variant = (data as Dictionary).get("ports", [])
+		if ports is Array:
+			return ports
+		push_error("Economy: %s sem bloco `ports` em array" % path)
 		return []
-	return data
+	if data is Array:
+		return data
+	push_error("Economy: %s não é um array/objeto JSON" % path)
+	return []
 
 
 ## Lê as construções do cenário (JSON) e devolve o array para o núcleo C++.

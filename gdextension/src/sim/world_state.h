@@ -1710,6 +1710,11 @@ struct WorldState {
 	bool day0_realistic = false;
 	bool day0_seeded = false;
 	std::string day0_config_note;
+	// ESCALA �17.13/B1 (rework.ports_day0): semeia os portos reais de
+	// `ports_2026.json` e le' `capacity_t_per_day` do arquivo. Default FALSE;
+	// so' vale com `day0_realistic` ON. Configuracao de mundo novo: o load
+	// preserva os portos/capacidades do save; o flag nao vai ao save.
+	bool ports_day0 = false;
 	// ESCALA §17 (rework.day0_goods): seed da industria de bens (16
 	// categorias). Default FALSE; so' vale com `day0_realistic` ON e mundo
 	// novo. `day0_goods_seeded` impede a segunda semeadura; o load nunca

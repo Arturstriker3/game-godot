@@ -1363,6 +1363,16 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 		// Cidade-sede: sÃ³ a Ã¢ncora do porto (nÃ£o Ã© dono exclusivo do trÃ¡fego).
 		port.host_city = std::string(String(d.get("port_of", d.get("host_city", "")))
 			.utf8().get_data());
+		// ESCALA §17.13/B1: com `ports_day0` ON o arquivo real traz a
+		// capacidade K_p(0) derivada do throughput; ela manda e a formula por
+		// populacao so' vale para o caminho OFF/porto sem dado de arquivo.
+		const bool has_capacity = ws_.ports_day0 && d.has("capacity_t_per_day");
+		port.data_capacity = has_capacity;
+		if (has_capacity) {
+			port.base_capacity_t_per_day = std::max(0.0,
+				static_cast<double>(d["capacity_t_per_day"]));
+			port.capacity_t_per_day = port.base_capacity_t_per_day;
+		}
 		ws_.ports.push_back(std::move(port));
 	}
 

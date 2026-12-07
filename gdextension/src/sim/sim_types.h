@@ -82,6 +82,10 @@ struct WorldState;
 		std::string host_city;
 		// Capacidade e fila (t/dia). `base_capacity_t_per_day` é o nível 1
 		// (população da cidade-sede); `capacity_t_per_day` já inclui a expansão.
+		// B1/§17.13: `data_capacity` marca que a capacidade veio do arquivo
+		// real (`ports_2026.json`, flag `ports_day0`) e `init_port_capacities`
+		// não pode sobrescrevê-la pela fórmula de população. Não vai ao save.
+		bool data_capacity = false;
 		double base_capacity_t_per_day = 0.0;
 		double capacity_t_per_day = 0.0;
 		double used_today_t = 0.0;  // carga comprometida no dia corrente
