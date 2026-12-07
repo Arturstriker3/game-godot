@@ -383,6 +383,11 @@ var _ports_day0_set := false
 var _port_budget_on := false
 var _port_budget_set := false
 var _port_util_max_by_nation := {}
+var _port_max_port_by_nation := {}
+var _port_pressure_max_by_nation := {}
+var _port_run_used_sum := 0.0
+var _port_run_capacity_sum := 0.0
+var _port_run_days := 0
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -4730,16 +4735,58 @@ func _food_series(food_history: Array) -> Dictionary:
 ## medição). `status.ports[].throughput` = `used_today_t` do dia; a capacidade
 ## e' o K_p(0) da B1. Guarda o MAXIMO do run por nacao para o criterio do dono.
 func _port_budget_sample(status: Dictionary) -> void:
+	var day := int(status.get("day", 0))
+	var blocked_map: Dictionary = (status.get("port_budget", {}) as Dictionary) \
+		.get("blocked_by_nation", {})
+	var per_nation: Dictionary = {}
+	var total_used := 0.0
+	var total_capacity := 0.0
 	for port: Dictionary in status.get("ports", []):
 		var nation := String(port.get("nation", ""))
 		var capacity := float(port.get("capacity_t_per_day", 0.0))
 		var used := float(port.get("throughput", 0.0))
-		if nation.is_empty() or capacity <= 0.0:
+		if nation.is_empty():
+			continue
+		var row: Dictionary = per_nation.get(nation, {})
+		if row.is_empty():
+			row = {"capacity": 0.0, "used": 0.0}
+		row["capacity"] = float(row["capacity"]) + capacity
+		row["used"] = float(row["used"]) + used
+		per_nation[nation] = row
+		total_used += used
+		total_capacity += capacity
+		if capacity <= 0.0:
 			continue
 		var utilization := used / capacity
 		var previous := float(_port_util_max_by_nation.get(nation, 0.0))
 		if utilization > previous:
 			_port_util_max_by_nation[nation] = utilization
+			_port_max_port_by_nation[nation] = {
+				"day": day,
+				"id": String(port.get("id", "")),
+				"capacity_t_per_day": capacity,
+				"used_today_t": used,
+				"utilization": utilization,
+			}
+	_port_run_used_sum += total_used
+	_port_run_capacity_sum += total_capacity
+	_port_run_days += 1
+	for nation: Variant in per_nation:
+		var capacity := float((per_nation[nation] as Dictionary)["capacity"])
+		var used := float((per_nation[nation] as Dictionary)["used"])
+		var blocked := float(blocked_map.get(nation, 0.0))
+		var pressure := (used + blocked) / capacity if capacity > 0.0 \
+			else (1.0 if blocked > 0.0 else 0.0)
+		var previous := float((_port_pressure_max_by_nation.get(
+			nation, {}) as Dictionary).get("pressure", 0.0))
+		if pressure > previous:
+			_port_pressure_max_by_nation[nation] = {
+				"day": day,
+				"pressure": pressure,
+				"used_today_t": used,
+				"blocked_today_t": blocked,
+				"capacity_t_per_day": capacity,
+			}
 
 
 func _port_percentile(sorted_values: Array, fraction: float) -> float:
@@ -4785,7 +4832,8 @@ func _port_budget_report(status: Dictionary) -> Dictionary:
 				"utilization": utilization,
 			})
 	var nations_out: Dictionary = {}
-	var saturated_nations: Array = []
+	var port_saturated_nations: Array = []
+	var aggregate_saturated_nations: Array = []
 	for nation: Variant in by_nation:
 		var row: Dictionary = by_nation[nation]
 		var utils: Array = row["utils"]
@@ -4795,6 +4843,9 @@ func _port_budget_report(status: Dictionary) -> Dictionary:
 		var run_max := float(_port_util_max_by_nation.get(
 			String(nation), max_final))
 		var capacity := float(row["capacity_t"])
+		var pressure: Dictionary = _port_pressure_max_by_nation.get(
+			String(nation), {})
+		var pressure_max := float(pressure.get("pressure", 0.0))
 		nations_out[String(nation)] = {
 			"ports": int(row["ports"]),
 			"capacity_t_per_day": capacity,
@@ -4804,9 +4855,18 @@ func _port_budget_report(status: Dictionary) -> Dictionary:
 			"max": max_final,
 			"p95": p95,
 			"run_max": run_max,
+			"run_max_port": _port_max_port_by_nation.get(
+				String(nation), {}),
+			"demand_pressure_max": pressure_max,
+			"demand_pressure_worst": pressure,
+			"blocked_today_t": float(
+				(status.get("port_budget", {}) as Dictionary)
+					.get("blocked_by_nation", {}).get(nation, 0.0)),
 		}
 		if run_max > saturation or max_final > saturation:
-			saturated_nations.append(String(nation))
+			port_saturated_nations.append(String(nation))
+		if pressure_max > saturation:
+			aggregate_saturated_nations.append(String(nation))
 	all_utils.sort()
 	var overall_max := float(all_utils[all_utils.size() - 1]) \
 		if not all_utils.is_empty() else 0.0
@@ -4814,7 +4874,8 @@ func _port_budget_report(status: Dictionary) -> Dictionary:
 	return {
 		"saturation_threshold": saturation,
 		"nations": nations_out,
-		"saturated_nations": saturated_nations,
+		"port_saturated_nations": port_saturated_nations,
+		"aggregate_saturated_nations": aggregate_saturated_nations,
 		"saturated_ports": saturated_ports,
 		"overall": {
 			"ports": all_utils.size(),
@@ -4822,6 +4883,10 @@ func _port_budget_report(status: Dictionary) -> Dictionary:
 			"used_today_t": total_used,
 			"realized_over_capacity": total_used / total_capacity \
 				if total_capacity > 0.0 else 0.0,
+			"run_realized_over_capacity": _port_run_used_sum \
+				/ _port_run_capacity_sum if _port_run_capacity_sum > 0.0 \
+				else 0.0,
+			"run_days": _port_run_days,
 			"max": overall_max,
 			"p95": _port_percentile(all_utils, 0.95),
 		},
