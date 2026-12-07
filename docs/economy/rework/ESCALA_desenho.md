@@ -6820,6 +6820,42 @@ refinamento: a hibernação de raízes (fosfato 245 domina) e a comida v2
 28/179. A meta de "produção ≥72% no d10" não é um gate confiável — o d90 e a
 janela d5–d10 são as leituras estáveis.
 
+### 17.16 Os dois bloqueios restantes do flip da indústria — consumidores das raízes e a comida 21→28 (diagnóstico, 07/12/2026) — status: DIAGNÓSTICO, nada implementado
+
+**Escopo e artefatos.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `92ff22b1`. Lidos: `goods_combo6_on90_raw.json` (traj `0099cd79…`, 90 d), `goods_combo7_on90_raw.json` (traj `16d64c34…`, 90 d), `recipes.json`, `goods.json`, `deposits.json` e o núcleo (`agriculture.cpp`, `production.cpp`, `consumption.cpp`, `goods_seed.cpp`, `logistics.cpp`, `trade.cpp`). **Nenhuma rodada nova**; código, dados, flags e `decisions.json` intocados. Scripts de extração em `G:/opengs_tmp/r6/probe_*.js`.
+
+#### 17.16.1 Consumidores de fosfato, urânio e enxofre (BOM + canal de demanda)
+
+| raiz | consumidor na BOM | canal até a demanda | posted/matched d90 (c7) | hibernadas | veredito |
+|---|---|---|---|---|---|
+| **fosfato** | receita `fertilizer` (`factory`; 1 t gás + 1 t fosfato → 1 t fertilizante, `yield 1.0`) | fertilizante → agricultura compra no mercado da cidade no plantio (`agriculture.cpp:673-723`), mas **não posta demanda**; `need_N` só é semeado por `is_final_goods` (`goods_seed.cpp:244`: 16 bens de POP) e fertilizante não está nessa lista; nenhuma receita consome fertilizante | **0 / 0** (ausente nas 4 listas de `coverage`) | **245** (de 447 ocorrências de depósito) | **fix pontual derivado** — a cadeia existe, o `need_N` é que não chega |
+| **enxofre** | receita `refined_sulfur` (1 t → 1 t) → `chemicals`, `rubber`, `gunpowder`, `aramid` | real e circulando | posted **51.561 t/dia**, matched **2.928 t/dia** (nacional); 52.111/8.172 (mundial) | **16** (de 203) | **nenhum fix derivado agora** — é a cauda; observar a regressão 6→16 |
+| **urânio** | **nenhum**: nenhuma receita, `use=[]`, nenhum bem nuclear no BOM; a capacidade nuclear da energia é exógena (`energy/national_capacity.json`) e não consome bem | não existe | **0 / 0** | **60** (de 235) | **reescrever o critério** — hibernação correta |
+
+- O campo `goods.json.use` é declaração, **não** canal: `phosphate`/`sulfur`/`uranium` = `[]`; `fertilizer`/`organic_fertilizer` = `[farm]`; `refined_sulfur` = `[chemicals, rubber, gunpowder]`. Nenhuma linha do núcleo (`core/economy`, `gdextension/src`) lê `use` para gerar demanda.
+- O critério vigente (`leva3b_summary90.py`: "hibernacoes de raiz ~0 (<=2)") conta **toda** raiz `kind=raw`. Das 351, **30** estão em cadeias comprovadamente vivas (cobre 10, ferro 7, gás 5, ouro 3, tungstênio 2, chumbo 2, terras raras 1) e **60 são urânio**, sem consumidor. Só **fosfato 245** e **enxofre 16** são candidatos a defeito.
+- Fosfato é estrutural, não da leva 3: hibernadas 252 (c6) e 245 (c7); `need_N[fosfato] ≡ 0` por construção (não há consumidor de fertilizante no grafo e fertilizante não é bem final de POP).
+- **Texto novo do critério (proposto):** "para cada raiz com ao menos um consumidor na BOM **e** canal de demanda alcançável, hibernações ~0 (≤2 por raiz); raízes sem consumidor declarado (urânio e futuras) são contadas à parte e não entram no gate."
+- **Fix derivado para fosfato (candidatas, sem calibrar):** (a) a compra de fertilizante da agricultura virar demanda postada no mercado da cidade e entrar no `need_N` (mesma disciplina do C-DERIVED-DEMAND, §17.14.10); ou (b) semear estoque/planta de fertilizante no day0 como âncora da agricultura. Gate: fosfato hibernado ~0 **e** `fertilizer` com posted/matched > 0 no d90.
+
+#### 17.16.2 Comida 28/179 contra 21/179 — **não** é a reserva do cais
+
+1. **A reserva mudou muito:** `port_budget.food_reserve_t` no d90 **4.271.956 t → 191.878 t** (−95,5%); é o C-INPUT-PORT-RESERVE ON (`logistics.cpp:367-376`).
+2. **Mas a comida roda antes:** `trade_food()` → `trade_goods()` (`trade.cpp:3634-3635`) e `ensure_port_food_reserve()` só é chamada em `trade_national`/`trade_world` (`trade.cpp:2086`/`2334`), depois. Durante a camada de comida a reserva do dia ainda não existe (o reset zera em `logistics.cpp:193`). **A reserva só pode bloquear INSUMO; nunca comida.**
+3. **Empírico, os 7 novos** (GRD, JAM, VCT, DMA, PNG, IRL, CUB — nenhum estava abaixo em c6): GRD/VCT/DMA/JAM com `blocked_today_t = 0` e utilização do cais no dia ≤0,027 (p95); **IRL 58.114 → 0** (destravou); PNG 45,8; CUB 146.831 (já era o gargalo antes). Nenhum perdeu cais de comida.
+4. **Importação de comida (mundo):** d60 276,0 vs 276,2 kt; d70 328,4 vs 325,5; **d90 400,1 vs 377,3 kt (−5,7%)**; lotes d61-90 13.510 → 12.424 (−8,0%). O volume cai tarde e pouco.
+5. **O portão diverge antes do volume:** abaixo de 0,975 na janela de 30 d vai 1→3 (d40), 4→8 (d50), 11→16 (d60), 15→21 (d70), 19→27 (d80), 21→28 (d90) — quando a comida ainda era a mesma.
+6. **O que cai junto é o dinheiro deles:** `basket.budget`/hab/dia IRL 0,295 → **0,002**; JAM 0,031 → 0,006; VCT 0,003 → 0,002; `disposable`/hab IRL 0,0211 → 0,0045; VCT 0,0048 → 0,0025; `goods_import_fob` GRD 13.746 → 6.443; DMA 29.981 → 14.164; PNG 620.401 → 499.622. O preço da comida **cai** (GRD 23,3 → 21,8; JAM 27,1 → 21,7): não é escassez de oferta, é orçamento.
+7. **Fertilizante não explica 21→28:** o canal fosfato→fertilizante→safra está morto **igualmente** nos dois runs (0 posted/matched; sem estoque de fertilizante no mercado em nenhum dos dois), então a safra cai no mesmo piso natural (`kAgriNoFertilizerYieldFloor`) nos dois. Contribuição atribuível = 0.
+
+**Veredito.** **Não derivar fix na reserva.** A hipótese "o C-INPUT-PORT-RESERVE tirou cais da comida" é refutada por estrutura (comida roda primeiro e não desconta a reserva) e por dado (os 7 têm cais ociosos; IRL destravou). O 28/179 é a perna de **renda** de micro-importadores, aberta pela leva 3 (C-COAL-SCALE) e **não** pela reserva — hipótese declarada, não provada por um diff de duas rodadas (faltam os controles que só uma rodada daria). Resíduo observado e não explicado: −8% de lotes de comida importada em d61-90 e −5,7% de toneladas no d90. Fica como item de vigilância (candidata: voltar a proteger a **sobra exportável** de comida no cais do **vendedor**, que o C-INPUT-PORT-RESERVE deixou de reservar), sem ligar isso ao 28.
+
+#### 17.16.3 Gates propostos para a próxima leva (sem calibrar)
+
+1. **Núcleo:** fosfato hibernado ~0 **e** `fertilizer` com posted/matched > 0 no d90 (fix derivado (a) ou (b) do §17.16.1).
+2. **Critério:** hibernação por raiz **com demanda alcançável** ≤2; urânio e raízes sem consumidor fora do gate (contadas e declaradas).
+3. **Comida:** manter o food gate v2 em 28/179 como baseline declarado e medir os 7 novos por `basket.budget`/`disposable` (renda), não por cais.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
