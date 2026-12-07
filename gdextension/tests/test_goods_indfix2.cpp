@@ -433,6 +433,10 @@ TEST_CASE(
 			ws.products = 3;
 			ws.product_names = {"phosphate", "fertilizer", "wheat"};
 			ws.product_kind = {"raw", "intermediate", "raw"};
+			for (int index = 0; index < ws.products; ++index) {
+				ws.product_lookup[ws.product_names[
+					static_cast<std::size_t>(index)]] = index;
+			}
 			ws.base_prices[0] = 10.0;
 			ws.base_prices[1] = 20.0;
 			ws.base_prices[2] = 5.0;
@@ -515,4 +519,130 @@ TEST_CASE(
 		world.core.city_input_demand_for_diag();
 	REQUIRE(off_posted.size() == 3);
 	CHECK(off_posted[world.fertilizer] == Approx(0.0).epsilon(kEps));
+}
+
+// §17.16 (fecho): a compra da lavoura e' o FLUXO diario que ela posta, nao o
+// anual lump. Com estoque de sobra no mercado a lavoura leva 1 t/dia (a
+// necessidade anual / 365) e o rendimento fica cheio; OFF mantem a compra
+// anual do plantio (todo o estoque de uma vez).
+TEST_CASE(
+	"§17.16 fecho: lavoura compra o fluxo diario e a transacao fecha") {
+	struct FlowWorld {
+		ogs::WorldState ws;
+		ogs::SimCore core{ws};
+		int phosphate = 0;
+		int fertilizer = 1;
+		int wheat = 2;
+
+		FlowWorld() {
+			ws.active = true;
+			ws.world_mode = true;
+			ws.day0_goods = true;
+			ws.day0_realistic = true;
+			ws.basket_reanchor = true;
+			ws.inventory_cover_days = 0.0;
+			ws.inventory_recovery = 0.5;
+			ws.products = 3;
+			ws.product_names = {"phosphate", "fertilizer", "wheat"};
+			ws.product_kind = {"raw", "intermediate", "raw"};
+			for (int index = 0; index < ws.products; ++index) {
+				ws.product_lookup[ws.product_names[
+					static_cast<std::size_t>(index)]] = index;
+			}
+			ws.base_prices[0] = 10.0;
+			ws.base_prices[1] = 20.0;
+			ws.base_prices[2] = 5.0;
+			add_recipe(ws, "fertilizer", fertilizer, 1.0, {phosphate}, 6.0);
+			add_city(ws, "AAA_CITY", "AAA", 1000000.0);
+			ws.cities[0].suitability[phosphate] = 1.0;
+			ws.cities[0].markets[phosphate].price = 10.0;
+			ws.cities[0].markets[fertilizer].price = 20.0;
+			ws.cities[0].deposits[phosphate].tracked = true;
+			ws.cities[0].deposits[phosphate].quality = 1.0;
+			ws.cities[0].deposits[phosphate].initial_kt = 1000.0;
+			ws.cities[0].deposits[phosphate].remaining_kt = 1000.0;
+			core.rebuild_indexes();
+			ws.goods_demand_prev.assign(
+				ws.cities.size() * ws.products, 0.0);
+		}
+
+		void add_crop(double n_kg_ha) {
+			ogs::CropSeasonPlan season;
+			season.plant_start_doy = 1;
+			season.plant_end_doy = 10;
+			season.harvest_start_doy = 100;
+			season.harvest_end_doy = 110;
+			season.share = 1.0;
+			core.set_crop_plan("AAA_CITY", wheat, 365.0, 1.0, {season});
+			core.set_fertilizer_n("AAA_CITY", wheat, n_kg_ha);
+			core.rebuild_crop_indexes();
+		}
+	};
+
+	FlowWorld world;
+	// 300 kg N/ha * 365 ha / (0,30 * 1000) = 365 t/ano = 1 t/dia.
+	world.add_crop(300.0);
+	// Fabrica de fertilizante local: 1 t fosfato -> 1 t fertilizante.
+	add_plant(world.ws, "FERT", "AAA_CITY", world.fertilizer, 0, 1.0);
+	world.ws.cities[0].markets[world.phosphate].stock = 10.0;
+	world.core.rebuild_indexes();
+
+	// Dia 1 (dentro do plantio 1..10): a planta produz e a lavoura compra
+	// exatamente o fluxo diario (1 t), nao as 365 t do ano.
+	world.ws.fertilizer_product = world.fertilizer;
+	world.ws.day = 1;
+	world.ws.cities[0].markets[world.fertilizer].stock = 0.0;
+	world.ws.cities[0].markets[world.fertilizer].sold = 0.0;
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.fertilizer]
+		== Approx(0.964).epsilon(1e-2));
+	const double stock_after = world.ws.cities[0].markets[world.fertilizer].stock;
+	REQUIRE(stock_after > 0.9);
+	CHECK(world.ws.cities[0].markets[world.phosphate].sold
+		== Approx(stock_after).epsilon(1e-6));
+	// Estoque de sobra: a lavoura leva so' 1 t (o fluxo do dia).
+	world.ws.cities[0].markets[world.fertilizer].stock = 10.0;
+	world.ws.cities[0].markets[world.fertilizer].sold = 0.0;
+	world.core.phase_agriculture();
+	const ogs::Market& fert_market =
+		world.ws.cities[0].markets[world.fertilizer];
+	CHECK(fert_market.sold == Approx(1.0).epsilon(1e-6));
+	CHECK(fert_market.stock == Approx(9.0).epsilon(1e-6));
+	// Comprou o fluxo do dia: rendimento acima do piso (a primeira parcela do
+	// ciclo civil nao e' comprada — o dia 0 e' estado inicial —, entao a
+	// razao so' converge para 1 ao longo do ciclo).
+	const double first_yield =
+		world.ws.crop_plans[0].state[0].yield_scale;
+	CHECK(first_yield > ogs::kAgriNoFertilizerYieldFloor + 1e-6);
+	CHECK(world.ws.crop_plans[0].state[0].fertilizer_t
+		== Approx(1.0).epsilon(1e-6));
+
+	// Com estoque grande, o dia seguinte compra outra vez so' o fluxo (nunca
+	// o anual de uma vez).
+	world.ws.day = 2;
+	world.ws.cities[0].markets[world.fertilizer].stock = 100.0;
+	world.ws.cities[0].markets[world.fertilizer].sold = 0.0;
+	world.core.phase_agriculture();
+	CHECK(world.ws.cities[0].markets[world.fertilizer].sold
+		== Approx(1.0).epsilon(1e-6));
+	CHECK(world.ws.cities[0].markets[world.fertilizer].stock
+		== Approx(99.0).epsilon(1e-6));
+	// A compra acumulou (2 t em 2 dias) e o rendimento subiu em direcao a 1.
+	CHECK(world.ws.crop_plans[0].state[0].fertilizer_t
+		== Approx(2.0).epsilon(1e-6));
+	CHECK(world.ws.crop_plans[0].state[0].yield_scale > first_yield);
+
+	// OFF: o caminho legado continua levando o estoque inteiro no plantio.
+	FlowWorld off;
+	off.add_crop(300.0);
+	off.ws.day0_goods = false;
+	off.ws.day = 1;
+	off.ws.cities[0].markets[off.fertilizer].stock = 100.0;
+	off.core.rebuild_indexes();
+	off.ws.fertilizer_product = off.fertilizer;
+	off.core.phase_agriculture();
+	CHECK(off.ws.cities[0].markets[off.fertilizer].sold
+		== Approx(100.0).epsilon(1e-6));
+	CHECK(off.ws.cities[0].markets[off.fertilizer].stock
+		== Approx(0.0).epsilon(1e-9));
 }

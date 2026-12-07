@@ -642,91 +642,150 @@ void SimCore::phase_agriculture() {
 		return;
 	}
 
-	// 2. Plantio: fertilizante cobrado UMA vez por safra/ano, no início da
-	//    janela. Sem estoque do bem no mercado da cidade o rendimento da safra
-	//    cai (piso de solo natural, declarado) — o plantio não zera a safra.
+	// 2. Plantio: fertilizante cobrado como FLUXO diario. Sem estoque do bem
+	//    no mercado da cidade o rendimento da safra cai (piso de solo natural,
+	//    declarado) — o plantio não zera a safra.
+	//
+	//    §17.16 (fecho): a lavoura compra a MESMA taxa que posta em
+	//    `city_input_demand` (anual / 365, `agriculture_demand.h`) todos os
+	//    dias do ciclo, como qualquer consumidor industrial. A compra anual
+	//    lump no plantio era um sinal que o mercado (alvo de
+	//    `inventory_cover_days` dias de fluxo) nunca conseguia atender: o
+	//    estoque era drenado de uma vez e nao voltava a fechar no resto do
+	//    ano. Com `day0_goods` OFF o caminho legado roda byte-identico.
 	const int fert = ws_.fertilizer_product;
-	for (CropPlan& plan : ws_.crop_plans) {
-		if (plan.city_index < 0) {
-			continue;
+	auto buy_fertilizer = [&](CropPlan& plan, double need_t) {
+		if (!(need_t > 0.0) || fert < 0 || fert >= ws_.products) {
+			return 0.0;
 		}
-		City& city = ws_.cities[static_cast<std::size_t>(plan.city_index)];
-		const double annual_budget = plan.area_ha * plan.area_scale
-			* plan.yield_t_ha;
-		if (annual_budget <= 0.0) {
-			continue;
-		}
-		for (int index = 0; index < plan.season_count; ++index) {
-			const CropSeasonPlan& season = plan.seasons[index];
-			if (!doy_in_window(today.doy, season.plant_start_doy,
-					season.plant_end_doy)) {
-				continue;
-			}
-			CropSeasonState& state = plan.state[index];
-			const int key = window_start_year(today.year, today.doy,
-				season.plant_start_doy);
-			if (state.planted_year == key) {
-				continue;
-			}
-			state.planted_year = key;
-			state.yield_scale = 1.0;
-			state.fertilizer_t = 0.0;
-			state.planted_area_scale = plan.area_scale;
-			state.harvest_area_scale = plan.area_scale;
-			const double need_t = plan.n_kg_ha * plan.area_ha
-				* plan.area_scale
-				* std::max(0.0, season.share)
-				/ (kAgriFertilizerNContent * 1000.0);
-			if (need_t > 0.0 && fert >= 0 && fert < ws_.products) {
-				Market& market = city.markets[fert];
-				const double bought = std::min(need_t,
-					std::max(0.0, market.stock));
-				if (bought > 0.0) {
-					const double price = market.price > 0.0
-						? market.price : base_price(fert);
-					market.stock -= bought;
-					market.demand += bought;
-					market.sold += bought;
-					city.revenue_by_product[fert] += bought * price;
-					// Custo do insumo atribuído às fazendas da cultura na
-					// cidade, na proporção da capacidade (mesmo critério da
-					// contabilidade para a receita do produto).
-					double total_capacity = 0.0;
-					for (const int bi : ws_.buildings_by_city[
-							static_cast<std::size_t>(plan.city_index)]) {
-						const Building& building =
-							ws_.buildings[static_cast<std::size_t>(bi)];
-						if (building.output_product == plan.product
-								&& building.recipe < 0
-								&& building.input_product < 0) {
-							total_capacity += building.capacity
-								* building.output_scale;
-						}
-					}
-					if (total_capacity > 0.0) {
-						for (const int bi : ws_.buildings_by_city[
-								static_cast<std::size_t>(plan.city_index)]) {
-							Building& building =
-								ws_.buildings[static_cast<std::size_t>(bi)];
-							if (building.output_product != plan.product
-									|| building.recipe >= 0
-									|| building.input_product >= 0) {
-								continue;
-							}
-							building.input_value += bought * price
-								* (building.capacity * building.output_scale
-									/ total_capacity);
-						}
-					}
+		const std::size_t city_index =
+			static_cast<std::size_t>(plan.city_index);
+		City& city = ws_.cities[city_index];
+		Market& market = city.markets[fert];
+		const double bought = std::min(need_t,
+			std::max(0.0, market.stock));
+		if (bought > 0.0) {
+			const double price = market.price > 0.0
+				? market.price : base_price(fert);
+			market.stock -= bought;
+			market.demand += bought;
+			market.sold += bought;
+			city.revenue_by_product[fert] += bought * price;
+			// Custo do insumo atribuído às fazendas da cultura na
+			// cidade, na proporção da capacidade (mesmo critério da
+			// contabilidade para a receita do produto).
+			double total_capacity = 0.0;
+			for (const int bi : ws_.buildings_by_city[city_index]) {
+				const Building& building =
+					ws_.buildings[static_cast<std::size_t>(bi)];
+				if (building.output_product == plan.product
+						&& building.recipe < 0
+						&& building.input_product < 0) {
+					total_capacity += building.capacity
+						* building.output_scale;
 				}
-				const double ratio = need_t > 0.0
-					? std::clamp(bought / need_t, 0.0, 1.0) : 1.0;
-				// Piso de solo natural: sem N comprado a safra ainda rende a
-				// fração declarada (agricultura de sequeiro); o insumo leva ao
-				// rendimento cheio.
+			}
+			if (total_capacity > 0.0) {
+				for (const int bi : ws_.buildings_by_city[city_index]) {
+					Building& building =
+						ws_.buildings[static_cast<std::size_t>(bi)];
+					if (building.output_product != plan.product
+							|| building.recipe >= 0
+							|| building.input_product >= 0) {
+						continue;
+					}
+					building.input_value += bought * price
+						* (building.capacity * building.output_scale
+							/ total_capacity);
+				}
+			}
+		}
+		return bought;
+	};
+	if (ws_.day0_goods) {
+		for (CropPlan& plan : ws_.crop_plans) {
+			if (plan.city_index < 0) {
+				continue;
+			}
+			for (int index = 0; index < plan.season_count; ++index) {
+				const CropSeasonPlan& season = plan.seasons[index];
+				if (season.share <= 0.0) {
+					continue;
+				}
+				// Ciclo da safra: do inicio do plantio ao fim da colheita.
+				const int position = window_position(today.doy,
+					season.plant_start_doy, season.harvest_end_doy);
+				if (position < 0) {
+					continue;
+				}
+				CropSeasonState& state = plan.state[index];
+				const int key = window_start_year(today.year, today.doy,
+					season.plant_start_doy);
+				if (state.planted_year != key) {
+					state.planted_year = key;
+					state.fertilizer_t = 0.0;
+					state.planted_area_scale = plan.area_scale;
+					state.harvest_area_scale = plan.area_scale;
+				}
+				const double season_annual =
+					crop_season_fertilizer_t_annual(plan, index);
+				const double daily_need = season_annual / 365.0;
+				const double bought = buy_fertilizer(plan, daily_need);
+				state.fertilizer_t += bought;
+				// Rendimento = fracao da necessidade DIARIA acumulada que o
+				// mercado entregou ate' aqui (o sinal postado usa a mesma
+				// taxa). Piso de solo natural: sem N comprado a safra ainda
+				// rende a fracao declarada (agricultura de sequeiro); o
+				// insumo leva ao rendimento cheio.
+				const double elapsed = std::min(365.0,
+					static_cast<double>(position + 1));
+				const double need_to_date = season_annual * elapsed / 365.0;
+				const double ratio = need_to_date > 0.0
+					? std::clamp(state.fertilizer_t / need_to_date,
+						0.0, 1.0) : 1.0;
 				state.yield_scale = kAgriNoFertilizerYieldFloor
 					+ (1.0 - kAgriNoFertilizerYieldFloor) * ratio;
-				state.fertilizer_t = bought;
+			}
+		}
+	} else {
+		for (CropPlan& plan : ws_.crop_plans) {
+			if (plan.city_index < 0) {
+				continue;
+			}
+			const double annual_budget = plan.area_ha * plan.area_scale
+				* plan.yield_t_ha;
+			if (annual_budget <= 0.0) {
+				continue;
+			}
+			for (int index = 0; index < plan.season_count; ++index) {
+				const CropSeasonPlan& season = plan.seasons[index];
+				if (!doy_in_window(today.doy, season.plant_start_doy,
+						season.plant_end_doy)) {
+					continue;
+				}
+				CropSeasonState& state = plan.state[index];
+				const int key = window_start_year(today.year, today.doy,
+					season.plant_start_doy);
+				if (state.planted_year == key) {
+					continue;
+				}
+				state.planted_year = key;
+				state.yield_scale = 1.0;
+				state.fertilizer_t = 0.0;
+				state.planted_area_scale = plan.area_scale;
+				state.harvest_area_scale = plan.area_scale;
+				const double need_t = plan.n_kg_ha * plan.area_ha
+					* plan.area_scale
+					* std::max(0.0, season.share)
+					/ (kAgriFertilizerNContent * 1000.0);
+				const double bought = buy_fertilizer(plan, need_t);
+				if (need_t > 0.0 && fert >= 0 && fert < ws_.products) {
+					const double ratio = need_t > 0.0
+						? std::clamp(bought / need_t, 0.0, 1.0) : 1.0;
+					state.yield_scale = kAgriNoFertilizerYieldFloor
+						+ (1.0 - kAgriNoFertilizerYieldFloor) * ratio;
+					state.fertilizer_t = bought;
+				}
 			}
 		}
 	}
