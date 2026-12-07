@@ -53,6 +53,8 @@ const TrajectoryDigest := preload("res://tools/trajectory_digest.gd")
 
 const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
+## ESCALA §17.13/B1: portos reais (só com --ports-day0=1 e day0_realistic).
+const PORTS_2026_PATH := "res://data/definitions/economy/ports_2026.json"
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 const GOODS_PATH := "res://data/definitions/economy/goods.json"
 ## ESCALA §17 (G1/G5): dado de produção por nação×categoria e split ICP do
@@ -369,6 +371,23 @@ var _basket_reanchor_set := false
 # (default FALSE); só é efetiva com day0_realistic ON.
 var _day0_goods_on := false
 var _day0_goods_set := false
+# ESCALA §17.13/B1 (rework.ports_day0): seed dos portos reais
+# (`--ports-day0=0/1` / OGS_C1_PORTS_DAY0). Sem override vale o rework.json
+# (default FALSE); só é efetiva com day0_realistic ON.
+var _ports_day0_on := false
+var _ports_day0_set := false
+# ESCALA §17.13/B2 (rework.external.port_budget): teto de embarques derivado
+# dos portos (`--port-budget=0/1` / OGS_C1_PORT_BUDGET). Sem override vale o
+# rework.json (default FALSE); só é efetiva com ports_day0 + day0_realistic ON.
+# Só medição no harness: liga o caminho e publica a utilização por nação.
+var _port_budget_on := false
+var _port_budget_set := false
+var _port_util_max_by_nation := {}
+var _port_max_port_by_nation := {}
+var _port_pressure_max_by_nation := {}
+var _port_run_used_sum := 0.0
+var _port_run_capacity_sum := 0.0
+var _port_run_days := 0
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -712,6 +731,12 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_DAY0_GOODS") != "":
 		_day0_goods_on = OS.get_environment("OGS_C1_DAY0_GOODS") != "0"
 		_day0_goods_set = true
+	if OS.get_environment("OGS_C1_PORTS_DAY0") != "":
+		_ports_day0_on = OS.get_environment("OGS_C1_PORTS_DAY0") != "0"
+		_ports_day0_set = true
+	if OS.get_environment("OGS_C1_PORT_BUDGET") != "":
+		_port_budget_on = OS.get_environment("OGS_C1_PORT_BUDGET") != "0"
+		_port_budget_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -984,6 +1009,18 @@ func _init() -> void:
 		elif arg.begins_with("--day0-goods"):
 			_day0_goods_on = true
 			_day0_goods_set = true
+		elif arg.begins_with("--ports-day0="):
+			_ports_day0_on = arg.split("=", true, 1)[1] != "0"
+			_ports_day0_set = true
+		elif arg.begins_with("--ports-day0"):
+			_ports_day0_on = true
+			_ports_day0_set = true
+		elif arg.begins_with("--port-budget="):
+			_port_budget_on = arg.split("=", true, 1)[1] != "0"
+			_port_budget_set = true
+		elif arg.begins_with("--port-budget"):
+			_port_budget_on = true
+			_port_budget_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1485,9 +1522,63 @@ func _merge_dict(base: Dictionary, extra: Dictionary) -> void:
 			base[key] = value
 
 
+## ESCALA §17.13/B1: espelha o predicado do autoload (`economy.gd`) para
+## escolher o arquivo de portos. A flag efetiva exige `ports_day0` +
+## `day0_realistic` + o combo (services_demand + informality_endogenous +
+## investment_endogenous). Sem override vale o `rework.json`.
+func _effective_ports_day0() -> bool:
+	var raw := _ports_day0_on
+	var day0 := _day0_realistic_on
+	var services := _services_demand_on
+	var informality := _informality_endogenous_on
+	var investment := _investment_endogenous_on
+	if not _ports_day0_set or not _day0_realistic_set \
+			or not _services_demand_set or not _informality_endogenous_set \
+			or not _investment_endogenous_set:
+		var defaults: Dictionary = {}
+		var loaded: Variant = _load(REWORK_PATH)
+		if loaded is Dictionary:
+			defaults = loaded
+		if not _ports_day0_set:
+			raw = bool(defaults.get("ports_day0", false))
+		if not _day0_realistic_set:
+			day0 = bool(defaults.get("day0_realistic", false))
+		if not _services_demand_set:
+			services = bool(defaults.get("services_demand", false))
+		if not _informality_endogenous_set:
+			informality = bool(defaults.get(
+				"informality_endogenous", false))
+		if not _investment_endogenous_set:
+			var value: Variant = defaults.get(
+				"investment_endogenous", false)
+			if value is Dictionary:
+				investment = bool((value as Dictionary).get("on", false))
+			else:
+				investment = bool(value)
+	return raw and day0 and services and informality and investment
+
+
+## Lê o seed dos portos: o sintético (OFF) ou o arquivo real (ON), com o
+## fallback sintético declarado se o arquivo real faltar.
+func _load_ports_seed() -> Array:
+	var path := PORTS_2026_PATH if _effective_ports_day0() else PORTS_PATH
+	var data: Variant = _load(path)
+	var ports: Array = []
+	if data is Dictionary:
+		var block: Variant = (data as Dictionary).get("ports", [])
+		if block is Array:
+			ports = block
+	elif data is Array:
+		ports = data
+	if ports.is_empty() and path != PORTS_PATH:
+		push_error("[c1] ports_day0 ON mas %s ausente/invalido; usando o seed sintetico (declarado)" % path)
+		ports = _load(PORTS_PATH)
+	return ports
+
+
 func _make_world() -> Object:
 	var cities: Array = _load(CITIES_PATH)
-	var ports: Array = _load(PORTS_PATH)
+	var ports: Array = _load_ports_seed()
 	var buildings: Array = _load(BUILDINGS_PATH)
 	var goods: Array = _load(GOODS_PATH)
 	if cities.is_empty() or goods.is_empty():
@@ -1665,6 +1756,15 @@ func _make_world() -> Object:
 			# ESCALA §17 (G2/G5): seed da indústria de bens por valor.
 			if _day0_goods_set:
 				rework_params["day0_goods"] = _day0_goods_on
+			# ESCALA §17.13/B1: seed dos portos reais.
+			if _ports_day0_set:
+				rework_params["ports_day0"] = _ports_day0_on
+			# ESCALA §17.13/B2: teto por cais (bloco `external`).
+			if _port_budget_set:
+				var external_block: Dictionary = rework_params.get(
+					"external", {})
+				external_block["port_budget"] = _port_budget_on
+				rework_params["external"] = external_block
 			# Instrumentação (§13.10/§17, R6b): com o combo G4 ligado, vigia
 			# os 16 bens finais por padrão (produção/venda/preço por
 			# nação/dia) quando o operador não pediu uma lista explícita.
@@ -1766,6 +1866,13 @@ func _make_world() -> Object:
 			print("[c1] ESCALA industria de bens: day0_goods=%s" % [
 				"1" if bool(rework_params.get(
 					"day0_goods", false)) else "0"])
+			print("[c1] ESCALA portos reais: ports_day0=%s" % [
+				"1" if bool(rework_params.get(
+					"ports_day0", false)) else "0"])
+			var external_cfg: Dictionary = rework_params.get("external", {})
+			print("[c1] ESCALA teto por cais: port_budget=%s" % [
+				"1" if bool(external_cfg.get(
+					"port_budget", false)) else "0"])
 			var anchor: Dictionary = rework_params.get(
 				"food_price_anchor", {})
 			print("[c1] H5 ancora da comida: enabled=%s fator=%.4f k_min=%.2f" % [
@@ -4624,6 +4731,170 @@ func _food_series(food_history: Array) -> Dictionary:
 	return {"gate": GATE, "window": WINDOW, "series": rows}
 
 
+## ESCALA §17.13/B2: amostra diaria da utilizacao dos cais por nacao (só
+## medição). `status.ports[].throughput` = `used_today_t` do dia; a capacidade
+## e' o K_p(0) da B1. Guarda o MAXIMO do run por nacao para o criterio do dono.
+func _port_budget_sample(status: Dictionary) -> void:
+	var day := int(status.get("day", 0))
+	var blocked_map: Dictionary = (status.get("port_budget", {}) as Dictionary) \
+		.get("blocked_by_nation", {})
+	var per_nation: Dictionary = {}
+	var total_used := 0.0
+	var total_capacity := 0.0
+	for port: Dictionary in status.get("ports", []):
+		var nation := String(port.get("nation", ""))
+		var capacity := float(port.get("capacity_t_per_day", 0.0))
+		var used := float(port.get("throughput", 0.0))
+		if nation.is_empty():
+			continue
+		var row: Dictionary = per_nation.get(nation, {})
+		if row.is_empty():
+			row = {"capacity": 0.0, "used": 0.0}
+		row["capacity"] = float(row["capacity"]) + capacity
+		row["used"] = float(row["used"]) + used
+		per_nation[nation] = row
+		total_used += used
+		total_capacity += capacity
+		if capacity <= 0.0:
+			continue
+		var utilization := used / capacity
+		var previous := float(_port_util_max_by_nation.get(nation, 0.0))
+		if utilization > previous:
+			_port_util_max_by_nation[nation] = utilization
+			_port_max_port_by_nation[nation] = {
+				"day": day,
+				"id": String(port.get("id", "")),
+				"capacity_t_per_day": capacity,
+				"used_today_t": used,
+				"utilization": utilization,
+			}
+	_port_run_used_sum += total_used
+	_port_run_capacity_sum += total_capacity
+	_port_run_days += 1
+	for nation: Variant in per_nation:
+		var capacity := float((per_nation[nation] as Dictionary)["capacity"])
+		var used := float((per_nation[nation] as Dictionary)["used"])
+		var blocked := float(blocked_map.get(nation, 0.0))
+		var pressure := (used + blocked) / capacity if capacity > 0.0 \
+			else (1.0 if blocked > 0.0 else 0.0)
+		var previous := float((_port_pressure_max_by_nation.get(
+			nation, {}) as Dictionary).get("pressure", 0.0))
+		if pressure > previous:
+			_port_pressure_max_by_nation[nation] = {
+				"day": day,
+				"pressure": pressure,
+				"used_today_t": used,
+				"blocked_today_t": blocked,
+				"capacity_t_per_day": capacity,
+			}
+
+
+func _port_percentile(sorted_values: Array, fraction: float) -> float:
+	if sorted_values.is_empty():
+		return 0.0
+	var index := int(ceil(fraction * float(sorted_values.size()))) - 1
+	return float(sorted_values[clampi(index, 0, sorted_values.size() - 1)])
+
+
+## ESCALA §17.13/B2: relatorio de utilizacao/saturacao por nacao no fecho.
+## "Saturado" = porto (ou nacao) acima de 90% em qualquer dia do run; o
+## criterio do dono e' que NENHUMA nacao fique estrangulada no comercio base.
+func _port_budget_report(status: Dictionary) -> Dictionary:
+	var saturation := 0.90
+	var by_nation: Dictionary = {}
+	var all_utils: Array = []
+	var saturated_ports: Array = []
+	var total_capacity := 0.0
+	var total_used := 0.0
+	for port: Dictionary in status.get("ports", []):
+		var nation := String(port.get("nation", ""))
+		var capacity := float(port.get("capacity_t_per_day", 0.0))
+		var used := float(port.get("throughput", 0.0))
+		if capacity <= 0.0:
+			continue
+		var utilization := used / capacity
+		total_capacity += capacity
+		total_used += used
+		all_utils.append(utilization)
+		var row: Dictionary = by_nation.get(nation, {})
+		if row.is_empty():
+			row = {"ports": 0, "capacity_t": 0.0, "used_t": 0.0,
+				"utils": []}
+		row["ports"] = int(row["ports"]) + 1
+		row["capacity_t"] = float(row["capacity_t"]) + capacity
+		row["used_t"] = float(row["used_t"]) + used
+		(row["utils"] as Array).append(utilization)
+		by_nation[nation] = row
+		if utilization > saturation:
+			saturated_ports.append({
+				"id": String(port.get("id", "")),
+				"nation": nation,
+				"utilization": utilization,
+			})
+	var nations_out: Dictionary = {}
+	var port_saturated_nations: Array = []
+	var aggregate_saturated_nations: Array = []
+	for nation: Variant in by_nation:
+		var row: Dictionary = by_nation[nation]
+		var utils: Array = row["utils"]
+		utils.sort()
+		var max_final := float(utils[utils.size() - 1]) if not utils.is_empty() else 0.0
+		var p95 := _port_percentile(utils, 0.95)
+		var run_max := float(_port_util_max_by_nation.get(
+			String(nation), max_final))
+		var capacity := float(row["capacity_t"])
+		var pressure: Dictionary = _port_pressure_max_by_nation.get(
+			String(nation), {})
+		var pressure_max := float(pressure.get("pressure", 0.0))
+		nations_out[String(nation)] = {
+			"ports": int(row["ports"]),
+			"capacity_t_per_day": capacity,
+			"used_today_t": float(row["used_t"]),
+			"realized_over_capacity": float(row["used_t"]) / capacity \
+				if capacity > 0.0 else 0.0,
+			"max": max_final,
+			"p95": p95,
+			"run_max": run_max,
+			"run_max_port": _port_max_port_by_nation.get(
+				String(nation), {}),
+			"demand_pressure_max": pressure_max,
+			"demand_pressure_worst": pressure,
+			"blocked_today_t": float(
+				(status.get("port_budget", {}) as Dictionary)
+					.get("blocked_by_nation", {}).get(nation, 0.0)),
+		}
+		if run_max > saturation or max_final > saturation:
+			port_saturated_nations.append(String(nation))
+		if pressure_max > saturation:
+			aggregate_saturated_nations.append(String(nation))
+	all_utils.sort()
+	var overall_max := float(all_utils[all_utils.size() - 1]) \
+		if not all_utils.is_empty() else 0.0
+	var status_budget: Dictionary = status.get("port_budget", {})
+	return {
+		"saturation_threshold": saturation,
+		"nations": nations_out,
+		"port_saturated_nations": port_saturated_nations,
+		"aggregate_saturated_nations": aggregate_saturated_nations,
+		"saturated_ports": saturated_ports,
+		"overall": {
+			"ports": all_utils.size(),
+			"capacity_t_per_day": total_capacity,
+			"used_today_t": total_used,
+			"realized_over_capacity": total_used / total_capacity \
+				if total_capacity > 0.0 else 0.0,
+			"run_realized_over_capacity": _port_run_used_sum \
+				/ _port_run_capacity_sum if _port_run_capacity_sum > 0.0 \
+				else 0.0,
+			"run_days": _port_run_days,
+			"max": overall_max,
+			"p95": _port_percentile(all_utils, 0.95),
+		},
+		"food_reserve_t": float(status_budget.get("food_reserve_t", 0.0)),
+		"blocked_by_nation": status_budget.get("blocked_by_nation", {}),
+	}
+
+
 func _median_sorted(values: Array) -> float:
 	var count := values.size()
 	if count == 0:
@@ -5034,6 +5305,10 @@ func _run() -> void:
 		var status: Dictionary = sim.get_status()
 		if _profile:
 			_prof_status_us += Time.get_ticks_usec() - _status_start
+		# ESCALA §17.13/B2: amostra diaria da utilizacao dos cais por nacao
+		# para medir saturacao no 10 d (criterio do dono). So' medicao.
+		if _port_budget_on and _effective_ports_day0():
+			_port_budget_sample(status)
 		var money := float(status.get("money_total", 0.0))
 		if money_start > 0.0:
 			max_drift = maxf(max_drift, absf(money - money_start) / money_start)
@@ -5351,6 +5626,10 @@ func _run() -> void:
 	if _cotton_diag:
 		# D-125: diagnóstico do algodão (só medição).
 		out["cotton_diag"] = _cotton_report(sim)
+	# ESCALA §17.13/B2: bloco de medicao do teto por cais no fecho. So' com a
+	# flag pedida; sem ela o JSON continua exatamente o de antes.
+	if _port_budget_on and _effective_ports_day0():
+		out["port_budget"] = _port_budget_report(status_final)
 	# C3/D-111: o bloco do crédito é medido sempre que o mundo tem crédito
 	# ligado — por flag de laboratório OU por default do jogo (D-111).
 	var credit := _credit_report(sim)

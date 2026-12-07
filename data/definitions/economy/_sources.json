@@ -31,6 +31,7 @@
   "datasets": [
     "food_consumption_shares",
     "goods_consumption_shares",
+    "ports_2026",
     "sector_employment_2026",
     "service_consumption_shares"
   ],
@@ -105,6 +106,106 @@
         "bytes": 164900,
         "sha256": "ef2c80ff930f1075fd6e385a0ae02e0d66fe3c6df4fcb6764821a57b47fcc15a",
         "role": "nome do pais -> ISO3 (mapeamento)"
+      }
+    ]
+  },
+  "ports_2026": {
+    "file": "ports_2026.json",
+    "builder": "tools/data_pipeline/build_ports.py",
+    "retrieved": "2026-12-07T01:42:13Z",
+    "coverage": 138,
+    "sources": [
+      {
+        "id": "imf_portwatch_ports_identity",
+        "file": "portwatch_ports_identity.json",
+        "publisher": "IMF PortWatch (UN Global Platform) - PortWatch_ports_database",
+        "url": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/PortWatch_ports_database/FeatureServer/0/query?where=1%3D1&outFields=%2A&returnGeometry=false&f=json&resultOffset=0&resultRecordCount=1000",
+        "landing_url": "https://portwatch.imf.org/datasets/portwatch-ports-database",
+        "retrieved": "2026-12-07T01:42:09Z",
+        "bytes": 1485443,
+        "sha256": "4ccde4b6888e3528f88fd051a5dd4c94bcef6d8a08dccd4a808bb1ec0234f7e6",
+        "role": "identidade, coordenadas, ISO3, LOCODE",
+        "vintage": "snapshot 2026-12-06",
+        "license": {
+          "name": "IMF Terms of Use - copyright; citacao obrigatoria, sem redistribuicao dos arquivos brutos",
+          "url": "https://www.imf.org/external/terms.htm",
+          "commercial_ok": false,
+          "verified_on": "2026-12-06",
+          "quote": "The IMF owns or licenses all intellectual property rights in the material on the Sites... All such rights are reserved.",
+          "attribution_required": "Sources: UN Global Platform; IMF PortWatch (portwatch.imf.org)",
+          "evidence": "Termos do IMF (imf.org/external/terms.htm): o material e' protegido por direitos autorais; o uso permitido e' para informacao e pesquisa, com citacao. O jogo recebe apenas valores derivados (tonelagem anual por porto), nao os arquivos brutos."
+        },
+        "status": "used_restricted",
+        "blocker": "termos IMF reservam direitos; so' a identidade e os valores derivados entram no jogo; os arquivos brutos nao sao redistribuidos"
+      },
+      {
+        "id": "imf_portwatch_daily_2025",
+        "file": "portwatch_daily_2025.json",
+        "publisher": "IMF PortWatch (UN Global Platform) - Daily_Ports_Data",
+        "url": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Ports_Data/FeatureServer/0/query?where=year%3D2025&outFields=portid%2Cportname%2CISO3&outStatistics=%5B%7B%22statisticType%22%3A%22sum%22%2C%22onStatisticField%22%3A%22import%22%2C%22outStatisticFieldName%22%3A%22imp%22%7D%2C%7B%22statisticType%22%3A%22sum%22%2C%22onStatisticField%22%3A%22export%22%2C%22outStatisticFieldName%22%3A%22exp%22%7D%2C%7B%22statisticType%22%3A%22count%22%2C%22onStatisticField%22%3A%22date%22%2C%22outStatisticFieldName%22%3A%22days%22%7D%5D&groupByFieldsForStatistics=portid%2Cportname%2CISO3&returnGeometry=false&f=json&resultOffset=0&resultRecordCount=1000",
+        "landing_url": "https://portwatch.imf.org/datasets/daily-ports-data",
+        "retrieved": "2026-12-07T01:42:11Z",
+        "bytes": 257514,
+        "sha256": "32146338bba5d8a5040feffd44c5e091ba54bb6c028c2fac4b4c59faa8e123af",
+        "role": "throughput_t_year (import+export, toneladas metricas)",
+        "vintage": "2025-01-01..2025-12-31",
+        "license": {
+          "name": "IMF Terms of Use - copyright; citacao obrigatoria, sem redistribuicao dos arquivos brutos",
+          "url": "https://www.imf.org/external/terms.htm",
+          "commercial_ok": false,
+          "verified_on": "2026-12-06",
+          "quote": "The IMF owns or licenses all intellectual property rights in the material on the Sites... All such rights are reserved.",
+          "attribution_required": "Sources: UN Global Platform; IMF PortWatch (portwatch.imf.org)",
+          "evidence": "Termos do IMF (imf.org/external/terms.htm): o material e' protegido por direitos autorais; o uso permitido e' para informacao e pesquisa, com citacao. O jogo recebe apenas valores derivados (tonelagem anual por porto), nao os arquivos brutos."
+        },
+        "status": "used_restricted",
+        "blocker": "termos IMF reservam direitos; so' a tonelagem anual derivada por porto entra no jogo"
+      },
+      {
+        "id": "imf_portwatch_daily_2024",
+        "file": "portwatch_daily_2024.json",
+        "publisher": "IMF PortWatch (UN Global Platform) - Daily_Ports_Data",
+        "url": "https://services9.arcgis.com/weJ1QsnbMYJlCHdG/arcgis/rest/services/Daily_Ports_Data/FeatureServer/0/query?where=year%3D2024&outFields=portid%2Cportname%2CISO3&outStatistics=%5B%7B%22statisticType%22%3A%22sum%22%2C%22onStatisticField%22%3A%22import%22%2C%22outStatisticFieldName%22%3A%22imp%22%7D%2C%7B%22statisticType%22%3A%22sum%22%2C%22onStatisticField%22%3A%22export%22%2C%22outStatisticFieldName%22%3A%22exp%22%7D%2C%7B%22statisticType%22%3A%22count%22%2C%22onStatisticField%22%3A%22date%22%2C%22outStatisticFieldName%22%3A%22days%22%7D%5D&groupByFieldsForStatistics=portid%2Cportname%2CISO3&returnGeometry=false&f=json&resultOffset=0&resultRecordCount=1000",
+        "landing_url": "https://portwatch.imf.org/datasets/daily-ports-data",
+        "retrieved": "2026-12-07T01:42:13Z",
+        "bytes": 257622,
+        "sha256": "a4a62b739f0e14de4651d29f1a1a9893c0d71258d71c0bf3a8935b31b74c329a",
+        "role": "fallback stale e conferencia UNCTAD",
+        "vintage": "2024-01-01..2024-12-31",
+        "license": {
+          "name": "IMF Terms of Use - copyright; citacao obrigatoria, sem redistribuicao dos arquivos brutos",
+          "url": "https://www.imf.org/external/terms.htm",
+          "commercial_ok": false,
+          "verified_on": "2026-12-06",
+          "quote": "The IMF owns or licenses all intellectual property rights in the material on the Sites... All such rights are reserved.",
+          "attribution_required": "Sources: UN Global Platform; IMF PortWatch (portwatch.imf.org)",
+          "evidence": "Termos do IMF (imf.org/external/terms.htm): o material e' protegido por direitos autorais; o uso permitido e' para informacao e pesquisa, com citacao. O jogo recebe apenas valores derivados (tonelagem anual por porto), nao os arquivos brutos."
+        },
+        "status": "used_restricted",
+        "blocker": "termos IMF reservam direitos; so' a tonelagem anual derivada por porto entra no jogo"
+      },
+      {
+        "id": "unctad_rmt_2025",
+        "file": "unctad_rmt2025.pdf",
+        "publisher": "UNCTAD - Review of Maritime Transport 2025",
+        "url": "https://unctad.org/system/files/official-document/rmt2025_en.pdf",
+        "landing_url": "https://unctad.org/publication/review-maritime-transport-2025",
+        "retrieved": "2026-12-07T01:42:14Z",
+        "bytes": 10947394,
+        "sha256": "46c38e89b5222293c070bb4f44341c76d78bfdb97eec9664bc63ef5655747bd4",
+        "role": "cross-check_only (total mundial 2024)",
+        "vintage": "2024",
+        "license": {
+          "name": "UNCTAD Review of Maritime Transport 2025 - copyright United Nations; reproducao mediante autorizacao",
+          "url": "https://unctad.org/page/copyright",
+          "commercial_ok": false,
+          "verified_on": "2026-12-06",
+          "quote": "Requests to reproduce excerpts or to photocopy should be addressed to the Copyright Clearance Centre at copyright.com.",
+          "attribution_required": "UNCTAD (2025), Review of Maritime Transport 2025, United Nations, Geneva.",
+          "evidence": "Pagina de copyright do PDF rmt2025_en.pdf: pedidos de reproducao devem ser enderecados ao Copyright Clearance Center; o PDF nao e' redistribuido. O total mundial e' usado apenas como conferencia externa."
+        },
+        "status": "used_restricted",
+        "blocker": "copyright United Nations; o PDF nao e' redistribuido; so' o total publicado e' citado como conferencia"
       }
     ]
   }

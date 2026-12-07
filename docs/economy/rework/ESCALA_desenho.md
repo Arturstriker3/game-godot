@@ -5465,7 +5465,7 @@ está ON e o operador não pediu lista explícita. Nada do tick muda.
 
 **Commits.** Código `7c494ff9`; docs em commit separado. Sem flip/merge/push.
 
-### 17.12 Onde o escoamento de bens morre — 1024/1024 em todos os dias (2026-12-06) — status: leva A IMPLEMENTADA (`80d0d88a`); candidatas 1, 5 e 6 seguem fora
+### 17.12 Onde o escoamento de bens morre - 1024/1024 em todos os dias (2026-12-06) - status: leva A IMPLEMENTADA (`80d0d88a`; fix da reserva `83d709e7`); candidatas 1, 5 e 6 seguem fora
 
 **Escopo e artefatos.** `goods_combo2_on90_raw.json` (158,9 MB; `trajectory_sha256` `c9f6e625…`; 90 d; combo `day0_goods` + `day0_realistic` + `basket_reanchor`), `goods_fix_on10.json` (seed do dia 10) e o código do worktree r6 (HEAD `8ec80d72`; código do combo em `7c494ff9`). **Nenhuma rodada nova.** O raw tem série diária de `basket` por nação, `food_series`, `r3_diag` e `food_chain` amostrado; **não** tem série diária por categoria/produto (ver §17.12.9).
 
@@ -5597,6 +5597,657 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 **Pendente (fase com lock).** Pins OFF 10 d `d5365133`, RT OFF 31 save `7f53cd2e…`/status `634fabfe…`, RT ON 2 d do combo e a sonda 10 d `goods_flow_on10.json` — esta última para medir `shipments_world`, a cobertura `root_*` e o realizado/capacidade. Candidatas 1, 5 e 6 seguem fora.
 
 **Verificação da leva A.** `sim_unit_tests` **448/448** (21.272 asserções); a checagem de mundo (OFF byte-idêntico, RT e sonda 10 d) fica para a fase com lock, conforme a pendência acima.
+
+#### 17.12.11 Fix do bootstrap da reserva de comida (2026-12-06)
+
+**Commit.** `83d709e7` (3 arquivos: `trade.cpp`, `sim_core.h`, `test_goods_flow.cpp`; docs separadas). Sem flip/merge/push; `project.godot`, `data/definitions/` e `docs/economy_ai/decisions.json` intocados.
+
+**Achado do gate `goods_flow_on10`.** A reserva de `ensure_shipment_plan` lia `city.pop.need`, mas o `phase_reset` zera esse campo ANTES de `phase_national`/`phase_world`; a conta dava `food_need_ge = 0` em todos os dias e a reserva nascia só com `kFoodPlanSlack` (8). A comida (que roda depois, em `phase_trade`) ficava com as sobras do teto: **8 embarques no d10**; TWN/XKX/LCA zeradas; food v2 **28/179** (era 0/179 antes da leva A).
+
+**Fix.** A necessidade do dia vem da POPULAÇÃO, a mesma conta do portão de comida (`population × kNeedPerCapita`, conhecida desde o d0): `food_need_ge = Σ max(0, need×cover − (estoque − need))`. A ponta de OFERTA (`food_sellable_ge`) fica só como diagnóstico e não entra mais na reserva. O resto do plano (partilha nacional×mundial, teto de 1024, nacional = reserva + share, mundial = 1024 − reserva) não muda; sem o combo o plano não roda (OFF byte-idêntico por construção).
+
+**Teste.** +1 caso (`d1` com `pop.need` zerado): a reserva ≥ necessidade importável (`ceil(need/port)`), passa do valor do bug (8) e o importador TWN-like recebe embarque de comida no d1; o caso "reserva acompanha a demanda" passou a provar que a necessidade é a da população (não a de `pop.need`). `sim_unit_tests` **451/451, 21.317 asserções, 0 falhas**.
+
+**Sonda ON 10 d do combo (`foodres_on10.json`, c1; `foodres_on10_day0probe.json`, day0_probe).** Mesmos args do `t59_c1on10b`/`goods_combo2_on90`, HEAD `83d709e7`:
+- food v2 (janela) **28 → 8/179** (média **0,9325 → 0,9963**): SAH, LCA, SGP, SDN, PSX, XKX, COG, TWN. Nos dias 4, 8 e 9 o retrato do dia fica em **0** abaixo do portão; TWN **0,957**, XKX **0,951**, LCA **0,889** (`food_final30`, antes 0/0/0).
+- comida: **8 → 37..81 embarques/dia** (d10: 81) e **452,7 → 86.993,7 t** importadas no d10; reserva **37 (d1) … 93 (d10)** lotes.
+- camada mundial continua viva (**806 no d10**, 825..956 na janela; antes 972) e comida/nacional não a zeram.
+- realizado/capacidade (d10): valor **49,41% → 44,25%**, unidades **37,86% → 35,89%**; a média dos 10 dias fica plana (**57,88% → 57,74%**, −0,15 p.p.) — o d10 isolado é ruído do rodízio comida/nacional, não colapso; o custo real é o deslocamento de ~13% de toneladas mundiais para comida/nacional no d10.
+- USA (shares): comida **6,77%**, serviço **60,63%**, comida/HCE **13,70%**, serviço/C_base **59,10%** — sem mudança material.
+
+**Variante rejeitada.** Reserva pela refeição do dia (sem `cover_days`): food v2 **21/179**, TWN 0,278, XKX 0,085, LCA 0 — o alvo de cobertura é a medida correta de "necessidade importável"; a variante foi revertida antes do commit.
+
+**90 d.** Gate ON `goods_combo3_on90` (args do `combo2`, `--day0-goods=1`) lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB), wrapper PID **24208**; terminou em ~10 min (exit 0, pico 2,62 GB). `food_gate_v2` **47/179** (média 0,9318; 170/172 ILO, 0 travados, 0 violações; `trajectory_sha256 5e506bc9…`). O baseline `goods_combo2_on90` (28/179) foi rodado em `7c494ff9`, **anterior à leva A** (sem camada mundial): os 47 medem leva A + este fix, não o fix isolado — a comparação que isola o fix é o 10 d acima. No d90 a reserva chega a **509** (metade do teto) e a camada mundial fica em 0 no último dia (460 no d89); a reserva dos 3 dias de cobertura crescendo com a fome é o ponto a monitorar na leva B (candidata 1).
+
+### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (B1 implementado em 2026-12-07; B2/B3 em desenho)
+
+**Nota de escopo (atualizada em 2026-12-07).** O desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) segue como registrado em §17.13.0; **só B1 foi implementado** — dado, seed e leitura da capacidade no núcleo, atrás de `rework.ports_day0` (default OFF). B2/B3 continuam desenho, sem código. Onde um número não existe, esta seção diz que não existe; nenhum número foi inventado para fechar conta. A evidência de B1 está em §17.13.11.
+
+#### 17.13.0 Requisito do dono (R-B) — vinculante, registrado sem reinterpretação
+
+- **R-B1 (estilo Geopolitical Simulator).** Porto, aeroporto e ferrovia são **CONSTRUÇÕES no mapa**, levantadas pelo jogador e pela IA (R6b) nos lotes. A **capacidade de comércio nasce da infraestrutura real** — não de um teto de contagem.
+- **R-B2 (dia 0).** Os portos são semeados pelo **dado real**: grandes hubs (Xangai, Singapura, Roterdã…) grandes; **país pobre com porto pequeno, porto pequeno**. Nenhum porto é inventado e nenhuma capacidade é chutada.
+- **R-B3 (fase posterior, declarada agora).** Rotas com **pathfind físico** (mar→porto→estrada) pertencem ao trabalho de **mapa** e ficam **fora** da leva B; não podem ser pré-requisito dela. Até lá a rota continua a de 3 pernas por distância (haversine), como hoje.
+- **R-B4 (doutrina).** Comida-prioridade (Maslow) continua; determinismo e conservação de recursos antes de qualquer efeito visual; **nada de constante calibrada** contra o alvo do gate.
+
+**Aeroporto e ferrovia nesta leva: não.** O modo aéreo já existe como **frota** (`cargo_plane`, `kFleetPlanesPerCapita`, lote 20 t) e não tem "porto"; ferrovia não existe no núcleo. A moldura `CONSTRUCTION_*` (§17.13.5) é a mesma, mas cada um exige dado e modelo de modo próprios — ficam para depois, declarados, sem bloquear B1/B2/B3.
+
+#### 17.13.1 Inventário do que já existe (arquivo:linha)
+
+| peça | onde | o que é hoje |
+|---|---|---|
+| entidade porto | `sim_types.h:74-94` | `Port{id,name,nation,center,landmass,host_city,base_capacity_t_per_day,capacity_t_per_day,used_today_t,queue_t,delay_hours,demurrage,pending_*}` |
+| seed | `data/definitions/scenario/ports.json` (157), `ports.csv`, `tools/build_world_cities.py:1-35` | id/nome/nação/x/y/landmass/`port_of`; **sem tonelagem** |
+| capacidade | `logistics.cpp:90-119`, `sim_constants.h:830-832` | `clamp(1.000 + 0,002 × pop_sim(cidade-sede), 1.000, 50.000)` t/dia |
+| nível/estágio | `status_cache.cpp:272-274`; `port_design.md:44-45` | **derivado na publicação** (`ceil(cap/base)`), **não armazenado**; o único `stage` persistido no código é o de mina (`sim_types.h:415-422`) |
+| uso/fila | `logistics.cpp:128-142`; `trade.cpp:1205-1222` e `1791-1800` | soft: `overflow → delay_dias → demurrage 0,5/t/dia`; **nunca rejeita tonelagem** |
+| seleção de porto | `logistics.cpp:47-64`; `trade.cpp:305-335`, `1350-1357`, `2070-2082` | porto mais próximo da mesma nação+massa; sem troca por congestionamento |
+| rota | `logistics.cpp:258-308` | mesma massa = caminhão; senão cidade→porto (caminhão) + porto→porto (navio) + porto→cidade (caminhão) |
+| frota | `logistics.cpp:309-367`; `freight.cpp:47-56` | `fleet_capacity_scale` (veículos×saúde−ocupados, combustível); lotes 25 / 2.000 / 20 t |
+| frete/CIF | `freight.cpp:130-143`; `trade.cpp:1056-1062`, `1121-1160`; `prices.cpp:76-103` | frete por t·km + combustível + uso da frota; CIF = origem + frete; CIF é alvo de preço |
+| tetos | `sim_constants.h:949,957`; `trade.cpp:203-210, 1378, 2031, 2271, 2990` | `kMaxShipmentsPerDay = 512`, compartilhado `1024`; contador `shipments_today` |
+| plano §17.12 | `trade.cpp:1847-1930`; `sim_core.h:1314-1329` | reserva de comida em **lotes** (`necessidade / kPortBaseTons`), partilha nacional×mundial |
+| expansão | `economy_sim.cpp:1614-1660`, `11436-11442`; `sim_constants.h:834-835` | `expand_port`: `500 × t/dia`, **30 dias**, pago pelo orçamento da cidade-sede ao `construction_cash`; **não é projeto de obra**, não tem material/mão de obra/lote |
+| lote/obra | `urban_land.h:42-67`; `construction.cpp:53-237`; `sim_types.h:552-570` | zonas RES/COM/IND com `zone_capacity`/`zone_has_room` e custo de terra; 8 tipos de obra (0..7), **nenhum é porto** |
+| IA | `ai_group.cpp:661-768` (gate), `1013` (executa); `ai_government.cpp:431-457` | grupo investe em **bens** por margem/payback; governo constrói **infra regional** (estrada/energia/água). **Nenhum caminho de porto.** |
+| save | `save_state.cpp:863-879`, `1915-1940` | 11 campos por porto; sem dono/lote/obra/nível |
+
+**Fatos medidos no repositório (não em rodada).**
+- **157 portos, 69 nações; 110 nações sem porto nenhum.** Exemplos: **NLD sem porto** (Roterdã ausente), **PAN sem porto**, **EGY sem porto** (Alexandria existe como cidade, `cities.json`), **NGA, PAK, VNM, IRN, COL, TZA, KEN, DZA** sem porto. A regra estratégica "sem porto, sem mar" (`port_design.md:83-91`) hoje é efeito do **seed**, não da geografia.
+- `ports_source.csv` tem **137 linhas / 114 com `coast_km ≤ 15` / 54 nações**; o `ports.json` chega a 157/69 por `LEGACY_PORTS` + `FORCED_PORTS` (`world_city_curation.py`). Ou seja: o seed atual é **cidade encostada na costa**, não hub real.
+- Capacidade somada do dia 0 com a fórmula atual: **908.764,1 t/dia** (nenhum porto no piso de 1.000; máx. 50.000). O teto de 50.000 t/dia (≈18 Mt/ano) fica **ordem(es) de grandeza abaixo** do throughput de um hub global — é a "âncora de ordem de grandeza" declarada em `port_design.md:41-43`, não dado.
+- Escala do mundo: **1.368.443.017** de população simulada contra **8.203.501.062** real (razão global **0,1668**; por nação mediana **0,186**, faixa **0,012–0,923**). A necessidade alimentar acompanha a mesma escala: `1,368e9 × 0,3 kg = 410.533 t/dia` simuladas contra `2,461 M t/dia` reais — mesma razão 0,167.
+
+#### 17.13.2 O buraco (o que não existe)
+
+1. A capacidade **não vem de nenhum throughput**: é proxy de população com teto fixo; o teto foi escolhido "por ordem de grandeza" e a comparação com o dado nunca foi feita.
+2. **110 nações sem porto** por artefato de seed; o comércio marítimo dessas nações é zero por construção, não por geografia.
+3. A capacidade **não restringe nada**: `port_charge` só cobra fila. O que restringe é a **contagem** de embarques (1024), que não tem relação com tonelagem, lote, porto ou frota.
+4. O porto **não é ativo**: não tem dono, lote, obra, material, mão de obra, nível persistido nem receita. Expandir é um sumidouro de orçamento público com 30 dias de espera.
+5. A IA **não tem caminho** para porto: o gate do grupo (`ai_group.cpp:661-768`) pontua bens; a infra do governo (`ai_government.cpp:431-457`) é regional (estrada/energia/água).
+6. Não há **série de tonelagem por porto** publicada; a sonda publica capacidade/fila, não throughput realizado por porto/dia.
+
+#### 17.13.3 Fórmula do teto derivada da infraestrutura (B2)
+
+**Princípio.** O recurso escasso deixa de ser "1024 embarques" e passa a ser **tonelada/dia de cais**, por porto. Cada tonelada que cruza o mar ocupa **dois** cais (origem e destino). O teto não é escolhido: é lido da infraestrutura.
+
+**Capacidade do porto no dia 0 (B1 grava; B2 só lê).**
+
+```
+K_p(0) = a_n(p) × R_p / 365          [t/dia]
+  R_p   = throughput anual medido do porto p (t/ano, dado)
+  a_n   = Σ pop_sim(cidades da nação) / Σ pop_real(cidades da nação)   (dado do cenário)
+```
+
+`a_n` não é calibração: é o **mesmo fator de agregação** que já escala a população e, com ela, o consumo e a tonelagem do jogo (a razão global medida é 0,1668 e a necessidade alimentar simulada é exatamente 0,167 da real). Ele é aplicado **uma vez na semeadura** e gravado no arquivo; o runtime nunca recalcula o fator.
+
+**Capacidade em operação (B3).**
+
+```
+K_p(t) = K_p(0) + Σ obras concluídas no porto p
+```
+
+**Admissão de um lote (B2).** Para uma rota entre a cidade vendedora `s` e a compradora `b`, com `π(c)` = porto mais próximo da nação+massa de `c` (regra que já existe, `logistics.cpp:47-64`):
+
+```
+x ≤ min( resto_{π(s)}, resto_{π(b)} ),   resto_p = max(0, K_p(t) − usado_p)
+```
+
+- O lote é **encolhido** até esse mínimo (mesma mecânica do `fleet_capacity_scale`, `logistics.cpp:309-348`), não rejeitado em bloco: a quantidade que não cabe fica como demanda não atendida e aparece em `port_blocked_t`.
+- **Mesma massa de terra** continua caminhão puro, **sem porto** (`route_demand`, `logistics.cpp:290-292`). Avião é frota, não porto.
+- **Conservação diária (asserção de teste):** para todo porto `usado_p ≤ K_p` e, no agregado marítimo, `Σ_p usado_p = 2 × toneladas movidas por mar` ao centavo. Sem isso, o gate reprova.
+
+**O 1024 morre.** `kMaxShipmentsPerDay` e `kMaxShipmentsPerDayShared` deixam de ser orçamento: `shipments_today` continua existindo **só como instrumentação** (é o que a sonda publica em `shipments_by_layer`). O único limite global que sobra é a **guarda de iteração derivada da frota**: cada lote ocupa pelo menos um veículo (`vehicles = ceil(tons/batch)` em `route_demand`), logo `lotes/dia ≤ Σ_nações (trucks+ships+planes)` — número que já existe (`init_fleets`, `logistics.cpp:202-257`) e não é calibrado. A guarda é rede de segurança de laço, **não** política de comércio; o gate mede o máximo de iterações e exige que ela **não morda** nas rodadas de referência.
+
+**Comida-prioridade (continua, e fica mais forte).** A reserva deixa de ser "necessidade ÷ lote médio" e passa a ser **tonelada reservada por porto**:
+
+```
+F_b = max(0, need_b × cover_days − estoque_após_refeição_b)     (importador; a conta do §17.12.11)
+F_s = sobra vendável da cidade exportadora                       (exportador; já calculada em food_sellable_ge)
+r_p = min( resto_p, quinhão de F_b ou F_s que passa por p )       (reserva do cais p)
+camadas nacional/mundial só podem usar resto_p − r_p; a comida usa r_p + sobras
+```
+
+- O quinhão por porto é a necessidade (ou sobra) da cidade mapeada por `π(c)`, rateada entre cidades que compartilham o mesmo cais — regra declarada, sem constante.
+- Isso é **mais forte** que o desenho atual: hoje `national_cap = reserva + share × (1024 − reserva)` **deixa a camada nacional comer a reserva**; em B2 a reserva é subtraída antes.
+- A ordem das camadas no dia **não muda** (`phase_national` → `phase_world` → `phase_trade`, `sim_day.cpp:105-163`). Se o gate mostrar fome por starvation, o fallback declarado é mover `trade_food` para antes das outras (mais invasivo) — não calibrar.
+
+**Fila/demurrage: destino declarado.** Com teto duro, `overflow` só existiria para um lote maior que o resto — e o lote é encolhido, então `demurrage` **não dispara** em B2. O campo, a função (`port_charge`) e o teste continuam no código; o **re-base da fila** (carga que espera o dia seguinte, com atraso real) fica para a fase de pathfinding físico, onde o cais vira gargalo de agenda. B2 publica `port_blocked_t` (toneladas que não couberam) para medir quem é limitado por porto.
+
+**Regra de compatibilidade.** Tudo atrás de uma flag nova (`rework.external.port_budget`, padrão **off**), que exige o combo G4 (`day0_goods && day0_realistic && basket_reanchor`). Sem a flag, o caminho é **bit a bit o de hoje** — mesma disciplina do §17.11/§17.12.
+
+#### 17.13.4 Fonte de dado real para o seed (B1) e mapeamento para as 849 cidades
+
+**Fontes candidatas (ordem de preferência; licença verificada antes de usar).**
+
+| fonte | o que dá | licença/termos | uso no seed |
+|---|---|---|---|
+| **IMF PortWatch** — `Daily_Ports_Data` (AIS do UN Global Platform) | tonelagem **por porto e por dia** (import/export, t, por 5 categorias de navio), `portcalls_*`, ~2.065 portos | termos IMF (`imf.org/external/terms.htm`); citação obrigatória "Sources: UN Global Platform; IMF PortWatch (portwatch.imf.org)" | **fonte primária de `R_p`**; entrar como `used_restricted` no `_sources.json` (precedente EI) e só valores derivados no jogo |
+| **NGA World Port Index (Pub 150)** | identidade, coordenadas, UN/LOCODE, *harbor size*, calado/vessel size, instalações | **domínio público** (obra do governo dos EUA) | identidade canônica + coordenadas + classe de porte do lote |
+| **UNCTADstat** — mercadorias carregadas/descarregadas | tonelagem **por país e ano** | licença aberta UNCTAD (CC BY 3.0 IGO; verificar termo) | cross-check e fallback quando o porto não está no PortWatch |
+| **World Bank WDI** `IS.SHP.GOOD.TU` | TEU por país/ano | CC BY 4.0 | **só cross-check**; não converte TEU→t (evita fator inventado) |
+
+**Regras de uso.**
+- Snapshot **fixado** (arquivo baixado, `sha256` + `accessed_at` + edição) em `data/definitions/transport/_sources.json`, no formato que já existe (`data/definitions/transport/_sources.json`, com `license.commercial_ok`, `quote`, `status`, `blocker`). **Nada de fetch em runtime.**
+- Cada porto carrega `data_status`: `observed_port` (PortWatch), `observed_country` (UNCTAD rateado), `unknown`. `unknown` = **capacidade 0 declarada**, porto existe mas fechado ao comércio até uma obra (B3) — estado vazio honesto, não número inventado.
+- **Fallback declarado se a licença IMF não permitir derivados:** UNCTAD (país, t/ano) rateado entre os portos do país pela classe *harbor size* do WPI (domínio público) — regra de rateio explícita, sem constante. B1 não trava por licença: troca a fonte e registra o `blocker`.
+- **Coordenadas:** WPI/PortWatch vêm em lon/lat; converter com a projeção que já existe (`freight.cpp:15-21`: `x = (lon+180)/360 × kMapWidth`, `y = (90−lat)/180 × kMapHeight`).
+- **Massa de terra:** herdada da cidade mais próxima da **mesma nação**; conflito vira linha do relatório (o porto não pode ficar numa massa onde a nação não tem cidade).
+
+**Mapeamento para as 849 cidades (determinístico).**
+1. Para cada hub, achar a cidade da **mesma nação e mesma massa** mais próxima; tolerância declarada de **150 km** para `host_city`. Fora disso, `host_city` vazio e o fallback que já existe (`city_index_near`, `logistics.cpp:73-89`) resolve na carga.
+2. Vários hubs → mesma cidade (Xangai + Yangshan): portos **separados**, mesma sede.
+3. Cidade costeira sem hub real: **sem porto no dia 0** (honesto); o jogador/IA pode construir (B3).
+4. Nações sem litoral: continuam sem porto (esperado). O relatório de seed lista **nações ainda sem porto** e prova que são interiores, não artefato.
+5. **Contrato de dados:** `ports.json` ganha `throughput_t_year`, `capacity_t_per_day` (já derivada), `data_status`, `source_id`; `_load_ports` (`core/economy/economy.gd:580`) e `init_port_capacities` (`logistics.cpp:90-119`) passam a **ler a capacidade do arquivo** quando ela existe; a fórmula por população fica só como fallback de saves antigos, marcada.
+6. **Reprodutibilidade:** `tools/build_port_seed.py` (novo) gera `ports.json` + `_sources.json` + `seed_report.json` (contagens, top-10 hubs, órfãos, nações sem porto, soma t/dia). Um teste compara a capacidade carregada no dia 0 ao arquivo (sem fórmula no runtime).
+
+**O que o seed deve provar no relatório (gate B1):** Roterdã, Xangai, Singapura, Busan, Los Angeles e Houston presentes e grandes; Alexandria, Lagos, Karachi, Mombaça, Dar es Salaam, Ho Chi Minh e Bandar Abbas presentes e **pequenos na medida do dado**; nações interiores sem porto; 100% dos portos com `source_id` e `data_status`; soma t/dia publicada (hoje 908.764 t/dia — o número novo é o que o dado der, não um alvo).
+
+#### 17.13.5 Construção e expansão: porto como building no lote (B3)
+
+**O que "lote" significa no núcleo hoje.** Não existe colocação por talhão no mapa: `Building` é registro econômico ligado a uma cidade (`sim_types.h:332-338`), e o "lote" é a zona urbana com `zone_capacity`/`zone_has_room` e custo de terra (`urban_land.h:42-67`; `construction.cpp:53-123`). A colocação **visual** no mapa é do trabalho de mapa; a economia não depende dela. B3 usa o mecanismo existente de **obra** e declara a colocação no mapa como dependência do time de mapa, não como bloqueio.
+
+**Desenho.**
+- Novo `CONSTRUCTION_PORT` (ao lado de `CONSTRUCTION_REGION_INFRA`/`POWER_PLANT`, `sim_types.h:552-570`), com `building_id` ligado ao porto (`Port.building_id`, aditivo).
+- **Sítio:** cidade costeira; ocupação de lote em `ZONE_IND` com área declarada por classe de porte (WPI *harbor size*) em template de dados; `zone_has_room` + `project_land_cost`.
+- **Custo:** receita de materiais (mesma estrutura de `construction.cpp:152-177`: materiais a preço-base + parcela de mão de obra) vinda de um **template de dados** por t/dia (`data/definitions/transport/port_templates.json`, com fonte). `kPortCapitalPerTonCapacity` deixa de ser o caminho: fica só como mapeamento legado da API antiga até B3 fechar.
+- **Tempo:** dias-base do template × a **mesma** escala logarítmica de tamanho das outras obras (`construction.cpp:230-236`) — nenhuma constante nova.
+- **Dono:** público (prefeitura) ou grupo de infra privado. Receita: tarifa de manuseio por tonelada vinda do dado (se não houver fonte, **porto público** e tarifa 0, declarado; a receita do frete continua com o dono da frota, como hoje).
+- **IA (R6b):** caminho novo de infra no grupo/governo com gate por **demanda não atendida no porto** (`port_blocked_t`, fila, déficit de acesso) e payback da tarifa — **não** o gate de margem de bens (`ai_group.cpp:661-768`). O gate exato é decisão de B3, com o dado de `port_blocked_t` de B2.
+- **Migração da API:** `expand_port` (`economy_sim.cpp:1614-1660`) vira casca que cria um `CONSTRUCTION_PORT` e devolve os mesmos campos (`expanded,cost,days,capacity,error`); `set_port_capacity` continua hook de teste. Save aditivo: `owner`, `building_id`, `level` só se materializado.
+- **Proibido em B3:** mexer em `data/definitions/economy/`, `project.godot` ou `docs/economy_ai/decisions.json`; a definição do template de porto é arquivo novo em `data/definitions/transport/`.
+
+#### 17.13.6 Integração (comida, camadas, frete)
+
+- **Comida-prioridade:** inalterada como ordem (Maslow é lei) e **reforçada** pela reserva por cais (§17.13.3). `kNeedPerCapita` e a conta do §17.12.11 não mudam.
+- **Camadas nacional/mundial:** usam a capacidade local dos **dois lados** da rota; o lote é limitado pelo menor `resto` dos dois cais, exatamente como hoje é limitado pela frota.
+- **Arbitragem/canal legado (`trade.cpp:2990-2992`):** recebe o mesmo limite; senão o porto vira porta dos fundos do teto.
+- **Frota:** continua sendo a segunda restrição física (`fleet_capacity_scale`) e, com o teto de contagem removido, passa a ser provavelmente a **próxima** restrição ativa — o que é o comportamento desejado (o bolo cresce). Medir no gate.
+- **Frete/CIF/tarifa:** sem mudança de contrato. A capacidade não altera preço por si; o demurrage fica dormente (§17.13.3).
+- **Instrumentação (só medição):** `port_capacity_t_per_day` (já existe), `port_used_today_t`, `port_blocked_t`, `port_food_reserve_t`, `layer_tons_moved` por camada, `trade_capacity_today_t`. Status aditivo; UI fora do escopo.
+- **OFF:** flag `port_budget` desligada = caminho de hoje, byte-idêntico.
+
+#### 17.13.7 Memória, save e CPU (custo estimado — estimativa, não medição)
+
+| item | hoje | B1 (~2.000 portos) | B3 |
+|---|---|---|---|
+| `Port` em memória | ~200 B × 157 ≈ **31 KB** | ~0,4–0,6 MB | +50 B/porto (dono/obra) |
+| bloco `ports` do save | 157 × 11 campos ≈ **30–45 KB** JSON | ~2.000 × ~14 campos ≈ **0,7–0,9 MB** | +campos de obra |
+| status por consulta | 157 portos × ~10 campos | ~20 mil valores por refresh | idem |
+| `nearest_port` por dia | 849 × 157 ≈ **133 mil** distâncias × 3 camadas | 849 × 2.000 ≈ **1,7 M** × 3 ≈ **5 M/dia** | idem |
+
+Mitigação de CPU declarada: escolher o porto de cada cidade **uma vez por dia** (já é feito por camada; unificar em `ensure_*`) e medir o wall time; se necessário, índice espacial por célula (a célula de `kTradeCellMapUnits` já existe para busca de vendedores). Os números acima são ordens de grandeza; o gate B1/B2 mede o real.
+
+#### 17.13.8 Fases e gates
+
+**B1 — dado + seed (sem tocar a simulação).**
+- Entregas: `tools/build_port_seed.py`; `ports.json` com throughput/capacidade/fonte; `_sources.json`; `seed_report.json`; leitura da capacidade no `init_port_capacities` (fallback por população só para save antigo, marcado).
+- Gate: 100% dos portos com fonte e `data_status`; reprodutibilidade por `sha256`; teste de paridade arquivo×dia 0; relatório de mapeamento (849 cidades, órfãos, nações sem porto, top-10, soma t/dia); save/load preserva; **mundo idêntico** (B1 não muda tick; OFF byte-idêntico).
+
+**B2 — teto derivado (atrás de flag).**
+- Entregas: limite por cais nos dois lados; reserva de comida por cais; remoção dos tetos de contagem do orçamento (constantes viram instrumentação); guarda de iteração derivada da frota; status aditivo; testes novos de conservação/admissão/reserva.
+- Gate: unit tests (conservação `Σ usado = 2 × toneladas`, `usado ≤ K`, reserva protege comida, sem lote negativo); 10 d ON/OFF; 90 d ON; `food_gate_v2` comparado ao **47/179** do §17.12.11 e à lista de 8 nações; `shipments_by_layer` (mundo não pode voltar a zero por starvation); `port_blocked_t` por nação (quem é limitado por porto); máximo de iterações × guarda; wall time; sem NaN; determinismo (mesmo save/status hash em rodada repetida); **sem flip**.
+
+**B3 — construção jogador/IA.**
+- Entregas: `CONSTRUCTION_PORT` + template de dados; API `expand_port` migrada; caminho de infra no R6b; save/status aditivos; lote/zona e custo de terra.
+- Gate: obra do jogador cria projeto, custa material+mão de obra a preço-base, dura o prazo do template; dinheiro conservado; lote ocupado/reservado; IA constrói sob o gate declarado; save roundtrip; `expand_port` antigo devolve o mesmo contrato; comida/comércio não pioram; OFF byte-idêntico.
+
+#### 17.13.9 Fora de escopo declarado (não é esquecimento)
+
+Pathfinding físico mar→porto→estrada (trabalho de mapa); aeroportos e ferrovias; modelo de fila por chegada (demurrage re-base); tarifa portuária real; trabalho/sindicato portuário; troca de porto por congestionamento (v2 do `port_design.md`); UI/i18n de porto; efeito visual no mapa. Nenhum deles pode ser pré-requisito de B1/B2.
+
+#### 17.13.10 Riscos, hipóteses e perguntas abertas
+
+**Riscos de regressão.**
+1. **Comida**: portos pequenos passam a limitar importação de países pobres — é o requisito (R-B2), mas o gate v2 pode piorar para uma lista específica. Medir e declarar; não calibrar.
+2. **Unidade**: tonelagem real × fator de agregação é a única ponte; se o fator estiver errado, todo o teto erra junto. Ele é medido e gravado, não ajustado.
+3. **Caminho OFF**: a flag precisa cobrir todos os pontos de leitura (as 5 camadas) — teste de byte-identidade OFF é obrigatório.
+4. **Save antigo**: portos de save sem throughput caem no fallback por população (declarado); não pode virar capacidade 0 silenciosa.
+5. **CPU/status**: 2.000 portos × 3 camadas; medir antes de aceitar.
+6. **Licença**: PortWatch é `used_restricted`; se os termos não permitirem derivados, o fallback UNCTAD+WPI entra sem travar B1.
+7. **Demurrage dormente** em B2: teste de saturação muda de significado (rejeita/encolhe em vez de atrasar). Declarar no teste.
+
+**Hipóteses registradas (a medir, não assumidas).**
+- H1: a capacidade real agregada é da mesma ordem do fluxo simulado e não colapsa o comércio (medir soma e `port_blocked_t` em B1/B2).
+- H2: com o teto de contagem removido, o gargalo passa a ser frota+produção, exceto em países de porto pequeno (medir `port_blocked_t` por nação).
+- H3: a reserva por cais protege a comida melhor que o 512/1024 (medir food v2 e a lista de 8).
+- H4: 2.000 portos cabem no orçamento de CPU com cache diário (medir wall time e iterações).
+
+**Perguntas para o dono (decisão antes de B1/B2).**
+1. Aceitar `a_n` (fator de população por nação) como a ponte de unidade entre tonelagem real e tonelagem simulada? (Alternativa: capacidade real 1:1 — os portos deixam de restringir quase sempre.)
+2. Porto sem dado de tonelagem: **capacidade 0 declarada** (honesto, fechado até obra) ou fora do seed?
+3. Porto privado com tarifa, ou **público até haver fonte de tarifa**?
+4. Meta do gate de 90 d: manter o critério atual do §17.12 (não piorar o food v2 além do declarado) ou aceitar lista de nações limitadas por porto como resultado esperado?
+
+#### 17.13.11 B1 executado — dado, seed e capacidade lida do arquivo (2026-12-07)
+
+**O que entrou (commits `a46dd6d6`, `31351a59`, `aa114709`).**
+- `tools/data_pipeline/build_ports.py` gera `data/definitions/economy/ports_2026.json`
+  a partir do IMF PortWatch (`PortWatch_ports_database` + `Daily_Ports_Data`),
+  com `sha256` e bytes dos arquivos-fonte no cabeçalho; a NGA World Port Index
+  respondeu **HTTP 503** na coleta e a troca está declarada em `meta.source_swap`
+  (mesmo protocolo do BACI). **2.004 portos**; `K_p(0) = a_n * R_p / 365` é
+  gravado no arquivo (o runtime não recalcula o fator); `no_data` fica com
+  capacidade 0 declarada; o mapeamento para as 849 cidades usa `port_of` até
+  150 km e o fallback de sede até 800 km, com o resto em `coverage.unmapped`.
+- `tools/data_pipeline/validate_data_pipeline.py` cobra o dataset (cobertura
+  por status, `a_n` em faixa, `no_data` com throughput/capacidade zero e
+  capacidade = `a_n*R/365`); `_sources.json` registra fontes, licença e
+  atribuição.
+- Núcleo: `Port.data_capacity` marca a capacidade vinda do arquivo;
+  `initialize_world` lê `capacity_t_per_day` com `ws_.ports_day0` ON e
+  `init_port_capacities` não sobrescreve pela fórmula de população (a sede
+  vazia ainda resolve pelo fallback). O loader liga a flag só com
+  `day0_realistic` válido e publica o estado em `get_rework_params`.
+- Autoload e `c1`: `--ports-day0=0/1` / `OGS_C1_PORTS_DAY0`. OFF lê
+  exatamente `ports.json` (caminho sintético de 157 portos); ON lê
+  `ports_2026.json` com fallback sintético declarado se o arquivo faltar.
+  `rework.json` fixa `ports_day0=false` — **sem flip** nesta leva.
+- Testes: `gdextension/tests/test_ports_day0.cpp` (capacidade do arquivo vence,
+  `no_data=0`, OFF byte a byte, sede vazia) e `tools/ports_day0_test.gd`
+  (JSON, seleção ON/OFF e `get_status().ports`).
+
+**Provas (2026-12-07, worktree `G:/projetos/opengs-wt-r6`, lock com guarda de 6 GB).**
+
+| prova | resultado |
+|---|---|
+| `tools/ports_day0_test.gd` | OK; ON devolve 2.004 portos com `capacity_t_per_day`; OFF devolve os 157 sintéticos sem o campo; `get_status()` de Shanghai/Rotterdam/Santos bate o dado |
+| gate 10 d **DEFAULT** (sem flags) | `trajectory=b0d2a9c5…` **byte-igual** ao pin do flip; drift −0,003692; comida v2 0/179; `ports_day0=0`; pico 1,18 GB |
+| sonda ON 2 d (`--ports-day0=1`) | exit 0; log `ports_day0=1`; pico 0,86 GB |
+| status ON dia 2 (probe, 2.004 portos) | Shanghai `CHN-SGH` **349.413,489 t/dia**; Rotterdam `NLD-RTM` **207.732,382**; Santos `BRA-SSZ` **93.692,160** |
+
+**Resíduo declarado.** B1 não muda o tick: o teto/consumo por cais é B2. A
+flag OFF é o caminho sintético byte a byte. As nações sem porto no PortWatch e
+os portos fora do mapeamento estão em `coverage` no JSON; nenhum porto foi
+inventado. `project.godot` e `docs/economy_ai/decisions.json` intocados.
+
+#### 17.13.12 B2 executado — teto de embarques por cais atrás da flag (2026-12-07)
+
+**O que entrou (commit `d1744416`; sonda `c56fa108`).**
+- `rework.external.port_budget` (default OFF; só é efetiva com `ports_day0` +
+  `day0_realistic`); loader publica o estado efetivo em `get_rework_params`.
+- Lote marítimo limitado por `min(resto do vendedor, resto do comprador)`; os
+  dois cais são consumidos por embarque e a diferença vira `port_blocked_t`
+  (por nação, zerado a cada dia).
+- Reserva de comida **por cais**, subtraída antes das camadas nacional e
+  mundial; `1024`/`512` viram instrumentação e a guarda de iteração é derivada
+  da frota.
+- Status aditivo `port_budget` (`food_reserve_t` + `blocked_by_nation`); `c1`
+  publica utilização por nação/porto, porto crítico e pressão de demanda
+  agregada (`demand_pressure_max`/`demand_pressure_worst`).
+- Testes C++ novos (`test_ports_budget.cpp`: OFF inerte, lote pelos 2 cais,
+  reserva por cais, conservação) e gating da flag em `tools/ports_day0_test.gd`.
+
+**Provas (2026-12-07, worktree `G:/projetos/opengs-wt-r6`, lock com guarda de 6 GB).**
+
+| prova | resultado |
+|---|---|
+| suíte C++ | `sim_unit_tests` **458/458 casos, 21.361 asserções, 0 falhas** (binário `gdextension/build-unit-tests`, com o B2) |
+| pin **DEFAULT** 10 d | `trajectory=b0d2a9c5…` **byte-igual** ao pin do flip; drift −0,003692; comida v2 0/179; `port_budget=0`; pico 1,18 GB |
+| pin **LEGADO** 10 d (nove `false`) | `d5365133…`; drift −0,003502; pico 1,15 GB |
+| round-trip **OFF** 31=30+1 | save `7f53cd2e…` / status `634fabfe…`; **0 diffs**; pico 0,73 GB |
+| round-trip **ON** 2 d | save `f1cc943b…` / status `a79f4939…`; **0 diffs**; pico 0,79 GB |
+| sonda **ON 10 d** (combo completo + `--ports-day0=1 --port-budget=1`) | exit 0; comida v2 **0/179**; B_GOODS realizado/capacidade **66,3%** no d10 (ponderado por unidades; média simples dos 16 bens 74,6%); 1.925 portos com capacidade >0; usado 29.823,6 t/dia = **0,157%** da capacidade (18.981.302,4 t/dia); p95 da utilização 0,89%; pico 1,84 GB; wall 93,7 s |
+
+**Saturação e pressão (sonda ON 10 d).** Seis portos chegam a 100% em algum dia
+(`BGD-DAC`, `HTI-POR`, `MYS-KCH`, `PNG-KIE`, `VEN-MAR`, `CUW-WIL`); onze nações
+têm pico de utilização > 0,90 (`NED, BGD, CHN, CUB, USA, HTI, IDN, MYS, PNG,
+VEN, YEM`) — todas por causa de **um** porto mínimo, com o resto da nação
+ocioso. A pressão de demanda agregada por nação, `(usado + bloqueado)/capacidade`,
+tem mediana 0,14×; 14 das 138 nações passam de 1× e só 4 passam de 2,3×
+(`HTI` 5,04×, `MLT` 4,30×, `KAZ` 3,63×, `TLS` 2,97×) — quatro países de porto
+mínimo. No agregado mundial o pior dia medido fecha em 4,2%
+(768.646 t bloqueadas + 29.824 t usadas sobre 18,98 M t/dia).
+
+**Critério do dono — "nenhuma nação estrangulada": ATENDIDO.** Comida v2
+**0/179** (nenhuma nação abaixo do portão); os embarques da camada mundial
+sobem de 881 para 3.927 no período (o mundo não volta a zero por starvation);
+nenhuma nação fica sem importar. As 11 nações com pico > 90% são **portos
+mínimos** — caso de construção/expansão de porto (B3), não de ajuste de
+capacidade ou calibração.
+
+**Resíduo declarado.** O gate de **90 d ON** foi lançado como
+`goods_combo4_on90` (args do `goods_combo3_on90` + `--ports-day0=1` +
+`--port-budget=1`) sob o mesmo lock; o resultado fica para a próxima leva.
+Sem flip: `rework.json` fixa `port_budget=false`. `project.godot` e
+`docs/economy_ai/decisions.json` intocados.
+
+### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **nada implementado**)
+
+**Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch
+`rework/r6-trabalho`, HEAD `20ca123f`. Artefato lido:
+`G:/opengs_tmp/r6/goods_combo4_on90_raw.json` (177.673.574 bytes; 90 d;
+`trajectory_sha256=974e8e58…`; args do combo completo + `--day0-goods=1`,
+`--investment-industry=1`, `--ports-day0=1`, `--port-budget=1`). **Nenhuma
+rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts
+de extração em `G:/opengs_tmp/r6/diag1714/*.py`. Este §17.14 fecha o resíduo
+declarado no fim do §17.13.
+
+**O que o raw NÃO publica (declarado antes das conclusões).** O `goods_diag`
+cobre **só os 16 bens finais**, por dia e por nação. Não há série diária de
+insumos/minérios, **dia de hibernação por prédio**, causa por prédio
+(`workers=0` × `utilization=0` × `stock`), nem denominador de quantas minas
+existiam. Onde a conclusão depende de uma dessas séries, o texto marca
+**inferido** e não inventa o número.
+
+#### 17.14.1 O número que reproduz o relato
+
+Soma dos 16 bens finais, **Σ output / Σ capacity** (não média simples) e
+**Σ vendido / Σ oferta** do dia:
+
+| dia | ΣO/ΣC | vendido/oferta |
+|---:|---:|---:|
+| 1 | 74,8% | 0,90 |
+| 5 | 60,3% | 1,47 |
+| 10 | 66,3% | 1,45 |
+| 15 | 57,7% | 1,65 |
+| 20 | 66,4% | 1,51 |
+| 22 | 58,4% | 1,69 |
+| 23 | 51,0% | 1,84 |
+| 25 | **40,9%** | 1,99 |
+| 27 | **32,3%** | 1,84 |
+| 30 | 28,1% | 1,70 |
+| 40 | 26,3% | 1,52 |
+| 60 | 21,5% | 1,46 |
+| 90 | **20,5%** | 1,49 |
+
+A média de ΣO/ΣC em d1-22 é **62,8%**; o valor de 66% do relato é o dia 20
+(66,4%) e o patamar d1-22 fica entre 58% e 66%. Os 41% (d25), 32% (d27) e
+20-28% (d28-90) do relato **reproduzem exatamente** com esta conta. A razão
+vendido/oferta > 1 desde d5 (e 1,7-2,0 em d23-30) é a assinatura de **queima
+de estoque**: a demanda não cai; a oferta é que não repõe.
+
+#### 17.14.2 Por bem: duas ondas, não uma
+
+| bem | O/C d1-22 | O/C d23-27 | O/C d28-90 | mín. | 1º dia <50% | <30% | <20% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| clothes | 51,6% | 63,4% | **78,1%** | 27,1% | 2 | 3 | — |
+| furniture | 64,4% | 68,2% | 65,7% | 39,2% | 3 | — | — |
+| luxury_furniture | 90,4% | 94,8% | 59,9% | 45,9% | 74 | — | — |
+| premium_spirits | 96,2% | 93,9% | 65,9% | 40,1% | 70 | — | — |
+| car | 97,9% | 86,0% | 16,6% | 8,0% | 28 | 39 | 40 |
+| computer | 98,6% | 98,8% | 14,1% | 3,0% | 34 | 36 | 36 |
+| phone | 92,8% | 92,9% | 16,6% | 6,3% | 34 | 36 | 36 |
+| medicine | 63,9% | 43,7% | 13,4% | 8,4% | 1 | 26 | 31 |
+| jewelry | 76,9% | **6,9%** | 7,3% | 5,0% | 2 | 21 | 22 |
+| drone | 96,0% | 88,4% | 9,7% | 4,0% | 29 | 30 | 30 |
+| gasoline | 65,2% | 23,1% | 13,3% | 11,6% | 18 | 23 | 27 |
+| alcohol | 84,3% | 73,5% | 41,4% | 33,0% | 27 | — | — |
+| vaccines | 59,2% | 48,8% | 25,4% | 22,0% | 26 | 37 | — |
+| shoes | 53,2% | 47,7% | 30,6% | 18,7% | 2 | 3 | 30 |
+| antibiotics | 38,4% | 25,5% | 3,1% | 1,4% | 3 | 3 | 3 |
+| appliances | 85,3% | 83,2% | 43,6% | 25,1% | 3 | 64 | — |
+
+**O que este quadro diz.** As cadeias **curtas e fechadas** não morrem:
+`furniture` (planks ← wood) fica estável em 64-66% e `clothes`
+(fabric ← cotton, synthetic_fabric ← plastic+chemicals) **melhora** de 51,6%
+para 78,1%. As cadeias **profundas** caem em duas ondas: a primeira entre
+**d22-31** (`jewelry` em d22, `gasoline` em d27, `drone` em d30, `medicine`
+em d31) e a segunda entre **d34-40** (`computer`/`phone` em d36, `car` em
+d40). `antibiotics` (cadeia química curta) já nasce em 38% e morre em d3 —
+ela é o caso de borda que mostra que o problema não é só profundidade, é
+**insumo químico** (ver §17.14.4).
+
+#### 17.14.3 A hibernação: qual critério, com que números
+
+Com `--investment-industry=1`, o laço legado da D-126 (`loss_days`) é
+**desligado** para prédios (`crisis.cpp:1363-1368`, `break`). A hibernação
+que aparece no run é a da **ociosidade D-083/B2**:
+
+- `industry_investment_observe` roda **todo dia**, por cidade
+  (`sim_core.cpp:1616`); a condição é
+  `idle = workers <= 1e-9 || utilization <= 1e-9`
+  (`industry_investment.cpp:313-329`).
+- O contador `idle_days` só avança com `ramp_days <= 0` e
+  `transition_days <= 0`; a mina (não industrial, `is_mine_building`)
+  hiberna em `idle_days >= kIndustryInvestmentIdleDays = 30`
+  (`investment_industry.h:87-89`; `sim_constants.h:487`).
+- A hibernação é `crisis::mothball` (estágio 5, `crisis.cpp:1245-1277`);
+  reabre por preço > custo unitário × 1,05 por 10 d **e** caixa do dono
+  (`crisis.cpp:1421-1438`) ou, no caminho B2, por `market.shortage > 0` +
+  caixa, no fechamento mensal (`industry_investment.cpp:478-505`).
+- O caminho de **margem** (`margin_ema < -0,05` por 6 meses,
+  `sim_constants.h:484-486`) **não pode** explicar 90 d: 6 meses > 90 dias.
+  Logo, **todas as 1.209 hibernações de prédio são o caminho de ociosidade**;
+  a margem e a D-126 não são o critério neste run.
+
+**Contagem no raw.** `crisis.mothballs = 1.233`; `crisis_entities.mothballed_plants
+= 1.209`; `buildings_by_stage = {"5": 1209}`; **`reopens = 0`**,
+**`auctions = 0`**, **`bankruptcies = 0`**. Os 24 restantes são usinas
+(`usinas=24` no log). Os 1.209 prédios são **todos minerais**:
+
+| produto | hibernados |
+|---|---:|
+| copper | 433 |
+| iron | 257 |
+| lead | 178 |
+| tungsten | 165 |
+| rare_earths | 54 |
+| gold | 46 |
+| bauxite | 40 |
+| sulfur | 22 |
+| diamond | 10 |
+| gas | 4 |
+| **total** | **1.209** |
+
+**O limite temporal é decisivo.** A primeira hibernação possível é o
+**dia 31** (30 dias de ociosidade; no dia 1 o alvo primário com
+`sold_prev=0` é capacidade cheia, então a ociosidade, se existir, começa
+no máximo no dia 1 e a hibernação não ocorre antes do dia 31 — ver
+§17.14.5). O colapso agregado começa em **d23** e o primeiro bem profundo
+(`jewelry`) cai em **d22**. Portanto a hibernação **não pode ser a causa**
+da primeira onda; ela chega depois.
+
+#### 17.14.4 A cadeia causal, com números
+
+1. **Dia 1 — o seed fecha a cadeia com estoque, não com fluxo.** O seed
+   abre `stock_days = max(10, inventory_cover_days)` de **cada insumo** de
+   cada linha (`goods_seed.cpp:798-809`). No dia 1 as fábricas produzem
+   com esse estoque; as raízes produzem capacidade cheia porque
+   `sold_prev=0` (`production.cpp:314-336`).
+2. **Dia 2 em diante — a raiz que vendeu passa a produzir zero.** Com
+   `sold_prev > 0`, o alvo da mina é
+   `sold_prev + (sold_prev × inventory_cover_days − stock_before) ×
+   inventory_recovery` e é **clampado em 0** (`production.cpp:338-342`).
+   Com os defaults `inventory_cover_days=3` e `inventory_recovery=0,5`,
+   basta `stock_before > 5 × sold_prev` para o alvo virar **zero**. A mina
+   continua **vendendo do estoque** (é por isso que a cobertura de comércio
+   dos minérios na janela de 30 d até d90 fica em 92-100%, §17.14.6), mas `utilization=0`.
+3. **d22-31 — primeira onda.** O estoque de abertura de 10 d por camada
+   acaba; a razão vendido/oferta sobe a 1,7-2,0. Caem os bens cuja cadeia
+   é curta e cujo insumo específico não tem oferta: `jewelry` (diamante),
+   `gasoline` (petróleo), `medicine`/`antibiotics` (química), `drone`.
+4. **d31 — a ociosidade completa 30 dias.** As 1.209 minas que estavam em
+   `utilization=0` desde d2 hibernam em bloco (estágio 5). `reopens=0`:
+   nenhuma volta. A partir daí, a produção da raiz não pode ser religada
+   pelo preço nem pela escassez.
+5. **d34-40 — segunda onda.** Os bens mais profundos (`computer`, `phone`,
+   `car`) caem quando o estoque dos **intermediários fabricados**
+   (chips/microchips, pneus/borracha) acaba. A cobertura de comércio
+   desses intermediários é 0,007%-13,8% (§17.14.6): o produtor foi
+   semeado, mas o bem não chega à planta.
+6. **d40-90 — platô de 20-28%.** As cadeias curtas sobrevivem
+   (`clothes` 78%, `furniture` 66%); as profundas ficam no piso. Sem
+   reabertura, o sistema não se recupera sozinho.
+
+**Resposta à pergunta 1 do briefing.** *As hibernações precedem o colapso
+dos bens profundos?* **Parcialmente, e não como causa da primeira onda.**
+`jewelry` (d22), `gasoline` (d27), `drone` (d30) e o agregado (d23-27)
+caem **antes** do dia 31; a hibernação não pode tê-los causado. Para
+`computer`/`phone` (d36) e `car` (d40) o dia 31 vem antes, mas a cobertura
+de minério em d90 ainda é 92-100%, então a explicação mais aderente é a
+**falta do intermediário fabricado**, não a falta do minério. A
+hibernação é um **segundo golpe** que impede a recuperação — não o
+gatilho da primeira queda.
+
+#### 17.14.5 Por que a mina hiberna com demanda downstream existente
+
+O sinal que a mina recebe **não é** a demanda downstream; é o
+`sold_prev` do **mercado local dela**. E o critério de hibernação não
+distingue três situações diferentes:
+
+1. **Sem venda e produzindo capacidade cheia.** `sold_prev=0` →
+   `target = effective_capacity` para toda mina primária
+   (`production.cpp:334-336`). Ela enche o estoque mesmo sem comprador.
+2. **Com venda e estoque alto → produção zero.** O alvo
+   `sold_prev + (3×sold_prev − stock)×0,5` fica negativo e é clampado em 0
+   (`production.cpp:338-342`). A mina vende do estoque, mas `utilization=0`.
+3. **Ociosidade = morte.** `utilization=0` por 30 d → `mothball`
+   (estágio 5). **É a armadilha**: a mina é hibernada exatamente enquanto
+   está atendendo o mercado com o próprio estoque, e o critério lê
+   "produção zero" como "atividade econômica zero".
+
+**Inferido do código, não medido por mina:** o raw não publica `sold_prev`,
+`stock` nem `utilization` por prédio; o elo 2→3 é a leitura de
+`production.cpp:338-342` + `industry_investment.cpp:313-329`, coerente com
+`reopens=0` e com a cobertura de minério em 92-100% (§17.14.6).
+
+Nenhuma das alternativas do briefing explica as minas:
+
+- **Margem (`kProductionMarginFloor=0,25`)?** Não. O corte por margem só
+  existe para `recipe >= 0` ou `input_product >= 0`
+  (`production.cpp:360-504`); mina primária tem `recipe < 0` e
+  `input_product < 0` e **não passa por esse bloco**.
+- **Preço do minério?** Não. O preço entra na receita e no sinal de
+  reabertura (`crisis.cpp:1417-1438`), mas **não** no alvo de produção da
+  mina. Produção zero com preço alto é possível e é o que o raw mostra.
+- **D-126 (`loss_days`)?** Não. Com B2 ligado o laço legado é pulado
+  (`crisis.cpp:1363-1368`); o estágio 5 veio do `mothball` da ociosidade.
+- **Energia?** Não. `power.served_ratio = 0,9960`; racionamento
+  `116.255 MWh` em 90 d (`0,41%`). A eletricidade não explica a queda.
+
+**O detalhe D-091 fecha o circuito.** A planta que não vendeu posta
+`input_market.desired += needed`, mas **não** posta `effective`
+(`production.cpp:423-432`). O fornecedor vê `desired` cheio e `effective`
+zero; a pressão de preço e a leitura de escassez ficam subestimadas. A
+demanda existe no papel, mas não vira sinal efetivo para a raiz.
+
+#### 17.14.6 Insumo faltante por bem (BOM + cobertura de comércio)
+
+Cobertura de 30 d do `r3_diag_final.world_price_metrics`
+(`coverage = volume / (volume + unserved)`; `world_state.h:1035-1036`).
+"Produtor semeado?" cruza `bootstrap_industry.json`, `recipes.json`,
+`kPrimaries` (`ai_templates.cpp:42-73`) e o fechamento do seed
+(`goods_seed.cpp:531-703`).
+
+| insumo | volume 30 d (t) | não atendido 30 d (t) | cobertura | produtor semeado? |
+|---|---:|---:|---:|---|
+| **coal** | 677,8 | **707.745,6** | **0,096%** | bootstrap lista; **não** é raiz da leva A (charcoal; ver abaixo) |
+| **chips** | 0,0033 | 51,04 | **0,0066%** | sim (8 nações: CHN 29%, TWN 19%, KOR 17%, JPN 16%, USA 10%, DEU 5%, SGP 2%, MYS 2%) |
+| **tires** | 0,0019 | 3,35 | **0,057%** | cadeia local da leva A (rubber + synthetic_fabric) |
+| **rubber** | 0,0536 | 3,48 | **1,52%** | receita (oil + refined_sulfur) |
+| containers | 19,5 | 1.940,7 | 1,00% | mapeado, sem produtor dedicado no BOM dos 16 |
+| **microchips** | 6,97 | 43,49 | **13,8%** | sim (7: TWN 68%, KOR 12%, CHN 8%, USA 5%, JPN 4%, SGP 2%, ISR 1%) |
+| aluminum_ingot | 41,1 | 85,5 | 32,4% | receita (bauxite) |
+| wood | 1.523,8 | 2.965,6 | 33,9% | raiz (não hibernou) |
+| **diamond** | 63,9 | 106,5 | **37,5%** | mina (10 hibernadas) |
+| electronic_components | 4,26 | 3,46 | 55,2% | sim (7) |
+| oil | 20.798,7 | 12.413,4 | 62,6% | raiz primária |
+| precision_tools | 20,6 | 8,63 | 70,5% | sim (8) |
+| chemicals | 9.729,2 | 1.945,5 | 83,3% | sim (7) |
+| gold | 328,2 | 21,8 | 93,8% | mina (46 hibernadas) |
+| bauxite | 16.272,3 | 1.418,2 | 92,0% | mina (40 hibernadas) |
+| gold_bar | 107,7 | 1,92 | 98,2% | sim (7) |
+| plastic | 64.183,8 | 3,79 | 100,0% | sim (7) |
+| steel | 758,7 | 0,0007 | 100,0% | sim (7) |
+| copper | 541,0 | 0,28 | 99,95% | mina (433 hibernadas) |
+| iron | 103,1 | 0,0 | 100,0% | mina (257 hibernadas) |
+| lead | 68,0 | 0,18 | 99,7% | mina (178 hibernadas) |
+| sulfur | 55.103,9 | 66,8 | 99,9% | mina (22 hibernadas) |
+| rare_earths | 281,8 | 0,43 | 99,8% | mina (54 hibernadas) |
+| tungsten | 11,9 | 0,0 | 100,0% | mina (165 hibernadas) |
+
+**Leitura por bem (o que falta, de fato):**
+
+- **car** — o elo quebrado é **coal → steel/engine/chassis/cast_parts**
+  (carvão 0,096%) e **rubber → tires** (borracha 1,5%; pneus 0,057%).
+  `steel` em si tem 100% de cobertura, mas a usina local de aço morre de
+  fome de carvão; o carro não chega a montar.
+- **computer / phone** — o elo é **chips → microchips**
+  (0,0066% e 13,8%), com `electronic_components` 55,2% e
+  `precision_tools` 70,5% a montante. O produtor de chips existe (8
+  nações), mas o bem **não viaja** (0,0066%) e a fábrica local não recebe
+  `electronic_components` (55,2%)/`precision_tools` (70,5%).
+- **medicine / antibiotics** — o elo é **oil/coal → chemicals**
+  (petróleo 62,6%; carvão 0,096%; chemicals 83,3%). `plastic` está em
+  100%; o problema é a rota química, não o plástico.
+- **jewelry** — **diamond** (37,5%; 10 minas hibernadas) e `gold`
+  (93,8%; 46 minas). É a cadeia mais curta a morrer (d22).
+- **drone** — **chips** (0,0066%) e `sensors` (0,064 t negociadas em
+  30 d — praticamente inexistente).
+- **appliances** — `electronic_components` (55,2%) e o aço/carvão.
+- **clothes / furniture** — **não há insumo crítico**: `fabric` 99,9%,
+  `synthetic_fabric` 99,6%, `planks` 97,9%. Por isso sobrevivem e
+  `clothes` até melhora.
+
+**A contradição de fonte de verdade no carvão.** `goods.json:184-195`
+declara `coal` com `kind: "raw"` e `tier: "raw"`; `kPrimaries`
+(`ai_templates.cpp:54`) lista `coal` como primário; mas `recipes.json`
+tem a receita `charcoal` (índice 36, `wood → coal`, yield 1,0) e o
+fechamento do seed decide "é raiz?" por `first_recipe(product) >= 0`
+(`goods_seed.cpp:583-587`). Resultado: **coal nunca entra na tabela de
+raízes da leva A**; ele é fechado como `charcoal` (planta que consome
+madeira), e `wood` tem 33,9% de cobertura. O carvão é o insumo comum que
+liga carro, aço, ferramentas e a rota química — e é o de pior cobertura
+do run (0,096%). Isso não é calibração: é uma **divergência entre
+`goods.json` e `recipes.json`** resolvida silenciosamente pelo seed.
+
+#### 17.14.7 Correções candidatas derivadas (sem calibrar), rankeadas
+
+Nenhuma foi implementada. "Sem número novo" = usa campo/constante que já
+existe; "sem calibrar" = não ajusta contra o alvo do gate.
+
+| # | correção | princípio derivado | ponto de código | efeito | teste que prova |
+|---:|---|---|---|---|---|
+| 1 | **C-IDLE-STOCK** | ociosidade só quando **não há venda** e o estoque está no/alvo, não quando a planta vende do estoque | `industry_investment.cpp:313-329`; `investment_industry.h:87-89` | impede a hibernação falsa das minas que estão destocando; mantém a raiz viva para religar | `test_investment_industry.cpp`: mina com `sold_prev>0`, `stock>5×sold_prev`, `utilization=0` por 30 d → `idle_days` fica 0 (sem `mothball`) |
+| 2 | **C-DERIVED-DEMAND** | contrato de fluxo (princípio do C-MATCH): a raiz vê a demanda **downstream** da BOM, não só o `sold_prev` local | `production.cpp:273-342`; `goods_demand.h`; `recipes` | o alvo do intermediário/raiz soma a necessidade transitiva de `goods_demand_prev`; para de produzir zero com demanda final positiva | teste de cadeia de 3 níveis: final com demanda >0, intermediário com `sold_prev=0` → raiz produz >0 |
+| 3 | **C-COAL-ROOT** | classificar raiz por **`kind/tier` declarado**, não por "não tem receita" | `goods_seed.cpp:583-587`; `goods.json:184-195`; `recipes.json` (charcoal) | carvão volta a ser raiz (mina) **ou** `charcoal` deixa de esconder a raiz; aço/química recebem carvão local | teste de seed: `coal` (`kind=raw`) gera linha de raiz/mina ou planta `charcoal` com raiz `wood` declarada; sem isso, `root_imported_t` de carvão não pode ser 100% |
+| 4 | **C-TRADE-COVERAGE** | intermediário fabricado com cobertura <0,5 é **ausência declarada**, não zero silencioso; ou se co-localiza, ou se torna comerciável | `world_state.h:1035-1036`; `trade.cpp:3179-3199`; seed §17.2 | chips/pneus/microchips/borracha/containers deixam de sumir sem diagnóstico; a planta declara `input_unavailable` em vez de produzir 0 | teste de cidade sem insumo local e cobertura 0 → `input_unavailable` publicado; `goods_diag` mostra o motivo |
+| 5 | **C-ROOT-STOCK** | a raiz primária não deve produzir capacidade cheia quando o estoque de abertura já cobre o alvo | `production.cpp:314-336` (ramo primário) | elimina o pico artificial de estoque que depois zera a produção por 30 d; sem número novo (usa `bootstrap_floor`/`inventory_cover_days`) | teste: mina com 10 d de estoque e `sold_prev=0` produz o alvo, não `effective_capacity` |
+| 6 | **C-REOPEN** | hibernação reversível: raiz que é ancestral de produto com `shortage>0` reabre pelo sinal **downstream**, não só pelo preço próprio | `crisis.cpp:1421-1438`; `industry_investment.cpp:478-505` | `reopens=0` deixa de ser permanente; a cadeia pode voltar quando o insumo reaparece | teste: raiz hibernada + `market.shortage>0` a jusante → reabre em `reopen_signal_days` |
+| 7 | **C-INPUT-EFFECTIVE** | planta sem venda não deve **esconder** a demanda de insumo (`desired` cheio, `effective` zero — D-091) | `production.cpp:423-432`, `489-493` | o fornecedor e o preço passam a ver a demanda real da planta parada; evita o "desired fantasma" e o preço morto | teste: planta com `sold_prev=0` e insumo necessário → `effective > 0` (ou `effective` marcado como "não vendável", não zero) |
+
+**Ranking, em uma linha.** 1 e 2 atacam a **hibernação falsa e o sinal da
+raiz** (menor mudança, maior reversibilidade); 3 e 4 atacam o **insumo que
+realmente falta** (carvão e intermediários fabricados), que é a causa da
+primeira onda; 5 e 6 são defesa em profundidade (não criar o estoque e
+não tornar a parada permanente); 7 é a correção de medição do D-091, que
+hoje mascara a demanda.
+
+**O que NÃO fazer (porque é sintoma, não causa).** Não subir
+`kProductionMarginFloor` (não se aplica à mina); não baixar
+`kIndustryInvestmentIdleDays` (só adia a morte); não mexer no preço do
+minério (não entra no alvo); não aumentar `mothball_days` da D-126 (o
+caminho nem é usado com B2).
+
+#### 17.14.8 O que re-baselina e o que falta para fechar
+
+**Re-baselina.** Qualquer uma das correções 1-7 muda o pin de 90 d; o
+artefato de comparação é este `goods_combo4_on90`
+(`trajectory_sha256=974e8e58…`). A ordem de implementação recomendada é
+1 → 2 → 3 → 4 (menor risco primeiro; 3 é o de maior alcance por ser
+fonte de verdade).
+
+**Séries ausentes que decidiriam o resto (não foram coletadas porque o
+briefing proíbe rodada):**
+
+- `--goods-diag=coal,chips,microchips,tires,rubber,steel,chemicals,oil`
+  por dia — hoje o raw só tem os 16 finais.
+- dia/produto/cidade de cada `mothball` e o `idle_days` no dia anterior.
+- por prédio: `workers`, `jobs`, `utilization`, `stock_before`,
+  `sold_prev`, `target` em d22-27.
+- denominador de minas por produto (o raw não diz quantas existiam).
+- decomposição do `unserved` de carvão (construção/usinas vs bens) — o
+  valor de 707.745,6 t/30 d é real, mas o raw não o abre por comprador.
+
+**Veredito.** O colapso d23-27 **não** é "as minas hibernaram e a cadeia
+morreu de fome": é **estoque de abertura de 10 d por camada + intermediário
+fabricado sem comércio (carvão 0,096%, chips 0,007%, pneus 0,057%)**; a
+hibernação das minas vem depois (d31+), é **causada** pelo alvo de estoque
+que zera a produção enquanto a mina vende, e é **permanente** porque
+`reopens=0`. A cadeia causal do briefing está invertida na primeira onda
+e confirmada como **segundo golpe** na segunda.
 
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 

@@ -57,6 +57,7 @@ DATASETS = {
     "goods_production_2026": os.path.join(
         ECO_DIR, "goods_production_2026.json"
     ),
+    "ports_2026": os.path.join(ECO_DIR, "ports_2026.json"),
 }
 
 BANDS8 = [
@@ -541,6 +542,192 @@ def check_goods_production(name: str, payload: dict, errors: List[str]) -> None:
         errors.append("%s: sem bloco verification (substituicoes declaradas)" % name)
 
 
+_CITY_IDS = None
+
+
+def city_ids() -> set:
+    global _CITY_IDS
+    if _CITY_IDS is None:
+        path = os.path.join(ROOT, "data", "definitions", "scenario", "cities.json")
+        with open(path, encoding="utf-8") as fh:
+            _CITY_IDS = {str(row["id"]) for row in json.load(fh)}
+    return _CITY_IDS
+
+
+def check_ports(name: str, payload: dict, errors: List[str]) -> None:
+    ports = payload.get("ports") or []
+    cov = payload.get("coverage") or {}
+    if not ports:
+        errors.append("%s: lista `ports` vazia" % name)
+        return
+    ids = set(nation_codes.game_ids())
+    cities = city_ids()
+    seen = set()
+    counts = {"ok": 0, "stale": 0, "proxy": 0, "no_data": 0}
+    data_counts: Dict[str, int] = {}
+    cap_sum = 0.0
+    throughput_sum = 0.0
+    status_ok = {"ok", "stale", "proxy", "no_data"}
+    data_ok = {"observed_port", "observed_country", "unknown"}
+    for row in ports:
+        pid = str(row.get("id") or "")
+        if not pid:
+            errors.append("%s: porto sem id" % name)
+            continue
+        if pid in seen:
+            errors.append("%s: id de porto duplicado: %s" % (name, pid))
+        seen.add(pid)
+        for key in ("name", "nation", "landmass"):
+            if not row.get(key):
+                errors.append("%s/%s: campo `%s` vazio" % (name, pid, key))
+        if row.get("nation") not in ids:
+            errors.append("%s/%s: nacao fora de nations.json: %s"
+                          % (name, pid, row.get("nation")))
+        x = row.get("x")
+        y = row.get("y")
+        if x is None or not (0.0 <= float(x) <= 5000.0):
+            errors.append("%s/%s: x fora de [0,5000]: %s" % (name, pid, x))
+        if y is None or not (0.0 <= float(y) <= 2500.0):
+            errors.append("%s/%s: y fora de [0,2500]: %s" % (name, pid, y))
+        host = row.get("port_of")
+        if host and host not in cities:
+            errors.append("%s/%s: port_of nao existe em cities.json: %s"
+                          % (name, pid, host))
+        status = row.get("status")
+        if status not in status_ok:
+            errors.append("%s/%s: status inesperado: %s" % (name, pid, status))
+            continue
+        counts[status] += 1
+        data_status = row.get("data_status")
+        if data_status not in data_ok:
+            errors.append("%s/%s: data_status inesperado: %s"
+                          % (name, pid, data_status))
+        data_counts[data_status] = data_counts.get(data_status, 0) + 1
+        throughput = float(row.get("throughput_t_year") or 0.0)
+        capacity = float(row.get("capacity_t_per_day") or 0.0)
+        if throughput < 0 or capacity < 0:
+            errors.append("%s/%s: throughput/capacidade negativos" % (name, pid))
+        factor = row.get("a_n")
+        if factor is not None and not (0.0 < float(factor) < 1.5):
+            errors.append("%s/%s: a_n fora de (0,1.5): %s" % (name, pid, factor))
+        if status == "no_data":
+            if throughput != 0 or capacity != 0:
+                errors.append("%s/%s: no_data com throughput/capacidade != 0"
+                              % (name, pid))
+            if data_status != "unknown":
+                errors.append("%s/%s: no_data com data_status != unknown"
+                              % (name, pid))
+        elif status == "proxy":
+            if row.get("proxy_reason") is None:
+                errors.append("%s/%s: proxy sem proxy_reason" % (name, pid))
+        else:
+            expected_year = (payload.get("stale_year")
+                             if status == "stale"
+                             else payload.get("reference_year"))
+            if row.get("throughput_reference_year") != expected_year:
+                errors.append(
+                    "%s/%s: %s com throughput_reference_year=%s (esperado %s)"
+                    % (name, pid, status, row.get("throughput_reference_year"),
+                       expected_year))
+            if throughput <= 0:
+                errors.append("%s/%s: %s com throughput <= 0" % (name, pid, status))
+            if factor is not None:
+                want = float(factor) * throughput / 365.0
+                if abs(capacity - want) > 0.01:
+                    errors.append(
+                        "%s/%s: capacidade %.6f != a_n*R/365 %.6f"
+                        % (name, pid, capacity, want))
+            else:
+                if capacity != 0:
+                    errors.append("%s/%s: sem a_n e capacidade != 0" % (name, pid))
+        cap_sum += capacity
+        throughput_sum += throughput
+
+    for status in ("ok", "stale", "proxy", "no_data"):
+        declared = (cov.get("by_status") or {}).get(status, 0)
+        if declared != counts[status]:
+            errors.append("%s: coverage.by_status[%s]=%s != %s"
+                          % (name, status, declared, counts[status]))
+    for data_status, count in data_counts.items():
+        declared = (cov.get("by_data_status") or {}).get(data_status, 0)
+        if declared != count:
+            errors.append("%s: coverage.by_data_status[%s]=%s != %s"
+                          % (name, data_status, declared, count))
+    if cov.get("ports_seeded") != len(ports):
+        errors.append("%s: ports_seeded=%s != len(ports)=%s"
+                      % (name, cov.get("ports_seeded"), len(ports)))
+    if cov.get("ports_total") != len(ports) + (cov.get("ports_unmapped") or 0):
+        errors.append("%s: ports_total != seeded + unmapped" % name)
+    world = payload.get("world_totals") or {}
+    if abs(float(world.get("seeded_capacity_t_per_day") or 0.0) - cap_sum) > 0.5:
+        errors.append("%s: seeded_capacity_t_per_day nao soma os portos" % name)
+    if abs(float(world.get("seeded_throughput_t_year") or 0.0)
+           - throughput_sum) > 0.5:
+        errors.append("%s: seeded_throughput_t_year nao soma os portos" % name)
+    cross = world.get("unctad_crosscheck") or {}
+    if cross.get("status") != "ok":
+        errors.append("%s: UNCTAD crosscheck status=%s" % (name, cross.get("status")))
+    for key in ("delta_import_pct", "delta_export_pct"):
+        value = cross.get(key)
+        if value is None or abs(float(value)) > 10.0:
+            errors.append("%s: UNCTAD %s fora de +/-10%%: %s" % (name, key, value))
+    audit = payload.get("audit") or {}
+    for key in ("rotterdam", "panama", "egypt"):
+        if not (audit.get(key) or {}).get("present"):
+            errors.append("%s: audit.%s.present=false" % (name, key))
+    if len(audit.get("top10") or []) != 10:
+        errors.append("%s: audit.top10 sem 10 portos" % name)
+    if not cov.get("unmapped"):
+        errors.append("%s: coverage.unmapped vazio (deveria listar os fora)" % name)
+
+
+def write_ports_report(path: str, name: str, payload: dict,
+                       errors: List[str]) -> None:
+    cov = payload.get("coverage") or {}
+    report = {
+        "dataset": name,
+        "retrieved": payload.get("retrieved"),
+        "generated_from": os.path.relpath(DATASETS[name], ROOT).replace("\\", "/"),
+        "sha256_json": common_sha(DATASETS[name]),
+        "sources": [
+            {key: src.get(key) for key in (
+                "id", "file", "publisher", "url", "retrieved", "bytes",
+                "sha256", "role", "vintage", "status", "blocker",
+            )}
+            for src in (payload.get("sources") or [])
+        ],
+        "coverage": {
+            "ports_total": cov.get("ports_total"),
+            "ports_seeded": cov.get("ports_seeded"),
+            "ports_unmapped": cov.get("ports_unmapped"),
+            "nations_total": cov.get("nations_total"),
+            "nations_with_data": cov.get("nations_with_data"),
+            "nations_no_data": cov.get("nations_no_data"),
+            "by_status": cov.get("by_status"),
+            "by_data_status": cov.get("by_data_status"),
+            "by_income_group": cov.get("by_income_group"),
+            "by_region": cov.get("by_region"),
+            "by_method": cov.get("by_method"),
+            "no_data_nations": [entry.get("nation")
+                                for entry in (cov.get("no_data") or [])],
+            "unmapped": (cov.get("unmapped") or [])[:20],
+        },
+        "world_totals": payload.get("world_totals"),
+        "audit": payload.get("audit"),
+        "validation": {
+            "ok": not errors,
+            "errors": errors,
+        },
+    }
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(report, fh, ensure_ascii=False, indent=2, sort_keys=False)
+        fh.write("\n")
+    print("relatorio: %s" % path)
+
+
 CHECKS = {
     "education_attainment": check_education,
     "mortality_by_age_2026": check_mortality,
@@ -550,6 +737,7 @@ CHECKS = {
     "food_consumption_shares": check_food,
     "sector_employment_2026": check_sector_employment,
     "goods_production_2026": check_goods_production,
+    "ports_2026": check_ports,
 }
 
 
@@ -612,12 +800,16 @@ def main() -> int:
     ap.add_argument("--dataset", default=None, help="valida so um dataset")
     ap.add_argument("--report", default=None,
                     help="grava relatorio de cobertura do goods_production_2026")
+    ap.add_argument("--ports-report", default=None,
+                    help="grava relatorio de cobertura do ports_2026")
     args = ap.parse_args()
 
     errors: List[str] = []
     checked = 0
     goods_payload = None
     goods_errors: List[str] = []
+    ports_payload = None
+    ports_errors: List[str] = []
     for name, path in DATASETS.items():
         if args.dataset and args.dataset != name:
             continue
@@ -645,10 +837,16 @@ def main() -> int:
         if name == "goods_production_2026":
             goods_payload = payload
             goods_errors = errors[errors_before:]
+        if name == "ports_2026":
+            ports_payload = payload
+            ports_errors = errors[errors_before:]
 
     if args.report and goods_payload is not None:
         write_coverage_report(args.report, "goods_production_2026",
                               goods_payload, goods_errors)
+    if args.ports_report and ports_payload is not None:
+        write_ports_report(args.ports_report, "ports_2026",
+                           ports_payload, ports_errors)
 
     if errors:
         print("\n%d erro(s):" % len(errors), file=sys.stderr)

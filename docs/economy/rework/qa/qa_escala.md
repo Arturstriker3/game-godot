@@ -1039,3 +1039,231 @@ com as medições deste QA:
 > capturas de UI/mapa (sem mudança visual); RT de 365 d e gate de 730 d
 > (recomendados no §42); nenhum flip, merge, push, stash, reset ou
 > `checkout --`.
+
+---
+
+# QA independente — Seção 6: LEVA B dos portos reais (B1/B2)
+
+- Worktree/branch: `G:/projetos/opengs-wt-r6`, `rework/r6-trabalho`, HEAD
+  `20ca123f`.
+- Pacote avaliado: `06d2e0e6..20ca123f` (7 commits: B1 `a46dd6d6` /
+  `31351a59` / `aa114709` / `752509ec`; B2 `d1744416` / `c56fa108` /
+  `20ca123f`), **sem** flip.
+- Data: 2026-12-07. Autor do QA: qa-docs. Runs sob `run_locked.ps1`
+  (guarda 6 GB); temporários em `G:/opengs_tmp/r6/`. **Nenhum flip, nenhum
+  merge/push/stash/reset/checkout --, nenhum arquivo de `data/definitions/`
+  (fora o `ports_2026.json` novo da B1), `project.godot` ou `decisions.json`
+  tocado.**
+
+## 45. Veredito
+
+**APROVA COM RESSALVAS para MERGE na main.** O código da B2 está atrás de
+`rework.external.port_budget` (default compilado **false**); o mundo DEFAULT
+continua `b0d2a9c5` byte-igual, o legado continua `d5365133`, os dois
+round-trips fecham **0 diffs** e o dado da B1 é reproduzível (SHA,
+idempotência, `a_n`, validador). As ressalvas são de **instrumentação e
+documentação**, não de regressão: (1) `demand_pressure` conta bloqueio **por
+tentativa** e superestima nações "estranguladas"; (2) o runner de RT **não
+aceita** `--ports-day0/--port-budget`, então o determinismo com B2 ativo não
+está coberto; (3) o §17.13 tem duas afirmações desatualizadas. Nenhuma delas
+bloqueia o merge de um caminho OFF.
+
+| critério da leva B | medido no HEAD | veredito |
+|---|---|---|
+| suíte C++ | 458/458 casos, 21.361 asserções, 0 falhas | **passa** |
+| DEFAULT 10 d | `b0d2a9c5…`, drift −0,003692, comida v2 0/179 | **passa** |
+| LEGADO 10 d (nove `false`) | `d5365133…`, drift −0,003502 | **passa** |
+| RT OFF 31 (30+1) | save `7f53cd2e…` / status `634fabfe…`, **0 diffs** | **passa** |
+| RT ON 2 d (combo) | save `f1cc943b…` / status `a79f4939…`, **0 diffs** | **passa** |
+| B2 OFF inerte | `port_budget=0`, nenhuma chave de status nova | **passa** |
+| dado B1 | SHA, idempotência, `a_n`, validador, top-10 | **passa** |
+| determinismo com B2 **ativo** | RT não aceita as flags; não medido | **não coberto** |
+
+## 46. O que foi reproduzido (não só lido)
+
+| # | comando | saída | exit |
+|---|---|---|---:|
+| 1 | `gdextension/build-unit-tests/sim_unit_tests.exe` | **458/458 casos, 21.361 asserções, 0 falhas** | 0 |
+| 2 | `run_locked.ps1` DEFAULT 10 d (`c1_world_ai_365.gd`, `b1_default10.args`) | `trajectory=b0d2a9c5`; drift −0,003692; comida 0/179; `ports_day0=0`; `port_budget=0`; pico 1,09 GB | 0 |
+| 3 | `run_locked.ps1` LEGADO 10 d (`portbudget_legacy10.args`) | `trajectory=d5365133`; drift −0,003502; pico 1,11 GB | 0 |
+| 4 | `run_locked.ps1` RT OFF 31 (`economy_save_load_roundtrip_test.gd`, `qaB2_rt_off31.args`) | save `7f53cd2e…` / status `634fabfe…`; 41,63 MB; **0 diffs**; pico 0,62 GB¹ | 0 |
+| 5 | `run_locked.ps1` RT ON 2 d combo (`qaB2_rt_on2d.args`) | save `f1cc943b…` / status `a79f4939…`; 100,52 MB; **0 diffs**; pico 0,80 GB¹ | 0 |
+| 6 | `run_locked.ps1` RT ON 2 d **+** `--ports-day0=1 --port-budget=1` (`qaB3_rt_on2d_ports.args`) | mesmos `f1cc943b…`/`a79f4939…`; **flags ignoradas pelo runner** (ver §52) | 0 |
+| 7 | `python tools/data_pipeline/build_ports.py` (via `build()` em memória, sem escrever) + `validate_data_pipeline.py --dataset ports_2026` | rebuild igual ao commitado (menos `retrieved`); validador **ok (138/179)** | 0 |
+| 8 | leitura de `goods_combo4_on90{,_raw}.json` + `goods_combo3_on90_raw.json` | métricas de §49/§50 | — |
+
+¹ O guard do `run_locked.ps1` mede **só o processo pai**; o RT abre filhos
+(carregar/salvar), então o pico real do RT é maior que o registrado (mesma
+limitação do §32). O guard de 6 GB não abortou nada.
+
+> Suíte: o `ninja` **não está no PATH** desta sessão, então usei o
+> `sim_unit_tests.exe` já construído em `build-unit-tests` (06/12 23:55:41,
+> posterior ao `test_ports_budget.cpp` de 23:55:36). Não recompilei; a
+> contagem 458/458 é a do binário que contém o B2.
+
+## 47. Dado da B1 (reproduzido)
+
+| item | medido |
+|---|---|
+| `sha256` de `ports_2026.json` | `fec7025e5ff152ead97f81f98bff1f5d9f3d8ac532013fad0720292fdfbb3699` |
+| fontes (4) | 4/4 SHAs batem com os arquivos em `G:/opengs_tmp/r6/ports`; bytes também |
+| rebuild idempotente | `build()` devolve payload **igual** ao commitado, removendo só `retrieved` (timestamp) |
+| portos | **2.004** seedados; 1.925 `observed_port` + 79 `unknown`; 67 em `coverage.unmapped` |
+| `no_data` | 79, todos com `throughput_t_year=0` e `capacity_t_per_day=0` (0 declarado) |
+| `a_n` | recomputado de `cities.json` para as **138** nações: **0 divergências**; global **0,166812073** |
+| capacidade | **18.981.302,4 t/dia**; `capacity = round(a_n*R/365, 3)` |
+| top-10 | Singapore, Port Hedland, Ningbo, Shanghai, Port Walcott, Dampier, Tianjin, Jebel Ali, Qingdao, Newcastle |
+| troca WPI | HTTP 503 declarado em `meta.source_swap` (fonte usada: PortWatch, `used_restricted`) |
+| validador | `ports_2026: ok (138/179)`, exit 0 |
+
+## 48. Código × §17.13
+
+- **K_p:** o builder grava `K_p(0)=a_n*R_p/365`; o runtime lê
+  `capacity_t_per_day` via `Port.data_capacity` e não recalcula o fator.
+- **Lote:** `port_budget_limit` encolhe até `min(resto_vendedor,
+  resto_comprador)`; os **dois** cais são consumidos (`port_budget_consume` em
+  `settle_shipment`; comida via `port_charge`), conservando `Σ usado = 2 ×
+  toneladas`.
+- **Reserva por cais:** `ensure_port_food_reserve` calcula F_b + F_s por
+  cidade→porto e capa no resto; nacional/mundial usam `resto_p − r_p`
+  (`respect_food_reserve`), comida/arbitragem usam o resto inteiro.
+- **1024/512:** viram instrumentação; o limite é `fleet_iteration_guard()`.
+  Medido no save do RT ON: frota = **178.305** veículos (168.753 caminhões +
+  8.604 navios + 948 aviões) contra ~**6.030** lotes/dia no pico do combo4 —
+  a guarda **não morde** (≈30× de folga).
+- **OFF:** todos os caminhos novos fazem early-return; o pin DEFAULT
+  byte-igual e a ausência da chave `port_budget` no status comprovam.
+- **Testes C++:** `test_ports_budget.cpp` cobre OFF inerte, lote pelos dois
+  cais e reserva por cais; a conservação é implícita (os dois `used` iguais ao
+  lote). **Não há teste da guarda de frota.**
+
+## 49. combo4 90 d (conferido)
+
+| métrica | valor |
+|---|---|
+| ILO dentro de ±2 p.p. | **170/172** |
+| comida v2 (janela) | **21/179** (média 0,9532; mediana 1,0000) |
+| drift / máx. diário | −0,002783 / 0,004649 |
+| falências de núcleo / violações / travados | 0 / 0 / 0 |
+| `trajectory_sha256` | `974e8e58…` |
+| RAM de pico | **3,28 GB** |
+| portos: usado/capacidade no último dia | **0,767%** (média do run 0,479%; p95 0,111; máx. 1,0) |
+| portos saturados | **53** portos; **54** nações com algum porto saturado |
+| pressão de demanda > 0,90 | **61** nações (`aggregate_saturated_nations`) |
+
+**Realização dos bens (ponderada por unidades, `output/capacity`):**
+
+| janela | combo3 | combo4 |
+|---|---:|---:|
+| dia 90 | 7,69% | **20,51%** |
+| últimos 10 d | 8,68% | **20,79%** |
+| últimos 30 d | 10,82% | 21,21% |
+
+O "8,7% → 20,5%" do pedido **mistura as janelas** (8,7% é a média dos 10
+últimos dias do combo3; 20,5% é o dia 90 do combo4). O par like-for-like é
+**8,7% → 20,8%** (10 d) ou **7,7% → 20,5%** (último dia); a conclusão
+"os portos dobram a realização" se mantém.
+
+**Colapso d23–27 — pré-existente da indústria, não regressão da B2.** A
+queda aparece nos dois mundos, e o combo3 é **pior**:
+
+| dia | combo3 | combo4 |
+|---:|---:|---:|
+| 25 | 37,05% | 40,87% |
+| 26 | 34,25% | 37,74% |
+| 27 | **20,31%** | **32,34%** |
+| 28 | **16,89%** | **28,99%** |
+
+É o mesmo colapso já diagnosticado na indústria; a B2 não o cria (o combo3,
+sem B2, cai mais fundo). Fica como item da indústria, com o diagnóstico em
+paralelo.
+
+## 50. Pressão local — bloqueio honesto ou bug?
+
+| nação | pressão máx. (dia) | portos | capacidade t/d | porto que satura | realizado |
+|---|---:|---:|---:|---|---:|
+| VEN | **48,00×** (d42) | 17 | 19.326,3 | VEN-LAG 912,7 e VEN-MAR 244,8 | 8,98% |
+| PHL | 3,48× (d81) | 25 | 12.902,3 | PHL-MNL 6.523,7 | 50,57% |
+| NGA | 1,54× (d20) | 28 | 25.703,2 | NGA-KOK 68,4 | 0,30% |
+| THA | 1,51× (d39) | 13 | 41.609,9 | THA-SGK 212,0 | 4,58% |
+| IND | 1,02× (d24) | 36 | 109.913,3 | IND-NAV 2,5 e IND-VZJ 568,2 | 2,17% |
+
+**Classificação.** O **bloqueio em si é honesto** (o lote é encolhido, a
+conservação vale e o excedente fica como demanda não atendida), mas há dois
+componentes que o número agregado esconde:
+
+1. **`demand_pressure` é contada por tentativa, não por tonelada não
+   atendida.** Cada oferta bloqueada soma o lote inteiro; o mesmo excedente
+   tentado contra vários compradores é contado várias vezes. Exemplos de
+   pressão alta **sem nenhum porto saturado**: TLS **586,84×** (`max=0,00`,
+   3 portos, 32,5 t/d), MLT 31,85× (`max=0,11`), IRL 11,57× (`max=0,16`),
+   BEN 10,58× (`max=0,00`), MDA 7,00× (`max=0,00`), SVN 6,22× (`max=0,00`).
+   Logo, "61 nações >90%" **não** significa 61 nações estranguladas: só 54
+   têm algum porto saturado, e o bloqueio real é menor que a pressão publicada.
+2. **Concentração no porto mais próximo.** NGA, THA e IND saturam um porto
+   minúsculo (68, 212 e 2,5 t/d) enquanto o porto grande da nação fica ocioso
+   (NGA-LOS 11.213; THA-LCH 22.414; IND-BOM 23.199). É a regra de
+   `nearest_port` sem troca por congestionamento — artefato declarado fora de
+   escopo (§17.13.9), não bug; o remédio declarado é B3 (construir/expandir).
+
+**VEN** é o caso de dado: 17 portos e 19.326 t/dia, com dois portos pequenos
+saturados e **924.660 t** bloqueadas no d42. O cap é honesto, mas a cobertura
+do PortWatch para terminais offshore de petróleo provavelmente subestima VEN;
+classifico como **limitação de dado/cobertura**, não bug de código. **PHL** é
+o caso mais saudável dos cinco (porto principal satura, 50,6% realizado).
+
+**"30 portos mínimos" não reproduzido como número.** Medi **53** portos
+saturados e **9** nações que saturam exatamente um porto `<1.000 t/d`
+(MDG, KAZ, BGD, ERI, GHA, NGA, THA, PNG, UKR). A leitura qualitativa (portos
+mínimos = B3) se sustenta; o "30" não sai dos artefatos.
+
+## 51. Doutrina
+
+- **Nada calibrado:** `gdextension/src/sim/sim_constants.h` **não muda** em
+  `06d2e0e6..HEAD`; nenhum limiar de gate alterado.
+- **`decisions.json`:** já modificado no worktree **antes** deste QA
+  (`git status`: ` M docs/economy_ai/decisions.json`; SHA-256
+  `339283D4…`); nenhum dos 7 commits o toca; este QA não o alterou.
+- **`project.godot`:** intocado no range.
+- **Trailers:** 7/7 com `Co-Authored-By: Claude Fable 5
+  <noreply@anthropic.com>` **exato**; `Claude-Session` presente em 7/7, **mas
+  com `session_` (underscore)** em vez de `session/` (barra). O commit deste
+  QA usa a forma canônica (barra).
+- **Docs × código:** o §17.13.12 diz "`rework.json` fixa
+  `port_budget=false`", mas a chave **não existe** no `rework.json` — o OFF é
+  o default **compilado** (`definitions_loader.cpp`, `get("port_budget",
+  false)`). E o cabeçalho do §17.13 (linhas 5622–5624) ainda diz "B2/B3 em
+  desenho / só B1 implementado", desatualizado depois de `d1744416`.
+
+## 52. Achados por severidade
+
+| Sev. | Achado | Evidência |
+|---|---|---|
+| **Média** | `demand_pressure`/`port_blocked_t` somam **por tentativa**, não por tonelada não atendida: 61 nações >0,90, mas só 54 saturam porto; TLS 586,84× com `max=0,00`, MLT 31,85× (`max=0,11`), IRL 11,57×, BEN 10,58×. Não muda a simulação (instrumentação), mas não pode ser lido como "estrangulamento". | §50; `port_budget.nations` |
+| **Média** | O runner de RT **não parseia** `--ports-day0/--port-budget`; a rodada com as duas flags devolveu os **mesmos** hashes do combo sem portos (`f1cc943b`/`a79f4939`). O gate de determinismo do §17.13.8 com B2 ativo segue **sem cobertura** (só os testes C++ cobrem a admissão, não save/load). | §46 #6; `qaB3_rt_on2d_ports.out` |
+| **Média** | Concentração no porto mais próximo: NGA/THA/IND saturam portos de 68/212/2,5 t/d com o porto grande ocioso. Bloqueio honesto pela regra, artefato de `nearest_port` sem troca por congestionamento (fora de escopo); B3 é o remédio. | §50; `ports_2026.json` |
+| **Média** | Docs desatualizados: `rework.json` **não** tem `port_budget`; cabeçalho do §17.13 ainda diz "B2/B3 em desenho". | §51; `rework.json`; linhas 5622–5624 |
+| **Baixa** | Trailers `Claude-Session` com `session_` (underscore) em 7/7. | §51 |
+| **Baixa** | Save/load com **2.004** portos não medido: o RT ON usa o combo **sem** as flags de porto e salva 157 portos; a estimativa 0,7–0,9 MB do §17.13.7 não foi verificada. | §46 #5/#6; `ports` no save do RT |
+| **Info** | "30 portos mínimos" não reproduzido: 53 saturados; 9 nações com um único porto `<1.000 t/d`. | §50 |
+| **Info** | Pico do DEFAULT 10 d: 1,09 GB (o §17.13.11 registra 1,18 GB); diferença de medição, sem efeito. | `qaB_default10.out.guard.log` |
+| **Info** | `decisions.json` modificado pré-existente; não entra em commit. | `git status`; SHA `339283D4…` |
+
+## Anexo G — Comandos e artefatos desta seção
+
+| # | Comando (resumo) | Artefato |
+|---|---|---|
+| 1 | `sim_unit_tests.exe` (binário de `build-unit-tests`) | `ports_unit_tests_final.log` (pré-existente) + run desta sessão |
+| 2 | `run_locked.ps1` DEFAULT 10 d (`c1_world_ai_365.gd`, `b1_default10.args`) | `qaB_default10.{out,err,guard.log}` |
+| 3 | `run_locked.ps1` LEGADO 10 d (`portbudget_legacy10.args`) | `qaB_legacy10.{out,err,guard.log}` |
+| 4 | `run_locked.ps1` RT OFF 31 (`economy_save_load_roundtrip_test.gd`, `qaB2_rt_off31.args`) | `qaB2_rt_off31.{out,err,guard.log}`, `qaB2_rt_off31_{straight,split}_{save,status}.json` |
+| 5 | `run_locked.ps1` RT ON 2 d combo (`qaB2_rt_on2d.args`) | `qaB2_rt_on2d.*` |
+| 6 | `run_locked.ps1` RT ON 2 d + portos (`qaB3_rt_on2d_ports.args`) | `qaB3_rt_on2d_ports.*` |
+| 7 | `python tools/data_pipeline/build_ports.py` (via `build()` em memória) + `validate_data_pipeline.py --dataset ports_2026 --ports-report ...` | `qaB_idempotent.py`, `qaB_data_check.py`, `qaB_ports_report.json` |
+| 8 | `qaB_combo_metrics.py`, `qaB_daily.py`, `qaB_pressure2.py`, `qaB_an_check.py`, `qaB_trailers.py` | métricas de §47/§49/§50/§51 |
+
+> Não executado: bateria headless de 111 casos (proibida nesta tarefa);
+> capturas de UI/mapa (sem mudança visual); RT de 365 d; gate de 730 d;
+> determinismo com B2 **ativo** (o runner não aceita as flags — achado acima);
+> save/load com 2.004 portos; nenhum flip, merge, push, stash, reset ou
+> `checkout --`.

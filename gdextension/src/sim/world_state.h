@@ -597,6 +597,14 @@ struct ExternalRework {
 	// pagando a renda sem teto - mundo bit-identico ao R3c.
 	bool services_grant = false;
 	bool bop = false;
+	// ESCALA §17.13/B2 (rework.external.port_budget): teto de embarques
+	// derivado dos portos. Default FALSE; so' vale com `ports_day0` +
+	// `day0_realistic` ON (mundo novo). Ligado, o lote maritimo e' limitado
+	// por min(resto do cais vendedor, resto do cais comprador), a reserva de
+	// comida e' subtraida por cais antes das camadas nacional/mundial e os
+	// tetos de CONTAGEM viram instrumentacao (a guarda de laco vem da frota).
+	// Configuracao de fluxo: nao vai ao save.
+	bool port_budget = false;
 	// R3d (§2.7, decisao do dono de 28/11/2026): tetos em serie da renda de
 	// subsistencia, so com `services_grant`.
 	//  1) fluxo: grant_nominal <= `grant_share_cap` x `M_exX` (0,25%/dia);
@@ -1710,6 +1718,11 @@ struct WorldState {
 	bool day0_realistic = false;
 	bool day0_seeded = false;
 	std::string day0_config_note;
+	// ESCALA �17.13/B1 (rework.ports_day0): semeia os portos reais de
+	// `ports_2026.json` e le' `capacity_t_per_day` do arquivo. Default FALSE;
+	// so' vale com `day0_realistic` ON. Configuracao de mundo novo: o load
+	// preserva os portos/capacidades do save; o flag nao vai ao save.
+	bool ports_day0 = false;
 	// ESCALA §17 (rework.day0_goods): seed da industria de bens (16
 	// categorias). Default FALSE; so' vale com `day0_realistic` ON e mundo
 	// novo. `day0_goods_seeded` impede a segunda semeadura; o load nunca
