@@ -878,6 +878,12 @@ constexpr double kPriceElasticityQuantityFloor = 0.25;
 constexpr double kProductionMarginCutStart = 0.25;
 constexpr double kProductionMarginFloor = 0.25;
 
+// ESCALA §17.14 (C-TRADE-COVERAGE): cobertura mundial de 30 d abaixo deste
+// limiar e' ausencia DECLARADA do insumo (nao zero silencioso). A planta
+// publica `input_unavailable` com o produto e a tonelada que faltou. Limiar
+// do desenho (§17.14.7: "<0,5"), nao calibrado contra o gate.
+constexpr double kInputCoverageUnavailable = 0.5;
+
 // Estoque-alvo em dias de venda. A produção repõe metade da diferença por dia:
 // sem estoque-alvo, produzir sempre 10% acima das vendas faria o estoque
 // crescer para sempre (minas e fazendas com demanda externa fixa).

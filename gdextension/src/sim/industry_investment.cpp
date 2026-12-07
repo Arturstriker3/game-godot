@@ -314,8 +314,32 @@ void SimCore::industry_investment_observe(City& city) {
 		// ociosidade -> hibernacao ANTES do relogio de falencia D-126.
 		if (!building.mothballed && building.ramp_days <= 0
 				&& building.transition_days <= 0) {
-			const bool idle = building.workers <= 1e-9
-				|| building.utilization <= 1e-9;
+			// §17.14 (C-IDLE-STOCK): a mina que VENDE do estoque nao e'
+			// ociosa. O alvo de producao zera quando
+			// `stock > sold_prev * (cover + 1/recovery)` (mesma formula de
+			// production.cpp), mas a planta continua atendendo o mercado com
+			// o proprio estoque. Sem esta excecao, 30 d vendendo do estoque
+			// levam ao mothball falso (D-083/B2).
+			bool selling_from_stock = false;
+			if (ws_.day0_goods
+					&& investment_industry::is_industrial(building) == false
+					&& SimCore::is_mine_building(city, building)
+					&& building.output_product >= 0
+					&& building.output_product < ws_.products) {
+				const Market& market =
+					city.markets[building.output_product];
+				const double sold_prev = market.sold_prev;
+				const double recovery = ws_.inventory_recovery;
+				const double cover = ws_.inventory_cover_days;
+				if (sold_prev > 1e-9 && recovery > 1e-9 && cover > 0.0) {
+					const double target_zero_at =
+						sold_prev * (cover + 1.0 / recovery);
+					selling_from_stock =
+						market.stock > target_zero_at + 1e-9;
+				}
+			}
+			const bool idle = (building.workers <= 1e-9
+				|| building.utilization <= 1e-9) && !selling_from_stock;
 			building.idle_days = idle ? building.idle_days + 1 : 0;
 			if (investment_industry::is_industrial(building) == false
 					&& SimCore::is_mine_building(city, building)

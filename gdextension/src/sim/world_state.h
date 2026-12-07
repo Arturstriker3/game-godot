@@ -1984,6 +1984,11 @@ struct WorldState {
 	std::map<std::string, double> gov_cash_open;
 	// Setor de cada produto (goods.json → sector). Vazio = "primary".
 	std::vector<std::string> product_sectors;
+	// ESCALA §17.14 (C-COAL-ROOT): `kind` declarado de cada produto
+	// (goods.json → kind: raw/final/intermediate/byproduct). A raiz do seed e'
+	// o produto DECLARADO raw, nao "produto sem receita". Runtime apenas:
+	// reconstruido por `set_goods` (nao vai ao save).
+	std::vector<std::string> product_kind;
 	// ------------------------------------------------------------------
 	// PARTE E / D-116 — ENERGIA (save v35). Ver sim/power.{h,cpp}.
 	// `power_cities` é paralelo a `cities`; `power_plants` guarda o parque

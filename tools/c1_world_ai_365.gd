@@ -5851,6 +5851,8 @@ func _crisis_entities(sim) -> Dictionary:
 	var status: Dictionary = sim.get_crisis_status()
 	var by_product: Dictionary = {}
 	var stage_counts: Dictionary = {}
+	var unavailable_by_product: Dictionary = {}
+	var unavailable_plants := 0
 	for row_value: Variant in status.get("buildings", []):
 		var row: Dictionary = row_value
 		var stage := int(row.get("crisis_stage", 0))
@@ -5860,6 +5862,14 @@ func _crisis_entities(sim) -> Dictionary:
 		if bool(row.get("mothballed", false)):
 			var product := String(row.get("output_product", "?"))
 			by_product[product] = int(by_product.get(product, 0)) + 1
+		# ESCOPO §17.14 (C-TRADE-COVERAGE): motivo declarado do insumo que
+		# faltou (cobertura mundial < limiar), por produto.
+		if row.has("input_unavailable"):
+			var missing := String(row.get("input_unavailable", ""))
+			if not missing.is_empty():
+				unavailable_plants += 1
+				unavailable_by_product[missing] = int(
+					unavailable_by_product.get(missing, 0)) + 1
 	var top: Array = []
 	for product: Variant in by_product:
 		top.append([String(product), int(by_product[product])])
@@ -5868,6 +5878,16 @@ func _crisis_entities(sim) -> Dictionary:
 	var top_dict: Dictionary = {}
 	for index in mini(top.size(), 12):
 		top_dict[String(top[index][0])] = int(top[index][1])
+	var unavailable_top: Array = []
+	for product: Variant in unavailable_by_product:
+		unavailable_top.append(
+			[String(product), int(unavailable_by_product[product])])
+	unavailable_top.sort_custom(func(a: Array, b: Array) -> bool:
+		return int(a[1]) > int(b[1]))
+	var unavailable_dict: Dictionary = {}
+	for index in mini(unavailable_top.size(), 12):
+		unavailable_dict[String(unavailable_top[index][0])] =
+			int(unavailable_top[index][1])
 	var plants_mothballed := 0
 	for plant_value: Variant in status.get("power_plants", []):
 		if bool((plant_value as Dictionary).get("mothballed", false)):
@@ -5877,6 +5897,8 @@ func _crisis_entities(sim) -> Dictionary:
 		"mothballed_products": top.size(),
 		"mothballed_plants": plants_mothballed,
 		"buildings_by_stage": stage_counts,
+		"input_unavailable_by_product": unavailable_dict,
+		"input_unavailable_plants": unavailable_plants,
 	}
 
 

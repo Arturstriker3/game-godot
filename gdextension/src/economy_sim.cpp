@@ -11856,6 +11856,16 @@ Dictionary EconomySim::get_crisis_status() const {
 		row["production_efficiency"] = building.production_efficiency;
 		row["bankrupt"] = building.bankrupt;
 		row["farm_area_reduced"] = building.farm_area_reduced;
+		// ESCALA §17.14 (C-TRADE-COVERAGE): insumo declarado indisponivel no
+		// ultimo dia (cobertura mundial < limiar). So' com o combo ON.
+		if (ws_.day0_goods) {
+			row["input_unavailable"] = building.input_unavailable_product >= 0
+				&& building.input_unavailable_product < ws_.products
+				? String(ws_.product_names[static_cast<std::size_t>(
+					building.input_unavailable_product)].c_str())
+				: String();
+			row["input_unavailable_t"] = building.input_unavailable_t;
+		}
 		buildings.append(row);
 	}
 	out["buildings"] = buildings;

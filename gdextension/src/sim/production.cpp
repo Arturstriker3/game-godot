@@ -159,6 +159,16 @@ void SimCore::phase_production() {
 	const bool demand_prev_ready = g4_demand
 		&& ws_.goods_demand_prev.size()
 			== ws_.cities.size() * n_products;
+	// ESCALA §17.14 (C-TRADE-COVERAGE): cobertura mundial de 30 d por produto,
+	// lida uma vez por dia. So' com `day0_goods` ON — OFF nao le o anel.
+	std::vector<double> input_coverage;
+	if (ws_.day0_goods) {
+		input_coverage.resize(n_products, 1.0);
+		for (std::size_t product = 0; product < n_products; ++product) {
+			input_coverage[product] = ws_.world_price.row(
+				static_cast<int>(product), ws_.day).coverage;
+		}
+	}
 	// G4 (2a correcao): o varejo e' NACIONAL. A cidade sem planta nao tem
 	// como sinalizar producao so' pelo estoque local; o comercio move estoque,
 	// nao encomenda. Por isso a demanda corrente e a capacidade sao agregadas
@@ -195,7 +205,7 @@ void SimCore::phase_production() {
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,
 			&produced_today_scratch, n_products, &final_good,
 			demand_prev_ready, &national_demand, &national_stock,
-			&national_capacity](
+			&national_capacity, &input_coverage](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -204,6 +214,12 @@ void SimCore::phase_production() {
 			for (const int bi : local_buildings) {
 				Building& building =
 					ws_.buildings[static_cast<std::size_t>(bi)];
+				if (ws_.day0_goods) {
+					// §17.14 C-TRADE-COVERAGE: diagnostico do dia (runtime).
+					building.input_unavailable_product = -1;
+					building.input_unavailable_day = ws_.day;
+					building.input_unavailable_t = 0.0;
+				}
 				if (building.output_product < 0
 						|| building.output_product >= ws_.products) {
 					continue;
@@ -331,9 +347,25 @@ void SimCore::phase_production() {
 					const double bootstrap_floor = 0.5 * kProductionMarginFloor
 						* effective_capacity * capacity_share * labor
 						* power_factor;
-					target = industrial
-						? (stock_before < bootstrap_floor ? effective_capacity : 0.0)
-						: effective_capacity;
+					if (industrial) {
+						target = stock_before < bootstrap_floor
+							? effective_capacity : 0.0;
+					} else if (ws_.day0_goods) {
+						// §17.14 (C-ROOT-STOCK): a raiz primaria nao produz
+						// capacidade cheia quando o estoque de abertura ja'
+						// cobre o alvo. Sem `sold_prev`, a taxa diaria de
+						// referencia e' a propria capacidade efetiva; o alvo
+						// de estoque e' `inventory_cover_days` dias dela e a
+						// reposicao usa `inventory_recovery` (os mesmos knobs
+						// do caminho com venda). Estoque >= alvo => 0.
+						const double stock_target = effective_capacity
+							* std::max(0.0, ws_.inventory_cover_days);
+						target = std::max(0.0,
+							(stock_target - stock_before)
+								* std::max(0.0, ws_.inventory_recovery));
+					} else {
+						target = effective_capacity;
+					}
 				} else {
 					const double desired_stock = sold_prev * ws_.inventory_cover_days;
 					target = sold_prev
@@ -416,23 +448,48 @@ void SimCore::phase_production() {
 					const double batch = out_yield > 0.0
 						? desired_output * margin_scale / out_yield : 0.0;
 					double scale = 1.0;
+					double worst_coverage = 1.0;
+					bool input_unavailable = false;
 					for (int slot = 0; slot < recipe.input_count; ++slot) {
 						const int input = recipe.inputs[slot];
 						const double needed = recipe.input_qty[slot] * batch;
 						Market& input_market = city.markets[input];
 						input_market.desired += needed;
 						// D-091: a usina só pressiona o preço do insumo quando tem
-						// venda real no produto (sold_prev > 0). A usina ociosa/faminta
-						// (bootstrap de plena capacidade, sold_prev <= 0) mantém o
-						// `desired` cheio para a IA, mas não contribui para
-						// `effective` — senão pede plena capacidade TODO dia e satura
-						// o preço (docs/economy/price_formation.md).
-						if (sold_prev > 0.0) {
+						// venda real no produto (sold_prev > 0). §17.14
+						// (C-INPUT-EFFECTIVE): com o combo `day0_goods` ON a
+						// planta sem venda TAMBEM publica a demanda efetiva —
+						// esconder a demanda deixava o fornecedor e o preço
+						// cegos para a planta parada.
+						if (sold_prev > 0.0 || ws_.day0_goods) {
 							input_market.effective += needed;
 						}
 						if (needed > 1e-12) {
 							scale = std::min(scale, input_market.stock / needed);
+							// §17.14 (C-TRADE-COVERAGE): insumo curto e com
+							// cobertura mundial < limiar e' ausencia
+							// DECLARADA (não zero silencioso).
+							if (ws_.day0_goods && input >= 0
+									&& input < static_cast<int>(
+										input_coverage.size())
+									&& std::max(0.0, input_market.stock)
+										+ 1e-12 < needed) {
+								const double coverage =
+									input_coverage[static_cast<std::size_t>(input)];
+								if (coverage < kInputCoverageUnavailable
+										&& coverage < worst_coverage) {
+									worst_coverage = coverage;
+									building.input_unavailable_product = input;
+									building.input_unavailable_day = ws_.day;
+									building.input_unavailable_t = needed
+										- std::max(0.0, input_market.stock);
+									input_unavailable = true;
+								}
+							}
 						}
+					}
+					if (input_unavailable) {
+						++city.industry_diag_input_unavailable;
 					}
 					scale = std::clamp(scale, 0.0, 1.0);
 					for (int slot = 0; slot < recipe.input_count; ++slot) {
@@ -488,8 +545,26 @@ void SimCore::phase_production() {
 					input_market.desired += needed_input;
 					// D-091: mesma regra da receita — pressão de preço só com venda
 					// real (sold_prev > 0); a usina ociosa não infla o insumo.
-					if (sold_prev > 0.0) {
+					// §17.14 (C-INPUT-EFFECTIVE): com `day0_goods` ON a planta
+					// sem venda publica a demanda efetiva (não esconde D-091).
+					if (sold_prev > 0.0 || ws_.day0_goods) {
 						input_market.effective += needed_input;
+					}
+					if (ws_.day0_goods && needed_input > 1e-12
+							&& std::max(0.0, input_market.stock) + 1e-12
+								< needed_input) {
+						const int input = building.input_product;
+						const double coverage = input >= 0
+							&& input < static_cast<int>(input_coverage.size())
+							? input_coverage[static_cast<std::size_t>(input)]
+							: 1.0;
+						if (coverage < kInputCoverageUnavailable) {
+							building.input_unavailable_product = input;
+							building.input_unavailable_day = ws_.day;
+							building.input_unavailable_t = needed_input
+								- std::max(0.0, input_market.stock);
+							++city.industry_diag_input_unavailable;
+						}
 					}
 					input_used = std::min(needed_input, input_market.stock);
 					output = building.input_per_output > 0.0

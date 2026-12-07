@@ -30,6 +30,22 @@ int first_recipe(const WorldState& ws, int product) {
 	return -1;
 }
 
+// §17.14 (C-COAL-ROOT): raiz e' o produto DECLARADO `kind=raw` no goods.json,
+// nao "produto sem receita". `coal` declara kind=raw e tem a receita
+// `charcoal` (wood -> coal); pela regra antiga ele era fechado como
+// intermediario e a cadeia perdia a raiz. Sem o catalogo de kind (fixtures e
+// saves antigos), mantem a regra anterior — nenhum produto muda sem dado.
+bool declared_root(const WorldState& ws, int product) {
+	if (product < 0 || product >= ws.products) {
+		return false;
+	}
+	const std::size_t at = static_cast<std::size_t>(product);
+	if (at < ws.product_kind.size() && !ws.product_kind[at].empty()) {
+		return ws.product_kind[at] == "raw";
+	}
+	return first_recipe(ws, product) < 0;
+}
+
 double recipe_jobs_per_ton(const WorldState& ws, int recipe) {
 	if (recipe < 0 || recipe >= static_cast<int>(ws.recipes.size())) {
 		return 0.0;
@@ -116,9 +132,18 @@ int add_need(const WorldState& ws, ChainNeed& chain, const std::string& city,
 	if (remaining <= 1e-9) {
 		return depth;
 	}
+	if (declared_root(ws, product)) {
+		// §17.14 (C-COAL-ROOT): raiz declarada (kind=raw), mesmo quando existe
+		// receita para o produto (coal). A cadeia para aqui e a raiz e'
+		// semeada como mina/lavoura; nao desce para o insumo da receita.
+		chain.need[city][product] += remaining;
+		chain.depth[product] = std::max(chain.depth[product], depth);
+		return depth;
+	}
 	const int recipe = first_recipe(ws, product);
 	if (recipe < 0) {
-		// Primario sem receita: estoque de abertura (nao inventa mina/fazenda).
+		// Produto sem receita e sem kind declarado: estoque de abertura
+		// (nao inventa mina/fazenda).
 		chain.need[city][product] += remaining;
 		chain.depth[product] = std::max(chain.depth[product], depth);
 		return depth;
@@ -580,9 +605,10 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 					|| product >= static_cast<int>(ws.product_names.size())) {
 				continue;
 			}
-			// So' a RAIZ: produto sem receita. Intermediario ja' ganha linha
-			// no laco abaixo.
-			if (first_recipe(ws, product) >= 0) {
+			// §17.14 (C-COAL-ROOT): so' a RAIZ, classificada pelo `kind`
+			// DECLARADO (coal e' raw mesmo com a receita `charcoal`).
+			// Intermediario ja' ganha linha no laco abaixo.
+			if (!declared_root(ws, product)) {
 				continue;
 			}
 			const std::string& good = ws.product_names[
@@ -673,6 +699,11 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	for (const int product : order) {
 		const int recipe = first_recipe(ws, product);
 		if (recipe < 0) {
+			continue;
+		}
+		// §17.14 (C-COAL-ROOT): raiz declarada ja' ganhou linha de mina no
+		// laco acima; nao vira planta de receita (coal nao vira `charcoal`).
+		if (declared_root(ws, product)) {
 			continue;
 		}
 		if (product >= 0 && product < static_cast<int>(ws.product_names.size())
