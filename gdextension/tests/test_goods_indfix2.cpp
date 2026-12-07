@@ -357,19 +357,21 @@ TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
 }
 
 TEST_CASE(
-	"C-COAL-SCALE: demanda derivada alta produz ate o teto do deposito, nao 10 t/dia") {
-	// A capacidade da mina e' o teto FISICO do deposito (o que o seed passa a
-	// declarar com `day0_goods` ON); o alvo do dia continua vindo da demanda
-	// derivada da BOM. Aqui o teto sintetico e' 5.000 t/dia, no lugar do
-	// clamp historico de 10 t/dia.
+	"C-COAL-SCALE: mina pequena realiza a demanda derivada ate o teto do deposito") {
+	// C-COAL-SCALE refinado (§17.15): o seed continua LEGADO (capacidade
+	// instalada pequena: empregos/opex nao incham) e o teto FISICO do
+	// deposito e' declarado em `city.land_capacity` (o que o
+	// GeographyService.apply_to_sim faz com `day0_goods` ON). A mina de 10
+	// t/dia produz ate' 5.000 t/dia quando a demanda derivada da BOM pede.
 	ChainWorld world;
 	ogs::City& city = world.city();
 	ogs::Building* mine = world.mine();
 	REQUIRE(mine != nullptr);
-	mine->capacity = 5000.0;
+	mine->capacity = 10.0;
 	mine->jobs = mine->capacity * 1.5;
 	mine->workers = mine->jobs;
-	// Reserva de estagio folgada: o teto medido aqui e' a CAPACIDADE, nao o
+	city.land_capacity[world.iron] = 5000.0;
+	// Reserva de estagio folgada: o teto medido aqui e' o deposito, nao o
 	// decaimento do estagio (D-086 tem teste proprio).
 	mine->stage_reserve_kt = 1.0e9;
 	mine->stage_mined_kt = 0.0;
@@ -377,7 +379,7 @@ TEST_CASE(
 	// Mesma cadeia do caso 1: carro demanda 100/dia e realiza 80 (0,8), entao
 	// iron precisa de 80 e o alvo de reposicao com estoque 100 e' 150. A raiz
 	// tem venda local minima (1) para NAO cair no bootstrap de estoque da
-	// C-ROOT-STOCK (que com capacidade alta encheria 3 dias de capacidade).
+	// C-ROOT-STOCK (que com a capacidade semeada encheria o alvo).
 	city.markets[world.iron].stock = 100.0;
 	city.markets[world.iron].sold_prev = 1.0;
 	city.markets[world.steel].stock = 0.0;
@@ -389,11 +391,12 @@ TEST_CASE(
 	}
 	world.ws.goods_demand_prev[world.car] = 100.0;
 	world.core.phase_production();
-	// O teto de 10 t/dia morreu: o alvo derivado de 150 e' realizado.
+	// A capacidade instalada de 10 nao estrangula: o alvo derivado de 150 e'
+	// realizado.
 	CHECK(world.ws.produced_today[world.iron] == Approx(150.0).epsilon(1e-6));
 
 	// Demanda acima do teto fisico: a producao para no deposito (5.000), nunca
-	// no clamp antigo e nunca acima da capacidade.
+	// na capacidade instalada e nunca acima do teto.
 	world.ws.produced_today[world.iron] = 0.0;
 	city.markets[world.iron].stock = 0.0;
 	city.markets[world.car].sold_prev = 80000.0;

@@ -390,6 +390,28 @@ void SimCore::phase_production() {
 
 				// Capacidade e vendas na mesma unidade (toneladas efetivas).
 				const double effective_capacity = city_capacity * suitability;
+				// C-COAL-SCALE (§17.15, gated por `day0_goods`): o teto da
+				// extração PRIMÁRIA é o teto FÍSICO declarado do depósito
+				// (`city.land_capacity`, dado real `max_rate_kt_day`). O seed
+				// continua com a capacidade instalada legada ("mina pequena,
+				// teto alto"): empregos/opex não incham e o fator de trabalho
+				// não estrangula a mina; o alvo segue a demanda derivada
+				// (`need_N`) e só a realiza até o teto. `land_capacity` é
+				// NOMINAL (como no seed): a mesma `suitability` (aptidão ×
+				// eficiência da qualidade × estágio) escala o teto efetivo.
+				// Sem depósito rastreado ou sem teto declarado, vale a
+				// capacidade efetiva do caminho legado, expressão por
+				// expressão.
+				bool deposit_limited = false;
+				double extraction_ceiling = effective_capacity;
+				if (ws_.day0_goods && primary && deposit.tracked) {
+					const double declared = std::max(0.0,
+						city.land_capacity[building.output_product]);
+					if (declared > 1e-9) {
+						extraction_ceiling = declared * suitability;
+						deposit_limited = true;
+					}
+				}
 				// Estoque disponível antes da produção de hoje (stock já inclui o que
 				// foi produzido nesta passagem; supply é exatamente essa produção).
 				const double stock_before = std::max(0.0,
@@ -516,7 +538,12 @@ void SimCore::phase_production() {
 						}
 					}
 				}
-				target = std::clamp(target, 0.0, effective_capacity);
+				// C-COAL-SCALE: o alvo derivado da BOM pode passar da
+				// capacidade SEMEADA, mas nunca do teto do depósito. O
+				// bootstrap (sold_prev <= 0) continua dimensionado pela
+				// capacidade semeada (bloco acima) — o teto só libera a
+				// demanda, não inventa produção.
+				target = std::clamp(target, 0.0, extraction_ceiling);
 				// D-125 (correção): a eficiência limita a CAPACIDADE da planta,
 				// não o alvo de vendas. O alvo já vem em toneladas de mercado
 				// (`sold_prev` + reposição do estoque-alvo); multiplicá-lo pela
@@ -529,9 +556,15 @@ void SimCore::phase_production() {
 					building.capacity * building.output_scale;
 				double desired_output = target * capacity_share * labor
 					* power_factor;
+				// C-COAL-SCALE: com o teto do depósito declarado, o limite da
+				// extração é o teto rateado por capacidade (a mina pequena
+				// produz até o teto quando `need_N` pede), não a capacidade
+				// instalada semeada. Fora dele, expressão legada intacta.
+				const double capped_capacity = deposit_limited
+					? extraction_ceiling * capacity_share
+					: building_capacity * suitability;
 				desired_output = std::min(desired_output,
-					building_capacity * suitability * labor * power_factor
-						* efficiency);
+					capped_capacity * labor * power_factor * efficiency);
 				double input_used = 0.0;
 				double output = desired_output;
 				if (building.recipe >= 0) {
