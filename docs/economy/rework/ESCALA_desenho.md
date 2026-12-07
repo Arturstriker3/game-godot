@@ -5913,6 +5913,342 @@ capacidade ou calibração.
 Sem flip: `rework.json` fixa `port_budget=false`. `project.godot` e
 `docs/economy_ai/decisions.json` intocados.
 
+### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **nada implementado**)
+
+**Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch
+`rework/r6-trabalho`, HEAD `20ca123f`. Artefato lido:
+`G:/opengs_tmp/r6/goods_combo4_on90_raw.json` (177.673.574 bytes; 90 d;
+`trajectory_sha256=974e8e58…`; args do combo completo + `--day0-goods=1`,
+`--investment-industry=1`, `--ports-day0=1`, `--port-budget=1`). **Nenhuma
+rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts
+de extração em `G:/opengs_tmp/r6/diag1714/*.py`. Este §17.14 fecha o resíduo
+declarado no fim do §17.13.
+
+**O que o raw NÃO publica (declarado antes das conclusões).** O `goods_diag`
+cobre **só os 16 bens finais**, por dia e por nação. Não há série diária de
+insumos/minérios, **dia de hibernação por prédio**, causa por prédio
+(`workers=0` × `utilization=0` × `stock`), nem denominador de quantas minas
+existiam. Onde a conclusão depende de uma dessas séries, o texto marca
+**inferido** e não inventa o número.
+
+#### 17.14.1 O número que reproduz o relato
+
+Soma dos 16 bens finais, **Σ output / Σ capacity** (não média simples) e
+**Σ vendido / Σ oferta** do dia:
+
+| dia | ΣO/ΣC | vendido/oferta |
+|---:|---:|---:|
+| 1 | 74,8% | 0,90 |
+| 5 | 60,3% | 1,47 |
+| 10 | 66,3% | 1,45 |
+| 15 | 57,7% | 1,65 |
+| 20 | 66,4% | 1,51 |
+| 22 | 58,4% | 1,69 |
+| 23 | 51,0% | 1,84 |
+| 25 | **40,9%** | 1,99 |
+| 27 | **32,3%** | 1,84 |
+| 30 | 28,1% | 1,70 |
+| 40 | 26,3% | 1,52 |
+| 60 | 21,5% | 1,46 |
+| 90 | **20,5%** | 1,49 |
+
+A média de ΣO/ΣC em d1-22 é **62,8%**; o valor de 66% do relato é o dia 20
+(66,4%) e o patamar d1-22 fica entre 58% e 66%. Os 41% (d25), 32% (d27) e
+20-28% (d28-90) do relato **reproduzem exatamente** com esta conta. A razão
+vendido/oferta > 1 desde d5 (e 1,7-2,0 em d23-30) é a assinatura de **queima
+de estoque**: a demanda não cai; a oferta é que não repõe.
+
+#### 17.14.2 Por bem: duas ondas, não uma
+
+| bem | O/C d1-22 | O/C d23-27 | O/C d28-90 | mín. | 1º dia <50% | <30% | <20% |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| clothes | 51,6% | 63,4% | **78,1%** | 27,1% | 2 | 3 | — |
+| furniture | 64,4% | 68,2% | 65,7% | 39,2% | 3 | — | — |
+| luxury_furniture | 90,4% | 94,8% | 59,9% | 45,9% | 74 | — | — |
+| premium_spirits | 96,2% | 93,9% | 65,9% | 40,1% | 70 | — | — |
+| car | 97,9% | 86,0% | 16,6% | 8,0% | 28 | 39 | 40 |
+| computer | 98,6% | 98,8% | 14,1% | 3,0% | 34 | 36 | 36 |
+| phone | 92,8% | 92,9% | 16,6% | 6,3% | 34 | 36 | 36 |
+| medicine | 63,9% | 43,7% | 13,4% | 8,4% | 1 | 26 | 31 |
+| jewelry | 76,9% | **6,9%** | 7,3% | 5,0% | 2 | 21 | 22 |
+| drone | 96,0% | 88,4% | 9,7% | 4,0% | 29 | 30 | 30 |
+| gasoline | 65,2% | 23,1% | 13,3% | 11,6% | 18 | 23 | 27 |
+| alcohol | 84,3% | 73,5% | 41,4% | 33,0% | 27 | — | — |
+| vaccines | 59,2% | 48,8% | 25,4% | 22,0% | 26 | 37 | — |
+| shoes | 53,2% | 47,7% | 30,6% | 18,7% | 2 | 3 | 30 |
+| antibiotics | 38,4% | 25,5% | 3,1% | 1,4% | 3 | 3 | 3 |
+| appliances | 85,3% | 83,2% | 43,6% | 25,1% | 3 | 64 | — |
+
+**O que este quadro diz.** As cadeias **curtas e fechadas** não morrem:
+`furniture` (planks ← wood) fica estável em 64-66% e `clothes`
+(fabric ← cotton, synthetic_fabric ← plastic+chemicals) **melhora** de 51,6%
+para 78,1%. As cadeias **profundas** caem em duas ondas: a primeira entre
+**d22-31** (`jewelry` em d22, `gasoline` em d27, `drone` em d30, `medicine`
+em d31) e a segunda entre **d34-40** (`computer`/`phone` em d36, `car` em
+d40). `antibiotics` (cadeia química curta) já nasce em 38% e morre em d3 —
+ela é o caso de borda que mostra que o problema não é só profundidade, é
+**insumo químico** (ver §17.14.4).
+
+#### 17.14.3 A hibernação: qual critério, com que números
+
+Com `--investment-industry=1`, o laço legado da D-126 (`loss_days`) é
+**desligado** para prédios (`crisis.cpp:1363-1368`, `break`). A hibernação
+que aparece no run é a da **ociosidade D-083/B2**:
+
+- `industry_investment_observe` roda **todo dia**, por cidade
+  (`sim_core.cpp:1616`); a condição é
+  `idle = workers <= 1e-9 || utilization <= 1e-9`
+  (`industry_investment.cpp:313-329`).
+- O contador `idle_days` só avança com `ramp_days <= 0` e
+  `transition_days <= 0`; a mina (não industrial, `is_mine_building`)
+  hiberna em `idle_days >= kIndustryInvestmentIdleDays = 30`
+  (`investment_industry.h:87-89`; `sim_constants.h:487`).
+- A hibernação é `crisis::mothball` (estágio 5, `crisis.cpp:1245-1277`);
+  reabre por preço > custo unitário × 1,05 por 10 d **e** caixa do dono
+  (`crisis.cpp:1421-1438`) ou, no caminho B2, por `market.shortage > 0` +
+  caixa, no fechamento mensal (`industry_investment.cpp:478-505`).
+- O caminho de **margem** (`margin_ema < -0,05` por 6 meses,
+  `sim_constants.h:484-486`) **não pode** explicar 90 d: 6 meses > 90 dias.
+  Logo, **todas as 1.209 hibernações de prédio são o caminho de ociosidade**;
+  a margem e a D-126 não são o critério neste run.
+
+**Contagem no raw.** `crisis.mothballs = 1.233`; `crisis_entities.mothballed_plants
+= 1.209`; `buildings_by_stage = {"5": 1209}`; **`reopens = 0`**,
+**`auctions = 0`**, **`bankruptcies = 0`**. Os 24 restantes são usinas
+(`usinas=24` no log). Os 1.209 prédios são **todos minerais**:
+
+| produto | hibernados |
+|---|---:|
+| copper | 433 |
+| iron | 257 |
+| lead | 178 |
+| tungsten | 165 |
+| rare_earths | 54 |
+| gold | 46 |
+| bauxite | 40 |
+| sulfur | 22 |
+| diamond | 10 |
+| gas | 4 |
+| **total** | **1.209** |
+
+**O limite temporal é decisivo.** A primeira hibernação possível é o
+**dia 31** (30 dias de ociosidade; no dia 1 o alvo primário com
+`sold_prev=0` é capacidade cheia, então a ociosidade, se existir, começa
+no máximo no dia 1 e a hibernação não ocorre antes do dia 31 — ver
+§17.14.5). O colapso agregado começa em **d23** e o primeiro bem profundo
+(`jewelry`) cai em **d22**. Portanto a hibernação **não pode ser a causa**
+da primeira onda; ela chega depois.
+
+#### 17.14.4 A cadeia causal, com números
+
+1. **Dia 1 — o seed fecha a cadeia com estoque, não com fluxo.** O seed
+   abre `stock_days = max(10, inventory_cover_days)` de **cada insumo** de
+   cada linha (`goods_seed.cpp:798-809`). No dia 1 as fábricas produzem
+   com esse estoque; as raízes produzem capacidade cheia porque
+   `sold_prev=0` (`production.cpp:314-336`).
+2. **Dia 2 em diante — a raiz que vendeu passa a produzir zero.** Com
+   `sold_prev > 0`, o alvo da mina é
+   `sold_prev + (sold_prev × inventory_cover_days − stock_before) ×
+   inventory_recovery` e é **clampado em 0** (`production.cpp:338-342`).
+   Com os defaults `inventory_cover_days=3` e `inventory_recovery=0,5`,
+   basta `stock_before > 5 × sold_prev` para o alvo virar **zero**. A mina
+   continua **vendendo do estoque** (é por isso que a cobertura de comércio
+   dos minérios na janela de 30 d até d90 fica em 92-100%, §17.14.6), mas `utilization=0`.
+3. **d22-31 — primeira onda.** O estoque de abertura de 10 d por camada
+   acaba; a razão vendido/oferta sobe a 1,7-2,0. Caem os bens cuja cadeia
+   é curta e cujo insumo específico não tem oferta: `jewelry` (diamante),
+   `gasoline` (petróleo), `medicine`/`antibiotics` (química), `drone`.
+4. **d31 — a ociosidade completa 30 dias.** As 1.209 minas que estavam em
+   `utilization=0` desde d2 hibernam em bloco (estágio 5). `reopens=0`:
+   nenhuma volta. A partir daí, a produção da raiz não pode ser religada
+   pelo preço nem pela escassez.
+5. **d34-40 — segunda onda.** Os bens mais profundos (`computer`, `phone`,
+   `car`) caem quando o estoque dos **intermediários fabricados**
+   (chips/microchips, pneus/borracha) acaba. A cobertura de comércio
+   desses intermediários é 0,007%-13,8% (§17.14.6): o produtor foi
+   semeado, mas o bem não chega à planta.
+6. **d40-90 — platô de 20-28%.** As cadeias curtas sobrevivem
+   (`clothes` 78%, `furniture` 66%); as profundas ficam no piso. Sem
+   reabertura, o sistema não se recupera sozinho.
+
+**Resposta à pergunta 1 do briefing.** *As hibernações precedem o colapso
+dos bens profundos?* **Parcialmente, e não como causa da primeira onda.**
+`jewelry` (d22), `gasoline` (d27), `drone` (d30) e o agregado (d23-27)
+caem **antes** do dia 31; a hibernação não pode tê-los causado. Para
+`computer`/`phone` (d36) e `car` (d40) o dia 31 vem antes, mas a cobertura
+de minério em d90 ainda é 92-100%, então a explicação mais aderente é a
+**falta do intermediário fabricado**, não a falta do minério. A
+hibernação é um **segundo golpe** que impede a recuperação — não o
+gatilho da primeira queda.
+
+#### 17.14.5 Por que a mina hiberna com demanda downstream existente
+
+O sinal que a mina recebe **não é** a demanda downstream; é o
+`sold_prev` do **mercado local dela**. E o critério de hibernação não
+distingue três situações diferentes:
+
+1. **Sem venda e produzindo capacidade cheia.** `sold_prev=0` →
+   `target = effective_capacity` para toda mina primária
+   (`production.cpp:334-336`). Ela enche o estoque mesmo sem comprador.
+2. **Com venda e estoque alto → produção zero.** O alvo
+   `sold_prev + (3×sold_prev − stock)×0,5` fica negativo e é clampado em 0
+   (`production.cpp:338-342`). A mina vende do estoque, mas `utilization=0`.
+3. **Ociosidade = morte.** `utilization=0` por 30 d → `mothball`
+   (estágio 5). **É a armadilha**: a mina é hibernada exatamente enquanto
+   está atendendo o mercado com o próprio estoque, e o critério lê
+   "produção zero" como "atividade econômica zero".
+
+**Inferido do código, não medido por mina:** o raw não publica `sold_prev`,
+`stock` nem `utilization` por prédio; o elo 2→3 é a leitura de
+`production.cpp:338-342` + `industry_investment.cpp:313-329`, coerente com
+`reopens=0` e com a cobertura de minério em 92-100% (§17.14.6).
+
+Nenhuma das alternativas do briefing explica as minas:
+
+- **Margem (`kProductionMarginFloor=0,25`)?** Não. O corte por margem só
+  existe para `recipe >= 0` ou `input_product >= 0`
+  (`production.cpp:360-504`); mina primária tem `recipe < 0` e
+  `input_product < 0` e **não passa por esse bloco**.
+- **Preço do minério?** Não. O preço entra na receita e no sinal de
+  reabertura (`crisis.cpp:1417-1438`), mas **não** no alvo de produção da
+  mina. Produção zero com preço alto é possível e é o que o raw mostra.
+- **D-126 (`loss_days`)?** Não. Com B2 ligado o laço legado é pulado
+  (`crisis.cpp:1363-1368`); o estágio 5 veio do `mothball` da ociosidade.
+- **Energia?** Não. `power.served_ratio = 0,9960`; racionamento
+  `116.255 MWh` em 90 d (`0,41%`). A eletricidade não explica a queda.
+
+**O detalhe D-091 fecha o circuito.** A planta que não vendeu posta
+`input_market.desired += needed`, mas **não** posta `effective`
+(`production.cpp:423-432`). O fornecedor vê `desired` cheio e `effective`
+zero; a pressão de preço e a leitura de escassez ficam subestimadas. A
+demanda existe no papel, mas não vira sinal efetivo para a raiz.
+
+#### 17.14.6 Insumo faltante por bem (BOM + cobertura de comércio)
+
+Cobertura de 30 d do `r3_diag_final.world_price_metrics`
+(`coverage = volume / (volume + unserved)`; `world_state.h:1035-1036`).
+"Produtor semeado?" cruza `bootstrap_industry.json`, `recipes.json`,
+`kPrimaries` (`ai_templates.cpp:42-73`) e o fechamento do seed
+(`goods_seed.cpp:531-703`).
+
+| insumo | volume 30 d (t) | não atendido 30 d (t) | cobertura | produtor semeado? |
+|---|---:|---:|---:|---|
+| **coal** | 677,8 | **707.745,6** | **0,096%** | bootstrap lista; **não** é raiz da leva A (charcoal; ver abaixo) |
+| **chips** | 0,0033 | 51,04 | **0,0066%** | sim (8 nações: CHN 29%, TWN 19%, KOR 17%, JPN 16%, USA 10%, DEU 5%, SGP 2%, MYS 2%) |
+| **tires** | 0,0019 | 3,35 | **0,057%** | cadeia local da leva A (rubber + synthetic_fabric) |
+| **rubber** | 0,0536 | 3,48 | **1,52%** | receita (oil + refined_sulfur) |
+| containers | 19,5 | 1.940,7 | 1,00% | mapeado, sem produtor dedicado no BOM dos 16 |
+| **microchips** | 6,97 | 43,49 | **13,8%** | sim (7: TWN 68%, KOR 12%, CHN 8%, USA 5%, JPN 4%, SGP 2%, ISR 1%) |
+| aluminum_ingot | 41,1 | 85,5 | 32,4% | receita (bauxite) |
+| wood | 1.523,8 | 2.965,6 | 33,9% | raiz (não hibernou) |
+| **diamond** | 63,9 | 106,5 | **37,5%** | mina (10 hibernadas) |
+| electronic_components | 4,26 | 3,46 | 55,2% | sim (7) |
+| oil | 20.798,7 | 12.413,4 | 62,6% | raiz primária |
+| precision_tools | 20,6 | 8,63 | 70,5% | sim (8) |
+| chemicals | 9.729,2 | 1.945,5 | 83,3% | sim (7) |
+| gold | 328,2 | 21,8 | 93,8% | mina (46 hibernadas) |
+| bauxite | 16.272,3 | 1.418,2 | 92,0% | mina (40 hibernadas) |
+| gold_bar | 107,7 | 1,92 | 98,2% | sim (7) |
+| plastic | 64.183,8 | 3,79 | 100,0% | sim (7) |
+| steel | 758,7 | 0,0007 | 100,0% | sim (7) |
+| copper | 541,0 | 0,28 | 99,95% | mina (433 hibernadas) |
+| iron | 103,1 | 0,0 | 100,0% | mina (257 hibernadas) |
+| lead | 68,0 | 0,18 | 99,7% | mina (178 hibernadas) |
+| sulfur | 55.103,9 | 66,8 | 99,9% | mina (22 hibernadas) |
+| rare_earths | 281,8 | 0,43 | 99,8% | mina (54 hibernadas) |
+| tungsten | 11,9 | 0,0 | 100,0% | mina (165 hibernadas) |
+
+**Leitura por bem (o que falta, de fato):**
+
+- **car** — o elo quebrado é **coal → steel/engine/chassis/cast_parts**
+  (carvão 0,096%) e **rubber → tires** (borracha 1,5%; pneus 0,057%).
+  `steel` em si tem 100% de cobertura, mas a usina local de aço morre de
+  fome de carvão; o carro não chega a montar.
+- **computer / phone** — o elo é **chips → microchips**
+  (0,0066% e 13,8%), com `electronic_components` 55,2% e
+  `precision_tools` 70,5% a montante. O produtor de chips existe (8
+  nações), mas o bem **não viaja** (0,0066%) e a fábrica local não recebe
+  `electronic_components` (55,2%)/`precision_tools` (70,5%).
+- **medicine / antibiotics** — o elo é **oil/coal → chemicals**
+  (petróleo 62,6%; carvão 0,096%; chemicals 83,3%). `plastic` está em
+  100%; o problema é a rota química, não o plástico.
+- **jewelry** — **diamond** (37,5%; 10 minas hibernadas) e `gold`
+  (93,8%; 46 minas). É a cadeia mais curta a morrer (d22).
+- **drone** — **chips** (0,0066%) e `sensors` (0,064 t negociadas em
+  30 d — praticamente inexistente).
+- **appliances** — `electronic_components` (55,2%) e o aço/carvão.
+- **clothes / furniture** — **não há insumo crítico**: `fabric` 99,9%,
+  `synthetic_fabric` 99,6%, `planks` 97,9%. Por isso sobrevivem e
+  `clothes` até melhora.
+
+**A contradição de fonte de verdade no carvão.** `goods.json:184-195`
+declara `coal` com `kind: "raw"` e `tier: "raw"`; `kPrimaries`
+(`ai_templates.cpp:54`) lista `coal` como primário; mas `recipes.json`
+tem a receita `charcoal` (índice 36, `wood → coal`, yield 1,0) e o
+fechamento do seed decide "é raiz?" por `first_recipe(product) >= 0`
+(`goods_seed.cpp:583-587`). Resultado: **coal nunca entra na tabela de
+raízes da leva A**; ele é fechado como `charcoal` (planta que consome
+madeira), e `wood` tem 33,9% de cobertura. O carvão é o insumo comum que
+liga carro, aço, ferramentas e a rota química — e é o de pior cobertura
+do run (0,096%). Isso não é calibração: é uma **divergência entre
+`goods.json` e `recipes.json`** resolvida silenciosamente pelo seed.
+
+#### 17.14.7 Correções candidatas derivadas (sem calibrar), rankeadas
+
+Nenhuma foi implementada. "Sem número novo" = usa campo/constante que já
+existe; "sem calibrar" = não ajusta contra o alvo do gate.
+
+| # | correção | princípio derivado | ponto de código | efeito | teste que prova |
+|---:|---|---|---|---|---|
+| 1 | **C-IDLE-STOCK** | ociosidade só quando **não há venda** e o estoque está no/alvo, não quando a planta vende do estoque | `industry_investment.cpp:313-329`; `investment_industry.h:87-89` | impede a hibernação falsa das minas que estão destocando; mantém a raiz viva para religar | `test_investment_industry.cpp`: mina com `sold_prev>0`, `stock>5×sold_prev`, `utilization=0` por 30 d → `idle_days` fica 0 (sem `mothball`) |
+| 2 | **C-DERIVED-DEMAND** | contrato de fluxo (princípio do C-MATCH): a raiz vê a demanda **downstream** da BOM, não só o `sold_prev` local | `production.cpp:273-342`; `goods_demand.h`; `recipes` | o alvo do intermediário/raiz soma a necessidade transitiva de `goods_demand_prev`; para de produzir zero com demanda final positiva | teste de cadeia de 3 níveis: final com demanda >0, intermediário com `sold_prev=0` → raiz produz >0 |
+| 3 | **C-COAL-ROOT** | classificar raiz por **`kind/tier` declarado**, não por "não tem receita" | `goods_seed.cpp:583-587`; `goods.json:184-195`; `recipes.json` (charcoal) | carvão volta a ser raiz (mina) **ou** `charcoal` deixa de esconder a raiz; aço/química recebem carvão local | teste de seed: `coal` (`kind=raw`) gera linha de raiz/mina ou planta `charcoal` com raiz `wood` declarada; sem isso, `root_imported_t` de carvão não pode ser 100% |
+| 4 | **C-TRADE-COVERAGE** | intermediário fabricado com cobertura <0,5 é **ausência declarada**, não zero silencioso; ou se co-localiza, ou se torna comerciável | `world_state.h:1035-1036`; `trade.cpp:3179-3199`; seed §17.2 | chips/pneus/microchips/borracha/containers deixam de sumir sem diagnóstico; a planta declara `input_unavailable` em vez de produzir 0 | teste de cidade sem insumo local e cobertura 0 → `input_unavailable` publicado; `goods_diag` mostra o motivo |
+| 5 | **C-ROOT-STOCK** | a raiz primária não deve produzir capacidade cheia quando o estoque de abertura já cobre o alvo | `production.cpp:314-336` (ramo primário) | elimina o pico artificial de estoque que depois zera a produção por 30 d; sem número novo (usa `bootstrap_floor`/`inventory_cover_days`) | teste: mina com 10 d de estoque e `sold_prev=0` produz o alvo, não `effective_capacity` |
+| 6 | **C-REOPEN** | hibernação reversível: raiz que é ancestral de produto com `shortage>0` reabre pelo sinal **downstream**, não só pelo preço próprio | `crisis.cpp:1421-1438`; `industry_investment.cpp:478-505` | `reopens=0` deixa de ser permanente; a cadeia pode voltar quando o insumo reaparece | teste: raiz hibernada + `market.shortage>0` a jusante → reabre em `reopen_signal_days` |
+| 7 | **C-INPUT-EFFECTIVE** | planta sem venda não deve **esconder** a demanda de insumo (`desired` cheio, `effective` zero — D-091) | `production.cpp:423-432`, `489-493` | o fornecedor e o preço passam a ver a demanda real da planta parada; evita o "desired fantasma" e o preço morto | teste: planta com `sold_prev=0` e insumo necessário → `effective > 0` (ou `effective` marcado como "não vendável", não zero) |
+
+**Ranking, em uma linha.** 1 e 2 atacam a **hibernação falsa e o sinal da
+raiz** (menor mudança, maior reversibilidade); 3 e 4 atacam o **insumo que
+realmente falta** (carvão e intermediários fabricados), que é a causa da
+primeira onda; 5 e 6 são defesa em profundidade (não criar o estoque e
+não tornar a parada permanente); 7 é a correção de medição do D-091, que
+hoje mascara a demanda.
+
+**O que NÃO fazer (porque é sintoma, não causa).** Não subir
+`kProductionMarginFloor` (não se aplica à mina); não baixar
+`kIndustryInvestmentIdleDays` (só adia a morte); não mexer no preço do
+minério (não entra no alvo); não aumentar `mothball_days` da D-126 (o
+caminho nem é usado com B2).
+
+#### 17.14.8 O que re-baselina e o que falta para fechar
+
+**Re-baselina.** Qualquer uma das correções 1-7 muda o pin de 90 d; o
+artefato de comparação é este `goods_combo4_on90`
+(`trajectory_sha256=974e8e58…`). A ordem de implementação recomendada é
+1 → 2 → 3 → 4 (menor risco primeiro; 3 é o de maior alcance por ser
+fonte de verdade).
+
+**Séries ausentes que decidiriam o resto (não foram coletadas porque o
+briefing proíbe rodada):**
+
+- `--goods-diag=coal,chips,microchips,tires,rubber,steel,chemicals,oil`
+  por dia — hoje o raw só tem os 16 finais.
+- dia/produto/cidade de cada `mothball` e o `idle_days` no dia anterior.
+- por prédio: `workers`, `jobs`, `utilization`, `stock_before`,
+  `sold_prev`, `target` em d22-27.
+- denominador de minas por produto (o raw não diz quantas existiam).
+- decomposição do `unserved` de carvão (construção/usinas vs bens) — o
+  valor de 707.745,6 t/30 d é real, mas o raw não o abre por comprador.
+
+**Veredito.** O colapso d23-27 **não** é "as minas hibernaram e a cadeia
+morreu de fome": é **estoque de abertura de 10 d por camada + intermediário
+fabricado sem comércio (carvão 0,096%, chips 0,007%, pneus 0,057%)**; a
+hibernação das minas vem depois (d31+), é **causada** pelo alvo de estoque
+que zera a produção enquanto a mina vende, e é **permanente** porque
+`reopens=0`. A cadeia causal do briefing está invertida na primeira onda
+e confirmada como **segundo golpe** na segunda.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
