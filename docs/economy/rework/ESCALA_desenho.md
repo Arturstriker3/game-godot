@@ -7024,6 +7024,92 @@ ouro) é a próxima rodada antes de qualquer flip. **Veredito:** isenção deriv
 e coerente com o §17.16.3 e o espírito do C-IDLE-STOCK; flip **continua
 bloqueado** até o gate 90 d com ela.
 
+#### 17.16.6 Por que restam 42 minas de fosfato — capacidade excedente, não sinal que não cruza fronteira (diagnóstico final, 07/12/2026)
+
+**Escopo.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`,
+HEAD `c8074821`. Lidos `goods_combo10_on90_raw.json` (traj `26dcdb93…`, 90 d,
+wall 1.345 s), `goods_combo10_on90.json`, `goods_combo10_on90_ilo.json`,
+`data/definitions/natural/deposits.json` e o núcleo
+(`industry_investment.cpp:84-165/353-498`, `prices.cpp:208`,
+`goods_seed.cpp:130-184/577-593`, `goods_demand.h`,
+`c1_world_ai_365.gd:5860-5914`). **Nenhuma rodada nova**; código, dados, flags
+e `decisions.json` intocados.
+
+**Limite do artefato (declarado).** O raw não serializa `buildings[]`:
+`_crisis_entities` lê `get_crisis_status()["buildings"]`, mas grava só
+`mothballed_by_product`/`buildings_by_stage` (`c1_world_ai_365.gd:5868-5914`).
+Não há save do combo10; os saves RT ON 2 d e RT OFF 31 d já gravados não são
+esse mundo (42.740 e 861 prédios, ambos `phosphate=0`). Portanto **não é
+possível nomear as 42 nações/cidades sem uma rodada nova** — proibida; qualquer
+lista nominal seria invenção. O dado permite só o conjunto-candidato por nação
+(depósitos × fluxo), e ele não fecha 42 nos grupos sem planta/sem exportação.
+O que o dado permite afirmar com número:
+
+- **42** é `mothballed_by_product.phosphate`; **245** era o c7; há **447**
+  depósitos de fosfato no total (`deposits.json`, 93 nações, 2.611 sites) →
+  **17,1% do c7** e **9,4% do total**.
+- **88 das 93** nações com depósito têm fluxo de fosfato no d90
+  (`export_qty` + `import_qty` + `national_qty` > 0); só **5** (TKM, KOS, IOA,
+  NLD, CLP) têm fluxo zero, e juntas somam **5 depósitos/13 sites**. As nações
+  **sem exportação** de fosfato somam **10 nações/18 depósitos/37 sites**; as
+  sem nenhum fluxo de fertilizante, **4 depósitos/12 sites**. Não há espaço
+  para 42 minas só nesses grupos: não é um bloco "sem planta/sem porto".
+- `input_unavailable_by_product` no d90 = `{containers: 192, flour: 1}`;
+  **nenhuma planta declara fosfato, fertilizante ou gás em falta**. O caminho
+  direto do sinal (`input_unavailable`) é zero para fosfato.
+
+**O que o sinal lê.** `refresh_reopen_downstream_signal`
+(`industry_investment.cpp:84-165`) liga `signal[nação][produto]` por (i)
+`desired - demand > 0` no mercado da cidade — a mesma conta de `shortage` em
+`prices.cpp:208` —, (ii) `input_unavailable` de planta ativa e (iii) propagação
+transitiva pela BOM (primeira receita), parando em raiz declarada. Fosfato é
+raiz; fertilizante não é, e sua primeira receita usa fosfato+gás, então o
+caminho fertilizante→fosfato existe e funciona. `industry_investment_observe`
+só bloqueia a hibernação quando `demanded_today` é verdadeiro (`:468-493`);
+`idle_days` continua contando nos dias com sinal (`:482`). Logo, uma mina
+hiberna no primeiro dia em que o relógio de 30 d está cheio **e** o sinal está
+zerado.
+
+**Por que o sinal está zerado.** Não é fronteira: é ausência de demanda **não
+atendida**. No d90 o fosfato posta **174.317 t/dia** e casa **82.834** (47,5%
+nacional; 155.300/29.704 = 19,1% mundial); o fertilizante posta **1.161.548**
+e casa **15.728** (1,35%; mundial 1.397.689/15.182 = 1,09%). A oferta excede a
+demanda casada em 2,1× (fosfato nacional) e 5,2× (mundial), e o fertilizante
+realiza 1,35% do que posta. O raw **não expõe `desired - demand` por cidade**;
+a evidência direta é `input_unavailable` vazio para fosfato/fertilizante e a
+oferta postada acima da casada. Leitura: o sinal é zero nas nações onde as 42
+cruzaram o limiar. As 42 são a **cauda de capacidade excedente** que não
+vendeu, não minas cujo sinal não chegou. Leitura (não medida por raiz nesta
+rodada): o fosfato é o único que sobra porque seu downstream (fertilizante) é
+o que menos realiza; as outras 7 raízes zeraram porque o mercado/`shortage`
+delas mantém o sinal vivo.
+
+**Veredito: declarar resíduo, não acrescentar sinal mundial.** Um sinal de
+"demanda mundial" leria a oferta postada no mundo (155.300 postados contra
+29.704 casados) como demanda e manteria ainda mais capacidade excedente
+aberta; não cria comprador nem corrige a não-realização do fertilizante. O
+fix pequeno e coerente com o C-REOPEN não é no fosfato: é medir/fechar o
+**casamento do fertilizante** (1,35%), já aberto no §17.16.4. O resíduo é
+saudável: 42/245 = 17,1%, fertilizante 15.728 t/dia, comida 27/179,
+conservação 0/0/0 (drift −0,001976, máx. diário 0,004680), ILO 170/172
+(5,485% vs 5,2009%), produção d90/d10 0,887.
+
+**Critério re-escrito (causa nomeada).** Para cada raiz, a hibernação só é
+defeito se, no dia, houver `shortage > 0` para a raiz ou um descendente (o
+`reopen_downstream_signal`) **ou** uma planta ativa com `input_unavailable` da
+raiz. Hibernação de capacidade excedente numa raiz cuja oferta postada supera
+a casada (`coverage < 1`) é clearing de mercado e não entra no gate; urânio
+continua fora (sem consumidor). O gate do fosfato passa a ser a realização do
+fertilizante (`matched/posted`), não "hibernação ≤2". Sob este critério, o c10
+não tem defeito de hibernação de fosfato: as 42 são excedente, e o item aberto
+é a realização do fertilizante.
+
+**Pendência.** (a) Medir o casamento do fertilizante dia a dia (a hipótese
+declarada do §17.16.4) antes de mexer em seed/preço. (b) O count de 42 não
+separa B2 (`hibernated_by_b2`) de D-126; `hibernated_by_b2` é por prédio e não
+vai ao raw — nomear as 42 exigiria uma sonda/save, fora do escopo desta
+rodada. (c) Nenhum código/dado alterado; só este §.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
