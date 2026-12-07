@@ -7110,6 +7110,40 @@ separa B2 (`hibernated_by_b2`) de D-126; `hibernated_by_b2` é por prédio e nã
 vai ao raw — nomear as 42 exigiria uma sonda/save, fora do escopo desta
 rodada. (c) Nenhum código/dado alterado; só este §.
 
+#### 17.16.7 Flip da indústria executado (07/12/2026)
+
+As 3 flags (`day0_goods`, `ports_day0`, `external.port_budget`) foram ligadas
+em `data/definitions/economy/rework.json` (notas "LIGADO POR DEFAULT desde
+07/12/2026"); `false` explícito mantém o caminho anterior byte a byte. QA:
+`docs/economy/rework/qa/qa_escala.md` §53–§62 (aprova com ressalvas).
+**Régua pós-flip medida sob o lock (`G:/opengs_tmp/r6/flipind_*`, guarda
+6 GB):** 10 d DEFAULT (sem flags) `05038490…` (drift −0,004247, comida v2
+0/179, legado 13/179, 0/0/0); pré-flip default (`day0_goods=0`,
+`ports_day0=0`, `port_budget=0`) `b0d2a9c5…`; legado tudo-false
+`d5365133…`; RT OFF 31=30+1 `7f53cd2e…`/`634fabfe…` (0 diffs); RT default
+2=1+1 `46b06a7a…`/`f933cbf5…` (0 diffs; os flags `day0_goods`/`ports_day0`
+vêm do JSON e `--port-budget=1` é necessário só porque o harness de RT não
+lê `external.port_budget` do JSON sem a flag). Suíte 471/471 (21.475
+asserções).
+
+**Ratificação e itens abertos.** A ressalva do QA sobre o critério
+re-escrito do §17.16.6 foi **ratificada pelo orquestrador sob delegação**: o
+clearing de capacidade excedente é a leitura correta dos números, mas
+continua sendo uma redefinição **post-hoc**; a **barra numérica do
+fertilizante** (`matched/posted`, 1,35% no c10) permanece **item aberto** —
+monitorada, sem limiar de gate até nova decisão. O 365 d do default
+pós-flip não foi medido.
+
+**ACHADO ALTO do QA (§61.1), registrado e fora deste pacote.** O RT do mundo
+**default** a 31 d **sem flags** falha no save/load:
+`load.cities[0].service_business_count: 0.0 != 12.0` (save direto 31,59 MB vs
+split 36,03/36,75 MB; primeiro diff `bop.ca.AFG` / `balance.arrears_service`).
+Reproduz também com `--service-tail-aggregate=0` e com `day0_goods=0`, então
+**não é das 3 flags** nem da cauda agregada: é **pré-existente ao flip** e
+aponta para o default `day0_realistic`/`services_demand`. **Triagem separada
+ANTES do release, item prioritário da cauda**; não foi corrigido nesta tarefa
+(não se corrige "para o teste passar").
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
