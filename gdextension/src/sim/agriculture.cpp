@@ -23,6 +23,7 @@
 
 #include "agriculture.h"
 
+#include "agriculture_demand.h"
 #include "efficiency.h"
 
 #include "balance.h"
@@ -299,6 +300,12 @@ void SimCore::rebuild_crop_indexes() {
 				* plan.yield_t_ha / 365.0;
 	}
 	ws_.crop_index_ready = true;
+}
+
+std::vector<double> SimCore::agriculture_input_demand() const {
+	// Fonte unica do §17.16: a mesma conta usada pela demanda derivada
+	// (`production.cpp`) e pela fechadura do seed (`goods_seed.cpp`).
+	return agriculture_fertilizer_demand(ws_);
 }
 
 bool SimCore::crop_planned_at(std::size_t city_index, int product) const {

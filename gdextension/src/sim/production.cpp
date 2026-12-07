@@ -3,6 +3,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "agriculture_demand.h"
 #include "bop.h"
 #include "efficiency.h"
 #include "goods_demand.h"
@@ -235,41 +236,81 @@ void SimCore::phase_production() {
 	// Nenhum coeficiente novo: só `recipes.json`. Sem venda final realizada, a
 	// cadeia não recebe demanda derivada (não se produz para o que ninguém
 	// absorve).
-	if (demand_prev_ready && ws_.day0_goods) {
-		for (const auto& entry : national_demand) {
-			const std::string& nation = entry.first;
-			const std::vector<double>& final_need = entry.second;
+		if (demand_prev_ready && ws_.day0_goods) {
+		// §17.16: a agricultura e' mais um consumidor da BOM. O plantio compra
+		// `fertilizer`; a necessidade diaria derivada do plano de safra entra
+		// na fronteira da mesma propagacao que desce para fosfato/gas. Sem
+		// ela, `need_N[fertilizer]` era zero por construcao (nenhuma receita
+		// consome fertilizante) e nenhuma mina de fosfato tinha alvo.
+		std::map<std::string, double> agriculture_need;
+		const int fert = fertilizer_product_index(ws_);
+		if (fert >= 0) {
+			const std::vector<double> agriculture =
+				agriculture_fertilizer_demand(ws_);
+			if (agriculture.size() == ws_.cities.size() * n_products) {
+				for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+					const double need = agriculture[ci * n_products
+						+ static_cast<std::size_t>(fert)];
+					if (need > 0.0) {
+						agriculture_need[ws_.cities[ci].nation] += need;
+					}
+				}
+			}
+		}
+		auto seed_nation = [&](const std::string& nation,
+				const std::vector<double>* final_need) {
 			double demand_total = 0.0;
 			double sold_total = 0.0;
 			const auto sold_found = national_sold_prev.find(nation);
-			for (std::size_t product = 0; product < n_products; ++product) {
-				if (final_good[product] == 0) {
-					continue;
-				}
-				demand_total += final_need[product];
-				if (sold_found != national_sold_prev.end()) {
-					sold_total += sold_found->second[product];
+			if (final_need != nullptr && final_need->size() == n_products) {
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					if (final_good[product] == 0) {
+						continue;
+					}
+					demand_total += (*final_need)[product];
+					if (sold_found != national_sold_prev.end()) {
+						sold_total += sold_found->second[product];
+					}
 				}
 			}
 			const double realization = demand_total > 1e-9
 				? std::clamp(sold_total / demand_total, 0.0, 1.0) : 0.0;
-			if (!(realization > 0.0)) {
-				continue;
-			}
 			std::vector<double>& need = national_derived[nation];
 			need.assign(n_products, 0.0);
 			std::vector<double> frontier(n_products, 0.0);
-			for (std::size_t product = 0; product < n_products; ++product) {
-				if (final_good[product] == 0) {
-					continue;
+			if (final_need != nullptr && realization > 0.0
+					&& final_need->size() == n_products) {
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					if (final_good[product] == 0) {
+						continue;
+					}
+					const double seeded = (*final_need)[product]
+						* realization;
+					need[product] += seeded;
+					frontier[product] = seeded;
 				}
-				const double seeded = final_need[product] * realization;
-				need[product] += seeded;
-				frontier[product] = seeded;
+			}
+			const auto agriculture = agriculture_need.find(nation);
+			if (agriculture != agriculture_need.end() && fert >= 0) {
+				const std::size_t at = static_cast<std::size_t>(fert);
+				need[at] += agriculture->second;
+				frontier[at] += agriculture->second;
+			}
+			bool any = false;
+			for (std::size_t product = 0; product < n_products; ++product) {
+				if (frontier[product] > 1e-9) {
+					any = true;
+					break;
+				}
+			}
+			if (!any) {
+				return;
 			}
 			for (int depth = 0; depth < kDerivedDemandDepth; ++depth) {
 				std::vector<double> next(n_products, 0.0);
-				bool any = false;
+				bool changed = false;
 				for (std::size_t product = 0; product < n_products;
 						++product) {
 					const double upstream = frontier[product];
@@ -277,8 +318,8 @@ void SimCore::phase_production() {
 						continue;
 					}
 					const int output = static_cast<int>(product);
-					// A raiz declarada não desce para a receita (coal/charcoal):
-					// a demanda dela já é o fim da cadeia.
+					// A raiz declarada nǜo desce para a receita
+					// (coal/charcoal): a demanda dela jǭ Ǹ o fim da cadeia.
 					if (goods_seed::declared_root(ws_, output)) {
 						continue;
 					}
@@ -301,16 +342,24 @@ void SimCore::phase_production() {
 						const double amount = upstream * recipe.input_qty[slot]
 							/ recipe.yield;
 						next[static_cast<std::size_t>(input)] += amount;
-						any = true;
+						changed = true;
 					}
 				}
-				if (!any) {
+				if (!changed) {
 					break;
 				}
 				for (std::size_t product = 0; product < n_products; ++product) {
 					need[product] += next[product];
 					frontier[product] = next[product];
 				}
+			}
+		};
+		for (const auto& entry : national_demand) {
+			seed_nation(entry.first, &entry.second);
+		}
+		for (const auto& entry : agriculture_need) {
+			if (national_demand.find(entry.first) == national_demand.end()) {
+				seed_nation(entry.first, nullptr);
 			}
 		}
 	}

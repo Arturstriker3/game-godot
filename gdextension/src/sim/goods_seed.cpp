@@ -1,5 +1,6 @@
 #include "sim/goods_seed.h"
 
+#include "agriculture_demand.h"
 #include "sim/ai/ai_templates.h"
 #include "sim/sim_constants.h"
 
@@ -566,6 +567,29 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	ChainNeed chain;
 	for (const Row& row : final_rows) {
 		add_need(ws, chain, row.city, row.product, row.capacity, 0);
+	}
+	// §17.16: a lavoura e' consumidora de fertilizante. A demanda derivada do
+	// plano de safra (t/dia, ver `agriculture_demand.h`) entra na MESMA
+	// fechadura transitiva dos finais: o seed cria a planta de fertilizante e
+	// desce para fosfato/gas. So' com `day0_goods` ON (o plano do seed nem e'
+	// executado no OFF); sem a linha, a fabrica nao existia e o fosfato nao
+	// tinha consumidor.
+	if (ws.day0_goods) {
+		const int fert = fertilizer_product_index(ws);
+		const std::size_t products = static_cast<std::size_t>(
+			std::max(0, ws.products));
+		const std::vector<double> agriculture =
+			agriculture_fertilizer_demand(ws);
+		if (fert >= 0 && products > 0
+				&& agriculture.size() == ws.cities.size() * products) {
+			for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+				const double need = agriculture[ci * products
+					+ static_cast<std::size_t>(fert)];
+				if (need > 0.0) {
+					add_need(ws, chain, ws.cities[ci].id, fert, need, 0);
+				}
+			}
+		}
 	}
 	// ---------------------------------------------------------------------
 	// §17.12 leva A (candidata 2): FECHAR A RAIZ NO SEED.

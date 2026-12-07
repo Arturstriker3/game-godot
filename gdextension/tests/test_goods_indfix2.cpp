@@ -13,6 +13,7 @@
 
 #include "pocket_world.h"
 
+#include "sim/agriculture_demand.h"
 #include "sim/goods_seed.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
@@ -406,4 +407,112 @@ TEST_CASE(
 	world.ws.goods_demand_prev[world.car] = 100000.0;
 	world.core.phase_production();
 	CHECK(world.ws.produced_today[world.iron] == Approx(5000.0).epsilon(1e-6));
+}
+
+// §17.16: a agricultura e' consumidora de fertilizante. O consumo do plantio
+// entra na demanda postada (`city_input_demand`) e na necessidade derivada
+// (`need_N`), entao uma mina de fosfato sem venda local passa a produzir por
+// causa do plano de safra. OFF permanece intocado.
+TEST_CASE(
+	"§17.16: agricultura posta demanda de fertilizante e acorda o fosfato") {
+	struct AgriWorld {
+		ogs::WorldState ws;
+		ogs::SimCore core{ws};
+		int phosphate = 0;
+		int fertilizer = 1;
+		int wheat = 2;
+
+		AgriWorld() {
+			ws.active = true;
+			ws.world_mode = true;
+			ws.day0_goods = true;
+			ws.day0_realistic = true;
+			ws.basket_reanchor = true;
+			ws.inventory_cover_days = 0.0;
+			ws.inventory_recovery = 0.5;
+			ws.products = 3;
+			ws.product_names = {"phosphate", "fertilizer", "wheat"};
+			ws.product_kind = {"raw", "intermediate", "raw"};
+			ws.base_prices[0] = 10.0;
+			ws.base_prices[1] = 20.0;
+			ws.base_prices[2] = 5.0;
+			add_recipe(ws, "fertilizer", fertilizer, 1.0, {phosphate}, 6.0);
+			add_city(ws, "AAA_CITY", "AAA", 1000000.0);
+			ws.cities[0].suitability[phosphate] = 1.0;
+			ws.cities[0].markets[phosphate].price = 10.0;
+			ws.cities[0].markets[fertilizer].price = 20.0;
+			ogs::Building* mine = add_plant(
+				ws, "FOSFATO", "AAA_CITY", phosphate, -1, 10.0);
+			mine->stage_reserve_kt = 1000.0;
+			mine->stage_mined_kt = 0.0;
+			ws.cities[0].deposits[phosphate].tracked = true;
+			ws.cities[0].deposits[phosphate].quality = 1.0;
+			ws.cities[0].deposits[phosphate].initial_kt = 1000.0;
+			ws.cities[0].deposits[phosphate].remaining_kt = 1000.0;
+			core.rebuild_indexes();
+			ws.goods_demand_prev.assign(
+				ws.cities.size() * ws.products, 0.0);
+		}
+
+		void add_crop(double n_kg_ha) {
+			ogs::CropSeasonPlan season;
+			season.plant_start_doy = 1;
+			season.plant_end_doy = 10;
+			season.harvest_start_doy = 100;
+			season.harvest_end_doy = 110;
+			season.share = 1.0;
+			core.set_crop_plan("AAA_CITY", wheat, 365.0, 1.0, {season});
+			core.set_fertilizer_n("AAA_CITY", wheat, n_kg_ha);
+			core.rebuild_crop_indexes();
+		}
+
+		void reset_day() {
+			for (int product = 0; product < ws.products; ++product) {
+				ws.cities[0].markets[product].supply = 0.0;
+				ws.cities[0].markets[product].sold_prev = 0.0;
+				ws.cities[0].markets[product].stock = 0.0;
+				ws.produced_today[product] = 0.0;
+			}
+		}
+	};
+
+	AgriWorld world;
+	// 300 kg N/ha * 365 ha / (0,30 * 1000) = 365 t/ano = 1 t/dia.
+	world.add_crop(300.0);
+
+	const std::vector<double> agri =
+		world.core.agriculture_input_demand_for_diag();
+	REQUIRE(agri.size() == 3);
+	CHECK(agri[world.fertilizer] == Approx(1.0).epsilon(1e-9));
+
+	// A demanda POSTADA (o que o comercio ve) inclui o fertilizante da
+	// agricultura, mesmo sem nenhuma fabrica na cidade.
+	const std::vector<double> posted =
+		world.core.city_input_demand_for_diag();
+	REQUIRE(posted.size() == 3);
+	CHECK(posted[world.fertilizer] == Approx(1.0).epsilon(1e-9));
+
+	// Sem venda local e com `cover=0` o bootstrap da mina e' zero. A
+	// necessidade derivada da agricultura (fertilizer 1 -> phosphate 1) e' o
+	// unico sinal que faz a mina produzir.
+	world.reset_day();
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.phosphate]
+		== Approx(1.0).epsilon(1e-6));
+
+	// OFF: nenhuma demanda nova; o caminho legado do bootstrap primario
+	// continua produzindo a capacidade (10), nao a necessidade derivada (1).
+	world.ws.day0_goods = false;
+	world.reset_day();
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.phosphate]
+		== Approx(10.0).epsilon(1e-6));
+	const std::vector<double> off_agri =
+		world.core.agriculture_input_demand_for_diag();
+	REQUIRE(off_agri.size() == 3);
+	CHECK(off_agri[world.fertilizer] == Approx(0.0).epsilon(kEps));
+	const std::vector<double> off_posted =
+		world.core.city_input_demand_for_diag();
+	REQUIRE(off_posted.size() == 3);
+	CHECK(off_posted[world.fertilizer] == Approx(0.0).epsilon(kEps));
 }
