@@ -3696,6 +3696,29 @@ Dictionary EconomySim::get_r3_diag_status() {
 	out["national_value"] = to_dict(ws_.r3.national_value);
 	out["national_qty"] = to_dict(ws_.r3.national_qty);
 	out["national_balance"] = to_dict(ws_.r3.national_balance);
+	// C-COVERAGE-POSTED (§17.15): demanda POSTADA x CASADA do dia por produto
+	// nas camadas nacional e mundial. Chave = id do produto (coal, oil, ...).
+	// Runtime puro: nao muda dinheiro, preco nem save.
+	{
+		auto coverage_map = [this](const std::map<int, double>& values) {
+			Dictionary mapped;
+			for (const auto& row : values) {
+				if (row.first < 0
+						|| row.first >= static_cast<int>(ws_.product_names.size())) {
+					continue;
+				}
+				mapped[String(ws_.product_names[
+					static_cast<std::size_t>(row.first)].c_str())] = row.second;
+			}
+			return mapped;
+		};
+		Dictionary coverage;
+		coverage["posted_national"] = coverage_map(ws_.r3.day_posted_national);
+		coverage["matched_national"] = coverage_map(ws_.r3.day_matched_national);
+		coverage["posted_world"] = coverage_map(ws_.r3.day_posted_world);
+		coverage["matched_world"] = coverage_map(ws_.r3.day_matched_world);
+		out["coverage_today"] = coverage;
+	}
 	// R3b: frete pago ao setor privado da ORIGEM, por cidade e por rota, e a
 	// rampa do estoque legado de `transport_cash` (parcelas por cidade). O
 	// estoque restante ja vai em `transport_cash` abaixo.

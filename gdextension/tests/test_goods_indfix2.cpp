@@ -355,3 +355,52 @@ TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
 	CHECK(off_reopened->mothballed);
 	CHECK(off.ws.crisis_reopens == 0);
 }
+
+TEST_CASE(
+	"C-COAL-SCALE: demanda derivada alta produz ate o teto do deposito, nao 10 t/dia") {
+	// A capacidade da mina e' o teto FISICO do deposito (o que o seed passa a
+	// declarar com `day0_goods` ON); o alvo do dia continua vindo da demanda
+	// derivada da BOM. Aqui o teto sintetico e' 5.000 t/dia, no lugar do
+	// clamp historico de 10 t/dia.
+	ChainWorld world;
+	ogs::City& city = world.city();
+	ogs::Building* mine = world.mine();
+	REQUIRE(mine != nullptr);
+	mine->capacity = 5000.0;
+	mine->jobs = mine->capacity * 1.5;
+	mine->workers = mine->jobs;
+	// Reserva de estagio folgada: o teto medido aqui e' a CAPACIDADE, nao o
+	// decaimento do estagio (D-086 tem teste proprio).
+	mine->stage_reserve_kt = 1.0e9;
+	mine->stage_mined_kt = 0.0;
+
+	// Mesma cadeia do caso 1: carro demanda 100/dia e realiza 80 (0,8), entao
+	// iron precisa de 80 e o alvo de reposicao com estoque 100 e' 150. A raiz
+	// tem venda local minima (1) para NAO cair no bootstrap de estoque da
+	// C-ROOT-STOCK (que com capacidade alta encheria 3 dias de capacidade).
+	city.markets[world.iron].stock = 100.0;
+	city.markets[world.iron].sold_prev = 1.0;
+	city.markets[world.steel].stock = 0.0;
+	city.markets[world.steel].sold_prev = 0.0;
+	city.markets[world.car].stock = 0.0;
+	city.markets[world.car].sold_prev = 80.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	world.ws.goods_demand_prev[world.car] = 100.0;
+	world.core.phase_production();
+	// O teto de 10 t/dia morreu: o alvo derivado de 150 e' realizado.
+	CHECK(world.ws.produced_today[world.iron] == Approx(150.0).epsilon(1e-6));
+
+	// Demanda acima do teto fisico: a producao para no deposito (5.000), nunca
+	// no clamp antigo e nunca acima da capacidade.
+	world.ws.produced_today[world.iron] = 0.0;
+	city.markets[world.iron].stock = 0.0;
+	city.markets[world.car].sold_prev = 80000.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	world.ws.goods_demand_prev[world.car] = 100000.0;
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.iron] == Approx(5000.0).epsilon(1e-6));
+}

@@ -20,6 +20,7 @@
 #include "sim/world_state.h"
 
 #include <string>
+#include <memory>
 
 using doctest::Approx;
 
@@ -156,6 +157,50 @@ TEST_CASE("B2 port_budget: lote limitado pelos DOIS cais e conservado") {
 	CHECK(buyer_bound.ws.ports[1].used_today_t
 		== Approx(buyer_amount).epsilon(1e-9));
 }
+
+// C-INPUT-PORT-RESERVE (§17.15): com `day0_goods` ON a reserva de comida do
+// cais e' SO a necessidade importavel (F_b); a sobra exportavel (F_s) deixa de
+// ocupar o porto. OFF mantem `import_ge + sellable_ge` por expressao.
+TEST_CASE("C-INPUT-PORT-RESERVE: day0_goods reserva so o importavel") {
+	auto build = [](bool day0_goods, double& need0, double& need1) {
+		auto world = std::make_unique<ogs::test::PocketWorld>();
+		seed_cash(*world, 1000000.0);
+		seed_timber(*world, 10000.0, 0.0);
+		const int wheat = world->product("wheat");
+		REQUIRE(wheat >= 0);
+		world->ws.food_products = {wheat};
+		world->ws.food_factors = {1.0};
+		world->ws.inventory_cover_days = 1.0;
+		need0 = world->ws.cities[0].simulation_population * ogs::kNeedPerCapita;
+		need1 = world->ws.cities[1].simulation_population * ogs::kNeedPerCapita;
+		REQUIRE(need0 > 0.0);
+		REQUIRE(need1 > 0.0);
+		// Cidade 0 tem SOBRA exportavel (10 dias de necessidade); cidade 1 tem
+		// exatamente a necessidade do dia (F_b = need, F_s = 0).
+		world->ws.cities[0].markets[wheat].stock = need0 * 10.0;
+		world->ws.cities[1].markets[wheat].stock = need1;
+		seed_route(*world, 1.0e6, 1.0e6);
+		enable_national_layer(*world, true);
+		world->ws.day0_goods = day0_goods;
+		world->core.phase_national();
+		return world;
+	};
+	double off_need0 = 0.0;
+	double off_need1 = 0.0;
+	auto off = build(false, off_need0, off_need1);
+	// OFF: F_b(0)=0, F_s(0)=8 x need0; F_b(1)=need1, F_s(1)=0.
+	CHECK(off->core.port_food_reserve_today_t()
+		== Approx(8.0 * off_need0 + off_need1).epsilon(1e-6));
+	double on_need0 = 0.0;
+	double on_need1 = 0.0;
+	auto on = build(true, on_need0, on_need1);
+	// ON: so a necessidade importavel (a sobra da cidade 0 nao e' reservada).
+	CHECK(on->core.port_food_reserve_today_t()
+		== Approx(on_need1).epsilon(1e-6));
+	CHECK(on_need0 == Approx(off_need0).epsilon(1e-9));
+	CHECK(on_need1 == Approx(off_need1).epsilon(1e-9));
+}
+
 
 TEST_CASE("B2 port_budget: reserva de comida por cais fica antes da industria") {
 	ogs::test::PocketWorld world;

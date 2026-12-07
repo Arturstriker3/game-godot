@@ -1116,6 +1116,15 @@ struct R3Diag {
 	std::map<std::string, double> national_value;
 	std::map<std::string, double> national_qty;
 	std::map<std::string, double> national_balance;
+	// C-COVERAGE-POSTED (§17.15): demanda POSTADA x CASADA por produto no dia,
+	// nas camadas nacional e mundial. Runtime puro (NAO vai ao save) e so
+	// escreve com `enabled`; chave = indice do produto, publicado pelo id em
+	// `get_r3_diag_status`. A reserva de 30 d de `world_price` continua sendo
+	// a metrica de preco — isto e a leitura honesta pedido x liquidado.
+	std::map<int, double> day_posted_national;
+	std::map<int, double> day_matched_national;
+	std::map<int, double> day_posted_world;
+	std::map<int, double> day_matched_world;
 	// R3b - frete ao dono: valor creditado ao setor privado da origem, por
 	// cidade ("nacao|cidade") e por rota ("nacao_origem>nacao_destino").
 	std::map<std::string, double> freight_owner_city;
@@ -1130,6 +1139,10 @@ struct R3Diag {
 	void reset_day() {
 		day_flow.clear();
 		national_balance.clear();
+		day_posted_national.clear();
+		day_matched_national.clear();
+		day_posted_world.clear();
+		day_matched_world.clear();
 	}
 	void reset_all() {
 		day_flow.clear();
@@ -1156,6 +1169,10 @@ struct R3Diag {
 		national_value.clear();
 		national_qty.clear();
 		national_balance.clear();
+		day_posted_national.clear();
+		day_matched_national.clear();
+		day_posted_world.clear();
+		day_matched_world.clear();
 		freight_owner_city.clear();
 		freight_route.clear();
 		transport_return_city.clear();
@@ -1170,6 +1187,19 @@ struct R3Diag {
 		if (!nation.empty()) {
 			total_by_nation[key2(flow, nation)] += value;
 		}
+	}
+	// C-COVERAGE-POSTED: demanda postada e casada do dia por produto.
+	void note_coverage_posted(bool world, int product, double value) {
+		if (!enabled || product < 0 || !(value > 0.0)) {
+			return;
+		}
+		(world ? day_posted_world : day_posted_national)[product] += value;
+	}
+	void note_coverage_matched(bool world, int product, double value) {
+		if (!enabled || product < 0 || !(value > 0.0)) {
+			return;
+		}
+		(world ? day_matched_world : day_matched_national)[product] += value;
 	}
 	void note_export_real(const std::string& nation,
 			const std::string& product, double value, double qty) {

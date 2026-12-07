@@ -422,7 +422,8 @@ func _ready() -> void:
 	# o mundo — o núcleo e o snapshot/CLI levam o dado junto.
 	RegionDataScript.attach(cities)
 	var farms := geo.resolve_initial_mines(
-		geo.resolve_initial_farms(_load_buildings(), cities), cities)
+		geo.resolve_initial_farms(_load_buildings(), cities), cities,
+		true, goods_day0_on)
 	sim.initialize_world(cities, _load_ports(), farms)
 	# B5 (D-089): infraestrutura INICIAL do estado a partir do dado real (World
 	# Bank). DEPOIS do mundo (as regiões existem) e antes do primeiro dia; o

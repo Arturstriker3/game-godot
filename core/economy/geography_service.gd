@@ -928,8 +928,19 @@ static func _industry_template(resource: String) -> Dictionary:
 ## `use_seed = false` ignora SÓ a lista de produção real (diagnóstico A/B com o
 ## mesmo mundo em que `extraction_2025.json` está ausente): todas as jazidas caem
 ## na regra histórica do último estágio. O jogo usa o padrão (`true`).
+##
+## C-COAL-SCALE (§17.15, gated por `day0_goods`): com o combo ON o teto da mina
+## é o `max_rate_kt_day` DECLARADO do depósito (dado real do `deposits.json`),
+## não o alvo do baseline antigo (`extraction_2025.json`, 258,5 t/dia para o
+## carvão) nem o clamp histórico de 2..10 t/dia. O `output_tons_per_day` é
+## nominal (dividido pela eficiência da qualidade, a MESMA curva do núcleo),
+## de modo que a produção EFETIVA no estágio cheio alcance o teto do depósito;
+## o alvo DIÁRIO continua sendo a demanda derivada da BOM (`need_N`), então a
+## capacidade só limita — não força produção. Vale para todo mineral com a
+## mesma assinatura (carvão, óleo, ferro, cobre, gás, bauxita...). Com a flag
+## OFF o caminho é o de sempre, expressão por expressão.
 func resolve_initial_mines(buildings: Array, cities: Array,
-		use_seed: bool = true) -> Array:
+		use_seed: bool = true, day0_goods: bool = false) -> Array:
 	_load_extraction_seed()
 	var out: Array = buildings.duplicate(true)
 	var used := {}
@@ -949,14 +960,51 @@ func resolve_initial_mines(buildings: Array, cities: Array,
 			used[key] = true
 			var reserve_kt := float(minerals[resource]["reserve_kt"])
 			var quality := float(minerals[resource].get("quality", 0.0))
+			var efficiency := 0.5 + 0.5 * clampf(quality, 0.0, 1.0)
 			var seed_entry: Dictionary = _extraction_seed.get(key, {}) \
 					if use_seed else {}
+			# C-COAL-SCALE (§17.15): com `day0_goods` ON a capacidade nominal é
+			# o teto FÍSICO declarado do depósito. A produção do dia continua
+			# limitada pela demanda derivada (`need_N`); o teto só evita que o
+			# alvo do baseline antigo (ou o clamp de 10 t/dia) estrangule a
+			# oferta.
+			var deposit_ceiling_t_day := float(
+					minerals[resource].get("max_rate_kt_day", 0.0)) * 1000.0
+			if day0_goods and deposit_ceiling_t_day > 0.0:
+				var nominal_on := deposit_ceiling_t_day / efficiency
+				var spec_on: Dictionary = _industry_template(String(resource))
+				var seeded_on := not seed_entry.is_empty()
+				var mine_name := ""
+				if seeded_on:
+					mine_name = "%s — %s (mina 2024)" % [
+						String(city.get("name", "")), resource]
+				else:
+					mine_name = "%s — %s (mina)" % [
+						String(city.get("name", "")), resource]
+				out.append({
+					"city_id": city_id,
+					"id": "%s_%s_mine" % [city_id.to_lower().replace("-", "_"), resource],
+					"name": mine_name,
+					"resource": resource,
+					"output_tons_per_day": float(snappedf(nominal_on, 0.001)),
+					"owner": String(seed_entry.get("owner", "state"))
+						if seeded_on else "state",
+					# Mina com produção real de 2024/2025 nasce operando
+					# (estágio 0); sem dado segue a regra histórica do último
+					# estágio (o número mora no núcleo).
+					"stage": 0 if seeded_on else -1,
+					# A mesma régua de engenharia da mina (não a da fazenda):
+					# sem ela o teto alto herdaria 7,5 empregos/t.
+					"jobs_per_ton": float(spec_on.get("jobs_per_ton", 7.5)),
+					"wage": float(spec_on.get("wage", 2.0)),
+					"opex_per_ton": float(spec_on.get("opex_per_ton", 2.5)),
+				})
+				continue
 			if not seed_entry.is_empty():
 				# Produção real atribuída: capacidade nominal dividida pela
 				# eficiência da jazida (0,5 + 0,5·qualidade, a MESMA curva do
 				# núcleo em `extraction_efficiency`) para que a produção
 				# EFETIVA do dia 0 seja a produção real do local.
-				var efficiency := 0.5 + 0.5 * clampf(quality, 0.0, 1.0)
 				var nominal := float(seed_entry["capacity_t_day"]) / efficiency
 				var spec: Dictionary = _industry_template(String(resource))
 				out.append({
@@ -1726,6 +1774,10 @@ func apply_to_sim(sim: Object, cities: Array) -> Dictionary:
 ## Agrega depósitos por recurso: soma a reserva e faz média ponderada de
 ## qualidade/profundidade (peso = reserva). Usado para declarar a jazida única
 ## por cidade no núcleo econômico.
+##
+## C-COAL-SCALE (§17.15): o `max_rate_kt_day` declarado também é somado por
+## recurso — é o TETO FÍSICO da extração daquele (cidade, mineral), lido da
+## mesma tabela real que o mapa desenha (`deposits.json`). Nenhum valor novo.
 func _aggregate_deposits(deposits: Array) -> Dictionary:
 	var totals := {}
 	for deposit in deposits:
@@ -1734,10 +1786,13 @@ func _aggregate_deposits(deposits: Array) -> Dictionary:
 		if resource == "" or qty <= 0.0:
 			continue
 		if not totals.has(resource):
-			totals[resource] = {"reserve_kt": 0.0, "quality_w": 0.0, "depth_w": 0.0}
+			totals[resource] = {"reserve_kt": 0.0, "quality_w": 0.0,
+					"depth_w": 0.0, "max_rate_kt_day": 0.0}
 		totals[resource]["reserve_kt"] += qty
 		totals[resource]["quality_w"] += float(deposit.get("quality", 0.5)) * qty
 		totals[resource]["depth_w"] += float(deposit.get("depth_m", 0.0)) * qty
+		totals[resource]["max_rate_kt_day"] += float(
+				deposit.get("max_rate_kt_day", 0.0))
 	var out := {}
 	for resource in totals:
 		var agg: Dictionary = totals[resource]
@@ -1748,6 +1803,7 @@ func _aggregate_deposits(deposits: Array) -> Dictionary:
 			"reserve_kt": maxf(snappedf(total, 0.001), 0.001),
 			"quality": snappedf(agg["quality_w"] / total, 0.001),
 			"depth_m": int(round(agg["depth_w"] / total)),
+			"max_rate_kt_day": maxf(float(agg["max_rate_kt_day"]), 0.0),
 		}
 	return out
 

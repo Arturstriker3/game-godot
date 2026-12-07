@@ -367,8 +367,13 @@ void SimCore::ensure_port_food_reserve() {
 		const double import_ge = std::max(0.0,
 			need_ge * ws_.inventory_cover_days - after_meal);
 		const double sellable_ge = std::max(0.0, after_meal - need_ge);
+		// C-INPUT-PORT-RESERVE (§17.15): a reserva existe para nao deixar a
+		// cidade sem COMIDA; a SOBRA exportavel nao precisa ocupar o cais.
+		// Com `day0_goods` ON reserva so a necessidade importavel (F_b) e
+		// devolve a janela do insumo; OFF mantem `import_ge + sellable_ge`
+		// byte a byte.
 		port_food_reserve_[static_cast<std::size_t>(port_index)] +=
-			import_ge + sellable_ge;
+			ws_.day0_goods ? import_ge : import_ge + sellable_ge;
 	}
 	// A reserva nunca passa do resto do cais no inicio do dia.
 	for (std::size_t pi = 0; pi < ws_.ports.size(); ++pi) {

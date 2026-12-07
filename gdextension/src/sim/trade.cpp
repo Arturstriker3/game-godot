@@ -2239,6 +2239,7 @@ void SimCore::trade_national() {
 				if (remaining <= 1e-9) {
 					continue;
 				}
+				ws_.r3.note_coverage_posted(false, product, remaining);
 				if (ws_.r3.enabled) {
 					ws_.r3.note("national_demand", buyer_city.nation, remaining);
 				}
@@ -2280,6 +2281,7 @@ void SimCore::trade_national() {
 						* n_products + static_cast<std::size_t>(product)] +=
 						settled.amount;
 					remaining -= settled.amount;
+					ws_.r3.note_coverage_matched(false, product, settled.amount);
 					++shipments;
 				}
 			}
@@ -2469,6 +2471,7 @@ void SimCore::trade_world() {
 			if (remaining <= 1e-9) {
 				continue;
 			}
+			ws_.r3.note_coverage_posted(true, product, remaining);
 			const std::string supplier_key = buyer_city.nation + "|" + product_id;
 			std::string last_supplier;
 			const auto last_found = ws_.world_price.last_supplier.find(supplier_key);
@@ -2536,6 +2539,7 @@ void SimCore::trade_world() {
 					continue;
 				}
 				remaining -= settled.amount;
+				ws_.r3.note_coverage_matched(true, product, settled.amount);
 				++shipments;
 			}
 		}

@@ -2244,6 +2244,9 @@ func _r3_diag_row(sim: Object, status: Dictionary, day: int) -> Dictionary:
 		flows.get("services_import_paid", 0.0))
 	out["services_unserved_today"] = float(flows.get("services_unserved", 0.0))
 	out["grant"] = probe.get("grant", {})
+	# C-COVERAGE-POSTED (§17.15): demanda postada x casada do dia por produto
+	# (nacional e mundial). Publica a serie completa; 0 = sem pedido/oferta.
+	out["coverage"] = probe.get("coverage_today", {})
 	return out
 
 
