@@ -5465,7 +5465,7 @@ está ON e o operador não pediu lista explícita. Nada do tick muda.
 
 **Commits.** Código `7c494ff9`; docs em commit separado. Sem flip/merge/push.
 
-### 17.12 Onde o escoamento de bens morre — 1024/1024 em todos os dias (2026-12-06) — status: leva A IMPLEMENTADA (`80d0d88a`); candidatas 1, 5 e 6 seguem fora
+### 17.12 Onde o escoamento de bens morre - 1024/1024 em todos os dias (2026-12-06) - status: leva A IMPLEMENTADA (`80d0d88a`; fix da reserva `83d709e7`); candidatas 1, 5 e 6 seguem fora
 
 **Escopo e artefatos.** `goods_combo2_on90_raw.json` (158,9 MB; `trajectory_sha256` `c9f6e625…`; 90 d; combo `day0_goods` + `day0_realistic` + `basket_reanchor`), `goods_fix_on10.json` (seed do dia 10) e o código do worktree r6 (HEAD `8ec80d72`; código do combo em `7c494ff9`). **Nenhuma rodada nova.** O raw tem série diária de `basket` por nação, `food_series`, `r3_diag` e `food_chain` amostrado; **não** tem série diária por categoria/produto (ver §17.12.9).
 
@@ -5597,6 +5597,27 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 **Pendente (fase com lock).** Pins OFF 10 d `d5365133`, RT OFF 31 save `7f53cd2e…`/status `634fabfe…`, RT ON 2 d do combo e a sonda 10 d `goods_flow_on10.json` — esta última para medir `shipments_world`, a cobertura `root_*` e o realizado/capacidade. Candidatas 1, 5 e 6 seguem fora.
 
 **Verificação da leva A.** `sim_unit_tests` **448/448** (21.272 asserções); a checagem de mundo (OFF byte-idêntico, RT e sonda 10 d) fica para a fase com lock, conforme a pendência acima.
+
+#### 17.12.11 Fix do bootstrap da reserva de comida (2026-12-06)
+
+**Commit.** `83d709e7` (3 arquivos: `trade.cpp`, `sim_core.h`, `test_goods_flow.cpp`; docs separadas). Sem flip/merge/push; `project.godot`, `data/definitions/` e `docs/economy_ai/decisions.json` intocados.
+
+**Achado do gate `goods_flow_on10`.** A reserva de `ensure_shipment_plan` lia `city.pop.need`, mas o `phase_reset` zera esse campo ANTES de `phase_national`/`phase_world`; a conta dava `food_need_ge = 0` em todos os dias e a reserva nascia só com `kFoodPlanSlack` (8). A comida (que roda depois, em `phase_trade`) ficava com as sobras do teto: **8 embarques no d10**; TWN/XKX/LCA zeradas; food v2 **28/179** (era 0/179 antes da leva A).
+
+**Fix.** A necessidade do dia vem da POPULAÇÃO, a mesma conta do portão de comida (`population × kNeedPerCapita`, conhecida desde o d0): `food_need_ge = Σ max(0, need×cover − (estoque − need))`. A ponta de OFERTA (`food_sellable_ge`) fica só como diagnóstico e não entra mais na reserva. O resto do plano (partilha nacional×mundial, teto de 1024, nacional = reserva + share, mundial = 1024 − reserva) não muda; sem o combo o plano não roda (OFF byte-idêntico por construção).
+
+**Teste.** +1 caso (`d1` com `pop.need` zerado): a reserva ≥ necessidade importável (`ceil(need/port)`), passa do valor do bug (8) e o importador TWN-like recebe embarque de comida no d1; o caso "reserva acompanha a demanda" passou a provar que a necessidade é a da população (não a de `pop.need`). `sim_unit_tests` **451/451, 21.317 asserções, 0 falhas**.
+
+**Sonda ON 10 d do combo (`foodres_on10.json`, c1; `foodres_on10_day0probe.json`, day0_probe).** Mesmos args do `t59_c1on10b`/`goods_combo2_on90`, HEAD `83d709e7`:
+- food v2 (janela) **28 → 8/179** (média **0,9325 → 0,9963**): SAH, LCA, SGP, SDN, PSX, XKX, COG, TWN. Nos dias 4, 8 e 9 o retrato do dia fica em **0** abaixo do portão; TWN **0,957**, XKX **0,951**, LCA **0,889** (`food_final30`, antes 0/0/0).
+- comida: **8 → 37..81 embarques/dia** (d10: 81) e **452,7 → 86.993,7 t** importadas no d10; reserva **37 (d1) … 93 (d10)** lotes.
+- camada mundial continua viva (**806 no d10**, 825..956 na janela; antes 972) e comida/nacional não a zeram.
+- realizado/capacidade (d10): valor **49,41% → 44,25%**, unidades **37,86% → 35,89%**; a média dos 10 dias fica plana (**57,88% → 57,74%**, −0,15 p.p.) — o d10 isolado é ruído do rodízio comida/nacional, não colapso; o custo real é o deslocamento de ~13% de toneladas mundiais para comida/nacional no d10.
+- USA (shares): comida **6,77%**, serviço **60,63%**, comida/HCE **13,70%**, serviço/C_base **59,10%** — sem mudança material.
+
+**Variante rejeitada.** Reserva pela refeição do dia (sem `cover_days`): food v2 **21/179**, TWN 0,278, XKX 0,085, LCA 0 — o alvo de cobertura é a medida correta de "necessidade importável"; a variante foi revertida antes do commit.
+
+**90 d.** Gate ON `goods_combo3_on90` (args do `combo2`, `--day0-goods=1`) lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB), wrapper PID **24208**; terminou em ~10 min (exit 0, pico 2,62 GB). `food_gate_v2` **47/179** (média 0,9318; 170/172 ILO, 0 travados, 0 violações; `trajectory_sha256 5e506bc9…`). O baseline `goods_combo2_on90` (28/179) foi rodado em `7c494ff9`, **anterior à leva A** (sem camada mundial): os 47 medem leva A + este fix, não o fix isolado — a comparação que isola o fix é o 10 d acima. No d90 a reserva chega a **509** (metade do teto) e a camada mundial fica em 0 no último dia (460 no d89); a reserva dos 3 dias de cobertura crescendo com a fome é o ponto a monitorar na leva B (candidata 1).
 
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
