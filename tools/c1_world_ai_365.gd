@@ -5886,8 +5886,8 @@ func _crisis_entities(sim) -> Dictionary:
 		return int(a[1]) > int(b[1]))
 	var unavailable_dict: Dictionary = {}
 	for index in mini(unavailable_top.size(), 12):
-		unavailable_dict[String(unavailable_top[index][0])] =
-			int(unavailable_top[index][1])
+		var key := String(unavailable_top[index][0])
+		unavailable_dict[key] = int(unavailable_top[index][1])
 	var plants_mothballed := 0
 	for plant_value: Variant in status.get("power_plants", []):
 		if bool((plant_value as Dictionary).get("mothballed", false)):
