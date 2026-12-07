@@ -5619,9 +5619,9 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 
 **90 d.** Gate ON `goods_combo3_on90` (args do `combo2`, `--day0-goods=1`) lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB), wrapper PID **24208**; terminou em ~10 min (exit 0, pico 2,62 GB). `food_gate_v2` **47/179** (média 0,9318; 170/172 ILO, 0 travados, 0 violações; `trajectory_sha256 5e506bc9…`). O baseline `goods_combo2_on90` (28/179) foi rodado em `7c494ff9`, **anterior à leva A** (sem camada mundial): os 47 medem leva A + este fix, não o fix isolado — a comparação que isola o fix é o 10 d acima. No d90 a reserva chega a **509** (metade do teto) e a camada mundial fica em 0 no último dia (460 no d89); a reserva dos 3 dias de cobertura crescendo com a fome é o ponto a monitorar na leva B (candidata 1).
 
-### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (desenho; 2026-12-06) — status: DESENHO, zero código e zero rodadas
+### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (B1 implementado em 2026-12-07; B2/B3 em desenho)
 
-**Nota de escopo.** Esta seção é **só desenho**. Nada foi implementado, nenhuma rodada foi executada e nenhum arquivo de dados foi alterado. Ela fecha a **candidata 1 do §17.12.8** ("teto derivado da logística existente") com a direção do dono registrada em §17.13.0 e entrega o desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) com gates. Onde um número não existe, o desenho diz que não existe; nenhum número é inventado para fechar conta.
+**Nota de escopo (atualizada em 2026-12-07).** O desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) segue como registrado em §17.13.0; **só B1 foi implementado** — dado, seed e leitura da capacidade no núcleo, atrás de `rework.ports_day0` (default OFF). B2/B3 continuam desenho, sem código. Onde um número não existe, esta seção diz que não existe; nenhum número foi inventado para fechar conta. A evidência de B1 está em §17.13.11.
 
 #### 17.13.0 Requisito do dono (R-B) — vinculante, registrado sem reinterpretação
 
@@ -5819,6 +5819,48 @@ Pathfinding físico mar→porto→estrada (trabalho de mapa); aeroportos e ferro
 2. Porto sem dado de tonelagem: **capacidade 0 declarada** (honesto, fechado até obra) ou fora do seed?
 3. Porto privado com tarifa, ou **público até haver fonte de tarifa**?
 4. Meta do gate de 90 d: manter o critério atual do §17.12 (não piorar o food v2 além do declarado) ou aceitar lista de nações limitadas por porto como resultado esperado?
+
+#### 17.13.11 B1 executado — dado, seed e capacidade lida do arquivo (2026-12-07)
+
+**O que entrou (commits `a46dd6d6`, `31351a59`, `aa114709`).**
+- `tools/data_pipeline/build_ports.py` gera `data/definitions/economy/ports_2026.json`
+  a partir do IMF PortWatch (`PortWatch_ports_database` + `Daily_Ports_Data`),
+  com `sha256` e bytes dos arquivos-fonte no cabeçalho; a NGA World Port Index
+  respondeu **HTTP 503** na coleta e a troca está declarada em `meta.source_swap`
+  (mesmo protocolo do BACI). **2.004 portos**; `K_p(0) = a_n * R_p / 365` é
+  gravado no arquivo (o runtime não recalcula o fator); `no_data` fica com
+  capacidade 0 declarada; o mapeamento para as 849 cidades usa `port_of` até
+  150 km e o fallback de sede até 800 km, com o resto em `coverage.unmapped`.
+- `tools/data_pipeline/validate_data_pipeline.py` cobra o dataset (cobertura
+  por status, `a_n` em faixa, `no_data` com throughput/capacidade zero e
+  capacidade = `a_n*R/365`); `_sources.json` registra fontes, licença e
+  atribuição.
+- Núcleo: `Port.data_capacity` marca a capacidade vinda do arquivo;
+  `initialize_world` lê `capacity_t_per_day` com `ws_.ports_day0` ON e
+  `init_port_capacities` não sobrescreve pela fórmula de população (a sede
+  vazia ainda resolve pelo fallback). O loader liga a flag só com
+  `day0_realistic` válido e publica o estado em `get_rework_params`.
+- Autoload e `c1`: `--ports-day0=0/1` / `OGS_C1_PORTS_DAY0`. OFF lê
+  exatamente `ports.json` (caminho sintético de 157 portos); ON lê
+  `ports_2026.json` com fallback sintético declarado se o arquivo faltar.
+  `rework.json` fixa `ports_day0=false` — **sem flip** nesta leva.
+- Testes: `gdextension/tests/test_ports_day0.cpp` (capacidade do arquivo vence,
+  `no_data=0`, OFF byte a byte, sede vazia) e `tools/ports_day0_test.gd`
+  (JSON, seleção ON/OFF e `get_status().ports`).
+
+**Provas (2026-12-07, worktree `G:/projetos/opengs-wt-r6`, lock com guarda de 6 GB).**
+
+| prova | resultado |
+|---|---|
+| `tools/ports_day0_test.gd` | OK; ON devolve 2.004 portos com `capacity_t_per_day`; OFF devolve os 157 sintéticos sem o campo; `get_status()` de Shanghai/Rotterdam/Santos bate o dado |
+| gate 10 d **DEFAULT** (sem flags) | `trajectory=b0d2a9c5…` **byte-igual** ao pin do flip; drift −0,003692; comida v2 0/179; `ports_day0=0`; pico 1,18 GB |
+| sonda ON 2 d (`--ports-day0=1`) | exit 0; log `ports_day0=1`; pico 0,86 GB |
+| status ON dia 2 (probe, 2.004 portos) | Shanghai `CHN-SGH` **349.413,489 t/dia**; Rotterdam `NLD-RTM` **207.732,382**; Santos `BRA-SSZ` **93.692,160** |
+
+**Resíduo declarado.** B1 não muda o tick: o teto/consumo por cais é B2. A
+flag OFF é o caminho sintético byte a byte. As nações sem porto no PortWatch e
+os portos fora do mapeamento estão em `coverage` no JSON; nenhum porto foi
+inventado. `project.godot` e `docs/economy_ai/decisions.json` intocados.
 
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
