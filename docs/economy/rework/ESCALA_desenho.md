@@ -5951,7 +5951,7 @@ Sem flip: `rework.json` fixa `external.port_budget=false` explicitamente.
   do RT usaram o mesmo binário anterior. O par straight/split continua sendo
   o que fecha o determinismo; se o núcleo mudar, o RT deve ser re-rodado.
 
-### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **nada implementado**)
+### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **leva 1 implementada em §17.14.9**)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch
 `rework/r6-trabalho`, HEAD `20ca123f`. Artefato lido:
@@ -6286,6 +6286,70 @@ hibernação das minas vem depois (d31+), é **causada** pelo alvo de estoque
 que zera a produção enquanto a mina vende, e é **permanente** porque
 `reopens=0`. A cadeia causal do briefing está invertida na primeira onda
 e confirmada como **segundo golpe** na segunda.
+
+#### 17.14.9 Leva 1 implementada (5 candidatas): hibernação 0 no d10 e o carvão que o dado não cobre
+
+**Escopo.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`,
+HEAD `8a4b68b3` + `b64b3ed3` (núcleo + sonda). Tudo atrás de `day0_goods`
+(OFF byte-idêntico). As candidatas mecânicas **1, 3, 5, 4 e 7** do §17.14.7
+foram implementadas; 2 e 6 seguem em desenho.
+
+| # | candidata | o que mudou |
+|---:|---|---|
+| 1 | C-IDLE-STOCK | mina que vende do estoque (`sold_prev>0` e estoque acima do alvo) não acumula `idle_days` nem hiberna |
+| 3 | C-COAL-ROOT | raiz é o `kind=raw` do `goods.json`, não "produto sem receita"; `coal` volta a ser raiz e não vira planta de `charcoal` |
+| 5 | C-ROOT-STOCK | raiz primária sem venda repõe o estoque-alvo (`inventory_cover_days`/`inventory_recovery`), não a capacidade cheia |
+| 4 | C-TRADE-COVERAGE | insumo curto com cobertura mundial de 30 d < 0,5 publica `input_unavailable` (produto, dia e tonelada) em vez de zero silencioso |
+| 7 | C-INPUT-EFFECTIVE | planta sem venda publica o `effective` do insumo (o D-091 deixa de esconder a demanda com o combo ON) |
+
+**Testes.** `test_goods_indfix.cpp` (5 casos, 43 asserções) + `sim_unit_tests`
+**463/463 casos, 21.404 asserções, exit 0**.
+
+**Pins byte a byte (`G:/opengs_tmp/r6/indfix_*`, guarda 6 GB).** OFF 10 d
+`trajectory=b0d2a9c5…` **idêntico** ao pin do flip (drift −0,003692, comida
+v2 0/179); legado 10 d `d5365133…` (drift −0,003502); RT OFF 31=30+1 save
+`7f53cd2e…`/status `634fabfe…` (0 diffs, 41,63 MB); RT ON 2 d save
+`b2dc3efe…`/status `b6557a24…` (0 diffs, 100,45 MB, bloco
+`investment_industry` 8.777.848 bytes / 42.723 plantas).
+
+**Sonda ON 10 d** (`indfix_on10.*`; combo + `--day0-goods=1
+--investment-industry=1 --ports-day0=1 --port-budget=1`, `threads=1`,
+trajectory `bf8e46cb…`, wall 89,9 s, pico 1,86 GB): soma dos 16 finais
+**ΣO/ΣC = 71,25%** (baseline B2 no mesmo combo 66,31%; média simples 80,63%),
+**hibernações 0**, comida v2 **0/179** (média 0,9999998), `input_unavailable`
+= **coal em 80 plantas** (único insumo), drift −0,004223 (máx. diário
+0,004355), 0 falências, 0 violações, 0 dias travados.
+
+**Achado do carvão (lacuna de DADO declarada para a leva futura).** O dado do
+mundo tem **849 cidades** e **58 depósitos de carvão em 15 nações**; a
+atribuição A1 leva cada jazida à cidade mais próxima da nação, mas o seed
+pós-fix ainda entrega só ~2.255 t/dia de carvão nacional contra a demanda
+(cobertura mundial 0,006%; `coal` aberto na lista de cobertura <0,50 como
+0,000). 80 plantas declaram o insumo faltando. **Não se inventou depósito nem
+constante**: a cobertura de carvão por cidade/importação é desenho de dado e
+vai para a leva futura; o fix desta leva só faz a falta ser **declarada**, não
+silenciosa.
+
+**Gate ON 90 d (fechado em 07/12/2026, `goods_combo5_on90`; trajetória
+`2bb4685d…`; raw de 177,6 MB, pico 3,28 GB, gate exit 0 e pós-resumo exit 1
+porque o veredito é não desbloqueado — o JSON do resumo foi gravado).** ΣO/ΣC **d10 =
+71,25% → d90 = 20,89%** (razão **0,293**); **539 raízes hibernadas** de 563
+no total (fosfato 255, ferro 110, urânio 60, tungstênio 35, chumbo 33, cobre
+25, enxofre 14, ouro 4, carvão 1, bauxita 1, terras raras 1). O critério do
+flip (d90 ≥ 50% **ou** d90/d10 ≥ 0,8; raízes ≤ 2) **NÃO foi atendido**. Os
+quatro finais vigiados continuam vivos, mas abaixo de 15% no d90: **car
+4,74%, computer 4,52%, phone 8,42%, medicine 11,43%**. Comida v2 **20/179**
+(≤ 21, ok; média 0,9544, mediana 1,0), conservação ok (drift −0,002313, máx.
+diário 0,004661, 0 falências, 0 violações, 0 travados), ILO **169/172**
+dentro de ±2 p.p. (CZE +2,23, KNA +2,04 e TJK +2,00 na linha). O
+`input_unavailable` do d90 abre **12.517 plantas** (chemicals 2.348,
+microchips 1.524, steel_sheet 1.397, steel 1.354, oil 1.721, chips 1.002,
+coal 945, aluminium_ingot 431, containers 461, diamond 642, engine 340,
+rubber 352). **Veredito: o flip da indústria continua BLOQUEADO.** A leva 1
+resolveu o d10 (71,25%, hibernação 0) mas não o horizonte — a segunda onda
+d23-90 continua, agora com a falta **declarada** (`input_unavailable`) em vez
+de silenciosa. Nenhum flip/merge/push; a próxima leva ataca as raízes
+hibernadas e a cobertura de insumo no horizonte.
 
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
