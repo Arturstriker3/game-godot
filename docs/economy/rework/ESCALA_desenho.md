@@ -6351,6 +6351,139 @@ d23-90 continua, agora com a falta **declarada** (`input_unavailable`) em vez
 de silenciosa. Nenhum flip/merge/push; a próxima leva ataca as raízes
 hibernadas e a cobertura de insumo no horizonte.
 
+#### 17.14.10 Leva 2 implementada (candidatas 2 e 6): demanda derivada da BOM e reabertura downstream
+
+**Escopo.** Worktree `G:/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD
+`6da4728f` (árvore idêntica ao `4b2c936d` do log do gate 90 d; o amend foi só de mensagem). As candidatas **2 (C-DERIVED-DEMAND)** e **6
+(C-REOPEN)** do §17.14.7, todas atrás de `day0_goods` (OFF byte-idêntico).
+Nenhum número calibrado: só campos e constantes já existentes, mais o teto de
+profundidade declarado `kDerivedDemandDepth = 12` (o mesmo do seed).
+
+**Fórmula final (C-DERIVED-DEMAND).** Por nação `N`, com os finais `f` e a
+composição da BOM da primeira receita de cada produto (a mesma de
+`goods_seed::first_recipe`, que a fechadura do dia 0 usa):
+
+```text
+realização_N = min(1, Σ_f sold_prev_f / Σ_f demanda_financiada_f)
+need_N[f]    = demanda_financiada_f × realização_N        (goods_demand_prev)
+need_N[p]    = Σ_arestas [ need_N[output] × qty(p) / yield ]   (até 12 níveis)
+alvo_N[p]    = need_N[p] + (need_N[p] × cover − stock_N[p]) × recovery
+alvo_planta  = min(alvo_N[p] × share_capacidade, capacidade_efetiva)
+alvo         = max(alvo da venda local, alvo_planta)
+```
+
+- `demanda_financiada` é o `goods_demand_prev` do G4 (o `effective` do consumo
+  do dia anterior), nunca o desejo latente.
+- `realização` é a fração da demanda financiada dos finais que o mercado
+  **realizou** ontem (vendas do dia anterior ÷ demanda financiada). Sem venda
+  final não há necessidade derivada: não se produz para o que ninguém absorve.
+- A propagação **para na raiz declarada** (`kind=raw`, o mesmo
+  `goods_seed::declared_root`): `coal` não desce para `charcoal`; a demanda da
+  raiz é o fim da cadeia.
+- O estoque/capacidade usados são NACIONAIS (o varejo é nacional, G4); o alvo
+  derivado só substitui o local quando é **maior** (o caminho com venda não
+  regride). Diagnóstico runtime: `industry_diag_derived_demand` (plant-days).
+
+**Fórmula final (C-REOPEN).** Sinal downstream do dia, por nação × produto,
+reconstruído uma vez por dia na contabilidade (depois de preços e produção):
+
+```text
+sinal[q] = (desired[q] − demand[q] > 0)              (shortage do dia)
+         | (planta ativa publicou input_unavailable = q)
+sinal[p] = sinal[q] para toda aresta p→q da BOM      (transitivo, até fixpoint)
+```
+
+- `desired − demand` é a MESMA conta de `prices.cpp`; `market.shortage` é
+  zerado no início do dia e não serve na contabilidade.
+- A hibernada pelo b2 acumula `reopen_signal_days` a cada dia com sinal do seu
+  produto; no fechamento mensal reabre se o relógio ≥ `crisis.reopen_signal_days`
+  (10 d) e o dono paga o C6. `reopens=0` deixa de ser permanente.
+- O caminho de preço próprio do `crisis.cpp` fica intocado (é pulado com a
+  sub-chave industrial ON); o sinal downstream usa o mesmo relógio.
+
+**Testes.** `test_goods_indfix2.cpp` (3 casos, 26 asserções): cadeia de 3
+níveis com venda local zero e demanda final financiada (iron 80 → steel 80 →
+car 80; mina com estoque acima do alvo produz); 31 d de downstream parado sem
+hibernar a raiz (e o controle sem demanda final hibernando em 30 d); hibernada
+reabrindo pelo shortage de `chip` a jusante (propagado pela BOM até `oil`) e
+OFF mantendo a hibernação. Suíte `sim_unit_tests` **466/466 casos, 21.430
+asserções, exit 0**.
+
+**Pins byte a byte (`G:/opengs_tmp/r6`, guarda 6 GB).**
+- OFF 10 d `r6b_pin_default10.out`: `trajectory=b0d2a9c5…` **idêntico**
+  (drift −0,003692, comida v2 0/179).
+- Legado 10 d `r6b_pin_legacy10.out`: `trajectory=d5365133…` **idêntico**
+  (drift −0,003502).
+- RT OFF 31=30+1 `r6b_rt_off31.out`: save `7f53cd2e…`/status
+  `634fabfe…` **idênticos** (0 diffs, 41,63 MB).
+- RT ON 2 d `r6b_rt_on2.out`: **0 diffs** (save `b7724054…`/status
+  `8869608c…`, 101,08 MB; bloco `investment_industry` 8.805.902 bytes /
+  42.512 plantas). O mundo ON muda por desenho; o que se exige é o roundtrip.
+
+**Sonda ON 10 d** (`combo6_on10.*`; combo completo + `--day0-goods=1`,
+`threads=1`, trajectory `6d642758…`, exit 0). Soma dos 16 finais **ΣO/ΣC =
+72,78%** (leva 1 71,25%; baseline B2 66,31%; média simples 81,56%),
+**hibernações 0**, comida v2 **0/179**, drift −0,004224, 0 falências, 0
+violações, 0 dias travados. `input_unavailable` = **coal em 834 plantas**
+(leva 1: 80): a demanda derivada eleva o `desired_output` e, com ela, a falta
+DECLARADA do carvão — a lacuna de DADO do §17.14.9 permanece (o carvão continua
+sem cobertura; nada foi inventado). `clothes` 53,63% (leva 1 51,52%), sem
+regressão.
+
+**Gate ON 90 d.** Lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB),
+wrapper PID **24116**, `goods_combo6_on90` (raw `177,5 MB`, args do combo5);
+resultado fechado no §17.14.11.
+
+#### 17.14.11 Gate ON 90 d da leva 2: **reabertura acontece, horizonte NÃO melhora**
+
+**Artefato.** `G:/opengs_tmp/r6/goods_combo6_on90_raw.json` (177.552.211 bytes;
+90 d; `trajectory_sha256=0099cd79c6d059af…`; mesmos args do combo5 + leva 2;
+`threads=1`), gate exit 0, pós-resumo exit 1 porque o veredito é não
+desbloqueado (o JSON foi gravado). Wrapper PID **24116**, wall 20 min 55 s,
+pico **3,19 GB** (guarda 6 GB).
+
+| métrica | leva 1 (`2bb4685d`) | leva 2 (`0099cd79`) | critério |
+|---|---:|---:|---|
+| ΣO/ΣC d10 | 71,25% | 72,78% | — |
+| ΣO/ΣC d90 | **20,89%** | **20,02%** | ≥50% ou razão ≥0,8 |
+| razão d90/d10 | 0,293 | **0,275** | ≥0,8 |
+| hibernações (`crisis.mothballs`) | 1.233 | **510** | — |
+| reaberturas (`crisis.reopens`) | **0** | **47** | — |
+| raízes hibernadas (tabela) | 539 | **439** | ≤2 |
+| `input_unavailable` d90 (plantas) | 12.517 | **14.082** | declarado |
+| comida v2 abaixo do portão | 20/179 | 21/179 | ≤21 |
+| ILO 169/172 / conservação | ok | ok (drift −0,002269, máx. 0,004655, 0 falências, 0 violações, 0 travados) | — |
+
+**Finais vigiados no d90 (todos vivos, todos no piso):** car **8,29%**
+(leva 1 4,74%), computer **7,60%** (4,52%), phone **13,86%** (8,42%), medicine
+**9,24%** (11,43%). `clothes` **80,43%** e `furniture` **54,11%** seguem as
+cadeias curtas vivas; `jewelry` 3,34%, `gasoline` 11,60%, `antibiotics` no
+piso.
+
+**Leitura honesta.** A **C-REOPEN funciona**: 47 reaberturas contra 0, e as
+raízes hibernadas caem de 539 para 439 (fosfato 252, urânio 60, ferro 59,
+chumbo 32, cobre 17, tungstênio 11, enxofre 6, ouro 1, gás 1). A
+**C-DERIVED-DEMAND não move o horizonte**: o d90 fica em 20,02% (leva 1
+20,89%), a razão cai de 0,293 para 0,275, e o `input_unavailable` **cresce**
+para 14.082 plantas (chemicals 2.437, oil 1.988, steel 1.866, steel_sheet
+1.747, microchips 1.438, coal 1.256, chips 1.082, diamond 884, aluminium_ingot
+485, rubber 458, containers 441). O critério do flip **NÃO foi atendido**.
+
+**Hipótese (o que o número sugere, não calibrado).** A necessidade derivada
+eleva o alvo da raiz/intermediário e, com ele, o `desired` de insumo — mas o
+gargalo do d90 continua sendo o **intermediário fabricado sem comércio**
+(cobertura de 30 d ~0,007%-13,8%, §17.14.6): a planta a jusante não consegue
+comprar chips/microchips/steel_sheet mesmo com o alvo correto, então o
+`input_unavailable` declarado aumenta em vez de cair. Além disso a `realização`
+do downstream cai junto com as vendas finais (sold/oferta > 1 é queima de
+estoque), então a necessidade derivada encolhe exatamente quando o colapso
+aperta. A leva seguinte é a **cobertura de comércio dos intermediários
+(candidata 4 no nível de dado) e a cobertura de carvão (§17.14.9)** — não o
+alvo de produção, que agora está correto e mensurável. Nenhum flip/merge/push;
+`project.godot`, `decisions.json` e `data/definitions/` intocados.
+
+
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
