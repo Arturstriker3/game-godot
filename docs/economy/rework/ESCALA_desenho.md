@@ -7277,6 +7277,89 @@ violações, 0 travados, drift −0,002120 (máx. diário 0,004688); RAM de pico
 flour 5) contra 164 no c9 (containers 162); sem A/B no mesmo binário não se
 atribui esta diferença à Parte E.
 
+#### 17.16.9 Fecho do sinal de compra: a cobertura volta, o fosfato ainda fica em 433 (07/12/2026)
+
+**Commit** `38cead7d` (sobre `140233b6`; ferramenta `611b85e8` e docs
+`1f893e2c`/`140233b6` na mesma leva), branch `rework/r6-trabalho`. Sem
+flip/merge/push; `project.godot`, `decisions.json` e `data/definitions/`
+intocados.
+
+**Achado do gate 90 d do §17.16.8.** A compra real da lavoura
+(`buy_fertilizer`) já postava `desired`/`effective` no mercado da cidade, mas
+`city_input_demand` — a lista que a camada de comércio usa como alvo de
+estoque de QUALQUER consumidor — só lia receitas de prédio. Sem isso,
+`fertilizer`/`phosphate` ficavam ausentes de `coverage` (0/0 no 90 d), a
+fábrica não tinha alvo de venda e a mina de fosfato hibernava (500).
+
+**Código.**
+- `sim/trade.cpp` (`city_input_demand`): a lavoura posta a MESMA taxa da
+  compra real (lote da janela em curso / duração) para as camadas nacional e
+  mundial; fora da janela, zero. É demanda de estoque-alvo, não dupla
+  contagem: a tonelada consumida continua saindo só de `buy_fertilizer`.
+- `sim/agriculture_demand.h`: `agriculture_fertilizer_demand_posted` (taxa da
+  janela) e o bootstrap vira FLUXO de N dias (`day0_input_stock_days`, o
+  MESMO coeficiente do estoque de abertura dos insumos do §17.2.5) — nunca o
+  lote inteiro da primeira janela (173,78 Mt).
+- `sim/goods_seed.{h,cpp}`: `day0_input_stock_days` é a fonte única do
+  coeficiente; `sim/goods_seed_apply.cpp` publica `fertilizer_bootstrap_t`
+  com o fluxo.
+- `tests/test_goods_indfix2.cpp`: a demanda postada é a taxa da janela
+  (36,5 t/dia no fixture), bootstrap = fluxo de 10 d (não o lote da janela) e
+  caso NOVO do elo rendimento↔adubo (365 ha × 1 t/ha × piso 0,35 = 127,75 t
+  sem adubo; com o lote da janela, 1,0).
+
+**Testes.** `sim_unit_tests` **474/474 casos, 21.520 asserções, 0 falhas**.
+
+**Sonda 10 d default** (`G:/opengs_tmp/r6/fe_on10.json`, traj `10df1e01…`,
+wall 92,3 s, pico 1,90 GB, exit 0): consumo **0 t** e `fertilizer`/`phosphate`
+**0/0** em `coverage`, como na sonda pré-fix — em janeiro todas as janelas
+começam no dia 1 do mês e a regra "janela em curso no primeiro dia visto" dá
+rendimento cheio sem compra; **a cobertura não volta no d10**, ela volta
+quando a compra começa (d31). Bootstrap **6,11 Mt** (fluxo de 10 d; era
+173,78 Mt). Comida v2 **0/179** (média 0,99999596). Drift −0,004256,
+0/0/0.
+
+**Gate 90 d default** (`G:/opengs_tmp/r6/fe_on90.json`, traj `8424f270…`,
+wall 1.115,6 s, pico **3,10 GB**, exit 0; ILO em `fe_on90_ilo.json`):
+
+| critério | pré-fix (`b94770e9…`) | **38cead7d** | veredito |
+|---|---|---|---|
+| fosfato hibernado ≤~50 | 500 | **433** | **REPROVA** |
+| reaberturas >0 | 0 | **62** | passa |
+| `fertilizer` posted/matched no d90 | 0/0 | **14,56 M/0,46 M** | cobertura de volta |
+| `phosphate` posted/matched no d90 | 0/0 | **8,42 M/4,29 M** | cobertura de volta |
+| comida ≤~28/179 | 28 (0,9381) | **29** (0,9425) | 1 acima |
+| ILO ~170/172 | 170/172 (5,5025%) | **170/172** (5,5022%) | passa |
+| conservação 0/0/0 | sim | **sim** (drift −0,002230, máx. 0,004688) | passa |
+| RAM <6 GB | 3,14 | **3,10** | passa |
+
+**Leitura.** O canal de comércio voltou: primeira postagem de `fertilizer` no
+**d31** e de `phosphate` no **d39** (nacional) / **d40** (mundial); cobertura
+nacional do fosfato **0,51** (4,29/8,42 M). A hibernação do fosfato cai de
+500 para **433 no estado atual**; o acumulado é 584 eventos − 62 reaberturas
+= 522 ainda hibernadas, das quais fosfato 433, urânio 60, gás 4, chumbo 1 e
+24 usinas (a aritmética fecha). As reaberturas saem de 0 para **62** (o raw
+não abre reaberturas por produto), mas o critério pede ≤~50 e **não fecha**.
+Comida fica em **29/179**, 1 acima do teto de ~28 (pré-fix 28; c9 29). O
+consumo medido é **6,26 Mt** em d31-d90 = **104,3 kt/dia** (17,0% da média
+IFA 613,4 kt/dia; pré-fix 30,71 Mt/511,9 kt/dia = 83,5%): a queda é o desenho
+(bootstrap de 10 d, 6,11 Mt, em vez de 173,78 Mt pré-posicionados), e a
+colheita entregue **não muda** no que foi medido (`agri_diag.delivered_today_t`:
+d31 **3.223.494 t** nos dois runs; d90 **8.416.832 t** pós contra 8.416.948 t
+pré, −0,001%). `input_unavailable` fecha em **238**
+(containers 235, flour 3). O raw não traz `goods_diag` (args sem a flag),
+então a razão de produção d10/d90 e os finais profundos do §17.16.3 **não
+foram medidos neste run**. **Nada foi calibrado; flip da indústria continua
+BLOQUEADO** até a hibernação do fosfato fechar.
+
+**Pins sob `run_locked.ps1` (DLL reconstruída do HEAD `38cead7d`, guarda
+6 GB, `G:/opengs_tmp/r6/fe2_pin_*`):** gate default 10 d `10df1e01…`
+(medido na sonda `fe_on10`); legado tudo-false 10 d `d5365133…` (drift
+−0,003502, comida 0/179); RT default 2=1+1 `46b06a7a…`/`f933cbf5…`
+(101,08 MB); RT default 31=30+1 `6a572cd0…`/`a275821f…` (32,40 MB); RT OFF
+31=30+1 `7f53cd2e…`/`634fabfe…` (41,63 MB); `load diff: nenhum` e 0 diffs
+nos três RT; pico 0,61–0,71 GB. **5/5 pins intactos.**
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
