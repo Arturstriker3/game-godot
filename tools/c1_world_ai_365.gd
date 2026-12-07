@@ -223,6 +223,11 @@ var _r1_diag := false
 # fluxos do fantasma por sitio, comercio por nacao/produto, frete/tarifa e
 # `transport_cash`. So leitura: com a flag desligada o mundo e bit-identico.
 var _r3_diag := false
+# §17.16 (diagnostico): consumo diario de fertilizante da lavoura
+# (`--agri-diag`). Le `get_agriculture_status().fertilizer_today_t` e o
+# `fertilizer_bootstrap_t` do seed. So leitura: com a flag desligada o JSON e'
+# exatamente o de antes e o sha nao muda.
+var _agri_diag := false
 # R4a0 (diagnostico): instrumentacao do pilar de precos (`--r4-diag` /
 # OGS_C1_R4_DIAG=1). Serie diaria dos indices (cesta corrente + cesta fixa do
 # dia 30), chain_input/correlacao e a matriz cidade x produto no fecho. So
@@ -833,6 +838,9 @@ func _init() -> void:
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r3-diag"):
 			_r3_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--agri-diag"):
+			_agri_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r4-diag"):
 			_r4_diag = not arg.contains("=") \
@@ -5258,6 +5266,8 @@ func _run() -> void:
 	var r1_diag: Array = []
 	# R3.0: serie diaria da sonda do setor externo (so com --r3-diag).
 	var r3_diag: Array = []
+	# §17.16 (sonda): consumo diario de fertilizante da lavoura (--agri-diag).
+	var agri_diag: Array = []
 	# E2/E3/E5 (D-117) — diagnóstico por entidade e escala econômica.
 	var bankruptcies_detail: Array = []
 	var buildings_prev: Dictionary = {}
@@ -5346,6 +5356,16 @@ func _run() -> void:
 			_r1_collect_nations(sim, day_now)
 		if _r3_diag:
 			r3_diag.append(_r3_diag_row(sim, status, day_now))
+		if _agri_diag and sim.has_method("get_agriculture_status"):
+			var agri_day: Dictionary = sim.get_agriculture_status()
+			agri_diag.append({
+				"day": day_now,
+				"fertilizer_today_t": float(
+					agri_day.get("fertilizer_today_t", 0.0)),
+				"delivered_today_t": float(
+					agri_day.get("delivered_today_t", 0.0)),
+				"harvests_today": int(agri_day.get("harvests_today", 0)),
+			})
 		if _r4_diag:
 			_r4_series.append(_r4_diag_row(sim, day_now))
 		if _r5_diag:
@@ -5596,6 +5616,22 @@ func _run() -> void:
 		out["shipments_by_layer"] = _shipments_by_layer_series(r3_diag)
 		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
 		out["food_series"] = _food_series(food_history)
+	# §17.16 (sonda): consumo diario de fertilizante da lavoura. Sem a flag o
+	# JSON continua exatamente o de antes (sha-neutro: so leitura).
+	if _agri_diag:
+		var seed_info: Dictionary = {}
+		if sim.has_method("get_goods_seed_info"):
+			seed_info = sim.get_goods_seed_info()
+		var fertilizer_total := 0.0
+		for row: Variant in agri_diag:
+			fertilizer_total += float(
+				(row as Dictionary).get("fertilizer_today_t", 0.0))
+		out["agri_diag"] = {
+			"fertilizer_bootstrap_t": float(
+				seed_info.get("fertilizer_bootstrap_t", 0.0)),
+			"fertilizer_total_t": fertilizer_total,
+			"days": agri_diag,
+		}
 	# R4a0 (diagnostico): serie diaria, chain_corr, dispersao e matriz. Sem a
 	# flag o JSON continua exatamente o de antes.
 	if _r4_diag:
