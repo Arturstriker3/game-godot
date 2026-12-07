@@ -463,7 +463,7 @@ func _ready() -> void:
 	# confere que o JSON e o espelho são iguais.
 	# Aplica a geografia real (aptidão de culturas + reservas minerais) desde o
 	# início — sem prospecção: todo depósito é conhecido.
-	geo.apply_to_sim(sim, _cities_with_center())
+	geo.apply_to_sim(sim, _cities_with_center(), goods_day0_on)
 	# ESCALA leva 4 (D-ESC-17): seed do dia 0 realista, DEPOIS da geografia
 	# (forca de trabalho/renda/precos finais) e antes do primeiro tick. No-op
 	# com a flag OFF. O load nunca chama este metodo (save nao re-semeia).

@@ -182,6 +182,8 @@ void EconomySim::set_goods(const Array& goods) {
 	std::vector<char> durable(kMaxProducts, 0);
 	std::vector<std::string> sectors = ws_.product_sectors;
 	sectors.resize(kMaxProducts);
+	std::vector<std::string> kinds = ws_.product_kind;
+	kinds.resize(kMaxProducts);
 	for (int index = 0; index < previous_products; ++index) {
 		if (index < static_cast<int>(names.size())) {
 			prices[static_cast<std::size_t>(index)] = ws_.base_prices[index];
@@ -211,6 +213,10 @@ void EconomySim::set_goods(const Array& goods) {
 		const String sector = String(entry.get("sector", ""));
 		sectors[static_cast<std::size_t>(order)] =
 			sector.is_empty() ? std::string() : std::string(sector.utf8().get_data());
+		// §17.14 C-COAL-ROOT: o `kind` DECLARADO classifica a raiz do seed.
+		const String kind = String(entry.get("kind", ""));
+		kinds[static_cast<std::size_t>(order)] =
+			kind.is_empty() ? std::string() : std::string(kind.utf8().get_data());
 	}
 	int product_count = 21;
 	for (int index = 0; index < static_cast<int>(names.size()); ++index) {
@@ -235,6 +241,8 @@ void EconomySim::set_goods(const Array& goods) {
 	ws_.product_durable = std::move(durable);
 	ws_.product_sectors = std::move(sectors);
 	ws_.product_sectors.resize(static_cast<std::size_t>(product_count));
+	ws_.product_kind = std::move(kinds);
+	ws_.product_kind.resize(static_cast<std::size_t>(product_count));
 	// D-125: índices dos bens do equipamento e dos três graus do refino. A
 	// resolução é aqui (o catálogo é a fonte); produto ausente = -1 e a regra
 	// fica inerte (ausência explícita).

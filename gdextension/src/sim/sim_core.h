@@ -1232,6 +1232,15 @@ public:
 	// Aplica um retrato salvo, revertendo o tick corrompido.
 	void restore_state(const Snapshot& in);
 
+	// §17.16 (diagnostico/teste, somente leitura): demanda postada do dia e
+	// demanda derivada da agricultura, ambas cidade x produto.
+	std::vector<double> city_input_demand_for_diag() const {
+		return city_input_demand();
+	}
+	std::vector<double> agriculture_input_demand_for_diag() const {
+		return agriculture_input_demand();
+	}
+
 private:
 	WorldState& ws_;
 	double money_before_ = 0.0;
@@ -1370,6 +1379,10 @@ private:
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).
 	std::vector<double> city_input_demand() const;
+	// §17.16: demanda diaria de `fertilizer` da agricultura (cidade x produto,
+	// t/dia), derivada dos planos de safra. So' com `day0_goods` ON; OFF
+	// devolve o vetor zerado.
+	std::vector<double> agriculture_input_demand() const;
 	// D16 (R4b-2 t3): demanda industrial OPERADA por cidade x produto — a
 	// regua do R4a (D2): capacidade x output_scale x `operating_of` (piso de
 	// 5% para industria). E' a necessidade de insumo que existe mesmo quando a

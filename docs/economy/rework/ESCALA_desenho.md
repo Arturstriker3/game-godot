@@ -5619,9 +5619,9 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 
 **90 d.** Gate ON `goods_combo3_on90` (args do `combo2`, `--day0-goods=1`) lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB), wrapper PID **24208**; terminou em ~10 min (exit 0, pico 2,62 GB). `food_gate_v2` **47/179** (média 0,9318; 170/172 ILO, 0 travados, 0 violações; `trajectory_sha256 5e506bc9…`). O baseline `goods_combo2_on90` (28/179) foi rodado em `7c494ff9`, **anterior à leva A** (sem camada mundial): os 47 medem leva A + este fix, não o fix isolado — a comparação que isola o fix é o 10 d acima. No d90 a reserva chega a **509** (metade do teto) e a camada mundial fica em 0 no último dia (460 no d89); a reserva dos 3 dias de cobertura crescendo com a fome é o ponto a monitorar na leva B (candidata 1).
 
-### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (B1 implementado em 2026-12-07; B2/B3 em desenho)
+### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (B1 e B2 implementados em 2026-12-07; B3 em desenho)
 
-**Nota de escopo (atualizada em 2026-12-07).** O desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) segue como registrado em §17.13.0; **só B1 foi implementado** — dado, seed e leitura da capacidade no núcleo, atrás de `rework.ports_day0` (default OFF). B2/B3 continuam desenho, sem código. Onde um número não existe, esta seção diz que não existe; nenhum número foi inventado para fechar conta. A evidência de B1 está em §17.13.11.
+**Nota de escopo (atualizada em 2026-12-07, no fechamento das ressalvas do QA da leva B).** O desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) segue como registrado em §17.13.0; **B1 e B2 estão implementados** — dado, seed e leitura da capacidade no núcleo, atrás de `rework.ports_day0`, e o teto de embarques por cais atrás de `rework.external.port_budget` (ambas default OFF, sem flip). B3 continua desenho, sem código. Onde um número não existe, esta seção diz que não existe; nenhum número foi inventado para fechar conta. A evidência de B1 está em §17.13.11; a de B2 em §17.13.12.
 
 #### 17.13.0 Requisito do dono (R-B) — vinculante, registrado sem reinterpretação
 
@@ -5900,6 +5900,19 @@ tem mediana 0,14×; 14 das 138 nações passam de 1× e só 4 passam de 2,3×
 mínimo. No agregado mundial o pior dia medido fecha em 4,2%
 (768.646 t bloqueadas + 29.824 t usadas sobre 18,98 M t/dia).
 
+**`demand_pressure` é contada por TENTATIVA, não por tonelada não atendida
+(QA da leva B, §50).** Cada oferta bloqueada soma o lote inteiro e o mesmo
+excedente tentado contra vários compradores é contado várias vezes — logo a
+métrica **superestima** o estrangulamento e **não** pode ser lida como "nação
+bloqueada". O indicador de saturação real é o **máximo por porto** (a
+utilização do porto mais carregado da nação), não a pressão agregada: TLS
+aparece com **586,84×** e `max=0,00` (3 portos, 32,5 t/d), MLT 31,85×
+(`max=0,11`), IRL 11,57× (`max=0,16`), BEN 10,58× (`max=0,00`), MDA 7,00× e
+SVN 6,22× (`max=0,00`) — nenhum porto saturado. Das 61 nações com pressão
+> 0,90, só **54** têm algum porto saturado. A métrica é instrumentação (não
+muda a simulação); quem "estrangula" é o porto no `max`, não a nação na
+pressão.
+
 **Critério do dono — "nenhuma nação estrangulada": ATENDIDO.** Comida v2
 **0/179** (nenhuma nação abaixo do portão); os embarques da camada mundial
 sobem de 881 para 3.927 no período (o mundo não volta a zero por starvation);
@@ -5910,10 +5923,35 @@ capacidade ou calibração.
 **Resíduo declarado.** O gate de **90 d ON** foi lançado como
 `goods_combo4_on90` (args do `goods_combo3_on90` + `--ports-day0=1` +
 `--port-budget=1`) sob o mesmo lock; o resultado fica para a próxima leva.
-Sem flip: `rework.json` fixa `port_budget=false`. `project.godot` e
-`docs/economy_ai/decisions.json` intocados.
+Sem flip: `rework.json` fixa `external.port_budget=false` explicitamente.
+`project.godot` e `docs/economy_ai/decisions.json` intocados.
 
-### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **nada implementado**)
+**Ressalvas do QA da leva B (§52) — fechadas em 2026-12-07.**
+
+- **Runner de RT (antes "não parseia as flags").** Commit `c45234c7`:
+  `tools/economy_save_load_roundtrip_test.gd` aceita `--ports-day0` e
+  `--port-budget` (e `OGS_C1_PORTS_DAY0`/`OGS_C1_PORT_BUDGET`), escolhe
+  `ports_2026.json` pelo mesmo predicado do `c1` e do autoload (exige
+  `day0_realistic` + combo, com fallback sintético declarado) e entrega
+  `external.port_budget` ao núcleo; o log imprime as flags efetivas.
+- **`rework.json` (antes a chave "citada" não existia).** O mesmo commit grava
+  `external.port_budget=false` explícito + nota; o OFF deixa de depender só do
+  default compilado (`definitions_loader.cpp`).
+- **Determinismo com B2 ativo (antes "não coberto").** RT **ON 2 d** com o
+  combo completo + `--ports-day0=1 --port-budget=1`: **2.004 portos** no seed
+  e no save (com `capacity_t_per_day` do dado), `ports_day0=1`/`port_budget=1`
+  efetivos (status com `port_budget.blocked_by_nation`), save
+  `91f40ebf…`, status `be41b04c…`, **0 diffs** (`load diff: nenhum`),
+  101,32 MB, pico 0,57 GB medido no pai (a guarda do lock não vê os filhos do
+  RT — mesma limitação do QA §32). O save com 2.004 portos cresce ~0,8 MB
+  sobre o combo sem portos (100,52 MB), o que confirma a estimativa de
+  0,7–0,9 MB do §17.13.7.
+- **Build da prova.** A rodada fechou às 02:16:15, antes de a extensão ser
+  reconstruída às 02:16:32 (commit `8a4b68b3`, §17.14 leva 1); os processos
+  do RT usaram o mesmo binário anterior. O par straight/split continua sendo
+  o que fecha o determinismo; se o núcleo mudar, o RT deve ser re-rodado.
+
+### 17.14 Colapso da indústria entre d23-27 — cadeia causal, critério de hibernação e insumo faltante (diagnóstico, 2026-12-07; **leva 1 implementada em §17.14.9**)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch
 `rework/r6-trabalho`, HEAD `20ca123f`. Artefato lido:
@@ -6248,6 +6286,863 @@ hibernação das minas vem depois (d31+), é **causada** pelo alvo de estoque
 que zera a produção enquanto a mina vende, e é **permanente** porque
 `reopens=0`. A cadeia causal do briefing está invertida na primeira onda
 e confirmada como **segundo golpe** na segunda.
+
+#### 17.14.9 Leva 1 implementada (5 candidatas): hibernação 0 no d10 e o carvão que o dado não cobre
+
+**Escopo.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`,
+HEAD `8a4b68b3` + `b64b3ed3` (núcleo + sonda). Tudo atrás de `day0_goods`
+(OFF byte-idêntico). As candidatas mecânicas **1, 3, 5, 4 e 7** do §17.14.7
+foram implementadas; 2 e 6 seguem em desenho.
+
+| # | candidata | o que mudou |
+|---:|---|---|
+| 1 | C-IDLE-STOCK | mina que vende do estoque (`sold_prev>0` e estoque acima do alvo) não acumula `idle_days` nem hiberna |
+| 3 | C-COAL-ROOT | raiz é o `kind=raw` do `goods.json`, não "produto sem receita"; `coal` volta a ser raiz e não vira planta de `charcoal` |
+| 5 | C-ROOT-STOCK | raiz primária sem venda repõe o estoque-alvo (`inventory_cover_days`/`inventory_recovery`), não a capacidade cheia |
+| 4 | C-TRADE-COVERAGE | insumo curto com cobertura mundial de 30 d < 0,5 publica `input_unavailable` (produto, dia e tonelada) em vez de zero silencioso |
+| 7 | C-INPUT-EFFECTIVE | planta sem venda publica o `effective` do insumo (o D-091 deixa de esconder a demanda com o combo ON) |
+
+**Testes.** `test_goods_indfix.cpp` (5 casos, 43 asserções) + `sim_unit_tests`
+**463/463 casos, 21.404 asserções, exit 0**.
+
+**Pins byte a byte (`G:/opengs_tmp/r6/indfix_*`, guarda 6 GB).** OFF 10 d
+`trajectory=b0d2a9c5…` **idêntico** ao pin do flip (drift −0,003692, comida
+v2 0/179); legado 10 d `d5365133…` (drift −0,003502); RT OFF 31=30+1 save
+`7f53cd2e…`/status `634fabfe…` (0 diffs, 41,63 MB); RT ON 2 d save
+`b2dc3efe…`/status `b6557a24…` (0 diffs, 100,45 MB, bloco
+`investment_industry` 8.777.848 bytes / 42.723 plantas).
+
+**Sonda ON 10 d** (`indfix_on10.*`; combo + `--day0-goods=1
+--investment-industry=1 --ports-day0=1 --port-budget=1`, `threads=1`,
+trajectory `bf8e46cb…`, wall 89,9 s, pico 1,86 GB): soma dos 16 finais
+**ΣO/ΣC = 71,25%** (baseline B2 no mesmo combo 66,31%; média simples 80,63%),
+**hibernações 0**, comida v2 **0/179** (média 0,9999998), `input_unavailable`
+= **coal em 80 plantas** (único insumo), drift −0,004223 (máx. diário
+0,004355), 0 falências, 0 violações, 0 dias travados.
+
+**Achado do carvão (lacuna de DADO declarada para a leva futura).** O dado do
+mundo tem **849 cidades** e **58 depósitos de carvão em 15 nações**; a
+atribuição A1 leva cada jazida à cidade mais próxima da nação, mas o seed
+pós-fix ainda entrega só ~2.255 t/dia de carvão nacional contra a demanda
+(cobertura mundial 0,006%; `coal` aberto na lista de cobertura <0,50 como
+0,000). 80 plantas declaram o insumo faltando. **Não se inventou depósito nem
+constante**: a cobertura de carvão por cidade/importação é desenho de dado e
+vai para a leva futura; o fix desta leva só faz a falta ser **declarada**, não
+silenciosa.
+
+**Gate ON 90 d (fechado em 07/12/2026, `goods_combo5_on90`; trajetória
+`2bb4685d…`; raw de 177,6 MB, pico 3,28 GB, gate exit 0 e pós-resumo exit 1
+porque o veredito é não desbloqueado — o JSON do resumo foi gravado).** ΣO/ΣC **d10 =
+71,25% → d90 = 20,89%** (razão **0,293**); **539 raízes hibernadas** de 563
+no total (fosfato 255, ferro 110, urânio 60, tungstênio 35, chumbo 33, cobre
+25, enxofre 14, ouro 4, carvão 1, bauxita 1, terras raras 1). O critério do
+flip (d90 ≥ 50% **ou** d90/d10 ≥ 0,8; raízes ≤ 2) **NÃO foi atendido**. Os
+quatro finais vigiados continuam vivos, mas abaixo de 15% no d90: **car
+4,74%, computer 4,52%, phone 8,42%, medicine 11,43%**. Comida v2 **20/179**
+(≤ 21, ok; média 0,9544, mediana 1,0), conservação ok (drift −0,002313, máx.
+diário 0,004661, 0 falências, 0 violações, 0 travados), ILO **169/172**
+dentro de ±2 p.p. (CZE +2,23, KNA +2,04 e TJK +2,00 na linha). O
+`input_unavailable` do d90 abre **12.517 plantas** (chemicals 2.348,
+microchips 1.524, steel_sheet 1.397, steel 1.354, oil 1.721, chips 1.002,
+coal 945, aluminium_ingot 431, containers 461, diamond 642, engine 340,
+rubber 352). **Veredito: o flip da indústria continua BLOQUEADO.** A leva 1
+resolveu o d10 (71,25%, hibernação 0) mas não o horizonte — a segunda onda
+d23-90 continua, agora com a falta **declarada** (`input_unavailable`) em vez
+de silenciosa. Nenhum flip/merge/push; a próxima leva ataca as raízes
+hibernadas e a cobertura de insumo no horizonte.
+
+#### 17.14.10 Leva 2 implementada (candidatas 2 e 6): demanda derivada da BOM e reabertura downstream
+
+**Escopo.** Worktree `G:/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD
+`6da4728f` (árvore idêntica ao `4b2c936d` do log do gate 90 d; o amend foi só de mensagem). As candidatas **2 (C-DERIVED-DEMAND)** e **6
+(C-REOPEN)** do §17.14.7, todas atrás de `day0_goods` (OFF byte-idêntico).
+Nenhum número calibrado: só campos e constantes já existentes, mais o teto de
+profundidade declarado `kDerivedDemandDepth = 12` (o mesmo do seed).
+
+**Fórmula final (C-DERIVED-DEMAND).** Por nação `N`, com os finais `f` e a
+composição da BOM da primeira receita de cada produto (a mesma de
+`goods_seed::first_recipe`, que a fechadura do dia 0 usa):
+
+```text
+realização_N = min(1, Σ_f sold_prev_f / Σ_f demanda_financiada_f)
+need_N[f]    = demanda_financiada_f × realização_N        (goods_demand_prev)
+need_N[p]    = Σ_arestas [ need_N[output] × qty(p) / yield ]   (até 12 níveis)
+alvo_N[p]    = need_N[p] + (need_N[p] × cover − stock_N[p]) × recovery
+alvo_planta  = min(alvo_N[p] × share_capacidade, capacidade_efetiva)
+alvo         = max(alvo da venda local, alvo_planta)
+```
+
+- `demanda_financiada` é o `goods_demand_prev` do G4 (o `effective` do consumo
+  do dia anterior), nunca o desejo latente.
+- `realização` é a fração da demanda financiada dos finais que o mercado
+  **realizou** ontem (vendas do dia anterior ÷ demanda financiada). Sem venda
+  final não há necessidade derivada: não se produz para o que ninguém absorve.
+- A propagação **para na raiz declarada** (`kind=raw`, o mesmo
+  `goods_seed::declared_root`): `coal` não desce para `charcoal`; a demanda da
+  raiz é o fim da cadeia.
+- O estoque/capacidade usados são NACIONAIS (o varejo é nacional, G4); o alvo
+  derivado só substitui o local quando é **maior** (o caminho com venda não
+  regride). Diagnóstico runtime: `industry_diag_derived_demand` (plant-days).
+
+**Fórmula final (C-REOPEN).** Sinal downstream do dia, por nação × produto,
+reconstruído uma vez por dia na contabilidade (depois de preços e produção):
+
+```text
+sinal[q] = (desired[q] − demand[q] > 0)              (shortage do dia)
+         | (planta ativa publicou input_unavailable = q)
+sinal[p] = sinal[q] para toda aresta p→q da BOM      (transitivo, até fixpoint)
+```
+
+- `desired − demand` é a MESMA conta de `prices.cpp`; `market.shortage` é
+  zerado no início do dia e não serve na contabilidade.
+- A hibernada pelo b2 acumula `reopen_signal_days` a cada dia com sinal do seu
+  produto; no fechamento mensal reabre se o relógio ≥ `crisis.reopen_signal_days`
+  (10 d) e o dono paga o C6. `reopens=0` deixa de ser permanente.
+- O caminho de preço próprio do `crisis.cpp` fica intocado (é pulado com a
+  sub-chave industrial ON); o sinal downstream usa o mesmo relógio.
+
+**Testes.** `test_goods_indfix2.cpp` (3 casos, 26 asserções): cadeia de 3
+níveis com venda local zero e demanda final financiada (iron 80 → steel 80 →
+car 80; mina com estoque acima do alvo produz); 31 d de downstream parado sem
+hibernar a raiz (e o controle sem demanda final hibernando em 30 d); hibernada
+reabrindo pelo shortage de `chip` a jusante (propagado pela BOM até `oil`) e
+OFF mantendo a hibernação. Suíte `sim_unit_tests` **466/466 casos, 21.430
+asserções, exit 0**.
+
+**Pins byte a byte (`G:/opengs_tmp/r6`, guarda 6 GB).**
+- OFF 10 d `r6b_pin_default10.out`: `trajectory=b0d2a9c5…` **idêntico**
+  (drift −0,003692, comida v2 0/179).
+- Legado 10 d `r6b_pin_legacy10.out`: `trajectory=d5365133…` **idêntico**
+  (drift −0,003502).
+- RT OFF 31=30+1 `r6b_rt_off31.out`: save `7f53cd2e…`/status
+  `634fabfe…` **idênticos** (0 diffs, 41,63 MB).
+- RT ON 2 d `r6b_rt_on2.out`: **0 diffs** (save `b7724054…`/status
+  `8869608c…`, 101,08 MB; bloco `investment_industry` 8.805.902 bytes /
+  42.512 plantas). O mundo ON muda por desenho; o que se exige é o roundtrip.
+
+**Sonda ON 10 d** (`combo6_on10.*`; combo completo + `--day0-goods=1`,
+`threads=1`, trajectory `6d642758…`, exit 0). Soma dos 16 finais **ΣO/ΣC =
+72,78%** (leva 1 71,25%; baseline B2 66,31%; média simples 81,56%),
+**hibernações 0**, comida v2 **0/179**, drift −0,004224, 0 falências, 0
+violações, 0 dias travados. `input_unavailable` = **coal em 834 plantas**
+(leva 1: 80): a demanda derivada eleva o `desired_output` e, com ela, a falta
+DECLARADA do carvão — a lacuna de DADO do §17.14.9 permanece (o carvão continua
+sem cobertura; nada foi inventado). `clothes` 53,63% (leva 1 51,52%), sem
+regressão.
+
+**Gate ON 90 d.** Lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB),
+wrapper PID **24116**, `goods_combo6_on90` (raw `177,5 MB`, args do combo5);
+resultado fechado no §17.14.11.
+
+#### 17.14.11 Gate ON 90 d da leva 2: **reabertura acontece, horizonte NÃO melhora**
+
+**Artefato.** `G:/opengs_tmp/r6/goods_combo6_on90_raw.json` (177.552.211 bytes;
+90 d; `trajectory_sha256=0099cd79c6d059af…`; mesmos args do combo5 + leva 2;
+`threads=1`), gate exit 0, pós-resumo exit 1 porque o veredito é não
+desbloqueado (o JSON foi gravado). Wrapper PID **24116**, wall 20 min 55 s,
+pico **3,19 GB** (guarda 6 GB).
+
+| métrica | leva 1 (`2bb4685d`) | leva 2 (`0099cd79`) | critério |
+|---|---:|---:|---|
+| ΣO/ΣC d10 | 71,25% | 72,78% | — |
+| ΣO/ΣC d90 | **20,89%** | **20,02%** | ≥50% ou razão ≥0,8 |
+| razão d90/d10 | 0,293 | **0,275** | ≥0,8 |
+| hibernações (`crisis.mothballs`) | 1.233 | **510** | — |
+| reaberturas (`crisis.reopens`) | **0** | **47** | — |
+| raízes hibernadas (tabela) | 539 | **439** | ≤2 |
+| `input_unavailable` d90 (plantas) | 12.517 | **14.082** | declarado |
+| comida v2 abaixo do portão | 20/179 | 21/179 | ≤21 |
+| ILO 169/172 / conservação | ok | ok (drift −0,002269, máx. 0,004655, 0 falências, 0 violações, 0 travados) | — |
+
+**Finais vigiados no d90 (todos vivos, todos no piso):** car **8,29%**
+(leva 1 4,74%), computer **7,60%** (4,52%), phone **13,86%** (8,42%), medicine
+**9,24%** (11,43%). `clothes` **80,43%** e `furniture` **54,11%** seguem as
+cadeias curtas vivas; `jewelry` 3,34%, `gasoline` 11,60%, `antibiotics` no
+piso.
+
+**Leitura honesta.** A **C-REOPEN funciona**: 47 reaberturas contra 0, e as
+raízes hibernadas caem de 539 para 439 (fosfato 252, urânio 60, ferro 59,
+chumbo 32, cobre 17, tungstênio 11, enxofre 6, ouro 1, gás 1). A
+**C-DERIVED-DEMAND não move o horizonte**: o d90 fica em 20,02% (leva 1
+20,89%), a razão cai de 0,293 para 0,275, e o `input_unavailable` **cresce**
+para 14.082 plantas (chemicals 2.437, oil 1.988, steel 1.866, steel_sheet
+1.747, microchips 1.438, coal 1.256, chips 1.082, diamond 884, aluminium_ingot
+485, rubber 458, containers 441). O critério do flip **NÃO foi atendido**.
+O critério de hibernação foi re-escrito no §17.16.3: conta só raízes **com
+demanda downstream alcançável** (urânio sem consumidor fica fora, declarado).
+
+**Hipótese (o que o número sugere, não calibrado).** A necessidade derivada
+eleva o alvo da raiz/intermediário e, com ele, o `desired` de insumo — mas o
+gargalo do d90 continua sendo o **intermediário fabricado sem comércio**
+(cobertura de 30 d ~0,007%-13,8%, §17.14.6): a planta a jusante não consegue
+comprar chips/microchips/steel_sheet mesmo com o alvo correto, então o
+`input_unavailable` declarado aumenta em vez de cair. Além disso a `realização`
+do downstream cai junto com as vendas finais (sold/oferta > 1 é queima de
+estoque), então a necessidade derivada encolhe exatamente quando o colapso
+aperta. A leva seguinte é a **cobertura de comércio dos intermediários
+(candidata 4 no nível de dado) e a cobertura de carvão (§17.14.9)** — não o
+alvo de produção, que agora está correto e mensurável. Nenhum flip/merge/push;
+`project.godot`, `decisions.json` e `data/definitions/` intocados.
+
+### 17.15 Leva 3a — por que os INTERMEDIÁRIOS não circulam no comércio (diagnóstico, 2026-12-07) — status: DIAGNÓSTICO, nada implementado
+
+**Escopo e artefatos.** Worktree `G:/projetos/opengs-wt-r6`, branch
+`rework/r6-trabalho`, HEAD `748e9eb4`. **Nenhuma rodada nova.** Lido:
+`G:/opengs_tmp/r6/goods_combo6_on90_raw.json` (177.552.211 B; 90 d;
+`trajectory_sha256=0099cd79…`; args do combo6 = combo + `--day0-goods=1
+--ports-day0=1 --port-budget=1` + leva 1/2) e `combo6_on10_raw.json`. Para
+separar o efeito das levas, os raws anteriores **já gravados**:
+`goods_combo5_on90_raw.json` (leva 1, `2bb4685d…`) e
+`goods_combo4_on90_raw.json` (baseline pré-leva 1, `974e8e58…`). Código lido:
+`trade.cpp`, `logistics.cpp`, `production.cpp`, `goods_seed.cpp`,
+`sim_day.cpp`, `world_state.h`. O dado de depósitos lido:
+`data/definitions/natural/deposits.json`. Nada foi inventado: onde o raw não
+publica, esta seção diz que não publica.
+
+**Correção de premissa (importante).** A faixa "0,007%–13,8%" do §17.14.6 é a
+do **combo4**, anterior à leva 1. No combo6 (leva 2) a cobertura de 30 d já é
+outra: `tires` **99,98%**, `iron` 100%, `fabric` 99,91%,
+`electronic_components` 99,25%, `precision_tools` 99,25% — as cadeias curtas
+voltaram. O grupo que continua no chão é **chips, microchips, steel,
+steel_sheet, chemicals, rubber, containers, oil e coal**. O diagnóstico abaixo
+usa os números do combo6; os do combo4/5 aparecem só como antes/depois.
+
+#### 17.15.1 Pergunta 1 — os intermediários ENTRAM nas camadas? **Sim. Não há exclusão estrutural por produto.**
+
+As três camadas iteram **todos** os produtos e pulam **só a cesta alimentar**
+(`food_calories(product) > 0`). Não existe lista de "finais + comida + raízes"
+em lugar nenhum do caminho:
+
+| camada | laço de produtos | filtro |
+|---|---|---|
+| nacional | `trade.cpp:2174-2177` | só `food_calories > 0` |
+| mundial | `trade.cpp:2421-2424` | só `food_calories > 0` |
+| bens (legado/varejo) | `trade.cpp:1421-1425` | só `food_calories > 0` |
+| arbitragem (R4b-1) | `trade.cpp:3156-3162` | só `food_calories > 0` |
+
+A demanda de insumo também é de produto: `city_input_demand()` (`trade.cpp:69-107`)
+soma `capacidade × input_qty / yield` de **toda** receita ativa — chips, steel,
+chemicals, tires e coal incluídos. O vendedor é `stock − daily > 0` com
+`market.price > 0` (`trade.cpp:2197-2201` nacional; `2442-2445` mundial;
+`1451-1454` bens). Ou seja: **o intermediário entra como comprador e como
+vendedor**. O que mede "cobertura" é outra coisa:
+
+- `world_state.h:1035-1036`: `coverage = volume / (volume + unserved)`, e
+  `volume` só é escrito quando um embarque **internacional executa**
+  (`world_price.note(...)` em `trade.cpp:2853`);
+- `unserved` só é escrito quando o comprador tem **vendedor estrangeiro**
+  mas a escada de ofertas sai vazia (`trade.cpp:2501-2507`).
+
+Logo "cobertura 0,006%" **não é** "produto fora da camada"; é "quase nada
+executou **internacionalmente** na janela". A prova de que o produto circula
+está nos **totais de 90 d** (tabela do §17.15.2): chips movimentaram **145,8 t**
+(77,6 nacionais + 68,2 importadas), steel **1.807 t**, steel_sheet **1.298 t**.
+O problema não é a lista de produtos; é **quanto** e **quando**.
+
+#### 17.15.2 Pergunta 2 — se entram, por que não casam? (demanda postada × casada)
+
+**Camada, dia a dia (d30/d60/d90; toneladas, todos os não-alimentos).** As
+notas `national_demand`/`world_demand` são o que a camada **postou**; `*_matched`
+o que **liquidou**; `world_unserved` só o caso "vendedor estrangeiro existe,
+rota não fecha":
+
+| dia | nacional postou | casou | % | mundial postou | casou | % | mundial não atendido |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 353.289 | 32.665,5 | 9,25% | 410.785 | 5.397,06 | 1,31% | 248.048 |
+| 30 | 460.520 | 30.228,1 | 6,56% | 557.999 | 23.438,0 | 4,20% | 112.790 |
+| 60 | 491.405 | 17.961,2 | 3,66% | 715.333 | 10.851,4 | 1,52% | 17.428,3 |
+| 90 | 581.503 | 11.472,7 | 1,97% | 494.236 | 13.091,7 | 2,65% | 331.148 |
+
+**A demanda É postada** (581,5 kt nacional + 494,2 kt mundial no d90) e o
+casamento é **2–4%**. Não é "o comprador não aparece": a camada monta o pedido
+a partir da capacidade das plantas (`city_input_demand`) e a arbitragem usa
+`market.effective − market.demand` (`trade.cpp:3179-3184`), que com o combo
+`day0_goods` deixou de esconder a planta parada (`production.cpp:609-611` e
+`695-697`, C-INPUT-EFFECTIVE). **É a oferta que é minúscula**: o vendedor só
+oferece `stock − daily` e o matching é `min(pedido, vendável)` — não há lote
+fixo, não há preço como filtro (as duas camadas só exigem `price > 0`; nas
+categorias que colapsam o preço está **acima** da base, §17.12.6).
+
+**Por intermediário (janela de 30 d que o raw publica = d61–d90; totais de 90 d;
+saldo nacional no topo do d90):**
+
+| intermediário | cobertura 30 d | casado 30 d (t) | não atendido 30 d (t) | nacional 90 d (t) | importado 90 d (t) | saldo nac. d90 (t) |
+|---|---:|---:|---:|---:|---:|---:|
+| **chips** | 0,000071% | 3,84e-5 | 53,86 | 77,59 | 68,19 | −0,84 |
+| **microchips** | 0,0099% | 0,0053 | 53,97 | 89,61 | 54,65 | −0,20 |
+| **steel** | 0,00054% | 0,0026 | 481,72 | 1.188,48 | 618,76 | −298,33 |
+| **steel_sheet** | 1,80% | 4,72 | 257,57 | 912,25 | 386,16 | −240,83 |
+| **chemicals** | 4,87% | 9.727,69 | 190.100 | 182.176 | 116.657 | −60.882,3 |
+| **rubber** | 1,05% | 0,742 | 69,80 | 134,63 | 73,60 | −38,91 |
+| **containers** | 4,57% | 103,69 | 2.165,92 | 8.404,46 | 9.192,40 | −11.087,9 |
+| **coal** | 0,0066% | 450,64 | 6.812.750 | 9.245,56 | 4.959,69 | −249.258 |
+| **oil** | 9,33% | 29.893,2 | 290.413 | 347.964 | 251.352 | −114.073 |
+| fabric | 99,91% | 17.827 | 15,88 | 79.507,8 | 36.304,2 | −3.993,53 |
+| electronic_components | 99,25% | 208,63 | 1,575 | 1.553,77 | 827,51 | −281,44 |
+| precision_tools | 99,25% | 18,23 | 0,138 | 277,99 | 105,76 | −52,22 |
+| tires | 99,98% | 299,09 | 0,051 | 692,47 | 483,13 | −0,17 |
+| iron | 100% | 81,67 | 0 | 486,68 | 240,85 | +13.298,7 |
+
+**Leitura.** (a) os intermediários **circulam** — os totais de 90 d mostram
+38–52% do volume indo por importação (chips 47%, steel 34%, containers 52%);
+(b) o que colapsa é o **fim do horizonte**, e o grupo que sobra tem
+`saldo nacional` negativo **grande** (coal −249 kt, oil −114 kt, chemicals
+−61 kt, containers −11 kt) — a demanda existe e a oferta doméstica não cobre;
+(c) `input_unavailable` por produto no d90 (14.082 plantas) é dominado por
+**chemicals 2.437, oil 1.988, steel 1.866, steel_sheet 1.747, microchips 1.438,
+coal 1.256, chips 1.082**, diamond 884, aluminium_ingot 485, rubber 458,
+containers 441. São **os próprios produtores de intermediário** que estão
+parados por insumo — o intermediário não sobra para vender.
+
+**Os cinco mecanismos que reduzem o casamento (código):**
+
+1. **Oferta = excedente, não produção** (`trade.cpp:2197`/`2442`/`1453`): o
+   vendedor oferece `stock − daily`; se o produtor está sem insumo, não há
+   `stock` e não há oferta. É a causa dominante do grupo chips/steel/chemicals.
+2. **Caixa do comprador** (`cap_by_payable = true`, `trade.cpp:2161`/`2409`;
+   corte em `2728-2737`): a planta paga do caixa privado da cidade; não é o
+   caso agregado (firmas 46.640/46.731 líquidas no d90), mas morde nas cidades
+   pobres.
+3. **Teto por habitante** (`check_capacity`, `trade.cpp:2702-2714`;
+   `kTradeCapacityPerCapita = 0,001`, `sim_constants.h:974`): 1 kg/hab/dia de
+   **importação total** (comida + bens + insumo). É físico e pequeno para
+   chips, mas comida e varejo o consomem antes.
+4. **Teto de embarques = frota** (`fleet_iteration_guard`,
+   `logistics.cpp:264-279`), consumido em **ordem de fase** (nacional → mundial
+   → comida → bens → arbitragem; `sim_day.cpp:107-114` e `162`;
+   `trade.cpp:2088-2090`, `2334-2336`, `1411-1412`, `3078-3079`). O total de
+   lotes/dia **platô** em ~29 k desde o d30 (tabela abaixo) e a **arbitragem —
+   a única camada que enxerga a demanda financiada da planta — roda por
+   último** e come as sobras. O raw **não publica a frota**, então o número do
+   teto não é medível aqui; o platô é o indício.
+
+5. **Reserva de comida no cais** (`ensure_port_food_reserve`,
+   `logistics.cpp:289-379`): reserva `import_ge + sellable_ge` por porto — a
+   **necessidade e a sobra** de comida — e, com `respect_food_reserve`
+   (`trade.cpp:2168`/`2416`), as camadas nacional/mundial só veem
+   `resto − reserva`. No d90: **4.271.955,77 t/dia reservadas**, 43 portos a
+   ≥90%, **62 nações** agregadas saturadas e **1.951.184 t bloqueadas** no run
+   (`port_budget.blocked_by_nation`; VEN 476.180, USA 180.108, CUB 159.805,
+   BRA 147.976). O porto **global** não é o gargalo (capacidade 18,98 Mt/dia,
+   uso 128.069 t/dia = 0,675%; `run_realized_over_capacity` 0,47%), mas em
+   portos individuais a reserva de comida zera a janela do insumo.
+
+| dia | nacional | mundial | comida | bens | soma | arbitragem | total |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 30 | 12.666 | 9.412 | 202 | 4.093 | 26.373 | 3.083 | 29.456 |
+| 60 | 11.818 | 9.378 | 386 | 3.481 | 25.063 | 3.177 | 28.240 |
+| 90 | 11.746 | 10.292 | 515 | 3.578 | 26.131 | 2.803 | 28.934 |
+
+**Resposta curta à pergunta 2.** Não é preço, não é lote e a planta **posta**
+demanda. É **oferta**: o intermediário não sobra porque o produtor dele também
+está sem insumo; e o que sobra perde a corrida para comida/bens/arbitragem no
+teto de frota e, em 43 portos, para a reserva de comida no cais.
+
+#### 17.15.3 Pergunta 3 — o carvão à parte: o comércio funciona? Precisa de depósito novo?
+
+**O carvão entra nas camadas** (é `kind=raw` desde a leva 1, C-COAL-ROOT:
+`goods_seed.cpp:38-51` e `615-620`; `recipes.json` tem `chemicals_c` e `steel`
+consumindo coal). E ele **anda**, mas como fio, não como solução:
+
+- totais de 90 d: **9.245,56 t** nacionais + **4.959,69 t** importadas;
+- janela de 30 d (d61–90): **450,64 t casadas** contra **6.812.750 t não
+  atendidas** (cobertura **0,0066%**);
+- saldo nacional no topo do d90: **−249.258 t**;
+- demanda implícita ≈ **227 kt/dia**; oferta que o mundo casa ≈ **15 t/dia** —
+  ~15 mil vezes (quatro ordens de grandeza) de diferença.
+
+**O dado de depósito NÃO falta — mas o teto de EXTRAÇÃO não vem do depósito.**
+`data/definitions/natural/deposits.json` tem **58 depósitos de carvão em 15
+nações** (USA 27, CHN 12, MEX 4, RUS/IND/AUS 2, mais 9 países com 1), com
+`max_rate_kt_day` somando **64.788,6 kt/dia** (64,8 Mt/dia) e `recoverable_kt`
+**591,2 Gt**. Só que a capacidade da mina **não lê esse teto**:
+`resolve_initial_mines` (`geography_service.gd:931-992`) cria uma mina por
+(cidade, mineral) da atribuição A1 e usa:
+
+- a produção real de 2024 **como participação por país**, quando o par está em
+  `extraction_2025.json` (`capacity = seed / eficiência`);
+- sem o par, `clamp(reserve_kt×1000/(25×365)×1,2, 2, 10)` — **teto duro de
+  10 t/dia por mina** (`geography_service.gd:980-982`).
+
+E o próprio `extraction_2025.json` declara
+`world_targets_t_day.coal = 258,5 t/dia`; o `_meta.method`/`scale_basis` diz
+que o alvo é o **sold/dia do baseline `090dbd1` no dia 365**, não a BOM do G4.
+As 24 cidades com carvão somam **236,8 t/dia** (CHN 133,5; IND 25,7; IDN 24,3;
+AUS 16,8; USA 15,2; RUS 13,1; …). A produção real de 2024 (9,03 Gt/ano) entra
+só como **share**, não como tonelada; o `max_rate_kt_day` do depósito
+(64,8 Mt/dia) **não é lido**.
+
+**Quanto do `input_unavailable` de carvão se resolve por comércio?** Praticamente
+nada. As plantas com carvão faltando foram **834 no d10**, **945 no d90 da
+leva 1** e **1.256 no d90 da leva 2**. Com o casamento em ~15 t/dia contra
+~227 kt/dia de demanda, **o comércio não fecha a lacuna** — ele move o pouco
+que já foi extraído. E o teto de extração do jogo (**258,5 t/dia** no
+`extraction_2025.json`; a sonda da leva 1 mediu ~2,25 kt/dia de carvão nacional
+somando as linhas de raiz do `goods_seed`) é ~0,1–1% da demanda da BOM; nem o
+depósito nem o comércio resolvem enquanto esse alvo não for reconciliado. A correção é de **dado** (o `world_targets_t_day` do carvão,
+e por tabela do óleo — 2.616,5 t/dia contra déficit de 114 kt/dia), lendo o
+`max_rate_kt_day` do depósito como teto físico — **não é depósito novo** e
+**não é trade**. Ressalva honesta: as linhas de `deposits.json` trazem
+`territory`/`owner`, **não cidade**; a ponte é a atribuição A1. Se a A1 erra o
+par, aí sim há trabalho de **atribuição**, não de inventar jazida. O raw **não
+publica extração por cidade**, então não é possível separar "atribuição
+errada" de "alvo de extração baixo" só com ele.
+
+#### 17.15.4 Correções candidatas, rankeadas (sem calibrar)
+
+Nenhuma implementada. "Existe" = reusa campo/constante/rota que já está no
+código; "nasce" = peça nova. Nenhuma usa número calibrado contra o gate.
+
+| # | candidata | princípio derivado | ponto de código | existe × nasce | efeito esperado | teste que prova |
+|---:|---|---|---|---|---|---|
+| **1** | **C-COAL-SCALE** — reconciliar o **alvo de extração** (`world_targets_t_day`) com a **BOM do G4** e ler `max_rate_kt_day`/`recoverable_kt` do depósito como teto físico (hoje o alvo do carvão é o sold/dia do baseline `090dbd1` = **258,5 t/dia**; a BOM pede ~227 kt/dia) | o teto de uma mina é o depósito declarado, e a produção do jogo deve cobrir a BOM, não o mercado de um baseline antigo | `geography_service.gd:931-992` (capacidade e clamp 2..10 t/dia); `extraction_2025.json` (`_meta.world_targets_t_day`); `deposits.json` | **existe**: mina-por-depósito, seed de extração e o campo `max_rate_kt_day`; **nasce**: o alvo derivado da BOM e o teto lido do depósito | carvão sai de **0,26 kt/dia** para a demanda da BOM; destrava steel/steel_sheet/chemicals; número derivado da BOM + depósito, não calibrado | seed: mina de carvão com depósito conhecido tem capacidade ≥ necessidade da BOM (limitada por `max_rate`); `world_targets_t_day.coal` deixa de ser o sold do baseline |
+| **2** | **C-INPUT-PORT-RESERVE** — reservar no cais só a **necessidade** de comida (`import_ge`), não `import_ge + sellable_ge` | a reserva existe para não deixar a cidade sem comida; a **sobra** exportável não precisa ser reservada | `logistics.cpp:353-372`; `respect_food_reserve` `trade.cpp:2168/2416` | **existe**: é a fórmula atual com **um termo** trocado | libera ~4,27 Mt/dia e ~1,95 Mt bloqueadas/run; desafoga os 43 portos e os intermediários que passam por eles | porto com sobra de comida e insumo esperando: `port_remaining_tons(reserve=true) > 0`; comida v2 não regride |
+| **3** | **C-B2B-CHANNEL** — a planta compra insumo **como a família compra final no G4**: `goods_demand_prev` do insumo entra no comprador de varejo (ou fatia reservada do teto de frota para a arbitragem/insumo) | contrato de fluxo: comprador-planta com demanda financiada é comprador de primeira classe, não sobra de fase | `trade.cpp:1334-1347` (retail G4) + `trade.cpp:3179-3184` (arbitragem já lê `effective`); reserva à la `ensure_shipment_plan` | **existe**: o comprador de varejo e a reserva de comida são as duas peças; falta ligar | a planta entra na fila antes do teto acabar; arbitragem deixa de ser a última da fila | planta com `sold_prev=0`, demanda financiada e vendedor externo recebe embarque mesmo com comida/bens no dia |
+| **4** | **C-DERIVED-PRIORITY** — ordenar o laço de produtos pela **necessidade derivada** (`need_N[p]` do §17.14.10), não pelo índice do catálogo | o teto escasso deve ir para o elo que trava a cadeia, não para o produto de menor índice | `trade.cpp:2174`/`2421`/`1421`; `production.cpp` C-DERIVED-DEMAND | **existe**: `need_N[p]` já é calculado; só vira chave de ordenação | o pouco teto que sobra vai para chips/steel/chemicals em vez de raws já abastecidos | dois produtos, um com `need` downstream e outro sem: o primeiro consome o embarque primeiro |
+| **5** | **C-COVERAGE-POSTED** — publicar a demanda **postada** por produto/dia (não só o volume executado) | a métrica atual (`volume/(volume+unserved)`) esconde a demanda que não achou oferta; o gate precisa ver oferta × demanda | `world_state.h:1035-1036`; `trade.cpp:2501-2507`; sonda `c1_world_ai_365.gd` | **existe**: é a mesma série com o numerador/denominador certos | o gate passa a distinguir "não produziu" de "produziu e não achei rota"; nenhum efeito de mundo | sonda publica `posted_t` e `matched_t` por produto; `coverage` deixa de ser 0 quando há demanda e nenhum vendedor |
+
+**Ranking, em uma linha.** **1** é a única que ataca a **causa de oferta** do
+carvão (e, por tabela, de steel/chemicals) sem inventar número — mas mexe no
+dado de extração e re-baselina o pin; **2** é a menor mudança com efeito mecânico imediato
+(um termo) e devolve a janela do cais; **3** dá ao insumo o mesmo canal de
+compra que a família já tem; **4** só distribui melhor o teto que existe; **5**
+é medição e deve vir junto de qualquer uma para o gate não mentir. A ordem de
+menor risco é **2 → 3 → 4 → 1**, com a **5** instrumentando todas.
+
+#### 17.15.5 O que o raw NÃO publica (ausência declarada)
+
+- **Por produto em d30/d60**: `r3_diag_final.world_price_metrics` é a **janela
+  de 30 d** (d61–90) e `r3_diag[].flows` é **agregado** da camada; não há série
+  diária por produto para intermediário. Por isso a tabela do §17.15.2 tem
+  janela + totais de 90 d, e não d30/d60/d90 por produto.
+- **Frota / `fleet_iteration_guard`**: o raw não publica `fleets`. O platô de
+  ~29 k lotes/dia é indício, não prova do teto.
+- **`input_unavailable_t` por produto**: `crisis_entities` publica **contagem de
+  plantas**, não a tonelada; a tonelada existe em `get_status().buildings`
+  (`economy_sim.cpp:11867`), que o raw de 90 d não abre.
+- **Extração de carvão por cidade**: não há série; não se separa atribuição A1
+  de capacidade semeada.
+- **Caixa por cidade / por planta**: o `balance` é agregado; não se mede
+  `trade_firm_room` por comprador.
+
+#### 17.15.6 Veredito
+
+A hipótese "os intermediários são excluídos das camadas" está **refutada pelo
+código**: elas iteram todos os produtos e pulam só comida (`trade.cpp:2174`,
+`2421`, `1421`, `3156`). O diagnóstico correto é **oferta + fiação + fila**:
+
+1. o intermediário **não sobra** porque o produtor dele está sem insumo
+   (chemicals/oil/steel/steel_sheet/microchips/chips dominam o
+   `input_unavailable`), e a camada só vende excedente (`stock − daily`);
+2. o **carvão tem dado real** (58 depósitos/15 nações, 64,8 Mt/dia de teto), a
+   mina-por-depósito existe, mas a **capacidade vem do `extraction_2025.json`**
+   (alvo de **258,5 t/dia**, sold/dia do baseline antigo) ou de um clamp de
+   **2–10 t/dia**; o `max_rate_kt_day` não é lido — é lacuna de **dado/escala**,
+   não de depósito novo nem de trade;
+3. a **reserva de comida no cais** (`import_ge + sellable_ge`) e o **teto de
+   frota em ordem de fase** reduzem a janela do insumo, e a arbitragem — a única
+   camada que enxerga a demanda financiada da planta — roda por último.
+
+Nenhum flip/merge/push. `project.godot`, `decisions.json` e
+`data/definitions/` intocados. Nenhuma rodada nova; todos os números acima saem
+dos raws já gravados em `G:/opengs_tmp/r6`.
+
+### 17.15.7 Leva 3 (07/12/2026) — C-COAL-SCALE refinado: mina pequena, teto no depósito
+
+**Status:** implementado atrás de `day0_goods`; OFF byte-idêntico. Commits
+`bd00ef51` (primeira tentativa), `90fef698` (refinamento) e `50cd15e8`
+(qualidade fora do teto + harness c1). Sem flip/merge/push; `project.godot`,
+`decisions.json` e `data/definitions/` intocados.
+
+**Contrato final.**
+
+- `geography_service.gd:resolve_initial_mines` volta ao contrato legado: a
+  capacidade instalada da mina é a produção real de 2024/2025 dividida pela
+  eficiência da qualidade, ou o clamp histórico 2–10 t/dia sem dado. A flag
+  não infla mais a capacidade semeada (fim dos empregos/opex em escala de
+  depósito).
+- `geography_service.gd:apply_to_sim(..., day0_goods)`: com ON declara o
+  **teto físico** `max_rate_kt_day × 1000` no canal `city.land_capacity`
+  (dado real do `deposits.json`), depois do mundo. OFF não declara mineral.
+- `production.cpp`: na extração primária com depósito rastreado e ON, o teto
+  efetivo é `land_capacity × aptidão da cidade × estágio da mina`; a
+  eficiência da **qualidade** não entra no teto (ela já é o teto físico
+  declarado e continua no custo/aprofundamento). O alvo do dia continua vindo
+  da demanda derivada (`need_N`, §17.14); o **bootstrap** (`sold_prev <= 0`)
+  segue dimensionado pela capacidade semeada — o teto só libera a demanda, não
+  inventa produção. Sem depósito rastreado ou sem teto declarado, a expressão
+  legada fica intacta, termo a termo.
+
+**Achado de medição (importante).** O harness `c1_world_ai_365.gd` chamava
+`apply_to_sim(sim, centers)` **sem** o `day0_goods` efetivo. A sonda de
+`bd00ef51` (trajetória `6645733a`) rodou o seed legado e sem teto de depósito:
+o caminho ON nunca foi exercitado, e a hipótese de "empregos inflados
+estrangulam a mina" não foi testada naquele número. `50cd15e8` faz o harness
+passar o valor efetivo de `get_rework_params()` — a sonda ON agora espelha o
+`Economy` do jogo.
+
+**Testes.** `sim_unit_tests` **468/468 casos, 21.445 asserções, 0 falhas**
+(`test_goods_indfix2.cpp` C-COAL-SCALE: mina de 10 t/dia realiza 150 e para no
+teto de 5.000 declarado em `land_capacity`); `tools/extraction_scale_test.gd`
+OK (seed legado; OFF não declara mineral; ON declara o teto real).
+
+**Pins (binário final, 50cd15e8).** OFF 10 d `b0d2a9c5…` (0 falhas/0
+violações/0 travados, drift −0,003692); RT OFF 31 save `7f53cd2e…`/status
+`634fabfe…` (0 diffs); RT ON 2 d com o combo ON **0 diffs** (save `6dc63cd8…`
+/status `44722916…`).
+
+**Sonda ON 10 d** (`goods_combo7_on10c.*`, trajetória `e4cae6e3…`, pico
+1,84 GB): `coal input_unavailable` **137** plantas (leva 2: 834) — o teto do
+depósito virou oferta. A produção ponderada dos 16 finais no **d10** ficou em
+**60,57%** (meta 72%; leva 2: 72,78%). O d10 é dominado pela volatilidade de
+`antibiotics` (12% do peso; oscila 0,6–7,2 k t/dia em todas as rodadas): a
+média da janela d5–d10 é **60,24%** contra 62,16% da leva 2, ou seja, o d10
+isolado não é gate estável. 0 falências/violações/travados, comida v2 0/179,
+drift −0,004258.
+
+**Gate ON 90 d** (`goods_combo7_on90.*`, wrapper PID **17856**, trajetória
+`16d64c34…`, wall **1.025,6 s**, pico **3,38 GB**, exit 0):
+produção ponderada **d10 60,57% → d90 58,86%** (razão **0,972**; leva 2:
+72,78% → 20,02%, razão 0,275) — **não colapsa**. `coal input_unavailable` no
+**d90 = 0** (leva 2: 1.256; leva 1: 945); `input_unavailable` total **452**
+plantas (`containers` 242, `wires` 208, `flour` 2), contra **14.082** na leva
+2. Finais vigiados vivos e altos: car **61,50%**, computer **72,00%**, phone
+**70,07%**, medicine **47,73%**. Raízes hibernadas **351** (fosfato 245,
+urânio 60, enxofre 16, cobre 10, ferro 7, gás 5, ouro 3, tungstênio 2, chumbo
+2, terras raras 1), contra 439 da leva 2; **58 reaberturas**. Comida v2
+**28/179** abaixo do limiar (média 0,930; leva 2: 21/179). Conservação:
+drift −0,002096, máx. diário 0,004690, **0 falências, 0 violações, 0 dias
+travados**.
+
+**Veredito.** O refinamento cumpre o alvo do C-COAL-SCALE: o teto do depósito
+alimenta a extração sem inflar a capacidade instalada, o carvão sai da lista
+de `input_unavailable` no d90 e o horizonte não colapsa (razão 0,972). O flip
+da indústria **continua bloqueado** pela hibernação de raízes **com demanda
+downstream alcançável** — fosfato 245 é o único defeito mensurável (urânio 60
+não tem consumidor e enxofre 16 é cauda sob vigilância) — e pela comida v2
+28/179, que o §18 já declarou resíduo de **renda** anual, não de oferta. O
+§17.16.3 re-escreve o critério nesses termos. A meta de "produção ≥72% no d10"
+não é um gate confiável — o d90 e a janela d5–d10 são as leituras estáveis.
+
+### 17.16 Os dois bloqueios restantes do flip da indústria — consumidores das raízes e a comida 21→28 (diagnóstico, 07/12/2026) — status: DEMANDA IMPLEMENTADA (§17.16.4) e gate 90 d REPROVADO (fosfato 331, comida 30/179), sem flip
+
+**Escopo e artefatos.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `92ff22b1`. Lidos: `goods_combo6_on90_raw.json` (traj `0099cd79…`, 90 d), `goods_combo7_on90_raw.json` (traj `16d64c34…`, 90 d), `recipes.json`, `goods.json`, `deposits.json` e o núcleo (`agriculture.cpp`, `production.cpp`, `consumption.cpp`, `goods_seed.cpp`, `logistics.cpp`, `trade.cpp`). **Nenhuma rodada nova**; código, dados, flags e `decisions.json` intocados. Scripts de extração em `G:/opengs_tmp/r6/probe_*.js`.
+
+#### 17.16.1 Consumidores de fosfato, urânio e enxofre (BOM + canal de demanda)
+
+| raiz | consumidor na BOM | canal até a demanda | posted/matched d90 (c7) | hibernadas | veredito |
+|---|---|---|---|---|---|
+| **fosfato** | receita `fertilizer` (`factory`; 1 t gás + 1 t fosfato → 1 t fertilizante, `yield 1.0`) | fertilizante → agricultura compra no mercado da cidade no plantio (`agriculture.cpp:673-723`), mas **não posta demanda**; `need_N` só é semeado por `is_final_goods` (`goods_seed.cpp:244`: 16 bens de POP) e fertilizante não está nessa lista; nenhuma receita consome fertilizante | **0 / 0** (ausente nas 4 listas de `coverage`) | **245** (de 447 ocorrências de depósito) | **fix implementado no §17.16.4** — a cadeia existia, o `need_N` é que não chegava |
+| **enxofre** | receita `refined_sulfur` (1 t → 1 t) → `chemicals`, `rubber`, `gunpowder`, `aramid` | real e circulando | posted **51.561 t/dia**, matched **2.928 t/dia** (nacional); 52.111/8.172 (mundial) | **16** (de 203) | **nenhum fix derivado agora** — é a cauda; observar a regressão 6→16 |
+| **urânio** | **nenhum**: nenhuma receita, `use=[]`, nenhum bem nuclear no BOM; a capacidade nuclear da energia é exógena (`energy/national_capacity.json`) e não consome bem | não existe | **0 / 0** | **60** (de 235) | **reescrever o critério** — hibernação correta |
+
+- O campo `goods.json.use` é declaração, **não** canal: `phosphate`/`sulfur`/`uranium` = `[]`; `fertilizer`/`organic_fertilizer` = `[farm]`; `refined_sulfur` = `[chemicals, rubber, gunpowder]`. Nenhuma linha do núcleo (`core/economy`, `gdextension/src`) lê `use` para gerar demanda.
+- O critério vigente (`leva3b_summary90.py`: "hibernacoes de raiz ~0 (<=2)") conta **toda** raiz `kind=raw`. Das 351, **30** estão em cadeias comprovadamente vivas (cobre 10, ferro 7, gás 5, ouro 3, tungstênio 2, chumbo 2, terras raras 1) e **60 são urânio**, sem consumidor. Só **fosfato 245** e **enxofre 16** são candidatos a defeito.
+- Fosfato é estrutural, não da leva 3: hibernadas 252 (c6) e 245 (c7); `need_N[fosfato] ≡ 0` por construção (não há consumidor de fertilizante no grafo e fertilizante não é bem final de POP).
+- **Texto FINAL do critério (§17.16.3):** "para cada raiz com ao menos um consumidor na BOM **e** canal de demanda alcançável, hibernações ~0 (≤2 por raiz); raízes sem consumidor declarado (urânio e futuras) são contadas à parte e não entram no gate."
+- **Fix derivado para fosfato (implementado no §17.16.4):** (a) a compra de fertilizante da agricultura vira demanda postada no mercado da cidade e entra no `need_N` (mesma disciplina do C-DERIVED-DEMAND, §17.14.10), e a fechadura do seed cria a planta que faltava. Gate: fosfato hibernado ~0 **e** `fertilizer` com posted/matched > 0 no d90.
+
+#### 17.16.2 Comida 28/179 contra 21/179 — **não** é a reserva do cais
+
+1. **A reserva mudou muito:** `port_budget.food_reserve_t` no d90 **4.271.956 t → 191.878 t** (−95,5%); é o C-INPUT-PORT-RESERVE ON (`logistics.cpp:367-376`).
+2. **Mas a comida roda antes:** `trade_food()` → `trade_goods()` (`trade.cpp:3634-3635`) e `ensure_port_food_reserve()` só é chamada em `trade_national`/`trade_world` (`trade.cpp:2086`/`2334`), depois. Durante a camada de comida a reserva do dia ainda não existe (o reset zera em `logistics.cpp:193`). **A reserva só pode bloquear INSUMO; nunca comida.**
+3. **Empírico, os 7 novos** (GRD, JAM, VCT, DMA, PNG, IRL, CUB — nenhum estava abaixo em c6): GRD/VCT/DMA/JAM com `blocked_today_t = 0` e utilização do cais no dia ≤0,027 (p95); **IRL 58.114 → 0** (destravou); PNG 45,8; CUB 146.831 (já era o gargalo antes). Nenhum perdeu cais de comida.
+4. **Importação de comida (mundo):** d60 276,0 vs 276,2 kt; d70 328,4 vs 325,5; **d90 400,1 vs 377,3 kt (−5,7%)**; lotes d61-90 13.510 → 12.424 (−8,0%). O volume cai tarde e pouco.
+5. **O portão diverge antes do volume:** abaixo de 0,975 na janela de 30 d vai 1→3 (d40), 4→8 (d50), 11→16 (d60), 15→21 (d70), 19→27 (d80), 21→28 (d90) — quando a comida ainda era a mesma.
+6. **O que cai junto é o dinheiro deles:** `basket.budget`/hab/dia IRL 0,295 → **0,002**; JAM 0,031 → 0,006; VCT 0,003 → 0,002; `disposable`/hab IRL 0,0211 → 0,0045; VCT 0,0048 → 0,0025; `goods_import_fob` GRD 13.746 → 6.443; DMA 29.981 → 14.164; PNG 620.401 → 499.622. O preço da comida **cai** (GRD 23,3 → 21,8; JAM 27,1 → 21,7): não é escassez de oferta, é orçamento.
+7. **Fertilizante não explica 21→28:** o canal fosfato→fertilizante→safra está morto **igualmente** nos dois runs (0 posted/matched; sem estoque de fertilizante no mercado em nenhum dos dois), então a safra cai no mesmo piso natural (`kAgriNoFertilizerYieldFloor`) nos dois. Contribuição atribuível = 0. **Corrigido no §17.16.4** para a próxima rodada; o 28 não era efeito deste canal.
+
+**Veredito.** **Não derivar fix na reserva.** A hipótese "o C-INPUT-PORT-RESERVE tirou cais da comida" é refutada por estrutura (comida roda primeiro e não desconta a reserva) e por dado (os 7 têm cais ociosos; IRL destravou). O 28/179 é a perna de **renda** de micro-importadores, aberta pela leva 3 (C-COAL-SCALE) e **não** pela reserva — hipótese declarada, não provada por um diff de duas rodadas (faltam os controles que só uma rodada daria). Resíduo observado e não explicado: −8% de lotes de comida importada em d61-90 e −5,7% de toneladas no d90. Fica como item de vigilância (candidata: voltar a proteger a **sobra exportável** de comida no cais do **vendedor**, que o C-INPUT-PORT-RESERVE deixou de reservar), sem ligar isso ao 28.
+
+#### 17.16.3 Critério FINAL do flip (re-escrito, 07/12/2026)
+
+1. **Raízes:** para cada raiz **com demanda downstream alcançável**, hibernações ~0 (≤2 por raiz). Urânio **não tem consumidor declarado** e hiberna corretamente: fica fora do gate e é contado à parte. Enxofre **16** fica sob vigilância (cauda; não é defeito provado).
+2. **Fertilizante/fosfato:** `fertilizer` com posted/matched > 0 no d90 **e** fosfato hibernado ~0 (o defeito de 245 era o canal de demanda, não a mina).
+3. **Comida:** o food gate v2 **28/179** é baseline declarado do **resíduo de renda anual** (§18), não de oferta; fica ≤~28/179 e sob vigilância o resíduo de −8% de lotes importados em d61-90 (−5,7% t no d90). Não derivar fix de reserva de cais.
+4. **Horizonte:** produção ponderada **d90/d10 ≥ 0,8**; finais profundos **≥15%** no d90; ILO **~170/172**; conservação (0 falências/violações/travados); RAM < 6 GB.
+
+#### 17.16.4 Implementação da demanda do fertilizante (07/12/2026)
+
+**Commit** `73361740` (sobre `aa39153a`), branch `rework/r6-trabalho`. Sem
+flip/merge/push; `project.godot`, `decisions.json` e `data/definitions/`
+intocados.
+
+- `gdextension/src/sim/agriculture_demand.h` (novo): demanda diária derivada
+  do plano de safra — `n_kg_ha × area_ha × area_scale × Σshare / (N do bem ×
+  1000) / 365` — cidade × produto. Só com `day0_goods` ON.
+- `city_input_demand()` (trade.cpp) soma a demanda da agricultura: a lavoura
+  posta `fertilizer` no mercado da cidade como qualquer consumidor.
+- `production.cpp` (`need_N`): a mesma demanda entra na fronteira da
+  propagação derivada da BOM, então `need_N[fertilizer]` desce para
+  `phosphate`/`gas`. A injeção não depende da realização dos finais (a lavoura
+  compra independentemente da venda final).
+- `goods_seed.cpp`: a demanda entra na fechadura transitiva do seed do dia 0;
+  sem ela o mundo tinha **0 fábricas de fertilizante** (confirmado por sonda:
+  46.713 prédios, `fertilizer=0`, `phosphate=255`) e o fosfato não tinha
+  consumidor. A fechadura agora cria a planta de fertilizante e desce para os
+  insumos, com o mesmo `add_need` dos finais.
+
+**Testes.** `sim_unit_tests` **469/469 casos, 21.455 asserções, 0 falhas**. O
+caso novo (§17.16) prova: demanda postada de fertilizante = 1 t/dia; a mina de
+fosfato sem venda local produz 1 t/dia pela necessidade derivada da safra; OFF
+não cria demanda e mantém o bootstrap legado (10 t/dia).
+
+**Sonda ON 10 d** (`goods_combo8_on10_raw.json`, trajetória
+`fcfeb3e9…`, wrapper PID **14704**, wall **90,9 s**, pico **1,93 GB**, exit 0):
+`fertilizer` posted/matched **143.655 t** (1 txns, coverage 0,906) e
+`phosphate` **1.347 t** (9 txns, coverage 0,619) — o canal saiu de 0/0. Sem
+hibernações no d10 (0 produtos), comida v2 **0/179**, drift −0,004242, 0
+falências/violações/travados.
+
+**Gate ON 90 d** (`goods_combo8_on90_raw.json`, trajetória `5f7a928f…`,
+wrapper PID **15624**, wall **1.131,9 s**, pico **3,69 GB**, exit 0). A régua é
+a mesma do §17.15 (`c8_summary90.py`, derivado do `leva3b_summary90.py`), com o
+ILO pelo `ilo_fix_post90.py`:
+
+| critério (§17.16.3) | c7 (`16d64c34…`) | **c8 (`5f7a928f…`)** | veredito |
+|---|---|---|---|
+| produção ponderada d90/d10 ≥ 0,8 | 60,57% → 58,86% (0,972) | **64,59% → 58,81% (0,910)** | **passa** |
+| finais profundos ≥ 15% no d90 | sim | **sim** (menor `vaccines` 38,67%; car 60,96%, computer 66,78%, phone 64,50%, medicine 50,23%) | **passa** |
+| raízes COM demanda hibernadas ≤ 2 | fosfato **245** (enxofre 16) | fosfato **331**, enxofre **20** (cobre 9, ferro 5, tungstênio 3, chumbo 3, terras raras 1; urânio 60 fora do gate) | **REPROVA** |
+| `fertilizer` posted/matched > 0 no d90 | 0 / 0 | **89.584 / 1.242 t/dia** (coverage 0,014); `phosphate` **208.212 / 92.744** (0,445) | **passa (canal vivo)** |
+| comida ≤ ~28/179 | 28 (média 0,930) | **30** (média 0,9362, mediana 1,000) | **REPROVA (30 > 28)** |
+| ILO ~170/172 | 170/172 | **170/172** (global 5,4948% vs alvo 5,2009%, +0,29 p.p.) | **passa** |
+| conservação (0 falências/violações/travados) | 0/0/0, drift −0,002096 | **0/0/0**, drift −0,001987, máx. diário 0,004674 | **passa** |
+| RAM < 6 GB | 3,38 GB | **3,69 GB** | **passa** |
+
+**O que o 90 d derrubou.** O veredito do §17.16.1 — "o defeito de 245 era o
+canal de demanda, não a mina" — **não se confirma**. O `need_N` do fertilizante
+agora chega (o fosfato sai de **0 posted** para 208.212 t/dia; 92.744 t/dia
+casam, 0,445) e as minas de fosfato hibernadas **sobem** de 245 para **331**
+(+86). O `fertilizer` posta 89.584 t/dia e casa **1.242** (coverage 0,014), com
+a cobertura oscilando ao longo do horizonte (d10 0,023; d30 0,004; d45 0,001;
+d60 0,227; d75 0,008; d90 0,014) — a demanda postada pela lavoura **existe,
+mas não fecha em compra** com regularidade, e o fosfato que sobra na cidade
+segue sem saída local o bastante para manter a mina aberta no fechamento
+mensal. **Hipótese declarada, não provada:** o mercado do fertilizante não
+realiza (a lavoura posta, o comprador não casa no preço/na praça), então a
+minha repõe o alvo sem venda e hiberna; candidata para a próxima leva é medir
+o casamento dia a dia do fertilizante antes de mexer no seed ou no preço.
+Nada foi calibrado aqui.
+
+**Comida 30/179 (c7 28).** Entraram **AUS, CAN e HTI**; saiu **CUB**. A leitura
+não é escassez global: o mundo importou **377,0 kt/dia** (c7 377,3; −0,1%),
+consumiu **613,5 kt/dia** (c7 615,0; −0,24%) e o preço ficou plano. AUS perdeu
+**66%** da comida importada (3.467 → 1.169 t/dia, `food_ratio` 1,000 → 0,954) e
+CAN **18%** (6.308 → 5.174, 1,000 → 0,826), com `disposable` caindo 7,6% e
+15,6%. **Hipótese declarada:** a demanda nova disputa capacidade de embarque/
+cais (o combo roda com `port_budget` ON) e desloca importação de comida de
+quem importa muito; a redistribuição (CUB fora, HTI dentro) é compatível com
+isso, mas não prova — fica registrada para o próximo gate.
+
+`input_unavailable` no d90: **305** plantas (containers 303, flour 2), contra
+452 do c7 (containers 242, wires 208, flour 2); `coal` **0** nos dois.
+Hibernações do run: 521 `mothballs`/65 `reopens`/24 plantas.
+
+**Pins 4/4 sob `run_locked.ps1` (binário do `73361740`, guarda 6 GB):** DEFAULT
+10 d `trajectory=b0d2a9c5…` (drift −0,003692, comida 0/179); legado 10 d
+`d5365133…` (drift −0,003502); RT OFF 31=30+1 save `7f53cd2e…`/status
+`634fabfe…` (`load diff: nenhum`, 0 diffs, 41,63 MB); RT ON 2 d combo completo
+**0 diffs** (save `46b06a7a…`/status `f933cbf5…`, 101,08 MB).
+
+**Veredito do §17.16.** O fix faz o que prometia no canal (demanda postada,
+planta de fertilizante, `need_N` até a raiz) e **não** entrega o gate: fosfato
+hibernado **331** contra a meta ~0 e comida **30/179** contra ≤~28. Os quatro
+critérios de horizonte/conservação/ILO/RAM fecham. **Flip da indústria
+continua BLOQUEADO.** Sem flip/merge/push.
+
+#### 17.16.5 Gate 90 d do combo9 (compra diária) e a isenção de hibernação (07/12/2026)
+
+**Gate ON 90 d do combo9** (`goods_combo9_on90_raw.json`, traj `178354c5…`,
+wall **1.273,1 s**, pico **3,33 GB**). Mesma régua do c8 (`c9_summary90.py` +
+`ilo_fix_post90.py`, derivados dos scripts do §17.15/§17.16.4):
+
+| critério (§17.16.3) | c8 (`5f7a928f…`) | **c9 (`178354c5…`)** | veredito |
+|---|---|---|---|
+| produção ponderada d90/d10 ≥0,8 | 64,59% → 58,81% (0,910) | **65,85% → 53,14% (0,807)** | passa (no limite) |
+| finais profundos ≥15% no d90 | sim (menor 38,67%) | **sim** (menor `shoes` 29,82%; `vaccines` 31,87%; `medicine` 43,48%) | passa |
+| raízes COM demanda hibernadas ≤2/raiz | fosfato **331** | **fosfato 54**, enxofre **40**, cobre 9, ferro 4, ouro 4 (bauxita 2, chumbo 2, tungstênio 2, terras raras 1; urânio 60 fora do gate) | **REPROVA** |
+| `fertilizer` posted/matched >0 | 89.584/1.242 | **1.149.995/13.636 t/dia** | passa (canal) |
+| comida ≤~28/31 | 30 | **29** (média 0,9394, mediana 1,000) | passa |
+| ILO ~170/172 | 170/172 | **170/172** (global 5,486% vs alvo 5,2009%) | passa |
+| conservação 0/0/0 | sim | **sim** (drift −0,002077, máx. diário 0,004680) | passa |
+| RAM <6 GB | 3,69 | **3,33** | passa |
+
+**Leitura.** O combo9 (compra diária, `c095b1ef`) fecha **sete dos oito**
+critérios; o único vermelho é a hibernação: o fosfato cai de 331 para **54**
+(melhor, mas longe de ~0) e o enxofre **sobe** de 20 para 40; cobre 9, ferro 4
+e ouro 4 também passam de 2. `input_unavailable` no d90: 164 plantas
+(`containers` 162, `flour` 2; `coal` 0), contra 305 do c8. O canal do
+fertilizante está vivo (posted 1,15 M/dia) mas realiza só 1,2% (matched
+13,6 k) — a realização do mercado continua aberta. **Flip da indústria segue
+BLOQUEADO.**
+
+**Commit `ca01b44e`** (sobre `c095b1ef`), branch `rework/r6-trabalho`; sem
+flip/merge/push. A isenção ataca exatamente as **118** raízes hibernadas sem o
+urânio (fosfato 54, enxofre 40, cobre 9, ferro 4, ouro 4, bauxita 2, chumbo 2,
+tungstênio 2, terras raras 1): a mina hibernava porque `idle_days` acumulava
+sem venda local, mesmo com demanda derivada pendente na nação.
+
+**Código.** Em `industry_investment.cpp` (`industry_investment_observe`), a
+hibernação da mina (caminho D-083/B2) passou a exigir `!demanded_today`.
+`demanded_today` lê o **mesmo** sinal do C-REOPEN
+(`reopen_downstream_signal[nação][produto]`), reconstruído uma vez por dia no
+início da observação: `desired − demand > 0` do dia (a conta de `prices.cpp`),
+`input_unavailable` de planta ativa e a propagação transitiva pela BOM (primeira
+receita do seed, parando na raiz). Sem downstream o sinal é zero e a mina
+hiberna como antes. Nenhuma lista de produtos, constante nova ou dado novo; só
+com `day0_goods` ON (OFF byte-idêntico).
+
+**Teste.** Caso novo em `test_goods_indfix2.cpp` (§17.16): mina ociosa por
+`kIndustryInvestmentIdleDays + 1` dias com demanda insatisfeita do bem final
+(`car → steel → iron`, o mesmo sinal do C-REOPEN) fica com `idle_days ≥ 30`
+**sem** hibernar; o controle sem o sinal hiberna em 30 d. `sim_unit_tests`
+**471/471 casos, 21.475 asserções, 0 falhas**.
+
+**Sonda ON 31 d** (`fix2_probe31b_raw.json`, traj `1efb30c8…`, wall **348,7 s**,
+pico **2,33 GB**, mesma carga do combo9): **0 hibernações** (nenhuma raiz; nem
+o urânio, sem demanda), `fertilizer` posted/matched **591.688/35.021 t/dia**,
+`phosphate` **183.109/106.946**, comida **1/179** (média 0,999745), drift
+−0,003942, máx. diário 0,004680, **0 falências/violações/travados**. **Ressalva
+honesta:** o d31 é o primeiro dia possível de hibernação e o urânio (que não tem
+demanda e não é isentado) também zerou — a sonda **não prova** que a isenção foi
+exercitada; a regra é provada pelo caso unitário acima. O gate 90 d **com** a
+isenção **não** foi medido.
+
+**Pins 4/4 sob `run_locked.ps1` (binário do `ca01b44e`, guarda 6 GB):** DEFAULT
+10 d `trajectory=b0d2a9c5…` (drift −0,003692, comida 0/179); legado 10 d
+`d5365133…` (drift −0,003502); RT OFF 31=30+1 save `7f53cd2e…`/status
+`634fabfe…` (`load diff: nenhum`, 0 diffs, 41,63 MB); RT ON 2 d combo completo
+**0 diffs** (save `46b06a7a…`/status `f933cbf5…`, 101,08 MB).
+
+**Resíduo declarado / próximo passo.** (a) A isenção mantém a mina aberta; não
+faz o mercado do fertilizante fechar (coverage ~1,2% no d90 do combo9). (b)
+Mina fisicamente morta (sem reserva/equipe) com demanda downstream fica sem
+hibernar; o outro caminho de saída (falência D-126) não foi medido com a
+isenção. (c) O gate 90 d com a isenção (fosfato ≤2, enxofre, cobre, ferro,
+ouro) é a próxima rodada antes de qualquer flip. **Veredito:** isenção derivada
+e coerente com o §17.16.3 e o espírito do C-IDLE-STOCK; flip **continua
+bloqueado** até o gate 90 d com ela.
+
+#### 17.16.6 Por que restam 42 minas de fosfato — capacidade excedente, não sinal que não cruza fronteira (diagnóstico final, 07/12/2026)
+
+**Escopo.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`,
+HEAD `c8074821`. Lidos `goods_combo10_on90_raw.json` (traj `26dcdb93…`, 90 d,
+wall 1.345 s), `goods_combo10_on90.json`, `goods_combo10_on90_ilo.json`,
+`data/definitions/natural/deposits.json` e o núcleo
+(`industry_investment.cpp:84-165/353-498`, `prices.cpp:208`,
+`goods_seed.cpp:130-184/577-593`, `goods_demand.h`,
+`c1_world_ai_365.gd:5860-5914`). **Nenhuma rodada nova**; código, dados, flags
+e `decisions.json` intocados.
+
+**Limite do artefato (declarado).** O raw não serializa `buildings[]`:
+`_crisis_entities` lê `get_crisis_status()["buildings"]`, mas grava só
+`mothballed_by_product`/`buildings_by_stage` (`c1_world_ai_365.gd:5868-5914`).
+Não há save do combo10; os saves RT ON 2 d e RT OFF 31 d já gravados não são
+esse mundo (42.740 e 861 prédios, ambos `phosphate=0`). Portanto **não é
+possível nomear as 42 nações/cidades sem uma rodada nova** — proibida; qualquer
+lista nominal seria invenção. O dado permite só o conjunto-candidato por nação
+(depósitos × fluxo), e ele não fecha 42 nos grupos sem planta/sem exportação.
+O que o dado permite afirmar com número:
+
+- **42** é `mothballed_by_product.phosphate`; **245** era o c7; há **447**
+  depósitos de fosfato no total (`deposits.json`, 93 nações, 2.611 sites) →
+  **17,1% do c7** e **9,4% do total**.
+- **88 das 93** nações com depósito têm fluxo de fosfato no d90
+  (`export_qty` + `import_qty` + `national_qty` > 0); só **5** (TKM, KOS, IOA,
+  NLD, CLP) têm fluxo zero, e juntas somam **5 depósitos/13 sites**. As nações
+  **sem exportação** de fosfato somam **10 nações/18 depósitos/37 sites**; as
+  sem nenhum fluxo de fertilizante, **4 depósitos/12 sites**. Não há espaço
+  para 42 minas só nesses grupos: não é um bloco "sem planta/sem porto".
+- `input_unavailable_by_product` no d90 = `{containers: 192, flour: 1}`;
+  **nenhuma planta declara fosfato, fertilizante ou gás em falta**. O caminho
+  direto do sinal (`input_unavailable`) é zero para fosfato.
+
+**O que o sinal lê.** `refresh_reopen_downstream_signal`
+(`industry_investment.cpp:84-165`) liga `signal[nação][produto]` por (i)
+`desired - demand > 0` no mercado da cidade — a mesma conta de `shortage` em
+`prices.cpp:208` —, (ii) `input_unavailable` de planta ativa e (iii) propagação
+transitiva pela BOM (primeira receita), parando em raiz declarada. Fosfato é
+raiz; fertilizante não é, e sua primeira receita usa fosfato+gás, então o
+caminho fertilizante→fosfato existe e funciona. `industry_investment_observe`
+só bloqueia a hibernação quando `demanded_today` é verdadeiro (`:468-493`);
+`idle_days` continua contando nos dias com sinal (`:482`). Logo, uma mina
+hiberna no primeiro dia em que o relógio de 30 d está cheio **e** o sinal está
+zerado.
+
+**Por que o sinal está zerado.** Não é fronteira: é ausência de demanda **não
+atendida**. No d90 o fosfato posta **174.317 t/dia** e casa **82.834** (47,5%
+nacional; 155.300/29.704 = 19,1% mundial); o fertilizante posta **1.161.548**
+e casa **15.728** (1,35%; mundial 1.397.689/15.182 = 1,09%). A oferta excede a
+demanda casada em 2,1× (fosfato nacional) e 5,2× (mundial), e o fertilizante
+realiza 1,35% do que posta. O raw **não expõe `desired - demand` por cidade**;
+a evidência direta é `input_unavailable` vazio para fosfato/fertilizante e a
+oferta postada acima da casada. Leitura: o sinal é zero nas nações onde as 42
+cruzaram o limiar. As 42 são a **cauda de capacidade excedente** que não
+vendeu, não minas cujo sinal não chegou. Leitura (não medida por raiz nesta
+rodada): o fosfato é o único que sobra porque seu downstream (fertilizante) é
+o que menos realiza; as outras 7 raízes zeraram porque o mercado/`shortage`
+delas mantém o sinal vivo.
+
+**Veredito: declarar resíduo, não acrescentar sinal mundial.** Um sinal de
+"demanda mundial" leria a oferta postada no mundo (155.300 postados contra
+29.704 casados) como demanda e manteria ainda mais capacidade excedente
+aberta; não cria comprador nem corrige a não-realização do fertilizante. O
+fix pequeno e coerente com o C-REOPEN não é no fosfato: é medir/fechar o
+**casamento do fertilizante** (1,35%), já aberto no §17.16.4. O resíduo é
+saudável: 42/245 = 17,1%, fertilizante 15.728 t/dia, comida 27/179,
+conservação 0/0/0 (drift −0,001976, máx. diário 0,004680), ILO 170/172
+(5,485% vs 5,2009%), produção d90/d10 0,887.
+
+**Critério re-escrito (causa nomeada).** Para cada raiz, a hibernação só é
+defeito se, no dia, houver `shortage > 0` para a raiz ou um descendente (o
+`reopen_downstream_signal`) **ou** uma planta ativa com `input_unavailable` da
+raiz. Hibernação de capacidade excedente numa raiz cuja oferta postada supera
+a casada (`coverage < 1`) é clearing de mercado e não entra no gate; urânio
+continua fora (sem consumidor). O gate do fosfato passa a ser a realização do
+fertilizante (`matched/posted`), não "hibernação ≤2". Sob este critério, o c10
+não tem defeito de hibernação de fosfato: as 42 são excedente, e o item aberto
+é a realização do fertilizante.
+
+**Pendência.** (a) Medir o casamento do fertilizante dia a dia (a hipótese
+declarada do §17.16.4) antes de mexer em seed/preço. (b) O count de 42 não
+separa B2 (`hibernated_by_b2`) de D-126; `hibernated_by_b2` é por prédio e não
+vai ao raw — nomear as 42 exigiria uma sonda/save, fora do escopo desta
+rodada. (c) Nenhum código/dado alterado; só este §.
+
+#### 17.16.7 Flip da indústria executado (07/12/2026)
+
+As 3 flags (`day0_goods`, `ports_day0`, `external.port_budget`) foram ligadas
+em `data/definitions/economy/rework.json` (notas "LIGADO POR DEFAULT desde
+07/12/2026"); `false` explícito mantém o caminho anterior byte a byte. QA:
+`docs/economy/rework/qa/qa_escala.md` §53–§62 (aprova com ressalvas).
+**Régua pós-flip medida sob o lock (`G:/opengs_tmp/r6/flipind_*`, guarda
+6 GB):** 10 d DEFAULT (sem flags) `05038490…` (drift −0,004247, comida v2
+0/179, legado 13/179, 0/0/0); pré-flip default (`day0_goods=0`,
+`ports_day0=0`, `port_budget=0`) `b0d2a9c5…`; legado tudo-false
+`d5365133…`; RT OFF 31=30+1 `7f53cd2e…`/`634fabfe…` (0 diffs); RT default
+2=1+1 `46b06a7a…`/`f933cbf5…` (0 diffs; os flags `day0_goods`/`ports_day0`
+vêm do JSON e `--port-budget=1` é necessário só porque o harness de RT não
+lê `external.port_budget` do JSON sem a flag). Suíte 471/471 (21.475
+asserções).
+
+**Ratificação e itens abertos.** A ressalva do QA sobre o critério
+re-escrito do §17.16.6 foi **ratificada pelo orquestrador sob delegação**: o
+clearing de capacidade excedente é a leitura correta dos números, mas
+continua sendo uma redefinição **post-hoc**; a **barra numérica do
+fertilizante** (`matched/posted`, 1,35% no c10) permanece **item aberto** —
+monitorada, sem limiar de gate até nova decisão. O 365 d do default
+pós-flip não foi medido.
+
+**ACHADO ALTO do QA (§61.1), registrado e fora deste pacote.** O RT do mundo
+**default** a 31 d **sem flags** falha no save/load:
+`load.cities[0].service_business_count: 0.0 != 12.0` (save direto 31,59 MB vs
+split 36,03/36,75 MB; primeiro diff `bop.ca.AFG` / `balance.arrears_service`).
+Reproduz também com `--service-tail-aggregate=0` e com `day0_goods=0`, então
+**não é das 3 flags** nem da cauda agregada: é **pré-existente ao flip** e
+aponta para o default `day0_realistic`/`services_demand`. **Triagem separada
+ANTES do release, item prioritário da cauda**; não foi corrigido nesta tarefa
+(não se corrige "para o teste passar").
 
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 

@@ -15,7 +15,15 @@
 ##   godot --headless --path . --script res://tools/economy_save_load_roundtrip_test.gd \
 ##     [--days=60] [--save-at=30] [--mode=world|demo] [--people-cohorts=0/1] \
 ##     [--people-maslow=0/1] [--people-tfr=0/1] [--maslow-elasticity=e2,e3,e4] \
-##     [--maslow-income-exponent=g2,g3,g4]
+##     [--maslow-income-exponent=g2,g3,g4] [--ports-day0=0/1] [--port-budget=0/1]
+##
+## ESCALA §17.13/B1/B2 (QA da leva B, §52): o runner passou a aceitar
+## `--ports-day0` (seed real, `ports_2026.json`) e `--port-budget` (teto por
+## cais, bloco `external`) com o mesmo predicado efetivo do `c1` e do autoload
+## — as duas flags so' valem com `day0_realistic` + combo do dia 0. Sem
+## override vale o `rework.json` (hoje ambas false), entao o RT default
+## continua o pin de antes; `OGS_C1_PORTS_DAY0`/`OGS_C1_PORT_BUDGET` espelham
+## as flags por ambiente.
 ##
 ## D-MEM-07 (ESCALA §12.7): por padrão (`--phase=both`) o RT roda em DOIS
 ## processos — `--phase=straight` e `--phase=split` — cada um com UM mundo no
@@ -43,6 +51,8 @@ const PORTUS_CENTER := Vector2(2560.4, 543.8)
 
 const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
+## ESCALA §17.13/B1: seed real de portos (só com `ports_day0` efetivo).
+const PORTS_2026_PATH := "res://data/definitions/economy/ports_2026.json"
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 const GOODS_PATH := "res://data/definitions/economy/goods.json"
 # ESCALA §17 (G2): definicao estatica do G1 (share por nacao x categoria).
@@ -142,6 +152,15 @@ var _basket_reanchor_set := false
 # override vale o rework.json (default FALSE); so' efetiva com day0_realistic.
 var _day0_goods_on := false
 var _day0_goods_set := false
+# ESCALA §17.13/B1 (rework.ports_day0): seed dos portos reais. Sem override
+# vale o rework.json (default FALSE); exige `day0_realistic` + combo.
+var _ports_day0_on := false
+var _ports_day0_set := false
+# ESCALA §17.13/B2 (rework.external.port_budget): teto de embarques derivado
+# dos portos. Sem override vale o rework.json (default FALSE); só é efetiva
+# com ports_day0 + day0_realistic ON.
+var _port_budget_on := false
+var _port_budget_set := false
 # D-MEM-07: fase do RT. `both` orquestra `straight`/`split` em dois processos;
 # `inproc` mantem o caminho antigo (dois mundos sequenciais no mesmo heap).
 var _phase := "both"
@@ -288,6 +307,18 @@ func _init() -> void:
 		elif arg.begins_with("--day0-goods"):
 			_day0_goods_on = true
 			_day0_goods_set = true
+		elif arg.begins_with("--ports-day0="):
+			_ports_day0_on = arg.split("=", true, 1)[1] != "0"
+			_ports_day0_set = true
+		elif arg.begins_with("--ports-day0"):
+			_ports_day0_on = true
+			_ports_day0_set = true
+		elif arg.begins_with("--port-budget="):
+			_port_budget_on = arg.split("=", true, 1)[1] != "0"
+			_port_budget_set = true
+		elif arg.begins_with("--port-budget"):
+			_port_budget_on = true
+			_port_budget_set = true
 		elif arg.begins_with("--phase="):
 			_phase = String(arg.split("=", true, 1)[1])
 		elif arg.begins_with("--out-dir="):
@@ -345,6 +376,12 @@ func _init() -> void:
 		_service_tail_aggregate_on = \
 			OS.get_environment("OGS_C1_SERVICE_TAIL_AGGREGATE") != "0"
 		_service_tail_aggregate_set = true
+	if OS.get_environment("OGS_C1_PORTS_DAY0") != "":
+		_ports_day0_on = OS.get_environment("OGS_C1_PORTS_DAY0") != "0"
+		_ports_day0_set = true
+	if OS.get_environment("OGS_C1_PORT_BUDGET") != "":
+		_port_budget_on = OS.get_environment("OGS_C1_PORT_BUDGET") != "0"
+		_port_budget_set = true
 	if OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED") != "":
 		_education_seed = String(
 			OS.get_environment("OGS_C1_PEOPLE_EDUCATION_SEED"))
@@ -629,6 +666,21 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("day0_goods", false))
 		if _day0_goods_set:
 			params["day0_goods"] = _day0_goods_on
+		# ESCALA §17.13/B1: seed dos portos reais (config de mundo novo;
+		# o nucleo sanitiza: exige day0_realistic + combo validos).
+		params["ports_day0"] = bool(
+			_load_dict(REWORK_PATH).get("ports_day0", false))
+		if _ports_day0_set:
+			params["ports_day0"] = _ports_day0_on
+		# ESCALA §17.13/B2: teto por cais (bloco `external`). Como no c1, o
+		# bloco so' e' sobrescrito quando a flag e' pedida; sem override o
+		# loader compilado ja' aplica o default do rework.json.
+		if _port_budget_set:
+			var ext: Dictionary = _load_dict(REWORK_PATH).get(
+				"external", {})
+			ext = ext.duplicate(true)
+			ext["port_budget"] = _port_budget_on
+			params["external"] = ext
 		sim.set_rework_params(params)
 		# R5c (fix do QA): com TFR ON o D6 precisa estar carregado; vazio =
 		# split de mortes na duplicacao silenciosa.
@@ -677,9 +729,20 @@ func _load_chains(sim) -> void:
 			_load_dict(REWORK_PATH).get("day0_goods", false))
 		if _day0_goods_set:
 			day0_goods_on = _day0_goods_on
+		# ESCALA §17.13/B1/B2: portos reais e teto por cais (ortogonais ao
+		# bloco `people`; o nucleo so' os efetiva com day0_realistic valido).
+		var ports_on := bool(
+			_load_dict(REWORK_PATH).get("ports_day0", false))
+		if _ports_day0_set:
+			ports_on = _ports_day0_on
+		var external_on: Dictionary = {}
+		if _port_budget_set:
+			external_on = _load_dict(REWORK_PATH).get("external", {})
+			external_on = external_on.duplicate(true)
+			external_on["port_budget"] = _port_budget_on
 		if services_on or informality_on or investment_on or industry_on \
 				or day0_on or tail_on or basket_reanchor_on \
-				or day0_goods_on \
+				or day0_goods_on or ports_on or not external_on.is_empty() \
 				or bool(food_anchor.get("enabled", false)):
 			sim.set_rework_params({
 				"services_demand": services_on,
@@ -691,6 +754,8 @@ func _load_chains(sim) -> void:
 				"food_price_anchor": food_anchor,
 				"basket_reanchor": basket_reanchor_on,
 				"day0_goods": day0_goods_on,
+				"ports_day0": ports_on,
+				"external": external_on,
 			})
 
 
@@ -716,6 +781,58 @@ func _day0_enabled() -> bool:
 	if _day0_realistic_set:
 		return _day0_realistic_on
 	return bool(_load_dict(REWORK_PATH).get("day0_realistic", false))
+
+
+## ESCALA §17.13/B1: espelha o predicado do autoload (`economy.gd`) e do `c1`
+## para escolher o arquivo de portos. A flag efetiva exige `ports_day0` +
+## `day0_realistic` + o combo (services_demand + informality_endogenous +
+## investment_endogenous). Sem override vale o `rework.json` (default false).
+func _effective_ports_day0() -> bool:
+	var raw := _ports_day0_on
+	var day0 := _day0_realistic_on
+	var services := _services_demand_on
+	var informality := _informality_endogenous_on
+	var investment := _investment_endogenous_on
+	if not _ports_day0_set or not _day0_realistic_set \
+			or not _services_demand_set or not _informality_endogenous_set \
+			or not _investment_endogenous_set:
+		var defaults := _load_dict(REWORK_PATH)
+		if not _ports_day0_set:
+			raw = bool(defaults.get("ports_day0", false))
+		if not _day0_realistic_set:
+			day0 = bool(defaults.get("day0_realistic", false))
+		if not _services_demand_set:
+			services = bool(defaults.get("services_demand", false))
+		if not _informality_endogenous_set:
+			informality = bool(defaults.get(
+				"informality_endogenous", false))
+		if not _investment_endogenous_set:
+			var value: Variant = defaults.get(
+				"investment_endogenous", false)
+			if value is Dictionary:
+				investment = bool((value as Dictionary).get("on", false))
+			else:
+				investment = bool(value)
+	return raw and day0 and services and informality and investment
+
+
+## Lê o seed dos portos: o sintético (OFF) ou o arquivo real (ON), com o
+## fallback sintético declarado se o arquivo real faltar (mesmo contrato do
+## `c1`; OFF lê exatamente `ports.json` byte a byte).
+func _load_ports_seed() -> Array:
+	var path := PORTS_2026_PATH if _effective_ports_day0() else PORTS_PATH
+	var data: Variant = _load_json(path)
+	var ports: Array = []
+	if data is Dictionary:
+		var block: Variant = (data as Dictionary).get("ports", [])
+		if block is Array:
+			ports = block
+	elif data is Array:
+		ports = data
+	if ports.is_empty() and path != PORTS_PATH:
+		push_error("[rt] ports_day0 ON mas %s ausente/invalido; usando o seed sintetico (declarado)" % path)
+		ports = _load_array(PORTS_PATH)
+	return ports
 
 
 ## §19 (W0): carrega o estado urbano DEPOIS do mundo (casamento por id de
@@ -751,7 +868,7 @@ func _make_world() -> Object:
 		_load_urban(sim)
 		return sim
 	var cities := _load_array(CITIES_PATH)
-	var ports := _load_array(PORTS_PATH)
+	var ports := _load_ports_seed()
 	var buildings := _load_array(BUILDINGS_PATH)
 	if cities.is_empty() or buildings.is_empty():
 		_fail("cenario vazio (cidades=%d, construcoes=%d)" % [
@@ -763,6 +880,20 @@ func _make_world() -> Object:
 	# mundo direto e ao restaurado (o `from_dict` não as traz do save).
 	sim.initialize_world(cities, ports, buildings)
 	_load_urban(sim)
+	# ESCALA §17.13/B1/B2 (QA §52): evidência das flags EFETIVAS — o núcleo
+	# sanitiza `port_budget` sem `ports_day0` + `day0_realistic` válidos.
+	if sim.has_method("get_rework_params"):
+		var raw_ports: Variant = sim.get_rework_params()
+		if raw_ports is Dictionary:
+			var ports_state: Dictionary = raw_ports
+			var ext_cfg: Dictionary = {}
+			var ext_raw: Variant = ports_state.get("external", {})
+			if ext_raw is Dictionary:
+				ext_cfg = ext_raw
+			print("[rt] ESCALA portos: ports_day0=%s port_budget=%s (seed=%d)" % [
+				"1" if bool(ports_state.get("ports_day0", false)) else "0",
+				"1" if bool(ext_cfg.get("port_budget", false)) else "0",
+				ports.size()])
 	# ESCALA leva 4 (D-ESC-17): seed do dia 0 realista so' no mundo direto,
 	# depois das definicoes e do urbano, antes do primeiro tick. O load nunca
 	# chama este metodo; o save carrega `day0_seeded=true` e nao re-semeia.

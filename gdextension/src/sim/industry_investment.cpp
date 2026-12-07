@@ -9,6 +9,7 @@
 
 #include "bank.h"
 #include "crisis.h"
+#include "goods_seed.h"
 #include "investment_endogenous.h"
 #include "investment_industry.h"
 #include "sim_constants.h"
@@ -70,6 +71,97 @@ double industry_owner_cash(const WorldState& ws, const City& city,
 		}
 	}
 	return 0.0;
+}
+
+// ESCALA §17.14 (C-REOPEN): sinal downstream do dia por nacao x produto.
+//
+// Direto: `desired - demand` do dia > 0 (a mesma conta de `prices.cpp`; o
+// campo `shortage` é zerado no início do dia e não serve na contabilidade) ou
+// `input_unavailable` publicado por planta ATIVA (a falta declarada da leva 1).
+// Transitivo: o sinal sobe para os insumos pela BOM — uma raiz é "ancestral"
+// do produto com shortage. Pela BOM só entram as arestas da primeira receita,
+// a MESMA composição do seed; a raiz declarada (`kind=raw`) não desce.
+void refresh_reopen_downstream_signal(WorldState& ws) {
+	ws.reopen_downstream_signal.clear();
+	if (!ws.day0_goods || ws.products <= 0) {
+		return;
+	}
+	const std::size_t products = static_cast<std::size_t>(ws.products);
+	for (const City& city : ws.cities) {
+		std::vector<char>& signal = ws.reopen_downstream_signal[city.nation];
+		if (signal.size() != products) {
+			signal.assign(products, 0);
+		}
+		for (std::size_t product = 0; product < products; ++product) {
+			if (city.markets[product].desired
+					- city.markets[product].demand > 1e-9) {
+				signal[product] = 1;
+			}
+		}
+	}
+	for (const Building& building : ws.buildings) {
+		if (building.bankrupt || building.mothballed
+				|| building.input_unavailable_product < 0
+				|| building.input_unavailable_product >= ws.products) {
+			continue;
+		}
+		const auto found = ws.city_lookup.find(building.city);
+		if (found == ws.city_lookup.end()) {
+			continue;
+		}
+		const City& city = ws.cities[static_cast<std::size_t>(found->second)];
+		std::vector<char>& signal = ws.reopen_downstream_signal[city.nation];
+		if (signal.size() != products) {
+			signal.assign(products, 0);
+		}
+		signal[static_cast<std::size_t>(
+			building.input_unavailable_product)] = 1;
+	}
+	// Arestas da BOM do produtor de cada produto (primeira receita do seed).
+	std::vector<std::vector<int>> recipe_inputs(products);
+	for (const Recipe& recipe : ws.recipes) {
+		if (recipe.output < 0 || recipe.output >= ws.products
+				|| recipe.yield <= 1e-12) {
+			continue;
+		}
+		std::vector<int>& inputs = recipe_inputs[
+			static_cast<std::size_t>(recipe.output)];
+		if (!inputs.empty()) {
+			continue;
+		}
+		for (int slot = 0; slot < recipe.input_count; ++slot) {
+			const int input = recipe.inputs[slot];
+			if (input >= 0 && input < ws.products) {
+				inputs.push_back(input);
+			}
+		}
+	}
+	for (int round = 0; round < ws.products; ++round) {
+		bool changed = false;
+		for (auto& entry : ws.reopen_downstream_signal) {
+			std::vector<char>& signal = entry.second;
+			if (signal.size() != products) {
+				continue;
+			}
+			for (std::size_t output = 0; output < products; ++output) {
+				if (signal[output] == 0
+						|| goods_seed::declared_root(
+							ws, static_cast<int>(output))) {
+					continue;
+				}
+				for (const int input : recipe_inputs[output]) {
+					const std::size_t at = static_cast<std::size_t>(input);
+					if (signal[at] == 0) {
+						signal[at] = 1;
+						changed = true;
+					}
+				}
+			}
+		}
+		if (!changed) {
+			break;
+		}
+	}
 }
 
 double industry_debit_owner(WorldState& ws, City& city, Building& building,
@@ -269,6 +361,13 @@ void SimCore::industry_investment_observe(City& city) {
 	if (ws_.investment_industry_day < 0) {
 		ws_.investment_industry_day = ws_.day;
 	}
+	// ESCALA §17.14 (C-REOPEN): o sinal downstream do dia é reconstruído uma
+	// vez (a contabilidade roda cidade a cidade, depois dos preços e da
+	// produção do dia). Runtime puro; nada vai ao save.
+	if (ws_.day0_goods && ws_.reopen_downstream_signal_day != ws_.day) {
+		refresh_reopen_downstream_signal(ws_);
+		ws_.reopen_downstream_signal_day = ws_.day;
+	}
 	const std::size_t city_index =
 		static_cast<std::size_t>(&city - ws_.cities.data());
 	if (city_index >= ws_.buildings_by_city.size()) {
@@ -278,6 +377,27 @@ void SimCore::industry_investment_observe(City& city) {
 		Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
 		if (building.bankrupt) {
 			continue;
+		}
+		// §17.14 (C-REOPEN): relógio DIÁRIO da hibernada pelo sinal downstream
+		// do produto (o sinal de preço próprio fica no caminho legado do
+		// `crisis.cpp`, que não roda com a sub-chave industrial ON). O
+		// fechamento mensal reabre quando o relógio atinge
+		// `ws_.crisis.reopen_signal_days` e o dono paga o C6.
+		if (ws_.day0_goods && building.mothballed
+				&& building.hibernated_by_b2
+				&& building.output_product >= 0
+				&& building.output_product < ws_.products) {
+			bool signaled = false;
+			const auto found =
+				ws_.reopen_downstream_signal.find(city.nation);
+			if (found != ws_.reopen_downstream_signal.end()
+					&& static_cast<std::size_t>(building.output_product)
+						< found->second.size()) {
+				signaled = found->second[static_cast<std::size_t>(
+					building.output_product)] != 0;
+			}
+			building.reopen_signal_days = signaled
+				? building.reopen_signal_days + 1 : 0;
 		}
 		const double costs = building.paid_wages + building.paid_opex
 			+ building.input_value;
@@ -314,10 +434,54 @@ void SimCore::industry_investment_observe(City& city) {
 		// ociosidade -> hibernacao ANTES do relogio de falencia D-126.
 		if (!building.mothballed && building.ramp_days <= 0
 				&& building.transition_days <= 0) {
-			const bool idle = building.workers <= 1e-9
-				|| building.utilization <= 1e-9;
+			// §17.14 (C-IDLE-STOCK): a mina que VENDE do estoque nao e'
+			// ociosa. O alvo de producao zera quando
+			// `stock > sold_prev * (cover + 1/recovery)` (mesma formula de
+			// production.cpp), mas a planta continua atendendo o mercado com
+			// o proprio estoque. Sem esta excecao, 30 d vendendo do estoque
+			// levam ao mothball falso (D-083/B2).
+			bool selling_from_stock = false;
+			if (ws_.day0_goods
+					&& investment_industry::is_industrial(building) == false
+					&& SimCore::is_mine_building(city, building)
+					&& building.output_product >= 0
+					&& building.output_product < ws_.products) {
+				const Market& market =
+					city.markets[building.output_product];
+				const double sold_prev = market.sold_prev;
+				const double recovery = ws_.inventory_recovery;
+				const double cover = ws_.inventory_cover_days;
+				if (sold_prev > 1e-9 && recovery > 1e-9 && cover > 0.0) {
+					const double target_zero_at =
+						sold_prev * (cover + 1.0 / recovery);
+					selling_from_stock =
+						market.stock > target_zero_at + 1e-9;
+				}
+			}
+			const bool idle = (building.workers <= 1e-9
+				|| building.utilization <= 1e-9) && !selling_from_stock;
+			// §17.16 (fecho): a mina com demanda downstream ALCANCAVEL na
+			// nacao nao esta' morrendo. O sinal e' o mesmo do C-REOPEN
+			// (`reopen_downstream_signal`, §17.14): shortage/`desired` real do
+			// dia propagado pela BOM. Sem downstream (o controle do teste
+			// C-DERIVED-DEMAND) o sinal e' zero e a mina hiberna como antes.
+			bool demanded_today = false;
+			if (ws_.day0_goods && building.output_product >= 0
+					&& building.output_product < ws_.products) {
+				const auto signal_found =
+					ws_.reopen_downstream_signal.find(city.nation);
+				if (signal_found != ws_.reopen_downstream_signal.end()
+						&& static_cast<std::size_t>(
+							building.output_product)
+							< signal_found->second.size()) {
+					demanded_today = signal_found->second[
+						static_cast<std::size_t>(
+							building.output_product)] != 0;
+				}
+			}
 			building.idle_days = idle ? building.idle_days + 1 : 0;
-			if (investment_industry::is_industrial(building) == false
+			if (!demanded_today
+					&& investment_industry::is_industrial(building) == false
 					&& SimCore::is_mine_building(city, building)
 					&& investment_industry::idle_should_hibernate(
 						building.idle_days)) {
@@ -495,7 +659,25 @@ void SimCore::industry_investment_monthly(City& city) {
 		const bool price_ok = market.price > unit * 1.05 && unit > 0.0;
 		const double reopen_cost = std::max(0.0, building.capacity)
 			* std::max(0.0, ws_.crisis.reopen_cost_per_capacity);
-		if (market.shortage > 1e-9 && (demand > 1e-9 || price_ok)
+		// §17.14 (C-REOPEN): com `day0_goods` ON, a demanda insatisfeita do
+		// produto em QUALQUER cidade da nação (ou a falta declarada por uma
+		// planta ativa, propagada pela BOM) também reabre — o sinal é o
+		// downstream, não só o preço/mercado local. Exige o relógio diário
+		// (`reopen_signal_days`) cheio; sem isso `reopens=0` seria permanente.
+		bool downstream_reopen = false;
+		if (ws_.day0_goods && building.output_product >= 0) {
+			const auto found = ws_.reopen_downstream_signal.find(city.nation);
+			downstream_reopen = found != ws_.reopen_downstream_signal.end()
+				&& static_cast<std::size_t>(building.output_product)
+					< found->second.size()
+				&& found->second[static_cast<std::size_t>(
+					building.output_product)] != 0
+				&& building.reopen_signal_days
+					>= std::max(1, ws_.crisis.reopen_signal_days);
+		}
+		const bool own_shortage = market.shortage > 1e-9
+			&& (demand > 1e-9 || price_ok);
+		if ((own_shortage || downstream_reopen)
 				&& industry_owner_cash(ws_, city, building) + 1e-9
 					>= reopen_cost) {
 			if (crisis::reopen(ws_, *this, city.id, building.id, nullptr)) {

@@ -2,6 +2,7 @@
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
 #include "sim_core.h"
 
+#include "agriculture_demand.h"
 #include "bop.h"
 #include "goods_seed.h"
 #include "profiling.h"
@@ -100,6 +101,18 @@ std::vector<double> SimCore::city_input_demand() const {
 				city_demand[ci * n_products
 						+ static_cast<std::size_t>(building.input_product)]
 					+= capacity * building.input_per_output;
+			}
+		}
+	}
+	// §17.16: a lavoura e' consumidora de `fertilizer` como qualquer planta.
+	// A demanda do plantio entra na camada de comercio (nacional/mundial) que
+	// usa este helper; so' com `day0_goods` ON. OFF nao executa a soma.
+	if (ws_.day0_goods) {
+		const std::vector<double> agriculture =
+			agriculture_fertilizer_demand(ws_);
+		if (agriculture.size() == city_demand.size()) {
+			for (std::size_t at = 0; at < city_demand.size(); ++at) {
+				city_demand[at] += agriculture[at];
 			}
 		}
 	}
@@ -2239,6 +2252,7 @@ void SimCore::trade_national() {
 				if (remaining <= 1e-9) {
 					continue;
 				}
+				ws_.r3.note_coverage_posted(false, product, remaining);
 				if (ws_.r3.enabled) {
 					ws_.r3.note("national_demand", buyer_city.nation, remaining);
 				}
@@ -2280,6 +2294,7 @@ void SimCore::trade_national() {
 						* n_products + static_cast<std::size_t>(product)] +=
 						settled.amount;
 					remaining -= settled.amount;
+					ws_.r3.note_coverage_matched(false, product, settled.amount);
 					++shipments;
 				}
 			}
@@ -2469,6 +2484,7 @@ void SimCore::trade_world() {
 			if (remaining <= 1e-9) {
 				continue;
 			}
+			ws_.r3.note_coverage_posted(true, product, remaining);
 			const std::string supplier_key = buyer_city.nation + "|" + product_id;
 			std::string last_supplier;
 			const auto last_found = ws_.world_price.last_supplier.find(supplier_key);
@@ -2536,6 +2552,7 @@ void SimCore::trade_world() {
 					continue;
 				}
 				remaining -= settled.amount;
+				ws_.r3.note_coverage_matched(true, product, settled.amount);
 				++shipments;
 			}
 		}

@@ -1644,7 +1644,8 @@ static func apply_initial_infra(sim: Object) -> int:
 ## @param sim Instância de EconomySim inicializada no modo demo.
 ## @param cities Lista de dicionários com "id", "nation" e "center" (Vector2 px).
 ## @returns Mapa cidade -> {crop: aptidão, mineral: reserva_kt}.
-func apply_to_sim(sim: Object, cities: Array) -> Dictionary:
+func apply_to_sim(sim: Object, cities: Array,
+		day0_goods: bool = false) -> Dictionary:
 	# Garante os dados carregados mesmo quando o chamador não chama load_data()
 	# antes (era o caminho real do jogo ao vivo, que declarava aptidão 0 e zero
 	# depósitos para todas as nações). Idempotente; retorna vazio se falhar.
@@ -1714,6 +1715,17 @@ func apply_to_sim(sim: Object, cities: Array) -> Dictionary:
 			sim.set_deposit(city_id, resource,
 					deposit["reserve_kt"], deposit["quality"], deposit["depth_m"])
 			city_applied[resource] = deposit["reserve_kt"]
+			# C-COAL-SCALE (§17.15): com `day0_goods` ON o TETO FÍSICO de
+			# extração é o `max_rate_kt_day` DECLARADO do depósito (dado real).
+			# Declarado no mesmo canal do teto de terra (`land_capacity`): o
+			# núcleo limita a PRODUÇÃO diária por ele (alvo = demanda da BOM)
+			# sem inflar a capacidade semeada — empregos/opex da mina continuam
+			# na escala instalada, e a mina não estrangula pelo fator trabalho.
+			if day0_goods and sim.has_method("set_land_capacity"):
+				var mineral_ceiling := float(
+						deposit.get("max_rate_kt_day", 0.0)) * 1000.0
+				if mineral_ceiling > 0.0:
+					sim.set_land_capacity(city_id, resource, mineral_ceiling)
 			# Teto de exportação = reserva esgotada em ~25 anos, com piso.
 			var ceiling := maxf(
 				float(deposit["reserve_kt"]) * 1000.0 / (DEPLETION_YEARS * 365.0),
@@ -1726,6 +1738,10 @@ func apply_to_sim(sim: Object, cities: Array) -> Dictionary:
 ## Agrega depósitos por recurso: soma a reserva e faz média ponderada de
 ## qualidade/profundidade (peso = reserva). Usado para declarar a jazida única
 ## por cidade no núcleo econômico.
+##
+## C-COAL-SCALE (§17.15): o `max_rate_kt_day` declarado também é somado por
+## recurso — é o TETO FÍSICO da extração daquele (cidade, mineral), lido da
+## mesma tabela real que o mapa desenha (`deposits.json`). Nenhum valor novo.
 func _aggregate_deposits(deposits: Array) -> Dictionary:
 	var totals := {}
 	for deposit in deposits:
@@ -1734,10 +1750,13 @@ func _aggregate_deposits(deposits: Array) -> Dictionary:
 		if resource == "" or qty <= 0.0:
 			continue
 		if not totals.has(resource):
-			totals[resource] = {"reserve_kt": 0.0, "quality_w": 0.0, "depth_w": 0.0}
+			totals[resource] = {"reserve_kt": 0.0, "quality_w": 0.0,
+					"depth_w": 0.0, "max_rate_kt_day": 0.0}
 		totals[resource]["reserve_kt"] += qty
 		totals[resource]["quality_w"] += float(deposit.get("quality", 0.5)) * qty
 		totals[resource]["depth_w"] += float(deposit.get("depth_m", 0.0)) * qty
+		totals[resource]["max_rate_kt_day"] += float(
+				deposit.get("max_rate_kt_day", 0.0))
 	var out := {}
 	for resource in totals:
 		var agg: Dictionary = totals[resource]
@@ -1748,6 +1767,7 @@ func _aggregate_deposits(deposits: Array) -> Dictionary:
 			"reserve_kt": maxf(snappedf(total, 0.001), 0.001),
 			"quality": snappedf(agg["quality_w"] / total, 0.001),
 			"depth_m": int(round(agg["depth_w"] / total)),
+			"max_rate_kt_day": maxf(float(agg["max_rate_kt_day"]), 0.0),
 		}
 	return out
 

@@ -152,5 +152,12 @@ bool is_luxury(const std::string& id);
 // insumo da cadeia). Usado pelo G4 para limitar a regra de demanda corrente
 // ao varejo — insumo nao vira alvo de producao por demanda de consumo.
 bool is_final_goods(const std::string& id);
+// §17.14 (C-DERIVED-DEMAND): composicao da BOM usada pela fechadura
+// transitiva do seed (`add_need`) e pela demanda derivada da producao — a
+// MESMA regra nos dois lugares. `first_recipe` e' a primeira receita declarada
+// do produto (-1 = sem receita); `declared_root` e' o `kind=raw` do catalogo
+// (fallback: produto sem receita).
+int first_recipe(const WorldState& ws, int product);
+bool declared_root(const WorldState& ws, int product);
 
 }  // namespace ogs::goods_seed

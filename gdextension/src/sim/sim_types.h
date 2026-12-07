@@ -488,6 +488,13 @@ struct WorldState;
 		bool shrinking = false;
 		int idle_days = 0;
 		bool hibernated_by_b2 = false;
+		// ESCALA §17.14 (C-TRADE-COVERAGE): diagnostico do ultimo insumo que a
+		// planta nao conseguiu comprar e cuja cobertura mundial de 30 d esta
+		// abaixo do limiar declarado (`kInputCoverageUnavailable`). Runtime
+		// puro: nao vai ao save e so' e' escrito com `day0_goods` ON.
+		int input_unavailable_product = -1;
+		int input_unavailable_day = -1;
+		double input_unavailable_t = 0.0;
 	};
 
 	// ------------------------------------------------------------------
@@ -2818,6 +2825,12 @@ struct Region {
 		int industry_diag_queue_full = 0;
 		int industry_diag_affordable_low = 0;
 		int industry_diag_idle_hibernate = 0;
+		// ESCALA §17.14 (C-TRADE-COVERAGE): plant-days em que um insumo de
+		// cobertura mundial < 0,5 faltou (runtime; nao vai ao save).
+		int industry_diag_input_unavailable = 0;
+		// ESCALA §17.14 (C-DERIVED-DEMAND): plant-days em que o alvo derivado
+		// da BOM superou o alvo da venda local (runtime; nao vai ao save).
+		int industry_diag_derived_demand = 0;
 		// QA t16 industrial (D-FB2-15): diagnostico do livro do dia
 		// (folha+opex+insumo <= receita + caixa). Runtime puro, nao vai ao save.
 		double industry_t16_headroom = 0.0;
