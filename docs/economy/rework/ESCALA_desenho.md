@@ -6745,6 +6745,81 @@ Nenhum flip/merge/push. `project.godot`, `decisions.json` e
 `data/definitions/` intocados. Nenhuma rodada nova; todos os números acima saem
 dos raws já gravados em `G:/opengs_tmp/r6`.
 
+### 17.15.7 Leva 3 (07/12/2026) — C-COAL-SCALE refinado: mina pequena, teto no depósito
+
+**Status:** implementado atrás de `day0_goods`; OFF byte-idêntico. Commits
+`bd00ef51` (primeira tentativa), `90fef698` (refinamento) e `50cd15e8`
+(qualidade fora do teto + harness c1). Sem flip/merge/push; `project.godot`,
+`decisions.json` e `data/definitions/` intocados.
+
+**Contrato final.**
+
+- `geography_service.gd:resolve_initial_mines` volta ao contrato legado: a
+  capacidade instalada da mina é a produção real de 2024/2025 dividida pela
+  eficiência da qualidade, ou o clamp histórico 2–10 t/dia sem dado. A flag
+  não infla mais a capacidade semeada (fim dos empregos/opex em escala de
+  depósito).
+- `geography_service.gd:apply_to_sim(..., day0_goods)`: com ON declara o
+  **teto físico** `max_rate_kt_day × 1000` no canal `city.land_capacity`
+  (dado real do `deposits.json`), depois do mundo. OFF não declara mineral.
+- `production.cpp`: na extração primária com depósito rastreado e ON, o teto
+  efetivo é `land_capacity × aptidão da cidade × estágio da mina`; a
+  eficiência da **qualidade** não entra no teto (ela já é o teto físico
+  declarado e continua no custo/aprofundamento). O alvo do dia continua vindo
+  da demanda derivada (`need_N`, §17.14); o **bootstrap** (`sold_prev <= 0`)
+  segue dimensionado pela capacidade semeada — o teto só libera a demanda, não
+  inventa produção. Sem depósito rastreado ou sem teto declarado, a expressão
+  legada fica intacta, termo a termo.
+
+**Achado de medição (importante).** O harness `c1_world_ai_365.gd` chamava
+`apply_to_sim(sim, centers)` **sem** o `day0_goods` efetivo. A sonda de
+`bd00ef51` (trajetória `6645733a`) rodou o seed legado e sem teto de depósito:
+o caminho ON nunca foi exercitado, e a hipótese de "empregos inflados
+estrangulam a mina" não foi testada naquele número. `50cd15e8` faz o harness
+passar o valor efetivo de `get_rework_params()` — a sonda ON agora espelha o
+`Economy` do jogo.
+
+**Testes.** `sim_unit_tests` **468/468 casos, 21.445 asserções, 0 falhas**
+(`test_goods_indfix2.cpp` C-COAL-SCALE: mina de 10 t/dia realiza 150 e para no
+teto de 5.000 declarado em `land_capacity`); `tools/extraction_scale_test.gd`
+OK (seed legado; OFF não declara mineral; ON declara o teto real).
+
+**Pins (binário final, 50cd15e8).** OFF 10 d `b0d2a9c5…` (0 falhas/0
+violações/0 travados, drift −0,003692); RT OFF 31 save `7f53cd2e…`/status
+`634fabfe…` (0 diffs); RT ON 2 d com o combo ON **0 diffs** (save `6dc63cd8…`
+/status `44722916…`).
+
+**Sonda ON 10 d** (`goods_combo7_on10c.*`, trajetória `e4cae6e3…`, pico
+1,84 GB): `coal input_unavailable` **137** plantas (leva 2: 834) — o teto do
+depósito virou oferta. A produção ponderada dos 16 finais no **d10** ficou em
+**60,57%** (meta 72%; leva 2: 72,78%). O d10 é dominado pela volatilidade de
+`antibiotics` (12% do peso; oscila 0,6–7,2 k t/dia em todas as rodadas): a
+média da janela d5–d10 é **60,24%** contra 62,16% da leva 2, ou seja, o d10
+isolado não é gate estável. 0 falências/violações/travados, comida v2 0/179,
+drift −0,004258.
+
+**Gate ON 90 d** (`goods_combo7_on90.*`, wrapper PID **17856**, trajetória
+`16d64c34…`, wall **1.025,6 s**, pico **3,38 GB**, exit 0):
+produção ponderada **d10 60,57% → d90 58,86%** (razão **0,972**; leva 2:
+72,78% → 20,02%, razão 0,275) — **não colapsa**. `coal input_unavailable` no
+**d90 = 0** (leva 2: 1.256; leva 1: 945); `input_unavailable` total **452**
+plantas (`containers` 242, `wires` 208, `flour` 2), contra **14.082** na leva
+2. Finais vigiados vivos e altos: car **61,50%**, computer **72,00%**, phone
+**70,07%**, medicine **47,73%**. Raízes hibernadas **351** (fosfato 245,
+urânio 60, enxofre 16, cobre 10, ferro 7, gás 5, ouro 3, tungstênio 2, chumbo
+2, terras raras 1), contra 439 da leva 2; **58 reaberturas**. Comida v2
+**28/179** abaixo do limiar (média 0,930; leva 2: 21/179). Conservação:
+drift −0,002096, máx. diário 0,004690, **0 falências, 0 violações, 0 dias
+travados**.
+
+**Veredito.** O refinamento cumpre o alvo do C-COAL-SCALE: o teto do depósito
+alimenta a extração sem inflar a capacidade instalada, o carvão sai da lista
+de `input_unavailable` no d90 e o horizonte não colapsa (razão 0,972). O flip
+da indústria **continua bloqueado** por dois motivos independentes deste
+refinamento: a hibernação de raízes (fosfato 245 domina) e a comida v2
+28/179. A meta de "produção ≥72% no d10" não é um gate confiável — o d90 e a
+janela d5–d10 são as leituras estáveis.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
