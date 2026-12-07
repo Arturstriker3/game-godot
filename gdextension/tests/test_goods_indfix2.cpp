@@ -358,6 +358,40 @@ TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
 }
 
 TEST_CASE(
+	"§17.16: raiz com demanda downstream alcancavel nao hiberna") {
+	ChainWorld world;
+	enable_industry(world.core);
+	ogs::City& city = world.city();
+	REQUIRE(world.mine() != nullptr);
+	// Mina ociosa (utilizacao zero) e sem venda local: so' o sinal downstream
+	// do dia (car -> steel -> iron, a mesma conta do C-REOPEN) a mantem fora
+	// da hibernacao do B2.
+	world.ws.goods_demand_prev[world.car] = 0.0;
+	city.markets[world.car].desired = 100.0;
+	city.markets[world.car].demand = 0.0;
+	for (int day = 0; day < ogs::kIndustryInvestmentIdleDays + 1; ++day) {
+		world.ws.day = day;
+		world.core.industry_investment_observe(city);
+	}
+	CHECK(world.mine()->idle_days >= ogs::kIndustryInvestmentIdleDays);
+	CHECK_FALSE(world.mine()->mothballed);
+	CHECK(world.ws.crisis_mothballs == 0);
+
+	// Controle: sem a demanda downstream do dia, a mesma mina hiberna em 30 d.
+	ChainWorld control;
+	enable_industry(control.core);
+	ogs::City& control_city = control.city();
+	REQUIRE(control.mine() != nullptr);
+	control.ws.goods_demand_prev[control.car] = 0.0;
+	for (int day = 0; day < ogs::kIndustryInvestmentIdleDays; ++day) {
+		control.ws.day = day;
+		control.core.industry_investment_observe(control_city);
+	}
+	CHECK(control.mine()->mothballed);
+	CHECK(control.ws.crisis_mothballs == 1);
+}
+
+TEST_CASE(
 	"C-COAL-SCALE: mina pequena realiza a demanda derivada ate o teto do deposito") {
 	// C-COAL-SCALE refinado (§17.15): o seed continua LEGADO (capacidade
 	// instalada pequena: empregos/opex nao incham) e o teto FISICO do

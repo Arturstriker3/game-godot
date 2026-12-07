@@ -460,8 +460,28 @@ void SimCore::industry_investment_observe(City& city) {
 			}
 			const bool idle = (building.workers <= 1e-9
 				|| building.utilization <= 1e-9) && !selling_from_stock;
+			// §17.16 (fecho): a mina com demanda downstream ALCANCAVEL na
+			// nacao nao esta' morrendo. O sinal e' o mesmo do C-REOPEN
+			// (`reopen_downstream_signal`, §17.14): shortage/`desired` real do
+			// dia propagado pela BOM. Sem downstream (o controle do teste
+			// C-DERIVED-DEMAND) o sinal e' zero e a mina hiberna como antes.
+			bool demanded_today = false;
+			if (ws_.day0_goods && building.output_product >= 0
+					&& building.output_product < ws_.products) {
+				const auto signal_found =
+					ws_.reopen_downstream_signal.find(city.nation);
+				if (signal_found != ws_.reopen_downstream_signal.end()
+						&& static_cast<std::size_t>(
+							building.output_product)
+							< signal_found->second.size()) {
+					demanded_today = signal_found->second[
+						static_cast<std::size_t>(
+							building.output_product)] != 0;
+				}
+			}
 			building.idle_days = idle ? building.idle_days + 1 : 0;
-			if (investment_industry::is_industrial(building) == false
+			if (!demanded_today
+					&& investment_industry::is_industrial(building) == false
 					&& SimCore::is_mine_building(city, building)
 					&& investment_industry::idle_should_hibernate(
 						building.idle_days)) {
