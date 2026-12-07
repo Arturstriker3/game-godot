@@ -22,8 +22,10 @@ extends SceneTree
 ##   ESCALA (06/12/2026): o flip do nucleo liga as nove flags no JSON do jogo
 ##   (services_demand, day0_realistic, informality_endogenous, underemployment,
 ##   investment_endogenous, investment_endogenous_industry (b2),
-##   service_tail_aggregate, basket_reanchor e food_price_anchor.enabled) e
-##   mantem `day0_goods=false`; o loader sem json segue com TODAS em false.
+##   service_tail_aggregate, basket_reanchor e food_price_anchor.enabled).
+##   FLIP DA INDUSTRIA (07/12/2026, QA §53-§62): o JSON tambem liga
+##   `day0_goods`, `ports_day0` e `external.port_budget`; o loader sem json
+##   segue com TODAS as flags em false (caminho legado do CLI).
 
 const REWORK_PATH := "res://data/definitions/economy/rework.json"
 const DEFAULT_TRUE_FLAGS := [
@@ -51,10 +53,15 @@ func _init() -> void:
 
 
 func _check_flags(source: String, external: Dictionary,
-		failures: Array[String]) -> void:
+		expected_port_budget: bool, failures: Array[String]) -> void:
 	for flag in DEFAULT_TRUE_FLAGS:
 		if not bool(external.get(flag, false)):
 			failures.append("%s: external.%s deveria ser true" % [source, flag])
+	# FLIP DA INDUSTRIA (07/12/2026): `port_budget` e' true no JSON do jogo e
+	# false no loader sem json (o fallback compilado segue no caminho legado).
+	if bool(external.get("port_budget", false)) != expected_port_budget:
+		failures.append("%s: external.port_budget deveria ser %s" % [
+				source, "true" if expected_port_budget else "false"])
 	if bool(external.get("grant_sunset", true)):
 		failures.append("%s: grant_sunset deveria continuar false" % source)
 	if not is_equal_approx(float(external.get("grant_share_cap", 0.0)), 0.0025):
@@ -102,9 +109,10 @@ func _check_prices(source: String, prices: Dictionary,
 		failures.append("%s: prices.bubble_multiple fora do default" % source)
 
 
-## ESCALA (06/12/2026): as nove flags do flip. O JSON do jogo grava todas
-## true (day0_goods fica false); o loader sem json mantem o fallback compilado
-## false em todas, preservando o caminho legado bit a bit.
+## ESCALA (06/12/2026) + FLIP DA INDUSTRIA (07/12/2026): as nove flags do
+## nucleo e as tres da industria. O JSON do jogo grava todas true; o loader
+## sem json mantem o fallback compilado false em todas, preservando o caminho
+## legado bit a bit.
 func _check_escala(source: String, params: Dictionary, expected: bool,
 		failures: Array[String]) -> void:
 	for flag in DEFAULT_TRUE_ESCALA_FLAGS:
@@ -115,8 +123,13 @@ func _check_escala(source: String, params: Dictionary, expected: bool,
 	if bool(food.get("enabled", false)) != expected:
 		failures.append("%s: food_price_anchor.enabled deveria ser %s" % [
 				source, "true" if expected else "false"])
-	if bool(params.get("day0_goods", true)):
-		failures.append("%s: day0_goods deveria continuar false" % source)
+	# FLIP DA INDUSTRIA: seed de bens e portos reais no default do jogo.
+	if bool(params.get("day0_goods", false)) != expected:
+		failures.append("%s: day0_goods deveria ser %s" % [
+				source, "true" if expected else "false"])
+	if bool(params.get("ports_day0", false)) != expected:
+		failures.append("%s: ports_day0 deveria ser %s" % [
+				source, "true" if expected else "false"])
 	# O JSON declara 0,69; o loader sem json cai no fator compilado 1,0.
 	var expected_factor := 0.69 if expected else 1.0
 	if not is_equal_approx(float(food.get("factor", 0.0)), expected_factor):
@@ -143,7 +156,7 @@ func _run() -> void:
 		quit(1)
 		return
 	_check_flags("rework.json",
-			(parsed as Dictionary).get("external", {}), failures)
+			(parsed as Dictionary).get("external", {}), true, failures)
 	# R4c2: o JSON do jogo liga o piso (floor_cost) e a arbitragem de compra
 	# (arbitrage) e desliga a perna de venda (arb_sell=false, D17).
 	_check_prices("rework.json",
@@ -172,7 +185,7 @@ func _run() -> void:
 		return
 	sim.call("set_rework_params", {})
 	var params: Dictionary = sim.call("get_rework_params")
-	_check_flags("loader sem json", params.get("external", {}), failures)
+	_check_flags("loader sem json", params.get("external", {}), false, failures)
 	_check_prices("loader sem json", params.get("prices", {}), failures,
 			false, false, true)
 	# R6a: sem o JSON o loader cai no fallback compilado false (legado).
@@ -213,7 +226,9 @@ func _run() -> void:
 				+ "false no loader sem json; ESCALA: 9 flags true no JSON "
 				+ "(inclui investment_endogenous_industry e "
 				+ "service_tail_aggregate) e false no loader sem json; "
-				+ "day0_goods false nos dois.")
+				+ "INDUSTRIA (flip 07/12/2026): day0_goods, ports_day0 e "
+				+ "external.port_budget true no JSON e false no loader sem "
+				+ "json.")
 		quit(0)
 	else:
 		for failure in failures:
