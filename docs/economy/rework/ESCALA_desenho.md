@@ -5862,6 +5862,57 @@ flag OFF é o caminho sintético byte a byte. As nações sem porto no PortWatch
 os portos fora do mapeamento estão em `coverage` no JSON; nenhum porto foi
 inventado. `project.godot` e `docs/economy_ai/decisions.json` intocados.
 
+#### 17.13.12 B2 executado — teto de embarques por cais atrás da flag (2026-12-07)
+
+**O que entrou (commit `d1744416`; sonda `c56fa108`).**
+- `rework.external.port_budget` (default OFF; só é efetiva com `ports_day0` +
+  `day0_realistic`); loader publica o estado efetivo em `get_rework_params`.
+- Lote marítimo limitado por `min(resto do vendedor, resto do comprador)`; os
+  dois cais são consumidos por embarque e a diferença vira `port_blocked_t`
+  (por nação, zerado a cada dia).
+- Reserva de comida **por cais**, subtraída antes das camadas nacional e
+  mundial; `1024`/`512` viram instrumentação e a guarda de iteração é derivada
+  da frota.
+- Status aditivo `port_budget` (`food_reserve_t` + `blocked_by_nation`); `c1`
+  publica utilização por nação/porto, porto crítico e pressão de demanda
+  agregada (`demand_pressure_max`/`demand_pressure_worst`).
+- Testes C++ novos (`test_ports_budget.cpp`: OFF inerte, lote pelos 2 cais,
+  reserva por cais, conservação) e gating da flag em `tools/ports_day0_test.gd`.
+
+**Provas (2026-12-07, worktree `G:/projetos/opengs-wt-r6`, lock com guarda de 6 GB).**
+
+| prova | resultado |
+|---|---|
+| suíte C++ | `sim_unit_tests` **458/458 casos, 21.361 asserções, 0 falhas** (binário `gdextension/build-unit-tests`, com o B2) |
+| pin **DEFAULT** 10 d | `trajectory=b0d2a9c5…` **byte-igual** ao pin do flip; drift −0,003692; comida v2 0/179; `port_budget=0`; pico 1,18 GB |
+| pin **LEGADO** 10 d (nove `false`) | `d5365133…`; drift −0,003502; pico 1,15 GB |
+| round-trip **OFF** 31=30+1 | save `7f53cd2e…` / status `634fabfe…`; **0 diffs**; pico 0,73 GB |
+| round-trip **ON** 2 d | save `f1cc943b…` / status `a79f4939…`; **0 diffs**; pico 0,79 GB |
+| sonda **ON 10 d** (combo completo + `--ports-day0=1 --port-budget=1`) | exit 0; comida v2 **0/179**; B_GOODS realizado/capacidade **66,3%** no d10 (ponderado por unidades; média simples dos 16 bens 74,6%); 1.925 portos com capacidade >0; usado 29.823,6 t/dia = **0,157%** da capacidade (18.981.302,4 t/dia); p95 da utilização 0,89%; pico 1,84 GB; wall 93,7 s |
+
+**Saturação e pressão (sonda ON 10 d).** Seis portos chegam a 100% em algum dia
+(`BGD-DAC`, `HTI-POR`, `MYS-KCH`, `PNG-KIE`, `VEN-MAR`, `CUW-WIL`); onze nações
+têm pico de utilização > 0,90 (`NED, BGD, CHN, CUB, USA, HTI, IDN, MYS, PNG,
+VEN, YEM`) — todas por causa de **um** porto mínimo, com o resto da nação
+ocioso. A pressão de demanda agregada por nação, `(usado + bloqueado)/capacidade`,
+tem mediana 0,14×; 14 das 138 nações passam de 1× e só 4 passam de 2,3×
+(`HTI` 5,04×, `MLT` 4,30×, `KAZ` 3,63×, `TLS` 2,97×) — quatro países de porto
+mínimo. No agregado mundial o pior dia medido fecha em 4,2%
+(768.646 t bloqueadas + 29.824 t usadas sobre 18,98 M t/dia).
+
+**Critério do dono — "nenhuma nação estrangulada": ATENDIDO.** Comida v2
+**0/179** (nenhuma nação abaixo do portão); os embarques da camada mundial
+sobem de 881 para 3.927 no período (o mundo não volta a zero por starvation);
+nenhuma nação fica sem importar. As 11 nações com pico > 90% são **portos
+mínimos** — caso de construção/expansão de porto (B3), não de ajuste de
+capacidade ou calibração.
+
+**Resíduo declarado.** O gate de **90 d ON** foi lançado como
+`goods_combo4_on90` (args do `goods_combo3_on90` + `--ports-day0=1` +
+`--port-budget=1`) sob o mesmo lock; o resultado fica para a próxima leva.
+Sem flip: `rework.json` fixa `port_budget=false`. `project.godot` e
+`docs/economy_ai/decisions.json` intocados.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
