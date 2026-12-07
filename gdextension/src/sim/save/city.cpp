@@ -1914,6 +1914,14 @@ void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 			ws.next_service_business_id, business.id + 1);
 		ws.service_businesses.push_back(std::move(business));
 	}
+	// save v10+: `service_businesses` e' escrito SEMPRE (mesmo vazio), entao a
+	// AUSENCIA da chave identifica o save antigo (v9 e anteriores). Lista
+	// vazia NAO quer dizer "sem bloco": o mundo default pode fechar todos os
+	// negocios (dia 30) e o load re-semeava 12 por cidade — QA §61.1
+	// (`load.cities[0].service_business_count: 0.0 != 12.0`) e o save split
+	// ganhava a cauda re-semeada (31,59 -> 36,03 MB).
+	const bool has_service_block = data.has("service_businesses")
+		|| data.has("service_aggregates");
 	// D-MEM-04: save antigo por firma + flag ON -> compactacao ONE-TIME. O
 	// dinheiro nao muda (migracao de representacao) e o relatorio declara
 	// quantas firmas ativas foram agregadas.
@@ -1930,8 +1938,7 @@ void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 		ws.service_aggregate_compacted = true;
 		ws.service_aggregate_compacted_firms = active;
 	}
-	if (ws.service_businesses.empty() && ws.service_aggregates.empty()
-			&& ws.services_loaded) {
+	if (!has_service_block && ws.services_loaded) {
 		core.seed_services();
 	} else {
 		core.rebuild_service_indexes();
