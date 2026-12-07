@@ -6482,7 +6482,268 @@ aperta. A leva seguinte é a **cobertura de comércio dos intermediários
 alvo de produção, que agora está correto e mensurável. Nenhum flip/merge/push;
 `project.godot`, `decisions.json` e `data/definitions/` intocados.
 
+### 17.15 Leva 3a — por que os INTERMEDIÁRIOS não circulam no comércio (diagnóstico, 2026-12-07) — status: DIAGNÓSTICO, nada implementado
 
+**Escopo e artefatos.** Worktree `G:/projetos/opengs-wt-r6`, branch
+`rework/r6-trabalho`, HEAD `748e9eb4`. **Nenhuma rodada nova.** Lido:
+`G:/opengs_tmp/r6/goods_combo6_on90_raw.json` (177.552.211 B; 90 d;
+`trajectory_sha256=0099cd79…`; args do combo6 = combo + `--day0-goods=1
+--ports-day0=1 --port-budget=1` + leva 1/2) e `combo6_on10_raw.json`. Para
+separar o efeito das levas, os raws anteriores **já gravados**:
+`goods_combo5_on90_raw.json` (leva 1, `2bb4685d…`) e
+`goods_combo4_on90_raw.json` (baseline pré-leva 1, `974e8e58…`). Código lido:
+`trade.cpp`, `logistics.cpp`, `production.cpp`, `goods_seed.cpp`,
+`sim_day.cpp`, `world_state.h`. O dado de depósitos lido:
+`data/definitions/natural/deposits.json`. Nada foi inventado: onde o raw não
+publica, esta seção diz que não publica.
+
+**Correção de premissa (importante).** A faixa "0,007%–13,8%" do §17.14.6 é a
+do **combo4**, anterior à leva 1. No combo6 (leva 2) a cobertura de 30 d já é
+outra: `tires` **99,98%**, `iron` 100%, `fabric` 99,91%,
+`electronic_components` 99,25%, `precision_tools` 99,25% — as cadeias curtas
+voltaram. O grupo que continua no chão é **chips, microchips, steel,
+steel_sheet, chemicals, rubber, containers, oil e coal**. O diagnóstico abaixo
+usa os números do combo6; os do combo4/5 aparecem só como antes/depois.
+
+#### 17.15.1 Pergunta 1 — os intermediários ENTRAM nas camadas? **Sim. Não há exclusão estrutural por produto.**
+
+As três camadas iteram **todos** os produtos e pulam **só a cesta alimentar**
+(`food_calories(product) > 0`). Não existe lista de "finais + comida + raízes"
+em lugar nenhum do caminho:
+
+| camada | laço de produtos | filtro |
+|---|---|---|
+| nacional | `trade.cpp:2174-2177` | só `food_calories > 0` |
+| mundial | `trade.cpp:2421-2424` | só `food_calories > 0` |
+| bens (legado/varejo) | `trade.cpp:1421-1425` | só `food_calories > 0` |
+| arbitragem (R4b-1) | `trade.cpp:3156-3162` | só `food_calories > 0` |
+
+A demanda de insumo também é de produto: `city_input_demand()` (`trade.cpp:69-107`)
+soma `capacidade × input_qty / yield` de **toda** receita ativa — chips, steel,
+chemicals, tires e coal incluídos. O vendedor é `stock − daily > 0` com
+`market.price > 0` (`trade.cpp:2197-2201` nacional; `2442-2445` mundial;
+`1451-1454` bens). Ou seja: **o intermediário entra como comprador e como
+vendedor**. O que mede "cobertura" é outra coisa:
+
+- `world_state.h:1035-1036`: `coverage = volume / (volume + unserved)`, e
+  `volume` só é escrito quando um embarque **internacional executa**
+  (`world_price.note(...)` em `trade.cpp:2853`);
+- `unserved` só é escrito quando o comprador tem **vendedor estrangeiro**
+  mas a escada de ofertas sai vazia (`trade.cpp:2501-2507`).
+
+Logo "cobertura 0,006%" **não é** "produto fora da camada"; é "quase nada
+executou **internacionalmente** na janela". A prova de que o produto circula
+está nos **totais de 90 d** (tabela do §17.15.2): chips movimentaram **145,8 t**
+(77,6 nacionais + 68,2 importadas), steel **1.807 t**, steel_sheet **1.298 t**.
+O problema não é a lista de produtos; é **quanto** e **quando**.
+
+#### 17.15.2 Pergunta 2 — se entram, por que não casam? (demanda postada × casada)
+
+**Camada, dia a dia (d30/d60/d90; toneladas, todos os não-alimentos).** As
+notas `national_demand`/`world_demand` são o que a camada **postou**; `*_matched`
+o que **liquidou**; `world_unserved` só o caso "vendedor estrangeiro existe,
+rota não fecha":
+
+| dia | nacional postou | casou | % | mundial postou | casou | % | mundial não atendido |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 353.289 | 32.665,5 | 9,25% | 410.785 | 5.397,06 | 1,31% | 248.048 |
+| 30 | 460.520 | 30.228,1 | 6,56% | 557.999 | 23.438,0 | 4,20% | 112.790 |
+| 60 | 491.405 | 17.961,2 | 3,66% | 715.333 | 10.851,4 | 1,52% | 17.428,3 |
+| 90 | 581.503 | 11.472,7 | 1,97% | 494.236 | 13.091,7 | 2,65% | 331.148 |
+
+**A demanda É postada** (581,5 kt nacional + 494,2 kt mundial no d90) e o
+casamento é **2–4%**. Não é "o comprador não aparece": a camada monta o pedido
+a partir da capacidade das plantas (`city_input_demand`) e a arbitragem usa
+`market.effective − market.demand` (`trade.cpp:3179-3184`), que com o combo
+`day0_goods` deixou de esconder a planta parada (`production.cpp:609-611` e
+`695-697`, C-INPUT-EFFECTIVE). **É a oferta que é minúscula**: o vendedor só
+oferece `stock − daily` e o matching é `min(pedido, vendável)` — não há lote
+fixo, não há preço como filtro (as duas camadas só exigem `price > 0`; nas
+categorias que colapsam o preço está **acima** da base, §17.12.6).
+
+**Por intermediário (janela de 30 d que o raw publica = d61–d90; totais de 90 d;
+saldo nacional no topo do d90):**
+
+| intermediário | cobertura 30 d | casado 30 d (t) | não atendido 30 d (t) | nacional 90 d (t) | importado 90 d (t) | saldo nac. d90 (t) |
+|---|---:|---:|---:|---:|---:|---:|
+| **chips** | 0,000071% | 3,84e-5 | 53,86 | 77,59 | 68,19 | −0,84 |
+| **microchips** | 0,0099% | 0,0053 | 53,97 | 89,61 | 54,65 | −0,20 |
+| **steel** | 0,00054% | 0,0026 | 481,72 | 1.188,48 | 618,76 | −298,33 |
+| **steel_sheet** | 1,80% | 4,72 | 257,57 | 912,25 | 386,16 | −240,83 |
+| **chemicals** | 4,87% | 9.727,69 | 190.100 | 182.176 | 116.657 | −60.882,3 |
+| **rubber** | 1,05% | 0,742 | 69,80 | 134,63 | 73,60 | −38,91 |
+| **containers** | 4,57% | 103,69 | 2.165,92 | 8.404,46 | 9.192,40 | −11.087,9 |
+| **coal** | 0,0066% | 450,64 | 6.812.750 | 9.245,56 | 4.959,69 | −249.258 |
+| **oil** | 9,33% | 29.893,2 | 290.413 | 347.964 | 251.352 | −114.073 |
+| fabric | 99,91% | 17.827 | 15,88 | 79.507,8 | 36.304,2 | −3.993,53 |
+| electronic_components | 99,25% | 208,63 | 1,575 | 1.553,77 | 827,51 | −281,44 |
+| precision_tools | 99,25% | 18,23 | 0,138 | 277,99 | 105,76 | −52,22 |
+| tires | 99,98% | 299,09 | 0,051 | 692,47 | 483,13 | −0,17 |
+| iron | 100% | 81,67 | 0 | 486,68 | 240,85 | +13.298,7 |
+
+**Leitura.** (a) os intermediários **circulam** — os totais de 90 d mostram
+38–52% do volume indo por importação (chips 47%, steel 34%, containers 52%);
+(b) o que colapsa é o **fim do horizonte**, e o grupo que sobra tem
+`saldo nacional` negativo **grande** (coal −249 kt, oil −114 kt, chemicals
+−61 kt, containers −11 kt) — a demanda existe e a oferta doméstica não cobre;
+(c) `input_unavailable` por produto no d90 (14.082 plantas) é dominado por
+**chemicals 2.437, oil 1.988, steel 1.866, steel_sheet 1.747, microchips 1.438,
+coal 1.256, chips 1.082**, diamond 884, aluminium_ingot 485, rubber 458,
+containers 441. São **os próprios produtores de intermediário** que estão
+parados por insumo — o intermediário não sobra para vender.
+
+**Os cinco mecanismos que reduzem o casamento (código):**
+
+1. **Oferta = excedente, não produção** (`trade.cpp:2197`/`2442`/`1453`): o
+   vendedor oferece `stock − daily`; se o produtor está sem insumo, não há
+   `stock` e não há oferta. É a causa dominante do grupo chips/steel/chemicals.
+2. **Caixa do comprador** (`cap_by_payable = true`, `trade.cpp:2161`/`2409`;
+   corte em `2728-2737`): a planta paga do caixa privado da cidade; não é o
+   caso agregado (firmas 46.640/46.731 líquidas no d90), mas morde nas cidades
+   pobres.
+3. **Teto por habitante** (`check_capacity`, `trade.cpp:2702-2714`;
+   `kTradeCapacityPerCapita = 0,001`, `sim_constants.h:974`): 1 kg/hab/dia de
+   **importação total** (comida + bens + insumo). É físico e pequeno para
+   chips, mas comida e varejo o consomem antes.
+4. **Teto de embarques = frota** (`fleet_iteration_guard`,
+   `logistics.cpp:264-279`), consumido em **ordem de fase** (nacional → mundial
+   → comida → bens → arbitragem; `sim_day.cpp:107-114` e `162`;
+   `trade.cpp:2088-2090`, `2334-2336`, `1411-1412`, `3078-3079`). O total de
+   lotes/dia **platô** em ~29 k desde o d30 (tabela abaixo) e a **arbitragem —
+   a única camada que enxerga a demanda financiada da planta — roda por
+   último** e come as sobras. O raw **não publica a frota**, então o número do
+   teto não é medível aqui; o platô é o indício.
+
+5. **Reserva de comida no cais** (`ensure_port_food_reserve`,
+   `logistics.cpp:289-379`): reserva `import_ge + sellable_ge` por porto — a
+   **necessidade e a sobra** de comida — e, com `respect_food_reserve`
+   (`trade.cpp:2168`/`2416`), as camadas nacional/mundial só veem
+   `resto − reserva`. No d90: **4.271.955,77 t/dia reservadas**, 43 portos a
+   ≥90%, **62 nações** agregadas saturadas e **1.951.184 t bloqueadas** no run
+   (`port_budget.blocked_by_nation`; VEN 476.180, USA 180.108, CUB 159.805,
+   BRA 147.976). O porto **global** não é o gargalo (capacidade 18,98 Mt/dia,
+   uso 128.069 t/dia = 0,675%; `run_realized_over_capacity` 0,47%), mas em
+   portos individuais a reserva de comida zera a janela do insumo.
+
+| dia | nacional | mundial | comida | bens | soma | arbitragem | total |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 30 | 12.666 | 9.412 | 202 | 4.093 | 26.373 | 3.083 | 29.456 |
+| 60 | 11.818 | 9.378 | 386 | 3.481 | 25.063 | 3.177 | 28.240 |
+| 90 | 11.746 | 10.292 | 515 | 3.578 | 26.131 | 2.803 | 28.934 |
+
+**Resposta curta à pergunta 2.** Não é preço, não é lote e a planta **posta**
+demanda. É **oferta**: o intermediário não sobra porque o produtor dele também
+está sem insumo; e o que sobra perde a corrida para comida/bens/arbitragem no
+teto de frota e, em 43 portos, para a reserva de comida no cais.
+
+#### 17.15.3 Pergunta 3 — o carvão à parte: o comércio funciona? Precisa de depósito novo?
+
+**O carvão entra nas camadas** (é `kind=raw` desde a leva 1, C-COAL-ROOT:
+`goods_seed.cpp:38-51` e `615-620`; `recipes.json` tem `chemicals_c` e `steel`
+consumindo coal). E ele **anda**, mas como fio, não como solução:
+
+- totais de 90 d: **9.245,56 t** nacionais + **4.959,69 t** importadas;
+- janela de 30 d (d61–90): **450,64 t casadas** contra **6.812.750 t não
+  atendidas** (cobertura **0,0066%**);
+- saldo nacional no topo do d90: **−249.258 t**;
+- demanda implícita ≈ **227 kt/dia**; oferta que o mundo casa ≈ **15 t/dia** —
+  ~15 mil vezes (quatro ordens de grandeza) de diferença.
+
+**O dado de depósito NÃO falta — mas o teto de EXTRAÇÃO não vem do depósito.**
+`data/definitions/natural/deposits.json` tem **58 depósitos de carvão em 15
+nações** (USA 27, CHN 12, MEX 4, RUS/IND/AUS 2, mais 9 países com 1), com
+`max_rate_kt_day` somando **64.788,6 kt/dia** (64,8 Mt/dia) e `recoverable_kt`
+**591,2 Gt**. Só que a capacidade da mina **não lê esse teto**:
+`resolve_initial_mines` (`geography_service.gd:931-992`) cria uma mina por
+(cidade, mineral) da atribuição A1 e usa:
+
+- a produção real de 2024 **como participação por país**, quando o par está em
+  `extraction_2025.json` (`capacity = seed / eficiência`);
+- sem o par, `clamp(reserve_kt×1000/(25×365)×1,2, 2, 10)` — **teto duro de
+  10 t/dia por mina** (`geography_service.gd:980-982`).
+
+E o próprio `extraction_2025.json` declara
+`world_targets_t_day.coal = 258,5 t/dia`; o `_meta.method`/`scale_basis` diz
+que o alvo é o **sold/dia do baseline `090dbd1` no dia 365**, não a BOM do G4.
+As 24 cidades com carvão somam **236,8 t/dia** (CHN 133,5; IND 25,7; IDN 24,3;
+AUS 16,8; USA 15,2; RUS 13,1; …). A produção real de 2024 (9,03 Gt/ano) entra
+só como **share**, não como tonelada; o `max_rate_kt_day` do depósito
+(64,8 Mt/dia) **não é lido**.
+
+**Quanto do `input_unavailable` de carvão se resolve por comércio?** Praticamente
+nada. As plantas com carvão faltando foram **834 no d10**, **945 no d90 da
+leva 1** e **1.256 no d90 da leva 2**. Com o casamento em ~15 t/dia contra
+~227 kt/dia de demanda, **o comércio não fecha a lacuna** — ele move o pouco
+que já foi extraído. E o teto de extração do jogo (**258,5 t/dia** no
+`extraction_2025.json`; a sonda da leva 1 mediu ~2,25 kt/dia de carvão nacional
+somando as linhas de raiz do `goods_seed`) é ~0,1–1% da demanda da BOM; nem o
+depósito nem o comércio resolvem enquanto esse alvo não for reconciliado. A correção é de **dado** (o `world_targets_t_day` do carvão,
+e por tabela do óleo — 2.616,5 t/dia contra déficit de 114 kt/dia), lendo o
+`max_rate_kt_day` do depósito como teto físico — **não é depósito novo** e
+**não é trade**. Ressalva honesta: as linhas de `deposits.json` trazem
+`territory`/`owner`, **não cidade**; a ponte é a atribuição A1. Se a A1 erra o
+par, aí sim há trabalho de **atribuição**, não de inventar jazida. O raw **não
+publica extração por cidade**, então não é possível separar "atribuição
+errada" de "alvo de extração baixo" só com ele.
+
+#### 17.15.4 Correções candidatas, rankeadas (sem calibrar)
+
+Nenhuma implementada. "Existe" = reusa campo/constante/rota que já está no
+código; "nasce" = peça nova. Nenhuma usa número calibrado contra o gate.
+
+| # | candidata | princípio derivado | ponto de código | existe × nasce | efeito esperado | teste que prova |
+|---:|---|---|---|---|---|---|
+| **1** | **C-COAL-SCALE** — reconciliar o **alvo de extração** (`world_targets_t_day`) com a **BOM do G4** e ler `max_rate_kt_day`/`recoverable_kt` do depósito como teto físico (hoje o alvo do carvão é o sold/dia do baseline `090dbd1` = **258,5 t/dia**; a BOM pede ~227 kt/dia) | o teto de uma mina é o depósito declarado, e a produção do jogo deve cobrir a BOM, não o mercado de um baseline antigo | `geography_service.gd:931-992` (capacidade e clamp 2..10 t/dia); `extraction_2025.json` (`_meta.world_targets_t_day`); `deposits.json` | **existe**: mina-por-depósito, seed de extração e o campo `max_rate_kt_day`; **nasce**: o alvo derivado da BOM e o teto lido do depósito | carvão sai de **0,26 kt/dia** para a demanda da BOM; destrava steel/steel_sheet/chemicals; número derivado da BOM + depósito, não calibrado | seed: mina de carvão com depósito conhecido tem capacidade ≥ necessidade da BOM (limitada por `max_rate`); `world_targets_t_day.coal` deixa de ser o sold do baseline |
+| **2** | **C-INPUT-PORT-RESERVE** — reservar no cais só a **necessidade** de comida (`import_ge`), não `import_ge + sellable_ge` | a reserva existe para não deixar a cidade sem comida; a **sobra** exportável não precisa ser reservada | `logistics.cpp:353-372`; `respect_food_reserve` `trade.cpp:2168/2416` | **existe**: é a fórmula atual com **um termo** trocado | libera ~4,27 Mt/dia e ~1,95 Mt bloqueadas/run; desafoga os 43 portos e os intermediários que passam por eles | porto com sobra de comida e insumo esperando: `port_remaining_tons(reserve=true) > 0`; comida v2 não regride |
+| **3** | **C-B2B-CHANNEL** — a planta compra insumo **como a família compra final no G4**: `goods_demand_prev` do insumo entra no comprador de varejo (ou fatia reservada do teto de frota para a arbitragem/insumo) | contrato de fluxo: comprador-planta com demanda financiada é comprador de primeira classe, não sobra de fase | `trade.cpp:1334-1347` (retail G4) + `trade.cpp:3179-3184` (arbitragem já lê `effective`); reserva à la `ensure_shipment_plan` | **existe**: o comprador de varejo e a reserva de comida são as duas peças; falta ligar | a planta entra na fila antes do teto acabar; arbitragem deixa de ser a última da fila | planta com `sold_prev=0`, demanda financiada e vendedor externo recebe embarque mesmo com comida/bens no dia |
+| **4** | **C-DERIVED-PRIORITY** — ordenar o laço de produtos pela **necessidade derivada** (`need_N[p]` do §17.14.10), não pelo índice do catálogo | o teto escasso deve ir para o elo que trava a cadeia, não para o produto de menor índice | `trade.cpp:2174`/`2421`/`1421`; `production.cpp` C-DERIVED-DEMAND | **existe**: `need_N[p]` já é calculado; só vira chave de ordenação | o pouco teto que sobra vai para chips/steel/chemicals em vez de raws já abastecidos | dois produtos, um com `need` downstream e outro sem: o primeiro consome o embarque primeiro |
+| **5** | **C-COVERAGE-POSTED** — publicar a demanda **postada** por produto/dia (não só o volume executado) | a métrica atual (`volume/(volume+unserved)`) esconde a demanda que não achou oferta; o gate precisa ver oferta × demanda | `world_state.h:1035-1036`; `trade.cpp:2501-2507`; sonda `c1_world_ai_365.gd` | **existe**: é a mesma série com o numerador/denominador certos | o gate passa a distinguir "não produziu" de "produziu e não achei rota"; nenhum efeito de mundo | sonda publica `posted_t` e `matched_t` por produto; `coverage` deixa de ser 0 quando há demanda e nenhum vendedor |
+
+**Ranking, em uma linha.** **1** é a única que ataca a **causa de oferta** do
+carvão (e, por tabela, de steel/chemicals) sem inventar número — mas mexe no
+dado de extração e re-baselina o pin; **2** é a menor mudança com efeito mecânico imediato
+(um termo) e devolve a janela do cais; **3** dá ao insumo o mesmo canal de
+compra que a família já tem; **4** só distribui melhor o teto que existe; **5**
+é medição e deve vir junto de qualquer uma para o gate não mentir. A ordem de
+menor risco é **2 → 3 → 4 → 1**, com a **5** instrumentando todas.
+
+#### 17.15.5 O que o raw NÃO publica (ausência declarada)
+
+- **Por produto em d30/d60**: `r3_diag_final.world_price_metrics` é a **janela
+  de 30 d** (d61–90) e `r3_diag[].flows` é **agregado** da camada; não há série
+  diária por produto para intermediário. Por isso a tabela do §17.15.2 tem
+  janela + totais de 90 d, e não d30/d60/d90 por produto.
+- **Frota / `fleet_iteration_guard`**: o raw não publica `fleets`. O platô de
+  ~29 k lotes/dia é indício, não prova do teto.
+- **`input_unavailable_t` por produto**: `crisis_entities` publica **contagem de
+  plantas**, não a tonelada; a tonelada existe em `get_status().buildings`
+  (`economy_sim.cpp:11867`), que o raw de 90 d não abre.
+- **Extração de carvão por cidade**: não há série; não se separa atribuição A1
+  de capacidade semeada.
+- **Caixa por cidade / por planta**: o `balance` é agregado; não se mede
+  `trade_firm_room` por comprador.
+
+#### 17.15.6 Veredito
+
+A hipótese "os intermediários são excluídos das camadas" está **refutada pelo
+código**: elas iteram todos os produtos e pulam só comida (`trade.cpp:2174`,
+`2421`, `1421`, `3156`). O diagnóstico correto é **oferta + fiação + fila**:
+
+1. o intermediário **não sobra** porque o produtor dele está sem insumo
+   (chemicals/oil/steel/steel_sheet/microchips/chips dominam o
+   `input_unavailable`), e a camada só vende excedente (`stock − daily`);
+2. o **carvão tem dado real** (58 depósitos/15 nações, 64,8 Mt/dia de teto), a
+   mina-por-depósito existe, mas a **capacidade vem do `extraction_2025.json`**
+   (alvo de **258,5 t/dia**, sold/dia do baseline antigo) ou de um clamp de
+   **2–10 t/dia**; o `max_rate_kt_day` não é lido — é lacuna de **dado/escala**,
+   não de depósito novo nem de trade;
+3. a **reserva de comida no cais** (`import_ge + sellable_ge`) e o **teto de
+   frota em ordem de fase** reduzem a janela do insumo, e a arbitragem — a única
+   camada que enxerga a demanda financiada da planta — roda por último.
+
+Nenhum flip/merge/push. `project.godot`, `decisions.json` e
+`data/definitions/` intocados. Nenhuma rodada nova; todos os números acima saem
+dos raws já gravados em `G:/opengs_tmp/r6`.
 
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
