@@ -7252,6 +7252,31 @@ A mudança de default aparece no gate c1, que roda a agricultura. Sonda
 `--agri-diag` (aditiva, só leitura) adicionada ao `tools/c1_world_ai_365.gd`:
 com a flag desligada o JSON é o de antes.
 
+**Verificação de fecho (07/12/2026, só leitura dos raws).** Conferido direto em
+`fert_on10.json`/`fert_on90.json`, nos `*_result.json` dos RT e no log da
+guarda, sem rodada nova: consumo **30.713.739 t** em 60 d (d31-d90) =
+**511.896 t/dia** = **83,5%** da média anual IFA (613.415 t/dia); bootstrap
+**173,78 Mt** = 77,6% do anual; primeira compra 252.972 t no d31. Comida v2:
+média do dia **1,0000** (d10) → 0,9947 (d30) → 0,9535 (d60) → **0,9161**
+(d90), com a média da janela de 30 d fechando em **0,9381** e **28/179**
+na janela; a contagem do dia sai de **0/179** (d10) para **29/179** (d90).
+Não é um nível estável — é o **platô do §18**,
+e o d90 fica no mesmo patamar do c9 (29/0,9394), sem piora atribuível à Parte
+E. **Primeira safra:** a primeira colheita aparece no **d2** (904 colheitas,
+2,589 Mt/dia entregues) com **rendimento cheio e 0 t de adubo** (regra de
+janela em curso) — a safra está viva, mas o d2 **não** prova o acoplamento
+rendimento↔adubo; a compra só começa no d31 e as janelas seguintes contam 950
+(d35) e 1.102 (d60) colheitas, com a entrega chegando a 8,41 Mt/dia no d90.
+**Fosfato:** 500 hibernados e **0 reaberturas** (c9: 54 e 82 reaberturas no
+total) — não reabre; `fertilizer`/`phosphate` seguem ausentes das 4 listas de
+`coverage`. ILO **170/172** dentro de ±2 p.p. (global 5,5025% contra alvo
+5,2009%, +0,30 p.p.); conservação 0 falências (indústria e serviço), 0
+violações, 0 travados, drift −0,002120 (máx. diário 0,004688); RAM de pico
+**3,14 GB** contra a guarda de 6 GB. Observação **não atribuída**:
+`input_unavailable` fecha o d90 em **458** plantas (containers 262, wires 191,
+flour 5) contra 164 no c9 (containers 162); sem A/B no mesmo binário não se
+atribui esta diferença à Parte E.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
