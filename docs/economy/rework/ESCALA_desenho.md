@@ -7155,6 +7155,103 @@ default 2 d segue `46b06a7a…`/`f933cbf5…` e OFF 31 segue
 `7f53cd2e…`/`634fabfe…` (0 diffs); gate default 10 d `05038490…`; suíte
 473/473 (21.492 asserções). Detalhe no QA §59/§61.
 
+#### 17.16.8 Parte E religada - a lavoura compra o lote IFA no plantio e o rendimento acompanha (07/12/2026)
+
+**Commit** `9d3ff25d` (sobre `05d50bf5`), branch `rework/r6-trabalho`. Sem
+flip/merge/push; `project.godot`, `decisions.json` e `data/definitions/`
+intocados.
+
+- `sim/agriculture.cpp` (`phase_agriculture`): a compra do plantio é a fonte
+  da demanda. `buy_fertilizer` posta `market.desired`/`effective` e a tonelada
+  que casa vira `demand`/`sold`; o lote diário é
+  `necessário_IFA / duração_da_janela`; o rendimento é
+  `piso + (1 - piso) × fertilizer_t / need` (piso `0,35`); uma janela já em
+  curso no primeiro dia visto não compra retroativo (rendimento cheio).
+  `ws_.agri_fertilizer_today` mede o consumo do dia.
+- `sim/agriculture_demand.h`: o helper fica só com os usos de **seed** —
+  dimensionar a fábrica na fechadura transitiva e o **bootstrap** da primeira
+  janela (`crop_plan_bootstrap_fertilizer_t`,
+  `agriculture_fertilizer_bootstrap`).
+- `sim/goods_seed_apply.cpp`: o mercado de cada cidade abre com o lote IFA da
+  primeira janela (análogo do estoque de abertura dos insumos, §17.2.5) e
+  publica `fertilizer_bootstrap_t`.
+- `sim/trade.cpp` / `sim/production.cpp`: a demanda sintética do §17.16.4 saiu
+  de `city_input_demand` e do `need_N` (nada de dupla contagem).
+- Status: `fertilizer_today_t` e `fertilizer_bootstrap_t` só com
+  `day0_goods` ON; o caminho OFF segue byte a byte.
+- `tests/test_goods_indfix2.cpp` reescrito: compra real posta/casa, rendimento
+  proporcional e cheio, bootstrap da primeira janela e OFF com o lote único
+  legado (reset de `sold`/`demand` corrigido).
+
+**Testes.** `sim_unit_tests` **473/473 casos, 21.506 asserções, 0 falhas**
+(binário `gdextension/build-unit-tests`).
+
+**Conta IFA do mundo (dado, sem rodada).** Somando os 649 pares
+nação×cultura com área e taxa observados (`crop_yields.area_harvested_ha` ×
+`fertilizer_n.n_kg_ha`, 173 nações): **67,169 Mt N/ano** → ÷ 0,30 (N do bem)
+= **223,90 Mt de fertilizante/ano** → média **613.415 t/dia**. O lote da
+primeira janela de cada plano soma **173,78 Mt** (77,6% do anual): nas
+culturas de uma safra o "primeiro lote" é o ano inteiro.
+
+**Sonda 10 d default** (`G:/opengs_tmp/r6/fert_on10.json`, `--r5-diag
+--r3-diag --agri-diag`, trajetória `10df1e01…`, wall 91,7 s, pico 1,90 GB,
+exit 0): **consumo medido 0 t nos dias 1-10** (`fertilizer_today_t = 0` em
+todos). A conta do dado diz que as 33 janelas de janeiro (30 nações, com BRA
+milho 41 kt/dia e THA arroz 14,3 kt/dia) comprariam **660.357 t** nos dias
+1-10 se o dia 1 fosse visto (≈1,08× a média anual diária). **Causa medida:**
+o mundo começa a tickar no dia 1 = 2 de janeiro; todas as janelas de plantio
+de janeiro são declaradas com início no dia 1 do mês, então no primeiro dia
+visto a posição é > 0 e a regra de "janela em curso no primeiro dia visto"
+marca rendimento cheio sem compra. Não é falha do canal: é o recorte da
+sonda (janeiro) encontrando a regra de bootstrap do dia 0. **Comida v2:
+0/179** (média 0,99999596, mediana 1,0) — **idêntica** ao default pré-Parte E
+(`05038490…`): o bootstrap cobre a primeira janela sem piorar a comida.
+Fosfato: sem `posted`/`matched` no d10 (sem demanda de comércio; o insumo é
+local). Drift −0,004256, 0 falências/violações/travados.
+
+**Gate 90 d default** (`G:/opengs_tmp/r6/fert_on90.json`, trajetória
+`b94770e9…`, wall 1.043,0 s, pico 3,14 GB, exit 0; ILO
+`fert_on90_ilo.json`):
+
+| critério (§17.16.3) | c9 | **Parte E** | veredito |
+|---|---|---|---|
+| raízes COM demanda hibernadas ≤2 | fosfato **54**, enxofre 40 | **fosfato 500**, gás 4, chumbo 1 (urânio 60 fora) | **REPROVA (pior)** |
+| `fertilizer` posted/matched >0 no d90 | 1.149.995/13.636 | **0/0** (ausente da cobertura) | **REPROVA** |
+| comida ≤~28/31 | 29 (0,9394) | **28** (0,9381) | passa |
+| ILO ~170/172 | 170/172 (5,486%) | **170/172** (5,5025%) | passa |
+| conservação 0/0/0 | sim | **sim** (drift −0,002120, máx. 0,004688) | passa |
+| RAM <6 GB | 3,33 | **3,14** | passa |
+
+**Consumo real no 90 d:** 30,71 Mt comprados (primeira compra no **dia 31**,
+1º de fevereiro); fevereiro 8,55 Mt (285 kt/dia) e março 22,16 Mt
+(739 kt/dia) — na ordem da conta IFA (613 kt/dia médio anual). O canal
+**físico** funciona; o que não existe é o canal **de comércio**: compra local
+do estoque de bootstrap não posta oferta nacional/mundial, então
+`coverage` não vê `fertilizer`/`phosphate` e as minas de fosfato perdem o
+comprador e hibernam (54 → **500**). A hipótese declarada é o bootstrap:
+173,78 Mt pré-posicionados na própria cidade do consumidor (77,6% do anual)
+substituem meses de compra de comercio; com a demanda sintética removida, a
+fábrica não tem alvo de venda e a raiz não tem demanda. **Nada foi
+calibrado; flip da indústria continua BLOQUEADO.** Candidatas para a próxima
+leva: (a) bootstrap de insumo como **fluxo de N dias** (o análogo §17.2.5 usa
+10 dias), não o lote inteiro; (b) fazer a compra real entrar na camada de
+comércio (ex.: `city_input_demand` lendo a demanda postada da lavoura) — hoje
+o comentário do código afirma que a arbitragem lê o sinal, mas
+`city_input_demand` só lê receitas de prédio.
+
+**Pins 5/5 sob `run_locked.ps1` (binário do `9d3ff25d`, guarda 6 GB,
+`G:/opengs_tmp/r6/fert_pin_*`):** gate default 10 d `10df1e01…` (**novo**;
+era `05038490…`; drift −0,004256, comida 0/179); legado tudo-false 10 d
+`d5365133…` (**intacto**); RT default 2=1+1 `46b06a7a…`/`f933cbf5…`
+(**intacto**); RT default 31=30+1 `6a572cd0…`/`a275821f…` (**intacto**,
+33,98 MB); RT OFF 31=30+1 `7f53cd2e…`/`634fabfe…` (**intacto**, 43,65 MB);
+0 diffs e `load diff: nenhum` nos quatro braços de RT. Os pins de RT **não
+mudam** porque o harness de RT não declara `AgricultureService`/planos de
+safra: sem plano, o bootstrap do fertilizante é 0 e o save nem vê a Parte E.
+A mudança de default aparece no gate c1, que roda a agricultura. Sonda
+`--agri-diag` (aditiva, só leitura) adicionada ao `tools/c1_world_ai_365.gd`:
+com a flag desligada o JSON é o de antes.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
