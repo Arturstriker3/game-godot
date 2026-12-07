@@ -53,6 +53,8 @@ const TrajectoryDigest := preload("res://tools/trajectory_digest.gd")
 
 const CITIES_PATH := "res://data/definitions/scenario/cities.json"
 const PORTS_PATH := "res://data/definitions/scenario/ports.json"
+## ESCALA §17.13/B1: portos reais (só com --ports-day0=1 e day0_realistic).
+const PORTS_2026_PATH := "res://data/definitions/economy/ports_2026.json"
 const BUILDINGS_PATH := "res://data/definitions/scenario/buildings.json"
 const GOODS_PATH := "res://data/definitions/economy/goods.json"
 ## ESCALA §17 (G1/G5): dado de produção por nação×categoria e split ICP do
@@ -369,6 +371,11 @@ var _basket_reanchor_set := false
 # (default FALSE); só é efetiva com day0_realistic ON.
 var _day0_goods_on := false
 var _day0_goods_set := false
+# ESCALA §17.13/B1 (rework.ports_day0): seed dos portos reais
+# (`--ports-day0=0/1` / OGS_C1_PORTS_DAY0). Sem override vale o rework.json
+# (default FALSE); só é efetiva com day0_realistic ON.
+var _ports_day0_on := false
+var _ports_day0_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -712,6 +719,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_DAY0_GOODS") != "":
 		_day0_goods_on = OS.get_environment("OGS_C1_DAY0_GOODS") != "0"
 		_day0_goods_set = true
+	if OS.get_environment("OGS_C1_PORTS_DAY0") != "":
+		_ports_day0_on = OS.get_environment("OGS_C1_PORTS_DAY0") != "0"
+		_ports_day0_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -984,6 +994,12 @@ func _init() -> void:
 		elif arg.begins_with("--day0-goods"):
 			_day0_goods_on = true
 			_day0_goods_set = true
+		elif arg.begins_with("--ports-day0="):
+			_ports_day0_on = arg.split("=", true, 1)[1] != "0"
+			_ports_day0_set = true
+		elif arg.begins_with("--ports-day0"):
+			_ports_day0_on = true
+			_ports_day0_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1485,9 +1501,63 @@ func _merge_dict(base: Dictionary, extra: Dictionary) -> void:
 			base[key] = value
 
 
+## ESCALA §17.13/B1: espelha o predicado do autoload (`economy.gd`) para
+## escolher o arquivo de portos. A flag efetiva exige `ports_day0` +
+## `day0_realistic` + o combo (services_demand + informality_endogenous +
+## investment_endogenous). Sem override vale o `rework.json`.
+func _effective_ports_day0() -> bool:
+	var raw := _ports_day0_on
+	var day0 := _day0_realistic_on
+	var services := _services_demand_on
+	var informality := _informality_endogenous_on
+	var investment := _investment_endogenous_on
+	if not _ports_day0_set or not _day0_realistic_set \
+			or not _services_demand_set or not _informality_endogenous_set \
+			or not _investment_endogenous_set:
+		var defaults: Dictionary = {}
+		var loaded: Variant = _load(REWORK_PATH)
+		if loaded is Dictionary:
+			defaults = loaded
+		if not _ports_day0_set:
+			raw = bool(defaults.get("ports_day0", false))
+		if not _day0_realistic_set:
+			day0 = bool(defaults.get("day0_realistic", false))
+		if not _services_demand_set:
+			services = bool(defaults.get("services_demand", false))
+		if not _informality_endogenous_set:
+			informality = bool(defaults.get(
+				"informality_endogenous", false))
+		if not _investment_endogenous_set:
+			var value: Variant = defaults.get(
+				"investment_endogenous", false)
+			if value is Dictionary:
+				investment = bool((value as Dictionary).get("on", false))
+			else:
+				investment = bool(value)
+	return raw and day0 and services and informality and investment
+
+
+## Lê o seed dos portos: o sintético (OFF) ou o arquivo real (ON), com o
+## fallback sintético declarado se o arquivo real faltar.
+func _load_ports_seed() -> Array:
+	var path := PORTS_2026_PATH if _effective_ports_day0() else PORTS_PATH
+	var data: Variant = _load(path)
+	var ports: Array = []
+	if data is Dictionary:
+		var block: Variant = (data as Dictionary).get("ports", [])
+		if block is Array:
+			ports = block
+	elif data is Array:
+		ports = data
+	if ports.is_empty() and path != PORTS_PATH:
+		push_error("[c1] ports_day0 ON mas %s ausente/invalido; usando o seed sintetico (declarado)" % path)
+		ports = _load(PORTS_PATH)
+	return ports
+
+
 func _make_world() -> Object:
 	var cities: Array = _load(CITIES_PATH)
-	var ports: Array = _load(PORTS_PATH)
+	var ports: Array = _load_ports_seed()
 	var buildings: Array = _load(BUILDINGS_PATH)
 	var goods: Array = _load(GOODS_PATH)
 	if cities.is_empty() or goods.is_empty():
@@ -1665,6 +1735,9 @@ func _make_world() -> Object:
 			# ESCALA §17 (G2/G5): seed da indústria de bens por valor.
 			if _day0_goods_set:
 				rework_params["day0_goods"] = _day0_goods_on
+			# ESCALA §17.13/B1: seed dos portos reais.
+			if _ports_day0_set:
+				rework_params["ports_day0"] = _ports_day0_on
 			# Instrumentação (§13.10/§17, R6b): com o combo G4 ligado, vigia
 			# os 16 bens finais por padrão (produção/venda/preço por
 			# nação/dia) quando o operador não pediu uma lista explícita.
@@ -1766,6 +1839,9 @@ func _make_world() -> Object:
 			print("[c1] ESCALA industria de bens: day0_goods=%s" % [
 				"1" if bool(rework_params.get(
 					"day0_goods", false)) else "0"])
+			print("[c1] ESCALA portos reais: ports_day0=%s" % [
+				"1" if bool(rework_params.get(
+					"ports_day0", false)) else "0"])
 			var anchor: Dictionary = rework_params.get(
 				"food_price_anchor", {})
 			print("[c1] H5 ancora da comida: enabled=%s fator=%.4f k_min=%.2f" % [
