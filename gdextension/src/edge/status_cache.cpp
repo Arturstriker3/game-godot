@@ -682,6 +682,19 @@ Dictionary EconomySim::get_status() {
 	}
 	root[k.service_businesses] = get_service_business_count();
 	root[k.service_bankruptcies] = ws_.service_bankruptcies;
+	// ESCALA §17.13/B2 (port_budget): instrumentacao aditiva. OFF nao cria a
+	// chave (status/digest byte-identicos ao de hoje).
+	if (sim_core_.port_budget_effective()) {
+		Dictionary port_budget;
+		port_budget["food_reserve_t"] =
+			sim_core_.port_food_reserve_today_t();
+		Dictionary blocked;
+		for (const auto& row : sim_core_.port_blocked_by_nation()) {
+			blocked[String(row.first.c_str())] = row.second;
+		}
+		port_budget["blocked_by_nation"] = blocked;
+		root["port_budget"] = port_budget;
+	}
 
 	// CabeÃ§alho: os contÃªineres sÃ£o pendurados no dicionÃ¡rio UMA vez; a partir
 	// daÃ­ sÃ³ sÃ£o redimensionados/reescritos no lugar.

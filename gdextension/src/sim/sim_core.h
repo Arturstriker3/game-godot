@@ -110,6 +110,10 @@ struct ShipmentParams {
 	ShipmentFreightChannel freight_channel =
 		ShipmentFreightChannel::SettleFreight;
 	bool order_freight_from_legs = true;  // R3c/arbitragem: custo real das legs
+	// ESCALA §17.13/B2: camadas nacional/mundial nao podem consumir o cais
+	// reservado para a comida (`resto_p - r_p`). A comida e a arbitragem usam
+	// o resto inteiro (a reserva ja' foi gasta ou liberada quando elas rodam).
+	bool respect_food_reserve = false;
 };
 
 struct ArbShipmentResult {
@@ -387,6 +391,13 @@ public:
 	// R3 (rework.external): flags do bloco. No R3.0 so `probe` tem efeito; as
 	// demais ficam reservadas (nenhuma regra as le ainda).
 	void set_external_rework(const ExternalRework& flags);
+	// ESCALA §17.13/B2: leitura de instrumentacao (sonda/status). Nao decide
+	// nada; OFF devolve vazio/zero e o mundo continua byte-identico.
+	bool port_budget_effective() const { return ws_.external_rework.port_budget; }
+	double port_food_reserve_today_t() const;
+	const std::map<std::string, double>& port_blocked_by_nation() const {
+		return port_blocked_by_nation_;
+	}
 	// R4a0 (rework.prices): guarda as flags do pilar de precos. Nenhuma regra
 	// as consulta nesta sub-fase; e' so leitura/publicacao (sha-neutra).
 	void set_prices_rework(const PricesRework& flags);
@@ -1139,6 +1150,28 @@ public:
 	double port_charge(Port& port, double tons, double& demurrage_out);
 
 	// ------------------------------------------------------------------
+	// ESCALA §17.13/B2 (rework.external.port_budget): teto por cais.
+	// ------------------------------------------------------------------
+	bool port_budget_on() const;
+	// Zera uso/fila/bloqueio UMA vez por dia (a comida ainda nao rodou).
+	void ensure_port_budget_day();
+	// Resto de um cais no dia. `subtract_reserve` e' o direito da comida:
+	// camadas nacional/mundial enxergam `resto_p - r_p`.
+	double port_remaining_tons(int port_index, bool subtract_reserve) const;
+	// Limita o lote ao menor resto dos dois cais. Publica `port_blocked_t` na
+	// nacao do cais que prendeu (ou do lado sem porto).
+	double port_budget_limit(int seller_port, int buyer_port,
+		const std::string& seller_nation, const std::string& buyer_nation,
+		bool subtract_reserve, double tons);
+	// Consome o cais depois da liquidacao (camadas que usam `settle_shipment`).
+	void port_budget_consume(int port_index, double tons);
+	// Guarda de laco derivada da frota: cada lote ocupa >= 1 veiculo.
+	std::size_t fleet_iteration_guard() const;
+	// Reserva de comida POR CAIS do dia (importacao + sobra exportavel da
+	// cidade mapeada por pi(c), rateada pela capacidade do cais).
+	void ensure_port_food_reserve();
+
+	// ------------------------------------------------------------------
 	// Frota nacional (F4 / S5b).
 	// ------------------------------------------------------------------
 	void init_fleets();
@@ -1327,6 +1360,12 @@ private:
 	std::size_t shipment_plan_national_cap_ = 0;
 	std::size_t shipment_plan_world_cap_ = 0;
 	int shipment_plan_day_ = -1;
+	// B2 (port_budget): estado do dia. `port_food_reserve_` e' indexado por
+	// porto (t/dia reservados a comida); o bloqueio e' publicado por nacao.
+	std::vector<double> port_food_reserve_;
+	int port_food_reserve_day_ = -1;
+	int port_budget_day_ = -1;
+	std::map<std::string, double> port_blocked_by_nation_;
 	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).

@@ -826,6 +826,10 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	external.services_grant =
 		bool(external_block.get("services_grant", true));
 	external.bop = bool(external_block.get("bop", true));
+	// ESCALA §17.13/B2 (rework.external.port_budget): teto de embarques
+	// derivado dos portos. Default COMPILADO false; a sanitizacao abaixo
+	// exige o combo do dia 0 + portos reais (dado de capacidade).
+	external.port_budget = bool(external_block.get("port_budget", false));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
 	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados
@@ -970,6 +974,20 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 				"tratada como desligada");
 		}
 		ws_.ports_day0 = ports_flag && day0_valid;
+	}
+	// ESCALA §17.13/B2 (rework.external.port_budget): o teto por cais so'
+	// existe sobre o dado real de portos. Sem `ports_day0` (seed sintetico)
+	// ou sem o combo do dia 0, a flag e' tratada como desligada e o motivo vai
+	// para o log. OFF mantem o caminho de hoje byte a byte.
+	{
+		const bool budget_flag = ws_.external_rework.port_budget;
+		if (budget_flag && !(ws_.ports_day0 && day0_valid)) {
+			UtilityFunctions::push_error(
+				"rework.external.port_budget exige rework.ports_day0 + "
+				"rework.day0_realistic ON: flag tratada como desligada");
+		}
+		ws_.external_rework.port_budget =
+			budget_flag && ws_.ports_day0 && day0_valid;
 	}
 	// D-MEM-03 (rework.service_tail_aggregate): cauda agregada por
 	// cidade x setor. Default COMPILADO false; so' vale com `day0_realistic`
@@ -1808,6 +1826,7 @@ Dictionary EconomySim::get_rework_params() const {
 		ws_.external_rework.position_cap_multiple;
 	external["grant_sunset"] = ws_.external_rework.grant_sunset;
 	external["bop"] = ws_.external_rework.bop;
+	external["port_budget"] = ws_.external_rework.port_budget;
 	out["external"] = external;
 	// R4a0 (rework.prices): flags e defaults declarados (todos OFF por
 	// padrao). `config_note` so aparece quando a combinacao foi rejeitada.

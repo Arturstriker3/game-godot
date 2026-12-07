@@ -597,6 +597,14 @@ struct ExternalRework {
 	// pagando a renda sem teto - mundo bit-identico ao R3c.
 	bool services_grant = false;
 	bool bop = false;
+	// ESCALA §17.13/B2 (rework.external.port_budget): teto de embarques
+	// derivado dos portos. Default FALSE; so' vale com `ports_day0` +
+	// `day0_realistic` ON (mundo novo). Ligado, o lote maritimo e' limitado
+	// por min(resto do cais vendedor, resto do cais comprador), a reserva de
+	// comida e' subtraida por cais antes das camadas nacional/mundial e os
+	// tetos de CONTAGEM viram instrumentacao (a guarda de laco vem da frota).
+	// Configuracao de fluxo: nao vai ao save.
+	bool port_budget = false;
 	// R3d (§2.7, decisao do dono de 28/11/2026): tetos em serie da renda de
 	// subsistencia, so com `services_grant`.
 	//  1) fluxo: grant_nominal <= `grant_share_cap` x `M_exX` (0,25%/dia);

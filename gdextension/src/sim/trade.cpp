@@ -174,7 +174,14 @@ void SimCore::trade_food() {
 	// passa obrigatoriamente por um porto da nação em cada ponta; a capacidade
 	// diária do cais é consumida aqui e o excesso vira fila (atraso + demurrage).
 	OGS_SIM_ZONE(kPhaseTradeFood);
-	reset_port_usage();
+	// B2: com o teto por cais ON o uso do dia ja' foi zerado no primeiro uso
+	// (camada nacional/mundial); zerar aqui apagaria o consumo delas. OFF
+	// mantem o reset unico desta fase, byte a byte.
+	if (port_budget_on()) {
+		ensure_port_budget_day();
+	} else {
+		reset_port_usage();
+	}
 
 	// A7: estado do dia compartilhado pelas três fases (preparo → cálculo
 	// paralelo → liquidação serial). `sellable_ge` e as tabelas abaixo são as do
@@ -202,9 +209,15 @@ void SimCore::trade_food() {
 	int sellers_left = 0;
 	// R3a ON: teto UNICO do dia (nacional + comida + bens). OFF: contador
 	// local de 512, caminho bit-identico ao anterior.
-	const bool shared_shipment_cap = ws_.external_rework.national_layer;
-	const std::size_t shipment_cap = shared_shipment_cap
-		? kMaxShipmentsPerDayShared : kMaxShipmentsPerDay;
+	// B2: com `port_budget` os tetos de CONTAGEM viram instrumentacao; o
+	// unico limite global e' a guarda de iteracao derivada da frota (cada lote
+	// ocupa ao menos um veiculo).
+	const bool shared_shipment_cap =
+		ws_.external_rework.national_layer || port_budget_on();
+	const std::size_t shipment_cap = port_budget_on()
+		? fleet_iteration_guard()
+		: (shared_shipment_cap
+			? kMaxShipmentsPerDayShared : kMaxShipmentsPerDay);
 	std::size_t shipments = shared_shipment_cap
 		? static_cast<std::size_t>(std::max(0, ws_.shipments_today)) : 0;
 	const std::size_t shipments_start = shipments;
@@ -1014,6 +1027,26 @@ void SimCore::trade_food() {
 			double ge = std::min(amount_tons * factor, remaining);
 			amount_tons = ge / factor;
 
+			// ESCALA §17.13/B2: a travessia maritima ocupa DOIS cais. O lote e'
+			// encolhido ate min(resto vendedor, resto comprador) ANTES da frota;
+			// a diferenca vira `port_blocked_t` (demanda nao atendida por porto).
+			// A comida usa o resto inteiro (a reserva por cais e' dela).
+			if (port_budget_on() && !same_landmass_city(*seller, *buyer.city)) {
+				const int seller_port_index =
+					city_port[static_cast<std::size_t>(si)];
+				const int buyer_port_index = city_port[buyer.index];
+				const double allowed = port_budget_limit(seller_port_index,
+					buyer_port_index, seller->nation, buyer.city->nation,
+					false, amount_tons);
+				if (allowed <= 1e-9) {
+					continue;
+				}
+				if (allowed < amount_tons) {
+					amount_tons = allowed;
+					ge = amount_tons * factor;
+				}
+			}
+
 			// F4: frota livre + combustível limitam o embarque. Sem um dos dois,
 			// a carga não sai (fica na fila da nação vendedora, que é a dona do
 			// veículo); com frota parcial, sai proporcional. Portos/fila/
@@ -1373,9 +1406,12 @@ void SimCore::trade_goods() {
 	}
 	const int k_neighbors = std::max(1, ws_.trade_neighbors);
 	const int k_external = std::max(0, ws_.trade_external);
-	const bool shared_shipment_cap = ws_.external_rework.national_layer;
-	const std::size_t shipment_cap = shared_shipment_cap
-		? kMaxShipmentsPerDayShared : kMaxShipmentsPerDay;
+	const bool shared_shipment_cap =
+		ws_.external_rework.national_layer || port_budget_on();
+	const std::size_t shipment_cap = port_budget_on()
+		? fleet_iteration_guard()
+		: (shared_shipment_cap
+			? kMaxShipmentsPerDayShared : kMaxShipmentsPerDay);
 	std::size_t shipments = shared_shipment_cap
 		? static_cast<std::size_t>(std::max(0, ws_.shipments_today)) : 0;
 	const std::size_t shipments_start = shipments;
@@ -1625,6 +1661,22 @@ void SimCore::trade_goods() {
 				}
 				if (amount <= 1e-9) {
 					continue;
+				}
+				// ESCALA §17.13/B2: mesmo teto por cais da comida. Bens usam o
+				// resto inteiro (a reserva da comida ja' foi gasta/liberada
+				// antes desta fase); a diferenca vira `port_blocked_t`.
+				if (port_budget_on() && !same_landmass_city(seller, buyer_city)) {
+					const int seller_port_index =
+						city_port[static_cast<std::size_t>(offer.seller_index)];
+					const int buyer_port_index =
+						city_port[static_cast<std::size_t>(buyer.city_index)];
+					const double allowed = port_budget_limit(seller_port_index,
+						buyer_port_index, seller.nation, buyer_city.nation,
+						false, amount);
+					if (allowed <= 1e-9) {
+						continue;
+					}
+					amount = allowed;
 				}
 				// F4: frota livre + combustível da nação vendedora. Sem veículo
 				// ou sem fuel a carga não sai (a fila do dia alimenta a reposição
@@ -2025,11 +2077,17 @@ void SimCore::trade_national() {
 	// Sem o combo a regra e' a de antes (bit a bit): o teto cheio.
 	const bool combo = ws_.day0_goods && ws_.day0_realistic
 		&& ws_.basket_reanchor;
-	if (combo) {
+	if (combo && !port_budget_on()) {
 		ensure_shipment_plan();
 	}
-	const std::size_t shipment_cap = combo
-		? shipment_plan_national_cap_ : kMaxShipmentsPerDayShared;
+	// B2: a reserva de comida e' POR CAIS e precisa existir antes desta
+	// camada; o teto de contagem morre e so' a guarda da frota permanece.
+	if (port_budget_on()) {
+		ensure_port_food_reserve();
+	}
+	const std::size_t shipment_cap = port_budget_on()
+		? fleet_iteration_guard()
+		: (combo ? shipment_plan_national_cap_ : kMaxShipmentsPerDayShared);
 	OGS_SIM_ZONE(kPhaseTradeNational);
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
@@ -2106,6 +2164,8 @@ void SimCore::trade_national() {
 	shipment_params.freight_from_unit = true;
 	shipment_params.freight_channel = ShipmentFreightChannel::NationalLegacy;
 	shipment_params.order_freight_from_legs = false;
+	// B2: a camada nacional so' usa `resto_p - r_p` do cais.
+	shipment_params.respect_food_reserve = port_budget_on();
 
 	// Teto de embarques COMPARTILHADO com comida e bens quando a camada
 	// nacional esta ligada (o `phase_reset` zera `shipments_today`).
@@ -2265,11 +2325,15 @@ void SimCore::trade_world() {
 	// reserva de comida derivada nunca e' consumida pelas camadas de insumo.
 	const bool combo = ws_.day0_goods && ws_.day0_realistic
 		&& ws_.basket_reanchor;
-	if (combo) {
+	if (combo && !port_budget_on()) {
 		ensure_shipment_plan();
 	}
-	const std::size_t shipment_cap = combo
-		? shipment_plan_world_cap_ : kMaxShipmentsPerDayShared;
+	if (port_budget_on()) {
+		ensure_port_food_reserve();
+	}
+	const std::size_t shipment_cap = port_budget_on()
+		? fleet_iteration_guard()
+		: (combo ? shipment_plan_world_cap_ : kMaxShipmentsPerDayShared);
 	const std::size_t city_count = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
 
@@ -2348,6 +2412,8 @@ void SimCore::trade_world() {
 	shipment_params.freight_from_unit = true;
 	shipment_params.freight_channel = ShipmentFreightChannel::SettleFreight;
 	shipment_params.order_freight_from_legs = true;
+	// B2: a camada mundial so' usa `resto_p - r_p` do cais.
+	shipment_params.respect_food_reserve = port_budget_on();
 
 	std::size_t shipments = static_cast<std::size_t>(
 		std::max(0, ws_.shipments_today));
@@ -2672,6 +2738,18 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	const bool fleet_same_landmass = same_landmass_city(seller, buyer);
 	const int route_seller_port = fleet_same_landmass ? -1 : seller_port;
 	const int route_buyer_port = fleet_same_landmass ? -1 : buyer_port;
+	// ESCALA §17.13/B2: teto por cais ANTES da frota. Nacional/mundial enxergam
+	// `resto_p - r_p` (a reserva da comida); arbitragem enxerga o resto
+	// inteiro (a comida ja' rodou). OFF: nenhum caminho novo.
+	if (port_budget_on() && !fleet_same_landmass) {
+		const double allowed = port_budget_limit(route_seller_port,
+			route_buyer_port, seller.nation, buyer.nation,
+			params.respect_food_reserve, amount);
+		if (allowed <= 1e-9) {
+			return out;
+		}
+		amount = allowed;
+	}
 	TransportDemand transport = route_demand(seller, buyer,
 		route_seller_port, route_buyer_port, amount);
 	bool fuel_limited = false;
@@ -2846,6 +2924,12 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	shipment.jet_fuel = transport.jet_fuel;
 	ws_.in_transit.push_back(std::move(shipment));
 	fleet_reserve(seller.nation, transport);
+	// B2: consome os DOIS cais com a quantidade efetivamente liquidada (a
+	// soma usada e' 2 x toneladas maritimas). OFF: nada e' escrito.
+	if (port_budget_on() && !fleet_same_landmass) {
+		port_budget_consume(route_seller_port, settled_amount);
+		port_budget_consume(route_buyer_port, settled_amount);
+	}
 	TradeOrder order;
 	order.from_city = seller.id;
 	order.to_city = buyer.id;
@@ -2989,7 +3073,10 @@ void SimCore::trade_arbitrage() {
 	};
 	std::size_t shipments = static_cast<std::size_t>(
 		std::max(0, ws_.shipments_today));
-	const std::size_t shipment_cap = kMaxShipmentsPerDayShared;
+	// B2: a arbitragem recebe o mesmo teto por cais (o porto nao pode virar
+	// porta dos fundos do orcamento); OFF mantem o teto unico de hoje.
+	const std::size_t shipment_cap = port_budget_on()
+		? fleet_iteration_guard() : kMaxShipmentsPerDayShared;
 	const int shipments_start = static_cast<int>(shipments);
 	const int active_before = arb_stats_.shipments_today;
 	const int sell_active_before = arb_stats_.sell_shipments_today;

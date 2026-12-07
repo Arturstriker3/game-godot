@@ -33,6 +33,7 @@ func _init() -> void:
 	_test_json(ports)
 	_test_load_selection(ports)
 	_test_world_seed(ports)
+	_test_port_budget_flag()
 	_finish()
 
 
@@ -159,6 +160,35 @@ func _test_world_seed(payload: Array) -> void:
 		if absf(got - expected) > EPSILON:
 			_fail("OFF: %s capacidade %.3f != formula %.3f" % [
 				port.get("id"), got, expected])
+
+
+## ESCALA §17.13/B2: a flag do teto por cais exige `ports_day0` +
+## `day0_realistic`. Sem os portos reais o loader a trata como desligada.
+func _test_port_budget_flag() -> void:
+	var base := {
+		"services_demand": true,
+		"informality_endogenous": true,
+		"investment_endogenous": true,
+		"day0_realistic": true,
+	}
+	var without_ports := base.duplicate(true)
+	without_ports["ports_day0"] = false
+	without_ports["external"] = {"port_budget": true}
+	var invalid = EconomySim.new()
+	invalid.set_rework_params(without_ports)
+	var invalid_external: Dictionary = invalid.get_rework_params().get(
+		"external", {})
+	if bool(invalid_external.get("port_budget", true)):
+		_fail("port_budget ON sem ports_day0 nao foi desligado")
+	var with_ports := base.duplicate(true)
+	with_ports["ports_day0"] = true
+	with_ports["external"] = {"port_budget": true}
+	var valid = EconomySim.new()
+	valid.set_rework_params(with_ports)
+	var valid_external: Dictionary = valid.get_rework_params().get(
+		"external", {})
+	if not bool(valid_external.get("port_budget", false)):
+		_fail("port_budget ON com ports_day0+day0_realistic foi desligado")
 
 
 func _make_sim(ports_day0: bool):
