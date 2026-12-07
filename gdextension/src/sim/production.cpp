@@ -382,10 +382,11 @@ void SimCore::phase_production() {
 				// (1.0 quando não há jazida declarada) × produção relativa do
 				// ESTÁGIO da mina (D-086: decai com a reserva do estágio, piso 5%).
 				Deposit& deposit = city.deposits[building.output_product];
+				const double city_fit = std::clamp(
+					city.suitability[building.output_product], 0.0, 1.0);
+				const double stage_factor = mine_stage_factor(city, building);
 				const double suitability = primary
-					? std::clamp(city.suitability[building.output_product], 0.0, 1.0)
-						* extraction_efficiency(deposit)
-						* mine_stage_factor(city, building)
+					? city_fit * extraction_efficiency(deposit) * stage_factor
 					: 1.0;
 
 				// Capacidade e vendas na mesma unidade (toneladas efetivas).
@@ -397,8 +398,10 @@ void SimCore::phase_production() {
 				// teto alto"): empregos/opex não incham e o fator de trabalho
 				// não estrangula a mina; o alvo segue a demanda derivada
 				// (`need_N`) e só a realiza até o teto. `land_capacity` é
-				// NOMINAL (como no seed): a mesma `suitability` (aptidão ×
-				// eficiência da qualidade × estágio) escala o teto efetivo.
+				// NOMINAL (como no seed): a aptidão da cidade × o estágio da
+				// mina escalam o teto efetivo. A eficiência da QUALIDADE não
+				// entra aqui: `max_rate_kt_day` já é o teto FÍSICO declarado
+				// do depósito (ela segue no custo e no aprofundamento).
 				// Sem depósito rastreado ou sem teto declarado, vale a
 				// capacidade efetiva do caminho legado, expressão por
 				// expressão.
@@ -408,7 +411,7 @@ void SimCore::phase_production() {
 					const double declared = std::max(0.0,
 						city.land_capacity[building.output_product]);
 					if (declared > 1e-9) {
-						extraction_ceiling = declared * suitability;
+						extraction_ceiling = declared * city_fit * stage_factor;
 						deposit_limited = true;
 					}
 				}

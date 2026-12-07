@@ -2112,7 +2112,16 @@ func _make_world() -> Object:
 			"center": Vector2(float(city.get("x", 0.0)),
 				float(city.get("y", 0.0))),
 		})
-	geo.apply_to_sim(sim, centers)
+	# C-COAL-SCALE (§17.15): o harness tem de espelhar o caminho do jogo —
+	# `Economy` passa o `day0_goods` EFETIVO ao `apply_to_sim`, que declara o
+	# teto físico do depósito em `land_capacity`. Sem isso a sonda ON rodava
+	# com o seed legado e sem teto (o caminho ON nunca era exercitado).
+	var goods_day0_on := _day0_goods_on
+	if sim.has_method("get_rework_params"):
+		var rp: Variant = sim.get_rework_params()
+		if rp is Dictionary:
+			goods_day0_on = bool((rp as Dictionary).get("day0_goods", false))
+	geo.apply_to_sim(sim, centers, goods_day0_on)
 	# ESCALA leva 4 (D-ESC-17): seed do dia 0 depois da geografia (forca/renda/
 	# precos finais) e antes do primeiro tick. No-op com a flag OFF; o load de
 	# save nunca chama este metodo (save legado nao re-semeia).
