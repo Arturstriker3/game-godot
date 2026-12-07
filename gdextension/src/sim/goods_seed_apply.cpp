@@ -215,32 +215,35 @@ void SimCore::seed_goods_day0() {
 			aggregate_index[{row.city, row.product}] = building_index;
 		}
 	}
-	// §17.16 religado — BOOTSTRAP DO FERTILIZANTE. O análogo do estoque de
-	// abertura dos insumos (§17.2.5): a primeira janela de plantio compra o
-	// lote IFA do mercado, então o mercado precisa abrir com o lote da
-	// primeira janela. A quantidade é a fórmula do dado (`n_kg_ha`, área,
-	// share e N do bem), não um número calibrado. A indústria de fertilizante
-	// é semeada pela fechadura transitiva acima (demanda de seed do plano).
+	// §17.16 (fecho da Parte E) — BOOTSTRAP DO FERTILIZANTE. O análogo do
+	// estoque de abertura dos insumos (§17.2.5): a MESMA quantidade de dias
+	// (`goods_seed::day0_input_stock_days`) aplicada ao fluxo diário da
+	// lavoura — nunca o lote inteiro da primeira janela. O lote inteiro
+	// pré-posicionado na cidade do consumidor (77,6% do consumo anual)
+	// substituía meses de compra de comércio e cegava `coverage`/C-REOPEN
+	// (achado do gate 90 d da Parte E). A indústria de fertilizante é semeada
+	// pela fechadura transitiva acima (demanda de seed do plano).
 	{
-		const int fert_index = fertilizer_product_index(ws_);
-		if (fert_index >= 0 && fert_index < ws_.products) {
-			double bootstrap_t = 0.0;
-			for (const CropPlan& plan : ws_.crop_plans) {
-				if (plan.city_index < 0
-						|| plan.city_index >= static_cast<int>(
-							ws_.cities.size())) {
-					continue;
+		const std::vector<double> bootstrap =
+			agriculture_fertilizer_bootstrap(ws_);
+		const std::size_t n_products = static_cast<std::size_t>(
+			std::max(0, ws_.products));
+		double bootstrap_t = 0.0;
+		if (n_products > 0 && !bootstrap.empty()
+				&& bootstrap.size() == ws_.cities.size() * n_products) {
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					const double tons = bootstrap[ci * n_products + product];
+					if (!(tons > 0.0)) {
+						continue;
+					}
+					ws_.cities[ci].markets[product].stock += tons;
+					bootstrap_t += tons;
 				}
-				const double need = crop_plan_bootstrap_fertilizer_t(plan);
-				if (!(need > 0.0)) {
-					continue;
-				}
-				ws_.cities[static_cast<std::size_t>(plan.city_index)]
-					.markets[fert_index].stock += need;
-				bootstrap_t += need;
 			}
-			ws_.day0_goods_report.fertilizer_bootstrap_t = bootstrap_t;
 		}
+		ws_.day0_goods_report.fertilizer_bootstrap_t = bootstrap_t;
 	}
 	// Publica o relatorio (§17.2): icônicas, cauda, cobertura e cortes.
 	ws_.day0_goods_report.enabled = true;

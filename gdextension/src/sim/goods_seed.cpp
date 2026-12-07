@@ -24,6 +24,13 @@ int product_index(const WorldState& ws, const std::string& id) {
 
 }  // namespace
 
+// §17.2.5: coeficiente de dias do estoque de abertura dos insumos. Fonte
+// unica — o plano do seed e o bootstrap do fertilizante leem daqui.
+double day0_input_stock_days(const WorldState& ws) {
+	return std::max(kDay0GateDays,
+		std::clamp(ws.inventory_cover_days, kInputStockDaysFloor, 30.0));
+}
+
 // §17.14 (C-DERIVED-DEMAND): a primeira receita do produto e' a mesma regra
 // que a fechadura transitiva do seed usa (`add_need`). Publicas para a
 // producao derivar a necessidade da BOM pela MESMA composicao do dia 0.
@@ -866,8 +873,7 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	// estoque 0 e o lote do dia 1 fica em `scale=0`. Nao e' producao
 	// inventada: e' o estoque herdado do dia 0, igual ao estoque de abertura
 	// dos primarios do G2.
-	const double stock_days = std::max(kDay0GateDays,
-		std::clamp(ws.inventory_cover_days, kInputStockDaysFloor, 30.0));
+	const double stock_days = day0_input_stock_days(ws);
 	plan.stock_days = stock_days;
 	std::map<std::string, std::map<int, double>> input_need;
 	for (const Row& row : plan.rows) {

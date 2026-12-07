@@ -160,4 +160,11 @@ bool is_final_goods(const std::string& id);
 int first_recipe(const WorldState& ws, int product);
 bool declared_root(const WorldState& ws, int product);
 
+// Dias de estoque de abertura dos insumos (§17.2.5): o coeficiente declarado
+// (`max(kDay0GateDays, clamp(inventory_cover_days, kInputStockDaysFloor, 30))`).
+// Fonte unica do numero: o plano do seed usa para dimensionar o estoque de
+// abertura de QUALQUER consumidor e a agricultura usa o MESMO coeficiente no
+// estoque de abertura do fertilizante (nunca o lote inteiro da janela).
+double day0_input_stock_days(const WorldState& ws);
+
 }  // namespace ogs::goods_seed

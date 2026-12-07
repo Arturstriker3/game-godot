@@ -104,11 +104,25 @@ std::vector<double> SimCore::city_input_demand() const {
 			}
 		}
 	}
-	// §17.16 religado: o fertilizante da lavoura NÃO entra mais por aqui.
-	// A compra real (`agriculture.cpp::buy_fertilizer`) posta `desired` e
-	// `effective` no mercado da cidade; a arbitragem lê esse sinal e o
-	// fabricante reage à venda. A fórmula do plano não é uma segunda fonte de
-	// demanda (nada de dupla contagem).
+	// §17.16 (fecho da Parte E): a lavoura e' consumidora de `fertilizer` como
+	// qualquer predio. A MESMA taxa da compra real
+	// (`agriculture.cpp::buy_fertilizer` = lote da janela em curso / duracao)
+	// entra nesta lista — que e' o alvo de estoque da camada de comercio de
+	// TODO consumidor. Sem a linha, a compra local nunca vira pedido
+	// nacional/mundial: `coverage` nao ve `fertilizer`/`phosphate`, a fabrica
+	// nao tem venda e o sinal de reabertura (C-REOPEN) fica cego para a raiz.
+	// Nao e' dupla contagem: aqui e' demanda de ESTOQUE-ALVO (como a
+	// capacidade nominal das fabricas); a tonelada consumida continua saindo
+	// so' de `buy_fertilizer`. So' com `day0_goods` ON.
+	if (ws_.day0_goods) {
+		const std::vector<double> agriculture =
+			agriculture_fertilizer_demand_posted(ws_);
+		if (agriculture.size() == city_demand.size()) {
+			for (std::size_t at = 0; at < city_demand.size(); ++at) {
+				city_demand[at] += agriculture[at];
+			}
+		}
+	}
 	return city_demand;
 }
 

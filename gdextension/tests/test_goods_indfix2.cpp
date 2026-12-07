@@ -511,7 +511,8 @@ TEST_CASE(
 	const double daily = season_need / 10.0;
 
 	// O helper do SEED continua derivando a taxa anual/365 para dimensionar a
-	// fábrica; a demanda diária do comércio NÃO usa mais a fórmula.
+	// fábrica; o comércio lê a taxa da COMPRA (lote da janela / duração) —
+	// a mesma que `buy_fertilizer` tenta levar no dia.
 	const std::vector<double> agri =
 		world.core.agriculture_input_demand_for_diag();
 	REQUIRE(agri.size() == 3);
@@ -519,7 +520,7 @@ TEST_CASE(
 	const std::vector<double> posted =
 		world.core.city_input_demand_for_diag();
 	REQUIRE(posted.size() == 3);
-	CHECK(posted[world.fertilizer] == Approx(0.0).epsilon(kEps));
+	CHECK(posted[world.fertilizer] == Approx(daily).epsilon(1e-6));
 
 	// Primeiro dia da janela com estoque de sobra: leva o lote diário e posta
 	// o pedido real (desired/effective); o rendimento nasce em 1/10 do adubo.
@@ -607,12 +608,13 @@ TEST_CASE(
 	CHECK(off_posted[off.fertilizer] == Approx(0.0).epsilon(kEps));
 }
 
-// §17.16 religado — BOOTSTRAP: o seed do dia 0 abre o mercado com o lote da
-// PRIMEIRA janela de plantio de cada plano (a de menor plant_start_doy). Sem
-// isso a primeira janela nasce morta (mercado com 0 t) e a safra cai no piso
-// de sequeiro. OFF devolve zero.
+// §17.16 (fecho) — BOOTSTRAP: o seed do dia 0 abre o mercado com o MESMO
+// coeficiente de dias do estoque de abertura dos insumos (§17.2.5,
+// `day0_input_stock_days`) aplicado ao fluxo diário da lavoura — nunca o lote
+// inteiro da primeira janela, que substituía meses de compra de comércio.
+// OFF devolve zero.
 TEST_CASE(
-	"§17.16 religado: bootstrap cobre a primeira janela de plantio") {
+	"§17.16 religado: bootstrap do fertilizante e fluxo de N dias") {
 	ogs::CropPlan plan;
 	plan.product = 2;
 	plan.city_index = 0;
@@ -636,35 +638,132 @@ TEST_CASE(
 		== Approx(per_season).epsilon(1e-9));
 	CHECK(ogs::crop_season_fertilizer_t_annual(plan, 1)
 		== Approx(per_season).epsilon(1e-9));
-	CHECK(ogs::crop_plan_bootstrap_fertilizer_t(plan)
-		== Approx(per_season).epsilon(1e-9));
-
-	// Plano de uma safra: o bootstrap é o lote anual inteiro.
-	ogs::CropPlan single = plan;
-	single.season_count = 1;
-	single.seasons[0].plant_start_doy = 152;
-	single.seasons[0].plant_end_doy = 180;
-	single.seasons[0].harvest_start_doy = 250;
-	single.seasons[0].harvest_end_doy = 280;
-	single.seasons[0].share = 1.0;
-	CHECK(ogs::crop_plan_bootstrap_fertilizer_t(single)
-		== Approx(365.0).epsilon(1e-9));
+	// Fluxo anual da lavoura = 365 t/ano / 365 = 1 t/dia.
+	CHECK(ogs::crop_plan_fertilizer_t_per_day(plan)
+		== Approx(1.0).epsilon(1e-9));
 
 	ogs::WorldState ws;
 	ws.products = 3;
 	ws.product_names = {"phosphate", "fertilizer", "wheat"};
 	ws.fertilizer_product = 1;
 	ws.day0_goods = true;
+	// inventory_cover_days default 3 -> stock_days = max(kDay0GateDays, 3) = 10.
+	CHECK(ws.inventory_cover_days == Approx(3.0).epsilon(1e-12));
+	const double stock_days = ogs::goods_seed::day0_input_stock_days(ws);
+	CHECK(stock_days == Approx(10.0).epsilon(1e-12));
+	// O estoque de abertura é o fluxo de 10 dias, não o lote da janela.
+	CHECK(ogs::crop_plan_bootstrap_fertilizer_t(plan, stock_days)
+		== Approx(10.0).epsilon(1e-9));
+	CHECK(ogs::crop_plan_bootstrap_fertilizer_t(plan, stock_days)
+		< ogs::crop_season_fertilizer_t_annual(plan, 0));
+
+	// inventory_cover_days maior alonga o estoque de abertura pelo MESMO
+	// coeficiente do §17.2.5 (teto de 30 dias).
+	ws.inventory_cover_days = 20.0;
+	CHECK(ogs::goods_seed::day0_input_stock_days(ws)
+		== Approx(20.0).epsilon(1e-12));
+	CHECK(ogs::crop_plan_bootstrap_fertilizer_t(plan,
+		ogs::goods_seed::day0_input_stock_days(ws))
+		== Approx(20.0).epsilon(1e-9));
+	ws.inventory_cover_days = 3.0;
+
 	add_city(ws, "AAA_CITY", "AAA", 1000000.0);
 	ws.crop_plans.push_back(plan);
 	const std::vector<double> boot =
 		ogs::agriculture_fertilizer_bootstrap(ws);
 	REQUIRE(boot.size() == 3);
-	CHECK(boot[ws.fertilizer_product] == Approx(per_season).epsilon(1e-9));
+	CHECK(boot[ws.fertilizer_product] == Approx(10.0).epsilon(1e-9));
 
 	ws.day0_goods = false;
 	const std::vector<double> off_boot =
 		ogs::agriculture_fertilizer_bootstrap(ws);
 	REQUIRE(off_boot.size() == 3);
 	CHECK(off_boot[ws.fertilizer_product] == Approx(0.0).epsilon(kEps));
+}
+
+// §17.16 (fecho) — ELO RENDIMENTO: lavoura SEM adubo colhe no piso 0,35.
+// A prova é a tonelada entregue no mercado, não só o fator interno: plantio
+// com estoque zero, colheita inteira do ciclo e soma do que entrou na
+// prateleira = área × produtividade × share × piso.
+TEST_CASE("§17.16 religado: lavoura sem adubo colhe no piso 0,35") {
+	struct FloorWorld {
+		ogs::WorldState ws;
+		ogs::SimCore core{ws};
+		int phosphate = 0;
+		int fertilizer = 1;
+		int wheat = 2;
+
+		FloorWorld() {
+			ws.active = true;
+			ws.world_mode = true;
+			ws.day0_goods = true;
+			ws.day0_realistic = true;
+			ws.basket_reanchor = true;
+			ws.products = 3;
+			ws.product_names = {"phosphate", "fertilizer", "wheat"};
+			ws.product_kind = {"raw", "intermediate", "raw"};
+			for (int index = 0; index < ws.products; ++index) {
+				ws.product_lookup[ws.product_names[
+					static_cast<std::size_t>(index)]] = index;
+			}
+			ws.base_prices[0] = 10.0;
+			ws.base_prices[1] = 20.0;
+			ws.base_prices[2] = 5.0;
+			add_city(ws, "AAA_CITY", "AAA", 1000000.0);
+			core.rebuild_indexes();
+			ogs::CropSeasonPlan season;
+			season.plant_start_doy = 1;
+			season.plant_end_doy = 10;
+			season.harvest_start_doy = 100;
+			season.harvest_end_doy = 110;
+			season.share = 1.0;
+			core.set_crop_plan("AAA_CITY", wheat, 365.0, 1.0, {season});
+			core.set_fertilizer_n("AAA_CITY", wheat, 300.0);
+			core.rebuild_crop_indexes();
+			ws.fertilizer_product = fertilizer;
+		}
+	};
+
+	FloorWorld world;
+	CHECK(world.ws.cities[0].markets[world.fertilizer].stock
+		== Approx(0.0).epsilon(kEps));
+	const double floor = ogs::kAgriNoFertilizerYieldFloor;
+
+	// Dia 0 = 1º de janeiro: primeiro dia da janela de plantio. Mercado SEM
+	// fertilizante -> aplica 0 t e o rendimento nasce no piso.
+	world.ws.day = 0;
+	world.core.phase_agriculture();
+	const ogs::CropSeasonState& planted = world.ws.crop_plans[0].state[0];
+	CHECK(planted.fertilizer_t == Approx(0.0).epsilon(kEps));
+	CHECK(planted.yield_scale == Approx(floor).epsilon(1e-12));
+	CHECK(world.ws.agri_fertilizer_today == Approx(0.0).epsilon(kEps));
+
+	// Colheita inteira (d100..d110): o rendimento congelado é o piso e a
+	// safra entregue é área × produtividade × piso.
+	const double stock_before =
+		world.ws.cities[0].markets[world.wheat].stock;
+	for (int day = 99; day <= 109; ++day) {
+		world.ws.day = day;
+		world.core.phase_agriculture();
+	}
+	const ogs::CropSeasonState& harvested =
+		world.ws.crop_plans[0].state[0];
+	CHECK(harvested.harvest_yield_scale == Approx(floor).epsilon(1e-12));
+	const double delivered =
+		world.ws.cities[0].markets[world.wheat].stock - stock_before;
+	CHECK(delivered == Approx(365.0 * 1.0 * floor).epsilon(1e-9));
+	CHECK(world.ws.agri_harvests_today > 0);
+
+	// Controle: com o adubo da janela inteira no mercado a mesma lavoura
+	// rende 1,0 ao fim da janela de plantio (d1..d10).
+	FloorWorld fed;
+	fed.ws.cities[0].markets[fed.fertilizer].stock = 365.0;
+	for (int day = 0; day < 10; ++day) {
+		fed.ws.day = day;
+		fed.core.phase_agriculture();
+	}
+	CHECK(fed.ws.crop_plans[0].state[0].fertilizer_t
+		== Approx(365.0).epsilon(1e-6));
+	CHECK(fed.ws.crop_plans[0].state[0].yield_scale
+		== Approx(1.0).epsilon(1e-9));
 }
