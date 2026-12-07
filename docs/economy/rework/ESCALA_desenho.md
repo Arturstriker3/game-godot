@@ -5619,6 +5619,207 @@ Notes: `shipment_food_reserve`, `shipment_national_cap`, `shipment_world_budget`
 
 **90 d.** Gate ON `goods_combo3_on90` (args do `combo2`, `--day0-goods=1`) lançado DESANEXADO sob `run_locked.ps1` (guarda de 6 GB), wrapper PID **24208**; terminou em ~10 min (exit 0, pico 2,62 GB). `food_gate_v2` **47/179** (média 0,9318; 170/172 ILO, 0 travados, 0 violações; `trajectory_sha256 5e506bc9…`). O baseline `goods_combo2_on90` (28/179) foi rodado em `7c494ff9`, **anterior à leva A** (sem camada mundial): os 47 medem leva A + este fix, não o fix isolado — a comparação que isola o fix é o 10 d acima. No d90 a reserva chega a **509** (metade do teto) e a camada mundial fica em 0 no último dia (460 no d89); a reserva dos 3 dias de cobertura crescendo com a fome é o ponto a monitorar na leva B (candidata 1).
 
+### 17.13 Leva B do escoamento — portos reais, teto derivado da infraestrutura e construção em lote (desenho; 2026-12-06) — status: DESENHO, zero código e zero rodadas
+
+**Nota de escopo.** Esta seção é **só desenho**. Nada foi implementado, nenhuma rodada foi executada e nenhum arquivo de dados foi alterado. Ela fecha a **candidata 1 do §17.12.8** ("teto derivado da logística existente") com a direção do dono registrada em §17.13.0 e entrega o desenho de três fases (B1 dado+seed, B2 teto derivado, B3 construção jogador/IA) com gates. Onde um número não existe, o desenho diz que não existe; nenhum número é inventado para fechar conta.
+
+#### 17.13.0 Requisito do dono (R-B) — vinculante, registrado sem reinterpretação
+
+- **R-B1 (estilo Geopolitical Simulator).** Porto, aeroporto e ferrovia são **CONSTRUÇÕES no mapa**, levantadas pelo jogador e pela IA (R6b) nos lotes. A **capacidade de comércio nasce da infraestrutura real** — não de um teto de contagem.
+- **R-B2 (dia 0).** Os portos são semeados pelo **dado real**: grandes hubs (Xangai, Singapura, Roterdã…) grandes; **país pobre com porto pequeno, porto pequeno**. Nenhum porto é inventado e nenhuma capacidade é chutada.
+- **R-B3 (fase posterior, declarada agora).** Rotas com **pathfind físico** (mar→porto→estrada) pertencem ao trabalho de **mapa** e ficam **fora** da leva B; não podem ser pré-requisito dela. Até lá a rota continua a de 3 pernas por distância (haversine), como hoje.
+- **R-B4 (doutrina).** Comida-prioridade (Maslow) continua; determinismo e conservação de recursos antes de qualquer efeito visual; **nada de constante calibrada** contra o alvo do gate.
+
+**Aeroporto e ferrovia nesta leva: não.** O modo aéreo já existe como **frota** (`cargo_plane`, `kFleetPlanesPerCapita`, lote 20 t) e não tem "porto"; ferrovia não existe no núcleo. A moldura `CONSTRUCTION_*` (§17.13.5) é a mesma, mas cada um exige dado e modelo de modo próprios — ficam para depois, declarados, sem bloquear B1/B2/B3.
+
+#### 17.13.1 Inventário do que já existe (arquivo:linha)
+
+| peça | onde | o que é hoje |
+|---|---|---|
+| entidade porto | `sim_types.h:74-94` | `Port{id,name,nation,center,landmass,host_city,base_capacity_t_per_day,capacity_t_per_day,used_today_t,queue_t,delay_hours,demurrage,pending_*}` |
+| seed | `data/definitions/scenario/ports.json` (157), `ports.csv`, `tools/build_world_cities.py:1-35` | id/nome/nação/x/y/landmass/`port_of`; **sem tonelagem** |
+| capacidade | `logistics.cpp:90-119`, `sim_constants.h:830-832` | `clamp(1.000 + 0,002 × pop_sim(cidade-sede), 1.000, 50.000)` t/dia |
+| nível/estágio | `status_cache.cpp:272-274`; `port_design.md:44-45` | **derivado na publicação** (`ceil(cap/base)`), **não armazenado**; o único `stage` persistido no código é o de mina (`sim_types.h:415-422`) |
+| uso/fila | `logistics.cpp:128-142`; `trade.cpp:1205-1222` e `1791-1800` | soft: `overflow → delay_dias → demurrage 0,5/t/dia`; **nunca rejeita tonelagem** |
+| seleção de porto | `logistics.cpp:47-64`; `trade.cpp:305-335`, `1350-1357`, `2070-2082` | porto mais próximo da mesma nação+massa; sem troca por congestionamento |
+| rota | `logistics.cpp:258-308` | mesma massa = caminhão; senão cidade→porto (caminhão) + porto→porto (navio) + porto→cidade (caminhão) |
+| frota | `logistics.cpp:309-367`; `freight.cpp:47-56` | `fleet_capacity_scale` (veículos×saúde−ocupados, combustível); lotes 25 / 2.000 / 20 t |
+| frete/CIF | `freight.cpp:130-143`; `trade.cpp:1056-1062`, `1121-1160`; `prices.cpp:76-103` | frete por t·km + combustível + uso da frota; CIF = origem + frete; CIF é alvo de preço |
+| tetos | `sim_constants.h:949,957`; `trade.cpp:203-210, 1378, 2031, 2271, 2990` | `kMaxShipmentsPerDay = 512`, compartilhado `1024`; contador `shipments_today` |
+| plano §17.12 | `trade.cpp:1847-1930`; `sim_core.h:1314-1329` | reserva de comida em **lotes** (`necessidade / kPortBaseTons`), partilha nacional×mundial |
+| expansão | `economy_sim.cpp:1614-1660`, `11436-11442`; `sim_constants.h:834-835` | `expand_port`: `500 × t/dia`, **30 dias**, pago pelo orçamento da cidade-sede ao `construction_cash`; **não é projeto de obra**, não tem material/mão de obra/lote |
+| lote/obra | `urban_land.h:42-67`; `construction.cpp:53-237`; `sim_types.h:552-570` | zonas RES/COM/IND com `zone_capacity`/`zone_has_room` e custo de terra; 8 tipos de obra (0..7), **nenhum é porto** |
+| IA | `ai_group.cpp:661-768` (gate), `1013` (executa); `ai_government.cpp:431-457` | grupo investe em **bens** por margem/payback; governo constrói **infra regional** (estrada/energia/água). **Nenhum caminho de porto.** |
+| save | `save_state.cpp:863-879`, `1915-1940` | 11 campos por porto; sem dono/lote/obra/nível |
+
+**Fatos medidos no repositório (não em rodada).**
+- **157 portos, 69 nações; 110 nações sem porto nenhum.** Exemplos: **NLD sem porto** (Roterdã ausente), **PAN sem porto**, **EGY sem porto** (Alexandria existe como cidade, `cities.json`), **NGA, PAK, VNM, IRN, COL, TZA, KEN, DZA** sem porto. A regra estratégica "sem porto, sem mar" (`port_design.md:83-91`) hoje é efeito do **seed**, não da geografia.
+- `ports_source.csv` tem **137 linhas / 114 com `coast_km ≤ 15` / 54 nações**; o `ports.json` chega a 157/69 por `LEGACY_PORTS` + `FORCED_PORTS` (`world_city_curation.py`). Ou seja: o seed atual é **cidade encostada na costa**, não hub real.
+- Capacidade somada do dia 0 com a fórmula atual: **908.764,1 t/dia** (nenhum porto no piso de 1.000; máx. 50.000). O teto de 50.000 t/dia (≈18 Mt/ano) fica **ordem(es) de grandeza abaixo** do throughput de um hub global — é a "âncora de ordem de grandeza" declarada em `port_design.md:41-43`, não dado.
+- Escala do mundo: **1.368.443.017** de população simulada contra **8.203.501.062** real (razão global **0,1668**; por nação mediana **0,186**, faixa **0,012–0,923**). A necessidade alimentar acompanha a mesma escala: `1,368e9 × 0,3 kg = 410.533 t/dia` simuladas contra `2,461 M t/dia` reais — mesma razão 0,167.
+
+#### 17.13.2 O buraco (o que não existe)
+
+1. A capacidade **não vem de nenhum throughput**: é proxy de população com teto fixo; o teto foi escolhido "por ordem de grandeza" e a comparação com o dado nunca foi feita.
+2. **110 nações sem porto** por artefato de seed; o comércio marítimo dessas nações é zero por construção, não por geografia.
+3. A capacidade **não restringe nada**: `port_charge` só cobra fila. O que restringe é a **contagem** de embarques (1024), que não tem relação com tonelagem, lote, porto ou frota.
+4. O porto **não é ativo**: não tem dono, lote, obra, material, mão de obra, nível persistido nem receita. Expandir é um sumidouro de orçamento público com 30 dias de espera.
+5. A IA **não tem caminho** para porto: o gate do grupo (`ai_group.cpp:661-768`) pontua bens; a infra do governo (`ai_government.cpp:431-457`) é regional (estrada/energia/água).
+6. Não há **série de tonelagem por porto** publicada; a sonda publica capacidade/fila, não throughput realizado por porto/dia.
+
+#### 17.13.3 Fórmula do teto derivada da infraestrutura (B2)
+
+**Princípio.** O recurso escasso deixa de ser "1024 embarques" e passa a ser **tonelada/dia de cais**, por porto. Cada tonelada que cruza o mar ocupa **dois** cais (origem e destino). O teto não é escolhido: é lido da infraestrutura.
+
+**Capacidade do porto no dia 0 (B1 grava; B2 só lê).**
+
+```
+K_p(0) = a_n(p) × R_p / 365          [t/dia]
+  R_p   = throughput anual medido do porto p (t/ano, dado)
+  a_n   = Σ pop_sim(cidades da nação) / Σ pop_real(cidades da nação)   (dado do cenário)
+```
+
+`a_n` não é calibração: é o **mesmo fator de agregação** que já escala a população e, com ela, o consumo e a tonelagem do jogo (a razão global medida é 0,1668 e a necessidade alimentar simulada é exatamente 0,167 da real). Ele é aplicado **uma vez na semeadura** e gravado no arquivo; o runtime nunca recalcula o fator.
+
+**Capacidade em operação (B3).**
+
+```
+K_p(t) = K_p(0) + Σ obras concluídas no porto p
+```
+
+**Admissão de um lote (B2).** Para uma rota entre a cidade vendedora `s` e a compradora `b`, com `π(c)` = porto mais próximo da nação+massa de `c` (regra que já existe, `logistics.cpp:47-64`):
+
+```
+x ≤ min( resto_{π(s)}, resto_{π(b)} ),   resto_p = max(0, K_p(t) − usado_p)
+```
+
+- O lote é **encolhido** até esse mínimo (mesma mecânica do `fleet_capacity_scale`, `logistics.cpp:309-348`), não rejeitado em bloco: a quantidade que não cabe fica como demanda não atendida e aparece em `port_blocked_t`.
+- **Mesma massa de terra** continua caminhão puro, **sem porto** (`route_demand`, `logistics.cpp:290-292`). Avião é frota, não porto.
+- **Conservação diária (asserção de teste):** para todo porto `usado_p ≤ K_p` e, no agregado marítimo, `Σ_p usado_p = 2 × toneladas movidas por mar` ao centavo. Sem isso, o gate reprova.
+
+**O 1024 morre.** `kMaxShipmentsPerDay` e `kMaxShipmentsPerDayShared` deixam de ser orçamento: `shipments_today` continua existindo **só como instrumentação** (é o que a sonda publica em `shipments_by_layer`). O único limite global que sobra é a **guarda de iteração derivada da frota**: cada lote ocupa pelo menos um veículo (`vehicles = ceil(tons/batch)` em `route_demand`), logo `lotes/dia ≤ Σ_nações (trucks+ships+planes)` — número que já existe (`init_fleets`, `logistics.cpp:202-257`) e não é calibrado. A guarda é rede de segurança de laço, **não** política de comércio; o gate mede o máximo de iterações e exige que ela **não morda** nas rodadas de referência.
+
+**Comida-prioridade (continua, e fica mais forte).** A reserva deixa de ser "necessidade ÷ lote médio" e passa a ser **tonelada reservada por porto**:
+
+```
+F_b = max(0, need_b × cover_days − estoque_após_refeição_b)     (importador; a conta do §17.12.11)
+F_s = sobra vendável da cidade exportadora                       (exportador; já calculada em food_sellable_ge)
+r_p = min( resto_p, quinhão de F_b ou F_s que passa por p )       (reserva do cais p)
+camadas nacional/mundial só podem usar resto_p − r_p; a comida usa r_p + sobras
+```
+
+- O quinhão por porto é a necessidade (ou sobra) da cidade mapeada por `π(c)`, rateada entre cidades que compartilham o mesmo cais — regra declarada, sem constante.
+- Isso é **mais forte** que o desenho atual: hoje `national_cap = reserva + share × (1024 − reserva)` **deixa a camada nacional comer a reserva**; em B2 a reserva é subtraída antes.
+- A ordem das camadas no dia **não muda** (`phase_national` → `phase_world` → `phase_trade`, `sim_day.cpp:105-163`). Se o gate mostrar fome por starvation, o fallback declarado é mover `trade_food` para antes das outras (mais invasivo) — não calibrar.
+
+**Fila/demurrage: destino declarado.** Com teto duro, `overflow` só existiria para um lote maior que o resto — e o lote é encolhido, então `demurrage` **não dispara** em B2. O campo, a função (`port_charge`) e o teste continuam no código; o **re-base da fila** (carga que espera o dia seguinte, com atraso real) fica para a fase de pathfinding físico, onde o cais vira gargalo de agenda. B2 publica `port_blocked_t` (toneladas que não couberam) para medir quem é limitado por porto.
+
+**Regra de compatibilidade.** Tudo atrás de uma flag nova (`rework.external.port_budget`, padrão **off**), que exige o combo G4 (`day0_goods && day0_realistic && basket_reanchor`). Sem a flag, o caminho é **bit a bit o de hoje** — mesma disciplina do §17.11/§17.12.
+
+#### 17.13.4 Fonte de dado real para o seed (B1) e mapeamento para as 849 cidades
+
+**Fontes candidatas (ordem de preferência; licença verificada antes de usar).**
+
+| fonte | o que dá | licença/termos | uso no seed |
+|---|---|---|---|
+| **IMF PortWatch** — `Daily_Ports_Data` (AIS do UN Global Platform) | tonelagem **por porto e por dia** (import/export, t, por 5 categorias de navio), `portcalls_*`, ~2.065 portos | termos IMF (`imf.org/external/terms.htm`); citação obrigatória "Sources: UN Global Platform; IMF PortWatch (portwatch.imf.org)" | **fonte primária de `R_p`**; entrar como `used_restricted` no `_sources.json` (precedente EI) e só valores derivados no jogo |
+| **NGA World Port Index (Pub 150)** | identidade, coordenadas, UN/LOCODE, *harbor size*, calado/vessel size, instalações | **domínio público** (obra do governo dos EUA) | identidade canônica + coordenadas + classe de porte do lote |
+| **UNCTADstat** — mercadorias carregadas/descarregadas | tonelagem **por país e ano** | licença aberta UNCTAD (CC BY 3.0 IGO; verificar termo) | cross-check e fallback quando o porto não está no PortWatch |
+| **World Bank WDI** `IS.SHP.GOOD.TU` | TEU por país/ano | CC BY 4.0 | **só cross-check**; não converte TEU→t (evita fator inventado) |
+
+**Regras de uso.**
+- Snapshot **fixado** (arquivo baixado, `sha256` + `accessed_at` + edição) em `data/definitions/transport/_sources.json`, no formato que já existe (`data/definitions/transport/_sources.json`, com `license.commercial_ok`, `quote`, `status`, `blocker`). **Nada de fetch em runtime.**
+- Cada porto carrega `data_status`: `observed_port` (PortWatch), `observed_country` (UNCTAD rateado), `unknown`. `unknown` = **capacidade 0 declarada**, porto existe mas fechado ao comércio até uma obra (B3) — estado vazio honesto, não número inventado.
+- **Fallback declarado se a licença IMF não permitir derivados:** UNCTAD (país, t/ano) rateado entre os portos do país pela classe *harbor size* do WPI (domínio público) — regra de rateio explícita, sem constante. B1 não trava por licença: troca a fonte e registra o `blocker`.
+- **Coordenadas:** WPI/PortWatch vêm em lon/lat; converter com a projeção que já existe (`freight.cpp:15-21`: `x = (lon+180)/360 × kMapWidth`, `y = (90−lat)/180 × kMapHeight`).
+- **Massa de terra:** herdada da cidade mais próxima da **mesma nação**; conflito vira linha do relatório (o porto não pode ficar numa massa onde a nação não tem cidade).
+
+**Mapeamento para as 849 cidades (determinístico).**
+1. Para cada hub, achar a cidade da **mesma nação e mesma massa** mais próxima; tolerância declarada de **150 km** para `host_city`. Fora disso, `host_city` vazio e o fallback que já existe (`city_index_near`, `logistics.cpp:73-89`) resolve na carga.
+2. Vários hubs → mesma cidade (Xangai + Yangshan): portos **separados**, mesma sede.
+3. Cidade costeira sem hub real: **sem porto no dia 0** (honesto); o jogador/IA pode construir (B3).
+4. Nações sem litoral: continuam sem porto (esperado). O relatório de seed lista **nações ainda sem porto** e prova que são interiores, não artefato.
+5. **Contrato de dados:** `ports.json` ganha `throughput_t_year`, `capacity_t_per_day` (já derivada), `data_status`, `source_id`; `_load_ports` (`core/economy/economy.gd:580`) e `init_port_capacities` (`logistics.cpp:90-119`) passam a **ler a capacidade do arquivo** quando ela existe; a fórmula por população fica só como fallback de saves antigos, marcada.
+6. **Reprodutibilidade:** `tools/build_port_seed.py` (novo) gera `ports.json` + `_sources.json` + `seed_report.json` (contagens, top-10 hubs, órfãos, nações sem porto, soma t/dia). Um teste compara a capacidade carregada no dia 0 ao arquivo (sem fórmula no runtime).
+
+**O que o seed deve provar no relatório (gate B1):** Roterdã, Xangai, Singapura, Busan, Los Angeles e Houston presentes e grandes; Alexandria, Lagos, Karachi, Mombaça, Dar es Salaam, Ho Chi Minh e Bandar Abbas presentes e **pequenos na medida do dado**; nações interiores sem porto; 100% dos portos com `source_id` e `data_status`; soma t/dia publicada (hoje 908.764 t/dia — o número novo é o que o dado der, não um alvo).
+
+#### 17.13.5 Construção e expansão: porto como building no lote (B3)
+
+**O que "lote" significa no núcleo hoje.** Não existe colocação por talhão no mapa: `Building` é registro econômico ligado a uma cidade (`sim_types.h:332-338`), e o "lote" é a zona urbana com `zone_capacity`/`zone_has_room` e custo de terra (`urban_land.h:42-67`; `construction.cpp:53-123`). A colocação **visual** no mapa é do trabalho de mapa; a economia não depende dela. B3 usa o mecanismo existente de **obra** e declara a colocação no mapa como dependência do time de mapa, não como bloqueio.
+
+**Desenho.**
+- Novo `CONSTRUCTION_PORT` (ao lado de `CONSTRUCTION_REGION_INFRA`/`POWER_PLANT`, `sim_types.h:552-570`), com `building_id` ligado ao porto (`Port.building_id`, aditivo).
+- **Sítio:** cidade costeira; ocupação de lote em `ZONE_IND` com área declarada por classe de porte (WPI *harbor size*) em template de dados; `zone_has_room` + `project_land_cost`.
+- **Custo:** receita de materiais (mesma estrutura de `construction.cpp:152-177`: materiais a preço-base + parcela de mão de obra) vinda de um **template de dados** por t/dia (`data/definitions/transport/port_templates.json`, com fonte). `kPortCapitalPerTonCapacity` deixa de ser o caminho: fica só como mapeamento legado da API antiga até B3 fechar.
+- **Tempo:** dias-base do template × a **mesma** escala logarítmica de tamanho das outras obras (`construction.cpp:230-236`) — nenhuma constante nova.
+- **Dono:** público (prefeitura) ou grupo de infra privado. Receita: tarifa de manuseio por tonelada vinda do dado (se não houver fonte, **porto público** e tarifa 0, declarado; a receita do frete continua com o dono da frota, como hoje).
+- **IA (R6b):** caminho novo de infra no grupo/governo com gate por **demanda não atendida no porto** (`port_blocked_t`, fila, déficit de acesso) e payback da tarifa — **não** o gate de margem de bens (`ai_group.cpp:661-768`). O gate exato é decisão de B3, com o dado de `port_blocked_t` de B2.
+- **Migração da API:** `expand_port` (`economy_sim.cpp:1614-1660`) vira casca que cria um `CONSTRUCTION_PORT` e devolve os mesmos campos (`expanded,cost,days,capacity,error`); `set_port_capacity` continua hook de teste. Save aditivo: `owner`, `building_id`, `level` só se materializado.
+- **Proibido em B3:** mexer em `data/definitions/economy/`, `project.godot` ou `docs/economy_ai/decisions.json`; a definição do template de porto é arquivo novo em `data/definitions/transport/`.
+
+#### 17.13.6 Integração (comida, camadas, frete)
+
+- **Comida-prioridade:** inalterada como ordem (Maslow é lei) e **reforçada** pela reserva por cais (§17.13.3). `kNeedPerCapita` e a conta do §17.12.11 não mudam.
+- **Camadas nacional/mundial:** usam a capacidade local dos **dois lados** da rota; o lote é limitado pelo menor `resto` dos dois cais, exatamente como hoje é limitado pela frota.
+- **Arbitragem/canal legado (`trade.cpp:2990-2992`):** recebe o mesmo limite; senão o porto vira porta dos fundos do teto.
+- **Frota:** continua sendo a segunda restrição física (`fleet_capacity_scale`) e, com o teto de contagem removido, passa a ser provavelmente a **próxima** restrição ativa — o que é o comportamento desejado (o bolo cresce). Medir no gate.
+- **Frete/CIF/tarifa:** sem mudança de contrato. A capacidade não altera preço por si; o demurrage fica dormente (§17.13.3).
+- **Instrumentação (só medição):** `port_capacity_t_per_day` (já existe), `port_used_today_t`, `port_blocked_t`, `port_food_reserve_t`, `layer_tons_moved` por camada, `trade_capacity_today_t`. Status aditivo; UI fora do escopo.
+- **OFF:** flag `port_budget` desligada = caminho de hoje, byte-idêntico.
+
+#### 17.13.7 Memória, save e CPU (custo estimado — estimativa, não medição)
+
+| item | hoje | B1 (~2.000 portos) | B3 |
+|---|---|---|---|
+| `Port` em memória | ~200 B × 157 ≈ **31 KB** | ~0,4–0,6 MB | +50 B/porto (dono/obra) |
+| bloco `ports` do save | 157 × 11 campos ≈ **30–45 KB** JSON | ~2.000 × ~14 campos ≈ **0,7–0,9 MB** | +campos de obra |
+| status por consulta | 157 portos × ~10 campos | ~20 mil valores por refresh | idem |
+| `nearest_port` por dia | 849 × 157 ≈ **133 mil** distâncias × 3 camadas | 849 × 2.000 ≈ **1,7 M** × 3 ≈ **5 M/dia** | idem |
+
+Mitigação de CPU declarada: escolher o porto de cada cidade **uma vez por dia** (já é feito por camada; unificar em `ensure_*`) e medir o wall time; se necessário, índice espacial por célula (a célula de `kTradeCellMapUnits` já existe para busca de vendedores). Os números acima são ordens de grandeza; o gate B1/B2 mede o real.
+
+#### 17.13.8 Fases e gates
+
+**B1 — dado + seed (sem tocar a simulação).**
+- Entregas: `tools/build_port_seed.py`; `ports.json` com throughput/capacidade/fonte; `_sources.json`; `seed_report.json`; leitura da capacidade no `init_port_capacities` (fallback por população só para save antigo, marcado).
+- Gate: 100% dos portos com fonte e `data_status`; reprodutibilidade por `sha256`; teste de paridade arquivo×dia 0; relatório de mapeamento (849 cidades, órfãos, nações sem porto, top-10, soma t/dia); save/load preserva; **mundo idêntico** (B1 não muda tick; OFF byte-idêntico).
+
+**B2 — teto derivado (atrás de flag).**
+- Entregas: limite por cais nos dois lados; reserva de comida por cais; remoção dos tetos de contagem do orçamento (constantes viram instrumentação); guarda de iteração derivada da frota; status aditivo; testes novos de conservação/admissão/reserva.
+- Gate: unit tests (conservação `Σ usado = 2 × toneladas`, `usado ≤ K`, reserva protege comida, sem lote negativo); 10 d ON/OFF; 90 d ON; `food_gate_v2` comparado ao **47/179** do §17.12.11 e à lista de 8 nações; `shipments_by_layer` (mundo não pode voltar a zero por starvation); `port_blocked_t` por nação (quem é limitado por porto); máximo de iterações × guarda; wall time; sem NaN; determinismo (mesmo save/status hash em rodada repetida); **sem flip**.
+
+**B3 — construção jogador/IA.**
+- Entregas: `CONSTRUCTION_PORT` + template de dados; API `expand_port` migrada; caminho de infra no R6b; save/status aditivos; lote/zona e custo de terra.
+- Gate: obra do jogador cria projeto, custa material+mão de obra a preço-base, dura o prazo do template; dinheiro conservado; lote ocupado/reservado; IA constrói sob o gate declarado; save roundtrip; `expand_port` antigo devolve o mesmo contrato; comida/comércio não pioram; OFF byte-idêntico.
+
+#### 17.13.9 Fora de escopo declarado (não é esquecimento)
+
+Pathfinding físico mar→porto→estrada (trabalho de mapa); aeroportos e ferrovias; modelo de fila por chegada (demurrage re-base); tarifa portuária real; trabalho/sindicato portuário; troca de porto por congestionamento (v2 do `port_design.md`); UI/i18n de porto; efeito visual no mapa. Nenhum deles pode ser pré-requisito de B1/B2.
+
+#### 17.13.10 Riscos, hipóteses e perguntas abertas
+
+**Riscos de regressão.**
+1. **Comida**: portos pequenos passam a limitar importação de países pobres — é o requisito (R-B2), mas o gate v2 pode piorar para uma lista específica. Medir e declarar; não calibrar.
+2. **Unidade**: tonelagem real × fator de agregação é a única ponte; se o fator estiver errado, todo o teto erra junto. Ele é medido e gravado, não ajustado.
+3. **Caminho OFF**: a flag precisa cobrir todos os pontos de leitura (as 5 camadas) — teste de byte-identidade OFF é obrigatório.
+4. **Save antigo**: portos de save sem throughput caem no fallback por população (declarado); não pode virar capacidade 0 silenciosa.
+5. **CPU/status**: 2.000 portos × 3 camadas; medir antes de aceitar.
+6. **Licença**: PortWatch é `used_restricted`; se os termos não permitirem derivados, o fallback UNCTAD+WPI entra sem travar B1.
+7. **Demurrage dormente** em B2: teste de saturação muda de significado (rejeita/encolhe em vez de atrasar). Declarar no teste.
+
+**Hipóteses registradas (a medir, não assumidas).**
+- H1: a capacidade real agregada é da mesma ordem do fluxo simulado e não colapsa o comércio (medir soma e `port_blocked_t` em B1/B2).
+- H2: com o teto de contagem removido, o gargalo passa a ser frota+produção, exceto em países de porto pequeno (medir `port_blocked_t` por nação).
+- H3: a reserva por cais protege a comida melhor que o 512/1024 (medir food v2 e a lista de 8).
+- H4: 2.000 portos cabem no orçamento de CPU com cache diário (medir wall time e iterações).
+
+**Perguntas para o dono (decisão antes de B1/B2).**
+1. Aceitar `a_n` (fator de população por nação) como a ponte de unidade entre tonelagem real e tonelagem simulada? (Alternativa: capacidade real 1:1 — os portos deixam de restringir quase sempre.)
+2. Porto sem dado de tonelagem: **capacidade 0 declarada** (honesto, fechado até obra) ou fora do seed?
+3. Porto privado com tarifa, ou **público até haver fonte de tarifa**?
+4. Meta do gate de 90 d: manter o critério atual do §17.12 (não piorar o food v2 além do declarado) ou aceitar lista de nações limitadas por porto como resultado esperado?
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
