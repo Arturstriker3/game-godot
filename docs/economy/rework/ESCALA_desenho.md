@@ -6951,6 +6951,79 @@ hibernado **331** contra a meta ~0 e comida **30/179** contra ≤~28. Os quatro
 critérios de horizonte/conservação/ILO/RAM fecham. **Flip da indústria
 continua BLOQUEADO.** Sem flip/merge/push.
 
+#### 17.16.5 Gate 90 d do combo9 (compra diária) e a isenção de hibernação (07/12/2026)
+
+**Gate ON 90 d do combo9** (`goods_combo9_on90_raw.json`, traj `178354c5…`,
+wall **1.273,1 s**, pico **3,33 GB**). Mesma régua do c8 (`c9_summary90.py` +
+`ilo_fix_post90.py`, derivados dos scripts do §17.15/§17.16.4):
+
+| critério (§17.16.3) | c8 (`5f7a928f…`) | **c9 (`178354c5…`)** | veredito |
+|---|---|---|---|
+| produção ponderada d90/d10 ≥0,8 | 64,59% → 58,81% (0,910) | **65,85% → 53,14% (0,807)** | passa (no limite) |
+| finais profundos ≥15% no d90 | sim (menor 38,67%) | **sim** (menor `shoes` 29,82%; `vaccines` 31,87%; `medicine` 43,48%) | passa |
+| raízes COM demanda hibernadas ≤2/raiz | fosfato **331** | **fosfato 54**, enxofre **40**, cobre 9, ferro 4, ouro 4 (bauxita 2, chumbo 2, tungstênio 2, terras raras 1; urânio 60 fora do gate) | **REPROVA** |
+| `fertilizer` posted/matched >0 | 89.584/1.242 | **1.149.995/13.636 t/dia** | passa (canal) |
+| comida ≤~28/31 | 30 | **29** (média 0,9394, mediana 1,000) | passa |
+| ILO ~170/172 | 170/172 | **170/172** (global 5,486% vs alvo 5,2009%) | passa |
+| conservação 0/0/0 | sim | **sim** (drift −0,002077, máx. diário 0,004680) | passa |
+| RAM <6 GB | 3,69 | **3,33** | passa |
+
+**Leitura.** O combo9 (compra diária, `c095b1ef`) fecha **sete dos oito**
+critérios; o único vermelho é a hibernação: o fosfato cai de 331 para **54**
+(melhor, mas longe de ~0) e o enxofre **sobe** de 20 para 40; cobre 9, ferro 4
+e ouro 4 também passam de 2. `input_unavailable` no d90: 164 plantas
+(`containers` 162, `flour` 2; `coal` 0), contra 305 do c8. O canal do
+fertilizante está vivo (posted 1,15 M/dia) mas realiza só 1,2% (matched
+13,6 k) — a realização do mercado continua aberta. **Flip da indústria segue
+BLOQUEADO.**
+
+**Commit `ca01b44e`** (sobre `c095b1ef`), branch `rework/r6-trabalho`; sem
+flip/merge/push. A isenção ataca exatamente as **118** raízes hibernadas sem o
+urânio (fosfato 54, enxofre 40, cobre 9, ferro 4, ouro 4, bauxita 2, chumbo 2,
+tungstênio 2, terras raras 1): a mina hibernava porque `idle_days` acumulava
+sem venda local, mesmo com demanda derivada pendente na nação.
+
+**Código.** Em `industry_investment.cpp` (`industry_investment_observe`), a
+hibernação da mina (caminho D-083/B2) passou a exigir `!demanded_today`.
+`demanded_today` lê o **mesmo** sinal do C-REOPEN
+(`reopen_downstream_signal[nação][produto]`), reconstruído uma vez por dia no
+início da observação: `desired − demand > 0` do dia (a conta de `prices.cpp`),
+`input_unavailable` de planta ativa e a propagação transitiva pela BOM (primeira
+receita do seed, parando na raiz). Sem downstream o sinal é zero e a mina
+hiberna como antes. Nenhuma lista de produtos, constante nova ou dado novo; só
+com `day0_goods` ON (OFF byte-idêntico).
+
+**Teste.** Caso novo em `test_goods_indfix2.cpp` (§17.16): mina ociosa por
+`kIndustryInvestmentIdleDays + 1` dias com demanda insatisfeita do bem final
+(`car → steel → iron`, o mesmo sinal do C-REOPEN) fica com `idle_days ≥ 30`
+**sem** hibernar; o controle sem o sinal hiberna em 30 d. `sim_unit_tests`
+**471/471 casos, 21.475 asserções, 0 falhas**.
+
+**Sonda ON 31 d** (`fix2_probe31b_raw.json`, traj `1efb30c8…`, wall **348,7 s**,
+pico **2,33 GB**, mesma carga do combo9): **0 hibernações** (nenhuma raiz; nem
+o urânio, sem demanda), `fertilizer` posted/matched **591.688/35.021 t/dia**,
+`phosphate` **183.109/106.946**, comida **1/179** (média 0,999745), drift
+−0,003942, máx. diário 0,004680, **0 falências/violações/travados**. **Ressalva
+honesta:** o d31 é o primeiro dia possível de hibernação e o urânio (que não tem
+demanda e não é isentado) também zerou — a sonda **não prova** que a isenção foi
+exercitada; a regra é provada pelo caso unitário acima. O gate 90 d **com** a
+isenção **não** foi medido.
+
+**Pins 4/4 sob `run_locked.ps1` (binário do `ca01b44e`, guarda 6 GB):** DEFAULT
+10 d `trajectory=b0d2a9c5…` (drift −0,003692, comida 0/179); legado 10 d
+`d5365133…` (drift −0,003502); RT OFF 31=30+1 save `7f53cd2e…`/status
+`634fabfe…` (`load diff: nenhum`, 0 diffs, 41,63 MB); RT ON 2 d combo completo
+**0 diffs** (save `46b06a7a…`/status `f933cbf5…`, 101,08 MB).
+
+**Resíduo declarado / próximo passo.** (a) A isenção mantém a mina aberta; não
+faz o mercado do fertilizante fechar (coverage ~1,2% no d90 do combo9). (b)
+Mina fisicamente morta (sem reserva/equipe) com demanda downstream fica sem
+hibernar; o outro caminho de saída (falência D-126) não foi medido com a
+isenção. (c) O gate 90 d com a isenção (fosfato ≤2, enxofre, cobre, ferro,
+ouro) é a próxima rodada antes de qualquer flip. **Veredito:** isenção derivada
+e coerente com o §17.16.3 e o espírito do C-IDLE-STOCK; flip **continua
+bloqueado** até o gate 90 d com ela.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
