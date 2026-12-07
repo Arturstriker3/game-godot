@@ -21,6 +21,11 @@ int product_index(const WorldState& ws, const std::string& id) {
 	return -1;
 }
 
+}  // namespace
+
+// §17.14 (C-DERIVED-DEMAND): a primeira receita do produto e' a mesma regra
+// que a fechadura transitiva do seed usa (`add_need`). Publicas para a
+// producao derivar a necessidade da BOM pela MESMA composicao do dia 0.
 int first_recipe(const WorldState& ws, int product) {
 	for (std::size_t i = 0; i < ws.recipes.size(); ++i) {
 		if (ws.recipes[i].output == product) {
@@ -45,6 +50,8 @@ bool declared_root(const WorldState& ws, int product) {
 	}
 	return first_recipe(ws, product) < 0;
 }
+
+namespace {
 
 double recipe_jobs_per_ton(const WorldState& ws, int recipe) {
 	if (recipe < 0 || recipe >= static_cast<int>(ws.recipes.size())) {

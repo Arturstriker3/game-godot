@@ -1,0 +1,357 @@
+// ESCALA §17.14 — leva 2 do fix da industria (candidatas 2 e 6).
+//
+//   2. C-DERIVED-DEMAND — o alvo do intermediario/raiz soma a necessidade
+//      transitiva da BOM downstream multiplicada pela realizacao do
+//      downstream; para de produzir zero com demanda final positiva.
+//   6. C-REOPEN         — a hibernada reabre pelo sinal DOWNSTREAM
+//      (shortage/`input_unavailable` do produto dela, propagado pela BOM), nao
+//      so' pelo preco/mercado local.
+//
+// Mundos sinteticos de teste; numeros de teste, nenhum dado de simulacao.
+// Tudo atras de `day0_goods` (OFF byte-identico).
+#include "doctest/doctest.h"
+
+#include "pocket_world.h"
+
+#include "sim/goods_seed.h"
+#include "sim/sim_constants.h"
+#include "sim/sim_core.h"
+#include "sim/world_state.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
+
+using doctest::Approx;
+
+namespace {
+
+constexpr double kEps = 1e-9;
+
+void add_recipe(ogs::WorldState& ws, const std::string& id, int output,
+		double yield, const std::vector<int>& inputs, double jobs_per_ton) {
+	ogs::Recipe recipe;
+	recipe.id = id;
+	recipe.output = output;
+	recipe.yield = yield;
+	recipe.input_count = static_cast<int>(inputs.size());
+	for (std::size_t slot = 0; slot < inputs.size(); ++slot) {
+		recipe.inputs[slot] = inputs[slot];
+		recipe.input_qty[slot] = 1.0;
+	}
+	recipe.jobs_per_ton = jobs_per_ton;
+	recipe.capital_per_capacity = 1000.0;
+	ws.recipes.push_back(recipe);
+}
+
+void add_city(ogs::WorldState& ws, const std::string& id,
+		const std::string& nation, double population) {
+	ogs::City city;
+	city.id = id;
+	city.nation = nation;
+	city.simulation_population = population;
+	city.pop.labor_force = population * 0.5;
+	city.power_industry_factor = 1.0;
+	ws.cities.push_back(city);
+}
+
+ogs::Building* add_plant(ogs::WorldState& ws, const std::string& id,
+		const std::string& city_id, int output, int recipe, double capacity) {
+	ogs::Building building;
+	building.id = id;
+	building.city = city_id;
+	building.owner = "private";
+	building.recipe = recipe;
+	building.input_product = -1;
+	building.output_product = output;
+	building.capacity = capacity;
+	building.capital_per_capacity = 1000.0;
+	building.jobs = capacity * 8.0;
+	building.workers = building.jobs;
+	building.wage = 2.0;
+	building.opex = capacity * 2.0;
+	building.utilization = 0.0;
+	building.last_utilization = 1.0;
+	building.production_efficiency = 1.0;
+	building.output_scale = 1.0;
+	building.ramp_days = 0;
+	building.transition_days = 0;
+	ws.buildings.push_back(building);
+	return &ws.buildings.back();
+}
+
+void enable_industry(ogs::test::PocketWorld& world) {
+	world.core.set_investment_endogenous(true);
+	world.core.set_investment_industry(true);
+}
+
+void enable_industry(ogs::SimCore& core) {
+	core.set_investment_endogenous(true);
+	core.set_investment_industry(true);
+}
+
+// Mundo de 3 niveis: iron (raiz raw) -> steel -> car (bem final). Uma cidade,
+// uma planta por nivel, capacidade 10 t/dia em todas.
+struct ChainWorld {
+	ogs::WorldState ws;
+	ogs::SimCore core{ws};
+	int iron = 0;
+	int steel = 1;
+	int car = 2;
+
+	ChainWorld() {
+		ws.active = true;
+		ws.world_mode = true;
+		ws.day0_goods = true;
+		ws.day0_realistic = true;
+		ws.basket_reanchor = true;
+		ws.inventory_cover_days = 3.0;
+		ws.inventory_recovery = 0.5;
+		ws.products = 3;
+		ws.product_names = {"iron", "steel", "car"};
+		ws.product_kind = {"raw", "intermediate", "final"};
+		ws.base_prices[0] = 10.0;
+		ws.base_prices[1] = 50.0;
+		ws.base_prices[2] = 200.0;
+		add_recipe(ws, "steel", steel, 1.0, {iron}, 8.0);
+		add_recipe(ws, "car", car, 1.0, {steel}, 10.0);
+		add_city(ws, "AAA_CITY", "AAA", 1000000.0);
+		ws.cities[0].suitability[iron] = 1.0;
+		for (int product = 0; product < ws.products; ++product) {
+			ws.cities[0].markets[product].price = ws.base_prices[product];
+		}
+		// Jazida declarada (a raiz e' mina de verdade: `is_mine_building` e o
+		// caminho de hibernacao do B2 exigem deposito rastreado).
+		ws.cities[0].deposits[iron].tracked = true;
+		ws.cities[0].deposits[iron].quality = 1.0;
+		ws.cities[0].deposits[iron].initial_kt = 1000.0;
+		ws.cities[0].deposits[iron].remaining_kt = 1000.0;
+		ogs::Building* mine = add_plant(
+			ws, "MINA", ws.cities[0].id, iron, -1, 10.0);
+		mine->stage_reserve_kt = 1000.0;
+		mine->stage_mined_kt = 0.0;
+		add_plant(ws, "ACARIA", ws.cities[0].id, steel, 0, 10.0);
+		add_plant(ws, "MONTADORA", ws.cities[0].id, car, 1, 10.0);
+		core.rebuild_indexes();
+		ws.goods_demand_prev.assign(ws.products, 0.0);
+	}
+
+	ogs::City& city() { return ws.cities[0]; }
+	ogs::Building* mine() { return building("MINA"); }
+	ogs::Building* smelter() { return building("ACARIA"); }
+	ogs::Building* assembly() { return building("MONTADORA"); }
+
+	ogs::Building* building(const std::string& id) {
+		for (ogs::Building& item : ws.buildings) {
+			if (item.id == id) {
+				return &item;
+			}
+		}
+		return nullptr;
+	}
+};
+
+}  // namespace
+
+TEST_CASE(
+	"§17.14 C-DERIVED-DEMAND: cadeia de 3 niveis produz com a venda local em zero") {
+	ChainWorld world;
+	ogs::City& city = world.city();
+	REQUIRE(world.mine() != nullptr);
+	REQUIRE(world.smelter() != nullptr);
+	REQUIRE(world.assembly() != nullptr);
+
+	// A raiz vende do estoque (sold_prev=0 e estoque acima do alvo): pelo
+	// caminho local o alvo de producao e' zero. O downstream tambem esta
+	// parado: nenhuma venda de steel, e o carro vende do estoque.
+	city.markets[world.iron].stock = 100.0;
+	city.markets[world.iron].sold_prev = 0.0;
+	city.markets[world.steel].stock = 0.0;
+	city.markets[world.steel].sold_prev = 0.0;
+	city.markets[world.car].stock = 0.0;
+	city.markets[world.car].sold_prev = 80.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+
+	// Sem demanda final financiada nao existe necessidade derivada: a mina
+	// com estoque acima do alvo nao produz (C-ROOT-STOCK), como antes.
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.iron] == Approx(0.0).epsilon(kEps));
+
+	// Com a demanda financiada do carro (100 t/dia) e realizacao 0,8
+	// (80 vendidos / 100 demandados), a necessidade derivada e'
+	// iron 80 -> steel 80 -> car 80, acima da venda local zero.
+	world.ws.goods_demand_prev[world.car] = 100.0;
+	world.ws.produced_today[world.iron] = 0.0;
+	world.ws.produced_today[world.steel] = 0.0;
+	world.ws.produced_today[world.car] = 0.0;
+	city.markets[world.iron].stock = 100.0;
+	city.markets[world.steel].stock = 0.0;
+	city.markets[world.car].stock = 0.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	world.core.phase_production();
+	// Alvo derivado da mina = 80 + (3*80 - 100)*0,5 = 150, limitado pela
+	// capacidade efetiva de 10 t/dia.
+	CHECK(world.ws.produced_today[world.iron] == Approx(10.0).epsilon(1e-6));
+	CHECK(world.ws.produced_today[world.steel] == Approx(10.0).epsilon(1e-6));
+	CHECK(city.industry_diag_derived_demand >= 2);
+
+	// Sem vendas finais (realizacao 0) o sinal derivado some por construcao:
+	// nao se produz para o que o mercado final nao absorve.
+	world.ws.day0_goods = true;
+	city.markets[world.car].sold_prev = 0.0;
+	city.markets[world.iron].stock = 100.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	world.ws.produced_today[world.iron] = 0.0;
+	world.ws.produced_today[world.steel] = 0.0;
+	world.ws.produced_today[world.car] = 0.0;
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.iron] == Approx(0.0).epsilon(kEps));
+}
+
+TEST_CASE("§17.14 C-DERIVED-DEMAND: downstream parado nao hiberna a raiz") {
+	ChainWorld world;
+	enable_industry(world.core);
+	ogs::City& city = world.city();
+	REQUIRE(world.mine() != nullptr);
+	city.markets[world.car].sold_prev = 80.0;
+	world.ws.goods_demand_prev[world.car] = 100.0;
+
+	// 31 dias com a venda LOCAL da raiz em zero e o intermediario sem estoque:
+	// a usina do carro nao produz, o aco nao vende, e so' a necessidade
+	// derivada da BOM mantem a mina produzindo. O estoque da raiz e' reposto
+	// a 100 t todo dia (o comercio escoa), entao o alvo derivado continua
+	// positivo e a utilizacao nunca zera.
+	for (int day = 0; day < ogs::kIndustryInvestmentIdleDays + 1; ++day) {
+		world.ws.day = day;
+		city.markets[world.iron].stock = 100.0;
+		city.markets[world.steel].stock = 0.0;
+		city.markets[world.iron].supply = 0.0;
+		city.markets[world.steel].supply = 0.0;
+		city.markets[world.car].supply = 0.0;
+		world.ws.produced_today[world.iron] = 0.0;
+		world.core.phase_production();
+		world.core.industry_investment_observe(city);
+	}
+	CHECK(world.mine()->utilization > 0.0);
+	CHECK(world.mine()->idle_days == 0);
+	CHECK_FALSE(world.mine()->mothballed);
+
+	// Controle: sem a demanda derivada (demanda final zerada), a mesma raiz
+	// com estoque acima do alvo fica ociosa e hiberna em 30 d — o defeito que
+	// a candidata 2 corrige.
+	world.ws.goods_demand_prev[world.car] = 0.0;
+	for (int day = 0; day < ogs::kIndustryInvestmentIdleDays; ++day) {
+		world.ws.day = ogs::kIndustryInvestmentIdleDays + 1 + day;
+		city.markets[world.iron].stock = 100.0;
+		city.markets[world.iron].supply = 0.0;
+		city.markets[world.steel].supply = 0.0;
+		city.markets[world.car].supply = 0.0;
+		world.ws.produced_today[world.iron] = 0.0;
+		world.core.phase_production();
+		world.core.industry_investment_observe(city);
+	}
+	CHECK(world.mine()->idle_days >= ogs::kIndustryInvestmentIdleDays);
+	CHECK(world.mine()->mothballed);
+}
+
+TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
+	ogs::test::PocketWorld world;
+	world.ws.day0_goods = true;
+	world.ws.inventory_cover_days = 3.0;
+	world.ws.inventory_recovery = 0.5;
+	world.ws.crisis.reopen_cost_per_capacity = 0.0;
+	enable_industry(world);
+	const int oil = world.product("oil");
+	const int chip = world.product("chip");
+	REQUIRE(oil >= 0);
+	REQUIRE(chip >= 0);
+	// `chip` e' produzido a partir de `oil` (fixture): o shortage do chip e' o
+	// sinal downstream que sobe pela BOM ate' a raiz.
+	const int chip_recipe = world.recipe("chip");
+	REQUIRE(chip_recipe >= 0);
+	REQUIRE(world.ws.recipes[static_cast<std::size_t>(chip_recipe)]
+		.inputs[0] == oil);
+
+	ogs::City& city = world.ws.cities[0];
+	ogs::Building mine;
+	mine.id = "AGRA_OIL";
+	mine.city = city.id;
+	mine.owner = "state";
+	mine.recipe = -1;
+	mine.input_product = -1;
+	mine.output_product = oil;
+	mine.capacity = 10.0;
+	mine.capital_per_capacity = 2000.0;
+	mine.jobs = 10.0;
+	mine.workers = 0.0;
+	mine.utilization = 0.0;
+	mine.output_scale = 1.0;
+	mine.ramp_days = 0;
+	mine.transition_days = 0;
+	mine.mothballed = true;
+	mine.hibernated_by_b2 = true;
+	mine.mothball_day = 0;
+	mine.crisis_stage = 5;
+	world.ws.buildings.push_back(mine);
+	world.core.rebuild_indexes();
+	ogs::Building* reopened = world.building("AGRA_OIL");
+	REQUIRE(reopened != nullptr);
+	city.government_budget = 1000.0;
+
+	// Downstream (outra cidade da nacao) com demanda insatisfeita de chip.
+	ogs::City& downstream = world.ws.cities[1];
+	downstream.markets[chip].desired = 5.0;
+	downstream.markets[chip].demand = 0.0;
+
+	const int signal_days = std::max(1, world.ws.crisis.reopen_signal_days);
+	for (int day = 0; day < signal_days; ++day) {
+		world.ws.day = day;
+		world.core.industry_investment_observe(city);
+	}
+	CHECK(reopened->reopen_signal_days >= signal_days);
+	world.core.industry_investment_monthly(city);
+	CHECK_FALSE(reopened->mothballed);
+	CHECK_FALSE(reopened->hibernated_by_b2);
+	CHECK(world.ws.crisis_reopens == 1);
+
+	// OFF (`day0_goods=false`): nenhum sinal downstream e' lido; a hibernada
+	// continua hibernada (o caminho legado nao muda).
+	ogs::test::PocketWorld off;
+	off.ws.day0_goods = false;
+	off.ws.crisis.reopen_cost_per_capacity = 0.0;
+	enable_industry(off);
+	ogs::City& off_city = off.ws.cities[0];
+	ogs::Building off_mine;
+	off_mine.id = "AGRA_OIL_OFF";
+	off_mine.city = off_city.id;
+	off_mine.owner = "state";
+	off_mine.recipe = -1;
+	off_mine.input_product = -1;
+	off_mine.output_product = oil;
+	off_mine.capacity = 10.0;
+	off_mine.jobs = 10.0;
+	off_mine.mothballed = true;
+	off_mine.hibernated_by_b2 = true;
+	off_mine.crisis_stage = 5;
+	off.ws.buildings.push_back(off_mine);
+	off.core.rebuild_indexes();
+	ogs::Building* off_reopened = off.building("AGRA_OIL_OFF");
+	REQUIRE(off_reopened != nullptr);
+	off_city.government_budget = 1000.0;
+	off.ws.cities[1].markets[chip].desired = 5.0;
+	off.ws.cities[1].markets[chip].demand = 0.0;
+	for (int day = 0; day < signal_days; ++day) {
+		off.ws.day = day;
+		off.core.industry_investment_observe(off_city);
+	}
+	off.core.industry_investment_monthly(off_city);
+	CHECK(off_reopened->mothballed);
+	CHECK(off.ws.crisis_reopens == 0);
+}

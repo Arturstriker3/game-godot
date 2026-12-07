@@ -224,6 +224,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_goods_seed.cpp       
         tests/test_goods_g4_g5.cpp
         tests/test_goods_indfix.cpp
+        tests/test_goods_indfix2.cpp
         tests/test_regional_cash.cpp
         tests/test_national_treasury.cpp
         tests/test_firms_own_cash.cpp

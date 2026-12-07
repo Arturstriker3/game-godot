@@ -1731,6 +1731,13 @@ struct WorldState {
 	bool day0_goods_seeded = false;
 	GoodsProductionData goods_production;
 	GoodsSeedReport day0_goods_report;
+	// ESCALA §17.14 (C-REOPEN): sinal DOWNSTREAM do dia por nacao x produto —
+	// `desired - demand` do dia > 0 (shortage do mercado; o campo `shortage`
+	// ja' foi zerado no inicio do dia) ou `input_unavailable` publicado por
+	// planta ativa, propagado para os insumos pela BOM. Runtime puro: e'
+	// reconstruido todo dia com `day0_goods` ON e nao vai ao save.
+	std::map<std::string, std::vector<char>> reopen_downstream_signal;
+	int reopen_downstream_signal_day = -1;
 	// D-MEM-03 (rework.service_tail_aggregate): cauda generica por
 	// cidade x setor. Default COMPILADO FALSE; so' tem efeito com
 	// `day0_realistic` ON (a cauda so' existe la). OFF mantem o caminho por

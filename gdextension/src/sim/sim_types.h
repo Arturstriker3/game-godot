@@ -2828,6 +2828,9 @@ struct Region {
 		// ESCALA §17.14 (C-TRADE-COVERAGE): plant-days em que um insumo de
 		// cobertura mundial < 0,5 faltou (runtime; nao vai ao save).
 		int industry_diag_input_unavailable = 0;
+		// ESCALA §17.14 (C-DERIVED-DEMAND): plant-days em que o alvo derivado
+		// da BOM superou o alvo da venda local (runtime; nao vai ao save).
+		int industry_diag_derived_demand = 0;
 		// QA t16 industrial (D-FB2-15): diagnostico do livro do dia
 		// (folha+opex+insumo <= receita + caixa). Runtime puro, nao vai ao save.
 		double industry_t16_headroom = 0.0;

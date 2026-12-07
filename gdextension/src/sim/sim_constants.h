@@ -884,6 +884,12 @@ constexpr double kProductionMarginFloor = 0.25;
 // do desenho (§17.14.7: "<0,5"), nao calibrado contra o gate.
 constexpr double kInputCoverageUnavailable = 0.5;
 
+// ESCALA §17.14 (C-DERIVED-DEMAND): profundidade maxima da propagacao
+// transitiva da necessidade pela BOM. E' o MESMO teto da fechadura do seed
+// (`add_need`, §17): para a necessidade derivada nao descer mais camadas do
+// que o dia 0 fechou. Nao calibrado contra o gate.
+constexpr int kDerivedDemandDepth = 12;
+
 // Estoque-alvo em dias de venda. A produção repõe metade da diferença por dia:
 // sem estoque-alvo, produzir sempre 10% acima das vendas faria o estoque
 // crescer para sempre (minas e fazendas com demanda externa fixa).
