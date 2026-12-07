@@ -1493,6 +1493,22 @@ indústria. O gate de 4 pins não cobre essa combinação (RT OFF é legado; RT 
 é 2 d). **Triagem separada é necessária antes de release**, mas o flip da
 indústria não é a causa; a correção não deve ser feita "para o teste passar".
 
+**RESOLVIDO (07/12/2026, `8cdd4e6b`).** A causa é o marcador de presença, não
+o campo: `read_services` (`gdextension/src/sim/save/city.cpp:1933-1935` antes
+do fix) tratava "listas vazias" como save v9 e chamava `seed_services()` no
+load. O mundo default fecha todos os negócios até o dia 30 e o save legítimo
+sai com `service_businesses`/`service_aggregates` vazios (`city.cpp:788`
+escreve a chave sempre desde o v10), então o split re-semeava 12 negócios por
+cidade. O load passa a usar a PRESENÇA do bloco como marcador (save antigo sem
+a chave continua semeando); o formato do save **não** muda. Provas sob o lock
+(`G:/opengs_tmp/r6/r6fix_*`): RT default 31=30+1 save `6a572cd0…`/status
+`a275821f…` (0 diffs, `load diff: nenhum`, 32,40 MB; antes
+`dceee95f…`/`2c5f9bca…` com `0.0 != 12.0`); RT default 2 d segue
+`46b06a7a…`/`f933cbf5…` (0 diffs); OFF 31 segue `7f53cd2e…`/`634fabfe…`
+(0 diffs); gate default 10 d `05038490…`; `sim_unit_tests` 473/473 (21.492
+asserções; +2 casos do bloco vazio/save v9). Sem merge/push.
+
+
 ## 60. Doutrina
 
 - **Nada calibrado.** O diff de `gdextension/src/sim/sim_constants.h` no range
@@ -1524,7 +1540,7 @@ indústria não é a causa; a correção não deve ser feita "para o teste passa
 
 | Sev. | Achado | Evidência |
 |---|---|---|
-| **Alta (fora do pacote)** | RT do mundo default a 31 d falha no save/load (`service_business_count` 0 vs 12; 31,59 vs 36,03/36,75 MB; `bop.ca.AFG`, `arrears_service`). Não é das 3 flags (`day0_goods=0`) nem da cauda agregada (`service-tail=0` também falha). | `qa7_rt_off31.out`, `qa7_rt_def31_notail.out`; §59 |
+| **Alta — RESOLVIDA (07/12/2026, `8cdd4e6b`)** | RT do mundo default a 31 d falhava no save/load (`service_business_count` 0 vs 12; 31,59 vs 36,03/36,75 MB; `bop.ca.AFG`, `arrears_service`). Não era das 3 flags (`day0_goods=0`) nem da cauda agregada (`service-tail=0` também falhava). Causa: `read_services` tratava listas vazias como save v9 e re-semeava; fix usa a presença do bloco (sem mudança de formato). Pós-fix: default 31 `6a572cd0…`/`a275821f…` (0 diffs). | `qa7_rt_off31.out`, `qa7_rt_def31_notail.out`; §59; pós-fix `r6fix_rt_default31_after.out` |
 | **Média** | Critério do §17.16.6 é post-hoc e a barra substituta (realização do fertilizante, 1,35%) não tem limiar numérico; exige ratificação do dono. | §57; `qa7_combo10_on90_summary.json` |
 | **Média** | Sinal de um dia + reabertura de 10 d/caixa pode hibernar capacidade num vale curto; 365 d do default pós-flip não medido. | §57; código `industry_investment.cpp` |
 | **Baixa** | Mina de receita zero (`margin_sample` NaN) não entra no shrink mensal e, com a isenção, não hiberna: casco com `jobs`/`workers`, sem produção. Sem caso medido. | §58; `investment_endogenous.h` |

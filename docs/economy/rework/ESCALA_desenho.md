@@ -7144,6 +7144,17 @@ aponta para o default `day0_realistic`/`services_demand`. **Triagem separada
 ANTES do release, item prioritário da cauda**; não foi corrigido nesta tarefa
 (não se corrige "para o teste passar").
 
+**RESOLVIDO (07/12/2026, `8cdd4e6b`).** A causa era o load
+(`read_services`) tratar listas vazias como save antigo e re-semear: o mundo
+default fecha todos os negócios e o save legítimo do dia 30 tem as listas
+vazias com a chave `service_businesses` presente (escrita sempre desde o v10).
+O marcador passou a ser a presença do bloco (save antigo sem a chave continua
+semeando; nenhuma mudança de formato). RT default 31=30+1 save
+`6a572cd0…`/status `a275821f…` (0 diffs, `load diff: nenhum`, 32,40 MB);
+default 2 d segue `46b06a7a…`/`f933cbf5…` e OFF 31 segue
+`7f53cd2e…`/`634fabfe…` (0 diffs); gate default 10 d `05038490…`; suíte
+473/473 (21.492 asserções). Detalhe no QA §59/§61.
+
 ## 18. DERIVAS LENTAS DE 1 ANO — FOOD e ILO (diagnóstico, 06/12/2026; correção 1 implementada em §18.8)
 
 **Escopo e artefato.** Worktree `G:/projetos/opengs-wt-r6`, branch `rework/r6-trabalho`, HEAD `655d8cb4`. Artefato lido: `G:/opengs_tmp/r6/core_on365_raw.json` (367,6 MB; `trajectory_sha256` `a78439e3…`; 365 d; combo `--r5-diag --r3-diag --people-*=1 --basket-reanchor=1 --day0-realistic=1 --food-price-anchor=1 --basket-split=1`). **Nenhuma rodada nova** (proibido): tudo abaixo sai do raw + leitura de código. Scripts de extração em `G:/opengs_tmp/r6/p18_*.py`. Runs de 365 d anteriores usados como controle: `r6a_on365` (`6b0c8db0…`), `r6b_on365` (`f2520163…`), `r6b_icp_on365` (`96725787…`), `r6c_on365` (`3fd3af22…`), `r6d_on365` (`bdcdd746…`) — todos já gravados, nenhum re-executado.
