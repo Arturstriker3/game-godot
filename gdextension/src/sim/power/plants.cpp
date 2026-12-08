@@ -122,7 +122,14 @@ void apply_power_plant_project(WorldState& ws,
 		plant.cf_base = power_local_cf(ws.power_params, plant.fuel,
 			solar_mean, state.wind_ms);
 		plant.jobs = plant.mw * 0.4;
-		plant.wage = 20.0;
+		// Leva P (etapa 1 / P-D7): o 20,0 fixo era 362x o salario-dia do mundo
+		// (`salary_day_xgs` ~ 0,0553). Com a flag ligada a folha da usina nova
+		// segue a ancora salarial derivada do proprio sim (a mesma de D-118);
+		// desligada, o caminho anterior bit a bit.
+		plant.wage = ws.power_fuel
+			? (ws.power_params.salary_day_xgs > 0.0
+				? ws.power_params.salary_day_xgs : kLaborWageInitial)
+			: 20.0;
 		plant.built_day = ws.day;
 		ws.power_plants.push_back(plant);
 		after_load(ws);
@@ -598,7 +605,12 @@ void seed(WorldState& ws, const PowerParams& params,
 			plant.capex = mw * money.capex_per_mw[fuel];
 			plant.opex_per_mwh = money.opex_per_mwh[fuel];
 			plant.jobs = mw * 0.4;
-			plant.wage = 20.0;
+			// Leva P (etapa 1 / P-D7): folha ancorada no salario-dia do mundo
+			// (o 20,0 fixo era 362x). OFF mantem o valor anterior bit a bit.
+			plant.wage = ws.power_fuel
+				? (money.salary_day_xgs > 0.0
+					? money.salary_day_xgs : kLaborWageInitial)
+				: 20.0;
 			plant.built_day = ws.day;
 			plant.initial = true;
 			ws.power_plants.push_back(plant);
@@ -645,6 +657,17 @@ void SimCore::set_power_definitions(const PowerParams& params,
 
 void SimCore::set_power_params(const std::map<std::string, double>& values) {
 	ws_.power_params.apply(values);
+}
+
+void SimCore::set_power_fuel(bool enabled) {
+	// Leva P (etapa 1): liga a compra do combustivel DENTRO do mercado (demanda
+	// postada em `phase_power`, antes das camadas de comercio), a massa em
+	// t/MWh e a folha da usina ancorada no salario-dia do mundo. Sem flag o
+	// caminho anterior continua bit a bit (save, status e digest).
+	ws_.power_fuel = enabled;
+	if (!enabled) {
+		ws_.power_fuel_demand.clear();
+	}
 }
 
 bool SimCore::build_power_plant(const std::string& city_id,

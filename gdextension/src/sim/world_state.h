@@ -2049,6 +2049,23 @@ struct WorldState {
 	// eletrico nao pagou (perda declarada, nao divida). Derivado; so status/
 	// sonda, nao entra no save.
 	double power_cost_unpaid = 0.0;
+	// Leva P (etapa 1 / P-D1/P1/P4): combustivel da usina DENTRO do mercado
+	// (demanda postada antes de production/national/world/trade), massa em
+	// t/MWh (o espelho legado declara t/kWh) e salario da usina ancorado no
+	// salario-dia do mundo (`salary_day_xgs`), nao no 20,0 fixo. LIGADA so'
+	// pelo bloco `power_fuel` do rework/CLI; DESLIGADA = caminho anterior bit
+	// a bit (nenhuma chave nova no save/status, nenhum sinal no mercado).
+	bool power_fuel = false;
+	// Demanda de combustivel do dia por cidade x produto (t/dia), montada no
+	// fim de `phase_power` e lida por `city_input_demand` (a lista que a
+	// camada nacional/mundial usa como alvo de estoque). Derivada; nao vai ao
+	// save; vazia com a flag OFF.
+	std::vector<double> power_fuel_demand;
+	// Contadores do dia por fonte (t): consumido, comprado do estoque local e
+	// importado (fallback apos o comercio). Derivados; so' status/sonda.
+	double power_fuel_consumed_t[kPowerFuelCount] = {};
+	double power_fuel_local_t[kPowerFuelCount] = {};
+	double power_fuel_import_t[kPowerFuelCount] = {};
 	// REGRA (não persistida): espelho de data/definitions/energy/power_params.json.
 	PowerParams power_params;
 	// Preços-base dos bens (data-driven: set_goods/initialize_world).

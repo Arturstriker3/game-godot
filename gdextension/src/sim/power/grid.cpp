@@ -597,8 +597,11 @@ void SimCore::phase_power() {
 		// hoje para decidir se a usina é necessária ao pico da rede.
 		plant.day_avail_mw = day.avail_mw;
 		double fuel_cost = 0.0;
-		if (power_fuel_is_thermal(plant.fuel)
-				&& params.fuel_t_per_mwh[plant.fuel] > 0.0) {
+		// Leva P (etapa 1): com a flag `power_fuel`, a taxa e' a massa real em
+		// t/MWh (o espelho legado declara t/kWh); OFF le a taxa anterior.
+		const double fuel_rate = power_fuel_rate_t_per_mwh(params, plant.fuel,
+			ws.power_fuel);
+		if (power_fuel_is_thermal(plant.fuel) && fuel_rate > 0.0) {
 			const int product = fuel_product_of(ws, plant.fuel);
 			double price = 0.0;
 			bool local = false;
@@ -609,7 +612,7 @@ void SimCore::phase_power() {
 				}
 				local = city.markets[product].stock > 1e-9;
 			}
-			fuel_cost = params.fuel_t_per_mwh[plant.fuel] * price
+			fuel_cost = fuel_rate * price
 				* (local ? 1.0 : params.fuel_import_premium);
 		}
 		// D-118: o custo marginal é um PREÇO, e o preço da energia vive na
@@ -1629,7 +1632,9 @@ void SimCore::phase_power() {
 				// de construir e entrega pouco no pico; a térmica é barata de
 				// construir mas paga combustível — a troca do dono, explícita.
 				double fuel_year = 0.0;
-				if (params.fuel_t_per_mwh[fuel] > 0.0) {
+				const double fuel_rate = power_fuel_rate_t_per_mwh(params,
+					fuel, ws.power_fuel);
+				if (fuel_rate > 0.0) {
 					const int product = fuel_product_of(ws, fuel);
 					if (product >= 0 && product < ws.products) {
 						double price = city.markets[product].price;
@@ -1638,7 +1643,7 @@ void SimCore::phase_power() {
 						}
 						const bool local =
 							city.markets[product].stock > 1e-9;
-						fuel_year = params.fuel_t_per_mwh[fuel] * price
+						fuel_year = fuel_rate * price
 							* (local ? 1.0 : params.fuel_import_premium)
 							* 8760.0
 							* std::clamp(params.cf[fuel], 0.0, 1.0);
@@ -1667,6 +1672,74 @@ void SimCore::phase_power() {
 				std::string(), nullptr)) {
 			grid.last_build_day = ws.day;
 		}
+	}
+
+	// Leva P (etapa 1 / P1): demanda de combustivel do dia DENTRO do mercado,
+	// postada aqui (antes de production/national/world/trade). No-op com OFF.
+	post_power_fuel_demand();
+}
+
+// ---------------------------------------------------------------------------
+// Leva P (etapa 1 / P1) - DEMANDA DE COMBUSTIVEL DENTRO DO MERCADO.
+//
+// A usina gera antes de production/national/world/trade. Com a flag
+// `power_fuel`, a tonelada que ela vai queimar entra no mercado da cidade
+// AGORA, como qualquer consumidor:
+//   * `city_input_demand()` (a lista que a camada nacional/mundial usa como
+//     alvo de estoque) recebe a taxa do dia por cidade x produto;
+//   * o mercado da cidade recebe `desired`/`effective` (o pedido do dia, como
+//     a compra real da lavoura em `agriculture.cpp`).
+// A liquidacao (`phase_power_settle`) NAO cria demanda nova: compra o que o
+// mercado entregou e so' o residuo cai no fallback de importacao (premio
+// declarado), medido em `power_fuel_import_t`. OFF: nada disto roda e o
+// caminho anterior fica bit a bit.
+void SimCore::post_power_fuel_demand() {
+	if (!ws_.power_fuel) {
+		ws_.power_fuel_demand.clear();
+		return;
+	}
+	WorldState& ws = ws_;
+	const std::size_t city_count = ws.cities.size();
+	const std::size_t total = city_count
+		* static_cast<std::size_t>(std::max(0, ws.products));
+	ws.power_fuel_demand.assign(total, 0.0);
+	for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
+		ws.power_fuel_consumed_t[fuel] = 0.0;
+		ws.power_fuel_local_t[fuel] = 0.0;
+		ws.power_fuel_import_t[fuel] = 0.0;
+	}
+	for (const PowerPlant& plant : ws.power_plants) {
+		if (plant.city_index < 0
+				|| plant.city_index >= static_cast<int>(city_count)
+				|| plant.generated_mwh <= 0.0
+				|| !power_fuel_is_thermal(plant.fuel)) {
+			continue;
+		}
+		const double rate = power_fuel_rate_t_per_mwh(ws.power_params,
+			plant.fuel, true);
+		if (rate <= 0.0) {
+			continue;
+		}
+		const int product = fuel_product_of(ws, plant.fuel);
+		if (product < 0 || product >= ws.products) {
+			continue;
+		}
+		const double tons = plant.generated_mwh * rate;
+		if (tons <= 0.0) {
+			continue;
+		}
+		const std::size_t offset =
+			static_cast<std::size_t>(plant.city_index)
+			* static_cast<std::size_t>(ws.products)
+			+ static_cast<std::size_t>(product);
+		if (offset >= ws.power_fuel_demand.size()) {
+			continue;
+		}
+		ws.power_fuel_demand[offset] += tons;
+		Market& market = ws.cities[static_cast<std::size_t>(
+			plant.city_index)].markets[product];
+		market.desired += tons;
+		market.effective += tons;
 	}
 }
 

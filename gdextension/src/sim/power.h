@@ -183,6 +183,24 @@ struct PowerParams {
 	void apply(const std::map<std::string, double>& values);
 };
 
+// Leva P (etapa 1 / P-D1): o espelho legado (`power_params.json` e o default
+// acima) declara o combustivel em t/kWh; a massa FISICA da usina e' t/MWh
+// (gas 0,15-0,18 t/MWh = 150-180 kg/MWh, carvao 0,35, uranio 2,5e-5). A
+// conversao e' declarada e aplicada UMA vez, no uso, so' com a flag
+// `power_fuel` ligada: o JSON continua sendo o espelho do caminho legado, e o
+// OFF segue byte-identico. 1 t/kWh = 1000 t/MWh.
+inline constexpr double kFuelUnitTPerKwhToTPerMwh = 1000.0;
+
+inline double power_fuel_rate_t_per_mwh(const PowerParams& params, int fuel,
+		bool real_mass) {
+	if (fuel < 0 || fuel >= kPowerFuelCount) {
+		return 0.0;
+	}
+	const double rate = params.fuel_t_per_mwh[fuel] > 0.0
+		? params.fuel_t_per_mwh[fuel] : 0.0;
+	return real_mass ? rate * kFuelUnitTPerKwhToTPerMwh : rate;
+}
+
 // Definições (dado público) por nação e por cidade.
 struct PowerNationDef {
 	double access_pct = 100.0;

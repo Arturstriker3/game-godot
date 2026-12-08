@@ -750,6 +750,12 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.firms_own_cash requer rework.regional_cash: flag "
 			"firms_own_cash tratada como desligada");
 	}
+	// Leva P (etapa 1): `power_fuel` - combustivel da usina DENTRO do mercado
+	// (demanda postada antes das camadas de comercio), massa em t/MWh e folha
+	// da usina no salario-dia do mundo. Default DESLIGADO: sem o bloco/chave o
+	// mundo, o save e o status ficam como antes.
+	const Dictionary power_fuel_block = values.get("power_fuel", Dictionary());
+	sim_core_.set_power_fuel(bool(power_fuel_block.get("enabled", false)));
 	// R2a: `banks` (capital/depositos). Defaults DESLIGADOS: sem o bloco o
 	// mundo e o atual. As sub-flags dependem de `enabled` e `regional_cash`
 	// (validado no core, que registra `banks_rework.config_error`).

@@ -6977,6 +6977,29 @@ Dictionary EconomySim::get_power_status() const {
 	}
 	out["installed_mw_by_fuel"] = park;
 	out["generation_mwh_by_fuel"] = generation;
+	// Leva P (etapa 1): com a flag, o consumo de combustivel do dia por fonte
+	// em t (massa real, t/MWh), separado no que veio do estoque local e no
+	// fallback de importacao pos-comercio, e a folha da usina. OFF: nenhuma
+	// chave nova no status.
+	if (ws_.power_fuel) {
+		Dictionary fuel_rows;
+		double fuel_import_total = 0.0;
+		double fuel_consumed_total = 0.0;
+		for (int fuel = 0; fuel < ogs::kPowerFuelCount; ++fuel) {
+			Dictionary row;
+			row["t_per_mwh"] = ogs::power_fuel_rate_t_per_mwh(params, fuel,
+				true);
+			row["consumed_t"] = ws_.power_fuel_consumed_t[fuel];
+			row["local_t"] = ws_.power_fuel_local_t[fuel];
+			row["import_t"] = ws_.power_fuel_import_t[fuel];
+			fuel_rows[String(ogs::power_fuel_name(fuel))] = row;
+			fuel_import_total += ws_.power_fuel_import_t[fuel];
+			fuel_consumed_total += ws_.power_fuel_consumed_t[fuel];
+		}
+		out["fuel"] = fuel_rows;
+		out["fuel_import_t"] = fuel_import_total;
+		out["fuel_consumed_t"] = fuel_consumed_total;
+	}
 	out["plants"] = static_cast<int>(ws_.power_plants.size());
 	// D-122: a troca que o jogador e a IA precisam ver — capex/multiplicador,
 	// O&M, CF declarado/teto, penalidade de balanceamento, crédito de

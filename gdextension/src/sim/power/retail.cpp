@@ -144,12 +144,16 @@ void SimCore::phase_power_settle() {
 			continue;
 		}
 		City& city = ws.cities[static_cast<std::size_t>(plant.city_index)];
-		if (power_fuel_is_thermal(plant.fuel)
-				&& params.fuel_t_per_mwh[plant.fuel] > 0.0) {
+		// Leva P (etapa 1): com a flag `power_fuel`, a taxa e' a massa real em
+		// t/MWh; OFF le a taxa anterior (t/kWh) bit a bit.
+		const double fuel_rate = power_fuel_rate_t_per_mwh(params, plant.fuel,
+			ws.power_fuel);
+		if (power_fuel_is_thermal(plant.fuel) && fuel_rate > 0.0) {
 			const int product = fuel_product_of(ws, plant.fuel);
-			const double tons = gen * params.fuel_t_per_mwh[plant.fuel];
+			const double tons = gen * fuel_rate;
 			double price = 0.0;
 			double local = 0.0;
+			double imported = 0.0;
 			if (product >= 0 && product < ws.products) {
 				price = city.markets[product].price;
 				if (price <= 0.0) {
@@ -161,11 +165,22 @@ void SimCore::phase_power_settle() {
 				// entra na demanda efetiva do dia (o preço reage à térmica).
 				market.stock -= local;
 				ws.consumed_today[product] += local;
-				market.effective += tons;
+				// Leva P: com a flag a demanda do dia ja' foi postada em
+				// `phase_power`, ANTES de production/national/world/trade; a
+				// liquidacao nao cria demanda nova. OFF mantem o sinal daqui.
+				if (!ws.power_fuel) {
+					market.effective += tons;
+				}
+				imported = std::max(0.0, tons - local);
+			}
+			if (ws.power_fuel) {
+				ws.power_fuel_consumed_t[plant.fuel] += tons;
+				ws.power_fuel_local_t[plant.fuel] += local;
+				ws.power_fuel_import_t[plant.fuel] += imported;
 			}
 			fuel_product[p] = product;
 			fuel_local[p] = local * price;
-			fuel_import[p] = (tons - local) * price
+			fuel_import[p] = imported * price
 				* params.fuel_import_premium;
 		}
 		// Salários seguem a operação do dia (geração ÷ disponibilidade).

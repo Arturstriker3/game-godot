@@ -30,6 +30,12 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary block = make_object();
 		block["cash"] = ws.power_cash;
 		block["ready"] = ws.power_ready;
+		// Leva P (etapa 1): a flag vai ao save SO' quando ligada, para o save
+		// do caminho anterior continuar byte-identico. Aditivo: save antigo
+		// sem a chave mantem a configuracao (default desligado).
+		if (ws.power_fuel) {
+			block["fuel_rework"] = true;
+		}
 		Dictionary policy = make_object();
 		std::map<std::string, double> param_map;
 		power_params_to_map(ws.power_params, param_map);
@@ -226,6 +232,12 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 		const Dictionary block = data.get("power", Dictionary());
 		ws.power_cash = double(block.get("cash", 0.0));
 		ws.power_ready = bool(block.get("ready", false));
+		// Leva P (etapa 1): flag do save vence quando presente; ausente mantem
+		// a configuracao do boot (default desligado).
+		if (block.has("fuel_rework")) {
+			ws.power_fuel = ws.power_fuel
+				|| bool(block.get("fuel_rework", false));
+		}
 		const Value& policy_variant = block.get("policy", Value());
 		if (policy_variant.get_type() == Variant::DICTIONARY) {
 			const Dictionary policy = policy_variant;

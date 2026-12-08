@@ -123,6 +123,17 @@ std::vector<double> SimCore::city_input_demand() const {
 			}
 		}
 	}
+	// Leva P (etapa 1 / P1): combustivel das usinas JA' DESPACHADAS no dia.
+	// A lista e' a taxa do dia (t/dia) por cidade x produto, montada no fim de
+	// `phase_power`; a tonelada consumida continua saindo so' da compra real
+	// (`phase_power_settle`). Sem a linha, o pedido da usina nunca vira pedido
+	// nacional/mundial e `coverage` nao ve' gas/carvao/uranio. Vazia com OFF.
+	if (!ws_.power_fuel_demand.empty()
+			&& ws_.power_fuel_demand.size() == city_demand.size()) {
+		for (std::size_t at = 0; at < city_demand.size(); ++at) {
+			city_demand[at] += ws_.power_fuel_demand[at];
+		}
+	}
 	return city_demand;
 }
 

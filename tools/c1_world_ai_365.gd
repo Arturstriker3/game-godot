@@ -189,6 +189,11 @@ var _national_treasury_set := false
 # enabled do rework.json (default do jogo = LIGADO desde o merge do R1).
 var _firms_own_cash_on := false
 var _firms_own_cash_set := false
+# Leva P (etapa 1): combustivel da usina dentro do mercado + massa em t/MWh +
+# folha no salario-dia (`--power-fuel=0/1` / OGS_C1_POWER_FUEL). Sem override
+# vale o rework.json (default DESLIGADO: o mundo anterior bit a bit).
+var _power_fuel_on := false
+var _power_fuel_set := false
 # R2a (rework.banks): flags do bloco de bancos. Sem override vale o que o
 # rework.json declara (default do jogo = DESLIGADO). So laboratorio:
 # `--banks=0/1` (enabled), `--banks-capital=0/1`, `--banks-deposits=0/1`,
@@ -624,6 +629,9 @@ func _init() -> void:
 		_firms_own_cash_on = \
 			OS.get_environment("OGS_C1_FIRMS_OWN_CASH") != "0"
 		_firms_own_cash_set = true
+	if OS.get_environment("OGS_C1_POWER_FUEL") != "":
+		_power_fuel_on = OS.get_environment("OGS_C1_POWER_FUEL") != "0"
+		_power_fuel_set = true
 	if OS.get_environment("OGS_C1_R1_DIAG") != "":
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R3_DIAG") != "":
@@ -833,6 +841,9 @@ func _init() -> void:
 		elif arg.begins_with("--firms-own-cash="):
 			_firms_own_cash_on = arg.split("=", true, 1)[1] != "0"
 			_firms_own_cash_set = true
+		elif arg.begins_with("--power-fuel="):
+			_power_fuel_on = arg.split("=", true, 1)[1] != "0"
+			_power_fuel_set = true
 		elif arg.begins_with("--r1-diag"):
 			_r1_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
@@ -1449,6 +1460,12 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		"loss_pct": float(final.get("loss_pct", 0.0)),
 		"installed_mw_by_fuel": final.get("installed_mw_by_fuel", {}),
 		"generation_mwh_by_fuel": final.get("generation_mwh_by_fuel", {}),
+		# Leva P (etapa 1): consumo de combustivel do dia por fonte (t), taxa
+		# em t/MWh e o fallback de importacao. O status so' publica a chave com
+		# `power_fuel` ON (no OFF os mapas ficam vazios, sem chave nova no jogo).
+		"fuel": final.get("fuel", {}),
+		"fuel_import_t": float(final.get("fuel_import_t", 0.0)),
+		"fuel_consumed_t": float(final.get("fuel_consumed_t", 0.0)),
 		# Caixa agregado do setor elétrico: se o preço recupera o custo marginal,
 		# ele não drena; se a escala do preço fosse cortada, este caixa/razão de
 		# pagamento cairia (evidência de que preço ≠ amortecedor).
@@ -1664,6 +1681,13 @@ func _make_world() -> Object:
 					"firms_own_cash", {})
 				firms_block["enabled"] = _firms_own_cash_on
 				rework_params["firms_own_cash"] = firms_block
+			# Leva P (etapa 1): `power_fuel` e' laboratorio (default OFF no
+			# rework.json ate' o gate de 90 d e o aceite do dono).
+			if _power_fuel_set:
+				var power_block: Dictionary = rework_params.get(
+					"power_fuel", {})
+				power_block["enabled"] = _power_fuel_on
+				rework_params["power_fuel"] = power_block
 			# R2a (rework.banks): A/B do capital/depositos. Sem override vale o
 			# rework.json (default do jogo = LIGADO desde o merge do R2).
 			if _banks_set or _banks_capital_set or _banks_deposits_set \
@@ -1844,6 +1868,14 @@ func _make_world() -> Object:
 			sim.set_rework_params(rework_params)
 			print("[c1] R6a reparticao da cesta: basket_split=%s" % [
 				"1" if bool(rework_params.get("basket_split", false)) else "0"])
+			var power_fuel_read: Variant = rework_params.get(
+				"power_fuel", {})
+			var power_fuel_flag := false
+			if power_fuel_read is Dictionary:
+				power_fuel_flag = bool((power_fuel_read as Dictionary).get(
+					"enabled", false))
+			print("[c1] P usina: power_fuel=%s" % [
+				"1" if power_fuel_flag else "0"])
 			print("[c1] R6b servicos por demanda: services_demand=%s" % [
 				"1" if bool(rework_params.get("services_demand", false)) else "0"])
 			print("[c1] R6c informalidade endogena: informality_endogenous=%s curva=%s d0=%.2f slope=%.2f hmax=%.2f" % [

@@ -498,6 +498,14 @@ public:
 		const std::map<std::string, PowerCityDef>& cities, bool only_missing);
 	// Sobrescreve parâmetros de regra pelo nome do campo (laboratório).
 	void set_power_params(const std::map<std::string, double>& values);
+	// Leva P (etapa 1): combustivel da usina dentro do mercado + massa em
+	// t/MWh + folha da usina no salario-dia do mundo. Default OFF; sem flag o
+	// mundo, o save e o status ficam como antes.
+	void set_power_fuel(bool enabled);
+	// P1 (etapa 1): posta no mercado da cidade a tonelada de combustivel do
+	// dia de cada usina ja' despachada (t/dia por cidade x produto) e o sinal
+	// `desired`/`effective`. No-op com `power_fuel` OFF.
+	void post_power_fuel_demand();
 	// Teste/depuração: força o estado de conexão de uma cidade (não é atalho
 	// de jogo: o caminho de jogo é a obra `build_power_line`).
 	void set_power_city(const std::string& city_id, int connection,
