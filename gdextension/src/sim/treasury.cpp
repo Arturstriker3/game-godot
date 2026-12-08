@@ -36,6 +36,16 @@ void collect(WorldState& ws, const std::string& nation, double amount) {
 	ws.treasury_collected_total += value;
 }
 
+void credit_dividend(WorldState& ws, const std::string& nation,
+		double amount) {
+	const double value = safe_nonneg(amount);
+	if (value <= 0.0) {
+		return;
+	}
+	ws.nation_treasury[nation] += value;
+	ws.treasury_dividend_total += value;
+}
+
 double balance(const WorldState& ws, const std::string& nation) {
 	const auto found = ws.nation_treasury.find(nation);
 	return found == ws.nation_treasury.end() ? 0.0 : found->second;

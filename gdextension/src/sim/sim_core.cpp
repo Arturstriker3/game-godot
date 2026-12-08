@@ -723,6 +723,11 @@ double SimCore::money_total() const {
 	for (const Group& group : ws_.groups) {
 		total += group.cash;
 	}
+	// Usinas privadas: o caixa da empresa de energia é caixa de dono, como o
+	// do grupo F9. Vazio no OFF; nenhum termo muda no caminho anterior.
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		total += company.cash;
+	}
 	// C3 (D-107): o caixa do banco agregado também é dinheiro do mundo (lucro
 	// retido do spread e o capital pago pelo Tesouro).
 	for (const auto& row : ws_.banks) {

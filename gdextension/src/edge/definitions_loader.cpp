@@ -756,6 +756,20 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// mundo, o save e o status ficam como antes.
 	const Dictionary power_fuel_block = values.get("power_fuel", Dictionary());
 	sim_core_.set_power_fuel(bool(power_fuel_block.get("enabled", false)));
+	// Usinas privadas (flag `rework.private_plants`, default DESLIGADO e
+	// dependente de `power_fuel`). Sem o bloco/chave o mundo, o save e o
+	// status ficam como antes. Inválida: erro visível e flag tratada como
+	// desligada (mesma convenção de firms_own_cash/national_treasury).
+	const Dictionary private_plants_block =
+		values.get("private_plants", Dictionary());
+	const bool private_plants_enabled =
+		bool(private_plants_block.get("enabled", false));
+	sim_core_.set_private_plants(private_plants_enabled);
+	if (private_plants_enabled && !ws_.power_fuel) {
+		UtilityFunctions::push_error(
+			"rework.private_plants requer rework.power_fuel: flag "
+			"private_plants tratada como desligada");
+	}
 	// T1 da energia por predio: `power_bybuilding` (desenho §7.1) e' um bloco
 	// com `enabled` (o CLI pode passar o booleano direto). Default DESLIGADO:
 	// sem a chave o tick/status ficam como antes; ON so' publica a medicao
@@ -1813,6 +1827,17 @@ Dictionary EconomySim::get_rework_params() const {
 		firms["config_error"] = String(ws_.firms_config_error.c_str());
 	}
 	out["firms_own_cash"] = firms;
+	// Usinas privadas: só publica a chave quando a flag/erro existe. No OFF
+	// default o dicionário continua byte-idêntico ao anterior.
+	if (ws_.private_plants || !ws_.private_plants_config_error.empty()) {
+		Dictionary private_plants;
+		private_plants["enabled"] = ws_.private_plants;
+		if (!ws_.private_plants_config_error.empty()) {
+			private_plants["config_error"] =
+				String(ws_.private_plants_config_error.c_str());
+		}
+		out["private_plants"] = private_plants;
+	}
 	// R2a: bloco `banks` (flags, parâmetros e diagnóstico do seed).
 	Dictionary banks;
 	banks["enabled"] = ws_.banks_rework.enabled;

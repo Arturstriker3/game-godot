@@ -424,6 +424,8 @@ void EconomySim::_bind_methods() {
 		&EconomySim::set_power_bybuilding);
 	ClassDB::bind_method(D_METHOD("set_power_intensity", "values"),
 		&EconomySim::set_power_intensity);
+	ClassDB::bind_method(D_METHOD("set_energy_companies", "companies",
+		"ownership"), &EconomySim::set_energy_companies);
 	ClassDB::bind_method(D_METHOD("set_power_city", "city_id", "connection",
 		"line_mw", "access_pct"), &EconomySim::set_power_city);
 	ClassDB::bind_method(D_METHOD("build_power_plant", "city_id", "fuel", "mw",
@@ -2167,6 +2169,9 @@ EconomySim::StatusKeys::StatusKeys() :
 		owner_kind("owner_kind"),
 		owner_group("owner_group"),
 		owner_nation("owner_nation"),
+		owner_company("owner_company"),
+		owner_name("owner_name"),
+		energy_companies("energy_companies"),
 		local_share("local_share"),
 		groups("groups"),
 		// D-086: estÃ¡gio de mina.
@@ -2451,6 +2456,11 @@ Dictionary EconomySim::get_r1_diag_status() {
 	treasury_block["total"] = treasury::total_balance(ws_);
 	treasury_block["collected_total"] = ws_.treasury_collected_total;
 	treasury_block["spent_total"] = ws_.treasury_spent_total;
+	// Usinas privadas: identidade nova `collected + dividendos == spent +
+	// saldo`. A chave só existe com a flag ON.
+	if (ws_.private_plants) {
+		treasury_block["dividend_total"] = ws_.treasury_dividend_total;
+	}
 	treasury_block["budget_share"] = ws_.regional_budget_share;
 	treasury_block["floor_fraction"] = ws_.regional_budget_floor_fraction;
 	treasury_block["works_share"] = ws_.regional_budget_works_share;
@@ -6874,6 +6884,55 @@ int EconomySim::set_power_intensity(const Dictionary& values) {
 	return static_cast<int>(parsed.size());
 }
 
+int EconomySim::set_energy_companies(const Array& companies,
+		const Dictionary& ownership) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	const auto text = [](const Variant& value) {
+		return std::string(String(value).utf8().get_data());
+	};
+	std::vector<ogs::EnergyCompany> parsed;
+	parsed.reserve(static_cast<std::size_t>(companies.size()));
+	for (int index = 0; index < companies.size(); ++index) {
+		if (companies[index].get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary row = companies[index];
+		ogs::EnergyCompany company;
+		company.id = text(row.get("id", ""));
+		company.name = text(row.get("name", ""));
+		company.nation = text(row.get("nation", ""));
+		company.role = text(row.get("role", ""));
+		company.kind = text(row.get("owner_kind", ""));
+		company.slot = int(row.get("slot", 0));
+		if (company.id.empty() || company.nation.empty()) {
+			continue;
+		}
+		parsed.push_back(std::move(company));
+	}
+	std::map<std::string, ogs::StateOwnershipDef> shares;
+	for (const Variant& key : ownership.keys()) {
+		const Variant& raw = ownership[key];
+		if (raw.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary row = raw;
+		ogs::StateOwnershipDef def;
+		const Variant share = row.get("state_share_capacity", 0.483);
+		if (share.get_type() == Variant::FLOAT
+				|| share.get_type() == Variant::INT) {
+			def.state_share_capacity = std::clamp(double(share), 0.0, 1.0);
+		}
+		def.basis = text(row.get("basis", "declared_default"));
+		def.documented_state_power = bool(
+			row.get("documented_state_power", false));
+		def.documented_partial = bool(row.get("documented_partial", false));
+		shares[text(key)] = def;
+	}
+	const int applied = sim_core_.set_energy_companies(parsed, shares);
+	status_invalidate();
+	return applied;
+}
+
 bool EconomySim::set_power_city(const String& city_id, int connection,
 		double line_mw, double access_pct) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -7004,6 +7063,49 @@ Dictionary EconomySim::get_power_status() const {
 		out["plant_cash"] = plant_cash_total;
 		out["plant_cash_positive"] = plant_cash_positive;
 		out["plant_cash_by_fuel"] = cash_by_fuel;
+	}
+	// Usinas privadas: dono nominal, livro das empresas e mix medido. Só com a
+	// flag ON; OFF não ganha chave (status byte-idêntico).
+	std::map<std::string, double> company_mw;
+	if (ws_.private_plants) {
+		for (const ogs::PowerPlant& plant : ws_.power_plants) {
+			if (!plant.owner_company.empty()) {
+				company_mw[plant.owner_company] += std::max(0.0, plant.mw);
+			}
+		}
+		Array company_rows;
+		double company_cash_total = 0.0;
+		for (const ogs::EnergyCompany& company : ws_.energy_companies) {
+			Dictionary entry;
+			entry["id"] = String(company.id.c_str());
+			entry["name"] = String(company.name.c_str());
+			entry["nation"] = String(company.nation.c_str());
+			entry["role"] = String(company.role.c_str());
+			entry["kind"] = String(company.kind.c_str());
+			entry["slot"] = company.slot;
+			entry["cash"] = company.cash;
+			entry["revenue_total"] = company.revenue_total;
+			entry["cost_total"] = company.cost_total;
+			entry["last_day_revenue"] = company.last_day_revenue;
+			entry["last_day_cost"] = company.last_day_cost;
+			entry["last_invest_day"] = company.last_invest_day;
+			entry["mw"] = company_mw[company.id];
+			const double margin = company.last_day_revenue > 1e-12
+				? (company.last_day_revenue - company.last_day_cost)
+					/ company.last_day_revenue
+				: 0.0;
+			entry["last_day_margin"] = margin;
+			company_rows.append(entry);
+			company_cash_total += company.cash;
+		}
+		out["energy_companies"] = company_rows;
+		out["energy_company_cash_total"] = company_cash_total;
+		out["energy_seed_mode"] =
+			String(ws_.energy_seed_mode.c_str());
+		if (!ws_.private_plants_config_error.empty()) {
+			out["private_plants_config_error"] = String(
+				ws_.private_plants_config_error.c_str());
+		}
 	}
 	// R1c (QA t177): custo do dia que o setor nao pagou. So existe com a flag
 	// ON para o status OFF continuar sem chave nova. So leitura.
@@ -7566,6 +7668,13 @@ Dictionary EconomySim::get_power_status() const {
 	out["interconnect_value"] = world_trade_value;
 	// Rede por naÃ§Ã£o: usa o estado publicado no dia (o agregado da fase).
 	Dictionary nations_out;
+	std::map<std::string, bool> company_is_state;
+	if (ws_.private_plants) {
+		for (const ogs::EnergyCompany& company : ws_.energy_companies) {
+			company_is_state[company.id] =
+				company.kind == "state";
+		}
+	}
 	for (const auto& row : ws_.power_grids) {
 		const ogs::PowerGridState& grid = row.second;
 		Dictionary entry;
@@ -7608,6 +7717,46 @@ Dictionary EconomySim::get_power_status() const {
 				grid.generation_by_fuel[fuel];
 		}
 		entry["generation_mwh_by_fuel"] = by_fuel;
+		// Usinas privadas: alvo declarado vs. medido por nação. O alvo é o
+		// `state_share_capacity` do arquivo (0,483 por default; nenhum número
+		// por país é estimado) e o medido é a soma dos MW das usinas da
+		// campeã estatal sobre o parque da nação.
+		if (ws_.private_plants) {
+			const auto ownership = ws_.state_ownership.find(row.first);
+			if (ownership != ws_.state_ownership.end()) {
+				entry["state_share_target"] =
+					ownership->second.state_share_capacity;
+				entry["basis"] = String(
+					ownership->second.basis.c_str());
+				entry["documented_state_power"] =
+					ownership->second.documented_state_power;
+				entry["documented_partial"] =
+					ownership->second.documented_partial;
+				entry["energy_seed_mode"] = String(
+					ws_.energy_seed_mode.c_str());
+				double nation_mw = 0.0;
+				double state_mw = 0.0;
+				for (const ogs::PowerPlant& plant : ws_.power_plants) {
+					if (plant.city_index < 0
+						|| plant.city_index >= static_cast<int>(
+							ws_.cities.size())) {
+						continue;
+					}
+					if (ws_.cities[static_cast<std::size_t>(
+							plant.city_index)].nation != row.first) {
+						continue;
+					}
+					nation_mw += std::max(0.0, plant.mw);
+					const auto state = company_is_state.find(
+						plant.owner_company);
+					if (state != company_is_state.end() && state->second) {
+						state_mw += std::max(0.0, plant.mw);
+					}
+				}
+				entry["state_share_measured"] = nation_mw > 1e-12
+					? state_mw / nation_mw : 0.0;
+			}
+		}
 		nations_out[String(row.first.c_str())] = entry;
 	}
 	out["nations"] = nations_out;
@@ -12330,6 +12479,31 @@ Dictionary EconomySim::get_crisis_status() const {
 			? String(ws_.cities[static_cast<std::size_t>(
 				plant.city_index)].id.c_str()) : String();
 		row["owner_group"] = String(plant.owner_group.c_str());
+		// Usinas privadas: dono nominal e nome resolvido pelo catálogo no
+		// status. A chave só existe com a flag ON (status OFF byte-idêntico).
+		if (ws_.private_plants) {
+			row["owner_company"] = String(plant.owner_company.c_str());
+			String owner_name;
+			String owner_kind;
+			if (!plant.owner_company.empty()) {
+				for (const EnergyCompany& company : ws_.energy_companies) {
+					if (company.id != plant.owner_company) {
+						continue;
+					}
+					owner_name = String(company.name.c_str());
+					owner_kind = String(company.kind.c_str());
+					break;
+				}
+			}
+			if (owner_name.is_empty()) {
+				owner_name = String(plant.owner_company.c_str());
+			}
+			if (owner_kind.is_empty() && !plant.owner_group.empty()) {
+				owner_kind = String("group");
+			}
+			row["owner_name"] = owner_name;
+			row["owner_kind"] = owner_kind;
+		}
 		row["mw"] = plant.mw;
 		row["jobs"] = plant.jobs;
 		row["loss_days"] = plant.loss_days;

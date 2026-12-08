@@ -450,6 +450,11 @@ MoneyProbe money_probe(const WorldState& ws) {
 	for (const Group& group : ws.groups) {
 		out.groups += group.cash;
 	}
+	// Usinas privadas: caixa da empresa no mesmo bucket de capital privado
+	// (o total da sonda tem de fechar com o `money_total`). OFF = vazio.
+	for (const EnergyCompany& company : ws.energy_companies) {
+		out.groups += company.cash;
+	}
 	for (const auto& row : ws.banks) {
 		out.banks += row.second.cash;
 	}

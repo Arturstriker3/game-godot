@@ -306,6 +306,11 @@ void seed_interconnects(WorldState& ws,
 // continua `power_ready = false` (ausência declarada).
 void after_load(WorldState& ws);
 
+// Usinas privadas: passagem idempotente de dono nominal para save antigo
+// (parque já semeado) e para usina nova concluída. Só metadado; não move
+// dinheiro nem re-semeia MW/capex. No-op com a flag OFF.
+void assign_energy_owners(WorldState& ws);
+
 // Mapa nome→valor dos parâmetros de REGRA (os mesmos nomes e as mesmas
 // unidades do data/definitions/energy/power_params.json: MONETÁRIOS em
 // SALÁRIO-DIA, ver D-118). O save v35+ guarda o mapa para o round-trip não

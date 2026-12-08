@@ -194,6 +194,10 @@ var _firms_own_cash_set := false
 # vale o rework.json (default DESLIGADO: o mundo anterior bit a bit).
 var _power_fuel_on := false
 var _power_fuel_set := false
+# Usinas privadas (rework.private_plants): dono nominal/escrituração e mix
+# estatal. Depende de `power_fuel`; sem override vale o rework.json (OFF).
+var _private_plants_on := false
+var _private_plants_set := false
 # T1 da energia por predio: medicao fisica do status (`--power-building=0/1` /
 # OGS_C1_POWER_BUILDING). Sem override vale o rework.json (default DESLIGADO:
 # OFF byte-identico; ON nao muda o tick, so' o status/by_building).
@@ -646,6 +650,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_POWER_FUEL") != "":
 		_power_fuel_on = OS.get_environment("OGS_C1_POWER_FUEL") != "0"
 		_power_fuel_set = true
+	if OS.get_environment("OGS_C1_PRIVATE_PLANTS") != "":
+		_private_plants_on = \
+			OS.get_environment("OGS_C1_PRIVATE_PLANTS") != "0"
+		_private_plants_set = true
 	if OS.get_environment("OGS_C1_POWER_BUILDING") != "":
 		_power_building_on = \
 			OS.get_environment("OGS_C1_POWER_BUILDING") != "0"
@@ -865,6 +873,9 @@ func _init() -> void:
 		elif arg.begins_with("--power-fuel="):
 			_power_fuel_on = arg.split("=", true, 1)[1] != "0"
 			_power_fuel_set = true
+		elif arg.begins_with("--private-plants="):
+			_private_plants_on = arg.split("=", true, 1)[1] != "0"
+			_private_plants_set = true
 		elif arg.begins_with("--power-building="):
 			_power_building_on = arg.split("=", true, 1)[1] != "0"
 			_power_building_set = true
@@ -1763,6 +1774,13 @@ func _make_world() -> Object:
 					"power_fuel", {})
 				power_block["enabled"] = _power_fuel_on
 				rework_params["power_fuel"] = power_block
+			# Usinas privadas: depende de `power_fuel`; sem override vale o
+			# rework.json (default OFF, nenhum campo novo).
+			if _private_plants_set:
+				var plants_block: Dictionary = rework_params.get(
+					"private_plants", {})
+				plants_block["enabled"] = _private_plants_on
+				rework_params["private_plants"] = plants_block
 			# T1 da energia por predio: medicao do status, sem tick. O braco
 			# OFF continua sem a chave; ON so' acrescenta `by_building`.
 			if _power_building_set:
@@ -1961,6 +1979,12 @@ func _make_world() -> Object:
 					"enabled", false))
 			print("[c1] P usina: power_fuel=%s" % [
 				"1" if power_fuel_flag else "0"])
+			var pp_read: Variant = rework_params.get("private_plants", {})
+			var pp_flag := false
+			if pp_read is Dictionary:
+				pp_flag = bool((pp_read as Dictionary).get("enabled", false))
+			print("[c1] usinas privadas: private_plants=%s" % [
+				"1" if pp_flag else "0"])
 			var pb_read: Variant = rework_params.get("power_bybuilding", {})
 			var pb_flag := false
 			if pb_read is Dictionary:

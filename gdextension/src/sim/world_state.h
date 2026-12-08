@@ -1402,6 +1402,10 @@ struct WorldState {
 	// Tesouro e o unico caixa publico sob a flag.
 	double treasury_collected_total = 0.0;
 	double treasury_spent_total = 0.0;
+	// Usinas privadas: lucro da campeã estatal creditado como DIVIDENDO no
+	// Tesouro (não é imposto; a identidade nova é
+	// `arrecadado + dividendos == gasto + saldo`). Só existe com a flag ON.
+	double treasury_dividend_total = 0.0;
 	// Configuracao invalida (treasury ON sem regional_cash ON): mensagem para
 	// o log/status; a flag e tratada como desligada.
 	std::string treasury_config_error;
@@ -2057,6 +2061,24 @@ struct WorldState {
 	bool power_interconnects_ready = false;
 	bool power_ready = false;
 	double power_cash = 0.0;
+	// ------------------------------------------------------------------
+	// USINAS PRIVADAS (flag `rework.private_plants`, dependente de power_fuel).
+	// OFF = nenhum campo é criado/escrito e o caminho B1 fica byte-idêntico.
+	// ON: o parque é fatiado entre as 6 empresas do `companies.json` por nação
+	// (campeã estatal com S e as 5 domésticas com (1-S)/5) e o resíduo do dia
+	// é varrido para o dono (Tesouro/cidade ou caixa da empresa). O caixa da
+	// empresa é dinheiro do mundo (money_total/balanço/alocação).
+	// ------------------------------------------------------------------
+	bool private_plants = false;
+	std::string private_plants_config_error;
+	std::vector<EnergyCompany> energy_companies;
+	// Mix declarado por nação lido de `state_ownership_2026.json`. Só é usado
+	// com a flag ON; não é dado observado (default ancorado na IEA 2016).
+	std::map<std::string, StateOwnershipDef> state_ownership;
+	// Modo da semeadura publicado no status: `sliced_exact` (mundo novo, fatia
+	// exata) ou `whole_plant_legacy_save` (save antigo, usina inteira pelo
+	// maior déficit de alvo). Persistido só com a flag ON.
+	std::string energy_seed_mode = "whole_plant_legacy_save";
 	// R1c (diagnostico, QA t177): custo de geracao do dia que o pool do setor
 	// eletrico nao pagou (perda declarada, nao divida). Derivado; so status/
 	// sonda, nao entra no save.

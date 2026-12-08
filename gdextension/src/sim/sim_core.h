@@ -564,6 +564,15 @@ public:
 	// t/MWh + folha da usina no salario-dia do mundo. Default OFF; sem flag o
 	// mundo, o save e o status ficam como antes.
 	void set_power_fuel(bool enabled);
+	// Usinas privadas (flag `rework.private_plants`, dependente de power_fuel).
+	// ON: dono nominal/escrituração; OFF: limpa o livro e mantém o B1.
+	void set_private_plants(bool enabled);
+	// Catálogo de empresas de energia + mix estatal declarado. Merge por id:
+	// um save ON que já tem caixa/contabilidade não é zerado pelo catálogo.
+	// Devolve quantas empresas ficaram no livro.
+	int set_energy_companies(const std::vector<EnergyCompany>& companies,
+		const std::map<std::string, StateOwnershipDef>& ownership);
+	void set_private_plants_config_error(const std::string& error);
 	// T1 da energia por predio: flag de MEDICAO (default OFF) e mapa
 	// produto -> MWh/t do dado `power_intensity_2026.json`. Nenhum dos dois e'
 	// lido pelo tick; o status `by_building` e' o unico consumidor.

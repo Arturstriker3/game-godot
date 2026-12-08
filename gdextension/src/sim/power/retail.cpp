@@ -8,6 +8,7 @@
 #include "../bop.h"
 #include "../crisis.h"
 #include "../sim_core.h"
+#include "../treasury.h"
 #include "../world_state.h"
 
 #include <algorithm>
@@ -340,6 +341,14 @@ void SimCore::phase_power_settle_plant_cash() {
 	for (auto& row : ws.power_grids) {
 		row.second.retail_margin = 0.0;
 	}
+	// Usinas privadas: a margem EMA 30 d do cérebro D-131 usa a amostra do
+	// dia, não um acumulado. Só com a flag ON; OFF não toca no livro.
+	if (ws.private_plants) {
+		for (EnergyCompany& company : ws.energy_companies) {
+			company.last_day_revenue = 0.0;
+			company.last_day_cost = 0.0;
+		}
+	}
 
 	// 1. Coleta a conta por cidade. As expressoes sao as mesmas do caminho
 	// legado; a diferenca e' que o dinheiro vai para os geradores, nao para
@@ -633,11 +642,39 @@ void SimCore::phase_power_settle_plant_cash() {
 		}
 		total_cost += plant_cost;
 		City& city = ws.cities[static_cast<std::size_t>(plant.city_index)];
+		// Usinas privadas: dono nominal tem precedência. A empresa privada
+		// injeta equity do caixa ACUMULADO (dias anteriores; a varredura é
+		// depois do pagamento); a campeã estatal é coberta pelo Tesouro (ON)
+		// ou pelo orçamento da cidade (OFF). Grupo F9 e estado legado mantêm a
+		// D-126 como hoje (sem crédito novo para empresa no v1).
+		EnergyCompany* owner_company = nullptr;
+		if (ws.private_plants && !plant.owner_company.empty()) {
+			owner_company = find_energy_company(ws, plant.owner_company);
+		}
 		if (plant.cash + 1e-9 < plant_cost) {
-			double granted = 0.0;
-			crisis::borrow_plant_working_capital(ws, *this, plant,
-				plant_cost - plant.cash, &granted,
-				&ws.bank_money_today);
+			const double gap = plant_cost - plant.cash;
+			if (owner_company != nullptr) {
+				if (energy_company_is_state(*owner_company)) {
+					double injected = 0.0;
+					if (treasury::enabled(ws)) {
+						injected = treasury::spend(ws, city.nation, gap);
+					} else {
+						injected = std::min(gap,
+							std::max(0.0, city.government_budget));
+						city.government_budget -= injected;
+					}
+					plant.cash += injected;
+				} else {
+					const double injected = std::min(gap,
+						std::max(0.0, owner_company->cash));
+					owner_company->cash -= injected;
+					plant.cash += injected;
+				}
+			} else {
+				double granted = 0.0;
+				crisis::borrow_plant_working_capital(ws, *this, plant,
+					gap, &granted, &ws.bank_money_today);
+			}
 		}
 		const double available = std::max(0.0, plant.cash);
 		const double pay_ratio = std::clamp(available / plant_cost,
@@ -664,12 +701,64 @@ void SimCore::phase_power_settle_plant_cash() {
 		plant.cash = std::max(0.0,
 			plant.cash - fuel_paid - opex_paid - wages_paid);
 		total_paid += fuel_paid + opex_paid + wages_paid;
+		// Contabilidade do dono (não cria dinheiro): receita creditada e custo
+		// efetivamente pago no dia, para a margem EMA do cérebro D-131.
+		if (owner_company != nullptr) {
+			owner_company->revenue_total += plant_revenue[p];
+			owner_company->last_day_revenue += plant_revenue[p];
+			const double paid = fuel_paid + opex_paid + wages_paid;
+			owner_company->cost_total += paid;
+			owner_company->last_day_cost += paid;
+		}
 		const double unpaid = plant_cost
 			- (fuel_paid + opex_paid + wages_paid);
 		if (unpaid > 1e-9) {
 			const auto grid = ws.power_grids.find(city.nation);
 			if (grid != ws.power_grids.end()) {
 				grid->second.retail_uncovered += unpaid;
+			}
+		}
+	}
+	// 5. Usinas privadas: varre o resíduo do dia de TODAS as usinas (inclusive
+	// as que não geraram) para o dono nominal. O caixa de giro vive na empresa;
+	// `plant.cash` fecha em 0. Nada de dinheiro novo: a soma dos créditos é
+	// exatamente o caixa varrido.
+	if (ws.private_plants) {
+		for (std::size_t p = 0; p < plant_count; ++p) {
+			PowerPlant& plant = ws.power_plants[p];
+			if (!plant_city_in_range(ws, plant)) {
+				continue;
+			}
+			double surplus = std::max(0.0, plant.cash);
+			plant.cash = 0.0;
+			if (!(surplus > 0.0)) {
+				continue;
+			}
+			City& city =
+				ws.cities[static_cast<std::size_t>(plant.city_index)];
+			if (!plant.owner_company.empty()) {
+				EnergyCompany* company = find_energy_company(ws,
+					plant.owner_company);
+				if (company == nullptr) {
+					city.government_budget += surplus;
+				} else if (energy_company_is_state(*company)) {
+					if (treasury::enabled(ws)) {
+						treasury::credit_dividend(ws, city.nation, surplus);
+					} else {
+						city.government_budget += surplus;
+					}
+				} else {
+					company->cash += surplus;
+				}
+			} else if (!plant.owner_group.empty()) {
+				Group* group = find_group(plant.owner_group);
+				if (group != nullptr) {
+					group->cash += surplus;
+				} else {
+					city.government_budget += surplus;
+				}
+			} else {
+				city.government_budget += surplus;
 			}
 		}
 	}

@@ -16,6 +16,16 @@ namespace ogs {
 // Horas do ano para o fator de capacidade anual (calibração nacional).
 inline constexpr double kPowerHoursPerYear = 8760.0;
 
+// Usinas privadas: dono nominal pelo id do catálogo de energia. `nullptr`
+// quando a empresa não existe no livro (save antigo/catálogo ausente).
+EnergyCompany* find_energy_company(WorldState& ws, const std::string& id);
+const EnergyCompany* find_energy_company(const WorldState& ws,
+	const std::string& id);
+// Campeã estatal = `owner_kind == "state"` no catálogo. NUNCA inferir
+// "estatal" de `role == national`/`owner_kind == national`: as 5 outras são
+// privadas domésticas.
+bool energy_company_is_state(const EnergyCompany& company);
+
 namespace power_detail {
 
 // Mês (0-11) de um dia absoluto do calendário do sim (365 dias).

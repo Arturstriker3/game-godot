@@ -1984,14 +1984,50 @@ struct Region {
 		double power_cost_fallback = 0.0;
 	};
 
+	// Usinas privadas (flag `rework.private_plants`): livro estreito do dono
+	// nominal de energia (`companies.json`). Só caixa/receita/custo/capacidade,
+	// sem dívida, acionista ou mercado de capitais no v1. O bloco só é
+	// criado/escrito com a flag ligada; OFF não tem empresa no mundo.
+	struct EnergyCompany {
+		std::string id;
+		std::string name;  // catálogo (não vai ao save; resolve pelo id)
+		std::string nation;
+		// Papel no `companies.json`: national/regional/private (o slot 0..5
+		// preserva a ordem determinística regional1..3, private1..2).
+		std::string role;
+		// `owner_kind` do catálogo: só "state" é a campeã estatal; "national"
+		// das demais é capital DOMÉSTICO privado, não estatal.
+		std::string kind;
+		int slot = 0;
+		double cash = 0.0;
+		double revenue_total = 0.0;
+		double cost_total = 0.0;
+		double last_day_revenue = 0.0;
+		double last_day_cost = 0.0;
+		int last_invest_day = -1000000;
+	};
+
+	// Definição declarada do mix estatal por nação
+	// (`state_ownership_2026.json`, pipeline declarado). `basis` descreve a
+	// origem: `declared_default` (âncora IEA 2016) ou `source` (com ref).
+	struct StateOwnershipDef {
+		double state_share_capacity = 0.483;
+		std::string basis = "declared_default";
+		bool documented_state_power = false;
+		bool documented_partial = false;
+	};
+
 	struct PowerPlant {
 		std::string id;
 		int city_index = -1;
 		int fuel = POWER_OTHER;
 		double mw = 0.0;
 		// Dono: vazio = Estado (nação do controlador da cidade); senão id de
-		// grupo da F9. `owner_nation` é a nação que recebe o lucro estatal.
+		// grupo da F9. `owner_company` (flag private_plants) tem PRECEDÊNCIA:
+		// empresa > grupo > estado legado. `owner_nation` é a nação que recebe
+		// o resultado estatal.
 		std::string owner_group;
+		std::string owner_company;
 		std::string owner_nation;
 		// Economia da usina (XGS): capital de obra, O&M por MWh, empregos e
 		// salário por emprego/dia.

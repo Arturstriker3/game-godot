@@ -19,7 +19,9 @@
 #include "bank_crisis.h"
 #include "bop.h"
 #include "efficiency.h"
+#include "power/power_internal.h"
 #include "sim_core.h"
+#include "treasury.h"
 
 namespace ogs {
 namespace crisis {
@@ -59,6 +61,21 @@ Group* find_group(WorldState& ws, const std::string& id) {
 		}
 	}
 	return nullptr;
+}
+
+// Campeã estatal da nação (owner_kind == "state"), menor slot no desempate.
+EnergyCompany* champion_company(WorldState& ws, const std::string& nation) {
+	EnergyCompany* best = nullptr;
+	for (EnergyCompany& company : ws.energy_companies) {
+		if (company.nation != nation
+				|| !energy_company_is_state(company)) {
+			continue;
+		}
+		if (best == nullptr || company.slot < best->slot) {
+			best = &company;
+		}
+	}
+	return best;
 }
 
 std::string owner_group_id(const std::string& owner) {
@@ -571,7 +588,10 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 				+ 1e-9 < price) {
 		buyer_index = -1;
 	}
-	if (state_buyer && plant.owner_group.empty()) {
+	// O Estado não compra de si mesmo (usina legada sem dono), mas PODE
+	// comprar uma usina de empresa (privada ou campeã) no leilão D-126.
+	if (state_buyer && plant.owner_group.empty()
+			&& plant.owner_company.empty()) {
 		state_buyer = false;
 	}
 	if (buyer_index < 0 && !state_buyer) {
@@ -594,38 +614,84 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 			deposit::link(ws);
 		}
 		const double paid_price = buyer.pay_cash(price);
-		const std::string old = plant.owner_group;
+		const std::string old_group = plant.owner_group;
+		const std::string old_company = plant.owner_company;
+		// Comprador grupo assume a usina: limpa o dono nominal de empresa.
+		plant.owner_company.clear();
 		plant.owner_group = buyer.id;
 		plant.owner_nation = buyer.origin_nation;
-		Group* seller = old.empty() ? nullptr : find_group(ws, old);
-		if (seller != nullptr) {
-			Bank* bank = bank::lender(ws, *seller);
-			const double claim = std::max(0.0,
-				seller->debt + seller->credit_arrears);
-			const double paid = bank == nullptr ? 0.0 : std::min({
-				paid_price, claim, std::max(0.0, bank->deposits) });
-			if (paid > 0.0) {
-				seller->debt = std::max(0.0, seller->debt - paid);
-				bank->loans = std::max(0.0, bank->loans - paid);
-				bank->deposits -= paid;
-				if (bank_money_delta != nullptr) {
-					*bank_money_delta -= paid;
+		EnergyCompany* company_seller = old_company.empty()
+			? nullptr : find_energy_company(ws, old_company);
+		if (company_seller != nullptr) {
+			// Empresa não tem dívida no v1: o preço inteiro vai ao caixa (a
+			// campeã estatal não acumula caixa; o lucro é do Tesouro/cidade).
+			if (energy_company_is_state(*company_seller)) {
+				if (treasury::enabled(ws)) {
+					treasury::credit_dividend(ws, city.nation, paid_price);
+				} else {
+					city.government_budget += paid_price;
 				}
+			} else {
+				company_seller->cash += paid_price;
 			}
-			seller->cash += std::max(0.0, paid_price - paid);
 		} else {
-			city.government_budget += paid_price;
+			Group* seller = old_group.empty()
+				? nullptr : find_group(ws, old_group);
+			if (seller != nullptr) {
+				Bank* bank = bank::lender(ws, *seller);
+				const double claim = std::max(0.0,
+					seller->debt + seller->credit_arrears);
+				const double paid = bank == nullptr ? 0.0 : std::min({
+					paid_price, claim, std::max(0.0, bank->deposits) });
+				if (paid > 0.0) {
+					seller->debt = std::max(0.0, seller->debt - paid);
+					bank->loans = std::max(0.0, bank->loans - paid);
+					bank->deposits -= paid;
+					if (bank_money_delta != nullptr) {
+						*bank_money_delta -= paid;
+					}
+				}
+				seller->cash += std::max(0.0, paid_price - paid);
+			} else {
+				city.government_budget += paid_price;
+			}
 		}
 	} else {
 		city.government_budget -= price;
-		const std::string old = plant.owner_group;
+		const std::string old_group = plant.owner_group;
+		const std::string old_company = plant.owner_company;
 		plant.owner_group.clear();
-		Group* seller = old.empty() ? nullptr : find_group(ws, old);
-		if (seller != nullptr) {
-			seller->cash += price;
+		EnergyCompany* company_seller = old_company.empty()
+			? nullptr : find_energy_company(ws, old_company);
+		if (company_seller != nullptr) {
+			if (energy_company_is_state(*company_seller)) {
+				if (treasury::enabled(ws)) {
+					treasury::credit_dividend(ws, city.nation, price);
+				} else {
+					city.government_budget += price;
+				}
+			} else {
+				company_seller->cash += price;
+			}
 		} else {
-			// Estado comprando do Estado: a troca de caixa é conservada.
-			city.government_budget += price;
+			Group* seller = old_group.empty()
+				? nullptr : find_group(ws, old_group);
+			if (seller != nullptr) {
+				seller->cash += price;
+			} else {
+				// Estado comprando do Estado: a troca de caixa é conservada.
+				city.government_budget += price;
+			}
+		}
+		// Comprador Estado: a usina passa à campeã estatal da nação (se a flag
+		// está ON e a empresa existe); sem campeã fica no estado legado.
+		EnergyCompany* champion = ws.private_plants
+			? champion_company(ws, city.nation) : nullptr;
+		if (champion != nullptr) {
+			plant.owner_company = champion->id;
+			plant.owner_nation = city.nation;
+		} else {
+			plant.owner_company.clear();
 		}
 	}
 	plant.bankrupt = false;
@@ -645,6 +711,20 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 
 double plant_owner_cash(WorldState& ws, const City& city,
 		const PowerPlant& plant) {
+	// Usinas privadas: empresa tem precedência sobre grupo/estado legado.
+	if (ws.private_plants && !plant.owner_company.empty()) {
+		const EnergyCompany* company = find_energy_company(ws,
+			plant.owner_company);
+		if (company == nullptr) {
+			return 0.0;
+		}
+		if (energy_company_is_state(*company)) {
+			return treasury::enabled(ws)
+				? std::max(0.0, treasury::balance(ws, city.nation))
+				: std::max(0.0, city.government_budget);
+		}
+		return std::max(0.0, company->cash);
+	}
 	if (plant.owner_group.empty()) {
 		return std::max(0.0, city.government_budget);
 	}
@@ -656,6 +736,25 @@ double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
 		double amount) {
 	if (!(amount > 0.0)) {
 		return 0.0;
+	}
+	if (ws.private_plants && !plant.owner_company.empty()) {
+		EnergyCompany* company = find_energy_company(ws, plant.owner_company);
+		if (company == nullptr) {
+			return 0.0;
+		}
+		if (energy_company_is_state(*company)) {
+			if (treasury::enabled(ws)) {
+				return treasury::spend(ws, city.nation, amount);
+			}
+			const double paid = std::min(amount,
+				std::max(0.0, city.government_budget));
+			city.government_budget -= paid;
+			return paid;
+		}
+		const double paid = std::min(amount,
+			std::max(0.0, company->cash));
+		company->cash -= paid;
+		return paid;
 	}
 	if (plant.owner_group.empty()) {
 		const double paid = std::min(amount,

@@ -450,6 +450,14 @@ public:
 	 */
 	int set_power_bybuilding(bool enabled);
 	int set_power_intensity(const Dictionary& values);
+	/**
+	 * Usinas privadas: catálogo de empresas (`companies.json`) e mix estatal
+	 * declarado (`state_ownership_2026.json`). `companies` = [{id, name,
+	 * nation, role, owner_kind, slot}]; `ownership` = {tag: {state_share_capacity,
+	 * basis, documented_state_power, documented_partial}}. OFF = inerte.
+	 */
+	int set_energy_companies(const Array& companies,
+		const Dictionary& ownership);
 	/** Teste/depuração: força o estado de conexão de uma cidade. */
 	bool set_power_city(const String& city_id, int connection, double line_mw,
 		double access_pct);
@@ -1895,6 +1903,9 @@ private:
 		// R5c (fix do QA): guarda do e0 (participacao 65+) e origem da
 		// mortalidade por faixa (`d6` | `duplication_fallback`).
 		StringName life_expectancy_no_data, mortality_source;
+		// Usinas privadas: dono nominal/estado no status da usina e o bloco
+		// `energy_companies` (só com a flag ON).
+		StringName owner_company, owner_name, energy_companies;
 		StatusKeys();
 	};
 

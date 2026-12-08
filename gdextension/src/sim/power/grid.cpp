@@ -168,6 +168,9 @@ void after_load(WorldState& ws) {
 		}
 	}
 	ws.power_ready = ws.power_ready && !ws.power_cities.empty();
+	// Usinas privadas: save antigo sem dono nominal e usina nova concluída
+	// recebem dono inteiro pelo maior déficit de alvo. Idempotente; OFF no-op.
+	assign_energy_owners(ws);
 }
 
 // E5 (D-117) — semeia as interconexões do ano-base. A capacidade do dado é
