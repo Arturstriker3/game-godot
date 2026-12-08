@@ -1550,6 +1550,16 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		digest["by_building"] = final_by_building
 	if not final_by_building.is_empty():
 		digest["cities"] = final.get("cities", {})
+	# B1 (`power_fuel` ON): caixa proprio das usinas. O status so' publica a
+	# chave com a flag ON; no OFF o JSON fica igual ao anterior (ausencia
+	# declarada) e o hash da trajetoria nao depende deste bloco.
+	if final.has("plant_cash"):
+		digest["plant_cash"] = float(final.get("plant_cash", 0.0))
+		digest["plant_cash_positive"] = int(
+			final.get("plant_cash_positive", 0))
+		digest["plant_cash_by_fuel"] = final.get(
+			"plant_cash_by_fuel", {})
+		digest["cost_unpaid"] = float(final.get("cost_unpaid", 0.0))
 	return digest
 
 
