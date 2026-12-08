@@ -398,6 +398,12 @@ var _port_pressure_max_by_nation := {}
 var _port_run_used_sum := 0.0
 var _port_run_capacity_sum := 0.0
 var _port_run_days := 0
+# ESCALA §19.13 (rework.external.b2b_v1): canal de FLUXO comprador-grande ->
+# produtor (`--b2b=0/1` / OGS_C1_B2B). DEFAULT OFF; so' vale com
+# national_layer + world_trade. So' medição no harness: o JSON ganha o bloco
+# `b2b` do status do dia final quando a flag esta' efetiva.
+var _b2b_on := false
+var _b2b_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -750,6 +756,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PORT_BUDGET") != "":
 		_port_budget_on = OS.get_environment("OGS_C1_PORT_BUDGET") != "0"
 		_port_budget_set = true
+	if OS.get_environment("OGS_C1_B2B") != "":
+		_b2b_on = OS.get_environment("OGS_C1_B2B") != "0"
+		_b2b_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -1040,6 +1049,12 @@ func _init() -> void:
 		elif arg.begins_with("--port-budget"):
 			_port_budget_on = true
 			_port_budget_set = true
+		elif arg.begins_with("--b2b="):
+			_b2b_on = arg.split("=", true, 1)[1] != "0"
+			_b2b_set = true
+		elif arg.begins_with("--b2b"):
+			_b2b_on = true
+			_b2b_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1709,7 +1724,7 @@ func _make_world() -> Object:
 			if _national_layer_set or _freight_owner_set \
 					or _world_trade_set or _transport_return_frac_set \
 					or _services_grant_set or _grant_sunset_set \
-					or _bop_set:
+					or _bop_set or _b2b_set:
 				var external_block: Dictionary = rework_params.get(
 					"external", {})
 				if _national_layer_set:
@@ -1728,6 +1743,9 @@ func _make_world() -> Object:
 					external_block["grant_sunset"] = _grant_sunset_on
 				if _bop_set:
 					external_block["bop"] = _bop_on
+				# ESCALA §19.13: canal de fluxo B2B (composição das camadas).
+				if _b2b_set:
+					external_block["b2b_v1"] = _b2b_on
 				rework_params["external"] = external_block
 			# R4a/R4c1: piso = custo variavel. Desde o R4c1 o rework.json do
 			# jogo liga `floor_cost` no default; o override `--prices-floor`
@@ -1954,6 +1972,8 @@ func _make_world() -> Object:
 				float(ext_cfg.get("position_cap_multiple", 1.0))])
 			print("[c1] R3e BoP/fx_private: bop=%s"
 				% ["1" if bool(ext_cfg.get("bop", false)) else "0"])
+			print("[c1] ESCALA B2B: b2b_v1=%s"
+				% ["1" if bool(ext_cfg.get("b2b_v1", false)) else "0"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -5710,6 +5730,10 @@ func _run() -> void:
 	# flag pedida; sem ela o JSON continua exatamente o de antes.
 	if _port_budget_on and _effective_ports_day0():
 		out["port_budget"] = _port_budget_report(status_final)
+	# ESCALA §19.13: contadores do canal B2B do dia final (so' com a flag; o
+	# OFF continua exatamente o JSON de antes).
+	if _b2b_on:
+		out["b2b"] = status_final.get("b2b", {})
 	# C3/D-111: o bloco do crédito é medido sempre que o mundo tem crédito
 	# ligado — por flag de laboratório OU por default do jogo (D-111).
 	var credit := _credit_report(sim)
