@@ -23,7 +23,8 @@
     "maintenance_repair": "Maintenance",
     "personal_services": "Beauty",
     "leisure_culture": "Leisure",
-    "cleaning_security_waste": "Cleaning"
+    "cleaning_security_waste": "Cleaning",
+    "energy": "Energy"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Concierge",
       "Drainage",
       "Environmental"
+    ],
+    "energy": [
+      "Electric Utility",
+      "Power Utility",
+      "Energy Utility",
+      "Power Network",
+      "Generation Company",
+      "Distribution Company",
+      "Hydro Energy",
+      "Renewable Energy",
+      "Wind Energy",
+      "Energy Services"
     ]
   },
   "qualifiers": [

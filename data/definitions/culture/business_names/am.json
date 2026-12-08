@@ -23,7 +23,8 @@
     "maintenance_repair": "Tigena",
     "personal_services": "Zati Agelgilote",
     "leisure_culture": "Bahil",
-    "cleaning_security_waste": "Tsidat"
+    "cleaning_security_waste": "Tsidat",
+    "energy": "Hayl"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Koshasha Masebseb",
       "Yebiro Tsidat",
       "Facility Management"
+    ],
+    "energy": [
+      "Energy Company",
+      "Electric Station",
+      "Electric Network",
+      "Energy Distribution",
+      "Energy Production",
+      "Water Power",
+      "Solar Power",
+      "Wind Power",
+      "Thermal Station",
+      "Energy Services"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "ጥገና",
       "personal_services": "የግል አገልግሎት",
       "leisure_culture": "ባህል",
-      "cleaning_security_waste": "ጽዳት"
+      "cleaning_security_waste": "ጽዳት",
+      "energy": "ኃይል"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "ቆሻሻ ማሰባሰብ",
         "የቢሮ ጽዳት",
         "ፋሲሊቲ ማኔጅመንት"
+      ],
+      "energy": [
+        "የኢነርጂ ኩባንያ",
+        "የኤሌክትሪክ ጣቢያ",
+        "የኤሌክትሪክ መረብ",
+        "የኢነርጂ ስርጭት",
+        "የኢነርጂ ምርት",
+        "የውሃ ኃይል",
+        "የፀሐይ ኃይል",
+        "የንፋስ ኃይል",
+        "የሙቀት ጣቢያ",
+        "የኢነርጂ አገልግሎቶች"
       ]
     },
     "qualifiers": [

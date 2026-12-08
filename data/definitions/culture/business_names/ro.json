@@ -23,7 +23,8 @@
     "maintenance_repair": "Reparații",
     "personal_services": "Cosmetică",
     "leisure_culture": "Cultură",
-    "cleaning_security_waste": "Curățenie"
+    "cleaning_security_waste": "Curățenie",
+    "energy": "Energie"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Pază",
       "Reciclare",
       "Igienizare"
+    ],
+    "energy": [
+      "Companie de Energie",
+      "Centrală Electrică",
+      "Rețea Electrică",
+      "Furnizor de Energie",
+      "Producător de Energie",
+      "Hidrocentrală",
+      "Energie Solară",
+      "Energie Eoliană",
+      "Termocentrală",
+      "Servicii Energetice"
     ]
   },
   "qualifiers": [

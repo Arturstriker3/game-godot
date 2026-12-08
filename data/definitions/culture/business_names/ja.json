@@ -23,7 +23,8 @@
     "maintenance_repair": "Shūri",
     "personal_services": "Kojin sābisu",
     "leisure_culture": "Rejā bunka",
-    "cleaning_security_waste": "Seisō keibi"
+    "cleaning_security_waste": "Seisō keibi",
+    "energy": "Enerugī"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Risaikuru sentā",
       "Gādoman gaisha",
       "Suisō seisō"
+    ],
+    "energy": [
+      "Enerugī Kaisha",
+      "Hatsudensho",
+      "Sōdenmō",
+      "Haiden Jigyō",
+      "Hatsuden Jigyō",
+      "Suiryoku Hatsuden",
+      "Saisei Kanō Enerugī",
+      "Fūryoku Hatsuden",
+      "Karyoku Hatsuden",
+      "Enerugī Sābisu"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "修理",
       "personal_services": "個人サービス",
       "leisure_culture": "レジャー文化",
-      "cleaning_security_waste": "清掃警備"
+      "cleaning_security_waste": "清掃警備",
+      "energy": "エネルギー"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "リサイクルセンター",
         "ガードマン会社",
         "水槽清掃"
+      ],
+      "energy": [
+        "エネルギー会社",
+        "発電所",
+        "送電網",
+        "配電事業",
+        "発電事業",
+        "水力発電",
+        "再生可能エネルギー",
+        "風力発電",
+        "火力発電",
+        "エネルギーサービス"
       ]
     },
     "qualifiers": [

@@ -27,6 +27,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "tools", "business_names_data")
+ENERGY_OVERLAY = os.path.join(DATA_DIR, "_energy_sectors.py")
 OUT_DIR = os.path.join(ROOT, "data", "definitions", "culture", "business_names")
 MAP_PATH = os.path.join(ROOT, "data", "definitions", "culture", "culture_language.json")
 
@@ -51,6 +52,7 @@ SECTORS = [
     "personal_services",
     "leisure_culture",
     "cleaning_security_waste",
+    "energy",
 ]
 
 SCRIPTS = {
@@ -405,6 +407,20 @@ def main() -> int:
             if code in langs:
                 raise SystemExit(f"língua duplicada em módulos: {code}")
             langs[code] = raw
+
+    # Setor `energy`: sobreposição em arquivo próprio (o prefixo `_` o mantém
+    # fora do carregamento genérico de LANGS). Mesmo contrato dos demais:
+    # 1 `sector_word` + exatamente 10 `types` por língua.
+    overlay = load_module(ENERGY_OVERLAY).ENERGY
+    missing = sorted(set(langs) - set(overlay))
+    extra = sorted(set(overlay) - set(langs))
+    if missing or extra:
+        raise SystemExit(
+            f"energy overlay fora do contrato: faltam {missing}, sobram {extra}"
+        )
+    for code, block in overlay.items():
+        langs[code]["sector_words"]["energy"] = block["sector_word"]
+        langs[code]["types"]["energy"] = block["types"]
 
     os.makedirs(OUT_DIR, exist_ok=True)
     built = {}

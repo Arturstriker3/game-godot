@@ -23,7 +23,8 @@
     "maintenance_repair": "Underhåll",
     "personal_services": "Skönhet",
     "leisure_culture": "Kultur",
-    "cleaning_security_waste": "Städning"
+    "cleaning_security_waste": "Städning",
+    "energy": "Energi"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Portvakt",
       "Avlopp",
       "Miljö"
+    ],
+    "energy": [
+      "Energibolag",
+      "Kraftverk",
+      "Elnät",
+      "Energiförsörjning",
+      "Producent",
+      "Vattenkraft",
+      "Förnybar Energi",
+      "Vindkraft",
+      "Värmekraft",
+      "Energitjänster"
     ]
   },
   "qualifiers": [

@@ -23,7 +23,8 @@
     "maintenance_repair": "Manutenção",
     "personal_services": "Estética",
     "leisure_culture": "Cultura",
-    "cleaning_security_waste": "Higiene"
+    "cleaning_security_waste": "Higiene",
+    "energy": "Energia"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Portaria",
       "Saneamento",
       "Gestão Ambiental"
+    ],
+    "energy": [
+      "Companhia de Energia",
+      "Central Elétrica",
+      "Sistema Elétrico",
+      "Distribuidora de Energia",
+      "Geradora",
+      "Hidrelétrica",
+      "Termoelétrica",
+      "Energia Renovável",
+      "Energia Eólica",
+      "Serviços Energéticos"
     ]
   },
   "qualifiers": [

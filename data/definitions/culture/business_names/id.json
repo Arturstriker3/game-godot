@@ -23,7 +23,8 @@
     "maintenance_repair": "Servis",
     "personal_services": "Kecantikan",
     "leisure_culture": "Budaya",
-    "cleaning_security_waste": "Kebersihan"
+    "cleaning_security_waste": "Kebersihan",
+    "energy": "Energi"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Pest Control",
       "Layanan",
       "Pengelolaan"
+    ],
+    "energy": [
+      "Perusahaan Energi",
+      "Pembangkit Listrik",
+      "Jaringan Listrik",
+      "Distribusi Energi",
+      "Produksi Energi",
+      "Pembangkit Air",
+      "Energi Surya",
+      "Energi Angin",
+      "Pembangkit Termal",
+      "Layanan Energi"
     ]
   },
   "qualifiers": [

@@ -23,7 +23,8 @@
     "maintenance_repair": "Rakhrakhav aur Marammat",
     "personal_services": "Vyaktigat Seva",
     "leisure_culture": "Manoranjan aur Sanskriti",
-    "cleaning_security_waste": "Safai aur Suraksha"
+    "cleaning_security_waste": "Safai aur Suraksha",
+    "energy": "Urja"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Recycling Centre",
       "Guard Service",
       "Water Tank Cleaning"
+    ],
+    "energy": [
+      "Urja Company",
+      "Vidyut Sanyantra",
+      "Vidyut Prasar",
+      "Urja Vitaran",
+      "Urja Utpadan",
+      "Jal Urja",
+      "Saur Urja",
+      "Pawan Urja",
+      "Taap Urja",
+      "Urja Sevayen"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "रखरखाव और मरम्मत",
       "personal_services": "व्यक्तिगत सेवा",
       "leisure_culture": "मनोरंजन और संस्कृति",
-      "cleaning_security_waste": "सफ़ाई और सुरक्षा"
+      "cleaning_security_waste": "सफ़ाई और सुरक्षा",
+      "energy": "ऊर्जा"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "पुनर्चक्रण केंद्र",
         "गार्ड सेवा",
         "पानी टंकी सफ़ाई"
+      ],
+      "energy": [
+        "ऊर्जा कंपनी",
+        "विद्युत संयंत्र",
+        "विद्युत प्रसार",
+        "ऊर्जा वितरण",
+        "ऊर्जा उत्पादन",
+        "जल ऊर्जा",
+        "सौर ऊर्जा",
+        "पवन ऊर्जा",
+        "ताप ऊर्जा",
+        "ऊर्जा सेवाएँ"
       ]
     },
     "qualifiers": [

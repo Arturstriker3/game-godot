@@ -23,7 +23,8 @@
     "maintenance_repair": "Remont",
     "personal_services": "Bytovye uslugi",
     "leisure_culture": "Dosug",
-    "cleaning_security_waste": "Uborka i okhrana"
+    "cleaning_security_waste": "Uborka i okhrana",
+    "energy": "Energetika"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Sanitariya",
       "Kontrol",
       "Bezopasnost"
+    ],
+    "energy": [
+      "Energokompaniya",
+      "Elektrostantsiya",
+      "Elektroset",
+      "Energopostavka",
+      "Generatsiya",
+      "Gidroenergetika",
+      "Vozobnovlyaemaya energiya",
+      "Vetroenergetika",
+      "Teplovaya stantsiya",
+      "Energoservis"
     ]
   },
   "qualifiers": [
@@ -407,7 +420,8 @@
       "maintenance_repair": "Ремонт",
       "personal_services": "Бытовые услуги",
       "leisure_culture": "Досуг",
-      "cleaning_security_waste": "Уборка и охрана"
+      "cleaning_security_waste": "Уборка и охрана",
+      "energy": "Энергетика"
     },
     "types": {
       "retail": [
@@ -649,6 +663,18 @@
         "Санитария",
         "Контроль",
         "Безопасность"
+      ],
+      "energy": [
+        "Энергокомпания",
+        "Электростанция",
+        "Электросеть",
+        "Энергопоставка",
+        "Генерация",
+        "Гидроэнергетика",
+        "Возобновляемая энергия",
+        "Ветроэнергетика",
+        "Тепловая станция",
+        "Энергосервис"
       ]
     },
     "qualifiers": [

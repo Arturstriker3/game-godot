@@ -23,7 +23,8 @@
     "maintenance_repair": "Remont",
     "personal_services": "Pobutovi posluhy",
     "leisure_culture": "Dozvillia",
-    "cleaning_security_waste": "Prybyrannia"
+    "cleaning_security_waste": "Prybyrannia",
+    "energy": "Enerhetyka"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Sanitariia",
       "Kontrol",
       "Bezpeka"
+    ],
+    "energy": [
+      "Enerhokompaniia",
+      "Elektrostantsiia",
+      "Elektromerezha",
+      "Enerhopostachannia",
+      "Heneratsiia",
+      "Hidroenerhetyka",
+      "Vidnovlyuvana enerhiia",
+      "Vitroenerhetyka",
+      "Teplova stantsiia",
+      "Enerhoservis"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "Ремонт",
       "personal_services": "Побутові послуги",
       "leisure_culture": "Дозвілля",
-      "cleaning_security_waste": "Прибирання"
+      "cleaning_security_waste": "Прибирання",
+      "energy": "Енергетика"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "Санітарія",
         "Контроль",
         "Безпека"
+      ],
+      "energy": [
+        "Енергокомпанія",
+        "Електростанція",
+        "Електромережа",
+        "Енергопостачання",
+        "Генерація",
+        "Гідроенергетика",
+        "Відновлювана енергія",
+        "Вітроенергетика",
+        "Теплова станція",
+        "Енергосервіс"
       ]
     },
     "qualifiers": [

@@ -23,7 +23,8 @@
     "maintenance_repair": "Siyana",
     "personal_services": "Khadamat shakhsiya",
     "leisure_culture": "Tarfih",
-    "cleaning_security_waste": "Tanzif"
+    "cleaning_security_waste": "Tanzif",
+    "energy": "Taqa"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Mukafahat al-hasharat",
       "Nazafa",
       "Hirasa amniyya"
+    ],
+    "energy": [
+      "Sharikat taqa",
+      "Mahattat kahraba",
+      "Naql kahraba",
+      "Tawzi al-taqa",
+      "Intaj al-taqa",
+      "Taqa maiyya",
+      "Taqa mutajaddida",
+      "Taqa riyah",
+      "Mahatta harariyya",
+      "Khadamat al-taqa"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "صيانة",
       "personal_services": "خدمات شخصية",
       "leisure_culture": "ترفيه",
-      "cleaning_security_waste": "تنظيف"
+      "cleaning_security_waste": "تنظيف",
+      "energy": "طاقة"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "مكافحة الحشرات",
         "نظافة",
         "حراسة أمنية"
+      ],
+      "energy": [
+        "شركة طاقة",
+        "محطة كهرباء",
+        "نقل كهرباء",
+        "توزيع الطاقة",
+        "إنتاج الطاقة",
+        "طاقة مائية",
+        "طاقة متجددة",
+        "طاقة رياح",
+        "محطة حرارية",
+        "خدمات الطاقة"
       ]
     },
     "qualifiers": [

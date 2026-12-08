@@ -23,7 +23,8 @@
     "maintenance_repair": "Bảo trì",
     "personal_services": "Làm đẹp",
     "leisure_culture": "Văn hóa",
-    "cleaning_security_waste": "Vệ sinh"
+    "cleaning_security_waste": "Vệ sinh",
+    "energy": "Năng lượng"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Diệt côn trùng",
       "Lau dọn",
       "Xử lý"
+    ],
+    "energy": [
+      "Công ty Điện lực",
+      "Nhà máy Điện",
+      "Lưới Điện",
+      "Phân phối Điện",
+      "Sản xuất Điện",
+      "Thủy điện",
+      "Điện Mặt trời",
+      "Điện Gió",
+      "Nhiệt điện",
+      "Dịch vụ Năng lượng"
     ]
   },
   "qualifiers": [

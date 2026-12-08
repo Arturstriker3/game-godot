@@ -23,7 +23,8 @@
     "maintenance_repair": "Bakım",
     "personal_services": "Güzellik",
     "leisure_culture": "Kültür",
-    "cleaning_security_waste": "Temizlik"
+    "cleaning_security_waste": "Temizlik",
+    "energy": "Enerji"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "İlaçlama",
       "Hizmet",
       "Bekçi"
+    ],
+    "energy": [
+      "Enerji Şirketi",
+      "Elektrik Santrali",
+      "Elektrik Şebekesi",
+      "Dağıtım Şirketi",
+      "Enerji Üretim",
+      "Hidroelektrik",
+      "Güneş Enerjisi",
+      "Rüzgar Enerjisi",
+      "Termik Santral",
+      "Enerji Hizmetleri"
     ]
   },
   "qualifiers": [
