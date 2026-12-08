@@ -7615,3 +7615,199 @@ O dono autorizou o flip do núcleo da ESCALA (QA `docs/economy/rework/qa/qa_esca
 
 **Resíduos declarados.** O v0 (`dd7eeee1`) é **declarativo**: alimenta só `service_flow_floor`, `service_flow_constrained` e `service_flow_u_implicit`; o posting segue em `posted_cap` e o mundo de 365 d é **bit-idêntico** ao pré-v0 (`a78439e3`). Portanto o flip **não** melhora o ILO: a contagem 170/172 de d90 a d300 cai a **167/172** no d365, com viés LIC de +0,442→+1,081 p.p. (§18.1/§18.3), e a comida fecha **52/179** no ano (34/52 com `final30<0,7`; 19 com `gate_day≤90`, 33 com `gate_day>90`; §18.2/§40). Nada calibrado: `sim_constants.h` intocado; `project.godot` e `decisions.json` não entram no commit.
 
+
+## 19. USINAS DE ENERGIA — dado real, insumo no mercado e o balanceio do gás (desenho, 08/12/2026)
+
+**Nota de escopo.** Só desenho; nenhum código, dado, cena ou commit de código foi alterado. Worktree `G:/projetos/opengs-wt-r6`, HEAD `ecc60e93` (P2 da extração de gás/fosfato). A direção do dono (08/12/2026) é “precisa criar as usinas de energia né para balancear e usar o gás”. O desenho completo, com as contas e as fontes, está em `G:\opengs_tmp\r6\power_design.md`; esta seção é o registro no padrão do rework. Onde um número não existe, esta seção diz que não existe; nenhum número foi calibrado contra o alvo do gate.
+
+### 19.0 Resposta curta
+
+1. **Dado real:** Ember 2024 (já em `national_demand.json`): mundo **31.519,1 TWh**; carvão **10.449,6**, gás **6.712,7**, hidro **4.436,7**, nuclear **2.812,2**, solar **2.817,3**, eólico **2.690,0**, óleo **865,6**, biomassa **644,8**, outros **90,2** TWh. Com heat rates reais: gás **1.141,2 Mt/ano = 1.585 bcm** (faixa pedida 1.400–1.700 fecha com 0,15–0,18 t/MWh); carvão **4.702,3 Mt/ano = 12,88 Mt/dia**; urânio **70,3 kt/ano** (fecha ~67 kt com 2,4–2,6 × 10⁻⁵ t/MWh).
+2. **Modelo:** a usina **já existe** como `PowerPlant` (E2/E3), semeada por cidade×fonte, com obra, dono, capex, despacho, preço e racionamento. Falta a **massa real de combustível** e o insumo no `posted/matched` do rework. `electricity` **não** vira bem: é fluxo local (`served_mwh`), já consumido pela cidade. Hidro/solar/eólico ficam como capacidade sem insumo (já estão no modelo); deixá-las fora erraria o mix e o combustível.
+3. **Empregos:** 0,4 emprego/MW dá **1.321.769 empregos** para 3.286.921 MW e **129 empregos/TWh** — sanidade mundial ok para O&M. Por fonte, a faixa real é **100–150/TWh carvão, 50–90 gás, 60–120 nuclear, 40–100 hidro, 20–50 solar/eólico O&M**; o valor uniforme superestima solar/eólico e subestima carvão/nuclear. O `plant.wage = 20,0` atual é **362× o salário do mundo** (0,0553 XGS/dia) e precisa ser ancorado antes de contar emprego.
+4. **Integração:** o combustível é comprado no `phase_power_settle`, **depois** de production/national/world/trade; o comércio nunca vê a demanda e a usina “importa” com prêmio 1,5×. O desenho move a **demanda para antes do production/trade** (posto nacional/mundial), deixa o despacho onde está e a liquidação depois. Com gás real, a demanda postada sobe de **278.745 t/dia para ~1,56 Mt/dia** (5,6×; 24,5% de 6,36 Mt/dia; faixa 1,41–1,64 Mt/dia). O risco de gate é alto: o combustível a gás custa ~2,1 XGS/MWh (nível de bens) contra tarifa de 0,0316 XGS/MWh (nível de salário); sem contrato de unidade, a conservação não fecha.
+5. **Plano:** **P0** auditoria/unidade (10 d, OFF byte-idêntico); **P1** demanda de combustível no dia (10 d); **P2** seed de urânio (10 d); **P3** contrato de liquidação (10 d); **P4** emprego/salário (10 d); **P5** carvão/óleo/biomassa re-ancorados (v1 completa, 10 d + 90 d); **P6** prédio no mapa/construção (10 d). O flip só depois do 90 d.
+
+**Recomendação de escopo:** v1 mínima = **gás + urânio reais** (o pedido do dono), carvão/óleo/biomassa no caminho legado, `electricity` como fluxo, sem novo tipo de prédio na economia. v1 completa = todos os combustíveis reais + re-âncora de carvão/óleo/biomassa + liquidação/tarifa + emprego no mercado + prédio no mapa. **O carvão não pode entrar na v1:** o seed é 258,5 t/dia e a demanda postada já é 106,9 kt/dia (413× o seed); com a usina seriam 3,64 Mt/dia (14.000× o seed).
+
+### 19.1 O que já existe e o que falta
+
+| peça | onde | o que é hoje |
+|---|---|---|
+| entidade usina | `sim/power.h`; `sim_types.h` (`PowerPlant`) | `id, city_index, fuel, mw, owner_nation, capex, opex_per_mwh, jobs, wage, built_day, initial, generated_mwh, day_avail_mw, day_cost, cf_base` |
+| fontes | `sim/power/plants.cpp:21-23` | `hydro, solar, wind, coal, gas, oil, nuclear, biomass, other` |
+| seed | `power_plants_2026_scaled.json`; `core/economy/power_service.gd` | 36.031 usinas / 10.349.013 MW / 825 cidades / 176 nações (GPPD ~2021 escalonado à Ember 2024–2025; escala pela fração simulada) |
+| ancoragem | `national_demand.json` | demanda/geração Ember por nação (175 com dado; 31.512,8 TWh de demanda) |
+| despacho | `sim/power/grid.cpp` (`phase_power`) | mérito por custo marginal; rede nacional/parcial/isolada; interconexões; racionamento; preço |
+| combustível | `sim/power/retail.cpp:147-170`; `power_params.json` | `tons = generated_mwh × fuel_t_per_mwh`; estoque local; resto “importado” com prêmio 1,5×; `market.effective += tons` |
+| preço | `sim/power/grid.cpp:599-623`, `:1416-1424` | `day.cost = anchor × fuel_cost + opex`; tarifa = custo médio ÷ (1 − 0,55) + escassez |
+| emprego | `sim/power/plants.cpp:124-125`, `:600-601` | `jobs = mw × 0,4`; `wage = 20,0`; folha creditada direto às famílias (`retail.cpp:184`) |
+| obra | `sim/power/plants.cpp:650-734` | `CONSTRUCTION_POWER_PLANT`, 180 dias, capex por MW |
+| save/status | `sim/save/power.cpp`; `power` | bloco `power` aditivo; geração por fonte, servido, tarifa, racionamento, importação, conta/PIB |
+
+**Medido no default de 10 d (`postmerge_r6_default10.json`):** 28.001.320,5 MWh/dia; 27.989.815,9 servidos (99,61%); tarifa 0,0316 XGS/MWh; conta 2,08% do PIB (p50 1,36%, p90 7,57%); 3.286.921 MW; `power_cash = 0`.
+
+**O que não existe:** (1) massa real de combustível (`fuel_t_per_mwh` está em t/kWh); (2) combustível no comércio (compra depois de trade); (3) seed de urânio (235 jazidas, 0 minas; consumo ~51 t/ano); (4) carvão com escala (seed 258,5 t/dia vs 106,9 kt/dia postados); (5) salário da usina no nível do mundo (`20,0` vs `0,0553`).
+
+### 19.2 Dado real: geração 2024 e massa de combustível
+
+Fonte: **Ember, Yearly Electricity Data** (CC BY 4.0), já versionado em `national_demand.json`. O `meta.checks` fecha: demanda 31.512,783 TWh, geração 31.519,118 TWh, delta −6,335 TWh (importação/exportação e arredondamento); 175 nações com dado; 1 sem (TLS). Nada inventado.
+
+| fonte | TWh/ano | part. | heat rate (t/MWh) | massa (Mt/ano) | massa (kt/dia) |
+|---|---:|---:|---:|---:|---:|
+| carvão | 10.449,6 | 33,15% | **0,45** (0,35–0,50) | 4.702,3 | 12.883,1 |
+| gás | 6.712,7 | 21,30% | **0,17** (0,15–0,18) | 1.141,2 | 3.126,5 |
+| hidro | 4.436,7 | 14,08% | 0 | 0 | 0 |
+| nuclear | 2.812,2 | 8,92% | **2,5 × 10⁻⁵** (2,4–2,6) | 0,0703 | 0,193 |
+| solar | 2.817,3 | 8,94% | 0 | 0 | 0 |
+| eólico | 2.690,0 | 8,53% | 0 | 0 | 0 |
+| óleo | 865,6 | 2,75% | **0,23** (0,21–0,24) | 199,1 | 545,4 |
+| biomassa | 644,8 | 2,05% | **0,60** (0,6–0,8) | 386,9 | 1.059,9 |
+| outros | 90,2 | 0,29% | 0,40 | 36,1 | 98,8 |
+| **total** | **31.519,1** | 100% | — | — | — |
+
+**Conferência de ordem de grandeza (o teste do pedido).** Gás: 6.712,7 TWh × 0,17 t/MWh = **1.141,2 Mt/ano**; a 0,72 t/bcm, **1.585 bcm/ano** (0,15 → 1.398; 0,18 → 1.678) — a faixa **1.400–1.700 bcm** é exatamente 0,15–0,18 t/MWh. Carvão: **4.702,3 Mt/ano = 12,88 Mt/dia** (faixa 0,35–0,50 → 3,66–5,22 Gt/ano); o 0,35 do código atual é ~51% de eficiência com carvão de 20 GJ/t, fora da faixa real (28–42%). Urânio: **70,3 kt/ano** (2,4–2,6 × 10⁻⁵ → 67,5–73,1 kt) — fecha ~67 kt. Óleo 199,1 Mt/ano; biomassa 386,9 Mt/ano. **Todas as ordens de grandeza fecham.**
+
+**O que a simulação gera hoje (medido).** 28.001.321 MWh/dia = **10,22 PWh/ano = 32,4%** dos 31,52 PWh da Ember. Massa com o heat rate de dado: **gás 1.282.274 t/dia** (468,0 Mt/ano = 650 bcm/ano); **carvão 3.641.521 t/dia** (1,329 Gt/ano); **urânio 64,7 t/dia** (23,6 kt/ano); óleo 195.454 t/dia; biomassa 384.094 t/dia. A massa de gás da simulação é 41% da real (a participação do gás na geração da simulação é maior: 27% contra 21%); a de carvão é 28%; a de urânio é 34%. É a mesma família da fração populacional, não um número novo.
+
+**Urânio — o dado que falta.** O bem `uranium` existe (`goods.json:304`), 235 jazidas em `deposits.json` e a reserva em `reserve_calibration.json:243` (5,9 Mt U; OECD-NEA/IAEA Red Book). **Não há produção semeada:** `extraction_production_2024.json` não tem urânio e `build_extraction_seed.py` não o semeia; o consumo atual é ~51 t/ano. Fonte para a produção 2024: **World Nuclear Association — World Uranium Mining Production** (página pública) e **OECD-NEA/IAEA Red Book** (o mesmo já citado na reserva). Top produtores 2024: KAZ ~43%, CAN ~15%, NAM ~9%, AUS ~7%, UZB ~6%, RUS ~5%, NER ~4%, CHN ~3%, USA ~1%, UKR ~1%, IND ~1%, ZAF ~1%. A distribuição interna usa as **shares de reserva** já versionadas (regra declarada, sem constante nova), como gás/fosfato fazem com a participação de produção. Se a licença do Red Book não permitir derivados, o seed usa só os países com produção publicada na WNA e declara a lacuna; nenhum país é inventado.
+
+**Empregos por TWh.** Faixas de O&M direto: carvão 100–150; gás 50–90; nuclear 60–120; hidro 40–100; solar/eólico 20–50; óleo 50–100; biomassa 100–200 (US DOE USEER 2024; Eurostat; ILO; IEA WEE só como citação). O `0,4/MW` atual dá 1.321.769 empregos e **129/TWh** — sanidade mundial ok, mas a distribuição por fonte está errada (solar 207, eólico 130, nuclear 54). A tabela por fonte (0,15–1,2 emprego/MW) dá 1.520.298 empregos e **149/TWh**, também na faixa. O `wage = 20,0` é **362×** o `salary_day_xgs` (0,0553): a folha de 1,32 M empregos × 20 = 26,4 M XGS/dia contra ~0,88 M XGS/dia de receita; o `pay_ratio` paga uma fração e o resto vira “perda do setor”. **Recomendação:** `wage = salary_day_xgs` na v1; fatores por fonte na v1 completa.
+
+### 19.3 O defeito de unidade e o contrato bens/salário
+
+**`fuel_t_per_mwh` está em t/kWh.** `0,00018` t/kWh = 0,18 kg/kWh = **0,18 t/MWh**; o real é 0,15–0,18 t/MWh. Carvão `0,00035` t/kWh = **0,35 t/MWh** (real 0,35–0,50); nuclear `2 × 10⁻⁸` t/kWh = **20 g/MWh** (real 24–26 g/MWh). O erro é **×1.000**. Consequência medida: a geração a gás (7,54 M MWh/dia) consome hoje **1.358 t/dia**; com o fator correto, **1,28 Mt/dia** (×944). O urânio consome **51 t/ano**; correto, **23,6 kt/ano** (×463). O carvão consome **2,83 kt/dia**; correto, **3,64 Mt/dia** (×1.286). **O “gás sem uso energético” e o “urânio sem consumidor” são o mesmo defeito de unidade**, não ausência de modelo.
+
+**O segundo contrato: combustível em XGS de bens, tarifa em XGS de salário.** O D-118 pôs a energia na unidade salário-dia (`price_floor`, `opex`, `capex`, `salary_day_xgs`), mas o combustível continua comprado no mercado de bens e pago em `tons × price` (`retail.cpp:150-169`). Os dois XGS não são iguais: 1 XGS de bens ≈ US$ 6 (trigo 40 XGS/t × US$ 250/t); 1 XGS de salário ≈ US$ 4.900 (0,05 XGS/dia × US$ 247/dia); razão ~1/817 (~0,0012). O `grid.cpp:621-623` usa `anchor × fuel_cost`, com `anchor = salary_day_xgs = 0,0553` — isso não é a razão bens→salário; é o salário diário. Com o fator de massa atual (1.000× menor), o termo é ~0,0003 XGS/MWh e o erro fica escondido. Com o fator correto, o gás a 12,45 XGS/t custa **2,12 XGS/MWh** (a 30, **5,1**) contra tarifa de **0,0316**; o `pay_ratio` pagaria 1–2% do combustível, o estoque sairia do mercado do mesmo jeito e a conservação não fecharia.
+
+**Recomendação de contrato (P3):** **U1** (recomendada) manter a tarifa no nível salário e converter o pagamento do combustível pela **razão de nível de preços bens/salário derivada do mundo** (não pelo `salary_day_xgs`), com o fator no save/status; a usina paga o combustível no mesmo nível da tarifa e o produtor recebe o valor convertido; a soma zero fecha. **U2** manter o combustível em bens e separar a tarifa em componente de combustível (XGS de bens) + O&M/salário (XGS de salário). **Não recomendado:** multiplicar o combustível por `salary_day_xgs` e chamar isso de conversão (o que o código faz hoje).
+
+**v1 mínima pode ser “demanda só”:** corrigir a massa e postar a demanda, mas manter a liquidação legada (com `pay_ratio` e perda declarada) até o P3; o gate mede massa, produção, preço e cobertura, e a conta do setor é resíduo declarado, não alvo. A v1 completa só liga a liquidação depois do P3.
+
+### 19.4 Modelo: usina como prédio, eletricidade como fluxo, v1 mínima × completa
+
+**A usina já é um prédio econômico.** `PowerPlant` tem cidade, dono, capex, O&M, empregos, salário, obra (`CONSTRUCTION_POWER_PLANT`, 180 d) e um registro por cidade×fonte. A colocação **visual** no mapa é uma **vista** desse registro (o mapa lê `power_plants_2026_scaled.json` + coordenadas da cidade, como os ícones de recurso). **Não criar um segundo `Building` para usina na v1**: duplicaria capacidade, dono, obra e combustível, e quebraria o save. O prédio no mapa, no estilo Geopolitical Simulator, entra no P6 como marcador/lote da mesma entidade; a construção do jogador/IA já existe (`build_power_plant`).
+
+**`electricity` não deve ser um bem.** A eletricidade é fluxo não estocável, com rede nacional, despacho por mérito, preço por rede e racionamento; o E2/E3 já modela isso. Transformá-la em `product` em `goods.json` traria estoque, preço de mercado, frete, BOM e comércio — e quebraria a distinção entre geração e consumo. A cidade já “consome” via `served_mwh` (`power_service_factor` na indústria/serviços/emprego, `stress` etc.). **Recomendação:** manter `electricity` fora de `goods.json`; se o dono quiser um número na cidade, publicar `electricity_served_mwh` no status. **Não há sumidouro exógeno na v1:** a demanda da cidade é endógena (renda, acesso, perdas, indústria/serviços); o `demand_base_mwh` da Ember é âncora de dado, não sumidouro.
+
+**Hidro/solar/eólico.** Já estão no modelo como capacidade sem insumo (CF por fonte, PVOUT mensal, vento GWA). **Ficam na v1**; deixá-las fora mudaria o mix e faria a massa de combustível ser calculada sobre uma geração errada. O que não entra na v1 é o combustível real delas (não têm) e a obra nova com CF de sítio (D-122, já implementada para a capacidade nova; o parque do ano-base é calibrado pela Ember).
+
+| item | v1 mínima (recomendada) | v1 completa |
+|---|---|---|
+| combustível com massa real | **gás e urânio** | gás, urânio, carvão, óleo, biomassa |
+| carvão/óleo/biomassa | caminho legado (declarado) | re-ancorados à produção real 2024 |
+| `electricity` | fluxo (`served_mwh`), sem bem | idem |
+| hidro/solar/eólico | capacidade sem insumo | idem + obra nova D-122 |
+| demanda de combustível | posta antes de production/trade, no nível nacional/mundial | idem + contrato de suprimento/estoque estratégico |
+| liquidação | legada, com resíduo declarado | U1/U2 (combustível e tarifa no mesmo nível) |
+| emprego | 0,4/MW; `wage = salary_day_xgs` | fatores por fonte; integração ao mercado de trabalho |
+| prédio no mapa | não (a entidade já existe) | marcador/lote + construção jogador/IA |
+| IA | não constrói usina nova (já existe o caminho de crise) | gate de infra por déficit de energia |
+
+**Por que o carvão não entra na v1.** O seed é **258,5 t/dia** (`extraction_2025.json` → `world_targets_t_day.coal`); a demanda postada no d90 já é **106.924 t/dia** e o `matched` 5.489 t/dia — o mercado já opera 413× o seed. A usina a carvão com massa real pediria **3,64 Mt/dia** (14.100× o seed). Sem re-ancorar o carvão à produção real (24,7 Mt/dia) e sem medir aço/cimento, ligar a massa real de carvão **quebra** o mercado. O gás é o pedido do dono e o único com capacidade já re-ancorada (6,36 Mt/dia); o urânio é pequeno e global (65 t/dia) e pode ser semeado com a WNA. Essa é a v1 honesta.
+
+### 19.5 Seed: país → cidade, urânio e o pipeline de dados
+
+**O seed de usinas já é o “portos/minas”.** `power_plants_2026_scaled.json` já faz GPPD ~2021 (nome, fonte, coordenada, cidade) → Ember 2024–2025 (MW por nação×fonte) → fator declarado → alocação por cidade (solar por GHI, eólico por GWA, hídrico por potencial, demais por população) → 36.031 usinas em 825 cidades/176 nações; `power_service.gd` escala pela fração simulada. **Não há um novo seed de usina a criar**; falta o **combustível** por país e a **mina de urânio**.
+
+**`build_power_fuel.py` (novo, só dado/validação).** Entrada: `national_demand.json` (geração TWh por nação×fonte), `power_params.json` (heat rates de dado), `extraction_production_2024.json` (cross-check), WNA/OECD-NEA (urânio). Saída: `data/definitions/energy/power_fuel_2024.json` com `by_nation[].generation_twh`, `fuel_t_year`, `data_status`, `source_id` e um bloco `world`. Validador: gás 1.000–1.300 Mt/ano; carvão 3.500–5.300 Mt/ano; urânio 60–75 kt/ano; por nação `fuel_t_year = generation_twh × 10⁶ × heat_rate` (≤0,5%); `data_status`/`source_id` em 100%; sem `null` inventado; 2× com SHA-256 idêntico. **O arquivo é de validação/status, não é lido no tick** (o runtime calcula `tons = generated_mwh × fuel_t_per_mwh`).
+
+**Urânio no seed.** Adicionar `uranium` a `extraction_production_2024.json` (world_total_kt_year da WNA/Red Book; países com produção publicada) e a `REAL_TARGET_COMMODITIES` em `build_extraction_seed.py`. Alocação interna pelas shares de **reserva** de `reserve_calibration.json` (já é a regra do jogo para reserva); a participação de produção entra só no total mundial. As 235 jazidas já existem em `deposits.json`; o builder passa a atribuí-las a cidades (regra A1) e a gerar minas; `extraction_2025.json` ganha o bloco `uranium`. Gate: 10 d com urânio postado ~65 t/dia, `matched > 0`, nuclear estável, sem estoque negativo.
+
+**Carvão/óleo/biomassa (v1 completa).** O mesmo builder re-ancora `coal`, `oil` e `biomass` à produção real 2024 (carvão 9,03 Gt/ano = 24,7 Mt/dia; óleo 4,56 Gt/ano = 12,5 Mt/dia; biomassa com fonte). É uma leva de dados separada, com gate próprio: o carvão alimenta aço/cimento e a usina; o preço e a receita dos produtores mudam de ordem de grandeza. **Não misturar com a v1 de gás/urânio.**
+
+### 19.6 Integração: fase, `posted/matched`, produção e conservação
+
+**A ordem do dia é o problema.** Hoje (`sim_day.cpp`): `phase_power` (despacho) → `phase_production` → `phase_national` → `phase_world` → `phase_trade` → `phase_accounting` → `phase_power_settle` (compra o combustível). A usina **gera** antes do comércio, mas **compra** depois; o `market.effective += tons` do combustível é no `phase_power_settle`, quando as camadas já passaram. O comércio nunca vê a demanda; a usina compra o estoque local e “importa” o resto com prêmio 1,5×. **É por isso que a demanda de gás de 280 kt/dia não inclui a energia.**
+
+**A correção de fase (P1).** Separar em três: (1) **`phase_power_demand`** antes de `phase_production`: para cada usina, calcular o combustível do dia a partir da geração planejada (demanda × disponibilidade, o mesmo cálculo do despacho) e **postar** no mercado da cidade/nação (`market.effective += tons`, `posted`), com prioridade de insumo; (2) **`phase_power`** onde está: despachar com a disponibilidade de combustível **realmente disponível** (estoque local + o que o comércio casou/entregou), não com o “importado” exógeno; a usina sem combustível reduz a geração (`fuel_shortfall`), em vez de gerar e pagar depois; (3) **`phase_power_settle`** depois do trade: pagar o combustível, O&M, salários e a tarifa, **sem criar demanda nova**. A flag `rework.power_fuel` (default OFF) cobre a mudança; OFF byte-idêntico é obrigatório.
+
+**O combustível no `posted/matched`.** **Gás:** postar no **nível nacional** (gasoduto/LNG) e no **municipal** (estoque local); a camada nacional primeiro, a mundial depois. O gás é concentrado em 14 nações produtoras; 176 consomem. Sem o pool nacional/mundial, o importador paga o prêmio 1,5× e o produtor não vê a demanda. O `posted_world` de gás deve subir de 278.745 t/dia para **~1,56 Mt/dia**; o `matched_world` é medido, não calibrado. **Urânio:** mercado mundial; massa pequena (65 t/dia), sem estoque por cidade. **Carvão/biomassa:** estoque local + camada nacional/mundial (v1 completa). **Fallback:** o prêmio 1,5× continua **só depois** do comércio, com teto declarado e `fuel_import_t` no status; se o comércio casar, o fallback não dispara.
+
+**O sinal de produção do gás (pré-requisito).** O produtor de gás de hoje mira `sold_prev` (`production.cpp:494-578`). O `gas_diag` §1.2/§1.3 mostra que, sem venda, o dia 1 despeja `capacidade × 3` (19 Mt) e depois o alvo fica 0 por dezenas de dias. Com a usina postando 1,28 Mt/dia, o `sold_prev` do gás sobe **desde que a demanda chegue ao produtor**. Duas correções já diagnosticadas são pré-requisitos: **B2 (bootstrap)** — no dia 1, o estoque-alvo não pode ser `capacidade × cover`; usar escala de demanda (`sold_prev`/`extraction_ceiling` limitado), para não despejar 19 Mt; **B3 (escopo do alvo)** — dar aos bens não-finais (gás, carvão, urânio) um **piso de demanda mundial postada** no alvo, não só o `sold_prev` nacional. **Sem B2/B3, a usina vai importar 80%+ com prêmio e a capacidade de 6,36 Mt/dia continua ociosa.** O desenho trata B2/B3 como pré-requisitos da v1 (P1), não como “depois”.
+
+**Conservação.** **Massa:** para cada combustível, `Σ comprado_local + Σ importado + Σ estoque_inicial = Σ consumido + Σ estoque_final`; nenhum estoque negativo; `tons = generated_mwh × fuel_t_per_mwh` com o fator em t/MWh. **Dinheiro:** `Σ tarifa paga = Σ combustível pago + Σ O&M + Σ salários + resultado do setor`; o `power_cash` fecha; nenhuma despesa sem pagamento (o `pay_ratio` não pode deixar combustível não pago na v1 completa). **Determinismo:** a mudança de fase não pode mudar a ordem das cidades/produtos; OFF byte-idêntico; ON determinístico (mesmo save/status hash em duas rodadas).
+
+**Coverage e o gate.** O `posted_world`/`matched_world` de `r3_diag` precisa incluir **gás, carvão, urânio, óleo e biomassa**; hoje o gás postado é 278.745 t/dia e o carvão 106.924 t/dia (d90), sem a usina. Com a usina, o gás postado sobe para ~1,56 Mt/dia; o `coverage` do gás é a fração casada. O gate de 10 d mede gás/urânio postado/casado/importado, `fuel_shortfall`, geração, preço, tarifa/conta, conservação e determinismo; o de 90 d mede food/ILO/falências/drift. **Risco de food/ILO:** a conta de energia sobe (o combustível real entra no custo) e a renda dos produtores de gás sobe; os dois canais movem comida e emprego. O controle atual é food v2 **0/179**, ILO **179/179**, 0 violações, conta/PIB 2,08%. O desenho **não** promete que o gate passa; promete medir e declarar. Se o food piorar, a causa é o preço/renda da energia, não uma calibração permitida.
+
+### 19.7 O balanceio esperado do gás
+
+| métrica | hoje (d90, `fe7`) | com usina a gás (v1) | leitura |
+|---|---:|---:|---|
+| capacidade nominal | 6.363.728 t/dia | 6.363.728 t/dia | âncora real P2; não muda |
+| demanda postada (química) | 278.745 t/dia | 278.745 t/dia | fertilizante/plástico/químicos/diesel |
+| demanda da usina (0,17 t/MWh) | 0 | **1.282.274 t/dia** | 7.542.789 MWh/dia × 0,17 |
+| **demanda total postada** | **278.745 t/dia** | **1.561.019 t/dia** | **5,60×** |
+| utilização da capacidade | 4,4% | **24,5%** | 1,56/6,36 |
+| faixa (0,15–0,18 t/MWh) | — | 1,41–1,64 Mt/dia | 22,2–25,7% |
+| produção média (d31–90) | 25.773 t/dia | medida | o alvo `sold_prev` sobe com a demanda |
+| vendida média | 106.186 t/dia | medida | estoque/importação |
+| preço | 12,45 XGS/t (0,415× base) | medido | oferta 4× a demanda; o preço pode cair ou subir com o custo |
+| nações com capacidade | 14 | 14 | RUS/USA/IRN/CAN/QAT... |
+
+**O que isso significa.** (1) A demanda sobe de 280 kt/dia para **~1,56 Mt/dia (5,6×)**; a capacidade de 6,36 Mt/dia deixa de ser 96% ociosa e passa a ~75% ociosa. Ainda é muita capacidade, mas o gás passa a ser insumo real, com preço, produção, emprego e comércio. (2) **O preço e a receita são medidos, não calibrados.** A 30 XGS/t, 1,56 Mt/dia = **46,8 M XGS/dia**; a 12,45 (preço medido), **19,4 M XGS/dia**. O `money_end` do mundo é ~6,6 B; isso é 0,3–0,7%/dia (100–250%/ano) de transferência para os 14 produtores. É material: o gate de 90 d e a conservação de dinheiro vão sentir; o valor realizado é o que o gate mede, **não um alvo**. (3) **A distribuição é o gargalo.** 14 nações produzem; 176 consomem; sem o pool nacional/mundial (P1), a usina compra local e “importa” com prêmio, o produtor não vê a demanda e a capacidade fica ociosa. O `gas_diag` §1.3 já mostrou que o gargalo de regime é a demanda nacional vs mundial; a usina é a primeira demanda mundial real de gás. (4) **O carvão não entra na v1:** se entrasse, a demanda de carvão subiria de 106,9 kt/dia para ~3,75 Mt/dia (usina 3,64 + indústria 0,11), 35× a atual e 14.500× o seed; o mercado não absorve sem a re-âncora de carvão (P5).
+
+### 19.8 Gate (o que mede e o que reprova)
+
+**10 dias (cada etapa).** **OFF:** `trajectory_sha256` byte-idêntico ao pin do default; nenhuma chave nova no save; nenhum campo novo no status. **ON:** 0 violações de invariante; 0 dias travados; sem NaN; determinismo (duas rodadas → mesmo save/status). **Gás:** `posted_world` sobe de 278.745 para ~1,56 Mt/dia; `matched_world > 0`; `fuel_import_t` publicado; usinas com `fuel_shortfall` listadas; produção de gás sobe (não fica em 25 kt/dia). **Urânio:** `posted_world` ~65 t/dia; `matched > 0`; nuclear estável; sem estoque negativo. **Conservação:** massa e dinheiro fecham; `pay_ratio` e `unpaid` publicados; nenhum combustível consumido sem pagamento na v1 completa. **Preço/tarifa:** gás, carvão, urânio e tarifa antes/depois; conta/PIB; nenhum ajuste de `price_scale` para “fechar” o número.
+
+**90 dias (v1).** Food gate v2 (controle 0/179), ILO (179/179), falências, drift, `money_total`, `power_cash`, `power_unpaid`, RAM. Comparar com o controle sem a usina (mesmo commit, `--power=0` ou `--power-fuel=0`): a diferença é a usina, não o ruído. **Critério de aceite:** não piorar o food/ILO além do declarado; 0 violações; 0 travados; determinismo; a demanda de gás e a produção medidas; o dono aceita ou pede outra leva. **Não amolecer** preço de escassez, racionamento, VOLL ou fatores para passar.
+
+**Testes.** Novo `tools/power_fuel_test.gd`: unidade (t/MWh), massa mundial (gás/carvão/urânio), posting antes do trade, conservação, `fuel_shortfall`. `economy_integration_test.gd`, `economy_ai_test.gd`, `population_demo_test.gd` (os rápidos do escopo). `economy_save_load_roundtrip_test.gd` se houver campo novo no save. C++ `sim_unit_tests` se a fase/liquidação mudar (compilar e rodar a integração). 90 d: `economy_long_run_test.gd` ou o `c1_world_ai_365` (o run de 90/365 é o gate real).
+
+### 19.9 Plano de implementação (etapas curtas, cada uma testável em 10 d)
+
+| etapa | entrega | gate de 10 d |
+|---|---|---|
+| **P0** auditoria, unidade e dado (só dado/validação) | `build_power_fuel.py` + `power_fuel_2024.json` + `validate_power_data.py`; teste de unidade (t/MWh; gás 1.000–1.300 Mt/ano, carvão 3.500–5.300 Mt/ano, urânio 60–75 kt/ano; por nação ≤0,5%); flag `rework.power_fuel_real` default OFF | pin OFF byte-idêntico; ON sem invariante; a tabela de massa bate com a Ember; **não muda o tick** |
+| **P1** demanda de combustível no dia (C++) | `phase_power_demand` antes de production; `phase_power` com disponibilidade real; `phase_power_settle` sem demanda nova; posting nacional/mundial de gás; urânio mundial; fallback com teto/status; B2/B3 do `gas_diag` | gás postado ~1,56 Mt/dia; `matched > 0`; `fuel_shortfall`; conservação; determinismo; OFF byte-idêntico |
+| **P2** seed de urânio (dado) | `uranium` em `extraction_production_2024.json`; `REAL_TARGET_COMMODITIES`; minas por reserva; `extraction_2025.json` com o bloco | urânio postado ~65 t/dia; `matched`; nuclear estável; sem estoque negativo; sem preço inventado |
+| **P3** contrato de liquidação (C++/XGS) | U1 (recomendado) ou U2; fator no save/status; `power_unpaid`; teste de soma zero | combustível pago; tarifa/conta; `money_total`; food/ILO; 90 d se o 10 d fechar |
+| **P4** emprego e salário | `plant.wage = salary_day_xgs`; fatores por fonte (tabela §19.2); jobs/TWh no status; integração ao mercado de trabalho (ou crédito direto declarado) | folha, emprego, renda, sem dupla contagem; 90 d |
+| **P5** carvão/óleo/biomassa re-ancorados (v1 completa) | re-âncora de produção real 2024 (carvão 24,7 Mt/dia; óleo 12,5 Mt/dia; biomassa com fonte) | aço/cimento, preço, receita, food/ILO; alto risco; leva separada |
+| **P6** prédio no mapa e construção | marcador/lote da `PowerPlant` no mapa (do seed); construção do jogador/IA (já existe `build_power_plant`); sem nova entidade econômica | o mapa lê a usina; a obra aparece; o save continua; OFF byte-idêntico |
+
+**Ordem recomendada:** P0 → P1 → P2 → P3 → P4 → P6 (v1); P5 é a v1 completa. O flip (`rework.power_fuel=true`) só depois do 90 d e do aceite do dono.
+
+### 19.10 Decisões numeradas (com recomendação)
+
+| # | decisão | recomendação |
+|---|---|---|
+| **P-D1** | `fuel_t_per_mwh` é t/kWh; corrigir para t/MWh? | **Sim**, atrás de `rework.power_fuel_real`, com teste de unidade e a tabela Ember. v1: gás + urânio; v1 completa: todos. |
+| **P-D2** | `electricity` é bem? | **Não.** Fluxo `served_mwh`; sem `goods.json`; status `electricity_served_mwh` se precisar. |
+| **P-D3** | Escopo da v1 | **Gás + urânio reais; carvão/óleo/biomassa legados; hidro/solar/eólico como capacidade sem insumo.** Carvão só na v1 completa. |
+| **P-D4** | Onde o combustível é postado | **Gás no nível nacional + mundial; urânio mundial; carvão/biomassa local + nacional (v1 completa).** Sem o pool nacional/mundial, o importador paga prêmio e o produtor não vê a demanda. |
+| **P-D5** | Fallback de importação | **Só depois do comércio, com teto e `fuel_import_t`.** Não é o caminho principal; o gate mede a fração. |
+| **P-D6** | Liquidação do combustível | **U1** (tarifa no nível salário, combustível convertido pela razão de nível de preços bens/salário derivada do mundo) ou **U2** (tarifa separada). **Não** usar `salary_day_xgs` como razão bens→salário. |
+| **P-D7** | Emprego/salário | **0,4/MW na v1; fatores por fonte na v1 completa; `wage = salary_day_xgs`** (o 20,0 atual é 362× o salário). |
+| **P-D8** | Prédio no mapa | **Vista da `PowerPlant`**, sem novo `Building` na v1; construção/lote no P6. |
+| **P-D9** | Carvão na v1 | **Não.** O seed é 258,5 t/dia; a demanda postada já é 106,9 kt/dia; a usina pediria 3,64 Mt/dia. Re-âncora separada (P5). |
+| **P-D10** | Capacidade de gás | **Manter a âncora real (6,36 Mt/dia); não encolher para a fração simulada.** A utilização de 24,5% é o estado honesto; medir preço/receita. |
+| **P-D11** | B2/B3 do `gas_diag` | **Pré-requisitos da v1.** Sem o bootstrap e o piso mundial, a usina importa e a capacidade fica ociosa. |
+| **P-D12** | Flag/default | **Default OFF** até o 90 d; `false` explícito no `rework.json`; OFF byte-idêntico; sem flip por decreto. |
+
+### 19.11 Riscos, hipóteses e perguntas ao dono
+
+**Riscos de regressão.** (1) **Food/ILO:** o combustível real e a tarifa movem renda/preço; o controle é 0/179 e 179/179; o 90 d pode piorar — medir e declarar, não calibrar. (2) **Dinheiro:** a receita do gás a 1,56 Mt/dia é material (0,3–0,7%/dia do `money_end`); a conservação e o `power_cash` precisam fechar; o `pay_ratio` não pode esconder combustível não pago. (3) **Comércio:** 14 produtores × 176 consumidores; sem o pool nacional/mundial, o prêmio de importação domina e a capacidade fica ociosa. (4) **Carvão:** qualquer massa real de carvão sem a re-âncora quebra o mercado (413× o seed hoje); fica fora da v1. (5) **Urânio:** sem seed, o nuclear “importa” 65 t/dia do nada; o seed é pré-requisito. (6) **Determinismo:** a mudança de fase pode alterar a ordem; OFF byte-idêntico e duas rodadas iguais são obrigatórios. (7) **Save:** campos novos (flag, fator, `fuel_shortfall`, `power_unpaid`) devem ser aditivos; save antigo sem o bloco cai no legado declarado. (8) **CPU:** 36 mil usinas × cálculo por dia; o custo é O(usinas), não O(cidades×produtos); medir o wall time.
+
+**Hipóteses (a medir, não assumir).** H1: com a massa real, o gás postado sobe para ~1,56 Mt/dia e a produção de gás sai de 25 kt/dia. H2: o pool nacional/mundial casa mais que o fallback de 1,5× na maioria das nações; medir `matched` e `fuel_import_t`. H3: o food/ILO de 90 d não piora além do declarado; se piorar, o canal é preço/renda, não uma constante. H4: o urânio semeado (65 t/dia) mantém o nuclear e não cria estoque negativo. H5: a conservação de massa/dinheiro fecha com o fator em t/MWh e a liquidação U1/U2.
+
+**Perguntas ao dono (decisão antes da v1).** (1) **Escopo:** v1 = gás + urânio (recomendado) ou todos os combustíveis (carvão incluso)? (2) **Capacidade de gás:** manter a âncora real de 6,36 Mt/dia (utilização 24,5%) ou encolher para a fração simulada (~2,6 Mt/dia)? A doutrina “dado real = dia 0” recomenda manter; a jogabilidade pode preferir a fração. (3) **Liquidação:** U1 (converter o combustível pela razão de nível de preços) ou U2 (tarifa separada em bens + salário)? (4) **Eletricidade:** fluxo (recomendado) ou bem `electricity` no `goods.json`? (5) **Prédio no mapa:** agora (P6) ou depois do gate de 90 d? (6) **Portão de food/ILO:** manter o critério atual (0/179, 179/179) ou aceitar uma lista declarada de nações afetadas pela energia, como no §17.13.11?
+
+### 19.12 Fontes e licenças
+
+| fonte | uso | licença/situação |
+|---|---|---|
+| **Ember, Yearly Electricity Data** | geração e demanda por país×fonte, 2024–2025 | **CC BY 4.0**; já versionado em `national_demand.json` (E1/D-115) |
+| **Energy Institute Statistical Review 2025** (via OWID) | cross-check de gás/carvão/óleo | **CC BY 4.0**; já usado em `extraction_production_2024.json` |
+| **EIA Electric Power Annual / Form EIA-923** | heat rates dos EUA (Btu/kWh → t/MWh) | **domínio público** (governo dos EUA) |
+| **IEA World Energy Outlook / Energy Prices and Taxes** | faixa de conta/PIB e preço de referência | **citação** (não redistribuir); já citado no E2/E3 |
+| **World Nuclear Association — World Uranium Mining Production** | produção 2024 por país | página pública; citação; verificar termos antes de derivar |
+| **OECD-NEA/IAEA Uranium Red Book** | reservas e consumo de urânio | **restrito**; o jogo já cita a reserva em `reserve_calibration.json`; se não permitir derivados, usar só a WNA e declarar a lacuna |
+| **US DOE USEER 2024; Eurostat; ILO** | empregos por tecnologia/TWh | **domínio público / CC BY**; a IEA WEE entra só como citação |
+| **GPPD v1.3.0 (WRI)** | usinas individuais | **CC BY 4.0**; já usado no E1 |
+| **Global Solar Atlas / Global Wind Atlas** | potencial solar/eólico | **CC BY 4.0**; já usado no E1 |
+
+**Créditos de tela:** as chaves `credits.energy.*` já existem no E2/E3; adicionar WNA/OECD-NEA e DOE/Eurostat se o seed de urânio/emprego entrar. Nenhum arquivo restrito é redistribuído; só valores derivados e a citação.
+
+**O que este desenho NÃO faz:** não altera código, `data/`, cenas, UI, mapa, `project.godot` ou `decisions.json`; não calibra preço, tarifa, heat rate ou capacidade contra o gate; não transforma `electricity` em bem; não re-ancora carvão/óleo/biomassa na v1; não duplica a `PowerPlant` em um segundo `Building`; não promete que o food/ILO passa — promete medir e declarar.
