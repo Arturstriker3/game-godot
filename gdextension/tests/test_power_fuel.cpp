@@ -137,6 +137,41 @@ TEST_CASE("power_fuel: demanda do dia entra no mercado antes do comercio") {
 	CHECK(world.ws.cities[0].markets[gas].stock == Approx(0.0));
 }
 
+TEST_CASE("power_fuel: conta de luz vira receita do caixa da usina (B1)") {
+	ogs::test::PocketWorld world;
+	const int gas = gas_product(world);
+	world.ws.power_fuel = true;
+	world.ws.power_ready = true;
+	world.ws.power_cities.assign(world.ws.cities.size(),
+		ogs::PowerCityState());
+	ogs::PowerCityState& state = world.ws.power_cities[0];
+	state.has_data = true;
+	state.connection = ogs::POWER_ISOLATED;
+	state.served_mwh = 1000.0;
+	state.tariff = 100.0;
+	world.ws.cities[0].pop.savings = 1.0e9;
+	world.ws.cities[0].markets[gas].stock = 100.0;
+	world.ws.cities[0].markets[gas].price = 10.0;
+	ogs::PowerPlant plant = make_gas_plant(100.0);
+	plant.opex_per_mwh = 0.01;
+	plant.jobs = 1.0;
+	plant.wage = 0.05;
+	world.ws.power_plants.push_back(plant);
+
+	const double money_before = world.core.money_total();
+	world.core.phase_power_settle();
+
+	// A conta de luz (30% das familias = 30.000) entra no caixa da usina e
+	// paga o custo do dia (combustivel/O&M/salario); o residuo fica la'.
+	CHECK(world.ws.power_plants[0].cash > 0.0);
+	CHECK(world.ws.power_fuel_consumed_t[ogs::POWER_GAS]
+		== Approx(100.0 * 0.18));
+	CHECK(world.ws.power_fuel_local_t[ogs::POWER_GAS]
+		== Approx(100.0 * 0.18));
+	CHECK(world.ws.power_fuel_import_t[ogs::POWER_GAS] == Approx(0.0));
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
+}
+
 TEST_CASE("power_fuel: OFF mantem o caminho anterior (sem demanda nova)") {
 	ogs::test::PocketWorld world;
 	const int gas = gas_product(world);

@@ -54,6 +54,13 @@ bool layoff(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, double share, std::string* error);
 bool borrow_working_capital(WorldState& ws, SimCore& core,
 	const std::string& city_id, double amount, std::string* error);
+// B1/b2 (power_fuel ON): capital de giro D-126 do PROPRIO caixa da usina.
+// Usa os mesmos helpers/teto da escada da crise (grupo dono ou cidade);
+// o valor concedido e' transferido para `plant.cash` e o M1 criado volta em
+// `bank_money_delta` para o invariante do dia. Nenhum numero novo.
+bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
+	PowerPlant& plant, double amount, double* out_granted,
+	double* bank_money_delta);
 bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, double share, std::string* error);
 bool mothball(WorldState& ws, SimCore& core, const std::string& city_id,

@@ -430,6 +430,10 @@ MoneyProbe money_probe(const WorldState& ws) {
 	MoneyProbe out;
 	out.sector = ws.transport_cash + ws.foreign_cash + ws.construction_cash
 		+ ws.power_cash;
+	// B1 (`power_fuel` ON): caixa proprio das usinas (0 no OFF).
+	for (const PowerPlant& plant : ws.power_plants) {
+		out.sector += plant.cash;
+	}
 	out.treasury = treasury::total_balance(ws);
 	for (const City& city : ws.cities) {
 		if (!ws.national_treasury) {

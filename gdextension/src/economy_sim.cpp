@@ -6979,6 +6979,32 @@ Dictionary EconomySim::get_power_status() const {
 	out["day"] = ws_.day;
 	out["ready"] = ws_.power_ready;
 	out["cash"] = ws_.power_cash;
+	// B1 (`power_fuel` ON): caixa proprio das usinas (a conta de luz vira
+	// receita delas). OFF nao cria a chave.
+	if (ws_.power_fuel) {
+		double plant_cash_total = 0.0;
+		int plant_cash_positive = 0;
+		Dictionary cash_by_fuel;
+		for (int fuel = 0; fuel < ogs::kPowerFuelCount; ++fuel) {
+			cash_by_fuel[String(ogs::power_fuel_name(fuel))] = 0.0;
+		}
+		for (const ogs::PowerPlant& plant : ws_.power_plants) {
+			const double cash = std::max(0.0, plant.cash);
+			plant_cash_total += cash;
+			if (cash > 1e-9) {
+				++plant_cash_positive;
+			}
+			if (plant.fuel >= 0 && plant.fuel < ogs::kPowerFuelCount) {
+				const String key = String(
+					ogs::power_fuel_name(plant.fuel));
+				cash_by_fuel[key] = double(cash_by_fuel.get(key, 0.0))
+					+ cash;
+			}
+		}
+		out["plant_cash"] = plant_cash_total;
+		out["plant_cash_positive"] = plant_cash_positive;
+		out["plant_cash_by_fuel"] = cash_by_fuel;
+	}
 	// R1c (QA t177): custo do dia que o setor nao pagou. So existe com a flag
 	// ON para o status OFF continuar sem chave nova. So leitura.
 	if (ws_.firms_own_cash) {

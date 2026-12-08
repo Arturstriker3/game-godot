@@ -136,6 +136,11 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["opex_per_mwh"] = plant.opex_per_mwh;
 			entry["jobs"] = plant.jobs;
 			entry["wage"] = plant.wage;
+			// B1: caixa proprio da usina. So' com `power_fuel` (OFF mantem o
+			// save do caminho anterior byte-identico).
+			if (ws.power_fuel) {
+				entry["cash"] = plant.cash;
+			}
 			entry["built_day"] = plant.built_day;
 			entry["initial"] = plant.initial;
 			// D-122 (v38): CF de sítio da usina nova (0 = parque do ano-base).
@@ -408,6 +413,9 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("opex_per_mwh", 0.0)));
 			plant.jobs = std::max(0.0, double(entry.get("jobs", 0.0)));
 			plant.wage = std::max(0.0, double(entry.get("wage", 0.0)));
+			// B1: save sem a chave (OFF/antigo) mantem o caixa em 0.
+			plant.cash = std::max(0.0,
+				double(entry.get("cash", 0.0)));
 			plant.built_day = int(entry.get("built_day", 0));
 			plant.initial = bool(entry.get("initial", false));
 			// D-122 (v38): sem a chave (save antigo) fica 0 = calibrado pela

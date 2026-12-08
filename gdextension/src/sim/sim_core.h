@@ -323,6 +323,11 @@ public:
 	// O&M, salários e lucro do dono), sempre com soma zero.
 	void phase_power();
 	void phase_power_settle();
+	// B1 (`power_fuel` ON): liquidacao com o caixa PROPRIO de cada usina.
+	// A conta de luz coletada por cidade/rede vira receita da usina geradora;
+	// a usina paga combustivel/O&M/salario do proprio caixa (D-126 como
+	// reserva). OFF usa o caminho legado byte-identico.
+	void phase_power_settle_plant_cash();
 	// 10. Invariantes: se o tick corrompeu o estado, reverte o retrato.
 	void phase_invariants();
 
@@ -417,6 +422,24 @@ public:
 	}
 	const std::vector<double>& b2b_matched_value_today() const {
 		return ws_.b2b_matched_value;
+	}
+	const std::vector<double>& b2b_matched_value_national_today() const {
+		return ws_.b2b_matched_value_national;
+	}
+	const std::vector<double>& b2b_matched_value_world_today() const {
+		return ws_.b2b_matched_value_world;
+	}
+	const std::vector<double>& b2b_matched_fob_national_today() const {
+		return ws_.b2b_matched_fob_national;
+	}
+	const std::vector<double>& b2b_matched_fob_world_today() const {
+		return ws_.b2b_matched_fob_world;
+	}
+	const std::vector<double>& b2b_matched_freight_national_today() const {
+		return ws_.b2b_matched_freight_national;
+	}
+	const std::vector<double>& b2b_matched_freight_world_today() const {
+		return ws_.b2b_matched_freight_world;
 	}
 	const std::vector<double>& b2b_blocked_port_today() const {
 		return ws_.b2b_blocked_port_t;
@@ -1467,6 +1490,11 @@ private:
 	std::vector<double> b2b_contract_paid_day_;
 	std::vector<double> b2b_contract_price_day_;
 	std::vector<double> b2b_contract_cash_blocked_day_;
+	// F1/a3: o cais e a frota tambem sao caps POR COMPRADOR. O contador
+	// antigo somava a mesma tonelada recusada uma vez por vendedor (porto
+	// 1,02 Mt > posted 0,60). O fecho por comprador roda no fim da camada.
+	std::vector<double> b2b_contract_port_blocked_day_;
+	std::vector<double> b2b_contract_fleet_blocked_day_;
 	// F2: casado/postado do dia anterior. O alvo do produtor B2B usa o casado
 	// (`matched_national_world / posted`) com a histerese `inventory_recovery`
 	// ja' existente, nunca o posted cru. Runtime puro: o save do dia ja' traz

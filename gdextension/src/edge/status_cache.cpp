@@ -746,6 +746,74 @@ Dictionary EconomySim::get_status() {
 			}
 		}
 		b2b["price_avg"] = price_avg;
+		// F1/a2: valor executado por camada e a decomposicao FOB/frete do
+		// lote. A soma nacional+mundial fecha `matched_value`; FOB+frete
+		// fecha o CIF pago. Sem preco de contrato inventado.
+		const std::vector<double>& value_national =
+			sim_core_.b2b_matched_value_national_today();
+		const std::vector<double>& value_world =
+			sim_core_.b2b_matched_value_world_today();
+		const std::vector<double>& fob_national =
+			sim_core_.b2b_matched_fob_national_today();
+		const std::vector<double>& fob_world =
+			sim_core_.b2b_matched_fob_world_today();
+		const std::vector<double>& freight_national =
+			sim_core_.b2b_matched_freight_national_today();
+		const std::vector<double>& freight_world =
+			sim_core_.b2b_matched_freight_world_today();
+		b2b["matched_value_national"] = to_dict(value_national);
+		b2b["matched_value_world"] = to_dict(value_world);
+		b2b["matched_fob_national"] = to_dict(fob_national);
+		b2b["matched_fob_world"] = to_dict(fob_world);
+		b2b["matched_freight_national"] = to_dict(freight_national);
+		b2b["matched_freight_world"] = to_dict(freight_world);
+		Dictionary price_avg_national;
+		Dictionary price_avg_world;
+		Dictionary matched_fob;
+		Dictionary matched_freight;
+		Dictionary freight_share;
+		for (std::size_t product = 0; product < product_count; ++product) {
+			const double national_t = product < matched_national.size()
+				? matched_national[product] : 0.0;
+			const double world_t = product < matched_world.size()
+				? matched_world[product] : 0.0;
+			const double national_v = product < value_national.size()
+				? value_national[product] : 0.0;
+			const double world_v = product < value_world.size()
+				? value_world[product] : 0.0;
+			if (national_t > 1e-9 && national_v > 0.0) {
+				price_avg_national[String(product_name(
+					static_cast<int>(product)))] =
+					national_v / national_t;
+			}
+			if (world_t > 1e-9 && world_v > 0.0) {
+				price_avg_world[String(product_name(
+					static_cast<int>(product)))] =
+					world_v / world_t;
+			}
+			const double fob = (product < fob_national.size()
+					? fob_national[product] : 0.0)
+				+ (product < fob_world.size()
+					? fob_world[product] : 0.0);
+			const double freight = (product < freight_national.size()
+					? freight_national[product] : 0.0)
+				+ (product < freight_world.size()
+					? freight_world[product] : 0.0);
+			if (fob > 1e-9 || freight > 1e-9) {
+				const String key = String(product_name(
+					static_cast<int>(product)));
+				matched_fob[key] = fob;
+				matched_freight[key] = freight;
+				if (fob + freight > 1e-9) {
+					freight_share[key] = freight / (fob + freight);
+				}
+			}
+		}
+		b2b["price_avg_national"] = price_avg_national;
+		b2b["price_avg_world"] = price_avg_world;
+		b2b["matched_fob"] = matched_fob;
+		b2b["matched_freight"] = matched_freight;
+		b2b["freight_share"] = freight_share;
 		b2b["blocked_port_t"] =
 			to_dict(sim_core_.b2b_blocked_port_today());
 		b2b["blocked_cash_t"] =

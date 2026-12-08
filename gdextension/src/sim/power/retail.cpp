@@ -4,7 +4,9 @@
 // mudou.
 #include "power_internal.h"
 
+#include "../bank.h"
 #include "../bop.h"
+#include "../crisis.h"
 #include "../sim_core.h"
 #include "../world_state.h"
 
@@ -42,6 +44,13 @@ using namespace power_detail;
 // ---------------------------------------------------------------------------
 void SimCore::phase_power_settle() {
 	if (!ws_.power_ready || ws_.power_cities.size() != ws_.cities.size()) {
+		return;
+	}
+	// B1 (leva P): com `power_fuel` ON a conta de luz e' a receita da usina
+	// geradora e cada usina paga o proprio custo do seu caixa. OFF segue no
+	// bloco legado abaixo, byte-identico.
+	if (ws_.power_fuel) {
+		phase_power_settle_plant_cash();
 		return;
 	}
 	WorldState& ws = ws_;
@@ -309,6 +318,375 @@ void SimCore::phase_power_settle() {
 		}
 	}
 	ws.power_cash = 0.0;
+}
+
+// B1 (`power_fuel` ON): a conta de luz paga por familias/industria/servico/
+// governo de cada cidade vira RECEITA da usina que gerou a energia; a usina
+// paga combustivel (do proprio mercado, via canal B2B), O&M e salarios do
+// PROPRIO caixa. Se o caixa nao cobre, a D-126 entra como reserva (mesmo
+// teto/credor da escada da crise). Hidro/solar/eolica sem combustivel seguem
+// a mesma regra (receita -> O&M/salarios -> residuo no caixa). Nada e'
+// criado/destruido: a soma dos creditos = a soma das contas pagas e o M1 do
+// emprestimo entra em `bank_money_today` para o invariante do dia.
+void SimCore::phase_power_settle_plant_cash() {
+	if (!ws_.power_ready || ws_.power_cities.size() != ws_.cities.size()) {
+		return;
+	}
+	WorldState& ws = ws_;
+	const PowerParams& params = ws.power_params;
+	const std::size_t city_count = ws.cities.size();
+	const std::size_t plant_count = ws.power_plants.size();
+	ws.power_cash = 0.0;
+	for (auto& row : ws.power_grids) {
+		row.second.retail_margin = 0.0;
+	}
+
+	// 1. Coleta a conta por cidade. As expressoes sao as mesmas do caminho
+	// legado; a diferenca e' que o dinheiro vai para os geradores, nao para
+	// um pool global.
+	std::vector<double> city_bill(city_count, 0.0);
+	std::vector<double> city_bill_isolated(city_count, 0.0);
+	for (std::size_t index = 0; index < city_count; ++index) {
+		City& city = ws.cities[index];
+		const PowerCityState& state = ws.power_cities[index];
+		if (!state.has_data || state.served_mwh <= 0.0) {
+			continue;
+		}
+		const double tariff = state.tariff > 0.0 ? state.tariff : state.price;
+		if (tariff <= 0.0) {
+			continue;
+		}
+		const double served = state.served_mwh;
+		const double bill_h = served * params.share_households * tariff;
+		const double bill_i = served * params.share_industry * tariff;
+		const double bill_s = served * params.share_services * tariff;
+		const double bill_g = served * params.share_other * tariff;
+		const double before = city.pop.savings;
+		charge_households(city.pop, bill_h);
+		const double paid_h = std::max(0.0, before - city.pop.savings);
+		const double paid_i = std::min(bill_i,
+			city.firm_external_room_request(bill_i));
+		city.firm_external_pay(paid_i, City::kR1Energy);
+		const double paid_s = std::min(bill_s,
+			city.service_external_room_request(bill_s));
+		city.service_external_pay(paid_s, City::kR1Energy);
+		const double paid_g = std::min(bill_g,
+			std::max(0.0, city.government_budget));
+		city.government_budget -= paid_g;
+		city_bill[index] = paid_h + paid_i + paid_s + paid_g;
+		// A margem de rede/estado do modelo legado agora e' receita do
+		// gerador; o campo de margem do Estado fica zerado (nao se paga duas
+		// vezes o mesmo dinheiro).
+		const auto grid_found = ws.power_grids.find(city.nation);
+		if (grid_found != ws.power_grids.end()) {
+			grid_found->second.retail_margin = 0.0;
+		}
+		const auto grid_check = ws.power_grids.find(city.nation);
+		const bool national = state.connection != POWER_ISOLATED
+			&& grid_check != ws.power_grids.end()
+			&& grid_check->second.exists;
+		if (!national) {
+			city_bill_isolated[index] = city_bill[index];
+			city_bill[index] = 0.0;
+		}
+	}
+
+	// 2. Custo do dia por usina (combustivel + O&M + salarios proporcionais).
+	std::vector<double> fuel_local(plant_count, 0.0);
+	std::vector<double> fuel_import(plant_count, 0.0);
+	std::vector<int> fuel_product(plant_count, -1);
+	std::vector<double> opex(plant_count, 0.0);
+	std::vector<double> wages(plant_count, 0.0);
+	std::vector<double> cost(plant_count, 0.0);
+	const int month = month_of_day(ws.day);
+	for (std::size_t p = 0; p < plant_count; ++p) {
+		PowerPlant& plant = ws.power_plants[p];
+		plant.day_cost = 0.0;
+		const double gen = plant.generated_mwh;
+		if (gen <= 0.0 || !plant_city_in_range(ws, plant)) {
+			continue;
+		}
+		City& city = ws.cities[static_cast<std::size_t>(plant.city_index)];
+		const double fuel_rate = power_fuel_rate_t_per_mwh(params, plant.fuel,
+			ws.power_fuel);
+		if (power_fuel_is_thermal(plant.fuel) && fuel_rate > 0.0) {
+			const int product = fuel_product_of(ws, plant.fuel);
+			const double tons = gen * fuel_rate;
+			double price = 0.0;
+			double local = 0.0;
+			double imported = 0.0;
+			if (product >= 0 && product < ws.products) {
+				price = city.markets[product].price;
+				if (price <= 0.0) {
+					price = base_price(product);
+				}
+				Market& market = city.markets[product];
+				local = std::min(tons, std::max(0.0, market.stock));
+				market.stock -= local;
+				ws.consumed_today[product] += local;
+				imported = std::max(0.0, tons - local);
+			}
+			ws.power_fuel_consumed_t[plant.fuel] += tons;
+			ws.power_fuel_local_t[plant.fuel] += local;
+			ws.power_fuel_import_t[plant.fuel] += imported;
+			fuel_product[p] = product;
+			fuel_local[p] = local * price;
+			fuel_import[p] = imported * price
+				* params.fuel_import_premium;
+		}
+		double cf = std::clamp(params.cf[plant.fuel], 0.0, 1.0);
+		if (plant.fuel == POWER_SOLAR) {
+			const PowerCityState& state = ws.power_cities[
+				static_cast<std::size_t>(plant.city_index)];
+			if (state.solar_month[month] > 0.0) {
+				cf = std::clamp(state.solar_month[month], 0.0, 1.0);
+			}
+		}
+		const double avail_mw = std::max(0.0, plant.mw) * cf;
+		const double operating = avail_mw > 1e-9
+			? std::clamp((gen / 24.0) / avail_mw, 0.0, 1.0) : 0.0;
+		opex[p] = gen * plant.opex_per_mwh;
+		wages[p] = plant.jobs * plant.wage * operating;
+		cost[p] = fuel_local[p] + fuel_import[p] + opex[p] + wages[p];
+		plant.day_cost = cost[p];
+	}
+
+	// 3. Reparte a conta coletada entre as usinas geradoras. Por nacao/rede:
+	// a parcela da conta que corresponde a energia importada vai aos
+	// exportadores, proporcional ao `export_mwh` da rede; o resto fica com as
+	// plantas da propria nacao. Cidade isolada paga as plantas da cidade. O
+	// que nao tiver gerador fica no caixa do setor (`power_cash`), nunca some.
+	std::map<std::string, double> nation_bill;
+	std::map<std::string, double> nation_gen;
+	std::map<std::string, double> nation_import;
+	std::map<std::string, double> nation_export;
+	std::map<std::string, std::vector<int>> nation_plants;
+	std::vector<std::vector<int>> city_plants(city_count);
+	std::vector<double> plant_revenue(plant_count, 0.0);
+	double total_bill = 0.0;
+	double total_gen = 0.0;
+	for (std::size_t index = 0; index < city_count; ++index) {
+		total_bill += city_bill[index] + city_bill_isolated[index];
+		if (city_bill[index] > 0.0) {
+			nation_bill[ws.cities[index].nation] += city_bill[index];
+		}
+	}
+	for (std::size_t p = 0; p < plant_count; ++p) {
+		const PowerPlant& plant = ws.power_plants[p];
+		if (plant.generated_mwh <= 0.0
+				|| !plant_city_in_range(ws, plant)) {
+			continue;
+		}
+		const City& city =
+			ws.cities[static_cast<std::size_t>(plant.city_index)];
+		nation_gen[city.nation] += plant.generated_mwh;
+		total_gen += plant.generated_mwh;
+		nation_plants[city.nation].push_back(static_cast<int>(p));
+		city_plants[static_cast<std::size_t>(plant.city_index)]
+			.push_back(static_cast<int>(p));
+	}
+	for (const auto& row : nation_bill) {
+		const auto grid = ws.power_grids.find(row.first);
+		if (grid == ws.power_grids.end()) {
+			continue;
+		}
+		nation_import[row.first] =
+			std::max(0.0, grid->second.import_mwh);
+		nation_export[row.first] =
+			std::max(0.0, grid->second.export_mwh);
+	}
+	double unallocated = total_bill;
+	const auto distribute = [&](const std::vector<int>& plants,
+			double pool) {
+		if (!(pool > 0.0) || plants.empty()) {
+			return;
+		}
+		double gen_sum = 0.0;
+		for (const int plant_index : plants) {
+			gen_sum += std::max(0.0,
+				ws.power_plants[static_cast<std::size_t>(plant_index)]
+					.generated_mwh);
+		}
+		if (!(gen_sum > 1e-9)) {
+			return;
+		}
+		double given = 0.0;
+		for (std::size_t slot = 0; slot < plants.size(); ++slot) {
+			const std::size_t plant_index =
+				static_cast<std::size_t>(plants[slot]);
+			const double gen = std::max(0.0,
+				ws.power_plants[plant_index].generated_mwh);
+			const double share = slot + 1 == plants.size()
+				? std::max(0.0, pool - given)
+				: pool * gen / gen_sum;
+			plant_revenue[plant_index] += share;
+			given += share;
+		}
+		unallocated -= pool;
+	};
+	std::map<std::string, double> own_pool;
+	double export_pool = 0.0;
+	for (const auto& row : nation_bill) {
+		const double gen = nation_gen[row.first];
+		const double imported = nation_import[row.first];
+		const double supply = gen + imported;
+		const double own_share = supply > 1e-9
+			? std::clamp(gen / supply, 0.0, 1.0) : 0.0;
+		own_pool[row.first] = row.second * own_share;
+		export_pool += row.second * (1.0 - own_share);
+	}
+	double export_total = 0.0;
+	for (const auto& row : nation_export) {
+		export_total += row.second;
+	}
+	std::map<std::string, double> exporter_receive;
+	if (export_pool > 1e-9) {
+		if (export_total > 1e-9) {
+			for (const auto& row : nation_export) {
+				exporter_receive[row.first] =
+					export_pool * row.second / export_total;
+			}
+		}
+		// Sem exportador declarado a parcela simplesmente continua em
+		// `unallocated` (ja' esta' la'; nao somar de novo).
+	}
+	for (std::size_t index = 0; index < city_count; ++index) {
+		if (city_bill_isolated[index] > 0.0) {
+			distribute(city_plants[index], city_bill_isolated[index]);
+		}
+	}
+	for (const auto& row : own_pool) {
+		double pool = row.second;
+		const auto found = exporter_receive.find(row.first);
+		if (found != exporter_receive.end()) {
+			pool += found->second;
+		}
+		const auto plants = nation_plants.find(row.first);
+		if (plants != nation_plants.end()) {
+			distribute(plants->second, pool);
+		}
+		// Sem planta na nacao o pool fica em `unallocated` (ja' contado).
+	}
+	// Exportadores cuja nacao nao tinha conta propria tambem recebem.
+	for (const auto& row : exporter_receive) {
+		if (own_pool.find(row.first) != own_pool.end()) {
+			continue;
+		}
+		const auto plants = nation_plants.find(row.first);
+		if (plants != nation_plants.end()) {
+			distribute(plants->second, row.second);
+		}
+		// Sem planta o valor continua em `unallocated`.
+	}
+	if (unallocated > 1e-9) {
+		if (total_gen > 1e-9) {
+			std::vector<int> all_plants;
+			all_plants.reserve(plant_count);
+			for (std::size_t p = 0; p < plant_count; ++p) {
+				if (ws.power_plants[p].generated_mwh > 0.0) {
+					all_plants.push_back(static_cast<int>(p));
+				}
+			}
+			distribute(all_plants, unallocated);
+		} else {
+			ws.power_cash += unallocated;
+			unallocated = 0.0;
+		}
+	}
+	// Ajuste de fecho: a soma dos creditos tem de ser EXATAMENTE a conta
+	// coletada (o resto de ponto flutuante nao pode virar dinheiro novo).
+	double credited = ws.power_cash;
+	for (const double value : plant_revenue) {
+		credited += value;
+	}
+	const double rounding = total_bill - credited;
+	if (std::abs(rounding) > 1e-12) {
+		if (total_gen > 1e-9) {
+			for (std::size_t p = plant_count; p > 0; --p) {
+				const std::size_t plant_index = p - 1;
+				if (ws.power_plants[plant_index].generated_mwh > 0.0) {
+					plant_revenue[plant_index] += rounding;
+					break;
+				}
+			}
+		} else {
+			ws.power_cash += rounding;
+		}
+	}
+	for (std::size_t p = 0; p < plant_count; ++p) {
+		ws.power_plants[p].cash += plant_revenue[p];
+	}
+
+	// 4. A usina paga o custo do dia do PROPRIO caixa. Se faltar, a D-126
+	// (mesmo credor/teto) entra como reserva; o resto fica como perda
+	// declarada do setor, como no caminho legado.
+	double total_cost = 0.0;
+	double total_paid = 0.0;
+	for (std::size_t p = 0; p < plant_count; ++p) {
+		PowerPlant& plant = ws.power_plants[p];
+		if (plant.generated_mwh <= 0.0 || !plant_city_in_range(ws, plant)) {
+			continue;
+		}
+		const double plant_cost = cost[p];
+		if (!(plant_cost > 1e-9)) {
+			continue;
+		}
+		total_cost += plant_cost;
+		City& city = ws.cities[static_cast<std::size_t>(plant.city_index)];
+		if (plant.cash + 1e-9 < plant_cost) {
+			double granted = 0.0;
+			crisis::borrow_plant_working_capital(ws, *this, plant,
+				plant_cost - plant.cash, &granted,
+				&ws.bank_money_today);
+		}
+		const double available = std::max(0.0, plant.cash);
+		const double pay_ratio = std::clamp(available / plant_cost,
+			0.0, 1.0);
+		const double fuel_paid = (fuel_local[p] + fuel_import[p])
+			* pay_ratio;
+		if (fuel_paid > 0.0 && fuel_product[p] >= 0
+				&& fuel_product[p] < ws.products) {
+			const double fuel_list = fuel_local[p] + fuel_import[p];
+			const double local_share = fuel_list > 1e-12
+				? fuel_local[p] / fuel_list : 0.0;
+			city.firm_receive(fuel_paid * local_share);
+			ws.r3.note("fuel_import", city.nation,
+				fuel_paid * (1.0 - local_share));
+			ws.foreign_cash += fuel_paid * (1.0 - local_share);
+			bop::note_x(ws, city.nation, "fuel_import",
+				fuel_paid * (1.0 - local_share),
+				-fuel_paid * (1.0 - local_share), 0.0);
+		}
+		const double opex_paid = opex[p] * pay_ratio;
+		city.firm_receive(opex_paid);
+		const double wages_paid = wages[p] * pay_ratio;
+		credit_households(city.pop, wages_paid);
+		plant.cash = std::max(0.0,
+			plant.cash - fuel_paid - opex_paid - wages_paid);
+		total_paid += fuel_paid + opex_paid + wages_paid;
+		const double unpaid = plant_cost
+			- (fuel_paid + opex_paid + wages_paid);
+		if (unpaid > 1e-9) {
+			const auto grid = ws.power_grids.find(city.nation);
+			if (grid != ws.power_grids.end()) {
+				grid->second.retail_uncovered += unpaid;
+			}
+		}
+	}
+	ws.power_cost_unpaid = std::max(0.0, total_cost - total_paid);
+	// ESCALA ���19.13 (b2b_v1): o fallback de importacao com premio segue o
+	// residual medido do canal (mesmo numero de `power_fuel_import_t`).
+	if (b2b_on()) {
+		reset_b2b_counters_if_new_day();
+		for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
+			const int product = fuel_product_of(ws, fuel);
+			if (product >= 0 && product < ws.products) {
+				ws.b2b_import_residual_t[
+					static_cast<std::size_t>(product)] =
+					ws.power_fuel_import_t[fuel];
+			}
+		}
+	}
 }
 
 

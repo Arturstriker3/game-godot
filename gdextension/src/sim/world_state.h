@@ -2111,6 +2111,33 @@ struct WorldState {
 	// (`matched_value / (matched_national_t + matched_world_t)`), nunca um
 	// preco de contrato inventado.
 	std::vector<double> b2b_matched_value;
+	// F1/a2: o mesmo valor executado separado por camada e a decomposicao
+	// FOB + frete do lote (`settle_shipment` devolve goods_value/freight).
+	// A soma nacional+mundial fecha `b2b_matched_value`; FOB+frete fecha o
+	// valor pago (CIF). Aditivo, so' status/save ON.
+	std::vector<double> b2b_matched_value_national;
+	std::vector<double> b2b_matched_value_world;
+	std::vector<double> b2b_matched_fob_national;
+	std::vector<double> b2b_matched_fob_world;
+	std::vector<double> b2b_matched_freight_national;
+	std::vector<double> b2b_matched_freight_world;
+	// F2 (a1): janela de `inventory_cover_days` do casado/postado por produto
+	// (anel achatado `cover * products`; `window_pos` e' o proximo slot). O
+	// fator do alvo e' a razao das somas da janela. Vazio = caminho de 1 dia
+	// (bootstrap/d0/load antigo). Aditivo, so' com b2b_v1.
+	std::vector<double> b2b_posted_window;
+	std::vector<double> b2b_matched_window;
+	int b2b_window_cover = 0;
+	int b2b_window_pos = 0;
+	int b2b_window_filled = 0;
+	// F2 (a1): a mesma janela para o insumo da lavoura, por nacao (total
+	// postado e consumido do dia). `agri_window_day` evita anexar duas vezes
+	// quando a producao roda mais de uma vez no mesmo dia (testes).
+	std::map<std::string, std::vector<double>> agri_posted_window;
+	std::map<std::string, std::vector<double>> agri_consumed_window;
+	int agri_window_pos = 0;
+	int agri_window_filled = 0;
+	int agri_window_day = -1;
 	std::vector<double> b2b_blocked_port_t;
 	// Bloqueio de caixa corrigido (ESCALA F1): shortfall UNICO por
 	// comprador/dia (`room - delivered`, capado em `room`) e o mesmo shortfall

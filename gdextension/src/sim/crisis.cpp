@@ -1178,6 +1178,61 @@ bool borrow_working_capital(WorldState& ws, SimCore& core,
 	return ok;
 }
 
+bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
+		PowerPlant& plant, double amount, double* out_granted,
+		double* bank_money_delta) {
+	(void)core;
+	if (out_granted != nullptr) {
+		*out_granted = 0.0;
+	}
+	if (!(amount > 1e-9) || plant.city_index < 0
+			|| plant.city_index >= static_cast<int>(ws.cities.size())) {
+		return false;
+	}
+	City& city = ws.cities[static_cast<std::size_t>(plant.city_index)];
+	double granted = 0.0;
+	if (!plant.owner_group.empty()) {
+		Group* group = find_group(ws, plant.owner_group);
+		if (group == nullptr) {
+			return false;
+		}
+		const double limit = std::max(0.0,
+			bank::credit_limit(ws, *group));
+		const double ask = std::min(amount, limit);
+		if (!(ask > 1e-9)
+				|| !borrow_group(ws, *group, ask, &granted, nullptr)) {
+			return false;
+		}
+		// O D-126 credita o dono; a usina recebe o valor no proprio caixa.
+		const double moved = group->pay_cash(granted);
+		plant.cash += moved;
+		if (moved + 1e-9 < granted) {
+			group->cash += granted - moved;
+		}
+	} else {
+		const std::size_t city_index = static_cast<std::size_t>(
+			plant.city_index);
+		const double limit = city_credit_limit_impl(ws, city_index);
+		const double ask = std::min(amount, limit);
+		if (!(ask > 1e-9) || !borrow_city_impl(ws, city.id, ask,
+				&granted, nullptr)) {
+			return false;
+		}
+		const double moved = city.firm_pay(granted);
+		plant.cash += moved;
+		if (moved + 1e-9 < granted) {
+			city.firm_receive(granted - moved);
+		}
+	}
+	if (granted > 0.0 && bank_money_delta != nullptr) {
+		*bank_money_delta += granted;
+	}
+	if (out_granted != nullptr) {
+		*out_granted = granted;
+	}
+	return granted > 0.0;
+}
+
 bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 		const std::string& building_id, double share, std::string* error) {
 	(void)core;
@@ -1391,6 +1446,12 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 	// `loss_days` nao pode antecipar a saida. OFF mantem o caminho de sempre.
 	const bool b2_buildings = ws.investment_endogenous
 		&& ws.investment_endogenous_industry;
+	// F2/a4 (B2B v1): a reabertura tambem olha a DEMANDA. So' com o canal
+	// ligado (OFF byte-identico); sem demanda a mina reabriria para operar a
+	// zero, tomar prejuizo e hibernar de novo (churn 246/258).
+	const bool b2b_demand_gate = ws.external_rework.b2b_v1
+		&& ws.external_rework.national_layer
+		&& ws.external_rework.world_trade;
 	for (Building& building : ws.buildings) {
 		if (b2_buildings) {
 			break;
@@ -1459,7 +1520,9 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 						* std::max(0.0, building.wage))
 					/ std::max(0.0, building.capacity)
 				: 0.0;
-			if (price > unit * 1.05 && unit > 0.0) {
+			const bool demand_signal = !b2b_demand_gate
+				|| demand > 1e-9;
+			if (price > unit * 1.05 && unit > 0.0 && demand_signal) {
 				building.reopen_signal_days += 1;
 			} else {
 				building.reopen_signal_days = 0;
@@ -1591,6 +1654,22 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 	// Remove usinas sem comprador no leilão (regra antiga de falência).
 	for (auto it = ws.power_plants.begin(); it != ws.power_plants.end();) {
 		if (it->bankrupt) {
+			// B1: o caixa proprio da usina nao pode sumir com a remocao (o
+			// dinheiro ja' e' do mundo). Volta ao dono/cidade; no OFF e' 0.
+			if (it->cash > 0.0 && it->city_index >= 0
+					&& it->city_index < static_cast<int>(
+						ws.cities.size())) {
+				City& city = ws.cities[
+					static_cast<std::size_t>(it->city_index)];
+				Group* group = it->owner_group.empty() ? nullptr
+					: find_group(ws, it->owner_group);
+				if (group != nullptr) {
+					group->cash += it->cash;
+				} else {
+					city.government_budget += it->cash;
+				}
+				it->cash = 0.0;
+			}
 			it = ws.power_plants.erase(it);
 			continue;
 		}

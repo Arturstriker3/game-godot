@@ -692,6 +692,11 @@ void SimCore::rebuild_indexes(bool full) {
 double SimCore::money_total() const {
 	double total = ws_.transport_cash + ws_.foreign_cash + ws_.construction_cash
 		+ ws_.power_cash;
+	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
+	// mundo. OFF fica 0 e a soma nao muda.
+	for (const PowerPlant& plant : ws_.power_plants) {
+		total += plant.cash;
+	}
 	// R1b: o saldo do Tesouro Nacional por nacao e o UNICO caixa publico com a
 	// flag ligada. Os restantes de orcamento regional de servicos
 	// (`City::government_budget`) e de obras (`CityGov::cash`) sao apenas

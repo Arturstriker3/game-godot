@@ -1113,6 +1113,55 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		put("matched_national_t", ws.b2b_matched_national_t);
 		put("matched_world_t", ws.b2b_matched_world_t);
 		put("matched_value", ws.b2b_matched_value);
+		// a2: valor executado por camada e a decomposicao FOB/frete.
+		put("matched_value_national", ws.b2b_matched_value_national);
+		put("matched_value_world", ws.b2b_matched_value_world);
+		put("matched_fob_national", ws.b2b_matched_fob_national);
+		put("matched_fob_world", ws.b2b_matched_fob_world);
+		put("matched_freight_national", ws.b2b_matched_freight_national);
+		put("matched_freight_world", ws.b2b_matched_freight_world);
+		// a1: janela do fator (vazia = caminho de 1 dia).
+		block["window_cover"] = static_cast<long long>(
+			ws.b2b_window_cover);
+		block["window_pos"] = static_cast<long long>(ws.b2b_window_pos);
+		block["window_filled"] = static_cast<long long>(
+			ws.b2b_window_filled);
+		block["agri_window_pos"] = static_cast<long long>(
+			ws.agri_window_pos);
+		block["agri_window_filled"] = static_cast<long long>(
+			ws.agri_window_filled);
+		block["agri_window_day"] = static_cast<long long>(
+			ws.agri_window_day);
+		{
+			Array posted_window = make_array();
+			for (const double value : ws.b2b_posted_window) {
+				posted_window.append(value);
+			}
+			block["posted_window"] = posted_window;
+			Array matched_window = make_array();
+			for (const double value : ws.b2b_matched_window) {
+				matched_window.append(value);
+			}
+			block["matched_window"] = matched_window;
+			const auto put_window_map = [&block](
+					const char* key,
+					const std::map<std::string,
+						std::vector<double>>& rows) {
+				Dictionary out = make_object();
+				for (const auto& row : rows) {
+					Array values = make_array();
+					for (const double value : row.second) {
+						values.append(value);
+					}
+					out[sim_str(row.first.c_str())] = values;
+				}
+				block[key] = out;
+			};
+			put_window_map("agri_posted_window",
+				ws.agri_posted_window);
+			put_window_map("agri_consumed_window",
+				ws.agri_consumed_window);
+		}
 		put("blocked_port_t", ws.b2b_blocked_port_t);
 		put("blocked_cash_t", ws.b2b_blocked_cash_t);
 		put("blocked_cash_value", ws.b2b_blocked_cash_value);
@@ -1145,6 +1194,22 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	ws.b2b_matched_national_t.clear();
 	ws.b2b_matched_world_t.clear();
 	ws.b2b_matched_value.clear();
+	ws.b2b_matched_value_national.clear();
+	ws.b2b_matched_value_world.clear();
+	ws.b2b_matched_fob_national.clear();
+	ws.b2b_matched_fob_world.clear();
+	ws.b2b_matched_freight_national.clear();
+	ws.b2b_matched_freight_world.clear();
+	ws.b2b_posted_window.clear();
+	ws.b2b_matched_window.clear();
+	ws.b2b_window_cover = 0;
+	ws.b2b_window_pos = 0;
+	ws.b2b_window_filled = 0;
+	ws.agri_posted_window.clear();
+	ws.agri_consumed_window.clear();
+	ws.agri_window_pos = 0;
+	ws.agri_window_filled = 0;
+	ws.agri_window_day = -1;
 	ws.b2b_blocked_port_t.clear();
 	ws.b2b_blocked_cash_t.clear();
 	ws.b2b_blocked_cash_value.clear();
@@ -1479,11 +1544,64 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		read("matched_national_t", ws.b2b_matched_national_t);
 		read("matched_world_t", ws.b2b_matched_world_t);
 		read("matched_value", ws.b2b_matched_value);
+		read("matched_value_national", ws.b2b_matched_value_national);
+		read("matched_value_world", ws.b2b_matched_value_world);
+		read("matched_fob_national", ws.b2b_matched_fob_national);
+		read("matched_fob_world", ws.b2b_matched_fob_world);
+		read("matched_freight_national",
+			ws.b2b_matched_freight_national);
+		read("matched_freight_world", ws.b2b_matched_freight_world);
 		read("blocked_port_t", ws.b2b_blocked_port_t);
 		read("blocked_cash_t", ws.b2b_blocked_cash_t);
 		read("blocked_cash_value", ws.b2b_blocked_cash_value);
 		read("blocked_fleet_t", ws.b2b_blocked_fleet_t);
 		read("import_residual_t", ws.b2b_import_residual_t);
+		// a1: janela do fator (aditiva; ausente = caminho de 1 dia).
+		ws.b2b_window_cover = std::max(0,
+			int(block.get("window_cover", 0)));
+		ws.b2b_window_pos = std::max(0,
+			int(block.get("window_pos", 0)));
+		ws.b2b_window_filled = std::max(0,
+			int(block.get("window_filled", 0)));
+		ws.agri_window_pos = std::max(0,
+			int(block.get("agri_window_pos", 0)));
+		ws.agri_window_filled = std::max(0,
+			int(block.get("agri_window_filled", 0)));
+		ws.agri_window_day = int(block.get("agri_window_day", -1));
+		const auto read_full = [&block](const char* key,
+				std::vector<double>& out) {
+			out.clear();
+			const Array rows = block.get(key, Array());
+			out.reserve(static_cast<std::size_t>(rows.size()));
+			for (int item = 0; item < rows.size(); ++item) {
+				const double value = double(rows[item]);
+				out.push_back(std::isfinite(value) ? value : 0.0);
+			}
+		};
+		read_full("posted_window", ws.b2b_posted_window);
+		read_full("matched_window", ws.b2b_matched_window);
+		const auto read_window_map = [&block](
+				const char* key,
+				std::map<std::string, std::vector<double>>& out) {
+			out.clear();
+			const Dictionary rows = block.get(key, Dictionary());
+			for (const auto& row : rows.entries()) {
+				if (row.second.get_type() != Variant::ARRAY) {
+					continue;
+				}
+				const Array values = row.second;
+				std::vector<double> parsed;
+				parsed.reserve(static_cast<std::size_t>(values.size()));
+				for (int item = 0; item < values.size(); ++item) {
+					const double value = double(values[item]);
+					parsed.push_back(std::isfinite(value) ? value : 0.0);
+				}
+				out[row.first] = std::move(parsed);
+			}
+		};
+		read_window_map("agri_posted_window", ws.agri_posted_window);
+		read_window_map("agri_consumed_window",
+			ws.agri_consumed_window);
 	}
 	// G2: restaura o cache mensal do piso (chave aditiva; save antigo ou
 	// brain desligado não a tem e o cache fica vazio = recalculado no dia).

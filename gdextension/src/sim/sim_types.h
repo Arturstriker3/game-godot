@@ -1999,6 +1999,12 @@ struct Region {
 		double opex_per_mwh = 0.0;
 		double jobs = 0.0;
 		double wage = 0.0;
+		// B1 (power_fuel ON): caixa PROPRIO da usina. A conta de luz paga
+		// pela cidade/rede entra aqui e a usina paga combustivel/O&M/salario
+		// do proprio caixa; o residuo fica como capital de giro. OFF = 0 e a
+		// chave nao vai ao save (caminho anterior byte-identico). Entra em
+		// `money_total`/balanco (e' dinheiro do mundo).
+		double cash = 0.0;
 		int built_day = 0;
 		bool initial = false;
 		// D-122: CF de SÍTIO da usina NOVA (potencial local com teto/penalidade,

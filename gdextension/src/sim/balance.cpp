@@ -190,7 +190,12 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	for (const ConstructionProject& project : ws.construction_projects) {
 		out.firms_cash += project.reserved;
 	}
-	out.firms_cash += ws.transport_cash + ws.construction_cash;
+	out.firms_cash += ws.transport_cash + ws.construction_cash
+		+ ws.power_cash;
+	// B1 (`power_fuel` ON): o caixa da usina e' caixa de firma (0 no OFF).
+	for (const PowerPlant& plant : ws.power_plants) {
+		out.firms_cash += plant.cash;
+	}
 	// O caixa do setor financeiro ainda não existe (C2); o caixa do setor de
 	// construção é privado.
 	out.firms = out.firms_cash - out.payables - out.group_debt

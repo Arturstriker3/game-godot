@@ -277,26 +277,96 @@ void SimCore::phase_production() {
 			// lavoura e' a taxa do plantio, nao uma venda realizada; sem este
 			// corte a fabrica de fertilizante produz para o plano e o
 			// fosfato/gas herdam o dump pela BOM. Gated por B2B: OFF identico.
+			//
+			// F2/a1: mesma janela `inventory_cover_days` do alvo. O fator e'
+			// a razao das somas postado/consumido dos ultimos `cover` dias;
+			// janela vazia (d0/load antigo) cai no fator de 1 dia de antes.
 			if (b2b_on()) {
+				std::map<std::string, double> posted_today;
+				std::map<std::string, double> consumed_today;
+				std::map<std::string, char> keys;
 				for (auto& entry : agriculture_need) {
 					double posted_total = 0.0;
 					for (const double value : entry.second) {
 						posted_total += std::max(0.0, value);
 					}
-					if (posted_total <= 1e-9) {
-						continue;
-					}
+					posted_today[entry.first] = posted_total;
+					keys[entry.first] = 1;
 					const auto actual =
 						ws_.agri_fertilizer_today_by_nation.find(
 							entry.first);
-					const double consumed = actual
+					consumed_today[entry.first] = actual
 						!= ws_.agri_fertilizer_today_by_nation.end()
 						? std::max(0.0, actual->second) : 0.0;
+				}
+				for (const auto& row : ws_.agri_posted_window) {
+					keys[row.first] = 1;
+				}
+				for (const auto& row : ws_.agri_consumed_window) {
+					keys[row.first] = 1;
+				}
+				const int cover = std::max(1,
+					static_cast<int>(std::floor(
+						ws_.inventory_cover_days)));
+				if (ws_.agri_window_day != ws_.day) {
+					const int pos = ws_.agri_window_pos % cover;
+					for (const auto& key : keys) {
+						std::vector<double>& posted_row =
+							ws_.agri_posted_window[key.first];
+						if (posted_row.size() != static_cast<std::size_t>(
+								cover)) {
+							posted_row.assign(
+								static_cast<std::size_t>(cover), 0.0);
+						}
+						std::vector<double>& consumed_row =
+							ws_.agri_consumed_window[key.first];
+						if (consumed_row.size() != static_cast<std::size_t>(
+								cover)) {
+							consumed_row.assign(
+								static_cast<std::size_t>(cover), 0.0);
+						}
+						const auto posted_found =
+							posted_today.find(key.first);
+						posted_row[static_cast<std::size_t>(pos)] =
+							posted_found == posted_today.end() ? 0.0
+								: std::max(0.0, posted_found->second);
+						const auto consumed_found =
+							consumed_today.find(key.first);
+						consumed_row[static_cast<std::size_t>(pos)] =
+							consumed_found == consumed_today.end() ? 0.0
+								: std::max(0.0, consumed_found->second);
+					}
+					ws_.agri_window_pos = (pos + 1) % cover;
+					ws_.agri_window_filled = std::min(cover,
+						ws_.agri_window_filled + 1);
+					ws_.agri_window_day = ws_.day;
+				}
+				for (auto& entry : agriculture_need) {
+					const auto posted_found =
+						ws_.agri_posted_window.find(entry.first);
+					const auto consumed_found =
+						ws_.agri_consumed_window.find(entry.first);
+					if (posted_found == ws_.agri_posted_window.end()
+							|| consumed_found
+								== ws_.agri_consumed_window.end()) {
+						continue;
+					}
+					double posted_sum = 0.0;
+					double consumed_sum = 0.0;
+					for (const double value : posted_found->second) {
+						posted_sum += std::max(0.0, value);
+					}
+					for (const double value : consumed_found->second) {
+						consumed_sum += std::max(0.0, value);
+					}
+					if (posted_sum <= 1e-9) {
+						continue;
+					}
 					// Mesmo piso do mecanismo existente: a necessidade e' o
 					// fluxo realizado. Zero real => zero alvo (nada de
 					// numero novo); o risco de espiral e' decisao aberta.
 					const double factor = std::clamp(
-						consumed / posted_total, 0.0, 1.0);
+						consumed_sum / posted_sum, 0.0, 1.0);
 					for (double& value : entry.second) {
 						value = std::max(0.0, value) * factor;
 					}
@@ -428,7 +498,40 @@ void SimCore::phase_production() {
 		// `inventory_recovery` no `target_with_demand_flow` abaixo. Sem
 		// historico de posted (primeiro dia apos o load/d0), mantem o fluxo
 		// desejado para o bootstrap; com posted>0, o fator e' <= 1.
-		const auto realization_factor = [this](std::size_t product) {
+		//
+		// F2/a1: o sinal tem a MESMA janela do alvo (`inventory_cover_days`).
+		// A razao das somas corta o degrau de 1 dia (fertilizante 542 -> 40);
+		// anel vazio = caminho de 1 dia identico ao anterior.
+		const double b2b_cover_days = std::max(0.0,
+			ws_.inventory_cover_days);
+		const int b2b_window_cover = std::max(1,
+			static_cast<int>(std::floor(b2b_cover_days)));
+		const auto realization_factor = [this, b2b_window_cover](
+				std::size_t product) {
+			if (b2b_window_cover > 0 && ws_.b2b_window_filled > 0
+					&& ws_.b2b_window_cover == b2b_window_cover) {
+				const std::size_t n_products = static_cast<std::size_t>(
+					std::max(0, ws_.products));
+				double posted_sum = 0.0;
+				double matched_sum = 0.0;
+				for (int slot = 0; slot < b2b_window_cover; ++slot) {
+					const std::size_t at =
+						static_cast<std::size_t>(slot) * n_products
+						+ product;
+					if (at < ws_.b2b_posted_window.size()) {
+						posted_sum += std::max(0.0,
+							ws_.b2b_posted_window[at]);
+					}
+					if (at < ws_.b2b_matched_window.size()) {
+						matched_sum += std::max(0.0,
+							ws_.b2b_matched_window[at]);
+					}
+				}
+				if (posted_sum > 1e-9) {
+					return std::clamp(matched_sum / posted_sum, 0.0, 1.0);
+				}
+				return 1.0;
+			}
 			if (product >= b2b_prev_posted_t_.size()) {
 				return 1.0;
 			}
@@ -614,6 +717,10 @@ void SimCore::phase_production() {
 				double target = sold_prev;
 				double demand_current = 0.0;
 				bool national_demand_applied = false;
+				// F2/a1: sinal B2B do dia (fluxo do contrato e estoque
+				// nacional) guardado para o piso de primeira oferta.
+				double b2b_need_rate = 0.0;
+				double b2b_stock_level = 0.0;
 				if (demand_prev_ready
 						&& final_good[static_cast<std::size_t>(
 							building.output_product)] != 0) {
@@ -839,6 +946,9 @@ void SimCore::phase_production() {
 									static_cast<std::size_t>(
 										contract_product)];
 							}
+							b2b_need_rate = contract_need;
+							b2b_stock_level = std::max(0.0,
+								contract_stock);
 							const double contract_target =
 								goods_demand::target_with_demand_flow(
 									contract_need, contract_stock,
@@ -863,6 +973,27 @@ void SimCore::phase_production() {
 					building.capacity * building.output_scale;
 				double desired_output = target * capacity_share * labor
 					* power_factor;
+				// F2/a1: piso de "primeira oferta" JA existente
+				// (`0,5 x kProductionMarginFloor` = 12,5% da capacidade),
+				// aplicado ao alvo B2B. So' incide quando ha plano postado
+				// ontem E o estoque do consumidor esta abaixo da cobertura
+				// (`need x inventory_cover_days`): isso cura o fertilizante
+				// (gargalo no comprador) e deixa o gas inerte (estoque alto).
+				const double first_offer_floor = 0.5 * kProductionMarginFloor
+					* effective_capacity * capacity_share * labor
+					* power_factor;
+				if (b2b && b2b_need_rate > 1e-9
+						&& static_cast<std::size_t>(
+							building.output_product)
+							< b2b_prev_posted_t_.size()
+						&& b2b_prev_posted_t_[static_cast<std::size_t>(
+							building.output_product)] > 1e-9
+						&& b2b_stock_level < b2b_need_rate
+							* std::max(0.0,
+								ws_.inventory_cover_days)
+						&& desired_output < first_offer_floor) {
+					desired_output = first_offer_floor;
+				}
 				// C-COAL-SCALE: com o teto do depósito declarado, o limite da
 				// extração é o teto rateado por capacidade (a mina pequena
 				// produz até o teto quando `need_N` pede), não a capacidade
