@@ -756,6 +756,20 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// mundo, o save e o status ficam como antes.
 	const Dictionary power_fuel_block = values.get("power_fuel", Dictionary());
 	sim_core_.set_power_fuel(bool(power_fuel_block.get("enabled", false)));
+	// T1 da energia por predio: `power_bybuilding` (desenho §7.1) e' um bloco
+	// com `enabled` (o CLI pode passar o booleano direto). Default DESLIGADO:
+	// sem a chave o tick/status ficam como antes; ON so' publica a medicao
+	// `by_building`, nenhum comportamento muda.
+	const Variant power_bybuilding_value =
+		values.get("power_bybuilding", false);
+	bool power_bybuilding_enabled = false;
+	if (power_bybuilding_value.get_type() == Variant::DICTIONARY) {
+		power_bybuilding_enabled = bool(
+			Dictionary(power_bybuilding_value).get("enabled", false));
+	} else {
+		power_bybuilding_enabled = bool(power_bybuilding_value);
+	}
+	sim_core_.set_power_bybuilding(power_bybuilding_enabled);
 	// R2a: `banks` (capital/depositos). Defaults DESLIGADOS: sem o bloco o
 	// mundo e o atual. As sub-flags dependem de `enabled` e `regional_cash`
 	// (validado no core, que registra `banks_rework.config_error`).

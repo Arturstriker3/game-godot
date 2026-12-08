@@ -18,6 +18,7 @@
 #include "sim/employment.h"
 #include "sim/people_metrics.h"
 #include "sim/power.h"
+#include "sim/power_bybuilding.h"
 #include "sim/storage.h"
 #include "sim/profiling.h"
 #include "sim/save_definitions.h"
@@ -50,8 +51,10 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace godot {
 
@@ -417,6 +420,10 @@ void EconomySim::_bind_methods() {
 		DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("set_power_params", "values"),
 		&EconomySim::set_power_params);
+	ClassDB::bind_method(D_METHOD("set_power_bybuilding", "enabled"),
+		&EconomySim::set_power_bybuilding);
+	ClassDB::bind_method(D_METHOD("set_power_intensity", "values"),
+		&EconomySim::set_power_intensity);
 	ClassDB::bind_method(D_METHOD("set_power_city", "city_id", "connection",
 		"line_mw", "access_pct"), &EconomySim::set_power_city);
 	ClassDB::bind_method(D_METHOD("build_power_plant", "city_id", "fuel", "mw",
@@ -6840,6 +6847,33 @@ int EconomySim::set_power_params(const Dictionary& values) {
 	return static_cast<int>(parsed.size());
 }
 
+int EconomySim::set_power_bybuilding(bool enabled) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	// T1 (medicao): flag inerte no tick; o status ON ganha `by_building`.
+	sim_core_.set_power_bybuilding(enabled);
+	status_invalidate();
+	return enabled ? 1 : 0;
+}
+
+int EconomySim::set_power_intensity(const Dictionary& values) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	std::map<std::string, double> parsed;
+	for (const Variant& key : values.keys()) {
+		const Variant& raw = values[key];
+		const Variant::Type type = raw.get_type();
+		if (type != Variant::FLOAT && type != Variant::INT) {
+			continue;
+		}
+		const double value = double(raw);
+		if (!std::isfinite(value) || value <= 0.0) {
+			continue;
+		}
+		parsed[std::string(String(key).utf8().get_data())] = value;
+	}
+	sim_core_.set_power_intensity(parsed);
+	return static_cast<int>(parsed.size());
+}
+
 bool EconomySim::set_power_city(const String& city_id, int connection,
 		double line_mw, double access_pct) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -7057,6 +7091,165 @@ Dictionary EconomySim::get_power_status() const {
 	double world_loss_weighted = 0.0;
 	const std::size_t city_count = std::min(ws_.power_cities.size(),
 		ws_.cities.size());
+	// T1 da energia por predio (power_bybuilding_design.md §2.2/§9): medicao
+	// fisica do consumo industrial, SO' com a flag. Nada aqui muda demanda,
+	// despacho, tarifa ou o tick — e' a soma `intensidade(MWh/t) x t/dia` do
+	// estado atual, publicada no status. OFF = nenhuma chave nova.
+	std::vector<double> physical_plan_by_city;
+	std::vector<double> physical_realized_by_city;
+	Dictionary by_building;
+	if (ws_.power_bybuilding) {
+		physical_plan_by_city.assign(city_count, 0.0);
+		physical_realized_by_city.assign(city_count, 0.0);
+		struct PhysicalEntry {
+			double mwh = 0.0;
+			double curtailed_mwh = 0.0;
+			std::string city;
+			std::string building;
+			std::string product;
+		};
+		std::vector<PhysicalEntry> physical_entries;
+		double plan_total = 0.0;
+		double realized_total = 0.0;
+		double unmodeled_total = 0.0;
+		int industrial_buildings = 0;
+		int modeled_buildings = 0;
+		int absent_buildings = 0;
+		int cities_with_physical = 0;
+		std::map<std::string, double> product_totals;
+		for (std::size_t index = 0; index < city_count; ++index) {
+			const ogs::PowerCityState& state = ws_.power_cities[index];
+			const ogs::City& city = ws_.cities[index];
+			const double ratio = state.demand_mwh > 0.0
+				? std::clamp(state.served_mwh / state.demand_mwh, 0.0, 1.0)
+				: 1.0;
+			if (index < ws_.buildings_by_city.size()) {
+				for (const int bi : ws_.buildings_by_city[index]) {
+					if (bi < 0
+							|| static_cast<std::size_t>(bi)
+								>= ws_.buildings.size()) {
+						continue;
+					}
+					const ogs::Building& building =
+						ws_.buildings[static_cast<std::size_t>(bi)];
+					if (!ogs::power_building_is_industrial(building)) {
+						continue;
+					}
+					industrial_buildings += 1;
+					std::string product;
+					if (building.output_product >= 0
+							&& static_cast<std::size_t>(building.output_product)
+								< ws_.product_names.size()) {
+						product = ws_.product_names[
+							static_cast<std::size_t>(
+								building.output_product)];
+					}
+					const double plan = ogs::power_physical_plan_mwh(
+						ws_.power_intensity_mwh_per_t, product, building);
+					if (plan <= 0.0) {
+						// Produto `absent`/sem intensidade: 0 declarado, nunca
+						// um numero inventado.
+						absent_buildings += 1;
+						continue;
+					}
+					modeled_buildings += 1;
+					product_totals[product] += plan;
+					if (!state.has_data) {
+						// Cidade sem dado: ausencia declarada; nao vira demanda.
+						unmodeled_total += plan;
+						continue;
+					}
+					physical_plan_by_city[index] += plan;
+					const double realized = plan * ratio;
+					physical_realized_by_city[index] += realized;
+					plan_total += plan;
+					realized_total += realized;
+					PhysicalEntry entry;
+					entry.mwh = plan;
+					entry.curtailed_mwh = std::max(0.0, plan - realized);
+					entry.city = city.id;
+					entry.building = building.id;
+					entry.product = product;
+					physical_entries.push_back(entry);
+				}
+			}
+			if (physical_plan_by_city[index] > 0.0) {
+				cities_with_physical += 1;
+			}
+		}
+		std::sort(physical_entries.begin(), physical_entries.end(),
+			[](const PhysicalEntry& a, const PhysicalEntry& b) {
+				if (a.mwh != b.mwh) {
+					return a.mwh > b.mwh;
+				}
+				if (a.city != b.city) {
+					return a.city < b.city;
+				}
+				if (a.building != b.building) {
+					return a.building < b.building;
+				}
+				return a.product < b.product;
+			});
+		Array top_consumers;
+		for (std::size_t slot = 0;
+				slot < physical_entries.size() && slot < 10; ++slot) {
+			const PhysicalEntry& entry = physical_entries[slot];
+			Dictionary row;
+			row["city"] = String(entry.city.c_str());
+			row["building"] = String(entry.building.c_str());
+			row["product"] = String(entry.product.c_str());
+			row["mwh_per_day"] = entry.mwh;
+			top_consumers.append(row);
+		}
+		std::vector<PhysicalEntry> curtailed_entries;
+		for (const PhysicalEntry& entry : physical_entries) {
+			if (entry.curtailed_mwh > 1e-9) {
+				curtailed_entries.push_back(entry);
+			}
+		}
+		std::sort(curtailed_entries.begin(), curtailed_entries.end(),
+			[](const PhysicalEntry& a, const PhysicalEntry& b) {
+				if (a.curtailed_mwh != b.curtailed_mwh) {
+					return a.curtailed_mwh > b.curtailed_mwh;
+				}
+				if (a.city != b.city) {
+					return a.city < b.city;
+				}
+				if (a.building != b.building) {
+					return a.building < b.building;
+				}
+				return a.product < b.product;
+			});
+		Array top_curtailed;
+		for (std::size_t slot = 0;
+				slot < curtailed_entries.size() && slot < 10; ++slot) {
+			const PhysicalEntry& entry = curtailed_entries[slot];
+			Dictionary row;
+			row["city"] = String(entry.city.c_str());
+			row["building"] = String(entry.building.c_str());
+			row["product"] = String(entry.product.c_str());
+			row["mwh_per_day"] = entry.mwh;
+			row["mwh_unserved_per_day"] = entry.curtailed_mwh;
+			top_curtailed.append(row);
+		}
+		Dictionary products;
+		for (const auto& row : product_totals) {
+			products[String(row.first.c_str())] = row.second;
+		}
+		by_building["physical_plan_mwh"] = plan_total;
+		by_building["physical_realized_mwh"] = realized_total;
+		by_building["physical_unmodeled_mwh"] = unmodeled_total;
+		by_building["cities_with_physical"] = cities_with_physical;
+		by_building["industrial_buildings"] = industrial_buildings;
+		by_building["modeled_buildings"] = modeled_buildings;
+		by_building["absent_buildings"] = absent_buildings;
+		by_building["products"] = products;
+		by_building["top_consumers"] = top_consumers;
+		by_building["top_curtailed"] = top_curtailed;
+		by_building["scope"] = String(
+			"industrial buildings; plan = capacity * output_scale * "
+			"clamp(last_utilization,0,1); modeled cities only");
+	}
 	Dictionary city_rows;
 	Dictionary nation_rows;
 	// Estrutura por naÃ§Ã£o (mapa vazio = naÃ§Ã£o sem rede declarada).
@@ -7101,6 +7294,12 @@ Dictionary EconomySim::get_power_status() const {
 		row["service_factor"] = city.power_service_factor;
 		row["power_cost_industry"] = city.power_cost_industry;
 		row["power_cost_per_value"] = city.power_cost_per_value;
+		// T1 (medicao): fisico do dia por cidade. So' com a flag; 0 honesto
+		// para cidade sem predio industrial/sem dado.
+		if (ws_.power_bybuilding) {
+			row["physical_plan_mwh"] = physical_plan_by_city[index];
+			row["physical_realized_mwh"] = physical_realized_by_city[index];
+		}
 		city_rows[String(city.id.c_str())] = row;
 		if (!state.has_data) {
 			continue;
@@ -7214,6 +7413,10 @@ Dictionary EconomySim::get_power_status() const {
 		nations_out[String(row.first.c_str())] = entry;
 	}
 	out["nations"] = nations_out;
+	// T1 (medicao): o mundo fisico so' com a flag; OFF nao ganha a chave.
+	if (ws_.power_bybuilding) {
+		out["by_building"] = by_building;
+	}
 	return out;
 }
 

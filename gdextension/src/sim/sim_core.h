@@ -535,6 +535,11 @@ public:
 	// t/MWh + folha da usina no salario-dia do mundo. Default OFF; sem flag o
 	// mundo, o save e o status ficam como antes.
 	void set_power_fuel(bool enabled);
+	// T1 da energia por predio: flag de MEDICAO (default OFF) e mapa
+	// produto -> MWh/t do dado `power_intensity_2026.json`. Nenhum dos dois e'
+	// lido pelo tick; o status `by_building` e' o unico consumidor.
+	void set_power_bybuilding(bool enabled);
+	void set_power_intensity(const std::map<std::string, double>& values);
 	// P1 (etapa 1): posta no mercado da cidade a tonelada de combustivel do
 	// dia de cada usina ja' despachada (t/dia por cidade x produto) e o sinal
 	// `desired`/`effective`. No-op com `power_fuel` OFF.

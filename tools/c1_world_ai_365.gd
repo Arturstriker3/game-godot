@@ -194,6 +194,11 @@ var _firms_own_cash_set := false
 # vale o rework.json (default DESLIGADO: o mundo anterior bit a bit).
 var _power_fuel_on := false
 var _power_fuel_set := false
+# T1 da energia por predio: medicao fisica do status (`--power-building=0/1` /
+# OGS_C1_POWER_BUILDING). Sem override vale o rework.json (default DESLIGADO:
+# OFF byte-identico; ON nao muda o tick, so' o status/by_building).
+var _power_building_on := false
+var _power_building_set := false
 # R2a (rework.banks): flags do bloco de bancos. Sem override vale o que o
 # rework.json declara (default do jogo = DESLIGADO). So laboratorio:
 # `--banks=0/1` (enabled), `--banks-capital=0/1`, `--banks-deposits=0/1`,
@@ -638,6 +643,10 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_POWER_FUEL") != "":
 		_power_fuel_on = OS.get_environment("OGS_C1_POWER_FUEL") != "0"
 		_power_fuel_set = true
+	if OS.get_environment("OGS_C1_POWER_BUILDING") != "":
+		_power_building_on = \
+			OS.get_environment("OGS_C1_POWER_BUILDING") != "0"
+		_power_building_set = true
 	if OS.get_environment("OGS_C1_R1_DIAG") != "":
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R3_DIAG") != "":
@@ -853,6 +862,9 @@ func _init() -> void:
 		elif arg.begins_with("--power-fuel="):
 			_power_fuel_on = arg.split("=", true, 1)[1] != "0"
 			_power_fuel_set = true
+		elif arg.begins_with("--power-building="):
+			_power_building_on = arg.split("=", true, 1)[1] != "0"
+			_power_building_set = true
 		elif arg.begins_with("--r1-diag"):
 			_r1_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
@@ -1475,6 +1487,10 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		"loss_pct": float(final.get("loss_pct", 0.0)),
 		"installed_mw_by_fuel": final.get("installed_mw_by_fuel", {}),
 		"generation_mwh_by_fuel": final.get("generation_mwh_by_fuel", {}),
+		# T1 da energia por predio: o nucleo so' publica `by_building` com a
+		# flag `power_bybuilding` ON. No OFF o dicionario sai vazio e o hash da
+		# trajetoria NAO muda (o digest nao le este bloco).
+		"by_building": final.get("by_building", {}),
 		# Leva P (etapa 1): consumo de combustivel do dia por fonte (t), taxa
 		# em t/MWh e o fallback de importacao. O status so' publica a chave com
 		# `power_fuel` ON (no OFF os mapas ficam vazios, sem chave nova no jogo).
@@ -1703,6 +1719,13 @@ func _make_world() -> Object:
 					"power_fuel", {})
 				power_block["enabled"] = _power_fuel_on
 				rework_params["power_fuel"] = power_block
+			# T1 da energia por predio: medicao do status, sem tick. O braco
+			# OFF continua sem a chave; ON so' acrescenta `by_building`.
+			if _power_building_set:
+				var pb_block: Dictionary = rework_params.get(
+					"power_bybuilding", {})
+				pb_block["enabled"] = _power_building_on
+				rework_params["power_bybuilding"] = pb_block
 			# R2a (rework.banks): A/B do capital/depositos. Sem override vale o
 			# rework.json (default do jogo = LIGADO desde o merge do R2).
 			if _banks_set or _banks_capital_set or _banks_deposits_set \
@@ -1894,6 +1917,14 @@ func _make_world() -> Object:
 					"enabled", false))
 			print("[c1] P usina: power_fuel=%s" % [
 				"1" if power_fuel_flag else "0"])
+			var pb_read: Variant = rework_params.get("power_bybuilding", {})
+			var pb_flag := false
+			if pb_read is Dictionary:
+				pb_flag = bool((pb_read as Dictionary).get("enabled", false))
+			else:
+				pb_flag = bool(pb_read)
+			print("[c1] T1 energia por predio: power_bybuilding=%s" % [
+				"1" if pb_flag else "0"])
 			print("[c1] R6b servicos por demanda: services_demand=%s" % [
 				"1" if bool(rework_params.get("services_demand", false)) else "0"])
 			print("[c1] R6c informalidade endogena: informality_endogenous=%s curva=%s d0=%.2f slope=%.2f hmax=%.2f" % [

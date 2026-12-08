@@ -66,6 +66,7 @@ add_library(opengs_sim STATIC
     src/sim/power/grid.cpp
     src/sim/power/plants.cpp
     src/sim/power/retail.cpp
+    src/sim/power_bybuilding.cpp
     src/sim/consumption.cpp
     src/sim/labor.cpp
     src/sim/services.cpp
@@ -263,6 +264,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_ports_day0.cpp
         tests/test_ports_budget.cpp
         tests/test_power_fuel.cpp
+        tests/test_power_bybuilding.cpp
         tests/test_b2b.cpp
     )
 

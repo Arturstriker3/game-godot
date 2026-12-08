@@ -9,9 +9,10 @@
   "counts": {
    "used": 10,
    "used_restricted": 0,
-   "citation_only": 1,
+   "citation_only": 6,
    "rejected": 6
-  }
+  },
+  "power_intensity_note": "Bloco gerado por tools/data/energy/build_power_intensity.py: as cinco fontes da intensidade eletrica por produto sao citacao (sem base redistribuida). IEA/IAI/EIA/SEMI entram na divida de creditos se a tela citar a intensidade."
  },
  "sources": [
   {
@@ -367,6 +368,111 @@
    },
    "status": "rejected",
    "reason": "não foi usada: o GPPD (CC BY 4.0) já cobre usina/MW/coordenada e a GEM adiciona uma atestação de não uso comercial por download."
+  },
+  {
+   "id": "iea_industry_tracking",
+   "title": "Industry tracking / energy efficiency indicators: aluminium, iron & steel, cement, chemicals, pulp & paper, textiles",
+   "publisher": "International Energy Agency (IEA)",
+   "url": "https://www.iea.org/energy-system/industry",
+   "accessed_at_utc": null,
+   "reference_period": "Aluminium Tracking; Iron and Steel Technology Roadmap (2020); Technology Roadmap: Cement (2018); Chemicals, Pulp & Paper e Textiles (Tracking)",
+   "license": {
+    "name": "citacao de faixas publicadas; base nao redistribuida",
+    "url": "https://www.iea.org/terms",
+    "commercial_ok": true,
+    "verified_on": "2026-12-08",
+    "evidence": "apenas as faixas MWh/t publicadas nos relatorios sao citadas; nenhum arquivo da IEA e' redistribuido"
+   },
+   "citation": "IEA. Aluminium Tracking; Iron and Steel Technology Roadmap; Technology Roadmap: Cement; Chemicals/Pulp & Paper/Textiles Tracking. Citacao de faixas, 2026.",
+   "used_in": [
+    "data/definitions/energy/power_intensity_2026.json"
+   ],
+   "transform": "faixa publicada do grupo -> valor do produto declarado na tabela §2.3 do desenho; nenhuma calibracao",
+   "status": "citation_only"
+  },
+  {
+   "id": "iai_aluminium",
+   "title": "Primary Aluminium Smelting Energy Intensity",
+   "publisher": "International Aluminium Institute (IAI)",
+   "url": "https://international-aluminium.org/statistics/primary-aluminium-smelting-energy-intensity/",
+   "accessed_at_utc": null,
+   "reference_period": "estatistica publica de intensidade energetica",
+   "license": {
+    "name": "citacao de um numero factual; base nao redistribuida",
+    "url": "https://international-aluminium.org/terms-of-use/",
+    "commercial_ok": true,
+    "verified_on": "2026-12-08",
+    "evidence": "apenas a faixa 13-16 MWh/t e' citada, com atribuicao"
+   },
+   "citation": "International Aluminium Institute. Primary Aluminium Smelting Energy Intensity (statistics).",
+   "used_in": [
+    "data/definitions/energy/power_intensity_2026.json"
+   ],
+   "transform": "cross-check do aluminio com a IEA (13-16 MWh/t)",
+   "status": "citation_only"
+  },
+  {
+   "id": "eia_refinery",
+   "title": "Refinery energy consumption (EIA-820/923 scale)",
+   "publisher": "U.S. Energy Information Administration (EIA)",
+   "url": "https://www.eia.gov/refinery/",
+   "accessed_at_utc": null,
+   "reference_period": "escala EIA-820/923",
+   "license": {
+    "name": "dominio publico (governo dos EUA)",
+    "url": "https://www.eia.gov/about/copyrights_reuse.php",
+    "commercial_ok": true,
+    "verified_on": "2026-12-08",
+    "evidence": "dados do governo dos EUA sao de dominio publico"
+   },
+   "citation": "U.S. Energy Information Administration. Refinery energy consumption, EIA-820/923 scale.",
+   "used_in": [
+    "data/definitions/energy/power_intensity_2026.json"
+   ],
+   "transform": "faixa 0,1-0,2 MWh/t de cru aplicada a gasolina/diesel/jet_fuel",
+   "status": "citation_only"
+  },
+  {
+   "id": "semi_wafer_energy",
+   "title": "Semiconductor wafer energy use: 800-1.500 kWh por wafer 300 mm; 0,34 kWh/cm2",
+   "publisher": "SEMI / Silicon Analysts / Stanford (2025)",
+   "url": "https://www.semi.org/",
+   "accessed_at_utc": null,
+   "reference_period": "2023-2025 (faixas publicadas)",
+   "license": {
+    "name": "citacao de faixas publicadas; conversao declarada",
+    "url": "https://www.semi.org/en/standards",
+    "commercial_ok": true,
+    "verified_on": "2026-12-08",
+    "evidence": "apenas as faixas kWh/wafer e kWh/cm2 sao citadas; a conversao para MWh/t e' declarada no arquivo"
+   },
+   "citation": "SEMI / Silicon Analysts / Stanford (2025). Wafer energy use (800-1.500 kWh/wafer 300 mm; 0,34 kWh/cm2).",
+   "used_in": [
+    "data/definitions/energy/power_intensity_2026.json"
+   ],
+   "transform": "1.000 kWh/wafer / 0,128 kg/wafer = 7.812,5 kWh/kg; valor usado 7.830 MWh/t (unico `derived` da tabela)",
+   "status": "citation_only"
+  },
+  {
+   "id": "process_range_declared",
+   "title": "Faixas de processo declaradas no desenho da energia por predio (cobre, alimentos, farma, montagem, PCI, militar)",
+   "publisher": "OpenGS Game — power_bybuilding_design.md §2.3",
+   "url": null,
+   "accessed_at_utc": null,
+   "reference_period": "desenho de 2026-12-08",
+   "license": {
+    "name": "declaracao interna; nenhuma base publicada redistribuida",
+    "commercial_ok": true,
+    "verified_on": "2026-12-08",
+    "evidence": "o desenho marca 'S' mas o §11 nao lista publicacao especifica para estes grupos; a lacuna fica declarada"
+   },
+   "citation": "OpenGS Game. Energia por predio — faixas de processo declaradas (power_bybuilding_design.md §2.3).",
+   "used_in": [
+    "data/definitions/energy/power_intensity_2026.json"
+   ],
+   "transform": "faixa de processo do desenho -> valor do produto; sem fonte publica",
+   "status": "citation_only",
+   "reason": "lacuna declarada: o desenho marca S mas nao cita publicacao; nao se inventa fonte nem se redistribui base"
   }
  ]
 }

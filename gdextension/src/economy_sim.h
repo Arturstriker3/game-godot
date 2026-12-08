@@ -443,6 +443,13 @@ public:
 		bool only_missing);
 	/** Sobrescreve parâmetros de regra pelo nome do campo (laboratório). */
 	int set_power_params(const Dictionary& values);
+	/**
+	 * T1 da energia por prédio: flag de MEDIÇÃO (default OFF) e mapa
+	 * produto → MWh/t do dado `power_intensity_2026.json`. Nenhum dos dois é
+	 * lido pelo tick; o status `by_building` é o único consumidor.
+	 */
+	int set_power_bybuilding(bool enabled);
+	int set_power_intensity(const Dictionary& values);
 	/** Teste/depuração: força o estado de conexão de uma cidade. */
 	bool set_power_city(const String& city_id, int connection, double line_mw,
 		double access_pct);

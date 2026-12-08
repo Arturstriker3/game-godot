@@ -39,6 +39,10 @@ const HYDRO_PATH := "res://data/definitions/energy/hydro_potential.json"
 const PARAMS_PATH := "res://data/definitions/energy/power_params.json"
 const DEMAND_PATH := "res://data/definitions/energy/national_demand.json"
 const INTERCONNECTS_PATH := "res://data/definitions/energy/interconnects.json"
+## T1 da energia por predio (power_bybuilding_design.md §2.3/§9): intensidade
+## eletrica por produto em MWh/t. DADO declarado; o nucleo so' LE com a flag
+## `rework.power_bybuilding` ON (medicao do status, sem tocar no tick).
+const INTENSITY_PATH := "res://data/definitions/energy/power_intensity_2026.json"
 
 const HOURS_PER_DAY := 24.0
 const DAYS_PER_YEAR := 365.0
@@ -50,6 +54,7 @@ var _hydro: Dictionary = {}
 var _params: Dictionary = {}
 var _demand: Dictionary = {}
 var _interconnects: Array = []
+var _intensity: Dictionary = {}
 var _loaded := false
 
 
@@ -64,8 +69,35 @@ func load_data() -> bool:
 	_demand = _read_dict(DEMAND_PATH).get("by_nation", {})
 	var links: Variant = _read_dict(INTERCONNECTS_PATH).get("links", [])
 	_interconnects = links if typeof(links) == TYPE_ARRAY else []
+	_intensity = _load_power_intensity()
 	_loaded = true
 	return not _access.is_empty() or not _plants.is_empty()
+
+
+## Tabela MWh/t por produto (`by_product[]`). Linhas `absent` ficam de fora:
+## consumo 0 declarado, nunca um numero inventado. O mapa e' aplicado no nucleo
+## pelo `set_power_intensity` e so' e' LIDO pelo status com a flag ON.
+func _load_power_intensity() -> Dictionary:
+	var doc := _read_dict(INTENSITY_PATH)
+	var rows: Variant = doc.get("by_product", [])
+	var out: Dictionary = {}
+	if typeof(rows) != TYPE_ARRAY:
+		return out
+	for row_value: Variant in rows:
+		if typeof(row_value) != TYPE_DICTIONARY:
+			continue
+		var row: Dictionary = row_value
+		if String(row.get("data_status", "")) == "absent":
+			continue
+		var raw: Variant = row.get("mwh_per_t")
+		if typeof(raw) != TYPE_FLOAT and typeof(raw) != TYPE_INT:
+			continue
+		var value := float(raw)
+		var id := String(row.get("id", ""))
+		if id.is_empty() or value <= 0.0 or not is_finite(value):
+			continue
+		out[id] = value
+	return out
 
 
 func _read_dict(path: String) -> Dictionary:
@@ -172,6 +204,11 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 
 	var applied := int(sim.set_power_definitions(nations, city_defs,
 		_params.get("params", {}), only_missing))
+	# T1 (energia por predio): tabela produto -> MWh/t. Nao muda o tick; o
+	# status `by_building` so' a le com `rework.power_bybuilding` ON.
+	var intensity_applied := 0
+	if sim.has_method("set_power_intensity"):
+		intensity_applied = int(sim.set_power_intensity(_intensity))
 	# E5 (D-117): interconexões do ano-base (dado derivado). `only_missing`
 	# preserva as linhas de um save v36; save v35 chega sem elas e recebe o
 	# ano-base aqui (a ausência anterior era declarada).
@@ -191,6 +228,7 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		"park_mw_by_fuel": park_by_fuel,
 		"cap_mw_by_fuel": cap_by_fuel,
 		"cities_with_solar_month": solar_source,
+		"intensity_products": intensity_applied,
 		"only_missing": only_missing,
 		"interconnect_links_data": _interconnects.size(),
 		"interconnect_links_applied": links_applied,

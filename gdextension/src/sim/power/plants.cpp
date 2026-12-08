@@ -659,6 +659,26 @@ void SimCore::set_power_params(const std::map<std::string, double>& values) {
 	ws_.power_params.apply(values);
 }
 
+void SimCore::set_power_bybuilding(bool enabled) {
+	// T1 (medicao): o tick nao le esta flag. OFF mantem o status sem chave
+	// nova; ON publica `by_building` calculado no `get_power_status`.
+	ws_.power_bybuilding = enabled;
+}
+
+void SimCore::set_power_intensity(
+		const std::map<std::string, double>& values) {
+	// Dado declarado (`power_intensity_2026.json`): so' entram produtos com
+	// valor finito e > 0; `absent` fica fora do mapa (consumo 0).
+	ws_.power_intensity_mwh_per_t.clear();
+	for (const auto& row : values) {
+		if (row.first.empty() || !std::isfinite(row.second)
+				|| row.second <= 0.0) {
+			continue;
+		}
+		ws_.power_intensity_mwh_per_t[row.first] = row.second;
+	}
+}
+
 void SimCore::set_power_fuel(bool enabled) {
 	// Leva P (etapa 1): liga a compra do combustivel DENTRO do mercado (demanda
 	// postada em `phase_power`, antes das camadas de comercio), a massa em

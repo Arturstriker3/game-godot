@@ -2073,6 +2073,15 @@ struct WorldState {
 	double power_fuel_consumed_t[kPowerFuelCount] = {};
 	double power_fuel_local_t[kPowerFuelCount] = {};
 	double power_fuel_import_t[kPowerFuelCount] = {};
+	// T1 da energia por predio (power_bybuilding_design.md §2.2/§9): flag de
+	// MEDICAO. LIGADA so' pelo bloco `power_bybuilding` do rework/CLI; o status
+	// ganha `by_building` (fisico planejado/realizado por cidade) e o tick NAO
+	// le esta flag. DESLIGADA = nenhuma chave nova, mundo identico.
+	bool power_bybuilding = false;
+	// Intensidade eletrica por produto em MWh/t (data/definitions/energy/
+	// power_intensity_2026.json, carregada pelo PowerService). Regra declarada,
+	// nao persistida; vazia sem o arquivo. So' a medicao do status le o mapa.
+	std::map<std::string, double> power_intensity_mwh_per_t;
 	// ESCALA §19.13 (rework.external.b2b_v1): contadores do dia do canal B2B,
 	// indexados por produto (t/dia). `b2b_demand_t` e' o fluxo modelado por
 	// produto (city_input_demand sem a parcela de varejo); `b2b_posted_t` e' o
