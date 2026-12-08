@@ -1276,6 +1276,30 @@ bool mothball(WorldState& ws, SimCore& core, const std::string& city_id,
 	return true;
 }
 
+double reopen_cost(const WorldState& ws, const Building& building,
+		double demand) {
+	const double rate = std::max(0.0, ws.crisis.reopen_cost_per_capacity);
+	const double nominal = std::max(0.0, building.capacity);
+	// OFF: caminho legado, expressao por expressao.
+	if (!ws.day0_goods) {
+		return nominal * rate;
+	}
+	// §17.14/§17.16 (C-REOPEN): o premio de reabertura acompanha o porte que a
+	// planta REALIZA/PRECISA, nao o nome da capacidade. A capacidade operada
+	// (output_scale) e a eficiencia corrente entram uma vez; a demanda a
+	// servir e' o fluxo do mercado do produto, capado pelo que a planta
+	// consegue operar. Nao ha piso inventado: sem demanda e sem operacao
+	// recente nao ha porte a reabrir.
+	const double operable = nominal
+		* std::clamp(building.output_scale, 0.0, 1.0);
+	const double realized = operable
+		* std::clamp(building.last_utilization, 0.0, 1.0)
+		* std::clamp(building.production_efficiency, 0.0, 1.0);
+	const double needed = std::isfinite(demand)
+		? std::clamp(demand, 0.0, operable) : 0.0;
+	return std::clamp(std::max(realized, needed), 0.0, operable) * rate;
+}
+
 bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 		const std::string& building_id, std::string* error) {
 	(void)core;
@@ -1293,8 +1317,13 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 		}
 		return false;
 	}
-	const double cost = std::max(0.0, building->capacity)
-		* std::max(0.0, ws.crisis.reopen_cost_per_capacity);
+	double demand = 0.0;
+	if (building->output_product >= 0
+			&& building->output_product < ws.products) {
+		const Market& market = city->markets[building->output_product];
+		demand = std::max(0.0, std::max(market.desired, market.demand));
+	}
+	const double cost = reopen_cost(ws, *building, demand);
 	const double paid = debit_owner(ws, *city, *building, cost);
 	if (paid + 1e-9 < cost) {
 		if (paid > 0.0) {
@@ -1414,10 +1443,16 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 			} else {
 				building.mothball_unpaid_days = 0;
 			}
-			const double price = building.output_product >= 0
-				&& building.output_product < ws.products
+			const bool output_known = building.output_product >= 0
+				&& building.output_product < ws.products;
+			const double price = output_known
 				? std::max(0.0,
 					city->markets[building.output_product].price) : 0.0;
+			const double demand = output_known
+				? std::max(0.0,
+					std::max(city->markets[building.output_product].desired,
+						city->markets[building.output_product].demand))
+				: 0.0;
 			const double unit = std::max(0.0, building.capacity) > 1e-9
 				? (std::max(0.0, building.opex)
 					+ std::max(0.0, building.jobs)
@@ -1432,9 +1467,7 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 			if (building.reopen_signal_days
 					>= std::max(1, ws.crisis.reopen_signal_days)
 					&& owner_cash(ws, *city, building) + 1e-9
-						>= std::max(0.0, building.capacity)
-							* std::max(0.0,
-								ws.crisis.reopen_cost_per_capacity)) {
+						>= reopen_cost(ws, building, demand)) {
 				reopen(ws, core, building.city, building.id, nullptr);
 			}
 			if (building.mothball_unpaid_days

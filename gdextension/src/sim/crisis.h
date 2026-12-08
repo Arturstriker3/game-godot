@@ -58,6 +58,15 @@ bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, double share, std::string* error);
 bool mothball(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, std::string* error);
+// §17.14/§17.16 (C-REOPEN): custo de reabrir o predio. Com `day0_goods` OFF
+// mantem o legado `capacidade x reopen_cost_per_capacity` (byte-identico).
+// ON usa o porte REALIZADO/NECESSARIO em t/dia — o MAIOR entre a producao
+// recente (capacidade operada x ultima utilizacao x eficiencia) e a demanda a
+// servir (`demand`, capada pela capacidade operada) — nunca a capacidade
+// nominal. Sem demanda e sem operacao recente o custo e' zero: nao ha porte a
+// reabrir (o chamador so' reabre com shortage/sinal downstream).
+double reopen_cost(const WorldState& ws, const Building& building,
+	double demand);
 bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, std::string* error);
 // Leilão imediato (teste/validação). Se não houver comprador, o prédio é

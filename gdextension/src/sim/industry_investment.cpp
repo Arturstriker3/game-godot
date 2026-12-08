@@ -657,8 +657,10 @@ void SimCore::industry_investment_monthly(City& city) {
 				/ building.capacity
 			: 0.0;
 		const bool price_ok = market.price > unit * 1.05 && unit > 0.0;
-		const double reopen_cost = std::max(0.0, building.capacity)
-			* std::max(0.0, ws_.crisis.reopen_cost_per_capacity);
+		// §17.14/§17.16 (C-REOPEN): o premio acompanha o porte
+		// realizado/necessario (producao recente x demanda a servir), nao a
+		// capacidade nominal que o P2 inflou. OFF mantem a formula legada.
+		const double reopen_cost = crisis::reopen_cost(ws_, building, demand);
 		// §17.14 (C-REOPEN): com `day0_goods` ON, a demanda insatisfeita do
 		// produto em QUALQUER cidade da nação (ou a falta declarada por uma
 		// planta ativa, propagada pela BOM) também reabre — o sinal é o

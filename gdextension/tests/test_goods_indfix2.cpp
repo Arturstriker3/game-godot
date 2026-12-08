@@ -14,6 +14,7 @@
 #include "pocket_world.h"
 
 #include "sim/agriculture_demand.h"
+#include "sim/crisis.h"
 #include "sim/goods_demand.h"
 #include "sim/goods_seed.h"
 #include "sim/sim_constants.h"
@@ -217,6 +218,45 @@ TEST_CASE(
 	CHECK(world.ws.produced_today[world.iron] == Approx(0.0).epsilon(kEps));
 }
 
+TEST_CASE(
+	"§17.14 C-ROOT-STOCK: bootstrap da raiz usa a demanda, nao a capacidade") {
+	ChainWorld world;
+	world.ws.goods_demand_prev[world.car] = 4.0;
+	ogs::City& city = world.city();
+	REQUIRE(world.mine() != nullptr);
+	// Capacidade nominal grande contra demanda pequena: o bootstrap nao pode
+	// produzir 3 x capacidade (o dump do d1 do gas, gas_diag §1.2).
+	world.mine()->capacity = 1000.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	city.markets[world.iron].stock = 0.0;
+	city.markets[world.iron].sold_prev = 0.0;
+	city.markets[world.steel].stock = 0.0;
+	city.markets[world.steel].sold_prev = 0.0;
+	city.markets[world.car].stock = 0.0;
+	city.markets[world.car].sold_prev = 4.0;
+
+	world.core.phase_production();
+	// realizacao = 4/4 = 1; need car=4 -> steel=4 -> iron=4.
+	// alvo = 4 + (3*4 - 0)*0,5 = 10 (nao 3 x 1000 = 3000).
+	CHECK(world.ws.produced_today[world.iron] == Approx(10.0).epsilon(1e-6));
+
+	// Sem demanda (realizacao 0) e com estoque de abertura acima do piso de
+	// primeira oferta: o bootstrap para (nao despeja capacidade).
+	world.ws.goods_demand_prev[world.car] = 0.0;
+	city.markets[world.car].sold_prev = 0.0;
+	city.markets[world.iron].stock = 1000.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	world.ws.produced_today[world.iron] = 0.0;
+	world.ws.produced_today[world.steel] = 0.0;
+	world.ws.produced_today[world.car] = 0.0;
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[world.iron] == Approx(0.0).epsilon(kEps));
+}
+
 TEST_CASE("§17.14 C-DERIVED-DEMAND: downstream parado nao hiberna a raiz") {
 	ChainWorld world;
 	enable_industry(world.core);
@@ -356,6 +396,57 @@ TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
 	off.core.industry_investment_monthly(off_city);
 	CHECK(off_reopened->mothballed);
 	CHECK(off.ws.crisis_reopens == 0);
+}
+
+TEST_CASE(
+	"§17.14 C-REOPEN: custo segue o porte realizado/necessario, nao a capacidade") {
+	ogs::test::PocketWorld world;
+	world.ws.day0_goods = true;
+	const int oil = world.product("oil");
+	REQUIRE(oil >= 0);
+	ogs::City& city = world.ws.cities[0];
+	ogs::Building mine;
+	mine.id = "AGRA_OIL_COST";
+	mine.city = city.id;
+	mine.owner = "state";
+	mine.recipe = -1;
+	mine.input_product = -1;
+	mine.output_product = oil;
+	mine.capacity = 100.0;
+	mine.output_scale = 1.0;
+	mine.last_utilization = 0.1;  // 10 t/dia realizadas
+	mine.production_efficiency = 1.0;
+	mine.mothballed = true;
+	world.ws.buildings.push_back(mine);
+	world.core.rebuild_indexes();
+	ogs::Building* stored = world.building("AGRA_OIL_COST");
+	REQUIRE(stored != nullptr);
+	world.ws.crisis.reopen_cost_per_capacity = 20.0;
+
+	// Realizado = 100 x 1 x 0,1 x 1 = 10 t/dia. Demanda a servir 2:
+	// custo = 10 x 20 = 200 (legado seria 100 x 20 = 2000).
+	CHECK(ogs::crisis::reopen_cost(world.ws, *stored, 2.0)
+		== Approx(200.0));
+	// Demanda 50 > realizado: custo = 50 x 20 = 1000.
+	CHECK(ogs::crisis::reopen_cost(world.ws, *stored, 50.0)
+		== Approx(1000.0));
+	// Demanda acima do porte operavel: capada em 100 -> 2000.
+	CHECK(ogs::crisis::reopen_cost(world.ws, *stored, 500.0)
+		== Approx(2000.0));
+	// OFF: legado, capacidade nominal x taxa.
+	world.ws.day0_goods = false;
+	CHECK(ogs::crisis::reopen_cost(world.ws, *stored, 2.0)
+		== Approx(2000.0));
+	world.ws.day0_goods = true;
+
+	// A acao de reabrir cobra o MESMO porte (fonte unica da formula).
+	city.government_budget = 5000.0;
+	city.markets[oil].desired = 2.0;
+	city.markets[oil].demand = 0.0;
+	REQUIRE(ogs::crisis::reopen(world.ws, world.core, city.id, stored->id,
+		nullptr));
+	CHECK(stored->reopen_paid_today == Approx(200.0));
+	CHECK(world.ws.crisis_reopen_paid == Approx(200.0));
 }
 
 TEST_CASE(

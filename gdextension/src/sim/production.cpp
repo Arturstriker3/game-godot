@@ -545,10 +545,7 @@ void SimCore::phase_production() {
 					// o estoque-alvo das demais indústrias. Antes repunha a
 					// capacidade cheia TODO dia (mesmo com estoque formado),
 					// então a usina sem venda enchia o estoque pagando
-					// folha/opex/insumo até fechar (diagnóstico t141). A
-					// extração primária mantém o bootstrap legado: o minério
-					// parado no chão não tem custo de insumo comprado e é o
-					// que dá liquidez ao mercado.
+					// folha/opex/insumo até fechar (diagnóstico t141).
 					const double bootstrap_floor = 0.5 * kProductionMarginFloor
 						* effective_capacity * capacity_share * labor
 						* power_factor;
@@ -556,18 +553,75 @@ void SimCore::phase_production() {
 						target = stock_before < bootstrap_floor
 							? effective_capacity : 0.0;
 					} else if (ws_.day0_goods) {
-						// §17.14 (C-ROOT-STOCK): a raiz primaria nao produz
-						// capacidade cheia quando o estoque de abertura ja'
-						// cobre o alvo. Sem `sold_prev`, a taxa diaria de
-						// referencia e' a propria capacidade efetiva; o alvo
-						// de estoque e' `inventory_cover_days` dias dela e a
-						// reposicao usa `inventory_recovery` (os mesmos knobs
-						// do caminho com venda). Estoque >= alvo => 0.
-						const double stock_target = effective_capacity
-							* std::max(0.0, ws_.inventory_cover_days);
-						target = std::max(0.0,
-							(stock_target - stock_before)
-								* std::max(0.0, ws_.inventory_recovery));
+						// §17.14 (C-ROOT-STOCK / C-DERIVED-DEMAND): a raiz
+						// primária sem `sold_prev` referencia a DEMANDA do bem
+						// na nação — a financiada dos finais
+						// (`national_demand`) ou a derivada da BOM
+						// (`national_derived`), as MESMAS fontes e a MESMA
+						// janela do alvo derivado acima. Antes a taxa diária
+						// era a capacidade efetiva: com a âncora de capacidade
+						// do gás (23x a demanda mundial) isso despejava
+						// 3 x capacidade no d1 (28 dias de venda mundial) e o
+						// estoque resultante zerava o alvo por semanas
+						// (diagnóstico gas_diag §1.2). O estoque do consumidor
+						// e' o NACIONAL, como no alvo derivado.
+						double demand_rate = 0.0;
+						bool derived_rate_applied = false;
+						const std::size_t product_at =
+							static_cast<std::size_t>(building.output_product);
+						if (demand_prev_ready) {
+							const auto demand_found =
+								national_demand.find(city.nation);
+							if (demand_found != national_demand.end()
+									&& product_at
+										< demand_found->second.size()) {
+								demand_rate = std::max(demand_rate,
+									std::max(0.0,
+										demand_found->second[product_at]));
+							}
+							const auto derived_found =
+								national_derived.find(city.nation);
+							if (derived_found != national_derived.end()
+									&& product_at
+										< derived_found->second.size()) {
+								const double derived_need = std::max(0.0,
+									derived_found->second[product_at]);
+								if (derived_need > demand_rate) {
+									demand_rate = derived_need;
+									derived_rate_applied = true;
+								}
+							}
+						}
+						if (demand_rate > 1e-9) {
+							double national_stock_before = stock_before;
+							const auto stock_found =
+								national_stock.find(city.nation);
+							if (stock_found != national_stock.end()
+									&& product_at
+										< stock_found->second.size()) {
+								national_stock_before =
+									stock_found->second[product_at];
+							}
+							target =
+								goods_demand::target_with_demand_flow(
+									demand_rate, national_stock_before,
+									ws_.inventory_cover_days,
+									ws_.inventory_recovery);
+							if (!(target > 0.0)) {
+								target = 0.0;
+							}
+							if (derived_rate_applied) {
+								++city.industry_diag_derived_demand;
+							}
+						} else {
+							// Sem demanda ainda (d1 antes do primeiro
+							// consumo, ou nação sem sinal): vale o piso de
+							// PRIMEIRA oferta do ramo industrial. Com o
+							// estoque de abertura já acima dele a produção é
+							// zero; nenhum número calibrado novo.
+							target = stock_before < bootstrap_floor
+								? effective_capacity : 0.0;
+						}
 					} else {
 						target = effective_capacity;
 					}
@@ -616,9 +670,9 @@ void SimCore::phase_production() {
 				}
 				// C-COAL-SCALE: o alvo derivado da BOM pode passar da
 				// capacidade SEMEADA, mas nunca do teto do depósito. O
-				// bootstrap (sold_prev <= 0) continua dimensionado pela
-				// capacidade semeada (bloco acima) — o teto só libera a
-				// demanda, não inventa produção.
+				// bootstrap (sold_prev <= 0) segue a demanda do bem na nação
+				// (bloco acima) e a planta rateia por capacidade — o teto só
+				// libera a demanda, não inventa produção.
 				target = std::clamp(target, 0.0, extraction_ceiling);
 				// D-125 (correção): a eficiência limita a CAPACIDADE da planta,
 				// não o alvo de vendas. O alvo já vem em toneladas de mercado
