@@ -1507,9 +1507,9 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		"installed_mw_by_fuel": final.get("installed_mw_by_fuel", {}),
 		"generation_mwh_by_fuel": final.get("generation_mwh_by_fuel", {}),
 		# T1 da energia por predio: o nucleo so' publica `by_building` com a
-		# flag `power_bybuilding` ON. No OFF o dicionario sai vazio e o hash da
-		# trajetoria NAO muda (o digest nao le este bloco).
-		"by_building": final_by_building,
+		# flag `power_bybuilding` ON. No OFF a chave NAO entra no JSON
+		# ("ausencia declarada"; c1 do gate) e o hash da trajetoria nao muda
+		# (o digest nao le este bloco).
 		# T1: d0 (antes do 1o tick), d1 (1a amostra), fecho e maximo da serie.
 		# -1 = flag OFF (ausencia declarada; nao se inventa 0 como medicao).
 		"physical_plan_mwh_day0": _power_day0_physical,
@@ -1546,6 +1546,8 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 	# T2 da energia por predio: retrato por cidade (ancora, bloco alocado,
 	# fisico, razao de composicao, referencia e fator elastico) SO' com a flag
 	# ON. No OFF a chave nao existe e o JSON continua o de antes.
+	if final.has("by_building"):
+		digest["by_building"] = final_by_building
 	if not final_by_building.is_empty():
 		digest["cities"] = final.get("cities", {})
 	return digest

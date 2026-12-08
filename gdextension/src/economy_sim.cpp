@@ -7126,9 +7126,12 @@ Dictionary EconomySim::get_power_status() const {
 		double elastic_reduction_total = 0.0;
 		double elastic_factor_sum = 0.0;
 		int elastic_cities = 0;
+		double cost_unattributed_total = 0.0;
+		double cost_fallback_total = 0.0;
+		int fallback_cities = 0;
 		std::set<std::string> capped_products;
 		std::map<std::string, double> product_raw_weighted;
-		std::map<std::string, double> product_capacity;
+		std::map<std::string, double> product_output_t;
 		std::map<std::string, double> nation_anchor;
 		std::map<std::string, double> nation_physical;
 		std::map<std::string, double> nation_demand;
@@ -7165,31 +7168,51 @@ Dictionary EconomySim::get_power_status() const {
 							static_cast<std::size_t>(
 								building.output_product)];
 					}
-					const double plan = ogs::power_physical_plan_mwh(
-						ws_.power_intensity_mwh_per_t, product, building);
-					if (plan <= 0.0) {
+					// T2 (c4): o fisico do dia e' o plano calculado no
+					// `phase_power` (operacao do dia anterior) - o MESMO que a
+					// composicao e a conta usam. Recalcular aqui com a
+					// `last_utilization` de hoje misturava dois dias e a soma
+					// das cidades nao fechava com este cabecalho. Antes do
+					// primeiro tick (status do dia 0) o plano ainda nao existe:
+					// cai na formula declarada (capacidade x operacao).
+					const auto intensity_row =
+						ws_.power_intensity_mwh_per_t.find(product);
+					const bool has_intensity =
+						intensity_row != ws_.power_intensity_mwh_per_t.end()
+						&& std::isfinite(intensity_row->second)
+						&& intensity_row->second > 0.0;
+					const double plan = ws_.power_plan_ready
+						? building.power_plan_mwh
+						: ogs::power_physical_plan_mwh(
+							ws_.power_intensity_mwh_per_t, product,
+							building);
+					// T2: a conta atribuida e o share cru por produto valem
+					// mesmo que a utilizacao de HOJE (`plan`) tenha caido a 0:
+					// o custo foi atribuido no `phase_power` com o plano do
+					// dia. A media do share e' ponderada por t/dia (saida).
+					energy_cost_total += building.power_energy_cost;
+					const double plan_t = has_intensity
+						? plan / intensity_row->second
+						: 0.0;
+					if (plan_t > 1e-12
+							&& building.power_cost_share_raw > 0.0) {
+						product_output_t[product] += plan_t;
+						product_raw_weighted[product] += plan_t
+							* building.power_cost_share_raw;
+					}
+					if (!has_intensity) {
 						// Produto `absent`/sem intensidade: 0 declarado, nunca
 						// um numero inventado.
 						absent_buildings += 1;
 						continue;
 					}
+					if (plan <= 0.0) {
+						// Predio modelado sem plano no dia (utilizacao 0):
+						// contribui 0 para o fisico.
+						continue;
+					}
 					modeled_buildings += 1;
 					product_totals[product] += plan;
-					// T2: conta atribuida ao predio e share cru por produto
-					// (ponderado pela capacidade, como a media de preco).
-					energy_cost_total += building.power_energy_cost;
-					const double capacity = std::max(0.0,
-						building.capacity);
-					if (capacity > 0.0
-							&& building.power_cost_share_raw > 0.0) {
-						product_capacity[product] += capacity;
-						product_raw_weighted[product] += capacity
-							* building.power_cost_share_raw;
-						if (building.power_cost_share_raw
-								>= cost_cap - 1e-12) {
-							capped_products.insert(product);
-						}
-					}
 					if (!state.has_data) {
 						// Cidade sem dado: ausencia declarada; nao vira demanda.
 						unmodeled_total += plan;
@@ -7223,6 +7246,15 @@ Dictionary EconomySim::get_power_status() const {
 				nation_demand[city.nation] += state.demand_mwh;
 				nation_industry[city.nation] +=
 					state.demand_industry_mwh;
+				const double bill = city.power_cost_industry;
+				cost_unattributed_total += std::max(0.0,
+					bill - state.power_cost_buildings);
+				cost_fallback_total += state.power_cost_fallback;
+				if (state.demand_physical_mwh <= 1e-12
+						&& bill > 1e-12
+						&& state.power_cost_fallback > 1e-12) {
+					fallback_cities += 1;
+				}
 			}
 		}
 		std::sort(physical_entries.begin(), physical_entries.end(),
@@ -7328,9 +7360,13 @@ Dictionary EconomySim::get_power_status() const {
 		}
 		Dictionary raw_shares;
 		for (const auto& row : product_raw_weighted) {
-			const double capacity = product_capacity[row.first];
-			raw_shares[String(row.first.c_str())] = capacity > 1e-12
-				? row.second / capacity : 0.0;
+			const double output = product_output_t[row.first];
+			const double raw = output > 1e-12
+				? row.second / output : 0.0;
+			raw_shares[String(row.first.c_str())] = raw;
+			if (raw >= cost_cap - 1e-12) {
+				capped_products.insert(row.first);
+			}
 		}
 		Array capped_list;
 		for (const std::string& product : capped_products) {
@@ -7355,6 +7391,10 @@ Dictionary EconomySim::get_power_status() const {
 		by_building["capped_products_list"] = capped_list;
 		by_building["energy_cost_share_raw"] = raw_shares;
 		by_building["energy_cost_total"] = energy_cost_total;
+		by_building["energy_cost_unattributed"] =
+			cost_unattributed_total;
+		by_building["energy_cost_fallback_total"] = cost_fallback_total;
+		by_building["energy_cost_fallback_cities"] = fallback_cities;
 		by_building["top_consumers"] = top_consumers;
 		by_building["top_curtailed"] = top_curtailed;
 		by_building["scope"] = String(
@@ -7415,10 +7455,16 @@ Dictionary EconomySim::get_power_status() const {
 			row["demand_industry_mwh"] = state.demand_industry_mwh;
 			row["demand_physical_mwh"] = state.demand_physical_mwh;
 			row["composition_factor"] = state.composition_factor;
+			row["composition_share_ratio"] =
+				state.composition_share_ratio;
 			row["reference_cost"] = state.reference_cost;
 			row["elastic_factor"] = state.elastic_factor;
 			row["elastic_reduction_mwh"] =
 				state.elastic_reduction_mwh;
+			row["power_cost_buildings"] = state.power_cost_buildings;
+			row["energy_cost_unattributed"] = std::max(0.0,
+				city.power_cost_industry - state.power_cost_buildings);
+			row["power_cost_fallback"] = state.power_cost_fallback;
 			row["has_industrial_buildings"] =
 				index < city_has_industrial.size()
 					&& city_has_industrial[index];

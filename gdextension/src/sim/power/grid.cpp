@@ -757,6 +757,13 @@ void SimCore::phase_power() {
 		}
 	}
 
+	// T2: o plano fisico do dia foi calculado para todas as cidades; o status
+	// passa a publicar esse plano (o mesmo da composicao/conta) em vez de
+	// recalcular com a utilizacao de hoje.
+	if (ws.power_bybuilding) {
+		ws.power_plan_ready = true;
+	}
+
 	// T2 (`rework.power_bybuilding` ON) — COMPOSICAO + ELASTICIDADE.
 	// O bloco industrial da ancora e' REDISTRIBUIDO pelo consumo fisico do
 	// predio (desenho §3.2): por nacao, Sum demand_c == Sum A_c antes da
@@ -788,6 +795,7 @@ void SimCore::phase_power() {
 			if (anchor_total <= 1e-12) {
 				continue;
 			}
+			std::vector<double> shares(group.size(), 0.0);
 			std::vector<double> weights(group.size(), 0.0);
 			double weight_total = 0.0;
 			for (std::size_t slot = 0; slot < group.size(); ++slot) {
@@ -796,6 +804,7 @@ void SimCore::phase_power() {
 					state.demand_physical_mwh, physical_total,
 					state.demand_anchor_mwh, anchor_total,
 					kPowerUnmodeledIndustryShare);
+				shares[slot] = share;
 				weights[slot] = power_composition_weight(share,
 					state.demand_anchor_mwh, anchor_total,
 					kPowerCompositionClampMin,
@@ -813,7 +822,15 @@ void SimCore::phase_power() {
 				const double industry_mwh =
 					anchor_total * industry_share * allocated;
 				state.demand_industry_mwh = industry_mwh;
+				// `composition_factor` = k_c (o multiplicador CLAMPADO do
+				// desenho; e' o que o gate limita em 4x). A razao efetiva da
+				// demanda (s'_c/w_c, pos-renormalizacao) fica ao lado.
 				state.composition_factor = anchor_weight > 1e-12
+					? std::clamp(shares[slot] / anchor_weight,
+						kPowerCompositionClampMin,
+						kPowerCompositionClampMax)
+					: 1.0;
+				state.composition_share_ratio = anchor_weight > 1e-12
 					? allocated / anchor_weight : 1.0;
 				double demand = anchor * (1.0 - industry_share)
 					+ industry_mwh;
@@ -1731,12 +1748,45 @@ void SimCore::phase_power() {
 			const double bill = city.power_cost_industry;
 			const double share_max = std::max(0.0,
 				params.industry_cost_share_max);
+			const bool physical_mode = total_plan > 1e-12;
+			// Cidade sem nenhum fisico mapeado (todos os produtos `absent`):
+			// nao ha' share fisico, mas a conta existe e tem predios. O
+			// fallback DECLARADO distribui a MESMA conta por capacidade - a
+			// planta nao escapa do custo de energia e o dinheiro conserva.
+			// Se nem a capacidade existe (predio semeado com 0 t/dia), a
+			// divisao e' igual entre os predios industriais: sem ela a conta
+			// dessas cidades ficaria sem dono (c9 exigia soma EXATA).
+			double capacity_total = 0.0;
+			int industrial_count = 0;
+			if (!physical_mode) {
+				for (const int bi : ws.buildings_by_city[index]) {
+					const Building& building =
+						ws.buildings[static_cast<std::size_t>(bi)];
+					if (is_industrial(building)) {
+						industrial_count += 1;
+						capacity_total += std::max(0.0,
+							building.capacity);
+					}
+				}
+			}
+			double city_cost = 0.0;
+			double fallback_cost = 0.0;
 			for (const int bi : ws.buildings_by_city[index]) {
 				Building& building =
 					ws.buildings[static_cast<std::size_t>(bi)];
-				if (!is_industrial(building)
-						|| building.power_plan_mwh <= 0.0
-						|| total_plan <= 1e-12) {
+				double share = 0.0;
+				if (is_industrial(building)) {
+					if (physical_mode) {
+						share = building.power_plan_mwh / total_plan;
+					} else if (capacity_total > 1e-12) {
+						share = std::max(0.0, building.capacity)
+							/ capacity_total;
+					} else if (industrial_count > 0) {
+						share = 1.0 / static_cast<double>(
+							industrial_count);
+					}
+				}
+				if (share <= 0.0 || bill <= 0.0) {
 					building.power_realized_mwh = 0.0;
 					building.power_energy_cost = 0.0;
 					building.power_unit_cost = 0.0;
@@ -1744,8 +1794,6 @@ void SimCore::phase_power() {
 					building.power_cost_share_raw = 0.0;
 					continue;
 				}
-				const double share =
-					building.power_plan_mwh / total_plan;
 				const double energy_cost = bill * share;
 				const double plan_t = power_building_plan_t(building);
 				const double unit_power = plan_t > 1e-12
@@ -1766,7 +1814,13 @@ void SimCore::phase_power() {
 				building.power_cost_share_raw = raw;
 				building.power_cost_share =
 					std::clamp(raw, 0.0, share_max);
+				city_cost += energy_cost;
+				if (!physical_mode) {
+					fallback_cost += energy_cost;
+				}
 			}
+			state.power_cost_buildings = city_cost;
+			state.power_cost_fallback = fallback_cost;
 		}
 		// Insatisfação: cresce com a duração do blecaute (dias seguidos).
 		if (ratio < params.ration_threshold) {

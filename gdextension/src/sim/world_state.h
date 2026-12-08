@@ -2085,6 +2085,12 @@ struct WorldState {
 	// a elasticidade leve de servicos+outros e atribui a conta da cidade ao
 	// predio. DESLIGADA = nenhuma chave nova, mundo identico.
 	bool power_bybuilding = false;
+	// Marca de RUNTIME: o `phase_power` ja' calculou o plano fisico do dia
+	// (`Building::power_plan_mwh`). Antes do 1o tick (status do dia 0) o plano
+	// nao existe e o status cai na formula declarada sobre a capacidade; depois
+	// ele publica o MESMO plano que a composicao e a conta usaram (c4).
+	// Derivada; nao vai ao save.
+	bool power_plan_ready = false;
 	// Intensidade eletrica por produto em MWh/t (data/definitions/energy/
 	// power_intensity_2026.json, carregada pelo PowerService). Regra declarada,
 	// nao persistida; vazia sem o arquivo. So' a medicao do status le o mapa.

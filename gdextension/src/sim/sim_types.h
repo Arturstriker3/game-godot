@@ -1973,9 +1973,15 @@ struct Region {
 		double demand_industry_mwh = 0.0;
 		double demand_physical_mwh = 0.0;
 		double composition_factor = 1.0;
+		double composition_share_ratio = 1.0;
 		double reference_cost = 0.0;
 		double elastic_factor = 1.0;
 		double elastic_reduction_mwh = 0.0;
+		// Conta industrial atribuida aos predios da cidade (derivado do dia).
+		// Com a flag ON, `power_cost_industry - power_cost_buildings` e' o
+		// residual nao atribuivel (cidade sem predio industrial modelavel).
+		double power_cost_buildings = 0.0;
+		double power_cost_fallback = 0.0;
 	};
 
 	struct PowerPlant {

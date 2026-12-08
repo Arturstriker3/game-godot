@@ -113,6 +113,8 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["demand_industry_mwh"] = state.demand_industry_mwh;
 				entry["demand_physical_mwh"] = state.demand_physical_mwh;
 				entry["composition_factor"] = state.composition_factor;
+				entry["composition_share_ratio"] =
+					state.composition_share_ratio;
 				entry["reference_cost"] = state.reference_cost;
 				entry["elastic_factor"] = state.elastic_factor;
 				entry["elastic_reduction_mwh"] =
@@ -371,6 +373,8 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 					double(entry.get("demand_physical_mwh", 0.0)));
 				state.composition_factor = std::max(0.0,
 					double(entry.get("composition_factor", 1.0)));
+				state.composition_share_ratio = std::max(0.0,
+					double(entry.get("composition_share_ratio", 1.0)));
 				state.reference_cost = std::max(0.0,
 					double(entry.get("reference_cost", 0.0)));
 				state.elastic_factor = std::clamp(
