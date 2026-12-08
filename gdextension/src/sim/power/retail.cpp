@@ -674,7 +674,7 @@ void SimCore::phase_power_settle_plant_cash() {
 		}
 	}
 	ws.power_cost_unpaid = std::max(0.0, total_cost - total_paid);
-	// ESCALA ���19.13 (b2b_v1): o fallback de importacao com premio segue o
+	// ESCALA §19.13 (b2b_v1): o fallback de importacao com premio segue o
 	// residual medido do canal (mesmo numero de `power_fuel_import_t`).
 	if (b2b_on()) {
 		reset_b2b_counters_if_new_day();
