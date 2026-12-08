@@ -66,19 +66,25 @@
 
 ## 3. Modais: capacidade e custo
 
-| modal   | carga/lote | velocidade | custo (por t·km) | turnaround |
-|---------|-----------:|-----------:|-----------------:|-----------:|
-| caminhão| 25 t       | 65 km/h    | 0,10             | 6 h        |
-| navio   | 2 000 t    | 35 km/h    | 0,02 (5× menor)  | 24 h       |
-| avião   | 20 t       | 750 km/h   | 0,80             | 24 h       |
+| modal   | carga/lote | velocidade | tarifa (por t·km) | frota (por t·km) | turnaround |
+|---------|-----------:|-----------:|------------------:|-----------------:|-----------:|
+| caminhão| 25 t       | 62 km/h    | 0,0015            | 0,00003          | 6 h        |
+| navio   | 2 000 t    | 33 km/h    | 0,0003            | 0,000006         | 24 h       |
+| avião   | 20 t       | 800 km/h   | 0,012             | 0,000225         | 24 h       |
 
 - `lote` é **um veículo**: um pedido de 500 t vira 20 caminhões ou 1 navio.
   A frota parte junto (o tempo é o do veículo, não `tempo × nº de veículos`) e
   o embarque paga uma sobrecarga por lote.
 - **Transbordo** no porto custa **8 h** por operação (carga no porto de origem,
   descarga no de destino) e entra no tempo do pedido.
-- O frete aéreo continua sendo a ponte de emergência (estoque < 2 dias, 35% do
-  déficit), agora com lote de 20 t.
+- A tabela é a **tarifa monetária** (`cost_per_ton_km`) + uso da frota; o frete
+  total soma ainda o **combustível físico** (`fuel_per_ton_km`, F4), pago pelo
+  preço do diesel/querosene. Re-âncora declarada em `freight_anchor.md`
+  (2026-12): granel marítimo ~5–15% do valor da carga na rota típica e frete
+  doméstico curto abaixo do importado.
+- O modo aéreo **não está emitido no HEAD** (o embarque aéreo da F1 não foi
+  mergeado); a tarifa fica ancorada para quando voltar. No dado atual só bens
+  acima de ~1.500 XGS/t (eletrônicos, chips, computadores) pagam o avião.
 
 ## 4. Rotas internacionais só entre nações com porto
 
