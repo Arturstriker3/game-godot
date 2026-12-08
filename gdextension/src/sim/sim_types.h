@@ -3467,6 +3467,13 @@ struct Region {
 		// R1c (QA t177): diagnostico do dia (perda nao paga do setor); revertido
 		// junto com o tick, como o caixa do setor.
 		double power_cost_unpaid = 0.0;
+		// Usinas privadas: o caixa da empresa de energia e' dinheiro do mundo
+		// (mesmo tratamento de `groups`); reverter um tick tem de devolver o
+		// caixa, a receita/custo e o acumulado de dividendos do Tesouro. Sem
+		// isto o tick revertido deixava o cash criado no dia (QA t150: drift
+		// de 151 k/dia no dia 3 da sonda private_plants).
+		std::vector<EnergyCompany> energy_companies;
+		double treasury_dividend_total = 0.0;
 		double emission_today = 0.0;
 		double transport_cash = 0.0;
 		double foreign_cash = 0.0;

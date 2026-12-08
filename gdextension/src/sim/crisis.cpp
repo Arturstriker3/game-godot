@@ -496,6 +496,13 @@ bool auction_building(WorldState& ws, SimCore& core, Building& building,
 	if (state_buyer && building.owner == "state") {
 		state_buyer = false;
 	}
+	// QA t150: com o Tesouro ligado, `city.government_budget` e' LIMITE do mes,
+	// nao caixa. O Estado so' compra o que o saldo real do Tesouro cobre; sem
+	// isso o credito ao vendedor criava dinheiro (o drift de 151 k/dia).
+	if (state_buyer && treasury::enabled(ws)
+			&& treasury::balance(ws, city->nation) + 1e-9 < price) {
+		state_buyer = false;
+	}
 	if (buyer_index < 0 && !state_buyer) {
 		building.bankrupt = true;
 		ws.crisis_auctions_unsold += 1;
@@ -533,9 +540,16 @@ bool auction_building(WorldState& ws, SimCore& core, Building& building,
 		pay_auction_proceeds(ws, core, *city, building, paid,
 			bank_money_delta);
 	} else {
-		city->government_budget -= price;
+		// R1b/t150: dinheiro REAL. Com o Tesouro ligado o debito sai do saldo
+		// (nunca do contador fantasma); OFF mantem o orcamento da cidade.
+		double paid = price;
+		if (treasury::enabled(ws)) {
+			paid = treasury::spend(ws, city->nation, price);
+		} else {
+			city->government_budget -= price;
+		}
 		new_owner = "state";
-		pay_auction_proceeds(ws, core, *city, building, price,
+		pay_auction_proceeds(ws, core, *city, building, paid,
 			bank_money_delta);
 	}
 	building.owner = new_owner;
@@ -592,6 +606,12 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 	// comprar uma usina de empresa (privada ou campeã) no leilão D-126.
 	if (state_buyer && plant.owner_group.empty()
 			&& plant.owner_company.empty()) {
+		state_buyer = false;
+	}
+	// QA t150: o Estado comprador paga do saldo REAL do Tesouro. Sem lastro,
+	// o leilao segue sem comprador (nao se credita dinheiro que nao existe).
+	if (state_buyer && treasury::enabled(ws)
+			&& treasury::balance(ws, city.nation) + 1e-9 < price) {
 		state_buyer = false;
 	}
 	if (buyer_index < 0 && !state_buyer) {
@@ -657,7 +677,16 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 			}
 		}
 	} else {
-		city.government_budget -= price;
+		// R1b/t150: o comprador Estado debita dinheiro REAL (Tesouro com a
+		// flag; orcamento da cidade no legado) e o vendedor recebe EXATAMENTE
+		// o que saiu. Antes o debito era no contador e o credito no caixa,
+		// criando o drift diario da sonda private_plants.
+		double paid = price;
+		if (treasury::enabled(ws)) {
+			paid = treasury::spend(ws, city.nation, price);
+		} else {
+			city.government_budget -= price;
+		}
 		const std::string old_group = plant.owner_group;
 		const std::string old_company = plant.owner_company;
 		plant.owner_group.clear();
@@ -666,21 +695,21 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 		if (company_seller != nullptr) {
 			if (energy_company_is_state(*company_seller)) {
 				if (treasury::enabled(ws)) {
-					treasury::credit_dividend(ws, city.nation, price);
+					treasury::credit_dividend(ws, city.nation, paid);
 				} else {
-					city.government_budget += price;
+					city.government_budget += paid;
 				}
 			} else {
-				company_seller->cash += price;
+				company_seller->cash += paid;
 			}
 		} else {
 			Group* seller = old_group.empty()
 				? nullptr : find_group(ws, old_group);
 			if (seller != nullptr) {
-				seller->cash += price;
+				seller->cash += paid;
 			} else {
 				// Estado comprando do Estado: a troca de caixa é conservada.
-				city.government_budget += price;
+				city.government_budget += paid;
 			}
 		}
 		// Comprador Estado: a usina passa à campeã estatal da nação (se a flag
@@ -709,6 +738,11 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 	return true;
 }
 
+} // namespace
+
+// D-131/t151: `plant_owner_cash`/`debit_plant_owner` sao publicos (crisis.h)
+// para o canal B2B pagar o combustivel do dono da usina (F3). O corpo e' o
+// mesmo da escada D-126: empresa > grupo > estado (Tesouro quando ligado).
 double plant_owner_cash(WorldState& ws, const City& city,
 		const PowerPlant& plant) {
 	// Usinas privadas: empresa tem precedência sobre grupo/estado legado.
@@ -770,6 +804,8 @@ double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
 	group->pay_cash(paid);
 	return paid;
 }
+
+namespace {
 
 double plant_unit_cost(const PowerPlant& plant) {
 	return std::max(0.0, plant.opex_per_mwh)

@@ -2100,6 +2100,10 @@ struct WorldState {
 	double power_fuel_consumed_t[kPowerFuelCount] = {};
 	double power_fuel_local_t[kPowerFuelCount] = {};
 	double power_fuel_import_t[kPowerFuelCount] = {};
+	// F5 (conta de luz): valor XGS do combustivel importado por fonte, ja' com
+	// o premio de importacao (a parcela de premio e' `valor x (1 - 1/premio)`).
+	// Derivado do dia; so' status/sonda.
+	double power_fuel_import_value[kPowerFuelCount] = {};
 	// T2 da energia por predio (power_bybuilding_design.md §3.2/§4.1/§5.1):
 	// flag de COMPOSICAO + ELASTICIDADE + CUSTO por predio. LIGADA so' pelo
 	// bloco `power_bybuilding` do rework/CLI; o tick redistribui o bloco
@@ -2169,6 +2173,11 @@ struct WorldState {
 	std::vector<double> b2b_blocked_cash_value;
 	std::vector<double> b2b_blocked_fleet_t;
 	std::vector<double> b2b_import_residual_t;
+	// F5 (t151): bloqueio de caixa do dia agregado POR CIDADE (soma dos
+	// produtos) em t e XGS, para o digest publicar onde o caixa bateu.
+	// Derivado do dia; nao vai ao save.
+	std::vector<double> b2b_blocked_cash_city_t;
+	std::vector<double> b2b_blocked_cash_city_value;
 	// REGRA (não persistida): espelho de data/definitions/energy/power_params.json.
 	PowerParams power_params;
 	// Preços-base dos bens (data-driven: set_goods/initialize_world).

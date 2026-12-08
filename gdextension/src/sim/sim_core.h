@@ -1504,6 +1504,12 @@ private:
 	// 1,02 Mt > posted 0,60). O fecho por comprador roda no fim da camada.
 	std::vector<double> b2b_contract_port_blocked_day_;
 	std::vector<double> b2b_contract_fleet_blocked_day_;
+	// F3 (t151): combustivel ja' adiantado pelo DONO da usina ao pool da
+	// cidade no ato do B2B (tamanho = power_plants). No settle a usina deixa
+	// de pagar essa parcela do custo local (reembolso) e o excedente volta
+	// ao caixa da usina (varrido ao dono no mesmo fecho). Runtime puro;
+	// zerado no inicio do dia em `post_power_fuel_demand`.
+	std::vector<double> plant_fuel_prepaid_day_;
 	// F2: casado/postado do dia anterior. O alvo do produtor B2B usa o casado
 	// (`matched_national_world / posted`) com a histerese `inventory_recovery`
 	// ja' existente, nunca o posted cru. Runtime puro: o save do dia ja' traz

@@ -7146,6 +7146,7 @@ Dictionary EconomySim::get_power_status() const {
 	if (ws_.power_fuel) {
 		Dictionary fuel_rows;
 		double fuel_import_total = 0.0;
+		double fuel_import_value_total = 0.0;
 		double fuel_consumed_total = 0.0;
 		for (int fuel = 0; fuel < ogs::kPowerFuelCount; ++fuel) {
 			Dictionary row;
@@ -7154,12 +7155,19 @@ Dictionary EconomySim::get_power_status() const {
 			row["consumed_t"] = ws_.power_fuel_consumed_t[fuel];
 			row["local_t"] = ws_.power_fuel_local_t[fuel];
 			row["import_t"] = ws_.power_fuel_import_t[fuel];
+			// F5 (t151): valor do importado com premio; a parcela de premio
+			// e' valor x (1 - 1/fuel_import_premium), abaixo.
+			row["import_value"] = ws_.power_fuel_import_value[fuel];
 			fuel_rows[String(ogs::power_fuel_name(fuel))] = row;
 			fuel_import_total += ws_.power_fuel_import_t[fuel];
+			fuel_import_value_total +=
+				ws_.power_fuel_import_value[fuel];
 			fuel_consumed_total += ws_.power_fuel_consumed_t[fuel];
 		}
 		out["fuel"] = fuel_rows;
 		out["fuel_import_t"] = fuel_import_total;
+		out["fuel_import_value"] = fuel_import_value_total;
+		out["fuel_import_premium"] = params.fuel_import_premium;
 		out["fuel_consumed_t"] = fuel_consumed_total;
 	}
 	out["plants"] = static_cast<int>(ws_.power_plants.size());

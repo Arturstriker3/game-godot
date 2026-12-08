@@ -4,7 +4,9 @@
 
 #include "agriculture_demand.h"
 #include "bop.h"
+#include "crisis.h"
 #include "goods_seed.h"
+#include "power/power_internal.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
@@ -12,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iterator>
 
 namespace ogs {
@@ -329,6 +332,94 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 		return;
 	}
 	reset_b2b_counters_if_new_day();
+	// F4 (t151): a janela de compra da lavoura usa a receita/caixa da propria
+	// cidade e, quando ele nao cobre o fertilizante do dia, a RESERVA D-126
+	// (capital de giro da cidade, `crisis::borrow_city`). O emprestimo cria
+	// M1 bancario e entra em `bank_money_today` (o invariante o registra); a
+	// safra vende no mercado e a divida e' servida pelo fluxo da cidade.
+	// Roda uma vez por dia (camada nacional), so' com a demanda postada.
+	if (std::getenv("OGS_CIRC_NO_AGRI") == nullptr
+			&& !cross_nation && ws_.day0_goods
+			&& ws_.fertilizer_product >= 0
+			&& ws_.fertilizer_product < ws_.products) {
+		const int fert = ws_.fertilizer_product;
+		const std::vector<double> agri =
+			agriculture_fertilizer_demand_posted(ws_);
+		if (agri.size() == city_count * n_products) {
+			for (std::size_t ci = 0; ci < city_count; ++ci) {
+				const std::size_t at = ci * n_products
+					+ static_cast<std::size_t>(fert);
+				const double need_t = std::max(0.0, agri[at]);
+				if (need_t <= 1e-9) {
+					continue;
+				}
+				City& city = ws_.cities[ci];
+				const double price = city.markets[fert].price > 0.0
+					? city.markets[fert].price : base_price(fert);
+				const double need_value = need_t * price;
+				const double room = city.trade_firm_room(true);
+				if (need_value <= room + 1e-9) {
+					continue;
+				}
+				double granted = 0.0;
+				std::string error;
+				if (crisis::borrow_city(ws_, city.id,
+						need_value - room, &granted, &error)
+						&& granted > 0.0) {
+					ws_.bank_money_today += granted;
+				}
+			}
+		}
+	}
+	// F3 (t151): o combustivel da usina e' pago pelo DONO no ato do match.
+	// Antes o pagador era o pool de firmas da cidade (o caixa da usina em
+	// `plant.cash` nao era lido); o mundo tinha <=91 M de pool e o gas ficava
+	// 72,4% bloqueado. O mapa abaixo lista as usinas da celula cidade x
+	// produto e o teto do adiantamento (custo local esperado do dia).
+	std::map<std::size_t, std::vector<int>> power_fuel_plants;
+	std::vector<double> power_fuel_budget;
+	const bool plant_pay = std::getenv("OGS_CIRC_NO_PLANT_PAY") == nullptr
+		&& ws_.power_fuel && !ws_.power_fuel_demand.empty();
+	if (plant_pay) {
+		power_fuel_budget.assign(ws_.power_plants.size(), 0.0);
+		if (plant_fuel_prepaid_day_.size()
+				!= ws_.power_plants.size()) {
+			plant_fuel_prepaid_day_.assign(
+				ws_.power_plants.size(), 0.0);
+		}
+		for (std::size_t p = 0; p < ws_.power_plants.size(); ++p) {
+			const PowerPlant& plant = ws_.power_plants[p];
+			if (plant.city_index < 0
+					|| plant.city_index >= static_cast<int>(city_count)
+					|| plant.generated_mwh <= 0.0
+					|| !power_fuel_is_thermal(plant.fuel)) {
+				continue;
+			}
+			const int fuel_product = power_detail::fuel_product_of(ws_,
+				plant.fuel);
+			if (fuel_product < 0 || fuel_product >= ws_.products) {
+				continue;
+			}
+			const double rate = power_fuel_rate_t_per_mwh(
+				ws_.power_params, plant.fuel, true);
+			if (rate <= 0.0) {
+				continue;
+			}
+			const Market& market = ws_.cities[static_cast<std::size_t>(
+				plant.city_index)].markets[fuel_product];
+			const double price = market.price > 0.0 ? market.price
+				: base_price(fuel_product);
+			const double expected = plant.generated_mwh * rate * price;
+			if (expected <= 1e-9) {
+				continue;
+			}
+			const std::size_t cell =
+				static_cast<std::size_t>(plant.city_index) * n_products
+				+ static_cast<std::size_t>(fuel_product);
+			power_fuel_plants[cell].push_back(static_cast<int>(p));
+			power_fuel_budget[p] = expected;
+		}
+	}
 	if (b2b_contract_room_day_.size() != city_demand.size()) {
 		b2b_contract_room_day_.assign(city_demand.size(), 0.0);
 	}
@@ -523,6 +614,55 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				if (amount <= 1e-9) {
 					continue;
 				}
+				// F3: adianta do DONO da usina o que falta de caixa para
+				// este lote, ate o custo local esperado do combustivel do
+				// dia. O valor entra no pool da cidade (onde o pagador do
+				// B2B procura), e o settle o reembolsa reduzindo o custo da
+				// usina. Transferencia pura: nada e' criado.
+				if (plant_pay) {
+					const auto owners =
+						power_fuel_plants.find(buyer_offset);
+					if (owners != power_fuel_plants.end()
+							&& buyer_offset
+								< ws_.power_fuel_demand.size()
+							&& ws_.power_fuel_demand[buyer_offset]
+								> 0.0) {
+						const double room_now =
+							buyer_city.trade_firm_room(cross_nation);
+						double need = std::max(0.0,
+							amount * offer.delivered - room_now);
+						for (const int plant_index : owners->second) {
+							if (need <= 1e-9) {
+								break;
+							}
+							PowerPlant& plant =
+								ws_.power_plants[static_cast<std::size_t>(
+									plant_index)];
+							const double already = plant_index
+									< static_cast<int>(
+										plant_fuel_prepaid_day_.size())
+								? plant_fuel_prepaid_day_[static_cast<
+									std::size_t>(plant_index)] : 0.0;
+							const double budget = std::max(0.0,
+								power_fuel_budget[static_cast<std::size_t>(
+									plant_index)] - already);
+							if (budget <= 1e-9) {
+								continue;
+							}
+							const double want = std::min(need, budget);
+							const double paid =
+								crisis::debit_plant_owner(ws_,
+									buyer_city, plant, want);
+							if (paid <= 1e-9) {
+								continue;
+							}
+							buyer_city.firm_receive(paid);
+							plant_fuel_prepaid_day_[static_cast<
+								std::size_t>(plant_index)] += paid;
+							need -= paid;
+						}
+					}
+				}
 				const ArbShipmentResult settled = settle_shipment(
 					product_index, buyer.city_index, offer.seller_index,
 					offer, amount,
@@ -594,6 +734,9 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	{
 		ws_.b2b_blocked_cash_t.assign(n_products, 0.0);
 		ws_.b2b_blocked_cash_value.assign(n_products, 0.0);
+		// F5 (t151): o mesmo fecho agregado POR CIDADE para o digest.
+		ws_.b2b_blocked_cash_city_t.assign(ws_.cities.size(), 0.0);
+		ws_.b2b_blocked_cash_city_value.assign(ws_.cities.size(), 0.0);
 		const std::size_t cells = ws_.cities.size() * n_products;
 		const std::size_t limit = std::min(cells, std::min(
 			std::min(b2b_contract_room_day_.size(),
@@ -633,6 +776,12 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			}
 			ws_.b2b_blocked_cash_t[product] += shortfall;
 			ws_.b2b_blocked_cash_value[product] += shortfall * price;
+			const std::size_t city_index = offset / n_products;
+			if (city_index < ws_.b2b_blocked_cash_city_t.size()) {
+				ws_.b2b_blocked_cash_city_t[city_index] += shortfall;
+				ws_.b2b_blocked_cash_city_value[city_index] +=
+					shortfall * price;
+			}
 		}
 	}
 	// F1/a3: o MESMO fecho por comprador para o cais e a frota. O contador

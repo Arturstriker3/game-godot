@@ -808,6 +808,7 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.nation_treasury = ws_.nation_treasury;
 	out.treasury_collected_total = ws_.treasury_collected_total;
 	out.treasury_spent_total = ws_.treasury_spent_total;
+	out.treasury_dividend_total = ws_.treasury_dividend_total;
 	// C2b2 (D-106): a intervenção cambial e a desvalorização são estado do dia.
 	out.fx = ws_.fx;
 	out.fx_events = ws_.fx_events;
@@ -830,6 +831,9 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.power_interconnects_ready = ws_.power_interconnects_ready;
 	out.power_cash = ws_.power_cash;
 	out.power_cost_unpaid = ws_.power_cost_unpaid;
+	// Usinas privadas: o caixa/receita/custo da empresa de energia e' dinheiro
+	// e escrituracao do dia; o retrato tem de devolve-los junto com o parque.
+	out.energy_companies = ws_.energy_companies;
 	out.emission_today = ws_.emission_today;
 	out.transport_cash = ws_.transport_cash;
 	out.foreign_cash = ws_.foreign_cash;
@@ -1691,6 +1695,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.nation_treasury = in.nation_treasury;
 	ws_.treasury_collected_total = in.treasury_collected_total;
 	ws_.treasury_spent_total = in.treasury_spent_total;
+	ws_.treasury_dividend_total = in.treasury_dividend_total;
 	ws_.fx = in.fx;
 	ws_.fx_events = in.fx_events;
 	ws_.banks = in.banks;
@@ -1709,6 +1714,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.power_interconnects_ready = in.power_interconnects_ready;
 	ws_.power_cash = in.power_cash;
 	ws_.power_cost_unpaid = in.power_cost_unpaid;
+	ws_.energy_companies = in.energy_companies;
 	ws_.emission_today = in.emission_today;
 	rebuild_currency_indexes();
 	ws_.transport_cash = in.transport_cash;

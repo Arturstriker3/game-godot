@@ -15,6 +15,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -192,6 +194,8 @@ void SimCore::phase_power_settle() {
 			fuel_local[p] = local * price;
 			fuel_import[p] = imported * price
 				* params.fuel_import_premium;
+			// F5: valor do combustivel importado (com premio) por fonte.
+			ws.power_fuel_import_value[plant.fuel] += fuel_import[p];
 		}
 		// Salários seguem a operação do dia (geração ÷ disponibilidade).
 		double cf = std::clamp(params.cf[plant.fuel], 0.0, 1.0);
@@ -334,6 +338,7 @@ void SimCore::phase_power_settle_plant_cash() {
 		return;
 	}
 	WorldState& ws = ws_;
+	const double circ_money_in = money_total();
 	const PowerParams& params = ws.power_params;
 	const std::size_t city_count = ws.cities.size();
 	const std::size_t plant_count = ws.power_plants.size();
@@ -379,16 +384,50 @@ void SimCore::phase_power_settle_plant_cash() {
 		const double paid_s = std::min(bill_s,
 			city.service_external_room_request(bill_s));
 		city.service_external_pay(paid_s, City::kR1Energy);
-		const double paid_g = std::min(bill_g,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid_g;
-		city_bill[index] = paid_h + paid_i + paid_s + paid_g;
-		// A margem de rede/estado do modelo legado agora e' receita do
-		// gerador; o campo de margem do Estado fica zerado (nao se paga duas
-		// vezes o mesmo dinheiro).
-		const auto grid_found = ws.power_grids.find(city.nation);
-		if (grid_found != ws.power_grids.end()) {
-			grid_found->second.retail_margin = 0.0;
+		// R1b/t151: com o Tesouro ligado, o orcamento da cidade e' LIMITE do
+		// mes, nao caixa. O governo paga a conta do saldo REAL do Tesouro (ou
+		// nao paga); debitar o contador deixava a receita das usinas sem
+		// lastro e o drift aparecia no fecho (QA t150/t151).
+		double paid_g = 0.0;
+		if (treasury::enabled(ws)) {
+			paid_g = treasury::spend(ws, city.nation, bill_g);
+		} else {
+			paid_g = std::min(bill_g,
+				std::max(0.0, city.government_budget));
+			city.government_budget -= paid_g;
+		}
+		// F2 (t151): restaura o SPLIT do caminho legado. So' a parcela de
+		// GERACAO (`served x atacado`) e' receita das usinas; a margem de
+		// rede/tributos (a tarifa menos o atacado) vai ao Estado pelo caixa
+		// que ja' existe — orcamento da cidade no OFF, contador reconciliado
+		// no Tesouro no ON (a reconciliacao do dia coleta a receita). O que o
+		// consumidor NAO pagou nao vira receita de ninguem (perda do setor).
+		const double paid_total = paid_h + paid_i + paid_s + paid_g;
+		if (std::getenv("OGS_CIRC_NO_SPLIT") != nullptr) {
+			city_bill[index] = paid_total;
+		} else {
+			const double wholesale = state.average_cost > 0.0
+				? state.average_cost : state.price;
+			const double generation_bill = wholesale > 0.0
+				? std::min(paid_total, served * wholesale) : paid_total;
+			const double network_margin = paid_total - generation_bill;
+			city_bill[index] = generation_bill;
+			const auto grid_found = ws.power_grids.find(city.nation);
+			if (grid_found != ws.power_grids.end()) {
+				if (network_margin > 0.0) {
+					grid_found->second.retail_margin += network_margin;
+				}
+			}
+			if (network_margin > 0.0) {
+				if (treasury::enabled(ws)) {
+					// Receita publica direto no Tesouro: nao depende da
+					// reconciliacao do contador (que o fiscal do dia podia
+					// mascarar) e o dinheiro e' exatamente o pago.
+					treasury::collect(ws, city.nation, network_margin);
+				} else {
+					city.government_budget += network_margin;
+				}
+			}
 		}
 		const auto grid_check = ws.power_grids.find(city.nation);
 		const bool national = state.connection != POWER_ISOLATED
@@ -442,6 +481,7 @@ void SimCore::phase_power_settle_plant_cash() {
 			fuel_local[p] = local * price;
 			fuel_import[p] = imported * price
 				* params.fuel_import_premium;
+			ws.power_fuel_import_value[plant.fuel] += fuel_import[p];
 		}
 		double cf = std::clamp(params.cf[plant.fuel], 0.0, 1.0);
 		if (plant.fuel == POWER_SOLAR) {
@@ -458,6 +498,36 @@ void SimCore::phase_power_settle_plant_cash() {
 		wages[p] = plant.jobs * plant.wage * operating;
 		cost[p] = fuel_local[p] + fuel_import[p] + opex[p] + wages[p];
 		plant.day_cost = cost[p];
+		// F3 (t151): o DONO da usina ja' adiantou ao pool da cidade o
+		// combustivel local no ato do B2B. A usina deixa de pagar essa
+		// parcela (reembolso em especie); o excedente volta do pool para o
+		// caixa da usina e e' varrido ao dono no fecho. Nada e' criado: o
+		// dinheiro saiu do dono para o pool no match.
+		if (p < plant_fuel_prepaid_day_.size()
+				&& plant_fuel_prepaid_day_[p] > 0.0) {
+			const double prepaid = std::max(0.0,
+				plant_fuel_prepaid_day_[p]);
+			const double applied = std::min(prepaid, fuel_local[p]);
+			fuel_local[p] -= applied;
+			cost[p] -= applied;
+			plant.day_cost = cost[p];
+			// A empresa pagou o adiantamento no trade: conta como custo do
+			// dia (o settle cobra so' o resto; a soma fecha o custo local).
+			if (ws.private_plants && !plant.owner_company.empty()) {
+				EnergyCompany* owner_company =
+					find_energy_company(ws, plant.owner_company);
+				if (owner_company != nullptr) {
+					owner_company->cost_total += applied;
+					owner_company->last_day_cost += applied;
+				}
+			}
+			const double excess = prepaid - applied;
+			if (excess > 1e-9) {
+				const double refund = city.firm_pay(excess,
+					City::kR1Energy);
+				plant.cash += std::max(0.0, refund);
+			}
+		}
 	}
 
 	// 3. Reparte a conta coletada entre as usinas geradoras. Por nacao/rede:
@@ -775,6 +845,10 @@ void SimCore::phase_power_settle_plant_cash() {
 					ws.power_fuel_import_t[fuel];
 			}
 		}
+	}
+	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+		std::fprintf(stdout, "[circ] day=%d settle_delta=%.6f\n",
+			ws.day, money_total() - circ_money_in);
 	}
 }
 

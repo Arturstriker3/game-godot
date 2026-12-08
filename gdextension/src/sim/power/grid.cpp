@@ -1970,6 +1970,12 @@ void SimCore::phase_power() {
 // declarado), medido em `power_fuel_import_t`. OFF: nada disto roda e o
 // caminho anterior fica bit a bit.
 void SimCore::post_power_fuel_demand() {
+	// F3 (t151): o adiantamento do combustivel e' do DIA; um tick revertido ou
+	// um novo dia comeca sem nenhum credito de reembolso pendente.
+	plant_fuel_prepaid_day_.assign(ws_.power_plants.size(), 0.0);
+	for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
+		ws_.power_fuel_import_value[fuel] = 0.0;
+	}
 	if (!ws_.power_fuel) {
 		ws_.power_fuel_demand.clear();
 		return;
@@ -1983,6 +1989,7 @@ void SimCore::post_power_fuel_demand() {
 		ws.power_fuel_consumed_t[fuel] = 0.0;
 		ws.power_fuel_local_t[fuel] = 0.0;
 		ws.power_fuel_import_t[fuel] = 0.0;
+		ws.power_fuel_import_value[fuel] = 0.0;
 	}
 	for (const PowerPlant& plant : ws.power_plants) {
 		if (plant.city_index < 0

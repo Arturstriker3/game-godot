@@ -5763,6 +5763,9 @@ func _run() -> void:
 		"oil_diag": oil_reports,
 		"energy_economy": _energy_economy(energy_by_nation, power_final) \
 			if _power_on else {},
+		# F5 (t151): drift por fonte + bloqueio de caixa do B2B por cidade.
+		"circulation": _circulation_report(status_final, power_final,
+			money_start, money_end),
 		"interconnect_links": _link_report(link_flow, power_final) \
 			if _power_on else {},
 		"wall_s": (Time.get_ticks_msec() - wall_start) / 1000.0,
@@ -6769,7 +6772,8 @@ func _accumulate_energy(acc: Dictionary, status: Dictionary,
 		if tag.is_empty():
 			continue
 		var entry: Dictionary = acc.get(tag, {
-			"bill": 0.0, "gdp": 0.0, "demand_mwh": 0.0, "served_mwh": 0.0})
+			"bill": 0.0, "gen_cost": 0.0, "gdp": 0.0,
+			"demand_mwh": 0.0, "served_mwh": 0.0})
 		entry["gdp"] = float(entry["gdp"]) \
 			+ float(city_row.get("gdp", 0.0))
 		var cid := String(city_row.get("id", ""))
@@ -6779,6 +6783,10 @@ func _accumulate_energy(acc: Dictionary, status: Dictionary,
 			entry["bill"] = float(entry["bill"]) \
 				+ served * float(grid_row.get("tariff",
 					grid_row.get("price", 0.0)))
+			# F5 (t151): custo de GERACAO medido (servido x atacado), a
+			# parcela que fica com a usina; o resto da conta e' margem.
+			entry["gen_cost"] = float(entry["gen_cost"]) \
+				+ served * float(grid_row.get("average_cost", 0.0))
 			entry["demand_mwh"] = float(entry["demand_mwh"]) \
 				+ float(grid_row.get("demand_mwh", 0.0))
 			entry["served_mwh"] = float(entry["served_mwh"]) + served
@@ -7082,6 +7090,7 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 	var rows: Array = []
 	var percents: Array = []
 	var total_bill := 0.0
+	var total_gen := 0.0
 	var total_gdp := 0.0
 	for tag: Variant in acc:
 		var entry: Dictionary = acc[tag]
@@ -7090,6 +7099,7 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 			continue
 		var bill := float(entry.get("bill", 0.0))
 		total_bill += bill
+		total_gen += float(entry.get("gen_cost", 0.0))
 		total_gdp += gdp
 		var percent := bill / gdp * 100.0
 		percents.append(percent)
@@ -7118,8 +7128,29 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 		var tag := String(row["nation"])
 		if ENERGY_SAMPLE_NATIONS.has(tag):
 			sample.append(row)
+	# F5 (t151): decomposicao da conta — o gate via 21,66% e nao via que
+	# 11,97 pp era margem de rede e 5,05 pp era premio de importacao.
+	var premium_rate := float(power.get("fuel_import_premium", 1.5))
+	var import_value := float(power.get("fuel_import_value", 0.0))
+	var import_premium := import_value * (1.0 - 1.0 / premium_rate) \
+		if premium_rate > 1.0 else 0.0
 	return {
 		"countries": rows.size(),
+		"bill_decomposition": {
+			"total_bill": total_bill,
+			"generation_cost": total_gen,
+			"network_margin": maxf(0.0, total_bill - total_gen),
+			"import_fuel_value": import_value,
+			"import_premium": import_premium,
+			"import_premium_rate": premium_rate,
+			"implicit_gdp": total_gdp,
+			"generation_pct_gdp": total_gen / total_gdp * 100.0 \
+				if total_gdp > 0.0 else 0.0,
+			"margin_pct_gdp": maxf(0.0, total_bill - total_gen) \
+				/ total_gdp * 100.0 if total_gdp > 0.0 else 0.0,
+			"premium_pct_gdp": import_premium / total_gdp * 100.0 \
+				if total_gdp > 0.0 else 0.0,
+		},
 		"bill_pct_gdp": {
 			"p10": _pct(percents, 0.10),
 			"p50": _pct(percents, 0.50),
@@ -7149,6 +7180,34 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 				+ "eletrica industrial ~0,2-0,4 kWh por US$ de valor agregado "
 				+ "a preco de ~0,08-0,12 US$/kWh (faixa de custo 1,5-4%)",
 		},
+	}
+
+
+## F5 (t151): circulação do dinheiro no fecho — drift por fonte, caixa das
+## usinas/empresas e o bloqueio de caixa do B2B por cidade. Só medição.
+func _circulation_report(status: Dictionary, power: Dictionary,
+		money_start: float, money_end: float) -> Dictionary:
+	var banks: Dictionary = status.get("banks", {})
+	var crisis: Dictionary = status.get("crisis", {})
+	var treasury: Dictionary = status.get("treasury", {})
+	var b2b: Dictionary = status.get("b2b", {})
+	return {
+		"money_start": money_start,
+		"money_end": money_end,
+		"drift": money_end - money_start,
+		"drift_pct": (money_end - money_start) / money_start \
+			if money_start > 0.0 else 0.0,
+		"bank_money_delta_total": float(
+			status.get("bank_money_delta_total", 0.0)),
+		"deposits": float(banks.get("deposits", 0.0)),
+		"loans": float(banks.get("loans", 0.0)),
+		"crisis_loans": float(crisis.get("loans", 0.0)),
+		"treasury_dividend_total": float(
+			treasury.get("dividend_total", 0.0)),
+		"plant_cash_total": float(power.get("plant_cash_total", 0.0)),
+		"energy_company_cash_total": float(
+			power.get("energy_company_cash_total", 0.0)),
+		"blocked_cash_city": b2b.get("blocked_cash_city", []),
 	}
 
 

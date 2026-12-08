@@ -54,6 +54,14 @@ bool layoff(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, double share, std::string* error);
 bool borrow_working_capital(WorldState& ws, SimCore& core,
 	const std::string& city_id, double amount, std::string* error);
+// Dono nominal da usina: caixa disponivel para pagar o combustivel (F3) e o
+// debito correspondente. Mesmo ponto unico da escada D-126 — empresa privada
+// = caixa da empresa, campea estatal = Tesouro/cidade, grupo F9 = grupo,
+// sem dono = orcamento da cidade. Nenhuma dessas funcoes cria dinheiro.
+double plant_owner_cash(WorldState& ws, const City& city,
+	const PowerPlant& plant);
+double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
+	double amount);
 // B1/b2 (power_fuel ON): capital de giro D-126 do PROPRIO caixa da usina.
 // Usa os mesmos helpers/teto da escada da crise (grupo dono ou cidade);
 // o valor concedido e' transferido para `plant.cash` e o M1 criado volta em

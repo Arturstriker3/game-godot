@@ -824,6 +824,24 @@ Dictionary EconomySim::get_status() {
 			to_dict(sim_core_.b2b_blocked_fleet_today());
 		b2b["import_residual_t"] =
 			to_dict(sim_core_.b2b_import_residual_today());
+		// F5 (t151): bloqueio de caixa do dia POR CIDADE (soma dos produtos).
+		Array blocked_city;
+		for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
+			const double value = index
+					< ws_.b2b_blocked_cash_city_value.size()
+				? ws_.b2b_blocked_cash_city_value[index] : 0.0;
+			if (value <= 1e-9) {
+				continue;
+			}
+			Dictionary row;
+			row["id"] = String(ws_.cities[index].id.c_str());
+			row["nation"] = String(ws_.cities[index].nation.c_str());
+			row["value"] = value;
+			row["t"] = index < ws_.b2b_blocked_cash_city_t.size()
+				? ws_.b2b_blocked_cash_city_t[index] : 0.0;
+			blocked_city.append(row);
+		}
+		b2b["blocked_cash_city"] = blocked_city;
 		root["b2b"] = b2b;
 	} else {
 		root.erase("b2b");
