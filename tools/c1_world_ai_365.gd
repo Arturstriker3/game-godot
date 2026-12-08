@@ -2272,13 +2272,6 @@ func _make_world() -> Object:
 			(power_report.get("operator_nations", []) as Array).size(),
 			int(power_report.get("nations_with_demand_anchor", 0)),
 			int(power_report.get("nations_with_generation_calibration", 0))])
-		# T1: fisico do dia 0 (capacidade x last_utilization=1,0 default), a
-		# referencia de 0,72 TWh/dia do desenho. Ausente no braco OFF (-1).
-		if sim.has_method("get_power_status"):
-			var power_day0: Dictionary = sim.get_power_status()
-			var by_building0: Dictionary = power_day0.get("by_building", {})
-			_power_day0_physical = float(
-				by_building0.get("physical_plan_mwh", -1.0))
 	# F0/D-124: refino do dado (EI 2024) calibrado pela demanda do dia 1 e pelo
 	# teto da oferta simulada de petroleo; mesma ordem do autoload (ENERGIA ->
 	# REFINO -> IA) e `seed_industry` ANTES do refino. `--refining=0` e o braco
@@ -2296,6 +2289,15 @@ func _make_world() -> Object:
 			String(refining_report.get("reason", "ok"))])
 	else:
 		print("[c1] refino: DESLIGADO por flag (--refining=0, braço A/B de medição)")
+	# T1 da energia por predio: a medicao do fisico do dia 0 vem DEPOIS do
+	# `seed_industry` do refino (que cria as plantas do bootstrap). Medir antes
+	# daria 0 (nenhum predio industrial ainda). Fica antes do 1o tick, com
+	# `last_utilization=1,0` default — a referencia de 0,72 TWh/dia do desenho.
+	if sim.has_method("get_power_status"):
+		var power_day0: Dictionary = sim.get_power_status()
+		var by_building0: Dictionary = power_day0.get("by_building", {})
+		_power_day0_physical = float(
+			by_building0.get("physical_plan_mwh", -1.0))
 	sim.set_ai_enabled(true)
 	# D-111: sem flag vale o default do jogo (LIGADO). Com flag, ela MANDA --
 	# inclusive `--credit=0`/`--harvest-rate=0` (braço "off" do A/B).
