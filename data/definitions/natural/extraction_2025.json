@@ -1,6 +1,6 @@
 {
  "_meta": {
-  "confidence": "producao: published_aggregate (EI 2025/USGS MCS 2025); alvo do jogo: medido no baseline; alocacao interna: proxy por reserva (nao e producao por campo)",
+  "confidence": "producao: published_aggregate (EI 2025/USGS MCS 2025); alvo do jogo: producao real 2024/dia em gas/fosfato e medido no baseline nas demais; alocacao interna: proxy por reserva (nao e producao por campo)",
   "export_ceiling_factor": 1.2,
   "export_ceiling_note": "a cidade exporta a producao com a mesma folga de 1,2 que a IA usa (kExportCapacityFactor); o preco local fica ~1,1-1,3x o preco-base e nao vai ao teto de 3x",
   "generated_by": "tools/build_extraction_seed.py",
@@ -10,16 +10,17 @@
    "production": "data/definitions/natural/extraction_production_2024.json",
    "templates": "gdextension/src/sim/ai/ai_templates.cpp kPrimaries"
   },
-  "method": "producao do pais = participacao real 2024 x alvo mundial do jogo; alvo = sold/dia do baseline 090dbd1; alocacao interna pela reserva recuperavel das cidades donas das jazidas (regra A1 de GeographyService.assign_deposits)",
-  "scale_basis": "sold/dia do mercado no dia 365 do baseline 090dbd1 (tools/diag_extraction_market.gd, IA+urbano); a producao real de 2024 entra como PARTICIPACAO por pais",
+  "method": "producao do pais = participacao real 2024 x alvo mundial do jogo; alvo = producao real 2024/dia para gas/fosfato e sold/dia do baseline 090dbd1 para as demais; alocacao interna pela reserva recuperavel das cidades donas das jazidas (regra A1 de GeographyService.assign_deposits)",
+  "scale_basis": "gas/fosfato: producao real 2024/dia (world_total_kt_year x 1000 / 365), fonte em extraction_production_2024.json; demais: sold/dia do mercado no dia 365 do baseline 090dbd1 (tools/diag_extraction_market.gd, IA+urbano); a producao real de 2024 entra como PARTICIPACAO por pais",
   "version": 1,
   "world_targets_t_day": {
    "bauxite": 6506.7,
    "coal": 258.5,
    "copper": 3726.3,
-   "gas": 1196.3,
+   "gas": 8018470.7014,
    "iron": 18278.9,
-   "oil": 2616.5
+   "oil": 2616.5,
+   "phosphate": 657534.2466
   }
  },
  "commodities": {
@@ -161,28 +162,28 @@
      "cities": [
       {
        "capacity_t_day": 1128.2184,
-       "city_id": "CHN-KUN",
+       "city_id": "CHN-NANN",
        "reserve_share": 0.839
       },
       {
-       "capacity_t_day": 51.0926,
+       "capacity_t_day": 33.3265,
+       "city_id": "CHN-ZHE",
+       "reserve_share": 0.0248
+      },
+      {
+       "capacity_t_day": 19.3039,
        "city_id": "CHN-XIAN",
-       "reserve_share": 0.038
+       "reserve_share": 0.0144
       },
       {
-       "capacity_t_day": 33.0042,
-       "city_id": "CHN-CHO",
-       "reserve_share": 0.0245
+       "capacity_t_day": 18.4175,
+       "city_id": "CHN-GUI",
+       "reserve_share": 0.0137
       },
       {
-       "capacity_t_day": 24.846,
-       "city_id": "CHN-JIN",
-       "reserve_share": 0.0185
-      },
-      {
-       "capacity_t_day": 17.3186,
-       "city_id": "CHN-WUH",
-       "reserve_share": 0.0129
+       "capacity_t_day": 16.049,
+       "city_id": "CHN-SHI",
+       "reserve_share": 0.0119
       },
       {
        "capacity_t_day": 15.6998,
@@ -200,6 +201,11 @@
        "reserve_share": 0.011
       },
       {
+       "capacity_t_day": 14.5868,
+       "city_id": "CHN-CHO",
+       "reserve_share": 0.0108
+      },
+      {
        "capacity_t_day": 13.3988,
        "city_id": "CHN-WEI",
        "reserve_share": 0.01
@@ -210,9 +216,24 @@
        "reserve_share": 0.0086
       },
       {
+       "capacity_t_day": 9.5502,
+       "city_id": "CHN-WUH",
+       "reserve_share": 0.0071
+      },
+      {
        "capacity_t_day": 8.1435,
-       "city_id": "CHN-HAR",
+       "city_id": "CHN-CHAN",
        "reserve_share": 0.0061
+      },
+      {
+       "capacity_t_day": 7.7684,
+       "city_id": "CHN-CHA",
+       "reserve_share": 0.0058
+      },
+      {
+       "capacity_t_day": 7.2593,
+       "city_id": "CHN-TAI",
+       "reserve_share": 0.0054
       },
       {
        "capacity_t_day": 6.4171,
@@ -292,39 +313,34 @@
     "IND": {
      "cities": [
       {
+       "capacity_t_day": 119.0192,
+       "city_id": "IND-RAN",
+       "reserve_share": 0.3293
+      },
+      {
        "capacity_t_day": 88.1462,
        "city_id": "IND-BAN",
        "reserve_share": 0.2438
       },
       {
-       "capacity_t_day": 75.0314,
-       "city_id": "IND-KOL",
-       "reserve_share": 0.2076
+       "capacity_t_day": 46.3198,
+       "city_id": "IND-RAI",
+       "reserve_share": 0.1281
       },
       {
-       "capacity_t_day": 43.9878,
-       "city_id": "IND-PAT",
-       "reserve_share": 0.1217
-      },
-      {
-       "capacity_t_day": 42.233,
+       "capacity_t_day": 29.3821,
        "city_id": "IND-RAS",
-       "reserve_share": 0.1168
-      },
-      {
-       "capacity_t_day": 31.0572,
-       "city_id": "IND-NAG",
-       "reserve_share": 0.0859
-      },
-      {
-       "capacity_t_day": 18.8071,
-       "city_id": "IND-KAN",
-       "reserve_share": 0.052
+       "reserve_share": 0.0813
       },
       {
        "capacity_t_day": 13.8225,
        "city_id": "IND-PUN",
        "reserve_share": 0.0382
+      },
+      {
+       "capacity_t_day": 12.3213,
+       "city_id": "IND-NAG",
+       "reserve_share": 0.0341
       },
       {
        "capacity_t_day": 11.0664,
@@ -350,6 +366,11 @@
        "capacity_t_day": 5.6504,
        "city_id": "IND-SUR",
        "reserve_share": 0.0156
+      },
+      {
+       "capacity_t_day": 4.0741,
+       "city_id": "IND-BHU",
+       "reserve_share": 0.0113
       },
       {
        "capacity_t_day": 3.9748,
@@ -541,14 +562,14 @@
     "CHN": {
      "cities": [
       {
-       "capacity_t_day": 107.8395,
-       "city_id": "CHN-XIAN",
-       "reserve_share": 0.8039
+       "capacity_t_day": 107.9793,
+       "city_id": "CHN-HOH",
+       "reserve_share": 0.8028
       },
       {
-       "capacity_t_day": 17.3659,
-       "city_id": "CHN-JIN",
-       "reserve_share": 0.1301
+       "capacity_t_day": 17.226,
+       "city_id": "CHN-TAI",
+       "reserve_share": 0.129
       },
       {
        "capacity_t_day": 4.6546,
@@ -621,7 +642,7 @@
      "cities": [
       {
        "capacity_t_day": 22.777,
-       "city_id": "IND-PAT",
+       "city_id": "IND-RAN",
        "reserve_share": 0.886
       },
       {
@@ -949,34 +970,24 @@
        "reserve_share": 0.1519
       },
       {
-       "capacity_t_day": 28.3267,
-       "city_id": "CHN-WUH",
-       "reserve_share": 0.0971
-      },
-      {
-       "capacity_t_day": 28.2876,
-       "city_id": "CHN-XIAN",
-       "reserve_share": 0.097
-      },
-      {
-       "capacity_t_day": 26.3106,
+       "capacity_t_day": 23.4878,
        "city_id": "CHN-KUN",
-       "reserve_share": 0.0902
+       "reserve_share": 0.0805
       },
       {
-       "capacity_t_day": 22.0326,
-       "city_id": "CHN-GUA",
-       "reserve_share": 0.0756
+       "capacity_t_day": 19.5485,
+       "city_id": "CHN-CHA",
+       "reserve_share": 0.067
       },
       {
-       "capacity_t_day": 19.3473,
-       "city_id": "CHN-SHE",
+       "capacity_t_day": 19.336,
+       "city_id": "CHN-ZHE",
        "reserve_share": 0.0663
       },
       {
-       "capacity_t_day": 18.7466,
-       "city_id": "CHN-HAN",
-       "reserve_share": 0.0643
+       "capacity_t_day": 17.7773,
+       "city_id": "CHN-SHE",
+       "reserve_share": 0.061
       },
       {
        "capacity_t_day": 16.9211,
@@ -984,9 +995,9 @@
        "reserve_share": 0.058
       },
       {
-       "capacity_t_day": 15.9503,
-       "city_id": "CHN-BEI",
-       "reserve_share": 0.0547
+       "capacity_t_day": 15.628,
+       "city_id": "CHN-GUA",
+       "reserve_share": 0.0536
       },
       {
        "capacity_t_day": 13.9555,
@@ -994,14 +1005,24 @@
        "reserve_share": 0.0479
       },
       {
+       "capacity_t_day": 13.0363,
+       "city_id": "CHN-WUH",
+       "reserve_share": 0.0447
+      },
+      {
+       "capacity_t_day": 12.7866,
+       "city_id": "CHN-NANC",
+       "reserve_share": 0.0438
+      },
+      {
        "capacity_t_day": 11.4974,
        "city_id": "CHN-CHE",
        "reserve_share": 0.0394
       },
       {
-       "capacity_t_day": 10.9887,
-       "city_id": "CHN-WUW",
-       "reserve_share": 0.0377
+       "capacity_t_day": 10.7323,
+       "city_id": "CHN-BEI",
+       "reserve_share": 0.0368
       },
       {
        "capacity_t_day": 9.078,
@@ -1009,9 +1030,24 @@
        "reserve_share": 0.0311
       },
       {
-       "capacity_t_day": 7.0721,
-       "city_id": "CHN-HAR",
-       "reserve_share": 0.0243
+       "capacity_t_day": 8.9516,
+       "city_id": "CHN-XIAN",
+       "reserve_share": 0.0307
+      },
+      {
+       "capacity_t_day": 8.3207,
+       "city_id": "CHN-WUW",
+       "reserve_share": 0.0285
+      },
+      {
+       "capacity_t_day": 8.1065,
+       "city_id": "CHN-HAN",
+       "reserve_share": 0.0278
+      },
+      {
+       "capacity_t_day": 6.4463,
+       "city_id": "CHN-HOH",
+       "reserve_share": 0.0221
       },
       {
        "capacity_t_day": 5.5581,
@@ -1019,14 +1055,24 @@
        "reserve_share": 0.0191
       },
       {
+       "capacity_t_day": 5.5112,
+       "city_id": "CHN-GUI",
+       "reserve_share": 0.0189
+      },
+      {
+       "capacity_t_day": 5.0052,
+       "city_id": "CHN-CHAN",
+       "reserve_share": 0.0172
+      },
+      {
+       "capacity_t_day": 3.6369,
+       "city_id": "CHN-HAR",
+       "reserve_share": 0.0125
+      },
+      {
        "capacity_t_day": 3.4771,
        "city_id": "CHN-XIA",
        "reserve_share": 0.0119
-      },
-      {
-       "capacity_t_day": 3.3986,
-       "city_id": "CHN-CHO",
-       "reserve_share": 0.0117
       },
       {
        "capacity_t_day": 3.2158,
@@ -1037,6 +1083,16 @@
        "capacity_t_day": 3.1524,
        "city_id": "CHN-DAL",
        "reserve_share": 0.0108
+      },
+      {
+       "capacity_t_day": 1.4397,
+       "city_id": "CHN-SHI",
+       "reserve_share": 0.0049
+      },
+      {
+       "capacity_t_day": 0.7103,
+       "city_id": "CHN-NANN",
+       "reserve_share": 0.0024
       }
      ],
      "game_t_day": 291.6235,
@@ -1104,8 +1160,8 @@
      "cities": [
       {
        "capacity_t_day": 4.8604,
-       "city_id": "IND-LUD",
-       "reserve_share": 0.1122
+       "city_id": "IND-RAN",
+       "reserve_share": 0.1478
       }
      ],
      "game_t_day": 4.8604,
@@ -1496,12 +1552,12 @@
     "ARE": {
      "cities": [
       {
-       "capacity_t_day": 16.2452,
+       "capacity_t_day": 108887.0247,
        "city_id": "ARE-ABU",
        "reserve_share": 1.0
       }
      ],
-     "game_t_day": 16.2452,
+     "game_t_day": 108887.0247,
      "owner": "state",
      "production_kt_year": 39743.764,
      "share_world": 0.01358
@@ -1509,17 +1565,17 @@
     "AUS": {
      "cities": [
       {
-       "capacity_t_day": 31.3471,
+       "capacity_t_day": 210110.681,
        "city_id": "AUS-KAR",
        "reserve_share": 0.7143
       },
       {
-       "capacity_t_day": 12.5388,
+       "capacity_t_day": 84044.2724,
        "city_id": "AUS-BRO",
        "reserve_share": 0.2857
       }
      ],
-     "game_t_day": 43.8859,
+     "game_t_day": 294154.9534,
      "owner": "private",
      "production_kt_year": 107366.558,
      "share_world": 0.036685
@@ -1527,12 +1583,12 @@
     "BHR": {
      "cities": [
       {
-       "capacity_t_day": 4.7755,
+       "capacity_t_day": 32008.7644,
        "city_id": "BHR-MAN",
        "reserve_share": 1.0
       }
      ],
-     "game_t_day": 4.7755,
+     "game_t_day": 32008.7644,
      "owner": "state",
      "production_kt_year": 11683.199,
      "share_world": 0.003992
@@ -1540,22 +1596,22 @@
     "CAN": {
      "cities": [
       {
-       "capacity_t_day": 27.5869,
+       "capacity_t_day": 184907.2647,
        "city_id": "CAN-CAL",
        "reserve_share": 0.4799
       },
       {
-       "capacity_t_day": 18.2345,
+       "capacity_t_day": 122220.5258,
        "city_id": "CAN-EDM",
        "reserve_share": 0.3172
       },
       {
-       "capacity_t_day": 11.6597,
+       "capacity_t_day": 78151.5218,
        "city_id": "CAN-PRI",
        "reserve_share": 0.2028
       }
      ],
-     "game_t_day": 57.481,
+     "game_t_day": 385279.3123,
      "owner": "private",
      "production_kt_year": 140626.949,
      "share_world": 0.048049
@@ -1563,17 +1619,17 @@
     "DZA": {
      "cities": [
       {
-       "capacity_t_day": 17.7675,
+       "capacity_t_day": 119090.6504,
        "city_id": "DZA-ALG",
        "reserve_share": 0.6154
       },
       {
-       "capacity_t_day": 11.1047,
+       "capacity_t_day": 74431.6565,
        "city_id": "DZA-CON",
        "reserve_share": 0.3846
       }
      ],
-     "game_t_day": 28.8722,
+     "game_t_day": 193522.3068,
      "owner": "state",
      "production_kt_year": 70635.642,
      "share_world": 0.024135
@@ -1581,12 +1637,12 @@
     "EGY": {
      "cities": [
       {
-       "capacity_t_day": 13.6935,
+       "capacity_t_day": 91783.6027,
        "city_id": "EGY-ALM",
        "reserve_share": 1.0
       }
      ],
-     "game_t_day": 13.6935,
+     "game_t_day": 91783.6027,
      "owner": "private",
      "production_kt_year": 33501.015,
      "share_world": 0.011447
@@ -1594,12 +1650,12 @@
     "IRN": {
      "cities": [
       {
-       "capacity_t_day": 75.5585,
+       "capacity_t_day": 506447.6055,
        "city_id": "IRN-SHI",
        "reserve_share": 1.0
       }
      ],
-     "game_t_day": 75.5585,
+     "game_t_day": 506447.6055,
      "owner": "state",
      "production_kt_year": 184853.376,
      "share_world": 0.06316
@@ -1607,12 +1663,12 @@
     "MOZ": {
      "cities": [
       {
-       "capacity_t_day": 4.0213,
+       "capacity_t_day": 26953.9589,
        "city_id": "MOZ-NAM",
        "reserve_share": 1.0
       }
      ],
-     "game_t_day": 4.0213,
+     "game_t_day": 26953.9589,
      "owner": "private",
      "production_kt_year": 9838.195,
      "share_world": 0.003361
@@ -1620,17 +1676,17 @@
     "NOR": {
      "cities": [
       {
-       "capacity_t_day": 22.3799,
+       "capacity_t_day": 150006.291,
        "city_id": "NOR-BER",
        "reserve_share": 0.625
       },
       {
-       "capacity_t_day": 13.4279,
+       "capacity_t_day": 90003.7747,
        "city_id": "NOR-TRO",
        "reserve_share": 0.375
       }
      ],
-     "game_t_day": 35.8078,
+     "game_t_day": 240010.0658,
      "owner": "state",
      "production_kt_year": 87603.674,
      "share_world": 0.029932
@@ -1638,12 +1694,12 @@
     "PER": {
      "cities": [
       {
-       "capacity_t_day": 4.5993,
+       "capacity_t_day": 30827.8466,
        "city_id": "PER-LIM",
        "reserve_share": 1.0
       }
      ],
-     "game_t_day": 4.5993,
+     "game_t_day": 30827.8466,
      "owner": "private",
      "production_kt_year": 11252.164,
      "share_world": 0.003845
@@ -1651,17 +1707,17 @@
     "QAT": {
      "cities": [
       {
-       "capacity_t_day": 31.8675,
+       "capacity_t_day": 213599.007,
        "city_id": "QAT-MAD",
        "reserve_share": 0.6154
       },
       {
-       "capacity_t_day": 19.9172,
+       "capacity_t_day": 133499.3793,
        "city_id": "QAT-DOH",
        "reserve_share": 0.3846
       }
      ],
-     "game_t_day": 51.7847,
+     "game_t_day": 347098.3863,
      "owner": "state",
      "production_kt_year": 126690.911,
      "share_world": 0.043287
@@ -1669,22 +1725,22 @@
     "RUS": {
      "cities": [
       {
-       "capacity_t_day": 146.798,
+       "capacity_t_day": 983946.4425,
        "city_id": "RUS-SUR",
        "reserve_share": 0.8088
       },
       {
-       "capacity_t_day": 31.7401,
+       "capacity_t_day": 212745.1768,
        "city_id": "RUS-ARK",
        "reserve_share": 0.1749
       },
       {
-       "capacity_t_day": 2.9682,
+       "capacity_t_day": 19894.7588,
        "city_id": "RUS-VOL",
        "reserve_share": 0.0164
       }
      ],
-     "game_t_day": 181.5062,
+     "game_t_day": 1216586.3781,
      "owner": "state",
      "production_kt_year": 444054.028,
      "share_world": 0.151723
@@ -1692,39 +1748,39 @@
     "USA": {
      "cities": [
       {
-       "capacity_t_day": 122.8899,
+       "capacity_t_day": 823697.1178,
        "city_id": "USA-SANA",
        "reserve_share": 0.4133
       },
       {
-       "capacity_t_day": 110.0132,
+       "capacity_t_day": 737388.1807,
        "city_id": "USA-PHI",
        "reserve_share": 0.37
       },
       {
-       "capacity_t_day": 34.146,
+       "capacity_t_day": 228871.3227,
        "city_id": "USA-WAS",
        "reserve_share": 0.1148
       },
       {
-       "capacity_t_day": 25.8574,
+       "capacity_t_day": 173314.7453,
        "city_id": "USA-NEW",
        "reserve_share": 0.087
       },
       {
-       "capacity_t_day": 4.4433,
+       "capacity_t_day": 29781.9842,
        "city_id": "USA-DEN",
        "reserve_share": 0.0149
       }
      ],
-     "game_t_day": 297.3497,
+     "game_t_day": 1993053.3507,
      "owner": "private",
      "production_kt_year": 727464.473,
      "share_world": 0.248558
     }
    },
    "coverage_of_world": 1.0,
-   "world_game_t_day": 1196.3,
+   "world_game_t_day": 8018470.701369863,
    "world_listed_kt_year": 2926741.807,
    "world_real_kt_year": 2926741.806
   },
@@ -1936,49 +1992,64 @@
     "CHN": {
      "cities": [
       {
-       "capacity_t_day": 368.4671,
-       "city_id": "CHN-WUH",
-       "reserve_share": 0.1866
-      },
-      {
        "capacity_t_day": 247.0159,
        "city_id": "CHN-HAN",
        "reserve_share": 0.1251
       },
       {
-       "capacity_t_day": 209.1032,
-       "city_id": "CHN-GUA",
-       "reserve_share": 0.1059
+       "capacity_t_day": 215.5694,
+       "city_id": "CHN-CHA",
+       "reserve_share": 0.1092
       },
       {
-       "capacity_t_day": 204.9384,
+       "capacity_t_day": 152.8976,
+       "city_id": "CHN-WUH",
+       "reserve_share": 0.0775
+      },
+      {
+       "capacity_t_day": 130.9477,
        "city_id": "CHN-KUN",
-       "reserve_share": 0.1038
+       "reserve_share": 0.0663
       },
       {
-       "capacity_t_day": 142.666,
-       "city_id": "CHN-BEI",
-       "reserve_share": 0.0723
-      },
-      {
-       "capacity_t_day": 137.2899,
+       "capacity_t_day": 128.5526,
        "city_id": "CHN-XIA",
-       "reserve_share": 0.0695
+       "reserve_share": 0.0651
       },
       {
-       "capacity_t_day": 136.445,
-       "city_id": "CHN-JIN",
-       "reserve_share": 0.0691
+       "capacity_t_day": 113.8441,
+       "city_id": "CHN-SHI",
+       "reserve_share": 0.0577
       },
       {
-       "capacity_t_day": 105.6193,
+       "capacity_t_day": 105.8297,
+       "city_id": "CHN-GUA",
+       "reserve_share": 0.0536
+      },
+      {
+       "capacity_t_day": 103.2736,
+       "city_id": "CHN-NANN",
+       "reserve_share": 0.0523
+      },
+      {
+       "capacity_t_day": 102.9963,
+       "city_id": "CHN-GUI",
+       "reserve_share": 0.0522
+      },
+      {
+       "capacity_t_day": 86.6045,
        "city_id": "CHN-SHE",
-       "reserve_share": 0.0535
+       "reserve_share": 0.0439
       },
       {
        "capacity_t_day": 77.6813,
        "city_id": "CHN-WUW",
        "reserve_share": 0.0393
+      },
+      {
+       "capacity_t_day": 61.0039,
+       "city_id": "CHN-HOH",
+       "reserve_share": 0.0309
       },
       {
        "capacity_t_day": 57.2055,
@@ -1991,29 +2062,34 @@
        "reserve_share": 0.0271
       },
       {
+       "capacity_t_day": 52.5452,
+       "city_id": "CHN-BEI",
+       "reserve_share": 0.0266
+      },
+      {
+       "capacity_t_day": 44.1943,
+       "city_id": "CHN-TAI",
+       "reserve_share": 0.0224
+      },
+      {
        "capacity_t_day": 42.1732,
        "city_id": "CHN-URU",
        "reserve_share": 0.0214
       },
       {
-       "capacity_t_day": 35.0606,
-       "city_id": "CHN-HEF",
-       "reserve_share": 0.0178
-      },
-      {
-       "capacity_t_day": 29.0056,
-       "city_id": "CHN-CHO",
-       "reserve_share": 0.0147
-      },
-      {
-       "capacity_t_day": 27.9937,
-       "city_id": "CHN-XIAN",
-       "reserve_share": 0.0142
+       "capacity_t_day": 30.0939,
+       "city_id": "CHN-JIN",
+       "reserve_share": 0.0152
       },
       {
        "capacity_t_day": 26.0321,
        "city_id": "CHN-DON",
        "reserve_share": 0.0132
+      },
+      {
+       "capacity_t_day": 25.2481,
+       "city_id": "CHN-NANC",
+       "reserve_share": 0.0128
       },
       {
        "capacity_t_day": 21.9895,
@@ -2024,6 +2100,16 @@
        "capacity_t_day": 20.3619,
        "city_id": "CHN-JIU",
        "reserve_share": 0.0103
+      },
+      {
+       "capacity_t_day": 19.0148,
+       "city_id": "CHN-CHAN",
+       "reserve_share": 0.0096
+      },
+      {
+       "capacity_t_day": 18.5498,
+       "city_id": "CHN-HEF",
+       "reserve_share": 0.0094
       },
       {
        "capacity_t_day": 14.1843,
@@ -2039,6 +2125,11 @@
        "capacity_t_day": 6.5834,
        "city_id": "CHN-HAR",
        "reserve_share": 0.0033
+      },
+      {
+       "capacity_t_day": 5.4233,
+       "city_id": "CHN-XIAN",
+       "reserve_share": 0.0027
       }
      ],
      "game_t_day": 1974.1212,
@@ -2054,9 +2145,9 @@
        "reserve_share": 0.2265
       },
       {
-       "capacity_t_day": 417.219,
-       "city_id": "IND-KOL",
-       "reserve_share": 0.2113
+       "capacity_t_day": 372.167,
+       "city_id": "IND-RAN",
+       "reserve_share": 0.1885
       },
       {
        "capacity_t_day": 232.9057,
@@ -2064,19 +2155,19 @@
        "reserve_share": 0.118
       },
       {
-       "capacity_t_day": 184.8181,
+       "capacity_t_day": 164.114,
        "city_id": "IND-RAS",
-       "reserve_share": 0.0936
-      },
-      {
-       "capacity_t_day": 134.8043,
-       "city_id": "IND-NAG",
-       "reserve_share": 0.0683
+       "reserve_share": 0.0831
       },
       {
        "capacity_t_day": 120.9362,
        "city_id": "IND-HYD",
        "reserve_share": 0.0613
+      },
+      {
+       "capacity_t_day": 109.5225,
+       "city_id": "IND-RAI",
+       "reserve_share": 0.0555
       },
       {
        "capacity_t_day": 84.4729,
@@ -2097,6 +2188,16 @@
        "capacity_t_day": 67.6607,
        "city_id": "IND-JAI",
        "reserve_share": 0.0343
+      },
+      {
+       "capacity_t_day": 45.986,
+       "city_id": "IND-NAG",
+       "reserve_share": 0.0233
+      },
+      {
+       "capacity_t_day": 45.0521,
+       "city_id": "IND-BHU",
+       "reserve_share": 0.0228
       },
       {
        "capacity_t_day": 36.7244,
@@ -2120,7 +2221,7 @@
       },
       {
        "capacity_t_day": 16.1307,
-       "city_id": "IND-LUD",
+       "city_id": "IND-CHA",
        "reserve_share": 0.0082
       }
      ],
@@ -3072,6 +3173,892 @@
    "world_game_t_day": 2616.5,
    "world_listed_kt_year": 4559085.66,
    "world_real_kt_year": 4559085.662
+  },
+  "phosphate": {
+   "conversion": "kt_real/ano / world_real x world_game_t_day",
+   "countries": {
+    "AUS": {
+     "cities": [
+      {
+       "capacity_t_day": 2892.5632,
+       "city_id": "AUS-ALI",
+       "reserve_share": 0.4223
+      },
+      {
+       "capacity_t_day": 1495.0176,
+       "city_id": "AUS-PER",
+       "reserve_share": 0.2183
+      },
+      {
+       "capacity_t_day": 602.8056,
+       "city_id": "AUS-MEL",
+       "reserve_share": 0.088
+      },
+      {
+       "capacity_t_day": 534.1113,
+       "city_id": "AUS-GEE",
+       "reserve_share": 0.078
+      },
+      {
+       "capacity_t_day": 488.4435,
+       "city_id": "AUS-TOW",
+       "reserve_share": 0.0713
+      },
+      {
+       "capacity_t_day": 485.6411,
+       "city_id": "AUS-NEW",
+       "reserve_share": 0.0709
+      },
+      {
+       "capacity_t_day": 350.7328,
+       "city_id": "AUS-KAL",
+       "reserve_share": 0.0512
+      }
+     ],
+     "game_t_day": 6849.3151,
+     "owner": "private",
+     "production_kt_year": 2500.0,
+     "share_world": 0.010417
+    },
+    "BRA": {
+     "cities": [
+      {
+       "capacity_t_day": 3661.7395,
+       "city_id": "BRA-GOI",
+       "reserve_share": 0.2522
+      },
+      {
+       "capacity_t_day": 2672.8117,
+       "city_id": "BRA-BEL",
+       "reserve_share": 0.1841
+      },
+      {
+       "capacity_t_day": 2562.8024,
+       "city_id": "BRA-CUR",
+       "reserve_share": 0.1765
+      },
+      {
+       "capacity_t_day": 2226.1108,
+       "city_id": "BRA-REC",
+       "reserve_share": 0.1533
+      },
+      {
+       "capacity_t_day": 957.8757,
+       "city_id": "BRA-CAM",
+       "reserve_share": 0.066
+      },
+      {
+       "capacity_t_day": 781.5856,
+       "city_id": "BRA-SAL",
+       "reserve_share": 0.0538
+      },
+      {
+       "capacity_t_day": 591.3159,
+       "city_id": "BRA-SAO",
+       "reserve_share": 0.0407
+      },
+      {
+       "capacity_t_day": 267.8857,
+       "city_id": "BRA-PAL",
+       "reserve_share": 0.0184
+      },
+      {
+       "capacity_t_day": 235.5148,
+       "city_id": "BRA-FOR",
+       "reserve_share": 0.0162
+      },
+      {
+       "capacity_t_day": 235.0847,
+       "city_id": "BRA-SAOL",
+       "reserve_share": 0.0162
+      },
+      {
+       "capacity_t_day": 230.9531,
+       "city_id": "BRA-NAT",
+       "reserve_share": 0.0159
+      },
+      {
+       "capacity_t_day": 96.8682,
+       "city_id": "BRA-TER",
+       "reserve_share": 0.0067
+      }
+     ],
+     "game_t_day": 14520.5479,
+     "owner": "private",
+     "production_kt_year": 5300.0,
+     "share_world": 0.022083
+    },
+    "CHN": {
+     "cities": [
+      {
+       "capacity_t_day": 41794.769,
+       "city_id": "CHN-CHE",
+       "reserve_share": 0.1387
+      },
+      {
+       "capacity_t_day": 36286.3982,
+       "city_id": "CHN-KUN",
+       "reserve_share": 0.1204
+      },
+      {
+       "capacity_t_day": 34365.8353,
+       "city_id": "CHN-WUH",
+       "reserve_share": 0.114
+      },
+      {
+       "capacity_t_day": 29524.7314,
+       "city_id": "CHN-CHA",
+       "reserve_share": 0.098
+      },
+      {
+       "capacity_t_day": 23269.6155,
+       "city_id": "CHN-SHA",
+       "reserve_share": 0.0772
+      },
+      {
+       "capacity_t_day": 22038.0187,
+       "city_id": "CHN-NANN",
+       "reserve_share": 0.0731
+      },
+      {
+       "capacity_t_day": 19873.6488,
+       "city_id": "CHN-HEF",
+       "reserve_share": 0.0659
+      },
+      {
+       "capacity_t_day": 15626.7418,
+       "city_id": "CHN-WEI",
+       "reserve_share": 0.0519
+      },
+      {
+       "capacity_t_day": 14949.6199,
+       "city_id": "CHN-GUI",
+       "reserve_share": 0.0496
+      },
+      {
+       "capacity_t_day": 11806.7875,
+       "city_id": "CHN-XIAN",
+       "reserve_share": 0.0392
+      },
+      {
+       "capacity_t_day": 10116.4328,
+       "city_id": "CHN-DAL",
+       "reserve_share": 0.0336
+      },
+      {
+       "capacity_t_day": 10033.0793,
+       "city_id": "CHN-WUW",
+       "reserve_share": 0.0333
+      },
+      {
+       "capacity_t_day": 7941.0816,
+       "city_id": "CHN-TAI",
+       "reserve_share": 0.0263
+      },
+      {
+       "capacity_t_day": 6954.7155,
+       "city_id": "CHN-JIN",
+       "reserve_share": 0.0231
+      },
+      {
+       "capacity_t_day": 5921.4254,
+       "city_id": "CHN-NANC",
+       "reserve_share": 0.0196
+      },
+      {
+       "capacity_t_day": 4891.4779,
+       "city_id": "CHN-HOH",
+       "reserve_share": 0.0162
+      },
+      {
+       "capacity_t_day": 3323.6307,
+       "city_id": "CHN-NAN",
+       "reserve_share": 0.011
+      },
+      {
+       "capacity_t_day": 2651.8536,
+       "city_id": "CHN-BEI",
+       "reserve_share": 0.0088
+      }
+     ],
+     "game_t_day": 301369.863,
+     "owner": "private",
+     "production_kt_year": 110000.0,
+     "share_world": 0.458333
+    },
+    "DZA": {
+     "cities": [
+      {
+       "capacity_t_day": 3671.7533,
+       "city_id": "DZA-ANN",
+       "reserve_share": 0.6701
+      },
+      {
+       "capacity_t_day": 1439.8017,
+       "city_id": "DZA-ALG",
+       "reserve_share": 0.2628
+      },
+      {
+       "capacity_t_day": 367.897,
+       "city_id": "DZA-BEC",
+       "reserve_share": 0.0671
+      }
+     ],
+     "game_t_day": 5479.4521,
+     "owner": "private",
+     "production_kt_year": 2000.0,
+     "share_world": 0.008333
+    },
+    "EGY": {
+     "cities": [
+      {
+       "capacity_t_day": 7893.7426,
+       "city_id": "EGY-KOM",
+       "reserve_share": 0.5762
+      },
+      {
+       "capacity_t_day": 4620.0668,
+       "city_id": "EGY-ASS",
+       "reserve_share": 0.3373
+      },
+      {
+       "capacity_t_day": 684.6797,
+       "city_id": "EGY-ALM",
+       "reserve_share": 0.05
+      },
+      {
+       "capacity_t_day": 500.1411,
+       "city_id": "EGY-TAN",
+       "reserve_share": 0.0365
+      }
+     ],
+     "game_t_day": 13698.6301,
+     "owner": "private",
+     "production_kt_year": 5000.0,
+     "share_world": 0.020833
+    },
+    "FIN": {
+     "cities": [
+      {
+       "capacity_t_day": 2154.9547,
+       "city_id": "FIN-ROV",
+       "reserve_share": 0.874
+      },
+      {
+       "capacity_t_day": 310.7987,
+       "city_id": "FIN-TAM",
+       "reserve_share": 0.126
+      }
+     ],
+     "game_t_day": 2465.7534,
+     "owner": "private",
+     "production_kt_year": 900.0,
+     "share_world": 0.00375
+    },
+    "IND": {
+     "cities": [
+      {
+       "capacity_t_day": 1060.8671,
+       "city_id": "IND-AHM",
+       "reserve_share": 0.242
+      },
+      {
+       "capacity_t_day": 673.9763,
+       "city_id": "IND-NAG",
+       "reserve_share": 0.1538
+      },
+      {
+       "capacity_t_day": 663.9303,
+       "city_id": "IND-JAI",
+       "reserve_share": 0.1515
+      },
+      {
+       "capacity_t_day": 432.1292,
+       "city_id": "IND-CHA",
+       "reserve_share": 0.0986
+      },
+      {
+       "capacity_t_day": 336.2017,
+       "city_id": "IND-KOL",
+       "reserve_share": 0.0767
+      },
+      {
+       "capacity_t_day": 327.5619,
+       "city_id": "IND-THI",
+       "reserve_share": 0.0747
+      },
+      {
+       "capacity_t_day": 271.1403,
+       "city_id": "IND-CHE",
+       "reserve_share": 0.0619
+      },
+      {
+       "capacity_t_day": 246.5154,
+       "city_id": "IND-BHU",
+       "reserve_share": 0.0562
+      },
+      {
+       "capacity_t_day": 205.6786,
+       "city_id": "IND-MUM",
+       "reserve_share": 0.0469
+      },
+      {
+       "capacity_t_day": 165.5608,
+       "city_id": "IND-RAS",
+       "reserve_share": 0.0378
+      }
+     ],
+     "game_t_day": 4383.5616,
+     "owner": "private",
+     "production_kt_year": 1600.0,
+     "share_world": 0.006667
+    },
+    "ISR": {
+     "cities": [
+      {
+       "capacity_t_day": 5038.7563,
+       "city_id": "ISR-TLV",
+       "reserve_share": 0.7996
+      },
+      {
+       "capacity_t_day": 1262.6136,
+       "city_id": "ISR-HAI",
+       "reserve_share": 0.2004
+      }
+     ],
+     "game_t_day": 6301.3699,
+     "owner": "private",
+     "production_kt_year": 2300.0,
+     "share_world": 0.009583
+    },
+    "JOR": {
+     "cities": [
+      {
+       "capacity_t_day": 32876.7123,
+       "city_id": "JOR-AMM",
+       "reserve_share": 1.0
+      }
+     ],
+     "game_t_day": 32876.7123,
+     "owner": "private",
+     "production_kt_year": 12000.0,
+     "share_world": 0.05
+    },
+    "KAZ": {
+     "cities": [
+      {
+       "capacity_t_day": 4258.5435,
+       "city_id": "KAZ-SHY",
+       "reserve_share": 0.9143
+      },
+      {
+       "capacity_t_day": 398.9907,
+       "city_id": "KAZ-AKT",
+       "reserve_share": 0.0857
+      }
+     ],
+     "game_t_day": 4657.5342,
+     "owner": "private",
+     "production_kt_year": 1700.0,
+     "share_world": 0.007083
+    },
+    "MAR": {
+     "cities": [
+      {
+       "capacity_t_day": 48881.8324,
+       "city_id": "MAR-RAK",
+       "reserve_share": 0.5947
+      },
+      {
+       "capacity_t_day": 25808.4145,
+       "city_id": "MAR-CAS",
+       "reserve_share": 0.314
+      },
+      {
+       "capacity_t_day": 7501.5338,
+       "city_id": "MAR-IML",
+       "reserve_share": 0.0913
+      }
+     ],
+     "game_t_day": 82191.7808,
+     "owner": "private",
+     "production_kt_year": 30000.0,
+     "share_world": 0.125
+    },
+    "MEX": {
+     "cities": [
+      {
+       "capacity_t_day": 250.042,
+       "city_id": "MEX-MON",
+       "reserve_share": 0.2535
+      },
+      {
+       "capacity_t_day": 197.1231,
+       "city_id": "MEX-HER",
+       "reserve_share": 0.1999
+      },
+      {
+       "capacity_t_day": 154.507,
+       "city_id": "MEX-LEO",
+       "reserve_share": 0.1567
+      },
+      {
+       "capacity_t_day": 147.9457,
+       "city_id": "MEX-QUE",
+       "reserve_share": 0.15
+      },
+      {
+       "capacity_t_day": 144.8946,
+       "city_id": "MEX-TUX",
+       "reserve_share": 0.1469
+      },
+      {
+       "capacity_t_day": 63.9966,
+       "city_id": "MEX-TOR",
+       "reserve_share": 0.0649
+      },
+      {
+       "capacity_t_day": 27.7924,
+       "city_id": "MEX-CHI",
+       "reserve_share": 0.0282
+      }
+     ],
+     "game_t_day": 986.3014,
+     "owner": "private",
+     "production_kt_year": 360.0,
+     "share_world": 0.0015
+    },
+    "PER": {
+     "cities": [
+      {
+       "capacity_t_day": 6419.135,
+       "city_id": "PER-IQU",
+       "reserve_share": 0.4686
+      },
+      {
+       "capacity_t_day": 6295.4519,
+       "city_id": "PER-PIU",
+       "reserve_share": 0.4596
+      },
+      {
+       "capacity_t_day": 984.0433,
+       "city_id": "PER-ARE",
+       "reserve_share": 0.0718
+      }
+     ],
+     "game_t_day": 13698.6301,
+     "owner": "private",
+     "production_kt_year": 5000.0,
+     "share_world": 0.020833
+    },
+    "RUS": {
+     "cities": [
+      {
+       "capacity_t_day": 8644.1197,
+       "city_id": "RUS-MOS",
+       "reserve_share": 0.2254
+      },
+      {
+       "capacity_t_day": 5077.7953,
+       "city_id": "RUS-MUR",
+       "reserve_share": 0.1324
+      },
+      {
+       "capacity_t_day": 3948.4726,
+       "city_id": "RUS-SAI",
+       "reserve_share": 0.1029
+      },
+      {
+       "capacity_t_day": 3288.8995,
+       "city_id": "RUS-VOR",
+       "reserve_share": 0.0857
+      },
+      {
+       "capacity_t_day": 3084.3385,
+       "city_id": "RUS-PER",
+       "reserve_share": 0.0804
+      },
+      {
+       "capacity_t_day": 2388.4436,
+       "city_id": "RUS-YEK",
+       "reserve_share": 0.0623
+      },
+      {
+       "capacity_t_day": 2369.2467,
+       "city_id": "RUS-KRA",
+       "reserve_share": 0.0618
+      },
+      {
+       "capacity_t_day": 1419.7033,
+       "city_id": "RUS-VOL",
+       "reserve_share": 0.037
+      },
+      {
+       "capacity_t_day": 1350.188,
+       "city_id": "RUS-NER",
+       "reserve_share": 0.0352
+      },
+      {
+       "capacity_t_day": 1278.656,
+       "city_id": "RUS-KAZ",
+       "reserve_share": 0.0333
+      },
+      {
+       "capacity_t_day": 1125.8501,
+       "city_id": "RUS-SEV",
+       "reserve_share": 0.0294
+      },
+      {
+       "capacity_t_day": 969.7297,
+       "city_id": "RUS-KRAS",
+       "reserve_share": 0.0253
+      },
+      {
+       "capacity_t_day": 886.3554,
+       "city_id": "RUS-SAM",
+       "reserve_share": 0.0231
+      },
+      {
+       "capacity_t_day": 876.5746,
+       "city_id": "RUS-UFA",
+       "reserve_share": 0.0229
+      },
+      {
+       "capacity_t_day": 778.137,
+       "city_id": "RUS-NOVOK",
+       "reserve_share": 0.0203
+      },
+      {
+       "capacity_t_day": 512.2287,
+       "city_id": "RUS-IRK",
+       "reserve_share": 0.0134
+      },
+      {
+       "capacity_t_day": 357.4256,
+       "city_id": "RUS-CHI",
+       "reserve_share": 0.0093
+      }
+     ],
+     "game_t_day": 38356.1644,
+     "owner": "private",
+     "production_kt_year": 14000.0,
+     "share_world": 0.058333
+    },
+    "SAU": {
+     "cities": [
+      {
+       "capacity_t_day": 26027.3973,
+       "city_id": "SAU-TAB",
+       "reserve_share": 1.0
+      }
+     ],
+     "game_t_day": 26027.3973,
+     "owner": "private",
+     "production_kt_year": 9500.0,
+     "share_world": 0.039583
+    },
+    "SEN": {
+     "cities": [
+      {
+       "capacity_t_day": 4725.6951,
+       "city_id": "SEN-DAK",
+       "reserve_share": 0.69
+      },
+      {
+       "capacity_t_day": 2123.62,
+       "city_id": "SEN-TOU",
+       "reserve_share": 0.31
+      }
+     ],
+     "game_t_day": 6849.3151,
+     "owner": "private",
+     "production_kt_year": 2500.0,
+     "share_world": 0.010417
+    },
+    "SYR": {
+     "cities": [
+      {
+       "capacity_t_day": 3875.3408,
+       "city_id": "SYR-HOM",
+       "reserve_share": 0.7072
+      },
+      {
+       "capacity_t_day": 1604.1112,
+       "city_id": "SYR-ALE",
+       "reserve_share": 0.2928
+      }
+     ],
+     "game_t_day": 5479.4521,
+     "owner": "private",
+     "production_kt_year": 2000.0,
+     "share_world": 0.008333
+    },
+    "TGO": {
+     "cities": [
+      {
+       "capacity_t_day": 2294.3345,
+       "city_id": "TGO-SOK",
+       "reserve_share": 0.5583
+      },
+      {
+       "capacity_t_day": 1815.2546,
+       "city_id": "TGO-LOM",
+       "reserve_share": 0.4417
+      }
+     ],
+     "game_t_day": 4109.589,
+     "owner": "private",
+     "production_kt_year": 1500.0,
+     "share_world": 0.00625
+    },
+    "TUN": {
+     "cities": [
+      {
+       "capacity_t_day": 7656.5409,
+       "city_id": "TUN-SFA",
+       "reserve_share": 0.8469
+      },
+      {
+       "capacity_t_day": 1384.555,
+       "city_id": "TUN-TUN",
+       "reserve_share": 0.1531
+      }
+     ],
+     "game_t_day": 9041.0959,
+     "owner": "private",
+     "production_kt_year": 3300.0,
+     "share_world": 0.01375
+    },
+    "TUR": {
+     "cities": [
+      {
+       "capacity_t_day": 891.6764,
+       "city_id": "TUR-DIY",
+       "reserve_share": 0.4068
+      },
+      {
+       "capacity_t_day": 419.4813,
+       "city_id": "TUR-ADA",
+       "reserve_share": 0.1914
+      },
+      {
+       "capacity_t_day": 302.1469,
+       "city_id": "TUR-IST",
+       "reserve_share": 0.1379
+      },
+      {
+       "capacity_t_day": 293.7545,
+       "city_id": "TUR-KAY",
+       "reserve_share": 0.134
+      },
+      {
+       "capacity_t_day": 284.7217,
+       "city_id": "TUR-BUR",
+       "reserve_share": 0.1299
+      }
+     ],
+     "game_t_day": 2191.7808,
+     "owner": "private",
+     "production_kt_year": 800.0,
+     "share_world": 0.003333
+    },
+    "USA": {
+     "cities": [
+      {
+       "capacity_t_day": 14742.828,
+       "city_id": "USA-NAS",
+       "reserve_share": 0.2691
+      },
+      {
+       "capacity_t_day": 9767.7637,
+       "city_id": "USA-BIL",
+       "reserve_share": 0.1783
+      },
+      {
+       "capacity_t_day": 3497.6516,
+       "city_id": "USA-JAC",
+       "reserve_share": 0.0638
+      },
+      {
+       "capacity_t_day": 3333.7089,
+       "city_id": "USA-HOU",
+       "reserve_share": 0.0608
+      },
+      {
+       "capacity_t_day": 3249.3777,
+       "city_id": "USA-PHO",
+       "reserve_share": 0.0593
+      },
+      {
+       "capacity_t_day": 2801.7615,
+       "city_id": "USA-MIA",
+       "reserve_share": 0.0511
+      },
+      {
+       "capacity_t_day": 2196.5076,
+       "city_id": "USA-CHI",
+       "reserve_share": 0.0401
+      },
+      {
+       "capacity_t_day": 1793.8501,
+       "city_id": "USA-MIN",
+       "reserve_share": 0.0327
+      },
+      {
+       "capacity_t_day": 1690.3415,
+       "city_id": "USA-CHA",
+       "reserve_share": 0.0308
+      },
+      {
+       "capacity_t_day": 1642.6852,
+       "city_id": "USA-REN",
+       "reserve_share": 0.03
+      },
+      {
+       "capacity_t_day": 1212.0409,
+       "city_id": "USA-SANA",
+       "reserve_share": 0.0221
+      },
+      {
+       "capacity_t_day": 1205.2525,
+       "city_id": "USA-WAS",
+       "reserve_share": 0.022
+      },
+      {
+       "capacity_t_day": 1202.9936,
+       "city_id": "USA-POR",
+       "reserve_share": 0.022
+      },
+      {
+       "capacity_t_day": 1015.2783,
+       "city_id": "USA-COL",
+       "reserve_share": 0.0185
+      },
+      {
+       "capacity_t_day": 962.6155,
+       "city_id": "USA-AUS",
+       "reserve_share": 0.0176
+      },
+      {
+       "capacity_t_day": 621.5685,
+       "city_id": "USA-PHI",
+       "reserve_share": 0.0113
+      },
+      {
+       "capacity_t_day": 608.4049,
+       "city_id": "USA-LOS",
+       "reserve_share": 0.0111
+      },
+      {
+       "capacity_t_day": 606.9463,
+       "city_id": "USA-UTQ",
+       "reserve_share": 0.0111
+      },
+      {
+       "capacity_t_day": 553.3201,
+       "city_id": "USA-NEW",
+       "reserve_share": 0.0101
+      },
+      {
+       "capacity_t_day": 523.5715,
+       "city_id": "USA-ANC",
+       "reserve_share": 0.0096
+      },
+      {
+       "capacity_t_day": 501.9693,
+       "city_id": "USA-DEN",
+       "reserve_share": 0.0092
+      },
+      {
+       "capacity_t_day": 332.3235,
+       "city_id": "USA-BOS",
+       "reserve_share": 0.0061
+      },
+      {
+       "capacity_t_day": 265.4629,
+       "city_id": "USA-HON",
+       "reserve_share": 0.0048
+      },
+      {
+       "capacity_t_day": 235.7057,
+       "city_id": "USA-SANJ",
+       "reserve_share": 0.0043
+      },
+      {
+       "capacity_t_day": 153.5705,
+       "city_id": "USA-DAL",
+       "reserve_share": 0.0028
+      },
+      {
+       "capacity_t_day": 77.0208,
+       "city_id": "USA-SEA",
+       "reserve_share": 0.0014
+      }
+     ],
+     "game_t_day": 54794.5205,
+     "owner": "private",
+     "production_kt_year": 20000.0,
+     "share_world": 0.083333
+    },
+    "UZB": {
+     "cities": [
+      {
+       "capacity_t_day": 2465.7534,
+       "city_id": "UZB-SAM",
+       "reserve_share": 1.0
+      }
+     ],
+     "game_t_day": 2465.7534,
+     "owner": "private",
+     "production_kt_year": 900.0,
+     "share_world": 0.00375
+    },
+    "VNM": {
+     "cities": [
+      {
+       "capacity_t_day": 7123.2877,
+       "city_id": "VNM-THA",
+       "reserve_share": 1.0
+      }
+     ],
+     "game_t_day": 7123.2877,
+     "owner": "private",
+     "production_kt_year": 2600.0,
+     "share_world": 0.010833
+    },
+    "ZAF": {
+     "cities": [
+      {
+       "capacity_t_day": 2770.7736,
+       "city_id": "ZAF-PRE",
+       "reserve_share": 0.4597
+      },
+      {
+       "capacity_t_day": 1634.416,
+       "city_id": "ZAF-JOH",
+       "reserve_share": 0.2712
+      },
+      {
+       "capacity_t_day": 1317.3799,
+       "city_id": "ZAF-CAP",
+       "reserve_share": 0.2186
+      },
+      {
+       "capacity_t_day": 304.8277,
+       "city_id": "ZAF-DUR",
+       "reserve_share": 0.0506
+      }
+     ],
+     "game_t_day": 6027.3973,
+     "owner": "private",
+     "production_kt_year": 2200.0,
+     "share_world": 0.009167
+    }
+   },
+   "coverage_of_world": 0.9915,
+   "world_game_t_day": 657534.2465753425,
+   "world_listed_kt_year": 237960.0,
+   "world_real_kt_year": 240000.0
   }
  },
  "unallocated": [
@@ -3573,587 +4560,6 @@
    "reason": "sem deposito/cidade dona no cenario"
   },
   {
-   "commodity": "gas",
-   "game_t_day": 1.811123,
-   "nation": "AGO",
-   "production_kt_year": 4430.903,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.016237,
-   "nation": "ALB",
-   "production_kt_year": 39.724,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 12.712017,
-   "nation": "ARG",
-   "production_kt_year": 31099.884,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.16414,
-   "nation": "AUT",
-   "production_kt_year": 401.568,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 10.881168,
-   "nation": "AZE",
-   "production_kt_year": 26620.721,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.004653,
-   "nation": "BEL",
-   "production_kt_year": 11.383,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 5.684091,
-   "nation": "BGD",
-   "production_kt_year": 13906.1,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.002788,
-   "nation": "BGR",
-   "production_kt_year": 6.821,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.021418,
-   "nation": "BLR",
-   "production_kt_year": 52.399,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 2.921628,
-   "nation": "BOL",
-   "production_kt_year": 7147.748,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 6.581323,
-   "nation": "BRA",
-   "production_kt_year": 16101.172,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.001164,
-   "nation": "BRB",
-   "production_kt_year": 2.848,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 2.987032,
-   "nation": "BRN",
-   "production_kt_year": 7307.759,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.342109,
-   "nation": "CHL",
-   "production_kt_year": 836.968,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 71.577793,
-   "nation": "CHN",
-   "production_kt_year": 175114.703,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.808627,
-   "nation": "CIV",
-   "production_kt_year": 1978.303,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.788077,
-   "nation": "CMR",
-   "production_kt_year": 1928.026,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.553496,
-   "nation": "COG",
-   "production_kt_year": 1354.124,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 3.197345,
-   "nation": "COL",
-   "production_kt_year": 7822.288,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.286983,
-   "nation": "CUB",
-   "production_kt_year": 702.103,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.056067,
-   "nation": "CZE",
-   "production_kt_year": 137.168,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 1.054769,
-   "nation": "DEU",
-   "production_kt_year": 2580.488,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.483033,
-   "nation": "DNK",
-   "production_kt_year": 1181.737,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.083836,
-   "nation": "ECU",
-   "production_kt_year": 205.104,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.009578,
-   "nation": "ESP",
-   "production_kt_year": 23.432,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.004284,
-   "nation": "FRA",
-   "production_kt_year": 10.482,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.149059,
-   "nation": "GAB",
-   "production_kt_year": 364.673,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 8.852106,
-   "nation": "GBR",
-   "production_kt_year": 21656.633,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.002904,
-   "nation": "GEO",
-   "production_kt_year": 7.104,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 1.066689,
-   "nation": "GHA",
-   "production_kt_year": 2609.648,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 2.076815,
-   "nation": "GNQ",
-   "production_kt_year": 5080.917,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.000873,
-   "nation": "GRC",
-   "production_kt_year": 2.135,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.022392,
-   "nation": "GTM",
-   "production_kt_year": 54.782,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.198071,
-   "nation": "HRV",
-   "production_kt_year": 484.58,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.495908,
-   "nation": "HUN",
-   "production_kt_year": 1213.237,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 20.571907,
-   "nation": "IDN",
-   "production_kt_year": 50329.065,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 9.328318,
-   "nation": "IND",
-   "production_kt_year": 22821.683,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.33234,
-   "nation": "IRL",
-   "production_kt_year": 813.067,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 3.031232,
-   "nation": "IRQ",
-   "production_kt_year": 7415.894,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 7.447016,
-   "nation": "ISR",
-   "production_kt_year": 18219.087,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.806888,
-   "nation": "ITA",
-   "production_kt_year": 1974.047,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.057188,
-   "nation": "JOR",
-   "production_kt_year": 139.911,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.635258,
-   "nation": "JPN",
-   "production_kt_year": 1554.156,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 9.619798,
-   "nation": "KAZ",
-   "production_kt_year": 23534.786,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.009733,
-   "nation": "KGZ",
-   "production_kt_year": 23.811,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 4.469116,
-   "nation": "KWT",
-   "production_kt_year": 10933.669,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 3.561605,
-   "nation": "LBY",
-   "production_kt_year": 8713.448,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.013271,
-   "nation": "MAR",
-   "production_kt_year": 32.468,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 10.328996,
-   "nation": "MEX",
-   "production_kt_year": 25269.835,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 4.041141,
-   "nation": "MMR",
-   "production_kt_year": 9886.631,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 22.996746,
-   "nation": "MYS",
-   "production_kt_year": 56261.422,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.008354,
-   "nation": "NER",
-   "production_kt_year": 20.438,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 13.499443,
-   "nation": "NGA",
-   "production_kt_year": 33026.317,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 2.402196,
-   "nation": "NLD",
-   "production_kt_year": 5876.959,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 1.016463,
-   "nation": "NZL",
-   "production_kt_year": 2486.771,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 13.059939,
-   "nation": "OMN",
-   "production_kt_year": 31951.074,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 7.517935,
-   "nation": "PAK",
-   "production_kt_year": 18392.59,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.512077,
-   "nation": "PHL",
-   "production_kt_year": 1252.794,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 3.562009,
-   "nation": "PNG",
-   "production_kt_year": 8714.436,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 1.031108,
-   "nation": "POL",
-   "production_kt_year": 2522.601,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 2.58497,
-   "nation": "ROU",
-   "production_kt_year": 6324.117,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.028033,
-   "nation": "RWA",
-   "production_kt_year": 68.583,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 35.608352,
-   "nation": "SAU",
-   "production_kt_year": 87115.651,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.009299,
-   "nation": "SEN",
-   "production_kt_year": 22.749,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.095517,
-   "nation": "SRB",
-   "production_kt_year": 233.682,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.00221,
-   "nation": "SUR",
-   "production_kt_year": 5.407,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.011687,
-   "nation": "SVK",
-   "production_kt_year": 28.591,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.001068,
-   "nation": "SVN",
-   "production_kt_year": 2.612,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 1.01306,
-   "nation": "SYR",
-   "production_kt_year": 2478.445,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 8.222212,
-   "nation": "THA",
-   "production_kt_year": 20115.599,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.005634,
-   "nation": "TJK",
-   "production_kt_year": 13.783,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 21.169742,
-   "nation": "TKM",
-   "production_kt_year": 51791.665,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 7.034905,
-   "nation": "TTO",
-   "production_kt_year": 17210.858,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.370801,
-   "nation": "TUN",
-   "production_kt_year": 907.163,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.692185,
-   "nation": "TUR",
-   "production_kt_year": 1693.426,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.017939,
-   "nation": "TWN",
-   "production_kt_year": 43.887,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.622019,
-   "nation": "TZA",
-   "production_kt_year": 1521.767,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 5.214498,
-   "nation": "UKR",
-   "production_kt_year": 12757.243,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 11.324542,
-   "nation": "UZB",
-   "production_kt_year": 27705.435,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 9.143895,
-   "nation": "VEN",
-   "production_kt_year": 22370.492,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 1.765619,
-   "nation": "VNM",
-   "production_kt_year": 4319.577,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.003353,
-   "nation": "YEM",
-   "production_kt_year": 8.203,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
-   "commodity": "gas",
-   "game_t_day": 0.018107,
-   "nation": "ZAF",
-   "production_kt_year": 44.299,
-   "reason": "sem deposito/cidade dona no cenario"
-  },
-  {
    "commodity": "coal",
    "game_t_day": 0.035091,
    "nation": "AFG",
@@ -4529,6 +4935,587 @@
    "game_t_day": 60.7292,
    "nation": "VNM",
    "production_kt_year": 4200.0,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 12139.460274,
+   "nation": "AGO",
+   "production_kt_year": 4430.903,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 108.832877,
+   "nation": "ALB",
+   "production_kt_year": 39.724,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 85205.161644,
+   "nation": "ARG",
+   "production_kt_year": 31099.884,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 1100.186301,
+   "nation": "AUT",
+   "production_kt_year": 401.568,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 72933.482192,
+   "nation": "AZE",
+   "production_kt_year": 26620.721,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 31.186301,
+   "nation": "BEL",
+   "production_kt_year": 11.383,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 38098.90411,
+   "nation": "BGD",
+   "production_kt_year": 13906.1,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 18.687671,
+   "nation": "BGR",
+   "production_kt_year": 6.821,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 143.558904,
+   "nation": "BLR",
+   "production_kt_year": 52.399,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 19582.871233,
+   "nation": "BOL",
+   "production_kt_year": 7147.748,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 44112.8,
+   "nation": "BRA",
+   "production_kt_year": 16101.172,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 7.80274,
+   "nation": "BRB",
+   "production_kt_year": 2.848,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 20021.257534,
+   "nation": "BRN",
+   "production_kt_year": 7307.759,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 2293.063014,
+   "nation": "CHL",
+   "production_kt_year": 836.968,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 479766.309589,
+   "nation": "CHN",
+   "production_kt_year": 175114.703,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 5420.008219,
+   "nation": "CIV",
+   "production_kt_year": 1978.303,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 5282.263014,
+   "nation": "CMR",
+   "production_kt_year": 1928.026,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 3709.928767,
+   "nation": "COG",
+   "production_kt_year": 1354.124,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 21430.926027,
+   "nation": "COL",
+   "production_kt_year": 7822.288,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 1923.569863,
+   "nation": "CUB",
+   "production_kt_year": 702.103,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 375.80274,
+   "nation": "CZE",
+   "production_kt_year": 137.168,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 7069.830137,
+   "nation": "DEU",
+   "production_kt_year": 2580.488,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 3237.635616,
+   "nation": "DNK",
+   "production_kt_year": 1181.737,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 561.928767,
+   "nation": "ECU",
+   "production_kt_year": 205.104,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 64.19726,
+   "nation": "ESP",
+   "production_kt_year": 23.432,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 28.717808,
+   "nation": "FRA",
+   "production_kt_year": 10.482,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 999.10411,
+   "nation": "GAB",
+   "production_kt_year": 364.673,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 59333.241096,
+   "nation": "GBR",
+   "production_kt_year": 21656.633,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 19.463014,
+   "nation": "GEO",
+   "production_kt_year": 7.104,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 7149.720548,
+   "nation": "GHA",
+   "production_kt_year": 2609.648,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 13920.320548,
+   "nation": "GNQ",
+   "production_kt_year": 5080.917,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 5.849315,
+   "nation": "GRC",
+   "production_kt_year": 2.135,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 150.087671,
+   "nation": "GTM",
+   "production_kt_year": 54.782,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 1327.616438,
+   "nation": "HRV",
+   "production_kt_year": 484.58,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 3323.936986,
+   "nation": "HUN",
+   "production_kt_year": 1213.237,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 137887.849315,
+   "nation": "IDN",
+   "production_kt_year": 50329.065,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 62525.158904,
+   "nation": "IND",
+   "production_kt_year": 22821.683,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 2227.580822,
+   "nation": "IRL",
+   "production_kt_year": 813.067,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 20317.517808,
+   "nation": "IRQ",
+   "production_kt_year": 7415.894,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 49915.306849,
+   "nation": "ISR",
+   "production_kt_year": 18219.087,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 5408.347945,
+   "nation": "ITA",
+   "production_kt_year": 1974.047,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 383.317808,
+   "nation": "JOR",
+   "production_kt_year": 139.911,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 4257.961644,
+   "nation": "JPN",
+   "production_kt_year": 1554.156,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 64478.865753,
+   "nation": "KAZ",
+   "production_kt_year": 23534.786,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 65.235616,
+   "nation": "KGZ",
+   "production_kt_year": 23.811,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 29955.257534,
+   "nation": "KWT",
+   "production_kt_year": 10933.669,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 23872.460274,
+   "nation": "LBY",
+   "production_kt_year": 8713.448,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 88.953425,
+   "nation": "MAR",
+   "production_kt_year": 32.468,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 69232.424658,
+   "nation": "MEX",
+   "production_kt_year": 25269.835,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 27086.660274,
+   "nation": "MMR",
+   "production_kt_year": 9886.631,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 154140.882192,
+   "nation": "MYS",
+   "production_kt_year": 56261.422,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 55.994521,
+   "nation": "NER",
+   "production_kt_year": 20.438,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 90483.060274,
+   "nation": "NGA",
+   "production_kt_year": 33026.317,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 16101.257534,
+   "nation": "NLD",
+   "production_kt_year": 5876.959,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 6813.071233,
+   "nation": "NZL",
+   "production_kt_year": 2486.771,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 87537.189041,
+   "nation": "OMN",
+   "production_kt_year": 31951.074,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 50390.657534,
+   "nation": "PAK",
+   "production_kt_year": 18392.59,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 3432.312329,
+   "nation": "PHL",
+   "production_kt_year": 1252.794,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 23875.167123,
+   "nation": "PNG",
+   "production_kt_year": 8714.436,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 6911.235616,
+   "nation": "POL",
+   "production_kt_year": 2522.601,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 17326.347945,
+   "nation": "ROU",
+   "production_kt_year": 6324.117,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 187.89863,
+   "nation": "RWA",
+   "production_kt_year": 68.583,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 238673.016438,
+   "nation": "SAU",
+   "production_kt_year": 87115.651,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 62.326027,
+   "nation": "SEN",
+   "production_kt_year": 22.749,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 640.224658,
+   "nation": "SRB",
+   "production_kt_year": 233.682,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 14.813699,
+   "nation": "SUR",
+   "production_kt_year": 5.407,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 78.331507,
+   "nation": "SVK",
+   "production_kt_year": 28.591,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 7.156164,
+   "nation": "SVN",
+   "production_kt_year": 2.612,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 6790.260274,
+   "nation": "SYR",
+   "production_kt_year": 2478.445,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 55111.230137,
+   "nation": "THA",
+   "production_kt_year": 20115.599,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 37.761644,
+   "nation": "TJK",
+   "production_kt_year": 13.783,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 141894.972603,
+   "nation": "TKM",
+   "production_kt_year": 51791.665,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 47153.035616,
+   "nation": "TTO",
+   "production_kt_year": 17210.858,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 2485.378082,
+   "nation": "TUN",
+   "production_kt_year": 907.163,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 4639.523288,
+   "nation": "TUR",
+   "production_kt_year": 1693.426,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 120.238356,
+   "nation": "TWN",
+   "production_kt_year": 43.887,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 4169.224658,
+   "nation": "TZA",
+   "production_kt_year": 1521.767,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 34951.350685,
+   "nation": "UKR",
+   "production_kt_year": 12757.243,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 75905.30137,
+   "nation": "UZB",
+   "production_kt_year": 27705.435,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 61289.019178,
+   "nation": "VEN",
+   "production_kt_year": 22370.492,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 11834.457534,
+   "nation": "VNM",
+   "production_kt_year": 4319.577,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 22.473973,
+   "nation": "YEM",
+   "production_kt_year": 8.203,
+   "reason": "sem deposito/cidade dona no cenario"
+  },
+  {
+   "commodity": "gas",
+   "game_t_day": 121.367123,
+   "nation": "ZAF",
+   "production_kt_year": 44.299,
    "reason": "sem deposito/cidade dona no cenario"
   }
  ]
