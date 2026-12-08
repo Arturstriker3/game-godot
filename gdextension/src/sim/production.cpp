@@ -615,12 +615,16 @@ void SimCore::phase_production() {
 							}
 						} else {
 							// Sem demanda ainda (d1 antes do primeiro
-							// consumo, ou nação sem sinal): vale o piso de
-							// PRIMEIRA oferta do ramo industrial. Com o
-							// estoque de abertura já acima dele a produção é
-							// zero; nenhum número calibrado novo.
-							target = stock_before < bootstrap_floor
-								? effective_capacity : 0.0;
+							// consumo, ou nação sem sinal): zero — o mesmo
+							// princípio do C-DERIVED-DEMAND, "não se produz
+							// para o que ninguém absorve". O estoque de
+							// abertura e' a oferta observável; o alvo com
+							// demanda assume no dia seguinte. Um piso de
+							// capacidade (mesmo o de primeira oferta do ramo
+							// industrial) voltaria a despejar 3 x capacidade
+							// no d1 com a âncora do gás. Nenhum número
+							// calibrado novo.
+							target = 0.0;
 						}
 					} else {
 						target = effective_capacity;

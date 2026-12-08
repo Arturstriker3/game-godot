@@ -249,12 +249,13 @@ TEST_CASE("§17.14 C-ROOT-STOCK: raiz nao produz capacidade cheia com estoque ch
 	world.core.phase_production();
 	CHECK(world.ws.produced_today[wheat] == Approx(0.0).epsilon(1e-12));
 
-	// Estoque abaixo do piso de primeira oferta: a raiz produz UMA vez (a
-	// oferta observavel), nao a reposicao de 3 dias de capacidade.
+	// Sem demanda o piso e' ZERO (nao se produz para o que ninguem absorve):
+	// nem com estoque zerado a raiz usa a capacidade como taxa. A oferta
+	// observavel e' o estoque semeado; a demanda do dia seguinte assume.
 	city.markets[wheat].stock = 0.0;
 	world.ws.produced_today[wheat] = 0.0;
 	world.core.phase_production();
-	CHECK(world.ws.produced_today[wheat] == Approx(10.0).epsilon(1e-9));
+	CHECK(world.ws.produced_today[wheat] == Approx(0.0).epsilon(1e-12));
 
 	// OFF: caminho legado, capacidade cheia independentemente do estoque.
 	world.ws.day0_goods = false;
