@@ -5,6 +5,7 @@
 // despacho; a liquidação (pagamentos) vive em retail.cpp.
 #include "power_internal.h"
 
+#include "../power_bybuilding.h"
 #include "../sim_core.h"
 #include "../world_state.h"
 
@@ -722,6 +723,125 @@ void SimCore::phase_power() {
 		}
 		state.demand_mwh = std::max(0.0, mwh);
 		demand_mwh[index] = state.demand_mwh;
+		// T2 (`power_bybuilding` ON): guarda a ancora do dia e mede o fisico
+		// por predio (mesma formula da T1). O `power_plan_mwh` fica no predio
+		// para a atribuicao de custo e o realizado do fim do dia.
+		if (ws.power_bybuilding) {
+			state.demand_anchor_mwh = state.demand_mwh;
+			state.demand_physical_mwh = 0.0;
+			if (index < ws.buildings_by_city.size()) {
+				for (const int bi : ws.buildings_by_city[index]) {
+					if (bi < 0 || static_cast<std::size_t>(bi)
+							>= ws.buildings.size()) {
+						continue;
+					}
+					Building& building =
+						ws.buildings[static_cast<std::size_t>(bi)];
+					if (!is_industrial(building)) {
+						building.power_plan_mwh = 0.0;
+						continue;
+					}
+					std::string product;
+					if (building.output_product >= 0
+							&& static_cast<std::size_t>(
+								building.output_product)
+								< ws.product_names.size()) {
+						product = ws.product_names[static_cast<std::size_t>(
+							building.output_product)];
+					}
+					building.power_plan_mwh = power_physical_plan_mwh(
+						ws.power_intensity_mwh_per_t, product, building);
+					state.demand_physical_mwh += building.power_plan_mwh;
+				}
+			}
+		}
+	}
+
+	// T2 (`rework.power_bybuilding` ON) — COMPOSICAO + ELASTICIDADE.
+	// O bloco industrial da ancora e' REDISTRIBUIDO pelo consumo fisico do
+	// predio (desenho §3.2): por nacao, Sum demand_c == Sum A_c antes da
+	// elasticidade (conservacao exata por construcao). A elasticidade (§5.1)
+	// so' remove demanda do bloco servicos+outros (share declarado), com
+	// referencia EMA 180, piso 0.85, assimetria e degrau maximo de 0.01/dia.
+	// OFF nao entra neste bloco: a demanda e' identica ao caminho anterior.
+	if (ws.power_bybuilding) {
+		std::map<std::string, std::vector<std::size_t>> by_nation;
+		for (std::size_t index = 0; index < city_count; ++index) {
+			if (!ws.power_cities[index].has_data) {
+				continue;
+			}
+			by_nation[ws.cities[index].nation].push_back(index);
+		}
+		const double industry_share = std::clamp(
+			params.share_industry, 0.0, 1.0);
+		const double elastic_share = std::clamp(
+			params.share_services + params.share_other, 0.0, 1.0);
+		for (const auto& nation_row : by_nation) {
+			const std::vector<std::size_t>& group = nation_row.second;
+			double anchor_total = 0.0;
+			double physical_total = 0.0;
+			for (const std::size_t index : group) {
+				const PowerCityState& state = ws.power_cities[index];
+				anchor_total += state.demand_anchor_mwh;
+				physical_total += state.demand_physical_mwh;
+			}
+			if (anchor_total <= 1e-12) {
+				continue;
+			}
+			std::vector<double> weights(group.size(), 0.0);
+			double weight_total = 0.0;
+			for (std::size_t slot = 0; slot < group.size(); ++slot) {
+				const PowerCityState& state = ws.power_cities[group[slot]];
+				const double share = power_composition_share(
+					state.demand_physical_mwh, physical_total,
+					state.demand_anchor_mwh, anchor_total,
+					kPowerUnmodeledIndustryShare);
+				weights[slot] = power_composition_weight(share,
+					state.demand_anchor_mwh, anchor_total,
+					kPowerCompositionClampMin,
+					kPowerCompositionClampMax);
+				weight_total += weights[slot];
+			}
+			for (std::size_t slot = 0; slot < group.size(); ++slot) {
+				const std::size_t index = group[slot];
+				PowerCityState& state = ws.power_cities[index];
+				const double anchor = state.demand_anchor_mwh;
+				const double anchor_weight = std::clamp(
+					anchor / anchor_total, 0.0, 1.0);
+				const double allocated = weight_total > 1e-12
+					? weights[slot] / weight_total : anchor_weight;
+				const double industry_mwh =
+					anchor_total * industry_share * allocated;
+				state.demand_industry_mwh = industry_mwh;
+				state.composition_factor = anchor_weight > 1e-12
+					? allocated / anchor_weight : 1.0;
+				double demand = anchor * (1.0 - industry_share)
+					+ industry_mwh;
+				// Rede do dia: a cidade conectada/parcial usa o atacado da
+				// nacao; a isolada usa o proprio. Estados de ONTEM (a tarifa
+				// do dia so' e' calculada depois do despacho).
+				double average = state.average_cost;
+				double reference = state.reference_cost;
+				const auto grid_row =
+					ws.power_grids.find(ws.cities[index].nation);
+				if (grid_row != ws.power_grids.end()
+						&& grid_row->second.exists
+						&& grid_row->second.connected > 0) {
+					average = grid_row->second.average_cost;
+					reference = grid_row->second.reference_cost;
+				}
+				const double target = power_elasticity_target(average,
+					reference, kPowerElasticity, kPowerElasticityFloor);
+				const double factor = power_elasticity_step(target,
+					state.elastic_factor, kPowerElasticityMaxStep);
+				state.elastic_factor = factor;
+				state.elastic_reduction_mwh = std::max(0.0,
+					demand * elastic_share * (1.0 - factor));
+				state.demand_mwh = std::max(0.0,
+					demand - state.elastic_reduction_mwh);
+				demand_mwh[index] = state.demand_mwh;
+			}
+		}
 	}
 
 	// Estado de despacho por rede: a rede nacional (operador) compartilha as
@@ -1402,6 +1522,16 @@ void SimCore::phase_power() {
 		}
 		return previous + (sample - previous) / window;
 	};
+	// T2 (`power_bybuilding` ON): referencia LENTA (EMA 180 d) da MESMA
+	// amostra diaria que alimenta `average_cost`. Com previous 0 (primeiro
+	// dia/save antigo) recebe a amostra, sem degrau inventado.
+	const auto ema_reference = [](double previous, double sample) {
+		if (previous <= 0.0) {
+			return sample;
+		}
+		return previous
+			+ (sample - previous) / kPowerElasticityRefDays;
+	};
 	std::vector<bool> in_national_grid(city_count, false);
 	for (const auto& row : trade_states) {
 		const GridTrade& trade = row.second;
@@ -1452,6 +1582,9 @@ void SimCore::phase_power() {
 			? (cost_value + import_value) / supply
 			: std::max(params.price_floor, grid.price);
 		grid.average_cost = ema(grid.average_cost, daily);
+		if (ws.power_bybuilding) {
+			grid.reference_cost = ema_reference(grid.reference_cost, daily);
+		}
 		const double shortfall = grid.demand_mwh > 1e-9
 			? std::clamp((grid.demand_mwh - grid.served_mwh)
 				/ grid.demand_mwh, 0.0, 1.0) : 0.0;
@@ -1489,6 +1622,10 @@ void SimCore::phase_power() {
 		const double daily = gen > 1e-9 ? cost_value / gen
 			: std::max(params.price_floor, state.price);
 		state.average_cost = ema(state.average_cost, daily);
+		if (ws.power_bybuilding) {
+			state.reference_cost = ema_reference(
+				state.reference_cost, daily);
+		}
 		const double shortfall = state.demand_mwh > 1e-9
 			? std::clamp((state.demand_mwh - state.served_mwh)
 				/ state.demand_mwh, 0.0, 1.0) : 0.0;
@@ -1584,6 +1721,53 @@ void SimCore::phase_power() {
 		city.power_cost_per_value = value > 1e-9
 			? std::min(city.power_cost_industry / value,
 				std::max(0.0, params.industry_cost_share_max)) : 0.0;
+		// T2 (`power_bybuilding` ON): a MESMA conta industrial da cidade e'
+		// distribuida aos predios pelo MWh fisico do dia (desenho §4.1).
+		// Sum energy_cost_b == bill_c por construcao; o `unit_power_b` (XGS/t
+		// de saida) entra no custo unitario/margem da planta e o share
+		// (clampado no teto declarado) na formacao de preco por produto.
+		if (ws.power_bybuilding) {
+			const double total_plan = state.demand_physical_mwh;
+			const double bill = city.power_cost_industry;
+			const double share_max = std::max(0.0,
+				params.industry_cost_share_max);
+			for (const int bi : ws.buildings_by_city[index]) {
+				Building& building =
+					ws.buildings[static_cast<std::size_t>(bi)];
+				if (!is_industrial(building)
+						|| building.power_plan_mwh <= 0.0
+						|| total_plan <= 1e-12) {
+					building.power_realized_mwh = 0.0;
+					building.power_energy_cost = 0.0;
+					building.power_unit_cost = 0.0;
+					building.power_cost_share = 0.0;
+					building.power_cost_share_raw = 0.0;
+					continue;
+				}
+				const double share =
+					building.power_plan_mwh / total_plan;
+				const double energy_cost = bill * share;
+				const double plan_t = power_building_plan_t(building);
+				const double unit_power = plan_t > 1e-12
+					? energy_cost / plan_t : 0.0;
+				double raw = 0.0;
+				if (building.output_product >= 0
+						&& building.output_product < ws.products) {
+					const double base =
+						base_price(building.output_product);
+					if (base > 1e-12) {
+						raw = unit_power / base;
+					}
+				}
+				building.power_realized_mwh = power_building_realized_mwh(
+					building.power_plan_mwh, ratio);
+				building.power_energy_cost = energy_cost;
+				building.power_unit_cost = unit_power;
+				building.power_cost_share_raw = raw;
+				building.power_cost_share =
+					std::clamp(raw, 0.0, share_max);
+			}
+		}
 		// Insatisfação: cresce com a duração do blecaute (dias seguidos).
 		if (ratio < params.ration_threshold) {
 			state.ration_days += 1;

@@ -36,6 +36,12 @@ void write(Dictionary& data, const WorldState& ws) {
 		if (ws.power_fuel) {
 			block["fuel_rework"] = true;
 		}
+		// T2 da energia por predio: a flag vai ao save SO' quando ligada (OFF
+		// mantem o save do caminho anterior byte-identico). Aditivo: save
+		// antigo sem a chave mantem a configuracao do boot (default OFF).
+		if (ws.power_bybuilding) {
+			block["power_bybuilding"] = true;
+		}
 		Dictionary policy = make_object();
 		std::map<std::string, double> param_map;
 		power_params_to_map(ws.power_params, param_map);
@@ -100,6 +106,18 @@ void write(Dictionary& data, const WorldState& ws) {
 				saved_city.power_cost_industry;
 			entry["power_cost_per_value"] =
 				saved_city.power_cost_per_value;
+			// T2 (ON): estado de composicao/elasticidade do dia. So' escrito
+			// com a flag; OFF nao ganha chave nova.
+			if (ws.power_bybuilding) {
+				entry["demand_anchor_mwh"] = state.demand_anchor_mwh;
+				entry["demand_industry_mwh"] = state.demand_industry_mwh;
+				entry["demand_physical_mwh"] = state.demand_physical_mwh;
+				entry["composition_factor"] = state.composition_factor;
+				entry["reference_cost"] = state.reference_cost;
+				entry["elastic_factor"] = state.elastic_factor;
+				entry["elastic_reduction_mwh"] =
+					state.elastic_reduction_mwh;
+			}
 			power_cities.append(entry);
 		}
 		block["cities"] = power_cities;
@@ -166,6 +184,9 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["interconnect_count"] = grid.interconnect_count;
 			// D-122 (v38): curtailment do dia (MWh) para o status/round-trip.
 			entry["curtailment_mwh"] = grid.curtailment_mwh;
+			if (ws.power_bybuilding) {
+				entry["reference_cost"] = grid.reference_cost;
+			}
 			grids[sim_str(row.first.c_str())] = entry;
 		}
 		block["grids"] = grids;
@@ -237,6 +258,13 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 		if (block.has("fuel_rework")) {
 			ws.power_fuel = ws.power_fuel
 				|| bool(block.get("fuel_rework", false));
+		}
+		// T2 da energia por predio: o save ON liga a flag mesmo que o boot
+		// esteja OFF (o estado salvo e' o mundo de origem). Save antigo sem a
+		// chave mantem o caminho legado declarado.
+		if (block.has("power_bybuilding")
+				&& bool(block.get("power_bybuilding", false))) {
+			ws.power_bybuilding = true;
 		}
 		const Value& policy_variant = block.get("policy", Value());
 		if (policy_variant.get_type() == Variant::DICTIONARY) {
@@ -332,6 +360,24 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("power_cost_industry", 0.0)));
 			loaded_city.power_cost_per_value = std::max(0.0,
 				double(entry.get("power_cost_per_value", 0.0)));
+			// T2 (ON): campos aditivos da composicao/elasticidade; save sem
+			// as chaves deixa os defaults declarados (anchora 0, fator 1).
+			if (ws.power_bybuilding) {
+				state.demand_anchor_mwh = std::max(0.0,
+					double(entry.get("demand_anchor_mwh", 0.0)));
+				state.demand_industry_mwh = std::max(0.0,
+					double(entry.get("demand_industry_mwh", 0.0)));
+				state.demand_physical_mwh = std::max(0.0,
+					double(entry.get("demand_physical_mwh", 0.0)));
+				state.composition_factor = std::max(0.0,
+					double(entry.get("composition_factor", 1.0)));
+				state.reference_cost = std::max(0.0,
+					double(entry.get("reference_cost", 0.0)));
+				state.elastic_factor = std::clamp(
+					double(entry.get("elastic_factor", 1.0)), 0.0, 1.0);
+				state.elastic_reduction_mwh = std::max(0.0,
+					double(entry.get("elastic_reduction_mwh", 0.0)));
+			}
 		}
 		const Array plants = block.get("plants", Array());
 		for (int index = 0; index < plants.size(); ++index) {
@@ -431,6 +477,10 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				// D-122 (v38): curtailment do dia; save antigo fica 0.
 				grid.curtailment_mwh = std::max(0.0,
 					double(entry.get("curtailment_mwh", 0.0)));
+				if (ws.power_bybuilding) {
+					grid.reference_cost = std::max(0.0,
+						double(entry.get("reference_cost", 0.0)));
+				}
 				const Array by_fuel = entry.get("generation_by_fuel", Array());
 				for (int fuel = 0; fuel < kPowerFuelCount
 						&& fuel < by_fuel.size(); ++fuel) {

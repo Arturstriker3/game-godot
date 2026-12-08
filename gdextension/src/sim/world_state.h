@@ -2078,10 +2078,12 @@ struct WorldState {
 	double power_fuel_consumed_t[kPowerFuelCount] = {};
 	double power_fuel_local_t[kPowerFuelCount] = {};
 	double power_fuel_import_t[kPowerFuelCount] = {};
-	// T1 da energia por predio (power_bybuilding_design.md §2.2/§9): flag de
-	// MEDICAO. LIGADA so' pelo bloco `power_bybuilding` do rework/CLI; o status
-	// ganha `by_building` (fisico planejado/realizado por cidade) e o tick NAO
-	// le esta flag. DESLIGADA = nenhuma chave nova, mundo identico.
+	// T2 da energia por predio (power_bybuilding_design.md §3.2/§4.1/§5.1):
+	// flag de COMPOSICAO + ELASTICIDADE + CUSTO por predio. LIGADA so' pelo
+	// bloco `power_bybuilding` do rework/CLI; o tick redistribui o bloco
+	// industrial da ancora pelo fisico do predio (conservacao exata), aplica
+	// a elasticidade leve de servicos+outros e atribui a conta da cidade ao
+	// predio. DESLIGADA = nenhuma chave nova, mundo identico.
 	bool power_bybuilding = false;
 	// Intensidade eletrica por produto em MWh/t (data/definitions/energy/
 	// power_intensity_2026.json, carregada pelo PowerService). Regra declarada,

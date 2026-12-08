@@ -171,6 +171,11 @@ func _run() -> void:
 	# ESCALA: as nove flags do flip do nucleo no JSON do jogo (day0_goods
 	# continua false; o seed de bens nao entra neste pacote).
 	_check_escala("rework.json", parsed as Dictionary, true, failures)
+	# T2 da energia por predio: o default do jogo continua DESLIGADO (o
+	# bloco nao existe no JSON; o CLI `--power-building=1` e' laboratorio).
+	if bool((parsed as Dictionary).get("power_bybuilding", false)):
+		failures.append("rework.json: power_bybuilding deveria ser false "
+				+ "(default OFF, flip proibido)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -195,6 +200,10 @@ func _run() -> void:
 	# ESCALA: o fallback compilado sem o JSON mantem as nove flags OFF (o
 	# caminho legado do CLI/definitions).
 	_check_escala("loader sem json", params, false, failures)
+	# T2 da energia por predio: sem o bloco o loader compilado fica OFF.
+	if bool(params.get("power_bybuilding", false)):
+		failures.append("loader sem json: power_bybuilding deveria ser false "
+				+ "(fallback compilado)")
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
 	# o contrato do plano §4.1 exige.

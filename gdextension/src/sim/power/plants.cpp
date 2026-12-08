@@ -660,8 +660,8 @@ void SimCore::set_power_params(const std::map<std::string, double>& values) {
 }
 
 void SimCore::set_power_bybuilding(bool enabled) {
-	// T1 (medicao): o tick nao le esta flag. OFF mantem o status sem chave
-	// nova; ON publica `by_building` calculado no `get_power_status`.
+	// T2: a flag liga composicao/elasticidade/custo por predio no tick e o
+	// status `by_building`; OFF mantem o caminho anterior bit a bit.
 	ws_.power_bybuilding = enabled;
 }
 

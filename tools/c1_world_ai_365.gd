@@ -1480,7 +1480,7 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 			physical_first = physical
 		physical_max = maxf(physical_max, physical)
 	var final_by_building: Dictionary = final.get("by_building", {})
-	return {
+	var digest := {
 		"ready": true,
 		"days": samples.size(),
 		# D-118: âncora salário-dia -> XGS derivada do mundo no seed e os
@@ -1543,6 +1543,12 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		"industry_cost_top": cost_rows.slice(0, 8),
 		"ember_top5_capacity": _ember_top5(),
 	}
+	# T2 da energia por predio: retrato por cidade (ancora, bloco alocado,
+	# fisico, razao de composicao, referencia e fator elastico) SO' com a flag
+	# ON. No OFF a chave nao existe e o JSON continua o de antes.
+	if not final_by_building.is_empty():
+		digest["cities"] = final.get("cities", {})
+	return digest
 
 
 func _ember_capacity() -> Dictionary:

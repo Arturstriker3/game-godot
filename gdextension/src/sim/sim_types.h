@@ -495,6 +495,18 @@ struct WorldState;
 		int input_unavailable_product = -1;
 		int input_unavailable_day = -1;
 		double input_unavailable_t = 0.0;
+		// ------------------------------------------------------------------
+		// T2 da energia por predio (`power_bybuilding` ON; desenho §4.1/§6.2):
+		// consumo fisico do dia, realizado e a atribuicao da conta industrial
+		// da cidade pelo MWh fisico. Tudo DERIVADO (recalculado no
+		// `phase_power`), nao vai ao save; OFF deixa em 0 e nenhum caminho le.
+		// ------------------------------------------------------------------
+		double power_plan_mwh = 0.0;
+		double power_realized_mwh = 0.0;
+		double power_energy_cost = 0.0;
+		double power_unit_cost = 0.0;
+		double power_cost_share = 0.0;
+		double power_cost_share_raw = 0.0;
 	};
 
 	// ------------------------------------------------------------------
@@ -1949,6 +1961,21 @@ struct Region {
 		double scarcity_pass = 0.0;
 		int ration_days = 0;
 		double lost_gdp = 0.0;
+		// ------------------------------------------------------------------
+		// T2 da energia por predio (`power_bybuilding` ON; save aditivo):
+		// ancora do dia antes da composicao, bloco industrial alocado pelo
+		// fisico, fisico planejado da cidade, razao de composicao
+		// (s'_c/w_c, clampada), EMA 180 da propria rede (cidade isolada),
+		// fator elastico do dia anterior (guarda de degrau) e a reducao do
+		// dia. OFF = 0/1 e nada e' escrito.
+		// ------------------------------------------------------------------
+		double demand_anchor_mwh = 0.0;
+		double demand_industry_mwh = 0.0;
+		double demand_physical_mwh = 0.0;
+		double composition_factor = 1.0;
+		double reference_cost = 0.0;
+		double elastic_factor = 1.0;
+		double elastic_reduction_mwh = 0.0;
 	};
 
 	struct PowerPlant {
@@ -2006,6 +2033,10 @@ struct Region {
 		double tariff = 0.0;
 		double scarcity_pass = 0.0;
 		double retail_margin = 0.0;
+		// T2 (`power_bybuilding` ON): EMA lenta (180 d) da mesma amostra
+		// diaria que alimenta `average_cost`; referencia do sinal elastico da
+		// rede. Save aditivo; OFF fica 0 e nada e' escrito.
+		double reference_cost = 0.0;
 		// R1c (diagnostico do QA t177): parcela do deficit tarifario do dia
 		// que o Estado NAO cobriu. Com `firms_own_cash` ON e o deficit
 		// integral; com OFF, o excedente ao orcamento da cidade. Derivado,

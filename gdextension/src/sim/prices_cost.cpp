@@ -315,6 +315,8 @@ UnitCostParts SimCore::unit_cost_parts(const City& city, int product,
 	parts.labor_opex = unit_labor_opex(city, product, labor_source);
 	parts.input = unit_input_cost(city, product, price_source);
 	std::size_t city_index = 0;
+	double power_value = 0.0;
+	double power_capacity = 0.0;
 	if (city_index_of(ws_, city, city_index)) {
 		for (const int bi : ws_.buildings_by_city[city_index]) {
 			const Building& building =
@@ -325,11 +327,27 @@ UnitCostParts SimCore::unit_cost_parts(const City& city, int product,
 			parts.capacity += building.capacity;
 			if (building.recipe >= 0 || building.input_product >= 0) {
 				parts.industrial = true;
+				// T2 (`power_bybuilding` ON): energia do produto pela media
+				// ponderada por capacidade dos predios (§4.1); OFF mantem a
+				// conta city-wide de hoje.
+				if (ws_.power_bybuilding) {
+					const double capacity =
+						std::max(0.0, building.capacity);
+					power_value += capacity
+						* building.power_cost_share * base_price(product);
+					power_capacity += capacity;
+				}
 			}
 		}
 	}
-	parts.power = parts.industrial
-		? city.power_cost_per_value * base_price(product) : 0.0;
+	if (!parts.industrial) {
+		parts.power = 0.0;
+	} else if (ws_.power_bybuilding) {
+		parts.power = power_capacity > 1e-12
+			? power_value / power_capacity : 0.0;
+	} else {
+		parts.power = city.power_cost_per_value * base_price(product);
+	}
 	return parts;
 }
 

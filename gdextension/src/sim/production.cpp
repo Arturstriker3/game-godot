@@ -902,8 +902,13 @@ void SimCore::phase_production() {
 						floor_cost ? PriceSource::OpenSnapshot
 							: PriceSource::Market);
 					const double unit_cost = unit_input_cost + unit_labor_opex
-						+ (industrial ? city.power_cost_per_value
-							* base_price(building.output_product) : 0.0);
+						+ (industrial
+							? (ws_.power_bybuilding
+								? building.power_unit_cost
+								: city.power_cost_per_value
+									* base_price(
+										building.output_product))
+							: 0.0);
 					// F0 (co-produção): a margem da firma soma o valor das
 					// saídas extras. Sem isso a refinaria pareceria deficitária
 					// (o custo do petróleo é dividido só pela gasolina) e

@@ -7097,10 +7097,12 @@ Dictionary EconomySim::get_power_status() const {
 	// estado atual, publicada no status. OFF = nenhuma chave nova.
 	std::vector<double> physical_plan_by_city;
 	std::vector<double> physical_realized_by_city;
+	std::vector<bool> city_has_industrial;
 	Dictionary by_building;
 	if (ws_.power_bybuilding) {
 		physical_plan_by_city.assign(city_count, 0.0);
 		physical_realized_by_city.assign(city_count, 0.0);
+		city_has_industrial.assign(city_count, false);
 		struct PhysicalEntry {
 			double mwh = 0.0;
 			double curtailed_mwh = 0.0;
@@ -7117,6 +7119,23 @@ Dictionary EconomySim::get_power_status() const {
 		int absent_buildings = 0;
 		int cities_with_physical = 0;
 		std::map<std::string, double> product_totals;
+		// T2: agregados da conta por predio/composicao/elasticidade.
+		double energy_cost_total = 0.0;
+		double composition_industry_total = 0.0;
+		double demand_total = 0.0;
+		double elastic_reduction_total = 0.0;
+		double elastic_factor_sum = 0.0;
+		int elastic_cities = 0;
+		std::set<std::string> capped_products;
+		std::map<std::string, double> product_raw_weighted;
+		std::map<std::string, double> product_capacity;
+		std::map<std::string, double> nation_anchor;
+		std::map<std::string, double> nation_physical;
+		std::map<std::string, double> nation_demand;
+		std::map<std::string, double> nation_industry;
+		std::set<std::string> cities_industrial;
+		const double cost_cap = std::max(0.0,
+			params.industry_cost_share_max);
 		for (std::size_t index = 0; index < city_count; ++index) {
 			const ogs::PowerCityState& state = ws_.power_cities[index];
 			const ogs::City& city = ws_.cities[index];
@@ -7136,6 +7155,8 @@ Dictionary EconomySim::get_power_status() const {
 						continue;
 					}
 					industrial_buildings += 1;
+					cities_industrial.insert(city.id);
+					city_has_industrial[index] = true;
 					std::string product;
 					if (building.output_product >= 0
 							&& static_cast<std::size_t>(building.output_product)
@@ -7154,6 +7175,21 @@ Dictionary EconomySim::get_power_status() const {
 					}
 					modeled_buildings += 1;
 					product_totals[product] += plan;
+					// T2: conta atribuida ao predio e share cru por produto
+					// (ponderado pela capacidade, como a media de preco).
+					energy_cost_total += building.power_energy_cost;
+					const double capacity = std::max(0.0,
+						building.capacity);
+					if (capacity > 0.0
+							&& building.power_cost_share_raw > 0.0) {
+						product_capacity[product] += capacity;
+						product_raw_weighted[product] += capacity
+							* building.power_cost_share_raw;
+						if (building.power_cost_share_raw
+								>= cost_cap - 1e-12) {
+							capped_products.insert(product);
+						}
+					}
 					if (!state.has_data) {
 						// Cidade sem dado: ausencia declarada; nao vira demanda.
 						unmodeled_total += plan;
@@ -7175,6 +7211,18 @@ Dictionary EconomySim::get_power_status() const {
 			}
 			if (physical_plan_by_city[index] > 0.0) {
 				cities_with_physical += 1;
+			}
+			if (state.has_data) {
+				demand_total += state.demand_mwh;
+				composition_industry_total += state.demand_industry_mwh;
+				elastic_reduction_total += state.elastic_reduction_mwh;
+				elastic_factor_sum += state.elastic_factor;
+				elastic_cities += 1;
+				nation_anchor[city.nation] += state.demand_anchor_mwh;
+				nation_physical[city.nation] += state.demand_physical_mwh;
+				nation_demand[city.nation] += state.demand_mwh;
+				nation_industry[city.nation] +=
+					state.demand_industry_mwh;
 			}
 		}
 		std::sort(physical_entries.begin(), physical_entries.end(),
@@ -7240,10 +7288,73 @@ Dictionary EconomySim::get_power_status() const {
 		by_building["physical_realized_mwh"] = realized_total;
 		by_building["physical_unmodeled_mwh"] = unmodeled_total;
 		by_building["cities_with_physical"] = cities_with_physical;
+		by_building["cities_with_industrial"] =
+			static_cast<int>(cities_industrial.size());
 		by_building["industrial_buildings"] = industrial_buildings;
 		by_building["modeled_buildings"] = modeled_buildings;
 		by_building["absent_buildings"] = absent_buildings;
 		by_building["products"] = products;
+		// T2: composicao/conservacao publicadas por nacao (Sum demand ==
+		// Sum ancora antes da elasticidade; depois, Sum demand = Sum ancora
+		// - reducao elastica). O desenho §2.4 mede a lacuna como
+		// bloco/fisico (16,4x no dado); o share inverso fica ao lado para
+		// nao haver ambiguidade de direcao.
+		Dictionary nations_composition;
+		Dictionary composition_by_nation;
+		double world_block = 0.0;
+		double world_physical = 0.0;
+		for (const auto& nation_row : nation_anchor) {
+			const double anchor = nation_row.second;
+			const double physical = nation_physical[nation_row.first];
+			const double block = anchor * std::clamp(
+				params.share_industry, 0.0, 1.0);
+			const double factor = physical > 1e-12 && block > 1e-12
+				? block / physical : 0.0;
+			Dictionary entry;
+			entry["demand_mwh"] = nation_demand[nation_row.first];
+			entry["anchor_mwh"] = anchor;
+			entry["industry_block_mwh"] = block;
+			entry["physical_plan_mwh"] = physical;
+			entry["industry_allocated_mwh"] =
+				nation_industry[nation_row.first];
+			entry["composition_factor"] = factor;
+			entry["physical_share_of_industry_block"] = block > 1e-12
+				? physical / block : 0.0;
+			nations_composition[String(nation_row.first.c_str())] = entry;
+			composition_by_nation[String(nation_row.first.c_str())] =
+				factor;
+			world_block += block;
+			world_physical += physical;
+		}
+		Dictionary raw_shares;
+		for (const auto& row : product_raw_weighted) {
+			const double capacity = product_capacity[row.first];
+			raw_shares[String(row.first.c_str())] = capacity > 1e-12
+				? row.second / capacity : 0.0;
+		}
+		Array capped_list;
+		for (const std::string& product : capped_products) {
+			capped_list.append(String(product.c_str()));
+		}
+		by_building["industry_composition_mwh"] =
+			composition_industry_total;
+		by_building["industry_share_of_demand"] = demand_total > 1e-12
+			? composition_industry_total / demand_total : 0.0;
+		by_building["composition_factor"] =
+			world_physical > 1e-12 && world_block > 1e-12
+				? world_block / world_physical : 0.0;
+		by_building["composition_factor_by_nation"] =
+			composition_by_nation;
+		by_building["nations"] = nations_composition;
+		by_building["elasticity_factor_avg"] = elastic_cities > 0
+			? elastic_factor_sum / elastic_cities : 1.0;
+		by_building["elasticity_reduction_mwh"] =
+			elastic_reduction_total;
+		by_building["capped_products"] =
+			static_cast<int>(capped_products.size());
+		by_building["capped_products_list"] = capped_list;
+		by_building["energy_cost_share_raw"] = raw_shares;
+		by_building["energy_cost_total"] = energy_cost_total;
 		by_building["top_consumers"] = top_consumers;
 		by_building["top_curtailed"] = top_curtailed;
 		by_building["scope"] = String(
@@ -7299,6 +7410,18 @@ Dictionary EconomySim::get_power_status() const {
 		if (ws_.power_bybuilding) {
 			row["physical_plan_mwh"] = physical_plan_by_city[index];
 			row["physical_realized_mwh"] = physical_realized_by_city[index];
+			// T2: state fields da composicao/elasticidade do dia.
+			row["demand_anchor_mwh"] = state.demand_anchor_mwh;
+			row["demand_industry_mwh"] = state.demand_industry_mwh;
+			row["demand_physical_mwh"] = state.demand_physical_mwh;
+			row["composition_factor"] = state.composition_factor;
+			row["reference_cost"] = state.reference_cost;
+			row["elastic_factor"] = state.elastic_factor;
+			row["elastic_reduction_mwh"] =
+				state.elastic_reduction_mwh;
+			row["has_industrial_buildings"] =
+				index < city_has_industrial.size()
+					&& city_has_industrial[index];
 		}
 		city_rows[String(city.id.c_str())] = row;
 		if (!state.has_data) {
@@ -7404,6 +7527,9 @@ Dictionary EconomySim::get_power_status() const {
 		entry["interconnect_count"] = grid.interconnect_count;
 		// D-122: renovável disponível e não despachado no dia (MWh).
 		entry["curtailment_mwh"] = grid.curtailment_mwh;
+		if (ws_.power_bybuilding) {
+			entry["reference_cost"] = grid.reference_cost;
+		}
 		Dictionary by_fuel;
 		for (int fuel = 0; fuel < ogs::kPowerFuelCount; ++fuel) {
 			by_fuel[String(ogs::power_fuel_name(fuel))] =
