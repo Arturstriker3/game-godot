@@ -199,6 +199,9 @@ var _power_fuel_set := false
 # OFF byte-identico; ON nao muda o tick, so' o status/by_building).
 var _power_building_on := false
 var _power_building_set := false
+# T1 da energia por predio: fisico do dia 0 (depois do seed, antes do 1o tick)
+# medido por `get_power_status().by_building`; -1 = flag OFF/ausente.
+var _power_day0_physical := -1.0
 # R2a (rework.banks): flags do bloco de bancos. Sem override vale o que o
 # rework.json declara (default do jogo = DESLIGADO). So laboratorio:
 # `--banks=0/1` (enabled), `--banks-capital=0/1`, `--banks-deposits=0/1`,
@@ -1232,6 +1235,7 @@ func _init() -> void:
 ## PARTE E (D-116) — linha do dia de energia (agregados do mundo).
 func _power_sample(day: int, power: Dictionary) -> Dictionary:
 	var nations: Dictionary = power.get("nations", {})
+	var by_building: Dictionary = power.get("by_building", {})
 	var grids := 0
 	var connected := 0
 	var partial := 0
@@ -1260,6 +1264,9 @@ func _power_sample(day: int, power: Dictionary) -> Dictionary:
 		"connected": connected,
 		"partial": partial,
 		"isolated": isolated,
+		# T1: -1 no braco OFF (sem `by_building`); ON traz o fisico do dia.
+		"physical_plan_mwh": float(
+			by_building.get("physical_plan_mwh", -1.0)),
 	}
 
 
@@ -1461,6 +1468,18 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 				ration_others.append(tag6)
 	importers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["import_mwh"]) > float(b["import_mwh"]))
+	# T1 da energia por predio: serie do fisico planejado. No braco OFF as
+	# amostras trazem -1 (sem `by_building`) e nada e' inventado.
+	var physical_first := -1.0
+	var physical_max := 0.0
+	for row_physical: Dictionary in samples:
+		var physical := float(row_physical.get("physical_plan_mwh", -1.0))
+		if physical < 0.0:
+			continue
+		if physical_first < 0.0:
+			physical_first = physical
+		physical_max = maxf(physical_max, physical)
+	var final_by_building: Dictionary = final.get("by_building", {})
 	return {
 		"ready": true,
 		"days": samples.size(),
@@ -1490,7 +1509,14 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		# T1 da energia por predio: o nucleo so' publica `by_building` com a
 		# flag `power_bybuilding` ON. No OFF o dicionario sai vazio e o hash da
 		# trajetoria NAO muda (o digest nao le este bloco).
-		"by_building": final.get("by_building", {}),
+		"by_building": final_by_building,
+		# T1: d0 (antes do 1o tick), d1 (1a amostra), fecho e maximo da serie.
+		# -1 = flag OFF (ausencia declarada; nao se inventa 0 como medicao).
+		"physical_plan_mwh_day0": _power_day0_physical,
+		"physical_plan_mwh_first_day": physical_first,
+		"physical_plan_mwh_last_day": float(
+			final_by_building.get("physical_plan_mwh", -1.0)),
+		"physical_plan_mwh_max_day": physical_max,
 		# Leva P (etapa 1): consumo de combustivel do dia por fonte (t), taxa
 		# em t/MWh e o fallback de importacao. O status so' publica a chave com
 		# `power_fuel` ON (no OFF os mapas ficam vazios, sem chave nova no jogo).
@@ -2246,6 +2272,13 @@ func _make_world() -> Object:
 			(power_report.get("operator_nations", []) as Array).size(),
 			int(power_report.get("nations_with_demand_anchor", 0)),
 			int(power_report.get("nations_with_generation_calibration", 0))])
+		# T1: fisico do dia 0 (capacidade x last_utilization=1,0 default), a
+		# referencia de 0,72 TWh/dia do desenho. Ausente no braco OFF (-1).
+		if sim.has_method("get_power_status"):
+			var power_day0: Dictionary = sim.get_power_status()
+			var by_building0: Dictionary = power_day0.get("by_building", {})
+			_power_day0_physical = float(
+				by_building0.get("physical_plan_mwh", -1.0))
 	# F0/D-124: refino do dado (EI 2024) calibrado pela demanda do dia 1 e pelo
 	# teto da oferta simulada de petroleo; mesma ordem do autoload (ENERGIA ->
 	# REFINO -> IA) e `seed_industry` ANTES do refino. `--refining=0` e o braco
