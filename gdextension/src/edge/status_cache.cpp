@@ -695,6 +695,42 @@ Dictionary EconomySim::get_status() {
 		port_budget["blocked_by_nation"] = blocked;
 		root["port_budget"] = port_budget;
 	}
+	// ESCALA §19.13 (b2b_v1): instrumentacao aditiva do canal de fluxo.
+	// OFF nao cria a chave (status/digest byte-identicos ao de hoje).
+	if (sim_core_.b2b_effective()) {
+		const auto to_dict = [this](const std::vector<double>& values) {
+			Dictionary out;
+			const std::size_t count = static_cast<std::size_t>(
+				std::max(0, ws_.products));
+			const std::size_t limit = std::min(count, values.size());
+			for (std::size_t product = 0; product < limit; ++product) {
+				if (values[product] == 0.0) {
+					continue;  // esparso: zero e' ausencia
+				}
+				out[String(product_name(static_cast<int>(product)))] =
+					values[product];
+			}
+			return out;
+		};
+		Dictionary b2b;
+		b2b["demand_t"] = to_dict(sim_core_.b2b_demand_today());
+		b2b["posted_t"] = to_dict(sim_core_.b2b_posted_today());
+		b2b["matched_national_t"] =
+			to_dict(sim_core_.b2b_matched_national_today());
+		b2b["matched_world_t"] =
+			to_dict(sim_core_.b2b_matched_world_today());
+		b2b["blocked_port_t"] =
+			to_dict(sim_core_.b2b_blocked_port_today());
+		b2b["blocked_cash_t"] =
+			to_dict(sim_core_.b2b_blocked_cash_today());
+		b2b["blocked_fleet_t"] =
+			to_dict(sim_core_.b2b_blocked_fleet_today());
+		b2b["import_residual_t"] =
+			to_dict(sim_core_.b2b_import_residual_today());
+		root["b2b"] = b2b;
+	} else {
+		root.erase("b2b");
+	}
 
 	// CabeÃ§alho: os contÃªineres sÃ£o pendurados no dicionÃ¡rio UMA vez; a partir
 	// daÃ­ sÃ³ sÃ£o redimensionados/reescritos no lugar.

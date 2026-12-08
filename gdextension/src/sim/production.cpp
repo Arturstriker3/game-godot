@@ -382,10 +382,77 @@ void SimCore::phase_production() {
 			seed_nation(entry.first, &entry.second);
 		}
 	}
+	// ESCALA §19.13 (b2b_v1): termo de FLUXO mundial no alvo do produtor.
+	// `contract_world[N][p]` e' o contrato postado pelos compradores FORA de N
+	// (o domestico ja' chega pela BOM/agricultura). O alvo usa o piso de fluxo
+	// (`target_with_demand_flow`) e o teto do deposito, nunca a capacidade
+	// instalada — o contrato e' o consumo modelado do dia, nao um dump.
+	const bool b2b = b2b_on();
+	std::map<std::string, std::vector<double>> contract_world;
+	if (b2b) {
+		reset_b2b_counters_if_new_day();
+		const std::vector<double> contract_flow = b2b_contract_demand();
+		const std::size_t expected = ws_.cities.size() * n_products;
+		if (contract_flow.size() == expected) {
+			std::vector<double> transit(expected, 0.0);
+			for (const Shipment& shipment : ws_.in_transit) {
+				const auto found = ws_.city_lookup.find(shipment.to_city);
+				if (found == ws_.city_lookup.end()) {
+					continue;
+				}
+				const std::size_t offset =
+					static_cast<std::size_t>(found->second) * n_products
+					+ static_cast<std::size_t>(shipment.product);
+				if (offset < transit.size()) {
+					transit[offset] += shipment.amount;
+				}
+			}
+			const double cover = std::max(0.0,
+				ws_.inventory_cover_days);
+			std::vector<double> total(n_products, 0.0);
+			std::map<std::string, std::vector<double>> by_nation;
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				const City& city = ws_.cities[ci];
+				std::vector<double>& nation_flow = by_nation[city.nation];
+				if (nation_flow.empty()) {
+					nation_flow.assign(n_products, 0.0);
+				}
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					const std::size_t offset = ci * n_products + product;
+					const double flow = std::max(0.0,
+						contract_flow[offset]);
+					if (flow <= 1e-9) {
+						continue;
+					}
+					const double stock = std::max(0.0,
+						city.markets[product].stock);
+					const double gap = std::max(0.0,
+						flow * cover - (stock + transit[offset]));
+					const double room = std::min(flow, gap);
+					if (room <= 1e-9) {
+						continue;
+					}
+					total[product] += room;
+					nation_flow[product] += room;
+				}
+			}
+			for (const auto& entry : by_nation) {
+				std::vector<double> world_flow(n_products, 0.0);
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					world_flow[product] = std::max(0.0,
+						total[product] - entry.second[product]);
+				}
+				contract_world[entry.first] = std::move(world_flow);
+			}
+		}
+	}
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,
 			&produced_today_scratch, n_products, &final_good,
 			demand_prev_ready, &national_demand, &national_stock,
-			&national_capacity, &national_derived, &input_coverage](
+			&national_capacity, &national_derived, &input_coverage,
+			&contract_world, b2b](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -592,6 +659,22 @@ void SimCore::phase_production() {
 								}
 							}
 						}
+						// B2B: o contrato de fluxo mundial tambem e' um sinal
+						// de demanda para o produtor sem venda (poço/mina).
+						if (b2b) {
+							const auto contract_found =
+								contract_world.find(city.nation);
+							if (contract_found != contract_world.end()
+									&& product_at
+										< contract_found->second.size()) {
+								const double contract_need = std::max(0.0,
+									contract_found->second[product_at]);
+								if (contract_need > demand_rate) {
+									demand_rate = contract_need;
+									derived_rate_applied = true;
+								}
+							}
+						}
 						if (demand_rate > 1e-9) {
 							double national_stock_before = stock_before;
 							const auto stock_found =
@@ -677,6 +760,43 @@ void SimCore::phase_production() {
 				// bootstrap (sold_prev <= 0) segue a demanda do bem na nação
 				// (bloco acima) e a planta rateia por capacidade — o teto só
 				// libera a demanda, não inventa produção.
+				// ESCALA §19.13 (b2b_v1): o contrato de fluxo e' um piso no
+				// alvo do produtor, acima do sinal legado/derivado. Usa o
+				// estoque NACIONAL quando ele existe (mesma janela do
+				// C-DERIVED-DEMAND) e o estoque local como fallback honesto.
+				if (b2b) {
+					const int contract_product = building.output_product;
+					const auto contract_found =
+						contract_world.find(city.nation);
+					if (contract_found != contract_world.end()
+							&& static_cast<std::size_t>(contract_product)
+								< contract_found->second.size()) {
+						const double contract_need = std::max(0.0,
+							contract_found->second[
+								static_cast<std::size_t>(contract_product)]);
+						if (contract_need > 1e-9) {
+							double contract_stock = stock_before;
+							const auto stock_found =
+								national_stock.find(city.nation);
+							if (stock_found != national_stock.end()
+									&& static_cast<std::size_t>(
+										contract_product)
+										< stock_found->second.size()) {
+								contract_stock = stock_found->second[
+									static_cast<std::size_t>(
+										contract_product)];
+							}
+							const double contract_target =
+								goods_demand::target_with_demand_flow(
+									contract_need, contract_stock,
+									ws_.inventory_cover_days,
+									ws_.inventory_recovery);
+							if (contract_target > target) {
+								target = contract_target;
+							}
+						}
+					}
+				}
 				target = std::clamp(target, 0.0, extraction_ceiling);
 				// D-125 (correção): a eficiência limita a CAPACIDADE da planta,
 				// não o alvo de vendas. O alvo já vem em toneladas de mercado

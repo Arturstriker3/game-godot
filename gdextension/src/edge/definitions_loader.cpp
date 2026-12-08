@@ -844,6 +844,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// derivado dos portos. Default COMPILADO false; a sanitizacao abaixo
 	// exige o combo do dia 0 + portos reais (dado de capacidade).
 	external.port_budget = bool(external_block.get("port_budget", false));
+	// ESCALA §19.13 (rework.external.b2b_v1): canal de fluxo B2B. Default
+	// COMPILADO false; por ser composicao das camadas, exige national_layer e
+	// world_trade (sem uma delas o loader desliga e avisa).
+	external.b2b_v1 = bool(external_block.get("b2b_v1",
+		external_block.get("b2b", false)));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
 	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados
@@ -863,6 +868,15 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.external.services_grant requer world_trade: flag tratada "
 			"como desligada");
 		external.services_grant = false;
+	}
+	// ESCALA §19.13: o B2B e' composicao nacional + mundial. Com qualquer uma
+	// OFF a flag e' tratada como desligada (mundo identico ao sem ela).
+	if (external.b2b_v1
+			&& !(external.national_layer && external.world_trade)) {
+		UtilityFunctions::push_error(
+			"rework.external.b2b_v1 requer national_layer + world_trade: "
+			"flag tratada como desligada");
+		external.b2b_v1 = false;
 	}
 	sim_core_.set_external_rework(external);
 	// R4 (rework.prices): flags do pilar de precos. Defaults COMPILADOS OFF:
@@ -1843,6 +1857,7 @@ Dictionary EconomySim::get_rework_params() const {
 	external["grant_sunset"] = ws_.external_rework.grant_sunset;
 	external["bop"] = ws_.external_rework.bop;
 	external["port_budget"] = ws_.external_rework.port_budget;
+	external["b2b_v1"] = ws_.external_rework.b2b_v1;
 	out["external"] = external;
 	// R4a0 (rework.prices): flags e defaults declarados (todos OFF por
 	// padrao). `config_note` so aparece quando a combinacao foi rejeitada.

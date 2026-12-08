@@ -605,6 +605,13 @@ struct ExternalRework {
 	// tetos de CONTAGEM viram instrumentacao (a guarda de laco vem da frota).
 	// Configuracao de fluxo: nao vai ao save.
 	bool port_budget = false;
+	// ESCALA §19.13 (rework.external.b2b_v1): canal de FLUXO comprador-grande
+	// -> produtor. Default FALSE; exige `national_layer` e `world_trade` (o
+	// loader desliga e avisa quando o combo nao vale). Ligado, o contrato de
+	// fluxo roda antes do spot nas camadas nacional/mundial, sem o proxy por
+	// habitante, e alimenta o alvo do produtor com um termo de fluxo. OFF =
+	// nenhuma fase/campo novo (bit-identico ao mundo sem a flag).
+	bool b2b_v1 = false;
 	// R3d (§2.7, decisao do dono de 28/11/2026): tetos em serie da renda de
 	// subsistencia, so com `services_grant`.
 	//  1) fluxo: grant_nominal <= `grant_share_cap` x `M_exX` (0,25%/dia);
@@ -2066,6 +2073,21 @@ struct WorldState {
 	double power_fuel_consumed_t[kPowerFuelCount] = {};
 	double power_fuel_local_t[kPowerFuelCount] = {};
 	double power_fuel_import_t[kPowerFuelCount] = {};
+	// ESCALA §19.13 (rework.external.b2b_v1): contadores do dia do canal B2B,
+	// indexados por produto (t/dia). `b2b_demand_t` e' o fluxo modelado por
+	// produto (city_input_demand sem a parcela de varejo); `b2b_posted_t` e' o
+	// volume efetivamente postado (floor do fluxo pela cobertura); os demais
+	// medem o casamento e o que o cais/caixa/frota bloquearam. O residual de
+	// importacao com premio e' o mesmo `power_fuel_import_t` por fonte, copiado
+	// para o produto. Vazios com a flag OFF; derivados, so' status/save ON.
+	std::vector<double> b2b_demand_t;
+	std::vector<double> b2b_posted_t;
+	std::vector<double> b2b_matched_national_t;
+	std::vector<double> b2b_matched_world_t;
+	std::vector<double> b2b_blocked_port_t;
+	std::vector<double> b2b_blocked_cash_t;
+	std::vector<double> b2b_blocked_fleet_t;
+	std::vector<double> b2b_import_residual_t;
 	// REGRA (não persistida): espelho de data/definitions/energy/power_params.json.
 	PowerParams power_params;
 	// Preços-base dos bens (data-driven: set_goods/initialize_world).

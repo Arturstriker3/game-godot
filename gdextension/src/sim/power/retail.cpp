@@ -293,6 +293,21 @@ void SimCore::phase_power_settle() {
 			}
 		}
 	}
+	// ESCALA §19.13 (b2b_v1): o fallback de importacao com premio vira o
+	// RESIDUAL MEDIDO do canal. O mesmo numero do `power_fuel_import_t` por
+	// fonte e' copiado para o produto; nao ha teto novo nem importacao por
+	// baixo — o status/save leem o que de fato faltou.
+	if (b2b_on()) {
+		reset_b2b_counters_if_new_day();
+		for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
+			const int product = fuel_product_of(ws, fuel);
+			if (product >= 0 && product < ws.products) {
+				ws.b2b_import_residual_t[
+					static_cast<std::size_t>(product)] =
+					ws.power_fuel_import_t[fuel];
+			}
+		}
+	}
 	ws.power_cash = 0.0;
 }
 

@@ -1082,6 +1082,42 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["flip_flop_day"] = flips;
 		data["world_price"] = block;
 	}
+	// ESCALA §19.13 (b2b_v1): contadores do dia do canal de fluxo. Bloco
+	// aditivo e ESPARSO (so' produto com valor); OFF nao grava nada e o save
+	// continua byte-identico. O contador entra no digest (save+status).
+	if (ws.external_rework.b2b_v1
+			&& ws.external_rework.national_layer
+			&& ws.external_rework.world_trade) {
+		Dictionary block = make_object();
+		block["version"] = 1;
+		block["day"] = static_cast<long long>(ws.day);
+		const std::size_t count = static_cast<std::size_t>(
+			std::max(0, ws.products));
+		const auto put = [&block, count](const char* key,
+				const std::vector<double>& values) {
+			Array rows = make_array();
+			const std::size_t limit = std::min(count, values.size());
+			for (std::size_t product = 0; product < limit; ++product) {
+				if (values[product] == 0.0) {
+					continue;
+				}
+				Array row = make_array();
+				row.append(static_cast<long long>(product));
+				row.append(values[product]);
+				rows.append(row);
+			}
+			block[key] = rows;
+		};
+		put("demand_t", ws.b2b_demand_t);
+		put("posted_t", ws.b2b_posted_t);
+		put("matched_national_t", ws.b2b_matched_national_t);
+		put("matched_world_t", ws.b2b_matched_world_t);
+		put("blocked_port_t", ws.b2b_blocked_port_t);
+		put("blocked_cash_t", ws.b2b_blocked_cash_t);
+		put("blocked_fleet_t", ws.b2b_blocked_fleet_t);
+		put("import_residual_t", ws.b2b_import_residual_t);
+		data["b2b"] = block;
+	}
 	return data;
 }
 
@@ -1100,6 +1136,16 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// das flags) e preservado por `reset_all`. Nenhuma chave do save muda.
 	ws.r3.reset_all();
 	ws.world_price.reset();
+	// ESCALA §19.13 (b2b_v1): contadores do canal sao derivados do bloco
+	// aditivo; um save sem o bloco (ou com a flag OFF) nao ganha estado.
+	ws.b2b_demand_t.clear();
+	ws.b2b_posted_t.clear();
+	ws.b2b_matched_national_t.clear();
+	ws.b2b_matched_world_t.clear();
+	ws.b2b_blocked_port_t.clear();
+	ws.b2b_blocked_cash_t.clear();
+	ws.b2b_blocked_fleet_t.clear();
+	ws.b2b_import_residual_t.clear();
 	// FB b2: o marcador do bloco industrial e' derivado do save; recomeca -1
 	// em todo load (nunca herda da instancia anterior).
 	ws.investment_industry_day = -1;
@@ -1395,6 +1441,43 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			ws.world_price.flip_flop_day[
 				std::string(String(pair[0]).utf8().get_data())] = int(pair[1]);
 		}
+	}
+	// ESCALA §19.13 (b2b_v1): contadores esparsos do canal de fluxo. So' com
+	// a flag ON e bloco presente; nunca semeia para tras.
+	if (version >= 47 && ws.external_rework.b2b_v1
+			&& ws.external_rework.national_layer
+			&& ws.external_rework.world_trade
+			&& data.has("b2b")) {
+		const Dictionary block = data.get("b2b", Dictionary());
+		const std::size_t count = static_cast<std::size_t>(
+			std::max(0, ws.products));
+		const auto read = [&block, count](const char* key,
+				std::vector<double>& out) {
+			out.assign(count, 0.0);
+			const Array rows = block.get(key, Array());
+			for (int item = 0; item < rows.size(); ++item) {
+				const Array row = rows[item];
+				if (row.size() != 2) {
+					continue;
+				}
+				const int product = int(row[0]);
+				if (product < 0
+						|| static_cast<std::size_t>(product) >= count) {
+					continue;
+				}
+				const double value = double(row[1]);
+				out[static_cast<std::size_t>(product)] =
+					std::isfinite(value) ? value : 0.0;
+			}
+		};
+		read("demand_t", ws.b2b_demand_t);
+		read("posted_t", ws.b2b_posted_t);
+		read("matched_national_t", ws.b2b_matched_national_t);
+		read("matched_world_t", ws.b2b_matched_world_t);
+		read("blocked_port_t", ws.b2b_blocked_port_t);
+		read("blocked_cash_t", ws.b2b_blocked_cash_t);
+		read("blocked_fleet_t", ws.b2b_blocked_fleet_t);
+		read("import_residual_t", ws.b2b_import_residual_t);
 	}
 	// G2: restaura o cache mensal do piso (chave aditiva; save antigo ou
 	// brain desligado não a tem e o cache fica vazio = recalculado no dia).

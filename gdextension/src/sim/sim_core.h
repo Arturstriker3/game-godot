@@ -123,6 +123,12 @@ struct ArbShipmentResult {
 	double goods_value = 0.0;
 	double freight = 0.0;
 	double tariff = 0.0;
+	// ESCALA §19.13 (b2b_v1): toneladas que cada cap RECUSOU antes de liquidar
+	// (sempre zero no caminho OFF). O contrato B2B agrega estes numeros nos
+	// contadores `b2b_blocked_*`; os demais chamadores ignoram.
+	double blocked_port = 0.0;
+	double blocked_cash = 0.0;
+	double blocked_fleet = 0.0;
 };
 
 // Contadores de leitura do R4b-1 (runtime puro; nao entram no save nem no
@@ -394,6 +400,33 @@ public:
 	// ESCALA §17.13/B2: leitura de instrumentacao (sonda/status). Nao decide
 	// nada; OFF devolve vazio/zero e o mundo continua byte-identico.
 	bool port_budget_effective() const { return ws_.external_rework.port_budget; }
+	// ESCALA §19.13 (b2b_v1): leitura dos contadores do dia. OFF devolve
+	// vazio/zero; nao decide nada (status/sonda).
+	bool b2b_effective() const {
+		return ws_.external_rework.b2b_v1
+			&& ws_.external_rework.national_layer
+			&& ws_.external_rework.world_trade;
+	}
+	const std::vector<double>& b2b_demand_today() const { return ws_.b2b_demand_t; }
+	const std::vector<double>& b2b_posted_today() const { return ws_.b2b_posted_t; }
+	const std::vector<double>& b2b_matched_national_today() const {
+		return ws_.b2b_matched_national_t;
+	}
+	const std::vector<double>& b2b_matched_world_today() const {
+		return ws_.b2b_matched_world_t;
+	}
+	const std::vector<double>& b2b_blocked_port_today() const {
+		return ws_.b2b_blocked_port_t;
+	}
+	const std::vector<double>& b2b_blocked_cash_today() const {
+		return ws_.b2b_blocked_cash_t;
+	}
+	const std::vector<double>& b2b_blocked_fleet_today() const {
+		return ws_.b2b_blocked_fleet_t;
+	}
+	const std::vector<double>& b2b_import_residual_today() const {
+		return ws_.b2b_import_residual_t;
+	}
 	double port_food_reserve_today_t() const;
 	const std::map<std::string, double>& port_blocked_by_nation() const {
 		return port_blocked_by_nation_;
@@ -1180,6 +1213,25 @@ public:
 	void ensure_port_food_reserve();
 
 	// ------------------------------------------------------------------
+	// ESCALA §19.13 (rework.external.b2b_v1): canal de fluxo B2B.
+	// ------------------------------------------------------------------
+	bool b2b_on() const;
+	// Fluxo diario comprador-grande -> produtor (cidade x produto, t/dia).
+	// E' `city_input_demand` sem a parcela de bem final do varejo (o bloco G4
+	// entra no `trade_goods` separado). Vazio com a flag OFF.
+	std::vector<double> b2b_contract_demand() const;
+	// Zera os contadores do dia uma vez (runtime; o dia e' a chave).
+	void reset_b2b_counters_if_new_day();
+	// Contrato de fluxo antes do spot. `cross_nation=false` = camada nacional;
+	// `true` = mundial. Atualiza `in_transit` (sem dupla compra) e `shipments`.
+	void trade_b2b_contracts(bool cross_nation, std::size_t shipment_cap,
+		std::size_t& shipments,
+		const std::vector<double>& city_demand,
+		std::vector<double>& in_transit,
+		const std::vector<int>& city_port,
+		const std::vector<double>& city_to_port_dist);
+
+	// ------------------------------------------------------------------
 	// Frota nacional (F4 / S5b).
 	// ------------------------------------------------------------------
 	void init_fleets();
@@ -1383,6 +1435,19 @@ private:
 	int port_food_reserve_day_ = -1;
 	int port_budget_day_ = -1;
 	std::map<std::string, double> port_blocked_by_nation_;
+	// ESCALA §19.13 (b2b_v1): dia dos contadores do canal (runtime; os
+	// contadores em si vivem no WorldState e entram no save/status com ON).
+	int b2b_counter_day_ = -1;
+	// O contrato roda UMA vez por camada por dia (a nacional pode ser chamada
+	// mais de uma vez no mesmo dia por outros caminhos; o contrato nao pode
+	// contar o mesmo fluxo duas vezes).
+	bool b2b_national_done_ = false;
+	bool b2b_world_done_ = false;
+	// Contrato do dia por cidade x produto: o volume postado antes de qualquer
+	// casamento e o que ja foi entregue. A camada mundial so' cobre o RESIDUO
+	// do contrato (nunca um segundo fluxo inteiro). Runtime puro.
+	std::vector<double> b2b_contract_room_day_;
+	std::vector<double> b2b_contract_delivered_day_;
 	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).

@@ -263,6 +263,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_ports_day0.cpp
         tests/test_ports_budget.cpp
         tests/test_power_fuel.cpp
+        tests/test_b2b.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)
