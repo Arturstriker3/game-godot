@@ -14,6 +14,7 @@
 #include "pocket_world.h"
 
 #include "sim/agriculture_demand.h"
+#include "sim/goods_demand.h"
 #include "sim/goods_seed.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
@@ -766,4 +767,130 @@ TEST_CASE("§17.16 religado: lavoura sem adubo colhe no piso 0,35") {
 		== Approx(365.0).epsilon(1e-6));
 	CHECK(fed.ws.crop_plans[0].state[0].yield_scale
 		== Approx(1.0).epsilon(1e-9));
+}
+
+// §17.16 (P1) — o alvo derivado da BOM e' um FLUXO: o estoque do CONSUMIDOR
+// (bootstrap de 10 dias, maior que a cobertura de 3) nao pode zera-lo. A
+// reposicao so' acelera abaixo da cobertura e o piso e' a propria necessidade.
+TEST_CASE("§17.16 C-DERIVED-DEMAND: piso de fluxo no alvo derivado") {
+	using ogs::goods_demand::target_with_demand_flow;
+	// Estoque de 10 dias > cobertura de 3: alvo = necessidade (nao 0).
+	CHECK(target_with_demand_flow(100.0, 1000.0, 3.0, 0.5)
+		== Approx(100.0));
+	// Estoque exatamente na cobertura: mesma regra.
+	CHECK(target_with_demand_flow(100.0, 300.0, 3.0, 0.5)
+		== Approx(100.0));
+	// Abaixo da cobertura: repoe 50% da distancia (nunca acima de 2,5x).
+	CHECK(target_with_demand_flow(100.0, 0.0, 3.0, 0.5)
+		== Approx(250.0));
+	// Sem necessidade nao ha sinal derivado; NaN tambem cai no -1 (no_data).
+	CHECK(target_with_demand_flow(0.0, 0.0, 3.0, 0.5) < 0.0);
+	CHECK(target_with_demand_flow(std::nan(""), 0.0, 3.0, 0.5) < 0.0);
+}
+
+// §17.16 (P1) — a compra REAL da lavoura e' demanda derivada da BOM: entra
+// ANTES da caminhada (fertilizante -> gas/fosfato) e nao e' zerada pelo
+// estoque de 10 dias do consumidor. Mundo sintetico: mina de fosfato ->
+// fabrica de fertilizante, safra de trigo comprando 36,5 t/dia.
+TEST_CASE(
+	"§17.16 C-DERIVED-DEMAND: lavoura desce a BOM e o estoque nao zera") {
+	struct AgriWorld {
+		ogs::WorldState ws;
+		ogs::SimCore core{ws};
+		int phosphate = 0;
+		int fertilizer = 1;
+		int wheat = 2;
+
+		AgriWorld() {
+			ws.active = true;
+			ws.world_mode = true;
+			ws.day0_goods = true;
+			ws.day0_realistic = true;
+			ws.basket_reanchor = true;
+			ws.inventory_cover_days = 3.0;
+			ws.inventory_recovery = 0.5;
+			ws.products = 3;
+			ws.product_names = {"phosphate", "fertilizer", "wheat"};
+			ws.product_kind = {"raw", "intermediate", "raw"};
+			for (int index = 0; index < ws.products; ++index) {
+				ws.product_lookup[ws.product_names[
+					static_cast<std::size_t>(index)]] = index;
+			}
+			ws.base_prices[0] = 10.0;
+			ws.base_prices[1] = 30.0;
+			ws.base_prices[2] = 5.0;
+			add_recipe(ws, "fertilizer", fertilizer, 1.0, {phosphate}, 6.0);
+			add_city(ws, "AAA_CITY", "AAA", 1000000.0);
+			ws.cities[0].suitability[phosphate] = 1.0;
+			for (int product = 0; product < ws.products; ++product) {
+				ws.cities[0].markets[product].price = ws.base_prices[product];
+			}
+			ws.cities[0].deposits[phosphate].tracked = true;
+			ws.cities[0].deposits[phosphate].quality = 1.0;
+			ws.cities[0].deposits[phosphate].initial_kt = 1000.0;
+			ws.cities[0].deposits[phosphate].remaining_kt = 1000.0;
+			ws.cities[0].land_capacity[phosphate] = 1000.0;
+			ogs::Building* mine = add_plant(
+				ws, "MINA", ws.cities[0].id, phosphate, -1, 100.0);
+			mine->stage_reserve_kt = 1.0e6;
+			mine->stage_mined_kt = 0.0;
+			add_plant(ws, "FABRICA", ws.cities[0].id, fertilizer, 0, 100.0);
+			core.rebuild_indexes();
+			ws.goods_demand_prev.assign(
+				ws.cities.size() * ws.products, 0.0);
+			ws.fertilizer_product = fertilizer;
+		}
+
+		void add_crop() {
+			ogs::CropSeasonPlan season;
+			season.plant_start_doy = 1;
+			season.plant_end_doy = 10;
+			season.harvest_start_doy = 100;
+			season.harvest_end_doy = 110;
+			season.share = 1.0;
+			core.set_crop_plan("AAA_CITY", wheat, 365.0, 1.0, {season});
+			core.set_fertilizer_n("AAA_CITY", wheat, 300.0);
+			core.rebuild_crop_indexes();
+		}
+	};
+
+	AgriWorld world;
+	world.add_crop();
+	ogs::City& city = world.ws.cities[0];
+	// 300 kg N/ha * 365 ha / (0,30 * 1000) = 365 t na safra de 10 dias.
+	const double daily = 36.5;
+	const double ten_days = daily * 10.0;
+	// Sem demanda FINAL: o unico sinal e' a compra real da lavoura.
+	CHECK(world.ws.goods_demand_prev[world.fertilizer] == Approx(0.0));
+	// Estoque de 10 dias no consumidor e venda local zero: pelo caminho local
+	// o alvo da fabrica seria 0 (bootstrap coberto).
+	city.markets[world.fertilizer].stock = ten_days;
+	city.markets[world.phosphate].stock = ten_days;
+	for (int product = 0; product < world.ws.products; ++product) {
+		city.markets[product].supply = 0.0;
+	}
+	world.ws.day = 0;
+	world.core.phase_production();
+	// A compra postada entra como necessidade derivada ANTES da caminhada: a
+	// fabrica produz o fluxo e o fosfato recebe o need_N da receita.
+	CHECK(world.ws.produced_today[world.fertilizer]
+		== Approx(daily).epsilon(1e-6));
+	CHECK(world.ws.produced_today[world.phosphate]
+		== Approx(daily).epsilon(1e-6));
+	CHECK(city.industry_diag_derived_demand >= 2);
+
+	// OFF: o caminho legado nao le a compra da lavoura como demanda derivada;
+	// o estoque acima do alvo mantem a fabrica em zero.
+	AgriWorld off;
+	off.add_crop();
+	off.ws.day0_goods = false;
+	ogs::City& off_city = off.ws.cities[0];
+	off_city.markets[off.fertilizer].stock = ten_days;
+	off_city.markets[off.phosphate].stock = ten_days;
+	for (int product = 0; product < off.ws.products; ++product) {
+		off_city.markets[product].supply = 0.0;
+	}
+	off.ws.day = 0;
+	off.core.phase_production();
+	CHECK(off.ws.produced_today[off.fertilizer] == Approx(0.0).epsilon(kEps));
 }

@@ -320,6 +320,23 @@ def byproduct_decl(item) -> dict:
     raise ValueError(f"subproduto inválido: {item!r}")
 
 
+def input_decl(item) -> dict:
+    """Normaliza a declaração de insumo da spec.
+
+    Forma legada: string (`"gas"`) = 1 t por lote (yield). Forma com
+    quantidade real: `{"good": "gas", "qty": 0.24}` (t por lote, igual ao
+    `yield` da saída principal). Sem `qty`, mantém 1,0.
+    """
+    if isinstance(item, str):
+        return {"good": item, "qty": 1.0}
+    if isinstance(item, dict):
+        good_id = item.get("id") or item.get("good")
+        if not good_id:
+            raise ValueError(f"insumo inválido: {item!r}")
+        return {"good": good_id, "qty": float(item.get("qty", 1.0))}
+    raise ValueError(f"insumo inválido: {item!r}")
+
+
 def build_recipes(spec: dict) -> list[dict]:
     recipes: list[dict] = []
     for good in spec["goods"]:
@@ -341,7 +358,7 @@ def build_recipes(spec: dict) -> list[dict]:
             suffix = ""
             if len(alternatives) > 1:
                 suffix = "_" + chr(ord("a") + index)
-            inputs = [{"good": name, "qty": 1.0} for name in recipe["inputs"]]
+            inputs = [input_decl(item) for item in recipe["inputs"]]
             outputs = recipe_outputs(good, recipe)
             if outputs:
                 # Co-produção: `byproducts` repete as saídas extras para o
@@ -367,7 +384,10 @@ def build_recipes(spec: dict) -> list[dict]:
                 "wage": wage,
                 "opex_per_ton": opex,
                 "capital_per_capacity": capital,
-                "coef_source": "default_unit" if len(inputs) > 1 else "spec",
+                "coef_source": (
+                    "spec_qty"
+                    if any(abs(item["qty"] - 1.0) > 1e-9 for item in inputs)
+                    else ("default_unit" if len(inputs) > 1 else "spec")),
                 "params_source": params_source,
             }
             # G1 (D5): metadados da planta — prazo de obra próprio e classe

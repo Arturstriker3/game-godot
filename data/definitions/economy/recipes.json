@@ -439,7 +439,7 @@
     "inputs": [
       {
         "good": "gas",
-        "qty": 1.0
+        "qty": 0.24
       },
       {
         "good": "phosphate",
@@ -451,8 +451,9 @@
     "wage": 1.8,
     "opex_per_ton": 7.0,
     "capital_per_capacity": 5000.0,
-    "coef_source": "default_unit",
-    "params_source": "estimated:order_of_magnitude"
+    "coef_source": "spec_qty",
+    "params_source": "estimated:order_of_magnitude",
+    "note": "gas 0,24 t/t: 0,30 N / 0,822 N-NH3 x 0,56-0,70 t gas natural/t NH3 (IEA Ammonia Technology Roadmap 2021; EFMA BAT for the Manufacture of Ammonia 2007). Fosfato 1,0 t/t por ora: razao de escala global 220/224 Mt (USGS MCS 2025); 0,41 t/t (balanco P2O5, IFA 2022) exige contrato de mass_basis — passo seguinte."
   },
   {
     "id": "organic_fertilizer",

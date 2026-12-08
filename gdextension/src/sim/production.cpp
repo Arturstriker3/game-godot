@@ -237,6 +237,42 @@ void SimCore::phase_production() {
 	// cadeia não recebe demanda derivada (não se produz para o que ninguém
 	// absorve).
 		if (demand_prev_ready && ws_.day0_goods) {
+		// §17.16 (C-DERIVED-DEMAND): a lavoura posta a compra de fertilizante
+		// na camada de comércio (`trade.cpp`, `city_input_demand`), mas
+		// `fertilizer` nao esta' em `kLevels` (bem final): a propagacao
+		// transitiva a partir dos finais nunca o alcanca (`final_good[fert]=0`
+		// -> `need_N[fert]=0`) e a fabrica seguia so' `sold_prev`, num
+		// equilibrio baixo que so' o bootstrap de 10 dias rompia. A MESMA
+		// demanda postada entra aqui como necessidade derivada por nacao —
+		// ANTES da caminhada da BOM — para descer para `gas`/`phosphate` com
+		// os `input_qty` da receita, como a de qualquer consumidor. Nenhum
+		// coeficiente novo e nenhuma tonelada consumida nova (a compra real
+		// continua saindo so' de `buy_fertilizer`). E' fluxo realizado, entao
+		// NAO recebe o fator de realizacao dos finais.
+		std::map<std::string, std::vector<double>> agriculture_need;
+		{
+			const std::vector<double> agriculture_posted =
+				agriculture_fertilizer_demand_posted(ws_);
+			const std::size_t posted_expected =
+				ws_.cities.size() * n_products;
+			if (agriculture_posted.size() == posted_expected) {
+				for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+					std::vector<double>& posted_need =
+						agriculture_need[ws_.cities[ci].nation];
+					if (posted_need.empty()) {
+						posted_need.assign(n_products, 0.0);
+					}
+					for (std::size_t product = 0; product < n_products;
+							++product) {
+						const double posted =
+							agriculture_posted[ci * n_products + product];
+						if (posted > 0.0) {
+							posted_need[product] += posted;
+						}
+					}
+				}
+			}
+		}
 		auto seed_nation = [&](const std::string& nation,
 				const std::vector<double>* final_need) {
 			double demand_total = 0.0;
@@ -270,6 +306,20 @@ void SimCore::phase_production() {
 						* realization;
 					need[product] += seeded;
 					frontier[product] = seeded;
+				}
+			}
+			// A compra da lavoura entra no FRONTEIRA antes da caminhada: o
+			// fertilizante e' intermediario para a BOM (gas/fosfato) mesmo
+			// nao sendo bem final. Sem o fator de realizacao (fluxo pago).
+			const auto agriculture_found = agriculture_need.find(nation);
+			if (agriculture_found != agriculture_need.end()) {
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					const double posted = agriculture_found->second[product];
+					if (posted > 0.0) {
+						need[product] += posted;
+						frontier[product] += posted;
+					}
 				}
 			}
 			bool any = false;
@@ -330,37 +380,6 @@ void SimCore::phase_production() {
 		};
 		for (const auto& entry : national_demand) {
 			seed_nation(entry.first, &entry.second);
-		}
-		// §17.16 (C-DERIVED-DEMAND): a lavoura posta a compra de fertilizante
-		// na camada de comércio (`trade.cpp`, `city_input_demand`), mas
-		// `fertilizer` não está em `kLevels` (bem final), então a propagação
-		// transitiva acima nunca o alcança (`final_good[fert] = 0` ->
-		// `need_N[fert] = 0`) e a fábrica seguia só `sold_prev`: produzia o
-		// que vendeu ontem, num equilíbrio baixo que só o bootstrap de 10 dias
-		// rompia. A MESMA demanda postada entra aqui como necessidade
-		// derivada por nação, como a de qualquer consumidor; nenhum
-		// coeficiente novo e nenhuma tonelada consumida nova (a compra real
-		// continua saindo só de `buy_fertilizer`).
-		const std::vector<double> agriculture_posted =
-			agriculture_fertilizer_demand_posted(ws_);
-		const std::size_t posted_expected =
-			ws_.cities.size() * n_products;
-		if (agriculture_posted.size() == posted_expected) {
-			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
-				std::vector<double>& need =
-					national_derived[ws_.cities[ci].nation];
-				if (need.size() != n_products) {
-					need.assign(n_products, 0.0);
-				}
-				for (std::size_t product = 0; product < n_products;
-						++product) {
-					const double posted =
-						agriculture_posted[ci * n_products + product];
-					if (posted > 0.0) {
-						need[product] += posted;
-					}
-				}
-			}
 		}
 	}
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,
@@ -578,8 +597,13 @@ void SimCore::phase_production() {
 							static_cast<std::size_t>(product);
 						const double need = derived_found->second[at];
 						if (need > 1e-9 && derived_capacity->second[at] > 1e-9) {
+							// §17.16 (C-DERIVED-DEMAND): o estoque nacional
+							// e' do CONSUMIDOR (bootstrap de 10 dias) e nao
+							// pode zerar o fluxo que a BOM exige. A variante
+							// so' acelera a reposicao abaixo da cobertura e
+							// nunca desce da propria necessidade.
 							const double derived_target =
-								goods_demand::target_with_demand(0.0, need,
+								goods_demand::target_with_demand_flow(need,
 									derived_stock->second[at],
 									ws_.inventory_cover_days,
 									ws_.inventory_recovery);

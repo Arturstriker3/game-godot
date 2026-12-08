@@ -49,7 +49,7 @@ Gerado por `tools/build_goods_chain.py report`. Não editar à mão.
 | 29 | `alcohol` | final | final | food | 84.74 | `derived:v1` |
 | 30 | `premium_spirits` | final | final | food | 205.26 | `derived:v1` |
 | 31 | `ethanol` | semi | intermediate | food | 52.50 | `derived:v1` |
-| 32 | `fertilizer` | final | final | agro | 58.00 | `derived:v1` |
+| 32 | `fertilizer` | final | final | agro | 24.94 | `derived:v1` |
 | 33 | `organic_fertilizer` | final | final | agro | 32.24 | `derived:v1` |
 | 34 | `fabric` | semi | intermediate | textile | 87.50 | `derived:v1` |
 | 35 | `synthetic_fabric` | semi | intermediate | textile | 117.19 | `derived:v1` |
@@ -164,7 +164,7 @@ Gerado por `tools/build_goods_chain.py report`. Não editar à mão.
 - `alcohol_d` â†’ `alcohol` (yield 1): 1× `potato`, 1× `containers`
 - `premium_spirits` â†’ `premium_spirits` (yield 1): 1× `alcohol`, 1× `planks`
 - `ethanol` â†’ `ethanol` (yield 1): 1× `maize`
-- `fertilizer` â†’ `fertilizer` (yield 1): 1× `gas`, 1× `phosphate`
+- `fertilizer` â†’ `fertilizer` (yield 1): 0.24× `gas`, 1× `phosphate`
 - `organic_fertilizer` â†’ `organic_fertilizer` (yield 0.3): 1× `bran`
 - `fabric` â†’ `fabric` (yield 1): 1× `cotton`
 - `synthetic_fabric` â†’ `synthetic_fabric` (yield 1): 1× `plastic`, 1× `chemicals`

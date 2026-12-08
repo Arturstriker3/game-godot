@@ -321,10 +321,17 @@
    "recipes": [
     {
      "inputs": [
-      "gas",
-      "phosphate"
+      {
+       "good": "gas",
+       "qty": 0.24
+      },
+      {
+       "good": "phosphate",
+       "qty": 1.0
+      }
      ],
-     "yield": 1.0
+     "yield": 1.0,
+     "note": "gas 0,24 t/t: 0,30 N / 0,822 N-NH3 x 0,56-0,70 t gas natural/t NH3 (IEA Ammonia Technology Roadmap 2021; EFMA BAT for the Manufacture of Ammonia 2007). Fosfato 1,0 t/t por ora: razao de escala global 220/224 Mt (USGS MCS 2025); 0,41 t/t (balanco P2O5, IFA 2022) exige contrato de mass_basis — passo seguinte."
     }
    ],
    "byproducts": [],

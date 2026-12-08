@@ -522,7 +522,7 @@
     "kind": "final",
     "tier": "final",
     "durable": false,
-    "base_price": 58.0,
+    "base_price": 24.94,
     "base_price_source": "derived:v1",
     "price_source": "derived",
     "icon_color": "#6E9E5A",
