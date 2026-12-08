@@ -415,11 +415,17 @@ public:
 	const std::vector<double>& b2b_matched_world_today() const {
 		return ws_.b2b_matched_world_t;
 	}
+	const std::vector<double>& b2b_matched_value_today() const {
+		return ws_.b2b_matched_value;
+	}
 	const std::vector<double>& b2b_blocked_port_today() const {
 		return ws_.b2b_blocked_port_t;
 	}
 	const std::vector<double>& b2b_blocked_cash_today() const {
 		return ws_.b2b_blocked_cash_t;
+	}
+	const std::vector<double>& b2b_blocked_cash_value_today() const {
+		return ws_.b2b_blocked_cash_value;
 	}
 	const std::vector<double>& b2b_blocked_fleet_today() const {
 		return ws_.b2b_blocked_fleet_t;
@@ -1453,6 +1459,20 @@ private:
 	// do contrato (nunca um segundo fluxo inteiro). Runtime puro.
 	std::vector<double> b2b_contract_room_day_;
 	std::vector<double> b2b_contract_delivered_day_;
+	// F1: valor pago por comprador (para o preco medio executado) e o preco
+	// ofertado quando o caixa bloqueia antes de qualquer lote. `cash_blocked`
+	// marca que o comprador viu um corte de caixa, para o shortfall unico do
+	// dia so' contar quem realmente esbarrou no caixa (porto/frota seguem nos
+	// contadores proprios).
+	std::vector<double> b2b_contract_paid_day_;
+	std::vector<double> b2b_contract_price_day_;
+	std::vector<double> b2b_contract_cash_blocked_day_;
+	// F2: casado/postado do dia anterior. O alvo do produtor B2B usa o casado
+	// (`matched_national_world / posted`) com a histerese `inventory_recovery`
+	// ja' existente, nunca o posted cru. Runtime puro: o save do dia ja' traz
+	// os contadores correntes e o primeiro dia apos o load refaz o retrato.
+	std::vector<double> b2b_prev_matched_t_;
+	std::vector<double> b2b_prev_posted_t_;
 	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).

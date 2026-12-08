@@ -719,10 +719,39 @@ Dictionary EconomySim::get_status() {
 			to_dict(sim_core_.b2b_matched_national_today());
 		b2b["matched_world_t"] =
 			to_dict(sim_core_.b2b_matched_world_today());
+		// F1: valor executado (qty x preco pago, CIF) e preco medio por bem.
+		// `price_avg` e' derivado (`matched_value / matched_t`); nunca um
+		// preco de contrato fixado.
+		const std::vector<double>& matched_value =
+			sim_core_.b2b_matched_value_today();
+		b2b["matched_value"] = to_dict(matched_value);
+		const std::vector<double>& matched_national =
+			sim_core_.b2b_matched_national_today();
+		const std::vector<double>& matched_world =
+			sim_core_.b2b_matched_world_today();
+		Dictionary price_avg;
+		const std::size_t product_count = static_cast<std::size_t>(
+			std::max(0, ws_.products));
+		for (std::size_t product = 0; product < product_count; ++product) {
+			const double national = product < matched_national.size()
+				? matched_national[product] : 0.0;
+			const double world = product < matched_world.size()
+				? matched_world[product] : 0.0;
+			const double tons = national + world;
+			const double value = product < matched_value.size()
+				? matched_value[product] : 0.0;
+			if (tons > 1e-9 && value > 0.0) {
+				price_avg[String(product_name(
+					static_cast<int>(product)))] = value / tons;
+			}
+		}
+		b2b["price_avg"] = price_avg;
 		b2b["blocked_port_t"] =
 			to_dict(sim_core_.b2b_blocked_port_today());
 		b2b["blocked_cash_t"] =
 			to_dict(sim_core_.b2b_blocked_cash_today());
+		b2b["blocked_cash_value"] =
+			to_dict(sim_core_.b2b_blocked_cash_value_today());
 		b2b["blocked_fleet_t"] =
 			to_dict(sim_core_.b2b_blocked_fleet_today());
 		b2b["import_residual_t"] =

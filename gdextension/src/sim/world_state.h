@@ -1617,6 +1617,11 @@ struct WorldState {
 	// (toneladas). Medição do dia, não é estado de save; só é publicado com
 	// `day0_goods` ON para o status OFF continuar bit-idêntico.
 	double agri_fertilizer_today = 0.0;
+	// F2 (B2B): o mesmo consumo do dia, por nacao. O alvo do produtor de
+	// fertilizante/fosfato usa o CONSUMIDO (compra real da lavoura), nao o
+	// posted dos planos. Runtime puro: a lavoura roda antes da producao e
+	// reescreve o mapa todo dia; nao entra no save.
+	std::map<std::string, double> agri_fertilizer_today_by_nation;
 	// B5 (D-089) - gancho de LABORATÓRIO (set_balance): penalidade MÁXIMA de
 	// acesso (estrada 0) usada por `SimCore::infra_access_multiplier`. Padrão =
 	// kInfraAccessPenaltyMax; só o A/B da infra a zera para isolar o frete.
@@ -2093,8 +2098,18 @@ struct WorldState {
 	std::vector<double> b2b_posted_t;
 	std::vector<double> b2b_matched_national_t;
 	std::vector<double> b2b_matched_world_t;
+	// Valor executado do contrato (XGS/dia): quantidade casada x preco pago
+	// (CIF, `settled.paid`). `b2b_avg_price` e' derivado no status
+	// (`matched_value / (matched_national_t + matched_world_t)`), nunca um
+	// preco de contrato inventado.
+	std::vector<double> b2b_matched_value;
 	std::vector<double> b2b_blocked_port_t;
+	// Bloqueio de caixa corrigido (ESCALA F1): shortfall UNICO por
+	// comprador/dia (`room - delivered`, capado em `room`) e o mesmo shortfall
+	// em valor (`shortfall x preco executado/ofertado`). O antigo acumulador
+	// somava a mesma tonelada recusada por vendedor.
 	std::vector<double> b2b_blocked_cash_t;
+	std::vector<double> b2b_blocked_cash_value;
 	std::vector<double> b2b_blocked_fleet_t;
 	std::vector<double> b2b_import_residual_t;
 	// REGRA (não persistida): espelho de data/definitions/energy/power_params.json.

@@ -456,6 +456,31 @@ void SimCore::phase_power() {
 		return;
 	}
 	const int month = month_of_day(ws.day);
+	const std::size_t product_count = static_cast<std::size_t>(
+		std::max(0, ws.products));
+	// F3: com o B2B ON, o merito considera a carga ja' comprada e em transito
+	// para a cidade. Sem isso, uma usina que abre o dia com estoque zero paga
+	// o premio 1,5x mesmo com a entrega do contrato chegando, e o fallback de
+	// importacao deixa de ser residual. OFF: vetor vazio e caminho identico.
+	std::vector<double> fuel_in_transit;
+	if (b2b_on()) {
+		fuel_in_transit.assign(city_count * product_count, 0.0);
+		for (const Shipment& shipment : ws.in_transit) {
+			if (shipment.product < 0
+					|| shipment.product >= ws.products) {
+				continue;
+			}
+			const auto found = ws.city_lookup.find(shipment.to_city);
+			if (found == ws.city_lookup.end()) {
+				continue;
+			}
+			const std::size_t cell = found->second * product_count
+				+ static_cast<std::size_t>(shipment.product);
+			if (cell < fuel_in_transit.size()) {
+				fuel_in_transit[cell] += shipment.amount;
+			}
+		}
+	}
 	// Sazonalidade (E2/E3): a geracao ANUAL de cada fonte e ancorada na Ember,
 	// mas a solar usa o PVOUT mensal. Sem deslocar as fontes despachaveis, o
 	// inverno (PVOUT baixo) vira blecaute mesmo com o ano fechando. O fator
@@ -611,6 +636,16 @@ void SimCore::phase_power() {
 					price = base_price(product);
 				}
 				local = city.markets[product].stock > 1e-9;
+				// F3: o premio de importacao so' incide quando NAO ha' nem
+				// estoque nem carga B2B em transito para a cidade.
+				if (!fuel_in_transit.empty()) {
+					const std::size_t cell = index * product_count
+						+ static_cast<std::size_t>(product);
+					if (cell < fuel_in_transit.size()
+							&& fuel_in_transit[cell] > 1e-9) {
+						local = true;
+					}
+				}
 			}
 			fuel_cost = fuel_rate * price
 				* (local ? 1.0 : params.fuel_import_premium);

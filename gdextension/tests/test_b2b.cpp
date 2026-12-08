@@ -396,6 +396,95 @@ TEST_CASE("B2B: produtor sem sold_prev e' 0 OFF e > 0 ON") {
 	CHECK(on->ws.cities[0].markets[oil].stock > 0.0);
 }
 
+TEST_CASE("B2B: blocked_cash mede o shortfall unico por comprador") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	// Comprador sem estoque (room = fluxo) e SEM caixa; dois vendedores no
+	// mesmo pais. O contador antigo somava `flow` uma vez por vendedor.
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	const std::size_t second = add_foreign_city(world, "AGRA2", "AAA",
+		100.0, timber, world.ws.base_prices[timber]);
+	world.ws.cities[second].landmass = world.ws.cities[0].landmass;
+	world.ws.cities[second].center = world.ws.cities[0].center;
+	// Zera o caixa de TODAS as cidades (o pool unificado usa os sub-saldos).
+	for (ogs::City& city : world.ws.cities) {
+		city.private_cash = 0.0;
+		city.firm_sub = 0.0;
+		city.service_sub = 0.0;
+		city.firm_cash = 0.0;
+		city.service_cash = 0.0;
+		city.government_budget = 0.0;
+	}
+	seed_contract(world);
+
+	world.core.phase_national();
+
+	CHECK(world.core.b2b_matched_national_today()[
+		static_cast<std::size_t>(timber)] == Approx(0.0));
+	// Unico por comprador/dia: o fluxo inteiro, nao 2x o fluxo.
+	CHECK(world.core.b2b_blocked_cash_today()[
+		static_cast<std::size_t>(timber)]
+		== Approx(flow).epsilon(1e-6));
+	// Valor do shortfall no preco ofertado (CIF); so' precisa ser > 0.
+	CHECK(world.core.b2b_blocked_cash_value_today()[
+		static_cast<std::size_t>(timber)] > 0.0);
+}
+
+TEST_CASE("B2B: alvo do produtor usa o casado do dia anterior") {
+	auto build = [](bool limited) {
+		auto world = std::make_unique<ogs::test::PocketWorld>();
+		seed_cash(*world, 1000000.0);
+		const int oil = world->product("oil");
+		REQUIRE(oil >= 0);
+		add_foreign_oil_buyer(*world);
+		add_oil_well(*world, oil);
+		world->ws.day0_goods = true;
+		world->ws.external_rework.national_layer = true;
+		world->ws.external_rework.world_trade = true;
+		world->ws.external_rework.b2b_v1 = true;
+		world->ws.cities[0].suitability[oil] = 1.0;
+		world->ws.cities[0].land_capacity[oil] = 0.0;
+		world->ws.cities[0].markets[oil].stock = 0.0;
+		world->ws.cities[0].markets[oil].price =
+			world->ws.base_prices[oil];
+		seed_cash(*world, 1000000.0);
+		// Retrato manual do dia anterior: posted alto e casado quase zero.
+		const std::size_t n =
+			static_cast<std::size_t>(world->ws.products);
+		world->ws.b2b_posted_t.assign(n, 0.0);
+		world->ws.b2b_matched_national_t.assign(n, 0.0);
+		world->ws.b2b_matched_world_t.assign(n, 0.0);
+		if (limited) {
+			world->ws.b2b_posted_t[static_cast<std::size_t>(oil)] =
+				1000.0;
+			world->ws.b2b_matched_national_t[
+				static_cast<std::size_t>(oil)] = 1.0;
+		}
+		world->core.reset_b2b_counters_if_new_day();
+		world->core.phase_production();
+		return world;
+	};
+	auto full = build(false);
+	auto limited = build(true);
+	const int oil = full->product("oil");
+	REQUIRE(oil >= 0);
+	const double full_stock =
+		full->ws.cities[0].markets[static_cast<std::size_t>(oil)].stock;
+	const double limited_stock =
+		limited->ws.cities[0].markets[static_cast<std::size_t>(oil)].stock;
+	CHECK(full_stock > 0.0);
+	CHECK(limited_stock < full_stock);
+}
+
 TEST_CASE("B2B: OFF e' inerte e nao grava bloco no save") {
 	ogs::test::PocketWorld world;
 	seed_cash(world, 1000000.0);

@@ -534,6 +534,8 @@ void SimCore::phase_agriculture() {
 	ws_.agri_delivered_today = 0.0;
 	ws_.agri_harvests_today = 0;
 	ws_.agri_fertilizer_today = 0.0;
+	ws_.agri_fertilizer_today_by_nation.clear();
+	const bool b2b_consumption = b2b_on();
 	if (ws_.crop_plans.empty() && ws_.agri_chain.empty()) {
 		return;
 	}
@@ -781,6 +783,13 @@ void SimCore::phase_agriculture() {
 					const double bought = buy_fertilizer(plan, wanted);
 					state.fertilizer_t += bought;
 					ws_.agri_fertilizer_today += bought;
+					if (b2b_consumption && plan.city_index >= 0
+							&& static_cast<std::size_t>(plan.city_index)
+								< ws_.cities.size()) {
+						ws_.agri_fertilizer_today_by_nation[
+							ws_.cities[static_cast<std::size_t>(
+								plan.city_index)].nation] += bought;
+					}
 				}
 				const double ratio = std::clamp(
 					state.fertilizer_t / need_t, 0.0, 1.0);
@@ -820,6 +829,18 @@ void SimCore::phase_agriculture() {
 					* std::max(0.0, season.share)
 					/ (kAgriFertilizerNContent * 1000.0);
 				const double bought = buy_fertilizer(plan, need_t);
+				// F2: no ramo sazonal o comprado tambem e' consumo real. OFF
+				// mantem a metrica antiga (bit-identico); ON fecha a conta.
+				if (b2b_consumption) {
+					ws_.agri_fertilizer_today += bought;
+					if (plan.city_index >= 0
+							&& static_cast<std::size_t>(plan.city_index)
+								< ws_.cities.size()) {
+						ws_.agri_fertilizer_today_by_nation[
+							ws_.cities[static_cast<std::size_t>(
+								plan.city_index)].nation] += bought;
+					}
+				}
 				if (need_t > 0.0 && fert >= 0 && fert < ws_.products) {
 					const double ratio = need_t > 0.0
 						? std::clamp(bought / need_t, 0.0, 1.0) : 1.0;

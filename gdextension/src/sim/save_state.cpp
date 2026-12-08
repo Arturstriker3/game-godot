@@ -1112,8 +1112,10 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		put("posted_t", ws.b2b_posted_t);
 		put("matched_national_t", ws.b2b_matched_national_t);
 		put("matched_world_t", ws.b2b_matched_world_t);
+		put("matched_value", ws.b2b_matched_value);
 		put("blocked_port_t", ws.b2b_blocked_port_t);
 		put("blocked_cash_t", ws.b2b_blocked_cash_t);
+		put("blocked_cash_value", ws.b2b_blocked_cash_value);
 		put("blocked_fleet_t", ws.b2b_blocked_fleet_t);
 		put("import_residual_t", ws.b2b_import_residual_t);
 		data["b2b"] = block;
@@ -1142,8 +1144,10 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	ws.b2b_posted_t.clear();
 	ws.b2b_matched_national_t.clear();
 	ws.b2b_matched_world_t.clear();
+	ws.b2b_matched_value.clear();
 	ws.b2b_blocked_port_t.clear();
 	ws.b2b_blocked_cash_t.clear();
+	ws.b2b_blocked_cash_value.clear();
 	ws.b2b_blocked_fleet_t.clear();
 	ws.b2b_import_residual_t.clear();
 	// FB b2: o marcador do bloco industrial e' derivado do save; recomeca -1
@@ -1474,8 +1478,10 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		read("posted_t", ws.b2b_posted_t);
 		read("matched_national_t", ws.b2b_matched_national_t);
 		read("matched_world_t", ws.b2b_matched_world_t);
+		read("matched_value", ws.b2b_matched_value);
 		read("blocked_port_t", ws.b2b_blocked_port_t);
 		read("blocked_cash_t", ws.b2b_blocked_cash_t);
+		read("blocked_cash_value", ws.b2b_blocked_cash_value);
 		read("blocked_fleet_t", ws.b2b_blocked_fleet_t);
 		read("import_residual_t", ws.b2b_import_residual_t);
 	}

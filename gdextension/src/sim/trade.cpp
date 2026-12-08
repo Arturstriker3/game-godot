@@ -222,17 +222,48 @@ void SimCore::reset_b2b_counters_if_new_day() {
 			&& ws_.b2b_posted_t.size() == n_products) {
 		return;
 	}
+	// F2: antes de zerar, retrata o CASADO/POSTADO do dia anterior. O alvo do
+	// produtor (phase_production) roda antes do contrato do dia e precisa do
+	// realizado de ontem; o dia em que os contadores mudam e' a unica janela
+	// correta para o retrato. Num primeiro dia (ou apos load, que recomeca o
+	// marcador em -1) o retrato usa os contadores correntes do save.
+	const bool day_changed = b2b_counter_day_ != ws_.day;
+	if (day_changed) {
+		b2b_prev_matched_t_.assign(n_products, 0.0);
+		if (ws_.b2b_matched_national_t.size() == n_products
+				&& ws_.b2b_matched_world_t.size() == n_products) {
+			for (std::size_t product = 0; product < n_products;
+					++product) {
+				b2b_prev_matched_t_[product] =
+					ws_.b2b_matched_national_t[product]
+					+ ws_.b2b_matched_world_t[product];
+			}
+		}
+		if (ws_.b2b_posted_t.size() == n_products) {
+			b2b_prev_posted_t_ = ws_.b2b_posted_t;
+		} else {
+			b2b_prev_posted_t_.assign(n_products, 0.0);
+		}
+	}
 	ws_.b2b_demand_t.assign(n_products, 0.0);
 	ws_.b2b_posted_t.assign(n_products, 0.0);
 	ws_.b2b_matched_national_t.assign(n_products, 0.0);
 	ws_.b2b_matched_world_t.assign(n_products, 0.0);
+	ws_.b2b_matched_value.assign(n_products, 0.0);
 	ws_.b2b_blocked_port_t.assign(n_products, 0.0);
 	ws_.b2b_blocked_cash_t.assign(n_products, 0.0);
+	ws_.b2b_blocked_cash_value.assign(n_products, 0.0);
 	ws_.b2b_blocked_fleet_t.assign(n_products, 0.0);
 	ws_.b2b_import_residual_t.assign(n_products, 0.0);
 	b2b_contract_room_day_.assign(
 		ws_.cities.size() * n_products, 0.0);
 	b2b_contract_delivered_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_paid_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_price_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_cash_blocked_day_.assign(
 		ws_.cities.size() * n_products, 0.0);
 	b2b_national_done_ = false;
 	b2b_world_done_ = false;
@@ -427,6 +458,14 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			build_offer_ladder(product_index, buyer.city_index, city_demand,
 				city_port, city_to_port_dist, seller_indices,
 				ladder_params, offers);
+			// F1: preco ofertado do comprador, usado no valor do shortfall
+			// quando o caixa recusa ANTES de qualquer lote. O ladder e'
+			// ordenado por custo entregue; o primeiro e' o melhor preco.
+			if (!offers.empty() && offers.front().delivered > 1e-9
+					&& b2b_contract_price_day_[buyer_offset] <= 1e-9) {
+				b2b_contract_price_day_[buyer_offset] =
+					offers.front().delivered;
+			}
 			for (const ArbOffer& offer : offers) {
 				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
@@ -452,12 +491,17 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 					city_port[static_cast<std::size_t>(offer.seller_index)],
 					city_port[static_cast<std::size_t>(buyer.city_index)],
 					shipment_params);
-				// Caps medidos: o que o cais/caixa/frota recusaram vira
-				// contador do canal (nunca importacao silenciosa).
+				// Caps medidos: cais/frota acumulam por oferta (sao recursos
+				// fisicos); o caixa e' fechado por comprador no fim de cada
+				// camada, para nao repetir o mesmo shortfall por vendedor.
 				ws_.b2b_blocked_port_t[product_index] +=
 					settled.blocked_port;
-				ws_.b2b_blocked_cash_t[product_index] +=
-					settled.blocked_cash;
+				// F1: o caixa NAO acumula a tonelada por vendedor (o mesmo
+				// shortfall era contado 223x). Marca o comprador e o shortfall
+				// unico e' fechado no fim da camada mundial, abaixo.
+				if (settled.blocked_cash > 1e-9) {
+					b2b_contract_cash_blocked_day_[buyer_offset] = 1.0;
+				}
 				ws_.b2b_blocked_fleet_t[product_index] +=
 					settled.blocked_fleet;
 				if (!settled.settled) {
@@ -466,6 +510,8 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				in_transit[buyer_offset] += settled.amount;
 				b2b_contract_delivered_day_[buyer_offset] +=
 					settled.amount;
+				b2b_contract_paid_day_[buyer_offset] += settled.paid;
+				ws_.b2b_matched_value[product_index] += settled.paid;
 				remaining -= settled.amount;
 				if (cross_nation) {
 					ws_.b2b_matched_world_t[product_index] +=
@@ -476,6 +522,56 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				}
 				++shipments;
 			}
+		}
+	}
+	// F1: fecha o bloqueio de caixa por COMPRADOR (nao por vendedor). O
+	// shortfall unico e' `room - delivered` (capado em `room`) dos compradores
+	// que efetivamente esbarraram no caixa; o valor usa o preco executado
+	// quando houve lote e o preco ofertado quando nao houve. Roda ao fim de
+	// CADA camada: a nacional publica o retrato do dia e a mundial o refaz com
+	// o que ela tambem entregou. Porto/frota seguem nos proprios contadores.
+	{
+		ws_.b2b_blocked_cash_t.assign(n_products, 0.0);
+		ws_.b2b_blocked_cash_value.assign(n_products, 0.0);
+		const std::size_t cells = ws_.cities.size() * n_products;
+		const std::size_t limit = std::min(cells, std::min(
+			std::min(b2b_contract_room_day_.size(),
+				b2b_contract_delivered_day_.size()),
+			std::min(b2b_contract_cash_blocked_day_.size(),
+				std::min(b2b_contract_paid_day_.size(),
+					b2b_contract_price_day_.size()))));
+		for (std::size_t offset = 0; offset < limit; ++offset) {
+			if (b2b_contract_cash_blocked_day_.size() <= offset
+					|| b2b_contract_cash_blocked_day_[offset] <= 0.5) {
+				continue;
+			}
+			const double room = std::max(0.0,
+				b2b_contract_room_day_[offset]);
+			if (room <= 1e-9) {
+				continue;
+			}
+			const double delivered =
+				b2b_contract_delivered_day_.size() > offset
+					? std::max(0.0, b2b_contract_delivered_day_[offset])
+					: 0.0;
+			const double shortfall =
+				std::min(room, std::max(0.0, room - delivered));
+			if (shortfall <= 1e-9) {
+				continue;
+			}
+			const std::size_t product = offset % n_products;
+			double price = 0.0;
+			if (delivered > 1e-9
+					&& b2b_contract_paid_day_.size() > offset) {
+				price = b2b_contract_paid_day_[offset] / delivered;
+			}
+			if (price <= 1e-9
+					&& b2b_contract_price_day_.size() > offset) {
+				price = std::max(0.0,
+					b2b_contract_price_day_[offset]);
+			}
+			ws_.b2b_blocked_cash_t[product] += shortfall;
+			ws_.b2b_blocked_cash_value[product] += shortfall * price;
 		}
 	}
 }

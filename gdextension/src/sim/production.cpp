@@ -272,6 +272,36 @@ void SimCore::phase_production() {
 					}
 				}
 			}
+			// F2: o insumo da lavoura segue o CONSUMIDO do dia (compra real
+			// em `agriculture.cpp`), nao o posted dos planos. O posted da
+			// lavoura e' a taxa do plantio, nao uma venda realizada; sem este
+			// corte a fabrica de fertilizante produz para o plano e o
+			// fosfato/gas herdam o dump pela BOM. Gated por B2B: OFF identico.
+			if (b2b_on()) {
+				for (auto& entry : agriculture_need) {
+					double posted_total = 0.0;
+					for (const double value : entry.second) {
+						posted_total += std::max(0.0, value);
+					}
+					if (posted_total <= 1e-9) {
+						continue;
+					}
+					const auto actual =
+						ws_.agri_fertilizer_today_by_nation.find(
+							entry.first);
+					const double consumed = actual
+						!= ws_.agri_fertilizer_today_by_nation.end()
+						? std::max(0.0, actual->second) : 0.0;
+					// Mesmo piso do mecanismo existente: a necessidade e' o
+					// fluxo realizado. Zero real => zero alvo (nada de
+					// numero novo); o risco de espiral e' decisao aberta.
+					const double factor = std::clamp(
+						consumed / posted_total, 0.0, 1.0);
+					for (double& value : entry.second) {
+						value = std::max(0.0, value) * factor;
+					}
+				}
+			}
 		}
 		auto seed_nation = [&](const std::string& nation,
 				const std::vector<double>* final_need) {
@@ -386,11 +416,31 @@ void SimCore::phase_production() {
 	// `contract_world[N][p]` e' o contrato postado pelos compradores FORA de N
 	// (o domestico ja' chega pela BOM/agricultura). O alvo usa o piso de fluxo
 	// (`target_with_demand_flow`) e o teto do deposito, nunca a capacidade
-	// instalada — o contrato e' o consumo modelado do dia, nao um dump.
+	// instalada. F2: o piso e' o CASADO do dia anterior (`matched/posted`),
+	// nao o posted cru; o `inventory_recovery` existente segue como histerese.
+	// Sem posted anterior, o fluxo desejado ainda vale (bootstrap).
 	const bool b2b = b2b_on();
 	std::map<std::string, std::vector<double>> contract_world;
 	if (b2b) {
 		reset_b2b_counters_if_new_day();
+		// F2: o alvo do produtor B2B e' limitado pelo CASADO do dia anterior,
+		// nao pelo posted. A realizacao (`matched / posted`) reusa a histerese
+		// `inventory_recovery` no `target_with_demand_flow` abaixo. Sem
+		// historico de posted (primeiro dia apos o load/d0), mantem o fluxo
+		// desejado para o bootstrap; com posted>0, o fator e' <= 1.
+		const auto realization_factor = [this](std::size_t product) {
+			if (product >= b2b_prev_posted_t_.size()) {
+				return 1.0;
+			}
+			const double posted = std::max(0.0,
+				b2b_prev_posted_t_[product]);
+			if (posted <= 1e-9) {
+				return 1.0;
+			}
+			const double matched = product < b2b_prev_matched_t_.size()
+				? std::max(0.0, b2b_prev_matched_t_[product]) : 0.0;
+			return std::clamp(matched / posted, 0.0, 1.0);
+		};
 		const std::vector<double> contract_flow = b2b_contract_demand();
 		const std::size_t expected = ws_.cities.size() * n_products;
 		if (contract_flow.size() == expected) {
@@ -441,8 +491,11 @@ void SimCore::phase_production() {
 				std::vector<double> world_flow(n_products, 0.0);
 				for (std::size_t product = 0; product < n_products;
 						++product) {
+					// F2: o fluxo externo desejado so' vale ate' o que o
+					// B2B casou ontem; o posted nao e' mais piso do alvo.
 					world_flow[product] = std::max(0.0,
-						total[product] - entry.second[product]);
+						total[product] - entry.second[product])
+						* realization_factor(product);
 				}
 				contract_world[entry.first] = std::move(world_flow);
 			}
