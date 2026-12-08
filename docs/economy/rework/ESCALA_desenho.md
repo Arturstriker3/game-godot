@@ -7832,3 +7832,67 @@ Fonte: **Ember, Yearly Electricity Data** (CC BY 4.0), já versionado em `nation
 **Créditos de tela:** as chaves `credits.energy.*` já existem no E2/E3; adicionar WNA/OECD-NEA e DOE/Eurostat se o seed de urânio/emprego entrar. Nenhum arquivo restrito é redistribuído; só valores derivados e a citação.
 
 **O que este desenho NÃO faz:** não altera código, `data/`, cenas, UI, mapa, `project.godot` ou `decisions.json`; não calibra preço, tarifa, heat rate ou capacidade contra o gate; não transforma `electricity` em bem; não re-ancora carvão/óleo/biomassa na v1; não duplica a `PowerPlant` em um segundo `Building`; não promete que o food/ILO passa — promete medir e declarar.
+
+### 19.13 Canal B2B/atacado (C-B2B-CHANNEL v1) — desenho (08/12/2026)
+
+**Nota de escopo.** Só desenho; nenhum código/dado/cena/commit de código foi tocado. Worktree `G:/projetos/opengs-wt-r6`, HEAD `9df9018c` (leva P etapa 1). O desenho completo, com as linhas de código e a tabela ANTES/DEPOIS, está em `G:\opengs_tmp\r6\b2b_design.md`; esta subseção é o registro no padrão do rework. Onde um número não existe, esta seção diz que não existe; nenhum número foi calibrado contra o alvo do gate.
+
+#### 19.13.0 Resposta curta
+
+1. **Uma causa, duas frentes: o atacado casa ESTOQUE, não FLUXO.** Comprador só entra se `daily × cover(3) − (stock + in_transit) > 0` e vendedor só oferece `stock − daily` (`trade.cpp:1475-1488/2220-2232/2468-2478`, re-checado em `2628-2632`). O produtor mira `sold_prev`/derivado da própria nação; quando o estoque de abertura (10 d) some, `sellable → 0` e o casamento do gás desaba de **256,6 kt/dia (d1) para 5,95 kt/dia (d10)**. Fosfato e fertilizante entre nações seguem o mesmo mecanismo.
+2. **O sinal derivado não cruza a fronteira.** `national_derived`/`need_N` são por nação (`production.cpp:252-377`, `295-297`; alvo em `642-673`). A usina/fábrica de outra nação nunca vira alvo do poço/mina exportador; o único canal cruzado é o `trade` spot, que o item 1 mata.
+3. **A métrica engana.** `posted` é gap de **3 dias** de estoque-alvo, não fluxo (`balance.json` cover=3). d10 gás: casado mundo 5.954 t/dia = **0,13%** do posted (4,44 Mt) mas **0,44%** do fluxo consumido (1.351.242 t/dia). O gate tem de separar gap de fluxo.
+4. **O fallback com prêmio virou o canal.** A usina compra só o estoque da própria cidade (`retail.cpp:162-174`) e "importa" o resto a `fuel_import_premium = 1,5` (`power.h:80`). d10: gás **99,4%** importado (1.343.013/1.351.242 t/dia); carvão 97,3%; conta de energia **16,12% do PIB** (faixa 1,5–4%).
+5. **B2B v1** = contrato de **fluxo** comprador-grande → produtor, com volume = demanda diária já modelada (usina: `power_fuel_demand`; fábrica: `city_input_demand`; lavoura: `agriculture_fertilizer_demand_posted`), casado nacional → mundial sob o cais da leva B2, e alimentando o alvo do produtor com um termo de fluxo mundial (extensão do C-DERIVED-DEMAND). O fallback passa a **residual medido**.
+
+#### 19.13.1 Pegada de código (o que existe e o que nasce)
+
+| peça | onde | existe × nasce |
+|---|---|---|
+| gap de estoque e `sellable` | `trade.cpp:1475-1488`, `2220-2232`, `2468-2478`, `2628-2632` | **existe**: é a regra atual (a mudar para fluxo no contrato) |
+| alvo derivado por nação | `production.cpp:252-377`, `642-673` | **existe**; **nasce** o termo `contract_world[N][p]` |
+| piso de fluxo no alvo | `goods_demand.h` (`target_with_demand_flow`), usado em `production.cpp:605-612,663-667` | **existe**: é o mecanismo a reusar |
+| teto do depósito | `production.cpp:680` | **existe**: clamp obrigatório |
+| demanda da usina postada antes do trade | `grid.cpp:1677-1739`; ordem em `sim_day.cpp:80/107/111/163/174` | **existe** (leva P etapa 1) |
+| compra local + prêmio | `retail.cpp:162-184`; `power.h:80` | **existe**: vira residual medido |
+| cais (B2) e reserva de comida | `logistics.cpp:213-250`, `289-383` | **existe**: o contrato mundial usa o mesmo teto |
+| flag externa + status + save | `world_state.h:585-607`; `sim_core.cpp:156`; `economy_sim.cpp:3818-3829` | **nasce**: `b2b_v1` e os contadores `b2b_*` |
+| cap por habitante (proxy) | `sim_constants.h:974`; `trade.cpp:2737-2748` | **existe**: fica no spot, **não** no contrato (capacidade = infraestrutura, §17.13) |
+
+#### 19.13.2 Desenho do canal
+
+- **Contrato de fluxo (sem preço):** `contract[city][p] = fluxo diário já modelado`, excluindo a parcela de bem final do varejo (o bloco G4 em `trade.cpp:1358-1379`). Não há limiar de "grande": o próprio fluxo é a medida; "grande" emerge do dado.
+- **Sinal ao produtor:** `alvo = max(alvo atual, target_with_demand_flow(contract_world[N][p], stock_N[p], cover, recovery))`, limitado por `extraction_ceiling` (`production.cpp:680`). O teto é o fluxo contratado (consumo real), não a capacidade — não repete o *dump* do d1.
+- **Casamento:** nacional primeiro (`trade_national`), mundial depois (`trade_world`) com `port_budget_limit` e a reserva de comida; o resíduo (cais/frota/caixa) é o que sobra. Processar por `need_N[p]` decrescente (C-DERIVED-PRIORITY, §17.15.4 #4).
+- **Sem dupla compra:** o lote do contrato entra no `in_transit` que o gap spot desconta.
+- **Não muda:** varejo (G4), comida (`trade_food`, Maslow), preço (mercado/CIF), determinismo (`std::map` + `stable_sort`).
+- **Conservação:** o contrato não cria tonelada nem moeda; produção, `settle_shipment` e pagamento continuam os mesmos.
+
+#### 19.13.3 Flag, gate de 10 d e critérios ANTES/DEPOIS
+
+**Flag:** `rework.external.b2b_v1`, default **OFF**, exige `national_layer && world_trade`; alias `--b2b=1`/`OGS_C1_B2B=1`. OFF byte-idêntico; ON determinístico; campos aditivos no status/save.
+
+**ANTES (medido — `pw1_on10_r3.json`, d10):**
+
+| métrica | antes |
+|---|---:|
+| gás usina importado / consumido | 1.343.013 / 1.351.242 = **99,4%** |
+| gás casado mundo / posted (gap 3 d) | 5.954 / 4.442.944 = **0,13%** |
+| gás casado mundo / fluxo consumido | 5.954 / 1.351.242 = **0,44%** |
+| carvão usina importado / consumido | 2.752.362 / 2.829.676 = **97,3%** |
+| fertilizante matched/posted (nat/mund) | **3,20% / 0,90%** (fe8) |
+| fertilizante realização | **0,223** (fe8) |
+| fosfato produção d31–90 | **245,4 kt/dia** (fe7 442,4); hibernadas 162 |
+| fe-gate N | **24,5%** (fe7 29,7%) |
+| conta de energia | **16,12% do PIB** |
+
+**DEPOIS (critérios, mensuráveis, sem calibrar):** gás import residual **< 50%** do consumido (ideal maioria local+contrato); gás casado / fluxo **≥ 50%**; fertilizante matched/posted (fluxo) **≥ 50%** e realização **≥ 0,5**; fosfato **≥ fe7 (442 kt/dia)** e hibernadas ≪ 162; **fe-gate N ≥ 29,7%** (ideal > fe8); conta de energia **cai** de 16,12%; guardas (food v2 ~25–28/179, ILO 179/179, 0/0/0, RAM < 6 GB, colheita ≥ 434,2 Mt); determinismo. **Reprovação explícita:** se o residual continuar maioria, o gargalo é cais/frota/caixa — o gate diz qual (`b2b_blocked_*_t`), não se ajusta constante.
+
+#### 19.13.4 Plano (2 tarefas curtas)
+
+| tarefa | entrega | gate |
+|---|---|---|
+| **1 — núcleo** | flag + `b2b_contract_demand` + termo `contract_world` no alvo + contrato nas duas camadas + status `b2b_*` + testes (C++ `sim_unit_tests`, integração, IA) | OFF byte-idêntico; ON sem invariante; sem dupla compra; cais reservado → bloqueado e medido |
+| **2 — medição** | rodada 10 d OFF/ON do combo `pw1`; tabela §19.13.3; guardas | critérios acima; **sem flip** |
+
+**Ordem:** 1 → 2; o flip (`rework.external.b2b_v1=true`) só depois do 90 d e do aceite do dono. Pré-requisitos já presentes: `power_fuel` (posto antes do trade) e `target_with_demand_flow`; o que falta é o **fluxo cruzar a fronteira** e o produtor enxergá-lo.
