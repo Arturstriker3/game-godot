@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1–F0.3 + F1.1–F1.3 + F2.1). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1–F0.3 + F1.1–F1.3 + F2.1–F2.2). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -167,6 +167,14 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Corpos movidos **verbatim** (99% de similaridade no diff); mudaram só os includes relativos dentro dos dois TUs e os dois caminhos do `CMakeLists.txt` (mesmo alvo, sem TU nova).
 - Aceite medido: `sim_unit_tests` **524/524** (22.174 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
 
+### 7.7 F2.2 — fixture e contrato de agricultura entregues
+
+- Fixture: `gdextension/tests/fixtures/blocks/agri_1c.json` — 1 nação (`AAA`), 1 cidade (`AGRO`), 1 bem (`wheat`), 1 plano de safra (plantio doy 60–90, colheita doy 150–159, 1000 ha × 3 t/ha) e 1 silo regional privado de 500 t. Declara prateleira (120 d), perda total (8%, 5% de armazenagem) e qualidade do armazém 1,0; a fixture abre no dia 149 (primeiro dia da colheita).
+- Loader: `block_world.{h,cpp}` ganhou o bloco opcional `agri` (planos, prateleira/perda, qualidade e armazéns por nome) e o campo opcional `day`; usa só as portas públicas de `SimCore` (`set_crop_plan`, `set_shelf_life`, `set_crop_loss`, `set_storage_*`).
+- Casos: `gdextension/tests/test_agri_block.cpp` cobre carga, plantio só na janela, colheita com perda de entrada, desvio/liberação do silo, perda mensal só na virada do mês e 365 mini-dias com conservação de massa e dinheiro.
+- Contrato: `contracts/agri.writes.json` congela `phase_agriculture` + `phase_storage`; `run_block_phase` ganhou as duas fases. O caso de contrato não roda `prologue` (que avança o relógio em um dia) porque B7 não depende do preço de abertura.
+- Aceite medido: `sim_unit_tests` **532/532** (22.257 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179).
+
 ---
 
 ## 8. O que não fazer
@@ -198,4 +206,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F2.1 entregue** (ver §7.6): `agriculture.cpp` e `storage.cpp` em `blocks/agri/`, corpos verbatim e mesmo hash do pai.
 
-**Próximo passo — F2.2 (Agricultura):** `agri_1c.json` + 365 mini-dias (janela de plantio/colheita, perda, silo) + contrato congelado.
+**F2.2 entregue** (ver §7.7): `agri_1c.json`, `test_agri_block.cpp` e `contracts/agri.writes.json`; o bloco de agricultura agora roda plantio/colheita, perda, silo e 365 mini-dias em milissegundos, com o mesmo hash do pai.
+
+**Próximo passo — F3.1 (Frete):** mover `logistics.cpp` e `freight.cpp` para `blocks/logistics/` (funções inteiras).
