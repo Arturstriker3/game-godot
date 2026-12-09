@@ -21,16 +21,16 @@
 // (oferta concentrada na colheita, estoque drenando na entressafra); o preço
 // livre é o da D-091/D-092 (prices.cpp).
 
-#include "agriculture.h"
+#include "../../agriculture.h"
 
-#include "agriculture_demand.h"
-#include "efficiency.h"
+#include "../../agriculture_demand.h"
+#include "../../efficiency.h"
 
-#include "balance.h"
-#include "monetary.h"
-#include "profiling.h"
-#include "sim_constants.h"
-#include "sim_core.h"
+#include "../../balance.h"
+#include "../../monetary.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../sim_core.h"
 
 #include <algorithm>
 #include <array>

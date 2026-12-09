@@ -51,7 +51,7 @@ add_library(opengs_sim STATIC
     src/sim/trade.cpp
     src/sim/production.cpp
     src/sim/efficiency.cpp
-    src/sim/agriculture.cpp
+    src/sim/blocks/agri/agriculture.cpp
     src/sim/balance.cpp
     src/sim/bank.cpp
     src/sim/bank_crisis.cpp
@@ -61,7 +61,8 @@ add_library(opengs_sim STATIC
     src/sim/stock.cpp
     src/sim/central_bank.cpp
     src/sim/monetary.cpp
-    src/sim/storage.cpp    src/sim/prices.cpp
+    src/sim/blocks/agri/storage.cpp
+    src/sim/prices.cpp
     src/sim/prices_cost.cpp
     src/sim/blocks/power/dispatch.cpp
     src/sim/blocks/power/interconnect.cpp

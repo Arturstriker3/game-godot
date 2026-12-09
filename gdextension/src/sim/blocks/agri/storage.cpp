@@ -13,13 +13,13 @@
 // do privado (isso é a IA, que emite comandos) e nenhuma formação de preço (o
 // preço segue D-091/D-092; a armazenagem muda o VOLUME ofertado e a
 // sazonalidade aparece por aí).
-#include "storage.h"
+#include "../../storage.h"
 
-#include "agriculture.h"
-#include "profiling.h"
-#include "sim_constants.h"
-#include "sim_core.h"
-#include "world_state.h"
+#include "../../agriculture.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../sim_core.h"
+#include "../../world_state.h"
 
 #include <algorithm>
 #include <cmath>
