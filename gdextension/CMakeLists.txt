@@ -63,7 +63,8 @@ add_library(opengs_sim STATIC
     src/sim/monetary.cpp
     src/sim/storage.cpp    src/sim/prices.cpp
     src/sim/prices_cost.cpp
-    src/sim/blocks/power/grid.cpp
+    src/sim/blocks/power/dispatch.cpp
+    src/sim/blocks/power/interconnect.cpp
     src/sim/blocks/power/plants.cpp
     src/sim/blocks/power/retail.cpp
     src/sim/blocks/power/power_bybuilding.cpp
