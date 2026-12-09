@@ -158,6 +158,75 @@ TEST_CASE("contrato: market_3c so' escreve os caminhos congelados") {
 		"entradas congeladas sem efeito neste caso:" << stale);
 }
 
+TEST_CASE("contrato: agri.writes.json carrega") {
+	ogs::test::WriteContract contract;
+	std::string error;
+	REQUIRE_MESSAGE(ogs::test::load_contract(
+		ogs::test::contract_path("agri"), contract, error), error);
+	CHECK(contract.block == "agri");
+	CHECK(contract.fixture == "agri_1c.json");
+	CHECK(contract.phases.size() == 2);
+	CHECK_FALSE(contract.allow.empty());
+}
+
+TEST_CASE("contrato: agri_1c so' escreve os caminhos congelados") {
+	ogs::test::WriteContract contract;
+	std::string error;
+	REQUIRE_MESSAGE(ogs::test::load_contract(
+		ogs::test::contract_path("agri"), contract, error), error);
+
+	ogs::test::BlockWorld world(contract.fixture);
+	REQUIRE(world.ws.crop_plans.size() == 1);
+	// B7 nao depende do preco de abertura, entao nao roda `prologue` (que
+	// avanca o relogio em um dia): o retrato tem que ser o dia 149, primeiro
+	// dia da janela de colheita. O plantio de marco (dia 59) e' so' para o
+	// save congelar o plano COM estado, como num save real em curso; sem ele
+	// o save omite o plano intacto e o diff marcaria definicoes como "novas".
+	world.ws.day = 59;
+	world.core.phase_agriculture();
+	world.ws.day = 149;
+	REQUIRE(world.ws.crop_plans[0].state[0].planted_year == 2027);
+	const LeafMap before =
+		ogs::test::flatten_leaves(ogs::save::to_value(world.ws, world.core));
+
+	for (const std::string& phase : contract.phases) {
+		REQUIRE_MESSAGE(
+			ogs::test::run_block_phase(world.core, phase, error), error);
+	}
+	const LeafMap after =
+		ogs::test::flatten_leaves(ogs::save::to_value(world.ws, world.core));
+
+	const std::vector<LeafChange> changes =
+		ogs::test::diff_leaves(before, after);
+	CHECK_FALSE(changes.empty());
+
+	std::string outside;
+	for (const LeafChange& change : changes) {
+		if (!allowed_by(contract.allow, change.path)) {
+			outside += "\n  " + change.path;
+		}
+	}
+	CHECK_MESSAGE(outside.empty(),
+		"escritas fora do contrato congelado:" << outside);
+
+	// Entrada congelada sem efeito e' aviso, nunca erro (caso degenerado).
+	std::string stale;
+	for (const std::string& pattern : contract.allow) {
+		bool used = false;
+		for (const LeafChange& change : changes) {
+			if (ogs::test::path_matches(pattern, change.path)) {
+				used = true;
+				break;
+			}
+		}
+		if (!used) {
+			stale += "\n  " + pattern;
+		}
+	}
+	WARN_MESSAGE(stale.empty(),
+		"entradas congeladas sem efeito neste caso:" << stale);
+}
+
 TEST_CASE("contrato: power.writes.json carrega") {
 	ogs::test::WriteContract contract;
 	std::string error;

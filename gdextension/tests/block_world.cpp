@@ -6,10 +6,12 @@
 #include "sim/efficiency.h"
 #include "sim/save_definitions.h"
 #include "sim/save_value.h"
+#include "sim/storage.h"
 
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace ogs::test {
 namespace {
@@ -109,11 +111,12 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		throw std::runtime_error("block_world: " + error + " (" + path + ")");
 	}
 
-	// Mundo ATIVO e em modo mundo. O dia 0 e' o inicial; o teste chama
+	// Mundo ATIVO e em modo mundo. O dia 0 e' o inicial; a fixture pode abrir
+	// noutro dia (ex.: dentro de uma janela de safra) e o teste chama
 	// `prologue()` quando a fase depende do preco de abertura.
 	ws.active = true;
 	ws.world_mode = true;
-	ws.day = 0;
+	ws.day = static_cast<int>(number(root, "day", 0.0));
 	ws.bank_credit_enabled = true;
 
 	// 1. Produtos pelo parser do snapshot real (mesmo caminho do save).
@@ -443,6 +446,95 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// isolada) a partir das conexoes declaradas, como no load do save.
 		ws.power_ready = true;
 		after_load(ws);
+	}
+
+	// 13b. Agricultura e armazenagem declaradas (opcional, F2.2). A fixture
+	// declara o plano de safra, a perda, a prateleira e os armazens do mesmo
+	// jeito que o `AgricultureService`/`StorageService` declaram no jogo: so
+	// chamadas publicas de `SimCore`, sem replay do dado publico.
+	const save::Value& agri = field(root, "agri");
+	if (agri.get_type() == save::Value::DICTIONARY) {
+		const auto slot = [&](const std::string& id) {
+			const int index = product(id);
+			if (index < 0) {
+				throw std::runtime_error(
+					"block_world: bem da agricultura ausente: " + id);
+			}
+			return index;
+		};
+
+		// Prateleira, perda total e fatia de armazenagem por NOME do bem.
+		const save::Value& shelf = field(agri, "shelf_days");
+		for (const auto& entry : shelf.entries()) {
+			core.set_shelf_life(slot(entry.first),
+				static_cast<int>(double(entry.second)));
+		}
+		const save::Value& loss = field(agri, "loss_pct");
+		const save::Value& share = field(agri, "storage_share_pct");
+		for (const auto& entry : loss.entries()) {
+			const int index = slot(entry.first);
+			const save::Value& share_item = share.get(entry.first, kEmpty);
+			const double share_value = share_item.get_type() == save::Value::NIL
+				? -1.0 : double(share_item);
+			core.set_crop_loss(index, double(entry.second), share_value);
+		}
+		const save::Value& quality = field(agri, "storage_quality");
+		for (const auto& entry : quality.entries()) {
+			core.set_storage_quality(entry.first, double(entry.second));
+		}
+
+		// Plano de safra: area, rendimento, N e as janelas de plantio/colheita.
+		const save::Value& plans = field(agri, "crop_plans");
+		for (int index = 0; index < plans.size(); ++index) {
+			const save::Value& row = plans[index];
+			std::vector<CropSeasonPlan> seasons;
+			const save::Value& rows = field(row, "seasons");
+			for (int season_index = 0; season_index < rows.size();
+					++season_index) {
+				const save::Value& season_row = rows[season_index];
+				CropSeasonPlan season;
+				season.plant_start_doy = static_cast<int>(
+					number(season_row, "plant_start_doy"));
+				season.plant_end_doy = static_cast<int>(
+					number(season_row, "plant_end_doy"));
+				season.harvest_start_doy = static_cast<int>(
+					number(season_row, "harvest_start_doy"));
+				season.harvest_end_doy = static_cast<int>(
+					number(season_row, "harvest_end_doy"));
+				season.share = number(season_row, "share", 1.0);
+				seasons.push_back(season);
+			}
+			const std::string city_id = text(row, "city");
+			const int product_index = slot(text(row, "product"));
+			core.set_crop_plan(city_id, product_index, number(row, "area_ha"),
+				number(row, "yield_t_ha"), seasons);
+			core.set_fertilizer_n(city_id, product_index,
+				number(row, "n_kg_ha"));
+		}
+
+		// Armazens: capacidade e estoque por (cidade, tipo, dono). O mapeamento
+		// produto->tipo e' o mesmo do catalogo (silo para wheat), reconstruido
+		// antes de semear o estoque.
+		core.rebuild_storage_indexes();
+		const save::Value& sites = field(agri, "storage_sites");
+		for (int index = 0; index < sites.size(); ++index) {
+			const save::Value& row = sites[index];
+			int type = 0;
+			int scope = 0;
+			if (!storage_type_from_name(text(row, "type"), type)
+					|| !storage_scope_from_name(text(row, "scope"), scope)) {
+				throw std::runtime_error(
+					"block_world: armazem invalido na fixture");
+			}
+			const std::string city_id = text(row, "city");
+			core.set_storage_capacity(city_id, type, scope,
+				number(row, "capacity_t"));
+			const save::Value& stock = field(row, "stock");
+			for (const auto& entry : stock.entries()) {
+				core.set_storage_stock(city_id, type, scope,
+					slot(entry.first), double(entry.second));
+			}
+		}
 	}
 
 	// 14. Strata semeada: mantem o save/roundtrip coerente, como no

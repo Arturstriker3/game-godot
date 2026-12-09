@@ -208,6 +208,14 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_power_settle();
 		return true;
 	}
+	if (name == "phase_agriculture") {
+		core.phase_agriculture();
+		return true;
+	}
+	if (name == "phase_storage") {
+		core.phase_storage();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }
