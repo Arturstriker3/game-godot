@@ -1,0 +1,352 @@
+// Implementacao da fixture "mundo de bloco" (ver block_world.h).
+#include "block_world.h"
+
+#include "sim/bank.h"
+#include "sim/efficiency.h"
+#include "sim/save_definitions.h"
+#include "sim/save_value.h"
+
+#include <stdexcept>
+
+namespace ogs::test {
+namespace {
+
+const save::Value kEmpty;
+
+const save::Value& field(const save::Value& value, const char* key) {
+	return value.get(key, kEmpty);
+}
+
+std::string text(const save::Value& value, const char* key,
+		const std::string& fallback = std::string()) {
+	const save::Value& item = field(value, key);
+	return item.get_type() == save::Value::NIL
+		? fallback : std::string(static_cast<std::string>(item));
+}
+
+double number(const save::Value& value, const char* key, double fallback = 0.0) {
+	const save::Value& item = field(value, key);
+	return item.get_type() == save::Value::NIL ? fallback : double(item);
+}
+
+bool flag(const save::Value& value, const char* key, bool fallback = false) {
+	const save::Value& item = field(value, key);
+	return item.get_type() == save::Value::NIL ? fallback : bool(item);
+}
+
+// Ponto do mapa declarado como [x, y]; ausente mantem o default do struct.
+MapPoint point(const save::Value& value, const char* key) {
+	const save::Value& item = field(value, key);
+	MapPoint point{0.0, 0.0};
+	if (item.get_type() == save::Value::ARRAY && item.size() >= 2) {
+		point.x = double(item[0]);
+		point.y = double(item[1]);
+	}
+	return point;
+}
+
+} // namespace
+
+std::string block_fixture_path(const std::string& name) {
+	const std::string base = std::string(OPENGS_SOURCE_DIR)
+		+ "/tests/fixtures/blocks/";
+	return name.size() >= 5 && name.compare(name.size() - 5, 5, ".json") == 0
+		? base + name : base + name + ".json";
+}
+
+int BlockWorld::product(const std::string& id) const {
+	const auto found = ws.product_lookup.find(id);
+	return found == ws.product_lookup.end() ? -1 : found->second;
+}
+
+int BlockWorld::recipe(const std::string& id) const {
+	const auto found = ws.recipe_lookup.find(id);
+	return found == ws.recipe_lookup.end() ? -1 : found->second;
+}
+
+std::size_t BlockWorld::city_index(const std::string& id) const {
+	const auto found = ws.city_lookup.find(id);
+	if (found == ws.city_lookup.end()) {
+		throw std::runtime_error("block_world: cidade ausente: " + id);
+	}
+	return static_cast<std::size_t>(found->second);
+}
+
+const City& BlockWorld::city(const std::string& id) const {
+	return ws.cities[city_index(id)];
+}
+
+City& BlockWorld::city(const std::string& id) {
+	return ws.cities[city_index(id)];
+}
+
+Building* BlockWorld::building(const std::string& id) {
+	for (Building& item : ws.buildings) {
+		if (item.id == id) {
+			return &item;
+		}
+	}
+	return nullptr;
+}
+
+const Building* BlockWorld::building(const std::string& id) const {
+	for (const Building& item : ws.buildings) {
+		if (item.id == id) {
+			return &item;
+		}
+	}
+	return nullptr;
+}
+
+BlockWorld::BlockWorld(const std::string& fixture) {
+	save::Value root;
+	std::string error;
+	const std::string path = block_fixture_path(fixture);
+	if (!save::parse_json_file(path, root, error)) {
+		throw std::runtime_error("block_world: " + error + " (" + path + ")");
+	}
+
+	// Mundo ATIVO e em modo mundo. O dia 0 e' o inicial; o teste chama
+	// `prologue()` quando a fase depende do preco de abertura.
+	ws.active = true;
+	ws.world_mode = true;
+	ws.day = 0;
+	ws.bank_credit_enabled = true;
+
+	// 1. Produtos pelo parser do snapshot real (mesmo caminho do save).
+	save::Value products_block = save::Value::make_object();
+	products_block["products"] = field(root, "products");
+	save::definitions_from(ws, products_block);
+
+	// 2. Receitas: o fixture legivel declara bens por NOME; o parser do save
+	// usa INDICE (como o snapshot real). Converte antes de entregar.
+	save::Value recipes = field(root, "recipes");
+	for (int index = 0; index < recipes.size(); ++index) {
+		save::Value& entry = recipes[index];
+		if (entry.get_type() != save::Value::DICTIONARY) {
+			continue;
+		}
+		const std::string id = text(entry, "id");
+		if (entry.has("output")) {
+			const int output_index = product(text(entry, "output"));
+			if (output_index < 0) {
+				throw std::runtime_error("block_world: bem de saida '"
+					+ id + "' ausente no catalogo da fixture");
+			}
+			entry["output"] = save::Value(output_index);
+		}
+		for (const char* list : { "inputs", "byproducts" }) {
+			save::Value& items = entry[list];
+			for (int slot = 0; slot < items.size(); ++slot) {
+				save::Value& item = items[slot];
+				if (item.get_type() != save::Value::DICTIONARY) {
+					continue;
+				}
+				const int product_index = product(text(item, "product"));
+				if (product_index < 0) {
+					throw std::runtime_error("block_world: bem da receita '"
+						+ id + "' ausente no catalogo da fixture");
+				}
+				item["product"] = save::Value(product_index);
+			}
+		}
+	}
+	save::Value recipes_block = save::Value::make_object();
+	recipes_block["recipes"] = recipes;
+	save::definitions_from(ws, recipes_block);
+
+	// 3. Cesta alimentar opcional (lista de NOMES). Sem ela, todo bem e'
+	// tratado pelo caminho de bens (trade_goods), como no fixture de mercado.
+	const save::Value foods = field(root, "food_products");
+	if (foods.get_type() == save::Value::ARRAY) {
+		ws.food_products.clear();
+		ws.food_factors.clear();
+		for (int index = 0; index < foods.size(); ++index) {
+			const int product_index = product(
+				static_cast<std::string>(save::String(foods[index])));
+			if (product_index >= 0) {
+				ws.food_products.push_back(product_index);
+				ws.food_factors.push_back(1.0);
+			}
+		}
+	}
+
+	// 4. Cidades. A populacao de simulacao e' a unidade economica; os caixas
+	// declarados existem para a liquidacao do comercio fechar.
+	const save::Value cities = field(root, "cities");
+	for (int index = 0; index < cities.size(); ++index) {
+		const save::Value& row = cities[index];
+		City city;
+		city.id = text(row, "id");
+		city.name = text(row, "name", city.id);
+		city.nation = text(row, "nation");
+		city.home_nation = text(row, "home_nation", city.nation);
+		city.landmass = text(row, "landmass");
+		city.center = point(row, "center");
+		city.population = number(row, "population");
+		city.simulation_population = number(row, "simulation_population",
+			city.population);
+		city.firm_cash = number(row, "firm_cash");
+		city.service_cash = number(row, "service_cash");
+		city.government_budget = number(row, "government_budget");
+		Pop& pop = city.pop;
+		pop.population = city.simulation_population;
+		pop.dependents = pop.population;
+		// Mercado base (preco do catalogo, estoque 0) e, por cima, o que a
+		// fixture declarar por NOME do bem.
+		for (int product_index = 0; product_index < ws.products; ++product_index) {
+			city.markets[product_index].price = ws.base_prices[product_index];
+		}
+		const save::Value& markets = field(row, "markets");
+		if (markets.get_type() == save::Value::DICTIONARY) {
+			for (int product_index = 0; product_index < ws.products;
+					++product_index) {
+				const std::string& id =
+					ws.product_names[static_cast<std::size_t>(product_index)];
+				const save::Value& entry = markets.get(id, kEmpty);
+				if (entry.get_type() != save::Value::DICTIONARY) {
+					continue;
+				}
+				Market& market = city.markets[product_index];
+				market.price = number(entry, "price", market.price);
+				market.stock = number(entry, "stock", market.stock);
+				market.demand = number(entry, "demand", market.demand);
+				market.supply = number(entry, "supply", market.supply);
+				market.desired = number(entry, "desired", market.desired);
+				market.sold = number(entry, "sold", market.sold);
+				market.effective = number(entry, "effective", market.effective);
+			}
+		}
+		ws.cities.push_back(std::move(city));
+	}
+
+	// 5. Predios: receita/bem/insumo por NOME -> indice. Nascem maduros, como
+	// no mundo inicial; a fixture pode sobrescrever jobs/wage/opex.
+	const save::Value buildings = field(root, "buildings");
+	for (int index = 0; index < buildings.size(); ++index) {
+		const save::Value& row = buildings[index];
+		Building building;
+		building.id = text(row, "id");
+		building.city = text(row, "city");
+		building.owner = text(row, "owner", "private");
+		building.output_product = product(text(row, "output"));
+		const std::string recipe_id = text(row, "recipe");
+		building.recipe = recipe_id.empty() ? -1 : recipe(recipe_id);
+		building.input_product = product(text(row, "input_product"));
+		building.input_per_output = number(row, "input_per_output", 1.0);
+		building.capacity = number(row, "capacity");
+		building.output_scale = number(row, "output_scale", 1.0);
+		if (building.recipe >= 0) {
+			const Recipe& recipe = ws.recipes[
+				static_cast<std::size_t>(building.recipe)];
+			building.capital_per_capacity = recipe.capital_per_capacity;
+			building.jobs = building.capacity * recipe.jobs_per_ton;
+			building.wage = recipe.wage;
+			building.opex = building.capacity * recipe.opex_per_ton;
+		}
+		building.jobs = number(row, "jobs", building.jobs);
+		building.wage = number(row, "wage", building.wage);
+		building.opex = number(row, "opex", building.opex);
+		eff::mature(building, false);
+		ws.buildings.push_back(std::move(building));
+	}
+
+	// 6. Grupos (donos de planta), quando declarados.
+	const save::Value groups = field(root, "groups");
+	for (int index = 0; index < groups.size(); ++index) {
+		const save::Value& row = groups[index];
+		Group group;
+		group.id = text(row, "id");
+		group.name = text(row, "name", group.id);
+		group.origin_nation = text(row, "origin_nation");
+		group.sector = text(row, "sector");
+		group.cash = number(row, "cash");
+		group.state_owned = flag(row, "state_owned");
+		ws.groups.push_back(std::move(group));
+	}
+
+	// 7. Portos declarados (capacidade e centro do cais).
+	const save::Value ports = field(root, "ports");
+	for (int index = 0; index < ports.size(); ++index) {
+		const save::Value& row = ports[index];
+		Port port;
+		port.id = text(row, "id");
+		port.name = text(row, "name", port.id);
+		port.nation = text(row, "nation");
+		port.landmass = text(row, "landmass");
+		port.center = point(row, "center");
+		port.host_city = text(row, "host_city");
+		port.base_capacity_t_per_day =
+			number(row, "base_capacity_t_per_day");
+		port.capacity_t_per_day = number(row, "capacity_t_per_day",
+			port.base_capacity_t_per_day);
+		ws.ports.push_back(std::move(port));
+	}
+
+	// 8. Parametros de mercado/flags declarados pela fixture.
+	ws.inventory_cover_days = number(root, "inventory_cover_days",
+		ws.inventory_cover_days);
+	ws.trade_neighbors = static_cast<int>(number(root, "trade_neighbors",
+		static_cast<double>(ws.trade_neighbors)));
+	ws.trade_external = static_cast<int>(number(root, "trade_external",
+		static_cast<double>(ws.trade_external)));
+	const save::Value& rework = field(root, "external_rework");
+	ws.external_rework.national_layer = flag(rework, "national_layer");
+	ws.external_rework.world_trade = flag(rework, "world_trade");
+	ws.external_rework.b2b_v1 = flag(rework, "b2b_v1");
+	ws.external_rework.freight_owner = flag(rework, "freight_owner");
+
+	// 9. Banco publico opcional (o fixture de mercado nao precisa dele).
+	if (flag(root, "seed_public_bank", true)) {
+		const std::string nation = ws.cities.empty()
+			? std::string("AAA") : ws.cities.front().nation;
+		if (!nation.empty()) {
+			Bank& bank = bank::ensure(ws, nation, bank::kRolePublic);
+			bank.name = nation + " Public Bank";
+			bank.name_status = "present";
+			bank.share = 1.0;
+		}
+	}
+
+	// 10. Caixa unico regional, quando pedido. `set_regional_cash` semeia os
+	// sub-saldos a partir dos dois caixas antigos (nao cria dinheiro).
+	if (flag(root, "regional_cash")) {
+		core.set_regional_cash(true);
+	}
+
+	// 11. Indices derivados (cidade, nacao, predios por cidade).
+	core.rebuild_indexes();
+
+	// 12. Frota derivada e combustiveis por indice de produto. Mesmo sem bloco
+	// `fleets`, o mundo de bloco nasce com a frota minima do nucleo.
+	core.init_fleets();
+	const save::Value& fleets = field(root, "fleets");
+	if (fleets.get_type() == save::Value::DICTIONARY) {
+		for (const auto& entry : fleets.entries()) {
+			Fleet& fleet = ws.fleets[entry.first];
+			const save::Value& row = entry.second;
+			fleet.trucks = number(row, "trucks", fleet.trucks);
+			fleet.ships = number(row, "ships", fleet.ships);
+			fleet.planes = number(row, "planes", fleet.planes);
+			fleet.diesel = number(row, "diesel", fleet.diesel);
+			fleet.jet_fuel = number(row, "jet_fuel", fleet.jet_fuel);
+			fleet.spare_parts = number(row, "spare_parts", fleet.spare_parts);
+			fleet.target_trucks = fleet.trucks;
+			fleet.target_ships = fleet.ships;
+			fleet.target_planes = fleet.planes;
+			fleet.derived = flag(row, "derived", false);
+		}
+	}
+
+	// 13. Strata semeada: mantem o save/roundtrip coerente, como no
+	// PocketWorld. Nao muda nenhuma fase do teste.
+	if (flag(root, "seed_strata", true)) {
+		for (City& city : ws.cities) {
+			if (!city.pop.strata_ready) {
+				core.seed_strata(city, nullptr);
+			}
+		}
+	}
+}
+
+} // namespace ogs::test

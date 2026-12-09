@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "id": "market_3c",
+    "purpose": "Fixture sintetica do bloco B4 (Mercado) para F0.2. NAO e dado de jogo: 1 nacao, 3 cidades, 2 bens, 1 porto e frota minima. Os numeros existem so para a fase de mercado ser deterministica e conservar estoque/dinheiro. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 2,
+    "names": ["wheat", "planks"],
+    "base_prices": [40, 60],
+    "sectors": ["agriculture", "wood"],
+    "durable": [false, false]
+  },
+  "inventory_cover_days": 3,
+  "cities": [
+    {
+      "id": "AGRA",
+      "name": "Agria",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 1000000,
+      "simulation_population": 1000000,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 500},
+        "planks": {"price": 60, "stock": 100}
+      }
+    },
+    {
+      "id": "PORTUS",
+      "name": "Portus",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1300, 1200],
+      "population": 500000,
+      "simulation_population": 500000,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "planks": {"price": 60, "stock": 0}
+      }
+    },
+    {
+      "id": "VIA",
+      "name": "Via",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1600, 1200],
+      "population": 250000,
+      "simulation_population": 250000,
+      "firm_cash": 500000,
+      "service_cash": 50000,
+      "government_budget": 50000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "planks": {"price": 60, "stock": 0}
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "id": "AGRA_FARM",
+      "city": "AGRA",
+      "output": "wheat",
+      "capacity": 100.0,
+      "output_scale": 1.0,
+      "jobs": 10.0,
+      "wage": 1.0,
+      "opex": 0.0,
+      "owner": "private"
+    },
+    {
+      "id": "PORTUS_BOARD",
+      "city": "PORTUS",
+      "output": "planks",
+      "input_product": "wheat",
+      "input_per_output": 2.0,
+      "capacity": 10.0,
+      "output_scale": 1.0,
+      "jobs": 5.0,
+      "wage": 1.0,
+      "opex": 0.0,
+      "owner": "private"
+    }
+  ],
+  "groups": [
+    {
+      "id": "AAA_FIRMS",
+      "name": "AAA Firms",
+      "origin_nation": "AAA",
+      "sector": "private",
+      "cash": 0.0
+    }
+  ],
+  "ports": [
+    {
+      "id": "PORT_AAA",
+      "name": "Porto AAA",
+      "nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1100],
+      "host_city": "AGRA",
+      "base_capacity_t_per_day": 1000.0,
+      "capacity_t_per_day": 1000.0
+    }
+  ],
+  "fleets": {
+    "AAA": {
+      "trucks": 10.0,
+      "ships": 2.0,
+      "planes": 0.0,
+      "diesel": 1000.0,
+      "jet_fuel": 0.0
+    }
+  }
+}

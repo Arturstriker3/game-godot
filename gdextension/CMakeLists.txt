@@ -211,6 +211,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
     add_executable(sim_unit_tests
         tests/main.cpp
         tests/pocket_world.cpp
+        tests/block_world.cpp
         tests/test_bank.cpp
         tests/test_bank_rework.cpp
         tests/test_bank_resolution.cpp
@@ -267,6 +268,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_power_bybuilding.cpp
         tests/test_power_private.cpp
         tests/test_b2b.cpp
+        tests/test_market_block.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)
