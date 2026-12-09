@@ -144,6 +144,11 @@ const ENERGY_SAMPLE_NATIONS: Array[String] = ["USA", "CHN", "IND", "BRA", "DEU",
 	"NLD", "BEL", "NOR", "SWE", "IRL", "LAO", "MYS"]
 
 var _days := 365
+## Honestidade do gate (R6): quando o invariante reverte o dia, `ws_.day` volta
+## ao dia anterior e o laço repetiria a MESMA tentativa até o fim, copiando as
+## séries do dia congelado. Aborta depois de N tentativas do mesmo dia
+## (`--max-stall=N`, padrão 3; `OGS_C1_MAX_STALL` para o runner).
+var _max_stall := 3
 var _property := false
 # E2/E3 (D-119): braço "sem energia" do A/B, só medição (`--power=0`). Reproduz
 # o mundo do controle (c6_gate_base) no código de hoje: sem o dado de energia
@@ -840,11 +845,15 @@ func _init() -> void:
 		_banks_diag = OS.get_environment("OGS_C1_BANKS_DIAG") != "0"
 	if OS.get_environment("OGS_C1_DAYS") != "":
 		_days = maxi(1, int(OS.get_environment("OGS_C1_DAYS")))
+	if OS.get_environment("OGS_C1_MAX_STALL") != "":
+		_max_stall = maxi(1, int(OS.get_environment("OGS_C1_MAX_STALL")))
 	if OS.get_environment("OGS_C1_OUT") != "":
 		_out = OS.get_environment("OGS_C1_OUT")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--days="):
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--max-stall="):
+			_max_stall = maxi(1, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--property="):
 			_property = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--power="):
@@ -5412,6 +5421,7 @@ func _run() -> void:
 	var violation_count := 0
 	var violation_samples: Array = []
 	var stalled := 0
+	var same_day_retries := 0
 	var max_drift := 0.0
 	var day_before := int(sim.get_status().get("day", 0))
 	var hash_lines := PackedStringArray()
@@ -5473,7 +5483,14 @@ func _run() -> void:
 			for key: Variant in day_profile:
 				_phase_acc[key] = float(_phase_acc.get(key, 0.0)) \
 					+ float(day_profile[key])
-		for violation in Array(summary.get("invariant_violations", [])):
+		# Honestidade (R6): `tick_day()` devolve `get_status()`, e depois de um
+		# revert o status pode ser o do dia anterior em cache (`status_built_day_
+		# == ws_.day`). O resumo leve é montado do zero a cada chamada e lê
+		# `ws_.invariant_violations` do TICK — é a fonte do gate.
+		var tick_summary: Dictionary = summary
+		if _perf_path != "publish" and sim.has_method("get_day_summary"):
+			tick_summary = sim.get_day_summary()
+		for violation in Array(tick_summary.get("invariant_violations", [])):
 			violation_count += 1
 			if violation_samples.size() < 10:
 				violation_samples.append("dia %d: %s"
@@ -5482,6 +5499,22 @@ func _run() -> void:
 		_group_probe_row(sim, day_now)
 		if day_now <= day_before:
 			stalled += 1
+			same_day_retries += 1
+			if same_day_retries >= _max_stall:
+				# Gate honesto (R6): um dia que o invariante reverte N vezes não
+				# vira N dias medidos. Aborta com código != 0 e as violações do
+				# tick na saída, em vez de copiar as séries do dia congelado.
+				print("[c1] FALHA: dia %d travado após %d tentativas "
+					% [int(tick_summary.get("day", day_now)),
+						same_day_retries]
+					+ "(violações=%d); abortando" % violation_count)
+				for violation in Array(tick_summary.get(
+						"invariant_violations", [])):
+					print("[c1] FALHA violação: %s" % String(violation))
+				quit(1)
+				return
+		else:
+			same_day_retries = 0
 		day_before = day_now
 		var _status_start := Time.get_ticks_usec() if _profile else 0
 		var status: Dictionary = sim.get_status()
@@ -5693,6 +5726,7 @@ func _run() -> void:
 		"property": _property,
 		"final_day": int(status_final.get("day", 0)),
 		"stalled_days": stalled,
+		"gate_ok": stalled == 0 and violation_count == 0,
 		"invariant_violations": violation_count,
 		"invariant_violation_samples": violation_samples,
 		"bankruptcies": int(status_final.get("bankruptcies", -1)),
@@ -5957,6 +5991,15 @@ func _run() -> void:
 				float(stock_line.get("dividends_paid", 0.0))]
 			+ " investimento=%.0f"
 			% float(stock_line.get("investment_capex_total", 0.0)))
+	# Gate de fecho (R6): um dia travado ou uma violação do invariante REPROVA.
+	# `final_day < days` significa que o mundo não mediu o que foi pedido; não
+	# há "OK" por ter iterado o laço `days` vezes.
+	if stalled > 0 or violation_count > 0:
+		print("[c1] FALHA: gate de conservação reprovado — travados=%d "
+			% stalled + "violações=%d último_dia=%d/%d"
+			% [violation_count, int(out["final_day"]), _days])
+		quit(1)
+		return
 	print("[c1] OK: %d d medidos" % _days)
 	if _credit or bool(credit["enabled"]):
 		print("[c1] crédito (C3): ligado=%s empréstimos=%d dívida=%.3f "
