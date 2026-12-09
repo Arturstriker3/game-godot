@@ -119,9 +119,9 @@
 
 | Item do spec | Status | Evidência / o que falta |
 | --- | --- | --- |
-| Manutenção proporcional ao tamanho/nível da planta; sem pagar → degrada → hiberna | PENDENTE | só o canal endógeno do b2 tem depreciação 4%/2% + manutenção 50% (`FB2_desenho.md` §7); a regra geral por planta da §2 não foi implementada |
-| Infraestrutura afeta produção e frete; orçamento de obras com efeito econômico | PENDENTE | infra 0–3 existe desde B5/D-089, mas a ligação do orçamento de obras (R1b) ao multiplicador de produção/frete da §2 não foi fechada |
-| Demolição com valor de sucata | PENDENTE | sem canal de demolição; a saída atual é hibernação/leilão (D-126) ou falência |
+| Manutenção proporcional ao tamanho/nível da planta; sem pagar → degrada → hiberna | FEITO-FLAG | `rework.plant_maintenance` + `rework.maintenance_efficiency` (default **false**), taxas declaradas em `data/definitions/economy/maintenance.json` (2%/ano indústria, 1%/ano estrutura, SMRP MC/RAV; share 0,50 herdado do b2): accrual diário não monetário no custo/margem/EMA e curva diária de eficiência até `crisis.mothball_efficiency_retention` (0,60) em `crisis.mothball_days` (50 d), sem substituir o gatilho `loss_days` (D-126). Falta: gate 10/90 d e flip |
+| Infraestrutura afeta produção e frete; orçamento de obras com efeito econômico | FEITO-FLAG | `rework.infra_production` liga `infra_productivity_multiplier` (B5, 1,0–1,30) no teto da planta INDUSTRIAL pelo mesmo helper do primário; `rework.infra_freight` liga `infra_access_multiplier` no frete RODOVIÁRIO da origem-cidade (navio/avião em 1,0). Ambos default **false**; falta: gate 10/90 d e flip |
+| Demolição com valor de sucata | FEITO-FLAG | `rework.demolition_scrap` (default **false**): comando `demolish` com sucata = valor de livro × `crisis.auction_discount` (30%, reusa D-126), paga pelo setor de serviços ao dono (dinheiro conservado), demissão e remoção no prólogo do dia seguinte; bloqueia falida, último fornecedor e estratégica sem o Estado. Sem IA na v1; falta: gate 10/90 d e flip |
 | Produção ancorada em vendas+estoque-alvo, `pick_recipe`, rampas, hibernação/leilão, safras/perdas/autoconsumo, expansão | FEITO-MAIN | mantidos; ver `GAME_STATE.md` §6/§8 e `R6_plano.md` |
 | Futuro: tecnologia, qualidade de produto, poluição | PENDENTE | §11 (educação/pesquisa, qualidade “talvez”, poluição com saúde) |
 
@@ -149,7 +149,7 @@
 | Escolaridade inicial semeada de dado real (UNESCO/Barro-Lee) | FEITO-MAIN | R5e, `education_seed = barro_lee` |
 | Taxa de desemprego agregada por região/nação no status | FEITO-MAIN | R5.0/R5d (`unemployment_ilo`, `unemployment_formal`, `informality_rate`) |
 | Migração interna recalibrada com âncora real de urbanização | PARCIAL | R5f implementou a muleta ΔWUP (ON no jogo); a **Migração 2.0** (salário × vaga) segue PENDENTE no `POS_R5_simulacao.md` §d |
-| Corrigir prêmio salarial invertido em país pobre (bug) | PENDENTE | `R5_plano.md` §2.4 descreve o defeito (prêmio achatado em 1,00 no piso de subsistência); `R5.md` não registra o fix e `labor.cpp` mantém o limiar de estudo. Não corrigido |
+| Corrigir prêmio salarial invertido em país pobre (bug) | FEITO-MAIN | corrigido em `c5495718` (R5d): o piso por nível `floor_lvl = floor × ratio[level] / ratio[0]` (`kLaborWageRatio` 1,00/1,15/1,30) existe no ramo sem valor adicionado e no alvo; prêmios **1,15** e **1,13043478** > limiar estrito 1,10 da escola (1,00/1,00 com `education_floor_off`). Regressão C++ em `test_employment.cpp` chamando `SimCore::update_wages` (gdp=0, comida cara, piso dominante) |
 | Informalidade (ILOSTAT real) mantida | FEITO-MAIN | B7 + R5g; `informality_endogenous` ON |
 | Fuga para o subemprego: informalidade como escolha endógena por coorte | FEITO-MAIN (mecanismo) | R6c (informalidade endógena) + R6d (subemprego D4), merge `0b1553d0`, flip `63c74682` |
 | Equilíbrio do subemprego (Parte B) e alavancas de combate | ADIADO-DECLARADO | `R6d_desenho.md` §0 e D-R6d-8: D4 **não** reduz o ILO; o equilíbrio depende de demanda/investimento (fase b) e as alavancas (seguro-desemprego, encargos, formalização) são da fase política |
@@ -282,11 +282,11 @@
 
 ## Fila acordada
 
-1. **Fecho da leva atual — B2B, QA, merge.**
-   - B2B v1 desenhado em `76c98ce6` (`ESCALA_desenho.md` §19.13): contrato de fluxo comprador-grande → produtor, flag `rework.external.b2b_v1` default OFF, tarefas 1 (núcleo) e 2 (medição), sem flip.
-   - Depois: QA independente da leva e merge para a `main`. O flip de `b2b_v1` só após 90 d e aceite do dono (§19.13.4).
-2. **Blocos + telas.** Fila do dono; não há doc de detalhamento deste item neste worktree (declarado, não inventado).
-3. **Itens restantes do R6.** Energia §5 (P0–P6 de §19.9: seed/dado, MWh/t, rede v1, urânio, liquidação, emprego, carvão/óleo/biomassa, prédio no mapa); §2 manutenção/demolição/infra; usinas privadas; elasticidade; bug do prêmio salarial; resíduos de comida/ILO; fertilizante/fosfato; carvão; determinismo do RT com B2; UI da cauda de serviços.
+1. **Itens restantes do R6 (ANTES do merge).** Energia §5 (P0–P6 de §19.9: dado/massa em t/MWh, rede v1 `power_grid_v1`, urânio, liquidação, emprego, carvão/óleo/biomassa, prédio no mapa); §2 manutenção/demolição/infra (implementados atrás de flags default OFF — falta gate 10/90 d e flip); usinas privadas (`rework.private_plants`, S=0,483); elasticidade; resíduos de comida/ILO; fertilizante/fosfato; carvão; determinismo do RT com B2; UI da cauda de serviços. O **prêmio salarial** saiu desta fila: corrigido em `c5495718` (ver §4).
+2. **QA independente da leva e merge para a `main`.**
+   - B2B v1 desenhado em `76c98ce6` (`ESCALA_desenho.md` §19.13): contrato de fluxo comprador-grande → produtor, flag `rework.external.b2b_v1` default OFF, tarefas 1 (núcleo) e 2 (medição), sem flip; o flip só após 90 d e aceite do dono (§19.13.4).
+   - O merge fecha a leva depois da QA; sondas 10 d (OFF = pin `626b1331…`) e flips só com aceite do dono.
+3. **Blocos + telas.** Fila do dono; não há doc de detalhamento deste item neste worktree (declarado, não inventado).
 4. **R7 — moradia.** Hipoteca + rating A–CCC, construção vs depreciação, moradia social por orçamento regional, `housing_stress` → migração, déficit/sem-teto.
 5. **R8 — frota + visual.** Frota no inventário da região, parâmetros reais por modal, frete ao dono, comboios híbridos (MultiMesh/fita), §9b das forças armadas junto da fase militar.
 6. **Levas futuras.** Saneamento de regiões/território (pendências de curadoria: `RUS-DON`/`RUS-MAR` em `GAME_STATE.md` §15; auditorias de cidade/porto); carvão energético (P5 de §19.9); B3 — portos construíveis como building no lote (§17.13.5); semicondutores/microchips (G1 parte D, `GAME_STATE.md` §16); fase política completa; militar; blocos/diplomacia; educação/tecnologia; eventos naturais; bolsa de pessoa física; concessões; mercado de terra; tradings; qualidade; poluição; port da geração de mundo para C++.
