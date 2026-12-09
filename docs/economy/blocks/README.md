@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1 + F0.2). **Natureza:** mapa de arquitetura e fixture de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1 + F0.2 + F0.3). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -132,6 +132,17 @@ Como rodar o bloco isolado (incremental, sem o mundo real):
 
 O objetivo do dono — validar uma mudança de mercado em segundos — é atendido por esse caminho. O gate de 10 d no mundo real continua sendo o passo de aceite (`498bd2fd` no HEAD `350c411e`).
 
+### 7.2 F0.3 — contrato por diff de save entregue
+
+- Mecanismo: `gdextension/tests/block_contract.{h,cpp}`. Serializa com `save::to_value`, achata as folhas em caminhos (`cities[0].markets[1].stock`), roda as fases do bloco, serializa de novo e compara o diff. Padrões aceitam `*` como coringa de trecho.
+- Auto-teste: `test_block_contract.cpp` cobre achatamento, alteração/inserção/remoção, coringa e a carga da lista.
+- Primeiro congelamento: `gdextension/tests/fixtures/blocks/contracts/market.writes.json` (B4 com `phase_prices` + `phase_trade` sobre `market_3c`). Escrita fora da lista reprova; entrada da lista sem efeito é aviso (`WARN`).
+- `prologue` roda antes do retrato: é kernel (setup), não entra no diff do bloco.
+- O contrato prova que o bloco **não escreve** fora da lista; leitura é livre por desenho. A caixa de cidade aparece no write-set porque o pagamento passa pela porta de `City` (dono B5, §5).
+- Rodar só o contrato: `sim_unit_tests.exe -tc="contrato:*"`.
+
+O objetivo do dono — validar uma mudança de mercado em segundos — é atendido por esse caminho. O gate de 10 d no mundo real continua sendo o passo de aceite (`498bd2fd` no HEAD `350c411e`).
+
 ---
 
 ## 8. O que não fazer
@@ -151,6 +162,8 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 
 ## 9. Próximo passo
 
-**F0.3 — contrato v1 por diff de save:** `tests/block_contract.h` + `tests/test_block_contract.cpp` + `tests/fixtures/blocks/contracts/market.writes.json` (primeiro congelamento), com auto-teste do diff. O mecanismo: serializar com `save::to_value`, achatar as folhas em caminhos, rodar uma fase, serializar de novo e comparar o diff com a lista congelada. Chave alterada fora da lista reprova; chave da lista que não mudou é aviso.
+**F0.3 entregue** (ver §7.2): `block_contract.{h,cpp}`, `test_block_contract.cpp` e `contracts/market.writes.json`, com auto-teste do diff. Chave alterada fora da lista reprova; chave da lista que não mudou é aviso.
 
 O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura é livre por desenho. Campos de runtime (scratch) não entram no save — por isso a regra "scratch não persistido" é o que mantém o teste útil.
+
+**Próximo passo — F1.1 (Energia, movimento puro):** mover `power/{grid,plants,retail}.cpp`, `power_bybuilding.cpp` e `power.h` para `sim/blocks/power/`, ajustando caminhos/includes/`CMakeLists.txt` (sem alvo novo). Aceite: `git diff --numstat` só mostra renomeações; `sim_unit_tests` verde; sonda OFF 10 d `498bd2fd`.
