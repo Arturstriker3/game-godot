@@ -2,11 +2,14 @@
 #include "block_world.h"
 
 #include "sim/bank.h"
+#include "sim/blocks/power/power.h"
 #include "sim/efficiency.h"
 #include "sim/save_definitions.h"
 #include "sim/save_value.h"
 
+#include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace ogs::test {
 namespace {
@@ -192,6 +195,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		Pop& pop = city.pop;
 		pop.population = city.simulation_population;
 		pop.dependents = pop.population;
+		// Poupanca das familias declarada pela fixture: a liquidacao de energia
+		// cobra parte da conta das familias dessa poupanca (dado de teste).
+		pop.savings = number(row, "pop_savings", pop.savings);
 		// Mercado base (preco do catalogo, estoque 0) e, por cima, o que a
 		// fixture declarar por NOME do bem.
 		for (int product_index = 0; product_index < ws.products; ++product_index) {
@@ -338,7 +344,108 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		}
 	}
 
-	// 13. Strata semeada: mantem o save/roundtrip coerente, como no
+	// 13. Energia declarada (opcional): estado por cidade, usinas e parametros.
+	// O bloco `power` da fixture e' estado de TESTE: as fases leem exatamente o
+	// que esta' escrito, sem replay do seed real (que depende do dado publico).
+	const save::Value& power = field(root, "power");
+	if (power.get_type() == save::Value::DICTIONARY) {
+		const save::Value& params = field(power, "params");
+		if (params.get_type() == save::Value::DICTIONARY) {
+			std::map<std::string, double> values;
+			for (const auto& entry : params.entries()) {
+				if (entry.second.get_type() != save::Value::NIL) {
+					values[entry.first] = double(entry.second);
+				}
+			}
+			ws.power_params.apply(values);
+		}
+		ws.power_params.resolve_money();
+
+		const auto read_slots = [](const save::Value& row, const char* key,
+				double* out, int count) {
+			const save::Value& list = field(row, key);
+			if (list.get_type() != save::Value::ARRAY) {
+				return;
+			}
+			const int available = std::min(count, list.size());
+			for (int slot = 0; slot < available; ++slot) {
+				out[slot] = double(list[slot]);
+			}
+		};
+
+		ws.power_cities.assign(ws.cities.size(), PowerCityState());
+		const save::Value& power_cities = field(power, "cities");
+		for (int index = 0; index < power_cities.size(); ++index) {
+			const save::Value& row = power_cities[index];
+			const std::string city_id = text(row, "city", text(row, "id"));
+			const auto found = ws.city_lookup.find(city_id);
+			if (found == ws.city_lookup.end()) {
+				throw std::runtime_error(
+					"block_world: cidade da energia ausente: " + city_id);
+			}
+			PowerCityState& state = ws.power_cities[
+				static_cast<std::size_t>(found->second)];
+			state.has_data = flag(row, "has_data", true);
+			state.connection = static_cast<int>(number(row, "connection",
+				state.connection));
+			state.line_mw = number(row, "line_mw", state.line_mw);
+			state.access_pct = number(row, "access_pct", state.access_pct);
+			state.loss_pct = number(row, "loss_pct", state.loss_pct);
+			state.wind_ms = number(row, "wind_ms", state.wind_ms);
+			state.demand_base_mwh = number(row, "demand_base_mwh",
+				state.demand_base_mwh);
+			state.demand_income0 = number(row, "demand_income0",
+				state.demand_income0);
+			state.demand_loss0 = number(row, "demand_loss0",
+				state.demand_loss0);
+			read_slots(row, "cap_mw", state.cap_mw, kPowerFuelCount);
+			read_slots(row, "solar_month", state.solar_month,
+				kPowerMonthCount);
+			read_slots(row, "cf_scale", state.cf_scale, kPowerFuelCount);
+		}
+
+		const save::Value& power_plants = field(power, "plants");
+		for (int index = 0; index < power_plants.size(); ++index) {
+			const save::Value& row = power_plants[index];
+			PowerPlant plant;
+			plant.id = text(row, "id");
+			const std::string city_id = text(row, "city");
+			const auto found = ws.city_lookup.find(city_id);
+			plant.city_index = found == ws.city_lookup.end()
+				? -1 : found->second;
+			const save::Value& fuel_value = field(row, "fuel");
+			plant.fuel = fuel_value.get_type() == save::Value::STRING
+				? power_fuel_from_name(static_cast<std::string>(fuel_value))
+				: static_cast<int>(number(row, "fuel", POWER_OTHER));
+			if (plant.fuel < 0 || plant.fuel >= kPowerFuelCount) {
+				throw std::runtime_error("block_world: fonte de energia invalida: "
+					+ plant.id);
+			}
+			plant.mw = number(row, "mw", plant.mw);
+			plant.owner_group = text(row, "owner_group");
+			plant.owner_nation = text(row, "owner_nation");
+			plant.capex = number(row, "capex", plant.capex);
+			plant.opex_per_mwh = number(row, "opex_per_mwh",
+				ws.power_params.opex_per_mwh[plant.fuel]);
+			plant.jobs = number(row, "jobs", plant.jobs);
+			plant.wage = number(row, "wage", plant.wage);
+			plant.cash = number(row, "cash", plant.cash);
+			plant.built_day = static_cast<int>(number(row, "built_day",
+				static_cast<double>(plant.built_day)));
+			plant.initial = flag(row, "initial", true);
+			plant.cf_base = number(row, "cf_base", plant.cf_base);
+			plant.production_efficiency = number(row, "production_efficiency",
+				plant.production_efficiency);
+			ws.power_plants.push_back(std::move(plant));
+		}
+
+		// `after_load` reconstroi a contagem das redes (conectada/parcial/
+		// isolada) a partir das conexoes declaradas, como no load do save.
+		ws.power_ready = true;
+		after_load(ws);
+	}
+
+	// 14. Strata semeada: mantem o save/roundtrip coerente, como no
 	// PocketWorld. Nao muda nenhuma fase do teste.
 	if (flag(root, "seed_strata", true)) {
 		for (City& city : ws.cities) {
