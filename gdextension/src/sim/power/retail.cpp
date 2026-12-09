@@ -15,6 +15,8 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -339,7 +341,43 @@ void SimCore::phase_power_settle_plant_cash() {
 	const PowerParams& params = ws.power_params;
 	const std::size_t city_count = ws.cities.size();
 	const std::size_t plant_count = ws.power_plants.size();
+	// QA t156: marcas de dinheiro dentro da liquidacao (so' com OGS_BANK_TRACE).
+	// Cada passo e' uma transferencia esperada; um passo que muda o total e'
+	// o candidato do drift de conservacao.
+	static const bool settle_trace =
+		std::getenv("OGS_BANK_TRACE") != nullptr;
+	const double trace_money_start = settle_trace ? money_total() : 0.0;
+	const auto trace_settle = [&](const char* step) {
+		if (!settle_trace) {
+			return;
+		}
+		const double now = money_total();
+		std::fprintf(stdout,
+			"[power-trace] day=%d step=%s money=%.6f d_step=%.6f"
+			" treasury=%.6f plants=%.6f companies=%.6f\n",
+			ws.day, step, now, now - trace_money_start,
+			treasury::total_balance(ws), [&] {
+				double sum = 0.0;
+				for (const PowerPlant& plant : ws.power_plants) {
+					sum += plant.cash;
+				}
+				return sum;
+			}(), [&] {
+				double sum = 0.0;
+				for (const EnergyCompany& company : ws.energy_companies) {
+					sum += company.cash;
+				}
+				return sum;
+			}());
+	};
+	trace_settle("start");
 	ws.power_cash = 0.0;
+	// QA t156: soma do split da conta publica (conta cobrada x o que o
+	// Tesouro de fato pagou) e do destino da conta coletada.
+	double tr_bill_gov = 0.0;
+	double tr_real_treasury = 0.0;
+	double tr_generation = 0.0;
+	double tr_network = 0.0;
 	for (auto& row : ws.power_grids) {
 		row.second.retail_margin = 0.0;
 	}
@@ -389,19 +427,25 @@ void SimCore::phase_power_settle_plant_cash() {
 			std::max(0.0, city.government_budget));
 		if (treasury::enabled(ws)) {
 			// R1b/t151: o contador e' LIMITE do mes; o caixa e' o Tesouro.
-			// O governo paga a conta do SALDO REAL e o gasto ja' reconciliado
+			// O governo paga ate' o limite do contador (o que a cidade pode
+			// gastar no mes) E ate' o saldo do Tesouro; o que nao cai no
+			// limite simplesmente nao e' pago no dia. O gasto ja' reconciliado
 			// sai tambem da abertura do mes (`regional_budget_open_services`),
 			// para a reconciliacao do fecho nao cobrar duas vezes nem adiar a
-			// parcela que a usina ja' recebeu. Assim o limite nao volta a ser
-			// gasto pela fase fiscal e nada e' criado.
-			const double real = treasury::spend(ws, city.nation, bill_g);
-			paid_g = std::min(paid_g, real);
+			// parcela que a usina ja' recebeu. O Tesouro so' debita o que vai
+			// ser creditado: sem o teto do contador, a parcela acima do limite
+			// saia do Tesouro e nao entrava em `paid_total` — dinheiro
+			// destruido todo dia (QA t156: 851,39 no dia 4).
+			const double real = treasury::spend(ws, city.nation, paid_g);
+			paid_g = real;
+			tr_real_treasury += real;
 			city.government_budget -= paid_g;
 			city.regional_budget_open_services = std::max(0.0,
 				city.regional_budget_open_services - paid_g);
 		} else {
 			city.government_budget -= paid_g;
 		}
+		tr_bill_gov += paid_g;
 		// F2 (t151): restaura o SPLIT do caminho legado. So' a parcela de
 		// GERACAO (`served x atacado`) e' receita das usinas; a margem de
 		// rede/tributos (a tarifa menos o atacado) vai ao Estado pelo caixa
@@ -415,6 +459,8 @@ void SimCore::phase_power_settle_plant_cash() {
 			? std::min(paid_total, served * wholesale) : paid_total;
 		const double network_margin = paid_total - generation_bill;
 		city_bill[index] = generation_bill;
+		tr_generation += generation_bill;
+		tr_network += network_margin;
 		const auto grid_found = ws.power_grids.find(city.nation);
 		if (grid_found != ws.power_grids.end()) {
 			if (network_margin > 0.0) {
@@ -435,6 +481,15 @@ void SimCore::phase_power_settle_plant_cash() {
 			city_bill[index] = 0.0;
 		}
 	}
+	if (settle_trace) {
+		std::fprintf(stdout,
+			"[power-trace] day=%d step=bills-split bill_gov=%.6f"
+			" treasury_spent=%.6f generation=%.6f network=%.6f"
+			" gap=%.6f\n",
+			ws.day, tr_bill_gov, tr_real_treasury, tr_generation,
+			tr_network, tr_real_treasury - tr_bill_gov);
+	}
+	trace_settle("bills");
 
 	// 2. Custo do dia por usina (combustivel + O&M + salarios proporcionais).
 	std::vector<double> fuel_local(plant_count, 0.0);
@@ -526,6 +581,8 @@ void SimCore::phase_power_settle_plant_cash() {
 			}
 		}
 	}
+
+	trace_settle("costs");
 
 	// 3. Reparte a conta coletada entre as usinas geradoras. Por nacao/rede:
 	// a parcela da conta que corresponde a energia importada vai aos
@@ -692,6 +749,7 @@ void SimCore::phase_power_settle_plant_cash() {
 	for (std::size_t p = 0; p < plant_count; ++p) {
 		ws.power_plants[p].cash += plant_revenue[p];
 	}
+	trace_settle("revenue");
 
 	// 4. A usina paga o custo do dia do PROPRIO caixa. Se faltar, a D-126
 	// (mesmo credor/teto) entra como reserva; o resto fica como perda
@@ -786,6 +844,7 @@ void SimCore::phase_power_settle_plant_cash() {
 			}
 		}
 	}
+	trace_settle("pay");
 	// 5. Usinas privadas: varre o resíduo do dia de TODAS as usinas (inclusive
 	// as que não geraram) para o dono nominal. O caixa de giro vive na empresa;
 	// `plant.cash` fecha em 0. Nada de dinheiro novo: a soma dos créditos é
@@ -830,6 +889,7 @@ void SimCore::phase_power_settle_plant_cash() {
 		}
 	}
 	ws.power_cost_unpaid = std::max(0.0, total_cost - total_paid);
+	trace_settle("end");
 	// ESCALA §19.13 (b2b_v1): o fallback de importacao com premio segue o
 	// residual medido do canal (mesmo numero de `power_fuel_import_t`).
 	if (b2b_on()) {

@@ -43,6 +43,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 			" resid=%.6f\n",
 			ws.day, name, core.money_total(), ws.emission_today,
 			ws.bank_money_today, pending, budget, treasury, resid);
+		core.debug_money_buckets(name);
 	};
 	trace_money("prologue");
 
@@ -196,6 +197,9 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhasePowerSettle);
 		core.phase_power_settle();
 	}
+	// QA t156: a liquidacao da energia roda entre `accounting` e `prices`; a
+	// marca isola o intervalo quando o drift aparece la'.
+	trace_money("power_settle");
 
 	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
 	core.phase_prices();
@@ -204,19 +208,23 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 9. Limite diário único por mercado, aplicado depois de todas as regras
 	// de preço.
 	core.phase_clamp();
+	trace_money("clamp");
 
 	// 9b-9b2. Redistribuição fiscal nacional + dividendos/repatriação dos
 	// grupos.
 	core.phase_fiscal();
+	trace_money("fiscal");
 
 	// 9c. Câmbio dinâmico: a balança comercial do dia move as moedas float.
 	core.phase_fx();
+	trace_money("fx");
 
 	// 9d. C2b1: juro básico por moeda e emissão (só o BC controlado monetiza
 	// o déficit medido do dia). Roda depois de todo o gasto/receita do dia, de
 	// modo que o déficit e o caixa do governo do fecho sejam os medidos.
 	// R1b: antes, o gasto público já debitado do Tesouro no dia.
 	core.reconcile_regional_budget();
+	trace_money("budget_reconcile");
 	core.phase_monetary();
 	trace_money("monetary");
 

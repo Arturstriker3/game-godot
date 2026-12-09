@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <unordered_map>
 #include <vector>
@@ -195,12 +197,32 @@ double reconcile(WorldState& ws) {
 	}
 	const std::size_t count = std::min(ws.cities.size(), ws.city_gov.size());
 	double spent_total = 0.0;
+	// QA t156: totais do fecho (so' com OGS_BANK_TRACE) para ver o que entra
+	// (receita publica) e o que sai (despesa) do Tesouro no intervalo.
+	double debug_collected = 0.0;
+	double debug_paid = 0.0;
+	double debug_deferred = 0.0;
+	double debug_neg_services = 0.0;
+	double debug_neg_works = 0.0;
+	std::string debug_neg_id;
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
 		// Contadores sao o restante da dotacao do mes; nunca negativos.
 		double services_now = safe_nonneg(city.government_budget);
 		double works_now = index < count
 			? safe_nonneg(ws.city_gov[index].cash) : 0.0;
+		// QA t156: contador negativo = gasto acima do limite; o clamp esconde
+		// essa parcela da conta `spent` e o Tesouro paga menos do que o gasto
+		// criou. Mede o tamanho da fatia clampada.
+		if (city.government_budget < -1e-9) {
+			debug_neg_services += -city.government_budget;
+			if (debug_neg_id.empty()) {
+				debug_neg_id = city.id;
+			}
+		}
+		if (index < count && ws.city_gov[index].cash < -1e-9) {
+			debug_neg_works += -ws.city_gov[index].cash;
+		}
 		const double spent =
 			(city.regional_budget_open_services - services_now)
 			+ (city.regional_budget_open_works - works_now);
@@ -214,6 +236,7 @@ double reconcile(WorldState& ws) {
 			city.regional_budget_spent_total += paid;
 			ws.treasury_spent_total += paid;
 			spent_total += paid;
+			debug_paid += paid;
 			if (paid + 1e-9 < spent) {
 				// Sem saldo no Tesouro: o excesso nao e gasto (despesa
 				// adiada). O contador volta a refletir o que nao foi pago,
@@ -227,12 +250,14 @@ double reconcile(WorldState& ws) {
 					city.government_budget += deferred;
 					services_now += deferred;
 					city.regional_budget_deferred_month += deferred;
+					debug_deferred += deferred;
 				}
 			}
 		} else if (spent < 0.0) {
 			// Receita publica do intervalo: entra no Tesouro e NAO aumenta a
 			// dotacao do mes (o limite e um teto, nao uma carteira).
 			collect(ws, city.nation, -spent);
+			debug_collected += -spent;
 			city.government_budget = city.regional_budget_open_services;
 			if (index < count) {
 				ws.city_gov[index].cash = city.regional_budget_open_works;
@@ -243,6 +268,15 @@ double reconcile(WorldState& ws) {
 		}
 		city.regional_budget_open_services = services_now;
 		city.regional_budget_open_works = works_now;
+	}
+	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+		std::fprintf(stdout,
+			"[treasury-trace] day=%d reconcile collected=%.6f paid=%.6f"
+			" deferred=%.6f spent_total=%.6f neg_services=%.6f"
+			" neg_works=%.6f neg_id=%s balance=%.6f\n",
+			ws.day, debug_collected, debug_paid, debug_deferred,
+			spent_total, debug_neg_services, debug_neg_works,
+			debug_neg_id.c_str(), total_balance(ws));
 	}
 	return spent_total;
 }

@@ -702,6 +702,9 @@ public:
 	// cidades/nações/tarifas só mudam no carregamento).
 	void rebuild_indexes(bool full = true);
 	double money_total() const;
+	// QA t156: dump por bucket do dinheiro (so' com OGS_BANK_TRACE) para achar
+	// qual caixa ganha/perde valor que nao veio de transferencia.
+	void debug_money_buckets(const char* label) const;
 	// C4 (D-110): M0 = money_total − depósitos à vista (M1 = money_total).
 	double m0_total() const;
 	// R2a (rework.banks): base BRUTA publicada (`T − Σ D_l`), claim monetário

@@ -754,6 +754,57 @@ double SimCore::money_total() const {
 // C4 (D-110): base monetária = dinheiro total − depósitos à vista (dinheiro
 // bancário criado pelo crédito). Sem crédito os depósitos são 0 e `m0_total`
 // é exatamente o `money_total` da C2a/C3.
+void SimCore::debug_money_buckets(const char* label) const {
+	if (std::getenv("OGS_BANK_TRACE") == nullptr) {
+		return;
+	}
+	double plants = 0.0;
+	for (const PowerPlant& plant : ws_.power_plants) {
+		plants += plant.cash;
+	}
+	double savings = 0.0;
+	double private_cash = 0.0;
+	double pending = 0.0;
+	double region_cash = 0.0;
+	for (const City& city : ws_.cities) {
+		savings += city.pop.savings;
+		private_cash += city.private_total();
+		pending += city.capital_income_next + city.rent_income_next;
+		region_cash += city.region.cash;
+	}
+	double groups = 0.0;
+	for (const Group& group : ws_.groups) {
+		groups += group.cash;
+	}
+	double companies = 0.0;
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		companies += company.cash;
+	}
+	double banks = 0.0;
+	for (const auto& row : ws_.banks) {
+		banks += row.second.cash;
+	}
+	double fund = 0.0;
+	for (const auto& row : ws_.deposit_insurance) {
+		fund += row.second.fund;
+	}
+	double projects = 0.0;
+	for (const ConstructionProject& project : ws_.construction_projects) {
+		projects += project.reserved;
+	}
+	std::fprintf(stdout,
+		"[bucket-trace] day=%d label=%s total=%.6f transport=%.6f"
+		" foreign=%.6f construction=%.6f power=%.6f plants=%.6f"
+		" treasury=%.6f savings=%.6f private=%.6f pending=%.6f"
+		" region=%.6f groups=%.6f companies=%.6f banks=%.6f fund=%.6f"
+		" projects=%.6f citygov=%.6f\n",
+		ws_.day, label, money_total(), ws_.transport_cash,
+		ws_.foreign_cash, ws_.construction_cash, ws_.power_cash, plants,
+		treasury::total_balance(ws_), savings, private_cash, pending,
+		region_cash, groups, companies, banks, fund, projects,
+		city_gov::money_total(ws_));
+}
+
 double SimCore::m0_total() const {
 	double deposits = 0.0;
 	for (const auto& row : ws_.banks) {
