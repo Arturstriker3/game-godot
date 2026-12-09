@@ -1597,3 +1597,96 @@ Régua pós-flip:
 > de 365 d; default pós-flip de 10 d (o flip não foi feito); capturas de
 > UI/mapa (sem mudança visual); nenhum flip, merge, push, stash, reset ou
 > `checkout --`.
+
+---
+
+# Fecho da leva R6 — veredito de merge (09/12/2026)
+
+Esta seção fecha a leva. Todos os números abaixo já foram medidos nas
+seções 1-7 deste documento e nos relatórios irmãos (`docs/economy/rework/qa/qa_faseb.md`,
+`qa_r5g.md`, `qa_r6a.md`, `qa_r6bcd.md`). Para escrevê-la **nada foi
+re-executado**: sem Godot, sem lock, sem rodada nova. O que não foi medido
+aparece na seção 65 como residual nomeado, não como resultado.
+
+## 63. Veredito em dois níveis
+
+| Nível | Veredito | Resumo |
+|---|---|---|
+| (a) DEFAULT-OFF | **APTO PRO MERGE** | OFF byte-idêntico, suíte 508/508, trailers completos, conservação limpa; dono autorizou em 09/12 |
+| (b) FLAGS ON | **AINDA NÃO default — maturando** | Passa nos gates duros (N, colheita, ILO, energia), mas fert, gás e frete/valor ainda fora do alvo |
+
+### 63.1 DEFAULT-OFF: apto pro merge
+
+- OFF **byte-idêntico**: `trajectory_sha256` `498bd2fd`.
+- Suíte headless **508/508**.
+- **40 commits** desde 08/12 auditados com trailers (`Co-Authored-By` +
+  `Claude-Session`), **0 faltando**.
+- Conservação de recursos limpa.
+- O dono **AUTORIZOU o merge com as flags OFF em 09/12**.
+
+### 63.2 FLAGS ON: ainda não default — maturando
+
+| Indicador | Medido | Alvo / critério | Situação |
+|---|---|---|---|
+| Fertilizante casado | **23,5%** | — | 76,4% travado por caixa → leva pós-merge "pagador por ator" |
+| Gás residual | **51,4%** | — | residual, não bloqueante |
+| Frete/valor | **39,09%** | ~25% | **investigar** |
+| N d31-d90 | **11,128 Mt = 36,2%** | 36-49% | **PASSA** |
+| Colheita | **434,233 Mt** | barra do §17.16.6 | **PASSA** |
+| ILO | **179/179** | 100% | ok |
+| Food | **21/179** | — | **melhor que OFF** |
+| Conta de energia | **3,141% do PIB** | 2-5% | **PASSA** |
+| Gate | `gate_ok` | — | ok |
+| Conservação | ok | — | ok |
+| Drift | **0,0088** | — | dentro da faixa |
+| Diagnósticos | inertes | — | traj `609e0963` idêntica |
+
+Leitura: os gates duros do plano (N, colheita, ILO, energia) passam; o que
+segura o flip é qualidade de mercado (fert, gás) e a ratio frete/valor. Por
+isso: merge do default-OFF agora, flags ON continuam maturando.
+
+## 64. Pins finais
+
+| Cenário | Hash(es) | Observação |
+|---|---|---|
+| OFF default 10 d | `498bd2fd` | pin do default-OFF |
+| Legado 10 d | `ebbce590` | reproduzível; ver 64.1 |
+| RT OFF 31 | `80b5d251` / `c10220ab` | par traj/save, mesma ressalva do 64.1 |
+| RT default 2 d | `d0b819e5` / `9c42ee27` | par traj/save |
+| RT default 31 d | `0029f7a1` / `5ae5dc74` | load-diff declarado: `cities[166].pop.labor.students` ~1 ulp |
+
+### 64.1 Legado: re-baseline justificado por dado
+
+O legado 10 d passou de `d5365133` para **`ebbce590`** (reproduzível). Causa
+provável: a **re-âncora do frete `725814df`** muda tarifas globalmente,
+**inclusive no caminho legado** — timeline: `d5365133` foi reproduzido pela
+última vez em **07/12 21:19**, antes do frete. A hipótese **D-132** foi
+**REFUTADA** como causa (é flag-gated). Fica registrado como re-baseline
+justificado por dado, com essa atribuição; os pares RT OFF 31 e RT default 31
+carregam a mesma ressalva.
+
+## 65. Residuais nomeados
+
+| Residual | Estado | Nota |
+|---|---|---|
+| c6 top10 composição | aberto | CHN-XIA/CHN-HAN vêm do dado do seed |
+| `private_plants` vazamento | **~1.652/d5** | flag OFF; não afeta o default-OFF |
+| `power_grid_v1` | **inexistente no código** | 0 ocorrências; D-133 pendente |
+| `0xC0000005` | 1x, **não reproduzido** | sem reprodução, sem artefato |
+| Determinismo 2×90 d | **não rodado** | não executado nesta leva |
+| Aéreo | sem perna no núcleo | tarifa pronta; R8 |
+| S=0,483 / frete / tarifa | ratificados | sob delegação, com latitude do dono |
+| Drift +0,9% | crédito **D-126** | comportamento, não vazamento |
+| Incidente sonda-365d | **interrompida, sem artefato** | não usar como evidência |
+| `ee0b8cf1` | órfão | conteúdo preservado no `ESCALA_desenho` |
+| N-IFA-cheio | pendente | confirmação no 365d da fila |
+
+## 66. Doutrina do fecho
+
+- Duas perguntas separadas: "pode mergear o default-OFF?" (sim, autorizado) e
+  "as flags ON viram default?" (não, ainda maturando). Não misturar as duas.
+- Hash novo sem causa medida vira **re-baseline justificado por dado**, com a
+  atribuição escrita (64.1) — nunca "ajuste silencioso".
+- Residual nomeado é entregável; residual escondido é dívida.
+- Nada desta seção foi re-executado; qualquer número novo exige rodada nova e
+  seção própria.
