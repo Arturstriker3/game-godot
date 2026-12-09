@@ -11,17 +11,39 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace ogs {
 void SimCore::phase_fiscal() {
+	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): dinheiro do mundo em cada
+	// fronteira interna da fase fiscal (reconciliacao, prefeitura, dividendos).
+	const bool fiscal_trace =
+		std::getenv("OGS_BANK_TRACE") != nullptr;
+	const double money_start = fiscal_trace ? money_total() : 0.0;
+	if (fiscal_trace) {
+		std::fprintf(stdout,
+			"[fiscal-trace] day=%d step=start money=%.6f\n",
+			ws_.day, money_start);
+	}
 	// R1b: fecha o gasto público das fases anteriores contra o Tesouro antes de
 	// o caixa municipal/fechamento mensal decidir com os contadores do limite.
 	reconcile_regional_budget();
+	if (fiscal_trace) {
+		std::fprintf(stdout,
+			"[fiscal-trace] day=%d step=reconcile money=%.6f d=%.6f\n",
+			ws_.day, money_total(), money_total() - money_start);
+	}
 	// §19 W2: prefeitura — IPTU, taxas locais, repasse do tesouro nacional,
 	// manutenção urbana, obras e decisão de adensar/expandir/moradia social.
 	{
 		OGS_SIM_ZONE(kPhaseFiscalCityGov);
 		city_gov::tick(ws_, ws_.day, this);
+	}
+	if (fiscal_trace) {
+		std::fprintf(stdout,
+			"[fiscal-trace] day=%d step=city_gov money=%.6f d=%.6f\n",
+			ws_.day, money_total(), money_total() - money_start);
 	}
 	// Equalização fiscal per capita dentro de cada nação: o orçamento público é
 	// repartido entre as cidades proporcionalmente à população. Uma cidade rica
@@ -151,6 +173,11 @@ void SimCore::phase_fiscal() {
 		}
 	}
 
+	if (fiscal_trace) {
+		std::fprintf(stdout,
+			"[fiscal-trace] day=%d step=end money=%.6f d=%.6f\n",
+			ws_.day, money_total(), money_total() - money_start);
+	}
 	OGS_SIM_PHASE_LAP(kPhaseFiscal);
 }
 } // namespace ogs

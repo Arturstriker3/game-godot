@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace ogs {
 
@@ -120,13 +122,27 @@ double SimCore::credit_nation_households(const std::string& nation,
 	if (!(weight_total > 0.0)) {
 		return 0.0;
 	}
+	double debug_credited = 0.0;
 	for (const int index : indices) {
 		City& city = ws_.cities[static_cast<std::size_t>(index)];
 		double weight = city.pop.class_population[kEducationLevels - 1];
 		if (!(weight > 0.0)) {
 			weight = city.simulation_population;
 		}
-		city.capital_income_next += amount * weight / weight_total;
+		const double share = amount * weight / weight_total;
+		city.capital_income_next += share;
+		debug_credited += share;
+	}
+	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): o rateio por peso nao
+	// atribui resto; mede quanto o credito efetivo difere do valor debitado.
+	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+		const double gap = debug_credited - amount;
+		if (std::fabs(gap) > 1e-12) {
+			std::fprintf(stdout,
+				"[dist-split] day=%d nation=%s amount=%.9f"
+				" credited=%.9f gap=%.9f\n",
+				ws_.day, nation.c_str(), amount, debug_credited, gap);
+		}
 	}
 	return amount;
 }

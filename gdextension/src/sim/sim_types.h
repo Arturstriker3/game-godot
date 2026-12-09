@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <set>
 #include <string>
@@ -2594,6 +2596,13 @@ struct Region {
 				paid += deposit::withdraw_city(*ws_link, *this, true,
 					value - cash_paid);
 			}
+			if (std::getenv("OGS_BANK_TRACE") != nullptr
+					&& value - paid > 1e-6) {
+				std::fprintf(stdout,
+					"[pay-short] firm city=%s value=%.9f paid=%.9f"
+					" short=%.9f\n", id.c_str(), value, paid,
+					value - paid);
+			}
 			if (r1_diag) {
 				r1_firm_out[static_cast<int>(std::clamp(flow, 0,
 					static_cast<int>(kR1FlowCount) - 1))] += paid;
@@ -2644,6 +2653,13 @@ struct Region {
 				// R2b1: float nao cobre -> saque atomico do claim (4.4).
 				paid += deposit::withdraw_city(*ws_link, *this, false,
 					value - cash_paid);
+			}
+			if (std::getenv("OGS_BANK_TRACE") != nullptr
+					&& value - paid > 1e-6) {
+				std::fprintf(stdout,
+					"[pay-short] service city=%s value=%.9f paid=%.9f"
+					" short=%.9f\n", id.c_str(), value, paid,
+					value - paid);
 			}
 			if (r1_diag) {
 				r1_service_out[static_cast<int>(std::clamp(flow, 0,

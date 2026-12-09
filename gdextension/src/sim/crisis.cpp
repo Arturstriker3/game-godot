@@ -1351,6 +1351,11 @@ bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
 		if (moved + 1e-9 < granted) {
 			group->cash += granted - moved;
 		}
+		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+			std::fprintf(stdout,
+				"[plant-loan] day=%d plant=%s granted=%.9f moved=%.9f\n",
+				ws.day, plant.id.c_str(), granted, moved);
+		}
 	} else {
 		const std::size_t city_index = static_cast<std::size_t>(
 			plant.city_index);
@@ -1364,6 +1369,11 @@ bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
 		plant.cash += moved;
 		if (moved + 1e-9 < granted) {
 			city.firm_receive(granted - moved);
+		}
+		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+			std::fprintf(stdout,
+				"[plant-loan] day=%d plant=%s granted=%.9f moved=%.9f\n",
+				ws.day, plant.id.c_str(), granted, moved);
 		}
 	}
 	if (granted > 0.0 && bank_money_delta != nullptr) {

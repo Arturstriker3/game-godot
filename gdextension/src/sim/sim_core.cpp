@@ -1286,6 +1286,9 @@ void SimCore::phase_reset() {
 }
 
 void SimCore::phase_accounting() {
+	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): credito de dividendo
+	// (capital_income_next) x debito efetivamente pago pelas firmas/servicos.
+	double debug_dist_gap = 0.0;
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		City& city = ws_.cities[city_index];
@@ -1533,8 +1536,8 @@ void SimCore::phase_accounting() {
 		// R1a: o debito das firmas acontece ANTES de ler a liquidez dos servicos;
 		// com caixa unico os dois dividem o pool e o pagamento conjunto nao pode
 		// exceder o que existe. Desligado, a ordem nao muda numero nenhum.
-		city.firm_pay(modeled_distribution + state_distribution,
-			City::kR1Dividends);
+		const double firm_dist_paid = city.firm_pay(
+			modeled_distribution + state_distribution, City::kR1Dividends);
 		const double service_surplus = std::max(0.0,
 			city.service_liquidity() - service_target);
 		// F8: o lucro do setor é renda da POP dona (plano §13). O caixa guarda
@@ -1563,8 +1566,12 @@ void SimCore::phase_accounting() {
 				std::max(0.0, city.service_profit * kCapitalDistribution),
 				service_surplus);
 		}
-		city.service_pay(service_distribution, City::kR1Dividends);
+		const double service_dist_paid = city.service_pay(
+			service_distribution, City::kR1Dividends);
 		city.government_budget += state_distribution;
+		debug_dist_gap += (modeled_distribution + state_distribution
+			+ service_distribution)
+			- (firm_dist_paid + service_dist_paid);
 		// §19 W3: a renda de capital do dia SOMA ao crédito pendente em vez de
 		// substituí-lo — o aluguel pago às famílias donas (fase 5b) já está
 		// aqui. Sem o "+", o aluguel à família era anulado na contabilidade
@@ -1753,6 +1760,11 @@ void SimCore::phase_accounting() {
 		}
 	}
 
+	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+		std::fprintf(stdout,
+			"[bank-trace] day=%d dist_gap=%.9f\n",
+			ws_.day, debug_dist_gap);
+	}
 	OGS_SIM_PHASE_LAP(kPhaseAccounting);
 }
 

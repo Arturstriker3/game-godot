@@ -352,9 +352,18 @@ void SimCore::phase_power_settle_plant_cash() {
 			return;
 		}
 		const double now = money_total();
+		double debug_budget = 0.0;
+		double debug_works = 0.0;
+		for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+			debug_budget += ws.cities[ci].government_budget;
+			if (ci < ws.city_gov.size()) {
+				debug_works += ws.city_gov[ci].cash;
+			}
+		}
 		std::fprintf(stdout,
 			"[power-trace] day=%d step=%s money=%.6f d_step=%.6f"
-			" treasury=%.6f plants=%.6f companies=%.6f\n",
+			" treasury=%.6f plants=%.6f companies=%.6f"
+			" budget=%.6f works=%.6f sum=%.6f\n",
 			ws.day, step, now, now - trace_money_start,
 			treasury::total_balance(ws), [&] {
 				double sum = 0.0;
@@ -368,7 +377,7 @@ void SimCore::phase_power_settle_plant_cash() {
 					sum += company.cash;
 				}
 				return sum;
-			}());
+			}(), debug_budget, debug_works, now + debug_budget + debug_works);
 	};
 	trace_settle("start");
 	ws.power_cash = 0.0;
@@ -436,12 +445,20 @@ void SimCore::phase_power_settle_plant_cash() {
 			// ser creditado: sem o teto do contador, a parcela acima do limite
 			// saia do Tesouro e nao entrava em `paid_total` — dinheiro
 			// destruido todo dia (QA t156: 851,39 no dia 4).
+			// R6 t5: o limite e' a ABERTURA restante, nao o contador. Uma
+			// receita (margem de rede/devolucao) credita o contador sem subir
+			// o limite; pagar a partir dela estourava `open - paid_g`, o
+			// max(0, ...) da abertura engolia o excedente e a reconciliacao
+			// cobrava o Tesouro de novo (drift 0,5127 no dia 8 da sonda ON).
+			paid_g = std::min(paid_g, std::max(0.0,
+				city.regional_budget_open_services));
 			const double real = treasury::spend(ws, city.nation, paid_g);
 			paid_g = real;
 			tr_real_treasury += real;
 			city.government_budget -= paid_g;
-			city.regional_budget_open_services = std::max(0.0,
-				city.regional_budget_open_services - paid_g);
+			// Absorve na abertura EXATAMENTE o que o Tesouro pagou, para a
+			// reconciliacao nao cobrar a mesma parcela de novo.
+			city.regional_budget_open_services -= paid_g;
 		} else {
 			city.government_budget -= paid_g;
 		}
