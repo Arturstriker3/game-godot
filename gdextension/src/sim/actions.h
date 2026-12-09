@@ -54,6 +54,17 @@ struct DeepenResult {
 	std::string error;
 };
 
+// §2.2 (R6) — demolicao com sucata: acao do dono (Estado/grupo/firma) que
+// retira a planta do parque no prologo do dia seguinte, demite os
+// trabalhadores e paga a sucata (book x 30%, a mesma fracao da D-126) pelo
+// setor de servicos ao dono. Nao e' falencia: `bankruptcies` nao sobe.
+struct DemolishResult {
+	bool demolished = false;
+	double scrap = 0.0;
+	double scrap_paid = 0.0;
+	std::string error;
+};
+
 // Construção de uma cidade pelo id (-1 se não existe). Antes era um método da
 // fachada; a fachada continua expondo `EconomySim::find_building` delegando.
 Building* find_building(WorldState& ws, const std::string& city_id,
@@ -138,6 +149,14 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 		const std::string& city_id, const std::string& building_id,
 		bool instant_construction);
+
+// §2.2 (R6) — DEMOLIR planta com sucata (flag `rework.demolition_scrap`, OFF
+// por default). Sucata = book x `crisis.auction_discount`; o setor de servicos
+// paga o que tem e o dono recebe o MESMO valor (nunca cria dinheiro). Bloqueia
+// falida, obra em voo, ultimo fornecedor de bem essencial e estrategica sem o
+// Estado como dono. A remocao acontece no prologo (`demolished`), com demissao.
+DemolishResult action_demolish(WorldState& ws, SimCore& core,
+		const std::string& city_id, const std::string& building_id);
 
 // B5 — OBRA DE INFRAESTRUTURA da região/estado: projeto físico §15 que sobe UM
 // nível (estrada/energia/água) da região da cidade. Pago pelo GOVERNO NACIONAL

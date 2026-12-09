@@ -999,6 +999,15 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	}
 	sim_core_.set_investment_endogenous(investment_on);
 	sim_core_.set_investment_industry(industry_on);
+	// §2.1/§2.2/§2.3 (R6): manutencao declarada, demolicao com sucata e as
+	// duas alavancas de infra. Default COMPILADO false e nenhuma chave no
+	// rework.json antes desta leva: OFF mantem o mundo byte a byte.
+	ws_.plant_maintenance = bool(values.get("plant_maintenance", false));
+	ws_.maintenance_efficiency =
+		bool(values.get("maintenance_efficiency", false));
+	ws_.demolition_scrap = bool(values.get("demolition_scrap", false));
+	ws_.infra_production = bool(values.get("infra_production", false));
+	ws_.infra_freight = bool(values.get("infra_freight", false));
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -1954,6 +1963,12 @@ Dictionary EconomySim::get_rework_params() const {
 	out["investment_endogenous"] = ws_.investment_endogenous;
 	out["investment_endogenous_industry"] =
 		ws_.investment_endogenous_industry;
+	// §2.1/§2.2/§2.3 (R6): estado efetivo das flags declaradas.
+	out["plant_maintenance"] = ws_.plant_maintenance;
+	out["maintenance_efficiency"] = ws_.maintenance_efficiency;
+	out["demolition_scrap"] = ws_.demolition_scrap;
+	out["infra_production"] = ws_.infra_production;
+	out["infra_freight"] = ws_.infra_freight;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

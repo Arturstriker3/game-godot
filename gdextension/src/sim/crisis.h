@@ -94,5 +94,12 @@ bool auction(WorldState& ws, SimCore& core, const std::string& city_id,
 	const std::string& building_id, std::string* error,
 	double* bank_money_delta = nullptr);
 
+// §2.2 (R6): credita o DONO nominal da planta (Estado -> orcamento, privado ->
+// caixa das firmas, grupo -> caixa do grupo; dono desconhecido -> firmas da
+// cidade, conservacao antes de semantica). E' o primitivo da D-126 exposto
+// sem mudar a regra; usado pela sucata da demolicao.
+void credit_building_owner(WorldState& ws, City& city, Building& building,
+	double amount);
+
 } // namespace crisis
 } // namespace ogs

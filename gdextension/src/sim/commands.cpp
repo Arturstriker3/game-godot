@@ -64,6 +64,8 @@ constexpr TypeName kTypeNames[] = {
 	{CommandType::CityBorrow, "city_borrow"},
 	// R2c: charter do banco publico pago pelo Tesouro.
 	{CommandType::CharterPublicBank, "charter_public_bank"},
+	// §2.2 (R6): demolicao com sucata.
+	{CommandType::Demolish, "demolish"},
 };
 
 } // namespace

@@ -75,6 +75,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// a flag `rework.external.freight_owner`/`freight`.
 	core.phase_freight_return();
 
+	// 2a-§2.1 (R6): manutencao da planta — accrual diario do custo (custo do
+	// dia na contabilidade) e curva diaria da eficiencia da manutencao impaga.
+	// OFF (ambas as flags) e' no-op: nenhum campo e' escrito.
+	core.phase_plant_maintenance();
+
 	// D-125: eficiência de produção do dia (transição sem produção,
 	// combustível do trator/máquina e maturação). Antes da agricultura: a
 	// safra e a produção do dia já saem com a eficiência atualizada.

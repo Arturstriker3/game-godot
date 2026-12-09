@@ -1001,8 +1001,25 @@ void SimCore::phase_production() {
 				const double capped_capacity = deposit_limited
 					? extraction_ceiling * capacity_share
 					: building_capacity * suitability;
+				// §2.3 (R6): a infra da regiao (B5/D-089) vira alavanca REAL da
+				// planta INDUSTRIAL pelo MESMO helper do primario. O primario ja'
+				// recebe o multiplicador no salario (`region.cpp`), entao expor
+				// aqui so' a industria evita dupla contagem. 1,0-1,30, sem numero
+				// novo; OFF = 1,0 byte a byte.
+				// §2.1 (R6): a manutencao impaga degrada o teto antes de hibernar;
+				// o fator reusa a curva da D-126 e age UMA vez, junto da eficiencia.
+				double plant_factor = 1.0;
+				if (ws_.maintenance_efficiency) {
+					plant_factor *= std::clamp(
+						building.maintenance_factor, 0.0, 1.0);
+				}
+				if (ws_.infra_production && building.recipe >= 0
+						&& city.region.ready) {
+					plant_factor *= infra_productivity_multiplier(city.region);
+				}
 				desired_output = std::min(desired_output,
-					capped_capacity * labor * power_factor * efficiency);
+					capped_capacity * labor * power_factor * efficiency
+						* plant_factor);
 				double input_used = 0.0;
 				double output = desired_output;
 				if (building.recipe >= 0) {

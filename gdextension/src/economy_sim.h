@@ -1507,6 +1507,15 @@ public:
 	Dictionary infra_build(const String& city_id, int infra_type);
 
 	/**
+	 * §2.2 (R6) — DEMOLIR planta com sucata (flag `rework.demolition_scrap`,
+	 * OFF por default). Sucata = book x 30% (deságio da D-126), paga pelo
+	 * setor de serviços ao dono (dinheiro conservado); a remoção e a demissão
+	 * acontecem no prólogo do dia seguinte. Devolve {demolished, scrap,
+	 * scrap_paid, error}. Comando da fila A3 (`demolish`).
+	 */
+	Dictionary demolish(const String& city_id, const String& building_id);
+
+	/**
 	 * F9: abertura ao capital estrangeiro por (nação, setor).
 	 * `mode`: `open` (padrão), `restricted`, `joint_venture`, `closed`.
 	 * `min_local`: fração mínima do parceiro local em joint venture (0..1).
@@ -1593,6 +1602,8 @@ private:
 		const String& building_id);
 	// B5: obra de infraestrutura da região (estrada/energia/água).
 	Dictionary apply_infra_build(const String& city_id, int infra_type);
+	// §2.2 (R6): demolir planta com sucata.
+	Dictionary apply_demolish(const String& city_id, const String& building_id);
 	Dictionary apply_storage_build(const String& city_id, int type, int scope,
 		double tons);
 	Dictionary apply_storage_trade(const String& city_id, int type, int scope,

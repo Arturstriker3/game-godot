@@ -120,6 +120,18 @@ Leg SimCore::make_leg(TransportMode mode, const std::string& from,
 	leg.trips = trips;
 	leg.transit_hours = hours;
 	leg.cost = load_tons * distance * mode_spec.cost_per_ton_km;
+	// §2.3 (R6): o frete RODOVIARIO charged (a perna real) paga o acesso da
+	// regiao de ORIGEM com o mesmo helper do primario (B5). Navio/aviao ficam
+	// em 1,0; perna com origem em porto (sem cidade) tambem. OFF = 1,0 byte a
+	// byte. O `leg_unit_freight` (estimativa de ranking no trade) continua a
+	// tarifa-base: o custo COBRADO e' este.
+	if (ws_.infra_freight && mode == TransportMode::Truck) {
+		const City* origin = find_city(from);
+		if (origin != nullptr && origin->region.ready) {
+			leg.cost *= infra_access_multiplier(
+				origin->region, ws_.infra_access_penalty);
+		}
+	}
 	return leg;
 }
 double SimCore::distance_km(const MapPoint& a, const MapPoint& b) const {

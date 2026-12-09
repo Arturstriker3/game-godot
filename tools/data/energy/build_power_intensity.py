@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
@@ -38,6 +39,7 @@ DEFS = os.path.join(ROOT, "data", "definitions")
 OUT = os.path.join(DEFS, "energy", "power_intensity_2026.json")
 SOURCES_OUT = os.path.join(DEFS, "energy", "_sources.json")
 RECIPES = os.path.join(DEFS, "economy", "recipes.json")
+POWER_PARAMS = os.path.join(DEFS, "energy", "power_params.json")
 VERIFIED_ON = "2026-12-08"
 POWER_SOURCE_IDS = [
     "iea_industry_tracking",
@@ -46,6 +48,19 @@ POWER_SOURCE_IDS = [
     "semi_wafer_energy",
     "process_range_declared",
 ]
+
+# P0 declarado da energia (§19.2): a taxa de combustivel nuclear estava em
+# 2e-5 t/MWh; a faixa real e' 2,4-2,6e-5 t/MWh (Ember 2024, 70,3 kt/ano /
+# 2.812,2 TWh; docs/economy/rework/ESCALA_desenho.md §19.2, linha "nuclear
+# 2,5 x 10^-5"). O valor abaixo e' o centro da faixa e vai para
+# power_params.json (o espelho de `sim/power.h` acompanha o mesmo numero).
+# Nenhum outro heat rate muda: carvao/oleo/biomassa seguem na v1 legada.
+POWER_HEAT_RATE_SOURCE = "ESCALA_desenho.md §19.2 (Ember 2024; nuclear 2,4-2,6e-5 t/MWh)"
+POWER_HEAT_RATE_UPDATES = {
+    # O espelho legado e' declarado em t/kWh (ESCALA §19.3): 2,5e-5 t/MWh
+    # (centro da faixa 2,4-2,6e-5) = 2,5e-8 t/kWh.
+    "fuel_t_per_mwh_nuclear": 0.000000025,
+}
 
 # (id, mwh_per_t, group, data_status, source_id, inherited_from, note)
 # Valores copiados da tabela §2.3 do desenho. Nenhum valor novo e' inventado.
@@ -442,6 +457,69 @@ def upsert_sources():
     return counts
 
 
+def _upsert_meta_note(text, note):
+    """Grava a nota declarada no fim do bloco meta sem reescrever o arquivo."""
+    note_literal = json.dumps(note, ensure_ascii=False)
+    existing = re.search(
+        r'^([ \t]*)"fuel_heat_rate_note":\s*"(?:[^"\\]|\\.)*"', text, re.M)
+    if existing:
+        head = (text[:existing.start()] + existing.group(1)
+                + '"fuel_heat_rate_note": ' + note_literal)
+        return head + text[existing.end():]
+    match = re.search(r'"meta"\s*:\s*', text)
+    if not match:
+        raise SystemExit("power_params.json sem bloco meta")
+    start = match.end()
+    if text[start:start + 1] != "{":
+        raise SystemExit("power_params.json com bloco meta inesperado")
+    _, end = json.JSONDecoder().raw_decode(text, start)
+    close = end - 1
+    if text[close] != "}":
+        raise SystemExit("power_params.json com bloco meta inesperado")
+    inner = text[start + 1:close]
+    first = re.search(r'^([ \t]*)"', inner, re.M)
+    indent = first.group(1) if first else "  "
+    content = inner.rstrip()
+    trailing = inner[len(content):]
+    if not content.endswith(","):
+        content += ","
+    new_inner = (content + "\n" + indent + '"fuel_heat_rate_note": '
+                 + note_literal + trailing)
+    return text[:start + 1] + new_inner + text[close:]
+
+
+def sync_power_heat_rates():
+    """P0 da energia: aplica o heat rate declarado ao espelho power_params.
+
+    Edicao cirurgica no TEXTO: o power_params.json foi escrito a mao, com
+    listas inline e decimais em formato proprio (`0.50`). Um round-trip por
+    json.dumps reformataria o arquivo inteiro e o diff perderia o foco; assim
+    o diff fica so' no heat rate do nuclear + na nota declarada.
+    """
+    with open(POWER_PARAMS, encoding="utf-8") as handle:
+        text = handle.read()
+    changed = {}
+    for key, value in POWER_HEAT_RATE_UPDATES.items():
+        pattern = re.compile(
+            r'^([ \t]*)"%s":\s*([^,\n]+)(,?)$' % re.escape(key), re.M)
+        match = pattern.search(text)
+        if not match:
+            raise SystemExit("power_params.json sem '%s'" % key)
+        literal = repr(float(value))
+        if match.group(2).strip() != literal:
+            text = text[:match.start(2)] + literal + text[match.end(2):]
+            changed[key] = value
+    note = (
+        "P0 declarado (build_power_intensity.py): fuel_t_per_mwh_nuclear = "
+        "2,5e-8 t/kWh no espelho legado = 2,5e-5 t/MWh (faixa real "
+        "2,4-2,6e-5). Fonte: %s. Os demais heat rates seguem a v1 legada "
+        "(carvao/oleo/biomassa)." % POWER_HEAT_RATE_SOURCE)
+    text = _upsert_meta_note(text, note)
+    with open(POWER_PARAMS, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    return dict(POWER_HEAT_RATE_UPDATES)
+
+
 def main() -> int:
     payload = build_payload()
     for row in payload["by_product"]:
@@ -457,6 +535,7 @@ def main() -> int:
             raise SystemExit("%s sem source_id/inherited_from" % row["id"])
     ec.write_json(OUT, payload)
     counts = upsert_sources()
+    heat = sync_power_heat_rates()
     print("intensidade eletrica: %d produtos (%d published, %d inherited, "
           "%d derived, %d absent)" % (
               len(payload["by_product"]),
@@ -465,6 +544,7 @@ def main() -> int:
               payload["meta"]["counts"]["derived"],
               payload["meta"]["counts"]["absent"]))
     print("fontes: %s" % counts)
+    print("heat rates P0: %s" % heat)
     print("saida: %s" % OUT)
     print("saida: %s" % SOURCES_OUT)
     return 0

@@ -1044,19 +1044,18 @@ void SimCore::prologue() {
 	// aqui. `ws_.depleted_mines` permanece 0 e é mantido no estado/save/status
 	// por contrato.
 	for (auto it = ws_.buildings.begin(); it != ws_.buildings.end();) {
-		if (it->bankrupt) {
+		// §2.2 (R6): a demolição voluntária usa o MESMO prologo da falência
+		// (ordem do tick), mas NÃO é falência: não conta em `bankruptcies` nem
+		// `bankrupt_by_output`. Em ambos os casos o prédio desaparece, o salário
+		// atrasado é baixado dos dois lados e os trabalhadores do dia são
+		// demitidos antes da remoção.
+		if (!it->bankrupt && !it->demolished) {
+			++it;
+			continue;
+		}
+		const bool bankruptcy = it->bankrupt;
+		if (bankruptcy) {
 			++ws_.bankruptcies;
-			// C1: o salário atrasado da planta é baixado dos DOIS lados quando
-			// ela fecha — a obligation morre com a firma (o ativo das famílias
-			// deixa de existir; é perda do credor, não dinheiro que some).
-			if (it->city_index >= 0
-					&& it->city_index < static_cast<int>(ws_.cities.size())
-					&& it->wage_arrears > 0.0) {
-				City& city_ref = ws_.cities[static_cast<std::size_t>(
-					it->city_index)];
-				city_ref.pop.arrears_receivable = std::max(0.0,
-					city_ref.pop.arrears_receivable - it->wage_arrears);
-			}
 			// D-099: composição para o aceite do 365 d (runtime, não vai ao
 			// save). A primária COM plano de safra é o caso que a regra de
 			// liquidez poupa; o contador mostra quem ainda fecha.
@@ -1071,18 +1070,27 @@ void SimCore::prologue() {
 						it->output_product)) {
 				++ws_.bankrupt_planned_primary;
 			}
-			// R5d: o fechamento (leilão sem comprador/falência) demite os
-			// trabalhadores do dia ANTES de remover o prédio. A ordem é a mesma
-			// do handler de hibernação: `workers` é o do último `labor_day`.
-			if (it->city_index >= 0
-					&& it->city_index < static_cast<int>(ws_.cities.size())) {
-				record_plant_layoffs(ws_.cities[static_cast<std::size_t>(
-					it->city_index)], *it);
-			}
-			it = ws_.buildings.erase(it);
-			continue;
 		}
-		++it;
+		// C1: o salário atrasado da planta é baixado dos DOIS lados quando
+		// ela fecha — a obligation morre com a firma (o ativo das famílias
+		// deixa de existir; é perda do credor, não dinheiro que some).
+		if (it->city_index >= 0
+				&& it->city_index < static_cast<int>(ws_.cities.size())
+				&& it->wage_arrears > 0.0) {
+			City& city_ref = ws_.cities[static_cast<std::size_t>(
+				it->city_index)];
+			city_ref.pop.arrears_receivable = std::max(0.0,
+				city_ref.pop.arrears_receivable - it->wage_arrears);
+		}
+		// R5d: o fechamento (leilão sem comprador/falência/demolição) demite os
+		// trabalhadores do dia ANTES de remover o prédio. A ordem é a mesma
+		// do handler de hibernação: `workers` é o do último `labor_day`.
+		if (it->city_index >= 0
+				&& it->city_index < static_cast<int>(ws_.cities.size())) {
+			record_plant_layoffs(ws_.cities[static_cast<std::size_t>(
+				it->city_index)], *it);
+		}
+		it = ws_.buildings.erase(it);
 	}
 	// O tick apaga construções falidas: os índices por cidade são refeitos
 	// antes de qualquer fase usá-los. A2: caminho barato — cidades, nações e
@@ -1265,6 +1273,13 @@ void SimCore::phase_reset() {
 		building.paid_wages = 0.0;
 		building.paid_opex = 0.0;
 		building.royalty_paid = 0.0;
+		// §2.1 (R6): diagnostics diarios da manutencao. Zerar aqui garante que
+		// OFF nunca publica soma de dias; a fase de manutencao reescreve com a
+		// flag. `maintenance_unpaid_days`/`maintenance_delinquent` persistem
+		// (sao a memoria da cobranca mensal).
+		building.maintenance_cost_today = 0.0;
+		building.maintenance_paid_today = 0.0;
+		building.maintenance_factor = 1.0;
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseReset);
@@ -1355,7 +1370,7 @@ void SimCore::phase_accounting() {
 				}
 			}
 			building.costs = building.paid_wages + building.paid_opex
-				+ building.input_value;
+				+ building.input_value + building.maintenance_cost_today;
 			building.profit = building.revenue - building.costs;
 		}
 		// Planta estratégica (bootstrap industrial §12.3): enquanto a demanda

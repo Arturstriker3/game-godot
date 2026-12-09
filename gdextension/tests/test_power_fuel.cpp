@@ -4,7 +4,7 @@
 //   1. UNIDADE: o espelho legado declara `fuel_t_per_mwh` em t/kWh; a massa
 //      fisica da usina e' t/MWh. A flag `power_fuel` aplica a conversao
 //      declarada (x1000) UMA vez e este teste TRAVA a unidade (gas 0,18
-//      t/MWh, carvao 0,35, uranio 2e-5, oleo 0,23, biomassa 0,6).
+//      t/MWh, carvao 0,35, uranio 2,5e-5, oleo 0,23, biomassa 0,6).
 //   2. DEMANDA NO MERCADO: a tonelada do dia entra em `city_input_demand`
 //      (alvo de estoque da camada nacional/mundial) e em `desired`/`effective`
 //      ANTES do comercio; a liquidacao nao cria demanda nova.
@@ -73,8 +73,9 @@ TEST_CASE("power_fuel: a unidade e' t/MWh, nao t/kWh (P-D1)") {
 		== Approx(0.35));
 	CHECK(ogs::power_fuel_rate_t_per_mwh(params, ogs::POWER_OIL, true)
 		== Approx(0.23));
+	// P0 (§19.2): 2,5e-5 t/MWh = 2,5e-8 t/kWh no espelho legado.
 	CHECK(ogs::power_fuel_rate_t_per_mwh(params, ogs::POWER_NUCLEAR, true)
-		== Approx(2.0e-5));
+		== Approx(2.5e-5));
 	CHECK(ogs::power_fuel_rate_t_per_mwh(params, ogs::POWER_BIOMASS, true)
 		== Approx(0.60));
 	// Renovavel nao tem insumo: a conversao nao inventa massa.

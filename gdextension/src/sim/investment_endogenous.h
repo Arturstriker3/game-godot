@@ -49,11 +49,12 @@ inline bool finite(double value) {
 // Receita <= eps ou termo nao finito devolve NaN: o chamador NAO atualiza a
 // EMA (D-FB-02/borda 2) e mantem o ultimo valor valido.
 inline double margin_sample(double revenue, double wages, double input_cost,
-		double service_cost) {
+		double service_cost, double maintenance_cost = 0.0) {
 	if (!finite(revenue) || revenue <= 1e-9) {
 		return std::numeric_limits<double>::quiet_NaN();
 	}
-	const double costs = wages + input_cost + service_cost;
+	const double costs = wages + input_cost + service_cost
+		+ std::max(0.0, finite(maintenance_cost) ? maintenance_cost : 0.0);
 	if (!finite(costs) || costs < 0.0) {
 		return std::numeric_limits<double>::quiet_NaN();
 	}

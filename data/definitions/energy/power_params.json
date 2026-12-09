@@ -71,7 +71,8 @@
       },
       "known_limits": "YEM nao tem PIB PPP em nations.json e herda a mediana da regiao (indice 1,65) - a demanda modelada fica muito acima da Ember; declarado, nao corrigido aqui. GBR/SGP/DEU consomem menos por pessoa do que a renda PPP sugere (clima, industria e preco fora do modelo).",
       "unchanged": "Preco de escassez, VOLL, fatores de producao, insatisfacao, perdas e racionamento NAO mudaram (D-116)."
-    }
+    },
+    "fuel_heat_rate_note": "P0 declarado (build_power_intensity.py): fuel_t_per_mwh_nuclear = 2,5e-8 t/kWh no espelho legado = 2,5e-5 t/MWh (faixa real 2,4-2,6e-5). Fonte: ESCALA_desenho.md §19.2 (Ember 2024; nuclear 2,4-2,6e-5 t/MWh). Os demais heat rates seguem a v1 legada (carvao/oleo/biomassa)."
   },
   "params": {
     "kwh_per_capita_day": 7.93828,
@@ -127,7 +128,7 @@
     "fuel_t_per_mwh_coal": 0.00035,
     "fuel_t_per_mwh_gas": 0.00018,
     "fuel_t_per_mwh_oil": 0.00023,
-    "fuel_t_per_mwh_nuclear": 0.00000002,
+    "fuel_t_per_mwh_nuclear": 2.5e-08,
     "fuel_t_per_mwh_biomass": 0.0006,
     "fuel_t_per_mwh_other": 0.0004,
     "capex_per_mw_hydro": 900.0,

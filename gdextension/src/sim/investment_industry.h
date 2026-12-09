@@ -99,6 +99,36 @@ inline double maintenance_cost(double capacity, double capital_per_unit,
 		* std::clamp(kIndustryInvestmentMaintenanceShare, 0.0, 1.0);
 }
 
+// §2.1 (rework.plant_maintenance): accrual DIARIO do custo de manutencao.
+// E' o mesmo valor mensal rateado por 365 (a taxa anual efetiva ja' inclui a
+// share): a EMA de margem nao ve um pico mensal. Custo NAO monetario; o caixa
+// continua sendo debitado no fechamento mensal (D-FB2-07). OFF nao chama.
+inline double maintenance_accrual(double capacity, double capital_per_unit,
+		double annual_rate) {
+	if (!finite(capacity) || !finite(capital_per_unit)
+			|| !finite(annual_rate) || capacity <= 0.0
+			|| capital_per_unit <= 0.0) {
+		return 0.0;
+	}
+	return capacity * capital_per_unit * (annual_rate / 365.0)
+		* std::clamp(kIndustryInvestmentMaintenanceShare, 0.0, 1.0);
+}
+
+// §2.1 (rework.maintenance_efficiency): fator DIARIO 1,0 -> retencao da D-126
+// no horizonte `mothball_days`. `unpaid_days` e' o contador proprio da
+// manutencao (sobe 1/dia enquanto a ultima cobranca mensal nao foi paga e zera
+// quando paga); `loss_days` continua sendo o gatilho de hibernacao/leilao.
+inline double maintenance_efficiency_factor(int unpaid_days, int mothball_days,
+		double retention) {
+	if (unpaid_days <= 0) {
+		return 1.0;
+	}
+	const double horizon = double(std::max(1, mothball_days));
+	const double progress = std::clamp(double(unpaid_days) / horizon, 0.0, 1.0);
+	const double keep = std::clamp(retention, 0.0, 1.0);
+	return 1.0 - (1.0 - keep) * progress;
+}
+
 // D-FB2-08: encolhe 10%/mes. `jobs` cai na mesma proporcao; `workers` fica
 // limitado a `jobs`. Devolve os trabalhadores liberados (pending_layoffs).
 inline double shrink_building(Building& building, double rate =

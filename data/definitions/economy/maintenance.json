@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "source": "SMRP Best Practices 6th Edition (2020), metrica MC/RAV (maintenance cost / replacement asset value): manufatura geral 2-5%/ano, world-class 2-2,5%; mineracao 3-6%; quimica 2-4%; oleo e gas 3-7%. O default do jogo fica no piso da banda de manufatura e e' HERDADO da D-FB2-07 (manutencao = 50% da depreciacao 4%/2%).",
+  "source_note": "O repositorio NAO tem serie observada de manutencao por pais/planta. A taxa e' default de balanceamento DECLARADO, nao dado de mundo. Para mina, 1%/ano esta abaixo da banda SMRP 3-6%: subir e' decisao do dono (custo de caixa novo; exige gate de 90/365 d). Fonte secundaria consultada: Fiix, 'Maintenance Cost as a Percentage of Replacement Asset Value (MC/RAV)'.",
+  "verified_on": "2026-12-09",
+  "industry_rate_annual": 0.02,
+  "structure_rate_annual": 0.01,
+  "maintenance_share": 0.50,
+  "rate_unit": "fraction of replacement asset value per year (effective maintenance cost, already includes maintenance_share)",
+  "note": "As taxas efetivas sao as mesmas que o codigo ja' pratica via kIndustryInvestmentDepreciationEquipment/Structure x kIndustryInvestmentMaintenanceShare (sim_constants.h). O arquivo DECLARA o que hoje esta implicito; nao ha calendario novo. Com `rework.plant_maintenance` ON, `maintenance_accrual` usa a taxa efetiva / 365 por dia (custo nao monetario) no custo/margem/EMA; o caixa continua debitado no fechamento mensal do b2. NUNCA multiplicar industry_rate_annual por maintenance_share de novo."
+}

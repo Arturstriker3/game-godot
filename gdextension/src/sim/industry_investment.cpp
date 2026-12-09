@@ -350,6 +350,50 @@ void SimCore::set_investment_industry(bool on) {
 	ws_.investment_endogenous_industry = on;
 }
 
+// §2.1 (R6): accrual diario da manutencao + a curva diaria da eficiencia.
+// Roda ANTES da contabilidade (o custo do dia ja' entra em `costs`/margem) e
+// antes da producao (o fator ja' limita o teto). Nao move dinheiro: o caixa
+// continua sendo debitado no fechamento mensal do b2 (D-FB2-07).
+void SimCore::phase_plant_maintenance() {
+	if (!ws_.plant_maintenance && !ws_.maintenance_efficiency) {
+		return;
+	}
+	for (std::size_t city_index = 0; city_index < ws_.cities.size();
+			++city_index) {
+		if (city_index >= ws_.buildings_by_city.size()) {
+			continue;
+		}
+		for (const int bi : ws_.buildings_by_city[city_index]) {
+			Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
+			if (building.bankrupt || building.demolished) {
+				continue;
+			}
+			const double cpc = industry_capital_per_capacity(ws_, building);
+			if (cpc <= 0.0 || building.capacity <= 1e-9) {
+				continue;
+			}
+			if (ws_.plant_maintenance) {
+				const double rate =
+					investment_industry::depreciation_rate(building);
+				building.maintenance_cost_today =
+					investment_industry::maintenance_accrual(
+						building.capacity, cpc, rate);
+			}
+			if (ws_.maintenance_efficiency) {
+				if (building.maintenance_delinquent
+						&& building.maintenance_unpaid_days < 100000) {
+					++building.maintenance_unpaid_days;
+				}
+				building.maintenance_factor =
+					investment_industry::maintenance_efficiency_factor(
+						building.maintenance_unpaid_days,
+						ws_.crisis.mothball_days,
+						ws_.crisis.mothball_efficiency_retention);
+			}
+		}
+	}
+}
+
 void SimCore::industry_investment_observe(City& city) {
 	if (!ws_.investment_endogenous
 			|| !ws_.investment_endogenous_industry) {
@@ -400,7 +444,7 @@ void SimCore::industry_investment_observe(City& city) {
 				? building.reopen_signal_days + 1 : 0;
 		}
 		const double costs = building.paid_wages + building.paid_opex
-			+ building.input_value;
+			+ building.input_value + building.maintenance_cost_today;
 		const double owner_cash = industry_owner_cash(ws_, city, building);
 		const double headroom = investment_industry::book_headroom(
 			costs, building.revenue, owner_cash);
@@ -411,7 +455,7 @@ void SimCore::industry_investment_observe(City& city) {
 		}
 		const double sample = investment_endogenous::margin_sample(
 			building.revenue, building.paid_wages, building.input_value,
-			building.paid_opex);
+			building.paid_opex, building.maintenance_cost_today);
 		if (std::isfinite(sample)) {
 			if (building.margin_obs == 0) {
 				building.margin_ema = sample;
@@ -548,6 +592,20 @@ void SimCore::industry_investment_monthly(City& city) {
 		}
 		if (!paid && maintenance > 1e-9) {
 			++building.loss_days;
+		}
+		// §2.1 (R6): diagnostico da cobranca e a curva DIARIA da manutencao
+		// impaga (alimenta o fator de eficiencia, nao o gatilho D-126). So'
+		// escreve com a flag; OFF mantem o caminho antigo sem campo novo.
+		if (ws_.plant_maintenance || ws_.maintenance_efficiency) {
+			building.maintenance_paid_today = paid ? maintenance : 0.0;
+			if (paid) {
+				building.maintenance_delinquent = false;
+				building.maintenance_unpaid_days = 0;
+			} else if (maintenance > 1e-9) {
+				building.maintenance_delinquent = true;
+				building.maintenance_unpaid_days = std::max(
+					1, building.maintenance_unpaid_days);
+			}
 		}
 		const double old_capacity = std::max(1e-9, building.capacity);
 		const investment_endogenous::Depreciation depreciation =

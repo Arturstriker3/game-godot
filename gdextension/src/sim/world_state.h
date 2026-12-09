@@ -1852,6 +1852,29 @@ struct WorldState {
 	// depreciacao/saida e ociosidade D-083). A mestra continua dona do bloco
 	// de estado; OFF em qualquer uma mantem o mundo byte-identico.
 	bool investment_endogenous_industry = false;
+	// §2.1 (rework.plant_maintenance, default false): declara/contabiliza a
+	// manutencao de TODA planta com `capital_per_capacity` valido no custo,
+	// na margem/EMA e no resultado (o caixa continua debitado no fechamento
+	// mensal do b2). OFF = nenhum calculo/campo novo no caminho do dia.
+	bool plant_maintenance = false;
+	// §2.1 (rework.maintenance_efficiency, default false): curva DIARIA de
+	// degradacao da eficiencia enquanto a manutencao mensal nao e' paga,
+	// ate' `crisis.mothball_efficiency_retention` no horizonte
+	// `crisis.mothball_days`. Reusa os numeros da D-126; nao substitui o
+	// gatilho de hibernacao (`loss_days`).
+	bool maintenance_efficiency = false;
+	// §2.2 (rework.demolition_scrap, default false): comando `demolish` com
+	// sucata = book x `crisis.auction_discount` (30%, reusa D-126), paga pelo
+	// setor de servicos e creditada ao dono (dinheiro conservado).
+	bool demolition_scrap = false;
+	// §2.3 (rework.infra_production, default false): multiplica o teto da
+	// planta INDUSTRIAL (recipe >= 0) por `infra_productivity_multiplier`
+	// (1,0-1,30, o mesmo helper do primario/B5).
+	bool infra_production = false;
+	// §2.3 (rework.infra_freight, default false): multiplica o frete RODOVIARIO
+	// (truck) por `infra_access_multiplier` da regiao de ORIGEM (1,0-1,30).
+	// Navio/aviao ficam em 1,0 (a estrada nao governa o modal).
+	bool infra_freight = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

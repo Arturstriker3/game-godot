@@ -488,6 +488,22 @@ struct WorldState;
 		bool shrinking = false;
 		int idle_days = 0;
 		bool hibernated_by_b2 = false;
+		// ------------------------------------------------------------------
+		// §2.1 manutencao (rework.plant_maintenance / maintenance_efficiency):
+		// DIAGNOSTICO/runtime. `maintenance_cost_today` e' o accrual diario do
+		// custo de manutencao (nao monetario; o caixa e' debitado no fechamento
+		// mensal, como hoje); `maintenance_paid_today` e' o diagnostico da
+		// cobranca mensal; `maintenance_unpaid_days` e' a curva DIARIA que
+		// alimenta o fator de eficiencia (nao substitui `loss_days`/D-126).
+		// `demolished` e' a marca do comando `demolish` (remocao no prologo).
+		// Nenhum desses campos vai ao save; OFF deixa todos em zero.
+		// ------------------------------------------------------------------
+		double maintenance_cost_today = 0.0;
+		double maintenance_paid_today = 0.0;
+		int maintenance_unpaid_days = 0;
+		bool maintenance_delinquent = false;
+		double maintenance_factor = 1.0;
+		bool demolished = false;
 		// ESCALA §17.14 (C-TRADE-COVERAGE): diagnostico do ultimo insumo que a
 		// planta nao conseguiu comprar e cuja cobertura mundial de 30 d esta
 		// abaixo do limiar declarado (`kInputCoverageUnavailable`). Runtime

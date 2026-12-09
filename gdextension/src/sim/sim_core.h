@@ -1126,6 +1126,9 @@ public:
 	void industry_investment_observe(City& city);
 	// FB b2: fechamento mensal (depreciacao, saida, orcamento e projetos).
 	void industry_investment_monthly(City& city);
+	// §2.1 (R6): accrual diario da manutencao + fator de eficiencia da
+	// manutencao impaga. OFF (ambas as flags) nao executa.
+	void phase_plant_maintenance();
 	// FB b2: cria a expansao fisica ja' financiada (cash/savings/credit).
 	void industry_start_project(City& city, int building_index,
 		double capacity, double capital);

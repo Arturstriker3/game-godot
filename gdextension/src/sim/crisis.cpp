@@ -740,6 +740,13 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 
 } // namespace
 
+// §2.2 (R6): superficie publica do credito ao dono (o corpo e' o primitivo da
+// D-126, `credit_owner`, sem mudanca de regra).
+void credit_building_owner(WorldState& ws, City& city, Building& building,
+		double amount) {
+	credit_owner(ws, city, building, amount);
+}
+
 // D-131/t151: `plant_owner_cash`/`debit_plant_owner` sao publicos (crisis.h)
 // para o canal B2B pagar o combustivel do dono da usina (F3). O corpo e' o
 // mesmo da escada D-126: empresa > grupo > estado (Tesouro quando ligado).

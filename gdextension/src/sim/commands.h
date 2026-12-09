@@ -95,6 +95,8 @@ enum class CommandType : int {
 	CityBorrow,
 	// R2c: charter do banco publico pago pelo Tesouro (alavanca explicita).
 	CharterPublicBank,
+	// §2.2 (R6): demolir planta com sucata (flag `rework.demolition_scrap`).
+	Demolish,
 };
 
 // Nome estavel do tipo (log/replay em JSON). `nullptr` para tipo invalido.

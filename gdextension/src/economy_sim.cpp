@@ -714,6 +714,9 @@ void EconomySim::_bind_methods() {
 	                     &EconomySim::deepen_mine);
 	ClassDB::bind_method(D_METHOD("infra_build", "city_id", "infra_type"),
 	                     &EconomySim::infra_build);
+	// §2.2 (R6): demolir planta com sucata (comando A3 `demolish`).
+	ClassDB::bind_method(D_METHOD("demolish", "city_id", "building_id"),
+	                     &EconomySim::demolish);
 	ClassDB::bind_method(D_METHOD("set_fdi_policy", "nation", "sector", "mode",
 	                     "min_local"),
 	                     &EconomySim::set_fdi_policy, DEFVAL(0.0));
@@ -6699,6 +6702,20 @@ Dictionary EconomySim::apply_infra_build(const String& city_id, int infra_type) 
 	if (!outcome.project_id.empty()) {
 		result["project_id"] = String(outcome.project_id.c_str());
 	}
+	return result;
+}
+
+Dictionary EconomySim::apply_demolish(const String& city_id,
+		const String& building_id) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	const ogs::DemolishResult outcome = ogs::action_demolish(ws_, sim_core_,
+		std::string(city_id.utf8().get_data()),
+		std::string(building_id.utf8().get_data()));
+	Dictionary result;
+	result["demolished"] = outcome.demolished;
+	result["scrap"] = outcome.scrap;
+	result["scrap_paid"] = outcome.scrap_paid;
+	result["error"] = String(outcome.error.c_str());
 	return result;
 }
 
@@ -12859,6 +12876,15 @@ Dictionary EconomySim::infra_build(const String& city_id, int infra_type) {
 	cmd.type = ogs::CommandType::InfraBuild;
 	cmd.s[0] = to_std(city_id);
 	cmd.i[0] = infra_type;
+	return dispatch_command(cmd);
+}
+
+Dictionary EconomySim::demolish(const String& city_id,
+		const String& building_id) {
+	ogs::Command cmd;
+	cmd.type = ogs::CommandType::Demolish;
+	cmd.s[0] = to_std(city_id);
+	cmd.s[1] = to_std(building_id);
 	return dispatch_command(cmd);
 }
 

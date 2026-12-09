@@ -75,8 +75,11 @@ struct PowerParams {
 	double price_ceiling_sd = 30.0;
 	// Combustível por MWh de térmica (t/MWh) e prêmio do combustível
 	// importado quando o mercado local não cobre a compra (declarado).
+	// Nuclear: 2,5e-5 t/MWh (faixa real 2,4-2,6e-5; Ember 2024,
+	// ESCALA_desenho.md §19.2) = 2,5e-8 t/kWh neste espelho legado
+	// (§19.3). O power_params.json acompanha o mesmo numero.
 	double fuel_t_per_mwh[kPowerFuelCount] = {0.0, 0.0, 0.0, 0.00035,
-		0.00018, 0.00023, 0.00000002, 0.0006, 0.0004};
+		0.00018, 0.00023, 0.000000025, 0.0006, 0.0004};
 	double fuel_import_premium = 1.5;
 	// Consequências da falta: piso da indústria (geração própria/gerador a
 	// diesel), piso quando há usina fóssil na própria cidade, fator de

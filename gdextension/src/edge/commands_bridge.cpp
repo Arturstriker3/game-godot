@@ -370,6 +370,9 @@ Dictionary EconomySim::apply_one_locked(const ogs::Command& cmd) {
 				String(cmd.s[1].c_str()));
 		case ogs::CommandType::InfraBuild:
 			return apply_infra_build(String(cmd.s[0].c_str()), cmd.i[0]);
+		case ogs::CommandType::Demolish:
+			return apply_demolish(String(cmd.s[0].c_str()),
+				String(cmd.s[1].c_str()));
 		case ogs::CommandType::StorageBuild:
 			return apply_storage_build(String(cmd.s[0].c_str()), cmd.i[0],
 				cmd.i[1], cmd.v[0]);
