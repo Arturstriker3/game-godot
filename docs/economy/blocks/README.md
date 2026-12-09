@@ -1,0 +1,156 @@
+# Blocos econômicos — mapa, donos e contrato
+
+**Fase:** Blocos (F0.1 + F0.2). **Natureza:** mapa de arquitetura e fixture de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+
+Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
+
+> **Regra de honestidade.** Os números das fixtures são **dados de teste**, não dados de simulação. Nenhuma fixture fica em `data/definitions/` e nenhum código de jogo a lê.
+
+---
+
+## 1. Regras do contrato v1
+
+1. **Um dono por campo.** Cada campo persistente tem um bloco escritor (ou o kernel). Leitores são livres.
+2. **Porta = fase.** O ponto de entrada é a fase já existente (`SimCore::phase_x`), que passa a viver no TU do bloco. Sem mudar assinatura e sem abrir membro privado.
+3. **Scratch não persistido.** Estado de trabalho do bloco sai de `SimCore` para `blocks/<b>/scratch` (membro de `SimCore`), **fora** do save e do `Snapshot`.
+4. **Contrato congelado.** Cada bloco terá um `writes.json` com os caminhos de save que a fase pode alterar. O teste de contrato reprova escrita fora da lista (passo F0.3).
+5. **Sem chamada cruzada nova.** Bloco chama o kernel (ledger, invariantes, save) e as funções públicas do próprio bloco. Chamada a outro bloco só pela porta declarada na tabela abaixo.
+6. **Ordem do dia intocada.** `sim_day.cpp` continua a única fonte da ordem.
+7. **Mover, não reescrever.** Só se move função inteira (corpo byte-idêntico). Não se divide corpo de função nesta fase.
+8. **Nada de novo estado persistente, flag nova ou paralelismo novo.** `data/definitions/**` e `project.godot` ficam intocados.
+
+---
+
+## 2. Kernel (não é bloco)
+
+Arquivos: `sim_day.cpp`, `sim_core.cpp` (prologue/reset/accounting/invariants/snapshot/índices/money_total), `save*`, `edge/*`, `definitions_loader`, `commands.cpp`, `actions.cpp`, `ai/*` (orquestração), `balance.cpp` (leitura de balanço), `profiling.*`.
+
+Responsabilidades: ordem do dia, retrato/reversão, invariantes, ledger (`money_total`, `check_invariants`), save/load, status, definições e o **fechamento** (`phase_accounting`), que é transversal por natureza. O kernel não é extraído nesta fase; ele é o contrato que os blocos usam.
+
+Não pertencem a bloco: `prologue`, `phase_reset`, `phase_accounting`, `phase_invariants`, `Snapshot`, save e status — todos tocam todos os blocos.
+
+---
+
+## 3. Os 9 blocos
+
+| # | Bloco | Pasta futura | Fases (arquivo:linha) | Estado dono | Publica (status) |
+|---|---|---|---|---|---|
+| B1 | **Pessoas & Trabalho** | `blocks/people/` | `phase_demography` (demography.cpp:122), `phase_labor` (labor.cpp:23), `phase_strata` (strata.cpp:681), `phase_migration` (migration.cpp:747), `phase_social` (informality.cpp:1122) | `City.pop` (Pop), `City.region` (Region), `CohortCell` | `cities[].population`, `pop`, `labor`, `informal`, `dissatisfaction`, `mortality` |
+| B2 | **Consumo & Cesta** | `blocks/consumption/` | `phase_income` (consumption.cpp:301), `allocate_maslow` (:1291), `consume_*` | `Pop` spend/consumption/satisfaction; `service_markets[].pop_demand` | `pop` (spend/needs), `service_sectors` |
+| B3 | **Produção & Plantas** | `blocks/production/` | `phase_production` (production.cpp:102), `phase_raw` (:1273), `phase_efficiency` (efficiency.cpp:370), `phase_plant_maintenance` (industry_investment.cpp:357), `tick_construction` (construction.cpp:487) | `Building`, `ConstructionProject`, `Deposit` | `buildings`, `production`, `industry` |
+| B4 | **Mercado & Comércio** | `blocks/market/` | `phase_trade` (trade.cpp:4356), `trade_food` (:829), `trade_goods` (:1972), `phase_national` (:2559), `trade_national` (:2713), `phase_world` (:2964), `trade_world` (:2968), `trade_b2b_contracts` (:315), `trade_arbitrage` (:3692), `phase_prices` (prices.cpp:45), `phase_clamp` (:218) | `City.markets[125]`, `City.imported/exported/import_price/tariff_revenue`, `WorldState.in_transit`, `world_price`, `last_orders` | `products`, `light`, `trade_log`/`trade_orders`, `tariffs` |
+| B5 | **Dinheiro, Bancos & Tesouro** | `blocks/money/` | `phase_credit` (monetary.cpp:389), `phase_monetary` (:381), `phase_fiscal` (fiscal.cpp:18), `phase_fx` (fx.cpp:18), `phase_bank_deposits` (sim_core.cpp:486), `bank_crisis::phase` (sim_day.cpp:291), `stock::phase` (:279), `bop::close_day` (:316) | `Bank`, `Group.cash`, `DepositInsurance`, `MonetaryState`, `FxState`, `StockExchange`, `nation_treasury`, `City` cash | `banks`, `treasury`, `central_bank`, `stock`, `balance`, `currencies` |
+| B6 | **Energia** | `blocks/power/` | `phase_power` (power/grid.cpp:455), `phase_power_settle` (power/retail.cpp:48), `phase_power_settle_plant_cash` (:336), `post_power_fuel_demand` (grid.cpp:1987) | `power_cities`, `power_plants`, `power_grids`, `interconnects`, `power_cash`, `energy_companies` | `power` (`get_power_status`) |
+| B7 | **Agricultura & Armazenagem** | `blocks/agri/` | `phase_agriculture` (agriculture.cpp:533), `phase_storage` (storage.cpp:435) | `CropPlan`/índices, `StorageSite`, `City.agri_*` | `agriculture`, `storage` |
+| B8 | **Frete & Logística** | `blocks/logistics/` | `phase_arrival` (logistics.cpp:775), `phase_fleet` (:823), portos/frotas (`init_fleets` :445), `settle_freight` (sim_core.cpp:186), `settle_transport_fee` (:214) | `WorldState.fleets`, `ports`, `in_transit` (ciclo de vida), `Fleet` | `ports`, `nations[].fleet`, `trade_log` |
+| B9 | **Crise & Investimento** | `blocks/crisis/` | `phase_crisis` (crisis.cpp:1835), rota de lucro/dividendos (`investment.cpp:149`), `industry_investment_monthly` (industry_investment.cpp:544) | `Building.crisis_*`/`mothball`, `Group` distribuição, contadores de crise | `crisis`, `investment`, alerts |
+
+> **IA** (`sim/ai/*`, `ai_brain.cpp`) não é bloco econômico: é **cliente de leitura** (monta `AiView` e emite comandos). Ela lê os blocos e escreve `commands`/`actions`; não entra na ordem de extração.
+
+---
+
+## 4. Contrato por tick (resumo)
+
+**B1 Pessoas & Trabalho.** Lê: `Building.jobs/wage/workers`, `City.markets[food].price`, `City.service_markets[]`, `City.housing/land`, `City.power_industry_factor`, `power_service_factor`. Escreve: `Pop` (employment, labor force, wages, income, strata, satisfaction, dissatisfaction, mortalidade), `Pop.cohorts`, `Region.*`, fluxos de migração, `informal_*`. Não escreve: `markets[].stock/price`, caixa, `buildings[].revenue`.
+
+**B2 Consumo & Cesta.** Lê: `Pop` renda/estratos/poupança, `markets[].price/stock`, `service_markets[].price/coverage`, impostos. Escreve: `markets[].demand/sold/stock` (consumo), `Pop` (gastos, consumo, satisfação, duráveis), `service_markets[].pop_demand`, poupança das famílias. Não escreve: preço, produção, caixa do governo.
+
+**B3 Produção & Plantas.** Lê: `markets[]` (insumo e preço), `Building.workers/wage`, `City.power_*`, `infra`, `efficiency`. Escreve: `markets[].supply/stock`, `Building.revenue/costs/profit/workers/utilization/efficiency/maintenance`, `ConstructionProject`, capacidade, `bankrupt/depleted`. Não escreve: `markets[].price`, `Pop`, caixa (a não ser via porta de dinheiro).
+
+**B4 Mercado & Comércio.** Lê: `markets[]`, caixa (porta), `ports/fleets`, `tariffs/fx`, `world_price`. Escreve: `markets[].stock/price/demand/sold/shortage/surplus/import_price`, `imported/exported/import_value/export_value/import_freight`, `in_transit`, `last_orders`, `world_price`, stats de arbitragem (scratch). Não escreve: `Pop`, `Building`.
+
+**B5 Dinheiro, Bancos & Tesouro.** Lê: todo fluxo que move dinheiro; `money_total`. Escreve: `Bank*`, `Group.cash/deposit`, `DepositInsurance`, `MonetaryState`, `FxState`, `StockExchange`, `nation_treasury`, `treasury_*`, `gov_bonds`, `emission_today`, `bank_money_today`, `City` cash (via métodos), impostos. Não escreve: `markets[].stock`, `Building.production_efficiency`, `Pop.cohorts`.
+
+**B6 Energia.** Lê: `Building.power_plan_mwh`, `markets[fuel].price/stock`, população, `treasury` budget. Escreve: `City.power_price/served_ratio/industry_factor/service_factor/stress/cost_*`, `power_cities/grids/plants`, `power_cash`, combustível consumido, caixa das usinas. Não escreve: `Pop`, `Building.revenue` (a conta entra em `power_cost_*`).
+
+**B7 Agricultura & Armazenagem.** Lê: `Building` (fazendas), `markets[].price`, `Pop` necessidade, `land_capacity`, fertilizante. Escreve: `markets[].stock` (colheita), `CropPlan`/índices, `StorageSite`, `City.agri_*`, perdas. Não escreve: preço, caixa (só via portas de compra/venda).
+
+**B8 Frete & Logística.** Lê: `in_transit`, `ports`, `fleets`, `markets[fuel]`, distância/infra. Escreve: `in_transit` (chegada/avanço), `markets[].stock` (chegada), `Fleet` (fuel/health/queue), `ports` (uso/orçamento), frete pago (porta de dinheiro). Não escreve: preço, produção.
+
+**B9 Crise & Investimento.** Lê: `Building` (margem/caixa), `Bank` (crédito), `markets[]` (preço). Escreve: `Building.crisis_*`, `mothball`, layoffs/hires, liquidação (estoque), leilão (dono), fila de construção, distribuição de lucro dos grupos. Não escreve: `markets[].price` (a liquidação move estoque, não preço).
+
+---
+
+## 5. Campos compartilhados
+
+| Campo | Escritores hoje (exemplos) | Dono proposto | Regra |
+|---|---|---|---|
+| `City.markets[p].stock` | produção, agricultura, armazém, chegada, consumo, comércio | **B4** | B3/B7/B8/B2 movem via `market::add/take`; o contrato congela direção e conservação |
+| `City.markets[p].price` | `prices.cpp`; leitura de abertura no prólogo | **B4** | só B4 escreve |
+| `City.markets[p].supply` | produção | **B3 escreve, B4 lê** | B3 declara; B4 consome |
+| `demand/sold/desired/shortage/surplus` | reset (K), consumo (B2), comércio (B4), logística (B8) | **B4** (ciclo de vida) | B2/B8 movem via helper; write-set congela |
+| `City.power_price/served_ratio/*_factor/*_stress` | `power/grid.cpp` | **B6** | ninguém mais escreve |
+| `Pop.stratum_*`, `Pop.level_*` | reset (K), B1, B2 | **B1** (identidade/emprego/renda) + **B2** (gasto/consumo/satisfação) | split explícito no write-set |
+| `City.firm_cash/service_cash/private_cash` | métodos de `City` | **B5** | só B5 escreve; B3/B4/B6/B8 pagam via métodos |
+| `WorldState.in_transit` | comércio cria (B4), chegada remove (B8) | **B8** (ciclo de vida); B4 cria via `shipment::schedule` | contrato de chegada |
+| `Building.revenue/profit` | produção (B3) e fechamento (K) | **K/B3** | `phase_accounting` fica no kernel; B3 só acumula operação |
+| `WorldState.foreign_cash/transport_cash` | legado; B4/B5 | **B5** | só drenagem/medição |
+
+---
+
+## 6. Pirâmide de testes
+
+| Nível | O que é | Onde | Tempo alvo | Quando roda |
+|---|---|---|---|---|
+| 0 — unit | regra pura (`eff::step`, `bank::`, `freight::`, `prices`) | `gdextension/tests/test_*.cpp` | ~0,5 s (doc) | todo `quick`/`pr` |
+| 1 — bloco | 1 mundo mínimo por bloco, 2–3 cidades, só as fases do bloco, 1–365 mini-dias | `tests/test_<bloco>_block.cpp` + `tests/fixtures/blocks/*.json` | **< 2 s por bloco; suíte < 30 s** (estimativa) | todo `quick` |
+| 2 — integração de blocos | `PocketWorld` 2 cidades, tick completo 60–90 d, sem dado real | `tests/test_block_integration.cpp` (futuro) | < 1 s (estimativa) | `quick` |
+| 3 — mundo 10 d | `c1_world_ai_365.gd --days=10` (849 cidades), digest + portões | `tools/c1_world_ai_365.gd` | ~100 s debug | cada passo |
+| 4 — gate longo | 90 d (`pr`) e 365 d (`nightly`) | `run_tests.ps1 -Tier pr/nightly` | 39 s–20 min / ~3 min+ | só fecho de bloco/release |
+
+**Bloco = C++ doctest** no mesmo alvo `sim_unit_tests`, porque o núcleo é STL puro (sem godot-cpp), a fixture de bolso já existe e o build incremental de 1 TU é rápido. GDScript continua para o mundo real (c1 10 d), round-trip save/load, `status_query_test`, goldens e telas.
+
+---
+
+## 7. Fixtures de bloco
+
+| Bloco | Fixture | Conteúdo mínimo | Casos (exemplos) | Tempo |
+|---|---|---|---|---:|
+| B4 Mercado | `market_3c.json` | 1 nação, 3 cidades, 2 bens (trigo, tábua), 10 caminhões, 1 porto, preços fixos | preço reage e respeita clamp; estoque conservado; frete/caixa soma zero; camada nacional; B2B bloqueia por cais/caixa; arbitragem compra barato | < 0,5 s |
+| B6 Energia | `power_1n.json` | 1 nação, 2 cidades (1 conectada, 1 isolada), 2 usinas (gás 100 MW, hidro 50 MW), demanda fixa | mérito; preço = última ligada; racionamento; servida = geração − perdas; isolada não recebe; soma zero | < 0,2 s |
+| B1 Pessoas | `people_1c.json` | 1 cidade, 2 prédios, coortes 8×5, 3 estratos | emprego com memória; salário; migração; informalidade; insatisfação; conservação de pessoas | < 1 s |
+| B2 Consumo | `consume_1c.json` | 1 cidade, comida + durável + 2 serviços, renda fixa por estrato | ordem de Maslow; teto de orçamento; cesta; satisfação; caixa fecha | < 0,5 s |
+| B3 Produção | `prod_1c.json` | 1 cidade, fazenda + fábrica + mina, 2 receitas | pick_recipe; falta de insumo; rampa D-125; manutenção; falência | < 1 s |
+| B7 Agricultura | `agri_1c.json` | 1 cidade, 1 plano de safra, 1 silo | janela de plantio/colheita; perda; liberação do silo; 365 mini-dias | < 0,1 s |
+| B8 Frete | `freight_2c.json` | 1 nação, 2 cidades, 1 frota, 1 porto | dia de chegada; diesel por modal; capacidade do porto; frete ao dono; fila | < 0,3 s |
+| B5 Dinheiro | `money_1n.json` | 1 nação, 3 bancos, Tesouro, 2 cidades | crédito; sweep; resolução/bail-in; orçamento regional; câmbio; soma zero | < 1 s |
+| B9 Crise | `crisis_1c.json` | 1 cidade, 2 prédios, 1 banco | demissão; crédito de giro; hibernação; leilão com conservação | < 0,5 s |
+
+### 7.1 F0.2 — fixture de mercado entregue
+
+- Loader: `gdextension/tests/block_world.h` + `block_world.cpp`. Monta um `WorldState` mínimo a partir de `gdextension/tests/fixtures/blocks/<bloco>.json`, reconstrói índices, semeia a frota derivada e substitui pela frota declarada.
+- Fixture: `gdextension/tests/fixtures/blocks/market_3c.json` (1 nação, 3 cidades, 2 bens, 1 porto, 10 caminhões).
+- Teste: `gdextension/tests/test_market_block.cpp` — carrega a fixture, roda `phase_prices` (reação + passo diário) e `phase_trade` (estoque conservado, embarque agendado, dinheiro conservado).
+- A fixture não usa a cesta alimentar: os dois bens seguem o caminho `trade_goods`. O caixa declarado existe só para a liquidação fechar; não é dado de jogo.
+
+Como rodar o bloco isolado (incremental, sem o mundo real):
+
+```powershell
+& $cmake --build gdextension/build-unit-tests --target sim_unit_tests -j 4
+& gdextension/build-unit-tests/sim_unit_tests.exe -tc="mercado:*"
+```
+
+O objetivo do dono — validar uma mudança de mercado em segundos — é atendido por esse caminho. O gate de 10 d no mundo real continua sendo o passo de aceite (`498bd2fd` no HEAD `350c411e`).
+
+---
+
+## 8. O que não fazer
+
+- Não redesenhar mecânica (preço, Maslow, piso de custo, frete, energia, crise, imposto). É arquitetura.
+- Não tocar `project.godot` nem `data/definitions/**` (inclui `economy/rework.json`, `goods.json`, `recipes.json`, `needs.json`, energia, agricultura). Nem i18n.
+- Não dividir `City`/`WorldState` em sub-structs nesta fase.
+- Não dividir corpo de função. Só mover funções inteiras.
+- Não reordenar campos, chaves de save, cidades, produtos ou fases.
+- Não trocar `std::map` por `unordered_map` nem introduzir thread/paralelismo em bloco.
+- Não mover `money_total`, `check_invariants`, `Snapshot`, `restore_state`, `phase_accounting` para bloco: eles são o contrato.
+- Não mexer em `ui/`, `core/ui/` ou `docs/ui/` nesta fase.
+- Não remover os diagnósticos (`OGS_BANK_TRACE`, `--r5-diag`, `--r1-diag`); no máximo isolá-los em `blocks/<b>/diag.h`.
+- Não rodar 90 d/365 d por passo. 10 d é o gate de passo; 90 d é fecho de bloco.
+
+---
+
+## 9. Próximo passo
+
+**F0.3 — contrato v1 por diff de save:** `tests/block_contract.h` + `tests/test_block_contract.cpp` + `tests/fixtures/blocks/contracts/market.writes.json` (primeiro congelamento), com auto-teste do diff. O mecanismo: serializar com `save::to_value`, achatar as folhas em caminhos, rodar uma fase, serializar de novo e comparar o diff com a lista congelada. Chave alterada fora da lista reprova; chave da lista que não mudou é aviso.
+
+O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura é livre por desenho. Campos de runtime (scratch) não entram no save — por isso a regra "scratch não persistido" é o que mantém o teste útil.
