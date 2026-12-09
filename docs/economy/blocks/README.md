@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1–F0.3 + F1.1–F1.3). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1–F0.3 + F1.1–F1.3 + F2.1). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -161,6 +161,12 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Contrato: `contracts/power.writes.json` congela `phase_power` + `phase_power_settle`; `run_block_phase` ganhou as duas fases e `prologue` continua sendo kernel (fora do diff).
 - Aceite medido: `sim_unit_tests` **524/524** (22.174 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,26 GB.
 
+### 7.6 F2.1 — agricultura e armazenagem na pasta do bloco (movimento puro)
+
+- `agriculture.cpp` e `storage.cpp` vão para `gdextension/src/sim/blocks/agri/`; os headers `agriculture.h`, `agriculture_demand.h` e `storage.h` continuam em `sim/` porque o kernel e outros blocos os incluem.
+- Corpos movidos **verbatim** (99% de similaridade no diff); mudaram só os includes relativos dentro dos dois TUs e os dois caminhos do `CMakeLists.txt` (mesmo alvo, sem TU nova).
+- Aceite medido: `sim_unit_tests` **524/524** (22.174 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
+
 ---
 
 ## 8. O que não fazer
@@ -190,4 +196,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F1.3 entregue** (ver §7.5): `power_1n.json`, `test_power_block.cpp` e `contracts/power.writes.json`; o bloco de energia agora roda mérito, preço marginal, racionamento, ilha e soma zero em milissegundos, com o mesmo hash do pai.
 
-**Próximo passo — F2.1 (Agricultura):** mover `agriculture.cpp` e `storage.cpp` para `blocks/agri/`, com corpos verbatim e apenas paths/includes/CMake alterados.
+**F2.1 entregue** (ver §7.6): `agriculture.cpp` e `storage.cpp` em `blocks/agri/`, corpos verbatim e mesmo hash do pai.
+
+**Próximo passo — F2.2 (Agricultura):** `agri_1c.json` + 365 mini-dias (janela de plantio/colheita, perda, silo) + contrato congelado.
