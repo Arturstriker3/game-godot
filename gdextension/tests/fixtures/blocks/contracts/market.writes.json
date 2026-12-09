@@ -1,0 +1,28 @@
+{
+  "block": "market",
+  "fixture": "market_3c.json",
+  "phases": ["phase_prices", "phase_trade"],
+  "note": "Primeiro congelamento (F0.3). B4 escreve preco/estoque/demanda e o resultado do comercio; caixa de cidade aparece porque o pagamento passa pela porta de City (dono B5, desenho 2.6). Nao e' dado de jogo.",
+  "allow": [
+    "cities[*].markets[*].price",
+    "cities[*].markets[*].demand",
+    "cities[*].markets[*].desired",
+    "cities[*].markets[*].sold",
+    "cities[*].markets[*].stock",
+    "cities[*].markets[*].surplus",
+    "cities[*].exported[*]",
+    "cities[*].export_value[*]",
+    "cities[*].revenue_by_product[*]",
+    "cities[*].imported[*]",
+    "cities[*].import_value[*]",
+    "cities[*].import_price[*]",
+    "cities[*].firm_cash",
+    "cities[*].service_cash",
+    "cities[*].freight_revenue",
+    "fleets[*].diesel",
+    "fleets[*].diesel_used_total",
+    "fleets[*].fuel_used_total",
+    "in_transit",
+    "in_transit[*].*"
+  ]
+}
