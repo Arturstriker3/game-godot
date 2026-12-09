@@ -521,7 +521,12 @@ double SimCore::labor_day(City& city) {
 		// do setor vem da matriz de escolaridade dele e o caixa e' o disponivel
 		// do dia (`service_liquidity`, sem credito novo).
 		const double cash = std::max(0.0, city.service_liquidity());
-		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
+		// Bound pelo tamanho REAL do vetor (`kMaxServiceSectors` e' o teto do
+		// catalogo, nao o numero carregado): mundo com menos setores lia fora
+		// do fim do heap.
+		const int sectors_loaded =
+			static_cast<int>(ws_.service_sectors.size());
+		for (int sector = 0; sector < sectors_loaded; ++sector) {
 			const ServiceSector& definition =
 				ws_.service_sectors[static_cast<std::size_t>(sector)];
 			double wage_sector = 0.0;
