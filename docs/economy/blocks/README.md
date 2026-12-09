@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1–F0.3 + F1.1/F1.2). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1–F0.3 + F1.1–F1.3). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -153,6 +153,14 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Corpos movidos **verbatim**; `CMakeLists.txt` troca um TU por dois no mesmo alvo.
 - Aceite medido: `sim_unit_tests` **516/516** (22.116 asserções); sonda OFF 10 d com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
 
+### 7.5 F1.3 — fixture e contrato de energia entregues
+
+- Fixture: `gdextension/tests/fixtures/blocks/power_1n.json` — 1 nação (`AAA`), 2 cidades (`GRID` conectada e `ISLE` isolada), 2 usinas (gás 100 MW e hidro 50 MW) e demanda fixa pela âncora declarada (`demand_base_mwh`/`demand_income0`/`demand_loss0`), sem depender da população.
+- Loader: `block_world.{h,cpp}` ganhou o bloco opcional `power` (parâmetros, estado por cidade e usinas). O `after_load` reconstrói a contagem das redes como no load do save; `pop_savings` das cidades vem da fixture para a liquidação. Nenhuma fixture é lida pelo jogo.
+- Casos: `gdextension/tests/test_power_block.cpp` cobre mérito (hidro antes do gás), preço = custo da última usina ligada, hidro sozinha, racionamento acima da capacidade (teto, `ration_days`, falta), ilha isolada que não recebe a sobra da rede e soma zero na `phase_power_settle`.
+- Contrato: `contracts/power.writes.json` congela `phase_power` + `phase_power_settle`; `run_block_phase` ganhou as duas fases e `prologue` continua sendo kernel (fora do diff).
+- Aceite medido: `sim_unit_tests` **524/524** (22.174 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,26 GB.
+
 ---
 
 ## 8. O que não fazer
@@ -180,4 +188,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F1.2 entregue** (ver §7.4): `grid.cpp` separado em `dispatch.cpp` e `interconnect.cpp`, com movimento verbatim e o mesmo hash do pai.
 
-**Próximo passo — F1.3 (Energia):** `tests/fixtures/blocks/power_1n.json` (1 nação, 2 cidades — 1 conectada e 1 isolada —, 2 usinas: gás 100 MW e hidro 50 MW) + casos (mérito, preço = última ligada, racionamento, ilha não recebe, soma zero) e contrato congelado `contracts/power.writes.json`.
+**F1.3 entregue** (ver §7.5): `power_1n.json`, `test_power_block.cpp` e `contracts/power.writes.json`; o bloco de energia agora roda mérito, preço marginal, racionamento, ilha e soma zero em milissegundos, com o mesmo hash do pai.
+
+**Próximo passo — F2.1 (Agricultura):** mover `agriculture.cpp` e `storage.cpp` para `blocks/agri/`, com corpos verbatim e apenas paths/includes/CMake alterados.
