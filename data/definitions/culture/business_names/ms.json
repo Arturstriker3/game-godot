@@ -23,7 +23,8 @@
     "maintenance_repair": "Penyelenggaraan",
     "personal_services": "Kecantikan",
     "leisure_culture": "Kebudayaan",
-    "cleaning_security_waste": "Pembersihan"
+    "cleaning_security_waste": "Pembersihan",
+    "energy": "Elektrik"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Kawalan Serangga",
       "Perkhidmatan",
       "Pengurusan"
+    ],
+    "energy": [
+      "Syarikat Tenaga",
+      "Loji Kuasa",
+      "Rangkaian Elektrik",
+      "Pengagihan Tenaga",
+      "Penjana Tenaga",
+      "Hidroelektrik",
+      "Tenaga Suria",
+      "Tenaga Angin",
+      "Loji Terma",
+      "Perkhidmatan Tenaga"
     ]
   },
   "qualifiers": [

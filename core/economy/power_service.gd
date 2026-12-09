@@ -39,6 +39,16 @@ const HYDRO_PATH := "res://data/definitions/energy/hydro_potential.json"
 const PARAMS_PATH := "res://data/definitions/energy/power_params.json"
 const DEMAND_PATH := "res://data/definitions/energy/national_demand.json"
 const INTERCONNECTS_PATH := "res://data/definitions/energy/interconnects.json"
+## T1 da energia por predio (power_bybuilding_design.md §2.3/§9): intensidade
+## eletrica por produto em MWh/t. DADO declarado; o nucleo so' LE com a flag
+## `rework.power_bybuilding` ON (medicao do status, sem tocar no tick).
+const INTENSITY_PATH := "res://data/definitions/energy/power_intensity_2026.json"
+## Usinas privadas (flag `rework.private_plants`, default OFF): catálogo de
+## 1.074 empresas fictícias (1 campeã estatal + 3 regionais + 2 privadas por
+## nação) e o mix estatal DECLARADO por nação. O segundo só contém a âncora
+## global da IEA 2016; nenhum percentual por país é inventado.
+const COMPANIES_PATH := "res://data/definitions/energy/companies.json"
+const OWNERSHIP_PATH := "res://data/definitions/energy/state_ownership_2026.json"
 
 const HOURS_PER_DAY := 24.0
 const DAYS_PER_YEAR := 365.0
@@ -50,6 +60,9 @@ var _hydro: Dictionary = {}
 var _params: Dictionary = {}
 var _demand: Dictionary = {}
 var _interconnects: Array = []
+var _intensity: Dictionary = {}
+var _energy_companies: Array = []
+var _ownership: Dictionary = {}
 var _loaded := false
 
 
@@ -64,8 +77,97 @@ func load_data() -> bool:
 	_demand = _read_dict(DEMAND_PATH).get("by_nation", {})
 	var links: Variant = _read_dict(INTERCONNECTS_PATH).get("links", [])
 	_interconnects = links if typeof(links) == TYPE_ARRAY else []
+	_intensity = _load_power_intensity()
+	_energy_companies = _load_energy_companies()
+	_ownership = _load_state_ownership()
 	_loaded = true
 	return not _access.is_empty() or not _plants.is_empty()
+
+
+## Tabela MWh/t por produto (`by_product[]`). Linhas `absent` ficam de fora:
+## consumo 0 declarado, nunca um numero inventado. O mapa e' aplicado no nucleo
+## pelo `set_power_intensity` e so' e' LIDO pelo status com a flag ON.
+func _load_power_intensity() -> Dictionary:
+	var doc := _read_dict(INTENSITY_PATH)
+	var rows: Variant = doc.get("by_product", [])
+	var out: Dictionary = {}
+	if typeof(rows) != TYPE_ARRAY:
+		return out
+	for row_value: Variant in rows:
+		if typeof(row_value) != TYPE_DICTIONARY:
+			continue
+		var row: Dictionary = row_value
+		if String(row.get("data_status", "")) == "absent":
+			continue
+		var raw: Variant = row.get("mwh_per_t")
+		if typeof(raw) != TYPE_FLOAT and typeof(raw) != TYPE_INT:
+			continue
+		var value := float(raw)
+		var id := String(row.get("id", ""))
+		if id.is_empty() or value <= 0.0 or not is_finite(value):
+			continue
+		out[id] = value
+	return out
+
+
+## Catálogo de elétricas em ordem DETERMINÍSTICA (nações por tag; empresas na
+## ordem do arquivo, slot 0..5). O núcleo só usa com a flag `private_plants` ON;
+## OFF o `set_energy_companies` é inerte (nenhum campo no save/status).
+func _load_energy_companies() -> Array:
+	var doc := _read_dict(COMPANIES_PATH)
+	var nations: Dictionary = doc.get("nations", {})
+	var tags: Array = nations.keys()
+	tags.sort()
+	var out: Array = []
+	for tag_value: Variant in tags:
+		var tag := String(tag_value)
+		var nation: Dictionary = nations[tag_value]
+		var rows: Variant = nation.get("companies", [])
+		if typeof(rows) != TYPE_ARRAY:
+			continue
+		var slot := 0
+		for row_value: Variant in rows:
+			if typeof(row_value) != TYPE_DICTIONARY:
+				continue
+			var row: Dictionary = row_value
+			var id := String(row.get("id", ""))
+			if id.is_empty():
+				continue
+			out.append({
+				"id": id,
+				"name": String(row.get("name", "")),
+				"nation": tag,
+				"role": String(row.get("role", "")),
+				"owner_kind": String(row.get("owner_kind", "")),
+				"slot": slot,
+			})
+			slot += 1
+	return out
+
+
+## Mix estatal declarado por nação. Só os campos que o núcleo usa; o percentual
+## é o default ancorado na IEA 2016 (nenhum número por país é estimado).
+func _load_state_ownership() -> Dictionary:
+	var doc := _read_dict(OWNERSHIP_PATH)
+	var nations: Variant = doc.get("nations", {})
+	if typeof(nations) != TYPE_DICTIONARY:
+		return {}
+	var out: Dictionary = {}
+	for tag_value: Variant in (nations as Dictionary):
+		var row: Variant = (nations as Dictionary)[tag_value]
+		if typeof(row) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = row
+		out[String(tag_value)] = {
+			"state_share_capacity": float(entry.get(
+				"state_share_capacity", 0.483)),
+			"basis": String(entry.get("basis", "declared_default")),
+			"documented_state_power": bool(entry.get(
+				"documented_state_power", false)),
+			"documented_partial": bool(entry.get(
+				"documented_partial", false)),
+		}
+	return out
 
 
 func _read_dict(path: String) -> Dictionary:
@@ -93,6 +195,14 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		return {"applied": 0, "reason": "core_without_power"}
 	load_data()
 	var only_missing := bool(options.get("only_missing", true))
+	# R6: fração simulada OFICIAL do mundo (R5-D1/R5-D8), calculada do
+	# cenário. O núcleo só a usa no caminho ON (`power_fuel`); o OFF mantém a
+	# fração urbana por nação. Ver docs/economy/power_anchor.md.
+	var power_params: Dictionary = \
+		(_params.get("params", {}) as Dictionary).duplicate()
+	var sim_scale := _declared_sim_scale(cities)
+	if sim_scale > 0.0:
+		power_params["demand_scale"] = sim_scale
 
 	# --- Nações: acesso e perdas T&D (dado real) -----------------------------
 	var nations: Dictionary = {}
@@ -170,8 +280,21 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		if park_total > 0.0:
 			with_park += 1
 
+	# Usinas privadas: o catálogo e o mix declarado precisam existir ANTES do
+	# seed (a fatia por nação roda dentro de `set_power_definitions`). Com a
+	# flag OFF o núcleo ignora e não guarda nada.
+	var energy_companies_applied := 0
+	if sim.has_method("set_energy_companies") \
+			and not _energy_companies.is_empty():
+		energy_companies_applied = int(sim.set_energy_companies(
+			_energy_companies, _ownership))
 	var applied := int(sim.set_power_definitions(nations, city_defs,
-		_params.get("params", {}), only_missing))
+		power_params, only_missing))
+	# T1 (energia por predio): tabela produto -> MWh/t. Nao muda o tick; o
+	# status `by_building` so' a le com `rework.power_bybuilding` ON.
+	var intensity_applied := 0
+	if sim.has_method("set_power_intensity"):
+		intensity_applied = int(sim.set_power_intensity(_intensity))
 	# E5 (D-117): interconexões do ano-base (dado derivado). `only_missing`
 	# preserva as linhas de um save v36; save v35 chega sem elas e recebe o
 	# ano-base aqui (a ausência anterior era declarada).
@@ -185,15 +308,20 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		"cities_with_def": city_defs.size(),
 		"cities_with_park": with_park,
 		"nations": nations.size(),
+		"sim_scale": sim_scale,
 		"nations_with_demand_anchor": anchor_count,
 		"nations_with_generation_calibration": generation_count,
 		"park_mw": total_mw,
 		"park_mw_by_fuel": park_by_fuel,
 		"cap_mw_by_fuel": cap_by_fuel,
 		"cities_with_solar_month": solar_source,
+		"intensity_products": intensity_applied,
 		"only_missing": only_missing,
 		"interconnect_links_data": _interconnects.size(),
 		"interconnect_links_applied": links_applied,
+		"energy_companies_catalog": _energy_companies.size(),
+		"energy_companies_applied": energy_companies_applied,
+		"energy_ownership_nations": _ownership.size(),
 	}
 	if applied == 0:
 		report["reason"] = "save_has_power" if not only_missing else "no_city_def"
@@ -240,6 +368,26 @@ func _nation_anchor(tag: String) -> Dictionary:
 		if not generation.is_empty():
 			out["generation_mwh_year"] = generation
 	return out
+
+
+## R6 — fração simulada OFICIAL do mundo (R5-D1/R5-D8): Σ `sim_population`
+## ÷ Σ `population` do cenário. É a escala do jogo (16,68%); a energia do
+## caminho ON usa essa fração na âncora Ember, no parque e nas interconexões.
+## 0 = cenário sem os dois campos (o núcleo fica na escala legada).
+func _declared_sim_scale(cities: Array) -> float:
+	var simulated := 0.0
+	var total := 0.0
+	for entry: Variant in cities:
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var city: Dictionary = entry
+		var population := float(city.get("population", 0.0))
+		var sim_population := float(city.get("sim_population", 0.0))
+		if population <= 0.0 or sim_population <= 0.0:
+			continue
+		simulated += sim_population
+		total += population
+	return clampf(simulated / total, 0.0, 1.0) if total > 0.0 else 0.0
 
 
 ## Texto tolerante a `null` do JSON (nunca converte null em "<null>").

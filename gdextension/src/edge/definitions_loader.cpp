@@ -750,6 +750,40 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.firms_own_cash requer rework.regional_cash: flag "
 			"firms_own_cash tratada como desligada");
 	}
+	// Leva P (etapa 1): `power_fuel` - combustivel da usina DENTRO do mercado
+	// (demanda postada antes das camadas de comercio), massa em t/MWh e folha
+	// da usina no salario-dia do mundo. Default DESLIGADO: sem o bloco/chave o
+	// mundo, o save e o status ficam como antes.
+	const Dictionary power_fuel_block = values.get("power_fuel", Dictionary());
+	sim_core_.set_power_fuel(bool(power_fuel_block.get("enabled", false)));
+	// Usinas privadas (flag `rework.private_plants`, default DESLIGADO e
+	// dependente de `power_fuel`). Sem o bloco/chave o mundo, o save e o
+	// status ficam como antes. Inválida: erro visível e flag tratada como
+	// desligada (mesma convenção de firms_own_cash/national_treasury).
+	const Dictionary private_plants_block =
+		values.get("private_plants", Dictionary());
+	const bool private_plants_enabled =
+		bool(private_plants_block.get("enabled", false));
+	sim_core_.set_private_plants(private_plants_enabled);
+	if (private_plants_enabled && !ws_.power_fuel) {
+		UtilityFunctions::push_error(
+			"rework.private_plants requer rework.power_fuel: flag "
+			"private_plants tratada como desligada");
+	}
+	// T1 da energia por predio: `power_bybuilding` (desenho §7.1) e' um bloco
+	// com `enabled` (o CLI pode passar o booleano direto). Default DESLIGADO:
+	// sem a chave o tick/status ficam como antes; ON so' publica a medicao
+	// `by_building`, nenhum comportamento muda.
+	const Variant power_bybuilding_value =
+		values.get("power_bybuilding", false);
+	bool power_bybuilding_enabled = false;
+	if (power_bybuilding_value.get_type() == Variant::DICTIONARY) {
+		power_bybuilding_enabled = bool(
+			Dictionary(power_bybuilding_value).get("enabled", false));
+	} else {
+		power_bybuilding_enabled = bool(power_bybuilding_value);
+	}
+	sim_core_.set_power_bybuilding(power_bybuilding_enabled);
 	// R2a: `banks` (capital/depositos). Defaults DESLIGADOS: sem o bloco o
 	// mundo e o atual. As sub-flags dependem de `enabled` e `regional_cash`
 	// (validado no core, que registra `banks_rework.config_error`).
@@ -838,6 +872,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// derivado dos portos. Default COMPILADO false; a sanitizacao abaixo
 	// exige o combo do dia 0 + portos reais (dado de capacidade).
 	external.port_budget = bool(external_block.get("port_budget", false));
+	// ESCALA §19.13 (rework.external.b2b_v1): canal de fluxo B2B. Default
+	// COMPILADO false; por ser composicao das camadas, exige national_layer e
+	// world_trade (sem uma delas o loader desliga e avisa).
+	external.b2b_v1 = bool(external_block.get("b2b_v1",
+		external_block.get("b2b", false)));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
 	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados
@@ -857,6 +896,15 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"rework.external.services_grant requer world_trade: flag tratada "
 			"como desligada");
 		external.services_grant = false;
+	}
+	// ESCALA §19.13: o B2B e' composicao nacional + mundial. Com qualquer uma
+	// OFF a flag e' tratada como desligada (mundo identico ao sem ela).
+	if (external.b2b_v1
+			&& !(external.national_layer && external.world_trade)) {
+		UtilityFunctions::push_error(
+			"rework.external.b2b_v1 requer national_layer + world_trade: "
+			"flag tratada como desligada");
+		external.b2b_v1 = false;
 	}
 	sim_core_.set_external_rework(external);
 	// R4 (rework.prices): flags do pilar de precos. Defaults COMPILADOS OFF:
@@ -951,6 +999,15 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	}
 	sim_core_.set_investment_endogenous(investment_on);
 	sim_core_.set_investment_industry(industry_on);
+	// §2.1/§2.2/§2.3 (R6): manutencao declarada, demolicao com sucata e as
+	// duas alavancas de infra. Default COMPILADO false e nenhuma chave no
+	// rework.json antes desta leva: OFF mantem o mundo byte a byte.
+	ws_.plant_maintenance = bool(values.get("plant_maintenance", false));
+	ws_.maintenance_efficiency =
+		bool(values.get("maintenance_efficiency", false));
+	ws_.demolition_scrap = bool(values.get("demolition_scrap", false));
+	ws_.infra_production = bool(values.get("infra_production", false));
+	ws_.infra_freight = bool(values.get("infra_freight", false));
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -1418,6 +1475,8 @@ Dictionary EconomySim::get_goods_seed_info() const {
 	out["root_local_by_good"] = root_map(report.root_local_by_good);
 	out["root_data_by_good"] = root_map(report.root_data_by_good);
 	out["root_imported_by_good"] = root_map(report.root_imported_by_good);
+	// §17.16 religado: estoque de abertura do fertilizante (primeira janela).
+	out["fertilizer_bootstrap_t"] = report.fertilizer_bootstrap_t;
 	Dictionary coverage;
 	for (const auto& row : report.coverage) {
 		coverage[String(row.first.c_str())] = row.second;
@@ -1777,6 +1836,17 @@ Dictionary EconomySim::get_rework_params() const {
 		firms["config_error"] = String(ws_.firms_config_error.c_str());
 	}
 	out["firms_own_cash"] = firms;
+	// Usinas privadas: só publica a chave quando a flag/erro existe. No OFF
+	// default o dicionário continua byte-idêntico ao anterior.
+	if (ws_.private_plants || !ws_.private_plants_config_error.empty()) {
+		Dictionary private_plants;
+		private_plants["enabled"] = ws_.private_plants;
+		if (!ws_.private_plants_config_error.empty()) {
+			private_plants["config_error"] =
+				String(ws_.private_plants_config_error.c_str());
+		}
+		out["private_plants"] = private_plants;
+	}
 	// R2a: bloco `banks` (flags, parâmetros e diagnóstico do seed).
 	Dictionary banks;
 	banks["enabled"] = ws_.banks_rework.enabled;
@@ -1835,6 +1905,7 @@ Dictionary EconomySim::get_rework_params() const {
 	external["grant_sunset"] = ws_.external_rework.grant_sunset;
 	external["bop"] = ws_.external_rework.bop;
 	external["port_budget"] = ws_.external_rework.port_budget;
+	external["b2b_v1"] = ws_.external_rework.b2b_v1;
 	out["external"] = external;
 	// R4a0 (rework.prices): flags e defaults declarados (todos OFF por
 	// padrao). `config_note` so aparece quando a combinacao foi rejeitada.
@@ -1892,6 +1963,12 @@ Dictionary EconomySim::get_rework_params() const {
 	out["investment_endogenous"] = ws_.investment_endogenous;
 	out["investment_endogenous_industry"] =
 		ws_.investment_endogenous_industry;
+	// §2.1/§2.2/§2.3 (R6): estado efetivo das flags declaradas.
+	out["plant_maintenance"] = ws_.plant_maintenance;
+	out["maintenance_efficiency"] = ws_.maintenance_efficiency;
+	out["demolition_scrap"] = ws_.demolition_scrap;
+	out["infra_production"] = ws_.infra_production;
+	out["infra_freight"] = ws_.infra_freight;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

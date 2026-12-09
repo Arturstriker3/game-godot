@@ -86,6 +86,325 @@ int power_build_days(const PowerParams& params, int fuel) {
 	return std::max(0, params.build_days_plant);
 }
 
+EnergyCompany* find_energy_company(WorldState& ws, const std::string& id) {
+	for (EnergyCompany& company : ws.energy_companies) {
+		if (company.id == id) {
+			return &company;
+		}
+	}
+	return nullptr;
+}
+
+const EnergyCompany* find_energy_company(const WorldState& ws,
+		const std::string& id) {
+	for (const EnergyCompany& company : ws.energy_companies) {
+		if (company.id == id) {
+			return &company;
+		}
+	}
+	return nullptr;
+}
+
+bool energy_company_is_state(const EnergyCompany& company) {
+	return company.kind == "state";
+}
+
+namespace {
+
+// Fatiamento exato do parque por nação (§3.3 do desenho). Roda UMA vez no
+// seed, depois de todas as usinas do mundo existirem e antes de `after_load`.
+// Ordena por (MW desc, city_id asc, fuel asc, id asc) e consome os alvos na
+// ordem [national, regional1..3, private1..2]. Cada pedaço vira uma usina com
+// id `<original>-o<slot>`; MW/capex/jobs são proporcionais e o dinheiro nasce
+// em 0 (a receita B1 começa no primeiro dia de operação).
+void seed_private_plants(WorldState& ws) {
+	if (!ws.private_plants || ws.energy_companies.empty()
+			|| ws.power_plants.empty()) {
+		return;
+	}
+	std::map<std::string, std::vector<int>> companies_by_nation;
+	for (std::size_t index = 0; index < ws.energy_companies.size(); ++index) {
+		const EnergyCompany& company = ws.energy_companies[index];
+		if (company.nation.empty()) {
+			continue;
+		}
+		companies_by_nation[company.nation].push_back(
+			static_cast<int>(index));
+	}
+	for (auto& row : companies_by_nation) {
+		std::sort(row.second.begin(), row.second.end(),
+			[&ws](int a, int b) {
+				const EnergyCompany& ca = ws.energy_companies[
+					static_cast<std::size_t>(a)];
+				const EnergyCompany& cb = ws.energy_companies[
+					static_cast<std::size_t>(b)];
+				if (ca.slot != cb.slot) {
+					return ca.slot < cb.slot;
+				}
+				return ca.id < cb.id;
+			});
+	}
+	std::map<std::string, std::vector<int>> plants_by_nation;
+	for (std::size_t index = 0; index < ws.power_plants.size(); ++index) {
+		const PowerPlant& plant = ws.power_plants[index];
+		if (plant.city_index < 0
+				|| plant.city_index >= static_cast<int>(ws.cities.size())
+				|| !(plant.mw > 0.0)) {
+			continue;
+		}
+		plants_by_nation[
+			ws.cities[static_cast<std::size_t>(plant.city_index)].nation]
+			.push_back(static_cast<int>(index));
+	}
+	std::map<int, std::vector<PowerPlant>> replacements;
+	bool sliced_any = false;
+	for (const auto& row : plants_by_nation) {
+		const std::string& nation = row.first;
+		const auto companies_found = companies_by_nation.find(nation);
+		const auto ownership_found = ws.state_ownership.find(nation);
+		if (companies_found == companies_by_nation.end()
+				|| ownership_found == ws.state_ownership.end()
+				|| companies_found->second.size() != 6) {
+			// Sem 6 empresas/mix declarado: ausência declarada, usinas ficam no
+			// caminho legado de estado (o status publica a lacuna).
+			continue;
+		}
+		std::vector<int> order = row.second;
+		std::sort(order.begin(), order.end(), [&ws](int a, int b) {
+			const PowerPlant& pa =
+				ws.power_plants[static_cast<std::size_t>(a)];
+			const PowerPlant& pb =
+				ws.power_plants[static_cast<std::size_t>(b)];
+			if (pa.mw != pb.mw) {
+				return pa.mw > pb.mw;
+			}
+			const City& ca =
+				ws.cities[static_cast<std::size_t>(pa.city_index)];
+			const City& cb =
+				ws.cities[static_cast<std::size_t>(pb.city_index)];
+			if (ca.id != cb.id) {
+				return ca.id < cb.id;
+			}
+			if (pa.fuel != pb.fuel) {
+				return pa.fuel < pb.fuel;
+			}
+			return pa.id < pb.id;
+		});
+		double total_mw = 0.0;
+		for (const int plant_index : order) {
+			total_mw += ws.power_plants[
+				static_cast<std::size_t>(plant_index)].mw;
+		}
+		if (!(total_mw > 0.0)) {
+			continue;
+		}
+		const double state_share = std::clamp(
+			ownership_found->second.state_share_capacity, 0.0, 1.0);
+		const double private_share = (1.0 - state_share) / 5.0;
+		double target[6] = {};
+		double target_sum = 0.0;
+		for (int slot = 0; slot < 5; ++slot) {
+			target[slot] = (slot == 0 ? state_share : private_share)
+				* total_mw;
+			target_sum += target[slot];
+		}
+		// Último papel leva o resto EXATO: a soma dos alvos é total_mw.
+		target[5] = std::max(0.0, total_mw - target_sum);
+		std::vector<std::vector<PowerPlant>> pieces(order.size());
+		const double eps = 1e-9 * std::max(1.0, total_mw);
+		std::size_t pointer = 0;
+		double remaining = ws.power_plants[
+			static_cast<std::size_t>(order[0])].mw;
+		for (int slot = 0; slot < 6; ++slot) {
+			double need = target[slot];
+			int company_index = companies_found->second[
+				static_cast<std::size_t>(slot)];
+			const EnergyCompany& company = ws.energy_companies[
+				static_cast<std::size_t>(company_index)];
+			while (need > eps && pointer < order.size()) {
+				const int plant_index = order[pointer];
+				const PowerPlant& original =
+					ws.power_plants[static_cast<std::size_t>(plant_index)];
+				const double take = std::min(need, remaining);
+				if (take > eps) {
+					PowerPlant slice = original;
+					const double fraction = original.mw > 0.0
+						? take / original.mw : 0.0;
+					slice.mw = take;
+					slice.capex = original.capex * fraction;
+					slice.jobs = original.jobs * fraction;
+					slice.cash = 0.0;
+					slice.id = original.id + "-o" + std::to_string(slot);
+					slice.owner_company = company.id;
+					slice.owner_group.clear();
+					pieces[pointer].push_back(std::move(slice));
+					remaining -= take;
+					need -= take;
+				}
+				if (remaining <= eps) {
+					pointer += 1;
+					remaining = pointer < order.size()
+						? ws.power_plants[
+							static_cast<std::size_t>(order[pointer])].mw
+						: 0.0;
+				}
+			}
+		}
+		bool nation_sliced = false;
+		for (std::size_t position = 0; position < order.size(); ++position) {
+			if (pieces[position].empty()) {
+				continue;
+			}
+			replacements[order[position]] = std::move(pieces[position]);
+			nation_sliced = true;
+		}
+		sliced_any = sliced_any || nation_sliced;
+	}
+	if (!sliced_any) {
+		return;
+	}
+	std::vector<PowerPlant> rebuilt;
+	rebuilt.reserve(ws.power_plants.size() + 8);
+	for (std::size_t index = 0; index < ws.power_plants.size(); ++index) {
+		const auto found = replacements.find(static_cast<int>(index));
+		if (found != replacements.end()) {
+			for (PowerPlant& slice : found->second) {
+				rebuilt.push_back(std::move(slice));
+			}
+		} else {
+			rebuilt.push_back(std::move(ws.power_plants[index]));
+		}
+	}
+	ws.power_plants.swap(rebuilt);
+	ws.energy_seed_mode = "sliced_exact";
+}
+
+} // namespace
+
+// Save antigo com parque já semeado (sem dono nominal) e usina nova concluída
+// depois do dia 0: atribui usinas INTEIRAS pelo maior déficit de alvo. Não
+// re-semeia MW/capex nem move dinheiro; só metadado. Idempotente.
+void assign_energy_owners(WorldState& ws) {
+	if (!ws.private_plants || ws.energy_companies.empty()
+			|| ws.power_plants.empty()) {
+		return;
+	}
+	std::map<std::string, std::vector<int>> companies_by_nation;
+	for (std::size_t index = 0; index < ws.energy_companies.size(); ++index) {
+		const EnergyCompany& company = ws.energy_companies[index];
+		if (company.nation.empty()) {
+			continue;
+		}
+		companies_by_nation[company.nation].push_back(
+			static_cast<int>(index));
+	}
+	for (auto& row : companies_by_nation) {
+		std::sort(row.second.begin(), row.second.end(),
+			[&ws](int a, int b) {
+				const EnergyCompany& ca = ws.energy_companies[
+					static_cast<std::size_t>(a)];
+				const EnergyCompany& cb = ws.energy_companies[
+					static_cast<std::size_t>(b)];
+				if (ca.slot != cb.slot) {
+					return ca.slot < cb.slot;
+				}
+				return ca.id < cb.id;
+			});
+	}
+	std::map<std::string, std::vector<int>> plants_by_nation;
+	for (std::size_t index = 0; index < ws.power_plants.size(); ++index) {
+		PowerPlant& plant = ws.power_plants[index];
+		if (plant.city_index < 0
+				|| plant.city_index >= static_cast<int>(ws.cities.size())
+				|| !(plant.mw > 0.0)) {
+			continue;
+		}
+		const std::string& nation =
+			ws.cities[static_cast<std::size_t>(plant.city_index)].nation;
+		plants_by_nation[nation].push_back(static_cast<int>(index));
+	}
+	bool assigned_any = false;
+	for (auto& row : plants_by_nation) {
+		const auto companies_found = companies_by_nation.find(row.first);
+		const auto ownership_found = ws.state_ownership.find(row.first);
+		if (companies_found == companies_by_nation.end()
+				|| ownership_found == ws.state_ownership.end()
+				|| companies_found->second.size() != 6) {
+			continue;
+		}
+		std::vector<int>& companies = companies_found->second;
+		std::vector<int> unassigned;
+		double total_mw = 0.0;
+		double assigned_mw[6] = {};
+		for (const int plant_index : row.second) {
+			PowerPlant& plant =
+				ws.power_plants[static_cast<std::size_t>(plant_index)];
+			total_mw += plant.mw;
+			const auto company_slot = std::find_if(
+				companies.begin(), companies.end(),
+				[&ws, &plant](int company_index) {
+					return ws.energy_companies[
+						static_cast<std::size_t>(company_index)].id
+						== plant.owner_company;
+				});
+			if (company_slot != companies.end()) {
+				const std::size_t slot = static_cast<std::size_t>(
+					company_slot - companies.begin());
+				assigned_mw[slot] += plant.mw;
+			} else if (plant.owner_company.empty()
+					&& plant.owner_group.empty()) {
+				unassigned.push_back(plant_index);
+			}
+		}
+		if (unassigned.empty() || !(total_mw > 0.0)) {
+			continue;
+		}
+		const double state_share = std::clamp(
+			ownership_found->second.state_share_capacity, 0.0, 1.0);
+		double target[6] = {};
+		double target_sum = 0.0;
+		for (int slot = 0; slot < 5; ++slot) {
+			target[slot] = (slot == 0 ? state_share
+				: (1.0 - state_share) / 5.0) * total_mw;
+			target_sum += target[slot];
+		}
+		target[5] = std::max(0.0, total_mw - target_sum);
+		std::sort(unassigned.begin(), unassigned.end(),
+			[&ws](int a, int b) {
+				const PowerPlant& pa =
+					ws.power_plants[static_cast<std::size_t>(a)];
+				const PowerPlant& pb =
+					ws.power_plants[static_cast<std::size_t>(b)];
+				if (pa.mw != pb.mw) {
+					return pa.mw > pb.mw;
+				}
+				return pa.id < pb.id;
+			});
+		for (const int plant_index : unassigned) {
+			int chosen = 0;
+			double best = -1e300;
+			for (int slot = 0; slot < 6; ++slot) {
+				const double deficit = target[slot] - assigned_mw[slot];
+				if (deficit > best + 1e-12) {
+					best = deficit;
+					chosen = slot;
+				}
+			}
+			PowerPlant& plant =
+				ws.power_plants[static_cast<std::size_t>(plant_index)];
+			const EnergyCompany& company = ws.energy_companies[
+				static_cast<std::size_t>(companies[
+					static_cast<std::size_t>(chosen)])];
+			plant.owner_company = company.id;
+			assigned_mw[chosen] += plant.mw;
+			assigned_any = true;
+		}
+	}
+	if (assigned_any) {
+		ws.energy_seed_mode = "whole_plant_legacy_save";
+	}
+}
+
 void apply_power_plant_project(WorldState& ws,
 		const ConstructionProject& project) {
 	if (ws.power_cities.size() != ws.cities.size()) {
@@ -122,7 +441,14 @@ void apply_power_plant_project(WorldState& ws,
 		plant.cf_base = power_local_cf(ws.power_params, plant.fuel,
 			solar_mean, state.wind_ms);
 		plant.jobs = plant.mw * 0.4;
-		plant.wage = 20.0;
+		// Leva P (etapa 1 / P-D7): o 20,0 fixo era 362x o salario-dia do mundo
+		// (`salary_day_xgs` ~ 0,0553). Com a flag ligada a folha da usina nova
+		// segue a ancora salarial derivada do proprio sim (a mesma de D-118);
+		// desligada, o caminho anterior bit a bit.
+		plant.wage = ws.power_fuel
+			? (ws.power_params.salary_day_xgs > 0.0
+				? ws.power_params.salary_day_xgs : kLaborWageInitial)
+			: 20.0;
 		plant.built_day = ws.day;
 		ws.power_plants.push_back(plant);
 		after_load(ws);
@@ -171,6 +497,11 @@ void PowerParams::apply(const std::map<std::string, double>& v) {
 	get("voll_multiple", voll_multiple);
 	get("retail_network_share", retail_network_share);
 	get("retail_scarcity_days", retail_scarcity_days);
+	// R6: nível de partida e escala simulada do caminho ON (docs/economy/
+	// power_anchor.md). Lidos sempre; só usados com `power_fuel` ON.
+	get("price_anchor", price_anchor);
+	get("retail_network_share_on", retail_network_share_on);
+	get("demand_scale", demand_scale);
 	get("build_share_demand", build_share_demand);
 	get("thermal_cap_multiple", thermal_cap_multiple);
 	get("capex_per_mw_line", capex_per_mw_line_sd);
@@ -226,6 +557,12 @@ void PowerParams::apply(const std::map<std::string, double>& v) {
 	price_ceiling_sd = std::max(price_floor_sd, price_ceiling_sd);
 	retail_network_share = std::clamp(retail_network_share, 0.0, 0.9);
 	retail_scarcity_days = std::max(0.0, retail_scarcity_days);
+	// R6: nunca 0 no preço (o custo marginal não colapsa); a escala é uma
+	// fração do mundo (0 = legado no caminho OFF).
+	price_anchor = std::clamp(price_anchor, 0.01, 10.0);
+	retail_network_share_on = std::clamp(
+		retail_network_share_on, 0.0, 0.9);
+	demand_scale = std::clamp(demand_scale, 0.0, 1.0);
 	loss_floor_pct = std::clamp(loss_floor_pct, 0.0, 50.0);
 	loss_max_pct = std::clamp(loss_max_pct, loss_floor_pct, 80.0);
 	kwh_per_capita_day = std::max(0.0, kwh_per_capita_day);
@@ -512,7 +849,11 @@ void seed(WorldState& ws, const PowerParams& params,
 			def = city_found->second;
 		}
 		// Parque e teto do dado nacional na escala da economia simulada.
-		const double scale = nation_scale(city.nation);
+		// R6: com `power_fuel` ON a escala é a fração simulada OFICIAL do
+		// mundo (Σ sim_population/Σ population, R5-D1/R5-D8), não a fração
+		// urbana por nação; OFF mantém a fração simulada/exibida legada.
+		const double scale = power_scale_fraction(params, ws.power_fuel,
+			nation_scale(city.nation));
 		for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
 			def.park[fuel] = std::max(0.0, def.park[fuel]) * scale;
 			def.cap[fuel] = std::max(0.0, def.cap[fuel]) * scale;
@@ -598,7 +939,12 @@ void seed(WorldState& ws, const PowerParams& params,
 			plant.capex = mw * money.capex_per_mw[fuel];
 			plant.opex_per_mwh = money.opex_per_mwh[fuel];
 			plant.jobs = mw * 0.4;
-			plant.wage = 20.0;
+			// Leva P (etapa 1 / P-D7): folha ancorada no salario-dia do mundo
+			// (o 20,0 fixo era 362x). OFF mantem o valor anterior bit a bit.
+			plant.wage = ws.power_fuel
+				? (money.salary_day_xgs > 0.0
+					? money.salary_day_xgs : kLaborWageInitial)
+				: 20.0;
 			plant.built_day = ws.day;
 			plant.initial = true;
 			ws.power_plants.push_back(plant);
@@ -630,6 +976,9 @@ void seed(WorldState& ws, const PowerParams& params,
 			grid.isolated += 1;
 		}
 	}
+	// Usinas privadas: fatia exata do parque entre as 6 empresas da nação
+	// (só com a flag ON; OFF não toca em nenhuma usina).
+	seed_private_plants(ws);
 	ws.power_ready = !ws.power_cities.empty();
 	after_load(ws);
 }
@@ -645,6 +994,119 @@ void SimCore::set_power_definitions(const PowerParams& params,
 
 void SimCore::set_power_params(const std::map<std::string, double>& values) {
 	ws_.power_params.apply(values);
+}
+
+void SimCore::set_power_bybuilding(bool enabled) {
+	// T2: a flag liga composicao/elasticidade/custo por predio no tick e o
+	// status `by_building`; OFF mantem o caminho anterior bit a bit.
+	ws_.power_bybuilding = enabled;
+}
+
+void SimCore::set_power_intensity(
+		const std::map<std::string, double>& values) {
+	// Dado declarado (`power_intensity_2026.json`): so' entram produtos com
+	// valor finito e > 0; `absent` fica fora do mapa (consumo 0).
+	ws_.power_intensity_mwh_per_t.clear();
+	for (const auto& row : values) {
+		if (row.first.empty() || !std::isfinite(row.second)
+				|| row.second <= 0.0) {
+			continue;
+		}
+		ws_.power_intensity_mwh_per_t[row.first] = row.second;
+	}
+}
+
+void SimCore::set_power_fuel(bool enabled) {
+	// Leva P (etapa 1): liga a compra do combustivel DENTRO do mercado (demanda
+	// postada em `phase_power`, antes das camadas de comercio), a massa em
+	// t/MWh e a folha da usina ancorada no salario-dia do mundo. Sem flag o
+	// caminho anterior continua bit a bit (save, status e digest).
+	ws_.power_fuel = enabled;
+	if (!enabled) {
+		ws_.power_fuel_demand.clear();
+		// Usinas privadas dependem do B1: sem ele a flag é tratada como
+		// desligada (config inválida declarada no log/status).
+		if (ws_.private_plants) {
+			ws_.private_plants = false;
+			ws_.private_plants_config_error =
+				"rework.private_plants requer rework.power_fuel";
+			ws_.energy_companies.clear();
+			ws_.state_ownership.clear();
+			ws_.energy_seed_mode = "whole_plant_legacy_save";
+		}
+	}
+}
+
+void SimCore::set_private_plants(bool enabled) {
+	if (!enabled) {
+		ws_.private_plants = false;
+		ws_.private_plants_config_error.clear();
+		ws_.energy_companies.clear();
+		ws_.state_ownership.clear();
+		ws_.energy_seed_mode = "whole_plant_legacy_save";
+		return;
+	}
+	if (!ws_.power_fuel) {
+		// Mesma convenção de firms_own_cash/national_treasury: erro visível,
+		// flag tratada como desligada.
+		ws_.private_plants = false;
+		ws_.private_plants_config_error =
+			"rework.private_plants requer rework.power_fuel";
+		return;
+	}
+	ws_.private_plants = true;
+	ws_.private_plants_config_error.clear();
+}
+
+int SimCore::set_energy_companies(
+		const std::vector<EnergyCompany>& companies,
+		const std::map<std::string, StateOwnershipDef>& ownership) {
+	if (!ws_.private_plants) {
+		// OFF é inerte: nem catálogo nem mix são guardados no mundo.
+		return 0;
+	}
+	// Merge por id: um save ON que já tem caixa/contabilidade não pode ser
+	// zerado quando o PowerService reaplica o catálogo no boot.
+	std::map<std::string, std::size_t> existing;
+	for (std::size_t index = 0; index < ws_.energy_companies.size(); ++index) {
+		existing[ws_.energy_companies[index].id] = index;
+	}
+	for (const EnergyCompany& incoming : companies) {
+		if (incoming.id.empty() || incoming.nation.empty()) {
+			continue;
+		}
+		const auto found = existing.find(incoming.id);
+		if (found != existing.end()) {
+			EnergyCompany& company =
+				ws_.energy_companies[found->second];
+			if (!incoming.name.empty()) {
+				company.name = incoming.name;
+			}
+			company.nation = incoming.nation;
+			company.role = incoming.role;
+			company.kind = incoming.kind;
+			company.slot = incoming.slot;
+			continue;
+		}
+		EnergyCompany company = incoming;
+		// Definição de catálogo não traz dinheiro nem história.
+		company.cash = 0.0;
+		company.revenue_total = 0.0;
+		company.cost_total = 0.0;
+		company.last_day_revenue = 0.0;
+		company.last_day_cost = 0.0;
+		company.last_invest_day = -1000000;
+		existing[company.id] = ws_.energy_companies.size();
+		ws_.energy_companies.push_back(std::move(company));
+	}
+	if (!ownership.empty()) {
+		ws_.state_ownership = ownership;
+	}
+	return static_cast<int>(ws_.energy_companies.size());
+}
+
+void SimCore::set_private_plants_config_error(const std::string& error) {
+	ws_.private_plants_config_error = error;
 }
 
 bool SimCore::build_power_plant(const std::string& city_id,

@@ -23,7 +23,8 @@
     "maintenance_repair": "Gyara",
     "personal_services": "Ayyukan Kai",
     "leisure_culture": "Nishaɗi",
-    "cleaning_security_waste": "Tsaftacewa"
+    "cleaning_security_waste": "Tsaftacewa",
+    "energy": "Wuta"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Kamfanin Wanke Mota",
       "Kamfanin Kula da Gine-gine",
       "Kamfanin Tsabtace Gida"
+    ],
+    "energy": [
+      "Kamfanin Wutar Lantarki",
+      "Tashar Wuta",
+      "Sadarwar Wuta",
+      "Rarraba Wuta",
+      "Samar da Wuta",
+      "Wutar Ruwa",
+      "Wutar Rana",
+      "Wutar Iska",
+      "Tashar Zafi",
+      "Ayyukan Makamashi"
     ]
   },
   "qualifiers": [

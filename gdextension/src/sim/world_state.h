@@ -605,6 +605,13 @@ struct ExternalRework {
 	// tetos de CONTAGEM viram instrumentacao (a guarda de laco vem da frota).
 	// Configuracao de fluxo: nao vai ao save.
 	bool port_budget = false;
+	// ESCALA §19.13 (rework.external.b2b_v1): canal de FLUXO comprador-grande
+	// -> produtor. Default FALSE; exige `national_layer` e `world_trade` (o
+	// loader desliga e avisa quando o combo nao vale). Ligado, o contrato de
+	// fluxo roda antes do spot nas camadas nacional/mundial, sem o proxy por
+	// habitante, e alimenta o alvo do produtor com um termo de fluxo. OFF =
+	// nenhuma fase/campo novo (bit-identico ao mundo sem a flag).
+	bool b2b_v1 = false;
 	// R3d (§2.7, decisao do dono de 28/11/2026): tetos em serie da renda de
 	// subsistencia, so com `services_grant`.
 	//  1) fluxo: grant_nominal <= `grant_share_cap` x `M_exX` (0,25%/dia);
@@ -1395,6 +1402,10 @@ struct WorldState {
 	// Tesouro e o unico caixa publico sob a flag.
 	double treasury_collected_total = 0.0;
 	double treasury_spent_total = 0.0;
+	// Usinas privadas: lucro da campeã estatal creditado como DIVIDENDO no
+	// Tesouro (não é imposto; a identidade nova é
+	// `arrecadado + dividendos == gasto + saldo`). Só existe com a flag ON.
+	double treasury_dividend_total = 0.0;
 	// Configuracao invalida (treasury ON sem regional_cash ON): mensagem para
 	// o log/status; a flag e tratada como desligada.
 	std::string treasury_config_error;
@@ -1606,6 +1617,15 @@ struct WorldState {
 	// teste de sazonalidade.
 	double agri_delivered_today = 0.0;
 	int agri_harvests_today = 0;
+	// §17.16 religado: fertilizante comprado pela lavoura no plantio hoje
+	// (toneladas). Medição do dia, não é estado de save; só é publicado com
+	// `day0_goods` ON para o status OFF continuar bit-idêntico.
+	double agri_fertilizer_today = 0.0;
+	// F2 (B2B): o mesmo consumo do dia, por nacao. O alvo do produtor de
+	// fertilizante/fosfato usa o CONSUMIDO (compra real da lavoura), nao o
+	// posted dos planos. Runtime puro: a lavoura roda antes da producao e
+	// reescreve o mapa todo dia; nao entra no save.
+	std::map<std::string, double> agri_fertilizer_today_by_nation;
 	// B5 (D-089) - gancho de LABORATÓRIO (set_balance): penalidade MÁXIMA de
 	// acesso (estrada 0) usada por `SimCore::infra_access_multiplier`. Padrão =
 	// kInfraAccessPenaltyMax; só o A/B da infra a zera para isolar o frete.
@@ -1832,6 +1852,29 @@ struct WorldState {
 	// depreciacao/saida e ociosidade D-083). A mestra continua dona do bloco
 	// de estado; OFF em qualquer uma mantem o mundo byte-identico.
 	bool investment_endogenous_industry = false;
+	// §2.1 (rework.plant_maintenance, default false): declara/contabiliza a
+	// manutencao de TODA planta com `capital_per_capacity` valido no custo,
+	// na margem/EMA e no resultado (o caixa continua debitado no fechamento
+	// mensal do b2). OFF = nenhum calculo/campo novo no caminho do dia.
+	bool plant_maintenance = false;
+	// §2.1 (rework.maintenance_efficiency, default false): curva DIARIA de
+	// degradacao da eficiencia enquanto a manutencao mensal nao e' paga,
+	// ate' `crisis.mothball_efficiency_retention` no horizonte
+	// `crisis.mothball_days`. Reusa os numeros da D-126; nao substitui o
+	// gatilho de hibernacao (`loss_days`).
+	bool maintenance_efficiency = false;
+	// §2.2 (rework.demolition_scrap, default false): comando `demolish` com
+	// sucata = book x `crisis.auction_discount` (30%, reusa D-126), paga pelo
+	// setor de servicos e creditada ao dono (dinheiro conservado).
+	bool demolition_scrap = false;
+	// §2.3 (rework.infra_production, default false): multiplica o teto da
+	// planta INDUSTRIAL (recipe >= 0) por `infra_productivity_multiplier`
+	// (1,0-1,30, o mesmo helper do primario/B5).
+	bool infra_production = false;
+	// §2.3 (rework.infra_freight, default false): multiplica o frete RODOVIARIO
+	// (truck) por `infra_access_multiplier` da regiao de ORIGEM (1,0-1,30).
+	// Navio/aviao ficam em 1,0 (a estrada nao governa o modal).
+	bool infra_freight = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.
@@ -2041,10 +2084,123 @@ struct WorldState {
 	bool power_interconnects_ready = false;
 	bool power_ready = false;
 	double power_cash = 0.0;
+	// ------------------------------------------------------------------
+	// USINAS PRIVADAS (flag `rework.private_plants`, dependente de power_fuel).
+	// OFF = nenhum campo é criado/escrito e o caminho B1 fica byte-idêntico.
+	// ON: o parque é fatiado entre as 6 empresas do `companies.json` por nação
+	// (campeã estatal com S e as 5 domésticas com (1-S)/5) e o resíduo do dia
+	// é varrido para o dono (Tesouro/cidade ou caixa da empresa). O caixa da
+	// empresa é dinheiro do mundo (money_total/balanço/alocação).
+	// ------------------------------------------------------------------
+	bool private_plants = false;
+	std::string private_plants_config_error;
+	std::vector<EnergyCompany> energy_companies;
+	// Mix declarado por nação lido de `state_ownership_2026.json`. Só é usado
+	// com a flag ON; não é dado observado (default ancorado na IEA 2016).
+	std::map<std::string, StateOwnershipDef> state_ownership;
+	// Modo da semeadura publicado no status: `sliced_exact` (mundo novo, fatia
+	// exata) ou `whole_plant_legacy_save` (save antigo, usina inteira pelo
+	// maior déficit de alvo). Persistido só com a flag ON.
+	std::string energy_seed_mode = "whole_plant_legacy_save";
 	// R1c (diagnostico, QA t177): custo de geracao do dia que o pool do setor
 	// eletrico nao pagou (perda declarada, nao divida). Derivado; so status/
 	// sonda, nao entra no save.
 	double power_cost_unpaid = 0.0;
+	// Leva P (etapa 1 / P-D1/P1/P4): combustivel da usina DENTRO do mercado
+	// (demanda postada antes de production/national/world/trade), massa em
+	// t/MWh (o espelho legado declara t/kWh) e salario da usina ancorado no
+	// salario-dia do mundo (`salary_day_xgs`), nao no 20,0 fixo. LIGADA so'
+	// pelo bloco `power_fuel` do rework/CLI; DESLIGADA = caminho anterior bit
+	// a bit (nenhuma chave nova no save/status, nenhum sinal no mercado).
+	bool power_fuel = false;
+	// Demanda de combustivel do dia por cidade x produto (t/dia), montada no
+	// fim de `phase_power` e lida por `city_input_demand` (a lista que a
+	// camada nacional/mundial usa como alvo de estoque). Derivada; nao vai ao
+	// save; vazia com a flag OFF.
+	std::vector<double> power_fuel_demand;
+	// Contadores do dia por fonte (t): consumido, comprado do estoque local e
+	// importado (fallback apos o comercio). Derivados; so' status/sonda.
+	double power_fuel_consumed_t[kPowerFuelCount] = {};
+	double power_fuel_local_t[kPowerFuelCount] = {};
+	double power_fuel_import_t[kPowerFuelCount] = {};
+	// F5 (conta de luz): valor XGS do combustivel importado por fonte, ja' com
+	// o premio de importacao (a parcela de premio e' `valor x (1 - 1/premio)`).
+	// Derivado do dia; so' status/sonda.
+	double power_fuel_import_value[kPowerFuelCount] = {};
+	// T2 da energia por predio (power_bybuilding_design.md §3.2/§4.1/§5.1):
+	// flag de COMPOSICAO + ELASTICIDADE + CUSTO por predio. LIGADA so' pelo
+	// bloco `power_bybuilding` do rework/CLI; o tick redistribui o bloco
+	// industrial da ancora pelo fisico do predio (conservacao exata), aplica
+	// a elasticidade leve de servicos+outros e atribui a conta da cidade ao
+	// predio. DESLIGADA = nenhuma chave nova, mundo identico.
+	bool power_bybuilding = false;
+	// Marca de RUNTIME: o `phase_power` ja' calculou o plano fisico do dia
+	// (`Building::power_plan_mwh`). Antes do 1o tick (status do dia 0) o plano
+	// nao existe e o status cai na formula declarada sobre a capacidade; depois
+	// ele publica o MESMO plano que a composicao e a conta usaram (c4).
+	// Derivada; nao vai ao save.
+	bool power_plan_ready = false;
+	// Intensidade eletrica por produto em MWh/t (data/definitions/energy/
+	// power_intensity_2026.json, carregada pelo PowerService). Regra declarada,
+	// nao persistida; vazia sem o arquivo. So' a medicao do status le o mapa.
+	std::map<std::string, double> power_intensity_mwh_per_t;
+	// ESCALA §19.13 (rework.external.b2b_v1): contadores do dia do canal B2B,
+	// indexados por produto (t/dia). `b2b_demand_t` e' o fluxo modelado por
+	// produto (city_input_demand sem a parcela de varejo); `b2b_posted_t` e' o
+	// volume efetivamente postado (floor do fluxo pela cobertura); os demais
+	// medem o casamento e o que o cais/caixa/frota bloquearam. O residual de
+	// importacao com premio e' o mesmo `power_fuel_import_t` por fonte, copiado
+	// para o produto. Vazios com a flag OFF; derivados, so' status/save ON.
+	std::vector<double> b2b_demand_t;
+	std::vector<double> b2b_posted_t;
+	std::vector<double> b2b_matched_national_t;
+	std::vector<double> b2b_matched_world_t;
+	// Valor executado do contrato (XGS/dia): quantidade casada x preco pago
+	// (CIF, `settled.paid`). `b2b_avg_price` e' derivado no status
+	// (`matched_value / (matched_national_t + matched_world_t)`), nunca um
+	// preco de contrato inventado.
+	std::vector<double> b2b_matched_value;
+	// F1/a2: o mesmo valor executado separado por camada e a decomposicao
+	// FOB + frete do lote (`settle_shipment` devolve goods_value/freight).
+	// A soma nacional+mundial fecha `b2b_matched_value`; FOB+frete fecha o
+	// valor pago (CIF). Aditivo, so' status/save ON.
+	std::vector<double> b2b_matched_value_national;
+	std::vector<double> b2b_matched_value_world;
+	std::vector<double> b2b_matched_fob_national;
+	std::vector<double> b2b_matched_fob_world;
+	std::vector<double> b2b_matched_freight_national;
+	std::vector<double> b2b_matched_freight_world;
+	// F2 (a1): janela de `inventory_cover_days` do casado/postado por produto
+	// (anel achatado `cover * products`; `window_pos` e' o proximo slot). O
+	// fator do alvo e' a razao das somas da janela. Vazio = caminho de 1 dia
+	// (bootstrap/d0/load antigo). Aditivo, so' com b2b_v1.
+	std::vector<double> b2b_posted_window;
+	std::vector<double> b2b_matched_window;
+	int b2b_window_cover = 0;
+	int b2b_window_pos = 0;
+	int b2b_window_filled = 0;
+	// F2 (a1): a mesma janela para o insumo da lavoura, por nacao (total
+	// postado e consumido do dia). `agri_window_day` evita anexar duas vezes
+	// quando a producao roda mais de uma vez no mesmo dia (testes).
+	std::map<std::string, std::vector<double>> agri_posted_window;
+	std::map<std::string, std::vector<double>> agri_consumed_window;
+	int agri_window_pos = 0;
+	int agri_window_filled = 0;
+	int agri_window_day = -1;
+	std::vector<double> b2b_blocked_port_t;
+	// Bloqueio de caixa corrigido (ESCALA F1): shortfall UNICO por
+	// comprador/dia (`room - delivered`, capado em `room`) e o mesmo shortfall
+	// em valor (`shortfall x preco executado/ofertado`). O antigo acumulador
+	// somava a mesma tonelada recusada por vendedor.
+	std::vector<double> b2b_blocked_cash_t;
+	std::vector<double> b2b_blocked_cash_value;
+	std::vector<double> b2b_blocked_fleet_t;
+	std::vector<double> b2b_import_residual_t;
+	// F5 (t151): bloqueio de caixa do dia agregado POR CIDADE (soma dos
+	// produtos) em t e XGS, para o digest publicar onde o caixa bateu.
+	// Derivado do dia; nao vai ao save.
+	std::vector<double> b2b_blocked_cash_city_t;
+	std::vector<double> b2b_blocked_cash_city_value;
 	// REGRA (não persistida): espelho de data/definitions/energy/power_params.json.
 	PowerParams power_params;
 	// Preços-base dos bens (data-driven: set_goods/initialize_world).

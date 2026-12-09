@@ -4,8 +4,10 @@
 #include "bop.h"
 #include "profiling.h"
 #include "stock.h"
+#include "treasury.h"
 #include "urban_land.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -21,11 +23,39 @@ void tick_day(WorldState& ws, SimCore& core) {
 		if (std::getenv("OGS_BANK_TRACE") == nullptr) {
 			return;
 		}
+		// QA t155: alem do caixa, publica os contadores que explicam o
+		// residual do dia (orcamento regional e credito pendente das
+		// familias). `resid` = dinheiro - (abertura + emissao + bancario).
+		double pending = 0.0;
+		double budget = 0.0;
+		// R6 t5: devido nao-reconciliado da fronteira (o que o Tesouro
+		// pagaria/coletaria agora). `adjusted = money - due` e conservado
+		// em gasto/receita/reconciliacao de contador.
+		double debug_due = 0.0;
+		for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+			const City& city = ws.cities[ci];
+			pending += city.capital_income_next + city.rent_income_next;
+			budget += std::max(0.0, city.government_budget);
+			const double works_now = ci < ws.city_gov.size()
+				? std::max(0.0, ws.city_gov[ci].cash) : 0.0;
+			debug_due +=
+				(city.regional_budget_open_services
+					- std::max(0.0, city.government_budget))
+				+ (city.regional_budget_open_works - works_now);
+		}
+		const double treasury = ws.national_treasury
+			? treasury::total_balance(ws) : 0.0;
+		const double resid = core.money_total() - pending
+			- (core.money_before() + ws.emission_today
+				+ ws.bank_money_today);
 		std::fprintf(stdout,
 			"[bank-trace] day=%d tick=%s money=%.6f emission=%.6f"
-			" bank_money=%.6f\n",
+			" bank_money=%.6f pending=%.6f budget=%.6f treasury=%.6f"
+			" resid=%.6f due=%.6f adjusted=%.6f\n",
 			ws.day, name, core.money_total(), ws.emission_today,
-			ws.bank_money_today);
+			ws.bank_money_today, pending, budget, treasury, resid,
+			debug_due, core.money_total() - debug_due);
+		core.debug_money_buckets(name);
 	};
 	trace_money("prologue");
 
@@ -37,6 +67,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhaseDemography);
 		core.phase_strata();
 	}
+	trace_money("strata");
 
 	// §19 (W1): preço da terra por ocupação/renda e decadência do sinal de
 	// demanda de zona (fechamento mensal; não move dinheiro).
@@ -56,6 +87,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// rata a atividade de frete acumulada (rateio do dia anterior). No-op sem
 	// a flag `rework.external.freight_owner`/`freight`.
 	core.phase_freight_return();
+
+	// 2a-§2.1 (R6): manutencao da planta — accrual diario do custo (custo do
+	// dia na contabilidade) e curva diaria da eficiencia da manutencao impaga.
+	// OFF (ambas as flags) e' no-op: nenhum campo e' escrito.
+	core.phase_plant_maintenance();
 
 	// D-125: eficiência de produção do dia (transição sem produção,
 	// combustível do trator/máquina e maturação). Antes da agricultura: a
@@ -79,6 +115,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhasePower);
 		core.phase_power();
 	}
+	trace_money("power_market");
 
 	// 2a. B1: demografia (fluxo mensal por cidade, cadência A6). Roda antes do
 	// trabalho: a fase de labor já lê as coortes atualizadas do mês.
@@ -86,6 +123,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhaseDemography);
 		core.phase_demography();
 	}
+	trace_money("demography");
 
 	// 2b. F4: manutenção/compra mensal da frota e zera a fila do dia. Roda
 	// antes do comércio para combustível/veículos comprados já valerem hoje.
@@ -93,28 +131,35 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhaseFleetDay);
 		core.phase_fleet();
 	}
+	trace_money("fleet");
 
 	// 3. Mercado de trabalho e salários.
 	core.phase_labor();
+	trace_money("labor");
 
 	// 4. Produção: cada construção declara insumo e produto.
 	core.phase_production();
+	trace_money("production");
 
 	// 4c-bis. R3a: camada nacional — o excedente de uma cidade atende primeiro
 	// a demanda insatisfeita de outra cidade da mesma nação, ANTES da
 	// exportação ao fantasma (que segue para o resíduo externo). Sem a flag
 	// `rework.external.national_layer`, é no-op (mundo bit-idêntico).
 	core.phase_national();
+	trace_money("national");
 
 	// 4c-ter. R3c: camada mundial de matching entre paises, depois da camada
 	// nacional e antes da exportacao ao fantasma. Sem `world_trade` e no-op.
 	core.phase_world();
+	trace_money("world");
 
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira).
 	core.phase_raw();
+	trace_money("raw");
 
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
 	core.phase_income();
+	trace_money("income");
 
 	// 5b0. B3: economia da região (estados inteiros) — consumo diário,
 	// emprego/salário semanais e estratos mensais (cadência A6). Roda depois
@@ -124,9 +169,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhaseRegion);
 		core.phase_region();
 	}
+	trace_money("region");
 
 	// 5b. §19 W3: mercado de moradia (aluguel, construção, aperto).
 	core.phase_housing();
+	trace_money("housing");
 
 	// 5c. B4: migração (êxodo rural + cidade → cidade na mesma nação). Roda
 	// DEPOIS da moradia: lê a vaga (vacância) e o sinal de aperto do fechamento
@@ -135,6 +182,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhaseMigration);
 		core.phase_migration();
 	}
+	trace_money("migration");
 
 	// 5c1. B6: patrimônio da região (cadência MENSAL) — valoriza a terra pela
 	// renda primária × infra B5 × commodities, fecha moradia/anel, cobra o
@@ -142,14 +190,17 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// DEPOIS da migração (o anel do mês já recebeu o excedente) e antes dos
 	// serviços/comércio.
 	core.phase_property();
+	trace_money("property");
 
 	// F8: serviços.
 	core.phase_services();
+	trace_money("services");
 
 	// R3d: serviços exportados com comprador REAL (caixa do setor de serviços de
 	// outra nação). Antes da insatisfação e do comércio: a receita realizada
 	// entra no caixa do vendedor no mesmo dia. Sem `services_grant` é no-op.
 	core.phase_services_external();
+	trace_money("services_ext");
 
 	// 5c2. B7: insatisfação (medição 0..1 por quintil/cidade/região). Roda
 	// depois dos serviços e da moradia (aluguel pago e comida já fechados); não
@@ -158,9 +209,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhaseSocial);
 		core.phase_social();
 	}
+	trace_money("social");
 
 	// 6. Comércio de alimento e dos demais bens.
 	core.phase_trade();
+	trace_money("trade");
 
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	core.phase_accounting();
@@ -173,6 +226,9 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhasePowerSettle);
 		core.phase_power_settle();
 	}
+	// QA t156: a liquidacao da energia roda entre `accounting` e `prices`; a
+	// marca isola o intervalo quando o drift aparece la'.
+	trace_money("power_settle");
 
 	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
 	core.phase_prices();
@@ -181,19 +237,23 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 9. Limite diário único por mercado, aplicado depois de todas as regras
 	// de preço.
 	core.phase_clamp();
+	trace_money("clamp");
 
 	// 9b-9b2. Redistribuição fiscal nacional + dividendos/repatriação dos
 	// grupos.
 	core.phase_fiscal();
+	trace_money("fiscal");
 
 	// 9c. Câmbio dinâmico: a balança comercial do dia move as moedas float.
 	core.phase_fx();
+	trace_money("fx");
 
 	// 9d. C2b1: juro básico por moeda e emissão (só o BC controlado monetiza
 	// o déficit medido do dia). Roda depois de todo o gasto/receita do dia, de
 	// modo que o déficit e o caixa do governo do fecho sejam os medidos.
 	// R1b: antes, o gasto público já debitado do Tesouro no dia.
 	core.reconcile_regional_budget();
+	trace_money("budget_reconcile");
 	core.phase_monetary();
 	trace_money("monetary");
 

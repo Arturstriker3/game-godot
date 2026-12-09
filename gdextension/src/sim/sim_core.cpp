@@ -692,6 +692,11 @@ void SimCore::rebuild_indexes(bool full) {
 double SimCore::money_total() const {
 	double total = ws_.transport_cash + ws_.foreign_cash + ws_.construction_cash
 		+ ws_.power_cash;
+	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
+	// mundo. OFF fica 0 e a soma nao muda.
+	for (const PowerPlant& plant : ws_.power_plants) {
+		total += plant.cash;
+	}
 	// R1b: o saldo do Tesouro Nacional por nacao e o UNICO caixa publico com a
 	// flag ligada. Os restantes de orcamento regional de servicos
 	// (`City::government_budget`) e de obras (`CityGov::cash`) sao apenas
@@ -717,6 +722,11 @@ double SimCore::money_total() const {
 	// pagar). Sem ele, mover lucro da firma para o grupo pareceria destruição.
 	for (const Group& group : ws_.groups) {
 		total += group.cash;
+	}
+	// Usinas privadas: o caixa da empresa de energia é caixa de dono, como o
+	// do grupo F9. Vazio no OFF; nenhum termo muda no caminho anterior.
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		total += company.cash;
 	}
 	// C3 (D-107): o caixa do banco agregado também é dinheiro do mundo (lucro
 	// retido do spread e o capital pago pelo Tesouro).
@@ -744,6 +754,57 @@ double SimCore::money_total() const {
 // C4 (D-110): base monetária = dinheiro total − depósitos à vista (dinheiro
 // bancário criado pelo crédito). Sem crédito os depósitos são 0 e `m0_total`
 // é exatamente o `money_total` da C2a/C3.
+void SimCore::debug_money_buckets(const char* label) const {
+	if (std::getenv("OGS_BANK_TRACE") == nullptr) {
+		return;
+	}
+	double plants = 0.0;
+	for (const PowerPlant& plant : ws_.power_plants) {
+		plants += plant.cash;
+	}
+	double savings = 0.0;
+	double private_cash = 0.0;
+	double pending = 0.0;
+	double region_cash = 0.0;
+	for (const City& city : ws_.cities) {
+		savings += city.pop.savings;
+		private_cash += city.private_total();
+		pending += city.capital_income_next + city.rent_income_next;
+		region_cash += city.region.cash;
+	}
+	double groups = 0.0;
+	for (const Group& group : ws_.groups) {
+		groups += group.cash;
+	}
+	double companies = 0.0;
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		companies += company.cash;
+	}
+	double banks = 0.0;
+	for (const auto& row : ws_.banks) {
+		banks += row.second.cash;
+	}
+	double fund = 0.0;
+	for (const auto& row : ws_.deposit_insurance) {
+		fund += row.second.fund;
+	}
+	double projects = 0.0;
+	for (const ConstructionProject& project : ws_.construction_projects) {
+		projects += project.reserved;
+	}
+	std::fprintf(stdout,
+		"[bucket-trace] day=%d label=%s total=%.6f transport=%.6f"
+		" foreign=%.6f construction=%.6f power=%.6f plants=%.6f"
+		" treasury=%.6f savings=%.6f private=%.6f pending=%.6f"
+		" region=%.6f groups=%.6f companies=%.6f banks=%.6f fund=%.6f"
+		" projects=%.6f citygov=%.6f\n",
+		ws_.day, label, money_total(), ws_.transport_cash,
+		ws_.foreign_cash, ws_.construction_cash, ws_.power_cash, plants,
+		treasury::total_balance(ws_), savings, private_cash, pending,
+		region_cash, groups, companies, banks, fund, projects,
+		city_gov::money_total(ws_));
+}
+
 double SimCore::m0_total() const {
 	double deposits = 0.0;
 	for (const auto& row : ws_.banks) {
@@ -798,6 +859,7 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.nation_treasury = ws_.nation_treasury;
 	out.treasury_collected_total = ws_.treasury_collected_total;
 	out.treasury_spent_total = ws_.treasury_spent_total;
+	out.treasury_dividend_total = ws_.treasury_dividend_total;
 	// C2b2 (D-106): a intervenção cambial e a desvalorização são estado do dia.
 	out.fx = ws_.fx;
 	out.fx_events = ws_.fx_events;
@@ -820,12 +882,66 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.power_interconnects_ready = ws_.power_interconnects_ready;
 	out.power_cash = ws_.power_cash;
 	out.power_cost_unpaid = ws_.power_cost_unpaid;
+	// Usinas privadas: o caixa/receita/custo da empresa de energia e' dinheiro
+	// e escrituracao do dia; o retrato tem de devolve-los junto com o parque.
+	out.energy_companies = ws_.energy_companies;
 	out.emission_today = ws_.emission_today;
 	out.transport_cash = ws_.transport_cash;
 	out.foreign_cash = ws_.foreign_cash;
 	out.construction_cash = ws_.construction_cash;
 	// R3e: as linhas do BoP (e `fx_private`) acompanham X/reservas no retrato.
 	out.bop = ws_.bop;
+	// QA t155: o dinheiro bancario do dia e o estado do canal B2B (contadores,
+	// janelas, bloqueios e o teto por cais) sao estado do tick; um retrato sem
+	// eles nao devolve o dia ao ponto de partida.
+	out.bank_money_today = ws_.bank_money_today;
+	out.ports = ws_.ports;
+	out.b2b_demand_t = ws_.b2b_demand_t;
+	out.b2b_posted_t = ws_.b2b_posted_t;
+	out.b2b_matched_national_t = ws_.b2b_matched_national_t;
+	out.b2b_matched_world_t = ws_.b2b_matched_world_t;
+	out.b2b_matched_value = ws_.b2b_matched_value;
+	out.b2b_matched_value_national = ws_.b2b_matched_value_national;
+	out.b2b_matched_value_world = ws_.b2b_matched_value_world;
+	out.b2b_matched_fob_national = ws_.b2b_matched_fob_national;
+	out.b2b_matched_fob_world = ws_.b2b_matched_fob_world;
+	out.b2b_matched_freight_national =
+		ws_.b2b_matched_freight_national;
+	out.b2b_matched_freight_world = ws_.b2b_matched_freight_world;
+	out.b2b_posted_window = ws_.b2b_posted_window;
+	out.b2b_matched_window = ws_.b2b_matched_window;
+	out.b2b_window_cover = ws_.b2b_window_cover;
+	out.b2b_window_pos = ws_.b2b_window_pos;
+	out.b2b_window_filled = ws_.b2b_window_filled;
+	out.agri_posted_window = ws_.agri_posted_window;
+	out.agri_consumed_window = ws_.agri_consumed_window;
+	out.agri_window_pos = ws_.agri_window_pos;
+	out.agri_window_filled = ws_.agri_window_filled;
+	out.agri_window_day = ws_.agri_window_day;
+	out.b2b_blocked_port_t = ws_.b2b_blocked_port_t;
+	out.b2b_blocked_cash_t = ws_.b2b_blocked_cash_t;
+	out.b2b_blocked_cash_value = ws_.b2b_blocked_cash_value;
+	out.b2b_blocked_fleet_t = ws_.b2b_blocked_fleet_t;
+	out.b2b_import_residual_t = ws_.b2b_import_residual_t;
+	out.b2b_blocked_cash_city_t = ws_.b2b_blocked_cash_city_t;
+	out.b2b_blocked_cash_city_value = ws_.b2b_blocked_cash_city_value;
+	out.b2b_counter_day = b2b_counter_day_;
+	out.b2b_national_done = b2b_national_done_;
+	out.b2b_world_done = b2b_world_done_;
+	out.b2b_contract_room_day = b2b_contract_room_day_;
+	out.b2b_contract_delivered_day = b2b_contract_delivered_day_;
+	out.b2b_contract_paid_day = b2b_contract_paid_day_;
+	out.b2b_contract_price_day = b2b_contract_price_day_;
+	out.b2b_contract_cash_blocked_day = b2b_contract_cash_blocked_day_;
+	out.b2b_contract_port_blocked_day = b2b_contract_port_blocked_day_;
+	out.b2b_contract_fleet_blocked_day = b2b_contract_fleet_blocked_day_;
+	out.plant_fuel_prepaid_day = plant_fuel_prepaid_day_;
+	out.b2b_prev_matched_t = b2b_prev_matched_t_;
+	out.b2b_prev_posted_t = b2b_prev_posted_t_;
+	out.port_food_reserve_day = port_food_reserve_day_;
+	out.port_budget_day = port_budget_day_;
+	out.port_food_reserve = port_food_reserve_;
+	out.port_blocked_by_nation = port_blocked_by_nation_;
 	for (int index = 0; index < ws_.products; ++index) {
 		out.produced[index] = ws_.produced[index];
 		out.consumed_total[index] = ws_.consumed_total[index];
@@ -928,19 +1044,18 @@ void SimCore::prologue() {
 	// aqui. `ws_.depleted_mines` permanece 0 e é mantido no estado/save/status
 	// por contrato.
 	for (auto it = ws_.buildings.begin(); it != ws_.buildings.end();) {
-		if (it->bankrupt) {
+		// §2.2 (R6): a demolição voluntária usa o MESMO prologo da falência
+		// (ordem do tick), mas NÃO é falência: não conta em `bankruptcies` nem
+		// `bankrupt_by_output`. Em ambos os casos o prédio desaparece, o salário
+		// atrasado é baixado dos dois lados e os trabalhadores do dia são
+		// demitidos antes da remoção.
+		if (!it->bankrupt && !it->demolished) {
+			++it;
+			continue;
+		}
+		const bool bankruptcy = it->bankrupt;
+		if (bankruptcy) {
 			++ws_.bankruptcies;
-			// C1: o salário atrasado da planta é baixado dos DOIS lados quando
-			// ela fecha — a obligation morre com a firma (o ativo das famílias
-			// deixa de existir; é perda do credor, não dinheiro que some).
-			if (it->city_index >= 0
-					&& it->city_index < static_cast<int>(ws_.cities.size())
-					&& it->wage_arrears > 0.0) {
-				City& city_ref = ws_.cities[static_cast<std::size_t>(
-					it->city_index)];
-				city_ref.pop.arrears_receivable = std::max(0.0,
-					city_ref.pop.arrears_receivable - it->wage_arrears);
-			}
 			// D-099: composição para o aceite do 365 d (runtime, não vai ao
 			// save). A primária COM plano de safra é o caso que a regra de
 			// liquidez poupa; o contador mostra quem ainda fecha.
@@ -955,18 +1070,27 @@ void SimCore::prologue() {
 						it->output_product)) {
 				++ws_.bankrupt_planned_primary;
 			}
-			// R5d: o fechamento (leilão sem comprador/falência) demite os
-			// trabalhadores do dia ANTES de remover o prédio. A ordem é a mesma
-			// do handler de hibernação: `workers` é o do último `labor_day`.
-			if (it->city_index >= 0
-					&& it->city_index < static_cast<int>(ws_.cities.size())) {
-				record_plant_layoffs(ws_.cities[static_cast<std::size_t>(
-					it->city_index)], *it);
-			}
-			it = ws_.buildings.erase(it);
-			continue;
 		}
-		++it;
+		// C1: o salário atrasado da planta é baixado dos DOIS lados quando
+		// ela fecha — a obligation morre com a firma (o ativo das famílias
+		// deixa de existir; é perda do credor, não dinheiro que some).
+		if (it->city_index >= 0
+				&& it->city_index < static_cast<int>(ws_.cities.size())
+				&& it->wage_arrears > 0.0) {
+			City& city_ref = ws_.cities[static_cast<std::size_t>(
+				it->city_index)];
+			city_ref.pop.arrears_receivable = std::max(0.0,
+				city_ref.pop.arrears_receivable - it->wage_arrears);
+		}
+		// R5d: o fechamento (leilão sem comprador/falência/demolição) demite os
+		// trabalhadores do dia ANTES de remover o prédio. A ordem é a mesma
+		// do handler de hibernação: `workers` é o do último `labor_day`.
+		if (it->city_index >= 0
+				&& it->city_index < static_cast<int>(ws_.cities.size())) {
+			record_plant_layoffs(ws_.cities[static_cast<std::size_t>(
+				it->city_index)], *it);
+		}
+		it = ws_.buildings.erase(it);
 	}
 	// O tick apaga construções falidas: os índices por cidade são refeitos
 	// antes de qualquer fase usá-los. A2: caminho barato — cidades, nações e
@@ -1149,12 +1273,22 @@ void SimCore::phase_reset() {
 		building.paid_wages = 0.0;
 		building.paid_opex = 0.0;
 		building.royalty_paid = 0.0;
+		// §2.1 (R6): diagnostics diarios da manutencao. Zerar aqui garante que
+		// OFF nunca publica soma de dias; a fase de manutencao reescreve com a
+		// flag. `maintenance_unpaid_days`/`maintenance_delinquent` persistem
+		// (sao a memoria da cobranca mensal).
+		building.maintenance_cost_today = 0.0;
+		building.maintenance_paid_today = 0.0;
+		building.maintenance_factor = 1.0;
 	}
 
 	OGS_SIM_PHASE_LAP(kPhaseReset);
 }
 
 void SimCore::phase_accounting() {
+	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): credito de dividendo
+	// (capital_income_next) x debito efetivamente pago pelas firmas/servicos.
+	double debug_dist_gap = 0.0;
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		City& city = ws_.cities[city_index];
@@ -1239,7 +1373,7 @@ void SimCore::phase_accounting() {
 				}
 			}
 			building.costs = building.paid_wages + building.paid_opex
-				+ building.input_value;
+				+ building.input_value + building.maintenance_cost_today;
 			building.profit = building.revenue - building.costs;
 		}
 		// Planta estratégica (bootstrap industrial §12.3): enquanto a demanda
@@ -1402,8 +1536,8 @@ void SimCore::phase_accounting() {
 		// R1a: o debito das firmas acontece ANTES de ler a liquidez dos servicos;
 		// com caixa unico os dois dividem o pool e o pagamento conjunto nao pode
 		// exceder o que existe. Desligado, a ordem nao muda numero nenhum.
-		city.firm_pay(modeled_distribution + state_distribution,
-			City::kR1Dividends);
+		const double firm_dist_paid = city.firm_pay(
+			modeled_distribution + state_distribution, City::kR1Dividends);
 		const double service_surplus = std::max(0.0,
 			city.service_liquidity() - service_target);
 		// F8: o lucro do setor é renda da POP dona (plano §13). O caixa guarda
@@ -1432,8 +1566,12 @@ void SimCore::phase_accounting() {
 				std::max(0.0, city.service_profit * kCapitalDistribution),
 				service_surplus);
 		}
-		city.service_pay(service_distribution, City::kR1Dividends);
+		const double service_dist_paid = city.service_pay(
+			service_distribution, City::kR1Dividends);
 		city.government_budget += state_distribution;
+		debug_dist_gap += (modeled_distribution + state_distribution
+			+ service_distribution)
+			- (firm_dist_paid + service_dist_paid);
 		// §19 W3: a renda de capital do dia SOMA ao crédito pendente em vez de
 		// substituí-lo — o aluguel pago às famílias donas (fase 5b) já está
 		// aqui. Sem o "+", o aluguel à família era anulado na contabilidade
@@ -1622,6 +1760,11 @@ void SimCore::phase_accounting() {
 		}
 	}
 
+	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
+		std::fprintf(stdout,
+			"[bank-trace] day=%d dist_gap=%.9f\n",
+			ws_.day, debug_dist_gap);
+	}
 	OGS_SIM_PHASE_LAP(kPhaseAccounting);
 }
 
@@ -1681,6 +1824,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.nation_treasury = in.nation_treasury;
 	ws_.treasury_collected_total = in.treasury_collected_total;
 	ws_.treasury_spent_total = in.treasury_spent_total;
+	ws_.treasury_dividend_total = in.treasury_dividend_total;
 	ws_.fx = in.fx;
 	ws_.fx_events = in.fx_events;
 	ws_.banks = in.banks;
@@ -1699,12 +1843,63 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.power_interconnects_ready = in.power_interconnects_ready;
 	ws_.power_cash = in.power_cash;
 	ws_.power_cost_unpaid = in.power_cost_unpaid;
+	ws_.energy_companies = in.energy_companies;
 	ws_.emission_today = in.emission_today;
 	rebuild_currency_indexes();
 	ws_.transport_cash = in.transport_cash;
 	ws_.foreign_cash = in.foreign_cash;
 	ws_.construction_cash = in.construction_cash;
 	ws_.bop = in.bop;
+	// QA t155: devolve o dinheiro bancario do dia e o estado do canal B2B ao
+	// retrato do prologo (retry do mesmo dia parte do MESMO ponto).
+	ws_.bank_money_today = in.bank_money_today;
+	ws_.ports = in.ports;
+	ws_.b2b_demand_t = in.b2b_demand_t;
+	ws_.b2b_posted_t = in.b2b_posted_t;
+	ws_.b2b_matched_national_t = in.b2b_matched_national_t;
+	ws_.b2b_matched_world_t = in.b2b_matched_world_t;
+	ws_.b2b_matched_value = in.b2b_matched_value;
+	ws_.b2b_matched_value_national = in.b2b_matched_value_national;
+	ws_.b2b_matched_value_world = in.b2b_matched_value_world;
+	ws_.b2b_matched_fob_national = in.b2b_matched_fob_national;
+	ws_.b2b_matched_fob_world = in.b2b_matched_fob_world;
+	ws_.b2b_matched_freight_national =
+		in.b2b_matched_freight_national;
+	ws_.b2b_matched_freight_world = in.b2b_matched_freight_world;
+	ws_.b2b_posted_window = in.b2b_posted_window;
+	ws_.b2b_matched_window = in.b2b_matched_window;
+	ws_.b2b_window_cover = in.b2b_window_cover;
+	ws_.b2b_window_pos = in.b2b_window_pos;
+	ws_.b2b_window_filled = in.b2b_window_filled;
+	ws_.agri_posted_window = in.agri_posted_window;
+	ws_.agri_consumed_window = in.agri_consumed_window;
+	ws_.agri_window_pos = in.agri_window_pos;
+	ws_.agri_window_filled = in.agri_window_filled;
+	ws_.agri_window_day = in.agri_window_day;
+	ws_.b2b_blocked_port_t = in.b2b_blocked_port_t;
+	ws_.b2b_blocked_cash_t = in.b2b_blocked_cash_t;
+	ws_.b2b_blocked_cash_value = in.b2b_blocked_cash_value;
+	ws_.b2b_blocked_fleet_t = in.b2b_blocked_fleet_t;
+	ws_.b2b_import_residual_t = in.b2b_import_residual_t;
+	ws_.b2b_blocked_cash_city_t = in.b2b_blocked_cash_city_t;
+	ws_.b2b_blocked_cash_city_value = in.b2b_blocked_cash_city_value;
+	b2b_counter_day_ = in.b2b_counter_day;
+	b2b_national_done_ = in.b2b_national_done;
+	b2b_world_done_ = in.b2b_world_done;
+	b2b_contract_room_day_ = in.b2b_contract_room_day;
+	b2b_contract_delivered_day_ = in.b2b_contract_delivered_day;
+	b2b_contract_paid_day_ = in.b2b_contract_paid_day;
+	b2b_contract_price_day_ = in.b2b_contract_price_day;
+	b2b_contract_cash_blocked_day_ = in.b2b_contract_cash_blocked_day;
+	b2b_contract_port_blocked_day_ = in.b2b_contract_port_blocked_day;
+	b2b_contract_fleet_blocked_day_ = in.b2b_contract_fleet_blocked_day;
+	plant_fuel_prepaid_day_ = in.plant_fuel_prepaid_day;
+	b2b_prev_matched_t_ = in.b2b_prev_matched_t;
+	b2b_prev_posted_t_ = in.b2b_prev_posted_t;
+	port_food_reserve_day_ = in.port_food_reserve_day;
+	port_budget_day_ = in.port_budget_day;
+	port_food_reserve_ = in.port_food_reserve;
+	port_blocked_by_nation_ = in.port_blocked_by_nation;
 	for (int index = 0; index < ws_.products; ++index) {
 		ws_.produced[index] = in.produced[index];
 		ws_.consumed_total[index] = in.consumed_total[index];

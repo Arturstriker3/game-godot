@@ -35,6 +35,12 @@ bool enabled(const WorldState& ws);
 // caixa do pagador (familia/firma/servico); esta funcao so move a contraparte.
 void collect(WorldState& ws, const std::string& nation, double amount);
 
+// Usinas privadas: lucro da campeã estatal entra no Tesouro como DIVIDENDO,
+// não como imposto. Mantém a identidade nova
+// `collected + dividends == spent + balance` sem poluir a arrecadação.
+void credit_dividend(WorldState& ws, const std::string& nation,
+	double amount);
+
 // R1c (QA t177): debito DIRETO do saldo do Tesouro para uma alavanca explicita
 // (aporte de capital a grupo estatal / criacao de estatal). Devolve o valor
 // efetivamente debitado (limitado ao saldo) e o soma em

@@ -23,7 +23,8 @@
     "maintenance_repair": "Kan som saem",
     "personal_services": "Borikan suan bukkhon",
     "leisure_culture": "Kan phak phon lae watthanatham",
-    "cleaning_security_waste": "Tham khwam sa-at lae khwam plotphai"
+    "cleaning_security_waste": "Tham khwam sa-at lae khwam plotphai",
+    "energy": "Phalang-ngan"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Sun risaikhoen",
       "Yam raksakan",
       "Lang thang nam"
+    ],
+    "energy": [
+      "Borisat Phalang-ngan",
+      "Rong Fai Fa",
+      "Khruakhai Fai Fa",
+      "Jamnai Fai Fa",
+      "Phalit Fai Fa",
+      "Fai Fa Phalang Nam",
+      "Phalang-ngan Saeng Athit",
+      "Phalang-ngan Lom",
+      "Fai Fa Phalang Khwam Ron",
+      "Borikan Phalang-ngan"
     ]
   },
   "qualifiers": [
@@ -405,7 +418,8 @@
       "maintenance_repair": "การซ่อมแซม",
       "personal_services": "บริการส่วนบุคคล",
       "leisure_culture": "การพักผ่อนและวัฒนธรรม",
-      "cleaning_security_waste": "ทำความสะอาดและความปลอดภัย"
+      "cleaning_security_waste": "ทำความสะอาดและความปลอดภัย",
+      "energy": "พลังงาน"
     },
     "types": {
       "retail": [
@@ -647,6 +661,18 @@
         "ศูนย์รีไซเคิล",
         "ยามรักษาการณ์",
         "ล้างถังน้ำ"
+      ],
+      "energy": [
+        "บริษัทพลังงาน",
+        "โรงไฟฟ้า",
+        "โครงข่ายไฟฟ้า",
+        "จำหน่ายไฟฟ้า",
+        "ผลิตไฟฟ้า",
+        "ไฟฟ้าพลังน้ำ",
+        "พลังงานแสงอาทิตย์",
+        "พลังงานลม",
+        "ไฟฟ้าพลังความร้อน",
+        "บริการพลังงาน"
       ]
     },
     "qualifiers": [

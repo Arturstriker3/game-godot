@@ -237,22 +237,138 @@ void SimCore::phase_production() {
 	// cadeia não recebe demanda derivada (não se produz para o que ninguém
 	// absorve).
 		if (demand_prev_ready && ws_.day0_goods) {
-		// §17.16: a agricultura e' mais um consumidor da BOM. O plantio compra
-		// `fertilizer`; a necessidade diaria derivada do plano de safra entra
-		// na fronteira da mesma propagacao que desce para fosfato/gas. Sem
-		// ela, `need_N[fertilizer]` era zero por construcao (nenhuma receita
-		// consome fertilizante) e nenhuma mina de fosfato tinha alvo.
-		std::map<std::string, double> agriculture_need;
-		const int fert = fertilizer_product_index(ws_);
-		if (fert >= 0) {
-			const std::vector<double> agriculture =
-				agriculture_fertilizer_demand(ws_);
-			if (agriculture.size() == ws_.cities.size() * n_products) {
+		// §17.16 (C-DERIVED-DEMAND): a lavoura posta a compra de fertilizante
+		// na camada de comércio (`trade.cpp`, `city_input_demand`), mas
+		// `fertilizer` nao esta' em `kLevels` (bem final): a propagacao
+		// transitiva a partir dos finais nunca o alcanca (`final_good[fert]=0`
+		// -> `need_N[fert]=0`) e a fabrica seguia so' `sold_prev`, num
+		// equilibrio baixo que so' o bootstrap de 10 dias rompia. A MESMA
+		// demanda postada entra aqui como necessidade derivada por nacao —
+		// ANTES da caminhada da BOM — para descer para `gas`/`phosphate` com
+		// os `input_qty` da receita, como a de qualquer consumidor. Nenhum
+		// coeficiente novo e nenhuma tonelada consumida nova (a compra real
+		// continua saindo so' de `buy_fertilizer`). E' fluxo realizado, entao
+		// NAO recebe o fator de realizacao dos finais.
+		std::map<std::string, std::vector<double>> agriculture_need;
+		{
+			const std::vector<double> agriculture_posted =
+				agriculture_fertilizer_demand_posted(ws_);
+			const std::size_t posted_expected =
+				ws_.cities.size() * n_products;
+			if (agriculture_posted.size() == posted_expected) {
 				for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
-					const double need = agriculture[ci * n_products
-						+ static_cast<std::size_t>(fert)];
-					if (need > 0.0) {
-						agriculture_need[ws_.cities[ci].nation] += need;
+					std::vector<double>& posted_need =
+						agriculture_need[ws_.cities[ci].nation];
+					if (posted_need.empty()) {
+						posted_need.assign(n_products, 0.0);
+					}
+					for (std::size_t product = 0; product < n_products;
+							++product) {
+						const double posted =
+							agriculture_posted[ci * n_products + product];
+						if (posted > 0.0) {
+							posted_need[product] += posted;
+						}
+					}
+				}
+			}
+			// F2: o insumo da lavoura segue o CONSUMIDO do dia (compra real
+			// em `agriculture.cpp`), nao o posted dos planos. O posted da
+			// lavoura e' a taxa do plantio, nao uma venda realizada; sem este
+			// corte a fabrica de fertilizante produz para o plano e o
+			// fosfato/gas herdam o dump pela BOM. Gated por B2B: OFF identico.
+			//
+			// F2/a1: mesma janela `inventory_cover_days` do alvo. O fator e'
+			// a razao das somas postado/consumido dos ultimos `cover` dias;
+			// janela vazia (d0/load antigo) cai no fator de 1 dia de antes.
+			if (b2b_on()) {
+				std::map<std::string, double> posted_today;
+				std::map<std::string, double> consumed_today;
+				std::map<std::string, char> keys;
+				for (auto& entry : agriculture_need) {
+					double posted_total = 0.0;
+					for (const double value : entry.second) {
+						posted_total += std::max(0.0, value);
+					}
+					posted_today[entry.first] = posted_total;
+					keys[entry.first] = 1;
+					const auto actual =
+						ws_.agri_fertilizer_today_by_nation.find(
+							entry.first);
+					consumed_today[entry.first] = actual
+						!= ws_.agri_fertilizer_today_by_nation.end()
+						? std::max(0.0, actual->second) : 0.0;
+				}
+				for (const auto& row : ws_.agri_posted_window) {
+					keys[row.first] = 1;
+				}
+				for (const auto& row : ws_.agri_consumed_window) {
+					keys[row.first] = 1;
+				}
+				const int cover = std::max(1,
+					static_cast<int>(std::floor(
+						ws_.inventory_cover_days)));
+				if (ws_.agri_window_day != ws_.day) {
+					const int pos = ws_.agri_window_pos % cover;
+					for (const auto& key : keys) {
+						std::vector<double>& posted_row =
+							ws_.agri_posted_window[key.first];
+						if (posted_row.size() != static_cast<std::size_t>(
+								cover)) {
+							posted_row.assign(
+								static_cast<std::size_t>(cover), 0.0);
+						}
+						std::vector<double>& consumed_row =
+							ws_.agri_consumed_window[key.first];
+						if (consumed_row.size() != static_cast<std::size_t>(
+								cover)) {
+							consumed_row.assign(
+								static_cast<std::size_t>(cover), 0.0);
+						}
+						const auto posted_found =
+							posted_today.find(key.first);
+						posted_row[static_cast<std::size_t>(pos)] =
+							posted_found == posted_today.end() ? 0.0
+								: std::max(0.0, posted_found->second);
+						const auto consumed_found =
+							consumed_today.find(key.first);
+						consumed_row[static_cast<std::size_t>(pos)] =
+							consumed_found == consumed_today.end() ? 0.0
+								: std::max(0.0, consumed_found->second);
+					}
+					ws_.agri_window_pos = (pos + 1) % cover;
+					ws_.agri_window_filled = std::min(cover,
+						ws_.agri_window_filled + 1);
+					ws_.agri_window_day = ws_.day;
+				}
+				for (auto& entry : agriculture_need) {
+					const auto posted_found =
+						ws_.agri_posted_window.find(entry.first);
+					const auto consumed_found =
+						ws_.agri_consumed_window.find(entry.first);
+					if (posted_found == ws_.agri_posted_window.end()
+							|| consumed_found
+								== ws_.agri_consumed_window.end()) {
+						continue;
+					}
+					double posted_sum = 0.0;
+					double consumed_sum = 0.0;
+					for (const double value : posted_found->second) {
+						posted_sum += std::max(0.0, value);
+					}
+					for (const double value : consumed_found->second) {
+						consumed_sum += std::max(0.0, value);
+					}
+					if (posted_sum <= 1e-9) {
+						continue;
+					}
+					// Mesmo piso do mecanismo existente: a necessidade e' o
+					// fluxo realizado. Zero real => zero alvo (nada de
+					// numero novo); o risco de espiral e' decisao aberta.
+					const double factor = std::clamp(
+						consumed_sum / posted_sum, 0.0, 1.0);
+					for (double& value : entry.second) {
+						value = std::max(0.0, value) * factor;
 					}
 				}
 			}
@@ -292,11 +408,19 @@ void SimCore::phase_production() {
 					frontier[product] = seeded;
 				}
 			}
-			const auto agriculture = agriculture_need.find(nation);
-			if (agriculture != agriculture_need.end() && fert >= 0) {
-				const std::size_t at = static_cast<std::size_t>(fert);
-				need[at] += agriculture->second;
-				frontier[at] += agriculture->second;
+			// A compra da lavoura entra no FRONTEIRA antes da caminhada: o
+			// fertilizante e' intermediario para a BOM (gas/fosfato) mesmo
+			// nao sendo bem final. Sem o fator de realizacao (fluxo pago).
+			const auto agriculture_found = agriculture_need.find(nation);
+			if (agriculture_found != agriculture_need.end()) {
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					const double posted = agriculture_found->second[product];
+					if (posted > 0.0) {
+						need[product] += posted;
+						frontier[product] += posted;
+					}
+				}
 			}
 			bool any = false;
 			for (std::size_t product = 0; product < n_products; ++product) {
@@ -357,16 +481,134 @@ void SimCore::phase_production() {
 		for (const auto& entry : national_demand) {
 			seed_nation(entry.first, &entry.second);
 		}
-		for (const auto& entry : agriculture_need) {
-			if (national_demand.find(entry.first) == national_demand.end()) {
-				seed_nation(entry.first, nullptr);
+	}
+	// ESCALA §19.13 (b2b_v1): termo de FLUXO mundial no alvo do produtor.
+	// `contract_world[N][p]` e' o contrato postado pelos compradores FORA de N
+	// (o domestico ja' chega pela BOM/agricultura). O alvo usa o piso de fluxo
+	// (`target_with_demand_flow`) e o teto do deposito, nunca a capacidade
+	// instalada. F2: o piso e' o CASADO do dia anterior (`matched/posted`),
+	// nao o posted cru; o `inventory_recovery` existente segue como histerese.
+	// Sem posted anterior, o fluxo desejado ainda vale (bootstrap).
+	const bool b2b = b2b_on();
+	std::map<std::string, std::vector<double>> contract_world;
+	if (b2b) {
+		reset_b2b_counters_if_new_day();
+		// F2: o alvo do produtor B2B e' limitado pelo CASADO do dia anterior,
+		// nao pelo posted. A realizacao (`matched / posted`) reusa a histerese
+		// `inventory_recovery` no `target_with_demand_flow` abaixo. Sem
+		// historico de posted (primeiro dia apos o load/d0), mantem o fluxo
+		// desejado para o bootstrap; com posted>0, o fator e' <= 1.
+		//
+		// F2/a1: o sinal tem a MESMA janela do alvo (`inventory_cover_days`).
+		// A razao das somas corta o degrau de 1 dia (fertilizante 542 -> 40);
+		// anel vazio = caminho de 1 dia identico ao anterior.
+		const double b2b_cover_days = std::max(0.0,
+			ws_.inventory_cover_days);
+		const int b2b_window_cover = std::max(1,
+			static_cast<int>(std::floor(b2b_cover_days)));
+		const auto realization_factor = [this, b2b_window_cover](
+				std::size_t product) {
+			if (b2b_window_cover > 0 && ws_.b2b_window_filled > 0
+					&& ws_.b2b_window_cover == b2b_window_cover) {
+				const std::size_t n_products = static_cast<std::size_t>(
+					std::max(0, ws_.products));
+				double posted_sum = 0.0;
+				double matched_sum = 0.0;
+				for (int slot = 0; slot < b2b_window_cover; ++slot) {
+					const std::size_t at =
+						static_cast<std::size_t>(slot) * n_products
+						+ product;
+					if (at < ws_.b2b_posted_window.size()) {
+						posted_sum += std::max(0.0,
+							ws_.b2b_posted_window[at]);
+					}
+					if (at < ws_.b2b_matched_window.size()) {
+						matched_sum += std::max(0.0,
+							ws_.b2b_matched_window[at]);
+					}
+				}
+				if (posted_sum > 1e-9) {
+					return std::clamp(matched_sum / posted_sum, 0.0, 1.0);
+				}
+				return 1.0;
+			}
+			if (product >= b2b_prev_posted_t_.size()) {
+				return 1.0;
+			}
+			const double posted = std::max(0.0,
+				b2b_prev_posted_t_[product]);
+			if (posted <= 1e-9) {
+				return 1.0;
+			}
+			const double matched = product < b2b_prev_matched_t_.size()
+				? std::max(0.0, b2b_prev_matched_t_[product]) : 0.0;
+			return std::clamp(matched / posted, 0.0, 1.0);
+		};
+		const std::vector<double> contract_flow = b2b_contract_demand();
+		const std::size_t expected = ws_.cities.size() * n_products;
+		if (contract_flow.size() == expected) {
+			std::vector<double> transit(expected, 0.0);
+			for (const Shipment& shipment : ws_.in_transit) {
+				const auto found = ws_.city_lookup.find(shipment.to_city);
+				if (found == ws_.city_lookup.end()) {
+					continue;
+				}
+				const std::size_t offset =
+					static_cast<std::size_t>(found->second) * n_products
+					+ static_cast<std::size_t>(shipment.product);
+				if (offset < transit.size()) {
+					transit[offset] += shipment.amount;
+				}
+			}
+			const double cover = std::max(0.0,
+				ws_.inventory_cover_days);
+			std::vector<double> total(n_products, 0.0);
+			std::map<std::string, std::vector<double>> by_nation;
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				const City& city = ws_.cities[ci];
+				std::vector<double>& nation_flow = by_nation[city.nation];
+				if (nation_flow.empty()) {
+					nation_flow.assign(n_products, 0.0);
+				}
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					const std::size_t offset = ci * n_products + product;
+					const double flow = std::max(0.0,
+						contract_flow[offset]);
+					if (flow <= 1e-9) {
+						continue;
+					}
+					const double stock = std::max(0.0,
+						city.markets[product].stock);
+					const double gap = std::max(0.0,
+						flow * cover - (stock + transit[offset]));
+					const double room = std::min(flow, gap);
+					if (room <= 1e-9) {
+						continue;
+					}
+					total[product] += room;
+					nation_flow[product] += room;
+				}
+			}
+			for (const auto& entry : by_nation) {
+				std::vector<double> world_flow(n_products, 0.0);
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					// F2: o fluxo externo desejado so' vale ate' o que o
+					// B2B casou ontem; o posted nao e' mais piso do alvo.
+					world_flow[product] = std::max(0.0,
+						total[product] - entry.second[product])
+						* realization_factor(product);
+				}
+				contract_world[entry.first] = std::move(world_flow);
 			}
 		}
 	}
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,
 			&produced_today_scratch, n_products, &final_good,
 			demand_prev_ready, &national_demand, &national_stock,
-			&national_capacity, &national_derived, &input_coverage](
+			&national_capacity, &national_derived, &input_coverage,
+			&contract_world, b2b](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -475,6 +717,10 @@ void SimCore::phase_production() {
 				double target = sold_prev;
 				double demand_current = 0.0;
 				bool national_demand_applied = false;
+				// F2/a1: sinal B2B do dia (fluxo do contrato e estoque
+				// nacional) guardado para o piso de primeira oferta.
+				double b2b_need_rate = 0.0;
+				double b2b_stock_level = 0.0;
 				if (demand_prev_ready
 						&& final_good[static_cast<std::size_t>(
 							building.output_product)] != 0) {
@@ -526,10 +772,7 @@ void SimCore::phase_production() {
 					// o estoque-alvo das demais indústrias. Antes repunha a
 					// capacidade cheia TODO dia (mesmo com estoque formado),
 					// então a usina sem venda enchia o estoque pagando
-					// folha/opex/insumo até fechar (diagnóstico t141). A
-					// extração primária mantém o bootstrap legado: o minério
-					// parado no chão não tem custo de insumo comprado e é o
-					// que dá liquidez ao mercado.
+					// folha/opex/insumo até fechar (diagnóstico t141).
 					const double bootstrap_floor = 0.5 * kProductionMarginFloor
 						* effective_capacity * capacity_share * labor
 						* power_factor;
@@ -537,18 +780,95 @@ void SimCore::phase_production() {
 						target = stock_before < bootstrap_floor
 							? effective_capacity : 0.0;
 					} else if (ws_.day0_goods) {
-						// §17.14 (C-ROOT-STOCK): a raiz primaria nao produz
-						// capacidade cheia quando o estoque de abertura ja'
-						// cobre o alvo. Sem `sold_prev`, a taxa diaria de
-						// referencia e' a propria capacidade efetiva; o alvo
-						// de estoque e' `inventory_cover_days` dias dela e a
-						// reposicao usa `inventory_recovery` (os mesmos knobs
-						// do caminho com venda). Estoque >= alvo => 0.
-						const double stock_target = effective_capacity
-							* std::max(0.0, ws_.inventory_cover_days);
-						target = std::max(0.0,
-							(stock_target - stock_before)
-								* std::max(0.0, ws_.inventory_recovery));
+						// §17.14 (C-ROOT-STOCK / C-DERIVED-DEMAND): a raiz
+						// primária sem `sold_prev` referencia a DEMANDA do bem
+						// na nação — a financiada dos finais
+						// (`national_demand`) ou a derivada da BOM
+						// (`national_derived`), as MESMAS fontes e a MESMA
+						// janela do alvo derivado acima. Antes a taxa diária
+						// era a capacidade efetiva: com a âncora de capacidade
+						// do gás (23x a demanda mundial) isso despejava
+						// 3 x capacidade no d1 (28 dias de venda mundial) e o
+						// estoque resultante zerava o alvo por semanas
+						// (diagnóstico gas_diag §1.2). O estoque do consumidor
+						// e' o NACIONAL, como no alvo derivado.
+						double demand_rate = 0.0;
+						bool derived_rate_applied = false;
+						const std::size_t product_at =
+							static_cast<std::size_t>(building.output_product);
+						if (demand_prev_ready) {
+							const auto demand_found =
+								national_demand.find(city.nation);
+							if (demand_found != national_demand.end()
+									&& product_at
+										< demand_found->second.size()) {
+								demand_rate = std::max(demand_rate,
+									std::max(0.0,
+										demand_found->second[product_at]));
+							}
+							const auto derived_found =
+								national_derived.find(city.nation);
+							if (derived_found != national_derived.end()
+									&& product_at
+										< derived_found->second.size()) {
+								const double derived_need = std::max(0.0,
+									derived_found->second[product_at]);
+								if (derived_need > demand_rate) {
+									demand_rate = derived_need;
+									derived_rate_applied = true;
+								}
+							}
+						}
+						// B2B: o contrato de fluxo mundial tambem e' um sinal
+						// de demanda para o produtor sem venda (poço/mina).
+						if (b2b) {
+							const auto contract_found =
+								contract_world.find(city.nation);
+							if (contract_found != contract_world.end()
+									&& product_at
+										< contract_found->second.size()) {
+								const double contract_need = std::max(0.0,
+									contract_found->second[product_at]);
+								if (contract_need > demand_rate) {
+									demand_rate = contract_need;
+									derived_rate_applied = true;
+								}
+							}
+						}
+						if (demand_rate > 1e-9) {
+							double national_stock_before = stock_before;
+							const auto stock_found =
+								national_stock.find(city.nation);
+							if (stock_found != national_stock.end()
+									&& product_at
+										< stock_found->second.size()) {
+								national_stock_before =
+									stock_found->second[product_at];
+							}
+							target =
+								goods_demand::target_with_demand_flow(
+									demand_rate, national_stock_before,
+									ws_.inventory_cover_days,
+									ws_.inventory_recovery);
+							if (!(target > 0.0)) {
+								target = 0.0;
+							}
+							if (derived_rate_applied) {
+								++city.industry_diag_derived_demand;
+							}
+						} else {
+							// Sem demanda ainda (d1 antes do primeiro
+							// consumo, ou nação sem sinal): zero — o mesmo
+							// princípio do C-DERIVED-DEMAND, "não se produz
+							// para o que ninguém absorve". O estoque de
+							// abertura e' a oferta observável; o alvo com
+							// demanda assume no dia seguinte. Um piso de
+							// capacidade (mesmo o de primeira oferta do ramo
+							// industrial) voltaria a despejar 3 x capacidade
+							// no d1 com a âncora do gás. Nenhum número
+							// calibrado novo.
+							target = 0.0;
+						}
 					} else {
 						target = effective_capacity;
 					}
@@ -578,8 +898,13 @@ void SimCore::phase_production() {
 							static_cast<std::size_t>(product);
 						const double need = derived_found->second[at];
 						if (need > 1e-9 && derived_capacity->second[at] > 1e-9) {
+							// §17.16 (C-DERIVED-DEMAND): o estoque nacional
+							// e' do CONSUMIDOR (bootstrap de 10 dias) e nao
+							// pode zerar o fluxo que a BOM exige. A variante
+							// so' acelera a reposicao abaixo da cobertura e
+							// nunca desce da propria necessidade.
 							const double derived_target =
-								goods_demand::target_with_demand(0.0, need,
+								goods_demand::target_with_demand_flow(need,
 									derived_stock->second[at],
 									ws_.inventory_cover_days,
 									ws_.inventory_recovery);
@@ -592,9 +917,49 @@ void SimCore::phase_production() {
 				}
 				// C-COAL-SCALE: o alvo derivado da BOM pode passar da
 				// capacidade SEMEADA, mas nunca do teto do depósito. O
-				// bootstrap (sold_prev <= 0) continua dimensionado pela
-				// capacidade semeada (bloco acima) — o teto só libera a
-				// demanda, não inventa produção.
+				// bootstrap (sold_prev <= 0) segue a demanda do bem na nação
+				// (bloco acima) e a planta rateia por capacidade — o teto só
+				// libera a demanda, não inventa produção.
+				// ESCALA §19.13 (b2b_v1): o contrato de fluxo e' um piso no
+				// alvo do produtor, acima do sinal legado/derivado. Usa o
+				// estoque NACIONAL quando ele existe (mesma janela do
+				// C-DERIVED-DEMAND) e o estoque local como fallback honesto.
+				if (b2b) {
+					const int contract_product = building.output_product;
+					const auto contract_found =
+						contract_world.find(city.nation);
+					if (contract_found != contract_world.end()
+							&& static_cast<std::size_t>(contract_product)
+								< contract_found->second.size()) {
+						const double contract_need = std::max(0.0,
+							contract_found->second[
+								static_cast<std::size_t>(contract_product)]);
+						if (contract_need > 1e-9) {
+							double contract_stock = stock_before;
+							const auto stock_found =
+								national_stock.find(city.nation);
+							if (stock_found != national_stock.end()
+									&& static_cast<std::size_t>(
+										contract_product)
+										< stock_found->second.size()) {
+								contract_stock = stock_found->second[
+									static_cast<std::size_t>(
+										contract_product)];
+							}
+							b2b_need_rate = contract_need;
+							b2b_stock_level = std::max(0.0,
+								contract_stock);
+							const double contract_target =
+								goods_demand::target_with_demand_flow(
+									contract_need, contract_stock,
+									ws_.inventory_cover_days,
+									ws_.inventory_recovery);
+							if (contract_target > target) {
+								target = contract_target;
+							}
+						}
+					}
+				}
 				target = std::clamp(target, 0.0, extraction_ceiling);
 				// D-125 (correção): a eficiência limita a CAPACIDADE da planta,
 				// não o alvo de vendas. O alvo já vem em toneladas de mercado
@@ -608,6 +973,27 @@ void SimCore::phase_production() {
 					building.capacity * building.output_scale;
 				double desired_output = target * capacity_share * labor
 					* power_factor;
+				// F2/a1: piso de "primeira oferta" JA existente
+				// (`0,5 x kProductionMarginFloor` = 12,5% da capacidade),
+				// aplicado ao alvo B2B. So' incide quando ha plano postado
+				// ontem E o estoque do consumidor esta abaixo da cobertura
+				// (`need x inventory_cover_days`): isso cura o fertilizante
+				// (gargalo no comprador) e deixa o gas inerte (estoque alto).
+				const double first_offer_floor = 0.5 * kProductionMarginFloor
+					* effective_capacity * capacity_share * labor
+					* power_factor;
+				if (b2b && b2b_need_rate > 1e-9
+						&& static_cast<std::size_t>(
+							building.output_product)
+							< b2b_prev_posted_t_.size()
+						&& b2b_prev_posted_t_[static_cast<std::size_t>(
+							building.output_product)] > 1e-9
+						&& b2b_stock_level < b2b_need_rate
+							* std::max(0.0,
+								ws_.inventory_cover_days)
+						&& desired_output < first_offer_floor) {
+					desired_output = first_offer_floor;
+				}
 				// C-COAL-SCALE: com o teto do depósito declarado, o limite da
 				// extração é o teto rateado por capacidade (a mina pequena
 				// produz até o teto quando `need_N` pede), não a capacidade
@@ -615,8 +1001,25 @@ void SimCore::phase_production() {
 				const double capped_capacity = deposit_limited
 					? extraction_ceiling * capacity_share
 					: building_capacity * suitability;
+				// §2.3 (R6): a infra da regiao (B5/D-089) vira alavanca REAL da
+				// planta INDUSTRIAL pelo MESMO helper do primario. O primario ja'
+				// recebe o multiplicador no salario (`region.cpp`), entao expor
+				// aqui so' a industria evita dupla contagem. 1,0-1,30, sem numero
+				// novo; OFF = 1,0 byte a byte.
+				// §2.1 (R6): a manutencao impaga degrada o teto antes de hibernar;
+				// o fator reusa a curva da D-126 e age UMA vez, junto da eficiencia.
+				double plant_factor = 1.0;
+				if (ws_.maintenance_efficiency) {
+					plant_factor *= std::clamp(
+						building.maintenance_factor, 0.0, 1.0);
+				}
+				if (ws_.infra_production && building.recipe >= 0
+						&& city.region.ready) {
+					plant_factor *= infra_productivity_multiplier(city.region);
+				}
 				desired_output = std::min(desired_output,
-					capped_capacity * labor * power_factor * efficiency);
+					capped_capacity * labor * power_factor * efficiency
+						* plant_factor);
 				double input_used = 0.0;
 				double output = desired_output;
 				if (building.recipe >= 0) {
@@ -647,8 +1050,13 @@ void SimCore::phase_production() {
 						floor_cost ? PriceSource::OpenSnapshot
 							: PriceSource::Market);
 					const double unit_cost = unit_input_cost + unit_labor_opex
-						+ (industrial ? city.power_cost_per_value
-							* base_price(building.output_product) : 0.0);
+						+ (industrial
+							? (ws_.power_bybuilding
+								? building.power_unit_cost
+								: city.power_cost_per_value
+									* base_price(
+										building.output_product))
+							: 0.0);
 					// F0 (co-produção): a margem da firma soma o valor das
 					// saídas extras. Sem isso a refinaria pareceria deficitária
 					// (o custo do petróleo é dividido só pela gasolina) e

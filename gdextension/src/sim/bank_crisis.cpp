@@ -430,6 +430,10 @@ MoneyProbe money_probe(const WorldState& ws) {
 	MoneyProbe out;
 	out.sector = ws.transport_cash + ws.foreign_cash + ws.construction_cash
 		+ ws.power_cash;
+	// B1 (`power_fuel` ON): caixa proprio das usinas (0 no OFF).
+	for (const PowerPlant& plant : ws.power_plants) {
+		out.sector += plant.cash;
+	}
 	out.treasury = treasury::total_balance(ws);
 	for (const City& city : ws.cities) {
 		if (!ws.national_treasury) {
@@ -445,6 +449,11 @@ MoneyProbe money_probe(const WorldState& ws) {
 	}
 	for (const Group& group : ws.groups) {
 		out.groups += group.cash;
+	}
+	// Usinas privadas: caixa da empresa no mesmo bucket de capital privado
+	// (o total da sonda tem de fechar com o `money_total`). OFF = vazio.
+	for (const EnergyCompany& company : ws.energy_companies) {
+		out.groups += company.cash;
 	}
 	for (const auto& row : ws.banks) {
 		out.banks += row.second.cash;

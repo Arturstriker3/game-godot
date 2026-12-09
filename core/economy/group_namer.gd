@@ -18,7 +18,7 @@ const BusinessNameGenerator := preload("res://core/culture/business_name_generat
 ## Setor do bem (goods.json) → setor de nome de empresa (business_names).
 const SECTOR_TO_BUSINESS := {
 	"agro": "wholesale", "food": "food_service", "mining": "construction",
-	"energy": "construction", "metal": "construction",
+	"energy": "energy", "metal": "construction",
 	"machinery": "construction", "chemical": "construction",
 	"wood": "construction", "textile": "retail", "luxury": "retail",
 	"packaging": "retail", "electronics": "it",

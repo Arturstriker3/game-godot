@@ -23,7 +23,8 @@
     "maintenance_repair": "Àtúnṣe",
     "personal_services": "Ìtọ́jú",
     "leisure_culture": "Ìgbádùn",
-    "cleaning_security_waste": "Ìmọ́tótó"
+    "cleaning_security_waste": "Ìmọ́tótó",
+    "energy": "Ìná"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Àjọ ìdọ̀tí",
       "Ilé ìmọ́tótó ọ́fíìsì",
       "Àjọ ìtọ́jú ilé"
+    ],
+    "energy": [
+      "Ilé-iṣẹ́ Ìná",
+      "Ibùdó Ìná",
+      "Nẹ́tíwọ́kì Ìná",
+      "Pínpín Ìná",
+      "Ìmújáde Ìná",
+      "Ìná Omi",
+      "Ìná Oòrùn",
+      "Ìná Atẹ́gùn",
+      "Ibùdó Ooru",
+      "Iṣẹ́ Ìná"
     ]
   },
   "qualifiers": [

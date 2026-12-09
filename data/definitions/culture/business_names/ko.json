@@ -23,7 +23,8 @@
     "maintenance_repair": "Suryeo",
     "personal_services": "Gaein seobiseu",
     "leisure_culture": "Yeoga munhwa",
-    "cleaning_security_waste": "Cheongso gyeongbi"
+    "cleaning_security_waste": "Cheongso gyeongbi",
+    "energy": "Eneoji"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Jaehwaryong senteo",
       "Gyeongbi yongyeok",
       "Multaengkeu cheongso"
+    ],
+    "energy": [
+      "Eneoji Saeop",
+      "Baljeonso",
+      "Jeollyeongmang",
+      "Songbaejeon",
+      "Baljeon Saeop",
+      "Suryeok Baljeon",
+      "Jaesaeng Eneoji",
+      "Pungnyeok Baljeon",
+      "Hwaryeok Baljeon",
+      "Eneoji Seobiseu"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "수리",
       "personal_services": "개인 서비스",
       "leisure_culture": "여가 문화",
-      "cleaning_security_waste": "청소 경비"
+      "cleaning_security_waste": "청소 경비",
+      "energy": "에너지"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "재활용센터",
         "경비용역",
         "물탱크청소"
+      ],
+      "energy": [
+        "에너지 사업",
+        "발전소",
+        "전력망",
+        "송배전",
+        "발전 사업",
+        "수력 발전",
+        "재생 에너지",
+        "풍력 발전",
+        "화력 발전",
+        "에너지 서비스"
       ]
     },
     "qualifiers": [

@@ -7,6 +7,7 @@
 // com `rework.day0_goods` ON + `day0_realistic` ON, em mundo NOVO e uma vez.
 #include "sim/goods_seed.h"
 
+#include "sim/agriculture_demand.h"
 #include "sim/services_demand.h"
 #include "sim/sim_core.h"
 #include "sim/sim_types.h"
@@ -213,6 +214,36 @@ void SimCore::seed_goods_day0() {
 		if (aggregate) {
 			aggregate_index[{row.city, row.product}] = building_index;
 		}
+	}
+	// §17.16 (fecho da Parte E) — BOOTSTRAP DO FERTILIZANTE. O análogo do
+	// estoque de abertura dos insumos (§17.2.5): a MESMA quantidade de dias
+	// (`goods_seed::day0_input_stock_days`) aplicada ao fluxo diário da
+	// lavoura — nunca o lote inteiro da primeira janela. O lote inteiro
+	// pré-posicionado na cidade do consumidor (77,6% do consumo anual)
+	// substituía meses de compra de comércio e cegava `coverage`/C-REOPEN
+	// (achado do gate 90 d da Parte E). A indústria de fertilizante é semeada
+	// pela fechadura transitiva acima (demanda de seed do plano).
+	{
+		const std::vector<double> bootstrap =
+			agriculture_fertilizer_bootstrap(ws_);
+		const std::size_t n_products = static_cast<std::size_t>(
+			std::max(0, ws_.products));
+		double bootstrap_t = 0.0;
+		if (n_products > 0 && !bootstrap.empty()
+				&& bootstrap.size() == ws_.cities.size() * n_products) {
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					const double tons = bootstrap[ci * n_products + product];
+					if (!(tons > 0.0)) {
+						continue;
+					}
+					ws_.cities[ci].markets[product].stock += tons;
+					bootstrap_t += tons;
+				}
+			}
+		}
+		ws_.day0_goods_report.fertilizer_bootstrap_t = bootstrap_t;
 	}
 	// Publica o relatorio (§17.2): icônicas, cauda, cobertura e cortes.
 	ws_.day0_goods_report.enabled = true;

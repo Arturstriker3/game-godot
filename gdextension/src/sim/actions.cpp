@@ -3,6 +3,7 @@
 // C++ puro (STL): nada de godot_cpp aqui.
 #include "actions.h"
 
+#include "crisis.h"
 #include "deposit.h"
 #include "efficiency.h"
 
@@ -863,6 +864,83 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	core.add_construction_project(project);
 	result.started = true;
 	result.project_id = project.id;
+	return result;
+}
+
+// ---------------------------------------------------------------------------
+// §2.2 (R6) — demolicao com sucata (flag `rework.demolition_scrap`).
+// ---------------------------------------------------------------------------
+DemolishResult action_demolish(WorldState& ws, SimCore& core,
+		const std::string& city_id, const std::string& building_id) {
+	DemolishResult result;
+	if (!ws.demolition_scrap) {
+		result.error = "demolição desligada (rework.demolition_scrap=false)";
+		return result;
+	}
+	City* city = core.find_city(city_id);
+	if (city == nullptr) {
+		result.error = "cidade desconhecida";
+		return result;
+	}
+	Building* building = find_building(ws, city->id, building_id);
+	if (building == nullptr) {
+		result.error = "construção desconhecida";
+		return result;
+	}
+	if (building->bankrupt) {
+		result.error = "construção já está saindo (falência)";
+		return result;
+	}
+	if (building->strategic && building->owner != "state") {
+		result.error = "planta estratégica só pode ser demolida pelo Estado";
+		return result;
+	}
+	// Obra em voo para a MESMA planta (expansão/aprofundamento): demitir o
+	// projeto no meio deixaria o índice de construções apontando para o nada.
+	for (const ConstructionProject& in_flight : ws.construction_projects) {
+		if (in_flight.city == city->id
+				&& in_flight.building_id == building->id) {
+			result.error = "obra em andamento para esta planta";
+			return result;
+		}
+	}
+	// D-126/k.1: o unico fornecedor de um bem essencial nao e' liquidado.
+	// Mesma regra do encolhimento: demanda > 0 e falta >= 99,9% da demanda.
+	if (building->output_product >= 0
+			&& building->output_product < ws.products) {
+		const Market& output_market =
+			city->markets[static_cast<std::size_t>(building->output_product)];
+		const double output_demand = std::max(output_market.desired,
+			output_market.demand);
+		if (output_demand > 1e-9
+				&& output_market.shortage >= output_demand * 0.999) {
+			result.error = "último fornecedor de bem essencial";
+			return result;
+		}
+	}
+	// Sucata = book x 30% (reusa o desagio declarado da D-126). Sem
+	// `capital_stock` (planta de save antigo), o book e' capacidade x cpc.
+	const double cpc = std::max(0.0, building->capital_per_capacity);
+	const double book = building->capital_stock > 1e-9
+		? building->capital_stock
+		: std::max(0.0, building->capacity) * cpc;
+	const double share = std::clamp(ws.crisis.auction_discount, 0.0, 1.0);
+	const double scrap = book * share;
+	result.scrap = scrap;
+	// Pagador = setor de servicos. Paga o que tem; o dono recebe o MESMO valor
+	// (dinheiro conservado; nunca cria moeda).
+	const double available = city->unified_cash
+		? city->service_liquidity() : std::max(0.0, city->service_cash);
+	const double want = std::min(std::max(0.0, scrap), available);
+	const double paid = city->service_pay(want);
+	if (paid > 0.0) {
+		crisis::credit_building_owner(ws, *city, *building, paid);
+	}
+	result.scrap_paid = paid;
+	// A remocao fica para o prologo (ordem do tick preservada) e NAO conta
+	// como falencia; `record_plant_layoffs` roda la', como no fechamento.
+	building->demolished = true;
+	result.demolished = true;
 	return result;
 }
 

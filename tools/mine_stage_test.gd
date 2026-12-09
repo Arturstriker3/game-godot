@@ -28,7 +28,7 @@ const SEED_PATH := "res://data/definitions/natural/extraction_2025.json"
 ## MCS 2025 / Energy Institute 2025 via OWID), não estimativa do teste.
 const SEED_CASES := {
 	"CAN-EDM|oil": 166.5586,
-	"CHN-XIAN|coal": 107.8395,
+	"CHN-HOH|coal": 107.9793,
 	"AUS-PER|bauxite": 684.5264,
 }
 ## Índice do ferro no catálogo (order 1 em goods.json).

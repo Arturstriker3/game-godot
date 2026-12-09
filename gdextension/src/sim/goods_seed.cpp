@@ -24,6 +24,13 @@ int product_index(const WorldState& ws, const std::string& id) {
 
 }  // namespace
 
+// §17.2.5: coeficiente de dias do estoque de abertura dos insumos. Fonte
+// unica — o plano do seed e o bootstrap do fertilizante leem daqui.
+double day0_input_stock_days(const WorldState& ws) {
+	return std::max(kDay0GateDays,
+		std::clamp(ws.inventory_cover_days, kInputStockDaysFloor, 30.0));
+}
+
 // §17.14 (C-DERIVED-DEMAND): a primeira receita do produto e' a mesma regra
 // que a fechadura transitiva do seed usa (`add_need`). Publicas para a
 // producao derivar a necessidade da BOM pela MESMA composicao do dia 0.
@@ -568,12 +575,12 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	for (const Row& row : final_rows) {
 		add_need(ws, chain, row.city, row.product, row.capacity, 0);
 	}
-	// §17.16: a lavoura e' consumidora de fertilizante. A demanda derivada do
-	// plano de safra (t/dia, ver `agriculture_demand.h`) entra na MESMA
-	// fechadura transitiva dos finais: o seed cria a planta de fertilizante e
-	// desce para fosfato/gas. So' com `day0_goods` ON (o plano do seed nem e'
-	// executado no OFF); sem a linha, a fabrica nao existia e o fosfato nao
-	// tinha consumidor.
+	// §17.16 religado: esta linha e' SEED-ONLY. A demanda diaria real da
+	// lavoura saiu de `city_input_demand`/`need_N` (a compra em
+	// `agriculture.cpp` e' a fonte unica); aqui a taxa do plano serve para
+	// DIMENSIONAR a fabrica de fertilizante na fechadura transitiva dos finais
+	// e descer para fosfato/gas. So' com `day0_goods` ON (o plano do seed nem
+	// e' executado no OFF); sem ela, a fabrica nao existia.
 	if (ws.day0_goods) {
 		const int fert = fertilizer_product_index(ws);
 		const std::size_t products = static_cast<std::size_t>(
@@ -866,8 +873,7 @@ Plan plan(const WorldState& ws, const ProductionData& data,
 	// estoque 0 e o lote do dia 1 fica em `scale=0`. Nao e' producao
 	// inventada: e' o estoque herdado do dia 0, igual ao estoque de abertura
 	// dos primarios do G2.
-	const double stock_days = std::max(kDay0GateDays,
-		std::clamp(ws.inventory_cover_days, kInputStockDaysFloor, 30.0));
+	const double stock_days = day0_input_stock_days(ws);
 	plan.stock_days = stock_days;
 	std::map<std::string, std::map<int, double>> input_need;
 	for (const Row& row : plan.rows) {

@@ -22,6 +22,7 @@
 #include "sim_constants.h"
 #include "sim_types.h"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -75,8 +76,11 @@ struct PowerParams {
 	double price_ceiling_sd = 30.0;
 	// Combustível por MWh de térmica (t/MWh) e prêmio do combustível
 	// importado quando o mercado local não cobre a compra (declarado).
+	// Nuclear: 2,5e-5 t/MWh (faixa real 2,4-2,6e-5; Ember 2024,
+	// ESCALA_desenho.md §19.2) = 2,5e-8 t/kWh neste espelho legado
+	// (§19.3). O power_params.json acompanha o mesmo numero.
 	double fuel_t_per_mwh[kPowerFuelCount] = {0.0, 0.0, 0.0, 0.00035,
-		0.00018, 0.00023, 0.00000002, 0.0006, 0.0004};
+		0.00018, 0.00023, 0.000000025, 0.0006, 0.0004};
 	double fuel_import_premium = 1.5;
 	// Consequências da falta: piso da indústria (geração própria/gerador a
 	// diesel), piso quando há usina fóssil na própria cidade, fator de
@@ -108,6 +112,21 @@ struct PowerParams {
 	// móvel do repasse de escassez (0 = repasse no mesmo dia).
 	double retail_network_share = 0.55;
 	double retail_scarcity_days = 30.0;
+	// R6 (2026-12) — NÍVEL DE PARTIDA do caminho ON (`power_fuel`), decisão de
+	// jogo declarada em docs/economy/power_anchor.md. `price_anchor` multiplica
+	// o custo marginal do dia (combustível×âncora + O&M), o piso e o teto de
+	// escassez JUNTOS: 1,0 = custo físico integral. NÃO é teto, tabela nem
+	// preço fixo — combustível, escassez e racionamento continuam movendo o
+	// preço livremente; o fator só ancora o nível do dia 0. `retail_network_share_on`
+	// é a fatia de rede/tributos da tarifa nesse caminho (30-50% da conta
+	// final); o caminho OFF mantém `retail_network_share` (0,55). `demand_scale`
+	// é a fração simulada OFICIAL do mundo (Σ sim_population/Σ population,
+	// R5-D1/R5-D8 = 16,68%) usada na âncora Ember, no parque e nas
+	// interconexões; 0 = legado (fração urbana por nação). Tudo só com a flag
+	// `power_fuel` ON: o OFF segue byte-idêntico.
+	double price_anchor = 1.0;
+	double retail_network_share_on = 0.40;
+	double demand_scale = 0.0;
 	// Obra da IA: dias de racionamento que disparam a decisão e o cooldown.
 	int build_ration_days = 20;
 	int build_cooldown_days = 60;
@@ -182,6 +201,47 @@ struct PowerParams {
 	// Preenche os campos presentes no mapa (nomes = campos do JSON).
 	void apply(const std::map<std::string, double>& values);
 };
+
+// Leva P (etapa 1 / P-D1): o espelho legado (`power_params.json` e o default
+// acima) declara o combustivel em t/kWh; a massa FISICA da usina e' t/MWh
+// (gas 0,15-0,18 t/MWh = 150-180 kg/MWh, carvao 0,35, uranio 2,5e-5). A
+// conversao e' declarada e aplicada UMA vez, no uso, so' com a flag
+// `power_fuel` ligada: o JSON continua sendo o espelho do caminho legado, e o
+// OFF segue byte-identico. 1 t/kWh = 1000 t/MWh.
+inline constexpr double kFuelUnitTPerKwhToTPerMwh = 1000.0;
+
+inline double power_fuel_rate_t_per_mwh(const PowerParams& params, int fuel,
+		bool real_mass) {
+	if (fuel < 0 || fuel >= kPowerFuelCount) {
+		return 0.0;
+	}
+	const double rate = params.fuel_t_per_mwh[fuel] > 0.0
+		? params.fuel_t_per_mwh[fuel] : 0.0;
+	return real_mass ? rate * kFuelUnitTPerKwhToTPerMwh : rate;
+}
+
+// R6 — nível de partida e escala do caminho ON. As três funções são a única
+// porta da regra: com `power_fuel` OFF devolvem exatamente o caminho anterior
+// (1,0, `retail_network_share` e a escala legada de quem chama).
+inline double power_price_anchor(const PowerParams& params, bool power_fuel) {
+	return power_fuel ? std::clamp(params.price_anchor, 0.01, 10.0) : 1.0;
+}
+
+inline double power_retail_network_share(const PowerParams& params,
+		bool power_fuel) {
+	return power_fuel
+		? std::clamp(params.retail_network_share_on, 0.0, 0.9)
+		: params.retail_network_share;
+}
+
+inline double power_scale_fraction(const PowerParams& params, bool power_fuel,
+		double legacy) {
+	if (!power_fuel) {
+		return legacy;
+	}
+	const double scale = std::clamp(params.demand_scale, 0.0, 1.0);
+	return scale > 0.0 ? scale : legacy;
+}
 
 // Definições (dado público) por nação e por cidade.
 struct PowerNationDef {
@@ -287,6 +347,11 @@ void seed_interconnects(WorldState& ws,
 // Recalcula os índices derivados depois do load. Cidade sem estado de energia
 // continua `power_ready = false` (ausência declarada).
 void after_load(WorldState& ws);
+
+// Usinas privadas: passagem idempotente de dono nominal para save antigo
+// (parque já semeado) e para usina nova concluída. Só metadado; não move
+// dinheiro nem re-semeia MW/capex. No-op com a flag OFF.
+void assign_energy_owners(WorldState& ws);
 
 // Mapa nome→valor dos parâmetros de REGRA (os mesmos nomes e as mesmas
 // unidades do data/definitions/energy/power_params.json: MONETÁRIOS em

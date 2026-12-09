@@ -23,7 +23,8 @@
     "maintenance_repair": "Ukarabati",
     "personal_services": "Urembo",
     "leisure_culture": "Utamaduni",
-    "cleaning_security_waste": "Usafi"
+    "cleaning_security_waste": "Usafi",
+    "energy": "Nishati"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Kuzuia Wadudu",
       "Huduma",
       "Udhibiti"
+    ],
+    "energy": [
+      "Kampuni ya Nishati",
+      "Kituo cha Umeme",
+      "Mtandao wa Umeme",
+      "Usambazaji wa Nishati",
+      "Uzalishaji wa Nishati",
+      "Umeme wa Maji",
+      "Nishati Endelevu",
+      "Nishati ya Upepo",
+      "Kituo cha Joto",
+      "Huduma za Nishati"
     ]
   },
   "qualifiers": [

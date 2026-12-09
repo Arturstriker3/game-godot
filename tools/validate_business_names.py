@@ -4,7 +4,7 @@
 Falha (código 1) se:
   - alguma cultura de `cultures.json` ficar sem língua no mapa;
   - o mapa apontar para língua sem arquivo (ou arquivo órfão sem uso);
-  - um arquivo não tiver os 20 setores, ou algum setor com menos de 10 tipos;
+  - um arquivo não tiver os 21 setores, ou algum setor com menos de 10 tipos;
   - faltarem qualificadores (<40), sobrenomes (<60) ou sufixos jurídicos (3..5);
   - houver padrões repetidos, fora de 5..8, sem placeholder, com placeholder
     inválido, todos com `{place}` ou nenhum com `{place}`;
@@ -38,7 +38,7 @@ SECTORS = [
     "insurance_pension", "health", "education", "telecom", "it",
     "media_advertising", "professional_services", "real_estate",
     "construction", "maintenance_repair", "personal_services",
-    "leisure_culture", "cleaning_security_waste",
+    "leisure_culture", "cleaning_security_waste", "energy",
 ]
 ALLOWED = {"type", "qualifier", "surname", "sector_word", "place", "legal"}
 PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
@@ -234,7 +234,7 @@ def main() -> int:
         return 1
 
     print(f"OK: {len(codes)} línguas, {len(cultures)} culturas mapeadas "
-          f"({len(nearest)} aproximações documentadas), 20 setores × 10 tipos.")
+          f"({len(nearest)} aproximações documentadas), 21 setores × 10 tipos.")
     for message in warnings:
         print(" aviso: " + message)
     return 0

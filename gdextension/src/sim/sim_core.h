@@ -123,6 +123,12 @@ struct ArbShipmentResult {
 	double goods_value = 0.0;
 	double freight = 0.0;
 	double tariff = 0.0;
+	// ESCALA §19.13 (b2b_v1): toneladas que cada cap RECUSOU antes de liquidar
+	// (sempre zero no caminho OFF). O contrato B2B agrega estes numeros nos
+	// contadores `b2b_blocked_*`; os demais chamadores ignoram.
+	double blocked_port = 0.0;
+	double blocked_cash = 0.0;
+	double blocked_fleet = 0.0;
 };
 
 // Contadores de leitura do R4b-1 (runtime puro; nao entram no save nem no
@@ -317,6 +323,11 @@ public:
 	// O&M, salários e lucro do dono), sempre com soma zero.
 	void phase_power();
 	void phase_power_settle();
+	// B1 (`power_fuel` ON): liquidacao com o caixa PROPRIO de cada usina.
+	// A conta de luz coletada por cidade/rede vira receita da usina geradora;
+	// a usina paga combustivel/O&M/salario do proprio caixa (D-126 como
+	// reserva). OFF usa o caminho legado byte-identico.
+	void phase_power_settle_plant_cash();
 	// 10. Invariantes: se o tick corrompeu o estado, reverte o retrato.
 	void phase_invariants();
 
@@ -394,6 +405,57 @@ public:
 	// ESCALA §17.13/B2: leitura de instrumentacao (sonda/status). Nao decide
 	// nada; OFF devolve vazio/zero e o mundo continua byte-identico.
 	bool port_budget_effective() const { return ws_.external_rework.port_budget; }
+	// ESCALA §19.13 (b2b_v1): leitura dos contadores do dia. OFF devolve
+	// vazio/zero; nao decide nada (status/sonda).
+	bool b2b_effective() const {
+		return ws_.external_rework.b2b_v1
+			&& ws_.external_rework.national_layer
+			&& ws_.external_rework.world_trade;
+	}
+	const std::vector<double>& b2b_demand_today() const { return ws_.b2b_demand_t; }
+	const std::vector<double>& b2b_posted_today() const { return ws_.b2b_posted_t; }
+	const std::vector<double>& b2b_matched_national_today() const {
+		return ws_.b2b_matched_national_t;
+	}
+	const std::vector<double>& b2b_matched_world_today() const {
+		return ws_.b2b_matched_world_t;
+	}
+	const std::vector<double>& b2b_matched_value_today() const {
+		return ws_.b2b_matched_value;
+	}
+	const std::vector<double>& b2b_matched_value_national_today() const {
+		return ws_.b2b_matched_value_national;
+	}
+	const std::vector<double>& b2b_matched_value_world_today() const {
+		return ws_.b2b_matched_value_world;
+	}
+	const std::vector<double>& b2b_matched_fob_national_today() const {
+		return ws_.b2b_matched_fob_national;
+	}
+	const std::vector<double>& b2b_matched_fob_world_today() const {
+		return ws_.b2b_matched_fob_world;
+	}
+	const std::vector<double>& b2b_matched_freight_national_today() const {
+		return ws_.b2b_matched_freight_national;
+	}
+	const std::vector<double>& b2b_matched_freight_world_today() const {
+		return ws_.b2b_matched_freight_world;
+	}
+	const std::vector<double>& b2b_blocked_port_today() const {
+		return ws_.b2b_blocked_port_t;
+	}
+	const std::vector<double>& b2b_blocked_cash_today() const {
+		return ws_.b2b_blocked_cash_t;
+	}
+	const std::vector<double>& b2b_blocked_cash_value_today() const {
+		return ws_.b2b_blocked_cash_value;
+	}
+	const std::vector<double>& b2b_blocked_fleet_today() const {
+		return ws_.b2b_blocked_fleet_t;
+	}
+	const std::vector<double>& b2b_import_residual_today() const {
+		return ws_.b2b_import_residual_t;
+	}
 	double port_food_reserve_today_t() const;
 	const std::map<std::string, double>& port_blocked_by_nation() const {
 		return port_blocked_by_nation_;
@@ -498,6 +560,28 @@ public:
 		const std::map<std::string, PowerCityDef>& cities, bool only_missing);
 	// Sobrescreve parâmetros de regra pelo nome do campo (laboratório).
 	void set_power_params(const std::map<std::string, double>& values);
+	// Leva P (etapa 1): combustivel da usina dentro do mercado + massa em
+	// t/MWh + folha da usina no salario-dia do mundo. Default OFF; sem flag o
+	// mundo, o save e o status ficam como antes.
+	void set_power_fuel(bool enabled);
+	// Usinas privadas (flag `rework.private_plants`, dependente de power_fuel).
+	// ON: dono nominal/escrituração; OFF: limpa o livro e mantém o B1.
+	void set_private_plants(bool enabled);
+	// Catálogo de empresas de energia + mix estatal declarado. Merge por id:
+	// um save ON que já tem caixa/contabilidade não é zerado pelo catálogo.
+	// Devolve quantas empresas ficaram no livro.
+	int set_energy_companies(const std::vector<EnergyCompany>& companies,
+		const std::map<std::string, StateOwnershipDef>& ownership);
+	void set_private_plants_config_error(const std::string& error);
+	// T1 da energia por predio: flag de MEDICAO (default OFF) e mapa
+	// produto -> MWh/t do dado `power_intensity_2026.json`. Nenhum dos dois e'
+	// lido pelo tick; o status `by_building` e' o unico consumidor.
+	void set_power_bybuilding(bool enabled);
+	void set_power_intensity(const std::map<std::string, double>& values);
+	// P1 (etapa 1): posta no mercado da cidade a tonelada de combustivel do
+	// dia de cada usina ja' despachada (t/dia por cidade x produto) e o sinal
+	// `desired`/`effective`. No-op com `power_fuel` OFF.
+	void post_power_fuel_demand();
 	// Teste/depuração: força o estado de conexão de uma cidade (não é atalho
 	// de jogo: o caminho de jogo é a obra `build_power_line`).
 	void set_power_city(const std::string& city_id, int connection,
@@ -618,6 +702,9 @@ public:
 	// cidades/nações/tarifas só mudam no carregamento).
 	void rebuild_indexes(bool full = true);
 	double money_total() const;
+	// QA t156: dump por bucket do dinheiro (so' com OGS_BANK_TRACE) para achar
+	// qual caixa ganha/perde valor que nao veio de transferencia.
+	void debug_money_buckets(const char* label) const;
 	// C4 (D-110): M0 = money_total − depósitos à vista (M1 = money_total).
 	double m0_total() const;
 	// R2a (rework.banks): base BRUTA publicada (`T − Σ D_l`), claim monetário
@@ -1039,6 +1126,9 @@ public:
 	void industry_investment_observe(City& city);
 	// FB b2: fechamento mensal (depreciacao, saida, orcamento e projetos).
 	void industry_investment_monthly(City& city);
+	// §2.1 (R6): accrual diario da manutencao + fator de eficiencia da
+	// manutencao impaga. OFF (ambas as flags) nao executa.
+	void phase_plant_maintenance();
 	// FB b2: cria a expansao fisica ja' financiada (cash/savings/credit).
 	void industry_start_project(City& city, int building_index,
 		double capacity, double capital);
@@ -1170,6 +1260,25 @@ public:
 	// Reserva de comida POR CAIS do dia (importacao + sobra exportavel da
 	// cidade mapeada por pi(c), rateada pela capacidade do cais).
 	void ensure_port_food_reserve();
+
+	// ------------------------------------------------------------------
+	// ESCALA §19.13 (rework.external.b2b_v1): canal de fluxo B2B.
+	// ------------------------------------------------------------------
+	bool b2b_on() const;
+	// Fluxo diario comprador-grande -> produtor (cidade x produto, t/dia).
+	// E' `city_input_demand` sem a parcela de bem final do varejo (o bloco G4
+	// entra no `trade_goods` separado). Vazio com a flag OFF.
+	std::vector<double> b2b_contract_demand() const;
+	// Zera os contadores do dia uma vez (runtime; o dia e' a chave).
+	void reset_b2b_counters_if_new_day();
+	// Contrato de fluxo antes do spot. `cross_nation=false` = camada nacional;
+	// `true` = mundial. Atualiza `in_transit` (sem dupla compra) e `shipments`.
+	void trade_b2b_contracts(bool cross_nation, std::size_t shipment_cap,
+		std::size_t& shipments,
+		const std::vector<double>& city_demand,
+		std::vector<double>& in_transit,
+		const std::vector<int>& city_port,
+		const std::vector<double>& city_to_port_dist);
 
 	// ------------------------------------------------------------------
 	// Frota nacional (F4 / S5b).
@@ -1375,6 +1484,44 @@ private:
 	int port_food_reserve_day_ = -1;
 	int port_budget_day_ = -1;
 	std::map<std::string, double> port_blocked_by_nation_;
+	// ESCALA §19.13 (b2b_v1): dia dos contadores do canal (runtime; os
+	// contadores em si vivem no WorldState e entram no save/status com ON).
+	int b2b_counter_day_ = -1;
+	// O contrato roda UMA vez por camada por dia (a nacional pode ser chamada
+	// mais de uma vez no mesmo dia por outros caminhos; o contrato nao pode
+	// contar o mesmo fluxo duas vezes).
+	bool b2b_national_done_ = false;
+	bool b2b_world_done_ = false;
+	// Contrato do dia por cidade x produto: o volume postado antes de qualquer
+	// casamento e o que ja foi entregue. A camada mundial so' cobre o RESIDUO
+	// do contrato (nunca um segundo fluxo inteiro). Runtime puro.
+	std::vector<double> b2b_contract_room_day_;
+	std::vector<double> b2b_contract_delivered_day_;
+	// F1: valor pago por comprador (para o preco medio executado) e o preco
+	// ofertado quando o caixa bloqueia antes de qualquer lote. `cash_blocked`
+	// marca que o comprador viu um corte de caixa, para o shortfall unico do
+	// dia so' contar quem realmente esbarrou no caixa (porto/frota seguem nos
+	// contadores proprios).
+	std::vector<double> b2b_contract_paid_day_;
+	std::vector<double> b2b_contract_price_day_;
+	std::vector<double> b2b_contract_cash_blocked_day_;
+	// F1/a3: o cais e a frota tambem sao caps POR COMPRADOR. O contador
+	// antigo somava a mesma tonelada recusada uma vez por vendedor (porto
+	// 1,02 Mt > posted 0,60). O fecho por comprador roda no fim da camada.
+	std::vector<double> b2b_contract_port_blocked_day_;
+	std::vector<double> b2b_contract_fleet_blocked_day_;
+	// F3 (t151): combustivel ja' adiantado pelo DONO da usina ao pool da
+	// cidade no ato do B2B (tamanho = power_plants). No settle a usina deixa
+	// de pagar essa parcela do custo local (reembolso) e o excedente volta
+	// ao caixa da usina (varrido ao dono no mesmo fecho). Runtime puro;
+	// zerado no inicio do dia em `post_power_fuel_demand`.
+	std::vector<double> plant_fuel_prepaid_day_;
+	// F2: casado/postado do dia anterior. O alvo do produtor B2B usa o casado
+	// (`matched_national_world / posted`) com a histerese `inventory_recovery`
+	// ja' existente, nunca o posted cru. Runtime puro: o save do dia ja' traz
+	// os contadores correntes e o primeiro dia apos o load refaz o retrato.
+	std::vector<double> b2b_prev_matched_t_;
+	std::vector<double> b2b_prev_posted_t_;
 	// R4b-0 (M1): necessidade diaria de insumo das construcoes locais — a
 	// mesma conta que `trade_goods`/`trade_national`/`trade_world` faziam em
 	// tres copias. Devolve cidade x produto (capacidade nominal x insumo).

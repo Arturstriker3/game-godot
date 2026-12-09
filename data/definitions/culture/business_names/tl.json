@@ -23,7 +23,8 @@
     "maintenance_repair": "Pagkukumpuni",
     "personal_services": "Kagandahan",
     "leisure_culture": "Kultura",
-    "cleaning_security_waste": "Paglilinis"
+    "cleaning_security_waste": "Paglilinis",
+    "energy": "Enerhiya"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Pest Control",
       "Sanitasyon",
       "Pamamahala"
+    ],
+    "energy": [
+      "Kompanya ng Enerhiya",
+      "Plantang Elektrik",
+      "Network ng Kuryente",
+      "Distribusyon ng Enerhiya",
+      "Produksyon ng Enerhiya",
+      "Hydroelectric",
+      "Solar na Enerhiya",
+      "Enerhiyang Hangin",
+      "Thermal Plant",
+      "Serbisyong Enerhiya"
     ]
   },
   "qualifiers": [

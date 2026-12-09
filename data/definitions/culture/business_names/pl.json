@@ -23,7 +23,8 @@
     "maintenance_repair": "Serwis",
     "personal_services": "Uroda",
     "leisure_culture": "Kultura",
-    "cleaning_security_waste": "Ochrona"
+    "cleaning_security_waste": "Ochrona",
+    "energy": "Energia"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Straż",
       "Recykling",
       "Waste"
+    ],
+    "energy": [
+      "Spółka Energetyczna",
+      "Elektrownia",
+      "Sieć Energetyczna",
+      "Dostawca Energii",
+      "Wytwórca Energii",
+      "Elektrownia Wodna",
+      "Energia Słoneczna",
+      "Energia Wiatrowa",
+      "Ciepłownia",
+      "Usługi Energetyczne"
     ]
   },
   "qualifiers": [

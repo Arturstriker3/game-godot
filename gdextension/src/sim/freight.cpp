@@ -29,30 +29,45 @@ namespace ogs {
 const ModeSpec& SimCore::spec(TransportMode mode) {
 	// capacidade de lote = carga útil de uma composição/frota padrão.
 	// custo em unidades monetárias por tonelada-quilômetro.
-	// Calibragem do porto (port_design.md §3): um caminhão leva 25 t, um navio
-	// 2.000 t (80× mais) a 1/5 do custo por t·km; o avião é a ponte de
-	// emergência, com lote pequeno.
-	// F4: além da tarifa, o frete carrega o combustível físico por t·km e o
-	// uso da frota (depreciação/crew), na ordem física: caminhão 0,00004 t/t·km
-	// (25 t, retorno vazio), navio 0,000003, avião 0,0002. O uso da frota é
-	// ~2–5% da tarifa e existe para o veículo ser um custo real, não só um
-	// contador de capacidade. A soma (combustível + frota) fica em 3–6% do
-	// frete: o bastante para o preço refletir o veículo, sem deslocar a
-	// segurança alimentar dos importadores (medido em economy_world_test).
+	//
+	// Re-âncora do frete (2026-12, doutrina relaxada pelo dono SÓ para frete):
+	// alvo funcional declarado = granel marítimo ~5–15% do valor da carga numa
+	// rota típica, doméstico curto mais barato que importar e aéreo viável para
+	// bens de alto valor. A derivação (UNCTAD RMT 2025, IATA, BTS e a escala de
+	// preço do jogo) está em docs/economy/freight_anchor.md; os desvios do dado
+	// bruto são escolha de jogo declarada, não orçamento de USD.
+	//
+	// Tarifa + frota (monetárias) foram re-ancoradas; `fuel_per_ton_km` continua
+	// o coeficiente FÍSICO da F4 (t de fuel por t·km: caminhão com retorno
+	// vazio 0,00004; navio 0,000003; avião 0,0002), pago pelo preço do grau que
+	// o modal queima. Com a tarifa nova o combustível físico é ~50% do frete:
+	// é ele que deixa o preço subir em guerra/escassez de diesel/querosene, sem
+	// inflar o frete no mundo calmo. O uso da frota (`fleet_cost_per_ton_km`)
+	// segue ~2–5% da tarifa e existe para o veículo ser um custo real, não só
+	// um contador de capacidade.
+	//
+	// O avião não é emitido pelo núcleo hoje (o modo aéreo da F1 não está no
+	// HEAD); a tarifa fica ancorada para quando o embarque aéreo voltar: em
+	// 8.000 km um trecho aéreo custa ~224 XGS/t, ~4,6% de componentes
+	// eletrônicos (4.851,56) e ~1,5% de chips (15.234,86), mas ~165% de
+	// remédios (135,94) — no dado do jogo só bens acima de ~1.500 XGS/t pagam
+	// o avião. A participação aérea de ~35% do comércio mundial em VALOR é a
+	// motivação do alvo, não um número calibrado por modal.
+	//
 	// Tempo de calendário (2026-11): caminhão a 62 km/h mas só 10 h/dia de
 	// jornada (~600 km/dia com o desvio de estrada); navio 33 km/h 24 h
 	// (~790 km/dia); avião 800 km/h com ~3 h de solo. Sem a jornada do
 	// caminhão, um trecho de 700 km "chegava" em 11 h e o veículo parecia um
 	// trem no mapa.
 	static const ModeSpec kTruck{
-		TransportMode::Truck, "truck", 62.0, 25.0, 0.10, 6.0, 0.00004, 0.002,
-		10.0, 1.35};
+		TransportMode::Truck, "truck", 62.0, 25.0, 0.0015, 6.0, 0.00004,
+		0.00003, 10.0, 1.35};
 	static const ModeSpec kShip{
-		TransportMode::Ship, "ship", 33.0, 2000.0, 0.02, 24.0, 0.000003, 0.001,
-		24.0, 1.15};
+		TransportMode::Ship, "ship", 33.0, 2000.0, 0.0003, 24.0, 0.000003,
+		0.000006, 24.0, 1.15};
 	static const ModeSpec kPlane{
-		TransportMode::Plane, "plane", 800.0, 20.0, 0.80, 3.0, 0.0002, 0.015,
-		24.0, 1.0};
+		TransportMode::Plane, "plane", 800.0, 20.0, 0.012, 3.0, 0.0002,
+		0.000225, 24.0, 1.0};
 
 	switch (mode) {
 		case TransportMode::Ship:
@@ -105,6 +120,18 @@ Leg SimCore::make_leg(TransportMode mode, const std::string& from,
 	leg.trips = trips;
 	leg.transit_hours = hours;
 	leg.cost = load_tons * distance * mode_spec.cost_per_ton_km;
+	// §2.3 (R6): o frete RODOVIARIO charged (a perna real) paga o acesso da
+	// regiao de ORIGEM com o mesmo helper do primario (B5). Navio/aviao ficam
+	// em 1,0; perna com origem em porto (sem cidade) tambem. OFF = 1,0 byte a
+	// byte. O `leg_unit_freight` (estimativa de ranking no trade) continua a
+	// tarifa-base: o custo COBRADO e' este.
+	if (ws_.infra_freight && mode == TransportMode::Truck) {
+		const City* origin = find_city(from);
+		if (origin != nullptr && origin->region.ready) {
+			leg.cost *= infra_access_multiplier(
+				origin->region, ws_.infra_access_penalty);
+		}
+	}
 	return leg;
 }
 double SimCore::distance_km(const MapPoint& a, const MapPoint& b) const {

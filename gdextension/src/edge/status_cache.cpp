@@ -695,6 +695,157 @@ Dictionary EconomySim::get_status() {
 		port_budget["blocked_by_nation"] = blocked;
 		root["port_budget"] = port_budget;
 	}
+	// ESCALA §19.13 (b2b_v1): instrumentacao aditiva do canal de fluxo.
+	// OFF nao cria a chave (status/digest byte-identicos ao de hoje).
+	if (sim_core_.b2b_effective()) {
+		const auto to_dict = [this](const std::vector<double>& values) {
+			Dictionary out;
+			const std::size_t count = static_cast<std::size_t>(
+				std::max(0, ws_.products));
+			const std::size_t limit = std::min(count, values.size());
+			for (std::size_t product = 0; product < limit; ++product) {
+				if (values[product] == 0.0) {
+					continue;  // esparso: zero e' ausencia
+				}
+				out[String(product_name(static_cast<int>(product)))] =
+					values[product];
+			}
+			return out;
+		};
+		Dictionary b2b;
+		b2b["demand_t"] = to_dict(sim_core_.b2b_demand_today());
+		b2b["posted_t"] = to_dict(sim_core_.b2b_posted_today());
+		b2b["matched_national_t"] =
+			to_dict(sim_core_.b2b_matched_national_today());
+		b2b["matched_world_t"] =
+			to_dict(sim_core_.b2b_matched_world_today());
+		// F1: valor executado (qty x preco pago, CIF) e preco medio por bem.
+		// `price_avg` e' derivado (`matched_value / matched_t`); nunca um
+		// preco de contrato fixado.
+		const std::vector<double>& matched_value =
+			sim_core_.b2b_matched_value_today();
+		b2b["matched_value"] = to_dict(matched_value);
+		const std::vector<double>& matched_national =
+			sim_core_.b2b_matched_national_today();
+		const std::vector<double>& matched_world =
+			sim_core_.b2b_matched_world_today();
+		Dictionary price_avg;
+		const std::size_t product_count = static_cast<std::size_t>(
+			std::max(0, ws_.products));
+		for (std::size_t product = 0; product < product_count; ++product) {
+			const double national = product < matched_national.size()
+				? matched_national[product] : 0.0;
+			const double world = product < matched_world.size()
+				? matched_world[product] : 0.0;
+			const double tons = national + world;
+			const double value = product < matched_value.size()
+				? matched_value[product] : 0.0;
+			if (tons > 1e-9 && value > 0.0) {
+				price_avg[String(product_name(
+					static_cast<int>(product)))] = value / tons;
+			}
+		}
+		b2b["price_avg"] = price_avg;
+		// F1/a2: valor executado por camada e a decomposicao FOB/frete do
+		// lote. A soma nacional+mundial fecha `matched_value`; FOB+frete
+		// fecha o CIF pago. Sem preco de contrato inventado.
+		const std::vector<double>& value_national =
+			sim_core_.b2b_matched_value_national_today();
+		const std::vector<double>& value_world =
+			sim_core_.b2b_matched_value_world_today();
+		const std::vector<double>& fob_national =
+			sim_core_.b2b_matched_fob_national_today();
+		const std::vector<double>& fob_world =
+			sim_core_.b2b_matched_fob_world_today();
+		const std::vector<double>& freight_national =
+			sim_core_.b2b_matched_freight_national_today();
+		const std::vector<double>& freight_world =
+			sim_core_.b2b_matched_freight_world_today();
+		b2b["matched_value_national"] = to_dict(value_national);
+		b2b["matched_value_world"] = to_dict(value_world);
+		b2b["matched_fob_national"] = to_dict(fob_national);
+		b2b["matched_fob_world"] = to_dict(fob_world);
+		b2b["matched_freight_national"] = to_dict(freight_national);
+		b2b["matched_freight_world"] = to_dict(freight_world);
+		Dictionary price_avg_national;
+		Dictionary price_avg_world;
+		Dictionary matched_fob;
+		Dictionary matched_freight;
+		Dictionary freight_share;
+		for (std::size_t product = 0; product < product_count; ++product) {
+			const double national_t = product < matched_national.size()
+				? matched_national[product] : 0.0;
+			const double world_t = product < matched_world.size()
+				? matched_world[product] : 0.0;
+			const double national_v = product < value_national.size()
+				? value_national[product] : 0.0;
+			const double world_v = product < value_world.size()
+				? value_world[product] : 0.0;
+			if (national_t > 1e-9 && national_v > 0.0) {
+				price_avg_national[String(product_name(
+					static_cast<int>(product)))] =
+					national_v / national_t;
+			}
+			if (world_t > 1e-9 && world_v > 0.0) {
+				price_avg_world[String(product_name(
+					static_cast<int>(product)))] =
+					world_v / world_t;
+			}
+			const double fob = (product < fob_national.size()
+					? fob_national[product] : 0.0)
+				+ (product < fob_world.size()
+					? fob_world[product] : 0.0);
+			const double freight = (product < freight_national.size()
+					? freight_national[product] : 0.0)
+				+ (product < freight_world.size()
+					? freight_world[product] : 0.0);
+			if (fob > 1e-9 || freight > 1e-9) {
+				const String key = String(product_name(
+					static_cast<int>(product)));
+				matched_fob[key] = fob;
+				matched_freight[key] = freight;
+				if (fob + freight > 1e-9) {
+					freight_share[key] = freight / (fob + freight);
+				}
+			}
+		}
+		b2b["price_avg_national"] = price_avg_national;
+		b2b["price_avg_world"] = price_avg_world;
+		b2b["matched_fob"] = matched_fob;
+		b2b["matched_freight"] = matched_freight;
+		b2b["freight_share"] = freight_share;
+		b2b["blocked_port_t"] =
+			to_dict(sim_core_.b2b_blocked_port_today());
+		b2b["blocked_cash_t"] =
+			to_dict(sim_core_.b2b_blocked_cash_today());
+		b2b["blocked_cash_value"] =
+			to_dict(sim_core_.b2b_blocked_cash_value_today());
+		b2b["blocked_fleet_t"] =
+			to_dict(sim_core_.b2b_blocked_fleet_today());
+		b2b["import_residual_t"] =
+			to_dict(sim_core_.b2b_import_residual_today());
+		// F5 (t151): bloqueio de caixa do dia POR CIDADE (soma dos produtos).
+		Array blocked_city;
+		for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
+			const double value = index
+					< ws_.b2b_blocked_cash_city_value.size()
+				? ws_.b2b_blocked_cash_city_value[index] : 0.0;
+			if (value <= 1e-9) {
+				continue;
+			}
+			Dictionary row;
+			row["id"] = String(ws_.cities[index].id.c_str());
+			row["nation"] = String(ws_.cities[index].nation.c_str());
+			row["value"] = value;
+			row["t"] = index < ws_.b2b_blocked_cash_city_t.size()
+				? ws_.b2b_blocked_cash_city_t[index] : 0.0;
+			blocked_city.append(row);
+		}
+		b2b["blocked_cash_city"] = blocked_city;
+		root["b2b"] = b2b;
+	} else {
+		root.erase("b2b");
+	}
 
 	// CabeÃ§alho: os contÃªineres sÃ£o pendurados no dicionÃ¡rio UMA vez; a partir
 	// daÃ­ sÃ³ sÃ£o redimensionados/reescritos no lugar.

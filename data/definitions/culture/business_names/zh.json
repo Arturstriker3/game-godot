@@ -23,7 +23,8 @@
     "maintenance_repair": "Wéixiū",
     "personal_services": "Gèrén fúwù",
     "leisure_culture": "Xiūxián wénhuà",
-    "cleaning_security_waste": "Qīngjié ānquán"
+    "cleaning_security_waste": "Qīngjié ānquán",
+    "energy": "Néngyuán"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Huíshōu zhōngxīn",
       "Ménwèi fúwù",
       "Shuǐchí qīngxǐ"
+    ],
+    "energy": [
+      "Néngyuán Shìyè",
+      "Fādiànchǎng",
+      "Diànlì Wǎngluò",
+      "Néngyuán Pèisòng",
+      "Néngyuán Shēngchǎn",
+      "Shuǐlì Fādiàn",
+      "Tàiyángnéng",
+      "Fēngnéng",
+      "Huǒlì Fādiàn",
+      "Néngyuán Fúwù"
     ]
   },
   "qualifiers": [
@@ -405,7 +418,8 @@
       "maintenance_repair": "维修",
       "personal_services": "个人服务",
       "leisure_culture": "休闲文化",
-      "cleaning_security_waste": "清洁安全"
+      "cleaning_security_waste": "清洁安全",
+      "energy": "能源"
     },
     "types": {
       "retail": [
@@ -647,6 +661,18 @@
         "回收中心",
         "门卫服务",
         "水池清洗"
+      ],
+      "energy": [
+        "能源事业",
+        "发电厂",
+        "电力网络",
+        "能源配送",
+        "能源生产",
+        "水力发电",
+        "太阳能",
+        "风能",
+        "火力发电",
+        "能源服务"
       ]
     },
     "qualifiers": [

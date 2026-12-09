@@ -4,7 +4,7 @@ extends Node
 ##
 ## Cobre:
 ##  - mapa cultura → língua carregado e com as 4 línguas de amostra;
-##  - 20 setores por língua, 10 nomes por setor em pt, en, ja e ar;
+##  - 21 setores por língua, 10 nomes por setor em pt, en, ja e ar;
 ##  - zero duplicatas em 5.000 gerações (registro de nomes usados);
 ##  - determinismo: mesma instância/sequência e mesma seed → mesmo nome;
 ##  - cultura/setor inexistente devolve "" (ausência declarada);
@@ -34,7 +34,7 @@ var _failures: Array[String] = []
 func _ready() -> void:
 	_run()
 	if _failures.is_empty():
-		print("[business_names] OK: mapa, 20 setores, 10 nomes/setor, "
+		print("[business_names] OK: mapa, 21 setores, 10 nomes/setor, "
 				+ "%d únicos em %d gerações, determinismo e grafia nativa."
 				% [UNIQUE_TOTAL, UNIQUE_TOTAL])
 		get_tree().quit(0)
@@ -73,8 +73,8 @@ func _print_samples() -> void:
 	for culture in SAMPLE_CULTURES:
 		var code: String = GeneratorScript.language_for(culture)
 		var sectors: Array = GeneratorScript.sectors(code)
-		if sectors.size() != 20:
-			_failures.append("%s (%s): %d setores (esperado 20)"
+		if sectors.size() != 21:
+			_failures.append("%s (%s): %d setores (esperado 21)"
 					% [culture, code, sectors.size()])
 		print("[business_names] %s (%s) — %d setores:" % [culture, code, sectors.size()])
 		for sector_value in sectors:
@@ -133,7 +133,7 @@ func _check_determinism() -> void:
 	var first: RefCounted = GeneratorScript.new()
 	var second: RefCounted = GeneratorScript.new()
 	for index in 60:
-		var sector := String(GeneratorScript.sectors("pt")[index % 20])
+		var sector := String(GeneratorScript.sectors("pt")[index % 21])
 		var a: String = first.generate("brasileiro", sector, "Lisboa", index)
 		var b: String = second.generate("brasileiro", sector, "Lisboa", index)
 		if a != b:

@@ -5,6 +5,7 @@
 // despacho; a liquidação (pagamentos) vive em retail.cpp.
 #include "power_internal.h"
 
+#include "../power_bybuilding.h"
 #include "../sim_core.h"
 #include "../world_state.h"
 
@@ -167,6 +168,9 @@ void after_load(WorldState& ws) {
 		}
 	}
 	ws.power_ready = ws.power_ready && !ws.power_cities.empty();
+	// Usinas privadas: save antigo sem dono nominal e usina nova concluída
+	// recebem dono inteiro pelo maior déficit de alvo. Idempotente; OFF no-op.
+	assign_energy_owners(ws);
 }
 
 // E5 (D-117) — semeia as interconexões do ano-base. A capacidade do dado é
@@ -205,6 +209,12 @@ void seed_interconnects(WorldState& ws,
 		}
 		return std::clamp(sim->second / shown->second, 0.0, 1.0);
 	};
+	// R6: com `power_fuel` ON a linha usa a mesma fração simulada oficial do
+	// parque/demanda (power.h); OFF fica na fração por nação.
+	const auto line_scale = [&ws, &nation_scale](const std::string& nation) {
+		return power_scale_fraction(ws.power_params, ws.power_fuel,
+			nation_scale(nation));
+	};
 	ws.interconnects.clear();
 	for (const InterconnectDef& def : defs) {
 		if (def.a.empty() || def.b.empty() || def.a == def.b
@@ -226,7 +236,7 @@ void seed_interconnects(WorldState& ws,
 		InterconnectState line;
 		line.a = def.a;
 		line.b = def.b;
-		line.capacity_mw = def.capacity_mw * nation_scale(deficit_nation);
+		line.capacity_mw = def.capacity_mw * line_scale(deficit_nation);
 		line.built_day = ws.day;
 		line.initial = true;
 		// E7 (D-120): contrato de suprimento do ano-base. A direção é a do
@@ -240,7 +250,7 @@ void seed_interconnects(WorldState& ws,
 			line.contract_exporter = def.importer == def.a ? def.b : def.a;
 			line.contract_mw = std::min(line.capacity_mw,
 				std::max(0.0, def.contract_mw)
-				* nation_scale(line.contract_importer));
+				* line_scale(line.contract_importer));
 		}
 		ws.interconnects.push_back(line);
 	}
@@ -448,6 +458,15 @@ void SimCore::phase_power() {
 	}
 	WorldState& ws = ws_;
 	const PowerParams& params = ws.power_params;
+	// R6 — nível de partida do caminho ON (`power_fuel`): o mesmo fator escala
+	// o custo marginal do mérito, o piso e o teto de escassez. A ordem de
+	// mérito e as diferenças regionais (hidro barata, ilha-diesel cara) ficam
+	// intactas; só o nível do dia 0 muda. OFF = 1,0 e clamps anteriores.
+	const double price_anchor = power_price_anchor(params, ws.power_fuel);
+	const double price_floor_x = std::max(0.0, params.price_floor)
+		* price_anchor;
+	const double price_ceiling_x = std::max(price_floor_x,
+		std::max(0.0, params.price_ceiling) * price_anchor);
 	const std::size_t city_count = ws.cities.size();
 	if (ws.power_cities.size() != city_count) {
 		ws.power_cities.resize(city_count);
@@ -456,6 +475,31 @@ void SimCore::phase_power() {
 		return;
 	}
 	const int month = month_of_day(ws.day);
+	const std::size_t product_count = static_cast<std::size_t>(
+		std::max(0, ws.products));
+	// F3: com o B2B ON, o merito considera a carga ja' comprada e em transito
+	// para a cidade. Sem isso, uma usina que abre o dia com estoque zero paga
+	// o premio 1,5x mesmo com a entrega do contrato chegando, e o fallback de
+	// importacao deixa de ser residual. OFF: vetor vazio e caminho identico.
+	std::vector<double> fuel_in_transit;
+	if (b2b_on()) {
+		fuel_in_transit.assign(city_count * product_count, 0.0);
+		for (const Shipment& shipment : ws.in_transit) {
+			if (shipment.product < 0
+					|| shipment.product >= ws.products) {
+				continue;
+			}
+			const auto found = ws.city_lookup.find(shipment.to_city);
+			if (found == ws.city_lookup.end()) {
+				continue;
+			}
+			const std::size_t cell = found->second * product_count
+				+ static_cast<std::size_t>(shipment.product);
+			if (cell < fuel_in_transit.size()) {
+				fuel_in_transit[cell] += shipment.amount;
+			}
+		}
+	}
 	// Sazonalidade (E2/E3): a geracao ANUAL de cada fonte e ancorada na Ember,
 	// mas a solar usa o PVOUT mensal. Sem deslocar as fontes despachaveis, o
 	// inverno (PVOUT baixo) vira blecaute mesmo com o ano fechando. O fator
@@ -597,8 +641,11 @@ void SimCore::phase_power() {
 		// hoje para decidir se a usina é necessária ao pico da rede.
 		plant.day_avail_mw = day.avail_mw;
 		double fuel_cost = 0.0;
-		if (power_fuel_is_thermal(plant.fuel)
-				&& params.fuel_t_per_mwh[plant.fuel] > 0.0) {
+		// Leva P (etapa 1): com a flag `power_fuel`, a taxa e' a massa real em
+		// t/MWh (o espelho legado declara t/kWh); OFF le a taxa anterior.
+		const double fuel_rate = power_fuel_rate_t_per_mwh(params, plant.fuel,
+			ws.power_fuel);
+		if (power_fuel_is_thermal(plant.fuel) && fuel_rate > 0.0) {
 			const int product = fuel_product_of(ws, plant.fuel);
 			double price = 0.0;
 			bool local = false;
@@ -608,8 +655,18 @@ void SimCore::phase_power() {
 					price = base_price(product);
 				}
 				local = city.markets[product].stock > 1e-9;
+				// F3: o premio de importacao so' incide quando NAO ha' nem
+				// estoque nem carga B2B em transito para a cidade.
+				if (!fuel_in_transit.empty()) {
+					const std::size_t cell = index * product_count
+						+ static_cast<std::size_t>(product);
+					if (cell < fuel_in_transit.size()
+							&& fuel_in_transit[cell] > 1e-9) {
+						local = true;
+					}
+				}
 			}
-			fuel_cost = params.fuel_t_per_mwh[plant.fuel] * price
+			fuel_cost = fuel_rate * price
 				* (local ? 1.0 : params.fuel_import_premium);
 		}
 		// D-118: o custo marginal é um PREÇO, e o preço da energia vive na
@@ -620,7 +677,7 @@ void SimCore::phase_power() {
 		// do bem (ver `settle`), e a diferença fica no resultado do setor.
 		const double anchor = params.salary_day_xgs > 0.0
 			? params.salary_day_xgs : kLaborWageInitial;
-		day.cost = anchor * fuel_cost + plant.opex_per_mwh;
+		day.cost = (anchor * fuel_cost + plant.opex_per_mwh) * price_anchor;
 		plants_by_city[index].push_back(static_cast<int>(p));
 	}
 
@@ -684,6 +741,142 @@ void SimCore::phase_power() {
 		}
 		state.demand_mwh = std::max(0.0, mwh);
 		demand_mwh[index] = state.demand_mwh;
+		// T2 (`power_bybuilding` ON): guarda a ancora do dia e mede o fisico
+		// por predio (mesma formula da T1). O `power_plan_mwh` fica no predio
+		// para a atribuicao de custo e o realizado do fim do dia.
+		if (ws.power_bybuilding) {
+			state.demand_anchor_mwh = state.demand_mwh;
+			state.demand_physical_mwh = 0.0;
+			if (index < ws.buildings_by_city.size()) {
+				for (const int bi : ws.buildings_by_city[index]) {
+					if (bi < 0 || static_cast<std::size_t>(bi)
+							>= ws.buildings.size()) {
+						continue;
+					}
+					Building& building =
+						ws.buildings[static_cast<std::size_t>(bi)];
+					if (!is_industrial(building)) {
+						building.power_plan_mwh = 0.0;
+						continue;
+					}
+					std::string product;
+					if (building.output_product >= 0
+							&& static_cast<std::size_t>(
+								building.output_product)
+								< ws.product_names.size()) {
+						product = ws.product_names[static_cast<std::size_t>(
+							building.output_product)];
+					}
+					building.power_plan_mwh = power_physical_plan_mwh(
+						ws.power_intensity_mwh_per_t, product, building);
+					state.demand_physical_mwh += building.power_plan_mwh;
+				}
+			}
+		}
+	}
+
+	// T2: o plano fisico do dia foi calculado para todas as cidades; o status
+	// passa a publicar esse plano (o mesmo da composicao/conta) em vez de
+	// recalcular com a utilizacao de hoje.
+	if (ws.power_bybuilding) {
+		ws.power_plan_ready = true;
+	}
+
+	// T2 (`rework.power_bybuilding` ON) — COMPOSICAO + ELASTICIDADE.
+	// O bloco industrial da ancora e' REDISTRIBUIDO pelo consumo fisico do
+	// predio (desenho §3.2): por nacao, Sum demand_c == Sum A_c antes da
+	// elasticidade (conservacao exata por construcao). A elasticidade (§5.1)
+	// so' remove demanda do bloco servicos+outros (share declarado), com
+	// referencia EMA 180, piso 0.85, assimetria e degrau maximo de 0.01/dia.
+	// OFF nao entra neste bloco: a demanda e' identica ao caminho anterior.
+	if (ws.power_bybuilding) {
+		std::map<std::string, std::vector<std::size_t>> by_nation;
+		for (std::size_t index = 0; index < city_count; ++index) {
+			if (!ws.power_cities[index].has_data) {
+				continue;
+			}
+			by_nation[ws.cities[index].nation].push_back(index);
+		}
+		const double industry_share = std::clamp(
+			params.share_industry, 0.0, 1.0);
+		const double elastic_share = std::clamp(
+			params.share_services + params.share_other, 0.0, 1.0);
+		for (const auto& nation_row : by_nation) {
+			const std::vector<std::size_t>& group = nation_row.second;
+			double anchor_total = 0.0;
+			double physical_total = 0.0;
+			for (const std::size_t index : group) {
+				const PowerCityState& state = ws.power_cities[index];
+				anchor_total += state.demand_anchor_mwh;
+				physical_total += state.demand_physical_mwh;
+			}
+			if (anchor_total <= 1e-12) {
+				continue;
+			}
+			std::vector<double> shares(group.size(), 0.0);
+			std::vector<double> weights(group.size(), 0.0);
+			double weight_total = 0.0;
+			for (std::size_t slot = 0; slot < group.size(); ++slot) {
+				const PowerCityState& state = ws.power_cities[group[slot]];
+				const double share = power_composition_share(
+					state.demand_physical_mwh, physical_total,
+					state.demand_anchor_mwh, anchor_total,
+					kPowerUnmodeledIndustryShare);
+				shares[slot] = share;
+				weights[slot] = power_composition_weight(share,
+					state.demand_anchor_mwh, anchor_total,
+					kPowerCompositionClampMin,
+					kPowerCompositionClampMax);
+				weight_total += weights[slot];
+			}
+			for (std::size_t slot = 0; slot < group.size(); ++slot) {
+				const std::size_t index = group[slot];
+				PowerCityState& state = ws.power_cities[index];
+				const double anchor = state.demand_anchor_mwh;
+				const double anchor_weight = std::clamp(
+					anchor / anchor_total, 0.0, 1.0);
+				const double allocated = weight_total > 1e-12
+					? weights[slot] / weight_total : anchor_weight;
+				const double industry_mwh =
+					anchor_total * industry_share * allocated;
+				state.demand_industry_mwh = industry_mwh;
+				// `composition_factor` = k_c (o multiplicador CLAMPADO do
+				// desenho; e' o que o gate limita em 4x). A razao efetiva da
+				// demanda (s'_c/w_c, pos-renormalizacao) fica ao lado.
+				state.composition_factor = anchor_weight > 1e-12
+					? std::clamp(shares[slot] / anchor_weight,
+						kPowerCompositionClampMin,
+						kPowerCompositionClampMax)
+					: 1.0;
+				state.composition_share_ratio = anchor_weight > 1e-12
+					? allocated / anchor_weight : 1.0;
+				double demand = anchor * (1.0 - industry_share)
+					+ industry_mwh;
+				// Rede do dia: a cidade conectada/parcial usa o atacado da
+				// nacao; a isolada usa o proprio. Estados de ONTEM (a tarifa
+				// do dia so' e' calculada depois do despacho).
+				double average = state.average_cost;
+				double reference = state.reference_cost;
+				const auto grid_row =
+					ws.power_grids.find(ws.cities[index].nation);
+				if (grid_row != ws.power_grids.end()
+						&& grid_row->second.exists
+						&& grid_row->second.connected > 0) {
+					average = grid_row->second.average_cost;
+					reference = grid_row->second.reference_cost;
+				}
+				const double target = power_elasticity_target(average,
+					reference, kPowerElasticity, kPowerElasticityFloor);
+				const double factor = power_elasticity_step(target,
+					state.elastic_factor, kPowerElasticityMaxStep);
+				state.elastic_factor = factor;
+				state.elastic_reduction_mwh = std::max(0.0,
+					demand * elastic_share * (1.0 - factor));
+				state.demand_mwh = std::max(0.0,
+					demand - state.elastic_reduction_mwh);
+				demand_mwh[index] = state.demand_mwh;
+			}
+		}
 	}
 
 	// Estado de despacho por rede: a rede nacional (operador) compartilha as
@@ -860,11 +1053,11 @@ void SimCore::phase_power() {
 			PowerCityState& state = ws.power_cities[static_cast<std::size_t>(index)];
 			state.served_mwh = out.served;
 			state.price = std::clamp(out.price * params.price_scale,
-				out.served > 0.0 ? params.price_floor : 0.0,
-				params.price_ceiling);
+				out.served > 0.0 ? price_floor_x : 0.0,
+				price_ceiling_x);
 			if (out.served < demand_mwh[static_cast<std::size_t>(index)]
 					- 1e-9) {
-				state.price = params.price_ceiling;
+				state.price = price_ceiling_x;
 			}
 		}
 		if (national) {
@@ -907,10 +1100,10 @@ void SimCore::phase_power() {
 				: 0.0;
 			const double own_served = std::max(0.0, out.served - contract_done);
 			const double price = own_served + 1e-9 < grid_demand
-				? params.price_ceiling
+				? price_ceiling_x
 				: std::clamp(out.price * params.price_scale,
-					out.served > 0.0 ? params.price_floor : 0.0,
-					params.price_ceiling);
+					out.served > 0.0 ? price_floor_x : 0.0,
+					price_ceiling_x);
 			grid.price = price;
 			// Geração por cidade (para o limite da linha parcial). A parcela
 			// exportada no contrato não abastece a cidade: rateio declarado
@@ -996,8 +1189,8 @@ void SimCore::phase_power() {
 			trade.domestic_price = price;
 			trade.marginal_price = out.served > 0.0
 				? std::clamp(out.price * params.price_scale,
-					params.price_floor, params.price_ceiling)
-				: params.price_floor;
+					price_floor_x, price_ceiling_x)
+				: price_floor_x;
 			trade.contract_target = contract_target;
 			trade.contract_done = contract_done;
 		} else {
@@ -1144,10 +1337,10 @@ void SimCore::phase_power() {
 				* days[p].cost;
 		}
 		const double wholesale = gen > 1e-9
-			? cost_value / gen : params.price_floor;
+			? cost_value / gen : price_floor_x;
 		const double border_price = std::clamp(
 			wholesale * params.price_scale / (1.0 - line_loss),
-			params.price_floor, params.price_ceiling);
+			price_floor_x, price_ceiling_x);
 		const double value = received * border_price;
 		line.contract_flow_mwh = received;
 		line.contract_sent_mwh = sent_actual;
@@ -1265,7 +1458,7 @@ void SimCore::phase_power() {
 		// que injeta; a perda da linha é paga pelo importador (÷ (1 - perda)).
 		const double border_price = std::clamp(
 			marginal_cost * params.price_scale / (1.0 - line_loss),
-			params.price_floor, params.price_ceiling);
+			price_floor_x, price_ceiling_x);
 		const double served_before = importer->connected_served;
 		// O importado entra nas CONECTADAS, pro rata do que falta. A cidade
 		// parcial não recebe além da própria linha (D-116).
@@ -1313,8 +1506,8 @@ void SimCore::phase_power() {
 		if (total_served > 1e-9) {
 			weighted = (served_before * base_price + value) / total_served;
 		}
-		weighted = std::clamp(weighted, params.price_floor,
-			params.price_ceiling);
+		weighted = std::clamp(weighted, price_floor_x,
+			price_ceiling_x);
 		for (const int index : importer->connected) {
 			ws.power_cities[index].price = weighted;
 		}
@@ -1347,7 +1540,7 @@ void SimCore::phase_power() {
 	// fração NÃO servida (déficit pequeno não multiplica a conta inteira) e é
 	// suavizado; o spot de escassez continua intacto para VOLL/racionamento.
 	const double retail_divisor = std::max(0.1,
-		1.0 - std::clamp(params.retail_network_share, 0.0, 0.9));
+		1.0 - power_retail_network_share(params, ws.power_fuel));
 	const double window = std::max(0.0, params.retail_scarcity_days);
 	const auto ema = [window](double previous, double sample) {
 		if (window <= 1e-9 || previous <= 0.0) {
@@ -1363,6 +1556,16 @@ void SimCore::phase_power() {
 			return sample;
 		}
 		return previous + (sample - previous) / window;
+	};
+	// T2 (`power_bybuilding` ON): referencia LENTA (EMA 180 d) da MESMA
+	// amostra diaria que alimenta `average_cost`. Com previous 0 (primeiro
+	// dia/save antigo) recebe a amostra, sem degrau inventado.
+	const auto ema_reference = [](double previous, double sample) {
+		if (previous <= 0.0) {
+			return sample;
+		}
+		return previous
+			+ (sample - previous) / kPowerElasticityRefDays;
 	};
 	std::vector<bool> in_national_grid(city_count, false);
 	for (const auto& row : trade_states) {
@@ -1412,8 +1615,11 @@ void SimCore::phase_power() {
 		const double supply = gen + import_mwh;
 		const double daily = supply > 1e-9
 			? (cost_value + import_value) / supply
-			: std::max(params.price_floor, grid.price);
+			: std::max(price_floor_x, grid.price);
 		grid.average_cost = ema(grid.average_cost, daily);
+		if (ws.power_bybuilding) {
+			grid.reference_cost = ema_reference(grid.reference_cost, daily);
+		}
 		const double shortfall = grid.demand_mwh > 1e-9
 			? std::clamp((grid.demand_mwh - grid.served_mwh)
 				/ grid.demand_mwh, 0.0, 1.0) : 0.0;
@@ -1449,8 +1655,12 @@ void SimCore::phase_power() {
 			cost_value += generated * days[static_cast<std::size_t>(p)].cost;
 		}
 		const double daily = gen > 1e-9 ? cost_value / gen
-			: std::max(params.price_floor, state.price);
+			: std::max(price_floor_x, state.price);
 		state.average_cost = ema(state.average_cost, daily);
+		if (ws.power_bybuilding) {
+			state.reference_cost = ema_reference(
+				state.reference_cost, daily);
+		}
 		const double shortfall = state.demand_mwh > 1e-9
 			? std::clamp((state.demand_mwh - state.served_mwh)
 				/ state.demand_mwh, 0.0, 1.0) : 0.0;
@@ -1486,7 +1696,7 @@ void SimCore::phase_power() {
 		if (ratio < params.ration_threshold) {
 			grid.ration_days += 1;
 			grid.lost_gdp += (grid.demand_mwh - grid.served_mwh)
-				* std::max(grid.price, params.price_floor)
+				* std::max(grid.price, price_floor_x)
 				* params.voll_multiple;
 		} else {
 			grid.ration_days = 0;
@@ -1546,11 +1756,95 @@ void SimCore::phase_power() {
 		city.power_cost_per_value = value > 1e-9
 			? std::min(city.power_cost_industry / value,
 				std::max(0.0, params.industry_cost_share_max)) : 0.0;
+		// T2 (`power_bybuilding` ON): a MESMA conta industrial da cidade e'
+		// distribuida aos predios pelo MWh fisico do dia (desenho §4.1).
+		// Sum energy_cost_b == bill_c por construcao; o `unit_power_b` (XGS/t
+		// de saida) entra no custo unitario/margem da planta e o share
+		// (clampado no teto declarado) na formacao de preco por produto.
+		if (ws.power_bybuilding) {
+			const double total_plan = state.demand_physical_mwh;
+			const double bill = city.power_cost_industry;
+			const double share_max = std::max(0.0,
+				params.industry_cost_share_max);
+			const bool physical_mode = total_plan > 1e-12;
+			// Cidade sem nenhum fisico mapeado (todos os produtos `absent`):
+			// nao ha' share fisico, mas a conta existe e tem predios. O
+			// fallback DECLARADO distribui a MESMA conta por capacidade - a
+			// planta nao escapa do custo de energia e o dinheiro conserva.
+			// Se nem a capacidade existe (predio semeado com 0 t/dia), a
+			// divisao e' igual entre os predios industriais: sem ela a conta
+			// dessas cidades ficaria sem dono (c9 exigia soma EXATA).
+			double capacity_total = 0.0;
+			int industrial_count = 0;
+			if (!physical_mode) {
+				for (const int bi : ws.buildings_by_city[index]) {
+					const Building& building =
+						ws.buildings[static_cast<std::size_t>(bi)];
+					if (is_industrial(building)) {
+						industrial_count += 1;
+						capacity_total += std::max(0.0,
+							building.capacity);
+					}
+				}
+			}
+			double city_cost = 0.0;
+			double fallback_cost = 0.0;
+			for (const int bi : ws.buildings_by_city[index]) {
+				Building& building =
+					ws.buildings[static_cast<std::size_t>(bi)];
+				double share = 0.0;
+				if (is_industrial(building)) {
+					if (physical_mode) {
+						share = building.power_plan_mwh / total_plan;
+					} else if (capacity_total > 1e-12) {
+						share = std::max(0.0, building.capacity)
+							/ capacity_total;
+					} else if (industrial_count > 0) {
+						share = 1.0 / static_cast<double>(
+							industrial_count);
+					}
+				}
+				if (share <= 0.0 || bill <= 0.0) {
+					building.power_realized_mwh = 0.0;
+					building.power_energy_cost = 0.0;
+					building.power_unit_cost = 0.0;
+					building.power_cost_share = 0.0;
+					building.power_cost_share_raw = 0.0;
+					continue;
+				}
+				const double energy_cost = bill * share;
+				const double plan_t = power_building_plan_t(building);
+				const double unit_power = plan_t > 1e-12
+					? energy_cost / plan_t : 0.0;
+				double raw = 0.0;
+				if (building.output_product >= 0
+						&& building.output_product < ws.products) {
+					const double base =
+						base_price(building.output_product);
+					if (base > 1e-12) {
+						raw = unit_power / base;
+					}
+				}
+				building.power_realized_mwh = power_building_realized_mwh(
+					building.power_plan_mwh, ratio);
+				building.power_energy_cost = energy_cost;
+				building.power_unit_cost = unit_power;
+				building.power_cost_share_raw = raw;
+				building.power_cost_share =
+					std::clamp(raw, 0.0, share_max);
+				city_cost += energy_cost;
+				if (!physical_mode) {
+					fallback_cost += energy_cost;
+				}
+			}
+			state.power_cost_buildings = city_cost;
+			state.power_cost_fallback = fallback_cost;
+		}
 		// Insatisfação: cresce com a duração do blecaute (dias seguidos).
 		if (ratio < params.ration_threshold) {
 			state.ration_days += 1;
 			state.lost_gdp += (demand - state.served_mwh)
-				* std::max(state.price, params.price_floor)
+				* std::max(state.price, price_floor_x)
 				* params.voll_multiple;
 		} else {
 			state.ration_days = 0;
@@ -1629,7 +1923,9 @@ void SimCore::phase_power() {
 				// de construir e entrega pouco no pico; a térmica é barata de
 				// construir mas paga combustível — a troca do dono, explícita.
 				double fuel_year = 0.0;
-				if (params.fuel_t_per_mwh[fuel] > 0.0) {
+				const double fuel_rate = power_fuel_rate_t_per_mwh(params,
+					fuel, ws.power_fuel);
+				if (fuel_rate > 0.0) {
 					const int product = fuel_product_of(ws, fuel);
 					if (product >= 0 && product < ws.products) {
 						double price = city.markets[product].price;
@@ -1638,7 +1934,7 @@ void SimCore::phase_power() {
 						}
 						const bool local =
 							city.markets[product].stock > 1e-9;
-						fuel_year = params.fuel_t_per_mwh[fuel] * price
+						fuel_year = fuel_rate * price
 							* (local ? 1.0 : params.fuel_import_premium)
 							* 8760.0
 							* std::clamp(params.cf[fuel], 0.0, 1.0);
@@ -1667,6 +1963,81 @@ void SimCore::phase_power() {
 				std::string(), nullptr)) {
 			grid.last_build_day = ws.day;
 		}
+	}
+
+	// Leva P (etapa 1 / P1): demanda de combustivel do dia DENTRO do mercado,
+	// postada aqui (antes de production/national/world/trade). No-op com OFF.
+	post_power_fuel_demand();
+}
+
+// ---------------------------------------------------------------------------
+// Leva P (etapa 1 / P1) - DEMANDA DE COMBUSTIVEL DENTRO DO MERCADO.
+//
+// A usina gera antes de production/national/world/trade. Com a flag
+// `power_fuel`, a tonelada que ela vai queimar entra no mercado da cidade
+// AGORA, como qualquer consumidor:
+//   * `city_input_demand()` (a lista que a camada nacional/mundial usa como
+//     alvo de estoque) recebe a taxa do dia por cidade x produto;
+//   * o mercado da cidade recebe `desired`/`effective` (o pedido do dia, como
+//     a compra real da lavoura em `agriculture.cpp`).
+// A liquidacao (`phase_power_settle`) NAO cria demanda nova: compra o que o
+// mercado entregou e so' o residuo cai no fallback de importacao (premio
+// declarado), medido em `power_fuel_import_t`. OFF: nada disto roda e o
+// caminho anterior fica bit a bit.
+void SimCore::post_power_fuel_demand() {
+	// F3 (t151): o adiantamento do combustivel e' do DIA; um tick revertido ou
+	// um novo dia comeca sem nenhum credito de reembolso pendente.
+	plant_fuel_prepaid_day_.assign(ws_.power_plants.size(), 0.0);
+	for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
+		ws_.power_fuel_import_value[fuel] = 0.0;
+	}
+	if (!ws_.power_fuel) {
+		ws_.power_fuel_demand.clear();
+		return;
+	}
+	WorldState& ws = ws_;
+	const std::size_t city_count = ws.cities.size();
+	const std::size_t total = city_count
+		* static_cast<std::size_t>(std::max(0, ws.products));
+	ws.power_fuel_demand.assign(total, 0.0);
+	for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
+		ws.power_fuel_consumed_t[fuel] = 0.0;
+		ws.power_fuel_local_t[fuel] = 0.0;
+		ws.power_fuel_import_t[fuel] = 0.0;
+		ws.power_fuel_import_value[fuel] = 0.0;
+	}
+	for (const PowerPlant& plant : ws.power_plants) {
+		if (plant.city_index < 0
+				|| plant.city_index >= static_cast<int>(city_count)
+				|| plant.generated_mwh <= 0.0
+				|| !power_fuel_is_thermal(plant.fuel)) {
+			continue;
+		}
+		const double rate = power_fuel_rate_t_per_mwh(ws.power_params,
+			plant.fuel, true);
+		if (rate <= 0.0) {
+			continue;
+		}
+		const int product = fuel_product_of(ws, plant.fuel);
+		if (product < 0 || product >= ws.products) {
+			continue;
+		}
+		const double tons = plant.generated_mwh * rate;
+		if (tons <= 0.0) {
+			continue;
+		}
+		const std::size_t offset =
+			static_cast<std::size_t>(plant.city_index)
+			* static_cast<std::size_t>(ws.products)
+			+ static_cast<std::size_t>(product);
+		if (offset >= ws.power_fuel_demand.size()) {
+			continue;
+		}
+		ws.power_fuel_demand[offset] += tons;
+		Market& market = ws.cities[static_cast<std::size_t>(
+			plant.city_index)].markets[product];
+		market.desired += tons;
+		market.effective += tons;
 	}
 }
 

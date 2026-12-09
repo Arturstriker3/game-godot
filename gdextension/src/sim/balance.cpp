@@ -187,10 +187,20 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.group_debt += group.debt;
 		out.group_arrears += group.credit_arrears;
 	}
+	// Usinas privadas: caixa da empresa de energia é caixa de firma (mesmo
+	// tratamento do grupo F9 no `money_total`). OFF = livro vazio.
+	for (const EnergyCompany& company : ws.energy_companies) {
+		out.firms_cash += company.cash;
+	}
 	for (const ConstructionProject& project : ws.construction_projects) {
 		out.firms_cash += project.reserved;
 	}
-	out.firms_cash += ws.transport_cash + ws.construction_cash;
+	out.firms_cash += ws.transport_cash + ws.construction_cash
+		+ ws.power_cash;
+	// B1 (`power_fuel` ON): o caixa da usina e' caixa de firma (0 no OFF).
+	for (const PowerPlant& plant : ws.power_plants) {
+		out.firms_cash += plant.cash;
+	}
 	// O caixa do setor financeiro ainda não existe (C2); o caixa do setor de
 	// construção é privado.
 	out.firms = out.firms_cash - out.payables - out.group_debt

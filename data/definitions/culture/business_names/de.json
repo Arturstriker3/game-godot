@@ -23,7 +23,8 @@
     "maintenance_repair": "Wartung",
     "personal_services": "Kosmetik",
     "leisure_culture": "Kultur",
-    "cleaning_security_waste": "Reinigung"
+    "cleaning_security_waste": "Reinigung",
+    "energy": "Energie"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Concierge",
       "Entwässerung",
       "Umwelt"
+    ],
+    "energy": [
+      "Energiebetrieb",
+      "Elektrizitätswerk",
+      "Stromnetz",
+      "Energieversorgung",
+      "Kraftwerk",
+      "Wasserkraft",
+      "Erneuerbare Energie",
+      "Windenergie",
+      "Wärmekraft",
+      "Energiedienstleistungen"
     ]
   },
   "qualifiers": [

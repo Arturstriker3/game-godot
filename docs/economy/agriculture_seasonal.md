@@ -158,9 +158,20 @@ real de 849 cidades, sem IA e sem camada urbana:
   contínuo `feed → meat`; o dado declara `seasonality: continuous` e **nenhum fator
   mensal foi inventado**; `carcass_kg_per_head` só seria usado para converter cabeça
   em tonelada (não é preciso hoje).
-- **Fertilizante**: o mundo ainda não tem indústria de fertilizante (Parte E), então
-  hoje a safra rende o piso de sequeiro na maior parte do mundo; o custo só aparece
-  quando houver estoque do bem. A conversão N→produto é declarada (0,30).
+- **Fertilizante**: a Parte E está **religada** desde 07/12/2026 (`9d3ff25d`,
+  §17.16.8 do `ESCALA_desenho.md`) e o sinal de compra entrou no comércio em
+  `38cead7d` (§17.16.9): a lavoura compra o lote IFA do plano no mercado da
+  cidade, distribuído pelos dias da janela de plantio, e o rendimento acompanha
+  o aplicado; a compra real também é postada em `city_input_demand` (demanda de
+  estoque-alvo) e o estoque de abertura da primeira janela virou fluxo de
+  `day0_input_stock_days` (`fertilizer_bootstrap_t` = **6,11 Mt**, não o lote de
+  173,78 Mt). Medido no gate 90 d: cobertura de volta (`fertilizer` posted/
+  matched **14,56 M/0,46 M**; `phosphate` **8,42 M/4,29 M**, cobertura 0,51),
+  fosfato hibernado **433** (era 500) com **62 reaberturas** (era 0) — ainda
+  acima do critério ≤~50; comida **29/179**; consumo **6,26 Mt** em d31-d90
+  (**104,3 kt/dia**, 17,0% da média IFA, pré-fix 83,5%) e colheita entregue
+  medida igual à do pré-fix. Flip da indústria segue bloqueado. A conversão
+  N→produto é declarada (0,30).
 - **Calendário**: 62 pares sem janela e 215 sem rendimento continuam com a produção
   diária legada. Soja/batata de RUS/UKR/URY/NGA/BEN seguem em regra de vizinho
   (ver D-094 §6).

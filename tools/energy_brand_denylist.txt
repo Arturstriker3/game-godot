@@ -1,0 +1,245 @@
+# Lista de referência de marcas REAIS de energia/elétrica — uso EXCLUSIVO do
+# validador. NÃO é dado de jogo.
+#
+# O dado de jogo (`business_names/<code>.json`, setor `energy`) só tem nomes
+# genéricos/fictícios. Esta lista prova que nenhuma marca conhecida sobrou nos
+# pools e no catálogo por nação. O validador normaliza (minúsculas, sem acento,
+# pontuação -> espaço) e procura com fronteira de palavra.
+#
+# Formato: `#` inicia comentário; uma entrada por linha. Entradas de 1-3 letras
+# só entram quando são marcas muito distintivas (EDF, RWE, E.ON, TNB...).
+#
+# NÃO incluir "Taqa": é a palavra árabe genérica para "energia" (طاقة) usada nos
+# tipos de `ar`. A marca TAQA (Abu Dhabi National Energy) não pode ser detectada
+# sem quebrar o dado genérico; a checagem árabe é feita pelo nome completo.
+#
+# NÃO incluir "Electrica" nem "Hidroelectrica" isoladas: em es/ro são adjetivo
+# ("Central Eléctrica"/"Centrală Electrică") e substantivo genérico
+# ("Hidroeléctrica"/"Hidrocentrală"), e a marca romena só aparece aqui na forma
+# societária completa (abaixo).
+#
+# NÃO incluir palavras genéricas ("Energia", "Power", "Grid", "Electric") nem
+# nomes de país/região que já são qualificadores do sistema.
+#
+# Fontes: lista curada pelo desenho (2026-12-08); não é parecer jurídico.
+[commercial]
+Enel
+Enel Green Power
+EDF
+Électricité de France
+Engie
+TotalEnergies
+E.ON
+RWE
+Uniper
+EnBW
+Iberdrola
+Endesa
+Naturgy
+Repsol
+Red Eléctrica
+Terna
+Snam
+Eni
+A2A
+Edison
+EDP
+Galp
+Redes Energéticas Nacionais
+REN SGPS
+Vattenfall
+Fortum
+Statkraft
+Ørsted
+Orsted
+Equinor
+Ellevio
+Svenska Kraftnät
+Fingrid
+Energinet
+TenneT
+Amprion
+50Hertz
+TransnetBW
+ČEZ
+CEZ
+PGE
+Tauron
+Enea
+Energa
+MVM
+Electrica S.A.
+Electrica Furnizare
+Hidroelectrica S.A.
+Hidroelectrica București
+Transelectrica
+Nuclearelectrica
+Romgaz
+EVN
+HEP
+EPS
+ELEM
+KESH
+OST
+ČEPS
+SEPS
+Bulgarian Energy Holding
+BEH
+EÜAŞ
+TEİAŞ
+TEDAŞ
+BOTAŞ
+Enerjisa
+Sabancı
+Zorlu
+Limak
+Kalyon
+Aksa
+Aydem
+CK Enerji
+TNB
+Tenaga Nasional
+PLN
+Perusahaan Listrik Negara
+Pertamina
+Petronas
+Meralco
+EVN
+EGAT
+MEA
+PEA
+KEPCO
+Korea Electric Power
+TEPCO
+Tokyo Electric Power
+Kansai Electric Power
+Chubu Electric Power
+Tohoku Electric Power
+Kyushu Electric Power
+Hokkaido Electric Power
+Hokuriku Electric Power
+Chugoku Electric Power
+Shikoku Electric Power
+Okinawa Electric Power
+JERA
+TEPCO Energy Partner
+State Grid
+China Southern Power Grid
+China Huaneng
+China Datang
+China Huadian
+SPIC
+State Power Investment
+Three Gorges
+China Yangtze Power
+NTPC
+NHPC
+Tata Power
+Adani Power
+Reliance Power
+Torrent Power
+CESC
+Eskom
+Kenya Power
+Tanesco
+EEP
+EEU
+SEC
+Saudi Electricity Company
+DEWA
+ACWA Power
+Masdar
+Israel Electric
+IEC
+Eletrobras
+Petrobras
+Cemig
+Copel
+Eletrosul
+CPFL
+Energisa
+Neoenergia
+AES
+Duke Energy
+Dominion Energy
+NextEra
+Exelon
+Con Edison
+Consolidated Edison
+PG&E
+Pacific Gas and Electric
+Southern Company
+Tennessee Valley Authority
+American Electric Power
+Xcel Energy
+Entergy
+FirstEnergy
+PSEG
+National Grid
+SSE
+ScottishPower
+Centrica
+British Gas
+Ontario Power Generation
+Hydro-Québec
+BC Hydro
+TransAlta
+Emera
+Fortis
+Hydro One
+SaskPower
+Manitoba Hydro
+Nalcor
+Gazprom
+Rosneft
+Lukoil
+Novatek
+RusHydro
+Inter RAO
+Rosseti
+Mosenergosbyt
+Ukrenergo
+DTEK
+Naftogaz
+Energoatom
+Pemex
+PDVSA
+Ecopetrol
+YPF
+Sonatrach
+Sonangol
+Saudi Aramco
+ADNOC
+QatarEnergy
+[central]
+# Operadores de rede/estatais cujo nome próprio (ou sigla) não pode reaparecer.
+国家电网
+南方电网
+国家能源集团
+华能
+大唐
+华电
+国家电投
+三峡
+长江电力
+東京電力
+関西電力
+中部電力
+東北電力
+九州電力
+北海道電力
+北陸電力
+中国電力
+四国電力
+沖縄電力
+한국전력
+서울에너지공사
+РусГидро
+Интер РАО
+Россети
+Мосэнергосбыт
+Укренерго
+ДТЕК
+ΔΕΗ
+ΔΕΔΔΗΕ
+ΑΔΜΗΕ

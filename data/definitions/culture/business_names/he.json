@@ -23,7 +23,8 @@
     "maintenance_repair": "Tikunim",
     "personal_services": "Sherutim ishiyim",
     "leisure_culture": "Tarbut",
-    "cleaning_security_waste": "Nikyayon"
+    "cleaning_security_waste": "Nikyayon",
+    "energy": "Energia"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Sherutei nikuim",
       "Makhsan psolet",
       "Nikuim yevushim"
+    ],
+    "energy": [
+      "Hevrat energia",
+      "Tachanat koach",
+      "Reshet hachashmal",
+      "Chalukat energia",
+      "Yitzur energia",
+      "Hidroelektri",
+      "Energia solarit",
+      "Energiyat ruach",
+      "Tachanat koach termit",
+      "Sherutei energia"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "תיקונים",
       "personal_services": "שירותים אישיים",
       "leisure_culture": "תרבות",
-      "cleaning_security_waste": "ניקיון"
+      "cleaning_security_waste": "ניקיון",
+      "energy": "אנרגיה"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "שירותי ניקיון",
         "מחסן פסולת",
         "ניקיונים יבשים"
+      ],
+      "energy": [
+        "חברת אנרגיה",
+        "תחנת כוח",
+        "רשת החשמל",
+        "חלוקת אנרגיה",
+        "ייצור אנרגיה",
+        "הידרואלקטרי",
+        "אנרגיה סולארית",
+        "אנרגיית רוח",
+        "תחנת כוח תרמית",
+        "שירותי אנרגיה"
       ]
     },
     "qualifiers": [

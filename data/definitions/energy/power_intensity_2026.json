@@ -1,0 +1,1068 @@
+{
+ "meta": {
+  "generated_by": "tools/data/energy/build_power_intensity.py",
+  "plan": "power_bybuilding_design.md §2.3 (TAREFA 1 — dado + medicao)",
+  "verified_on": "2026-12-08",
+  "unit": "MWh per tonne of recipe output (t/day)",
+  "formula": "physical_plan_mwh(b) = mwh_per_t(product(b)) * capacity(b) * output_scale(b) * clamp(last_utilization(b), 0, 1)",
+  "rule": "so' predio industrial (recipe >= 0 ou input_product >= 0); cidade sem has_data nao cria demanda e entra em physical_unmodeled_mwh; produto `absent` = 0 MWh/t",
+  "wafer_conversion": {
+   "wafer_mm": 300,
+   "wafer_area_cm2": 706.9,
+   "wafer_thickness_mm": 0.775,
+   "silicon_density_g_cm3": 2.33,
+   "kg_per_wafer": 0.128,
+   "kwh_per_wafer_used": 1000.0,
+   "kwh_per_kg": 7812.5,
+   "mwh_per_t_used": 7830.0,
+   "low_range_kwh_per_wafer": 240.0,
+   "low_range_mwh_per_t": 1880.0,
+   "high_range_kwh_per_wafer": 1500.0,
+   "high_range_mwh_per_t": 11700.0,
+   "note": "1.000 kWh/wafer / 0,128 kg/wafer = 7.812,5 kWh/kg; o valor usado arredonda para 7.830 MWh/t e NAO e' ajustado para bater com alvo"
+  },
+  "groups": {
+   "nonferrous_electrolysis": {
+    "range_mwh_per_t": "13-16 MWh/t (aluminio)",
+    "source_id": "iea_industry_tracking"
+   },
+   "nonferrous_refining": {
+    "range_mwh_per_t": "refino/afinacao 0,3-1,2 MWh/t",
+    "source_id": "process_range_declared"
+   },
+   "iron_steel": {
+    "range_mwh_per_t": "0,3-0,7 MWh/t",
+    "source_id": "iea_industry_tracking"
+   },
+   "cement_construction": {
+    "range_mwh_per_t": "0,08-0,12 MWh/t (cimento)",
+    "source_id": "iea_industry_tracking"
+   },
+   "chemicals": {
+    "range_mwh_per_t": "0,5-2,5 MWh/t",
+    "source_id": "iea_industry_tracking"
+   },
+   "refining": {
+    "range_mwh_per_t": "0,1-0,2 MWh/t de cru",
+    "source_id": "eia_refinery"
+   },
+   "pulp_paper": {
+    "range_mwh_per_t": "0,2-1,0 MWh/t",
+    "source_id": "iea_industry_tracking"
+   },
+   "textiles": {
+    "range_mwh_per_t": "0,8-1,2 MWh/t",
+    "source_id": "iea_industry_tracking"
+   },
+   "food_processing": {
+    "range_mwh_per_t": "0,1-1,0 MWh/t",
+    "source_id": "process_range_declared"
+   },
+   "pharma": {
+    "range_mwh_per_t": "1-3 MWh/t (sala limpa)",
+    "source_id": "process_range_declared"
+   },
+   "machinery_transport": {
+    "range_mwh_per_t": "0,5-1,0 MWh/t (montagem)",
+    "source_id": "process_range_declared"
+   },
+   "electronics_wafer": {
+    "range_mwh_per_t": "1.880-11.700 MWh/t (wafer; usado 7.830)",
+    "source_id": "semi_wafer_energy"
+   },
+   "electronics_pcb": {
+    "range_mwh_per_t": "2-10 MWh/t",
+    "source_id": "process_range_declared"
+   },
+   "electronics_military": {
+    "range_mwh_per_t": "0,5 MWh/t",
+    "source_id": "process_range_declared"
+   },
+   "military": {
+    "range_mwh_per_t": "0,5 MWh/t",
+    "source_id": "process_range_declared"
+   },
+   "jewelry": {
+    "range_mwh_per_t": "0,5 MWh/t",
+    "source_id": "process_range_declared"
+   }
+  },
+  "counts": {
+   "published": 24,
+   "inherited": 34,
+   "derived": 2,
+   "absent": 42
+  },
+  "uncovered_products_absent": [
+   "aa_launcher",
+   "aramid",
+   "artillery",
+   "artillery_ammo",
+   "at_launcher",
+   "at_rocket",
+   "bagged_rice",
+   "ballistic_ceramic_plate",
+   "carbon_fiber",
+   "cargo_plane",
+   "cargo_ship",
+   "cellulose",
+   "coal",
+   "combat_ration",
+   "command_equipment",
+   "electrical_material",
+   "ethanol",
+   "explosives",
+   "feed",
+   "fertilizer",
+   "fpv_drone",
+   "fuselage",
+   "gunpowder",
+   "hardware",
+   "industrial_machinery",
+   "infantry_gear",
+   "meat",
+   "military_drone",
+   "mining_machine",
+   "naval_hull",
+   "organic_fertilizer",
+   "pallets",
+   "robots",
+   "small_arms",
+   "spare_parts",
+   "special_alloy",
+   "steel_structure",
+   "tactical_equipment",
+   "tools",
+   "tractor",
+   "uniforms",
+   "wires"
+  ],
+  "sources": [
+   "iea_industry_tracking",
+   "iai_aluminium",
+   "eia_refinery",
+   "semi_wafer_energy",
+   "process_range_declared"
+  ]
+ },
+ "by_product": [
+  {
+   "id": "aluminum_ingot",
+   "mwh_per_t": 15.0,
+   "group": "nonferrous_electrolysis",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Aluminium Tracking / IAI: 13-16 MWh/t; reciclagem 0,8."
+  },
+  {
+   "id": "copper_ingot",
+   "mwh_per_t": 1.0,
+   "group": "nonferrous_refining",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — refino piro/eletrolitico (0,4-1,2 MWh/t); §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "lead_ingot",
+   "mwh_per_t": 0.5,
+   "group": "nonferrous_refining",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "nonferrous_refining",
+   "note": "I — grupo nao-ferrosos."
+  },
+  {
+   "id": "tungsten_ingot",
+   "mwh_per_t": 1.0,
+   "group": "nonferrous_refining",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "nonferrous_refining",
+   "note": "I — grupo nao-ferrosos."
+  },
+  {
+   "id": "processed_rare_earths",
+   "mwh_per_t": 1.0,
+   "group": "nonferrous_refining",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "nonferrous_refining",
+   "note": "I — lacuna declarada: separacao por solvente e' muito maior; sem fonte no repo."
+  },
+  {
+   "id": "gold_bar",
+   "mwh_per_t": 0.3,
+   "group": "nonferrous_refining",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "nonferrous_refining",
+   "note": "I — grupo nao-ferrosos."
+  },
+  {
+   "id": "steel",
+   "mwh_per_t": 0.5,
+   "group": "iron_steel",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Iron and Steel Roadmap 2020: BF-BOF 0,3-0,5; EAF 0,5-0,7."
+  },
+  {
+   "id": "steel_sheet",
+   "mwh_per_t": 0.6,
+   "group": "iron_steel",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Iron and Steel Roadmap 2020 (laminacao)."
+  },
+  {
+   "id": "iron_ingot",
+   "mwh_per_t": 0.5,
+   "group": "iron_steel",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "iron_steel",
+   "note": "I — grupo ferro/aco."
+  },
+  {
+   "id": "cast_parts",
+   "mwh_per_t": 0.6,
+   "group": "iron_steel",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "iron_steel",
+   "note": "I — grupo ferro/aco."
+  },
+  {
+   "id": "mechanical_parts",
+   "mwh_per_t": 0.5,
+   "group": "iron_steel",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "iron_steel",
+   "note": "I — grupo ferro/aco."
+  },
+  {
+   "id": "construction_material",
+   "mwh_per_t": 0.1,
+   "group": "cement_construction",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Cement Roadmap 2018: 80-120 kWh/t."
+  },
+  {
+   "id": "containers",
+   "mwh_per_t": 0.5,
+   "group": "cement_construction",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "cement_construction",
+   "note": "I — grupo cimento/construcao."
+  },
+  {
+   "id": "chemicals",
+   "mwh_per_t": 1.0,
+   "group": "chemicals",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Chemicals: amonia 0,6; cloro-alcali 2,5 MWh/t."
+  },
+  {
+   "id": "plastic",
+   "mwh_per_t": 1.0,
+   "group": "chemicals",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "S — craqueamento (IEA Chemicals)."
+  },
+  {
+   "id": "plastic_parts",
+   "mwh_per_t": 1.0,
+   "group": "chemicals",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "chemicals",
+   "note": "I — grupo quimicos."
+  },
+  {
+   "id": "refined_sulfur",
+   "mwh_per_t": 0.5,
+   "group": "chemicals",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "chemicals",
+   "note": "I — grupo quimicos."
+  },
+  {
+   "id": "rubber",
+   "mwh_per_t": 0.8,
+   "group": "chemicals",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "chemicals",
+   "note": "I — grupo quimicos."
+  },
+  {
+   "id": "batteries",
+   "mwh_per_t": 2.0,
+   "group": "chemicals",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "chemicals",
+   "note": "I — gigafabrica; sem fonte no repo."
+  },
+  {
+   "id": "gasoline",
+   "mwh_per_t": 0.15,
+   "group": "refining",
+   "data_status": "published",
+   "source_id": "eia_refinery",
+   "inherited_from": null,
+   "note": "EIA: 0,1-0,2 MWh/t de cru."
+  },
+  {
+   "id": "diesel",
+   "mwh_per_t": 0.15,
+   "group": "refining",
+   "data_status": "published",
+   "source_id": "eia_refinery",
+   "inherited_from": null,
+   "note": "EIA: 0,1-0,2 MWh/t de cru."
+  },
+  {
+   "id": "jet_fuel",
+   "mwh_per_t": 0.15,
+   "group": "refining",
+   "data_status": "published",
+   "source_id": "eia_refinery",
+   "inherited_from": null,
+   "note": "EIA: 0,1-0,2 MWh/t de cru."
+  },
+  {
+   "id": "paper",
+   "mwh_per_t": 0.7,
+   "group": "pulp_paper",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Pulp & Paper: 0,5-1,0 MWh/t. Sem planta no seed atual."
+  },
+  {
+   "id": "planks",
+   "mwh_per_t": 0.2,
+   "group": "pulp_paper",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "S — madeira/papel (IEA Pulp & Paper)."
+  },
+  {
+   "id": "furniture",
+   "mwh_per_t": 0.4,
+   "group": "pulp_paper",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "pulp_paper",
+   "note": "I — grupo papel/madeira."
+  },
+  {
+   "id": "luxury_furniture",
+   "mwh_per_t": 0.4,
+   "group": "pulp_paper",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "pulp_paper",
+   "note": "I — grupo papel/madeira."
+  },
+  {
+   "id": "fabric",
+   "mwh_per_t": 1.0,
+   "group": "textiles",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Textiles: 0,8-1,2 MWh/t."
+  },
+  {
+   "id": "synthetic_fabric",
+   "mwh_per_t": 1.0,
+   "group": "textiles",
+   "data_status": "published",
+   "source_id": "iea_industry_tracking",
+   "inherited_from": null,
+   "note": "IEA Textiles: 0,8-1,2 MWh/t."
+  },
+  {
+   "id": "clothes",
+   "mwh_per_t": 0.6,
+   "group": "textiles",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "textiles",
+   "note": "I — grupo textil."
+  },
+  {
+   "id": "shoes",
+   "mwh_per_t": 0.3,
+   "group": "textiles",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "textiles",
+   "note": "I — grupo textil."
+  },
+  {
+   "id": "flour",
+   "mwh_per_t": 0.1,
+   "group": "food_processing",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — moagem; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "bread",
+   "mwh_per_t": 0.1,
+   "group": "food_processing",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — forno; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "alcohol",
+   "mwh_per_t": 1.0,
+   "group": "food_processing",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "food_processing",
+   "note": "I — grupo alimentos."
+  },
+  {
+   "id": "premium_spirits",
+   "mwh_per_t": 0.2,
+   "group": "food_processing",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "food_processing",
+   "note": "I — grupo alimentos."
+  },
+  {
+   "id": "canned_food",
+   "mwh_per_t": 0.4,
+   "group": "food_processing",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "food_processing",
+   "note": "I — sem planta no seed atual."
+  },
+  {
+   "id": "medicine",
+   "mwh_per_t": 2.0,
+   "group": "pharma",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — sala limpa 1-3 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "antibiotics",
+   "mwh_per_t": 2.0,
+   "group": "pharma",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — sala limpa 1-3 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "vaccines",
+   "mwh_per_t": 2.0,
+   "group": "pharma",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — sala limpa 1-3 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "engine",
+   "mwh_per_t": 0.5,
+   "group": "machinery_transport",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — montagem 0,6-1,0 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "chassis",
+   "mwh_per_t": 0.5,
+   "group": "machinery_transport",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — montagem 0,6-1,0 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "truck",
+   "mwh_per_t": 0.8,
+   "group": "machinery_transport",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — montagem 0,6-1,0 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "car",
+   "mwh_per_t": 0.8,
+   "group": "machinery_transport",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — montagem 0,6-1,0 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "tires",
+   "mwh_per_t": 0.5,
+   "group": "machinery_transport",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "machinery_transport",
+   "note": "I — grupo maquinas."
+  },
+  {
+   "id": "micromotor",
+   "mwh_per_t": 0.8,
+   "group": "machinery_transport",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "machinery_transport",
+   "note": "I — grupo maquinas."
+  },
+  {
+   "id": "appliances",
+   "mwh_per_t": 0.6,
+   "group": "machinery_transport",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "machinery_transport",
+   "note": "I — grupo maquinas."
+  },
+  {
+   "id": "industrial_tools",
+   "mwh_per_t": 0.6,
+   "group": "machinery_transport",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "machinery_transport",
+   "note": "I — grupo maquinas."
+  },
+  {
+   "id": "precision_tools",
+   "mwh_per_t": 0.6,
+   "group": "machinery_transport",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "machinery_transport",
+   "note": "I — grupo maquinas."
+  },
+  {
+   "id": "chips",
+   "mwh_per_t": 7830.0,
+   "group": "electronics_wafer",
+   "data_status": "derived",
+   "source_id": "semi_wafer_energy",
+   "inherited_from": null,
+   "note": "1.000 kWh/wafer 300 mm / 0,128 kg/wafer = 7.812,5 kWh/kg; usado 7.830 MWh/t."
+  },
+  {
+   "id": "microchips",
+   "mwh_per_t": 7830.0,
+   "group": "electronics_wafer",
+   "data_status": "derived",
+   "source_id": "semi_wafer_energy",
+   "inherited_from": null,
+   "note": "Mesma conversao declarada de `chips`."
+  },
+  {
+   "id": "circuit_board",
+   "mwh_per_t": 8.0,
+   "group": "electronics_pcb",
+   "data_status": "published",
+   "source_id": "process_range_declared",
+   "inherited_from": null,
+   "note": "S — PCI 5-10 MWh/t; §11 nao lista publicacao especifica."
+  },
+  {
+   "id": "electronic_components",
+   "mwh_per_t": 2.0,
+   "group": "electronics_pcb",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "electronics_pcb",
+   "note": "I — grupo eletronica."
+  },
+  {
+   "id": "sensors",
+   "mwh_per_t": 2.0,
+   "group": "electronics_pcb",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "electronics_pcb",
+   "note": "I — grupo eletronica."
+  },
+  {
+   "id": "phone",
+   "mwh_per_t": 3.0,
+   "group": "electronics_pcb",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "electronics_pcb",
+   "note": "I — grupo eletronica."
+  },
+  {
+   "id": "computer",
+   "mwh_per_t": 3.0,
+   "group": "electronics_pcb",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "electronics_pcb",
+   "note": "I — grupo eletronica."
+  },
+  {
+   "id": "drone",
+   "mwh_per_t": 0.5,
+   "group": "electronics_military",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "electronics_military",
+   "note": "I — 0,04 t/dia hoje."
+  },
+  {
+   "id": "drone_jammer",
+   "mwh_per_t": 0.5,
+   "group": "electronics_military",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "electronics_military",
+   "note": "I — 0,04 t/dia hoje."
+  },
+  {
+   "id": "casing",
+   "mwh_per_t": 0.5,
+   "group": "military",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "military",
+   "note": "I — militar; sem planta hoje."
+  },
+  {
+   "id": "projectile",
+   "mwh_per_t": 0.5,
+   "group": "military",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "military",
+   "note": "I — militar; sem planta hoje."
+  },
+  {
+   "id": "ammunition",
+   "mwh_per_t": 0.5,
+   "group": "military",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "military",
+   "note": "I — militar; sem planta hoje."
+  },
+  {
+   "id": "jewelry",
+   "mwh_per_t": 0.5,
+   "group": "jewelry",
+   "data_status": "inherited",
+   "source_id": null,
+   "inherited_from": "jewelry",
+   "note": "I — joalheria."
+  },
+  {
+   "id": "aa_launcher",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "aramid",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "artillery",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "artillery_ammo",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "at_launcher",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "at_rocket",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "bagged_rice",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "ballistic_ceramic_plate",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "carbon_fiber",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "cargo_plane",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "cargo_ship",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "cellulose",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "coal",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "combat_ration",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "command_equipment",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "electrical_material",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "ethanol",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "explosives",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "feed",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "fertilizer",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "fpv_drone",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "fuselage",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "gunpowder",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "hardware",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "industrial_machinery",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "infantry_gear",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "meat",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "military_drone",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "mining_machine",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "naval_hull",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "organic_fertilizer",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "pallets",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "robots",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "small_arms",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "spare_parts",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "special_alloy",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "steel_structure",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "tactical_equipment",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "tools",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "tractor",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "uniforms",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  },
+  {
+   "id": "wires",
+   "mwh_per_t": null,
+   "group": null,
+   "data_status": "absent",
+   "source_id": null,
+   "inherited_from": null,
+   "note": "sem grupo/fonte plausivel na tabela declarada §2.3; demanda 0 publicada como 0"
+  }
+ ]
+}

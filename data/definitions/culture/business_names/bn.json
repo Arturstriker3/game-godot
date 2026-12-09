@@ -23,7 +23,8 @@
     "maintenance_repair": "Rakhshane o Marammot",
     "personal_services": "Byaktigoto Seba",
     "leisure_culture": "Binodon o Sanskriti",
-    "cleaning_security_waste": "Parichchhannata o Nirapotta"
+    "cleaning_security_waste": "Parichchhannata o Nirapotta",
+    "energy": "Shokti"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Recycling Centre",
       "Guard Service",
       "Water Tank Cleaning"
+    ],
+    "energy": [
+      "Energy Company",
+      "Bidyut Kendra",
+      "Bidyut Network",
+      "Shokti Bitoron",
+      "Shokti Utpadon",
+      "Jolbidyut",
+      "Souro Shokti",
+      "Bayu Shokti",
+      "Tap Bidyut",
+      "Shokti Sheba"
     ]
   },
   "qualifiers": [
@@ -406,7 +419,8 @@
       "maintenance_repair": "রক্ষণাবেক্ষণ ও মেরামত",
       "personal_services": "ব্যক্তিগত সেবা",
       "leisure_culture": "বিনোদন ও সংস্কৃতি",
-      "cleaning_security_waste": "পরিচ্ছন্নতা ও নিরাপত্তা"
+      "cleaning_security_waste": "পরিচ্ছন্নতা ও নিরাপত্তা",
+      "energy": "শক্তি"
     },
     "types": {
       "retail": [
@@ -648,6 +662,18 @@
         "পুনর্ব্যবহার কেন্দ্র",
         "গার্ড সার্ভিস",
         "পানির ট্যাংক পরিচ্ছন্নতা"
+      ],
+      "energy": [
+        "শক্তি কোম্পানি",
+        "বিদ্যুৎ কেন্দ্র",
+        "বিদ্যুৎ নেটওয়ার্ক",
+        "শক্তি বিতরণ",
+        "শক্তি উৎপাদন",
+        "জলবিদ্যুৎ",
+        "সৌর শক্তি",
+        "বায়ু শক্তি",
+        "তাপ বিদ্যুৎ",
+        "শক্তি সেবা"
       ]
     },
     "qualifiers": [

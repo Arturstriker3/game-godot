@@ -239,12 +239,23 @@ TEST_CASE("§17.14 C-ROOT-STOCK: raiz nao produz capacidade cheia com estoque ch
 	world.core.phase_production();
 	CHECK(world.ws.produced_today[wheat] == Approx(0.0).epsilon(1e-12));
 
-	// 1 d de estoque: repoe metade da distancia ao alvo de 3 d, nao a
-	// capacidade cheia: (3 - 1) * 0,5 = 1 dia.
+	// Sem demanda ainda (o C-DERIVED-DEMAND nao esta' quente neste mundo), a
+	// raiz NAO usa a capacidade como taxa diaria: vale o piso de PRIMEIRA
+	// oferta do ramo industrial. Com estoque acima dele o alvo e' zero — e' a
+	// correcao do dump do d1 (gas_diag §1.2): 1 dia de capacidade no estoque
+	// nao deve virar 3 dias de producao.
 	city.markets[wheat].stock = 10.0;
 	world.ws.produced_today[wheat] = 0.0;
 	world.core.phase_production();
-	CHECK(world.ws.produced_today[wheat] == Approx(10.0).epsilon(1e-9));
+	CHECK(world.ws.produced_today[wheat] == Approx(0.0).epsilon(1e-12));
+
+	// Sem demanda o piso e' ZERO (nao se produz para o que ninguem absorve):
+	// nem com estoque zerado a raiz usa a capacidade como taxa. A oferta
+	// observavel e' o estoque semeado; a demanda do dia seguinte assume.
+	city.markets[wheat].stock = 0.0;
+	world.ws.produced_today[wheat] = 0.0;
+	world.core.phase_production();
+	CHECK(world.ws.produced_today[wheat] == Approx(0.0).epsilon(1e-12));
 
 	// OFF: caminho legado, capacidade cheia independentemente do estoque.
 	world.ws.day0_goods = false;

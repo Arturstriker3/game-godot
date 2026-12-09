@@ -144,6 +144,11 @@ const ENERGY_SAMPLE_NATIONS: Array[String] = ["USA", "CHN", "IND", "BRA", "DEU",
 	"NLD", "BEL", "NOR", "SWE", "IRL", "LAO", "MYS"]
 
 var _days := 365
+## Honestidade do gate (R6): quando o invariante reverte o dia, `ws_.day` volta
+## ao dia anterior e o laço repetiria a MESMA tentativa até o fim, copiando as
+## séries do dia congelado. Aborta depois de N tentativas do mesmo dia
+## (`--max-stall=N`, padrão 3; `OGS_C1_MAX_STALL` para o runner).
+var _max_stall := 3
 var _property := false
 # E2/E3 (D-119): braço "sem energia" do A/B, só medição (`--power=0`). Reproduz
 # o mundo do controle (c6_gate_base) no código de hoje: sem o dado de energia
@@ -189,6 +194,23 @@ var _national_treasury_set := false
 # enabled do rework.json (default do jogo = LIGADO desde o merge do R1).
 var _firms_own_cash_on := false
 var _firms_own_cash_set := false
+# Leva P (etapa 1): combustivel da usina dentro do mercado + massa em t/MWh +
+# folha no salario-dia (`--power-fuel=0/1` / OGS_C1_POWER_FUEL). Sem override
+# vale o rework.json (default DESLIGADO: o mundo anterior bit a bit).
+var _power_fuel_on := false
+var _power_fuel_set := false
+# Usinas privadas (rework.private_plants): dono nominal/escrituração e mix
+# estatal. Depende de `power_fuel`; sem override vale o rework.json (OFF).
+var _private_plants_on := false
+var _private_plants_set := false
+# T1 da energia por predio: medicao fisica do status (`--power-building=0/1` /
+# OGS_C1_POWER_BUILDING). Sem override vale o rework.json (default DESLIGADO:
+# OFF byte-identico; ON nao muda o tick, so' o status/by_building).
+var _power_building_on := false
+var _power_building_set := false
+# T1 da energia por predio: fisico do dia 0 (depois do seed, antes do 1o tick)
+# medido por `get_power_status().by_building`; -1 = flag OFF/ausente.
+var _power_day0_physical := -1.0
 # R2a (rework.banks): flags do bloco de bancos. Sem override vale o que o
 # rework.json declara (default do jogo = DESLIGADO). So laboratorio:
 # `--banks=0/1` (enabled), `--banks-capital=0/1`, `--banks-deposits=0/1`,
@@ -223,6 +245,11 @@ var _r1_diag := false
 # fluxos do fantasma por sitio, comercio por nacao/produto, frete/tarifa e
 # `transport_cash`. So leitura: com a flag desligada o mundo e bit-identico.
 var _r3_diag := false
+# §17.16 (diagnostico): consumo diario de fertilizante da lavoura
+# (`--agri-diag`). Le `get_agriculture_status().fertilizer_today_t` e o
+# `fertilizer_bootstrap_t` do seed. So leitura: com a flag desligada o JSON e'
+# exatamente o de antes e o sha nao muda.
+var _agri_diag := false
 # R4a0 (diagnostico): instrumentacao do pilar de precos (`--r4-diag` /
 # OGS_C1_R4_DIAG=1). Serie diaria dos indices (cesta corrente + cesta fixa do
 # dia 30), chain_input/correlacao e a matriz cidade x produto no fecho. So
@@ -388,6 +415,12 @@ var _port_pressure_max_by_nation := {}
 var _port_run_used_sum := 0.0
 var _port_run_capacity_sum := 0.0
 var _port_run_days := 0
+# ESCALA §19.13 (rework.external.b2b_v1): canal de FLUXO comprador-grande ->
+# produtor (`--b2b=0/1` / OGS_C1_B2B). DEFAULT OFF; so' vale com
+# national_layer + world_trade. So' medição no harness: o JSON ganha o bloco
+# `b2b` do status do dia final quando a flag esta' efetiva.
+var _b2b_on := false
+var _b2b_set := false
 # R6a Leva 3: modo da banda do portão de comida (`--food-gate=v2|legacy` /
 # OGS_C1_FOOD_GATE). `v2` (default) mede a satisfação média a partir do dia 2;
 # `legacy` reproduz a janela antiga (dias 1..N) para comparação histórica.
@@ -619,6 +652,17 @@ func _init() -> void:
 		_firms_own_cash_on = \
 			OS.get_environment("OGS_C1_FIRMS_OWN_CASH") != "0"
 		_firms_own_cash_set = true
+	if OS.get_environment("OGS_C1_POWER_FUEL") != "":
+		_power_fuel_on = OS.get_environment("OGS_C1_POWER_FUEL") != "0"
+		_power_fuel_set = true
+	if OS.get_environment("OGS_C1_PRIVATE_PLANTS") != "":
+		_private_plants_on = \
+			OS.get_environment("OGS_C1_PRIVATE_PLANTS") != "0"
+		_private_plants_set = true
+	if OS.get_environment("OGS_C1_POWER_BUILDING") != "":
+		_power_building_on = \
+			OS.get_environment("OGS_C1_POWER_BUILDING") != "0"
+		_power_building_set = true
 	if OS.get_environment("OGS_C1_R1_DIAG") != "":
 		_r1_diag = OS.get_environment("OGS_C1_R1_DIAG") != "0"
 	if OS.get_environment("OGS_C1_R3_DIAG") != "":
@@ -737,6 +781,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_PORT_BUDGET") != "":
 		_port_budget_on = OS.get_environment("OGS_C1_PORT_BUDGET") != "0"
 		_port_budget_set = true
+	if OS.get_environment("OGS_C1_B2B") != "":
+		_b2b_on = OS.get_environment("OGS_C1_B2B") != "0"
+		_b2b_set = true
 	if OS.get_environment("OGS_C1_FOOD_GATE") != "":
 		_food_gate_mode = OS.get_environment("OGS_C1_FOOD_GATE").to_lower()
 	if OS.get_environment("OGS_C1_NATIONAL_LAYER") != "":
@@ -798,11 +845,15 @@ func _init() -> void:
 		_banks_diag = OS.get_environment("OGS_C1_BANKS_DIAG") != "0"
 	if OS.get_environment("OGS_C1_DAYS") != "":
 		_days = maxi(1, int(OS.get_environment("OGS_C1_DAYS")))
+	if OS.get_environment("OGS_C1_MAX_STALL") != "":
+		_max_stall = maxi(1, int(OS.get_environment("OGS_C1_MAX_STALL")))
 	if OS.get_environment("OGS_C1_OUT") != "":
 		_out = OS.get_environment("OGS_C1_OUT")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--days="):
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--max-stall="):
+			_max_stall = maxi(1, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--property="):
 			_property = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--power="):
@@ -828,11 +879,23 @@ func _init() -> void:
 		elif arg.begins_with("--firms-own-cash="):
 			_firms_own_cash_on = arg.split("=", true, 1)[1] != "0"
 			_firms_own_cash_set = true
+		elif arg.begins_with("--power-fuel="):
+			_power_fuel_on = arg.split("=", true, 1)[1] != "0"
+			_power_fuel_set = true
+		elif arg.begins_with("--private-plants="):
+			_private_plants_on = arg.split("=", true, 1)[1] != "0"
+			_private_plants_set = true
+		elif arg.begins_with("--power-building="):
+			_power_building_on = arg.split("=", true, 1)[1] != "0"
+			_power_building_set = true
 		elif arg.begins_with("--r1-diag"):
 			_r1_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r3-diag"):
 			_r3_diag = not arg.contains("=") \
+				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--agri-diag"):
+			_agri_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--r4-diag"):
 			_r4_diag = not arg.contains("=") \
@@ -1021,6 +1084,12 @@ func _init() -> void:
 		elif arg.begins_with("--port-budget"):
 			_port_budget_on = true
 			_port_budget_set = true
+		elif arg.begins_with("--b2b="):
+			_b2b_on = arg.split("=", true, 1)[1] != "0"
+			_b2b_set = true
+		elif arg.begins_with("--b2b"):
+			_b2b_on = true
+			_b2b_set = true
 		elif arg.begins_with("--national-layer="):
 			_national_layer_on = arg.split("=", true, 1)[1] != "0"
 			_national_layer_set = true
@@ -1186,6 +1255,7 @@ func _init() -> void:
 ## PARTE E (D-116) — linha do dia de energia (agregados do mundo).
 func _power_sample(day: int, power: Dictionary) -> Dictionary:
 	var nations: Dictionary = power.get("nations", {})
+	var by_building: Dictionary = power.get("by_building", {})
 	var grids := 0
 	var connected := 0
 	var partial := 0
@@ -1214,6 +1284,9 @@ func _power_sample(day: int, power: Dictionary) -> Dictionary:
 		"connected": connected,
 		"partial": partial,
 		"isolated": isolated,
+		# T1: -1 no braco OFF (sem `by_building`); ON traz o fisico do dia.
+		"physical_plan_mwh": float(
+			by_building.get("physical_plan_mwh", -1.0)),
 	}
 
 
@@ -1415,7 +1488,19 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 				ration_others.append(tag6)
 	importers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["import_mwh"]) > float(b["import_mwh"]))
-	return {
+	# T1 da energia por predio: serie do fisico planejado. No braco OFF as
+	# amostras trazem -1 (sem `by_building`) e nada e' inventado.
+	var physical_first := -1.0
+	var physical_max := 0.0
+	for row_physical: Dictionary in samples:
+		var physical := float(row_physical.get("physical_plan_mwh", -1.0))
+		if physical < 0.0:
+			continue
+		if physical_first < 0.0:
+			physical_first = physical
+		physical_max = maxf(physical_max, physical)
+	var final_by_building: Dictionary = final.get("by_building", {})
+	var digest := {
 		"ready": true,
 		"days": samples.size(),
 		# D-118: âncora salário-dia -> XGS derivada do mundo no seed e os
@@ -1441,6 +1526,23 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		"loss_pct": float(final.get("loss_pct", 0.0)),
 		"installed_mw_by_fuel": final.get("installed_mw_by_fuel", {}),
 		"generation_mwh_by_fuel": final.get("generation_mwh_by_fuel", {}),
+		# T1 da energia por predio: o nucleo so' publica `by_building` com a
+		# flag `power_bybuilding` ON. No OFF a chave NAO entra no JSON
+		# ("ausencia declarada"; c1 do gate) e o hash da trajetoria nao muda
+		# (o digest nao le este bloco).
+		# T1: d0 (antes do 1o tick), d1 (1a amostra), fecho e maximo da serie.
+		# -1 = flag OFF (ausencia declarada; nao se inventa 0 como medicao).
+		"physical_plan_mwh_day0": _power_day0_physical,
+		"physical_plan_mwh_first_day": physical_first,
+		"physical_plan_mwh_last_day": float(
+			final_by_building.get("physical_plan_mwh", -1.0)),
+		"physical_plan_mwh_max_day": physical_max,
+		# Leva P (etapa 1): consumo de combustivel do dia por fonte (t), taxa
+		# em t/MWh e o fallback de importacao. O status so' publica a chave com
+		# `power_fuel` ON (no OFF os mapas ficam vazios, sem chave nova no jogo).
+		"fuel": final.get("fuel", {}),
+		"fuel_import_t": float(final.get("fuel_import_t", 0.0)),
+		"fuel_consumed_t": float(final.get("fuel_consumed_t", 0.0)),
 		# Caixa agregado do setor elétrico: se o preço recupera o custo marginal,
 		# ele não drena; se a escala do preço fosse cortada, este caixa/razão de
 		# pagamento cairia (evidência de que preço ≠ amortecedor).
@@ -1461,6 +1563,24 @@ func _power_digest(sim, samples: Array) -> Dictionary:
 		"industry_cost_top": cost_rows.slice(0, 8),
 		"ember_top5_capacity": _ember_top5(),
 	}
+	# T2 da energia por predio: retrato por cidade (ancora, bloco alocado,
+	# fisico, razao de composicao, referencia e fator elastico) SO' com a flag
+	# ON. No OFF a chave nao existe e o JSON continua o de antes.
+	if final.has("by_building"):
+		digest["by_building"] = final_by_building
+	if not final_by_building.is_empty():
+		digest["cities"] = final.get("cities", {})
+	# B1 (`power_fuel` ON): caixa proprio das usinas. O status so' publica a
+	# chave com a flag ON; no OFF o JSON fica igual ao anterior (ausencia
+	# declarada) e o hash da trajetoria nao depende deste bloco.
+	if final.has("plant_cash"):
+		digest["plant_cash"] = float(final.get("plant_cash", 0.0))
+		digest["plant_cash_positive"] = int(
+			final.get("plant_cash_positive", 0))
+		digest["plant_cash_by_fuel"] = final.get(
+			"plant_cash_by_fuel", {})
+		digest["cost_unpaid"] = float(final.get("cost_unpaid", 0.0))
+	return digest
 
 
 func _ember_capacity() -> Dictionary:
@@ -1656,6 +1776,27 @@ func _make_world() -> Object:
 					"firms_own_cash", {})
 				firms_block["enabled"] = _firms_own_cash_on
 				rework_params["firms_own_cash"] = firms_block
+			# Leva P (etapa 1): `power_fuel` e' laboratorio (default OFF no
+			# rework.json ate' o gate de 90 d e o aceite do dono).
+			if _power_fuel_set:
+				var power_block: Dictionary = rework_params.get(
+					"power_fuel", {})
+				power_block["enabled"] = _power_fuel_on
+				rework_params["power_fuel"] = power_block
+			# Usinas privadas: depende de `power_fuel`; sem override vale o
+			# rework.json (default OFF, nenhum campo novo).
+			if _private_plants_set:
+				var plants_block: Dictionary = rework_params.get(
+					"private_plants", {})
+				plants_block["enabled"] = _private_plants_on
+				rework_params["private_plants"] = plants_block
+			# T1 da energia por predio: medicao do status, sem tick. O braco
+			# OFF continua sem a chave; ON so' acrescenta `by_building`.
+			if _power_building_set:
+				var pb_block: Dictionary = rework_params.get(
+					"power_bybuilding", {})
+				pb_block["enabled"] = _power_building_on
+				rework_params["power_bybuilding"] = pb_block
 			# R2a (rework.banks): A/B do capital/depositos. Sem override vale o
 			# rework.json (default do jogo = LIGADO desde o merge do R2).
 			if _banks_set or _banks_capital_set or _banks_deposits_set \
@@ -1677,7 +1818,7 @@ func _make_world() -> Object:
 			if _national_layer_set or _freight_owner_set \
 					or _world_trade_set or _transport_return_frac_set \
 					or _services_grant_set or _grant_sunset_set \
-					or _bop_set:
+					or _bop_set or _b2b_set:
 				var external_block: Dictionary = rework_params.get(
 					"external", {})
 				if _national_layer_set:
@@ -1696,6 +1837,9 @@ func _make_world() -> Object:
 					external_block["grant_sunset"] = _grant_sunset_on
 				if _bop_set:
 					external_block["bop"] = _bop_on
+				# ESCALA §19.13: canal de fluxo B2B (composição das camadas).
+				if _b2b_set:
+					external_block["b2b_v1"] = _b2b_on
 				rework_params["external"] = external_block
 			# R4a/R4c1: piso = custo variavel. Desde o R4c1 o rework.json do
 			# jogo liga `floor_cost` no default; o override `--prices-floor`
@@ -1836,6 +1980,28 @@ func _make_world() -> Object:
 			sim.set_rework_params(rework_params)
 			print("[c1] R6a reparticao da cesta: basket_split=%s" % [
 				"1" if bool(rework_params.get("basket_split", false)) else "0"])
+			var power_fuel_read: Variant = rework_params.get(
+				"power_fuel", {})
+			var power_fuel_flag := false
+			if power_fuel_read is Dictionary:
+				power_fuel_flag = bool((power_fuel_read as Dictionary).get(
+					"enabled", false))
+			print("[c1] P usina: power_fuel=%s" % [
+				"1" if power_fuel_flag else "0"])
+			var pp_read: Variant = rework_params.get("private_plants", {})
+			var pp_flag := false
+			if pp_read is Dictionary:
+				pp_flag = bool((pp_read as Dictionary).get("enabled", false))
+			print("[c1] usinas privadas: private_plants=%s" % [
+				"1" if pp_flag else "0"])
+			var pb_read: Variant = rework_params.get("power_bybuilding", {})
+			var pb_flag := false
+			if pb_read is Dictionary:
+				pb_flag = bool((pb_read as Dictionary).get("enabled", false))
+			else:
+				pb_flag = bool(pb_read)
+			print("[c1] T1 energia por predio: power_bybuilding=%s" % [
+				"1" if pb_flag else "0"])
 			print("[c1] R6b servicos por demanda: services_demand=%s" % [
 				"1" if bool(rework_params.get("services_demand", false)) else "0"])
 			print("[c1] R6c informalidade endogena: informality_endogenous=%s curva=%s d0=%.2f slope=%.2f hmax=%.2f" % [
@@ -1914,6 +2080,8 @@ func _make_world() -> Object:
 				float(ext_cfg.get("position_cap_multiple", 1.0))])
 			print("[c1] R3e BoP/fx_private: bop=%s"
 				% ["1" if bool(ext_cfg.get("bop", false)) else "0"])
+			print("[c1] ESCALA B2B: b2b_v1=%s"
+				% ["1" if bool(ext_cfg.get("b2b_v1", false)) else "0"])
 	if sim.has_method("set_bootstrap_industry"):
 		var bootstrap: Variant = _load(_bootstrap_path)
 		if bootstrap is Dictionary:
@@ -2172,6 +2340,15 @@ func _make_world() -> Object:
 			String(refining_report.get("reason", "ok"))])
 	else:
 		print("[c1] refino: DESLIGADO por flag (--refining=0, braço A/B de medição)")
+	# T1 da energia por predio: a medicao do fisico do dia 0 vem DEPOIS do
+	# `seed_industry` do refino (que cria as plantas do bootstrap). Medir antes
+	# daria 0 (nenhum predio industrial ainda). Fica antes do 1o tick, com
+	# `last_utilization=1,0` default — a referencia de 0,72 TWh/dia do desenho.
+	if sim.has_method("get_power_status"):
+		var power_day0: Dictionary = sim.get_power_status()
+		var by_building0: Dictionary = power_day0.get("by_building", {})
+		_power_day0_physical = float(
+			by_building0.get("physical_plan_mwh", -1.0))
 	sim.set_ai_enabled(true)
 	# D-111: sem flag vale o default do jogo (LIGADO). Com flag, ela MANDA --
 	# inclusive `--credit=0`/`--harvest-rate=0` (braço "off" do A/B).
@@ -5244,6 +5421,7 @@ func _run() -> void:
 	var violation_count := 0
 	var violation_samples: Array = []
 	var stalled := 0
+	var same_day_retries := 0
 	var max_drift := 0.0
 	var day_before := int(sim.get_status().get("day", 0))
 	var hash_lines := PackedStringArray()
@@ -5258,6 +5436,8 @@ func _run() -> void:
 	var r1_diag: Array = []
 	# R3.0: serie diaria da sonda do setor externo (so com --r3-diag).
 	var r3_diag: Array = []
+	# §17.16 (sonda): consumo diario de fertilizante da lavoura (--agri-diag).
+	var agri_diag: Array = []
 	# E2/E3/E5 (D-117) — diagnóstico por entidade e escala econômica.
 	var bankruptcies_detail: Array = []
 	var buildings_prev: Dictionary = {}
@@ -5303,7 +5483,14 @@ func _run() -> void:
 			for key: Variant in day_profile:
 				_phase_acc[key] = float(_phase_acc.get(key, 0.0)) \
 					+ float(day_profile[key])
-		for violation in Array(summary.get("invariant_violations", [])):
+		# Honestidade (R6): `tick_day()` devolve `get_status()`, e depois de um
+		# revert o status pode ser o do dia anterior em cache (`status_built_day_
+		# == ws_.day`). O resumo leve é montado do zero a cada chamada e lê
+		# `ws_.invariant_violations` do TICK — é a fonte do gate.
+		var tick_summary: Dictionary = summary
+		if _perf_path != "publish" and sim.has_method("get_day_summary"):
+			tick_summary = sim.get_day_summary()
+		for violation in Array(tick_summary.get("invariant_violations", [])):
 			violation_count += 1
 			if violation_samples.size() < 10:
 				violation_samples.append("dia %d: %s"
@@ -5312,6 +5499,22 @@ func _run() -> void:
 		_group_probe_row(sim, day_now)
 		if day_now <= day_before:
 			stalled += 1
+			same_day_retries += 1
+			if same_day_retries >= _max_stall:
+				# Gate honesto (R6): um dia que o invariante reverte N vezes não
+				# vira N dias medidos. Aborta com código != 0 e as violações do
+				# tick na saída, em vez de copiar as séries do dia congelado.
+				print("[c1] FALHA: dia %d travado após %d tentativas "
+					% [int(tick_summary.get("day", day_now)),
+						same_day_retries]
+					+ "(violações=%d); abortando" % violation_count)
+				for violation in Array(tick_summary.get(
+						"invariant_violations", [])):
+					print("[c1] FALHA violação: %s" % String(violation))
+				quit(1)
+				return
+		else:
+			same_day_retries = 0
 		day_before = day_now
 		var _status_start := Time.get_ticks_usec() if _profile else 0
 		var status: Dictionary = sim.get_status()
@@ -5346,6 +5549,16 @@ func _run() -> void:
 			_r1_collect_nations(sim, day_now)
 		if _r3_diag:
 			r3_diag.append(_r3_diag_row(sim, status, day_now))
+		if _agri_diag and sim.has_method("get_agriculture_status"):
+			var agri_day: Dictionary = sim.get_agriculture_status()
+			agri_diag.append({
+				"day": day_now,
+				"fertilizer_today_t": float(
+					agri_day.get("fertilizer_today_t", 0.0)),
+				"delivered_today_t": float(
+					agri_day.get("delivered_today_t", 0.0)),
+				"harvests_today": int(agri_day.get("harvests_today", 0)),
+			})
 		if _r4_diag:
 			_r4_series.append(_r4_diag_row(sim, day_now))
 		if _r5_diag:
@@ -5513,6 +5726,7 @@ func _run() -> void:
 		"property": _property,
 		"final_day": int(status_final.get("day", 0)),
 		"stalled_days": stalled,
+		"gate_ok": stalled == 0 and violation_count == 0,
 		"invariant_violations": violation_count,
 		"invariant_violation_samples": violation_samples,
 		"bankruptcies": int(status_final.get("bankruptcies", -1)),
@@ -5583,6 +5797,9 @@ func _run() -> void:
 		"oil_diag": oil_reports,
 		"energy_economy": _energy_economy(energy_by_nation, power_final) \
 			if _power_on else {},
+		# F5 (t151): drift por fonte + bloqueio de caixa do B2B por cidade.
+		"circulation": _circulation_report(status_final, power_final,
+			money_start, money_end),
 		"interconnect_links": _link_report(link_flow, power_final) \
 			if _power_on else {},
 		"wall_s": (Time.get_ticks_msec() - wall_start) / 1000.0,
@@ -5596,6 +5813,22 @@ func _run() -> void:
 		out["shipments_by_layer"] = _shipments_by_layer_series(r3_diag)
 		# Série diária do portão de comida (sha-neutra: só o JSON cresce).
 		out["food_series"] = _food_series(food_history)
+	# §17.16 (sonda): consumo diario de fertilizante da lavoura. Sem a flag o
+	# JSON continua exatamente o de antes (sha-neutro: so leitura).
+	if _agri_diag:
+		var seed_info: Dictionary = {}
+		if sim.has_method("get_goods_seed_info"):
+			seed_info = sim.get_goods_seed_info()
+		var fertilizer_total := 0.0
+		for row: Variant in agri_diag:
+			fertilizer_total += float(
+				(row as Dictionary).get("fertilizer_today_t", 0.0))
+		out["agri_diag"] = {
+			"fertilizer_bootstrap_t": float(
+				seed_info.get("fertilizer_bootstrap_t", 0.0)),
+			"fertilizer_total_t": fertilizer_total,
+			"days": agri_diag,
+		}
 	# R4a0 (diagnostico): serie diaria, chain_corr, dispersao e matriz. Sem a
 	# flag o JSON continua exatamente o de antes.
 	if _r4_diag:
@@ -5642,6 +5875,10 @@ func _run() -> void:
 	# flag pedida; sem ela o JSON continua exatamente o de antes.
 	if _port_budget_on and _effective_ports_day0():
 		out["port_budget"] = _port_budget_report(status_final)
+	# ESCALA §19.13: contadores do canal B2B do dia final (so' com a flag; o
+	# OFF continua exatamente o JSON de antes).
+	if _b2b_on:
+		out["b2b"] = status_final.get("b2b", {})
 	# C3/D-111: o bloco do crédito é medido sempre que o mundo tem crédito
 	# ligado — por flag de laboratório OU por default do jogo (D-111).
 	var credit := _credit_report(sim)
@@ -5754,6 +5991,15 @@ func _run() -> void:
 				float(stock_line.get("dividends_paid", 0.0))]
 			+ " investimento=%.0f"
 			% float(stock_line.get("investment_capex_total", 0.0)))
+	# Gate de fecho (R6): um dia travado ou uma violação do invariante REPROVA.
+	# `final_day < days` significa que o mundo não mediu o que foi pedido; não
+	# há "OK" por ter iterado o laço `days` vezes.
+	if stalled > 0 or violation_count > 0:
+		print("[c1] FALHA: gate de conservação reprovado — travados=%d "
+			% stalled + "violações=%d último_dia=%d/%d"
+			% [violation_count, int(out["final_day"]), _days])
+		quit(1)
+		return
 	print("[c1] OK: %d d medidos" % _days)
 	if _credit or bool(credit["enabled"]):
 		print("[c1] crédito (C3): ligado=%s empréstimos=%d dívida=%.3f "
@@ -6569,7 +6815,8 @@ func _accumulate_energy(acc: Dictionary, status: Dictionary,
 		if tag.is_empty():
 			continue
 		var entry: Dictionary = acc.get(tag, {
-			"bill": 0.0, "gdp": 0.0, "demand_mwh": 0.0, "served_mwh": 0.0})
+			"bill": 0.0, "gen_cost": 0.0, "gdp": 0.0,
+			"demand_mwh": 0.0, "served_mwh": 0.0})
 		entry["gdp"] = float(entry["gdp"]) \
 			+ float(city_row.get("gdp", 0.0))
 		var cid := String(city_row.get("id", ""))
@@ -6579,6 +6826,10 @@ func _accumulate_energy(acc: Dictionary, status: Dictionary,
 			entry["bill"] = float(entry["bill"]) \
 				+ served * float(grid_row.get("tariff",
 					grid_row.get("price", 0.0)))
+			# F5 (t151): custo de GERACAO medido (servido x atacado), a
+			# parcela que fica com a usina; o resto da conta e' margem.
+			entry["gen_cost"] = float(entry["gen_cost"]) \
+				+ served * float(grid_row.get("average_cost", 0.0))
 			entry["demand_mwh"] = float(entry["demand_mwh"]) \
 				+ float(grid_row.get("demand_mwh", 0.0))
 			entry["served_mwh"] = float(entry["served_mwh"]) + served
@@ -6882,6 +7133,7 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 	var rows: Array = []
 	var percents: Array = []
 	var total_bill := 0.0
+	var total_gen := 0.0
 	var total_gdp := 0.0
 	for tag: Variant in acc:
 		var entry: Dictionary = acc[tag]
@@ -6890,6 +7142,7 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 			continue
 		var bill := float(entry.get("bill", 0.0))
 		total_bill += bill
+		total_gen += float(entry.get("gen_cost", 0.0))
 		total_gdp += gdp
 		var percent := bill / gdp * 100.0
 		percents.append(percent)
@@ -6918,8 +7171,29 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 		var tag := String(row["nation"])
 		if ENERGY_SAMPLE_NATIONS.has(tag):
 			sample.append(row)
+	# F5 (t151): decomposicao da conta — o gate via 21,66% e nao via que
+	# 11,97 pp era margem de rede e 5,05 pp era premio de importacao.
+	var premium_rate := float(power.get("fuel_import_premium", 1.5))
+	var import_value := float(power.get("fuel_import_value", 0.0))
+	var import_premium := import_value * (1.0 - 1.0 / premium_rate) \
+		if premium_rate > 1.0 else 0.0
 	return {
 		"countries": rows.size(),
+		"bill_decomposition": {
+			"total_bill": total_bill,
+			"generation_cost": total_gen,
+			"network_margin": maxf(0.0, total_bill - total_gen),
+			"import_fuel_value": import_value,
+			"import_premium": import_premium,
+			"import_premium_rate": premium_rate,
+			"implicit_gdp": total_gdp,
+			"generation_pct_gdp": total_gen / total_gdp * 100.0 \
+				if total_gdp > 0.0 else 0.0,
+			"margin_pct_gdp": maxf(0.0, total_bill - total_gen) \
+				/ total_gdp * 100.0 if total_gdp > 0.0 else 0.0,
+			"premium_pct_gdp": import_premium / total_gdp * 100.0 \
+				if total_gdp > 0.0 else 0.0,
+		},
 		"bill_pct_gdp": {
 			"p10": _pct(percents, 0.10),
 			"p50": _pct(percents, 0.50),
@@ -6949,6 +7223,34 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 				+ "eletrica industrial ~0,2-0,4 kWh por US$ de valor agregado "
 				+ "a preco de ~0,08-0,12 US$/kWh (faixa de custo 1,5-4%)",
 		},
+	}
+
+
+## F5 (t151): circulação do dinheiro no fecho — drift por fonte, caixa das
+## usinas/empresas e o bloqueio de caixa do B2B por cidade. Só medição.
+func _circulation_report(status: Dictionary, power: Dictionary,
+		money_start: float, money_end: float) -> Dictionary:
+	var banks: Dictionary = status.get("banks", {})
+	var crisis: Dictionary = status.get("crisis", {})
+	var treasury: Dictionary = status.get("treasury", {})
+	var b2b: Dictionary = status.get("b2b", {})
+	return {
+		"money_start": money_start,
+		"money_end": money_end,
+		"drift": money_end - money_start,
+		"drift_pct": (money_end - money_start) / money_start \
+			if money_start > 0.0 else 0.0,
+		"bank_money_delta_total": float(
+			status.get("bank_money_delta_total", 0.0)),
+		"deposits": float(banks.get("deposits", 0.0)),
+		"loans": float(banks.get("loans", 0.0)),
+		"crisis_loans": float(crisis.get("loans", 0.0)),
+		"treasury_dividend_total": float(
+			treasury.get("dividend_total", 0.0)),
+		"plant_cash_total": float(power.get("plant_cash_total", 0.0)),
+		"energy_company_cash_total": float(
+			power.get("energy_company_cash_total", 0.0)),
+		"blocked_cash_city": b2b.get("blocked_cash_city", []),
 	}
 
 

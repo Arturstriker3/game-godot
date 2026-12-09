@@ -23,7 +23,8 @@
     "maintenance_repair": "Ta'mirat",
     "personal_services": "Khadamat shakhsi",
     "leisure_culture": "Tafrih",
-    "cleaning_security_waste": "Nazafat"
+    "cleaning_security_waste": "Nazafat",
+    "energy": "Energy"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Behdasht mohit",
       "Khadamat hifazati",
       "Negahban"
+    ],
+    "energy": [
+      "Sherkat energy",
+      "Nirugah",
+      "Enteghal barq",
+      "Tawzi energy",
+      "Tolid energy",
+      "Barq abi",
+      "Energy tajdidpazir",
+      "Energy badi",
+      "Nirugah hararati",
+      "Khadamat energy"
     ]
   },
   "qualifiers": [
@@ -405,7 +418,8 @@
       "maintenance_repair": "تعمیرات",
       "personal_services": "خدمات شخصی",
       "leisure_culture": "تفریح",
-      "cleaning_security_waste": "نظافت"
+      "cleaning_security_waste": "نظافت",
+      "energy": "انرژی"
     },
     "types": {
       "retail": [
@@ -647,6 +661,18 @@
         "بهداشت محیط",
         "خدمات حفاظتی",
         "نگهبان"
+      ],
+      "energy": [
+        "شرکت انرژی",
+        "نیروگاه",
+        "انتقال برق",
+        "توزیع انرژی",
+        "تولید انرژی",
+        "برق آبی",
+        "انرژی تجدیدپذیر",
+        "انرژی بادی",
+        "نیروگاه حرارتی",
+        "خدمات انرژی"
       ]
     },
     "qualifiers": [

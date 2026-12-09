@@ -669,6 +669,10 @@ tem default compilado e JSON `false`; o flip continua proibido nesta leva
 
 ### 8.2 Matriz proxy D1 (declarada, não observada)
 
+> **Substituída pelo dado ICP quando ON (04/12/2026):** ver §8.8. A matriz
+> abaixo é o fallback declarado por grupo; com `services_demand` ON e o dado
+> presente, a nação usa o `share_total` do ICP 2021.
+
 O envelope doméstico usa a fração de serviço no orçamento discricionário
 (degraus 2..4 do Maslow; comida e aluguel ficam fora porque o modelo não os
 compra como serviço). Os cinco quintis de `allocate_maslow` são mapeados nos

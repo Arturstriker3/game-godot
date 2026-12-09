@@ -23,7 +23,8 @@
     "maintenance_repair": "Episkevi",
     "personal_services": "Prosopikes Ypiresies",
     "leisure_culture": "Psychagogia",
-    "cleaning_security_waste": "Kathariotita"
+    "cleaning_security_waste": "Kathariotita",
+    "energy": "Energeia"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Syllogi aporrimmaton",
       "Perivallontiki ypiresia",
       "Ypiresies kipou"
+    ],
+    "energy": [
+      "Etaireia Energeias",
+      "Ilektroparagogi",
+      "Diktyo Ilektrismou",
+      "Dianomi Energeias",
+      "Paragogi Energeias",
+      "Ydroilektriki",
+      "Iliaki Energeia",
+      "Aioliki Energeia",
+      "Thermikos Stathmos",
+      "Energeiakes Ypiresies"
     ]
   },
   "qualifiers": [
@@ -407,7 +420,8 @@
       "maintenance_repair": "Επισκευή",
       "personal_services": "Προσωπικές Υπηρεσίες",
       "leisure_culture": "Ψυχαγωγία",
-      "cleaning_security_waste": "Καθαριότητα"
+      "cleaning_security_waste": "Καθαριότητα",
+      "energy": "Ενέργεια"
     },
     "types": {
       "retail": [
@@ -649,6 +663,18 @@
         "Συλλογή απορριμμάτων",
         "Περιβαλλοντική υπηρεσία",
         "Υπηρεσίες κήπου"
+      ],
+      "energy": [
+        "Εταιρεία Ενέργειας",
+        "Ηλεκτροπαραγωγή",
+        "Δίκτυο Ηλεκτρισμού",
+        "Διανομή Ενέργειας",
+        "Παραγωγή Ενέργειας",
+        "Υδροηλεκτρική",
+        "Ηλιακή Ενέργεια",
+        "Αιολική Ενέργεια",
+        "Θερμικός Σταθμός",
+        "Ενεργειακές Υπηρεσίες"
       ]
     },
     "qualifiers": [

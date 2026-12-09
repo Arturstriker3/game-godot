@@ -23,7 +23,8 @@
     "maintenance_repair": "Marammat",
     "personal_services": "Zaati khidmat",
     "leisure_culture": "Tafreeh",
-    "cleaning_security_waste": "Safai"
+    "cleaning_security_waste": "Safai",
+    "energy": "Tawanai"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Keere maar",
       "Facility management",
       "Sweeping service"
+    ],
+    "energy": [
+      "Energy Company",
+      "Bijli Ghar",
+      "Bijli System",
+      "Tawanai Taqseem",
+      "Tawanai Paidawar",
+      "Aabi Bijli",
+      "Tawanai Tajdeed",
+      "Hawai Tawanai",
+      "Hararati Bijli Ghar",
+      "Tawanai Khidmat"
     ]
   },
   "qualifiers": [
@@ -405,7 +418,8 @@
       "maintenance_repair": "مرمت",
       "personal_services": "ذاتی خدمات",
       "leisure_culture": "تفریح",
-      "cleaning_security_waste": "صفائی"
+      "cleaning_security_waste": "صفائی",
+      "energy": "توانائی"
     },
     "types": {
       "retail": [
@@ -647,6 +661,18 @@
         "کیڑے مار",
         "فیسیلٹی مینجمنٹ",
         "سویپنگ سروس"
+      ],
+      "energy": [
+        "توانائی کمپنی",
+        "بجلی گھر",
+        "بجلی نظام",
+        "توانائی تقسیم",
+        "توانائی پیداوار",
+        "آبی بجلی",
+        "توانائی تجدید",
+        "ہوائی توانائی",
+        "حرارتی بجلی گھر",
+        "توانائی خدمات"
       ]
     },
     "qualifiers": [

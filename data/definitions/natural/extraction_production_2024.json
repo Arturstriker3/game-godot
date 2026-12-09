@@ -7,7 +7,8 @@
    "copper": "kt (conteudo de cobre, unidade da propria fonte)",
    "gas": "kt = TWh x 70.5 (1 t = 51.0 GJ, gas natural seco)",
    "iron": "kt = million t x 1000 (usable ore, nao crude ore)",
-   "oil": "kt = TWh x 86.0 (1 t = 41.868 GJ)"
+   "oil": "kt = TWh x 86.0 (1 t = 41.868 GJ)",
+   "phosphate": "kt (marketable phosphate rock, unidade da propria fonte)"
   },
   "purpose": "producao mineral/energetica REAL de 2024 por pais, insumo de tools/build_extraction_seed.py (semente de extração do jogo)",
   "sources": {
@@ -46,6 +47,12 @@
     "name": "Energy Institute Statistical Review of World Energy 2025 (dados de 2024), via Our World in Data (CC BY 4.0)",
     "raw_unit": "TWh (conteudo energetico)",
     "url": "https://ourworldindata.org/grapher/oil-production-by-country"
+   },
+   "phosphate": {
+    "license": "dominio publico (USGS)",
+    "name": "USGS Mineral Commodity Summaries 2025 - Phosphate Rock, World Mine Production 2024e (marketable phosphate rock)",
+    "raw_unit": "thousand metric tons (marketable phosphate rock)",
+    "url": "https://pubs.usgs.gov/periodicals/mcs2025/mcs2025-phosphate.pdf"
    }
   },
   "version": 1
@@ -390,6 +397,36 @@
    },
    "unit": "kt/year",
    "world_total_kt_year": 4559085.662
+  },
+  "phosphate": {
+   "countries": {
+    "AUS": 2500,
+    "BRA": 5300,
+    "CHN": 110000,
+    "DZA": 2000,
+    "EGY": 5000,
+    "FIN": 900,
+    "IND": 1600,
+    "ISR": 2300,
+    "JOR": 12000,
+    "KAZ": 1700,
+    "MAR": 30000,
+    "MEX": 360,
+    "PER": 5000,
+    "RUS": 14000,
+    "SAU": 9500,
+    "SEN": 2500,
+    "SYR": 2000,
+    "TGO": 1500,
+    "TUN": 3300,
+    "TUR": 800,
+    "USA": 20000,
+    "UZB": 900,
+    "VNM": 2600,
+    "ZAF": 2200
+   },
+   "unit": "kt/year",
+   "world_total_kt_year": 240000.0
   }
  }
 }

@@ -16,7 +16,10 @@
 //      ILOSTAT dos quatro grupos de renda (R5.md §R5d);
 //   7) quando a matriz FIXA de estrato produz forca bruta ABAIXO do alvo
 //      parametrico, a celula e' escalada para cima (Sigma celulas == pool) -
-//      o clamp antigo deixava a diferenca virar "desemprego" da agregacao.
+//      o clamp antigo deixava a diferenca virar "desemprego" da agregacao;
+//   8) regressao (bug c5495718): `SimCore::update_wages` com gdp=0 e comida
+//      cara deixa o piso de subsistencia dominante -> premio 1,15 e 1,1304;
+//      com `education_floor_off` o piso escalar devolve 1,00/1,00.
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
@@ -442,4 +445,59 @@ TEST_CASE("ESCALA 18.4 C-MATCH-FLOOR-RATE: piso por taxa acompanha L e u nao der
 			ogs::employment::flow_floor(equilibrium, separation_day, labor),
 			separation_day, labor) + 0.015 * year);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Regressao do premio salarial (bug corrigido em c5495718): com gdp=0 (sem
+// valor adicionado no dia) o piso de subsistencia e' a UNICA ancora e o piso
+// por nivel do R5d tem de sobreviver. O bug achatava os tres niveis no piso
+// escalar (premio 1,00), entao a escola nunca abria em pais pobre (A8/N3).
+// `SimCore::update_wages` e' publico: o caso exercita o caminho real.
+// ---------------------------------------------------------------------------
+TEST_CASE("F7: gdp=0 e comida cara mantem o premio por nivel no piso") {
+	ogs::test::PocketWorld world;
+	ogs::City& city = world.ws.cities[0];  // AGRA
+	const int wheat = world.product("wheat");
+	REQUIRE(wheat >= 0);
+	world.ws.food_products = {wheat};
+	world.ws.food_factors = {1.0};  // 1 t de trigo = 1 unidade de calorias
+	// R5d ligado pelo interruptor do piso por nivel (emprego OU escolaridade).
+	world.ws.people_rework.employment = true;
+	world.ws.people_rework.education_floor_off = false;
+	city.gdp = 0.0;
+	city.simulation_population = 1.0e6;
+	city.markets[wheat].price = 40.0;  // comida cara: o piso domina
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		city.pop.filled_by_slot[level] = 1000.0;
+		city.pop.wage_by_level[level] = 0.0;
+	}
+
+	world.core.update_wages(city, 0.0);
+	REQUIRE(city.pop.wage_by_level[0] > 0.0);
+	const double premium_01 =
+		city.pop.wage_by_level[1] / city.pop.wage_by_level[0];
+	const double premium_12 =
+		city.pop.wage_by_level[2] / city.pop.wage_by_level[1];
+	CHECK(premium_01 == doctest::Approx(1.15).epsilon(1e-12));
+	CHECK(premium_12 == doctest::Approx(1.1304347826086956).epsilon(1e-12));
+	// Os dois premios passam o limiar ESTRITO da escola (1,10).
+	CHECK(premium_01 > world.ws.people_rework.study_premium_threshold);
+	CHECK(premium_12 > world.ws.people_rework.study_premium_threshold);
+
+	// `education_floor_off` (laboratorio) desliga SO' o escalonamento por
+	// nivel: o piso escalar devolve 1,00/1,00 e a escola nao abriria.
+	world.ws.people_rework.education_floor_off = true;
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		city.pop.wage_by_level[level] = 0.0;
+	}
+	world.core.update_wages(city, 0.0);
+	REQUIRE(city.pop.wage_by_level[0] > 0.0);
+	CHECK(city.pop.wage_by_level[1] == doctest::Approx(
+		city.pop.wage_by_level[0]).epsilon(1e-12));
+	CHECK(city.pop.wage_by_level[2] == doctest::Approx(
+		city.pop.wage_by_level[0]).epsilon(1e-12));
+	CHECK(city.pop.wage_by_level[1] / city.pop.wage_by_level[0]
+		== doctest::Approx(1.0).epsilon(1e-12));
+	CHECK(city.pop.wage_by_level[2] / city.pop.wage_by_level[1]
+		== doctest::Approx(1.0).epsilon(1e-12));
 }

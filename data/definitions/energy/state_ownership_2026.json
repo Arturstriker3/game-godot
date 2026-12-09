@@ -1,0 +1,1304 @@
+{
+  "coverage": {
+    "documented_state_power": 6,
+    "documented_with_power_ref": 6,
+    "nations": 179,
+    "nations_with_plants": 179,
+    "with_country_percentage": 0
+  },
+  "created_by": "tools/data/energy/build_state_ownership.py",
+  "defaults": {
+    "basis": "declared_default",
+    "private_slot_share": "derivado: (1 - state_share_capacity) / 5",
+    "state_share_capacity": 0.483
+  },
+  "global_anchor": {
+    "derivation": "0.42*3702 + 0.60*1980 = 2742.84 GW estatais; / (3702+1980) = 0.4827",
+    "license": "citation_only (IEA; nenhuma base redistribuida)",
+    "per_country": false,
+    "reference_period": "2012 (capacidade mundial)",
+    "state_share_capacity": 0.483,
+    "title": "IEA (2016), Energy, Climate Change and Environment: 2016 Insights, Fig. 6.1"
+  },
+  "nations": {
+    "AFG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "AGO": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ALB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ARE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ARG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ARM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ATG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "AUS": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "AUT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "AZE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BDI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BEL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BEN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BFA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BGD": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BGR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BHR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BHS": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BIH": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BLR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BLZ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BOL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BRA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BRB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BRN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BTN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "BWA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CAF": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CAN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CHE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CHL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CHN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": true,
+      "source_ref": {
+        "title": "SASAC — State-owned Assets Supervision and Administration Commission of the State Council (central SOEs)",
+        "url": "http://en.sasac.gov.cn/",
+        "year": 2026
+      },
+      "state_share_capacity": 0.483
+    },
+    "CIV": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CMR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "COD": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "COG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "COL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CRI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CUB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CYP": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "CZE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "DEU": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "DJI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "DMA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "DNK": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "DOM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "DZA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ECU": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "EGY": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ERI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ESP": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "EST": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ETH": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "FIN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "FJI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "FRA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GAB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GBR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GEO": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GHA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GIN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GMB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GNB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GNQ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GRC": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GRD": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GTM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "GUY": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "HND": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "HRV": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "HTI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "HUN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "IDN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "IND": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": true,
+      "source_ref": {
+        "title": "Department of Public Enterprises — list of central public sector enterprises (schedule-wise)",
+        "url": "https://www.dpe.gov.in/static/uploads/2025/07/f4d0fdf0c0cd39c03249f972c08cdf5b.pdf",
+        "year": 2025
+      },
+      "state_share_capacity": 0.483
+    },
+    "IRL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "IRN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "IRQ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ISL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ISR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ITA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "JAM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "JOR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "JPN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KAZ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KEN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KGZ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KHM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KNA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KOR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "KWT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LAO": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LBN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LBR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LBY": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LCA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LKA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LSO": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LTU": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LUX": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "LVA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MAR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MDA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MDG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MEX": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": true,
+      "source_ref": {
+        "title": "CFE — international offering memorandum (CFE remains 100% owned by the Mexican government; Pemex is the state-owned oil company)",
+        "url": "https://www.cfe.gob.mx/finanzas/financiamiento/Documents/Emisiones%20Internacionales/CFE%20Formosa%202019%20-%20Final%20OM%20(Final).pdf",
+        "year": 2019
+      },
+      "state_share_capacity": 0.483
+    },
+    "MKD": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MLI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MLT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MMR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MNE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MNG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MOZ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MRT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MWI": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "MYS": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NAM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NED": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NER": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NGA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NIC": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NOR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": true,
+      "source_ref": {
+        "title": "State Ownership Report 2023 — The State's direct ownership of companies (Ministry of Trade, Industry and Fisheries)",
+        "url": "https://www.regjeringen.no/contentassets/1a9b9fca3f5542c08bd576c844f6034b/eng/255892-statens-eierrapport-2023-eng-oppslag.pdf",
+        "year": 2023
+      },
+      "state_share_capacity": 0.483
+    },
+    "NPL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "NZL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "OMN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PAK": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PAN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PER": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PHL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PNG": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "POL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PRK": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PRT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PRY": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "PSX": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "QAT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ROU": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "RUS": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "RWA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SAH": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SAU": {
+      "basis": "declared_default",
+      "documented_partial": true,
+      "documented_state_power": true,
+      "source_ref": {
+        "title": "Saudi Aramco — Annual Report 2025, governance section (Government shareholding)",
+        "url": "https://aramco.com/-/media/publications/corporate-reports/reports-and-presentations/2025/fy/sections/ara-2025-governance-english.pdf",
+        "year": 2025
+      },
+      "state_share_capacity": 0.483
+    },
+    "SDN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SEN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SGP": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SLB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SLE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SLV": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SOL": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SOM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SRB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SSD": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SUR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SVK": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SVN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SWE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SWZ": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "SYR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TCD": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TGO": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "THA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TJK": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TKM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TLS": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TTO": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TUN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TUR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TWN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "TZA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "UGA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "UKR": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "URY": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "USA": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "UZB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "VCT": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "VEN": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "VNM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "XKX": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "YEM": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ZAF": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": true,
+      "source_ref": {
+        "title": "Eskom — Company information (state-owned enterprise, shareholder oversight by government department)",
+        "url": "https://www.eskom.co.za/about-eskom/company-information",
+        "year": 2026
+      },
+      "state_share_capacity": 0.483
+    },
+    "ZMB": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    },
+    "ZWE": {
+      "basis": "declared_default",
+      "documented_partial": false,
+      "documented_state_power": false,
+      "source_ref": null,
+      "state_share_capacity": 0.483
+    }
+  },
+  "note": "Percentual estatal por pais NAO existe em fonte publica verificavel; o valor e' default declarado ancorado na IEA 2016 (global). Nenhum numero por pais foi estimado.",
+  "schema": 1
+}

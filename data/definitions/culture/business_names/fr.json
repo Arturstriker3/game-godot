@@ -23,7 +23,8 @@
     "maintenance_repair": "Maintenance",
     "personal_services": "Esthétique",
     "leisure_culture": "Culture",
-    "cleaning_security_waste": "Propreté"
+    "cleaning_security_waste": "Propreté",
+    "energy": "Énergie"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Conciergerie",
       "Assainissement",
       "Environnement"
+    ],
+    "energy": [
+      "Compagnie d'Électricité",
+      "Centrale Électrique",
+      "Réseau de Distribution",
+      "Producteur d'Énergie",
+      "Fournisseur d'Électricité",
+      "Hydroélectricité",
+      "Énergie Renouvelable",
+      "Énergie Éolienne",
+      "Thermique",
+      "Services Énergétiques"
     ]
   },
   "qualifiers": [

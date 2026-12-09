@@ -23,7 +23,8 @@
     "maintenance_repair": "Onderhoud",
     "personal_services": "Schoonheid",
     "leisure_culture": "Cultuur",
-    "cleaning_security_waste": "Schoonmaak"
+    "cleaning_security_waste": "Schoonmaak",
+    "energy": "Energie"
   },
   "types": {
     "retail": [
@@ -265,6 +266,18 @@
       "Conciërge",
       "Riolering",
       "Milieu"
+    ],
+    "energy": [
+      "Energiebedrijf",
+      "Elektriciteitscentrale",
+      "Stroomnet",
+      "Energievoorziening",
+      "Producent",
+      "Waterkracht",
+      "Hernieuwbare Energie",
+      "Windenergie",
+      "Warmtekracht",
+      "Energiediensten"
     ]
   },
   "qualifiers": [

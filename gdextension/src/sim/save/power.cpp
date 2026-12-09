@@ -30,9 +30,71 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary block = make_object();
 		block["cash"] = ws.power_cash;
 		block["ready"] = ws.power_ready;
+		// Usinas privadas: bloco ADITIVO só com a flag ligada. Save OFF não
+		// ganha chave alguma (byte-idêntico).
+		if (ws.private_plants) {
+			block["private_plants"] = true;
+			block["energy_seed_mode"] =
+				sim_str(ws.energy_seed_mode.c_str());
+			if (!ws.private_plants_config_error.empty()) {
+				block["private_plants_config_error"] = sim_str(
+					ws.private_plants_config_error.c_str());
+			}
+			Array companies = make_array();
+			for (const EnergyCompany& company : ws.energy_companies) {
+				Dictionary entry = make_object();
+				entry["id"] = sim_str(company.id.c_str());
+				entry["nation"] = sim_str(company.nation.c_str());
+				entry["role"] = sim_str(company.role.c_str());
+				entry["kind"] = sim_str(company.kind.c_str());
+				entry["slot"] = company.slot;
+				entry["cash"] = company.cash;
+				entry["revenue_total"] = company.revenue_total;
+				entry["cost_total"] = company.cost_total;
+				entry["last_day_revenue"] = company.last_day_revenue;
+				entry["last_day_cost"] = company.last_day_cost;
+				entry["last_invest_day"] = company.last_invest_day;
+				companies.append(entry);
+			}
+			block["energy_companies"] = companies;
+			Dictionary ownership = make_object();
+			for (const auto& row : ws.state_ownership) {
+				Dictionary entry = make_object();
+				entry["state_share_capacity"] =
+					row.second.state_share_capacity;
+				entry["basis"] = sim_str(row.second.basis.c_str());
+				entry["documented_state_power"] =
+					row.second.documented_state_power;
+				entry["documented_partial"] =
+					row.second.documented_partial;
+				ownership[sim_str(row.first.c_str())] = entry;
+			}
+			block["state_ownership"] = ownership;
+		}
+		// Leva P (etapa 1): a flag vai ao save SO' quando ligada, para o save
+		// do caminho anterior continuar byte-identico. Aditivo: save antigo
+		// sem a chave mantem a configuracao (default desligado).
+		if (ws.power_fuel) {
+			block["fuel_rework"] = true;
+		}
+		// T2 da energia por predio: a flag vai ao save SO' quando ligada (OFF
+		// mantem o save do caminho anterior byte-identico). Aditivo: save
+		// antigo sem a chave mantem a configuracao do boot (default OFF).
+		if (ws.power_bybuilding) {
+			block["power_bybuilding"] = true;
+		}
 		Dictionary policy = make_object();
 		std::map<std::string, double> param_map;
 		power_params_to_map(ws.power_params, param_map);
+		// R6: a escala simulada e o nível de partida da tarifa são regra do
+		// caminho ON; só entram no save com a flag para o OFF continuar
+		// byte-idêntico. Save antigo sem as chaves mantém os defaults.
+		if (ws.power_fuel) {
+			param_map["price_anchor"] = ws.power_params.price_anchor;
+			param_map["retail_network_share_on"] =
+				ws.power_params.retail_network_share_on;
+			param_map["demand_scale"] = ws.power_params.demand_scale;
+		}
 		for (const auto& row : param_map) {
 			policy[sim_str(row.first.c_str())] = row.second;
 		}
@@ -94,6 +156,20 @@ void write(Dictionary& data, const WorldState& ws) {
 				saved_city.power_cost_industry;
 			entry["power_cost_per_value"] =
 				saved_city.power_cost_per_value;
+			// T2 (ON): estado de composicao/elasticidade do dia. So' escrito
+			// com a flag; OFF nao ganha chave nova.
+			if (ws.power_bybuilding) {
+				entry["demand_anchor_mwh"] = state.demand_anchor_mwh;
+				entry["demand_industry_mwh"] = state.demand_industry_mwh;
+				entry["demand_physical_mwh"] = state.demand_physical_mwh;
+				entry["composition_factor"] = state.composition_factor;
+				entry["composition_share_ratio"] =
+					state.composition_share_ratio;
+				entry["reference_cost"] = state.reference_cost;
+				entry["elastic_factor"] = state.elastic_factor;
+				entry["elastic_reduction_mwh"] =
+					state.elastic_reduction_mwh;
+			}
 			power_cities.append(entry);
 		}
 		block["cities"] = power_cities;
@@ -105,11 +181,21 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["fuel"] = plant.fuel;
 			entry["mw"] = plant.mw;
 			entry["owner_group"] = sim_str(plant.owner_group.c_str());
+			// Usinas privadas: só com a flag ON (save OFF byte-idêntico).
+			if (ws.private_plants) {
+				entry["owner_company"] =
+					sim_str(plant.owner_company.c_str());
+			}
 			entry["owner_nation"] = sim_str(plant.owner_nation.c_str());
 			entry["capex"] = plant.capex;
 			entry["opex_per_mwh"] = plant.opex_per_mwh;
 			entry["jobs"] = plant.jobs;
 			entry["wage"] = plant.wage;
+			// B1: caixa proprio da usina. So' com `power_fuel` (OFF mantem o
+			// save do caminho anterior byte-identico).
+			if (ws.power_fuel) {
+				entry["cash"] = plant.cash;
+			}
 			entry["built_day"] = plant.built_day;
 			entry["initial"] = plant.initial;
 			// D-122 (v38): CF de sítio da usina nova (0 = parque do ano-base).
@@ -160,6 +246,9 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["interconnect_count"] = grid.interconnect_count;
 			// D-122 (v38): curtailment do dia (MWh) para o status/round-trip.
 			entry["curtailment_mwh"] = grid.curtailment_mwh;
+			if (ws.power_bybuilding) {
+				entry["reference_cost"] = grid.reference_cost;
+			}
 			grids[sim_str(row.first.c_str())] = entry;
 		}
 		block["grids"] = grids;
@@ -226,6 +315,89 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 		const Dictionary block = data.get("power", Dictionary());
 		ws.power_cash = double(block.get("cash", 0.0));
 		ws.power_ready = bool(block.get("ready", false));
+		// Leva P (etapa 1): flag do save vence quando presente; ausente mantem
+		// a configuracao do boot (default desligado).
+		if (block.has("fuel_rework")) {
+			ws.power_fuel = ws.power_fuel
+				|| bool(block.get("fuel_rework", false));
+		}
+		// T2 da energia por predio: o save ON liga a flag mesmo que o boot
+		// esteja OFF (o estado salvo e' o mundo de origem). Save antigo sem a
+		// chave mantem o caminho legado declarado.
+		if (block.has("power_bybuilding")
+				&& bool(block.get("power_bybuilding", false))) {
+			ws.power_bybuilding = true;
+		}
+		// Usinas privadas: o save ON manda (o bloco só existe com a flag). O
+		// catálogo e o mix são restaurados; a contabilidade/caixa das empresas
+		// volta do save, nunca do catálogo.
+		if (bool(block.get("private_plants", false))) {
+			ws.private_plants = true;
+			ws.energy_companies.clear();
+			ws.state_ownership.clear();
+			ws.energy_seed_mode = std::string(
+				String(block.get("energy_seed_mode",
+					"whole_plant_legacy_save")).utf8().get_data());
+			ws.private_plants_config_error = std::string(
+				String(block.get("private_plants_config_error", ""))
+					.utf8().get_data());
+			const Array companies = block.get("energy_companies", Array());
+			for (int index = 0; index < companies.size(); ++index) {
+				if (companies[index].get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const Dictionary entry = companies[index];
+				EnergyCompany company;
+				company.id = std::string(
+					String(entry.get("id", "")).utf8().get_data());
+				if (company.id.empty()) {
+					continue;
+				}
+				company.nation = std::string(
+					String(entry.get("nation", "")).utf8().get_data());
+				company.role = std::string(
+					String(entry.get("role", "")).utf8().get_data());
+				company.kind = std::string(
+					String(entry.get("kind", "")).utf8().get_data());
+				company.slot = int(entry.get("slot", 0));
+				company.cash = std::max(0.0,
+					double(entry.get("cash", 0.0)));
+				company.revenue_total = std::max(0.0,
+					double(entry.get("revenue_total", 0.0)));
+				company.cost_total = std::max(0.0,
+					double(entry.get("cost_total", 0.0)));
+				company.last_day_revenue = std::max(0.0,
+					double(entry.get("last_day_revenue", 0.0)));
+				company.last_day_cost = std::max(0.0,
+					double(entry.get("last_day_cost", 0.0)));
+				company.last_invest_day = int(
+					entry.get("last_invest_day", -1000000));
+				ws.energy_companies.push_back(std::move(company));
+			}
+			const Variant ownership_value = block.get(
+				"state_ownership", Variant());
+			if (ownership_value.get_type() == Variant::DICTIONARY) {
+				const Dictionary ownership = ownership_value;
+				for (const auto& row : ownership.entries()) {
+					if (row.second.get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary entry = row.second;
+					StateOwnershipDef def;
+					def.state_share_capacity = std::clamp(
+						double(entry.get("state_share_capacity", 0.483)),
+						0.0, 1.0);
+					def.basis = std::string(
+						String(entry.get("basis", "declared_default"))
+							.utf8().get_data());
+					def.documented_state_power = bool(
+						entry.get("documented_state_power", false));
+					def.documented_partial = bool(
+						entry.get("documented_partial", false));
+					ws.state_ownership[row.first] = def;
+				}
+			}
+		}
 		const Value& policy_variant = block.get("policy", Value());
 		if (policy_variant.get_type() == Variant::DICTIONARY) {
 			const Dictionary policy = policy_variant;
@@ -320,6 +492,26 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("power_cost_industry", 0.0)));
 			loaded_city.power_cost_per_value = std::max(0.0,
 				double(entry.get("power_cost_per_value", 0.0)));
+			// T2 (ON): campos aditivos da composicao/elasticidade; save sem
+			// as chaves deixa os defaults declarados (anchora 0, fator 1).
+			if (ws.power_bybuilding) {
+				state.demand_anchor_mwh = std::max(0.0,
+					double(entry.get("demand_anchor_mwh", 0.0)));
+				state.demand_industry_mwh = std::max(0.0,
+					double(entry.get("demand_industry_mwh", 0.0)));
+				state.demand_physical_mwh = std::max(0.0,
+					double(entry.get("demand_physical_mwh", 0.0)));
+				state.composition_factor = std::max(0.0,
+					double(entry.get("composition_factor", 1.0)));
+				state.composition_share_ratio = std::max(0.0,
+					double(entry.get("composition_share_ratio", 1.0)));
+				state.reference_cost = std::max(0.0,
+					double(entry.get("reference_cost", 0.0)));
+				state.elastic_factor = std::clamp(
+					double(entry.get("elastic_factor", 1.0)), 0.0, 1.0);
+				state.elastic_reduction_mwh = std::max(0.0,
+					double(entry.get("elastic_reduction_mwh", 0.0)));
+			}
 		}
 		const Array plants = block.get("plants", Array());
 		for (int index = 0; index < plants.size(); ++index) {
@@ -339,6 +531,9 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 			plant.mw = std::max(0.0, double(entry.get("mw", 0.0)));
 			plant.owner_group = std::string(
 				String(entry.get("owner_group", "")).utf8().get_data());
+			// Save OFF/antigo sem a chave fica no estado legado ("").
+			plant.owner_company = std::string(
+				String(entry.get("owner_company", "")).utf8().get_data());
 			plant.owner_nation = std::string(
 				String(entry.get("owner_nation", "")).utf8().get_data());
 			plant.capex = std::max(0.0, double(entry.get("capex", 0.0)));
@@ -346,6 +541,9 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("opex_per_mwh", 0.0)));
 			plant.jobs = std::max(0.0, double(entry.get("jobs", 0.0)));
 			plant.wage = std::max(0.0, double(entry.get("wage", 0.0)));
+			// B1: save sem a chave (OFF/antigo) mantem o caixa em 0.
+			plant.cash = std::max(0.0,
+				double(entry.get("cash", 0.0)));
 			plant.built_day = int(entry.get("built_day", 0));
 			plant.initial = bool(entry.get("initial", false));
 			// D-122 (v38): sem a chave (save antigo) fica 0 = calibrado pela
@@ -419,6 +617,10 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				// D-122 (v38): curtailment do dia; save antigo fica 0.
 				grid.curtailment_mwh = std::max(0.0,
 					double(entry.get("curtailment_mwh", 0.0)));
+				if (ws.power_bybuilding) {
+					grid.reference_cost = std::max(0.0,
+						double(entry.get("reference_cost", 0.0)));
+				}
 				const Array by_fuel = entry.get("generation_by_fuel", Array());
 				for (int fuel = 0; fuel < kPowerFuelCount
 						&& fuel < by_fuel.size(); ++fuel) {
