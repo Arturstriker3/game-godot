@@ -173,7 +173,6 @@ void tick_day(WorldState& ws, SimCore& core) {
 		OGS_SIM_ZONE(kPhasePowerSettle);
 		core.phase_power_settle();
 	}
-	trace_money("power_settle");
 
 	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
 	core.phase_prices();
@@ -186,11 +185,9 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// 9b-9b2. Redistribuição fiscal nacional + dividendos/repatriação dos
 	// grupos.
 	core.phase_fiscal();
-	trace_money("fiscal");
 
 	// 9c. Câmbio dinâmico: a balança comercial do dia move as moedas float.
 	core.phase_fx();
-	trace_money("fx");
 
 	// 9d. C2b1: juro básico por moeda e emissão (só o BC controlado monetiza
 	// o déficit medido do dia). Roda depois de todo o gasto/receita do dia, de
@@ -250,7 +247,6 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// e reverte. O log fica na fachada.
 	// R1b: fecha o gasto/receita públicos do intervalo (crédito/crise) antes do
 	// invariante de conservação.
-	trace_money("reconcile_pre");
 	core.reconcile_regional_budget();
 	trace_money("reconcile");
 	core.phase_invariants();

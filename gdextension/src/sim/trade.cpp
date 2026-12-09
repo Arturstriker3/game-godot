@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdlib>
 #include <iterator>
 
 namespace ogs {
@@ -338,8 +337,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	// M1 bancario e entra em `bank_money_today` (o invariante o registra); a
 	// safra vende no mercado e a divida e' servida pelo fluxo da cidade.
 	// Roda uma vez por dia (camada nacional), so' com a demanda postada.
-	if (std::getenv("OGS_CIRC_NO_AGRI") == nullptr
-			&& !cross_nation && ws_.day0_goods
+	if (!cross_nation && ws_.day0_goods
 			&& ws_.fertilizer_product >= 0
 			&& ws_.fertilizer_product < ws_.products) {
 		const int fert = ws_.fertilizer_product;
@@ -378,8 +376,8 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	// produto e o teto do adiantamento (custo local esperado do dia).
 	std::map<std::size_t, std::vector<int>> power_fuel_plants;
 	std::vector<double> power_fuel_budget;
-	const bool plant_pay = std::getenv("OGS_CIRC_NO_PLANT_PAY") == nullptr
-		&& ws_.power_fuel && !ws_.power_fuel_demand.empty();
+	const bool plant_pay = ws_.power_fuel
+		&& !ws_.power_fuel_demand.empty();
 	if (plant_pay) {
 		power_fuel_budget.assign(ws_.power_plants.size(), 0.0);
 		if (plant_fuel_prepaid_day_.size()

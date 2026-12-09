@@ -15,8 +15,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstddef>
-#include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -338,7 +336,6 @@ void SimCore::phase_power_settle_plant_cash() {
 		return;
 	}
 	WorldState& ws = ws_;
-	const double circ_money_in = money_total();
 	const PowerParams& params = ws.power_params;
 	const std::size_t city_count = ws.cities.size();
 	const std::size_t plant_count = ws.power_plants.size();
@@ -384,16 +381,25 @@ void SimCore::phase_power_settle_plant_cash() {
 		const double paid_s = std::min(bill_s,
 			city.service_external_room_request(bill_s));
 		city.service_external_pay(paid_s, City::kR1Energy);
-		// R1b/t151: com o Tesouro ligado, o orcamento da cidade e' LIMITE do
-		// mes, nao caixa. O governo paga a conta do saldo REAL do Tesouro (ou
-		// nao paga); debitar o contador deixava a receita das usinas sem
-		// lastro e o drift aparecia no fecho (QA t150/t151).
-		double paid_g = 0.0;
+		// O contador regional e' o LIMITE do mes; o gasto publico debita este
+		// contador e a reconciliacao do dia cobra o Tesouro (contrato R1b).
+		// Debitar o Tesouro direto aqui deixaria o contador "nao gasto" e a
+		// fase fiscal gastaria o mesmo limite de novo (QA t151).
+		double paid_g = std::min(bill_g,
+			std::max(0.0, city.government_budget));
 		if (treasury::enabled(ws)) {
-			paid_g = treasury::spend(ws, city.nation, bill_g);
+			// R1b/t151: o contador e' LIMITE do mes; o caixa e' o Tesouro.
+			// O governo paga a conta do SALDO REAL e o gasto ja' reconciliado
+			// sai tambem da abertura do mes (`regional_budget_open_services`),
+			// para a reconciliacao do fecho nao cobrar duas vezes nem adiar a
+			// parcela que a usina ja' recebeu. Assim o limite nao volta a ser
+			// gasto pela fase fiscal e nada e' criado.
+			const double real = treasury::spend(ws, city.nation, bill_g);
+			paid_g = std::min(paid_g, real);
+			city.government_budget -= paid_g;
+			city.regional_budget_open_services = std::max(0.0,
+				city.regional_budget_open_services - paid_g);
 		} else {
-			paid_g = std::min(bill_g,
-				std::max(0.0, city.government_budget));
 			city.government_budget -= paid_g;
 		}
 		// F2 (t151): restaura o SPLIT do caminho legado. So' a parcela de
@@ -403,31 +409,22 @@ void SimCore::phase_power_settle_plant_cash() {
 		// no Tesouro no ON (a reconciliacao do dia coleta a receita). O que o
 		// consumidor NAO pagou nao vira receita de ninguem (perda do setor).
 		const double paid_total = paid_h + paid_i + paid_s + paid_g;
-		if (std::getenv("OGS_CIRC_NO_SPLIT") != nullptr) {
-			city_bill[index] = paid_total;
-		} else {
-			const double wholesale = state.average_cost > 0.0
-				? state.average_cost : state.price;
-			const double generation_bill = wholesale > 0.0
-				? std::min(paid_total, served * wholesale) : paid_total;
-			const double network_margin = paid_total - generation_bill;
-			city_bill[index] = generation_bill;
-			const auto grid_found = ws.power_grids.find(city.nation);
-			if (grid_found != ws.power_grids.end()) {
-				if (network_margin > 0.0) {
-					grid_found->second.retail_margin += network_margin;
-				}
-			}
+		const double wholesale = state.average_cost > 0.0
+			? state.average_cost : state.price;
+		const double generation_bill = wholesale > 0.0
+			? std::min(paid_total, served * wholesale) : paid_total;
+		const double network_margin = paid_total - generation_bill;
+		city_bill[index] = generation_bill;
+		const auto grid_found = ws.power_grids.find(city.nation);
+		if (grid_found != ws.power_grids.end()) {
 			if (network_margin > 0.0) {
-				if (treasury::enabled(ws)) {
-					// Receita publica direto no Tesouro: nao depende da
-					// reconciliacao do contador (que o fiscal do dia podia
-					// mascarar) e o dinheiro e' exatamente o pago.
-					treasury::collect(ws, city.nation, network_margin);
-				} else {
-					city.government_budget += network_margin;
-				}
+				grid_found->second.retail_margin += network_margin;
 			}
+		}
+		if (network_margin > 0.0) {
+			// Receita publica pelo contador: a reconciliacao do dia (antes do
+			// fecho) leva o excedente ao Tesouro. Mesmo caminho do legado.
+			city.government_budget += network_margin;
 		}
 		const auto grid_check = ws.power_grids.find(city.nation);
 		const bool national = state.connection != POWER_ISOLATED
@@ -845,10 +842,6 @@ void SimCore::phase_power_settle_plant_cash() {
 					ws.power_fuel_import_t[fuel];
 			}
 		}
-	}
-	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
-		std::fprintf(stdout, "[circ] day=%d settle_delta=%.6f\n",
-			ws.day, money_total() - circ_money_in);
 	}
 }
 
