@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1 + F0.2 + F0.3). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1–F0.3 + F1.1/F1.2). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -40,7 +40,7 @@ Não pertencem a bloco: `prologue`, `phase_reset`, `phase_accounting`, `phase_in
 | B3 | **Produção & Plantas** | `blocks/production/` | `phase_production` (production.cpp:102), `phase_raw` (:1273), `phase_efficiency` (efficiency.cpp:370), `phase_plant_maintenance` (industry_investment.cpp:357), `tick_construction` (construction.cpp:487) | `Building`, `ConstructionProject`, `Deposit` | `buildings`, `production`, `industry` |
 | B4 | **Mercado & Comércio** | `blocks/market/` | `phase_trade` (trade.cpp:4356), `trade_food` (:829), `trade_goods` (:1972), `phase_national` (:2559), `trade_national` (:2713), `phase_world` (:2964), `trade_world` (:2968), `trade_b2b_contracts` (:315), `trade_arbitrage` (:3692), `phase_prices` (prices.cpp:45), `phase_clamp` (:218) | `City.markets[125]`, `City.imported/exported/import_price/tariff_revenue`, `WorldState.in_transit`, `world_price`, `last_orders` | `products`, `light`, `trade_log`/`trade_orders`, `tariffs` |
 | B5 | **Dinheiro, Bancos & Tesouro** | `blocks/money/` | `phase_credit` (monetary.cpp:389), `phase_monetary` (:381), `phase_fiscal` (fiscal.cpp:18), `phase_fx` (fx.cpp:18), `phase_bank_deposits` (sim_core.cpp:486), `bank_crisis::phase` (sim_day.cpp:291), `stock::phase` (:279), `bop::close_day` (:316) | `Bank`, `Group.cash`, `DepositInsurance`, `MonetaryState`, `FxState`, `StockExchange`, `nation_treasury`, `City` cash | `banks`, `treasury`, `central_bank`, `stock`, `balance`, `currencies` |
-| B6 | **Energia** | `blocks/power/` | `phase_power` (power/grid.cpp:455), `phase_power_settle` (power/retail.cpp:48), `phase_power_settle_plant_cash` (:336), `post_power_fuel_demand` (grid.cpp:1987) | `power_cities`, `power_plants`, `power_grids`, `interconnects`, `power_cash`, `energy_companies` | `power` (`get_power_status`) |
+| B6 | **Energia** | `blocks/power/` | `phase_power` (blocks/power/dispatch.cpp), `phase_power_settle` (blocks/power/retail.cpp:48), `phase_power_settle_plant_cash` (:336), `post_power_fuel_demand` (dispatch.cpp) | `power_cities`, `power_plants`, `power_grids`, `interconnects`, `power_cash`, `energy_companies` | `power` (`get_power_status`) |
 | B7 | **Agricultura & Armazenagem** | `blocks/agri/` | `phase_agriculture` (agriculture.cpp:533), `phase_storage` (storage.cpp:435) | `CropPlan`/índices, `StorageSite`, `City.agri_*` | `agriculture`, `storage` |
 | B8 | **Frete & Logística** | `blocks/logistics/` | `phase_arrival` (logistics.cpp:775), `phase_fleet` (:823), portos/frotas (`init_fleets` :445), `settle_freight` (sim_core.cpp:186), `settle_transport_fee` (:214) | `WorldState.fleets`, `ports`, `in_transit` (ciclo de vida), `Fleet` | `ports`, `nations[].fleet`, `trade_log` |
 | B9 | **Crise & Investimento** | `blocks/crisis/` | `phase_crisis` (crisis.cpp:1835), rota de lucro/dividendos (`investment.cpp:149`), `industry_investment_monthly` (industry_investment.cpp:544) | `Building.crisis_*`/`mothball`, `Group` distribuição, contadores de crise | `crisis`, `investment`, alerts |
@@ -79,7 +79,7 @@ Não pertencem a bloco: `prologue`, `phase_reset`, `phase_accounting`, `phase_in
 | `City.markets[p].price` | `prices.cpp`; leitura de abertura no prólogo | **B4** | só B4 escreve |
 | `City.markets[p].supply` | produção | **B3 escreve, B4 lê** | B3 declara; B4 consome |
 | `demand/sold/desired/shortage/surplus` | reset (K), consumo (B2), comércio (B4), logística (B8) | **B4** (ciclo de vida) | B2/B8 movem via helper; write-set congela |
-| `City.power_price/served_ratio/*_factor/*_stress` | `power/grid.cpp` | **B6** | ninguém mais escreve |
+| `City.power_price/served_ratio/*_factor/*_stress` | `blocks/power/dispatch.cpp` | **B6** | ninguém mais escreve |
 | `Pop.stratum_*`, `Pop.level_*` | reset (K), B1, B2 | **B1** (identidade/emprego/renda) + **B2** (gasto/consumo/satisfação) | split explícito no write-set |
 | `City.firm_cash/service_cash/private_cash` | métodos de `City` | **B5** | só B5 escreve; B3/B4/B6/B8 pagam via métodos |
 | `WorldState.in_transit` | comércio cria (B4), chegada remove (B8) | **B8** (ciclo de vida); B4 cria via `shipment::schedule` | contrato de chegada |
@@ -147,6 +147,12 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Corpos movidos **verbatim**; mudaram só includes relativos e os quatro caminhos do `CMakeLists.txt` (mesmo alvo, sem TU nova). Nos consumidores (`world_state.h`, `construction.cpp`, `crisis.cpp`, `trade.cpp`, `save/power.cpp`, `economy_sim.cpp` e quatro testes) mudou apenas a linha de include.
 - Aceite medido: `sim_unit_tests` **516/516** (22.116 asserções), sonda OFF 10 d com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
 
+### 7.4 F1.2 — energia: dispatch e interconnect (movimento puro)
+
+- `grid.cpp` saiu: `dispatch.cpp` fica com `power_day_factor`, `power_capacity_credit`, os helpers de fase (`is_industrial`, hash, `power_detail`) e `phase_power`/`post_power_fuel_demand`; `interconnect.cpp` fica com `after_load`, `seed_interconnects` e a API `SimCore` de declaração/obra (`set_power_city`, `build_power_line`, `set_power_interconnects`, `build_interconnect`).
+- Corpos movidos **verbatim**; `CMakeLists.txt` troca um TU por dois no mesmo alvo.
+- Aceite medido: `sim_unit_tests` **516/516** (22.116 asserções); sonda OFF 10 d com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
+
 ---
 
 ## 8. O que não fazer
@@ -172,4 +178,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F1.1 entregue** (ver §7.3): energia em `sim/blocks/power/`, com movimento verbatim e o mesmo hash do pai.
 
-**Próximo passo — F1.2 (Energia):** separar `grid.cpp` em `dispatch.cpp` (`phase_power`) e `interconnect.cpp` (definições/obras), movendo funções inteiras, sem mudar a ordem do dia.
+**F1.2 entregue** (ver §7.4): `grid.cpp` separado em `dispatch.cpp` e `interconnect.cpp`, com movimento verbatim e o mesmo hash do pai.
+
+**Próximo passo — F1.3 (Energia):** `tests/fixtures/blocks/power_1n.json` (1 nação, 2 cidades — 1 conectada e 1 isolada —, 2 usinas: gás 100 MW e hidro 50 MW) + casos (mérito, preço = última ligada, racionamento, ilha não recebe, soma zero) e contrato congelado `contracts/power.writes.json`.
