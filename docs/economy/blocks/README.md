@@ -141,8 +141,6 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - O contrato prova que o bloco **não escreve** fora da lista; leitura é livre por desenho. A caixa de cidade aparece no write-set porque o pagamento passa pela porta de `City` (dono B5, §5).
 - Rodar só o contrato: `sim_unit_tests.exe -tc="contrato:*"`.
 
-O objetivo do dono — validar uma mudança de mercado em segundos — é atendido por esse caminho. O gate de 10 d no mundo real continua sendo o passo de aceite (`498bd2fd` no HEAD `350c411e`).
-
 ---
 
 ## 8. O que não fazer
