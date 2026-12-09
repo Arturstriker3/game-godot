@@ -10,7 +10,7 @@
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
-#include "sim/power.h"
+#include "sim/blocks/power/power.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 #include "sim/sim_types.h"

@@ -6,7 +6,7 @@
 #include "bop.h"
 #include "crisis.h"
 #include "goods_seed.h"
-#include "power/power_internal.h"
+#include "blocks/power/power_internal.h"
 #include "profiling.h"
 #include "sim_constants.h"
 #include "sim_labor.h"

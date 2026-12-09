@@ -7,7 +7,7 @@
 #include "sim_constants.h"
 #include "sim_types.h"
 #include "urban_types.h"
-#include "power.h"
+#include "blocks/power/power.h"
 #include "sim/goods_data.h"
 
 #include <algorithm>

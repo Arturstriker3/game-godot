@@ -9,7 +9,7 @@
 #include "construction.h"
 #include "efficiency.h"
 #include "housing.h"
-#include "power.h"
+#include "blocks/power/power.h"
 #include "storage.h"
 #include "profiling.h"
 #include "sim_constants.h"

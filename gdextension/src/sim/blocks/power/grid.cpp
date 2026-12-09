@@ -5,9 +5,9 @@
 // despacho; a liquidação (pagamentos) vive em retail.cpp.
 #include "power_internal.h"
 
-#include "../power_bybuilding.h"
-#include "../sim_core.h"
-#include "../world_state.h"
+#include "power_bybuilding.h"
+#include "../../sim_core.h"
+#include "../../world_state.h"
 
 #include <algorithm>
 #include <array>

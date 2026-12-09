@@ -3,8 +3,8 @@
 // `sim/power.cpp`; nenhuma regra, ordem ou número mudou.
 #include "power_internal.h"
 
-#include "../sim_core.h"
-#include "../world_state.h"
+#include "../../sim_core.h"
+#include "../../world_state.h"
 
 #include <algorithm>
 #include <array>

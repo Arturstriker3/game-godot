@@ -9,7 +9,7 @@
 // (horas do ano) usada pelo seed e pela fase; só ganhou `inline` para caber no
 // header — valor e tipo não mudaram.
 
-#include "../power.h"
+#include "power.h"
 
 namespace ogs {
 

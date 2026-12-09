@@ -141,6 +141,12 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - O contrato prova que o bloco **não escreve** fora da lista; leitura é livre por desenho. A caixa de cidade aparece no write-set porque o pagamento passa pela porta de `City` (dono B5, §5).
 - Rodar só o contrato: `sim_unit_tests.exe -tc="contrato:*"`.
 
+### 7.3 F1.1 — energia na pasta do bloco (movimento puro)
+
+- `gdextension/src/sim/blocks/power/` passa a conter `grid.cpp`, `plants.cpp`, `retail.cpp`, `power_internal.h`, `power.h` e `power_bybuilding.{h,cpp}`; a pasta `sim/power/` e os arquivos soltos de energia saíram de `sim/`.
+- Corpos movidos **verbatim**; mudaram só includes relativos e os quatro caminhos do `CMakeLists.txt` (mesmo alvo, sem TU nova). Nos consumidores (`world_state.h`, `construction.cpp`, `crisis.cpp`, `trade.cpp`, `save/power.cpp`, `economy_sim.cpp` e quatro testes) mudou apenas a linha de include.
+- Aceite medido: `sim_unit_tests` **516/516** (22.116 asserções), sonda OFF 10 d com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
+
 ---
 
 ## 8. O que não fazer
@@ -164,4 +170,6 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 
 O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura é livre por desenho. Campos de runtime (scratch) não entram no save — por isso a regra "scratch não persistido" é o que mantém o teste útil.
 
-**Próximo passo — F1.1 (Energia, movimento puro):** mover `power/{grid,plants,retail}.cpp`, `power_bybuilding.cpp` e `power.h` para `sim/blocks/power/`, ajustando caminhos/includes/`CMakeLists.txt` (sem alvo novo). Aceite: `git diff --numstat` só mostra renomeações; `sim_unit_tests` verde; sonda OFF 10 d `498bd2fd`.
+**F1.1 entregue** (ver §7.3): energia em `sim/blocks/power/`, com movimento verbatim e o mesmo hash do pai.
+
+**Próximo passo — F1.2 (Energia):** separar `grid.cpp` em `dispatch.cpp` (`phase_power`) e `interconnect.cpp` (definições/obras), movendo funções inteiras, sem mudar a ordem do dia.

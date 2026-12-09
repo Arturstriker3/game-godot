@@ -4,12 +4,12 @@
 // mudou.
 #include "power_internal.h"
 
-#include "../bank.h"
-#include "../bop.h"
-#include "../crisis.h"
-#include "../sim_core.h"
-#include "../treasury.h"
-#include "../world_state.h"
+#include "../../bank.h"
+#include "../../bop.h"
+#include "../../crisis.h"
+#include "../../sim_core.h"
+#include "../../treasury.h"
+#include "../../world_state.h"
 
 #include <algorithm>
 #include <cassert>

@@ -4,7 +4,7 @@
 // escrita de chaves). Qualquer reordenação muda os bytes do save.
 #include "save_internal.h"
 
-#include "../power.h"
+#include "../blocks/power/power.h"
 #include "../sim_constants.h"
 #include "../sim_core.h"
 

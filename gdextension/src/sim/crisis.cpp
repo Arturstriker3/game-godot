@@ -19,7 +19,7 @@
 #include "bank_crisis.h"
 #include "bop.h"
 #include "efficiency.h"
-#include "power/power_internal.h"
+#include "blocks/power/power_internal.h"
 #include "sim_core.h"
 #include "treasury.h"
 

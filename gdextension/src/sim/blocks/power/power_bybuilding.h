@@ -13,7 +13,7 @@
 //     extracao primaria fica fora do fisico;
 //   * t/dia planejado = capacity x output_scale x clamp(last_utilization,0,1);
 //   * MWh/dia = mwh_per_t(produto) x t/dia.
-#include "sim_types.h"
+#include "../../sim_types.h"
 
 #include <algorithm>
 #include <map>
