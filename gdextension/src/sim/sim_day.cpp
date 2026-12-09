@@ -4,8 +4,10 @@
 #include "bop.h"
 #include "profiling.h"
 #include "stock.h"
+#include "treasury.h"
 #include "urban_land.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -21,11 +23,26 @@ void tick_day(WorldState& ws, SimCore& core) {
 		if (std::getenv("OGS_BANK_TRACE") == nullptr) {
 			return;
 		}
+		// QA t155: alem do caixa, publica os contadores que explicam o
+		// residual do dia (orcamento regional e credito pendente das
+		// familias). `resid` = dinheiro - (abertura + emissao + bancario).
+		double pending = 0.0;
+		double budget = 0.0;
+		for (const City& city : ws.cities) {
+			pending += city.capital_income_next + city.rent_income_next;
+			budget += std::max(0.0, city.government_budget);
+		}
+		const double treasury = ws.national_treasury
+			? treasury::total_balance(ws) : 0.0;
+		const double resid = core.money_total() - pending
+			- (core.money_before() + ws.emission_today
+				+ ws.bank_money_today);
 		std::fprintf(stdout,
 			"[bank-trace] day=%d tick=%s money=%.6f emission=%.6f"
-			" bank_money=%.6f\n",
+			" bank_money=%.6f pending=%.6f budget=%.6f treasury=%.6f"
+			" resid=%.6f\n",
 			ws.day, name, core.money_total(), ws.emission_today,
-			ws.bank_money_today);
+			ws.bank_money_today, pending, budget, treasury, resid);
 	};
 	trace_money("prologue");
 
@@ -99,22 +116,26 @@ void tick_day(WorldState& ws, SimCore& core) {
 
 	// 4. Produção: cada construção declara insumo e produto.
 	core.phase_production();
+	trace_money("production");
 
 	// 4c-bis. R3a: camada nacional — o excedente de uma cidade atende primeiro
 	// a demanda insatisfeita de outra cidade da mesma nação, ANTES da
 	// exportação ao fantasma (que segue para o resíduo externo). Sem a flag
 	// `rework.external.national_layer`, é no-op (mundo bit-idêntico).
 	core.phase_national();
+	trace_money("national");
 
 	// 4c-ter. R3c: camada mundial de matching entre paises, depois da camada
 	// nacional e antes da exportacao ao fantasma. Sem `world_trade` e no-op.
 	core.phase_world();
+	trace_money("world");
 
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira).
 	core.phase_raw();
 
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
 	core.phase_income();
+	trace_money("income");
 
 	// 5b0. B3: economia da região (estados inteiros) — consumo diário,
 	// emprego/salário semanais e estratos mensais (cadência A6). Roda depois
@@ -145,6 +166,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 
 	// F8: serviços.
 	core.phase_services();
+	trace_money("services");
 
 	// R3d: serviços exportados com comprador REAL (caixa do setor de serviços de
 	// outra nação). Antes da insatisfação e do comércio: a receita realizada
@@ -161,6 +183,7 @@ void tick_day(WorldState& ws, SimCore& core) {
 
 	// 6. Comércio de alimento e dos demais bens.
 	core.phase_trade();
+	trace_money("trade");
 
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	core.phase_accounting();

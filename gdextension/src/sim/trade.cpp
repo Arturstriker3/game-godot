@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <iterator>
 
 namespace ogs {
@@ -3362,6 +3364,40 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	if (amount <= 1e-9 || offer.delivered <= 0.0) {
 		return out;
 	}
+	// QA t155: sonda de conservacao do trade B2B. Liga so' com
+	// OGS_B2B_TRACE; mede o dinheiro que entrou/saiu da liquadacao e o
+	// descasamento `paid x (bens + frete)`. Leitura, nao muda regra.
+	static const bool b2b_trace =
+		std::getenv("OGS_B2B_TRACE") != nullptr;
+	const double trace_money_before = b2b_trace ? money_total() : 0.0;
+	const auto trace_leave = [&](const char* why) {
+		if (!b2b_trace) {
+			return;
+		}
+		const double delta = money_total() - trace_money_before;
+		const double mismatch = out.paid - (out.goods_value + out.freight);
+		if (std::abs(delta) <= 1e-6 && std::abs(mismatch) <= 1e-6) {
+			return;
+		}
+		std::fprintf(stdout,
+			"[b2b-trace] day=%d why=%s product=%d buyer=%s seller=%s"
+			" amount=%.9f paid=%.9f goods=%.9f freight=%.9f"
+			" money_delta=%.9f mismatch=%.9f reconcile=%d"
+			" freight_unit=%d payment=%d\n",
+			ws_.day, why, product,
+			buyer_index >= 0
+				&& static_cast<std::size_t>(buyer_index) < ws_.cities.size()
+				? ws_.cities[static_cast<std::size_t>(buyer_index)].id.c_str()
+				: "?",
+			seller_index >= 0
+				&& static_cast<std::size_t>(seller_index) < ws_.cities.size()
+				? ws_.cities[static_cast<std::size_t>(seller_index)].id.c_str()
+				: "?",
+			amount, out.paid, out.goods_value, out.freight,
+			delta, mismatch, params.reconcile_to_paid ? 1 : 0,
+			params.freight_from_unit ? 1 : 0,
+			static_cast<int>(params.payment));
+	};
 	// N7: tarifa zero nesta fase. O R4b-1 nao toca `government_budget`; se a
 	// fase politica ligar t > 0, a perna fica de fora ate a terceira parte
 	// (Tesouro) existir — evita destruir o valor da tarifa no par.
@@ -3500,6 +3536,10 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	const double freight = params.freight_from_unit
 		? settled_amount * offer.unit_freight : paid - goods_value;
 	if (freight < 0.0) {
+		out.paid = paid;
+		out.goods_value = goods_value;
+		out.freight = freight;
+		trace_leave("freight_negative");
 		return out;
 	}
 	seller.firm_receive(goods_value);
@@ -3645,6 +3685,7 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	out.goods_value = goods_value;
 	out.freight = freight;
 	out.tariff = 0.0;
+	trace_leave("ok");
 	return out;
 }
 

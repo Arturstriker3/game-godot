@@ -3481,6 +3481,62 @@ struct Region {
 		// R3e: o BoP acompanha X/reservas/fx_private; um tick revertido
 		// tambem desfaz as linhas do dia.
 		BopState bop;
+		// QA t155: o dinheiro bancario registrado do dia e os contadores do
+		// canal B2B tambem sao estado do tick. Sem eles no retrato, um dia
+		// revertido voltava com `bank_money_today`/janelas do attempt que
+		// falhou e o attempt seguinte partia de outro estado: o drift crescia
+		// a cada retry em vez de repetir o mesmo valor.
+		double bank_money_today = 0.0;
+		std::vector<Port> ports;
+		std::vector<double> b2b_demand_t;
+		std::vector<double> b2b_posted_t;
+		std::vector<double> b2b_matched_national_t;
+		std::vector<double> b2b_matched_world_t;
+		std::vector<double> b2b_matched_value;
+		std::vector<double> b2b_matched_value_national;
+		std::vector<double> b2b_matched_value_world;
+		std::vector<double> b2b_matched_fob_national;
+		std::vector<double> b2b_matched_fob_world;
+		std::vector<double> b2b_matched_freight_national;
+		std::vector<double> b2b_matched_freight_world;
+		std::vector<double> b2b_posted_window;
+		std::vector<double> b2b_matched_window;
+		int b2b_window_cover = 0;
+		int b2b_window_pos = 0;
+		int b2b_window_filled = 0;
+		std::map<std::string, std::vector<double>> agri_posted_window;
+		std::map<std::string, std::vector<double>> agri_consumed_window;
+		int agri_window_pos = 0;
+		int agri_window_filled = 0;
+		int agri_window_day = -1;
+		std::vector<double> b2b_blocked_port_t;
+		std::vector<double> b2b_blocked_cash_t;
+		std::vector<double> b2b_blocked_cash_value;
+		std::vector<double> b2b_blocked_fleet_t;
+		std::vector<double> b2b_import_residual_t;
+		std::vector<double> b2b_blocked_cash_city_t;
+		std::vector<double> b2b_blocked_cash_city_value;
+		// Estado runtime do contrato B2B (marcadores do dia, lotes por
+		// comprador, adiantamento de combustivel e retrato de ontem). Vive no
+		// SimCore, mas e' mutado pelo tick e precisa voltar junto no restore.
+		int b2b_counter_day = -1;
+		bool b2b_national_done = false;
+		bool b2b_world_done = false;
+		std::vector<double> b2b_contract_room_day;
+		std::vector<double> b2b_contract_delivered_day;
+		std::vector<double> b2b_contract_paid_day;
+		std::vector<double> b2b_contract_price_day;
+		std::vector<double> b2b_contract_cash_blocked_day;
+		std::vector<double> b2b_contract_port_blocked_day;
+		std::vector<double> b2b_contract_fleet_blocked_day;
+		std::vector<double> plant_fuel_prepaid_day;
+		std::vector<double> b2b_prev_matched_t;
+		std::vector<double> b2b_prev_posted_t;
+		// B2: estado do dia do teto por cais (marcadores + reserva/bloqueio).
+		int port_food_reserve_day = -1;
+		int port_budget_day = -1;
+		std::vector<double> port_food_reserve;
+		std::map<std::string, double> port_blocked_by_nation;
 		double produced[kMaxProducts] = {};
 		double consumed_total[kMaxProducts] = {};
 		double produced_today[kMaxProducts] = {};
