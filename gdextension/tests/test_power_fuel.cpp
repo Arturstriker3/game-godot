@@ -230,3 +230,73 @@ TEST_CASE("power_fuel: folha da usina no salario-dia do mundo (P-D7)") {
 		}
 	}
 }
+
+TEST_CASE("power_anchor: escala simulada e nivel de partida so' no caminho ON") {
+	ogs::PowerParams params;
+	params.demand_scale = 0.25;
+	params.price_anchor = 0.40;
+	params.retail_network_share_on = 0.35;
+	// Os helpers são a porta única da regra: OFF devolve o caminho anterior.
+	CHECK(ogs::power_price_anchor(params, false) == Approx(1.0));
+	CHECK(ogs::power_price_anchor(params, true) == Approx(0.40));
+	CHECK(ogs::power_retail_network_share(params, false)
+		== Approx(params.retail_network_share));
+	CHECK(ogs::power_retail_network_share(params, true) == Approx(0.35));
+	CHECK(ogs::power_scale_fraction(params, false, 0.3) == Approx(0.3));
+	CHECK(ogs::power_scale_fraction(params, true, 0.3) == Approx(0.25));
+	// Sem escala declarada (0) o ON cai na escala legada do chamador.
+	params.demand_scale = 0.0;
+	CHECK(ogs::power_scale_fraction(params, true, 0.3) == Approx(0.3));
+	params.demand_scale = 0.25;
+
+	ogs::PowerNationDef nation;
+	nation.access_pct = 100.0;
+	nation.loss_pct = 0.0;
+	nation.demand_base_mwh_day = 1000.0;
+	nation.has_demand = true;
+	ogs::PowerCityDef def;
+	def.access_pct = 100.0;
+	def.loss_pct = 0.0;
+	def.park[ogs::POWER_GAS] = 100.0;
+	def.cap[ogs::POWER_GAS] = 100.0;
+	std::map<std::string, ogs::PowerNationDef> nations;
+	nations["AAA"] = nation;
+	std::map<std::string, ogs::PowerCityDef> cities;
+	cities["AGRA"] = def;
+	cities["PORTUS"] = def;
+
+	SUBCASE("ON: parque e demanda-base usam a fracao simulada oficial") {
+		ogs::test::PocketWorld world;
+		world.ws.power_fuel = true;
+		world.core.set_power_definitions(params, nations, cities, false);
+		REQUIRE(world.ws.power_cities.size() == 2);
+		double demand = 0.0;
+		double mw = 0.0;
+		for (const ogs::PowerCityState& state : world.ws.power_cities) {
+			demand += state.demand_base_mwh;
+		}
+		for (const ogs::PowerPlant& plant : world.ws.power_plants) {
+			mw += plant.mw;
+		}
+		CHECK(demand == Approx(1000.0 * 0.25));
+		CHECK(mw == Approx(200.0 * 0.25));
+	}
+
+	SUBCASE("OFF: escala legada (sim/exibida) e custo integral") {
+		ogs::test::PocketWorld world;
+		REQUIRE(world.ws.power_fuel == false);
+		world.core.set_power_definitions(params, nations, cities, false);
+		REQUIRE(world.ws.power_cities.size() == 2);
+		double demand = 0.0;
+		double mw = 0.0;
+		for (const ogs::PowerCityState& state : world.ws.power_cities) {
+			demand += state.demand_base_mwh;
+		}
+		for (const ogs::PowerPlant& plant : world.ws.power_plants) {
+			mw += plant.mw;
+		}
+		// O fixture tem sim_population == population (fração 1).
+		CHECK(demand == Approx(1000.0));
+		CHECK(mw == Approx(200.0));
+	}
+}

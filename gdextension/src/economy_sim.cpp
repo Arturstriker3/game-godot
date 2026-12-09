@@ -7136,6 +7136,19 @@ Dictionary EconomySim::get_power_status() const {
 	out["salary_day_xgs"] = params.salary_day_xgs;
 	out["price_floor"] = params.price_floor;
 	out["price_ceiling"] = params.price_ceiling;
+	// R6: com o caminho ON a medição publica a escala simulada aplicada e o
+	// nível efetivo do preço (âncora + piso/teto de escassez). OFF segue sem
+	// chave nova; docs/economy/power_anchor.md.
+	if (ws_.power_fuel) {
+		out["sim_scale"] = params.demand_scale;
+		out["price_anchor"] = params.price_anchor;
+		out["retail_network_share_on"] =
+			params.retail_network_share_on;
+		out["price_floor_effective"] =
+			params.price_floor * power_price_anchor(params, true);
+		out["price_ceiling_effective"] =
+			params.price_ceiling * power_price_anchor(params, true);
+	}
 	// Parque instalado (MW) e geraÃ§Ã£o do dia (MWh) por fonte, no mundo.
 	double park_total[ogs::kPowerFuelCount] = {};
 	double generation_total[ogs::kPowerFuelCount] = {};

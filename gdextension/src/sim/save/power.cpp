@@ -86,6 +86,15 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary policy = make_object();
 		std::map<std::string, double> param_map;
 		power_params_to_map(ws.power_params, param_map);
+		// R6: a escala simulada e o nível de partida da tarifa são regra do
+		// caminho ON; só entram no save com a flag para o OFF continuar
+		// byte-idêntico. Save antigo sem as chaves mantém os defaults.
+		if (ws.power_fuel) {
+			param_map["price_anchor"] = ws.power_params.price_anchor;
+			param_map["retail_network_share_on"] =
+				ws.power_params.retail_network_share_on;
+			param_map["demand_scale"] = ws.power_params.demand_scale;
+		}
 		for (const auto& row : param_map) {
 			policy[sim_str(row.first.c_str())] = row.second;
 		}

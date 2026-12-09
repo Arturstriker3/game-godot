@@ -195,6 +195,14 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		return {"applied": 0, "reason": "core_without_power"}
 	load_data()
 	var only_missing := bool(options.get("only_missing", true))
+	# R6: fração simulada OFICIAL do mundo (R5-D1/R5-D8), calculada do
+	# cenário. O núcleo só a usa no caminho ON (`power_fuel`); o OFF mantém a
+	# fração urbana por nação. Ver docs/economy/power_anchor.md.
+	var power_params: Dictionary = \
+		(_params.get("params", {}) as Dictionary).duplicate()
+	var sim_scale := _declared_sim_scale(cities)
+	if sim_scale > 0.0:
+		power_params["demand_scale"] = sim_scale
 
 	# --- Nações: acesso e perdas T&D (dado real) -----------------------------
 	var nations: Dictionary = {}
@@ -281,7 +289,7 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		energy_companies_applied = int(sim.set_energy_companies(
 			_energy_companies, _ownership))
 	var applied := int(sim.set_power_definitions(nations, city_defs,
-		_params.get("params", {}), only_missing))
+		power_params, only_missing))
 	# T1 (energia por predio): tabela produto -> MWh/t. Nao muda o tick; o
 	# status `by_building` so' a le com `rework.power_bybuilding` ON.
 	var intensity_applied := 0
@@ -300,6 +308,7 @@ func apply_to_sim(sim: Object, cities: Array, options: Dictionary = {}) -> Dicti
 		"cities_with_def": city_defs.size(),
 		"cities_with_park": with_park,
 		"nations": nations.size(),
+		"sim_scale": sim_scale,
 		"nations_with_demand_anchor": anchor_count,
 		"nations_with_generation_calibration": generation_count,
 		"park_mw": total_mw,
@@ -359,6 +368,26 @@ func _nation_anchor(tag: String) -> Dictionary:
 		if not generation.is_empty():
 			out["generation_mwh_year"] = generation
 	return out
+
+
+## R6 — fração simulada OFICIAL do mundo (R5-D1/R5-D8): Σ `sim_population`
+## ÷ Σ `population` do cenário. É a escala do jogo (16,68%); a energia do
+## caminho ON usa essa fração na âncora Ember, no parque e nas interconexões.
+## 0 = cenário sem os dois campos (o núcleo fica na escala legada).
+func _declared_sim_scale(cities: Array) -> float:
+	var simulated := 0.0
+	var total := 0.0
+	for entry: Variant in cities:
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var city: Dictionary = entry
+		var population := float(city.get("population", 0.0))
+		var sim_population := float(city.get("sim_population", 0.0))
+		if population <= 0.0 or sim_population <= 0.0:
+			continue
+		simulated += sim_population
+		total += population
+	return clampf(simulated / total, 0.0, 1.0) if total > 0.0 else 0.0
 
 
 ## Texto tolerante a `null` do JSON (nunca converte null em "<null>").

@@ -22,6 +22,7 @@
 #include "sim_constants.h"
 #include "sim_types.h"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -111,6 +112,21 @@ struct PowerParams {
 	// móvel do repasse de escassez (0 = repasse no mesmo dia).
 	double retail_network_share = 0.55;
 	double retail_scarcity_days = 30.0;
+	// R6 (2026-12) — NÍVEL DE PARTIDA do caminho ON (`power_fuel`), decisão de
+	// jogo declarada em docs/economy/power_anchor.md. `price_anchor` multiplica
+	// o custo marginal do dia (combustível×âncora + O&M), o piso e o teto de
+	// escassez JUNTOS: 1,0 = custo físico integral. NÃO é teto, tabela nem
+	// preço fixo — combustível, escassez e racionamento continuam movendo o
+	// preço livremente; o fator só ancora o nível do dia 0. `retail_network_share_on`
+	// é a fatia de rede/tributos da tarifa nesse caminho (30-50% da conta
+	// final); o caminho OFF mantém `retail_network_share` (0,55). `demand_scale`
+	// é a fração simulada OFICIAL do mundo (Σ sim_population/Σ population,
+	// R5-D1/R5-D8 = 16,68%) usada na âncora Ember, no parque e nas
+	// interconexões; 0 = legado (fração urbana por nação). Tudo só com a flag
+	// `power_fuel` ON: o OFF segue byte-idêntico.
+	double price_anchor = 1.0;
+	double retail_network_share_on = 0.40;
+	double demand_scale = 0.0;
 	// Obra da IA: dias de racionamento que disparam a decisão e o cooldown.
 	int build_ration_days = 20;
 	int build_cooldown_days = 60;
@@ -202,6 +218,29 @@ inline double power_fuel_rate_t_per_mwh(const PowerParams& params, int fuel,
 	const double rate = params.fuel_t_per_mwh[fuel] > 0.0
 		? params.fuel_t_per_mwh[fuel] : 0.0;
 	return real_mass ? rate * kFuelUnitTPerKwhToTPerMwh : rate;
+}
+
+// R6 — nível de partida e escala do caminho ON. As três funções são a única
+// porta da regra: com `power_fuel` OFF devolvem exatamente o caminho anterior
+// (1,0, `retail_network_share` e a escala legada de quem chama).
+inline double power_price_anchor(const PowerParams& params, bool power_fuel) {
+	return power_fuel ? std::clamp(params.price_anchor, 0.01, 10.0) : 1.0;
+}
+
+inline double power_retail_network_share(const PowerParams& params,
+		bool power_fuel) {
+	return power_fuel
+		? std::clamp(params.retail_network_share_on, 0.0, 0.9)
+		: params.retail_network_share;
+}
+
+inline double power_scale_fraction(const PowerParams& params, bool power_fuel,
+		double legacy) {
+	if (!power_fuel) {
+		return legacy;
+	}
+	const double scale = std::clamp(params.demand_scale, 0.0, 1.0);
+	return scale > 0.0 ? scale : legacy;
 }
 
 // Definições (dado público) por nação e por cidade.

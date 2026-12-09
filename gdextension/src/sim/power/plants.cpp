@@ -497,6 +497,11 @@ void PowerParams::apply(const std::map<std::string, double>& v) {
 	get("voll_multiple", voll_multiple);
 	get("retail_network_share", retail_network_share);
 	get("retail_scarcity_days", retail_scarcity_days);
+	// R6: nível de partida e escala simulada do caminho ON (docs/economy/
+	// power_anchor.md). Lidos sempre; só usados com `power_fuel` ON.
+	get("price_anchor", price_anchor);
+	get("retail_network_share_on", retail_network_share_on);
+	get("demand_scale", demand_scale);
 	get("build_share_demand", build_share_demand);
 	get("thermal_cap_multiple", thermal_cap_multiple);
 	get("capex_per_mw_line", capex_per_mw_line_sd);
@@ -552,6 +557,12 @@ void PowerParams::apply(const std::map<std::string, double>& v) {
 	price_ceiling_sd = std::max(price_floor_sd, price_ceiling_sd);
 	retail_network_share = std::clamp(retail_network_share, 0.0, 0.9);
 	retail_scarcity_days = std::max(0.0, retail_scarcity_days);
+	// R6: nunca 0 no preço (o custo marginal não colapsa); a escala é uma
+	// fração do mundo (0 = legado no caminho OFF).
+	price_anchor = std::clamp(price_anchor, 0.01, 10.0);
+	retail_network_share_on = std::clamp(
+		retail_network_share_on, 0.0, 0.9);
+	demand_scale = std::clamp(demand_scale, 0.0, 1.0);
 	loss_floor_pct = std::clamp(loss_floor_pct, 0.0, 50.0);
 	loss_max_pct = std::clamp(loss_max_pct, loss_floor_pct, 80.0);
 	kwh_per_capita_day = std::max(0.0, kwh_per_capita_day);
@@ -838,7 +849,11 @@ void seed(WorldState& ws, const PowerParams& params,
 			def = city_found->second;
 		}
 		// Parque e teto do dado nacional na escala da economia simulada.
-		const double scale = nation_scale(city.nation);
+		// R6: com `power_fuel` ON a escala é a fração simulada OFICIAL do
+		// mundo (Σ sim_population/Σ population, R5-D1/R5-D8), não a fração
+		// urbana por nação; OFF mantém a fração simulada/exibida legada.
+		const double scale = power_scale_fraction(params, ws.power_fuel,
+			nation_scale(city.nation));
 		for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
 			def.park[fuel] = std::max(0.0, def.park[fuel]) * scale;
 			def.cap[fuel] = std::max(0.0, def.cap[fuel]) * scale;
