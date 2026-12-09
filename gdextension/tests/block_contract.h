@@ -70,8 +70,9 @@ bool load_contract(const std::string& path, WriteContract& out,
 	std::string& error);
 
 // Executa uma fase publica do bloco pelo nome. Fases suportadas hoje:
-// `phase_prices` e `phase_trade` (B4). Nomes desconhecidos devolvem false com
-// `error` preenchido — o teste de contrato nunca inventa uma fase.
+// `phase_prices`, `phase_trade` (B4), `phase_power` e `phase_power_settle`
+// (B6). Nomes desconhecidos devolvem false com `error` preenchido — o teste de
+// contrato nunca inventa uma fase.
 bool run_block_phase(SimCore& core, const std::string& name,
 	std::string& error);
 

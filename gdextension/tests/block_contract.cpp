@@ -200,6 +200,14 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_trade();
 		return true;
 	}
+	if (name == "phase_power") {
+		core.phase_power();
+		return true;
+	}
+	if (name == "phase_power_settle") {
+		core.phase_power_settle();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }
