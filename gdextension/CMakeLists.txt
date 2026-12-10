@@ -75,7 +75,8 @@ add_library(opengs_sim STATIC
     src/sim/blocks/power/retail.cpp
     src/sim/blocks/power/power_bybuilding.cpp
     src/sim/consumption.cpp
-    src/sim/labor.cpp
+    src/sim/blocks/people/labor_day.cpp
+    src/sim/blocks/people/wages.cpp
     src/sim/services.cpp
     src/sim/day0_realistic.cpp
     src/sim/food_price_anchor.cpp
