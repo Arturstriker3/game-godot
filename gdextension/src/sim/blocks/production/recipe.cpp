@@ -6,6 +6,7 @@
 #include "../../sim_constants.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace ogs {
 // Eficiência da extração (0.5..1). Sem reserva declarada não há qualidade

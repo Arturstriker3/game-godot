@@ -3,20 +3,11 @@
 // VERBATIM de `consumption.cpp`; nenhuma regra, ordem ou número mudou.
 #include "../../sim_core.h"
 
-#include "../../bop.h"
-#include "../../goods_seed.h"
-#include "../../profiling.h"
-#include "../../housing.h"
-#include "../../services_demand.h"
 #include "../../sim_constants.h"
-#include "../../sim_labor.h"
-#include "../../treasury.h"
 
 #include <algorithm>
-#include <array>
+#include <cstddef>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 
 namespace ogs {
 

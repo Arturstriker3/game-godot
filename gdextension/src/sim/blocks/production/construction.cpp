@@ -11,13 +11,14 @@
 #include "../../housing.h"
 #include "../power/power.h"
 #include "../../storage.h"
-#include "../../profiling.h"
 #include "../../sim_constants.h"
 #include "../../urban_land.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace {
 // Segurança numérica: nada de NaN/Inf no estado nem nos outputs.

@@ -7,6 +7,8 @@
 #include "../../profiling.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <vector>
 
 namespace ogs {
 void SimCore::phase_raw() {
