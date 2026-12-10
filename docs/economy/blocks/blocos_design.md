@@ -331,7 +331,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F3.4** | Frete: `freight_2c.json` (chegada, diesel, porto, fila) + contrato | M | bloco testável |
 | **F4.1** | Crise: mover `crisis.cpp`, `investment.cpp` para `blocks/crisis/` (`phase_plant_maintenance` fica para o F5) | S | pasta |
 | **F4.2** | Crise: `crisis_1c.json` + casos D-126 já portados (`test_crisis.cpp`) + contrato | M | bloco testável |
-| **F5.1** | Produção: mover `production.cpp`, `efficiency.cpp`, `construction.cpp`, `industry_investment.cpp` (manutenção/investimento) para `blocks/production/`; `bootstrap.cpp`/`goods_seed*.cpp` ficam no kernel (semente/definição) | S | pasta |
+| **F5.1** | Produção: mover `production.cpp`, `efficiency.cpp`, `construction.cpp`, `industry_investment.cpp` (manutenção/investimento) para `blocks/production/`; `bootstrap.cpp`/`goods_seed*.cpp` ficam no kernel (semente/definição) — **entregue** (`b19eebe0`; ver `README.md` §7.15) | S | pasta |
 | **F5.2** | Produção: separar `production.cpp` em `production_day.cpp` (`phase_production` inteira), `raw.cpp` (`phase_raw`), `mines.cpp` (helpers), `recipe.cpp` (`pick_recipe`) | L | 4 TUs |
 | **F5.3** | Produção: `prod_1c.json` (fazenda/fábrica/mina) + rampa/insumo/falência + contrato | M | bloco testável |
 | **F6.1** | Pessoas: mover `demography.cpp`, `cohorts.cpp`, `strata.cpp`, `migration.cpp`, `underemployment.cpp` para `blocks/people/` | S | pasta |
