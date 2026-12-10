@@ -5,6 +5,10 @@
 //
 // OFF (flag mestra ou sub-chave) nao executa nenhuma linha daqui: os chamadores
 // so' entram com as duas ligadas e o mundo fica byte-identico aos pins.
+// F5 (blocos): `set_investment_industry`/`phase_plant_maintenance` vivem
+// em `blocks/production/plant_maintenance.cpp` e o helper compartilhado
+// `industry_capital_per_capacity` em
+// `blocks/production/production_internal.h`.
 #include "sim_core.h"
 
 #include "bank.h"
@@ -13,11 +17,14 @@
 #include "investment_endogenous.h"
 #include "investment_industry.h"
 #include "sim_constants.h"
+#include "production_internal.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
+
+using ogs::production_detail::industry_capital_per_capacity;
 
 namespace ogs {
 namespace {
@@ -286,23 +293,6 @@ bool industry_has_downstream(const WorldState& ws, const City& city,
 	return false;
 }
 
-double industry_capital_per_capacity(const WorldState& ws,
-		const Building& building) {
-	if (investment_industry::valid_capital_per_capacity(
-			building.capital_per_capacity)) {
-		return building.capital_per_capacity;
-	}
-	if (building.recipe >= 0
-			&& building.recipe < static_cast<int>(ws.recipes.size())) {
-		const double recipe_cpc = ws.recipes[
-			static_cast<std::size_t>(building.recipe)].capital_per_capacity;
-		if (investment_industry::valid_capital_per_capacity(recipe_cpc)) {
-			return recipe_cpc;
-		}
-	}
-	return 0.0;
-}
-
 void industry_note(City& city, investment_endogenous::Reject reason) {
 	using R = investment_endogenous::Reject;
 	switch (reason) {
@@ -345,54 +335,6 @@ void industry_note(City& city, investment_endogenous::Reject reason) {
 }
 
 } // namespace
-
-void SimCore::set_investment_industry(bool on) {
-	ws_.investment_endogenous_industry = on;
-}
-
-// §2.1 (R6): accrual diario da manutencao + a curva diaria da eficiencia.
-// Roda ANTES da contabilidade (o custo do dia ja' entra em `costs`/margem) e
-// antes da producao (o fator ja' limita o teto). Nao move dinheiro: o caixa
-// continua sendo debitado no fechamento mensal do b2 (D-FB2-07).
-void SimCore::phase_plant_maintenance() {
-	if (!ws_.plant_maintenance && !ws_.maintenance_efficiency) {
-		return;
-	}
-	for (std::size_t city_index = 0; city_index < ws_.cities.size();
-			++city_index) {
-		if (city_index >= ws_.buildings_by_city.size()) {
-			continue;
-		}
-		for (const int bi : ws_.buildings_by_city[city_index]) {
-			Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
-			if (building.bankrupt || building.demolished) {
-				continue;
-			}
-			const double cpc = industry_capital_per_capacity(ws_, building);
-			if (cpc <= 0.0 || building.capacity <= 1e-9) {
-				continue;
-			}
-			if (ws_.plant_maintenance) {
-				const double rate =
-					investment_industry::depreciation_rate(building);
-				building.maintenance_cost_today =
-					investment_industry::maintenance_accrual(
-						building.capacity, cpc, rate);
-			}
-			if (ws_.maintenance_efficiency) {
-				if (building.maintenance_delinquent
-						&& building.maintenance_unpaid_days < 100000) {
-					++building.maintenance_unpaid_days;
-				}
-				building.maintenance_factor =
-					investment_industry::maintenance_efficiency_factor(
-						building.maintenance_unpaid_days,
-						ws_.crisis.mothball_days,
-						ws_.crisis.mothball_efficiency_retention);
-			}
-		}
-	}
-}
 
 void SimCore::industry_investment_observe(City& city) {
 	if (!ws_.investment_endogenous
