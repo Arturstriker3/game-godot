@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1-F0.3 + F1.1-F1.3 + F2.1-F2.2 + F3.1-F3.2, incluindo a separação de `logistics.cpp`). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1-F0.3 + F1.1-F1.3 + F2.1-F2.2 + F3.1-F3.3, incluindo a separação de `logistics.cpp`). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -202,6 +202,13 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Aceite medido: `sim_unit_tests` **539/539** (22.373 asserções), exit 0; sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179, mediana 1,0000) e pico de 1,94 GB sob a guarda de 6 GB.
 - Nota de rótulo: esta é a linha **F3.2** da tabela F3.x (separação em 3 TUs). A entrega de §7.9 também foi rotulada "F3.2" na ocasião, mas refere-se à linha F3.4 da tabela (fixture + contrato).
 
+### 7.11 F3.3 — settlement do frete no bloco (movimento puro)
+
+- `SimCore::settle_freight` e `SimCore::settle_transport_fee` saíram de `sim_core.cpp` (linhas 186–228) e foram para `gdextension/src/sim/blocks/logistics/freight.cpp`, dentro do `namespace ogs` já existente, antes de `} // namespace ogs`. É o mesmo TU da B8 (S8); **nenhuma TU nova** e o `CMakeLists.txt` fica intocado (o alvo continua `opengs_sim`).
+- Corpos movidos **verbatim**: as 43 linhas extraídas de `sim_core.cpp` (186–228, incluindo a linha em branco entre as duas funções) batem byte a byte com o bloco colado em `freight.cpp` — SHA256 idêntico (`C1F3058B…`) e `Compare-Object` vazio. `sim_core.h` não muda (as declarações continuam em `SimCore`); `phase_freight_return` fica onde está (fora do escopo).
+- Includes: `freight.cpp` ganhou `#include "../../bop.h"` (de `blocks/logistics/` para `sim/`), por causa de `bop::note_ca` em `settle_freight`; `ws_.r3.note_freight_owner` já vinha de `sim_core.h → world_state.h`. Os includes de `sim_core.cpp` ficam (`bop.h` continua usado em `bop::reset_day`).
+- Aceite medido: `sim_unit_tests` **539/539** (22.373 asserções), exit 0; sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179, mediana 1,0000) e pico de 1,94 GB sob a guarda de 6 GB.
+
 ---
 
 ## 8. O que não fazer
@@ -241,4 +248,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F3.2 (separação) entregue** (ver §7.10): `logistics.cpp` separado em `ports.cpp`, `fleets.cpp` e `arrival.cpp` (funções inteiras, 3 TUs no mesmo alvo), corpos verbatim, `safe_nonneg` ligado em `logistics_internal.h` e o mesmo hash do pai (539/539, 22.373 asserções).
 
-**Próximo passo — F3.3 (Frete):** mover `settle_freight`/`settle_transport_fee` de `sim_core.cpp:186/214` para o bloco `blocks/logistics/`, com pagamento chegando no dono da frota (tabela §7, B8).
+**F3.3 entregue** (ver §7.11): `settle_freight`/`settle_transport_fee` movidos verbatim de `sim_core.cpp` para `blocks/logistics/freight.cpp` (mesmo alvo, `CMakeLists.txt` intocado, `#include "../../bop.h"` adicionado), com o mesmo hash do pai (539/539, 22.373 asserções).
+
+**Próximo passo — F4.1 (Crise):** mover `crisis.cpp`/`investment.cpp` para `blocks/crisis/` (`phase_plant_maintenance` fica para o F5), corpos verbatim e mesmo hash do pai (tabela §4.3). Nota: o item **F3.4** da tabela (fixture `freight_2c` + contrato) já foi entregue na forma de §7.9, então não há F3.4 pendente.
