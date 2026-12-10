@@ -1,3 +1,6 @@
+// Módulo de domínio: trabalho — demissões de plantas, classes de renda, salários
+// e perfil de trabalho (F6.2: split de labor.cpp em labor_day.cpp + wages.cpp).
+// SimCore: record_plant_layoffs, refresh_income_classes, update_wages, apply_labor_profile.
 #include "../../sim_core.h"
 
 #include "../../bank.h"
