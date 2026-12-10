@@ -343,7 +343,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F7.1** | Consumo: mover `consumption.cpp` para `blocks/consumption/`; separar `income.cpp`, `basket.cpp`, `maslow.cpp`, `consume.cpp` (funções inteiras) — **entregue** (ver `README.md` §7.22) | L | 4 TUs |
 | **F7.2** | Consumo: `consume_1c.json` (Maslow, orçamento, cesta, satisfação) + contrato — **entregue** (ver `README.md` §7.23) | M | bloco testável |
 | **F8.1** | Mercado: mover `trade.cpp`, `prices.cpp`, `prices_cost.cpp` para `blocks/market/` — **entregue** (`79bc448f`; ver `README.md` §7.24) | S | pasta |
-| **F8.2** | Mercado: separar `trade.cpp` em `food_trade.cpp`, `goods_trade.cpp`, `national.cpp`, `world.cpp` (funções inteiras) | L | 4 TUs |
+| **F8.2** | Mercado: separar `trade.cpp` em `food_trade.cpp`, `goods_trade.cpp`, `national.cpp`, `world.cpp` (funções inteiras) — **entregue** (`64e83052`; ver `README.md` §7.26) | L | 4 TUs |
 | **F8.3** | Mercado: separar `b2b.cpp`, `arbitrage.cpp`, `phase.cpp` (`phase_trade`) — funções inteiras; mover scratch (`open_prices_`, `arb_stats_`, `food_*`, `b2b_*`) para `MarketScratch` | L | 3 TUs + scratch |
 | **F8.4** | Mercado: separar `prices.cpp` em `price_day.cpp` (`phase_prices`) e `clamp.cpp` (`phase_clamp`); `cost.cpp` (`prices_cost`) | M | 3 TUs |
 | **F8.5** | Mercado: fixture e contrato de cobertura (nacional, mundial, B2B, arbitragem, clamp) — **entregue** (ver `README.md` §7.25; fixture nova `market_full.json`, 12 casos + contrato de 5 fases) | L | bloco testável |
