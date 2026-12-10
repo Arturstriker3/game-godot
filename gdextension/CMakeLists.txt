@@ -51,8 +51,8 @@ add_library(opengs_sim STATIC
     src/sim/blocks/logistics/freight.cpp
     src/sim/blocks/logistics/ports.cpp
     src/sim/trade.cpp
-    src/sim/production.cpp
-    src/sim/efficiency.cpp
+    src/sim/blocks/production/production.cpp
+    src/sim/blocks/production/efficiency.cpp
     src/sim/blocks/agri/agriculture.cpp
     src/sim/balance.cpp
     src/sim/bank.cpp
@@ -81,9 +81,9 @@ add_library(opengs_sim STATIC
     src/sim/state_levers.cpp
     src/sim/fx.cpp
     src/sim/blocks/crisis/investment.cpp
-    src/sim/industry_investment.cpp
+    src/sim/blocks/production/industry_investment.cpp
     src/sim/blocks/production/plant_maintenance.cpp
-    src/sim/construction.cpp
+    src/sim/blocks/production/construction.cpp
     src/sim/demography.cpp
     src/sim/cohorts.cpp
     src/sim/strata.cpp

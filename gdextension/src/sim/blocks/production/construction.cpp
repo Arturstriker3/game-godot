@@ -4,16 +4,16 @@
 // F9). O pagamento sai do dono conforme avança; sem material a obra PARA (não
 // falha). Ao concluir, o prédio entra em operação (ou a expansão soma
 // capacidade). C++ puro (STL via sim_core.h), sem godot_cpp.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "construction.h"
-#include "efficiency.h"
-#include "housing.h"
-#include "blocks/power/power.h"
-#include "storage.h"
-#include "profiling.h"
-#include "sim_constants.h"
-#include "urban_land.h"
+#include "../../construction.h"
+#include "../../efficiency.h"
+#include "../../housing.h"
+#include "../power/power.h"
+#include "../../storage.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../urban_land.h"
 
 #include <algorithm>
 #include <cmath>

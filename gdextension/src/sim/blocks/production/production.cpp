@@ -1,16 +1,16 @@
 // Módulo de domínio: produção — capacidade, extração, receitas e matérias-primas
 // (S10 do docs/economy/core_refactor_plan.md).
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "agriculture_demand.h"
-#include "bop.h"
-#include "efficiency.h"
-#include "goods_demand.h"
-#include "goods_seed.h"
-#include "profiling.h"
-#include "sim_constants.h"
-#include "sim_labor.h"
+#include "../../agriculture_demand.h"
+#include "../../bop.h"
+#include "../../efficiency.h"
+#include "../../goods_demand.h"
+#include "../../goods_seed.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../sim_labor.h"
 
 #include <algorithm>
 #include <array>

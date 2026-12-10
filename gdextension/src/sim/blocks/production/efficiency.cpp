@@ -7,10 +7,10 @@
 // multiplica a PRODUÇÃO — folha/opex continuam cheios (a planta emprega a
 // equipe enquanto aprende). O `phase_efficiency` roda no início do dia, antes
 // da agricultura e da produção, e é determinístico (ordem de `ws_.buildings`).
-#include "efficiency.h"
+#include "../../efficiency.h"
 
-#include "agriculture.h"
-#include "sim_core.h"
+#include "../../agriculture.h"
+#include "../../sim_core.h"
 
 #include <algorithm>
 #include <cmath>

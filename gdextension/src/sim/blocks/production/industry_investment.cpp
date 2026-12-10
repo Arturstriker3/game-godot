@@ -9,15 +9,15 @@
 // em `blocks/production/plant_maintenance.cpp` e o helper compartilhado
 // `industry_capital_per_capacity` em
 // `blocks/production/production_internal.h`.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "bank.h"
-#include "crisis.h"
-#include "goods_seed.h"
-#include "investment_endogenous.h"
-#include "investment_industry.h"
-#include "sim_constants.h"
-#include "blocks/production/production_internal.h"
+#include "../../bank.h"
+#include "../../crisis.h"
+#include "../../goods_seed.h"
+#include "../../investment_endogenous.h"
+#include "../../investment_industry.h"
+#include "../../sim_constants.h"
+#include "production_internal.h"
 
 #include <algorithm>
 #include <cmath>
