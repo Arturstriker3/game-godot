@@ -8,7 +8,7 @@
 #include "../../world_state.h"
 
 #include <algorithm>
-#include <cmath>
+#include <string>
 
 namespace ogs {
 namespace deposit {

@@ -4,14 +4,17 @@
 
 #include "../../central_bank.h"
 #include "../../bank.h"
-#include "../../city_gov.h"
 #include "../../exchange.h"
 #include "../../sim_core.h"
 #include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <map>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace ogs {
 namespace monetary {

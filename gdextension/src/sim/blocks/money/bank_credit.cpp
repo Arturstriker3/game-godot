@@ -11,16 +11,12 @@
 
 #include "../../balance.h"
 #include "../../bank_crisis.h"
-#include "../../bop.h"
-#include "../../deposit.h"
-#include "../../exchange.h"
 #include "../../monetary.h"
-#include "../../sim_constants.h"
-#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "money_internal.h"

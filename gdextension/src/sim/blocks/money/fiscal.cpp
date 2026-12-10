@@ -6,13 +6,14 @@
 #include "../../city_gov.h"
 #include "../../profiling.h"
 #include "../../sim_constants.h"
-#include "../../sim_labor.h"
 
 #include <algorithm>
-#include <array>
-#include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace ogs {
 void SimCore::phase_fiscal() {

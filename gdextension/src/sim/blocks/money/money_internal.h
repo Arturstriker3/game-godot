@@ -11,7 +11,6 @@
 
 #include "../../bank.h"
 
-#include "../../sim_constants.h"
 
 #include <algorithm>
 #include <cstdint>

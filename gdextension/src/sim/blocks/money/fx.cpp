@@ -5,14 +5,15 @@
 
 #include "../../profiling.h"
 #include "../../sim_constants.h"
-#include "../../sim_labor.h"
 
 #include "../../exchange.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace ogs {
 void SimCore::phase_fx() {

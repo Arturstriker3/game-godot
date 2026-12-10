@@ -11,9 +11,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "../../balance.h"
 #include "../../bank.h"

@@ -3,12 +3,16 @@
 
 #include "../../central_bank.h"
 
-#include "../../city_gov.h"
 #include "../../exchange.h"
 #include "../../sim_constants.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ogs {
 namespace central_bank {
