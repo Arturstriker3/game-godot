@@ -97,7 +97,9 @@ add_library(opengs_sim STATIC
     src/sim/urban_land.cpp
     src/sim/city_gov.cpp
     src/sim/housing.cpp
-    src/sim/informality.cpp
+    src/sim/blocks/people/informal.cpp
+    src/sim/blocks/people/dissatisfaction.cpp
+    src/sim/blocks/people/mortality.cpp
     src/sim/blocks/people/underemployment.cpp
     src/sim/scenario_fixture.cpp
     src/sim/commands.cpp

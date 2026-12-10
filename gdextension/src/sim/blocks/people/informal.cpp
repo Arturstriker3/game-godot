@@ -1,21 +1,28 @@
-// informality.cpp — B7: informalidade, serviços informais, mortalidade e
-// insatisfação. Módulo de domínio do núcleo.
+// informal.cpp — B7/F6.3: informalidade e serviços informais (parte 1/3 do
+// antigo informality.cpp). Módulo de domínio do núcleo.
 //
 // O DADO é a taxa de emprego informal por nação (informality.json) e a cobertura
 // de saúde de referência (health_access.json) — definições estáticas no
 // WorldState. O resto é MODELO DECLARADO (sim_constants.h). Nada aqui cria
-// dinheiro nem pessoas: a renda informal renormaliza a folha já paga, o serviço
-// informal desvia uma fatia do gasto das famílias (conservado) e a mortalidade
-// modula a tabela base (com contador de excesso).
+// dinheiro nem pessoas: a renda informal renormaliza a folha já paga e o serviço
+// informal desvia uma fatia do gasto das famílias (conservado).
+//
+// Dono de: nation_informal_base, nation_health_access, nation_service_share,
+// nation_food_share, seed_informality, refresh_informal_aggregate (Pop/Region),
+// set_informality_endogenous, refresh_informality_endogenous_shares,
+// add_informal_stock_proportional, seed_informality_endogenous_city,
+// seed_informality_endogenous, advance_informality,
+// sync_informality_after_labor, formalize_informality,
+// compute_informal_services, compute_region_informal_services.
 //
 // C++ puro (STL via sim_core.h), sem godot_cpp.
 
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "informality_endogenous.h"
-#include "services_demand.h"
-#include "sim_constants.h"
-#include "sim_labor.h"
+#include "../../informality_endogenous.h"
+#include "../../services_demand.h"
+#include "../../sim_constants.h"
+#include "../../sim_labor.h"
 
 #include <algorithm>
 #include <cmath>
@@ -105,19 +112,6 @@ double infra_coverage(const Region& region) {
 		+ kInfraProductivityWeight[2]
 			* (double(region.infra_water) / double(kInfraMaxLevel));
 	return std::clamp(covered, 0.0, 1.0);
-}
-
-// Severidade de mortalidade (fome + saúde) a partir da satisfação alimentar e
-// do gap de saúde. `food_gap^2` concentra o efeito de fome aguda.
-double mortality_severity(double satisfaction, double health_ref,
-		double health_access) {
-	const double food_gap = std::clamp(
-		(kFoodMortalityThreshold - satisfaction) / kFoodMortalityThreshold,
-		0.0, 1.0);
-	const double health_gap = std::clamp(
-		1.0 - health_access / std::max(health_ref, 1e-9), 0.0, 1.0);
-	return std::clamp(kFamineMortalityWeight * food_gap * food_gap
-			+ kHealthMortalityWeight * health_gap, 0.0, kMortalityMaxExcess);
 }
 
 } // namespace
@@ -865,279 +859,5 @@ void SimCore::compute_region_informal_services(City& city) {
 // ---------------------------------------------------------------------------
 // Mortalidade mensal (fome + saúde).
 // ---------------------------------------------------------------------------
-
-double SimCore::mortality_month(Pop& pop, const City& city,
-		double* death_band) const {
-	for (int band = 0; band < kAgeBands; ++band) {
-		death_band[band] = 0.0;
-	}
-	const auto found = ws_.age_structures.find(city.nation);
-	if (found == ws_.age_structures.end() || !found->second.valid
-			|| !pop.demography_ready) {
-		return 0.0;
-	}
-	const AgeStructure& structure = found->second;
-	double total = 0.0;
-	for (int band = 0; band < kAgeBands; ++band) {
-		total += std::max(0.0, pop.age_band[band]);
-	}
-	if (total <= 0.0) {
-		return 0.0;
-	}
-	const double base_deaths = total
-		* structure.deaths_per_1000 / 1000.0 / 12.0;
-	const double severity = mortality_severity(
-		std::clamp(pop.satisfaction_prev, 0.0, 1.0),
-		std::max(pop.health_access_ref, 1e-9), nation_health_access(city));
-	const double mult = 1.0 + severity;
-	// Repartição por faixa com vulnerabilidade (crianças 0-14 e idosos 65+
-	// pesam mais).
-	double shape[kAgeBands];
-	double shape_total = 0.0;
-	for (int band = 0; band < kAgeBands; ++band) {
-		shape[band] = std::max(0.0, pop.age_band[band])
-			* kAgeDeathWeight[band]
-			* (1.0 + severity * kAgeMortalityVulnerability[band]);
-		shape_total += shape[band];
-	}
-	for (int band = 0; band < kAgeBands; ++band) {
-		death_band[band] = shape_total > 0.0
-			? base_deaths * mult * shape[band] / shape_total
-			: base_deaths * mult / double(kAgeBands);
-	}
-	const double famine_severity = std::clamp(
-		kFamineMortalityWeight
-			* std::pow(std::clamp((kFoodMortalityThreshold
-				- std::clamp(pop.satisfaction_prev, 0.0, 1.0))
-				/ kFoodMortalityThreshold, 0.0, 1.0), 2.0),
-		0.0, kMortalityMaxExcess);
-	pop.deaths_expected = base_deaths;
-	pop.deaths_total = base_deaths * mult;
-	pop.excess_deaths_total += base_deaths * severity;
-	pop.excess_deaths_famine_total += base_deaths * famine_severity;
-	if (std::clamp(pop.satisfaction_prev, 0.0, 1.0) < kFoodMortalityThreshold) {
-		pop.famine_months += 1;
-	} else {
-		pop.famine_months = 0;
-	}
-	return base_deaths;
-}
-
-double SimCore::region_mortality_month(Region& region, const City& city,
-		double* death_band) const {
-	for (int band = 0; band < kAgeBands; ++band) {
-		death_band[band] = 0.0;
-	}
-	const auto found = ws_.age_structures.find(city.nation);
-	if (found == ws_.age_structures.end() || !found->second.valid
-			|| !region.demography_ready) {
-		return 0.0;
-	}
-	const AgeStructure& structure = found->second;
-	double total = 0.0;
-	for (int band = 0; band < kAgeBands; ++band) {
-		total += std::max(0.0, region.age_band[band]);
-	}
-	if (total <= 0.0) {
-		return 0.0;
-	}
-	const double base_deaths = total
-		* structure.deaths_per_1000 / 1000.0 / 12.0;
-	const double severity = mortality_severity(
-		std::clamp(region.satisfaction, 0.0, 1.0),
-		std::max(region.health_access_ref, 1e-9), nation_health_access(city));
-	const double mult = 1.0 + severity;
-	double shape[kAgeBands];
-	double shape_total = 0.0;
-	for (int band = 0; band < kAgeBands; ++band) {
-		shape[band] = std::max(0.0, region.age_band[band])
-			* kAgeDeathWeight[band]
-			* (1.0 + severity * kAgeMortalityVulnerability[band]);
-		shape_total += shape[band];
-	}
-	for (int band = 0; band < kAgeBands; ++band) {
-		death_band[band] = shape_total > 0.0
-			? base_deaths * mult * shape[band] / shape_total
-			: base_deaths * mult / double(kAgeBands);
-	}
-	const double famine_severity = std::clamp(
-		kFamineMortalityWeight
-			* std::pow(std::clamp((kFoodMortalityThreshold
-				- std::clamp(region.satisfaction, 0.0, 1.0))
-				/ kFoodMortalityThreshold, 0.0, 1.0), 2.0),
-		0.0, kMortalityMaxExcess);
-	region.deaths_expected = base_deaths;
-	region.deaths_total = base_deaths * mult;
-	region.excess_deaths_total += base_deaths * severity;
-	region.excess_deaths_famine_total += base_deaths * famine_severity;
-	if (std::clamp(region.satisfaction, 0.0, 1.0) < kFoodMortalityThreshold) {
-		region.famine_months += 1;
-	} else {
-		region.famine_months = 0;
-	}
-	return base_deaths;
-}
-
-// ---------------------------------------------------------------------------
-// Insatisfação (medição 0..1) e fase social.
-// ---------------------------------------------------------------------------
-
-void SimCore::compute_dissatisfaction(City& city) {
-	// Normalização POR BLOCO: cada bloco (urbano e interior) divide pela soma
-	// dos pesos que ele APLICA de fato. Normalizar o interior pelo total (1,00)
-	// o capava em 0,50 (só comida+inflação+informalidade = 0,50) e o índice não
-	// alcançava 1,0 no cenário extremo. Terra (kDissatisfactionLand) segue como
-	// gancho B6 (peso 0) e não entra em nenhum dos dois blocos hoje.
-	//
-	// ENERGIA (D-116, correção t106): o divisor NÃO inclui `kDissatisfactionPower`.
-	// A falta de energia entra ADITIVA sobre o índice que já existia — com
-	// `power_stress == 0` (energia plenamente servida) o índice é IDÊNTICO ao de
-	// antes da energia. Somar o peso novo ao divisor (1,00 → 1,20 no urbano,
-	// 0,50 → 0,70 no interior) diluía a insatisfação de base em 16,7%/28,6%
-	// mesmo sem racionamento, o que amolecia o sistema (viola a D-116).
-	const double urban_weight_sum = kDissatisfactionUnemployment
-		+ kDissatisfactionRent + kDissatisfactionFood
-		+ kDissatisfactionInflation + kDissatisfactionInformality;
-	const double urban_weight_div = urban_weight_sum > kB7Eps
-		? urban_weight_sum : 1.0;
-	const double region_weight_sum = kDissatisfactionFood
-		+ kDissatisfactionInflation + kDissatisfactionInformality;
-	const double region_weight_div = region_weight_sum > kB7Eps
-		? region_weight_sum : 1.0;
-
-	// Urbano.
-	{
-		Pop& pop = city.pop;
-		const double power_stress = std::clamp(city.power_stress, 0.0, 1.0);
-		double people_total = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			people_total += std::max(0.0, pop.stratum_people[s]);
-		}
-		const double unemployment_rate = pop.unemployed
-			/ std::max(pop.labor_force, 1e-9);
-		double youth_share = 0.0;
-		if (pop.demography_ready) {
-			youth_share = std::clamp(pop.age_band[1]
-				/ std::max(pop.labor_force, 1e-9), 0.0, 1.0);
-		}
-		const double u = unemployment_rate
-			* (1.0 + kDissatisfactionYouthWeight * youth_share);
-		const double infl = std::clamp(
-			std::max(pop.food_inflation_month, 0.0), 0.0, 1.0);
-		double agg = 0.0;
-		double comp_unemployment = 0.0;
-		double comp_rent = 0.0;
-		double comp_food = 0.0;
-		double comp_inflation = 0.0;
-		double comp_informality = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			const double rent = std::clamp(pop.stratum_rent_paid[s]
-				/ std::max(pop.stratum_net_income[s], 1e-9), 0.0, 1.0);
-			const double food = std::clamp(1.0 - pop.stratum_consumed[s]
-				/ std::max(pop.stratum_need[s], 1e-9), 0.0, 1.0);
-			const double inf = std::clamp(pop.informal_labor_share[s], 0.0, 1.0);
-			const double idx = std::clamp(
-				(kDissatisfactionUnemployment * u
-					+ kDissatisfactionRent * rent
-					+ kDissatisfactionFood * food
-					+ kDissatisfactionInflation * infl
-					+ kDissatisfactionInformality * inf) / urban_weight_div
-					+ kDissatisfactionPower * power_stress,
-				0.0, 1.0);
-			pop.dissatisfaction_by_stratum[s] = idx;
-			const double people = std::max(0.0, pop.stratum_people[s]);
-			agg += idx * people;
-			comp_unemployment += kDissatisfactionUnemployment * u / urban_weight_div
-				* people;
-			comp_rent += kDissatisfactionRent * rent / urban_weight_div * people;
-			comp_food += kDissatisfactionFood * food / urban_weight_div * people;
-			comp_inflation += kDissatisfactionInflation * infl / urban_weight_div
-				* people;
-			comp_informality += kDissatisfactionInformality * inf / urban_weight_div
-				* people;
-		}
-		pop.dissatisfaction = people_total > kB7Eps
-			? std::clamp(agg / people_total, 0.0, 1.0) : 0.0;
-		pop.dissatisfaction_unemployment = people_total > kB7Eps
-			? comp_unemployment / people_total : 0.0;
-		pop.dissatisfaction_rent = people_total > kB7Eps
-			? comp_rent / people_total : 0.0;
-		pop.dissatisfaction_food = people_total > kB7Eps
-			? comp_food / people_total : 0.0;
-		pop.dissatisfaction_inflation = people_total > kB7Eps
-			? comp_inflation / people_total : 0.0;
-		pop.dissatisfaction_informality = people_total > kB7Eps
-			? comp_informality / people_total : 0.0;
-	}
-
-	// Interior.
-	{
-		Region& region = city.region;
-		const double power_stress = std::clamp(city.power_stress, 0.0, 1.0);
-		if (!region.ready || !region.strata_ready) {
-			return;
-		}
-		double people_total = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			people_total += std::max(0.0, region.stratum_people[s]);
-		}
-		const double infl = std::clamp(
-			std::max(region.food_inflation_month, 0.0), 0.0, 1.0);
-		double agg = 0.0;
-		double comp_food = 0.0;
-		double comp_inflation = 0.0;
-		double comp_informality = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			const double food = std::clamp(1.0 - region.stratum_consumed[s]
-				/ std::max(region.stratum_need[s], 1e-9), 0.0, 1.0);
-			const double inf = std::clamp(region.informal_labor_share[s], 0.0, 1.0);
-			const double idx = std::clamp(
-				(kDissatisfactionFood * food
-					+ kDissatisfactionInflation * infl
-					+ kDissatisfactionInformality * inf) / region_weight_div
-					+ kDissatisfactionPower * power_stress,
-				0.0, 1.0);
-			region.dissatisfaction_by_stratum[s] = idx;
-			const double people = std::max(0.0, region.stratum_people[s]);
-			agg += idx * people;
-			comp_food += kDissatisfactionFood * food / region_weight_div * people;
-			comp_inflation += kDissatisfactionInflation * infl / region_weight_div
-				* people;
-			comp_informality += kDissatisfactionInformality * inf / region_weight_div
-				* people;
-		}
-		region.dissatisfaction = people_total > kB7Eps
-			? std::clamp(agg / people_total, 0.0, 1.0) : 0.0;
-		region.dissatisfaction_unemployment = 0.0;
-		region.dissatisfaction_rent = 0.0;
-		region.dissatisfaction_food = people_total > kB7Eps
-			? comp_food / people_total : 0.0;
-		region.dissatisfaction_inflation = people_total > kB7Eps
-			? comp_inflation / people_total : 0.0;
-		region.dissatisfaction_informality = people_total > kB7Eps
-			? comp_informality / people_total : 0.0;
-	}
-}
-
-void SimCore::phase_social() {
-	// R6c: fecha as DUAS leituras do estoque no fim do dia, depois de toda
-	// fase que move populacao (migracao/servicos). E' medicao derivada: nao
-	// move dinheiro nem pessoas; deixa o save consistente para o load derivar
-	// `informal_share` sem depender de quando o ultimo sync rodou.
-	if (ws_.informality_endogenous) {
-		for (City& city : ws_.cities) {
-			if (city.pop.informal_endogenous_ready) {
-				refresh_informality_endogenous_shares(city.pop);
-			}
-		}
-	}
-	// Insatisfação é MEDIÇÃO pura (não move dinheiro nem pessoas): laço SERIAL
-	// para a ordem de soma ficar determinística (não há acumulador global, mas
-	// a ordem fixa preserva o determinismo como nas demais fases mensais).
-	for (std::size_t city_index = 0; city_index < ws_.cities.size();
-			++city_index) {
-		compute_dissatisfaction(ws_.cities[city_index]);
-	}
-}
 
 } // namespace ogs
