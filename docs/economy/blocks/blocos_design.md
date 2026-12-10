@@ -340,7 +340,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F6.2** | Pessoas: separar `labor.cpp` em `labor_day.cpp` (fase + `labor_day`) e `wages.cpp` (`update_wages`/`apply_labor_profile`) — **entregue** (ver `README.md` §7.19) | M | 2 TUs |
 | **F6.3** | Pessoas: separar `informality.cpp` em `informal.cpp`, `dissatisfaction.cpp` (`phase_social`), `mortality.cpp` — **entregue** (ver `README.md` §7.20) | L | 3 TUs |
 | **F6.4** | Pessoas: `people_1c.json` 240 mini-dias (emprego, salário, migração, insatisfação) + contrato — **entregue** (ver `README.md` §7.21) | M | bloco testável |
-| **F7.1** | Consumo: mover `consumption.cpp` para `blocks/consumption/`; separar `income.cpp`, `basket.cpp`, `maslow.cpp`, `consume.cpp` (funções inteiras) | L | 4 TUs |
+| **F7.1** | Consumo: mover `consumption.cpp` para `blocks/consumption/`; separar `income.cpp`, `basket.cpp`, `maslow.cpp`, `consume.cpp` (funções inteiras) — **entregue** (ver `README.md` §7.22) | L | 4 TUs |
 | **F7.2** | Consumo: `consume_1c.json` (Maslow, orçamento, cesta, satisfação) + contrato | M | bloco testável |
 | **F8.1** | Mercado: mover `trade.cpp`, `prices.cpp`, `prices_cost.cpp` para `blocks/market/` | S | pasta |
 | **F8.2** | Mercado: separar `trade.cpp` em `food_trade.cpp`, `goods_trade.cpp`, `national.cpp`, `world.cpp` (funções inteiras) | L | 4 TUs |
