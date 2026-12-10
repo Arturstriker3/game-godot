@@ -65,7 +65,10 @@ add_library(opengs_sim STATIC
     src/sim/blocks/production/efficiency.cpp
     src/sim/blocks/agri/agriculture.cpp
     src/sim/balance.cpp
-    src/sim/blocks/money/bank.cpp
+    src/sim/blocks/money/bank_credit.cpp
+    src/sim/blocks/money/bank_capital.cpp
+    src/sim/blocks/money/bank_seed.cpp
+    src/sim/blocks/money/bank_period.cpp
     src/sim/blocks/money/bank_crisis.cpp
     src/sim/blocks/money/deposit.cpp
     src/sim/blocks/crisis/crisis.cpp

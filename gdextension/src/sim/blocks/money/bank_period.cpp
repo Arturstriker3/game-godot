@@ -1,0 +1,1142 @@
+// Módulo de domínio: FASE bancária do dia — `phase` (juro, atraso, amortização,
+// calote e dividendo mensal), o fecho mensal exposto `pay_dividends`, o
+// servicing dos claims da cidade (`service_city_claims`) e o pagamento que ele
+// usa (`city_business_daily_cost`, `pay_group_capped`, `pay_city_sub`,
+// `pay_city_liquid`, `outstanding_claims`, `first_outstanding_claim`), mais a
+// regra do dividendo compartilhada com a fase (`distribute_dividends`) e as
+// duas pontas de saída dela (`credit_households`, `origin_amount`).
+// F9.2: funções movidas verbatim de `bank.cpp` (split do bloco Dinheiro).
+#include "../../bank.h"
+
+#include "../../balance.h"
+#include "../../bank_crisis.h"
+#include "../../bop.h"
+#include "../../deposit.h"
+#include "../../exchange.h"
+#include "../../monetary.h"
+#include "../../sim_constants.h"
+#include "../../treasury.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include "money_internal.h"
+
+namespace ogs {
+namespace bank {
+
+namespace {
+
+// Credita as famílias na mesma camada (dividendo do banco privado): entra no
+// estrato mais alto (são os donos do banco no modelo) e a escalar acompanha.
+void credit_households(Pop& pop, double amount) {
+	if (!(amount > 0.0)) {
+		return;
+	}
+	pop.stratum_savings[kIncomeStrata - 1] += amount;
+	pop.savings = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.savings += std::max(0.0, pop.stratum_savings[s]);
+	}
+}
+
+// Converte um valor em âncora para a moeda do país de origem do banco
+// estrangeiro pela paridade da C2c. 0 = moeda de origem ausente (declarado).
+double origin_amount(const WorldState& ws, const Bank& bank, double anchor) {
+	const std::string& code = currency_of_nation(ws, bank.owner_nation);
+	if (code.empty()) {
+		return 0.0;
+	}
+	for (const Currency& currency : ws.currencies) {
+		if (currency.code == code) {
+			return anchor * exchange::parity_of(ws, currency);
+		}
+	}
+	return 0.0;
+}
+
+void distribute_dividends(WorldState& ws, const Policy& pol) {
+	const BanksRework& br = ws.banks_rework;
+	for (auto& row : ws.banks) {
+		Bank& bank = row.second;
+		const double profit = retained(bank);
+		if (profit <= 1e-9) {
+			continue;
+		}
+		if (br.enabled && br.capital) {
+			// R2a: retém até a meta de adequação (com rampa de 24 meses) e
+			// distribui só o EXCEDENTE DE CAIXA. O dividendo debita o caixa do
+			// banco e credita o dono: transferência, nunca criação de depósito.
+			const double assets = bank.loans + bank.arrears;
+			const double current = assets > 1e-9
+				? equity(bank) / assets : 1.0;
+			const double target = bank.capital_ratio_target > 0.0
+				? bank.capital_ratio_target : br.dividend_target_ratio;
+			const double day_frac = std::clamp(
+				static_cast<double>(ws.day) / 730.0, 0.0, 1.0);
+			const double target_eff = std::min(target,
+				current + (target - current) * day_frac);
+			const double retain = std::max(0.0, target_eff * assets
+				- equity(bank));
+			// R2a (QA M2): o piso de caixa do dividendo e o knob declarado
+			// `dividend.cash_floor_ratio` (fracao dos depositos totais, como o
+			// `liquidity.min_reserve_ratio`). Default 0,10 nos dois -> o
+			// caminho de jogo nao muda; o campo deixa de ser morto.
+			const double floor = br.dividend_cash_floor_ratio
+				* total_deposits(bank);
+			const double payout = std::min(
+				std::max(0.0, profit - retain),
+				std::max(0.0, bank.cash - floor));
+			if (payout <= 1e-9) {
+				continue;
+			}
+			bool credited = true;
+			if (bank.owner_kind == "state") {
+				if (treasury::enabled(ws)) {
+					treasury::collect(ws, bank.nation, payout);
+				} else {
+					City* city = treasury_city(ws, bank.nation);
+					if (city == nullptr) {
+						credited = false;
+					} else {
+						city->government_budget += payout;
+					}
+				}
+			} else if (bank.owner_kind == "national") {
+				City* city = treasury_city(ws, bank.nation);
+				if (city == nullptr) {
+					credited = false;
+				} else {
+					credit_households(city->pop, payout);
+				}
+			} else {
+				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
+				ws.r3.note("bank_dividend_foreign", bank.nation, payout);
+				ws.foreign_cash += payout;
+				// R3e: renda primaria paga ao exterior (CA -payout), financiada
+				// por X (dF = +payout).
+				bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
+					-payout, 0.0);
+				bank.remittance += payout;
+				bank.remittance_origin += origin_amount(ws, bank, payout);
+			}
+			if (!credited) {
+				continue;
+			}
+			bank.cash -= payout;
+			bank.dividends += payout;
+			bank.last_dividend_day = ws.day;
+			continue;
+		}
+		// Caminho legado (banks.capital desligado): 50% do lucro retido vira
+		// depósito do dono, como na C4. Nenhum número muda no OFF.
+		double payout = pol.dividend_payout * profit;
+		if (payout <= 1e-9) {
+			continue;
+		}
+		// O dividendo cria o depósito do dono e reduz o patrimônio do banco:
+		// o lucro retido vira dinheiro do dono, sem destruir a identidade.
+		bank.deposits += payout;
+		if (bank.owner_kind == "state") {
+			City* city = treasury_city(ws, bank.nation);
+			if (city == nullptr) {
+				bank.deposits -= payout;
+				continue;
+			}
+			city->government_budget += payout;
+		} else if (bank.owner_kind == "national") {
+			City* city = treasury_city(ws, bank.nation);
+			if (city == nullptr) {
+				bank.deposits -= payout;
+				continue;
+			}
+			credit_households(city->pop, payout);
+		} else {
+			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
+			ws.r3.note("bank_dividend_foreign", bank.nation, payout);
+			ws.foreign_cash += payout;
+			// R3e: renda primaria paga ao exterior (CA -payout; dF = +payout).
+			bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
+				-payout, 0.0);
+			bank.remittance += payout;
+			bank.remittance_origin += origin_amount(ws, bank, payout);
+		}
+		bank.dividends += payout;
+		bank.last_dividend_day = ws.day;
+	}
+}
+
+// D-126: custo diário efetivo das firmas privadas/estatais e dos serviços da
+// cidade — base do capital de giro protegido e do teto do crédito de crise.
+double city_business_daily_cost(const WorldState& ws, std::size_t city_index) {
+	if (city_index >= ws.cities.size()) {
+		return 0.0;
+	}
+	const City& city = ws.cities[city_index];
+	double cost = std::max(0.0, city.service_wage_bill)
+		+ std::max(0.0, city.service_input_cost);
+	if (city_index < ws.buildings_by_city.size()) {
+		for (const int bi : ws.buildings_by_city[city_index]) {
+			const Building& building =
+				ws.buildings[static_cast<std::size_t>(bi)];
+			if (building.owner == "private" || building.owner == "state") {
+				cost += std::max(0.0, building.paid_wages)
+					+ std::max(0.0, building.paid_opex);
+			}
+		}
+	}
+	return cost;
+}
+
+// R2b1: paga o grupo ao banco com a ordem caixa -> deposito. A parcela de
+// caixa e' limitada por `cash_cap` (o D_l do credor, como no caminho legado);
+// a parcela de claim sai do banco de relacionamento e volta como caixa.
+struct GroupPaid {
+	double cash = 0.0;
+	double claim = 0.0;
+	double total() const { return cash + claim; }
+};
+
+GroupPaid pay_group_capped(WorldState& ws, Group& group, double value,
+		double cash_cap) {
+	GroupPaid out;
+	if (!(value > 0.0)) {
+		return out;
+	}
+	const double cash_room = std::min(std::max(0.0, group.cash),
+		std::max(0.0, cash_cap));
+	out.cash = std::min(value, cash_room);
+	group.cash -= out.cash;
+	const double need = value - out.cash;
+	if (need > 1e-9) {
+		out.claim = deposit::withdraw_group(ws, group, need);
+		// withdraw_group credita o caixa do pagador; o pagamento debita.
+		group.cash = std::max(0.0, group.cash - out.claim);
+	}
+	return out;
+}
+
+// Mesma ordem caixa -> deposito para um sub-saldo da cidade. `cash_cap` e' o
+// D_l do credor (a parcela de caixa que pode ser destruida como deposito).
+double pay_city_sub(WorldState& ws, City& city, bool firm, double value,
+		double cash_cap, double* cash_paid, double* claim_paid) {
+	if (cash_paid != nullptr) {
+		*cash_paid = 0.0;
+	}
+	if (claim_paid != nullptr) {
+		*claim_paid = 0.0;
+	}
+	if (!(value > 0.0)) {
+		return 0.0;
+	}
+	const double sub = firm ? std::max(0.0, city.firm_sub)
+		: std::max(0.0, city.service_sub);
+	const double cash = std::min({ value, sub, std::max(0.0, cash_cap) });
+	if (cash > 0.0) {
+		if (firm) {
+			city.firm_pay(cash, City::kR1Finance);
+		} else {
+			city.service_pay(cash, City::kR1Finance);
+		}
+	}
+	double claim = 0.0;
+	const double need = value - cash;
+	if (need > 1e-9) {
+		claim = deposit::withdraw_city(ws, city, firm, need);
+		if (claim > 0.0) {
+			if (firm) {
+				city.firm_pay(claim, City::kR1Finance);
+			} else {
+				city.service_pay(claim, City::kR1Finance);
+			}
+		}
+	}
+	if (cash_paid != nullptr) {
+		*cash_paid = cash;
+	}
+	if (claim_paid != nullptr) {
+		*claim_paid = claim;
+	}
+	return cash + claim;
+}
+
+// Paga um valor ao banco usando firmas e depois servicos (a mesma ordem do
+// caminho legado), devolvendo a ORIGEM do dinheiro.
+double pay_city_liquid(WorldState& ws, City& city, double value,
+		double cash_cap, double* cash_paid, double* claim_paid) {
+	double cash_total = 0.0;
+	double claim_total = 0.0;
+	double left = value;
+	double cap = std::max(0.0, cash_cap);
+	if (left > 0.0) {
+		const double firm_value = std::min(left,
+			std::max(0.0, city.firm_liquidity()));
+		if (firm_value > 0.0) {
+			double c = 0.0;
+			double k = 0.0;
+			const double paid = pay_city_sub(ws, city, true, firm_value, cap,
+				&c, &k);
+			cash_total += c;
+			claim_total += k;
+			cap = std::max(0.0, cap - c);
+			left -= paid;
+		}
+	}
+	if (left > 0.0) {
+		const double service_value = std::min(left,
+			std::max(0.0, city.service_liquidity()));
+		if (service_value > 0.0) {
+			double c = 0.0;
+			double k = 0.0;
+			pay_city_sub(ws, city, false, service_value, cap, &c, &k);
+			cash_total += c;
+			claim_total += k;
+			left -= c + k;
+		}
+	}
+	if (cash_paid != nullptr) {
+		*cash_paid = cash_total;
+	}
+	if (claim_paid != nullptr) {
+		*claim_paid = claim_total;
+	}
+	return cash_total + claim_total;
+}
+
+// R2b1: claims com saldo em aberto (principal ou juros vencidos).
+int outstanding_claims(const std::vector<BankLoan>& claims) {
+	int count = 0;
+	for (const BankLoan& claim : claims) {
+		if (claim.principal + claim.arrears > 1e-9) {
+			++count;
+		}
+	}
+	return count;
+}
+
+BankLoan* first_outstanding_claim(std::vector<BankLoan>& claims) {
+	for (BankLoan& claim : claims) {
+		if (claim.principal + claim.arrears > 1e-9) {
+			return &claim;
+		}
+	}
+	return nullptr;
+}
+
+const BankLoan* first_outstanding_claim(const std::vector<BankLoan>& claims) {
+	for (const BankLoan& claim : claims) {
+		if (claim.principal + claim.arrears > 1e-9) {
+			return &claim;
+		}
+	}
+	return nullptr;
+}
+
+} // namespace
+
+// R2b1: servicing da cidade POR CREDOR (`firm_debt_claims`). Cada claim paga
+// juro/amortizacao ao proprio banco; juro nao pago vira atraso do claim. A
+// renegociacao e a execucao SO rodam com UM credor em aberto: com varios, o
+// caso e' de resolucao do R2c — executar por credor tomaria o mesmo caixa
+// duas vezes. Os agregados `firm_debt`/`firm_credit_arrears` acompanham.
+void service_city_claims(WorldState& ws, std::size_t city_index,
+		const Policy& pol, double* money_delta) {
+	City& city = ws.cities[city_index];
+	const double add = std::max(0.0, city.firm_credit_rate_add);
+	// 1. Juro por credor (a taxa e' a oferta do banco do claim + premio do dia).
+	double unpaid_total = 0.0;
+	for (BankLoan& claim : city.firm_debt_claims) {
+		if (claim.principal + claim.arrears <= 1e-9) {
+			continue;
+		}
+		const auto found = ws.banks.find(claim.bank_id);
+		if (found == ws.banks.end()) {
+			continue;
+		}
+		Bank& bank = found->second;
+		const double rate = loan_rate(ws, bank.nation) + claim.rate_add + add;
+		const double interest = std::max(0.0, claim.principal)
+			* std::max(0.0, rate) / kDaysPerYear;
+		if (interest <= 1e-12) {
+			continue;
+		}
+		const double claim_room = std::max(0.0,
+			city.firm_liquidity() - city.private_total());
+		const double target = std::min({ interest,
+			std::max(0.0, city.firm_liquidity()),
+			std::max(0.0, bank.deposits) + claim_room });
+		double cash_paid = 0.0;
+		double claim_paid = 0.0;
+		const double paid = pay_city_liquid(ws, city, target,
+			std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+		if (paid > 0.0) {
+			bank.deposits = std::max(0.0, bank.deposits - cash_paid);
+			bank.cash += claim_paid;
+			bank.interest_income += paid;
+			if (money_delta != nullptr) {
+				*money_delta -= cash_paid;
+			}
+		}
+		const double unpaid = std::max(0.0, interest - paid);
+		if (unpaid > 1e-12) {
+			claim.arrears += unpaid;
+			city.firm_credit_arrears += unpaid;
+			bank.arrears += unpaid;
+			unpaid_total += unpaid;
+		}
+	}
+	// O dia de atraso conta UMA vez, nao uma por credor.
+	if (unpaid_total > 1e-12) {
+		city.firm_credit_default_days += 1;
+	} else {
+		city.firm_credit_default_days = 0;
+	}
+	// 2. Amortizacao: so o excedente ao capital de giro, repartido entre os
+	// claims em ordem de banco (determinista).
+	const double working = kWorkingCapitalDays
+		* city_business_daily_cost(ws, city_index);
+	const double excess = std::max(0.0, city.firm_liquidity() - working);
+	double budget = std::min(std::max(0.0, pol.repay_share) * excess,
+		std::max(0.0, city.firm_debt));
+	for (BankLoan& claim : city.firm_debt_claims) {
+		if (budget <= 1e-9) {
+			break;
+		}
+		if (claim.principal <= 1e-9) {
+			continue;
+		}
+		const auto found = ws.banks.find(claim.bank_id);
+		if (found == ws.banks.end()) {
+			continue;
+		}
+		Bank& bank = found->second;
+		const double claim_room = std::max(0.0,
+			city.firm_liquidity() - city.private_total());
+		const double want = std::min({ claim.principal, budget,
+			std::max(0.0, bank.deposits) + claim_room });
+		if (want <= 1e-9) {
+			continue;
+		}
+		double cash_paid = 0.0;
+		double claim_paid = 0.0;
+		const double repay = pay_city_liquid(ws, city, want,
+			std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+		if (repay <= 1e-9) {
+			continue;
+		}
+		claim.principal = std::max(0.0, claim.principal - repay);
+		city.firm_debt = std::max(0.0, city.firm_debt - repay);
+		bank.loans = std::max(0.0, bank.loans - repay);
+		bank.deposits = std::max(0.0, bank.deposits - cash_paid);
+		bank.cash += claim_paid;
+		if (money_delta != nullptr) {
+			*money_delta -= cash_paid;
+		}
+		budget -= repay;
+	}
+	// 3. Renegociacao (max. declarado) SO com um credor em aberto: com varios,
+	// a multa/capitalizacao de um claim mudaria a divida dos demais.
+	BankLoan* single = outstanding_claims(city.firm_debt_claims) == 1
+		? first_outstanding_claim(city.firm_debt_claims) : nullptr;
+	if (single != nullptr
+			&& ws.crisis.enabled
+			&& city.firm_credit_arrears > 1e-9
+			&& city.firm_credit_renegotiations
+				< std::max(0, ws.crisis.credit_max_renegotiations)
+			&& city.firm_credit_default_days
+				>= std::max(1, ws.crisis.credit_renegotiation_days)) {
+		const auto found = ws.banks.find(single->bank_id);
+		if (found != ws.banks.end()) {
+			Bank& bank = found->second;
+			const double fee = std::max(0.0, ws.crisis.credit_penalty
+				* (single->principal + single->arrears));
+			const double claim_room = std::max(0.0,
+				city.firm_liquidity() - city.private_total());
+			const double target = std::min({ fee,
+				std::max(0.0, city.firm_liquidity()),
+				std::max(0.0, bank.deposits) + claim_room });
+			double cash_paid = 0.0;
+			double claim_paid = 0.0;
+			const double paid = pay_city_liquid(ws, city, target,
+				std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+			if (paid > 0.0) {
+				bank.deposits = std::max(0.0, bank.deposits - cash_paid);
+				bank.cash += claim_paid;
+				bank.interest_income += paid;
+				if (money_delta != nullptr) {
+					*money_delta -= cash_paid;
+				}
+				ws.crisis_penalty_paid += paid;
+			}
+			const double capitalized = std::max(0.0, fee - paid);
+			const double recap = single->arrears + capitalized;
+			single->principal += recap;
+			single->arrears = 0.0;
+			single->default_days = 0;
+			city.firm_debt += recap;
+			bank.loans += recap;
+			bank.arrears = std::max(0.0,
+				bank.arrears - city.firm_credit_arrears);
+			city.firm_credit_arrears = 0.0;
+			city.firm_credit_default_days = 0;
+			city.firm_credit_renegotiations += 1;
+			ws.crisis_renegotiations += 1;
+		}
+	}
+	// 4. Execucao/calote: SO com um credor em aberto (R2b1). O caixa tomado
+	// vira caixa do banco (nele ou no banco de onde o claim foi sacado) e a
+	// parcela do claim e' sacada no mesmo dia; o resto e' perda do credor.
+	if (outstanding_claims(city.firm_debt_claims) != 1) {
+		return;
+	}
+	BankLoan* only = first_outstanding_claim(city.firm_debt_claims);
+	if (only == nullptr || city.firm_credit_default_days
+			< std::max(1, pol.default_days)
+			|| city.firm_credit_renegotiations
+				< std::max(0, ws.crisis.credit_max_renegotiations)) {
+		return;
+	}
+	const auto found = ws.banks.find(only->bank_id);
+	if (found == ws.banks.end()) {
+		return;
+	}
+	Bank& bank = found->second;
+	const double claim = only->principal + only->arrears;
+	const double claim_room = std::max(0.0,
+		city.firm_liquidity() - city.private_total());
+	const double target = std::min({ claim,
+		std::max(0.0, city.firm_liquidity()),
+		std::max(0.0, bank.deposits) + claim_room });
+	double cash_paid = 0.0;
+	double claim_paid = 0.0;
+	const double seized = pay_city_liquid(ws, city, target,
+		std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+	if (seized > 0.0) {
+		bank.deposits = std::max(0.0, bank.deposits - cash_paid);
+		bank.cash += cash_paid + claim_paid;
+	}
+	bank.loans = std::max(0.0, bank.loans - only->principal);
+	bank.arrears = std::max(0.0, bank.arrears - only->arrears);
+	bank.writeoffs += std::max(0.0, claim - seized);
+	bank.defaults += 1;
+	bank.last_default_day = ws.day;
+	city.firm_debt = std::max(0.0, city.firm_debt - only->principal);
+	city.firm_credit_arrears = std::max(0.0,
+		city.firm_credit_arrears - only->arrears);
+	only->principal = 0.0;
+	only->arrears = 0.0;
+	only->default_days = 0;
+	city.firm_credit_default_days = 0;
+	city.firm_credit_defaults += 1;
+}
+
+// R2a: fecho mensal do dividendo pela MESMA regra que a fase usa. Exposto para
+// o teste unitario provar a transferencia (caixa debitado, Δdepositos = 0 e
+// `money_total` constante) sem depender dos outros passos do dia.
+void pay_dividends(WorldState& ws) {
+	distribute_dividends(ws, policy(ws));
+}
+
+int phase(WorldState& ws, double* bank_money_delta) {
+	if (bank_money_delta != nullptr) {
+		*bank_money_delta = 0.0;
+	}
+	// R2b1: servicing e pagamentos leem o claim sacavel do dia.
+	deposit::link(ws);
+	// Fluxo de dinheiro BANCÁRIO do dia (o que o invariante soma ao
+	// `money_total`): juro pago e amortização destroem depósito e caixa do
+	// tomador; o dividendo converte patrimônio do banco em depósito do dono.
+	// A execução do calote apenas troca depósito do grupo por caixa do banco
+	// (os dois já estão em `money_total`): não cria nem destrói dinheiro e
+	// fica FORA deste fluxo.
+	double money_delta = 0.0;
+	// Sem crédito e sem posição o dia não muda: o mundo default é o mesmo.
+	bool any = false;
+	for (const auto& row : ws.banks) {
+		if (row.second.loans > 0.0 || row.second.arrears > 0.0
+				|| row.second.deposits > 0.0
+				|| row.second.deposits_funding > 0.0
+				|| row.second.bc_borrowing > 0.0
+				|| std::abs(row.second.cash) > 1e-9) {
+			any = true;
+			break;
+		}
+	}
+	if (!any) {
+		return 0;
+	}
+	const Policy pol = effective_policy(ws);
+	// R2b1 (fix A1): o modo claims e' POR TOMADOR, nao global. Um mundo misto
+	// (save migrado sem claims + emprestimo novo com claim) nao pode congelar
+	// a divida legada: quem tem claim e' servido por ele; quem nao tem
+	// continua no caminho antigo (`lender()`/publico), sem divida zumbi.
+	const bool claims_mode_on = claims_mode(ws);
+	const std::vector<balance::GroupSheet> sheets = balance::group_sheets(ws);
+	// Credor de cada grupo (regra declarada do §3), calculado uma vez.
+	std::vector<std::string> lenders(ws.groups.size());
+	for (std::size_t index = 0; index < ws.groups.size(); ++index) {
+		const Bank* bank = lender(ws, ws.groups[index]);
+		lenders[index] = bank == nullptr ? std::string() : bank->id;
+	}
+	int defaults = 0;
+	for (auto& row : ws.banks) {
+		Bank& bank = row.second;
+		if (bank.loans <= 0.0 && bank.arrears <= 0.0
+				&& bank.deposits <= 0.0
+				&& bank.deposits_funding <= 0.0
+				&& bank.bc_borrowing <= 0.0) {
+			continue;
+		}
+		const double rate = loan_rate(ws, bank.nation);
+		const double base_rate = monetary::rate_for_nation(ws, bank.nation);
+		for (std::size_t index = 0; index < ws.groups.size(); ++index) {
+			Group& group = ws.groups[index];
+			const bool claims = claims_mode_on && !group.debt_claims.empty();
+			BankLoan* loan = claims
+				? find_loan_mut(group.debt_claims, bank.id) : nullptr;
+			if (claims) {
+				if (loan == nullptr
+						|| loan->principal + loan->arrears <= 1e-9) {
+					continue;
+				}
+			} else if (lenders[index] != bank.id) {
+				continue;
+			}
+			if (loan == nullptr && group.debt <= 0.0
+					&& group.credit_arrears <= 0.0) {
+				group.credit_default_days = 0;
+				continue;
+			}
+			// R2b1: no modo claims o juro/amortizacao/calote recaem SOBRE a
+			// divida do credor visitado (o grupo pode ter dois bancos).
+			const double loan_principal = loan != nullptr
+				? std::max(0.0, loan->principal)
+				: std::max(0.0, group.debt);
+			const double loan_arrears = loan != nullptr
+				? std::max(0.0, loan->arrears)
+				: std::max(0.0, group.credit_arrears);
+			const double loan_add = loan != nullptr ? loan->rate_add : 0.0;
+			// 1. Juro do dia. O caixa do grupo É o depósito dele no banco:
+			// pagar juro destrói depósito e vira patrimônio do banco. O que o
+			// caixa não cobre vira juro VENCIDO dos dois lados — nunca
+			// capitalizado em silêncio. D-126: o capital de giro de crise paga
+			// a taxa do banco + o prêmio declarado do grupo.
+			const double group_rate = rate + loan_add
+				+ std::max(0.0, group.credit_rate_add);
+			const double interest = loan_principal * group_rate
+				/ kDaysPerYear;
+			double paid_interest = 0.0;
+			if (claims) {
+				const GroupPaid paid = pay_group_capped(ws, group, interest,
+					std::max(0.0, bank.deposits));
+				paid_interest = paid.total();
+				bank.deposits = std::max(0.0, bank.deposits - paid.cash);
+				bank.cash += paid.claim;
+				bank.interest_income += paid_interest;
+				money_delta -= paid.cash;
+			} else {
+				paid_interest = std::min({
+					std::max(0.0, group.cash), std::max(0.0, interest),
+					std::max(0.0, bank.deposits) });
+				if (paid_interest > 0.0) {
+					group.cash -= paid_interest;
+					bank.deposits -= paid_interest;
+					bank.interest_income += paid_interest;
+					money_delta -= paid_interest;
+				}
+			}
+			if (paid_interest > 0.0) {
+				// Reserva herdada da C3 (save migrado): se o banco ainda deve
+				// ao BC, paga a parcela da taxa básica em caixa — o M0
+				// correspondente é destruído e registrado na emissão do dia.
+				const double base_part = std::min({
+					bank.cash,
+					bank.bc_borrowing * base_rate / kDaysPerYear,
+					std::max(0.0, paid_interest) });
+				if (base_part > 0.0) {
+					bank.cash -= base_part;
+					bank.bc_borrowing -= base_part;
+					bank.interest_expense += base_part;
+					ws.emission_today -= base_part;
+				}
+			}
+			const double unpaid = std::max(0.0, interest - paid_interest);
+			if (unpaid > 0.0) {
+				if (loan != nullptr) {
+					loan->arrears += unpaid;
+				}
+				group.credit_arrears += unpaid;
+				bank.arrears += unpaid;
+				group.credit_arrears_days += 1;
+			} else {
+				group.credit_arrears_days = 0;
+			}
+			// D-126: UMA renegociação do capital de giro em atraso, com multa.
+			// A multa é paga ao banco (destrói depósito) e o atraso é
+			// reclassificado em principal — nenhum dinheiro é criado.
+			if (ws.crisis.enabled
+					&& group.credit_arrears > 1e-9
+					&& (!claims
+						|| outstanding_claims(group.debt_claims) <= 1)
+					&& group.credit_renegotiations
+						< std::max(0, ws.crisis.credit_max_renegotiations)
+					&& group.credit_arrears_days
+						>= std::max(1, ws.crisis.credit_renegotiation_days)) {
+				const double base = claims
+					? loan_principal + loan_arrears
+					: group.debt + group.credit_arrears;
+				const double fee = std::max(0.0,
+					ws.crisis.credit_penalty * base);
+				double penalty = 0.0;
+				if (claims) {
+					const GroupPaid paid = pay_group_capped(ws, group, fee,
+						std::max(0.0, bank.deposits));
+					penalty = paid.total();
+					bank.deposits = std::max(0.0,
+						bank.deposits - paid.cash);
+					bank.cash += paid.claim;
+					bank.interest_income += penalty;
+					money_delta -= paid.cash;
+				} else {
+					penalty = std::min({
+						std::max(0.0, group.cash), fee,
+						std::max(0.0, bank.deposits) });
+					if (penalty > 0.0) {
+						group.cash -= penalty;
+						bank.deposits -= penalty;
+						bank.interest_income += penalty;
+						money_delta -= penalty;
+					}
+				}
+				// D-126: a parte da multa que o caixa não cobre é capitalizada
+				// no principal (o tomador deve os 5% a mais). Nenhum dinheiro é
+				// criado: só a dívida e o ativo do banco crescem juntos.
+				const double capitalized = std::max(0.0, fee - penalty);
+				const double recap = group.credit_arrears + capitalized;
+				group.debt += recap;
+				bank.loans += recap;
+				if (loan != nullptr) {
+					loan->principal += recap;
+					loan->arrears = 0.0;
+					loan->default_days = 0;
+				}
+				bank.arrears = std::max(0.0,
+					bank.arrears - group.credit_arrears);
+				group.credit_arrears = 0.0;
+				group.credit_arrears_days = 0;
+				group.credit_renegotiations += 1;
+				// D-126: o premio `credit_rate_add` entra UMA vez, quando o
+				// credito de giro e' concedido (crisis::borrow_group). A
+				// renegociacao capitaliza a multa, mas nao soma o premio de novo.
+				ws.crisis_renegotiations += 1;
+				ws.crisis_penalty_paid += fee;
+			}
+			// 2. Amortização: só o excedente ao capital de giro (30 dias de
+			// custo efetivamente pago) e na fração declarada. Destrói depósito.
+			const double working = kWorkingCapitalDays
+				* std::max(0.0, sheets[index].daily_cost);
+			const double excess = std::max(0.0,
+				(claims ? group.liquid_cash() : group.cash) - working);
+			if (claims) {
+				const double repay = std::min({ loan_principal,
+					pol.repay_share * excess,
+					std::max(0.0, bank.deposits)
+						+ (group.liquid_cash() - group.cash) });
+				if (repay > 0.0) {
+					const GroupPaid paid = pay_group_capped(ws, group, repay,
+						std::max(0.0, bank.deposits));
+					group.debt = std::max(0.0, group.debt - paid.total());
+					group.credit_repaid += paid.total();
+					bank.loans = std::max(0.0,
+						bank.loans - paid.total());
+					bank.deposits = std::max(0.0,
+						bank.deposits - paid.cash);
+					// A parcela do claim ja saiu do caixa e volta ao banco no
+					// pagamento do principal (nao destroi D_l).
+					bank.cash += paid.claim;
+					money_delta -= paid.cash;
+					if (loan != nullptr) {
+						loan->principal = std::max(0.0,
+							loan->principal - paid.total());
+					}
+				}
+			} else {
+				double repay = std::min({ group.debt,
+					pol.repay_share * excess,
+					std::max(0.0, bank.deposits) });
+				if (repay > 0.0) {
+					group.cash -= repay;
+					group.debt -= repay;
+					group.credit_repaid += repay;
+					bank.loans -= repay;
+					bank.deposits -= repay;
+					money_delta -= repay;
+				}
+			}
+			// 3. Insolvência: ativos reais + caixa não cobrem a dívida. Conta
+			// dias e, passado o prazo, o credor executa. R2b1: com varios
+			// credores o dia conta UMA vez (so no primeiro claim em aberto) e
+			// a execucao e' bloqueada enquanto houver mais de um credor.
+			const bool default_tick = !claims
+				|| (first_outstanding_claim(group.debt_claims) != nullptr
+					&& first_outstanding_claim(group.debt_claims)->bank_id
+						== bank.id);
+			if (default_tick) {
+				if (sheets[index].net_worth() < 0.0) {
+					group.credit_default_days += 1;
+				} else {
+					group.credit_default_days = 0;
+				}
+			}
+			if (group.credit_default_days < pol.default_days) {
+				continue;
+			}
+			if (claims && outstanding_claims(group.debt_claims) > 1) {
+				continue;
+			}
+			const double claim = claims
+				? loan_principal + loan_arrears
+				: group.debt + group.credit_arrears;
+			double seized = 0.0;
+			if (claims) {
+				GroupPaid paid = pay_group_capped(ws, group,
+					std::min(claim, group.liquid_cash()),
+					std::max(0.0, bank.deposits));
+				seized = paid.total();
+				// O caixa tomado sai do depósito e vira caixa do banco; a
+				// parcela do claim já foi retirada e devolvida.
+				bank.deposits = std::max(0.0, bank.deposits - paid.cash);
+				bank.cash += paid.cash;
+				bank.cash += paid.claim;
+			} else {
+				seized = std::min({ std::max(0.0, group.cash),
+					claim, std::max(0.0, bank.deposits) });
+				if (seized > 0.0) {
+					group.cash -= seized;
+					// O caixa tomado sai do depósito e vira caixa do banco: os dois
+					// lados já estão em `money_total`, então não há criação nem
+					// destruição de dinheiro (por isso `money_delta` não muda).
+					bank.deposits -= seized;
+					bank.cash += seized;
+				}
+			}
+			const double writeoff = std::max(0.0, claim - seized);
+			bank.loans = std::max(0.0,
+				bank.loans - (claims ? loan_principal : group.debt));
+			bank.arrears = std::max(0.0,
+				bank.arrears - (claims ? loan_arrears : group.credit_arrears));
+			bank.writeoffs += writeoff;
+			bank.defaults += 1;
+			bank.last_default_day = ws.day;
+			group.debt = claims ? std::max(0.0, group.debt - loan_principal)
+				: 0.0;
+			group.credit_arrears = claims
+				? std::max(0.0, group.credit_arrears - loan_arrears) : 0.0;
+			if (loan != nullptr) {
+				loan->principal = 0.0;
+				loan->arrears = 0.0;
+				loan->default_days = 0;
+			}
+			group.credit_default_days = 0;
+			group.credit_defaults += 1;
+			// Execução: as construções do grupo fecham (a mesma regra de
+			// falência das firmas; o atrasado delas é baixado no caminho
+			// existente, dos dois lados, como a C1 já faz).
+			for (Building& building : ws.buildings) {
+				if (building.bankrupt) {
+					continue;
+				}
+				const std::string national = "national:" + group.id;
+				const std::string foreign = "foreign:" + group.id + "@";
+				if (building.owner == national
+						|| building.owner.rfind(foreign, 0) == 0) {
+					// D-126: a execução bancária entra na fila da crise como
+					// falência (o prédio vai a leilão antes de sumir). Sem a
+					// crise ligada, preserva a regra antiga.
+					if (ws.crisis.enabled) {
+						building.loss_days = std::max(building.loss_days,
+							ws.crisis.bankrupt_days);
+					} else {
+						building.bankrupt = true;
+					}
+				}
+			}
+			defaults += 1;
+		}
+	}
+	// 4. D-126: crédito de capital de giro das firmas privadas/serviços da
+	// cidade (credor = banco público). Mesma matemática da C3: juro e
+	// amortização destroem depósito; 1 renegociação com multa; calote depois
+	// do prazo. O caixa agregado da cidade é o tomador.
+	for (std::size_t city_index = 0; city_index < ws.cities.size();
+			++city_index) {
+		City& city = ws.cities[city_index];
+		if (city.firm_debt <= 0.0 && city.firm_credit_arrears <= 0.0) {
+			city.firm_credit_default_days = 0;
+			continue;
+		}
+		// R2b1: com depositos o servicing e' por credor e a execucao
+		// multi-credor fica bloqueada (ver `service_city_claims`). O modo e'
+		// POR CIDADE: divida legada (sem claim) segue o caminho antigo e nao
+		// zumbifica quando outro tomador cria o primeiro claim.
+		const bool city_claims = claims_mode_on
+			&& !city.firm_debt_claims.empty();
+		if (city_claims) {
+			service_city_claims(ws, city_index, pol, &money_delta);
+			continue;
+		}
+		Bank* city_bank = nullptr;
+		if (city_claims) {
+			for (const BankLoan& loan : city.firm_debt_claims) {
+				if (loan.principal + loan.arrears > 1e-9) {
+					const auto found = ws.banks.find(loan.bank_id);
+					if (found != ws.banks.end()) {
+						city_bank = &found->second;
+					}
+					break;
+				}
+			}
+		}
+		if (city_bank == nullptr) {
+			city_bank = &ensure(ws, city.nation, kRolePublic);
+		}
+		if (city_bank->id.empty()) {
+			city_bank = &ensure(ws, city.nation);
+		}
+		if (city_bank == nullptr) {
+			continue;
+		}
+		const double city_rate = loan_rate(ws, city.nation)
+			+ std::max(0.0, city.firm_credit_rate_add);
+		double paid_interest = 0.0;
+		double interest = 0.0;
+		if (city_claims) {
+			interest = city.firm_debt * city_rate / kDaysPerYear;
+			double cash_paid = 0.0;
+			double claim_paid = 0.0;
+			paid_interest = pay_city_liquid(ws, city, interest,
+				std::max(0.0, city_bank->deposits), &cash_paid, &claim_paid);
+			city_bank->deposits = std::max(0.0,
+				city_bank->deposits - cash_paid);
+			city_bank->cash += claim_paid;
+			city_bank->interest_income += paid_interest;
+			money_delta -= cash_paid;
+			if (interest - paid_interest > 1e-12) {
+				city.firm_credit_arrears += interest - paid_interest;
+				city_bank->arrears += interest - paid_interest;
+				city.firm_credit_default_days += 1;
+			} else {
+				city.firm_credit_default_days = 0;
+			}
+		} else {
+			interest = std::min(
+				city.firm_debt * city_rate / kDaysPerYear,
+				std::max(0.0, city_bank->deposits));
+			double remaining = std::max(0.0, interest);
+			const double from_firm = std::min(remaining,
+				city.firm_external_room_request(remaining));
+			if (from_firm > 0.0) {
+				city.firm_external_pay(from_firm, City::kR1Finance);
+				paid_interest += from_firm;
+				remaining -= from_firm;
+			}
+			if (remaining > 0.0) {
+				const double from_service = std::min(remaining,
+					city.service_external_room_request(remaining));
+				if (from_service > 0.0) {
+					city.service_external_pay(from_service, City::kR1Finance);
+					paid_interest += from_service;
+					remaining -= from_service;
+				}
+			}
+			if (paid_interest > 0.0) {
+				city_bank->deposits -= paid_interest;
+				city_bank->interest_income += paid_interest;
+				money_delta -= paid_interest;
+			}
+			if (remaining > 1e-12) {
+				city.firm_credit_arrears += remaining;
+				city_bank->arrears += remaining;
+				city.firm_credit_default_days += 1;
+			} else {
+				city.firm_credit_default_days = 0;
+			}
+		}
+		// Amortização só do excedente ao capital de giro protegido.
+		const double working = kWorkingCapitalDays
+			* city_business_daily_cost(ws, city_index);
+		const double excess = std::max(0.0, city.firm_liquidity() - working);
+		if (city_claims) {
+			const double claim_room = std::max(0.0,
+				city.firm_liquidity() - city.private_total());
+			const double want_repay = std::min({ city.firm_debt,
+				pol.repay_share * excess,
+				std::max(0.0, city_bank->deposits) + claim_room });
+			double cash_paid = 0.0;
+			double claim_paid = 0.0;
+			const double repay = pay_city_liquid(ws, city, want_repay,
+				std::max(0.0, city_bank->deposits), &cash_paid, &claim_paid);
+			if (repay > 0.0) {
+				city.firm_debt = std::max(0.0, city.firm_debt - repay);
+				city_bank->loans = std::max(0.0,
+					city_bank->loans - repay);
+				city_bank->deposits = std::max(0.0,
+					city_bank->deposits - cash_paid);
+				city_bank->cash += claim_paid;
+				money_delta -= cash_paid;
+			}
+		} else {
+			const double want_repay = std::min({ city.firm_debt,
+				pol.repay_share * excess,
+				std::max(0.0, city_bank->deposits) });
+			const double repay = std::min(want_repay,
+				city.firm_external_room_request(want_repay));
+			if (repay > 0.0) {
+				city.firm_external_pay(repay, City::kR1Finance);
+				city.firm_debt -= repay;
+				city_bank->loans -= repay;
+				city_bank->deposits -= repay;
+				money_delta -= repay;
+			}
+		}
+		// Renegociação (máx. declarado): multa + atraso capitalizado.
+		if (ws.crisis.enabled
+				&& city.firm_credit_arrears > 1e-9
+				&& city.firm_credit_renegotiations
+					< std::max(0, ws.crisis.credit_max_renegotiations)
+				&& city.firm_credit_default_days
+					>= std::max(1, ws.crisis.credit_renegotiation_days)) {
+			const double base = city.firm_debt + city.firm_credit_arrears;
+			const double fee = std::max(0.0,
+				ws.crisis.credit_penalty * base);
+			if (city_claims) {
+				const double claim_room = std::max(0.0,
+					city.firm_liquidity() - city.private_total());
+				const double target = std::min({ fee,
+					city.firm_liquidity(),
+					std::max(0.0, city_bank->deposits) + claim_room });
+				double cash_paid = 0.0;
+				double claim_paid = 0.0;
+				const double paid = pay_city_liquid(ws, city, target,
+					std::max(0.0, city_bank->deposits), &cash_paid,
+					&claim_paid);
+				if (paid > 0.0) {
+					city_bank->deposits = std::max(0.0,
+						city_bank->deposits - cash_paid);
+					city_bank->cash += claim_paid;
+					city_bank->interest_income += paid;
+					money_delta -= cash_paid;
+					ws.crisis_penalty_paid += paid;
+				}
+				const double capitalized = std::max(0.0, fee - paid);
+				city.firm_debt += capitalized;
+				city_bank->loans += capitalized;
+			} else {
+				const double penalty = std::min({
+					std::max(0.0, city.private_total()),
+					fee,
+					std::max(0.0, city_bank->deposits) });
+				if (penalty > 0.0) {
+					double left = penalty;
+					const double p_firm = std::min(left,
+						city.firm_external_room_request(left));
+					city.firm_external_pay(p_firm, City::kR1Finance);
+					left -= p_firm;
+					if (left > 0.0) {
+						const double p_service = std::min(left,
+							city.service_external_room_request(left));
+						city.service_external_pay(p_service, City::kR1Finance);
+						left -= p_service;
+					}
+					const double paid = penalty - left;
+					city_bank->deposits -= paid;
+					city_bank->interest_income += paid;
+					money_delta -= paid;
+					ws.crisis_penalty_paid += paid;
+				}
+				// D-126: a parte da multa que o caixa não cobre é capitalizada
+				// no principal — dívida e ativo do banco crescem juntos, sem
+				// dinheiro.
+				const double capitalized = std::max(0.0, fee - penalty);
+				city.firm_debt += city.firm_credit_arrears + capitalized;
+				city_bank->loans += city.firm_credit_arrears + capitalized;
+			}
+			city_bank->arrears = std::max(0.0,
+				city_bank->arrears - city.firm_credit_arrears);
+			city.firm_credit_arrears = 0.0;
+			city.firm_credit_default_days = 0;
+			city.firm_credit_renegotiations += 1;
+			// D-126: o premio `credit_rate_add` entra UMA vez, quando o credito
+			// de giro e' concedido (crisis::borrow_city). A renegociacao
+			// capitaliza a multa, mas nao soma o premio de novo.
+			ws.crisis_renegotiations += 1;
+		}
+		// Calote após a renegociação: o caixa é tomado e o resto é perda do
+		// banco. Trocar depósito por caixa não muda o `money_total`.
+		if (city.firm_credit_default_days
+				>= std::max(1, pol.default_days)
+				&& city.firm_credit_renegotiations
+					>= std::max(0, ws.crisis.credit_max_renegotiations)) {
+			const double claim = city.firm_debt + city.firm_credit_arrears;
+			const double available = city.private_liquidity();
+			const double seized = std::min({ available, claim,
+				std::max(0.0, city_bank->deposits) });
+			if (seized > 0.0) {
+				double left = seized;
+				const double s_firm = std::min(left,
+					city.firm_external_room_request(left));
+				city.firm_external_pay(s_firm, City::kR1Finance);
+				left -= s_firm;
+				if (left > 0.0) {
+					const double s_service = std::min(left,
+						city.service_external_room_request(left));
+					city.service_external_pay(s_service, City::kR1Finance);
+					left -= s_service;
+				}
+				city_bank->deposits -= seized - left;
+				city_bank->cash += seized - left;
+			}
+			city_bank->loans = std::max(0.0,
+				city_bank->loans - city.firm_debt);
+			city_bank->arrears = std::max(0.0,
+				city_bank->arrears - city.firm_credit_arrears);
+			city_bank->writeoffs += std::max(0.0,
+				claim - seized);
+			city_bank->defaults += 1;
+			city_bank->last_default_day = ws.day;
+			city.firm_debt = 0.0;
+			city.firm_credit_arrears = 0.0;
+			city.firm_credit_default_days = 0;
+			city.firm_credit_defaults += 1;
+		}
+	}
+	// 4. Dividendo mensal ao dono (lucro retido × payout declarado).
+	if (ws.day > 0 && ws.day % kDividendPeriodDays == 0) {
+		double deposits_before = 0.0;
+		if (!(ws.banks_rework.enabled && ws.banks_rework.capital)) {
+			for (const auto& row : ws.banks) {
+				deposits_before += row.second.deposits;
+			}
+		}
+		distribute_dividends(ws, pol);
+		if (!(ws.banks_rework.enabled && ws.banks_rework.capital)) {
+			double deposits_after = 0.0;
+			for (const auto& row : ws.banks) {
+				deposits_after += row.second.deposits;
+			}
+			// Caminho legado: o dividendo credita o dono e cria o depósito
+			// correspondente (dinheiro bancário do dia). No R2a o dividendo é
+			// transferência de caixa e `money_delta` não muda.
+			money_delta += deposits_after - deposits_before;
+		}
+	}
+	if (bank_money_delta != nullptr) {
+		*bank_money_delta = money_delta;
+	}
+	return defaults;
+}
+
+} // namespace bank
+} // namespace ogs
