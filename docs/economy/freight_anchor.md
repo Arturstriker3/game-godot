@@ -1,7 +1,7 @@
 # Re-âncora do frete por modal (2026-12)
 
 Status: **decisão de jogo declarada**. Mudou só a tabela monetária de frete
-(`gdextension/src/sim/freight.cpp`, `ModeSpec`); nenhum dado de
+(`gdextension/src/sim/blocks/logistics/freight.cpp`, `ModeSpec`); nenhum dado de
 `data/definitions/` foi editado. O combustível físico (`fuel_per_ton_km`) e a
 geometria/tempo dos modais ficam como estavam.
 

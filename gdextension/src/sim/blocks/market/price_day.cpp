@@ -1,0 +1,211 @@
+// Módulo de domínio: preços do dia — `SimCore::phase_prices` (a regra de
+// preço: piso de custo, markup, concorrência importada e passo diário) e
+// `SimCore::price_demand_scale` (demanda sensível a preço, D-092). O
+// `price_guard` (proteção numérica D-091) vive em `market_internal.h` porque
+// as DUAS fases o chamam. F8.4: corpos movidos verbatim de `prices.cpp` (S10
+// do docs/economy/core_refactor_plan.md).
+#include "../../sim_core.h"
+
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+#include "market_internal.h"
+
+namespace ogs {
+using ogs::market_detail::price_guard;
+
+double SimCore::price_demand_scale(double price, double base,
+		double elasticity) {
+	// D-092: demanda sensível a preço. Até o preço-base a necessidade é
+	// integral; acima dele a quantidade cai com a elasticidade da classe
+	// (básico pouco, luxo muito), com piso para não zerar a cesta.
+	if (!(price > 0.0) || !(base > 0.0) || !(elasticity > 0.0)) {
+		return 1.0;
+	}
+	const double ratio = price / base;
+	if (ratio <= 1.0) {
+		return 1.0;
+	}
+	const double scale = std::pow(ratio, -elasticity);
+	return std::clamp(scale, kPriceElasticityQuantityFloor, 1.0);
+}
+
+void SimCore::phase_prices() {
+	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
+	// S16: a regra de preço é independente por cidade (escreve só nos mercados
+	// da própria cidade; lê só dados globais imutáveis no dia) — sem acumulador
+	// global, paralelizável sem redução e bit-idêntica ao serial.
+	auto process_city = [this](std::size_t begin, std::size_t end) {
+		for (std::size_t city_index = begin; city_index < end; ++city_index) {
+			City& city = ws_.cities[city_index];
+			const std::vector<int>& local_buildings =
+				ws_.buildings_by_city[city_index];
+			std::vector<char> has_producer(static_cast<std::size_t>(ws_.products), 0);
+			for (const int bi : local_buildings) {
+				const Building& building =
+					ws_.buildings[static_cast<std::size_t>(bi)];
+				if (building.output_product >= 0
+						&& building.output_product < ws_.products) {
+					has_producer[building.output_product] = true;
+				}
+			}
+			for (int product = 0; product < ws_.products; ++product) {
+				const double base = base_price(product);
+				Market& market = city.markets[product];
+				// Passo diário: o amortecimento antigo (5% do base) ou 6% do
+				// preço de abertura, o que for maior (D-092). Usar o MESMO
+				// passo no `phase_clamp` garante que o dia inteiro não some
+				// dois passos.
+				const double open = price_guard(
+					open_prices()[city_index][product], market.price);
+				const double max_step = std::max(
+					base * 0.05, open * kPriceMaxDailyMove);
+				if (!has_producer[product]) {
+					// §2.7: cidade sem produtor tem o preço disciplinado pelo CIF da
+					// importação (na âncora), com a mesma suavização e o mesmo
+					// limite diário dos produtores. Sem importação registrada, o preço
+					// permanece (não se inventa cotação).
+					//
+					// HISTÓRICO (F5, antes da D-109): o CIF era apenas TETO — a
+					// importação puxava o preço só para baixo. Motivo da calibração
+					// (F5, `economy_world_test` 365 d): puxar até o CIF levava EGY/
+					// MRT/SDN ao teto de 3× o preço-base e derrubava a comida (EGY
+					// 1,000 → 0,594 sem moedas); o frete de comida já é um serviço do
+					// comprador e o piso calibrado da cesta (F4) não absorve 3× base.
+					// A D-109 troca o teto pelo ALVO nos dois sentidos e mantém a
+					// suavização e o passo diário da D-092 como amortecimento; D-091:
+					// o CIF entra CRU (sem a banda fixa [0,5×, 3×] do base) — só a
+					// guarda numérica se aplica.
+					// C2c-P1 (D-109): o CIF é o ALVO de concorrência nos DOIS
+					// sentidos. O câmbio que encarece a origem SOBE o preço e o
+					// que barateia DESCE, com a mesma suavização e o mesmo limite
+					// diário dos produtores (D-092) — o teto antigo fazia o
+					// repasse só para baixo e compunha deflação de importação em
+					// cadeia (C2c §4.2). Sem teto artificial: o preço converge
+					// para o custo CIF, como manda a formação por custo (D-091).
+					//
+					// A cotação só vale se o comércio do DIA a renovou
+					// (`imported` > 0). Sem cotação de hoje não se inventa preço:
+					// o último valor conhecido não é cotação vigente.
+					// D11: `import_price` é a REFERÊNCIA DE ORIGEM (âncora +
+					// tarifa, sem frete) — não é o custo entregue/CIF.
+					const double origin_reference = city.import_price[product];
+					if (origin_reference <= 0.0
+							|| !(city.imported[product] > 0.0)) {
+						continue;
+					}
+					const double target = price_guard(origin_reference,
+						market.price);
+					double next_import = market.price
+						+ (target - market.price) * kPriceSmoothing;
+					next_import = price_guard(next_import, market.price);
+					next_import = std::clamp(next_import,
+						open - max_step, open + max_step);
+					market.price = price_guard(next_import, market.price);
+					continue;
+				}
+				// Demanda EFETIVA (D-091): o que os compradores realmente tentam
+				// comprar ao preço corrente, acumulado na fonte em
+				// `Market::effective`. O desejo sem renda (`latent`) e o bootstrap
+				// de plena capacidade da usina ociosa continuam no `desired`
+				// (sinal da IA), mas NÃO pressionam o preço.
+				const double effective = std::max(0.0, market.effective);
+				const double available = std::max(
+					market.stock + market.supply, 0.001);
+				// Desequilíbrio relativo: > 1 falta, < 1 sobra. É a variável
+				// que entra no MARKUP — não num alvo `base × escassez` que
+				// cresce sem fim.
+				const double imbalance = effective / available;
+
+				// R4a0 (M3): o custo unitário vive em `prices_cost.cpp`. No
+				// caminho OFF (Market + capacidade nominal) reproduz expressão
+				// por expressão o cálculo legado; a ordem de soma é a mesma.
+				// R4a (§2.1): com `rework.prices.floor_cost` o piso passa a ser
+				// o custo VARIÁVEL operado (D1/D2/D3), com o insumo no preço de
+				// ABERTURA do dia; o `base` sai do piso (D7).
+				const bool floor_on = ws_.prices_rework.floor_cost;
+				const UnitCostParts unit_parts = floor_on
+					? unit_cost_parts(city, product,
+						PriceSource::OpenSnapshot, LaborCostSource::Operated)
+					: unit_cost_parts(city, product, PriceSource::Market,
+						LaborCostSource::LegacyNominal);
+				const double kind_capacity = unit_parts.capacity;
+				const bool kind_industrial = unit_parts.industrial;
+				const double unit_cost = unit_parts.labor_opex
+					+ unit_parts.input + unit_parts.power;
+
+				// MARKUP da firma: sobe com a falta relativa (log — satura, não
+				// explode) e com a ocupação da capacidade; cai quando sobra
+				// estoque/oferta. Cap em `kPriceMarkupMax`, que é teto da MARGEM
+				// (modelo), não banda de preço.
+				const double excess = std::max(0.0, imbalance - 1.0);
+				const double occupancy = kind_capacity > 0.0
+					? std::clamp(market.supply / kind_capacity, 0.0, 1.0) : 0.0;
+				double markup = kPriceMarkupBase
+					+ kPriceMarkupGain * std::log1p(excess)
+					+ kPriceMarkupOccupancyGain * occupancy
+						* std::min(1.0, excess);
+				markup = std::clamp(markup, 0.0, kPriceMarkupMax);
+				double target = 0.0;
+				if (floor_on) {
+					// R4a (§2.1/D12): piso = var_unit; congelado mantém o preço
+					// anterior sem markup; o teto da referência de origem (sem
+					// frete, D13) vale nos dois ramos. O alvo e o ramo vivem no
+					// MESMO helper que o teste unitário lê.
+					target = floor_price_target(city, product, unit_parts,
+						markup).target;
+				} else {
+					// PISO DE CUSTO com âncora leve no preço real inicial: o preço
+					// nunca fica abaixo do custo unitário nem abaixo do base do
+					// catálogo (o preço do dia 0). É um PISO, não um teto.
+					const double cost_floor = std::max(unit_cost, base);
+					target = cost_floor * (1.0 + markup);
+					// C2c-P1 (D-109): a concorrência importada é o TETO do alvo na
+					// cidade com produtor também — regra de economia aberta. Se a
+					// referência de origem do dia (sem frete, D11/D13) é mais barata
+					// que custo+markup, o preço converge para ela; o piso passa a ser
+					// o CUSTO VARIÁVEL (`unit_cost`), não o
+					// base do catálogo: a âncora leve do dia 0 não pode impedir que
+					// importação mais barata apareça no preço interno. Importação mais
+					// cara NÃO empurra o preço para cima: nesse caso quem forma o preço
+					// é o produtor local (o repasse de alta chega pelo custo do insumo
+					// importado). Sem cotação do dia, a regra de custo+markup vale.
+					const double origin_reference = city.import_price[product];
+					if (origin_reference > 0.0
+							&& city.imported[product] > 0.0
+							&& origin_reference < target) {
+						target = std::max(origin_reference, unit_cost);
+					}
+				}
+
+				// A variação diária permanece como amortecimento (5% do base
+				// ou 6% do preço de abertura), e a guarda numérica cobre
+				// NaN/inf/overflow. O alvo é convergente: com a demanda
+				// elástica e a oferta respondendo, `imbalance` volta perto de 1
+				// e o markup volta ao normal.
+				double next = market.price
+					+ (target - market.price) * kPriceSmoothing;
+				next = price_guard(next, market.price);
+				next = std::clamp(next, open - max_step, open + max_step);
+				market.price = price_guard(next, market.price);
+			}
+
+			// Registro de escassez e excesso para diagnóstico e visualização.
+			for (int product = 0; product < ws_.products; ++product) {
+				Market& market = city.markets[product];
+				market.shortage = std::max(0.0, market.desired - market.demand);
+				market.surplus = std::max(0.0, market.stock
+					- std::max(market.desired, market.sold) * 3.0);
+			}
+		}
+	};
+	pool().parallel_for(ws_.cities.size(), process_city);
+
+	OGS_SIM_PHASE_LAP(kPhasePrices);
+}
+} // namespace ogs

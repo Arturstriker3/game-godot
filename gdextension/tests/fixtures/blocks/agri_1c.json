@@ -1,0 +1,69 @@
+{
+  "meta": {
+    "id": "agri_1c",
+    "purpose": "Fixture sintetica do bloco B7 (Agricultura e Armazenagem) para F2.2. NAO e dado de jogo: 1 nacao, 1 cidade, 1 bem (wheat), 1 plano de safra (plantio em marco, colheita em 10 dias de maio/junho) e 1 silo regional privado. Os numeros existem so para a janela de plantio/colheita, a perda e a liberacao do silo serem deterministicas. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 1,
+    "names": ["wheat"],
+    "base_prices": [40],
+    "sectors": ["agriculture"],
+    "durable": [false]
+  },
+  "day": 149,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "seed_strata": false,
+  "cities": [
+    {
+      "id": "AGRO",
+      "name": "Agro",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 100000,
+      "simulation_population": 100000,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 1000000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0}
+      }
+    }
+  ],
+  "agri": {
+    "crop_plans": [
+      {
+        "city": "AGRO",
+        "product": "wheat",
+        "area_ha": 1000.0,
+        "yield_t_ha": 3.0,
+        "n_kg_ha": 0.0,
+        "seasons": [
+          {
+            "plant_start_doy": 60,
+            "plant_end_doy": 90,
+            "harvest_start_doy": 150,
+            "harvest_end_doy": 159,
+            "share": 1.0
+          }
+        ]
+      }
+    ],
+    "shelf_days": {"wheat": 120},
+    "loss_pct": {"wheat": 8.0},
+    "storage_share_pct": {"wheat": 5.0},
+    "storage_quality": {"AGRO": 1.0},
+    "storage_sites": [
+      {
+        "city": "AGRO",
+        "type": "silo",
+        "scope": "private",
+        "capacity_t": 500.0,
+        "stock": {"wheat": 0.0}
+      }
+    ]
+  }
+}

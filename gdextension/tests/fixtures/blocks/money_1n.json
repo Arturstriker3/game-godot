@@ -1,0 +1,167 @@
+{
+  "meta": {
+    "id": "money_1n",
+    "purpose": "Fixture sintetica do bloco B5 (Dinheiro, F9.3). NAO e dado de jogo: 1 nacao (AAA), 2 cidades (BANK capital, TOWN pequena), 2 bens, 3 bancos por papel (publico, privado, estrangeiro), Tesouro nacional com orcamento regional, 2 moedas (XGS de reserva e AAA_CR flutuante) e 1 grupo privado com um predio de lucro declarado. Existe para exercitar, por portas publicas e de forma deterministica, credito (limite/capacidade, lend/lend_city), sweep de depositos, capitalizacao/e capital, resolucao de claims, orcamento (fiscal/treasury) e cambio (fx/exchange/bop). Cada numero e andaime de teste: foi escolhido para o invariante ser verificavel no papel. Documentacao: docs/economy/blocks/README.md (7.31).",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "day": 0,
+  "seed_public_bank": false,
+  "regional_cash": true,
+  "products": {
+    "count": 2,
+    "names": ["wheat", "tools"],
+    "base_prices": [40, 80],
+    "sectors": ["agriculture", "manufacturing"],
+    "durable": [false, false]
+  },
+  "cities": [
+    {
+      "id": "BANK",
+      "name": "Banco",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1000],
+      "population": 60000,
+      "simulation_population": 60000,
+      "firm_cash": 1000,
+      "service_cash": 200,
+      "government_budget": 0,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "tools": {"price": 80, "stock": 0}
+      }
+    },
+    {
+      "id": "TOWN",
+      "name": "Vila",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1400, 1000],
+      "population": 20000,
+      "simulation_population": 20000,
+      "firm_cash": 400,
+      "service_cash": 100,
+      "government_budget": 0,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "tools": {"price": 80, "stock": 0}
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "id": "BANK_MILL",
+      "city": "BANK",
+      "owner": "national:AAA_FIRMS",
+      "output": "wheat",
+      "capacity": 10.0,
+      "output_scale": 1.0,
+      "jobs": 10.0,
+      "wage": 1.0,
+      "opex": 0.0,
+      "profit": 10.0,
+      "capital_per_capacity": 0.0
+    }
+  ],
+  "groups": [
+    {
+      "id": "AAA_FIRMS",
+      "name": "Firmas AAA",
+      "origin_nation": "AAA",
+      "sector": "private",
+      "cash": 1000.0
+    },
+    {
+      "id": "AAA_LOSS",
+      "name": "Firmas sem lucro",
+      "origin_nation": "AAA",
+      "sector": "private",
+      "cash": 1000.0
+    }
+  ],
+  "external_rework": {
+    "bop": true
+  },
+  "money": {
+    "currencies": [
+      {
+        "code": "XGS",
+        "nations": [],
+        "rate": 1.0,
+        "base_rate": 1.0,
+        "floating": false,
+        "source": "default",
+        "exchange_regime": "peg",
+        "bank_independence": "independent"
+      },
+      {
+        "code": "AAA_CR",
+        "nations": ["AAA"],
+        "rate": 2.0,
+        "base_rate": 2.0,
+        "floating": true,
+        "source": "default",
+        "exchange_regime": "floating",
+        "bank_independence": "independent"
+      }
+    ],
+    "monetary": {
+      "AAA_CR": {"rate": 0.04}
+    },
+    "banks_rework": {
+      "enabled": true,
+      "capital": true,
+      "deposits": true,
+      "resolution": false,
+      "seed_enabled": true,
+      "seed_source": "world_new"
+    },
+    "banks": [
+      {
+        "nation": "AAA",
+        "role": "public",
+        "name": "Banco Publico AAA",
+        "name_status": "present",
+        "owner_kind": "state",
+        "share": 0.45,
+        "currency": "AAA_CR",
+        "cash": 5000.0,
+        "capital": 5000.0,
+        "capital_target": 1000.0
+      },
+      {
+        "nation": "AAA",
+        "role": "private",
+        "name": "Banco Privado AAA",
+        "name_status": "present",
+        "owner_kind": "national",
+        "share": 0.40,
+        "currency": "AAA_CR",
+        "cash": 2000.0,
+        "capital": 2000.0
+      },
+      {
+        "nation": "AAA",
+        "role": "foreign",
+        "name": "Banco Externo",
+        "name_status": "present",
+        "owner_kind": "foreign",
+        "owner_nation": "BBB",
+        "share": 0.15,
+        "currency": "AAA_CR",
+        "cash": 500.0,
+        "capital": 500.0
+      }
+    ],
+    "treasury": {
+      "enabled": true,
+      "budget_share": 1.0,
+      "floor_fraction": 0.5,
+      "works_share": 0.35,
+      "maintenance_share": 0.5,
+      "balance": {"AAA": 1000.0}
+    }
+  }
+}

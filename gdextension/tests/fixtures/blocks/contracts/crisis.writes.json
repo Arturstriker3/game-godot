@@ -1,0 +1,19 @@
+{
+  "block": "crisis",
+  "fixture": "crisis_1c.json",
+  "phases": ["phase_crisis"],
+  "note": "Primeiro congelamento do B9 (F4.2). `phase_crisis` reage ao `loss_days` dos predios da fixture: demissao com rescisao no privado (familia recebe, dono paga) e manutencao minima do predio hibernado do grupo (dono paga, servicos recebem), mais os contadores da D-126. Nao e' dado de jogo.",
+  "allow": [
+    "buildings[0].crisis_stage",
+    "buildings[0].jobs",
+    "buildings[0].last_layoff_day",
+    "cities[0].firm_cash",
+    "cities[0].pop.savings",
+    "cities[0].pop.strata.savings[0]",
+    "cities[0].service_cash",
+    "crisis.jobs_cut",
+    "crisis.layoffs",
+    "crisis.severance_paid",
+    "groups[0].cash"
+  ]
+}

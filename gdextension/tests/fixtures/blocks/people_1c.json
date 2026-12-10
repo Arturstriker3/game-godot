@@ -1,0 +1,79 @@
+{
+  "meta": {
+    "id": "people_1c",
+    "purpose": "Fixture sintetica do bloco B1/B2/B4/B7 (Pessoas) para F6.4. NAO e dado de jogo: 1 nacao (AAA), 1 cidade-polo (PEOPLE, 60 mil habitantes urbanos + 20 mil no interior), 1 bem (wheat) e 1 predio primario com 20 mil vagas. A estrutura etaria e o perfil de trabalho entram pelo mesmo caminho do save/definicao; a renda rural declarada e baixa de proposito para o exodo acontecer, e a vaga de moradia (2.000 unidades vazias) existe so para o migrante ter para onde ir. Os numeros existem SO como andaime de teste: emprego, salario, migracao e insatisfacao precisam ser observaveis em milissegundos. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 1,
+    "names": ["wheat"],
+    "base_prices": [40],
+    "sectors": ["agriculture"],
+    "durable": [false]
+  },
+  "age_structure": [
+    {
+      "nation": "AAA",
+      "bands": [0.24, 0.17, 0.30, 0.20, 0.09],
+      "frac_18_49": 0.45,
+      "births_per_1000": 20.0,
+      "deaths_per_1000": 8.0,
+      "tfr": 2.4
+    }
+  ],
+  "day": 0,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "seed_strata": false,
+  "cities": [
+    {
+      "id": "PEOPLE",
+      "name": "People",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 80000,
+      "simulation_population": 60000,
+      "firm_cash": 50000000,
+      "service_cash": 0,
+      "government_budget": 0,
+      "pop_savings": 0,
+      "gdp": 200000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 10000}
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "id": "PEOPLE_FARM",
+      "city": "PEOPLE",
+      "owner": "private",
+      "output": "wheat",
+      "capacity": 100.0,
+      "output_scale": 1.0,
+      "jobs": 20000.0,
+      "wage": 4.0,
+      "opex": 100.0
+    }
+  ],
+  "people": {
+    "labor_profile": true,
+    "demography": true,
+    "seed_region": true,
+    "region": {
+      "ready": true,
+      "population": 20000.0,
+      "income": 1.0,
+      "urban_share": 0.5,
+      "ring_rent": 0.0,
+      "property_ready": true
+    },
+    "housing": {
+      "vacancy": [2000.0, 0.0, 0.0],
+      "households": 12000.0,
+      "pop_anchor": 60000.0
+    }
+  }
+}

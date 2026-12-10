@@ -1,0 +1,252 @@
+// B2/F7.1 (blocos) — sim/blocks/consumption/consume.cpp: consumo de
+// categoria, valor consumido por produto e gasto do governo. Movido
+// VERBATIM de `consumption.cpp`; nenhuma regra, ordem ou número mudou.
+#include "../../sim_core.h"
+
+#include "../../sim_constants.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cmath>
+
+namespace ogs {
+
+double SimCore::consume_category(City& city,
+		const NeedsCategory& category, double want_ge, double& budget,
+		double& spend, CityAccumScratch& scratch, std::size_t city_index,
+		double elasticity) {
+	if (want_ge <= 0.0 || category.substitutes.empty()) {
+		return 0.0;
+	}
+	// Demanda DESEJADA da categoria: registrada pelo tamanho do desejo no
+	// substituto preferido, não pelo estoque. É o sinal de escassez que a IA
+	// lê; a compra abaixo é que respeita caixa e estoque. A parcela que o
+	// orçamento do dia não cobre entra em `latent` e não pressiona o preço.
+	// D-092: a quantidade COMPRADA ao preço corrente cai com a elasticidade da
+	// classe (básico pouco, luxo muito); o desejo físico continua integral em
+	// `desired` para o investimento ver a falta.
+	double demand_scale = 1.0;
+	{
+		Market* signal_market = nullptr;
+		double signal_factor = 0.0;
+		double signal_scale = 1.0;
+		if (category_top_market(city, category, signal_market,
+				signal_factor, signal_scale) && signal_scale > 0.0) {
+			double signal_base = 0.0;
+			for (std::size_t slot = 0; slot < category.substitutes.size(); ++slot) {
+				const int product = category.substitutes[slot];
+				if (product < 0 || product >= ws_.products) {
+					continue;
+				}
+				if (&city.markets[product] == signal_market) {
+					signal_base = base_price(product);
+					break;
+				}
+			}
+			demand_scale = price_demand_scale(
+				signal_market->price, signal_base, elasticity);
+			const double full_tons = want_ge / signal_factor * signal_scale;
+			const double elastic_tons = full_tons * demand_scale;
+			const double backed_tons = std::min(elastic_tons,
+				signal_market->price > 0.0
+					? std::max(0.0, budget) / signal_market->price : 0.0);
+			signal_market->desired += full_tons;
+			signal_market->latent += std::max(0.0, full_tons - backed_tons);
+			// D-091: só a parcela financiada (backed_tons) pressiona o preço;
+			// o desejo acima do orçamento do dia fica em `latent` (sinal da IA).
+			signal_market->effective += backed_tons;
+		}
+	}
+	double remaining = want_ge * demand_scale;
+	double consumed_ge = 0.0;
+	for (std::size_t slot = 0;
+			slot < category.substitutes.size() && remaining > 1e-12; ++slot) {
+		const int product = category.substitutes[slot];
+		if (product < 0 || product >= ws_.products) {
+			continue;
+		}
+		const double factor = category.equivalence[slot];
+		if (factor <= 0.0) {
+			continue;
+		}
+		Market& market = city.markets[product];
+		const double price = market.price;
+		if (price <= 0.0) {
+			continue;
+		}
+		// Durável: a posse declarada custa um fluxo de REPOSIÇÃO anual, não uma
+		// compra por mês (um telefone por pessoa/mês drenava toda a renda).
+		const bool durable =
+			product < static_cast<int>(ws_.product_durable.size())
+			&& ws_.product_durable[static_cast<std::size_t>(product)] != 0;
+		const double durable_scale = durable
+			? std::clamp(ws_.durable_decay * 365.0 / 12.0, 0.0, 1.0) : 1.0;
+		double desired_tons = durable_scale > 0.0
+			? remaining / factor * durable_scale : 0.0;
+		// Compra efetiva: o desejo limitado pelo estoque e pelo orçamento do dia.
+		double quantity = std::min(desired_tons, std::max(0.0, market.stock));
+		if (quantity * price > budget) {
+			quantity = std::max(0.0, budget) / price;
+		}
+		if (quantity <= 1e-12) {
+			continue;
+		}
+		const double paid = quantity * price;
+		market.stock -= quantity;
+		market.demand += quantity;
+		market.sold += quantity;
+		budget -= paid;
+		spend += paid;
+		city.revenue_by_product[product] += paid;
+		city.firm_receive(paid);
+		scratch.consumed_total[city_index * scratch.n_products
+			+ static_cast<std::size_t>(product)] += quantity;
+		scratch.consumed_today[city_index * scratch.n_products
+			+ static_cast<std::size_t>(product)] += quantity;
+		const double got_ge = durable_scale > 0.0
+			? quantity * factor / durable_scale : 0.0;
+		consumed_ge += got_ge;
+		remaining = std::max(0.0, remaining - got_ge);
+		if (durable) {
+			if (product < static_cast<int>(city.pop.durable_stock.size())) {
+				city.pop.durable_stock[static_cast<std::size_t>(product)] += quantity;
+			}
+			city.pop.durable_spend += paid;
+		}
+	}
+	return consumed_ge;
+}
+
+double SimCore::consume_goods_value(City& city, int product,
+		double want_value, double budget_value,
+		CityAccumScratch& scratch, std::size_t city_index) {
+	if (product < 0 || product >= ws_.products) {
+		return 0.0;
+	}
+	Market& market = city.markets[static_cast<std::size_t>(product)];
+	const double price = market.price;
+	if (!(price > 0.0) || !std::isfinite(price)) {
+		return 0.0;
+	}
+	const double want_value_sane = std::max(0.0,
+		std::isfinite(want_value) ? want_value : 0.0);
+	const double budget_sane = std::max(0.0,
+		std::isfinite(budget_value) ? budget_value : 0.0);
+	if (!(want_value_sane > 0.0) && !(budget_sane > 0.0)) {
+		return 0.0;
+	}
+	const double want_tons = want_value_sane / price;
+	const double budget_tons = budget_sane / price;
+	// Sinal de mercado: desejo integral e parcela FINANCIADA (D-091).
+	market.desired += want_tons;
+	const double backed_tons = std::min(want_tons, budget_tons);
+	market.effective += std::max(0.0, backed_tons);
+	market.latent += std::max(0.0, want_tons - backed_tons);
+	double quantity = std::min(want_tons,
+		std::min(std::max(0.0, market.stock), budget_tons));
+	if (!(quantity > 1e-12)) {
+		return 0.0;
+	}
+	const double paid = quantity * price;
+	market.stock = std::max(0.0, market.stock - quantity);
+	market.demand += quantity;
+	market.sold += quantity;
+	city.revenue_by_product[static_cast<std::size_t>(product)] += paid;
+	city.firm_receive(paid);
+	scratch.consumed_total[city_index * scratch.n_products
+		+ static_cast<std::size_t>(product)] += quantity;
+	scratch.consumed_today[city_index * scratch.n_products
+		+ static_cast<std::size_t>(product)] += quantity;
+	const bool durable =
+		product < static_cast<int>(ws_.product_durable.size())
+		&& ws_.product_durable[static_cast<std::size_t>(product)] != 0;
+	if (durable) {
+		if (product < static_cast<int>(city.pop.durable_stock.size())) {
+			city.pop.durable_stock[static_cast<std::size_t>(product)]
+				+= quantity;
+		}
+		city.pop.durable_spend += paid;
+	}
+	return paid;
+}
+
+void SimCore::consume_government(City& city,
+		CityAccumScratch& scratch, std::size_t city_index) {
+	if (!ws_.needs_loaded || ws_.government_products.empty()) {
+		return;
+	}
+	// Teto prudencial: a compra institucional não pode consumir mais que uma
+	// fração do valor da cesta alimentar diária da cidade. Sem o teto, o
+	// computer (preço alto) drenava o orçamento que importa comida em nações
+	// sem terra (EGY 1,000 → 0,708 em 365 d).
+	double cheapest_food = 0.0;
+	for (int slot = 0; slot < static_cast<int>(ws_.food_products.size()); ++slot) {
+		const int product = food_product(slot);
+		const double factor = food_calories(product);
+		if (factor <= 0.0) {
+			continue;
+		}
+		const double per_calorie = city.markets[product].price / factor;
+		if (per_calorie > 0.0
+				&& (cheapest_food <= 0.0 || per_calorie < cheapest_food)) {
+			cheapest_food = per_calorie;
+		}
+	}
+	double budget = std::max(0.0, city.government_budget);
+	if (cheapest_food > 0.0) {
+		const double food_value = city.simulation_population
+			* kNeedPerCapita * cheapest_food;
+		budget = std::min(budget,
+			food_value * kGovernmentGoodsFoodShare);
+	} else {
+		budget = std::min(budget, budget * 0.01);
+	}
+	// Divisão igual entre os bens institucionais: o computer (caro) não pode
+	// consumir a cota inteira e deixar o paper sem compra.
+	const double per_product_budget = budget / std::max<std::size_t>(
+		1, ws_.government_products.size());
+	for (std::size_t index = 0; index < ws_.government_products.size(); ++index) {
+		const int product = ws_.government_products[index];
+		if (product < 0 || product >= ws_.products) {
+			continue;
+		}
+		const double want = ws_.government_per_capita_day[index]
+			* city.simulation_population;
+		if (want <= 1e-12) {
+			continue;
+		}
+		Market& market = city.markets[product];
+		const double price = market.price;
+		if (price <= 0.0) {
+			continue;
+		}
+		double desired_tons = want;
+		if (desired_tons * price > per_product_budget) {
+			desired_tons = std::max(0.0, per_product_budget) / price;
+		}
+		if (desired_tons <= 1e-12) {
+			continue;
+		}
+		market.desired += desired_tons;
+		// D-091: compra institucional financiada pelo orçamento público.
+		market.effective += desired_tons;
+		const double quantity = std::min(desired_tons,
+			std::max(0.0, market.stock));
+		if (quantity <= 0.0) {
+			continue;
+		}
+		const double paid = quantity * price;
+		market.stock -= quantity;
+		market.demand += quantity;
+		market.sold += quantity;
+		city.government_budget -= paid;
+		city.government_goods_spend += paid;
+		city.firm_receive(paid);
+		city.revenue_by_product[product] += paid;
+		scratch.consumed_total[city_index * scratch.n_products
+			+ static_cast<std::size_t>(product)] += quantity;
+		scratch.consumed_today[city_index * scratch.n_products
+			+ static_cast<std::size_t>(product)] += quantity;
+	}
+}
+} // namespace ogs

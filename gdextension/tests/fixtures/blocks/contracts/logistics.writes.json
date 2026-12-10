@@ -1,0 +1,19 @@
+{
+  "block": "logistics",
+  "fixture": "freight_2c.json",
+  "phases": ["phase_arrival", "phase_fleet"],
+  "note": "Quarto congelamento (F3.2). B8 e' dono do ciclo de vida de `in_transit` e da frota. Neste caso o dia e' o da chegada do primeiro embarque: `phase_arrival` entrega a carga no mercado de destino e remove o pedido vencido (o vetor `in_transit` encolhe e o sobrevivente muda de indice); `phase_fleet` num dia comum so' zera medidores de runtime, que nao vao ao save. Nenhuma escrita fora da lista; nao e' dado de jogo.",
+  "allow": [
+    "cities[*].markets[*].stock",
+    "in_transit[*].to_city",
+    "in_transit[*].product",
+    "in_transit[*].amount",
+    "in_transit[*].arrival_day",
+    "in_transit[*].fleet_nation",
+    "in_transit[*].fleet_trucks",
+    "in_transit[*].fleet_ships",
+    "in_transit[*].fleet_planes",
+    "in_transit[*].diesel",
+    "in_transit[*].jet_fuel"
+  ]
+}

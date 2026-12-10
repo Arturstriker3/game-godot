@@ -1,0 +1,114 @@
+{
+  "meta": {
+    "id": "crisis_1c",
+    "purpose": "Fixture sintetica do bloco B9 (Crise e Investimento) para F4.2. NAO e dado de jogo: 1 nacao, 1 cidade, 2 predios (1 privado e 1 de grupo) e 1 banco publico. Os numeros existem SO como andaime de teste: caixa do dono, dias de prejuizo, manutencao da hibernacao, caixa do comprador do leilao e caixa do banco (lastro que mantem a adequacao de capital da C6 fora do caminho, senao o segundo desembolso seria cortado). Os parametros da D-126 sao os defaults compilados (data/definitions/economy/crisis.json) - o teste le o estado, nao repete o numero. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 1,
+    "names": ["planks"],
+    "base_prices": [60],
+    "sectors": ["wood"],
+    "durable": [false]
+  },
+  "day": 0,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "seed_strata": true,
+  "cities": [
+    {
+      "id": "CRIS",
+      "name": "Crisis",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 100000,
+      "simulation_population": 100000,
+      "firm_cash": 100000,
+      "service_cash": 1000,
+      "government_budget": 0,
+      "pop_savings": 0,
+      "markets": {
+        "planks": {"price": 60, "stock": 0, "demand": 0, "desired": 0}
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "id": "CRIS_SAWMILL",
+      "city": "CRIS",
+      "owner": "private",
+      "output": "planks",
+      "capacity": 1.0,
+      "output_scale": 1.0,
+      "jobs": 20.0,
+      "wage": 4.0,
+      "opex": 0.0
+    },
+    {
+      "id": "CRIS_HANGAR",
+      "city": "CRIS",
+      "owner": "national:AAA_MILL",
+      "output": "planks",
+      "capacity": 1.0,
+      "output_scale": 1.0,
+      "jobs": 10.0,
+      "wage": 4.0,
+      "opex": 200.0
+    }
+  ],
+  "groups": [
+    {
+      "id": "AAA_MILL",
+      "name": "AAA Mill",
+      "origin_nation": "AAA",
+      "sector": "wood",
+      "cash": 5000.0
+    },
+    {
+      "id": "AAA_BUYER",
+      "name": "AAA Buyer",
+      "origin_nation": "AAA",
+      "sector": "wood",
+      "cash": 50000.0
+    }
+  ],
+  "crisis": {
+    "params": {
+      "enabled": 1.0
+    },
+    "banks": [
+      {
+        "nation": "AAA",
+        "role": "public",
+        "name": "AAA Public Bank",
+        "name_status": "present",
+        "share": 1.0,
+        "cash": 100000.0,
+        "deposits": 0.0,
+        "loans": 0.0,
+        "arrears": 0.0,
+        "capital": 0.0
+      }
+    ],
+    "buildings": [
+      {
+        "id": "CRIS_SAWMILL",
+        "loss_days": 20,
+        "workers": 20.0,
+        "utilization": 1.0,
+        "last_utilization": 1.0
+      },
+      {
+        "id": "CRIS_HANGAR",
+        "loss_days": 0,
+        "workers": 0.0,
+        "utilization": 0.0,
+        "last_utilization": 1.0,
+        "mothballed": true,
+        "mothball_day": 0
+      }
+    ]
+  }
+}

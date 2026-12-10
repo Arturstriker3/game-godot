@@ -183,50 +183,6 @@ void SimCore::set_external_rework(const ExternalRework& flags) {
 	ws_.bop.enabled = flags.bop;
 }
 
-void SimCore::settle_freight(City& buyer, City& seller, double freight) {
-	if (freight <= 0.0) {
-		return;
-	}
-	if (!ws_.external_rework.freight_owner) {
-		// Caminho historico, termo a termo: o comprador credita a si mesmo.
-		buyer.service_receive(freight);
-		buyer.freight_revenue += freight;
-		return;
-	}
-	// R3b (fix aprovado 29/11/2026): o frete e a receita do canal R1 de
-	// autorizacao por ORIGEM. O comprador pagou a carga com `trade_firm_pay`
-	// (firm_sub do comprador) e a receita volta ao bolso de FIRMAS da regiao
-	// de origem - analogo ao `trade_firm_pay`, do lado do recebedor. O
-	// `service_sub` nao participa da compra de comida (nem de salarios e
-	// insumos); creditar ali deixava a origem com fome (escada 96 -> 93 ->
-	// 114 do diagnostico do R3b). O `firm_sub` circula em salarios, insumos e
-	// comida.
-	seller.firm_receive(freight);
-	seller.freight_revenue += freight;
-	ws_.freight_owner_activity[seller.id] += freight;
-	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation, freight);
-	// R3e (§2.5): frete cross-border e' exportacao de servico da origem e
-	// importacao do comprador; domestico cancela no par.
-	bop::note_ca(ws_, seller.nation, freight);
-	bop::note_ca(ws_, buyer.nation, -freight);
-}
-
-void SimCore::settle_transport_fee(City& origin, double value) {
-	if (value <= 0.0) {
-		return;
-	}
-	if (!ws_.external_rework.freight_owner) {
-		ws_.transport_cash += value;
-		return;
-	}
-	// R3b: taxa de acesso da propria regiao (comida regional, pulmao de
-	// armazenagem) deixa de entrar no vaso global e vai ao setor de servicos
-	// da cidade de origem. O pagador ja debitou; nada e criado.
-	origin.service_receive(value);
-	ws_.freight_owner_activity[origin.id] += value;
-	ws_.r3.note_freight_owner(origin.nation, origin.id, origin.nation, value);
-}
-
 void SimCore::phase_freight_return() {
 	if (!ws_.external_rework.freight_owner) {
 		return;

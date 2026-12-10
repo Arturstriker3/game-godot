@@ -1,0 +1,24 @@
+{
+  "block": "agri",
+  "fixture": "agri_1c.json",
+  "phases": ["phase_agriculture", "phase_storage"],
+  "note": "Terceiro congelamento (F2.2). B7 escreve o estado da safra (ano da colheita, entregue, livro de perdas do mes), a colheita no mercado da cidade, o silo regional (estoque/inflow) e a conservacao de caixa (manutencao e acesso). O container `storage.sites[*].stock` aparece porque o save omite o vetor vazio; nao e' dado de jogo.",
+  "allow": [
+    "agriculture.month_key",
+    "agriculture.plans[*].seasons[*].delivered_t",
+    "agriculture.plans[*].seasons[*].harvest_year",
+    "agriculture.plans[*].seasons[*].loss_month_key",
+    "agriculture.plans[*].seasons[*].loss_month_t",
+    "cities[*].firm_cash",
+    "cities[*].markets[*].stock",
+    "cities[*].markets[*].supply",
+    "cities[*].service_cash",
+    "produced_total[*]",
+    "storage.month_key",
+    "storage.sites[*].stock",
+    "storage.sites[*].stock[*].inflow_t",
+    "storage.sites[*].stock[*].product",
+    "storage.sites[*].stock[*].tons",
+    "transport_cash"
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "meta": {
+    "id": "power_1n",
+    "purpose": "Fixture sintetica do bloco B6 (Energia) para F1.3. NAO e dado de jogo: 1 nacao, 2 cidades (uma conectada e uma isolada), gas 100 MW e hidro 50 MW, demanda fixa por ancoragem declarada. Os numeros existem so para o despacho por merito, o preco marginal, o racionamento e a conservacao de dinheiro serem deterministicos. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 1,
+    "names": ["gas"],
+    "base_prices": [40],
+    "sectors": ["energy"],
+    "durable": [false]
+  },
+  "inventory_cover_days": 3,
+  "cities": [
+    {
+      "id": "GRID",
+      "name": "Grid",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 100000,
+      "simulation_population": 100000,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 1000000,
+      "pop_savings": 1000000,
+      "markets": {
+        "gas": {"price": 40, "stock": 500}
+      }
+    },
+    {
+      "id": "ISLE",
+      "name": "Isle",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1300, 1200],
+      "population": 10000,
+      "simulation_population": 10000,
+      "firm_cash": 100000,
+      "service_cash": 10000,
+      "government_budget": 100000,
+      "pop_savings": 100000,
+      "markets": {
+        "gas": {"price": 40, "stock": 0}
+      }
+    }
+  ],
+  "power": {
+    "cities": [
+      {
+        "city": "GRID",
+        "connection": 2,
+        "line_mw": 0.0,
+        "has_data": true,
+        "access_pct": 100.0,
+        "loss_pct": 10.0,
+        "demand_base_mwh": 900.0,
+        "demand_income0": 1.0,
+        "demand_loss0": 10.0,
+        "cap_mw": [50.0, 0.0, 0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0]
+      },
+      {
+        "city": "ISLE",
+        "connection": 0,
+        "line_mw": 0.0,
+        "has_data": true,
+        "access_pct": 100.0,
+        "loss_pct": 10.0,
+        "demand_base_mwh": 100.0,
+        "demand_income0": 1.0,
+        "demand_loss0": 10.0,
+        "cap_mw": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      }
+    ],
+    "plants": [
+      {
+        "id": "HYDRO-GRID",
+        "city": "GRID",
+        "fuel": "hydro",
+        "mw": 50.0,
+        "owner_nation": "AAA",
+        "jobs": 10.0,
+        "wage": 0.005,
+        "initial": true
+      },
+      {
+        "id": "GAS-GRID",
+        "city": "GRID",
+        "fuel": "gas",
+        "mw": 100.0,
+        "owner_nation": "AAA",
+        "jobs": 20.0,
+        "wage": 0.005,
+        "initial": true
+      }
+    ]
+  },
+  "groups": [
+    {
+      "id": "AAA_FIRMS",
+      "name": "AAA Firms",
+      "origin_nation": "AAA",
+      "sector": "private",
+      "cash": 0.0
+    }
+  ]
+}

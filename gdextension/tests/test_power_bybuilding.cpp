@@ -14,7 +14,7 @@
 #include "doctest/doctest.h"
 #include "pocket_world.h"
 
-#include "sim/power_bybuilding.h"
+#include "sim/blocks/power/power_bybuilding.h"
 #include "sim/sim_types.h"
 
 #include <algorithm>

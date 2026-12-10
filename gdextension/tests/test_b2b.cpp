@@ -19,7 +19,7 @@
 #include "pocket_world.h"
 
 #include "sim/efficiency.h"
-#include "sim/power.h"
+#include "sim/blocks/power/power.h"
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"

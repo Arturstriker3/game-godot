@@ -44,52 +44,77 @@ add_library(opengs_sim STATIC
     src/sim/profiling.cpp
     src/sim/sim_core.cpp
     src/sim/sim_day.cpp
-    src/sim/bop.cpp
-    src/sim/exchange.cpp
-    src/sim/freight.cpp
-    src/sim/logistics.cpp
-    src/sim/trade.cpp
-    src/sim/production.cpp
-    src/sim/efficiency.cpp
-    src/sim/agriculture.cpp
+    src/sim/blocks/money/bop.cpp
+    src/sim/blocks/money/exchange.cpp
+    src/sim/blocks/logistics/arrival.cpp
+    src/sim/blocks/logistics/fleets.cpp
+    src/sim/blocks/logistics/freight.cpp
+    src/sim/blocks/logistics/ports.cpp
+    src/sim/blocks/market/trade.cpp
+    src/sim/blocks/market/b2b.cpp
+    src/sim/blocks/market/arbitrage.cpp
+    src/sim/blocks/market/phase.cpp
+    src/sim/blocks/market/food_trade.cpp
+    src/sim/blocks/market/goods_trade.cpp
+    src/sim/blocks/market/national.cpp
+    src/sim/blocks/market/world.cpp
+    src/sim/blocks/production/recipe.cpp
+    src/sim/blocks/production/production_day.cpp
+    src/sim/blocks/production/raw.cpp
+    src/sim/blocks/production/mines.cpp
+    src/sim/blocks/production/efficiency.cpp
+    src/sim/blocks/agri/agriculture.cpp
     src/sim/balance.cpp
-    src/sim/bank.cpp
-    src/sim/bank_crisis.cpp
-    src/sim/deposit.cpp
-    src/sim/crisis.cpp
+    src/sim/blocks/money/bank_credit.cpp
+    src/sim/blocks/money/bank_capital.cpp
+    src/sim/blocks/money/bank_seed.cpp
+    src/sim/blocks/money/bank_period.cpp
+    src/sim/blocks/money/bank_crisis.cpp
+    src/sim/blocks/money/deposit.cpp
+    src/sim/blocks/crisis/crisis.cpp
     src/sim/ai_brain.cpp
-    src/sim/stock.cpp
-    src/sim/central_bank.cpp
-    src/sim/monetary.cpp
-    src/sim/storage.cpp    src/sim/prices.cpp
-    src/sim/prices_cost.cpp
-    src/sim/power/grid.cpp
-    src/sim/power/plants.cpp
-    src/sim/power/retail.cpp
-    src/sim/power_bybuilding.cpp
-    src/sim/consumption.cpp
-    src/sim/labor.cpp
+    src/sim/blocks/money/stock.cpp
+    src/sim/blocks/money/central_bank.cpp
+    src/sim/blocks/money/monetary.cpp
+    src/sim/blocks/agri/storage.cpp
+    src/sim/blocks/market/price_day.cpp
+    src/sim/blocks/market/clamp.cpp
+    src/sim/blocks/market/cost.cpp
+    src/sim/blocks/power/dispatch.cpp
+    src/sim/blocks/power/interconnect.cpp
+    src/sim/blocks/power/plants.cpp
+    src/sim/blocks/power/retail.cpp
+    src/sim/blocks/power/power_bybuilding.cpp
+    src/sim/blocks/consumption/income.cpp
+    src/sim/blocks/consumption/basket.cpp
+    src/sim/blocks/consumption/maslow.cpp
+    src/sim/blocks/consumption/consume.cpp
+    src/sim/blocks/people/labor_day.cpp
+    src/sim/blocks/people/wages.cpp
     src/sim/services.cpp
     src/sim/day0_realistic.cpp
     src/sim/food_price_anchor.cpp
-    src/sim/fiscal.cpp
-    src/sim/treasury.cpp
-    src/sim/state_levers.cpp
-    src/sim/fx.cpp
-    src/sim/investment.cpp
-    src/sim/industry_investment.cpp
-    src/sim/construction.cpp
-    src/sim/demography.cpp
-    src/sim/cohorts.cpp
-    src/sim/strata.cpp
+    src/sim/blocks/money/fiscal.cpp
+    src/sim/blocks/money/treasury.cpp
+    src/sim/blocks/money/state_levers.cpp
+    src/sim/blocks/money/fx.cpp
+    src/sim/blocks/crisis/investment.cpp
+    src/sim/blocks/production/industry_investment.cpp
+    src/sim/blocks/production/plant_maintenance.cpp
+    src/sim/blocks/production/construction.cpp
+    src/sim/blocks/people/demography.cpp
+    src/sim/blocks/people/cohorts.cpp
+    src/sim/blocks/people/strata.cpp
     src/sim/region.cpp
-    src/sim/migration.cpp
+    src/sim/blocks/people/migration.cpp
     src/sim/property.cpp
     src/sim/urban_land.cpp
-    src/sim/city_gov.cpp
+    src/sim/blocks/money/city_gov.cpp
     src/sim/housing.cpp
-    src/sim/informality.cpp
-    src/sim/underemployment.cpp
+    src/sim/blocks/people/informal.cpp
+    src/sim/blocks/people/dissatisfaction.cpp
+    src/sim/blocks/people/mortality.cpp
+    src/sim/blocks/people/underemployment.cpp
     src/sim/scenario_fixture.cpp
     src/sim/commands.cpp
     src/sim/actions.cpp
@@ -211,6 +236,8 @@ if(OPENGS_BUILD_UNIT_TESTS)
     add_executable(sim_unit_tests
         tests/main.cpp
         tests/pocket_world.cpp
+        tests/block_world.cpp
+        tests/block_contract.cpp
         tests/test_bank.cpp
         tests/test_bank_rework.cpp
         tests/test_bank_resolution.cpp
@@ -267,6 +294,16 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_power_bybuilding.cpp
         tests/test_power_private.cpp
         tests/test_b2b.cpp
+        tests/test_market_block.cpp
+        tests/test_power_block.cpp
+        tests/test_agri_block.cpp
+        tests/test_logistics_block.cpp
+        tests/test_crisis_block.cpp
+        tests/test_production_block.cpp
+        tests/test_people_block.cpp
+        tests/test_consumption_block.cpp                                                               
+        tests/test_money_block.cpp                                                                     
+        tests/test_block_contract.cpp                                                                  
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)
