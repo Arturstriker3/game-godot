@@ -46,8 +46,10 @@ add_library(opengs_sim STATIC
     src/sim/sim_day.cpp
     src/sim/bop.cpp
     src/sim/exchange.cpp
+    src/sim/blocks/logistics/arrival.cpp
+    src/sim/blocks/logistics/fleets.cpp
     src/sim/blocks/logistics/freight.cpp
-    src/sim/blocks/logistics/logistics.cpp
+    src/sim/blocks/logistics/ports.cpp
     src/sim/trade.cpp
     src/sim/production.cpp
     src/sim/efficiency.cpp

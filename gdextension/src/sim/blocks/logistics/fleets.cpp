@@ -1,0 +1,442 @@
+// F3.2 (blocos) — sim/blocks/logistics/fleets.cpp: frota nacional (reserva,
+// compra, combustível, manutenção mensal), perfil da nação e demanda de rota.
+// Movido VERBATIM de `logistics.cpp`; nenhuma regra, ordem ou número mudou.
+// Portos em ports.cpp e a fase do dia em arrival.cpp.
+#include "logistics_internal.h"
+
+#include "../../sim_core.h"
+#include "../../sim_constants.h"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+
+using ogs::logistics_detail::safe_nonneg;
+
+namespace ogs {
+
+void SimCore::fleet_release(const std::string& nation,
+		const TransportDemand& demand) {
+	const auto found = ws_.fleets.find(nation);
+	if (found == ws_.fleets.end()) {
+		return;
+	}
+	Fleet& fleet = found->second;
+	fleet.trucks_busy = std::max(0.0, fleet.trucks_busy - demand.trucks);
+	fleet.ships_busy = std::max(0.0, fleet.ships_busy - demand.ships);
+	fleet.planes_busy = std::max(0.0, fleet.planes_busy - demand.planes);
+}
+
+std::size_t SimCore::fleet_iteration_guard() const {
+	// Cada lote ocupa ao menos um veiculo (`ceil(tons/batch)` em
+	// `route_demand`), logo lotes/dia <= soma dos veiculos das nacoes. Nao e'
+	// calibracao: e' o estoque fisico da frota. Mundo antigo sem frota
+	// declarada cai no teto historico (rede de seguranca, nao politica).
+	double total = 0.0;
+	for (const auto& row : ws_.fleets) {
+		total += safe_nonneg(row.second.trucks)
+			+ safe_nonneg(row.second.ships)
+			+ safe_nonneg(row.second.planes);
+	}
+	if (total < 1.0) {
+		return kMaxShipmentsPerDayShared;
+	}
+	return static_cast<std::size_t>(std::floor(total));
+}
+
+double SimCore::nation_sim_population(const std::string& nation) const {
+	const auto found = ws_.cities_by_nation.find(nation);
+	if (found != ws_.cities_by_nation.end()) {
+		double total = 0.0;
+		for (const int index : found->second) {
+			total += ws_.cities[static_cast<std::size_t>(index)].simulation_population;
+		}
+		return total;
+	}
+	double total = 0.0;
+	for (const City& city : ws_.cities) {
+		if (city.nation == nation) {
+			total += city.simulation_population;
+		}
+	}
+	return total;
+}
+double SimCore::nation_income_index(const std::string& nation) const {
+	// PIB PPP per capita já carregado por cidade (external_income_index),
+	// ponderado por população: nações ricas têm frota maior por habitante.
+	double weighted = 0.0;
+	double population = 0.0;
+	for (const City& city : ws_.cities) {
+		if (city.nation != nation || city.simulation_population <= 0.0) {
+			continue;
+		}
+		weighted += city.external_income_index * city.simulation_population;
+		population += city.simulation_population;
+	}
+	if (population <= 0.0) {
+		return 1.0;
+	}
+	return std::clamp(weighted / population, 0.10, 8.0);
+}
+bool SimCore::nation_food_secure(const std::string& nation) const {
+	const auto found = ws_.cities_by_nation.find(nation);
+	if (found == ws_.cities_by_nation.end()) {
+		return true;
+	}
+	double stock_ge = 0.0;
+	double need = 0.0;
+	for (const int index : found->second) {
+		const City& city = ws_.cities[static_cast<std::size_t>(index)];
+		// `pop.need` é zerado no reset do dia antes deste tick; a fórmula
+		// abaixo é a mesma usada em consume_population.
+		need += std::max(0.0, city.simulation_population * kNeedPerCapita);
+		for (int slot = 0; slot < static_cast<int>(ws_.food_products.size()); ++slot) {
+			const int product = food_product(slot);
+			const double factor = food_calories(product);
+			if (product >= 0 && product < ws_.products && factor > 0.0) {
+				stock_ge += std::max(0.0, city.markets[product].stock) * factor;
+			}
+		}
+	}
+	if (need <= 1e-9) {
+		return true;
+	}
+	return stock_ge >= need * kFleetFoodSecureDays;
+}
+
+void SimCore::init_fleets() {
+	ws_.fleet_product_diesel = product_index(std::string("diesel"));
+	ws_.fleet_product_jet = product_index(std::string("jet_fuel"));
+	ws_.fleet_product_truck = product_index(std::string("truck"));
+	ws_.fleet_product_ship = product_index(std::string("cargo_ship"));
+	ws_.fleet_product_plane = product_index(std::string("cargo_plane"));
+	ws_.fleet_product_parts = product_index(std::string("spare_parts"));
+	ws_.fleets.clear();
+	if (ws_.cities.empty()) {
+		return;
+	}
+	// Ordem determinística por primeira aparição da nação (ordem das cidades).
+	std::vector<std::string> nations;
+	std::unordered_map<std::string, char> seen;
+	seen.reserve(ws_.cities.size() * 2);
+	for (const City& city : ws_.cities) {
+		if (seen.emplace(city.nation, 1).second) {
+			nations.push_back(city.nation);
+		}
+	}
+	for (const std::string& nation : nations) {
+		const double population = nation_sim_population(nation);
+		const double income = nation_income_index(nation);
+		const double factor = std::clamp(0.6 + 0.4 * income, 0.6, 2.0);
+		Fleet fleet;
+		fleet.trucks = std::max(kFleetMinTrucks,
+			std::ceil(population * kFleetTrucksPerCapita * factor));
+		fleet.ships = std::max(kFleetMinShips,
+			std::ceil(population * kFleetShipsPerCapita * factor));
+		fleet.planes = std::ceil(population * kFleetPlanesPerCapita * factor);
+		fleet.target_trucks = fleet.trucks;
+		fleet.target_ships = fleet.ships;
+		fleet.target_planes = fleet.planes;
+		// F0: reserva por grau. O piso per capita antigo era um único colchão
+		// para todos os modais; aqui ele é rateado pela participação de cada
+		// grau no consumo diário (nada de constante nova).
+		const double diesel_day = fleet.trucks * kFleetFuelPerTruckDay
+			+ fleet.ships * kFleetFuelPerShipDay;
+		const double jet_day = fleet.planes * kFleetFuelPerPlaneDay;
+		const double total_day = diesel_day + jet_day;
+		const double diesel_share = total_day > 1e-12 ? diesel_day / total_day : 1.0;
+		const double jet_share = total_day > 1e-12 ? jet_day / total_day : 0.0;
+		fleet.diesel_target = std::max(diesel_day * kFleetFuelDays,
+			population * kFleetFuelPerCapita * diesel_share);
+		fleet.jet_target = std::max(jet_day * kFleetFuelDays,
+			population * kFleetFuelPerCapita * jet_share);
+		fleet.diesel = fleet.diesel_target;
+		fleet.jet_fuel = fleet.jet_target;
+		fleet.spare_parts = kFleetPartsReserveMonths * (fleet.trucks * kFleetPartsPerTruckMonth
+			+ fleet.ships * kFleetPartsPerShipMonth
+			+ fleet.planes * kFleetPartsPerPlaneMonth);
+		fleet.derived = true;
+		ws_.fleets.emplace(nation, fleet);
+	}
+	ws_.fleet_order = nations;
+}
+
+TransportDemand SimCore::route_demand(const City& seller,
+		const City& buyer, int seller_port, int buyer_port, double tons) const {
+	TransportDemand demand;
+	if (tons <= 1e-9) {
+		return demand;
+	}
+	auto add_leg = [&demand, tons](TransportMode mode, double km) {
+		if (km <= 1e-6) {
+			return;
+		}
+		const ModeSpec& mode_spec = spec(mode);
+		const double vehicles = std::ceil(tons
+			/ std::max(1e-9, mode_spec.batch_capacity_tons));
+		const double fuel = tons * km * mode_spec.fuel_per_ton_km;
+		switch (mode) {
+			case TransportMode::Ship:
+				demand.diesel += fuel;
+				demand.ships += vehicles;
+				demand.distance_ship_km += km;
+				break;
+			case TransportMode::Plane:
+				demand.jet_fuel += fuel;
+				demand.planes += vehicles;
+				break;
+			case TransportMode::Truck:
+			default:
+				demand.diesel += fuel;
+				demand.trucks += vehicles;
+				demand.distance_truck_km += km;
+				break;
+		}
+	};
+	if (seller.landmass == buyer.landmass) {
+		add_leg(TransportMode::Truck, distance_km(seller.center, buyer.center));
+		return demand;
+	}
+	if (seller_port < 0 || buyer_port < 0
+			|| seller_port >= static_cast<int>(ws_.ports.size())
+			|| buyer_port >= static_cast<int>(ws_.ports.size())) {
+		return demand;
+	}
+	const Port& seller_city_port = ws_.ports[static_cast<std::size_t>(seller_port)];
+	const Port& buyer_city_port = ws_.ports[static_cast<std::size_t>(buyer_port)];
+	add_leg(TransportMode::Truck,
+		distance_km(seller.center, seller_city_port.center));
+	add_leg(TransportMode::Ship,
+		distance_km(seller_city_port.center, buyer_city_port.center));
+	add_leg(TransportMode::Truck,
+		distance_km(buyer_city_port.center, buyer.center));
+	return demand;
+}
+
+double SimCore::fleet_capacity_scale(const std::string& nation,
+		const TransportDemand& demand, bool& fuel_limited) const {
+	fuel_limited = false;
+	if (demand.trucks <= 1e-9 && demand.ships <= 1e-9
+			&& demand.planes <= 1e-9 && demand.diesel <= 1e-9
+			&& demand.jet_fuel <= 1e-9) {
+		return 1.0;
+	}
+	const auto found = ws_.fleets.find(nation);
+	if (found == ws_.fleets.end()) {
+		// Mundo sem frota declarada (save anterior à F4): não bloqueia.
+		return 1.0;
+	}
+	const Fleet& fleet = found->second;
+	double scale = 1.0;
+	auto apply = [&scale](double free_units, double need) {
+		if (need > 1e-9) {
+			scale = std::min(scale, std::max(0.0, free_units) / need);
+		}
+	};
+	// Capacidade efetiva = veículos × saúde − ocupados em trânsito.
+	apply(fleet.trucks * fleet.health[0] - fleet.trucks_busy, demand.trucks);
+	apply(fleet.ships * fleet.health[1] - fleet.ships_busy, demand.ships);
+	apply(fleet.planes * fleet.health[2] - fleet.planes_busy, demand.planes);
+	if (demand.diesel > 1e-9) {
+		const double diesel_scale = std::max(0.0, fleet.diesel) / demand.diesel;
+		if (diesel_scale < scale) {
+			scale = diesel_scale;
+			fuel_limited = true;
+		}
+	}
+	if (demand.jet_fuel > 1e-9) {
+		const double jet_scale = std::max(0.0, fleet.jet_fuel) / demand.jet_fuel;
+		if (jet_scale < scale) {
+			scale = jet_scale;
+			fuel_limited = true;
+		}
+	}
+	return std::clamp(scale, 0.0, 1.0);
+}
+
+void SimCore::fleet_reserve(const std::string& nation,
+		const TransportDemand& demand) {
+	const auto found = ws_.fleets.find(nation);
+	if (found == ws_.fleets.end()) {
+		return;
+	}
+	Fleet& fleet = found->second;
+	fleet.trucks_busy += demand.trucks;
+	fleet.ships_busy += demand.ships;
+	fleet.planes_busy += demand.planes;
+	fleet.diesel = std::max(0.0, fleet.diesel - demand.diesel);
+	fleet.jet_fuel = std::max(0.0, fleet.jet_fuel - demand.jet_fuel);
+	fleet.diesel_used_today += demand.diesel;
+	fleet.diesel_used_total += demand.diesel;
+	fleet.jet_used_today += demand.jet_fuel;
+	fleet.jet_used_total += demand.jet_fuel;
+	fleet.fuel_used_today += demand.diesel + demand.jet_fuel;
+	fleet.fuel_used_total += demand.diesel + demand.jet_fuel;
+}
+
+double SimCore::fleet_fuel_price(TransportMode mode) const {
+	// F0: o custo do trecho usa o grau que o modal queima — avião paga
+	// querosene de aviação; caminhão/navio pagam diesel.
+	const int product = mode == TransportMode::Plane
+		? ws_.fleet_product_jet : ws_.fleet_product_diesel;
+	if (product >= 0 && product < ws_.products) {
+		return base_price(product);
+	}
+	// Fallback antes de set_goods (goods.json não carregado): o preço do antigo
+	// combustível genérico, mantido só para não inventar valor no bootstrap.
+	return 43.5;
+}
+
+double SimCore::fleet_buy_core(const std::string& nation, int product_index,
+		double amount, double budget_share, double& spent_out,
+		double& unfilled_out) {
+	spent_out = 0.0;
+	unfilled_out = amount;
+	const auto fleet_found = ws_.fleets.find(nation);
+	if (fleet_found == ws_.fleets.end()) {
+		return 0.0;
+	}
+	const auto cities_found = ws_.cities_by_nation.find(nation);
+	if (cities_found == ws_.cities_by_nation.end() || cities_found->second.empty()) {
+		return 0.0;
+	}
+	// Cidade-sede: a maior população de simulação paga a compra do governo.
+	int hq = -1;
+	double best_population = -1.0;
+	for (const int index : cities_found->second) {
+		const double population = ws_.cities[static_cast<std::size_t>(index)]
+			.simulation_population;
+		if (hq < 0 || population > best_population) {
+			hq = index;
+			best_population = population;
+		}
+	}
+	City& hq_city = ws_.cities[static_cast<std::size_t>(hq)];
+	Fleet& fleet = fleet_found->second;
+	// O pedido inteiro entra como demanda desejada da sede, mesmo sem estoque:
+	// é o sinal que a IA lê para produzir/importar (estado vazio honesto).
+	hq_city.markets[product_index].desired += amount;
+	// D-091: o pedido da frota é a tentativa efetiva (limitado a
+	// `budget_share`); entra na pressão de preço.
+	hq_city.markets[product_index].effective += amount;
+	// R3a (decisão do dono, §2.5): com `national_layer` ligada, a receita do
+	// frete vai ao setor privado da região de origem e o custo operacional da
+	// frota (combustível, peças, veículos) sai do MESMO lado privado. A frota
+	// é nacional e a sede é a cidade que já pagava; o caixa privado disponível
+	// é a soma das cidades da nação (serviços + firmas + claims), cobrado em
+	// ordem determinística de cidade. Sem a flag, o caminho antigo (orçamento
+	// público) continua bit-idêntico.
+	// R3b: com `freight_owner` ligada, a receita do frete tambem esta no lado
+	// privado da origem; o custo da frota continua no MESMO bolso (nunca
+	// subsidio implicito).
+	const bool private_owner = ws_.external_rework.national_layer
+		|| ws_.external_rework.freight_owner;
+	double private_budget = 0.0;
+	if (private_owner) {
+		for (const int index : cities_found->second) {
+			private_budget += ws_.cities[static_cast<std::size_t>(index)]
+				.private_liquidity();
+		}
+	} else {
+		private_budget = std::max(0.0, hq_city.government_budget);
+	}
+	const double budget = private_budget
+		* std::clamp(budget_share, 0.0, 1.0);
+	struct Seller {
+		int city = 0;
+		// Preço na ÂNCORA: os caixas (orçamento do governo) estão em XGS, não
+		// na moeda local (plano §5.6). Todas as cidades aqui são da mesma
+		// nação, então a conversão preserva a ordem de escolha.
+		double price = 0.0;
+		double stock = 0.0;
+	};
+	std::vector<Seller> sellers;
+	sellers.reserve(cities_found->second.size());
+	for (const int index : cities_found->second) {
+		const City& city = ws_.cities[static_cast<std::size_t>(index)];
+		const Market& market = city.markets[product_index];
+			if (market.stock > 1e-9 && market.price > 0.0) {
+				sellers.push_back({index, market.price
+					* competitiveness(city.nation), market.stock});
+			}
+	}
+	std::stable_sort(sellers.begin(), sellers.end(),
+		[](const Seller& left, const Seller& right) {
+			if (left.price != right.price) {
+				return left.price < right.price;
+			}
+			return left.city < right.city;
+		});
+	double remaining = amount;
+	double spent = 0.0;
+	for (const Seller& seller_entry : sellers) {
+		if (remaining <= 1e-9 || spent >= budget - 1e-9) {
+			break;
+		}
+		City& seller = ws_.cities[static_cast<std::size_t>(seller_entry.city)];
+		Market& market = seller.markets[product_index];
+		double quantity = std::min(remaining, market.stock);
+		if (quantity * seller_entry.price > budget - spent) {
+			quantity = (budget - spent) / seller_entry.price;
+		}
+		if (quantity <= 1e-9) {
+			continue;
+		}
+		const double cost = quantity * seller_entry.price;
+		double paid = cost;
+		if (private_owner) {
+			// `private_pay` debita serviços e depois firmas (com saque de
+			// claim) e devolve o efetivo; a quantidade acompanha o pagamento
+			// para conservar bens == dinheiro.
+			double remaining_cost = cost;
+			for (const int index : cities_found->second) {
+				if (remaining_cost <= 1e-9) {
+					break;
+				}
+				remaining_cost -= ws_.cities[static_cast<std::size_t>(index)]
+					.private_pay(remaining_cost, City::kR1TradeDomestic);
+			}
+			paid = cost - remaining_cost;
+			if (paid <= 1e-9) {
+				continue;
+			}
+			if (paid < cost - 1e-9) {
+				quantity = paid / seller_entry.price;
+			}
+		} else {
+			hq_city.government_budget -= cost;
+		}
+		seller.firm_receive(paid);
+		market.stock -= quantity;
+		market.demand += quantity;
+		market.sold += quantity;
+		seller.revenue_by_product[product_index] += paid;
+		spent += paid;
+		remaining -= quantity;
+	}
+	const double bought = amount - remaining;
+	if (product_index == ws_.fleet_product_diesel) {
+		fleet.diesel += bought;
+		fleet.diesel_bought_total += bought;
+		fleet.fuel_bought_total += bought;
+	} else if (product_index == ws_.fleet_product_jet) {
+		fleet.jet_fuel += bought;
+		fleet.jet_bought_total += bought;
+		fleet.fuel_bought_total += bought;
+	} else if (product_index == ws_.fleet_product_parts) {
+		fleet.spare_parts += bought;
+	} else if (product_index == ws_.fleet_product_truck) {
+		fleet.trucks += bought;
+		fleet.vehicles_bought_total += bought;
+	} else if (product_index == ws_.fleet_product_ship) {
+		fleet.ships += bought;
+		fleet.vehicles_bought_total += bought;
+	} else if (product_index == ws_.fleet_product_plane) {
+		fleet.planes += bought;
+		fleet.vehicles_bought_total += bought;
+	}
+	spent_out = spent;
+	unfilled_out = remaining;
+	return bought;
+}
+} // namespace ogs
