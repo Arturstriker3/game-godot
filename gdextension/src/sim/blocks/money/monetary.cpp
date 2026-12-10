@@ -1,13 +1,13 @@
 // C2b1 — emissão de moeda e juros do banco central (D-104).
 // Ver docs/economy/C2b1_monetary_policy.md.
-#include "monetary.h"
+#include "../../monetary.h"
 
-#include "central_bank.h"
-#include "bank.h"
-#include "city_gov.h"
-#include "exchange.h"
-#include "sim_core.h"
-#include "treasury.h"
+#include "../../central_bank.h"
+#include "../../bank.h"
+#include "../../city_gov.h"
+#include "../../exchange.h"
+#include "../../sim_core.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>

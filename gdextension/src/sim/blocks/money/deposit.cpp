@@ -2,10 +2,10 @@
 // 4.3/4.4). Tudo aqui e' caixa <-> claim do MESMO banco: nenhuma soma muda
 // `money_total` e `S claims == S D_f` continua exato.
 
-#include "deposit.h"
+#include "../../deposit.h"
 
-#include "bank.h"
-#include "world_state.h"
+#include "../../bank.h"
+#include "../../world_state.h"
 
 #include <algorithm>
 #include <cmath>

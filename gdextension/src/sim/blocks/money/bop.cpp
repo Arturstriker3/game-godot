@@ -1,4 +1,4 @@
-#include "bop.h"
+#include "../../bop.h"
 
 #include <algorithm>
 #include <cmath>

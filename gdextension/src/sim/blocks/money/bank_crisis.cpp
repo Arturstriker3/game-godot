@@ -3,16 +3,16 @@
 // vem de data/definitions/economy/bank_crisis.json (default de jogo) e as
 // taxas vem da politica monetaria da moeda (C2b1). Nada aqui inventa numero.
 
-#include "bank_crisis.h"
+#include "../../bank_crisis.h"
 
-#include "bank.h"
-#include "bop.h"
-#include "central_bank.h"
-#include "city_gov.h"
-#include "deposit.h"
-#include "monetary.h"
-#include "stock.h"
-#include "treasury.h"
+#include "../../bank.h"
+#include "../../bop.h"
+#include "../../central_bank.h"
+#include "../../city_gov.h"
+#include "../../deposit.h"
+#include "../../monetary.h"
+#include "../../stock.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>

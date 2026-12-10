@@ -7,7 +7,7 @@
 // desvalorizações e desemprego) e persegue o sinal bruto (expectativa
 // adaptativa). Valorização não move caixa; o dividendo move (soma zero).
 
-#include "stock.h"
+#include "../../stock.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,12 +15,12 @@
 #include <string>
 #include <unordered_map>
 
-#include "balance.h"
-#include "bank.h"
-#include "bop.h"
-#include "central_bank.h"
-#include "exchange.h"
-#include "monetary.h"
+#include "../../balance.h"
+#include "../../bank.h"
+#include "../../bop.h"
+#include "../../central_bank.h"
+#include "../../exchange.h"
+#include "../../monetary.h"
 
 namespace ogs {
 namespace stock {

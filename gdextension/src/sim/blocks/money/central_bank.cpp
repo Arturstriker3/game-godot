@@ -1,11 +1,11 @@
 // C2a — banco central por moeda: medição do dia (leitura). Ver central_bank.h
 // e docs/economy/C2_central_bank.md (D-103). Nada aqui move dinheiro.
 
-#include "central_bank.h"
+#include "../../central_bank.h"
 
-#include "city_gov.h"
-#include "exchange.h"
-#include "sim_constants.h"
+#include "../../city_gov.h"
+#include "../../exchange.h"
+#include "../../sim_constants.h"
 
 #include <algorithm>
 #include <cmath>

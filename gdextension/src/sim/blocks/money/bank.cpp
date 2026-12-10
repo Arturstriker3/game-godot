@@ -3,16 +3,16 @@
 // número: taxas vêm da política monetária da moeda (C2b1), nomes de banks.json
 // e todo parâmetro de regra é default de jogo declarado.
 
-#include "bank.h"
+#include "../../bank.h"
 
-#include "balance.h"
-#include "bank_crisis.h"
-#include "bop.h"
-#include "deposit.h"
-#include "exchange.h"
-#include "monetary.h"
-#include "sim_constants.h"
-#include "treasury.h"
+#include "../../balance.h"
+#include "../../bank_crisis.h"
+#include "../../bop.h"
+#include "../../deposit.h"
+#include "../../exchange.h"
+#include "../../monetary.h"
+#include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>

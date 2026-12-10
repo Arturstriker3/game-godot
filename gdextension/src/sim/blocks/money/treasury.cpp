@@ -1,6 +1,6 @@
 // R1b - Tesouro Nacional + orcamento regional. C++ puro (STL), sem godot_cpp
 // em sim/. Ver o contrato em treasury.h e a doc em docs/economy/rework/R1.md.
-#include "treasury.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>

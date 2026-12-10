@@ -1,12 +1,12 @@
 // Módulo de domínio: fiscal — equalização fiscal nacional e dividendos
 // (S14 do docs/economy/core_refactor_plan.md).
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "city_gov.h"
-#include "profiling.h"
-#include "sim_constants.h"
-#include "sim_labor.h"
+#include "../../city_gov.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../sim_labor.h"
 
 #include <algorithm>
 #include <array>

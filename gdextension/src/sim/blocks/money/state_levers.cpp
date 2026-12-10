@@ -1,12 +1,12 @@
 // R1c (QA t177) - alavancas A3 explicitas sob `firms_own_cash`: o dinheiro sai
 // do Tesouro Nacional, nunca do orcamento regional (limite, nao caixa). Ver o
 // contrato em state_levers.h e a doc em docs/economy/rework/R1.md (R1c-D3).
-#include "state_levers.h"
+#include "../../state_levers.h"
 
-#include "bank.h"
-#include "sim_core.h"
-#include "treasury.h"
-#include "world_state.h"
+#include "../../bank.h"
+#include "../../sim_core.h"
+#include "../../treasury.h"
+#include "../../world_state.h"
 
 #include <algorithm>
 #include <cstddef>

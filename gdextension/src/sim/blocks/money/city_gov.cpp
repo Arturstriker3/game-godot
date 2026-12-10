@@ -12,14 +12,14 @@
 // do CAIXA DA PREFEITURA; moradia social chama `housing::start_social_housing`
 // (projeto de moradia do W3, dono GOVERNMENT). Os `CityGovProject` locais ficam
 // apenas para LER saves escritos antes desta integração.
-#include "city_gov.h"
+#include "../../city_gov.h"
 
-#include "bank.h"
-#include "housing.h"
-#include "sim_constants.h"
-#include "sim_core.h"
-#include "treasury.h"
-#include "urban_land.h"
+#include "../../bank.h"
+#include "../../housing.h"
+#include "../../sim_constants.h"
+#include "../../sim_core.h"
+#include "../../treasury.h"
+#include "../../urban_land.h"
 
 #include <algorithm>
 #include <cmath>

@@ -44,8 +44,8 @@ add_library(opengs_sim STATIC
     src/sim/profiling.cpp
     src/sim/sim_core.cpp
     src/sim/sim_day.cpp
-    src/sim/bop.cpp
-    src/sim/exchange.cpp
+    src/sim/blocks/money/bop.cpp
+    src/sim/blocks/money/exchange.cpp
     src/sim/blocks/logistics/arrival.cpp
     src/sim/blocks/logistics/fleets.cpp
     src/sim/blocks/logistics/freight.cpp
@@ -65,14 +65,14 @@ add_library(opengs_sim STATIC
     src/sim/blocks/production/efficiency.cpp
     src/sim/blocks/agri/agriculture.cpp
     src/sim/balance.cpp
-    src/sim/bank.cpp
-    src/sim/bank_crisis.cpp
-    src/sim/deposit.cpp
+    src/sim/blocks/money/bank.cpp
+    src/sim/blocks/money/bank_crisis.cpp
+    src/sim/blocks/money/deposit.cpp
     src/sim/blocks/crisis/crisis.cpp
     src/sim/ai_brain.cpp
-    src/sim/stock.cpp
-    src/sim/central_bank.cpp
-    src/sim/monetary.cpp
+    src/sim/blocks/money/stock.cpp
+    src/sim/blocks/money/central_bank.cpp
+    src/sim/blocks/money/monetary.cpp
     src/sim/blocks/agri/storage.cpp
     src/sim/blocks/market/price_day.cpp
     src/sim/blocks/market/clamp.cpp
@@ -91,10 +91,10 @@ add_library(opengs_sim STATIC
     src/sim/services.cpp
     src/sim/day0_realistic.cpp
     src/sim/food_price_anchor.cpp
-    src/sim/fiscal.cpp
-    src/sim/treasury.cpp
-    src/sim/state_levers.cpp
-    src/sim/fx.cpp
+    src/sim/blocks/money/fiscal.cpp
+    src/sim/blocks/money/treasury.cpp
+    src/sim/blocks/money/state_levers.cpp
+    src/sim/blocks/money/fx.cpp
     src/sim/blocks/crisis/investment.cpp
     src/sim/blocks/production/industry_investment.cpp
     src/sim/blocks/production/plant_maintenance.cpp
@@ -106,7 +106,7 @@ add_library(opengs_sim STATIC
     src/sim/blocks/people/migration.cpp
     src/sim/property.cpp
     src/sim/urban_land.cpp
-    src/sim/city_gov.cpp
+    src/sim/blocks/money/city_gov.cpp
     src/sim/housing.cpp
     src/sim/blocks/people/informal.cpp
     src/sim/blocks/people/dissatisfaction.cpp

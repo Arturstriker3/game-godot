@@ -1,11 +1,11 @@
 // C2b2 — regimes de câmbio, padrão monetário e ouro físico (D-106).
 // Ver docs/economy/C2b2_fx_gold.md.
-#include "exchange.h"
+#include "../../exchange.h"
 
-#include "bop.h"
-#include "central_bank.h"
-#include "sim_constants.h"
-#include "storage.h"
+#include "../../bop.h"
+#include "../../central_bank.h"
+#include "../../sim_constants.h"
+#include "../../storage.h"
 
 #include <algorithm>
 #include <cmath>
