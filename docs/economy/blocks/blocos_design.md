@@ -344,7 +344,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F7.2** | Consumo: `consume_1c.json` (Maslow, orçamento, cesta, satisfação) + contrato — **entregue** (ver `README.md` §7.23) | M | bloco testável |
 | **F8.1** | Mercado: mover `trade.cpp`, `prices.cpp`, `prices_cost.cpp` para `blocks/market/` — **entregue** (`79bc448f`; ver `README.md` §7.24) | S | pasta |
 | **F8.2** | Mercado: separar `trade.cpp` em `food_trade.cpp`, `goods_trade.cpp`, `national.cpp`, `world.cpp` (funções inteiras) — **entregue** (`64e83052`; ver `README.md` §7.26) | L | 4 TUs |
-| **F8.3** | Mercado: separar `b2b.cpp`, `arbitrage.cpp`, `phase.cpp` (`phase_trade`) — funções inteiras; mover scratch (`open_prices_`, `arb_stats_`, `food_*`, `b2b_*`) para `MarketScratch` | L | 3 TUs + scratch |
+| **F8.3** | Mercado: separar `b2b.cpp`, `arbitrage.cpp`, `phase.cpp` (`phase_trade`) — funções inteiras; mover scratch (`open_prices_`, `arb_stats_`, `food_*`, `b2b_*`) para `MarketScratch` — **entregue nos 3 TUs** (`2b348ed9`; ver `README.md` §7.27); o scratch **ficou adiado** (só com mudança em `sim_core.h` e/ou layout do save) | L | 3 TUs + scratch |
 | **F8.4** | Mercado: separar `prices.cpp` em `price_day.cpp` (`phase_prices`) e `clamp.cpp` (`phase_clamp`); `cost.cpp` (`prices_cost`) | M | 3 TUs |
 | **F8.5** | Mercado: fixture e contrato de cobertura (nacional, mundial, B2B, arbitragem, clamp) — **entregue** (ver `README.md` §7.25; fixture nova `market_full.json`, 12 casos + contrato de 5 fases) | L | bloco testável |
 | **F9.1** | Dinheiro: mover `bank.cpp`, `bank_crisis.cpp`, `central_bank.cpp`, `monetary.cpp`, `deposit.cpp`, `treasury.cpp`, `fiscal.cpp`, `fx.cpp`, `exchange.cpp`, `bop.cpp`, `stock.cpp`, `city_gov.cpp`, `state_levers.cpp` para `blocks/money/` | M | pasta (13 TUs) |
@@ -355,7 +355,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 
 **Total: 3 (fundação) + 28 (blocos F1–F9) + 2 (kernel/telas) = 33 passos.** Com folga para imprevistos (fixtures que revelam acoplamento), **~43**. Os maiores (F3.2, F5.2, F6.3, F7.1, F8.2/F8.3, F9.2) são os candidatos a "L"; o resto é S/M.
 
-> Nota de rótulo (10/12/2026): a rodada documentada em `README.md` §7.25 executou a **cobertura** (linha **F8.5**). O pedido chegou rotulado "F8.2", mas a linha **F8.2** literal (separar `trade.cpp` em `food_trade.cpp`, `goods_trade.cpp`, `national.cpp` e `world.cpp`) **não** foi feita e **continua pendente** — ela não cresce casos de teste, só troca 1 TU por 4.
+> Nota de rótulo (10/12/2026): a rodada documentada em `README.md` §7.25 executou a **cobertura** (linha **F8.5**). O pedido chegou rotulado "F8.2", mas a linha **F8.2** literal (separar `trade.cpp` em `food_trade.cpp`, `goods_trade.cpp`, `national.cpp` e `world.cpp`) **não** foi feita naquela rodada; foi entregue depois em `64e83052` (§7.26) e a separação do que sobrou veio em `2b348ed9` (§7.27), com o scratch ainda adiado (ver §7.27).
 
 ### 4.4 Por que essa ordem (e não começar pelo mercado)
 
