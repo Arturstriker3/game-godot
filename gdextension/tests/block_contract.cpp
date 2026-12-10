@@ -259,6 +259,13 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_social();
 		return true;
 	}
+	if (name == "phase_income") {
+		// B2 (F7.2): a porta do dia do bloco Consumo. Aloca a renda por
+		// quintil, compra a cesta (split/legado), sobe a escada de Maslow e
+		// fecha a poupanca das familias; so' leitura/escrita publica.
+		core.phase_income();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }

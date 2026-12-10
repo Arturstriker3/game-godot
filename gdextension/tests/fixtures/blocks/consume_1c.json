@@ -1,0 +1,132 @@
+{
+  "meta": {
+    "id": "consume_1c",
+    "purpose": "Fixture sintetica do bloco B2 (Consumo e Cesta) para F7.2. NAO e dado de jogo: 1 nacao (AAA), 1 cidade (CONS), 4 bens de teste (wheat = cesta alimentar, cloth = duravel, service_home e service_lux = os dois servicos do nivel superior), 3 niveis de necessidade (basic: comida + roupa; life: 1 servico; luxury: 1 servico), 5 quintis com renda/patrimonio declarados e coortes 8x5 semeadas pelas portas publicas. Os numeros existem SO como andaime de teste: a renda baixa de proposito deixa vida/luxo parcialmente pagos (para a ordem de Maslow ser observavel em milissegundos) e a renda alta e' injetada pelo proprio caso, nunca por esta fixture. Nenhum arquivo em data/definitions/ e' lido. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 4,
+    "names": ["wheat", "cloth", "service_home", "service_lux"],
+    "base_prices": [40, 50, 10, 20],
+    "sectors": ["agriculture", "textile", "services", "services"],
+    "durable": [false, true, false, false]
+  },
+  "day": 0,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "seed_strata": false,
+  "food_products": ["wheat"],
+  "cities": [
+    {
+      "id": "CONS",
+      "name": "Consumption",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 20000,
+      "simulation_population": 20000,
+      "firm_cash": 10000,
+      "service_cash": 0,
+      "government_budget": 0,
+      "pop_savings": 0,
+      "markets": {
+        "wheat": {"price": 40, "stock": 10000},
+        "cloth": {"price": 50, "stock": 1000},
+        "service_home": {"price": 10, "stock": 1000},
+        "service_lux": {"price": 20, "stock": 1000}
+      }
+    }
+  ],
+  "consumption": {
+    "rework": {
+      "maslow": true,
+      "cohorts": true
+    },
+    "age_structure": [
+      {
+        "nation": "AAA",
+        "bands": [0.24, 0.17, 0.30, 0.20, 0.09],
+        "frac_18_49": 0.45,
+        "births_per_1000": 20.0,
+        "deaths_per_1000": 8.0,
+        "tfr": 2.4
+      }
+    ],
+    "age_structure8": [
+      {
+        "nation": "AAA",
+        "bands": [0.20, 0.12, 0.16, 0.16, 0.14, 0.10, 0.07, 0.05],
+        "female_share": [0.49, 0.49, 0.50, 0.50, 0.51, 0.51, 0.52, 0.53],
+        "births_per_1000": 20.0,
+        "deaths_per_1000": 8.0,
+        "tfr": 2.4
+      }
+    ],
+    "strata": {
+      "income_share": [0.08, 0.13, 0.18, 0.24, 0.37]
+    },
+    "needs": {
+      "loaded": true,
+      "food_level": 0,
+      "durable_decay": 0.001,
+      "levels": [
+        {
+          "id": "basic",
+          "priority": 1,
+          "weight": 0.6,
+          "categories": [
+            {
+              "id": "food",
+              "per_capita_day": 0.0003,
+              "substitutes": ["wheat"],
+              "equivalence": [1.0]
+            },
+            {
+              "id": "clothing",
+              "per_capita_day": 0.00002,
+              "substitutes": ["cloth"],
+              "equivalence": [1.0]
+            }
+          ]
+        },
+        {
+          "id": "life",
+          "priority": 2,
+          "weight": 0.3,
+          "categories": [
+            {
+              "id": "home_service",
+              "per_capita_day": 0.001,
+              "substitutes": ["service_home"],
+              "equivalence": [1.0]
+            }
+          ]
+        },
+        {
+          "id": "luxury",
+          "priority": 3,
+          "weight": 0.1,
+          "categories": [
+            {
+              "id": "premium_service",
+              "per_capita_day": 0.001,
+              "substitutes": ["service_lux"],
+              "equivalence": [1.0]
+            }
+          ]
+        }
+      ]
+    },
+    "income": {
+      "wage_income": 300.0,
+      "wage_income_by_level": [100.0, 100.0, 100.0],
+      "wage_by_level": [4.0, 6.0, 10.0],
+      "capital_income": 0.0,
+      "rent_income": 0.0
+    },
+    "durable_stock": {
+      "cloth": 1000.0
+    }
+  }
+}

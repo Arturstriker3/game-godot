@@ -7,6 +7,7 @@
 #include "sim/efficiency.h"
 #include "sim/save_definitions.h"
 #include "sim/save_value.h"
+#include "sim/sim_constants.h"
 #include "sim/storage.h"
 
 #include <algorithm>
@@ -175,6 +176,72 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				ws.food_products.push_back(product_index);
 				ws.food_factors.push_back(1.0);
 			}
+		}
+	}
+
+	// 3b. Necessidades (Maslow) declaradas (opcional, F7.2 / B2). O bloco
+	// `consumption.needs` entra pela MESMA porta do save (`definitions_from`):
+	// no fixture os substitutos sao NOME do bem; o parser do save usa INDICE,
+	// entao a conversao acontece aqui, como nas receitas. Sem a chave,
+	// `needs_loaded` fica false e nenhuma fixture anterior muda.
+	const save::Value& consumption = field(root, "consumption");
+	if (consumption.get_type() == save::Value::DICTIONARY) {
+		const save::Value& needs = field(consumption, "needs");
+		if (needs.get_type() == save::Value::DICTIONARY) {
+			save::Value block = save::Value::make_object();
+			save::Value need_block = save::Value::make_object();
+			need_block["loaded"] = save::Value(true);
+			need_block["food_level"] = save::Value(static_cast<int>(
+				number(needs, "food_level", 0.0)));
+			need_block["durable_decay"] = save::Value(number(needs,
+				"durable_decay", 0.0));
+			save::Value levels = save::Value::make_array();
+			const save::Value& level_rows = field(needs, "levels");
+			for (int index = 0; index < level_rows.size(); ++index) {
+				const save::Value& row = level_rows[index];
+				save::Value level = save::Value::make_object();
+				level["id"] = save::Value(text(row, "id"));
+				level["priority"] = save::Value(static_cast<int>(
+					number(row, "priority", 1.0)));
+				level["weight"] = save::Value(number(row, "weight", 1.0));
+				save::Value categories = save::Value::make_array();
+				const save::Value& category_rows = field(row, "categories");
+				for (int slot = 0; slot < category_rows.size(); ++slot) {
+					const save::Value& source = category_rows[slot];
+					save::Value category = save::Value::make_object();
+					category["id"] = save::Value(text(source, "id"));
+					category["per_capita_day"] = save::Value(
+						number(source, "per_capita_day", 0.0));
+					const save::Value& substitutes = field(source,
+						"substitutes");
+					save::Value indexes = save::Value::make_array();
+					for (int item = 0; item < substitutes.size(); ++item) {
+						const int product_index = product(static_cast<std::string>(
+							save::String(substitutes[item])));
+						if (product_index < 0) {
+							throw std::runtime_error(
+								"block_world: bem da necessidade ausente: "
+								+ static_cast<std::string>(
+									save::String(substitutes[item])));
+						}
+						indexes.append(save::Value(product_index));
+					}
+					category["substitutes"] = indexes;
+					const save::Value& equivalence = field(source,
+						"equivalence");
+					save::Value factors = save::Value::make_array();
+					for (int item = 0; item < equivalence.size(); ++item) {
+						factors.append(save::Value(double(equivalence[item])));
+					}
+					category["equivalence"] = factors;
+					categories.append(category);
+				}
+				level["categories"] = categories;
+				levels.append(level);
+			}
+			need_block["levels"] = levels;
+			block["needs"] = need_block;
+			save::definitions_from(ws, block);
 		}
 	}
 
@@ -851,6 +918,132 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		if (region_declared && flag(people, "seed_region", true)) {
 			for (City& city : ws.cities) {
 				core.seed_region(city);
+			}
+		}
+	}
+
+	// 13f. Consumo declarado (opcional, F7.2 / B2). O bloco `consumption` e'
+	// estado de TESTE do bloco de consumo: as flags de pessoas (Maslow +
+	// coortes) entram pelo mesmo setter do jogo (`set_people_rework`), a
+	// estrutura de 8 faixas e' a definicao estatica do `WorldState`, a
+	// demografia/perfil/quintis passam pelas portas publicas
+	// (`apply_demography`, `seed_strata`, `init_pop_needs`) e a renda fixa por
+	// estrato e' declarada no fixture (as fases economicas nao rodam aqui).
+	// Sem a chave, nada muda nas fixtures anteriores.
+	if (consumption.get_type() == save::Value::DICTIONARY) {
+		PeopleRework flags;
+		const save::Value& rework = field(consumption, "rework");
+		flags.maslow = flag(rework, "maslow", flags.maslow);
+		flags.cohorts = flag(rework, "cohorts", flags.cohorts);
+		if (flags.maslow) {
+			// Curvas PROVISORIAS DECLARADAS do proprio nucleo (sim_constants.h),
+			// as mesmas que o load exige validas para o braco Maslow.
+			for (int level = 0; level < 3; ++level) {
+				flags.maslow_elasticity[level] = kMaslowElasticity[level];
+				flags.maslow_income_exponent[level] =
+					kMaslowIncomeExponent[level];
+			}
+			flags.maslow_elasticity_valid = true;
+			flags.maslow_income_exponent_valid = true;
+		}
+		core.set_people_rework(flags);
+
+		// Estrutura etaria de 5 faixas: mesma porta do save do bloco Pessoas.
+		const save::Value& ages = field(consumption, "age_structure");
+		if (ages.get_type() == save::Value::ARRAY) {
+			save::Value block = save::Value::make_object();
+			block["age_structure"] = ages;
+			save::definitions_from(ws, block);
+		}
+
+		// Coortes 8 faixas: definicao estatica do `WorldState` (nao e' save).
+		const save::Value& cohort_rows = field(consumption, "age_structure8");
+		for (int index = 0; index < cohort_rows.size(); ++index) {
+			const save::Value& row = cohort_rows[index];
+			AgeStructure8 structure;
+			const save::Value& bands = field(row, "bands");
+			for (int band = 0; band < kCohortBands; ++band) {
+				structure.band[band] = band < bands.size()
+					? double(bands[band]) : 0.0;
+			}
+			const save::Value& women = field(row, "female_share");
+			for (int band = 0; band < kCohortBands; ++band) {
+				structure.female_share[band] = band < women.size()
+					? double(women[band]) : 0.5;
+			}
+			structure.births_per_1000 = number(row, "births_per_1000", 0.0);
+			structure.deaths_per_1000 = number(row, "deaths_per_1000", 0.0);
+			structure.tfr = number(row, "tfr", 0.0);
+			structure.valid = true;
+			ws.age_structures8[text(row, "nation")] = structure;
+		}
+
+		const save::Value& income = field(consumption, "income");
+		const save::Value& strata = field(consumption, "strata");
+		const save::Value& durable = field(consumption, "durable_stock");
+		for (City& city : ws.cities) {
+			// Demografia e quintis pelas portas publicas do nucleo. A renda
+			// total de poupanca declarada entra antes da reparticao (o
+			// `seed_strata` distribui pela share de renda).
+			city.pop.savings = number(consumption, "savings",
+				city.pop.savings);
+			if (flag(consumption, "demography", true)) {
+				core.apply_demography(city);
+			}
+			double shares[kIncomeStrata] = {};
+			const save::Value& share_list = field(strata, "income_share");
+			const bool has_shares = share_list.size() >= kIncomeStrata;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				shares[s] = has_shares ? double(share_list[s])
+					: 1.0 / double(kIncomeStrata);
+			}
+			core.seed_strata(city, has_shares ? shares : nullptr);
+			// Dimensiona as visoes de necessidade (level_*/durable_stock) como
+			// no caminho real; sem isso as fases de Maslow nao tem onde ler.
+			core.init_pop_needs(city.pop);
+
+			// Renda fixa declarada por nivel de educacao (andaime do teste:
+			// as fases de trabalho/comercio nao rodam nesta fixture).
+			city.pop.wage_income = number(income, "wage_income",
+				city.pop.wage_income);
+			const save::Value& wage_by_level_rows = field(income,
+				"wage_income_by_level");
+			for (int level = 0; level < kEducationLevels; ++level) {
+				if (level < wage_by_level_rows.size()) {
+					city.pop.wage_income_by_level[level] =
+						double(wage_by_level_rows[level]);
+				}
+				const save::Value& wage_rows = field(income, "wage_by_level");
+				if (level < wage_rows.size()) {
+					city.pop.wage_by_level[level] = double(wage_rows[level]);
+				}
+			}
+			city.capital_income_next = number(income, "capital_income",
+				city.capital_income_next);
+			city.rent_income_next = number(income, "rent_income",
+				city.rent_income_next);
+
+			// Patrimonio por quintil (opcional): se declarado, o escalar e' a
+			// soma (dinheiro do mundo conservado).
+			const save::Value& savings_rows = field(strata, "savings");
+			if (savings_rows.size() >= kIncomeStrata) {
+				double total = 0.0;
+				for (int s = 0; s < kIncomeStrata; ++s) {
+					city.pop.stratum_savings[s] = double(savings_rows[s]);
+					total += std::max(0.0, city.pop.stratum_savings[s]);
+				}
+				city.pop.savings = total;
+			}
+
+			// Estoque de duraveis por NOME do bem (posse declarada).
+			for (const auto& entry : durable.entries()) {
+				const int product_index = product(entry.first);
+				if (product_index >= 0 && product_index
+						< static_cast<int>(city.pop.durable_stock.size())) {
+					city.pop.durable_stock[
+						static_cast<std::size_t>(product_index)] =
+						double(entry.second);
+				}
 			}
 		}
 	}

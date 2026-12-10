@@ -74,8 +74,9 @@ bool load_contract(const std::string& path, WriteContract& out,
 // (B6), `phase_agriculture` e `phase_storage` (B7), `phase_arrival` e
 // `phase_fleet` (B8), `phase_crisis` (B9), `phase_production` e `phase_raw`
 // (B3), `phase_labor`, `phase_demography`, `phase_strata`, `phase_migration` e
-// `phase_social` (B1/B2/B4/B7). Nomes desconhecidos devolvem false com `error`
-// preenchido — o teste de contrato nunca inventa uma fase.
+// `phase_social` (B1/B2/B4/B7) e `phase_income` (B2/Consumo). Nomes
+// desconhecidos devolvem false com `error` preenchido — o teste de contrato
+// nunca inventa uma fase.
 bool run_block_phase(SimCore& core, const std::string& name,
 	std::string& error);
 
