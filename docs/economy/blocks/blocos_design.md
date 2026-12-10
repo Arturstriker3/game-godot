@@ -348,7 +348,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F8.4** | Mercado: separar `prices.cpp` em `price_day.cpp` (`phase_prices` + `price_demand_scale`) e `clamp.cpp` (`phase_clamp`); `cost.cpp` (`prices_cost`) — **entregue** (`9ec60e6a`; ver `README.md` §7.28) | M | 3 TUs |
 | **F8.5** | Mercado: fixture e contrato de cobertura (nacional, mundial, B2B, arbitragem, clamp) — **entregue** (ver `README.md` §7.25; fixture nova `market_full.json`, 12 casos + contrato de 5 fases) | L | bloco testável |
 | **F9.1** | Dinheiro: mover `bank.cpp`, `bank_crisis.cpp`, `central_bank.cpp`, `monetary.cpp`, `deposit.cpp`, `treasury.cpp`, `fiscal.cpp`, `fx.cpp`, `exchange.cpp`, `bop.cpp`, `stock.cpp`, `city_gov.cpp`, `state_levers.cpp` para `blocks/money/` — **entregue** (`git mv` verbatim das 13 TUs; ver `README.md` §7.29) | M | pasta (13 TUs) |
-| **F9.2** | Dinheiro: separar `bank.cpp` (2.813) em `bank_credit.cpp`, `bank_capital.cpp`, `bank_seed.cpp`, `bank_period.cpp` (funções inteiras) | L | 4 TUs |
+| **F9.2** | Dinheiro: separar `bank.cpp` (2.813) em `bank_credit.cpp`, `bank_capital.cpp`, `bank_seed.cpp`, `bank_period.cpp` (funções inteiras) - **entregue** (`63371794`; ver `README.md` §7.30) | L | 4 TUs |
 | **F9.3** | Dinheiro: `money_1n.json` (crédito, sweep, resolução, orçamento, câmbio) + contrato | L | bloco testável |
 | **K1** | Contrato de status por bloco: `docs/economy/blocks/status_contract.md` + fixtures UI (`tools/ui_fixtures/*.json`) | M | telas preparadas |
 | **K2** | Auditoria final: include graph, `blocks/README` fechado, remover includes órfãos; rodar `-Tier pr` (90 d) | M | fecho da fase |
