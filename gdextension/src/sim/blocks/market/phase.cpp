@@ -4,22 +4,8 @@
 // corpo foi reescrita, renomeada ou reordenada.
 #include "../../sim_core.h"
 
-#include "../../agriculture_demand.h"
-#include "../../bop.h"
-#include "../../crisis.h"
-#include "../../goods_seed.h"
-#include "../../blocks/power/power_internal.h"
 #include "../../profiling.h"
-#include "../../sim_constants.h"
-#include "../../sim_labor.h"
-#include "market_internal.h"
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <iterator>
 
 namespace ogs {
 

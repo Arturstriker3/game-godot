@@ -3,21 +3,12 @@
 // SimCore: record_plant_layoffs, refresh_income_classes, update_wages, apply_labor_profile.
 #include "../../sim_core.h"
 
-#include "../../bank.h"
-#include "../../cohorts.h"
-#include "../../education.h"
-#include "../../employment.h"
-#include "../../investment_endogenous.h"
-#include "../../monetary.h"
-#include "../../profiling.h"
 #include "../../sim_constants.h"
 #include "../../sim_labor.h"
-#include "../../services_demand.h"
-#include "../../underemployment.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstddef>
 
 namespace ogs {
 void SimCore::record_plant_layoffs(City& city, const Building& building) {

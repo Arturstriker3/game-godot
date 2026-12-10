@@ -30,6 +30,7 @@
 #include "../../urban_types.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 
 namespace ogs {

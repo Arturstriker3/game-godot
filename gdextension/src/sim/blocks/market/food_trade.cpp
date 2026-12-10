@@ -11,7 +11,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <iterator>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace ogs {
 

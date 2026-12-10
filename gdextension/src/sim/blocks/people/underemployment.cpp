@@ -13,7 +13,6 @@
 #include "../../underemployment.h"
 
 #include <algorithm>
-#include <cmath>
 
 namespace ogs {
 

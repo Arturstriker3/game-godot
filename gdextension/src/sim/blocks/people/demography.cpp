@@ -15,11 +15,10 @@
 #include "../../sim_core.h"
 
 #include "../../cohorts.h"
-#include "../../profiling.h"
 #include "../../sim_constants.h"
 
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
 
 namespace ogs {
 

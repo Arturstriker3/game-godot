@@ -4,7 +4,6 @@
 #include "../../sim_core.h"
 
 #include "../../bank.h"
-#include "../../cohorts.h"
 #include "../../education.h"
 #include "../../employment.h"
 #include "../../investment_endogenous.h"
@@ -16,8 +15,10 @@
 #include "../../underemployment.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstddef>
+#include <string>
+#include <vector>
 
 namespace ogs {
 void SimCore::phase_labor() {

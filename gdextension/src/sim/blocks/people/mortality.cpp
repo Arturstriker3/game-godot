@@ -13,10 +13,7 @@
 
 #include "../../sim_core.h"
 
-#include "../../informality_endogenous.h"
-#include "../../services_demand.h"
 #include "../../sim_constants.h"
-#include "../../sim_labor.h"
 
 #include <algorithm>
 #include <cmath>

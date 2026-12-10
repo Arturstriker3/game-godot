@@ -7,6 +7,10 @@
 #include "../../sim_constants.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace ogs {
 

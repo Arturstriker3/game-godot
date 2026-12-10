@@ -7,11 +7,9 @@
 
 #include "../../profiling.h"
 #include "../../sim_constants.h"
-#include "../../sim_labor.h"
 
 #include <algorithm>
-#include <array>
-#include <cmath>
+#include <cstddef>
 
 #include "market_internal.h"
 
