@@ -336,7 +336,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F5.3** | Produção: `prod_1c.json` (fazenda/fábrica/mina) + rampa/insumo/falência + contrato — **entregue** (ver `README.md` §7.17) | M | bloco testável |
 | **F6.1** | Pessoas: mover `demography.cpp`, `cohorts.cpp`, `strata.cpp`, `migration.cpp`, `underemployment.cpp` para `blocks/people/` — **entregue** (ver `README.md` §7.18) | S | pasta |
 | **F6.2** | Pessoas: separar `labor.cpp` em `labor_day.cpp` (fase + `labor_day`) e `wages.cpp` (`update_wages`/`apply_labor_profile`) — **entregue** (ver `README.md` §7.19) | M | 2 TUs |
-| **F6.3** | Pessoas: separar `informality.cpp` em `informal.cpp`, `dissatisfaction.cpp` (`phase_social`), `mortality.cpp` | L | 3 TUs |
+| **F6.3** | Pessoas: separar `informality.cpp` em `informal.cpp`, `dissatisfaction.cpp` (`phase_social`), `mortality.cpp` — **entregue** (ver `README.md` §7.20) | L | 3 TUs |
 | **F6.4** | Pessoas: `people_1c.json` 240 mini-dias (emprego, salário, migração, insatisfação) + contrato | M | bloco testável |
 | **F7.1** | Consumo: mover `consumption.cpp` para `blocks/consumption/`; separar `income.cpp`, `basket.cpp`, `maslow.cpp`, `consume.cpp` (funções inteiras) | L | 4 TUs |
 | **F7.2** | Consumo: `consume_1c.json` (Maslow, orçamento, cesta, satisfação) + contrato | M | bloco testável |
@@ -550,7 +550,7 @@ Contagens do mundo: **849 cidades**, **179 nações**, **125 bens** (`goods_data
 - `sim_core.cpp`: prologue 958, reset 1118, accounting 1288, invariants 1771, restore 1801, check_invariants 1919, money_total 692, rebuild_indexes 578, snapshot 836.
 - `production.cpp`: phase_production 102, phase_raw 1273, pick_recipe 50, mine helpers 1392-1472.
 - `consumption.cpp`: phase_income 301, allocate_maslow 1291, consume_food_basket_split 67, consume_* 2063-2344.
-- `labor.cpp`: phase_labor 23, labor_day 373, update_wages 1278, apply_labor_profile 1415.
+- `blocks/people/labor_day.cpp`: phase_labor 23, labor_day 373; `blocks/people/wages.cpp`: record_plant_layoffs 23, refresh_income_classes 52, update_wages 109, apply_labor_profile 246 (linhas **medidas nos TUs** do F6.2, não no antigo `labor.cpp`).
 - `trade.cpp`: trade_b2b_contracts 315, trade_food 829, trade_goods 1972, phase_national 2559, trade_national 2713, phase_world 2964, trade_world 2968, build_offer_ladder 3231, trade_arbitrage 3692, phase_trade 4356.
 - `prices.cpp`: phase_prices 45, phase_clamp 218.
 - `logistics.cpp`: arrival 775, fleet 823, init_fleets 445, ports 91-289.
