@@ -350,8 +350,8 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F9.1** | Dinheiro: mover `bank.cpp`, `bank_crisis.cpp`, `central_bank.cpp`, `monetary.cpp`, `deposit.cpp`, `treasury.cpp`, `fiscal.cpp`, `fx.cpp`, `exchange.cpp`, `bop.cpp`, `stock.cpp`, `city_gov.cpp`, `state_levers.cpp` para `blocks/money/` — **entregue** (`git mv` verbatim das 13 TUs; ver `README.md` §7.29) | M | pasta (13 TUs) |
 | **F9.2** | Dinheiro: separar `bank.cpp` (2.813) em `bank_credit.cpp`, `bank_capital.cpp`, `bank_seed.cpp`, `bank_period.cpp` (funções inteiras) - **entregue** (`63371794`; ver `README.md` §7.30) | L | 4 TUs |
 | **F9.3** | Dinheiro: `money_1n.json` (crédito, sweep, resolução, orçamento, câmbio) + contrato — **entregue** (ver `README.md` §7.31; 14 casos + contrato de 5 fases/45 folhas) | L | bloco testável |
-| **K1** | Contrato de status por bloco: `docs/economy/blocks/status_contract.md` + fixtures UI (`tools/ui_fixtures/*.json`) | M | telas preparadas |
-| **K2** | Auditoria final: include graph, `blocks/README` fechado, remover includes órfãos; rodar `-Tier pr` (90 d) | M | fecho da fase |
+| **K1** | Contrato de status por bloco: `docs/economy/blocks/status_contract.md` + fixtures UI (`tools/ui_fixtures/*.json`) — **pendente** (contrato de status, não feito; ver `README.md` §7.32 "Nota de rótulo") | M | telas preparadas |
+| **K2** | Auditoria final: include graph reduzido ao uso real — **entregue** (ver `README.md` §7.32, 4 commits); resta `blocks/README` fechado + `-Tier pr` (90 d) | M | fecho da fase |
 
 **Total: 3 (fundação) + 28 (blocos F1–F9) + 2 (kernel/telas) = 33 passos.** Com folga para imprevistos (fixtures que revelam acoplamento), **~43**. Os maiores (F3.2, F5.2, F6.3, F7.1, F8.2/F8.3, F9.2) são os candidatos a "L"; o resto é S/M.
 
