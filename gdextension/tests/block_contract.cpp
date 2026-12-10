@@ -239,6 +239,26 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_raw();
 		return true;
 	}
+	if (name == "phase_labor") {
+		core.phase_labor();
+		return true;
+	}
+	if (name == "phase_demography") {
+		core.phase_demography();
+		return true;
+	}
+	if (name == "phase_strata") {
+		core.phase_strata();
+		return true;
+	}
+	if (name == "phase_migration") {
+		core.phase_migration();
+		return true;
+	}
+	if (name == "phase_social") {
+		core.phase_social();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }

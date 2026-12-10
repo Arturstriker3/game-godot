@@ -193,6 +193,10 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		city.population = number(row, "population");
 		city.simulation_population = number(row, "simulation_population",
 			city.population);
+		// Valor adicionado do dia (F6.4): o salario do bloco Pessoas ancora na
+		// parcela do trabalho sobre `city.gdp`; a fixture de teste declara o
+		// valor porque as fases economicas (producao/comercio) nao rodam aqui.
+		city.gdp = number(row, "gdp", city.gdp);
 		city.firm_cash = number(row, "firm_cash");
 		city.service_cash = number(row, "service_cash");
 		city.government_budget = number(row, "government_budget");
@@ -767,6 +771,87 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			}
 			target->stage_mined_kt = number(row, "stage_mined_kt",
 				target->stage_mined_kt);
+		}
+	}
+
+	// 13e. Pessoas declaradas (opcional, F6.4 / B1-B2-B4-B7). O bloco `people`
+	// e' estado de TESTE do bloco Pessoas: a definicao estatica (estrutura
+	// etaria) entra pela MESMA porta do save (`definitions_from`), o perfil de
+	// trabalho pela porta publica (`apply_labor_profile`), a regiao (interior da
+	// cidade-polo) pelos campos do `Region` + `seed_region` e a vaga de moradia
+	// pelo `ws.housing` (a migracao B4 so' acolhe quem tem unidade vazia).
+	// Nenhum numero daqui e' dado de jogo: os defaults sao os do struct e toda
+	// fixture anterior (sem a chave) continua identica.
+	const save::Value& people = field(root, "people");
+	if (people.get_type() == save::Value::DICTIONARY) {
+		// Estrutura etaria (definicao estatica, nao estado do dia). Declarada no
+		// topo do fixture, como o `age_structure` do save.
+		const save::Value& ages = field(root, "age_structure");
+		if (ages.get_type() == save::Value::ARRAY) {
+			save::Value block = save::Value::make_object();
+			block["age_structure"] = ages;
+			save::definitions_from(ws, block);
+		}
+
+		// Estoque de moradia por cidade: unidades vazias (vaga que a migracao
+		// respeita), domicilios e populacao de ancora da mesma base.
+		const save::Value& housing = field(people, "housing");
+		if (housing.get_type() == save::Value::DICTIONARY) {
+			ws.housing.assign(ws.cities.size(), CityHousing());
+			for (CityHousing& house : ws.housing) {
+				const save::Value& vacancy = field(housing, "vacancy");
+				const int slots = std::min(static_cast<int>(TIER_COUNT),
+					vacancy.size());
+				for (int tier = 0; tier < slots; ++tier) {
+					house.vacancy[tier] = double(vacancy[tier]);
+				}
+				house.households = number(housing, "households",
+					house.households);
+				house.pop_anchor = number(housing, "pop_anchor",
+					house.pop_anchor);
+			}
+		}
+
+		// Interior da cidade-polo. A regiao declarada vale para TODAS as cidades
+		// da fixture (o passo usa 1c); sem a chave, `Region` fica no default
+		// (`ready = false`), que faz `phase_migration` ser inerte.
+		const save::Value& region = field(people, "region");
+		const bool region_declared =
+			region.get_type() == save::Value::DICTIONARY;
+		if (region_declared) {
+			for (City& city : ws.cities) {
+				Region& interior = city.region;
+				interior.ready = flag(region, "ready", true);
+				interior.region_pop = number(region, "population",
+					interior.region_pop);
+				interior.income = number(region, "income",
+					interior.income);
+				interior.urban_share = number(region, "urban_share",
+					interior.urban_share);
+				interior.ring_rent = number(region, "ring_rent",
+					interior.ring_rent);
+				interior.property_ready = flag(region, "property_ready",
+					interior.property_ready);
+			}
+		}
+
+		// Demografia urbana (sem ela a migracao B4 nao aloca pessoas).
+		if (flag(people, "demography")) {
+			for (City& city : ws.cities) {
+				core.apply_demography(city);
+			}
+		}
+		// Perfil de trabalho (educacao/participacao/forca e salario inicial).
+		if (flag(people, "labor_profile")) {
+			for (City& city : ws.cities) {
+				core.apply_labor_profile(city);
+			}
+		}
+		// Quintis e demografia do interior (o mesmo caminho do load do jogo).
+		if (region_declared && flag(people, "seed_region", true)) {
+			for (City& city : ws.cities) {
+				core.seed_region(city);
+			}
 		}
 	}
 
