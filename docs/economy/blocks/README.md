@@ -1,6 +1,6 @@
 # Blocos econômicos — mapa, donos e contrato
 
-**Fase:** Blocos (F0.1–F0.3 + F1.1–F1.3 + F2.1–F2.2). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
+**Fase:** Blocos (F0.1-F0.3 + F1.1-F1.3 + F2.1-F2.2 + F3.1-F3.2, incluindo a separação de `logistics.cpp`). **Natureza:** mapa de arquitetura, fixture e contrato de teste; nenhuma mudança de lógica, dado de jogo, save, `project.godot` ou UI.
 
 Este documento é o mapa que os passos de extração usam. Ele não substitui o código: em divergência, o código vence. O desenho completo da fase está no documento de trabalho `blocos_design.md` (fora do repositório); aqui ficam o contrato e a referência operacional.
 
@@ -189,6 +189,19 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Aceite medido: `sim_unit_tests` **539/539** (22.373 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
 - Limites honestos do F3.2: (i) a fixture declara **só o cais de origem** (`ORIG_PORT`); o cais de destino do caso de diesel é scaffolding do teste (`DEST_PIER`, criado no próprio `TEST_CASE` e comentado como andaime); (ii) o **frete aéreo é provado apenas por `ModeSpec`** — `route_demand` só emite caminhão (mesma massa) ou caminhão+navio+caminhão, e o avião aparece na tarifa unitária/`make_leg`, nunca como perna real; (iii) `phase_fleet` **não tem chave de save congelada** — num dia comum ela só zera medidores de runtime, que não vão ao save, e o contrato cobre apenas `in_transit` e estoque de mercado.
 
+### 7.10 F3.2 — logistics.cpp em ports/fleets/arrival (movimento puro)
+
+- `gdextension/src/sim/blocks/logistics/logistics.cpp` (954 linhas) saiu; a pasta fica com três TUs, na ordem relativa original de cada um:
+  - `ports.cpp` (353 linhas, 332 de lógica) — `tick_port_expansion`, `nearest_port`, `find_port`, `city_index_near`, `init_port_capacities`, `reset_port_usage`, `port_charge`, `port_budget_on`, `ensure_port_budget_day`, `port_remaining_tons`, `port_budget_limit`, `port_budget_consume`, `port_food_reserve_today_t` e `ensure_port_food_reserve`;
+  - `fleets.cpp` (442 linhas, 416 de lógica) — `fleet_release`, `fleet_iteration_guard`, `init_fleets`, `route_demand`, `fleet_capacity_scale`, `fleet_reserve`, `fleet_fuel_price`, `fleet_buy_core`, `nation_sim_population`, `nation_income_index` e `nation_food_secure`;
+  - `arrival.cpp` (197 linhas, 179 de lógica) — `phase_arrival` e `phase_fleet`.
+- Corpos movidos **verbatim**: as 927 linhas de lógica são byte a byte as do TU antigo (35.029 bytes idênticos); o diff só realoca. Similaridade por arquivo: `ports.cpp` 34%, `fleets.cpp` 44% e `arrival.cpp` 21% (soma ≈ 99% do TU antigo). Um `fleet_iteration_guard` que morava entre funções de porto foi para `fleets.cpp` pelo uso real (lê `ws_.fleets`).
+- O único código novo é `gdextension/src/sim/blocks/logistics/logistics_internal.h` (24 linhas): `safe_nonneg` nasceu no namespace anônimo do TU único e agora é `inline` em `ogs::logistics_detail`, **mesmo corpo** (só ganhou `inline` para caber no header); cada TU inclui o header e faz `using ogs::logistics_detail::safe_nonneg;` em escopo de arquivo, então as chamadas ficam textualmente iguais.
+- Includes por TU reduzidos ao uso real: `sim_labor.h` e `<array>` eram mortos no TU antigo e não foram replicados; `profiling.h` só em `arrival.cpp` (`OGS_SIM_ZONE`/`OGS_SIM_PHASE_LAP`), `sim_constants.h` nos três, `<unordered_map>` em `ports`/`fleets`, `<cmath>` em `fleets`.
+- `CMakeLists.txt`: no alvo `opengs_sim` (STATIC) um TU virou três (`arrival.cpp`, `fleets.cpp`, `ports.cpp`); nenhum alvo novo e nenhum header de kernel tocado — a API continua toda `SimCore::` em `sim/sim_core.h`.
+- Aceite medido: `sim_unit_tests` **539/539** (22.373 asserções), exit 0; sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179, mediana 1,0000) e pico de 1,94 GB sob a guarda de 6 GB.
+- Nota de rótulo: esta é a linha **F3.2** da tabela F3.x (separação em 3 TUs). A entrega de §7.9 também foi rotulada "F3.2" na ocasião, mas refere-se à linha F3.4 da tabela (fixture + contrato).
+
 ---
 
 ## 8. O que não fazer
@@ -226,4 +239,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F3.2 entregue** (ver §7.9): `freight_2c.json`, `test_logistics_block.cpp` e `contracts/logistics.writes.json`; o bloco de frete/logística agora roda chegada, diesel por modal, fila do cais e frete ao dono em milissegundos, com o mesmo hash do pai.
 
-**Próximo passo — F3.2 da tabela F3.x (`blocos_design.md:329`):** separar `logistics.cpp` em `ports.cpp`, `fleets.cpp` e `arrival.cpp` (funções inteiras, 3 TUs) — item que a entrega rotulada F3.2 (na verdade a linha F3.4 da tabela: fixture + contrato) não cobriu. Em seguida, **F3.3 (Frete):** mover `settle_freight`/`settle_transport_fee` de `sim_core.cpp:186/214` para o bloco `blocks/logistics/`, com pagamento chegando no dono da frota (tabela §7, B8).
+**F3.2 (separação) entregue** (ver §7.10): `logistics.cpp` separado em `ports.cpp`, `fleets.cpp` e `arrival.cpp` (funções inteiras, 3 TUs no mesmo alvo), corpos verbatim, `safe_nonneg` ligado em `logistics_internal.h` e o mesmo hash do pai (539/539, 22.373 asserções).
+
+**Próximo passo — F3.3 (Frete):** mover `settle_freight`/`settle_transport_fee` de `sim_core.cpp:186/214` para o bloco `blocks/logistics/`, com pagamento chegando no dono da frota (tabela §7, B8).
