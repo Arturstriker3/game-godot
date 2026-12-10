@@ -335,7 +335,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F5.2** | Produção: separar `production.cpp` em `production_day.cpp` (`phase_production` inteira), `raw.cpp` (`phase_raw`), `mines.cpp` (helpers), `recipe.cpp` (`pick_recipe`) — **entregue** (ver `README.md` §7.16) | L | 4 TUs |
 | **F5.3** | Produção: `prod_1c.json` (fazenda/fábrica/mina) + rampa/insumo/falência + contrato — **entregue** (ver `README.md` §7.17) | M | bloco testável |
 | **F6.1** | Pessoas: mover `demography.cpp`, `cohorts.cpp`, `strata.cpp`, `migration.cpp`, `underemployment.cpp` para `blocks/people/` — **entregue** (ver `README.md` §7.18) | S | pasta |
-| **F6.2** | Pessoas: separar `labor.cpp` em `labor_day.cpp` (fase + `labor_day`) e `wages.cpp` (`update_wages`/`apply_labor_profile`) | M | 2 TUs |
+| **F6.2** | Pessoas: separar `labor.cpp` em `labor_day.cpp` (fase + `labor_day`) e `wages.cpp` (`update_wages`/`apply_labor_profile`) — **entregue** (ver `README.md` §7.19) | M | 2 TUs |
 | **F6.3** | Pessoas: separar `informality.cpp` em `informal.cpp`, `dissatisfaction.cpp` (`phase_social`), `mortality.cpp` | L | 3 TUs |
 | **F6.4** | Pessoas: `people_1c.json` 240 mini-dias (emprego, salário, migração, insatisfação) + contrato | M | bloco testável |
 | **F7.1** | Consumo: mover `consumption.cpp` para `blocks/consumption/`; separar `income.cpp`, `basket.cpp`, `maslow.cpp`, `consume.cpp` (funções inteiras) | L | 4 TUs |
