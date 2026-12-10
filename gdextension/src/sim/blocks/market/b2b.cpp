@@ -12,11 +12,88 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <vector>
 
 namespace ogs {
+
+namespace {
+
+// D1 (pagador por ator): a identidade do pagador e' o dono do predio que JA'
+// EXISTE na celula cidade x produto (o consumidor industrial). O molde do F3
+// e' `crisis::debit_plant_owner`; aqui o dono vem de `Building::owner` e o
+// caixa e' o mesmo leitor de `industry_investment.cpp` (`industry_owner_cash`):
+// `state` -> governo da cidade; `national:<g>`/`foreign:<g>@<n>` -> grupo
+// (`Group::liquid_cash`); `private` -> o pool da cidade (comportamento atual,
+// nada a adiantar: a fonte e o destino seriam o mesmo pool).
+std::string b2b_owner_group_id(const std::string& owner) {
+	static const std::string national = "national:";
+	static const std::string foreign = "foreign:";
+	if (owner.rfind(national, 0) == 0) {
+		return owner.substr(national.size());
+	}
+	if (owner.rfind(foreign, 0) == 0) {
+		std::string id = owner.substr(foreign.size());
+		const std::size_t at = id.find('@');
+		if (at != std::string::npos) {
+			id = id.substr(0, at);
+		}
+		return id;
+	}
+	return {};
+}
+
+bool b2b_building_consumes(const WorldState& ws, const Building& building,
+		int product) {
+	if (building.recipe >= 0
+			&& building.recipe < static_cast<int>(ws.recipes.size())) {
+		const Recipe& recipe =
+			ws.recipes[static_cast<std::size_t>(building.recipe)];
+		for (int slot = 0; slot < recipe.input_count; ++slot) {
+			if (recipe.inputs[slot] == product) {
+				return true;
+			}
+		}
+		return false;
+	}
+	return building.input_product == product;
+}
+
+// Debita o caixa do dono. Devolve o valor efetivamente debitado (<= amount);
+// `private`/dono ausente devolvem 0 e o pool municipal segue pagando (D2).
+double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
+		double amount) {
+	if (!(amount > 0.0)) {
+		return 0.0;
+	}
+	if (building.owner == "state") {
+		const double paid = std::min(amount,
+			std::max(0.0, city.government_budget));
+		city.government_budget -= paid;
+		return paid;
+	}
+	if (building.owner.empty() || building.owner == "private") {
+		return 0.0;
+	}
+	const std::string id = b2b_owner_group_id(building.owner);
+	if (id.empty()) {
+		return 0.0;
+	}
+	for (Group& group : ws.groups) {
+		if (group.id != id) {
+			continue;
+		}
+		const double paid = std::min(amount,
+			std::max(0.0, group.liquid_cash()));
+		group.pay_cash(paid);
+		return paid;
+	}
+	return 0.0;
+}
+
+} // namespace
 
 bool SimCore::b2b_on() const {
 	// O B2B e' composicao das camadas nacional + mundial (o loader desliga e
@@ -241,6 +318,40 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			power_fuel_budget[p] = expected;
 		}
 	}
+	// D1: mapa celula (cidade x produto) -> predios consumidores com dono
+	// IDENTIFICADO (nao `private`). A celula existe na composicao de
+	// `city_input_demand` (receita/insumo do predio); a lavoura e a usina tem
+	// caminhos proprios (a usina ja' e' F3; a lavoura cai no pool, D2).
+	std::map<std::size_t, std::vector<int>> actor_consumers;
+	for (std::size_t ci = 0; ci < city_count; ++ci) {
+		if (ci >= ws_.buildings_by_city.size()) {
+			continue;
+		}
+		for (const int bi : ws_.buildings_by_city[ci]) {
+			if (bi < 0
+					|| bi >= static_cast<int>(ws_.buildings.size())) {
+				continue;
+			}
+			const Building& building =
+				ws_.buildings[static_cast<std::size_t>(bi)];
+			if (building.owner.empty() || building.owner == "private") {
+				continue;
+			}
+			for (std::size_t product = 0; product < n_products;
+					++product) {
+				if (!b2b_building_consumes(ws_, building,
+						static_cast<int>(product))) {
+					continue;
+				}
+				std::vector<int>& list = actor_consumers[
+					ci * n_products + product];
+				if (std::find(list.begin(), list.end(), bi)
+						== list.end()) {
+					list.push_back(bi);
+				}
+			}
+		}
+	}
 	if (b2b_contract_room_day_.size() != city_demand.size()) {
 		b2b_contract_room_day_.assign(city_demand.size(), 0.0);
 	}
@@ -360,6 +471,12 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 		: ShipmentFreightChannel::NationalLegacy;
 	shipment_params.order_freight_from_legs = cross_nation;
 	shipment_params.respect_food_reserve = port_budget_on();
+	// D2 (diagnostico, sem UI/save): quanto o ator adiantou nesta camada e
+	// quanto o pool municipal teve de cobrir como fallback. O fallback tambem
+	// aparece nos numeros existentes: `blocked_cash` continua sendo fechado
+	// sobre o room do comprador, entao ator sem caixa = blocked_cash > 0.
+	double actor_prepaid_total = 0.0;
+	double actor_fallback_total = 0.0;
 
 	for (const int product : product_order) {
 		const int product_index = product;
@@ -483,6 +600,56 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							need -= paid;
 						}
 					}
+				}
+				// D1: o dono do consumidor industrial da celula adianta o que
+				// falta para ESTE lote fechar o caixa; o valor entra no pool
+				// (`firm_receive`) e o `settle` o debita junto com o resto
+				// (duas pernas, soma-zero). So' o que o pool NAO cobriria e'
+				// debitado do ator, entao nao existe pagador duplo; o ator
+				// sem caixa deixa o shortfall no pool (D2, `blocked_cash`).
+				const bool fuel_cell = plant_pay
+					&& power_fuel_plants.find(buyer_offset)
+						!= power_fuel_plants.end();
+				if (!fuel_cell) {
+					const bool abroad =
+						seller.nation != buyer_city.nation;
+					double payable_now = 0.0;
+					if (shipment_params.payment
+							== ShipmentPaymentMode::FirmAndGovernment) {
+						payable_now =
+							buyer_city.trade_firm_room(false)
+							+ std::max(0.0,
+								buyer_city.government_budget);
+					} else {
+						payable_now =
+							buyer_city.trade_firm_room(abroad);
+					}
+					double need = std::max(0.0,
+						amount * offer.delivered - payable_now);
+					if (need > 1e-9) {
+						const auto actor =
+							actor_consumers.find(buyer_offset);
+						if (actor != actor_consumers.end()) {
+							for (const int bi : actor->second) {
+								if (need <= 1e-9) {
+									break;
+								}
+								const Building& building =
+									ws_.buildings[static_cast<
+										std::size_t>(bi)];
+								const double paid =
+									b2b_debit_owner(ws_, buyer_city,
+										building, need);
+								if (paid <= 1e-9) {
+									continue;
+								}
+								buyer_city.firm_receive(paid);
+								need -= paid;
+								actor_prepaid_total += paid;
+							}
+						}
+					}
+					actor_fallback_total += std::max(0.0, need);
 				}
 				const ArbShipmentResult settled = settle_shipment(
 					product_index, buyer.city_index, offer.seller_index,
@@ -644,6 +811,16 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			ws_.b2b_blocked_port_t[product] += port;
 			ws_.b2b_blocked_fleet_t[product] += fleet;
 		}
+	}
+	// D2: linha de diagnostico (stdout, sem save/UI). `pool_fallback` e' o que
+	// o ator nao tinha e o pool municipal cobriu ou recusou; o recusado tambem
+	// aparece em `b2b_blocked_cash_*` (o numero publico do --r5-diag).
+	if (actor_prepaid_total > 1e-6 || actor_fallback_total > 1e-6) {
+		std::fprintf(stdout,
+			"[b2b-payer] day=%d layer=%s actor_prepaid=%.6f"
+			" pool_fallback=%.6f\n", ws_.day,
+			cross_nation ? "world" : "national", actor_prepaid_total,
+			actor_fallback_total);
 	}
 }
 

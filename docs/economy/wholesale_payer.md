@@ -1,10 +1,13 @@
 # Pagador por ator no atacado (B2B) — desenho
 
-**Status:** proposta, não implementada. Nenhuma constante calibrada. Onde o código
-atual não permite afirmar, está escrito **a confirmar**.
-**Base do código:** `main` `d09bcc89` (flags default-ON). Evidência de medição:
+**Status:** implementado na forma MINIMA (a) (padrao F3) - ver §6 e §7.
+Nenhuma constante calibrada. Onde o codigo atual nao permite afirmar, continua
+**a confirmar**.
+**Base do codigo:** `main` `d09bcc89` (flags default-ON) + esta leva
+(`atacado/pagador`). Evidencia de medicao:
 `G:/opengs_tmp/r6/flagson_verdict.md`, `fert2_diag.md`, `fert3_verdict.md`,
-`fert4_verdict.md`, `fert5_verdict.md`, `fert6_verdict.md`.
+`fert4_verdict.md`, `fert5_verdict.md`, `fert6_verdict.md` e a sonda de 10 d
+`G:/opengs_tmp/r6/pagador_on10.json`.
 
 ---
 
@@ -149,3 +152,91 @@ Quem paga é o **pool municipal** — nunca um ator nomeado.
   (iii) se o caixa do ator pode furar a fila por `coverage_gap`.
 - **a confirmar:** mapeamento cidade×produto → dono; viabilidade de debitar o ator
   dentro de `settle_shipment` sem alterar a assinatura pública.
+
+## 6. Decisoes adotadas (implementado)
+
+As tres decisoes do dono foram fechadas e implementadas na forma MINIMA (a)
+(padrao F3). O codigo vive em `gdextension/src/sim/blocks/market/b2b.cpp`.
+
+- **D1 - identidade do ator = o que JA' existe na celula cidade x produto.**
+  Nao ha ator novo nem tabela nova. O pagador e' o dono do(s) predio(s)
+  consumidor(es) daquela celula em `city_input_demand` (receita/insumo do
+  predio): `national:<g>`/`foreign:<g>@<n>` -> `Group::liquid_cash()` (mesmo
+  leitor de `industry_owner_cash`, `industry_investment.cpp:64-82`);
+  `state` -> `government_budget`. `private` NAO e' ator: o caixa dele E' o pool
+  da cidade, entao a celula cai no comportamento atual (sem transferencia
+  inutil). A usina continua no F3 (`power_fuel_plants`, `b2b.cpp:195-243`); a
+  celula de combustivel NAO recebe o adiantamento generico (sem pagador duplo).
+  Celula sem ator identificado -> nenhum pagador por ator (comportamento atual).
+- **D2 - fallback = pool municipal, registrado.** O ator adianta so' o que
+  falta para ESTE lote (`amount * delivered - room`), credita o pool
+  (`firm_receive`) e o `settle` segue debitando o pool (duas pernas,
+  soma-zero). Ator sem caixa -> nenhum debito, o pool paga como hoje.
+  Diagnostico: `[b2b-payer] day=... layer=... actor_prepaid=... pool_fallback=...`
+  no stdout (sem UI, sem save); o recusado continua publicado em
+  `blocked_cash_t/_value` (`status_cache.cpp:819-844`), que e' o numero do
+  `--r5-diag`. Nenhum `borrow_*` novo: o credito do fallback continua sendo o
+  municipal/F3 que ja' publica `bank_money_today`/`crisis_loans`.
+- **D3 - fila e ordem de pagamento inalteradas.** O comparador de compradores
+  (`coverage_gap`, `b2b.cpp:376-382`) nao foi tocado; o ator adianta DEPOIS da
+  admissao por cais/frota e antes do `settle`, apenas para cobrir o caixa. O
+  estado `blocked_cash` continua fechado sobre o `room` do comprador.
+
+**Desvio declarado (menor caminho):** o acumulador por ator x produto x dia e'
+LOCAL da chamada `trade_b2b_contracts` (nao ha membro novo em
+`sim_core.h`/`world_state.h`, fora do escopo). Nao ha dupla contagem entre as
+camadas nacional e mundial porque o credito fica no proprio pool: a camada
+seguinte le `trade_firm_room` ja' com o valor adiantado e so' debita o que
+ainda falta. O teto por lote (`room * preco`) ja' limita o total do dia.
+
+**Nao implementado nesta leva (honesto):** a demanda de fertilizante da lavoura
+(`agriculture_fertilizer_demand_posted`) nao e' um insumo de `Building`; a
+celula de fertilizante nao encontra ator e cai no pool (D2). O mesmo vale para
+qualquer demanda sintetica sem predio consumidor. O elo `private` continua
+neutral por construcao (o caixa do dono e' o pool).
+
+## 7. Medicao (sonda 10 d sob lock)
+
+Artefatos: antes `G:/opengs_tmp/r6/b2b_on10.json` (mesmo `money_start`;
+o artefato de antes tinha `stalled_days=3`, entao ele e' usado so' como leitura
+de contadores, nao como gate); depois `G:/opengs_tmp/r6/pagador_on10.json`
+(`--days=10 --r5-diag --b2b=1 --power-fuel=1`, a mesma combinacao do artefato
+de antes). O pipeline `tools/c1_world_ai_365.gd` roda com os defaults do HEAD;
+nesta sonda `day0_goods` esta OFF, entao fertilizante/fosfato NAO sao postados
+(0/0 antes e depois) - a leitura deles fica **a confirmar** com a flag ligada.
+
+| bem (t) | postado antes -> depois | casado nac. antes -> depois | casado mund. antes -> depois | blocked_cash antes -> depois |
+|---|---:|---:|---:|---:|
+| gas | 1.262.454,7 -> 554.907,5 | 310.811,5 -> 202.005,9 | 71.840,7 -> 89.370,4 | 659.459,6 -> 150.647,0 |
+| carvao | 2.545.677,6 -> 1.613.054,8 | 1.163.086,9 -> 1.113.860,4 | 261.631,0 -> 283.285,5 | 1.039.015,0 -> 199.519,0 |
+| algodao | 18.765,7 -> 18.964,1 | 1.004,5 -> 944,9 | 160,7 -> 45,8 | 4.618,1 -> 494,8 |
+| quimicos | 72,2 -> 989,8 | 32,2 -> 71,8 | 39,5 -> 651,3 | 0,4 -> 266,7 |
+| enxofre | 0 -> 21.072,9 | 0 -> 3.205,2 | 0 -> 17.670,5 | 0 -> 190,8 |
+| petroleo | 1.207,9 -> 2.001,7 | 531,4 -> 1.392,4 | 592,6 -> 564,6 | 83,9 -> 44,7 |
+| diesel | 178.382,6 -> 76.018,0 | 574,7 -> 834,2 | 221,7 -> 134,9 | 28.083,8 -> 13.432,3 |
+| madeira | 327.588,3 -> 145.460,9 | 1.590,5 -> 829,7 | 45,4 -> 6,9 | 22.211,4 -> 5.938,9 |
+| fertilizante | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| fosfato | 0 -> 0 | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+
+- **Gate da sonda nova:** falencias **0**, violacoes de invariante **0**, dias
+  travados **0**; `money_start` **6.554.542.411,14514** (identico ao de antes),
+  `money_end` 6.585.857.659,24602 (antes 6.592.479.527,3314); drift negativo
+  como no artefato de antes.
+- **Hash medido (`trajectory_sha256`):**
+  `71262009dfd759fb8815b619ecc1f89a571ba6a4446e2d10e12b456b12ae3f2f`
+  (antes `b46df899a12466c42c2b128080c991591c0bd195e031336e1b10c7bbed1a13a3`;
+  muda por construcao). Nao ha hash de save publicado por esta sonda.
+- **Adiantamento do ator no diagnostico:** ~31 k (dia 1) a ~88 k (dia 10) na
+  camada mundial; o pool ainda recusa ~5,8 M a ~28,8 M por dia (o fallback D2 e'
+  o canal dominante). O numero e' a soma das linhas `[b2b-payer]`, nao uma
+  constante de calibracao.
+- **Testes C++:** `sim_unit_tests` **604/604 casos**, **24.584 assercoes**,
+  exit 0; `-tc="B2B:*"` **11/11** (8 antigos + 3 novos). Casos novos em
+  `test_b2b.cpp`: ator com caixa -> `blocked_cash=0`; ator sem caixa ->
+  `blocked_cash` = shortfall e pool intacto; adiantamento parcial nao debita
+  duas vezes (`money_total` conservado).
+- **O que NAO se afirma:** que o N melhora; que o numero de cidades bloqueadas
+  cai; que o fertilizante/fosfato melhoram nesta sonda (flag OFF); nenhuma
+  constante ou direcao de calibracao. A queda/realocacao de postado entre bens
+  (gas, carvao, enxofre) e' efeito medido da mudanca no mundo de 10 d, nao
+  previsao.
