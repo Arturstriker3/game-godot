@@ -51,6 +51,10 @@ add_library(opengs_sim STATIC
     src/sim/blocks/logistics/freight.cpp
     src/sim/blocks/logistics/ports.cpp
     src/sim/blocks/market/trade.cpp
+    src/sim/blocks/market/food_trade.cpp
+    src/sim/blocks/market/goods_trade.cpp
+    src/sim/blocks/market/national.cpp
+    src/sim/blocks/market/world.cpp
     src/sim/blocks/production/recipe.cpp
     src/sim/blocks/production/production_day.cpp
     src/sim/blocks/production/raw.cpp
