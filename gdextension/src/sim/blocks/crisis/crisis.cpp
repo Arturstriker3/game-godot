@@ -3,7 +3,7 @@
 // Contrato: docs/economy/D126_crisis.md. A ordem da reação é fixa e a visita é
 // determinística (ordem do save). Nenhum número é inventado: os parâmetros vêm
 // de data/definitions/economy/crisis.json (defaults declarados) ou do save.
-#include "crisis.h"
+#include "../../crisis.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,14 +14,14 @@
 #include <utility>
 #include <vector>
 
-#include "balance.h"
-#include "bank.h"
-#include "bank_crisis.h"
-#include "bop.h"
-#include "efficiency.h"
-#include "blocks/power/power_internal.h"
-#include "sim_core.h"
-#include "treasury.h"
+#include "../../balance.h"
+#include "../../bank.h"
+#include "../../bank_crisis.h"
+#include "../../bop.h"
+#include "../../efficiency.h"
+#include "../power/power_internal.h"
+#include "../../sim_core.h"
+#include "../../treasury.h"
 
 namespace ogs {
 namespace crisis {

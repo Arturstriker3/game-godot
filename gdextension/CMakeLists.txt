@@ -58,7 +58,7 @@ add_library(opengs_sim STATIC
     src/sim/bank.cpp
     src/sim/bank_crisis.cpp
     src/sim/deposit.cpp
-    src/sim/crisis.cpp
+    src/sim/blocks/crisis/crisis.cpp
     src/sim/ai_brain.cpp
     src/sim/stock.cpp
     src/sim/central_bank.cpp
@@ -80,7 +80,7 @@ add_library(opengs_sim STATIC
     src/sim/treasury.cpp
     src/sim/state_levers.cpp
     src/sim/fx.cpp
-    src/sim/investment.cpp
+    src/sim/blocks/crisis/investment.cpp
     src/sim/industry_investment.cpp
     src/sim/construction.cpp
     src/sim/demography.cpp
