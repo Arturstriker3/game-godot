@@ -755,7 +755,7 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// da usina no salario-dia do mundo. Default DESLIGADO: sem o bloco/chave o
 	// mundo, o save e o status ficam como antes.
 	const Dictionary power_fuel_block = values.get("power_fuel", Dictionary());
-	sim_core_.set_power_fuel(bool(power_fuel_block.get("enabled", false)));
+	sim_core_.set_power_fuel(bool(power_fuel_block.get("enabled", true)));
 	// Usinas privadas (flag `rework.private_plants`, default DESLIGADO e
 	// dependente de `power_fuel`). Sem o bloco/chave o mundo, o save e o
 	// status ficam como antes. Inválida: erro visível e flag tratada como
@@ -775,11 +775,11 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// sem a chave o tick/status ficam como antes; ON so' publica a medicao
 	// `by_building`, nenhum comportamento muda.
 	const Variant power_bybuilding_value =
-		values.get("power_bybuilding", false);
+		values.get("power_bybuilding", true);
 	bool power_bybuilding_enabled = false;
 	if (power_bybuilding_value.get_type() == Variant::DICTIONARY) {
 		power_bybuilding_enabled = bool(
-			Dictionary(power_bybuilding_value).get("enabled", false));
+			Dictionary(power_bybuilding_value).get("enabled", true));
 	} else {
 		power_bybuilding_enabled = bool(power_bybuilding_value);
 	}
@@ -876,7 +876,7 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// COMPILADO false; por ser composicao das camadas, exige national_layer e
 	// world_trade (sem uma delas o loader desliga e avisa).
 	external.b2b_v1 = bool(external_block.get("b2b_v1",
-		external_block.get("b2b", false)));
+		external_block.get("b2b", true)));
 	external.transport_cash_return_daily_frac = double(external_block.get(
 		"transport_cash_return_daily_frac", 0.005));
 	// R3d (§2.7): tetos em serie da renda de subsistencia (defaults declarados

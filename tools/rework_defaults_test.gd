@@ -171,11 +171,12 @@ func _run() -> void:
 	# ESCALA: as nove flags do flip do nucleo no JSON do jogo (day0_goods
 	# continua false; o seed de bens nao entra neste pacote).
 	_check_escala("rework.json", parsed as Dictionary, true, failures)
-	# T2 da energia por predio: o default do jogo continua DESLIGADO (o
-	# bloco nao existe no JSON; o CLI `--power-building=1` e' laboratorio).
-	if bool((parsed as Dictionary).get("power_bybuilding", false)):
-		failures.append("rework.json: power_bybuilding deveria ser false "
-				+ "(default OFF, flip proibido)")
+	# T2 da energia por predio: o JSON nao grava `power_bybuilding`; com o
+	# flip do default compilado, a chave ausente vale ON tambem no jogo.
+	# Apenas um `false` explicito no JSON continua sendo falha.
+	if not bool((parsed as Dictionary).get("power_bybuilding", true)):
+		failures.append("rework.json: power_bybuilding OFF explicito "
+				+ "(default compilado agora ON)")
 
 	# 2) O loader compilado sem o bloco `external`.
 	if not ClassDB.class_exists("EconomySim"):
@@ -200,10 +201,23 @@ func _run() -> void:
 	# ESCALA: o fallback compilado sem o JSON mantem as nove flags OFF (o
 	# caminho legado do CLI/definitions).
 	_check_escala("loader sem json", params, false, failures)
-	# T2 da energia por predio: sem o bloco o loader compilado fica OFF.
-	if bool(params.get("power_bybuilding", false)):
-		failures.append("loader sem json: power_bybuilding deveria ser false "
-				+ "(fallback compilado)")
+	# T2 da energia por predio: o fallback compilado passou a ON (flip do
+	# default 10/12/2026). `get_rework_params` nao publica a flag (o efeito
+	# aparece no status `power.by_building`), entao o contrato aqui e' nao
+	# devolver um OFF explicito; a prova direta vive em test_power_bybuilding.
+	if params.has("power_bybuilding") \
+			and not bool(params["power_bybuilding"]):
+		failures.append("loader sem json: power_bybuilding OFF explicito "
+				+ "(default compilado agora ON)")
+	# ESCALA §19.13: `b2b_v1` acompanha o flip (fallback compilado ON; o
+	# loader ainda desliga se `national_layer`/`world_trade` faltarem).
+	if not bool((params.get("external", {}) as Dictionary).get("b2b_v1",
+			false)):
+		failures.append("loader sem json: external.b2b_v1 deveria ser true "
+				+ "(fallback compilado ON)")
+	# `power_fuel` tambem passou a ON no fallback compilado; como a flag nao
+	# e' publicada por `get_rework_params`, a prova direta fica em
+	# sim_unit_tests (test_power_fuel) e na sonda default (`--r5-diag`).
 
 	# R4b-1: combinacoes invalidas sao desligadas com motivo publicado, como
 	# o contrato do plano §4.1 exige.
