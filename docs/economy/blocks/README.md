@@ -209,6 +209,14 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Includes: `freight.cpp` ganhou `#include "../../bop.h"` (de `blocks/logistics/` para `sim/`), por causa de `bop::note_ca` em `settle_freight`; `ws_.r3.note_freight_owner` já vinha de `sim_core.h → world_state.h`. Os includes de `sim_core.cpp` ficam (`bop.h` continua usado em `bop::reset_day`).
 - Aceite medido: `sim_unit_tests` **539/539** (22.373 asserções), exit 0; sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179, mediana 1,0000) e pico de 1,94 GB sob a guarda de 6 GB.
 
+### 7.12 F4.1 — crise e investimento na pasta do bloco (movimento puro)
+
+- Origem → destino: `gdextension/src/sim/crisis.cpp` (1.841 linhas) → `gdextension/src/sim/blocks/crisis/crisis.cpp`; `gdextension/src/sim/investment.cpp` (286 linhas) → `gdextension/src/sim/blocks/crisis/investment.cpp`. Os dois TUs, um `namespace ogs::crisis` e outro `namespace ogs`, ficam **exatamente** como estavam (mesmo namespace, nenhuma função renomeada, nenhuma reordenada).
+- O que mudou: **só os includes relativos dentro dos dois TUs** e **2 caminhos do `CMakeLists.txt`** (`src/sim/crisis.cpp` → `src/sim/blocks/crisis/crisis.cpp`; `src/sim/investment.cpp` → `src/sim/blocks/crisis/investment.cpp`), no mesmo alvo `opengs_sim` (STATIC) — **nenhum alvo novo, nenhuma TU nova**. Em `crisis.cpp`: 8 includes ganharam `../../` (`crisis.h`, `balance.h`, `bank.h`, `bank_crisis.h`, `bop.h`, `efficiency.h`, `sim_core.h`, `treasury.h`) e o include do setor de energia virou `#include "../power/power_internal.h"` (era `"blocks/power/power_internal.h"`). Em `investment.cpp`: 4 includes ganharam `../../` (`sim_core.h`, `profiling.h`, `sim_constants.h`, `sim_labor.h`). Nenhum consumidor inclui `crisis.cpp`/`investment.cpp`, então não houve include a corrigir fora dos dois TUs.
+- Headers que ficaram em `sim/`: `crisis.h` (é a API do bloco e tem 26 sítios consumidores — `actions.cpp`, `ai/ai_phase.cpp`, `ai/ai_private.cpp`, `services.cpp`, `trade.cpp`, `industry_investment.cpp`, `save_state.cpp`, `blocks/power/retail.cpp` com `"../../crisis.h"`, `edge/commands_bridge.cpp`, `economy_sim.cpp` e 4 testes), `bank_crisis.h` e todo o resto do kernel. `investment.cpp` **não tem header próprio** e não inclui nenhum header exclusivo do bloco (`investment_endogenous.h`/`investment_industry.h` não estão entre seus includes), logo nada precisou sair de `sim/`. `phase_plant_maintenance` e `industry_investment.cpp` **não se movem** — ficam para o F5.
+- Prova de verbatim: removendo as linhas `#include`, o corpo dos dois arquivos é byte a byte o do HEAD — SHA-256 do corpo `36644f33d74afa8d9e4c93205d0e59d02db80023ba795d23fbdbf2c4c6136a12` (crisis) e `1c84de743d966c65f4855106d134e9b416e32e9f580b873efbdce6e03e36885c` (investment), idênticos antes e depois; a contagem de linhas não muda (1.841 → 1.841, 286 → 286), o que mostra que cada include continua ocupando uma linha. O diff (`git diff HEAD -M30% -C`) reconhece realocação pura: `crisis.cpp` 99% e `investment.cpp` 98% de similaridade.
+- Aceite medido: `sim_unit_tests` **539/539** (22.373 asserções), exit 0; sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179, mediana 1,0000) e pico de 1,94 GB sob a guarda de 6 GB. O build recompilou só os 2 TUs movidos e relinkou.
+
 ---
 
 ## 8. O que não fazer
@@ -250,4 +258,8 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F3.3 entregue** (ver §7.11): `settle_freight`/`settle_transport_fee` movidos verbatim de `sim_core.cpp` para `blocks/logistics/freight.cpp` (mesmo alvo, `CMakeLists.txt` intocado, `#include "../../bop.h"` adicionado), com o mesmo hash do pai (539/539, 22.373 asserções).
 
-**Próximo passo — F4.1 (Crise):** mover `crisis.cpp`/`investment.cpp` para `blocks/crisis/` (`phase_plant_maintenance` fica para o F5), corpos verbatim e mesmo hash do pai (tabela §4.3). Nota: o item **F3.4** da tabela (fixture `freight_2c` + contrato) já foi entregue na forma de §7.9, então não há F3.4 pendente.
+**F4.1 entregue** (ver §7.12): `crisis.cpp` e `investment.cpp` em `blocks/crisis/`, corpos verbatim (SHA-256 do corpo idêntico, 99% e 98% de similaridade), só includes relativos e 2 caminhos do `CMakeLists.txt` mudaram; `crisis.h` fica no kernel. Mesmo hash do pai (539/539, 22.373 asserções).
+
+**Próximo passo — F4.2 (Crise):** fixture `gdextension/tests/fixtures/blocks/crisis_1c.json` + `gdextension/tests/test_crisis_block.cpp` + `contracts/crisis.writes.json`, cobrindo demissão, crédito de giro, hibernação e leilão **com conservação** (soma zero onde há transferência). `phase_plant_maintenance` e o split de `industry_investment.cpp` continuam no **F5**, não no F4.2.
+
+Nota: o item **F3.4** da tabela (fixture `freight_2c` + contrato) já foi entregue na forma de §7.9, então não há F3.4 pendente.
