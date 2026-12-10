@@ -74,7 +74,10 @@ add_library(opengs_sim STATIC
     src/sim/blocks/power/plants.cpp
     src/sim/blocks/power/retail.cpp
     src/sim/blocks/power/power_bybuilding.cpp
-    src/sim/consumption.cpp
+    src/sim/blocks/consumption/income.cpp
+    src/sim/blocks/consumption/basket.cpp
+    src/sim/blocks/consumption/maslow.cpp
+    src/sim/blocks/consumption/consume.cpp
     src/sim/blocks/people/labor_day.cpp
     src/sim/blocks/people/wages.cpp
     src/sim/services.cpp
