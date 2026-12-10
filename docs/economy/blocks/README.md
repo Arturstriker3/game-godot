@@ -175,6 +175,12 @@ O objetivo do dono — validar uma mudança de mercado em segundos — é atendi
 - Contrato: `contracts/agri.writes.json` congela `phase_agriculture` + `phase_storage`; `run_block_phase` ganhou as duas fases. O caso de contrato não roda `prologue` (que avança o relógio em um dia) porque B7 não depende do preço de abertura.
 - Aceite medido: `sim_unit_tests` **532/532** (22.257 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179).
 
+### 7.8 F3.1 — frete e logística na pasta do bloco (movimento puro)
+
+- `freight.cpp` e `logistics.cpp` vão para `gdextension/src/sim/blocks/logistics/`. Os dois TUs **não têm header próprio**: a API é toda `SimCore::`, declarada em `sim_core.h`, que fica em `sim/` (kernel) e não se move.
+- Corpos movidos **verbatim** (98% e 99% de similaridade no diff); mudaram só os quatro includes relativos dentro dos dois TUs (`"../../sim_core.h"`, `"../../profiling.h"`, `"../../sim_constants.h"`, `"../../sim_labor.h"`) e os dois caminhos do `CMakeLists.txt` (mesmo alvo, sem TU nova).
+- Aceite medido: `sim_unit_tests` **532/532** (22.257 asserções); sonda OFF 10 d sob lock com `trajectory=498bd2fd` (falências 0, violações 0, travados 0, drift -0,004241, portão 0/179) e pico de 1,94 GB sob a guarda de 6 GB.
+
 ---
 
 ## 8. O que não fazer
@@ -208,4 +214,6 @@ O teste de contrato prova que o bloco **não escreve** fora do contrato; leitura
 
 **F2.2 entregue** (ver §7.7): `agri_1c.json`, `test_agri_block.cpp` e `contracts/agri.writes.json`; o bloco de agricultura agora roda plantio/colheita, perda, silo e 365 mini-dias em milissegundos, com o mesmo hash do pai.
 
-**Próximo passo — F3.1 (Frete):** mover `logistics.cpp` e `freight.cpp` para `blocks/logistics/` (funções inteiras).
+**F3.1 entregue** (ver §7.8): `freight.cpp` e `logistics.cpp` em `blocks/logistics/`, corpos verbatim e mesmo hash do pai.
+
+**Próximo passo — F3.2 (Frete):** fixture `freight_2c.json` (1 nação, 2 cidades, 1 frota, 1 porto), casos em `test_logistics_block.cpp` e contrato `contracts/logistics.writes.json` para as fases do bloco (chegada/frota/frete), conforme a tabela §7 (B8, < 0,3 s).
