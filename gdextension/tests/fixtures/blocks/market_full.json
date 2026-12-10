@@ -1,0 +1,262 @@
+{
+  "meta": {
+    "id": "market_full",
+    "purpose": "Fixture sintetica de COBERTURA do bloco B4 (Mercado, F8.5). NAO e dado de jogo: 3 nacoes, 5 cidades, 3 bens (1 na cesta alimentar), 3 portos e frota declarada. Existe para exercitar, por portas publicas e de forma deterministica, trade_food, trade_goods, phase_national, phase_world, B2B (caixa/cais), arbitragem, phase_prices e phase_clamp. Os numeros (pop_need, estoque, capacidade de cais) sao andaime de teste: cada um foi escolhido para o caso ser verificavel no papel. Documentacao: docs/economy/blocks/README.md (7.25).",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 3,
+    "names": ["wheat", "planks", "furniture"],
+    "base_prices": [40, 60, 120],
+    "sectors": ["agriculture", "wood", "manufacturing"],
+    "durable": [false, false, false]
+  },
+  "food_products": ["wheat"],
+  "inventory_cover_days": 3,
+  "external_rework": {
+    "national_layer": true,
+    "world_trade": true,
+    "b2b_v1": true,
+    "port_budget": true,
+    "freight_owner": false
+  },
+  "cities": [
+    {
+      "id": "AGRA",
+      "name": "Agria",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 100000,
+      "simulation_population": 100000,
+      "pop_need": 30,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 500},
+        "planks": {"price": 60, "stock": 0},
+        "furniture": {"price": 120, "stock": 0}
+      }
+    },
+    {
+      "id": "PORTUS",
+      "name": "Portus",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1300, 1200],
+      "population": 500000,
+      "simulation_population": 500000,
+      "pop_need": 150,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "planks": {"price": 60, "stock": 0},
+        "furniture": {"price": 120, "stock": 0}
+      }
+    },
+    {
+      "id": "VIA",
+      "name": "Via",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1600, 1200],
+      "population": 250000,
+      "simulation_population": 250000,
+      "pop_need": 0,
+      "firm_cash": 500000,
+      "service_cash": 50000,
+      "government_budget": 50000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "planks": {"price": 60, "stock": 400},
+        "furniture": {"price": 120, "stock": 0}
+      }
+    },
+    {
+      "id": "BORE",
+      "name": "Borealis",
+      "nation": "BBB",
+      "home_nation": "BBB",
+      "landmass": "L2",
+      "center": [3000, 600],
+      "population": 20000,
+      "simulation_population": 20000,
+      "pop_need": 0,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "planks": {"price": 70, "stock": 0},
+        "furniture": {"price": 120, "stock": 0}
+      }
+    },
+    {
+      "id": "CELLA",
+      "name": "Cella",
+      "nation": "CCC",
+      "home_nation": "CCC",
+      "landmass": "L3",
+      "center": [2900, 400],
+      "population": 10000,
+      "simulation_population": 10000,
+      "pop_need": 0,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 10000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "planks": {"price": 50, "stock": 400},
+        "furniture": {"price": 120, "stock": 0}
+      }
+    }
+  ],
+  "buildings": [
+    {
+      "id": "AGRA_FARM",
+      "city": "AGRA",
+      "output": "wheat",
+      "capacity": 100.0,
+      "output_scale": 1.0,
+      "jobs": 10.0,
+      "wage": 1.0,
+      "opex": 0.0,
+      "owner": "private"
+    },
+    {
+      "id": "PORTUS_FURN",
+      "city": "PORTUS",
+      "output": "furniture",
+      "input_product": "planks",
+      "input_per_output": 1.5,
+      "capacity": 4.0,
+      "output_scale": 1.0,
+      "jobs": 8.0,
+      "wage": 2.0,
+      "opex": 20.0,
+      "owner": "private"
+    },
+    {
+      "id": "VIA_SAW",
+      "city": "VIA",
+      "output": "planks",
+      "capacity": 10.0,
+      "output_scale": 1.0,
+      "jobs": 10.0,
+      "wage": 1.0,
+      "opex": 40.0,
+      "owner": "private"
+    },
+    {
+      "id": "BORE_FURN",
+      "city": "BORE",
+      "output": "furniture",
+      "input_product": "planks",
+      "input_per_output": 1.5,
+      "capacity": 2.0,
+      "output_scale": 1.0,
+      "jobs": 4.0,
+      "wage": 2.0,
+      "opex": 10.0,
+      "owner": "private"
+    },
+    {
+      "id": "CELLA_SAW",
+      "city": "CELLA",
+      "output": "planks",
+      "capacity": 10.0,
+      "output_scale": 1.0,
+      "jobs": 10.0,
+      "wage": 1.0,
+      "opex": 0.0,
+      "owner": "private"
+    }
+  ],
+  "groups": [
+    {
+      "id": "AAA_FIRMS",
+      "name": "AAA Firms",
+      "origin_nation": "AAA",
+      "sector": "private",
+      "cash": 0.0
+    },
+    {
+      "id": "BBB_FIRMS",
+      "name": "BBB Firms",
+      "origin_nation": "BBB",
+      "sector": "private",
+      "cash": 0.0
+    },
+    {
+      "id": "CCC_FIRMS",
+      "name": "CCC Firms",
+      "origin_nation": "CCC",
+      "sector": "private",
+      "cash": 0.0
+    }
+  ],
+  "ports": [
+    {
+      "id": "PORT_AAA",
+      "name": "Porto AAA",
+      "nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1100],
+      "host_city": "AGRA",
+      "data_capacity": true,
+      "base_capacity_t_per_day": 1000.0,
+      "capacity_t_per_day": 1000.0
+    },
+    {
+      "id": "PORT_BBB",
+      "name": "Porto BBB",
+      "nation": "BBB",
+      "landmass": "L2",
+      "center": [3000, 500],
+      "host_city": "BORE",
+      "data_capacity": true,
+      "base_capacity_t_per_day": 100.0,
+      "capacity_t_per_day": 100.0
+    },
+    {
+      "id": "PORT_CCC",
+      "name": "Porto CCC",
+      "nation": "CCC",
+      "landmass": "L3",
+      "center": [2900, 300],
+      "host_city": "CELLA",
+      "data_capacity": true,
+      "base_capacity_t_per_day": 10.0,
+      "capacity_t_per_day": 10.0
+    }
+  ],
+  "fleets": {
+    "AAA": {
+      "trucks": 40.0,
+      "ships": 2.0,
+      "planes": 0.0,
+      "diesel": 1000.0,
+      "jet_fuel": 0.0
+    },
+    "BBB": {
+      "trucks": 2.0,
+      "ships": 2.0,
+      "planes": 0.0,
+      "diesel": 500.0,
+      "jet_fuel": 0.0
+    },
+    "CCC": {
+      "trucks": 2.0,
+      "ships": 2.0,
+      "planes": 0.0,
+      "diesel": 500.0,
+      "jet_fuel": 0.0
+    }
+  }
+}

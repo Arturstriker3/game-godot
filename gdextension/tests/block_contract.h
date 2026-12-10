@@ -70,7 +70,8 @@ bool load_contract(const std::string& path, WriteContract& out,
 	std::string& error);
 
 // Executa uma fase publica do bloco pelo nome. Fases suportadas hoje:
-// `phase_prices`, `phase_trade` (B4), `phase_power` e `phase_power_settle`
+// `phase_prices`, `phase_trade`, `phase_national`, `phase_world` e
+// `phase_clamp` (B4), `phase_power` e `phase_power_settle`
 // (B6), `phase_agriculture` e `phase_storage` (B7), `phase_arrival` e
 // `phase_fleet` (B8), `phase_crisis` (B9), `phase_production` e `phase_raw`
 // (B3), `phase_labor`, `phase_demography`, `phase_strata`, `phase_migration` e

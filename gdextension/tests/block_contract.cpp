@@ -200,6 +200,24 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_trade();
 		return true;
 	}
+	if (name == "phase_national") {
+		// B4/F8.5: camada nacional (spot + contrato B2B). No-op sem a flag
+		// `rework.external.national_layer`.
+		core.phase_national();
+		return true;
+	}
+	if (name == "phase_world") {
+		// B4/F8.5: camada mundial (spot + residuo do contrato B2B). No-op
+		// sem `rework.external.world_trade`.
+		core.phase_world();
+		return true;
+	}
+	if (name == "phase_clamp") {
+		// B4/F8.5: limite diario unico por mercado, depois de toda regra de
+		// preco.
+		core.phase_clamp();
+		return true;
+	}
 	if (name == "phase_power") {
 		core.phase_power();
 		return true;

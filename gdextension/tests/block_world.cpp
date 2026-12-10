@@ -273,6 +273,11 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// Poupanca das familias declarada pela fixture: a liquidacao de energia
 		// cobra parte da conta das familias dessa poupanca (dado de teste).
 		pop.savings = number(row, "pop_savings", pop.savings);
+		// F8.5: necessidade alimentar diaria declarada (t/dia). E' o valor que
+		// `phase_income`/o load do save gravam em `pop.need`; as fixtures que
+		// querem exercitar o `trade_food` sem rodar a renda declaram-no aqui.
+		// Sem a chave, o default do struct (0) continua valendo.
+		pop.need = number(row, "pop_need", pop.need);
 		// A cesta alimentar (passo 3) dimensiona os livros por categoria do
 		// pop, como no load do save (`save/pop.cpp`); sem cesta, vazios.
 		pop.desired_by_category.assign(ws.food_products.size(), 0.0);
@@ -387,6 +392,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 	ws.external_rework.world_trade = flag(rework, "world_trade");
 	ws.external_rework.b2b_v1 = flag(rework, "b2b_v1");
 	ws.external_rework.freight_owner = flag(rework, "freight_owner");
+	// F8.5: teto por cais (`rework.external.port_budget`). Opcional e
+	// aditivo: sem a chave o caminho continua o historico (flag OFF).
+	ws.external_rework.port_budget = flag(rework, "port_budget");
 
 	// 9. Banco publico opcional (o fixture de mercado nao precisa dele).
 	if (flag(root, "seed_public_bank", true)) {
