@@ -1,6 +1,9 @@
-// Módulo de domínio: preços — regra de preço, clamp e escassez
-// (S10 do docs/economy/core_refactor_plan.md).
-// SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
+// Módulo de domínio: preços do dia — `SimCore::phase_prices` (a regra de
+// preço: piso de custo, markup, concorrência importada e passo diário) e
+// `SimCore::price_demand_scale` (demanda sensível a preço, D-092). O
+// `price_guard` (proteção numérica D-091) vive em `market_internal.h` porque
+// as DUAS fases o chamam. F8.4: corpos movidos verbatim de `prices.cpp` (S10
+// do docs/economy/core_refactor_plan.md).
 #include "../../sim_core.h"
 
 #include "../../profiling.h"
@@ -11,20 +14,10 @@
 #include <array>
 #include <cmath>
 
+#include "market_internal.h"
+
 namespace ogs {
-namespace {
-// Proteção NUMÉRICA (D-091): o preço precisa ser finito e > 0. Sem teto
-// econômico, a única defesa contra NaN/inf/overflow do cálculo de escassez é
-// manter o preço anterior — nunca se publica preço inválido nem se deixa o
-// mercado divergir. Não é uma banda econômica: vale para QUALQUER nível de
-// preço, só descarta resultados não representáveis.
-double price_guard(double candidate, double previous) {
-	if (std::isfinite(candidate) && candidate > 0.0) {
-		return candidate;
-	}
-	return std::isfinite(previous) && previous > 0.0 ? previous : 1.0;
-}
-} // namespace
+using ogs::market_detail::price_guard;
 
 double SimCore::price_demand_scale(double price, double base,
 		double elasticity) {
@@ -214,36 +207,5 @@ void SimCore::phase_prices() {
 	pool().parallel_for(ws_.cities.size(), process_city);
 
 	OGS_SIM_PHASE_LAP(kPhasePrices);
-}
-void SimCore::phase_clamp() {
-	// 9. Limite diário único por mercado, aplicado depois de todas as regras
-	// de preço (importação, custo e escassez). D-091: SEM banda econômica fixa
-	// — o preço varia livremente. D-092: o limite é 5% do base ou 6% do preço
-	// de abertura (o mesmo passo do `phase_prices`), mais a guarda numérica
-	// (finito e > 0). S16: o clamp é independente por cidade×produto (escreve
-	// só no próprio mercado; lê só o preço de abertura imutável do dia) — sem
-	// acumulador global, paralelizável sem redução e bit-idêntico ao serial.
-	auto process_city = [this](std::size_t begin, std::size_t end) {
-		for (std::size_t city_index = begin; city_index < end; ++city_index) {
-			for (int product = 0; product < ws_.products; ++product) {
-				Market& market = ws_.cities[city_index].markets[product];
-				const double base = base_price(product);
-				// Sem banda, um choque extremo pode deixar o preço de abertura
-				// NaN/inf/≤0: a guarda usa o preço corrente como âncora, então
-				// `lower <= upper` sempre vale (step > 0).
-				const double open = price_guard(
-					open_prices()[city_index][product], market.price);
-				const double step = std::max(
-					base * 0.05, open * kPriceMaxDailyMove);
-				const double lower = open - step;
-				const double upper = open + step;
-				market.price = std::clamp(market.price, lower, upper);
-				market.price = price_guard(market.price, open);
-			}
-		}
-	};
-	pool().parallel_for(ws_.cities.size(), process_city);
-
-	OGS_SIM_PHASE_LAP(kPhaseClamp);
 }
 } // namespace ogs

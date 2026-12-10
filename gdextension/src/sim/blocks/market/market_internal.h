@@ -3,13 +3,32 @@
 // Antes viviam no namespace anônimo de `trade.cpp`; como mais de uma TU usa os
 // mesmos nomes, a definição passa a ser UMA só aqui (`inline`, sem ODR).
 // Precedente: `logistics_internal.h` (F3.2) e `consumption_internal.h` (F7.1).
+//
+// F8.4: `price_guard` nasceu no namespace anônimo de `prices.cpp`, mas as DUAS
+// fases de preço (`phase_prices` e `phase_clamp`, agora em TUs separadas) o
+// chamam. O corpo é o de hoje, byte a byte — só ganhou `inline` para caber no
+// header; valor, tipo e a semântica de NaN/Inf não mudaram.
 #ifndef OGS_SIM_BLOCKS_MARKET_MARKET_INTERNAL_H
 #define OGS_SIM_BLOCKS_MARKET_MARKET_INTERNAL_H
 
 #include "../../sim_core.h"
 
+#include <cmath>
+
 namespace ogs {
 namespace market_detail {
+
+// Proteção NUMÉRICA (D-091): o preço precisa ser finito e > 0. Sem teto
+// econômico, a única defesa contra NaN/inf/overflow do cálculo de escassez é
+// manter o preço anterior — nunca se publica preço inválido nem se deixa o
+// mercado divergir. Não é uma banda econômica: vale para QUALQUER nível de
+// preço, só descarta resultados não representáveis.
+inline double price_guard(double candidate, double previous) {
+	if (std::isfinite(candidate) && candidate > 0.0) {
+		return candidate;
+	}
+	return std::isfinite(previous) && previous > 0.0 ? previous : 1.0;
+}
 
 // A2: mesma massa de terra comparando o ÍNDICE derivado (o laço de compradores
 // compara centenas de pares por dia). Se algum dos dois não tiver índice — só

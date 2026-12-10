@@ -74,8 +74,9 @@ add_library(opengs_sim STATIC
     src/sim/central_bank.cpp
     src/sim/monetary.cpp
     src/sim/blocks/agri/storage.cpp
-    src/sim/blocks/market/prices.cpp
-    src/sim/blocks/market/prices_cost.cpp
+    src/sim/blocks/market/price_day.cpp
+    src/sim/blocks/market/clamp.cpp
+    src/sim/blocks/market/cost.cpp
     src/sim/blocks/power/dispatch.cpp
     src/sim/blocks/power/interconnect.cpp
     src/sim/blocks/power/plants.cpp
