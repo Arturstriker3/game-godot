@@ -1,0 +1,119 @@
+{
+  "meta": {
+    "id": "freight_2c",
+    "purpose": "Fixture sintetica do bloco B8 (Frete e Logistica) para F3.2. NAO e dado de jogo: 1 nacao, 2 cidades em massas diferentes, 1 frota declarada, 1 porto com capacidade declarada e 2 cargas em transito com dia de chegada fixo. Os numeros existem so para chegada, diesel por modal, fila do cais e frete ao dono serem deterministicos. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 3,
+    "names": ["wheat", "diesel", "jet_fuel"],
+    "base_prices": [40, 40, 80],
+    "sectors": ["agriculture", "energy", "energy"],
+    "durable": [false, false, false]
+  },
+  "day": 0,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "seed_strata": false,
+  "external_rework": {
+    "freight_owner": true
+  },
+  "cities": [
+    {
+      "id": "ORIG",
+      "name": "Origem",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 100000,
+      "simulation_population": 100000,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 1000000,
+      "pop_savings": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 200},
+        "diesel": {"price": 40, "stock": 200},
+        "jet_fuel": {"price": 80, "stock": 0}
+      }
+    },
+    {
+      "id": "DEST",
+      "name": "Destino",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L2",
+      "center": [1600, 1100],
+      "population": 50000,
+      "simulation_population": 50000,
+      "firm_cash": 500000,
+      "service_cash": 50000,
+      "government_budget": 500000,
+      "pop_savings": 50000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "diesel": {"price": 40, "stock": 0},
+        "jet_fuel": {"price": 80, "stock": 0}
+      }
+    }
+  ],
+  "ports": [
+    {
+      "id": "ORIG_PORT",
+      "name": "Cais de Origem",
+      "nation": "AAA",
+      "landmass": "L1",
+      "center": [1100, 1150],
+      "host_city": "ORIG",
+      "data_capacity": true,
+      "base_capacity_t_per_day": 1000.0,
+      "capacity_t_per_day": 1000.0
+    }
+  ],
+  "fleets": {
+    "AAA": {
+      "trucks": 10.0,
+      "ships": 2.0,
+      "planes": 1.0,
+      "diesel": 500.0,
+      "jet_fuel": 100.0,
+      "spare_parts": 5.0
+    }
+  },
+  "in_transit": [
+    {
+      "to_city": "DEST",
+      "product": "wheat",
+      "amount": 120.0,
+      "arrival_day": 2,
+      "fleet_nation": "AAA",
+      "fleet_trucks": 2.0,
+      "fleet_ships": 1.0,
+      "fleet_planes": 0.0,
+      "diesel": 5.0,
+      "jet_fuel": 0.0
+    },
+    {
+      "to_city": "ORIG",
+      "product": "diesel",
+      "amount": 40.0,
+      "arrival_day": 4,
+      "fleet_nation": "AAA",
+      "fleet_trucks": 1.0,
+      "fleet_ships": 0.0,
+      "fleet_planes": 0.0,
+      "diesel": 0.5,
+      "jet_fuel": 0.0
+    }
+  ],
+  "groups": [
+    {
+      "id": "AAA_FIRMS",
+      "name": "AAA Firms",
+      "origin_nation": "AAA",
+      "sector": "private",
+      "cash": 0.0
+    }
+  ]
+}

@@ -285,6 +285,10 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		port.landmass = text(row, "landmass");
 		port.center = point(row, "center");
 		port.host_city = text(row, "host_city");
+		// Capacidade vinda do arquivo (como no `ports_day0` do mundo real):
+		// `init_port_capacities` nao pode sobrescreve-la pela formula de
+		// populacao. Ausente = false, o default de toda fixture anterior.
+		port.data_capacity = flag(row, "data_capacity");
 		port.base_capacity_t_per_day =
 			number(row, "base_capacity_t_per_day");
 		port.capacity_t_per_day = number(row, "capacity_t_per_day",
@@ -345,6 +349,34 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			fleet.target_planes = fleet.planes;
 			fleet.derived = flag(row, "derived", false);
 		}
+	}
+
+	// 12b. Cargas em transito declaradas (opcional, F3.2). O ciclo de vida do
+	// `in_transit` e' do B8 (`phase_arrival`); no jogo quem agenda e' o
+	// comercio, entao a fixture declara o embarque ja' agendado. O produto e'
+	// por NOME; o combustivel do trecho fica so como auditoria (ja' debitado no
+	// embarque, como no save).
+	const save::Value& transit = field(root, "in_transit");
+	for (int index = 0; index < transit.size(); ++index) {
+		const save::Value& row = transit[index];
+		Shipment shipment;
+		shipment.to_city = text(row, "to_city");
+		const int product_index = product(text(row, "product"));
+		if (product_index < 0) {
+			throw std::runtime_error(
+				"block_world: bem da carga em transito ausente: "
+				+ text(row, "product"));
+		}
+		shipment.product = product_index;
+		shipment.amount = number(row, "amount");
+		shipment.arrival_day = static_cast<int>(number(row, "arrival_day"));
+		shipment.fleet_nation = text(row, "fleet_nation");
+		shipment.fleet_trucks = number(row, "fleet_trucks");
+		shipment.fleet_ships = number(row, "fleet_ships");
+		shipment.fleet_planes = number(row, "fleet_planes");
+		shipment.diesel = number(row, "diesel");
+		shipment.jet_fuel = number(row, "jet_fuel");
+		ws.in_transit.push_back(std::move(shipment));
 	}
 
 	// 13. Energia declarada (opcional): estado por cidade, usinas e parametros.

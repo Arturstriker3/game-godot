@@ -274,6 +274,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_market_block.cpp
         tests/test_power_block.cpp
         tests/test_agri_block.cpp
+        tests/test_logistics_block.cpp
         tests/test_block_contract.cpp
     )
 

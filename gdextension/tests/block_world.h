@@ -13,6 +13,8 @@
 //   * os indices derivados (cidade/nacao/predios) sao reconstruidos aqui;
 //   * a frota declarada no fixture substitui a frota derivada de `init_fleets`
 //     (os indices de produto continuam sendo resolvidos por `init_fleets`);
+//   * a carga em transito declarada (`in_transit`) entra como embarque ja'
+//     agendado; `phase_arrival` e' quem faz o ciclo de vida;
 //   * o teste chama as fases publicas de `SimCore` (ex.: prologue,
 //     phase_prices, phase_trade), nunca membros privados.
 

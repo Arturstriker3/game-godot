@@ -216,6 +216,14 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_storage();
 		return true;
 	}
+	if (name == "phase_arrival") {
+		core.phase_arrival();
+		return true;
+	}
+	if (name == "phase_fleet") {
+		core.phase_fleet();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }
