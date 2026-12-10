@@ -365,3 +365,72 @@ TEST_CASE("contrato: market_full so' escreve os caminhos congelados") {
 	WARN_MESSAGE(stale.empty(),
 		"entradas congeladas sem efeito neste caso:" << stale);
 }
+
+// ---------------------------------------------------------------------------
+// F9.3 - contrato do bloco Dinheiro (fixture money_1n.json).
+//
+// `money_1n` declara 1 nacao, 2 cidades, 3 bancos, o Tesouro e 2 moedas, entao
+// o contrato roda a fase do dia do B5: sweep de depositos, credito, fiscal,
+// cambio e politica monetaria. A regra e' a mesma dos blocos anteriores:
+// escrita fora de `allow` reprova; entrada sem efeito e' aviso.
+// ---------------------------------------------------------------------------
+
+TEST_CASE("contrato: money.writes.json carrega") {
+	ogs::test::WriteContract contract;
+	std::string error;
+	REQUIRE_MESSAGE(ogs::test::load_contract(
+		ogs::test::contract_path("money"), contract, error), error);
+	CHECK(contract.block == "money");
+	CHECK(contract.fixture == "money_1n.json");
+	CHECK(contract.phases.size() == 5);
+	CHECK_FALSE(contract.allow.empty());
+}
+
+TEST_CASE("contrato: money_1n so' escreve os caminhos congelados") {
+	ogs::test::WriteContract contract;
+	std::string error;
+	REQUIRE_MESSAGE(ogs::test::load_contract(
+		ogs::test::contract_path("money"), contract, error), error);
+
+	ogs::test::BlockWorld world(contract.fixture);
+	// `prologue` e' kernel (setup), como nos contratos anteriores.
+	world.core.prologue();
+	const LeafMap before =
+		ogs::test::flatten_leaves(ogs::save::to_value(world.ws, world.core));
+
+	for (const std::string& phase : contract.phases) {
+		REQUIRE_MESSAGE(
+			ogs::test::run_block_phase(world.core, phase, error), error);
+	}
+	const LeafMap after =
+		ogs::test::flatten_leaves(ogs::save::to_value(world.ws, world.core));
+
+	const std::vector<LeafChange> changes =
+		ogs::test::diff_leaves(before, after);
+	CHECK_FALSE(changes.empty());
+
+	std::string outside;
+	for (const LeafChange& change : changes) {
+		if (!allowed_by(contract.allow, change.path)) {
+			outside += "\n  " + change.path;
+		}
+	}
+	CHECK_MESSAGE(outside.empty(),
+		"escritas fora do contrato congelado:" << outside);
+
+	std::string stale;
+	for (const std::string& pattern : contract.allow) {
+		bool used = false;
+		for (const LeafChange& change : changes) {
+			if (ogs::test::path_matches(pattern, change.path)) {
+				used = true;
+				break;
+			}
+		}
+		if (!used) {
+			stale += "\n  " + pattern;
+		}
+	}
+	WARN_MESSAGE(stale.empty(),
+		"entradas congeladas sem efeito neste caso:" << stale);
+}

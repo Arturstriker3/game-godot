@@ -284,6 +284,36 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_income();
 		return true;
 	}
+	if (name == "phase_bank_deposits") {
+		// B5/F9.3: sweep diario dos depositos de funding (regioes + empresas).
+		// No-op sem `rework.banks.deposits`.
+		core.phase_bank_deposits();
+		return true;
+	}
+	if (name == "phase_credit") {
+		// B5/F9.3: a fase bancaria do dia (juro, atraso, amortizacao, calote e
+		// dividendo mensal) pelo `bank::phase` do bloco Dinheiro.
+		core.phase_credit();
+		return true;
+	}
+	if (name == "phase_fiscal") {
+		// B5/F9.3: reconciliacao do Tesouro + prefeitura + dividendos dos
+		// grupos. Com o Tesouro ligado a equalizacao diaria nao roda.
+		core.phase_fiscal();
+		return true;
+	}
+	if (name == "phase_fx") {
+		// B5/F9.3: cambio do dia (drift do flutuante e defesa da banda com as
+		// reservas declaradas).
+		core.phase_fx();
+		return true;
+	}
+	if (name == "phase_monetary") {
+		// B5/F9.3: taxa basica por moeda (regra de Taylor) e emissao do BC
+		// controlado ate o teto de senhoriagem.
+		core.phase_monetary();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }

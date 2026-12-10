@@ -3,6 +3,7 @@
 
 #include "sim/bank.h"
 #include "sim/blocks/power/power.h"
+#include "sim/central_bank.h"
 #include "sim/crisis.h"
 #include "sim/efficiency.h"
 #include "sim/save_definitions.h"
@@ -11,6 +12,7 @@
 #include "sim/storage.h"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -340,6 +342,17 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		building.jobs = number(row, "jobs", building.jobs);
 		building.wage = number(row, "wage", building.wage);
 		building.opex = number(row, "opex", building.opex);
+		// F9.3: livro do predio declarado (andaime do credito). O limite usa o
+		// patrimonio do grupo, que soma `capital_per_capacity x capacidade`;
+		// a fixture declara o valor para o caso ser verificavel no papel. Sem
+		// a chave, o default do struct (2.000, o do catalogo) continua.
+		building.capital_per_capacity = number(row, "capital_per_capacity",
+			building.capital_per_capacity);
+		// F9.3: lucro do dia declarado (andaime do credito). O limite de credito
+		// do grupo usa a cobertura de juros sobre o lucro medido; as fases de
+		// producao/comercio nao rodam no bloco, entao a fixture declara o valor.
+		// Sem a chave, o default do struct (0) continua valendo.
+		building.profit = number(row, "profit", building.profit);
 		eff::mature(building, false);
 		ws.buildings.push_back(std::move(building));
 	}
@@ -355,6 +368,31 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		group.sector = text(row, "sector");
 		group.cash = number(row, "cash");
 		group.state_owned = flag(row, "state_owned");
+		// F9.3 (B5): divida, lucro a distribuir e o deposito de funding do
+		// grupo entram declarados. O credito normal cria esses campos pelas
+		// portas publicas; aqui a fixture pode abrir o mundo com eles para o
+		// caso comecar de um estado conhecido. Ausente = default do struct.
+		group.debt = number(row, "debt", group.debt);
+		group.distributable = number(row, "distributable",
+			group.distributable);
+		group.bank_deposit = number(row, "bank_deposit",
+			group.bank_deposit);
+		group.deposit_bank_id = text(row, "deposit_bank_id",
+			group.deposit_bank_id);
+		const save::Value& claims = field(row, "debt_claims");
+		for (int claim_index = 0; claim_index < claims.size();
+				++claim_index) {
+			const save::Value& claim_row = claims[claim_index];
+			BankLoan claim;
+			claim.bank_id = text(claim_row, "bank_id");
+			if (claim.bank_id.empty()) {
+				continue;
+			}
+			claim.principal = number(claim_row, "principal");
+			claim.arrears = number(claim_row, "arrears");
+			claim.rate_add = number(claim_row, "rate_add");
+			group.debt_claims.push_back(std::move(claim));
+		}
 		ws.groups.push_back(std::move(group));
 	}
 
@@ -395,6 +433,14 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 	// F8.5: teto por cais (`rework.external.port_budget`). Opcional e
 	// aditivo: sem a chave o caminho continua o historico (flag OFF).
 	ws.external_rework.port_budget = flag(rework, "port_budget");
+	// F9.3 (B5): a balanca de pagamentos (`rework.external.bop`) e estado de
+	// mundo e entra pela porta da fachada (`set_external_rework`), que liga
+	// `ws.bop.enabled`. So quando a chave e' declarada — sem ela nenhuma
+	// fixture anterior muda de comportamento.
+	if (rework.get_type() == save::Value::DICTIONARY && rework.has("bop")) {
+		ws.external_rework.bop = flag(rework, "bop");
+		core.set_external_rework(ws.external_rework);
+	}
 
 	// 9. Banco publico opcional (o fixture de mercado nao precisa dele).
 	if (flag(root, "seed_public_bank", true)) {
@@ -1052,6 +1098,173 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 						static_cast<std::size_t>(product_index)] =
 						double(entry.second);
 				}
+			}
+		}
+	}
+
+	// 13g. Dinheiro declarado (opcional, F9.3 / B5). O bloco `money` e' estado
+	// de TESTE do bloco Dinheiro: moedas, politica monetaria (taxa base),
+	// flags do rework bancario, os bancos por papel (nunca inventados), o
+	// Tesouro nacional/orcamento regional e a divida/deposito declarados dos
+	// grupos. Cada campo entra pela MESMA porta do save ou pela fachada
+	// (`set_banks_rework`, `set_national_treasury`, `rebuild_currency_indexes`);
+	// sem a chave, nada muda nas fixtures anteriores.
+	const save::Value& money = field(root, "money");
+	if (money.get_type() == save::Value::DICTIONARY) {
+		// Moedas (F5/C2): a lista do save, com a taxa, a banda do regime e a
+		// independencia do BC pelo nome. `rebuild_currency_indexes` e' a mesma
+		// chamada do load.
+		const save::Value& currency_rows = field(money, "currencies");
+		if (currency_rows.get_type() == save::Value::ARRAY) {
+			ws.currencies.clear();
+			for (int index = 0; index < currency_rows.size(); ++index) {
+				const save::Value& row = currency_rows[index];
+				Currency currency;
+				currency.code = text(row, "code");
+				if (currency.code.empty()) {
+					continue;
+				}
+				currency.rate = number(row, "rate", 1.0);
+				if (!std::isfinite(currency.rate) || currency.rate <= 0.0) {
+					currency.rate = 1.0;
+				}
+				currency.base_rate = number(row, "base_rate", currency.rate);
+				if (!std::isfinite(currency.base_rate)
+						|| currency.base_rate <= 0.0) {
+					currency.base_rate = currency.rate;
+				}
+				currency.floating = flag(row, "floating", true);
+				currency.source = text(row, "source", "default");
+				currency.balance_ema = number(row, "balance_ema", 0.0);
+				currency.gross_ema = number(row, "gross_ema", 0.0);
+				// Regime/independencia pelo nome, com o fallback do save.
+				currency.exchange_regime = central_bank::regime_from_name(
+					text(row, "exchange_regime"),
+					currency.floating ? central_bank::kRegimeFloating
+						: central_bank::kRegimePeg);
+				currency.bank_independence =
+					central_bank::independence_from_name(
+						text(row, "bank_independence"),
+						central_bank::kIndependenceNoData);
+				const save::Value& nations = field(row, "nations");
+				for (int slot = 0; slot < nations.size(); ++slot) {
+					const std::string nation = static_cast<std::string>(
+						save::String(nations[slot]));
+					if (!nation.empty()) {
+						currency.nations.push_back(nation);
+					}
+				}
+				ws.currencies.push_back(std::move(currency));
+			}
+			core.rebuild_currency_indexes();
+		}
+
+		// Politica monetaria por moeda (C2b1): a taxa basica decidida do dia.
+		const save::Value& monetary = field(money, "monetary");
+		for (const auto& entry : monetary.entries()) {
+			if (entry.second.get_type() != save::Value::DICTIONARY) {
+				continue;
+			}
+			MonetaryState& state = ws.monetary[entry.first];
+			state.rate = number(entry.second, "rate", state.rate);
+		}
+
+		// Rework bancario (R2a/R2b/R2c): as flags entram pela fachada, que
+		// valida a combinacao (exige `regional_cash`). `seed_source` e'
+		// estado do mundo e fica preservado, como no `set_banks_rework`.
+		const save::Value& banks_rework = field(money, "banks_rework");
+		if (banks_rework.get_type() == save::Value::DICTIONARY) {
+			BanksRework config = ws.banks_rework;
+			config.enabled = flag(banks_rework, "enabled", config.enabled);
+			config.capital = flag(banks_rework, "capital", config.capital);
+			config.deposits = flag(banks_rework, "deposits",
+				config.deposits);
+			config.resolution = flag(banks_rework, "resolution",
+				config.resolution);
+			config.seed_enabled = flag(banks_rework, "seed_enabled",
+				config.seed_enabled);
+			config.dividend_target_ratio = number(banks_rework,
+				"dividend_target_ratio", config.dividend_target_ratio);
+			config.dividend_cash_floor_ratio = number(banks_rework,
+				"dividend_cash_floor_ratio",
+				config.dividend_cash_floor_ratio);
+			config.liquidity_min_reserve_ratio = number(banks_rework,
+				"liquidity_min_reserve_ratio",
+				config.liquidity_min_reserve_ratio);
+			config.protected_food_months = number(banks_rework,
+				"protected_food_months", config.protected_food_months);
+			core.set_banks_rework(config);
+			const std::string source = text(banks_rework, "seed_source");
+			if (!source.empty()) {
+				ws.banks_rework.seed_source = source;
+			}
+		}
+
+		// Bancos por (nacao, papel). Ausente = banco nenhum; a fixture nunca
+		// inventa um estrangeiro. O estado declarado entra pelo `ensure` +
+		// campos, o mesmo caminho do load do save.
+		const save::Value& bank_rows = field(money, "banks");
+		for (int index = 0; index < bank_rows.size(); ++index) {
+			const save::Value& row = bank_rows[index];
+			const std::string nation = text(row, "nation",
+				ws.cities.empty() ? std::string() : ws.cities.front().nation);
+			const int role = bank::role_from_key(text(row, "role",
+				"public"));
+			if (nation.empty() || role < 0) {
+				throw std::runtime_error(
+					"block_world: banco invalido na fixture");
+			}
+			Bank& bank = bank::ensure(ws, nation, role);
+			const std::string name = text(row, "name");
+			if (!name.empty()) {
+				bank.name = name;
+			}
+			bank.name_status = text(row, "name_status",
+				bank.name_status);
+			bank.owner_kind = text(row, "owner_kind", bank.owner_kind);
+			bank.owner_nation = text(row, "owner_nation",
+				bank.owner_nation);
+			bank.share = number(row, "share", bank.share);
+			bank.currency = text(row, "currency", bank.currency);
+			bank.cash = number(row, "cash", bank.cash);
+			bank.capital = number(row, "capital", bank.capital);
+			bank.loans = number(row, "loans", bank.loans);
+			bank.arrears = number(row, "arrears", bank.arrears);
+			bank.deposits = number(row, "deposits", bank.deposits);
+			bank.deposits_funding = number(row, "deposits_funding",
+				bank.deposits_funding);
+			bank.bc_borrowing = number(row, "bc_borrowing",
+				bank.bc_borrowing);
+			bank.capital_target = number(row, "capital_target",
+				bank.capital_target);
+			bank.capital_ratio_target = number(row, "capital_ratio_target",
+				bank.capital_ratio_target);
+		}
+
+		// Tesouro nacional + orcamento regional (R1b). O setter e' o do jogo:
+		// liga a flag, absorve o caixa publico regional e abre o mes. Os
+		// saldos/contadores declarados substituem os do load.
+		const save::Value& treasury = field(money, "treasury");
+		if (treasury.get_type() == save::Value::DICTIONARY) {
+			if (flag(treasury, "enabled")) {
+				core.set_national_treasury(true,
+					number(treasury, "budget_share", 1.0),
+					number(treasury, "floor_fraction", 0.5),
+					number(treasury, "works_share", 0.35),
+					number(treasury, "maintenance_share", 0.5));
+				const save::Value& balance = field(treasury, "balance");
+				for (const auto& entry : balance.entries()) {
+					if (entry.second.get_type() != save::Value::NIL) {
+						ws.nation_treasury[entry.first] =
+							double(entry.second);
+					}
+				}
+				ws.treasury_collected_total = number(treasury,
+					"collected_total", ws.treasury_collected_total);
+				ws.treasury_spent_total = number(treasury,
+					"spent_total", ws.treasury_spent_total);
+			} else {
+				ws.national_treasury = false;
 			}
 		}
 	}

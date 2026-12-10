@@ -301,8 +301,9 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_crisis_block.cpp
         tests/test_production_block.cpp
         tests/test_people_block.cpp
-        tests/test_consumption_block.cpp
-        tests/test_block_contract.cpp
+        tests/test_consumption_block.cpp                                                               
+        tests/test_money_block.cpp                                                                     
+        tests/test_block_contract.cpp                                                                  
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)
