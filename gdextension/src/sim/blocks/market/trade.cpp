@@ -1,15 +1,15 @@
 // Módulo de domínio: comércio (S9 do docs/economy/core_refactor_plan.md).
 // SimCore:: métodos movidos de sim_core.cpp — realocação byte-idêntica.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "agriculture_demand.h"
-#include "bop.h"
-#include "crisis.h"
-#include "goods_seed.h"
-#include "blocks/power/power_internal.h"
-#include "profiling.h"
-#include "sim_constants.h"
-#include "sim_labor.h"
+#include "../../agriculture_demand.h"
+#include "../../bop.h"
+#include "../../crisis.h"
+#include "../../goods_seed.h"
+#include "../../blocks/power/power_internal.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../sim_labor.h"
 
 #include <algorithm>
 #include <array>

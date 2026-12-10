@@ -50,7 +50,7 @@ add_library(opengs_sim STATIC
     src/sim/blocks/logistics/fleets.cpp
     src/sim/blocks/logistics/freight.cpp
     src/sim/blocks/logistics/ports.cpp
-    src/sim/trade.cpp
+    src/sim/blocks/market/trade.cpp
     src/sim/blocks/production/recipe.cpp
     src/sim/blocks/production/production_day.cpp
     src/sim/blocks/production/raw.cpp
@@ -67,8 +67,8 @@ add_library(opengs_sim STATIC
     src/sim/central_bank.cpp
     src/sim/monetary.cpp
     src/sim/blocks/agri/storage.cpp
-    src/sim/prices.cpp
-    src/sim/prices_cost.cpp
+    src/sim/blocks/market/prices.cpp
+    src/sim/blocks/market/prices_cost.cpp
     src/sim/blocks/power/dispatch.cpp
     src/sim/blocks/power/interconnect.cpp
     src/sim/blocks/power/plants.cpp

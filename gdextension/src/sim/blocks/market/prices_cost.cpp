@@ -7,10 +7,10 @@
 // caminho OPERADO/OpenSnapshot e' o piso do R4a (D2/D3), ligado pela flag
 // `rework.prices.floor_cost`; `floor_price_target` concentra o alvo e o ramo
 // congelado da §2.1 para que a regra e o teste unitario leiam o MESMO codigo.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "ai/ai_templates.h"
-#include "efficiency.h"
+#include "../../ai/ai_templates.h"
+#include "../../efficiency.h"
 
 #include <algorithm>
 #include <cmath>
