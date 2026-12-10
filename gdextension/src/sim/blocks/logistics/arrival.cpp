@@ -9,6 +9,9 @@
 #include "../../sim_core.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
 
 using ogs::logistics_detail::safe_nonneg;
 

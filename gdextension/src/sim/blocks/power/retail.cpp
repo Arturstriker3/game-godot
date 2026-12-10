@@ -4,7 +4,6 @@
 // mudou.
 #include "power_internal.h"
 
-#include "../../bank.h"
 #include "../../bop.h"
 #include "../../crisis.h"
 #include "../../sim_core.h"

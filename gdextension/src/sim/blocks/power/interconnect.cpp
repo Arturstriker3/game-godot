@@ -4,15 +4,10 @@
 // dispatch.cpp.
 #include "power_internal.h"
 
-#include "power_bybuilding.h"
 #include "../../sim_core.h"
 #include "../../world_state.h"
 
 #include <algorithm>
-#include <array>
-#include <cassert>
-#include <cmath>
-#include <cstdint>
 #include <cstddef>
 #include <map>
 #include <string>

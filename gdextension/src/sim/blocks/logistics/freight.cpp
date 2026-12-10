@@ -3,13 +3,11 @@
 #include "../../sim_core.h"
 
 #include "../../bop.h"
-#include "../../profiling.h"
 #include "../../sim_constants.h"
-#include "../../sim_labor.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
+#include <string>
 
 namespace {
 // Coordenadas do mapa (px -> graus) e trigonometria de `distance_km`.

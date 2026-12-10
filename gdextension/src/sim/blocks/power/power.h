@@ -19,7 +19,6 @@
 // modelo declarado, com a fonte pública dos DADOS (acesso/perdas, parque,
 // potencial) registrada em docs/economy/E2E3_power_grid.md.
 
-#include "../../sim_constants.h"
 #include "../../sim_types.h"
 
 #include <algorithm>

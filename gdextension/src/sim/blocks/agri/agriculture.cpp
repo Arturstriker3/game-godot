@@ -33,9 +33,10 @@
 #include "../../sim_core.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
+#include <string>
+#include <vector>
 
 namespace ogs {
 

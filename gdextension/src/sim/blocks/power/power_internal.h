@@ -10,6 +10,7 @@
 // header — valor e tipo não mudaram.
 
 #include "power.h"
+#include <string>
 
 namespace ogs {
 

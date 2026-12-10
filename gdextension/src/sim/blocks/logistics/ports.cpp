@@ -9,7 +9,10 @@
 #include "../../sim_constants.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 using ogs::logistics_detail::safe_nonneg;
 
