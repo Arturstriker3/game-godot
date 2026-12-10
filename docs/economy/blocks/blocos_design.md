@@ -68,11 +68,13 @@ Contagem textual (não prova de linha, mas mostra o centro de gravidade). Coluna
 | `banks/crisis/central_bank` | 1–2 | 2–4 | 0–2 | 5 | **55–95** | 5–9 | 0–3 | 0 | 30–56 |
 | `services.cpp` | **114** | 23 | 0 | 27 | 1 | 0 | 4 | 0 | 0 |
 | `consumption.cpp` | 62 | **268** | 9 | 9 | 0 | 3 | 0 | 0 | 0 |
-| `labor.cpp` | 1 | **200** | 0 | 14 | 1 | 0 | 5 | 0 | 0 |
+| `labor_day.cpp` + `wages.cpp` | 1 | **200** | 0 | 14 | 1 | 0 | 5 | 0 | 0 |
 | `logistics.cpp` | 15 | 1 | 0 | 1 | 0 | 0 | 0 | **108** | 0 |
 | `production.cpp` | 52 | 0 | 3 | 1 | 0 | 0 | 9 | 0 | 0 |
-| `informality.cpp` | 1 | **164** | **94** | 4 | 0 | 0 | 7 | 0 | 2 |
+| `informal.cpp` + `dissatisfaction.cpp` + `mortality.cpp` | 1 | **164** | **94** | 4 | 0 | 0 | 7 | 0 | 2 |
 | `property/region` | 0–1 | 0–1 | **89–195** | 0–3 | 0 | 0 | 0 | 0 | 0 |
+
+As duas linhas de Pessoas foram medidas no arquivo ÚNICO do pai (2026-12-09). Hoje o conteúdo está em `blocks/people/labor_day.cpp` + `wages.cpp` (F6.2) e `informal.cpp` + `dissatisfaction.cpp` + `mortality.cpp` (F6.3); o corte não muda a soma das ocorrências por família de campo.
 
 Interpretação: os blocos já existem **de fato** (poucos arquivos tocam cada família de campos), mas não **de direito** (nenhum header declara o contrato, e vários arquivos tocam tudo um pouco).
 
@@ -107,7 +109,7 @@ Responsabilidades: ordem do dia, retrato/reversão, invariantes, ledger (`money_
 
 | # | Bloco | Fases (arquivo:linha) | Estado dono | Publica (status) |
 |---|---|---|---|---|
-| B1 | **Pessoas & Trabalho** | `phase_demography` (demography.cpp:122), `phase_labor` (labor.cpp:23), `phase_strata` (strata.cpp:681), `phase_migration` (migration.cpp:747), `phase_social` (informality.cpp:1122) | `City.pop` (Pop), `City.region` (Region), `CohortCell` | `cities[].population`, `pop`, `labor`, `informal`, `dissatisfaction`, `mortality` |
+| B1 | **Pessoas & Trabalho** | `phase_demography` (blocks/people/demography.cpp:122), `phase_labor` (blocks/people/labor_day.cpp:23), `phase_strata` (blocks/people/strata.cpp:681), `phase_migration` (blocks/people/migration.cpp:747), `phase_social` (blocks/people/dissatisfaction.cpp:171) | `City.pop` (Pop), `City.region` (Region), `CohortCell` | `cities[].population`, `pop`, `labor`, `informal`, `dissatisfaction`, `mortality` |
 | B2 | **Consumo & Cesta** | `phase_income` (consumption.cpp:301), `allocate_maslow` (:1291), `consume_*` | `Pop` spend/consumption/satisfaction; `service_markets[].pop_demand` | `pop` (spend/needs), `service_sectors` |
 | B3 | **Produção & Plantas** | `phase_production` (production.cpp:102), `phase_raw` (:1273), `phase_efficiency` (efficiency.cpp:370), `phase_plant_maintenance` (industry_investment.cpp:357), `tick_construction` (construction.cpp:487) | `Building`, `ConstructionProject`, `Deposit` | `buildings`, `production`, `industry` |
 | B4 | **Mercado & Comércio** | `phase_trade` (trade.cpp:4356), `trade_food` (:829), `trade_goods` (:1972), `phase_national` (:2559), `trade_national` (:2713), `phase_world` (:2964), `trade_world` (:2968), `trade_b2b_contracts` (:315), `trade_arbitrage` (:3692), `phase_prices` (prices.cpp:45), `phase_clamp` (:218) | `City.markets[125]`, `City.imported/exported/import_price/tariff_revenue`, `WorldState.in_transit`, `world_price`, `last_orders` | `products`, `light`, `trade_log`/`trade_orders`, `tariffs` |
@@ -337,7 +339,7 @@ Classes de esforço: **S** = mover caminho/arquivo (1–2 h), **M** = mover fun�
 | **F6.1** | Pessoas: mover `demography.cpp`, `cohorts.cpp`, `strata.cpp`, `migration.cpp`, `underemployment.cpp` para `blocks/people/` — **entregue** (ver `README.md` §7.18) | S | pasta |
 | **F6.2** | Pessoas: separar `labor.cpp` em `labor_day.cpp` (fase + `labor_day`) e `wages.cpp` (`update_wages`/`apply_labor_profile`) — **entregue** (ver `README.md` §7.19) | M | 2 TUs |
 | **F6.3** | Pessoas: separar `informality.cpp` em `informal.cpp`, `dissatisfaction.cpp` (`phase_social`), `mortality.cpp` — **entregue** (ver `README.md` §7.20) | L | 3 TUs |
-| **F6.4** | Pessoas: `people_1c.json` 240 mini-dias (emprego, salário, migração, insatisfação) + contrato | M | bloco testável |
+| **F6.4** | Pessoas: `people_1c.json` 240 mini-dias (emprego, salário, migração, insatisfação) + contrato — **entregue** (ver `README.md` §7.21) | M | bloco testável |
 | **F7.1** | Consumo: mover `consumption.cpp` para `blocks/consumption/`; separar `income.cpp`, `basket.cpp`, `maslow.cpp`, `consume.cpp` (funções inteiras) | L | 4 TUs |
 | **F7.2** | Consumo: `consume_1c.json` (Maslow, orçamento, cesta, satisfação) + contrato | M | bloco testável |
 | **F8.1** | Mercado: mover `trade.cpp`, `prices.cpp`, `prices_cost.cpp` para `blocks/market/` | S | pasta |
