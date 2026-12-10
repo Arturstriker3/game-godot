@@ -3,6 +3,7 @@
 
 #include "sim/bank.h"
 #include "sim/blocks/power/power.h"
+#include "sim/crisis.h"
 #include "sim/efficiency.h"
 #include "sim/save_definitions.h"
 #include "sim/save_value.h"
@@ -566,6 +567,98 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				core.set_storage_stock(city_id, type, scope,
 					slot(entry.first), double(entry.second));
 			}
+		}
+	}
+
+	// 13c. Crise declarada (opcional, F4.2 / B9). O bloco `crisis` e' estado de
+	// TESTE da D-126: os parametros entram pela mesma porta do jogo
+	// (`crisis::apply_params`, o `set_crisis_params` da fachada), os bancos pelo
+	// papel declarado (`bank::ensure`, nunca inventa banco) e cada predio
+	// recebe o degrau/dia da escada que o caso quer exercitar. Nenhum numero
+	// daqui e' dado de jogo: a fixture declara so' o andaime (dias de perda,
+	// caixa do dono, manutencao da hibernacao).
+	const save::Value& crisis = field(root, "crisis");
+	if (crisis.get_type() == save::Value::DICTIONARY) {
+		const save::Value& params = field(crisis, "params");
+		if (params.get_type() == save::Value::DICTIONARY) {
+			std::map<std::string, double> values;
+			for (const auto& entry : params.entries()) {
+				if (entry.second.get_type() != save::Value::NIL) {
+					values[entry.first] = double(entry.second);
+				}
+			}
+			crisis::apply_params(ws, values);
+		}
+
+		// Bancos por (nacao, papel). Ausente = o default do loader (banco
+		// publico semeado) continua valendo; o estado declarado so' sobrescreve.
+		const save::Value& banks = field(crisis, "banks");
+		for (int index = 0; index < banks.size(); ++index) {
+			const save::Value& row = banks[index];
+			const std::string nation = text(row, "nation",
+				ws.cities.empty() ? std::string() : ws.cities.front().nation);
+			const int role = bank::role_from_key(text(row, "role", "public"));
+			if (nation.empty() || role < 0) {
+				throw std::runtime_error(
+					"block_world: banco da crise invalido na fixture");
+			}
+			Bank& entry_bank = bank::ensure(ws, nation, role);
+			const std::string name = text(row, "name");
+			if (!name.empty()) {
+				entry_bank.name = name;
+			}
+			entry_bank.name_status = text(row, "name_status",
+				entry_bank.name_status);
+			entry_bank.share = number(row, "share", entry_bank.share);
+			entry_bank.cash = number(row, "cash", entry_bank.cash);
+			entry_bank.deposits = number(row, "deposits",
+				entry_bank.deposits);
+			entry_bank.loans = number(row, "loans", entry_bank.loans);
+			entry_bank.arrears = number(row, "arrears", entry_bank.arrears);
+			entry_bank.capital = number(row, "capital", entry_bank.capital);
+		}
+
+		// Estado de crise por predio (id). Campo ausente mantem o default do
+		// struct: a fixture so' declara o que a escada precisa ler.
+		const save::Value& rows = field(crisis, "buildings");
+		for (int index = 0; index < rows.size(); ++index) {
+			const save::Value& row = rows[index];
+			Building* target = building(text(row, "id"));
+			if (target == nullptr) {
+				throw std::runtime_error(
+					"block_world: predio da crise ausente: "
+					+ text(row, "id"));
+			}
+			target->loss_days = static_cast<int>(number(row, "loss_days",
+				static_cast<double>(target->loss_days)));
+			target->workers = number(row, "workers", target->workers);
+			target->utilization = number(row, "utilization",
+				target->utilization);
+			target->last_utilization = number(row, "last_utilization",
+				target->last_utilization);
+			target->crisis_stage = static_cast<int>(number(row,
+				"crisis_stage", static_cast<double>(target->crisis_stage)));
+			target->last_layoff_day = static_cast<int>(number(row,
+				"last_layoff_day",
+				static_cast<double>(target->last_layoff_day)));
+			target->last_credit_day = static_cast<int>(number(row,
+				"last_credit_day",
+				static_cast<double>(target->last_credit_day)));
+			target->last_liquidation_day = static_cast<int>(number(row,
+				"last_liquidation_day",
+				static_cast<double>(target->last_liquidation_day)));
+			target->mothballed = flag(row, "mothballed",
+				target->mothballed);
+			target->mothball_day = static_cast<int>(number(row,
+				"mothball_day", static_cast<double>(target->mothball_day)));
+			target->mothball_unpaid_days = static_cast<int>(number(row,
+				"mothball_unpaid_days",
+				static_cast<double>(target->mothball_unpaid_days)));
+			target->reopen_signal_days = static_cast<int>(number(row,
+				"reopen_signal_days",
+				static_cast<double>(target->reopen_signal_days)));
+			target->farm_area_reduced = flag(row, "farm_area_reduced",
+				target->farm_area_reduced);
 		}
 	}
 

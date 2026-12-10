@@ -224,6 +224,13 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_fleet();
 		return true;
 	}
+	if (name == "phase_crisis") {
+		// `SimCore::phase_crisis` e' a porta do dia do B9: roda
+		// `ogs::crisis::phase(ws, core, &bank_money_delta)` e soma o dinheiro
+		// bancario do dia em `bank_money_today`, como no tick.
+		core.phase_crisis();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }
