@@ -1690,3 +1690,29 @@ carregam a mesma ressalva.
 - Residual nomeado é entregável; residual escondido é dívida.
 - Nada desta seção foi re-executado; qualquer número novo exige rodada nova e
   seção própria.
+
+## 67. Fecho da leva flags
+
+**Veredito: PASSA — 8/8.** O gate de 90 d com as três flags default-ON
+(`external.b2b_v1`, `power_fuel`, `power_bybuilding`) mede o mesmo mundo que o
+`tarifa_on90` (`trajectory_sha256` 609e0963… idêntico): virar default não mudou
+comportamento — o flip só troca o fallback compilado de `false` para `true` (um
+`false` explícito continua desligando; `rework_defaults_test.gd` OK). Merge na
+`main` `d09bcc89`; `sim_unit_tests` 601/601; sonda default 10 d: `trajectory`
+81419461 (antes 498bd2fd), drift 0,004766, 0/0/0.
+
+| critério | medido (ON, 90 d) | veredito |
+|---|---|---|
+| `gate_ok` / `stalled_days` | true / 0 | PASSA |
+| violações / falências | 0 / 0 | PASSA |
+| `balance.invariant.ok` | true (residual 5,7e-6; soma fin. 1,07e-4) | PASSA |
+| N d31–90 | 11,128 Mt = **36,24%** de 30,71 (piso 36%) | PASSA no piso |
+| conta de luz (%PIB implícito 11,5147 B) | **3,141%** (banda 2–5) | PASSA |
+| ILO | **179/179**, 5,6036% | PASSA |
+| comida v2 abaixo de 0,975 | **21/179** (limite 28) | PASSA |
+| colheita d1–90 | **434,466 Mt** | PASSA |
+| hash × `tarifa_on90` (HEAD `685836da`) | **609e0963…** idêntico | PASSA |
+
+Ressalvas (fora do 8/8): frete/valor **39,09%** vs alvo ~25%; gás **+107,85 Mt** de
+saldo em estoque no d31–90 e subemprego **22,21%** da força de trabalho; o bloco
+`b2b` do artefato é **snapshot do d90**, sem série. Fonte: `G:/opengs_tmp/r6/flagson_verdict.md`.
