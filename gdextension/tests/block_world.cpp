@@ -202,6 +202,10 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// Poupanca das familias declarada pela fixture: a liquidacao de energia
 		// cobra parte da conta das familias dessa poupanca (dado de teste).
 		pop.savings = number(row, "pop_savings", pop.savings);
+		// A cesta alimentar (passo 3) dimensiona os livros por categoria do
+		// pop, como no load do save (`save/pop.cpp`); sem cesta, vazios.
+		pop.desired_by_category.assign(ws.food_products.size(), 0.0);
+		pop.consumed_by_category.assign(ws.food_products.size(), 0.0);
 		// Mercado base (preco do catalogo, estoque 0) e, por cima, o que a
 		// fixture declarar por NOME do bem.
 		for (int product_index = 0; product_index < ws.products; ++product_index) {
@@ -224,6 +228,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				market.supply = number(entry, "supply", market.supply);
 				market.desired = number(entry, "desired", market.desired);
 				market.sold = number(entry, "sold", market.sold);
+				// Vendas do dia anterior (F5.3): a fase de producao le o sinal
+				// sem depender de um dia de comercio antes.
+				market.sold_prev = number(entry, "sold_prev", market.sold_prev);
 				market.effective = number(entry, "effective", market.effective);
 			}
 		}
@@ -659,6 +666,107 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				static_cast<double>(target->reopen_signal_days)));
 			target->farm_area_reduced = flag(row, "farm_area_reduced",
 				target->farm_area_reduced);
+		}
+	}
+
+	// 13d. Producao declarada (opcional, F5.3 / B3). O bloco `production` e'
+	// estado de TESTE do bloco de producao: jornada (`workers`), rampa D-125,
+	// aptidao/teto externo por produto e a jazida da mina. Entra pela porta
+	// publica (`SimCore::set_mine_stage`) ou pelo `WorldState`, como nos
+	// blocos anteriores; nenhum numero daqui e' dado de jogo.
+	const save::Value& production = field(root, "production");
+	if (production.get_type() == save::Value::DICTIONARY) {
+		const auto slot = [&](const std::string& id) {
+			const int index = product(id);
+			if (index < 0) {
+				throw std::runtime_error(
+					"block_world: bem da producao ausente: " + id);
+			}
+			return index;
+		};
+		const auto city_by_id = [&](const std::string& id) -> City& {
+			const auto found = ws.city_lookup.find(id);
+			if (found == ws.city_lookup.end()) {
+				throw std::runtime_error(
+					"block_world: cidade da producao ausente: " + id);
+			}
+			return ws.cities[static_cast<std::size_t>(found->second)];
+		};
+
+		// Aptidao territorial e teto de demanda externa por NOME do bem (os
+		// arrays do save sao por indice, como nos blocos anteriores).
+		const save::Value& prod_cities = field(production, "cities");
+		for (int index = 0; index < prod_cities.size(); ++index) {
+			const save::Value& row = prod_cities[index];
+			City& target = city_by_id(text(row, "city", text(row, "id")));
+			const save::Value& fit = field(row, "suitability");
+			for (const auto& entry : fit.entries()) {
+				target.suitability[static_cast<std::size_t>(
+					slot(entry.first))] = double(entry.second);
+			}
+			const save::Value& demand = field(row, "external_demand");
+			for (const auto& entry : demand.entries()) {
+				target.external_demand[static_cast<std::size_t>(
+					slot(entry.first))] = double(entry.second);
+			}
+		}
+
+		// Jazidas: o MESMO caminho do `apply_set_deposit` (tracked +
+		// referencia de profundidade). Produto ausente aborta o teste.
+		const save::Value& deposits = field(production, "deposits");
+		for (int index = 0; index < deposits.size(); ++index) {
+			const save::Value& row = deposits[index];
+			City& target = city_by_id(text(row, "city"));
+			const int product_index = slot(text(row, "product"));
+			Deposit& deposit = target.deposits[
+				static_cast<std::size_t>(product_index)];
+			deposit.tracked = true;
+			const double reserve = number(row, "reserve_kt");
+			deposit.initial_kt = reserve;
+			deposit.remaining_kt = number(row, "remaining_kt", reserve);
+			deposit.extracted_kt = number(row, "extracted_kt", 0.0);
+			deposit.quality = number(row, "quality", 1.0);
+			deposit.depth_m = number(row, "depth_m", 0.0);
+		}
+
+		// Estado por predio. `stage` abre a reserva do estagio pela MESMA
+		// regra do jogo (`set_mine_stage`); `stage_mined_kt` declara a mina
+		// ja' operando no estagio (estado de save, nao dado de jogo).
+		const save::Value& prod_buildings = field(production, "buildings");
+		for (int index = 0; index < prod_buildings.size(); ++index) {
+			const save::Value& row = prod_buildings[index];
+			Building* target = building(text(row, "id"));
+			if (target == nullptr) {
+				throw std::runtime_error(
+					"block_world: predio da producao ausente: "
+					+ text(row, "id"));
+			}
+			target->workers = number(row, "workers", target->workers);
+			target->production_efficiency = number(row,
+				"production_efficiency", target->production_efficiency);
+			target->efficiency_days = static_cast<int>(number(row,
+				"efficiency_days",
+				static_cast<double>(target->efficiency_days)));
+			target->transition_days = static_cast<int>(number(row,
+				"transition_days",
+				static_cast<double>(target->transition_days)));
+			target->equipment = number(row, "equipment", target->equipment);
+			target->refinery_mode = static_cast<int>(number(row,
+				"refinery_mode",
+				static_cast<double>(target->refinery_mode)));
+			target->ramp_days = static_cast<int>(number(row, "ramp_days",
+				static_cast<double>(target->ramp_days)));
+			target->capital_stock = number(row, "capital_stock",
+				target->capital_stock);
+			City& owner_city = city_by_id(target->city);
+			const save::Value& stage = field(row, "stage");
+			if (stage.get_type() != save::Value::NIL
+					&& SimCore::is_mine_building(owner_city, *target)) {
+				SimCore::set_mine_stage(owner_city, *target,
+					static_cast<int>(double(stage)));
+			}
+			target->stage_mined_kt = number(row, "stage_mined_kt",
+				target->stage_mined_kt);
 		}
 	}
 

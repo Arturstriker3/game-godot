@@ -1,0 +1,24 @@
+{
+  "block": "production",
+  "fixture": "prod_1c.json",
+  "phases": ["phase_production", "phase_raw"],
+  "note": "Primeiro congelamento do B3 (F5.3). `phase_production` publica a producao/utilizacao por predio (a mina declara estar no estagio 0 com 60 kt ja' extraidos, entao `last_utilization` sai de 1,0 para 0,7), consome o insumo da fabrica e debita a jazida (D-086); `phase_raw` exporta o carvao do fantasma (30 t) e leva a receita ao caixa da firma contra `foreign_cash`, conservando o dinheiro. `phase_plant_maintenance` fica FORA: com as flags R6 desligadas na fixture ela so' escreve medidores de runtime que nao vao ao save. Nao e' dado de jogo.",
+  "allow": [
+    "buildings[1].last_utilization",
+    "buildings[1].stage_mined_kt",
+    "cities[0].deposits.ore.extracted_kt",
+    "cities[0].deposits.ore.remaining_kt",
+    "cities[0].export_value[*]",
+    "cities[0].exported[*]",
+    "cities[0].firm_cash",
+    "cities[0].markets[*].demand",
+    "cities[0].markets[*].desired",
+    "cities[0].markets[*].sold",
+    "cities[0].markets[*].stock",
+    "cities[0].markets[*].supply",
+    "cities[0].revenue_by_product[*]",
+    "consumed_total[*]",
+    "foreign_cash",
+    "produced_total[*]"
+  ]
+}

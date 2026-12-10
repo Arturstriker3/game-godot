@@ -1,0 +1,127 @@
+{
+  "meta": {
+    "id": "prod_1c",
+    "purpose": "Fixture sintetica do bloco B3 (Producao) para F5.3. NAO e dado de jogo: 1 nacao (AAA), 1 cidade (PROD), 4 bens (wheat, ore, steel, coal), 1 fazenda, 1 mina com jazida e 1 fabrica com receita, mais 30 t de carvao no mercado apenas para a fase raw (exportacao do bruto). Os numeros existem SO como andaime de teste: estoque de insumo, capacidade, jornada e o estado da rampa D-125 (eficiencia baixa declarada) servem para cada regra ser observavel em milissegundos. A rampa, o insumo e o sem-caixa sao provados por fase publica; a fixture nao repete constante do nucleo. Documentacao: docs/economy/blocks/README.md.",
+    "docs": "docs/economy/blocks/README.md"
+  },
+  "products": {
+    "count": 4,
+    "names": ["wheat", "ore", "steel", "coal"],
+    "base_prices": [40, 40, 80, 40],
+    "sectors": ["agriculture", "mining", "steel", "mining"],
+    "durable": [false, false, false, false]
+  },
+  "day": 0,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "seed_strata": true,
+  "food_products": ["wheat"],
+  "cities": [
+    {
+      "id": "PROD",
+      "name": "Production",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 50000,
+      "simulation_population": 50000,
+      "firm_cash": 0,
+      "service_cash": 0,
+      "government_budget": 0,
+      "pop_savings": 0,
+      "markets": {
+        "wheat": {"price": 40, "stock": 0},
+        "ore": {"price": 40, "stock": 1000},
+        "steel": {"price": 80, "stock": 0, "sold_prev": 100},
+        "coal": {"price": 40, "stock": 30}
+      }
+    }
+  ],
+  "recipes": [
+    {
+      "id": "steel_from_ore",
+      "output": "steel",
+      "yield": 1.0,
+      "inputs": [{"product": "ore", "qty": 1.0}],
+      "capital_per_capacity": 2000.0,
+      "jobs_per_ton": 1.0,
+      "wage": 4.0,
+      "opex_per_ton": 1.0
+    }
+  ],
+  "buildings": [
+    {
+      "id": "PROD_FARM",
+      "city": "PROD",
+      "owner": "private",
+      "output": "wheat",
+      "capacity": 100.0,
+      "output_scale": 1.0,
+      "jobs": 50.0,
+      "wage": 4.0,
+      "opex": 100.0
+    },
+    {
+      "id": "PROD_MINE",
+      "city": "PROD",
+      "owner": "private",
+      "output": "ore",
+      "capacity": 50.0,
+      "output_scale": 1.0,
+      "jobs": 25.0,
+      "wage": 4.0,
+      "opex": 50.0
+    },
+    {
+      "id": "PROD_MILL",
+      "city": "PROD",
+      "owner": "private",
+      "output": "steel",
+      "recipe": "steel_from_ore",
+      "capacity": 100.0,
+      "output_scale": 1.0,
+      "jobs": 100.0,
+      "wage": 4.0,
+      "opex": 100.0
+    }
+  ],
+  "production": {
+    "cities": [
+      {
+        "id": "PROD",
+        "suitability": {"wheat": 1.0, "ore": 1.0},
+        "external_demand": {"coal": 60.0}
+      }
+    ],
+    "deposits": [
+      {
+        "city": "PROD",
+        "product": "ore",
+        "reserve_kt": 400.0,
+        "quality": 1.0,
+        "depth_m": 0.0
+      }
+    ],
+    "buildings": [
+      {
+        "id": "PROD_FARM",
+        "workers": 50.0,
+        "production_efficiency": 0.20,
+        "efficiency_days": 0
+      },
+      {
+        "id": "PROD_MINE",
+        "workers": 25.0,
+        "production_efficiency": 0.25,
+        "efficiency_days": 0,
+        "stage": 0,
+        "stage_mined_kt": 60.0
+      },
+      {
+        "id": "PROD_MILL",
+        "workers": 100.0
+      }
+    ]
+  }
+}

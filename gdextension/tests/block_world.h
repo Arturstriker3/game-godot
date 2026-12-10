@@ -3,7 +3,8 @@
 //
 // Um BlocoWorld monta um WorldState MINIMO a partir de
 // tests/fixtures/blocks/<bloco>.json: 2-3 cidades sinteticas, poucos bens,
-// predios/portos/frota (ou plano de safra/silo) declarados. NAO carrega o
+// predios/portos/frota (ou plano de safra/silo, ou jornada/rampa/jazida da
+// producao) declarados. NAO carrega o
 // mundo real, NAO usa o Godot
 // e NAO contem dado de jogo — os numeros existem so para a fase ser coerente e
 // deterministica. Ver docs/economy/blocks/README.md ("A fixture nao e dado").

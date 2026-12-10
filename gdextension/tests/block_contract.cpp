@@ -231,6 +231,14 @@ bool run_block_phase(SimCore& core, const std::string& name,
 		core.phase_crisis();
 		return true;
 	}
+	if (name == "phase_production") {
+		core.phase_production();
+		return true;
+	}
+	if (name == "phase_raw") {
+		core.phase_raw();
+		return true;
+	}
 	error = "contrato: fase desconhecida: " + name;
 	return false;
 }
