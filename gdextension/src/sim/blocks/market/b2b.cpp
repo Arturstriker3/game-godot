@@ -1,0 +1,656 @@
+// Mercado: contrato B2B (camadas nacional e mundial) - F8.3, separação de
+// `trade.cpp` em `b2b.cpp`, `arbitrage.cpp` e `phase.cpp`.
+// `SimCore::b2b_on`, `b2b_contract_demand`, `reset_b2b_counters_if_new_day` e
+// `trade_b2b_contracts` movidas byte-idênticas de `trade.cpp`: nenhuma linha do
+// corpo foi reescrita, renomeada ou reordenada.
+#include "../../sim_core.h"
+
+#include "../../agriculture_demand.h"
+#include "../../bop.h"
+#include "../../crisis.h"
+#include "../../goods_seed.h"
+#include "../../blocks/power/power_internal.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
+#include "../../sim_labor.h"
+#include "market_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <iterator>
+
+namespace ogs {
+
+bool SimCore::b2b_on() const {
+	// O B2B e' composicao das camadas nacional + mundial (o loader desliga e
+	// avisa quando falta uma); exigir as duas aqui mantem o caminho OFF sem
+	// nenhuma fase nova mesmo se a flag for ligada por um teste isolado.
+	return ws_.external_rework.b2b_v1
+		&& ws_.external_rework.national_layer
+		&& ws_.external_rework.world_trade;
+}
+
+std::vector<double> SimCore::b2b_contract_demand() const {
+	if (!b2b_on()) {
+		return {};
+	}
+	// O fluxo ja' modelado: insumo industrial + combustivel da usina +
+	// fertilizante da lavoura. A parcela de bem final do varejo (G4) NAO entra
+	// aqui -- ela e' adicionada em `trade_goods` e continua no caminho antigo.
+	return city_input_demand();
+}
+
+void SimCore::reset_b2b_counters_if_new_day() {
+	if (!b2b_on()) {
+		return;
+	}
+	const std::size_t n_products = static_cast<std::size_t>(
+		std::max(0, ws_.products));
+	if (b2b_counter_day_ == ws_.day
+			&& ws_.b2b_posted_t.size() == n_products) {
+		return;
+	}
+	// F2: antes de zerar, retrata o CASADO/POSTADO do dia anterior. O alvo do
+	// produtor (phase_production) roda antes do contrato do dia e precisa do
+	// realizado de ontem; o dia em que os contadores mudam e' a unica janela
+	// correta para o retrato. Num primeiro dia (ou apos load, que recomeca o
+	// marcador em -1) o retrato usa os contadores correntes do save.
+	const bool day_changed = b2b_counter_day_ != ws_.day;
+	if (day_changed) {
+		b2b_prev_matched_t_.assign(n_products, 0.0);
+		if (ws_.b2b_matched_national_t.size() == n_products
+				&& ws_.b2b_matched_world_t.size() == n_products) {
+			for (std::size_t product = 0; product < n_products;
+					++product) {
+				b2b_prev_matched_t_[product] =
+					ws_.b2b_matched_national_t[product]
+					+ ws_.b2b_matched_world_t[product];
+			}
+		}
+		if (ws_.b2b_posted_t.size() == n_products) {
+			b2b_prev_posted_t_ = ws_.b2b_posted_t;
+		} else {
+			b2b_prev_posted_t_.assign(n_products, 0.0);
+		}
+		// F2 (a1): a janela do alvo tem a MESMA largura de
+		// `inventory_cover_days` (o horizonte que o proprio alvo dimensiona).
+		// Anexa o retrato de ontem ao anel; anel vazio = caminho de 1 dia.
+		const int cover = std::max(1,
+			static_cast<int>(std::floor(ws_.inventory_cover_days)));
+		const std::size_t window_size =
+			static_cast<std::size_t>(cover) * n_products;
+		if (ws_.b2b_window_cover != cover
+				|| ws_.b2b_posted_window.size() != window_size
+				|| ws_.b2b_matched_window.size() != window_size) {
+			ws_.b2b_window_cover = cover;
+			ws_.b2b_posted_window.assign(window_size, 0.0);
+			ws_.b2b_matched_window.assign(window_size, 0.0);
+			ws_.b2b_window_pos = 0;
+			ws_.b2b_window_filled = 0;
+		}
+		const std::size_t slot =
+			static_cast<std::size_t>(ws_.b2b_window_pos);
+		for (std::size_t product = 0; product < n_products; ++product) {
+			const std::size_t at = slot * n_products + product;
+			ws_.b2b_posted_window[at] = product < b2b_prev_posted_t_.size()
+				? std::max(0.0, b2b_prev_posted_t_[product]) : 0.0;
+			ws_.b2b_matched_window[at] = product < b2b_prev_matched_t_.size()
+				? std::max(0.0, b2b_prev_matched_t_[product]) : 0.0;
+		}
+		ws_.b2b_window_pos = (ws_.b2b_window_pos + 1) % cover;
+		ws_.b2b_window_filled = std::min(cover,
+			ws_.b2b_window_filled + 1);
+	}
+	ws_.b2b_demand_t.assign(n_products, 0.0);
+	ws_.b2b_posted_t.assign(n_products, 0.0);
+	ws_.b2b_matched_national_t.assign(n_products, 0.0);
+	ws_.b2b_matched_world_t.assign(n_products, 0.0);
+	ws_.b2b_matched_value.assign(n_products, 0.0);
+	ws_.b2b_matched_value_national.assign(n_products, 0.0);
+	ws_.b2b_matched_value_world.assign(n_products, 0.0);
+	ws_.b2b_matched_fob_national.assign(n_products, 0.0);
+	ws_.b2b_matched_fob_world.assign(n_products, 0.0);
+	ws_.b2b_matched_freight_national.assign(n_products, 0.0);
+	ws_.b2b_matched_freight_world.assign(n_products, 0.0);
+	ws_.b2b_blocked_port_t.assign(n_products, 0.0);
+	ws_.b2b_blocked_cash_t.assign(n_products, 0.0);
+	ws_.b2b_blocked_cash_value.assign(n_products, 0.0);
+	ws_.b2b_blocked_fleet_t.assign(n_products, 0.0);
+	ws_.b2b_import_residual_t.assign(n_products, 0.0);
+	b2b_contract_room_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_delivered_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_paid_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_price_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_cash_blocked_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_port_blocked_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_contract_fleet_blocked_day_.assign(
+		ws_.cities.size() * n_products, 0.0);
+	b2b_national_done_ = false;
+	b2b_world_done_ = false;
+	b2b_counter_day_ = ws_.day;
+}
+
+void SimCore::trade_b2b_contracts(bool cross_nation,
+		std::size_t shipment_cap, std::size_t& shipments,
+		const std::vector<double>& city_demand,
+		std::vector<double>& in_transit,
+		const std::vector<int>& city_port,
+		const std::vector<double>& city_to_port_dist) {
+	// ESCALA §19.13: contrato de FLUXO comprador-grande -> produtor, antes do
+	// spot da mesma camada. Nacional primeiro (`cross_nation=false`), mundial
+	// depois, e a mundial so' cobre o RESIDUO do contrato do dia. O lote e'
+	// admitido por caixa + cais (B2) + frota; o proxy por habitante fica no
+	// spot (nao no contrato), como manda o desenho.
+	if (!b2b_on()) {
+		return;
+	}
+	const std::size_t city_count = ws_.cities.size();
+	const std::size_t n_products = static_cast<std::size_t>(
+		std::max(0, ws_.products));
+	if (city_demand.size() != city_count * n_products) {
+		return;
+	}
+	reset_b2b_counters_if_new_day();
+	// F4 (t151): a janela de compra da lavoura usa a receita/caixa da propria
+	// cidade e, quando ele nao cobre o fertilizante do dia, a RESERVA D-126
+	// (capital de giro da cidade, `crisis::borrow_city`). O emprestimo cria
+	// M1 bancario e entra em `bank_money_today` (o invariante o registra); a
+	// safra vende no mercado e a divida e' servida pelo fluxo da cidade.
+	// Roda uma vez por dia (camada nacional), so' com a demanda postada.
+	if (!cross_nation && ws_.day0_goods
+			&& ws_.fertilizer_product >= 0
+			&& ws_.fertilizer_product < ws_.products) {
+		const int fert = ws_.fertilizer_product;
+		const std::vector<double> agri =
+			agriculture_fertilizer_demand_posted(ws_);
+		if (agri.size() == city_count * n_products) {
+			for (std::size_t ci = 0; ci < city_count; ++ci) {
+				const std::size_t at = ci * n_products
+					+ static_cast<std::size_t>(fert);
+				const double need_t = std::max(0.0, agri[at]);
+				if (need_t <= 1e-9) {
+					continue;
+				}
+				City& city = ws_.cities[ci];
+				const double price = city.markets[fert].price > 0.0
+					? city.markets[fert].price : base_price(fert);
+				const double need_value = need_t * price;
+				const double room = city.trade_firm_room(true);
+				if (need_value <= room + 1e-9) {
+					continue;
+				}
+				double granted = 0.0;
+				std::string error;
+				if (crisis::borrow_city(ws_, city.id,
+						need_value - room, &granted, &error)
+						&& granted > 0.0) {
+					ws_.bank_money_today += granted;
+				}
+			}
+		}
+	}
+	// F3 (t151): o combustivel da usina e' pago pelo DONO no ato do match.
+	// Antes o pagador era o pool de firmas da cidade (o caixa da usina em
+	// `plant.cash` nao era lido); o mundo tinha <=91 M de pool e o gas ficava
+	// 72,4% bloqueado. O mapa abaixo lista as usinas da celula cidade x
+	// produto e o teto do adiantamento (custo local esperado do dia).
+	std::map<std::size_t, std::vector<int>> power_fuel_plants;
+	std::vector<double> power_fuel_budget;
+	const bool plant_pay = ws_.power_fuel
+		&& !ws_.power_fuel_demand.empty();
+	if (plant_pay) {
+		power_fuel_budget.assign(ws_.power_plants.size(), 0.0);
+		if (plant_fuel_prepaid_day_.size()
+				!= ws_.power_plants.size()) {
+			plant_fuel_prepaid_day_.assign(
+				ws_.power_plants.size(), 0.0);
+		}
+		for (std::size_t p = 0; p < ws_.power_plants.size(); ++p) {
+			const PowerPlant& plant = ws_.power_plants[p];
+			if (plant.city_index < 0
+					|| plant.city_index >= static_cast<int>(city_count)
+					|| plant.generated_mwh <= 0.0
+					|| !power_fuel_is_thermal(plant.fuel)) {
+				continue;
+			}
+			const int fuel_product = power_detail::fuel_product_of(ws_,
+				plant.fuel);
+			if (fuel_product < 0 || fuel_product >= ws_.products) {
+				continue;
+			}
+			const double rate = power_fuel_rate_t_per_mwh(
+				ws_.power_params, plant.fuel, true);
+			if (rate <= 0.0) {
+				continue;
+			}
+			const Market& market = ws_.cities[static_cast<std::size_t>(
+				plant.city_index)].markets[fuel_product];
+			const double price = market.price > 0.0 ? market.price
+				: base_price(fuel_product);
+			const double expected = plant.generated_mwh * rate * price;
+			if (expected <= 1e-9) {
+				continue;
+			}
+			const std::size_t cell =
+				static_cast<std::size_t>(plant.city_index) * n_products
+				+ static_cast<std::size_t>(fuel_product);
+			power_fuel_plants[cell].push_back(static_cast<int>(p));
+			power_fuel_budget[p] = expected;
+		}
+	}
+	if (b2b_contract_room_day_.size() != city_demand.size()) {
+		b2b_contract_room_day_.assign(city_demand.size(), 0.0);
+	}
+	if (b2b_contract_delivered_day_.size() != city_demand.size()) {
+		b2b_contract_delivered_day_.assign(city_demand.size(), 0.0);
+	}
+	if (cross_nation) {
+		if (b2b_world_done_) {
+			return;
+		}
+		b2b_world_done_ = true;
+	} else {
+		if (b2b_national_done_) {
+			return;
+		}
+		b2b_national_done_ = true;
+	}
+	const double cover = std::max(0.0, ws_.inventory_cover_days);
+
+	struct B2BBuyer {
+		int city_index;
+		double flow;
+		double room;
+		double coverage_gap;
+	};
+	std::vector<double> total_room(n_products, 0.0);
+	std::vector<std::vector<B2BBuyer>> buyers_by_product(n_products);
+	std::vector<std::vector<int>> sellers_by_product(n_products);
+	for (std::size_t product = 0; product < n_products; ++product) {
+		if (food_calories(static_cast<int>(product)) > 0.0) {
+			continue;  // comida: `trade_food` + reserva por cais
+		}
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const std::size_t offset = ci * n_products + product;
+			const double flow = std::max(0.0, city_demand[offset]);
+			const Market& market = ws_.cities[ci].markets[product];
+			const double stock = std::max(0.0, market.stock);
+			const double gap = std::max(0.0,
+				flow * cover - (stock + std::max(0.0, in_transit[offset])));
+			double room = std::min(flow, gap);
+			if (cross_nation) {
+				// Residuo do contrato postado pela camada nacional.
+				const double already = std::max(0.0,
+					b2b_contract_delivered_day_[offset]);
+				room = std::min(room, std::max(0.0,
+					b2b_contract_room_day_[offset] - already));
+			} else {
+				b2b_contract_room_day_[offset] = room;
+			}
+			if (room > 1e-9) {
+				const double coverage_gap = flow > 1e-9
+					? gap / flow : 0.0;
+				buyers_by_product[product].push_back(
+					{static_cast<int>(ci), flow, room, coverage_gap});
+				total_room[product] += room;
+			}
+			if (!cross_nation) {
+				ws_.b2b_demand_t[product] += flow;
+			}
+		}
+		// Vendedor: o mesmo conjunto do spot (estoque acima da propria
+		// necessidade de 1 dia e preco formado). O contrato nao inventa oferta.
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const std::size_t offset = ci * n_products + product;
+			const Market& market = ws_.cities[ci].markets[product];
+			const double sellable = std::max(0.0,
+				market.stock - std::max(0.0, city_demand[offset]));
+			if (sellable > 1e-9 && market.price > 0.0) {
+				sellers_by_product[product].push_back(
+					static_cast<int>(ci));
+			}
+		}
+	}
+	if (!cross_nation) {
+		for (std::size_t product = 0; product < n_products; ++product) {
+			ws_.b2b_posted_t[product] += total_room[product];
+		}
+	}
+
+	// Prioridade C-DERIVED-PRIORITY: o cais/frota escassos vao ao produto com
+	// maior volume de contrato; empate pelo indice de catalogo (determinismo).
+	std::vector<int> product_order;
+	product_order.reserve(n_products);
+	for (std::size_t product = 0; product < n_products; ++product) {
+		if (total_room[product] > 1e-9) {
+			product_order.push_back(static_cast<int>(product));
+		}
+	}
+	std::stable_sort(product_order.begin(), product_order.end(),
+		[&total_room](int left, int right) {
+			const double l = total_room[static_cast<std::size_t>(left)];
+			const double r = total_room[static_cast<std::size_t>(right)];
+			if (l != r) {
+				return l > r;
+			}
+			return left < right;
+		});
+
+	OfferLadderParams ladder_params;
+	ladder_params.price_source = OfferPriceSource::Market;
+	ladder_params.scope = cross_nation
+		? OfferScope::CrossNation : OfferScope::SameNation;
+	ladder_params.apply_tariff = false;
+	ladder_params.supplier_bonus = cross_nation;
+	ShipmentParams shipment_params;
+	// O contrato NAO passa pelo proxy `kTradeCapacityPerCapita`: capacidade e'
+	// infraestrutura (cais/frota/caixa), nao um teto de contagem de pessoas.
+	shipment_params.check_capacity = false;
+	shipment_params.cap_by_payable = true;
+	shipment_params.payment = cross_nation
+		? ShipmentPaymentMode::FirmOnly
+		: ShipmentPaymentMode::FirmAndGovernment;
+	shipment_params.reconcile_to_paid = !cross_nation;
+	shipment_params.freight_from_unit = true;
+	shipment_params.freight_channel = cross_nation
+		? ShipmentFreightChannel::SettleFreight
+		: ShipmentFreightChannel::NationalLegacy;
+	shipment_params.order_freight_from_legs = cross_nation;
+	shipment_params.respect_food_reserve = port_budget_on();
+
+	for (const int product : product_order) {
+		const int product_index = product;
+		std::vector<B2BBuyer>& buyers =
+			buyers_by_product[static_cast<std::size_t>(product_index)];
+		if (buyers.empty()) {
+			continue;
+		}
+		std::vector<int>& sellers =
+			sellers_by_product[static_cast<std::size_t>(product_index)];
+		if (sellers.empty()) {
+			continue;
+		}
+		std::stable_sort(buyers.begin(), buyers.end(),
+			[](const B2BBuyer& left, const B2BBuyer& right) {
+				if (left.coverage_gap != right.coverage_gap) {
+					return left.coverage_gap > right.coverage_gap;
+				}
+				return left.city_index < right.city_index;
+			});
+		const std::string& product_id =
+			ws_.product_names[static_cast<std::size_t>(product_index)];
+		for (B2BBuyer& buyer : buyers) {
+			if (shipments >= shipment_cap) {
+				break;
+			}
+			double remaining = std::max(0.0, buyer.room);
+			if (remaining <= 1e-9) {
+				continue;
+			}
+			const std::size_t buyer_offset =
+				static_cast<std::size_t>(buyer.city_index) * n_products
+				+ static_cast<std::size_t>(product_index);
+			City& buyer_city =
+				ws_.cities[static_cast<std::size_t>(buyer.city_index)];
+			std::vector<int> seller_indices = sellers;
+			std::vector<ArbOffer> offers;
+			ladder_params.last_supplier.clear();
+			if (cross_nation) {
+				const auto last_found = ws_.world_price.last_supplier.find(
+					buyer_city.nation + "|" + product_id);
+				if (last_found != ws_.world_price.last_supplier.end()) {
+					ladder_params.last_supplier = last_found->second;
+				}
+			}
+			build_offer_ladder(product_index, buyer.city_index, city_demand,
+				city_port, city_to_port_dist, seller_indices,
+				ladder_params, offers);
+			// F1: preco ofertado do comprador, usado no valor do shortfall
+			// quando o caixa recusa ANTES de qualquer lote. O ladder e'
+			// ordenado por custo entregue; o primeiro e' o melhor preco.
+			if (!offers.empty() && offers.front().delivered > 1e-9
+					&& b2b_contract_price_day_[buyer_offset] <= 1e-9) {
+				b2b_contract_price_day_[buyer_offset] =
+					offers.front().delivered;
+			}
+			for (const ArbOffer& offer : offers) {
+				if (remaining <= 1e-9 || shipments >= shipment_cap) {
+					break;
+				}
+				City& seller = ws_.cities[static_cast<std::size_t>(
+					offer.seller_index)];
+				const std::size_t seller_offset =
+					static_cast<std::size_t>(offer.seller_index) * n_products
+					+ static_cast<std::size_t>(product_index);
+				const double sellable = std::max(0.0,
+					seller.markets[product_index].stock
+						- std::max(0.0, city_demand[seller_offset]));
+				if (sellable <= 1e-9) {
+					continue;
+				}
+				const double amount = std::min(remaining, sellable);
+				if (amount <= 1e-9) {
+					continue;
+				}
+				// F3: adianta do DONO da usina o que falta de caixa para
+				// este lote, ate o custo local esperado do combustivel do
+				// dia. O valor entra no pool da cidade (onde o pagador do
+				// B2B procura), e o settle o reembolsa reduzindo o custo da
+				// usina. Transferencia pura: nada e' criado.
+				if (plant_pay) {
+					const auto owners =
+						power_fuel_plants.find(buyer_offset);
+					if (owners != power_fuel_plants.end()
+							&& buyer_offset
+								< ws_.power_fuel_demand.size()
+							&& ws_.power_fuel_demand[buyer_offset]
+								> 0.0) {
+						const double room_now =
+							buyer_city.trade_firm_room(cross_nation);
+						double need = std::max(0.0,
+							amount * offer.delivered - room_now);
+						for (const int plant_index : owners->second) {
+							if (need <= 1e-9) {
+								break;
+							}
+							PowerPlant& plant =
+								ws_.power_plants[static_cast<std::size_t>(
+									plant_index)];
+							const double already = plant_index
+									< static_cast<int>(
+										plant_fuel_prepaid_day_.size())
+								? plant_fuel_prepaid_day_[static_cast<
+									std::size_t>(plant_index)] : 0.0;
+							const double budget = std::max(0.0,
+								power_fuel_budget[static_cast<std::size_t>(
+									plant_index)] - already);
+							if (budget <= 1e-9) {
+								continue;
+							}
+							const double want = std::min(need, budget);
+							const double paid =
+								crisis::debit_plant_owner(ws_,
+									buyer_city, plant, want);
+							if (paid <= 1e-9) {
+								continue;
+							}
+							buyer_city.firm_receive(paid);
+							plant_fuel_prepaid_day_[static_cast<
+								std::size_t>(plant_index)] += paid;
+							need -= paid;
+						}
+					}
+				}
+				const ArbShipmentResult settled = settle_shipment(
+					product_index, buyer.city_index, offer.seller_index,
+					offer, amount,
+					city_port[static_cast<std::size_t>(offer.seller_index)],
+					city_port[static_cast<std::size_t>(buyer.city_index)],
+					shipment_params);
+				// Caps medidos: cais/frota sao recursos fisicos, mas o
+				// shortfall e' POR COMPRADOR (o mesmo lote era somado uma vez
+				// por vendedor). Acumula no comprador e fecha no fim da
+				// camada, como o caixa do F1.
+				if (settled.blocked_port > 1e-9) {
+					b2b_contract_port_blocked_day_[buyer_offset] +=
+						settled.blocked_port;
+				}
+				if (settled.blocked_fleet > 1e-9) {
+					b2b_contract_fleet_blocked_day_[buyer_offset] +=
+						settled.blocked_fleet;
+				}
+				// F1: o caixa NAO acumula a tonelada por vendedor (o mesmo
+				// shortfall era contado 223x). Marca o comprador e o shortfall
+				// unico e' fechado no fim da camada mundial, abaixo.
+				if (settled.blocked_cash > 1e-9) {
+					b2b_contract_cash_blocked_day_[buyer_offset] = 1.0;
+				}
+				if (!settled.settled) {
+					continue;
+				}
+				in_transit[buyer_offset] += settled.amount;
+				b2b_contract_delivered_day_[buyer_offset] +=
+					settled.amount;
+				b2b_contract_paid_day_[buyer_offset] += settled.paid;
+				ws_.b2b_matched_value[product_index] += settled.paid;
+				// a2: o valor executado e a decomposicao FOB/frete por
+				// camada. A soma das duas camadas = `matched_value`; FOB +
+				// frete = valor pago (CIF), ao centavo.
+				if (cross_nation) {
+					ws_.b2b_matched_value_world[product_index] +=
+						settled.paid;
+					ws_.b2b_matched_fob_world[product_index] +=
+						settled.goods_value;
+					ws_.b2b_matched_freight_world[product_index] +=
+						settled.freight;
+				} else {
+					ws_.b2b_matched_value_national[product_index] +=
+						settled.paid;
+					ws_.b2b_matched_fob_national[product_index] +=
+						settled.goods_value;
+					ws_.b2b_matched_freight_national[product_index] +=
+						settled.freight;
+				}
+				remaining -= settled.amount;
+				if (cross_nation) {
+					ws_.b2b_matched_world_t[product_index] +=
+						settled.amount;
+				} else {
+					ws_.b2b_matched_national_t[product_index] +=
+						settled.amount;
+				}
+				++shipments;
+			}
+		}
+	}
+	// F1: fecha o bloqueio de caixa por COMPRADOR (nao por vendedor). O
+	// shortfall unico e' `room - delivered` (capado em `room`) dos compradores
+	// que efetivamente esbarraram no caixa; o valor usa o preco executado
+	// quando houve lote e o preco ofertado quando nao houve. Roda ao fim de
+	// CADA camada: a nacional publica o retrato do dia e a mundial o refaz com
+	// o que ela tambem entregou.
+	{
+		ws_.b2b_blocked_cash_t.assign(n_products, 0.0);
+		ws_.b2b_blocked_cash_value.assign(n_products, 0.0);
+		// F5 (t151): o mesmo fecho agregado POR CIDADE para o digest.
+		ws_.b2b_blocked_cash_city_t.assign(ws_.cities.size(), 0.0);
+		ws_.b2b_blocked_cash_city_value.assign(ws_.cities.size(), 0.0);
+		const std::size_t cells = ws_.cities.size() * n_products;
+		const std::size_t limit = std::min(cells, std::min(
+			std::min(b2b_contract_room_day_.size(),
+				b2b_contract_delivered_day_.size()),
+			std::min(b2b_contract_cash_blocked_day_.size(),
+				std::min(b2b_contract_paid_day_.size(),
+					b2b_contract_price_day_.size()))));
+		for (std::size_t offset = 0; offset < limit; ++offset) {
+			if (b2b_contract_cash_blocked_day_.size() <= offset
+					|| b2b_contract_cash_blocked_day_[offset] <= 0.5) {
+				continue;
+			}
+			const double room = std::max(0.0,
+				b2b_contract_room_day_[offset]);
+			if (room <= 1e-9) {
+				continue;
+			}
+			const double delivered =
+				b2b_contract_delivered_day_.size() > offset
+					? std::max(0.0, b2b_contract_delivered_day_[offset])
+					: 0.0;
+			const double shortfall =
+				std::min(room, std::max(0.0, room - delivered));
+			if (shortfall <= 1e-9) {
+				continue;
+			}
+			const std::size_t product = offset % n_products;
+			double price = 0.0;
+			if (delivered > 1e-9
+					&& b2b_contract_paid_day_.size() > offset) {
+				price = b2b_contract_paid_day_[offset] / delivered;
+			}
+			if (price <= 1e-9
+					&& b2b_contract_price_day_.size() > offset) {
+				price = std::max(0.0,
+					b2b_contract_price_day_[offset]);
+			}
+			ws_.b2b_blocked_cash_t[product] += shortfall;
+			ws_.b2b_blocked_cash_value[product] += shortfall * price;
+			const std::size_t city_index = offset / n_products;
+			if (city_index < ws_.b2b_blocked_cash_city_t.size()) {
+				ws_.b2b_blocked_cash_city_t[city_index] += shortfall;
+				ws_.b2b_blocked_cash_city_value[city_index] +=
+					shortfall * price;
+			}
+		}
+	}
+	// F1/a3: o MESMO fecho por comprador para o cais e a frota. O contador
+	// antigo somava a tonelada recusada uma vez por vendedor (porto 1,02 Mt
+	// > posted 0,60); agora o shortfall e' `min(room - delivered,
+	// soma_dos_bloqueios_do_comprador)` e nunca passa do que o comprador
+	// pediu. Roda uma vez por camada para nao repetir o mesmo lote.
+	{
+		ws_.b2b_blocked_port_t.assign(n_products, 0.0);
+		ws_.b2b_blocked_fleet_t.assign(n_products, 0.0);
+		const std::size_t cells = ws_.cities.size() * n_products;
+		const std::size_t limit = std::min(cells, std::min(
+			std::min(b2b_contract_room_day_.size(),
+				b2b_contract_delivered_day_.size()),
+			std::min(b2b_contract_port_blocked_day_.size(),
+				b2b_contract_fleet_blocked_day_.size())));
+		for (std::size_t offset = 0; offset < limit; ++offset) {
+			const double room = std::max(0.0,
+				b2b_contract_room_day_[offset]);
+			if (room <= 1e-9) {
+				continue;
+			}
+			const double delivered = offset
+					< b2b_contract_delivered_day_.size()
+				? std::max(0.0, b2b_contract_delivered_day_[offset])
+				: 0.0;
+			const double shortfall_room =
+				std::max(0.0, room - delivered);
+			const double port = std::min(shortfall_room,
+				std::max(0.0,
+					b2b_contract_port_blocked_day_[offset]));
+			const double fleet = std::min(shortfall_room,
+				std::max(0.0,
+					b2b_contract_fleet_blocked_day_[offset]));
+			if (port <= 1e-9 && fleet <= 1e-9) {
+				continue;
+			}
+			const std::size_t product = offset % n_products;
+			ws_.b2b_blocked_port_t[product] += port;
+			ws_.b2b_blocked_fleet_t[product] += fleet;
+		}
+	}
+}
+
+} // namespace ogs
