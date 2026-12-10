@@ -5,10 +5,10 @@
 // (observacao do livro, fechamento mensal e obra) continua em
 // `industry_investment.cpp`; o helper `industry_capital_per_capacity`
 // vive em `production_internal.h`.
-#include "sim_core.h"
+#include "../../sim_core.h"
 #include "production_internal.h"
 
-#include "investment_industry.h"
+#include "../../investment_industry.h"
 
 #include <cstddef>
 

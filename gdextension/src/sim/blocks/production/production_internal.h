@@ -8,8 +8,8 @@
 // byte a byte: so' ganhou `inline` para caber no header (valor, tipo e
 // semantica de 0.0/NaN nao mudaram).
 
-#include "investment_industry.h"
-#include "world_state.h"
+#include "../../investment_industry.h"
+#include "../../world_state.h"
 
 #include <cstddef>
 

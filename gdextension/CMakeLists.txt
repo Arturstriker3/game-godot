@@ -82,7 +82,7 @@ add_library(opengs_sim STATIC
     src/sim/fx.cpp
     src/sim/blocks/crisis/investment.cpp
     src/sim/industry_investment.cpp
-    src/sim/plant_maintenance.cpp
+    src/sim/blocks/production/plant_maintenance.cpp
     src/sim/construction.cpp
     src/sim/demography.cpp
     src/sim/cohorts.cpp

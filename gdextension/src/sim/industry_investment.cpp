@@ -17,7 +17,7 @@
 #include "investment_endogenous.h"
 #include "investment_industry.h"
 #include "sim_constants.h"
-#include "production_internal.h"
+#include "blocks/production/production_internal.h"
 
 #include <algorithm>
 #include <cmath>
