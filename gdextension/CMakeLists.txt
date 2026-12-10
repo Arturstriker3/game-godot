@@ -87,17 +87,17 @@ add_library(opengs_sim STATIC
     src/sim/blocks/production/industry_investment.cpp
     src/sim/blocks/production/plant_maintenance.cpp
     src/sim/blocks/production/construction.cpp
-    src/sim/demography.cpp
-    src/sim/cohorts.cpp
-    src/sim/strata.cpp
+    src/sim/blocks/people/demography.cpp
+    src/sim/blocks/people/cohorts.cpp
+    src/sim/blocks/people/strata.cpp
     src/sim/region.cpp
-    src/sim/migration.cpp
+    src/sim/blocks/people/migration.cpp
     src/sim/property.cpp
     src/sim/urban_land.cpp
     src/sim/city_gov.cpp
     src/sim/housing.cpp
     src/sim/informality.cpp
-    src/sim/underemployment.cpp
+    src/sim/blocks/people/underemployment.cpp
     src/sim/scenario_fixture.cpp
     src/sim/commands.cpp
     src/sim/actions.cpp

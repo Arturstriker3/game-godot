@@ -20,14 +20,14 @@
 //
 // C++ puro (STL via sim_core.h), sem godot_cpp.
 
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "cohorts.h"
-#include "informality_endogenous.h"
-#include "sim_constants.h"
-#include "sim_labor.h"
-#include "underemployment.h"
-#include "urban_types.h"
+#include "../../cohorts.h"
+#include "../../informality_endogenous.h"
+#include "../../sim_constants.h"
+#include "../../sim_labor.h"
+#include "../../underemployment.h"
+#include "../../urban_types.h"
 
 #include <algorithm>
 #include <cmath>

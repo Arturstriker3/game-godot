@@ -8,9 +8,9 @@
 //
 // Determinismo: ordem fixa origem -> slot; nenhuma iteracao sobre hash.
 
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "underemployment.h"
+#include "../../underemployment.h"
 
 #include <algorithm>
 #include <cmath>

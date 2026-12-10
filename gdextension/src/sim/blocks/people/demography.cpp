@@ -12,11 +12,11 @@
 // cidades é fixa e o resultado é determinístico.
 //
 // C++ puro (STL via sim_core.h), sem godot_cpp.
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "cohorts.h"
-#include "profiling.h"
-#include "sim_constants.h"
+#include "../../cohorts.h"
+#include "../../profiling.h"
+#include "../../sim_constants.h"
 
 #include <algorithm>
 #include <cmath>

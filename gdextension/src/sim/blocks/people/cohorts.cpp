@@ -12,11 +12,11 @@
 // CDR/pesos legados; o que muda é a ESTRUTURA que recebe o fluxo (8 faixas,
 // envelhecimento 1/largura, R5-D15). TFR × mulheres férteis é o R5c.
 
-#include "sim_core.h"
+#include "../../sim_core.h"
 
-#include "cohorts.h"
-#include "education.h"
-#include "sim_constants.h"
+#include "../../cohorts.h"
+#include "../../education.h"
+#include "../../sim_constants.h"
 
 #include <algorithm>
 #include <cmath>
