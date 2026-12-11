@@ -486,3 +486,9 @@ devolvidos sobre 27.043.699,39; 98,13% exatos) porque o
 caixa cheio - e o lote aprovado pelo cais/frota costuma ser menor que o pedido.
 D5 garante que essa parcela NAO fica no caixa errado; reduzir o atrito (o ator
 pagar so' o que o settle vai consumir) e' decisao de desenho fora desta leva.
+
+**Consolidacao:** o codigo desta secao (`economy_sim.cpp`,
+`edge/definitions_loader.cpp` e `sim/blocks/market/b2b.cpp`) entrou no commit
+`887b24ea`, que consolida o D4b em `seed_industry` e o diagnostico
+`by_group`/`by_treasury`/`refunded` do `[b2b-payer]`; a evidencia acima foi
+medida com esse estado.
