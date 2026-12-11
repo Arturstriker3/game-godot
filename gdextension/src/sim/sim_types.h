@@ -1401,11 +1401,17 @@ struct WorldState;
 			return from_cash + from_claim;
 		}
 		// R6 - RESERVA DE CAPITAL DE GIRO. Media movel simples (ate 30 dias)
-		// das compras B2B diarias pagas pelo grupo. A reserva e' uma trava de
-		// SAIDA: dividendos e investimento enxergam `spendable_cash`, que
-		// desconta a reserva. Nao e' dinheiro separado - nada e' transferido,
-		// creditado ou debitado aqui. O pagador B2B continua vendo
-		// `liquid_cash` cheio, que e' o proposito da reserva.
+		// da DEMANDA B2B diaria atribuida ao grupo (valor pedido ao grupo no
+		// lote, antes do cap de caixa). A reserva e' uma trava de SAIDA:
+		// dividendos e investimento enxergam `spendable_cash`, que desconta a
+		// reserva. Nao e' dinheiro separado - nada e' transferido, creditado
+		// ou debitado aqui. O pagador B2B continua vendo `liquid_cash` cheio,
+		// que e' o proposito da reserva.
+		//
+		// Anotar a demanda (e nao o pago) rompe a espiral: um grupo
+		// descapitalizado pagava 0, a media ficava ~0, a reserva ~0 e
+		// dividendo/investimento drenavam qualquer caixa que entrasse, sem
+		// nunca reconstruir capital de giro.
 		//
 		// Serializado no save (chaves aditivas do bloco de grupos): o load no
 		// meio do dia nao muda a media nem diverge. Save anterior carrega com a

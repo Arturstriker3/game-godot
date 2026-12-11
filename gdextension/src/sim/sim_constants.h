@@ -723,8 +723,9 @@ constexpr double kGroupDividendShare = 0.80;
 // R6 - RESERVA DE CAPITAL DE GIRO POR GRUPO (B2B). O grupo distribui 80% do
 // lucro e investe no mesmo dia; sem trava, o caixa que o pagador B2B do dia
 // seguinte precisa ja' saiu em dividendo. A reserva alvo e'
-// kGroupWorkingCapitalDays x media movel simples das compras B2B diarias do
-// grupo (janela de kGroupWorkingCapitalWindowDays = 30 dias, crescendo ate 30
+// kGroupWorkingCapitalDays x media movel simples da DEMANDA B2B diaria
+// atribuida ao grupo (valor pedido ao grupo no lote, antes do cap de caixa;
+// janela de kGroupWorkingCapitalWindowDays = 30 dias, crescendo ate 30
 // amostras). Ela e' uma trava de SAIDA (fiscal/investimento), nao fluxo: nao
 // credita nem debita nada, e o pagador B2B continua vendo `liquid_cash` cheio.
 // Sensibilidade 1-3: o bloqueio diario medido por caixa no B2B e' ~16,8-17,7M

@@ -758,4 +758,85 @@ TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguint
 		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-6));
 	CHECK(owner->cash >= -1e-12);
 	CHECK(world.core.money_total() == Approx(money_next).epsilon(1e-6));
+
+	// R6-RISCO 1: grupo DESCAPITALIZADO. A janela da reserva e' alimentada
+	// pela DEMANDA pedida ao grupo no lote (antes do cap de caixa), nao pelo
+	// pago; com o pago, este cenario daria media ~0, reserva ~0 e o caixa do
+	// grupo nunca se reconstruiria (espiral). Mesmo setup do primeiro cenario,
+	// com o caixa do dono em zero.
+	ogs::test::PocketWorld broke;
+	seed_cash(broke, 1000000.0);
+	const int broke_timber = broke.product("timber");
+	REQUIRE(broke_timber >= 0);
+	REQUIRE(portus_timber_flow(broke, broke_timber) > 2.0);
+	broke.ws.cities[1].markets[broke_timber].stock = 0.0;
+	broke.ws.cities[1].markets[broke_timber].price =
+		broke.ws.base_prices[broke_timber];
+	broke.ws.cities[0].markets[broke_timber].stock = 100.0;
+	broke.ws.cities[0].markets[broke_timber].price =
+		broke.ws.base_prices[broke_timber];
+	zero_city_cash(broke);
+	ogs::Group* broke_owner = find_group(broke, "AAA_WOOD");
+	REQUIRE(broke_owner != nullptr);
+	broke_owner->cash = 0.0;
+	seed_contract(broke);
+
+	// (i) Dia 0 com caixa ZERO: o lote NAO e' pago (pool tambem zerado), mas
+	// a janela acumula pela demanda pedida ao grupo.
+	broke.ws.day = 0;
+	broke.core.phase_national();
+	CHECK(broke_owner->cash == Approx(0.0).epsilon(1e-12));
+	CHECK(broke.core.b2b_blocked_cash_today()[
+		static_cast<std::size_t>(broke_timber)] > 0.0);
+	// O shortfall em dinheiro do lote (pool zero) e' a propria demanda pedida
+	// ao grupo; a janela registra exatamente esse valor, nao o pago.
+	const double demand = broke.core.b2b_blocked_cash_value_today()[
+		static_cast<std::size_t>(broke_timber)];
+	REQUIRE(demand > 0.0);
+	CHECK(broke_owner->b2b_spend_today == Approx(demand).epsilon(1e-9));
+
+	// (ii) Virada de dia: a amostra fechada e' a demanda e a reserva alvo
+	// passa a existir apesar de o pago ter sido 0.
+	broke_owner->b2b_spend_advance_day(1);
+	CHECK(broke_owner->b2b_spend_window_count == 1);
+	CHECK(broke_owner->b2b_spend_average()
+		== Approx(demand).epsilon(1e-9));
+	CHECK(broke_owner->working_capital_reserve()
+		== Approx(ogs::kGroupWorkingCapitalDays * demand).epsilon(1e-9));
+	CHECK(broke_owner->spendable_cash() == Approx(0.0).epsilon(1e-9));
+
+	// (iii) Reconstrucao: a mesma demanda nos dias seguintes mantem a reserva;
+	// com caixa 3 x demanda o spendable e' positivo e a fase fiscal nao drena
+	// abaixo da reserva (espiral rompida).
+	const int broke_days = 10;
+	for (int day = 1; day < broke_days; ++day) {
+		broke_owner->b2b_spend_note(demand, day);
+		broke_owner->b2b_spend_advance_day(day + 1);
+	}
+	broke.ws.day = broke_days;
+	REQUIRE(broke_owner->b2b_spend_window_count == broke_days);
+	CHECK(broke_owner->b2b_spend_average()
+		== Approx(demand).epsilon(1e-9));
+	const double broke_reserve =
+		ogs::kGroupWorkingCapitalDays * demand;
+	CHECK(broke_owner->working_capital_reserve()
+		== Approx(broke_reserve).epsilon(1e-9));
+	broke_owner->cash = 3.0 * demand;
+	CHECK(broke_owner->spendable_cash() > 0.0);
+	CHECK(broke_owner->spendable_cash()
+		== Approx(demand).epsilon(1e-9));
+	broke_owner->distributable = 100.0 * demand;
+	broke_owner->profit_by_host.clear();
+	broke_owner->profit_by_host["AAA"] = 100.0 * demand;
+	const double broke_money_before = broke.core.money_total();
+	broke.core.phase_fiscal();
+	CHECK(broke_owner->cash
+		>= broke_reserve - 1e-6);
+	CHECK(broke_owner->cash
+		== Approx(broke_reserve).epsilon(1e-6));
+	CHECK(broke_owner->working_capital_reserve()
+		== Approx(broke_reserve).epsilon(1e-9));
+	// Dividendo e' transferencia (caixa -> familias): soma-zero no dia.
+	CHECK(broke.core.money_total()
+		== Approx(broke_money_before).epsilon(1e-6));
 }

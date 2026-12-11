@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -63,8 +64,11 @@ bool b2b_building_consumes(const WorldState& ws, const Building& building,
 
 // Debita o caixa do dono. Devolve o valor efetivamente debitado (<= amount);
 // `private`/dono ausente devolvem 0 e o pool municipal segue pagando (D2).
+// `demand_noted` e' o conjunto (grupo x lote) da demanda ja' anotada na media
+// movel da reserva: um grupo com N predios consumidores na mesma celula recebe
+// N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele e' uma so'.
 double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
-		double amount) {
+		double amount, std::set<std::string>* demand_noted) {
 	if (!(amount > 0.0)) {
 		return 0.0;
 	}
@@ -86,13 +90,18 @@ double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
 			continue;
 		}
 		// R6: o pagador ve o caixa CHEIO (`liquid_cash`), nunca o spendable -
-		// a reserva de capital de giro existe exatamente para ele. A compra
-		// paga do dia alimenta a media movel da reserva (trava de saida de
-		// dividendos/investimento); nenhum credito/debito extra.
+		// a reserva de capital de giro existe exatamente para ele. A DEMANDA
+		// do dia (o valor pedido ao grupo no lote, antes do cap de caixa)
+		// alimenta a media movel da reserva (trava de saida de
+		// dividendos/investimento); nenhum credito/debito extra. Anotar a
+		// demanda, e nao o pago, evita a espiral: com caixa zero o pago e' 0
+		// e a reserva nunca reconstruiria capital de giro.
+		if (demand_noted == nullptr || demand_noted->insert(id).second) {
+			group.b2b_spend_note(amount, ws.day);
+		}
 		const double paid = std::min(amount,
 			std::max(0.0, group.liquid_cash()));
 		group.pay_cash(paid);
-		group.b2b_spend_note(paid, ws.day);
 		return paid;
 	}
 	return 0.0;
@@ -542,6 +551,11 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
 				}
+				// R6: demanda ja' anotada na media movel da reserva neste lote.
+				// Um grupo com varios predios consumidores na mesma celula
+				// recebe uma chamada por predio (demanda, depois residuos);
+				// a demanda pedida ao grupo e' contada UMA vez por lote.
+				std::set<std::string> demand_noted;
 				City& seller = ws_.cities[static_cast<std::size_t>(
 					offer.seller_index)];
 				const std::size_t seller_offset =
@@ -644,7 +658,8 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 										std::size_t>(bi)];
 								const double paid =
 									b2b_debit_owner(ws_, buyer_city,
-										building, need);
+										building, need,
+										&demand_noted);
 								if (paid <= 1e-9) {
 									continue;
 								}
