@@ -14,8 +14,8 @@
 #include <cstddef>
 #include <cstdio>
 #include <map>
-#include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ogs {
@@ -47,104 +47,96 @@ std::string b2b_owner_group_id(const std::string& owner) {
 	return {};
 }
 
-bool b2b_group_exists(const WorldState& ws, const std::string& id) {
-	for (const Group& group : ws.groups) {
-		if (group.id == id) {
-			return true;
-		}
+// F9 (perf): indice do grupo pelo mapa `group_lookup` (id -> indice em
+// `ws.groups`). -1 = id vazio/ausente. O mapa e' mantido por todo caminho
+// que cria grupo (seed/save/lever) e reindexado no restore; aqui ele so' e'
+// lido, entao save/determinismo seguem intactos.
+int b2b_group_index(const WorldState& ws, const std::string& id) {
+	if (id.empty()) {
+		return -1;
 	}
-	return false;
+	const auto found = ws.group_lookup.find(id);
+	if (found == ws.group_lookup.end()) {
+		return -1;
+	}
+	const int index = found->second;
+	if (index < 0 || index >= static_cast<int>(ws.groups.size())
+			|| ws.groups[static_cast<std::size_t>(index)].id != id) {
+		return -1;
+	}
+	return index;
 }
 
 // R6 (identidade do pagador): grupo DONO da firma compradora, quando existe.
 // `owner` carrega o grupo (`national:<g>` / `foreign:<g>@<n>`); no JV o
 // parceiro nacional divide o ativo em `partner_group` e e' o dono quando o
 // `owner` nao e' de grupo. Sem grupo resolvido (estatal genuino / privado
-// agregado) a identidade fica vazia e a estrada `state` continua no tesouro
-// municipal, como antes.
-std::string b2b_consumer_group_id(const WorldState& ws,
+// agregado) devolve -1 e a estrada `state` continua no tesouro municipal.
+int b2b_consumer_group_index(const WorldState& ws,
 		const Building& building) {
-	const std::string owner_id = b2b_owner_group_id(building.owner);
-	if (!owner_id.empty() && b2b_group_exists(ws, owner_id)) {
-		return owner_id;
+	const int owner_index = b2b_group_index(ws,
+		b2b_owner_group_id(building.owner));
+	if (owner_index >= 0) {
+		return owner_index;
 	}
-	if (!building.partner_group.empty()
-			&& b2b_group_exists(ws, building.partner_group)) {
-		return building.partner_group;
-	}
-	return {};
+	return b2b_group_index(ws, building.partner_group);
 }
 
-bool b2b_building_consumes(const WorldState& ws, const Building& building,
-		int product) {
-	if (building.recipe >= 0
-			&& building.recipe < static_cast<int>(ws.recipes.size())) {
-		const Recipe& recipe =
-			ws.recipes[static_cast<std::size_t>(building.recipe)];
-		for (int slot = 0; slot < recipe.input_count; ++slot) {
-			if (recipe.inputs[slot] == product) {
-				return true;
-			}
-		}
-		return false;
-	}
-	return building.input_product == product;
-}
-
-// Debita o caixa do dono. Devolve o valor efetivamente debitado (<= amount);
-// `private`/dono ausente devolvem 0 e o pool municipal segue pagando (D2).
-// R6 (identidade): o grupo REAL do comprador tem prioridade sobre o estado -
-// se o predio e' de grupo (`owner` ou `partner_group`), o caixa debitado e' o
-// dele; so' o comprador estatal sem grupo dono cai no orcamento municipal.
-// D5: `payer_group` (opcional) devolve QUEM pagou (vazio = tesouro municipal)
-// para o estorno do adiantamento ir ao mesmo caixa.
-// `demand_noted` e' o conjunto (grupo x lote) da demanda ja' anotada na media
-// movel da reserva: um grupo com N predios consumidores na mesma celula recebe
-// N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele e' uma so'.
-double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
-		double amount, std::set<std::string>* demand_noted,
-		std::string* payer_group) {
+// Debita o caixa do dono por INDICE de grupo (>= 0); -1 e' o tesouro
+// municipal do comprador `state`. Devolve o valor efetivamente debitado
+// (<= amount); `private`/dono ausente devolvem 0 e o pool municipal segue
+// pagando (D2). R6 (identidade): o grupo REAL do comprador tem prioridade
+// sobre o estado - se o predio e' de grupo (`owner` ou `partner_group`), o
+// caixa debitado e' o dele; so' o comprador estatal sem grupo dono cai no
+// orcamento municipal. D5: `payer_group` (opcional) devolve QUEM pagou
+// (-1 = tesouro municipal) para o estorno do adiantamento ir ao mesmo caixa.
+// `demand_noted` sao os indices de grupo ja' anotados (grupo x lote) na media
+// movel da reserva: um grupo com N predios consumidores na mesma celula
+// recebe N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele
+// e' uma so'. Indice fora do vetor (save editado) devolve 0: sem debito, o
+// pool cobre o residuo.
+double b2b_debit_owner(WorldState& ws, City& city, int group_index,
+		double amount, std::vector<int>* demand_noted,
+		int* payer_group) {
 	if (!(amount > 0.0)) {
 		return 0.0;
 	}
-	const std::string id = b2b_consumer_group_id(ws, building);
-	if (!id.empty()) {
-		for (Group& group : ws.groups) {
-			if (group.id != id) {
-				continue;
-			}
-			// R6: o pagador ve o caixa CHEIO (`liquid_cash`), nunca o spendable -
-			// a reserva de capital de giro existe exatamente para ele. A DEMANDA
-			// do dia (o valor pedido ao grupo no lote, antes do cap de caixa)
-			// alimenta a media movel da reserva (trava de saida de
-			// dividendos/investimento); nenhum credito/debito extra. Anotar a
-			// demanda, e nao o pago, evita a espiral: com caixa zero o pago e' 0
-			// e a reserva nunca reconstruiria capital de giro.
-			if (demand_noted == nullptr || demand_noted->insert(id).second) {
-				group.b2b_spend_note(amount, ws.day);
-			}
-			const double paid = std::min(amount,
-				std::max(0.0, group.liquid_cash()));
-			group.pay_cash(paid);
-			if (payer_group != nullptr && paid > 0.0) {
-				*payer_group = group.id;
-			}
-			return paid;
+	if (group_index >= 0) {
+		if (group_index >= static_cast<int>(ws.groups.size())) {
+			return 0.0;
 		}
-		// Grupo resolvido no helper mas ausente da lista (save editado): sem
-		// debito, o pool cobre o residuo (nada e' criado).
-		return 0.0;
-	}
-	if (building.owner == "state") {
+		Group& group = ws.groups[static_cast<std::size_t>(group_index)];
+		// R6: o pagador ve o caixa CHEIO (`liquid_cash`), nunca o spendable -
+		// a reserva de capital de giro existe exatamente para ele. A DEMANDA
+		// do dia (o valor pedido ao grupo no lote, antes do cap de caixa)
+		// alimenta a media movel da reserva (trava de saida de
+		// dividendos/investimento); nenhum credito/debito extra. Anotar a
+		// demanda, e nao o pago, evita a espiral: com caixa zero o pago e' 0
+		// e a reserva nunca reconstruiria capital de giro.
+		if (demand_noted == nullptr
+				|| std::find(demand_noted->begin(), demand_noted->end(),
+					group_index) == demand_noted->end()) {
+			if (demand_noted != nullptr) {
+				demand_noted->push_back(group_index);
+			}
+			group.b2b_spend_note(amount, ws.day);
+		}
 		const double paid = std::min(amount,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid;
+			std::max(0.0, group.liquid_cash()));
+		group.pay_cash(paid);
 		if (payer_group != nullptr && paid > 0.0) {
-			payer_group->clear();  // tesouro municipal
+			*payer_group = group_index;
 		}
 		return paid;
 	}
-	return 0.0;
+	// -1: tesouro municipal do comprador estatal sem grupo dono.
+	const double paid = std::min(amount,
+		std::max(0.0, city.government_budget));
+	city.government_budget -= paid;
+	if (payer_group != nullptr && paid > 0.0) {
+		*payer_group = -1;
+	}
+	return paid;
 }
 
 // D5 (ESTORNO DO ADIANTAMENTO). O ator adianta o valor CHEIO no pool antes do
@@ -152,11 +144,11 @@ double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
 // quantidade ou recusa completa (`settled = false`, `paid = 0`). O residuo
 // fica no pool municipal, isto e', dinheiro do pagador parado em outro caixa.
 // O estorno devolve `adiantado - settled.paid` ao MESMO pagador, no mesmo dia:
-// `group_id` vazio = tesouro municipal do comprador. O valor sai do pool
+// `group_index` -1 = tesouro municipal do comprador. O valor sai do pool
 // (`trade_firm_pay`) e vai para o pagador - transferencia pura, soma zero.
 // Cada pagador recebe no maximo o que adiantou (nunca credita quem nao pagou).
 struct B2bPrepay {
-	std::string group_id;  // vazio = tesouro municipal do comprador
+	int group_index = -1;  // -1 = tesouro municipal do comprador
 	double amount = 0.0;
 };
 
@@ -175,27 +167,81 @@ double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
 			break;
 		}
 		const double refund = std::min(payer.amount, left);
-		if (payer.group_id.empty()) {
+		// Indice invalido (save editado): o dinheiro nao se cria nem
+		// desaparece - volta ao tesouro municipal do comprador.
+		if (payer.group_index < 0
+				|| payer.group_index >= static_cast<int>(ws.groups.size())) {
 			city.government_budget += refund;
 		} else {
-			bool credited = false;
-			for (Group& group : ws.groups) {
-				if (group.id != payer.group_id) {
-					continue;
-				}
-				group.cash += refund;
-				credited = true;
-				break;
-			}
-			// Grupo ausente (save editado): o dinheiro nao se cria nem
-			// desaparece - volta ao tesouro municipal do comprador.
-			if (!credited) {
-				city.government_budget += refund;
-			}
+			ws.groups[static_cast<std::size_t>(payer.group_index)].cash +=
+				refund;
 		}
 		left -= refund;
 	}
 	return moved - left;
+}
+
+// D1/R6 (perf): mapa celula (cidade x produto) -> indices de grupo dono dos
+// predios consumidores, na ORDEM de `ws.buildings_by_city`; -1 = tesouro
+// municipal do comprador estatal. Elegibilidade identica a regra do pagador:
+// grupo dono (`owner`/`partner_group`) ou `owner == "state"`; `private`/dono
+// ausente sem grupo fica fora (o pool ja' paga). Percorre os insumos da
+// receita (ou `input_product`) em vez dos 125 produtos: mesma pertinencia
+// por produto, sem O(B x P) por camada.
+void build_b2b_actor_map(const WorldState& ws, std::size_t city_count,
+		std::size_t n_products,
+		std::unordered_map<std::size_t, std::vector<int>>& out) {
+	out.clear();
+	for (std::size_t ci = 0; ci < city_count; ++ci) {
+		if (ci >= ws.buildings_by_city.size()) {
+			continue;
+		}
+		for (const int bi : ws.buildings_by_city[ci]) {
+			if (bi < 0
+					|| bi >= static_cast<int>(ws.buildings.size())) {
+				continue;
+			}
+			const Building& building =
+				ws.buildings[static_cast<std::size_t>(bi)];
+			// R6: o consumidor e' elegivel quando tem grupo dono (mesmo que o
+			// `owner` seja `state` num JV) ou quando e' estatal sem grupo (o
+			// tesouro municipal paga).
+			const int group_index = b2b_consumer_group_index(ws, building);
+			if (building.owner != "state" && group_index < 0) {
+				continue;
+			}
+			const int actor = group_index;  // -1 = tesouro municipal
+			const auto push = [&out, ci, n_products, actor](int product) {
+				if (product < 0
+						|| product >= static_cast<int>(n_products)) {
+					return;
+				}
+				out[ci * n_products
+					+ static_cast<std::size_t>(product)].push_back(actor);
+			};
+			if (building.recipe >= 0
+					&& building.recipe
+						< static_cast<int>(ws.recipes.size())) {
+				const Recipe& recipe = ws.recipes[static_cast<std::size_t>(
+					building.recipe)];
+				for (int slot = 0; slot < recipe.input_count; ++slot) {
+					const int product = recipe.inputs[slot];
+					bool duplicate = false;
+					for (int prev = 0; prev < slot; ++prev) {
+						if (recipe.inputs[prev] == product) {
+							duplicate = true;
+							break;
+						}
+					}
+					if (!duplicate) {
+						push(product);
+					}
+				}
+			} else if (building.input_product >= 0) {
+				push(building.input_product);
+			}
+		}
+	}
 }
 
 } // namespace
@@ -423,53 +469,8 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			power_fuel_budget[p] = expected;
 		}
 	}
-	// D1/R6: mapa celula (cidade x produto) -> predios consumidores com dono
-	// IDENTIFICADO: grupo dono (`owner` ou `partner_group`) ou estatal sem
-	// grupo (o tesouro municipal paga). `private` sem grupo fica fora: a
-	// fonte e o destino seriam o mesmo pool. A celula existe na composicao de
-	// `city_input_demand` (receita/insumo do predio); a lavoura e a usina tem
-	// caminhos proprios (a usina ja' e' F3; a lavoura cai no pool, D2).
-	std::map<std::size_t, std::vector<int>> actor_consumers;
-	for (std::size_t ci = 0; ci < city_count; ++ci) {
-		if (ci >= ws_.buildings_by_city.size()) {
-			continue;
-		}
-		for (const int bi : ws_.buildings_by_city[ci]) {
-			if (bi < 0
-					|| bi >= static_cast<int>(ws_.buildings.size())) {
-				continue;
-			}
-			const Building& building =
-				ws_.buildings[static_cast<std::size_t>(bi)];
-			// R6: o consumidor e' elegivel quando tem grupo dono (mesmo que o
-			// `owner` seja `state` num JV) ou quando e' estatal sem grupo (o
-			// tesouro municipal paga). `private`/dono ausente sem grupo nao
-			// adianta nada: o pool ja' paga.
-			if (building.owner != "state"
-					&& b2b_consumer_group_id(ws_, building).empty()) {
-				continue;
-			}
-			for (std::size_t product = 0; product < n_products;
-					++product) {
-				if (!b2b_building_consumes(ws_, building,
-						static_cast<int>(product))) {
-					continue;
-				}
-				std::vector<int>& list = actor_consumers[
-					ci * n_products + product];
-				if (std::find(list.begin(), list.end(), bi)
-						== list.end()) {
-					list.push_back(bi);
-				}
-			}
-		}
-	}
-	if (b2b_contract_room_day_.size() != city_demand.size()) {
-		b2b_contract_room_day_.assign(city_demand.size(), 0.0);
-	}
-	if (b2b_contract_delivered_day_.size() != city_demand.size()) {
-		b2b_contract_delivered_day_.assign(city_demand.size(), 0.0);
-	}
+	// F9 (perf): o guard roda antes do mapa - a 2a chamada da mesma camada no
+	// dia nao paga a reconstrucao de estrutura que ninguem usa.
 	if (cross_nation) {
 		if (b2b_world_done_) {
 			return;
@@ -480,6 +481,24 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			return;
 		}
 		b2b_national_done_ = true;
+	}
+	if (b2b_contract_room_day_.size() != city_demand.size()) {
+		b2b_contract_room_day_.assign(city_demand.size(), 0.0);
+	}
+	if (b2b_contract_delivered_day_.size() != city_demand.size()) {
+		b2b_contract_delivered_day_.assign(city_demand.size(), 0.0);
+	}
+	// D1/R6: mapa celula (cidade x produto) -> indices de grupo dono dos
+	// predios consumidores (ver `build_b2b_actor_map`); -1 = tesouro
+	// municipal. Cacheado por dia em `b2b_actors_`: donos e contagens nao
+	// mudam entre as camadas nacional e mundial.
+	if (b2b_actors_day_ != ws_.day
+			|| b2b_actors_buildings_ != ws_.buildings.size()
+			|| b2b_actors_groups_ != ws_.groups.size()) {
+		build_b2b_actor_map(ws_, city_count, n_products, b2b_actors_);
+		b2b_actors_day_ = ws_.day;
+		b2b_actors_buildings_ = ws_.buildings.size();
+		b2b_actors_groups_ = ws_.groups.size();
 	}
 	const double cover = std::max(0.0, ws_.inventory_cover_days);
 
@@ -594,6 +613,9 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	double actor_prepaid_group_total = 0.0;
 	double actor_prepaid_treasury_total = 0.0;
 	double actor_refunded_total = 0.0;
+	// R6: indices de grupo ja' anotados na media movel NESTE lote. Declarado
+	// fora dos lacos e limpo a cada oferta: sem alocacao por oferta.
+	std::vector<int> demand_noted;
 
 	for (const int product : product_order) {
 		const int product_index = product;
@@ -629,7 +651,6 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				+ static_cast<std::size_t>(product_index);
 			City& buyer_city =
 				ws_.cities[static_cast<std::size_t>(buyer.city_index)];
-			std::vector<int> seller_indices = sellers;
 			std::vector<ArbOffer> offers;
 			ladder_params.last_supplier.clear();
 			if (cross_nation) {
@@ -640,7 +661,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				}
 			}
 			build_offer_ladder(product_index, buyer.city_index, city_demand,
-				city_port, city_to_port_dist, seller_indices,
+				city_port, city_to_port_dist, sellers,
 				ladder_params, offers);
 			// F1: preco ofertado do comprador, usado no valor do shortfall
 			// quando o caixa recusa ANTES de qualquer lote. O ladder e'
@@ -658,7 +679,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				// Um grupo com varios predios consumidores na mesma celula
 				// recebe uma chamada por predio (demanda, depois residuos);
 				// a demanda pedida ao grupo e' contada UMA vez por lote.
-				std::set<std::string> demand_noted;
+				demand_noted.clear();
 				City& seller = ws_.cities[static_cast<std::size_t>(
 					offer.seller_index)];
 				const std::size_t seller_offset =
@@ -739,19 +760,16 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				std::vector<B2bPrepay> prepayers;
 				if (!fuel_cell) {
 					const double full_value = amount * offer.delivered;
-					const auto actor = actor_consumers.find(buyer_offset);
-					if (actor != actor_consumers.end()) {
-						for (const int bi : actor->second) {
+					const auto actor = b2b_actors_.find(buyer_offset);
+					if (actor != b2b_actors_.end()) {
+						for (const int group_index : actor->second) {
 							if (full_value - paid_by_actor <= 1e-9) {
 								break;
 							}
-							const Building& building =
-								ws_.buildings[static_cast<
-									std::size_t>(bi)];
-							std::string payer_group;
+							int payer_group = -1;
 							const double paid =
 								b2b_debit_owner(ws_, buyer_city,
-									building,
+									group_index,
 									full_value - paid_by_actor,
 									&demand_noted,
 									&payer_group);
@@ -761,7 +779,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							buyer_city.firm_receive(paid);
 							paid_by_actor += paid;
 							actor_prepaid_total += paid;
-							if (payer_group.empty()) {
+							if (payer_group < 0) {
 								actor_prepaid_treasury_total += paid;
 							} else {
 								actor_prepaid_group_total += paid;

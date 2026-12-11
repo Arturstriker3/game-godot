@@ -597,6 +597,16 @@ void SimCore::rebuild_indexes(bool full) {
 		for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
 			ws_.city_lookup.emplace(ws_.cities[index].id, static_cast<int>(index));
 		}
+		// F9 (perf): o mapa de grupos por id tambem e' derivado. Refazer no
+		// rebuild completo garante que todo construtor de mundo (load,
+		// rollback, cenario de validacao, fixture de teste) chegue ao tick
+		// com o lookup completo; os caminhos de save/seed ja' o registram.
+		ws_.group_lookup.clear();
+		ws_.group_lookup.reserve(ws_.groups.size() * 2);
+		for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
+			ws_.group_lookup[ws_.groups[index].id] =
+				static_cast<int>(index);
+		}
 		// F4: cidades por nação, na ordem estável dos índices de cidade. A frota
 		// é nacional (o governo compra combustível/peças/veículos no mercado
 		// interno), então a compra visita só as cidades da nação, nunca o mundo.
@@ -1870,6 +1880,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
 		ws_.group_lookup[ws_.groups[index].id] = static_cast<int>(index);
 	}
+	b2b_actors_day_ = -1;
 }
 
 std::vector<std::string> SimCore::check_invariants(double money_before) const {
