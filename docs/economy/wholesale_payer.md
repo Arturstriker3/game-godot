@@ -503,7 +503,7 @@ no `pagfull_gate31`; `actor_prepaid` 1.394.063,75, dos quais 1.387.436,97 =
 99,53% de grupo). O pool NAO e' dinheiro sem dono: e' o caixa das trade firms de
 cada cidade somado ao orcamento municipal - atores legitimos do atacado, como os
 grupos. Pedir maioria de grupo seria exigir que ~16 M financiassem ~117 M:
-impossivel por construcao, nao por defeito. O gate e': **(1) §67** (as
+impossivel por construcao, nao por defeito. O gate e': **(1) secao 67** (as
 bandas/fechos do dia continuam fechando); **(2) B2B matched/blocked melhor que o
 baseline** (o pagador por ator nao piora o casado nem o bloqueio de caixa);
 **(3) conservacao** (o invariante de dinheiro do dia fecha:
@@ -536,7 +536,7 @@ mudanca em `b2b.cpp`** por essa hipotese.
 `actor_prepaid` (soma d1-10): nacional **1.266.253,48** (100% grupo) + mundial
 **25.777.445,91** (99,84% grupo; 42.275,41 de tesouro) = **27,04M**. `refunded`
 1.001.706,42 (nacional) + 25.537.280,10 (mundial) = 26.538.986,52 (98,13%).
-Esses numeros reproduzem ao centavo a sonda da §10 (mesmo sha), o que confirma
+Esses numeros reproduzem ao centavo a sonda da secao 10 (mesmo sha), o que confirma
 determinismo sob o HEAD `99fd8494`.
 
 **Drift - veredicto.** O campo `drift` do JSON e'
