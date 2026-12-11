@@ -261,8 +261,8 @@ pagador do dia seguinte chegava sem caixa e o lote caia no `blocked_cash`.
   limitada a esse valor; nada e' zerado alem do retido e o caixa nunca fica
   negativo.
 - **Pagador B2B** continua enxergando `liquid_cash` CHEIO (`b2b.cpp`). A
-  reserva existe exatamente para ele; `b2b_debit_owner` nao foi alterado nesse
-  ponto.
+  reserva existe exatamente para ele; o **cap de caixa** do pagamento nao
+  mudou (o pago segue `min(demanda, liquid_cash)`).
 - **Conservacao:** a reserva e' uma trava de SAIDA, nao um fluxo. Nao ha
   transferencia, credito ou debito novo; o dividendo continua sendo
   `money_total` constante (caixa do grupo -> familias). A media movel e'
@@ -275,6 +275,33 @@ dividendo sem necessidade. A escolha k = 2 parte da escala medida: bloqueio
 diario por caixa no B2B ~16,8-17,7M XGS/dia, a mesma ordem do lucro dos grupos
 ~16,3M/dia.
 
+### 8.1 Correcao R6-RISCO 1: a janela e' alimentada pela DEMANDA
+
+**Problema (espiral):** a media movel era alimentada pelo valor **PAGO**
+(`paid`, ja' capado por `Group::liquid_cash()`). Um grupo descapitalizado
+pagava ~0, registrava ~0, a reserva alvo ficava ~0 e dividendos/investimento
+(`spendable_cash = liquid_cash - reserva`, com reserva ~0) drenavam qualquer
+caixa que entrasse. O grupo nunca reconstruia capital de giro: o pagador do dia
+seguinte continuava sem caixa, e o ciclo se repetia.
+
+**Regra nova (implementada em `b2b_debit_owner`, `b2b.cpp`):**
+
+- A janela da reserva recebe a **DEMANDA** pedida ao grupo no lote
+  (o `amount` residual do lote, **antes** do cap de caixa), nao o pago. O
+  **pago continua identico**: `paid = min(demanda, max(0, liquid_cash))` e' o
+  valor debitado e o retorno do helper.
+- **Dedupe por (grupo, lote):** um grupo com N predios consumidores na mesma
+  celula recebe N chamadas no mesmo lote (a demanda, depois os residuos depois
+  de cada predio anterior pagar). Um `std::set<std::string>` criado no inicio
+  de cada lote (dentro do laco de ofertas) guarda o id do grupo que ja' foi
+  anotado, e a anotacao ocorre uma unica vez: e' a demanda realmente pedida ao
+  grupo naquele lote, sem contar o residuo duas vezes.
+- **Sem mudanca:** `b2b_spend_note`/`b2b_spend_advance_day`/
+  `working_capital_reserve`/`spendable_cash` nao mudaram de logica; as chaves
+  do save (`groups[*].b2b_spend_*`) e o contrato `money.writes.json` nao
+  mudaram; a estrada `state`/`private`/dono ausente nao tem janela e continua
+  devolvendo 0.
+
 **Nota honesta sobre o numero 1,35B/dia:** esse valor era ARTEFATO de um
 contador ACUMULADO (somatorio do recusado ao longo dos dias lido como fluxo
 diario). O fluxo diario real de bloqueio por caixa e' ~16,8-17,7M XGS/dia. A
@@ -286,8 +313,10 @@ reserva foi dimensionada por esse fluxo, nao pelo artefato.
 - `trajectory_sha256` **inalterado**: `71262009dfd759fb8815b619ecc1f89a571ba6a4446e2d10e12b456b12ae3f2f`
   antes e depois. O hash de trajetoria nao carrega caixa de grupo nem credito
   pendente das familias, entao uma mudanca de reparticao DENTRO de
-  `money_total` nao o move. O documento de save mudou de bytes (as chaves
-  aditivas da reserva), o que confirma que o codigo novo rodou.
+  `money_total` nao o move. A prova de que o codigo novo rodou nao e' "bytes do
+  save": e' a DLL debug do GDExtension reconstruida do codigo novo + a sonda
+  nova executada com ela (o documento de save muda de bytes pelas chaves
+  aditivas da reserva, mas isso nao e' evidencia de execucao).
 - Nesta sonda de 10 d a reserva **nao trava nada**: o caixa dos grupos fica
   acima de k x media e a distribuicao de 80% nao encosta na reserva. Os
   contadores B2B (postado/casado/bloqueado) sao identicos aos de antes; a
@@ -303,3 +332,38 @@ reserva foi dimensionada por esse fluxo, nao pelo artefato.
   caso novo em `test_b2b.cpp` (reserva k x media; dividendo reduzido em
   ~reserva; caixa >= 0; soma-zero no dia; pagador B2B paga o lote no dia
   seguinte com `spendable` 0).
+
+### 8.2 Medicao 10 d sob lock (correcao R6-RISCO 1)
+
+Sonda `G:/opengs_tmp/r6/reserva2_on10.json` (args `--days=10 --r5-diag
+--b2b=1`), executada com a MALHA NOVA: a DLL debug do GDExtension foi
+reconstruida de `gdextension/build-debug` para `gdextension/bin` antes da
+sonda, sob o lock global (guarda de 6 GB). A prova de que o codigo novo rodou
+e' a DLL recompilada + esta sonda, nao "bytes do save".
+
+- `trajectory_sha256` = `71262009dfd759fb8815b619ecc1f89a571ba6a4446e2d10e12b456b12ae3f2f`,
+  **identico** a `reserva_on10.json`; `money_start` 6.554.542.411,14514 e
+  `money_end` 6.585.857.659,24602, os mesmos de antes.
+- Comparacao chave-a-chave com `reserva_on10.json` (mesmo tamanho, 73.261.245
+  bytes): a **unica** diferenca e' `wall_s` (123,931 -> 111,088 s). Todo o
+  resto do documento e' identico. Ou seja, em 10 d a troca da fonte da amostra
+  nao move nenhum estado publicado da trajetoria - esperado, porque o hash e
+  `money_total` nao carregam caixa de grupo e o dividendo e' transferencia.
+  Isso NAO prova execucao nem "melhora no N": a prova do mecanismo e' o caso
+  unitario.
+- Hash do arquivo: `275a4506d11fc326c91f7a8b325e60d51944e1a49e558df0b368627401b72b9c`
+  (`reserva_on10.json`: `da2740ff94bef2c0f0d22dfb97660bf033220ce02079075571cfa8754044bcfd`;
+  a diferenca e' so' `wall_s`).
+- Conservacao: `invariant_violations` 0, `stalled_days` 0, falencias 0
+  (`bankruptcies` 0, `service_bankruptcies` 0), `r5_diag.maslow.violations` 0,
+  `max_identity_error` 2,1316282072803e-14, `max_double_entry_error`
+  4,43655527692067e-16 e drift 0,0047776406 - os mesmos de antes.
+- **Testes C++:** `sim_unit_tests` **605/605** casos, **24.623** assercoes,
+  exit 0; `-tc="B2B:*"` **12/12** (o arquivo tem 12 casos com o prefixo
+  `B2B:`; o "11/11" de §7 era anterior ao caso da reserva). O caso da reserva
+  foi ESTENDIDO (nao somou caso): grupo com caixa zero nao paga o lote, mas a
+  janela acumula pela demanda; na virada de dia a media/reserva nascem da
+  demanda; com caixa 3 x demanda o `spendable` e' positivo e o dividendo nao
+  drena abaixo da reserva.
+- **O que NAO se afirma:** que o N melhora, que o bloqueio por caixa cai ou
+  qualquer direcao de calibracao nesta sonda de 10 d.
