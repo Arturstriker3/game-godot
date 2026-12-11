@@ -775,6 +775,19 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			by_host.append(host);
 		}
 		entry["profit_by_host"] = by_host;
+		// R6 (aditivo): estado da reserva de capital de giro (media movel
+		// simples das compras B2B do grupo). Save anterior carrega com a
+		// janela vazia e reconstroi uma amostra por dia.
+		entry["b2b_spend_today"] = group.b2b_spend_today;
+		entry["b2b_spend_day"] = group.b2b_spend_day;
+		entry["b2b_spend_window_pos"] = group.b2b_spend_window_pos;
+		entry["b2b_spend_window_count"] = group.b2b_spend_window_count;
+		entry["b2b_spend_window_sum"] = group.b2b_spend_window_sum;
+		Array b2b_window = make_array();
+		for (int slot = 0; slot < kGroupWorkingCapitalWindowDays; ++slot) {
+			b2b_window.append(group.b2b_spend_window[slot]);
+		}
+		entry["b2b_spend_window"] = b2b_window;
 		groups.append(entry);
 	}
 	data["groups"] = groups;
@@ -1949,6 +1962,26 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			if (!nation.empty()) {
 				group.profit_by_host[nation] = double(host.get("profit", 0.0));
 			}
+		}
+		// R6 (aditivo): reserva de capital de giro. Save anterior (sem as
+		// chaves) chega com a janela vazia: reserva 0 e reconstrucao pelo
+		// fecho diario, sem valor inventado para tras.
+		group.b2b_spend_today = std::max(0.0,
+			double(entry.get("b2b_spend_today", 0.0)));
+		group.b2b_spend_day = int(entry.get("b2b_spend_day", -1));
+		group.b2b_spend_window_pos = std::clamp(
+			int(entry.get("b2b_spend_window_pos", 0)), 0,
+			kGroupWorkingCapitalWindowDays - 1);
+		group.b2b_spend_window_count = std::clamp(
+			int(entry.get("b2b_spend_window_count", 0)), 0,
+			kGroupWorkingCapitalWindowDays);
+		group.b2b_spend_window_sum = std::max(0.0,
+			double(entry.get("b2b_spend_window_sum", 0.0)));
+		const Array b2b_window = entry.get("b2b_spend_window", Array());
+		for (int slot = 0; slot < b2b_window.size()
+				&& slot < kGroupWorkingCapitalWindowDays; ++slot) {
+			group.b2b_spend_window[slot] = std::max(0.0,
+				double(b2b_window[slot]));
 		}
 		ws.group_lookup[group.id] = static_cast<int>(ws.groups.size());
 		ws.groups.push_back(std::move(group));

@@ -43,6 +43,8 @@
     "fx.currencies.XGS.last_event_day",
     "fx.currencies.XGS.parity",
     "fx.currencies.XGS.reserves",
+    "groups[0].b2b_spend_day",
+    "groups[1].b2b_spend_day",
     "monetary.policies.AAA_CR.last_day",
     "monetary.policies.AAA_CR.rate",
     "monetary.policies.XGS.emission",

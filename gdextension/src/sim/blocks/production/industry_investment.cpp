@@ -75,7 +75,9 @@ double industry_owner_cash(const WorldState& ws, const City& city,
 	}
 	for (const Group& group : ws.groups) {
 		if (group.id == id) {
-			return std::max(0.0, group.liquid_cash());
+			// R6: investimento enxerga o caixa disponivel (descontada a
+			// reserva de capital de giro); o pagador B2B segue vendo o cheio.
+			return std::max(0.0, group.spendable_cash());
 		}
 	}
 	return 0.0;
@@ -193,8 +195,11 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 	if (group == nullptr) {
 		return 0.0;
 	}
+	// R6: manutencao e investimento (os dois chamadores) so' gastam o caixa
+	// disponivel; a reserva de capital de giro nao e' queimada. O teto e'
+	// exatamente o que pode sair, entao o debito nunca deixa o caixa negativo.
 	const double paid = std::min(amount,
-		std::max(0.0, group->liquid_cash()));
+		std::max(0.0, group->spendable_cash()));
 	group->pay_cash(paid);
 	return paid;
 }

@@ -85,9 +85,14 @@ double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
 		if (group.id != id) {
 			continue;
 		}
+		// R6: o pagador ve o caixa CHEIO (`liquid_cash`), nunca o spendable -
+		// a reserva de capital de giro existe exatamente para ele. A compra
+		// paga do dia alimenta a media movel da reserva (trava de saida de
+		// dividendos/investimento); nenhum credito/debito extra.
 		const double paid = std::min(amount,
 			std::max(0.0, group.liquid_cash()));
 		group.pay_cash(paid);
+		group.b2b_spend_note(paid, ws.day);
 		return paid;
 	}
 	return 0.0;

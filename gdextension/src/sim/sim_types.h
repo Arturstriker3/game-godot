@@ -18,6 +18,7 @@
 
 #include "urban_types.h"
 #include "deposit.h"
+#include "sim_constants.h"
 
 namespace ogs {
 
@@ -1398,6 +1399,63 @@ struct WorldState;
 				cash = std::max(0.0, cash - from_claim);
 			}
 			return from_cash + from_claim;
+		}
+		// R6 - RESERVA DE CAPITAL DE GIRO. Media movel simples (ate 30 dias)
+		// das compras B2B diarias pagas pelo grupo. A reserva e' uma trava de
+		// SAIDA: dividendos e investimento enxergam `spendable_cash`, que
+		// desconta a reserva. Nao e' dinheiro separado - nada e' transferido,
+		// creditado ou debitado aqui. O pagador B2B continua vendo
+		// `liquid_cash` cheio, que e' o proposito da reserva.
+		//
+		// Serializado no save (chaves aditivas do bloco de grupos): o load no
+		// meio do dia nao muda a media nem diverge. Save anterior carrega com a
+		// janela vazia e reconstroi uma amostra por dia.
+		double b2b_spend_today = 0.0;
+		double b2b_spend_window[kGroupWorkingCapitalWindowDays] = {};
+		double b2b_spend_window_sum = 0.0;
+		int b2b_spend_window_pos = 0;
+		int b2b_spend_window_count = 0;
+		int b2b_spend_day = -1;
+		double b2b_spend_average() const {
+			return b2b_spend_window_count > 0
+				? b2b_spend_window_sum / b2b_spend_window_count : 0.0;
+		}
+		double working_capital_reserve() const {
+			return kGroupWorkingCapitalDays * b2b_spend_average();
+		}
+		double spendable_cash() const {
+			return std::max(0.0, liquid_cash() - working_capital_reserve());
+		}
+		// Fecha a amostra do dia anterior UMA vez. Chamadas no mesmo dia sao
+		// no-op; a primeira chamada de um dia novo empurra o total do dia que
+		// terminou para a janela. A soma e' recomputada na ordem fixa do array,
+		// entao o resultado nao depende da ordem de quem chamou.
+		void b2b_spend_advance_day(int day) {
+			if (b2b_spend_day == day) {
+				return;
+			}
+			if (b2b_spend_day >= 0) {
+				b2b_spend_window[b2b_spend_window_pos] =
+					std::max(0.0, b2b_spend_today);
+				b2b_spend_window_pos = (b2b_spend_window_pos + 1)
+					% kGroupWorkingCapitalWindowDays;
+				b2b_spend_window_count = std::min(
+					b2b_spend_window_count + 1,
+					kGroupWorkingCapitalWindowDays);
+				b2b_spend_window_sum = 0.0;
+				for (int i = 0; i < kGroupWorkingCapitalWindowDays; ++i) {
+					b2b_spend_window_sum += b2b_spend_window[i];
+				}
+			}
+			b2b_spend_today = 0.0;
+			b2b_spend_day = day;
+		}
+		void b2b_spend_note(double amount, int day) {
+			if (!(amount > 0.0)) {
+				return;
+			}
+			b2b_spend_advance_day(day);
+			b2b_spend_today += amount;
 		}
 	};
 

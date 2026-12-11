@@ -105,13 +105,20 @@ void SimCore::phase_fiscal() {
 		OGS_SIM_ZONE(kPhaseFiscalGroups);
 		for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
 			Group& group = ws_.groups[index];
+			// R6: fecha a amostra da media movel de compras B2B do dia que
+			// terminou (uma por grupo por dia). Roda antes do `continue` para
+			// grupos sem dividendo tambem manterem a janela em dia.
+			group.b2b_spend_advance_day(ws_.day);
 			if (group.state_owned || group.distributable <= 1e-9) {
 				continue;
 			}
 			// Dividendo ao estrato dono: fração do lucro acumulado. O que sobra
 			// fica como capital para o próximo investimento.
+			// R6: a saida e' limitada ao caixa DISPONIVEL - a reserva de
+			// capital de giro fica no grupo para o pagador B2B do dia seguinte.
+			// A trava nunca deixa o caixa negativo: o pagamento e' <= spendable.
 			double payable = group.distributable * kGroupDividendShare;
-			payable = std::min(payable, group.liquid_cash());
+			payable = std::min(payable, group.spendable_cash());
 			if (payable <= 1e-9) {
 				continue;
 			}
