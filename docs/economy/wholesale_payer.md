@@ -395,6 +395,13 @@ exit 0; antes `reserva2_on10.json`, mesmos args): `final_day` 10, `wall_s`
 carvao 199.519,0 -> 164.535,4). `actor_prepaid` (22 linhas `[b2b-payer]`) nac.
 31.149.113,61 + mund. 86.849.877,34 = **118,0M** (antes 656.693,00; nac. 0);
 `pool_fallback` 14.442.339,69 + 790.148.518,62 = **804,6M** (antes 180,2M).
+Atencao: o contador mudou de definicao. Antes (pool-primeiro) era
+`need = max(0, full_value - payable_now)`, com `payable_now = trade_firm_room`
+(`+ government_budget` na camada nacional); agora (ator-primeiro) e'
+`need = max(0, full_value - paid_by_actor)`, isto e', o residuo DEPOIS do ator,
+sem descontar o caixa de firma do pool. Logo 180,2M -> 804,6M e' redefinicao de
+contador, nao mais bloqueio: o bloqueio fisico medido CAIU (`blocked_cash`
+370.775,85 -> 334.830,54 t).
 
 **Nota honesta:** os 410 consumidores B2B do mundo real sao todos `state`
 (`definitions_loader.cpp:668-672`): nao ha grupo dono para debitar, entao nada
