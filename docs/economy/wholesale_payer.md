@@ -410,3 +410,79 @@ municipal (antes paga no pool pelo `FirmAndGovernment`) nesse contador. O
 plumbing candidato e' a industria privada de `goods_seed_apply.cpp:160-162`
 (`owner="private"`, sem `partner_group`): decisao de propriedade, nao desta
 leva.
+
+## 10. D4a/D4b/D5: grupo paga e estorno do adiantamento (R6, 11/12/2026)
+
+**D4a - propriedade da industria semeada (`definitions_loader.cpp`, bloco do
+bootstrap):** as plantas industriais do catalogo nascem `owner="private"` com
+`funding: none` (ativo herdado do dia 0: sem debito no orcamento municipal e sem
+credito de obra no setor de construcao; o custo continua como valor de livro).
+Sao empresas reais, nao estatais. Usinas de energia seguem o mix declarado de
+`state_ownership` (`power/plants.cpp`, inalterado) e as utilidades publicas
+continuam `state`. Nenhum arquivo de `data/definitions/**` mudou: a mudanca e' no
+codigo que le o dado. A industria de bens do `goods_seed_apply` ja' nascia
+`private` e nao foi tocada.
+
+**D4b - segunda passada de promocao a grupos (`investment.cpp` +
+`economy_sim`/`definitions_loader`):** o `seed_groups` do dia 0 roda em
+`initialize_world` ANTES de `seed_industry`/`seed_goods_day0`; por isso a
+industria recem-semeada ficava sem grupo dono e o pagador B2B caia no tesouro
+municipal. A regra de promocao foi extraida para
+`SimCore::promote_private_buildings_to_groups()` (o `seed_groups` continua com o
+guard de `groups_seeded`/`groups.empty()` e passa a chama-la) e o fim de
+`seed_industry()` chama a segunda passada. Idempotencia: a passada so' agrupa
+predios ainda `private` (os promovidos carregam `national:<grupo>`), o serial do
+id vem de `ws_.groups.size()` (a primeira passada continua numerando de 0, como
+antes) e `ws_.group_lookup` acompanha. Sem predio `private`, e' no-op: repetir
+nao cria grupo nem colide id. Fica em `seed_industry` (e nao no tick) porque o
+`industry_seeded` faz a semeadura rodar uma unica vez, inclusive quando o
+harness de medicao chama `seed_industry` antes do primeiro tick - um guard por
+tick deixaria o mundo da sonda sem a promocao. Consistencia: o predio promovido
+e' elegivel ao pagador B2B (`actor_consumers`) desde o primeiro contrato, e o
+dinheiro do grupo (nao o tesouro) paga as compras.
+
+**D5 - estorno do adiantamento (`b2b.cpp`):** a ordem continua ator-primeiro
+(o dono credita o valor CHEIO no pool) e o `settle_shipment` consome o pool pelo
+que liquidou (`settled.paid`). A diferenca `adiantado - settled.paid` - que
+antes ficava no pool municipal, isto e', dinheiro do comprador em outro caixa -
+volta ao MESMO pagador no mesmo dia simulado:
+
+- `b2b_debit_owner` ganhou `payer_group` (vazio = tesouro municipal); cada
+  debito bem-sucedido entra em `prepayers` com o grupo/tesouro que pagou;
+- `b2b_refund_prepay` saca do pool (`City::trade_firm_pay`, mesmo `abroad` do
+  contrato) e credita os pagadores na ordem do debito, cada um no maximo pelo
+  que adiantou: sem dupla contagem (so' a diferenca paga) e sem creditar quem
+  nao pagou; grupo ausente no mundo (save editado) devolve ao tesouro - o
+  dinheiro nunca se cria nem desaparece;
+- recusa/cancelamento no mesmo dia (`settled.settled=false`, `settled.paid=0`)
+  cai no mesmo caminho: a devolucao e' integral.
+
+O diagnostico `[b2b-payer]` (stdout, sem save/UI) ganhou `by_group`,
+`by_treasury` e `refunded` - `actor_prepaid` continua sendo o adiantado bruto.
+
+**Testes (C++ `sim_unit_tests`, 4 casos novos):** D4b - a segunda passada
+promove a industria privada nova, nao duplica grupo nem recomeca a numeracao;
+D4 - o consumidor privado promovido paga do caixa do grupo com o tesouro
+intocado; D5 - recusa devolve tudo ao caixa do grupo e recusa com comprador
+`state` devolve ao tesouro sem creditar grupo nenhum (soma-zero em ambos).
+Suite completa: **612/612** casos, 24.702 assercoes, exit 0.
+
+**Sonda 10 d sob lock** (`G:/opengs_tmp/r6/grupos_on10.json`, args `--days=10
+--r5-diag --b2b=1`, exit 0; log `grupos_on10.log`): `final_day` 10, `wall_s`
+550,032; `money_start` 6.524.415.982,90 -> `money_end` 6.584.403.611,12; drift
+0,009194 (max diario 0,009434); violacoes 0, falencias 0, travados 0;
+`trajectory_sha256`
+`a5ae93753b0093471e89111a217cd7d4c091efa3ebcef84cf713628712d96037`.
+`actor_prepaid` (soma d1-10, primeira serie de cada dia): nacional
+**1.266.253,48** (100% grupo) + mundial **25.777.445,91** (99,84% grupo,
+42.275,41 de tesouro) = **27,04M** - antes da D4a/D4b o nacional era **0** e o
+mundo quase todo `state`, isto e', o adiantamento vinha so' do tesouro
+municipal. `refunded` 1.001.706,42 (nacional) + 25.537.280,10 (mundial).
+
+**Nota honesta:** o estorno e' grande (98,1% do adiantado - 26.538.986,52
+devolvidos sobre 27.043.699,39; 98,13% exatos) porque o
+`settle_shipment` da camada mundial quase nao consome o credito do pool - o
+`trade_firm_pay(abroad=true)` e' limitado pelo sub-teto externo do R1a, nao pelo
+caixa cheio - e o lote aprovado pelo cais/frota costuma ser menor que o pedido.
+D5 garante que essa parcela NAO fica no caixa errado; reduzir o atrito (o ator
+pagar so' o que o settle vai consumir) e' decisao de desenho fora desta leva.
