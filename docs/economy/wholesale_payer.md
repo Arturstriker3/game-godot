@@ -492,3 +492,74 @@ pagar so' o que o settle vai consumir) e' decisao de desenho fora desta leva.
 `887b24ea`, que consolida o D4b em `seed_industry` e o diagnostico
 `by_group`/`by_treasury`/`refunded` do `[b2b-payer]`; a evidencia acima foi
 medida com esse estado.
+
+### 10.1 Decisao do orquestrador: gate estrutural, nao "maioria grupo" (R6, 11/12/2026)
+
+**Criterio de gate.** A aprovacao da linha do pagador NAO exige "a maioria do
+`actor_prepaid` vir dos grupos". O criterio e' estrutural: o lucro dos grupos e'
+da ordem de **~16 M/dia**, enquanto o fluxo que o pool cobre e' da ordem de
+**~117 M/dia** (`[b2b-payer] day=31 layer=world pool_fallback=116.659.921,74`
+no `pagfull_gate31`; `actor_prepaid` 1.394.063,75, dos quais 1.387.436,97 =
+99,53% de grupo). O pool NAO e' dinheiro sem dono: e' o caixa das trade firms de
+cada cidade somado ao orcamento municipal - atores legitimos do atacado, como os
+grupos. Pedir maioria de grupo seria exigir que ~16 M financiassem ~117 M:
+impossivel por construcao, nao por defeito. O gate e': **(1) §67** (as
+bandas/fechos do dia continuam fechando); **(2) B2B matched/blocked melhor que o
+baseline** (o pagador por ator nao piora o casado nem o bloqueio de caixa);
+**(3) conservacao** (o invariante de dinheiro do dia fecha:
+`invariant_violations=0` e a identidade r3e com residuo ~1e-7). A reforma do
+fluxo de lucro (predios criados no tick / caixa do grupo) fica como
+**aprofundamento FUTURO, nao bloqueador**.
+
+**Sonda de boot - consumidores B2B por dono.** Contador descartavel no laco de
+`actor_consumers` (`b2b.cpp`; descartado, nao commitado), com `--days=4` e de
+novo na sonda de 10 d. A contagem e' **identica em todo dia de 1 a 10**:
+
+| classe | predios | participacao |
+| --- | ---: | ---: |
+| `state` | 12 | 0,03% |
+| `private` COM grupo (`owner`/`partner_group`) | 40.982 | 99,69% |
+| `private` SEM grupo (excluidos; `owner=="private"`) | 114 | 0,28% |
+| total consumidores | 41.108 | 100% |
+
+A contagem nao aumenta dia a dia: a IA **nao** cria consumidor `private` sem
+grupo no tick, os 114 sao estruturais (dia 0). Por construcao eles pertencem ao
+pool (fonte e destino sao o mesmo caixa privado agregado), entao **nao houve
+mudanca em `b2b.cpp`** por essa hipotese.
+
+**Sonda 10 d (`grupos2_on10.json`).** `--days=10 --r5-diag --b2b=1`, exit 0,
+`wall_s` 769,264; `final_day` 10; `money_start` 6.524.415.982,90 ->
+`money_end` 6.584.403.611,12; `drift` 0,009194 (max diario 0,009434);
+`invariant_violations` 0, falencias 0, travados 0, `gate_ok` true;
+`trajectory_sha256`
+`a5ae93753b0093471e89111a217cd7d4c091efa3ebcef84cf713628712d96037`.
+`actor_prepaid` (soma d1-10): nacional **1.266.253,48** (100% grupo) + mundial
+**25.777.445,91** (99,84% grupo; 42.275,41 de tesouro) = **27,04M**. `refunded`
+1.001.706,42 (nacional) + 25.537.280,10 (mundial) = 26.538.986,52 (98,13%).
+Esses numeros reproduzem ao centavo a sonda da §10 (mesmo sha), o que confirma
+determinismo sob o HEAD `99fd8494`.
+
+**Drift - veredicto.** O campo `drift` do JSON e'
+`(money_end - money_start)/money_start`, isto e', CRESCIMENTO da oferta de
+dinheiro - nao um residuo de conservacao. Nos dois runs de 31 d:
+`pagfull_gate31` `drift` 0,012043 (78.573.181,4 sobre 6.524.415.982,9) e
+`pagador_gate31` 0,007724 (50.629.424,5 sobre 6.554.542.411,1). Item a item
+(serie `r3_diag` diaria) a variacao de `money_total` acompanha o
+`bank_money_today` (credito bancario do dia, de -87.947 a +16.772.377 no
+pagfull) com `emission_today` = 0 todo dia: credito bancario legitimo, ja'
+contabilizado pelo invariante. **Nao ha criacao estrutural de dinheiro**:
+`invariant_violations=0` nos dois runs (a checagem de `sim_core.cpp:1887-1899`
+compara `money_after` a `money_before + emission_today + bank_money_today` a
+cada dia) e a identidade `[r3e]` fecha com residuo ~2,3e-7 (pagfull) / ~1,3e-7
+(pagador), 0 violacoes. Os fluxos do B2B sao transferencia soma-zero:
+`b2b_debit_owner` debita grupo/tesouro e `firm_receive` credita o pool
+(`b2b.cpp:104-148`); `b2b_refund_prepay` saca do pool e credita o mesmo pagador
+(`b2b.cpp:163-199`); o F3 da usina debita o dono e credita o pool
+(`b2b.cpp:676-724`). Retencao, reserva de capital de giro e estorno NAO criam
+nem destroem dinheiro. A diferenca entre o acumulado `bank_money_delta_total` e
+a variacao liquida de `money_total` (pagfull -3,69 M; pagador -35,11 M) e'
+criacao de comando/IA e reconciliacao de prologo que entra no acumulador antes
+do `money_before` do tick (`commands_bridge.cpp:493`, `ai_phase.cpp:391`,
+`crisis.cpp:1120`/`1317`, `sim_core.cpp:918-927`) - nao e' dinheiro sumido; a
+fonte de verdade da conservacao e' o invariante diario, que fecha. Nenhum
+`arquivo:linha` de criacao estrutural foi encontrado; sem correcao.
