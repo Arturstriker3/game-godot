@@ -240,3 +240,66 @@ nesta sonda `day0_goods` esta OFF, entao fertilizante/fosfato NAO sao postados
   constante ou direcao de calibracao. A queda/realocacao de postado entre bens
   (gas, carvao, enxofre) e' efeito medido da mudanca no mundo de 10 d, nao
   previsao.
+
+## 8. Correcao adotada: reserva de capital de giro do grupo
+
+**Problema:** o grupo B2B paga do `Group::liquid_cash()` e, no MESMO dia, o
+fiscal distribui 80% do lucro acumulado e o investimento consome caixa. O
+pagador do dia seguinte chegava sem caixa e o lote caia no `blocked_cash`.
+
+**Regra (implementada):**
+
+- **Reserva alvo** = `kGroupWorkingCapitalDays` (2,0) x media movel simples
+  das compras B2B diarias do grupo, janela de 30 dias
+  (`kGroupWorkingCapitalWindowDays`), crescendo de 1 ate 30 amostras. A
+  primeira amostra ja' define a media; cada virada de dia fecha uma amostra
+  (inclusive 0 nos dias sem compra). Constantes em
+  `gdextension/src/sim/sim_constants.h`; o estado vive em `Group`.
+- **Dividendos** (`fiscal.cpp`) e **investimento/manutencao**
+  (`industry_investment.cpp`, os dois chamadores de `industry_debit_owner`)
+  enxergam `spendable_cash() = max(0, liquid_cash - reserva)`. A saida e'
+  limitada a esse valor; nada e' zerado alem do retido e o caixa nunca fica
+  negativo.
+- **Pagador B2B** continua enxergando `liquid_cash` CHEIO (`b2b.cpp`). A
+  reserva existe exatamente para ele; `b2b_debit_owner` nao foi alterado nesse
+  ponto.
+- **Conservacao:** a reserva e' uma trava de SAIDA, nao um fluxo. Nao ha
+  transferencia, credito ou debito novo; o dividendo continua sendo
+  `money_total` constante (caixa do grupo -> familias). A media movel e'
+  serializada no save (chaves aditivas do bloco de grupos) para o load no meio
+  do dia nao divergir; save anterior carrega com a janela vazia e reconstroi.
+
+**Sensibilidade:** k = 1 cobre medio dia de compras B2B; k = 2 cobre um dia
+tipico com folga de um dia; k = 3 (ou mais) acumula caixa ocioso e reduz
+dividendo sem necessidade. A escolha k = 2 parte da escala medida: bloqueio
+diario por caixa no B2B ~16,8-17,7M XGS/dia, a mesma ordem do lucro dos grupos
+~16,3M/dia.
+
+**Nota honesta sobre o numero 1,35B/dia:** esse valor era ARTEFATO de um
+contador ACUMULADO (somatorio do recusado ao longo dos dias lido como fluxo
+diario). O fluxo diario real de bloqueio por caixa e' ~16,8-17,7M XGS/dia. A
+reserva foi dimensionada por esse fluxo, nao pelo artefato.
+
+**Sonda 10 d sob lock** (`G:/opengs_tmp/r6/reserva_on10.json`, args
+`--days=10 --r5-diag --b2b=1`; antes `pagador_on10.json`):
+
+- `trajectory_sha256` **inalterado**: `71262009dfd759fb8815b619ecc1f89a571ba6a4446e2d10e12b456b12ae3f2f`
+  antes e depois. O hash de trajetoria nao carrega caixa de grupo nem credito
+  pendente das familias, entao uma mudanca de reparticao DENTRO de
+  `money_total` nao o move. O documento de save mudou de bytes (as chaves
+  aditivas da reserva), o que confirma que o codigo novo rodou.
+- Nesta sonda de 10 d a reserva **nao trava nada**: o caixa dos grupos fica
+  acima de k x media e a distribuicao de 80% nao encosta na reserva. Os
+  contadores B2B (postado/casado/bloqueado) sao identicos aos de antes; a
+  prova do mecanismo e' o caso unitario, nao a sonda.
+- Conservacao: `invariant_violations` 0, `stalled_days` 0, falencias 0;
+  `r5_diag.maslow.violations` 0, `max_identity_error` 2,1316282072803e-14 e
+  `max_double_entry_error` 4,436555276921e-16 (efetivamente zero). O drift de
+  dinheiro de 0,0047776406 e' o mesmo de antes da mudanca (nao introduzido
+  aqui).
+- `money_start` 6.554.542.411,14514 e `money_end` 6.585.857.659,24602, os
+  mesmos de `pagador_on10.json`.
+- **Testes C++:** `sim_unit_tests` 605/605 casos, 24.602 assercoes, exit 0;
+  caso novo em `test_b2b.cpp` (reserva k x media; dividendo reduzido em
+  ~reserva; caixa >= 0; soma-zero no dia; pagador B2B paga o lote no dia
+  seguinte com `spendable` 0).
