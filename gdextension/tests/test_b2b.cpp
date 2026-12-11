@@ -992,3 +992,94 @@ TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguint
 	CHECK(broke.core.money_total()
 		== Approx(broke_money_before).epsilon(1e-6));
 }
+
+TEST_CASE("D4b: segunda passada promove a industria privada nova, sem duplicar") {
+	ogs::test::PocketWorld world;
+	// Mundo recem-inicializado: o `seed_groups` do dia 0 ainda vai rodar.
+	world.ws.groups.clear();
+	world.ws.group_lookup.clear();
+	world.ws.groups_seeded = false;
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	// A industria semeada ainda NAO existia quando a primeira passada rodou:
+	// aqui a serraria e' "estatal" no seed e vira privada depois (D4a).
+	sawmill->owner = "state";
+	sawmill->partner_group.clear();
+	world.core.seed_groups();
+	// A lavoura privada do dia 0 ganhou grupo; a serraria ficou de fora.
+	REQUIRE(!world.ws.groups.empty());
+	const std::size_t seeded = world.ws.groups.size();
+	CHECK(sawmill->owner == "state");
+
+	// D4a/D4b: a planta industrial semeada nasce `private` e a segunda
+	// passada a promove ao grupo dono.
+	sawmill->owner = "private";
+	world.core.promote_private_buildings_to_groups();
+	CHECK(world.ws.groups.size() == seeded + 1);
+	REQUIRE(sawmill->owner.rfind("national:", 0) == 0);
+	const std::string owner = sawmill->owner;
+	const std::size_t promoted = world.ws.groups.size();
+
+	// Idempotente: nenhum predio `private` sobrando = nenhum grupo novo, e o
+	// dono gravado nao muda.
+	world.core.promote_private_buildings_to_groups();
+	CHECK(world.ws.groups.size() == promoted);
+	CHECK(sawmill->owner == owner);
+	// Ids unicos: a segunda passada continua a numeracao (nao recomeca em 0)
+	// e o lookup acompanha a lista.
+	CHECK(world.ws.group_lookup.size() == world.ws.groups.size());
+}
+
+TEST_CASE("D4: consumidor privado promovido paga do caixa do grupo") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	// Ordem do dia 0: `seed_groups` antes da industria. A serraria nasce
+	// privada DEPOIS da primeira passada (D4a) e so' a segunda a promove
+	// (D4b); o pagador B2B tem de achar o caixa DESSE grupo.
+	world.ws.groups.clear();
+	world.ws.group_lookup.clear();
+	world.ws.groups_seeded = false;
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->owner = "state";
+	sawmill->partner_group.clear();
+	world.core.seed_groups();
+	sawmill->owner = "private";
+	world.core.promote_private_buildings_to_groups();
+	REQUIRE(sawmill->owner.rfind("national:", 0) == 0);
+	const std::string group_id = sawmill->owner.substr(9);
+	ogs::Group* owner = find_group(world, group_id);
+	REQUIRE(owner != nullptr);
+	zero_city_cash(world);
+	owner->cash = 1000000.0;
+	world.ws.cities[1].government_budget = 1000.0;
+	const double owner_before = owner->cash;
+	const double gov_before = world.ws.cities[1].government_budget;
+	seed_contract(world);
+	const double money_before = world.core.money_total();
+
+	run_national_contract_only(world);
+
+	// O grupo promovido paga o lote; o tesouro municipal fica intocado.
+	CHECK(world.core.b2b_matched_national_today()[
+		static_cast<std::size_t>(timber)] == Approx(flow).epsilon(1e-9));
+	CHECK(world.core.b2b_blocked_cash_today()[
+		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-9));
+	const double paid = world.core.b2b_matched_value_today()[
+		static_cast<std::size_t>(timber)];
+	REQUIRE(paid > 0.0);
+	CHECK(owner_before - owner->cash == Approx(paid).epsilon(1e-6));
+	CHECK(world.ws.cities[1].government_budget
+		== Approx(gov_before).epsilon(1e-9));
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+}

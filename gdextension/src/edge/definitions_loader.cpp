@@ -665,9 +665,13 @@ void EconomySim::seed_industry() {
 			// herdado do dia 0 — sem débito no orçamento municipal e sem
 			// crédito de obra no setor de construção. O custo continua na
 			// planta como valor de livro.
+			// D4a: planta industrial do catalogo e' EMPRESA PRIVADA (owner
+			// `private`), nao estatal com caixa do tesouro. As usinas seguem o
+			// mix declarado de `state_ownership` (power/plants.cpp) e as
+			// utilidades publicas continuam `state`.
 			Dictionary result = build_internal(city_id, building_id,
 				String(row.good.c_str()), -1, product, row.capacity,
-				0.0, 0.0, 0.0, 1.0, "state", row.cost,
+				0.0, 0.0, 0.0, 1.0, "private", row.cost,
 				String(recipe.id.c_str()), !row.funded);
 			if (!bool(result.get("created", false))) {
 				continue;

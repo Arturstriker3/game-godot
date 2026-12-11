@@ -1190,6 +1190,10 @@ public:
 		bool seed_cohorts_if_missing = true);
 	// F9: semeia os grupos a partir dos ativos privados (idempotente).
 	void seed_groups();
+	// D4b: segunda passada da promocao (sem o guard de `groups_seeded`), para a
+	// industria semeada DEPOIS do `seed_groups` do dia 0. So' promove predios
+	// ainda `private`; sem eles e' no-op, entao repetir nao cria grupo novo.
+	void promote_private_buildings_to_groups();
 	// Id de receita -> índice no `recipe_lookup` (-1 se não existir).
 	int recipe_index(const std::string& recipe_id) const;
 
