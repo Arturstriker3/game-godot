@@ -69,7 +69,12 @@ void absorb_public_cash(WorldState& ws);
 
 // Reconcilia o gasto/receita publica do intervalo desde a ultima chamada:
 // consome o saldo do Tesouro pelo gasto dos contadores e credita receitas
-// publicas. Idempotente quando nada mudou. Devolve o gasto debitado.
+// publicas. Idempotente quando nada mudou. Devolve o gasto debitado. O gasto
+// do intervalo ja' foi EXECUTADO (a contraparte recebeu), entao o debito e'
+// integral: se o saldo nao cobre, o Tesouro da nacao fica NEGATIVO (divida do
+// Estado) em vez de anular a despesa nao paga (o que criava dinheiro - QA
+// private_plants, sonda 10 d). A dotacao do mes seguinte segue nascendo de
+// max(0, saldo).
 double reconcile(WorldState& ws);
 
 // Zera os contadores regionais (ao desligar a flag). O Tesouro fica intacto:

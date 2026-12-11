@@ -229,31 +229,29 @@ double reconcile(WorldState& ws) {
 			+ (city.regional_budget_open_works - works_now);
 		if (spent > 0.0) {
 			double& cash = ws.nation_treasury[city.nation];
-			// Saldo ANTES do debito: e o maximo que o Tesouro pode honrar.
-			const double balance = safe_nonneg(cash);
-			const double paid = std::min(spent, balance);
-			cash = std::max(0.0, balance - paid);
+			if (!std::isfinite(cash)) {
+				cash = 0.0;
+			}
+			// Vazamento `private_plants` (sonda 10 d, dia 6, drift 53,877):
+			// a despesa do intervalo JA' foi executada — a contraparte
+			// recebeu no ato (servico, firma, usina). Honorar so' ate' o
+			// saldo deixava a diferenca SEM debito nenhum: o clamp do
+			// "adiado" (`min(spent - paid, saldo)`) devolvia 0 quando o
+			// Tesouro estava zerado e o dinheiro ja' creditado virava M0.
+			// O ramo era documentado como inalcancavel, mas o dono ESTATAL
+			// da usina privada drena o Tesouro por `treasury::spend` FORA
+			// dos contadores regionais (crise/retail), entao a regiao segue
+			// com limite que o caixa nao cobre e o fecho cria dinheiro.
+			// Correcao: o debito correspondente ao credito ja' dado cai no
+			// Tesouro. O saldo pode ficar negativo (divida do Estado) e a
+			// dotacao do mes seguinte nasce de max(0, saldo), como antes.
+			const double paid = spent;
+			cash -= paid;
 			city.regional_budget_spent_month += paid;
 			city.regional_budget_spent_total += paid;
 			ws.treasury_spent_total += paid;
 			spent_total += paid;
 			debug_paid += paid;
-			if (paid + 1e-9 < spent) {
-				// Sem saldo no Tesouro: o excesso nao e gasto (despesa
-				// adiada). O contador volta a refletir o que nao foi pago,
-				// mas o adiado NUNCA excede o saldo que existia antes do
-				// debito: sem o clamp um gasto sem lastro voltava inteiro ao
-				// contador e a despesa seguinte voltava a criar dinheiro
-				// (QA t173). Com os limites derivados do saldo da abertura o
-				// ramo e inalcancavel; o clamp e defensivo.
-				const double deferred = std::min(spent - paid, balance);
-				if (deferred > 0.0) {
-					city.government_budget += deferred;
-					services_now += deferred;
-					city.regional_budget_deferred_month += deferred;
-					debug_deferred += deferred;
-				}
-			}
 		} else if (spent < 0.0) {
 			// Receita publica do intervalo: entra no Tesouro e NAO aumenta a
 			// dotacao do mes (o limite e um teto, nao uma carteira).
@@ -324,9 +322,12 @@ void drain_to_regions(WorldState& ws) {
 		if (found == per_nation.end()) {
 			continue;
 		}
-		const double amount = safe_nonneg(found->second);
+		const double amount = std::isfinite(found->second) ? found->second : 0.0;
 		per_nation.erase(found);
-		if (amount > 0.0) {
+		// Saldo negativo (divida do Estado) atravessa com o sinal: no mundo
+		// OFF o orcamento da cidade E' caixa contado pelo `money_total`, entao
+		// descartar o negativo criaria dinheiro ao desligar a flag.
+		if (amount != 0.0) {
 			city.government_budget += amount;
 		}
 	}

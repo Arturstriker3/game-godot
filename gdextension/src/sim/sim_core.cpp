@@ -472,7 +472,10 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 	ws_.national_treasury = true;
 	ws_.nation_treasury = saved_balances;
 	for (auto& row : ws_.nation_treasury) {
-		row.second = std::isfinite(row.second) ? std::max(0.0, row.second) : 0.0;
+		// O saldo do Tesouro pode ser NEGATIVO (divida do Estado desde o fix
+		// do vazamento `private_plants`): preservar o sinal conserva o
+		// `money_total` no save/load; zerar criaria dinheiro ao carregar.
+		row.second = std::isfinite(row.second) ? row.second : 0.0;
 	}
 	ws_.treasury_collected_total = std::isfinite(collected_total)
 		? std::max(0.0, collected_total) : 0.0;

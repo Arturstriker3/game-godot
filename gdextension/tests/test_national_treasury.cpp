@@ -429,12 +429,15 @@ TEST_CASE("R1b: save v42 com a flag ON absorve o caixa municipal (QA t173)") {
 	CHECK(target.core.money_total() == Approx(money_before));
 }
 
-TEST_CASE("R1b: despesa adiada nunca excede o saldo do Tesouro (QA t173)") {
-	// Ramo defensivo do `reconcile`: o gasto ja saiu dos contadores (e foi
-	// creditado ao destinatario) mas o Tesouro nao tem saldo. O adiado volta
-	// ao contador limitado ao saldo que existia antes do debito; sem o clamp
-	// um gasto sem lastro voltava inteiro e a despesa seguinte criava dinheiro
-	// de novo. Com os limites = saldo da abertura o ramo nao ocorre.
+TEST_CASE("R1b: despesa executada sem lastro vira divida no Tesouro (private_plants)") {
+	// Ramo antes "defensivo" do `reconcile`: o gasto ja saiu dos contadores (e
+	// foi creditado ao destinatario) mas o Tesouro nao tem saldo. Honrar so' o
+	// saldo anulava o resto (`deferred = min(spent - paid, saldo)` = 0) e o
+	// dinheiro ja' creditado virava M0 - vazamento `private_plants` (sonda
+	// 10 d, dia 6, drift 53,877: o dono ESTATAL da usina privada drena o
+	// Tesouro por `treasury::spend` fora dos contadores regionais). Agora o
+	// debito correspondente ao credito cai inteiro no Tesouro e o saldo fica
+	// negativo (divida do Estado); nada e' criado nem adiado.
 	ogs::test::PocketWorld world;
 	world.ws.city_gov.resize(world.ws.cities.size());
 	enable_treasury(world, 0.0);
@@ -443,23 +446,25 @@ TEST_CASE("R1b: despesa adiada nunca excede o saldo do Tesouro (QA t173)") {
 	ogs::City& city = world.ws.cities[0];
 	city.regional_budget_open_services = city.government_budget;
 	const double services_open = city.government_budget;
-	// Tesouro curto: 40 para honrar um gasto de 400.
+	// Tesouro curto: 40 para honrar um gasto de 400 ja' executado.
 	world.ws.nation_treasury["AAA"] = 40.0;
 	const double money_before = world.core.money_total();
-	spend_services(city, 400.0);
-	CHECK(ogs::treasury::reconcile(world.ws) == Approx(40.0));
-	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(0.0));
-	CHECK(city.regional_budget_spent_month == Approx(40.0));
-	// O adiado (360 sem o clamp) fica limitado ao saldo que havia: 40.
-	CHECK(city.regional_budget_deferred_month == Approx(40.0));
-	CHECK(city.regional_budget_deferred_month <= 40.0 + 1e-9);
-	CHECK(city.government_budget == Approx(services_open - 400.0 + 40.0));
+	const double spent = spend_services(city, 400.0);
+	city.service_receive(spent);
+	CHECK(spent == Approx(400.0));
+	CHECK(ogs::treasury::reconcile(world.ws) == Approx(400.0));
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(-360.0));
+	CHECK(city.regional_budget_spent_month == Approx(400.0));
+	// Nada fica adiado: a despesa existiu e o contador nao volta.
+	CHECK(city.regional_budget_deferred_month == Approx(0.0));
+	CHECK(city.government_budget == Approx(services_open - 400.0));
 	CHECK(city.regional_budget_open_services
 		== Approx(city.government_budget));
-	// A reconciliacao so debita o que pagou (contadores nao sao caixa).
-	CHECK(world.core.money_total() == Approx(money_before - 40.0));
+	// Conservacao exata: o credito ao servico tem o debito correspondente no
+	// Tesouro (o dinheiro do mundo nao muda).
+	CHECK(world.core.money_total() == Approx(money_before));
 
-	// Com lastro o pagamento e integral e nada fica adiado (paid == spent).
+	// Com lastro o pagamento e integral e o saldo continua positivo.
 	ogs::test::PocketWorld backed;
 	backed.ws.city_gov.resize(backed.ws.cities.size());
 	enable_treasury(backed, 0.0);
@@ -472,6 +477,34 @@ TEST_CASE("R1b: despesa adiada nunca excede o saldo do Tesouro (QA t173)") {
 	CHECK(paid_city.regional_budget_deferred_month == Approx(0.0));
 	CHECK(paid_city.regional_budget_spent_month == Approx(100.0));
 	CHECK(ogs::treasury::balance(backed.ws, "AAA") == Approx(900.0));
+}
+
+TEST_CASE("R1b: Tesouro drenado fora dos contadores nao cria dinheiro") {
+	// Mecanismo do vazamento `private_plants` sem depender do bloco de energia:
+	// um debito direto no Tesouro (`treasury::spend`, a carteira do dono
+	// estatal da usina) drena o caixa SEM consumir os contadores regionais. O
+	// gasto publico da regiao segue, o contador nao cabe no saldo e o fecho do
+	// dia tem de debitar o Tesouro (divida) - nunca anular o gasto.
+	ogs::test::PocketWorld world;
+	world.ws.city_gov.resize(world.ws.cities.size());
+	enable_treasury(world, 0.0);
+	ogs::treasury::collect(world.ws, "AAA", 1000.0);
+	ogs::treasury::start_month(world.ws);
+	ogs::City& city = world.ws.cities[0];
+	city.regional_budget_open_services = city.government_budget;
+	// A estatal drena 990 do Tesouro e credita a contraparte (conserva).
+	const double drained = ogs::treasury::spend(world.ws, "AAA", 990.0);
+	CHECK(drained == Approx(990.0));
+	city.service_receive(drained);
+	const double money_before = world.core.money_total();
+	// A regiao gasta 100 do contador que sobrou da abertura (>= 100).
+	const double spent = spend_services(city, 100.0);
+	city.service_receive(spent);
+	// O Tesouro tem 10 para honrar 100: o debito integral deixa -90.
+	CHECK(ogs::treasury::reconcile(world.ws) == Approx(spent));
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(10.0 - spent));
+	// O credito ao servico tem o debito correspondente: dinheiro conservado.
+	CHECK(world.core.money_total() == Approx(money_before));
 }
 
 TEST_CASE("R1b: desligar o caixa regional desliga o Tesouro (QA t173)") {
