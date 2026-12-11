@@ -24,8 +24,9 @@ namespace {
 
 // D1 (pagador por ator): a identidade do pagador e' o dono do predio que JA'
 // EXISTE na celula cidade x produto (o consumidor industrial). O molde do F3
-// e' `crisis::debit_plant_owner`; aqui o dono vem de `Building::owner` e o
-// caixa e' o mesmo leitor de `industry_investment.cpp` (`industry_owner_cash`):
+// e' `crisis::debit_plant_owner`; aqui o dono vem de `Building::owner` (e do
+// `partner_group` no JV) e o caixa e' o mesmo leitor de
+// `industry_investment.cpp` (`industry_owner_cash`):
 // `state` -> governo da cidade; `national:<g>`/`foreign:<g>@<n>` -> grupo
 // (`Group::liquid_cash`); `private` -> o pool da cidade (comportamento atual,
 // nada a adiantar: a fonte e o destino seriam o mesmo pool).
@@ -42,6 +43,34 @@ std::string b2b_owner_group_id(const std::string& owner) {
 			id = id.substr(0, at);
 		}
 		return id;
+	}
+	return {};
+}
+
+bool b2b_group_exists(const WorldState& ws, const std::string& id) {
+	for (const Group& group : ws.groups) {
+		if (group.id == id) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// R6 (identidade do pagador): grupo DONO da firma compradora, quando existe.
+// `owner` carrega o grupo (`national:<g>` / `foreign:<g>@<n>`); no JV o
+// parceiro nacional divide o ativo em `partner_group` e e' o dono quando o
+// `owner` nao e' de grupo. Sem grupo resolvido (estatal genuino / privado
+// agregado) a identidade fica vazia e a estrada `state` continua no tesouro
+// municipal, como antes.
+std::string b2b_consumer_group_id(const WorldState& ws,
+		const Building& building) {
+	const std::string owner_id = b2b_owner_group_id(building.owner);
+	if (!owner_id.empty() && b2b_group_exists(ws, owner_id)) {
+		return owner_id;
+	}
+	if (!building.partner_group.empty()
+			&& b2b_group_exists(ws, building.partner_group)) {
+		return building.partner_group;
 	}
 	return {};
 }
@@ -64,6 +93,9 @@ bool b2b_building_consumes(const WorldState& ws, const Building& building,
 
 // Debita o caixa do dono. Devolve o valor efetivamente debitado (<= amount);
 // `private`/dono ausente devolvem 0 e o pool municipal segue pagando (D2).
+// R6 (identidade): o grupo REAL do comprador tem prioridade sobre o estado -
+// se o predio e' de grupo (`owner` ou `partner_group`), o caixa debitado e' o
+// dele; so' o comprador estatal sem grupo dono cai no orcamento municipal.
 // `demand_noted` e' o conjunto (grupo x lote) da demanda ja' anotada na media
 // movel da reserva: um grupo com N predios consumidores na mesma celula recebe
 // N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele e' uma so'.
@@ -72,36 +104,35 @@ double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
 	if (!(amount > 0.0)) {
 		return 0.0;
 	}
+	const std::string id = b2b_consumer_group_id(ws, building);
+	if (!id.empty()) {
+		for (Group& group : ws.groups) {
+			if (group.id != id) {
+				continue;
+			}
+			// R6: o pagador ve o caixa CHEIO (`liquid_cash`), nunca o spendable -
+			// a reserva de capital de giro existe exatamente para ele. A DEMANDA
+			// do dia (o valor pedido ao grupo no lote, antes do cap de caixa)
+			// alimenta a media movel da reserva (trava de saida de
+			// dividendos/investimento); nenhum credito/debito extra. Anotar a
+			// demanda, e nao o pago, evita a espiral: com caixa zero o pago e' 0
+			// e a reserva nunca reconstruiria capital de giro.
+			if (demand_noted == nullptr || demand_noted->insert(id).second) {
+				group.b2b_spend_note(amount, ws.day);
+			}
+			const double paid = std::min(amount,
+				std::max(0.0, group.liquid_cash()));
+			group.pay_cash(paid);
+			return paid;
+		}
+		// Grupo resolvido no helper mas ausente da lista (save editado): sem
+		// debito, o pool cobre o residuo (nada e' criado).
+		return 0.0;
+	}
 	if (building.owner == "state") {
 		const double paid = std::min(amount,
 			std::max(0.0, city.government_budget));
 		city.government_budget -= paid;
-		return paid;
-	}
-	if (building.owner.empty() || building.owner == "private") {
-		return 0.0;
-	}
-	const std::string id = b2b_owner_group_id(building.owner);
-	if (id.empty()) {
-		return 0.0;
-	}
-	for (Group& group : ws.groups) {
-		if (group.id != id) {
-			continue;
-		}
-		// R6: o pagador ve o caixa CHEIO (`liquid_cash`), nunca o spendable -
-		// a reserva de capital de giro existe exatamente para ele. A DEMANDA
-		// do dia (o valor pedido ao grupo no lote, antes do cap de caixa)
-		// alimenta a media movel da reserva (trava de saida de
-		// dividendos/investimento); nenhum credito/debito extra. Anotar a
-		// demanda, e nao o pago, evita a espiral: com caixa zero o pago e' 0
-		// e a reserva nunca reconstruiria capital de giro.
-		if (demand_noted == nullptr || demand_noted->insert(id).second) {
-			group.b2b_spend_note(amount, ws.day);
-		}
-		const double paid = std::min(amount,
-			std::max(0.0, group.liquid_cash()));
-		group.pay_cash(paid);
 		return paid;
 	}
 	return 0.0;
@@ -332,8 +363,10 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			power_fuel_budget[p] = expected;
 		}
 	}
-	// D1: mapa celula (cidade x produto) -> predios consumidores com dono
-	// IDENTIFICADO (nao `private`). A celula existe na composicao de
+	// D1/R6: mapa celula (cidade x produto) -> predios consumidores com dono
+	// IDENTIFICADO: grupo dono (`owner` ou `partner_group`) ou estatal sem
+	// grupo (o tesouro municipal paga). `private` sem grupo fica fora: a
+	// fonte e o destino seriam o mesmo pool. A celula existe na composicao de
 	// `city_input_demand` (receita/insumo do predio); a lavoura e a usina tem
 	// caminhos proprios (a usina ja' e' F3; a lavoura cai no pool, D2).
 	std::map<std::size_t, std::vector<int>> actor_consumers;
@@ -348,7 +381,12 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			}
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
-			if (building.owner.empty() || building.owner == "private") {
+			// R6: o consumidor e' elegivel quando tem grupo dono (mesmo que o
+			// `owner` seja `state` num JV) ou quando e' estatal sem grupo (o
+			// tesouro municipal paga). `private`/dono ausente sem grupo nao
+			// adianta nada: o pool ja' paga.
+			if (building.owner != "state"
+					&& b2b_consumer_group_id(ws_, building).empty()) {
 				continue;
 			}
 			for (std::size_t product = 0; product < n_products;

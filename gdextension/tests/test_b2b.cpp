@@ -240,6 +240,25 @@ double portus_timber_flow(ogs::test::PocketWorld& world, int timber) {
 	return demand[1 * products + static_cast<std::size_t>(timber)];
 }
 
+// Roda SO' o contrato B2B da camada nacional (sem o spot que vem depois no
+// `phase_national`) para isolar a identidade/ordem do pagador do ator. As
+// entradas sao as mesmas que a fase monta num dia novo: demanda de insumo,
+// transito vazio, sem cais (mesma massa de terra).
+void run_national_contract_only(ogs::test::PocketWorld& world) {
+	const std::size_t products =
+		static_cast<std::size_t>(world.ws.products);
+	const std::size_t city_count = world.ws.cities.size();
+	const std::vector<double> demand =
+		world.core.city_input_demand_for_diag();
+	REQUIRE(demand.size() == city_count * products);
+	std::vector<double> in_transit(city_count * products, 0.0);
+	std::vector<int> city_port(city_count, -1);
+	std::vector<double> city_to_port_dist(city_count, 0.0);
+	std::size_t shipments = 0;
+	world.core.trade_b2b_contracts(false, 1000000, shipments, demand,
+		in_transit, city_port, city_to_port_dist);
+}
+
 }  // namespace
 
 TEST_CASE("B2B: contrato casa o fluxo sem o proxy por habitante") {
@@ -573,6 +592,54 @@ TEST_CASE("B2B: adiantamento parcial do ator nao debita duas vezes") {
 		static_cast<std::size_t>(timber)] == Approx(50.0).epsilon(1e-6));
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] > 0.0);
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+}
+
+TEST_CASE("B2B: consumidor com grupo dono paga do caixa do grupo") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	zero_city_cash(world);
+	// R6 (identidade): o `owner` e' estatal, mas o JV declara o grupo dono em
+	// `partner_group`. O debito tem de sair do caixa do GRUPO, nunca do
+	// tesouro municipal.
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->owner = "state";
+	sawmill->partner_group = "AAA_WOOD";
+	ogs::Group* owner = find_group(world, "AAA_WOOD");
+	REQUIRE(owner != nullptr);
+	owner->cash = 1000000.0;
+	world.ws.cities[1].government_budget = 1000.0;
+	const double owner_before = owner->cash;
+	const double gov_before = world.ws.cities[1].government_budget;
+	seed_contract(world);
+	const double money_before = world.core.money_total();
+
+	run_national_contract_only(world);
+
+	// O caixa do grupo paga o lote cheio; nada sobra para `blocked_cash`.
+	CHECK(world.core.b2b_matched_national_today()[
+		static_cast<std::size_t>(timber)] == Approx(flow).epsilon(1e-9));
+	CHECK(world.core.b2b_blocked_cash_today()[
+		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-9));
+	// Debito exato do grupo; o tesouro municipal fica intocado.
+	const double paid = world.core.b2b_matched_value_today()[
+		static_cast<std::size_t>(timber)];
+	CHECK(paid > 0.0);
+	CHECK(owner_before - owner->cash == Approx(paid).epsilon(1e-6));
+	CHECK(world.ws.cities[1].government_budget
+		== Approx(gov_before).epsilon(1e-9));
+	// O valor entrou no pool (`firm_receive`) e o settle o debita: soma-zero.
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 }
 
