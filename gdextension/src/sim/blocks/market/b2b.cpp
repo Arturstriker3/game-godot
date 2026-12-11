@@ -523,10 +523,10 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 		: ShipmentFreightChannel::NationalLegacy;
 	shipment_params.order_freight_from_legs = cross_nation;
 	shipment_params.respect_food_reserve = port_budget_on();
-	// D2 (diagnostico, sem UI/save): quanto o ator adiantou nesta camada e
-	// quanto o pool municipal teve de cobrir como fallback. O fallback tambem
-	// aparece nos numeros existentes: `blocked_cash` continua sendo fechado
-	// sobre o room do comprador, entao ator sem caixa = blocked_cash > 0.
+	// D2 (diagnostico, sem UI/save): quanto o ator pagou nesta camada e o
+	// RESIDUO que o pool municipal teve de cobrir. O fallback tambem aparece
+	// nos numeros existentes: `blocked_cash` continua sendo fechado sobre o
+	// room do comprador, entao ator sem caixa = blocked_cash > 0.
 	double actor_prepaid_total = 0.0;
 	double actor_fallback_total = 0.0;
 
@@ -658,56 +658,49 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 						}
 					}
 				}
-				// D1: o dono do consumidor industrial da celula adianta o que
-				// falta para ESTE lote fechar o caixa; o valor entra no pool
-				// (`firm_receive`) e o `settle` o debita junto com o resto
-				// (duas pernas, soma-zero). So' o que o pool NAO cobriria e'
-				// debitado do ator, entao nao existe pagador duplo; o ator
-				// sem caixa deixa o shortfall no pool (D2, `blocked_cash`).
+				// D1/R6 (ordem): o dono do consumidor industrial paga PRIMEIRO
+				// o valor CHEIO do lote; o pool municipal cobre so' o RESIDUO.
+				// O valor debitado entra no pool (`firm_receive`) antes do
+				// `settle_shipment`, que o debita junto com o resto (duas
+				// pernas, soma-zero). O ator sem caixa deixa o residuo no pool
+				// (D2, `blocked_cash`).
 				const bool fuel_cell = plant_pay
 					&& power_fuel_plants.find(buyer_offset)
 						!= power_fuel_plants.end();
 				if (!fuel_cell) {
-					const bool abroad =
-						seller.nation != buyer_city.nation;
-					double payable_now = 0.0;
-					if (shipment_params.payment
-							== ShipmentPaymentMode::FirmAndGovernment) {
-						payable_now =
-							buyer_city.trade_firm_room(false)
-							+ std::max(0.0,
-								buyer_city.government_budget);
-					} else {
-						payable_now =
-							buyer_city.trade_firm_room(abroad);
-					}
-					double need = std::max(0.0,
-						amount * offer.delivered - payable_now);
-					if (need > 1e-9) {
-						const auto actor =
-							actor_consumers.find(buyer_offset);
-						if (actor != actor_consumers.end()) {
-							for (const int bi : actor->second) {
-								if (need <= 1e-9) {
-									break;
-								}
-								const Building& building =
-									ws_.buildings[static_cast<
-										std::size_t>(bi)];
-								const double paid =
-									b2b_debit_owner(ws_, buyer_city,
-										building, need,
-										&demand_noted);
-								if (paid <= 1e-9) {
-									continue;
-								}
-								buyer_city.firm_receive(paid);
-								need -= paid;
-								actor_prepaid_total += paid;
+					const double full_value = amount * offer.delivered;
+					double paid_by_actor = 0.0;
+					const auto actor = actor_consumers.find(buyer_offset);
+					if (actor != actor_consumers.end()) {
+						for (const int bi : actor->second) {
+							if (full_value - paid_by_actor <= 1e-9) {
+								break;
 							}
+							const Building& building =
+								ws_.buildings[static_cast<
+									std::size_t>(bi)];
+							const double paid =
+								b2b_debit_owner(ws_, buyer_city,
+									building,
+									full_value - paid_by_actor,
+									&demand_noted);
+							if (paid <= 1e-9) {
+								continue;
+							}
+							buyer_city.firm_receive(paid);
+							paid_by_actor += paid;
+							actor_prepaid_total += paid;
 						}
 					}
-					actor_fallback_total += std::max(0.0, need);
+					// Anti-dupla (FirmOnly): o comprador `state` sem grupo ja'
+					// foi debitado no orcamento municipal acima; somar
+					// `government_budget` ao pool aqui contaria o mesmo caixa
+					// duas vezes. O pool do contrato enxerga so' caixa de
+					// firmas (`trade_firm_room`) e o `settle` consome o que o
+					// ator ja' creditou.
+					const double need = std::max(0.0,
+						full_value - paid_by_actor);
+					actor_fallback_total += need;
 				}
 				const ArbShipmentResult settled = settle_shipment(
 					product_index, buyer.city_index, offer.seller_index,
@@ -870,9 +863,9 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 			ws_.b2b_blocked_fleet_t[product] += fleet;
 		}
 	}
-	// D2: linha de diagnostico (stdout, sem save/UI). `pool_fallback` e' o que
-	// o ator nao tinha e o pool municipal cobriu ou recusou; o recusado tambem
-	// aparece em `b2b_blocked_cash_*` (o numero publico do --r5-diag).
+	// D2: linha de diagnostico (stdout, sem save/UI). `pool_fallback` e' o
+	// RESIDUO que o pool municipal teve de cobrir; o recusado tambem aparece
+	// em `b2b_blocked_cash_*` (o numero publico do --r5-diag).
 	if (actor_prepaid_total > 1e-6 || actor_fallback_total > 1e-6) {
 		std::fprintf(stdout,
 			"[b2b-payer] day=%d layer=%s actor_prepaid=%.6f"
