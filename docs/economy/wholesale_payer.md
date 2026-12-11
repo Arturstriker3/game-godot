@@ -368,49 +368,26 @@ e' a DLL recompilada + esta sonda, nao "bytes do save".
 - **O que NAO se afirma:** que o N melhora, que o bloqueio por caixa cai ou
   qualquer direcao de calibracao nesta sonda de 10 d.
 
-## 9. Ordem ator-primeiro e identidade do consumidor (R6)
+## 9. Ordem ator-primeiro, identidade e anti-dupla por lote (R6)
 
-**Ordem (implementada, `b2b.cpp:671-704`):** o dono do predio consumidor paga
-PRIMEIRO o valor CHEIO do lote (`full_value = amount * delivered`) via
-`b2b_debit_owner` (grupo dono, senao tesouro municipal); o pago entra no pool
-(`firm_receive`) e o `settle_shipment` (`b2b.cpp:705`) cobre so' o RESIDUO; a
-demanda anotada na reserva segue sendo o valor PEDIDO por grupo x lote.
+**Ordem (`b2b.cpp`):** o dono do predio consumidor paga PRIMEIRO o valor CHEIO
+do lote via `b2b_debit_owner`; o pago entra no pool (`firm_receive`) e o
+`settle_shipment` cobre so' o RESIDUO (demanda anotada = valor PEDIDO).
 
-**Anti-dupla (FirmOnly, `b2b.cpp:695-703`):** o comprador `state` ja' foi
-debitado no `government_budget` na perna do ator; o bloco NAO soma esse caixa
-ao pool (era o `FirmAndGovernment`) e o `settle` consome o credito recem-feito
-(`invariant_violations` 0, `max_double_entry_error` 4,43655527692067e-16).
+**Identidade:** `b2b_consumer_group_id` resolve `building.owner` ou o
+`partner_group` do JV; estatal genuino segue `state`, `private` sem grupo no pool.
 
-**Identidade (R6 parte 1, `b2b.cpp:65-78`):** `b2b_consumer_group_id` resolve o
-grupo por `building.owner` (`national:<g>`/`foreign:<g>@<n>`, se existe em
-`ws_.groups`) e, no JV, por `partner_group`; estatal genuino segue `state`,
-`private` sem grupo segue no pool (caixa = `liquid_cash` cheio).
+**Anti-dupla (FirmOnly POR LOTE):** se ESTE lote recebeu adiantamento do
+TESOURO (`payer_group < 0`), `lot_params.payment = FirmOnly`: o settle paga
+so' do caixa de firmas ja' creditado, o residuo vira `blocked_cash`
+(`cap_by_payable` true) e `government_budget` nao e' debitado de novo; o
+estorno devolve o nao consumido ao MESMO tesouro. Lote de grupo mantem o modo.
 
-**Sonda 10 d sob lock** (`atorfirst_on10.json`, `--days=10 --r5-diag --b2b=1`,
-exit 0; antes `reserva2_on10.json`, mesmos args): `final_day` 10, `wall_s`
-109,014; `money_end` 6.585.768.761,18 (antes 6.585.857.659,25); hash
-`e6acf3e4c37e5284b9822d316f70c82af1e33ebe44870a6c440326c34e7950af` (antes
-`71262009...`); 0 violacoes, 0 falencias, 0 travados, drift 0,0047641. Soma
-`blocked_cash` 370.775,85 -> **334.830,54 t** (gas 150.647,0 -> 153.397,2,
-carvao 199.519,0 -> 164.535,4). `actor_prepaid` (22 linhas `[b2b-payer]`) nac.
-31.149.113,61 + mund. 86.849.877,34 = **118,0M** (antes 656.693,00; nac. 0);
-`pool_fallback` 14.442.339,69 + 790.148.518,62 = **804,6M** (antes 180,2M).
-Atencao: o contador mudou de definicao. Antes (pool-primeiro) era
-`need = max(0, full_value - payable_now)`, com `payable_now = trade_firm_room`
-(`+ government_budget` na camada nacional); agora (ator-primeiro) e'
-`need = max(0, full_value - paid_by_actor)`, isto e', o residuo DEPOIS do ator,
-sem descontar o caixa de firma do pool. Logo 180,2M -> 804,6M e' redefinicao de
-contador, nao mais bloqueio: o bloqueio fisico medido CAIU (`blocked_cash`
-370.775,85 -> 334.830,54 t).
-
-**Nota honesta:** os 410 consumidores B2B do mundo real sao todos `state`
-(`definitions_loader.cpp:668-672`): nao ha grupo dono para debitar, entao nada
-do `actor_prepaid` e' dinheiro de grupo - o salto ~180x e' a perna do TESOURO
-municipal (antes paga no pool pelo `FirmAndGovernment`) nesse contador. O
-plumbing candidato e' a industria privada de `goods_seed_apply.cpp:160-162`
-(`owner="private"`, sem `partner_group`): decisao de propriedade, nao desta
-leva.
-
+**Sonda 10 d** (`atorfirst2_on10.json`): hash
+`a5ae93753b0093471e89111a217cd7d4c091efa3ebcef84cf713628712d96037`; 0
+violacoes/travados/falencias/maslow; `money_end` 6.584.403.611,12 (antes
+6.585.768.761,18; dia 0 mudou por D4/perf, secao 10); `actor_prepaid` 10 dias
+unicos (dia 1 repetido com 0) = 27.043.699,39 (sem dedupe: idem).
 ## 10. D4a/D4b/D5: grupo paga e estorno do adiantamento (R6, 11/12/2026)
 
 **D4a - propriedade da industria semeada (`definitions_loader.cpp`, bloco do

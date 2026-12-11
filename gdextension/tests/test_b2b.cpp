@@ -687,6 +687,56 @@ TEST_CASE("B2B: comprador state paga do tesouro sem dupla contagem") {
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 }
 
+TEST_CASE("B2B: tesouro parcial nao paga o lote duas vezes") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	zero_city_cash(world);
+	// Estatal sem grupo com tesouro PARCIAL (X < valor do lote): o ator paga
+	// X e o settle so' pode consumir esse credito (FirmOnly POR LOTE). O
+	// tesouro nunca e' debitado uma segunda vez pelo mesmo lote.
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->owner = "state";
+	sawmill->partner_group.clear();
+	for (ogs::Group& group : world.ws.groups) {
+		group.cash = 0.0;
+	}
+	const double treasury = 100.0;
+	world.ws.cities[1].government_budget = treasury;
+	const double gov_before = world.ws.cities[1].government_budget;
+	seed_contract(world);
+	const double money_before = world.core.money_total();
+
+	run_national_contract_only(world);
+
+	const double paid = world.core.b2b_matched_value_today()[
+		static_cast<std::size_t>(timber)];
+	REQUIRE(paid > 0.0);
+	// O lote fica capado pelo caixa; o residuo e' publicado, nao pago.
+	CHECK(paid == Approx(treasury).epsilon(1e-6));
+	CHECK(world.core.b2b_blocked_cash_today()[
+		static_cast<std::size_t>(timber)] > 0.0);
+	// Debito do tesouro == pago (uma vez), nunca 2x; sem negativo.
+	CHECK(gov_before - world.ws.cities[1].government_budget
+		== Approx(paid).epsilon(1e-6));
+	CHECK(world.ws.cities[1].government_budget >= -1e-9);
+	for (const ogs::Group& group : world.ws.groups) {
+		CHECK(group.cash == Approx(0.0).epsilon(1e-12));
+	}
+	// Soma-zero: tesouro -> pool -> vendedor (nada preso no pool).
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+}
+
 TEST_CASE("B2B: grupo sem caixa cai no pool e mede o shortfall") {
 	ogs::test::PocketWorld world;
 	seed_cash(world, 1000000.0);

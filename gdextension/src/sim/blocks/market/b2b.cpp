@@ -757,6 +757,9 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				// do debito). Vazio = nenhum ator pagou (celula de combustivel
 				// da usina, ou tudo no pool) e nao ha o que estornar.
 				double paid_by_actor = 0.0;
+				// D5/R6b: quanto do adiantamento DESTE lote veio do TESOURO
+				// municipal (payer_group < 0). Decide o modo do settle por lote.
+				double treasury_prepaid_lot = 0.0;
 				std::vector<B2bPrepay> prepayers;
 				if (!fuel_cell) {
 					const double full_value = amount * offer.delivered;
@@ -781,6 +784,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							actor_prepaid_total += paid;
 							if (payer_group < 0) {
 								actor_prepaid_treasury_total += paid;
+								treasury_prepaid_lot += paid;
 							} else {
 								actor_prepaid_group_total += paid;
 							}
@@ -797,12 +801,24 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 						full_value - paid_by_actor);
 					actor_fallback_total += need;
 				}
+				// D5/R6b (anti-dupla POR LOTE): se ESTE lote recebeu
+				// adiantamento do TESOURO municipal, o `settle` NAO pode ver o
+				// orcamento de novo - o ator ja' o debitou. `FirmOnly` paga so'
+				// do caixa de firmas (onde o adiantamento foi creditado) e o
+				// residuo fica em `blocked_cash`; o estorno devolve ao MESMO
+				// tesouro o que a liquidacao nao consumiu. Lote pago por grupo
+				// (ou sem ator) mantem o modo da camada: a economia dos
+				// compradores de grupo nao muda.
+				ShipmentParams lot_params = shipment_params;
+				if (treasury_prepaid_lot > 1e-9) {
+					lot_params.payment = ShipmentPaymentMode::FirmOnly;
+				}
 				const ArbShipmentResult settled = settle_shipment(
 					product_index, buyer.city_index, offer.seller_index,
 					offer, amount,
 					city_port[static_cast<std::size_t>(offer.seller_index)],
 					city_port[static_cast<std::size_t>(buyer.city_index)],
-					shipment_params);
+					lot_params);
 				// D5 (estorno do adiantamento): o settle consome o pool pelo
 				// que liquidou (`settled.paid`, 0 na recusa). O que o ator
 				// adiantou ALEM disso volta ao mesmo caixa NO MESMO DIA - sem
