@@ -589,6 +589,11 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	// room do comprador, entao ator sem caixa = blocked_cash > 0.
 	double actor_prepaid_total = 0.0;
 	double actor_fallback_total = 0.0;
+	// D5 (diagnostico, so stdout): quanto do adiantado veio de GRUPO e quanto
+	// do tesouro municipal, e quanto o estorno devolveu no dia.
+	double actor_prepaid_group_total = 0.0;
+	double actor_prepaid_treasury_total = 0.0;
+	double actor_refunded_total = 0.0;
 
 	for (const int product : product_order) {
 		const int product_index = product;
@@ -756,6 +761,11 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							buyer_city.firm_receive(paid);
 							paid_by_actor += paid;
 							actor_prepaid_total += paid;
+							if (payer_group.empty()) {
+								actor_prepaid_treasury_total += paid;
+							} else {
+								actor_prepaid_group_total += paid;
+							}
 							prepayers.push_back({payer_group, paid});
 						}
 					}
@@ -781,8 +791,9 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				// dupla contagem (so' a diferenca) e sem creditar quem nao
 				// pagou (lista por pagador).
 				if (!prepayers.empty()) {
-					b2b_refund_prepay(ws_, buyer_city, cross_nation,
-						prepayers, paid_by_actor, settled.paid);
+					actor_refunded_total += b2b_refund_prepay(ws_,
+						buyer_city, cross_nation, prepayers,
+						paid_by_actor, settled.paid);
 				}
 				// Caps medidos: cais/frota sao recursos fisicos, mas o
 				// shortfall e' POR COMPRADOR (o mesmo lote era somado uma vez
@@ -941,13 +952,18 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	}
 	// D2: linha de diagnostico (stdout, sem save/UI). `pool_fallback` e' o
 	// RESIDUO que o pool municipal teve de cobrir; o recusado tambem aparece
-	// em `b2b_blocked_cash_*` (o numero publico do --r5-diag).
-	if (actor_prepaid_total > 1e-6 || actor_fallback_total > 1e-6) {
+	// em `b2b_blocked_cash_*` (o numero publico do --r5-diag). D5: `by_group`
+	// / `by_treasury` abrem o `actor_prepaid` por fonte do caixa e `refunded`
+	// e' o adiantamento devolvido no mesmo dia (nao consumido pela liquidacao).
+	if (actor_prepaid_total > 1e-6 || actor_fallback_total > 1e-6
+			|| actor_refunded_total > 1e-6) {
 		std::fprintf(stdout,
 			"[b2b-payer] day=%d layer=%s actor_prepaid=%.6f"
-			" pool_fallback=%.6f\n", ws_.day,
+			" pool_fallback=%.6f by_group=%.6f by_treasury=%.6f"
+			" refunded=%.6f\n", ws_.day,
 			cross_nation ? "world" : "national", actor_prepaid_total,
-			actor_fallback_total);
+			actor_fallback_total, actor_prepaid_group_total,
+			actor_prepaid_treasury_total, actor_refunded_total);
 	}
 }
 

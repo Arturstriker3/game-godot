@@ -696,6 +696,13 @@ void EconomySim::seed_industry() {
 	}
 	bootstrap_construction_ = previous_bootstrap;
 	ws_.industry_seeded = true;
+	// D4b: a industria acima nasceu DEPOIS do `seed_groups` do dia 0 (que roda
+	// em `initialize_world`), entao os predios `private` (D4a) ainda estao sem
+	// grupo dono e o pagador B2B cairia no tesouro municipal. A segunda passada
+	// os promove aos grupos. Fica aqui (e nao no tick) porque quem semeia a
+	// industria - o tick ou o harness de medicao - passa por esta funcao uma
+	// unica vez; a funcao e' idempotente (sem predio `private`, no-op).
+	sim_core_.promote_private_buildings_to_groups();
 	if (created > 0) {
 		UtilityFunctions::print(String(("economia: bootstrap industrial (estimativa) â€” "
 			+ std::to_string(created) + " plantas de referÃªncia semeadas").c_str()));

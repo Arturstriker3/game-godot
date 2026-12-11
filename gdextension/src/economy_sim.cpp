@@ -1913,16 +1913,7 @@ void EconomySim::tick_core() {
 	current_day_.store(ws_.day, std::memory_order_relaxed);
 	// Â§12.3: se o mundo real ainda nÃ£o tem indÃºstria, semeia poucas plantas de
 	// referÃªncia (moinho + padaria) antes de contar dinheiro/invariantes.
-	const bool industry_was_seeded = ws_.industry_seeded;
 	seed_industry();
-	// D4b: o `seed_groups` do dia 0 rodou em `initialize_world`, ANTES desta
-	// semeadura; a segunda passada promove a industria privada recem-criada
-	// (D4a) aos grupos donos, para o pagador B2B achar o caixa do grupo desde o
-	// primeiro dia de contrato. Roda uma unica vez: `industry_seeded` vira true
-	// na propria semeadura (e vem true do save), entao load nao re-promove.
-	if (!industry_was_seeded && ws_.industry_seeded) {
-		sim_core_.promote_private_buildings_to_groups();
-	}
 
 	// A ordem do dia (prÃ³logo + fases) Ã© da biblioteca (sim/sim_day.cpp): a
 	// mesma sequÃªncia roda sem o Godot. Aqui ficam sÃ³ a inicializaÃ§Ã£o acima e o
