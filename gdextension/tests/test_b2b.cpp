@@ -1083,3 +1083,95 @@ TEST_CASE("D4: consumidor privado promovido paga do caixa do grupo") {
 		== Approx(gov_before).epsilon(1e-9));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 }
+
+TEST_CASE("D5: recusa do embarque devolve o adiantamento ao caixa do grupo") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	zero_city_cash(world);
+	ogs::Group* owner = find_group(world, "AAA_WOOD");
+	REQUIRE(owner != nullptr);
+	owner->cash = 1000000.0;
+	// Rota real (cidades afastadas): sem frete nao haveria demanda de frota.
+	world.ws.cities[0].center = {5000.0, 3000.0};
+	world.ws.cities[1].center = {6000.0, 3200.0};
+	// Sem caminhao livre a liquidacao RECUSA o lote: `settled.settled=false` e
+	// `settled.paid=0`. O ator ja' tinha adiantado o valor cheio no pool, e o
+	// estorno tem de devolver TUDO ao caixa do grupo no mesmo dia.
+	auto fleet = world.ws.fleets.find("AAA");
+	REQUIRE(fleet != world.ws.fleets.end());
+	fleet->second.trucks = 0.0;
+	fleet->second.trucks_busy = 0.0;
+	fleet->second.health[0] = 1.0;
+	const double owner_before = owner->cash;
+	seed_contract(world);
+	const double money_before = world.core.money_total();
+
+	run_national_contract_only(world);
+
+	CHECK(world.core.b2b_matched_national_today()[
+		static_cast<std::size_t>(timber)] == Approx(0.0));
+	// Nada saiu do grupo: o adiantamento voltou inteiro (sem dupla devolucao).
+	CHECK(owner->cash == Approx(owner_before).epsilon(1e-6));
+	// O pool municipal e o tesouro ficaram como estavam (nada retido).
+	CHECK(world.ws.cities[1].firm_sub == Approx(0.0).epsilon(1e-9));
+	CHECK(world.ws.cities[1].private_cash == Approx(0.0).epsilon(1e-9));
+	CHECK(world.ws.cities[1].government_budget == Approx(0.0).epsilon(1e-9));
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+}
+
+TEST_CASE("D5: recusa nao credita quem nao pagou (tesouro volta, grupos intocados)") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	REQUIRE(portus_timber_flow(world, timber) > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	zero_city_cash(world);
+	// Estatal GENUINO (sem grupo dono): quem adiantou foi o tesouro municipal
+	// e so' ele pode receber o estorno; nenhum grupo pode ganhar dinheiro.
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	sawmill->owner = "state";
+	sawmill->partner_group.clear();
+	for (ogs::Group& group : world.ws.groups) {
+		group.cash = 0.0;
+	}
+	world.ws.cities[1].government_budget = 1000000.0;
+	world.ws.cities[0].center = {5000.0, 3000.0};
+	world.ws.cities[1].center = {6000.0, 3200.0};
+	auto fleet = world.ws.fleets.find("AAA");
+	REQUIRE(fleet != world.ws.fleets.end());
+	fleet->second.trucks = 0.0;
+	fleet->second.trucks_busy = 0.0;
+	fleet->second.health[0] = 1.0;
+	const double gov_before = world.ws.cities[1].government_budget;
+	seed_contract(world);
+	const double money_before = world.core.money_total();
+
+	run_national_contract_only(world);
+
+	CHECK(world.core.b2b_matched_national_today()[
+		static_cast<std::size_t>(timber)] == Approx(0.0));
+	// Devolucao exata e unica: uma recusa nunca debita o tesouro.
+	CHECK(world.ws.cities[1].government_budget
+		== Approx(gov_before).epsilon(1e-6));
+	for (const ogs::Group& group : world.ws.groups) {
+		CHECK(group.cash == Approx(0.0).epsilon(1e-9));
+	}
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+}

@@ -96,11 +96,14 @@ bool b2b_building_consumes(const WorldState& ws, const Building& building,
 // R6 (identidade): o grupo REAL do comprador tem prioridade sobre o estado -
 // se o predio e' de grupo (`owner` ou `partner_group`), o caixa debitado e' o
 // dele; so' o comprador estatal sem grupo dono cai no orcamento municipal.
+// D5: `payer_group` (opcional) devolve QUEM pagou (vazio = tesouro municipal)
+// para o estorno do adiantamento ir ao mesmo caixa.
 // `demand_noted` e' o conjunto (grupo x lote) da demanda ja' anotada na media
 // movel da reserva: um grupo com N predios consumidores na mesma celula recebe
 // N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele e' uma so'.
 double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
-		double amount, std::set<std::string>* demand_noted) {
+		double amount, std::set<std::string>* demand_noted,
+		std::string* payer_group) {
 	if (!(amount > 0.0)) {
 		return 0.0;
 	}
@@ -123,6 +126,9 @@ double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
 			const double paid = std::min(amount,
 				std::max(0.0, group.liquid_cash()));
 			group.pay_cash(paid);
+			if (payer_group != nullptr && paid > 0.0) {
+				*payer_group = group.id;
+			}
 			return paid;
 		}
 		// Grupo resolvido no helper mas ausente da lista (save editado): sem
@@ -133,9 +139,63 @@ double b2b_debit_owner(WorldState& ws, City& city, const Building& building,
 		const double paid = std::min(amount,
 			std::max(0.0, city.government_budget));
 		city.government_budget -= paid;
+		if (payer_group != nullptr && paid > 0.0) {
+			payer_group->clear();  // tesouro municipal
+		}
 		return paid;
 	}
 	return 0.0;
+}
+
+// D5 (ESTORNO DO ADIANTAMENTO). O ator adianta o valor CHEIO no pool antes do
+// `settle_shipment`, mas a liquidacao pode ser menor - cap de cais/frota/
+// quantidade ou recusa completa (`settled = false`, `paid = 0`). O residuo
+// fica no pool municipal, isto e', dinheiro do pagador parado em outro caixa.
+// O estorno devolve `adiantado - settled.paid` ao MESMO pagador, no mesmo dia:
+// `group_id` vazio = tesouro municipal do comprador. O valor sai do pool
+// (`trade_firm_pay`) e vai para o pagador - transferencia pura, soma zero.
+// Cada pagador recebe no maximo o que adiantou (nunca credita quem nao pagou).
+struct B2bPrepay {
+	std::string group_id;  // vazio = tesouro municipal do comprador
+	double amount = 0.0;
+};
+
+double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
+		const std::vector<B2bPrepay>& payers, double prepaid,
+		double settled_paid) {
+	const double want = prepaid - std::max(0.0, settled_paid);
+	if (!(want > 1e-9)) {
+		return 0.0;
+	}
+	const double moved = city.trade_firm_pay(abroad, want,
+		abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
+	double left = moved;
+	for (const B2bPrepay& payer : payers) {
+		if (left <= 1e-9) {
+			break;
+		}
+		const double refund = std::min(payer.amount, left);
+		if (payer.group_id.empty()) {
+			city.government_budget += refund;
+		} else {
+			bool credited = false;
+			for (Group& group : ws.groups) {
+				if (group.id != payer.group_id) {
+					continue;
+				}
+				group.cash += refund;
+				credited = true;
+				break;
+			}
+			// Grupo ausente (save editado): o dinheiro nao se cria nem
+			// desaparece - volta ao tesouro municipal do comprador.
+			if (!credited) {
+				city.government_budget += refund;
+			}
+		}
+		left -= refund;
+	}
+	return moved - left;
 }
 
 } // namespace
@@ -667,9 +727,13 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				const bool fuel_cell = plant_pay
 					&& power_fuel_plants.find(buyer_offset)
 						!= power_fuel_plants.end();
+				// D5: quem adiantou e quanto neste lote (por pagador, na ordem
+				// do debito). Vazio = nenhum ator pagou (celula de combustivel
+				// da usina, ou tudo no pool) e nao ha o que estornar.
+				double paid_by_actor = 0.0;
+				std::vector<B2bPrepay> prepayers;
 				if (!fuel_cell) {
 					const double full_value = amount * offer.delivered;
-					double paid_by_actor = 0.0;
 					const auto actor = actor_consumers.find(buyer_offset);
 					if (actor != actor_consumers.end()) {
 						for (const int bi : actor->second) {
@@ -679,17 +743,20 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							const Building& building =
 								ws_.buildings[static_cast<
 									std::size_t>(bi)];
+							std::string payer_group;
 							const double paid =
 								b2b_debit_owner(ws_, buyer_city,
 									building,
 									full_value - paid_by_actor,
-									&demand_noted);
+									&demand_noted,
+									&payer_group);
 							if (paid <= 1e-9) {
 								continue;
 							}
 							buyer_city.firm_receive(paid);
 							paid_by_actor += paid;
 							actor_prepaid_total += paid;
+							prepayers.push_back({payer_group, paid});
 						}
 					}
 					// Anti-dupla (FirmOnly): o comprador `state` sem grupo ja'
@@ -708,6 +775,15 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 					city_port[static_cast<std::size_t>(offer.seller_index)],
 					city_port[static_cast<std::size_t>(buyer.city_index)],
 					shipment_params);
+				// D5 (estorno do adiantamento): o settle consome o pool pelo
+				// que liquidou (`settled.paid`, 0 na recusa). O que o ator
+				// adiantou ALEM disso volta ao mesmo caixa NO MESMO DIA - sem
+				// dupla contagem (so' a diferenca) e sem creditar quem nao
+				// pagou (lista por pagador).
+				if (!prepayers.empty()) {
+					b2b_refund_prepay(ws_, buyer_city, cross_nation,
+						prepayers, paid_by_actor, settled.paid);
+				}
 				// Caps medidos: cais/frota sao recursos fisicos, mas o
 				// shortfall e' POR COMPRADOR (o mesmo lote era somado uma vez
 				// por vendedor). Acumula no comprador e fecha no fim da
