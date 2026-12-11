@@ -675,3 +675,87 @@ TEST_CASE("B2B: OFF e' inerte e nao grava bloco no save") {
 	partial.core.phase_national();
 	CHECK(partial.core.b2b_posted_today().empty());
 }
+
+TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguinte") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	zero_city_cash(world);
+	ogs::Group* owner = find_group(world, "AAA_WOOD");
+	REQUIRE(owner != nullptr);
+	owner->cash = 1000000.0;
+	seed_contract(world);
+
+	// Dia 0: compra B2B REAL. O ator paga o lote inteiro (pool zerado) e o
+	// valor pago vira a amostra diaria da media movel.
+	world.ws.day = 0;
+	world.core.phase_national();
+	const double paid_day0 = 1000000.0 - owner->cash;
+	REQUIRE(paid_day0 > 0.0);
+
+	// Dias 1..N-1 com o MESMO total diario, pelo registrador que o pagador
+	// usa (`Group::b2b_spend_note`). Cada virada de dia fecha uma amostra.
+	const int days = 10;
+	for (int day = 1; day < days; ++day) {
+		owner->b2b_spend_note(paid_day0, day);
+		owner->b2b_spend_advance_day(day + 1);
+	}
+	world.ws.day = days;
+	// Janela cheia com `days` amostras identicas: media = Y, reserva = k*Y.
+	REQUIRE(owner->b2b_spend_window_count == days);
+	CHECK(owner->b2b_spend_average()
+		== Approx(paid_day0).epsilon(1e-9));
+	CHECK(owner->working_capital_reserve()
+		== Approx(ogs::kGroupWorkingCapitalDays * paid_day0)
+			.epsilon(1e-9));
+
+	// Lucro X >> caixa; sem a reserva o dividendo (80% de X) levaria TODO o
+	// caixa e o lote do dia seguinte nao teria pagador.
+	const double cash_before = 4.0 * paid_day0;
+	owner->cash = cash_before;
+	owner->distributable = 100.0 * paid_day0;
+	owner->profit_by_host.clear();
+	owner->profit_by_host["AAA"] = 100.0 * paid_day0;
+	const double money_before = world.core.money_total();
+	world.core.phase_fiscal();
+	// Dividendo reduzido em ~reserva: pagou so' o spendable e reteve k*Y.
+	const double reserve = ogs::kGroupWorkingCapitalDays * paid_day0;
+	CHECK(owner->dividends_total
+		== Approx(cash_before - reserve).epsilon(1e-6));
+	CHECK(owner->cash == Approx(reserve).epsilon(1e-6));
+	CHECK(owner->cash >= -1e-12);
+	// Conservacao: o dividendo e' transferencia (caixa -> familias), nao
+	// criacao/destruicao de dinheiro.
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
+
+	// Dia seguinte: o spendable e' zero (tudo reservado), mas o pagador B2B
+	// ve o caixa CHEIO e paga o lote -- este e' o proposito da reserva.
+	CHECK(owner->spendable_cash() == Approx(0.0).epsilon(1e-9));
+	CHECK(owner->liquid_cash() > 0.0);
+	world.ws.in_transit.clear();
+	world.ws.shipments_today = 0;
+	world.core.reset_b2b_counters_if_new_day();
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	const double money_next = world.core.money_total();
+	world.core.phase_national();
+	CHECK(world.core.b2b_matched_national_today()[
+		static_cast<std::size_t>(timber)] > 0.0);
+	CHECK(world.core.b2b_blocked_cash_today()[
+		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-6));
+	CHECK(owner->cash >= -1e-12);
+	CHECK(world.core.money_total() == Approx(money_next).epsilon(1e-6));
+}
