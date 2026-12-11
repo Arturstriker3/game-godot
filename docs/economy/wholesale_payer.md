@@ -374,14 +374,15 @@ e' a DLL recompilada + esta sonda, nao "bytes do save".
 do lote via `b2b_debit_owner`; o pago entra no pool (`firm_receive`) e o
 `settle_shipment` cobre so' o RESIDUO (demanda anotada = valor PEDIDO).
 
-**Identidade:** `b2b_consumer_group_id` resolve `building.owner` ou o
+**Identidade:** `b2b_consumer_group_index` resolve `building.owner` ou o
 `partner_group` do JV; estatal genuino segue `state`, `private` sem grupo no pool.
 
 **Anti-dupla (FirmOnly POR LOTE):** se ESTE lote recebeu adiantamento do
 TESOURO (`payer_group < 0`), `lot_params.payment = FirmOnly`: o settle paga
-so' do caixa de firmas ja' creditado, o residuo vira `blocked_cash`
-(`cap_by_payable` true) e `government_budget` nao e' debitado de novo; o
-estorno devolve o nao consumido ao MESMO tesouro. Lote de grupo mantem o modo.
+so' do caixa de firmas ja' creditado e `government_budget` nao e' debitado de
+novo; o estorno devolve o nao consumido ao MESMO tesouro. Lote de grupo mantem
+o modo. `cap_by_payable` **nao** e' efeito deste desvio: ja' vale `true` para
+TODO settle B2B (`b2b.cpp:594`, `shipment_params`, antes do laco de lotes).
 
 **Sonda 10 d** (`atorfirst2_on10.json`): hash
 `a5ae93753b0093471e89111a217cd7d4c091efa3ebcef84cf713628712d96037`; 0
@@ -456,13 +457,21 @@ Suite completa: **612/612** casos, 24.702 assercoes, exit 0.
 mundo quase todo `state`, isto e', o adiantamento vinha so' do tesouro
 municipal. `refunded` 1.001.706,42 (nacional) + 25.537.280,10 (mundial).
 
-**Nota honesta:** o estorno e' grande (98,1% do adiantado - 26.538.986,52
+**Nota honesta:** o estorno e' grande (98,1% do adiantado - 26.538.986,51
 devolvidos sobre 27.043.699,39; 98,13% exatos) porque o
 `settle_shipment` da camada mundial quase nao consome o credito do pool - o
 `trade_firm_pay(abroad=true)` e' limitado pelo sub-teto externo do R1a, nao pelo
 caixa cheio - e o lote aprovado pelo cais/frota costuma ser menor que o pedido.
 D5 garante que essa parcela NAO fica no caixa errado; reduzir o atrito (o ator
 pagar so' o que o settle vai consumir) e' decisao de desenho fora desta leva.
+
+**Limitacao medida (D5).** O pool NAO e' earmarked: dos **27.043.699,39**
+adiantados em 10 d, **26.538.986,51 (98,1%)** voltaram no mesmo dia e so'
+**504.712,88 (1,9%)** foram consumidos pelo proprio lote (`blocked_cash` do dia
+10 = **6.775.127,18**: nao e' falta de liquidez no settle). O prepay e'
+dimensionado pre-cap (cais/frota cortam a quantidade depois) e o credito e'
+absorvido pelos outros lotes da mesma cidade - sem earmark, a identidade do
+pagador nao controla QUAL lote o dinheiro paga.
 
 **Consolidacao:** o codigo desta secao (`economy_sim.cpp`,
 `edge/definitions_loader.cpp` e `sim/blocks/market/b2b.cpp`) entrou no commit
@@ -473,14 +482,17 @@ medida com esse estado.
 ### 10.1 Decisao do orquestrador: gate estrutural, nao "maioria grupo" (R6, 11/12/2026)
 
 **Criterio de gate.** A aprovacao da linha do pagador NAO exige "a maioria do
-`actor_prepaid` vir dos grupos". O criterio e' estrutural: o lucro dos grupos e'
-da ordem de **~16 M/dia**, enquanto o fluxo que o pool cobre e' da ordem de
-**~117 M/dia** (`[b2b-payer] day=31 layer=world pool_fallback=116.659.921,74`
-no `pagfull_gate31`; `actor_prepaid` 1.394.063,75, dos quais 1.387.436,97 =
-99,53% de grupo). O pool NAO e' dinheiro sem dono: e' o caixa das trade firms de
-cada cidade somado ao orcamento municipal - atores legitimos do atacado, como os
-grupos. Pedir maioria de grupo seria exigir que ~16 M financiassem ~117 M:
-impossivel por construcao, nao por defeito. O gate e': **(1) secao 67** (as
+`actor_prepaid` vir dos grupos". O criterio e' estrutural e NAO se apoia em
+comparar `pool_fallback` com lucro de grupo: `pool_fallback` e'
+`full_value - paid_by_actor`, somado no laco de lotes **ANTES** dos caps de
+cais/frota/caixa do `settle_shipment` - isto e', o pedido que o pool nao
+atendeu, nao o dinheiro que saiu do caixa. O fluxo realmente liquidado e'
+`matched_value`: **21,36 M em 10 d (~2,1 M/dia)** na sonda `atorfirst2_on10`
+(contra `pool_fallback` de 890,9 M no mesmo periodo), de modo que os
+`~117 M/dia` de `pool_fallback` no `pagfull_gate31` e os `~16 M/dia` de lucro
+de grupo sao grandezas diferentes e nao se comparam. O pool NAO e' dinheiro sem
+dono: e' o caixa das trade firms de cada cidade somado ao orcamento municipal -
+atores legitimos do atacado, como os grupos. O gate e': **(1) secao 67** (as
 bandas/fechos do dia continuam fechando); **(2) B2B matched/blocked melhor que o
 baseline** (o pagador por ator nao piora o casado nem o bloqueio de caixa);
 **(3) conservacao** (o invariante de dinheiro do dia fecha:
@@ -512,7 +524,9 @@ mudanca em `b2b.cpp`** por essa hipotese.
 `a5ae93753b0093471e89111a217cd7d4c091efa3ebcef84cf713628712d96037`.
 `actor_prepaid` (soma d1-10): nacional **1.266.253,48** (100% grupo) + mundial
 **25.777.445,91** (99,84% grupo; 42.275,41 de tesouro) = **27,04M**. `refunded`
-1.001.706,42 (nacional) + 25.537.280,10 (mundial) = 26.538.986,52 (98,13%).
+1.001.706,42 (nacional) + 25.537.280,10 (mundial) = 26.538.986,51 (98,13%;
+a soma dos dois valores ja' arredondados da 26.538.986,52 - o total exato do
+log e' 26.538.986,512283).
 Esses numeros reproduzem ao centavo a sonda da secao 10 (mesmo sha), o que confirma
 determinismo sob o HEAD `99fd8494`.
 
