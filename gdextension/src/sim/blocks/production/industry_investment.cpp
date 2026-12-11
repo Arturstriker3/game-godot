@@ -53,12 +53,15 @@ Group* industry_owner_group(WorldState& ws, const Building& building) {
 	if (id.empty()) {
 		return nullptr;
 	}
-	for (Group& group : ws.groups) {
-		if (group.id == id) {
-			return &group;
-		}
+	// F9 (perf): indice pelo `group_lookup` (id -> indice em `ws.groups`) em
+	// vez da varredura linear; bounds/identidade defendem save editado.
+	const auto found = ws.group_lookup.find(id);
+	if (found == ws.group_lookup.end() || found->second < 0
+			|| found->second >= static_cast<int>(ws.groups.size())
+			|| ws.groups[static_cast<std::size_t>(found->second)].id != id) {
+		return nullptr;
 	}
-	return nullptr;
+	return &ws.groups[static_cast<std::size_t>(found->second)];
 }
 
 double industry_owner_cash(const WorldState& ws, const City& city,
@@ -73,14 +76,16 @@ double industry_owner_cash(const WorldState& ws, const City& city,
 	if (id.empty()) {
 		return 0.0;
 	}
-	for (const Group& group : ws.groups) {
-		if (group.id == id) {
-			// R6: investimento enxerga o caixa disponivel (descontada a
-			// reserva de capital de giro); o pagador B2B segue vendo o cheio.
-			return std::max(0.0, group.spendable_cash());
-		}
+	const auto found = ws.group_lookup.find(id);
+	if (found == ws.group_lookup.end() || found->second < 0
+			|| found->second >= static_cast<int>(ws.groups.size())
+			|| ws.groups[static_cast<std::size_t>(found->second)].id != id) {
+		return 0.0;
 	}
-	return 0.0;
+	// R6: investimento enxerga o caixa disponivel (descontada a reserva de
+	// capital de giro); o pagador B2B segue vendo o cheio.
+	return std::max(0.0, ws.groups[static_cast<std::size_t>(
+		found->second)].spendable_cash());
 }
 
 // ESCALA §17.14 (C-REOPEN): sinal downstream do dia por nacao x produto.
