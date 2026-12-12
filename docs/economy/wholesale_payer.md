@@ -554,3 +554,38 @@ do `money_before` do tick (`commands_bridge.cpp:493`, `ai_phase.cpp:391`,
 `crisis.cpp:1120`/`1317`, `sim_core.cpp:918-927`) - nao e' dinheiro sumido; a
 fonte de verdade da conservacao e' o invariante diario, que fecha. Nenhum
 `arquivo:linha` de criacao estrutural foi encontrado; sem correcao.
+
+## 11. Correcao D5 na reserva: a nota do lote e' o LIQUIDO (R6, 12/12/2026)
+
+**Problema:** `83d93776` trocou `b2b_spend_note(paid)` por
+`b2b_spend_note(amount)` em `b2b.cpp`. Como o ator adianta o valor CHEIO e o
+D5 devolve no mesmo lote o que a liquidacao nao consumiu, a nota contava o
+preparo BRUTO. Na camada mundial (98,7% estornado) a nota ficava ~77x o gasto
+real; `working_capital_reserve()` subia junto e `spendable_cash()` ia a zero,
+fechando o portao de reabertura de minas
+(`industry_investment.cpp:693-699`) e derrubando a oferta de fosfato (d40-54,
+-98%; diagnostico em `G:/opengs_tmp/r6/phosdiag_report.md`).
+
+**Correcao (implementada):**
+
+- `B2bLotNote` (grupo x lote) guarda `asked` (a primeira demanda pedida ao
+  grupo no lote) e `refunded` (o D5 por pagador, de
+  `b2b_refund_prepay(..., refunded_out)`); o fecho do lote anota
+  `max(0, asked - refunded)`.
+- `asked - refunded` = valor LIQUIDO consumido + demanda que o caixa do grupo
+  nao conseguiu pagar. O caso descapitalizado de 8.1 continua protegido
+  (pago 0 -> estorno 0 -> nota = demanda inteira); o preparo bruto que volta
+  no mesmo dia nao infla mais a reserva.
+- O dedupe grupo x lote continua no mesmo ponto (uma entrada por grupo no
+  lote); a nota e' emitida no fecho, depois do settle/estorno.
+- Sem mudanca: pagamento (`paid`), `b2b_spend_note`/`b2b_spend_advance_day`,
+  `working_capital_reserve`, `spendable_cash`, chaves do save e
+  `money.writes.json`.
+
+**Testes:** `sim_unit_tests` **617/617**, **24.800** assercoes, exit 0;
+`-tc="B2B:*"` **17/17**. Caso novo em `test_b2b.cpp`: N predios do MESMO
+grupo na mesma celula com cais de 2 t/dia (estorno grande) -> a nota do dia e'
+o valor casado liquido, uma vez; com o preparo bruto a assercao falharia.
+
+**Pendencia declarada:** o gate 90 d NAO foi re-medido nesta tarefa (lock
+ocupado); re-medir `phosphate supplyAvg30`, reaberturas e matched% depois.

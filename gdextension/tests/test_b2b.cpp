@@ -376,6 +376,67 @@ TEST_CASE("B2B: o cais limita o lote e o bloqueio e' medido") {
 	CHECK(world.ws.in_transit.size() == 1);
 }
 
+// REGRESSAO (reserva de giro): o ator adianta o lote CHEIO e o D5 devolve o
+// que a liquidacao nao consumiu no mesmo dia. A nota da reserva tem de ser o
+// LIQUIDO do lote (a demanda pedida ao grupo, UMA vez, menos o estorno) e
+// nunca o preparo bruto - que inflava a reserva ~77x e zerava o
+// `spendable_cash` (portao de reabertura de minas fechado no gate 90 d).
+TEST_CASE("B2B: nota da reserva conta o lote uma vez e desconta o estorno") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 1000000.0);
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	const double flow = portus_timber_flow(world, timber);
+	REQUIRE(flow > 2.0);
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price =
+		world.ws.base_prices[timber];
+	world.ws.cities[0].markets[timber].stock = 100.0;
+	world.ws.cities[0].markets[timber].price =
+		world.ws.base_prices[timber];
+	// Cais de 2 t/dia nas duas pontas: o settle consome 2 t e o estorno
+	// devolve o resto do lote no MESMO dia (mesmo desenho da camada mundial).
+	seed_route(world, 2.0, 2.0);
+	world.ws.food_products.clear();
+	world.ws.food_factors.clear();
+	seed_contract(world);
+	world.ws.external_rework.port_budget = true;
+	// N "tentativas" de compra no MESMO lote: N predios do MESMO grupo na
+	// mesma celula. A demanda pedida a ele e' uma so'.
+	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
+	REQUIRE(sawmill != nullptr);
+	REQUIRE(sawmill->owner == "national:AAA_WOOD");
+	const int extra_buildings = 3;
+	for (int extra = 1; extra <= extra_buildings; ++extra) {
+		ogs::Building clone = *sawmill;
+		clone.id = "PORTUS_SAWMILL_" + std::to_string(extra);
+		world.ws.buildings.push_back(clone);
+	}
+	world.core.rebuild_indexes(true);
+	ogs::Group* owner = find_group(world, "AAA_WOOD");
+	REQUIRE(owner != nullptr);
+	owner->cash = 1000000.0;  // paga o lote cheio -> estorno grande
+	const double cash_before = owner->cash;
+
+	world.core.phase_national();
+
+	// O cais limitou o lote: houve bloqueio fisico e estorno do preparo.
+	const double blocked_port = world.core.b2b_blocked_port_today()[
+		static_cast<std::size_t>(timber)];
+	REQUIRE(blocked_port > 0.0);
+	// O que a liquidacao consumiu de fato (= valor casado do contrato).
+	const double net = world.core.b2b_matched_value_today()[
+		static_cast<std::size_t>(timber)];
+	REQUIRE(net > 0.0);
+	// Nota do dia = liquido consumido (uma vez por grupo x lote). Com o
+	// preparo BRUTO (bug do 77x) esta nota seria ~flow/2 vezes maior e as
+	// N copias do predio a multiplicariam de novo sem o dedupe.
+	CHECK(owner->b2b_spend_today == Approx(net).epsilon(1e-6));
+	// O estorno devolveu o resto do preparo ao MESMO caixa no mesmo dia:
+	// o caixa do grupo cai so' pelo liquido, nunca pelo bruto.
+	CHECK(owner->cash == Approx(cash_before - net).epsilon(1e-6));
+}
+
 TEST_CASE("B2B: importacao com premio publicada como residual medido") {
 	ogs::test::PocketWorld world;
 	const int gas = gas_product(world);

@@ -1402,7 +1402,8 @@ struct WorldState;
 		}
 		// R6 - RESERVA DE CAPITAL DE GIRO. Media movel simples (ate 30 dias)
 		// da DEMANDA B2B diaria atribuida ao grupo (valor pedido ao grupo no
-		// lote, antes do cap de caixa). A reserva e' uma trava de SAIDA:
+		// lote, antes do cap de caixa, MENOS o estorno D5 do proprio lote) -
+		// ver `B2bLotNote` em b2b.cpp. A reserva e' uma trava de SAIDA:
 		// dividendos e investimento enxergam `spendable_cash`, que desconta a
 		// reserva. Nao e' dinheiro separado - nada e' transferido, creditado
 		// ou debitado aqui. O pagador B2B continua vendo `liquid_cash` cheio,
@@ -1411,7 +1412,11 @@ struct WorldState;
 		// Anotar a demanda (e nao o pago) rompe a espiral: um grupo
 		// descapitalizado pagava 0, a media ficava ~0, a reserva ~0 e
 		// dividendo/investimento drenavam qualquer caixa que entrasse, sem
-		// nunca reconstruir capital de giro.
+		// nunca reconstruir capital de giro. Descontar o estorno do MESMO
+		// lote e' o outro lado: o ator adianta o valor CHEIO e o D5 devolve
+		// o que a liquidacao nao consumiu no mesmo dia. Anotar o bruto inflava
+		// a reserva ~77x o gasto real (98,7% estornado) e zerava o
+		// `spendable_cash`, fechando portoes de reabertura/investimento.
 		//
 		// Serializado no save (chaves aditivas do bloco de grupos): o load no
 		// meio do dia nao muda a media nem diverge. Save anterior carrega com a

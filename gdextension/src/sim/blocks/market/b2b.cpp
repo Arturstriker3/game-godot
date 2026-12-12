@@ -82,6 +82,18 @@ int b2b_consumer_group_index(const WorldState& ws,
 	return b2b_group_index(ws, building.partner_group);
 }
 
+// R6 (nota da reserva): uma entrada por grupo x lote. `asked` e' a demanda
+// pedida ao grupo no lote (a primeira chamada; as seguintes sao residuo do
+// MESMO lote) e `refunded` o que o estorno D5 devolveu a ele nesse lote. A
+// nota final e' `asked - refunded`: o valor LIQUIDO consumido mais a demanda
+// que o caixa do grupo nao conseguiu pagar - nunca o preparo BRUTO, que volta
+// no mesmo dia (98,7% na camada mundial) e inflava a reserva ~77x.
+struct B2bLotNote {
+	int group_index = -1;
+	double asked = 0.0;
+	double refunded = 0.0;
+};
+
 // Debita o caixa do dono por INDICE de grupo (>= 0); -1 e' o tesouro
 // municipal do comprador `state`. Devolve o valor efetivamente debitado
 // (<= amount); `private`/dono ausente devolvem 0 e o pool municipal segue
@@ -90,13 +102,13 @@ int b2b_consumer_group_index(const WorldState& ws,
 // caixa debitado e' o dele; so' o comprador estatal sem grupo dono cai no
 // orcamento municipal. D5: `payer_group` (opcional) devolve QUEM pagou
 // (-1 = tesouro municipal) para o estorno do adiantamento ir ao mesmo caixa.
-// `demand_noted` sao os indices de grupo ja' anotados (grupo x lote) na media
-// movel da reserva: um grupo com N predios consumidores na mesma celula
-// recebe N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele
-// e' uma so'. Indice fora do vetor (save editado) devolve 0: sem debito, o
-// pool cobre o residuo.
+// `lot_notes` acumula a demanda e o estorno por grupo x lote (ver
+// `B2bLotNote`): um grupo com N predios consumidores na mesma celula recebe
+// N chamadas com o residuo do MESMO lote, mas a demanda pedida a ele e' uma
+// so'. Indice fora do vetor (save editado) devolve 0: sem debito, o pool
+// cobre o residuo.
 double b2b_debit_owner(WorldState& ws, City& city, int group_index,
-		double amount, std::vector<int>* demand_noted,
+		double amount, std::vector<B2bLotNote>* lot_notes,
 		int* payer_group) {
 	if (!(amount > 0.0)) {
 		return 0.0;
@@ -112,14 +124,23 @@ double b2b_debit_owner(WorldState& ws, City& city, int group_index,
 		// alimenta a media movel da reserva (trava de saida de
 		// dividendos/investimento); nenhum credito/debito extra. Anotar a
 		// demanda, e nao o pago, evita a espiral: com caixa zero o pago e' 0
-		// e a reserva nunca reconstruiria capital de giro.
-		if (demand_noted == nullptr
-				|| std::find(demand_noted->begin(), demand_noted->end(),
-					group_index) == demand_noted->end()) {
-			if (demand_noted != nullptr) {
-				demand_noted->push_back(group_index);
+		// e a reserva nunca reconstruiria capital de giro. A demanda entra
+		// UMA vez por grupo x lote; o estorno D5 do proprio lote e'
+		// descontado no fecho (fora daqui), entao a nota e' o LIQUIDO.
+		if (lot_notes != nullptr) {
+			bool noted = false;
+			for (const B2bLotNote& note : *lot_notes) {
+				if (note.group_index == group_index) {
+					noted = true;
+					break;
+				}
 			}
-			group.b2b_spend_note(amount, ws.day);
+			if (!noted) {
+				B2bLotNote note;
+				note.group_index = group_index;
+				note.asked = amount;
+				lot_notes->push_back(note);
+			}
 		}
 		const double paid = std::min(amount,
 			std::max(0.0, group.liquid_cash()));
@@ -147,6 +168,8 @@ double b2b_debit_owner(WorldState& ws, City& city, int group_index,
 // `group_index` -1 = tesouro municipal do comprador. O valor sai do pool
 // (`trade_firm_pay`) e vai para o pagador - transferencia pura, soma zero.
 // Cada pagador recebe no maximo o que adiantou (nunca credita quem nao pagou).
+// `refunded_out` (opcional) devolve o estorno POR PAGADOR na ordem de `payers`;
+// e' o que a nota da reserva desconta do lote (R6).
 struct B2bPrepay {
 	int group_index = -1;  // -1 = tesouro municipal do comprador
 	double amount = 0.0;
@@ -154,7 +177,10 @@ struct B2bPrepay {
 
 double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
 		const std::vector<B2bPrepay>& payers, double prepaid,
-		double settled_paid) {
+		double settled_paid, std::vector<double>* refunded_out = nullptr) {
+	if (refunded_out != nullptr) {
+		refunded_out->assign(payers.size(), 0.0);
+	}
 	const double want = prepaid - std::max(0.0, settled_paid);
 	if (!(want > 1e-9)) {
 		return 0.0;
@@ -162,10 +188,11 @@ double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
 	const double moved = city.trade_firm_pay(abroad, want,
 		abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 	double left = moved;
-	for (const B2bPrepay& payer : payers) {
+	for (std::size_t index = 0; index < payers.size(); ++index) {
 		if (left <= 1e-9) {
 			break;
 		}
+		const B2bPrepay& payer = payers[index];
 		const double refund = std::min(payer.amount, left);
 		// Indice invalido (save editado): o dinheiro nao se cria nem
 		// desaparece - volta ao tesouro municipal do comprador.
@@ -175,6 +202,9 @@ double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
 		} else {
 			ws.groups[static_cast<std::size_t>(payer.group_index)].cash +=
 				refund;
+		}
+		if (refunded_out != nullptr) {
+			(*refunded_out)[index] = refund;
 		}
 		left -= refund;
 	}
@@ -613,9 +643,9 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 	double actor_prepaid_group_total = 0.0;
 	double actor_prepaid_treasury_total = 0.0;
 	double actor_refunded_total = 0.0;
-	// R6: indices de grupo ja' anotados na media movel NESTE lote. Declarado
-	// fora dos lacos e limpo a cada oferta: sem alocacao por oferta.
-	std::vector<int> demand_noted;
+	// R6: demanda e estorno do grupo NESTE lote. Declarado fora dos lacos e
+	// limpo a cada oferta: sem alocacao por oferta.
+	std::vector<B2bLotNote> lot_notes;
 
 	for (const int product : product_order) {
 		const int product_index = product;
@@ -675,11 +705,12 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
 				}
-				// R6: demanda ja' anotada na media movel da reserva neste lote.
-				// Um grupo com varios predios consumidores na mesma celula
-				// recebe uma chamada por predio (demanda, depois residuos);
-				// a demanda pedida ao grupo e' contada UMA vez por lote.
-				demand_noted.clear();
+				// R6: demanda e estorno do grupo NESTE lote. Um grupo com
+				// varios predios consumidores na mesma celula recebe uma
+				// chamada por predio (demanda, depois residuos); a demanda
+				// pedida ao grupo e' contada UMA vez por lote e o estorno D5
+				// e' descontado antes da nota.
+				lot_notes.clear();
 				City& seller = ws_.cities[static_cast<std::size_t>(
 					offer.seller_index)];
 				const std::size_t seller_offset =
@@ -774,7 +805,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 								b2b_debit_owner(ws_, buyer_city,
 									group_index,
 									full_value - paid_by_actor,
-									&demand_noted,
+									&lot_notes,
 									&payer_group);
 							if (paid <= 1e-9) {
 								continue;
@@ -825,9 +856,37 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				// dupla contagem (so' a diferenca) e sem creditar quem nao
 				// pagou (lista por pagador).
 				if (!prepayers.empty()) {
+					std::vector<double> refunded_by_payer;
 					actor_refunded_total += b2b_refund_prepay(ws_,
 						buyer_city, cross_nation, prepayers,
-						paid_by_actor, settled.paid);
+						paid_by_actor, settled.paid,
+						&refunded_by_payer);
+					for (std::size_t p = 0; p < prepayers.size(); ++p) {
+						const int payer = prepayers[p].group_index;
+						if (payer < 0) {
+							continue;  // tesouro municipal: sem reserva
+						}
+						for (B2bLotNote& note : lot_notes) {
+							if (note.group_index == payer) {
+								note.refunded += refunded_by_payer[p];
+								break;
+							}
+						}
+					}
+				}
+				// R6 (nota da reserva): fecha a nota do lote com o LIQUIDO.
+				// A demanda pedida ao grupo conta UMA vez (dedupe do lote) e
+				// o estorno D5 do MESMO lote e' descontado. Com o preparo
+				// integral devolvido a nota e' so' o que a liquidacao
+				// consumiu; sem caixa (pago 0) o estorno e' 0 e a nota e' a
+				// demanda inteira - o grupo descapitalizado segue protegido.
+				for (const B2bLotNote& note : lot_notes) {
+					const double noted = std::max(0.0,
+						note.asked - note.refunded);
+					if (noted > 0.0) {
+						ws_.groups[static_cast<std::size_t>(
+							note.group_index)].b2b_spend_note(noted, ws_.day);
+					}
 				}
 				// Caps medidos: cais/frota sao recursos fisicos, mas o
 				// shortfall e' POR COMPRADOR (o mesmo lote era somado uma vez
