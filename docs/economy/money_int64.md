@@ -11,6 +11,17 @@ adversarial `qa-docs` (`G:/opengs_tmp/r6/money_int64_review.md`, sobre
 `639e64c2`). Cada correção está aplicada **no corpo**, onde a regra vive, e
 indexada na tabela de decisões de §9 com a evidência medida e o arquivo:linha.
 
+**Emenda E2 (R6 re-check, 2026-12-12).** Fecha o que ficou aberto no re-check
+`G:/opengs_tmp/r6/money_int64_review2.md` (sobre este arquivo em `b72f9fcb`):
+(1) C5 completo — os 8 campos monetários serializados que faltavam **e** os dois
+pendentes que entram em `money_total` (§2.3, §4.2, §4.2.1, §5.3); (2) regra de
+*merge* do carry em `load_bank_claims`, e o resto da divisão por 365 passa a ser
+carregado pelo carry (§3.1); (3) os três números de evidência errados (§1.1,
+§2.3, §3.4); (4) alinhamento ao `money.h` commitado em `6093e806` — o que ainda
+**não** existe (`kMoneyMax`, `Money::scaled`, flags `-Wconversion`,
+`assert_money_exact`) fica marcado como *pendência*, não como entregue (§2.1,
+§2.4, §4.1, §4.5, §9.2). Índice em §9.4.
+
 > **Regra de honestidade.** Todo número deste documento é medido ou aritmética
 > declarada. Quando é exemplo didático, está marcado como exemplo. Nenhuma
 > fixture ou valor de sonda vira dado de jogo.
@@ -56,9 +67,11 @@ tolerância vira `0` e qualquer tick perdido reprova o dia.
 `cash_residual = -5,05447387695313e-05` unidade = **−0,505 tick** (não 0,1 tick,
 que é o que a leitura rápida do `1e-5` em unidades sugere);
 `financial_sum = 3,27825546264648e-07` = 0,0033 tick; e
-`receivables − payables = −1e-10` = 1e-6 tick. É ruído de soma em `double`
-(somar ~6,7e9 com eps 2,2e-16), **não** fluxo sub-tick: em `int64` os três viram
-`0` por construção. Esse residual não serve como prova de fluxo sub-tick — quem
+`receivables − payables = +0,0001010894775390625` unidade = **+1,0109 tick**
+(não `−1e-10` = `1e-6` tick: o valor e o sinal anteriores estavam errados — o
+`balance.invariant` do gate tem esse terceiro campo positivo). É ruído de soma
+em `double` (somar ~6,7e9 com eps 2,2e-16), **não** fluxo sub-tick: em `int64`
+os três viram `0` por construção. Esse residual não serve como prova de fluxo sub-tick — quem
 prova isso são os casos medidos de §2.2 (juro por claim e câmbio de valor
 pequeno).
 
@@ -66,7 +79,7 @@ O mesmo vale para as identidades por ator que já existem e são a rede do bloco
 Dinheiro: `Σ bank.loans == Σ debt == Σ claim.principal` (varredura de simetria,
 `gdextension/tests/test_bank_rework.cpp:2090`, hoje com `gap < 1e-9`, 48
 asserções) e a alocação por moeda (`central_bank::allocate_money`,
-`sim_core.cpp:2176`). Todas passam a `gap == 0`.
+`sim_core.cpp:2179`). Todas passam a `gap == 0`.
 
 ### 1.2 Determinismo cross-CPU
 
@@ -115,23 +128,32 @@ cabeças) e **todo índice/razão** (PIB, drift, câmbio real). Todos continuam
 ### 2.1 Definição
 
 ```cpp
-// gdextension/src/sim/money.h  (novo; não confundir com central_bank::MoneyAllocation)
+// gdextension/src/sim/money.h  (commitado em 6093e806; não confundir com
+// central_bank::MoneyAllocation). Alinhado ao arquivo, linha a linha.
 namespace ogs {
-constexpr std::int64_t kMoneyScale = 10000;            // 1 unidade = 10.000 ticks
-constexpr std::int64_t kMoneyMax   = INT64_MAX;        // 9.223.372.036.854.775.807
+constexpr std::int64_t kMoneyScale = 10000;            // money.h:36 — 1 unidade = 10.000 ticks
+constexpr std::int64_t kMoneyTicksSanity = std::int64_t{1} << 52;  // money.h:40 — guarda de display
 
 struct Money {
     std::int64_t ticks = 0;
 
     static constexpr Money from_ticks(std::int64_t t) { return Money{t}; }
     // Porta de borda: nome longo e explícito. NÃO é construtor implícito.
-    static Money from_units_double(double units);      // llround(units * kMoneyScale)
-    double to_units_double() const;                    // só display/status/diagnóstico
+    static Money from_units_double(double units);      // money.h:109 — llround(units * kMoneyScale)
+    double to_units_double() const;                    // money.h:120 — só display/status/diagnóstico
 
     // Sem operator double(). Sem construtor implícito de double/int.
 };
+// money.h:184 `divmod` (truncado, resto com sinal do dividendo);
+// money.h:206 `split_largest_remainder`; money.h:301 `MoneyCarry` (double,
+// substituído no B5 — §3.1).
 } // namespace ogs
 ```
+
+`kMoneyMax` **não existe** em `money.h`: o teto é
+`std::numeric_limits<std::int64_t>::max()` e a guarda de conversão é a constante
+local `kInt64Top` de `from_units_double` (`money.h:113-116`). Quando §5.2
+precisar nomear o teto, usa o `numeric_limits`, não um símbolo inventado.
 
 Invariantes: (i) todo campo monetário de `WorldState` é `Money`; (ii) nenhum
 `double` entra num campo `Money` sem passar por `from_units_double`; (iii)
@@ -226,15 +248,46 @@ Candidatos (`S` = ticks por unidade; M0 de hoje = 6,52e9 unidades):
   *são* serializados** — `groups[*].{revenue,profit,dividends,taxes,capex,
   credit_*}`, `banks.*.{interest_income,interest_expense,writeoffs,dividends}`,
   `cities[*].{service,opex,freight,construction}_revenue`,
-  `cities[*].pop.{wage_income,capital_income,taxes,external_income}`,
+  `cities[*].pop.{wage_income,capital_income,taxes,external_income,transfers}`,
   `region.{income,taxes,wage_income}`, `companies[*].revenue_total` e
   `group_flows[*].*` estão no save (`save_state.cpp:790-871`,
-  `save/finance.cpp:288`, `save/city.cpp:235-239`, `save/region.cpp:38-40`,
-  `save/power.cpp:52`). Logo viram `Money` no bloco dono e entram no manifesto
-  (§5.3) como `role: "accumulator"` — o critério de grep passa a valer. A
-  saturação é inalcançável na prática: o maior (`group.revenue_total`, 4,09e7
-  un no dia 30 de um save v47) levaria ~660 mil dias (~1.800 anos) de simulação
-  para chegar a 9,2e18 ticks.
+  `save/finance.cpp:288`, `save/city.cpp:233-256`, `save/pop.cpp:31-38`,
+  `save/region.cpp:38-40`, `save/power.cpp:52`). Logo viram `Money` no bloco
+  dono e entram no manifesto (§5.3) como `role: "accumulator"` — o critério de
+  grep passa a valer.
+- **Correção E2 (C5 completo).** A lista acima ainda deixava de fora campos que
+  o escritor do save grava e que o R6 só encontrou na varredura do save real
+  (todos `role: "accumulator"`, nenhum entra em `money_total`):
+  `cities[*].service_profit` (**assinado**: é prejuízo do setor de serviços e foi
+  medido negativo em **344 de 849** cidades, mínimo `−69025,31` no save v47 de
+  30 d), `cities[*].service_wage_bill`, `cities[*].construction_revenue_pending`
+  (pendente intra-tick: vira `construction_revenue` e é zerado em
+  `sim_core.cpp:1202-1203`, então nunca sobrevive ao invariante — se um dia
+  sobreviver, passa a entrar em `money_total`), `cities[*].service_export_revenue`,
+  `cities[*].service_government_revenue`, `cities[*].service_input_cost`,
+  `cities[*].service_business_profit`, `cities[*].pop.transfers` (**assinado**:
+  `income.cpp:581` subtrai devolução) e `cities[*].service_profit_month`
+  (`save/city.cpp:185`, mesma família de `service_profit`). A mesma varredura
+  achou ainda `cities[*].{industry_profit_month}` (`city.cpp:223`),
+  `regional_budget_{spent_month,spent_total,deferred_month}` (`city.cpp:75-82`),
+  `city_gov[*].{month_revenue_iptu,month_revenue_fees,month_revenue_transfer,
+  month_transfer_paid}` (`city.cpp:665-690`) e
+  `cities[*].projects[*].{from_cash,from_savings,from_credit}` (`city.cpp:206-208`)
+  — mesmos papéis, no manifesto da v1.
+- **Os dois pendentes que *entram* em `money_total`** não são acumuladores:
+  `city.capital_income_next` e `city.rent_income_next` são crédito já devido às
+  famílias e ainda não entregue; por isso o total os soma em qualquer ponto do
+  tick (`sim_core.cpp:696-697` no OFF, `700-701` no ON; agregados em
+  `755`). No manifesto são `role: "cash"` (**não** `accumulator`), com
+  `check_nonneg` como qualquer caixa — `rent_income_next` já é `max(0, …)` no
+  load (`save/city.cpp:1278`). Sem eles a identidade de `money_total` da
+  migração (extra a) ficava aberta.
+- A saturação é inalcançável na prática: o maior (`group.revenue_total`,
+  40.935.835,32 un no dia 30 de um save v47 = 4,0936e11 ticks/dia) levaria
+  **2,25e7 dias (~61,6 mil anos)** de simulação para chegar a 9,2e18 ticks
+  (`9,223e18 / 4,0936e11 = 2,253e7` dias; `/365,25 = 61,69 mil anos`). Os
+  números anteriores (~660 mil dias, ~1.800 anos) erravam ~29× em dias e ~34×
+  nos anos.
 
 ### 2.4 Conversão explícita — proibida a implícita
 
@@ -245,9 +298,16 @@ Candidatos (`S` = ticks por unidade; M0 de hoje = 6,52e9 unidades):
 | saída para status/UI/log | `to_units_double()` | `economy_sim.cpp`, HUD |
 | pagamento entre blocos | `Money` puro (sem conversão) | portas de `City`, `bank`, `treasury` |
 
-Regras de build/lint (Etapa A): `-Wconversion -Wsign-conversion` no alvo
-`opengs_sim`; `grep` de CI reprova `from_units_double` fora de
-`loader|save|status|tools`; `operator double()` inexistente.
+Regras de build/lint: a conversão implícita já **não** existe
+(`money.h:43-44`, construtor `explicit`, `Money(double)` deletado em
+`money.h:52-53`); o `grep` de CI que reprova `from_units_double` fora de
+`loader|save|status|tools` ainda **não** existe. **Correção E2.**
+`-Wconversion -Wsign-conversion` no alvo `opengs_sim` **não estão** no
+`gdextension/CMakeLists.txt` (verificado: nenhuma ocorrência no build do
+commit `6093e806`) e não são pré-requisito de desenho: entram como **pendência
+da integração**, na Etapa A/B, no PR que ligar o primeiro bloco — com a suíte
+compilando limpa ou a supressão declarada por arquivo. A doc não conta as flags
+como entregues.
 
 **Regra de transição (E1).** O valor convertido pelo **pagador** é o
 autoritativo: o recebedor credita exatamente os ticks recebidos e **não**
@@ -281,57 +341,84 @@ estado local do agente: **nunca** entra em `money_total` nem na identidade de
 conservação, mas **entra no save** no campo do agente que o acumula (§3.1) —
 sem isso um save/load no meio do dia zera o carry e o juro do run contínuo
 diverge do run salvo (quebra `world_equivalence`). Ele é determinístico porque é
-**inteiro em sub-ticks**, não `double` (§3.1): nenhuma aritmética de dinheiro
-passa mais por ponto flutuante, nem para carregar o resto.
+**inteiro no numerador pendente** (`1/D` tick, `D = 365 × 1e9`), não `double`
+(§3.1): nenhuma aritmética de dinheiro passa mais por ponto flutuante, nem para
+carregar o resto.
 
 ### 3.1 Juros (cobrados e pagos)
 
-`juro_ticks = floor(P_ticks × r / 365 + carry)`; `carry' = P_ticks × r / 365 + carry − juro_ticks`.
+`N = P_ticks × r_nano` (em `__int128`), `D = 365 × 1e9` (constante):
+`juro_ticks = (N + carry) / D`; `carry' = (N + carry) % D`.
+
+**Correção E2 — o resto da divisão por 365 é carregado pelo carry.** A versão
+E1 calculava `daily_milli = P_ticks × r_nano / 365` e preservava só o resto de
+`1e9`, descartando uma segunda fração (até `364/365` de 1 nano-tick por dia) que
+**não** entrava no carry. A identidade correta virava
+`exato − cobrado = carry + N × (0…1e-9) tick`: em `N = 1e5` dias o desvio podia
+chegar a `1e-4` tick — o teste `< 1 tick` passava, mas "em qualquer dia, para
+sempre" e "o carry não acumula erro" **não** eram exatos. Com `D = 365 × 1e9` o
+resto da divisão por 365 fica **dentro** do carry, e o carry continua
+`< 1 tick` **de dinheiro** (1 tick = `D` unidades do numerador; o carry fica em
+`[0, D)`). É a representação que a prova telescópica abaixo exige.
 
 - **Quem fica com o resto:** o **devedor** — o juro não cobrado continua no
   caixa dele e é cobrado no dia em que o `carry` completa 1 tick. O banco
   recebe o inteiro; a transferência debita e credita o **mesmo** valor, então
   `money_total` não se move (juro é transferência; a destruição de depósito da
   `phase_credit` é a outra perna, já existente).
-- **Campo e save (C2, decisão E1).** O carry é `BankLoan.interest_carry`
-  (`sim_types.h:1328`), isto é, **por claim** — a chave natural é
-  (devedor, credor), porque o juro é calculado por claim
+- **Campo e save (C2, decisão E1/E2).** O carry é `BankLoan.interest_carry`
+  (`sim_types.h:1328` — campo **novo** do B5; hoje o struct tem só
+  `bank_id/principal/arrears/rate_add/default_days`), isto é, **por claim** — a
+  chave natural é (devedor, credor), porque o juro é calculado por claim
   (`bank_period.cpp:349-361` e `620-628`). Não existe carry "por banco": o banco
   não governa o dia em que o devedor paga, e um claim de outro devedor não pode
   herdar o resíduo. Serialização: `write_bank_claims`
   (`save_state.cpp:44-62`) grava `"interest_carry"` e `load_bank_claims`
-  (64-101) lê com `std::clamp(valor, 0, kCarryLimit-1)`; o valor é **inteiro em
-  sub-ticks**, não FLOAT — todas as folhas de dinheiro do save continuam
+  (`save_state.cpp:64-101`) lê com `std::clamp(valor, 0, D-1)` (`D = 365e9`);
+  ausente (save v47, que não tem carry) → `0`. O valor é **inteiro no numerador
+  pendente**, não FLOAT — todas as folhas de dinheiro do save continuam
   inteiras. `money_total` não soma o carry (ele não é dinheiro).
-- **Representação inteira.** O carry é `std::int64_t` em **sub-ticks de 1e-9
-  tick**. O `MoneyCarry` de `money.h:301-325` (versão `double`, ainda não usada
-  por nenhum bloco) é **substituído** no B5 por:
-  `daily_milli = P_ticks × r_nano / 365` em `__int128`, com
-  `r_nano = llround(r × 1e9)`; `juro_ticks = (daily_milli + carry) / 1e9`;
-  `carry' = (daily_milli + carry) % 1e9`. Faixa: `P_ticks ≤ 4,5e15` e
-  `r_nano ≤ 1e9` dão produto `≤ 4,5e24`, folgado dentro de `__int128`; o carry
-  fica em `[0, 1e9)` e cabe em `int64`. Quantizar a taxa a 1e-9 a.a. muda o
-  juro em menos de 1 tick para qualquer claim abaixo de **7,3e7 unidades**
-  (`0,5e-9 / 365 = 1,37e-12` por dia; o claim médio é 5.520 un); no livro inteiro
-  (1,48e8 un = 1,485e12 ticks) o desvio máximo é **~2 ticks/dia**
-  (1,4e-12 relativo). A taxa continua `double` para preço/política e status — só
-  o caminho de dinheiro usa `r_nano`.
+- **Representação inteira.** O carry é `std::int64_t` no **numerador pendente**,
+  em unidades de `1/D` de tick (`D = 365 × 1e9`). O `MoneyCarry` de
+  `money.h:301-325` (versão `double`, ainda não usada por nenhum bloco) é
+  **substituído** no B5 por:
+  `N = P_ticks × r_nano` em `__int128`, com `r_nano = llround(r × 1e9)`;
+  `juro_ticks = (N + carry) / D`; `carry' = (N + carry) % D`. Faixa:
+  `P_ticks ≤ 4,5e15` e `r_nano ≤ 1e9` dão `N ≤ 4,5e24` e
+  `N + carry ≤ 4,5e24 + 3,65e11`, folgado dentro de `__int128`; o carry fica em
+  `[0, 3,65e11)` e cabe em `int64` (é o campo serializado). Quantizar a taxa a
+  1e-9 a.a. muda o juro em menos de 1 tick para qualquer claim abaixo de
+  **7,3e7 unidades** (`0,5e-9 / 365 = 1,37e-12` por dia; o claim médio é
+  5.520 un); no livro inteiro (1,48e8 un = 1,485e12 ticks) o desvio máximo é
+  **~2 ticks/dia** (1,4e-12 relativo). A taxa continua `double` para
+  preço/política e status — só o caminho de dinheiro usa `r_nano`.
 - **Teto do carry (< 1 tick, prova).** Por construção o carry é o **resto** de
-  uma divisão inteira por `1e9`, logo `0 ≤ carry < 1e9` sub-ticks em todo tick
-  — não há como alcançar 1 tick. A identidade que importa é telescópica: depois
-  de N dias, `juro_exato_acumulado − juro_cobrado_acumulado = carry_N < 1 tick`.
-  Ou seja o carry **não acumula erro**: o atraso entre o exato e o cobrado é
-  sempre menor que um tick, em qualquer dia, para sempre. Teste de propriedade:
-  N = 1e5 dias com taxa "feia", `0 ≤ carry < 1e9` e `|Σ cobrado − Σ exato| < 1`
+  uma divisão inteira por `D`, logo `0 ≤ carry < D` unidades de `1/D` tick em
+  todo instante — não há como alcançar 1 tick de dinheiro. A identidade que
+  importa é telescópica: depois de N dias,
+  `juro_exato_acumulado − juro_cobrado_acumulado = carry_N / D < 1 tick`. Como
+  a única perda da conta diária (a fração de `N/D`) está **dentro** do carry,
+  o carry **não acumula erro**: o atraso entre o exato e o cobrado é sempre
+  menor que um tick, em qualquer dia, para sempre. Teste de propriedade:
+  N = 1e5 dias com taxa "feia", `0 ≤ carry < D` e `|Σ cobrado − Σ exato| < 1`
   tick em todo prefixo.
-- **Fechamento e merge do claim (C2).** Quando `principal + arrears == 0`, o
-  carry é **descartado** (vira 0): é juro que nunca foi cobrado, não é dinheiro
-  e não está em `money_total`, então descartá-lo não cria nem destrói valor — o
-  devedor deixa de pagar < 1 tick, declarado. No *merge* de claims do mesmo
-  credor (`loan_claim`, `money_internal.h:130-141`, usado em
-  `bank_capital.cpp:567-584`), `carry = (carry_a + carry_b) % 1e9`, com a parte
-  inteira descartada pela mesma razão (≤ 1 tick por merge; declarado, nunca
-  vira cobrança surpresa).
+- **Fechamento e *merge* do claim (C2/E2) — dois sítios, a mesma regra.**
+  Quando `principal + arrears == 0`, o carry é **descartado** (vira 0): é juro
+  que nunca foi cobrado, não é dinheiro e não está em `money_total`, então
+  descartá-lo não cria nem destrói valor — o devedor deixa de pagar < 1 tick,
+  declarado. Quando dois claims do mesmo credor se fundem, a regra é
+  **`carry = (carry_a + carry_b) % D`** nos **dois** caminhos:
+  1. `reassign_debt_claims` (`bank_capital.cpp:562-592`; merge em `581-583` via
+     `loan_claim`, `money_internal.h:130-141`) — soma de `principal`/`arrears`
+     por credor.
+  2. `load_bank_claims` (`save_state.cpp:84-91`) — funde `bank_id` repetido
+     somando `principal` e `arrears` e tomando `max` de
+     `rate_add`/`default_days`; o carry segue a mesma conta.
+  A parte inteira (≤ 1 tick por *merge*) é descartada e declarada: nunca vira
+  cobrança surpresa. Somar **sem** o módulo faria o carry estourar o teto
+  `< D` e o devedor pagar ≥ 1 tick a mais no dia seguinte. O *merge* do load é
+  caminho de **reparo** (só dispara em save com linha duplicada; o escritor
+  ordena uma cópia e o vetor é um claim por credor), não de fluxo normal.
 - **Juro que o banco paga ao BC (`interest_expense`).** É um **limite**
   (`min(cash, bc_borrowing × base_rate / 365, paid)`, `bank_period.cpp:653-656`):
   não precisa de carry — arredondar para baixo é conservador (o banco paga ≤ o
@@ -344,11 +431,12 @@ passa mais por ponto flutuante, nem para carregar o resto.
   PR** que criar o call site, com o mesmo teste de propriedade — não se cria
   campo morto antes.
 - **Exemplo (medido):** P = 9.312,00 = 93.120.000 ticks; r = 0,004637
-  (`r_nano = 4.637.000`); `daily_milli = 93.120.000 × 4.637.000 / 365 =
-  1.183.006.680.000` (unidades de 1e-9 tick) →
-  `93.120.000 × 0,004637 / 365 = 1.183,00668` → cobra **1.183 ticks** (0,1183),
-  `carry ≈ 6,68e6` sub-ticks (0,00668 tick). Em 365 d o total cobrado fecha em
-  ≤ 1 tick do exato (431.797 ticks), por telescopia, sem acumular erro.
+  (`r_nano = 4.637.000`); `N = 93.120.000 × 4.637.000 = 4,31797440e14`
+  unidades de `1/D` tick; `N / D = 4,31797440e14 / 3,65e11 = 1.183,00668` →
+  cobra **1.183 ticks** (0,1183 un), `carry = 2,44e9` unidades
+  (`= 0,00668 tick`). Em 365 d o total cobrado fecha em **≤ 1 tick** do exato
+  (431.797 ticks), por telescopia, sem acumular erro — inclusive o resto da
+  divisão por 365, que a versão E1 perdia.
 - **Teste:** simetria do crédito (`test_bank_rework.cpp:2090`) com principal
   "feio" — depois de cada operação, `Σ loans == Σ debt == Σ principal` com
   `gap == 0` (hoje `< 1e-9`) e `money_total` idêntico; `save_roundtrip` com
@@ -410,14 +498,19 @@ Regra proposta (quando o call site existir):
   reservas do BC em A (ou são destruídos, conforme o regime); os ticks de B
   creditados ao recebedor saem das reservas do BC em B (ou são criados contra
   elas, como o `create_local_money` já faz). Cada perna é exata na sua moeda.
-- **Guarda de faixa (C8/E1).** O pior par medido no save v47 é SGD/BIF =
+- **Guarda de faixa (C8/E1).** O pior par do jogo é SGD/BIF =
   `1,814537 / 0,013894 = 130,599` → `6,524e9 un × 130,599 = 8,521e11 un =
-  8,521e15 ticks = 94,6% de 2^53`. O `int64` tem folga de 1.080×, mas
-  `floor(x × taxa_entrada / taxa_saída)` em `double` **deixa de ser exato** perto
-  de 2^53. Decisão: **toda conversão usa o caminho de 128 bits** — as taxas do
-  save têm 6 casas (1,814537 / 0,013894), então `taxa_micro = llround(taxa ×
-  1e6)` e `saída = (entrada_ticks × taxa_entrada_micro) / (1e6 ×
-  taxa_saida_micro)` em `__int128` (exato por construção). O caminho `double`
+  8,521e15 ticks = 94,6% de 2^53`. **Correção E2 — procedência das taxas:** elas
+  vêm de `data/definitions/economy/currencies.json` (`rate_per_anchor`; SGD
+  `1,814537`, BIF `0,013894`, `source: derived:gdp_ppp`), **não** do save — o
+  save v47 grava `parity = 0` e `conversion_price = 0` nas 135 moedas
+  (`save/finance.cpp:152,155`), então a taxa nunca é lida de lá. O `int64` tem
+  folga de 1.080×, mas `floor(x × taxa_entrada / taxa_saída)` em `double`
+  **deixa de ser exato** perto de 2^53. Decisão: **toda conversão usa o caminho
+  de 128 bits** — as definições dão a taxa com 6 casas, então
+  `taxa_micro = llround(taxa × 1e6)` e `saída = (entrada_ticks ×
+  taxa_entrada_micro) / (1e6 × taxa_saida_micro)` em `__int128` (exato por
+  construção). O caminho `double`
   só é aceito enquanto `M0 × razão_teto ≤ 0,5 × 2^53` (guarda de 50%); acima
   disso, taxa que não caiba em micro (`|taxa × 1e6 − round| > 0`) é **rejeitada**
   com `money_fx_range` e registrada — nunca arredondada em silêncio. Vale para
@@ -451,7 +544,7 @@ menor `id` (determinismo).
 
 | Fronteira | Regra | Resto fica com | Estado do resto | Teste |
 |---|---|---|---|---|
-| juros cobrados | `floor` + carry | devedor | `BankLoan.interest_carry` (sub-ticks, **no save**) | simetria + propriedade do carry |
+| juros cobrados | `floor` + carry | devedor | `BankLoan.interest_carry` (numerador `1/D` tick, **no save**; *merge* `% D`) | simetria + propriedade do carry |
 | juro pago pelo banco ao BC | `min` (limite) + `floor` | banco | nenhum | `phase_credit` |
 | juro pago a depositante | `floor` + carry | banco | **não existe hoje**; campo quando houver call site | `phase_credit` |
 | tributos | `ceil` | Tesouro | nenhum (imediato) | `phase_fiscal` |
@@ -466,10 +559,17 @@ menor `id` (determinismo).
 ### 4.1 Ordem e por quê
 
 1. **Etapa A — andaime (sem mudança de comportamento), commitada em `6093e806`:**
-   `money.h`, `kMoneyScale`, `operator+/-` checados,
-   `Money::from_units_double`, flags de compilador, helper de teste
-   `assert_money_exact`. Falta desta etapa: `money_paths.json` (manifesto com
-   `role`, §5.3), o `MoneyCarry` inteiro (§3.1) e o helper
+   `money.h` (`kMoneyScale`, `kMoneyTicksSanity`, `operator+`, `operator-` e
+   negação com estouro checado, `from_ticks`, `from_units_double`,
+   `to_units_double`, `divmod`,
+   `split_largest_remainder`, `MoneyCarry` em `double` e o formatador de
+   display) e `test_money.cpp` (310 linhas, com os helpers **locais**
+   `sum_ticks`/`refused`). **Correção E2 — o que a Etapa A *não* entregou** e
+   passa a constar como pendência: `assert_money_exact` (**não existe** em lugar
+   nenhum; os asserts do teste são `CHECK` locais), `Money::scaled` (**não
+   existe** em `money.h`) e as flags `-Wconversion -Wsign-conversion` (**não
+   estão** no build; §2.4). Falta desta etapa, por desenho: `money_paths.json`
+   (manifesto com `role`, §5.3), o `MoneyCarry` inteiro (§3.1) e o helper
    `money_from_save` (§5.2).
 2. **Etapa B — bloco Dinheiro/Bancos/Tesouro (B5) + fechamento do ledger.**
    É o primeiro porque (i) `money_total()` e `check_invariants` vivem nele, (ii)
@@ -506,7 +606,10 @@ Campos que viram `Money` neste passo (todos entram em `money_total` ou em
   `protected_cash`, `firm_debt`, `firm_credit_arrears`, `service_wage_arrears`,
   `rural_wage_arrears`, `bank_accounts[].{firm,service}`; e `government_budget`,
   `regional_budget_*` **também viram ticks**, mas como `limit` no ON e `cash` no
-  OFF (tabela de C4 abaixo) — nos dois casos a aritmética é inteira.
+  OFF (tabela de C4 abaixo) — nos dois casos a aritmética é inteira. Os créditos
+  pendentes `capital_income_next` e `rent_income_next` **entram em
+  `money_total`** (`sim_core.cpp:696-701`, agregados na linha `755`), logo viram
+  `Money` neste mesmo passo e são `role: "cash"` no manifesto (§4.2.1, §5.3).
 - `MonetaryState`: `emission`, `securities` (as reservas/paridades ficam
   `double`).
 - `FxState`: `reserves`, `funded` — **sem** `fx_residual`: o câmbio de pagamento
@@ -591,11 +694,35 @@ profit_total,dividends_total,taxes_total,capex_total,credit_total,credit_repaid}
 `group_flows[*].{repatriated_in,repatriated_out,dividends,taxes,subsidy}`,
 `banks.banks.*.{interest_income,interest_expense,writeoffs,dividends}`,
 `cities[*].{service_revenue,opex_revenue,freight_revenue,construction_revenue}`,
-`cities[*].pop.{wage_income,capital_income,taxes,external_income}`,
+`cities[*].pop.{wage_income,capital_income,taxes,external_income,transfers}`,
 `region.{income,taxes,wage_income}`, `companies[*].revenue_total`. Não entram em
 `money_total`; a saturação é declarada por campo (§2.3) e inalcançável no
-horizonte do jogo. Com isso o critério "grep de campo monetário fora do
-manifesto reprova" deixa de reprovar o próprio save.
+horizonte do jogo.
+
+**C5 fechado (E2) — classificação campo a campo.** Os oito campos que o R6
+achou fora das listas, mais `service_profit_month` (mesma família) e os dois
+pendentes que entram em `money_total`:
+
+| Campo | `role` | Negativo? | Natureza / evidência |
+|---|---|---|---|
+| `cities[*].service_profit` | `accumulator` | **sim** | lucro do setor de serviços do período; medido **−69025,31** em **344/849** cidades (save v47 30 d) — `save/city.cpp:236` |
+| `cities[*].service_wage_bill` | `accumulator` | não | folha do período — `save/city.cpp:234` |
+| `cities[*].construction_revenue_pending` | `accumulator` | não | **pendente intra-tick**: vira `construction_revenue` e é zerado em `sim_core.cpp:1202-1203`; fica fora de `money_total` **só** porque não sobrevive ao invariante — se passar a sobreviver, entra no total — `save/city.cpp:240` |
+| `cities[*].service_export_revenue` | `accumulator` | não | receita do período — `save/city.cpp:253` |
+| `cities[*].service_government_revenue` | `accumulator` | não | receita do período — `save/city.cpp:254` |
+| `cities[*].service_input_cost` | `accumulator` | não | custo do período — `save/city.cpp:255` |
+| `cities[*].service_business_profit` | `accumulator` | não medido | mesma família de `service_profit`; o B5 mede o sinal no save e, se houver negativo, o campo é tratado como assinado — `save/city.cpp:256` |
+| `cities[*].pop.transfers` | `accumulator` | **sim** | transferências do período; `income.cpp:581` subtrai devolução — `save/pop.cpp:33` |
+| `cities[*].service_profit_month` | `accumulator` | **sim** | lucro do mês do setor de serviços — `save/city.cpp:185` |
+| `cities[*].capital_income_next` | **`cash`** | não | crédito **devido** às famílias e ainda não entregue; **entra em `money_total`** — `sim_core.cpp:696/700`, `755` |
+| `cities[*].rent_income_next` | **`cash`** | não (`max(0, …)` no load) | idem — `sim_core.cpp:697/701`, `755`; `save/city.cpp:1278` |
+
+Regra que fecha o critério: **acumulador nunca passa por `check_nonneg`** — ele
+não é caixa, é soma de eventos do período; o invariante de sinal (§4.2.1 acima)
+vale para `cash`/`signed`/`obligation`. Por isso `service_profit` e
+`pop.transfers` negativos são legítimos e não são exceção à regra de caixa.
+Com isso o critério "grep de campo monetário fora do manifesto reprova" deixa
+de reprovar o próprio save (§5.3 lista os campos; §5.4 prova o grep).
 
 Testes: `test_money_block.cpp` (14 casos) e `test_bank_rework.cpp` (varredura de
 simetria) com `gap == 0`; `money_1n.json` com valores inteiros; assert de
@@ -641,9 +768,13 @@ ledger, esse, só recebe `Money` desde a Etapa B.
 ### 4.5 Conviver com `double` durante a transição
 
 - `Money` não converte implicitamente; o compilador pega o erro.
-- Proibido `Money + double`, `Money * double` (multiplicar dinheiro por razão é
-  fronteira: `Money::scaled(double)` explícito, com a regra de §3).
-- Proibido `Money` em serialização sem `.ticks()`.
+- Proibido `Money + double`, `Money * double`. Multiplicar dinheiro por razão é
+  fronteira e ganha uma API explícita — **`Money::scaled` não existe** em
+  `money.h` (`6093e806`): entra no B5, no PR do primeiro call site, com nome e
+  assinatura definidos lá. Até lá o caminho é aritmética inteira explícita
+  (`Money::from_ticks((ticks × num) / den)` em `__int128`), com a regra de §3.
+- Proibido `Money` em serialização sem `.ticks` explícito (o campo é público;
+  não existe acessor `ticks()`).
 - Proibido `to_units_double()` fora de `loader|save|status|tools|log`.
 - Cada PR de bloco declara no `writes.json` que os caminhos monetários mudaram
   de tipo, e o teste de contrato reprova folha monetária `FLOAT`.
@@ -671,8 +802,9 @@ Re-pinar sem justificativa reprova a revisão.
 `/fp:precise` (MSVC, default) e sem `/fp:fast`; no GCC/Clang, `-ffp-contract=off`
 e sem `-ffast-math`. Isso garante que as **poucas** fronteiras `double → ticks`
 sejam determinísticas: conversão de definição/save (`from_units_double`) e
-multiplicação por razão (`Money::scaled`). O carry não está mais entre elas —
-passou a inteiro em sub-ticks (§3.1), e por isso o juro deixou de ser o único
+multiplicação por razão (a API de §4.5, ainda **não** existente em `money.h`). O
+carry não está mais entre elas — passou a inteiro no numerador pendente (§3.1),
+e por isso o juro deixou de ser o único
 estado monetário dependente de FP. As somas de dinheiro não dependem de nada
 disso: `int64` é exato em qualquer ordem, vetorização ou CPU.
 
@@ -737,7 +869,7 @@ convertida **uma vez**:
 ticks = llround(unidades * kMoneyScale)      // half-away-from-zero
 ```
 
-com guarda: se `|valor| > kMoneyMax / kMoneyScale` antes da multiplicação, o save
+com guarda: se `|valor| > INT64_MAX / kMoneyScale` antes da multiplicação, o save
 é recusado (não se inventa valor saturado). A conversão roda na mesma passada do
 load e o número de folhas convertidas vai para o log de diagnóstico (não para o
 save).
@@ -773,9 +905,9 @@ folha.
 Lista **fechada** dos caminhos monetários do save (mesmo vocabulário do
 `block_contract`), versionada junto com o código. Cada caminho leva `role` —
 `cash` (entra em `money_total`), `signed` (caixa assinado, entra), `limit`
-(contador de dotação), `obligation`, `accumulator`, `carry` (sub-ticks, **não**
-escalado por `kMoneyScale`), `memo` (dinheiro sem identidade global) e `bool` —
-ver §4.2.1:
+(contador de dotação), `obligation`, `accumulator`, `carry` (numerador `1/D`
+tick, **não** escalado por `kMoneyScale`), `memo` (dinheiro sem identidade
+global) e `bool` — ver §4.2.1:
 
 ```json
 {
@@ -800,6 +932,17 @@ ver §4.2.1:
     {"path": "cities[*].private_cash", "role": "cash"},
     {"path": "cities[*].firm_debt", "role": "obligation"},
     {"path": "cities[*].firm_credit_arrears", "role": "obligation"},
+    {"path": "cities[*].capital_income_next", "role": "cash"},
+    {"path": "cities[*].rent_income_next", "role": "cash"},
+    {"path": "cities[*].service_profit", "role": "accumulator"},
+    {"path": "cities[*].service_wage_bill", "role": "accumulator"},
+    {"path": "cities[*].construction_revenue_pending", "role": "accumulator"},
+    {"path": "cities[*].service_export_revenue", "role": "accumulator"},
+    {"path": "cities[*].service_government_revenue", "role": "accumulator"},
+    {"path": "cities[*].service_input_cost", "role": "accumulator"},
+    {"path": "cities[*].service_business_profit", "role": "accumulator"},
+    {"path": "cities[*].pop.transfers", "role": "accumulator"},
+    {"path": "cities[*].service_profit_month", "role": "accumulator"},
     {"path": "cities[*].government_budget", "role": "cash|limit"},
     {"path": "city_gov[*].cash", "role": "cash|limit"},
     {"path": "treasury.nation_treasury.*", "role": "signed"},
@@ -819,10 +962,19 @@ O manifesto é a **fonte única** de três coisas: migração de save, checagem 
 tipo no contrato de bloco e auditoria de completa (grep de campo monetário fora
 do manifesto reprova). `role` também decide as regras de §4.2.1: só `signed` e
 `cash` entram em `money_total` (e só `signed` pode negativar), só `carry` guarda
-sub-tick, `limit` não tem resíduo, `accumulator` pode saturar e `memo`/`bool`
-não são dinheiro de ledger. `carry` é lido/gravado como inteiro **em sub-ticks
-1e-9** — a migração **não** multiplica por `kMoneyScale` (não existe carry no
-v47; a primeira versão nasce em 0).
+resíduo sub-tick, `limit` não tem resíduo, `accumulator` pode saturar e **nunca
+passa por `check_nonneg`** (não é caixa) e `memo`/`bool` não são dinheiro de
+ledger. `carry` é lido/gravado como inteiro no **numerador pendente** (unidades
+de `1/D` tick, `D = 365 × 1e9`, §3.1) — a migração **não** multiplica por
+`kMoneyScale` (não existe carry no v47; a primeira versão nasce em 0).
+
+As entradas de `cities[*]` acima são o fecho de C5 da E2: os oito campos que o
+R6 achou fora das listas, `service_profit_month` e os dois pendentes
+`*_income_next` (`role: cash`, entram em `money_total`). Os demais campos da
+mesma varredura (`industry_profit_month`, `regional_budget_spent_*`,
+`city_gov[*].month_revenue_*`) entram na v1 do arquivo com o mesmo papel.
+Completude não é prosa: é o teste de grep de §5.4 — campo monetário escrito em
+`save/*.cpp` e ausente do manifesto **reprova**.
 
 ### 5.4 Testes de save
 
@@ -836,6 +988,16 @@ v47; a primeira versão nasce em 0).
 - `save_mixed_refused` (novo, C3): (i) um save `version = 1047` é recusado por
   build de release; (ii) um save `version = 48` com FLOAT numa folha do
   manifesto é recusado com `money_type_mismatch` — nunca convertido.
+- `save_claim_merge` (novo, E2): fixture com **duas** linhas do mesmo `bank_id`
+  e carries `a`,`b` ≠ 0 → o load soma `principal`/`arrears`, toma `max` de
+  `rate_add`/`default_days` e deixa `carry == (a + b) % D`; com
+  `principal + arrears == 0` o carry vira `0` (§3.1). Sem isso um save com linha
+  duplicada perde ou duplica carry em silêncio.
+- `money_paths_complete` (novo, E2, CI): varre os escritores de save
+  (`save/*.cpp`, `save_state.cpp`) e compara com `money_paths.json` — chave
+  monetária escrita e ausente do manifesto **reprova**; chave no manifesto e
+  nunca escrita **avisa**. É o que transforma o "critério de grep" de §5.3 em
+  teste, em vez de leitura manual.
 - `tools/economy_integration_test.gd` e `population_demo_test.gd`: chaves
   monetárias passam a inteiro; **nenhuma chave nova** além de `money_scale`,
   `money_paths_version` e `migration_residual_ticks` (status).
@@ -910,14 +1072,16 @@ v47; a primeira versão nasce em 0).
    v47 documentada e testada com `money_total_v48 == llround(money_total_v47 ×
    1e4)` **exato**; `money_scale` e `money_paths_version` presentes e validados;
    `save_mixed_refused` (1047 recusado por release; FLOAT em folha do manifesto
-   recusado); nenhuma chave de save nova além de `money_scale` e
+   recusado); `save_claim_merge` (linha duplicada do mesmo credor: `carry ==
+   (a + b) % D`, §3.1); nenhuma chave de save nova além de `money_scale` e
    `money_paths_version`. `fx_residual` **não** entra (é mecânica nova, fora do
    B5 — §3.4).
 6. **Dia 1 do gate com `foreign_cash` assinado:** o gate 90 d roda do dia 1 ao 90
    sem violação de "caixa negativo", com as duas contas assinadas de §4.2.1 e
    `check_nonneg` por conta nas demais.
 7. **Documentação:** `GAME_STATE.md` atualizado (seção de economia + decisão da
-   leva) e `docs/economy/blocks/README.md` §7 com o aceite medido.
+   leva), `money_paths.json` completo (teste `money_paths_complete` verde,
+   §5.4) e `docs/economy/blocks/README.md` §7 com o aceite medido.
 8. **Revisão:** `qa-docs` revisa contrato e dados; `gerente-qualidade` veta
    commit de núcleo/perf se (2) ou (3) não fecharem.
 
@@ -961,10 +1125,10 @@ gera, não o arquivo.
 | # | Achado | Decisão E1 | Onde | Evidência |
 |---|---|---|---|---|
 | **C1** | `foreign_cash` negativo (`-928.122.843,62`) contradiz "negativo = violação" | "Caixa negativo é violação" vale **só para contas de caixa**. Lista fechada de **contas assinadas**: `ws.foreign_cash` e `nation_treasury[nação]`. Todas as outras ganham `check_nonneg` por conta no B5 (inclusive `plant.cash`, `company.cash`, `deposit_insurance.fund`, `construction_projects[].reserved`, `city_gov.projects[].reserved`) | §4.2.1, §6.2, §7.6 | `capcred2_gate90.json` → `balance.world.external_cash`; `balance.cpp:219-221`; `treasury.cpp:246-247,327-329` |
-| **C2** | carry de juros sem campo e sem save | Campo **`BankLoan.interest_carry`** por claim (devedor, credor), **inteiro em sub-ticks 1e-9**, gravado como INT em `write_bank_claims`/`load_bank_claims`. `MoneyCarry` (`double`) de `money.h` é substituído. Teto: `0 ≤ carry < 1e9` sub-ticks por ser resto de divisão (prova telescópica: `exato − cobrado = carry < 1 tick` sempre). Fechamento/merge descartam a fração (declarado, não é dinheiro). Juro de depósito não existe hoje → campo só no PR que criar o call site | §3.1, §3.6, §5.4 | `bank_period.cpp:349-361,653-656`; `save_state.cpp:44-101`; `money.h:301-325` |
+| **C2** | carry de juros sem campo e sem save | Campo **`BankLoan.interest_carry`** por claim (devedor, credor), **inteiro no numerador pendente** (`1/D` tick, `D = 365 × 1e9`), gravado como INT em `write_bank_claims`/`load_bank_claims`. `MoneyCarry` (`double`) de `money.h` é substituído. Teto: `0 ≤ carry < D` por ser resto de divisão, e o resto da divisão por 365 **entra no carry** (prova telescópica: `exato − cobrado = carry/D < 1 tick`, sempre). Fechamento descarta; *merge* de claim (`reassign_debt_claims` e `load_bank_claims`) soma por módulo `D` (declarado, ≤ 1 tick). Juro de depósito não existe hoje → campo só no PR que criar o call site | §3.1, §3.6, §5.4 | `bank_period.cpp:349-361,653-656`; `save_state.cpp:44-101`; `bank_capital.cpp:562-592`; `money.h:301-325` |
 | **C3** | save v48 "misto" (blocos trocam de tipo na mesma versão) | **Um único bump v48 no fim da leva**. Durante a leva `kSaveVersion` fica 47 e saves de build intermediário são **dev-only** com `version = 1047` + `money_dev_mixed` (recusados por release pela regra de `version > kSaveVersion`). Leitura por **um** helper `money_from_save(v, version)`; FLOAT em folha do manifesto no v48+ é erro `money_type_mismatch` | §5.1, §5.2, §5.4, §7.5 | `sim_constants.h:180`; `save_state.cpp:1252`; `save_value.cpp:205-233` |
 | **C4** | `government_budget`/`CityGov.cash` são **limite**, não caixa (flag ON) | Tabela por flag e por papel: **caixa** no OFF (entra em `money_total`), **limite** no ON (fora). Limite **não carrega resíduo e não tem carry**: recalculado do zero todo mês de `max(0, saldo do Tesouro) × share`, rateio por peso com a **última região levando o resto exato**; gasto debita o Tesouro pelo mesmo valor. `role` no manifesto decide | §4.2, §4.2.1, §5.3 | `sim_core.cpp:683-686` (ON), `696` (OFF); `blocks/money/city_gov.cpp:629-643`; `treasury.cpp:118-171,246-250` |
-| **C5** | acumuladores de vida **são** serializados; a doc dizia que não | Viram `Money` no bloco dono e entram no manifesto como `role: "accumulator"`; saturação declarada e inalcançável (~1.800 anos para o maior). O grep de CI deixa de reprovar o próprio save | §2.3, §4.2.1, §5.3 | `save_state.cpp:790-871`; `save/finance.cpp:288`; `save/city.cpp:235-239`; `save/region.cpp:38-40`; `save/power.cpp:52` |
+| **C5** | acumuladores de vida **são** serializados; a doc dizia que não | Viram `Money` no bloco dono e entram no manifesto como `role: "accumulator"`; saturação declarada e inalcançável (**2,25e7 dias ≈ 61,6 mil anos** para o maior). **Fechado na E2**: os 8 campos de `service_*`/`pop.transfers` e os pendentes `capital_income_next`/`rent_income_next` (`role: cash`, entram em `money_total`) estão classificados em §4.2.1 | §2.3, §4.2, §4.2.1, §5.3 | `save_state.cpp:790-871`; `save/finance.cpp:288`; `save/city.cpp:185,223,233-256`; `save/pop.cpp:31-38`; `save/region.cpp:38-40`; `save/power.cpp:52` |
 | **C6** | câmbio S.3.4 sem call site e com unidade trocada | Mecânica **nova, fora do B5** (PR próprio depois da leva). Conservação **por moeda**; `fx_carry[par][moeda_saída]` inteiro; reconciliação nunca entre moedas. `fx_residual` sai do aceite do B5 | §3.4, §3.6, §7.5, §6.5 | `exchange.cpp:655-730,965`; `central_bank.cpp:436`; save v47: 135 moedas com `reserves = 0`, `funded = false` |
 | **C7** | margem real do roundtrip é ~4,5e15, não 2^53 | **Proibido roundtrip** como caminho de cálculo: ticks são a verdade, unidades só display. `kMoneyTicksSanity` protege a ponte de display | §2.4, §6.6 | medido por `qa-docs`: 7,5% de falhas em [4e15,5e15], 20,6% em [8e15,9e15] |
 | **C8** | multiplicação de câmbio pode chegar a 94,6% de 2^53 | **Caminho de 128 bits obrigatório**: taxa em micro inteiros (`llround(taxa × 1e6)`), produto em `__int128`; `double` só enquanto `M0 × razão ≤ 0,5 × 2^53`; taxa não quantizável é **rejeitada** com `money_fx_range` | §3.4, §6.6 | save v47: SGD/BIF = 1,814537/0,013894 = 130,599 → `8,521e15` ticks = 94,6% de 2^53 (int64: folga 1.080×) |
@@ -980,13 +1144,19 @@ gera, não o arquivo.
 
 ### 9.1 Estado do veredito depois da emenda
 
-- **C1–C5: fechados nesta doc** (decisão escrita, com arquivo:linha e medida). O
-  B5 continua condicionado a três coisas de **código/teste**, não de desenho:
+- **C1–C5: fechados nesta doc** (decisão escrita, com arquivo:linha e medida).
+  C2 e C5 foram **reabertos** pelo re-check R6 e **re-fechados na E2** (§9.4):
+  o carry agora carrega o resto da divisão por 365 e o *merge* do load tem regra;
+  o inventário de acumuladores inclui os 8 campos de `service_*`/`pop.transfers`
+  e os dois pendentes que entram em `money_total`. O B5 continua condicionado a
+  **código/teste**, não de desenho:
   1. dia 1 do gate com `foreign_cash` assinado (§7.6);
-  2. save/load com `interest_carry ≠ 0` provando o mesmo juro do run contínuo
-     (§3.1, §5.4);
+  2. save/load com `interest_carry ≠ 0` provando o mesmo juro do run contínuo,
+     incluindo o *merge* de linha duplicada (`save_claim_merge`, §3.1/§5.4);
   3. `save_mixed_refused`: 1047 recusado por release e FLOAT em folha do
-     manifesto recusado (§5.4).
+     manifesto recusado (§5.4);
+  4. `money_paths_complete` verde: campo monetário do escritor fora do manifesto
+     reprova (§5.3/§5.4).
 - **C6–C8: decididos**, mas a implementação de câmbio fica **fora do B5**
   (§3.4). Se o dono quiser câmbio de pagamento antes do fecho da leva, é PR
   separado com inventário/reserva por moeda — não entra no v48.
@@ -997,7 +1167,9 @@ gera, não o arquivo.
 1. **`MoneyCarry` passa a inteiro** (§3.1). O `double` atual em `money.h:301-325`
    fica sem uso e é substituído no B5. Sem essa troca, o carry é o único estado
    monetário dependente de FP e a promessa de determinismo de §1.2 não se
-   cumpre.
+   cumpre. O comentário de `money.h:296` ("…nunca entra em `money_total` **nem
+   no save de dinheiro**") fica **obsoleto** com C2 — o carry entra no save como
+   `interest_carry` — e é corrigido no mesmo PR da substituição.
 2. **`money_paths.json` ganha `role` e `version`** (§5.3) e nasce com as listas
    de §4.2.1 — é o artefato que destrava a Etapa B.
 3. **`money_from_save` / `money_to_save`** (§5.2) são pré-requisito do B5, não
@@ -1012,3 +1184,22 @@ gera, não o arquivo.
 - Se o *carry* deve virar pagamento no fechamento do claim em vez de ser
   descartado: hoje **descartar** é a decisão (é juro nunca cobrado, não é
   dinheiro); mudar isso exige evento novo e teste de conservação.
+
+### 9.4 Emenda E2 — fecho do re-check R6
+
+Revisão de origem: `qa-docs`, `G:/opengs_tmp/r6/money_int64_review2.md`
+(veredito: "B5 condicionado" a quatro itens). Nenhum altera a arquitetura; todos
+são fecho de desenho ou correção de evidência.
+
+| # | O que ficou aberto | Decisão E2 | Onde | Evidência |
+|---|---|---|---|---|
+| **C5** | manifesto sem 8 campos serializados e sem os 2 pendentes de `money_total` | Os 8 (`cities[*].service_profit` **assinado**, `service_wage_bill`, `construction_revenue_pending`, `service_export_revenue`, `service_government_revenue`, `service_input_cost`, `service_business_profit`, `pop.transfers` **assinado**) + `service_profit_month` entram como `accumulator`; `capital_income_next`/`rent_income_next` como `cash` (entram em `money_total`). Acumulador nunca passa por `check_nonneg`. Completude vira teste (`money_paths_complete`) | §2.3, §4.2, §4.2.1, §5.3, §5.4, §7.7 | `save/city.cpp:185,223,233-256`; `save/pop.cpp:31-38`; `sim_core.cpp:696-701,755,1202-1203`; save v47: `service_profit` −69025,31 em 344/849 cidades |
+| **C2-merge** | `load_bank_claims` funde `bank_id` repetido sem regra de carry | `carry = (carry_a + carry_b) % D` nos **dois** *merges* (`reassign_debt_claims` e `load_bank_claims`), parte inteira descartada e declarada; `principal+arrears == 0` ⇒ carry 0; leitura com `clamp(0, D-1)`, ausente em v47 = 0 | §3.1, §3.6, §5.4, §7.5 | `save_state.cpp:64-101` (merge em `84-91`); `bank_capital.cpp:562-592` |
+| **prova do carry** | "`< 1e9` sub-ticks" deixava o resto de `/365` fora | Carry passa a ser o numerador pendente em `1/D` tick (`D = 365e9`): o resto da divisão por 365 entra nele e a prova telescópica volta a valer literalmente (`exato − cobrado = carry/D < 1 tick`, qualquer N) | §3.1, §3.6, §9 C2 | `money.h:301-325` (versão `double`, substituída); exemplo numérico em §3.1 |
+| **números** | `receivables − payables = −1e-10`; "660 mil dias / 1.800 anos"; taxas "do save" | Corrigido: **+1,0109 tick**; **2,25e7 dias ≈ 61,6 mil anos**; taxas vêm de `data/definitions/economy/currencies.json` (`parity`/`conversion_price` = 0 no save) | §1.1, §2.3, §3.4, §9 C5/C8 | `capcred2_gate90.json` (`balance.invariant`); save v47 (`group.revenue_total` 4,0936e11 ticks/dia); `currencies.json`; `save/finance.cpp:152,155` |
+| **andaime** | doc citava `-Wconversion`, `assert_money_exact`, `Money::scaled` e `kMoneyMax` como existentes | Todos marcados como **pendência** (ou removidos: `kMoneyMax` não existe); §2.1 e §4.1 alinhados ao `money.h`/`test_money.cpp` de `6093e806` (helpers locais `sum_ticks`/`refused`) | §2.1, §2.4, §4.1, §4.5, §4.7, §9.2 | `gdextension/CMakeLists.txt` sem as flags; `money.h` sem `scaled`/`kMoneyMax`; `test_money.cpp:57,66` |
+
+Com a E2, nenhum item de **desenho** do re-check fica aberto: o B5 segue
+condicionado apenas aos testes de código de §9.1 (gate dia 1 com `foreign_cash`
+assinado, round-trip com carry e *merge*, `save_mixed_refused`,
+`money_paths_complete`).
