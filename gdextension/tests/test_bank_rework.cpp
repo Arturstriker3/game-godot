@@ -2298,6 +2298,44 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		check_credit(world, pub.id, "default_city_claims");
 	}
 
+	SUBCASE("4c. default DEPOIS de amortizar no mesmo dia (d66)") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.bank_default_days = 1;
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Group& culprit = world.ws.groups.front();
+		ogs::Group& other = world.ws.groups[1];
+		const double paid_target = 0.478357;
+		const double principal = 1e9;
+		const double rate = ogs::bank::loan_rate(world.ws, "AAA");
+		const double interest = principal * rate / ogs::bank::kDaysPerYear;
+		const double working = 30.0
+			* ogs::balance::group_sheet(world.ws, culprit).daily_cost;
+		// Tomador grande e solvente no MESMO banco: impede que o default
+		// (principal antigo) caia no clamp de `bank.loans` e maquie o gap.
+		other.state_owned = true;
+		other.debt = 1e6;
+		other.debt_claims = {claim_to(pub.id, 1e6)};
+		other.cash = 2e6;
+		other.credit_default_days = 0;
+		other.credit_renegotiations = 0;
+		// Culpado: amortiza `paid_target` e cai no default na MESMA iteracao.
+		culprit.state_owned = true;
+		culprit.debt = principal;
+		culprit.debt_claims = {claim_to(pub.id, principal)};
+		culprit.cash = interest + working + 2.0 * paid_target + 1e-6;
+		culprit.credit_default_days = 1;
+		culprit.credit_renegotiations = 1;
+		culprit.credit_rate_add = 0.0;
+		pub.loans = principal + 1e6;
+		pub.deposits = 1e12;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(culprit.credit_repaid == Approx(paid_target));
+		check_credit(world, pub.id, "default_after_amortization");
+	}
+
 	SUBCASE("5. claims movem junto com loans na absorcao") {
 		ogs::test::PocketWorld world;
 		base(world);

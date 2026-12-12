@@ -795,8 +795,20 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			if (claims && outstanding_claims(group.debt_claims) > 1) {
 				continue;
 			}
+			// R6 (d66): o default tem de usar o principal/atraso CORRENTES. A
+			// amortizacao e a renegociacao acima ja' mexeram no claim e nos
+			// agregados; `loan_principal`/`loan_arrears` sao do inicio da
+			// iteracao. Usar o valor velho aqui baixava `bank.loans`/`debt`
+			// pelo principal antigo e zerava o claim ja' reduzido: a diferenca
+			// ficava so' no livro do banco (gap do dia 66).
+			const double default_principal = loan != nullptr
+				? std::max(0.0, loan->principal)
+				: std::max(0.0, group.debt);
+			const double default_arrears = loan != nullptr
+				? std::max(0.0, loan->arrears)
+				: std::max(0.0, group.credit_arrears);
 			const double claim = claims
-				? loan_principal + loan_arrears
+				? default_principal + default_arrears
 				: group.debt + group.credit_arrears;
 			double seized = 0.0;
 			if (claims) {
@@ -823,16 +835,18 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			}
 			const double writeoff = std::max(0.0, claim - seized);
 			bank.loans = std::max(0.0,
-				bank.loans - (claims ? loan_principal : group.debt));
+				bank.loans - (claims ? default_principal : group.debt));
 			bank.arrears = std::max(0.0,
-				bank.arrears - (claims ? loan_arrears : group.credit_arrears));
+				bank.arrears - (claims ? default_arrears
+					: group.credit_arrears));
 			bank.writeoffs += writeoff;
 			bank.defaults += 1;
 			bank.last_default_day = ws.day;
-			group.debt = claims ? std::max(0.0, group.debt - loan_principal)
-				: 0.0;
+			group.debt = claims
+				? std::max(0.0, group.debt - default_principal) : 0.0;
 			group.credit_arrears = claims
-				? std::max(0.0, group.credit_arrears - loan_arrears) : 0.0;
+				? std::max(0.0, group.credit_arrears - default_arrears)
+				: 0.0;
 			if (loan != nullptr) {
 				loan->principal = 0.0;
 				loan->arrears = 0.0;
