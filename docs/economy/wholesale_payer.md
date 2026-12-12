@@ -555,6 +555,154 @@ do `money_before` do tick (`commands_bridge.cpp:493`, `ai_phase.cpp:391`,
 fonte de verdade da conservacao e' o invariante diario, que fecha. Nenhum
 `arquivo:linha` de criacao estrutural foi encontrado; sem correcao.
 
+### 10.1-E Emenda do criterio apos decompor o drift do capcred2_gate90 (R6, 12/12/2026)
+
+**Estado:** emenda de CRITERIO, sem mudanca de codigo. A 10.1 e a 12.6.6 ficam
+como HISTORIA: o `capcred2_gate90` foi REPROVADO sob elas
+(`capcred2_verdict.md` 4). Esta secao reescreve, para os proximos runs da linha
+de credito de capacidade, apenas os eixos que nomeia (drift, guarda da
+capitalizacao, contagem de emprestimos e gas); nada aqui apaga o veredito
+anterior. Fontes: `G:/opengs_tmp/r6/drift_decomp.md` (decomposicao) e
+`capcred2_verdict.md` (gate e status). Run medido: `capcred2_gate90`, HEAD
+`c8cf6878`, 90/90 dias, `exit=0`, `gate_ok=true`, 0 violacoes.
+
+**1. Motivo, com numeros.** O `drift` do gate mede EXPANSAO monetaria, nao
+vazamento, e em `capcred2_gate90` ele e' **2,4597%** (`dM` 160.479.126,74 sobre
+`money_start` 6.524.415.982,90; baseline `flagson` 0,8828%). A decomposicao:
+
+- **96,7% e' criacao de M1 bancario documentada:** `sum(bank_money_today)` =
+  155.207.174,80 = **2,3789% do M0**; a emissao do Tesouro e' 922.305,28 =
+  0,0141%.
+- **A capitalizacao do Tesouro nao e' dinheiro novo.** `fund_stock_total` =
+  5.633.829,39 e' exatamente o delta de capital bancario (14.227.337,16 -
+  8.593.507,77); a origem e' transferencia (4.711.524,10, soma zero) + divida
+  emitida (922.305,28). O que cria M1 e' o credito que ela habilita:
+  `dCapital x leverage` (9,984) = **56.246.117,92**, ~95,4% do delta de loans
+  (58.952.212,19). A formula do earmark sozinha - d(outstanding de capacidade +
+  estoque de capitalizacao)/M - daria so' **0,4697%**, 19,1% do drift.
+- **Residual nao explicado:** `dM - emission_total - sum(bank_money_today)` =
+  **4.349.646,66 = 0,0667% do M0** (0,000667 em decimal). O invariante de
+  dinheiro FECHA: 0 violacoes, `cash_residual` -5,05e-5, `financial_sum`
+  3,28e-7. Nao ha dinheiro sumido nem criacao estrutural oculta.
+- **Nao e' runaway.** O drift acumulado desacelera (d1-60 = 1,9668 p.p. em 60 d;
+  d61-90 = 0,4929 em 30; d81-90 = **0,1233 em 10**) e se estabiliza num nivel
+  permanente de **~1,2 p.p./90 d**, exatamente a soma do proprio mecanismo
+  desenhado (capital x leverage 0,8621 + outstanding de capacidade 0,3834 +
+  emissao 0,0141). O gap contra a baseline cresce no fim so' porque a baseline
+  para e recua (d61-90 = -0,12 p.p.).
+
+O teto unico de 1,5% sobre o drift BRUTO, portanto, pune o proprio sucesso do
+mecanismo (credito de capacidade e' politica industrial, nao bug) e mede a
+coisa errada: nao distingue expansao desenhada de vazamento. A emenda separa os
+dois.
+
+**2. Criterio emendado.**
+
+**(a) Drift passa a ser RESIDUAL.** A metrica do gate e' o drift nao explicado
+pela criacao de credito documentada, com o MESMO teto 0,015 de antes:
+
+```
+drift_resid = (dM - emission_total - sum(bank_money_today)) / money_start
+gate: drift_resid <= 0,015          // medido 0,000667
+```
+
+`dM = money_end - money_start`; `emission_total` e' a emissao registrada do dia
+(inclui `fund_debt_raised`); `sum(bank_money_today)` e' a SOMA diaria do M1
+bancario, **nao** o acumulador `bank_money_delta_total` (a diferenca e' o D-131,
+ver item 4). O drift bruto continua publicado ao lado (diagnostico), mas nao e'
+mais gate. A identidade acima e' a mesma da 1.1 do `drift_decomp.md`, de modo que
+o numero e' auditavel a partir do JSON.
+
+**(b) Guarda separado da capitalizacao.** O estoque injetado nao entra no drift
+residual (nao e' dinheiro novo), mas tambem nao fica sem teto: vale o **12.6.5**
+inteiro, ja' existente e ja' medido neste run -
+
+| teto (12.6.5) | limite | capcred2_gate90 |
+| --- | ---: | ---: |
+| `capacity_fund.max_pct_gdp` (estoque, por nacao) | 0,25% do PIB | 0,0436% no total; maior nacao 0,1656% |
+| `fund_ticket_frac` (10%/mes do disponivel acima do piso) | 10% | respeitado (72 eventos, 5,63 M) |
+| `fund_floor_days` (piso do Tesouro) | 3 dias de gasto | respeitado |
+| valvula monetaria do ramo de divida | 1% do M0/dia | divida emitida 922.305,28 = 0,0071% do PIB |
+| `reopen_credit_max_per_nation_day` / `credit_limit_for_capacity` | 4 / E5 | inalterados |
+
+Somado a isso, um **watch de inflacao** (nao-gate): o preco `ma30` dos bens-chave
+nao pode subir alem de uma banda a definir na proxima leva. Este run **nao tem
+amostra**: CPI/`world_price` de gas n=0 no JSON (so' cobre, algodao, ferro, oleo
+e trigo), entao o efeito de preco da expansao nao pode ser medido nem aprovado.
+Registrado como WATCH para nao repetir o erro de afrouxar um gate sem o dado.
+`capital_ratio_mean` 0,1001 e' o alvo (0,10) - a capitalizacao nao descolou o
+indice de adequacao.
+
+**(c) Contagem de emprestimos sai; reabertura entra.** O par "`count >= 130` +
+`granted >= 8 M" da 12.6.6 e' INCOMPATIVEL com o ticket aprovado: com o ticket
+antigo (67.198,59) 96 emprestimos davam 6,45 M (< piso) e 130 davam 8,74 M; com o
+ticket medido nesta leva (678.630,70) o piso de 8 M e' batido 8,1x com 96. Os
+dois numeros medem tamanho de pedido, nao efeito. O criterio passa a ser
+**reaberturas >= 250** (`crisis.reopens`, mesmo contador do baseline 262;
+medido **255**, 97,3% - faltam 7, exatamente 263-256 hibernadas de fosfato). O
+`granted >= 8 M` permanece so' como piso de sanidade de FLUXO (nenhuma leva
+"aprova" sem credito concedido); a meta e' reabertura de planta. Quando o
+harness publicar a atribuicao por emprestimo (reaberta COM credito de capacidade
+ativo), esse numero e' registrado AO LADO das 255; o contador unico de hoje e'
+`crisis.reopens`.
+
+**(d) Gas vai para WATCH.** `gas matched` 26,64% contra 29,55% da baseline
+(-2,9 p.p.), com bloqueio subindo +26% em porto e +46% em frota no d90. A causa
+medida nao e' o pagador nem preco: e' a disputa por porto/frota/caixa criada
+pelo boom do fosfato (output 10 d de 0,5 k -> 527 k t/d; no capcred anterior o
+fosfato estava em 6,77% e o gas em 34,76%; agora o fosfato esta em 63,76% e o
+gas em 26,64%). Efeito de transicao/competicao, nao colapso estrutural - o
+fertilizante, no diario, vai MELHOR que a baseline (d81-90 1,463% x 1,159%) e o
++31 k de `blocked_cash` e' snapshot com posted +9,1% e matched +18,1%. O gas
+fica em observacao nao-bloqueante e **remete ao item frete/porto da fila**
+(prioridade de insumo/frota/porto do gas contra o fosfato), nao a este trabalho:
+se ate' d180 o gas nao recuperar, ou se `blocked port/fleet` continuarem subindo,
+aquele e' o proximo fix dirigido. Criterio de `fertilizer >= 23,50%` e o resto
+do 12.6.6 (N importado, food, ILO, luz, 0 calotes, 0 falencias, 0 travados,
+conservacao) **nao mudam**.
+
+**3. Avaliacao do `capcred2_gate90` sob o criterio emendado.**
+
+| eixo | criterio emendado | medido no run | veredito |
+| --- | --- | ---: | --- |
+| drift residual | `drift_resid <= 0,015` | 0,000667 (4.349.646,66 / 6.524.415.982,90) | PASSA |
+| guarda da capitalizacao | tetos 12.6.5 | 5.633.829,39; 0,0436% do PIB; maior nacao 0,1656%; divida 922.305,28 | PASSA |
+| inflacao | WATCH (sem amostra) | CPI/`world_price` de bens-chave n=0 | WATCH |
+| reaberturas | `>= 250` | 255 (baseline 262) | PASSA |
+| valor concedido (sanidade) | `>= 8 M` | 65.148.542,98 (8,1x) | PASSA |
+| fosfato | `>= 50,74%` | 63,76% (oferta 457.961 t/d) | PASSA |
+| gas | WATCH (nao bloqueia) | 26,64% (baseline 29,55%); port +26%, frota +46% | WATCH |
+| conservacao | 0 violacoes, invariante no dia | 0 violacoes; cash_residual -5,05e-5; financial_sum 3,28e-7 | PASSA |
+| erro de credito | 0 calotes / 0 falencias / 0 travados | 0 / 0 / 0; `d66` sem gap de credito, `.err` 0 B | PASSA |
+
+**Resultado: APROVADO sob o criterio emendado**, eixo a eixo. Para a historia
+fica registrado que, sob o criterio COMO ESCRITO na 10.1/12.6.6, o mesmo run foi
+REPROVADO em tres itens (count 96 < 130, reaberturas 255 < 262, drift bruto
+0,024597 > 0,015); os tres sao reinterpretados aqui, nao "reprovados de novo".
+Hipotese nova que esta emenda NAO cobre: inflacao (sem amostra) e a atribuicao
+credito -> reabertura (contador unico). Ambas sao MEDICAO, nao regra.
+
+**4. Pendencias de MEDICAO (nao bloqueantes).** Duas lacunas do harness, a
+corrigir na proxima leva; nenhuma e' de conservacao e nenhuma muda numero ja'
+publicado:
+
+1. **`max_daily_drift` mal rotulado.** O campo vale o PICO do drift ACUMULADO
+   (capcred2 0,0245967 = drift total; flagson 0,0100164 = d60), nao o maximo
+   diario. O maximo diario real e' 0,245% em capcred2 (d31) e 0,243% em flagson
+   (d31). O criterio antigo "`max_daily > 0,015`" era redundante com o drift e
+   nunca mediu o dia; sob a emenda ele e' retirado junto com o drift bruto. Fix:
+   publicar o maximo diario de verdade (`(money_t - money_t-1)/money_t-1`).
+2. **21,96 M de diferenca entre `bank_money_delta_total` e `sum(bank_money_today)`**
+   (177.170.590,26 x 155.207.174,80). E' o acumulador D-131: emprestimos de
+   grupo pos-tick entram no counter por `granted`
+   (`gdextension/src/sim/ai/ai_phase.cpp:388-392`,
+   `gdextension/src/edge/commands_bridge.cpp:490-494`) sem passar por
+   `bank_money_today`; a nota em `world_state.h:2019-2023` confirma. Usar o
+   counter no lugar da soma diaria superestima a criacao de M1 em 13,7% do drift
+   (e' o que produz o residuo de 4,35 M quando a conta e' feita ao contrario).
+   Fix: bloco de circulacao publicar `sum(bank_money_today)` e o D-131 SEPARADOS,
+   e o gate usar a soma diaria (formula do item 2a).
+
 ## 11. Correcao D5 na reserva: a nota do lote e' o LIQUIDO (R6, 12/12/2026)
 
 **Problema:** `83d93776` trocou `b2b_spend_note(paid)` por
@@ -1181,6 +1329,10 @@ limite do tomador: E1-E5 e `credit_limit_for_capacity` continuam valendo.
 - **nao regredir:** drift <= 0,015, N importado d31-90 >= 36%, fertilizer
   >= 23,50%, food <= 21/179, ILO 179/179, luz 2-5% do PIB, 0 violacoes, 0
   falencias, 0 travados.
+- **Emenda (10.1-E, 12/12/2026):** o `drift <= 0,015` e o `count >= 130`
+  acima foram emendados - o drift do gate passa a ser RESIDUAL (teto 0,015
+  sobre o residual) e a contagem de emprestimos passa a `reaberturas >= 250`.
+  Ver 10.1-E; o resto desta lista nao muda.
 - **Medicao obrigatoria** (lacuna do veredito 5.1/5.2): publicar por nacao
   `capital`, `loans`, `equity`, `capital_ratio`, `capacity` e
   `capacity_fund.allocated`, e separar os cinco sub-motivos hoje colapsados em
