@@ -72,6 +72,29 @@ Money b5a_take(const Money& balance, double units) {
 	return amount;
 }
 
+// B5b: principal do claim nunca negativo (a porta de juro exige >= 0).
+Money claim_principal(const BankLoan& claim) {
+	return claim.principal.ticks > 0 ? claim.principal : Money{};
+}
+
+// B5b (doc 3.1): claim sem principal nem atraso descarta o carry — o juro
+// nunca cobrado nao e' dinheiro e nao pode ressuscitar num claim fechado.
+void settle_carry(BankLoan& claim) {
+	if (claim.principal.ticks <= 0 && claim.arrears <= 1e-9) {
+		claim.interest_carry = 0;
+	}
+}
+
+// B5b: juro do dia pelo carry inteiro do claim. O campo e' o numerador
+// pendente (unidades de 1/D tick); a conta em 128 bits fica em MoneyCarry.
+Money accrue_interest(BankLoan& claim, double annual_rate) {
+	MoneyCarry carry;
+	carry.residual = claim.interest_carry;
+	const Money accrued = carry.accrue(claim_principal(claim), annual_rate);
+	claim.interest_carry = carry.residual;
+	return accrued;
+}
+
 void distribute_dividends(WorldState& ws, const Policy& pol) {
 	const BanksRework& br = ws.banks_rework;
 	for (auto& row : ws.banks) {
@@ -376,10 +399,10 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		}
 		Bank& bank = found->second;
 		const double rate = loan_rate(ws, bank.nation) + claim.rate_add + add;
-		// B5a: juro quantizado UMA vez (ticks); sem poeira sub-tick no atraso.
-		const double interest = port_to_double(port_to_money(
-			std::max(0.0, port_to_double(claim.principal))
-				* std::max(0.0, rate) / kDaysPerYear));
+		// B5b: juro quantizado em ticks com carry do claim; o resto (< 1 tick)
+		// fica no devedor ate completar o tick (doc 3.1).
+		const Money accrued = accrue_interest(claim, std::max(0.0, rate));
+		const double interest = port_to_double(accrued);
 		if (interest <= 1e-12) {
 			continue;
 		}
@@ -423,7 +446,11 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 	const double working = kWorkingCapitalDays
 		* city_business_daily_cost(ws, city_index);
 	const double excess = std::max(0.0, city.firm_liquidity() - working);
-	double budget = std::min(std::max(0.0, pol.repay_share) * excess,
+	// B5b (doc 3.3): amortizacao = floor(receita x participacao); o resto fica
+	// com o pagador (nunca vira carry).
+	double budget = std::min(
+		port_to_double(Money::from_units_floor(
+			std::max(0.0, pol.repay_share) * excess)),
 		std::max(0.0, city.firm_debt));
 	for (BankLoan& claim : city.firm_debt_claims) {
 		if (budget <= 1e-9) {
@@ -467,6 +494,10 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 			*money_delta -= port_to_double(burned);
 		}
 		budget -= repaid_units;
+	}
+	// B5b: claim quitado (principal + arrears == 0) descarta o carry.
+	for (BankLoan& claim : city.firm_debt_claims) {
+		settle_carry(claim);
 	}
 	// 3. Renegociacao (max. declarado) SO com um credor em aberto: com varios,
 	// a multa/capitalizacao de um claim mudaria a divida dos demais.
@@ -569,6 +600,7 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		city.firm_credit_arrears - only->arrears);
 	only->principal = Money{};
 	only->arrears = 0.0;
+	settle_carry(*only);
 	only->default_days = 0;
 	city.firm_credit_default_days = 0;
 	city.firm_credit_defaults += 1;
@@ -667,10 +699,13 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			// a taxa do banco + o prêmio declarado do grupo.
 			const double group_rate = rate + loan_add
 				+ std::max(0.0, group.credit_rate_add);
-			// B5a: o juro do dia e' quantizado UMA vez (ticks). A poeira
-			// sub-tick nao vira atraso - atraso e' ledger e so' tem ticks.
-			const double interest = port_to_double(port_to_money(
-				loan_principal * group_rate / kDaysPerYear));
+			// B5b: no modo claims o juro usa o carry do claim (doc 3.1) e o
+			// resto < 1 tick fica com o devedor; o caminho legado (sem claim)
+			// segue quantizado no dia, sem carry.
+			const Money accrued = claims
+				? accrue_interest(*loan, std::max(0.0, group_rate))
+				: port_to_money(loan_principal * group_rate / kDaysPerYear);
+			const double interest = port_to_double(accrued);
 			double paid_interest = 0.0;
 			if (claims) {
 				const GroupPaid paid = pay_group_capped(ws, group, interest,
@@ -794,8 +829,11 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			if (claims) {
 				const double deposit_room = std::max(0.0,
 					port_to_double(bank.deposits));
+				// B5b (doc 3.3): amortizacao = floor(receita x participacao);
+				// o resto fica com o pagador (nao vira carry).
 				const double repay = std::min({ loan_principal,
-					pol.repay_share * excess,
+					port_to_double(Money::from_units_floor(
+						std::max(0.0, pol.repay_share) * excess)),
 					deposit_room
 						+ (group.liquid_cash() - group.cash) });
 				if (repay > 0.0) {
@@ -829,8 +867,11 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			} else {
 				const double deposit_room = std::max(0.0,
 					port_to_double(bank.deposits));
+				// B5b (doc 3.3): amortizacao = floor(receita x participacao).
 				const double repay = std::min({ port_to_double(group.debt),
-					pol.repay_share * excess, deposit_room });
+					port_to_double(Money::from_units_floor(
+						std::max(0.0, pol.repay_share) * excess)),
+					deposit_room });
 				if (repay > 0.0) {
 					const Money repaid = b5a_take(group.debt, repay);
 					const double repaid_units = port_to_double(repaid);
@@ -841,6 +882,10 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					bank.deposits -= b5a_take(bank.deposits, repaid_units);
 					money_delta -= repaid_units;
 				}
+			}
+			// B5b: claim quitado pela amortizacao do dia descarta o carry.
+			if (loan != nullptr) {
+				settle_carry(*loan);
 			}
 			// 3. Insolvência: ativos reais + caixa não cobrem a dívida. Conta
 			// dias e, passado o prazo, o credor executa. R2b1: com varios
@@ -935,6 +980,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			if (loan != nullptr) {
 				loan->principal = Money{};
 				loan->arrears = 0.0;
+				settle_carry(*loan);
 				loan->default_days = 0;
 			}
 			group.credit_default_days = 0;

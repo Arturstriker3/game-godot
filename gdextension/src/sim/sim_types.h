@@ -1334,6 +1334,10 @@ struct WorldState;
 		double arrears = 0.0;
 		double rate_add = 0.0;
 		int default_days = 0;
+		// B5b (doc 3.1): juro diario ainda nao cobrado, inteiro no numerador
+		// pendente (unidades de 1/D tick, D = 365e9; sempre < 1 tick). Entra
+		// no save como INT; `money_total` nao o soma (nao e' dinheiro).
+		std::int64_t interest_carry = 0;
 	};
 
 	// F9: grupo/empresa com identidade. O nome vem do cliente (cultura de

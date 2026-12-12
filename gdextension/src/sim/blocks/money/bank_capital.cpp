@@ -598,6 +598,7 @@ void reassign_debt_claims(WorldState& ws, const std::string& from_bank,
 			const Money principal =
 				claim.principal.ticks > 0 ? claim.principal : Money{};
 			const double arrears = std::max(0.0, claim.arrears);
+			const std::int64_t carry = claim.interest_carry;
 			claims.erase(claims.begin()
 				+ static_cast<std::ptrdiff_t>(index));
 			if (principal.ticks == 0 && arrears <= 1e-9) {
@@ -606,6 +607,11 @@ void reassign_debt_claims(WorldState& ws, const std::string& from_bank,
 			BankLoan& target = loan_claim(claims, to_bank);
 			target.principal += principal;
 			target.arrears += arrears;
+			// B5b (doc 3.1): merge de claims soma os carries por modulo D; a
+			// parte inteira (<= 1 tick por merge) e' descartada, nunca vira
+			// principal.
+			target.interest_carry = merge_carries(
+				target.interest_carry, carry);
 		}
 	};
 	for (Group& group : ws.groups) {

@@ -261,25 +261,32 @@ TEST_CASE("money: rateio por maior-resto conserva o total") {
 
 TEST_CASE("money: juro com carry sub-tick") {
 	// Exemplo medido do doc 3.1: P = 9.312,00 (93.120.000 ticks), 0,4637% a.a.
+	// B5b: carry inteiro no numerador pendente (1/D tick, D = 365e9).
 	ogs::MoneyCarry carry;
 	const ogs::Money principal = ogs::Money::from_ticks(93120000);
 	const ogs::Money day1 = carry.accrue(principal, 0.004637);
 	CHECK(day1.ticks == 1183); // 0,1183 unidade cobrada
-	CHECK(carry.residual > 0.0);
-	CHECK(carry.residual < 1.0);
+	CHECK(carry.residual > 0);
+	CHECK(carry.residual < ogs::kMoneyCarryDenom);
+	CHECK(carry.residual == 2440000000LL); // 0,00668 tick em unidades de 1/D
 
 	std::int64_t charged = day1.ticks;
 	for (int day = 2; day <= 365; ++day) {
 		const ogs::Money today = carry.accrue(principal, 0.004637);
 		CHECK(today.ticks >= 1183);
 		CHECK(today.ticks <= 1184);
-		CHECK(carry.residual >= 0.0);
-		CHECK(carry.residual < 1.0);
+		CHECK(carry.residual >= 0);
+		CHECK(carry.residual < ogs::kMoneyCarryDenom);
 		charged += today.ticks;
 	}
-	// Em 365 d o total fecha em <= 1 tick do exato (431.797 ticks).
-	CHECK(charged >= 431797 - 1);
-	CHECK(charged <= 431797 + 1);
+	// B5b, identidade telescopica: 365 dias fecham EXATOS no total anual
+	// floor(365 * N / D) — o resto da divisao por 365 esta' dentro do carry,
+	// entao a diferenca para o exato e' sempre < 1 tick.
+	const std::int64_t annual_ticks = (std::int64_t{365} *
+		principal.ticks * 4637000LL) / ogs::kMoneyCarryDenom;
+	CHECK(annual_ticks == 431797);
+	CHECK(charged == annual_ticks);
+	CHECK(carry.residual < ogs::kMoneyCarryDenom);
 
 	// Juro diario < 1 tick: cobra zero ate' o carry completar o tick.
 	ogs::MoneyCarry tiny;
@@ -294,7 +301,7 @@ TEST_CASE("money: juro com carry sub-tick") {
 	// Taxa zero nao move nada e nao acumula resto.
 	ogs::MoneyCarry idle;
 	CHECK(idle.accrue(principal, 0.0).is_zero());
-	CHECK(idle.residual == 0.0);
+	CHECK(idle.residual == 0);
 }
 
 TEST_CASE("money: formatacao de display") {

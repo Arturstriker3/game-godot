@@ -57,6 +57,11 @@ void write_bank_claims(Array& out, const std::vector<BankLoan>& claims) {
 		row["arrears"] = std::max(0.0, claim.arrears);
 		row["rate_add"] = std::max(0.0, claim.rate_add);
 		row["default_days"] = std::max(0, claim.default_days);
+		// B5b (doc 3.1): carry de juro como INT no numerador pendente
+		// (unidades de 1/D tick). Nao e' dinheiro; nunca entra em money_total.
+		row["interest_carry"] = static_cast<long long>(
+			std::clamp<std::int64_t>(claim.interest_carry, 0,
+				kMoneyCarryDenom - 1));
 		out.append(row);
 	}
 }
@@ -77,6 +82,12 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 			double(row.get("principal", 0.0)));
 		const double arrears = std::max(0.0,
 			double(row.get("arrears", 0.0)));
+		// B5b (doc 3.1): carry ausente (save v47) = 0; leitura clampada em
+		// [0, D-1]. O valor e' INT no numerador pendente, nunca FLOAT.
+		const std::int64_t carry = std::clamp<std::int64_t>(
+			static_cast<std::int64_t>(static_cast<long long>(
+				row.get("interest_carry", 0))),
+			0, kMoneyCarryDenom - 1);
 		auto found = std::lower_bound(out.begin(), out.end(), bank_id,
 			[](const BankLoan& claim, const std::string& id) {
 				return claim.bank_id < id;
@@ -84,6 +95,10 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 		if (found != out.end() && found->bank_id == bank_id) {
 			found->principal += port_to_money(principal);
 			found->arrears += arrears;
+			// Merge do load: soma os carries por modulo D; a parte inteira
+			// (<= 1 tick) e' descartada, nunca vira principal.
+			found->interest_carry = merge_carries(
+				found->interest_carry, carry);
 			found->rate_add = std::max(found->rate_add,
 				std::max(0.0, double(row.get("rate_add", 0.0))));
 			found->default_days = std::max(found->default_days,
@@ -96,7 +111,14 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 		claim.arrears = arrears;
 		claim.rate_add = std::max(0.0, double(row.get("rate_add", 0.0)));
 		claim.default_days = std::max(0, int(row.get("default_days", 0)));
+		claim.interest_carry = carry;
 		out.insert(found, claim);
+	}
+	// B5b: claim sem principal nem atraso descarta o carry (doc 3.1).
+	for (BankLoan& claim : out) {
+		if (claim.principal.ticks <= 0 && claim.arrears <= 1e-9) {
+			claim.interest_carry = 0;
+		}
 	}
 }
 

@@ -920,7 +920,9 @@ TEST_CASE("R2b1: grupo paga juro com o deposito sacavel (pay_group_capped)") {
 	// O caminho REAL de producao e' `bank::phase` -> `pay_group_capped`
 	// (deposit::pay_group foi removido: so' o teste o chamava).
 	const double rate = ogs::bank::loan_rate(world.ws, "AAA");
-	const double interest = 400.0 * rate / ogs::bank::kDaysPerYear;
+	// B5b: juro quantizado em ticks (floor + carry do claim comecando em 0).
+	const double interest = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(400.0), rate));
 	REQUIRE(interest > 1e-9);
 	group.cash = 0.0;
 	group.debt = ogs::port_to_money(400.0);
@@ -948,8 +950,8 @@ TEST_CASE("R2b1: grupo paga juro com o deposito sacavel (pay_group_capped)") {
 	// identidade exata em vez de fingir que ela nao existe.
 	const double repaid = group.credit_repaid;
 	CHECK(repaid >= 0.0);
-	CHECK(bank.interest_income == Approx(
-		ogs::port_to_double(ogs::port_to_money(interest))));
+	// B5b: juro quantizado em ticks (nao ha mais poeira sub-tick no atraso).
+	CHECK(bank.interest_income == Approx(interest));
 	CHECK(ogs::port_to_double(group.debt_claims[0].principal) == Approx(400.0 - repaid));
 	CHECK(ogs::port_to_double(group.bank_deposit)
 		== Approx(400.0 - interest - repaid));
@@ -979,8 +981,11 @@ TEST_CASE("R2b1: grupo com dois credores paga cada juro ao banco do claim") {
 	ogs::Group& group = world.ws.groups.front();
 
 	const double rate = ogs::bank::loan_rate(world.ws, "AAA");
-	const double interest_pub = 600.0 * rate / ogs::bank::kDaysPerYear;
-	const double interest_pri = 400.0 * rate / ogs::bank::kDaysPerYear;
+	// B5b: juro quantizado em ticks (floor + carry de cada claim).
+	const double interest_pub = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(600.0), rate));
+	const double interest_pri = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(400.0), rate));
 	group.cash = interest_pub + interest_pri;
 	group.debt = ogs::port_to_money(1000.0);
 	group.credit_arrears = 0.0;
@@ -998,10 +1003,9 @@ TEST_CASE("R2b1: grupo com dois credores paga cada juro ao banco do claim") {
 	const int defaults = ogs::bank::phase(world.ws, &money_delta);
 
 	CHECK(defaults == 0);
-	CHECK(pub.interest_income == Approx(
-		ogs::port_to_double(ogs::port_to_money(interest_pub))));
-	CHECK(pri.interest_income == Approx(
-		ogs::port_to_double(ogs::port_to_money(interest_pri))));
+	// B5b: juro quantizado em ticks (floor + carry de cada claim).
+	CHECK(pub.interest_income == Approx(interest_pub));
+	CHECK(pri.interest_income == Approx(interest_pri));
 	// Juro nao e' capitalizado: principal e agregado ficam iguais.
 	CHECK(ogs::port_to_double(group.debt) == Approx(1000.0));
 	CHECK(group.credit_arrears == Approx(0.0));
@@ -1058,8 +1062,11 @@ TEST_CASE("R2b1: cidade com dois credores paga cada juro ao banco do claim") {
 	ogs::City& city = world.ws.cities.front();
 
 	const double rate = ogs::bank::loan_rate(world.ws, "AAA");
-	const double interest_pub = 600.0 * rate / ogs::bank::kDaysPerYear;
-	const double interest_pri = 400.0 * rate / ogs::bank::kDaysPerYear;
+	// B5b: juro quantizado em ticks (floor + carry de cada claim).
+	const double interest_pub = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(600.0), rate));
+	const double interest_pri = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(400.0), rate));
 	const double interest = interest_pub + interest_pri;
 	city.unified_cash = true;
 	city.firm_sub = interest;
@@ -1082,10 +1089,9 @@ TEST_CASE("R2b1: cidade com dois credores paga cada juro ao banco do claim") {
 	const int defaults = ogs::bank::phase(world.ws);
 
 	CHECK(defaults == 0);
-	CHECK(pub.interest_income == Approx(
-		ogs::port_to_double(ogs::port_to_money(interest_pub))));
-	CHECK(pri.interest_income == Approx(
-		ogs::port_to_double(ogs::port_to_money(interest_pri))));
+	// B5b: juro quantizado em ticks (floor + carry de cada claim).
+	CHECK(pub.interest_income == Approx(interest_pub));
+	CHECK(pri.interest_income == Approx(interest_pri));
 	CHECK(city.firm_debt == Approx(1000.0));
 	CHECK(city.firm_credit_arrears == Approx(0.0));
 	CHECK(ogs::port_to_double(city.firm_debt_claims[0].principal) == Approx(400.0));
@@ -1854,7 +1860,9 @@ TEST_CASE("R2b1 (A4): claim zerado nao bloqueia a renegociacao") {
 
 	const double rate = ogs::bank::loan_rate(world.ws, "AAA")
 		+ world.ws.crisis.credit_rate_add;
-	const double interest = 100000.0 * rate / ogs::bank::kDaysPerYear;
+	// B5b: juro quantizado em ticks (floor + carry do claim).
+	const double interest = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(100000.0), rate));
 	const double fee = world.ws.crisis.credit_penalty * 100000.0;
 
 	CHECK(ogs::bank::phase(world.ws) == 0);
@@ -2317,7 +2325,9 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		const double paid_target = 0.478357;
 		const double principal = 1e9;
 		const double rate = ogs::bank::loan_rate(world.ws, "AAA");
-		const double interest = principal * rate / ogs::bank::kDaysPerYear;
+		// B5b: juro quantizado em ticks (floor + carry do claim).
+		const double interest = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+			ogs::port_to_money(principal), rate));
 		const double working = 30.0
 			* ogs::balance::group_sheet(world.ws, culprit).daily_cost;
 		// Tomador grande e solvente no MESMO banco: impede que o default
@@ -2340,8 +2350,9 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		pub.deposits = ogs::port_to_money(1e12);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
+		// B5b: amortizacao = floor(receita x participacao) (doc 3.3).
 		CHECK(culprit.credit_repaid == Approx(
-			ogs::port_to_double(ogs::port_to_money(paid_target))));
+			ogs::port_to_double(ogs::Money::from_units_floor(paid_target))));
 		check_credit(world, pub.id, "default_after_amortization");
 	}
 
@@ -2432,22 +2443,45 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 	}
 
 	SUBCASE("7. merge de claims no load") {
+		// B5b: carry != 0 dos dois lados; o merge soma por modulo D e a parte
+		// inteira (<= 1 tick) e' descartada (doc 3.1).
+		const std::int64_t carry_a = 300000000000LL;
+		const std::int64_t carry_b = 100000000000LL;
+		REQUIRE(carry_a < ogs::kMoneyCarryDenom);
+		REQUIRE(carry_b < ogs::kMoneyCarryDenom);
 		ogs::save::Value rows = ogs::save::Value::make_array();
 		ogs::save::Value first = ogs::save::Value::make_object();
 		first["bank_id"] = "AAA/public";
 		first["principal"] = debt0;
 		first["arrears"] = arrears0;
+		first["interest_carry"] = static_cast<long long>(carry_a);
 		rows.append(first);
 		ogs::save::Value second = ogs::save::Value::make_object();
 		second["bank_id"] = "AAA/public";
 		second["principal"] = debt1;
 		second["arrears"] = 0.0;
+		second["interest_carry"] = static_cast<long long>(carry_b);
 		rows.append(second);
 		std::vector<ogs::BankLoan> out;
 		ogs::save::detail::load_bank_claims(out, rows);
 		REQUIRE(out.size() == 1);
 		CHECK(ogs::port_to_double(out[0].principal) == Approx(debt0 + debt1));
 		CHECK(out[0].arrears == Approx(arrears0));
+		CHECK(out[0].interest_carry
+			== (carry_a + carry_b) % ogs::kMoneyCarryDenom);
+
+		// Claim sem divida descarta o carry no load (doc 3.1).
+		ogs::save::Value closed = ogs::save::Value::make_array();
+		ogs::save::Value row = ogs::save::Value::make_object();
+		row["bank_id"] = "AAA/public";
+		row["principal"] = 0.0;
+		row["arrears"] = 0.0;
+		row["interest_carry"] = static_cast<long long>(carry_a);
+		closed.append(row);
+		std::vector<ogs::BankLoan> settled;
+		ogs::save::detail::load_bank_claims(settled, closed);
+		REQUIRE(settled.size() == 1);
+		CHECK(settled[0].interest_carry == 0);
 	}
 }
 

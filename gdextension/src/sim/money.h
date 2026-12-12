@@ -29,6 +29,10 @@
 #include <type_traits>
 #include <vector>
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h> // _umul128/_udiv128 (fallback 128 bits sem __int128)
+#endif
+
 namespace ogs {
 
 // 1 unidade = 10.000 ticks (tick = 0,0001). Doc 2.2: maior multiplo de 10 que
@@ -38,6 +42,11 @@ constexpr std::int64_t kMoneyScale = 10000;
 // Guarda de diagnostico (doc 2.3): acima disso a sonda/gate nao converte para
 // `float`; o save continua exato porque `Money` e' inteiro cru.
 constexpr std::int64_t kMoneyTicksSanity = (std::int64_t{1} << 52);
+
+// Denominador do carry de juro (doc 3.1, B5b): o resto da conta diaria fica em
+// unidades de 1/D tick, com D = 365 * 1e9. O carry vive em [0, D), portanto
+// sempre < 1 tick de dinheiro.
+constexpr std::int64_t kMoneyCarryDenom = 365 * std::int64_t{1000000000};
 
 // Dinheiro como agregado de um unico campo: `Money{}` e' zero e o valor so
 // entra por `from_ticks`/`from_units_double` (construcao explicita; nao existe
@@ -59,6 +68,11 @@ struct Money {
 	// (doc 2.4): 0,00005 unidade = 0,5 tick -> 1 tick; 0,00004 -> 0 ticks.
 	// NaN/inf/fora da faixa int64 e' estouro recusado, nunca clamp.
 	static Money from_units_double(double units);
+
+	// Porta "floor" (doc 3.3): a fracao multiplicada por uma participacao
+	// arredonda para BAIXO e o resto fica com o pagador. Usada so' na
+	// amortizacao por receita; o resto nunca vira carry.
+	static Money from_units_floor(double units);
 
 	// So display/status/diagnostico/log (doc 2.1). Nao use como caminho de
 	// calculo nem para comparar dinheiro.
@@ -115,6 +129,17 @@ inline Money Money::from_units_double(double units) {
 		detail::money_overflow("from_units_double");
 	}
 	return Money::from_ticks(static_cast<std::int64_t>(std::llround(scaled)));
+}
+
+inline Money Money::from_units_floor(double units) {
+	// Doc 3.3 (amortizacao por receita): floor(receita_ticks x participacao).
+	// A parte fracionaria de tick permanece com o pagador, entao nao ha carry.
+	const double scaled = std::floor(units * static_cast<double>(kMoneyScale));
+	constexpr double kInt64Top = 9223372036854775808.0; // 2^63
+	if (!std::isfinite(scaled) || scaled >= kInt64Top || scaled < -kInt64Top) {
+		detail::money_overflow("from_units_floor");
+	}
+	return Money::from_ticks(static_cast<std::int64_t>(scaled));
 }
 
 inline double Money::to_units_double() const {
@@ -307,37 +332,86 @@ inline std::vector<Money> split_largest_remainder(Money total,
 }
 
 // ---------------------------------------------------------------------------
-// Juro com carry sub-tick (doc 3.1): o resto < 1 tick fica com o devedor e so
-// e' cobrado no dia em que completa o tick. O carry e' estado LOCAL do agente
-// (double em [0,1)), nunca entra em `money_total` nem no save de dinheiro.
+// Juro com carry sub-tick (doc 3.1, B5b): o resto < 1 tick fica com o devedor e
+// so e' cobrado no dia em que completa o tick. O carry e' INTEIRO no numerador
+// pendente: unidades de 1/D tick (D = 365 * 1e9), logo 0 <= residual < D.
+// Nunca entra em `money_total`; entra no save como `BankLoan.interest_carry`.
 //
-//   juro = floor(P_ticks * taxa_anual / 365 + carry)
-//   carry' = P_ticks * taxa_anual / 365 + carry - juro
+//   juro_ticks = (P_ticks * r_nano + carry) / D
+//   carry'     = (P_ticks * r_nano + carry) % D
+//   r_nano     = llround(taxa_anual * 1e9)
 // ---------------------------------------------------------------------------
-struct MoneyCarry {
-	double residual = 0.0; // [0,1)
+namespace detail {
 
-	// `annual_rate` e' fracao anual (0,004637 = 0,4637% a.a.).
+// Produto P_ticks x r_nano em 128 bits + carry, dividido por D com resto. O
+// resultado (quociente) e' o juro em ticks; o resto volta ao carry. Nao usa
+// ponto flutuante em nenhum passo.
+inline void interest_divmod(std::int64_t principal_ticks,
+		std::int64_t rate_nano, std::int64_t carry, std::int64_t* whole,
+		std::int64_t* rest) {
+	assert(principal_ticks >= 0 && "interest_divmod: principal negativo");
+	assert(rate_nano >= 0 && "interest_divmod: taxa negativa");
+	assert(carry >= 0 && carry < kMoneyCarryDenom
+		&& "interest_divmod: carry fora de [0, D)");
+#if defined(_MSC_VER) && !defined(__clang__)
+	std::uint64_t high = 0;
+	std::uint64_t low = _umul128(
+		static_cast<std::uint64_t>(principal_ticks),
+		static_cast<std::uint64_t>(rate_nano), &high);
+	const std::uint64_t carry_u = static_cast<std::uint64_t>(carry);
+	low += carry_u;
+	if (low < carry_u) {
+		++high;
+	}
+	std::uint64_t remainder = 0;
+	const std::uint64_t quotient = _udiv128(high, low,
+		static_cast<std::uint64_t>(kMoneyCarryDenom), &remainder);
+	*whole = static_cast<std::int64_t>(quotient);
+	*rest = static_cast<std::int64_t>(remainder);
+#else
+	const unsigned __int128 total =
+		static_cast<unsigned __int128>(principal_ticks) *
+			static_cast<unsigned __int128>(rate_nano) +
+		static_cast<unsigned __int128>(carry);
+	*whole = static_cast<std::int64_t>(
+		total / static_cast<unsigned __int128>(kMoneyCarryDenom));
+	*rest = static_cast<std::int64_t>(
+		total % static_cast<unsigned __int128>(kMoneyCarryDenom));
+#endif
+}
+
+} // namespace detail
+
+struct MoneyCarry {
+	// [0, kMoneyCarryDenom): unidades de 1/D tick que ainda nao viraram tick.
+	std::int64_t residual = 0;
+
+	// `annual_rate` e' fracao anual (0,004637 = 0,4637% a.a.). Quantiza a taxa
+	// a 1e-9 a.a. e devolve o juro do dia em ticks inteiros; o resto fica em
+	// `residual`.
 	Money accrue(Money principal, double annual_rate);
 };
+
+// Merge de dois carries do mesmo credor (doc 3.1): soma por modulo D; a parte
+// inteira (<= 1 tick por merge) e' descartada, nunca vira principal.
+constexpr std::int64_t merge_carries(std::int64_t a, std::int64_t b) {
+	assert(a >= 0 && a < kMoneyCarryDenom);
+	assert(b >= 0 && b < kMoneyCarryDenom);
+	return (a + b) % kMoneyCarryDenom;
+}
 
 inline Money MoneyCarry::accrue(Money principal, double annual_rate) {
 	assert(principal.ticks >= 0 && "MoneyCarry: principal negativo");
 	assert(annual_rate >= 0.0 && "MoneyCarry: taxa negativa");
-	const long double exact = static_cast<long double>(principal.ticks) *
-		static_cast<long double>(annual_rate) / 365.0L +
-		static_cast<long double>(residual);
-	const long double whole = std::floor(exact);
-	residual = static_cast<double>(exact - whole);
-	// Protecao numerica: o resto tem de ficar em [0,1).
-	if (!(residual >= 0.0 && residual < 1.0)) {
-		residual = 0.0;
-	}
-	if (whole >= static_cast<long double>(std::numeric_limits<std::int64_t>::max()) ||
-			whole <= static_cast<long double>(std::numeric_limits<std::int64_t>::min())) {
-		detail::money_overflow("accrue");
-	}
-	return Money::from_ticks(static_cast<std::int64_t>(whole));
+	assert(residual >= 0 && residual < kMoneyCarryDenom
+		&& "MoneyCarry: carry fora de [0, D)");
+	const std::int64_t rate_nano = static_cast<std::int64_t>(
+		std::llround(std::max(0.0, annual_rate) * 1e9));
+	std::int64_t whole = 0;
+	std::int64_t rest = 0;
+	detail::interest_divmod(principal.ticks, rate_nano, residual, &whole, &rest);
+	residual = rest;
+	return Money::from_ticks(whole);
 }
 
 // ---------------------------------------------------------------------------

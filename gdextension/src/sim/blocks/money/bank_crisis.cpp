@@ -835,6 +835,10 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 			const Money debt_cut = b5a_take(claim.principal, take_debt);
 			const double debt_units = port_to_double(debt_cut);
 			claim.principal -= debt_cut;
+			// B5b (doc 3.1): claim baixado ate' zero descarta o carry.
+			if (claim.principal.ticks <= 0 && claim.arrears <= 1e-9) {
+				claim.interest_carry = 0;
+			}
 			bank.arrears = std::max(0.0, bank.arrears - take_arrears);
 			bank.loans -= b5a_take(bank.loans, debt_units);
 			bank.writeoffs += take_arrears + debt_units;
