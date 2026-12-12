@@ -10,6 +10,12 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/snapshot_replay.gd \
 ##     -- --in=snapshot.json --days=60 --out=resultado.json [--threads=0] [--ai=0|1]
 ##
+## LIMITACAO MEDIDA (R6, d66): um snapshot do mundo real de 179 nacoes
+## carregado aqui NAO reproduziu o gap de credito do dia seguinte (o
+## round-trip nao e' bit-exato com a IA ligada: o snapshot nao carrega todo o
+## estado de runtime). Para achar a operacao, rode a sonda DENTRO do run
+## longo; nao use este replay como prova de reproducao.
+##
 ## - `--in` e `--out` são obrigatórios; `--days` padrão 60; `--threads` padrão 0
 ##   (mesmo contrato de `set_sim_threads`: 0 deixa o núcleo decidir).
 ## - `--ai=1` liga a IA econômica do núcleo no replay (`set_ai_enabled(true)`,
