@@ -19,6 +19,7 @@
 #include "sim/central_bank.h"
 #include "sim/exchange.h"
 #include "sim/monetary.h"
+#include "sim/save_value.h"
 #include "sim/sim_core.h"
 #include "sim/treasury.h"
 
@@ -30,6 +31,11 @@
 using doctest::Approx;
 
 namespace {
+
+const ogs::save::Value& field(const ogs::save::Value& value, const char* key) {
+	static const ogs::save::Value kEmpty;
+	return value.get(key, kEmpty);
+}
 
 ogs::Group& group_of(ogs::WorldState& ws, const std::string& id) {
 	for (ogs::Group& group : ws.groups) {
@@ -100,8 +106,15 @@ TEST_CASE("dinheiro: fixture money_1n carrega nacao, cidades, bancos, orcamento 
 	CHECK(pub->share == Approx(0.45));
 	CHECK(pri->share == Approx(0.40));
 	CHECK(fgn->share == Approx(0.15));
-	CHECK(pub->cash == Approx(5000.0));
-	CHECK(pub->capital_target == Approx(1000.0));
+	// B5d: a fixture declara dinheiro em TICKS (INT) e o loader le pela porta
+	// unica (`Money::from_ticks`); as assercoes sao exatas, nao `Approx`.
+	CHECK(pub->cash == 5000.0);
+	CHECK(pub->capital == ogs::Money::from_ticks(50000000));
+	CHECK(pub->capital_target == 1000.0);
+	CHECK(pri->cash == 2000.0);
+	CHECK(pri->capital == ogs::Money::from_ticks(20000000));
+	CHECK(fgn->cash == 500.0);
+	CHECK(fgn->capital == ogs::Money::from_ticks(5000000));
 	CHECK(fgn->owner_kind == "foreign");
 	CHECK(fgn->owner_nation == "BBB");
 	// Rework bancario ligado nas 3 camadas (R2a/R2b) e o BoP ligado.
@@ -114,7 +127,7 @@ TEST_CASE("dinheiro: fixture money_1n carrega nacao, cidades, bancos, orcamento 
 	// Tesouro nacional ligado com o saldo declarado (o resto do orcamento
 	// nasce do `start_month`, nao de numero inventado).
 	CHECK(world.ws.national_treasury);
-	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(1000.0));
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == 1000.0);
 	// Moedas: XGS (reserva, peg) e AAA_CR (flutuante, taxa base 2,0).
 	REQUIRE(world.ws.currencies.size() == 2);
 	const int aaa = currency_index(world.ws, "AAA_CR");
@@ -127,7 +140,73 @@ TEST_CASE("dinheiro: fixture money_1n carrega nacao, cidades, bancos, orcamento 
 	const ogs::Building* mill = world.building("BANK_MILL");
 	REQUIRE(mill != nullptr);
 	CHECK(mill->owner == "national:AAA_FIRMS");
-	CHECK(mill->profit == Approx(10.0));
+	CHECK(mill->profit == 10.0);
+}
+
+TEST_CASE("dinheiro: a fixture money_1n declara as folhas monetarias em TICKS (INT)") {
+	// B5d: dinheiro da fixture e' tick inteiro (unidade do save v48). A
+	// varredura abaixo reprova se alguem voltar a declarar a folha em FLOAT -
+	// o loader aceita por compatibilidade, mas a fixture do bloco e' exata.
+	ogs::save::Value root;
+	std::string error;
+	REQUIRE_MESSAGE(ogs::save::parse_json_file(
+		ogs::test::block_fixture_path("money_1n.json"), root, error), error);
+
+	std::string outside;
+	const auto require_int = [&outside](const ogs::save::Value& value,
+			const std::string& path) {
+		// Ausente = default do struct (nao e' folha da fixture); declarada
+		// monetaria, tem de ser INT.
+		if (value.get_type() != ogs::save::Value::NIL
+				&& value.get_type() != ogs::save::Value::INT) {
+			outside += "\n  " + path;
+		}
+	};
+	const ogs::save::Value& cities = field(root, "cities");
+	for (int index = 0; index < cities.size(); ++index) {
+		const ogs::save::Value& row = cities[index];
+		for (const char* key : {"firm_cash", "service_cash",
+				"government_budget"}) {
+			require_int(field(row, key),
+				"cities[" + std::to_string(index) + "]." + key);
+		}
+	}
+	const ogs::save::Value& buildings = field(root, "buildings");
+	for (int index = 0; index < buildings.size(); ++index) {
+		require_int(field(buildings[index], "opex"),
+			"buildings[" + std::to_string(index) + "].opex");
+	}
+	const ogs::save::Value& groups = field(root, "groups");
+	for (int index = 0; index < groups.size(); ++index) {
+		require_int(field(groups[index], "cash"),
+			"groups[" + std::to_string(index) + "].cash");
+	}
+	const ogs::save::Value& money = field(root, "money");
+	const ogs::save::Value& banks = field(money, "banks");
+	for (int index = 0; index < banks.size(); ++index) {
+		const ogs::save::Value& row = banks[index];
+		for (const char* key : {"cash", "capital", "capital_target"}) {
+			require_int(field(row, key),
+				"money.banks[" + std::to_string(index) + "]." + key);
+		}
+	}
+	const ogs::save::Value& balance = field(field(money, "treasury"),
+		"balance");
+	for (const auto& entry : balance.entries()) {
+		require_int(entry.second, "money.treasury.balance." + entry.first);
+	}
+	CHECK_MESSAGE(outside.empty(),
+		"folhas monetarias em FLOAT na fixture:" << outside);
+
+	// E o valor carrega exato: 5.000 unidades = 50.000.000 ticks.
+	ogs::test::BlockWorld world("money_1n.json");
+	const ogs::Bank* pub = ogs::bank::find(world.ws, "AAA",
+		ogs::bank::kRolePublic);
+	REQUIRE(pub != nullptr);
+	CHECK(pub->cash == 5000.0);
+	CHECK(pub->capital.ticks == 50000000);
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == 1000.0);
+	CHECK(group_of(world.ws, "AAA_FIRMS").cash == 1000.0);
 }
 
 TEST_CASE("dinheiro: taxa do emprestimo = taxa basica da moeda + spread da politica") {
@@ -181,19 +260,21 @@ TEST_CASE("dinheiro: lend cria deposito bancario, respeita o limite e recusa sem
 	REQUIRE(ogs::bank::lend(world.ws, "AAA_FIRMS", limit * 2.5, &granted,
 		&error));
 	CHECK(error.empty());
-	CHECK(granted == Approx(limit));
+	CHECK(granted == limit);
 	// O emprestimo cria DEPOSITO (dinheiro bancario): `money_total` sobe pelo
 	// concedido e o passivo do banco cresce junto (D_l).
-	CHECK(world.core.money_total() - money_before == Approx(granted));
-	CHECK(firms.cash == Approx(1000.0 + granted));
-	CHECK(ogs::port_to_double(firms.debt) == Approx(granted));
+	CHECK(world.core.money_total() - money_before == granted);
+	CHECK(firms.cash == 1000.0 + granted);
+	// B5d: os dois lados do lancamento saem do MESMO numero quantizado.
+	const ogs::Money disbursed = ogs::port_to_money(granted);
+	CHECK(firms.debt == disbursed);
 	REQUIRE(firms.debt_claims.size() == 1);
-	CHECK(ogs::port_to_double(firms.debt_claims[0].principal) == Approx(granted));
+	CHECK(firms.debt_claims[0].principal == disbursed);
 	const ogs::Bank* lender = ogs::bank::find_id(world.ws,
 		firms.debt_claims[0].bank_id);
 	REQUIRE(lender != nullptr);
-	CHECK(ogs::port_to_double(lender->loans) == Approx(granted));
-	CHECK(ogs::port_to_double(lender->deposits) == Approx(granted));
+	CHECK(lender->loans == disbursed);
+	CHECK(lender->deposits == disbursed);
 
 	// Grupo sem lucro: recusa por limite e nada e' criado.
 	double refused = 99.0;
@@ -232,10 +313,11 @@ TEST_CASE("dinheiro: a capacidade nova do banco limita o desembolso") {
 	double granted = 0.0;
 	std::string error;
 	REQUIRE(ogs::bank::lend(world.ws, "AAA_FIRMS", 500.0, &granted, &error));
-	CHECK(granted == Approx(100.0));
-	CHECK(ogs::port_to_double(private_bank.loans) == Approx(100.0));
-	CHECK(ogs::port_to_double(private_bank.deposits) == Approx(100.0));
-	CHECK(world.core.money_total() - money_before == Approx(100.0));
+	CHECK(granted == 100.0);
+	const ogs::Money disbursed = ogs::port_to_money(granted);
+	CHECK(private_bank.loans == disbursed);
+	CHECK(private_bank.deposits == disbursed);
+	CHECK(world.core.money_total() - money_before == granted);
 }
 
 TEST_CASE("dinheiro: lend_city financia o caixa das firmas e registra o claim") {
@@ -247,18 +329,19 @@ TEST_CASE("dinheiro: lend_city financia o caixa das firmas e registra o claim") 
 	double granted = 0.0;
 	std::string error;
 	REQUIRE(ogs::bank::lend_city(world.ws, "BANK", 300.0, &granted, &error));
-	CHECK(granted == Approx(300.0));
-	CHECK(city.firm_debt == Approx(300.0));
-	CHECK(city.private_total() - private_before == Approx(300.0));
+	CHECK(granted == 300.0);
+	CHECK(city.firm_debt == 300.0);
+	CHECK(city.private_total() - private_before == granted);
+	const ogs::Money disbursed = ogs::port_to_money(granted);
 	REQUIRE(city.firm_debt_claims.size() == 1);
-	CHECK(ogs::port_to_double(city.firm_debt_claims[0].principal) == Approx(300.0));
+	CHECK(city.firm_debt_claims[0].principal == disbursed);
 	const ogs::Bank* bank = ogs::bank::find_id(world.ws,
 		city.firm_debt_claims[0].bank_id);
 	REQUIRE(bank != nullptr);
 	CHECK(bank->role == ogs::bank::kRolePublic);
-	CHECK(ogs::port_to_double(bank->loans) == Approx(300.0));
-	CHECK(ogs::port_to_double(bank->deposits) == Approx(300.0));
-	CHECK(world.core.money_total() - money_before == Approx(300.0));
+	CHECK(bank->loans == disbursed);
+	CHECK(bank->deposits == disbursed);
+	CHECK(world.core.money_total() - money_before == granted);
 
 	// Cidade desconhecida e valor invalido sao recusados sem tocar o estado.
 	double refused = 1.0;
@@ -281,21 +364,21 @@ TEST_CASE("dinheiro: sweep move o excesso das regioes e o claim fecha com o fund
 
 	CHECK(world.city("BANK").private_total() == 0.0);
 	CHECK(world.city("TOWN").private_total() == 0.0);
-	CHECK(bank_cash_total(world.ws) - cash_before == Approx(1700.0));
-	CHECK(funding_total(world.ws) == Approx(1700.0));
+	CHECK(bank_cash_total(world.ws) - cash_before == 1700.0);
+	CHECK(funding_total(world.ws) == 1700.0);
 	// O claim do depositante e o D_f do banco sao o MESMO dinheiro.
 	CHECK(ogs::bank::deposit_claims_total(world.ws)
-		== Approx(funding_total(world.ws)));
+		== funding_total(world.ws));
 	// O caixa do mundo nao muda: so' troca de bolso (regiao -> banco).
-	CHECK(world.core.money_total() == Approx(money_before));
+	CHECK(world.core.money_total() == money_before);
 	// O grupo sem custo medido fica com o caixa (nao ha "excesso" a varrer).
-	CHECK(group_of(world.ws, "AAA_FIRMS").cash == Approx(group_before));
+	CHECK(group_of(world.ws, "AAA_FIRMS").cash == group_before);
 
 	// Repetir o dia nao duplica o sweep (nao ha mais excesso).
 	const double funding_once = funding_total(world.ws);
 	world.core.phase_bank_deposits();
-	CHECK(funding_total(world.ws) == Approx(funding_once));
-	CHECK(world.core.money_total() == Approx(money_before));
+	CHECK(funding_total(world.ws) == funding_once);
+	CHECK(world.core.money_total() == money_before);
 }
 
 TEST_CASE("dinheiro: capitalizacao publica mensal paga do Tesouro e conserva dinheiro") {
@@ -313,17 +396,17 @@ TEST_CASE("dinheiro: capitalizacao publica mensal paga do Tesouro e conserva din
 
 	// Aporte de 10% do saldo disponivel: 100 sai do Tesouro e vira caixa e
 	// capital do banco. Nenhum dinheiro e' criado.
-	CHECK(ogs::port_to_double(public_bank.capital) == Approx(100.0));
-	CHECK(public_bank.cash == Approx(5100.0));
-	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(900.0));
+	CHECK(public_bank.capital == ogs::Money::from_ticks(1000000));
+	CHECK(public_bank.cash == 5100.0);
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == 900.0);
 	CHECK(public_bank.seed_scale == Approx(1.0));
-	CHECK(world.ws.treasury_spent_total == Approx(100.0));
-	CHECK(world.core.money_total() == Approx(money_before));
+	CHECK(world.ws.treasury_spent_total == 100.0);
+	CHECK(world.core.money_total() == money_before);
 
 	// Alvo atingido: a segunda passada nao paga de novo.
 	ogs::bank::capitalize_public_monthly(world.ws);
-	CHECK(ogs::port_to_double(public_bank.capital) == Approx(100.0));
-	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(900.0));
+	CHECK(public_bank.capital == ogs::Money::from_ticks(1000000));
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == 900.0);
 }
 
 TEST_CASE("dinheiro: inject_capital privado sai da poupanca e conserva dinheiro") {
@@ -339,19 +422,19 @@ TEST_CASE("dinheiro: inject_capital privado sai da poupanca e conserva dinheiro"
 	double paid = 0.0;
 	std::string error;
 	CHECK(ogs::bank::inject_capital(world.ws, "AAA",
-		ogs::bank::kRolePrivate, 200.0, &paid, &error) == Approx(200.0));
-	CHECK(paid == Approx(200.0));
-	CHECK(private_bank.cash == Approx(2200.0));
-	CHECK(ogs::port_to_double(private_bank.capital) == Approx(2200.0));
-	CHECK(city.pop.savings == Approx(100.0));
-	CHECK(city.pop.stratum_savings[4] == Approx(100.0));
-	CHECK(world.core.money_total() == Approx(money_before));
+		ogs::bank::kRolePrivate, 200.0, &paid, &error) == 200.0);
+	CHECK(paid == 200.0);
+	CHECK(private_bank.cash == 2200.0);
+	CHECK(private_bank.capital == ogs::Money::from_ticks(22000000));
+	CHECK(city.pop.savings == 100.0);
+	CHECK(city.pop.stratum_savings[4] == 100.0);
+	CHECK(world.core.money_total() == money_before);
 
 	// Pedido acima da poupanca paga so' o que existe (nunca cria dinheiro).
 	CHECK(ogs::bank::inject_capital(world.ws, "AAA",
-		ogs::bank::kRolePrivate, 500.0, &paid, &error) == Approx(100.0));
+		ogs::bank::kRolePrivate, 500.0, &paid, &error) == 100.0);
 	CHECK(city.pop.savings == 0.0);
-	CHECK(world.core.money_total() == Approx(money_before));
+	CHECK(world.core.money_total() == money_before);
 }
 
 TEST_CASE("dinheiro: phase_credit cobra juro e amortiza destruindo deposito") {
@@ -379,8 +462,8 @@ TEST_CASE("dinheiro: phase_credit cobra juro e amortiza destruindo deposito") {
 	CHECK(deposits_after < deposits_before);
 	CHECK(deposits_after == 0.0);
 	const double observed = world.core.money_total() - money_before;
-	CHECK(observed == Approx(-(deposits_before - deposits_after)));
-	CHECK(delta == Approx(observed));
+	CHECK(observed == -(deposits_before - deposits_after));
+	CHECK(delta == observed);
 	// O juro do dia consumiu parte do deposito antes da amortizacao: sobra um
 	// residuo de divida menor que um dia de juro, nunca capitalizada calada.
 	CHECK(ogs::port_to_double(group_of(world.ws, "AAA_FIRMS").debt) < 1.0);
@@ -413,8 +496,8 @@ TEST_CASE("dinheiro: resolucao de claims move o claim sem criar nem destruir din
 	CHECK(ogs::bank::deposit_claims_total(world.ws)
 		== Approx(claims_before - cut));
 	CHECK(ogs::bank::deposit_claims_total(world.ws)
-		== Approx(funding_total(world.ws)));
-	CHECK(world.core.money_total() == Approx(money_before));
+		== funding_total(world.ws));
+	CHECK(world.core.money_total() == money_before);
 
 	// Carteira de divida: o credor que sai passa a divida ao comprador.
 	double granted = 0.0;
@@ -446,10 +529,10 @@ TEST_CASE("dinheiro: resolucao de claims move o claim sem criar nem destruir din
 		+ world.city("TOWN").claim_total();
 	ogs::bank::reassign_claims(world.ws, from, to);
 	CHECK(world.city("BANK").claim_total() + world.city("TOWN").claim_total()
-		== Approx(city_claims_before).epsilon(1e-9));
-	CHECK(world.core.money_total() == Approx(money_after_lend));
+		== city_claims_before);
+	CHECK(world.core.money_total() == money_after_lend);
 	CHECK(ogs::bank::deposit_claims_total(world.ws)
-		== Approx(funding_total(world.ws)));
+		== funding_total(world.ws));
 }
 
 TEST_CASE("dinheiro: orcamento regional rateia o Tesouro e a reconciliacao conserva dinheiro") {
@@ -462,28 +545,28 @@ TEST_CASE("dinheiro: orcamento regional rateia o Tesouro e a reconciliacao conse
 
 	// Rateio por populacao com piso por regiao: 75% / 25% de 1.000. Sem a
 	// camada urbana (sem `CityGov`) a fatia de obras fica nos servicos.
-	CHECK(limit_total == Approx(1000.0));
-	CHECK(bank_city.regional_budget_limit_month == Approx(750.0));
-	CHECK(town.regional_budget_limit_month == Approx(250.0));
-	CHECK(bank_city.government_budget == Approx(750.0));
-	CHECK(town.government_budget == Approx(250.0));
+	CHECK(limit_total == 1000.0);
+	CHECK(bank_city.regional_budget_limit_month == 750.0);
+	CHECK(town.regional_budget_limit_month == 250.0);
+	CHECK(bank_city.government_budget == 750.0);
+	CHECK(town.government_budget == 250.0);
 	// A dotacao e' LIMITE, nao carteira: o dinheiro continua no Tesouro.
-	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(1000.0));
-	CHECK(world.core.money_total() == Approx(money_before));
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == 1000.0);
+	CHECK(world.core.money_total() == money_before);
 
 	// A regiao gasta 100 pagando a um grupo: o dinheiro sai do contador e
 	// entra no caixa do grupo; a reconciliacao da fase fiscal debita o
 	// Tesouro pelo mesmo valor (o total nao muda).
 	bank_city.government_budget -= 100.0;
 	group_of(world.ws, "AAA_FIRMS").cash += 100.0;
-	CHECK(world.core.money_total() == Approx(money_before + 100.0));
+	CHECK(world.core.money_total() == money_before + 100.0);
 	world.core.phase_fiscal();
-	CHECK(ogs::treasury::balance(world.ws, "AAA") == Approx(900.0));
-	CHECK(bank_city.regional_budget_spent_month == Approx(100.0));
+	CHECK(ogs::treasury::balance(world.ws, "AAA") == 900.0);
+	CHECK(bank_city.regional_budget_spent_month == 100.0);
 	CHECK(ogs::treasury::balance(world.ws, "AAA")
 		+ group_of(world.ws, "AAA_FIRMS").cash
-		== Approx(1000.0 + 1000.0));
-	CHECK(world.core.money_total() == Approx(money_before));
+		== 2000.0);
+	CHECK(world.core.money_total() == money_before);
 }
 
 TEST_CASE("dinheiro: cambio flutuante respeita a banda e o peg segue a paridade") {

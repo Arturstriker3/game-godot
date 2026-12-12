@@ -38,6 +38,33 @@ double number(const save::Value& value, const char* key, double fallback = 0.0) 
 	return item.get_type() == save::Value::NIL ? fallback : double(item);
 }
 
+// B5d: folha MONETARIA da fixture. A UNIDADE e' declarada pela propria
+// fixture (`"money_ticks": true`): nesse modo o save v48 manda e um valor INT
+// e' lido como TICK por `from_ticks` (sem passar por `double`). Sem a chave a
+// fixture antiga continua em UNIDADES (INT e FLOAT iguais ao `number`), para
+// nao reinterpretar os milhares de valores ja' congelados dos outros blocos.
+bool g_money_in_ticks = false;
+
+double money_value(const save::Value& item, double fallback) {
+	switch (item.get_type()) {
+	case save::Value::NIL:
+		return fallback;
+	case save::Value::INT:
+		if (g_money_in_ticks) {
+			return ogs::port_to_double(ogs::Money::from_ticks(
+				static_cast<std::int64_t>(static_cast<long long>(item))));
+		}
+		return double(item);
+	default:
+		return double(item);
+	}
+}
+
+double money_units(const save::Value& value, const char* key,
+		double fallback = 0.0) {
+	return money_value(field(value, key), fallback);
+}
+
 bool flag(const save::Value& value, const char* key, bool fallback = false) {
 	const save::Value& item = field(value, key);
 	return item.get_type() == save::Value::NIL ? fallback : bool(item);
@@ -114,6 +141,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 	if (!save::parse_json_file(path, root, error)) {
 		throw std::runtime_error("block_world: " + error + " (" + path + ")");
 	}
+	// B5d: unidade das folhas monetarias declarada pela fixture. Sem a chave,
+	// INT continua em UNIDADES (as fixtures dos outros blocos nao mudam).
+	g_money_in_ticks = flag(root, "money_ticks");
 
 	// Mundo ATIVO e em modo mundo. O dia 0 e' o inicial; a fixture pode abrir
 	// noutro dia (ex.: dentro de uma janela de safra) e o teste chama
@@ -266,9 +296,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// parcela do trabalho sobre `city.gdp`; a fixture de teste declara o
 		// valor porque as fases economicas (producao/comercio) nao rodam aqui.
 		city.gdp = number(row, "gdp", city.gdp);
-		city.firm_cash = number(row, "firm_cash");
-		city.service_cash = number(row, "service_cash");
-		city.government_budget = number(row, "government_budget");
+		city.firm_cash = money_units(row, "firm_cash");
+		city.service_cash = money_units(row, "service_cash");
+		city.government_budget = money_units(row, "government_budget");
 		Pop& pop = city.pop;
 		pop.population = city.simulation_population;
 		pop.dependents = pop.population;
@@ -341,7 +371,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		}
 		building.jobs = number(row, "jobs", building.jobs);
 		building.wage = number(row, "wage", building.wage);
-		building.opex = number(row, "opex", building.opex);
+		building.opex = money_units(row, "opex", building.opex);
 		// F9.3: livro do predio declarado (andaime do credito). O limite usa o
 		// patrimonio do grupo, que soma `capital_per_capacity x capacidade`;
 		// a fixture declara o valor para o caso ser verificavel no papel. Sem
@@ -366,17 +396,17 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		group.name = text(row, "name", group.id);
 		group.origin_nation = text(row, "origin_nation");
 		group.sector = text(row, "sector");
-		group.cash = number(row, "cash");
+		group.cash = money_units(row, "cash");
 		group.state_owned = flag(row, "state_owned");
 		// F9.3 (B5): divida, lucro a distribuir e o deposito de funding do
 		// grupo entram declarados. O credito normal cria esses campos pelas
 		// portas publicas; aqui a fixture pode abrir o mundo com eles para o
 		// caso comecar de um estado conhecido. Ausente = default do struct.
-		group.debt = ogs::port_to_money(number(row, "debt",
+		group.debt = ogs::port_to_money(money_units(row, "debt",
 			ogs::port_to_double(group.debt)));
-		group.distributable = number(row, "distributable",
+		group.distributable = money_units(row, "distributable",
 			group.distributable);
-		group.bank_deposit = ogs::port_to_money(number(row,
+		group.bank_deposit = ogs::port_to_money(money_units(row,
 			"bank_deposit", ogs::port_to_double(group.bank_deposit)));
 		group.deposit_bank_id = text(row, "deposit_bank_id",
 			group.deposit_bank_id);
@@ -389,8 +419,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			if (claim.bank_id.empty()) {
 				continue;
 			}
-			claim.principal = ogs::port_to_money(number(claim_row, "principal"));
-			claim.arrears = number(claim_row, "arrears");
+			claim.principal = ogs::port_to_money(money_units(claim_row,
+				"principal"));
+			claim.arrears = money_units(claim_row, "arrears");
 			claim.rate_add = number(claim_row, "rate_add");
 			group.debt_claims.push_back(std::move(claim));
 		}
@@ -1229,20 +1260,20 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				bank.owner_nation);
 			bank.share = number(row, "share", bank.share);
 			bank.currency = text(row, "currency", bank.currency);
-			bank.cash = number(row, "cash", bank.cash);
-			bank.capital = ogs::port_to_money(number(row, "capital",
+			bank.cash = money_units(row, "cash", bank.cash);
+			bank.capital = ogs::port_to_money(money_units(row, "capital",
 				ogs::port_to_double(bank.capital)));
-			bank.loans = ogs::port_to_money(number(row, "loans",
+			bank.loans = ogs::port_to_money(money_units(row, "loans",
 				ogs::port_to_double(bank.loans)));
-			bank.arrears = number(row, "arrears", bank.arrears);
-			bank.deposits = ogs::port_to_money(number(row, "deposits",
+			bank.arrears = money_units(row, "arrears", bank.arrears);
+			bank.deposits = ogs::port_to_money(money_units(row, "deposits",
 				ogs::port_to_double(bank.deposits)));
-			bank.deposits_funding = ogs::port_to_money(number(row,
+			bank.deposits_funding = ogs::port_to_money(money_units(row,
 				"deposits_funding",
 				ogs::port_to_double(bank.deposits_funding)));
-			bank.bc_borrowing = number(row, "bc_borrowing",
+			bank.bc_borrowing = money_units(row, "bc_borrowing",
 				bank.bc_borrowing);
-			bank.capital_target = number(row, "capital_target",
+			bank.capital_target = money_units(row, "capital_target",
 				bank.capital_target);
 			bank.capital_ratio_target = number(row, "capital_ratio_target",
 				bank.capital_ratio_target);
@@ -1262,13 +1293,13 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				const save::Value& balance = field(treasury, "balance");
 				for (const auto& entry : balance.entries()) {
 					if (entry.second.get_type() != save::Value::NIL) {
-						ws.nation_treasury[entry.first] =
-							ogs::port_to_money(double(entry.second));
+						ws.nation_treasury[entry.first] = ogs::port_to_money(
+							money_value(entry.second, 0.0));
 					}
 				}
-				ws.treasury_collected_total = number(treasury,
+				ws.treasury_collected_total = money_units(treasury,
 					"collected_total", ws.treasury_collected_total);
-				ws.treasury_spent_total = number(treasury,
+				ws.treasury_spent_total = money_units(treasury,
 					"spent_total", ws.treasury_spent_total);
 			} else {
 				ws.national_treasury = false;

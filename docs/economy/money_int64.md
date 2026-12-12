@@ -945,13 +945,12 @@ global) e `bool` — ver §4.2.1:
     {"path": "cities[*].service_profit_month", "role": "accumulator"},
     {"path": "cities[*].government_budget", "role": "cash|limit"},
     {"path": "city_gov[*].cash", "role": "cash|limit"},
-    {"path": "treasury.nation_treasury.*", "role": "signed"},
+    {"path": "treasury.nations.*", "role": "signed"},
     {"path": "world.foreign_cash", "role": "signed"},
-    {"path": "fx.currencies.*.reserves", "role": "cash"},
+    {"path": "fx.currencies.*.reserves", "role": "memo"},
     {"path": "fx.currencies.*.funded", "role": "bool"},
-    {"path": "buildings[*].revenue", "role": "accumulator"},
-    {"path": "buildings[*].profit", "role": "accumulator"},
     {"path": "buildings[*].opex", "role": "accumulator"},
+    {"path": "buildings[*].wage_arrears", "role": "obligation"},
     {"path": "cities[*].pop.savings", "role": "cash"},
     "..."
   ]

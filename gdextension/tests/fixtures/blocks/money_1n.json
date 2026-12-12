@@ -1,10 +1,11 @@
 {
   "meta": {
     "id": "money_1n",
-    "purpose": "Fixture sintetica do bloco B5 (Dinheiro, F9.3). NAO e dado de jogo: 1 nacao (AAA), 2 cidades (BANK capital, TOWN pequena), 2 bens, 3 bancos por papel (publico, privado, estrangeiro), Tesouro nacional com orcamento regional, 2 moedas (XGS de reserva e AAA_CR flutuante) e 2 grupos privados (AAA_FIRMS com o predio BANK_MILL de lucro declarado 10/dia e AAA_LOSS sem lucro declarado). Existe para exercitar, por portas publicas e de forma deterministica, credito (limite/capacidade, lend/lend_city), sweep de depositos, capitalizacao/e capital, resolucao de claims, orcamento (fiscal/treasury) e cambio (fx/exchange/bop). Cada numero e andaime de teste: foi escolhido para o invariante ser verificavel no papel. Documentacao: docs/economy/blocks/README.md (7.31).",
+    "purpose": "Fixture sintetica do bloco B5 (Dinheiro, F9.3). NAO e dado de jogo: 1 nacao (AAA), 2 cidades (BANK capital, TOWN pequena), 2 bens, 3 bancos por papel (publico, privado, estrangeiro), Tesouro nacional com orcamento regional, 2 moedas (XGS de reserva e AAA_CR flutuante) e 2 grupos privados (AAA_FIRMS com o predio BANK_MILL de lucro declarado 10/dia e AAA_LOSS sem lucro declarado). Existe para exercitar, por portas publicas e de forma deterministica, credito (limite/capacidade, lend/lend_city), sweep de depositos, capitalizacao/e capital, resolucao de claims, orcamento (fiscal/treasury) e cambio (fx/exchange/bop). Cada numero e andaime de teste: foi escolhido para o invariante ser verificavel no papel. Dinheiro em TICKS (INT de 1e-4, money_ticks: true), a unidade do save v48; preco, taxa e paridade continuam em unidades (double). Documentacao: docs/economy/blocks/README.md (7.31).",
     "docs": "docs/economy/blocks/README.md"
   },
   "day": 0,
+  "money_ticks": true,
   "seed_public_bank": false,
   "regional_cash": true,
   "products": {
@@ -24,8 +25,8 @@
       "center": [1000, 1000],
       "population": 60000,
       "simulation_population": 60000,
-      "firm_cash": 1000,
-      "service_cash": 200,
+      "firm_cash": 10000000,
+      "service_cash": 2000000,
       "government_budget": 0,
       "markets": {
         "wheat": {"price": 40, "stock": 0},
@@ -41,8 +42,8 @@
       "center": [1400, 1000],
       "population": 20000,
       "simulation_population": 20000,
-      "firm_cash": 400,
-      "service_cash": 100,
+      "firm_cash": 4000000,
+      "service_cash": 1000000,
       "government_budget": 0,
       "markets": {
         "wheat": {"price": 40, "stock": 0},
@@ -60,7 +61,7 @@
       "output_scale": 1.0,
       "jobs": 10.0,
       "wage": 1.0,
-      "opex": 0.0,
+      "opex": 0,
       "profit": 10.0,
       "capital_per_capacity": 0.0
     }
@@ -71,14 +72,14 @@
       "name": "Firmas AAA",
       "origin_nation": "AAA",
       "sector": "private",
-      "cash": 1000.0
+      "cash": 10000000
     },
     {
       "id": "AAA_LOSS",
       "name": "Firmas sem lucro",
       "origin_nation": "AAA",
       "sector": "private",
-      "cash": 1000.0
+      "cash": 10000000
     }
   ],
   "external_rework": {
@@ -127,9 +128,9 @@
         "owner_kind": "state",
         "share": 0.45,
         "currency": "AAA_CR",
-        "cash": 5000.0,
-        "capital": 5000.0,
-        "capital_target": 1000.0
+        "cash": 50000000,
+        "capital": 50000000,
+        "capital_target": 10000000
       },
       {
         "nation": "AAA",
@@ -139,8 +140,8 @@
         "owner_kind": "national",
         "share": 0.40,
         "currency": "AAA_CR",
-        "cash": 2000.0,
-        "capital": 2000.0
+        "cash": 20000000,
+        "capital": 20000000
       },
       {
         "nation": "AAA",
@@ -151,8 +152,8 @@
         "owner_nation": "BBB",
         "share": 0.15,
         "currency": "AAA_CR",
-        "cash": 500.0,
-        "capital": 500.0
+        "cash": 5000000,
+        "capital": 5000000
       }
     ],
     "treasury": {
@@ -161,7 +162,7 @@
       "floor_fraction": 0.5,
       "works_share": 0.35,
       "maintenance_share": 0.5,
-      "balance": {"AAA": 1000.0}
+      "balance": {"AAA": 10000000}
     }
   }
 }

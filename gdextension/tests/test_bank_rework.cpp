@@ -2025,56 +2025,87 @@ void zero_credit(ogs::test::PocketWorld& world) {
 	}
 }
 
-double claim_principal_to(const ogs::WorldState& ws,
+// B5d: a simetria do credito e' igualdade EXATA de ticks (int64), sem
+// tolerancia: Sigma bank.loans == Sigma debt dos tomadores == Sigma
+// claim.principal, depois de CADA operacao de credito. `City::firm_debt`
+// ainda e' `double` (a migracao do bloco local e' a B5e); todo escritor
+// quantiza UMA vez na porta, entao a leitura usa o MESMO numero quantizado.
+std::int64_t claim_principal_ticks(const ogs::WorldState& ws,
 		const std::string& bank_id) {
-	double total = 0.0;
+	std::int64_t total = 0;
 	for (const ogs::Group& group : ws.groups) {
 		for (const ogs::BankLoan& claim : group.debt_claims) {
 			if (claim.bank_id == bank_id) {
-				total += ogs::port_to_double(claim.principal);
+				total += claim.principal.ticks;
 			}
 		}
 	}
 	for (const ogs::City& city : ws.cities) {
 		for (const ogs::BankLoan& claim : city.firm_debt_claims) {
 			if (claim.bank_id == bank_id) {
-				total += ogs::port_to_double(claim.principal);
+				total += claim.principal.ticks;
 			}
 		}
 	}
 	return total;
 }
 
-double bank_loans_of(const ogs::WorldState& ws, const std::string& bank_id) {
+std::int64_t bank_loans_ticks(const ogs::WorldState& ws,
+		const std::string& bank_id) {
 	const auto found = ws.banks.find(bank_id);
-	return found == ws.banks.end() ? 0.0 : ogs::port_to_double(found->second.loans);
+	return found == ws.banks.end() ? 0 : found->second.loans.ticks;
+}
+
+std::int64_t total_loans_ticks(const ogs::WorldState& ws) {
+	std::int64_t total = 0;
+	for (const auto& row : ws.banks) {
+		total += row.second.loans.ticks;
+	}
+	return total;
+}
+
+std::int64_t total_debt_ticks(const ogs::WorldState& ws) {
+	std::int64_t total = 0;
+	for (const ogs::Group& group : ws.groups) {
+		total += group.debt.ticks;
+	}
+	for (const ogs::City& city : ws.cities) {
+		total += ogs::port_to_money(city.firm_debt).ticks;
+	}
+	return total;
 }
 
 void check_credit(const ogs::test::PocketWorld& world,
 		const std::string& bank_id, const char* site, bool with_claims = true) {
-	const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
-		world.core.money_total());
-	const double gap = book.bank_loans - book.group_debt;
-	const double loans = bank_loans_of(world.ws, bank_id);
-	const double claims = claim_principal_to(world.ws, bank_id);
-	CHECK_MESSAGE(std::abs(gap) < 1e-9,
-		site << ": banco-vs-tomadores gap=" << gap);
+	const std::int64_t loans_total = total_loans_ticks(world.ws);
+	const std::int64_t debt_total = total_debt_ticks(world.ws);
+	CHECK_MESSAGE(loans_total == debt_total,
+		site << ": banco-vs-tomadores loans=" << loans_total
+			<< " debt=" << debt_total
+			<< " delta_ticks=" << (loans_total - debt_total));
 	if (with_claims) {
-		CHECK_MESSAGE(std::abs(loans - claims) < 1e-9,
-			site << ": loans-vs-claims gap=" << (loans - claims));
+		const std::int64_t loans = bank_loans_ticks(world.ws, bank_id);
+		const std::int64_t claims = claim_principal_ticks(world.ws, bank_id);
+		CHECK_MESSAGE(loans == claims,
+			site << ": loans-vs-claims bank=" << bank_id
+				<< " loans=" << loans << " claims=" << claims
+				<< " delta_ticks=" << (loans - claims));
 	}
 }
 
 void check_all_banks(const ogs::test::PocketWorld& world, const char* site) {
-	const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
-		world.core.money_total());
-	CHECK_MESSAGE(std::abs(book.bank_loans - book.group_debt) < 1e-9,
-		site << ": banco-vs-tomadores gap=" << (book.bank_loans - book.group_debt));
+	const std::int64_t loans_total = total_loans_ticks(world.ws);
+	const std::int64_t debt_total = total_debt_ticks(world.ws);
+	CHECK_MESSAGE(loans_total == debt_total,
+		site << ": banco-vs-tomadores loans=" << loans_total
+			<< " debt=" << debt_total
+			<< " delta_ticks=" << (loans_total - debt_total));
 	for (const auto& row : world.ws.banks) {
-		const double claims = claim_principal_to(world.ws, row.first);
-		CHECK_MESSAGE(std::abs(ogs::port_to_double(row.second.loans) - claims) < 1e-9,
-			site << ": bank=" << row.first << " loans-vs-claims gap="
-				<< (ogs::port_to_double(row.second.loans) - claims));
+		const std::int64_t claims = claim_principal_ticks(world.ws, row.first);
+		CHECK_MESSAGE(row.second.loans.ticks == claims,
+			site << ": bank=" << row.first
+				<< " loans=" << row.second.loans.ticks << " claims=" << claims
+				<< " delta_ticks=" << (row.second.loans.ticks - claims));
 	}
 }
 

@@ -414,6 +414,62 @@ TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v47)") {
 	CHECK(double(slot) == 0.0);
 }
 
+TEST_CASE("save/dinheiro: dia 1 do mundo de bolso aceita foreign_cash ASSINADO (9.1a)") {
+	// Doc 7.6/9.1: o gate de 90 d abre o dia 1 com o exterior financiando a
+	// importacao — `foreign_cash` NEGATIVO. O load tem de aceitar a conta
+	// assinada (lista fechada: `foreign_cash` e `treasury.nations.*`) e
+	// recusar, nomeando, uma conta de CAIXA comum negativa.
+	ogs::test::PocketWorld source;
+	source.ws.day = 1;
+	source.ws.foreign_cash = ogs::port_to_money(-928122843.62);
+	save::Value document = pocket_document(source);
+
+	ogs::test::PocketWorld target;
+	REQUIRE(target.ws.active);
+	save::from_value(target.ws, target.core, document);
+	CHECK(target.ws.active);
+	CHECK(save::money_load_diagnostics().errors == 0);
+	CHECK(target.ws.day == 1);
+	CHECK(target.ws.foreign_cash.ticks < 0);
+	CHECK(target.ws.foreign_cash == source.ws.foreign_cash);
+	CHECK(target.core.money_total() == source.core.money_total());
+
+	// A MESMA folha assinada continua valendo no dia 1 depois do round-trip.
+	save::Value roundtrip = pocket_document(target);
+	ogs::test::PocketWorld reloaded;
+	REQUIRE(reloaded.ws.active);
+	save::from_value(reloaded.ws, reloaded.core, roundtrip);
+	CHECK(reloaded.ws.active);
+	CHECK(reloaded.ws.foreign_cash.ticks < 0);
+	CHECK(save::money_load_diagnostics().errors == 0);
+
+	// Conta de caixa comum (conta bancaria da cidade) negativa no MESMO
+	// documento: o guardiao recusa o save e nomeia a conta — o sinal so' e'
+	// legal na lista fechada.
+	save::Value broken = pocket_document(source);
+	save::Value& cities = broken["cities"];
+	REQUIRE(cities.get_type() == save::Value::ARRAY);
+	REQUIRE(cities.size() > 0);
+	save::Value& accounts = cities[0]["bank_accounts"];
+	if (accounts.get_type() != save::Value::ARRAY) {
+		accounts = save::Value::make_array();
+	}
+	save::Value account = save::Value::make_object();
+	account["bank_id"] = "AAA/public";
+	account["firm"] = -5.0;
+	account["service"] = 0.0;
+	accounts.append(account);
+	ogs::test::PocketWorld refused;
+	REQUIRE(refused.ws.active);
+	save::from_value(refused.ws, refused.core, broken);
+	CHECK_FALSE(refused.ws.active);
+	const save::MoneyLoadDiagnostics& diagnostics =
+		save::money_load_diagnostics();
+	REQUIRE(diagnostics.errors >= 1);
+	CHECK(diagnostics.code == save::kMoneyNegativeAccount);
+	CHECK(diagnostics.path == "cities[*].bank_accounts[*].firm");
+}
+
 TEST_CASE("save/dinheiro: load real recusa folha migrada invalida e aceita a limpa") {
 	ogs::test::PocketWorld source;
 	save::Value document = pocket_document(source);
