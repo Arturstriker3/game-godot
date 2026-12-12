@@ -149,6 +149,12 @@ var _days := 365
 ## séries do dia congelado. Aborta depois de N tentativas do mesmo dia
 ## (`--max-stall=N`, padrão 3; `OGS_C1_MAX_STALL` para o runner).
 var _max_stall := 3
+# Diagnostico (env/arg): grava o snapshot do FIM de um dia arbitrario para
+# replay curto. Desligado por padrao (`_save_at_day < 0`): nenhum arquivo e
+# escrito e o mundo roda bit a bit como hoje.
+var _save_at_day := -1
+var _save_path := ""
+var _saved_day := false
 var _property := false
 # E2/E3 (D-119): braço "sem energia" do A/B, só medição (`--power=0`). Reproduz
 # o mundo do controle (c6_gate_base) no código de hoje: sem o dado de energia
@@ -849,11 +855,20 @@ func _init() -> void:
 		_max_stall = maxi(1, int(OS.get_environment("OGS_C1_MAX_STALL")))
 	if OS.get_environment("OGS_C1_OUT") != "":
 		_out = OS.get_environment("OGS_C1_OUT")
+	# Diagnostico: snapshot do fim de um dia para replay curto.
+	if OS.get_environment("OGS_C1_SAVE_AT_DAY") != "":
+		_save_at_day = int(OS.get_environment("OGS_C1_SAVE_AT_DAY"))
+	if OS.get_environment("OGS_C1_SAVE_PATH") != "":
+		_save_path = OS.get_environment("OGS_C1_SAVE_PATH")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--days="):
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--max-stall="):
 			_max_stall = maxi(1, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--save-at-day="):
+			_save_at_day = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--save-path="):
+			_save_path = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--property="):
 			_property = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--power="):
@@ -5516,6 +5531,17 @@ func _run() -> void:
 		else:
 			same_day_retries = 0
 		day_before = day_now
+		# Diagnostico: grava o snapshot do FIM do dia pedido (antes do dia
+		# seguinte, que e' o que viola). Sem `--save-at-day`, inerte.
+		if _save_at_day > 0 and day_now == _save_at_day and not _saved_day:
+			_saved_day = true
+			var save_path := _save_path
+			if save_path.is_empty():
+				save_path = _out.get_base_dir().path_join(
+					"credfix_save%d.json" % day_now)
+			var save_ok: bool = sim.to_snapshot_file(save_path)
+			print("[c1] save d%d: %s (%s)"
+				% [day_now, save_path, "ok" if save_ok else "FALHOU"])
 		var _status_start := Time.get_ticks_usec() if _profile else 0
 		var status: Dictionary = sim.get_status()
 		if _profile:

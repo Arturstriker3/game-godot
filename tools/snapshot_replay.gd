@@ -48,6 +48,17 @@ func _init() -> void:
 			_threads = maxi(0, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--ai="):
 			_ai = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--env="):
+			# Diagnostico: liga sondas do nucleo (ex.: OGS_LOANS_LEDGER_TRACE=1)
+			# no processo do replay. Aceita varias separadas por virgula:
+			# `--env=OGS_A=1,OGS_B=1`. Sem `--env`, o ambiente nao muda.
+			for pair: String in arg.split("=", true, 1)[1].split(",", true):
+				var eq := pair.find("=")
+				if eq >= 0:
+					OS.set_environment(pair.substr(0, eq),
+						pair.substr(eq + 1))
+				elif not pair.is_empty():
+					OS.set_environment(pair, "1")
 
 	if _in == "":
 		print("[replay] FALHA: --in=<snapshot.json> e obrigatorio")
