@@ -517,3 +517,32 @@ frota) - e o documento nao autoriza mexer nisso.
 - Fora de escopo desta leva: `state`/tesouro como tomador, i18n, UI,
   `decisions.json`, renegociacao nova (a D-126 continua valendo para o claim
   inteiro).
+
+---
+
+## 11. Arquitetura: modulo unico de credito
+
+Decisao do dono, 12/12. Duas notas; valem para o desenho desta pagina e para
+as levas seguintes.
+
+**11.1 Creditos por perfil, nunca por caminho paralelo.**
+Capacidade (§12 do `wholesale_payer.md`), safra (§13 / este documento) e os
+perfis futuros (construcao/moradia na R7, frota na R8) sao **PERFIS de um
+modulo unico de credito**, nao sistemas de credito separados. Todos usam a
+mesma tubulacao - `bank.loans`/`bank.claims` e `group.debt` -, a mesma
+amortizacao por fracao de receita (§3.5; `bank_period.cpp:735-780`), o mesmo
+default (cfa67681; `bank_period.cpp:784-860`) e as mesmas invariantes I1-I6
+(§7). O que varia entre perfis e' apenas elegibilidade e dimensionamento
+(quem pede, quando, quanto), declarados no proprio perfil. **Proibido** criar
+caminho de credito paralelo por setor: nada de banco/claim/amortizacao/
+contador proprios por atividade. Em particular, commodities e agro **nunca
+divergem** na semantica de divida - mesmo claim, mesmo servicing, mesmo
+calote.
+
+**11.2 Valvula plano B para o pico de plantio (registrada, nao acionada).**
+Se, depois do credito ligado, o pico de plantio seguir patologico (§9, K1/K2
+e o `--agri-diag`), a alavanca e' reduzir a **amplitude** sazonal por cultura
+nas `definitions` - suavizar a janela/curva rumo a mediana. E' knob de
+**DADOS**, nunca de engine: nenhuma regra de credito, limite ou invariante
+muda por causa disso. A sazonalidade em si **fica** - o baseline convive com
+ela (50,74% de casamento de fosfato).
