@@ -2,6 +2,7 @@
 
 #include "economy_sim.h"
 #include "sim/balance.h"
+#include "sim/bank_crisis.h"
 #include "sim/profiling.h"
 #include "sim/sim_constants.h"
 #include "sim/stock.h"
@@ -1040,6 +1041,38 @@ Dictionary EconomySim::get_status() {
 			refused.append(entry);
 		}
 		reopen["refused"] = refused;
+		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Serie
+		// diaria = os campos de FLUXO do dia (`fund_today`, `fund_today_events`)
+		// que o harness grava por dia + o estoque acumulado e o uso do teto de
+		// 0,25% do PIB. `tesouro_teto` aparece em `refused` quando um teto
+		// barrou a capitalizacao (nada mutado).
+		reopen["fund_enabled"] = ws_.banks_rework.capacity_fund;
+		reopen["fund_allocated"] = ws_.capacity_fund_allocated;
+		reopen["fund_treasury_paid"] = ws_.capacity_fund_treasury;
+		reopen["fund_debt_raised"] = ws_.capacity_fund_debt;
+		reopen["fund_events"] = ws_.capacity_fund_events;
+		reopen["fund_today"] = ws_.capacity_fund_today;
+		reopen["fund_today_events"] = ws_.capacity_fund_events_today;
+		double fund_stock = 0.0;
+		double fund_gdp = 0.0;
+		Array fund_nations;
+		for (const auto& row : ws_.capacity_fund_stock) {
+			const double gdp = bank_crisis::nation_gdp(ws_, row.first);
+			fund_stock += row.second;
+			fund_gdp += gdp;
+			Dictionary entry;
+			entry["nation"] = String(row.first.c_str());
+			entry["stock"] = row.second;
+			entry["today"] = ws_.capacity_fund_nation_today.count(row.first)
+				? ws_.capacity_fund_nation_today.at(row.first) : 0.0;
+			entry["gdp"] = gdp;
+			entry["pct_gdp"] = gdp > 1e-9 ? row.second / gdp : 0.0;
+			fund_nations.append(entry);
+		}
+		reopen["fund_stock_total"] = fund_stock;
+		reopen["fund_pct_gdp"] =
+			fund_gdp > 1e-9 ? fund_stock / fund_gdp : 0.0;
+		reopen["fund_nations"] = fund_nations;
 		root["reopen_credit"] = reopen;
 	}
 

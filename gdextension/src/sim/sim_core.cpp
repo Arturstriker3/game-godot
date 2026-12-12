@@ -403,11 +403,25 @@ void SimCore::set_banks_rework(const BanksRework& cfg) {
 	br.charter_max_pct_gdp = std::max(0.0, br.charter_max_pct_gdp);
 	br.charter_max_treasury_months = std::max(0.0,
 		br.charter_max_treasury_months);
+	// §12.6.3-C (R6): o fundo de capitalizacao so' existe com os depositos
+	// (e' o mesmo `capacity()` que ele destrava). Teto/fracao/piso sao
+	// declarados; valor invalido cai no default de jogo.
+	if (br.capacity_fund && (!br.enabled || !br.deposits)) {
+		add_error("banks.capacity_fund requer banks.enabled e banks.deposits");
+		br.capacity_fund = false;
+	}
+	br.capacity_fund_max_pct_gdp = std::clamp(
+		br.capacity_fund_max_pct_gdp, 0.0, 1.0);
+	br.capacity_fund_ticket_frac = std::clamp(
+		br.capacity_fund_ticket_frac, 0.0, 1.0);
+	br.capacity_fund_floor_days = std::max(0.0,
+		br.capacity_fund_floor_days);
 	if (!br.enabled) {
 		// OFF: nenhuma sub-flag ligada e nenhum campo novo e escrito.
 		br.capital = false;
 		br.deposits = false;
 		br.resolution = false;
+		br.capacity_fund = false;
 		br.seed_source = "disabled";
 	} else if (prev_seed_source == "loaded_save") {
 		// Mundo carregado: continua sem seed retroativo, qualquer que seja a
@@ -1083,6 +1097,9 @@ void SimCore::prologue() {
 
 void SimCore::phase_reset() {
 	// 2. Zera os fluxos do dia.
+	// §12.6.3-C (R6): base M0 do dia para a valvula de 1%/dia do fundo de
+	// capitalizacao (mesma contagem canonica do `money_total`).
+	ws_.m0_last = money_total();
 	// §12 (R6): carimba o dia do credito de capacidade (earmark do dia) e zera
 	// o contador por nacao/dia do cap anti-explosao.
 	ws_.reopen_credit_roll_day();

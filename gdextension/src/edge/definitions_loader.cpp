@@ -847,6 +847,19 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		charter.get("max_pct_gdp", 0.005));
 	banks.charter_max_treasury_months = double(
 		charter.get("max_treasury_months", 3.0));
+	// §12.6.3-C (R6): fundo de capitalizacao do banco publico para o credito
+	// de capacidade. Default COMPILADO ligado? Nao: o default de jogo e' o
+	// `rework.json`; um definitions sem o bloco mantem o fundo desligado e o
+	// mundo de antes bit a bit.
+	const Dictionary capacity_fund =
+		banks_block.get("capacity_fund", Dictionary());
+	banks.capacity_fund = bool(capacity_fund.get("enabled", false));
+	banks.capacity_fund_max_pct_gdp = double(
+		capacity_fund.get("max_pct_gdp", 0.0025));
+	banks.capacity_fund_ticket_frac = double(
+		capacity_fund.get("ticket_frac", 0.10));
+	banks.capacity_fund_floor_days = double(
+		capacity_fund.get("floor_days", 3.0));
 	sim_core_.set_banks_rework(banks);
 	if (banks.enabled && !enabled) {
 		UtilityFunctions::push_error(

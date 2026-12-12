@@ -5641,6 +5641,17 @@ func _run() -> void:
 					reopen_day.get("phos_credit_earmark_total", 0.0)),
 				"phos_spendable_total": float(
 					reopen_day.get("phos_spendable_total", 0.0)),
+				# §12.6.3-C (R6): fundo de capitalizacao do banco publico —
+				# serie DIARIA (fluxo/eventos do dia) + estoque acumulado e o
+				# uso do teto de 0,25% do PIB. `refused` (inclui tesouro_teto)
+				# vai no `final` do bloco reopen_credit.
+				"fund_today": float(reopen_day.get("fund_today", 0.0)),
+				"fund_today_events": int(
+					reopen_day.get("fund_today_events", 0)),
+				"fund_stock_total": float(
+					reopen_day.get("fund_stock_total", 0.0)),
+				"fund_pct_gdp": float(
+					reopen_day.get("fund_pct_gdp", 0.0)),
 			})
 		if _fuel_diag and day_now == 1:
 			# F0 (D-123): retrato do dia 1 — antes de qualquer obra da IA.

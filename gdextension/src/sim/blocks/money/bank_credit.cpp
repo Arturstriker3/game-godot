@@ -11,7 +11,9 @@
 
 #include "../../balance.h"
 #include "../../bank_crisis.h"
+#include "../../central_bank.h"
 #include "../../monetary.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +85,184 @@ void record_loan(WorldState& ws, std::vector<BankLoan>& claims, Bank& bank,
 	BankLoan& claim = loan_claim(claims, bank.id);
 	claim.principal += amount;
 	claim.rate_add = offer_rate(ws, bank) - loan_rate(ws, bank.nation);
+}
+
+// §12.6.5 (R6): teto DIARIO de emissao da parcela de divida do fundo de
+// capitalizacao: `kControlledEmissionShareOfM0` (1% do M0/dia), o MESMO teto
+// do LoLR da C6. Moeda sem BC (dolarizado/sem moeda propria) e' divida
+// externa (`external_bonds`) e nao emite: o estoque do fundo (0,25% do PIB)
+// e' o teto declarado para esse ramo.
+double capacity_debt_room(const WorldState& ws, const std::string& nation) {
+	const std::string code = currency_of_nation(ws, nation);
+	if (code.empty()) {
+		return 1e18;
+	}
+	if (std::find(ws.fx_no_policy_nations.begin(),
+			ws.fx_no_policy_nations.end(), nation)
+			!= ws.fx_no_policy_nations.end()) {
+		return 1e18;
+	}
+	const auto state = ws.monetary.find(code);
+	if (state == ws.monetary.end()) {
+		return 1e18;
+	}
+	int index = -1;
+	for (std::size_t slot = 0; slot < ws.currencies.size(); ++slot) {
+		if (ws.currencies[slot].code == code) {
+			index = static_cast<int>(slot);
+			break;
+		}
+	}
+	if (index < 0) {
+		return 1e18;
+	}
+	const central_bank::MoneyAllocation money =
+		central_bank::allocate_money(ws, ws.m0_last);
+	const double m0 = index < static_cast<int>(money.by_currency.size())
+		? std::max(0.0,
+			money.by_currency[static_cast<std::size_t>(index)])
+		: 0.0;
+	const double cap = monetary::kControlledEmissionShareOfM0 * m0;
+	return std::max(0.0, cap - std::max(0.0, state->second.emission_today));
+}
+
+enum class FundOutcome { kNotNeeded, kApplied, kRefused };
+
+// O fundo so' age com o bloco ligado, os depositos (o `capacity()` que ele
+// destrava) e o Tesouro Nacional (o pagador). Sem isso, o `lend` de
+// capacidade segue o caminho de hoje bit a bit.
+bool capacity_fund_active(const WorldState& ws) {
+	const BanksRework& br = ws.banks_rework;
+	return br.capacity_fund && br.enabled && br.deposits
+		&& treasury::enabled(ws);
+}
+
+// §12.6.3-C (R6): capitaliza o banco PUBLICO pelo gap EXATO do pedido de
+// capacidade (`needed`), sob demanda, imediatamente antes do desembolso.
+// Earmark: o capital injetado e' exatamente o que o `lend` seguinte precisa,
+// entao `equity/target - loans` fica ~0 e nenhum outro emprestimo entra no
+// mesmo dia com ele. `kNotNeeded` = o capital nao era o gargalo (nada
+// mutado); `kRefused` = um teto do §12.6.5 barrou (nada mutado, o motivo vai
+// em `error` e vira o contador `tesouro_teto`).
+FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
+		std::string* error) {
+	const BanksRework& br = ws.banks_rework;
+	if (!capacity_fund_active(ws)) {
+		return FundOutcome::kNotNeeded;
+	}
+	if (bank.role != kRolePublic || !credit_bank_present(bank)) {
+		return FundOutcome::kNotNeeded;  // privado/estrangeiro: vale so' A/B
+	}
+	const double target = bank.capital_ratio_target > 0.0
+		? bank.capital_ratio_target : br.dividend_target_ratio;
+	if (!(target > 1e-9) || !(needed > 1e-9)) {
+		return FundOutcome::kNotNeeded;
+	}
+	ws.reopen_credit_roll_day();  // normaliza a janela dia/mes do fundo
+	const double equity_before = equity(bank);
+	const double loans = std::max(0.0, bank.loans);
+	if (equity_before / target - loans + 1e-9 >= needed) {
+		return FundOutcome::kNotNeeded;  // capital nao trava
+	}
+	// Gap de capital do pedido (§12.6.3): target x (loans + pedido) - equity.
+	const double gap = std::max(0.0,
+		target * (loans + needed) - equity_before);
+	if (gap <= 1e-9) {
+		return FundOutcome::kNotNeeded;
+	}
+	// A injecao tambem sobe o CAIXA (cash+capital): ela destrava liquidez na
+	// mesma proporcao gap/min_reserve. Se nem depois disso o banco comporta o
+	// pedido, o capital nao era o gargalo e nada e' alocado (I9).
+	const double min_reserve = std::max(0.0,
+		br.liquidity_min_reserve_ratio);
+	const double liquidity_hr = min_reserve > 1e-9
+		? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
+			- total_deposits(bank))
+		: 1e18;
+	const double liquidity_after = min_reserve > 1e-9
+		? liquidity_hr + gap / min_reserve : 1e18;
+	if (liquidity_after + 1e-9 < needed) {
+		return FundOutcome::kNotNeeded;
+	}
+	const std::string& nation = bank.nation;
+	// Teto de ESTOQUE: 0,25% do PIB anual do modelo, por nacao. Sem PIB
+	// declarado o teto nao e' verificavel: o fundo nao age (nada inventado).
+	const double gdp = bank_crisis::nation_gdp(ws, nation);
+	if (!(gdp > 1e-9)) {
+		if (error != nullptr) {
+			*error = "fundo sem PIB";
+		}
+		return FundOutcome::kRefused;
+	}
+	const double stock = [&ws, &nation]() {
+		const auto found = ws.capacity_fund_stock.find(nation);
+		return found == ws.capacity_fund_stock.end() ? 0.0 : found->second;
+	}();
+	if (stock + gap > br.capacity_fund_max_pct_gdp * gdp + 1e-9) {
+		if (error != nullptr) {
+			*error = "fundo de capitalizacao no teto";
+		}
+		return FundOutcome::kRefused;
+	}
+	// Teto de CAIXA por mes: a fracao declarada do disponivel acima do piso de
+	// `floor_days` de gasto publico (os mesmos numeros do
+	// `capitalize_public_monthly`), acumulada no mes.
+	const double balance = treasury::balance(ws, nation);
+	const double day = static_cast<double>(std::max(1, ws.day));
+	const double daily_spend = std::max(0.0, ws.treasury_spent_total / day);
+	const double floor = br.capacity_fund_floor_days * daily_spend;
+	const double cash_available = std::max(0.0, balance - floor);
+	const double month_allow = br.capacity_fund_ticket_frac * cash_available;
+	const double month_used = [&ws, &nation]() {
+		const auto found = ws.capacity_fund_month_cash.find(nation);
+		return found == ws.capacity_fund_month_cash.end()
+			? 0.0 : found->second;
+	}();
+	const double cash_room = std::max(0.0, month_allow - month_used);
+	const double cash_plan = std::min(gap,
+		std::min(cash_available, cash_room));
+	const double debt_plan = gap - cash_plan;
+	const double debt_room = capacity_debt_room(ws, nation);
+	if (debt_plan > debt_room + 1e-9) {
+		if (error != nullptr) {
+			*error = "fundo de capitalizacao no teto";
+		}
+		return FundOutcome::kRefused;
+	}
+	// 1. Transferencia (Dinheiro constante): Tesouro debita, banco credita
+	// caixa+capital. 2. Divida publica pelo resto (D-138: o Tesouro carrega o
+	// saldo negativo via titulo; com BC o BC monetiza e registra emissao).
+	double paid_cash = 0.0;
+	if (cash_plan > 1e-9) {
+		paid_cash = treasury::spend(ws, nation, cash_plan);
+	}
+	const double debt = gap - paid_cash;
+	double raised = 0.0;
+	if (debt > 1e-9) {
+		raised = bank_crisis::rescue_with_debt(ws, nation, debt, nullptr);
+	}
+	if (paid_cash + raised + 1e-9 < gap) {
+		// Defensivo: os tetos foram checados ANTES de mutar; `rescue_with_debt`
+		// entrega o valor inteiro. Se um dia nao entregar, nao deixa capital
+		// parcial: o pedido falha e o chamador nao reabre.
+		if (error != nullptr) {
+			*error = "fundo de capitalizacao incompleto";
+		}
+		return FundOutcome::kRefused;
+	}
+	bank.cash += gap;
+	bank.capital += gap;
+	ws.capacity_fund_allocated += gap;
+	ws.capacity_fund_treasury += paid_cash;
+	ws.capacity_fund_debt += raised;
+	ws.capacity_fund_stock[nation] += gap;
+	ws.capacity_fund_month_cash[nation] += paid_cash;
+	ws.capacity_fund_today += gap;
+	ws.capacity_fund_nation_today[nation] += gap;
+	ws.capacity_fund_day = ws.day;
+	++ws.capacity_fund_events;
+	++ws.capacity_fund_events_today;
+	return FundOutcome::kApplied;
 }
 
 } // namespace
@@ -220,6 +400,14 @@ const char* reopen_credit_refusal_reason(const std::string& error) {
 	if (error == "sem limite de credito") {
 		return "banco_sem_limite";
 	}
+	// §12.6.3-C (R6): recusa dos TETOS do fundo de capitalizacao (estoque,
+	// caixa/mes ou emissao/dia). Contador proprio: nao e' falta de capital do
+	// banco nem falta de liquidez.
+	if (error == "fundo de capitalizacao no teto"
+			|| error == "fundo sem PIB"
+			|| error == "fundo de capitalizacao incompleto") {
+		return "tesouro_teto";
+	}
 	return "banco_outro";
 }
 
@@ -301,6 +489,7 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 	}
 	// §12.3.2: o portão de capacidade passa o limite projetado; sem override o
 	// limite é o de sempre (lucro do último dia), bit a bit.
+	const bool capacity_gate = limit_override != nullptr;
 	const double limit = limit_override != nullptr
 		? std::max(0.0, *limit_override) : credit_limit(ws, *group);
 	if (limit <= 1e-9) {
@@ -314,6 +503,17 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 		// R2b2: com depositos o credor e' o banco de menor taxa COM capacidade.
 		// Sem nenhum, recusa — nao se cai no lender() (que ignoraria a folga).
 		bank = choose_credit_bank(ws, group->origin_nation);
+		if (bank == nullptr && capacity_gate && capacity_fund_active(ws)) {
+			// §12.6.3-C: sem banco com folga, o FUNDO pode capitalizar o banco
+			// PUBLICO da nacao sob demanda. Sem publico presente o fundo e'
+			// inerte e a recusa continua a de hoje.
+			Bank* public_bank = find_mut(ws, group->origin_nation,
+				kRolePublic);
+			if (public_bank != nullptr
+					&& credit_bank_present(*public_bank)) {
+				bank = public_bank;
+			}
+		}
 		if (bank == nullptr) {
 			if (error != nullptr) {
 				*error = "sem capacidade de credito";
@@ -333,6 +533,23 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 	const double tightening = bank_crisis::credit_factor(ws, *bank);
 	double granted = std::min(amount, limit * tightening);
 	if (claims_mode(ws)) {
+		// §12.6.3-C (R6): se o CAPITAL do banco publico e' o gargalo para ESTE
+		// pedido, o fundo injeta o gap exato (earmark por pedido) antes do
+		// desembolso e o lend segue na mesma chamada. Pedido que nem passaria
+		// no tudo-ou-nada nao capitaliza nada (I9).
+		if (capacity_gate && granted > 1e-9
+				&& (min_amount <= 0.0
+					|| granted + 1e-9 >= min_amount)) {
+			std::string fund_error;
+			const FundOutcome outcome = capacity_fund_top_up(ws, *bank,
+				granted, &fund_error);
+			if (outcome == FundOutcome::kRefused) {
+				if (error != nullptr) {
+					*error = fund_error;
+				}
+				return false;
+			}
+		}
 		// R2b2: a capacidade NOVA do banco limita o desembolso.
 		granted = std::min(granted, capacity(ws, *bank));
 	}

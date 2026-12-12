@@ -585,6 +585,34 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			reopen_refused.append(entry);
 		}
 		block["reopen_credit_refused"] = reopen_refused;
+		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Acumulados
+		// e estoque por nacao (base do teto de 0,25% do PIB); o fluxo do dia e
+		// o acumulado de CAIXA do mes sobrevivem ao save no meio do dia.
+		block["capacity_fund_allocated"] = ws.capacity_fund_allocated;
+		block["capacity_fund_treasury"] = ws.capacity_fund_treasury;
+		block["capacity_fund_debt"] = ws.capacity_fund_debt;
+		block["capacity_fund_events"] = ws.capacity_fund_events;
+		block["capacity_fund_day"] = ws.capacity_fund_day;
+		block["capacity_fund_today"] = ws.capacity_fund_today;
+		block["capacity_fund_events_today"] =
+			ws.capacity_fund_events_today;
+		block["capacity_fund_month"] = ws.capacity_fund_month;
+		Array fund_stock = make_array();
+		for (const auto& row : ws.capacity_fund_stock) {
+			Dictionary entry = make_object();
+			entry["nation"] = sim_str(row.first.c_str());
+			entry["value"] = row.second;
+			fund_stock.append(entry);
+		}
+		block["capacity_fund_stock"] = fund_stock;
+		Array fund_month = make_array();
+		for (const auto& row : ws.capacity_fund_month_cash) {
+			Dictionary entry = make_object();
+			entry["nation"] = sim_str(row.first.c_str());
+			entry["value"] = row.second;
+			fund_month.append(entry);
+		}
+		block["capacity_fund_month_cash"] = fund_month;
 		data["crisis"] = block;
 	}
 	// G (v24) — estado da safra por (cidade, produto, safra): ano do plantio,
@@ -1956,6 +1984,45 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			if (!reason.empty()) {
 				ws.reopen_credit_refused[reason] = std::max(0,
 					int(entry.get("count", 0)));
+			}
+		}
+		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Save
+		// anterior chega com 0 (nada e' inventado para tras).
+		ws.capacity_fund_allocated = safe_nonneg(
+			double(block.get("capacity_fund_allocated", 0.0)));
+		ws.capacity_fund_treasury = safe_nonneg(
+			double(block.get("capacity_fund_treasury", 0.0)));
+		ws.capacity_fund_debt = safe_nonneg(
+			double(block.get("capacity_fund_debt", 0.0)));
+		ws.capacity_fund_events = std::max(0,
+			int(block.get("capacity_fund_events", 0)));
+		ws.capacity_fund_day = int(block.get("capacity_fund_day", -1));
+		ws.capacity_fund_today = safe_nonneg(
+			double(block.get("capacity_fund_today", 0.0)));
+		ws.capacity_fund_events_today = std::max(0,
+			int(block.get("capacity_fund_events_today", 0)));
+		ws.capacity_fund_month = int(block.get("capacity_fund_month", -1));
+		ws.capacity_fund_stock.clear();
+		const Array fund_stock = block.get("capacity_fund_stock", Array());
+		for (int index = 0; index < fund_stock.size(); ++index) {
+			const Dictionary entry = fund_stock[index];
+			const std::string nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			if (!nation.empty()) {
+				ws.capacity_fund_stock[nation] = safe_nonneg(
+					double(entry.get("value", 0.0)));
+			}
+		}
+		ws.capacity_fund_month_cash.clear();
+		const Array fund_month = block.get("capacity_fund_month_cash",
+			Array());
+		for (int index = 0; index < fund_month.size(); ++index) {
+			const Dictionary entry = fund_month[index];
+			const std::string nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			if (!nation.empty()) {
+				ws.capacity_fund_month_cash[nation] = safe_nonneg(
+					double(entry.get("value", 0.0)));
 			}
 		}
 	}

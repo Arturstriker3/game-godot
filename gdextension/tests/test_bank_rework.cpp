@@ -15,6 +15,7 @@
 #include "sim/balance.h"
 #include "sim/bank.h"
 #include "sim/bank_crisis.h"
+#include "sim/central_bank.h"
 #include "sim/crisis.h"
 #include "sim/deposit.h"
 #include "sim/save/save_internal.h"
@@ -2895,5 +2896,222 @@ TEST_CASE("S12 (R6): reachability do portao de credito no mundo de bolso") {
 		CHECK(refusal_count(world.ws, "dono") == 1);
 		CHECK(world.ws.reopen_credit_count == 0);
 		CHECK(world.building("STATE_OIL")->mothballed);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// §12.6.3-C (R6) - FUNDING do credito de capacidade: o Tesouro capitaliza o
+// banco PUBLICO sob demanda, no gap de capital do pedido (earmark por pedido).
+//
+// O diagnostico medido (capdiag70, 70 d) e' o cenario destes testes: 68,2% das
+// recusas eram `banco_sem_capacidade` (nenhum banco com `capacity() > 0`) e a
+// folga que faltava era CAPITAL (liquidez sobrava). Aqui o banco publico
+// nasce com equity 0: sem o fundo, o pedido recusa; com o fundo, o gap
+// (target x pedido) vira capital e o MESMO pedido e' emitido.
+// ---------------------------------------------------------------------------
+namespace {
+
+struct FundCase {
+	CreditCase c;
+	ogs::Bank* bank = nullptr;
+};
+
+// Mundo canonico do credito + banco publico SEM capital + Tesouro e PIB
+// declarados. `gdp` = PIB anual do modelo (bank_seed); `treasury` = saldo do
+// Tesouro da nacao.
+FundCase fund_case(ogs::test::PocketWorld& world, double group_cash,
+		double treasury, double gdp) {
+	FundCase out;
+	out.c = credit_case(world, group_cash, 0.0, 10, 10.0);
+	ogs::Bank& bank = *out.c.bank;
+	bank.capital = 0.0;
+	bank.cash = 0.0;
+	bank.loans = 0.0;
+	bank.arrears = 0.0;
+	bank.deposits = 0.0;
+	bank.deposits_funding = 0.0;
+	bank.bc_borrowing = 0.0;
+	bank.capital_ratio_target = 0.10;
+	out.bank = &bank;
+	ogs::BanksRework cfg = world.ws.banks_rework;
+	cfg.capacity_fund = true;
+	world.core.set_banks_rework(cfg);
+	enable_treasury(world);
+	world.ws.nation_treasury["AAA"] = treasury;
+	world.ws.bank_seed.nations["AAA"].model_gdp_annual = gdp;
+	world.ws.m0_last = 0.0;
+	world.ws.capacity_fund_stock.clear();
+	world.ws.capacity_fund_month_cash.clear();
+	return out;
+}
+
+void set_fund(ogs::test::PocketWorld& world, bool on) {
+	ogs::BanksRework cfg = world.ws.banks_rework;
+	cfg.capacity_fund = on;
+	world.core.set_banks_rework(cfg);
+}
+
+// Moeda AAA com BC e estado monetario: a parcela de DIVIDA do fundo vira
+// emissao registrada, limitada pela valvula de 1% do M0/dia.
+void add_aaa_currency(ogs::test::PocketWorld& world) {
+	ogs::Currency currency;
+	currency.code = "AAA";
+	currency.nations = {"AAA"};
+	currency.bank_independence = ogs::central_bank::kIndependenceControlled;
+	world.ws.currencies.push_back(currency);
+	world.ws.currency_by_code["AAA"] = 0;
+	world.ws.nation_currency["AAA"] = 0;
+	world.ws.monetary["AAA"] = ogs::MonetaryState();
+}
+
+} // namespace
+
+TEST_CASE("S12.6-C (R6): recusa por capital vira capitalizacao sob demanda") {
+	SUBCASE("mesmo pedido: banco_sem_capacidade -> capitaliza -> lend passa") {
+		ogs::test::PocketWorld world;
+		const FundCase f = fund_case(world, 100.0, 1000.0, 1.0e9);
+		// OFF: o mundo de hoje. Nenhum banco presente tem folga -> recusa
+		// dominante do gate; nada e' capitalizado.
+		set_fund(world, false);
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "banco_sem_capacidade") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(f.bank->capital == 0.0);
+		CHECK(world.ws.capacity_fund_events == 0);
+		CHECK(world.ws.nation_treasury["AAA"] == Approx(1000.0));
+		CHECK(f.c.mine->mothballed);
+
+		// ON: o gap EXATO do pedido vira equity do banco publico e o lend
+		// segue na mesma chamada.
+		set_fund(world, true);
+		const double equity0 = ogs::bank::equity(*f.bank);
+		const double book0 = ogs::balance::ledger(world.ws,
+			world.core.money_total()).financial_sum();
+		const double money0 = world.core.money_total();
+		run_investment(world);
+		REQUIRE_FALSE(f.c.mine->mothballed);
+		REQUIRE(world.ws.reopen_credit_count == 1);
+		const double granted = world.ws.reopen_credit_granted;
+		REQUIRE(granted > 0.0);
+		CHECK(world.ws.capacity_fund_events == 1);
+		// Gap = target x pedido - equity = 0,10 x pedido (equity 0).
+		CHECK(world.ws.capacity_fund_allocated
+			== Approx(granted * 0.10).epsilon(1e-9));
+		CHECK(world.ws.capacity_fund_treasury
+			== Approx(world.ws.capacity_fund_allocated));
+		CHECK(world.ws.capacity_fund_debt == 0.0);
+		// Ramo 1 e' transferencia: nenhuma emissao.
+		CHECK(world.ws.emission_today == 0.0);
+		CHECK(world.ws.nation_treasury["AAA"]
+			== Approx(1000.0 - world.ws.capacity_fund_allocated));
+		// I7: equity +alloc, capital +alloc, CAIXA +alloc; loans so' pelo
+		// desembolso (o fundo nao cria claim de divida - I11).
+		CHECK(ogs::bank::equity(*f.bank)
+			== Approx(equity0 + world.ws.capacity_fund_allocated)
+				.epsilon(1e-9));
+		CHECK(f.bank->capital == Approx(world.ws.capacity_fund_allocated));
+		CHECK(f.bank->cash == Approx(world.ws.capacity_fund_allocated));
+		CHECK(f.bank->loans == Approx(granted));
+		CHECK(f.c.group->debt == Approx(granted));
+		check_all_banks(world, "S12.6-C transferencia");
+		// Earmark: depois do emprestimo a capacidade fica ~0 (nenhum segundo
+		// emprestimo entra no mesmo dia com o capital alocado).
+		CHECK(std::abs(ogs::bank::capacity(world.ws, *f.bank)) < 1e-6);
+		// I8: dinheiro total muda SO' pelo M1 do emprestimo; o livro fecha.
+		CHECK(world.core.money_total() == Approx(money0 + granted));
+		CHECK(world.ws.bank_money_today == Approx(granted));
+		CHECK(std::abs(ogs::balance::ledger(world.ws,
+			world.core.money_total()).financial_sum() - book0) < 1e-6);
+	}
+}
+
+TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
+	SUBCASE("teto de estoque: 0,25% do PIB -> tesouro_teto, nada mutado") {
+		ogs::test::PocketWorld world;
+		// PIB 1.000 -> estoque maximo 2,5, abaixo do gap (~25).
+		const FundCase f = fund_case(world, 100.0, 1.0e6, 1000.0);
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "tesouro_teto") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(world.ws.capacity_fund_events == 0);
+		CHECK(f.bank->capital == 0.0);
+		CHECK(world.ws.capacity_fund_stock.empty());
+		CHECK(world.ws.nation_treasury["AAA"] == Approx(1.0e6));
+		CHECK(f.c.mine->mothballed);
+	}
+
+	SUBCASE("sem PIB declarado o teto nao e' verificavel: nao capitaliza") {
+		ogs::test::PocketWorld world;
+		const FundCase f = fund_case(world, 100.0, 1.0e6, 0.0);
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "tesouro_teto") == 1);
+		CHECK(world.ws.capacity_fund_events == 0);
+		CHECK(f.bank->capital == 0.0);
+	}
+
+	SUBCASE("teto de caixa/mes: so' 10% do disponivel acima do piso") {
+		ogs::test::PocketWorld world;
+		// Tesouro 100 -> 10 no mes; o gap (~25) nao cabe e a valvula de M0
+		// esta zerada -> recusa, sem capital parcial.
+		const FundCase f = fund_case(world, 100.0, 100.0, 1.0e9);
+		add_aaa_currency(world);
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "tesouro_teto") == 1);
+		CHECK(world.ws.capacity_fund_events == 0);
+		CHECK(world.ws.nation_treasury["AAA"] == Approx(100.0));
+		CHECK(f.bank->capital == 0.0);
+
+		// Com M0 (valvula de 1%/dia) o resto vira divida publica: 10 em caixa
+		// + o excedente em titulo/emissao registrada (I10).
+		world.ws.cities.front().pop.savings += 1.0e7;  // M0 real das familias
+		world.ws.m0_last = world.core.money_total();
+		run_investment(world);
+		REQUIRE_FALSE(f.c.mine->mothballed);
+		const double allocated = world.ws.capacity_fund_allocated;
+		REQUIRE(allocated > 0.0);
+		CHECK(world.ws.capacity_fund_treasury == Approx(10.0).epsilon(1e-9));
+		CHECK(world.ws.capacity_fund_debt
+			== Approx(allocated - 10.0).epsilon(1e-9));
+		CHECK(world.ws.nation_treasury["AAA"] == Approx(90.0));
+		CHECK(world.ws.gov_bonds["AAA"]
+			== Approx(world.ws.capacity_fund_debt));
+		CHECK(world.ws.emission_today
+			== Approx(world.ws.capacity_fund_debt));
+		check_all_banks(world, "S12.6-C mes");
+	}
+
+	SUBCASE("teto diario de emissao: 1% do M0/dia") {
+		ogs::test::PocketWorld world;
+		// Tesouro vazio: tudo pela divida; o M0 do mundo de bolso (caixa das
+		// familias/grupos/Tesouro) da' 1%/dia bem abaixo do gap (~25).
+		const FundCase f = fund_case(world, 100.0, 0.0, 1.0e9);
+		add_aaa_currency(world);
+		world.ws.m0_last = 0.0;  // base nao declarada: vale o caixa por moeda
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "tesouro_teto") == 1);
+		CHECK(world.ws.capacity_fund_events == 0);
+		CHECK(world.ws.emission_today == 0.0);
+		CHECK(world.ws.gov_bonds.count("AAA") == 0);
+		CHECK(f.bank->capital == 0.0);
+
+		// M0 maior: o gap cabe na valvula e o pedido e' emitido com titulo no
+		// BC + emissao registrada (nada "aparece" - I10).
+		world.ws.cities.front().pop.savings += 1.0e7;  // M0 real das familias
+		world.ws.m0_last = world.core.money_total();   // teto 1% >> gap
+		const double money0 = world.core.money_total();
+		run_investment(world);
+		REQUIRE_FALSE(f.c.mine->mothballed);
+		const double allocated = world.ws.capacity_fund_allocated;
+		REQUIRE(allocated > 0.0);
+		CHECK(world.ws.capacity_fund_treasury == 0.0);
+		CHECK(world.ws.capacity_fund_debt == Approx(allocated));
+		CHECK(world.ws.gov_bonds["AAA"] == Approx(allocated));
+		CHECK(world.ws.emission_today == Approx(allocated));
+		CHECK(f.bank->capital == Approx(allocated));
+		// Conservacao do dia: dinheiro = emissao + M1 do emprestimo.
+		CHECK(world.core.money_total()
+			== Approx(money0 + world.ws.emission_today
+				+ world.ws.bank_money_today));
+		check_all_banks(world, "S12.6-C dia");
 	}
 }
