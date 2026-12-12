@@ -335,7 +335,11 @@ bool industry_try_reopen_credit(WorldState& ws, City& city,
 	std::string error;
 	if (!bank::lend(ws, owner->id, requested, &granted, &error, &limit,
 			shortfall)) {
-		return refuse("banco");
+		// §12.3.9 (R6-diag): NAO colapsar os cinco sub-motivos de `lend` num
+		// contador unico "banco" (era 81,8% das recusas do gate capcred sem
+		// distincao). O rotulo vem do proprio texto do `lend`; nenhuma regra
+		// economica muda - so' a classificacao da recusa ja' ocorrida.
+		return refuse(bank::reopen_credit_refusal_reason(error));
 	}
 	// A partir daqui o dinheiro existe e a reabertura e' obrigatoria (I5).
 	Group* group = industry_owner_group(ws, building);

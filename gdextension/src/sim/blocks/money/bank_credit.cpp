@@ -201,6 +201,28 @@ int reopen_credit_max_per_nation_day(const WorldState& ws) {
 		: kReopenCreditMaxPerNationDayDefault;
 }
 
+const char* reopen_credit_refusal_reason(const std::string& error) {
+	// §12.3.9 (R6-diag): as mensagens abaixo sao as EXATAS do `lend` (este TU).
+	// O portao de reabertura colapsava todas em "banco"; separa-las revela se a
+	// recusa dominante e' capacidade do banco, limite projetado ou "tudo ou nada".
+	if (error == "sem capacidade de credito") {
+		return "banco_sem_capacidade";
+	}
+	if (error == "nacao sem banco") {
+		return "banco_sem_banco";
+	}
+	if (error == "credito cortado pelo capital do banco") {
+		return "banco_cortado_capital";
+	}
+	if (error == "abaixo do minimo (tudo ou nada)") {
+		return "banco_tudo_ou_nada";
+	}
+	if (error == "sem limite de credito") {
+		return "banco_sem_limite";
+	}
+	return "banco_outro";
+}
+
 const Bank* lender(const WorldState& ws, const Group& group) {
 	// Crédito dirigido: grupo estatal toma do banco público.
 	if (group.state_owned) {

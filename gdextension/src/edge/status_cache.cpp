@@ -871,6 +871,167 @@ Dictionary EconomySim::get_status() {
 		reopen["outstanding"] = outstanding_total;
 		reopen["spendable_cash_total"] = spendable_total;
 		reopen["working_capital_reserve_total"] = reserve_total;
+		{
+			// §12.3.9 (R6-diag): HEADROOM AGREGADO dos bancos presentes. O
+			// gate capcred mediu `capital_ratio` 10,38% contra alvo 15,5% e
+			// hipotetizou capacidade zero; aqui a folga de capital e de
+			// liquidez (as duas parcelas de `bank::capacity`) e' medida e
+			// serializada por dia, sem mudar regra. Sem `rework.banks.deposits`
+			// a capacidade e' irrestrita e as somas ficam 0 (bandeira abaixo).
+			const BanksRework& br = ws_.banks_rework;
+			const bool banks_on = br.enabled && br.deposits;
+			double equity_total = 0.0;
+			double loans_total = 0.0;
+			double capital_headroom_total = 0.0;
+			double liquidity_headroom_total = 0.0;
+			double capacity_total = 0.0;
+			int banks_present = 0;
+			int banks_with_capacity = 0;
+			for (const auto& row : ws_.banks) {
+				const Bank& bank = row.second;
+				if (bank.name_status != "present"
+						|| !bank.absorbed_into.empty()) {
+					continue;
+				}
+				++banks_present;
+				const double bank_equity = bank::equity(bank);
+				equity_total += bank_equity;
+				loans_total += std::max(0.0, bank.loans);
+				if (!banks_on) {
+					continue;
+				}
+				const double target = bank.capital_ratio_target > 0.0
+					? bank.capital_ratio_target : br.dividend_target_ratio;
+				const double min_reserve = std::max(0.0,
+					br.liquidity_min_reserve_ratio);
+				const double capital_hr = target > 1e-9
+					? std::max(0.0, bank_equity / target
+						- std::max(0.0, bank.loans)) : 1e18;
+				const double liquidity_hr = min_reserve > 1e-9
+					? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
+						- bank::total_deposits(bank)) : 1e18;
+				const double cap = std::min(capital_hr, liquidity_hr);
+				if (cap > 1e-9) {
+					++banks_with_capacity;
+				}
+				// 1e18 e' o sentinela de "irrestrito": nao somar em JSON.
+				if (capital_hr < 1e17) {
+					capital_headroom_total += capital_hr;
+				}
+				if (liquidity_hr < 1e17) {
+					liquidity_headroom_total += liquidity_hr;
+				}
+				if (cap < 1e17) {
+					capacity_total += cap;
+				}
+			}
+			reopen["banks_present"] = banks_present;
+			reopen["banks_rework_on"] = banks_on;
+			reopen["banks_with_capacity"] = banks_with_capacity;
+			reopen["bank_equity_total"] = equity_total;
+			reopen["bank_loans_total"] = loans_total;
+			reopen["bank_capital_ratio_mean"] = loans_total > 1e-9
+				? equity_total / loans_total : 0.0;
+			reopen["bank_capital_headroom_total"] = capital_headroom_total;
+			reopen["bank_liquidity_headroom_total"] =
+				liquidity_headroom_total;
+			reopen["bank_capacity_total"] = capacity_total;
+		}
+		{
+			// §12.3.9 (R6-diag): BREAKDOWN DE CAIXA dos grupos donos de mina
+			// de FOSFATO hibernada. O gate capcred viu `spendable_cash_total`
+			// cair de 3,29 M para 0,28 M enquanto a reserva de giro "bruta"
+			// somava 964,9 M. A reserva EFETIVA e' `min(bruta, cap x liquido)`;
+			// so' assim se distingue "a reserva prende o caixa" de "o caixa nao
+			// existe e a reserva bruta e' ficticia". Nao ha earmark separado de
+			// dividendo/manutencao/expansao no nucleo: as unicas travas sao a
+			// reserva de giro e o earmark do credito do dia.
+			int phosphate_index = -1;
+			for (std::size_t index = 0; index < ws_.product_names.size();
+					++index) {
+				if (ws_.product_names[index] == "phosphate") {
+					phosphate_index = static_cast<int>(index);
+					break;
+				}
+			}
+			const auto group_id_of_owner = [](const std::string& owner) {
+				static const std::string national = "national:";
+				static const std::string foreign = "foreign:";
+				if (owner.rfind(national, 0) == 0) {
+					return owner.substr(national.size());
+				}
+				if (owner.rfind(foreign, 0) == 0) {
+					std::string id = owner.substr(foreign.size());
+					const std::size_t at = id.find('@');
+					if (at != std::string::npos) {
+						id = id.substr(0, at);
+					}
+					return id;
+				}
+				return std::string();
+			};
+			std::vector<std::string> phos_owners;
+			int phos_buildings = 0;
+			if (phosphate_index >= 0) {
+				for (const Building& building : ws_.buildings) {
+					if (!building.mothballed
+							|| building.output_product != phosphate_index) {
+						continue;
+					}
+					++phos_buildings;
+					const std::string id = group_id_of_owner(building.owner);
+					if (id.empty()) {
+						continue;
+					}
+					if (std::find(phos_owners.begin(), phos_owners.end(), id)
+							== phos_owners.end()) {
+						phos_owners.push_back(id);
+					}
+				}
+			}
+			double p_cash = 0.0;
+			double p_liquid = 0.0;
+			double p_reserve_raw = 0.0;
+			double p_reserve_effective = 0.0;
+			double p_credit_earmark = 0.0;
+			double p_spendable = 0.0;
+			int p_groups = 0;
+			for (const std::string& id : phos_owners) {
+				const auto found = ws_.group_lookup.find(id);
+				if (found == ws_.group_lookup.end() || found->second < 0
+						|| found->second
+							>= static_cast<int>(ws_.groups.size())) {
+					continue;
+				}
+				const Group& group = ws_.groups[
+					static_cast<std::size_t>(found->second)];
+				if (group.id != id) {
+					continue;
+				}
+				++p_groups;
+				const double liquid = std::max(0.0, group.liquid_cash());
+				const double raw = std::max(0.0,
+					group.working_capital_reserve());
+				p_cash += std::max(0.0, group.cash);
+				p_liquid += liquid;
+				p_reserve_raw += raw;
+				p_reserve_effective += std::max(0.0,
+					std::min(raw, kGroupReserveCashCapFrac * liquid));
+				if (group.credit_reopen_day == ws_.day) {
+					p_credit_earmark += std::max(0.0,
+						group.credit_reopen_today);
+				}
+				p_spendable += std::max(0.0, group.spendable_cash());
+			}
+			reopen["phos_hibernated_buildings"] = phos_buildings;
+			reopen["phos_owner_groups"] = p_groups;
+			reopen["phos_cash_total"] = p_cash;
+			reopen["phos_liquid_total"] = p_liquid;
+			reopen["phos_reserve_raw_total"] = p_reserve_raw;
+			reopen["phos_reserve_effective_total"] = p_reserve_effective;
+			reopen["phos_credit_earmark_total"] = p_credit_earmark;
+			reopen["phos_spendable_total"] = p_spendable;
+		}
 		Array refused;
 		for (const auto& row : ws_.reopen_credit_refused) {
 			Dictionary entry;

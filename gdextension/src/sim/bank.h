@@ -149,6 +149,14 @@ double credit_limit_for_capacity(const WorldState& ws, const Group& group,
 // compilado `kReopenCreditMaxPerNationDayDefault`).
 int reopen_credit_max_per_nation_day(const WorldState& ws);
 
+// §12.3.9 (R6-diag): rotulo de DIAGNOSTICO de uma recusa de `lend`. Os cinco
+// sub-motivos que o portao colapsava num contador unico "banco" ganham nome
+// proprio (`banco_sem_capacidade`, `banco_sem_banco`, `banco_cortado_capital`,
+// `banco_tudo_ou_nada`, `banco_sem_limite`); mensagem desconhecida cai em
+// `banco_outro`. NAO muda regra economica: so' classifica o texto ja' recusado
+// para o QA distinguir a recusa dominante do gate capcred.
+const char* reopen_credit_refusal_reason(const std::string& error);
+
 // Banco credor do grupo (regra declarada do §3). nullptr = nação sem banco.
 const Bank* lender(const WorldState& ws, const Group& group);
 Bank* lender(WorldState& ws, const Group& group);

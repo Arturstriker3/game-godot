@@ -5615,6 +5615,32 @@ func _run() -> void:
 					reopen_day.get("spendable_cash_total", 0.0)),
 				"working_capital_reserve_total": float(
 					reopen_day.get("working_capital_reserve_total", 0.0)),
+				# §12.3.9 (R6-diag): headroom agregado dos bancos (capital_ratio
+				# medio e capacidade de emprestimo livre) e o breakdown de caixa
+				# dos grupos donos de mina de fosfato hibernada. Agregados; so'
+				# medicao (nao altera regra).
+				"bank_capital_ratio_mean": float(
+					reopen_day.get("bank_capital_ratio_mean", 0.0)),
+				"bank_capacity_total": float(
+					reopen_day.get("bank_capacity_total", 0.0)),
+				"bank_capital_headroom_total": float(
+					reopen_day.get("bank_capital_headroom_total", 0.0)),
+				"bank_liquidity_headroom_total": float(
+					reopen_day.get("bank_liquidity_headroom_total", 0.0)),
+				"banks_with_capacity": int(
+					reopen_day.get("banks_with_capacity", 0)),
+				"phos_hibernated_buildings": int(
+					reopen_day.get("phos_hibernated_buildings", 0)),
+				"phos_owner_groups": int(
+					reopen_day.get("phos_owner_groups", 0)),
+				"phos_cash_total": float(
+					reopen_day.get("phos_cash_total", 0.0)),
+				"phos_reserve_effective_total": float(
+					reopen_day.get("phos_reserve_effective_total", 0.0)),
+				"phos_credit_earmark_total": float(
+					reopen_day.get("phos_credit_earmark_total", 0.0)),
+				"phos_spendable_total": float(
+					reopen_day.get("phos_spendable_total", 0.0)),
 			})
 		if _fuel_diag and day_now == 1:
 			# F0 (D-123): retrato do dia 1 — antes de qualquer obra da IA.

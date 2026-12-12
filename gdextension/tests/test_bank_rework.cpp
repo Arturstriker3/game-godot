@@ -2729,7 +2729,9 @@ TEST_CASE("S12 (R6): dimensionamento do credito de capacidade") {
 		REQUIRE(assets > 0.0);
 		c.group->debt = (assets - 100.0) / 2.0;
 		run_investment(world);
-		CHECK(refusal_count(world.ws, "banco") == 1);
+		// §12.3.9: a recusa "tudo ou nada" tem contador proprio (era "banco").
+		CHECK(refusal_count(world.ws, "banco_tudo_ou_nada") == 1);
+		CHECK(refusal_count(world.ws, "banco") == 0);
 		CHECK(world.ws.reopen_credit_count == 0);
 		CHECK(world.ws.reopen_credit_granted == 0.0);
 		CHECK(c.mine->mothballed);
