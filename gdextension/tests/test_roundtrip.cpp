@@ -6,6 +6,7 @@
 #include "sim/save_definitions.h"
 #include "sim/potential_demand.h"
 #include "sim/save_state.h"
+#include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
 #include <string>
@@ -178,6 +179,28 @@ TEST_CASE("save/load: roundtrip preserva o cache mensal do piso (G2)") {
 	ogs::save::from_value(plain.ws, plain.core, no_cache, &untouched);
 	CHECK(untouched.values.empty());
 	CHECK(untouched.day == -1);
+}
+
+TEST_CASE("save/load: versao de dev 1047 recusada pelo build de release (B5)") {
+	// B5 (money_int64 §9.1(c), primeira metade): durante a leva Money int64 o
+	// `kSaveVersion` continua 47 e um build intermediario grava
+	// `version = kSaveVersion + 1000` (1047) com `money_dev_mixed`. O build de
+	// release conhece so' 47 e recusa a versao futura pela regra ja' existente
+	// (`version > kSaveVersion` -> `ws.active = false`, save_state.cpp:1252).
+	// Nada e' convertido nem lido parcialmente: o mundo nao fica ativo.
+	// A segunda metade de (c) - FLOAT numa folha do manifesto no v48 recusado
+	// com `money_type_mismatch` - depende do manifesto e do helper
+	// `money_from_save`, que nascem junto com a migracao dos tipos; nao da'
+	// para testa-la antes de os campos serem ticks.
+	ogs::test::PocketWorld source;
+	REQUIRE(source.ws.active);
+	ogs::save::Value saved = ogs::save::to_value(source.ws, source.core);
+	saved["version"] = ogs::kSaveVersion + 1000;
+
+	ogs::test::PocketWorld target;
+	REQUIRE(target.ws.active);
+	ogs::save::from_value(target.ws, target.core, saved);
+	CHECK_FALSE(target.ws.active);
 }
 
 TEST_CASE("save/load: carregar duas vezes no mesmo mundo e idempotente") {
