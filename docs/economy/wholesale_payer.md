@@ -961,7 +961,279 @@ decisiva e' um vetor diario (novo `--b2b-diag`, so' medicao, mesmo padrao de
   (piso 36%), ou seja, a importacao nao absorveu o buraco; o bloqueio de
   porto/frota e' tentativa NAO atendida, nao fluxo de substituicao.
 
-### 12.6 O que NAO se afirma
+### 12.6 FUNDING do credito de capacidade (R6, 12/12/2026)
+
+**Estado:** DESENHO. Nada desta secao esta implementado. A 12.3 e' o
+MECANISMO (quem pede, quanto, a que taxa, quando); esta secao e' a ORIGEM do
+capital.
+
+#### 12.6.1 O que o veredito mediu (capcred_gate90, d90)
+
+O mecanismo funciona e conserva: 32 emprestimos de capacidade, `granted`
+2.150.354,89, `outstanding` 822.942,98, 0 calotes, 0 violacoes. O que falta e'
+VAZAO: 559 recusas, 457 (81,8%) no motivo `banco`. O lado do banco no d90:
+`loans` 90.090.976,95, `equity` 9.353.533,64, `capital` 8.593.507,77,
+`capital_ratio` 10,38%, `capital_target` 13.969.828,65, `credit_capacity`
+178,50. `capacity()` (`bank_credit.cpp:118-135`) e'
+`min(capital_headroom, liquidity_headroom)`, com
+`capital_headroom = max(0, equity/target - max(0, loans))`; `target` e'
+`bank.capital_ratio_target` (default 0,10 = `banks.dividend.target_ratio` em
+`rework.json`) e
+`equity = cash + loans + arrears - bc_borrowing - deposits - deposits_funding`
+(`bank_seed.cpp:290`).
+
+**Nota de leitura do "alvo 15,5%".** O veredito dividiu `capital_target` pelos
+`loans` correntes (13,97 M / 90,09 M = 15,5%). Isso e' o capital-alvo SEMEADO
+(10% dos `steady_loans` do modelo, `bank_seed.cpp:377-432`), nao o target de
+adequacao que `capacity()` usa. A conclusao operacional nao muda (a folga e'
+~0 banco a banco; `credit_capacity` 178,50), mas o numero que governa o desenho
+e' outro: na formula atual **cada 1 de equity destrava 1/target = 10 de credito
+novo** (alvo 0,10). Ou seja, financiar 1 de emprestimo custa ao Estado 0,10 de
+capital - se o capital for de onde o credito sai.
+
+#### 12.6.2 Opcoes
+
+**(A) Carve-out prudencial.** Emprestimo de capacidade garantido pela propria
+planta tem peso de risco `w < 1` no `capital_ratio`:
+`capital_headroom = max(0, equity/target - (loans - (1-w) x capacity_loans))`,
+com um overload de `capacity()` por finalidade para o carve-out nao vazar para
+o credito comum.
+- Pro: realista (credito colateralizado pesa menos), mexe so' na formula, sem
+  dinheiro novo, sem save novo se `capacity_loans` for derivado do claim.
+- Contra: so' rende sobre a carteira de capacidade JA existente -
+  `outstanding` 822.942,98 -> +(1-w) x 822.942,98 (0,41 M com w=0,5), 1-2
+  ordens de grandeza abaixo da demanda; nao resolve a folga zero do primeiro
+  emprestimo. Bom ACELERADOR depois, ruim como IGNICAO.
+
+**(B) Redesconto do banco central.** O BC existe de forma IMPLICITA: nao ha
+entidade com balanco; o passivo do banco e' `Bank.bc_borrowing` e o ativo/estado
+monetario ficam em `MonetaryState` (emissao, titulos). O caminho de C6 ja'
+existe: redesconto contra colateral (haircut 0,70), teto de 50% dos ativos,
+taxa base + 3 p.p., emissao registrada e valvula de 1% do M0/dia
+(`bank_crisis.cpp:1907-1940`, `monetary.h:61`).
+- Pro: infra testada, zero entidade nova; a taxa, o colateral e a valvula ja'
+  estao declarados.
+- Contra: redesconto contra colateral sobe `cash` e `bc_borrowing` na MESMA
+  quantia e `equity()` SUBTRAI `bc_borrowing` -> o `capital_headroom` nao muda.
+  B abre LIQUIDEZ, que nao e' o gargalo medido (no agregado: caixa 147,16 M
+  contra depositos 227,91 M, piso de 10% = 22,8 M; por banco, a recusa e' de
+  capital). Vale so' para moeda com BC (`fx_no_policy_nations` nao tem). Para B
+  financiar capacidade de verdade teria de ser COMPRA DEFINITIVA da carteira
+  (`loans -= X`, `cash += X`, claim no BC): ai' o headroom sobe X, mas o
+  servicing e' indexado por `bank_id` em `BankLoan` (`bank_period.cpp:620-840`)
+  e passa a exigir um comprador/balanco do BC para juro/amortizacao/calote -
+  cirurgia maior que C e no caminho conservado.
+
+**(C) RECOMENDADA - fundo estatal, na pratica recapitalizacao com earmark.** O
+Tesouro capitaliza o banco PUBLICO da nacao do tomador, e o capital entra
+imediatamente antes do `lend` de capacidade, dimensionado pelo gap daquele
+pedido. A metade do caminho ja' existe e e' medida: `capitalize_public_monthly`
+(`bank_capital.cpp:247-300`) debita o Tesouro e credita `cash + capital` do
+banco publico ate `capital_target`, com piso de 3 dias de gasto e ticket de
+10%/mes; `inject_capital(public)` faz o mesmo one-shot. O que falta e' (i) o
+dimensionamento pelo credito de capacidade e (ii) o ramo de divida publica
+quando o caixa do Tesouro nao cobre - ramo que tambem ja' existe
+(`rescue_with_debt`, `bank_crisis.cpp:107-145`: titulo em `gov_bonds`, BC
+monetiza com `MonetaryState.securities` + emissao, ou exterior sem BC).
+- Pro: menor cirurgia no codigo conservado (reusa uma funcao medida e um ramo
+  de divida medido; nao cria entidade, claim nem caminho novo de juro/calote);
+  alavanca 10x por unidade de capital; vira politica industrial do jogador (o
+  tamanho do fundo e' parametro); conservacao trivial (transferencia ou
+  divida/emissao ja' contabilizada).
+- Contra: financiamento fiscal/monetario do credito (risco moral), capitaliza
+  so' o banco publico (privado/estrangeiro exige compra de participacao - fora
+  desta leva) e o custo vira divida do Estado quando o Tesouro nao tem caixa.
+
+**(D) Tudo-ou-nada -> parcial com re-pedido.** O banco concede o que a
+`capacity()` permite e a planta re-pede na cadencia seguinte.
+- Pro: nao precisa de capital novo no dia 1; o projeto completa em 2-3
+  cadencias.
+- Contra: o portao 12.3.2 e' tudo-ou-nada por um motivo (divida sem ativo);
+  parcial exige earmark serializado por projeto entre dias, senao o dinheiro
+  vaza para dividendo/B2B; menos realista para reabertura de mina (capex
+  indivisivel); nao relaxa o capital, so' espalha a mesma falta.
+
+**Decisao: (C), com (A) declarada como segunda fase e (B)/(D) como fallbacks
+atras de flag.** Justificativa: C e' a unica que muda `equity` (a variavel
+medida como zero), reusa a recapitalizacao e o ramo de divida ja' medidos, e
+tem o menor custo por credito emitido (1 de Tesouro -> 10 de emprestimo a alvo
+0,10). A so' acelera depois que C criar a carteira; B nao move capital; D e'
+paliativo e mais caro em estado. Nao se combinam na mesma leva (isolar o efeito
+no gate).
+
+#### 12.6.3 Contrato de implementacao (C)
+
+Por pedido de capacidade (planta `i`, nacao `n`, banco publico `b` presente):
+
+```
+requested_i = cost + working - spendable          // 12.3.2, sem mudanca
+gap_b       = max(0, target_b * (b.loans + requested_i) - equity(b))
+alloc       = min(gap_b, fund_ticket_frac
+                        * max(0, treasury_balance(n) - floor))
+// floor = fund_floor_days * daily_spend(n); mesmos 3 dias e 10%/mes do
+// `capitalize_public_monthly` (bank_capital.cpp:247-300)
+```
+
+O hook roda DENTRO do `lend` de capacidade, depois de `choose_credit_bank`
+(`bank_credit.cpp:50-79`): capitaliza-se o banco efetivamente escolhido; se ele
+for privado/estrangeiro, o fundo nao age e vale so' A/B. Assim nao se capitaliza
+um banco que nao vai emprestar naquele dia (nada de capital parado).
+
+Ordem de pagamento do `alloc`:
+
+1. **Transferencia** `min(alloc, treasury_balance - floor)` por
+   `treasury::spend` (debita o Tesouro e credita o banco; `money_total`
+   constante). `treasury_spent_total` cresce pelo pago.
+2. **Divida publica** pelo resto, via `rescue_with_debt` (`gov_bonds[n] +=
+   resto`; com BC, `MonetaryState.securities += resto` e
+   `emission_today += resto`, limitado pela valvula de 1% do M0/dia; sem BC,
+   `external_bonds[n] += resto` e `foreign_cash -= resto`).
+
+O ramo 2 e' a versao COM TITULO da divida que a D-138 ja' deixa o Tesouro
+carregar como saldo negativo no `reconcile`; nao se cria um segundo conceito de
+divida do Estado.
+
+Efeitos no banco e no fluxo do emprestimo:
+
+```
+b.cash += alloc; b.capital += alloc              // equity +alloc, loans parado
+// depois, o lend de 12.3:
+b.loans += granted; b.deposits += granted
+group.cash += granted; group.debt += granted
+ws_.bank_money_today += granted                  // M1, invariante do dia
+// reabertura: crisis::reopen debita o dono e credita servicos (soma zero)
+```
+
+**Earmark sem contador novo.** `alloc` e' exatamente o gap de `requested_i`;
+depois do `lend`, `equity/target - loans ~ 0` (1e-9), entao o capital injetado
+nao financia outro emprestimo no mesmo dia. Se o pedido nao se concretizar
+(recusa posterior), o `alloc` nao e' feito - `alloc > 0` implica `granted > 0`
+na mesma chamada (nada de capital parado).
+
+**Escopo:** so' banco publico presente e so' com `rework.national_treasury`
+ligado (default ON); sem banco publico o fundo e' inerte para a nacao
+(`reason: no_public_bank`) e vale so' A/B. O fundo nao relaxa elegibilidade nem
+limite do tomador: E1-E5 e `credit_limit_for_capacity` continuam valendo.
+
+#### 12.6.4 Invariantes
+
+- **I7 (recap):** depois do `alloc`, `equity_after - equity_before == alloc` e
+  `capacity_after - capacity_before == alloc/target` (1e-9), com `loans`
+  inalterado.
+- **I8 (transferencia):** `treasury_balance + b.cash` constante no ramo 1;
+  `money_total` e `financial_sum` constantes; na atribuicao da C1,
+  `Ledger.government` -pago e `Ledger.bank_capital`/`government_claims` +pago
+  (o Tesouro e' o dono declarado do banco publico).
+- **I9 (sem orfao):** `alloc > 0` implica `granted > 0` no mesmo dia; sem
+  demanda elegivel, nenhuma capitalizacao.
+- **I10 (divida):** no ramo 2, o dinheiro e' emissao registrada
+  (`emission_today`) ou transferencia do exterior, nunca "aparece"; o titulo
+  correspondente existe (`gov_bonds` ou `external_bonds`) e o invariante do
+  dia fecha.
+- **I11 (simetria):** `Soma group.debt == Soma bank.loans` continua valendo
+  (o fundo nao cria claim de divida, so' capital).
+- **OFF bit a bit:** `capacity_fund.enabled = false` -> nenhuma alocacao,
+  `capacity()` inalterada, nenhuma chave nova no save.
+
+#### 12.6.5 Limites anti-explosao
+
+- **Teto por nacao:** `capacity_fund.max_pct_gdp` (declarado, a calibrar;
+  proposta 0,0025 = 0,25% do PIB anual do modelo, a mesma ordem do
+  `external.grant_share_cap` ja' declarado) aplicado ao estoque de divida do
+  fundo (`gov_bonds` do fundo), nao ao fluxo.
+- **Teto por mes:** `fund_ticket_frac` = `seed_public_month_frac` (10% do
+  disponivel acima do piso) e `fund_floor_days` = `seed_floor_days_treasury`
+  (3 dias de gasto) - os mesmos numeros ja' declarados em `rework.json`.
+- **Teto monetario:** o ramo de divida respeita
+  `kControlledEmissionShareOfM0` (1% do M0/dia), como o LoLR da C6.
+- **Teto de fluxo:** `reopen_credit_max_per_nation_day` (4) e
+  `credit_limit_for_capacity` (E5) continuam sendo o limite do pedido; o fundo
+  so' paga o capital, nunca aumenta o emprestimo.
+- **Custo do erro:** calote da carteira de capacidade e' perda do banco (e,
+  depois, recapitalizacao nova do fundo); medido 0 calotes em 90 d, mas o
+  desenho nao promete repetir.
+
+#### 12.6.6 Plano de teste
+
+**Unitario C++ (`sim_unit_tests`, prefixo `CapacityFund:`).**
+
+- transferencia: `equity +alloc`, `capacity +alloc/target`, `loans` igual,
+  `money_total`/`financial_sum` iguais (I7/I8);
+- divida: Tesouro zerado -> `gov_bonds +alloc`, emissao registrada e valvula
+  respeitada; com BC monetizando, `emission_today` cresce e o dia fecha (I10);
+- earmark: pedido de 100 com gap 10 -> `alloc` 10, `granted` 100, e a
+  `capacity()` do banco fica ~0 no mesmo dia (nenhum segundo emprestimo);
+- sem orfao: pedido recusado depois da alocacao planejada -> `alloc` 0 (I9);
+- OFF: `enabled=false` -> nenhuma chave, `capacity()` bit a bit;
+- save/load: o ledger do fundo (nacao x dia, alocado, divida, pago) round-trip
+  bit-exato.
+
+**GDScript.** `tools/economy_integration_test.gd` (chaves de status novas) e
+`tools/economy_save_load_roundtrip_test.gd` (campos novos).
+
+**Gate 90 d.** Mesmos args do baseline, sob `opengs-runs`, escada 10 -> 30 ->
+90 d:
+- **funding:** `reopen_credit.final.granted >= 8 M` e `count >= 130` (ordem de
+  grandeza da demanda: baseline 262 reaberturas x ticket medio medido
+  67.198,59 = 17,6 M em 90 d; o capcred ja' fez 133, faltam ~130 e ~8,7 M);
+- **resultado:** fosfato de volta a faixa da baseline - matched >= 50,74%,
+  oferta >= 252.327 t/d, reaberturas >= 262;
+- **nao regredir:** drift <= 0,015, N importado d31-90 >= 36%, fertilizer
+  >= 23,50%, food <= 21/179, ILO 179/179, luz 2-5% do PIB, 0 violacoes, 0
+  falencias, 0 travados.
+- **Medicao obrigatoria** (lacuna do veredito 5.1/5.2): publicar por nacao
+  `capital`, `loans`, `equity`, `capital_ratio`, `capacity` e
+  `capacity_fund.allocated`, e separar os cinco sub-motivos hoje colapsados em
+  `banco`. Sem isso o gate nao distingue "faltou funding" de "faltou
+  elegibilidade".
+
+### 12.7 Precedencia: divida e manutencao antes da reserva de giro (R6, 12/12/2026)
+
+**Estado:** DESENHO. Nada implementado.
+
+**Medido (capcred, d90):** `working_capital_reserve_total` 964.931.454 (max
+984.999.914 no d66) contra `spendable_cash_total` 279.200. Dois cuidados de
+leitura: (i) 964,9 M e' a reserva FORMULA (nao capada), nao dinheiro preso - a
+reserva efetiva de `spendable_cash()` e' `min(reserva, 0,5 x liquid)`, porque o
+experimento `kGroupReserveCashCapFrac = 0,5` (`sim_constants.h:737-742`) esta
+ligado no codigo medido; (ii) com o cap mordendo, 279,2 k livres implicam caixa
+liquido total da ordem de 0,56 M (piso 0,28 M) - o mundo esta sem caixa, nao
+"com 965 M parados". O que a medicao estabelece e' a ASSIMETRIA (para grupo): a
+manutencao ja' ve' `spendable_cash()` (`industry_investment.cpp:689`, via
+`industry_owner_cash`, `industry_investment.cpp:89` e `sim_types.h:1469`) e o
+servico da divida ve' `liquid_cash()` (`bank_period.cpp:740`); a reserva pode
+matar a manutencao, mas nao o juro.
+
+**Contrato (3 linhas).**
+
+1. Ordem do earmark do grupo no dia: (1) juro da divida e atrasos
+   (`bank_period`), (2) manutencao das plantas nao hibernadas
+   (`industry_investment`), (3) reserva de capital de giro; cada passo enxerga
+   `liquid_cash()` menos o que os passos anteriores ja' comprometeram. A
+   amortizacao ja' e', por construcao, o excedente acima do piso de giro
+   (`bank_period.cpp:738-745`) - ela fica depois da reserva e nao entra neste
+   earmark.
+2. Implementacao: a manutencao passa a usar
+   `liquid_cash() - credit_reopen_today - juro_do_dia` (juro deterministico do
+   claim) no lugar de `spendable_cash()`; `working_capital_reserve()` e
+   `spendable_cash()` continuam iguais para dividendo/investimento, que seguem
+   vendo o resto depois dos compromissos. Nenhuma conta nova, nenhum dinheiro
+   movido.
+3. Invariantes: (a) o pagamento da manutencao nao altera
+   `working_capital_reserve()` nem `b2b_spend_today` (e' debito de caixa, nao
+   nota); (b) `liquid_cash` cai exatamente pelo pago e `spendable_cash()` cai
+   pelo mesmo valor (conservacao); (c) sem caixa para a manutencao o caminho
+   D-126 e' o de hoje (`loss_days`, sem pagamento parcial); (d) sem juro
+   vencido, com o credito de reabertura desligado e a reserva capada a 0, o
+   resultado e' byte-identico ao atual.
+
+**Consequencia aceita:** o pagador B2B pode ficar sem caixa no dia em que paga
+manutencao. E' a escolha declarada - melhor atrasar um lote de insumo do que
+perder o ativo e cair no caminho D-126/D-127 (hibernacao, manutencao impaga,
+leilao). A reserva continua protegendo o pagador, mas depois dos dois
+compromissos contratuais.
+
+### 12.8 O que NAO se afirma
 
 - Nenhuma medicao prova que C faz o gate 90 d passar. A direcao esperada e'
   reaberturas >= 262 e oferta de volta, mas o resultado depende tambem da
@@ -971,4 +1243,13 @@ decisiva e' um vetor diario (novo `--b2b-diag`, so' medicao, mesmo padrao de
   dado observado.
 - C nao resolve a razao de existir da reserva; A/B seguem fallbacks se o drift
   ou o capital dos bancos deteriorar.
-- Fora de escopo desta secao: `state`/tesouro, i18n, UI e `decisions.json`.
+- Fora de escopo desta secao: planta `state` (E4 continua fora), i18n, UI e
+  `decisions.json`.
+- 12.6 nao afirma que o Tesouro tem caixa: o ramo 2 e' DIVIDA do Estado
+  (`gov_bonds`) e/ou monetizacao com emissao registrada; o custo fiscal
+  aparece no drift/M0 do gate, nao some.
+- 12.6 capitaliza so' o banco PUBLICO; banco privado/estrangeiro fica com A
+  (carve-out) e B (liquidez), nao com o fundo.
+- 12.7 nao muda a reserva em si (formula, cap ou notas): muda apenas a
+  PRECEDENCIA do earmark; a reserva segue protegendo o pagador depois de
+  divida e manutencao.
