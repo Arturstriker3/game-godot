@@ -132,6 +132,7 @@ add_library(opengs_sim STATIC
     src/sim/ai/ai_phase.cpp
     src/sim/save_value.cpp
     src/sim/save_state.cpp
+    src/sim/save/money_io.cpp
     src/sim/save/city.cpp
     src/sim/save/pop.cpp
     src/sim/save/region.cpp
@@ -305,6 +306,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_money_block.cpp                                                                     
         tests/test_block_contract.cpp                                                                  
         tests/test_money.cpp
+        tests/test_money_save.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

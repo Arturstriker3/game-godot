@@ -89,8 +89,9 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			for (const City::BankAccount& account : city.bank_accounts) {
 				Dictionary row = make_object();
 				row["bank_id"] = sim_str(account.bank_id.c_str());
-				row["firm"] = port_to_double(account.firm);
-				row["service"] = port_to_double(account.service);
+				// B5c: unica porta de ESCRITA de dinheiro no save.
+				money_to_save(row["firm"], account.firm);
+				money_to_save(row["service"], account.service);
 				bank_accounts.append(row);
 			}
 			entry["bank_accounts"] = bank_accounts;
@@ -912,10 +913,15 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			}
 			City::BankAccount account;
 			account.bank_id = bank_id;
-			account.firm = port_to_money(
-				safe_nonneg(double(row.get("firm", 0.0))));
-			account.service = port_to_money(
-				safe_nonneg(double(row.get("service", 0.0))));
+			// B5c: unica porta de LEITURA de dinheiro no save.
+			if (!money_from_save(row.get("firm", 0.0), version,
+					"cities[*].bank_accounts[*].firm", account.firm)) {
+				account.firm = Money{};
+			}
+			if (!money_from_save(row.get("service", 0.0), version,
+					"cities[*].bank_accounts[*].service", account.service)) {
+				account.service = Money{};
+			}
 			city.bank_accounts.push_back(account);
 		}
 		std::sort(city.bank_accounts.begin(), city.bank_accounts.end(),
@@ -925,7 +931,8 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// R2b1 (fix A1): claims de divida por credor da cidade. Save sem a
 		// chave chega vazio; a migracao do load reconstroi do agregado.
 		detail::load_bank_claims(city.firm_debt_claims,
-			entry.get("firm_debt_claims", Array()));
+			entry.get("firm_debt_claims", Array()), version,
+			"cities[*].firm_debt_claims[*].principal");
 		// D-126 (v41): crédito de giro da cidade. Lido pela PRESENÇA da chave,
 		// não pela versão: `banks[].loans` é lido em qualquer versão, e zerar a
 		// dívida de um save reconstruído/rebaixado abriria o gap crédito ×

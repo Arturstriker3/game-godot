@@ -241,7 +241,8 @@ TEST_CASE("save/load: carry de juro inteiro sobrevive ao roundtrip (B5b)") {
 	const std::string before = ogs::save::dump_json(rows);
 
 	std::vector<ogs::BankLoan> loaded;
-	ogs::save::detail::load_bank_claims(loaded, rows);
+	ogs::save::detail::load_bank_claims(loaded, rows, ogs::kSaveVersion,
+		"groups[*].debt_claims[*].principal");
 	REQUIRE(loaded.size() == 1);
 	CHECK(loaded[0].interest_carry == claim.interest_carry);
 	CHECK(loaded[0].principal.ticks == claim.principal.ticks);
@@ -258,7 +259,8 @@ TEST_CASE("save/load: carry de juro inteiro sobrevive ao roundtrip (B5b)") {
 	old_row["principal"] = 1234.5;
 	legacy.append(old_row);
 	std::vector<ogs::BankLoan> old_claims;
-	ogs::save::detail::load_bank_claims(old_claims, legacy);
+	ogs::save::detail::load_bank_claims(old_claims, legacy, ogs::kSaveVersion,
+		"groups[*].debt_claims[*].principal");
 	REQUIRE(old_claims.size() == 1);
 	CHECK(old_claims[0].interest_carry == 0);
 }

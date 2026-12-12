@@ -2463,7 +2463,8 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		second["interest_carry"] = static_cast<long long>(carry_b);
 		rows.append(second);
 		std::vector<ogs::BankLoan> out;
-		ogs::save::detail::load_bank_claims(out, rows);
+		ogs::save::detail::load_bank_claims(out, rows, ogs::kSaveVersion,
+			"groups[*].debt_claims[*].principal");
 		REQUIRE(out.size() == 1);
 		CHECK(ogs::port_to_double(out[0].principal) == Approx(debt0 + debt1));
 		CHECK(out[0].arrears == Approx(arrears0));
@@ -2479,7 +2480,8 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		row["interest_carry"] = static_cast<long long>(carry_a);
 		closed.append(row);
 		std::vector<ogs::BankLoan> settled;
-		ogs::save::detail::load_bank_claims(settled, closed);
+		ogs::save::detail::load_bank_claims(settled, closed, ogs::kSaveVersion,
+			"groups[*].debt_claims[*].principal");
 		REQUIRE(settled.size() == 1);
 		CHECK(settled[0].interest_carry == 0);
 	}

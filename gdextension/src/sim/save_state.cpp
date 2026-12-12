@@ -6,6 +6,7 @@
 // expressões numéricas são idênticas às do original: o save_sha256 do jogo
 // depende disso.
 #include "save_state.h"
+#include "save/money_io.h"
 #include "save/save_internal.h"
 
 #include "bank.h"
@@ -53,7 +54,8 @@ void write_bank_claims(Array& out, const std::vector<BankLoan>& claims) {
 		}
 		Dictionary row = make_object();
 		row["bank_id"] = sim_str(claim.bank_id.c_str());
-		row["principal"] = std::max(0.0, port_to_double(claim.principal));
+		// B5c: unica porta de ESCRITA de dinheiro no save.
+		money_to_save(row["principal"], money_clamp_nonneg(claim.principal));
 		row["arrears"] = std::max(0.0, claim.arrears);
 		row["rate_add"] = std::max(0.0, claim.rate_add);
 		row["default_days"] = std::max(0, claim.default_days);
@@ -66,7 +68,8 @@ void write_bank_claims(Array& out, const std::vector<BankLoan>& claims) {
 	}
 }
 
-void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
+void load_bank_claims(std::vector<BankLoan>& out, const Array& rows,
+		int version, const char* money_path) {
 	out.clear();
 	for (int index = 0; index < rows.size(); ++index) {
 		if (rows[index].get_type() != Variant::DICTIONARY) {
@@ -78,8 +81,13 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 		if (bank_id.empty()) {
 			continue;
 		}
-		const double principal = std::max(0.0,
-			double(row.get("principal", 0.0)));
+		// B5c: unica porta de LEITURA de dinheiro no save (o manifesto decide
+		// tipo e sinal; a recusa vai para o diagnostico do load).
+		Money principal = Money{};
+		if (!money_from_save(row.get("principal", 0.0), version,
+				money_path, principal)) {
+			principal = Money{};
+		}
 		const double arrears = std::max(0.0,
 			double(row.get("arrears", 0.0)));
 		// B5b (doc 3.1): carry ausente (save v47) = 0; leitura clampada em
@@ -93,7 +101,7 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 				return claim.bank_id < id;
 			});
 		if (found != out.end() && found->bank_id == bank_id) {
-			found->principal += port_to_money(principal);
+			found->principal += principal;
 			found->arrears += arrears;
 			// Merge do load: soma os carries por modulo D; a parte inteira
 			// (<= 1 tick) e' descartada, nunca vira principal.
@@ -107,7 +115,7 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 		}
 		BankLoan claim;
 		claim.bank_id = bank_id;
-		claim.principal = port_to_money(principal);
+		claim.principal = principal;
 		claim.arrears = arrears;
 		claim.rate_add = std::max(0.0, double(row.get("rate_add", 0.0)));
 		claim.default_days = std::max(0, int(row.get("default_days", 0)));
@@ -414,7 +422,8 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["version"] = 2;
 		Dictionary nations = make_object();
 		for (const auto& row : ws.nation_treasury) {
-			nations[sim_str(row.first.c_str())] = port_to_double(row.second);
+			// B5c: unica porta de ESCRITA de dinheiro (conta assinada, C1).
+			money_to_save(nations[sim_str(row.first.c_str())], row.second);
 		}
 		block["nations"] = nations;
 		block["collected_total"] = ws.treasury_collected_total;
@@ -464,7 +473,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		data["cadence"] = cadence;
 	}
 	data["transport_cash"] = ws.transport_cash;
-	data["foreign_cash"] = port_to_double(ws.foreign_cash);
+	money_to_save(data["foreign_cash"], ws.foreign_cash);
 	data["construction_cash"] = ws.construction_cash;
 	// D-126: contador diagnóstico do dinheiro bancário criado/destruído (M1).
 	// Assinado; entra no save para que um load no meio da corrida não zere a
@@ -818,7 +827,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["capex_total"] = group.capex_total;
 		entry["state_owned"] = group.state_owned;
 		// C3 (D-107): o balanço do grupo ganha dívida de crédito e juro vencido.
-		entry["debt"] = port_to_double(group.debt);
+		money_to_save(entry["debt"], group.debt);
 		entry["credit_arrears"] = group.credit_arrears;
 		entry["credit_total"] = group.credit_total;
 		entry["credit_repaid"] = group.credit_repaid;
@@ -829,7 +838,8 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["credit_renegotiations"] = group.credit_renegotiations;
 		entry["credit_arrears_days"] = group.credit_arrears_days;
 		if (ws.banks_rework.enabled) {
-			entry["bank_deposit"] = port_to_double(group.bank_deposit);
+			// B5c: unica porta de ESCRITA de dinheiro no save.
+			money_to_save(entry["bank_deposit"], group.bank_deposit);
 			entry["deposit_bank_id"] = sim_str(group.deposit_bank_id.c_str());
 			// R2b1 (fix A1): divida POR CREDOR. Chave aditiva do v44,
 			// ordenada por `bank_id` (o vetor ja' e' mantido ordenado; a
@@ -1275,6 +1285,8 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.active = false;
 		return;
 	}
+	// B5c (doc §5.2): o diagnostico de dinheiro vale para ESTE load.
+	reset_money_load_diagnostics();
 	// R3.0/R3a: a sonda e os acumuladores nacionais sao estado de RUNTIME
 	// (fora do save). Zerar no load evita que totais da instancia anterior
 	// sobrevivam quando o mesmo `WorldState` recebe um save; `enabled` (vindo
@@ -1834,7 +1846,11 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	}
 	ws.day = int(data.get("day", 0));
 	ws.transport_cash = double(data.get("transport_cash", 0.0));
-	ws.foreign_cash = port_to_money(double(data.get("foreign_cash", 0.0)));
+	// B5c: unica porta de LEITURA de dinheiro (conta assinada, C1).
+	if (!money_from_save(data.get("foreign_cash", 0.0), version,
+			"foreign_cash", ws.foreign_cash)) {
+		ws.foreign_cash = Money{};
+	}
 	ws.construction_cash = double(data.get("construction_cash", 0.0));
 	// D-126: contador do M1 criado pelo crédito. Ausente em save v40 e em
 	// fixtures antigas: 0 (nada inventado para trás).
@@ -2049,7 +2065,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		}
 	}
 
-	finance::read_money(ws, core, data);
+	finance::read_money(ws, core, data, version);
 	finance::read_tariffs(ws, core, data);
 	// F9 (save v11): grupos e política. Save v10 e anteriores não têm as
 	// chaves: os grupos são semeados a partir dos ativos privados no fim do
@@ -2081,8 +2097,10 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.state_owned = bool(entry.get("state_owned", false));
 		// C3 (D-107): migração v29 → v30 carrega com dívida 0 (nada inventado
 		// para trás); o crédito ligado é estado salvo.
-		group.debt = port_to_money(std::max(0.0,
-			double(entry.get("debt", 0.0))));
+		if (!money_from_save(entry.get("debt", 0.0), version,
+				"groups[*].debt", group.debt)) {
+			group.debt = Money{};
+		}
 		group.credit_arrears = std::max(0.0,
 			double(entry.get("credit_arrears", 0.0)));
 		group.credit_total = std::max(0.0,
@@ -2101,15 +2119,18 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.credit_arrears_days = version >= 41
 			? std::max(0, int(entry.get("credit_arrears_days", 0))) : 0;
 		// R2a (v44): depósito de funding do grupo. Save anterior chega com 0.
-		group.bank_deposit = port_to_money(std::max(0.0,
-			double(entry.get("bank_deposit", 0.0))));
+		if (!money_from_save(entry.get("bank_deposit", 0.0), version,
+				"groups[*].bank_deposit", group.bank_deposit)) {
+			group.bank_deposit = Money{};
+		}
 		group.deposit_bank_id = std::string(
 			String(entry.get("deposit_bank_id", "")).utf8().get_data());
 		// R2b1 (fix A1): claims de divida por credor (chave aditiva do v44).
 		// Save sem a chave chega vazio; `bank::rebuild_claims_after_load`
 		// reconstroi a atribuicao legada.
 		load_bank_claims(group.debt_claims,
-			entry.get("debt_claims", Array()));
+			entry.get("debt_claims", Array()), version,
+			"groups[*].debt_claims[*].principal");
 		const Array by_host = entry.get("profit_by_host", Array());
 		for (int host_index = 0; host_index < by_host.size(); ++host_index) {
 			const Dictionary host = by_host[host_index];
@@ -2544,7 +2565,13 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 					if (row.first.empty()) {
 						continue;
 					}
-					treasury_balances[row.first] = port_to_money(double(row.second));
+					// B5c: unica porta de LEITURA de dinheiro (conta assinada,
+					// C1). Em recusa `balance` fica zero e o save inteiro e'
+					// invalidado no fim do load.
+					Money balance = Money{};
+					money_from_save(row.second, version,
+						"treasury.nations." + row.first, balance);
+					treasury_balances[row.first] = balance;
 				}
 			}
 		}
@@ -2796,6 +2823,15 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	core.rebuild_crop_indexes();
 	// G2: mapeamento produto→tipo e índice de cidade dos armazéns carregados.
 	rebuild_storage_indexes(ws);
+	// B5c (doc §5.2/§5.4, `save_mixed_refused`): uma folha monetaria do
+	// manifesto recusada (tipo errado, conta negativa fora da lista assinada,
+	// caminho fora do manifesto) INVALIDA o save. Nada de conversao silenciosa:
+	// o mundo nao fica ativo e o resto do load (migracoes de pos-carga) nao
+	// roda sobre um estado que nao corresponde ao documento.
+	if (money_load_diagnostics().errors > 0) {
+		ws.active = false;
+		return;
+	}
 	// C5 (D-112): v32 e anteriores recebem a bolsa criada aqui (preço =
 	// patrimônio medido, carteira do default declarado); v33+ só completa
 	// linhas novas. Depende de grupos, construções e bancos já carregados.

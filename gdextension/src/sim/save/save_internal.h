@@ -12,6 +12,7 @@
 // linhas movidas sigam byte-idênticas.
 
 #include "../save_state.h"
+#include "money_io.h"
 
 #include <functional>
 
@@ -27,7 +28,8 @@ double safe_unit(double v);
 double read_sim_population(const Dictionary& data, double population);
 // R2b1 (fix A1): claims de divida por credor (ordenados por `bank_id`).
 void write_bank_claims(Array& out, const std::vector<BankLoan>& claims);
-void load_bank_claims(std::vector<BankLoan>& out, const Array& rows);
+void load_bank_claims(std::vector<BankLoan>& out, const Array& rows,
+		int version, const char* money_path);
 
 Dictionary save_informal_block(double share, const double* labor_share,
 		const double* income, double wage_bill, double workers, double output,
@@ -113,7 +115,8 @@ namespace finance {
 // `currencies`, `tariffs`, `monetary_policy`, `central_bank`, `monetary`, `fx`,
 // `fx_regimes`, `banks`, `bank_crisis` e `stock` (ordem de escrita do save).
 void write(Dictionary& data, const WorldState& ws);
-void read_money(WorldState& ws, SimCore& core, const Dictionary& data);
+void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
+		int version);
 void read_tariffs(WorldState& ws, SimCore& core, const Dictionary& data);
 void read_stock(WorldState& ws, const Dictionary& data);
 void read_bank_crisis(WorldState& ws, const Dictionary& data);

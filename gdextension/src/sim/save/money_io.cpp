@@ -1,0 +1,497 @@
+// B5c — implementacao do manifesto `money_paths.json` e das portas de
+// leitura/escrita de dinheiro no save. Ver o contrato em `money_io.h`.
+#include "money_io.h"
+
+#include "../sim_constants.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+
+namespace ogs::save {
+
+const char* const kMoneyTypeMismatch = "money_type_mismatch";
+const char* const kMoneyNegativeAccount = "money_negative_account";
+const char* const kMoneyPathUnlisted = "money_path_unlisted";
+const char* const kMoneyValueOutOfRange = "money_value_out_of_range";
+
+const char* money_role_name(MoneyRole role) {
+	switch (role) {
+	case MoneyRole::Cash: return "cash";
+	case MoneyRole::Signed: return "signed";
+	case MoneyRole::Limit: return "limit";
+	case MoneyRole::CashLimit: return "cash|limit";
+	case MoneyRole::Obligation: return "obligation";
+	case MoneyRole::Accumulator: return "accumulator";
+	case MoneyRole::Carry: return "carry";
+	case MoneyRole::Memo: return "memo";
+	case MoneyRole::Bool: return "bool";
+	}
+	return "memo";
+}
+
+bool money_role_from_name(const std::string& name, MoneyRole& out) {
+	if (name == "cash") { out = MoneyRole::Cash; return true; }
+	if (name == "signed") { out = MoneyRole::Signed; return true; }
+	if (name == "limit") { out = MoneyRole::Limit; return true; }
+	if (name == "cash|limit") { out = MoneyRole::CashLimit; return true; }
+	if (name == "obligation") { out = MoneyRole::Obligation; return true; }
+	if (name == "accumulator") { out = MoneyRole::Accumulator; return true; }
+	if (name == "carry") { out = MoneyRole::Carry; return true; }
+	if (name == "memo") { out = MoneyRole::Memo; return true; }
+	if (name == "bool") { out = MoneyRole::Bool; return true; }
+	return false;
+}
+
+namespace {
+
+std::vector<std::string> split_on_dot(const std::string& text) {
+	std::vector<std::string> tokens;
+	std::string current;
+	for (char ch : text) {
+		if (ch == '.') {
+			tokens.push_back(current);
+			current.clear();
+		} else {
+			current.push_back(ch);
+		}
+	}
+	tokens.push_back(current);
+	return tokens;
+}
+
+// `*` casa o segmento inteiro; `nome[*]` casa `nome[<indice>]` (o indice pode
+// ser vazio? nao: o save sempre grava um inteiro). Qualquer outra coisa e'
+// literal.
+bool token_matches(const std::string& pattern_token, const std::string& token) {
+	if (pattern_token == "*") {
+		return true;
+	}
+	static const std::string kIndex = "[*]";
+	if (pattern_token.size() > kIndex.size()
+			&& pattern_token.compare(pattern_token.size() - kIndex.size(),
+				kIndex.size(), kIndex) == 0) {
+		const std::string base =
+			pattern_token.substr(0, pattern_token.size() - kIndex.size());
+		if (token.size() <= base.size() + 2) {
+			return false;  // precisa de "[<indice>]" com ao menos 1 digito
+		}
+		if (token.compare(0, base.size(), base) != 0) {
+			return false;
+		}
+		if (token[base.size()] != '[' || token.back() != ']') {
+			return false;
+		}
+		// Nada de `]`/`[` no meio do indice: `nome[a][b]` nao e' indice.
+		return token.find(']') == token.size() - 1
+			&& token.find('[') == base.size();
+	}
+	return pattern_token == token;
+}
+
+// Papel efetivo para o guardiao de sinal: `CashLimit` conta como caixa/limite
+// (as duas pontas nao podem negativar). `Signed` e `Accumulator` ficam de fora.
+bool role_must_be_nonneg(MoneyRole role) {
+	return role == MoneyRole::Cash || role == MoneyRole::Limit
+		|| role == MoneyRole::CashLimit || role == MoneyRole::Obligation;
+}
+
+bool refuse(const char* code, const std::string& path, const std::string& detail) {
+	MoneyLoadDiagnostics& diagnostics = money_load_diagnostics();
+	if (diagnostics.errors == 0) {
+		diagnostics.code = code;
+		diagnostics.path = path;
+		diagnostics.detail = detail;
+	}
+	++diagnostics.errors;
+	return false;
+}
+
+MoneyPath make_path(const char* path, MoneyRole role,
+		bool signed_account = false) {
+	MoneyPath entry;
+	entry.path = path;
+	entry.role = role;
+	entry.signed_account = signed_account;
+	return entry;
+}
+
+} // namespace
+
+bool money_path_matches(const std::string& pattern, const std::string& path) {
+	const std::vector<std::string> pattern_tokens = split_on_dot(pattern);
+	const std::vector<std::string> path_tokens = split_on_dot(path);
+	if (pattern_tokens.size() != path_tokens.size()) {
+		return false;
+	}
+	for (std::size_t index = 0; index < pattern_tokens.size(); ++index) {
+		if (!token_matches(pattern_tokens[index], path_tokens[index])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+const MoneyPath* MoneyPaths::find(const std::string& pattern) const {
+	for (const MoneyPath& entry : paths) {
+		if (entry.path == pattern) {
+			return &entry;
+		}
+	}
+	return nullptr;
+}
+
+const MoneyPath* MoneyPaths::match(const std::string& concrete) const {
+	for (const MoneyPath& entry : paths) {
+		if (money_path_matches(entry.path, concrete)) {
+			return &entry;
+		}
+	}
+	return nullptr;
+}
+
+const MoneyPaths& money_paths() {
+	// Espelho compilado de data/definitions/economy/money_paths.json v1.
+	// A ORDEM e' a do arquivo (o teste de paridade compara a sequencia). Ao
+	// mover folha de bloco (B4..B9), o papel muda AQUI e no JSON no mesmo PR.
+	static const MoneyPaths table = [] {
+		MoneyPaths out;
+		out.scale = static_cast<int>(kMoneyScale);
+		out.version = 1;
+		out.paths = {
+			// --- mundo / tesouro / moeda -------------------------------
+			make_path("transport_cash", MoneyRole::Cash),
+			make_path("foreign_cash", MoneyRole::Signed, true),
+			make_path("construction_cash", MoneyRole::Cash),
+			make_path("bank_money_delta_total", MoneyRole::Memo),
+			make_path("power.cash", MoneyRole::Cash),
+			make_path("power.energy_companies[*].cash", MoneyRole::Cash),
+			make_path("power.energy_companies[*].revenue_total",
+				MoneyRole::Accumulator),
+			make_path("power.energy_companies[*].cost_total",
+				MoneyRole::Accumulator),
+			make_path("power.plants[*].cash", MoneyRole::Cash),
+			make_path("treasury.nations.*", MoneyRole::Signed, true),
+			make_path("treasury.collected_total", MoneyRole::Accumulator),
+			make_path("treasury.spent_total", MoneyRole::Accumulator),
+			make_path("monetary.gov_bonds.*", MoneyRole::Obligation),
+			make_path("monetary.gov_cash_open.*", MoneyRole::Limit),
+			make_path("monetary.policies.*.emission", MoneyRole::Memo),
+			make_path("monetary.policies.*.securities", MoneyRole::Memo),
+			make_path("fx.currencies.*.reserves", MoneyRole::Memo),
+			make_path("fx.currencies.*.funded", MoneyRole::Bool),
+			make_path("bank_crisis.funds.*.fund", MoneyRole::Cash),
+			make_path("bank_crisis.funds.*.premiums", MoneyRole::Accumulator),
+			make_path("bank_crisis.funds.*.payouts", MoneyRole::Accumulator),
+			// --- grupos ------------------------------------------------
+			make_path("groups[*].cash", MoneyRole::Cash),
+			make_path("groups[*].distributable", MoneyRole::Memo),
+			make_path("groups[*].revenue_total", MoneyRole::Accumulator),
+			make_path("groups[*].profit_total", MoneyRole::Accumulator),
+			make_path("groups[*].dividends_total", MoneyRole::Accumulator),
+			make_path("groups[*].taxes_total", MoneyRole::Accumulator),
+			make_path("groups[*].capex_total", MoneyRole::Accumulator),
+			make_path("groups[*].debt", MoneyRole::Obligation),
+			make_path("groups[*].credit_arrears", MoneyRole::Obligation),
+			make_path("groups[*].credit_total", MoneyRole::Accumulator),
+			make_path("groups[*].credit_repaid", MoneyRole::Accumulator),
+			make_path("groups[*].credit_reopen_total", MoneyRole::Memo),
+			make_path("groups[*].credit_reopen_outstanding", MoneyRole::Memo),
+			make_path("groups[*].credit_reopen_today", MoneyRole::Memo),
+			make_path("groups[*].bank_deposit", MoneyRole::Cash),
+			make_path("groups[*].debt_claims[*].principal",
+				MoneyRole::Obligation),
+			make_path("groups[*].debt_claims[*].interest_carry",
+				MoneyRole::Carry),
+			make_path("groups[*].b2b_spend_today", MoneyRole::Memo),
+			make_path("groups[*].b2b_spend_day", MoneyRole::Memo),
+			make_path("groups[*].b2b_spend_window[*]", MoneyRole::Memo),
+			make_path("groups[*].b2b_spend_window_sum", MoneyRole::Memo),
+			make_path("groups[*].profit_by_host[*].profit",
+				MoneyRole::Accumulator),
+			// --- cidades -----------------------------------------------
+			make_path("cities[*].firm_cash", MoneyRole::Cash),
+			make_path("cities[*].service_cash", MoneyRole::Cash),
+			make_path("cities[*].private_cash", MoneyRole::Cash),
+			make_path("cities[*].firm_sub", MoneyRole::Memo),
+			make_path("cities[*].service_sub", MoneyRole::Memo),
+			make_path("cities[*].protected_cash", MoneyRole::Memo),
+			make_path("cities[*].government_budget", MoneyRole::CashLimit),
+			make_path("cities[*].firm_debt", MoneyRole::Obligation),
+			make_path("cities[*].firm_credit_arrears", MoneyRole::Obligation),
+			make_path("cities[*].firm_credit_total", MoneyRole::Accumulator),
+			make_path("cities[*].service_wage_arrears", MoneyRole::Obligation),
+			make_path("cities[*].rural_wage_arrears", MoneyRole::Obligation),
+			make_path("cities[*].firm_debt_claims[*].principal",
+				MoneyRole::Obligation),
+			make_path("cities[*].firm_debt_claims[*].interest_carry",
+				MoneyRole::Carry),
+			make_path("cities[*].bank_accounts[*].firm", MoneyRole::Cash),
+			make_path("cities[*].bank_accounts[*].service", MoneyRole::Cash),
+			make_path("cities[*].capital_income_next", MoneyRole::Cash),
+			make_path("cities[*].rent_income_next", MoneyRole::Cash),
+			make_path("cities[*].revenue_by_product[*]",
+				MoneyRole::Accumulator),
+			make_path("cities[*].service_wage_bill", MoneyRole::Accumulator),
+			make_path("cities[*].service_revenue", MoneyRole::Accumulator),
+			make_path("cities[*].service_profit", MoneyRole::Accumulator, true),
+			make_path("cities[*].opex_revenue", MoneyRole::Accumulator),
+			make_path("cities[*].freight_revenue", MoneyRole::Accumulator),
+			make_path("cities[*].construction_revenue", MoneyRole::Accumulator),
+			make_path("cities[*].construction_revenue_pending",
+				MoneyRole::Accumulator),
+			make_path("cities[*].service_export_revenue",
+				MoneyRole::Accumulator),
+			make_path("cities[*].service_government_revenue",
+				MoneyRole::Accumulator),
+			make_path("cities[*].service_input_cost", MoneyRole::Accumulator),
+			make_path("cities[*].service_business_profit",
+				MoneyRole::Accumulator),
+			make_path("cities[*].investment.profit_month",
+				MoneyRole::Accumulator),
+			make_path("cities[*].investment_industry_city.profit_month",
+				MoneyRole::Accumulator),
+			make_path("cities[*].regional_budget_limit_month",
+				MoneyRole::Limit),
+			make_path("cities[*].regional_budget_spent_month",
+				MoneyRole::Accumulator),
+			make_path("cities[*].regional_budget_spent_total",
+				MoneyRole::Accumulator),
+			make_path("cities[*].regional_budget_deferred_month",
+				MoneyRole::Limit),
+			make_path("cities[*].pop.savings", MoneyRole::Cash),
+			make_path("cities[*].pop.wage_income", MoneyRole::Accumulator),
+			make_path("cities[*].pop.capital_income", MoneyRole::Accumulator),
+			make_path("cities[*].pop.transfers", MoneyRole::Accumulator),
+			make_path("cities[*].pop.taxes", MoneyRole::Accumulator),
+			make_path("cities[*].pop.service_spend", MoneyRole::Accumulator),
+			make_path("cities[*].pop.disposable", MoneyRole::Accumulator),
+			make_path("cities[*].pop.external_income", MoneyRole::Accumulator),
+			make_path("cities[*].pop.food_spend", MoneyRole::Accumulator),
+			make_path("cities[*].pop.needs.spend", MoneyRole::Accumulator),
+			make_path("cities[*].pop.needs.durable_spend",
+				MoneyRole::Accumulator),
+			make_path("cities[*].pop.arrears", MoneyRole::Obligation),
+			make_path("cities[*].region.cash", MoneyRole::Cash),
+			make_path("cities[*].region.wage_income", MoneyRole::Accumulator),
+			make_path("cities[*].region.income", MoneyRole::Accumulator),
+			make_path("cities[*].region.taxes", MoneyRole::Accumulator),
+			make_path("cities[*].region.arrears", MoneyRole::Obligation),
+			// --- urbano / prefeitura -----------------------------------
+			make_path("urban[*].gov.cash", MoneyRole::CashLimit),
+			make_path("urban[*].gov.month_revenue_iptu",
+				MoneyRole::Accumulator),
+			make_path("urban[*].gov.month_revenue_fees",
+				MoneyRole::Accumulator),
+			make_path("urban[*].gov.month_revenue_transfer",
+				MoneyRole::Accumulator),
+			make_path("urban[*].gov.month_expense_maintenance",
+				MoneyRole::Accumulator),
+			make_path("urban[*].gov.month_expense_infrastructure",
+				MoneyRole::Accumulator),
+			make_path("urban[*].gov.month_expense_social_housing",
+				MoneyRole::Accumulator),
+			make_path("city_gov[*].month_transfer_paid",
+				MoneyRole::Accumulator),
+			make_path("city_gov[*].target_revenue_month", MoneyRole::Memo),
+			make_path("city_gov[*].projects[*].reserved", MoneyRole::Cash),
+			// --- obras / predios / servicos ----------------------------
+			make_path("construction_projects[*].reserved", MoneyRole::Cash),
+			make_path("construction_projects[*].paid",
+				MoneyRole::Accumulator),
+			make_path("construction_projects[*].labor_paid",
+				MoneyRole::Accumulator),
+			make_path("construction_projects[*].total_cost", MoneyRole::Memo),
+			make_path("construction_projects[*].labor_cost_total",
+				MoneyRole::Memo),
+			make_path("buildings[*].opex", MoneyRole::Accumulator),
+			make_path("buildings[*].wage_arrears", MoneyRole::Obligation),
+			make_path("service_businesses[*].capital", MoneyRole::Memo),
+			make_path("service_businesses[*].capital_left", MoneyRole::Memo),
+			make_path("service_businesses[*].revenue", MoneyRole::Accumulator),
+			make_path("service_businesses[*].wages", MoneyRole::Accumulator),
+			make_path("service_businesses[*].input_cost",
+				MoneyRole::Accumulator),
+			make_path("service_businesses[*].service_cost",
+				MoneyRole::Accumulator),
+			make_path("service_businesses[*].profit", MoneyRole::Accumulator),
+			make_path("service_aggregates[*].capital_left", MoneyRole::Memo),
+			make_path("service_aggregates[*].revenue", MoneyRole::Accumulator),
+			make_path("service_aggregates[*].wages", MoneyRole::Accumulator),
+			// --- bancos ------------------------------------------------
+			make_path("banks.banks.*.loans", MoneyRole::Obligation),
+			make_path("banks.banks.*.arrears", MoneyRole::Obligation),
+			make_path("banks.banks.*.deposits", MoneyRole::Obligation),
+			make_path("banks.banks.*.bc_borrowing", MoneyRole::Obligation),
+			make_path("banks.banks.*.cash", MoneyRole::Cash),
+			make_path("banks.banks.*.capital", MoneyRole::Obligation),
+			make_path("banks.banks.*.deposits_funding", MoneyRole::Obligation),
+			make_path("banks.banks.*.gov_bonds", MoneyRole::Obligation),
+			make_path("banks.banks.*.capital_target", MoneyRole::Memo),
+			make_path("banks.banks.*.interest_income",
+				MoneyRole::Accumulator),
+			make_path("banks.banks.*.interest_expense",
+				MoneyRole::Accumulator),
+			make_path("banks.banks.*.writeoffs", MoneyRole::Accumulator),
+			make_path("banks.banks.*.dividends", MoneyRole::Accumulator),
+			make_path("banks.banks.*.remittance", MoneyRole::Accumulator),
+			make_path("banks.banks.*.remittance_origin",
+				MoneyRole::Accumulator),
+			make_path("banks.banks.*.harvest_interest",
+				MoneyRole::Accumulator),
+			make_path("banks.banks.*.run_withdrawn", MoneyRole::Accumulator),
+			make_path("banks.banks.*.run_cash", MoneyRole::Accumulator),
+			make_path("banks.banks.*.run_public", MoneyRole::Accumulator),
+			make_path("banks.banks.*.lolr_borrowed", MoneyRole::Obligation),
+			make_path("banks.banks.*.lolr_interest", MoneyRole::Accumulator),
+			make_path("banks.banks.*.insured_payout", MoneyRole::Accumulator),
+			make_path("banks.banks.*.bailin_cut", MoneyRole::Accumulator),
+			make_path("banks.banks.*.treasury_rescue",
+				MoneyRole::Accumulator),
+			make_path("banks.banks.*.capital_flight", MoneyRole::Accumulator),
+		};
+		return out;
+	}();
+	return table;
+}
+
+bool money_paths_from_value(const Value& root, MoneyPaths& out,
+		std::string& error) {
+	out = MoneyPaths{};
+	if (root.get_type() != Value::DICTIONARY) {
+		error = "manifesto: raiz nao e' objeto";
+		return false;
+	}
+	const int scale = int(root.get("scale", 0));
+	if (scale != static_cast<int>(kMoneyScale)) {
+		error = "manifesto: scale != " + std::to_string(kMoneyScale);
+		return false;
+	}
+	out.scale = scale;
+	out.version = int(root.get("version", 0));
+	if (out.version <= 0) {
+		error = "manifesto: version ausente";
+		return false;
+	}
+	const Variant paths = root.get("paths", Value());
+	if (paths.get_type() != Value::ARRAY || paths.size() == 0) {
+		error = "manifesto: 'paths' ausente ou vazio";
+		return false;
+	}
+	for (int index = 0; index < paths.size(); ++index) {
+		const Value& row = paths[index];
+		if (row.get_type() != Value::DICTIONARY) {
+			error = "manifesto: entrada " + std::to_string(index)
+				+ " nao e' objeto";
+			return false;
+		}
+		MoneyPath entry;
+		entry.path = std::string(String(row.get("path", "")).utf8().get_data());
+		if (entry.path.empty()) {
+			error = "manifesto: entrada " + std::to_string(index)
+				+ " sem 'path'";
+			return false;
+		}
+		const std::string role_name(
+			String(row.get("role", "")).utf8().get_data());
+		if (!money_role_from_name(role_name, entry.role)) {
+			error = "manifesto: role desconhecido '" + role_name + "' em "
+				+ entry.path;
+			return false;
+		}
+		entry.signed_account = bool(row.get("signed", false));
+		out.paths.push_back(std::move(entry));
+	}
+	return true;
+}
+
+MoneyLoadDiagnostics& money_load_diagnostics() {
+	static MoneyLoadDiagnostics diagnostics;
+	return diagnostics;
+}
+
+void reset_money_load_diagnostics() {
+	money_load_diagnostics() = MoneyLoadDiagnostics{};
+}
+
+bool money_from_save(const Value& v, int version, const std::string& path,
+		Money& out) {
+	out = Money{};
+	const MoneyPath* entry = money_paths().match(path);
+	if (entry == nullptr) {
+		return refuse(kMoneyPathUnlisted, path,
+			"folha monetaria fora do manifesto (money_paths.json)");
+	}
+
+	// Save de dev (`kSaveVersion + 1000`): mistura INT/FLOAT de proposito. O
+	// release nem chega aqui (`version > kSaveVersion` recusa antes).
+	const bool dev_save = version > kSaveVersion;
+
+	std::int64_t ticks = 0;
+	if (version >= 48) {
+		if (v.get_type() != Value::INT) {
+			return refuse(kMoneyTypeMismatch, path,
+				"v48+ exige INT (ticks) na folha do manifesto");
+		}
+		ticks = static_cast<std::int64_t>(static_cast<long long>(v));
+	} else if (dev_save) {
+		if (v.get_type() == Value::INT) {
+			ticks = static_cast<std::int64_t>(static_cast<long long>(v));
+		} else if (v.get_type() == Value::FLOAT) {
+			const double units = double(v);
+			if (!std::isfinite(units)
+					|| std::fabs(units)
+						> 9223372036854775808.0 / double(kMoneyScale)) {
+				return refuse(kMoneyValueOutOfRange, path,
+					"save de dev com unidades fora da faixa int64");
+			}
+			ticks = Money::from_units_double(units).ticks;
+		} else {
+			return refuse(kMoneyTypeMismatch, path,
+				"save de dev exige INT ou FLOAT na folha do manifesto");
+		}
+	} else {
+		// v47 e anteriores: o documento guarda UNIDADES em FLOAT. Aceitar INT
+		// aqui nao muda o comportamento antigo (o `double(Value)` do shim ja'
+		// convertia INT), e um tipo que nao e' numero era 0 silencioso antes:
+		// agora e' erro nomeado.
+		if (v.get_type() != Value::FLOAT && v.get_type() != Value::INT) {
+			return refuse(kMoneyTypeMismatch, path,
+				"v47 exige FLOAT (unidades) na folha do manifesto");
+		}
+		const double units = double(v);
+		if (!std::isfinite(units)
+				|| std::fabs(units)
+					> 9223372036854775808.0 / double(kMoneyScale)) {
+			return refuse(kMoneyValueOutOfRange, path,
+				"unidades fora da faixa int64");
+		}
+		ticks = Money::from_units_double(units).ticks;
+	}
+
+	// C1: lista fechada de contas que podem negativar. Acumulador nunca passa
+	// por `check_nonneg` (nao e' caixa, e' soma de eventos do periodo).
+	if (ticks < 0 && !entry->signed_account
+			&& role_must_be_nonneg(entry->role)) {
+		return refuse(kMoneyNegativeAccount, path,
+			"conta '" + entry->path + "' negativa no load: "
+				+ std::to_string(ticks) + " ticks");
+	}
+
+	out = Money::from_ticks(ticks);
+	return true;
+}
+
+void money_to_save(Value& out, Money amount) {
+	// v48+ (Etapa E): INT cru, sem separador decimal (doc §5.2). Enquanto
+	// `kSaveVersion` e' 47 o documento continua v47 e a folha sai FLOAT em
+	// unidades — byte-identico ao `port_to_double` do B5a/B5b.
+	if (kSaveVersion >= 48) {
+		out = Value(static_cast<long long>(amount.ticks));
+	} else {
+		out = Value(amount.to_units_double());
+	}
+}
+
+} // namespace ogs::save
