@@ -1987,36 +1987,75 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 						" arrears=%.6f claims_arrears=%.6f\n",
 						row.first.c_str(), row.second.loans, claims_debt,
 						row.second.arrears, claims_arrears);
+					// Diagnostico do R6: nomeia o TOMADOR do claim quando o
+					// principal do banco nao bate com a soma dos claims.
+					if (std::abs(row.second.loans - claims_debt) > 1e-6) {
+						for (const Group& group : ws_.groups) {
+							for (const BankLoan& claim : group.debt_claims) {
+								if (claim.bank_id != row.first
+										|| claim.principal + claim.arrears
+											<= 1e-9) {
+									continue;
+								}
+								std::fprintf(stderr,
+									"[arrears-trace] bank=%s borrower=group:%s"
+									" claim=%.9f claim_arrears=%.9f"
+									" debt=%.9f credit_arrears=%.9f\n",
+									row.first.c_str(), group.id.c_str(),
+									claim.principal, claim.arrears,
+									group.debt, group.credit_arrears);
+							}
+						}
+						for (const City& city : ws_.cities) {
+							for (const BankLoan& claim : city.firm_debt_claims) {
+								if (claim.bank_id != row.first
+										|| claim.principal + claim.arrears
+											<= 1e-9) {
+									continue;
+								}
+								std::fprintf(stderr,
+									"[arrears-trace] bank=%s borrower=city:%s"
+									" claim=%.9f claim_arrears=%.9f"
+									" firm_debt=%.9f firm_arrears=%.9f\n",
+									row.first.c_str(), city.id.c_str(),
+									claim.principal, claim.arrears,
+									city.firm_debt,
+									city.firm_credit_arrears);
+							}
+						}
+					}
 				}
 			}
 			for (const Group& group : ws_.groups) {
 				double sum = 0.0;
+				double sum_principal = 0.0;
 				for (const BankLoan& claim : group.debt_claims) {
 					sum += claim.arrears;
+					sum_principal += claim.principal;
 				}
-				if (std::abs(group.credit_arrears - sum) > 1e-6) {
+				if (std::abs(group.credit_arrears - sum) > 1e-6
+						|| std::abs(group.debt - sum_principal) > 1e-6) {
 					std::fprintf(stderr,
 						"[arrears-trace] group=%s aggregate=%.6f claims=%.6f"
 						" debt=%.6f claims_debt=%.6f\n",
 						group.id.c_str(), group.credit_arrears, sum,
-						group.debt, [&group]() {
-							double total = 0.0;
-							for (const BankLoan& claim : group.debt_claims) {
-								total += claim.principal;
-							}
-							return total;
-						}());
+						group.debt, sum_principal);
 				}
 			}
 			for (const City& city : ws_.cities) {
 				double sum = 0.0;
+				double sum_principal = 0.0;
 				for (const BankLoan& claim : city.firm_debt_claims) {
 					sum += claim.arrears;
+					sum_principal += claim.principal;
 				}
-				if (std::abs(city.firm_credit_arrears - sum) > 1e-6) {
+				if (std::abs(city.firm_credit_arrears - sum) > 1e-6
+						|| std::abs(city.firm_debt - sum_principal) > 1e-6) {
 					std::fprintf(stderr,
-						"[arrears-trace] city=%s aggregate=%.6f claims=%.6f\n",
-						city.id.c_str(), city.firm_credit_arrears, sum);
+						"[arrears-trace] city=%s aggregate=%.6f claims=%.6f"
+						" firm_debt=%.6f claims_debt=%.6f\n",
+						city.id.c_str(), city.firm_credit_arrears, sum,
+						city.firm_debt, sum_principal);
 				}
 			}
 		}
