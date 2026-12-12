@@ -25,6 +25,7 @@
 #include "sim/sim_core.h"
 #include "sim/world_state.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -939,6 +940,30 @@ TEST_CASE("B2B: OFF e' inerte e nao grava bloco no save") {
 	CHECK(partial.core.b2b_posted_today().empty());
 }
 
+// EXPERIMENTO (diagnostico): a reserva efetiva e' capada a
+// kGroupReserveCashCapFrac x caixa liquido, na fonte unica (`spendable_cash`).
+TEST_CASE("B2B: cap da reserva efetiva limita o desconto do spendable") {
+	ogs::Group high;
+	high.ws_link = nullptr;  // caminho caixa puro
+	// Caixa 100 e reserva calculada 500 (media 250 x k=2): a reserva efetiva
+	// cai para 0,5 x 100 = 50 e o spendable nao zera.
+	high.cash = 100.0;
+	high.b2b_spend_note(250.0, 0);
+	high.b2b_spend_advance_day(1);
+	REQUIRE(high.working_capital_reserve() == Approx(500.0).epsilon(1e-9));
+	CHECK(high.spendable_cash() == Approx(50.0).epsilon(1e-9));
+
+	// Caixa 100 e reserva calculada 20 (media 10 x k=2): abaixo do cap, o
+	// desconto continua sendo a reserva cheia.
+	ogs::Group low;
+	low.ws_link = nullptr;
+	low.cash = 100.0;
+	low.b2b_spend_note(10.0, 0);
+	low.b2b_spend_advance_day(1);
+	REQUIRE(low.working_capital_reserve() == Approx(20.0).epsilon(1e-9));
+	CHECK(low.spendable_cash() == Approx(80.0).epsilon(1e-9));
+}
+
 TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguinte") {
 	ogs::test::PocketWorld world;
 	seed_cash(world, 1000000.0);
@@ -1000,9 +1025,11 @@ TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguint
 	// criacao/destruicao de dinheiro.
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 
-	// Dia seguinte: o spendable e' zero (tudo reservado), mas o pagador B2B
-	// ve o caixa CHEIO e paga o lote -- este e' o proposito da reserva.
-	CHECK(owner->spendable_cash() == Approx(0.0).epsilon(1e-9));
+	// Dia seguinte: EXPERIMENTO do cap -- o caixa ficou em k*Y, entao a
+	// reserva efetiva cai a kGroupReserveCashCapFrac * caixa e o spendable
+	// e' a outra metade. O pagador B2B continua vendo o caixa CHEIO.
+	CHECK(owner->spendable_cash()
+		== Approx(ogs::kGroupReserveCashCapFrac * reserve).epsilon(1e-9));
 	CHECK(owner->liquid_cash() > 0.0);
 	world.ws.in_transit.clear();
 	world.ws.shipments_today = 0;
@@ -1085,18 +1112,21 @@ TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguint
 	CHECK(broke_owner->working_capital_reserve()
 		== Approx(broke_reserve).epsilon(1e-9));
 	broke_owner->cash = 3.0 * demand;
+	// EXPERIMENTO do cap: reserva efetiva = min(2*D, 0,5*3*D) = 1,5*D.
+	const double broke_effective = std::min(broke_reserve,
+		ogs::kGroupReserveCashCapFrac * broke_owner->cash);
 	CHECK(broke_owner->spendable_cash() > 0.0);
 	CHECK(broke_owner->spendable_cash()
-		== Approx(demand).epsilon(1e-9));
+		== Approx(broke_owner->cash - broke_effective).epsilon(1e-9));
 	broke_owner->distributable = 100.0 * demand;
 	broke_owner->profit_by_host.clear();
 	broke_owner->profit_by_host["AAA"] = 100.0 * demand;
 	const double broke_money_before = broke.core.money_total();
 	broke.core.phase_fiscal();
 	CHECK(broke_owner->cash
-		>= broke_reserve - 1e-6);
+		>= broke_effective - 1e-6);
 	CHECK(broke_owner->cash
-		== Approx(broke_reserve).epsilon(1e-6));
+		== Approx(broke_effective).epsilon(1e-6));
 	CHECK(broke_owner->working_capital_reserve()
 		== Approx(broke_reserve).epsilon(1e-9));
 	// Dividendo e' transferencia (caixa -> familias): soma-zero no dia.

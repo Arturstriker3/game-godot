@@ -734,6 +734,12 @@ constexpr double kGroupDividendShare = 0.80;
 // (docs/economy/wholesale_payer.md, secao 7 e correcao adotada).
 constexpr double kGroupWorkingCapitalDays = 2.0;
 constexpr int kGroupWorkingCapitalWindowDays = 30;
+// EXPERIMENTO (diagnostico, nao design): cap da reserva efetiva em
+// kGroupReserveCashCapFrac x caixa liquido do grupo. A reserva calculada
+// (kGroupWorkingCapitalDays x demanda media) pode exceder o caixa e zerar
+// `spendable_cash`, fechando os portoes de reabertura/investimento. Com o cap,
+// um grupo sem caixa ainda enxerga metade do caixa como investivel.
+constexpr double kGroupReserveCashCapFrac = 0.5;
 // Lote de ativos por grupo na semeadura (nação × setor). Mantém "algumas
 // centenas" de grupos no mundo real em vez de um grupo por cidade.
 constexpr int kGroupChunkAssets = 12;

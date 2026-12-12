@@ -1435,7 +1435,13 @@ struct WorldState;
 			return kGroupWorkingCapitalDays * b2b_spend_average();
 		}
 		double spendable_cash() const {
-			return std::max(0.0, liquid_cash() - working_capital_reserve());
+			// EXPERIMENTO: reserva efetiva capada a kGroupReserveCashCapFrac do
+			// caixa liquido (fonte unica do cap). Sem cap, reserva > caixa zerava
+			// `spendable_cash` e fechava os portoes de reabertura/investimento.
+			const double liquid = liquid_cash();
+			const double reserve = std::min(working_capital_reserve(),
+				kGroupReserveCashCapFrac * liquid);
+			return std::max(0.0, liquid - reserve);
 		}
 		// Fecha a amostra do dia anterior UMA vez. Chamadas no mesmo dia sao
 		// no-op; a primeira chamada de um dia novo empurra o total do dia que
