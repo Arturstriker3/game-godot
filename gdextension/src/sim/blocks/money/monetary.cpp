@@ -340,7 +340,7 @@ void tick(WorldState& ws, double money_total,
 			state.emission += credited;
 			state.securities += credited;
 			state.emission_today += credited;
-			ws.gov_bonds[nation] += credited;
+			ws.gov_bonds[nation] += port_to_money(credited);
 			ws.emission_today += credited;
 			remaining -= credited;
 			funded += credited;
@@ -371,7 +371,7 @@ void tick(WorldState& ws, double money_total,
 	}
 	// R1b: saldo do Tesouro por nacao entra na janela do deficit (publico).
 	for (const auto& row : ws.nation_treasury) {
-		gov_cash_now[row.first] += row.second;
+		gov_cash_now[row.first] += port_to_double(row.second);
 	}
 	ws.gov_cash_open = std::move(gov_cash_now);
 }

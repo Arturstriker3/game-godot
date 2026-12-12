@@ -122,6 +122,22 @@ inline double Money::to_units_double() const {
 }
 
 // ---------------------------------------------------------------------------
+// Portas do ledger (B5a). UMA conversao por fronteira: o calculo continua em
+// `double` (juro/amortizacao so ganham quantizacao fina no B5b) e o
+// armazenamento e' `Money`; leitura de campo migrado para `double` e escrita
+// de valor calculado para o campo passam por aqui, nomeadas de proposito.
+//
+//   port_to_money(valor_double)  -> ticks (arredonda 0,5 tick para longe do 0)
+//   port_to_double(campo_money)  -> unidades (display/calculo ja quantizado)
+//
+// Nao use estas portas dentro de aritmetica de dinheiro (Money + Money); elas
+// existem para a fronteira `double` <-> ledger enquanto os blocos nao migram.
+// ---------------------------------------------------------------------------
+inline Money port_to_money(double units) { return Money::from_units_double(units); }
+
+inline double port_to_double(Money amount) { return amount.to_units_double(); }
+
+// ---------------------------------------------------------------------------
 // Comparacao exata sobre ticks.
 // ---------------------------------------------------------------------------
 constexpr bool operator==(Money a, Money b) { return a.ticks == b.ticks; }

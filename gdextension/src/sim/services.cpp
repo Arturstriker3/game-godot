@@ -80,7 +80,7 @@ void SimCore::phase_services() {
 				ws_.r3.note_service_export(ws_.cities[city_index].nation,
 					sector_id, exported);
 			}
-			ws_.foreign_cash -= exported;
+			ws_.foreign_cash -= port_to_money(exported);
 			// R3e: servico exportado ao fantasma = credito de servicos no CA,
 			// financiado por X. Com `services_grant` a exportacao passa a ter
 			// comprador real e este valor e' 0.

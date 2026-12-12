@@ -1256,7 +1256,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				for (const auto& entry : balance.entries()) {
 					if (entry.second.get_type() != save::Value::NIL) {
 						ws.nation_treasury[entry.first] =
-							double(entry.second);
+							ogs::port_to_money(double(entry.second));
 					}
 				}
 				ws.treasury_collected_total = number(treasury,

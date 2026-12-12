@@ -571,7 +571,7 @@ Dictionary EconomySim::get_status() {
 	// somam este contador ao total inicial em vez de exigir constância.
 	root[k.bank_money_delta_total] = ws_.bank_money_delta_total;
 	root[k.transport_cash] = ws_.transport_cash;
-	root[k.foreign_cash] = ws_.foreign_cash;
+	root[k.foreign_cash] = port_to_double(ws_.foreign_cash);
 	root[k.construction_cash] = ws_.construction_cash;
 	// C1 (D-102): identidade financeira do dia. `financial_sum` Ã© o novo
 	// invariante (tem de ser 0); `cash_residual` Ã© a checagem cruzada entre a

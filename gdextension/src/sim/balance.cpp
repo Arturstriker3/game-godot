@@ -81,7 +81,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.monetary_claims += row.second.securities;
 	}
 	for (const auto& row : ws.gov_bonds) {
-		out.government_debt += row.second;
+		out.government_debt += port_to_double(row.second);
 	}
 	// C6 (D-114): títulos do resgate SEM banco central ficam em poder do
 	// exterior. São claim do credor e pagos pela posição externa; sem esta
@@ -210,7 +210,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	out.government += city_gov::money_total(ws);
 	// R1b: o saldo do Tesouro Nacional também é caixa público.
 	for (const auto& row : ws.nation_treasury) {
-		out.government += row.second;
+		out.government += port_to_double(row.second);
 	}
 	// C4: o claim de capital do Estado já foi somado no laço dos bancos
 	// (`government_claims`); NÃO entra em `government` (que é caixa) nem em
@@ -218,7 +218,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 
 	// Setor externo: `foreign_cash` pode ser negativo por desenho (o exterior
 	// financia importação). É a posição do exterior, não dinheiro doméstico.
-	out.external = ws.foreign_cash;
+	out.external = port_to_double(ws.foreign_cash);
 	return out;
 }
 
@@ -357,24 +357,24 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 	// R1b: o saldo do Tesouro desta nacao tambem e caixa publico.
 	if (nation.empty()) {
 		for (const auto& row : ws.nation_treasury) {
-			sheet.cash += row.second;
+			sheet.cash += port_to_double(row.second);
 		}
 	} else {
 		const auto found = ws.nation_treasury.find(nation);
 		if (found != ws.nation_treasury.end()) {
-			sheet.cash += found->second;
+			sheet.cash += port_to_double(found->second);
 		}
 	}
 	// C2b1 (D-104): dívida pública emitida (títulos comprados pelo BC). É
 	// passivo financeiro do governo — a contrapartida da emissão de M0.
 	if (nation.empty()) {
 		for (const auto& row : ws.gov_bonds) {
-			sheet.debt += row.second;
+			sheet.debt += port_to_double(row.second);
 		}
 	} else {
 		const auto found = ws.gov_bonds.find(nation);
 		if (found != ws.gov_bonds.end()) {
-			sheet.debt += found->second;
+			sheet.debt += port_to_double(found->second);
 		}
 	}
 	// C3 (D-107): o capital pago ao banco é claim do Tesouro. C4 (D-110): só o
@@ -399,7 +399,7 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 
 Sheet external(const WorldState& ws) {
 	Sheet sheet;
-	sheet.cash = ws.foreign_cash;
+	sheet.cash = port_to_double(ws.foreign_cash);
 	return sheet;
 }
 

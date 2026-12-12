@@ -22,7 +22,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	ws.bankruptcies = 0;
 	ws.depleted_mines = 0;
 	ws.transport_cash = 10000.0;
-	ws.foreign_cash = 0.0;
+	ws.foreign_cash = Money{};
 	ws.construction_cash = 0.0;
 	ws.industry_seeded = false;
 	for (int index = 0; index < kMaxProducts; ++index) {

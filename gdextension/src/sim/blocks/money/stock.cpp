@@ -628,7 +628,7 @@ double pay_dividends(WorldState& ws) {
 		if (foreign > 0.0 && ticker.holdings.foreign > 0.0) {
 			// R3.0 (sonda): carteira externa recebe dividendo/juros da bolsa.
 			ws.r3.note("stock_portfolio", ticker.nation, foreign);
-			ws.foreign_cash += foreign;
+			ws.foreign_cash += port_to_money(foreign);
 			// R3e: dividendo/juro pago a carteira externa (renda CA -foreign;
 			// dF = +foreign, X sobe).
 			bop::note_x(ws, ticker.nation, "portfolio_income", foreign,

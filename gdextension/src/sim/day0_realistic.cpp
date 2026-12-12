@@ -392,7 +392,7 @@ void SimCore::seed_day0_realistic() {
 				const auto treasury_row = ws_.nation_treasury.find(nation);
 				const double treasury_cash = treasury_row
 					!= ws_.nation_treasury.end()
-					? std::max(0.0, treasury_row->second) : 0.0;
+					? std::max(0.0, port_to_double(treasury_row->second)) : 0.0;
 				government_room = std::min(government_room,
 					std::min(treasury_cash,
 						std::max(0.0,
@@ -406,8 +406,8 @@ void SimCore::seed_day0_realistic() {
 				if (ws_.national_treasury) {
 					const auto treasury_row = ws_.nation_treasury.find(nation);
 					if (treasury_row != ws_.nation_treasury.end()) {
-						treasury_row->second = std::max(0.0,
-							treasury_row->second - government_paid);
+						treasury_row->second = std::max(Money{},
+							treasury_row->second - port_to_money(government_paid));
 					}
 					city.regional_budget_open_services = std::max(0.0,
 						city.regional_budget_open_services

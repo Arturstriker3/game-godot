@@ -232,7 +232,7 @@ TEST_CASE("R3d: servico exportado com comprador real conserva o dinheiro") {
 		== Approx(20000.0));
 	CHECK(world.ws.r3.service_unserved.empty());
 	// O fantasma NAO pagou: `foreign_cash` (conta X) fica intacto.
-	CHECK(world.ws.foreign_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.foreign_cash) == Approx(0.0));
 }
 
 TEST_CASE("R3d: sem comprador a oferta vira unserved_services") {
@@ -251,7 +251,7 @@ TEST_CASE("R3d: sem comprador a oferta vira unserved_services") {
 	CHECK(world.ws.cities[0].service_markets[0].export_revenue == Approx(0.0));
 	CHECK(world.ws.cities[0].private_total() == Approx(seller_before));
 	CHECK(world.core.money_total() == Approx(money_before));
-	CHECK(world.ws.foreign_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.foreign_cash) == Approx(0.0));
 }
 
 TEST_CASE("R3d: matching de servicos e deterministico") {
@@ -341,20 +341,20 @@ TEST_CASE("R3d: teto de ESTOQUE corta quando a posicao alcanca o cap") {
 	for (Run* run : {&baseline, &over, &partial}) {
 		ogs::test::PocketWorld& world = run->world;
 		seed_income_world(world, 1000000.0);
-		world.ws.foreign_cash = -1000000.0;
-		world.ws.nation_treasury["AAA"] = 100000.0;
+		world.ws.foreign_cash = ogs::port_to_money(-1000000.0);
+		world.ws.nation_treasury["AAA"] = ogs::port_to_money(100000.0);
 		world.ws.external_rework.services_grant = true;
 		world.ws.external_rework.grant_share_cap = 1.0;
 		world.ws.r3.enabled = true;
 		run->money_before = world.core.money_total();
-		run->money_ex_x = run->money_before - world.ws.foreign_cash;
+		run->money_ex_x = run->money_before - ogs::port_to_double(world.ws.foreign_cash);
 	}
 	// Controle: multiple 1,0 -> folga de 1M; o nominal (18.000) cabe inteiro.
 	baseline.world.ws.external_rework.position_cap_multiple = 1.0;
 	// Posicao 1M > 0,40 x 2,1M = 0,84M: acima do cap, folga zero.
 	over.world.ws.external_rework.position_cap_multiple = 0.40;
 	// Folga de 10.000 (position + 10.000 = multiple x M_exX).
-	const double position = -partial.world.ws.foreign_cash;
+	const double position = -ogs::port_to_double(partial.world.ws.foreign_cash);
 	partial.world.ws.external_rework.position_cap_multiple =
 		(position + 10000.0) / partial.money_ex_x;
 	const double over_floor_before =
@@ -384,7 +384,7 @@ TEST_CASE("R3d: teto de ESTOQUE corta quando a posicao alcanca o cap") {
 	CHECK(capped.position_over_money
 		== Approx(position / over.money_ex_x).epsilon(1e-9));
 	// O fantasma nao paga (posicao nao cresce) e M fica conservado.
-	CHECK(over.world.ws.foreign_cash == Approx(-1000000.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(over.world.ws.foreign_cash) == Approx(-1000000.0).epsilon(1e-9));
 	CHECK(over.world.core.money_total()
 		== Approx(over.money_before).epsilon(1e-6));
 	// Piso intacto; os 3 superiores nao recebem o grant. O piso dos 2
@@ -423,7 +423,7 @@ TEST_CASE("R3d: teto de ESTOQUE corta quando a posicao alcanca o cap") {
 			.epsilon(1e-6));
 	}
 	// O fantasma debita o realizado (10.000), nao o nominal.
-	CHECK(partial.world.ws.foreign_cash
+	CHECK(ogs::port_to_double(partial.world.ws.foreign_cash)
 		== Approx(-1010000.0).epsilon(1e-9));
 	CHECK(partial.world.core.money_total()
 		== Approx(partial.money_before).epsilon(1e-6));
@@ -438,9 +438,9 @@ TEST_CASE("R3d: piso dos 2 quintis e pago pelo Tesouro quando o teto prende") {
 	world.ws.external_rework.services_grant = true;
 	world.ws.external_rework.grant_share_cap = 0.0;
 	world.ws.r3.enabled = true;
-	world.ws.nation_treasury["AAA"] = 100000.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(100000.0);
 	const double money_before = world.core.money_total();
-	const double treasury_before = world.ws.nation_treasury["AAA"];
+	const double treasury_before = ogs::port_to_double(world.ws.nation_treasury["AAA"]);
 	const double floor_before = world.ws.cities[0].pop.stratum_savings[0]
 		+ world.ws.cities[0].pop.stratum_savings[1];
 	const double top_before = world.ws.cities[0].pop.stratum_savings[2]
@@ -455,7 +455,7 @@ TEST_CASE("R3d: piso dos 2 quintis e pago pelo Tesouro quando o teto prende") {
 	CHECK(world.ws.r3.grant_treasury == Approx(floor_total).epsilon(1e-6));
 	CHECK(world.ws.r3.grant_uncovered == Approx(0.0));
 	CHECK(world.ws.r3.grant_bound_by_floor);
-	CHECK(world.ws.nation_treasury["AAA"]
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"])
 		== Approx(treasury_before - floor_total).epsilon(1e-6));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	// AGRA (1M de pop) recebe 4.800 do piso; o resto vai para PORTUS.
@@ -500,7 +500,7 @@ TEST_CASE("R3d: grant_sunset desliga a renda externa sem criar dinheiro") {
 	world.ws.external_rework.grant_sunset = true;
 	world.ws.r3.enabled = true;
 	const double money_before = world.core.money_total();
-	const double foreign_before = world.ws.foreign_cash;
+	const double foreign_before = ogs::port_to_double(world.ws.foreign_cash);
 
 	world.core.phase_income();
 
@@ -511,7 +511,7 @@ TEST_CASE("R3d: grant_sunset desliga a renda externa sem criar dinheiro") {
 	CHECK_FALSE(world.ws.r3.grant_bound_by_floor);
 	// O fantasma nao paga; a posicao externa nao se move por esta via e nada
 	// e inventado nas rendas dos quintis.
-	CHECK(world.ws.foreign_cash == Approx(foreign_before));
+	CHECK(ogs::port_to_double(world.ws.foreign_cash) == Approx(foreign_before));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		CHECK(world.ws.cities[0].pop.stratum_net_income[s] == Approx(0.0));

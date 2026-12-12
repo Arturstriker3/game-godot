@@ -116,7 +116,7 @@ double rescue_with_debt(WorldState& ws, const std::string& nation,
 	if (!(amount > 0.0)) {
 		return 0.0;
 	}
-	ws.gov_bonds[nation] += amount;
+	ws.gov_bonds[nation] += port_to_money(amount);
 	const std::string code = currency_of(ws, nation);
 	const bool lender = !code.empty()
 		&& std::find(ws.fx_no_policy_nations.begin(),
@@ -142,7 +142,7 @@ double rescue_with_debt(WorldState& ws, const std::string& nation,
 	ws.external_bonds[nation] += amount;
 	// R3.0 (sonda): titulo externo da C6 resgatado com o fantasma pagando.
 	ws.r3.note("external_bond_rescue", nation, amount);
-	ws.foreign_cash -= amount;
+	ws.foreign_cash -= port_to_money(amount);
 	// R3e: o exterior financia o resgate (entrada de capital KA +amount;
 	// dF = -amount, X cai).
 	bop::note_x(ws, nation, "external_bond", -amount, 0.0, amount);
@@ -306,7 +306,7 @@ void credit_government(WorldState& ws, const std::string& nation,
 		return;
 	}
 	if (treasury::enabled(ws)) {
-		ws.nation_treasury[nation] += amount;
+		ws.nation_treasury[nation] += port_to_money(amount);
 		return;
 	}
 	City* best = nullptr;
@@ -389,7 +389,7 @@ double rescue_with_valve(WorldState& ws, const std::string& nation,
 	state->emission_today += paid;
 	state->securities += paid;
 	ws.emission_today += paid;
-	ws.gov_bonds[nation] += paid;
+	ws.gov_bonds[nation] += port_to_money(paid);
 	if (out_emitted != nullptr) {
 		*out_emitted = true;
 	}
@@ -437,8 +437,8 @@ bool bank_trace_on() {
 
 MoneyProbe money_probe(const WorldState& ws) {
 	MoneyProbe out;
-	out.sector = ws.transport_cash + ws.foreign_cash + ws.construction_cash
-		+ ws.power_cash;
+	out.sector = ws.transport_cash + port_to_double(ws.foreign_cash)
+		+ ws.construction_cash + ws.power_cash;
 	// B1 (`power_fuel` ON): caixa proprio das usinas (0 no OFF).
 	for (const PowerPlant& plant : ws.power_plants) {
 		out.sector += plant.cash;
@@ -1904,7 +1904,7 @@ void phase(WorldState& ws, double m0_total) {
 				// R3.0 (sonda): remessa/fuga de capital para a matriz
 				// estrangeira (credito no fantasma).
 				ws.r3.note("bank_remittance", bank.nation, remitted);
-				ws.foreign_cash += remitted;
+				ws.foreign_cash += port_to_money(remitted);
 				// R3e: fuga de capital (saida financeira KA -remitted;
 				// dF = +remitted, X sobe).
 				bop::note_x(ws, bank.nation, "capital_flight", remitted,

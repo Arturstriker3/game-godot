@@ -205,12 +205,12 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 	// linha a atribuição do dia fica menor que o `money_total` e o invariante
 	// da C2a reverte o tick (dia travado).
 	for (const auto& row : ws.nation_treasury) {
-		add(currency_index_of(ws, row.first), row.second);
+		add(currency_index_of(ws, row.first), port_to_double(row.second));
 	}
 	// Caixas de setor sem nação atribuível e a posição do exterior.
 	out.sector_cash = ws.transport_cash + ws.construction_cash
 		+ ws.power_cash;
-	out.external = ws.foreign_cash;
+	out.external = port_to_double(ws.foreign_cash);
 	return out;
 }
 

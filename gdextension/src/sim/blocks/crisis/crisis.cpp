@@ -1432,7 +1432,7 @@ bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 	// comércio): a compra de liquidação entra inteira, sem truncar o lote.
 	// R3.0 (sonda): liquidacao de crise - o fantasma compra o lote inteiro.
 	ws.r3.note("crisis_liquidation", city->nation, value);
-	ws.foreign_cash -= value;
+	ws.foreign_cash -= port_to_money(value);
 	// R3e: o fantasma compra o lote (exportacao de bens CA +value; dF = -value).
 	bop::note_x(ws, city->nation, "crisis_liquidation", -value, value, 0.0);
 	market.stock = std::max(0.0, market.stock - tons);

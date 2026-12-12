@@ -250,7 +250,7 @@ void SimCore::phase_power_settle() {
 			// R3.0 (sonda): combustivel importado do setor eletrico.
 			ws.r3.note("fuel_import", city.nation,
 				fuel_paid * (1.0 - local_share));
-			ws.foreign_cash += fuel_paid * (1.0 - local_share);
+			ws.foreign_cash += port_to_money(fuel_paid * (1.0 - local_share));
 			// R3e: combustivel importado (importacao de bens CA -valor;
 			// dF = +valor, X sobe).
 			bop::note_x(ws, city.nation, "fuel_import",
@@ -830,7 +830,7 @@ void SimCore::phase_power_settle_plant_cash() {
 			city.firm_receive(fuel_paid * local_share);
 			ws.r3.note("fuel_import", city.nation,
 				fuel_paid * (1.0 - local_share));
-			ws.foreign_cash += fuel_paid * (1.0 - local_share);
+			ws.foreign_cash += port_to_money(fuel_paid * (1.0 - local_share));
 			bop::note_x(ws, city.nation, "fuel_import",
 				fuel_paid * (1.0 - local_share),
 				-fuel_paid * (1.0 - local_share), 0.0);

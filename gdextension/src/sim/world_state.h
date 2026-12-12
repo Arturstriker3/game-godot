@@ -1417,7 +1417,9 @@ struct WorldState {
 	bool national_treasury = false;
 	// Saldo do Tesouro por nacao (XGS). `std::map` pela ordem deterministica do
 	// save/status. So tem valores com a flag ligada.
-	std::map<std::string, double> nation_treasury;
+	// B5a: `Money` (ticks 1e-4). O calculo (rateio/equalizacao) segue em double
+	// e cruza a porta `port_to_money`/`port_to_double` uma vez por fronteira.
+	std::map<std::string, Money> nation_treasury;
 	// Parametros declarados do orcamento regional (rework.json):
 	//   share                 fracao do saldo do Tesouro disponibilizada como
 	//                         limite no mes (1 = todo o saldo);
@@ -1805,7 +1807,8 @@ struct WorldState {
 	int bankrupt_planned_primary = 0;
 	int depleted_mines = 0;
 	double transport_cash = 0.0;
-	double foreign_cash = 0.0;
+	// B5a: posicao externa em `Money` (ver `/sim/money.h`).
+	Money foreign_cash = Money{};
 	// R3 (rework.external): flags do setor externo, a sonda do R3.0 (runtime),
 	// o preco mundial do R3c (serializado no v45 quando `world_trade`) e o
 	// balanco de pagamentos do R3e (serializado no v45 quando `bop`).
@@ -2054,7 +2057,7 @@ struct WorldState {
 	// C2b1 (D-104) — POLÍTICA MONETÁRIA: um estado por MOEDA (a mesma entidade
 	// por moeda da C2a), a dívida pública por nação e o M0 criado no dia.
 	std::map<std::string, MonetaryState> monetary;
-	std::map<std::string, double> gov_bonds;
+	std::map<std::string, Money> gov_bonds;
 	// C6 (D-114): títulos públicos emitidos no resgate de um banco SEM banco
 	// central (dolarizado/sem moeda própria, ou moeda sem estado monetário
 	// salvo). Não há BC para carregar o papel: ele fica em poder do SETOR

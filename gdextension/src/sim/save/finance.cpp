@@ -120,7 +120,7 @@ void write(Dictionary& data, const WorldState& ws) {
 		block["policies"] = policies;
 		Dictionary bonds = make_object();
 		for (const auto& row : ws.gov_bonds) {
-			bonds[sim_str(row.first.c_str())] = row.second;
+			bonds[sim_str(row.first.c_str())] = port_to_double(row.second);
 		}
 		block["gov_bonds"] = bonds;
 		// C6 (D-114): títulos do resgate sem BC em poder do exterior (claim do
@@ -339,7 +339,7 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["capital_target"] = bank.capital_target;
 				entry["seed_scale"] = bank.seed_scale;
 				entry["reference_scale"] = bank.reference_scale;
-				entry["gov_bonds"] = bank.gov_bonds;
+				entry["gov_bonds"] = port_to_double(bank.gov_bonds);
 				entry["charter"] = sim_str(bank.charter.c_str());
 				entry["public_cap_deferred"] =
 					sim_str(bank.public_cap_deferred.c_str());
@@ -683,7 +683,7 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 				}
 				const double value = double(row.second);
 				if (std::isfinite(value) && value > 0.0) {
-					ws.gov_bonds[row.first] = value;
+					ws.gov_bonds[row.first] = port_to_money(value);
 				}
 			}
 		}
@@ -1009,8 +1009,8 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 					double(row.get("seed_scale", 0.0)));
 				bank.reference_scale = std::max(0.0,
 					double(row.get("reference_scale", 0.0)));
-				bank.gov_bonds = std::max(0.0,
-					double(row.get("gov_bonds", 0.0)));
+				bank.gov_bonds = port_to_money(std::max(0.0,
+					double(row.get("gov_bonds", 0.0))));
 				bank.charter = std::string(
 					String(row.get("charter", "declared")).utf8().get_data());
 				bank.public_cap_deferred = std::string(

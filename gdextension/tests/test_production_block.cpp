@@ -312,7 +312,7 @@ TEST_CASE("producao: phase_raw exporta o bruto e conserva massa e dinheiro") {
 
 	const double price = city.markets[coal].price;
 	const double stock_before = city.markets[coal].stock;
-	const double foreign_before = world.ws.foreign_cash;
+	const double foreign_before = ogs::port_to_double(world.ws.foreign_cash);
 	const double money_before = world.core.money_total();
 	const double ore_before = city.markets[ore].stock;
 	REQUIRE(stock_before > 0.0);
@@ -339,7 +339,7 @@ TEST_CASE("producao: phase_raw exporta o bruto e conserva massa e dinheiro") {
 	// O resto do mundo paga: caixa da firma sobe, `foreign_cash` cai o mesmo
 	// valor e o dinheiro do mundo nao muda (soma zero).
 	CHECK(city.firm_cash == Approx(revenue));
-	CHECK(world.ws.foreign_cash == Approx(foreign_before - revenue));
+	CHECK(ogs::port_to_double(world.ws.foreign_cash) == Approx(foreign_before - revenue));
 	CHECK(world.core.money_total() == Approx(money_before));
 }
 

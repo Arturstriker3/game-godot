@@ -392,7 +392,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["version"] = 2;
 		Dictionary nations = make_object();
 		for (const auto& row : ws.nation_treasury) {
-			nations[sim_str(row.first.c_str())] = row.second;
+			nations[sim_str(row.first.c_str())] = port_to_double(row.second);
 		}
 		block["nations"] = nations;
 		block["collected_total"] = ws.treasury_collected_total;
@@ -442,7 +442,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		data["cadence"] = cadence;
 	}
 	data["transport_cash"] = ws.transport_cash;
-	data["foreign_cash"] = ws.foreign_cash;
+	data["foreign_cash"] = port_to_double(ws.foreign_cash);
 	data["construction_cash"] = ws.construction_cash;
 	// D-126: contador diagnóstico do dinheiro bancário criado/destruído (M1).
 	// Assinado; entra no save para que um load no meio da corrida não zere a
@@ -1812,7 +1812,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	}
 	ws.day = int(data.get("day", 0));
 	ws.transport_cash = double(data.get("transport_cash", 0.0));
-	ws.foreign_cash = double(data.get("foreign_cash", 0.0));
+	ws.foreign_cash = port_to_money(double(data.get("foreign_cash", 0.0)));
 	ws.construction_cash = double(data.get("construction_cash", 0.0));
 	// D-126: contador do M1 criado pelo crédito. Ausente em save v40 e em
 	// fixtures antigas: 0 (nada inventado para trás).
@@ -2504,7 +2504,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// o caixa publico municipal e absorvido, ver
 	// `apply_national_treasury_after_load`).
 	{
-		std::map<std::string, double> treasury_balances;
+		std::map<std::string, Money> treasury_balances;
 		double collected_total = 0.0;
 		double spent_total = 0.0;
 		const Variant block_variant = data.get("treasury", Dictionary());
@@ -2521,7 +2521,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 					if (row.first.empty()) {
 						continue;
 					}
-					treasury_balances[row.first] = double(row.second);
+					treasury_balances[row.first] = port_to_money(double(row.second));
 				}
 			}
 		}

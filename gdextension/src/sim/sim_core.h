@@ -384,7 +384,7 @@ public:
 	// flag fica ligada; ao desligar, os contadores regionais sao zerados sem
 	// tocar no Tesouro.
 	void apply_national_treasury_after_load(bool saved_flag,
-		bool has_saved_flag, const std::map<std::string, double>& saved_balances,
+		bool has_saved_flag, const std::map<std::string, Money>& saved_balances,
 		double collected_total, double spent_total);
 	// `treasury::reconcile`: debita o Tesouro pelo gasto publico do intervalo
 	// desde a ultima chamada (servicos + obras) e credita receitas publicas.

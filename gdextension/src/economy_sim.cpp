@@ -1174,7 +1174,7 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 	ws_.bankrupt_planned_primary = 0;
 	ws_.depleted_mines = 0;
 	ws_.transport_cash = 0.0;
-	ws_.foreign_cash = 0.0;
+	ws_.foreign_cash = Money{};
 	ws_.construction_cash = 0.0;
 	ws_.industry_seeded = false;
 	// G: mundo novo zera o plano de safras e o livro de perdas (o
@@ -2477,7 +2477,7 @@ Dictionary EconomySim::get_r1_diag_status() {
 	for (const auto& row : ws_.nation_treasury) {
 		Dictionary entry;
 		entry["nation"] = String(row.first.c_str());
-		entry["cash"] = row.second;
+		entry["cash"] = port_to_double(row.second);
 		treasury_nations.append(entry);
 	}
 	treasury_block["nations"] = treasury_nations;
@@ -3750,7 +3750,7 @@ Dictionary EconomySim::get_r3_diag_status() {
 	// Componentes para o BoP: a posicao do fantasma e o vaso `transport_cash`
 	// (que morre no R3b), alem da emissao registrada do dia.
 	out["transport_cash"] = ws_.transport_cash;
-	out["foreign_cash"] = ws_.foreign_cash;
+	out["foreign_cash"] = port_to_double(ws_.foreign_cash);
 	out["money_total"] = sim_core_.money_total();
 	out["emission_today"] = ws_.emission_today;
 	out["bank_money_today"] = ws_.bank_money_today;
@@ -3876,7 +3876,7 @@ Dictionary EconomySim::get_day_summary() {
 	// somam este contador ao total inicial em vez de exigir constância.
 	root[k.bank_money_delta_total] = ws_.bank_money_delta_total;
 	root[k.transport_cash] = ws_.transport_cash;
-	root[k.foreign_cash] = ws_.foreign_cash;
+	root[k.foreign_cash] = port_to_double(ws_.foreign_cash);
 	root[k.construction_cash] = ws_.construction_cash;
 	root[k.bankruptcies] = ws_.bankruptcies;
 	root[k.depleted_mines] = ws_.depleted_mines;
@@ -10275,7 +10275,7 @@ Dictionary EconomySim::get_central_bank_status() const {
 		totals["emission_total"] = emission_total;
 		double bonds_total = 0.0;
 		for (const auto& row : ws_.gov_bonds) {
-			bonds_total += row.second;
+			bonds_total += port_to_double(row.second);
 		}
 		totals["government_debt"] = bonds_total;
 		// C2b2 (D-106): reservas, fatia do cofre e contador de desvalorizaÃ§Ãµes.
@@ -10329,7 +10329,7 @@ Dictionary EconomySim::get_central_bank_status() const {
 		// C2b1: dÃ­vida pÃºblica por naÃ§Ã£o (sÃ³ quem tem tÃ­tulo do BC).
 		Dictionary bonds;
 		for (const auto& row : ws_.gov_bonds) {
-			bonds[String(row.first.c_str())] = row.second;
+			bonds[String(row.first.c_str())] = port_to_double(row.second);
 		}
 		out["government_bonds"] = bonds;
 	}
@@ -11443,7 +11443,7 @@ Dictionary EconomySim::get_bank_status() const {
 		entry["reference_gap"] = bank.reference_scale > 1e-9
 			? bank.capital / bank.reference_scale - bank.capital : 0.0;
 		entry["charter"] = String(bank.charter.c_str());
-		entry["gov_bonds"] = bank.gov_bonds;
+		entry["gov_bonds"] = port_to_double(bank.gov_bonds);
 		entry["public_cap_deferred"] =
 			String(bank.public_cap_deferred.c_str());
 		entry["retained"] = ogs::bank::retained(bank);

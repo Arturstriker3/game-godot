@@ -319,8 +319,8 @@ TEST_CASE("R1b: save ON preserva o Tesouro; OFF nao ganha chave") {
 		target.core.set_regional_cash(false);
 		target.ws.cities[0].government_budget = 10.0;
 		const double money_before = target.core.money_total();
-		std::map<std::string, double> balances;
-		balances["AAA"] = 25.0;
+		std::map<std::string, ogs::Money> balances;
+		balances["AAA"] = ogs::port_to_money(25.0);
 		target.core.apply_national_treasury_after_load(
 			true, true, balances, 25.0, 0.0);
 		CHECK_FALSE(target.ws.national_treasury);
@@ -447,7 +447,7 @@ TEST_CASE("R1b: despesa executada sem lastro vira divida no Tesouro (private_pla
 	city.regional_budget_open_services = city.government_budget;
 	const double services_open = city.government_budget;
 	// Tesouro curto: 40 para honrar um gasto de 400 ja' executado.
-	world.ws.nation_treasury["AAA"] = 40.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(40.0);
 	const double money_before = world.core.money_total();
 	const double spent = spend_services(city, 400.0);
 	city.service_receive(spent);

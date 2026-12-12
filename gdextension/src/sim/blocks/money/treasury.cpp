@@ -35,8 +35,11 @@ void collect(WorldState& ws, const std::string& nation, double amount) {
 	if (value <= 0.0) {
 		return;
 	}
-	ws.nation_treasury[nation] += value;
-	ws.treasury_collected_total += value;
+	// B5a: porta unica de escrita no ledger (ticks). O acumulador double usa o
+	// valor JA' quantizado, entao a contabilidade nao separa dos ticks.
+	const Money ticks = port_to_money(value);
+	ws.nation_treasury[nation] += ticks;
+	ws.treasury_collected_total += port_to_double(ticks);
 }
 
 void credit_dividend(WorldState& ws, const std::string& nation,
@@ -45,13 +48,15 @@ void credit_dividend(WorldState& ws, const std::string& nation,
 	if (value <= 0.0) {
 		return;
 	}
-	ws.nation_treasury[nation] += value;
-	ws.treasury_dividend_total += value;
+	const Money ticks = port_to_money(value);
+	ws.nation_treasury[nation] += ticks;
+	ws.treasury_dividend_total += port_to_double(ticks);
 }
 
 double balance(const WorldState& ws, const std::string& nation) {
 	const auto found = ws.nation_treasury.find(nation);
-	return found == ws.nation_treasury.end() ? 0.0 : found->second;
+	return found == ws.nation_treasury.end() ? 0.0
+		: port_to_double(found->second);
 }
 
 double spend(WorldState& ws, const std::string& nation, double amount) {
@@ -63,20 +68,24 @@ double spend(WorldState& ws, const std::string& nation, double amount) {
 	if (found == ws.nation_treasury.end()) {
 		return 0.0;
 	}
-	const double balance = safe_nonneg(found->second);
+	const double balance = safe_nonneg(port_to_double(found->second));
 	const double paid = std::min(value, balance);
 	if (paid <= 0.0) {
 		return 0.0;
 	}
-	found->second = balance - paid;
-	ws.treasury_spent_total += paid;
-	return paid;
+	// B5a: debita os ticks quantizados e devolve o MESMO valor quantizado - a
+	// contraparte credita exatamente o que saiu do ledger (conservacao).
+	const Money ticks = port_to_money(paid);
+	found->second -= ticks;
+	const double paid_out = port_to_double(ticks);
+	ws.treasury_spent_total += paid_out;
+	return paid_out;
 }
 
 double total_balance(const WorldState& ws) {
 	double total = 0.0;
 	for (const auto& row : ws.nation_treasury) {
-		total += row.second;
+		total += port_to_double(row.second);
 	}
 	return total;
 }
@@ -228,10 +237,7 @@ double reconcile(WorldState& ws) {
 			(city.regional_budget_open_services - services_now)
 			+ (city.regional_budget_open_works - works_now);
 		if (spent > 0.0) {
-			double& cash = ws.nation_treasury[city.nation];
-			if (!std::isfinite(cash)) {
-				cash = 0.0;
-			}
+			Money& cash = ws.nation_treasury[city.nation];
 			// Vazamento `private_plants` (sonda 10 d, dia 6, drift 53,877):
 			// a despesa do intervalo JA' foi executada — a contraparte
 			// recebeu no ato (servico, firma, usina). Honorar so' ate' o
@@ -246,7 +252,7 @@ double reconcile(WorldState& ws) {
 			// Tesouro. O saldo pode ficar negativo (divida do Estado) e a
 			// dotacao do mes seguinte nasce de max(0, saldo), como antes.
 			const double paid = spent;
-			cash -= paid;
+			cash -= port_to_money(paid);
 			city.regional_budget_spent_month += paid;
 			city.regional_budget_spent_total += paid;
 			ws.treasury_spent_total += paid;
@@ -299,14 +305,14 @@ void clear_counters(WorldState& ws) {
 
 void drain_to_regions(WorldState& ws) {
 	// Total publico por nacao = Tesouro + restantes dos contadores virtuais.
-	std::map<std::string, double> per_nation = ws.nation_treasury;
+	std::map<std::string, Money> per_nation = ws.nation_treasury;
 	const std::size_t count = std::min(ws.cities.size(), ws.city_gov.size());
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
-		per_nation[city.nation] += safe_nonneg(city.government_budget);
+		per_nation[city.nation] += port_to_money(safe_nonneg(city.government_budget));
 		city.government_budget = 0.0;
 		if (index < count) {
-			per_nation[city.nation] += safe_nonneg(ws.city_gov[index].cash);
+			per_nation[city.nation] += port_to_money(safe_nonneg(ws.city_gov[index].cash));
 			ws.city_gov[index].cash = 0.0;
 		}
 		city.regional_budget_limit_month = 0.0;
@@ -322,7 +328,7 @@ void drain_to_regions(WorldState& ws) {
 		if (found == per_nation.end()) {
 			continue;
 		}
-		const double amount = std::isfinite(found->second) ? found->second : 0.0;
+		const double amount = port_to_double(found->second);
 		per_nation.erase(found);
 		// Saldo negativo (divida do Estado) atravessa com o sinal: no mundo
 		// OFF o orcamento da cidade E' caixa contado pelo `money_total`, entao
@@ -334,7 +340,7 @@ void drain_to_regions(WorldState& ws) {
 	// Nacao sem cidade no mundo: o saldo nao se perde.
 	double leftover = 0.0;
 	for (const auto& row : per_nation) {
-		leftover += safe_nonneg(row.second);
+		leftover += safe_nonneg(port_to_double(row.second));
 	}
 	ws.construction_cash += leftover;
 	ws.regional_budget_started = false;

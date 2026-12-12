@@ -991,7 +991,7 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 	// gasta: o passivo monetário e a posição do exterior andam juntos (C1).
 	// R3.0 (sonda): emissao local contra reserva gasta (gold_convert).
 	ws.r3.note("gold_convert", city.nation, local);
-	ws.foreign_cash += local;
+	ws.foreign_cash += port_to_money(local);
 	// R3e (§3.2.1/7c): a emissao local contra a reserva gasta E' real (ja esta'
 	// em X/M) e passa a entrar em `emission_today`; o BoP publica a
 	// transferencia paga (CA -local) financiada pelo RoW (dF = +local). O swap

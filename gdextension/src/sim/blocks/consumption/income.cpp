@@ -75,8 +75,8 @@ void SimCore::phase_income() {
 			grant_nominal_total += nominal;
 		}
 		const double money = money_total();
-		const double position = std::max(0.0, -ws_.foreign_cash);
-		const double money_ex_x = money - ws_.foreign_cash;
+		const double position = std::max(0.0, -port_to_double(ws_.foreign_cash));
+		const double money_ex_x = money - port_to_double(ws_.foreign_cash);
 		const double flow_cap = std::max(0.0,
 			ws_.external_rework.grant_share_cap * money_ex_x);
 		const double stock_room = std::max(0.0,
@@ -844,7 +844,7 @@ void SimCore::phase_income() {
 			ws_.r3.note("subsistence_grant",
 				ws_.cities[city_index].nation, foreign_paid);
 		}
-		ws_.foreign_cash -= foreign_paid;
+		ws_.foreign_cash -= port_to_money(foreign_paid);
 		grant_paid_total += foreign_paid;
 		// R3d (§2.7): piso dos 2 quintis inferiores que o teto prendeu -> pago
 		// pelo Tesouro como transferencia DOMESTICA (nao cresce a posicao

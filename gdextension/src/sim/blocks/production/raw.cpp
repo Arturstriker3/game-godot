@@ -108,8 +108,8 @@ void SimCore::phase_raw() {
 					ws_.product_names[static_cast<std::size_t>(product)],
 					foreign_scratch[slot], consumed_today_scratch[slot]);
 			}
-			ws_.foreign_cash -= foreign_scratch[city_index * n_products
-				+ static_cast<std::size_t>(product)];
+			ws_.foreign_cash -= port_to_money(foreign_scratch[city_index * n_products
+				+ static_cast<std::size_t>(product)]);
 			// R3e: a exportacao ao fantasma e' credito de bens no CA,
 			// financiada por X (dF = -valor). Com `world_trade` o bloco acima
 			// nao roda e o valor e' 0.

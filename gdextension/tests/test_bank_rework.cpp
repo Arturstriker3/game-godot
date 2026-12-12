@@ -708,11 +708,11 @@ TEST_CASE("R2a: dividendo de familias/exterior e retencao pela rampa") {
 		bank.deposits_funding = 0.0;
 		bank.capital = 0.0;
 		world.ws.banks_rework.dividend_cash_floor_ratio = 0.0;
-		const double foreign_before = world.ws.foreign_cash;
+		const double foreign_before = ogs::port_to_double(world.ws.foreign_cash);
 		const double money_before = world.core.money_total();
 		ogs::bank::pay_dividends(world.ws);
 		CHECK(bank.dividends == Approx(50.0));
-		CHECK(world.ws.foreign_cash == Approx(foreign_before + 50.0));
+		CHECK(ogs::port_to_double(world.ws.foreign_cash) == Approx(foreign_before + 50.0));
 		CHECK(bank.remittance == Approx(50.0));
 		CHECK(world.core.money_total() == Approx(money_before));
 	}
@@ -2937,7 +2937,7 @@ FundCase fund_case(ogs::test::PocketWorld& world, double group_cash,
 	cfg.capacity_fund = true;
 	world.core.set_banks_rework(cfg);
 	enable_treasury(world);
-	world.ws.nation_treasury["AAA"] = treasury;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(treasury);
 	world.ws.bank_seed.nations["AAA"].model_gdp_annual = gdp;
 	world.ws.m0_last = 0.0;
 	world.ws.capacity_fund_stock.clear();
@@ -2978,7 +2978,7 @@ TEST_CASE("S12.6-C (R6): recusa por capital vira capitalizacao sob demanda") {
 		CHECK(world.ws.reopen_credit_count == 0);
 		CHECK(f.bank->capital == 0.0);
 		CHECK(world.ws.capacity_fund_events == 0);
-		CHECK(world.ws.nation_treasury["AAA"] == Approx(1000.0));
+		CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(1000.0));
 		CHECK(f.c.mine->mothballed);
 
 		// ON: o gap EXATO do pedido vira equity do banco publico e o lend
@@ -3002,7 +3002,7 @@ TEST_CASE("S12.6-C (R6): recusa por capital vira capitalizacao sob demanda") {
 		CHECK(world.ws.capacity_fund_debt == 0.0);
 		// Ramo 1 e' transferencia: nenhuma emissao.
 		CHECK(world.ws.emission_today == 0.0);
-		CHECK(world.ws.nation_treasury["AAA"]
+		CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"])
 			== Approx(1000.0 - world.ws.capacity_fund_allocated));
 		// I7: equity +alloc, capital +alloc, CAIXA +alloc; loans so' pelo
 		// desembolso (o fundo nao cria claim de divida - I11).
@@ -3036,7 +3036,7 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 		CHECK(world.ws.capacity_fund_events == 0);
 		CHECK(f.bank->capital == 0.0);
 		CHECK(world.ws.capacity_fund_stock.empty());
-		CHECK(world.ws.nation_treasury["AAA"] == Approx(1.0e6));
+		CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(1.0e6));
 		CHECK(f.c.mine->mothballed);
 	}
 
@@ -3058,7 +3058,7 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 		run_investment(world);
 		CHECK(refusal_count(world.ws, "tesouro_teto") == 1);
 		CHECK(world.ws.capacity_fund_events == 0);
-		CHECK(world.ws.nation_treasury["AAA"] == Approx(100.0));
+		CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(100.0));
 		CHECK(f.bank->capital == 0.0);
 
 		// Com M0 (valvula de 1%/dia) o resto vira divida publica: 10 em caixa
@@ -3072,8 +3072,8 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 		CHECK(world.ws.capacity_fund_treasury == Approx(10.0).epsilon(1e-9));
 		CHECK(world.ws.capacity_fund_debt
 			== Approx(allocated - 10.0).epsilon(1e-9));
-		CHECK(world.ws.nation_treasury["AAA"] == Approx(90.0));
-		CHECK(world.ws.gov_bonds["AAA"]
+		CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(90.0));
+		CHECK(ogs::port_to_double(world.ws.gov_bonds["AAA"])
 			== Approx(world.ws.capacity_fund_debt));
 		CHECK(world.ws.emission_today
 			== Approx(world.ws.capacity_fund_debt));
@@ -3105,7 +3105,7 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 		REQUIRE(allocated > 0.0);
 		CHECK(world.ws.capacity_fund_treasury == 0.0);
 		CHECK(world.ws.capacity_fund_debt == Approx(allocated));
-		CHECK(world.ws.gov_bonds["AAA"] == Approx(allocated));
+		CHECK(ogs::port_to_double(world.ws.gov_bonds["AAA"]) == Approx(allocated));
 		CHECK(world.ws.emission_today == Approx(allocated));
 		CHECK(f.bank->capital == Approx(allocated));
 		// Conservacao do dia: dinheiro = emissao + M1 do emprestimo.

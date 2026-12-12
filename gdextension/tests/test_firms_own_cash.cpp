@@ -66,7 +66,7 @@ void enable_treasury_levers(ogs::test::PocketWorld& world, double treasury) {
 	world.core.set_regional_cash(true);
 	world.core.set_national_treasury(true, 1.0, 0.5, 0.35, 0.5);
 	world.core.set_firms_own_cash(true);
-	world.ws.nation_treasury["AAA"] = treasury;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(treasury);
 	for (ogs::City& city : world.ws.cities) {
 		city.government_budget = 7000.0;
 	}
@@ -249,7 +249,7 @@ TEST_CASE("R1c: fund_group sob ON debita o Tesouro, nao o orcamento municipal") 
 	CHECK(world.core.money_total() == Approx(money_before));
 
 	// Saldo insuficiente: o comando falha limpo e nada se move.
-	world.ws.nation_treasury["AAA"] = 100.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(100.0);
 	const double cash_now = world.ws.groups[group].cash;
 	const double money_now = world.core.money_total();
 	const ogs::TreasuryFundResult fail =
@@ -289,7 +289,7 @@ TEST_CASE("R1c: create_state_company sob ON debita o Tesouro e falha sem saldo")
 	CHECK(world.core.money_total() == Approx(money_before));
 
 	// Sem saldo: NENHUMA estatal e criada e o Tesouro fica intacto.
-	world.ws.nation_treasury["AAA"] = 100.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(100.0);
 	const std::size_t groups_now = world.ws.groups.size();
 	const double money_now = world.core.money_total();
 	const ogs::TreasuryCompanyResult fail =

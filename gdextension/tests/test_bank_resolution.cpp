@@ -225,7 +225,7 @@ TEST_CASE("R2c: charter publico com teto paga o Tesouro e corta orcamentos") {
 	ogs::Group& group = borrower(world, failing.id, 1000.0, 400.0);
 	// Teto folgado: 0,5 % de um PIB grande.
 	set_charter_cap(world, 1000000000.0, 0.0);
-	world.ws.nation_treasury["AAA"] = 1000.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(1000.0);
 	double budget_before = 0.0;
 	for (std::size_t index = 0; index < world.ws.cities.size(); ++index) {
 		world.ws.cities[index].regional_budget_limit_month = 1000.0;
@@ -236,7 +236,7 @@ TEST_CASE("R2c: charter publico com teto paga o Tesouro e corta orcamentos") {
 	ogs::bank_crisis::resolve(world.ws, failing.id);
 	// Bail-in 400 -> sobram 600; o Tesouro paga 600 dentro do teto.
 	CHECK(group.cash == Approx(0.0));
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(400.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(400.0).epsilon(1e-9));
 	CHECK(failing.absorbed_into
 		== ogs::bank::bank_id("AAA", ogs::bank::kRolePublic));
 	CHECK(failing.name_status == "none");
@@ -271,7 +271,7 @@ TEST_CASE("R2c: austeridade e' limite, nao despesa; reconcile nao cobra o corte"
 	failing.capital = 0.0;
 	borrower(world, failing.id, 1000.0, 400.0);
 	set_charter_cap(world, 1000000000.0, 0.0);
-	world.ws.nation_treasury["AAA"] = 1000.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(1000.0);
 	// Contadores e aberturas do intervalo coerentes: 600 de servicos + 400
 	// de obras por cidade (limite 1.000). O resgate de 600 corta 30 %. A
 	// fixture de bolso nao monta a camada urbana; o teste a cria como o load.
@@ -288,7 +288,7 @@ TEST_CASE("R2c: austeridade e' limite, nao despesa; reconcile nao cobra o corte"
 
 	ogs::bank_crisis::resolve(world.ws, failing.id);
 	// Tesouro paga o charter (600) e a austeridade corta 30 % dos limites.
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(400.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(400.0).epsilon(1e-9));
 	for (const ogs::City& city : world.ws.cities) {
 		CHECK(city.regional_budget_limit_month == Approx(700.0));
 		CHECK(city.government_budget == Approx(420.0));
@@ -302,7 +302,7 @@ TEST_CASE("R2c: austeridade e' limite, nao despesa; reconcile nao cobra o corte"
 	// O corte do limite nao e' gasto: reconcile do intervalo cobra zero e o
 	// Tesouro nao paga duas vezes o resgate.
 	CHECK(ogs::treasury::reconcile(world.ws) == Approx(0.0));
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(400.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(400.0).epsilon(1e-9));
 	CHECK(world.core.money_total()
 		== Approx(money_before - 400.0).epsilon(1e-9));
 }
@@ -321,12 +321,12 @@ TEST_CASE("R2c: custo acima do teto = deserto; charter reabre o banco") {
 	borrower(world, failing.id, 1000.0, 400.0);
 	// Teto minusculo: 0,5 % de 1000 = 5, muito abaixo dos 600 necessarios.
 	set_charter_cap(world, 1000.0, 0.0);
-	world.ws.nation_treasury["AAA"] = 10000.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(10000.0);
 
 	ogs::bank_crisis::resolve(world.ws, failing.id);
 	CHECK(failing.name_status == "none");
 	CHECK(failing.resolution.find("desert") != std::string::npos);
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(10000.0));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(10000.0));
 	// Nenhum banco presente na nacao = deserto explicito (derivado).
 	bool any_present = false;
 	for (const auto& row : world.ws.banks) {
@@ -344,7 +344,7 @@ TEST_CASE("R2c: custo acima do teto = deserto; charter reabre o banco") {
 		ogs::action_charter_public_bank_from_treasury(world.ws, "AAA", 100.0);
 	CHECK(opened.created);
 	CHECK(opened.error.empty());
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(9900.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(9900.0).epsilon(1e-9));
 	const ogs::Bank* pub = ogs::bank::find(world.ws, "AAA",
 		ogs::bank::kRolePublic);
 	REQUIRE(pub != nullptr);
@@ -352,12 +352,12 @@ TEST_CASE("R2c: custo acima do teto = deserto; charter reabre o banco") {
 	CHECK(pub->charter == "chartered_by_lever");
 	CHECK(pub->cash == Approx(100.0).epsilon(1e-9));
 	// Sem saldo a alavanca falha limpa: nada e movido.
-	world.ws.nation_treasury["AAA"] = 0.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(0.0);
 	const ogs::TreasuryBankResult refused =
 		ogs::action_charter_public_bank_from_treasury(world.ws, "AAA", 50.0);
 	CHECK_FALSE(refused.created);
 	CHECK(refused.error == "saldo insuficiente do Tesouro");
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(0.0));
 }
 
 TEST_CASE("R2c: cascata do publico recapitaliza pelo Tesouro com austeridade") {
@@ -370,7 +370,7 @@ TEST_CASE("R2c: cascata do publico recapitaliza pelo Tesouro com austeridade") {
 	failing.arrears = 0.0;
 	failing.deposits = 1000.0;
 	failing.capital = 0.0;
-	world.ws.nation_treasury["AAA"] = 1000.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(1000.0);
 	double budget_before = 0.0;
 	for (std::size_t index = 0; index < world.ws.cities.size(); ++index) {
 		world.ws.cities[index].regional_budget_limit_month = 1000.0;
@@ -380,7 +380,7 @@ TEST_CASE("R2c: cascata do publico recapitaliza pelo Tesouro com austeridade") {
 
 	const double gap = ogs::bank_crisis::resolve(world.ws, failing.id);
 	CHECK(gap == Approx(1000.0));
-	CHECK(world.ws.nation_treasury["AAA"] == Approx(0.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(0.0).epsilon(1e-9));
 	CHECK(failing.cash == Approx(1000.0));
 	CHECK(failing.capital == Approx(1000.0));
 	CHECK(failing.deposits == Approx(1000.0));
@@ -409,7 +409,7 @@ TEST_CASE("R2c: sem Tesouro a valvula emite <= 1 % do M0/dia") {
 	failing.capital = 0.0;
 	borrower(world, failing.id, 1000.0, 400.0);
 	// Tesouro vazio: a cascata cai no bail-in/fundo/valvula.
-	world.ws.nation_treasury["AAA"] = 0.0;
+	world.ws.nation_treasury["AAA"] = ogs::port_to_money(0.0);
 	// Fundo cobre 590; sobram 10 depois do bail-in de 400.
 	world.ws.deposit_insurance["AAA"].fund = 590.0;
 	// Moeda controlada com M0 real de 5.000 -> teto de 50 no dia.
@@ -438,7 +438,7 @@ TEST_CASE("R2c: sem Tesouro a valvula emite <= 1 % do M0/dia") {
 	const ogs::MonetaryState& state = world.ws.monetary.at("AAA");
 	CHECK(state.emission == Approx(10.0));
 	CHECK(state.emission <= 0.01 * m0 + 1e-9);
-	CHECK(world.ws.gov_bonds["AAA"] == Approx(10.0));
+	CHECK(ogs::port_to_double(world.ws.gov_bonds["AAA"]) == Approx(10.0));
 	CHECK(failing.cash == Approx(600.0));
 	CHECK(failing.deposits == Approx(600.0));
 	CHECK(failing.resolution == "bailin+insurance+valve");

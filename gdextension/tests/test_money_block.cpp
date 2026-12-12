@@ -528,7 +528,7 @@ TEST_CASE("dinheiro: bop fecha a identidade do dia e conta a violacao") {
 	// Exportacao de 40 paga pelo exterior: X cai 40 e o CA sobe 40 (o mesmo
 	// ponto em que o nucleo move `foreign_cash`).
 	ogs::bop::reset_day(world.ws);
-	world.ws.foreign_cash -= 40.0;
+	world.ws.foreign_cash -= ogs::port_to_money(40.0);
 	ogs::bop::note_x(world.ws, "AAA", "export", -40.0, 40.0, 0.0);
 	ogs::bop::close_day(world.ws);
 	CHECK(world.ws.bop.closed_day == 0);
@@ -547,7 +547,7 @@ TEST_CASE("dinheiro: bop fecha a identidade do dia e conta a violacao") {
 	// X se move sem contrapartida: a identidade acusa a violacao.
 	world.ws.day = 1;
 	ogs::bop::reset_day(world.ws);
-	world.ws.foreign_cash -= 10.0;
+	world.ws.foreign_cash -= ogs::port_to_money(10.0);
 	ogs::bop::close_day(world.ws);
 	CHECK(world.ws.bop.unclosed);
 	CHECK(world.ws.bop.identity_residual == Approx(-10.0));

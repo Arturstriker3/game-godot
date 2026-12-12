@@ -18,6 +18,7 @@
 
 #include "urban_types.h"
 #include "deposit.h"
+#include "money.h"
 #include "sim_constants.h"
 
 namespace ogs {
@@ -1622,7 +1623,7 @@ struct WorldState;
 		double seed_scale = 0.0;
 		double reference_scale = 0.0;
 		// Gancho da fase politica; 0 no R2.
-		double gov_bonds = 0.0;
+		Money gov_bonds = Money{};
 		// declared | chartered_in_crisis | none | no_data (deserto explicito).
 		std::string charter = "declared";
 		// Motivo publicado quando a capitalizacao publica do mes foi adiada.
@@ -3563,14 +3564,14 @@ struct Region {
 		// janela do déficit (`gov_cash_open` é medição de runtime, mas tem de
 		// voltar com o mundo reverted).
 		std::map<std::string, MonetaryState> monetary;
-		std::map<std::string, double> gov_bonds;
+		std::map<std::string, Money> gov_bonds;
 		// C6 (D-114): títulos do resgate sem BC em poder do exterior. Reverter
 		// um tick tem de desfazer o título junto com o caixa que o pagou.
 		std::map<std::string, double> external_bonds;
 		std::map<std::string, double> gov_cash_open;
 		// R1b: saldo do Tesouro por nacao (dinheiro do mundo; reverter um tick
 		// tem de desfazer a arrecadacao e o gasto publico junto).
-		std::map<std::string, double> nation_treasury;
+		std::map<std::string, Money> nation_treasury;
 		// R1b: acumulados desde o inicio. São medição, mas a conservação do
 		// dia só vale se um tick revertido também desfizer os acumulados.
 		double treasury_collected_total = 0.0;
@@ -3615,7 +3616,7 @@ struct Region {
 		double treasury_dividend_total = 0.0;
 		double emission_today = 0.0;
 		double transport_cash = 0.0;
-		double foreign_cash = 0.0;
+		Money foreign_cash = Money{};
 		double construction_cash = 0.0;
 		// R3e: o BoP acompanha X/reservas/fx_private; um tick revertido
 		// tambem desfaz as linhas do dia.

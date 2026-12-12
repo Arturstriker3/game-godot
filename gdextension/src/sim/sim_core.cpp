@@ -458,7 +458,7 @@ void SimCore::phase_bank_deposits() {
 }
 
 void SimCore::apply_national_treasury_after_load(bool saved_flag,
-		bool has_saved_flag, const std::map<std::string, double>& saved_balances,
+		bool has_saved_flag, const std::map<std::string, Money>& saved_balances,
 		double collected_total, double spent_total) {
 	const bool was_on = has_saved_flag && saved_flag;
 	bool enabled = has_saved_flag ? saved_flag : ws_.national_treasury;
@@ -475,8 +475,11 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 			// eles viram dinheiro real, sem criar nem destruir total.
 			ws_.nation_treasury = saved_balances;
 			for (auto& row : ws_.nation_treasury) {
-				row.second = std::isfinite(row.second)
-					? std::max(0.0, row.second) : 0.0;
+				// B5a: o saldo vem em ticks; a guarda de finitude roda na
+				// porta (o mapa antigo podia carregar NaN).
+				const double value = port_to_double(row.second);
+				row.second = std::isfinite(value)
+					? port_to_money(std::max(0.0, value)) : Money{};
 			}
 			treasury::drain_to_regions(ws_);
 		}
@@ -489,7 +492,8 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 		// O saldo do Tesouro pode ser NEGATIVO (divida do Estado desde o fix
 		// do vazamento `private_plants`): preservar o sinal conserva o
 		// `money_total` no save/load; zerar criaria dinheiro ao carregar.
-		row.second = std::isfinite(row.second) ? row.second : 0.0;
+		const double value = port_to_double(row.second);
+		row.second = std::isfinite(value) ? port_to_money(value) : Money{};
 	}
 	ws_.treasury_collected_total = std::isfinite(collected_total)
 		? std::max(0.0, collected_total) : 0.0;
@@ -673,8 +677,8 @@ void SimCore::rebuild_indexes(bool full) {
 }
 
 double SimCore::money_total() const {
-	double total = ws_.transport_cash + ws_.foreign_cash + ws_.construction_cash
-		+ ws_.power_cash;
+	double total = ws_.transport_cash + port_to_double(ws_.foreign_cash)
+		+ ws_.construction_cash + ws_.power_cash;
 	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
 	// mundo. OFF fica 0 e a soma nao muda.
 	for (const PowerPlant& plant : ws_.power_plants) {
@@ -1001,7 +1005,7 @@ void SimCore::prologue() {
 		// R1b: o Tesouro Nacional e o caixa publico da nacao na janela do
 		// deficit (o orcamento regional e limite, nao saldo).
 		for (const auto& row : ws_.nation_treasury) {
-			ws_.gov_cash_open[row.first] += row.second;
+			ws_.gov_cash_open[row.first] += port_to_double(row.second);
 		}
 	}
 

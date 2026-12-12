@@ -77,7 +77,7 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 		paid = amount;
 		// R3.0 (sonda): capital estrangeiro de banco (papel `foreign`).
 		ws.r3.note("bank_foreign_capital", nation, paid);
-		ws.foreign_cash -= paid;
+		ws.foreign_cash -= port_to_money(paid);
 		// R3e: capital estrangeiro e' entrada de capital (KA +paid), financiada
 		// pelo fantasma (dF = -paid; X cai).
 		bop::note_x(ws, nation, "bank_foreign_capital", -paid, 0.0, paid);

@@ -113,7 +113,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			} else {
 				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 				ws.r3.note("bank_dividend_foreign", bank.nation, payout);
-				ws.foreign_cash += payout;
+				ws.foreign_cash += port_to_money(payout);
 				// R3e: renda primaria paga ao exterior (CA -payout), financiada
 				// por X (dF = +payout).
 				bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
@@ -155,7 +155,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 		} else {
 			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 			ws.r3.note("bank_dividend_foreign", bank.nation, payout);
-			ws.foreign_cash += payout;
+			ws.foreign_cash += port_to_money(payout);
 			// R3e: renda primaria paga ao exterior (CA -payout; dF = +payout).
 			bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
 				-payout, 0.0);
