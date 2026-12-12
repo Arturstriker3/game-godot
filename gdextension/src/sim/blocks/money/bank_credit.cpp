@@ -40,7 +40,7 @@ bool credit_bank_present(const Bank& bank) {
 }
 
 double solvency_ratio(const Bank& bank) {
-	const double loans = std::max(0.0, bank.loans);
+	const double loans = std::max(0.0, port_to_double(bank.loans));
 	if (loans <= 1e-9) {
 		return 1.0;
 	}
@@ -83,7 +83,7 @@ Bank* choose_credit_bank(WorldState& ws, const std::string& nation) {
 void record_loan(WorldState& ws, std::vector<BankLoan>& claims, Bank& bank,
 		double amount) {
 	BankLoan& claim = loan_claim(claims, bank.id);
-	claim.principal += amount;
+	claim.principal += port_to_money(amount);
 	claim.rate_add = offer_rate(ws, bank) - loan_rate(ws, bank.nation);
 }
 
@@ -160,7 +160,7 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 	}
 	ws.reopen_credit_roll_day();  // normaliza a janela dia/mes do fundo
 	const double equity_before = equity(bank);
-	const double loans = std::max(0.0, bank.loans);
+	const double loans = std::max(0.0, port_to_double(bank.loans));
 	if (equity_before / target - loans + 1e-9 >= needed) {
 		return FundOutcome::kNotNeeded;  // capital nao trava
 	}
@@ -251,7 +251,7 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 		return FundOutcome::kRefused;
 	}
 	bank.cash += gap;
-	bank.capital += gap;
+	bank.capital += port_to_money(gap);
 	ws.capacity_fund_allocated += gap;
 	ws.capacity_fund_treasury += paid_cash;
 	ws.capacity_fund_debt += raised;
@@ -303,7 +303,8 @@ double capacity(const WorldState& ws, const Bank& bank) {
 	const double target = bank.capital_ratio_target > 0.0
 		? bank.capital_ratio_target : br.dividend_target_ratio;
 	const double capital_headroom = target > 1e-9
-		? std::max(0.0, equity(bank) / target - std::max(0.0, bank.loans))
+		? std::max(0.0, equity(bank) / target
+			- std::max(0.0, port_to_double(bank.loans)))
 		: 1e18;
 	const double min_reserve = std::max(0.0,
 		br.liquidity_min_reserve_ratio);
@@ -532,14 +533,19 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 	// razao esta acima do piso declarado e o fator e' 1.
 	const double tightening = bank_crisis::credit_factor(ws, *bank);
 	double granted = std::min(amount, limit * tightening);
+	// B5a: o valor concedido e' quantizado UMA vez (ticks) ANTES do fundo, da
+	// capacidade e do tudo-ou-nada: todos comparam o numero que o ledger grava.
+	granted = port_to_double(port_to_money(granted));
+	const Money min_required = min_amount > 0.0
+		? port_to_money(min_amount) : Money{};
 	if (claims_mode(ws)) {
 		// §12.6.3-C (R6): se o CAPITAL do banco publico e' o gargalo para ESTE
 		// pedido, o fundo injeta o gap exato (earmark por pedido) antes do
 		// desembolso e o lend segue na mesma chamada. Pedido que nem passaria
 		// no tudo-ou-nada nao capitaliza nada (I9).
 		if (capacity_gate && granted > 1e-9
-				&& (min_amount <= 0.0
-					|| granted + 1e-9 >= min_amount)) {
+				&& (min_required.ticks <= 0
+					|| port_to_money(granted) >= min_required)) {
 			std::string fund_error;
 			const FundOutcome outcome = capacity_fund_top_up(ws, *bank,
 				granted, &fund_error);
@@ -553,6 +559,8 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 		// R2b2: a capacidade NOVA do banco limita o desembolso.
 		granted = std::min(granted, capacity(ws, *bank));
 	}
+	const Money disbursed = port_to_money(granted);
+	const double granted_units = port_to_double(disbursed);
 	if (granted <= 1e-9) {
 		if (error != nullptr) {
 			*error = "credito cortado pelo capital do banco";
@@ -561,25 +569,28 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 	}
 	// §12.3.2 (tudo ou nada): abaixo do mínimo o empréstimo NÃO é tomado e
 	// nada é mutado (divida sem o ativo de volta é o pior dos dois mundos).
-	if (min_amount > 0.0 && granted + 1e-9 < min_amount) {
+	if (min_required.ticks > 0 && disbursed < min_required) {
 		if (error != nullptr) {
 			*error = "abaixo do minimo (tudo ou nada)";
 		}
 		return false;
 	}
 	// Dinheiro BANCÁRIO: o banco cria o depósito do tomador (M1), não M0.
-	bank->loans += granted;
-	bank->deposits += granted;
+	// B5a: um unico `Money` desembolsado alimenta ativo (loans), passivo
+	// (deposits), claim e divida do tomador - os dois lados do lancamento saem
+	// do MESMO valor quantizado.
+	bank->loans += disbursed;
+	bank->deposits += disbursed;
 	bank->loans_count += 1;
 	if (claims_mode(ws)) {
 		// R2b1: grava o credor no claim do tomador (servicing por banco).
-		record_loan(ws, group->debt_claims, *bank, granted);
+		record_loan(ws, group->debt_claims, *bank, granted_units);
 	}
-	group->cash += granted;
-	group->debt += granted;
-	group->credit_total += granted;
+	group->cash += granted_units;
+	group->debt += disbursed;
+	group->credit_total += granted_units;
 	if (out_amount != nullptr) {
-		*out_amount = granted;
+		*out_amount = granted_units;
 	}
 	return true;
 }
@@ -623,7 +634,7 @@ bool lend_city(WorldState& ws, const std::string& city_id, double amount,
 	Bank* bank = nullptr;
 	if (claims_mode(ws)) {
 		for (BankLoan& claim : city->firm_debt_claims) {
-			if (claim.principal + claim.arrears > 1e-9) {
+			if (port_to_double(claim.principal) + claim.arrears > 1e-9) {
 				const auto found = ws.banks.find(claim.bank_id);
 				if (found != ws.banks.end()
 						&& credit_bank_present(found->second)
@@ -674,17 +685,21 @@ bool lend_city(WorldState& ws, const std::string& city_id, double amount,
 		return false;
 	}
 	// Dinheiro BANCÁRIO: depósito do tomador (M1), não M0.
-	bank->loans += granted;
-	bank->deposits += granted;
+	// B5a: um unico `Money` desembolsado alimenta ativo, passivo, claim e a
+	// divida agregada da cidade.
+	const Money disbursed = port_to_money(granted);
+	const double granted_units = port_to_double(disbursed);
+	bank->loans += disbursed;
+	bank->deposits += disbursed;
 	bank->loans_count += 1;
 	if (claims_mode(ws)) {
-		record_loan(ws, city->firm_debt_claims, *bank, granted);
+		record_loan(ws, city->firm_debt_claims, *bank, granted_units);
 	}
-	city->firm_receive(granted);
-	city->firm_debt += granted;
-	city->firm_credit_total += granted;
+	city->firm_receive(granted_units);
+	city->firm_debt += granted_units;
+	city->firm_credit_total += granted_units;
 	if (out_amount != nullptr) {
-		*out_amount = granted;
+		*out_amount = granted_units;
 	}
 	return true;
 }

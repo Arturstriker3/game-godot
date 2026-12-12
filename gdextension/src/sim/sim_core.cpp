@@ -786,7 +786,8 @@ void SimCore::debug_money_buckets(const char* label) const {
 		" region=%.6f groups=%.6f companies=%.6f banks=%.6f fund=%.6f"
 		" projects=%.6f citygov=%.6f\n",
 		ws_.day, label, money_total(), ws_.transport_cash,
-		ws_.foreign_cash, ws_.construction_cash, ws_.power_cash, plants,
+		port_to_double(ws_.foreign_cash), ws_.construction_cash,
+		ws_.power_cash, plants,
 		treasury::total_balance(ws_), savings, private_cash, pending,
 		region_cash, groups, companies, banks, fund, projects,
 		city_gov::money_total(ws_));
@@ -795,7 +796,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 double SimCore::m0_total() const {
 	double deposits = 0.0;
 	for (const auto& row : ws_.banks) {
-		deposits += std::max(0.0, row.second.deposits);
+		deposits += std::max(0.0, port_to_double(row.second.deposits));
 	}
 	return money_total() - deposits;
 }
@@ -815,7 +816,7 @@ double SimCore::broad_money() const {
 	double funding = 0.0;
 	for (const auto& row : ws_.banks) {
 		vault += std::max(0.0, row.second.cash);
-		funding += std::max(0.0, row.second.deposits_funding);
+		funding += std::max(0.0, port_to_double(row.second.deposits_funding));
 	}
 	return std::max(0.0, money_total() - vault) + funding;
 }
@@ -1993,7 +1994,7 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				for (const Group& group : ws_.groups) {
 					for (const BankLoan& claim : group.debt_claims) {
 						if (claim.bank_id == row.first) {
-							claims_debt += claim.principal;
+							claims_debt += port_to_double(claim.principal);
 							claims_arrears += claim.arrears;
 						}
 					}
@@ -2001,27 +2002,29 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				for (const City& city : ws_.cities) {
 					for (const BankLoan& claim : city.firm_debt_claims) {
 						if (claim.bank_id == row.first) {
-							claims_debt += claim.principal;
+							claims_debt += port_to_double(claim.principal);
 							claims_arrears += claim.arrears;
 						}
 					}
 				}
-				if (std::abs(row.second.loans - claims_debt) > 1e-6
+				if (std::abs(port_to_double(row.second.loans) - claims_debt)
+						> 1e-6
 						|| std::abs(row.second.arrears - claims_arrears)
 							> 1e-6) {
 					std::fprintf(stderr,
 						"[arrears-trace] bank=%s loans=%.6f claims_debt=%.6f"
 						" arrears=%.6f claims_arrears=%.6f\n",
-						row.first.c_str(), row.second.loans, claims_debt,
-						row.second.arrears, claims_arrears);
+						row.first.c_str(), port_to_double(row.second.loans),
+						claims_debt, row.second.arrears, claims_arrears);
 					// Diagnostico do R6: nomeia o TOMADOR do claim quando o
 					// principal do banco nao bate com a soma dos claims.
-					if (std::abs(row.second.loans - claims_debt) > 1e-6) {
+					if (std::abs(port_to_double(row.second.loans) - claims_debt)
+							> 1e-6) {
 						for (const Group& group : ws_.groups) {
 							for (const BankLoan& claim : group.debt_claims) {
 								if (claim.bank_id != row.first
-										|| claim.principal + claim.arrears
-											<= 1e-9) {
+										|| port_to_double(claim.principal)
+											+ claim.arrears <= 1e-9) {
 									continue;
 								}
 								std::fprintf(stderr,
@@ -2029,15 +2032,17 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 									" claim=%.9f claim_arrears=%.9f"
 									" debt=%.9f credit_arrears=%.9f\n",
 									row.first.c_str(), group.id.c_str(),
-									claim.principal, claim.arrears,
-									group.debt, group.credit_arrears);
+									port_to_double(claim.principal),
+									claim.arrears,
+									port_to_double(group.debt),
+									group.credit_arrears);
 							}
 						}
 						for (const City& city : ws_.cities) {
 							for (const BankLoan& claim : city.firm_debt_claims) {
 								if (claim.bank_id != row.first
-										|| claim.principal + claim.arrears
-											<= 1e-9) {
+										|| port_to_double(claim.principal)
+											+ claim.arrears <= 1e-9) {
 									continue;
 								}
 								std::fprintf(stderr,
@@ -2045,7 +2050,8 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 									" claim=%.9f claim_arrears=%.9f"
 									" firm_debt=%.9f firm_arrears=%.9f\n",
 									row.first.c_str(), city.id.c_str(),
-									claim.principal, claim.arrears,
+									port_to_double(claim.principal),
+									claim.arrears,
 									city.firm_debt,
 									city.firm_credit_arrears);
 							}
@@ -2058,15 +2064,16 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				double sum_principal = 0.0;
 				for (const BankLoan& claim : group.debt_claims) {
 					sum += claim.arrears;
-					sum_principal += claim.principal;
+					sum_principal += port_to_double(claim.principal);
 				}
 				if (std::abs(group.credit_arrears - sum) > 1e-6
-						|| std::abs(group.debt - sum_principal) > 1e-6) {
+						|| std::abs(port_to_double(group.debt)
+							- sum_principal) > 1e-6) {
 					std::fprintf(stderr,
 						"[arrears-trace] group=%s aggregate=%.6f claims=%.6f"
 						" debt=%.6f claims_debt=%.6f\n",
 						group.id.c_str(), group.credit_arrears, sum,
-						group.debt, sum_principal);
+						port_to_double(group.debt), sum_principal);
 				}
 			}
 			for (const City& city : ws_.cities) {
@@ -2074,7 +2081,7 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				double sum_principal = 0.0;
 				for (const BankLoan& claim : city.firm_debt_claims) {
 					sum += claim.arrears;
-					sum_principal += claim.principal;
+					sum_principal += port_to_double(claim.principal);
 				}
 				if (std::abs(city.firm_credit_arrears - sum) > 1e-6
 						|| std::abs(city.firm_debt - sum_principal) > 1e-6) {
@@ -2158,17 +2165,18 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		}
 		for (const auto& row : ws_.banks) {
 			const Bank& bank = row.second;
-			if (!std::isfinite(bank.deposits) || bank.deposits < -1e-6
-					|| !std::isfinite(bank.deposits_funding)
-					|| bank.deposits_funding < -1e-6
-					|| !std::isfinite(bank.capital)
-					|| bank.capital < -1e-6
+			const double deposits = port_to_double(bank.deposits);
+			const double funding = port_to_double(bank.deposits_funding);
+			const double capital = port_to_double(bank.capital);
+			if (!std::isfinite(deposits) || deposits < -1e-6
+					|| !std::isfinite(funding) || funding < -1e-6
+					|| !std::isfinite(capital) || capital < -1e-6
 					|| !std::isfinite(bank.cash) || bank.cash < -1e-6) {
 				violations.push_back("banco com posicao negativa: dia="
 					+ std::to_string(ws_.day) + " " + bank.id + " depositos="
-					+ std::to_string(bank.deposits) + " funding="
-					+ std::to_string(bank.deposits_funding) + " capital="
-					+ std::to_string(bank.capital) + " caixa="
+					+ std::to_string(deposits) + " funding="
+					+ std::to_string(funding) + " capital="
+					+ std::to_string(capital) + " caixa="
 					+ std::to_string(bank.cash));
 			}
 		}

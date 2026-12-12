@@ -89,8 +89,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			for (const City::BankAccount& account : city.bank_accounts) {
 				Dictionary row = make_object();
 				row["bank_id"] = sim_str(account.bank_id.c_str());
-				row["firm"] = account.firm;
-				row["service"] = account.service;
+				row["firm"] = port_to_double(account.firm);
+				row["service"] = port_to_double(account.service);
 				bank_accounts.append(row);
 			}
 			entry["bank_accounts"] = bank_accounts;
@@ -912,8 +912,10 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			}
 			City::BankAccount account;
 			account.bank_id = bank_id;
-			account.firm = safe_nonneg(double(row.get("firm", 0.0)));
-			account.service = safe_nonneg(double(row.get("service", 0.0)));
+			account.firm = port_to_money(
+				safe_nonneg(double(row.get("firm", 0.0))));
+			account.service = port_to_money(
+				safe_nonneg(double(row.get("service", 0.0))));
 			city.bank_accounts.push_back(account);
 		}
 		std::sort(city.bank_accounts.begin(), city.bank_accounts.end(),

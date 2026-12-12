@@ -58,14 +58,14 @@ double claims_to(const ogs::WorldState& ws, const std::string& bank_id) {
 	for (const ogs::City& city : ws.cities) {
 		for (const ogs::City::BankAccount& account : city.bank_accounts) {
 			if (account.bank_id == bank_id) {
-				total += std::max(0.0, account.firm)
-					+ std::max(0.0, account.service);
+				total += std::max(0.0, ogs::port_to_double(account.firm))
+					+ std::max(0.0, ogs::port_to_double(account.service));
 			}
 		}
 	}
 	for (const ogs::Group& group : ws.groups) {
 		if (group.deposit_bank_id == bank_id) {
-			total += std::max(0.0, group.bank_deposit);
+			total += std::max(0.0, ogs::port_to_double(group.bank_deposit));
 		}
 	}
 	return total;
@@ -74,7 +74,7 @@ double claims_to(const ogs::WorldState& ws, const std::string& bank_id) {
 ogs::BankLoan claim_to(const std::string& bank_id, double principal) {
 	ogs::BankLoan claim;
 	claim.bank_id = bank_id;
-	claim.principal = principal;
+	claim.principal = ogs::port_to_money(principal);
 	return claim;
 }
 
@@ -83,7 +83,7 @@ ogs::Group& borrower(ogs::test::PocketWorld& world,
 		const std::string& bank_id, double debt, double cash) {
 	ogs::Group& group = world.ws.groups.front();
 	group.state_owned = false;
-	group.debt = debt;
+	group.debt = ogs::port_to_money(debt);
 	group.credit_arrears = 0.0;
 	group.cash = cash;
 	group.debt_claims.clear();
@@ -140,13 +140,13 @@ TEST_CASE("R2c: leilao paga caixa e leva carteira + claim de divida juntos") {
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	ogs::Bank& buyer = present(world, ogs::bank::kRoleForeign);
 	failing.cash = 0.0;
-	failing.loans = 1000.0;
+	failing.loans = ogs::port_to_money(1000.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
+	failing.deposits = ogs::port_to_money(1000.0);
 	failing.bc_borrowing = 100.0;
-	failing.capital = 0.0;
+	failing.capital = ogs::port_to_money(0.0);
 	buyer.cash = 700.0;
-	buyer.loans = 0.0;
+	buyer.loans = ogs::port_to_money(0.0);
 	buyer.arrears = 0.0;
 	ogs::Group& group = borrower(world, failing.id, 1000.0, 400.0);
 	const double money_before = world.core.money_total();
@@ -155,17 +155,17 @@ TEST_CASE("R2c: leilao paga caixa e leva carteira + claim de divida juntos") {
 	CHECK(gap == Approx(100.0));
 	// 1000 de book com desagio de 30 % = 700 pagos em caixa.
 	CHECK(buyer.cash == Approx(0.0));
-	CHECK(buyer.loans == Approx(1000.0));
-	CHECK(failing.loans == Approx(0.0));
+	CHECK(ogs::port_to_double(buyer.loans) == Approx(1000.0));
+	CHECK(ogs::port_to_double(failing.loans) == Approx(0.0));
 	CHECK(failing.cash == Approx(700.0));
 	// O claim de divida acompanha a carteira (nada orfao).
 	REQUIRE(group.debt_claims.size() == 1);
 	CHECK(group.debt_claims.front().bank_id == buyer.id);
-	CHECK(group.debt_claims.front().principal == Approx(1000.0));
+	CHECK(ogs::port_to_double(group.debt_claims.front().principal) == Approx(1000.0));
 	CHECK(claims_to(world.ws, failing.id) == Approx(0.0));
 	// Bail-in de D_l: 0,4 x 1000 = 400, limitado ao caixa do tomador.
 	CHECK(group.cash == Approx(0.0));
-	CHECK(failing.deposits == Approx(600.0));
+	CHECK(ogs::port_to_double(failing.deposits) == Approx(600.0));
 	CHECK(failing.bailin_cut == Approx(400.0));
 	// O banco sobrevive recapitalizado: caixa 700 cobre 600 + 100 de BC.
 	CHECK(failing.resolved);
@@ -179,16 +179,16 @@ TEST_CASE("R2c: bail-in pro rata D_f/D_l e deserto preservam o passivo") {
 	enable_banks(world, true);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;          // D_l
-	failing.deposits_funding = 1000.0;  // D_f
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);          // D_l
+	failing.deposits_funding = ogs::port_to_money(1000.0);  // D_f
+	failing.capital = ogs::port_to_money(0.0);
 	ogs::City& city = world.ws.cities.front();
 	city.bank_accounts.clear();
 	ogs::City::BankAccount account;
 	account.bank_id = failing.id;
-	account.firm = 1000.0;
+	account.firm = ogs::port_to_money(1000.0);
 	city.bank_accounts.push_back(account);
 	ogs::Group& group = borrower(world, failing.id, 1000.0, 400.0);
 	// Sem teto de charter: o residual vira deserto.
@@ -199,8 +199,8 @@ TEST_CASE("R2c: bail-in pro rata D_f/D_l e deserto preservam o passivo") {
 	// Alvo nao segurado = 0,4 x 2000 = 800, metade em cada tipo.
 	CHECK(failing.bailin_cut == Approx(800.0));
 	CHECK(group.cash == Approx(0.0));
-	CHECK(failing.deposits == Approx(600.0));
-	CHECK(failing.deposits_funding == Approx(0.0));
+	CHECK(ogs::port_to_double(failing.deposits) == Approx(600.0));
+	CHECK(ogs::port_to_double(failing.deposits_funding) == Approx(0.0));
 	CHECK(claims_to(world.ws, failing.id) == Approx(0.0));
 	// Deserto: o papel nao esta mais presente, mas o passivo nao pago fica
 	// declarado na casca (zerar D_l sem cobrar caixa quebraria o invariante).
@@ -217,11 +217,11 @@ TEST_CASE("R2c: charter publico com teto paga o Tesouro e corta orcamentos") {
 	enable_treasury(world);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.deposits_funding = 0.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.deposits_funding = ogs::port_to_money(0.0);
+	failing.capital = ogs::port_to_money(0.0);
 	ogs::Group& group = borrower(world, failing.id, 1000.0, 400.0);
 	// Teto folgado: 0,5 % de um PIB grande.
 	set_charter_cap(world, 1000000000.0, 0.0);
@@ -245,9 +245,9 @@ TEST_CASE("R2c: charter publico com teto paga o Tesouro e corta orcamentos") {
 	REQUIRE(pub != nullptr);
 	CHECK(pub->name_status == "present");
 	CHECK(pub->charter == "chartered_in_crisis");
-	CHECK(pub->deposits == Approx(600.0));
+	CHECK(ogs::port_to_double(pub->deposits) == Approx(600.0));
 	CHECK(pub->cash == Approx(600.0));
-	CHECK(pub->capital == Approx(600.0));
+	CHECK(ogs::port_to_double(pub->capital) == Approx(600.0));
 	// Austeridade: os limites regionais caem pro rata no valor pago.
 	double budget_after = 0.0;
 	for (const ogs::City& city : world.ws.cities) {
@@ -264,11 +264,11 @@ TEST_CASE("R2c: austeridade e' limite, nao despesa; reconcile nao cobra o corte"
 	enable_treasury(world);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.deposits_funding = 0.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.deposits_funding = ogs::port_to_money(0.0);
+	failing.capital = ogs::port_to_money(0.0);
 	borrower(world, failing.id, 1000.0, 400.0);
 	set_charter_cap(world, 1000000000.0, 0.0);
 	world.ws.nation_treasury["AAA"] = ogs::port_to_money(1000.0);
@@ -313,11 +313,11 @@ TEST_CASE("R2c: custo acima do teto = deserto; charter reabre o banco") {
 	enable_treasury(world);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.deposits_funding = 0.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.deposits_funding = ogs::port_to_money(0.0);
+	failing.capital = ogs::port_to_money(0.0);
 	borrower(world, failing.id, 1000.0, 400.0);
 	// Teto minusculo: 0,5 % de 1000 = 5, muito abaixo dos 600 necessarios.
 	set_charter_cap(world, 1000.0, 0.0);
@@ -366,10 +366,10 @@ TEST_CASE("R2c: cascata do publico recapitaliza pelo Tesouro com austeridade") {
 	enable_treasury(world);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePublic);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.capital = ogs::port_to_money(0.0);
 	world.ws.nation_treasury["AAA"] = ogs::port_to_money(1000.0);
 	double budget_before = 0.0;
 	for (std::size_t index = 0; index < world.ws.cities.size(); ++index) {
@@ -382,8 +382,8 @@ TEST_CASE("R2c: cascata do publico recapitaliza pelo Tesouro com austeridade") {
 	CHECK(gap == Approx(1000.0));
 	CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(0.0).epsilon(1e-9));
 	CHECK(failing.cash == Approx(1000.0));
-	CHECK(failing.capital == Approx(1000.0));
-	CHECK(failing.deposits == Approx(1000.0));
+	CHECK(ogs::port_to_double(failing.capital) == Approx(1000.0));
+	CHECK(ogs::port_to_double(failing.deposits) == Approx(1000.0));
 	CHECK(failing.treasury_rescue == Approx(1000.0));
 	CHECK(failing.resolution == "treasury");
 	// Nao houve bail-in: o Tesouro cobriu o rombo antes do deposito.
@@ -403,10 +403,10 @@ TEST_CASE("R2c: sem Tesouro a valvula emite <= 1 % do M0/dia") {
 	enable_treasury(world);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePublic);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.capital = ogs::port_to_money(0.0);
 	borrower(world, failing.id, 1000.0, 400.0);
 	// Tesouro vazio: a cascata cai no bail-in/fundo/valvula.
 	world.ws.nation_treasury["AAA"] = ogs::port_to_money(0.0);
@@ -440,7 +440,7 @@ TEST_CASE("R2c: sem Tesouro a valvula emite <= 1 % do M0/dia") {
 	CHECK(state.emission <= 0.01 * m0 + 1e-9);
 	CHECK(ogs::port_to_double(world.ws.gov_bonds["AAA"]) == Approx(10.0));
 	CHECK(failing.cash == Approx(600.0));
-	CHECK(failing.deposits == Approx(600.0));
+	CHECK(ogs::port_to_double(failing.deposits) == Approx(600.0));
 	CHECK(failing.resolution == "bailin+insurance+valve");
 }
 
@@ -456,11 +456,11 @@ TEST_CASE("R2c: liquidacao cancela a participacao e renormaliza; papel novo fech
 	CHECK(failing.share == Approx(0.40));
 	CHECK(fgn.share == Approx(0.15));
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.deposits_funding = 0.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.deposits_funding = ogs::port_to_money(0.0);
+	failing.capital = ogs::port_to_money(0.0);
 	ogs::Group& group = borrower(world, failing.id, 1000.0, 400.0);
 	// Sem teto de charter (fixture sem PIB): o residual cai na liquidacao.
 	set_charter_cap(world, 0.0, 0.0);
@@ -495,11 +495,11 @@ TEST_CASE("R2c: deserto nao deixa papel novo com acoes orfas") {
 	enable_banks(world, true);
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	failing.cash = 0.0;
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 1000.0;
-	failing.deposits_funding = 0.0;
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(1000.0);
+	failing.deposits_funding = ogs::port_to_money(0.0);
+	failing.capital = ogs::port_to_money(0.0);
 	borrower(world, failing.id, 1000.0, 400.0);
 	set_charter_cap(world, 0.0, 0.0);
 
@@ -521,11 +521,11 @@ TEST_CASE("QA R2c: liquidacao do publico com privado+estrangeiro preserva a soma
 	ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
 	ogs::Bank& fgn = present(world, ogs::bank::kRoleForeign);
 	pub.cash = 0.0;
-	pub.loans = 0.0;
+	pub.loans = ogs::port_to_money(0.0);
 	pub.arrears = 0.0;
-	pub.deposits = 1000.0;
-	pub.deposits_funding = 0.0;
-	pub.capital = 0.0;
+	pub.deposits = ogs::port_to_money(1000.0);
+	pub.deposits_funding = ogs::port_to_money(0.0);
+	pub.capital = ogs::port_to_money(0.0);
 	borrower(world, pub.id, 1000.0, 400.0);
 	set_charter_cap(world, 0.0, 0.0);
 	for (ogs::City& city : world.ws.cities) {
@@ -542,11 +542,11 @@ TEST_CASE("QA R2c: liquidacao do publico com privado+estrangeiro preserva a soma
 
 	// Segunda liquidacao seguida: so o estrangeiro fica e fecha 100 %.
 	pri.cash = 0.0;
-	pri.loans = 0.0;
+	pri.loans = ogs::port_to_money(0.0);
 	pri.arrears = 0.0;
-	pri.deposits = 1000.0;
-	pri.deposits_funding = 0.0;
-	pri.capital = 0.0;
+	pri.deposits = ogs::port_to_money(1000.0);
+	pri.deposits_funding = ogs::port_to_money(0.0);
+	pri.capital = ogs::port_to_money(0.0);
 	borrower(world, pri.id, 1000.0, 400.0);
 	ogs::bank_crisis::resolve(world.ws, pri.id, "equity_negative", m0);
 	CHECK(pri.name_status == "none");
@@ -562,20 +562,20 @@ TEST_CASE("QA R2c: liquidacao paga funding com pro rata de snapshot") {
 	world.ws.bank_crisis.insured_share = 1.0;
 	ogs::Bank& failing = present(world, ogs::bank::kRolePrivate);
 	failing.cash = 150.0;              // 50 % de D_f
-	failing.loans = 0.0;
+	failing.loans = ogs::port_to_money(0.0);
 	failing.arrears = 0.0;
-	failing.deposits = 0.0;            // D_l = 0
-	failing.deposits_funding = 300.0;  // D_f = 300
-	failing.capital = 0.0;
+	failing.deposits = ogs::port_to_money(0.0);            // D_l = 0
+	failing.deposits_funding = ogs::port_to_money(300.0);  // D_f = 300
+	failing.capital = ogs::port_to_money(0.0);
 	ogs::City& city = world.ws.cities.front();
 	city.bank_accounts.clear();
 	ogs::City::BankAccount account;
 	account.bank_id = failing.id;
-	account.firm = 100.0;
+	account.firm = ogs::port_to_money(100.0);
 	city.bank_accounts.push_back(account);
 	ogs::Group& group = world.ws.groups.front();
 	group.deposit_bank_id = failing.id;
-	group.bank_deposit = 200.0;
+	group.bank_deposit = ogs::port_to_money(200.0);
 	group.cash = 0.0;
 	set_charter_cap(world, 0.0, 0.0);
 	const double city_before = city.private_cash;
@@ -585,9 +585,9 @@ TEST_CASE("QA R2c: liquidacao paga funding com pro rata de snapshot") {
 	// Razao fixa 150/300 = 0,50: cidade recebe 50, grupo recebe 100.
 	CHECK(city.private_cash - city_before == Approx(50.0).epsilon(1e-9));
 	CHECK(group.cash == Approx(100.0).epsilon(1e-9));
-	CHECK(city.bank_accounts.front().firm == Approx(0.0));
-	CHECK(group.bank_deposit == Approx(0.0));
-	CHECK(failing.deposits_funding == Approx(0.0));
+	CHECK(ogs::port_to_double(city.bank_accounts.front().firm) == Approx(0.0));
+	CHECK(ogs::port_to_double(group.bank_deposit) == Approx(0.0));
+	CHECK(ogs::port_to_double(failing.deposits_funding) == Approx(0.0));
 	CHECK(failing.cash == Approx(0.0));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
 }

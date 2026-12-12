@@ -43,8 +43,8 @@ TEST_CASE("bank: calote (seizure) conserva o dinheiro - D-128") {
 	ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
 		ogs::bank::kRolePublic);
 	bank.cash = 0.0;
-	bank.deposits = 500.0;  // o caixa do grupo e este deposito
-	bank.loans = 0.0;
+	bank.deposits = ogs::port_to_money(500.0);  // o caixa do grupo e este deposito
+	bank.loans = ogs::port_to_money(0.0);
 	bank.arrears = 1000.0;
 
 	ogs::Group group = make_group("AAA_STATE", 500.0);
@@ -62,7 +62,7 @@ TEST_CASE("bank: calote (seizure) conserva o dinheiro - D-128") {
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.groups.back().cash == Approx(0.0));
 	CHECK(world.ws.groups.back().credit_arrears == Approx(0.0));
-	CHECK(bank.deposits == Approx(0.0));
+	CHECK(ogs::port_to_double(bank.deposits) == Approx(0.0));
 	CHECK(bank.cash == Approx(500.0));
 	CHECK(bank.arrears == Approx(0.0));
 	CHECK(bank.writeoffs == Approx(500.0));
@@ -74,11 +74,11 @@ TEST_CASE("bank: amortizacao destroi deposito e o delta fecha a identidade - D-1
 	ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
 		ogs::bank::kRolePublic);
 	bank.cash = 0.0;
-	bank.deposits = 1000.0;
-	bank.loans = 400.0;
+	bank.deposits = ogs::port_to_money(1000.0);
+	bank.loans = ogs::port_to_money(400.0);
 
 	ogs::Group group = make_group("AAA_AMORT", 1000.0);
-	group.debt = 400.0;  // abaixo de metade do caixa: amortiza inteiro
+	group.debt = ogs::port_to_money(400.0);  // abaixo de metade do caixa: amortiza inteiro
 	world.ws.groups.push_back(group);
 	world.core.rebuild_indexes();
 
@@ -91,9 +91,9 @@ TEST_CASE("bank: amortizacao destroi deposito e o delta fecha a identidade - D-1
 
 	CHECK(defaults == 0);
 	// Sem caixa de giro (daily_cost 0), metade do caixa amortiza a divida.
-	CHECK(world.ws.groups.back().debt == Approx(0.0));
-	CHECK(bank.loans == Approx(0.0));
-	CHECK(bank.deposits == Approx(1000.0 - interest - 400.0));
+	CHECK(ogs::port_to_double(world.ws.groups.back().debt) == Approx(0.0));
+	CHECK(ogs::port_to_double(bank.loans) == Approx(0.0));
+	CHECK(ogs::port_to_double(bank.deposits) == Approx(1000.0 - interest - 400.0));
 	CHECK(delta == Approx(-(400.0 + interest)));
 	// money_after = money_before + bank_money_delta (o invariante da D-128).
 	CHECK(world.core.money_total() == Approx(money_before + delta));
@@ -102,11 +102,11 @@ TEST_CASE("bank: amortizacao destroi deposito e o delta fecha a identidade - D-1
 TEST_CASE("bank: patrimonio e lucro retido seguem ativos menos passivos") {
 	ogs::Bank bank;
 	bank.cash = 100.0;
-	bank.loans = 200.0;
+	bank.loans = ogs::port_to_money(200.0);
 	bank.arrears = 50.0;
 	bank.bc_borrowing = 20.0;
-	bank.deposits = 150.0;
-	bank.capital = 40.0;
+	bank.deposits = ogs::port_to_money(150.0);
+	bank.capital = ogs::port_to_money(40.0);
 
 	CHECK(ogs::bank::equity(bank) == Approx(180.0));
 	CHECK(ogs::bank::retained(bank) == Approx(140.0));
@@ -127,12 +127,12 @@ TEST_CASE("bank: totais somam depositos e divida dos grupos") {
 	ogs::test::PocketWorld world;
 	ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
 		ogs::bank::kRolePublic);
-	bank.deposits = 250.0;
+	bank.deposits = ogs::port_to_money(250.0);
 
 	ogs::Group first = make_group("AAA_ONE", 0.0);
-	first.debt = 100.0;
+	first.debt = ogs::port_to_money(100.0);
 	ogs::Group second = make_group("AAA_TWO", 0.0);
-	second.debt = 50.0;
+	second.debt = ogs::port_to_money(50.0);
 	world.ws.groups.push_back(first);
 	world.ws.groups.push_back(second);
 
@@ -193,11 +193,11 @@ TEST_CASE("§12.3.9: recusas reais de lend caem no sub-motivo certo") {
 		bank.name_status = "present";
 		bank.share = 1.0;
 		bank.cash = 0.0;
-		bank.loans = 0.0;
+		bank.loans = ogs::port_to_money(0.0);
 		bank.arrears = 0.0;
 		bank.bc_borrowing = 0.0;
-		bank.deposits = 0.0;
-		bank.deposits_funding = 0.0;
+		bank.deposits = ogs::port_to_money(0.0);
+		bank.deposits_funding = ogs::port_to_money(0.0);
 		ogs::Group group = make_group("AAA_CAP", 10.0);
 		world.ws.groups.push_back(group);
 		world.core.rebuild_indexes();

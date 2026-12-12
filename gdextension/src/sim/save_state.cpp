@@ -53,7 +53,7 @@ void write_bank_claims(Array& out, const std::vector<BankLoan>& claims) {
 		}
 		Dictionary row = make_object();
 		row["bank_id"] = sim_str(claim.bank_id.c_str());
-		row["principal"] = std::max(0.0, claim.principal);
+		row["principal"] = std::max(0.0, port_to_double(claim.principal));
 		row["arrears"] = std::max(0.0, claim.arrears);
 		row["rate_add"] = std::max(0.0, claim.rate_add);
 		row["default_days"] = std::max(0, claim.default_days);
@@ -82,7 +82,7 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 				return claim.bank_id < id;
 			});
 		if (found != out.end() && found->bank_id == bank_id) {
-			found->principal += principal;
+			found->principal += port_to_money(principal);
 			found->arrears += arrears;
 			found->rate_add = std::max(found->rate_add,
 				std::max(0.0, double(row.get("rate_add", 0.0))));
@@ -92,7 +92,7 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows) {
 		}
 		BankLoan claim;
 		claim.bank_id = bank_id;
-		claim.principal = principal;
+		claim.principal = port_to_money(principal);
 		claim.arrears = arrears;
 		claim.rate_add = std::max(0.0, double(row.get("rate_add", 0.0)));
 		claim.default_days = std::max(0, int(row.get("default_days", 0)));
@@ -796,7 +796,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["capex_total"] = group.capex_total;
 		entry["state_owned"] = group.state_owned;
 		// C3 (D-107): o balanço do grupo ganha dívida de crédito e juro vencido.
-		entry["debt"] = group.debt;
+		entry["debt"] = port_to_double(group.debt);
 		entry["credit_arrears"] = group.credit_arrears;
 		entry["credit_total"] = group.credit_total;
 		entry["credit_repaid"] = group.credit_repaid;
@@ -807,7 +807,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["credit_renegotiations"] = group.credit_renegotiations;
 		entry["credit_arrears_days"] = group.credit_arrears_days;
 		if (ws.banks_rework.enabled) {
-			entry["bank_deposit"] = group.bank_deposit;
+			entry["bank_deposit"] = port_to_double(group.bank_deposit);
 			entry["deposit_bank_id"] = sim_str(group.deposit_bank_id.c_str());
 			// R2b1 (fix A1): divida POR CREDOR. Chave aditiva do v44,
 			// ordenada por `bank_id` (o vetor ja' e' mantido ordenado; a
@@ -2059,7 +2059,8 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.state_owned = bool(entry.get("state_owned", false));
 		// C3 (D-107): migração v29 → v30 carrega com dívida 0 (nada inventado
 		// para trás); o crédito ligado é estado salvo.
-		group.debt = std::max(0.0, double(entry.get("debt", 0.0)));
+		group.debt = port_to_money(std::max(0.0,
+			double(entry.get("debt", 0.0))));
 		group.credit_arrears = std::max(0.0,
 			double(entry.get("credit_arrears", 0.0)));
 		group.credit_total = std::max(0.0,
@@ -2078,8 +2079,8 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.credit_arrears_days = version >= 41
 			? std::max(0, int(entry.get("credit_arrears_days", 0))) : 0;
 		// R2a (v44): depósito de funding do grupo. Save anterior chega com 0.
-		group.bank_deposit = std::max(0.0,
-			double(entry.get("bank_deposit", 0.0)));
+		group.bank_deposit = port_to_money(std::max(0.0,
+			double(entry.get("bank_deposit", 0.0))));
 		group.deposit_bank_id = std::string(
 			String(entry.get("deposit_bank_id", "")).utf8().get_data());
 		// R2b1 (fix A1): claims de divida por credor (chave aditiva do v44).

@@ -346,7 +346,8 @@ double pay_seller_creditors(WorldState& ws, Group& seller, double value,
 			if (remainder <= 1e-9) {
 				break;
 			}
-			const double total = std::max(0.0, claim.principal)
+			const double total = std::max(0.0,
+				port_to_double(claim.principal))
 				+ std::max(0.0, claim.arrears);
 			if (total <= 1e-9) {
 				continue;
@@ -357,24 +358,29 @@ double pay_seller_creditors(WorldState& ws, Group& seller, double value,
 			}
 			Bank& bank = found->second;
 			const double paid = std::min({ remainder, total,
-				std::max(0.0, bank.deposits) });
+				std::max(0.0, port_to_double(bank.deposits)) });
 			if (paid <= 1e-9) {
 				continue;
 			}
 			const double debt_paid = std::min(paid,
-				std::max(0.0, claim.principal));
+				std::max(0.0, port_to_double(claim.principal)));
 			const double arrears_paid = std::min(paid - debt_paid,
 				std::max(0.0, claim.arrears));
-			claim.principal = std::max(0.0, claim.principal - debt_paid);
+			// B5a: claim do tomador, agregado e ativo do banco com o MESMO
+			// `Money`; o deposito queimado fecha com o delta.
+			const Money debt_cut = port_to_money(debt_paid);
+			const double debt_units = port_to_double(debt_cut);
+			claim.principal -= debt_cut;
 			claim.arrears = std::max(0.0, claim.arrears - arrears_paid);
-			seller.debt = std::max(0.0, seller.debt - debt_paid);
+			seller.debt -= port_to_money(debt_units);
 			seller.credit_arrears = std::max(0.0,
 				seller.credit_arrears - arrears_paid);
-			bank.loans = std::max(0.0, bank.loans - debt_paid);
+			bank.loans -= port_to_money(debt_units);
 			bank.arrears = std::max(0.0, bank.arrears - arrears_paid);
-			bank.deposits = std::max(0.0, bank.deposits - paid);
+			const Money burned = port_to_money(paid);
+			bank.deposits -= burned;
 			if (bank_money_delta != nullptr) {
-				*bank_money_delta -= paid;
+				*bank_money_delta -= port_to_double(burned);
 			}
 			remainder -= paid;
 		}
@@ -382,24 +388,32 @@ double pay_seller_creditors(WorldState& ws, Group& seller, double value,
 	}
 	Bank* bank = bank::lender(ws, seller);
 	const double claim = std::max(0.0,
-		seller.debt + seller.credit_arrears);
+		port_to_double(seller.debt) + seller.credit_arrears);
 	if (bank != nullptr && claim > 0.0 && remainder > 0.0) {
 		const double paid = std::min({ remainder, claim,
-			std::max(0.0, bank->deposits) });
+			std::max(0.0, port_to_double(bank->deposits)) });
 		if (paid > 0.0) {
-			const double debt_paid = std::min(paid, seller.debt);
-			seller.debt -= debt_paid;
+			const double debt_paid = std::min(paid,
+				port_to_double(seller.debt));
 			const double arrears_paid = std::min(
 				std::max(0.0, paid - debt_paid),
 				seller.credit_arrears);
-			seller.credit_arrears -= arrears_paid;
-			bank->loans = std::max(0.0, bank->loans - debt_paid);
-			bank->arrears = std::max(0.0, bank->arrears - arrears_paid);
-			bank->deposits -= paid;
+			// B5a: divida, ativo e deposito queimado do MESMO lançamento.
+			const Money debt_cut = port_to_money(debt_paid);
+			const double debt_units = port_to_double(debt_cut);
+			const Money burned = port_to_money(paid);
+			const double burned_units = port_to_double(burned);
+			seller.debt -= debt_cut;
+			seller.credit_arrears = std::max(0.0,
+				seller.credit_arrears - arrears_paid);
+			bank->loans -= port_to_money(debt_units);
+			bank->arrears = std::max(0.0,
+				bank->arrears - arrears_paid);
+			bank->deposits -= burned;
 			if (bank_money_delta != nullptr) {
-				*bank_money_delta -= paid;
+				*bank_money_delta -= burned_units;
 			}
-			remainder -= paid;
+			remainder -= burned_units;
 		}
 	}
 	return remainder;
@@ -447,7 +461,8 @@ void trace_auction_buyer(const WorldState& ws, const char* kind,
 		"[crisis-auction-buyer] day=%d kind=%s city=%s asset=%s group=%s "
 		"price=%.2f cash=%.2f liquid=%.2f deposit=%.2f\n",
 		ws.day, kind, city.id.c_str(), asset.c_str(), buyer.id.c_str(),
-		price, buyer.cash, buyer.liquid_cash(), buyer.bank_deposit);
+		price, buyer.cash, buyer.liquid_cash(),
+		port_to_double(buyer.bank_deposit));
 }
 
 // D-126 (lab): `OGS_CRISIS_TRACE=1` imprime o leilão SEM comprador com
@@ -1485,7 +1500,8 @@ double reopen_cost(const WorldState& ws, const Building& building,
 	const double nominal = std::max(0.0, building.capacity);
 	// OFF: caminho legado, expressao por expressao.
 	if (!ws.day0_goods) {
-		return nominal * rate;
+		// B5a: custo de reabertura e' dinheiro de ledger - quantizado UMA vez.
+		return port_to_double(port_to_money(nominal * rate));
 	}
 	// §17.14/§17.16 (C-REOPEN): o premio de reabertura acompanha o porte que a
 	// planta REALIZA/PRECISA, nao o nome da capacidade. A capacidade operada
@@ -1500,7 +1516,10 @@ double reopen_cost(const WorldState& ws, const Building& building,
 		* std::clamp(building.production_efficiency, 0.0, 1.0);
 	const double needed = std::isfinite(demand)
 		? std::clamp(demand, 0.0, operable) : 0.0;
-	return std::clamp(std::max(realized, needed), 0.0, operable) * rate;
+	// B5a: custo de reabertura e' dinheiro de ledger - quantizado UMA vez,
+	// entao o portao e o debito enxergam o MESMO numero em ticks.
+	return port_to_double(port_to_money(
+		std::clamp(std::max(realized, needed), 0.0, operable) * rate));
 }
 
 bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
@@ -1526,9 +1545,11 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 		const Market& market = city->markets[building->output_product];
 		demand = std::max(0.0, std::max(market.desired, market.demand));
 	}
+	// `reopen_cost` ja' devolve ticks (B5a): o portao e o debito comparam o
+	// mesmo valor. A tolerancia de 1 tick cobre o arredondamento do caixa.
 	const double cost = reopen_cost(ws, *building, demand);
 	const double paid = debit_owner(ws, *city, *building, cost);
-	if (paid + 1e-9 < cost) {
+	if (paid + 1.0 / static_cast<double>(kMoneyScale) < cost) {
 		if (paid > 0.0) {
 			credit_owner(ws, *city, *building, paid);
 		}

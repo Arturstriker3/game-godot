@@ -131,7 +131,7 @@ void SimCore::phase_labor() {
 			// `bank_id` fica vazio e a competicao/publico decide como antes.
 			std::string creditor;
 			for (const BankLoan& claim : city.firm_debt_claims) {
-				if (claim.principal + claim.arrears > 1e-9) {
+				if (port_to_double(claim.principal) + claim.arrears > 1e-9) {
 					creditor = claim.bank_id;
 					break;
 				}

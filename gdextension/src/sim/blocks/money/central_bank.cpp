@@ -405,7 +405,7 @@ std::vector<CurrencyBank> banks(const WorldState& ws,
 			if (currency_index_of(ws, row.second.nation)
 					== static_cast<int>(index)) {
 				bank.bank_reserves += nonneg(row.second.cash);
-				deposits += nonneg(row.second.deposits);
+				deposits += nonneg(port_to_double(row.second.deposits));
 			}
 		}
 		// C4 (D-110): `currency_in_circulation` é o CAIXA TOTAL atribuído à

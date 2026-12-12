@@ -94,20 +94,24 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// exterior) e o depósito à vista é passivo do banco (dinheiro bancário).
 	for (const auto& row : ws.banks) {
 		const Bank& bank = row.second;
+		const double loans = port_to_double(bank.loans);
+		const double deposits = port_to_double(bank.deposits);
+		const double funding = port_to_double(bank.deposits_funding);
+		const double capital = port_to_double(bank.capital);
 		out.bank_cash += bank.cash;
-		out.bank_loans += bank.loans;
+		out.bank_loans += loans;
 		out.bank_arrears += bank.arrears;
 		out.bank_borrowing += bank.bc_borrowing;
-		out.bank_capital += bank.capital;
-		out.bank_deposits_loan += bank.deposits;
-		out.bank_deposits_funding += bank.deposits_funding;
-		out.bank_deposits += bank.deposits + bank.deposits_funding;
+		out.bank_capital += capital;
+		out.bank_deposits_loan += deposits;
+		out.bank_deposits_funding += funding;
+		out.bank_deposits += deposits + funding;
 		if (bank.owner_kind == "state") {
-			out.government_claims += bank.capital;
+			out.government_claims += capital;
 		} else if (bank.owner_kind == "foreign") {
-			out.external_claims += bank.capital;
+			out.external_claims += capital;
 		} else {
-			out.household_claims += bank.capital;
+			out.household_claims += capital;
 		}
 	}
 	// R2a: claim do depositante de funding (cidade/grupo) — o outro lado de
@@ -116,7 +120,8 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.deposit_claims += city.claim_total();
 	}
 	for (const Group& group : ws.groups) {
-		out.deposit_claims += std::max(0.0, group.bank_deposit);
+		out.deposit_claims += std::max(0.0,
+			port_to_double(group.bank_deposit));
 	}
 	out.banking = out.bank_cash + out.bank_loans + out.bank_arrears
 		- out.bank_borrowing - out.bank_capital - out.bank_deposits_loan
@@ -184,7 +189,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.firms_cash += group.cash;
 		// C3 (D-107): a dívida do grupo é passivo das firmas; o juro vencido
 		// também (a receber do banco, do outro lado).
-		out.group_debt += group.debt;
+		out.group_debt += port_to_double(group.debt);
 		out.group_arrears += group.credit_arrears;
 	}
 	// Usinas privadas: caixa da empresa de energia é caixa de firma (mesmo
@@ -308,9 +313,10 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 		}
 		sheet.cash += group.cash;
 		// C3 (D-107): dívida de crédito do grupo (passivo) e juros vencidos.
-		sheet.debt += group.debt + group.credit_arrears;
+		sheet.debt += port_to_double(group.debt) + group.credit_arrears;
 		// R2a: depósito de funding do grupo no banco de relacionamento.
-		sheet.deposit_claims += std::max(0.0, group.bank_deposit);
+		sheet.deposit_claims += std::max(0.0,
+			port_to_double(group.bank_deposit));
 	}
 	return sheet;
 }
@@ -383,14 +389,16 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 	if (nation.empty()) {
 		for (const auto& row : ws.banks) {
 			if (row.second.owner_kind == "state") {
-				sheet.equity_claims += std::max(0.0, row.second.capital);
+				sheet.equity_claims += std::max(0.0,
+					port_to_double(row.second.capital));
 			}
 		}
 	} else {
 		for (const auto& row : ws.banks) {
 			if (row.second.nation == nation
 					&& row.second.owner_kind == "state") {
-				sheet.equity_claims += std::max(0.0, row.second.capital);
+				sheet.equity_claims += std::max(0.0,
+					port_to_double(row.second.capital));
 			}
 		}
 	}
@@ -417,7 +425,7 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 		sheet.origin_nation = group.origin_nation;
 		sheet.sector = group.sector;
 		sheet.cash = group.cash;
-		sheet.debt = group.debt;
+		sheet.debt = port_to_double(group.debt);
 		sheet.payables = group.credit_arrears;
 		lookup[group.id] = static_cast<int>(index);
 	}
@@ -506,7 +514,7 @@ GroupSheet group_sheet(const WorldState& ws, const Group& group) {
 	empty.origin_nation = group.origin_nation;
 	empty.sector = group.sector;
 	empty.cash = group.cash;
-	empty.debt = group.debt;
+	empty.debt = port_to_double(group.debt);
 	empty.payables = group.credit_arrears;
 	return empty;
 }
@@ -515,11 +523,13 @@ Sheet banking(const WorldState& ws) {
 	Sheet sheet;
 	for (const auto& row : ws.banks) {
 		const Bank& bank = row.second;
+		const double deposits = port_to_double(bank.deposits)
+			+ port_to_double(bank.deposits_funding);
 		sheet.cash += bank.cash;
-		sheet.loans += bank.loans + bank.arrears;
-		sheet.debt += bank.bc_borrowing + bank.capital + bank.deposits
-			+ bank.deposits_funding;
-		sheet.deposits += bank.deposits + bank.deposits_funding;
+		sheet.loans += port_to_double(bank.loans) + bank.arrears;
+		sheet.debt += bank.bc_borrowing
+			+ port_to_double(bank.capital) + deposits;
+		sheet.deposits += deposits;
 	}
 	return sheet;
 }
@@ -531,11 +541,13 @@ Sheet banking_nation(const WorldState& ws, const std::string& nation) {
 			continue;
 		}
 		const Bank& bank = row.second;
+		const double deposits = port_to_double(bank.deposits)
+			+ port_to_double(bank.deposits_funding);
 		sheet.cash += bank.cash;
-		sheet.loans += bank.loans + bank.arrears;
-		sheet.debt += bank.bc_borrowing + bank.capital + bank.deposits
-			+ bank.deposits_funding;
-		sheet.deposits += bank.deposits + bank.deposits_funding;
+		sheet.loans += port_to_double(bank.loans) + bank.arrears;
+		sheet.debt += bank.bc_borrowing
+			+ port_to_double(bank.capital) + deposits;
+		sheet.deposits += deposits;
 	}
 	return sheet;
 }

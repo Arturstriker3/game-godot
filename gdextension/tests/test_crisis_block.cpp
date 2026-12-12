@@ -88,8 +88,8 @@ TEST_CASE("crise: fixture crisis_1c carrega 1 cidade, 2 predios e 1 banco") {
 	CHECK(ogs::bank::find(world.ws, "AAA", ogs::bank::kRolePrivate) == nullptr);
 	const ogs::Bank& bank = world.ws.banks.begin()->second;
 	CHECK(bank.name_status == "present");
-	CHECK(bank.loans == Approx(0.0));
-	CHECK(bank.deposits == Approx(0.0));
+	CHECK(ogs::port_to_double(bank.loans) == Approx(0.0));
+	CHECK(ogs::port_to_double(bank.deposits) == Approx(0.0));
 }
 
 TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
@@ -155,8 +155,8 @@ TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
 	REQUIRE(limit > 500.0);
 
 	const double money_before = world.core.money_total();
-	const double loans_before = bank.loans;
-	const double deposits_before = bank.deposits;
+	const double loans_before = ogs::port_to_double(bank.loans);
+	const double deposits_before = ogs::port_to_double(bank.deposits);
 	const double cash_before = city.firm_cash;
 
 	std::string error;
@@ -165,8 +165,8 @@ TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
 
 	CHECK(city.firm_cash == Approx(cash_before + 500.0));
 	CHECK(city.firm_debt == Approx(500.0));
-	CHECK(bank.loans == Approx(loans_before + 500.0));
-	CHECK(bank.deposits == Approx(deposits_before + 500.0));
+	CHECK(ogs::port_to_double(bank.loans) == Approx(loans_before + 500.0));
+	CHECK(ogs::port_to_double(bank.deposits) == Approx(deposits_before + 500.0));
 	CHECK(city.firm_credit_rate_add
 		== Approx(world.ws.crisis.credit_rate_add));
 	CHECK(world.ws.crisis_loans == Approx(500.0));
@@ -289,7 +289,7 @@ TEST_CASE("crise: leilao transfere o predio com conservacao") {
 		REQUIRE(hangar != nullptr);
 		for (ogs::Group& group : world.ws.groups) {
 			group.cash = 0.0;
-			group.bank_deposit = 0.0;
+			group.bank_deposit = ogs::port_to_money(0.0);
 			group.deposit_bank_id.clear();
 		}
 		// O Estado so' compra o que o orcamento declarado cobre (a fixture

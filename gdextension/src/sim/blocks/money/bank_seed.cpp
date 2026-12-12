@@ -133,14 +133,14 @@ void rebuild_claims_after_load(WorldState& ws) {
 		}
 		BankLoan& claim = loan_claim(claims, bank_id);
 		if (gap_debt > 0.0) {
-			claim.principal += gap_debt;
+			claim.principal += port_to_money(gap_debt);
 		}
 		if (gap_arrears > 0.0) {
 			claim.arrears += gap_arrears;
 		}
 	};
 	for (Group& group : ws.groups) {
-		const double debt = std::max(0.0, group.debt);
+		const double debt = std::max(0.0, port_to_double(group.debt));
 		const double arrears = std::max(0.0, group.credit_arrears);
 		if (debt + arrears <= 1e-9) {
 			continue;
@@ -148,7 +148,7 @@ void rebuild_claims_after_load(WorldState& ws) {
 		double sum_debt = 0.0;
 		double sum_arrears = 0.0;
 		for (const BankLoan& claim : group.debt_claims) {
-			sum_debt += std::max(0.0, claim.principal);
+			sum_debt += std::max(0.0, port_to_double(claim.principal));
 			sum_arrears += std::max(0.0, claim.arrears);
 		}
 		if (sum_debt + sum_arrears <= 1e-9) {
@@ -181,7 +181,7 @@ void rebuild_claims_after_load(WorldState& ws) {
 		double sum_debt = 0.0;
 		double sum_arrears = 0.0;
 		for (const BankLoan& claim : city.firm_debt_claims) {
-			sum_debt += std::max(0.0, claim.principal);
+			sum_debt += std::max(0.0, port_to_double(claim.principal));
 			sum_arrears += std::max(0.0, claim.arrears);
 		}
 		const Bank* public_bank = find(ws, city.nation, kRolePublic);
@@ -288,29 +288,32 @@ void apply_definitions(WorldState& ws, const std::vector<NameData>& defs) {
 }
 
 double equity(const Bank& bank) {
-	return bank.cash + bank.loans + bank.arrears - bank.bc_borrowing
-		- bank.deposits - bank.deposits_funding;
+	return bank.cash + port_to_double(bank.loans) + bank.arrears
+		- bank.bc_borrowing - port_to_double(bank.deposits)
+		- port_to_double(bank.deposits_funding);
 }
 
-double retained(const Bank& bank) { return equity(bank) - bank.capital; }
+double retained(const Bank& bank) {
+	return equity(bank) - port_to_double(bank.capital);
+}
 
 double total_deposits(const Bank& bank) {
-	return std::max(0.0, bank.deposits)
-		+ std::max(0.0, bank.deposits_funding);
+	return std::max(0.0, port_to_double(bank.deposits))
+		+ std::max(0.0, port_to_double(bank.deposits_funding));
 }
 
 Totals totals(const WorldState& ws) {
 	Totals out;
 	for (const auto& row : ws.banks) {
 		const Bank& bank = row.second;
-		out.loans += bank.loans;
+		out.loans += port_to_double(bank.loans);
 		out.arrears += bank.arrears;
-		out.deposits += bank.deposits;
-		out.deposits_funding += bank.deposits_funding;
+		out.deposits += port_to_double(bank.deposits);
+		out.deposits_funding += port_to_double(bank.deposits_funding);
 		out.capital_target += bank.capital_target;
 		out.bc_borrowing += bank.bc_borrowing;
 		out.cash += bank.cash;
-		out.capital += bank.capital;
+		out.capital += port_to_double(bank.capital);
 		out.writeoffs += bank.writeoffs;
 		out.interest_income += bank.interest_income;
 		out.interest_expense += bank.interest_expense;
@@ -333,7 +336,7 @@ Totals totals(const WorldState& ws) {
 double total_group_debt(const WorldState& ws) {
 	double total = 0.0;
 	for (const Group& group : ws.groups) {
-		total += group.debt;
+		total += port_to_double(group.debt);
 	}
 	return total;
 }
@@ -349,7 +352,7 @@ double total_group_arrears(const WorldState& ws) {
 double deposits_total(const WorldState& ws) {
 	double total = 0.0;
 	for (const auto& row : ws.banks) {
-		total += std::max(0.0, row.second.deposits);
+		total += std::max(0.0, port_to_double(row.second.deposits));
 	}
 	return total;
 }
@@ -358,13 +361,13 @@ double claim_of(const WorldState& ws, const std::string& bank_id) {
 	double total = 0.0;
 	for (const City& city : ws.cities) {
 		if (const City::BankAccount* account = find_account(city, bank_id)) {
-			total += std::max(0.0, account->firm)
-				+ std::max(0.0, account->service);
+			total += std::max(0.0, port_to_double(account->firm))
+				+ std::max(0.0, port_to_double(account->service));
 		}
 	}
 	for (const Group& group : ws.groups) {
 		if (group.deposit_bank_id == bank_id) {
-			total += std::max(0.0, group.bank_deposit);
+			total += std::max(0.0, port_to_double(group.bank_deposit));
 		}
 	}
 	return total;
@@ -443,8 +446,10 @@ void seed_capital(WorldState& ws) {
 				const double want = private_bank->capital_target;
 				const double paid = pay_from_households(ws, nation, want);
 				if (paid > 0.0) {
-					private_bank->cash += paid;
-					private_bank->capital += paid;
+					// B5a: caixa e capital com o MESMO valor quantizado.
+					const Money injected = port_to_money(paid);
+					private_bank->cash += port_to_double(injected);
+					private_bank->capital += injected;
 				}
 				private_bank->seed_scale = paid / want;
 			}
@@ -459,7 +464,9 @@ void seed_capital(WorldState& ws) {
 			for (Bank* bank : present) {
 				const double role_reference = reference_target * bank->share;
 				if (role_reference > 1e-9) {
-					bank->reference_scale = bank->capital / role_reference;
+					bank->reference_scale = role_reference > 1e-9
+						? port_to_double(bank->capital) / role_reference
+						: 0.0;
 				}
 			}
 		}

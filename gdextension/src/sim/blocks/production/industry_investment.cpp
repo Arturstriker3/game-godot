@@ -864,7 +864,9 @@ void SimCore::industry_investment_monthly(City& city) {
 		// travado pela reserva antes da reabertura — o portao o soma.
 		const double gate_cash = industry_owner_cash(ws_, city, building)
 			+ industry_reopen_credit_today(ws_, building);
-		if (gate_cash + 1e-9 >= reopen_cost) {
+		// B5a: 1 tick cobre o arredondamento entre caixa (double) e o custo.
+		if (gate_cash + 1.0 / static_cast<double>(kMoneyScale)
+				>= reopen_cost) {
 			if (crisis::reopen(ws_, *this, city.id, building.id, nullptr)) {
 				building.hibernated_by_b2 = false;
 			}
@@ -904,8 +906,8 @@ void SimCore::industry_investment_monthly(City& city) {
 				continue;
 			}
 			const double spendable = industry_owner_cash(ws_, city, building);
-			if (spendable + industry_reopen_credit_today(ws_, building) + 1e-9
-					>= candidate.cost) {
+			if (spendable + industry_reopen_credit_today(ws_, building)
+					+ 1.0 / static_cast<double>(kMoneyScale) >= candidate.cost) {
 				if (crisis::reopen(ws_, *this, city.id, building.id,
 						nullptr)) {
 					building.hibernated_by_b2 = false;
@@ -1119,7 +1121,8 @@ void SimCore::industry_start_project(City& city, int building_index,
 				ok = bank::lend(ws_, group->id, requested, &granted, &error);
 			}
 		}
-		if (!ok || granted + 1e-9 < requested) {
+		// B5a: o ledger grava ticks; ate' 1 tick nao e' credito parcial.
+		if (!ok || granted + 1.0 / static_cast<double>(kMoneyScale) < requested) {
 			// Parcial/sem credito: o dinheiro eventualmente concedido fica no
 			// caixa do tomador e entra no funding do mes seguinte. Nada de
 			// ativo sem custo nem reserva criada.
@@ -1133,7 +1136,7 @@ void SimCore::industry_start_project(City& city, int building_index,
 	const double owner_debit = plan.cash + plan.credit;
 	const double paid = industry_debit_owner(ws_, city, building,
 		owner_debit);
-	if (paid + 1e-9 < owner_debit) {
+	if (paid + 1.0 / static_cast<double>(kMoneyScale) < owner_debit) {
 		industry_note(city,
 			investment_endogenous::Reject::kAffordableLow);
 		return;

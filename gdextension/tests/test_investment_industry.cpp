@@ -488,25 +488,26 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	// o comprador tem caixa para o leilao (o preco fica abaixo de 10000).
 	for (ogs::Group& group : world.ws.groups) {
 		group.cash = 0.0;
-		group.debt = 0.0;
+		group.debt = ogs::port_to_money(0.0);
 		group.credit_arrears = 0.0;
 		group.debt_claims.clear();
-		group.bank_deposit = 0.0;
+		group.bank_deposit = ogs::port_to_money(0.0);
 		group.deposit_bank_id.clear();
 	}
 	for (auto& row : world.ws.banks) {
-		row.second.loans = 0.0;
+		row.second.loans = ogs::port_to_money(0.0);
 		row.second.arrears = 0.0;
-		row.second.deposits = 0.0;
-		row.second.deposits_funding = 0.0;
+		row.second.deposits = ogs::port_to_money(0.0);
+		row.second.deposits_funding = ogs::port_to_money(0.0);
 		row.second.cash = 0.0;
 	}
-	seller.debt_claims = { ogs::BankLoan{bank.id, 800.0, 200.0, 0.0, 0} };
-	seller.debt = 800.0;
+	seller.debt_claims = { ogs::BankLoan{bank.id,
+		ogs::port_to_money(800.0), 200.0, 0.0, 0} };
+	seller.debt = ogs::port_to_money(800.0);
 	seller.credit_arrears = 200.0;
-	bank.loans = 800.0;
+	bank.loans = ogs::port_to_money(800.0);
 	bank.arrears = 200.0;
-	bank.deposits = 1000.0;
+	bank.deposits = ogs::port_to_money(1000.0);
 	buyer.cash = 10000.0;
 	ogs::deposit::link(world.ws);
 
@@ -530,9 +531,9 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	REQUIRE(world.ws.crisis_auctions == 1);
 	CHECK(mill->owner == "national:AAA_FUEL");
 	CHECK_FALSE(mill->bankrupt);
-	CHECK(seller.debt == Approx(0.0));
+	CHECK(ogs::port_to_double(seller.debt) == Approx(0.0));
 	CHECK(seller.credit_arrears == Approx(0.0));
-	CHECK(bank.deposits == Approx(0.0));
+	CHECK(ogs::port_to_double(bank.deposits) == Approx(0.0));
 	// O dinheiro bancario destruido (deposito pago ao credor) foi registrado:
 	// a conservacao global fecha com o delta do dia.
 	CHECK(world.ws.bank_money_today == Approx(-1000.0));

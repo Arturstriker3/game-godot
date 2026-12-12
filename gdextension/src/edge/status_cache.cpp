@@ -897,7 +897,7 @@ Dictionary EconomySim::get_status() {
 				++banks_present;
 				const double bank_equity = bank::equity(bank);
 				equity_total += bank_equity;
-				loans_total += std::max(0.0, bank.loans);
+				loans_total += std::max(0.0, port_to_double(bank.loans));
 				if (!banks_on) {
 					continue;
 				}
@@ -907,7 +907,8 @@ Dictionary EconomySim::get_status() {
 					br.liquidity_min_reserve_ratio);
 				const double capital_hr = target > 1e-9
 					? std::max(0.0, bank_equity / target
-						- std::max(0.0, bank.loans)) : 1e18;
+						- std::max(0.0,
+						port_to_double(bank.loans))) : 1e18;
 				const double liquidity_hr = min_reserve > 1e-9
 					? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
 						- bank::total_deposits(bank)) : 1e18;

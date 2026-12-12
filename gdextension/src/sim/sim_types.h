@@ -1328,7 +1328,9 @@ struct WorldState;
 	// base+spread da politica) para a taxa nao depender do estado de hoje.
 	struct BankLoan {
 		std::string bank_id;
-		double principal = 0.0;
+		// B5a: principal em `Money` (ticks 1e-4). Juro/atraso seguem double e
+		// cruzam a porta `port_to_money`/`port_to_double` uma vez por fronteira.
+		Money principal = Money{};
 		double arrears = 0.0;
 		double rate_add = 0.0;
 		int default_days = 0;
@@ -1360,7 +1362,7 @@ struct WorldState;
 		// de origem; `credit_arrears` é o juro vencido e NÃO pago (não é
 		// capitalizado em silêncio: fica como conta a pagar do grupo e a
 		// receber do banco, como o salário atrasado da C1).
-		double debt = 0.0;
+		Money debt = Money{};
 		double credit_arrears = 0.0;
 		double credit_total = 0.0;   // principal emprestado acumulado
 		double credit_repaid = 0.0;  // principal pago acumulado
@@ -1396,7 +1398,8 @@ struct WorldState;
 			if (!(repaid > 0.0) || credit_reopen_outstanding <= 1e-12) {
 				return 0.0;
 			}
-			const double other = std::max(0.0, debt - credit_reopen_outstanding);
+			const double other = std::max(0.0,
+				port_to_double(debt) - credit_reopen_outstanding);
 			const double to_capacity = std::max(0.0, repaid - other);
 			const double applied = std::min(credit_reopen_outstanding,
 				to_capacity);
@@ -1407,7 +1410,7 @@ struct WorldState;
 		// R2a (rework.banks.deposits): deposito de funding do grupo no banco
 		// de relacionamento (o mesmo `lender()` da concessao). Nao e caixa:
 		// o caixa real correspondente e `Bank::cash`.
-		double bank_deposit = 0.0;
+		Money bank_deposit = Money{};
 		std::string deposit_bank_id;
 		// R2b1: deposito liquido - o caixa do grupo pode pagar com o claim do
 		// banco de relacionamento no mesmo dia (4.3). `ws_link` e' derivado
@@ -1532,12 +1535,12 @@ struct WorldState;
 		std::string owner_kind = "national";  // state | national | foreign
 		std::string owner_nation;   // país de origem do banco estrangeiro
 		double share = 0.0;         // participação inicial declarada (soma 1)
-		double loans = 0.0;         // principal a receber (ativo)
+		Money loans = Money{};      // principal a receber (ativo)
 		double arrears = 0.0;       // juros vencidos a receber (ativo)
-		double deposits = 0.0;      // depósitos à vista (passivo; dinheiro bancário)
+		Money deposits = Money{};   // depósitos à vista (passivo; dinheiro bancário)
 		double bc_borrowing = 0.0;  // dívida com o BC (reserva criada; 0 na C4)
 		double cash = 0.0;          // caixa do banco (dinheiro do mundo)
-		double capital = 0.0;       // capital pago pelo dono (claim do dono)
+		Money capital = Money{};    // capital pago pelo dono (claim do dono)
 		double interest_income = 0.0;
 		double interest_expense = 0.0;
 		double writeoffs = 0.0;     // perda acumulada por calote
@@ -1612,7 +1615,7 @@ struct WorldState;
 		// deposits_funding` e a base que a C6 usa. O sweep nunca cria M0:
 		// move caixa privado para o banco e cria o claim correspondente.
 		// ------------------------------------------------------------------
-		double deposits_funding = 0.0;
+		Money deposits_funding = Money{};
 		// Meta de adequacao da carteira (equity / loans). 0 = default do
 		// bloco `banks` (0,10); a rampa de 24 meses fica em `bank::phase`.
 		double capital_ratio_target = 0.0;
@@ -2871,8 +2874,8 @@ struct Region {
 		// todo dia; nao e saldo.
 		struct BankAccount {
 			std::string bank_id;
-			double firm = 0.0;
-			double service = 0.0;
+			Money firm = Money{};
+			Money service = Money{};
 		};
 		std::vector<BankAccount> bank_accounts;
 		double protected_cash = 0.0;
@@ -2893,8 +2896,8 @@ struct Region {
 		double claim_total() const {
 			double total = 0.0;
 			for (const BankAccount& account : bank_accounts) {
-				total += std::max(0.0, account.firm)
-					+ std::max(0.0, account.service);
+				total += std::max(0.0, port_to_double(account.firm))
+					+ std::max(0.0, port_to_double(account.service));
 			}
 			return total;
 		}

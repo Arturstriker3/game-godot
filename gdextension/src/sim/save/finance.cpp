@@ -279,12 +279,12 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["owner_nation"] = sim_str(bank.owner_nation.c_str());
 			entry["share"] = bank.share;
 			entry["currency"] = sim_str(bank.currency.c_str());
-			entry["loans"] = bank.loans;
+			entry["loans"] = port_to_double(bank.loans);
 			entry["arrears"] = bank.arrears;
-			entry["deposits"] = bank.deposits;
+			entry["deposits"] = port_to_double(bank.deposits);
 			entry["bc_borrowing"] = bank.bc_borrowing;
 			entry["cash"] = bank.cash;
-			entry["capital"] = bank.capital;
+			entry["capital"] = port_to_double(bank.capital);
 			entry["interest_income"] = bank.interest_income;
 			entry["interest_expense"] = bank.interest_expense;
 			entry["writeoffs"] = bank.writeoffs;
@@ -328,7 +328,8 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["last_npl_ratio"] = bank.last_npl_ratio;
 			if (ws.banks_rework.enabled) {
 				// R2a: só no ON (save OFF byte-idêntico ao anterior).
-				entry["deposits_funding"] = bank.deposits_funding;
+				entry["deposits_funding"] =
+					port_to_double(bank.deposits_funding);
 				// R2b1 (fix A3): sinal de liquidez acendido pelo saque que
 				// deixa o caixa abaixo do piso (registro, nao bloqueio).
 				entry["liquidity_floor_breaches"] =
@@ -911,14 +912,16 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 				bank.share = std::max(0.0, double(row.get("share", 0.0)));
 				bank.currency = std::string(
 					String(row.get("currency", "")).utf8().get_data());
-				bank.loans = std::max(0.0, double(row.get("loans", 0.0)));
+				bank.loans = port_to_money(
+					std::max(0.0, double(row.get("loans", 0.0))));
 				bank.arrears = std::max(0.0, double(row.get("arrears", 0.0)));
-				bank.deposits = std::max(0.0,
-					double(row.get("deposits", 0.0)));
+				bank.deposits = port_to_money(
+					std::max(0.0, double(row.get("deposits", 0.0))));
 				bank.bc_borrowing = std::max(0.0,
 					double(row.get("bc_borrowing", 0.0)));
 				bank.cash = std::max(0.0, double(row.get("cash", 0.0)));
-				bank.capital = std::max(0.0, double(row.get("capital", 0.0)));
+				bank.capital = port_to_money(
+					std::max(0.0, double(row.get("capital", 0.0))));
 				bank.interest_income = std::max(0.0,
 					double(row.get("interest_income", 0.0)));
 				bank.interest_expense = std::max(0.0,
@@ -994,8 +997,8 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 				// R2a (v44): campos do rework, só quando o bloco existe. Save
 				// anterior chega com 0/"" (ausência declarada, sem seed
 				// retroativo).
-				bank.deposits_funding = std::max(0.0,
-					double(row.get("deposits_funding", 0.0)));
+				bank.deposits_funding = port_to_money(std::max(0.0,
+					double(row.get("deposits_funding", 0.0))));
 				// R2b1 (fix A3): sinal de liquidez (ON; ausente = 0).
 				bank.liquidity_floor_breaches = std::max(0,
 					int(row.get("liquidity_floor_breaches", 0)));
@@ -1105,11 +1108,11 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 						: (part == 1 ? "national" : "foreign");
 					bank.name_status = "no_data";
 					bank.share = kShares[part];
-					bank.loans = l;
+					bank.loans = port_to_money(l);
 					bank.arrears = a;
 					bank.bc_borrowing = b;
 					bank.cash = c;
-					bank.capital = k;
+					bank.capital = port_to_money(k);
 					bank.interest_income = i;
 					bank.interest_expense = e;
 					bank.writeoffs = w;

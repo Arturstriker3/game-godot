@@ -2528,14 +2528,14 @@ Dictionary EconomySim::get_r1_diag_status() {
 			found = bank_by_nation.emplace(bank.nation, entry).first;
 		}
 		Dictionary entry = found->second;
-		entry["capital"] = double(entry["capital"]) + bank.capital;
+		entry["capital"] = double(entry["capital"]) + port_to_double(bank.capital);
 		entry["capital_target"] = double(entry["capital_target"])
 			+ bank.capital_target;
-		entry["loans"] = double(entry["loans"]) + bank.loans;
+		entry["loans"] = double(entry["loans"]) + port_to_double(bank.loans);
 		entry["equity"] = double(entry["equity"])
 			+ ogs::bank::equity(bank);
 		entry["deposits_funding"] = double(entry["deposits_funding"])
-			+ bank.deposits_funding;
+			+ port_to_double(bank.deposits_funding);
 		found->second = entry;
 	}
 	for (const auto& row : bank_by_nation) {
@@ -7931,14 +7931,14 @@ Array EconomySim::get_groups() const {
 		entry["capex_total"] = group.capex_total;
 		// R2b1 (só leitura): o deposito de funding e os claims por credor, para
 		// a sonda de caixa e os testes verem a mesma fronteira que o servicing.
-		entry["bank_deposit"] = group.bank_deposit;
+		entry["bank_deposit"] = port_to_double(group.bank_deposit);
 		entry["deposit_bank_id"] = String(group.deposit_bank_id.c_str());
-		entry["debt"] = group.debt;
+		entry["debt"] = port_to_double(group.debt);
 		entry["credit_arrears"] = group.credit_arrears;
 		double claim_principal = 0.0;
 		double claim_arrears = 0.0;
 		for (const BankLoan& claim : group.debt_claims) {
-			claim_principal += claim.principal;
+			claim_principal += port_to_double(claim.principal);
 			claim_arrears += claim.arrears;
 		}
 		entry["claim_principal"] = claim_principal;
@@ -11382,8 +11382,8 @@ Dictionary EconomySim::get_bank_status() const {
 	// por BANCO (C4/D-110). O agregado por naÃ§Ã£o vem logo abaixo.
 	std::map<std::string, double> nation_assets;
 	for (const auto& row : ws_.banks) {
-		nation_assets[row.second.nation] += row.second.loans
-			+ row.second.arrears;
+		nation_assets[row.second.nation] +=
+			port_to_double(row.second.loans) + row.second.arrears;
 	}
 	Array banks;
 	// Uma linha por banco (o mapa Ã© ordenado por naÃ§Ã£o: ordem determinÃ­stica).
@@ -11405,7 +11405,8 @@ Dictionary EconomySim::get_bank_status() const {
 		entry["share"] = bank.share;
 		const double nation_total = nation_assets[bank.nation];
 		entry["share_loans"] = nation_total > 1e-9
-			? (bank.loans + bank.arrears) / nation_total : 0.0;
+			? (port_to_double(bank.loans) + bank.arrears)
+				/ nation_total : 0.0;
 		entry["currency"] = String(bank.currency.c_str());
 		entry["policy_rate"] = ogs::monetary::rate_for_nation(ws_,
 			bank.nation);
@@ -11417,31 +11418,36 @@ Dictionary EconomySim::get_bank_status() const {
 		entry["liquidity_floor_breaches"] = bank.liquidity_floor_breaches;
 		entry["last_liquidity_floor_breach_day"] =
 			bank.last_liquidity_floor_breach_day;
-		entry["loans"] = bank.loans;
+		entry["loans"] = port_to_double(bank.loans);
 		entry["arrears"] = bank.arrears;
 		entry["bc_borrowing"] = bank.bc_borrowing;
 		entry["cash"] = bank.cash;
-		entry["capital"] = bank.capital;
+		entry["capital"] = port_to_double(bank.capital);
 		entry["equity"] = ogs::bank::equity(bank);
 		// RazÃ£o de capital: patrimÃ´nio Ã· emprÃ©stimo em aberto (negativa =
 		// insolvente; a resoluÃ§Ã£o Ã© C6).
-		entry["equity_ratio"] = (bank.loans + bank.arrears) > 1e-9
-			? ogs::bank::equity(bank) / (bank.loans + bank.arrears) : 0.0;
+		entry["equity_ratio"] = (port_to_double(bank.loans) + bank.arrears)
+				> 1e-9
+			? ogs::bank::equity(bank)
+				/ (port_to_double(bank.loans) + bank.arrears) : 0.0;
 		entry["writeoffs"] = bank.writeoffs;
 		entry["defaults"] = bank.defaults;
 		entry["loans_count"] = bank.loans_count;
 		entry["last_default_day"] = bank.last_default_day;
-		entry["deposits"] = bank.deposits;
-		entry["deposits_funding"] = bank.deposits_funding;
+		entry["deposits"] = port_to_double(bank.deposits);
+		entry["deposits_funding"] = port_to_double(bank.deposits_funding);
 		entry["deposits_total"] = ogs::bank::total_deposits(bank);
 		entry["capital_ratio_target"] = bank.capital_ratio_target;
 		entry["capital_target"] = bank.capital_target;
-		entry["paid_in_ratio"] = bank.loans + bank.arrears > 1e-9
-			? bank.capital / (bank.loans + bank.arrears) : 0.0;
+		entry["paid_in_ratio"] = port_to_double(bank.loans)
+				+ bank.arrears > 1e-9
+			? port_to_double(bank.capital)
+				/ (port_to_double(bank.loans) + bank.arrears) : 0.0;
 		entry["seed_scale"] = bank.seed_scale;
 		entry["reference_scale"] = bank.reference_scale;
 		entry["reference_gap"] = bank.reference_scale > 1e-9
-			? bank.capital / bank.reference_scale - bank.capital : 0.0;
+			? port_to_double(bank.capital) / bank.reference_scale
+				- port_to_double(bank.capital) : 0.0;
 		entry["charter"] = String(bank.charter.c_str());
 		entry["gov_bonds"] = port_to_double(bank.gov_bonds);
 		entry["public_cap_deferred"] =
@@ -11514,21 +11520,21 @@ Dictionary EconomySim::get_bank_status() const {
 			nation_order.push_back(bank.nation);
 		}
 		Dictionary entry = found->second;
-		entry["loans"] = double(entry["loans"]) + bank.loans;
+		entry["loans"] = double(entry["loans"]) + port_to_double(bank.loans);
 		entry["arrears"] = double(entry["arrears"]) + bank.arrears;
-		entry["deposits"] = double(entry["deposits"]) + bank.deposits;
+		entry["deposits"] = double(entry["deposits"]) + port_to_double(bank.deposits);
 		entry["deposits_funding"] = double(entry["deposits_funding"])
-			+ bank.deposits_funding;
+			+ port_to_double(bank.deposits_funding);
 		entry["capital_target"] = double(entry["capital_target"])
 			+ bank.capital_target;
 		entry["seed_capital"] = double(entry["seed_capital"])
-			+ bank.capital;
+			+ port_to_double(bank.capital);
 		entry["seed_target"] = double(entry["seed_target"])
 			+ bank.capital_target;
 		entry["bc_borrowing"] = double(entry["bc_borrowing"])
 			+ bank.bc_borrowing;
 		entry["cash"] = double(entry["cash"]) + bank.cash;
-		entry["capital"] = double(entry["capital"]) + bank.capital;
+		entry["capital"] = double(entry["capital"]) + port_to_double(bank.capital);
 		entry["equity"] = double(entry["equity"])
 			+ ogs::bank::equity(bank);
 		entry["writeoffs"] = double(entry["writeoffs"]) + bank.writeoffs;
@@ -11573,7 +11579,7 @@ Dictionary EconomySim::get_bank_status() const {
 	// `get_balance_status().world.groups`).
 	Array groups;
 	for (const ogs::Group& group : ws_.groups) {
-		if (group.debt <= 0.0 && group.credit_arrears <= 0.0
+		if (group.debt.ticks <= 0 && group.credit_arrears <= 0.0
 				&& group.credit_defaults == 0) {
 			continue;
 		}
@@ -11583,7 +11589,7 @@ Dictionary EconomySim::get_bank_status() const {
 		row["origin_nation"] = String(group.origin_nation.c_str());
 		row["sector"] = String(group.sector.c_str());
 		row["cash"] = group.cash;
-		row["debt"] = group.debt;
+		row["debt"] = port_to_double(group.debt);
 		row["arrears"] = group.credit_arrears;
 		row["credit_total"] = group.credit_total;
 		row["credit_repaid"] = group.credit_repaid;

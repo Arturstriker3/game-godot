@@ -372,11 +372,12 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// grupo entram declarados. O credito normal cria esses campos pelas
 		// portas publicas; aqui a fixture pode abrir o mundo com eles para o
 		// caso comecar de um estado conhecido. Ausente = default do struct.
-		group.debt = number(row, "debt", group.debt);
+		group.debt = ogs::port_to_money(number(row, "debt",
+			ogs::port_to_double(group.debt)));
 		group.distributable = number(row, "distributable",
 			group.distributable);
-		group.bank_deposit = number(row, "bank_deposit",
-			group.bank_deposit);
+		group.bank_deposit = ogs::port_to_money(number(row,
+			"bank_deposit", ogs::port_to_double(group.bank_deposit)));
 		group.deposit_bank_id = text(row, "deposit_bank_id",
 			group.deposit_bank_id);
 		const save::Value& claims = field(row, "debt_claims");
@@ -388,7 +389,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			if (claim.bank_id.empty()) {
 				continue;
 			}
-			claim.principal = number(claim_row, "principal");
+			claim.principal = ogs::port_to_money(number(claim_row, "principal"));
 			claim.arrears = number(claim_row, "arrears");
 			claim.rate_add = number(claim_row, "rate_add");
 			group.debt_claims.push_back(std::move(claim));
@@ -743,11 +744,13 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				entry_bank.name_status);
 			entry_bank.share = number(row, "share", entry_bank.share);
 			entry_bank.cash = number(row, "cash", entry_bank.cash);
-			entry_bank.deposits = number(row, "deposits",
-				entry_bank.deposits);
-			entry_bank.loans = number(row, "loans", entry_bank.loans);
+			entry_bank.deposits = ogs::port_to_money(number(row,
+				"deposits", ogs::port_to_double(entry_bank.deposits)));
+			entry_bank.loans = ogs::port_to_money(number(row,
+				"loans", ogs::port_to_double(entry_bank.loans)));
 			entry_bank.arrears = number(row, "arrears", entry_bank.arrears);
-			entry_bank.capital = number(row, "capital", entry_bank.capital);
+			entry_bank.capital = ogs::port_to_money(number(row,
+				"capital", ogs::port_to_double(entry_bank.capital)));
 		}
 
 		// Estado de crise por predio (id). Campo ausente mantem o default do
@@ -1227,12 +1230,16 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			bank.share = number(row, "share", bank.share);
 			bank.currency = text(row, "currency", bank.currency);
 			bank.cash = number(row, "cash", bank.cash);
-			bank.capital = number(row, "capital", bank.capital);
-			bank.loans = number(row, "loans", bank.loans);
+			bank.capital = ogs::port_to_money(number(row, "capital",
+				ogs::port_to_double(bank.capital)));
+			bank.loans = ogs::port_to_money(number(row, "loans",
+				ogs::port_to_double(bank.loans)));
 			bank.arrears = number(row, "arrears", bank.arrears);
-			bank.deposits = number(row, "deposits", bank.deposits);
-			bank.deposits_funding = number(row, "deposits_funding",
-				bank.deposits_funding);
+			bank.deposits = ogs::port_to_money(number(row, "deposits",
+				ogs::port_to_double(bank.deposits)));
+			bank.deposits_funding = ogs::port_to_money(number(row,
+				"deposits_funding",
+				ogs::port_to_double(bank.deposits_funding)));
 			bank.bc_borrowing = number(row, "bc_borrowing",
 				bank.bc_borrowing);
 			bank.capital_target = number(row, "capital_target",
