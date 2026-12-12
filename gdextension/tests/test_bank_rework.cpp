@@ -15,7 +15,9 @@
 #include "sim/balance.h"
 #include "sim/bank.h"
 #include "sim/bank_crisis.h"
+#include "sim/crisis.h"
 #include "sim/deposit.h"
+#include "sim/save/save_internal.h"
 #include "sim/save_state.h"
 #include "sim/sim_core.h"
 #include "sim/treasury.h"
@@ -1958,5 +1960,446 @@ TEST_CASE("R2b1 (B2): lend_city so' mantem o credor com presenca e capacidade") 
 		REQUIRE(added != nullptr);
 		CHECK(kept->principal == Approx(500.0));
 		CHECK(added->principal == Approx(100.0));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// R6 rodada 2 (ETAPA A): VARREDURA DE SIMETRIA do credito com valores feios.
+// Para cada caminho que escreve `bank.loans`/`claim.principal`, a identidade
+// tem de sair do MESMO numero: S bank.loans == S debt == S claim.principal.
+// Um site que clampa/arredonda so' um lado falha aqui com o valor medido.
+// ---------------------------------------------------------------------------
+namespace {
+
+void zero_credit(ogs::test::PocketWorld& world) {
+	for (auto& row : world.ws.banks) {
+		row.second.loans = 0.0;
+		row.second.arrears = 0.0;
+		row.second.deposits = 0.0;
+		row.second.deposits_funding = 0.0;
+		row.second.cash = 0.0;
+		row.second.capital = 0.0;
+		row.second.bc_borrowing = 0.0;
+	}
+	for (ogs::Group& group : world.ws.groups) {
+		group.cash = 0.0;
+		group.debt = 0.0;
+		group.credit_arrears = 0.0;
+		group.debt_claims.clear();
+		group.bank_deposit = 0.0;
+		group.deposit_bank_id.clear();
+		group.credit_default_days = 0;
+		group.credit_arrears_days = 0;
+		group.credit_renegotiations = 0;
+		group.credit_rate_add = 0.0;
+		group.credit_repaid = 0.0;
+	}
+	for (ogs::City& city : world.ws.cities) {
+		city.firm_debt = 0.0;
+		city.firm_credit_arrears = 0.0;
+		city.firm_debt_claims.clear();
+		city.firm_sub = 0.0;
+		city.service_sub = 0.0;
+		city.firm_cash = 0.0;
+		city.service_cash = 0.0;
+		city.private_cash = 0.0;
+		city.firm_credit_default_days = 0;
+		city.firm_credit_renegotiations = 0;
+		city.firm_credit_rate_add = 0.0;
+	}
+}
+
+double claim_principal_to(const ogs::WorldState& ws,
+		const std::string& bank_id) {
+	double total = 0.0;
+	for (const ogs::Group& group : ws.groups) {
+		for (const ogs::BankLoan& claim : group.debt_claims) {
+			if (claim.bank_id == bank_id) {
+				total += claim.principal;
+			}
+		}
+	}
+	for (const ogs::City& city : ws.cities) {
+		for (const ogs::BankLoan& claim : city.firm_debt_claims) {
+			if (claim.bank_id == bank_id) {
+				total += claim.principal;
+			}
+		}
+	}
+	return total;
+}
+
+double bank_loans_of(const ogs::WorldState& ws, const std::string& bank_id) {
+	const auto found = ws.banks.find(bank_id);
+	return found == ws.banks.end() ? 0.0 : found->second.loans;
+}
+
+void check_credit(const ogs::test::PocketWorld& world,
+		const std::string& bank_id, const char* site, bool with_claims = true) {
+	const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
+		world.core.money_total());
+	const double gap = book.bank_loans - book.group_debt;
+	const double loans = bank_loans_of(world.ws, bank_id);
+	const double claims = claim_principal_to(world.ws, bank_id);
+	CHECK_MESSAGE(std::abs(gap) < 1e-9,
+		site << ": banco-vs-tomadores gap=" << gap);
+	if (with_claims) {
+		CHECK_MESSAGE(std::abs(loans - claims) < 1e-9,
+			site << ": loans-vs-claims gap=" << (loans - claims));
+	}
+}
+
+void check_all_banks(const ogs::test::PocketWorld& world, const char* site) {
+	const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
+		world.core.money_total());
+	CHECK_MESSAGE(std::abs(book.bank_loans - book.group_debt) < 1e-9,
+		site << ": banco-vs-tomadores gap=" << (book.bank_loans - book.group_debt));
+	for (const auto& row : world.ws.banks) {
+		const double claims = claim_principal_to(world.ws, row.first);
+		CHECK_MESSAGE(std::abs(row.second.loans - claims) < 1e-9,
+			site << ": bank=" << row.first << " loans-vs-claims gap="
+				<< (row.second.loans - claims));
+	}
+}
+
+void base(ogs::test::PocketWorld& world) {
+	enable_banks(world, true, true);
+	world.ws.bank_credit_enabled = true;
+	world.ws.crisis.enabled = false;
+	world.ws.day = 0;
+	zero_credit(world);
+	for (auto& row : world.ws.banks) {
+		row.second.name_status = "none";
+	}
+	ogs::Bank& pub = present(world, ogs::bank::kRolePublic);
+	pub.share = 1.0;
+	pub.capital = 1e9;
+	pub.cash = 1e9;
+	pub.capital_ratio_target = 0.10;
+	// Lucro declarado alto: o teto de credito do grupo nao corta o pedido.
+	for (ogs::Building& building : world.ws.buildings) {
+		building.profit = 1e9;
+	}
+	ogs::deposit::link(world.ws);
+}
+
+} // namespace
+
+TEST_CASE("R6: simetria de credito com valores fracionarios") {
+	const double debt0 = 1000.123456789;
+	const double debt1 = 2000.987654321;
+	const double arrears0 = 0.478357;
+
+	SUBCASE("1. desembolso de grupo e cidade") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Group& group = world.ws.groups.front();
+		group.state_owned = true;
+		double out = 0.0;
+		std::string error;
+		REQUIRE_MESSAGE(ogs::bank::lend(world.ws, group.id, debt0, &out,
+			&error), error);
+		CHECK(out > 0.0);
+		check_credit(world, pub.id, "lend_group");
+		ogs::City& city = world.ws.cities.front();
+		REQUIRE_MESSAGE(ogs::bank::lend_city(world.ws, city.id, debt1,
+			&out, &error), error);
+		CHECK(out > 0.0);
+		check_credit(world, pub.id, "lend_city");
+	}
+
+	SUBCASE("2a. amortizacao de grupo com claims") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Group& group = world.ws.groups.front();
+		group.debt = debt0;
+		group.debt_claims = {claim_to(pub.id, debt0)};
+		pub.loans = debt0;
+		group.cash = 1e9;
+		pub.deposits = 1e9;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(group.credit_repaid > 0.0);
+		check_credit(world, pub.id, "amort_group_claims");
+	}
+
+	SUBCASE("2b. amortizacao de cidade com claims") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::City& city = world.ws.cities.front();
+		city.firm_debt = debt1;
+		city.firm_debt_claims = {claim_to(pub.id, debt1)};
+		pub.loans = debt1;
+		city.firm_sub = 1e9;
+		city.firm_cash = 1e9;
+		city.private_cash = 1e9;
+		pub.deposits = 1e9;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		check_credit(world, pub.id, "amort_city_claims");
+	}
+
+	SUBCASE("2c. amortizacao de cidade sem claims (legado)") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::City& city = world.ws.cities.front();
+		city.firm_debt = debt1;
+		city.firm_debt_claims.clear();
+		pub.loans = debt1;
+		city.firm_sub = 1e9;
+		city.firm_cash = 1e9;
+		city.private_cash = 1e9;
+		pub.deposits = 1e9;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		check_credit(world, pub.id, "amort_city_legacy", false);
+	}
+
+	SUBCASE("3a. juro nao pago vira arrears") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Group& group = world.ws.groups.front();
+		group.debt = debt0;
+		group.debt_claims = {claim_to(pub.id, debt0)};
+		pub.loans = debt0;
+		group.cash = 0.0;
+		pub.deposits = 0.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(group.credit_arrears > 0.0);
+		check_credit(world, pub.id, "interest_unpaid_group");
+	}
+
+	SUBCASE("3b. renegociacao de grupo capitaliza") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.crisis.enabled = true;
+		world.ws.crisis.credit_renegotiation_days = 1;
+		world.ws.crisis.credit_max_renegotiations = 1;
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Group& group = world.ws.groups.front();
+		group.debt = debt0;
+		group.credit_arrears = arrears0;
+		group.credit_arrears_days = 1;
+		group.credit_renegotiations = 0;
+		group.debt_claims = {claim_to(pub.id, debt0, arrears0)};
+		pub.loans = debt0;
+		pub.arrears = arrears0;
+		group.cash = 0.0;
+		pub.deposits = 0.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(group.credit_renegotiations > 0);
+		check_credit(world, pub.id, "reneg_group");
+	}
+
+	SUBCASE("3c. renegociacao de cidade com claims") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.crisis.enabled = true;
+		world.ws.crisis.credit_renegotiation_days = 1;
+		world.ws.crisis.credit_max_renegotiations = 1;
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::City& city = world.ws.cities.front();
+		city.firm_debt = debt0;
+		city.firm_credit_arrears = arrears0;
+		city.firm_credit_default_days = 1;
+		city.firm_credit_renegotiations = 0;
+		city.firm_debt_claims = {claim_to(pub.id, debt0, arrears0)};
+		pub.loans = debt0;
+		pub.arrears = arrears0;
+		city.firm_sub = 0.0;
+		pub.deposits = 0.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(city.firm_credit_renegotiations > 0);
+		check_credit(world, pub.id, "reneg_city_claims");
+	}
+
+	SUBCASE("3d. renegociacao de cidade sem claims (legado)") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.crisis.enabled = true;
+		world.ws.crisis.credit_renegotiation_days = 1;
+		world.ws.crisis.credit_max_renegotiations = 1;
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::City& city = world.ws.cities.front();
+		city.firm_debt = debt0;
+		city.firm_credit_arrears = arrears0;
+		city.firm_credit_default_days = 1;
+		city.firm_credit_renegotiations = 0;
+		city.firm_debt_claims.clear();
+		pub.loans = debt0;
+		pub.arrears = arrears0;
+		city.firm_sub = 0.0;
+		city.service_sub = 0.0;
+		// Deposito positivo mas caixa da cidade zerado: o juro do dia fica
+		// sem pagador e vira atraso ANTES da renegociacao (e' o que liga o
+		// contador de dias no caminho legado).
+		pub.deposits = 1000.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(city.firm_credit_renegotiations > 0);
+		check_credit(world, pub.id, "reneg_city_legacy", false);
+	}
+
+	SUBCASE("4a. calote de grupo") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.bank_default_days = 1;
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Group& group = world.ws.groups.front();
+		// Divida acima do ativo real do grupo: o dia conta como insolvente
+		// (senao o proprio servicing zera `credit_default_days`).
+		group.debt = 1e9;
+		group.debt_claims = {claim_to(pub.id, 1e9)};
+		pub.loans = 1e9;
+		group.cash = 0.0;
+		group.credit_default_days = 1;
+		group.credit_renegotiations = 1;
+		pub.deposits = 0.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(group.credit_defaults > 0);
+		check_credit(world, pub.id, "default_group");
+	}
+
+	SUBCASE("4b. calote de cidade com claims") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.bank_default_days = 1;
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::City& city = world.ws.cities.front();
+		city.firm_debt = debt0;
+		city.firm_debt_claims = {claim_to(pub.id, debt0)};
+		pub.loans = debt0;
+		city.firm_sub = 0.0;
+		city.firm_credit_default_days = 1;
+		city.firm_credit_renegotiations = 1;
+		pub.deposits = 0.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		CHECK(city.firm_credit_defaults > 0);
+		check_credit(world, pub.id, "default_city_claims");
+	}
+
+	SUBCASE("5. claims movem junto com loans na absorcao") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
+		ogs::Group& group = world.ws.groups.front();
+		group.debt = debt0 + debt1;
+		group.debt_claims = {claim_to(pub.id, debt0),
+			claim_to(pri.id, debt1)};
+		sort_claims(group.debt_claims);
+		pub.loans = debt0;
+		pri.loans = debt1;
+		// O chamador move o livro primeiro, como resolve/faz o auction.
+		pub.loans += pri.loans;
+		pri.loans = 0.0;
+		ogs::bank::reassign_debt_claims(world.ws, pri.id, pub.id);
+		check_credit(world, pub.id, "reassign_debt_claims");
+	}
+
+	SUBCASE("5b. perda proporcional do banco (apply_loss)") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
+		ogs::Group& group = world.ws.groups.front();
+		group.debt = debt0;
+		group.credit_arrears = arrears0;
+		group.debt_claims = {claim_to(pri.id, debt0, arrears0)};
+		pri.loans = debt0;
+		pri.arrears = arrears0;
+		const double written = ogs::bank_crisis::apply_loss(world.ws,
+			pri.id, debt0 * 0.5 + 0.123456789);
+		CHECK(written > 0.0);
+		check_credit(world, pri.id, "apply_loss");
+	}
+
+	SUBCASE("5c. resolucao/absorcao de banco com claim") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::BanksRework cfg;
+		cfg.enabled = true;
+		cfg.capital = true;
+		cfg.deposits = true;
+		cfg.resolution = true;
+		world.core.set_banks_rework(cfg);
+		ogs::Bank& pub = present(world, ogs::bank::kRolePublic);
+		ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
+		pub.cash = 1e9;
+		pub.capital = 1e9;
+		pub.share = 1.0;
+		pri.share = 0.0;
+		ogs::Group& group = world.ws.groups.front();
+		group.debt = debt0;
+		group.credit_arrears = arrears0;
+		group.debt_claims = {claim_to(pri.id, debt0, arrears0)};
+		pri.loans = debt0;
+		pri.arrears = arrears0;
+		pri.deposits = 1e6;  // passivo > ativo: insolvente
+		pri.deposits_funding = 0.0;
+		pri.capital = 0.0;
+		pri.cash = 0.0;
+		pri.name_status = "present";
+		const double gap = ogs::bank_crisis::resolve(world.ws, pri.id);
+		CHECK(gap > 0.0);
+		check_all_banks(world, "resolve_absorption");
+	}
+
+	SUBCASE("6. giro de crise + amortizacao") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+			ogs::bank::kRolePublic);
+		ogs::City& city = world.ws.cities.front();
+		city.firm_cash = 10000.0;
+		city.firm_sub = 10000.0;
+		city.private_cash = 10000.0;
+		std::string error;
+		REQUIRE_MESSAGE(ogs::crisis::borrow_working_capital(world.ws,
+			world.core, city.id, 500.123456789, &error), error);
+		check_credit(world, pub.id, "crisis_borrow");
+		pub.deposits = 10000.0;
+		double money_delta = 0.0;
+		ogs::bank::phase(world.ws, &money_delta);
+		check_credit(world, pub.id, "crisis_repay");
+	}
+
+	SUBCASE("7. merge de claims no load") {
+		ogs::save::Value rows = ogs::save::Value::make_array();
+		ogs::save::Value first = ogs::save::Value::make_object();
+		first["bank_id"] = "AAA/public";
+		first["principal"] = debt0;
+		first["arrears"] = arrears0;
+		rows.append(first);
+		ogs::save::Value second = ogs::save::Value::make_object();
+		second["bank_id"] = "AAA/public";
+		second["principal"] = debt1;
+		second["arrears"] = 0.0;
+		rows.append(second);
+		std::vector<ogs::BankLoan> out;
+		ogs::save::detail::load_bank_claims(out, rows);
+		REQUIRE(out.size() == 1);
+		CHECK(out[0].principal == Approx(debt0 + debt1));
+		CHECK(out[0].arrears == Approx(arrears0));
 	}
 }
