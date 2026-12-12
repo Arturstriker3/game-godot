@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -2439,5 +2440,458 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		REQUIRE(out.size() == 1);
 		CHECK(out[0].principal == Approx(debt0 + debt1));
 		CHECK(out[0].arrears == Approx(arrears0));
+	}
+}
+
+// ---------------------------------------------------------------------------
+// S12 (R6) - CREDITO DE CAPACIDADE (reabertura de planta hibernada).
+//
+// O credito entra pela infraestrutura de credito que ja' existia
+// (`bank::lend` -> `debt`/claims, sem premio de crise); o que e' novo sao o
+// LIMITE projetado (`credit_limit_for_capacity`, §12.3.2), o tudo-ou-nada, o
+// cap por nacao/dia (§12.3.7), o earmark do dia (§12.3.6 b/c/d) e a atribuicao
+// da amortizacao por fracao de receita (§12.3.4).
+//
+// Os valores abaixo sao do fixture de bolso (nao sao dado de jogo): existem
+// para provar as identidades e o dimensionamento. O cenario canonico e':
+//   * grupo AAA_WOOD dono de uma mina hibernada (`national:AAA_WOOD`), sem
+//     receita propria - e' o caso que o credito existe para financiar;
+//   * caixa do grupo (100) abaixo do custo de reabertura (10 t x 25 = 250);
+//   * demanda insatisfeita de `oil` na cidade dona (o `own_shortage` do b2).
+// ---------------------------------------------------------------------------
+namespace {
+
+ogs::Group& credit_group(ogs::test::PocketWorld& world,
+		const std::string& id) {
+	for (ogs::Group& group : world.ws.groups) {
+		if (group.id == id) {
+			return group;
+		}
+	}
+	throw std::runtime_error("pocket_world: grupo ausente: " + id);
+}
+
+// O canal industrial e' quem chama `industry_investment_monthly` no jogo; o
+// teste o liga explicitamente (nada de simular o mes inteiro).
+void enable_credit_industry(ogs::test::PocketWorld& world) {
+	world.core.set_investment_endogenous(true);
+	world.core.set_investment_industry(true);
+}
+
+void add_hibernated_mine(ogs::test::PocketWorld& world, const std::string& id,
+		const std::string& owner, int product, int signal_days,
+		double capacity, double capital_per_capacity, double opex) {
+	ogs::Building mine;
+	mine.id = id;
+	mine.city = world.ws.cities.front().id;
+	mine.owner = owner;
+	mine.recipe = -1;
+	mine.input_product = -1;
+	mine.output_product = product;
+	mine.capacity = capacity;
+	mine.capital_per_capacity = capital_per_capacity;
+	mine.jobs = 0.0;
+	mine.workers = 0.0;
+	mine.utilization = 0.0;
+	mine.output_scale = 1.0;
+	mine.opex = opex;
+	mine.wage = 0.0;
+	mine.ramp_days = 0;
+	mine.transition_days = 0;
+	mine.mothballed = true;
+	mine.hibernated_by_b2 = true;
+	mine.mothball_day = 0;
+	mine.crisis_stage = 5;
+	mine.reopen_signal_days = signal_days;
+	world.ws.buildings.push_back(std::move(mine));
+	world.core.rebuild_indexes();
+}
+
+// Demanda insatisfeita do produto na cidade (`desired - demand`); o mesmo
+// numero e' a demanda que o custo de reabertura serve.
+void set_shortage(ogs::test::PocketWorld& world, std::size_t city_index,
+		int product, double desired) {
+	ogs::City& city = world.ws.cities[city_index];
+	city.markets[product].desired = desired;
+	city.markets[product].demand = 0.0;
+	city.markets[product].shortage = desired;
+}
+
+void run_investment(ogs::test::PocketWorld& world) {
+	world.core.industry_investment_monthly(world.ws.cities.front());
+}
+
+int refusal_count(const ogs::WorldState& ws, const char* reason) {
+	const auto found = ws.reopen_credit_refused.find(reason);
+	return found == ws.reopen_credit_refused.end() ? 0 : found->second;
+}
+
+// Soma do principal dos claims de UM grupo contra um banco (o banco pode ter
+// mais de um tomador).
+double group_claim_principal(const ogs::Group& group,
+		const std::string& bank_id) {
+	double total = 0.0;
+	for (const ogs::BankLoan& claim : group.debt_claims) {
+		if (claim.bank_id == bank_id) {
+			total += claim.principal;
+		}
+	}
+	return total;
+}
+
+struct CreditCase {
+	ogs::Building* mine = nullptr;
+	ogs::Group* group = nullptr;
+	ogs::Bank* bank = nullptr;
+};
+
+// Mundo canonico do credito de capacidade (§12.3.1). `group_cash` e' o caixa
+// do grupo ANTES do mes (a manutencao mensal o reduz antes do portao).
+CreditCase credit_case(ogs::test::PocketWorld& world, double group_cash,
+		double opex, int signal_days, double desired) {
+	base(world);
+	world.ws.day0_goods = true;
+	world.ws.crisis.reopen_cost_per_capacity = 25.0;
+	enable_credit_industry(world);
+	const int oil = world.product("oil");
+	REQUIRE(oil >= 0);
+	if (desired > 0.0) {
+		set_shortage(world, 0, oil, desired);
+	}
+	add_hibernated_mine(world, "CREDIT_OIL", "national:AAA_WOOD", oil,
+		signal_days, 10.0, 2000.0, opex);
+	CreditCase out;
+	out.mine = world.building("CREDIT_OIL");
+	REQUIRE(out.mine != nullptr);
+	out.group = &credit_group(world, "AAA_WOOD");
+	out.group->cash = group_cash;
+	out.bank = &present(world, ogs::bank::kRolePublic);
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("S12 (R6): credito de capacidade - elegibilidade E1-E5") {
+	SUBCASE("E1: hibernada sem demanda nao entra no credito") {
+		ogs::test::PocketWorld world;
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 0.0);
+		run_investment(world);
+		// O portao de demanda (industry_investment.cpp:856) filtra ANTES do
+		// portao de credito: nao ha pedido nem recusa registrada. Nenhum
+		// emprestimo e' emitido "para ver".
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(world.ws.reopen_credit_granted == 0.0);
+		CHECK(world.ws.reopen_credit_refused.empty());
+		CHECK(c.mine->mothballed);
+		CHECK(c.group->debt == 0.0);
+		CHECK(c.bank->loans == 0.0);
+	}
+
+	SUBCASE("E2: relogio de demanda abaixo do limiar recusa") {
+		ogs::test::PocketWorld world;
+		// 5 dias de sinal contra os 10 declarados (`reopen_signal_days`).
+		const CreditCase c = credit_case(world, 100.0, 0.0, 5, 10.0);
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "sinal") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(world.ws.reopen_credit_granted == 0.0);
+		CHECK(c.mine->mothballed);
+		CHECK(c.group->debt == 0.0);
+		CHECK(c.bank->loans == 0.0);
+	}
+
+	SUBCASE("E3: backlog menor que um dia operavel recusa") {
+		ogs::test::PocketWorld world;
+		// 5 t/dia de falta contra 10 t/dia operaveis: nao ha um dia inteiro
+		// de producao em falta, entao nao ha o que financiar.
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 5.0);
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "backlog") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(c.mine->mothballed);
+		CHECK(c.bank->loans == 0.0);
+	}
+
+	SUBCASE("E5: alavancada acima do teto recusa") {
+		ogs::test::PocketWorld world;
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+		// Divida acima do patrimonio: o limite projetado zera.
+		c.group->debt = 1e9;
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "limite") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(world.ws.reopen_credit_granted == 0.0);
+		CHECK(c.mine->mothballed);
+		CHECK(c.bank->loans == 0.0);
+	}
+
+	SUBCASE("aprovacao: relogio cheio + backlog >= 1 dia + caixa curto") {
+		ogs::test::PocketWorld world;
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+		run_investment(world);
+		CHECK(world.ws.reopen_credit_refused.empty());
+		CHECK(world.ws.reopen_credit_count == 1);
+		CHECK(world.ws.reopen_credit_granted > 0.0);
+		CHECK(c.group->credit_reopen_outstanding > 0.0);
+		CHECK_FALSE(c.mine->mothballed);
+		CHECK_FALSE(c.mine->hibernated_by_b2);
+		CHECK(world.ws.crisis_reopens == 1);
+	}
+}
+
+TEST_CASE("S12 (R6): dimensionamento do credito de capacidade") {
+	SUBCASE("limite projetado no lugar do lucro do dia (formula)") {
+		ogs::test::PocketWorld world;
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+		// Planta hibernada: lucro do dia 0. O limite CLASSICO fica 0; e' o
+		// limite de CAPACIDADE que abre o credito.
+		for (ogs::Building& building : world.ws.buildings) {
+			building.profit = 0.0;
+		}
+		const ogs::balance::GroupSheet sheet =
+			ogs::balance::group_sheet(world.ws, *c.group);
+		REQUIRE(sheet.net_worth() > 0.0);
+		CHECK(ogs::bank::credit_limit(world.ws, *c.group) == Approx(0.0));
+		const double rate = ogs::bank::loan_rate(world.ws, "AAA");
+		const double annual = 250000.0;
+		const double limit = ogs::bank::credit_limit_for_capacity(world.ws,
+			*c.group, annual);
+		// leverage_cap = 1,0 e interest_cover = 2,0 (defaults declarados).
+		const double by_leverage = sheet.net_worth();
+		const double by_cover = annual / (rate * 2.0);
+		CHECK(limit == Approx(std::min(by_leverage, by_cover)
+			- sheet.debt - sheet.payables).epsilon(1e-9));
+		CHECK(limit > 0.0);
+	}
+
+	SUBCASE("custo + 60 d de giro, capado a 50% do ativo") {
+		ogs::test::PocketWorld none;
+		ogs::test::PocketWorld giro;
+		ogs::test::PocketWorld capped;
+		const CreditCase c_none = credit_case(none, 100.0, 0.0, 10, 10.0);
+		const CreditCase c_giro = credit_case(giro, 100.0, 100.0, 10, 10.0);
+		const CreditCase c_capped = credit_case(capped, 100.0, 300.0, 10,
+			10.0);
+		run_investment(none);
+		run_investment(giro);
+		run_investment(capped);
+		REQUIRE_FALSE(c_none.mine->mothballed);
+		REQUIRE_FALSE(c_giro.mine->mothballed);
+		REQUIRE_FALSE(c_capped.mine->mothballed);
+		// O resto (custo, caixa, limite) e' identico entre os tres mundos: a
+		// diferenca do concedido e' SO' o capital de giro de 60 dias.
+		// 60 x 100 = 6.000, abaixo de 50% do ativo.
+		CHECK(giro.ws.reopen_credit_granted - none.ws.reopen_credit_granted
+			== Approx(6000.0).epsilon(1e-9));
+		// 60 x 300 = 18.000: capado a 50% do ativo. O ativo e' o do momento do
+		// portao (a depreciacao mensal ja' rodou no passo 1).
+		const double asset = c_capped.mine->capital_per_capacity
+			* c_capped.mine->capacity;
+		REQUIRE(0.5 * asset < 18000.0);
+		CHECK(capped.ws.reopen_credit_granted
+			- giro.ws.reopen_credit_granted
+			== Approx(0.5 * asset - 6000.0).epsilon(1e-9));
+	}
+
+	SUBCASE("tudo ou nada: pedido acima do limite nao vira parcial") {
+		ogs::test::PocketWorld world;
+		base(world);
+		ogs::Group& group = credit_group(world, "AAA_WOOD");
+		ogs::Bank& bank = present(world, ogs::bank::kRolePublic);
+		const double limit = 200.0;
+		double out = -1.0;
+		std::string error;
+		CHECK_FALSE(ogs::bank::lend(world.ws, group.id, 500.0, &out, &error,
+			&limit, 300.0));
+		CHECK(out == 0.0);
+		CHECK_FALSE(error.empty());
+		CHECK(group.debt == 0.0);
+		CHECK(group.cash == 0.0);
+		CHECK(bank.loans == 0.0);
+		CHECK(group.debt_claims.empty());
+		// Acima do minimo o contrato antigo continua: concede ate' o limite.
+		REQUIRE_MESSAGE(ogs::bank::lend(world.ws, group.id, 500.0, &out,
+			&error, &limit, 150.0), error);
+		CHECK(out == Approx(200.0));
+		CHECK(group.debt == Approx(200.0));
+	}
+
+	SUBCASE("tudo ou nada no portao: limite menor que o custo nao cria divida") {
+		ogs::test::PocketWorld world;
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+		// Alavancagem quase esgotada: sobra limite POSITIVO (nao e' o caso
+		// "sem limite") menor que o custo de reabertura (250). O limite e'
+		// min(leverage_cap x patrimonio, cobertura) - divida, e o patrimonio
+		// ja' desconta a propria divida: `debt` vem do balanco do grupo.
+		const ogs::balance::GroupSheet sheet =
+			ogs::balance::group_sheet(world.ws, *c.group);
+		const double assets = sheet.net_worth() + sheet.debt;
+		REQUIRE(assets > 0.0);
+		c.group->debt = (assets - 100.0) / 2.0;
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "banco") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(world.ws.reopen_credit_granted == 0.0);
+		CHECK(c.mine->mothballed);
+		CHECK(c.group->debt == Approx((assets - 100.0) / 2.0));
+		CHECK(c.bank->loans == 0.0);
+	}
+
+	SUBCASE("cap por nacao/dia: a 2a reabertura financiada espera o dia") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.day0_goods = true;
+		world.ws.crisis.reopen_cost_per_capacity = 25.0;
+		enable_credit_industry(world);
+		const int oil = world.product("oil");
+		REQUIRE(oil >= 0);
+		set_shortage(world, 0, oil, 10.0);
+		add_hibernated_mine(world, "CREDIT_OIL_A", "national:AAA_WOOD", oil,
+			10, 10.0, 2000.0, 0.0);
+		add_hibernated_mine(world, "CREDIT_OIL_B", "national:AAA_WOOD", oil,
+			10, 10.0, 2000.0, 0.0);
+		credit_group(world, "AAA_WOOD").cash = 100.0;
+		// Default declarado do banco: 4 por nacao/dia (bank_credit.json).
+		CHECK(ogs::bank::reopen_credit_max_per_nation_day(world.ws) == 4);
+		world.ws.bank_reopen_credit_max_per_nation_day = 1;
+		CHECK(ogs::bank::reopen_credit_max_per_nation_day(world.ws) == 1);
+		run_investment(world);
+		CHECK(world.ws.reopen_credit_count == 1);
+		CHECK(refusal_count(world.ws, "cap") == 1);
+		// Virada do dia: a janela por nacao zera e a segunda reabre.
+		world.ws.day += 1;
+		world.ws.reopen_credit_roll_day();
+		run_investment(world);
+		CHECK(world.ws.reopen_credit_count == 2);
+	}
+}
+
+TEST_CASE(
+	"S12 (R6): ciclo completo conservado (emprestimo -> reabertura -> receita -> quitacao)") {
+	ogs::test::PocketWorld world;
+	const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+	ogs::Group& group = *c.group;
+	ogs::Bank& bank = *c.bank;
+	// Banco com MAIS DE UM tomador: a amortizacao so' pode destruir deposito
+	// que existe (o pool e' `bank.deposits`), e o juro pago em caixa encolhe
+	// esse pool. Sem outro tomador o residuo de um dia de juro ficaria
+	// "impagavel" por construcao do fixture, nao do credito de capacidade.
+	ogs::Group& other = credit_group(world, "AAA_FUEL");
+	double other_out = 0.0;
+	std::string other_error;
+	REQUIRE_MESSAGE(ogs::bank::lend(world.ws, other.id, 1000.0, &other_out,
+		&other_error), other_error);
+	other.cash = 0.0;  // sem caixa: nao amortiza o proprio credito no teste
+	const double loans0 = bank.loans;
+
+	// 1. Emprestimo de capacidade + reabertura obrigatoria na MESMA chamada.
+	run_investment(world);
+	REQUIRE_FALSE(c.mine->mothballed);
+	const double granted = world.ws.reopen_credit_granted;
+	REQUIRE(granted > 0.0);
+	CHECK(group.credit_reopen_total == Approx(granted));
+	CHECK(group.credit_reopen_outstanding == Approx(granted));
+	CHECK(group.credit_reopen_today == Approx(granted));
+	CHECK(group.credit_reopen_day == world.ws.day);
+	CHECK(world.ws.reopen_credit_count == 1);
+	CHECK(bank.loans - loans0 == Approx(granted));
+	CHECK(group.debt == Approx(granted));
+	CHECK(group_claim_principal(group, bank.id) == Approx(granted));
+	check_all_banks(world, "S12 emprestimo");
+	// O caixa do emprestimo pagou a reabertura: nao sobra dividendo.
+	CHECK(group.cash < 1e-6);
+
+	// 2. Producao/receita: o mes produz e o dinheiro entra no caixa do grupo.
+	c.mine->revenue = 500.0;
+	c.mine->profit = 380.0;
+	group.cash += 60.0;
+
+	// 3. Amortizacao por FRACAO DE RECEITA (§12.3.4): 50% do excedente ao giro.
+	double money_delta = 0.0;
+	ogs::bank::phase(world.ws, &money_delta);
+	const double repaid = world.ws.reopen_credit_repaid;
+	CHECK(repaid > 0.0);
+	CHECK(repaid < granted);
+	CHECK(group.credit_reopen_outstanding == Approx(granted - repaid)
+		.epsilon(1e-9));
+	CHECK(group.debt < granted + 1e-9);
+	CHECK(group.debt > 0.0);
+	check_all_banks(world, "S12 amortizacao");
+
+	// 4. Quitacao: mais receita zera o claim dos dois lados.
+	group.cash += 1000.0;
+	ogs::bank::phase(world.ws, &money_delta);
+	CHECK(group.credit_reopen_outstanding < 1e-9);
+	CHECK(group.debt < 1e-9);
+	CHECK(group_claim_principal(group, bank.id) < 1e-9);
+	CHECK(bank.loans - loans0 == Approx(0.0).epsilon(1e-9));
+	CHECK(world.ws.reopen_credit_repaid == Approx(granted).epsilon(1e-9));
+	check_all_banks(world, "S12 quitacao");
+}
+
+TEST_CASE("S12 (R6): default no meio do ciclo cai no caminho existente") {
+	ogs::test::PocketWorld world;
+	const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+	run_investment(world);
+	REQUIRE(c.group->credit_reopen_outstanding > 0.0);
+	ogs::Group& group = *c.group;
+	ogs::Bank& bank = *c.bank;
+	// Mesma montagem do calote de grupo (subcase 4a): divida acima do ativo e
+	// prazo vencido. O default e' o de SEMPRE; o credito de capacidade so'
+	// separa a fatia para a medicao e para o portao nao repetir a aposta.
+	group.debt = 1e9;
+	REQUIRE(group.debt_claims.size() == 1);
+	group.debt_claims[0].principal = 1e9;
+	bank.loans = 1e9;
+	group.cash = 0.0;
+	group.credit_default_days = 1;
+	group.credit_renegotiations = 1;
+	bank.deposits = 0.0;
+	world.ws.bank_default_days = 1;
+	double money_delta = 0.0;
+	ogs::bank::phase(world.ws, &money_delta);
+	CHECK(group.credit_defaults > 0);
+	CHECK(world.ws.reopen_credit_defaults == 1);
+	CHECK(group.credit_reopen_outstanding < 1e-9);
+	check_all_banks(world, "S12 default no meio do ciclo");
+}
+
+TEST_CASE("S12 (R6): reachability do portao de credito no mundo de bolso") {
+	SUBCASE("dono grupo: o portao E' alcancado e reabre") {
+		ogs::test::PocketWorld world;
+		// Caminho: passe 1 nao paga (caixa curto) -> vira candidato ->
+		// `industry_try_reopen_credit` (industry_investment.cpp:263) chamado
+		// pelo passe 2 (industry_investment.cpp:912) e a reabertura fecha na
+		// mesma iteracao (I5).
+		const CreditCase c = credit_case(world, 100.0, 0.0, 10, 10.0);
+		run_investment(world);
+		CHECK(world.ws.reopen_credit_refused.empty());
+		CHECK(world.ws.reopen_credit_granted > 0.0);
+		CHECK(world.ws.reopen_credit_count == 1);
+		CHECK_FALSE(c.mine->mothballed);
+		CHECK_FALSE(c.mine->hibernated_by_b2);
+		CHECK(world.ws.crisis_reopens == 1);
+		check_all_banks(world, "S12 reachability");
+	}
+
+	SUBCASE("dono 'state'/'private': `industry_group_id` vazio -> recusa 'dono'") {
+		ogs::test::PocketWorld world;
+		base(world);
+		world.ws.day0_goods = true;
+		world.ws.crisis.reopen_cost_per_capacity = 25.0;
+		enable_credit_industry(world);
+		const int oil = world.product("oil");
+		REQUIRE(oil >= 0);
+		set_shortage(world, 0, oil, 10.0);
+		add_hibernated_mine(world, "STATE_OIL", "state", oil, 10, 10.0,
+			2000.0, 0.0);
+		// Sem caixa publico o passe 1 nao paga e o portao de credito roda - e
+		// recusa, porque so' `national:`/`foreign:` tem grupo tomador
+		// (industry_investment.cpp:34). Nenhum emprestimo ao Tesouro.
+		world.ws.cities.front().government_budget = 0.0;
+		run_investment(world);
+		CHECK(refusal_count(world.ws, "dono") == 1);
+		CHECK(world.ws.reopen_credit_count == 0);
+		CHECK(world.building("STATE_OIL")->mothballed);
 	}
 }

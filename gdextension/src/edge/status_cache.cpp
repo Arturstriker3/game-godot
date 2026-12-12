@@ -847,6 +847,41 @@ Dictionary EconomySim::get_status() {
 		root.erase("b2b");
 	}
 
+	// §12.3.9 (R6): OBSERVABILIDADE do credito de CAPACIDADE e dos pools que o
+	// estrangulavam. Antes o QA so' tinha evidencia indireta: `spendable_cash`
+	// e `working_capital_reserve` nao eram serializados. Agregados por dia:
+	//   * granted/count/repaid/defaults/outstanding do emprestimo de reabertura;
+	//   * soma de `spendable_cash` e da reserva de giro dos grupos;
+	//   * recusas por motivo (nunca se emite emprestimo "para ver").
+	{
+		Dictionary reopen;
+		reopen["granted"] = ws_.reopen_credit_granted;
+		reopen["count"] = ws_.reopen_credit_count;
+		reopen["repaid"] = ws_.reopen_credit_repaid;
+		reopen["defaults"] = ws_.reopen_credit_defaults;
+		double outstanding_total = 0.0;
+		double spendable_total = 0.0;
+		double reserve_total = 0.0;
+		for (const Group& group : ws_.groups) {
+			outstanding_total += std::max(0.0,
+				group.credit_reopen_outstanding);
+			spendable_total += std::max(0.0, group.spendable_cash());
+			reserve_total += std::max(0.0, group.working_capital_reserve());
+		}
+		reopen["outstanding"] = outstanding_total;
+		reopen["spendable_cash_total"] = spendable_total;
+		reopen["working_capital_reserve_total"] = reserve_total;
+		Array refused;
+		for (const auto& row : ws_.reopen_credit_refused) {
+			Dictionary entry;
+			entry["reason"] = String(row.first.c_str());
+			entry["count"] = row.second;
+			refused.append(entry);
+		}
+		reopen["refused"] = refused;
+		root["reopen_credit"] = reopen;
+	}
+
 	// CabeÃ§alho: os contÃªineres sÃ£o pendurados no dicionÃ¡rio UMA vez; a partir
 	// daÃ­ sÃ³ sÃ£o redimensionados/reescritos no lugar.
 	if (!cache.header_filled) {

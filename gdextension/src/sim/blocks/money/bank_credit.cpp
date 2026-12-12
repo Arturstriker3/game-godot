@@ -164,6 +164,43 @@ double credit_limit(const WorldState& ws, const Group& group, double rate) {
 	return credit_limit(ws, balance::group_sheet(ws, group), rate);
 }
 
+// §12.3.2: MESMA fórmula de `credit_limit`, com a margem PROJETADA
+// anualizada no lugar do lucro do último dia. Usada só pelo portão de
+// reabertura de capacidade (planta hibernada tem lucro do dia ≈ 0).
+double credit_limit_for_capacity(const WorldState& ws,
+		const balance::GroupSheet& sheet, double projected_annual_flow,
+		double rate) {
+	const Policy pol = effective_policy(ws);
+	if (!pol.enabled) {
+		return 0.0;
+	}
+	const double loan = rate > 0.0 ? rate
+		: loan_rate(ws, sheet.origin_nation);
+	const double by_leverage = pol.leverage_cap
+		* std::max(0.0, sheet.net_worth());
+	const double annual_flow = std::max(0.0, projected_annual_flow);
+	const double by_cover = loan > 1e-9
+		? annual_flow / (loan * pol.interest_cover) : by_leverage;
+	const double limit = std::min(by_leverage, by_cover) - sheet.debt
+		- sheet.payables;
+	return std::max(0.0, limit);
+}
+
+double credit_limit_for_capacity(const WorldState& ws, const Group& group,
+		double projected_annual_flow, double rate) {
+	if (!effective_policy(ws).enabled) {
+		return 0.0;
+	}
+	return credit_limit_for_capacity(ws, balance::group_sheet(ws, group),
+		projected_annual_flow, rate);
+}
+
+int reopen_credit_max_per_nation_day(const WorldState& ws) {
+	return ws.bank_reopen_credit_max_per_nation_day > 0
+		? ws.bank_reopen_credit_max_per_nation_day
+		: kReopenCreditMaxPerNationDayDefault;
+}
+
 const Bank* lender(const WorldState& ws, const Group& group) {
 	// Crédito dirigido: grupo estatal toma do banco público.
 	if (group.state_owned) {
@@ -209,7 +246,8 @@ Bank* lender(WorldState& ws, const Group& group) {
 }
 
 bool lend(WorldState& ws, const std::string& group_id, double amount,
-		double* out_amount, std::string* error) {
+		double* out_amount, std::string* error,
+		const double* limit_override, double min_amount) {
 	if (out_amount != nullptr) {
 		*out_amount = 0.0;
 	}
@@ -239,7 +277,10 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 		}
 		return false;
 	}
-	const double limit = credit_limit(ws, *group);
+	// §12.3.2: o portão de capacidade passa o limite projetado; sem override o
+	// limite é o de sempre (lucro do último dia), bit a bit.
+	const double limit = limit_override != nullptr
+		? std::max(0.0, *limit_override) : credit_limit(ws, *group);
 	if (limit <= 1e-9) {
 		if (error != nullptr) {
 			*error = "sem limite de credito";
@@ -276,6 +317,14 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 	if (granted <= 1e-9) {
 		if (error != nullptr) {
 			*error = "credito cortado pelo capital do banco";
+		}
+		return false;
+	}
+	// §12.3.2 (tudo ou nada): abaixo do mínimo o empréstimo NÃO é tomado e
+	// nada é mutado (divida sem o ativo de volta é o pior dos dois mundos).
+	if (min_amount > 0.0 && granted + 1e-9 < min_amount) {
+		if (error != nullptr) {
+			*error = "abaixo do minimo (tudo ou nada)";
 		}
 		return false;
 	}

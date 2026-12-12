@@ -746,8 +746,15 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				if (repay > 0.0) {
 					const GroupPaid paid = pay_group_capped(ws, group, repay,
 						std::max(0.0, bank.deposits));
+					// §12.3.4 (R6): a amortização é por RECEITA (excedente ao
+					// giro), não parcela fixa — cobre a sazonalidade. A fatia
+					// de CAPACIDADE dentro do claim agregado é atribuída aqui
+					// (paga por último, depois do giro).
+					const double reopen_part =
+						group.credit_reopen_repay(paid.total());
 					group.debt = std::max(0.0, group.debt - paid.total());
 					group.credit_repaid += paid.total();
+					ws.reopen_credit_repaid += reopen_part;
 					bank.loans = std::max(0.0,
 						bank.loans - paid.total());
 					bank.deposits = std::max(0.0,
@@ -844,6 +851,14 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			bank.last_default_day = ws.day;
 			group.debt = claims
 				? std::max(0.0, group.debt - default_principal) : 0.0;
+			// §12.3.5 (R6): o crédito de capacidade é mais um crédito do grupo
+			// no MESMO claim; o calote segue a semântica de cfa67681. Aqui só se
+			// separa a fatia de capacidade para a medição (e para o portão não
+			// repetir a aposta sem limite).
+			if (group.credit_reopen_outstanding > 1e-9) {
+				ws.reopen_credit_defaults += 1;
+				group.credit_reopen_outstanding = 0.0;
+			}
 			group.credit_arrears = claims
 				? std::max(0.0, group.credit_arrears - default_arrears)
 				: 0.0;

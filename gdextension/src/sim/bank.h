@@ -44,6 +44,11 @@ constexpr int kDefaultDaysDefault = 30;          // dias insolvente até o calot
 constexpr double kRepayShareDefault = 0.5;       // metade do excedente por dia
 constexpr double kDaysPerYear = 365.0;
 constexpr double kWorkingCapitalDays = 30.0;     // caixa de giro protegido
+// §12.3.7 (R6): cap anti-explosão de reaberturas FINANCIADAS por nação/dia.
+// Default de balanceamento declarado (bank_credit.json, `default de jogo`):
+// o baseline medido reabriu 262 minas em 90 d (2,91/dia no mundo inteiro);
+// 4 por nação/dia é o teto declarado a calibrar no gate 90 d.
+constexpr int kReopenCreditMaxPerNationDayDefault = 4;
 
 // --- C4: papéis, participações e dividendo (default de jogo declarado, §3/§4)
 constexpr int kRolePublic = 0;
@@ -124,6 +129,26 @@ double credit_limit(const WorldState& ws, const balance::GroupSheet& sheet,
 double credit_limit(const WorldState& ws, const Group& group,
 	double rate = -1.0);
 
+// §12.3.2 (R6): limite de crédito para REABERTURA DE CAPACIDADE. Mesma
+// fórmula de `credit_limit`, trocando o lucro do último dia (≈ 0 numa planta
+// hibernada — exatamente o caso que se quer financiar) pela margem PROJETADA
+// anualizada da capacidade a reabrir:
+//   annual = max(0, price - custo unitário) * qty * 365
+//   limit  = min(leverage_cap * net_worth, annual / (rate * interest_cover))
+//            - debt - payables
+// `projected_annual_flow` é o valor anual já calculado pelo chamador (o
+// portão tem preço, custo unitário, backlog e capacidade operável). A versão
+// antiga continua bit a bit quando nenhum override é passado.
+double credit_limit_for_capacity(const WorldState& ws,
+	const balance::GroupSheet& sheet, double projected_annual_flow,
+	double rate = -1.0);
+double credit_limit_for_capacity(const WorldState& ws, const Group& group,
+	double projected_annual_flow, double rate = -1.0);
+
+// §12.3.7: cap de reaberturas financiadas por nação/dia (0 no estado = default
+// compilado `kReopenCreditMaxPerNationDayDefault`).
+int reopen_credit_max_per_nation_day(const WorldState& ws);
+
 // Banco credor do grupo (regra declarada do §3). nullptr = nação sem banco.
 const Bank* lender(const WorldState& ws, const Group& group);
 Bank* lender(WorldState& ws, const Group& group);
@@ -139,8 +164,13 @@ double capacity(const WorldState& ws, const Bank& bank);
 // Empréstimo ao grupo, limitado pelo crédito disponível. Cria depósito
 // (dinheiro bancário) e não M0. Devolve `false` com `error` quando recusado;
 // `out_amount` é o concedido (pode ser menor).
+// §12.3.2: `limit_override` (opcional) troca o limite do tomador pelo limite
+// de CAPACIDADE calculado pelo portão; `min_amount` (tudo ou nada) recusa o
+// empréstimo INTEIRO — nada é concedido — quando o valor disponível fica
+// abaixo dele. O contrato antigo (sem os dois) é bit a bit.
 bool lend(WorldState& ws, const std::string& group_id, double amount,
-	double* out_amount, std::string* error);
+	double* out_amount, std::string* error,
+	const double* limit_override = nullptr, double min_amount = 0.0);
 
 // D-126: crédito de capital de giro das firmas privadas e dos serviços de uma
 // cidade. O tomador é o caixa agregado da cidade (`firm_cash`); o passivo fica

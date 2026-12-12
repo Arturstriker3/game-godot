@@ -8,7 +8,10 @@
   "default_days": 30,
   "repay_share": 0.5,
   "interest_arrears_days": 90,
+  "reopen_credit_max_per_nation_day": 4,
+  "reopen_credit_source": "default de jogo",
   "note_leverage": "debt <= leverage_cap * equity do grupo (caixa + capital fixo + estoque atribuido - atrasados).",
   "note_repay": "fracao do caixa livre acima do capital de giro minimo aplicada ao principal por dia.",
-  "note_spread": "loan_rate = taxa basica EFETIVA da moeda (C2b1) + spread."
+  "note_spread": "loan_rate = taxa basica EFETIVA da moeda (C2b1) + spread.",
+  "note_reopen_credit": "§12 (R6) - cap anti-explosao de REABERTURAS FINANCIADAS por nacao/dia. E' DEFAULT DE BALANCEAMENTO declarado, nao dado observado: o baseline medido reabriu 262 minas em 90 d = 2,91/dia no mundo inteiro; 4 por nacao/dia e' o teto a calibrar no gate 90 d. O credito de capacidade nao tem premio de crise (credit_rate_add e' do capital de giro); limite = min(leverage_cap x patrimonio, margem projetada anual / (taxa x cobertura de juros)) - divida - passivo, com a margem da capacidade a reabrir em vez do lucro do ultimo dia (hibernada tem lucro ~0)."
 }

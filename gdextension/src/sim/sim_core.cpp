@@ -1083,6 +1083,9 @@ void SimCore::prologue() {
 
 void SimCore::phase_reset() {
 	// 2. Zera os fluxos do dia.
+	// §12 (R6): carimba o dia do credito de capacidade (earmark do dia) e zera
+	// o contador por nacao/dia do cap anti-explosao.
+	ws_.reopen_credit_roll_day();
 	if (ws_.r3.enabled) {
 		ws_.r3.reset_day();
 	}

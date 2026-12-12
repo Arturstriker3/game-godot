@@ -1323,6 +1323,20 @@ struct R3Diag {
 
 struct WorldState {
 	int day = 0;
+	// §12 (R6): virada do dia do crédito de CAPACIDADE. O caixa do empréstimo
+	// de reabertura é earmark do DIA: a reserva/dividendo não o capturam antes
+	// da reabertura. Uma chamada por dia; idempotente dentro do dia.
+	void reopen_credit_roll_day() {
+		if (reopen_credit_day == day) {
+			return;
+		}
+		reopen_credit_day = day;
+		reopen_credit_per_nation_today.clear();
+		for (Group& group : groups) {
+			group.credit_reopen_today = 0.0;
+			group.credit_reopen_day = day;
+		}
+	}
 	// R3a: embarques ja feitos no dia, compartilhados entre a camada nacional,
 	// o comercio de comida e o de bens quando `national_layer` esta ligada
 	// (teto unico `kMaxShipmentsPerDayShared` = 2 x 512, a capacidade das duas
@@ -1725,6 +1739,18 @@ struct WorldState {
 	int crisis_mothballs = 0;
 	int crisis_reopens = 0;
 	double crisis_reopen_paid = 0.0;
+	// §12 (R6) - crédito de CAPACIDADE para reabertura de hibernadas:
+	// acumulados de diagnóstico + contador por nação/dia do cap anti-explosão.
+	// `reopen_credit_day` carimba o dia da janela (o mapa é zerado na virada);
+	// `reopen_credit_refused` conta a recusa por motivo (nunca se emite
+	// empréstimo "para ver").
+	double reopen_credit_granted = 0.0;
+	int reopen_credit_count = 0;
+	double reopen_credit_repaid = 0.0;
+	int reopen_credit_defaults = 0;
+	int reopen_credit_day = -1;
+	std::map<std::string, int> reopen_credit_per_nation_today;
+	std::map<std::string, int> reopen_credit_refused;
 	int crisis_auctions = 0;
 	double crisis_auction_value = 0.0;
 	int crisis_auctions_unsold = 0;
@@ -2034,6 +2060,9 @@ struct WorldState {
 	double bank_interest_cover = 0.0; // 0 = kInterestCoverDefault (2,0)
 	int bank_default_days = 0;        // 0 = kDefaultDaysDefault (30)
 	double bank_repay_share = 0.0;    // 0 = kRepayShareDefault (0,5)
+	// §12.3.7 (R6): cap de reaberturas FINANCIADAS por nação/dia.
+	// 0 = kReopenCreditMaxPerNationDayDefault (4, bank_credit.json).
+	int bank_reopen_credit_max_per_nation_day = 0;
 	// R2a (rework.banks): bloco de politica e o dado do seed por nacao. Sem
 	// `banks_rework.enabled` nenhuma chave nova entra no save e nenhuma soma
 	// muda (OFF bit a bit).

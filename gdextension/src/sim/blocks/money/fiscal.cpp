@@ -117,8 +117,16 @@ void SimCore::phase_fiscal() {
 			// R6: a saida e' limitada ao caixa DISPONIVEL - a reserva de
 			// capital de giro fica no grupo para o pagador B2B do dia seguinte.
 			// A trava nunca deixa o caixa negativo: o pagamento e' <= spendable.
+			// §12.3.6(c): o caixa do credito de CAPACIDADE do dia nao pode sair
+			// como dividendo (a concessao vira payout e o grupo fica com a
+			// divida e sem o ativo).
+			double available = group.spendable_cash();
+			if (group.credit_reopen_day == ws_.day) {
+				available = std::max(0.0, available
+					- std::max(0.0, group.credit_reopen_today));
+			}
 			double payable = group.distributable * kGroupDividendShare;
-			payable = std::min(payable, group.spendable_cash());
+			payable = std::min(payable, available);
 			if (payable <= 1e-9) {
 				continue;
 			}

@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 using ogs::production_detail::industry_capital_per_capacity;
@@ -65,7 +66,7 @@ Group* industry_owner_group(WorldState& ws, const Building& building) {
 }
 
 double industry_owner_cash(const WorldState& ws, const City& city,
-		const Building& building) {
+		const Building& building, bool exclude_reopen_credit = false) {
 	if (building.owner == "state") {
 		return std::max(0.0, city.government_budget);
 	}
@@ -84,8 +85,53 @@ double industry_owner_cash(const WorldState& ws, const City& city,
 	}
 	// R6: investimento enxerga o caixa disponivel (descontada a reserva de
 	// capital de giro); o pagador B2B segue vendo o cheio.
-	return std::max(0.0, ws.groups[static_cast<std::size_t>(
-		found->second)].spendable_cash());
+	const Group& group = ws.groups[static_cast<std::size_t>(found->second)];
+	double cash = std::max(0.0, group.spendable_cash());
+	// §12.3.6(d): manutencao e expansao nao podem desviar o caixa do credito
+	// de reabertura do proprio dia (o portao de reabertura o soma de volta).
+	if (exclude_reopen_credit && group.credit_reopen_day == ws.day) {
+		cash = std::max(0.0, cash - std::max(0.0, group.credit_reopen_today));
+	}
+	return cash;
+}
+
+// §12.3.6(b): caixa do credito de CAPACIDADE concedido HOJE ao dono grupo.
+// E' um contador do dia (earmark conceitual), nao uma conta nova: o portao de
+// reabertura soma este valor para a reserva de giro nao capturar o dinheiro do
+// emprestimo antes da reabertura.
+double industry_reopen_credit_today(const WorldState& ws,
+		const Building& building) {
+	const std::string id = industry_group_id(building.owner);
+	if (id.empty()) {
+		return 0.0;
+	}
+	const auto found = ws.group_lookup.find(id);
+	if (found == ws.group_lookup.end() || found->second < 0
+			|| found->second >= static_cast<int>(ws.groups.size())
+			|| ws.groups[static_cast<std::size_t>(found->second)].id != id) {
+		return 0.0;
+	}
+	const Group& group = ws.groups[static_cast<std::size_t>(found->second)];
+	return group.credit_reopen_day == ws.day
+		? std::max(0.0, group.credit_reopen_today) : 0.0;
+}
+
+// §12.3.1/E3: demanda nao atendida do produto da planta somada nas cidades da
+// nacao (a MESMA conta do sinal downstream: `desired - demand`).
+double industry_unmet_qty(const WorldState& ws, const City& city,
+		int product) {
+	if (product < 0 || product >= ws.products) {
+		return 0.0;
+	}
+	double total = 0.0;
+	for (const City& other : ws.cities) {
+		if (other.nation != city.nation) {
+			continue;
+		}
+		total += std::max(0.0,
+			other.markets[product].desired - other.markets[product].demand);
+	}
+	return total;
 }
 
 // ESCALA §17.14 (C-REOPEN): sinal downstream do dia por nacao x produto.
@@ -208,6 +254,107 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 	group->pay_cash(paid);
 	return paid;
 }
+
+// §12.3.1/§12.3.2 (R6): portao e dimensionamento do credito de CAPACIDADE.
+// Todas as condicoes sao obrigatorias (E1 ja filtrou pelo chamador). Devolve
+// true quando o emprestimo foi CONCEDIDO; a reabertura fica com o chamador,
+// com o MESMO custo/demanda (nada de mercado entre o portao e a chamada).
+// Recusa explicita: `refusal` recebe o motivo; nenhum emprestimo e' emitido.
+bool industry_try_reopen_credit(WorldState& ws, City& city,
+		Building& building, double demand, double cost, double spendable,
+		std::string* refusal) {
+	const auto refuse = [refusal](const char* reason) {
+		if (refusal != nullptr) {
+			*refusal = reason;
+		}
+		return false;
+	};
+	const Group* owner = industry_owner_group(ws, building);
+	if (owner == nullptr) {
+		return refuse("dono");
+	}
+	// E2 - a serie do sinal downstream so' existe com `day0_goods`, e o relogio
+	// so' avanca com ela. Sem sinal por `reopen_signal_days` nao ha credito.
+	if (!ws.day0_goods) {
+		return refuse("legado");
+	}
+	if (building.reopen_signal_days
+			< std::max(1, ws.crisis.reopen_signal_days)) {
+		return refuse("sinal");
+	}
+	// E3 - pelo menos UM dia da propria producao operavel em falta.
+	const double operable = std::max(0.0, building.capacity)
+		* std::clamp(building.output_scale, 0.0, 1.0);
+	if (operable <= 1e-9) {
+		return refuse("capacidade");
+	}
+	const double unmet = industry_unmet_qty(ws, city,
+		building.output_product);
+	if (unmet / operable + 1e-9 < 1.0) {
+		return refuse("backlog");
+	}
+	// Dimensionamento (§12.3.2): custo de reabertura + giro (60 d, capado por
+	// 50% do ativo), descontado o caixa disponivel.
+	const double daily_cost = std::max(0.0, building.opex)
+		+ std::max(0.0, building.jobs) * std::max(0.0, building.wage);
+	double working = std::max(0.0, ws.crisis.credit_working_days)
+		* daily_cost;
+	const double asset = std::max(0.0, building.capital_per_capacity)
+		* std::max(0.0, building.capacity);
+	working = std::min(working,
+		std::max(0.0, ws.crisis.credit_asset_share) * asset);
+	const double shortfall = std::max(0.0, cost - spendable);
+	if (shortfall <= 1e-9) {
+		return refuse("caixa");
+	}
+	// E5 - limite projetado: margem anualizada da capacidade que o mercado
+	// pede hoje (o lucro do ultimo dia de uma hibernada e' ~0).
+	const double unit = building.capacity > 1e-9
+		? daily_cost / building.capacity : 0.0;
+	const Market& market = city.markets[building.output_product];
+	const double qty = std::min(unmet, operable);
+	const double margin = std::max(0.0, market.price - unit);
+	const double annual = margin * qty * bank::kDaysPerYear;
+	const double limit = bank::credit_limit_for_capacity(ws, *owner, annual);
+	if (limit <= 1e-9) {
+		return refuse("limite");
+	}
+	const double requested = std::min(cost + working - spendable, limit);
+	if (requested <= 1e-9) {
+		return refuse("limite");
+	}
+	// Anti-explosao (§12.3.7): cap declarado por nacao/dia.
+	ws.reopen_credit_roll_day();
+	const int cap = bank::reopen_credit_max_per_nation_day(ws);
+	if (ws.reopen_credit_per_nation_today[city.nation] >= cap) {
+		return refuse("cap");
+	}
+	// Tudo ou nada (§12.3.2): `lend` recusa o emprestimo INTEIRO se o valor
+	// disponivel nao cobre o custo de reabertura. Nada e' mutado na recusa.
+	double granted = 0.0;
+	std::string error;
+	if (!bank::lend(ws, owner->id, requested, &granted, &error, &limit,
+			shortfall)) {
+		return refuse("banco");
+	}
+	// A partir daqui o dinheiro existe e a reabertura e' obrigatoria (I5).
+	Group* group = industry_owner_group(ws, building);
+	if (group != nullptr) {
+		group->credit_reopen_total += granted;
+		group->credit_reopen_outstanding += granted;
+		group->credit_reopen_today += granted;
+		group->credit_reopen_day = ws.day;
+		++group->credit_reopen_count;
+	}
+	// Conservacao: o M1 criado entra no fluxo bancario do dia (mesmo padrao de
+	// `industry_start_project`).
+	ws.bank_money_today += granted;
+	ws.reopen_credit_granted += granted;
+	++ws.reopen_credit_count;
+	++ws.reopen_credit_per_nation_today[city.nation];
+	return true;
+}
+
 
 int industry_inputs(const WorldState& ws, const Building& building,
 		int* products, double* quantities, int max_products) {
@@ -533,7 +680,9 @@ void SimCore::industry_investment_monthly(City& city) {
 			building.capacity, cpc, rate);
 		bool paid = maintenance <= 1e-9;
 		if (!paid) {
-			const double cash = industry_owner_cash(ws_, city, building);
+			// §12.3.6(d): a manutencao nao enxerga o caixa do credito de
+			// reabertura do dia (ele e' earmark da reabertura).
+			const double cash = industry_owner_cash(ws_, city, building, true);
 			if (cash + 1e-9 >= maintenance) {
 				const double debited = industry_debit_owner(
 					ws_, city, building, maintenance);
@@ -653,6 +802,20 @@ void SimCore::industry_investment_monthly(City& city) {
 	// 2b. Reabertura das hibernadas pelo b2 (D-083/k.1): quando ha demanda
 	// insatisfeita e o dono paga o custo de reabertura do C6. A divida nunca e'
 	// tocada; o capital e a eficiencia sao preservados pela hibernacao.
+	//
+	// §12 (R6): quem nao tem caixa para o valor CHEIO, num unico dia, entra na
+	// segunda passada como candidato ao credito de CAPACIDADE (reabertura
+	// financiada). O passe antigo (caixa proprio) fica intacto: com
+	// `spendable_cash >= cost` nada muda (I6).
+	struct CreditCandidate {
+		int index = -1;
+		int signal_days = 0;
+		double backlog_days = 0.0;
+		double cost = 0.0;
+		double demand = 0.0;
+		std::string id;
+	};
+	std::vector<CreditCandidate> credit_candidates;
 	for (const int bi : indexes) {
 		Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
 		if (!building.mothballed || !building.hibernated_by_b2
@@ -690,11 +853,74 @@ void SimCore::industry_investment_monthly(City& city) {
 		}
 		const bool own_shortage = market.shortage > 1e-9
 			&& (demand > 1e-9 || price_ok);
-		if ((own_shortage || downstream_reopen)
-				&& industry_owner_cash(ws_, city, building) + 1e-9
-					>= reopen_cost) {
+		if (!(own_shortage || downstream_reopen)) {
+			continue;
+		}
+		// §12.3.6(b): o caixa do credito de capacidade do dia nao pode ser
+		// travado pela reserva antes da reabertura — o portao o soma.
+		const double gate_cash = industry_owner_cash(ws_, city, building)
+			+ industry_reopen_credit_today(ws_, building);
+		if (gate_cash + 1e-9 >= reopen_cost) {
 			if (crisis::reopen(ws_, *this, city.id, building.id, nullptr)) {
 				building.hibernated_by_b2 = false;
+			}
+			continue;
+		}
+		// §12.3.7: ordem deterministica quando o cap aperta — relogio desc,
+		// backlog desc, id da construcao (nenhum campo novo).
+		const double operable = std::max(0.0, building.capacity)
+			* std::clamp(building.output_scale, 0.0, 1.0);
+		CreditCandidate candidate;
+		candidate.index = bi;
+		candidate.signal_days = building.reopen_signal_days;
+		candidate.backlog_days = operable > 1e-9
+			? industry_unmet_qty(ws_, city, building.output_product) / operable
+			: 0.0;
+		candidate.cost = reopen_cost;
+		candidate.demand = demand;
+		candidate.id = building.id;
+		credit_candidates.push_back(std::move(candidate));
+	}
+	if (!credit_candidates.empty()) {
+		std::stable_sort(credit_candidates.begin(), credit_candidates.end(),
+			[](const CreditCandidate& left, const CreditCandidate& right) {
+				if (left.signal_days != right.signal_days) {
+					return left.signal_days > right.signal_days;
+				}
+				if (left.backlog_days != right.backlog_days) {
+					return left.backlog_days > right.backlog_days;
+				}
+				return left.id < right.id;
+			});
+		for (const CreditCandidate& candidate : credit_candidates) {
+			Building& building =
+				ws_.buildings[static_cast<std::size_t>(candidate.index)];
+			if (!building.mothballed || !building.hibernated_by_b2
+					|| building.bankrupt) {
+				continue;
+			}
+			const double spendable = industry_owner_cash(ws_, city, building);
+			if (spendable + industry_reopen_credit_today(ws_, building) + 1e-9
+					>= candidate.cost) {
+				if (crisis::reopen(ws_, *this, city.id, building.id,
+						nullptr)) {
+					building.hibernated_by_b2 = false;
+				}
+				continue;
+			}
+			std::string refusal;
+			if (!industry_try_reopen_credit(ws_, city, building,
+					candidate.demand, candidate.cost, spendable, &refusal)) {
+				++ws_.reopen_credit_refused[refusal];
+				continue;
+			}
+			// I5: concedido -> reabertura obrigatoria na MESMA chamada. O
+			// caixa do emprestimo ja' esta' no grupo e `crisis::reopen` ve
+			// `liquid_cash` (>= spendable), entao o debito fecha exato.
+			if (crisis::reopen(ws_, *this, city.id, building.id, nullptr)) {
+				building.hibernated_by_b2 = false;
+			} else {
+				++ws_.reopen_credit_refused["sem_reabertura"];
 			}
 		}
 	}
@@ -869,7 +1095,9 @@ void SimCore::industry_start_project(City& city, int building_index,
 	const double food_reserve = city_food_reserve(city);
 	const double savings_surplus = std::max(0.0,
 		city.pop.savings - food_reserve);
-	const double cash_available = industry_owner_cash(ws_, city, building);
+	// §12.3.6(d): a expansao do mes nao pode desviar o caixa do credito de
+	// reabertura do proprio dia (earmark da reabertura).
+	const double cash_available = industry_owner_cash(ws_, city, building, true);
 	investment_endogenous::FundingPlan plan =
 		investment_endogenous::plan_funding(capital, cash_available,
 			savings_surplus);

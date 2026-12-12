@@ -599,6 +599,10 @@ var _goods_diag_output: Dictionary = {}
 var _goods_diag_days: Array[int] = []
 var _goods_price_base: Dictionary = {}
 var _products: PackedStringArray = PackedStringArray()
+# §12.3.9 (R6): serie DIARIA dos pools que estrangulavam a reabertura
+# (`spendable_cash`/`working_capital_reserve` agregados dos grupos) e dos
+# contadores do credito de CAPACIDADE. So' medicao: leem o status do dia.
+var _reopen_credit_days: Array = []
 # Agregado do mercado de algodão do snapshot corrente (medido dentro da mesma
 # passada pesada de `_buildings_snapshot` — sem uma segunda varredura).
 var _cotton_day_prices: Array = []
@@ -5595,6 +5599,23 @@ func _run() -> void:
 			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
 			_goods_diag_sample(day_now, status)
+		# §12.3.9 (R6): agregados do dia do credito de capacidade + os pools
+		# (spendable/reserva dos grupos) que nao eram serializados.
+		var reopen_day: Dictionary = status.get("reopen_credit", {})
+		if not reopen_day.is_empty():
+			_reopen_credit_days.append({
+				"day": int(day_now),
+				"granted_total": float(reopen_day.get("granted", 0.0)),
+				"count_total": int(reopen_day.get("count", 0)),
+				"repaid_total": float(reopen_day.get("repaid", 0.0)),
+				"defaults_total": int(reopen_day.get("defaults", 0)),
+				"outstanding_total": float(
+					reopen_day.get("outstanding", 0.0)),
+				"spendable_cash_total": float(
+					reopen_day.get("spendable_cash_total", 0.0)),
+				"working_capital_reserve_total": float(
+					reopen_day.get("working_capital_reserve_total", 0.0)),
+			})
 		if _fuel_diag and day_now == 1:
 			# F0 (D-123): retrato do dia 1 — antes de qualquer obra da IA.
 			var fuel_day1 := _fuel_report(sim, status, day_now)
@@ -5813,6 +5834,13 @@ func _run() -> void:
 		"food_gate_extras": gate_extras,
 		"food_gate_control": _control_path,
 		"goods_diag": _goods_diag_report() if not _goods_diag_ids.is_empty() else {},
+		# §12.3.9 (R6): serie diaria dos pools (spendable/reserva dos grupos) e
+		# dos contadores do credito de CAPACIDADE (emitidos, valor, amortizado,
+		# defaults). Sem essa evidencia o QA so' tinha leitura indireta.
+		"reopen_credit": {
+			"daily": _reopen_credit_days,
+			"final": status_final.get("reopen_credit", {}),
+		},
 		# G2/G3: agregado da semente industrial (plantas, shortfall e residual)
 		# lido do status do dia final; só medição.
 		"bootstrap": status_final.get("bootstrap", {}),

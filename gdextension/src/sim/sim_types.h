@@ -1371,6 +1371,38 @@ struct WorldState;
 		double credit_rate_add = 0.0;
 		int credit_renegotiations = 0;
 		int credit_arrears_days = 0;
+		// §12 (R6) - CRÉDITO DE CAPACIDADE: principal tomado para REABRIR uma
+		// mina/planta hibernada com demanda não atendida comprovada. Entra pela
+		// infraestrutura de crédito existente (`bank::lend` -> `debt`/claims),
+		// sem prêmio de crise; a atribuição abaixo só separa, dentro do claim
+		// agregado do grupo, quanto é dívida de capacidade.
+		//   `credit_reopen_total`       - principal de capacidade concedido.
+		//   `credit_reopen_outstanding` - principal de capacidade em aberto.
+		//   `credit_reopen_today`/`_day` - concedido NO DIA (earmark: o caixa do
+		//     empréstimo não pode ser capturado pela reserva antes da reabertura
+		//     nem sair como dividendo no mesmo dia). Serializado como o
+		//     `b2b_spend_day`; a janela é do dia.
+		double credit_reopen_total = 0.0;
+		double credit_reopen_outstanding = 0.0;
+		double credit_reopen_today = 0.0;
+		int credit_reopen_count = 0;
+		int credit_reopen_day = -1;
+		// §12.3.4: a amortização do claim é do GRUPO; a fatia de capacidade é
+		// servida por ÚLTIMO (o giro de curto prazo sai antes). Devolve o que
+		// desta amortização foi atribuído ao principal de capacidade. `debt`
+		// ainda é o agregado ANTES do débito do chamador.
+		double credit_reopen_repay(double repaid) {
+			if (!(repaid > 0.0) || credit_reopen_outstanding <= 1e-12) {
+				return 0.0;
+			}
+			const double other = std::max(0.0, debt - credit_reopen_outstanding);
+			const double to_capacity = std::max(0.0, repaid - other);
+			const double applied = std::min(credit_reopen_outstanding,
+				to_capacity);
+			credit_reopen_outstanding = std::max(0.0,
+				credit_reopen_outstanding - applied);
+			return applied;
+		}
 		// R2a (rework.banks.deposits): deposito de funding do grupo no banco
 		// de relacionamento (o mesmo `lender()` da concessao). Nao e caixa:
 		// o caixa real correspondente e `Bank::cash`.
