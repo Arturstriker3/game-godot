@@ -589,3 +589,386 @@ o valor casado liquido, uma vez; com o preparo bruto a assercao falharia.
 
 **Pendencia declarada:** o gate 90 d NAO foi re-medido nesta tarefa (lock
 ocupado); re-medir `phosphate supplyAvg30`, reaberturas e matched% depois.
+
+## 12. Financiamento de reabertura de capacidade por credito (R6, 12/12/2026)
+
+**Estado:** DESENHO. Nada desta secao esta implementado.
+
+### 12.1 Diagnostico estrutural
+
+O fix da nota liquida (secao 11) corrigiu a MEDICAO da reserva, nao a
+ESTRUTURA de financiamento do investimento. A reserva e' uma trava de SAIDA
+sobre um pool - `spendable_cash = liquid_cash - 2,0 x media 30 d da demanda
+B2B` - que tambem e' o unico pool do capex: reabertura, manutencao, expansao e
+dividendos disputam o mesmo caixa do grupo no mesmo dia. Dai o resultado
+medido: com a nota liquida, a reserva deixou de inflar ~77x, mas o
+`spendable_cash` de um grupo minerador continua ~0 porque (i) a nota de
+demanda B2B e' continua, (ii) o fiscal distribui 80% do lucro no mesmo dia em
+que o grupo o escritura (`fiscal.cpp`) e (iii) o portao de reabertura exige o
+`reopen_cost` INTEIRO, EM CAIXA, NUM UNICO DIA (`industry_investment.cpp:693-699`)
+- e ainda por cima so' executa no dia de cadencia mensal da cidade
+(`sim_core.cpp:1720-1725`; `cadence_due` escalona por indice, `world_state.h:79-85`),
+de modo que o grupo precisa ter o valor cheio exatamente naquele dia. Com
+capacidade intacta (1.053.012 t/d no d90) e caixa zero, o ativo existe e o
+dinheiro nao: 89 reaberturas contra 262 do baseline, saida/capacidade 0,0049
+contra 0,2390, oferta 5.131 contra 252.327 t/d e `ai_brain.group_gate_rejected.cash`
+664.856. Nao e' um bug de formula: e' um investimento de capital pago a vista
+por um agente que, por desenho, nao retem caixa. Consertar a nota mudou o
+tamanho da trava; nao mudou a regra de pagamento a vista.
+
+### 12.2 Opcoes
+
+**(A) Cap da reserva em % do caixa.** Ja em experimento separado:
+`kGroupReserveCashCapFrac = 0,5` (`sim_constants.h:737-742`).
+- Pro: uma linha, sem dinheiro novo, sem contrato novo, sem save.
+- Contra: band-aid. Nao distingue capital de giro (que a reserva protege) de
+  capex (que ela estrangula), devolve ao pagador B2B o `blocked_cash` que a
+  reserva veio corrigir e nao dimensiona nada: uma mina que precisa de 10x o
+  caixa segue fechada. Nao ha vestigio no save/status para medir o efeito.
+
+**(B) Isentar investimento de capacidade propria do hold da reserva.**
+Reabertura/manutencao enxergariam `liquid_cash` cheio.
+- Pro: simples (um predicado), soma-zero hoje, deterministico.
+- Contra: continua pagamento a vista; o grupo gasta o capital de giro no capex
+  e o pagador do dia seguinte volta a bloquear; e o portao segue binario - ou
+  ha caixa para o valor cheio, ou nada. Sem disciplina de retorno.
+
+**(C) RECOMENDADA - reabertura financiada por credito bancario.** A mina
+hibernada com demanda nao atendida comprovada toma credito contra receita
+futura, usando a infra de credito que JA existe e ja' e' testada:
+`bank::lend` e `credit_limit`/`loan_rate`/`offer_rate`/`capacity`
+(`bank_credit.cpp:118-165,211-297`), `Group::debt`/`debt_claims`/`credit_arrears`
+(`sim_types.h:1357-1383`), o servicing com juro, atraso, amortizacao e execucao
+(`bank_period.cpp:541-840`, default com principal corrente desde cfa67681) e a
+varredura de simetria de claims a01baac2.
+- Pro: o credito e' criacao de M1 deliberada, ja' contabilizada pelo invariante
+  diario via `bank_money_today` (precedente: `industry_investment.cpp:876-900`
+  financia expansao do mesmo jeito); o tamanho do emprestimo e' disciplinado
+  pelo limite do tomador, pelo capital/liquidez do banco e pela cobertura de
+  juros; e o calote vira risco real do investimento, nao custo invisivel.
+- Contra: aumenta a oferta de dinheiro (drift) e pode cascatear em calote;
+  exige um caminho de limite que nao dependa do lucro do ultimo dia
+  (12.3.1/12.3.2), chaves aditivas de save/status e medicao nova.
+
+Decisao: **C**. A/B ficam como Knobs de fallback atras de flag se o gate 90 d
+regredir; nao se combinam com C na mesma leva (isolar o efeito).
+
+### 12.3 Contrato da opcao C
+
+#### 12.3.1 Elegibilidade (todas obrigatorias)
+
+- **E1 - hibernada pelo b2.** `building.mothballed && building.hibernated_by_b2
+  && !building.bankrupt` - o mesmo filtro do laco atual
+  (`industry_investment.cpp:658-660`).
+- **E2 - demanda nao atendida por N dias.** `building.reopen_signal_days >=
+  max(1, ws_.crisis.reopen_signal_days)` (default 10 em
+  `data/definitions/economy/crisis.json`). A serie ja' existe: sinal downstream
+  por nacao x produto (`refresh_reopen_downstream_signal`,
+  `industry_investment.cpp:99-180`) e o relogio diario da planta
+  (`industry_investment.cpp:378-397`). Nada novo e' coletado.
+- **E3 - magnitude minima.** `backlog_days = unmet_qty / operable_capacity >=
+  1,0`, onde `unmet_qty = Soma(cidades da nacao) max(0, market.desired -
+  market.demand)` do `output_product` e `operable = capacity x output_scale` (a
+  mesma expressao de `crisis::reopen_cost`, `crisis.cpp:1496-1503`). Regra
+  adimensional: pelo menos UM dia da propria producao operavel esta em falta;
+  sem constante nova.
+- **E4 - dono com credito.** `industry_owner_group(...) != nullptr` -> caminho
+  `bank::lend` (grupo). `owner == "private"` -> `crisis::borrow_city` (mesma
+  infra, ja' usada em `industry_investment.cpp:881-883`). `owner == "state"`
+  fica FORA desta leva (tesouro paga; sem credito de reabertura).
+- **E5 - teto de divida/receita.** `credit_limit_for_capacity(...) > 0`
+  (12.3.2), que ja' embute `leverage_cap` (1,0 x patrimonio) e `interest_cover`
+  (2,0 x juro anual) de `data/definitions/economy/bank_credit.json`.
+
+Recusa explicita: se qualquer condicao falhar, nenhum credito e' tomado e o
+motivo entra no contador de diagnostico (`reopen_credit_refused.<motivo>`);
+nunca se emite emprestimo "para ver".
+
+#### 12.3.2 Dimensionamento
+
+```
+cost         = crisis::reopen_cost(ws_, building, demand)   // demanda = max(desired, demand)
+daily_cost   = max(0, opex) + max(0, jobs) * max(0, wage)
+working      = ws_.crisis.credit_working_days * daily_cost  // 60 d - crise.json
+working      = min(working, ws_.crisis.credit_asset_share * asset_value) // 0,5
+shortfall    = max(0, cost - spendable_cash())           // ramo so' com shortfall > 0 (I6)
+requested    = min(cost + working - spendable_cash(), limit)
+granted      = bank::lend(...)   // truncado por limit*tightening e capacity() do banco
+```
+
+Regras duras:
+
+1. **Tudo ou nada.** Se `granted + 1e-9 < shortfall`, o emprestimo NAO e'
+   tomado (nem parcial): divida sem o ativo de volta e' o pior dos dois mundos.
+   O caminho de `industry_start_project` (`industry_investment.cpp:890-897`)
+   aceita parcial porque o dinheiro fica no funding do mes seguinte; aqui nao.
+2. **`cost` e `demand` sao os MESMOS da decisao.** Calcular uma vez e passar
+   para o `crisis::reopen` (ou garantir que nada no mercado mudou entre o
+   portao e a chamada, que e' o caso hoje: o bloco 2b nao altera mercado antes
+   de 696). Sem isso o `debit_owner` pode devolver menos que `cost` e o
+   `crisis::reopen` estorna - deixando divida sem reabertura.
+3. **Limite do tomador especifico para capacidade.** `credit_limit` atual usa
+   `sheet.daily_profit` do ultimo dia (`bank_credit.cpp:151-154`); um grupo
+   minerador hibernado tem lucro ~0 e limite ~0 - exatamente o caso que se
+   quer financiar. Novo overload
+   `credit_limit_for_capacity(ws, sheet, projected_annual_flow, rate)` com a
+   MESMA formula, trocando `annual_flow` por margem projetada anualizada:
+
+```
+qty     = min(unmet_qty, operable)                 // t/dia que a planta pode servir
+margin  = max(0, market.price - cost_per_unit)     // cost_per_unit do portao (opex+folha)/capacity
+annual  = margin * qty * kDaysPerYear              // 365
+by_cover= annual / (rate * interest_cover)
+limit   = min(leverage_cap * net_worth, by_cover) - debt - payables
+```
+
+   Assinatura antiga continua bit a bit quando o override nao e' passado.
+
+#### 12.3.3 Taxa
+
+`loan_rate(ws, nation)` (base efetiva da moeda + spread 0,02) com o desvio por
+solidez do credor ja' gravado no claim (`record_loan` -> `rate_add =
+offer_rate - loan_rate`, `bank_credit.cpp:81-86`). **Nao** se aplica o premio
+`credit_rate_add` da D-126: aquele premio e' do capital de giro de crise, nao
+de capex. O credor segue `choose_credit_bank` (menor taxa com capacidade) em
+modo claims, e `lender()` no modo legado - sem regra nova de escolha.
+
+#### 12.3.4 Servico e amortizacao
+
+Reusa o servicing existente (`bank_period.cpp:620-776`): juro diario sobre o
+principal do claim; juro nao pago vira `arrears` dos dois lados; amortizacao =
+`repay_share` (0,5) do excedente sobre `kWorkingCapitalDays` (30) x
+`daily_cost`, limitada pelo claim e pelos depositos do banco. Consequencias
+aceitas e explicitas:
+
+- uma mina reaberta gera receita, sobe `daily_cost` e amortiza pelo excedente;
+- enquanto hibernada, a amortizacao e' ~0 e o juro acumula em atraso - e' o
+  custo de apostar na reabertura e e' o sinal para o portao nao repetir a
+  aposta (E5 fecha o limite);
+- **juro do dia da concessao conta no mesmo dia** (a fase 9e roda depois da
+  contabilidade). Um dia de juro sobre o valor da reabertura e' o preco
+  correto de tomar o credito antes de o ativo operar; nao se cria regra de
+  carencia. Se a calibragem mostrar que pesa, a mudanca e' um campo
+  `issued_day` no claim + pular o juro do dia - decisao futura, nao default.
+
+#### 12.3.5 Default
+
+Semantica INALTERADA (cfa67681): insolvencia = `net_worth < 0` por
+`default_days` (30); a execucao usa principal e atraso CORRENTES do claim,
+toma o caixa disponivel e da' baixa no resto no banco (`bank_period.cpp:781-840`).
+O emprestimo de reabertura e' mais um credito do grupo no mesmo claim do banco;
+nao ha garantia real nova nem prioridade. Se o grupo quebrar com a mina ainda
+hibernada, o ativo entra no caminho existente de leilao/remocao
+(`crisis::auction`) e a perda e' do banco - e' o custo do desenho, nao um bug.
+Nao ha renegociacao nova: a D-126 (uma renegociacao com multa) continua
+valendo para o claim inteiro.
+
+#### 12.3.6 Interacao com a reserva e ordem das fases no dia
+
+Ordem relevante hoje (`sim_day.cpp`):
+
+1. `phase_reset` (2) - zera contadores do dia, inclusive o novo
+   `credit_reopen_today`.
+2. `phase_trade` (6) - fecha as notas B2B do dia (`b2b_spend_today`), que sao
+   a UNICA entrada da reserva.
+3. `phase_accounting` (7) - `industry_investment_observe` (relogio diario do
+   sinal) e, no dia de cadencia da cidade, `industry_investment_monthly`, onde
+   mora o laco de reabertura (`industry_investment.cpp:653-700`). **E' aqui
+   que o credito e' pedido e a reabertura executada.**
+4. `phase_fiscal` (9b) - dividendos.
+5. `phase_credit` (9e) - juro/amortizacao/calote do claim novo.
+6. `phase_crisis` (9h) - inalterada.
+
+Contrato:
+
+- **(a) A reserva nao dimensiona nem e' movida pelo emprestimo.** O credito
+  entra em `group.cash` (`bank::lend`, `bank_credit.cpp:290-291`) mas NAO entra
+  em `b2b_spend_note`; `working_capital_reserve()` e `b2b_spend_today` ficam
+  byte-identicos antes/depois da concessao (invariante I4).
+- **(b) O portao sobe para o mesmo valor que o debito enxerga.** O portao usa
+  `industry_owner_cash` = `spendable_cash()` (trava da reserva); o debito
+  dentro de `crisis::reopen` usa `liquid_cash()` (`crisis.cpp:153`). Na
+  reabertura financiada o portao passa a ser
+  `spendable_cash() + credit_reopen_today_do_grupo`, de modo que a parcela
+  financiada nao e' capturada pela reserva ANTES da reabertura, e o debito
+  (que ja' ve o caixa cheio) fecha exato. O earmark e' conceitual: um contador
+  do dia, nao uma conta nova - nao ha dinheiro separado.
+- **(c) O emprestimo nao pode sair como dividendo no dia em que entra.**
+  `phase_fiscal` (9b) roda depois da concessao e ve' `spendable_cash` com o
+  caixa do credito. Regra: os dividendos do dia enxergam
+  `spendable_cash() - credit_reopen_today` (piso 0). Sem isso a concessao
+  vira payout e o grupo fica com a divida e sem o caixa.
+- **(d) Manutencao e expansao continuam vendo so' `spendable_cash`.** O credito
+  de reabertura nao pode ser desviado para outro investimento dentro do mesmo
+  dia: `industry_debit_owner` (chamadores de manutencao/investimento,
+  `industry_investment.cpp:182-207`) nao recebe o credito.
+- **(e) Conservacao.** O `granted` entra em `ws_.bank_money_today` (mesmo
+  padrao de `industry_investment.cpp:899`); o debito da reabertura e'
+  soma-zero contra o setor de servicos da cidade (`crisis.cpp:1530-1540`).
+
+Serializacao: `credit_reopen_today` VAI para o save (com o dia, no estilo
+`b2b_spend_day`), senao um load no meio do dia libera o dividendo sobre o
+credito. `credit_reopen_total`/`count` idem (diagnostico e status).
+
+#### 12.3.7 Limites anti-explosao
+
+- `bank::capacity` (`bank_credit.cpp:118-135`): patrimonio/liquidez do banco -
+  ja' limita o desembolso em modo claims.
+- `credit_limit` do tomador (E5 + 12.3.2): `leverage_cap` 1,0 x patrimonio e
+  `interest_cover` 2,0 x juro, ambos declarados em `bank_credit.json`.
+- `bank_crisis::credit_factor` (`bank_credit.cpp:270`): banco abaixo do indice
+  minimo corta credito novo proporcionalmente - a reabertura encolhe na crise
+  bancaria em vez de ser pro-ciclica.
+- **Cadencia**: a decisao so' roda no dia de cadencia mensal de cada cidade
+  (`cadence_due`, `world_state.h:79-85`), entao uma nacao nao reabre mais do
+  que as cidades agendadas naquele dia.
+- **Cap declarado por nacao/dia**: `reopen_credit_max_per_nation_day`, default
+  **4** com `source: "default de jogo"` em `bank_credit.json`. Ancoragem
+  honesta: o baseline medido reabriu 262 minas em 90 d = 2,91/dia no MUNDO
+  (1,4x). Nao e' dado observado; e' default a calibrar no gate 90 d.
+- **Ordem deterministica** quando o cap aperta: `reopen_signal_days` desc,
+  depois `backlog_days` desc, depois id da construcao (dentro do `indexes`
+  atual) - todos os campos ja' existem, nada de ordem de insercao de mapa.
+
+#### 12.3.8 Invariantes a assertar
+
+- **I1** invariante diario de dinheiro fechando com o `granted` dentro de
+  `bank_money_today` (`money_after == money_before + emission_today +
+  bank_money_today`).
+- **I2** `Soma group.debt == Soma bank.loans` por claim apos a concessao
+  (varredura de simetria a01baac2).
+- **I3** reabertura soma-zero: `paid` debitado do dono == `service_receive` da
+  cidade e `crisis_reopen_paid` cresce pelo mesmo `paid`.
+- **I4** `working_capital_reserve()` e `b2b_spend_today` inalterados pela
+  concessao (comparar antes/depois no mesmo dia).
+- **I5** "sem reabertura, sem credito": `granted > 0` implica reabertura
+  executada na MESMA chamada (validar `liquid_cash + granted >= cost` antes de
+  conceder); nunca um emprestimo orfao.
+- **I6** sem-financiamento bit a bit: quando `spendable_cash >= cost`, o
+  caminho antigo roda sem contador e sem credito (teste com e sem).
+
+#### 12.3.9 Save, status e dados (aditivo; sem i18n)
+
+- `Group`: `credit_reopen_total`, `credit_reopen_count`,
+  `credit_reopen_today` (serializados).
+- `WorldState`: `reopen_credit_granted`, `reopen_credit_refused` e o contador
+  por nacao/dia com carimbo de dia (no estilo `reopen_downstream_signal_day`).
+- Status/JSON do gate: contadores aditivos em `crisis` e no bloco de
+  diagnostico B2B; e a LACUNA da secao 8 do veredito -
+  `spendable_cash`/`working_capital_reserve` nao sao serializados - passa a ter
+  pelo menos os agregados `working_capital_reserve_total` e
+  `spendable_cash_total` no documento de gate, para o proximo veredito nao
+  depender de leitura indireta.
+- Dados: parametros novos em `data/definitions/economy/bank_credit.json` com
+  `source: "default de jogo"` e nota explicita; `enabled` do credito ja' e'
+  `true` (D-111), nada a ligar.
+- Sem texto de UI e sem i18n: esta leva e' nucleo + medicao.
+
+### 12.4 Plano de teste
+
+**1. Unitario C++ (`sim_unit_tests`, prefixo `ReopenCredit:`).**
+
+- elegibilidade: hibernada sem `reopen_signal_days` suficiente nao pede
+  credito; com sinal e `backlog_days >= 1` pede;
+- elegibilidade negada por `credit_limit_for_capacity` 0 (patrimonio negativo);
+- dimensionamento: `requested == cost + working - spendable`, truncado pelo
+  limite; `working` capado por `credit_asset_share x asset`;
+- tudo ou nada: limite < shortfall -> nenhum credito, nenhuma reabertura,
+  caixa e divida inalterados;
+- conservacao do fluxo: apos a chamada, `group.cash += granted - cost`,
+  `bank.loans/deposits += granted`, servico da cidade `+cost`,
+  `money_total += granted`, invariante do dia fecha (I1) e simetria (I2);
+- reserva: grupo com `spendable` 0 e reserva > 0 reabre, e
+  `working_capital_reserve`/`b2b_spend_today` nao mudam (I4); dividendo do dia
+  nao usa o credito (12.3.6c);
+- servico: no dia seguinte o juro incide sobre o principal do claim; com
+  receita, a amortizacao reduz `debt` e `bank.loans` juntos;
+- default: `net_worth < 0` por 30 d executa usando principal corrente, sem
+  saque duplo (cfa67681).
+
+**2. GDScript.** `tools/economy_integration_test.gd` (chaves aditivas de
+status), `tools/economy_save_load_roundtrip_test.gd` (campos novos de `Group`;
+load no meio do dia nao muda dividendo/reserva) e `tools/economy_ai_test.gd`
+so' se a IA passar a enxergar o credito.
+
+**3. Mundo 10 d sob lock** (`--days=10 --r5-diag --b2b=1`): 0 violacoes, 0
+travados, 0 falencias, `[bank-trace] resid` na ordem de 1e-5,
+`bank_money_today` igual a soma dos emprestimos do dia. **Nota medida:** em
+d1-d30 a saida de fosfato e' ZERO nos dois runs (baseline inclusive), e so'
+diverge a partir do d45 - 10 d NAO provam eficacia, so' conservacao.
+
+**4. Gate 90 d (§10.1)**, mesmos args do baseline, sob `opengs-runs` (lock,
+guarda de 6 GB, `--out` em `G:/opengs_tmp`): conservacao/67 + B2B >= baseline
+(phosphate >= 50,74%, fertilizer >= 23,50%), N importado d31-90 >= 36%,
+reaberturas >= 262, oferta de fosfato >= 252.327 t/d, drift na ordem do
+baseline (0,0088; hoje 0,01545), food gate <= 21/179, ILO 179/179, conta de
+luz na banda 2-5%. Escada: 10 d -> 30 d -> 90 d; nunca saltar para 90.
+
+### 12.5 Nota: bloqueio de porto/frota - causa ou consequencia
+
+**Numeros do d90 (phosphate):** baseline porto 22.780 / frota 18.737 t;
+phosfix porto 481.811 / frota 213.743 t, contra posted 540.014 e matched
+3.856. **A soma 481.811 + 213.743 = 695.554 t e' maior que o proprio posted
+(540.014 t), isto e', 1,29x**: os dois contadores sao
+`min(shortfall_room, cut)` calculados de forma independente
+(`b2b.cpp:1030-1037`), entao o MESMO tonel pode aparecer nos dois. Nao se soma
+porto com frota; le-se canal por canal. (Fertilizer: 171.301 + 143.669 =
+314.970 contra posted 824.864 - coerente, mas o mesmo cuidado vale.)
+
+**Hipotese: consequencia (sintoma), nao causa.** Tres evidencias:
+
+1. O portao de reabertura le' APENAS caixa do dono mais `market.shortage` /
+   sinal downstream (`industry_investment.cpp:691-699`). Nao ha termo de
+   frete, cais ou frota: logisticamente, o porto nao consegue fechar esse
+   portao.
+2. As series diarias de fosfato sao IDENTICAS nos dois runs ate' o d40 -
+   d32 12,06 x 36,37; d35 1.826,98 x 1.820,13; d40 1.837,23 x 1.830,75 t/d
+   (`goods_diag.phosphate.daily`) - e divergem no d45 (22.515 x 2.640), que e'
+   a primeira janela de reabertura. Antes do d45 nao ha evento de logistica
+   que possa ser causa: os mundos ainda estao juntos.
+3. No d90 a oferta local e' 5.567 t/d contra posted 540.014 e falta ~536 mil
+   t/dia; os numeros de porto/frota sao da mesma ordem do buraco de oferta.
+   O que mudou de canal foi o cap que morde: no baseline o bloqueio era de
+   CAIXA (186.444 t; porto+frota so' 41.517) e no phosfix o caixa bloqueia
+   62.500 e o cap visivel passa a ser porto/frota - coerente com a secao 5 do
+   veredito: `group_attempts` 4,69 M contra 683 k (6,9x) satura um cais de
+   capacidade fixa com muito mais lotes menores.
+
+**Ressalva honesta:** a migracao de canal e' real e pode ATRASAR a recuperacao
+depois que a oferta volta (lote de mina reaberta esperando no cais), mas nao
+matou as minas: elas morreram na janela de reabertura do d41-d45 por falta de
+caixa no portao.
+
+**Metrica que distingue no JSON.** Hoje o gate so' carrega o retrato do d90:
+`out["b2b"] = status_final.get("b2b", {})` (`tools/c1_world_ai_365.gd:5907`) e
+os contadores no nucleo sao do DIA (`status_cache.cpp:817-824`). A medicao
+decisiva e' um vetor diario (novo `--b2b-diag`, so' medicao, mesmo padrao de
+`goods_diag`): `b2b.blocked_port_t`, `blocked_fleet_t`, `posted_t`,
+`matched_national_t + matched_world_t` e `import_residual_t` por produto.
+
+- Se em ALGUM dia antes da divergencia de oferta (d31-d44) a razao
+  `blocked_port/posted` do phosfix estiver acima da do baseline NO MESMO DIA,
+  com `goods_diag.phosphate.daily.output` ainda identico, entao a logistica e'
+  co-causa (fenomeno independente).
+- Se a razao so' subir a partir do d45, junto com a queda de output, e
+  `import_residual_t[phosphate]` seguir ~0 (sem fluxo de substituicao), e'
+  consequencia do colapso local.
+- Controle secundario: `blocked_port/posted` contra `ai_brain.group_attempts`
+  - se a razao sobe junto com as tentativas, o cais esta sendo saturado por
+  MAIS lotes menores (efeito do pagador/estorno da secao 5), nao por mais
+  demanda.
+- Contraponto que a substituicao NAO explica: o N importado caiu para 34,71%
+  (piso 36%), ou seja, a importacao nao absorveu o buraco; o bloqueio de
+  porto/frota e' tentativa NAO atendida, nao fluxo de substituicao.
+
+### 12.6 O que NAO se afirma
+
+- Nenhuma medicao prova que C faz o gate 90 d passar. A direcao esperada e'
+  reaberturas >= 262 e oferta de volta, mas o resultado depende tambem da
+  cadencia e do sinal de preco/demanda que abre o portao.
+- `spendable_cash` continua fora do JSON ate' 12.3.9 entrar.
+- O cap de 4 reaberturas financiadas por nacao/dia e' DEFAULT declarado, nao
+  dado observado.
+- C nao resolve a razao de existir da reserva; A/B seguem fallbacks se o drift
+  ou o capital dos bancos deteriorar.
+- Fora de escopo desta secao: `state`/tesouro, i18n, UI e `decisions.json`.
