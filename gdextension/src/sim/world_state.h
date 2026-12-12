@@ -546,6 +546,19 @@ struct BanksRework {
 	double auction_discount_public = 0.45;
 	double charter_max_pct_gdp = 0.005;
 	double charter_max_treasury_months = 3.0;
+	// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico para o credito
+	// de capacidade. Ligado, o Tesouro injeta o gap de capital de UM pedido
+	// (earmark por pedido, nunca lump-sum) e o banco empresta na mesma
+	// chamada. `max_pct_gdp` = teto do estoque acumulado do fundo (fracao do
+	// PIB anual do modelo); `ticket_frac` = fracao do caixa do Tesouro acima
+	// do piso transferida em DINHEIRO por mes; `floor_days` = dias de gasto
+	// publico protegidos (os MESMOS numeros do `capitalize_public_monthly`).
+	// O resto do gap vira divida publica (rescue_with_debt, valvula de 1% do
+	// M0/dia). OFF = nenhuma linha da regra roda (mundo bit a bit).
+	bool capacity_fund = false;
+	double capacity_fund_max_pct_gdp = 0.0025;
+	double capacity_fund_ticket_frac = 0.10;
+	double capacity_fund_floor_days = 3.0;
 	// Diagnostico honesto: "world_new" | "loaded_save" | "no_model_gdp" |
 	// "disabled".
 	std::string seed_source = "disabled";
@@ -1323,6 +1336,29 @@ struct R3Diag {
 
 struct WorldState {
 	int day = 0;
+	// §12 (R6): virada do dia do crédito de CAPACIDADE. O caixa do empréstimo
+	// de reabertura é earmark do DIA: a reserva/dividendo não o capturam antes
+	// da reabertura. Uma chamada por dia; idempotente dentro do dia.
+	void reopen_credit_roll_day() {
+		if (reopen_credit_day == day) {
+			return;
+		}
+		reopen_credit_day = day;
+		reopen_credit_per_nation_today.clear();
+		for (Group& group : groups) {
+			group.credit_reopen_today = 0.0;
+			group.credit_reopen_day = day;
+		}
+		// §12.6.3-C (R6): o fluxo do dia do FUNDO de capitalizacao zera na
+		// virada; o teto de 10%/mes do caixa transferido vira com o mes.
+		capacity_fund_today = 0.0;
+		capacity_fund_events_today = 0;
+		const int month = std::max(0, day) / 30;  // mes = kDividendPeriodDays
+		if (month != capacity_fund_month) {
+			capacity_fund_month = month;
+			capacity_fund_month_cash.clear();
+		}
+	}
 	// R3a: embarques ja feitos no dia, compartilhados entre a camada nacional,
 	// o comercio de comida e o de bens quando `national_layer` esta ligada
 	// (teto unico `kMaxShipmentsPerDayShared` = 2 x 512, a capacidade das duas
@@ -1725,6 +1761,37 @@ struct WorldState {
 	int crisis_mothballs = 0;
 	int crisis_reopens = 0;
 	double crisis_reopen_paid = 0.0;
+	// §12 (R6) - crédito de CAPACIDADE para reabertura de hibernadas:
+	// acumulados de diagnóstico + contador por nação/dia do cap anti-explosão.
+	// `reopen_credit_day` carimba o dia da janela (o mapa é zerado na virada);
+	// `reopen_credit_refused` conta a recusa por motivo (nunca se emite
+	// empréstimo "para ver").
+	double reopen_credit_granted = 0.0;
+	int reopen_credit_count = 0;
+	double reopen_credit_repaid = 0.0;
+	int reopen_credit_defaults = 0;
+	int reopen_credit_day = -1;
+	std::map<std::string, int> reopen_credit_per_nation_today;
+	std::map<std::string, int> reopen_credit_refused;
+	// §12.6.3-C (R6) - FUNDO de capitalizacao do banco publico para o credito
+	// de capacidade. Fluxo e estoque sao de MEDICAO: o hook em `bank::lend`
+	// debita o Tesouro (transferencia; o resto vira divida publica) e credita
+	// `cash + capital` do banco publico pelo gap EXATO do pedido. `capacity_
+	// fund_stock` e' o estoque acumulado por nacao (base do teto de 0,25% do
+	// PIB); `capacity_fund_month_cash` acumula a parcela de CAIXA do mes (teto
+	// de 10% do disponivel acima do piso). Zerar/limpar na virada do dia/mes:
+	// `reopen_credit_roll_day`.
+	double capacity_fund_allocated = 0.0;   // total injetado (caixa + divida)
+	double capacity_fund_treasury = 0.0;   // parcela paga com caixa do Tesouro
+	double capacity_fund_debt = 0.0;       // parcela virou divida publica
+	int capacity_fund_events = 0;          // numero de capitalizacoes
+	int capacity_fund_day = -1;
+	double capacity_fund_today = 0.0;      // fluxo do dia corrente
+	int capacity_fund_events_today = 0;
+	int capacity_fund_month = -1;
+	std::map<std::string, double> capacity_fund_stock;
+	std::map<std::string, double> capacity_fund_month_cash;
+	std::map<std::string, double> capacity_fund_nation_today;
 	int crisis_auctions = 0;
 	double crisis_auction_value = 0.0;
 	int crisis_auctions_unsold = 0;
@@ -2011,6 +2078,10 @@ struct WorldState {
 	std::string fx_regime_source;              // ex.: "IMF AREAER 2026 (30/04/2026)"
 	std::vector<std::string> fx_no_policy_nations;  // dolarizados/sem moeda propria
 	double emission_today = 0.0;
+	// §12.6.3-C (R6): base M0 do dia (contagem canonica antes da emissao),
+	// lida pela valvula de 1%/dia do FUNDO de capitalizacao. Runtime puro:
+	// recalculada no `phase_reset`; nao vai ao save.
+	double m0_last = 0.0;
 	// C4 (D-110): dinheiro BANCÁRIO criado no dia (variação dos depósitos na
 	// fase de crédito; positiva ao emprestar/dividendar, negativa ao receber
 	// principal/juro e no calote). O BC só cria M0: a conservação do dia vira
@@ -2034,6 +2105,9 @@ struct WorldState {
 	double bank_interest_cover = 0.0; // 0 = kInterestCoverDefault (2,0)
 	int bank_default_days = 0;        // 0 = kDefaultDaysDefault (30)
 	double bank_repay_share = 0.0;    // 0 = kRepayShareDefault (0,5)
+	// §12.3.7 (R6): cap de reaberturas FINANCIADAS por nação/dia.
+	// 0 = kReopenCreditMaxPerNationDayDefault (4, bank_credit.json).
+	int bank_reopen_credit_max_per_nation_day = 0;
 	// R2a (rework.banks): bloco de politica e o dado do seed por nacao. Sem
 	// `banks_rework.enabled` nenhuma chave nova entra no save e nenhuma soma
 	// muda (OFF bit a bit).

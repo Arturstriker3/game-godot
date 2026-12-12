@@ -439,3 +439,176 @@ TEST_CASE("D-126: hibernacao de usina respeita o pico x reserva") {
 		CHECK(world.ws.crisis_mothballs == 0);
 	}
 }
+
+// R6 (dia 66 do gate "atacado/pagador"): o leilao de USINA pagava o credito
+// do vendedor pelo caminho legado — reduzia o AGREGADO `debt` e o
+// `bank.loans` pelo valor cheio pago, sem separar principal de atraso e sem
+// baixar o claim. Quando o pagamento incluia atraso, o agregado do tomador
+// parava em zero e o banco continuava caindo: gap NEGATIVO no principal com
+// `juros gap == 0` (o defeito medido no dia 66). O par
+// banco<->claim<->agregado tem de sair do MESMO numero ja' calculado.
+TEST_CASE("R6: leilao de usina baixa principal e atraso do claim juntos") {
+	ogs::test::PocketWorld world;
+	world.ws.regional_cash = true;
+	ogs::BanksRework cfg;
+	cfg.enabled = true;
+	cfg.capital = true;
+	cfg.deposits = true;
+	world.core.set_banks_rework(cfg);
+	ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRolePublic);
+	pub.name = "AAA public";
+	pub.name_status = "present";
+	pub.share = 1.0;
+	for (auto& row : world.ws.banks) {
+		row.second.loans = 0.0;
+		row.second.arrears = 0.0;
+		row.second.deposits = 0.0;
+		row.second.deposits_funding = 0.0;
+		row.second.cash = 0.0;
+	}
+	ogs::Group& seller = group_by_id(world, "AAA_WOOD");
+	ogs::Group& buyer = group_by_id(world, "AAA_FUEL");
+	for (ogs::Group& group : world.ws.groups) {
+		group.cash = 0.0;
+		group.debt = 0.0;
+		group.credit_arrears = 0.0;
+		group.debt_claims.clear();
+		group.bank_deposit = 0.0;
+		group.deposit_bank_id.clear();
+	}
+	// Vendedor ESTATAL toma do banco publico (lender deterministico). O
+	// pagamento do leilao inclui atraso: principal 100 + atraso 0.478357.
+	seller.state_owned = true;
+	seller.debt = 100.0;
+	seller.credit_arrears = 0.478357;
+	seller.debt_claims = {
+		ogs::BankLoan{pub.id, 100.0, 0.478357, 0.0, 0},
+	};
+	// Outro tomador mantem o livro do banco consistente ANTES do leilao: o
+	// banco nao zera `loans` ao pagar o vendedor.
+	ogs::Group& other = group_by_id(world, "AAA_FUEL");
+	other.debt = 4900.0;
+	other.debt_claims = {
+		ogs::BankLoan{pub.id, 4900.0, 0.0, 0.0, 0},
+	};
+	pub.loans = 5000.0;
+	pub.arrears = 0.478357;
+	pub.deposits = 6000.0;
+	add_plant(world, "WOOD_PLANT", ogs::POWER_COAL, 5.0, 0.10,
+		"AAA_WOOD");
+	seed_grid(world, 0.0);
+	ogs::PowerPlant& plant = world.ws.power_plants.back();
+	const double price = std::max(1.0, plant.capex)
+		* (1.0 - std::clamp(world.ws.crisis.auction_discount, 0.0, 1.0));
+	buyer.cash = price;
+	// Hibernada sem pagar a manutencao (grace 0): o proximo `phase` leiloa.
+	plant.mothballed = true;
+	plant.mothball_unpaid_days = 0;
+	world.ws.crisis.mothball_grace_days = 0;
+	ogs::deposit::link(world.ws);
+	const ogs::balance::Ledger before = ogs::balance::ledger(world.ws,
+		world.core.money_total());
+	REQUIRE(before.bank_loans - before.group_debt == Approx(0.0));
+
+	double delta = 0.0;
+	ogs::crisis::phase(world.ws, world.core, &delta);
+
+	// A usina foi vendida ao comprador (nao ao Estado).
+	CHECK(plant.owner_group == "AAA_FUEL");
+	const ogs::balance::Ledger after = ogs::balance::ledger(world.ws,
+		world.core.money_total());
+	// O invariante de credito: banco e tomador pelo MESMO valor, sem gap de
+	// principal nem de juros.
+	CHECK(after.bank_loans - after.group_debt == Approx(0.0).epsilon(1e-12));
+	CHECK(after.bank_arrears - after.group_arrears
+		== Approx(0.0).epsilon(1e-12));
+	// Claim e agregado quitados exatamente: nada orfao.
+	CHECK(seller.debt == Approx(0.0));
+	CHECK(seller.credit_arrears == Approx(0.0));
+	CHECK(seller.debt_claims.size() == 1);
+	CHECK(seller.debt_claims[0].principal == Approx(0.0));
+	CHECK(seller.debt_claims[0].arrears == Approx(0.0));
+	CHECK(pub.loans == Approx(4900.0));
+	CHECK(pub.arrears == Approx(0.0));
+	// O vendedor recebe o preco menos o que quitou; o comprador pagou tudo.
+	CHECK(seller.cash == Approx(price - 100.478357));
+	CHECK(buyer.cash == Approx(0.0));
+}
+
+// R6 (par do caso acima, modo SEM claims): o leilao de USINA nao pode voltar a
+// pagar o credor pelo caminho que baixa o banco pelo valor CHEIO (principal +
+// atraso) e o agregado do tomador so' ate zero. Sem claims ativos o pagamento
+// sai pelo ramo legado de `pay_seller_creditors`, que tem de separar principal
+// de atraso nos DOIS lados — banco (`loans`/`arrears`) e tomador
+// (`debt`/`credit_arrears`) — para o invariante de credito continuar fechando.
+TEST_CASE("R6: leilao de usina sem claims separa principal e atraso") {
+	ogs::test::PocketWorld world;
+	world.ws.regional_cash = true;
+	ogs::BanksRework cfg;
+	cfg.enabled = false;
+	world.core.set_banks_rework(cfg);
+	ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRolePublic);
+	pub.name = "AAA public";
+	pub.name_status = "present";
+	pub.share = 1.0;
+	for (auto& row : world.ws.banks) {
+		row.second.loans = 0.0;
+		row.second.arrears = 0.0;
+		row.second.deposits = 0.0;
+		row.second.deposits_funding = 0.0;
+		row.second.cash = 0.0;
+	}
+	ogs::Group& seller = group_by_id(world, "AAA_WOOD");
+	ogs::Group& buyer = group_by_id(world, "AAA_FUEL");
+	for (ogs::Group& group : world.ws.groups) {
+		group.cash = 0.0;
+		group.debt = 0.0;
+		group.credit_arrears = 0.0;
+		group.debt_claims.clear();
+		group.bank_deposit = 0.0;
+		group.deposit_bank_id.clear();
+	}
+	// Vendedor estatal (lender deterministico) devendo 100 + 0.478357.
+	seller.state_owned = true;
+	seller.debt = 100.0;
+	seller.credit_arrears = 0.478357;
+	ogs::Group& other = group_by_id(world, "AAA_FUEL");
+	other.debt = 4900.0;
+	pub.loans = 5000.0;
+	pub.arrears = 0.478357;
+	pub.deposits = 6000.0;
+	add_plant(world, "WOOD_PLANT", ogs::POWER_COAL, 5.0, 0.10,
+		"AAA_WOOD");
+	seed_grid(world, 0.0);
+	ogs::PowerPlant& plant = world.ws.power_plants.back();
+	const double price = std::max(1.0, plant.capex)
+		* (1.0 - std::clamp(world.ws.crisis.auction_discount, 0.0, 1.0));
+	buyer.cash = price;
+	plant.mothballed = true;
+	plant.mothball_unpaid_days = 0;
+	world.ws.crisis.mothball_grace_days = 0;
+	ogs::deposit::link(world.ws);
+	const ogs::balance::Ledger before = ogs::balance::ledger(world.ws,
+		world.core.money_total());
+	REQUIRE(before.bank_loans - before.group_debt == Approx(0.0));
+	REQUIRE(before.bank_arrears - before.group_arrears == Approx(0.0));
+
+	double delta = 0.0;
+	ogs::crisis::phase(world.ws, world.core, &delta);
+
+	CHECK(plant.owner_group == "AAA_FUEL");
+	const ogs::balance::Ledger after = ogs::balance::ledger(world.ws,
+		world.core.money_total());
+	CHECK(after.bank_loans - after.group_debt == Approx(0.0).epsilon(1e-12));
+	CHECK(after.bank_arrears - after.group_arrears
+		== Approx(0.0).epsilon(1e-12));
+	// Banco e tomador baixados pelo MESMO numero, separado por natureza.
+	CHECK(seller.debt == Approx(0.0));
+	CHECK(seller.credit_arrears == Approx(0.0));
+	CHECK(pub.loans == Approx(4900.0));
+	CHECK(pub.arrears == Approx(0.0));
+	CHECK(pub.deposits == Approx(6000.0 - 100.478357));
+	CHECK(seller.cash == Approx(price - 100.478357));
+}

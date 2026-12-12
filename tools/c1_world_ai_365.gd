@@ -149,6 +149,12 @@ var _days := 365
 ## séries do dia congelado. Aborta depois de N tentativas do mesmo dia
 ## (`--max-stall=N`, padrão 3; `OGS_C1_MAX_STALL` para o runner).
 var _max_stall := 3
+# Diagnostico (env/arg): grava o snapshot do FIM de um dia arbitrario para
+# replay curto. Desligado por padrao (`_save_at_day < 0`): nenhum arquivo e
+# escrito e o mundo roda bit a bit como hoje.
+var _save_at_day := -1
+var _save_path := ""
+var _saved_day := false
 var _property := false
 # E2/E3 (D-119): braço "sem energia" do A/B, só medição (`--power=0`). Reproduz
 # o mundo do controle (c6_gate_base) no código de hoje: sem o dado de energia
@@ -593,6 +599,10 @@ var _goods_diag_output: Dictionary = {}
 var _goods_diag_days: Array[int] = []
 var _goods_price_base: Dictionary = {}
 var _products: PackedStringArray = PackedStringArray()
+# §12.3.9 (R6): serie DIARIA dos pools que estrangulavam a reabertura
+# (`spendable_cash`/`working_capital_reserve` agregados dos grupos) e dos
+# contadores do credito de CAPACIDADE. So' medicao: leem o status do dia.
+var _reopen_credit_days: Array = []
 # Agregado do mercado de algodão do snapshot corrente (medido dentro da mesma
 # passada pesada de `_buildings_snapshot` — sem uma segunda varredura).
 var _cotton_day_prices: Array = []
@@ -849,11 +859,20 @@ func _init() -> void:
 		_max_stall = maxi(1, int(OS.get_environment("OGS_C1_MAX_STALL")))
 	if OS.get_environment("OGS_C1_OUT") != "":
 		_out = OS.get_environment("OGS_C1_OUT")
+	# Diagnostico: snapshot do fim de um dia para replay curto.
+	if OS.get_environment("OGS_C1_SAVE_AT_DAY") != "":
+		_save_at_day = int(OS.get_environment("OGS_C1_SAVE_AT_DAY"))
+	if OS.get_environment("OGS_C1_SAVE_PATH") != "":
+		_save_path = OS.get_environment("OGS_C1_SAVE_PATH")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--days="):
 			_days = maxi(1, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--max-stall="):
 			_max_stall = maxi(1, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--save-at-day="):
+			_save_at_day = int(arg.split("=", true, 1)[1])
+		elif arg.begins_with("--save-path="):
+			_save_path = arg.split("=", true, 1)[1]
 		elif arg.begins_with("--property="):
 			_property = arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--power="):
@@ -5516,6 +5535,17 @@ func _run() -> void:
 		else:
 			same_day_retries = 0
 		day_before = day_now
+		# Diagnostico: grava o snapshot do FIM do dia pedido (antes do dia
+		# seguinte, que e' o que viola). Sem `--save-at-day`, inerte.
+		if _save_at_day > 0 and day_now == _save_at_day and not _saved_day:
+			_saved_day = true
+			var save_path := _save_path
+			if save_path.is_empty():
+				save_path = _out.get_base_dir().path_join(
+					"credfix_save%d.json" % day_now)
+			var save_ok: bool = sim.to_snapshot_file(save_path)
+			print("[c1] save d%d: %s (%s)"
+				% [day_now, save_path, "ok" if save_ok else "FALHOU"])
 		var _status_start := Time.get_ticks_usec() if _profile else 0
 		var status: Dictionary = sim.get_status()
 		if _profile:
@@ -5569,6 +5599,60 @@ func _run() -> void:
 			_r3_savings_sample(sim, day_now)
 		if not _goods_diag_ids.is_empty():
 			_goods_diag_sample(day_now, status)
+		# §12.3.9 (R6): agregados do dia do credito de capacidade + os pools
+		# (spendable/reserva dos grupos) que nao eram serializados.
+		var reopen_day: Dictionary = status.get("reopen_credit", {})
+		if not reopen_day.is_empty():
+			_reopen_credit_days.append({
+				"day": int(day_now),
+				"granted_total": float(reopen_day.get("granted", 0.0)),
+				"count_total": int(reopen_day.get("count", 0)),
+				"repaid_total": float(reopen_day.get("repaid", 0.0)),
+				"defaults_total": int(reopen_day.get("defaults", 0)),
+				"outstanding_total": float(
+					reopen_day.get("outstanding", 0.0)),
+				"spendable_cash_total": float(
+					reopen_day.get("spendable_cash_total", 0.0)),
+				"working_capital_reserve_total": float(
+					reopen_day.get("working_capital_reserve_total", 0.0)),
+				# §12.3.9 (R6-diag): headroom agregado dos bancos (capital_ratio
+				# medio e capacidade de emprestimo livre) e o breakdown de caixa
+				# dos grupos donos de mina de fosfato hibernada. Agregados; so'
+				# medicao (nao altera regra).
+				"bank_capital_ratio_mean": float(
+					reopen_day.get("bank_capital_ratio_mean", 0.0)),
+				"bank_capacity_total": float(
+					reopen_day.get("bank_capacity_total", 0.0)),
+				"bank_capital_headroom_total": float(
+					reopen_day.get("bank_capital_headroom_total", 0.0)),
+				"bank_liquidity_headroom_total": float(
+					reopen_day.get("bank_liquidity_headroom_total", 0.0)),
+				"banks_with_capacity": int(
+					reopen_day.get("banks_with_capacity", 0)),
+				"phos_hibernated_buildings": int(
+					reopen_day.get("phos_hibernated_buildings", 0)),
+				"phos_owner_groups": int(
+					reopen_day.get("phos_owner_groups", 0)),
+				"phos_cash_total": float(
+					reopen_day.get("phos_cash_total", 0.0)),
+				"phos_reserve_effective_total": float(
+					reopen_day.get("phos_reserve_effective_total", 0.0)),
+				"phos_credit_earmark_total": float(
+					reopen_day.get("phos_credit_earmark_total", 0.0)),
+				"phos_spendable_total": float(
+					reopen_day.get("phos_spendable_total", 0.0)),
+				# §12.6.3-C (R6): fundo de capitalizacao do banco publico —
+				# serie DIARIA (fluxo/eventos do dia) + estoque acumulado e o
+				# uso do teto de 0,25% do PIB. `refused` (inclui tesouro_teto)
+				# vai no `final` do bloco reopen_credit.
+				"fund_today": float(reopen_day.get("fund_today", 0.0)),
+				"fund_today_events": int(
+					reopen_day.get("fund_today_events", 0)),
+				"fund_stock_total": float(
+					reopen_day.get("fund_stock_total", 0.0)),
+				"fund_pct_gdp": float(
+					reopen_day.get("fund_pct_gdp", 0.0)),
+			})
 		if _fuel_diag and day_now == 1:
 			# F0 (D-123): retrato do dia 1 — antes de qualquer obra da IA.
 			var fuel_day1 := _fuel_report(sim, status, day_now)
@@ -5787,6 +5871,13 @@ func _run() -> void:
 		"food_gate_extras": gate_extras,
 		"food_gate_control": _control_path,
 		"goods_diag": _goods_diag_report() if not _goods_diag_ids.is_empty() else {},
+		# §12.3.9 (R6): serie diaria dos pools (spendable/reserva dos grupos) e
+		# dos contadores do credito de CAPACIDADE (emitidos, valor, amortizado,
+		# defaults). Sem essa evidencia o QA so' tinha leitura indireta.
+		"reopen_credit": {
+			"daily": _reopen_credit_days,
+			"final": status_final.get("reopen_credit", {}),
+		},
 		# G2/G3: agregado da semente industrial (plantas, shortfall e residual)
 		# lido do status do dia final; só medição.
 		"bootstrap": status_final.get("bootstrap", {}),

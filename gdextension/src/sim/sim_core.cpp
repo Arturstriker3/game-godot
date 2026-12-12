@@ -403,11 +403,25 @@ void SimCore::set_banks_rework(const BanksRework& cfg) {
 	br.charter_max_pct_gdp = std::max(0.0, br.charter_max_pct_gdp);
 	br.charter_max_treasury_months = std::max(0.0,
 		br.charter_max_treasury_months);
+	// §12.6.3-C (R6): o fundo de capitalizacao so' existe com os depositos
+	// (e' o mesmo `capacity()` que ele destrava). Teto/fracao/piso sao
+	// declarados; valor invalido cai no default de jogo.
+	if (br.capacity_fund && (!br.enabled || !br.deposits)) {
+		add_error("banks.capacity_fund requer banks.enabled e banks.deposits");
+		br.capacity_fund = false;
+	}
+	br.capacity_fund_max_pct_gdp = std::clamp(
+		br.capacity_fund_max_pct_gdp, 0.0, 1.0);
+	br.capacity_fund_ticket_frac = std::clamp(
+		br.capacity_fund_ticket_frac, 0.0, 1.0);
+	br.capacity_fund_floor_days = std::max(0.0,
+		br.capacity_fund_floor_days);
 	if (!br.enabled) {
 		// OFF: nenhuma sub-flag ligada e nenhum campo novo e escrito.
 		br.capital = false;
 		br.deposits = false;
 		br.resolution = false;
+		br.capacity_fund = false;
 		br.seed_source = "disabled";
 	} else if (prev_seed_source == "loaded_save") {
 		// Mundo carregado: continua sem seed retroativo, qualquer que seja a
@@ -599,6 +613,16 @@ void SimCore::rebuild_indexes(bool full) {
 		ws_.city_lookup.reserve(ws_.cities.size() * 2);
 		for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
 			ws_.city_lookup.emplace(ws_.cities[index].id, static_cast<int>(index));
+		}
+		// F9 (perf): o mapa de grupos por id tambem e' derivado. Refazer no
+		// rebuild completo garante que todo construtor de mundo (load,
+		// rollback, cenario de validacao, fixture de teste) chegue ao tick
+		// com o lookup completo; os caminhos de save/seed ja' o registram.
+		ws_.group_lookup.clear();
+		ws_.group_lookup.reserve(ws_.groups.size() * 2);
+		for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
+			ws_.group_lookup[ws_.groups[index].id] =
+				static_cast<int>(index);
 		}
 		// F4: cidades por nação, na ordem estável dos índices de cidade. A frota
 		// é nacional (o governo compra combustível/peças/veículos no mercado
@@ -1076,6 +1100,12 @@ void SimCore::prologue() {
 
 void SimCore::phase_reset() {
 	// 2. Zera os fluxos do dia.
+	// §12.6.3-C (R6): base M0 do dia para a valvula de 1%/dia do fundo de
+	// capitalizacao (mesma contagem canonica do `money_total`).
+	ws_.m0_last = money_total();
+	// §12 (R6): carimba o dia do credito de capacidade (earmark do dia) e zera
+	// o contador por nacao/dia do cap anti-explosao.
+	ws_.reopen_credit_roll_day();
 	if (ws_.r3.enabled) {
 		ws_.r3.reset_day();
 	}
@@ -1873,6 +1903,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
 		ws_.group_lookup[ws_.groups[index].id] = static_cast<int>(index);
 	}
+	b2b_actors_day_ = -1;
 }
 
 std::vector<std::string> SimCore::check_invariants(double money_before) const {
@@ -1979,36 +2010,75 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 						" arrears=%.6f claims_arrears=%.6f\n",
 						row.first.c_str(), row.second.loans, claims_debt,
 						row.second.arrears, claims_arrears);
+					// Diagnostico do R6: nomeia o TOMADOR do claim quando o
+					// principal do banco nao bate com a soma dos claims.
+					if (std::abs(row.second.loans - claims_debt) > 1e-6) {
+						for (const Group& group : ws_.groups) {
+							for (const BankLoan& claim : group.debt_claims) {
+								if (claim.bank_id != row.first
+										|| claim.principal + claim.arrears
+											<= 1e-9) {
+									continue;
+								}
+								std::fprintf(stderr,
+									"[arrears-trace] bank=%s borrower=group:%s"
+									" claim=%.9f claim_arrears=%.9f"
+									" debt=%.9f credit_arrears=%.9f\n",
+									row.first.c_str(), group.id.c_str(),
+									claim.principal, claim.arrears,
+									group.debt, group.credit_arrears);
+							}
+						}
+						for (const City& city : ws_.cities) {
+							for (const BankLoan& claim : city.firm_debt_claims) {
+								if (claim.bank_id != row.first
+										|| claim.principal + claim.arrears
+											<= 1e-9) {
+									continue;
+								}
+								std::fprintf(stderr,
+									"[arrears-trace] bank=%s borrower=city:%s"
+									" claim=%.9f claim_arrears=%.9f"
+									" firm_debt=%.9f firm_arrears=%.9f\n",
+									row.first.c_str(), city.id.c_str(),
+									claim.principal, claim.arrears,
+									city.firm_debt,
+									city.firm_credit_arrears);
+							}
+						}
+					}
 				}
 			}
 			for (const Group& group : ws_.groups) {
 				double sum = 0.0;
+				double sum_principal = 0.0;
 				for (const BankLoan& claim : group.debt_claims) {
 					sum += claim.arrears;
+					sum_principal += claim.principal;
 				}
-				if (std::abs(group.credit_arrears - sum) > 1e-6) {
+				if (std::abs(group.credit_arrears - sum) > 1e-6
+						|| std::abs(group.debt - sum_principal) > 1e-6) {
 					std::fprintf(stderr,
 						"[arrears-trace] group=%s aggregate=%.6f claims=%.6f"
 						" debt=%.6f claims_debt=%.6f\n",
 						group.id.c_str(), group.credit_arrears, sum,
-						group.debt, [&group]() {
-							double total = 0.0;
-							for (const BankLoan& claim : group.debt_claims) {
-								total += claim.principal;
-							}
-							return total;
-						}());
+						group.debt, sum_principal);
 				}
 			}
 			for (const City& city : ws_.cities) {
 				double sum = 0.0;
+				double sum_principal = 0.0;
 				for (const BankLoan& claim : city.firm_debt_claims) {
 					sum += claim.arrears;
+					sum_principal += claim.principal;
 				}
-				if (std::abs(city.firm_credit_arrears - sum) > 1e-6) {
+				if (std::abs(city.firm_credit_arrears - sum) > 1e-6
+						|| std::abs(city.firm_debt - sum_principal) > 1e-6) {
 					std::fprintf(stderr,
-						"[arrears-trace] city=%s aggregate=%.6f claims=%.6f\n",
-						city.id.c_str(), city.firm_credit_arrears, sum);
+						"[arrears-trace] city=%s aggregate=%.6f claims=%.6f"
+						" firm_debt=%.6f claims_debt=%.6f\n",
+						city.id.c_str(), city.firm_credit_arrears, sum,
+						city.firm_debt, sum_principal);
 				}
 			}
 		}

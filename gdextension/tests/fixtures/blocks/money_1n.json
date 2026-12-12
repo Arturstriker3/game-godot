@@ -1,7 +1,7 @@
 {
   "meta": {
     "id": "money_1n",
-    "purpose": "Fixture sintetica do bloco B5 (Dinheiro, F9.3). NAO e dado de jogo: 1 nacao (AAA), 2 cidades (BANK capital, TOWN pequena), 2 bens, 3 bancos por papel (publico, privado, estrangeiro), Tesouro nacional com orcamento regional, 2 moedas (XGS de reserva e AAA_CR flutuante) e 1 grupo privado com um predio de lucro declarado. Existe para exercitar, por portas publicas e de forma deterministica, credito (limite/capacidade, lend/lend_city), sweep de depositos, capitalizacao/e capital, resolucao de claims, orcamento (fiscal/treasury) e cambio (fx/exchange/bop). Cada numero e andaime de teste: foi escolhido para o invariante ser verificavel no papel. Documentacao: docs/economy/blocks/README.md (7.31).",
+    "purpose": "Fixture sintetica do bloco B5 (Dinheiro, F9.3). NAO e dado de jogo: 1 nacao (AAA), 2 cidades (BANK capital, TOWN pequena), 2 bens, 3 bancos por papel (publico, privado, estrangeiro), Tesouro nacional com orcamento regional, 2 moedas (XGS de reserva e AAA_CR flutuante) e 2 grupos privados (AAA_FIRMS com o predio BANK_MILL de lucro declarado 10/dia e AAA_LOSS sem lucro declarado). Existe para exercitar, por portas publicas e de forma deterministica, credito (limite/capacidade, lend/lend_city), sweep de depositos, capitalizacao/e capital, resolucao de claims, orcamento (fiscal/treasury) e cambio (fx/exchange/bop). Cada numero e andaime de teste: foi escolhido para o invariante ser verificavel no papel. Documentacao: docs/economy/blocks/README.md (7.31).",
     "docs": "docs/economy/blocks/README.md"
   },
   "day": 0,

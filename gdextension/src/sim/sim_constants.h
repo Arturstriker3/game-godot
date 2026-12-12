@@ -720,6 +720,26 @@ constexpr double kStrataWealthGiniGap = 0.15;
 // (investimento seguinte); o resto é dividendo ao estrato dono no fim do dia.
 constexpr double kCorporateTaxRate = 0.10;
 constexpr double kGroupDividendShare = 0.80;
+// R6 - RESERVA DE CAPITAL DE GIRO POR GRUPO (B2B). O grupo distribui 80% do
+// lucro e investe no mesmo dia; sem trava, o caixa que o pagador B2B do dia
+// seguinte precisa ja' saiu em dividendo. A reserva alvo e'
+// kGroupWorkingCapitalDays x media movel simples da DEMANDA B2B diaria
+// atribuida ao grupo (valor pedido ao grupo no lote, antes do cap de caixa;
+// janela de kGroupWorkingCapitalWindowDays = 30 dias, crescendo ate 30
+// amostras). Ela e' uma trava de SAIDA (fiscal/investimento), nao fluxo: nao
+// credita nem debita nada, e o pagador B2B continua vendo `liquid_cash` cheio.
+// Sensibilidade 1-3: o bloqueio diario medido por caixa no B2B e' ~16,8-17,7M
+// XGS/dia, a mesma ordem do lucro dos grupos (~16,3M/dia); k=2 cobre um dia
+// tipico de compras com folga de um dia. Fonte: sonda B2B sob lock
+// (docs/economy/wholesale_payer.md, secao 7 e correcao adotada).
+constexpr double kGroupWorkingCapitalDays = 2.0;
+constexpr int kGroupWorkingCapitalWindowDays = 30;
+// EXPERIMENTO (diagnostico, nao design): cap da reserva efetiva em
+// kGroupReserveCashCapFrac x caixa liquido do grupo. A reserva calculada
+// (kGroupWorkingCapitalDays x demanda media) pode exceder o caixa e zerar
+// `spendable_cash`, fechando os portoes de reabertura/investimento. Com o cap,
+// um grupo sem caixa ainda enxerga metade do caixa como investivel.
+constexpr double kGroupReserveCashCapFrac = 0.5;
 // Lote de ativos por grupo na semeadura (nação × setor). Mantém "algumas
 // centenas" de grupos no mundo real em vez de um grupo por cidade.
 constexpr int kGroupChunkAssets = 12;

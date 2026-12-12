@@ -99,6 +99,8 @@ double pay_from_government(WorldState& ws, const std::string& nation,
 	return paid;
 }
 
+} // namespace
+
 // Dívida pública carregada pelo BC da moeda (ou pelo exterior quando a nação
 // não tem BC: dolarizado/sem moeda própria). Conserva dinheiro: com BC, ele
 // emite o valor creditado ao banco e o título entra na carteira dele; sem BC,
@@ -147,6 +149,8 @@ double rescue_with_debt(WorldState& ws, const std::string& nation,
 	return amount;
 }
 
+namespace {
+
 std::string join_kind(const std::vector<std::string>& parts) {
 	std::string out;
 	for (const std::string& part : parts) {
@@ -166,6 +170,8 @@ bool resolution_enabled(const WorldState& ws) {
 	return ws.banks_rework.enabled && ws.banks_rework.resolution;
 }
 
+} // namespace
+
 // PIB anual do MODELO por nacao (bank_seed) e receita mensal declarada das
 // regioes (CityGov.target_revenue_month). Ausencia = 0, nunca completada.
 double nation_gdp(const WorldState& ws, const std::string& nation) {
@@ -175,6 +181,8 @@ double nation_gdp(const WorldState& ws, const std::string& nation) {
 	}
 	return std::max(0.0, found->second.model_gdp_annual);
 }
+
+namespace {
 
 double nation_monthly_revenue(const WorldState& ws,
 		const std::string& nation) {

@@ -10,6 +10,12 @@ extends SceneTree
 ##   godot --headless --path . --script res://tools/snapshot_replay.gd \
 ##     -- --in=snapshot.json --days=60 --out=resultado.json [--threads=0] [--ai=0|1]
 ##
+## LIMITACAO MEDIDA (R6, d66): um snapshot do mundo real de 179 nacoes
+## carregado aqui NAO reproduziu o gap de credito do dia seguinte (o
+## round-trip nao e' bit-exato com a IA ligada: o snapshot nao carrega todo o
+## estado de runtime). Para achar a operacao, rode a sonda DENTRO do run
+## longo; nao use este replay como prova de reproducao.
+##
 ## - `--in` e `--out` são obrigatórios; `--days` padrão 60; `--threads` padrão 0
 ##   (mesmo contrato de `set_sim_threads`: 0 deixa o núcleo decidir).
 ## - `--ai=1` liga a IA econômica do núcleo no replay (`set_ai_enabled(true)`,
@@ -48,6 +54,17 @@ func _init() -> void:
 			_threads = maxi(0, int(arg.split("=", true, 1)[1]))
 		elif arg.begins_with("--ai="):
 			_ai = arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--env="):
+			# Diagnostico: liga sondas do nucleo (ex.: OGS_LOANS_LEDGER_TRACE=1)
+			# no processo do replay. Aceita varias separadas por virgula:
+			# `--env=OGS_A=1,OGS_B=1`. Sem `--env`, o ambiente nao muda.
+			for pair: String in arg.split("=", true, 1)[1].split(",", true):
+				var eq := pair.find("=")
+				if eq >= 0:
+					OS.set_environment(pair.substr(0, eq),
+						pair.substr(eq + 1))
+				elif not pair.is_empty():
+					OS.set_environment(pair, "1")
 
 	if _in == "":
 		print("[replay] FALHA: --in=<snapshot.json> e obrigatorio")

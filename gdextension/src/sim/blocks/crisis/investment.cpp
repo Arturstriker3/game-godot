@@ -220,6 +220,19 @@ void SimCore::seed_groups() {
 	if (ws_.groups_seeded || !ws_.groups.empty()) {
 		return;
 	}
+	promote_private_buildings_to_groups();
+	ws_.groups_seeded = true;
+}
+
+// D4b — SEGUNDA PASSADA da promocao a grupos. O `seed_groups` do dia 0 roda em
+// `initialize_world` ANTES de `seed_industry`/`seed_goods_day0`, entao a
+// industria semeada (que ja' nasce `private`, D4a) ficaria sem grupo dono e o
+// pagador B2B cairia no tesouro municipal. Esta passada cobre so' os predios
+// que ainda estao `private`; os ja' promovidos carregam `national:<grupo>` e
+// ficam de fora. E' idempotente por construcao: sem predio `private` nao cria
+// grupo, e o serial do id vem de `ws_.groups.size()`, entao a segunda chamada
+// nunca colide nem duplica (a primeira passada comeca em 0, como antes).
+void SimCore::promote_private_buildings_to_groups() {
 	// Agrupa por (nação, setor do produto) — a regra documentada no
 	// GAME_STATE/docs. `std::map` mantém a ordem determinística.
 	std::map<std::string, std::vector<int>> buckets;
@@ -243,7 +256,7 @@ void SimCore::seed_groups() {
 		}
 		buckets[city->nation + "|" + sector].push_back(static_cast<int>(index));
 	}
-	int chunk_serial = 0;
+	int chunk_serial = static_cast<int>(ws_.groups.size());
 	for (auto& entry : buckets) {
 		std::vector<int>& indices = entry.second;
 		const std::size_t separator = entry.first.find('|');
@@ -274,7 +287,6 @@ void SimCore::seed_groups() {
 			++chunk_serial;
 		}
 	}
-	ws_.groups_seeded = true;
 }
 int SimCore::recipe_index(const std::string& recipe_id) const {
 	const auto found = ws_.recipe_lookup.find(recipe_id);

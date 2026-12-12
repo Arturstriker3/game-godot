@@ -140,6 +140,16 @@ double credit_factor(const WorldState& ws, const Bank& bank);
 // moeda de uniao (EUR, XOF...) usa o BC da uniao. Sem moeda no estado = nao.
 bool has_lender(const WorldState& ws, const std::string& nation);
 
+// §12.6.3-C (R6): divida publica da naacao (titulo no BC da moeda, que
+// monetiza, ou no exterior quando a naacao nao tem BC). Conserva dinheiro:
+// o credor do titulo existe (`gov_bonds`/`external_bonds`) e o dinheiro e'
+// emissao registrada ou transferencia do exterior. Devolve o valor criado;
+// `out_emitted` diz se foi emissao (BC) em vez de divida externa.
+double rescue_with_debt(WorldState& ws, const std::string& nation,
+	double amount, bool* out_emitted = nullptr);
+// PIB anual do modelo da naacao (0 = ausencia declarada).
+double nation_gdp(const WorldState& ws, const std::string& nation);
+
 // --- Choque de perda de credito (forcado em teste/estresse): baixa `amount`
 // da carteira do banco e da divida dos grupos tomadores na mesma proporcao,
 // SEM mover dinheiro (e' perda de ativo reconhecida). A perda entra na EMA de

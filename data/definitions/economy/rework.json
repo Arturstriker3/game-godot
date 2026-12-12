@@ -57,6 +57,13 @@
     "liquidity": { "min_reserve_ratio": 0.10, "protected_food_months": 6.0 },
     "auction": { "discount_private": 0.30, "discount_public": 0.45 },
     "charter": { "max_pct_gdp": 0.005, "max_treasury_months": 3.0 },
+    "capacity_fund": {
+      "enabled": true,
+      "max_pct_gdp": 0.0025,
+      "ticket_frac": 0.10,
+      "floor_days": 3.0,
+      "note": "§12.6.3-C (R6, 12/12/2026): fundo estatal que capitaliza o banco PUBLICO da nacao do tomador SOB DEMANDA, no gap de capital do pedido de credito de capacidade (earmark por pedido, nunca lump-sum). Motivo medido (capdiag70): 68,2% das recusas eram banco_sem_capacidade e a folga que falta e' CAPITAL (liquidez sobrava 925 M contra 5,2 M de capacidade). `max_pct_gdp` e' o teto do ESTOQUE acumulado do fundo (fracao do PIB anual do modelo; 0,25% declarado a calibrar, mesma ordem do external.grant_share_cap); `ticket_frac` e' a fracao do caixa do Tesouro acima do piso transferida em DINHEIRO por mes (os mesmos 10% do seed.public_month_frac), acumulada no mes; `floor_days` e' o piso de dias de gasto publico (o mesmo seed.floor_days_treasury). O resto do gap vira divida publica (rescue_with_debt), limitado a 1% do M0/dia na moeda com BC. Recusa por teto vira o contador `tesouro_teto` no bloco reopen_credit. Nenhum numero e' dado observado: sao defaults declarados."
+    },
     "note": "R2 (docs/economy/rework/R2_plano.md 5.1): bloco de bancos. Default do jogo LIGADO desde o merge do R2 (28/11/2026): enabled+capital+deposits+resolution juntos no laboratório viraram o mundo default; enabled=false volta ao comportamento anterior bit a bit (caminho legado, que o fallback compilado e o CLI ainda alcançam, como no ai_brain da D-131 fase C). `resolution` ausente segue `deposits` (o combo ON do laboratório liga o resolvedor novo junto). `auction` é o deságio do leilão de carteira (privado; público compra por último com deságio maior); `charter` é o teto do banco público emergencial em crise: min(max_pct_gdp × PIB anual do modelo, max_treasury_months × receita mensal declarada das regiões). Nenhum numero é dado observado; são defaults declarados."
   },
   "external": {

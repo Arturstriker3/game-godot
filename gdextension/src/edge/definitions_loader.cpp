@@ -665,9 +665,13 @@ void EconomySim::seed_industry() {
 			// herdado do dia 0 — sem débito no orçamento municipal e sem
 			// crédito de obra no setor de construção. O custo continua na
 			// planta como valor de livro.
+			// D4a: planta industrial do catalogo e' EMPRESA PRIVADA (owner
+			// `private`), nao estatal com caixa do tesouro. As usinas seguem o
+			// mix declarado de `state_ownership` (power/plants.cpp) e as
+			// utilidades publicas continuam `state`.
 			Dictionary result = build_internal(city_id, building_id,
 				String(row.good.c_str()), -1, product, row.capacity,
-				0.0, 0.0, 0.0, 1.0, "state", row.cost,
+				0.0, 0.0, 0.0, 1.0, "private", row.cost,
 				String(recipe.id.c_str()), !row.funded);
 			if (!bool(result.get("created", false))) {
 				continue;
@@ -692,6 +696,13 @@ void EconomySim::seed_industry() {
 	}
 	bootstrap_construction_ = previous_bootstrap;
 	ws_.industry_seeded = true;
+	// D4b: a industria acima nasceu DEPOIS do `seed_groups` do dia 0 (que roda
+	// em `initialize_world`), entao os predios `private` (D4a) ainda estao sem
+	// grupo dono e o pagador B2B cairia no tesouro municipal. A segunda passada
+	// os promove aos grupos. Fica aqui (e nao no tick) porque quem semeia a
+	// industria - o tick ou o harness de medicao - passa por esta funcao uma
+	// unica vez; a funcao e' idempotente (sem predio `private`, no-op).
+	sim_core_.promote_private_buildings_to_groups();
 	if (created > 0) {
 		UtilityFunctions::print(String(("economia: bootstrap industrial (estimativa) â€” "
 			+ std::to_string(created) + " plantas de referÃªncia semeadas").c_str()));
@@ -836,6 +847,19 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		charter.get("max_pct_gdp", 0.005));
 	banks.charter_max_treasury_months = double(
 		charter.get("max_treasury_months", 3.0));
+	// §12.6.3-C (R6): fundo de capitalizacao do banco publico para o credito
+	// de capacidade. Default COMPILADO ligado? Nao: o default de jogo e' o
+	// `rework.json`; um definitions sem o bloco mantem o fundo desligado e o
+	// mundo de antes bit a bit.
+	const Dictionary capacity_fund =
+		banks_block.get("capacity_fund", Dictionary());
+	banks.capacity_fund = bool(capacity_fund.get("enabled", false));
+	banks.capacity_fund_max_pct_gdp = double(
+		capacity_fund.get("max_pct_gdp", 0.0025));
+	banks.capacity_fund_ticket_frac = double(
+		capacity_fund.get("ticket_frac", 0.10));
+	banks.capacity_fund_floor_days = double(
+		capacity_fund.get("floor_days", 3.0));
 	sim_core_.set_banks_rework(banks);
 	if (banks.enabled && !enabled) {
 		UtilityFunctions::push_error(

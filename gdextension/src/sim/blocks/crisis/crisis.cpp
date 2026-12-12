@@ -657,20 +657,17 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 			Group* seller = old_group.empty()
 				? nullptr : find_group(ws, old_group);
 			if (seller != nullptr) {
-				Bank* bank = bank::lender(ws, *seller);
-				const double claim = std::max(0.0,
-					seller->debt + seller->credit_arrears);
-				const double paid = bank == nullptr ? 0.0 : std::min({
-					paid_price, claim, std::max(0.0, bank->deposits) });
-				if (paid > 0.0) {
-					seller->debt = std::max(0.0, seller->debt - paid);
-					bank->loans = std::max(0.0, bank->loans - paid);
-					bank->deposits -= paid;
-					if (bank_money_delta != nullptr) {
-						*bank_money_delta -= paid;
-					}
-				}
-				seller->cash += std::max(0.0, paid_price - paid);
+				// R6 (dia 66 do gate "atacado/pagador"): o leilao de USINA
+				// pagava o credito pelo caminho legado — baixava o agregado
+				// `debt` so ate zero e o banco pelo valor CHEIO, sem separar
+				// principal de atraso e sem baixar o claim. Um pagamento que
+				// incluia atraso deixava gap NEGATIVO no principal com
+				// `juros gap == 0`. O mesmo contrato do leilao de predio
+				// (`pay_seller_creditors`) tira claim, agregado e livro do
+				// banco do MESMO numero ja' calculado.
+				const double remainder = pay_seller_creditors(ws, *seller,
+					paid_price, bank_money_delta);
+				seller->cash += remainder;
 			} else {
 				city.government_budget += paid_price;
 			}

@@ -18,6 +18,7 @@
 
 #include <map>
 #include <memory>
+#include <unordered_map>
 #include <utility>
 
 namespace ogs {
@@ -1190,6 +1191,10 @@ public:
 		bool seed_cohorts_if_missing = true);
 	// F9: semeia os grupos a partir dos ativos privados (idempotente).
 	void seed_groups();
+	// D4b: segunda passada da promocao (sem o guard de `groups_seeded`), para a
+	// industria semeada DEPOIS do `seed_groups` do dia 0. So' promove predios
+	// ainda `private`; sem eles e' no-op, entao repetir nao cria grupo novo.
+	void promote_private_buildings_to_groups();
 	// Id de receita -> índice no `recipe_lookup` (-1 se não existir).
 	int recipe_index(const std::string& recipe_id) const;
 
@@ -1487,6 +1492,15 @@ private:
 	// ESCALA §19.13 (b2b_v1): dia dos contadores do canal (runtime; os
 	// contadores em si vivem no WorldState e entram no save/status com ON).
 	int b2b_counter_day_ = -1;
+	// Lev 1 (perf): mapa celula (cidade x produto) -> indices de grupo dono
+	// dos consumidores do contrato. Cacheado por dia e invalidado por dia,
+	// tamanho de `buildings` e numero de grupos (grupo so' nasce no seed/
+	// lever, nunca dentro do contrato; o mapa nunca e' usado para iterar
+	// grupos, entao save/determinismo seguem intactos).
+	int b2b_actors_day_ = -1;
+	std::size_t b2b_actors_buildings_ = 0;
+	std::size_t b2b_actors_groups_ = 0;
+	std::unordered_map<std::size_t, std::vector<int>> b2b_actors_;
 	// O contrato roda UMA vez por camada por dia (a nacional pode ser chamada
 	// mais de uma vez no mesmo dia por outros caminhos; o contrato nao pode
 	// contar o mesmo fluxo duas vezes).

@@ -18,6 +18,7 @@
 
 #include "urban_types.h"
 #include "deposit.h"
+#include "sim_constants.h"
 
 namespace ogs {
 
@@ -1370,6 +1371,38 @@ struct WorldState;
 		double credit_rate_add = 0.0;
 		int credit_renegotiations = 0;
 		int credit_arrears_days = 0;
+		// §12 (R6) - CRÉDITO DE CAPACIDADE: principal tomado para REABRIR uma
+		// mina/planta hibernada com demanda não atendida comprovada. Entra pela
+		// infraestrutura de crédito existente (`bank::lend` -> `debt`/claims),
+		// sem prêmio de crise; a atribuição abaixo só separa, dentro do claim
+		// agregado do grupo, quanto é dívida de capacidade.
+		//   `credit_reopen_total`       - principal de capacidade concedido.
+		//   `credit_reopen_outstanding` - principal de capacidade em aberto.
+		//   `credit_reopen_today`/`_day` - concedido NO DIA (earmark: o caixa do
+		//     empréstimo não pode ser capturado pela reserva antes da reabertura
+		//     nem sair como dividendo no mesmo dia). Serializado como o
+		//     `b2b_spend_day`; a janela é do dia.
+		double credit_reopen_total = 0.0;
+		double credit_reopen_outstanding = 0.0;
+		double credit_reopen_today = 0.0;
+		int credit_reopen_count = 0;
+		int credit_reopen_day = -1;
+		// §12.3.4: a amortização do claim é do GRUPO; a fatia de capacidade é
+		// servida por ÚLTIMO (o giro de curto prazo sai antes). Devolve o que
+		// desta amortização foi atribuído ao principal de capacidade. `debt`
+		// ainda é o agregado ANTES do débito do chamador.
+		double credit_reopen_repay(double repaid) {
+			if (!(repaid > 0.0) || credit_reopen_outstanding <= 1e-12) {
+				return 0.0;
+			}
+			const double other = std::max(0.0, debt - credit_reopen_outstanding);
+			const double to_capacity = std::max(0.0, repaid - other);
+			const double applied = std::min(credit_reopen_outstanding,
+				to_capacity);
+			credit_reopen_outstanding = std::max(0.0,
+				credit_reopen_outstanding - applied);
+			return applied;
+		}
 		// R2a (rework.banks.deposits): deposito de funding do grupo no banco
 		// de relacionamento (o mesmo `lender()` da concessao). Nao e caixa:
 		// o caixa real correspondente e `Bank::cash`.
@@ -1398,6 +1431,80 @@ struct WorldState;
 				cash = std::max(0.0, cash - from_claim);
 			}
 			return from_cash + from_claim;
+		}
+		// R6 - RESERVA DE CAPITAL DE GIRO. Media movel simples (ate 30 dias)
+		// da DEMANDA B2B diaria atribuida ao grupo (valor pedido ao grupo no
+		// lote, antes do cap de caixa, MENOS o estorno D5 do proprio lote) -
+		// ver `B2bLotNote` em b2b.cpp. A reserva e' uma trava de SAIDA:
+		// dividendos e investimento enxergam `spendable_cash`, que desconta a
+		// reserva. Nao e' dinheiro separado - nada e' transferido, creditado
+		// ou debitado aqui. O pagador B2B continua vendo `liquid_cash` cheio,
+		// que e' o proposito da reserva.
+		//
+		// Anotar a demanda (e nao o pago) rompe a espiral: um grupo
+		// descapitalizado pagava 0, a media ficava ~0, a reserva ~0 e
+		// dividendo/investimento drenavam qualquer caixa que entrasse, sem
+		// nunca reconstruir capital de giro. Descontar o estorno do MESMO
+		// lote e' o outro lado: o ator adianta o valor CHEIO e o D5 devolve
+		// o que a liquidacao nao consumiu no mesmo dia. Anotar o bruto inflava
+		// a reserva ~77x o gasto real (98,7% estornado) e zerava o
+		// `spendable_cash`, fechando portoes de reabertura/investimento.
+		//
+		// Serializado no save (chaves aditivas do bloco de grupos): o load no
+		// meio do dia nao muda a media nem diverge. Save anterior carrega com a
+		// janela vazia e reconstroi uma amostra por dia.
+		double b2b_spend_today = 0.0;
+		double b2b_spend_window[kGroupWorkingCapitalWindowDays] = {};
+		double b2b_spend_window_sum = 0.0;
+		int b2b_spend_window_pos = 0;
+		int b2b_spend_window_count = 0;
+		int b2b_spend_day = -1;
+		double b2b_spend_average() const {
+			return b2b_spend_window_count > 0
+				? b2b_spend_window_sum / b2b_spend_window_count : 0.0;
+		}
+		double working_capital_reserve() const {
+			return kGroupWorkingCapitalDays * b2b_spend_average();
+		}
+		double spendable_cash() const {
+			// EXPERIMENTO: reserva efetiva capada a kGroupReserveCashCapFrac do
+			// caixa liquido (fonte unica do cap). Sem cap, reserva > caixa zerava
+			// `spendable_cash` e fechava os portoes de reabertura/investimento.
+			const double liquid = liquid_cash();
+			const double reserve = std::min(working_capital_reserve(),
+				kGroupReserveCashCapFrac * liquid);
+			return std::max(0.0, liquid - reserve);
+		}
+		// Fecha a amostra do dia anterior UMA vez. Chamadas no mesmo dia sao
+		// no-op; a primeira chamada de um dia novo empurra o total do dia que
+		// terminou para a janela. A soma e' recomputada na ordem fixa do array,
+		// entao o resultado nao depende da ordem de quem chamou.
+		void b2b_spend_advance_day(int day) {
+			if (b2b_spend_day == day) {
+				return;
+			}
+			if (b2b_spend_day >= 0) {
+				b2b_spend_window[b2b_spend_window_pos] =
+					std::max(0.0, b2b_spend_today);
+				b2b_spend_window_pos = (b2b_spend_window_pos + 1)
+					% kGroupWorkingCapitalWindowDays;
+				b2b_spend_window_count = std::min(
+					b2b_spend_window_count + 1,
+					kGroupWorkingCapitalWindowDays);
+				b2b_spend_window_sum = 0.0;
+				for (int i = 0; i < kGroupWorkingCapitalWindowDays; ++i) {
+					b2b_spend_window_sum += b2b_spend_window[i];
+				}
+			}
+			b2b_spend_today = 0.0;
+			b2b_spend_day = day;
+		}
+		void b2b_spend_note(double amount, int day) {
+			if (!(amount > 0.0)) {
+				return;
+			}
+			b2b_spend_advance_day(day);
+			b2b_spend_today += amount;
 		}
 	};
 

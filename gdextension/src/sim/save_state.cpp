@@ -562,6 +562,57 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["farm_area_reductions"] = ws.crisis_farm_area_reductions;
 		block["power_auctions"] = ws.crisis_power_auctions;
 		block["power_auction_value"] = ws.crisis_power_auction_value;
+		// §12.3.9 (R6): credito de CAPACIDADE - acumulados e a janela por
+		// nacao/dia do cap anti-explosao (com carimbo de dia).
+		block["reopen_credit_granted"] = ws.reopen_credit_granted;
+		block["reopen_credit_count"] = ws.reopen_credit_count;
+		block["reopen_credit_repaid"] = ws.reopen_credit_repaid;
+		block["reopen_credit_defaults"] = ws.reopen_credit_defaults;
+		block["reopen_credit_day"] = ws.reopen_credit_day;
+		Array reopen_nations = make_array();
+		for (const auto& row : ws.reopen_credit_per_nation_today) {
+			Dictionary entry = make_object();
+			entry["nation"] = sim_str(row.first.c_str());
+			entry["count"] = row.second;
+			reopen_nations.append(entry);
+		}
+		block["reopen_credit_per_nation"] = reopen_nations;
+		Array reopen_refused = make_array();
+		for (const auto& row : ws.reopen_credit_refused) {
+			Dictionary entry = make_object();
+			entry["reason"] = sim_str(row.first.c_str());
+			entry["count"] = row.second;
+			reopen_refused.append(entry);
+		}
+		block["reopen_credit_refused"] = reopen_refused;
+		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Acumulados
+		// e estoque por nacao (base do teto de 0,25% do PIB); o fluxo do dia e
+		// o acumulado de CAIXA do mes sobrevivem ao save no meio do dia.
+		block["capacity_fund_allocated"] = ws.capacity_fund_allocated;
+		block["capacity_fund_treasury"] = ws.capacity_fund_treasury;
+		block["capacity_fund_debt"] = ws.capacity_fund_debt;
+		block["capacity_fund_events"] = ws.capacity_fund_events;
+		block["capacity_fund_day"] = ws.capacity_fund_day;
+		block["capacity_fund_today"] = ws.capacity_fund_today;
+		block["capacity_fund_events_today"] =
+			ws.capacity_fund_events_today;
+		block["capacity_fund_month"] = ws.capacity_fund_month;
+		Array fund_stock = make_array();
+		for (const auto& row : ws.capacity_fund_stock) {
+			Dictionary entry = make_object();
+			entry["nation"] = sim_str(row.first.c_str());
+			entry["value"] = row.second;
+			fund_stock.append(entry);
+		}
+		block["capacity_fund_stock"] = fund_stock;
+		Array fund_month = make_array();
+		for (const auto& row : ws.capacity_fund_month_cash) {
+			Dictionary entry = make_object();
+			entry["nation"] = sim_str(row.first.c_str());
+			entry["value"] = row.second;
+			fund_month.append(entry);
+		}
+		block["capacity_fund_month_cash"] = fund_month;
 		data["crisis"] = block;
 	}
 	// G (v24) — estado da safra por (cidade, produto, safra): ano do plantio,
@@ -775,6 +826,27 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			by_host.append(host);
 		}
 		entry["profit_by_host"] = by_host;
+		// R6 (aditivo): estado da reserva de capital de giro (media movel
+		// simples das compras B2B do grupo). Save anterior carrega com a
+		// janela vazia e reconstroi uma amostra por dia.
+		entry["b2b_spend_today"] = group.b2b_spend_today;
+		entry["b2b_spend_day"] = group.b2b_spend_day;
+		entry["b2b_spend_window_pos"] = group.b2b_spend_window_pos;
+		entry["b2b_spend_window_count"] = group.b2b_spend_window_count;
+		entry["b2b_spend_window_sum"] = group.b2b_spend_window_sum;
+		Array b2b_window = make_array();
+		for (int slot = 0; slot < kGroupWorkingCapitalWindowDays; ++slot) {
+			b2b_window.append(group.b2b_spend_window[slot]);
+		}
+		entry["b2b_spend_window"] = b2b_window;
+		// §12 (R6, aditivo): credito de CAPACIDADE. O earmark do dia
+		// (`credit_reopen_today`/`_day`) tem de sobreviver ao load no meio do
+		// dia, senao o dividendo da fase fiscal captura o caixa do emprestimo.
+		entry["credit_reopen_total"] = group.credit_reopen_total;
+		entry["credit_reopen_outstanding"] = group.credit_reopen_outstanding;
+		entry["credit_reopen_today"] = group.credit_reopen_today;
+		entry["credit_reopen_count"] = group.credit_reopen_count;
+		entry["credit_reopen_day"] = group.credit_reopen_day;
 		groups.append(entry);
 	}
 	data["groups"] = groups;
@@ -1879,6 +1951,80 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			int(block.get("power_auctions", 0)));
 		ws.crisis_power_auction_value = safe_nonneg(
 			double(block.get("power_auction_value", 0.0)));
+		// §12.3.9 (R6): credito de CAPACIDADE. Save anterior chega com 0 e a
+		// janela vazia (nada e' inventado para tras).
+		ws.reopen_credit_granted = safe_nonneg(
+			double(block.get("reopen_credit_granted", 0.0)));
+		ws.reopen_credit_count = std::max(0,
+			int(block.get("reopen_credit_count", 0)));
+		ws.reopen_credit_repaid = safe_nonneg(
+			double(block.get("reopen_credit_repaid", 0.0)));
+		ws.reopen_credit_defaults = std::max(0,
+			int(block.get("reopen_credit_defaults", 0)));
+		ws.reopen_credit_day = int(block.get("reopen_credit_day", -1));
+		ws.reopen_credit_per_nation_today.clear();
+		const Array reopen_nations = block.get("reopen_credit_per_nation",
+			Array());
+		for (int index = 0; index < reopen_nations.size(); ++index) {
+			const Dictionary entry = reopen_nations[index];
+			const std::string nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			if (!nation.empty()) {
+				ws.reopen_credit_per_nation_today[nation] = std::max(0,
+					int(entry.get("count", 0)));
+			}
+		}
+		ws.reopen_credit_refused.clear();
+		const Array reopen_refused = block.get("reopen_credit_refused",
+			Array());
+		for (int index = 0; index < reopen_refused.size(); ++index) {
+			const Dictionary entry = reopen_refused[index];
+			const std::string reason = std::string(
+				String(entry.get("reason", "")).utf8().get_data());
+			if (!reason.empty()) {
+				ws.reopen_credit_refused[reason] = std::max(0,
+					int(entry.get("count", 0)));
+			}
+		}
+		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Save
+		// anterior chega com 0 (nada e' inventado para tras).
+		ws.capacity_fund_allocated = safe_nonneg(
+			double(block.get("capacity_fund_allocated", 0.0)));
+		ws.capacity_fund_treasury = safe_nonneg(
+			double(block.get("capacity_fund_treasury", 0.0)));
+		ws.capacity_fund_debt = safe_nonneg(
+			double(block.get("capacity_fund_debt", 0.0)));
+		ws.capacity_fund_events = std::max(0,
+			int(block.get("capacity_fund_events", 0)));
+		ws.capacity_fund_day = int(block.get("capacity_fund_day", -1));
+		ws.capacity_fund_today = safe_nonneg(
+			double(block.get("capacity_fund_today", 0.0)));
+		ws.capacity_fund_events_today = std::max(0,
+			int(block.get("capacity_fund_events_today", 0)));
+		ws.capacity_fund_month = int(block.get("capacity_fund_month", -1));
+		ws.capacity_fund_stock.clear();
+		const Array fund_stock = block.get("capacity_fund_stock", Array());
+		for (int index = 0; index < fund_stock.size(); ++index) {
+			const Dictionary entry = fund_stock[index];
+			const std::string nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			if (!nation.empty()) {
+				ws.capacity_fund_stock[nation] = safe_nonneg(
+					double(entry.get("value", 0.0)));
+			}
+		}
+		ws.capacity_fund_month_cash.clear();
+		const Array fund_month = block.get("capacity_fund_month_cash",
+			Array());
+		for (int index = 0; index < fund_month.size(); ++index) {
+			const Dictionary entry = fund_month[index];
+			const std::string nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			if (!nation.empty()) {
+				ws.capacity_fund_month_cash[nation] = safe_nonneg(
+					double(entry.get("value", 0.0)));
+			}
+		}
 	}
 
 	finance::read_money(ws, core, data);
@@ -1950,6 +2096,37 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 				group.profit_by_host[nation] = double(host.get("profit", 0.0));
 			}
 		}
+		// R6 (aditivo): reserva de capital de giro. Save anterior (sem as
+		// chaves) chega com a janela vazia: reserva 0 e reconstrucao pelo
+		// fecho diario, sem valor inventado para tras.
+		group.b2b_spend_today = std::max(0.0,
+			double(entry.get("b2b_spend_today", 0.0)));
+		group.b2b_spend_day = int(entry.get("b2b_spend_day", -1));
+		group.b2b_spend_window_pos = std::clamp(
+			int(entry.get("b2b_spend_window_pos", 0)), 0,
+			kGroupWorkingCapitalWindowDays - 1);
+		group.b2b_spend_window_count = std::clamp(
+			int(entry.get("b2b_spend_window_count", 0)), 0,
+			kGroupWorkingCapitalWindowDays);
+		group.b2b_spend_window_sum = std::max(0.0,
+			double(entry.get("b2b_spend_window_sum", 0.0)));
+		const Array b2b_window = entry.get("b2b_spend_window", Array());
+		for (int slot = 0; slot < b2b_window.size()
+				&& slot < kGroupWorkingCapitalWindowDays; ++slot) {
+			group.b2b_spend_window[slot] = std::max(0.0,
+				double(b2b_window[slot]));
+		}
+		// §12 (R6, aditivo): credito de capacidade. Save anterior chega com 0
+		// (nada e' inventado para tras).
+		group.credit_reopen_total = safe_nonneg(
+			double(entry.get("credit_reopen_total", 0.0)));
+		group.credit_reopen_outstanding = safe_nonneg(
+			double(entry.get("credit_reopen_outstanding", 0.0)));
+		group.credit_reopen_today = safe_nonneg(
+			double(entry.get("credit_reopen_today", 0.0)));
+		group.credit_reopen_count = std::max(0,
+			int(entry.get("credit_reopen_count", 0)));
+		group.credit_reopen_day = int(entry.get("credit_reopen_day", -1));
 		ws.group_lookup[group.id] = static_cast<int>(ws.groups.size());
 		ws.groups.push_back(std::move(group));
 	}
