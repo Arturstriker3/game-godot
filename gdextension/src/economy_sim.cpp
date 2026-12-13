@@ -1355,7 +1355,7 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 		building.input_per_output = 0.0;
 		building.jobs = capacity * aptitude * jobs_per_ton;
 		building.wage = wage_in;
-		building.opex = capacity * aptitude * opex_per_ton;
+		building.opex = port_to_money(capacity * aptitude * opex_per_ton);
 		// D-125: o mundo inicial é o ano-base — a fazenda/mina já existe
 		// madura (eficiência 1, trator/máquina ligados). Construção nova via
 		// obra/projeto nasce na curva baixa.
@@ -3268,7 +3268,8 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			ws_.cities[static_cast<std::size_t>(ci)], building, false);
 		const double base_payroll = building.jobs * building.wage * operating;
 		if (base_payroll > 1e-12) {
-			payroll_ratios.push_back(building.paid_wages / base_payroll);
+			payroll_ratios.push_back(
+				port_to_double(building.paid_wages) / base_payroll);
 		}
 	}
 
@@ -4859,7 +4860,7 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 				c["output_product"] = b.output_product;
 				c["owner"] = String(b.owner.c_str());
 				c["royalty"] = b.royalty;
-				c["royalty_paid"] = b.royalty_paid;
+				c["royalty_paid"] = port_to_double(b.royalty_paid);
 				concessions.append(c);
 			}
 		}
@@ -8329,7 +8330,7 @@ Dictionary EconomySim::apply_privatize(const String& city_id,
 	// limpar o royalty evita renda residual (conceder -> estatizar -> privatizar
 	// deixava 5% e o ativo aparecia como concessÃ£o no status).
 	building->royalty = 0.0;
-	building->royalty_paid = 0.0;
+	building->royalty_paid = Money{};
 	result["ok"] = true;
 	result["price"] = price;
 	result["owner"] = String(building->owner.c_str());
@@ -8401,7 +8402,7 @@ Dictionary EconomySim::apply_nationalize(const String& city_id,
 	// D1: estatizar extingue a concessÃ£o â€” o Estado nÃ£o paga royalty a si mesmo
 	// nem o ativo pode seguir publicado como concessÃ£o.
 	building->royalty = 0.0;
-	building->royalty_paid = 0.0;
+	building->royalty_paid = Money{};
 	// Derruba a confianÃ§a do anfitriÃ£o por um perÃ­odo: o IDE novo fica
 	// bloqueado enquanto a confianÃ§a estiver abaixo de 0,5.
 	ws_.confidence[city->nation] = kNationalizationConfidence;
@@ -8434,7 +8435,7 @@ Dictionary EconomySim::get_investment_status() const {
 		const int kind = owner_kind(building.owner, &group_id, &origin);
 		const int slot = kind == 0 ? 0 : (kind == 2 ? 2 : 1);
 		NationOwnership& row = nations[city->nation];
-		row.production[slot] += building.revenue;
+		row.production[slot] += port_to_double(building.revenue);
 		row.employment[slot] += building.workers;
 		row.capacity[slot] += building.capacity * building.output_scale;
 		row.assets[slot] += 1;
@@ -9055,7 +9056,8 @@ Dictionary EconomySim::apply_urban_expand(const String& city_id, int zone,
 		km2, "state", &error, &project_id);
 	double cost = 0.0;
 	if (ok && !ws_.construction_projects.empty()) {
-		cost = ws_.construction_projects.back().total_cost;
+		cost = port_to_double(
+			ws_.construction_projects.back().total_cost);
 	}
 	if (ok) {
 	}
@@ -9076,7 +9078,8 @@ Dictionary EconomySim::apply_urban_densify(const String& city_id, int zone) {
 		0.0, "state", &error, &project_id);
 	double cost = 0.0;
 	if (ok && !ws_.construction_projects.empty()) {
-		cost = ws_.construction_projects.back().total_cost;
+		cost = port_to_double(
+			ws_.construction_projects.back().total_cost);
 	}
 	if (ok) {
 	}
@@ -9978,7 +9981,7 @@ Dictionary EconomySim::get_balance_status() const {
 		double construction_funds = 0.0;
 		for (const ogs::ConstructionProject& project
 				: ws_.construction_projects) {
-			construction_funds += project.reserved;
+			construction_funds += port_to_double(project.reserved);
 		}
 		row["group_cash_without_origin"] = group_cash;
 		row["construction_funds"] = construction_funds;

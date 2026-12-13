@@ -311,6 +311,7 @@ const MoneyPaths& money_paths() {
 				MoneyRole::Memo),
 			make_path("buildings[*].opex", MoneyRole::Accumulator),
 			make_path("buildings[*].wage_arrears", MoneyRole::Obligation),
+			make_path("buildings[*].capital_stock", MoneyRole::Memo),
 			make_path("service_businesses[*].capital", MoneyRole::Memo),
 			make_path("service_businesses[*].capital_left", MoneyRole::Memo),
 			make_path("service_businesses[*].revenue", MoneyRole::Accumulator),

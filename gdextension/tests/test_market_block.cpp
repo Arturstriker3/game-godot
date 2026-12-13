@@ -515,7 +515,8 @@ TEST_CASE("mercado: prices_cost le a base de custo das cidades do bloco") {
 	CHECK(parts.capacity == Approx(furn->capacity));
 	// Legado: folha OBSERVADA / capacidade e insumo = preco x input_per_output.
 	CHECK(parts.labor_opex
-		== Approx((furn->workers * furn->wage + furn->opex) / furn->capacity));
+		== Approx((furn->workers * furn->wage
+			+ ogs::port_to_double(furn->opex)) / furn->capacity));
 	CHECK(parts.input == Approx(planks >= 0
 		? portus.markets[planks].price * furn->input_per_output : 0.0));
 	CHECK(parts.power == Approx(portus.power_cost_per_value
@@ -537,7 +538,8 @@ TEST_CASE("mercado: prices_cost le a base de custo das cidades do bloco") {
 	CHECK(saw_parts.input == 0.0);
 	CHECK(saw_parts.power == 0.0);
 	CHECK(saw_parts.labor_opex
-		== Approx((saw->workers * saw->wage + saw->opex) / saw->capacity));
+		== Approx((saw->workers * saw->wage
+			+ ogs::port_to_double(saw->opex)) / saw->capacity));
 
 	// `OpenSnapshot` congela o preco de ABERTURA; `Market` le o corrente.
 	portus.markets[planks].price = 70.0;

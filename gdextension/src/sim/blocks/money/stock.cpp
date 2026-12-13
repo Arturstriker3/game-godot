@@ -88,7 +88,7 @@ std::map<std::string, NationMeasure> measure_nations(const WorldState& ws) {
 			row.bankrupt += 1;
 			continue;
 		}
-		row.production += std::max(0.0, building.revenue);
+		row.production += std::max(0.0, port_to_double(building.revenue));
 	}
 	return out;
 }

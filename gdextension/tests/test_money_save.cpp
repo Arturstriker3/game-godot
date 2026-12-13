@@ -313,7 +313,8 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	world.ws.banks.begin()->second.cash = 47.0;
 	world.ws.deposit_insurance["XGS"].fund = 59.0;
 	world.ws.construction_projects.push_back(ogs::ConstructionProject{});
-	world.ws.construction_projects.back().reserved = 53.0;
+	world.ws.construction_projects.back().reserved =
+		ogs::port_to_money(53.0);
 
 	const save::Value document = pocket_document(world);
 	const bool treasury_on = bool(document.get("national_treasury", false));

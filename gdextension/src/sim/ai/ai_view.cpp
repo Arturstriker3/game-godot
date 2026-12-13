@@ -278,7 +278,7 @@ void snapshot_ai_view(const WorldState& ws, const SimCore& core, AiView& view,
 				view.b_owner.push_back(building.owner);
 				view.b_capacity.push_back(building.capacity);
 				view.b_utilization.push_back(building.utilization);
-				view.b_costs.push_back(building.costs);
+				view.b_costs.push_back(port_to_double(building.costs));
 				const int output = building.output_product;
 				// D-131 fase B (R2): eficiência corrente e teto da classe para
 				// estimar a rampa que ainda falta entregar.

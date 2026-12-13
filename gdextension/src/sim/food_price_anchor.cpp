@@ -136,7 +136,8 @@ void SimCore::apply_food_price_anchor() {
 		const double effective_output = building.capacity * suitability;
 		const double price = ws_.base_prices[product];
 		const double revenue = effective_output * price;
-		const double cost = building.jobs * building.wage + building.opex;
+		const double cost = building.jobs * building.wage
+			+ port_to_double(building.opex);
 		farms.push_back({city.nation, revenue, cost});
 	}
 	const food_anchor::Resolution resolution = food_anchor::resolve(

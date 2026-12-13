@@ -1058,9 +1058,13 @@ void SimCore::phase_production() {
 						input_market.stock = std::max(0.0, input_market.stock - used);
 						input_market.demand += used;
 						input_market.sold += used;
-						city.revenue_by_product[input] += port_to_money(
-							used * input_market.price);
-						building.input_value += used * input_market.price;
+						// B3: o valor do insumo entra no livro do fornecedor e
+						// no custo do comprador pelo MESMO Money (uma so'
+						// quantizacao por par insumo/planta).
+						const Money input_value =
+							port_to_money(used * input_market.price);
+						city.revenue_by_product[input] += input_value;
+						building.input_value += input_value;
 						input_used += used;
 					}
 					output = batch * scale * out_yield;
@@ -1136,9 +1140,10 @@ void SimCore::phase_production() {
 					// A receita do setor fornecedor inclui a transferência interna entre
 					// construções (quando houver cadeia de refino), senão o valor
 					// adicionado do fornecedor ficaria negativo.
-					city.revenue_by_product[building.input_product] += port_to_money(
-						input_used * input_market.price);
-					building.input_value = input_used * input_market.price;
+					const Money input_value =
+						port_to_money(input_used * input_market.price);
+					city.revenue_by_product[building.input_product] += input_value;
+					building.input_value = input_value;
 				} else if (deposit.tracked) {
 					// D-086 (decisão do dono): o recurso NUNCA acaba. A extração NÃO
 					// é limitada pelo saldo restante da jazida — a reserva é só

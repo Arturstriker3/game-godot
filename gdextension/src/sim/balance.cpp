@@ -198,7 +198,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.firms_cash += company.cash;
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
-		out.firms_cash += project.reserved;
+		out.firms_cash += port_to_double(project.reserved);
 	}
 	out.firms_cash += ws.transport_cash + ws.construction_cash
 		+ ws.power_cash;
@@ -450,12 +450,12 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 		const double partner_share = std::clamp(building.local_share, 0.0, 1.0);
 		const double own_share = 1.0 - partner_share;
 		const double book = building_book_value(building);
-		const double cost = std::max(0.0, building.paid_wages)
-			+ std::max(0.0, building.paid_opex);
+		const double cost = std::max(0.0, port_to_double(building.paid_wages))
+			+ std::max(0.0, port_to_double(building.paid_opex));
 		out[static_cast<std::size_t>(index)].fixed_capital += book * own_share;
 		out[static_cast<std::size_t>(index)].daily_cost += cost * own_share;
 		out[static_cast<std::size_t>(index)].daily_profit +=
-			building.profit * own_share;
+			port_to_double(building.profit) * own_share;
 		out[static_cast<std::size_t>(index)].building_count += 1;
 		if (partner_share > 0.0 && !building.partner_group.empty()) {
 			const auto partner = lookup.find(building.partner_group);
@@ -463,7 +463,8 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 				GroupSheet& row = out[static_cast<std::size_t>(partner->second)];
 				row.fixed_capital += book * partner_share;
 				row.daily_cost += cost * partner_share;
-				row.daily_profit += building.profit * partner_share;
+				row.daily_profit += port_to_double(building.profit)
+					* partner_share;
 			}
 		}
 		if (building.city_index < 0 || building.output_product < 0
@@ -566,8 +567,8 @@ FirmSolvency firm_solvency(const WorldState& ws) {
 		// Ilíquida: o patrimônio cobre, mas não dá 30 dias do custo efetivamente
 		// pago (folha + opex do último dia).
 		const double monthly_cost = 30.0
-			* (std::max(0.0, building.paid_wages)
-				+ std::max(0.0, building.paid_opex));
+			* (std::max(0.0, port_to_double(building.paid_wages))
+				+ std::max(0.0, port_to_double(building.paid_opex)));
 		if (monthly_cost > 0.0 && net < monthly_cost) {
 			++out.illiquid;
 			continue;

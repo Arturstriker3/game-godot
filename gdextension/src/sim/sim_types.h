@@ -360,7 +360,8 @@ struct WorldState;
 		// individual (icônica/construcao normal). Serializado so' quando > 0.
 		double aggregate_count = 0.0;
 		double wage = 0.0;
-		double opex = 0.0;
+		// B3 (producao): opex e' custo diario em dinheiro -> ticks (1e-4).
+		Money opex = Money{};
 		double workers = 0.0;
 		double utilization = 0.0;
 		double last_utilization = 1.0; // operação do dia anterior (custos)
@@ -390,16 +391,20 @@ struct WorldState;
 		// concessão. `owner` continua o grupo concessionário (F9, sem duplicar
 		// donos); o royalty é o efeito de renda da concessão. Modelo declarado.
 		double royalty = 0.0;
-		// Royalty efetivamente pago no dia (derivado, nao persistido).
-		double royalty_paid = 0.0;
-		double revenue = 0.0;
-		double input_value = 0.0;
-		double costs = 0.0;
-		double profit = 0.0;
+		// B3 (producao): livro da planta em ticks (1e-4). A receita/custo/lucro
+		// sao acumuladores do dia (nao entram em money_total); os pagos sao o
+		// que saiu de fato do caixa. Calculo interno pode seguir `double`; estas
+		// folhas so' mudam pela porta port_to_money/port_to_double.
+		// Royalty efetivamente pago no dia.
+		Money royalty_paid = Money{};
+		Money revenue = Money{};
+		Money input_value = Money{};
+		Money costs = Money{};
+		Money profit = Money{};
 		// Valores efetivamente pagos no dia (podem ser menores que o contrato
 		// quando o caixa da empresa não cobre a folha e o opex).
-		double paid_wages = 0.0;
-		double paid_opex = 0.0;
+		Money paid_wages = Money{};
+		Money paid_opex = Money{};
 		// C1 (save v26) — PASSIVO da firma: salário atrasado do PERÍODO
 		// corrente. É a parcela da folha contratada que o caixa da cidade não
 		// cobriu (`pay_scale`); a folha reduzida pela D-099 por ILIQUIDEZ da
@@ -487,7 +492,9 @@ struct WorldState;
 		double margin_ema = 0.0;
 		int margin_obs = 0;
 		int margin_last_day = 0;
-		double capital_stock = 0.0;
+		// B3 (producao): valor de reposicao depreciado em ticks (1e-4). A
+		// depreciacao em si continua em `double`; a folha e' a porta.
+		Money capital_stock = Money{};
 		int consecutive_loss_months = 0;
 		bool shrinking = false;
 		int idle_days = 0;
@@ -638,10 +645,11 @@ struct WorldState;
 		std::string building_id;     // prédio final (obra) ou alvo (expansão)
 		// Economia do projeto: `total_cost` é o orçamento estimado; o dono paga
 		// conforme a obra avança (não tudo no início).
-		double total_cost = 0.0;
-		double labor_cost_total = 0.0; // parcela de mão de obra (1 - material_share)
-		double paid = 0.0;             // total pago pelo dono até agora
-		double labor_paid = 0.0;       // mão de obra paga até agora
+		// B3 (producao): as folhas monetarias da obra sao ticks (1e-4).
+		Money total_cost = Money{};
+		Money labor_cost_total = Money{}; // parcela de mão de obra
+		Money paid = Money{};             // total pago pelo dono até agora
+		Money labor_paid = Money{};       // mão de obra paga até agora
 		// §15 calibração: o capital da obra é INVESTIMENTO, não caixa de giro.
 		// O dono reserva o custo total no início (`reserved`, debitado do caixa)
 		// e a obra paga material/serviço desse fundo ao avançar — NÃO compete
@@ -649,7 +657,7 @@ struct WorldState;
 		// cidade importadora pausava por "dono sem dinheiro" e nunca concluía,
 		// tirando a renda que paga a importação de comida — SOL/DJI/SAH). O
 		// `reserved` entra em `money_total` para a conservação valer.
-		double reserved = 0.0;         // fundo de obra ainda não gasto
+		Money reserved = Money{};      // fundo de obra ainda não gasto
 		// Materiais da receita de obra (construction_material, steel_structure,
 		// electrical_material; fábricas também industrial_machinery).
 		int material_count = 0;

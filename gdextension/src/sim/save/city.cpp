@@ -419,7 +419,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			entry["aggregate_count"] = building.aggregate_count;
 		}
 		entry["wage"] = building.wage;
-		entry["opex"] = building.opex;
+		// B3: opex e' folha monetaria (ticks) — porta unica do save.
+		money_to_save(entry["opex"], building.opex);
 		// F7: mistura de escolaridade das vagas (save v9).
 		entry["education_mix"] = Array{building.education_mix[0],
 			building.education_mix[1], building.education_mix[2]};
@@ -476,7 +477,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		block["last_day"] = ws.investment_industry_day;
 		Dictionary plants = make_object();
 		for (const Building& building : ws.buildings) {
-			if (building.margin_obs <= 0 && building.capital_stock <= 0.0
+			if (building.margin_obs <= 0 && building.capital_stock.ticks <= 0
 					&& building.idle_days <= 0 && !building.shrinking
 					&& !building.hibernated_by_b2
 					&& building.consecutive_loss_months <= 0) {
@@ -486,7 +487,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			row["margin_ema"] = building.margin_ema;
 			row["margin_obs"] = building.margin_obs;
 			row["margin_last_day"] = building.margin_last_day;
-			row["capital_stock"] = building.capital_stock;
+			money_to_save(row["capital_stock"], building.capital_stock);
 			row["consecutive_loss_months"] =
 				building.consecutive_loss_months;
 			row["shrinking"] = building.shrinking;
@@ -531,11 +532,12 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		if (project.industry_expansion) {
 			entry["industry_expansion"] = true;
 		}
-		entry["total_cost"] = project.total_cost;
-		entry["labor_cost_total"] = project.labor_cost_total;
-		entry["paid"] = project.paid;
-		entry["labor_paid"] = project.labor_paid;
-		entry["reserved"] = project.reserved;
+		// B3: as folhas monetarias da obra saem pela porta unica (ticks).
+		money_to_save(entry["total_cost"], project.total_cost);
+		money_to_save(entry["labor_cost_total"], project.labor_cost_total);
+		money_to_save(entry["paid"], project.paid);
+		money_to_save(entry["labor_paid"], project.labor_paid);
+		money_to_save(entry["reserved"], project.reserved);
 		entry["duration_days"] = project.duration_days;
 		entry["days_elapsed"] = project.days_elapsed;
 		entry["paused"] = project.paused;
@@ -1559,7 +1561,9 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		building.aggregate_count = std::max(0.0,
 			double(entry.get("aggregate_count", 0.0)));
 		building.wage = double(entry.get("wage", 0.0));
-		building.opex = double(entry.get("opex", 0.0));
+		building.opex = Money{};
+		money_from_save(entry.get("opex", 0.0), version,
+			"buildings[*].opex", building.opex);
 		// F7: mistura de escolaridade. Save v8 sem a chave: usa a da receita
 		// resolvida; primária segue o padrão do struct (quase só básico).
 		if (entry.has("education_mix")) {
@@ -1680,9 +1684,14 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 				kIndustryInvestmentMinObs);
 			building.margin_last_day = int(
 				row.get("margin_last_day", 0));
-			const double capital = double(row.get("capital_stock", 0.0));
-			building.capital_stock = std::isfinite(capital)
-				? std::max(0.0, capital) : 0.0;
+			// B3: capital_stock e' folha monetaria; ausente = 0 (save antigo),
+			// e o valor negativo nao existe (conta de reposicao).
+			building.capital_stock = Money{};
+			money_from_save(row.get("capital_stock", 0.0), version,
+				"buildings[*].capital_stock", building.capital_stock);
+			if (building.capital_stock.ticks < 0) {
+				building.capital_stock = Money{};
+			}
 			building.consecutive_loss_months = std::max(0,
 				int(row.get("consecutive_loss_months", 0)));
 			building.shrinking = bool(row.get("shrinking", false));
@@ -1798,12 +1807,19 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		project.expand_existing = bool(entry.get("expand_existing", false));
 		project.industry_expansion = bool(
 			entry.get("industry_expansion", false));
-		project.total_cost = std::max(0.0, double(entry.get("total_cost", 0.0)));
-		project.labor_cost_total = std::max(0.0,
-			double(entry.get("labor_cost_total", 0.0)));
-		project.paid = std::max(0.0, double(entry.get("paid", 0.0)));
-		project.labor_paid = std::max(0.0, double(entry.get("labor_paid", 0.0)));
-		project.reserved = std::max(0.0, double(entry.get("reserved", 0.0)));
+		// B3: folhas monetarias da obra pela porta unica (v47 FLOAT em
+		// unidades -> ticks; v48+ INT cru).
+		money_from_save(entry.get("total_cost", 0.0), version,
+			"construction_projects[*].total_cost", project.total_cost);
+		money_from_save(entry.get("labor_cost_total", 0.0), version,
+			"construction_projects[*].labor_cost_total",
+			project.labor_cost_total);
+		money_from_save(entry.get("paid", 0.0), version,
+			"construction_projects[*].paid", project.paid);
+		money_from_save(entry.get("labor_paid", 0.0), version,
+			"construction_projects[*].labor_paid", project.labor_paid);
+		money_from_save(entry.get("reserved", 0.0), version,
+			"construction_projects[*].reserved", project.reserved);
 		project.duration_days = std::max(1, int(entry.get("duration_days", 30)));
 		project.days_elapsed = std::max(0, int(entry.get("days_elapsed", 0)));
 		project.paused = bool(entry.get("paused", false));
@@ -2282,9 +2298,9 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 					project.housing_units = safe_nonneg(
 						double(p.get("units", 0.0)));
 					project.capacity = project.housing_units;
-					project.total_cost = 0.0;
-					project.reserved = 0.0;
-					project.labor_cost_total = 0.0;
+					project.total_cost = Money{};
+					project.reserved = Money{};
+					project.labor_cost_total = Money{};
 					project.material_count = 0;
 					project.duration_days = std::max(
 						1, int(p.get("days_left", 0)));

@@ -155,14 +155,15 @@ TEST_CASE("pessoas: labor_day emprega nas vagas e paga a folha") {
 	CHECK(city.pop.unemployed > 0.0);
 	CHECK(farm.workers == Approx(jobs));
 	// A folha do dia e' a do predio (sem servico) e o caixa cobre: nada atrasa.
-	CHECK(farm.paid_wages > 0.0);
-	CHECK(city.pop.wage_income == Approx(farm.paid_wages));
+	CHECK(farm.paid_wages.ticks > 0);
+	CHECK(city.pop.wage_income
+		== Approx(ogs::port_to_double(farm.paid_wages)));
 	CHECK(farm.wage_arrears == Approx(0.0));
 	// O caixa da firma paga a folha e o opex do dia (sem banco publico, o juro
 	// da safra nao e' cobrado).
 	CHECK(city.opex_revenue > 0.0);
-	CHECK(city.firm_cash == Approx(firm_before - farm.paid_wages
-		- city.opex_revenue));
+	CHECK(city.firm_cash == Approx(firm_before
+		- ogs::port_to_double(farm.paid_wages) - city.opex_revenue));
 	// A alocacao alimenta a ancora salarial do fechamento.
 	double filled = 0.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
@@ -335,7 +336,7 @@ TEST_CASE("pessoas: 240 mini-dias mantem emprego, salario e migracao") {
 	// A folha continua ancorada na parcela do trabalho do valor adicionado.
 	CHECK(wage_bill(city.pop) == Approx(labor_bill_target(world, city)));
 	CHECK(city.pop.wage_by_level[0] > 0.0);
-	CHECK(farm.paid_wages > 0.0);
+	CHECK(farm.paid_wages.ticks > 0);
 	CHECK(city.firm_cash > 0.0);
 }
 

@@ -36,7 +36,7 @@ TEST_CASE("R4a0: custo legado agregado reproduz prices.cpp bit a bit") {
 	sawmill->workers = 4.0;
 	sawmill->jobs = 6.0;
 	sawmill->wage = 2.0;
-	sawmill->opex = 30.0;
+	sawmill->opex = ogs::port_to_money(30.0);
 	portus.markets[timber].price = 30.0;
 	portus.power_cost_per_value = 0.02;
 
@@ -96,7 +96,7 @@ TEST_CASE("R4a0: regua operada diverge da nominal na industria") {
 	sawmill->workers = 2.0;
 	sawmill->jobs = 6.0;
 	sawmill->wage = 2.0;
-	sawmill->opex = 30.0;
+	sawmill->opex = ogs::port_to_money(30.0);
 	sawmill->last_utilization = 0.50;
 	portus.markets[world.product("timber")].price = 30.0;
 
@@ -129,7 +129,7 @@ TEST_CASE("R4a0: primario sem declaracao cai no observado (D3 fallback)") {
 	farm->jobs = 6.0;
 	farm->workers = 1.0;
 	farm->wage = 3.0;
-	farm->opex = 20.0;
+	farm->opex = ogs::port_to_money(20.0);
 	CHECK(world.core.unit_labor_opex(agra, meat,
 		ogs::LaborCostSource::Operated) == Approx((6.0 * 3.0 + 20.0) / 10.0));
 	// A regua nominal observada e' outra: nao ha' declaracao para copiar.
@@ -165,7 +165,7 @@ TEST_CASE("R4a0: extracao em estagio ~5% usa a regua declarada, nao a nominal") 
 	farm->jobs = 8.0;    // capacity * jobs_per_ton (oil = 0,8)
 	farm->workers = 1.0; // folha observada MENOR que os jobs declarados
 	farm->wage = 1.5;
-	farm->opex = 60.0;   // capacity * opex_per_ton (oil = 6,0)
+	farm->opex = ogs::port_to_money(60.0);   // capacity * opex_per_ton (oil = 6,0)
 	const double operating = world.core.operating_of(city, *farm);
 	CHECK(operating == Approx(0.05));
 	// D2: numerador e denominador carregam `operating` (a razao nao depende
@@ -243,7 +243,7 @@ TEST_CASE("R4a: superabundancia derruba o preco ate var_unit x 1,08 (base fora)"
 	farm->last_utilization = 1.0;
 	farm->jobs = 8.0;
 	farm->wage = 2.0;
-	farm->opex = 20.0;
+	farm->opex = ogs::port_to_money(20.0);
 	// Wheat e' primario DECLARADO: jobs/wage/opex por tonelada da tabela de
 	// engenharia, nao a folha observada (D3): 7,5*2 + 2,5 = 17,5.
 	ogs::Market& market = agra.markets[static_cast<std::size_t>(wheat)];
@@ -277,7 +277,7 @@ TEST_CASE("R4a: piso OFF continua ancorado no base (caminho legado)") {
 	farm->last_utilization = 1.0;
 	farm->jobs = 8.0;
 	farm->wage = 2.0;
-	farm->opex = 20.0;
+	farm->opex = ogs::port_to_money(20.0);
 	ogs::Market& market = agra.markets[static_cast<std::size_t>(wheat)];
 	market.price = 400.0;
 	market.stock = 100000.0;
@@ -306,7 +306,7 @@ TEST_CASE("R4a: capacidade operada ~0 congela o preco anterior sem markup") {
 	sawmill->output_scale = 1.0;
 	sawmill->jobs = 6.0;
 	sawmill->wage = 2.0;
-	sawmill->opex = 30.0;
+	sawmill->opex = ogs::port_to_money(30.0);
 	sawmill->last_utilization = 0.40;
 	sawmill->mothballed = true;  // operating_of(default) = 0 -> operated = 0
 	portus.markets[static_cast<std::size_t>(timber)].price = 30.0;
@@ -391,7 +391,7 @@ TEST_CASE("R4a: var_unit <= 0 congela e marca no_cost_floor") {
 	sawmill->last_utilization = 1.0;
 	sawmill->jobs = 0.0;
 	sawmill->wage = 0.0;
-	sawmill->opex = 0.0;  // folha/opex zero
+	sawmill->opex = ogs::Money{};  // folha/opex zero
 	portus.markets[static_cast<std::size_t>(timber)].price = 0.0;
 	portus.power_cost_per_value = 0.0;
 	ogs::Market& market = portus.markets[static_cast<std::size_t>(planks)];
@@ -436,7 +436,7 @@ TEST_CASE("R4a: CIF vinculante usa max(referencia, var_unit) no ramo normal") {
 	sawmill->last_utilization = 1.0;
 	sawmill->jobs = 6.0;
 	sawmill->wage = 2.0;
-	sawmill->opex = 30.0;
+	sawmill->opex = ogs::port_to_money(30.0);
 	portus.markets[static_cast<std::size_t>(timber)].price = 30.0;
 	portus.power_cost_per_value = 0.0;
 	ogs::Market& market = portus.markets[static_cast<std::size_t>(planks)];
@@ -477,7 +477,7 @@ TEST_CASE("R4a0: primario usa a regua DECLARADA (D3) na leitura operada") {
 	farm->workers = 4.0;
 	farm->jobs = 8.0;
 	farm->wage = 2.0;
-	farm->opex = 20.0;
+	farm->opex = ogs::port_to_money(20.0);
 
 	// Sem deposito rastreado, `depth_opex_factor` = 1,0: a tabela declara
 	// wheat = 7,5 empregos/t * 2,0 + 2,5 opex/t = 17,5.

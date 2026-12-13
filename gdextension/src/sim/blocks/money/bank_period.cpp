@@ -224,8 +224,8 @@ double city_business_daily_cost(const WorldState& ws, std::size_t city_index) {
 			const Building& building =
 				ws.buildings[static_cast<std::size_t>(bi)];
 			if (building.owner == "private" || building.owner == "state") {
-				cost += std::max(0.0, building.paid_wages)
-					+ std::max(0.0, building.paid_opex);
+				cost += std::max(0.0, port_to_double(building.paid_wages))
+					+ std::max(0.0, port_to_double(building.paid_opex));
 			}
 		}
 	}

@@ -197,7 +197,8 @@ PocketWorld::PocketWorld(bool seed_public_bank) {
 			building.capital_per_capacity = recipe.capital_per_capacity;
 			building.jobs = building.capacity * recipe.jobs_per_ton;
 			building.wage = recipe.wage;
-			building.opex = building.capacity * recipe.opex_per_ton;
+			building.opex = ogs::port_to_money(
+				building.capacity * recipe.opex_per_ton);
 			building.output_scale = 1.0;
 		}
 		eff::mature(building, false);

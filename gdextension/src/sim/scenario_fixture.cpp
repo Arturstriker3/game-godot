@@ -91,7 +91,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 		farm.input_per_output = 0.0;
 		farm.jobs = 150.0;
 		farm.wage = 2.0;
-		farm.opex = 50.0;
+		farm.opex = port_to_money(50.0);
 		// D-125: fazenda do cenário de validação é pré-existente (madura).
 		eff::mature(farm, true);
 		ws.buildings.push_back(farm);
@@ -111,7 +111,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 		farm.input_per_output = 0.0;
 		farm.jobs = 150.0;
 		farm.wage = 2.0;
-		farm.opex = 50.0;
+		farm.opex = port_to_money(50.0);
 		eff::mature(farm, true);
 		ws.buildings.push_back(farm);
 	}

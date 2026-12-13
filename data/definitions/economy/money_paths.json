@@ -120,6 +120,7 @@
     {"path": "construction_projects[*].labor_cost_total", "role": "memo"},
     {"path": "buildings[*].opex", "role": "accumulator"},
     {"path": "buildings[*].wage_arrears", "role": "obligation"},
+    {"path": "buildings[*].capital_stock", "role": "memo"},
     {"path": "service_businesses[*].capital", "role": "memo"},
     {"path": "service_businesses[*].capital_left", "role": "memo"},
     {"path": "service_businesses[*].revenue", "role": "accumulator"},

@@ -47,7 +47,7 @@ ogs::Building* add_factory(ogs::test::PocketWorld& world,
 	building.capital_per_capacity = 1000.0;
 	building.jobs = capacity;
 	building.wage = 1.0;
-	building.opex = capacity;
+	building.opex = ogs::port_to_money(capacity);
 	building.output_scale = 1.0;
 	building.utilization = 1.0;
 	building.workers = capacity * 0.5;
@@ -63,12 +63,13 @@ void enable_industry(ogs::test::PocketWorld& world) {
 
 void seed_book(ogs::Building& building, double revenue, double wages,
 		double input, double opex) {
-	building.revenue = revenue;
-	building.paid_wages = wages;
-	building.input_value = input;
-	building.paid_opex = opex;
-	building.costs = wages + input + opex;
-	building.profit = revenue - building.costs;
+	building.revenue = ogs::port_to_money(revenue);
+	building.paid_wages = ogs::port_to_money(wages);
+	building.input_value = ogs::port_to_money(input);
+	building.paid_opex = ogs::port_to_money(opex);
+	building.costs = building.paid_wages + building.input_value
+		+ building.paid_opex;
+	building.profit = building.revenue - building.costs;
 }
 
 ogs::Group& group_by_id(ogs::test::PocketWorld& world, const std::string& id) {
@@ -141,7 +142,7 @@ TEST_CASE("FB2: EMA por planta semeia na primeira observacao e usa 1/30") {
 	CHECK(factory->margin_ema == Approx(0.50 + (0.75 - 0.50) / 30.0));
 	CHECK(factory->margin_obs == 2);
 	// Receita zero/NaN nao atualiza a EMA.
-	factory->revenue = 0.0;
+	factory->revenue = ogs::Money{};
 	world.core.industry_investment_observe(world.ws.cities[0]);
 	CHECK(factory->margin_ema == Approx(0.50 + (0.75 - 0.50) / 30.0));
 	CHECK(factory->margin_obs == 2);
@@ -192,7 +193,7 @@ TEST_CASE("FB2: funding de caixa conserva o dinheiro e cria a expansao") {
 	CHECK(project.industry_expansion);
 	CHECK(project.expand_existing);
 	CHECK(project.capacity == Approx(10.0));
-	CHECK(project.total_cost == Approx(capital));
+	CHECK(project.total_cost == ogs::port_to_money(capital));
 	CHECK(world.core.money_total() == Approx(before));
 	CHECK(city.industry_investment_started == 1);
 	CHECK(city.industry_investment_capex_total == Approx(capital));
@@ -221,7 +222,7 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 		"planks", 100.0);
 	ogs::City& city = world.ws.cities[0];
 	factory->capital_per_capacity = 1000.0;
-	factory->capital_stock = 100'000.0;
+	factory->capital_stock = ogs::port_to_money(100'000.0);
 	factory->jobs = 100.0;
 	factory->workers = 50.0;
 	factory->margin_obs = 0;
@@ -229,7 +230,8 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 	world.core.industry_investment_monthly(city);
 	const double monthly = ogs::kIndustryInvestmentDepreciationEquipment / 12.0;
 	CHECK(factory->capacity == Approx(100.0 * (1.0 - monthly)));
-	CHECK(factory->capital_stock == Approx(100'000.0 * (1.0 - monthly)));
+	CHECK(ogs::port_to_double(factory->capital_stock)
+		== Approx(100'000.0 * (1.0 - monthly)));
 	CHECK(factory->jobs == Approx(100.0 * (1.0 - monthly)));
 	CHECK(city.industry_depreciation_month > 0.0);
 	CHECK(city.industry_depreciation_due > 0.0);
@@ -237,7 +239,7 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 	ogs::Building* second = add_factory(world, "AGRA_FACTORY_2", "AGRA",
 		"planks", 100.0);
 	second->capital_per_capacity = 1000.0;
-	second->capital_stock = 100'000.0;
+	second->capital_stock = ogs::port_to_money(100'000.0);
 	second->margin_obs = 0;
 	city.firm_cash = 0.0;
 	city.pop.savings = 0.0;
@@ -262,7 +264,8 @@ TEST_CASE("B4 call-site: manutencao de meio tick era recusada DEPOIS do debito e
 		"planks", 100.0);
 	factory->owner = "state";  // unico dono cujo debito quantiza em ticks
 	factory->capital_per_capacity = 250.1521;
-	factory->capital_stock = 100.0 * factory->capital_per_capacity;
+	factory->capital_stock = ogs::port_to_money(
+		100.0 * factory->capital_per_capacity);
 	factory->margin_obs = 0;
 	ogs::City& city = world.ws.cities[0];
 	const double maintenance = ogs::investment_industry::maintenance_cost(
@@ -358,7 +361,7 @@ TEST_CASE("FB2: bordas - cpc degenerado, NaN e fila") {
 	ogs::Building* factory = add_factory(world, "AGRA_FACTORY", "AGRA",
 		"planks", 10.0);
 	factory->capital_per_capacity = 1.0;
-	factory->capital_stock = 0.0;
+	factory->capital_stock = ogs::Money{};
 	const double capacity = factory->capacity;
 	world.core.industry_investment_monthly(world.ws.cities[0]);
 	CHECK(factory->capacity < capacity);
@@ -467,7 +470,7 @@ TEST_CASE("FB2: save/load roundtrip preserva o bloco industrial") {
 	factory->margin_ema = 0.123;
 	factory->margin_obs = ogs::kIndustryInvestmentMinObs;
 	factory->margin_last_day = 7;
-	factory->capital_stock = 9000.0;
+	factory->capital_stock = ogs::port_to_money(9000.0);
 	factory->consecutive_loss_months = 2;
 	factory->shrinking = true;
 	factory->idle_days = 4;
@@ -493,7 +496,7 @@ TEST_CASE("FB2: save/load roundtrip preserva o bloco industrial") {
 	REQUIRE(loaded != nullptr);
 	CHECK(loaded->margin_ema == Approx(0.123));
 	CHECK(loaded->margin_obs == ogs::kIndustryInvestmentMinObs);
-	CHECK(loaded->capital_stock == Approx(9000.0));
+	CHECK(ogs::port_to_double(loaded->capital_stock) == Approx(9000.0));
 	CHECK(loaded->consecutive_loss_months == 2);
 	CHECK(loaded->shrinking);
 	CHECK(loaded->idle_days == 4);
@@ -568,7 +571,7 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	mill->capacity = ogs::kIndustryInvestmentMinCapacity;
 	mill->jobs = mill->capacity;
 	mill->workers = 0.0;
-	mill->capital_stock = 0.0;
+	mill->capital_stock = ogs::Money{};
 	mill->margin_ema = -0.10;
 	mill->consecutive_loss_months = ogs::kIndustryInvestmentShrinkMonths;
 	mill->shrinking = false;
@@ -620,9 +623,9 @@ TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
 	// custo = folha + opex + insumo. Receita 2.000 e custo 1.000 => lucro
 	// privado 1.000. Nao ha planta estatal, entao o lucro estatal e' zero.
 	city.revenue_by_product[priv->output_product] = ogs::port_to_money(2000.0);
-	priv->paid_wages = 1000.0;
-	priv->paid_opex = 0.0;
-	priv->input_value = 0.0;
+	priv->paid_wages = ogs::port_to_money(1000.0);
+	priv->paid_opex = ogs::Money{};
+	priv->input_value = ogs::Money{};
 	// A depreciação não monetária do b2 consome metade do lucro: o total
 	// positivo fica 500, abaixo do lucro privado (1000). Sem o teto em [0,1]
 	// da fatia privada, a parcela estatal vira −500 e o crédito de

@@ -367,11 +367,13 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			building.capital_per_capacity = recipe.capital_per_capacity;
 			building.jobs = building.capacity * recipe.jobs_per_ton;
 			building.wage = recipe.wage;
-			building.opex = building.capacity * recipe.opex_per_ton;
+			building.opex = ogs::port_to_money(
+				building.capacity * recipe.opex_per_ton);
 		}
 		building.jobs = number(row, "jobs", building.jobs);
 		building.wage = number(row, "wage", building.wage);
-		building.opex = money_units(row, "opex", building.opex);
+		building.opex = ogs::port_to_money(money_units(row, "opex",
+			ogs::port_to_double(building.opex)));
 		// F9.3: livro do predio declarado (andaime do credito). O limite usa o
 		// patrimonio do grupo, que soma `capital_per_capacity x capacidade`;
 		// a fixture declara o valor para o caso ser verificavel no papel. Sem
@@ -382,7 +384,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// do grupo usa a cobertura de juros sobre o lucro medido; as fases de
 		// producao/comercio nao rodam no bloco, entao a fixture declara o valor.
 		// Sem a chave, o default do struct (0) continua valendo.
-		building.profit = number(row, "profit", building.profit);
+		building.profit = ogs::port_to_money(number(row, "profit",
+			ogs::port_to_double(building.profit)));
 		eff::mature(building, false);
 		ws.buildings.push_back(std::move(building));
 	}
@@ -915,8 +918,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				static_cast<double>(target->refinery_mode)));
 			target->ramp_days = static_cast<int>(number(row, "ramp_days",
 				static_cast<double>(target->ramp_days)));
-			target->capital_stock = number(row, "capital_stock",
-				target->capital_stock);
+			target->capital_stock = ogs::port_to_money(number(row,
+				"capital_stock", ogs::port_to_double(
+					target->capital_stock)));
 			City& owner_city = city_by_id(target->city);
 			const save::Value& stage = field(row, "stage");
 			if (stage.get_type() != save::Value::NIL

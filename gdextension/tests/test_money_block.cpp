@@ -140,7 +140,7 @@ TEST_CASE("dinheiro: fixture money_1n carrega nacao, cidades, bancos, orcamento 
 	const ogs::Building* mill = world.building("BANK_MILL");
 	REQUIRE(mill != nullptr);
 	CHECK(mill->owner == "national:AAA_FIRMS");
-	CHECK(mill->profit == 10.0);
+	CHECK(ogs::port_to_double(mill->profit) == Approx(10.0));
 }
 
 TEST_CASE("dinheiro: a fixture money_1n declara as folhas monetarias em TICKS (INT)") {

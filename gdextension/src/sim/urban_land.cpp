@@ -41,7 +41,8 @@ inline double committed_cost(const WorldState& ws, const std::string& city_id,
 			: owner == "private" ? project.owner == "private"
 			: !project.group_id.empty() && project.group_id == owner;
 		if (match) {
-			committed += std::max(0.0, project.total_cost - project.paid);
+			committed += std::max(0.0, port_to_double(project.total_cost)
+				- port_to_double(project.paid));
 		}
 	}
 	return committed;
@@ -167,7 +168,7 @@ void reshape_high_density_materials(WorldState& ws, SimCore& core,
 		return;
 	}
 	const double target = kConstructionMaterialShare
-		* std::max(0.0, project.total_cost);
+		* std::max(0.0, port_to_double(project.total_cost));
 	const double scale = target / value_after;
 	for (int m = 0; m < project.material_count; ++m) {
 		project.material_qty[m] *= scale;
@@ -702,14 +703,18 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index, int zo
 	const double size_scale = distance_factor(land);
 	project.capacity = (action == URBAN_EXPAND
 		? area_km2 * kUrbanKm2ToConstructionUnits : 1.0) * size_scale;
-	project.total_cost = cost;
-	project.reserved = cost;
 	project.urban_action = action;
 	project.kind = CONSTRUCTION_URBAN_INFRA;
 	project.urban_zone = zone;
 	project.urban_km2 = area_km2;
+	// B3: a obra vale o EFETIVO debitado; a mesma quantizacao alimenta o
+	// caixa do pagador e o fundo reservado (bens == dinheiro).
 	if (payer != nullptr) {
-		payer->cash = std::max(0.0, payer->cash) - cost;
+		const Money cost_ticks = port_to_money_bounded(cost,
+			std::max(0.0, payer->cash));
+		payer->cash -= port_to_double(cost_ticks);
+		project.total_cost = cost_ticks;
+		project.reserved = cost_ticks;
 	} else if (commit_owner == "state") {
 		// B4: o contador municipal nunca fica negativo. O gate acima ja' exige
 		// orcamento >= custo; aqui so' a fracao de tick pode reduzir o efetivo.
@@ -722,10 +727,12 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index, int zo
 			}
 			return false;
 		}
-		project.total_cost = paid_cost;
-		project.reserved = paid_cost;
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	} else {
-		city.firm_pay(cost, City::kR1Invest);
+		const double paid_cost = city.firm_pay(cost, City::kR1Invest);
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	}
 	core.add_construction_project(project);
 	// MID→HIGH: a receita de obra troca para aço/elétrica (mesma fração do

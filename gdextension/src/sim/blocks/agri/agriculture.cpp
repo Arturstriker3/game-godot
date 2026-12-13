@@ -689,10 +689,16 @@ void SimCore::phase_agriculture() {
 			market.stock -= bought;
 			market.demand += bought;
 			market.sold += bought;
-			city.revenue_by_product[fert] += port_to_money(bought * price);
+			// B3: o valor do fertilizante e' quantizado UMA vez e a MESMA
+			// fatia entra na receita do fornecedor e no custo das fazendas
+			// (rateio por maior-resto pela capacidade da cultura).
+			const Money fert_value = port_to_money(bought * price);
+			city.revenue_by_product[fert] += fert_value;
 			// Custo do insumo atribuído às fazendas da cultura na
 			// cidade, na proporção da capacidade (mesmo critério da
 			// contabilidade para a receita do produto).
+			std::vector<int> farms;
+			std::vector<double> farm_weights;
 			double total_capacity = 0.0;
 			for (const int bi : ws_.buildings_by_city[city_index]) {
 				const Building& building =
@@ -700,22 +706,21 @@ void SimCore::phase_agriculture() {
 				if (building.output_product == plan.product
 						&& building.recipe < 0
 						&& building.input_product < 0) {
-					total_capacity += building.capacity
+					const double weight = building.capacity
 						* building.output_scale;
+					total_capacity += weight;
+					if (weight > 0.0) {
+						farms.push_back(bi);
+						farm_weights.push_back(weight);
+					}
 				}
 			}
-			if (total_capacity > 0.0) {
-				for (const int bi : ws_.buildings_by_city[city_index]) {
-					Building& building =
-						ws_.buildings[static_cast<std::size_t>(bi)];
-					if (building.output_product != plan.product
-							|| building.recipe >= 0
-							|| building.input_product >= 0) {
-						continue;
-					}
-					building.input_value += bought * price
-						* (building.capacity * building.output_scale
-							/ total_capacity);
+			if (total_capacity > 0.0 && !farms.empty()) {
+				const std::vector<Money> parts =
+					split_largest_remainder(fert_value, farm_weights);
+				for (std::size_t slot = 0; slot < farms.size(); ++slot) {
+					ws_.buildings[static_cast<std::size_t>(farms[slot])]
+						.input_value += parts[slot];
 				}
 			}
 		}

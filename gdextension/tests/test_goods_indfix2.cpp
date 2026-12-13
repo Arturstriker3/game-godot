@@ -73,7 +73,7 @@ ogs::Building* add_plant(ogs::WorldState& ws, const std::string& id,
 	building.jobs = capacity * 8.0;
 	building.workers = building.jobs;
 	building.wage = 2.0;
-	building.opex = capacity * 2.0;
+	building.opex = ogs::port_to_money(capacity * 2.0);
 	building.utilization = 0.0;
 	building.last_utilization = 1.0;
 	building.production_efficiency = 1.0;

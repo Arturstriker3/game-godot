@@ -159,7 +159,7 @@ TEST_CASE("R1c: socorro automatico da planta estrategica morre sob a flag") {
 		REQUIRE(farm != nullptr);
 		farm->owner = "state";
 		farm->strategic = true;
-		farm->paid_wages = 100.0;
+		farm->paid_wages = ogs::port_to_money(100.0);
 	}
 	off.core.set_regional_cash(true);
 	on.core.set_regional_cash(true);

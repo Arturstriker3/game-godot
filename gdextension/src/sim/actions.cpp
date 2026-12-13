@@ -43,7 +43,8 @@ double committed_construction(const WorldState& ws, const std::string& city_id,
 			: owner == "private" ? project.owner == "private"
 			: !project.group_id.empty() && project.group_id == owner;
 		if (match) {
-			committed += std::max(0.0, project.total_cost - project.paid);
+			committed += std::max(0.0, port_to_double(project.total_cost)
+				- port_to_double(project.paid));
 		}
 	}
 	return committed;
@@ -132,14 +133,16 @@ InvestResult action_invest(WorldState& ws, SimCore& core,
 	}
 	project.jobs = building->jobs * (capacity_added / std::max(1e-9, building->capacity));
 	project.wage = building->wage;
-	project.opex = building->opex * (capacity_added / std::max(1e-9, building->capacity));
+	project.opex = port_to_double(building->opex)
+		* (capacity_added / std::max(1e-9, building->capacity));
 	project.expand_existing = true;
-	project.total_cost = amount;
 	// §15 calibração: reserva o capital da obra no início (investimento).
-	project.reserved = amount;
-	city->firm_pay(amount, City::kR1Invest);
+	// B3: o orcamento da obra e' o EFETIVO debitado (mesmo Money).
+	const double paid = city->firm_pay(amount, City::kR1Invest);
+	project.total_cost = port_to_money(paid);
+	project.reserved = project.total_cost;
 	core.add_construction_project(project);
-	result.invested = amount;
+	result.invested = paid;
 	result.capacity_added = capacity_added;
 	result.project_id = project.id;
 	return result;
@@ -277,7 +280,7 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 			? std::max(1.0, cost / capacity) : kCapitalPerCapacity;
 		building.jobs = jobs;
 		building.wage = wage;
-		building.opex = opex;
+		building.opex = port_to_money(opex);
 		// D-125: eficiência de produção por construção. Planta de BOOTSTRAP é
 		// estoque pré-existente do ano-base (nasce madura, com equipamento);
 		// construção instantânea de teste/obra nova nasce com a curva baixa da
@@ -382,13 +385,13 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 	project.jobs = jobs;
 	project.wage = wage;
 	project.opex = opex;
-	project.total_cost = cost;
 	// §15 calibração: reserva o capital da obra no início (investimento, não
 	// caixa de giro). O dono debita o custo total e a obra paga material/serviço
 	// do fundo reservado — não pausa por liquidez temporária (a folha/opex da
 	// fazenda deficitária não consome o capital já comprometido com a obra).
 	// O `reserved` entra em money_total, então a conservação vale.
-	project.reserved = cost;
+	project.total_cost = port_to_money(cost);
+	project.reserved = project.total_cost;
 	if (state_owned) {
 		// B4/B5: o contador municipal debita pela porta unica (ticks). A obra
 		// passa a valer EXATAMENTE o que foi debitado (bens == dinheiro); o
@@ -398,14 +401,17 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 			result.error = "orçamento insuficiente";
 			return result;
 		}
-		project.total_cost = paid_cost;
-		project.reserved = paid_cost;
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	} else {
-		city->firm_pay(cost, City::kR1Invest);
+		// B3: o reservado e' o EFETIVO debitado (mesmo Money).
+		const double paid_cost = city->firm_pay(cost, City::kR1Invest);
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	}
 	core.add_construction_project(project);
 	result.created = true;
-	result.cost = state_owned ? project.total_cost : cost;
+	result.cost = port_to_double(project.total_cost);
 	result.project_id = id;
 	return result;
 }
@@ -587,7 +593,7 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 		building.capital_per_capacity = capital_per_capacity;
 		building.jobs = jobs;
 		building.wage = wage;
-		building.opex = opex;
+		building.opex = port_to_money(opex);
 		for (int level = 0; level < kEducationLevels; ++level) {
 			building.education_mix[level] = education_mix[level];
 		}
@@ -680,10 +686,11 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 	}
 	project.local_share = local_share;
 	project.partner_group = partner != nullptr ? partner->id : std::string();
-	project.total_cost = owner_cost;
 	// §15 calibração: reserva o capital da obra no início (investimento).
-	project.reserved = owner_cost;
-	group->pay_cash(owner_cost);
+	// B3: o reservado e' o EFETIVO debitado do grupo (mesmo Money).
+	const double paid_owner = group->pay_cash(owner_cost);
+	project.total_cost = port_to_money(paid_owner);
+	project.reserved = project.total_cost;
 	core.add_construction_project(project);
 	result.created = true;
 	result.cost = cost;
@@ -870,13 +877,13 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	project.jobs = building->jobs * (capacity_added
 		/ std::max(1e-9, building->capacity));
 	project.wage = building->wage;
-	project.opex = building->opex * (capacity_added
+	project.opex = port_to_double(building->opex) * (capacity_added
 		/ std::max(1e-9, building->capacity));
 	project.expand_existing = true;
 	project.deepen_stage = stage;
-	project.total_cost = cost;
+	project.total_cost = port_to_money(cost);
 	// Mesma regra do §15: o capital da obra é reservado no início.
-	project.reserved = cost;
+	project.reserved = project.total_cost;
 	owner_pay(ws, owner, cost);
 	core.add_construction_project(project);
 	result.started = true;
@@ -938,8 +945,8 @@ DemolishResult action_demolish(WorldState& ws, SimCore& core,
 	// Sucata = book x 30% (reusa o desagio declarado da D-126). Sem
 	// `capital_stock` (planta de save antigo), o book e' capacidade x cpc.
 	const double cpc = std::max(0.0, building->capital_per_capacity);
-	const double book = building->capital_stock > 1e-9
-		? building->capital_stock
+	const double book = building->capital_stock.ticks > 0
+		? port_to_double(building->capital_stock)
 		: std::max(0.0, building->capacity) * cpc;
 	const double share = std::clamp(ws.crisis.auction_discount, 0.0, 1.0);
 	const double scrap = book * share;
@@ -1048,8 +1055,8 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 		result.error = "orçamento insuficiente";
 		return result;
 	}
-	project.total_cost = paid_cost;
-	project.reserved = paid_cost;
+	project.total_cost = port_to_money(paid_cost);
+	project.reserved = port_to_money(paid_cost);
 	core.add_construction_project(project);
 	result.started = true;
 	result.cost = paid_cost;
@@ -1199,8 +1206,6 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	project.kind = CONSTRUCTION_STORAGE;
 	project.storage_type = type;
 	project.storage_capacity_t = tons;
-	project.total_cost = cost;
-	project.reserved = cost;
 	project.created_day = ws.day;
 	if (government) {
 		// B4/B5: o fundo reservado e' exatamente o debito efetivo do contador.
@@ -1209,14 +1214,17 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 			result.error = "capital insuficiente";
 			return result;
 		}
-		project.total_cost = paid_cost;
-		project.reserved = paid_cost;
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	} else {
-		city->firm_pay(cost, City::kR1Invest);
+		// B3: o reservado e' o EFETIVO debitado (mesmo Money).
+		const double paid_cost = city->firm_pay(cost, City::kR1Invest);
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	}
 	core.add_construction_project(project);
 	result.started = true;
-	result.cost = project.total_cost;
+	result.cost = port_to_double(project.total_cost);
 	result.capacity_added = tons;
 	result.duration_days = project.duration_days;
 	result.project_id = project.id;

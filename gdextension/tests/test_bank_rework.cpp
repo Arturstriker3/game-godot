@@ -404,7 +404,7 @@ TEST_CASE("B4: sweep do grupo com caixa fracionario nunca deixa o caixa negativo
 	bool measured = false;
 	for (ogs::Building& building : world.ws.buildings) {
 		if (building.owner == "national:" + group.id && !measured) {
-			building.paid_wages = 1.0;
+			building.paid_wages = ogs::port_to_money(1.0);
 			measured = true;
 		}
 	}
@@ -1210,7 +1210,7 @@ std::string lend_choice(bool private_first, double pub_cash,
 	ogs::Building* sawmill = world.building("PORTUS_SAWMILL");
 	REQUIRE(sawmill != nullptr);
 	sawmill->capital_per_capacity = 1000.0;
-	sawmill->profit = 1000.0;
+	sawmill->profit = ogs::port_to_money(1000.0);
 	// Capacidade = equity/0,10 - loans; liquidez = cash/0,10 - D_t.
 	pub.loans = ogs::port_to_money(1000.0);
 	pub.deposits = ogs::port_to_money(1000.0);
@@ -2168,7 +2168,7 @@ void base(ogs::test::PocketWorld& world) {
 	pub.capital_ratio_target = 0.10;
 	// Lucro declarado alto: o teto de credito do grupo nao corta o pedido.
 	for (ogs::Building& building : world.ws.buildings) {
-		building.profit = 1e9;
+		building.profit = ogs::port_to_money(1e9);
 	}
 	ogs::deposit::link(world.ws);
 }
@@ -2612,7 +2612,7 @@ void add_hibernated_mine(ogs::test::PocketWorld& world, const std::string& id,
 	mine.workers = 0.0;
 	mine.utilization = 0.0;
 	mine.output_scale = 1.0;
-	mine.opex = opex;
+	mine.opex = ogs::port_to_money(opex);
 	mine.wage = 0.0;
 	mine.ramp_days = 0;
 	mine.transition_days = 0;
@@ -2764,7 +2764,7 @@ TEST_CASE("S12 (R6): dimensionamento do credito de capacidade") {
 		// Planta hibernada: lucro do dia 0. O limite CLASSICO fica 0; e' o
 		// limite de CAPACIDADE que abre o credito.
 		for (ogs::Building& building : world.ws.buildings) {
-			building.profit = 0.0;
+			building.profit = ogs::Money{};
 		}
 		const ogs::balance::GroupSheet sheet =
 			ogs::balance::group_sheet(world.ws, *c.group);
@@ -2925,8 +2925,8 @@ TEST_CASE(
 	CHECK(group.cash < 1.0 / static_cast<double>(ogs::kMoneyScale));
 
 	// 2. Producao/receita: o mes produz e o dinheiro entra no caixa do grupo.
-	c.mine->revenue = 500.0;
-	c.mine->profit = 380.0;
+	c.mine->revenue = ogs::port_to_money(500.0);
+	c.mine->profit = ogs::port_to_money(380.0);
 	group.cash += 60.0;
 
 	// 3. Amortizacao por FRACAO DE RECEITA (§12.3.4): 50% do excedente ao giro.

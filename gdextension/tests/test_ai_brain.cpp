@@ -740,7 +740,7 @@ TEST_CASE("G1: construction_days da receita entra na obra e no forecast") {
 		project.recipe = recipe_index;
 		project.capacity = capacity;
 		project.jobs = 4.0;
-		project.total_cost = 1000.0;
+		project.total_cost = ogs::port_to_money(1000.0);
 		world.core.add_construction_project(project);
 		return project.duration_days;
 	};

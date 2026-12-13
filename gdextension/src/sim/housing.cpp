@@ -680,8 +680,12 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	project.input_product = -1;
 	project.kind = CONSTRUCTION_HOUSING;
 	project.capacity = units;
-	project.total_cost = total_cost;
-	project.reserved = total_cost;  // o add sobrescreve: total − terra
+	// B3: quantiza o custo UMA vez; o mesmo Money vai ao projeto e ao caixa
+	// do pagador (o add sobrescreve reserved: total − terra).
+	const Money cost_ticks = port_to_money(total_cost);
+	const double cost_units = port_to_double(cost_ticks);
+	project.total_cost = cost_ticks;
+	project.reserved = cost_ticks;
 	project.housing_owner = owner;
 	project.housing_density = d;
 	project.housing_tier = t;
@@ -691,12 +695,12 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	if (owner == HOUSING_PROJECT_SELF) {
 		// B2: a autoconstrução sai da poupança das famílias rateada pelos
 		// quintis (a soma dos estratos acompanha o escalar).
-		core.charge_households(city.pop, total_cost);
+		core.charge_households(city.pop, cost_units);
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
 		ws.city_gov[city_index].cash =
-			safe_nonneg(ws.city_gov[city_index].cash) - total_cost;
+			safe_nonneg(ws.city_gov[city_index].cash) - cost_units;
 	} else {
-		city.firm_pay(total_cost, City::kR1Invest);
+		city.firm_pay(cost_units, City::kR1Invest);
 	}
 	core.add_construction_project(project);
 	return true;

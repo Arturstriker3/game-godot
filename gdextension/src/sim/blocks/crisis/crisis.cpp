@@ -103,7 +103,7 @@ double building_daily_cost(const Building& building) {
 	if (building.recipe >= 0 || building.input_product >= 0) {
 		operating = std::clamp(building.last_utilization, 0.05, 1.0);
 	}
-	return std::max(0.0, building.opex) * operating
+	return std::max(0.0, port_to_double(building.opex)) * operating
 		+ std::max(0.0, building.jobs) * std::max(0.0, building.wage)
 			* operating;
 }
@@ -1680,12 +1680,12 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 			}
 		}
 		if (building.mothballed) {
-			const double maintenance = std::max(0.0, building.opex)
+			const double maintenance = std::max(0.0, port_to_double(building.opex))
 				* std::clamp(ws.crisis.mothball_opex_share, 0.0, 1.0);
 			const double paid = debit_owner(ws, *city, building, maintenance);
 			if (paid > 0.0) {
 				city->service_receive(paid);
-				building.paid_opex = paid;
+				building.paid_opex = port_to_money(paid);
 			}
 			if (paid + 1e-9 < maintenance) {
 				building.mothball_unpaid_days += 1;
@@ -1703,7 +1703,7 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 						city->markets[building.output_product].demand))
 				: 0.0;
 			const double unit = std::max(0.0, building.capacity) > 1e-9
-				? (std::max(0.0, building.opex)
+				? (std::max(0.0, port_to_double(building.opex))
 					+ std::max(0.0, building.jobs)
 						* std::max(0.0, building.wage))
 					/ std::max(0.0, building.capacity)

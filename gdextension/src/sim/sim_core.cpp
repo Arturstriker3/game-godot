@@ -752,7 +752,7 @@ double SimCore::money_total() const {
 	// início) é dinheiro do mundo — soma para a conservação valer entre o débito
 	// (na decisão) e o pagamento incremental (no tick).
 	for (const ConstructionProject& project : ws_.construction_projects) {
-		total += project.reserved;
+		total += port_to_double(project.reserved);
 	}
 	// §19 W2/W3: caixa da prefeitura (inclui aluguel pago a dono público) e
 	// fundo das obras urbanas ainda não pagos — dinheiro do mundo.
@@ -799,7 +799,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 	}
 	double projects = 0.0;
 	for (const ConstructionProject& project : ws_.construction_projects) {
-		projects += project.reserved;
+		projects += port_to_double(project.reserved);
 	}
 	std::fprintf(stdout,
 		"[bucket-trace] day=%d label=%s total=%.6f transport=%.6f"
@@ -1283,13 +1283,13 @@ void SimCore::phase_reset() {
 	for (Building& building : ws_.buildings) {
 		building.workers = 0.0;
 		building.utilization = 0.0;
-		building.revenue = 0.0;
-		building.input_value = 0.0;
-		building.costs = 0.0;
-		building.profit = 0.0;
-		building.paid_wages = 0.0;
-		building.paid_opex = 0.0;
-		building.royalty_paid = 0.0;
+		building.revenue = Money{};
+		building.input_value = Money{};
+		building.costs = Money{};
+		building.profit = Money{};
+		building.paid_wages = Money{};
+		building.paid_opex = Money{};
+		building.royalty_paid = Money{};
 		// §2.1 (R6): diagnostics diarios da manutencao. Zerar aqui garante que
 		// OFF nunca publica soma de dias; a fase de manutencao reescreve com a
 		// flag. `maintenance_unpaid_days`/`maintenance_delinquent` persistem
@@ -1326,13 +1326,22 @@ void SimCore::phase_accounting() {
 		// do lote (`byproduct_qty / yield`). Antes, diesel/querosene vendidos
 		// ficavam sem dono e a refinaria aparecia com prejuízo de −39,39/t
 		// (diagnóstico t141): ela fechava mesmo com os três graus vendáveis.
-		std::array<double, kMaxProducts> revenue_capacity_by_output{};
+		// B3: a receita da cidade por produto (Money) e' rateada entre as
+		// plantas desse produto por MAIOR-RESTO — a soma das fatias E' a
+		// receita do produto, sem sobra de arredondamento. O peso continua a
+		// capacidade efetiva do dia (D-086) e a co-producao equivalente
+		// (D-124: a saida extra do mesmo lote pertence a quem produziu o lote).
+		std::array<std::vector<std::pair<int, double>>, kMaxProducts>
+			revenue_weights;
 		for (const int bi : local_buildings) {
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
 			const double effective = effective_capacity(building);
 			capacity_by_output[building.output_product] += effective;
-			revenue_capacity_by_output[building.output_product] += effective;
+			if (effective > 0.0) {
+				revenue_weights[static_cast<std::size_t>(
+					building.output_product)].push_back({bi, effective});
+			}
 			if (building.recipe < 0
 					|| building.recipe >= static_cast<int>(ws_.recipes.size())) {
 				continue;
@@ -1348,50 +1357,42 @@ void SimCore::phase_accounting() {
 						|| product == building.output_product) {
 					continue;
 				}
-				revenue_capacity_by_output[product] += effective
+				const double extra = effective
 					* recipe.byproduct_qty[slot] / recipe.yield;
+				if (extra > 0.0) {
+					revenue_weights[static_cast<std::size_t>(product)]
+						.push_back({bi, extra});
+				}
+			}
+		}
+		for (std::size_t product = 0;
+				product < revenue_weights.size(); ++product) {
+			const std::vector<std::pair<int, double>>& weights =
+				revenue_weights[product];
+			if (weights.empty()) {
+				continue;
+			}
+			std::vector<double> share_weights;
+			share_weights.reserve(weights.size());
+			for (const std::pair<int, double>& weight : weights) {
+				share_weights.push_back(weight.second);
+			}
+			const std::vector<Money> parts = split_largest_remainder(
+				city.revenue_by_product[product], share_weights);
+			for (std::size_t slot = 0; slot < weights.size(); ++slot) {
+				ws_.buildings[static_cast<std::size_t>(weights[slot].first)]
+					.revenue += parts[slot];
 			}
 		}
 		for (const int bi : local_buildings) {
 			Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
-			const double effective = effective_capacity(building);
-			const double main_capacity =
-				revenue_capacity_by_output[building.output_product];
-			const double share = main_capacity > 0.0
-				? effective / main_capacity : 0.0;
-			building.revenue = port_to_double(
-				city.revenue_by_product[building.output_product]) * share;
-			// D-124 (F0): a receita das saídas extras do MESMO lote pertence à
-			// firma que produziu o lote, na proporção do que ela ofertou do
-			// produto (a mesma regra de capacidade acima). É reatribuição de
-			// receita já recebida pela cidade — nenhum dinheiro é criado.
-			if (building.recipe >= 0
-					&& building.recipe < static_cast<int>(ws_.recipes.size())) {
-				const Recipe& recipe =
-					ws_.recipes[static_cast<std::size_t>(building.recipe)];
-				if (recipe.yield > 0.0) {
-					for (int slot = 0; slot < recipe.byproduct_count; ++slot) {
-						const int product = recipe.byproducts[slot];
-						if (product < 0 || product >= ws_.products
-								|| product == building.output_product) {
-							continue;
-						}
-						const double product_capacity =
-							revenue_capacity_by_output[product];
-						if (product_capacity <= 0.0) {
-							continue;
-						}
-						const double co_share = effective
-							* recipe.byproduct_qty[slot] / recipe.yield
-							/ product_capacity;
-						building.revenue += port_to_double(
-							city.revenue_by_product[product]) * co_share;
-					}
-				}
-			}
+			// O custo do dia e' a soma das folhas monetarias ja' pagas + o
+			// accrual de manutencao (nao monetario; quantizado na porta).
 			building.costs = building.paid_wages + building.paid_opex
-				+ building.input_value + building.maintenance_cost_today;
+				+ building.input_value
+				+ port_to_money(std::max(0.0,
+					building.maintenance_cost_today));
 			building.profit = building.revenue - building.costs;
 		}
 		// Planta estratégica (bootstrap industrial §12.3): enquanto a demanda
@@ -1405,13 +1406,15 @@ void SimCore::phase_accounting() {
 			for (const int bi : local_buildings) {
 				Building& building =
 					ws_.buildings[static_cast<std::size_t>(bi)];
-				if (!building.strategic || building.profit >= 0.0) {
+				if (!building.strategic || building.profit.ticks >= 0) {
 					continue;
 				}
-				const double subsidy = treasury::take_budget(city,
+				// B3: a planta recebe exatamente o que o contador cobre (o
+				// MESMO Money); o resto do prejuizo fica com a firma.
+				const Money subsidy = treasury::take_budget_money(city,
 					-building.profit);
-				if (subsidy > 0.0) {
-					city.firm_receive(subsidy);
+				if (subsidy.ticks > 0) {
+					city.firm_receive(port_to_double(subsidy));
 					building.profit += subsidy;
 				}
 			}
@@ -1431,19 +1434,28 @@ void SimCore::phase_accounting() {
 			// o lucro do concessionário sai): sem o teto, o clamp de
 			// `max(0, ...)` criava dinheiro quando a firma tinha menos caixa
 			// que o royalty (o governo recebia o cheio, a firma pagava menos).
-			const double royalty_paid = std::min({
-				building.revenue * building.royalty,
-				std::max(0.0, building.profit),
-				city.firm_external_room_request(std::min(
-					building.revenue * building.royalty,
-					std::max(0.0, building.profit)))});
-			if (royalty_paid <= 0.0) {
+			// B3: quantiza UMA vez, limitado ao caixa disponivel; o mesmo
+			// Money reduz o lucro e credita o orcamento municipal.
+			const double want = std::min(
+				port_to_double(building.revenue) * building.royalty,
+				std::max(0.0, port_to_double(building.profit)));
+			if (want <= 0.0) {
 				continue;
 			}
-			building.profit -= royalty_paid;
-			building.royalty_paid = royalty_paid;
-			city.firm_external_pay(royalty_paid, City::kR1Taxes);
-			city.government_budget += royalty_paid;
+			const Money royalty_ticks = port_to_money_bounded(want,
+				city.firm_external_room_request(want));
+			if (royalty_ticks.ticks <= 0) {
+				continue;
+			}
+			const double royalty_paid = city.firm_external_pay(
+				port_to_double(royalty_ticks), City::kR1Taxes);
+			const Money moved = port_to_money(royalty_paid);
+			if (moved.ticks <= 0) {
+				continue;
+			}
+			building.profit -= moved;
+			building.royalty_paid = moved;
+			city.government_budget += port_to_double(moved);
 		}
 
 		// A receita de serviços inclui consumo das famílias, opex empresarial,
@@ -1479,7 +1491,7 @@ void SimCore::phase_accounting() {
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
 			if (building.owner == "state") {
-				state_profit += building.profit;
+				state_profit += port_to_double(building.profit);
 			} else {
 				std::string group_id;
 				std::string origin;
@@ -1492,20 +1504,24 @@ void SimCore::phase_accounting() {
 					const int partner_index = building.partner_group.empty()
 						? -1 : group_index(building.partner_group);
 					if (local_share > 0.0 && partner_index >= 0) {
-						add_group_row(group_slot, building.profit * (1.0 - local_share),
-							building.revenue * (1.0 - local_share));
-						add_group_row(partner_index, building.profit * local_share,
-							building.revenue * local_share);
+						add_group_row(group_slot,
+							port_to_double(building.profit) * (1.0 - local_share),
+							port_to_double(building.revenue) * (1.0 - local_share));
+						add_group_row(partner_index,
+							port_to_double(building.profit) * local_share,
+							port_to_double(building.revenue) * local_share);
 					} else {
-						add_group_row(group_slot, building.profit, building.revenue);
+						add_group_row(group_slot, port_to_double(building.profit),
+											port_to_double(building.revenue));
 					}
 				} else {
 					// Dono de grupo desconhecido (save antigo/editado): cai no
 					// privado agregado, sem criar dinheiro.
-					private_profit += building.profit;
+					private_profit += port_to_double(building.profit);
 				}
 			}
-			value_added += building.revenue - building.input_value;
+			value_added += port_to_double(building.revenue)
+											- port_to_double(building.input_value);
 		}
 
 		// Dividendos só depois de reconstituir o capital de giro. Lucros de
@@ -1663,7 +1679,7 @@ void SimCore::phase_accounting() {
 						building.output_product, price))
 					* price * share;
 				covered_by_stock = collateral > 0.0
-					&& collateral >= -building.profit;
+					&& collateral >= -port_to_double(building.profit);
 			}
 			// R5a: a fazenda sazonal na própria entressafra (fora da janela de
 			// colheita do plano, com safra prometida) não acumula o relógio de
@@ -1672,7 +1688,7 @@ void SimCore::phase_accounting() {
 			// contabilizado); só o relógio pausa. Com `people.cohorts` OFF a
 			// consulta devolve `false` e o caminho é o de sempre.
 			const bool seasonal_grace = seasonal_offseason_grace(building);
-			if (building.profit < 0.0 && operating && !covered_by_stock
+			if (building.profit.ticks < 0 && operating && !covered_by_stock
 					&& !seasonal_grace) {
 				++building.loss_days;
 			} else {
@@ -1693,7 +1709,7 @@ void SimCore::phase_accounting() {
 			if (building.loss_days >= kLossDaysBeforeCut) {
 				building.output_scale = std::max(kMinOutputScale,
 					building.output_scale * kLossCut);
-			} else if (building.profit > 0.0) {
+			} else if (building.profit.ticks > 0) {
 				// Recuperação gradual após um período de prejuízo.
 				building.output_scale = std::min(1.0, building.output_scale * 1.02);
 			}
@@ -1707,8 +1723,8 @@ void SimCore::phase_accounting() {
 		for (const int bi : local_buildings) {
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
-			building_revenue += building.revenue;
-			building_profit += building.profit;
+			building_revenue += port_to_double(building.revenue);
+			building_profit += port_to_double(building.profit);
 		}
 		const double firm_margin = building_revenue > 1e-9
 			? std::clamp(building_profit / building_revenue, -0.25, 0.25) : 0.0;

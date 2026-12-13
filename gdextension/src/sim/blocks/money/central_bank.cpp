@@ -182,12 +182,12 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 		const auto found = ws.city_lookup.find(project.city);
 		if (found == ws.city_lookup.end() || found->second < 0
 				|| found->second >= static_cast<int>(ws.cities.size())) {
-			out.project_cash += project.reserved;
+			out.project_cash += port_to_double(project.reserved);
 			continue;
 		}
 		add(currency_index_of(ws,
 			ws.cities[static_cast<std::size_t>(found->second)].nation),
-			project.reserved);
+			port_to_double(project.reserved));
 	}
 	// C3 (D-107): o caixa do banco agregado é M0 em poder do banco — a
 	// "reserva bancária" que a C2a já previa na conta do M0. Entra na moeda

@@ -469,7 +469,7 @@ MoneyProbe money_probe(const WorldState& ws) {
 		out.fund += row.second.fund;
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
-		out.projects += project.reserved;
+		out.projects += port_to_double(project.reserved);
 	}
 	out.citygov = city_gov::money_total(ws);
 	out.total = out.sector + out.treasury + out.cities + out.groups

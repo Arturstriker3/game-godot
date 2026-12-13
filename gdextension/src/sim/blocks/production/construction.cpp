@@ -78,7 +78,8 @@ double SimCore::project_land_cost(
 		return 0.0;
 	}
 	const CityLand& land = ws_.land[city_index];
-	const double budget = std::max(0.0, project.total_cost);
+	const double budget = std::max(0.0,
+		port_to_double(project.total_cost));
 	double area_m2 = 0.0;
 	double price_per_m2 = 0.0;
 	if (project.kind == CONSTRUCTION_HOUSING) {
@@ -137,20 +138,25 @@ void SimCore::add_construction_project(ConstructionProject& project) {
 	// Terra: parcela do orçamento que vai para a prefeitura pelo uso do solo.
 	// O dono já debitou o `total_cost` inteiro no ponto de criação; aqui a
 	// terra é creditada no caixa municipal e sai do fundo reservado. Dinheiro
-	// conservado (prefeitura + reserved).
+	// conservado (prefeitura + reserved). B3: quantiza a terra UMA vez e usa o
+	// MESMO valor no caixa municipal e no fundo reservado.
 	project.land_cost = project_land_cost(project);
-	project.reserved = std::max(0.0, project.total_cost - project.land_cost);
+	const Money land_ticks = port_to_money_bounded(project.land_cost,
+		port_to_double(project.total_cost));
+	project.land_cost = port_to_double(land_ticks);
+	project.reserved = project.total_cost - land_ticks;
 	{
 		City* land_city = find_city(project.city);
-		if (land_city != nullptr && project.land_cost > 0.0) {
+		if (land_city != nullptr && land_ticks.ticks > 0) {
 			const std::size_t land_index =
 				static_cast<std::size_t>(land_city - ws_.cities.data());
 			if (land_index < ws_.city_gov.size()) {
-				ws_.city_gov[land_index].cash += project.land_cost;
+				ws_.city_gov[land_index].cash +=
+					port_to_double(land_ticks);
 			}
 		}
 	}
-	const double build_cost = std::max(0.0, project.total_cost - project.land_cost);
+	const double build_cost = port_to_double(project.reserved);
 	// Parcela MATERIAL do orçamento: a moradia (§19 W3) consome mais material
 	// por unidade que um prédio econômico (kHousingMaterialShare).
 	const double material_share = project.kind == CONSTRUCTION_HOUSING
@@ -174,8 +180,8 @@ void SimCore::add_construction_project(ConstructionProject& project) {
 		project.material_delivered[m] = 0.0;
 		++project.material_count;
 	}
-	project.labor_cost_total =
-		(1.0 - material_share) * build_cost;
+	project.labor_cost_total = port_to_money(
+		(1.0 - material_share) * build_cost);
 	if (project.deepen_stage >= 0) {
 		// D-086: o aprofundamento tem prazo próprio (90 dias + 30 por estágio
 		// aberto), independente da escala de tamanho da obra nova.
@@ -237,8 +243,8 @@ void SimCore::add_construction_project(ConstructionProject& project) {
 			static_cast<int>(std::llround(base_days * size_scale)));
 	}
 	project.days_elapsed = 0;
-	project.paid = 0.0;
-	project.labor_paid = 0.0;
+	project.paid = Money{};
+	project.labor_paid = Money{};
 	project.paused = false;
 	project.pause_reason.clear();
 	project.created_day = ws_.day;
@@ -252,7 +258,10 @@ namespace {
 // obra que perdeu o alvo) volta ao dono. Sem isso o capital reservado evaporava
 // com a remoção do projeto (dinheiro não conservado).
 void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
-	const double amount = std::max(0.0, p.reserved);
+	// B3: o fundo reservado e' Money; devolve exatamente esse valor (quem
+	// recebe credita o mesmo numero, sem segunda quantizacao).
+	const Money refund = p.reserved.ticks < 0 ? Money{} : p.reserved;
+	const double amount = port_to_double(refund);
 	if (amount <= 0.0) {
 		return;
 	}
@@ -401,7 +410,7 @@ void complete_project(WorldState& ws, const ConstructionProject& p) {
 				// canal (`industry_expansion`) faz isso; OFF nem chega aqui.
 				if (p.industry_expansion) {
 					building.jobs += std::max(0.0, p.jobs);
-					building.opex += std::max(0.0, p.opex);
+					building.opex += port_to_money(std::max(0.0, p.opex));
 					building.ramp_days = std::max(building.ramp_days, kRampDays);
 					for (City& city : ws.cities) {
 						if (city.id == p.city) {
@@ -422,7 +431,8 @@ void complete_project(WorldState& ws, const ConstructionProject& p) {
 						SimCore::set_mine_stage(city, building, p.deepen_stage);
 						const double scale = building.capacity / old_capacity;
 						building.jobs *= scale;
-						building.opex *= scale;
+						building.opex = port_to_money(
+							port_to_double(building.opex) * scale);
 						building.loss_days = 0;
 						break;
 					}
@@ -446,10 +456,11 @@ void complete_project(WorldState& ws, const ConstructionProject& p) {
 	building.capacity = std::max(0.0, p.capacity);
 	building.input_per_output = p.input_per_output;
 	building.capital_per_capacity = p.capacity > 0.0
-		? std::max(1.0, p.total_cost / p.capacity) : kCapitalPerCapacity;
+		? std::max(1.0, port_to_double(p.total_cost) / p.capacity)
+		: kCapitalPerCapacity;
 	building.jobs = std::max(0.0, p.jobs);
 	building.wage = std::max(0.0, p.wage);
-	building.opex = std::max(0.0, p.opex);
+	building.opex = port_to_money(std::max(0.0, p.opex));
 	for (int level = 0; level < kEducationLevels; ++level) {
 		building.education_mix[level] = p.education_mix[level];
 	}
@@ -511,7 +522,8 @@ void SimCore::tick_construction() {
 		if (city == nullptr) {
 			// Cidade sumiu (não deveria): descarta a obra devolvendo o fundo ao
 			// setor de construção (dinheiro conservado).
-			ws_.construction_cash += std::max(0.0, project.reserved);
+			ws_.construction_cash += std::max(0.0,
+				port_to_double(project.reserved));
 			completed.push_back(index);
 			continue;
 		}
@@ -544,13 +556,13 @@ void SimCore::tick_construction() {
 			continue;
 		}
 		// Parcela de mão de obra (serviço de construção) do dia.
-		const double day_labor_cost = project.labor_cost_total
+		const double day_labor_cost = port_to_double(project.labor_cost_total)
 			/ std::max(1, project.duration_days);
-		const double total_out = day_material_cost + day_labor_cost;
+		const double total_out_units = day_material_cost + day_labor_cost;
 
 		// Capacidade do setor de construção da cidade.
 		if (city_index < capacity.size()
-				&& capacity[city_index] + 1e-9 < total_out) {
+				&& capacity[city_index] + 1e-9 < total_out_units) {
 			project.paused = true;
 			project.pause_reason = "sem capacidade de construção";
 			continue;
@@ -561,16 +573,47 @@ void SimCore::tick_construction() {
 		// liquidez temporária do dono (que já comprometeu o custo no limite de
 		// comprometimento). Sem material ela ainda para; sem reserva (save
 		// antigo/estado raro) cai no comportamento anterior (pausa).
-		if (project.reserved + 1e-9 < total_out) {
+		if (port_to_double(project.reserved) + 1e-9 < total_out_units) {
 			project.paused = true;
 			project.pause_reason = "reserva de obra esgotada";
 			continue;
 		}
 
 		// Avança: debita o fundo reservado, compra materiais do mercado e paga
-		// o serviço de construção. Dinheiro conservado: fundo -total_out, firma
-		// +material, serviço +mão de obra.
-		project.reserved -= total_out;
+		// o serviço de construção. B3: o total do dia e' quantizado UMA vez,
+		// limitado ao fundo; material e mão de obra sao fatias exatas do MESMO
+		// Money e o fundo cai exatamente o que foi pago.
+		const Money total_out = port_to_money_bounded(total_out_units,
+			port_to_double(project.reserved));
+		const std::vector<Money> split = split_largest_remainder(total_out,
+			{day_material_cost, day_labor_cost});
+		const Money material_money = split[0];
+		const Money labor_money = split[1];
+		project.reserved -= material_money + labor_money;
+		{
+			std::vector<int> material_products;
+			std::vector<double> material_weights;
+			for (int m = 0; m < project.material_count; ++m) {
+				const int product = project.materials[m];
+				if (product < 0 || product >= ws_.products) {
+					continue;
+				}
+				const double weight = need[m]
+					* std::max(1e-9, city->markets[product].price);
+				if (weight > 0.0) {
+					material_products.push_back(product);
+					material_weights.push_back(weight);
+				}
+			}
+			const std::vector<Money> material_parts =
+				split_largest_remainder(material_money, material_weights);
+			for (std::size_t slot = 0; slot < material_products.size();
+					++slot) {
+				city->firm_receive(port_to_double(material_parts[slot]));
+				city->revenue_by_product[static_cast<std::size_t>(
+					material_products[slot])] += material_parts[slot];
+			}
+		}
 		for (int m = 0; m < project.material_count; ++m) {
 			const int product = project.materials[m];
 			if (product < 0 || product >= ws_.products) {
@@ -578,23 +621,20 @@ void SimCore::tick_construction() {
 			}
 			Market& market = city->markets[product];
 			const double bought = need[m];
-			const double paid = bought * std::max(1e-9, market.price);
 			market.stock -= bought;
 			market.demand += bought;
 			market.sold += bought;
 			market.desired += bought;
 			market.effective += bought;
-			city->firm_receive(paid);
-			city->revenue_by_product[product] += port_to_money(paid);
 			project.material_delivered[m] += bought;
 		}
-		city->service_receive(day_labor_cost);
-		city->construction_revenue_pending += total_out;
+		city->service_receive(port_to_double(labor_money));
+		city->construction_revenue_pending += port_to_double(total_out);
 		project.paid += total_out;
-		project.labor_paid += day_labor_cost;
+		project.labor_paid += labor_money;
 		project.days_elapsed += 1;
 		if (city_index < capacity.size()) {
-			capacity[city_index] -= total_out;
+			capacity[city_index] -= port_to_double(total_out);
 		}
 
 		if (project.days_elapsed >= project.duration_days) {

@@ -127,7 +127,7 @@ void EconomySim::fill_light_signals(StatusCache& cache) const {
 			cache.light_b_owner.push_back(String(building.owner.c_str()));
 			cache.light_b_capacity.push_back(building.capacity);
 			cache.light_b_utilization.push_back(building.utilization);
-			cache.light_b_costs.push_back(building.costs);
+			cache.light_b_costs.push_back(port_to_double(building.costs));
 			cache.light_b_site_suitability.push_back(
 				bcity.suitability[building.output_product]);
 		}
@@ -529,10 +529,10 @@ Dictionary EconomySim::get_status() {
 		double strategic_total = 0.0;
 		Dictionary strategic_by_nation;
 		for (const Building& building : ws_.buildings) {
-			if (!building.strategic || building.profit >= 0.0) {
+			if (!building.strategic || building.profit.ticks >= 0) {
 				continue;
 			}
-			const double loss = -building.profit;
+			const double loss = -port_to_double(building.profit);
 			strategic_total += loss;
 			if (building.city_index < 0
 					|| building.city_index

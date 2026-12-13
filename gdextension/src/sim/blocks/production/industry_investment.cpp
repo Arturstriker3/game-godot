@@ -295,7 +295,8 @@ bool industry_try_reopen_credit(WorldState& ws, City& city,
 	}
 	// Dimensionamento (§12.3.2): custo de reabertura + giro (60 d, capado por
 	// 50% do ativo), descontado o caixa disponivel.
-	const double daily_cost = std::max(0.0, building.opex)
+	const double daily_cost = std::max(0.0,
+		port_to_double(building.opex))
 		+ std::max(0.0, building.jobs) * std::max(0.0, building.wage);
 	double working = std::max(0.0, ws.crisis.credit_working_days)
 		* daily_cost;
@@ -547,19 +548,23 @@ void SimCore::industry_investment_observe(City& city) {
 			building.reopen_signal_days = signaled
 				? building.reopen_signal_days + 1 : 0;
 		}
-		const double costs = building.paid_wages + building.paid_opex
-			+ building.input_value + building.maintenance_cost_today;
+		const double costs = port_to_double(building.paid_wages)
+			+ port_to_double(building.paid_opex)
+			+ port_to_double(building.input_value)
+			+ building.maintenance_cost_today;
 		const double owner_cash = industry_owner_cash(ws_, city, building);
 		const double headroom = investment_industry::book_headroom(
-			costs, building.revenue, owner_cash);
+			costs, port_to_double(building.revenue), owner_cash);
 		city.industry_t16_headroom = headroom;
 		if (!investment_industry::book_within_revenue_cash(costs,
-				building.revenue, owner_cash)) {
+				port_to_double(building.revenue), owner_cash)) {
 			++city.industry_t16_violations;
 		}
 		const double sample = investment_endogenous::margin_sample(
-			building.revenue, building.paid_wages, building.input_value,
-			building.paid_opex, building.maintenance_cost_today);
+			port_to_double(building.revenue),
+			port_to_double(building.paid_wages),
+			port_to_double(building.input_value),
+			port_to_double(building.paid_opex), building.maintenance_cost_today);
 		if (std::isfinite(sample)) {
 			if (building.margin_obs == 0) {
 				building.margin_ema = sample;
@@ -576,7 +581,7 @@ void SimCore::industry_investment_observe(City& city) {
 		// D-FB2-03: livro do mes da INDUSTRIA (positivo ou negativo; o
 		// orcamento mensal usa max(0, profit_month)).
 		if (investment_industry::is_industrial(building)) {
-			city.industry_profit_month += building.profit;
+			city.industry_profit_month += port_to_double(building.profit);
 		}
 		// D-FB2-09/D-083: ociosidade de mina sem trabalhador entra no caminho
 		// ociosidade -> hibernacao ANTES do relogio de falencia D-126.
@@ -677,8 +682,12 @@ void SimCore::industry_investment_monthly(City& city) {
 		if (cpc <= 0.0 || building.capacity <= 1e-9) {
 			continue;
 		}
-		building.capital_stock = investment_industry::capital_stock(
-			building.capital_stock, building.capacity, cpc);
+		// B3: a depreciacao continua em `double`; o valor de reposicao e'
+		// gravado pela porta (uma quantizacao por mes de planta).
+		building.capital_stock = port_to_money(
+			investment_industry::capital_stock(
+				port_to_double(building.capital_stock), building.capacity,
+				cpc));
 		const double rate = investment_industry::depreciation_rate(building);
 		const double maintenance = investment_industry::maintenance_cost(
 			building.capacity, cpc, rate);
@@ -721,10 +730,11 @@ void SimCore::industry_investment_monthly(City& city) {
 		const double old_capacity = std::max(1e-9, building.capacity);
 		const investment_endogenous::Depreciation depreciation =
 			investment_endogenous::depreciate(building.capacity,
-				building.capital_stock, rate,
+				port_to_double(building.capital_stock), rate,
 				kIndustryInvestmentMinCapacity, paid);
 		building.capacity = depreciation.capacity;
-		building.capital_stock = depreciation.capital_left;
+		building.capital_stock =
+			port_to_money(depreciation.capital_left);
 		building.jobs *= building.capacity / old_capacity;
 		building.workers = std::min(building.workers, building.jobs);
 		city.industry_depreciation_month += depreciation.writeoff;
@@ -786,9 +796,12 @@ void SimCore::industry_investment_monthly(City& city) {
 			}
 			investment_endogenous::add_layoffs(city.pop, released, mix);
 		}
-		building.capital_stock *= (1.0 - kIndustryInvestmentShrinkRate);
+		building.capital_stock = port_to_money(
+			port_to_double(building.capital_stock)
+				* (1.0 - kIndustryInvestmentShrinkRate));
 		if (investment_industry::should_close(building.capacity,
-				building.capital_stock, kIndustryInvestmentMinCapacity)) {
+				port_to_double(building.capital_stock),
+				kIndustryInvestmentMinCapacity)) {
 			if (building.strategic || sole_supplier) {
 				crisis::mothball(ws_, *this, city.id, building.id, nullptr);
 			} else {
@@ -834,7 +847,7 @@ void SimCore::industry_investment_monthly(City& city) {
 		const Market& market = city.markets[building.output_product];
 		const double demand = std::max(market.desired, market.demand);
 		const double unit = building.capacity > 1e-9
-			? (std::max(0.0, building.opex)
+			? (std::max(0.0, port_to_double(building.opex))
 				+ std::max(0.0, building.jobs)
 					* std::max(0.0, building.wage))
 				/ building.capacity
@@ -1168,11 +1181,12 @@ void SimCore::industry_start_project(City& city, int building_index,
 		/ std::max(1e-9, building.capacity);
 	project.jobs = building.jobs * scale;
 	project.wage = building.wage;
-	project.opex = building.opex * scale;
+	project.opex = port_to_double(building.opex) * scale;
 	project.expand_existing = true;
 	project.industry_expansion = true;
 	project.kind = CONSTRUCTION_BUILDING;
-	project.total_cost = capital;
+	// B3: o orcamento da obra e' o EFETIVO debitado do dono (mesmo Money).
+	project.total_cost = port_to_money(paid);
 	project.duration_days = kServiceInvestmentBuildDays;
 	project.created_day = ws_.day;
 	add_construction_project(project);

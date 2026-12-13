@@ -1209,7 +1209,8 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		sync_double(k.capacity, cached.capacity, building.capacity);
 		sync_double(k.jobs, cached.jobs, building.jobs);
 		sync_double(k.wage, cached.wage, building.wage);
-		sync_double(k.opex, cached.opex, building.opex);
+		sync_double(k.opex, cached.opex,
+			port_to_double(building.opex));
 		sync_double(k.workers, cached.workers, building.workers);
 		sync_double(k.utilization, cached.utilization, building.utilization);
 		sync_double(k.output_scale, cached.output_scale, building.output_scale);
@@ -1217,10 +1218,14 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			entry[k.loss_days] = building.loss_days;
 			cached.loss_days = static_cast<double>(building.loss_days);
 		}
-		sync_double(k.revenue, cached.revenue, building.revenue);
-		sync_double(k.input_value, cached.input_value, building.input_value);
-		sync_double(k.costs, cached.costs, building.costs);
-		sync_double(k.profit, cached.profit, building.profit);
+		sync_double(k.revenue, cached.revenue,
+			port_to_double(building.revenue));
+		sync_double(k.input_value, cached.input_value,
+			port_to_double(building.input_value));
+		sync_double(k.costs, cached.costs,
+			port_to_double(building.costs));
+		sync_double(k.profit, cached.profit,
+			port_to_double(building.profit));
 		sync_double(k.site_suitability, cached.site,
 			city.suitability[building.output_product]);
 		// D-086 â€” estÃ¡gio de mina: profundidade de operaÃ§Ã£o, produÃ§Ã£o relativa do

@@ -44,16 +44,28 @@ namespace treasury {
 // contador passa por aqui; subsidio/compra paga o que o contador cobre e o resto
 // nao e' executado (quem chama ajusta a quantidade/valor ao efetivo).
 // Obrigacao integral nao usa esta porta: vai pelo deficit do Tesouro (D-138).
+inline Money take_budget_money(City& city, Money want) {
+	const double room = std::isfinite(city.government_budget)
+		? std::max(0.0, city.government_budget) : 0.0;
+	if (want.ticks <= 0 || room <= 0.0) {
+		return Money{};
+	}
+	const Money limit = Money::from_units_floor(room);
+	const Money ticks = want.ticks > limit.ticks ? limit : want;
+	city.government_budget -= port_to_double(ticks);
+	return ticks;
+}
+
 inline double take_budget(City& city, double want) {
 	const double room = std::isfinite(city.government_budget)
 		? std::max(0.0, city.government_budget) : 0.0;
 	if (!(want > 0.0) || room <= 0.0) {
 		return 0.0;
 	}
-	const Money ticks = port_to_money_bounded(std::min(want, room), room);
-	const double paid = port_to_double(ticks);
-	city.government_budget -= paid;
-	return paid;
+	// B3: o chamador com campos `Money` usa `take_budget_money` e recebe o
+	// EFETIVO no mesmo tipo; esta porta de unidades e' a mesma conta.
+	return port_to_double(take_budget_money(city,
+		port_to_money(std::min(want, room))));
 }
 
 // A flag esta ligada e a configuracao e valida?
