@@ -24,12 +24,20 @@
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
 using doctest::Approx;
 
 namespace {
+
+// B4: o pagamento quantiza UMA vez (doc money_int64 §4.6). Durante a leva o
+// saldo do mundo pode variar até 1 tick por evento de pagamento; a tolerância
+// declarada é |Δmoney_total| <= M0 × 1e-9 (na prática, dezenas de ticks).
+double cash_tolerance(double money) {
+	return std::max(1e-6, std::abs(money) * 1e-9);
+}
 
 double shipped_to(const ogs::WorldState& ws, const std::string& city,
 		int product) {
@@ -112,7 +120,7 @@ TEST_CASE("mercado: phase_trade move estoque e conserva dinheiro") {
 	CHECK(world.ws.last_orders[0].to_city == "PORTUS");
 
 	// O pagamento da carga + frete conserva o dinheiro do mundo.
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +225,7 @@ TEST_CASE("mercado: trade_food move comida e conserva estoque e dinheiro") {
 	CHECK(agra.markets[wheat].stock == Approx(seller_before - shipped));
 	CHECK(portus.imported[wheat] == Approx(shipped));
 	CHECK(world_mass(world.ws, wheat) == Approx(mass_before));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: trade_goods conserva estoque, dinheiro e tarifa zero") {
@@ -253,7 +261,7 @@ TEST_CASE("mercado: trade_goods conserva estoque, dinheiro e tarifa zero") {
 		}
 	}
 	CHECK(found);
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: tarifa declarada no par domestico e' paga e conserva dinheiro") {
@@ -279,9 +287,11 @@ TEST_CASE("mercado: tarifa declarada no par domestico e' paga e conserva dinheir
 	CHECK(tariff_paid > 0.0);
 	// A tarifa e' ad valorem sobre (origem + frete) = import_value do bem; o
 	// comprador paga e o proprio governo recebe (o dinheiro nao e' criado).
-	CHECK(tariff_paid == Approx(0.10 * portus.import_value[planks])
-		.epsilon(1e-9));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	// B4: tarifa e `import_value` são ticks quantizados na porta; a relação
+	// ad valorem fecha a menos de 1 tick (1e-4 unidade) — tolerância declarada.
+	CHECK(std::abs(tariff_paid - 0.10 * ogs::port_to_double(
+		portus.import_value[planks])) <= 1e-4);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: phase_national (B2B) agenda lote e conserva dinheiro") {
@@ -308,7 +318,7 @@ TEST_CASE("mercado: phase_national (B2B) agenda lote e conserva dinheiro") {
 	CHECK(via.markets[planks].stock == Approx(400.0 - shipped));
 	CHECK(portus.imported[planks] == Approx(shipped));
 	CHECK(world_mass(world.ws, planks) == Approx(mass_before));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 	// FOB + frete do contrato fecham o valor pago (CIF), ao centavo.
 	const double matched =
 		world.core.b2b_matched_value_national_today()[planks];
@@ -337,7 +347,7 @@ TEST_CASE("mercado: B2B bloqueia por caixa sem mover estoque nem dinheiro") {
 	CHECK(world.city("VIA").markets[planks].stock == Approx(400.0));
 	CHECK(world.core.b2b_matched_national_today()[planks] == 0.0);
 	CHECK(world.core.b2b_blocked_cash_today()[planks] == Approx(6.0));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: B2B mundial bloqueia pelo cais e entrega so' o resto") {
@@ -359,7 +369,7 @@ TEST_CASE("mercado: B2B mundial bloqueia pelo cais e entrega so' o resto") {
 	CHECK(world.core.b2b_matched_world_today()[planks] == Approx(1.0));
 	CHECK(world.core.b2b_blocked_port_today()[planks] == Approx(2.0));
 	CHECK(cella.markets[planks].stock == Approx(399.0));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: arbitragem compra barato e conserva dinheiro") {
@@ -402,7 +412,7 @@ TEST_CASE("mercado: arbitragem compra barato e conserva dinheiro") {
 	// O debito do comprador e o credito (bens + frete) do vendedor fecham.
 	CHECK(world.core.arb_stats().debit_sum
 		== Approx(world.core.arb_stats().credit_sum).epsilon(1e-9));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: arbitragem ignora spread abaixo do piso") {
@@ -430,7 +440,7 @@ TEST_CASE("mercado: arbitragem ignora spread abaixo do piso") {
 	CHECK(shipped_to(world.ws, "PORTUS", planks) == 0.0);
 	CHECK(world.core.arb_stats().shipments_today == 0);
 	CHECK(via.markets[planks].stock == Approx(400.0));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: phase_prices disciplina produtor e cidade sem produtor") {

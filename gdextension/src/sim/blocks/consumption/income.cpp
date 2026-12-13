@@ -425,7 +425,7 @@ void SimCore::phase_income() {
 			food_spend += paid;
 			consumed += quantity * factor;
 			pop.consumed_by_category[slot] += quantity;
-			city.revenue_by_product[product] += paid;
+			city.revenue_by_product[product] += port_to_money(paid);
 			city.firm_receive(paid);
 			scratch.consumed_total[city_index * n_products
 				+ static_cast<std::size_t>(product)] += quantity;

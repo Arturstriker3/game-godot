@@ -184,7 +184,8 @@ TEST_CASE("producao: insumo disponivel produz e consome o estoque na receita") {
 		== Approx(ore_before + mine_output - output));
 	CHECK(city.markets[steel].stock == Approx(output));
 	CHECK(mill.input_value == Approx(output * ore_price));
-	CHECK(city.revenue_by_product[ore] == Approx(output * ore_price));
+	CHECK(ogs::port_to_double(city.revenue_by_product[ore])
+		== Approx(output * ore_price));
 
 	// Conservacao de massa: a fase industrial 1:1 nao cria nem perde tonelada;
 	// o delta do estoque total e' exatamente a extracao primaria do dia.
@@ -328,8 +329,9 @@ TEST_CASE("producao: phase_raw exporta o bruto e conserva massa e dinheiro") {
 	CHECK(city.markets[coal].stock == Approx(stock_before - sold));
 	CHECK(city.markets[coal].sold == Approx(sold));
 	CHECK(city.exported[coal] == Approx(sold));
-	CHECK(city.export_value[coal] == Approx(revenue));
-	CHECK(city.revenue_by_product[coal] == Approx(revenue));
+	CHECK(ogs::port_to_double(city.export_value[coal]) == Approx(revenue));
+	CHECK(ogs::port_to_double(city.revenue_by_product[coal])
+		== Approx(revenue));
 	CHECK(world.ws.consumed_total[coal] == Approx(sold));
 	CHECK(city.markets[wheat].stock == Approx(0.0));
 	CHECK(city.exported[wheat] == Approx(0.0));

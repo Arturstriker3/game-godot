@@ -120,8 +120,8 @@ TEST_CASE("G4 goods: compra do bem final conserva o dinheiro do mundo") {
 	CHECK(city.markets[gasoline].desired == Approx(20.0));
 	CHECK(city.markets[gasoline].effective == Approx(8.0));
 	CHECK(city.markets[gasoline].latent == Approx(12.0));
-	CHECK(city.revenue_by_product[static_cast<std::size_t>(gasoline)]
-		== Approx(80.0));
+	CHECK(ogs::port_to_double(city.revenue_by_product[
+		static_cast<std::size_t>(gasoline)]) == Approx(80.0));
 
 	// O chamador debita a familia; a firma ja' recebeu. Total constante.
 	city.pop.savings -= paid;

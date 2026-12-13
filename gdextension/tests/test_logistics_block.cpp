@@ -310,11 +310,11 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	// carga) e o liquidador credita o dono da frota na regiao de origem.
 	REQUIRE(buyer.trade_firm_pay(false, freight, ogs::City::kR1TradeDomestic)
 		== Approx(freight));
-	world.core.settle_freight(buyer, owner, freight);
+	world.core.settle_freight(buyer, owner, ogs::port_to_money(freight));
 
 	CHECK(buyer.firm_cash == Approx(buyer_before - freight));
 	CHECK(owner.firm_cash == Approx(owner_before + freight));
-	CHECK(owner.freight_revenue == Approx(freight));
+	CHECK(ogs::port_to_double(owner.freight_revenue) == Approx(freight));
 	CHECK(world.ws.freight_owner_activity["ORIG"] == Approx(freight));
 	// Transferencia estrita: o dinheiro do mundo nao muda.
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
@@ -331,10 +331,10 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	const double payer_firm = payer.firm_cash;
 	REQUIRE(payer.trade_firm_pay(false, freight,
 		ogs::City::kR1TradeDomestic) == Approx(freight));
-	historical.core.settle_freight(payer, seller, freight);
+	historical.core.settle_freight(payer, seller, ogs::port_to_money(freight));
 	CHECK(payer.firm_cash == Approx(payer_firm - freight));
-	CHECK(payer.freight_revenue == Approx(freight));
-	CHECK(seller.freight_revenue == Approx(0.0));
+	CHECK(ogs::port_to_double(payer.freight_revenue) == Approx(freight));
+	CHECK(ogs::port_to_double(seller.freight_revenue) == Approx(0.0));
 	CHECK(historical.core.money_total()
 		== Approx(historical_money).epsilon(1e-9));
 }

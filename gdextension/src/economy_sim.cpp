@@ -2275,7 +2275,7 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.in_kind_food = city.in_kind_food;
 	s.service_profit = city.service_profit;
 	s.opex_revenue = city.opex_revenue;
-	s.freight_revenue = city.freight_revenue;
+	s.freight_revenue = port_to_double(city.freight_revenue);
 	s.construction_revenue = city.construction_revenue;
 	s.service_wage = city.service_jobs > 0.0
 		? city.service_wage_bill / city.service_jobs : 0.0;
@@ -2327,7 +2327,7 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.consumed = city.pop.consumed;
 	s.in_transit = in_transit;
 	s.fx_rate = fx_rate(city.nation);
-	s.tariff_revenue = city.tariff_revenue;
+	s.tariff_revenue = port_to_double(city.tariff_revenue);
 	s.productivity_index = effective_productivity(city);
 	// ESCALA §18.6 (PARTE 2): as colunas que a sonda diária agrega por nação.
 	// `food_import_t` é a tonelagem de comida IMPORTADA da cidade no dia
@@ -2704,9 +2704,9 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 			// `import_freight` e' o frete pago nas MESMAS importacoes
 			// (acumulado nos 4 pontos de `trade.cpp` que somam import_value).
 			import_value_by_product[key] +=
-				std::max(0.0, city.import_value[p]);
+				std::max(0.0, port_to_double(city.import_value[p]));
 			import_freight_by_product[key] +=
-				std::max(0.0, city.import_freight[p]);
+				std::max(0.0, port_to_double(city.import_freight[p]));
 		}
 	}
 	out["price_index"] = total_sold > 0.0 ? total_value / total_sold : 0.0;
@@ -6427,7 +6427,7 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		out["service_revenue_government"] =
 			city.service_government_revenue;
 		out["service_revenue_export"] = city.service_export_revenue;
-		out["service_revenue_freight"] = city.freight_revenue;
+		out["service_revenue_freight"] = port_to_double(city.freight_revenue);
 		out["service_revenue_construction"] = city.construction_revenue;
 		out["service_revenue_total"] = city.service_revenue;
 		out["service_demand_money"] = service_demand_money;

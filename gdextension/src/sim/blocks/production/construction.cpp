@@ -585,7 +585,7 @@ void SimCore::tick_construction() {
 			market.desired += bought;
 			market.effective += bought;
 			city->firm_receive(paid);
-			city->revenue_by_product[product] += paid;
+			city->revenue_by_product[product] += port_to_money(paid);
 			project.material_delivered[m] += bought;
 		}
 		city->service_receive(day_labor_cost);

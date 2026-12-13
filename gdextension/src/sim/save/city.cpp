@@ -237,7 +237,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["service_revenue"] = city.service_revenue;
 		entry["service_profit"] = city.service_profit;
 		entry["opex_revenue"] = city.opex_revenue;
-		entry["freight_revenue"] = city.freight_revenue;
+		money_to_save(entry["freight_revenue"], city.freight_revenue);
 		entry["construction_revenue"] = city.construction_revenue;
 		entry["construction_revenue_pending"] = city.construction_revenue_pending;
 		entry["capital_income_next"] = city.capital_income_next;
@@ -319,11 +319,17 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		Array import_price = make_array();
 		for (int product = 0; product < ws.products; ++product) {
 			suitability.append(city.suitability[product]);
-			revenue.append(city.revenue_by_product[product]);
+			Value revenue_cell;
+			money_to_save(revenue_cell, city.revenue_by_product[product]);
+			revenue.append(revenue_cell);
 			imported.append(city.imported[product]);
 			exported.append(city.exported[product]);
-			import_value.append(city.import_value[product]);
-			export_value.append(city.export_value[product]);
+			Value import_value_cell;
+			money_to_save(import_value_cell, city.import_value[product]);
+			import_value.append(import_value_cell);
+			Value export_value_cell;
+			money_to_save(export_value_cell, city.export_value[product]);
+			export_value.append(export_value_cell);
 			external_demand.append(city.external_demand[product]);
 			import_price.append(city.import_price[product]);
 		}
@@ -1285,7 +1291,9 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.service_revenue = double(entry.get("service_revenue", 0.0));
 		city.service_profit = double(entry.get("service_profit", 0.0));
 		city.opex_revenue = double(entry.get("opex_revenue", 0.0));
-		city.freight_revenue = double(entry.get("freight_revenue", 0.0));
+		city.freight_revenue = Money{};
+		money_from_save(entry.get("freight_revenue", 0.0), version,
+			"cities[*].freight_revenue", city.freight_revenue);
 		city.construction_revenue = double(entry.get("construction_revenue", 0.0));
 		city.construction_revenue_pending =
 			double(entry.get("construction_revenue_pending", 0.0));
@@ -1361,16 +1369,31 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		for (int product = 0; product < ws.products; ++product) {
 			city.suitability[product] = product < suitability.size()
 				? double(suitability[product]) : (product >= 1 ? 0.0 : 1.0);
-			city.revenue_by_product[product] = product < revenue.size()
-				? double(revenue[product]) : 0.0;
+			if (product < revenue.size()) {
+				money_from_save(revenue[product], version,
+					"cities[*].revenue_by_product[*]",
+					city.revenue_by_product[product]);
+			} else {
+				city.revenue_by_product[product] = Money{};
+			}
 			city.imported[product] = product < imported.size()
 				? double(imported[product]) : 0.0;
 			city.exported[product] = product < exported.size()
 				? double(exported[product]) : 0.0;
-			city.import_value[product] = product < import_value.size()
-				? double(import_value[product]) : 0.0;
-			city.export_value[product] = product < export_value.size()
-				? double(export_value[product]) : 0.0;
+			if (product < import_value.size()) {
+				money_from_save(import_value[product], version,
+					"cities[*].import_value[*]",
+					city.import_value[product]);
+			} else {
+				city.import_value[product] = Money{};
+			}
+			if (product < export_value.size()) {
+				money_from_save(export_value[product], version,
+					"cities[*].export_value[*]",
+					city.export_value[product]);
+			} else {
+				city.export_value[product] = Money{};
+			}
 			city.external_demand[product] = product < external_demand.size()
 				? double(external_demand[product]) : 0.0;
 			// F5: cotação de importação (na âncora desde o v7). Save anterior à

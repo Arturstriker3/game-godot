@@ -217,16 +217,16 @@ TEST_CASE("R3e: a captura de CA comercial reproduz a soma legada da EMA") {
 	ws.bop.enabled = true;
 	ogs::City first;
 	first.nation = "AAA";
-	first.export_value[0] = 0.1;
-	first.export_value[1] = 0.2;
-	first.import_value[0] = 0.3;
-	first.import_value[1] = 0.4;
+	first.export_value[0] = ogs::port_to_money(0.1);
+	first.export_value[1] = ogs::port_to_money(0.2);
+	first.import_value[0] = ogs::port_to_money(0.3);
+	first.import_value[1] = ogs::port_to_money(0.4);
 	ogs::City second;
 	second.nation = "BBB";
-	second.export_value[0] = 0.5;
-	second.export_value[1] = 0.6;
-	second.import_value[0] = 0.7;
-	second.import_value[1] = 0.8;
+	second.export_value[0] = ogs::port_to_money(0.5);
+	second.export_value[1] = ogs::port_to_money(0.6);
+	second.import_value[0] = ogs::port_to_money(0.7);
+	second.import_value[1] = ogs::port_to_money(0.8);
 	ws.cities.push_back(first);
 	ws.cities.push_back(second);
 	// Soma legada, cidade -> produto, exatamente como `exchange::tick` fazia.
@@ -234,8 +234,8 @@ TEST_CASE("R3e: a captura de CA comercial reproduz a soma legada da EMA") {
 	double legacy_imports = 0.0;
 	for (const ogs::City& city : ws.cities) {
 		for (int product = 0; product < ws.products; ++product) {
-			legacy_exports += city.export_value[product];
-			legacy_imports += city.import_value[product];
+			legacy_exports += ogs::port_to_double(city.export_value[product]);
+			legacy_imports += ogs::port_to_double(city.import_value[product]);
 		}
 	}
 	ogs::bop::measure_trade(ws);

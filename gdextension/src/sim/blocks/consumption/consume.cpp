@@ -97,7 +97,7 @@ double SimCore::consume_category(City& city,
 		market.sold += quantity;
 		budget -= paid;
 		spend += paid;
-		city.revenue_by_product[product] += paid;
+		city.revenue_by_product[product] += port_to_money(paid);
 		city.firm_receive(paid);
 		scratch.consumed_total[city_index * scratch.n_products
 			+ static_cast<std::size_t>(product)] += quantity;
@@ -151,7 +151,7 @@ double SimCore::consume_goods_value(City& city, int product,
 	market.stock = std::max(0.0, market.stock - quantity);
 	market.demand += quantity;
 	market.sold += quantity;
-	city.revenue_by_product[static_cast<std::size_t>(product)] += paid;
+	city.revenue_by_product[static_cast<std::size_t>(product)] += port_to_money(paid);
 	city.firm_receive(paid);
 	scratch.consumed_total[city_index * scratch.n_products
 		+ static_cast<std::size_t>(product)] += quantity;
@@ -242,7 +242,7 @@ void SimCore::consume_government(City& city,
 		city.government_budget -= paid;
 		city.government_goods_spend += paid;
 		city.firm_receive(paid);
-		city.revenue_by_product[product] += paid;
+		city.revenue_by_product[product] += port_to_money(paid);
 		scratch.consumed_total[city_index * scratch.n_products
 			+ static_cast<std::size_t>(product)] += quantity;
 		scratch.consumed_today[city_index * scratch.n_products

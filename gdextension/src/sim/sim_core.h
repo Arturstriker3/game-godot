@@ -271,7 +271,7 @@ public:
 	// da própria região (comida regional e pulmão de armazenagem), que antes
 	// ia ao vaso global `transport_cash`. Nos dois casos o pagador já debitou:
 	// nada é criado.
-	void settle_freight(City& buyer, City& seller, double freight);
+	void settle_freight(City& buyer, City& seller, Money freight);
 	void settle_transport_fee(City& origin, double value);
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): exportação.
 	void phase_raw();

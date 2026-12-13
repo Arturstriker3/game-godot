@@ -1168,7 +1168,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 			// D-091: o insumo de serviço é demandado pelo uso real (units) e
 			// financiado pelo service_cash — `needed` é a tentativa efetiva.
 			goods.effective += needed;
-			city.revenue_by_product[input.product] += paid;
+			city.revenue_by_product[input.product] += port_to_money(paid);
 			input_cost += paid;
 		}
 		business.input_cost = input_cost;
@@ -1257,7 +1257,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 				goods.sold += bought;
 				goods.desired += needed;
 				goods.effective += needed;
-				city.revenue_by_product[input.product] += paid;
+				city.revenue_by_product[input.product] += port_to_money(paid);
 				input_cost += paid;
 			}
 			aggregate.input_cost = input_cost;

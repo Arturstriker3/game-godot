@@ -1058,7 +1058,8 @@ void SimCore::phase_production() {
 						input_market.stock = std::max(0.0, input_market.stock - used);
 						input_market.demand += used;
 						input_market.sold += used;
-						city.revenue_by_product[input] += used * input_market.price;
+						city.revenue_by_product[input] += port_to_money(
+							used * input_market.price);
 						building.input_value += used * input_market.price;
 						input_used += used;
 					}
@@ -1135,8 +1136,8 @@ void SimCore::phase_production() {
 					// A receita do setor fornecedor inclui a transferência interna entre
 					// construções (quando houver cadeia de refino), senão o valor
 					// adicionado do fornecedor ficaria negativo.
-					city.revenue_by_product[building.input_product] += input_used
-						* input_market.price;
+					city.revenue_by_product[building.input_product] += port_to_money(
+						input_used * input_market.price);
 					building.input_value = input_used * input_market.price;
 				} else if (deposit.tracked) {
 					// D-086 (decisão do dono): o recurso NUNCA acaba. A extração NÃO

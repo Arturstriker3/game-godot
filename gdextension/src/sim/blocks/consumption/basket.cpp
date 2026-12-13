@@ -260,7 +260,7 @@ void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
 			city.pop.consumed_by_category[static_cast<std::size_t>(row.slot)]
 				+= row.quantity;
 		}
-		city.revenue_by_product[row.product] += paid;
+		city.revenue_by_product[row.product] += port_to_money(paid);
 		city.firm_receive(paid);
 		const std::size_t index = city_index * n_products
 			+ static_cast<std::size_t>(row.product);

@@ -349,7 +349,7 @@ TEST_CASE("R1a: pendulo mensal da fatia usa a receita do dia") {
 	ogs::City& city = world.ws.cities[0];
 	REQUIRE(world.ws.products > 0);
 	const int product = 0;
-	city.revenue_by_product[product] = 1000.0;
+	city.revenue_by_product[product] = ogs::port_to_money(1000.0);
 	city.service_revenue = 0.0;
 
 	world.core.phase_reset();

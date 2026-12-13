@@ -51,13 +51,14 @@ TEST_CASE("R3b: flag OFF mantem o caminho historico do frete") {
 	}
 	ogs::City& helper_buyer = helper.ws.cities[0];
 	ogs::City& helper_seller = helper.ws.cities[1];
-	helper.core.settle_freight(helper_buyer, helper_seller, 50.0);
+	helper.core.settle_freight(helper_buyer, helper_seller,
+		ogs::port_to_money(50.0));
 	helper.core.settle_transport_fee(helper_seller, 25.0);
 
 	ogs::City& buyer = historical.ws.cities[0];
 	ogs::City& seller = historical.ws.cities[1];
 	buyer.service_receive(50.0);
-	buyer.freight_revenue += 50.0;
+	buyer.freight_revenue += ogs::port_to_money(50.0);
 	historical.ws.transport_cash += 25.0;
 
 	// Nenhum numero do mundo muda: destino e aritmetica identicos.
@@ -65,7 +66,7 @@ TEST_CASE("R3b: flag OFF mantem o caminho historico do frete") {
 		== ogs::test::digest(historical.ws, historical.core));
 	CHECK(helper_buyer.service_sub == Approx(50.0));
 	CHECK(helper_seller.service_sub == Approx(0.0));
-	CHECK(helper_buyer.freight_revenue == Approx(50.0));
+	CHECK(ogs::port_to_double(helper_buyer.freight_revenue) == Approx(50.0));
 	CHECK(helper.ws.transport_cash == Approx(125.0));
 	CHECK(helper.ws.freight_owner_activity.empty());
 	CHECK(helper.ws.r3.total_flow.empty());
@@ -79,7 +80,7 @@ TEST_CASE("R3b: ON credita o frete no setor privado da origem") {
 	ogs::City& buyer = world.ws.cities[0];
 	ogs::City& seller = world.ws.cities[1];
 
-	world.core.settle_freight(buyer, seller, 40.0);
+	world.core.settle_freight(buyer, seller, ogs::port_to_money(40.0));
 
 	// Comprador nao recebe nada; a origem recebe o frete no bolso de FIRMAS
 	// (canal R1 de autorizacao por origem), nunca no de servicos.
@@ -87,7 +88,7 @@ TEST_CASE("R3b: ON credita o frete no setor privado da origem") {
 	CHECK(buyer.firm_sub == Approx(1000000.0));
 	CHECK(seller.service_sub == Approx(0.0));
 	CHECK(seller.firm_sub == Approx(1000040.0));
-	CHECK(seller.freight_revenue == Approx(40.0));
+	CHECK(ogs::port_to_double(seller.freight_revenue) == Approx(40.0));
 	CHECK(world.ws.freight_owner_activity["PORTUS"] == Approx(40.0));
 	CHECK(world.ws.r3.freight_owner_city["AAA|PORTUS"] == Approx(40.0));
 	CHECK(world.ws.r3.freight_route["AAA>AAA"] == Approx(40.0));
@@ -116,7 +117,7 @@ TEST_CASE("R3b fix: frete ON financia a compra de comida da origem") {
 	REQUIRE(buyer.trade_firm_pay(false, 40.0, ogs::City::kR1TradeDomestic)
 		== Approx(40.0));
 
-	world.core.settle_freight(buyer, seller, 40.0);
+	world.core.settle_freight(buyer, seller, ogs::port_to_money(40.0));
 
 	// Transferencia estrita: nada criado.
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
@@ -163,8 +164,10 @@ TEST_CASE("R3b fix: camada nacional com freight_owner leva o frete ao firm_sub")
 	// Bens + frete no bolso de firmas da origem, nada no de servicos.
 	CHECK(agra_service_gain == Approx(0.0));
 	CHECK(agra_gain > freight);
-	CHECK(agra_gain == Approx(
-		world.ws.r3.national_value["AAA|timber"] + freight).epsilon(1e-9));
+	// B4: bens + frete fecham a menos de um tick por evento de pagamento
+	// (quantização na porta; tol. declarada do desenho §4.6 = 10 ticks).
+	CHECK(std::abs(agra_gain - (world.ws.r3.national_value["AAA|timber"]
+		+ freight)) <= 1e-3);
 	CHECK(portus_loss > 0.0);
 	CHECK(portus_loss >= agra_gain - 1e-9);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));

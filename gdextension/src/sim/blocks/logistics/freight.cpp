@@ -168,13 +168,14 @@ double SimCore::leg_unit_freight_food(TransportMode mode,
 	return distance_km_value * spec(mode).cost_per_ton_km;
 }
 
-void SimCore::settle_freight(City& buyer, City& seller, double freight) {
-	if (freight <= 0.0) {
+void SimCore::settle_freight(City& buyer, City& seller, Money freight) {
+	if (freight.ticks <= 0) {
 		return;
 	}
+	const double amount = port_to_double(freight);
 	if (!ws_.external_rework.freight_owner) {
 		// Caminho historico, termo a termo: o comprador credita a si mesmo.
-		buyer.service_receive(freight);
+		buyer.service_receive(amount);
 		buyer.freight_revenue += freight;
 		return;
 	}
@@ -186,14 +187,15 @@ void SimCore::settle_freight(City& buyer, City& seller, double freight) {
 	// insumos); creditar ali deixava a origem com fome (escada 96 -> 93 ->
 	// 114 do diagnostico do R3b). O `firm_sub` circula em salarios, insumos e
 	// comida.
-	seller.firm_receive(freight);
+	seller.firm_receive(amount);
 	seller.freight_revenue += freight;
-	ws_.freight_owner_activity[seller.id] += freight;
-	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation, freight);
+	ws_.freight_owner_activity[seller.id] += amount;
+	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation,
+		amount);
 	// R3e (§2.5): frete cross-border e' exportacao de servico da origem e
 	// importacao do comprador; domestico cancela no par.
-	bop::note_ca(ws_, seller.nation, freight);
-	bop::note_ca(ws_, buyer.nation, -freight);
+	bop::note_ca(ws_, seller.nation, amount);
+	bop::note_ca(ws_, buyer.nation, -amount);
 }
 
 void SimCore::settle_transport_fee(City& origin, double value) {

@@ -1256,7 +1256,7 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		// O vendedor é a firma local: o dinheiro só muda de caixa. Credita o
 		// valor efetivamente debitado (autorização pelo sub-saldo das firmas).
 		city->firm_receive(paid_value);
-		city->revenue_by_product[product] += value;
+		city->revenue_by_product[product] += port_to_money(value);
 		market.stock -= qty;
 		market.demand += qty;
 		market.sold += qty;

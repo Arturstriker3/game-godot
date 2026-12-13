@@ -1866,6 +1866,10 @@ private:
 		std::vector<char> market_written_filled;  // 1 por produto
 		std::vector<double> io_written;           // 4 × kProducts
 		std::vector<char> io_filled;              // 4 flags (um por array)
+		// B4: leitura dos arrays monetarios (`import_value`/`export_value`,
+		// agora `Money`) convertida UMA vez por publicacao; o memcmp e o
+		// espelho `io_written` continuam em unidades double.
+		std::vector<double> io_values;            // 4 × kProducts
 		bool static_filled = false;
 		int static_version = -1;
 	};

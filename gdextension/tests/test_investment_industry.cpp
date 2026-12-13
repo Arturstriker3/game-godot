@@ -568,7 +568,7 @@ TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
 	// O accounting recalcula o livro da planta: receita rateada do produto e
 	// custo = folha + opex + insumo. Receita 2.000 e custo 1.000 => lucro
 	// privado 1.000. Nao ha planta estatal, entao o lucro estatal e' zero.
-	city.revenue_by_product[priv->output_product] = 2000.0;
+	city.revenue_by_product[priv->output_product] = ogs::port_to_money(2000.0);
 	priv->paid_wages = 1000.0;
 	priv->paid_opex = 0.0;
 	priv->input_value = 0.0;

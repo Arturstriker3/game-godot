@@ -3105,7 +3105,8 @@ struct Region {
 		double service_profit = 0.0;
 		// Receitas de serviços empresariais (opex), frete e construção.
 		double opex_revenue = 0.0;
-		double freight_revenue = 0.0;
+		// B4: frete recebido no dia em `Money` (ticks 1e-4).
+		Money freight_revenue = Money{};
 		double construction_revenue = 0.0;
 		// Investimento/construção pedido entre ticks entra no PIB do próximo
 		// dia, em vez de ser zerado pelo reset de fluxos antes de ser contado.
@@ -3122,19 +3123,22 @@ struct Region {
 		// produto; forma o preço local em cidade sem produtor (§2.7).
 		double import_price[kMaxProducts] = {};
 		// F5: tarifa arrecadada no dia (receita do governo do comprador).
-		double tariff_revenue = 0.0;
-		double revenue_by_product[kMaxProducts] = {};
+		// B4: dinheiro em `Money` (ticks 1e-4); o site de pagamento converte
+		// UMA vez e credita o mesmo valor aqui e no caixa da cidade.
+		Money tariff_revenue = Money{};
+		Money revenue_by_product[kMaxProducts] = {};
 		// Fluxos comerciais do dia, por produto.
 		double imported[kMaxProducts] = {};
 		double exported[kMaxProducts] = {};
-		double import_value[kMaxProducts] = {};
-		double export_value[kMaxProducts] = {};
+		Money import_value[kMaxProducts] = {};
+		Money export_value[kMaxProducts] = {};
 		// R4a0/D13 - frete PAGO nas importacoes do dia, por produto. Fonte
 		// real do `freight_share` do diagnostico de precos: o denominador e'
 		// `import_value` (que ja' inclui o frete). Campo de INSTRUMENTACAO:
 		// zerado junto de `import_value` em `phase_reset` e NAO serializado
-		// (o save continua byte-identico; nenhuma regra o le).
-		double import_freight[kMaxProducts] = {};
+		// (o save continua byte-identico; nenhuma regra o le). B4: `Money`
+		// como o `import_value` que ele decompõe.
+		Money import_freight[kMaxProducts] = {};
 		// Aptidão territorial por produto (0..1). A produção primária é
 		// multiplicada por ela; o GeographyService sobrescreve com dados reais.
 		// Inicializador: trigo/ferro/arroz = 1.0, os demais = 0.0 (default).

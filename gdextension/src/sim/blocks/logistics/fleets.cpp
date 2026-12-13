@@ -409,11 +409,12 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 		} else {
 			hq_city.government_budget -= cost;
 		}
-		seller.firm_receive(paid);
+		const Money paid_money = port_to_money(paid);
+		seller.firm_receive(port_to_double(paid_money));
 		market.stock -= quantity;
 		market.demand += quantity;
 		market.sold += quantity;
-		seller.revenue_by_product[product_index] += paid;
+		seller.revenue_by_product[product_index] += paid_money;
 		spent += paid;
 		remaining -= quantity;
 	}

@@ -689,7 +689,7 @@ void SimCore::phase_agriculture() {
 			market.stock -= bought;
 			market.demand += bought;
 			market.sold += bought;
-			city.revenue_by_product[fert] += bought * price;
+			city.revenue_by_product[fert] += port_to_money(bought * price);
 			// Custo do insumo atribuído às fazendas da cultura na
 			// cidade, na proporção da capacidade (mesmo critério da
 			// contabilidade para a receita do produto).

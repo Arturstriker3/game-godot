@@ -1034,6 +1034,9 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		slot.io_written.assign(static_cast<std::size_t>(4 * ws_.products), 0.0);
 		slot.io_filled.assign(4, 0);
 	}
+	if (slot.io_values.size() != static_cast<std::size_t>(4 * ws_.products)) {
+		slot.io_values.assign(static_cast<std::size_t>(4 * ws_.products), 0.0);
+	}
 	if (slot.imported.size() != ws_.products) {
 		slot.imported.resize(ws_.products);
 		slot.exported.resize(ws_.products);
@@ -1044,8 +1047,18 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		// Quatro arrays de fluxo, um por produto (ws_.products): idem
 		// mercados, sÃ³ produtos com comÃ©rcio mudam (o resto fica em 0 dia apÃ³s
 		// dia) e a linha inteira Ã© comparada com um memcmp antes do hash.
-		const double* source_values[4] = {
-			city.imported, city.exported, city.import_value, city.export_value};
+		// B4: os dois ultimos arrays sao `Money`; a conversao para o espelho
+		// double acontece aqui, uma vez por produto/publicacao.
+		for (int product = 0; product < ws_.products; ++product) {
+			slot.io_values[static_cast<std::size_t>(product)] =
+				city.imported[product];
+			slot.io_values[static_cast<std::size_t>(ws_.products + product)] =
+				city.exported[product];
+			slot.io_values[static_cast<std::size_t>(2 * ws_.products + product)] =
+				port_to_double(city.import_value[product]);
+			slot.io_values[static_cast<std::size_t>(3 * ws_.products + product)] =
+				port_to_double(city.export_value[product]);
+		}
 		Array* targets[4] = {
 			&slot.imported, &slot.exported, &slot.import_value, &slot.export_value};
 		const StringName* keys[4] = {&k.imported, &k.exported, &k.import_value, &k.export_value};
@@ -1053,14 +1066,16 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			Array& target = *targets[array_index];
 			double* previous = &slot.io_written[static_cast<std::size_t>(
 				array_index * ws_.products)];
+			const double* source_values = &slot.io_values[
+				static_cast<std::size_t>(array_index * ws_.products)];
 			const bool first = slot.io_filled[static_cast<std::size_t>(array_index)] == 0;
 			// Linha inteira igual ao status anterior: nenhum hash a pagar.
-			if (!first && std::memcmp(previous, source_values[array_index],
+			if (!first && std::memcmp(previous, source_values,
 					sizeof(double) * static_cast<std::size_t>(ws_.products)) == 0) {
 				continue;
 			}
 			for (int product = 0; product < ws_.products; ++product) {
-				const double value = source_values[array_index][product];
+				const double value = source_values[product];
 				if (first || previous[product] != value) {
 					target[product] = value;
 					previous[product] = value;

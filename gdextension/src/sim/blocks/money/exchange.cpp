@@ -178,7 +178,7 @@ void create_local_money(WorldState& ws, const Currency& currency,
 		}
 		double value = 0.0;
 		for (int product = 0; product < ws.products; ++product) {
-			value += std::max(0.0, city.export_value[product]);
+			value += std::max(0.0, port_to_double(city.export_value[product]));
 		}
 		total += value;
 	}
@@ -191,7 +191,7 @@ void create_local_money(WorldState& ws, const Currency& currency,
 		}
 		double value = 0.0;
 		for (int product = 0; product < ws.products; ++product) {
-			value += std::max(0.0, city.export_value[product]);
+			value += std::max(0.0, port_to_double(city.export_value[product]));
 		}
 		if (total <= 0.0 && any) {
 			break;
@@ -361,8 +361,8 @@ void resolve_baskets(WorldState& ws) {
 			continue;
 		}
 		for (int product = 0; product < ws.products; ++product) {
-			trade[index] += std::max(0.0, city.export_value[product])
-				+ std::max(0.0, city.import_value[product]);
+			trade[index] += std::max(0.0, port_to_double(city.export_value[product]))
+				+ std::max(0.0, port_to_double(city.import_value[product]));
 		}
 	}
 	double total = 0.0;
@@ -622,8 +622,8 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 			}
 			const std::size_t index = static_cast<std::size_t>(found->second);
 			for (int product = 0; product < ws.products; ++product) {
-				exports[index] += city.export_value[product];
-				imports[index] += city.import_value[product];
+				exports[index] += port_to_double(city.export_value[product]);
+				imports[index] += port_to_double(city.import_value[product]);
 			}
 		}
 	}
@@ -824,7 +824,7 @@ double seed_reserves_from_imports(WorldState& ws, int days) {
 		}
 		const std::size_t index = static_cast<std::size_t>(found->second);
 		for (int product = 0; product < ws.products; ++product) {
-			imports[index] += city.import_value[product];
+			imports[index] += port_to_double(city.import_value[product]);
 		}
 	}
 	double total = 0.0;
@@ -892,8 +892,9 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 		const double value = qty * price;
 		city.government_budget -= value;
 		// O vendedor é a firma local (mesmo contrato do storage_trade).
-		city.firm_receive(value);
-		city.revenue_by_product[gold] += value;
+		const Money value_money = port_to_money(value);
+		city.firm_receive(port_to_double(value_money));
+		city.revenue_by_product[gold] += value_money;
 		market.stock -= qty;
 		market.demand += qty;
 		market.sold += qty;

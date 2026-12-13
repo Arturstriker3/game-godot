@@ -194,8 +194,10 @@ void measure_trade(WorldState& ws) {
 		const std::string& code =
 			ws.currencies[static_cast<std::size_t>(index)].code;
 		for (int product = 0; product < ws.products; ++product) {
-			state.ca_trade_exports_day[code] += city.export_value[product];
-			state.ca_trade_imports_day[code] += city.import_value[product];
+			state.ca_trade_exports_day[code] +=
+				port_to_double(city.export_value[product]);
+			state.ca_trade_imports_day[code] +=
+				port_to_double(city.import_value[product]);
 		}
 	}
 }

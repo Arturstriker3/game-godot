@@ -970,6 +970,10 @@ void SimCore::trade_food() {
 			const double cost = amount_tons * origin_anchor;
 			const double freight = unit_freight * amount_tons;
 			const double tariff_paid = unit_tariff * amount_tons;
+			// B4: quantiza UMA vez cada componente do pagamento.
+			const Money cost_money = port_to_money(cost);
+			const Money freight_money = port_to_money(freight);
+			const Money tariff_money = port_to_money(tariff_paid);
 			// R3c: valor unitario CIF efetivamente executado (FOB + frete, sem
 			// tarifa) alimenta o preco mundial emergente. So medicoes; o preco
 			// local nao e reescrito nesta fase.
@@ -985,8 +989,8 @@ void SimCore::trade_food() {
 				abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 			if (buyer.city->r1_diag && abroad) {
 				// R1a (t163): comercio internacional do dia (valor de origem).
-				buyer.city->r1_import_abroad += cost;
-				seller->r1_export_abroad += cost;
+				buyer.city->r1_import_abroad += port_to_double(cost_money);
+				seller->r1_export_abroad += port_to_double(cost_money);
 			}
 			buyer.city->government_budget -= gov_share;
 			// B2: a parcela da importação paga pela poupança sai rateada pelos
@@ -994,47 +998,50 @@ void SimCore::trade_food() {
 			if (savings_share > 0.0) {
 				charge_households(buyer.city->pop, savings_share);
 			}
-			seller->firm_receive(cost);
+			seller->firm_receive(port_to_double(cost_money));
 			// R3b: frete ao dono da frota (origem do embarque) com a flag;
 			// OFF, o caminho historico (comprador credita a si mesmo).
-			settle_freight(*buyer.city, *seller, freight);
+			settle_freight(*buyer.city, *seller, freight_money);
 			// Tarifa: paga pelo comprador e recebida pelo próprio governo
 			// (dinheiro conservado; receita publicada no status).
-			buyer.city->government_budget += tariff_paid;
-			buyer.city->tariff_revenue += tariff_paid;
+			buyer.city->government_budget += port_to_double(tariff_money);
+			buyer.city->tariff_revenue += tariff_money;
 
 			seller->markets[product].stock -= amount_tons;
 			seller->markets[product].desired += amount_tons;
 			seller->markets[product].demand += amount_tons;
 			seller->markets[product].sold += amount_tons;
 			seller->markets[product].effective += amount_tons;
-			seller->revenue_by_product[product] += cost;
+			seller->revenue_by_product[product] += cost_money;
 			seller->exported[product] += amount_tons;
-			seller->export_value[product] += cost;
+			seller->export_value[product] += cost_money;
 			// R3.0 (sonda): comercio internacional de comida (FOB, frete e
 			// tarifa do comprador) para o futuro BoP.
 			if (ws_.r3.enabled && abroad) {
 				const std::string& product_id =
 					ws_.product_names[static_cast<std::size_t>(product)];
-				ws_.r3.note_export_real(seller->nation, product_id, cost,
-					amount_tons);
-				ws_.r3.note_import_real(buyer.city->nation, product_id, cost,
-					amount_tons);
-				ws_.r3.note("goods_export_fob", seller->nation, cost);
-				ws_.r3.note("goods_import_fob", buyer.city->nation, cost);
+				ws_.r3.note_export_real(seller->nation, product_id,
+					port_to_double(cost_money), amount_tons);
+				ws_.r3.note_import_real(buyer.city->nation, product_id,
+					port_to_double(cost_money), amount_tons);
+				ws_.r3.note("goods_export_fob", seller->nation,
+					port_to_double(cost_money));
+				ws_.r3.note("goods_import_fob", buyer.city->nation,
+					port_to_double(cost_money));
 				ws_.r3.note("freight_cross_border", buyer.city->nation,
-					freight);
+					port_to_double(freight_money));
 				ws_.r3.note("tariff_cross_border", buyer.city->nation,
-					tariff_paid);
+					port_to_double(tariff_money));
 			}
 			// R3e: bem exportado/importado e' par de CA FOB (soma zero entre
 			// os dois paises, sem tocar X). O frete entra em `settle_freight`.
-			bop::note_ca(ws_, seller->nation, cost);
-			bop::note_ca(ws_, buyer.city->nation, -cost);
+			bop::note_ca(ws_, seller->nation, port_to_double(cost_money));
+			bop::note_ca(ws_, buyer.city->nation,
+				-port_to_double(cost_money));
 
 			buyer.city->imported[product] += amount_tons;
-			buyer.city->import_value[product] += cost + freight;
-			buyer.city->import_freight[product] += freight;
+			buyer.city->import_value[product] += cost_money + freight_money;
+			buyer.city->import_freight[product] += freight_money;
 
 			// A2: mesma expressão já calculada acima (`fleet_same_landmass`);
 			// os dois lados são puros no laço, então o valor é idêntico.
@@ -1132,7 +1139,8 @@ void SimCore::trade_food() {
 					buyer.city->government_budget -= demurrage_paid;
 					// R3b: demurrage e frete de porta — vai ao setor privado da
 					// origem com a flag (OFF, ao servico do comprador).
-					settle_freight(*buyer.city, *seller, demurrage_paid);
+					settle_freight(*buyer.city, *seller,
+						port_to_money(demurrage_paid));
 					total_freight_cost += demurrage_paid;
 					total_transit += port_delay_days * kHoursPerDay;
 				}

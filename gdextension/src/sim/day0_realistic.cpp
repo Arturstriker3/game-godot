@@ -423,7 +423,7 @@ void SimCore::seed_day0_realistic() {
 			city.day0_b2b_paid = b2b_paid;
 			city.day0_government_paid = government_paid;
 			city.service_revenue = std::max(0.0, city.pop.service_spend)
-				+ city.opex_revenue + city.freight_revenue
+				+ city.opex_revenue + port_to_double(city.freight_revenue)
 				+ city.construction_revenue
 				+ city.service_export_revenue
 				+ city.service_government_revenue;

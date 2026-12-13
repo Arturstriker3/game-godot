@@ -80,10 +80,12 @@ void SimCore::phase_raw() {
 				market.stock -= sold;
 				market.demand += sold;
 				market.sold += sold;
-				city.firm_receive(revenue);
-				city.revenue_by_product[product] += revenue;
+				// B4: quantiza o lote UMA vez (caixa, receita e exportacao).
+				const Money revenue_money = port_to_money(revenue);
+				city.firm_receive(port_to_double(revenue_money));
+				city.revenue_by_product[product] += revenue_money;
 				city.exported[product] += sold;
-				city.export_value[product] += revenue;
+				city.export_value[product] += revenue_money;
 				foreign_scratch[city_index * n_products
 					+ static_cast<std::size_t>(product)] += revenue;
 				consumed_total_scratch[city_index * n_products

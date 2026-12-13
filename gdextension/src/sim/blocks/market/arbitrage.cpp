@@ -332,7 +332,8 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	const double goods_value = settled_amount * offer.origin_anchor;
 	// R3a/R3c: frete = quantidade x frete unitario (aritmetica original).
 	// Arbitragem: o frete absorve o residuo de arredondamento (goods + frete
-	// == paid).
+	// == paid). B4: antes de virar `Money`, o residuo e' preservado em ticks:
+	// `goods_money + freight_money == paid_money` exato.
 	const double freight = params.freight_from_unit
 		? settled_amount * offer.unit_freight : paid - goods_value;
 	if (freight < 0.0) {
@@ -342,32 +343,42 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		trace_leave("freight_negative");
 		return out;
 	}
-	seller.firm_receive(goods_value);
+	Money goods_money = port_to_money(goods_value);
+	Money freight_money = params.freight_from_unit
+		? port_to_money(freight) : port_to_money(paid) - goods_money;
+	if (freight_money.ticks < 0) {
+		// Arredondamento de 1 tick no residuo: o pagamento inteiro vai ao
+		// bem e o frete fica zero (soma == paid continua exata).
+		goods_money = port_to_money(paid);
+		freight_money = Money{};
+	}
+	seller.firm_receive(port_to_double(goods_money));
 	if (params.freight_channel == ShipmentFreightChannel::NationalLegacy) {
 		// R3a: frete interno ao setor privado da origem via `firm_receive`
 		// (com `freight_owner`) ou como servico (sem a flag).
 		if (ws_.external_rework.freight_owner) {
-			seller.firm_receive(freight);
-			ws_.freight_owner_activity[seller.id] += freight;
+			seller.firm_receive(port_to_double(freight_money));
+			ws_.freight_owner_activity[seller.id] +=
+				port_to_double(freight_money);
 			ws_.r3.note_freight_owner(seller.nation, seller.id,
-				buyer.nation, freight);
+				buyer.nation, port_to_double(freight_money));
 		} else {
-			seller.service_receive(freight);
+			seller.service_receive(port_to_double(freight_money));
 		}
 	} else {
-		settle_freight(buyer, seller, freight);
+		settle_freight(buyer, seller, freight_money);
 	}
 	seller.markets[product].stock -= settled_amount;
 	seller.markets[product].desired += settled_amount;
 	seller.markets[product].demand += settled_amount;
 	seller.markets[product].sold += settled_amount;
 	seller.markets[product].effective += settled_amount;
-	seller.revenue_by_product[product] += goods_value;
+	seller.revenue_by_product[product] += goods_money;
 	seller.exported[product] += settled_amount;
-	seller.export_value[product] += goods_value;
+	seller.export_value[product] += goods_money;
 	buyer.imported[product] += settled_amount;
-	buyer.import_value[product] += goods_value + freight;
-	buyer.import_freight[product] += freight;
+	buyer.import_value[product] += goods_money + freight_money;
+	buyer.import_freight[product] += freight_money;
 	// D11/R3/B2r: referencia de origem = ancora + tarifa (sem frete), a mesma
 	// convencao dos layers de comida/bens. Nunca e' chamada de CIF.
 	buyer.import_price[product] = offer.origin_anchor + offer.unit_tariff;
@@ -383,19 +394,22 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 			ws_.world_price.note_supplier(supplier_key, ws_.day,
 				seller.nation);
 			ws_.r3.note_export_real(seller.nation, product_id,
-				goods_value, settled_amount);
+				port_to_double(goods_money), settled_amount);
 			ws_.r3.note_import_real(buyer.nation, product_id,
-				goods_value, settled_amount);
-			ws_.r3.note("goods_export_fob", seller.nation, goods_value);
-			ws_.r3.note("goods_import_fob", buyer.nation, goods_value);
-			ws_.r3.note("freight_cross_border", buyer.nation, freight);
+				port_to_double(goods_money), settled_amount);
+			ws_.r3.note("goods_export_fob", seller.nation,
+				port_to_double(goods_money));
+			ws_.r3.note("goods_import_fob", buyer.nation,
+				port_to_double(goods_money));
+			ws_.r3.note("freight_cross_border", buyer.nation,
+				port_to_double(freight_money));
 			ws_.r3.note("world_matched", buyer.nation, settled_amount);
 			ws_.r3.note("world_trade_value", buyer.nation,
-				goods_value + freight);
+				port_to_double(goods_money + freight_money));
 		}
 		// R3e: par de CA FOB (soma zero).
-		bop::note_ca(ws_, seller.nation, goods_value);
-		bop::note_ca(ws_, buyer.nation, -goods_value);
+		bop::note_ca(ws_, seller.nation, port_to_double(goods_money));
+		bop::note_ca(ws_, buyer.nation, -port_to_double(goods_money));
 	} else {
 		// Camada nacional reusada: sondas R3a (sem BoP de bens).
 		ws_.r3.note_national(seller.nation, product_id, goods_value,

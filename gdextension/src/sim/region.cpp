@@ -336,8 +336,11 @@ void SimCore::phase_region() {
 			budget -= paid_food;
 			region.food_spend += paid_food;
 			region.food_consumed += quantity * factor;
-			city.revenue_by_product[product] += firm_share;
-			city.firm_receive(firm_share);
+			// B4: quantiza o valor UMA vez; o credito de caixa e o acumulador
+			// de receita usam os mesmos ticks.
+			const Money firm_money = port_to_money(firm_share);
+			city.revenue_by_product[product] += firm_money;
+			city.firm_receive(port_to_double(firm_money));
 			// R3b: com `freight_owner` o custo de acesso vai ao setor privado
 			// da origem (o proprio mercado da cidade); OFF, o vaso historico
 			// `transport_cash`.

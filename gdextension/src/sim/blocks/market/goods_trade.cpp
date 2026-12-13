@@ -446,6 +446,11 @@ void SimCore::trade_goods() {
 				const double goods_value = amount * offer.origin_anchor;
 				const double freight = amount * offer.unit_freight;
 				const double tariff_paid = amount * offer.unit_tariff;
+				// B4: quantiza UMA vez cada componente; o pagador (caixa ainda
+				// double) e o acumulador/index do bloco usam os mesmos ticks.
+				const Money goods_money = port_to_money(goods_value);
+				const Money freight_money = port_to_money(freight);
+				const Money tariff_money = port_to_money(tariff_paid);
 				buyer_city.trade_firm_pay(abroad, firm_share,
 					abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 				if (buyer_city.r1_diag && abroad) {
@@ -454,45 +459,45 @@ void SimCore::trade_goods() {
 					seller.r1_export_abroad += goods_value;
 				}
 				buyer_city.government_budget -= gov_share;
-				seller.firm_receive(goods_value);
+				seller.firm_receive(port_to_double(goods_money));
 				// R3b: frete ao dono da frota (origem do embarque) com a flag;
 				// OFF, o caminho historico (comprador credita a si mesmo).
-				settle_freight(buyer_city, seller, freight);
-				buyer_city.government_budget += tariff_paid;
-				buyer_city.tariff_revenue += tariff_paid;
+				settle_freight(buyer_city, seller, freight_money);
+				buyer_city.government_budget += port_to_double(tariff_money);
+				buyer_city.tariff_revenue += tariff_money;
 
 				seller.markets[product].stock -= amount;
 				seller.markets[product].desired += amount;
 				seller.markets[product].demand += amount;
 				seller.markets[product].sold += amount;
 				seller.markets[product].effective += amount;
-				seller.revenue_by_product[product] += goods_value;
+				seller.revenue_by_product[product] += goods_money;
 				seller.exported[product] += amount;
-				seller.export_value[product] += goods_value;
+				seller.export_value[product] += goods_money;
 				// R3.0 (sonda): comercio internacional de bens (FOB, frete e
 				// tarifa do comprador) para o futuro BoP.
 				if (ws_.r3.enabled && abroad) {
 					const std::string& product_id =
 						ws_.product_names[static_cast<std::size_t>(product)];
 					ws_.r3.note_export_real(seller.nation, product_id,
-						goods_value, amount);
+						port_to_double(goods_money), amount);
 					ws_.r3.note_import_real(buyer_city.nation, product_id,
-						goods_value, amount);
+						port_to_double(goods_money), amount);
 					ws_.r3.note("goods_export_fob", seller.nation,
-						goods_value);
+						port_to_double(goods_money));
 					ws_.r3.note("goods_import_fob", buyer_city.nation,
-						goods_value);
+						port_to_double(goods_money));
 					ws_.r3.note("freight_cross_border", buyer_city.nation,
-						freight);
+						port_to_double(freight_money));
 					ws_.r3.note("tariff_cross_border", buyer_city.nation,
-						tariff_paid);
+						port_to_double(tariff_money));
 				}
 				// R3e: par de CA FOB (soma zero; domestico cancela).
-				bop::note_ca(ws_, seller.nation, goods_value);
-				bop::note_ca(ws_, buyer_city.nation, -goods_value);
+				bop::note_ca(ws_, seller.nation, port_to_double(goods_money));
+				bop::note_ca(ws_, buyer_city.nation, -port_to_double(goods_money));
 				buyer_city.imported[product] += amount;
-				buyer_city.import_value[product] += goods_value + freight;
-				buyer_city.import_freight[product] += freight;
+				buyer_city.import_value[product] += goods_money + freight_money;
+				buyer_city.import_freight[product] += freight_money;
 
 				TradeOrder order;
 				order.from_city = seller.id;
@@ -508,7 +513,7 @@ void SimCore::trade_goods() {
 				order.origin_price = offer.origin_anchor
 					/ std::max(1e-9, fx_rate(seller.nation));
 				order.origin_price_anchor = offer.origin_anchor;
-				order.tariff = tariff_paid;
+				order.tariff = port_to_double(tariff_money);
 				order.delivered_price = offer.delivered;
 				order.fx_rate = fx_rate(buyer_city.nation);
 				order.seller_fx_rate = fx_rate(seller.nation);
@@ -565,7 +570,7 @@ void SimCore::trade_goods() {
 						buyer_city.government_budget -= demurrage_paid;
 						// R3b: demurrage e frete de porta — vai ao setor
 						// privado da origem com a flag (OFF, ao comprador).
-						settle_freight(buyer_city, seller, demurrage_paid);
+						settle_freight(buyer_city, seller, port_to_money(demurrage_paid));
 						total_freight_cost += demurrage_paid;
 						total_transit += port_delay_days * kHoursPerDay;
 					}

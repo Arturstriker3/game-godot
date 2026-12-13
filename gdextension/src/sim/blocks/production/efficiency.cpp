@@ -409,7 +409,8 @@ void SimCore::phase_efficiency() {
 						market.stock = std::max(0.0, market.stock - demand);
 						market.demand += demand;
 						market.sold += demand;
-						city.revenue_by_product[fuel] += demand * unit;
+						city.revenue_by_product[fuel] += port_to_money(
+							demand * unit);
 						building.input_value += demand * unit;
 					}
 				}

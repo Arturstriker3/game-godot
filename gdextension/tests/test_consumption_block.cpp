@@ -245,7 +245,7 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	const double stock_before = market.stock;
 	const double demand_before = market.demand;
 	const double sold_before = market.sold;
-	const double revenue_before = city.revenue_by_product[wheat];
+	const ogs::Money revenue_before = city.revenue_by_product[wheat];
 	const double money_before = world.core.money_total();
 
 	world.core.phase_income();
@@ -256,7 +256,7 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	CHECK(city.pop.consumed_by_category[0] == Approx(consumed));
 	CHECK(market.demand - demand_before == Approx(consumed));
 	CHECK(market.sold - sold_before == Approx(consumed));
-	CHECK(city.revenue_by_product[wheat] - revenue_before
+	CHECK(ogs::port_to_double(city.revenue_by_product[wheat] - revenue_before)
 		== Approx(consumed * price));
 	// Pagamento = recebimento (transferencia interna): o dinheiro do mundo
 	// nao muda.

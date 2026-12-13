@@ -12,6 +12,7 @@
     "durable": [false, false]
   },
   "inventory_cover_days": 3,
+  "money_ticks": true,
   "cities": [
     {
       "id": "AGRA",
@@ -22,9 +23,9 @@
       "center": [1000, 1200],
       "population": 1000000,
       "simulation_population": 1000000,
-      "firm_cash": 1000000,
-      "service_cash": 100000,
-      "government_budget": 100000,
+      "firm_cash": 10000000000,
+      "service_cash": 1000000000,
+      "government_budget": 1000000000,
       "markets": {
         "wheat": {"price": 40, "stock": 500},
         "planks": {"price": 60, "stock": 100}
@@ -39,9 +40,9 @@
       "center": [1300, 1200],
       "population": 500000,
       "simulation_population": 500000,
-      "firm_cash": 1000000,
-      "service_cash": 100000,
-      "government_budget": 100000,
+      "firm_cash": 10000000000,
+      "service_cash": 1000000000,
+      "government_budget": 1000000000,
       "markets": {
         "wheat": {"price": 40, "stock": 0},
         "planks": {"price": 60, "stock": 0}
@@ -56,9 +57,9 @@
       "center": [1600, 1200],
       "population": 250000,
       "simulation_population": 250000,
-      "firm_cash": 500000,
-      "service_cash": 50000,
-      "government_budget": 50000,
+      "firm_cash": 5000000000,
+      "service_cash": 500000000,
+      "government_budget": 500000000,
       "markets": {
         "wheat": {"price": 40, "stock": 0},
         "planks": {"price": 60, "stock": 0}

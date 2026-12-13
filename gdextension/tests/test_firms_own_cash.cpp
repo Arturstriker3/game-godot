@@ -116,7 +116,8 @@ TEST_CASE("R1c: subsidio setorial publico morre sob a flag") {
 			group_index(*world, "AAA_WOOD");
 		// Receita do dia do moinho do grupo (capacidade unica do produto).
 		ogs::City& portus = city_by_id(*world, "PORTUS");
-		portus.revenue_by_product[world->product("planks")] = 1000.0;
+		portus.revenue_by_product[world->product("planks")] =
+			ogs::port_to_money(1000.0);
 	}
 	off.core.set_regional_cash(true);
 	on.core.set_regional_cash(true);

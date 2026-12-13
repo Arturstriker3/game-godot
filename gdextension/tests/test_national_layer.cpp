@@ -110,8 +110,7 @@ TEST_CASE("R3a: camada nacional casa dentro da nacao e conserva") {
 	CHECK(agra_gain > 0.0);
 	CHECK(agra_service_gain > 0.0);
 	CHECK(portus_loss > 0.0);
-	CHECK(agra_gain + agra_service_gain
-		== Approx(portus_loss).epsilon(1e-9));
+	CHECK(std::abs(agra_gain + agra_service_gain - portus_loss) <= 1e-3);
 	// O frete nao entrou no bolso de bens.
 	CHECK(world.ws.r3.national_value["AAA|timber"] == Approx(agra_gain));
 	// Legs/transito reais na ordem publicada (comboio 3D no comercio interno).

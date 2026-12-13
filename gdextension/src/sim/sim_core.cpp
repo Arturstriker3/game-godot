@@ -1132,7 +1132,8 @@ void SimCore::phase_reset() {
 		if (city.unified_cash) {
 			double firm_gross = 0.0;
 			for (int product = 0; product < ws_.products; ++product) {
-				firm_gross += std::max(0.0, city.revenue_by_product[product]);
+				firm_gross += std::max(0.0,
+					port_to_double(city.revenue_by_product[product]));
 			}
 			const double service_gross = std::max(0.0, city.service_revenue);
 			const double gross = firm_gross + service_gross;
@@ -1194,7 +1195,7 @@ void SimCore::phase_reset() {
 			city.pop.level_satisfaction[need_level] = 0.0;
 		}
 		city.government_goods_spend = 0.0;
-		city.tariff_revenue = 0.0;
+		city.tariff_revenue = Money{};
 		city.service_wage_bill = 0.0;
 		// QA t16: a folha roda antes da contabilidade do dia; guarda a receita
 		// realizada ONTEM para o assert salario <= receita + caixa. Runtime
@@ -1203,7 +1204,7 @@ void SimCore::phase_reset() {
 		city.service_revenue = 0.0;
 		city.service_profit = 0.0;
 		city.opex_revenue = 0.0;
-		city.freight_revenue = 0.0;
+		city.freight_revenue = Money{};
 		city.construction_revenue = city.construction_revenue_pending;
 		city.construction_revenue_pending = 0.0;
 		city.gdp = 0.0;
@@ -1239,13 +1240,13 @@ void SimCore::phase_reset() {
 			city.markets[product].sold = 0.0;
 			city.markets[product].shortage = 0.0;
 			city.markets[product].surplus = 0.0;
-			city.revenue_by_product[product] = 0.0;
+			city.revenue_by_product[product] = Money{};
 			city.imported[product] = 0.0;
 			city.exported[product] = 0.0;
-			city.import_value[product] = 0.0;
-			city.export_value[product] = 0.0;
+			city.import_value[product] = Money{};
+			city.export_value[product] = Money{};
 			// R4a0/D13: o frete do dia acompanha o valor importado.
-			city.import_freight[product] = 0.0;
+			city.import_freight[product] = Money{};
 		}
 		if (city.pop.desired_by_category.size() != ws_.food_products.size()) {
 			city.pop.desired_by_category.assign(ws_.food_products.size(), 0.0);
@@ -1337,7 +1338,8 @@ void SimCore::phase_accounting() {
 				revenue_capacity_by_output[building.output_product];
 			const double share = main_capacity > 0.0
 				? effective / main_capacity : 0.0;
-			building.revenue = city.revenue_by_product[building.output_product] * share;
+			building.revenue = port_to_double(
+				city.revenue_by_product[building.output_product]) * share;
 			// D-124 (F0): a receita das saídas extras do MESMO lote pertence à
 			// firma que produziu o lote, na proporção do que ela ofertou do
 			// produto (a mesma regra de capacidade acima). É reatribuição de
@@ -1361,8 +1363,8 @@ void SimCore::phase_accounting() {
 						const double co_share = effective
 							* recipe.byproduct_qty[slot] / recipe.yield
 							/ product_capacity;
-						building.revenue +=
-							city.revenue_by_product[product] * co_share;
+						building.revenue += port_to_double(
+							city.revenue_by_product[product]) * co_share;
 					}
 				}
 			}
@@ -1429,7 +1431,8 @@ void SimCore::phase_accounting() {
 		// governo (transferência do orçamento); os insumos comprados pelos
 		// negócios reduzem o lucro do setor (o dinheiro foi para as firmas).
 		city.service_revenue = city.pop.service_spend + city.opex_revenue
-			+ city.freight_revenue + city.construction_revenue
+			+ port_to_double(city.freight_revenue)
+			+ city.construction_revenue
 			+ city.service_export_revenue + city.service_government_revenue;
 		city.service_profit = city.service_revenue - city.service_wage_bill
 			- city.service_input_cost;
