@@ -273,26 +273,28 @@ TEST_CASE("frete: porto acima da capacidade entra em fila e paga demurrage") {
 
 	// 1.500 t num cais de 1.000 t/dia: 500 t entram na fila, meio dia de
 	// atraso e demurrage pela formula do nucleo (excesso x dias x preco).
-	double demurrage = 0.0;
+	// B8: o cais devolve `Money` (ticks) e o teste compara o valor quantizado.
+	ogs::Money demurrage = ogs::Money{};
 	const double delay_days = world.core.port_charge(port, 1500.0, demurrage);
 	CHECK(port.used_today_t == Approx(1500.0));
 	CHECK(port.queue_t == Approx(500.0));
 	CHECK(delay_days == Approx(0.5));
 	CHECK(port.delay_hours == Approx(12.0));
-	CHECK(demurrage == Approx(500.0 * 0.5
+	CHECK(demurrage == ogs::port_to_money(500.0 * 0.5
 		* ogs::kPortDemurragePerTonDay));
-	CHECK(port.demurrage == Approx(demurrage));
+	CHECK(port.demurrage == demurrage);
 	// O resto de admissao do cais zera: nada passa sem fila.
 	CHECK(world.core.port_remaining_tons(0, false) == Approx(0.0));
 
 	// Mais 200 t: a fila vira o pico (700 t) e o atraso acumula.
-	double extra = 0.0;
+	ogs::Money extra = ogs::Money{};
 	const double extra_delay = world.core.port_charge(port, 200.0, extra);
-	CHECK(extra == Approx(700.0 * 0.7 * ogs::kPortDemurragePerTonDay));
+	CHECK(extra == ogs::port_to_money(700.0 * 0.7
+		* ogs::kPortDemurragePerTonDay));
 	CHECK(extra_delay == Approx(0.7));
 	CHECK(port.queue_t == Approx(700.0));
 	CHECK(port.delay_hours == Approx(12.0 + 0.7 * ogs::kHoursPerDay));
-	CHECK(port.demurrage == Approx(demurrage + extra));
+	CHECK(port.demurrage == demurrage + extra);
 	CHECK(world.core.port_remaining_tons(0, false) == Approx(0.0));
 }
 

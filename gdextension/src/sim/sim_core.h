@@ -1247,7 +1247,9 @@ public:
 		const std::string& landmass, const MapPoint& from) const;
 	void init_port_capacities();
 	void reset_port_usage();
-	double port_charge(Port& port, double tons, double& demurrage_out);
+	// B8: `demurrage_out` e' `Money` (ticks). O porto acumula o MESMO valor
+	// quantizado e o chamador paga exatamente ele (sem segunda conversao).
+	double port_charge(Port& port, double tons, Money& demurrage_out);
 
 	// ------------------------------------------------------------------
 	// ESCALA §17.13/B2 (rework.external.port_budget): teto por cais.

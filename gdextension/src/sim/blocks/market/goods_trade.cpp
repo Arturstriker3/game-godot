@@ -576,17 +576,18 @@ void SimCore::trade_goods() {
 							order.legs.push_back(std::move(leg));
 						}
 						total_transit += 2.0 * kPortHandlingHours;
-						double demurrage = 0.0;
+						// B8: `port_charge` ja' devolve ticks; a conta limitada
+						// (contador municipal) debita e devolve o EFETIVO no
+						// mesmo tipo, e o frete recebe exatamente esse `Money`.
+						Money demurrage = Money{};
 						port_delay_days += port_charge(sp, amount, demurrage);
 						port_delay_days += port_charge(bp, amount, demurrage);
-						// B4: contador pela porta unica (ticks) - o frete recebe
-						// o MESMO tick quantizado abaixo.
-						const double demurrage_paid =
-							treasury::take_budget(buyer_city, demurrage);
+						const Money demurrage_paid =
+							treasury::take_budget_money(buyer_city, demurrage);
 						// R3b: demurrage e frete de porta – vai ao setor
 						// privado da origem com a flag (OFF, ao comprador).
-						settle_freight(buyer_city, seller, port_to_money(demurrage_paid));
-						total_freight_cost += demurrage_paid;
+						settle_freight(buyer_city, seller, demurrage_paid);
+						total_freight_cost += port_to_double(demurrage_paid);
 						total_transit += port_delay_days * kHoursPerDay;
 					}
 				}

@@ -95,7 +95,9 @@ struct WorldState;
 		double used_today_t = 0.0;  // carga comprometida no dia corrente
 		double queue_t = 0.0;       // pico de carga acima da capacidade no dia
 		double delay_hours = 0.0;   // atraso acumulado do dia (fila)
-		double demurrage = 0.0;     // custo de fila do dia (pago ao frete)
+		// B8: custo de fila do dia (pago ao frete) em ticks; quantizado UMA
+		// vez na porta de `port_charge` e zerado no reset do dia.
+		Money demurrage = Money{};
 		// Obra de expansão em andamento (API expand_port).
 		double pending_capacity_t_per_day = 0.0;
 		int pending_days = 0;

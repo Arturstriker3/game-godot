@@ -1677,12 +1677,16 @@ Dictionary EconomySim::apply_expand_port(const String& port_id, double t_per_day
 		result["error"] = "orcamento insuficiente";
 		return result;
 	}
-	payer.government_budget -= cost;
-	ws_.construction_cash += cost;
+	// B8 (orcamento de porto): o valor passa UMA vez pela porta de ticks,
+	// limitado ao floor do contador da sede; o MESMO `Money` debita a sede e
+	// credita a construcao (dinheiro conservado, sem round-up alem do caixa).
+	const Money cost_money = port_to_money_bounded(cost, payer.government_budget);
+	payer.government_budget -= port_to_double(cost_money);
+	ws_.construction_cash += port_to_double(cost_money);
 	port->pending_capacity_t_per_day += add;
 	port->pending_days = std::max(port->pending_days, kPortBuildDays);
 	result["expanded"] = true;
-	result["cost"] = cost;
+	result["cost"] = port_to_double(cost_money);
 	result["days"] = port->pending_days;
 	return result;
 }
