@@ -1408,10 +1408,9 @@ void SimCore::phase_accounting() {
 				if (!building.strategic || building.profit >= 0.0) {
 					continue;
 				}
-				const double subsidy = std::min(-building.profit,
-					std::max(0.0, city.government_budget));
+				const double subsidy = treasury::take_budget(city,
+					-building.profit);
 				if (subsidy > 0.0) {
-					city.government_budget -= subsidy;
 					city.firm_receive(subsidy);
 					building.profit += subsidy;
 				}

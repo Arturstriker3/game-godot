@@ -532,3 +532,40 @@ TEST_CASE("R1b: desligar o caixa regional desliga o Tesouro (QA t173)") {
 		|| world.ws.city_gov[0].cash == Approx(0.0);
 	CHECK(no_works_cash);
 }
+
+TEST_CASE("B4: contador municipal debita em ticks e nunca fica negativo") {
+	ogs::test::PocketWorld world;
+	ogs::City& city = world.ws.cities.front();
+	// Caixa com fracao de tick: o pedido acima do contador para no floor(caixa)
+	// e a fracao continua no contador (o pagador nunca fica negativo).
+	city.government_budget = 2.00007;
+	const double first = ogs::treasury::take_budget(city, 5.0);
+	CHECK(first == Approx(2.0));
+	CHECK(city.government_budget >= 0.0);
+	CHECK(city.government_budget == Approx(0.00007));
+	// Restante menor que meio tick nao paga (devolve 0 sem mexer no contador).
+	CHECK(ogs::treasury::take_budget(city, 1.0) == Approx(0.0));
+	city.government_budget = -3.0;
+	CHECK(ogs::treasury::take_budget(city, 1.0) == Approx(0.0));
+	CHECK(city.government_budget == Approx(-3.0));
+
+	// Regressao B4 (sonda b5_branch10, dia 7: governo CAN-HAL -0,000026):
+	// orcamento fracionario tomando debito que arredondaria PARA CIMA paga o
+	// floor do caixa; o contador nunca fica negativo (nem em fracao de tick).
+	city.government_budget = 0.00007;
+	CHECK(ogs::treasury::take_budget(city, 0.00006) == Approx(0.0));
+	CHECK(city.government_budget == Approx(0.00007));
+	CHECK(city.government_budget >= 0.0);
+	city.government_budget = 1.00007;
+	// 1,00006 arredonda para 10001 ticks (> caixa): paga floor = 1,0000 e a
+	// fracao de tick continua no contador.
+	const double fractional = ogs::treasury::take_budget(city, 1.00006);
+	CHECK(fractional == Approx(1.0));
+	CHECK(city.government_budget == Approx(0.00007));
+	CHECK(city.government_budget >= 0.0);
+	// Pedido igual ao caixa inteiro tambem para no floor (sem meio tick acima).
+	city.government_budget = 1.00007;
+	CHECK(ogs::treasury::take_budget(city, 1.00007) == Approx(1.0));
+	CHECK(city.government_budget == Approx(0.00007));
+	CHECK(city.government_budget >= 0.0);
+}

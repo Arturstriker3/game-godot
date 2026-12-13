@@ -91,9 +91,7 @@ double pay_from_government(WorldState& ws, const std::string& nation,
 		if (paid >= amount) {
 			break;
 		}
-		const double take = std::min(amount - paid,
-			std::max(0.0, city->government_budget));
-		city->government_budget -= take;
+		const double take = treasury::take_budget(*city, amount - paid);
 		paid += take;
 	}
 	return paid;

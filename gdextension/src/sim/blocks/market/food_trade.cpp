@@ -9,6 +9,7 @@
 #include "../../bop.h"
 #include "../../profiling.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1148,10 +1149,11 @@ void SimCore::trade_food() {
 						port_charge(seller_port, amount_tons, demurrage);
 					port_delay_days +=
 						port_charge(buyer_port, amount_tons, demurrage);
-					const double demurrage_paid = std::min(
-						demurrage, std::max(0.0, buyer.city->government_budget));
-					buyer.city->government_budget -= demurrage_paid;
-					// R3b: demurrage e frete de porta — vai ao setor privado da
+					// B4: contador pela porta unica (ticks) - o frete recebe o
+					// MESMO tick quantizado abaixo.
+					const double demurrage_paid =
+						treasury::take_budget(*buyer.city, demurrage);
+					// R3b: demurrage e frete de porta – vai ao setor privado da
 					// origem com a flag (OFF, ao servico do comprador).
 					settle_freight(*buyer.city, *seller,
 						port_to_money(demurrage_paid));

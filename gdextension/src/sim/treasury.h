@@ -23,10 +23,38 @@
 // continua bit-identico ao anterior.
 #include "world_state.h"
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace ogs {
 namespace treasury {
+
+// B4: porta do CONTADOR municipal de servicos (`City::government_budget`).
+// A mesma cirurgia "quantiza uma vez" das outras portas: o valor pedido e'
+// convertido para ticks UMA vez, limitado ao restante do contador (o caixa
+// nunca fica negativo em fracao de tick) e a funcao devolve o EFETIVO - quem
+// chama credita esse MESMO valor na contraparte. Com ON o contador e' LIMITE
+// do mes (nao caixa): o debito do Tesouro no `reconcile` le a diferenca do
+// contador, entao quantizar aqui e' o que faz o fecho cair em ticks exatos
+// (sem residuo de arredondamento). Com OFF o contador E' caixa contado pelo
+// `money_total`: a quantizacao tambem vale.
+//
+// Contrato (B4 final): `government_budget` NUNCA fica negativo. Todo debito do
+// contador passa por aqui; subsidio/compra paga o que o contador cobre e o resto
+// nao e' executado (quem chama ajusta a quantidade/valor ao efetivo).
+// Obrigacao integral nao usa esta porta: vai pelo deficit do Tesouro (D-138).
+inline double take_budget(City& city, double want) {
+	const double room = std::isfinite(city.government_budget)
+		? std::max(0.0, city.government_budget) : 0.0;
+	if (!(want > 0.0) || room <= 0.0) {
+		return 0.0;
+	}
+	const Money ticks = port_to_money_bounded(std::min(want, room), room);
+	const double paid = port_to_double(ticks);
+	city.government_budget -= paid;
+	return paid;
+}
 
 // A flag esta ligada e a configuracao e valida?
 bool enabled(const WorldState& ws);

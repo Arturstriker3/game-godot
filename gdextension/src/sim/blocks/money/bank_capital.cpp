@@ -55,14 +55,13 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 			}
 			return 0.0;
 		}
-		paid = std::min(amount, std::max(0.0, city->government_budget));
+		paid = treasury::take_budget(*city, amount);
 		if (paid <= 0.0) {
 			if (error != nullptr) {
 				*error = "orcamento insuficiente";
 			}
 			return 0.0;
 		}
-		city->government_budget -= paid;
 	} else if (role == kRolePrivate) {
 		paid = pay_from_households(ws, nation, amount);
 		if (paid <= 0.0) {

@@ -7,6 +7,7 @@
 
 #include "../../agriculture_demand.h"
 #include "../../crisis.h"
+#include "../../treasury.h"
 #include "../../blocks/power/power_internal.h"
 
 #include <algorithm>
@@ -156,9 +157,7 @@ double b2b_debit_owner(WorldState& ws, City& city, int group_index,
 		return paid_out;
 	}
 	// -1: tesouro municipal do comprador estatal sem grupo dono.
-	const double paid = std::min(amount,
-		std::max(0.0, city.government_budget));
-	city.government_budget -= paid;
+	const double paid = treasury::take_budget(city, amount);
 	if (payer_group != nullptr && paid > 0.0) {
 		*payer_group = -1;
 	}

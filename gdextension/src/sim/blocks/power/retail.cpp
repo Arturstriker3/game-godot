@@ -95,9 +95,7 @@ void SimCore::phase_power_settle() {
 			city.service_external_room_request(bill_s));
 		city.service_external_pay(paid_s, City::kR1Energy);
 		pool += paid_s;
-		const double paid_g = std::min(bill_g,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid_g;
+		const double paid_g = treasury::take_budget(city, bill_g);
 		pool += paid_g;
 		// Remuneração do atacado (custo médio do período). A tarifa é
 		// normalmente maior; a margem vai ao Estado/distribuidora. Se a tarifa
@@ -128,8 +126,14 @@ void SimCore::phase_power_settle() {
 			pool -= to_state;
 			city.government_budget += to_state;
 		} else if (to_state < 0.0) {
-			const double subsidy = -to_state;
-			city.government_budget -= subsidy;
+			// B4: o subsidio debita o contador em ticks e vai ao pool com o
+			// MESMO valor (o `to_state`/`uncovered` acompanham o efetivo).
+			// Bounded: se o orcamento nao cobre, o subsidio paga o que da e o
+			// resto fica declarado como `uncovered` (nao cria dinheiro).
+			const double subsidy =
+				treasury::take_budget(city, -to_state);
+			to_state = -subsidy;
+			uncovered = -margin + to_state;
 			pool += subsidy;
 		}
 		const auto grid_found = ws.power_grids.find(city.nation);
@@ -431,8 +435,10 @@ void SimCore::phase_power_settle_plant_cash() {
 		// contador e a reconciliacao do dia cobra o Tesouro (contrato R1b).
 		// Debitar o Tesouro direto aqui deixaria o contador "nao gasto" e a
 		// fase fiscal gastaria o mesmo limite de novo (QA t151).
-		double paid_g = std::min(bill_g,
-			std::max(0.0, city.government_budget));
+		// B4: valor do contador quantizado UMA vez (a contraparte recebe o
+		// mesmo tick; o fecho do Tesouro cai em ticks exatos).
+		double paid_g = port_to_double(port_to_money_bounded(bill_g,
+			std::max(0.0, city.government_budget)));
 		if (treasury::enabled(ws)) {
 			// R1b/t151: o contador e' LIMITE do mes; o caixa e' o Tesouro.
 			// O governo paga ate' o limite do contador (o que a cidade pode
@@ -800,9 +806,7 @@ void SimCore::phase_power_settle_plant_cash() {
 					if (treasury::enabled(ws)) {
 						injected = treasury::spend(ws, city.nation, gap);
 					} else {
-						injected = std::min(gap,
-							std::max(0.0, city.government_budget));
-						city.government_budget -= injected;
+						injected = treasury::take_budget(city, gap);
 					}
 					plant.cash += injected;
 				} else {

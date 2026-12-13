@@ -331,11 +331,12 @@ void SimCore::phase_income() {
 		};
 		double food_topup_local = 0.0;
 		if (food_local_cost > 0.0 && cash_total() < food_local_cost) {
-			food_topup_local = std::min(food_local_cost - cash_total(),
-				std::max(0.0, city.government_budget));
+			// B4: contador pela porta unica (ticks); o credito das familias e'
+			// o MESMO valor - o fecho do Tesouro cai em ticks exatos.
+			food_topup_local = treasury::take_budget(city,
+				food_local_cost - cash_total());
 			if (food_topup_local > 0.0) {
 				add_cash(food_topup_local);
-				city.government_budget -= food_topup_local;
 				pop.transfers += food_topup_local;
 			}
 		}
@@ -343,13 +344,11 @@ void SimCore::phase_income() {
 		if (food_import_cost > 0.0) {
 			const double own_left = std::max(0.0, cash_total() - food_local_cost);
 			const double shortfall = std::max(0.0, food_import_cost - own_left);
-			food_topup_import = std::min(shortfall,
-				std::max(0.0, city.government_budget));
+			food_topup_import = treasury::take_budget(city, shortfall);
 			if (food_topup_import > 0.0) {
 				// Fica com as famílias: a importação é paga na fase 6 com
 				// `pop.savings` quando firma e governo não cobrem.
 				add_cash(food_topup_import);
-				city.government_budget -= food_topup_import;
 				pop.transfers += food_topup_import;
 			}
 		}

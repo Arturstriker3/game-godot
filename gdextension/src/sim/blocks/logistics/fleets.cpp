@@ -6,6 +6,7 @@
 
 #include "../../sim_core.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -407,7 +408,16 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 				quantity = paid / seller_entry.price;
 			}
 		} else {
-			hq_city.government_budget -= cost;
+			// B4: o contador debita o MESMO tick que a firma recebe abaixo.
+			// Bounded: pagamento parcial conforme o caixa; a quantidade
+			// acompanha o pagamento (bens == dinheiro).
+			paid = treasury::take_budget(hq_city, cost);
+			if (paid <= 1e-9) {
+				continue;
+			}
+			if (paid < cost - 1e-9) {
+				quantity = paid / seller_entry.price;
+			}
 		}
 		const Money paid_money = port_to_money(paid);
 		seller.firm_receive(port_to_double(paid_money));

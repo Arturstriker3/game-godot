@@ -5,6 +5,7 @@
 
 #include "sim_constants.h"
 #include "sim_core.h"
+#include "treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -710,7 +711,19 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index, int zo
 	if (payer != nullptr) {
 		payer->cash = std::max(0.0, payer->cash) - cost;
 	} else if (commit_owner == "state") {
-		city.government_budget -= cost;
+		// B4: o contador municipal nunca fica negativo. O gate acima ja' exige
+		// orcamento >= custo; aqui so' a fracao de tick pode reduzir o efetivo.
+		// A obra passa a valer EXATAMENTE o que foi debitado (reserved sai de
+		// total_cost em add_construction_project), entao bens == dinheiro.
+		const double paid_cost = treasury::take_budget(city, cost);
+		if (paid_cost <= 0.0) {
+			if (error != nullptr) {
+				*error = "orçamento insuficiente";
+			}
+			return false;
+		}
+		project.total_cost = paid_cost;
+		project.reserved = paid_cost;
 	} else {
 		city.firm_pay(cost, City::kR1Invest);
 	}

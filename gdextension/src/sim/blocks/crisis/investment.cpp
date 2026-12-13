@@ -4,6 +4,7 @@
 #include "../../sim_core.h"
 
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -189,10 +190,9 @@ void SimCore::route_group_profit(int group_index,
 		if (!ws_.firms_own_cash) {
 			const double subsidy_rate = sector_subsidy(host_nation, group.sector);
 			if (subsidy_rate > 0.0 && revenue > 0.0) {
-				const double subsidy = std::min(
-					std::max(0.0, city.government_budget), revenue * subsidy_rate);
+				const double subsidy = treasury::take_budget(city,
+					revenue * subsidy_rate);
 				if (subsidy > 0.0) {
-					city.government_budget -= subsidy;
 					group.cash += subsidy;
 					group.distributable += subsidy;
 					ws_.group_flows[host_nation].subsidy += subsidy;

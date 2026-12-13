@@ -17,6 +17,7 @@
 #include "../../investment_endogenous.h"
 #include "../../investment_industry.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 #include "production_internal.h"
 
 #include <algorithm>
@@ -231,10 +232,9 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 		return 0.0;
 	}
 	if (building.owner == "state") {
-		const double paid = std::min(amount,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid;
-		return paid;
+		// B4: contador pela porta unica (ticks) - a contraparte credita o
+		// MESMO valor (conservacao exata no fecho).
+		return treasury::take_budget(city, amount);
 	}
 	if (building.owner == "private") {
 		const double paid = std::min(amount,
@@ -690,7 +690,12 @@ void SimCore::industry_investment_monthly(City& city) {
 			if (cash + 1e-9 >= maintenance) {
 				const double debited = industry_debit_owner(
 					ws_, city, building, maintenance);
-				if (debited + 1e-9 >= maintenance) {
+				// B4: a porta do contador arredonda ao tick mais proximo; a
+				// aprovacao compara com a MESMA tolerancia de 1 tick das
+				// outras portas (sem ela, a manutencao era recusada DEPOIS do
+				// debito e o dinheiro sumia).
+				if (debited + 1.0 / static_cast<double>(kMoneyScale)
+						>= maintenance) {
 					city.service_receive(debited);
 					paid = true;
 				}

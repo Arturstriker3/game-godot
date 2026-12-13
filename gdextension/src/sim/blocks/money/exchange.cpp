@@ -6,6 +6,7 @@
 #include "../../central_bank.h"
 #include "../../sim_constants.h"
 #include "../../storage.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -889,8 +890,15 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 			out.error = "sem estoque/capacidade/caixa";
 			return out;
 		}
-		const double value = qty * price;
-		city.government_budget -= value;
+		// B4: o contador debita o MESMO tick que a firma recebe abaixo.
+		// Bounded: o pagamento parcial sai do contador; a quantidade
+		// acompanha o efetivo (bens == dinheiro).
+		const double value = treasury::take_budget(city, qty * price);
+		if (value <= 0.0) {
+			out.error = "sem estoque/capacidade/caixa";
+			return out;
+		}
+		qty = value / price;
 		// O vendedor é a firma local (mesmo contrato do storage_trade).
 		const Money value_money = port_to_money(value);
 		city.firm_receive(port_to_double(value_money));

@@ -219,12 +219,10 @@ void pay_transfers(WorldState& ws, std::size_t count,
 			}
 			City& city = ws.cities[city_index];
 			CityGov& gov = ws.city_gov[city_index];
-			const double paid = std::min(take,
-				safe_nonneg(city.government_budget));
+			const double paid = treasury::take_budget(city, take);
 			if (paid <= 0.0) {
 				continue;
 			}
-			city.government_budget -= paid;
 			gov.cash += paid;
 			gov.month_revenue_transfer += paid;
 			gov.month_transfer_paid += paid;
@@ -492,10 +490,8 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 			const double services_cap = std::min(services_now,
 				services_dotation
 					* safe_unit(ws.regional_budget_maintenance_share));
-			maintenance_paid = std::min(maintenance_due, services_cap);
-			if (maintenance_paid > 0.0) {
-				city.government_budget -= maintenance_paid;
-			}
+			maintenance_paid = treasury::take_budget(city,
+				std::min(maintenance_due, services_cap));
 		} else {
 			maintenance_paid = std::min(maintenance_due,
 				safe_nonneg(gov.cash));

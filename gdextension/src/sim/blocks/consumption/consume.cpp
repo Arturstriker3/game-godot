@@ -4,6 +4,7 @@
 #include "../../sim_core.h"
 
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -230,16 +231,23 @@ void SimCore::consume_government(City& city,
 		market.desired += desired_tons;
 		// D-091: compra institucional financiada pelo orçamento público.
 		market.effective += desired_tons;
-		const double quantity = std::min(desired_tons,
+		double quantity = std::min(desired_tons,
 			std::max(0.0, market.stock));
 		if (quantity <= 0.0) {
 			continue;
 		}
-		const double paid = quantity * price;
+		// B4: debita o contador pela porta unica (ticks) e credita a firma com
+		// o MESMO valor - o fecho do Tesouro cai em ticks exatos. Bounded: o
+		// pagamento parcial sai dele; a quantidade acompanha o efetivo para
+		// conservar bens == dinheiro.
+		const double paid = treasury::take_budget(city, quantity * price);
+		quantity = paid / price;
+		if (quantity <= 0.0) {
+			continue;
+		}
 		market.stock -= quantity;
 		market.demand += quantity;
 		market.sold += quantity;
-		city.government_budget -= paid;
 		city.government_goods_spend += paid;
 		city.firm_receive(paid);
 		city.revenue_by_product[product] += port_to_money(paid);

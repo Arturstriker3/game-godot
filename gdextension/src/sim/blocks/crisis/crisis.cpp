@@ -136,10 +136,9 @@ double debit_owner(WorldState& ws, City& city, Building& building,
 		return 0.0;
 	}
 	if (building.owner == "state") {
-		const double paid = std::min(amount,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid;
-		return paid;
+		// B4: contador pela porta unica (ticks); o chamador credita o MESMO
+		// valor devolvido.
+		return treasury::take_budget(city, amount);
 	}
 	if (building.owner == "private") {
 		const double paid = std::min(amount, std::max(0.0, city.firm_liquidity()));
@@ -561,7 +560,19 @@ bool auction_building(WorldState& ws, SimCore& core, Building& building,
 		if (treasury::enabled(ws)) {
 			paid = treasury::spend(ws, city->nation, price);
 		} else {
-			city->government_budget -= price;
+			// B4: contador municipal bounded (compra de ultimo recurso paga o
+			// que da); sem caixa nenhum nao ha' comprador.
+			paid = treasury::take_budget(*city, price);
+			if (paid <= 0.0) {
+				building.bankrupt = true;
+				ws.crisis_auctions_unsold += 1;
+				trace_unsold_auction(ws, "building", *city, building.id,
+					"estado sem orcamento", price);
+				if (error != nullptr) {
+					*error = "sem comprador no leilao";
+				}
+				return false;
+			}
 		}
 		new_owner = "state";
 		pay_auction_proceeds(ws, core, *city, building, paid,
@@ -697,7 +708,20 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 		if (treasury::enabled(ws)) {
 			paid = treasury::spend(ws, city.nation, price);
 		} else {
-			city.government_budget -= price;
+			// B4: contador municipal bounded (compra de ultimo recurso paga o
+			// que da); sem caixa nenhum nao ha' comprador.
+			paid = treasury::take_budget(city, price);
+			if (paid <= 0.0) {
+				plant.bankrupt = true;
+				plant.mothballed = false;
+				ws.crisis_auctions_unsold += 1;
+				trace_unsold_auction(ws, "plant", city, plant.id,
+					power_fuel_name(plant.fuel), price);
+				if (error != nullptr) {
+					*error = "sem comprador no leilao da usina";
+				}
+				return false;
+			}
 		}
 		const std::string old_group = plant.owner_group;
 		const std::string old_company = plant.owner_company;
@@ -799,10 +823,7 @@ double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
 			if (treasury::enabled(ws)) {
 				return treasury::spend(ws, city.nation, amount);
 			}
-			const double paid = std::min(amount,
-				std::max(0.0, city.government_budget));
-			city.government_budget -= paid;
-			return paid;
+			return treasury::take_budget(city, amount);
 		}
 		const double paid = std::min(amount,
 			std::max(0.0, company->cash));
@@ -810,10 +831,7 @@ double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
 		return paid;
 	}
 	if (plant.owner_group.empty()) {
-		const double paid = std::min(amount,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid;
-		return paid;
+		return treasury::take_budget(city, amount);
 	}
 	Group* group = find_group(ws, plant.owner_group);
 	if (group == nullptr) {

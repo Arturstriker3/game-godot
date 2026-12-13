@@ -11,6 +11,7 @@
 #include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
+#include "treasury.h"
 #include "urban_land.h"
 
 #include <algorithm>
@@ -932,7 +933,9 @@ void SimCore::services_day(City& city, double* foreign_slots,
 			government_pool = std::max(government_pool, std::min(
 				government_target, std::max(0.0, city.government_budget)));
 		}
-		city.government_budget -= government_pool;
+		// B4: debita o CONTADOR pela porta unica (ticks) e credita o servico
+		// com o MESMO valor - o fecho do Tesouro cai em ticks exatos.
+		government_pool = treasury::take_budget(city, government_pool);
 		city.service_receive(government_pool);
 		city.service_government_revenue += government_pool;
 	}

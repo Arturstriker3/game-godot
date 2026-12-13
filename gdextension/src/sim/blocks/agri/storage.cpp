@@ -19,6 +19,7 @@
 #include "../../profiling.h"
 #include "../../sim_constants.h"
 #include "../../sim_core.h"
+#include "../../treasury.h"
 #include "../../world_state.h"
 
 #include <algorithm>
@@ -599,8 +600,7 @@ void SimCore::phase_storage() {
 				paid = std::min(due, std::max(0.0, city.firm_liquidity()));
 				paid = city.firm_pay(paid);
 			} else {
-				paid = std::min(due, std::max(0.0, city.government_budget));
-				city.government_budget -= paid;
+				paid = treasury::take_budget(city, due);
 			}
 			city.service_receive(paid);
 			site.maintenance_paid_today = paid;
@@ -652,9 +652,7 @@ void SimCore::phase_storage() {
 					paid = std::min(due, std::max(0.0, city.firm_liquidity()));
 					city.firm_pay(paid);
 				} else {
-					paid = std::min(due,
-						std::max(0.0, city.government_budget));
-					city.government_budget -= paid;
+					paid = treasury::take_budget(city, due);
 				}
 				// R3b: acesso região→polo ao setor privado da origem (cidade
 				// do polo) com `freight_owner`; OFF, o vaso `transport_cash`.
