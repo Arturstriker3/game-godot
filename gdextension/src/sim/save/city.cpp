@@ -927,11 +927,11 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			City::BankAccount account;
 			account.bank_id = bank_id;
 			// B5c: unica porta de LEITURA de dinheiro no save.
-			if (!money_from_save(row.get("firm", 0.0), version,
+			if (!money_from_save(row.get("firm", 0), version,
 					"cities[*].bank_accounts[*].firm", account.firm)) {
 				account.firm = Money{};
 			}
-			if (!money_from_save(row.get("service", 0.0), version,
+			if (!money_from_save(row.get("service", 0), version,
 					"cities[*].bank_accounts[*].service", account.service)) {
 				account.service = Money{};
 			}
@@ -953,7 +953,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// o estado é neutro: dívida zero, como antes da D-126.
 		city.firm_debt = Money{};
 		if (entry.has("firm_debt")) {
-			if (!money_from_save(entry.get("firm_debt", 0.0), version,
+			if (!money_from_save(entry.get("firm_debt", 0), version,
 					"cities[*].firm_debt", city.firm_debt)) {
 				city.firm_debt = Money{};
 			}
@@ -977,12 +977,12 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.service_wage_arrears = Money{};
 		city.rural_wage_arrears = Money{};
 		if (version >= 26) {
-			if (!money_from_save(entry.get("service_wage_arrears", 0.0),
+			if (!money_from_save(entry.get("service_wage_arrears", 0),
 					version, "cities[*].service_wage_arrears",
 					city.service_wage_arrears)) {
 				city.service_wage_arrears = Money{};
 			}
-			if (!money_from_save(entry.get("rural_wage_arrears", 0.0),
+			if (!money_from_save(entry.get("rural_wage_arrears", 0),
 					version, "cities[*].rural_wage_arrears",
 					city.rural_wage_arrears)) {
 				city.rural_wage_arrears = Money{};
@@ -1312,7 +1312,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.service_profit = double(entry.get("service_profit", 0.0));
 		city.opex_revenue = double(entry.get("opex_revenue", 0.0));
 		city.freight_revenue = Money{};
-		money_from_save(entry.get("freight_revenue", 0.0), version,
+		money_from_save(entry.get("freight_revenue", 0), version,
 			"cities[*].freight_revenue", city.freight_revenue);
 		city.construction_revenue = double(entry.get("construction_revenue", 0.0));
 		city.construction_revenue_pending =
@@ -1581,7 +1581,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			double(entry.get("aggregate_count", 0.0)));
 		building.wage = double(entry.get("wage", 0.0));
 		building.opex = Money{};
-		money_from_save(entry.get("opex", 0.0), version,
+		money_from_save(entry.get("opex", 0), version,
 			"buildings[*].opex", building.opex);
 		// F7: mistura de escolaridade. Save v8 sem a chave: usa a da receita
 		// resolvida; primária segue o padrão do struct (quase só básico).
@@ -1676,7 +1676,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// a chave — nasce 0 (nada inventado para trás).
 		building.wage_arrears = Money{};
 		if (version >= 26) {
-			if (!money_from_save(entry.get("wage_arrears", 0.0), version,
+			if (!money_from_save(entry.get("wage_arrears", 0), version,
 					"buildings[*].wage_arrears", building.wage_arrears)) {
 				building.wage_arrears = Money{};
 			}
@@ -1713,7 +1713,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			// B3: capital_stock e' folha monetaria; ausente = 0 (save antigo),
 			// e o valor negativo nao existe (conta de reposicao).
 			building.capital_stock = Money{};
-			money_from_save(row.get("capital_stock", 0.0), version,
+			money_from_save(row.get("capital_stock", 0), version,
 				"buildings[*].capital_stock", building.capital_stock);
 			if (building.capital_stock.ticks < 0) {
 				building.capital_stock = Money{};
@@ -1835,16 +1835,16 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			entry.get("industry_expansion", false));
 		// B3: folhas monetarias da obra pela porta unica (v47 FLOAT em
 		// unidades -> ticks; v48+ INT cru).
-		money_from_save(entry.get("total_cost", 0.0), version,
+		money_from_save(entry.get("total_cost", 0), version,
 			"construction_projects[*].total_cost", project.total_cost);
-		money_from_save(entry.get("labor_cost_total", 0.0), version,
+		money_from_save(entry.get("labor_cost_total", 0), version,
 			"construction_projects[*].labor_cost_total",
 			project.labor_cost_total);
-		money_from_save(entry.get("paid", 0.0), version,
+		money_from_save(entry.get("paid", 0), version,
 			"construction_projects[*].paid", project.paid);
-		money_from_save(entry.get("labor_paid", 0.0), version,
+		money_from_save(entry.get("labor_paid", 0), version,
 			"construction_projects[*].labor_paid", project.labor_paid);
-		money_from_save(entry.get("reserved", 0.0), version,
+		money_from_save(entry.get("reserved", 0), version,
 			"construction_projects[*].reserved", project.reserved);
 		project.duration_days = std::max(1, int(entry.get("duration_days", 30)));
 		project.days_elapsed = std::max(0, int(entry.get("days_elapsed", 0)));

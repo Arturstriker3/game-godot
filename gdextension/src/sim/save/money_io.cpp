@@ -15,6 +15,7 @@ const char* const kMoneyTypeMismatch = "money_type_mismatch";
 const char* const kMoneyNegativeAccount = "money_negative_account";
 const char* const kMoneyPathUnlisted = "money_path_unlisted";
 const char* const kMoneyValueOutOfRange = "money_value_out_of_range";
+const char* const kMoneyScaleMismatch = "money_scale_mismatch";
 
 const char* money_role_name(MoneyRole role) {
 	switch (role) {
@@ -465,9 +466,9 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 			"folha monetaria fora do manifesto (money_paths.json)");
 	}
 
-	// Save de dev (`kSaveVersion + 1000`): mistura INT/FLOAT de proposito. O
-	// release nem chega aqui (`version > kSaveVersion` recusa antes).
-	const bool dev_save = version > kSaveVersion;
+	// Save de dev (`kSaveVersion + 1000`): com kSaveVersion = 48 o formato e'
+	// todo em ticks; o ramo misto de 1047 foi removido na Etapa E e um 1047
+	// antigo e' recusado como versao futura em `from_value`.
 
 	std::int64_t ticks = 0;
 	if (version >= 48) {
@@ -476,22 +477,6 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 				"v48+ exige INT (ticks) na folha do manifesto");
 		}
 		ticks = static_cast<std::int64_t>(static_cast<long long>(v));
-	} else if (dev_save) {
-		if (v.get_type() == Value::INT) {
-			ticks = static_cast<std::int64_t>(static_cast<long long>(v));
-		} else if (v.get_type() == Value::FLOAT) {
-			const double units = double(v);
-			if (!std::isfinite(units)
-					|| std::fabs(units)
-						> 9223372036854775808.0 / double(kMoneyScale)) {
-				return refuse(kMoneyValueOutOfRange, path,
-					"save de dev com unidades fora da faixa int64");
-			}
-			ticks = Money::from_units_double(units).ticks;
-		} else {
-			return refuse(kMoneyTypeMismatch, path,
-				"save de dev exige INT ou FLOAT na folha do manifesto");
-		}
 	} else {
 		// v47 e anteriores: o documento guarda UNIDADES em FLOAT. Aceitar INT
 		// aqui nao muda o comportamento antigo (o `double(Value)` do shim ja'
@@ -507,6 +492,12 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 					> 9223372036854775808.0 / double(kMoneyScale)) {
 			return refuse(kMoneyValueOutOfRange, path,
 				"unidades fora da faixa int64");
+		}
+		// Migracao de LEITURA v47 -> v48: `llround(unidades * kMoneyScale)`
+		// UMA vez. O documento v47 e' a unica fonte em unidades; a partir do
+		// load os ticks sao a verdade (roundtrip proibido).
+		if (v.get_type() == Value::FLOAT) {
+			++money_load_diagnostics().migrated;
 		}
 		ticks = Money::from_units_double(units).ticks;
 	}
@@ -525,9 +516,8 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 }
 
 void money_to_save(Value& out, Money amount) {
-	// v48+ (Etapa E): INT cru, sem separador decimal (doc §5.2). Enquanto
-	// `kSaveVersion` e' 47 o documento continua v47 e a folha sai FLOAT em
-	// unidades — byte-identico ao `port_to_double` do B5a/B5b.
+	// v48+ (Etapa E/BORDA): INT cru, sem separador decimal (doc §5.2). O save
+	// v47 e' somente leitura daqui em diante; nenhum call site muda.
 	if (kSaveVersion >= 48) {
 		out = Value(static_cast<long long>(amount.ticks));
 	} else {

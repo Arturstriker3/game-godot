@@ -921,19 +921,19 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 				bank.currency = std::string(
 					String(row.get("currency", "")).utf8().get_data());
 				// B5c: unica porta de LEITURA de dinheiro no save.
-				if (!money_from_save(row.get("loans", 0.0), version,
+				if (!money_from_save(row.get("loans", 0), version,
 						"banks.banks.*.loans", bank.loans)) {
 					bank.loans = Money{};
 				}
 				bank.arrears = std::max(0.0, double(row.get("arrears", 0.0)));
-				if (!money_from_save(row.get("deposits", 0.0), version,
+				if (!money_from_save(row.get("deposits", 0), version,
 						"banks.banks.*.deposits", bank.deposits)) {
 					bank.deposits = Money{};
 				}
 				bank.bc_borrowing = std::max(0.0,
 					double(row.get("bc_borrowing", 0.0)));
 				bank.cash = std::max(0.0, double(row.get("cash", 0.0)));
-				if (!money_from_save(row.get("capital", 0.0), version,
+				if (!money_from_save(row.get("capital", 0), version,
 						"banks.banks.*.capital", bank.capital)) {
 					bank.capital = Money{};
 				}
@@ -952,7 +952,7 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 				// B7: leitura pela porta unica (v47 le FLOAT em unidades,
 				// v48+ INT em ticks; acumulador pode ser nao-negativo). A
 				// folha e' do manifesto: caminho ausente/tipo trocado recusa.
-				if (!money_from_save(row.get("harvest_interest", 0.0),
+				if (!money_from_save(row.get("harvest_interest", 0),
 						version, "banks.banks.*.harvest_interest",
 						bank.harvest_interest)) {
 					bank.harvest_interest = Money{};
@@ -1018,7 +1018,7 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 				// R2a (v44): campos do rework, só quando o bloco existe. Save
 				// anterior chega com 0/"" (ausência declarada, sem seed
 				// retroativo).
-				if (!money_from_save(row.get("deposits_funding", 0.0),
+				if (!money_from_save(row.get("deposits_funding", 0),
 						version, "banks.banks.*.deposits_funding",
 						bank.deposits_funding)) {
 					bank.deposits_funding = Money{};
@@ -1036,7 +1036,7 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 					double(row.get("seed_scale", 0.0)));
 				bank.reference_scale = std::max(0.0,
 					double(row.get("reference_scale", 0.0)));
-				if (!money_from_save(row.get("gov_bonds", 0.0), version,
+				if (!money_from_save(row.get("gov_bonds", 0), version,
 						"banks.banks.*.gov_bonds", bank.gov_bonds)) {
 					bank.gov_bonds = Money{};
 				}

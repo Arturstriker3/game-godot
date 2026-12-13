@@ -261,10 +261,10 @@ void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
 	// B3: o fundo reservado e' Money; devolve exatamente esse valor (quem
 	// recebe credita o mesmo numero, sem segunda quantizacao).
 	const Money refund = p.reserved.ticks < 0 ? Money{} : p.reserved;
-	const double amount = port_to_double(refund);
-	if (amount <= 0.0) {
+	if (refund.ticks <= 0) {
 		return;
 	}
+	const double amount = port_to_double(refund);
 	City* owner_city = nullptr;
 	for (City& city : ws.cities) {
 		if (city.id == p.city) {
@@ -276,7 +276,8 @@ void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
 		if (owner_city != nullptr) {
 			owner_city->government_budget += amount;
 		} else {
-			ws.construction_cash += amount;
+			// BORDA: o vaso recebe o MESMO `Money` (sem re-quantizar).
+			ws.construction_cash += refund;
 		}
 		return;
 	}
@@ -284,7 +285,7 @@ void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
 		if (owner_city != nullptr) {
 			owner_city->firm_receive(amount);
 		} else {
-			ws.construction_cash += amount;
+			ws.construction_cash += refund;
 		}
 		return;
 	}
@@ -311,7 +312,7 @@ void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
 	}
 	// Dono não localizado: o saldo fica no setor de construção (dinheiro do
 	// mundo), nunca desaparece.
-	ws.construction_cash += amount;
+	ws.construction_cash += refund;
 }
 
 // Materializa o prédio de uma obra concluída (ou soma capacidade numa expansão).
@@ -522,8 +523,8 @@ void SimCore::tick_construction() {
 		if (city == nullptr) {
 			// Cidade sumiu (não deveria): descarta a obra devolvendo o fundo ao
 			// setor de construção (dinheiro conservado).
-			ws_.construction_cash += std::max(0.0,
-				port_to_double(project.reserved));
+			ws_.construction_cash += project.reserved.ticks < 0
+				? Money{} : project.reserved;
 			completed.push_back(index);
 			continue;
 		}

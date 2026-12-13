@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <utility>
@@ -84,7 +86,7 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows,
 		// B5c: unica porta de LEITURA de dinheiro no save (o manifesto decide
 		// tipo e sinal; a recusa vai para o diagnostico do load).
 		Money principal = Money{};
-		if (!money_from_save(row.get("principal", 0.0), version,
+		if (!money_from_save(row.get("principal", 0), version,
 				money_path, principal)) {
 			principal = Money{};
 		}
@@ -230,7 +232,7 @@ void load_informal_block(const Dictionary& d, int version, double& share,
 	workers = std::max(0.0, double(svc.get("workers", 0.0)));
 	output = std::max(0.0, double(svc.get("output", 0.0)));
 	demand = std::max(0.0, double(svc.get("demand", 0.0)));
-	if (!money_from_save(svc.get("revenue", 0.0), version, money_path,
+	if (!money_from_save(svc.get("revenue", 0), version, money_path,
 			revenue)) {
 		revenue = Money{};
 	}
@@ -412,6 +414,11 @@ Value to_value(const WorldState& ws, const SimCore& core,
 	data["version"] = kSaveVersion;
 	data["active"] = ws.active;
 	data["world_mode"] = ws.world_mode;
+	// BORDA (doc §5.1): a ESCALA e a VERSAO DO MANIFESTO que tipam as folhas
+	// monetarias deste documento. Chaves obrigatorias de v48 em diante; o load
+	// recusa escala diferente de `kMoneyScale` (nunca converte com a errada).
+	data["money_scale"] = static_cast<long long>(kMoneyScale);
+	data["money_paths_version"] = static_cast<long long>(money_paths().version);
 	// R1a: estado da flag `rework.regional_cash`. So entra quando ligada; um
 	// save desligado continua sem a chave (byte-identico ao anterior).
 	if (ws.regional_cash) {
@@ -476,9 +483,11 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		cadence["monthly_period"] = ws.cadence.monthly_period;
 		data["cadence"] = cadence;
 	}
-	data["transport_cash"] = ws.transport_cash;
+	// BORDA (v48): os dois vasos do mundo sao folhas `cash` do manifesto e
+	// passam pela porta UNICA de escrita (INT/ticks em v48; FLOAT em v47).
+	money_to_save(data["transport_cash"], ws.transport_cash);
 	money_to_save(data["foreign_cash"], ws.foreign_cash);
-	data["construction_cash"] = ws.construction_cash;
+	money_to_save(data["construction_cash"], ws.construction_cash);
 	// D-126: contador diagnóstico do dinheiro bancário criado/destruído (M1).
 	// Assinado; entra no save para que um load no meio da corrida não zere a
 	// contabilidade dos guardas de conservação.
@@ -1295,6 +1304,28 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	}
 	// B5c (doc §5.2): o diagnostico de dinheiro vale para ESTE load.
 	reset_money_load_diagnostics();
+	// BORDA (v48, doc §5.1): `money_scale`/`money_paths_version` sao
+	// obrigatorios e validados. Escala diferente ou manifesto do futuro =
+	// recusa fatal (o mundo nao fica ativo), nunca conversao silenciosa.
+	if (version >= 48) {
+		const long long scale =
+			static_cast<long long>(data.get("money_scale", 0));
+		const int paths_version = int(data.get("money_paths_version", 0));
+		if (scale != static_cast<long long>(kMoneyScale)
+				|| paths_version < 1
+				|| paths_version > money_paths().version) {
+			money_load_diagnostics().code = kMoneyScaleMismatch;
+			money_load_diagnostics().path = "money_scale";
+			money_load_diagnostics().detail =
+				"money_scale=" + std::to_string(scale)
+				+ " money_paths_version=" + std::to_string(paths_version)
+				+ " (esperado " + std::to_string(kMoneyScale) + "/"
+				+ std::to_string(money_paths().version) + ")";
+			money_load_diagnostics().errors += 1;
+			ws.active = false;
+			return;
+		}
+	}
 	// R3.0/R3a: a sonda e os acumuladores nacionais sao estado de RUNTIME
 	// (fora do save). Zerar no load evita que totais da instancia anterior
 	// sobrevivam quando o mesmo `WorldState` recebe um save; `enabled` (vindo
@@ -1853,13 +1884,22 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			std::max(0, int(cadence.get("monthly_period", 30)));
 	}
 	ws.day = int(data.get("day", 0));
-	ws.transport_cash = double(data.get("transport_cash", 0.0));
+	// BORDA: leitura pela porta unica. `transport_cash`/`construction_cash` sao
+	// contas `cash` do manifesto (nao podem negativar); v47 chega FLOAT em
+	// unidades e e' convertido UMA vez (`llround`), v48 chega INT em ticks.
+	if (!money_from_save(data.get("transport_cash", 0), version,
+			"transport_cash", ws.transport_cash)) {
+		ws.transport_cash = Money{};
+	}
 	// B5c: unica porta de LEITURA de dinheiro (conta assinada, C1).
-	if (!money_from_save(data.get("foreign_cash", 0.0), version,
+	if (!money_from_save(data.get("foreign_cash", 0), version,
 			"foreign_cash", ws.foreign_cash)) {
 		ws.foreign_cash = Money{};
 	}
-	ws.construction_cash = double(data.get("construction_cash", 0.0));
+	if (!money_from_save(data.get("construction_cash", 0), version,
+			"construction_cash", ws.construction_cash)) {
+		ws.construction_cash = Money{};
+	}
 	// D-126: contador do M1 criado pelo crédito. Ausente em save v40 e em
 	// fixtures antigas: 0 (nada inventado para trás).
 	ws.bank_money_delta_total =
@@ -1971,13 +2011,13 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		// B9: unica porta de LEITURA das folhas monetarias do bloco (v47 vem
 		// FLOAT em unidades; o valor e' quantizado na entrada do ledger).
 		Money severance;
-		if (!money_from_save(block.get("severance_paid", 0.0), version,
+		if (!money_from_save(block.get("severance_paid", 0), version,
 				"crisis.severance_paid", severance)) {
 			severance = Money{};
 		}
 		ws.crisis_severance_paid = money_clamp_nonneg(severance);
 		Money loans;
-		if (!money_from_save(block.get("loans", 0.0), version,
+		if (!money_from_save(block.get("loans", 0), version,
 				"crisis.loans", loans)) {
 			loans = Money{};
 		}
@@ -1985,7 +2025,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.crisis_renegotiations = std::max(0,
 			int(block.get("renegotiations", 0)));
 		Money penalty;
-		if (!money_from_save(block.get("penalty_paid", 0.0), version,
+		if (!money_from_save(block.get("penalty_paid", 0), version,
 				"crisis.penalty_paid", penalty)) {
 			penalty = Money{};
 		}
@@ -1995,7 +2035,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.crisis_liquidated_t = safe_nonneg(
 			double(block.get("liquidated_t", 0.0)));
 		Money liquidated_value;
-		if (!money_from_save(block.get("liquidated_value", 0.0), version,
+		if (!money_from_save(block.get("liquidated_value", 0), version,
 				"crisis.liquidated_value", liquidated_value)) {
 			liquidated_value = Money{};
 		}
@@ -2004,14 +2044,14 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			int(block.get("mothballs", 0)));
 		ws.crisis_reopens = std::max(0, int(block.get("reopens", 0)));
 		Money reopen_paid;
-		if (!money_from_save(block.get("reopen_paid", 0.0), version,
+		if (!money_from_save(block.get("reopen_paid", 0), version,
 				"crisis.reopen_paid", reopen_paid)) {
 			reopen_paid = Money{};
 		}
 		ws.crisis_reopen_paid = money_clamp_nonneg(reopen_paid);
 		ws.crisis_auctions = std::max(0, int(block.get("auctions", 0)));
 		Money auction_value;
-		if (!money_from_save(block.get("auction_value", 0.0), version,
+		if (!money_from_save(block.get("auction_value", 0), version,
 				"crisis.auction_value", auction_value)) {
 			auction_value = Money{};
 		}
@@ -2023,7 +2063,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.crisis_power_auctions = std::max(0,
 			int(block.get("power_auctions", 0)));
 		Money power_auction_value;
-		if (!money_from_save(block.get("power_auction_value", 0.0), version,
+		if (!money_from_save(block.get("power_auction_value", 0), version,
 				"crisis.power_auction_value", power_auction_value)) {
 			power_auction_value = Money{};
 		}
@@ -2137,7 +2177,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.state_owned = bool(entry.get("state_owned", false));
 		// C3 (D-107): migração v29 → v30 carrega com dívida 0 (nada inventado
 		// para trás); o crédito ligado é estado salvo.
-		if (!money_from_save(entry.get("debt", 0.0), version,
+		if (!money_from_save(entry.get("debt", 0), version,
 				"groups[*].debt", group.debt)) {
 			group.debt = Money{};
 		}
@@ -2159,7 +2199,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.credit_arrears_days = version >= 41
 			? std::max(0, int(entry.get("credit_arrears_days", 0))) : 0;
 		// R2a (v44): depósito de funding do grupo. Save anterior chega com 0.
-		if (!money_from_save(entry.get("bank_deposit", 0.0), version,
+		if (!money_from_save(entry.get("bank_deposit", 0), version,
 				"groups[*].bank_deposit", group.bank_deposit)) {
 			group.bank_deposit = Money{};
 		}
@@ -2871,6 +2911,14 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	if (money_load_diagnostics().errors > 0) {
 		ws.active = false;
 		return;
+	}
+	// BORDA (doc §5.2): a migracao de leitura v47 -> v48 converteu `migrated`
+	// folhas com `llround` (uma vez por conta). O numero vai para o log de
+	// diagnostico (so' com `OGS_MONEY_TRACE`), nunca para o save.
+	if (version < 48 && money_load_diagnostics().migrated > 0
+			&& std::getenv("OGS_MONEY_TRACE") != nullptr) {
+		std::fprintf(stdout, "[money-migration] version=%d leaves=%d\n",
+			version, money_load_diagnostics().migrated);
 	}
 	// C5 (D-112): v32 e anteriores recebem a bolsa criada aqui (preço =
 	// patrimônio medido, carteira do default declarado); v33+ só completa

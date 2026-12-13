@@ -198,19 +198,22 @@ void SimCore::settle_freight(City& buyer, City& seller, Money freight) {
 	bop::note_ca(ws_, buyer.nation, -amount);
 }
 
-void SimCore::settle_transport_fee(City& origin, double value) {
-	if (value <= 0.0) {
+void SimCore::settle_transport_fee(City& origin, Money value) {
+	if (value.ticks <= 0) {
 		return;
 	}
 	if (!ws_.external_rework.freight_owner) {
+		// BORDA: o vaso do mundo e' `Money`; quem paga ja debitou e o valor
+		// entra aqui com a MESMA quantizacao (uma por pagamento).
 		ws_.transport_cash += value;
 		return;
 	}
 	// R3b: taxa de acesso da propria regiao (comida regional, pulmao de
 	// armazenagem) deixa de entrar no vaso global e vai ao setor de servicos
 	// da cidade de origem. O pagador ja debitou; nada e criado.
-	origin.service_receive(value);
-	ws_.freight_owner_activity[origin.id] += value;
-	ws_.r3.note_freight_owner(origin.nation, origin.id, origin.nation, value);
+	const double amount = port_to_double(value);
+	origin.service_receive(amount);
+	ws_.freight_owner_activity[origin.id] += amount;
+	ws_.r3.note_freight_owner(origin.nation, origin.id, origin.nation, amount);
 }
 } // namespace ogs

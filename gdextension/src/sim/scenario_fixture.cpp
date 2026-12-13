@@ -21,9 +21,9 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	ws.last_orders.clear();
 	ws.bankruptcies = 0;
 	ws.depleted_mines = 0;
-	ws.transport_cash = 10000.0;
+	ws.transport_cash = ogs::port_to_money(10000.0);
 	ws.foreign_cash = Money{};
-	ws.construction_cash = 0.0;
+	ws.construction_cash = Money{};
 	ws.industry_seeded = false;
 	for (int index = 0; index < kMaxProducts; ++index) {
 		ws.produced[index] = 0.0;

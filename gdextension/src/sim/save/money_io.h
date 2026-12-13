@@ -12,13 +12,13 @@
 //
 // Regras (doc §5.2):
 //   * version >= 48: a folha e' INT (ticks). FLOAT numa folha do manifesto e'
-//     ERRO (`money_type_mismatch`) — nunca conversao silenciosa.
+//     ERRO (`money_type_mismatch`) - nunca conversao silenciosa.
 //   * version < 48 (v47 e anteriores): a folha e' FLOAT em UNIDADES e vira
-//     `Money::from_units_double` (a mesma porta que o B5a/B5b ja usava; o
-//     documento continua byte-identico).
-//   * version == 1047 (save de dev, `kSaveVersion + 1000`): INT para as folhas
-//     ja' migradas e FLOAT para o resto; o build de release nem chega aqui
-//     (`version > kSaveVersion` recusa em `from_value`).
+//     `Money::from_units_double` (llround UMA vez, por conta). Depois do load
+//     os ticks sao a verdade: nao existe caminho de roundtrip.
+//   * version == 1047 (save de dev da leva): REMOVIDO na Etapa E com o bump
+//     para 48; 1047 e' hoje uma versao futura e o release a recusa em
+//     `from_value` (`version > kSaveVersion`).
 //   * folha cujo caminho nao esta' no manifesto e' ERRO de programacao
 //     (`money_path_unlisted`): o manifesto e' a fonte unica.
 //   * check_nonneg por conta (C1): `cash`, `limit` e `obligation` nao podem
@@ -101,6 +101,10 @@ struct MoneyLoadDiagnostics {
 	std::string code;   // `money_type_mismatch` | `money_negative_account` | ...
 	std::string path;   // a folha recusada
 	std::string detail; // valor/tipo, para o log
+	// BORDA (v47 -> v48): quantas folhas FLOAT em unidades foram convertidas
+	// para ticks neste load. A conversao e' unica (por conta); este contador
+	// so' alimenta o log de diagnostico, nunca o save.
+	int migrated = 0;
 };
 MoneyLoadDiagnostics& money_load_diagnostics();
 void reset_money_load_diagnostics();
@@ -110,6 +114,9 @@ extern const char* const kMoneyTypeMismatch;      // "money_type_mismatch"
 extern const char* const kMoneyNegativeAccount;   // "money_negative_account"
 extern const char* const kMoneyPathUnlisted;      // "money_path_unlisted"
 extern const char* const kMoneyValueOutOfRange;   // "money_value_out_of_range"
+// BORDA (v48): o save declara `money_scale`/`money_paths_version`; escala
+// diferente de `kMoneyScale` (ou manifesto futuro) e' recusa nominal.
+extern const char* const kMoneyScaleMismatch;     // "money_scale_mismatch"
 
 // UNICA leitura de folha monetaria do save.
 // `path` pode ser um caminho concreto (`groups[0].cash`) ou o padrao que o
@@ -125,9 +132,7 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 		Money& out);
 
 // UNICA escrita de folha monetaria do save.
-// Enquanto `kSaveVersion < 48` o documento e' v47 e a folha sai FLOAT em
-// unidades (byte-identico ao `port_to_double` do B5a/B5b); a partir do bump
-// unico da Etapa E sai INT cru (doc §5.2), sem mudar um call site.
+// v48+ (Etapa E/BORDA): INT cru em ticks, sem separador decimal (doc §5.2).
 void money_to_save(Value& out, Money amount);
 
 // Zera ticks negativos (a escrita nunca grava caixa negativo; o load recusa).

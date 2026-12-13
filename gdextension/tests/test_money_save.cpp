@@ -27,6 +27,7 @@
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -120,7 +121,15 @@ bool manifest_cash_total(const save::Value& document, bool national_treasury,
 		if (type != save::Value::FLOAT && type != save::Value::INT) {
 			return false;
 		}
-		total += double(*leaf.value);
+		// v48: folha migrada sai INT em TICKS; FLOAT continua em unidades ate
+		// o bloco dono migrar. Normaliza para unidades para comparar com o
+		// agregado `double` do nucleo.
+		if (type == save::Value::INT) {
+			total += static_cast<double>(static_cast<long long>(*leaf.value))
+				/ static_cast<double>(ogs::kMoneyScale);
+		} else {
+			total += double(*leaf.value);
+		}
 		++counted;
 	}
 	return true;
@@ -205,6 +214,62 @@ std::string last_path_segment(const std::string& path) {
 	return dot == std::string::npos ? path : path.substr(dot + 1);
 }
 
+// BORDA (teste da migracao v47): percorre o documento e converte cada folha
+// INT do manifesto (ticks) para FLOAT em unidades - o formato que o save v47
+// real gravava. `carry` (numerador de 1/D tick) e `bool` ficam de fora.
+void to_legacy_units(save::Value& node, const std::string& path,
+		int& converted) {
+	if (node.get_type() == save::Value::DICTIONARY) {
+		std::vector<std::string> keys;
+		for (const auto& row : node.entries()) {
+			keys.push_back(row.first);
+		}
+		for (const std::string& key : keys) {
+			to_legacy_units(node[key],
+				path.empty() ? key : path + "." + key, converted);
+		}
+		return;
+	}
+	if (node.get_type() == save::Value::ARRAY) {
+		for (int index = 0; index < node.size(); ++index) {
+			to_legacy_units(node[index],
+				path + "[" + std::to_string(index) + "]", converted);
+		}
+		return;
+	}
+	if (node.get_type() != save::Value::INT) {
+		return;
+	}
+	const save::MoneyPath* entry = save::money_paths().match(path);
+	if (entry == nullptr || entry->role == save::MoneyRole::Carry
+			|| entry->role == save::MoneyRole::Bool) {
+		return;
+	}
+	const double units = static_cast<double>(static_cast<long long>(node))
+		/ static_cast<double>(ogs::kMoneyScale);
+	node = save::Value(units);
+	++converted;
+}
+
+// Copia o documento sem as chaves de topo indicadas (o v47 nao as tinha).
+save::Value without_keys(const save::Value& source,
+		const std::vector<std::string>& drop) {
+	save::Value out = save::Value::make_object();
+	for (const auto& row : source.entries()) {
+		bool skip = false;
+		for (const std::string& key : drop) {
+			if (row.first == key) {
+				skip = true;
+				break;
+			}
+		}
+		if (!skip) {
+			out[row.first] = row.second;
+		}
+	}
+	return out;
+}
+
 } // namespace
 
 TEST_CASE("save/dinheiro: manifesto compilado == money_paths.json (B5c)") {
@@ -287,9 +352,9 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	// Valores NAO nulos nas contas que `money_total()` soma: o mundo de bolso
 	// nasce com quase tudo em 0, e uma identidade de zeros nao prova nada. Se
 	// uma folha sumir do manifesto, a diferenca aparece aqui.
-	world.ws.transport_cash = 11.0;
+	world.ws.transport_cash = ogs::port_to_money(11.0);
 	world.ws.foreign_cash = ogs::Money::from_units_double(-7.0);
-	world.ws.construction_cash = 13.0;
+	world.ws.construction_cash = ogs::port_to_money(13.0);
 	REQUIRE(world.ws.cities.size() >= 2);
 	ogs::City& city = world.ws.cities[0];
 	city.firm_cash = 17.0;
@@ -351,12 +416,11 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	// folha monetaria nova em `money_total` sem entrada no manifesto aparece
 	// aqui como diferenca.
 	REQUIRE(world.core.money_total() != 0.0);  // o teste nao e' vacuo
-	// Item QA (5): o lado do DOCUMENTO ainda e' FLOAT em unidades (save v47,
-	// `kSaveVersion < 48`) e o lado do nucleo e' a soma `double` de blocos nao
-	// migrados (`transport_cash`, `pop.savings`, ...). Os dois lados ainda NAO
-	// sao `Money`, entao a comparacao exata em ticks (D-069) nao se aplica; a
-	// tolerancia relativa de 1e-9 continua valendo (o teste ja' falha em
-	// qualquer folha esquecida nos valores nao nulos acima).
+	// Item QA (5) + BORDA: o lado do DOCUMENTO e' misto por desenho - folha
+	// migrada sai INT em ticks (v48), folha ainda `double` no nucleo
+	// (`groups[*].cash`, `cities[*].firm_cash`, ...) sai FLOAT em unidades. O
+	// helper acima normaliza INT/1e4 para comparar com o agregado `double` do
+	// nucleo; a identidade continua sendo o detector de folha esquecida.
 	CHECK(manifest_total == Approx(world.core.money_total()).epsilon(1e-9));
 }
 
@@ -471,8 +535,8 @@ TEST_CASE("save/dinheiro: v47 legado le FLOAT em unidades (mesmo valor de antes)
 
 TEST_CASE("save/dinheiro: v48 recusa FLOAT numa folha do manifesto (money_type_mismatch)") {
 	// `save_mixed_refused` (doc §5.4, ii): um save sintetico v48 com FLOAT numa
-	// folha do manifesto e' recusado — nunca convertido. o `kSaveVersion`
-	// continua 47 nesta etapa; o guardiao ja' mora no helper.
+	// folha do manifesto e' recusado — nunca convertido. O `kSaveVersion` ja'
+	// e' 48 (BORDA), entao a regra vale para o save real.
 	ogs::Money value;
 	save::reset_money_load_diagnostics();
 	CHECK_FALSE(save::money_from_save(save::Value(1234.5), 48,
@@ -492,7 +556,15 @@ TEST_CASE("save/dinheiro: v48 recusa FLOAT numa folha do manifesto (money_type_m
 	CHECK(value.ticks == 123456789);
 	CHECK(save::money_load_diagnostics().errors == 0);
 
-	// Save de dev (kSaveVersion + 1000): mistura INT/FLOAT de proposito.
+	// v48 com FLOAT na folha dos vasos do mundo tambem reprova (a BORDA os
+	// trouxe para a porta unica): o guardiao cobre `transport_cash`.
+	save::reset_money_load_diagnostics();
+	CHECK_FALSE(save::money_from_save(save::Value(1.0), 48,
+		"transport_cash", value));
+	CHECK(save::money_load_diagnostics().code == save::kMoneyTypeMismatch);
+	CHECK(save::money_load_diagnostics().path == "transport_cash");
+
+	// Save de dev (`kSaveVersion + 1000`): INT e' aceito como tick.
 	save::Value dev_int(static_cast<long long>(40000));
 	REQUIRE(save::money_from_save(dev_int, ogs::kSaveVersion + 1000,
 		"groups[0].cash", value));
@@ -556,13 +628,14 @@ TEST_CASE("save/dinheiro: check_nonneg acusa a conta certa no load (C1)") {
 	CHECK(save::money_load_diagnostics().errors == 0);
 }
 
-TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v47)") {
-	// A escrita continua FLOAT enquanto `kSaveVersion < 48` (documento v47
-	// byte-identico); a leitura devolve os MESMOS ticks.
+TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v48)") {
+	// BORDA: com `kSaveVersion >= 48` a escrita sai INT cru (ticks) e a
+	// leitura devolve os MESMOS ticks (a verdade e' o inteiro).
 	ogs::Money original = ogs::Money::from_ticks(123456789);
 	save::Value slot;
 	save::money_to_save(slot, original);
-	CHECK(slot.get_type() == save::Value::FLOAT);
+	CHECK(slot.get_type() == save::Value::INT);
+	CHECK(static_cast<long long>(slot) == original.ticks);
 
 	ogs::Money loaded;
 	save::reset_money_load_diagnostics();
@@ -573,7 +646,7 @@ TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v47)") {
 	// A escrita nunca grava caixa negativo.
 	save::money_to_save(slot, save::money_clamp_nonneg(
 		ogs::Money::from_ticks(-3)));
-	CHECK(double(slot) == 0.0);
+	CHECK(static_cast<long long>(slot) == 0);
 }
 
 TEST_CASE("save/dinheiro: dia 1 do mundo de bolso aceita foreign_cash ASSINADO (9.1a)") {
@@ -618,8 +691,9 @@ TEST_CASE("save/dinheiro: dia 1 do mundo de bolso aceita foreign_cash ASSINADO (
 	}
 	save::Value account = save::Value::make_object();
 	account["bank_id"] = "AAA/public";
-	account["firm"] = -5.0;
-	account["service"] = 0.0;
+	// v48: a folha e' INT em ticks (-5 unidades = -50000 ticks).
+	account["firm"] = static_cast<long long>(-50000);
+	account["service"] = static_cast<long long>(0);
 	accounts.append(account);
 	ogs::test::PocketWorld refused;
 	REQUIRE(refused.ws.active);
@@ -656,4 +730,113 @@ TEST_CASE("save/dinheiro: load real recusa folha migrada invalida e aceita a lim
 	CHECK(reloaded.ws.active);
 	CHECK(save::money_load_diagnostics().errors == 0);
 	CHECK(reloaded.core.money_total() == Approx(clean.core.money_total()));
+}
+
+TEST_CASE("save/dinheiro: migracao de leitura v47 -> v48 converte UMA vez e conserva o total (BORDA)") {
+	// Doc §5.2: um save v47 guarda FLOAT em unidades. A carga converte cada
+	// folha do manifesto com `llround(unidades * 1e4)` UMA vez; depois disso
+	// os ticks sao a verdade. O teste monta o v47 a partir de um documento
+	// v48 real (INT -> FLOAT), poe um valor sub-tick para provar o
+	// arredondamento e compara o total do mundo ANTES e DEPOIS.
+	ogs::test::PocketWorld source;
+	source.ws.transport_cash = ogs::port_to_money(11.0);
+	source.ws.construction_cash = ogs::port_to_money(13.0);
+	source.ws.foreign_cash = ogs::Money::from_units_double(-7.0);
+	REQUIRE(!source.ws.cities.empty());
+	source.ws.cities[0].firm_cash = 17.0;
+	REQUIRE(!source.ws.groups.empty());
+	source.ws.groups[0].cash = 43.0;
+
+	save::Value document = pocket_document(source);
+	int converted = 0;
+	to_legacy_units(document, "", converted);
+	REQUIRE(converted > 0);
+	// Valor sub-tick (0,00005 unidade = 0,5 tick) para provar `llround` meio
+	// para longe do zero: 11 + 0,00005 = 11,00005 -> 110001 ticks.
+	document["transport_cash"] = 11.00005;
+	document["version"] = 47;
+	save::Value legacy = without_keys(document,
+		{"money_scale", "money_paths_version"});
+	REQUIRE(legacy["version"].get_type() == save::Value::INT);
+	CHECK_FALSE(legacy.has("money_scale"));
+
+	// Total do mundo ANTES da conversao (soma das folhas `cash` do documento,
+	// normalizada para unidades) e o numero de contas que `money_total` soma.
+	const bool treasury_on = bool(legacy.get("national_treasury", false));
+	const bool pooled = world_has_pooled_cash(legacy);
+	double before_units = 0.0;
+	int accounts = 0;
+	REQUIRE(manifest_cash_total(legacy, treasury_on, pooled, before_units,
+		accounts));
+	CHECK(accounts > 0);
+
+	ogs::test::PocketWorld target;
+	REQUIRE(target.ws.active);
+	save::from_value(target.ws, target.core, legacy);
+	CHECK(target.ws.active);
+	CHECK(save::money_load_diagnostics().errors == 0);
+	// A migracao contou as folhas FLOAT convertidas (diagnostico, nao save).
+	// O contador conta CHAMADAS: o leitor de `pop.strata.savings` passa duas
+	// vezes pela mesma folha (leitura adiantada + final), entao o total pode
+	// exceder o numero de folhas distintas do documento.
+	CHECK(save::money_load_diagnostics().migrated >= converted);
+	// Folha convertida com `llround`: 11,00005 un -> 110001 ticks.
+	CHECK(target.ws.transport_cash.ticks == 110001);
+	CHECK(target.ws.construction_cash == source.ws.construction_cash);
+	CHECK(target.ws.foreign_cash == source.ws.foreign_cash);
+
+	// Total DEPOIS: dentro de 1 tick por conta da identidade (cada conta
+	// arredonda isolada; nada e' compensado).
+	const double after_units = target.core.money_total();
+	CHECK(std::abs(after_units - before_units)
+		<= static_cast<double>(accounts) * 1.0e-4);
+
+	// Idempotencia: carregar o v48 gerado de novo devolve os MESMOS ticks
+	// (roundtrip proibido; ticks sao a verdade).
+	const save::Value v48 = pocket_document(target);
+	CHECK(v48["version"].get_type() == save::Value::INT);
+	CHECK(static_cast<long long>(v48["version"]) == ogs::kSaveVersion);
+	CHECK(v48["money_scale"].get_type() == save::Value::INT);
+	CHECK(static_cast<long long>(v48["money_scale"]) == ogs::kMoneyScale);
+	CHECK(static_cast<long long>(v48["transport_cash"]) == 110001);
+	ogs::test::PocketWorld reloaded;
+	REQUIRE(reloaded.ws.active);
+	save::from_value(reloaded.ws, reloaded.core, v48);
+	CHECK(reloaded.ws.active);
+	CHECK(reloaded.ws.transport_cash.ticks == 110001);
+	CHECK(reloaded.ws.construction_cash.ticks
+		== target.ws.construction_cash.ticks);
+	CHECK(reloaded.core.money_total() == Approx(target.core.money_total()));
+}
+
+TEST_CASE("save/dinheiro: v48 sem money_scale valido e' recusado (guarda da escala)") {
+	ogs::test::PocketWorld source;
+	save::Value document = pocket_document(source);
+	REQUIRE(static_cast<long long>(document["money_scale"]) == ogs::kMoneyScale);
+
+	// Escala errada: recusa fatal (o mundo nao fica ativo) e nada e' lido.
+	save::Value broken = without_keys(document,
+		{"money_scale", "money_paths_version"});
+	broken["money_scale"] = static_cast<long long>(9000);
+	broken["money_paths_version"] = static_cast<long long>(1);
+	ogs::test::PocketWorld refused;
+	REQUIRE(refused.ws.active);
+	save::from_value(refused.ws, refused.core, broken);
+	CHECK_FALSE(refused.ws.active);
+	CHECK(save::money_load_diagnostics().errors >= 1);
+	CHECK(save::money_load_diagnostics().code == save::kMoneyScaleMismatch);
+
+	// v48 sem as chaves (documento invalido): mesma recusa.
+	ogs::test::PocketWorld missing;
+	REQUIRE(missing.ws.active);
+	save::from_value(missing.ws, missing.core,
+		without_keys(document, {"money_scale", "money_paths_version"}));
+	CHECK_FALSE(missing.ws.active);
+	CHECK(save::money_load_diagnostics().code == save::kMoneyScaleMismatch);
+
+	// Documento valido continua sendo aceito.
+	ogs::test::PocketWorld ok;
+	save::from_value(ok.ws, ok.core, document);
+	CHECK(ok.ws.active);
+	CHECK(save::money_load_diagnostics().errors == 0);
 }

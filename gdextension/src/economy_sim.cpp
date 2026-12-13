@@ -1173,9 +1173,9 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 	}
 	ws_.bankrupt_planned_primary = 0;
 	ws_.depleted_mines = 0;
-	ws_.transport_cash = 0.0;
+	ws_.transport_cash = Money{};
 	ws_.foreign_cash = Money{};
-	ws_.construction_cash = 0.0;
+	ws_.construction_cash = Money{};
 	ws_.industry_seeded = false;
 	// G: mundo novo zera o plano de safras e o livro de perdas (o
 	// AgricultureService declara os planos depois, como a geografia).
@@ -1682,7 +1682,7 @@ Dictionary EconomySim::apply_expand_port(const String& port_id, double t_per_day
 	// credita a construcao (dinheiro conservado, sem round-up alem do caixa).
 	const Money cost_money = port_to_money_bounded(cost, payer.government_budget);
 	payer.government_budget -= port_to_double(cost_money);
-	ws_.construction_cash += port_to_double(cost_money);
+	ws_.construction_cash += cost_money;
 	port->pending_capacity_t_per_day += add;
 	port->pending_days = std::max(port->pending_days, kPortBuildDays);
 	result["expanded"] = true;
@@ -3661,12 +3661,15 @@ Dictionary EconomySim::get_price_diagnostics(bool include_matrix) {
 
 double EconomySim::seed_transport_cash(double value) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
-	// R3b: hook de medicao (simula o save migrado). Nao e regra de jogo.
+	// R3b: hook de medicao (simula o save migrado). Nao e' regra de jogo.
+	// BORDA: a chamada GDScript entrega unidades; a porta quantiza UMA vez e
+	// devolve as unidades do que realmente entrou no vaso.
 	if (!(value > 0.0)) {
 		return 0.0;
 	}
-	ws_.transport_cash += value;
-	return value;
+	const Money seeded = port_to_money(value);
+	ws_.transport_cash += seeded;
+	return port_to_double(seeded);
 }
 
 
@@ -3756,7 +3759,7 @@ Dictionary EconomySim::get_r3_diag_status() {
 		ws_.transport_cash_return_daily_frac;
 	// Componentes para o BoP: a posicao do fantasma e o vaso `transport_cash`
 	// (que morre no R3b), alem da emissao registrada do dia.
-	out["transport_cash"] = ws_.transport_cash;
+	out["transport_cash"] = port_to_double(ws_.transport_cash);
 	out["foreign_cash"] = port_to_double(ws_.foreign_cash);
 	out["money_total"] = sim_core_.money_total();
 	out["emission_today"] = ws_.emission_today;
@@ -3882,9 +3885,9 @@ Dictionary EconomySim::get_day_summary() {
 	// `money_total` pode crescer por crédito legítimo; os guardas de conservação
 	// somam este contador ao total inicial em vez de exigir constância.
 	root[k.bank_money_delta_total] = ws_.bank_money_delta_total;
-	root[k.transport_cash] = ws_.transport_cash;
+	root[k.transport_cash] = port_to_double(ws_.transport_cash);
 	root[k.foreign_cash] = port_to_double(ws_.foreign_cash);
-	root[k.construction_cash] = ws_.construction_cash;
+	root[k.construction_cash] = port_to_double(ws_.construction_cash);
 	root[k.bankruptcies] = ws_.bankruptcies;
 	root[k.depleted_mines] = ws_.depleted_mines;
 	root[k.service_businesses] = get_service_business_count();

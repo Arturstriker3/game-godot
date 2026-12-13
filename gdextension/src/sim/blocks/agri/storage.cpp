@@ -672,7 +672,9 @@ void SimCore::phase_storage() {
 				}
 				// R3b: acesso região→polo ao setor privado da origem (cidade
 				// do polo) com `freight_owner`; OFF, o vaso `transport_cash`.
-				settle_transport_fee(city, port_to_double(paid));
+				// BORDA: o `Money` ja' quantizado viaja inteiro (sem segunda
+				// quantizacao); o vaso soma os mesmos ticks.
+				settle_transport_fee(city, paid);
 				site.access_paid_today += paid;
 			}
 		}

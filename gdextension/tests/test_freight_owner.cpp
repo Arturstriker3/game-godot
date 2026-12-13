@@ -1,4 +1,4 @@
-// R3b - frete ao dono da frota (rework.external.freight_owner / `freight`).
+﻿// R3b - frete ao dono da frota (rework.external.freight_owner / `freight`).
 //
 // Garantias, no mesmo caminho do nucleo:
 //   a) flag OFF e o caminho historico, termo a termo (comprador credita a si
@@ -47,19 +47,19 @@ TEST_CASE("R3b: flag OFF mantem o caminho historico do frete") {
 	for (ogs::test::PocketWorld* world : {&helper, &historical}) {
 		seed_cash(*world, 1000000.0);
 		world->ws.external_rework.freight_owner = false;
-		world->ws.transport_cash = 100.0;
+		world->ws.transport_cash = ogs::port_to_money(100.0);
 	}
 	ogs::City& helper_buyer = helper.ws.cities[0];
 	ogs::City& helper_seller = helper.ws.cities[1];
 	helper.core.settle_freight(helper_buyer, helper_seller,
 		ogs::port_to_money(50.0));
-	helper.core.settle_transport_fee(helper_seller, 25.0);
+	helper.core.settle_transport_fee(helper_seller, ogs::port_to_money(25.0));
 
 	ogs::City& buyer = historical.ws.cities[0];
 	ogs::City& seller = historical.ws.cities[1];
 	buyer.service_receive(50.0);
 	buyer.freight_revenue += ogs::port_to_money(50.0);
-	historical.ws.transport_cash += 25.0;
+	historical.ws.transport_cash += ogs::port_to_money(25.0);
 
 	// Nenhum numero do mundo muda: destino e aritmetica identicos.
 	CHECK(ogs::test::digest(helper.ws, helper.core)
@@ -67,7 +67,7 @@ TEST_CASE("R3b: flag OFF mantem o caminho historico do frete") {
 	CHECK(helper_buyer.service_sub == Approx(50.0));
 	CHECK(helper_seller.service_sub == Approx(0.0));
 	CHECK(ogs::port_to_double(helper_buyer.freight_revenue) == Approx(50.0));
-	CHECK(helper.ws.transport_cash == Approx(125.0));
+	CHECK(ogs::port_to_double(helper.ws.transport_cash) == Approx(125.0));
 	CHECK(helper.ws.freight_owner_activity.empty());
 	CHECK(helper.ws.r3.total_flow.empty());
 }
@@ -94,7 +94,7 @@ TEST_CASE("R3b: ON credita o frete no setor privado da origem") {
 	CHECK(world.ws.r3.freight_route["AAA>AAA"] == Approx(40.0));
 	CHECK(world.ws.r3.total_flow["freight_owner"] == Approx(40.0));
 	// `transport_cash` nao recebe credito novo.
-	CHECK(world.ws.transport_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(0.0));
 }
 
 TEST_CASE("R3b fix: frete ON financia a compra de comida da origem") {
@@ -165,7 +165,7 @@ TEST_CASE("R3b fix: camada nacional com freight_owner leva o frete ao firm_sub")
 	CHECK(agra_service_gain == Approx(0.0));
 	CHECK(agra_gain > freight);
 	// B4: bens + frete fecham a menos de um tick por evento de pagamento
-	// (quantização na porta; tol. declarada do desenho §4.6 = 10 ticks).
+	// (quantizaÃ§Ã£o na porta; tol. declarada do desenho Â§4.6 = 10 ticks).
 	CHECK(std::abs(agra_gain - (world.ws.r3.national_value["AAA|timber"]
 		+ freight)) <= 1e-3);
 	CHECK(portus_loss > 0.0);
@@ -182,9 +182,9 @@ TEST_CASE("R3b: ON tira a taxa de acesso regional do vaso transport_cash") {
 	world.ws.r3.enabled = true;
 	ogs::City& city = world.ws.cities[0];
 
-	world.core.settle_transport_fee(city, 30.0);
+	world.core.settle_transport_fee(city, ogs::port_to_money(30.0));
 
-	CHECK(world.ws.transport_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(0.0));
 	CHECK(city.service_sub == Approx(30.0));
 	CHECK(world.ws.freight_owner_activity["AGRA"] == Approx(30.0));
 	CHECK(world.ws.r3.freight_owner_city["AAA|AGRA"] == Approx(30.0));
@@ -199,7 +199,7 @@ TEST_CASE("R3b: rampa devolve pro rata em parcelas e conserva o dinheiro") {
 	flags.transport_cash_return_daily_frac = 0.01;
 	world.core.set_external_rework(flags);
 	world.ws.r3.enabled = true;
-	world.ws.transport_cash = 1000000.0;
+	world.ws.transport_cash = ogs::port_to_money(1000000.0);
 	world.ws.freight_owner_activity["AGRA"] = 300.0;
 	world.ws.freight_owner_activity["PORTUS"] = 100.0;
 	ogs::City& agra = world.ws.cities[0];
@@ -213,7 +213,7 @@ TEST_CASE("R3b: rampa devolve pro rata em parcelas e conserva o dinheiro") {
 	// 1% do estoque = 10.000, rateado 75%/25% pela atividade de frete.
 	CHECK(agra.service_sub - agra_before == Approx(7500.0));
 	CHECK(portus.service_sub - portus_before == Approx(2500.0));
-	CHECK(world.ws.transport_cash == Approx(990000.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(990000.0));
 	CHECK(world.ws.r3.total_flow["transport_cash_return"] == Approx(10000.0));
 	CHECK(world.ws.r3.transport_return_city["AAA|AGRA"] == Approx(7500.0));
 	CHECK(world.ws.r3.transport_return_city["AAA|PORTUS"] == Approx(2500.0));
@@ -224,7 +224,7 @@ TEST_CASE("R3b: rampa devolve pro rata em parcelas e conserva o dinheiro") {
 	const double agra_second = agra.service_sub;
 	world.core.phase_freight_return();
 	CHECK(agra.service_sub - agra_second == Approx(7425.0));
-	CHECK(world.ws.transport_cash == Approx(980100.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(980100.0));
 }
 
 TEST_CASE("R3b: rampa sem atividade medida nao rateia nada") {
@@ -234,12 +234,12 @@ TEST_CASE("R3b: rampa sem atividade medida nao rateia nada") {
 	flags.freight_owner = true;
 	flags.transport_cash_return_daily_frac = 0.01;
 	world.core.set_external_rework(flags);
-	world.ws.transport_cash = 1000.0;
+	world.ws.transport_cash = ogs::port_to_money(1000.0);
 	const double service_before = world.ws.cities[0].service_sub;
 
 	world.core.phase_freight_return();
 
-	CHECK(world.ws.transport_cash == Approx(1000.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(1000.0));
 	CHECK(world.ws.cities[0].service_sub == Approx(service_before));
 	CHECK(world.ws.r3.total_flow.empty());
 }
@@ -249,13 +249,13 @@ TEST_CASE("R3b: a rampa e inerte com a flag OFF") {
 	seed_cash(world, 1000000.0);
 	world.ws.external_rework.freight_owner = false;
 	world.ws.transport_cash_return_daily_frac = 0.01;
-	world.ws.transport_cash = 1000.0;
+	world.ws.transport_cash = ogs::port_to_money(1000.0);
 	world.ws.freight_owner_activity["AGRA"] = 10.0;
 	const double service_before = world.ws.cities[0].service_sub;
 
 	world.core.phase_freight_return();
 
-	CHECK(world.ws.transport_cash == Approx(1000.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(1000.0));
 	CHECK(world.ws.cities[0].service_sub == Approx(service_before));
 	CHECK(world.ws.r3.total_flow.empty());
 }
@@ -265,7 +265,7 @@ TEST_CASE("R3b: estoque legado no save; rateio e contadores ficam fora") {
 	seed_cash(source, 1000000.0);
 	source.ws.external_rework.freight_owner = true;
 	source.ws.r3.enabled = true;
-	source.ws.transport_cash = 1234.5;
+	source.ws.transport_cash = ogs::port_to_money(1234.5);
 	source.ws.freight_owner_activity["AGRA"] = 7.0;
 	source.ws.r3.note_transport_return("AAA", "AGRA", 7.0);
 	REQUIRE(!source.ws.r3.total_flow.empty());
@@ -279,7 +279,7 @@ TEST_CASE("R3b: estoque legado no save; rateio e contadores ficam fora") {
 	target.ws.r3.enabled = true;
 	ogs::save::from_value(target.ws, target.core, saved);
 
-	CHECK(target.ws.transport_cash == Approx(1234.5));
+	CHECK(ogs::port_to_double(target.ws.transport_cash) == Approx(1234.5));
 	CHECK(target.ws.freight_owner_activity.empty());
 	CHECK(target.ws.r3.total_flow.empty());
 	CHECK(target.ws.r3.transport_return_city.empty());

@@ -435,8 +435,10 @@ bool bank_trace_on() {
 
 MoneyProbe money_probe(const WorldState& ws) {
 	MoneyProbe out;
-	out.sector = ws.transport_cash + port_to_double(ws.foreign_cash)
-		+ ws.construction_cash + port_to_double(ws.power_cash);
+	out.sector = port_to_double(ws.transport_cash)
+		+ port_to_double(ws.foreign_cash)
+		+ port_to_double(ws.construction_cash)
+		+ port_to_double(ws.power_cash);
 	// B1 (`power_fuel` ON): caixa proprio das usinas (0 no OFF). B6: ticks.
 	for (const PowerPlant& plant : ws.power_plants) {
 		out.sector += port_to_double(plant.cash);

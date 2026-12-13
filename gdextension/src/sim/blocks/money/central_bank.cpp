@@ -210,7 +210,8 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 		add(currency_index_of(ws, row.first), port_to_double(row.second));
 	}
 	// Caixas de setor sem nação atribuível e a posição do exterior.
-	out.sector_cash = ws.transport_cash + ws.construction_cash
+	out.sector_cash = port_to_double(ws.transport_cash)
+		+ port_to_double(ws.construction_cash)
 		+ port_to_double(ws.power_cash);
 	out.external = port_to_double(ws.foreign_cash);
 	return out;

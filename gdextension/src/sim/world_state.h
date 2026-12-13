@@ -1810,7 +1810,12 @@ struct WorldState {
 	int bankrupt_by_output[kMaxProducts] = {};
 	int bankrupt_planned_primary = 0;
 	int depleted_mines = 0;
-	double transport_cash = 0.0;
+	// BORDA (leva Money int64, sobra do B5): os dois vasos do mundo em ticks
+	// (1e-4). `transport_cash` e' o estoque LEGADO de frete que a rampa R3b
+	// devolve ao setor privado; `construction_cash` recebe o fundo de obra que
+	// nao tem dono localizado. Nenhum pagamento os escreve por `double`: a
+	// quantizacao acontece UMA vez na porta que paga (`Money`).
+	Money transport_cash = Money{};
 	// B5a: posicao externa em `Money` (ver `/sim/money.h`).
 	Money foreign_cash = Money{};
 	// R3 (rework.external): flags do setor externo, a sonda do R3.0 (runtime),
@@ -1979,7 +1984,8 @@ struct WorldState {
 	double transport_cash_return_daily_frac = 0.0;
 	std::map<std::string, double> freight_owner_activity;
 	// Setor de construção: recebe o capital investido em expansão.
-	double construction_cash = 0.0;
+	// BORDA (leva Money int64): ticks 1e-4, como `transport_cash`.
+	Money construction_cash = Money{};
 	double produced[kMaxProducts] = {};
 	double consumed_total[kMaxProducts] = {};
 	double produced_today[kMaxProducts] = {};

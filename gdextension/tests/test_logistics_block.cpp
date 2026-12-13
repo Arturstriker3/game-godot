@@ -321,7 +321,7 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	// Transferencia estrita: o dinheiro do mundo nao muda.
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
 	// O vaso legado de transporte nao recebe credito com a flag ligada.
-	CHECK(world.ws.transport_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(0.0));
 
 	// Desligada a flag, o caminho historico credita o proprio pagador (o
 	// dinheiro continua conservado; so' o dono do frete muda).

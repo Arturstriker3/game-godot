@@ -3693,9 +3693,9 @@ inline Money region_savings_sum(const Region& region) {
 		std::vector<EnergyCompany> energy_companies;
 		double treasury_dividend_total = 0.0;
 		double emission_today = 0.0;
-		double transport_cash = 0.0;
+		Money transport_cash = Money{};
 		Money foreign_cash = Money{};
-		double construction_cash = 0.0;
+		Money construction_cash = Money{};
 		// R3e: o BoP acompanha X/reservas/fx_private; um tick revertido
 		// tambem desfaz as linhas do dia.
 		BopState bop;

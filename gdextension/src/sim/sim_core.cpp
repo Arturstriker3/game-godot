@@ -189,48 +189,54 @@ void SimCore::phase_freight_return() {
 	}
 	const double frac = std::clamp(
 		ws_.transport_cash_return_daily_frac, 0.0, 1.0);
-	if (frac <= 0.0 || ws_.transport_cash <= 0.0) {
+	if (frac <= 0.0 || ws_.transport_cash.ticks <= 0) {
 		return;
 	}
 	// Base de rateio: atividade de frete acumulada por cidade de ORIGEM. Sem
 	// nenhuma atividade medida nao ha como ratear (o estoque fica parado; o
 	// estado e honesto, nunca um rateio igualitario inventado).
+	std::vector<double> weights(ws_.cities.size(), 0.0);
 	double total = 0.0;
-	for (const City& city : ws_.cities) {
-		const auto found = ws_.freight_owner_activity.find(city.id);
+	for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
+		const auto found =
+			ws_.freight_owner_activity.find(ws_.cities[index].id);
 		if (found != ws_.freight_owner_activity.end() && found->second > 0.0) {
+			weights[index] = found->second;
 			total += found->second;
 		}
 	}
 	if (total <= 0.0) {
 		return;
 	}
-	const double budget = std::min(
-		ws_.transport_cash, ws_.transport_cash * frac);
-	double remaining = budget;
-	// Ordem deterministica: o vetor de cidades; o mapa so e consultado.
-	for (City& city : ws_.cities) {
-		if (remaining <= 1e-12) {
-			break;
-		}
-		const auto found = ws_.freight_owner_activity.find(city.id);
-		if (found == ws_.freight_owner_activity.end()) {
+	// BORDA: o orcamento do dia e' uma fracao do vaso em TICKS. A fracao e'
+	// quantizada UMA vez (nanos inteiros) e o produto cai para baixo: a parte
+	// sub-tick fica no vaso, nunca e' inventada. O rateio por maior-resto
+	// entrega a soma EXATA do orcamento (nenhum tick sobra ou some).
+	const std::int64_t frac_nano =
+		static_cast<std::int64_t>(std::llround(frac * 1.0e9));
+	Money budget = Money::from_ticks(static_cast<std::int64_t>(
+		(static_cast<__int128>(ws_.transport_cash.ticks) * frac_nano)
+		/ 1000000000));
+	if (budget.ticks > ws_.transport_cash.ticks) {
+		budget = ws_.transport_cash;
+	}
+	if (budget.ticks <= 0) {
+		return;
+	}
+	const std::vector<Money> parts =
+		split_largest_remainder(budget, weights);
+	for (std::size_t index = 0; index < parts.size(); ++index) {
+		if (parts[index].ticks <= 0) {
 			continue;
 		}
-		const double share = found->second / total;
-		if (share <= 0.0) {
-			continue;
-		}
-		const double paid = std::min(remaining, budget * share);
-		if (paid <= 0.0) {
-			continue;
-		}
+		City& city = ws_.cities[index];
 		// Transferencia estrita: o vaso perde exatamente o que a cidade
-		// recebe; `money_total` nao muda.
-		ws_.transport_cash -= paid;
+		// recebe; `money_total` nao muda. O credito no caixa (ainda `double`,
+		// B5 pendente) recebe o MESMO valor quantizado uma unica vez.
+		const double paid = port_to_double(parts[index]);
+		ws_.transport_cash -= parts[index];
 		city.service_receive(paid);
 		ws_.r3.note_transport_return(city.nation, city.id, paid);
-		remaining -= paid;
 	}
 }
 
@@ -700,8 +706,10 @@ double SimCore::audit_money_total() const {
 }
 
 double SimCore::money_total() const {
-	double total = ws_.transport_cash + port_to_double(ws_.foreign_cash)
-		+ ws_.construction_cash + port_to_double(ws_.power_cash);
+	double total = port_to_double(ws_.transport_cash)
+		+ port_to_double(ws_.foreign_cash)
+		+ port_to_double(ws_.construction_cash)
+		+ port_to_double(ws_.power_cash);
 	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
 	// mundo. OFF fica 0 e a soma nao muda. B6: ticks (porta de display).
 	for (const PowerPlant& plant : ws_.power_plants) {
@@ -811,8 +819,9 @@ void SimCore::debug_money_buckets(const char* label) const {
 		" treasury=%.6f savings=%.6f private=%.6f pending=%.6f"
 		" region=%.6f groups=%.6f companies=%.6f banks=%.6f fund=%.6f"
 		" projects=%.6f citygov=%.6f deposits=%.6f bank_money=%.6f\n",
-		ws_.day, label, money_total(), ws_.transport_cash,
-		port_to_double(ws_.foreign_cash), ws_.construction_cash,
+		ws_.day, label, money_total(), port_to_double(ws_.transport_cash),
+		port_to_double(ws_.foreign_cash),
+		port_to_double(ws_.construction_cash),
 		port_to_double(ws_.power_cash), plants,
 		treasury::total_balance(ws_), savings, private_cash, pending,
 		region_cash, groups, companies, banks, fund, projects,
@@ -2325,14 +2334,17 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		}
 	}
 
-	auto check_global = [&violations](const char* label, double value) {
-		if (!std::isfinite(value) || value < -1e-6) {
+	// BORDA: os dois vasos do mundo sao `Money`; o guardiao de sinal e' por
+	// ticks (negativo = erro de conta, nunca "dívida").
+	auto check_global_money = [&violations](const char* label, Money value) {
+		if (value.ticks < 0) {
 			violations.push_back(std::string("caixa global negativo (") + label
-				+ "): " + std::to_string(value));
+				+ "): " + std::to_string(port_to_double(value)) + " un"
+				+ " (" + std::to_string(value.ticks) + " ticks)");
 		}
 	};
-	check_global("transport", ws_.transport_cash);
-	check_global("construction", ws_.construction_cash);
+	check_global_money("transport", ws_.transport_cash);
+	check_global_money("construction", ws_.construction_cash);
 	// F9: caixa de grupo é dinheiro do mundo; não pode ser negativo nem NaN.
 	for (const Group& group : ws_.groups) {
 		if (!std::isfinite(group.cash) || group.cash < -1e-6) {

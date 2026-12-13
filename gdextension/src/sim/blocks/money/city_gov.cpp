@@ -74,7 +74,9 @@ double units_per_km2(int density) {
 // (dinheiro conservado) e o efeito físico entra no estado urbano.
 void complete_project(WorldState& ws, std::size_t city_index,
 		CityGovProject& project) {
-	ws.construction_cash += safe_nonneg(project.reserved);
+	// BORDA: o fundo reservado (double) entra no vaso `Money` com UMA
+	// quantizacao, limitado ao valor nao negativo.
+	ws.construction_cash += port_to_money(safe_nonneg(project.reserved));
 	project.reserved = 0.0;
 	project.days_left = 0;
 	switch (project.kind) {

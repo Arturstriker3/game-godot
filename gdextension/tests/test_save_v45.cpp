@@ -39,7 +39,7 @@ TEST_CASE("R3e: save OFF sem as flags nao grava bop/world_price nem cohorts") {
 	ogs::test::PocketWorld world;
 	const ogs::save::Value saved =
 		ogs::save::to_value(world.ws, world.core);
-	CHECK(int(saved["version"]) == 47);
+	CHECK(int(saved["version"]) == ogs::kSaveVersion);
 	CHECK_FALSE(saved.has("bop"));
 	CHECK_FALSE(saved.has("world_price"));
 	CHECK_FALSE(saved["cities"][0]["pop"].has("cohorts"));
@@ -63,14 +63,14 @@ TEST_CASE("R3e: save v44 carrega limpo (migracao sem semear)") {
 	CHECK(target.ws.world_price.ring.empty());
 	const ogs::save::Value after =
 		ogs::save::to_value(target.ws, target.core);
-	CHECK(int(after["version"]) == 47);
+	CHECK(int(after["version"]) == ogs::kSaveVersion);
 }
 
 TEST_CASE("R3e: save sem bop carregado com flag ON nao semeia BoP") {
 	ogs::test::PocketWorld source;  // flags OFF: o documento nao tem `bop`
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
-	REQUIRE(int(saved["version"]) == 47);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
 	REQUIRE_FALSE(saved.has("bop"));
 	ogs::test::PocketWorld target;
 	enable_bop(target.ws);

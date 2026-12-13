@@ -353,10 +353,14 @@ void drain_to_regions(WorldState& ws) {
 			city.government_budget += amount;
 		}
 	}
-	// Nacao sem cidade no mundo: o saldo nao se perde.
-	double leftover = 0.0;
+	// Nacao sem cidade no mundo: o saldo nao se perde. BORDA: soma os ticks
+	// (conta pode ser negativa por desenho; o vaso so' recebe o que nao e'
+	// divida, como antes com `safe_nonneg`).
+	Money leftover = Money{};
 	for (const auto& row : per_nation) {
-		leftover += safe_nonneg(port_to_double(row.second));
+		if (row.second.ticks > 0) {
+			leftover += row.second;
+		}
 	}
 	ws.construction_cash += leftover;
 	ws.regional_budget_started = false;

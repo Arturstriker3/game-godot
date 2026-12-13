@@ -394,7 +394,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// inventado.
 	const auto read_money = [&](const char* key, const char* path,
 			Money& out) {
-		if (!money_from_save(pop.get(key, 0.0), version, path, out)) {
+		if (!money_from_save(pop.get(key, 0), version, path, out)) {
 			out = Money{};
 		}
 	};
@@ -412,7 +412,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	read_money("savings", "cities[*].pop.savings", city.pop.savings);
 	// C1 (save v26): salário atrasado a receber. v25 e anteriores = 0.
 	if (version >= 26) {
-		if (!money_from_save(pop.get("arrears", 0.0), version,
+		if (!money_from_save(pop.get("arrears", 0), version,
 				"cities[*].pop.arrears", city.pop.arrears_receivable)) {
 			city.pop.arrears_receivable = Money{};
 		}
@@ -428,7 +428,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	city.pop.needs_satisfaction = double(needs_state.get("satisfaction",
 		city.pop.satisfaction));
 	city.pop.needs_spend = Money{};
-	if (!money_from_save(needs_state.get("spend", 0.0), version,
+	if (!money_from_save(needs_state.get("spend", 0), version,
 			"cities[*].pop.needs.spend", city.pop.needs_spend)) {
 		city.pop.needs_spend = Money{};
 	}

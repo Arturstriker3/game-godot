@@ -240,7 +240,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		region.urban_share = std::isfinite(urban_share)
 			&& urban_share >= 0.0 ? std::clamp(urban_share, 0.0, 1.0)
 			: -1.0;
-		if (!money_from_save(saved_region.get("cash", 0.0), version,
+		if (!money_from_save(saved_region.get("cash", 0), version,
 				"cities[*].region.cash", region.cash)) {
 			region.cash = Money{};
 		}
@@ -399,7 +399,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		// C1 (save v26): salário rural atrasado a receber. v25 e
 		// anteriores = 0.
 		if (version >= 26) {
-			if (!money_from_save(saved_region.get("arrears", 0.0), version,
+			if (!money_from_save(saved_region.get("arrears", 0), version,
 					"cities[*].region.arrears",
 					region.arrears_receivable)) {
 				region.arrears_receivable = Money{};

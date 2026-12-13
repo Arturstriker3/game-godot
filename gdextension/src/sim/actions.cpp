@@ -836,8 +836,19 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 		result.cost = cost;
 		return result;
 	}
+	// BORDA (comando da IA/GDScript): o custo entra UMA vez pela porta de ticks
+	// e o MESMO valor paga o dono, credita o setor de construcao e vira o
+	// fundo da obra. Sem isso o debito em `double` e o `reserved` quantizado
+	// divergiam por ate 1 tick por acao.
+	const Money cost_money = port_to_money_bounded(cost, budget - committed);
+	const double payoff = port_to_double(cost_money);
+	if (cost_money.ticks <= 0) {
+		result.error = "capital insuficiente";
+		result.cost = cost;
+		return result;
+	}
 
-	result.cost = cost;
+	result.cost = payoff;
 	result.capacity_added = capacity_added;
 	result.stage = stage;
 	result.duration_days = kMineDeepenBaseDays
@@ -846,9 +857,9 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	if (instant_construction) {
 		// Hook de teste/laboratório: obra instantânea, custo integral debitado do
 		// dono e pago ao setor de construção doméstico (dinheiro conservado).
-		owner_pay(ws, owner, cost);
-		city->service_receive(cost);
-		city->construction_revenue_pending += cost;
+		owner_pay(ws, owner, payoff);
+		city->service_receive(payoff);
+		city->construction_revenue_pending += payoff;
 		building->capacity += capacity_added;
 		core.set_mine_stage(*city, *building, stage);
 		result.started = true;
@@ -881,10 +892,10 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 		/ std::max(1e-9, building->capacity));
 	project.expand_existing = true;
 	project.deepen_stage = stage;
-	project.total_cost = port_to_money(cost);
-	// Mesma regra do §15: o capital da obra é reservado no início.
+	project.total_cost = cost_money;
+	// Mesma regra do §15: o capital da obra e' reservado no inicio.
 	project.reserved = project.total_cost;
-	owner_pay(ws, owner, cost);
+	owner_pay(ws, owner, payoff);
 	core.add_construction_project(project);
 	result.started = true;
 	result.project_id = project.id;

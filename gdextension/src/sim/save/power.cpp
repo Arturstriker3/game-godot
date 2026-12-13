@@ -314,7 +314,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 	ws.power_interconnects_ready = false;
 	if (data.has("power")) {
 		const Dictionary block = data.get("power", Dictionary());
-		money_from_save(block.get("cash", 0.0), version, "power.cash",
+		money_from_save(block.get("cash", 0), version, "power.cash",
 			ws.power_cash);
 		ws.power_ready = bool(block.get("ready", false));
 		// Leva P (etapa 1): flag do save vence quando presente; ausente mantem
@@ -362,18 +362,18 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				company.kind = std::string(
 					String(entry.get("kind", "")).utf8().get_data());
 				company.slot = int(entry.get("slot", 0));
-				money_from_save(entry.get("cash", 0.0), version,
+				money_from_save(entry.get("cash", 0), version,
 					"power.energy_companies[*].cash", company.cash);
-				money_from_save(entry.get("revenue_total", 0.0), version,
+				money_from_save(entry.get("revenue_total", 0), version,
 					"power.energy_companies[*].revenue_total",
 					company.revenue_total);
-				money_from_save(entry.get("cost_total", 0.0), version,
+				money_from_save(entry.get("cost_total", 0), version,
 					"power.energy_companies[*].cost_total",
 					company.cost_total);
-				money_from_save(entry.get("last_day_revenue", 0.0),
+				money_from_save(entry.get("last_day_revenue", 0),
 					version, "power.energy_companies[*].last_day_revenue",
 					company.last_day_revenue);
-				money_from_save(entry.get("last_day_cost", 0.0), version,
+				money_from_save(entry.get("last_day_cost", 0), version,
 					"power.energy_companies[*].last_day_cost",
 					company.last_day_cost);
 				company.last_invest_day = int(
@@ -494,7 +494,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("served_ratio", 1.0)), 0.0, 1.0);
 			loaded_city.power_price = std::max(0.0,
 				double(entry.get("power_price", 0.0)));
-			money_from_save(entry.get("power_cost_industry", 0.0), version,
+			money_from_save(entry.get("power_cost_industry", 0), version,
 				"power.cities[*].power_cost_industry",
 				loaded_city.power_cost_industry);
 			loaded_city.power_cost_per_value = std::max(0.0,
@@ -549,7 +549,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 			plant.jobs = std::max(0.0, double(entry.get("jobs", 0.0)));
 			plant.wage = std::max(0.0, double(entry.get("wage", 0.0)));
 			// B1: save sem a chave (OFF/antigo) mantem o caixa em 0.
-			money_from_save(entry.get("cash", 0.0), version,
+			money_from_save(entry.get("cash", 0), version,
 				"power.plants[*].cash", plant.cash);
 			plant.built_day = int(entry.get("built_day", 0));
 			plant.initial = bool(entry.get("initial", false));
@@ -598,7 +598,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 					double(entry.get("tariff", 0.0)));
 				grid.scarcity_pass = std::max(0.0,
 					double(entry.get("scarcity_pass", 0.0)));
-				money_from_save(entry.get("retail_margin", 0.0), version,
+				money_from_save(entry.get("retail_margin", 0), version,
 					"power.grids.*.retail_margin", grid.retail_margin);
 				grid.demand_mwh = std::max(0.0,
 					double(entry.get("demand_mwh", 0.0)));
@@ -615,9 +615,9 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 					double(entry.get("import_mwh", 0.0)));
 				grid.export_mwh = std::max(0.0,
 					double(entry.get("export_mwh", 0.0)));
-				money_from_save(entry.get("import_value", 0.0), version,
+				money_from_save(entry.get("import_value", 0), version,
 					"power.grids.*.import_value", grid.import_value);
-				money_from_save(entry.get("export_value", 0.0), version,
+				money_from_save(entry.get("export_value", 0), version,
 					"power.grids.*.export_value", grid.export_value);
 				grid.interconnect_count = std::max(0,
 					int(entry.get("interconnect_count", 0)));
@@ -674,7 +674,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("contract_sent_mwh", 0.0)));
 			line.contract_price = std::max(0.0,
 				double(entry.get("contract_price", 0.0)));
-			money_from_save(entry.get("contract_value", 0.0), version,
+			money_from_save(entry.get("contract_value", 0), version,
 				"power.interconnects[*].contract_value",
 				line.contract_value);
 			line.importer_today = std::string(
@@ -686,7 +686,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 			line.sent_mwh = std::max(0.0,
 				double(entry.get("sent_mwh", 0.0)));
 			line.price = std::max(0.0, double(entry.get("price", 0.0)));
-			money_from_save(entry.get("value", 0.0), version,
+			money_from_save(entry.get("value", 0), version,
 				"power.interconnects[*].value", line.value);
 			ws.interconnects.push_back(line);
 		}

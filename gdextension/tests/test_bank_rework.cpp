@@ -2528,13 +2528,15 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::save::Value rows = ogs::save::Value::make_array();
 		ogs::save::Value first = ogs::save::Value::make_object();
 		first["bank_id"] = "AAA/public";
-		first["principal"] = debt0;
+		first["principal"] = static_cast<long long>(
+			ogs::port_to_money(debt0).ticks);
 		first["arrears"] = arrears0;
 		first["interest_carry"] = static_cast<long long>(carry_a);
 		rows.append(first);
 		ogs::save::Value second = ogs::save::Value::make_object();
 		second["bank_id"] = "AAA/public";
-		second["principal"] = debt1;
+		second["principal"] = static_cast<long long>(
+			ogs::port_to_money(debt1).ticks);
 		second["arrears"] = 0.0;
 		second["interest_carry"] = static_cast<long long>(carry_b);
 		rows.append(second);
@@ -2551,7 +2553,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::save::Value closed = ogs::save::Value::make_array();
 		ogs::save::Value row = ogs::save::Value::make_object();
 		row["bank_id"] = "AAA/public";
-		row["principal"] = 0.0;
+		row["principal"] = 0;
 		row["arrears"] = 0.0;
 		row["interest_carry"] = static_cast<long long>(carry_a);
 		closed.append(row);

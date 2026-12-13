@@ -259,7 +259,7 @@ TEST_CASE("save/load: carry de juro inteiro sobrevive ao roundtrip (B5b)") {
 	old_row["principal"] = 1234.5;
 	legacy.append(old_row);
 	std::vector<ogs::BankLoan> old_claims;
-	ogs::save::detail::load_bank_claims(old_claims, legacy, ogs::kSaveVersion,
+	ogs::save::detail::load_bank_claims(old_claims, legacy, 47,
 		"groups[*].debt_claims[*].principal");
 	REQUIRE(old_claims.size() == 1);
 	CHECK(old_claims[0].interest_carry == 0);
