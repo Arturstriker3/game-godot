@@ -1537,7 +1537,14 @@ void SimCore::phase_accounting() {
 			}
 			const double royalty_paid = city.firm_external_pay(
 				port_to_double(royalty_ticks), City::kR1Taxes);
-			const Money moved = port_to_money(royalty_paid);
+			// D-139 (R1b): o EFETIVO debitado pode nao ser multiplo de tick
+			// (fracao do sub-saldo). O contador recebe o `floor` e a fracao
+			// volta ao MESMO setor, para o `reconcile` ler uma grade exata.
+			const Money moved = port_to_money_floor(royalty_paid);
+			const double leftover = royalty_paid - port_to_double(moved);
+			if (leftover > 0.0) {
+				city.firm_receive(leftover);
+			}
 			if (moved.ticks <= 0) {
 				continue;
 			}

@@ -1117,7 +1117,11 @@ ConcedeResult action_concede(WorldState& ws, SimCore& core,
 			return result;
 		}
 	}
-	const double price = building->capacity * building->capital_per_capacity;
+	// D-139 (R1b): o preco da concessao entra no caixa do comprador e no
+	// contador publico com o MESMO `Money` (floor). O contador e' lido pelo
+	// `treasury::reconcile`; um valor cru deixava fracao de tick no fecho.
+	const double price = port_to_double(port_to_money_floor(
+		building->capacity * building->capital_per_capacity));
 	if (buyer->cash + 1e-9 < price) {
 		result.error = "caixa insuficiente do concessionário";
 		return result;
@@ -1366,7 +1370,15 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 	if (paid_qty > 0.0) {
 		const double paid_value = city->firm_pay(value);
 		if (government) {
-			city->government_budget += paid_value;
+			// D-139 (R1b): compra do governo pelo MESMO `Money` em ticks; a
+			// fracao sub-tick volta ao pagador (o contador e' lido no fecho).
+			const Money paid_money =
+				port_to_money_floor(paid_value);
+			const double leftover = paid_value - port_to_double(paid_money);
+			if (leftover > 0.0) {
+				city->firm_receive(leftover);
+			}
+			city->government_budget += port_to_double(paid_money);
 		} else {
 			// Privado: o comprador e o dono são a mesma firma agregada — o
 			// dinheiro não muda de caixa; o lucro aparece no preço do mercado.

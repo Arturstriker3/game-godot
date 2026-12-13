@@ -3280,3 +3280,62 @@ TEST_CASE("B4: debito do claim devolve o EFETIVO e conserva em ticks") {
 	city.firm_receive(paid);
 	CHECK(std::abs(world.core.money_total() - money_before) < 1e-9);
 }
+
+// D-139 (credit/R1b): o caixa do grupo e' `double`, mas o juro pago ao banco
+// sai no EFETIVO em ticks (floor). Antes o caixa era debitado em `double` e o
+// deposito queimado no arredondamento mais proximo: a diferenca sub-tick
+// sobrava no `money_total` a cada servicing. Caso exato: cash meio tick
+// ABAIXO do juro -> o pagador paga um tick a menos e fica com a fracao.
+TEST_CASE("D-139: grupo com caixa meio tick abaixo do juro paga o floor") {
+	ogs::test::PocketWorld world;
+	enable_banks(world, true, true);
+	world.ws.day = 0;
+	world.ws.bank_credit_enabled = true;
+	world.ws.crisis.enabled = false;
+	ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRolePublic).name_status = "no_data";
+	ogs::Bank& bank = present(world, ogs::bank::kRolePrivate);
+	REQUIRE(!world.ws.groups.empty());
+	ogs::Group& group = world.ws.groups.front();
+
+	const double rate = ogs::bank::loan_rate(world.ws, "AAA");
+	// B5b: juro quantizado em ticks (carry do claim comecando em 0).
+	const double interest = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
+		ogs::port_to_money(400.0), rate));
+	REQUIRE(interest > 1e-9);
+	group.cash = interest - 0.00005;        // meio tick abaixo do juro
+	group.debt = ogs::port_to_money(400.0);
+	group.credit_arrears = 0.0;
+	group.credit_rate_add = 0.0;
+	group.credit_default_days = 0;
+	group.debt_claims = {claim_to(bank.id, 400.0)};
+	group.bank_deposit = ogs::port_to_money(0.0);
+	group.deposit_bank_id = bank.id;
+	bank.cash = 0.0;
+	bank.deposits_funding = ogs::port_to_money(0.0);
+	bank.loans = ogs::port_to_money(400.0);
+	bank.deposits = ogs::port_to_money(400.0);
+	ogs::deposit::link(world.ws);
+
+	const double money_before = world.core.money_total();
+	double money_delta = 0.0;
+	const int defaults = ogs::bank::phase(world.ws, &money_delta);
+
+	CHECK(defaults == 0);
+	// O juro EFETIVO e' floor(juro - meio tick) = juro - 1 tick.
+	const ogs::Money paid = ogs::port_to_money(interest - 0.00005);
+	REQUIRE(paid.ticks > 0);
+	CHECK(paid.ticks == ogs::port_to_money(interest).ticks - 1);
+	// `money_delta` e' o MESMO `Money` queimado: exato na grade de ticks.
+	CHECK(money_delta == Approx(-ogs::port_to_double(paid)));
+	CHECK(std::llround(money_delta * 1e4) == -paid.ticks);
+	// O contador do juro recebeu o efetivo; a fracao sub-tick ficou com o
+	// pagador (nao virou poeira no total).
+	CHECK(bank.interest_income == Approx(ogs::port_to_double(paid)));
+	CHECK(std::abs(group.cash - 0.00005) < 1e-12);
+	// `money_total` cai EXATAMENTE o efetivo pago - sem residuo novo.
+	CHECK(std::abs(world.core.money_total()
+		- (money_before - ogs::port_to_double(paid))) < 1e-9);
+	CHECK(std::llround((money_before - world.core.money_total()) * 1e4)
+		== paid.ticks);
+}

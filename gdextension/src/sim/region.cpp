@@ -396,8 +396,14 @@ void SimCore::phase_region() {
 		region.infra_maintenance = kInfraMaintenancePerCapitaPerLevelPerDay
 			* double(infra_total_level(region)) * region_pop;
 		if (region.infra_maintenance > kRegionEps) {
-			const double paid = std::min(region.infra_maintenance,
-				std::max(0.0, city.government_budget));
+			// D-139 (R1b): o contador de servicos e o credito ao setor usam o
+			// MESMO `Money` em ticks (floor). Antes o contador perdia um
+			// `double` cru e o `treasury::reconcile` quantizava a soma depois,
+			// deixando uma fracao de tick no `money_total` por reconcile.
+			const Money paid_money = port_to_money_floor(std::min(
+				region.infra_maintenance,
+				std::max(0.0, city.government_budget)));
+			const double paid = port_to_double(paid_money);
 			city.government_budget = std::max(0.0,
 				city.government_budget - paid);
 			city.service_receive(paid);

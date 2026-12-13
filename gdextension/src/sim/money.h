@@ -162,6 +162,27 @@ inline Money port_to_money(double units) { return Money::from_units_double(units
 
 inline double port_to_double(Money amount) { return amount.to_units_double(); }
 
+// Floor do EFETIVO em ticks (D-139, credit/R1b). O valor vem de um caixa/saldo
+// `double` que JA' esta' (ou deveria estar) na grade de ticks: uma soma ou
+// subtracao em `double` pode cair um ulp ABAIXO da grade (0,0547 - 0,0328 =
+// 0,021899999999999996 -> floor cru = 218 ticks em vez de 219) e o pagador
+// perderia um tick inteiro. A tolerancia de 1e-6 tick absorve o ulp; a fracao
+// REAL de tick (>= 0,5 tick) continua indo para baixo, entao o pagador nunca
+// paga mais do que tem e o resto fica com ele.
+inline Money port_to_money_floor(double units) {
+	if (!(units > 0.0)) {
+		return Money{};
+	}
+	constexpr double kUlpTicks = 1e-6;
+	const double scaled = std::floor(
+		units * static_cast<double>(kMoneyScale) + kUlpTicks);
+	constexpr double kInt64Top = 9223372036854775808.0; // 2^63
+	if (!std::isfinite(scaled) || scaled >= kInt64Top || scaled < -kInt64Top) {
+		detail::money_overflow("port_to_money_floor");
+	}
+	return Money::from_ticks(static_cast<std::int64_t>(scaled));
+}
+
 // Debito de um estagio `double` contra um caixa/saldo `double`. `port_to_money`
 // arredonda ao tick mais proximo (0,5 para longe do zero), entao debitar
 // `port_to_double(port_to_money(min(x, caixa)))` deixa ate meio tick NEGATIVO

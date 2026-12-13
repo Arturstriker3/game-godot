@@ -427,8 +427,19 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 			// B1 (vazamento residual): o Tesouro recebe o MESMO `Money` que
 			// saiu da familia e da firma; antes a coleta re-quantizava a soma
 			// em `double` (ate meio tick por cidade por arrecadacao).
-			const Money firm_money = port_to_money(firm_charged);
 			if (ws.national_treasury) {
+				// D-139 (R1b): `firm_pay` pode devolver um EFETIVO fracionario
+				// (caixa/sub-saldo com fracao de tick). O Tesouro coleta o
+				// `floor` em ticks e a fracao volta ao MESMO setor pagador; o
+				// debito e o credito passam a ser o mesmo `Money`.
+				const Money firm_money =
+					port_to_money_floor(firm_charged);
+				const double leftover =
+					firm_charged - port_to_double(firm_money);
+				if (leftover > 0.0) {
+					city.firm_receive(leftover);
+					firm_charged = port_to_double(firm_money);
+				}
 				// R1b: a arrecadacao vai ao Tesouro da nacao; o caixa da
 				// prefeitura nao tem receita propria (vive do limite mensal).
 				treasury::collect_money(ws, city.nation, hh_money + firm_money);
@@ -458,13 +469,23 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 					port_to_double(fee_want), City::kR1Taxes);
 			}
 			// B1 (vazamento residual): mesma porta para a taxa de servicos.
-			const Money fee_money = port_to_money(fee_charged);
 			if (ws.national_treasury) {
+				// D-139 (R1b): mesmo tratamento do IPTU - o Tesouro recebe o
+				// `floor` e a fracao sub-tick volta ao setor de servicos.
+				const Money fee_money =
+					port_to_money_floor(fee_charged);
+				const double leftover =
+					fee_charged - port_to_double(fee_money);
+				if (leftover > 0.0) {
+					city.service_receive(leftover);
+				}
 				treasury::collect_money(ws, city.nation, fee_money);
+				gov.month_revenue_fees = port_to_double(fee_money);
 			} else {
+				const Money fee_money = port_to_money(fee_charged);
 				gov.cash += port_to_double(fee_money);
+				gov.month_revenue_fees = port_to_double(fee_money);
 			}
-			gov.month_revenue_fees = port_to_double(fee_money);
 		}
 
 		// Repasse desejado: fração observada da receita municipal alvo. O
@@ -541,7 +562,13 @@ bool start_expansion(CityGov& gov, const CityLand& land, int zone, double km2,
 		return false;
 	}
 	const double area = std::min(safe_nonneg(km2), safe_nonneg(land.reserve_km2));
-	const double budget = std::min(safe_nonneg(cost), safe_nonneg(gov.cash));
+	// D-139 (R1b): o caixa de obras e' `double`; a reserva e' o EFETIVO em
+	// ticks (floor) e o MESMO valor sai do caixa. O `reconcile` le a diferenca
+	// do contador - sem a grade de ticks, cada obra deixava uma fracao de tick
+	// no `money_total`.
+	const Money budget_money = port_to_money_floor(std::min(
+		safe_nonneg(cost), safe_nonneg(gov.cash)));
+	const double budget = port_to_double(budget_money);
 	if (area <= 1e-9 || budget <= 1e-9) {
 		return false;
 	}
@@ -567,7 +594,10 @@ bool start_densify(CityGov& gov, int zone, double cost, int day) {
 			|| gov.project_count >= kCityGovMaxProjects) {
 		return false;
 	}
-	const double budget = std::min(safe_nonneg(cost), safe_nonneg(gov.cash));
+	// D-139 (R1b): reserva = EFETIVO em ticks, o mesmo valor debitado.
+	const Money budget_money = port_to_money_floor(std::min(
+		safe_nonneg(cost), safe_nonneg(gov.cash)));
+	const double budget = port_to_double(budget_money);
 	if (budget <= 1e-9) {
 		return false;
 	}
@@ -588,7 +618,10 @@ bool start_social_housing(CityGov& gov, double units, double cost, int day) {
 	if (gov.project_count >= kCityGovMaxProjects) {
 		return false;
 	}
-	const double budget = std::min(safe_nonneg(cost), safe_nonneg(gov.cash));
+	// D-139 (R1b): reserva = EFETIVO em ticks, o mesmo valor debitado.
+	const Money budget_money = port_to_money_floor(std::min(
+		safe_nonneg(cost), safe_nonneg(gov.cash)));
+	const double budget = port_to_double(budget_money);
 	if (budget <= 1e-9 || safe_nonneg(units) < 1.0) {
 		return false;
 	}

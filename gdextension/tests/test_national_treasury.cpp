@@ -16,11 +16,13 @@
 #include "pocket_world.h"
 
 #include "sim/central_bank.h"
+#include "sim/city_gov.h"
 #include "sim/save_state.h"
 #include "sim/sim_core.h"
 #include "sim/treasury.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <map>
 #include <string>
@@ -657,4 +659,50 @@ TEST_CASE("R1b: fecho quantiza o total uma vez e rateia por maior-resto") {
 	const ogs::Money cross_second =
 		ogs::port_to_money(cross.ws.cities[1].regional_budget_spent_month);
 	CHECK((cross_first + cross_second).ticks == 1);
+}
+
+// D-139 (credit/R1b): o caixa de obras da prefeitura e' um contador `double`,
+// mas o fundo reservado entra no dinheiro do mundo. A reserva tem de ser o
+// EFETIVO em ticks (floor) e o MESMO valor sai do contador; antes a reserva
+// carregava a fracao de tick e o debito do contador ficava fora da grade, que
+// o `treasury::reconcile` lia como residuo por obra.
+TEST_CASE("D-139: obra com caixa fracionario reserva na grade e debita a reserva") {
+	ogs::test::PocketWorld world;
+	resize_urban(world);
+	REQUIRE(world.ws.city_gov.size() == world.ws.cities.size());
+
+	// Cidade 0: adensar, com meia fracao de tick acima de 1.000.
+	ogs::CityGov& densify_gov = world.ws.city_gov[0];
+	densify_gov.cash = 1000.00005;
+	const double densify_before = densify_gov.cash;
+	REQUIRE(ogs::city_gov::start_densify(densify_gov, 0, 2000.0, 1));
+	REQUIRE(densify_gov.project_count == 1);
+	const ogs::CityGovProject& densify = densify_gov.projects[0];
+	// Reserva na grade: floor do caixa (1.000,0000), nunca a fracao.
+	CHECK(densify.reserved == Approx(1000.0));
+	CHECK(std::llround(densify.reserved * 1e4)
+		== ogs::port_to_money(densify.reserved).ticks);
+	// O debito do contador e' EXATAMENTE a reserva; a fracao fica no caixa.
+	CHECK(densify.cost == Approx(densify.reserved));
+	CHECK(densify_before - densify_gov.cash == Approx(densify.reserved));
+	CHECK(densify_gov.cash == Approx(0.00005));
+	CHECK(densify_gov.cash >= 0.0);
+
+	// Cidade 1: expansao de solo com o mesmo tipo de caixa fracionario.
+	ogs::CityGov& expand_gov = world.ws.city_gov[1];
+	ogs::CityLand land;
+	land.reserve_km2 = 5.0;
+	expand_gov.cash = 600.00007;
+	const double expand_before = expand_gov.cash;
+	REQUIRE(ogs::city_gov::start_expansion(expand_gov, land, 0, 1.0, 2000.0, 1));
+	REQUIRE(expand_gov.project_count == 1);
+	const ogs::CityGovProject& expand = expand_gov.projects[0];
+	CHECK(expand.reserved == Approx(600.0));
+	CHECK(expand_before - expand_gov.cash == Approx(expand.reserved));
+	CHECK(expand_gov.cash == Approx(0.00007));
+	CHECK(expand_gov.cash >= 0.0);
+	// A area contratada e' limitada pelo orcamento pago (nada sem fundo):
+	// 600 de 2.000 = 30% da reserva pedida.
+	CHECK(expand.area_km2 == Approx(0.3));
+	CHECK(expand.cost == Approx(expand.reserved));
 }
