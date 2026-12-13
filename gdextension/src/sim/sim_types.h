@@ -480,7 +480,9 @@ struct WorldState;
 		int mothball_unpaid_days = 0;
 		int reopen_signal_days = 0;
 		// Custo de reabertura pago no dia (diagnóstico, não persistido).
-		double reopen_paid_today = 0.0;
+		// B9: ticks (1e-4) - e' o MESMO `Money` debitado do dono e creditado
+		// nos servicos, sem segunda quantizacao.
+		Money reopen_paid_today = Money{};
 		// D-126: a redução de área da fazenda é única por episódio de crise.
 		bool farm_area_reduced = false;
 		// ------------------------------------------------------------------

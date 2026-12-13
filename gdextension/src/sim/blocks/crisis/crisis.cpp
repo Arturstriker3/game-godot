@@ -128,54 +128,63 @@ double owner_cash(const WorldState& ws, const City& city,
 	return 0.0;
 }
 
-// Debita o dono até o caixa disponível. Devolve o pago (0 quando não há dono
-// reconhecido ou caixa). O crédito correspondente fica com o chamador.
-double debit_owner(WorldState& ws, City& city, Building& building,
-		double amount) {
-	if (!(amount > 0.0)) {
-		return 0.0;
+// B9: porta unica do dinheiro do bloco. O chamador entrega o valor JA'
+// quantizado (ticks 1e-4) e recebe o EFETIVO - o mesmo `Money` vai para a
+// contraparte, sem segunda quantizacao. O caixa nunca fica negativo: o limite
+// e' `port_to_money_bounded` (floor do caixa disponivel em ticks).
+Money debit_owner(WorldState& ws, City& city, Building& building, Money want) {
+	if (want.ticks <= 0) {
+		return Money{};
 	}
 	if (building.owner == "state") {
 		// B4: contador pela porta unica (ticks); o chamador credita o MESMO
 		// valor devolvido.
-		return treasury::take_budget(city, amount);
+		return treasury::take_budget_money(city, want);
 	}
 	if (building.owner == "private") {
-		const double paid = std::min(amount, std::max(0.0, city.firm_liquidity()));
-		// B4 (fix conservacao): devolve o EFETIVO de `firm_pay` (o saque do
-		// claim e' quantizado a tick); o chamador credita o devolvido.
-		return city.firm_pay(paid);
+		const Money bounded = port_to_money_bounded(
+			port_to_double(want), city.firm_liquidity());
+		if (bounded.ticks <= 0) {
+			return Money{};
+		}
+		// B4 (fix conservacao): o primitivo devolve o EFETIVO (o saque do claim
+		// e' quantizado a tick); o chamador credita exatamente o devolvido.
+		return port_to_money(city.firm_pay(port_to_double(bounded)));
 	}
 	Group* group = owner_group(ws, building);
 	if (group == nullptr) {
-		return 0.0;
+		return Money{};
 	}
-	const double paid = std::min(amount, std::max(0.0, group->liquid_cash()));
-	// B4 (fix conservacao): idem `debit_owner` - quem credita usa o efetivo.
-	return group->pay_cash(paid);
+	const Money bounded = port_to_money_bounded(
+		port_to_double(want), group->liquid_cash());
+	if (bounded.ticks <= 0) {
+		return Money{};
+	}
+	return port_to_money(group->pay_cash(port_to_double(bounded)));
 }
 
 void credit_owner(WorldState& ws, City& city, Building& building,
-		double amount) {
-	if (!(amount > 0.0)) {
+		Money amount) {
+	if (amount.ticks <= 0) {
 		return;
 	}
+	const double units = port_to_double(amount);
 	if (building.owner == "state") {
-		city.government_budget += amount;
+		city.government_budget += units;
 		return;
 	}
 	if (building.owner == "private") {
-		city.firm_receive(amount);
+		city.firm_receive(units);
 		return;
 	}
 	Group* group = owner_group(ws, building);
 	if (group != nullptr) {
-		group->cash += amount;
+		group->cash += units;
 		return;
 	}
 	// Dono desconhecido: mantém o dinheiro no caixa das firmas da cidade em vez
 	// de destruí-lo (conservação antes de semântica de propriedade).
-	city.firm_receive(amount);
+	city.firm_receive(units);
 }
 
 // Capacidade efetiva do par (cidade, produto), sem depender de `last_*`.
@@ -259,7 +268,8 @@ bool borrow_city_impl(WorldState& ws, const std::string& city_id, double amount,
 	}
 	city->firm_credit_rate_add = std::max(city->firm_credit_rate_add,
 		std::max(0.0, ws.crisis.credit_rate_add));
-	ws.crisis_loans += granted;
+	// B9: o concedido ja' vem em ticks exatos da porta do banco (B5a).
+	ws.crisis_loans += port_to_money(granted);
 	if (out_granted != nullptr) {
 		*out_granted = granted;
 	}
@@ -278,7 +288,8 @@ bool borrow_group(WorldState& ws, Group& group, double amount,
 	}
 	group.credit_rate_add = std::max(group.credit_rate_add,
 		std::max(0.0, ws.crisis.credit_rate_add));
-	ws.crisis_loans += granted;
+	// B9: idem cidade - o `lend` do banco devolve ticks exatos.
+	ws.crisis_loans += port_to_money(granted);
 	if (out_granted != nullptr) {
 		*out_granted = granted;
 	}
@@ -296,10 +307,11 @@ double building_start_efficiency(const WorldState& ws, const City& city,
 		eff::curve(ws, eff::classify(ws, city, building)).start, 0.0, 1.0);
 }
 
-// Paga a rescisão ao mercado de trabalho da cidade.
-void pay_severance(SimCore& core, City& city, double amount) {
-	if (amount > 0.0) {
-		core.credit_households(city.pop, port_to_money(amount));
+// Paga a rescisão ao mercado de trabalho da cidade. B9: recebe o EFETIVO em
+// ticks que saiu do dono e credita o MESMO `Money` (sem re-quantizar).
+void pay_severance(SimCore& core, City& city, Money amount) {
+	if (amount.ticks > 0) {
+		core.credit_households(city.pop, amount);
 	}
 }
 
@@ -333,23 +345,29 @@ int choose_buyer(WorldState& ws, const City& city, double price,
 // (`bank_id`), reduzindo claim, agregado do tomador e livro do banco juntos —
 // o mesmo par que o servicing le. Sem claims: caminho legado do `lender()`
 // (bit a bit no OFF).
-double pay_seller_creditors(WorldState& ws, Group& seller, double value,
+// B9: o produto do leilao entra JA' quantizado (ticks) e o resto sai no mesmo
+// `Money`; principal do claim, agregado do tomador, ativo do banco e deposito
+// queimado usam o MESMO numero (aritmetica exata de ticks). O atraso continua
+// `double` no estado (B5), entao passa pela porta `port_to_money` UMA vez por
+// credor.
+Money pay_seller_creditors(WorldState& ws, Group& seller, Money value,
 		double* bank_money_delta) {
-	double remainder = std::max(0.0, value);
-	if (remainder <= 1e-9) {
-		return 0.0;
+	Money remainder = std::max(Money{}, value);
+	if (remainder.ticks <= 0) {
+		return Money{};
 	}
 	const bool claims_mode = ws.banks_rework.enabled
 		&& ws.banks_rework.deposits;
 	if (claims_mode && !seller.debt_claims.empty()) {
 		for (BankLoan& claim : seller.debt_claims) {
-			if (remainder <= 1e-9) {
+			if (remainder.ticks <= 0) {
 				break;
 			}
-			const double total = std::max(0.0,
-				port_to_double(claim.principal))
-				+ std::max(0.0, claim.arrears);
-			if (total <= 1e-9) {
+			const Money principal = std::max(Money{}, claim.principal);
+			const Money arrears = port_to_money(
+				std::max(0.0, claim.arrears));
+			const Money total = principal + arrears;
+			if (total.ticks <= 0) {
 				continue;
 			}
 			const auto found = ws.banks.find(claim.bank_id);
@@ -357,97 +375,87 @@ double pay_seller_creditors(WorldState& ws, Group& seller, double value,
 				continue;
 			}
 			Bank& bank = found->second;
-			const double paid = std::min({ remainder, total,
-				std::max(0.0, port_to_double(bank.deposits)) });
-			if (paid <= 1e-9) {
+			const Money paid = std::min({remainder, total,
+				std::max(Money{}, bank.deposits)});
+			if (paid.ticks <= 0) {
 				continue;
 			}
-			const double debt_paid = std::min(paid,
-				std::max(0.0, port_to_double(claim.principal)));
-			const double arrears_paid = std::min(paid - debt_paid,
-				std::max(0.0, claim.arrears));
-			// B5a: claim do tomador, agregado e ativo do banco com o MESMO
+			const Money debt_paid = std::min(paid, principal);
+			const Money arrears_paid = std::min(paid - debt_paid, arrears);
+			// B5a/B9: claim do tomador, agregado e ativo do banco com o MESMO
 			// `Money`; o deposito queimado fecha com o delta.
-			const Money debt_cut = port_to_money(debt_paid);
-			const double debt_units = port_to_double(debt_cut);
-			claim.principal -= debt_cut;
-			claim.arrears = std::max(0.0, claim.arrears - arrears_paid);
-			seller.debt -= port_to_money(debt_units);
+			claim.principal -= debt_paid;
+			claim.arrears = std::max(0.0,
+				claim.arrears - port_to_double(arrears_paid));
+			seller.debt -= debt_paid;
 			seller.credit_arrears = std::max(0.0,
-				seller.credit_arrears - arrears_paid);
-			bank.loans -= port_to_money(debt_units);
-			bank.arrears = std::max(0.0, bank.arrears - arrears_paid);
-			const Money burned = port_to_money(paid);
-			bank.deposits -= burned;
+				seller.credit_arrears - port_to_double(arrears_paid));
+			bank.loans -= debt_paid;
+			bank.arrears = std::max(0.0,
+				bank.arrears - port_to_double(arrears_paid));
+			bank.deposits -= paid;
 			if (bank_money_delta != nullptr) {
-				*bank_money_delta -= port_to_double(burned);
+				*bank_money_delta -= port_to_double(paid);
 			}
 			remainder -= paid;
 		}
 		return remainder;
 	}
 	Bank* bank = bank::lender(ws, seller);
-	const double claim = std::max(0.0,
-		port_to_double(seller.debt) + seller.credit_arrears);
-	if (bank != nullptr && claim > 0.0 && remainder > 0.0) {
-		const double paid = std::min({ remainder, claim,
-			std::max(0.0, port_to_double(bank->deposits)) });
-		if (paid > 0.0) {
-			const double debt_paid = std::min(paid,
-				port_to_double(seller.debt));
-			const double arrears_paid = std::min(
-				std::max(0.0, paid - debt_paid),
-				seller.credit_arrears);
+	const Money claim = std::max(Money{}, seller.debt)
+		+ port_to_money(std::max(0.0, seller.credit_arrears));
+	if (bank != nullptr && claim.ticks > 0 && remainder.ticks > 0) {
+		const Money paid = std::min({remainder, claim,
+			std::max(Money{}, bank->deposits)});
+		if (paid.ticks > 0) {
+			const Money debt_paid = std::min(paid,
+				std::max(Money{}, seller.debt));
+			const Money arrears_paid = std::min(paid - debt_paid,
+				port_to_money(std::max(0.0, seller.credit_arrears)));
 			// B5a: divida, ativo e deposito queimado do MESMO lançamento.
-			const Money debt_cut = port_to_money(debt_paid);
-			const double debt_units = port_to_double(debt_cut);
-			const Money burned = port_to_money(paid);
-			const double burned_units = port_to_double(burned);
-			seller.debt -= debt_cut;
+			seller.debt -= debt_paid;
 			seller.credit_arrears = std::max(0.0,
-				seller.credit_arrears - arrears_paid);
-			bank->loans -= port_to_money(debt_units);
+				seller.credit_arrears - port_to_double(arrears_paid));
+			bank->loans -= debt_paid;
 			bank->arrears = std::max(0.0,
-				bank->arrears - arrears_paid);
-			bank->deposits -= burned;
+				bank->arrears - port_to_double(arrears_paid));
+			bank->deposits -= paid;
 			if (bank_money_delta != nullptr) {
-				*bank_money_delta -= burned_units;
+				*bank_money_delta -= port_to_double(paid);
 			}
-			remainder -= burned_units;
+			remainder -= paid;
 		}
 	}
 	return remainder;
 }
 
 void pay_auction_proceeds(WorldState& ws, SimCore& core, City& city,
-		Building& building, double price, double* bank_money_delta) {
-	double remainder = std::max(0.0, price);
+		Building& building, Money price, double* bank_money_delta) {
+	Money remainder = std::max(Money{}, price);
 	// 1. Rescisão em atraso vai às famílias (obrigação morre com a venda).
-	// B1: o passivo da planta, o ativo das famílias e o crédito usam o MESMO
-	// `Money` (ticks); a fração de tick fica no vendedor.
-	const double arrears_units = std::max(Money{}, building.wage_arrears)
-		.to_units_double();
-	const Money wage_money = port_to_money_bounded(
-		std::min(remainder, arrears_units), arrears_units);
+	// B1/B9: o passivo da planta, o ativo das famílias e o crédito usam o
+	// MESMO `Money` (ticks), sem fracao de tick em nenhuma ponta.
+	const Money arrears = std::max(Money{}, building.wage_arrears);
+	const Money wage_money = std::min(remainder, arrears);
 	if (wage_money.ticks > 0) {
 		building.wage_arrears = std::max(Money{},
 			building.wage_arrears - wage_money);
 		city.pop.arrears_receivable = std::max(Money{},
 			city.pop.arrears_receivable - wage_money);
 		core.credit_households(city.pop, wage_money);
-		remainder -= wage_money.to_units_double();
+		remainder -= wage_money;
 	}
 	Group* seller = owner_group(ws, building);
 	if (seller != nullptr) {
-		seller->cash += pay_seller_creditors(ws, *seller, remainder,
-			bank_money_delta);
+		seller->cash += port_to_double(pay_seller_creditors(ws, *seller,
+			remainder, bank_money_delta));
 		return;
 	}
 	if (building.owner == "state") {
-		city.government_budget += remainder;
+		city.government_budget += port_to_double(remainder);
 		return;
 	}
-	city.firm_receive(remainder);
+	city.firm_receive(port_to_double(remainder));
 }
 
 // Venda imediata do prédio. Sem comprador marca `bankrupt` (remoção no
@@ -497,8 +505,11 @@ bool auction_building(WorldState& ws, SimCore& core, Building& building,
 	const double book = std::max(1.0,
 		std::max(0.0, building.capital_per_capacity)
 			* std::max(0.0, building.capacity));
-	const double price = book * (1.0 - std::clamp(
-		ws.crisis.auction_discount, 0.0, 1.0));
+	// B9: o preco do leilao e' quantizado UMA vez (ticks); a autorizacao, o
+	// debito, o credito e o acumulador usam esse MESMO numero.
+	const Money price_money = port_to_money(book * (1.0 - std::clamp(
+		ws.crisis.auction_discount, 0.0, 1.0)));
+	const double price = port_to_double(price_money);
 	const std::string seller = owner_group_id(building.owner);
 	bool state_buyer = false;
 	int buyer_index = choose_buyer(ws, *city, price, seller,
@@ -552,23 +563,28 @@ bool auction_building(WorldState& ws, SimCore& core, Building& building,
 		if (buyer.ws_link == nullptr) {
 			deposit::link(ws);
 		}
-		const double paid = buyer.pay_cash(price);
+		// B9: o pagamento e' o EFETIVO do primitivo caixa->deposito, limitado
+		// em ticks pelo liquido do comprador (nunca round-up alem do caixa).
+		const Money paid = port_to_money_bounded(price,
+			buyer.liquid_cash());
+		const double moved = buyer.pay_cash(port_to_double(paid));
+		const Money paid_money = port_to_money_bounded(moved, moved);
 		new_owner = buyer.origin_nation == city->nation
 			? std::string(kPrefixNational) + buyer.id
 			: std::string(kPrefixForeign) + buyer.id + "@" + city->nation;
-		pay_auction_proceeds(ws, core, *city, building, paid,
+		pay_auction_proceeds(ws, core, *city, building, paid_money,
 			bank_money_delta);
 	} else {
 		// R1b/t150: dinheiro REAL. Com o Tesouro ligado o debito sai do saldo
 		// (nunca do contador fantasma); OFF mantem o orcamento da cidade.
-		double paid = price;
+		Money paid = price_money;
 		if (treasury::enabled(ws)) {
-			paid = treasury::spend(ws, city->nation, price);
+			paid = treasury::spend_money(ws, city->nation, price_money);
 		} else {
 			// B4: contador municipal bounded (compra de ultimo recurso paga o
 			// que da); sem caixa nenhum nao ha' comprador.
-			paid = treasury::take_budget(*city, price);
-			if (paid <= 0.0) {
+			paid = treasury::take_budget_money(*city, price_money);
+			if (paid.ticks <= 0) {
 				building.bankrupt = true;
 				ws.crisis_auctions_unsold += 1;
 				trace_unsold_auction(ws, "building", *city, building.id,
@@ -604,7 +620,7 @@ bool auction_building(WorldState& ws, SimCore& core, Building& building,
 	building.last_credit_day = -1000000;
 	building.last_liquidation_day = -1000000;
 	ws.crisis_auctions += 1;
-	ws.crisis_auction_value += price;
+	ws.crisis_auction_value += price_money;
 	return true;
 }
 
@@ -622,8 +638,10 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 	}
 	City& city = ws.cities[static_cast<std::size_t>(plant.city_index)];
 	const double book = std::max(1.0, std::max(0.0, plant.capex));
-	const double price = book * (1.0 - std::clamp(
-		ws.crisis.auction_discount, 0.0, 1.0));
+	// B9: preco quantizado UMA vez; todos os lados usam o mesmo `Money`.
+	const Money price_money = port_to_money(book * (1.0 - std::clamp(
+		ws.crisis.auction_discount, 0.0, 1.0)));
+	const double price = port_to_double(price_money);
 	bool state_buyer = false;
 	int buyer_index = choose_buyer(ws, city, price,
 		plant.owner_group, &state_buyer);
@@ -664,7 +682,11 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 		if (buyer.ws_link == nullptr) {
 			deposit::link(ws);
 		}
-		const double paid_price = buyer.pay_cash(price);
+		const Money paid_price = port_to_money_bounded(price,
+			buyer.liquid_cash());
+		const double paid_units = buyer.pay_cash(port_to_double(paid_price));
+		const Money paid_money = port_to_money_bounded(paid_units,
+			paid_units);
 		const std::string old_group = plant.owner_group;
 		const std::string old_company = plant.owner_company;
 		// Comprador grupo assume a usina: limpa o dono nominal de empresa.
@@ -678,15 +700,14 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 			// campeã estatal não acumula caixa; o lucro é do Tesouro/cidade).
 			if (energy_company_is_state(*company_seller)) {
 				if (treasury::enabled(ws)) {
-					treasury::credit_dividend(ws, city.nation, paid_price);
+					treasury::credit_dividend(ws, city.nation,
+						port_to_double(paid_money));
 				} else {
-					city.government_budget += paid_price;
+					city.government_budget += port_to_double(paid_money);
 				}
 			} else {
-				// B6: o credito da empresa e' quantizado UMA vez; a fracao de
-				// tick fica fora do ledger (o comprador pagou o valor cheio).
-				const Money paid_money = port_to_money_bounded(paid_price,
-					paid_price);
+				// B6/B9: o credito da empresa e' o MESMO `Money` pago pelo
+				// comprador (uma quantizacao por fluxo).
 				company_seller->cash += paid_money;
 			}
 		} else {
@@ -701,11 +722,11 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 				// `juros gap == 0`. O mesmo contrato do leilao de predio
 				// (`pay_seller_creditors`) tira claim, agregado e livro do
 				// banco do MESMO numero ja' calculado.
-				const double remainder = pay_seller_creditors(ws, *seller,
-					paid_price, bank_money_delta);
-				seller->cash += remainder;
+				const Money remainder = pay_seller_creditors(ws, *seller,
+					paid_money, bank_money_delta);
+				seller->cash += port_to_double(remainder);
 			} else {
-				city.government_budget += paid_price;
+				city.government_budget += port_to_double(paid_money);
 			}
 		}
 	} else {
@@ -713,14 +734,14 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 		// flag; orcamento da cidade no legado) e o vendedor recebe EXATAMENTE
 		// o que saiu. Antes o debito era no contador e o credito no caixa,
 		// criando o drift diario da sonda private_plants.
-		double paid = price;
+		Money paid = price_money;
 		if (treasury::enabled(ws)) {
-			paid = treasury::spend(ws, city.nation, price);
+			paid = treasury::spend_money(ws, city.nation, price_money);
 		} else {
 			// B4: contador municipal bounded (compra de ultimo recurso paga o
 			// que da); sem caixa nenhum nao ha' comprador.
-			paid = treasury::take_budget(city, price);
-			if (paid <= 0.0) {
+			paid = treasury::take_budget_money(city, price_money);
+			if (paid.ticks <= 0) {
 				plant.bankrupt = true;
 				plant.mothballed = false;
 				ws.crisis_auctions_unsold += 1;
@@ -740,23 +761,24 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 		if (company_seller != nullptr) {
 			if (energy_company_is_state(*company_seller)) {
 				if (treasury::enabled(ws)) {
-					treasury::credit_dividend(ws, city.nation, paid);
+					treasury::credit_dividend(ws, city.nation,
+						port_to_double(paid));
 				} else {
-					city.government_budget += paid;
+					city.government_budget += port_to_double(paid);
 				}
 			} else {
-				// B6: mesma porta do ramo de grupo acima (uma quantizacao).
-				const Money paid_money = port_to_money_bounded(paid, paid);
-				company_seller->cash += paid_money;
+				// B6/B9: o credito da empresa e' o MESMO `Money` debitado do
+				// Estado (uma quantizacao por fluxo).
+				company_seller->cash += paid;
 			}
 		} else {
 			Group* seller = old_group.empty()
 				? nullptr : find_group(ws, old_group);
 			if (seller != nullptr) {
-				seller->cash += paid;
+				seller->cash += port_to_double(paid);
 			} else {
 				// Estado comprando do Estado: a troca de caixa é conservada.
-				city.government_budget += paid;
+				city.government_budget += port_to_double(paid);
 			}
 		}
 		// Comprador Estado: a usina passa à campeã estatal da nação (se a flag
@@ -779,9 +801,9 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 	plant.reopen_signal_days = 0;
 	plant.production_efficiency = start_efficiency(ws);
 	ws.crisis_auctions += 1;
-	ws.crisis_auction_value += price;
+	ws.crisis_auction_value += price_money;
 	ws.crisis_power_auctions += 1;
-	ws.crisis_power_auction_value += price;
+	ws.crisis_power_auction_value += price_money;
 	return true;
 }
 
@@ -791,7 +813,9 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 // D-126, `credit_owner`, sem mudanca de regra).
 void credit_building_owner(WorldState& ws, City& city, Building& building,
 		double amount) {
-	credit_owner(ws, city, building, amount);
+	// B9: porta `double` de compatibilidade - quantiza UMA vez e credita o
+	// MESMO `Money` no dono.
+	credit_owner(ws, city, building, port_to_money(amount));
 }
 
 // D-131/t151: `plant_owner_cash`/`debit_plant_owner` sao publicos (crisis.h)
@@ -820,39 +844,53 @@ double plant_owner_cash(WorldState& ws, const City& city,
 	return group == nullptr ? 0.0 : std::max(0.0, group->liquid_cash());
 }
 
-double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
-		double amount) {
-	if (!(amount > 0.0)) {
-		return 0.0;
+// B9: porta `Money` do debito do dono da usina - o MESMO valor e' debitado e
+// devolvido, limitado ao caixa (nunca round-up alem do que existe).
+Money debit_plant_owner_money(WorldState& ws, City& city, PowerPlant& plant,
+		Money want) {
+	if (want.ticks <= 0) {
+		return Money{};
 	}
 	if (ws.private_plants && !plant.owner_company.empty()) {
 		EnergyCompany* company = find_energy_company(ws, plant.owner_company);
 		if (company == nullptr) {
-			return 0.0;
+			return Money{};
 		}
 		if (energy_company_is_state(*company)) {
-			if (treasury::enabled(ws)) {
-				return treasury::spend(ws, city.nation, amount);
-			}
-			return treasury::take_budget(city, amount);
+			// B6: a perna do Tesouro devolve o EFETIVO em ticks.
+			return treasury::enabled(ws)
+				? treasury::spend_money(ws, city.nation, want)
+				: treasury::take_budget_money(city, want);
 		}
 		// B6: o debito da empresa e' quantizado UMA vez e limitado ao caixa;
 		// devolve o EFETIVO (nunca o pedido).
-		const Money paid = port_to_money_bounded(amount,
+		const Money paid = port_to_money_bounded(port_to_double(want),
 			port_to_double(company->cash));
 		company->cash -= paid;
-		return port_to_double(paid);
+		return paid;
 	}
 	if (plant.owner_group.empty()) {
-		return treasury::take_budget(city, amount);
+		// B4/B9: contador municipal pela porta unica em ticks.
+		return treasury::take_budget_money(city, want);
 	}
 	Group* group = find_group(ws, plant.owner_group);
 	if (group == nullptr) {
-		return 0.0;
+		return Money{};
 	}
-	const double paid = std::min(amount, std::max(0.0, group->liquid_cash()));
+	const Money bounded = port_to_money_bounded(port_to_double(want),
+		group->liquid_cash());
+	if (bounded.ticks <= 0) {
+		return Money{};
+	}
 	// B4 (fix conservacao): devolve o EFETIVO de `pay_cash` (claim quantizado).
-	return group->pay_cash(paid);
+	return port_to_money(group->pay_cash(port_to_double(bounded)));
+}
+
+double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
+		double amount) {
+	// Porta `double` de compatibilidade: quantiza UMA vez e delega.
+	return port_to_double(debit_plant_owner_money(ws, city, plant,
+		port_to_money(amount)));
 }
 
 namespace {
@@ -1016,13 +1054,16 @@ void react_power(WorldState& ws, SimCore& core, PowerPlant& plant,
 		// proporcional, e a spec manda pagar o opex minimo.
 		const double daily_opex = std::max(0.0, plant.opex_per_mwh)
 			* std::max(0.0, plant.mw) * 24.0;
-		const double maintenance = daily_opex
-			* std::clamp(ws.crisis.mothball_opex_share, 0.0, 1.0);
-		const double paid = debit_plant_owner(ws, city, plant, maintenance);
-		if (paid > 0.0) {
-			city.service_receive(paid);
+		// B9: a manutencao e' quantizada UMA vez; o mesmo `Money` sai do dono
+		// e entra nos servicos (sem fracao de tick em nenhuma ponta).
+		const Money maintenance = port_to_money(daily_opex
+			* std::clamp(ws.crisis.mothball_opex_share, 0.0, 1.0));
+		const Money paid = debit_plant_owner_money(ws, city, plant,
+			maintenance);
+		if (paid.ticks > 0) {
+			city.service_receive(port_to_double(paid));
 		}
-		if (paid + 1e-9 < maintenance) {
+		if (paid.ticks < maintenance.ticks) {
 			plant.mothball_unpaid_days += 1;
 		} else {
 			plant.mothball_unpaid_days = 0;
@@ -1041,10 +1082,14 @@ void react_power(WorldState& ws, SimCore& core, PowerPlant& plant,
 		if (plant.reopen_signal_days
 				>= std::max(1, ws.crisis.reopen_signal_days)
 				&& plant_owner_cash(ws, city, plant) + 1e-9 >= reopen_cost) {
-			const double paid_reopen = debit_plant_owner(ws, city, plant,
-				reopen_cost);
-			if (paid_reopen > 0.0) {
-				city.service_receive(paid_reopen);
+			const Money cost_money = port_to_money(reopen_cost);
+			const Money paid_reopen = debit_plant_owner_money(ws, city, plant,
+				cost_money);
+			// Tolerancia de 1 tick pos-debito (o mesmo contrato da reabertura
+			// de predio).
+			if (paid_reopen.ticks + 1 >= cost_money.ticks
+					&& paid_reopen.ticks > 0) {
+				city.service_receive(port_to_double(paid_reopen));
 				plant.mothballed = false;
 				plant.mothball_day = -1;
 				plant.reopen_signal_days = 0;
@@ -1110,9 +1155,9 @@ void react_power(WorldState& ws, SimCore& core, PowerPlant& plant,
 			cut = std::min(cut, std::max(0.0, affordable));
 		}
 		if (cut >= 1.0 - 1e-9) {
-			const double paid = debit_plant_owner(ws, city, plant,
-				cut * per_job);
-			if (paid > 0.0) {
+			const Money paid = debit_plant_owner_money(ws, city, plant,
+				port_to_money(cut * per_job));
+			if (paid.ticks > 0) {
 				pay_severance(core, city, paid);
 				plant.jobs = std::max(0.0, plant.jobs - cut);
 				plant.last_layoff_day = ws.day;
@@ -1303,8 +1348,11 @@ bool layoff(WorldState& ws, SimCore& core, const std::string& city_id,
 		}
 		return false;
 	}
-	const double paid = debit_owner(ws, *city, *building, cut * per_job);
-	if (paid <= 0.0) {
+	// B9: rescisao quantizada UMA vez; o dono paga EXATAMENTE o que as
+	// familias recebem (o EFETIVO devolvido pela porta do dono).
+	const Money paid = debit_owner(ws, *city, *building,
+		port_to_money(cut * per_job));
+	if (paid.ticks <= 0) {
 		if (error != nullptr) {
 			*error = "caixa insuficiente para a rescisao";
 		}
@@ -1478,20 +1526,25 @@ bool liquidate_stock(WorldState& ws, SimCore& core, const std::string& city_id,
 		}
 		return false;
 	}
-	const double value = tons * unit;
-	if (value <= 1e-9) {
+	// B9: o valor e' quantizado UMA vez; a compra do exterior (money_total,
+	// assinado por desenho), o credito ao dono e o acumulador usam o MESMO
+	// `Money` - nenhuma ponta fica com fracao de tick.
+	const Money value = port_to_money(tons * unit);
+	if (value.ticks <= 0) {
 		if (error != nullptr) {
 			*error = "exterior sem caixa para a liquidacao";
 		}
 		return false;
 	}
+	const double value_units = port_to_double(value);
 	// O caixa do exterior pode ficar negativo por design (é o espelho do
 	// comércio): a compra de liquidação entra inteira, sem truncar o lote.
 	// R3.0 (sonda): liquidacao de crise - o fantasma compra o lote inteiro.
-	ws.r3.note("crisis_liquidation", city->nation, value);
-	ws.foreign_cash -= port_to_money(value);
+	ws.r3.note("crisis_liquidation", city->nation, value_units);
+	ws.foreign_cash -= value;
 	// R3e: o fantasma compra o lote (exportacao de bens CA +value; dF = -value).
-	bop::note_x(ws, city->nation, "crisis_liquidation", -value, value, 0.0);
+	bop::note_x(ws, city->nation, "crisis_liquidation", -value_units,
+		value_units, 0.0);
 	market.stock = std::max(0.0, market.stock - tons);
 	credit_owner(ws, *city, *building, value);
 	building->last_liquidation_day = ws.day;
@@ -1588,11 +1641,12 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 		demand = std::max(0.0, std::max(market.desired, market.demand));
 	}
 	// `reopen_cost` ja' devolve ticks (B5a): o portao e o debito comparam o
-	// mesmo valor. A tolerancia de 1 tick cobre o arredondamento do caixa.
-	const double cost = reopen_cost(ws, *building, demand);
-	const double paid = debit_owner(ws, *city, *building, cost);
-	if (paid + 1.0 / static_cast<double>(kMoneyScale) < cost) {
-		if (paid > 0.0) {
+	// mesmo valor. B9: o custo e o EFETIVO ficam em `Money`; a tolerancia de
+	// 1 tick pos-debito e' a mesma do contrato.
+	const Money cost = port_to_money(reopen_cost(ws, *building, demand));
+	const Money paid = debit_owner(ws, *city, *building, cost);
+	if (paid.ticks + 1 < cost.ticks) {
+		if (paid.ticks > 0) {
 			credit_owner(ws, *city, *building, paid);
 		}
 		if (error != nullptr) {
@@ -1600,7 +1654,7 @@ bool reopen(WorldState& ws, SimCore& core, const std::string& city_id,
 		}
 		return false;
 	}
-	city->service_receive(paid);
+	city->service_receive(port_to_double(paid));
 	building->mothballed = false;
 	building->mothball_day = -1;
 	building->mothball_unpaid_days = 0;
@@ -1703,14 +1757,17 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 			}
 		}
 		if (building.mothballed) {
-			const double maintenance = std::max(0.0, port_to_double(building.opex))
-				* std::clamp(ws.crisis.mothball_opex_share, 0.0, 1.0);
-			const double paid = debit_owner(ws, *city, building, maintenance);
-			if (paid > 0.0) {
-				city->service_receive(paid);
-				building.paid_opex = port_to_money(paid);
+			// B9: a manutencao e' quantizada UMA vez; o dono paga o MESMO
+			// `Money` que os servicos recebem (`paid_opex` guarda o efetivo).
+			const Money maintenance = port_to_money(
+				std::max(0.0, port_to_double(building.opex))
+					* std::clamp(ws.crisis.mothball_opex_share, 0.0, 1.0));
+			const Money paid = debit_owner(ws, *city, building, maintenance);
+			if (paid.ticks > 0) {
+				city->service_receive(port_to_double(paid));
+				building.paid_opex = paid;
 			}
-			if (paid + 1e-9 < maintenance) {
+			if (paid.ticks < maintenance.ticks) {
 				building.mothball_unpaid_days += 1;
 			} else {
 				building.mothball_unpaid_days = 0;

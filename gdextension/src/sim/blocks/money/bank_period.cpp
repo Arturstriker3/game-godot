@@ -534,7 +534,8 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 				if (money_delta != nullptr) {
 					*money_delta -= port_to_double(burned);
 				}
-				ws.crisis_penalty_paid += paid;
+				// B9: acumulador em ticks (uma quantizacao no acumulador).
+				ws.crisis_penalty_paid += port_to_money(paid);
 			}
 			const double capitalized = std::max(0.0, fee - paid);
 			const double recap = single->arrears + capitalized;
@@ -822,7 +823,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				// credito de giro e' concedido (crisis::borrow_group). A
 				// renegociacao capitaliza a multa, mas nao soma o premio de novo.
 				ws.crisis_renegotiations += 1;
-				ws.crisis_penalty_paid += fee;
+				// B9: a multa capitalizada tambem entra no acumulador em ticks.
+				ws.crisis_penalty_paid += port_to_money(fee);
 			}
 			// 2. Amortização: só o excedente ao capital de giro (30 dias de
 			// custo efetivamente pago) e na fração declarada. Destrói depósito.
@@ -1216,7 +1218,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					city_bank->cash += claim_paid;
 					city_bank->interest_income += paid;
 					money_delta -= port_to_double(burned);
-					ws.crisis_penalty_paid += paid;
+					// B9: acumulador em ticks (uma quantizacao).
+					ws.crisis_penalty_paid += port_to_money(paid);
 				}
 				// B5a/B5e: divida agregada e ativo do banco com o MESMO
 				// `Money`.
@@ -1247,7 +1250,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					city_bank->deposits -= burned;
 					city_bank->interest_income += port_to_double(burned);
 					money_delta -= port_to_double(burned);
-					ws.crisis_penalty_paid += paid;
+					// B9: acumulador em ticks (uma quantizacao).
+					ws.crisis_penalty_paid += port_to_money(paid);
 				}
 				// D-126: a parte da multa que o caixa não cobre é capitalizada
 				// no principal — dívida e ativo do banco crescem juntos, sem

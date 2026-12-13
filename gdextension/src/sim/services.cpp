@@ -2054,7 +2054,9 @@ bool SimCore::service_investment_fund(City& city,
 		// usado aqui porque ele ja' acumula em `bank_money_delta_total`
 		// (fora do tick).
 		ws_.bank_money_today += granted;
-		ws_.crisis_loans += granted;
+		// B9: acumulador de credito em ticks (o `lend_city` devolve ticks
+		// exatos desde o B5a).
+		ws_.crisis_loans += port_to_money(granted);
 		city.firm_credit_rate_add = std::max(city.firm_credit_rate_add,
 			ws_.crisis.credit_rate_add);
 		const double moved = city.firm_pay(granted, City::kR1Invest);

@@ -445,8 +445,9 @@ TEST_CASE(
 	city.markets[oil].demand = 0.0;
 	REQUIRE(ogs::crisis::reopen(world.ws, world.core, city.id, stored->id,
 		nullptr));
-	CHECK(stored->reopen_paid_today == Approx(200.0));
-	CHECK(world.ws.crisis_reopen_paid == Approx(200.0));
+	CHECK(ogs::port_to_double(stored->reopen_paid_today) == Approx(200.0));
+	CHECK(ogs::port_to_double(world.ws.crisis_reopen_paid)
+		== Approx(200.0));
 }
 
 TEST_CASE(

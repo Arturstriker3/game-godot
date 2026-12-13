@@ -12482,22 +12482,25 @@ Dictionary EconomySim::get_crisis_status() const {
 	out["params"] = get_crisis_params();
 	out["layoffs"] = ws_.crisis_layoffs;
 	out["jobs_cut"] = ws_.crisis_jobs_cut;
-	out["severance_paid"] = ws_.crisis_severance_paid;
-	out["loans"] = ws_.crisis_loans;
+	// B9: o status continua publicando UNIDADES (`double`); os campos do
+	// nucleo sao ticks e so' cruzam a porta de display aqui.
+	out["severance_paid"] = port_to_double(ws_.crisis_severance_paid);
+	out["loans"] = port_to_double(ws_.crisis_loans);
 	out["renegotiations"] = ws_.crisis_renegotiations;
-	out["penalty_paid"] = ws_.crisis_penalty_paid;
+	out["penalty_paid"] = port_to_double(ws_.crisis_penalty_paid);
 	out["liquidations"] = ws_.crisis_liquidations;
 	out["liquidated_t"] = ws_.crisis_liquidated_t;
-	out["liquidated_value"] = ws_.crisis_liquidated_value;
+	out["liquidated_value"] = port_to_double(ws_.crisis_liquidated_value);
 	out["mothballs"] = ws_.crisis_mothballs;
 	out["reopens"] = ws_.crisis_reopens;
-	out["reopen_paid"] = ws_.crisis_reopen_paid;
+	out["reopen_paid"] = port_to_double(ws_.crisis_reopen_paid);
 	out["auctions"] = ws_.crisis_auctions;
-	out["auction_value"] = ws_.crisis_auction_value;
+	out["auction_value"] = port_to_double(ws_.crisis_auction_value);
 	out["auctions_unsold"] = ws_.crisis_auctions_unsold;
 	out["farm_area_reductions"] = ws_.crisis_farm_area_reductions;
 	out["power_auctions"] = ws_.crisis_power_auctions;
-	out["power_auction_value"] = ws_.crisis_power_auction_value;
+	out["power_auction_value"] =
+		port_to_double(ws_.crisis_power_auction_value);
 	Array buildings;
 	for (const Building& building : ws_.buildings) {
 		Dictionary row;
@@ -12609,7 +12612,7 @@ Dictionary EconomySim::crisis_layoff(const String& city_id,
 		std::string(building_id.utf8().get_data()));
 	if (building != nullptr) {
 		out["jobs"] = building->jobs;
-		out["severance_paid"] = ws_.crisis_severance_paid;
+		out["severance_paid"] = port_to_double(ws_.crisis_severance_paid);
 	}
 	status_invalidate();
 	return out;
@@ -12651,7 +12654,7 @@ Dictionary EconomySim::crisis_liquidate(const String& city_id,
 	std::string error;
 	const int before_t = ws_.crisis_liquidations;
 	const double before_tons = ws_.crisis_liquidated_t;
-	const double before_value = ws_.crisis_liquidated_value;
+	const Money before_value = ws_.crisis_liquidated_value;
 	const bool ok = crisis::liquidate_stock(ws_, sim_core_,
 		std::string(city_id.utf8().get_data()),
 		std::string(building_id.utf8().get_data()), share, &error);
@@ -12661,7 +12664,7 @@ Dictionary EconomySim::crisis_liquidate(const String& city_id,
 	}
 	out["events"] = ws_.crisis_liquidations - before_t;
 	out["tons"] = ws_.crisis_liquidated_t - before_tons;
-	out["value"] = ws_.crisis_liquidated_value - before_value;
+	out["value"] = port_to_double(ws_.crisis_liquidated_value - before_value);
 	status_invalidate();
 	return out;
 }

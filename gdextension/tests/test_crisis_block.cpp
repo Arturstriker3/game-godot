@@ -53,12 +53,14 @@ ogs::Group& group_by_id(ogs::WorldState& ws, const std::string& id) {
 }
 
 // Preco do leilao: valor de livro do predio com o desconto declarado da D-126
-// (`auction_discount`). Le a capacidade/ativo do proprio predio.
+// (`auction_discount`), quantizado UMA vez em ticks (B9). Le a capacidade/ativo
+// do proprio predio.
 double auction_price(const ogs::WorldState& ws, const ogs::Building& building) {
 	const double book = std::max(1.0,
 		std::max(0.0, building.capital_per_capacity)
 			* std::max(0.0, building.capacity));
-	return book * (1.0 - std::clamp(ws.crisis.auction_discount, 0.0, 1.0));
+	return ogs::port_to_double(ogs::port_to_money(
+		book * (1.0 - std::clamp(ws.crisis.auction_discount, 0.0, 1.0))));
 }
 
 } // namespace
@@ -113,7 +115,10 @@ TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
 	const double per_job = sawmill->wage
 		* std::max(0.0, world.ws.crisis.severance_days);
 	const double cut = jobs_before * 0.5;
-	const double paid = cut * per_job;
+	// B9: a rescisao e' quantizada UMA vez; o dono paga e as familias recebem
+	// exatamente esse valor.
+	const double paid = ogs::port_to_double(
+		ogs::port_to_money(cut * per_job));
 	REQUIRE(paid > 0.0);
 
 	CHECK(sawmill->jobs == Approx(jobs_before - cut));
@@ -128,13 +133,43 @@ TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	CHECK(world.ws.crisis_layoffs == 1);
 	CHECK(world.ws.crisis_jobs_cut == Approx(cut));
-	CHECK(world.ws.crisis_severance_paid == Approx(paid));
+	CHECK(ogs::port_to_double(world.ws.crisis_severance_paid) == Approx(paid));
+	// B9: o acumulador guarda o MESMO `Money` que saiu do dono (ticks exatos).
+	CHECK(world.ws.crisis_severance_paid == ogs::port_to_money(paid));
 
 	// Predio hibernado nao demite (a saida ja' passou pela R5d).
 	error.clear();
 	CHECK_FALSE(ogs::crisis::layoff(world.ws, world.core, "CRIS",
 		"CRIS_HANGAR", 0.5, &error));
 	CHECK_FALSE(error.empty());
+}
+
+// B9: a liquidacao de estoque e' um fluxo de dinheiro do bloco: o valor e'
+// quantizado UMA vez, o MESMO `Money` sai do `foreign_cash` (conta assinada) e
+// entra no dono, e o acumulador registra exatamente esse valor.
+TEST_CASE("crise: liquidacao de estoque conserva em ticks (B9)") {
+	ogs::test::BlockWorld world("crisis_1c.json");
+	ogs::City& city = world.city("CRIS");
+	ogs::Market& market = city.markets[0];
+	market.stock = 100.0;
+	market.price = 60.0;
+	const ogs::Money foreign_before = world.ws.foreign_cash;
+	const double firm_before = city.firm_cash;
+	const double money_before = world.core.money_total();
+
+	std::string error;
+	REQUIRE_MESSAGE(ogs::crisis::liquidate_stock(world.ws, world.core,
+		"CRIS", "CRIS_SAWMILL", 0.5, &error), error);
+
+	REQUIRE(world.ws.crisis_liquidated_value.ticks > 0);
+	const ogs::Money value = world.ws.crisis_liquidated_value;
+	// As duas pontas usam o MESMO `Money`: a compra do exterior debita exato
+	// o que o dono recebe (conservacao em ticks).
+	CHECK(world.ws.foreign_cash == foreign_before - value);
+	CHECK(city.firm_cash == Approx(firm_before + ogs::port_to_double(value)));
+	CHECK(world.core.money_total() == Approx(money_before));
+	CHECK(world.ws.crisis_liquidations == 1);
+	CHECK(market.stock == Approx(75.0));
 }
 
 TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
@@ -169,7 +204,7 @@ TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
 	CHECK(ogs::port_to_double(bank.deposits) == Approx(deposits_before + 500.0));
 	CHECK(city.firm_credit_rate_add
 		== Approx(world.ws.crisis.credit_rate_add));
-	CHECK(world.ws.crisis_loans == Approx(500.0));
+	CHECK(ogs::port_to_double(world.ws.crisis_loans) == Approx(500.0));
 	// Dinheiro BANCARIO: o total sobe o concedido (M1) e o acumulado auditavel
 	// recebe o mesmo valor (o chamador roda fora da fase da crise).
 	CHECK(world.core.money_total() == Approx(money_before + 500.0));
@@ -236,13 +271,16 @@ TEST_CASE("crise: hibernacao paga manutencao e reabertura com custo") {
 
 	CHECK_FALSE(sawmill->mothballed);
 	CHECK(sawmill->mothball_day == -1);
-	CHECK(sawmill->reopen_paid_today == Approx(cost));
+	CHECK(ogs::port_to_double(sawmill->reopen_paid_today) == Approx(cost));
 	// O premio sai do dono e vai ao setor de servicos da cidade: soma zero.
 	CHECK(city.firm_cash == Approx(firm_cash_before - cost));
 	CHECK(city.service_cash == Approx(service_cash_before + cost));
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.crisis_reopens == 1);
-	CHECK(world.ws.crisis_reopen_paid == Approx(cost));
+	CHECK(ogs::port_to_double(world.ws.crisis_reopen_paid) == Approx(cost));
+	// B9: predio e acumulador guardam o MESMO `Money` pago (ticks exatos).
+	CHECK(world.ws.crisis_reopen_paid == ogs::port_to_money(cost));
+	CHECK(sawmill->reopen_paid_today == ogs::port_to_money(cost));
 
 	error.clear();
 	CHECK_FALSE(ogs::crisis::reopen(world.ws, world.core, "CRIS",
@@ -281,7 +319,11 @@ TEST_CASE("crise: leilao transfere o predio com conservacao") {
 		// Nenhum credito do vendedor foi quitado: nada de dinheiro bancario.
 		CHECK(bank_delta == Approx(0.0));
 		CHECK(world.ws.crisis_auctions == 1);
-		CHECK(world.ws.crisis_auction_value == Approx(price));
+		CHECK(ogs::port_to_double(world.ws.crisis_auction_value)
+			== Approx(price));
+		// B9: o acumulador guarda o preco ja' quantizado (um `Money`).
+		CHECK(world.ws.crisis_auction_value
+			== ogs::port_to_money(price));
 	}
 
 	SUBCASE("sem comprador o predio e' marcado falido e nenhum dinheiro se move") {

@@ -1751,18 +1751,22 @@ struct WorldState {
 	std::vector<TradeOrder> last_orders;
 	int bankruptcies = 0;
 	// D-126: contadores do dia/partida (status e teste; persistidos no v41).
+	// B9: os acumuladores MONETARIOS sao `Money` (ticks 1e-4); o save passa
+	// pela porta unica (`money_to_save`/`money_from_save`) e o manifesto
+	// `money_paths.json` e' a lista fechada (`accumulator`: nunca negativam por
+	// desenho do guardiao de sinal).
 	int crisis_layoffs = 0;
 	double crisis_jobs_cut = 0.0;
-	double crisis_severance_paid = 0.0;
-	double crisis_loans = 0.0;
+	Money crisis_severance_paid = Money{};
+	Money crisis_loans = Money{};
 	int crisis_renegotiations = 0;
-	double crisis_penalty_paid = 0.0;
+	Money crisis_penalty_paid = Money{};
 	int crisis_liquidations = 0;
 	double crisis_liquidated_t = 0.0;
-	double crisis_liquidated_value = 0.0;
+	Money crisis_liquidated_value = Money{};
 	int crisis_mothballs = 0;
 	int crisis_reopens = 0;
-	double crisis_reopen_paid = 0.0;
+	Money crisis_reopen_paid = Money{};
 	// §12 (R6) - crédito de CAPACIDADE para reabertura de hibernadas:
 	// acumulados de diagnóstico + contador por nação/dia do cap anti-explosão.
 	// `reopen_credit_day` carimba o dia da janela (o mapa é zerado na virada);
@@ -1795,11 +1799,11 @@ struct WorldState {
 	std::map<std::string, double> capacity_fund_month_cash;
 	std::map<std::string, double> capacity_fund_nation_today;
 	int crisis_auctions = 0;
-	double crisis_auction_value = 0.0;
+	Money crisis_auction_value = Money{};
 	int crisis_auctions_unsold = 0;
 	int crisis_farm_area_reductions = 0;
 	int crisis_power_auctions = 0;
-	double crisis_power_auction_value = 0.0;
+	Money crisis_power_auction_value = Money{};
 	// D-099: composição das falências do mundo para o diagnóstico do 365 d
 	// (contadores de RUNTIME, não serializados; zeram no load). Por produto
 	// (`output_product`) e quantas eram primárias COM plano de safra.

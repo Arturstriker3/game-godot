@@ -107,7 +107,10 @@ TEST_CASE("D-126: rescisao reduz caixa e trabalhadores com conservacao") {
 
 	const double per_job = mill->wage * world.ws.crisis.severance_days;
 	const double cut = jobs_before * 0.5;
-	const double paid = cut * per_job;
+	// B9: a rescisao e' quantizada UMA vez; o dono paga exatamente esse
+	// valor e as familias recebem o mesmo `Money`.
+	const double paid = ogs::port_to_double(
+		ogs::port_to_money(cut * per_job));
 
 	CHECK(mill->jobs == Approx(jobs_before - cut));
 	CHECK(mill->workers == Approx(mill->jobs));
@@ -118,7 +121,7 @@ TEST_CASE("D-126: rescisao reduz caixa e trabalhadores com conservacao") {
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.crisis_layoffs == 1);
 	CHECK(world.ws.crisis_jobs_cut == Approx(cut));
-	CHECK(world.ws.crisis_severance_paid == Approx(paid));
+	CHECK(ogs::port_to_double(world.ws.crisis_severance_paid) == Approx(paid));
 }
 
 TEST_CASE("D-126: credito de giro so com banco existente") {
@@ -157,7 +160,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 		CHECK(agra.firm_debt == ogs::Money{});
 		CHECK(agra.firm_cash == Approx(10000.0));
 		CHECK(world.ws.banks.empty());
-		CHECK(world.ws.crisis_loans == Approx(0.0));
+		CHECK(ogs::port_to_double(world.ws.crisis_loans) == Approx(0.0));
 		CHECK(world.core.money_total() == Approx(money_before));
 	}
 }
@@ -198,7 +201,8 @@ TEST_CASE("D-126: renegociacao cobra a multa uma vez e capitaliza o resto") {
 	CHECK(after.credit_rate_add
 		== Approx(world.ws.crisis.credit_rate_add));
 	CHECK(world.ws.crisis_renegotiations == 1);
-	CHECK(world.ws.crisis_penalty_paid == Approx(fee));
+	CHECK(ogs::port_to_double(world.ws.crisis_penalty_paid)
+		== Approx(ogs::port_to_double(ogs::port_to_money(fee))));
 	// A capitalizacao cresce divida e ativo do banco juntos; nenhum dinheiro
 	// e criado nem destruido (o fluxo bancario do dia fica em zero).
 	CHECK(ogs::port_to_double(bank.loans) == Approx(100000.0 + interest + fee));
@@ -229,8 +233,10 @@ TEST_CASE("D-126: leilao transfere o predio com conservacao") {
 	buyer.cash = 20000.0;
 	const double seller_cash = seller.cash;
 	const double money_before = world.core.money_total();
-	const double price = 10000.0
-		* (1.0 - world.ws.crisis.auction_discount);
+	// B9: o preco do leilao e' quantizado uma vez (ticks) e e' esse valor que
+	// o comprador paga, o vendedor recebe e o acumulador registra.
+	const double price = ogs::port_to_double(ogs::port_to_money(10000.0
+		* (1.0 - world.ws.crisis.auction_discount)));
 
 	std::string error;
 	const bool ok = ogs::crisis::auction(world.ws, world.core, "PORTUS",
@@ -247,7 +253,7 @@ TEST_CASE("D-126: leilao transfere o predio com conservacao") {
 	CHECK(seller.cash == Approx(seller_cash + price));
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.crisis_auctions == 1);
-	CHECK(world.ws.crisis_auction_value == Approx(price));
+	CHECK(ogs::port_to_double(world.ws.crisis_auction_value) == Approx(price));
 }
 
 // R2b1 (caso exato do 365 d ON): o comprador do leilao e' autorizado por
@@ -283,8 +289,9 @@ TEST_CASE("R2b1: leilao autorizado por liquid_cash nao deixa cash negativo") {
 	const double book = std::max(1.0,
 		std::max(0.0, mill->capital_per_capacity)
 			* std::max(0.0, mill->capacity));
-	const double price = book * (1.0 - std::clamp(
-		world.ws.crisis.auction_discount, 0.0, 1.0));
+	const double price = ogs::port_to_double(ogs::port_to_money(
+		book * (1.0 - std::clamp(
+			world.ws.crisis.auction_discount, 0.0, 1.0))));
 	REQUIRE(price > 1.0);
 	buyer.cash = price * 0.25;           // so' um quarto em caixa
 	buyer.bank_deposit = ogs::port_to_money(price);          // o resto esta' no deposito
@@ -370,8 +377,9 @@ TEST_CASE("R2b1: leilao paga os claims do vendedor por credor") {
 	const double book = std::max(1.0,
 		std::max(0.0, mill->capital_per_capacity)
 			* std::max(0.0, mill->capacity));
-	const double price = book * (1.0 - std::clamp(
-		world.ws.crisis.auction_discount, 0.0, 1.0));
+	const double price = ogs::port_to_double(ogs::port_to_money(
+		book * (1.0 - std::clamp(
+			world.ws.crisis.auction_discount, 0.0, 1.0))));
 	REQUIRE(price > 2000.0);
 	buyer.cash = price;
 	ogs::deposit::link(world.ws);

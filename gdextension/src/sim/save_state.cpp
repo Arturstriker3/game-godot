@@ -581,22 +581,26 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["params"] = params;
 		block["layoffs"] = ws.crisis_layoffs;
 		block["jobs_cut"] = ws.crisis_jobs_cut;
-		block["severance_paid"] = ws.crisis_severance_paid;
-		block["loans"] = ws.crisis_loans;
+		// B9: os acumuladores monetarios sao `Money`; a escrita passa pela
+		// porta unica (v47 continua FLOAT em unidades, byte-identico).
+		money_to_save(block["severance_paid"], ws.crisis_severance_paid);
+		money_to_save(block["loans"], ws.crisis_loans);
 		block["renegotiations"] = ws.crisis_renegotiations;
-		block["penalty_paid"] = ws.crisis_penalty_paid;
+		money_to_save(block["penalty_paid"], ws.crisis_penalty_paid);
 		block["liquidations"] = ws.crisis_liquidations;
 		block["liquidated_t"] = ws.crisis_liquidated_t;
-		block["liquidated_value"] = ws.crisis_liquidated_value;
+		money_to_save(block["liquidated_value"],
+			ws.crisis_liquidated_value);
 		block["mothballs"] = ws.crisis_mothballs;
 		block["reopens"] = ws.crisis_reopens;
-		block["reopen_paid"] = ws.crisis_reopen_paid;
+		money_to_save(block["reopen_paid"], ws.crisis_reopen_paid);
 		block["auctions"] = ws.crisis_auctions;
-		block["auction_value"] = ws.crisis_auction_value;
+		money_to_save(block["auction_value"], ws.crisis_auction_value);
 		block["auctions_unsold"] = ws.crisis_auctions_unsold;
 		block["farm_area_reductions"] = ws.crisis_farm_area_reductions;
 		block["power_auctions"] = ws.crisis_power_auctions;
-		block["power_auction_value"] = ws.crisis_power_auction_value;
+		money_to_save(block["power_auction_value"],
+			ws.crisis_power_auction_value);
 		// §12.3.9 (R6): credito de CAPACIDADE - acumulados e a janela por
 		// nacao/dia do cap anti-explosao (com carimbo de dia).
 		block["reopen_credit_granted"] = ws.reopen_credit_granted;
@@ -1964,35 +1968,67 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		}
 		ws.crisis_layoffs = std::max(0, int(block.get("layoffs", 0)));
 		ws.crisis_jobs_cut = safe_nonneg(double(block.get("jobs_cut", 0.0)));
-		ws.crisis_severance_paid = safe_nonneg(
-			double(block.get("severance_paid", 0.0)));
-		ws.crisis_loans = safe_nonneg(double(block.get("loans", 0.0)));
+		// B9: unica porta de LEITURA das folhas monetarias do bloco (v47 vem
+		// FLOAT em unidades; o valor e' quantizado na entrada do ledger).
+		Money severance;
+		if (!money_from_save(block.get("severance_paid", 0.0), version,
+				"crisis.severance_paid", severance)) {
+			severance = Money{};
+		}
+		ws.crisis_severance_paid = money_clamp_nonneg(severance);
+		Money loans;
+		if (!money_from_save(block.get("loans", 0.0), version,
+				"crisis.loans", loans)) {
+			loans = Money{};
+		}
+		ws.crisis_loans = money_clamp_nonneg(loans);
 		ws.crisis_renegotiations = std::max(0,
 			int(block.get("renegotiations", 0)));
-		ws.crisis_penalty_paid = safe_nonneg(
-			double(block.get("penalty_paid", 0.0)));
+		Money penalty;
+		if (!money_from_save(block.get("penalty_paid", 0.0), version,
+				"crisis.penalty_paid", penalty)) {
+			penalty = Money{};
+		}
+		ws.crisis_penalty_paid = money_clamp_nonneg(penalty);
 		ws.crisis_liquidations = std::max(0,
 			int(block.get("liquidations", 0)));
 		ws.crisis_liquidated_t = safe_nonneg(
 			double(block.get("liquidated_t", 0.0)));
-		ws.crisis_liquidated_value = safe_nonneg(
-			double(block.get("liquidated_value", 0.0)));
+		Money liquidated_value;
+		if (!money_from_save(block.get("liquidated_value", 0.0), version,
+				"crisis.liquidated_value", liquidated_value)) {
+			liquidated_value = Money{};
+		}
+		ws.crisis_liquidated_value = money_clamp_nonneg(liquidated_value);
 		ws.crisis_mothballs = std::max(0,
 			int(block.get("mothballs", 0)));
 		ws.crisis_reopens = std::max(0, int(block.get("reopens", 0)));
-		ws.crisis_reopen_paid = safe_nonneg(
-			double(block.get("reopen_paid", 0.0)));
+		Money reopen_paid;
+		if (!money_from_save(block.get("reopen_paid", 0.0), version,
+				"crisis.reopen_paid", reopen_paid)) {
+			reopen_paid = Money{};
+		}
+		ws.crisis_reopen_paid = money_clamp_nonneg(reopen_paid);
 		ws.crisis_auctions = std::max(0, int(block.get("auctions", 0)));
-		ws.crisis_auction_value = safe_nonneg(
-			double(block.get("auction_value", 0.0)));
+		Money auction_value;
+		if (!money_from_save(block.get("auction_value", 0.0), version,
+				"crisis.auction_value", auction_value)) {
+			auction_value = Money{};
+		}
+		ws.crisis_auction_value = money_clamp_nonneg(auction_value);
 		ws.crisis_auctions_unsold = std::max(0,
 			int(block.get("auctions_unsold", 0)));
 		ws.crisis_farm_area_reductions = std::max(0,
 			int(block.get("farm_area_reductions", 0)));
 		ws.crisis_power_auctions = std::max(0,
 			int(block.get("power_auctions", 0)));
-		ws.crisis_power_auction_value = safe_nonneg(
-			double(block.get("power_auction_value", 0.0)));
+		Money power_auction_value;
+		if (!money_from_save(block.get("power_auction_value", 0.0), version,
+				"crisis.power_auction_value", power_auction_value)) {
+			power_auction_value = Money{};
+		}
+		ws.crisis_power_auction_value =
+			money_clamp_nonneg(power_auction_value);
 		// §12.3.9 (R6): credito de CAPACIDADE. Save anterior chega com 0 e a
 		// janela vazia (nada e' inventado para tras).
 		ws.reopen_credit_granted = safe_nonneg(
