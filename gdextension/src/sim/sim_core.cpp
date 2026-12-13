@@ -701,11 +701,11 @@ double SimCore::audit_money_total() const {
 
 double SimCore::money_total() const {
 	double total = ws_.transport_cash + port_to_double(ws_.foreign_cash)
-		+ ws_.construction_cash + ws_.power_cash;
+		+ ws_.construction_cash + port_to_double(ws_.power_cash);
 	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
-	// mundo. OFF fica 0 e a soma nao muda.
+	// mundo. OFF fica 0 e a soma nao muda. B6: ticks (porta de display).
 	for (const PowerPlant& plant : ws_.power_plants) {
-		total += plant.cash;
+		total += port_to_double(plant.cash);
 	}
 	// R1b: o saldo do Tesouro Nacional por nacao e o UNICO caixa publico com a
 	// flag ligada. Os restantes de orcamento regional de servicos
@@ -737,7 +737,7 @@ double SimCore::money_total() const {
 	// Usinas privadas: o caixa da empresa de energia é caixa de dono, como o
 	// do grupo F9. Vazio no OFF; nenhum termo muda no caminho anterior.
 	for (const EnergyCompany& company : ws_.energy_companies) {
-		total += company.cash;
+		total += port_to_double(company.cash);
 	}
 	// C3 (D-107): o caixa do banco agregado também é dinheiro do mundo (lucro
 	// retido do spread e o capital pago pelo Tesouro).
@@ -771,7 +771,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 	}
 	double plants = 0.0;
 	for (const PowerPlant& plant : ws_.power_plants) {
-		plants += plant.cash;
+		plants += port_to_double(plant.cash);
 	}
 	double savings = 0.0;
 	double private_cash = 0.0;
@@ -789,7 +789,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 	}
 	double companies = 0.0;
 	for (const EnergyCompany& company : ws_.energy_companies) {
-		companies += company.cash;
+		companies += port_to_double(company.cash);
 	}
 	double banks = 0.0;
 	double bank_deposits = 0.0;
@@ -813,7 +813,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 		" projects=%.6f citygov=%.6f deposits=%.6f bank_money=%.6f\n",
 		ws_.day, label, money_total(), ws_.transport_cash,
 		port_to_double(ws_.foreign_cash), ws_.construction_cash,
-		ws_.power_cash, plants,
+		port_to_double(ws_.power_cash), plants,
 		treasury::total_balance(ws_), savings, private_cash, pending,
 		region_cash, groups, companies, banks, fund, projects,
 		city_gov::money_total(ws_), bank_deposits, ws_.bank_money_today);

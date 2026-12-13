@@ -150,7 +150,7 @@ TEST_CASE("energia: liquidacao conserva o dinheiro e consome combustivel") {
 	// A conta das familias/firmas/servicos/governo vira receita e custo sem
 	// criar nem destruir dinheiro; o caixa agregado do setor fecha em zero.
 	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
-	CHECK(world.ws.power_cash == Approx(0.0));
+	CHECK(world.ws.power_cash.is_zero());
 	// O gas queimado pelo despacho saiu do mercado local (300 MWh x 0,00018
 	// t/MWh no caminho legado OFF).
 	const double burned = 300.0 * ogs::power_fuel_rate_t_per_mwh(

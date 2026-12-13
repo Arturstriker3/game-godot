@@ -159,25 +159,26 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 	// EMPRESA (doméstica). OFF = livro vazio, nenhum termo novo.
 	for (const EnergyCompany& company : ws.energy_companies) {
 		if (company.nation.empty()) {
-			out.sector_cash += company.cash;
+			out.sector_cash += port_to_double(company.cash);
 			continue;
 		}
-		add(currency_index_of(ws, company.nation), company.cash);
+		add(currency_index_of(ws, company.nation),
+			port_to_double(company.cash));
 	}
 	// B1 (`power_fuel` ON): o caixa proprio da usina e' dinheiro do mundo na
 	// moeda da cidade/nao da usina. OFF e' 0 e nada muda.
 	for (const PowerPlant& plant : ws.power_plants) {
-		if (plant.cash == 0.0) {
+		if (plant.cash.ticks == 0) {
 			continue;
 		}
 		if (plant.city_index < 0
 				|| plant.city_index >= static_cast<int>(ws.cities.size())) {
-			out.sector_cash += plant.cash;
+			out.sector_cash += port_to_double(plant.cash);
 			continue;
 		}
 		add(currency_index_of(ws,
 			ws.cities[static_cast<std::size_t>(plant.city_index)].nation),
-			plant.cash);
+			port_to_double(plant.cash));
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
 		const auto found = ws.city_lookup.find(project.city);
@@ -210,7 +211,7 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 	}
 	// Caixas de setor sem nação atribuível e a posição do exterior.
 	out.sector_cash = ws.transport_cash + ws.construction_cash
-		+ ws.power_cash;
+		+ port_to_double(ws.power_cash);
 	out.external = port_to_double(ws.foreign_cash);
 	return out;
 }

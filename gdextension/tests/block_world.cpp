@@ -633,7 +633,9 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				ws.power_params.opex_per_mwh[plant.fuel]);
 			plant.jobs = number(row, "jobs", plant.jobs);
 			plant.wage = number(row, "wage", plant.wage);
-			plant.cash = number(row, "cash", plant.cash);
+			// B6: `plant.cash` e' `Money` (ticks 1e-4).
+			plant.cash = ogs::port_to_money(money_units(row, "cash",
+				ogs::port_to_double(plant.cash)));
 			plant.built_day = static_cast<int>(number(row, "built_day",
 				static_cast<double>(plant.built_day)));
 			plant.initial = flag(row, "initial", true);

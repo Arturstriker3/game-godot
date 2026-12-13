@@ -89,6 +89,12 @@ void credit_dividend(WorldState& ws, const std::string& nation,
 // e nao cria dinheiro: o credito na contraparte e exatamente o devolvido.
 double spend(WorldState& ws, const std::string& nation, double amount);
 
+// B6: porta `Money` do mesmo debito. O chamador que JA' tem o valor em ticks
+// usa esta funcao e recebe o EFETIVO no mesmo tipo — nenhuma segunda
+// quantizacao entre o debito e o credito. (A porta `double` acima quantiza uma
+// vez e delega para ca'.)
+Money spend_money(WorldState& ws, const std::string& nation, Money amount);
+
 // Saldo do Tesouro de uma nacao / do mundo.
 double balance(const WorldState& ws, const std::string& nation);
 double total_balance(const WorldState& ws);

@@ -28,7 +28,7 @@ void write(Dictionary& data, const WorldState& ws) {
 	// o mesmo hash (sem estado "isolado" inventado no load).
 	if (ws.power_ready) {
 		Dictionary block = make_object();
-		block["cash"] = ws.power_cash;
+		money_to_save(block["cash"], ws.power_cash);
 		block["ready"] = ws.power_ready;
 		// Usinas privadas: bloco ADITIVO só com a flag ligada. Save OFF não
 		// ganha chave alguma (byte-idêntico).
@@ -48,11 +48,12 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["role"] = sim_str(company.role.c_str());
 				entry["kind"] = sim_str(company.kind.c_str());
 				entry["slot"] = company.slot;
-				entry["cash"] = company.cash;
-				entry["revenue_total"] = company.revenue_total;
-				entry["cost_total"] = company.cost_total;
-				entry["last_day_revenue"] = company.last_day_revenue;
-				entry["last_day_cost"] = company.last_day_cost;
+				money_to_save(entry["cash"], company.cash);
+				money_to_save(entry["revenue_total"], company.revenue_total);
+				money_to_save(entry["cost_total"], company.cost_total);
+				money_to_save(entry["last_day_revenue"],
+					company.last_day_revenue);
+				money_to_save(entry["last_day_cost"], company.last_day_cost);
 				entry["last_invest_day"] = company.last_invest_day;
 				companies.append(entry);
 			}
@@ -152,8 +153,8 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["service_factor"] = saved_city.power_service_factor;
 			entry["served_ratio"] = saved_city.power_served_ratio;
 			entry["power_price"] = saved_city.power_price;
-			entry["power_cost_industry"] =
-				saved_city.power_cost_industry;
+			money_to_save(entry["power_cost_industry"],
+				saved_city.power_cost_industry);
 			entry["power_cost_per_value"] =
 				saved_city.power_cost_per_value;
 			// T2 (ON): estado de composicao/elasticidade do dia. So' escrito
@@ -194,7 +195,7 @@ void write(Dictionary& data, const WorldState& ws) {
 			// B1: caixa proprio da usina. So' com `power_fuel` (OFF mantem o
 			// save do caminho anterior byte-identico).
 			if (ws.power_fuel) {
-				entry["cash"] = plant.cash;
+				money_to_save(entry["cash"], plant.cash);
 			}
 			entry["built_day"] = plant.built_day;
 			entry["initial"] = plant.initial;
@@ -227,7 +228,7 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["average_cost"] = grid.average_cost;
 			entry["tariff"] = grid.tariff;
 			entry["scarcity_pass"] = grid.scarcity_pass;
-			entry["retail_margin"] = grid.retail_margin;
+			money_to_save(entry["retail_margin"], grid.retail_margin);
 			entry["demand_mwh"] = grid.demand_mwh;
 			entry["served_mwh"] = grid.served_mwh;
 			entry["ration_days"] = grid.ration_days;
@@ -241,8 +242,8 @@ void write(Dictionary& data, const WorldState& ws) {
 			// E5 (save v36): ledger do comércio do dia.
 			entry["import_mwh"] = grid.import_mwh;
 			entry["export_mwh"] = grid.export_mwh;
-			entry["import_value"] = grid.import_value;
-			entry["export_value"] = grid.export_value;
+			money_to_save(entry["import_value"], grid.import_value);
+			money_to_save(entry["export_value"], grid.export_value);
 			entry["interconnect_count"] = grid.interconnect_count;
 			// D-122 (v38): curtailment do dia (MWh) para o status/round-trip.
 			entry["curtailment_mwh"] = grid.curtailment_mwh;
@@ -272,13 +273,13 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["contract_flow_mwh"] = line.contract_flow_mwh;
 			entry["contract_sent_mwh"] = line.contract_sent_mwh;
 			entry["contract_price"] = line.contract_price;
-			entry["contract_value"] = line.contract_value;
+			money_to_save(entry["contract_value"], line.contract_value);
 			entry["importer_today"] = sim_str(line.importer_today.c_str());
 			entry["exporter_today"] = sim_str(line.exporter_today.c_str());
 			entry["flow_mwh"] = line.flow_mwh;
 			entry["sent_mwh"] = line.sent_mwh;
 			entry["price"] = line.price;
-			entry["value"] = line.value;
+			money_to_save(entry["value"], line.value);
 			interconnects.append(entry);
 		}
 		block["interconnects"] = interconnects;
@@ -304,7 +305,7 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 	}
 	ws.power_plants.clear();
 	ws.power_grids.clear();
-	ws.power_cash = 0.0;
+	ws.power_cash = Money{};
 	ws.power_ready = false;
 	ws.power_params = PowerParams{};
 	// E5: o estado de interconexões é do save; v35 chega sem a chave e o
@@ -313,7 +314,8 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 	ws.power_interconnects_ready = false;
 	if (data.has("power")) {
 		const Dictionary block = data.get("power", Dictionary());
-		ws.power_cash = double(block.get("cash", 0.0));
+		money_from_save(block.get("cash", 0.0), version, "power.cash",
+			ws.power_cash);
 		ws.power_ready = bool(block.get("ready", false));
 		// Leva P (etapa 1): flag do save vence quando presente; ausente mantem
 		// a configuracao do boot (default desligado).
@@ -360,16 +362,20 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				company.kind = std::string(
 					String(entry.get("kind", "")).utf8().get_data());
 				company.slot = int(entry.get("slot", 0));
-				company.cash = std::max(0.0,
-					double(entry.get("cash", 0.0)));
-				company.revenue_total = std::max(0.0,
-					double(entry.get("revenue_total", 0.0)));
-				company.cost_total = std::max(0.0,
-					double(entry.get("cost_total", 0.0)));
-				company.last_day_revenue = std::max(0.0,
-					double(entry.get("last_day_revenue", 0.0)));
-				company.last_day_cost = std::max(0.0,
-					double(entry.get("last_day_cost", 0.0)));
+				money_from_save(entry.get("cash", 0.0), version,
+					"power.energy_companies[*].cash", company.cash);
+				money_from_save(entry.get("revenue_total", 0.0), version,
+					"power.energy_companies[*].revenue_total",
+					company.revenue_total);
+				money_from_save(entry.get("cost_total", 0.0), version,
+					"power.energy_companies[*].cost_total",
+					company.cost_total);
+				money_from_save(entry.get("last_day_revenue", 0.0),
+					version, "power.energy_companies[*].last_day_revenue",
+					company.last_day_revenue);
+				money_from_save(entry.get("last_day_cost", 0.0), version,
+					"power.energy_companies[*].last_day_cost",
+					company.last_day_cost);
 				company.last_invest_day = int(
 					entry.get("last_invest_day", -1000000));
 				ws.energy_companies.push_back(std::move(company));
@@ -488,8 +494,9 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("served_ratio", 1.0)), 0.0, 1.0);
 			loaded_city.power_price = std::max(0.0,
 				double(entry.get("power_price", 0.0)));
-			loaded_city.power_cost_industry = std::max(0.0,
-				double(entry.get("power_cost_industry", 0.0)));
+			money_from_save(entry.get("power_cost_industry", 0.0), version,
+				"power.cities[*].power_cost_industry",
+				loaded_city.power_cost_industry);
 			loaded_city.power_cost_per_value = std::max(0.0,
 				double(entry.get("power_cost_per_value", 0.0)));
 			// T2 (ON): campos aditivos da composicao/elasticidade; save sem
@@ -542,8 +549,8 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 			plant.jobs = std::max(0.0, double(entry.get("jobs", 0.0)));
 			plant.wage = std::max(0.0, double(entry.get("wage", 0.0)));
 			// B1: save sem a chave (OFF/antigo) mantem o caixa em 0.
-			plant.cash = std::max(0.0,
-				double(entry.get("cash", 0.0)));
+			money_from_save(entry.get("cash", 0.0), version,
+				"power.plants[*].cash", plant.cash);
 			plant.built_day = int(entry.get("built_day", 0));
 			plant.initial = bool(entry.get("initial", false));
 			// D-122 (v38): sem a chave (save antigo) fica 0 = calibrado pela
@@ -591,8 +598,8 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 					double(entry.get("tariff", 0.0)));
 				grid.scarcity_pass = std::max(0.0,
 					double(entry.get("scarcity_pass", 0.0)));
-				grid.retail_margin = double(
-					entry.get("retail_margin", 0.0));
+				money_from_save(entry.get("retail_margin", 0.0), version,
+					"power.grids.*.retail_margin", grid.retail_margin);
 				grid.demand_mwh = std::max(0.0,
 					double(entry.get("demand_mwh", 0.0)));
 				grid.served_mwh = std::max(0.0,
@@ -608,10 +615,10 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 					double(entry.get("import_mwh", 0.0)));
 				grid.export_mwh = std::max(0.0,
 					double(entry.get("export_mwh", 0.0)));
-				grid.import_value = std::max(0.0,
-					double(entry.get("import_value", 0.0)));
-				grid.export_value = std::max(0.0,
-					double(entry.get("export_value", 0.0)));
+				money_from_save(entry.get("import_value", 0.0), version,
+					"power.grids.*.import_value", grid.import_value);
+				money_from_save(entry.get("export_value", 0.0), version,
+					"power.grids.*.export_value", grid.export_value);
 				grid.interconnect_count = std::max(0,
 					int(entry.get("interconnect_count", 0)));
 				// D-122 (v38): curtailment do dia; save antigo fica 0.
@@ -667,8 +674,9 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("contract_sent_mwh", 0.0)));
 			line.contract_price = std::max(0.0,
 				double(entry.get("contract_price", 0.0)));
-			line.contract_value = std::max(0.0,
-				double(entry.get("contract_value", 0.0)));
+			money_from_save(entry.get("contract_value", 0.0), version,
+				"power.interconnects[*].contract_value",
+				line.contract_value);
 			line.importer_today = std::string(
 				String(entry.get("importer_today", "")).utf8().get_data());
 			line.exporter_today = std::string(
@@ -678,7 +686,8 @@ void read(WorldState& ws, const Dictionary& data, int version) {
 			line.sent_mwh = std::max(0.0,
 				double(entry.get("sent_mwh", 0.0)));
 			line.price = std::max(0.0, double(entry.get("price", 0.0)));
-			line.value = std::max(0.0, double(entry.get("value", 0.0)));
+			money_from_save(entry.get("value", 0.0), version,
+				"power.interconnects[*].value", line.value);
 			ws.interconnects.push_back(line);
 		}
 	}

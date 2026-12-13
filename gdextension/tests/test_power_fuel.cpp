@@ -164,7 +164,7 @@ TEST_CASE("power_fuel: conta de luz vira receita do caixa da usina (B1)") {
 
 	// A conta de luz (30% das familias = 30.000) entra no caixa da usina e
 	// paga o custo do dia (combustivel/O&M/salario); o residuo fica la'.
-	CHECK(world.ws.power_plants[0].cash > 0.0);
+	CHECK(world.ws.power_plants[0].cash.ticks > 0);
 	CHECK(world.ws.power_fuel_consumed_t[ogs::POWER_GAS]
 		== Approx(100.0 * 0.18));
 	CHECK(world.ws.power_fuel_local_t[ogs::POWER_GAS]
@@ -206,7 +206,7 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 	world.ws.cities[0].markets[gas].price = 10.1234567;
 	world.ws.cities[0].firm_cash = 0.0;
 	ogs::PowerPlant plant = make_gas_plant(101.234);
-	plant.cash = 1000.0;
+	plant.cash = ogs::port_to_money(1000.0);
 	plant.opex_per_mwh = 0.0;
 	plant.jobs = 0.0;
 	plant.wage = 0.0;
@@ -214,7 +214,7 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 
 	const ogs::Money foreign_before = world.ws.foreign_cash;
 	const ogs::Money pop_before = world.ws.cities[0].pop.savings;
-	const double plant_before = world.ws.power_plants[0].cash;
+	const ogs::Money plant_before = world.ws.power_plants[0].cash;
 	const double money_before = world.core.money_total();
 
 	world.core.phase_power_settle();
@@ -223,7 +223,7 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 	REQUIRE(world.ws.power_fuel_local_t[ogs::POWER_GAS] > 0.0);
 	REQUIRE(world.ws.power_fuel_import_t[ogs::POWER_GAS] > 0.0);
 	// O caixa da usina nunca fica negativo.
-	CHECK(after.cash >= 0.0);
+	CHECK(after.cash.ticks >= 0);
 	// Com atacado zero a conta das familias vira receita integral da usina;
 	// o delta da poupanca das familias e' essa receita (sem salario no dia).
 	const ogs::Money revenue = pop_before - world.ws.cities[0].pop.savings;
@@ -232,8 +232,8 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 	// usina debita: o mesmo `Money` da porta, sem segunda quantizacao.
 	const double local_credit = world.ws.cities[0].firm_cash;
 	const ogs::Money import_credit = world.ws.foreign_cash - foreign_before;
-	const double plant_debit =
-		plant_before + ogs::port_to_double(revenue) - after.cash;
+	// B6: o caixa da usina e' `Money`, entao o delta ja' e' tick inteiro.
+	const ogs::Money plant_debit = plant_before + revenue - after.cash;
 	CHECK(local_credit > 0.0);
 	CHECK(import_credit.ticks > 0);
 	// Cada credito e' um numero INTEIRO de ticks (maior-resto, porta unica).
@@ -241,9 +241,8 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 		== local_credit);
 	const ogs::Money credited = ogs::port_to_money(
 		local_credit + ogs::port_to_double(import_credit));
-	const ogs::Money debited = ogs::port_to_money(plant_debit);
-	CHECK(debited.ticks > 0);
-	CHECK(credited.ticks == debited.ticks);
+	CHECK(plant_debit.ticks > 0);
+	CHECK(credited.ticks == plant_debit.ticks);
 	// Conservacao do mundo: nenhum sub-tick ganho nem perdido.
 	CHECK(ogs::port_to_money(world.core.money_total() - money_before)
 		.is_zero());

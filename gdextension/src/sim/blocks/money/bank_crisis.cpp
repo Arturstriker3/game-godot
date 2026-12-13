@@ -436,10 +436,10 @@ bool bank_trace_on() {
 MoneyProbe money_probe(const WorldState& ws) {
 	MoneyProbe out;
 	out.sector = ws.transport_cash + port_to_double(ws.foreign_cash)
-		+ ws.construction_cash + ws.power_cash;
-	// B1 (`power_fuel` ON): caixa proprio das usinas (0 no OFF).
+		+ ws.construction_cash + port_to_double(ws.power_cash);
+	// B1 (`power_fuel` ON): caixa proprio das usinas (0 no OFF). B6: ticks.
 	for (const PowerPlant& plant : ws.power_plants) {
-		out.sector += plant.cash;
+		out.sector += port_to_double(plant.cash);
 	}
 	out.treasury = treasury::total_balance(ws);
 	for (const City& city : ws.cities) {
@@ -461,7 +461,7 @@ MoneyProbe money_probe(const WorldState& ws) {
 	// Usinas privadas: caixa da empresa no mesmo bucket de capital privado
 	// (o total da sonda tem de fechar com o `money_total`). OFF = vazio.
 	for (const EnergyCompany& company : ws.energy_companies) {
-		out.groups += company.cash;
+		out.groups += port_to_double(company.cash);
 	}
 	for (const auto& row : ws.banks) {
 		out.banks += row.second.cash;

@@ -59,27 +59,34 @@ double balance(const WorldState& ws, const std::string& nation) {
 		: port_to_double(found->second);
 }
 
+Money spend_money(WorldState& ws, const std::string& nation, Money amount) {
+	if (amount.ticks <= 0) {
+		return Money{};
+	}
+	const auto found = ws.nation_treasury.find(nation);
+	if (found == ws.nation_treasury.end()) {
+		return Money{};
+	}
+	// B6: o saldo JA' e' `Money`; limita em ticks e debita o MESMO valor que
+	// devolve (o credito da contraparte e' exato, sem fracao de tick).
+	const Money spendable = std::max(Money{}, found->second);
+	const Money paid = std::min(amount, spendable);
+	if (paid.ticks <= 0) {
+		return Money{};
+	}
+	found->second -= paid;
+	ws.treasury_spent_total += port_to_double(paid);
+	return paid;
+}
+
 double spend(WorldState& ws, const std::string& nation, double amount) {
 	const double value = safe_nonneg(amount);
 	if (value <= 0.0) {
 		return 0.0;
 	}
-	const auto found = ws.nation_treasury.find(nation);
-	if (found == ws.nation_treasury.end()) {
-		return 0.0;
-	}
-	const double balance = safe_nonneg(port_to_double(found->second));
-	const double paid = std::min(value, balance);
-	if (paid <= 0.0) {
-		return 0.0;
-	}
-	// B5a: debita os ticks quantizados e devolve o MESMO valor quantizado - a
-	// contraparte credita exatamente o que saiu do ledger (conservacao).
-	const Money ticks = port_to_money(paid);
-	found->second -= ticks;
-	const double paid_out = port_to_double(ticks);
-	ws.treasury_spent_total += paid_out;
-	return paid_out;
+	// B5a/B6: UMA quantizacao na fronteira; o ledger e o credito usam os
+	// mesmos ticks (antes o valor era quantizado aqui e de novo no chamador).
+	return port_to_double(spend_money(ws, nation, port_to_money(value)));
 }
 
 double total_balance(const WorldState& ws) {

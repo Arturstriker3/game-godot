@@ -2161,9 +2161,10 @@ inline Money region_savings_sum(const Region& region) {
 		double reference_cost = 0.0;
 		double elastic_factor = 1.0;
 		double elastic_reduction_mwh = 0.0;
-		// Conta industrial atribuida aos predios da cidade (derivado do dia).
-		// Com a flag ON, `power_cost_industry - power_cost_buildings` e' o
-		// residual nao atribuivel (cidade sem predio industrial modelavel).
+		// Conta industrial atribuida aos predios da cidade (derivado do dia,
+		// NAO persistido). A fonte e' a conta da cidade `City::power_cost_industry`,
+		// que e' `Money`; a atribuicao por predio continua em unidades de
+		// display (o rateio soma exatamente o valor da conta).
 		double power_cost_buildings = 0.0;
 		double power_cost_fallback = 0.0;
 	};
@@ -2183,11 +2184,14 @@ inline Money region_savings_sum(const Region& region) {
 		// das demais é capital DOMÉSTICO privado, não estatal.
 		std::string kind;
 		int slot = 0;
-		double cash = 0.0;
-		double revenue_total = 0.0;
-		double cost_total = 0.0;
-		double last_day_revenue = 0.0;
-		double last_day_cost = 0.0;
+		// B6 (energia): o livro da empresa e' dinheiro do mundo em ticks
+		// (1e-4). `cash` entra em `money_total`; receita/custo e o valor do
+		// dia sao acumuladores do periodo (nunca passam por check_nonneg).
+		Money cash = Money{};
+		Money revenue_total = Money{};
+		Money cost_total = Money{};
+		Money last_day_revenue = Money{};
+		Money last_day_cost = Money{};
 		int last_invest_day = -1000000;
 	};
 
@@ -2223,8 +2227,8 @@ inline Money region_savings_sum(const Region& region) {
 		// pela cidade/rede entra aqui e a usina paga combustivel/O&M/salario
 		// do proprio caixa; o residuo fica como capital de giro. OFF = 0 e a
 		// chave nao vai ao save (caminho anterior byte-identico). Entra em
-		// `money_total`/balanco (e' dinheiro do mundo).
-		double cash = 0.0;
+		// `money_total`/balanco (e' dinheiro do mundo). B6: ticks (1e-4).
+		Money cash = Money{};
 		int built_day = 0;
 		bool initial = false;
 		// D-122: CF de SÍTIO da usina NOVA (potencial local com teto/penalidade,
@@ -2264,7 +2268,9 @@ inline Money region_savings_sum(const Region& region) {
 		double average_cost = 0.0;
 		double tariff = 0.0;
 		double scarcity_pass = 0.0;
-		double retail_margin = 0.0;
+		// B6: margem de rede/estado do dia em ticks (ledger de conservacao;
+		// negativa = subsidio do Estado coberto no dia).
+		Money retail_margin = Money{};
 		// T2 (`power_bybuilding` ON): EMA lenta (180 d) da mesma amostra
 		// diaria que alimenta `average_cost`; referencia do sinal elastico da
 		// rede. Save aditivo; OFF fica 0 e nada e' escrito.
@@ -2289,8 +2295,10 @@ inline Money region_savings_sum(const Region& region) {
 		// valor a preço de fronteira em XGS) para o status e o round-trip.
 		double import_mwh = 0.0;
 		double export_mwh = 0.0;
-		double import_value = 0.0;
-		double export_value = 0.0;
+		// B6: valores em ticks; o MESMO valor e' somado ao importador e ao
+		// exportador (soma zero exata).
+		Money import_value = Money{};
+		Money export_value = Money{};
 		int interconnect_count = 0;
 		// D-122: energia renovável DISPONÍVEL e não despachada no dia (MWh):
 		// sem armazenamento, o excedente é desperdiçado (curtailment).
@@ -2321,12 +2329,12 @@ inline Money region_savings_sum(const Region& region) {
 		double contract_flow_mwh = 0.0;  // entregue ao importador (lado da carga)
 		double contract_sent_mwh = 0.0;  // gerado pelo exportador (inclui a perda)
 		double contract_price = 0.0;     // custo médio de atacado do exportador
-		double contract_value = 0.0;     // contract_flow_mwh × contract_price
+		Money contract_value = Money{};  // B6: valor em ticks
 		// Fluxos do dia (persistidos para o status e o round-trip).
 		double flow_mwh = 0.0;   // entregue ao importador (lado da carga)
 		double sent_mwh = 0.0;   // gerado pelo exportador (inclui a perda)
 		double price = 0.0;      // preço de fronteira (XGS/MWh)
-		double value = 0.0;      // flow_mwh × price (dinheiro pago)
+		Money value = Money{};   // B6: flow_mwh x price (dinheiro pago)
 	};
 
 	struct City {
@@ -3258,7 +3266,7 @@ inline Money region_savings_sum(const Region& region) {
 		double power_served_ratio = 1.0;
 		double power_industry_factor = 1.0;
 		double power_service_factor = 1.0;
-		double power_cost_industry = 0.0;
+		Money power_cost_industry = Money{};
 		double power_cost_per_value = 0.0;
 		double power_stress = 0.0;
 	};
@@ -3670,7 +3678,8 @@ inline Money region_savings_sum(const Region& region) {
 		// ordenado por (a, b) no seed; obras novas entram no fim.
 		std::vector<InterconnectState> interconnects;
 		bool power_interconnects_ready = false;
-		double power_cash = 0.0;
+		// B6: caixa do setor eletrico em ticks (1e-4).
+		Money power_cash = Money{};
 		// R1c (QA t177): diagnostico do dia (perda nao paga do setor); revertido
 		// junto com o tick, como o caixa do setor.
 		double power_cost_unpaid = 0.0;

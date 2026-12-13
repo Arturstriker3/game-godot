@@ -2160,7 +2160,8 @@ struct WorldState {
 	std::vector<InterconnectState> interconnects;
 	bool power_interconnects_ready = false;
 	bool power_ready = false;
-	double power_cash = 0.0;
+	// B6: caixa do setor eletrico em ticks (1e-4); entra em `money_total`.
+	Money power_cash = Money{};
 	// ------------------------------------------------------------------
 	// USINAS PRIVADAS (flag `rework.private_plants`, dependente de power_fuel).
 	// OFF = nenhum campo é criado/escrito e o caminho B1 fica byte-idêntico.

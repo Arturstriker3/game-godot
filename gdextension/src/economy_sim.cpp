@@ -7063,7 +7063,7 @@ Dictionary EconomySim::get_power_status() const {
 	Dictionary out;
 	out["day"] = ws_.day;
 	out["ready"] = ws_.power_ready;
-	out["cash"] = ws_.power_cash;
+	out["cash"] = port_to_double(ws_.power_cash);
 	// B1 (`power_fuel` ON): caixa proprio das usinas (a conta de luz vira
 	// receita delas). OFF nao cria a chave.
 	if (ws_.power_fuel) {
@@ -7074,7 +7074,7 @@ Dictionary EconomySim::get_power_status() const {
 			cash_by_fuel[String(ogs::power_fuel_name(fuel))] = 0.0;
 		}
 		for (const ogs::PowerPlant& plant : ws_.power_plants) {
-			const double cash = std::max(0.0, plant.cash);
+			const double cash = std::max(0.0, port_to_double(plant.cash));
 			plant_cash_total += cash;
 			if (cash > 1e-9) {
 				++plant_cash_positive;
@@ -7109,20 +7109,22 @@ Dictionary EconomySim::get_power_status() const {
 			entry["role"] = String(company.role.c_str());
 			entry["kind"] = String(company.kind.c_str());
 			entry["slot"] = company.slot;
-			entry["cash"] = company.cash;
-			entry["revenue_total"] = company.revenue_total;
-			entry["cost_total"] = company.cost_total;
-			entry["last_day_revenue"] = company.last_day_revenue;
-			entry["last_day_cost"] = company.last_day_cost;
+			const double last_revenue =
+				port_to_double(company.last_day_revenue);
+			const double last_cost = port_to_double(company.last_day_cost);
+			entry["cash"] = port_to_double(company.cash);
+			entry["revenue_total"] = port_to_double(company.revenue_total);
+			entry["cost_total"] = port_to_double(company.cost_total);
+			entry["last_day_revenue"] = last_revenue;
+			entry["last_day_cost"] = last_cost;
 			entry["last_invest_day"] = company.last_invest_day;
 			entry["mw"] = company_mw[company.id];
-			const double margin = company.last_day_revenue > 1e-12
-				? (company.last_day_revenue - company.last_day_cost)
-					/ company.last_day_revenue
+			const double margin = last_revenue > 1e-12
+				? (last_revenue - last_cost) / last_revenue
 				: 0.0;
 			entry["last_day_margin"] = margin;
 			company_rows.append(entry);
-			company_cash_total += company.cash;
+			company_cash_total += port_to_double(company.cash);
 		}
 		out["energy_companies"] = company_rows;
 		out["energy_company_cash_total"] = company_cash_total;
@@ -7421,7 +7423,8 @@ Dictionary EconomySim::get_power_status() const {
 				nation_demand[city.nation] += state.demand_mwh;
 				nation_industry[city.nation] +=
 					state.demand_industry_mwh;
-				const double bill = city.power_cost_industry;
+				const double bill =
+					port_to_double(city.power_cost_industry);
 				cost_unattributed_total += std::max(0.0,
 					bill - state.power_cost_buildings);
 				cost_fallback_total += state.power_cost_fallback;
@@ -7618,7 +7621,8 @@ Dictionary EconomySim::get_power_status() const {
 		row["stress"] = city.power_stress;
 		row["industry_factor"] = city.power_industry_factor;
 		row["service_factor"] = city.power_service_factor;
-		row["power_cost_industry"] = city.power_cost_industry;
+		row["power_cost_industry"] =
+			port_to_double(city.power_cost_industry);
 		row["power_cost_per_value"] = city.power_cost_per_value;
 		// T1 (medicao): fisico do dia por cidade. So' com a flag; 0 honesto
 		// para cidade sem predio industrial/sem dado.
@@ -7638,7 +7642,8 @@ Dictionary EconomySim::get_power_status() const {
 				state.elastic_reduction_mwh;
 			row["power_cost_buildings"] = state.power_cost_buildings;
 			row["energy_cost_unattributed"] = std::max(0.0,
-				city.power_cost_industry - state.power_cost_buildings);
+				port_to_double(city.power_cost_industry)
+					- state.power_cost_buildings);
 			row["power_cost_fallback"] = state.power_cost_fallback;
 			row["has_industrial_buildings"] =
 				index < city_has_industrial.size()
@@ -7696,16 +7701,16 @@ Dictionary EconomySim::get_power_status() const {
 		entry["contract_flow_mwh"] = line.contract_flow_mwh;
 		entry["contract_sent_mwh"] = line.contract_sent_mwh;
 		entry["contract_price"] = line.contract_price;
-		entry["contract_value"] = line.contract_value;
+		entry["contract_value"] = port_to_double(line.contract_value);
 		entry["importer"] = String(line.importer_today.c_str());
 		entry["exporter"] = String(line.exporter_today.c_str());
 		entry["flow_mwh"] = line.flow_mwh;
 		entry["sent_mwh"] = line.sent_mwh;
 		entry["price"] = line.price;
-		entry["value"] = line.value;
+		entry["value"] = port_to_double(line.value);
 		world_trade_flow += line.flow_mwh;
 		world_trade_sent += line.sent_mwh;
-		world_trade_value += line.value;
+		world_trade_value += port_to_double(line.value);
 		interconnect_rows.append(entry);
 	}
 	out["interconnects"] = interconnect_rows;
@@ -7731,7 +7736,7 @@ Dictionary EconomySim::get_power_status() const {
 		entry["tariff"] = grid.tariff;
 		entry["average_cost"] = grid.average_cost;
 		entry["scarcity_pass"] = grid.scarcity_pass;
-		entry["retail_margin"] = grid.retail_margin;
+		entry["retail_margin"] = port_to_double(grid.retail_margin);
 		// R1c (QA t177): deficit tarifario NAO coberto do dia (sob ON e o
 		// deficit integral; sob OFF, o excedente ao orcamento). So leitura.
 		if (ws_.firms_own_cash) {
@@ -7750,8 +7755,8 @@ Dictionary EconomySim::get_power_status() const {
 		// E5 (D-117): ledger do comércio da rede.
 		entry["import_mwh"] = grid.import_mwh;
 		entry["export_mwh"] = grid.export_mwh;
-		entry["import_value"] = grid.import_value;
-		entry["export_value"] = grid.export_value;
+		entry["import_value"] = port_to_double(grid.import_value);
+		entry["export_value"] = port_to_double(grid.export_value);
 		entry["interconnect_count"] = grid.interconnect_count;
 		// D-122: renovável disponível e não despachado no dia (MWh).
 		entry["curtailment_mwh"] = grid.curtailment_mwh;

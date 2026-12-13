@@ -233,7 +233,7 @@ void seed_private_plants(WorldState& ws) {
 					slice.mw = take;
 					slice.capex = original.capex * fraction;
 					slice.jobs = original.jobs * fraction;
-					slice.cash = 0.0;
+					slice.cash = Money{};
 					slice.id = original.id + "-o" + std::to_string(slot);
 					slice.owner_company = company.id;
 					slice.owner_group.clear();
@@ -1090,11 +1090,11 @@ int SimCore::set_energy_companies(
 		}
 		EnergyCompany company = incoming;
 		// Definição de catálogo não traz dinheiro nem história.
-		company.cash = 0.0;
-		company.revenue_total = 0.0;
-		company.cost_total = 0.0;
-		company.last_day_revenue = 0.0;
-		company.last_day_cost = 0.0;
+		company.cash = Money{};
+		company.revenue_total = Money{};
+		company.cost_total = Money{};
+		company.last_day_revenue = Money{};
+		company.last_day_cost = Money{};
 		company.last_invest_day = -1000000;
 		existing[company.id] = ws_.energy_companies.size();
 		ws_.energy_companies.push_back(std::move(company));

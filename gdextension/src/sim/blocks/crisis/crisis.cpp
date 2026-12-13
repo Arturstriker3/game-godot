@@ -683,7 +683,11 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 					city.government_budget += paid_price;
 				}
 			} else {
-				company_seller->cash += paid_price;
+				// B6: o credito da empresa e' quantizado UMA vez; a fracao de
+				// tick fica fora do ledger (o comprador pagou o valor cheio).
+				const Money paid_money = port_to_money_bounded(paid_price,
+					paid_price);
+				company_seller->cash += paid_money;
 			}
 		} else {
 			Group* seller = old_group.empty()
@@ -741,7 +745,9 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 					city.government_budget += paid;
 				}
 			} else {
-				company_seller->cash += paid;
+				// B6: mesma porta do ramo de grupo acima (uma quantizacao).
+				const Money paid_money = port_to_money_bounded(paid, paid);
+				company_seller->cash += paid_money;
 			}
 		} else {
 			Group* seller = old_group.empty()
@@ -805,7 +811,7 @@ double plant_owner_cash(WorldState& ws, const City& city,
 				? std::max(0.0, treasury::balance(ws, city.nation))
 				: std::max(0.0, city.government_budget);
 		}
-		return std::max(0.0, company->cash);
+		return std::max(0.0, port_to_double(company->cash));
 	}
 	if (plant.owner_group.empty()) {
 		return std::max(0.0, city.government_budget);
@@ -830,10 +836,12 @@ double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
 			}
 			return treasury::take_budget(city, amount);
 		}
-		const double paid = std::min(amount,
-			std::max(0.0, company->cash));
+		// B6: o debito da empresa e' quantizado UMA vez e limitado ao caixa;
+		// devolve o EFETIVO (nunca o pedido).
+		const Money paid = port_to_money_bounded(amount,
+			port_to_double(company->cash));
 		company->cash -= paid;
-		return paid;
+		return port_to_double(paid);
 	}
 	if (plant.owner_group.empty()) {
 		return treasury::take_budget(city, amount);
@@ -1381,10 +1389,15 @@ bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
 			return false;
 		}
 		// O D-126 credita o dono; a usina recebe o valor no proprio caixa.
+		// B6: a usina credita ticks; a fracao de tick fica com o grupo.
 		const double moved = group->pay_cash(granted);
-		plant.cash += moved;
+		const Money moved_money = port_to_money_bounded(moved, moved);
+		plant.cash += moved_money;
 		if (moved + 1e-9 < granted) {
 			group->cash += granted - moved;
+		}
+		if (moved - port_to_double(moved_money) > 1e-12) {
+			group->cash += moved - port_to_double(moved_money);
 		}
 		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 			std::fprintf(stdout,
@@ -1401,9 +1414,14 @@ bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
 			return false;
 		}
 		const double moved = city.firm_pay(granted);
-		plant.cash += moved;
+		// B6: mesma porta da perna de grupo; o residuo de tick fica na firma.
+		const Money moved_money = port_to_money_bounded(moved, moved);
+		plant.cash += moved_money;
 		if (moved + 1e-9 < granted) {
 			city.firm_receive(granted - moved);
+		}
+		if (moved - port_to_double(moved_money) > 1e-12) {
+			city.firm_receive(moved - port_to_double(moved_money));
 		}
 		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 			std::fprintf(stdout,
@@ -1850,19 +1868,22 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 		if (it->bankrupt) {
 			// B1: o caixa proprio da usina nao pode sumir com a remocao (o
 			// dinheiro ja' e' do mundo). Volta ao dono/cidade; no OFF e' 0.
-			if (it->cash > 0.0 && it->city_index >= 0
+			if (it->cash.ticks > 0 && it->city_index >= 0
 					&& it->city_index < static_cast<int>(
 						ws.cities.size())) {
 				City& city = ws.cities[
 					static_cast<std::size_t>(it->city_index)];
+				// B6: o caixa da usina e' `Money`; a unica conversao e' na
+				// fronteira com os campos legados que ainda sao `double`.
+				const double own_cash = port_to_double(it->cash);
 				Group* group = it->owner_group.empty() ? nullptr
 					: find_group(ws, it->owner_group);
 				if (group != nullptr) {
-					group->cash += it->cash;
+					group->cash += own_cash;
 				} else {
-					city.government_budget += it->cash;
+					city.government_budget += own_cash;
 				}
-				it->cash = 0.0;
+				it->cash = Money{};
 			}
 			it = ws.power_plants.erase(it);
 			continue;
