@@ -247,6 +247,57 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 	CHECK(second->loss_days == loss_before + 1);
 }
 
+TEST_CASE("B4 call-site: manutencao de meio tick era recusada DEPOIS do debito e agora paga") {
+	// Reproduz em miniatura o bug das 41,692 unidades: a manutencao mensal de
+	// uma planta estatal tem fracao de tick (41,692016…) e o caixa e' JUSTO.
+	// `industry_debit_owner` passa por `treasury::take_budget`, que quantiza ao
+	// tick mais proximo: aqui o efetivo e' 41,6920 (arredonda para BAIXO). Sem
+	// a tolerancia de 1 tick no call-site, a aprovacao comparava o efetivo com
+	// o valor nao quantizado, recusava DEPOIS do debito e as 41,692 unidades
+	// desapareciam do `money_total` (a contraparte nao recebia).
+	ogs::test::PocketWorld world;
+	enable_industry(world);
+	world.ws.plant_maintenance = true;
+	ogs::Building* factory = add_factory(world, "AGRA_FACTORY", "AGRA",
+		"planks", 100.0);
+	factory->owner = "state";  // unico dono cujo debito quantiza em ticks
+	factory->capital_per_capacity = 250.1521;
+	factory->capital_stock = 100.0 * factory->capital_per_capacity;
+	factory->margin_obs = 0;
+	ogs::City& city = world.ws.cities[0];
+	const double maintenance = ogs::investment_industry::maintenance_cost(
+		factory->capacity, factory->capital_per_capacity,
+		ogs::investment_industry::depreciation_rate(*factory));
+	REQUIRE(maintenance == Approx(41.6920167).epsilon(1e-6));
+	// O tick mais proximo e' 41,6920: o efetivo fica 0,166 tick ABAIXO do
+	// valor cobrado. Esse e' o caso que a tolerancia de 1 tick cobre.
+	const double effective = ogs::port_to_double(ogs::port_to_money(maintenance));
+	REQUIRE(effective == Approx(41.6920).epsilon(1e-9));
+	REQUIRE(effective < maintenance);
+
+	city.government_budget = maintenance;  // caixa justo
+	const double service_before = city.service_cash;
+	const double money_before = world.core.money_total();
+	const double capacity_before = factory->capacity;
+	const int loss_before = factory->loss_days;
+	const double monthly = ogs::investment_industry::depreciation_rate(
+		*factory) / 12.0;
+
+	world.core.industry_investment_monthly(city);
+
+	// Pagou: sem divida de manutencao e sem a baixa 2x do ativo.
+	CHECK(factory->maintenance_paid_today == Approx(maintenance));
+	CHECK(factory->loss_days == loss_before);
+	CHECK_FALSE(factory->maintenance_delinquent);
+	CHECK(factory->maintenance_unpaid_days == 0);
+	// Unidades preservadas: a depreciacao e' a normal do mes (nao 2x).
+	CHECK(factory->capacity == Approx(capacity_before * (1.0 - monthly)));
+	// O dinheiro saiu do contador e chegou ao servico pelo MESMO efetivo.
+	CHECK(city.government_budget == Approx(maintenance - effective));
+	CHECK(city.service_cash - service_before == Approx(effective));
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-12));
+}
+
 TEST_CASE("FB2: D-083 mina ociosa hiberna sem apagar divida") {
 	ogs::test::PocketWorld world;
 	enable_industry(world);

@@ -292,9 +292,10 @@ TEST_CASE("B2B: contrato casa o fluxo sem o proxy por habitante") {
 		== Approx(flow));
 	CHECK(world.core.b2b_matched_national_today()[
 		static_cast<std::size_t>(timber)]
-		// B4: a quantidade segue o pagamento quantizado em ticks
-		// (variacao menor que 1 tick por lote = ~1e-6 t).
-		== Approx(flow).epsilon(1e-5));
+		// B4: a quantidade segue o pagamento quantizado em ticks, mas NESTE
+		// caminho fecha no epsilon estrito (medido: passa em 1e-9). Nao
+		// afrouxar sem nova medicao (ver os casos de pagador com caixa).
+		== Approx(flow).epsilon(1e-9));
 	CHECK(world.core.b2b_matched_world_today()[
 		static_cast<std::size_t>(timber)] == Approx(0.0));
 	// O vendedor perdeu o que embarcou; o comprador recebe no dia seguinte.
@@ -333,9 +334,10 @@ TEST_CASE("B2B: prioridade nacional antes do vendedor externo mais barato") {
 
 	CHECK(world.core.b2b_matched_national_today()[
 		static_cast<std::size_t>(timber)]
-		// B4: a quantidade segue o pagamento quantizado em ticks
-		// (variacao menor que 1 tick por lote = ~1e-6 t).
-		== Approx(flow).epsilon(1e-5));
+		// B4: a quantidade segue o pagamento quantizado em ticks, mas NESTE
+		// caminho fecha no epsilon estrito (medido: passa em 1e-9). Nao
+		// afrouxar sem nova medicao (ver os casos de pagador com caixa).
+		== Approx(flow).epsilon(1e-9));
 	// O contrato e' residual: o nacional cobriu o dia inteiro.
 	CHECK(world.core.b2b_matched_world_today()[
 		static_cast<std::size_t>(timber)] == Approx(0.0));
@@ -582,9 +584,10 @@ TEST_CASE("B2B: ator com caixa paga o lote e blocked_cash e' zero") {
 	// O lote fecha pelo caixa do ator; nada sobra para `blocked_cash`.
 	CHECK(world.core.b2b_matched_national_today()[
 		static_cast<std::size_t>(timber)]
-		// B4: a quantidade segue o pagamento quantizado em ticks
-		// (variacao menor que 1 tick por lote = ~1e-6 t).
-		== Approx(flow).epsilon(1e-5));
+		// B4: a quantidade segue o pagamento quantizado em ticks. Medido
+		// neste cenario: 9,09090667 t para fluxo 9,09090909 t (delta
+		// relativo 2,4e-7). 1e-7 reprova; 1e-6 e' o menor decimal estavel.
+		== Approx(flow).epsilon(1e-6));
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-9));
 	// O debito do dono e' exatamente o valor pago (sem pagador duplo).
@@ -701,9 +704,10 @@ TEST_CASE("B2B: consumidor com grupo dono paga do caixa do grupo") {
 	// O caixa do grupo paga o lote cheio; nada sobra para `blocked_cash`.
 	CHECK(world.core.b2b_matched_national_today()[
 		static_cast<std::size_t>(timber)]
-		// B4: a quantidade segue o pagamento quantizado em ticks
-		// (variacao menor que 1 tick por lote = ~1e-6 t).
-		== Approx(flow).epsilon(1e-5));
+		// B4: a quantidade segue o pagamento quantizado em ticks. Medido
+		// neste cenario: 9,09090667 t para fluxo 9,09090909 t (delta
+		// relativo 2,4e-7). 1e-7 reprova; 1e-6 e' o menor decimal estavel.
+		== Approx(flow).epsilon(1e-6));
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-9));
 	// Debito exato do grupo; o tesouro municipal fica intocado.
@@ -749,9 +753,10 @@ TEST_CASE("B2B: comprador state paga do tesouro sem dupla contagem") {
 
 	CHECK(world.core.b2b_matched_national_today()[
 		static_cast<std::size_t>(timber)]
-		// B4: a quantidade segue o pagamento quantizado em ticks
-		// (variacao menor que 1 tick por lote = ~1e-6 t).
-		== Approx(flow).epsilon(1e-5));
+		// B4: a quantidade segue o pagamento quantizado em ticks. Medido
+		// neste cenario: 9,09091000 t para fluxo 9,09090909 t (delta
+		// relativo 9,0e-8). 1e-8 reprova; 1e-7 e' o menor decimal estavel.
+		== Approx(flow).epsilon(1e-7));
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-9));
 	const double paid = world.core.b2b_matched_value_today()[
@@ -1229,9 +1234,11 @@ TEST_CASE("D4: consumidor privado promovido paga do caixa do grupo") {
 	// O grupo promovido paga o lote; o tesouro municipal fica intocado.
 	CHECK(world.core.b2b_matched_national_today()[
 		static_cast<std::size_t>(timber)]
-		// B4: a quantidade segue o pagamento quantizado em ticks
-		// (variacao menor que 1 tick por lote = ~1e-6 t).
-		== Approx(flow).epsilon(1e-5));
+		// B4: a quantidade segue o pagamento quantizado em ticks. MEDIDO na
+		// suite completa: 9,09090667 t para fluxo 9,09090909 t (delta
+		// relativo 2,4e-7); isolado o caso fecha exato. 1e-6 cobre os dois
+		// contextos (1e-7 reprova na suite completa).
+		== Approx(flow).epsilon(1e-6));
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] == Approx(0.0).epsilon(1e-9));
 	const double paid = world.core.b2b_matched_value_today()[

@@ -27,6 +27,11 @@
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -143,6 +148,61 @@ bool world_has_pooled_cash(const save::Value& document) {
 // Documento de save do mundo de bolso (v47, o mesmo do teste de round-trip).
 save::Value pocket_document(ogs::test::PocketWorld& world) {
 	return save::to_value(world.ws, world.core);
+}
+
+// --- money_paths_complete (doc §5.4/E2) -----------------------------------
+//
+// Varre os ESCRITORES de save (`gdextension/src/sim/save/*.cpp`) pelas
+// chamadas `money_to_save(<slot>, ...)` e reprova quando a folha escrita nao
+// esta' no manifesto. Diferente do teste de identidade abaixo (que so' enxerga
+// as chaves que o mundo de bolso grava), este pega a folha NOVA esquecida no
+// manifesto sem precisar de um mundo que a exercite.
+std::string read_text_file(const std::string& path) {
+	std::ifstream file(path, std::ios::binary);
+	if (!file) {
+		return {};
+	}
+	return std::string(std::istreambuf_iterator<char>(file),
+		std::istreambuf_iterator<char>());
+}
+
+// Texto do primeiro argumento de `money_to_save(` (posicao `open` do '(') ate
+// a virgula de nivel 0. Preserva o texto cru para a allowlist comparar.
+std::string first_argument(const std::string& text, std::size_t open) {
+	int depth = 0;
+	for (std::size_t index = open + 1; index < text.size(); ++index) {
+		const char ch = text[index];
+		if (ch == '(' || ch == '[' || ch == '{') {
+			++depth;
+		} else if (ch == ')' || ch == ']' || ch == '}') {
+			if (depth == 0) {
+				return text.substr(open + 1, index - open - 1);
+			}
+			--depth;
+		} else if (ch == ',' && depth == 0) {
+			return text.substr(open + 1, index - open - 1);
+		}
+	}
+	return {};
+}
+
+// `slot["key"]` -> `key`; vazio quando o slot nao tem chave literal (celula de
+// array montada em memoria, chave dinamica de mapa).
+std::string literal_key(const std::string& argument) {
+	const std::size_t open = argument.rfind("[\"");
+	if (open == std::string::npos) {
+		return {};
+	}
+	const std::size_t close = argument.find("\"]", open);
+	if (close == std::string::npos) {
+		return {};
+	}
+	return argument.substr(open + 2, close - open - 2);
+}
+
+std::string last_path_segment(const std::string& path) {
+	const std::size_t dot = path.rfind('.');
+	return dot == std::string::npos ? path : path.substr(dot + 1);
 }
 
 } // namespace
@@ -290,7 +350,101 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	// folha monetaria nova em `money_total` sem entrada no manifesto aparece
 	// aqui como diferenca.
 	REQUIRE(world.core.money_total() != 0.0);  // o teste nao e' vacuo
+	// Item QA (5): o lado do DOCUMENTO ainda e' FLOAT em unidades (save v47,
+	// `kSaveVersion < 48`) e o lado do nucleo e' a soma `double` de blocos nao
+	// migrados (`transport_cash`, `pop.savings`, ...). Os dois lados ainda NAO
+	// sao `Money`, entao a comparacao exata em ticks (D-069) nao se aplica; a
+	// tolerancia relativa de 1e-9 continua valendo (o teste ja' falha em
+	// qualquer folha esquecida nos valores nao nulos acima).
 	CHECK(manifest_total == Approx(world.core.money_total()).epsilon(1e-9));
+}
+
+TEST_CASE("money_paths_complete: toda folha escrita por money_to_save esta no manifesto (E2)") {
+	namespace fs = std::filesystem;
+	const fs::path dir = fs::path(OPENGS_SOURCE_DIR) / "src" / "sim" / "save";
+	REQUIRE(fs::is_directory(dir));
+
+	// Call sites sem chave literal: a celula e' montada em memoria e entra no
+	// container DEPOIS, entao o caminho final nao aparece na chamada. Qualquer
+	// outro slot sem chave reprova — ancore a chave ou registre aqui o caminho
+	// do manifesto que o container ja' cobre.
+	struct Unanchored {
+		const char* file;
+		const char* slot;
+	};
+	const Unanchored allowed[] = {
+		{"city.cpp", "revenue_cell"},           // cities[*].revenue_by_product[*]
+		{"city.cpp", "import_value_cell"},      // cities[*].import_value[*]
+		{"city.cpp", "export_value_cell"},      // cities[*].export_value[*]
+		{"finance.cpp", "bonds[sim_str(row.first.c_str())]"},  // monetary.gov_bonds.*
+	};
+	const std::size_t allowed_count = sizeof(allowed) / sizeof(allowed[0]);
+	std::vector<bool> seen(allowed_count, false);
+
+	const save::MoneyPaths& manifest = save::money_paths();
+	int files = 0;
+	int sites = 0;
+	int anchored = 0;
+	for (const fs::directory_entry& entry : fs::directory_iterator(dir)) {
+		if (!entry.is_regular_file() || entry.path().extension() != ".cpp") {
+			continue;
+		}
+		const std::string name = entry.path().filename().string();
+		if (name == "money_io.cpp") {
+			continue;  // a definicao da porta, nao um escritor
+		}
+		++files;
+		const std::string text = read_text_file(entry.path().string());
+		REQUIRE_MESSAGE(!text.empty(), name);
+		const std::string needle = "money_to_save(";
+		std::size_t at = text.find(needle);
+		while (at != std::string::npos) {
+			const std::string argument =
+				first_argument(text, at + needle.size() - 1);
+			const std::string key = literal_key(argument);
+			++sites;
+			if (key.empty()) {
+				bool matched = false;
+				for (std::size_t index = 0; index < allowed_count; ++index) {
+					if (name == allowed[index].file
+							&& argument == allowed[index].slot) {
+						seen[index] = true;
+						matched = true;
+					}
+				}
+				CHECK_MESSAGE(matched, name
+					<< ": call site sem chave literal fora da allowlist: '"
+					<< argument << "'");
+			} else {
+				++anchored;
+				// O ultimo segmento do caminho do manifesto e' o nome da folha
+				// (o container fica implicito no writer). Chave nova fora do
+				// manifesto reprova aqui.
+				bool listed = false;
+				for (const save::MoneyPath& path : manifest.paths) {
+					if (last_path_segment(path.path) == key) {
+						listed = true;
+						break;
+					}
+				}
+				CHECK_MESSAGE(listed, name << ": folha '" << key
+					<< "' escrita por money_to_save e fora do manifesto "
+						"money_paths.json");
+			}
+			at = text.find(needle, at + needle.size());
+		}
+	}
+
+	// Nao virar vacuidade: os escritores atuais tem 13 call sites (9 com chave
+	// literal + 4 allowlistados). Contagem menor = writer sumiu; maior = a
+	// varredura nao acompanhou um escritor novo.
+	CHECK(files >= 2);
+	CHECK(sites >= 13);
+	CHECK(anchored >= 9);
+	for (std::size_t index = 0; index < allowed_count; ++index) {
+		CHECK_MESSAGE(seen[index], "call site sem chave literal sumiu/mudou: "
+			<< allowed[index].file << " " << allowed[index].slot);
+	}
 }
 
 TEST_CASE("save/dinheiro: v47 legado le FLOAT em unidades (mesmo valor de antes)") {

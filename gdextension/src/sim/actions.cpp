@@ -10,6 +10,7 @@
 #include "sim_constants.h"
 #include "sim_core.h"
 #include "storage.h"
+#include "treasury.h"
 #include "urban_land.h"
 
 #include <algorithm>
@@ -241,7 +242,14 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 					result.error = "orçamento insuficiente";
 					return result;
 				}
-				city->government_budget -= cost;
+				// B4/B5: unico debito do contador municipal (quantiza 1x em
+				// ticks e devolve o efetivo). A contraparte recebe o MESMO
+				// valor; custo zero nao vira recusa.
+				paid_cost = treasury::take_budget(*city, cost);
+				if (cost > 0.0 && paid_cost <= 0.0) {
+					result.error = "orçamento insuficiente";
+					return result;
+				}
 			} else {
 				if (city->firm_liquidity() < cost) {
 					result.error = "capital insuficiente";
@@ -382,13 +390,22 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 	// O `reserved` entra em money_total, então a conservação vale.
 	project.reserved = cost;
 	if (state_owned) {
-		city->government_budget -= cost;
+		// B4/B5: o contador municipal debita pela porta unica (ticks). A obra
+		// passa a valer EXATAMENTE o que foi debitado (bens == dinheiro); o
+		// gate de comprometimento acima ja' autorizou o custo cheio.
+		const double paid_cost = treasury::take_budget(*city, cost);
+		if (cost > 0.0 && paid_cost <= 0.0) {
+			result.error = "orçamento insuficiente";
+			return result;
+		}
+		project.total_cost = paid_cost;
+		project.reserved = paid_cost;
 	} else {
 		city->firm_pay(cost, City::kR1Invest);
 	}
 	core.add_construction_project(project);
 	result.created = true;
-	result.cost = cost;
+	result.cost = state_owned ? project.total_cost : cost;
 	result.project_id = id;
 	return result;
 }
@@ -1001,12 +1018,18 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 
 	if (instant_construction) {
 		// Hook de teste/laboratório: sobe o nível na hora, custo integral
-		// debitado e pago ao setor de construção (dinheiro conservado).
-		city->government_budget -= cost;
-		city->service_receive(cost);
-		city->construction_revenue_pending += cost;
+		// debitado pela porta unica e pago ao setor de construção (dinheiro
+		// conservado no MESMO valor efetivo).
+		const double paid_cost = treasury::take_budget(*city, cost);
+		if (paid_cost <= 0.0) {
+			result.error = "orçamento insuficiente";
+			return result;
+		}
+		city->service_receive(paid_cost);
+		city->construction_revenue_pending += paid_cost;
 		SimCore::infra_level_up(city->region, infra_type);
 		result.started = true;
+		result.cost = paid_cost;
 		return result;
 	}
 
@@ -1018,11 +1041,18 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 	project.kind = CONSTRUCTION_REGION_INFRA;
 	project.infra_type = infra_type;
 	project.output_product = -1;
-	project.total_cost = cost;
-	project.reserved = cost;
-	city->government_budget -= cost;
+	// B4/B5: a obra vale exatamente o que o contador debitou (bens ==
+	// dinheiro); o gate de comprometimento acima autorizou o custo cheio.
+	const double paid_cost = treasury::take_budget(*city, cost);
+	if (paid_cost <= 0.0) {
+		result.error = "orçamento insuficiente";
+		return result;
+	}
+	project.total_cost = paid_cost;
+	project.reserved = paid_cost;
 	core.add_construction_project(project);
 	result.started = true;
+	result.cost = paid_cost;
 	result.project_id = project.id;
 	return result;
 }
@@ -1133,7 +1163,13 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	if (instant_construction) {
 		double paid_cost = cost;
 		if (government) {
-			city->government_budget -= cost;
+			// B4/B5: contador municipal pela porta unica (ticks); a receita de
+			// obra credita o MESMO valor efetivo.
+			paid_cost = treasury::take_budget(*city, cost);
+			if (paid_cost <= 0.0) {
+				result.error = "capital insuficiente";
+				return result;
+			}
 		} else {
 			paid_cost = city->firm_pay(cost, City::kR1Invest);
 		}
@@ -1144,7 +1180,7 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 		const int city_index = static_cast<int>(city - ws.cities.data());
 		add_storage_capacity(ws, city_index, type, scope, tons);
 		result.started = true;
-		result.cost = cost;
+		result.cost = paid_cost;
 		result.capacity_added = tons;
 		result.duration_days = 0;
 		result.project_id = "STORAGE-" + std::string(
@@ -1167,13 +1203,20 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	project.reserved = cost;
 	project.created_day = ws.day;
 	if (government) {
-		city->government_budget -= cost;
+		// B4/B5: o fundo reservado e' exatamente o debito efetivo do contador.
+		const double paid_cost = treasury::take_budget(*city, cost);
+		if (paid_cost <= 0.0) {
+			result.error = "capital insuficiente";
+			return result;
+		}
+		project.total_cost = paid_cost;
+		project.reserved = paid_cost;
 	} else {
 		city->firm_pay(cost, City::kR1Invest);
 	}
 	core.add_construction_project(project);
 	result.started = true;
-	result.cost = cost;
+	result.cost = project.total_cost;
 	result.capacity_added = tons;
 	result.duration_days = project.duration_days;
 	result.project_id = project.id;
@@ -1249,14 +1292,22 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		const double value = qty * price;
 		double paid_value = value;
 		if (government) {
-			city->government_budget -= value;
+			// B4/B5: contador municipal pela porta unica (ticks). O que o
+			// contador nao cobre nao e' executado: a quantidade sai do mercado
+			// pelo valor EFETIVO, para bens e dinheiro fecharem juntos.
+			paid_value = treasury::take_budget(*city, value);
+			if (paid_value <= 0.0) {
+				result.error = "sem estoque/capacidade/caixa para comprar";
+				return result;
+			}
+			qty = paid_value / price;
 		} else {
 			paid_value = city->firm_pay(value);
 		}
 		// O vendedor é a firma local: o dinheiro só muda de caixa. Credita o
 		// valor efetivamente debitado (autorização pelo sub-saldo das firmas).
 		city->firm_receive(paid_value);
-		city->revenue_by_product[product] += port_to_money(value);
+		city->revenue_by_product[product] += port_to_money(paid_value);
 		market.stock -= qty;
 		market.demand += qty;
 		market.sold += qty;
@@ -1265,7 +1316,7 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		site.bought_today_t += qty;
 		result.ok = true;
 		result.tons = qty;
-		result.value = value;
+		result.value = paid_value;
 		return result;
 	}
 	// Liberação: só o estoque RETIDO sai (o pulmão da colheita já escoa pela
