@@ -71,4 +71,38 @@ inline TradePayment split_trade_payment(double paid, double goods_value,
 	return out;
 }
 
+// Caca de conservacao (B4): `trade_firm_pay`/`charge_households` podem devolver
+// MENOS que o pedido (caixa/claim/orcamento limitam o pagamento). O lote so'
+// pode creditar o EFETIVO: quantiza o pago da firma UMA vez (floor, doc 3.3 —
+// a fracao de tick fica com o pagador) e re-rateia o total efetivo entre bens,
+// frete e tarifa por maior-resto. Sem isso a diferenca sub-tick de cada lote
+// era CREDITADA ao vendedor (dinheiro criado: a sonda 10d media ~+1 tick/dia
+// no caminho do trade). Devolve a fracao que o comprador deve receber de volta
+// no proprio caixa (0 = nada foi cortado, lote original intacto).
+inline double cap_trade_payment(TradePayment& payment, double firm_paid,
+		Money savings_charged, double goods_value, double freight,
+		double tariff) {
+	const Money firm_effective = Money::from_units_floor(firm_paid);
+	const bool firm_short = firm_effective < payment.firm
+		&& firm_paid + 1e-9 < port_to_double(payment.firm);
+	const bool savings_short = savings_charged < payment.savings;
+	if (!firm_short && !savings_short) {
+		return 0.0;
+	}
+	const double refund = firm_short
+		? firm_paid - port_to_double(firm_effective) : 0.0;
+	if (firm_short) {
+		payment.firm = firm_effective;
+	}
+	payment.savings = savings_charged;
+	const Money total = payment.firm + payment.government + payment.savings;
+	const std::vector<Money> parts = split_largest_remainder(total,
+		{std::max(0.0, goods_value), std::max(0.0, freight),
+			std::max(0.0, tariff)});
+	payment.goods = parts[0];
+	payment.freight = parts[1];
+	payment.tariff = parts[2];
+	return refund;
+}
+
 } // namespace ogs::market

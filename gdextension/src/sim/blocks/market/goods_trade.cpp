@@ -450,17 +450,17 @@ void SimCore::trade_goods() {
 				// ticks (bens + frete + tarifa) e os pagadores debitam EXATAMENTE
 				// esse total. As duas reparticoes sao por maior-resto (soma
 				// exata) e a fatia do governo fica presa ao orcamento em ticks.
-				const market::TradePayment payment =
+				market::TradePayment payment =
 					market::split_trade_payment(paid, goods_value, freight,
 						tariff_paid, firm_share, gov_share, savings_share,
 						buyer_city.government_budget);
 				if (payment.credited().ticks <= 0) {
 					continue;
 				}
-				if (payment.savings.ticks > 0) {
-					charge_households(buyer_city.pop, payment.savings);
-				}
-				buyer_city.trade_firm_pay(abroad,
+				const Money savings_charged = payment.savings.ticks > 0
+					? charge_households(buyer_city.pop, payment.savings)
+					: Money{};
+				const double firm_paid = buyer_city.trade_firm_pay(abroad,
 					port_to_double(payment.firm),
 					abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 				if (buyer_city.r1_diag && abroad) {
@@ -470,6 +470,14 @@ void SimCore::trade_goods() {
 				}
 				buyer_city.government_budget -=
 					port_to_double(payment.government);
+				// Caca de conservacao: o lote credita so' o que os pagadores
+				// debitaram de fato (firma/claim e poupanca podem pagar menos).
+				const double firm_refund = market::cap_trade_payment(payment,
+					firm_paid, savings_charged, goods_value, freight,
+					tariff_paid);
+				if (firm_refund > 0.0) {
+					buyer_city.firm_receive(firm_refund);
+				}
 				seller.firm_receive(port_to_double(payment.goods));
 				// R3b: frete ao dono da frota (origem do embarque) com a flag;
 				// OFF, o caminho historico (comprador credita a si mesmo).

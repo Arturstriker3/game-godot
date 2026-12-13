@@ -976,7 +976,7 @@ void SimCore::trade_food() {
 			// (custo + frete + tarifa) e os pagadores debitam EXATAMENTE esse
 			// total; as duas reparticoes sao por maior-resto (soma exata) e a
 			// fatia do governo fica presa ao orcamento em ticks.
-			const market::TradePayment payment =
+			market::TradePayment payment =
 				market::split_trade_payment(total_cost, cost, freight,
 					tariff_paid, firm_share, gov_share, savings_share,
 					gov_budget);
@@ -994,7 +994,7 @@ void SimCore::trade_food() {
 					= seller->nation;
 			}
 
-			buyer.city->trade_firm_pay(abroad,
+			const double firm_paid = buyer.city->trade_firm_pay(abroad,
 				port_to_double(payment.firm),
 				abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 			if (buyer.city->r1_diag && abroad) {
@@ -1007,8 +1007,16 @@ void SimCore::trade_food() {
 				port_to_double(payment.government);
 			// B2: a parcela da importação paga pela poupança sai rateada pelos
 			// quintis (a soma dos estratos acompanha o escalar).
-			if (payment.savings.ticks > 0) {
-				charge_households(buyer.city->pop, payment.savings);
+			const Money savings_charged = payment.savings.ticks > 0
+				? charge_households(buyer.city->pop, payment.savings)
+				: Money{};
+			// Caca de conservacao: credita so' o efetivo (firma/claim e
+			// poupanca podem pagar menos que o pedido); a fracao de tick da
+			// firma volta ao comprador.
+			const double firm_refund = market::cap_trade_payment(payment,
+				firm_paid, savings_charged, cost, freight, tariff_paid);
+			if (firm_refund > 0.0) {
+				buyer.city->firm_receive(firm_refund);
 			}
 			seller->firm_receive(port_to_double(payment.goods));
 			// R3b: frete ao dono da frota (origem do embarque) com a flag;

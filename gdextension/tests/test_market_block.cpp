@@ -595,3 +595,59 @@ TEST_CASE("B4: lote em ticks - debito do comprador == bens + frete + tarifa") {
 		CHECK(port_to_double(spend) <= 0.0007);
 	}
 }
+
+TEST_CASE("B4: lote credita so' o efetivo quando a firma paga menos") {
+	using ogs::Money;
+	using ogs::port_to_double;
+	// Mesmo lote do caso acima, com a firma pagando 0,046 tick a menos que o
+	// pedido (fracao que o saque do claim deixa com o pagador). Antes, o
+	// vendedor recebia o lote cheio e a diferenca virava dinheiro criado.
+	const double goods = 0.01234567;
+	const double freight = 0.02345678;
+	const double tariff = 0.00123456;
+	const double paid = goods + freight + tariff;
+	const double firm = 0.0201;
+	const double gov = 0.0102;
+	const double savings = paid - firm - gov;
+	ogs::market::TradePayment payment =
+		ogs::market::split_trade_payment(paid, goods, freight, tariff,
+			firm, gov, savings, 1000.0);
+	const ogs::market::TradePayment requested = payment;
+	REQUIRE(payment.firm.ticks > 0);
+
+	SUBCASE("pagamento cheio: o lote nao muda") {
+		const double refund = ogs::market::cap_trade_payment(payment,
+			port_to_double(payment.firm), payment.savings, goods, freight,
+			tariff);
+		CHECK(refund == 0.0);
+		CHECK(payment.firm == requested.firm);
+		CHECK(payment.credited() == requested.credited());
+	}
+
+	SUBCASE("firma paga fracao de tick a menos: credito cai para o efetivo") {
+		const double firm_paid =
+			port_to_double(requested.firm) - 0.0000046;
+		const double refund = ogs::market::cap_trade_payment(payment,
+			firm_paid, payment.savings, goods, freight, tariff);
+		const Money effective = Money::from_units_floor(firm_paid);
+		// O credito acompanha o efetivo e a fracao volta ao pagador.
+		CHECK(payment.firm == effective);
+		CHECK(refund > 0.0);
+		CHECK(refund == Approx(firm_paid - port_to_double(effective)));
+		CHECK(payment.debited() == payment.credited());
+		CHECK(payment.credited()
+			== requested.credited() - Money::from_ticks(1));
+	}
+
+	SUBCASE("poupanca paga menos: o lote tambem encolhe") {
+		const double firm_paid = port_to_double(requested.firm);
+		const Money charged = payment.savings - Money::from_ticks(1);
+		const double refund = ogs::market::cap_trade_payment(payment,
+			firm_paid, charged, goods, freight, tariff);
+		CHECK(refund == 0.0);
+		CHECK(payment.savings == charged);
+		CHECK(payment.debited() == payment.credited());
+		CHECK(payment.credited()
+			== requested.credited() - Money::from_ticks(1));
+	}
+}

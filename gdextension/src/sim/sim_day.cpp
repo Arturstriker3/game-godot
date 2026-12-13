@@ -19,6 +19,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 	core.prologue();
 	// R2c: sonda do dinheiro do mundo por fronteira de fase (env
 	// `OGS_BANK_TRACE`). So leitura: nao muda estado nem regra.
+	// Caca de conservacao: a base do residuo e' o audit no prologo
+	// (`audit_open`), nao o `money_before` somado em double — assim a serie
+	// nao carrega o ruido de re-soma da abertura.
+	double audit_open = 0.0;
+	bool audit_open_set = false;
 	const auto trace_money = [&](const char* name) {
 		if (std::getenv("OGS_BANK_TRACE") == nullptr) {
 			return;
@@ -61,7 +66,11 @@ void tick_day(WorldState& ws, SimCore& core) {
 		// (o escalar `pop.savings` fica defasado ate' o fecho da renda), entao
 		// uma mudanca de `audit_resid` nomeia a fase que cria/destroi dinheiro.
 		const double audit = core.audit_money_total();
-		const double audit_resid = audit - (core.money_before()
+		if (!audit_open_set) {
+			audit_open = audit;
+			audit_open_set = true;
+		}
+		const double audit_resid = audit - (audit_open
 			+ ws.emission_today + ws.bank_money_today);
 		std::fprintf(stdout,
 			"[audit-trace] day=%d tick=%s audit=%.6f audit_resid=%.6f"

@@ -688,21 +688,86 @@ void SimCore::rebuild_indexes(bool full) {
 // escalar fica defasado (a diferenca chega a dezenas de milhoes e nao e'
 // dinheiro criado nem destruido). Serve para medir a conservacao em qualquer
 // fronteira de fase; no fecho do dia o valor coincide com `money_total`.
+//
+// MEDICAO (caca de conservacao): a soma e' HIBRIDA. Os campos que ja' sao
+// `Money` entram em TICKS inteiros (int64): sao valores grandes (poupanca dos
+// estratos, credito pendente, Tesouro) e converte-los para `double` a cada
+// fronteira perde ~0,1 tick por campo; somados em milhares de contas isso
+// virava varios ticks de falso residuo por dia. Os campos ainda em `double`
+// (caixas de firma/servico/banco) entram numa soma COMPENSADA (Neumaier), que
+// preserva a fracao sub-tick e remove so' o erro de re-soma.
+//
+// A soma ingenua em `double` (medicao antiga) media -1,97..+3,68 ticks/dia
+// sem vazamento; a soma so' em ticks arredondava cada conta `double` e voltava
+// a oscilar dezenas de ticks (3 d: +13/-44/+7). A hibrida nao arredonda conta
+// alguma: `Money` e' exato por construcao e `double` conserva a fracao.
 double SimCore::audit_money_total() const {
-	double total = money_total();
+	std::int64_t ticks = 0;
+	double extras = 0.0;
+	double compensation = 0.0;
+	auto add_money = [&ticks](Money amount) { ticks += amount.ticks; };
+	auto add_units = [&extras, &compensation](double value) {
+		const double next = extras + value;
+		compensation += std::abs(extras) >= std::abs(value)
+			? (extras - next) + value : (value - next) + extras;
+		extras = next;
+	};
+	add_money(ws_.transport_cash);
+	add_money(ws_.foreign_cash);
+	add_money(ws_.construction_cash);
+	add_money(ws_.power_cash);
+	for (const PowerPlant& plant : ws_.power_plants) {
+		add_money(plant.cash);
+	}
+	// R1b: Tesouro Nacional em ticks (era `treasury::total_balance`, soma
+	// ingenua de doubles).
+	for (const auto& row : ws_.nation_treasury) {
+		add_money(row.second);
+	}
+	for (const City& city : ws_.cities) {
+		add_money(city.pop.savings);
+		if (!ws_.national_treasury) {
+			add_units(city.firm_cash);
+			add_units(city.service_cash);
+			add_units(city.government_budget);
+		} else {
+			add_units(city.private_total());
+		}
+		add_money(city.capital_income_next);
+		add_money(city.rent_income_next);
+		add_money(city.region.cash);
+	}
+	for (const Group& group : ws_.groups) {
+		add_units(group.cash);
+	}
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		add_money(company.cash);
+	}
+	for (const auto& row : ws_.banks) {
+		add_units(row.second.cash);
+	}
+	for (const auto& row : ws_.deposit_insurance) {
+		add_units(row.second.fund);
+	}
+	for (const ConstructionProject& project : ws_.construction_projects) {
+		add_money(project.reserved);
+	}
+	add_units(city_gov::money_total(ws_));
+	// B4: troca o escalar defasado pela soma dos estratos (mesma correcao do
+	// `money_total`; o escalar ja' entrou acima). Os dois sao `Money`: a
+	// correcao e' exata em ticks.
 	for (const City& city : ws_.cities) {
 		const Pop& pop = city.pop;
 		if (!pop.strata_ready) {
 			continue;
 		}
-		double strata = 0.0;
+		ticks -= pop.savings.ticks;
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			strata += port_to_double(std::max(Money{},
-				pop.stratum_savings[s]));
+			add_money(std::max(Money{}, pop.stratum_savings[s]));
 		}
-		total += strata - port_to_double(pop.savings);
 	}
-	return total;
+	return static_cast<double>(ticks) / static_cast<double>(kMoneyScale)
+		+ extras + compensation;
 }
 
 double SimCore::money_total() const {
@@ -1322,9 +1387,16 @@ void SimCore::phase_accounting() {
 	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): credito de dividendo
 	// (capital_income_next) x debito efetivamente pago pelas firmas/servicos.
 	double debug_dist_gap = 0.0;
+	// Caca de conservacao (diagnostico, so leitura): mede o audit total antes/
+	// depois de CADA cidade nesta fase (env `OGS_ACCOUNTING_TRACE`). Se o
+	// delta por cidade for zero, o residuo da fronteira nao vem da fase.
+	const bool accounting_trace =
+		std::getenv("OGS_ACCOUNTING_TRACE") != nullptr;
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		City& city = ws_.cities[city_index];
+		const double city_audit_before =
+			accounting_trace ? audit_money_total() : 0.0;
 		const std::vector<int>& local_buildings =
 			ws_.buildings_by_city[city_index];
 		std::array<double, kMaxProducts> capacity_by_output{};
@@ -1839,6 +1911,13 @@ void SimCore::phase_accounting() {
 			if (cadence_due(ws_.day, city_index, month_period)) {
 				industry_investment_monthly(city);
 			}
+		}
+		if (accounting_trace) {
+			const double city_delta =
+				(audit_money_total() - city_audit_before) * 10000.0;
+			std::fprintf(stdout,
+				"[accounting-trace] day=%d city=%s delta_ticks=%.4f\n",
+				ws_.day, city.id.c_str(), city_delta);
 		}
 	}
 
