@@ -986,8 +986,13 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 		return out;
 	}
 	const double value_anchor = qty * price;
-	const double local = local_from_anchor(value_anchor,
+	double local = local_from_anchor(value_anchor,
 		target_rate(ws, currency));
+	// B5a (fronteira): a emissao local e' quantizada UMA vez; `emission_today`
+	// (a criacao registrada que o invariante soma) e a posicao do exterior usam
+	// o MESMO `Money` (antes a emissao ficava com a fracao de tick).
+	const Money local_money = port_to_money(local);
+	local = port_to_double(local_money);
 	const std::size_t slot = static_cast<std::size_t>(gold);
 	market.stock -= qty;
 	market.demand += qty;
@@ -1000,7 +1005,7 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 	// gasta: o passivo monetário e a posição do exterior andam juntos (C1).
 	// R3.0 (sonda): emissao local contra reserva gasta (gold_convert).
 	ws.r3.note("gold_convert", city.nation, local);
-	ws.foreign_cash += port_to_money(local);
+	ws.foreign_cash += local_money;
 	// R3e (§3.2.1/7c): a emissao local contra a reserva gasta E' real (ja esta'
 	// em X/M) e passa a entrar em `emission_today`; o BoP publica a
 	// transferencia paga (CA -local) financiada pelo RoW (dF = +local). O swap

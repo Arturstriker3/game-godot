@@ -564,23 +564,43 @@ double pay_dividends(WorldState& ws) {
 		ticker.profit_at_last_dividend = group->profit_total;
 		const double requested = pol.payout_ratio
 			* std::max(0.0, period_profit);
-		const double paid = std::min(requested,
-			std::max(0.0, group->liquid_cash()));
+		// B5a (fronteira): o dividendo e' quantizado UMA vez, limitado ao caixa
+		// liquido do emissor (floor em ticks). Cada destino recebe a sua parte
+		// como `Money` (limitada ao que ainda resta do total) e a sobra exata
+		// fica com o exterior; o emissor debita EXATAMENTE o que foi creditado
+		// (antes o debito era o `double` cru e a carteira externa o arredondado).
+		const Money paid_money = port_to_money_bounded(requested,
+			group->liquid_cash());
+		const double paid = port_to_double(paid_money);
 		ticker.dividend_last = paid;
 		ticker.dividend_day = ws.day;
 		ticker.dividend_limited += std::max(0.0, requested - paid);
-		if (!(paid > 0.0)) {
+		if (paid_money.ticks <= 0) {
 			continue;
 		}
 		const double shares = std::max(ticker.shares, 1e-9);
-		double credited = 0.0;
+		Money remaining = paid_money;
+		const auto take_part = [&remaining](double want) {
+			Money part = port_to_money(want);
+			if (part.ticks < 0) {
+				part = Money{};
+			}
+			if (part > remaining) {
+				part = remaining;
+			}
+			remaining -= part;
+			return part;
+		};
+		Money credited{};
 		// Famílias do estrato alto.
 		const double households = paid * std::clamp(
 			ticker.holdings.households_high / shares, 0.0, 1.0);
 		if (households > 0.0) {
-			const Money household_money = port_to_money(households);
-			credit_households(ws, ticker.nation, household_money);
-			credited += household_money.to_units_double();
+			const Money household_money = take_part(households);
+			if (household_money.ticks > 0) {
+				credit_households(ws, ticker.nation, household_money);
+				credited += household_money;
+			}
 		}
 		// Bancos.
 		for (const auto& holder : ticker.holdings.banks) {
@@ -591,8 +611,11 @@ double pay_dividends(WorldState& ws) {
 			const double amount = paid * std::clamp(holder.second / shares,
 				0.0, 1.0);
 			if (amount > 0.0) {
-				bank_row->second.cash += amount;
-				credited += amount;
+				const Money part = take_part(amount);
+				if (part.ticks > 0) {
+					bank_row->second.cash += port_to_double(part);
+					credited += part;
+				}
 			}
 		}
 		// Grupos.
@@ -604,16 +627,19 @@ double pay_dividends(WorldState& ws) {
 			const double amount = paid * std::clamp(holder.second / shares,
 				0.0, 1.0);
 			if (amount > 0.0) {
-				owner->cash += amount;
-				credited += amount;
+				const Money part = take_part(amount);
+				if (part.ticks > 0) {
+					owner->cash += port_to_double(part);
+					credited += part;
+				}
 			}
 		}
 		// Exterior: a sobra exata fecha a soma (conservação bit-exata).
-		const double foreign = std::max(0.0, paid - credited);
-		if (foreign > 0.0 && ticker.holdings.foreign > 0.0) {
+		if (remaining.ticks > 0 && ticker.holdings.foreign > 0.0) {
+			const double foreign = port_to_double(remaining);
 			// R3.0 (sonda): carteira externa recebe dividendo/juros da bolsa.
 			ws.r3.note("stock_portfolio", ticker.nation, foreign);
-			ws.foreign_cash += port_to_money(foreign);
+			ws.foreign_cash += remaining;
 			// R3e: dividendo/juro pago a carteira externa (renda CA -foreign;
 			// dF = +foreign, X sobe).
 			bop::note_x(ws, ticker.nation, "portfolio_income", foreign,
@@ -630,12 +656,14 @@ double pay_dividends(WorldState& ws) {
 					ws.currencies[static_cast<std::size_t>(code->second)]);
 				exchange.remittance_origin += foreign * parity;
 			}
-			credited += foreign;
+			credited += remaining;
+			remaining = Money{};
 		}
 		// O emissor paga o que foi efetivamente distribuído.
-		group->pay_cash(credited);
-		exchange.dividends_paid += credited;
-		paid_total += credited;
+		const double distributed = port_to_double(credited);
+		group->pay_cash(distributed);
+		exchange.dividends_paid += distributed;
+		paid_total += distributed;
 	}
 	return paid_total;
 }

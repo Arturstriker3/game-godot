@@ -122,16 +122,22 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			// caminho de jogo nao muda; o campo deixa de ser morto.
 			const double floor = br.dividend_cash_floor_ratio
 				* total_deposits(bank);
-			const double payout = std::min(
+			double payout = std::min(
 				std::max(0.0, profit - retain),
 				std::max(0.0, bank.cash - floor));
 			if (payout <= 1e-9) {
 				continue;
 			}
+			// B5a (fronteira): o dividendo e' quantizado UMA vez e o banco
+			// debita EXATAMENTE o `Money` que a contraparte credita. Antes o
+			// caixa saia em `double` cru e o Tesouro/exterior recebia o
+			// arredondado - a diferenca de meio tick ficava no `money_total`.
+			const Money payout_money = port_to_money(payout);
+			payout = port_to_double(payout_money);
 			bool credited = true;
 			if (bank.owner_kind == "state") {
 				if (treasury::enabled(ws)) {
-					treasury::collect(ws, bank.nation, payout);
+					treasury::collect_money(ws, bank.nation, payout_money);
 				} else {
 					City* city = treasury_city(ws, bank.nation);
 					if (city == nullptr) {
@@ -145,12 +151,12 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				if (city == nullptr) {
 					credited = false;
 				} else {
-					credit_households(city->pop, port_to_money(payout));
+					credit_households(city->pop, payout_money);
 				}
 			} else {
 				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 				ws.r3.note("bank_dividend_foreign", bank.nation, payout);
-				ws.foreign_cash += port_to_money(payout);
+				ws.foreign_cash += payout_money;
 				// R3e: renda primaria paga ao exterior (CA -payout), financiada
 				// por X (dF = +payout).
 				bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
@@ -196,7 +202,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 		} else {
 			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 			ws.r3.note("bank_dividend_foreign", bank.nation, payout);
-			ws.foreign_cash += port_to_money(payout);
+			ws.foreign_cash += created;
 			// R3e: renda primaria paga ao exterior (CA -payout; dF = +payout).
 			bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
 				-payout, 0.0);

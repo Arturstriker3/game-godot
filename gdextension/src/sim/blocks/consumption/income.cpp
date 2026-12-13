@@ -34,7 +34,7 @@ void SimCore::phase_income() {
 	// = somas) vão para um scratch por cidade e são reduzidos em ordem crescente
 	// de cidade numa passada serial — a MESMA ordem do loop serial.
 	CityAccumScratch scratch;
-	scratch.foreign.assign(ws_.cities.size(), 0.0);
+	scratch.foreign.assign(ws_.cities.size(), Money{});
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
 	// G4: o buffer de demanda corrente e' runtime; um load o perde e ele
 	// reaquece no primeiro consumo (derivado de fluxo, nao vai ao save).
@@ -163,7 +163,7 @@ void SimCore::phase_income() {
 			}
 		}
 		pop.disposable += pop.external_income;
-		scratch.foreign[city_index] += port_to_double(pop.external_income);
+		scratch.foreign[city_index] += pop.external_income;
 
 		// Necessidade alimentar do dia em toneladas-equivalentes de grão (B3) e
 		// custo EFETIVO da cesta: os preços dos alimentos que a cidade REALMENTE
@@ -892,9 +892,12 @@ void SimCore::phase_income() {
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		// R3.0 (sonda): renda externa de subsistencia -> debito no fantasma.
 		// R3d: com os tetos ligados o debito e o REALIZADO (o que os quintis
-		// receberam), nunca o nominal.
-		const double foreign_paid = grant_caps
-			? grant_paid_city_[city_index] : scratch.foreign[city_index];
+		// receberam), nunca o nominal. B5a: o debito usa o MESMO `Money` que a
+		// cidade creditou (sem round-trip por `double`).
+		const Money foreign_money = grant_caps
+			? port_to_money(grant_paid_city_[city_index])
+			: scratch.foreign[city_index];
+		const double foreign_paid = port_to_double(foreign_money);
 		// R3e (§2.6/§2.7): a renda de subsistencia e' uma LINHA do BoP -
 		// transferencia recebida (+G no CA) financiada pelo fantasma (dF = -G;
 		// X -= G). O piso pago pelo Tesouro e' transferencia DOMESTICA e nao
@@ -905,7 +908,7 @@ void SimCore::phase_income() {
 			ws_.r3.note("subsistence_grant",
 				ws_.cities[city_index].nation, foreign_paid);
 		}
-		ws_.foreign_cash -= port_to_money(foreign_paid);
+		ws_.foreign_cash -= foreign_money;
 		grant_paid_total += foreign_paid;
 		// R3d (§2.7): piso dos 2 quintis inferiores que o teto prendeu -> pago
 		// pelo Tesouro como transferencia DOMESTICA (nao cresce a posicao

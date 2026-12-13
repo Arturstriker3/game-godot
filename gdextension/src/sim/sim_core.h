@@ -45,7 +45,9 @@ inline std::string sane_token(const std::string& text) {
 // (índice da cidade × produto) e reduzidas em ordem crescente de cidade numa
 // passada serial — reproduz a ordem de soma do loop serial original.
 struct CityAccumScratch {
-	std::vector<double> foreign;          // por cidade (saídas p/ o exterior)
+	// B5a: saidas para o exterior em `Money` (ticks) - o valor que a cidade
+	// credita e' o MESMO que o fantasma debita no fecho.
+	std::vector<Money> foreign;            // por cidade (saídas p/ o exterior)
 	std::vector<double> consumed_total;   // cidade × produto
 	std::vector<double> consumed_today;   // cidade × produto
 	std::size_t n_products = 0;
@@ -1389,9 +1391,10 @@ private:
 	ThreadPool& pool();
 	// S16: simula o dia de serviços de uma cidade (passos 1-8, sem abrir/fechar
 	// negócios); grava a saída de divisas da exportação em foreign_slots[sector]
-	// e a poupança acima da reserva de comida (calculada NO TOPO do dia) em
+	// (em `Money`, o MESMO valor creditado ao setor) e a poupança acima da
+	// reserva de comida (calculada NO TOPO do dia) em
 	// savings_surplus_out para a 2ª passada.
-	void services_day(City& city, double* foreign_slots,
+	void services_day(City& city, Money* foreign_slots,
 		double& savings_surplus_out);
 	// S16: abertura/fechamento de negócios em 2ª passada serial (ordem fixa
 	// cidade -> setor), usando o savings_surplus do TOPO do dia (o serial lia a

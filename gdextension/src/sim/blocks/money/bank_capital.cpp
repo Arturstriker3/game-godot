@@ -74,17 +74,21 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 		paid = households.to_units_double();
 	} else {
 		// Capital estrangeiro: sai da posição do exterior (pode ser negativa
-		// por desenho; a C1 já publica `external` assim).
-		paid = amount;
+		// por desenho; a C1 já publica `external` assim). B5a: quantiza UMA
+		// vez; o exterior debita o MESMO `Money` que vira caixa/capital.
+		const Money foreign_money = port_to_money(amount);
+		paid = port_to_double(foreign_money);
 		// R3.0 (sonda): capital estrangeiro de banco (papel `foreign`).
 		ws.r3.note("bank_foreign_capital", nation, paid);
-		ws.foreign_cash -= port_to_money(paid);
+		ws.foreign_cash -= foreign_money;
 		// R3e: capital estrangeiro e' entrada de capital (KA +paid), financiada
 		// pelo fantasma (dF = -paid; X cai).
 		bop::note_x(ws, nation, "bank_foreign_capital", -paid, 0.0, paid);
 	}
 	Bank& bank = ensure(ws, nation, role);
-	// B5a: caixa e claim do dono com o MESMO valor quantizado.
+	// B5a: caixa e claim do dono com o MESMO valor quantizado. No caminho
+	// estrangeiro `paid` ja' e' o `port_to_double` de `foreign_money`, entao
+	// esta porta devolve os mesmos ticks (sem segunda quantizacao efetiva).
 	const Money injected = port_to_money(paid);
 	paid = port_to_double(injected);
 	bank.cash += paid;

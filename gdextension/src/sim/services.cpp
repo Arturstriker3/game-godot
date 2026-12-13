@@ -45,9 +45,10 @@ void SimCore::phase_services() {
 	// própria cidade e nas suas construções; lê só dados globais imutáveis no
 	// dia). A única saída global é a exportação de divisas (ws_.foreign_cash,
 	// subtração) — vai para um scratch por cidade×setor e é reduzida em ordem
-	// crescente de cidade E setor (a MESMA ordem do loop serial).
-	std::vector<double> foreign_scratch(
-		ws_.cities.size() * kMaxServiceSectors, 0.0);
+	// crescente de cidade E setor (a MESMA ordem do loop serial). B5a: o scratch
+	// é `Money` (ticks): o setor credita e o exterior debita o MESMO valor.
+	std::vector<Money> foreign_scratch(
+		ws_.cities.size() * kMaxServiceSectors, Money{});
 	// O savings_surplus do TOPO do dia (antes de o passo 6 reduzir estoques de
 	// comida) é o que o serial usava no `finance_base` da abertura; guardamos
 	// por cidade para a 2ª passada reproduzir exatamente o mesmo valor.
@@ -65,9 +66,12 @@ void SimCore::phase_services() {
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
-			const double exported = foreign_scratch[
+			// B5a: o scratch ja' esta' em ticks; a leitura dupla usa a mesma
+			// conversao de display.
+			const Money exported_money = foreign_scratch[
 				city_index * kMaxServiceSectors
 				+ static_cast<std::size_t>(sector)];
+			const double exported = port_to_double(exported_money);
 			// R3.0 (sonda): exportacao de servicos ao fantasma, por nacao e
 			// setor (id do catalogo; indice fora do catalogo usa "s<N>").
 			if (ws_.r3.enabled && exported != 0.0) {
@@ -81,7 +85,7 @@ void SimCore::phase_services() {
 				ws_.r3.note_service_export(ws_.cities[city_index].nation,
 					sector_id, exported);
 			}
-			ws_.foreign_cash -= port_to_money(exported);
+			ws_.foreign_cash -= exported_money;
 			// R3e: servico exportado ao fantasma = credito de servicos no CA,
 			// financiado por X. Com `services_grant` a exportacao passa a ter
 			// comprador real e este valor e' 0.
@@ -803,7 +807,7 @@ void SimCore::seed_services_demand() {
 	ws_.services_demand_ready = true;
 }
 
-void SimCore::services_day(City& city, double* foreign_slots,
+void SimCore::services_day(City& city, Money* foreign_slots,
 		double& savings_surplus_out) {
 	if (!ws_.services_loaded || ws_.service_sectors.empty()) {
 		return;
@@ -1033,9 +1037,15 @@ void SimCore::services_day(City& city, double* foreign_slots,
 				revenue / units;  // preco x competitividade x (1 - tarifa)
 			continue;
 		}
-		city.service_export_revenue += revenue;
-		city.service_receive(revenue);
-		foreign_slots[sector] += revenue;
+		// B5a (fronteira): a receita da exportacao e' quantizada UMA vez; o
+		// setor credita e o exterior debita o MESMO `Money` (antes o credito
+		// ficava com a fracao de tick e a divisa saia arredondada).
+		const Money export_money = port_to_money(revenue);
+		const double export_revenue = port_to_double(export_money);
+		sector_export_revenue[sector] = export_revenue;
+		city.service_export_revenue += export_revenue;
+		city.service_receive(export_revenue);
+		foreign_slots[sector] += export_money;
 	}
 
 	// 5. Mercados: demanda em unidades = dinheiro / preço. A receita só é

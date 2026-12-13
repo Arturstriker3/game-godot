@@ -41,7 +41,10 @@ void SimCore::phase_raw() {
 	// serial original (que já percorria as cidades em ordem).
 	const std::size_t n_cities = ws_.cities.size();
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
-	std::vector<double> foreign_scratch(n_cities * n_products, 0.0);
+	// B5a: a exportacao acumula em `Money` (ticks), nao em `double`. O valor
+	// quantizado no lote e' o MESMO que a firma recebe, que a receita registra
+	// e que o exterior debita no fecho - nenhuma ponta fica com fracao de tick.
+	std::vector<Money> foreign_scratch(n_cities * n_products, Money{});
 	std::vector<double> consumed_total_scratch(n_cities * n_products, 0.0);
 	std::vector<double> consumed_today_scratch(n_cities * n_products, 0.0);
 
@@ -87,7 +90,7 @@ void SimCore::phase_raw() {
 				city.exported[product] += sold;
 				city.export_value[product] += revenue_money;
 				foreign_scratch[city_index * n_products
-					+ static_cast<std::size_t>(product)] += revenue;
+					+ static_cast<std::size_t>(product)] += revenue_money;
 				consumed_total_scratch[city_index * n_products
 					+ static_cast<std::size_t>(product)] += sold;
 				consumed_today_scratch[city_index * n_products
@@ -101,26 +104,24 @@ void SimCore::phase_raw() {
 	// loop serial original).
 	for (std::size_t city_index = 0; city_index < n_cities; ++city_index) {
 		for (int product = 0; product < ws_.products; ++product) {
+			const std::size_t slot = city_index * n_products
+				+ static_cast<std::size_t>(product);
+			// B5a: o `Money` ja' quantizado no lote e' o que o exterior debita.
+			const Money export_money = foreign_scratch[slot];
+			const double export_units = port_to_double(export_money);
 			// R3.0 (sonda): exportacao de bens ao fantasma (sem comprador
 			// real). Valor e quantidade do mesmo slot do scratch.
 			if (ws_.r3.enabled) {
-				const std::size_t slot = city_index * n_products
-					+ static_cast<std::size_t>(product);
 				ws_.r3.note_export_phantom(ws_.cities[city_index].nation,
 					ws_.product_names[static_cast<std::size_t>(product)],
-					foreign_scratch[slot], consumed_today_scratch[slot]);
+					export_units, consumed_today_scratch[slot]);
 			}
-			ws_.foreign_cash -= port_to_money(foreign_scratch[city_index * n_products
-				+ static_cast<std::size_t>(product)]);
+			ws_.foreign_cash -= export_money;
 			// R3e: a exportacao ao fantasma e' credito de bens no CA,
 			// financiada por X (dF = -valor). Com `world_trade` o bloco acima
 			// nao roda e o valor e' 0.
 			bop::note_x(ws_, ws_.cities[city_index].nation,
-				"goods_export_phantom",
-				-foreign_scratch[city_index * n_products
-					+ static_cast<std::size_t>(product)],
-				foreign_scratch[city_index * n_products
-					+ static_cast<std::size_t>(product)], 0.0);
+				"goods_export_phantom", -export_units, export_units, 0.0);
 			ws_.consumed_total[product] += consumed_total_scratch[city_index * n_products
 				+ static_cast<std::size_t>(product)];
 			ws_.consumed_today[product] += consumed_today_scratch[city_index * n_products
