@@ -75,6 +75,11 @@ bool enabled(const WorldState& ws);
 // caixa do pagador (familia/firma/servico); esta funcao so move a contraparte.
 void collect(WorldState& ws, const std::string& nation, double amount);
 
+// B4 final: porta `Money` da mesma receita. O chamador que ja' tem o valor em
+// ticks (o rateio por nacao do `reconcile`) credita este MESMO `Money`, sem
+// uma segunda quantizacao entre o debito e a contraparte.
+void collect_money(WorldState& ws, const std::string& nation, Money amount);
+
 // Usinas privadas: lucro da campeã estatal entra no Tesouro como DIVIDENDO,
 // não como imposto. Mantém a identidade nova
 // `collected + dividends == spent + balance` sem poluir a arrecadação.
@@ -121,6 +126,13 @@ void absorb_public_cash(WorldState& ws);
 // Estado) em vez de anular a despesa nao paga (o que criava dinheiro - QA
 // private_plants, sonda 10 d). A dotacao do mes seguinte segue nascendo de
 // max(0, saldo).
+//
+// Fecho conservativo (B4 final): o total de cada ponta (gasto, receita) e'
+// somado no MUNDO e quantizado para ticks UMA vez; a cota de cada nacao e,
+// depois, de cada cidade vem de `split_largest_remainder` (cada tick
+// excedente vai para alguem; a soma das partes e' o total exato). Nenhuma
+// cidade/nacao re-quantiza a sua fracao: o Tesouro move exatamente o total
+// quantizado e o residuo do fecho fica limitado a meio tick por chamada.
 double reconcile(WorldState& ws);
 
 // Zera os contadores regionais (ao desligar a flag). O Tesouro fica intacto:

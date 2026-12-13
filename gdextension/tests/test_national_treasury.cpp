@@ -569,3 +569,92 @@ TEST_CASE("B4: contador municipal debita em ticks e nunca fica negativo") {
 	CHECK(city.government_budget == Approx(0.00007));
 	CHECK(city.government_budget >= 0.0);
 }
+
+TEST_CASE("R1b: fecho quantiza o total uma vez e rateia por maior-resto") {
+	// Duas cidades da MESMA nacao com gasto fracionario de 0,5 tick cada. O
+	// fecho antigo quantizava cidade a cidade: 1 tick + 1 tick = 2 ticks para
+	// um gasto que soma 1 tick, ou seja, criava dinheiro. O fecho novo soma o
+	// total, converte UMA vez (1 tick) e entrega a cota ao maior resto: a soma
+	// das partes e' o total exato.
+	ogs::test::PocketWorld world;
+	world.ws.city_gov.resize(world.ws.cities.size());
+	enable_treasury(world, 0.0);
+	ogs::treasury::collect(world.ws, "AAA", 1000.0);
+	ogs::treasury::start_month(world.ws);
+	const double treasury_before = ogs::treasury::balance(world.ws, "AAA");
+	for (ogs::City& city : world.ws.cities) {
+		city.regional_budget_open_services = city.government_budget;
+		city.government_budget -= 0.00005;  // 0,5 tick por cidade
+	}
+	const double spent = ogs::treasury::reconcile(world.ws);
+	// Total da nacao = 0,0001 = 1 tick, debitado UMA vez.
+	CHECK(ogs::port_to_money(spent).ticks == 1);
+	CHECK(ogs::port_to_money(
+		treasury_before - ogs::treasury::balance(world.ws, "AAA")).ticks
+		== 1);
+	// Cada cidade recebeu uma cota INTEIRA em ticks e a soma e' o total.
+	const ogs::Money first = ogs::port_to_money(
+		world.ws.cities[0].regional_budget_spent_month);
+	const ogs::Money second = ogs::port_to_money(
+		world.ws.cities[1].regional_budget_spent_month);
+	CHECK((first + second).ticks == 1);
+	CHECK(ogs::port_to_double(first)
+		== world.ws.cities[0].regional_budget_spent_month);
+	CHECK(ogs::port_to_double(second)
+		== world.ws.cities[1].regional_budget_spent_month);
+	// Empate de fracao: o tick excedente vai para o menor indice.
+	CHECK(first.ticks == 1);
+	CHECK(second.ticks == 0);
+	// Nada re-quantizado: o debito do Tesouro e' exatamente a soma do gasto
+	// em ticks (residuo conservativo do fecho = 0).
+	CHECK(ogs::treasury::balance(world.ws, "AAA")
+		== Approx(treasury_before - 0.0001).epsilon(1e-12));
+
+	// Receita publica: a MESMA regra na outra ponta. Duas cidades com 0,5 tick
+	// de receita somam 1 tick; o fecho credita 1 tick (antes 0,4 + 0,4 virava
+	// 0 e o dinheiro sumia do Tesouro).
+	ogs::test::PocketWorld revenue;
+	revenue.ws.city_gov.resize(revenue.ws.cities.size());
+	enable_treasury(revenue, 0.0);
+	ogs::treasury::collect(revenue.ws, "AAA", 1000.0);
+	ogs::treasury::start_month(revenue.ws);
+	const double collected_before = revenue.ws.treasury_collected_total;
+	for (ogs::City& city : revenue.ws.cities) {
+		city.regional_budget_open_services = city.government_budget;
+		city.government_budget += 0.00005;  // 0,5 tick de receita
+	}
+	CHECK(ogs::treasury::reconcile(revenue.ws) == Approx(0.0));
+	CHECK(ogs::port_to_money(revenue.ws.treasury_collected_total
+		- collected_before).ticks == 1);
+	// Receita nao aumenta a dotacao: o contador volta ao valor de abertura.
+	for (const ogs::City& city : revenue.ws.cities) {
+		CHECK(city.government_budget
+			== Approx(city.regional_budget_open_services));
+	}
+
+	// Tercao cruzado: uma cidade em AAA e outra em BBB, 0,5 tick cada. Duas
+	// quantizacoes por nacao dariam 1 + 1 = 2 ticks; o total do mundo e' 1
+	// tick e o rateio entrega esse tick a UMA das nacoes (soma exata).
+	ogs::test::PocketWorld cross;
+	cross.ws.cities[1].id = "BBB-C1";
+	cross.ws.cities[1].nation = "BBB";
+	cross.ws.cities[1].home_nation = "BBB";
+	cross.ws.city_gov.resize(cross.ws.cities.size());
+	enable_treasury(cross, 0.0);
+	ogs::treasury::collect(cross.ws, "AAA", 1000.0);
+	ogs::treasury::collect(cross.ws, "BBB", 1000.0);
+	ogs::treasury::start_month(cross.ws);
+	const double world_before = cross.core.money_total();
+	for (ogs::City& city : cross.ws.cities) {
+		city.regional_budget_open_services = city.government_budget;
+		city.government_budget -= 0.00005;
+	}
+	CHECK(ogs::port_to_money(ogs::treasury::reconcile(cross.ws)).ticks == 1);
+	CHECK(ogs::port_to_money(world_before - cross.core.money_total()).ticks
+		== 1);
+	const ogs::Money cross_first =
+		ogs::port_to_money(cross.ws.cities[0].regional_budget_spent_month);
+	const ogs::Money cross_second =
+		ogs::port_to_money(cross.ws.cities[1].regional_budget_spent_month);
+	CHECK((cross_first + cross_second).ticks == 1);
+}
