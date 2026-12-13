@@ -4,6 +4,7 @@
 // `trade.cpp`: nenhuma linha do corpo foi reescrita, renomeada ou reordenada.
 #include "../../sim_core.h"
 #include "market_internal.h"
+#include "trade_payment.h"
 
 #include "../../bop.h"
 #include "../../goods_seed.h"
@@ -440,64 +441,76 @@ void SimCore::trade_goods() {
 				if (paid <= 1e-9) {
 					continue;
 				}
-				if (savings_share > 0.0) {
-					charge_households(buyer_city.pop, savings_share);
-				}
 				const double goods_value = amount * offer.origin_anchor;
 				const double freight = amount * offer.unit_freight;
 				const double tariff_paid = amount * offer.unit_tariff;
-				// B4: quantiza UMA vez cada componente; o pagador (caixa ainda
-				// double) e o acumulador/index do bloco usam os mesmos ticks.
-				const Money goods_money = port_to_money(goods_value);
-				const Money freight_money = port_to_money(freight);
-				const Money tariff_money = port_to_money(tariff_paid);
-				buyer_city.trade_firm_pay(abroad, firm_share,
+				// B4 (fix dia-0): o lote inteiro passa UMA vez pela porta de
+				// ticks (bens + frete + tarifa) e os pagadores debitam EXATAMENTE
+				// esse total. As duas reparticoes sao por maior-resto (soma
+				// exata) e a fatia do governo fica presa ao orcamento em ticks.
+				const market::TradePayment payment =
+					market::split_trade_payment(paid, goods_value, freight,
+						tariff_paid, firm_share, gov_share, savings_share,
+						buyer_city.government_budget);
+				if (payment.credited().ticks <= 0) {
+					continue;
+				}
+				if (payment.savings.ticks > 0) {
+					charge_households(buyer_city.pop,
+						port_to_double(payment.savings));
+				}
+				buyer_city.trade_firm_pay(abroad,
+					port_to_double(payment.firm),
 					abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 				if (buyer_city.r1_diag && abroad) {
 					// R1a (t163): comercio internacional do dia (valor de origem).
 					buyer_city.r1_import_abroad += goods_value;
 					seller.r1_export_abroad += goods_value;
 				}
-				buyer_city.government_budget -= gov_share;
-				seller.firm_receive(port_to_double(goods_money));
+				buyer_city.government_budget -=
+					port_to_double(payment.government);
+				seller.firm_receive(port_to_double(payment.goods));
 				// R3b: frete ao dono da frota (origem do embarque) com a flag;
 				// OFF, o caminho historico (comprador credita a si mesmo).
-				settle_freight(buyer_city, seller, freight_money);
-				buyer_city.government_budget += port_to_double(tariff_money);
-				buyer_city.tariff_revenue += tariff_money;
+				settle_freight(buyer_city, seller, payment.freight);
+				buyer_city.government_budget += port_to_double(payment.tariff);
+				buyer_city.tariff_revenue += payment.tariff;
 
 				seller.markets[product].stock -= amount;
 				seller.markets[product].desired += amount;
 				seller.markets[product].demand += amount;
 				seller.markets[product].sold += amount;
 				seller.markets[product].effective += amount;
-				seller.revenue_by_product[product] += goods_money;
+				seller.revenue_by_product[product] += payment.goods;
 				seller.exported[product] += amount;
-				seller.export_value[product] += goods_money;
+				seller.export_value[product] += payment.goods;
 				// R3.0 (sonda): comercio internacional de bens (FOB, frete e
 				// tarifa do comprador) para o futuro BoP.
 				if (ws_.r3.enabled && abroad) {
 					const std::string& product_id =
 						ws_.product_names[static_cast<std::size_t>(product)];
 					ws_.r3.note_export_real(seller.nation, product_id,
-						port_to_double(goods_money), amount);
+						port_to_double(payment.goods), amount);
 					ws_.r3.note_import_real(buyer_city.nation, product_id,
-						port_to_double(goods_money), amount);
+						port_to_double(payment.goods), amount);
 					ws_.r3.note("goods_export_fob", seller.nation,
-						port_to_double(goods_money));
+						port_to_double(payment.goods));
 					ws_.r3.note("goods_import_fob", buyer_city.nation,
-						port_to_double(goods_money));
+						port_to_double(payment.goods));
 					ws_.r3.note("freight_cross_border", buyer_city.nation,
-						port_to_double(freight_money));
+						port_to_double(payment.freight));
 					ws_.r3.note("tariff_cross_border", buyer_city.nation,
-						port_to_double(tariff_money));
+						port_to_double(payment.tariff));
 				}
 				// R3e: par de CA FOB (soma zero; domestico cancela).
-				bop::note_ca(ws_, seller.nation, port_to_double(goods_money));
-				bop::note_ca(ws_, buyer_city.nation, -port_to_double(goods_money));
+				bop::note_ca(ws_, seller.nation,
+					port_to_double(payment.goods));
+				bop::note_ca(ws_, buyer_city.nation,
+					-port_to_double(payment.goods));
 				buyer_city.imported[product] += amount;
-				buyer_city.import_value[product] += goods_money + freight_money;
-				buyer_city.import_freight[product] += freight_money;
+				buyer_city.import_value[product] +=
+					payment.goods + payment.freight;
+				buyer_city.import_freight[product] += payment.freight;
 
 				TradeOrder order;
 				order.from_city = seller.id;
@@ -513,7 +526,7 @@ void SimCore::trade_goods() {
 				order.origin_price = offer.origin_anchor
 					/ std::max(1e-9, fx_rate(seller.nation));
 				order.origin_price_anchor = offer.origin_anchor;
-				order.tariff = port_to_double(tariff_money);
+				order.tariff = port_to_double(payment.tariff);
 				order.delivered_price = offer.delivered;
 				order.fx_rate = fx_rate(buyer_city.nation);
 				order.seller_fx_rate = fx_rate(seller.nation);

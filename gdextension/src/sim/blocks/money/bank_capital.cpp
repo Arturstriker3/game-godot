@@ -405,7 +405,12 @@ void sweep_deposits(WorldState& ws) {
 			continue;
 		}
 		// B5a: claim do grupo, caixa do banco e D_f com o MESMO `Money`.
-		const Money ticks = port_to_money(value);
+		// B4 (fix dia-0): o sweep debita o caixa `double` do grupo. A parcela
+		// quantizada usa o MESMO `Money` nos dois lados e nunca passa de
+		// floor(caixa) em ticks - `port_to_money` arredondava o excesso PARA
+		// CIMA e deixava o caixa negativo em fracao de tick (sonda
+		// b5_branch10: G-*-electronics, -0,000038 etc.).
+		const Money ticks = port_to_money_bounded(value, group.cash);
 		const double moved = port_to_double(ticks);
 		group.cash -= moved;
 		group.bank_deposit += ticks;

@@ -392,6 +392,49 @@ TEST_CASE("R2a: funding do grupo entra no claim e o sweep e' conservativo") {
 	}
 }
 
+TEST_CASE("B4: sweep do grupo com caixa fracionario nunca deixa o caixa negativo") {
+	ogs::test::PocketWorld world;
+	enable_banks(world, true, true);
+	present(world, ogs::bank::kRolePublic);
+
+	REQUIRE(!world.ws.groups.empty());
+	ogs::Group& group = world.ws.groups.front();
+	// O Sheet le `paid_wages + paid_opex` dos predios do grupo: fixa o custo
+	// diario medido para o float de 5 dias ser deterministico.
+	bool measured = false;
+	for (ogs::Building& building : world.ws.buildings) {
+		if (building.owner == "national:" + group.id && !measured) {
+			building.paid_wages = 1.0;
+			measured = true;
+		}
+	}
+	REQUIRE(measured);
+	const std::vector<ogs::balance::GroupSheet> sheets =
+		ogs::balance::group_sheets(world.ws);
+	REQUIRE(sheets.size() == world.ws.groups.size());
+	const double cost = std::max(0.0, sheets.front().daily_cost);
+	REQUIRE(cost > 1e-9);
+	// Sonda b5_branch10 (dia 0): o grupo fica com 5 dias de float + 4,612
+	// ticks de excesso. O portao antigo arredondava o excesso PARA CIMA (5
+	// ticks) e o caixa terminava em -0,38 tick.
+	group.cash = 5.0 * cost + 0.0004612;
+	const double before = group.cash;
+	const ogs::Money deposit_before = group.bank_deposit;
+	const double money_before = world.core.money_total();
+
+	ogs::bank::sweep_deposits(world.ws);
+
+	const ogs::Money spent_money = group.bank_deposit - deposit_before;
+	const double spent = ogs::port_to_double(spent_money);
+	CHECK(group.cash >= 0.0);
+	// O teto e' floor(caixa) em ticks: o debito nunca passa do saldo e o
+	// caixa final e' EXATAMENTE o saldo menos o Money creditado no banco.
+	CHECK(spent <= before);
+	CHECK(group.cash == before - spent);
+	CHECK(spent_money.ticks == 5);
+	CHECK(world.core.money_total() == Approx(money_before));
+}
+
 TEST_CASE("R2a: capitalizacao publica mensal (piso, ticket e deferral)") {
 	SUBCASE("publico = 0 no dia 0 e alvo vem do seed") {
 		ogs::test::PocketWorld world;
@@ -3191,4 +3234,45 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 				+ world.ws.bank_money_today));
 		check_all_banks(world, "S12.6-C dia");
 	}
+}
+
+// B4 (fix conservacao em ticks): o saque do CLAIM e' quantizado a tick, entao
+// quem paga com `Group::pay_cash`/`City::firm_pay` so' pode creditar a
+// contraparte com o valor EFETIVO devolvido. Antes, `crisis::debit_owner`,
+// `crisis::debit_plant_owner` e `b2b_debit_owner` devolviam o valor PEDIDO (nao
+// quantizado) e cada lote deixava ate' meio tick em circulacao: a sonda de 2
+// dias da branch money/int64 acusava ~151 ticks/dia na camada mundial (4 mil
+// lotes). O caso exato: claim de 10 coberto por 1/30 do funding (10 * 1/30 =
+// 0,33333...) - 3333 ticks, nao 0,333333...
+TEST_CASE("B4: debito do claim devolve o EFETIVO e conserva em ticks") {
+	ogs::test::PocketWorld world;
+	enable_banks(world, true, true);
+	ogs::Bank& bank = present(world, ogs::bank::kRolePrivate);
+	REQUIRE(!world.ws.groups.empty());
+	ogs::Group& group = world.ws.groups.front();
+	group.cash = 0.0;                       // paga SO' pelo claim
+	group.bank_deposit = ogs::port_to_money(10.0);
+	group.deposit_bank_id = bank.id;
+	bank.deposits_funding = ogs::port_to_money(30.0);
+	bank.cash = 1.0;                        // cobre 1/30 do funding
+	ogs::deposit::link(world.ws);
+	ogs::PowerPlant plant;
+	plant.id = "AAA_PLANT_B4";
+	plant.owner_group = group.id;
+	plant.city_index = 0;
+	world.ws.power_plants.push_back(plant);
+	world.core.rebuild_indexes();
+	ogs::City& city = world.ws.cities.front();
+
+	const double money_before = world.core.money_total();
+	const double paid = ogs::crisis::debit_plant_owner(world.ws, city,
+		world.ws.power_plants.back(), 1.0);
+	// 10 * 1/30 = 0,3333... -> a carteira de ticks debita 3333 ticks.
+	CHECK(paid == Approx(0.3333));
+	CHECK(ogs::port_to_money(paid).ticks == 3333);
+	// O devolvido e' exatamente o que saiu do dinheiro do mundo.
+	CHECK(std::abs(world.core.money_total() - (money_before - paid)) < 1e-9);
+	// Quem credita o devolvido fecha a soma exata (sem meio tick).
+	city.firm_receive(paid);
+	CHECK(std::abs(world.core.money_total() - money_before) < 1e-9);
 }

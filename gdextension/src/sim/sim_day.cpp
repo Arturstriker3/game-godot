@@ -55,6 +55,18 @@ void tick_day(WorldState& ws, SimCore& core) {
 			ws.day, name, core.money_total(), ws.emission_today,
 			ws.bank_money_today, pending, budget, treasury, resid,
 			debug_due, core.money_total() - debug_due);
+		// B4 (diagnostico, so leitura): residuo com a poupanca por estrato.
+		// `audit` acompanha o dinheiro de verdade em qualquer fronteira de fase
+		// (o escalar `pop.savings` fica defasado ate' o fecho da renda), entao
+		// uma mudanca de `audit_resid` nomeia a fase que cria/destroi dinheiro.
+		const double audit = core.audit_money_total();
+		const double audit_resid = audit - (core.money_before()
+			+ ws.emission_today + ws.bank_money_today);
+		std::fprintf(stdout,
+			"[audit-trace] day=%d tick=%s audit=%.6f audit_resid=%.6f"
+			" tick_resid=%.6f\n",
+			ws.day, name, audit, audit_resid,
+			audit_resid * 10000.0);
 		core.debug_money_buckets(name);
 	};
 	trace_money("prologue");

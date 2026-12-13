@@ -215,6 +215,11 @@ double reconcile(WorldState& ws) {
 	double debug_neg_services = 0.0;
 	double debug_neg_works = 0.0;
 	std::string debug_neg_id;
+	// B4 (diagnostico, so leitura): resto de arredondamento por cidade. O
+	// Tesouro e' um ledger de ticks (`cash -= port_to_money(paid)`), mas a
+	// contraparte recebeu o `spent` em `double` no ato do gasto; a diferenca
+	// `paid - round(paid)` fica em circulacao. Soma do dia = residuo.
+	double debug_round = 0.0;
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
 		// Contadores sao o restante da dotacao do mes; nunca negativos.
@@ -253,6 +258,7 @@ double reconcile(WorldState& ws) {
 			// dotacao do mes seguinte nasce de max(0, saldo), como antes.
 			const double paid = spent;
 			cash -= port_to_money(paid);
+			debug_round += paid - port_to_double(port_to_money(paid));
 			city.regional_budget_spent_month += paid;
 			city.regional_budget_spent_total += paid;
 			ws.treasury_spent_total += paid;
@@ -262,6 +268,7 @@ double reconcile(WorldState& ws) {
 			// Receita publica do intervalo: entra no Tesouro e NAO aumenta a
 			// dotacao do mes (o limite e um teto, nao uma carteira).
 			collect(ws, city.nation, -spent);
+			debug_round += -spent - port_to_double(port_to_money(-spent));
 			debug_collected += -spent;
 			city.government_budget = city.regional_budget_open_services;
 			if (index < count) {
@@ -278,10 +285,12 @@ double reconcile(WorldState& ws) {
 		std::fprintf(stdout,
 			"[treasury-trace] day=%d reconcile collected=%.6f paid=%.6f"
 			" deferred=%.6f spent_total=%.6f neg_services=%.6f"
-			" neg_works=%.6f neg_id=%s balance=%.6f\n",
+			" neg_works=%.6f neg_id=%s balance=%.6f round=%.9f"
+			" round_ticks=%.2f\n",
 			ws.day, debug_collected, debug_paid, debug_deferred,
 			spent_total, debug_neg_services, debug_neg_works,
-			debug_neg_id.c_str(), total_balance(ws));
+			debug_neg_id.c_str(), total_balance(ws), debug_round,
+			debug_round * 10000.0);
 	}
 	return spent_total;
 }

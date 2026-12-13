@@ -143,16 +143,17 @@ double debit_owner(WorldState& ws, City& city, Building& building,
 	}
 	if (building.owner == "private") {
 		const double paid = std::min(amount, std::max(0.0, city.firm_liquidity()));
-		city.firm_pay(paid);
-		return paid;
+		// B4 (fix conservacao): devolve o EFETIVO de `firm_pay` (o saque do
+		// claim e' quantizado a tick); o chamador credita o devolvido.
+		return city.firm_pay(paid);
 	}
 	Group* group = owner_group(ws, building);
 	if (group == nullptr) {
 		return 0.0;
 	}
 	const double paid = std::min(amount, std::max(0.0, group->liquid_cash()));
-	group->pay_cash(paid);
-	return paid;
+	// B4 (fix conservacao): idem `debit_owner` - quem credita usa o efetivo.
+	return group->pay_cash(paid);
 }
 
 void credit_owner(WorldState& ws, City& city, Building& building,
@@ -819,8 +820,8 @@ double debit_plant_owner(WorldState& ws, City& city, PowerPlant& plant,
 		return 0.0;
 	}
 	const double paid = std::min(amount, std::max(0.0, group->liquid_cash()));
-	group->pay_cash(paid);
-	return paid;
+	// B4 (fix conservacao): devolve o EFETIVO de `pay_cash` (claim quantizado).
+	return group->pay_cash(paid);
 }
 
 namespace {

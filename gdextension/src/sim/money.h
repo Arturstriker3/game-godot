@@ -162,6 +162,24 @@ inline Money port_to_money(double units) { return Money::from_units_double(units
 
 inline double port_to_double(Money amount) { return amount.to_units_double(); }
 
+// Debito de um estagio `double` contra um caixa/saldo `double`. `port_to_money`
+// arredonda ao tick mais proximo (0,5 para longe do zero), entao debitar
+// `port_to_double(port_to_money(min(x, caixa)))` deixa ate meio tick NEGATIVO
+// quando `x` encosta no saldo (sonda b5_branch10, dia 0: sweep de deposito dos
+// grupos de eletronicos). Esta porta limita a parcela a floor(caixa) em ticks:
+// o pagador fica com a fracao de tick, o caixa nunca negativa e a contraparte
+// usa o MESMO `Money` (porta unica, sem segunda quantizacao).
+inline Money port_to_money_bounded(double units, double cash_available) {
+	Money amount = port_to_money(units);
+	if (amount.ticks < 0) {
+		amount = Money{};
+	}
+	const double cash = std::isfinite(cash_available)
+		? std::max(0.0, cash_available) : 0.0;
+	const Money limit = Money::from_units_floor(cash);
+	return amount.ticks > limit.ticks ? limit : amount;
+}
+
 // ---------------------------------------------------------------------------
 // Comparacao exata sobre ticks.
 // ---------------------------------------------------------------------------

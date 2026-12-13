@@ -1337,6 +1337,13 @@ public:
 
 	// Dinheiro antes do tick (para a fase de invariantes, ainda na fachada).
 	double money_before() const { return money_before_; }
+	// B4 (diagnostico, so leitura): `money_total` com a poupanca por ESTRATO
+	// no lugar do escalar `pop.savings`. Durante o dia os salarios entram em
+	// `pop.stratum_savings[]` e o escalar so' e' recomposto no fecho da renda;
+	// medir a conservacao por fronteira de fase com o escalar mostra uma
+	// oscilacao de dezenas de milhoes que NAO e' dinheiro criado. No fecho do
+	// dia os dois valores coincidem (o escalar e' a soma dos estratos).
+	double audit_money_total() const;
 	// Preços de abertura (para a fase de clamp, ainda na fachada).
 	const std::vector<std::vector<double>>& open_prices() const { return open_prices_; }
 

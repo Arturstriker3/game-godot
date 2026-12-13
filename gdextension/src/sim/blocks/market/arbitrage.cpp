@@ -308,17 +308,37 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		if (paid <= 1e-9) {
 			return out;
 		}
+		// B4 (fix dia-0): cada perna e' quantizada UMA vez e presa ao caixa
+		// double do pagador (floor). O valor debitado e' exatamente o `Money`
+		// que a liquidacao credita - antes a soma em double deixava residuo
+		// de fracao de tick por lote (o gate de conservacao reprovava).
+		const Money firm_money = port_to_money_bounded(firm_share, firm_room);
+		const Money gov_money = port_to_money_bounded(gov_share, gov_room);
+		buyer.trade_firm_pay(false, port_to_double(firm_money),
+			City::kR1TradeDomestic);
+		buyer.government_budget -= port_to_double(gov_money);
+		paid = port_to_double(firm_money) + port_to_double(gov_money);
+		if (paid <= 1e-9) {
+			return out;
+		}
 		// O valor efetivamente pago vira a quantidade (conservacao ao
 		// centavo), como na R3a.
 		if (paid < total_cost - 1e-9 && offer.delivered > 0.0) {
 			settled_amount = paid / offer.delivered;
 		}
-		buyer.trade_firm_pay(false, firm_share, City::kR1TradeDomestic);
-		buyer.government_budget -= gov_share;
 	} else {
 		// Caixa PRIVADO do comprador (sub-saldo de firmas + claim sacavel),
-		// `trade_firm_pay` com o fluxo R1 da origem.
-		paid = buyer.trade_firm_pay(abroad, total_cost,
+		// `trade_firm_pay` com o fluxo R1 da origem. B4 (fix dia-0): o
+		// pedido passa UMA vez pela porta de ticks (nunca acima do caixa
+		// disponivel) e o debito em double e' o mesmo `Money` creditado.
+		const double firm_room_pay = params.cap_by_payable
+			? buyer.trade_firm_room(abroad) : total_cost;
+		const Money request = port_to_money_bounded(total_cost,
+			firm_room_pay);
+		if (request.ticks <= 0) {
+			return out;
+		}
+		paid = buyer.trade_firm_pay(abroad, port_to_double(request),
 			abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 		if (paid <= 1e-9) {
 			return out;
@@ -344,8 +364,12 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		return out;
 	}
 	Money goods_money = port_to_money(goods_value);
-	Money freight_money = params.freight_from_unit
-		? port_to_money(freight) : port_to_money(paid) - goods_money;
+	// B4 (fix dia-0): o frete absorve o residuo em ticks, entao
+	// `goods_money + freight_money == port_to_money(paid)` EXATO qualquer que
+	// seja a fonte do frete (unitaria na R3, residuo na arbitragem). Antes os
+	// dois componentes arredondavam de forma independente e o lote deixava
+	// ate 1 tick de residuo no ledger.
+	Money freight_money = port_to_money(paid) - goods_money;
 	if (freight_money.ticks < 0) {
 		// Arredondamento de 1 tick no residuo: o pagamento inteiro vai ao
 		// bem e o frete fica zero (soma == paid continua exata).

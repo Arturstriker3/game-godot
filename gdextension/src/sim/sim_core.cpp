@@ -676,6 +676,28 @@ void SimCore::rebuild_indexes(bool full) {
 	}
 }
 
+// B4 (diagnostico, so leitura): mesma contagem com a poupanca por ESTRATO no
+// lugar do escalar `pop.savings`. O escalar so' e' recomposto no fecho da
+// renda; no meio do dia os salarios vivem em `pop.stratum_savings[]` e o
+// escalar fica defasado (a diferenca chega a dezenas de milhoes e nao e'
+// dinheiro criado nem destruido). Serve para medir a conservacao em qualquer
+// fronteira de fase; no fecho do dia o valor coincide com `money_total`.
+double SimCore::audit_money_total() const {
+	double total = money_total();
+	for (const City& city : ws_.cities) {
+		const Pop& pop = city.pop;
+		if (!pop.strata_ready) {
+			continue;
+		}
+		double strata = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			strata += std::max(0.0, pop.stratum_savings[s]);
+		}
+		total += strata - pop.savings;
+	}
+	return total;
+}
+
 double SimCore::money_total() const {
 	double total = ws_.transport_cash + port_to_double(ws_.foreign_cash)
 		+ ws_.construction_cash + ws_.power_cash;

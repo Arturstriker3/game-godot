@@ -21,6 +21,7 @@
 #include "doctest/doctest.h"
 #include "block_world.h"
 
+#include "sim/blocks/market/trade_payment.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
@@ -545,4 +546,50 @@ TEST_CASE("mercado: prices_cost le a base de custo das cidades do bloco") {
 	CHECK(world.core.unit_input_cost(portus, furniture,
 		ogs::PriceSource::OpenSnapshot)
 		== Approx(60.0 * furn->input_per_output));
+}
+
+TEST_CASE("B4: lote em ticks - debito do comprador == bens + frete + tarifa") {
+	using ogs::Money;
+	using ogs::port_to_double;
+	// Caso do dia 0: tres componentes com fracao de tick (o que o pagador
+	// debitava era a soma em double, nao os ticks creditados).
+	const double goods = 0.01234567;
+	const double freight = 0.02345678;
+	const double tariff = 0.00123456;
+	const double paid = goods + freight + tariff;
+	const double firm = 0.0201;
+	const double gov = 0.0102;
+	const double savings = paid - firm - gov;
+
+	SUBCASE("orcamento folgado: as duas reparticoes fecham no mesmo Money") {
+		const ogs::market::TradePayment payment =
+			ogs::market::split_trade_payment(paid, goods, freight, tariff,
+				firm, gov, savings, 1000.0);
+		CHECK(payment.debited() == payment.credited());
+		CHECK(payment.credited().ticks > 0);
+		CHECK(payment.government <= Money::from_units_floor(1000.0));
+		// Cada componente fica a menos de 1 tick do seu valor em double.
+		CHECK(std::abs(port_to_double(payment.goods) - goods) < 1e-4);
+		CHECK(std::abs(port_to_double(payment.freight) - freight) < 1e-4);
+		CHECK(std::abs(port_to_double(payment.tariff) - tariff) < 1e-4);
+	}
+
+	SUBCASE("orcamento no osso: a fatia do governo cabe no caixa") {
+		// O governo era quem cobria o resto; a fatia em ticks e' presa a
+		// floor(orcamento) e o excedente de <1 tick vai para a firma.
+		const double budget = 0.0100;
+		const ogs::market::TradePayment payment =
+			ogs::market::split_trade_payment(paid, goods, freight, tariff,
+				firm, budget, savings, budget);
+		CHECK(payment.debited() == payment.credited());
+		CHECK(port_to_double(payment.government) <= budget);
+		CHECK(payment.government.ticks <= 100);
+	}
+
+	SUBCASE("caixa fracionario: o teto e' floor, nunca arredonda para cima") {
+		// Caixa de 7 ticks e pedido de 7,5: o debito maximo e' 7 ticks.
+		const Money spend = ogs::port_to_money_bounded(0.00075, 0.0007);
+		CHECK(spend.ticks == 7);
+		CHECK(port_to_double(spend) <= 0.0007);
+	}
 }

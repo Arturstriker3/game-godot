@@ -879,7 +879,16 @@ int phase(WorldState& ws, double* bank_money_delta) {
 						std::max(0.0, pol.repay_share) * excess)),
 					deposit_room });
 				if (repay > 0.0) {
-					const Money repaid = b5a_take(group.debt, repay);
+					Money repaid = b5a_take(group.debt, repay);
+					// B4 (fix dia-0): o debito de caixa `double` usa o MESMO
+					// `Money` nos dois lados e nunca passa de floor(caixa) em
+					// ticks - o arredondamento ao tick mais proximo deixava o
+					// caixa negativo em fracao de tick.
+					const Money cash_limit =
+						port_to_money_bounded(repay, group.cash);
+					if (repaid > cash_limit) {
+						repaid = cash_limit;
+					}
 					const double repaid_units = port_to_double(repaid);
 					group.cash -= repaid_units;
 					group.debt -= repaid;
@@ -952,8 +961,16 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					// O caixa tomado sai do depósito e vira caixa do banco: os dois
 					// lados já estão em `money_total`, então não há criação nem
 					// destruição de dinheiro (por isso `money_delta` não muda).
-					const Money burned = b5a_take(bank.deposits, seized);
+					// B4 (fix dia-0): o caixa tomado usa o MESMO `Money` dos
+					// dois lados e nunca passa de floor(caixa) em ticks.
+					Money burned = b5a_take(bank.deposits, seized);
+					const Money cash_limit =
+						port_to_money_bounded(seized, group.cash);
+					if (burned > cash_limit) {
+						burned = cash_limit;
+					}
 					group.cash -= port_to_double(burned);
+					seized = port_to_double(burned);
 					bank.deposits -= burned;
 					bank.cash += port_to_double(burned);
 				}

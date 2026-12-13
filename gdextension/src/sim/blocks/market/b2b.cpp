@@ -144,11 +144,16 @@ double b2b_debit_owner(WorldState& ws, City& city, int group_index,
 		}
 		const double paid = std::min(amount,
 			std::max(0.0, group.liquid_cash()));
-		group.pay_cash(paid);
-		if (payer_group != nullptr && paid > 0.0) {
+		// B4 (fix conservacao): o saque do claim e' quantizado a tick. O
+		// chamador credita o pool com o valor devolvido, entao devolve o
+		// EFETIVO de `pay_cash` (antes devolvia o `paid` nao quantizado e
+		// cada lote deixava ate' meio tick em circulacao - ~151 ticks/dia
+		// na camada mundial, 4 mil lotes).
+		const double paid_out = group.pay_cash(paid);
+		if (payer_group != nullptr && paid_out > 0.0) {
 			*payer_group = group_index;
 		}
-		return paid;
+		return paid_out;
 	}
 	// -1: tesouro municipal do comprador estatal sem grupo dono.
 	const double paid = std::min(amount,
