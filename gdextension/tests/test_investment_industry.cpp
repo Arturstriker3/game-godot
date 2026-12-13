@@ -182,7 +182,7 @@ TEST_CASE("FB2: funding de caixa conserva o dinheiro e cria a expansao") {
 		"planks", 10.0);
 	ogs::City& city = world.ws.cities[0];
 	city.firm_cash = 1.0e6;
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	const double capital = 20'000.0;
 	const double before = world.core.money_total();
 	world.core.industry_start_project(city, static_cast<int>(
@@ -206,7 +206,7 @@ TEST_CASE("FB2: funding sem caixa/banco nao cria ativo nem dinheiro") {
 		"planks", 10.0);
 	ogs::City& city = world.ws.cities[0];
 	city.firm_cash = 0.0;
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	const double before = world.core.money_total();
 	world.core.industry_start_project(city, static_cast<int>(
 		factory - world.ws.buildings.data()), 10.0, 20'000.0);
@@ -242,7 +242,7 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 	second->capital_stock = ogs::port_to_money(100'000.0);
 	second->margin_obs = 0;
 	city.firm_cash = 0.0;
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	const int loss_before = second->loss_days;
 	world.core.industry_investment_monthly(city);
 	CHECK(second->capacity == Approx(100.0 * (1.0 - 2.0 * monthly)));
@@ -407,7 +407,7 @@ TEST_CASE("FB2: fechamento mensal cria expansao quando o gatilho fecha") {
 	city.markets[planks].shortage = 50.0;
 	city.markets[timber].stock = 100.0;
 	city.firm_cash = 1.0e6;
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	city.industry_profit_month = 1.0e6;
 	factory->margin_ema = 0.20;
 	factory->margin_obs = ogs::kIndustryInvestmentMinObs;
@@ -608,7 +608,7 @@ TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
 	city.unified_cash = true;
 	city.simulation_population = 0.0;
 	city.pop.population = 0.0;
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	city.firm_sub = 100000.0;
 	city.firm_cash = 100000.0;
 	city.service_sub = 0.0;

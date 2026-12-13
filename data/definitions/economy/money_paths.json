@@ -71,6 +71,7 @@
     {"path": "cities[*].tariff_revenue", "role": "accumulator"},
     {"path": "cities[*].service_wage_bill", "role": "accumulator"},
     {"path": "cities[*].service_revenue", "role": "accumulator"},
+    {"path": "cities[*].services[*].revenue", "role": "accumulator"},
     {"path": "cities[*].service_profit", "role": "accumulator", "signed": true},
     {"path": "cities[*].opex_revenue", "role": "accumulator"},
     {"path": "cities[*].freight_revenue", "role": "accumulator"},

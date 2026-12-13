@@ -299,7 +299,7 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	city.rent_income_next = 31.0;
 	// `pop.savings` no documento e' a SOMA DOS QUINTIS quando `strata_ready`
 	// (o escalar e' cache da soma); mexer so' no escalar deixaria o save em 0.
-	city.pop.savings = 37.0;
+	city.pop.savings = ogs::port_to_money(37.0);
 	if (city.pop.strata_ready) {
 		for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
 			city.pop.stratum_savings[stratum] = 0.0;
@@ -375,6 +375,7 @@ TEST_CASE("money_paths_complete: toda folha escrita por money_to_save esta no ma
 	};
 	const Unanchored allowed[] = {
 		{"city.cpp", "revenue_cell"},           // cities[*].revenue_by_product[*]
+		{"city.cpp", "service_revenue_cell"},   // cities[*].services[*].revenue
 		{"city.cpp", "import_value_cell"},      // cities[*].import_value[*]
 		{"city.cpp", "export_value_cell"},      // cities[*].export_value[*]
 		{"finance.cpp", "bonds[sim_str(row.first.c_str())]"},  // monetary.gov_bonds.*

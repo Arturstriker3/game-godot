@@ -444,12 +444,13 @@ MoneyProbe money_probe(const WorldState& ws) {
 	out.treasury = treasury::total_balance(ws);
 	for (const City& city : ws.cities) {
 		if (!ws.national_treasury) {
-			out.cities += city.pop.savings + city.firm_cash
+			out.cities += port_to_double(city.pop.savings) + city.firm_cash
 				+ city.service_cash + city.government_budget
 				+ city.capital_income_next + city.rent_income_next
 				+ city.region.cash;
 		} else {
-			out.cities += city.pop.savings + city.private_total()
+			out.cities += port_to_double(city.pop.savings)
+				+ city.private_total()
 				+ city.capital_income_next + city.rent_income_next
 				+ city.region.cash;
 		}

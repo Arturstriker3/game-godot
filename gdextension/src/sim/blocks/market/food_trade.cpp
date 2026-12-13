@@ -898,7 +898,7 @@ void SimCore::trade_food() {
 			// OFF mantem o caminho historico, bit a bit.
 			const double savings = ws_.external_rework.freight_owner
 				? household_payable(buyer.city->pop)
-				: std::max(0.0, buyer.city->pop.savings);
+				: std::max(0.0, port_to_double(buyer.city->pop.savings));
 			const double payable = firm_cash + gov_budget + savings;
 			double amount_tons = amount_wanted_ge / factor;
 			if (amount_tons * unit_cost > payable) {
@@ -1008,8 +1008,7 @@ void SimCore::trade_food() {
 			// B2: a parcela da importação paga pela poupança sai rateada pelos
 			// quintis (a soma dos estratos acompanha o escalar).
 			if (payment.savings.ticks > 0) {
-				charge_households(buyer.city->pop,
-					port_to_double(payment.savings));
+				charge_households(buyer.city->pop, payment.savings);
 			}
 			seller->firm_receive(port_to_double(payment.goods));
 			// R3b: frete ao dono da frota (origem do embarque) com a flag;

@@ -323,7 +323,8 @@ void sweep_deposits(WorldState& ws) {
 		// pelo valor do dia. Um dia de escassez nao pode encolher o piso. A
 		// ultima amostra e' substituida se o sweep rodar de novo no mesmo dia
 		// (teste/chamada repetida nao duplica o dia).
-		const double sample = std::max(0.0, city.pop.food_spend);
+		const double sample = std::max(0.0,
+			port_to_double(city.pop.food_spend));
 		if (city.food_spend_hist_day == ws.day && city.food_spend_hist_n > 0) {
 			city.food_spend_hist[
 				(city.food_spend_hist_pos + 29) % 30] = sample;

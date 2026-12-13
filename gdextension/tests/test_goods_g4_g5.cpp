@@ -106,7 +106,7 @@ TEST_CASE("G4 goods: compra do bem final conserva o dinheiro do mundo") {
 	ogs::City& city = world.ws.cities[kCityIndex];
 	city.markets[gasoline].stock = 100.0;
 	city.markets[gasoline].price = 10.0;
-	city.pop.savings = 1000.0;
+	city.pop.savings = ogs::port_to_money(1000.0);
 	const double money_before = world.core.money_total();
 	ogs::CityAccumScratch scratch = make_scratch(world.ws);
 
@@ -124,7 +124,7 @@ TEST_CASE("G4 goods: compra do bem final conserva o dinheiro do mundo") {
 		static_cast<std::size_t>(gasoline)]) == Approx(80.0));
 
 	// O chamador debita a familia; a firma ja' recebeu. Total constante.
-	city.pop.savings -= paid;
+	city.pop.savings -= ogs::port_to_money(paid);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
 }
 
@@ -135,7 +135,7 @@ TEST_CASE("G4 goods: estoque/orcamento limitam a compra sem inventar caixa") {
 	ogs::City& city = world.ws.cities[kCityIndex];
 	city.markets[clothes].stock = 3.0;
 	city.markets[clothes].price = 10.0;
-	city.pop.savings = 1000.0;
+	city.pop.savings = ogs::port_to_money(1000.0);
 	const double money_before = world.core.money_total();
 	ogs::CityAccumScratch scratch = make_scratch(world.ws);
 
@@ -146,7 +146,7 @@ TEST_CASE("G4 goods: estoque/orcamento limitam a compra sem inventar caixa") {
 	CHECK(city.markets[clothes].stock == Approx(0.0));
 	CHECK(city.markets[clothes].sold == Approx(3.0));
 	CHECK(city.markets[clothes].desired == Approx(100.0));
-	city.pop.savings -= paid;
+	city.pop.savings -= ogs::port_to_money(paid);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
 
 	// Preco invalido: nada comprado, nada creditado.

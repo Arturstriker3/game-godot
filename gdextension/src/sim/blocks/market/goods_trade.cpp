@@ -369,7 +369,8 @@ void SimCore::trade_goods() {
 				const double savings = g4_retail
 					? (ws_.external_rework.freight_owner
 						? household_payable(buyer_city.pop)
-						: std::max(0.0, buyer_city.pop.savings))
+						: std::max(0.0, port_to_double(
+							buyer_city.pop.savings)))
 					: 0.0;
 				const double payable = buyer_city.trade_firm_room(abroad,
 						amount * unit_cost)
@@ -457,8 +458,7 @@ void SimCore::trade_goods() {
 					continue;
 				}
 				if (payment.savings.ticks > 0) {
-					charge_households(buyer_city.pop,
-						port_to_double(payment.savings));
+					charge_households(buyer_city.pop, payment.savings);
 				}
 				buyer_city.trade_firm_pay(abroad,
 					port_to_double(payment.firm),

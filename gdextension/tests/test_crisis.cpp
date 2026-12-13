@@ -97,7 +97,7 @@ TEST_CASE("D-126: rescisao reduz caixa e trabalhadores com conservacao") {
 
 	const double jobs_before = mill->jobs;
 	const double cash_before = owner.cash;
-	const double savings_before = portus.pop.savings;
+	const double savings_before = ogs::port_to_double(portus.pop.savings);
 	const double money_before = world.core.money_total();
 
 	std::string error;
@@ -114,7 +114,7 @@ TEST_CASE("D-126: rescisao reduz caixa e trabalhadores com conservacao") {
 	CHECK(mill->last_layoff_day == world.ws.day);
 	CHECK(owner.cash == Approx(cash_before - paid));
 	// A rescisao vai as familias: nenhum dinheiro e criado nem destruido.
-	CHECK(portus.pop.savings == Approx(savings_before + paid));
+	CHECK(ogs::port_to_double(portus.pop.savings) == Approx(savings_before + paid));
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.crisis_layoffs == 1);
 	CHECK(world.ws.crisis_jobs_cut == Approx(cut));

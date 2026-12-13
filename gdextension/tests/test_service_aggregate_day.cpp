@@ -111,8 +111,8 @@ DayResult run_day(bool aggregate_on) {
 	city.service_jobs = 80.0;
 	city.service_cash = 1000.0;
 	city.pop.class_population[0] = 100.0;
-	city.pop.service_spend = 100.0;
-	city.pop.savings = 0.0;
+	city.pop.service_spend = ogs::port_to_money(100.0);
+	city.pop.savings = ogs::port_to_money(0.0);
 	city.opex_revenue = 0.0;
 	city.government_budget = 0.0;
 	city.external_income_index = 1.0;
@@ -180,7 +180,7 @@ DayResult run_day(bool aggregate_on) {
 	out.market_demand = market.demand;
 	out.market_supply = market.supply;
 	out.market_price = market.price;
-	out.market_revenue = market.revenue;
+	out.market_revenue = ogs::port_to_double(market.revenue);
 	out.market_businesses = market.businesses;
 	out.market_input_cost = market.input_cost;
 	out.market_jobs = market.jobs;

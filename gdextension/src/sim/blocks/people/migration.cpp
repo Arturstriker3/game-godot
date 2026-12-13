@@ -56,9 +56,27 @@ struct Pool {
 	double* age_band;         // [kAgeBands]
 	double* stratum_people;   // [kIncomeStrata]
 	double* stratum_savings;  // [kIncomeStrata]
-	double* cash;             // region.cash | pop.savings
-	std::vector<CohortCell>* cohorts;  // nullptr/vazio = sem R5a
+	// B2: o escalar do pool. No `Pop` ele e' `Money` (cache da soma dos
+	// quintis); na `Region` ainda e' unidades (`double`). Exatamente um dos
+	// dois e' nao-nulo.
+	double* cash = nullptr;   // region.cash
+	Money* savings = nullptr; // pop.savings
+	std::vector<CohortCell>* cohorts = nullptr;  // nullptr/vazio = sem R5a
 };
+
+// B2: aplica o delta de dinheiro da movimentacao. No `Pop` o escalar e' o
+// cache da soma dos quintis: uma quantizacao por evento (nao uma por linha) e
+// nunca abaixo de zero; na `Region` a conta segue em unidades, como antes.
+void pool_cash_delta(Pool& p, double delta) {
+	if (p.savings != nullptr) {
+		Money next = *p.savings + port_to_money(std::max(delta, -1.0e18));
+		*p.savings = next.ticks < 0 ? Money{} : next;
+		return;
+	}
+	if (p.cash != nullptr) {
+		*p.cash = std::max(0.0, *p.cash + delta);
+	}
+}
 
 // Aplica um delta de PESSOAS nas 5 faixas antigas às 8 faixas do pool. A
 // repartição dentro de cada faixa antiga segue as células correntes; o resíduo
@@ -219,7 +237,7 @@ double pool_take(Pool& p, double migrants, const double* age_weight,
 		cohorts::sync_people(*p.cohorts, p.stratum_people);
 		cohorts::sync_savings(*p.cohorts, p.stratum_savings);
 	}
-	*p.cash = std::max(0.0, *p.cash - total_savings);
+	pool_cash_delta(p, -total_savings);
 	return migrants;
 }
 
@@ -247,7 +265,7 @@ void pool_add(Pool& p, const double* age_in, const double* strata_in,
 		cohorts::sync_people(*p.cohorts, p.stratum_people);
 		cohorts::sync_savings(*p.cohorts, p.stratum_savings);
 	}
-	*p.cash += total_savings;
+	pool_cash_delta(p, total_savings);
 }
 
 // R5f: `dependents` e' derivado de `population - labor_force` (labor.cpp).
@@ -362,9 +380,9 @@ double migrate_region_to_urban(WorldState& ws, SimCore& core, std::size_t ci) {
 	double moved_urban = 0.0;
 	if (planned_urban > kMigEps) {
 		Pool src{region.age_band, region.stratum_people, region.stratum_savings,
-			&region.cash, &region.cohorts};
+			&region.cash, nullptr, &region.cohorts};
 		Pool dst{pop.age_band, pop.stratum_people, pop.stratum_savings,
-			&pop.savings, &pop.cohorts};
+			nullptr, &pop.savings, &pop.cohorts};
 		double age_out[kAgeBands];
 		double strata_out[kIncomeStrata];
 		double savings_out[kIncomeStrata];
@@ -453,7 +471,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 	// diferencial atrai todas as faixas; só o êxodo rural enviesa o estrato).
 	static constexpr double kUniformStrata[kIncomeStrata] = {1.0, 1.0, 1.0, 1.0, 1.0};
 	Pool sp{spop.age_band, spop.stratum_people, spop.stratum_savings,
-		&spop.savings, &spop.cohorts};
+		nullptr, &spop.savings, &spop.cohorts};
 	double moved_total = 0.0;
 	for (std::size_t j = 0; j < ws.cities.size(); ++j) {
 		if (j == ci || ws.cities[j].nation != src.nation) {
@@ -477,7 +495,7 @@ double migrate_city_out(WorldState& ws, SimCore& core, std::size_t ci,
 		double strata_out[kIncomeStrata];
 		double savings_out[kIncomeStrata];
 		Pool dp{dpop.age_band, dpop.stratum_people, dpop.stratum_savings,
-			&dpop.savings, &dpop.cohorts};
+			nullptr, &dpop.savings, &dpop.cohorts};
 		const double moved = pool_take(sp, m, kMigrationAgeWeight,
 			kUniformStrata, age_out, strata_out, savings_out);
 		pool_add(dp, age_out, strata_out, savings_out);
@@ -693,10 +711,10 @@ void SimCore::phase_migration_trajectory() {
 				const double to_urban = std::min(moved, urban_room);
 				if (to_urban > kMigEps) {
 					Pool src{region.age_band, region.stratum_people,
-						region.stratum_savings, &region.cash,
+						region.stratum_savings, &region.cash, nullptr,
 						&region.cohorts};
 					Pool dst{pop.age_band, pop.stratum_people,
-						pop.stratum_savings, &pop.savings,
+						pop.stratum_savings, nullptr, &pop.savings,
 						&pop.cohorts};
 					move_pool_people(src, dst, to_urban);
 					region.migration_rural_in_total += to_urban;
@@ -721,10 +739,10 @@ void SimCore::phase_migration_trajectory() {
 					std::max(0.0, pop.population));
 				if (moved > kMigEps) {
 					Pool src{pop.age_band, pop.stratum_people,
-						pop.stratum_savings, &pop.savings,
+						pop.stratum_savings, nullptr, &pop.savings,
 						&pop.cohorts};
 					Pool dst{region.age_band, region.stratum_people,
-						region.stratum_savings, &region.cash,
+						region.stratum_savings, &region.cash, nullptr,
 						&region.cohorts};
 					move_pool_people(src, dst, moved);
 					region.migration_rural_in_total -= moved;

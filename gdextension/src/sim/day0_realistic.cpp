@@ -337,11 +337,12 @@ void SimCore::seed_day0_realistic() {
 			const double need_cash = std::max(0.0, working_capital - cash);
 			const double food_reserve = city_food_reserve(city);
 			const double surplus = std::max(0.0,
-				city.pop.savings - food_reserve);
+				port_to_double(city.pop.savings) - food_reserve);
 			const double transfer = std::min(need_cash, surplus);
 			if (transfer > 0.0) {
-				charge_households(city.pop, transfer);
-				city.service_receive(transfer);
+				const Money charged = charge_households(city.pop,
+					port_to_money(transfer));
+				city.service_receive(port_to_double(charged));
 			}
 			city.day0_working_capital = working_capital;
 			city.day0_working_capital_transfer = transfer;
@@ -422,7 +423,8 @@ void SimCore::seed_day0_realistic() {
 			city.day0_government_share = pool_weights.government;
 			city.day0_b2b_paid = b2b_paid;
 			city.day0_government_paid = government_paid;
-			city.service_revenue = std::max(0.0, city.pop.service_spend)
+			city.service_revenue = std::max(0.0,
+				port_to_double(city.pop.service_spend))
 				+ city.opex_revenue + port_to_double(city.freight_revenue)
 				+ city.construction_revenue
 				+ city.service_export_revenue

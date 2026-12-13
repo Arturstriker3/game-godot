@@ -180,10 +180,7 @@ inline double debit_households(Pop& pop, double amount) {
 		pop.stratum_savings[s] = std::max(0.0,
 			pop.stratum_savings[s] - take * share);
 	}
-	pop.savings = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.savings += std::max(0.0, pop.stratum_savings[s]);
-	}
+	pop.savings = household_savings_sum(pop);
 	return take;
 }
 

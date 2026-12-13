@@ -150,7 +150,7 @@ TEST_CASE("power_fuel: conta de luz vira receita do caixa da usina (B1)") {
 	state.connection = ogs::POWER_ISOLATED;
 	state.served_mwh = 1000.0;
 	state.tariff = 100.0;
-	world.ws.cities[0].pop.savings = 1.0e9;
+	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
 	world.ws.cities[0].markets[gas].stock = 100.0;
 	world.ws.cities[0].markets[gas].price = 10.0;
 	ogs::PowerPlant plant = make_gas_plant(100.0);
@@ -171,6 +171,82 @@ TEST_CASE("power_fuel: conta de luz vira receita do caixa da usina (B1)") {
 		== Approx(100.0 * 0.18));
 	CHECK(world.ws.power_fuel_import_t[ogs::POWER_GAS] == Approx(0.0));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
+}
+
+TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
+	// Regressao do fix de B2: a conta de combustivel da usina atravessa UMA
+	// vez a porta `Money` (floor no pagador) e o rateio local/importado e' por
+	// maior-resto. Antes a parcela importada era arredondada para tick e a
+	// local/debito ficavam crus, criando sub-tick por usina (sonda 1d:
+	// +153 ticks/dia no passo `pay`). Aqui a importacao e' > 0 e os valores
+	// sao fracionarios em sub-tick, entao o erro antigo apareceria.
+	ogs::test::PocketWorld world;
+	const int gas = gas_product(world);
+	world.ws.power_fuel = true;
+	world.ws.power_ready = true;
+	world.ws.power_cities.assign(world.ws.cities.size(),
+		ogs::PowerCityState());
+	ogs::PowerCityState& state = world.ws.power_cities[0];
+	state.has_data = true;
+	state.connection = ogs::POWER_ISOLATED;
+	state.served_mwh = 1000.0;
+	state.tariff = 100.0;
+	// Atacado zero: a usina nao recebe margem de rede; a conta das familias
+	// vira receita integral da geracao (o delta da poupanca abaixo a mede).
+	state.price = 0.0;
+	state.average_cost = 0.0;
+	// So' as familias pagam: nenhuma parcela industrial/servico/governo.
+	world.ws.power_params.share_industry = 0.0;
+	world.ws.power_params.share_services = 0.0;
+	world.ws.power_params.share_other = 0.0;
+	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
+	// Importacao > 0: o estoque local (0,37 t) cobre so' parte das 18,22 t.
+	world.ws.cities[0].markets[gas].stock = 0.37;
+	// Preco fracionario: a conversao do combustivel cai entre ticks.
+	world.ws.cities[0].markets[gas].price = 10.1234567;
+	world.ws.cities[0].firm_cash = 0.0;
+	ogs::PowerPlant plant = make_gas_plant(101.234);
+	plant.cash = 1000.0;
+	plant.opex_per_mwh = 0.0;
+	plant.jobs = 0.0;
+	plant.wage = 0.0;
+	world.ws.power_plants.push_back(plant);
+
+	const ogs::Money foreign_before = world.ws.foreign_cash;
+	const ogs::Money pop_before = world.ws.cities[0].pop.savings;
+	const double plant_before = world.ws.power_plants[0].cash;
+	const double money_before = world.core.money_total();
+
+	world.core.phase_power_settle();
+
+	const ogs::PowerPlant& after = world.ws.power_plants[0];
+	REQUIRE(world.ws.power_fuel_local_t[ogs::POWER_GAS] > 0.0);
+	REQUIRE(world.ws.power_fuel_import_t[ogs::POWER_GAS] > 0.0);
+	// O caixa da usina nunca fica negativo.
+	CHECK(after.cash >= 0.0);
+	// Com atacado zero a conta das familias vira receita integral da usina;
+	// o delta da poupanca das familias e' essa receita (sem salario no dia).
+	const ogs::Money revenue = pop_before - world.ws.cities[0].pop.savings;
+	REQUIRE(revenue.ticks > 0);
+	// O credito local (caixa das firmas) e o importado (exterior) sao o que a
+	// usina debita: o mesmo `Money` da porta, sem segunda quantizacao.
+	const double local_credit = world.ws.cities[0].firm_cash;
+	const ogs::Money import_credit = world.ws.foreign_cash - foreign_before;
+	const double plant_debit =
+		plant_before + ogs::port_to_double(revenue) - after.cash;
+	CHECK(local_credit > 0.0);
+	CHECK(import_credit.ticks > 0);
+	// Cada credito e' um numero INTEIRO de ticks (maior-resto, porta unica).
+	CHECK(ogs::port_to_double(ogs::port_to_money(local_credit))
+		== local_credit);
+	const ogs::Money credited = ogs::port_to_money(
+		local_credit + ogs::port_to_double(import_credit));
+	const ogs::Money debited = ogs::port_to_money(plant_debit);
+	CHECK(debited.ticks > 0);
+	CHECK(credited.ticks == debited.ticks);
+	// Conservacao do mundo: nenhum sub-tick ganho nem perdido.
+	CHECK(ogs::port_to_money(world.core.money_total() - money_before)
+		.is_zero());
 }
 
 TEST_CASE("power_fuel: OFF mantem o caminho anterior (sem demanda nova)") {

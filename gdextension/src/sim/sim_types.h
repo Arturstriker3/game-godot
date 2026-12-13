@@ -743,22 +743,26 @@ struct WorldState;
 		double wage_income = 0.0;
 		double capital_income = 0.0;
 		double transfers = 0.0;
-		double taxes = 0.0;
-		double service_spend = 0.0;
-		double disposable = 0.0;
+		// B2: o lado FAMILIA do consumo e' `Money` (ticks 1e-4). O pagador
+		// (familia) e o registro (servico/prefeitura) usam o MESMO `Money`
+		// da porta `charge_households`, entao "caixa fecha" vira `== 0`.
+		// Calculos internos (cestas, precos, coeficientes) seguem `double`.
+		Money taxes = Money{};
+		Money service_spend = Money{};
+		Money disposable = Money{};
 		// Renda externa do dia (serviços urbanos/pesca vendidos ao resto do
 		// mundo). Não é salário doméstico: entra no orçamento das famílias e é
 		// paga pelo setor externo (foreign_cash), conservando o dinheiro total.
-		double external_income = 0.0;
+		Money external_income = Money{};
 		// B2: aluguel RECEBIDO pelas famílias donas no dia (credita no próximo
 		// dia, como o lucro distribuído). Separado do capital para o status por
 		// estrato; os dois vão para os quintis donos.
-		double rent_income = 0.0;
-		double food_spend = 0.0;
+		Money rent_income = Money{};
+		Money food_spend = Money{};
 		double consumed = 0.0;
 		double need = 0.0;
 		double satisfaction = 0.0;
-		double savings = 0.0;
+		Money savings = Money{};
 		// C1 (save v26) — ATIVO financeiro das famílias: salário atrasado a
 		// receber (o espelho do passivo das firmas da cidade + região). NÃO é
 		// poupança e NÃO entra em `money_total` (é uma obrigação, não dinheiro).
@@ -777,13 +781,14 @@ struct WorldState;
 		std::vector<double> level_consumed;
 		std::vector<double> level_satisfaction;
 		std::vector<double> durable_stock;  // por produto (toneladas)
-		double needs_spend = 0.0;           // life + luxury no dia
+		Money needs_spend = Money{};        // life + luxury no dia
 		// R5b — consumo por Maslow (derivado; NÃO é chave do save). Cada
 		// `maslow_spend[k]` é o valor COMPROMETIDO no degrau k (a mesma compra
 		// que escreve `level_spend`); `maslow_level[k]` é o número de PESSOAS
 		// cujo maior degrau plenamente atendido é k. Arrays vazios/zerados com
 		// a flag OFF (o status continua sem valor inventado).
-		double maslow_spend[kMaslowLevels] = {};
+		// B2: o valor comprometido por degrau e' dinheiro (ticks 1e-4).
+		Money maslow_spend[kMaslowLevels] = {};
 		double maslow_level[kMaslowLevels] = {};
 		// R6b (rework.services_demand): dinheiro do envelope D1 por degrau
 		// Maslow (2 = basicos, 3 = conforto, 4 = luxo). Derivado todo dia em
@@ -1079,6 +1084,18 @@ struct WorldState;
 
 	};
 
+	// B2: o escalar `Pop::savings` e' o CACHE da soma dos quintis (mesma
+	// convencao do save, que grava a soma). Soma em `double` e quantiza UMA
+	// vez: arredondar estrato a estrato somaria ate 2,5 ticks de erro na
+	// reconstrucao do caixa.
+	inline Money household_savings_sum(const Pop& pop) {
+		double total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			total += std::max(0.0, pop.stratum_savings[s]);
+		}
+		return port_to_money(total);
+	}
+
 	// ------------------------------------------------------------------
 	// F8 — SERVIÇOS. 20 setores data-driven (services.json). O núcleo guarda
 	// definições carregadas uma vez e, por cidade/setor, um mercado de
@@ -1129,7 +1146,8 @@ struct WorldState;
 		double unmet = 0.0;        // demanda financiada sem oferta
 		double price = 1.0;        // âncora XGS por unidade
 		double base_price = 1.0;
-		double revenue = 0.0;
+		// B2: a receita do pool de servicos do dia e' dinheiro (ticks 1e-4).
+		Money revenue = Money{};
 		double input_cost = 0.0;   // bens comprados no mercado da cidade
 		double service_cost = 0.0; // serviços intermediários comprados
 		double jobs = 0.0;         // fatia de city.service_jobs

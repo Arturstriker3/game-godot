@@ -31,25 +31,23 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	pop["wage_income"] = city.pop.wage_income;
 	pop["capital_income"] = city.pop.capital_income;
 	pop["transfers"] = city.pop.transfers;
-	pop["taxes"] = city.pop.taxes;
-	pop["service_spend"] = city.pop.service_spend;
-	pop["disposable"] = city.pop.disposable;
-	pop["external_income"] = city.pop.external_income;
-	pop["food_spend"] = city.pop.food_spend;
+	// B2: as folhas do consumo saem pela porta unica de escrita (`Money`).
+	money_to_save(pop["taxes"], city.pop.taxes);
+	money_to_save(pop["service_spend"], city.pop.service_spend);
+	money_to_save(pop["disposable"], city.pop.disposable);
+	money_to_save(pop["external_income"], city.pop.external_income);
+	money_to_save(pop["food_spend"], city.pop.food_spend);
 	pop["consumed"] = city.pop.consumed;
 	pop["need"] = city.pop.need;
 	pop["satisfaction"] = city.pop.satisfaction;
 	// B2: quando os quintis existem, a poupança gravada é a SOMA deles
 	// (mesma ordem do load) — o round-trip sem tick fica bit-exato; o
-	// escalar é só um cache da soma.
-	double savings_saved = city.pop.savings;
+	// escalar é só um cache da soma. A folha é `Money`, pela porta única.
+	Money savings_saved = city.pop.savings;
 	if (city.pop.strata_ready) {
-		savings_saved = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			savings_saved += city.pop.stratum_savings[s];
-		}
+		savings_saved = household_savings_sum(city.pop);
 	}
-	pop["savings"] = savings_saved;
+	money_to_save(pop["savings"], savings_saved);
 	// C1 (save v26): salário atrasado a receber (ativo das famílias;
 	// não é poupança e não entra em `money_total`).
 	pop["arrears"] = city.pop.arrears_receivable;
@@ -66,7 +64,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	Dictionary needs_state = make_object();
 	needs_state["level"] = city.pop.needs_level;
 	needs_state["satisfaction"] = city.pop.needs_satisfaction;
-	needs_state["spend"] = city.pop.needs_spend;
+	needs_state["spend"] = 0.0;
+	money_to_save(needs_state["spend"], city.pop.needs_spend);
 	needs_state["durable_spend"] = city.pop.durable_spend;
 	Array level_satisfaction = make_array();
 	Array level_want = make_array();
@@ -385,15 +384,27 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	city.pop.wage_income = double(pop.get("wage_income", 0.0));
 	city.pop.capital_income = double(pop.get("capital_income", 0.0));
 	city.pop.transfers = double(pop.get("transfers", 0.0));
-	city.pop.taxes = double(pop.get("taxes", 0.0));
-	city.pop.service_spend = double(pop.get("service_spend", 0.0));
-	city.pop.disposable = double(pop.get("disposable", 0.0));
-	city.pop.external_income = double(pop.get("external_income", 0.0));
-	city.pop.food_spend = double(pop.get("food_spend", 0.0));
+	// B2: única porta de LEITURA de dinheiro no save (v47 = FLOAT em
+	// unidades; v48+ = INT em ticks). Recusa = folha zerada, nunca valor
+	// inventado.
+	const auto read_money = [&](const char* key, const char* path,
+			Money& out) {
+		if (!money_from_save(pop.get(key, 0.0), version, path, out)) {
+			out = Money{};
+		}
+	};
+	read_money("taxes", "cities[*].pop.taxes", city.pop.taxes);
+	read_money("service_spend", "cities[*].pop.service_spend",
+		city.pop.service_spend);
+	read_money("disposable", "cities[*].pop.disposable",
+		city.pop.disposable);
+	read_money("external_income", "cities[*].pop.external_income",
+		city.pop.external_income);
+	read_money("food_spend", "cities[*].pop.food_spend", city.pop.food_spend);
 	city.pop.consumed = double(pop.get("consumed", 0.0));
 	city.pop.need = double(pop.get("need", 0.0));
 	city.pop.satisfaction = double(pop.get("satisfaction", 0.0));
-	city.pop.savings = double(pop.get("savings", 0.0));
+	read_money("savings", "cities[*].pop.savings", city.pop.savings);
 	// C1 (save v26): salário atrasado a receber. v25 e anteriores = 0.
 	city.pop.arrears_receivable = version >= 26
 		? std::max(0.0, double(pop.get("arrears", 0.0))) : 0.0;
@@ -403,7 +414,11 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	city.pop.needs_level = int(needs_state.get("level", 0));
 	city.pop.needs_satisfaction = double(needs_state.get("satisfaction",
 		city.pop.satisfaction));
-	city.pop.needs_spend = double(needs_state.get("spend", 0.0));
+	city.pop.needs_spend = Money{};
+	if (!money_from_save(needs_state.get("spend", 0.0), version,
+			"cities[*].pop.needs.spend", city.pop.needs_spend)) {
+		city.pop.needs_spend = Money{};
+	}
 	city.pop.durable_spend = double(needs_state.get("durable_spend", 0.0));
 	Array saved_level_sat = needs_state.get("level_satisfaction", Array());
 	Array saved_level_want = needs_state.get("level_want", Array());
@@ -980,11 +995,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		}
 		// O escalar da cidade É a soma dos quintis (round-trip exato).
 		if (city.pop.strata_ready) {
-			double total = 0.0;
-			for (int s = 0; s < kIncomeStrata; ++s) {
-				total += city.pop.stratum_savings[s];
-			}
-			city.pop.savings = total;
+			city.pop.savings = household_savings_sum(city.pop);
 		}
 		// R5a: com as células prontas, as margens de estrato do save precisam
 		// bater com a projeção delas (≤ 1e-9 relativo). Divergência = bloco
@@ -1046,10 +1057,7 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		core.seed_cohorts_from_legacy(city);
 		if (city.pop.cohorts_ready) {
 			core.apply_demography(city);
-			city.pop.savings = 0.0;
-			for (int s = 0; s < kIncomeStrata; ++s) {
-				city.pop.savings += city.pop.stratum_savings[s];
-			}
+			city.pop.savings = household_savings_sum(city.pop);
 			cohorts::sync_savings(city.pop.cohorts,
 				city.pop.stratum_savings);
 		}

@@ -82,7 +82,7 @@ void seed_pocket_nation(ogs::test::PocketWorld& world) {
 		city.simulation_population = 500.0;
 		city.pop.population = 500.0;
 		city.pop.labor_force = 250.0;
-		city.pop.savings = 100.0;
+		city.pop.savings = ogs::port_to_money(100.0);
 		city.service_cash = 10.0;
 		// Fontes do H4 (pool nao-familias): caixa das firmas e orcamento do
 		// governo. Sao numeros do TESTE, so para a transferencia existir.
@@ -218,7 +218,7 @@ TEST_CASE("ESCALA day0: seed conserva dinheiro, conta firmas e split") {
 		+ world.ws.cities[1].service_cash));
 	// W foi transferido da poupanca (nao impresso): o caixa subiu.
 	CHECK(world.ws.cities[0].service_cash > 10.0);
-	CHECK(world.ws.cities[0].pop.savings < 100.0);
+	CHECK(ogs::port_to_double(world.ws.cities[0].pop.savings) < 100.0);
 }
 
 TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {

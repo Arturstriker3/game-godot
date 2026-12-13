@@ -45,7 +45,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	agria.service_jobs = agria.simulation_population * kServiceShare;
 	agria.service_wage = kServiceWage;
 	agria.pop.population = agria.population;
-	agria.pop.savings = 50000.0;
+	agria.pop.savings = Money::from_units_double(50000.0);
 	agria.suitability[0] = kReferenceWheatSuitability;
 	agria.markets[0] = {100.0, core.base_price(0), 0.0, 0.0};
 	for (int product = 1; product < ws.products; ++product) {
@@ -66,7 +66,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	portus.service_jobs = portus.simulation_population * kServiceShare;
 	portus.service_wage = kServiceWage;
 	portus.pop.population = portus.population;
-	portus.pop.savings = 100000.0;
+	portus.pop.savings = Money::from_units_double(100000.0);
 	portus.suitability[0] = 0.625;
 	portus.markets[0] = {0.0, core.base_price(0), 0.0, 0.0};
 	for (int product = 1; product < ws.products; ++product) {

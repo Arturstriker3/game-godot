@@ -200,13 +200,14 @@ void SimCore::phase_housing() {
 		// Renda mensal por domicílio (âncora do aluguel) e a reserva de comida
 		// que o aluguel NUNCA toca: comida tem prioridade sobre moradia.
 		const double income_per_household_month = households > 1e-9
-			? safe_nonneg(pop.disposable) * 30.0 / households : 0.0;
+			? safe_nonneg(port_to_double(pop.disposable)) * 30.0 / households
+			: 0.0;
 		const double food_unit_cost = pop.need > 1e-9
-			? safe_nonneg(pop.food_spend) / pop.need : 0.0;
+			? safe_nonneg(port_to_double(pop.food_spend)) / pop.need : 0.0;
 		const double food_reserve = safe_nonneg(pop.need)
 			* kHousingFoodReserveDays * food_unit_cost;
 		const double spendable = std::max(0.0,
-			safe_nonneg(pop.savings) - food_reserve);
+			safe_nonneg(port_to_double(pop.savings)) - food_reserve);
 		// Unidades efetivamente alugadas (inquilinos) - só elas pagam.
 		double tenant_units = 0.0;
 		for (int tier = 0; tier < TIER_COUNT; ++tier) {
@@ -376,16 +377,17 @@ void SimCore::phase_housing() {
 			paid = std::min(due, capacity_total);
 			const double scale = capacity_total > 1e-9 && paid < capacity_total
 				? paid / capacity_total : 1.0;
-			pop.savings = 0.0;
+			pop.savings = Money{};
 			for (int s = 0; s < kIncomeStrata; ++s) {
 				const double amount = capacity[s] * scale;
 				pop.stratum_savings[s] = std::max(0.0,
 					pop.stratum_savings[s] - amount);
 				pop.stratum_rent_paid[s] += amount;
-				pop.savings += pop.stratum_savings[s];
 			}
+			// B2: o escalar e' o cache da soma (uma quantizacao da soma).
+			pop.savings = household_savings_sum(pop);
 		} else if (paid > 0.0) {
-			pop.savings = std::max(0.0, pop.savings - paid);
+			pop.savings = pop.savings - port_to_money(paid);
 		}
 		house.rent_paid_today = paid;
 		if (paid > 0.0) {
@@ -591,7 +593,7 @@ double daily_rent_obligation(const WorldState& ws, std::size_t city_index) {
 		return 0.0;
 	}
 	const double income_per_household_month =
-		safe_nonneg(city.pop.disposable) * 30.0 / households;
+		safe_nonneg(port_to_double(city.pop.disposable)) * 30.0 / households;
 	const double tenant_income_day =
 		income_per_household_month * tenant_units / 30.0;
 	// Aluguel do dia = menor entre a fatura ÷ 30 e o teto de ônus da renda
@@ -660,7 +662,7 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	// obra não abre e NADA é pago.
 	double budget = 0.0;
 	if (owner == HOUSING_PROJECT_SELF) {
-		budget = safe_nonneg(city.pop.savings);
+		budget = safe_nonneg(port_to_double(city.pop.savings));
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
 		budget = safe_nonneg(ws.city_gov[city_index].cash);
 	} else {
@@ -695,7 +697,7 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	if (owner == HOUSING_PROJECT_SELF) {
 		// B2: a autoconstrução sai da poupança das famílias rateada pelos
 		// quintis (a soma dos estratos acompanha o escalar).
-		core.charge_households(city.pop, cost_units);
+		core.charge_households(city.pop, port_to_money(cost_units));
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
 		ws.city_gov[city_index].cash =
 			safe_nonneg(ws.city_gov[city_index].cash) - cost_units;

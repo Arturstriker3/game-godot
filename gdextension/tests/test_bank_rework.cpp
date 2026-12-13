@@ -110,7 +110,7 @@ TEST_CASE("R2a: sweep conserva o dinheiro e cria claim igual ao funding") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.pop.food_spend = 0.0;
+	city.pop.food_spend = ogs::port_to_money(0.0);
 	city.firm_sub = 300.0;
 	city.service_sub = 200.0;
 	city.firm_cash = 300.0;
@@ -150,7 +150,7 @@ TEST_CASE("R2a: colchao protegido (cesta + orcamento) nunca e' sweepado") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.pop.food_spend = 1.0;
+	city.pop.food_spend = ogs::port_to_money(1.0);
 	const double floor = 6.0 * 365.0 / 12.0;
 	city.firm_sub = 300.0;
 	city.service_sub = 200.0;
@@ -172,7 +172,7 @@ TEST_CASE("R2a: colchao protegido (cesta + orcamento) nunca e' sweepado") {
 	// Cidade abaixo do piso: nada sai.
 	ogs::City& second = world.ws.cities.back();
 	second.unified_cash = true;
-	second.pop.food_spend = 10.0;
+	second.pop.food_spend = ogs::port_to_money(10.0);
 	second.firm_sub = 1.0;
 	second.service_sub = 1.0;
 	second.firm_cash = 1.0;
@@ -201,7 +201,7 @@ TEST_CASE("R2a: seed capitaliza o privado das familias e o publico fica 0") {
 	// Familias com 1000 na camada mais alta (as duas camadas andam juntas).
 	ogs::City& city = world.ws.cities.front();
 	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
-	city.pop.savings = stratum_total(city.pop);
+	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 
 	const double money_before = world.core.money_total();
 	ogs::bank::seed_capital(world.ws);
@@ -228,7 +228,8 @@ TEST_CASE("R2a: seed capitaliza o privado das familias e o publico fica 0") {
 	// Σ seed = Σ capital pago (so o privado).
 	CHECK(ogs::bank::totals(world.ws).capital == Approx(ogs::port_to_double(private_bank->capital)));
 	// O seed sai das familias (realocacao), nunca de emissao.
-	CHECK(city.pop.savings == Approx(1000.0 - ogs::port_to_double(private_bank->capital)));
+	CHECK(ogs::port_to_double(city.pop.savings) == Approx(1000.0
+		- ogs::port_to_double(private_bank->capital)));
 
 	// Idempotente: chamar de novo nao semeia outra vez.
 	const double capital_once = ogs::port_to_double(private_bank->capital);
@@ -252,7 +253,7 @@ TEST_CASE("R2a: papel none/no_data nunca e' capitalizado") {
 	world.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = world.ws.cities.front();
 	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
-	city.pop.savings = stratum_total(city.pop);
+	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 
 	const double money_before = world.core.money_total();
 	ogs::bank::seed_capital(world.ws);
@@ -311,13 +312,13 @@ TEST_CASE("R2a: seed.enabled=0 nao capitaliza nada") {
 	world.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = world.ws.cities.front();
 	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
-	city.pop.savings = stratum_total(city.pop);
+	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 
 	const double money_before = world.core.money_total();
 	ogs::bank::seed_capital(world.ws);
 	CHECK(ogs::bank::totals(world.ws).capital == Approx(0.0));
 	CHECK(world.core.money_total() == Approx(money_before));
-	CHECK(city.pop.savings == Approx(1000.0));
+	CHECK(ogs::port_to_double(city.pop.savings) == Approx(1000.0));
 }
 
 TEST_CASE("R2a: save v44 carrega sem capitalizar de novo") {
@@ -332,7 +333,7 @@ TEST_CASE("R2a: save v44 carrega sem capitalizar de novo") {
 	source.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = source.ws.cities.front();
 	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
-	city.pop.savings = stratum_total(city.pop);
+	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 	ogs::bank::seed_capital(source.ws);
 	const double capital_before = ogs::port_to_double(
 		ogs::bank::find(source.ws, "AAA",
@@ -605,7 +606,7 @@ TEST_CASE("R2a: sweep OFF (deposits=false) e' no-op") {
 
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
-	city.pop.food_spend = 0.0;
+	city.pop.food_spend = ogs::port_to_money(0.0);
 	city.firm_sub = 300.0;
 	city.service_sub = 200.0;
 	city.firm_cash = 300.0;
@@ -660,7 +661,7 @@ TEST_CASE("R2a: load de v43 (sem bloco de politica) com flag ON nao capitaliza")
 	target.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = target.ws.cities.front();
 	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
-	city.pop.savings = stratum_total(city.pop);
+	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 	const double money_before = target.core.money_total();
 	ogs::bank::seed_capital(target.ws);
 	const ogs::Bank* loaded = ogs::bank::find(target.ws, "AAA",
@@ -730,13 +731,13 @@ TEST_CASE("R2a: dividendo de familias/exterior e retencao pela rampa") {
 		bank.capital = ogs::port_to_money(0.0);
 		world.ws.banks_rework.dividend_cash_floor_ratio = 0.0;
 		ogs::City& city = world.ws.cities.front();
-		const double savings_before = city.pop.savings;
+		const double savings_before = ogs::port_to_double(city.pop.savings);
 		const double money_before = world.core.money_total();
 		ogs::bank::pay_dividends(world.ws);
 		// No dia 0 a rampa usa a razao atual (5%) -> nada a reter.
 		CHECK(bank.dividends == Approx(50.0));
 		CHECK(bank.cash == Approx(0.0));
-		CHECK(city.pop.savings == Approx(savings_before + 50.0));
+		CHECK(ogs::port_to_double(city.pop.savings) == Approx(savings_before + 50.0));
 		CHECK(world.core.money_total() == Approx(money_before));
 	}
 
@@ -791,7 +792,7 @@ TEST_CASE("R2a: broad constante e M1 caindo no sweep") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.pop.food_spend = 0.0;
+	city.pop.food_spend = ogs::port_to_money(0.0);
 	city.firm_sub = 300.0;
 	city.service_sub = 200.0;
 	city.firm_cash = 300.0;
@@ -830,7 +831,7 @@ TEST_CASE("R2a: colchao usa a media de 30 d do food_spend") {
 	city.food_spend_hist_day = -1;
 	for (int day = 1; day <= 30; ++day) {
 		world.ws.day = day;
-		city.pop.food_spend = 1.0;
+		city.pop.food_spend = ogs::port_to_money(1.0);
 		ogs::bank::sweep_deposits(world.ws);
 	}
 	const double full_month = 6.0 * 365.0 / 12.0;
@@ -838,7 +839,7 @@ TEST_CASE("R2a: colchao usa a media de 30 d do food_spend") {
 
 	// Dia de escassez (gasto instantaneo 0,1): o colchao NAO encolhe junto.
 	world.ws.day = 31;
-	city.pop.food_spend = 0.1;
+	city.pop.food_spend = ogs::port_to_money(0.1);
 	ogs::bank::sweep_deposits(world.ws);
 	const double average = (29.0 * 1.0 + 0.1) / 30.0;
 	CHECK(city.protected_cash == Approx(full_month * average));
@@ -856,7 +857,7 @@ TEST_CASE("R2b1: saque atomico movo claim/D_f/caixa juntos e conserva") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.pop.food_spend = 0.0;
+	city.pop.food_spend = ogs::port_to_money(0.0);
 	city.firm_sub = 300.0;
 	city.service_sub = 200.0;
 	city.firm_cash = 300.0;
@@ -897,7 +898,7 @@ TEST_CASE("R2b1: pagamento usa caixa primeiro e deposito depois") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.pop.food_spend = 0.0;
+	city.pop.food_spend = ogs::port_to_money(0.0);
 	city.firm_sub = 300.0;
 	city.service_sub = 200.0;
 	city.firm_cash = 300.0;
@@ -929,7 +930,7 @@ TEST_CASE("R2b1: pagamento inteiro coberto pelo deposito") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.pop.food_spend = 0.0;
+	city.pop.food_spend = ogs::port_to_money(0.0);
 	city.firm_sub = 200.0;
 	city.service_sub = 0.0;
 	city.firm_cash = 200.0;
@@ -3183,7 +3184,7 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 
 		// Com M0 (valvula de 1%/dia) o resto vira divida publica: 10 em caixa
 		// + o excedente em titulo/emissao registrada (I10).
-		world.ws.cities.front().pop.savings += 1.0e7;  // M0 real das familias
+		world.ws.cities.front().pop.savings += ogs::port_to_money(1.0e7);  // M0 real das familias
 		world.ws.m0_last = world.core.money_total();
 		run_investment(world);
 		REQUIRE_FALSE(f.c.mine->mothballed);
@@ -3216,7 +3217,7 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 
 		// M0 maior: o gap cabe na valvula e o pedido e' emitido com titulo no
 		// BC + emissao registrada (nada "aparece" - I10).
-		world.ws.cities.front().pop.savings += 1.0e7;  // M0 real das familias
+		world.ws.cities.front().pop.savings += ogs::port_to_money(1.0e7);  // M0 real das familias
 		world.ws.m0_last = world.core.money_total();   // teto 1% >> gap
 		const double money0 = world.core.money_total();
 		run_investment(world);

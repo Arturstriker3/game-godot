@@ -251,11 +251,7 @@ void credit_households(WorldState& ws, const std::string& nation,
 		// A poupança tem duas camadas (escalar e por estrato): as duas andam
 		// juntas, como no crédito/dividendo do banco privado (C4).
 		city.pop.stratum_savings[kIncomeStrata - 1] += credit;
-		city.pop.savings = 0.0;
-		for (int stratum = 0; stratum < kIncomeStrata; ++stratum) {
-			city.pop.savings += std::max(0.0,
-				city.pop.stratum_savings[stratum]);
-		}
+		city.pop.savings = household_savings_sum(city.pop);
 		left -= credit;
 	}
 }

@@ -55,7 +55,7 @@ void seed_income_world(ogs::test::PocketWorld& world, double savings_per_city) {
 		city.pop.stratum_savings[2] = 0.2 * savings_per_city;
 		city.pop.stratum_savings[3] = 0.2 * savings_per_city;
 		city.pop.stratum_savings[4] = 0.2 * savings_per_city;
-		city.pop.savings = savings_per_city;
+		city.pop.savings = ogs::port_to_money(savings_per_city);
 		city.pop.level_want.assign(1, 0.0);
 		city.pop.level_consumed.assign(1, 0.0);
 		city.pop.level_satisfaction.assign(1, 0.0);
@@ -134,13 +134,13 @@ void add_foreign_buyer(ogs::test::PocketWorld& world, double service_spend) {
 	foreign.external_income_index = 1.0;
 	foreign.firm_cash = 0.0;
 	foreign.service_cash = 100000.0;
-	foreign.pop.savings = 0.0;
+	foreign.pop.savings = ogs::port_to_money(0.0);
 	world.ws.cities.push_back(std::move(foreign));
 	world.core.rebuild_indexes(true);
 	// Strata semeada (quintis iguais): sem ela `class_population` e' zero e o
 	// peso de demanda das familias tambem - o comprador nao teria pedido.
 	world.core.seed_strata(world.ws.cities.back(), nullptr);
-	world.ws.cities.back().pop.service_spend = service_spend;
+	world.ws.cities.back().pop.service_spend = ogs::port_to_money(service_spend);
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
 		world.ws.cities.back().pop.class_population[level] =
 			500000.0 / double(ogs::kEducationLevels);
@@ -155,8 +155,8 @@ void build_service_world(ogs::test::PocketWorld& world, bool with_buyer,
 	seed_cash(world, 1000000.0);
 	load_services(world);
 	add_service_business(world, "AGRA", 1000.0);
-	world.ws.cities[0].pop.service_spend = 0.0;
-	world.ws.cities[1].pop.service_spend = 0.0;
+	world.ws.cities[0].pop.service_spend = ogs::port_to_money(0.0);
+	world.ws.cities[1].pop.service_spend = ogs::port_to_money(0.0);
 	if (with_buyer) {
 		add_foreign_buyer(world, buyer_spend);
 	}
@@ -218,7 +218,8 @@ TEST_CASE("R3d: servico exportado com comprador real conserva o dinheiro") {
 	CHECK(world.ws.cities[0].service_markets[0].exports == Approx(200.0));
 	CHECK(world.ws.cities[0].service_markets[0].export_revenue
 		== Approx(20000.0));
-	CHECK(world.ws.cities[0].service_markets[0].revenue == Approx(20000.0));
+	CHECK(ogs::port_to_double(world.ws.cities[0].service_markets[0].revenue)
+		== Approx(20000.0));
 	// A demanda insatisfeita do comprador cai pelo que recebeu.
 	CHECK(world.ws.cities[2].service_markets[0].unmet == Approx(800.0));
 	// A receita chega ao negocio do setor (mesmo rateio da oferta do dia).

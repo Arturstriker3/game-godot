@@ -35,10 +35,7 @@ void credit_households(Pop& pop, double amount) {
 		return;
 	}
 	pop.stratum_savings[kIncomeStrata - 1] += amount;
-	pop.savings = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.savings += std::max(0.0, pop.stratum_savings[s]);
-	}
+	pop.savings = household_savings_sum(pop);
 }
 
 // Converte um valor em âncora para a moeda do país de origem do banco
@@ -275,7 +272,7 @@ double pay_city_sub(WorldState& ws, City& city, bool firm, double value,
 	}
 	const double sub = firm ? std::max(0.0, city.firm_sub)
 		: std::max(0.0, city.service_sub);
-	const double cash = std::min({ value, sub, std::max(0.0, cash_cap) });
+	const double cash = std::min({value, sub, std::max(0.0, cash_cap)});
 	if (cash > 0.0) {
 		if (firm) {
 			city.firm_pay(cash, City::kR1Finance);

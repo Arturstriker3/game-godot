@@ -1118,7 +1118,7 @@ void SimCore::industry_start_project(City& city, int building_index,
 	}
 	const double food_reserve = city_food_reserve(city);
 	const double savings_surplus = std::max(0.0,
-		city.pop.savings - food_reserve);
+		port_to_double(city.pop.savings) - food_reserve);
 	// §12.3.6(d): a expansao do mes nao pode desviar o caixa do credito de
 	// reabertura do proprio dia (earmark da reabertura).
 	const double cash_available = industry_owner_cash(ws_, city, building, true);
@@ -1160,7 +1160,9 @@ void SimCore::industry_start_project(City& city, int building_index,
 		return;
 	}
 	if (plan.savings > 0.0) {
-		charge_households(city.pop, plan.savings);
+		// B2: a familia paga pela porta das familias (o efetivo pode ser
+		// limitado ao caixa; aqui o gate acima ja' garantiu a folga).
+		charge_households(city.pop, port_to_money(plan.savings));
 	}
 	ConstructionProject project;
 	project.id = building.id + "-FB2";

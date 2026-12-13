@@ -693,7 +693,7 @@ double SimCore::audit_money_total() const {
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			strata += std::max(0.0, pop.stratum_savings[s]);
 		}
-		total += strata - pop.savings;
+		total += strata - port_to_double(pop.savings);
 	}
 	return total;
 }
@@ -718,11 +718,12 @@ double SimCore::money_total() const {
 		// A expressão do OFF é a MESMA do mundo anterior, termo a termo: em
 		// debug (sem otimização) reordenar a soma muda ulps e o digest.
 		if (!ws_.national_treasury) {
-			total += city.pop.savings + city.firm_cash + city.service_cash
+			total += port_to_double(city.pop.savings) + city.firm_cash
+			       + city.service_cash
 			       + city.government_budget + city.capital_income_next
 			       + city.rent_income_next + city.region.cash;
 		} else {
-			total += city.pop.savings + city.private_total()
+			total += port_to_double(city.pop.savings) + city.private_total()
 			       + city.capital_income_next
 			       + city.rent_income_next + city.region.cash;
 		}
@@ -776,7 +777,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 	double pending = 0.0;
 	double region_cash = 0.0;
 	for (const City& city : ws_.cities) {
-		savings += city.pop.savings;
+		savings += port_to_double(city.pop.savings);
 		private_cash += city.private_total();
 		pending += city.capital_income_next + city.rent_income_next;
 		region_cash += city.region.cash;
@@ -790,8 +791,10 @@ void SimCore::debug_money_buckets(const char* label) const {
 		companies += company.cash;
 	}
 	double banks = 0.0;
+	double bank_deposits = 0.0;
 	for (const auto& row : ws_.banks) {
 		banks += row.second.cash;
+		bank_deposits += port_to_double(row.second.deposits);
 	}
 	double fund = 0.0;
 	for (const auto& row : ws_.deposit_insurance) {
@@ -806,15 +809,14 @@ void SimCore::debug_money_buckets(const char* label) const {
 		" foreign=%.6f construction=%.6f power=%.6f plants=%.6f"
 		" treasury=%.6f savings=%.6f private=%.6f pending=%.6f"
 		" region=%.6f groups=%.6f companies=%.6f banks=%.6f fund=%.6f"
-		" projects=%.6f citygov=%.6f\n",
+		" projects=%.6f citygov=%.6f deposits=%.6f bank_money=%.6f\n",
 		ws_.day, label, money_total(), ws_.transport_cash,
 		port_to_double(ws_.foreign_cash), ws_.construction_cash,
 		ws_.power_cash, plants,
 		treasury::total_balance(ws_), savings, private_cash, pending,
 		region_cash, groups, companies, banks, fund, projects,
-		city_gov::money_total(ws_));
+		city_gov::money_total(ws_), bank_deposits, ws_.bank_money_today);
 }
-
 double SimCore::m0_total() const {
 	double deposits = 0.0;
 	for (const auto& row : ws_.banks) {
@@ -1177,11 +1179,11 @@ void SimCore::phase_reset() {
 		city.pop.wage_income = 0.0;
 		city.pop.capital_income = 0.0;
 		city.pop.transfers = 0.0;
-		city.pop.taxes = 0.0;
-		city.pop.service_spend = 0.0;
-		city.pop.disposable = 0.0;
-		city.pop.external_income = 0.0;
-		city.pop.rent_income = 0.0;
+		city.pop.taxes = Money{};
+		city.pop.service_spend = Money{};
+		city.pop.disposable = Money{};
+		city.pop.external_income = Money{};
+		city.pop.rent_income = Money{};
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			// B2: fluxos do dia por quintil (poupança/patrimônio persistem).
 			city.pop.stratum_wage[s] = 0.0;
@@ -1201,11 +1203,11 @@ void SimCore::phase_reset() {
 			// publicando 100% basic enquanto o dia não chegava ao consumo
 			// (serviços liam a classe zerada). Mantém o valor do dia anterior.
 		}
-		city.pop.food_spend = 0.0;
+		city.pop.food_spend = Money{};
 		city.pop.consumed = 0.0;
 		city.pop.need = 0.0;
 		city.pop.satisfaction = 0.0;
-		city.pop.needs_spend = 0.0;
+		city.pop.needs_spend = Money{};
 		city.pop.durable_spend = 0.0;
 		city.pop.needs_satisfaction = 0.0;
 		city.pop.needs_level = 0;
@@ -1240,7 +1242,7 @@ void SimCore::phase_reset() {
 			service.demand = 0.0;
 			service.supply = 0.0;
 			service.unmet = 0.0;
-			service.revenue = 0.0;
+			service.revenue = Money{};
 			service.input_cost = 0.0;
 			service.service_cost = 0.0;
 			service.jobs = 0.0;
@@ -1463,7 +1465,8 @@ void SimCore::phase_accounting() {
 		// a exportação de serviços (paga pelo setor externo) e a compra do
 		// governo (transferência do orçamento); os insumos comprados pelos
 		// negócios reduzem o lucro do setor (o dinheiro foi para as firmas).
-		city.service_revenue = city.pop.service_spend + city.opex_revenue
+		city.service_revenue = port_to_double(city.pop.service_spend)
+			+ city.opex_revenue
 			+ port_to_double(city.freight_revenue)
 			+ city.construction_revenue
 			+ city.service_export_revenue + city.service_government_revenue;
@@ -2292,7 +2295,7 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 			check_nonneg("service", city.service_cash);
 		}
 		check_nonneg("government", city.government_budget);
-		check_nonneg("savings", city.pop.savings);
+		check_nonneg("savings", port_to_double(city.pop.savings));
 		// B2: a soma dos quintis é o escalar da cidade; negativo em um estrato
 		// é corrupção de estado, não "dívida" (a dívida é campo próprio, zero
 		// até a Parte C).

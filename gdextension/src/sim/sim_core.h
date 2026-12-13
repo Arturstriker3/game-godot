@@ -833,8 +833,11 @@ public:
 	// Cobrança/credito de dinheiro das famílias (fases posteriores à renda:
 	// aluguel, importação, serviços) rateado pela poupança dos quintis — a
 	// soma dos estratos acompanha `pop.savings` por construção.
-	void charge_households(Pop& pop, double amount) const;
-	void credit_households(Pop& pop, double amount) const;
+	// B2: a porta quantiza UMA vez (o pedido e o campo sao `Money`); o debito
+	// e' limitado ao caixa das familias e a funcao devolve o EFETIVO, que a
+	// contraparte credita sem segunda conversao.
+	Money charge_households(Pop& pop, Money want) const;
+	void credit_households(Pop& pop, Money amount) const;
 	// R3b: quanto `charge_households` consegue cobrar de fato — a MESMA base
 	// que ele debita (soma dos quintis quando pronta; `pop.savings` quando
 	// não). Usado pelo liquidador da comida com `freight_owner`: o frete agora

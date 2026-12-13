@@ -304,7 +304,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		pop.dependents = pop.population;
 		// Poupanca das familias declarada pela fixture: a liquidacao de energia
 		// cobra parte da conta das familias dessa poupanca (dado de teste).
-		pop.savings = number(row, "pop_savings", pop.savings);
+		pop.savings = port_to_money(number(row, "pop_savings",
+			port_to_double(pop.savings)));
 		// F8.5: necessidade alimentar diaria declarada (t/dia). E' o valor que
 		// `phase_income`/o load do save gravam em `pop.need`; as fixtures que
 		// querem exercitar o `trade_food` sem rodar a renda declaram-no aqui.
@@ -1077,8 +1078,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			// Demografia e quintis pelas portas publicas do nucleo. A renda
 			// total de poupanca declarada entra antes da reparticao (o
 			// `seed_strata` distribui pela share de renda).
-			city.pop.savings = number(consumption, "savings",
-				city.pop.savings);
+			city.pop.savings = port_to_money(number(consumption, "savings",
+				port_to_double(city.pop.savings)));
 			if (flag(consumption, "demography", true)) {
 				core.apply_demography(city);
 			}
@@ -1124,7 +1125,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 					city.pop.stratum_savings[s] = double(savings_rows[s]);
 					total += std::max(0.0, city.pop.stratum_savings[s]);
 				}
-				city.pop.savings = total;
+				city.pop.savings = port_to_money(total);
 			}
 
 			// Estoque de duraveis por NOME do bem (posse declarada).

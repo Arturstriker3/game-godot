@@ -402,11 +402,12 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 			// Só se cobra o que existe em caixa: o modelo não tem dívida nem
 			// execução fiscal (spec W2: "respeita caixa").
 			const double hh_paid = std::min(due * household_part,
-				safe_nonneg(city.pop.savings));
+				safe_nonneg(port_to_double(city.pop.savings)));
 			const double firm_paid = std::min(due * (1.0 - household_part),
 				city.firm_external_room_request(due * (1.0 - household_part)));
 			// B2: o IPTU da família sai da poupança rateada pelos quintis.
-			core.charge_households(city.pop, hh_paid);
+			const double hh_charged = port_to_double(
+				core.charge_households(city.pop, port_to_money(hh_paid)));
 			if (city.unified_cash) {
 				city.firm_external_pay(firm_paid, City::kR1Taxes);
 			} else {
@@ -419,11 +420,11 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 			if (ws.national_treasury) {
 				// R1b: a arrecadacao vai ao Tesouro da nacao; o caixa da
 				// prefeitura nao tem receita propria (vive do limite mensal).
-				treasury::collect(ws, city.nation, hh_paid + firm_paid);
+				treasury::collect(ws, city.nation, hh_charged + firm_paid);
 			} else {
-				gov.cash += hh_paid + firm_paid;
+				gov.cash += hh_charged + firm_paid;
 			}
-			gov.month_revenue_iptu = hh_paid + firm_paid;
+			gov.month_revenue_iptu = hh_charged + firm_paid;
 		}
 
 		// Taxas locais: alíquota sobre o faturamento de serviços do mês (o

@@ -52,14 +52,14 @@ ogs::ServiceCapexProject make_project(double capital = 20.0) {
 }
 
 void clear_household_savings(ogs::City& city) {
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
 		city.pop.stratum_savings[stratum] = 0.0;
 	}
 }
 
 void fill_household_savings(ogs::City& city, double each) {
-	city.pop.savings = each * ogs::kIncomeStrata;
+	city.pop.savings = ogs::port_to_money(each * ogs::kIncomeStrata);
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
 		city.pop.stratum_savings[stratum] = each;
 	}
@@ -155,7 +155,7 @@ TEST_CASE("FB b1: funding de poupanca move savings->service sem criar dinheiro")
 	CHECK(project.from_cash + project.from_savings + project.from_credit
 		== Approx(project.capital));
 	CHECK(world.core.money_total() == Approx(before));
-	CHECK(city.pop.savings == Approx(1.0e9 * ogs::kIncomeStrata
+	CHECK(ogs::port_to_double(city.pop.savings) == Approx(1.0e9 * ogs::kIncomeStrata
 		- project.capital).epsilon(1e-9));
 }
 

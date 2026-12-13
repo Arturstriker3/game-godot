@@ -33,7 +33,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		static_cast<int>(ws_.needs_levels.size()), kMaxNeedsLevels);
 
 	for (int k = 0; k < kMaslowLevels; ++k) {
-		pop.maslow_spend[k] = 0.0;
+		pop.maslow_spend[k] = Money{};
 		pop.maslow_level[k] = 0.0;
 		pop.maslow_service_money[k] = 0.0;
 	}
@@ -109,7 +109,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		rent_total += std::max(0.0, pop.stratum_rent_bill[s]);
 	}
 	pop.maslow_spend[0] = pop.food_spend;
-	pop.maslow_spend[1] = rent_total;
+	pop.maslow_spend[1] = port_to_money(rent_total);
 
 	// ESCALA §13.10/§13.11 (rework.basket_reanchor): re-ancora da cesta
 	// NAO-SERVICO. `t` = food/HFCE e `sigma` = service/HFCE sao DADO ICP; o
@@ -245,6 +245,11 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	double life_service_total = 0.0;
 	double lux_service_total = 0.0;
 	double basic_service_spend = 0.0;
+	// B2: a fatia de servico de cada degrau vira `Money` UMA vez. O debito
+	// (`service_spend`) e o credito comprometido (`maslow_spend[3..4]`) usam
+	// exatamente as MESMAS pecas, entao a partida dobrada fecha em ticks.
+	Money life_service_money = Money{};
+	Money lux_service_money = Money{};
 	if (ws_.services_demand) {
 		const double nation_share = nation_service_share(city);
 		for (int s = 0; s < kIncomeStrata; ++s) {
@@ -270,10 +275,11 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		}
 		total_basic = std::max(0.0, total_basic);
 		basic_service_spend = total_basic;
-		pop.maslow_spend[2] = basic_service_spend;
-		pop.service_spend = total_basic;
-		if (pop.service_spend > 0.0) {
-			city.service_receive(pop.service_spend);
+		const Money basic_money = port_to_money(basic_service_spend);
+		pop.maslow_spend[2] = basic_money;
+		pop.service_spend = basic_money;
+		if (basic_money.ticks > 0) {
+			city.service_receive(port_to_double(basic_money));
 		}
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			spend_s[s] += target[0][s];
@@ -487,11 +493,15 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			life_service_total;
 		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] =
 			lux_service_total;
-		pop.maslow_spend[2] = basic_service_spend;
-		pop.service_spend = basic_service_spend + life_service_total
-			+ lux_service_total;
-		if (pop.service_spend > 0.0) {
-			city.service_receive(pop.service_spend);
+		const Money basic_money = port_to_money(basic_service_spend);
+		life_service_money = port_to_money(life_service_total);
+		lux_service_money = port_to_money(lux_service_total);
+		const Money service_money_paid = basic_money + life_service_money
+			+ lux_service_money;
+		pop.maslow_spend[2] = basic_money;
+		pop.service_spend = service_money_paid;
+		if (service_money_paid.ticks > 0) {
+			city.service_receive(port_to_double(service_money_paid));
 		}
 	}
 
@@ -549,12 +559,17 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		+ (ws_.services_demand ? life_service_total : 0.0);
 	const double lux_committed = total_lux
 		+ (ws_.services_demand ? lux_service_total : 0.0);
-	pop.maslow_spend[3] = life_committed;
-	pop.maslow_spend[4] = lux_committed;
+	const Money life_goods_money = port_to_money(total_life);
+	const Money lux_goods_money = port_to_money(total_lux);
+	pop.maslow_spend[3] = life_goods_money + life_service_money;
+	pop.maslow_spend[4] = lux_goods_money + lux_service_money;
 	if (pop.level_spend.size() >= static_cast<std::size_t>(kMaxNeedsLevels)) {
-		pop.level_spend[0] = pop.food_spend + basic_service_spend;
-		pop.level_spend[1] = life_committed;
-		pop.level_spend[2] = lux_committed;
+		// B2: a segunda visao e' LEITURA do ledger quantizado — as duas
+		// identidades do gate B fecham exatas em ticks, nao em `double`.
+		pop.level_spend[0] = port_to_double(pop.food_spend)
+			+ port_to_double(pop.maslow_spend[2]);
+		pop.level_spend[1] = port_to_double(pop.maslow_spend[3]);
+		pop.level_spend[2] = port_to_double(pop.maslow_spend[4]);
 	}
 	needs_spent = basic_service_spend + life_committed + lux_committed;
 
@@ -572,7 +587,8 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			pop.basket_consumption_target =
 				reanchor_plan.consumption_target;
 			pop.basket_consumption_realized = reanchor_food_total
-				+ rent_total + goods_realized + pop.service_spend;
+				+ rent_total + goods_realized
+				+ port_to_double(pop.service_spend);
 			pop.basket_target = reanchor_plan.basket_target;
 			pop.basket_realized = rent_total + goods_realized;
 			pop.basket_shortfall = std::max(0.0,
@@ -585,7 +601,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			pop.basket_shortfall_offer = std::max(0.0,
 				reanchor_plan.goods_feasible - goods_realized);
 			pop.basket_service_target = reanchor_plan.service_target;
-			pop.basket_service_realized = pop.service_spend;
+			pop.basket_service_realized = port_to_double(pop.service_spend);
 			pop.basket_budget_capped = reanchor_plan.budget_capped;
 		} else {
 			// no_data/guardas: nenhuma divisao, nenhuma cesta publicada.
@@ -661,7 +677,7 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			break;
 		}
 	}
-	pop.needs_spend = needs_spent;
+	pop.needs_spend = port_to_money(needs_spent);
 
 	// `maslow_level[k]` = pessoas que atingiram AO MENOS o degrau k (cumulativo,
 	// contagem, não fração). Degrau 1 é a reserva de aluguel, que sempre existe
@@ -705,26 +721,34 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 	auto level_spend_at = [&pop](std::size_t index) {
 		return index < pop.level_spend.size() ? pop.level_spend[index] : 0.0;
 	};
-	const double id0 = std::fabs(pop.maslow_spend[0] - pop.food_spend)
-		/ std::max(1.0, std::fabs(pop.food_spend));
-	const double id1 = std::fabs(pop.maslow_spend[1] - rent_total)
+	const double food_spend_units = port_to_double(pop.food_spend);
+	const double id0 = std::fabs(port_to_double(pop.maslow_spend[0])
+		- food_spend_units)
+		/ std::max(1.0, std::fabs(food_spend_units));
+	const double id1 = std::fabs(port_to_double(pop.maslow_spend[1])
+		- rent_total)
 		/ std::max(1.0, std::fabs(rent_total));
-	const double id2 = std::fabs(pop.maslow_spend[2]
-		- (level_spend_at(0) - pop.food_spend))
-		/ std::max(1.0, std::fabs(pop.maslow_spend[2]));
-	const double id3 = std::fabs(pop.maslow_spend[3] - level_spend_at(1))
-		/ std::max(1.0, std::fabs(pop.maslow_spend[3]));
-	const double id4 = std::fabs(pop.maslow_spend[4] - level_spend_at(2))
-		/ std::max(1.0, std::fabs(pop.maslow_spend[4]));
+	const double id2 = std::fabs(port_to_double(pop.maslow_spend[2])
+		- (level_spend_at(0) - food_spend_units))
+		/ std::max(1.0, std::fabs(port_to_double(pop.maslow_spend[2])));
+	const double id3 = std::fabs(port_to_double(pop.maslow_spend[3])
+		- level_spend_at(1))
+		/ std::max(1.0, std::fabs(port_to_double(pop.maslow_spend[3])));
+	const double id4 = std::fabs(port_to_double(pop.maslow_spend[4])
+		- level_spend_at(2))
+		/ std::max(1.0, std::fabs(port_to_double(pop.maslow_spend[4])));
 	const double identity_error = std::max(std::max(id0, id1),
 		std::max(std::max(id2, id3), id4));
-	// Débito e crédito usam o MESMO valor em cada compra (dinheiro conservado).
-	const double double_entry_error = std::fabs(
-		(basic_service_spend + life_committed + lux_committed
-			+ pop.food_spend)
-		- (pop.service_spend + total_life + total_lux + pop.food_spend))
-		/ std::max(1.0, basic_service_spend + life_committed
-			+ lux_committed + pop.food_spend);
+	// Debito e credito usam as MESMAS pecas de `Money` em cada compra: a
+	// comparacao e' exata em ticks (dinheiro conservado), nao em `double`.
+	const Money committed_money = pop.food_spend + pop.maslow_spend[2]
+		+ pop.maslow_spend[3] + pop.maslow_spend[4];
+	const Money paid_money = pop.food_spend + life_goods_money
+		+ lux_goods_money + pop.service_spend;
+	const double double_entry_error = committed_money.ticks == paid_money.ticks
+		? 0.0
+		: std::fabs(port_to_double(committed_money - paid_money))
+			/ std::max(1.0, std::fabs(port_to_double(committed_money)));
 	WorldState::MaslowDiag& diag = ws_.maslow_diag;
 	diag.checks += 1;
 	diag.cells += cell_count;

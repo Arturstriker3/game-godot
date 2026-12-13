@@ -152,7 +152,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// Famílias: poupança dos quintis (o escalar da cidade é a soma), as
 		// rendas pendentes (capital/aluguel creditados amanhã) e o caixa da
 		// região (B3). O salário atrasado é um ATIVO financeiro.
-		const double families_cash = city.pop.savings
+		const double families_cash = port_to_double(city.pop.savings)
 			+ city.capital_income_next + city.rent_income_next
 			+ city.region.cash;
 		const double families_claims = city.pop.arrears_receivable
@@ -233,7 +233,8 @@ Sheet families(const WorldState& ws, const std::string& nation) {
 		if (!nation.empty() && city.nation != nation) {
 			continue;
 		}
-		sheet.cash += city.pop.savings + city.capital_income_next
+		sheet.cash += port_to_double(city.pop.savings)
+			+ city.capital_income_next
 			+ city.rent_income_next + city.region.cash;
 		sheet.receivables += city.pop.arrears_receivable
 			+ city.region.arrears_receivable;

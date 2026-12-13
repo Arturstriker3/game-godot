@@ -109,7 +109,7 @@ ogs::PowerPlant add_test_plant(ogs::test::PocketWorld& world,
 	state.connection = ogs::POWER_ISOLATED;
 	state.served_mwh = 1000.0;
 	state.tariff = 100.0;
-	world.ws.cities[0].pop.savings = 1.0e9;
+	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
 	world.ws.cities[0].government_budget = 0.0;
 	ogs::PowerPlant plant;
 	plant.id = "PWR-TEST-" + owner_company;
@@ -283,7 +283,7 @@ TEST_CASE("private_plants: OFF é inerte (B1 mantém o resíduo na usina)") {
 	state.connection = ogs::POWER_ISOLATED;
 	state.served_mwh = 1000.0;
 	state.tariff = 100.0;
-	world.ws.cities[0].pop.savings = 1.0e9;
+	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
 	world.ws.cities[0].markets[4].stock = 100.0;
 	world.ws.cities[0].markets[4].price = 10.0;
 	world.ws.power_plants[0].generated_mwh = 100.0;

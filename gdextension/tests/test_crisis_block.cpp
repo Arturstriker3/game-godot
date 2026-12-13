@@ -103,7 +103,7 @@ TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
 	const double jobs_before = sawmill->jobs;
 	const double workers_before = sawmill->workers;
 	const double firm_cash_before = city.firm_cash;
-	const double savings_before = city.pop.savings;
+	const double savings_before = ogs::port_to_double(city.pop.savings);
 	const double money_before = world.core.money_total();
 
 	std::string error;
@@ -124,7 +124,7 @@ TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
 	CHECK(sawmill->crisis_stage >= 2);
 	// Rescisa o caixa do dono e entrega as familias: soma zero.
 	CHECK(city.firm_cash == Approx(firm_cash_before - paid));
-	CHECK(city.pop.savings == Approx(savings_before + paid));
+	CHECK(ogs::port_to_double(city.pop.savings) == Approx(savings_before + paid));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	CHECK(world.ws.crisis_layoffs == 1);
 	CHECK(world.ws.crisis_jobs_cut == Approx(cut));

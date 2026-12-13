@@ -1601,7 +1601,7 @@ Dictionary EconomySim::get_basket_reanchor_info() const {
 		if (pop.basket_budget_capped) {
 			++row.capped_cities;
 		}
-		row.food_spend += std::max(0.0, pop.food_spend);
+		row.food_spend += std::max(0.0, port_to_double(pop.food_spend));
 		row.rent += std::max(0.0, pop.basket_realized
 			- pop.basket_goods_realized);
 		row.budget += std::max(0.0, pop.basket_budget);

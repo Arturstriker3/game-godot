@@ -297,7 +297,11 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			fields.append(market.unmet);
 			fields.append(market.price);
 			fields.append(market.base_price);
-			fields.append(market.revenue);
+			// B2: a receita do pool e' `Money`; a folha sai pela porta unica
+			// (v47 continua FLOAT em unidades, byte-identico ao anterior).
+			Value service_revenue_cell;
+			money_to_save(service_revenue_cell, market.revenue);
+			fields.append(service_revenue_cell);
 			fields.append(market.input_cost);
 			fields.append(market.service_cost);
 			fields.append(market.jobs);
@@ -1342,7 +1346,8 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 				? double(fields[3]) : market.base_price;
 			market.base_price = double(fields[4]) > 0.0
 				? double(fields[4]) : market.base_price;
-			market.revenue = double(fields[5]);
+			money_from_save(fields[5], version,
+				"cities[*].services[*].revenue", market.revenue);
 			market.input_cost = double(fields[6]);
 			market.service_cost = double(fields[7]);
 			market.jobs = double(fields[8]);

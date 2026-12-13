@@ -299,7 +299,7 @@ double building_start_efficiency(const WorldState& ws, const City& city,
 // Paga a rescisão ao mercado de trabalho da cidade.
 void pay_severance(SimCore& core, City& city, double amount) {
 	if (amount > 0.0) {
-		core.credit_households(city.pop, amount);
+		core.credit_households(city.pop, port_to_money(amount));
 	}
 }
 
@@ -429,7 +429,7 @@ void pay_auction_proceeds(WorldState& ws, SimCore& core, City& city,
 		building.wage_arrears -= wage;
 		city.pop.arrears_receivable = std::max(0.0,
 			city.pop.arrears_receivable - wage);
-		core.credit_households(city.pop, wage);
+		core.credit_households(city.pop, port_to_money(wage));
 		remainder -= wage;
 	}
 	Group* seller = owner_group(ws, building);

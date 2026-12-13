@@ -239,6 +239,8 @@ const MoneyPaths& money_paths() {
 			make_path("cities[*].tariff_revenue", MoneyRole::Accumulator),
 			make_path("cities[*].service_wage_bill", MoneyRole::Accumulator),
 			make_path("cities[*].service_revenue", MoneyRole::Accumulator),
+			make_path("cities[*].services[*].revenue",
+				MoneyRole::Accumulator),
 			make_path("cities[*].service_profit", MoneyRole::Accumulator, true),
 			make_path("cities[*].opex_revenue", MoneyRole::Accumulator),
 			make_path("cities[*].freight_revenue", MoneyRole::Accumulator),

@@ -80,9 +80,11 @@ void SimCore::phase_power_settle() {
 		const double bill_i = served * params.share_industry * tariff;
 		const double bill_s = served * params.share_services * tariff;
 		const double bill_g = served * params.share_other * tariff;
-		const double before = city.pop.savings;
-		charge_households(city.pop, bill_h);
-		const double paid_h = std::max(0.0, before - city.pop.savings);
+		// B2: as familias pagam pela porta unica; o efetivo (tick, limitado ao
+		// caixa) e' o que entra no pool.
+		const Money charged_h = charge_households(city.pop,
+			port_to_money(bill_h));
+		const double paid_h = port_to_double(charged_h);
 		pool += paid_h;
 		// R1a: pagamento ao setor de energia e EXTERNO ao caixa privado; com o
 		// caixa unico ele sai do pool uma vez e respeita o sub-teto do setor
@@ -266,8 +268,11 @@ void SimCore::phase_power_settle() {
 		city.firm_receive(opex_paid);
 		paid_total += opex_paid;
 		const double wages_paid = wages[p] * pay_ratio;
-		credit_households(city.pop, wages_paid);
-		paid_total += wages_paid;
+		// B2: o credito das familias e' quantizado; o pool perde o MESMO
+		// valor efetivo (senao a fracao de tick viraria dinheiro perdido).
+		const Money wages_money = port_to_money(wages_paid);
+		credit_households(city.pop, wages_money);
+		paid_total += port_to_double(wages_money);
 	}
 	pool = std::max(0.0, pool - paid_total);
 	// 4. Lucro (o que sobrou) ao dono; soma zero (sai de `power_cash`).
@@ -422,9 +427,9 @@ void SimCore::phase_power_settle_plant_cash() {
 		const double bill_i = served * params.share_industry * tariff;
 		const double bill_s = served * params.share_services * tariff;
 		const double bill_g = served * params.share_other * tariff;
-		const double before = city.pop.savings;
-		charge_households(city.pop, bill_h);
-		const double paid_h = std::max(0.0, before - city.pop.savings);
+		const Money charged_h = charge_households(city.pop,
+			port_to_money(bill_h));
+		const double paid_h = port_to_double(charged_h);
 		const double paid_i = std::min(bill_i,
 			city.firm_external_room_request(bill_i));
 		city.firm_external_pay(paid_i, City::kR1Energy);
@@ -824,28 +829,49 @@ void SimCore::phase_power_settle_plant_cash() {
 		const double available = std::max(0.0, plant.cash);
 		const double pay_ratio = std::clamp(available / plant_cost,
 			0.0, 1.0);
-		const double fuel_paid = (fuel_local[p] + fuel_import[p])
+		const double fuel_want = (fuel_local[p] + fuel_import[p])
 			* pay_ratio;
-		if (fuel_paid > 0.0 && fuel_product[p] >= 0
-				&& fuel_product[p] < ws.products) {
+		// B2: a conta de combustivel passa UMA vez pela porta (floor no
+		// pagador) e o rateio local/importado e' por maior-resto. A usina
+		// debita EXATAMENTE o `Money` que os recebedores creditam; antes a
+		// parcela importada era arredondada e a local/débito ficavam crus,
+		// criando sub-tick por usina (sonda 1d: +153 ticks/dia no passo `pay`).
+		double fuel_paid = 0.0;
+		if (fuel_want > 0.0) {
 			const double fuel_list = fuel_local[p] + fuel_import[p];
 			const double local_share = fuel_list > 1e-12
 				? fuel_local[p] / fuel_list : 0.0;
-			city.firm_receive(fuel_paid * local_share);
-			ws.r3.note("fuel_import", city.nation,
-				fuel_paid * (1.0 - local_share));
-			ws.foreign_cash += port_to_money(fuel_paid * (1.0 - local_share));
-			bop::note_x(ws, city.nation, "fuel_import",
-				fuel_paid * (1.0 - local_share),
-				-fuel_paid * (1.0 - local_share), 0.0);
+			const Money fuel_money = port_to_money_bounded(
+				fuel_want, fuel_want);
+			fuel_paid = port_to_double(fuel_money);
+			if (fuel_paid > 0.0 && fuel_product[p] >= 0
+					&& fuel_product[p] < ws.products) {
+				const std::vector<Money> parts = split_largest_remainder(
+					fuel_money,
+					{fuel_paid * local_share,
+						fuel_paid * (1.0 - local_share)});
+				const double local_paid = port_to_double(parts[0]);
+				const double import_paid = port_to_double(parts[1]);
+				city.firm_receive(local_paid);
+				ws.r3.note("fuel_import", city.nation, import_paid);
+				ws.foreign_cash += parts[1];
+				bop::note_x(ws, city.nation, "fuel_import",
+					import_paid, -import_paid, 0.0);
+			} else {
+				// Sem produto/recebedor o combustivel nao e' debitado (o
+				// dinheiro fica no caixa da usina, nao vira perda silenciosa).
+				fuel_paid = 0.0;
+			}
 		}
 		const double opex_paid = opex[p] * pay_ratio;
 		city.firm_receive(opex_paid);
 		const double wages_paid = wages[p] * pay_ratio;
-		credit_households(city.pop, wages_paid);
+		const Money wages_money = port_to_money(wages_paid);
+		credit_households(city.pop, wages_money);
+		const double wages_units = port_to_double(wages_money);
 		plant.cash = std::max(0.0,
-			plant.cash - fuel_paid - opex_paid - wages_paid);
-		total_paid += fuel_paid + opex_paid + wages_paid;
+			plant.cash - fuel_paid - opex_paid - wages_units);
+		total_paid += fuel_paid + opex_paid + wages_units;
 		// Contabilidade do dono (não cria dinheiro): receita creditada e custo
 		// efetivamente pago no dia, para a margem EMA do cérebro D-131.
 		if (owner_company != nullptr) {

@@ -398,15 +398,15 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		sync_pop(k.wage_income, city.pop.wage_income);
 		sync_pop(k.capital_income, city.pop.capital_income);
 		sync_pop(k.transfers, city.pop.transfers);
-		sync_pop(k.taxes, city.pop.taxes);
-		sync_pop(k.service_spend, city.pop.service_spend);
-		sync_pop(k.disposable, city.pop.disposable);
-		sync_pop(k.external_income, city.pop.external_income);
-		sync_pop(k.food_spend, city.pop.food_spend);
+		sync_pop(k.taxes, port_to_double(city.pop.taxes));
+		sync_pop(k.service_spend, port_to_double(city.pop.service_spend));
+		sync_pop(k.disposable, port_to_double(city.pop.disposable));
+		sync_pop(k.external_income, port_to_double(city.pop.external_income));
+		sync_pop(k.food_spend, port_to_double(city.pop.food_spend));
 		sync_pop(k.consumed, city.pop.consumed);
 		sync_pop(k.need, city.pop.need);
 		sync_pop(k.satisfaction, city.pop.satisfaction);
-		sync_pop(k.savings, city.pop.savings);
+		sync_pop(k.savings, port_to_double(city.pop.savings));
 		sync_pop(k.needs_level, double(city.pop.needs_level));
 		sync_pop(k.needs_satisfaction, city.pop.needs_satisfaction);
 		sync_pop(k.basic_satisfaction, city.pop.level_satisfaction.size() > 0
@@ -415,7 +415,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			? city.pop.level_satisfaction[1] : 0.0);
 		sync_pop(k.luxury_satisfaction, city.pop.level_satisfaction.size() > 2
 			? city.pop.level_satisfaction[2] : 0.0);
-		sync_pop(k.needs_spend, city.pop.needs_spend);
+		sync_pop(k.needs_spend, port_to_double(city.pop.needs_spend));
 		sync_pop(k.durable_spend, city.pop.durable_spend);
 		double durable_total = 0.0;
 		for (const double tons : city.pop.durable_stock) {
@@ -624,7 +624,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 				slot.maslow_built = true;
 			}
 			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
-				slot.maslow_spend[k2] = city.pop.maslow_spend[k2];
+				slot.maslow_spend[k2] = port_to_double(city.pop.maslow_spend[k2]);
 				slot.maslow_level[k2] = city.pop.maslow_level[k2];
 			}
 		} else if (!filled) {
@@ -999,7 +999,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			base[0] = market.demand;
 			base[1] = market.supply;
 			base[2] = market.price;
-			base[3] = market.revenue;
+			base[3] = port_to_double(market.revenue);
 			base[4] = market.jobs;
 			base[5] = market.businesses;
 			base[6] = market.unmet;

@@ -108,7 +108,7 @@ void SimCore::phase_income() {
 		Pop& pop = city.pop;
 		pop.capital_income = city.capital_income_next;
 		city.capital_income_next = 0.0;
-		pop.rent_income = city.rent_income_next;
+		pop.rent_income = port_to_money(city.rent_income_next);
 		city.rent_income_next = 0.0;
 		// B7: o imposto incide só sobre a parcela FORMAL do salário. A soma por
 		// quintil (e o `pop.taxes`) é calculada em refresh_strata_taxes, que
@@ -117,10 +117,10 @@ void SimCore::phase_income() {
 		refresh_strata_taxes(city);
 		// Orçamento público equilibrado: tudo o que é arrecadado volta como
 		// transferência. Sem isso, o governo acumula receita e drena demanda.
-		pop.transfers = pop.taxes * kTransferShare;
-		pop.disposable = std::max(0.0,
-			pop.wage_income + pop.capital_income + pop.rent_income
-			+ pop.transfers - pop.taxes);
+		pop.transfers = port_to_double(pop.taxes) * kTransferShare;
+		pop.disposable = port_to_money(std::max(0.0,
+			pop.wage_income + pop.capital_income + port_to_double(pop.rent_income)
+			+ pop.transfers - port_to_double(pop.taxes)));
 		// Renda externa (serviços urbanos/pesca/turismo): o resto do mundo paga
 		// por serviços da cidade. Entra no orçamento das famílias e sai do setor
 		// externo — é a renda que financia a importação de alimento onde não há
@@ -134,33 +134,35 @@ void SimCore::phase_income() {
 		// bloco sozinho pagava 3× a cesta completa das famílias dos EUA/DEU e
 		// punha o mundo inteiro no nível luxury. A renda acima da subsistência
 		// vem do valor adicionado (salário + lucro), medido na cidade.
-		pop.external_income = city.simulation_population
+		pop.external_income = port_to_money(city.simulation_population
 			* kExternalIncomePerCapita
 			// H5/D-ESC-27: mesmo fator do preco da comida no piso externo.
 			* ws_.food_price_anchor_applied
-			* std::min(city.external_income_index, kExternalIncomeIndexCap);
+			* std::min(city.external_income_index, kExternalIncomeIndexCap));
 		// R3d (§2.7): com os tetos ligados, o pagamento do dia e o do orcamento
 		// da cidade (`grant_budget_city_`). Cidade COM estrato aplica o corte
 		// progressivo dentro de `refresh_strata_income`; cidade SEM estrato
 		// (cenario sintetico) recebe o orcamento proporcional aqui mesmo. O
 		// realizado vai para `grant_paid_city_` (o ghost debita so ele).
 		if (grant_caps) {
-			const double nominal = std::max(0.0, pop.external_income);
+			const double nominal = std::max(0.0,
+				port_to_double(pop.external_income));
 			if (pop.strata_ready) {
 				// `refresh_strata_income` grava realizado e piso pendente.
 			} else if (ws_.external_rework.grant_sunset
 					|| grant_nominal_city[city_index] <= 1e-9) {
-				pop.external_income = 0.0;
+				pop.external_income = Money{};
 				grant_paid_city_[city_index] = 0.0;
 			} else {
-				pop.external_income = nominal * std::min(1.0,
+				pop.external_income = port_to_money(nominal * std::min(1.0,
 					grant_budget_city_[city_index]
-						/ grant_nominal_city[city_index]);
-				grant_paid_city_[city_index] = pop.external_income;
+						/ grant_nominal_city[city_index]));
+				grant_paid_city_[city_index] =
+					port_to_double(pop.external_income);
 			}
 		}
 		pop.disposable += pop.external_income;
-		scratch.foreign[city_index] += pop.external_income;
+		scratch.foreign[city_index] += port_to_double(pop.external_income);
 
 		// Necessidade alimentar do dia em toneladas-equivalentes de grão (B3) e
 		// custo EFETIVO da cesta: os preços dos alimentos que a cidade REALMENTE
@@ -202,24 +204,28 @@ void SimCore::phase_income() {
 		if (maslow_on) {
 			// O rateio compulsório de 45% MORRE: o degrau 2 é pago depois da
 			// comida e da reserva de aluguel, no alocador (mesmo ato de compra).
-			pop.service_spend = 0.0;
+			pop.service_spend = Money{};
 		} else {
 			const double basket_cost = pop.need * food_unit_cost
 				* kServiceFoodGuardDays;
-			const double domestic_income =
-				std::max(0.0, pop.disposable - pop.external_income);
+			const double domestic_income = std::max(0.0,
+				port_to_double(pop.disposable)
+					- port_to_double(pop.external_income));
 			double service_base = domestic_income;
-			if (basket_cost > 0.0 && domestic_income + std::max(0.0, pop.savings)
+			if (basket_cost > 0.0 && domestic_income
+					+ std::max(0.0, port_to_double(pop.savings))
 					< basket_cost) {
 				service_base = std::max(0.0, domestic_income - basket_cost);
 			}
-			pop.service_spend = service_base * kServiceSpendShare;
-			city.service_receive(pop.service_spend);
+			// B2: quantiza UMA vez e credita o MESMO valor no setor de
+			// servicos (o caixa dele e' `double`, mas a fonte e' o tick).
+			pop.service_spend = port_to_money(service_base * kServiceSpendShare);
+			city.service_receive(port_to_double(pop.service_spend));
 		}
 		// R1b: o imposto de renda do modelo e 100% rebatido (kTransferShare=1),
 		// entao o liquido e zero; se a politica mudar, o liquido passa a entrar
 		// no Tesouro da nacao com a flag ligada.
-		const double net_tax = pop.taxes - pop.transfers;
+		const double net_tax = port_to_double(pop.taxes) - pop.transfers;
 		if (ws_.national_treasury && net_tax > 0.0) {
 			treasury::collect(ws_, city.nation, net_tax);
 		} else {
@@ -241,7 +247,8 @@ void SimCore::phase_income() {
 				? std::max(0.0, pop.stratum_population[level]) / stratum_pop_sum
 				: 1.0 / double(kEducationLevels);
 			pop.stratum_wage_income[level] = pop.wage_income_by_level[level];
-			pop.stratum_external_income[level] = pop.external_income * share;
+			pop.stratum_external_income[level] =
+				port_to_double(pop.external_income) * share;
 			pop.stratum_capital_income[level] = 0.0;
 			pop.stratum_disposable[level] =
 				pop.stratum_wage_income[level]
@@ -287,7 +294,8 @@ void SimCore::phase_income() {
 			// sintético antigo): um único orçamento no quintil do meio, para a
 			// fase nunca perder dinheiro.
 			cash[kIncomeStrata / 2] = std::max(0.0,
-				pop.savings + pop.disposable - pop.service_spend);
+				port_to_double(pop.savings) + port_to_double(pop.disposable)
+				- port_to_double(pop.service_spend));
 		}
 		const double cash_start = [&cash]() {
 			double total = 0.0;
@@ -531,7 +539,7 @@ void SimCore::phase_income() {
 			pop.stratum_consumed[s] = consumed_s[s];
 		}
 		pop.consumed = consumed;
-		pop.food_spend = food_spend;
+		pop.food_spend = port_to_money(food_spend);
 		pop.satisfaction = pop.need > 0.0
 			? std::clamp(consumed / pop.need, 0.0, 1.0) : 1.0;
 		// B7: a mortalidade mensal roda ANTES da renda (usa a satisfação de
@@ -756,7 +764,7 @@ void SimCore::phase_income() {
 						break;
 					}
 				}
-				pop.needs_spend = needs_spent;
+				pop.needs_spend = port_to_money(needs_spent);
 			}
 			// A sobra do orçamento de necessidades (o que não foi gasto) fica
 			// com o estrato como poupança; o gasto efetivo já saiu de
@@ -810,15 +818,15 @@ void SimCore::phase_income() {
 		// Consumo institucional do Estado (paper/computer) — decisão §12.10.
 		consume_government(city, scratch, city_index);
 		// Fecha a poupança: a soma dos quintis É o escalar da cidade.
-		pop.savings = 0.0;
+		double cash_left_total = 0.0;
 		for (int s = 0; s < kIncomeStrata; ++s) {
+			cash_left_total += std::max(0.0, cash[s]);
 			if (pop.strata_ready) {
 				pop.stratum_savings[s] = std::max(0.0, cash[s]);
-				pop.savings += pop.stratum_savings[s];
-			} else {
-				pop.savings += std::max(0.0, cash[s]);
 			}
 		}
+		// B2: uma quantização da soma (o escalar é o cache dos quintis).
+		pop.savings = port_to_money(cash_left_total);
 		}
 	};
 	pool().parallel_for(ws_.cities.size(), process_city);
@@ -862,9 +870,13 @@ void SimCore::phase_income() {
 					if (people > 1e-9) {
 						pop.stratum_savings[0] += paid * p0 / people;
 						pop.stratum_savings[1] += paid * p1 / people;
+						pop.savings = household_savings_sum(pop);
+					} else {
+						pop.savings += port_to_money(paid);
 					}
+				} else {
+					pop.savings += port_to_money(paid);
 				}
-				pop.savings += paid;
 				grant_treasury_total += paid;
 			}
 			grant_uncovered_total += pending - paid;

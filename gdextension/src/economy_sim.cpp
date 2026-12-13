@@ -1244,7 +1244,8 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 		city.service_jobs = city.simulation_population * kServiceShare;
 		city.service_wage = kServiceWage;
 		city.pop.population = city.simulation_population;
-		city.pop.savings = city.simulation_population * kSavingsPerCapita;
+		city.pop.savings = port_to_money(
+			city.simulation_population * kSavingsPerCapita);
 		city.pop.desired_by_category.assign(ws_.food_products.size(), 0.0);
 		city.pop.consumed_by_category.assign(ws_.food_products.size(), 0.0);
 		init_pop_needs(city.pop);
@@ -2280,7 +2281,7 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.service_wage = city.service_jobs > 0.0
 		? city.service_wage_bill / city.service_jobs : 0.0;
 	s.disposable_per_capita = city.simulation_population > 0.0
-		? city.pop.disposable / city.simulation_population : 0.0;
+		? port_to_double(city.pop.disposable) / city.simulation_population : 0.0;
 
 	// PadrÃ£o de vida: quantas cestas alimentares diÃ¡rias a renda disponÃ­vel
 	// por pessoa compra. Diferente do PIB per capita, usa renda das famÃ­lias.
@@ -2299,7 +2300,8 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	}
 	const double basket_cost = kNeedPerCapita * cheapest_price;
 	s.living_standard = basket_cost > 0.0 && city.simulation_population > 0.0
-		? (city.pop.disposable / city.simulation_population) / basket_cost : 0.0;
+		? (port_to_double(city.pop.disposable) / city.simulation_population)
+			/ basket_cost : 0.0;
 
 	// Indicadores derivados, no espÃ­rito do formato legado, para a camada
 	// visual: produÃ§Ã£o primÃ¡ria (t/dia), empregos, renda relativa, grau de
@@ -2334,7 +2336,7 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	// (`city.imported` por produto alimentar) — o que o raw só publicava no
 	// total mundial (`flows.food_import_tons`).
 	s.wage_income = city.pop.wage_income;
-	s.disposable = city.pop.disposable;
+	s.disposable = port_to_double(city.pop.disposable);
 	for (int food = 0; food < static_cast<int>(ws_.food_products.size());
 			++food) {
 		const int product = food_product(food);
@@ -6247,7 +6249,7 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		entry["supply"] = market.supply;
 		entry["unmet"] = market.unmet;
 		entry["price"] = market.price;
-		entry["revenue"] = market.revenue;
+		entry["revenue"] = port_to_double(market.revenue);
 		entry["jobs"] = market.jobs;
 		entry["businesses"] = market.businesses;
 		entry["exports"] = market.exports;
@@ -6402,7 +6404,7 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 			service_units_demand += std::max(0.0, market.demand);
 		}
 		const double household_service_spend =
-			std::max(0.0, city.pop.service_spend);
+			std::max(0.0, port_to_double(city.pop.service_spend));
 		const double household_service_informal =
 			std::max(0.0, city.pop.informal_service_revenue);
 		out["service_wage_anchor"] = city.service_wage;
@@ -6456,7 +6458,7 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 			out["service_b2b_paid"] = city.day0_b2b_paid;
 			out["service_government_paid"] = city.day0_government_paid;
 			Dictionary mix;
-			mix["households"] = std::max(0.0, city.pop.service_spend);
+			mix["households"] = std::max(0.0, port_to_double(city.pop.service_spend));
 			mix["b2b"] = std::max(0.0, city.opex_revenue);
 			mix["government"] = std::max(0.0,
 				city.service_government_revenue);

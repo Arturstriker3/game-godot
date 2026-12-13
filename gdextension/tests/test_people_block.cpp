@@ -212,7 +212,7 @@ TEST_CASE("pessoas: phase_migration move o exodo e conserva pessoas e dinheiro")
 	const double urban_before = city.pop.population;
 	const double rural_before = region.region_pop;
 	const double money_before = world.core.money_total();
-	const double savings_before = city.pop.savings;
+	const double savings_before = ogs::port_to_double(city.pop.savings);
 	const double region_cash_before = region.cash;
 	REQUIRE(rural_before > 0.0);
 	// Renda urbana esperada acima da rural: o gap dispara o exodo.
@@ -233,7 +233,7 @@ TEST_CASE("pessoas: phase_migration move o exodo e conserva pessoas e dinheiro")
 	CHECK(region.ring_population == Approx(0.0));
 	// O migrante leva a poupanca per capita: sai do caixa do interior e entra
 	// na poupanca das familias. O dinheiro do mundo nao muda.
-	CHECK(city.pop.savings > savings_before);
+	CHECK(ogs::port_to_double(city.pop.savings) > savings_before);
 	CHECK(region.cash < region_cash_before);
 	CHECK(world.core.money_total() == Approx(money_before));
 	// Acumulador e fluxo do mes do exodo contam o mesmo movimento.

@@ -401,7 +401,8 @@ void EconomySim::build_nations(StatusCache& cache,
 			totals.wage_level_force[level] += force;
 		}
 		for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
-			totals.maslow_spend[k2] += std::max(0.0, city.pop.maslow_spend[k2])
+			totals.maslow_spend[k2] += std::max(0.0,
+				port_to_double(city.pop.maslow_spend[k2]))
 				+ std::max(0.0, city.region.maslow_spend[k2]);
 			totals.maslow_level[k2] += std::max(0.0, city.pop.maslow_level[k2])
 				+ std::max(0.0, city.region.maslow_level[k2]);
@@ -416,7 +417,8 @@ void EconomySim::build_nations(StatusCache& cache,
 			if (pop.basket_budget_capped) {
 				++totals.basket_capped_cities;
 			}
-			totals.basket_food_spend += std::max(0.0, pop.food_spend);
+			totals.basket_food_spend += std::max(0.0,
+				port_to_double(pop.food_spend));
 			totals.basket_rent += std::max(0.0, pop.basket_realized
 				- pop.basket_goods_realized);
 			totals.basket_budget += std::max(0.0, pop.basket_budget);

@@ -690,7 +690,7 @@ double SimCore::compute_informal_services(City& city) {
 		* (1.0 + kInformalDemandUnemployment * unemployment_rate)
 		* (0.5 + 0.5 * low_share);
 	const double share = std::clamp(compete, 0.0, kInformalDemandMax);
-	const double pool = std::max(0.0, pop.service_spend);
+	const double pool = std::max(0.0, port_to_double(pop.service_spend));
 	const double demand_money = pool * share;
 	const double capacity_money = output * price;
 	const double revenue = std::min(demand_money, capacity_money);
@@ -721,9 +721,9 @@ double SimCore::compute_informal_services(City& city) {
 				credited += credit;
 			}
 			pop.stratum_savings[kIncomeStrata - 1] += paid - credited;
-			pop.savings += paid;
+			pop.savings = household_savings_sum(pop);
 		} else {
-			credit_households(pop, paid);
+			credit_households(pop, port_to_money(paid));
 		}
 		city.service_pay(paid);
 	}

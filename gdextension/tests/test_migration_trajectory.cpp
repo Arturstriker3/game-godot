@@ -76,7 +76,7 @@ void seed_pool_values(ogs::Pop& pop, double people) {
 		pop.stratum_people[stratum] = people / double(ogs::kIncomeStrata);
 		pop.stratum_savings[stratum] = 0.0;
 	}
-	pop.savings = 0.0;
+	pop.savings = ogs::port_to_money(0.0);
 	pop.wage_income = 0.0;
 }
 

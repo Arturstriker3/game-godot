@@ -312,7 +312,7 @@ TEST_CASE("R3b: frete ao dono nao cria dinheiro quando o comprador nao paga") {
 	// O escalar de poupanca e a soma dos quintis NAO batem (o cenario que o
 	// liquidador antigo aceitava e que criava dinheiro quando o comprador
 	// pagava o frete a outra cidade).
-	portus.pop.savings = 100000.0;
+	portus.pop.savings = ogs::port_to_money(100000.0);
 	for (double& stratum : portus.pop.stratum_savings) {
 		stratum = 200.0;
 	}

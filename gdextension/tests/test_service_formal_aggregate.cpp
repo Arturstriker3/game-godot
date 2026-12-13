@@ -64,8 +64,8 @@ EmploymentResult run_day(bool aggregate_on) {
 	city.service_jobs_legacy = 0.0;
 	city.service_cash = 1000.0;
 	city.power_service_factor = 1.0;
-	city.pop.service_spend = 0.0;
-	city.pop.savings = 0.0;
+	city.pop.service_spend = ogs::port_to_money(0.0);
+	city.pop.savings = ogs::port_to_money(0.0);
 	city.opex_revenue = 0.0;
 	city.government_budget = 0.0;
 	city.external_income_index = 1.0;

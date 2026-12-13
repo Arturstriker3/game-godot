@@ -155,7 +155,7 @@ TEST_CASE("consumo: Maslow paga o necessario antes de vida e luxo") {
 	// Comida e a cesta basica (degraus 0-1) foram pagas: os dois primeiros
 	// degraus contam a cidade inteira. Vida/luxo NAO foram atendidos por
 	// inteiro com a renda baixa, logo os degraus 3 e 4 ficam em zero.
-	CHECK(city.pop.food_spend > 0.0);
+	CHECK(ogs::port_to_double(city.pop.food_spend) > 0.0);
 	CHECK(city.pop.satisfaction == Approx(1.0));
 	CHECK(city.pop.maslow_level[0] == Approx(population));
 	CHECK(city.pop.maslow_level[1] == Approx(population));
@@ -167,13 +167,15 @@ TEST_CASE("consumo: Maslow paga o necessario antes de vida e luxo") {
 
 	// O degrau de comida e' exatamente a compra da cesta; vida comecou mas nao
 	// terminou, e o luxo so' recebe o que sobrou de vida.
-	CHECK(city.pop.maslow_spend[0] == Approx(city.pop.food_spend));
-	CHECK(city.pop.maslow_spend[3] > 0.0);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[0])
+		== Approx(ogs::port_to_double(city.pop.food_spend)));
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[3]) > 0.0);
 	CHECK(city.pop.level_consumed[1] < city.pop.level_want[1]);
 	CHECK(city.pop.level_satisfaction[1] > 0.0);
 	CHECK(city.pop.level_satisfaction[1] < 1.0);
-	CHECK(city.pop.maslow_spend[4] > 0.0);
-	CHECK(city.pop.maslow_spend[4] < city.pop.maslow_spend[3]);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[4]) > 0.0);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[4])
+		< ogs::port_to_double(city.pop.maslow_spend[3]));
 
 	// Renda alta: os mesmos degraus sao pagos inteiros e a escada sobe.
 	ogs::test::BlockWorld rich("consume_1c.json");
@@ -188,8 +190,10 @@ TEST_CASE("consumo: Maslow paga o necessario antes de vida e luxo") {
 	CHECK(rich_city.pop.needs_level == 3);
 	CHECK(rich_city.pop.level_satisfaction[1] == Approx(1.0));
 	CHECK(rich_city.pop.level_satisfaction[2] == Approx(1.0));
-	CHECK(rich_city.pop.maslow_spend[3] > city.pop.maslow_spend[3]);
-	CHECK(rich_city.pop.maslow_spend[4] > city.pop.maslow_spend[4]);
+	CHECK(ogs::port_to_double(rich_city.pop.maslow_spend[3])
+		> ogs::port_to_double(city.pop.maslow_spend[3]));
+	CHECK(ogs::port_to_double(rich_city.pop.maslow_spend[4])
+		> ogs::port_to_double(city.pop.maslow_spend[4]));
 }
 
 TEST_CASE("consumo: teto de orcamento e partida dobrada") {
@@ -212,18 +216,21 @@ TEST_CASE("consumo: teto de orcamento e partida dobrada") {
 	// basico, 3 e 4 = vida e luxo.
 	REQUIRE(city.pop.level_spend.size()
 		>= static_cast<std::size_t>(ogs::kMaxNeedsLevels));
-	CHECK(city.pop.level_spend[0] == Approx(city.pop.food_spend
-		+ city.pop.maslow_spend[2]));
-	CHECK(city.pop.level_spend[1] == Approx(city.pop.maslow_spend[3]));
-	CHECK(city.pop.level_spend[2] == Approx(city.pop.maslow_spend[4]));
+	CHECK(city.pop.level_spend[0] == Approx(ogs::port_to_double(city.pop.food_spend)
+		+ ogs::port_to_double(city.pop.maslow_spend[2])));
+	CHECK(city.pop.level_spend[1] == Approx(ogs::port_to_double(
+		city.pop.maslow_spend[3])));
+	CHECK(city.pop.level_spend[2] == Approx(ogs::port_to_double(
+		city.pop.maslow_spend[4])));
 
 	// O caixa das familias nunca fica negativo e o escalar e' a soma dos
 	// quintis (a poupanca fecha).
-	CHECK(city.pop.savings >= 0.0);
+	CHECK(ogs::port_to_double(city.pop.savings) >= 0.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		CHECK(city.pop.stratum_savings[s] >= 0.0);
 	}
-	CHECK(city.pop.savings == Approx(stratum_savings_total(city.pop)));
+	CHECK(ogs::port_to_double(city.pop.savings)
+		== Approx(stratum_savings_total(city.pop)));
 }
 
 TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
@@ -261,7 +268,8 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	// Pagamento = recebimento (transferencia interna): o dinheiro do mundo
 	// nao muda.
 	CHECK(world.core.money_total() == Approx(money_before));
-	CHECK(city.pop.savings == Approx(stratum_savings_total(city.pop)));
+	CHECK(ogs::port_to_double(city.pop.savings)
+		== Approx(stratum_savings_total(city.pop)));
 }
 
 TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
@@ -283,7 +291,7 @@ TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_savings[s] = 50000.0;
 	}
-	city.pop.savings = 50000.0 * ogs::kIncomeStrata;
+	city.pop.savings = ogs::port_to_money(50000.0 * ogs::kIncomeStrata);
 	const double money_before = world.core.money_total();
 
 	world.core.phase_income();
