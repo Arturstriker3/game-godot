@@ -11463,7 +11463,7 @@ Dictionary EconomySim::get_bank_status() const {
 		entry["dividends"] = bank.dividends;
 		entry["remittance"] = bank.remittance;
 		entry["remittance_origin"] = bank.remittance_origin;
-		entry["harvest_interest"] = bank.harvest_interest;
+		entry["harvest_interest"] = port_to_double(bank.harvest_interest);
 		entry["last_dividend_day"] = bank.last_dividend_day;
 		// C6 (D-114): confianÃ§a, indicadores medidos, corrida, redesconto,
 		// seguro e resoluÃ§Ã£o. `credit_factor` Ã© o aperto aplicado ao crÃ©dito
@@ -11769,8 +11769,8 @@ Dictionary EconomySim::get_storage_status() const {
 		row["inflow_t"] = inflow;
 		row["by_product"] = by_product;
 		row["loss_today_t"] = site.loss_today_t;
-		row["maintenance_paid_today"] = site.maintenance_paid_today;
-		row["access_paid_today"] = site.access_paid_today;
+		row["maintenance_paid_today"] = port_to_double(site.maintenance_paid_today);
+		row["access_paid_today"] = port_to_double(site.access_paid_today);
 		row["received_today_t"] = site.received_today_t;
 		row["bought_today_t"] = site.bought_today_t;
 		row["released_today_t"] = site.released_today_t;

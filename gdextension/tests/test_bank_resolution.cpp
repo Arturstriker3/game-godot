@@ -665,8 +665,20 @@ TEST_CASE("QA R2c: juro da safra nao credita casca liquidada") {
 	pub.resolved = true;
 	pub.cash = 7.0;
 	const double before = pub.cash;
-	CHECK(ogs::bank::receive_harvest_interest(world.ws, "AAA", 100.0,
-		dead.id) == Approx(0.0));
+	const ogs::Money rejected = ogs::bank::receive_harvest_interest(
+		world.ws, "AAA", ogs::port_to_money(100.0), dead.id);
+	CHECK(rejected.ticks == 0);
 	CHECK(pub.cash == Approx(before));
 	CHECK(dead.cash == Approx(0.0));
+	// B7: com credor ativo o juro e' o MESMO `Money` quantizado (ticks), sem
+	// segunda conversao no caminho; caixa e acumulador recebem o efetivo.
+	ogs::test::PocketWorld live;
+	enable_banks(live, true);
+	ogs::Bank& receiver = present(live, ogs::bank::kRolePublic);
+	const double receiver_cash = receiver.cash;
+	const ogs::Money credited = ogs::bank::receive_harvest_interest(
+		live.ws, "AAA", ogs::port_to_money(100.0), receiver.id);
+	CHECK(credited.ticks == 1000000);
+	CHECK(receiver.harvest_interest.ticks == 1000000);
+	CHECK(receiver.cash == Approx(receiver_cash + 100.0));
 }

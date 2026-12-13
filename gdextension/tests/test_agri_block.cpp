@@ -176,9 +176,14 @@ TEST_CASE("agricultura: silo desvia a colheita e libera o pulmao ao mercado") {
 
 	// Manutencao do silo e acesso da estrada saem do caixa da firma e entram
 	// no setor de servicos/transporte: o dinheiro do mundo nao muda.
-	CHECK(site.maintenance_paid_today == Approx(kSiloCapacity
+	// B7: as duas parcelas sao `Money` (ticks 1e-4) — o valor pedido e'
+	// quantizado UMA vez e o efetivo e' o que o recebedor credita.
+	CHECK(ogs::port_to_double(site.maintenance_paid_today) == Approx(kSiloCapacity
 		* ogs::kStorageMaintenancePerTonDay[ogs::STORAGE_SILO]));
-	CHECK(site.access_paid_today > 0.0);
+	CHECK(site.maintenance_paid_today.ticks > 0);
+	CHECK(site.access_paid_today.ticks > 0);
+	CHECK(site.access_paid_today.ticks
+		== ogs::port_to_money(ogs::port_to_double(site.access_paid_today)).ticks);
 	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
 }
 

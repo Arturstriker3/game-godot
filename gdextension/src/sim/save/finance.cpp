@@ -293,7 +293,9 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["dividends"] = bank.dividends;
 			entry["remittance"] = bank.remittance;
 			entry["remittance_origin"] = bank.remittance_origin;
-			entry["harvest_interest"] = bank.harvest_interest;
+			// B7: folha do manifesto (`banks.banks.*.harvest_interest`,
+			// accumulator) — escrita pela porta unica.
+			money_to_save(entry["harvest_interest"], bank.harvest_interest);
 			entry["defaults"] = bank.defaults;
 			entry["loans_count"] = bank.loans_count;
 			entry["last_default_day"] = bank.last_default_day;
@@ -947,8 +949,14 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 					double(row.get("remittance", 0.0)));
 				bank.remittance_origin = std::max(0.0,
 					double(row.get("remittance_origin", 0.0)));
-				bank.harvest_interest = std::max(0.0,
-					double(row.get("harvest_interest", 0.0)));
+				// B7: leitura pela porta unica (v47 le FLOAT em unidades,
+				// v48+ INT em ticks; acumulador pode ser nao-negativo). A
+				// folha e' do manifesto: caminho ausente/tipo trocado recusa.
+				if (!money_from_save(row.get("harvest_interest", 0.0),
+						version, "banks.banks.*.harvest_interest",
+						bank.harvest_interest)) {
+					bank.harvest_interest = Money{};
+				}
 				bank.defaults = std::max(0, int(row.get("defaults", 0)));
 				bank.loans_count = std::max(0,
 					int(row.get("loans_count", 0)));

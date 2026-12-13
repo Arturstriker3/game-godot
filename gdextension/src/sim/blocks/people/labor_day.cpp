@@ -181,17 +181,22 @@ void SimCore::phase_labor() {
 					continue;
 				}
 				const double interest = paid * rate * span;
-				const double take = std::min(interest,
+				// B7: o juro do envelope e' dinheiro — quantiza UMA vez em
+				// ticks e limita ao floor do teto externo do setor
+				// (port_to_money_bounded). O banco credita o MESMO `Money` e o
+				// tomador debita exatamente o efetivo creditado.
+				const Money interest_want = port_to_money_bounded(interest,
 					city.firm_external_room_request(interest));
-				if (take <= 1e-12) {
+				if (interest_want.ticks <= 0) {
 					continue;
 				}
-				const double credited = bank::receive_harvest_interest(ws_,
-					city.nation, take, creditor);
-				if (credited <= 0.0) {
+				const Money credited = bank::receive_harvest_interest(ws_,
+					city.nation, interest_want, creditor);
+				if (credited.ticks <= 0) {
 					continue;
 				}
-				city.firm_external_pay(credited, City::kR1Finance);
+				city.firm_external_pay(port_to_double(credited),
+					City::kR1Finance);
 			}
 		}
 	}

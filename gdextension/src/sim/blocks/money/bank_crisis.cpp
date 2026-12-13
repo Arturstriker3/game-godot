@@ -1220,7 +1220,7 @@ double resolve_c6(WorldState& ws, const std::string& bank_id,
 			bank.interest_income = 0.0;
 			bank.interest_expense = 0.0;
 			bank.dividends = 0.0;
-			bank.harvest_interest = 0.0;
+			bank.harvest_interest = Money{};
 			bank.absorbed_into = pub_id;
 			// Redistribui a participacao entre os bancos que sobraram na nacao.
 			double share_sum = 0.0;

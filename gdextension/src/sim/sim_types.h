@@ -582,8 +582,12 @@ struct WorldState;
 		double released_today_t = 0.0; // devolução do armazém ao mercado
 		double received_today_t = 0.0; // colheita desviada para o silo da região
 		double loss_today_t = 0.0;     // perecibilidade + perda de armazenagem
-		double maintenance_paid_today = 0.0;
-		double access_paid_today = 0.0; // custo de acesso região→cidade
+		// B7: custo de armazenagem e acesso da estrada pagos no dia. Sao
+		// dinheiro (nao quantidade): o valor e' quantizado UMA vez na porta de
+		// pagamento e o MESMO `Money` vai ao recebedor. Diagnostico do dia —
+		// nao vao ao save nem entram em `money_total`.
+		Money maintenance_paid_today = Money{};
+		Money access_paid_today = Money{}; // custo de acesso região→cidade
 	};
 
 	// ------------------------------------------------------------------
@@ -1580,7 +1584,12 @@ struct WorldState;
 		double dividends = 0.0;     // dividendo distribuído acumulado (âncora)
 		double remittance = 0.0;    // remessa do estrangeiro ao país de origem (âncora)
 		double remittance_origin = 0.0;  // a mesma remessa na moeda de origem (C2c)
-		double harvest_interest = 0.0;   // juro do envelope da safra recebido
+		// B7: juro do envelope da safra recebido. Acumulador de vida no
+		// manifesto (`banks.banks.*.harvest_interest`, role `accumulator`):
+		// nao entra em `money_total`, pode saturar e NUNCA passa por
+		// `check_nonneg`. O credito e' o MESMO `Money` debitado do tomador
+		// (porta unica; o caixa do banco continua `double` e le uma vez).
+		Money harvest_interest = Money{};
 		int defaults = 0;
 		int loans_count = 0;
 		int last_default_day = -1;

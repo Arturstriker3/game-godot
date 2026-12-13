@@ -324,7 +324,9 @@ Totals totals(const WorldState& ws) {
 		out.dividends += bank.dividends;
 		out.remittance += bank.remittance;
 		out.remittance_origin += bank.remittance_origin;
-		out.harvest_interest += bank.harvest_interest;
+		// B7: o acumulador e' `Money`; o agregado de diagnostico (`Totals`)
+		// continua `double` e le pela porta uma vez.
+		out.harvest_interest += port_to_double(bank.harvest_interest);
 		out.defaults += bank.defaults;
 		out.loans_count += bank.loans_count;
 		out.equity += equity(bank);

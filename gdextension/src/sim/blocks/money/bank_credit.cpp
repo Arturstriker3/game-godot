@@ -705,10 +705,10 @@ bool lend_city(WorldState& ws, const std::string& city_id, double amount,
 	return true;
 }
 
-double receive_harvest_interest(WorldState& ws, const std::string& nation,
-		double amount, const std::string& bank_id) {
-	if (!(amount > 0.0) || !std::isfinite(amount)) {
-		return 0.0;
+Money receive_harvest_interest(WorldState& ws, const std::string& nation,
+		Money amount, const std::string& bank_id) {
+	if (amount.ticks <= 0) {
+		return Money{};
 	}
 	Bank* bank = nullptr;
 	if (!bank_id.empty()) {
@@ -733,9 +733,12 @@ double receive_harvest_interest(WorldState& ws, const std::string& nation,
 		}
 	}
 	if (bank == nullptr) {
-		return 0.0;
+		return Money{};
 	}
-	bank->cash += amount;
+	// B7: o tomador quantizou o juro UMA vez; o banco credita o MESMO `Money` no
+	// caixa (campo ainda `double`, lido pela porta uma vez) e no acumulador do
+	// manifesto. Nenhuma segunda conversao no caminho.
+	bank->cash += port_to_double(amount);
 	bank->harvest_interest += amount;
 	return amount;
 }
