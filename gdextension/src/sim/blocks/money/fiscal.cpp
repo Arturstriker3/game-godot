@@ -135,40 +135,76 @@ void SimCore::phase_fiscal() {
 				host_total += std::max(0.0, row.second);
 			}
 			if (host_total <= 1e-9) {
+				// B1 (vazamento residual): o payout e' quantizado UMA vez e
+				// limitado ao caixa EFETIVO em ticks; o pagamento vem ANTES do
+				// credito e as familias recebem o MESMO Money pago.
+				const Money payout = port_to_money_bounded(
+					payable, group.liquid_cash());
+				const double paid = group.pay_cash(port_to_double(payout));
+				if (!(paid > 0.0)) {
+					continue;
+				}
+				// `pay_cash` divide o pagamento entre caixa e deposito e cada
+				// perna e' quantizada: o EFETIVO pode nao ser multiplo de tick
+				// (fracao do caixa). Quantiza o EFETIVO uma vez (floor: a fracao
+				// fica com o pagador, doc 3.3) e credita o MESMO Money.
+				const Money paid_money = Money::from_units_floor(paid);
+				const double paid_units = port_to_double(paid_money);
+				group.cash += paid - paid_units;
 				const double credited = credit_nation_households(
-					group.origin_nation, payable);
+					group.origin_nation, paid_units);
+				if (credited < paid_units) {
+					// Sem cidade da origem para receber: devolve ao pagador.
+					group.cash += paid_units - credited;
+				}
 				if (credited > 0.0) {
-					// C5 (D-112): `credit_nation_households` pode devolver o
-					// arredondamento do último crédito acima de `payable`; o caixa
-					// do grupo não pode ficar negativo (o load normaliza em 0 e o
-					// round-trip deixaria de ser bit-exato).
-					group.pay_cash(credited);
 					group.distributable = std::max(0.0, group.distributable - credited);
 					group.dividends_total += credited;
 					ws_.group_flows[group.origin_nation].dividends += credited;
 				}
 				continue;
 			}
-			double credited_total = 0.0;
+			// B1 (vazamento residual): payout quantizado UMA vez, limitado ao
+			// caixa EFETIVO em ticks, pago ANTES do credito; o credito usa o
+			// valor EFETIVO e a fracao de tick volta ao pagador.
+			const Money payout = port_to_money_bounded(
+				payable, group.liquid_cash());
+			const double paid = group.pay_cash(port_to_double(payout));
+			if (!(paid > 0.0)) {
+				continue;
+			}
+			// `pay_cash` divide o pagamento entre caixa e deposito e cada perna e'
+			// quantizada: o EFETIVO pode nao ser multiplo de tick (fracao do
+			// caixa). Quantiza o EFETIVO uma vez (floor: a fracao fica com o
+			// pagador, doc 3.3) e usa o MESMO Money nas duas pontas.
+			const Money paid_money = Money::from_units_floor(paid);
+			const double paid_units = port_to_double(paid_money);
+			group.cash += paid - paid_units;
+			double credited_total = credit_nation_households(
+				group.origin_nation, paid_units);
+			if (credited_total < paid_units) {
+				// Sem cidade da origem para receber: devolve ao pagador.
+				group.cash += paid_units - credited_total;
+				credited_total = 0.0;
+			}
+			if (!(credited_total > 0.0)) {
+				continue;
+			}
 			std::vector<std::string> exhausted;
 			for (auto& row : group.profit_by_host) {
-				const double share = payable * std::max(0.0, row.second) / host_total;
-				if (share <= 1e-9) {
+				// A atribuicao aos anfitrioes e' contabil (nao move dinheiro):
+				// as fracoes do payout JA' creditado somam `credited_total`.
+				const double share =
+					credited_total * std::max(0.0, row.second) / host_total;
+				if (share <= 0.0) {
 					continue;
 				}
-				const bool domestic = row.first == group.origin_nation;
-				const double credited = credit_nation_households(
-					group.origin_nation, share);
-				if (credited <= 0.0) {
-					continue;
-				}
-				credited_total += credited;
-				if (domestic) {
-					ws_.group_flows[row.first].dividends += credited;
+				if (row.first == group.origin_nation) {
+					ws_.group_flows[row.first].dividends += share;
 				} else {
 					// Repatriação: sai do anfitrião, entra na origem.
-					ws_.group_flows[row.first].repatriated_out += credited;
-					ws_.group_flows[group.origin_nation].repatriated_in += credited;
+					ws_.group_flows[row.first].repatriated_out += share;
+					ws_.group_flows[group.origin_nation].repatriated_in += share;
 				}
 				row.second -= share;
 				if (row.second <= 1e-9) {
@@ -178,14 +214,11 @@ void SimCore::phase_fiscal() {
 			for (const std::string& host : exhausted) {
 				group.profit_by_host.erase(host);
 			}
-			if (credited_total > 0.0) {
-				// C5 (D-112): mesma proteção do ramo acima (soma de créditos com
-				// arredondamento não deixa o caixa do grupo negativo).
-				group.pay_cash(credited_total);
-				group.distributable = std::max(0.0,
-					group.distributable - credited_total);
-				group.dividends_total += credited_total;
-			}
+			// O caixa JA' foi debitado pelo `pay_cash` acima; aqui so' entra a
+			// contabilidade (sem segundo pagamento).
+			group.distributable = std::max(0.0,
+				group.distributable - credited_total);
+			group.dividends_total += credited_total;
 		}
 	}
 

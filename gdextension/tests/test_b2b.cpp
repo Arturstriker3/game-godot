@@ -1154,6 +1154,35 @@ TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguint
 		== Approx(broke_money_before).epsilon(1e-6));
 }
 
+// B1 (vazamento residual da fase `fiscal`): o payout do dividendo e' quantizado
+// UMA vez e limitado ao caixa EFETIVO em ticks. Antes, o credito as familias era
+// `port_to_money(payable)` (arredonda 0,5 para longe do 0) e o grupo pagava so'
+// o que tinha: quando o payout encostava no caixa com fracao de tick >= 0,5,
+// ate' meio tick por grupo era CRIADO todo dia (a sonda 10d media +98 ticks).
+TEST_CASE("FISCAL: dividendo no limite do caixa nao cria fracao de tick") {
+	ogs::test::PocketWorld world;
+	seed_cash(world, 0.0);
+	zero_city_cash(world);
+	ogs::Group* owner = find_group(world, "AAA_WOOD");
+	REQUIRE(owner != nullptr);
+	owner->distributable = 1000000.0;
+	owner->profit_by_host.clear();
+	owner->profit_by_host["AAA"] = 1.0;
+	owner->dividends_total = 0.0;
+	// Sem amostra B2B a reserva de capital de giro e' zero: o spendable e' o
+	// caixa cheio, e o caixa tem fracao de tick 0,6 (arredonda para cima).
+	owner->cash = 1000.00006;
+	const double money_before = world.core.money_total();
+	world.core.phase_fiscal();
+	// O grupo paga o caixa EM TICKS (1000,0000) e as familias recebem
+	// exatamente esse Money; a fracao de tick fica com o pagador.
+	CHECK(owner->dividends_total == Approx(1000.0).epsilon(1e-12));
+	CHECK(owner->cash == Approx(0.00006).epsilon(1e-6));
+	CHECK(owner->cash >= 0.0);
+	CHECK(world.core.money_total()
+		== Approx(money_before).epsilon(1e-12));
+}
+
 TEST_CASE("D4b: segunda passada promove a industria privada nova, sem duplicar") {
 	ogs::test::PocketWorld world;
 	// Mundo recem-inicializado: o `seed_groups` do dia 0 ainda vai rodar.

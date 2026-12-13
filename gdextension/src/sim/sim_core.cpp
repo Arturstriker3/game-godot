@@ -1636,7 +1636,16 @@ void SimCore::phase_accounting() {
 		// firmas/servicos, rateado por maior-resto entre a fatia privada das
 		// familias e o repasse ao governo. Antes o pedido integral era
 		// creditado mesmo quando a liquidez pagava menos (dinheiro criado).
-		const Money firm_dist_money = port_to_money(firm_dist_paid);
+		// `firm_pay`/`service_pay` sacam do claim quando o caixa nao cobre e a
+		// perna do saque e' quantizada: o EFETIVO pode nao ser multiplo de tick.
+		// Quantiza UMA vez (floor: a fracao fica com o pagador, doc 3.3) e
+		// devolve a fracao ao MESMO setor que pagou.
+		const Money firm_dist_money = Money::from_units_floor(firm_dist_paid);
+		city.firm_receive(firm_dist_paid - port_to_double(firm_dist_money));
+		const Money service_dist_money =
+			Money::from_units_floor(service_dist_paid);
+		city.service_receive(service_dist_paid
+			- port_to_double(service_dist_money));
 		const std::vector<Money> firm_parts = split_largest_remainder(
 			firm_dist_money, std::vector<double>{modeled_distribution,
 				state_distribution});
@@ -1649,8 +1658,7 @@ void SimCore::phase_accounting() {
 		// aqui. Sem o "+", o aluguel à família era anulado na contabilidade
 		// (dinheiro não conservado). B1: o credito e' o `Money` efetivamente
 		// debitado (mesmos ticks), sem segunda quantizacao.
-		city.capital_income_next += firm_parts[0]
-			+ port_to_money(service_dist_paid);
+		city.capital_income_next += firm_parts[0] + service_dist_money;
 		city.gdp = value_added + city.service_revenue;
 
 		// Comportamento das empresas: prejuízo persistente reduz a produção;
