@@ -2052,7 +2052,7 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 									row.first.c_str(), city.id.c_str(),
 									port_to_double(claim.principal),
 									claim.arrears,
-									city.firm_debt,
+									port_to_double(city.firm_debt),
 									city.firm_credit_arrears);
 							}
 						}
@@ -2078,18 +2078,25 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 			}
 			for (const City& city : ws_.cities) {
 				double sum = 0.0;
-				double sum_principal = 0.0;
+				// B5e: o lado local do credito tambem e' `Money`; o agregado
+				// `firm_debt` e' comparado com Sigma claim.principal por
+				// IGUALDADE EXATA de ticks (mesmo invariante do banco).
+				Money sum_principal{};
 				for (const BankLoan& claim : city.firm_debt_claims) {
 					sum += claim.arrears;
-					sum_principal += port_to_double(claim.principal);
+					sum_principal += claim.principal;
 				}
 				if (std::abs(city.firm_credit_arrears - sum) > 1e-6
-						|| std::abs(city.firm_debt - sum_principal) > 1e-6) {
+						|| city.firm_debt != sum_principal) {
 					std::fprintf(stderr,
 						"[arrears-trace] city=%s aggregate=%.6f claims=%.6f"
-						" firm_debt=%.6f claims_debt=%.6f\n",
+						" firm_debt=%.6f claims_debt=%.6f"
+						" delta_ticks=%lld\n",
 						city.id.c_str(), city.firm_credit_arrears, sum,
-						city.firm_debt, sum_principal);
+						port_to_double(city.firm_debt),
+						port_to_double(sum_principal),
+						static_cast<long long>(
+							city.firm_debt.ticks - sum_principal.ticks));
 				}
 			}
 		}

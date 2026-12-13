@@ -223,7 +223,7 @@ double city_credit_limit_impl(const WorldState& ws, std::size_t city_index) {
 		}
 	}
 	return std::max(0.0, ws.crisis.credit_asset_share * assets
-		- city.firm_debt - city.firm_credit_arrears);
+		- port_to_double(city.firm_debt) - city.firm_credit_arrears);
 }
 
 bool borrow_city_impl(WorldState& ws, const std::string& city_id, double amount,
@@ -1790,7 +1790,8 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 				* std::max(1.0, ws.crisis.credit_working_days)) {
 			continue;
 		}
-		if (city->firm_debt + city->firm_credit_arrears > 1e-9) {
+		if (city->firm_debt.ticks > 0
+				|| city->firm_credit_arrears > 1e-9) {
 			continue;
 		}
 		const double need = std::max(0.0,

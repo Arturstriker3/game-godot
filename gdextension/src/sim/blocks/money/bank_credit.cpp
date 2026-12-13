@@ -696,7 +696,8 @@ bool lend_city(WorldState& ws, const std::string& city_id, double amount,
 		record_loan(ws, city->firm_debt_claims, *bank, granted_units);
 	}
 	city->firm_receive(granted_units);
-	city->firm_debt += granted_units;
+	// B5e: a divida agregada recebe o MESMO `Money` desembolsado (sem porta).
+	city->firm_debt += disbursed;
 	city->firm_credit_total += granted_units;
 	if (out_amount != nullptr) {
 		*out_amount = granted_units;

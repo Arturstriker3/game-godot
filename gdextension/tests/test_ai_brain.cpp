@@ -439,7 +439,7 @@ TEST_CASE("D-131: teto D-126 sem caixa nao deixa divida sem planta") {
 	// vivo zera (0,5 x 2000 x 10 - dívida).
 	agra.firm_cash = 1.0e6;
 	agra.service_cash = 0.0;
-	agra.firm_debt = 0.5 * (2000.0 * 10.0) - 1.0;
+	agra.firm_debt = ogs::port_to_money(0.5 * (2000.0 * 10.0) - 1.0);
 	agra.firm_credit_arrears = 0.0;
 	agra.pop.satisfaction = 1.0;
 	agra.markets[static_cast<std::size_t>(ammo)].price = 500.0;
@@ -457,7 +457,7 @@ TEST_CASE("D-131: teto D-126 sem caixa nao deixa divida sem planta") {
 	ogs::AiContext ctx{world.ws, world.core, queue, templates, view, state};
 	// A outra obra do dia já gastou o caixa vivo: só o retrato tem o dinheiro.
 	agra.firm_cash = 0.0;
-	const double debt_before = agra.firm_debt;
+	const ogs::Money debt_before = agra.firm_debt;
 	ogs::AiPrivateInvestor investor;
 	investor.prepare(ctx);
 	investor.run_city(ctx, 0);
@@ -472,7 +472,7 @@ TEST_CASE("D-131: teto D-126 sem caixa nao deixa divida sem planta") {
 			++builds;
 		}
 	}
-	CHECK(agra.firm_debt == Approx(debt_before));
+	CHECK(agra.firm_debt == debt_before);
 	CHECK(borrows == 0);
 	CHECK(builds == 0);
 }
@@ -511,7 +511,7 @@ TEST_CASE("D-131 fase C: giro da D-126 nao financia capex") {
 	ogs::City& agra = world.ws.cities.front();
 	agra.firm_cash = 0.0;
 	agra.service_cash = 0.0;
-	agra.firm_debt = 0.0;
+	agra.firm_debt = ogs::Money{};
 	ogs::AiTemplates templates;
 	ogs::build_ai_templates(world.ws, templates);
 	ogs::AiView view;
@@ -531,11 +531,11 @@ TEST_CASE("D-131 fase C: giro da D-126 nao financia capex") {
 			+ 2000.0 * 10.0)));
 	// Divida acima dos ativos: sem credito de investimento, mesmo com a cidade
 	// "precisando" de giro (o giro nao entra na conta do capex).
-	agra.firm_debt = 1.0e9;
+	agra.firm_debt = ogs::port_to_money(1.0e9);
 	CHECK(ogs::ai_investment_credit(ctx, 0) == Approx(0.0));
 	// Mecanica de credito desligada: 0, independente dos ativos.
 	world.ws.bank_credit_enabled = false;
-	agra.firm_debt = 0.0;
+	agra.firm_debt = ogs::Money{};
 	CHECK(ogs::ai_investment_credit(ctx, 0) == Approx(0.0));
 }
 

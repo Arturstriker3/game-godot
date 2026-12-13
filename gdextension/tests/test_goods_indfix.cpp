@@ -126,7 +126,7 @@ TEST_CASE("§17.14 C-IDLE-STOCK: mina que vende do estoque nao hiberna") {
 	city.deposits[oil].initial_kt = 1000.0;
 	city.deposits[oil].remaining_kt = 1000.0;
 	ogs::Building* mine = add_mine(world, "AGRA_MINE", city.id, oil, 10.0);
-	city.firm_debt = 50.0;
+	city.firm_debt = ogs::port_to_money(50.0);
 
 	// Vendendo do estoque: stock > sold_prev * (3 + 1/0,5) = 5x. O alvo de
 	// producao e' zero, mas ha' venda real: nao e' ociosidade.

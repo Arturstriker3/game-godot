@@ -57,7 +57,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 				city.service_external_paid_today;
 		}
 		// D-126 (v41): crédito de capital de giro da cidade e o prêmio de crise.
-		entry["firm_debt"] = city.firm_debt;
+		// B5e: folha monetaria do manifesto, escrita pela porta unica do save.
+		money_to_save(entry["firm_debt"], city.firm_debt);
 		entry["firm_credit_arrears"] = city.firm_credit_arrears;
 		entry["firm_credit_total"] = city.firm_credit_total;
 		entry["firm_credit_rate_add"] = city.firm_credit_rate_add;
@@ -938,8 +939,13 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// dívida de um save reconstruído/rebaixado abriria o gap crédito ×
 		// passivo que o invariante financeiro acusa. Sem a chave (save v40 real)
 		// o estado é neutro: dívida zero, como antes da D-126.
-		city.firm_debt = entry.has("firm_debt")
-			? safe_nonneg(double(entry.get("firm_debt", 0.0))) : 0.0;
+		city.firm_debt = Money{};
+		if (entry.has("firm_debt")) {
+			if (!money_from_save(entry.get("firm_debt", 0.0), version,
+					"cities[*].firm_debt", city.firm_debt)) {
+				city.firm_debt = Money{};
+			}
+		}
 		city.firm_credit_arrears = entry.has("firm_credit_arrears")
 			? safe_nonneg(double(entry.get("firm_credit_arrears", 0.0))) : 0.0;
 		city.firm_credit_total = entry.has("firm_credit_total")

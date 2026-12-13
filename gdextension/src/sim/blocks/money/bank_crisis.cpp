@@ -781,7 +781,7 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 			const Bank* public_bank = bank::find(ws, city.nation,
 				bank::kRolePublic);
 			if (public_bank != nullptr && public_bank->id == bank.id) {
-				book += std::max(0.0, city.firm_debt)
+				book += std::max(0.0, port_to_double(city.firm_debt))
 					+ std::max(0.0, city.firm_credit_arrears);
 			}
 		}
@@ -804,10 +804,11 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 	if (claims_mode) {
 		// A proporcao e' sobre o book do CREDOR; principal e juros vencidos
 		// caem juntos na mesma razao do claim. `out_debt`/`out_arrears`
-		// devolvem a parcela para o agregado do tomador.
-		const auto write_claim = [&](BankLoan& claim, double* out_debt,
+		// devolvem a parcela para o agregado do tomador; o principal sai em
+		// `Money` EXATO (B5e) para o passivo baixar a mesma parcela em ticks.
+		const auto write_claim = [&](BankLoan& claim, Money* out_debt,
 				double* out_arrears) {
-			*out_debt = 0.0;
+			*out_debt = Money{};
 			*out_arrears = 0.0;
 			const double total = std::max(0.0,
 				port_to_double(claim.principal))
@@ -844,7 +845,7 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 			bank.writeoffs += take_arrears + debt_units;
 			bank.loss_today += take_arrears + debt_units;
 			written += take_arrears + debt_units;
-			*out_debt = debt_units;
+			*out_debt = debt_cut;
 			*out_arrears = take_arrears;
 		};
 		// Tomador legado (sem claim): a baixa segue o agregado, na mesma
@@ -888,10 +889,11 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 					if (claim.bank_id != bank.id) {
 						continue;
 					}
-					double take_debt = 0.0;
+					Money take_debt{};
 					double take_arrears = 0.0;
 					write_claim(claim, &take_debt, &take_arrears);
-					group.debt -= b5a_take(group.debt, take_debt);
+					group.debt = group.debt > take_debt
+						? group.debt - take_debt : Money{};
 					group.credit_arrears = std::max(0.0,
 						group.credit_arrears - take_arrears);
 					break;
@@ -912,11 +914,11 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 					if (claim.bank_id != bank.id) {
 						continue;
 					}
-					double take_debt = 0.0;
+					Money take_debt{};
 					double take_arrears = 0.0;
 					write_claim(claim, &take_debt, &take_arrears);
-					city.firm_debt = std::max(0.0,
-						city.firm_debt - take_debt);
+					city.firm_debt = city.firm_debt > take_debt
+						? city.firm_debt - take_debt : Money{};
 					city.firm_credit_arrears = std::max(0.0,
 						city.firm_credit_arrears - take_arrears);
 					break;
@@ -926,9 +928,10 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 			const Bank* public_bank = bank::find(ws, city.nation,
 				bank::kRolePublic);
 			if (public_bank != nullptr && public_bank->id == bank.id) {
-				// A cidade guarda a divida em `double` (agregado nao migrado):
-				// a baixa do ativo do banco usa o valor quantizado uma vez.
-				const double total = std::max(0.0, city.firm_debt)
+				// B5e: o agregado da cidade e' `Money`; a parcela baixada do
+				// ativo do banco e do passivo e' o MESMO `Money` em ticks.
+				const double total = std::max(0.0,
+					port_to_double(city.firm_debt))
 					+ std::max(0.0, city.firm_credit_arrears);
 				if (total > kEps && written < loss - kEps) {
 					double take = std::min(total,
@@ -942,14 +945,14 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 						std::max(0.0, city.firm_credit_arrears),
 						take * share_arrears);
 					const double take_debt = std::min(
-						std::max(0.0, city.firm_debt),
+						std::max(0.0, port_to_double(city.firm_debt)),
 						take - take_arrears);
 					city.firm_credit_arrears = std::max(0.0,
 						city.firm_credit_arrears - take_arrears);
 					const Money debt_cut = b5a_take(bank.loans, take_debt);
 					const double debt_units = port_to_double(debt_cut);
-					city.firm_debt = std::max(0.0,
-						city.firm_debt - debt_units);
+					city.firm_debt = city.firm_debt > debt_cut
+						? city.firm_debt - debt_cut : Money{};
 					bank.arrears = std::max(0.0,
 						bank.arrears - take_arrears);
 					bank.loans -= debt_cut;

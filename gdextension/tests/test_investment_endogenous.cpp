@@ -167,7 +167,7 @@ TEST_CASE("FB b1: credito e' M1 contra divida, nunca dinheiro gratis") {
 	city.service_cash = 0.0;
 	city.firm_cash = 0.0;
 	clear_household_savings(city);
-	city.firm_debt = 0.0;
+	city.firm_debt = ogs::Money{};
 	const double before = world.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
 	REQUIRE(world.core.service_investment_fund(city, project));
@@ -177,7 +177,8 @@ TEST_CASE("FB b1: credito e' M1 contra divida, nunca dinheiro gratis") {
 	// O unico dinheiro novo e' o M1 do emprestimo, coberto pela divida.
 	CHECK(world.core.money_total() - before
 		== Approx(project.from_credit));
-	CHECK(city.firm_debt == Approx(project.from_credit));
+	CHECK(ogs::port_to_double(city.firm_debt)
+		== Approx(project.from_credit));
 	CHECK(world.ws.bank_money_today == Approx(project.from_credit));
 }
 
@@ -397,7 +398,7 @@ TEST_CASE("FB b1: bordas de cidade sem banco, margem NaN e setor vazio") {
 	CHECK_FALSE(no_bank.core.service_investment_fund(city, project));
 	CHECK(project.status == ogs::ServiceCapexProject::kQueued);
 	CHECK(no_bank.core.money_total() == Approx(before));
-	CHECK(city.firm_debt == Approx(0.0));
+	CHECK(city.firm_debt == ogs::Money{});
 	// Margem NaN: observacao nao atualiza a EMA nem as observacoes.
 	ogs::ServiceBusiness flat;
 	flat.id = 1;
@@ -561,7 +562,7 @@ TEST_CASE("FB b1: fechamento nao apaga a divida do tomador") {
 	setup_service(world);
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
-	city.firm_debt = 50.0;
+	city.firm_debt = ogs::port_to_money(50.0);
 	ogs::ServiceBusiness business;
 	business.id = 1;
 	business.sector = 0;
@@ -575,5 +576,5 @@ TEST_CASE("FB b1: fechamento nao apaga a divida do tomador") {
 	world.core.service_close(world.ws.service_businesses.back());
 	CHECK(world.ws.service_businesses.back().bankrupt);
 	// A divida segue com o tomador; o C6 e' quem provisiona/renegocia.
-	CHECK(city.firm_debt == Approx(50.0));
+	CHECK(city.firm_debt == ogs::port_to_money(50.0));
 }

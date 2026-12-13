@@ -170,7 +170,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// D-126: o crédito de capital de giro da cidade é passivo das firmas e
 		// a contraparte do empréstimo do banco (mesma conta do crédito de
 		// grupo), senão o invariante acusaria banco sem tomador.
-		out.group_debt += city.firm_debt;
+		out.group_debt += port_to_double(city.firm_debt);
 		out.group_arrears += city.firm_credit_arrears;
 
 		// Governo: orçamento público da cidade (o "tesouro nacional" do modelo).
@@ -269,7 +269,8 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 		sheet.cash += city.private_total();
 		sheet.payables += city.service_wage_arrears + city.rural_wage_arrears;
 		// D-126: crédito de capital de giro da cidade.
-		sheet.debt += city.firm_debt + city.firm_credit_arrears;
+		sheet.debt += port_to_double(city.firm_debt)
+			+ city.firm_credit_arrears;
 		// R2a: o claim de funding da região/empresa é ativo financeiro.
 		sheet.deposit_claims += city.claim_total();
 		// Estoque do mercado da cidade é do comerciante/firma local.

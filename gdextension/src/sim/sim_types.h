@@ -2843,7 +2843,11 @@ struct Region {
 		// da cidade/dono privado; a contraparte é o banco público da nação,
 		// somado em `Bank::loans`. `firm_credit_rate_add` é o prêmio de crise
 		// (juro do banco + este adicional). 1 renegociação com multa.
-		double firm_debt = 0.0;
+		// B5e: dívida em `Money` (ticks 1e-4). O servicing conversa com os
+		// claims/`bank.loans` (já `Money`) em aritmética exata de ticks; os
+		// passos que ainda calculam em double (juro/multa) cruzam a porta uma
+		// vez por fronteira.
+		Money firm_debt = Money{};
 		double firm_credit_arrears = 0.0;
 		double firm_credit_total = 0.0;
 		double firm_credit_rate_add = 0.0;
@@ -2884,7 +2888,8 @@ struct Region {
 		std::vector<BankAccount> bank_accounts;
 		double protected_cash = 0.0;
 		// R2b1: elo com o WorldState (derivado, nao serializado) e a divida
-		// POR CREDOR (`firm_debt` continua o agregado). Sem o elo, as leituras
+		// POR CREDOR (`firm_debt`, em `Money` desde a B5e, continua o
+		// agregado). Sem o elo, as leituras
 		// de claim devolvem 0 e os pagamentos ficam no caixa puro.
 		WorldState* ws_link = nullptr;
 		std::vector<BankLoan> firm_debt_claims;

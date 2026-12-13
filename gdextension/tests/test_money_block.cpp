@@ -330,7 +330,7 @@ TEST_CASE("dinheiro: lend_city financia o caixa das firmas e registra o claim") 
 	std::string error;
 	REQUIRE(ogs::bank::lend_city(world.ws, "BANK", 300.0, &granted, &error));
 	CHECK(granted == 300.0);
-	CHECK(city.firm_debt == 300.0);
+	CHECK(city.firm_debt == ogs::port_to_money(300.0));
 	CHECK(city.private_total() - private_before == granted);
 	const ogs::Money disbursed = ogs::port_to_money(granted);
 	REQUIRE(city.firm_debt_claims.size() == 1);

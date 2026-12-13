@@ -12565,7 +12565,7 @@ Dictionary EconomySim::get_crisis_status() const {
 		row["city"] = String(city.id.c_str());
 		row["firm_cash"] = city.firm_cash;
 		row["service_cash"] = city.service_cash;
-		row["firm_debt"] = city.firm_debt;
+		row["firm_debt"] = port_to_double(city.firm_debt);
 		row["firm_credit_arrears"] = city.firm_credit_arrears;
 		row["firm_credit_rate_add"] = city.firm_credit_rate_add;
 		row["firm_credit_renegotiations"] = city.firm_credit_renegotiations;
@@ -12607,7 +12607,7 @@ Dictionary EconomySim::crisis_borrow(const String& city_id, double amount) {
 	double before = 0.0;
 	for (const City& row : ws_.cities) {
 		if (row.id == city) {
-			before = row.firm_debt;
+			before = port_to_double(row.firm_debt);
 			break;
 		}
 	}
@@ -12619,8 +12619,8 @@ Dictionary EconomySim::crisis_borrow(const String& city_id, double amount) {
 	}
 	for (const City& row : ws_.cities) {
 		if (row.id == city) {
-			out["granted"] = row.firm_debt - before;
-			out["debt"] = row.firm_debt;
+			out["granted"] = port_to_double(row.firm_debt) - before;
+			out["debt"] = port_to_double(row.firm_debt);
 			break;
 		}
 	}

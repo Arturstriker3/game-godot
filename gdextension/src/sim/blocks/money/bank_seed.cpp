@@ -173,28 +173,31 @@ void rebuild_claims_after_load(WorldState& ws) {
 		}
 	}
 	for (City& city : ws.cities) {
-		const double debt = std::max(0.0, city.firm_debt);
+		// B5e: agregado e claims sao `Money`; o gap e' comparado e somado
+		// EXATO em ticks (o gap negativo, claim acima do agregado, nao e'
+		// ajustado - como antes).
+		const Money debt = std::max(Money{}, city.firm_debt);
 		const double arrears = std::max(0.0, city.firm_credit_arrears);
-		if (debt + arrears <= 1e-9) {
+		if (debt.ticks <= 0 && arrears <= 1e-9) {
 			continue;
 		}
-		double sum_debt = 0.0;
+		Money sum_debt{};
 		double sum_arrears = 0.0;
 		for (const BankLoan& claim : city.firm_debt_claims) {
-			sum_debt += std::max(0.0, port_to_double(claim.principal));
+			sum_debt += std::max(Money{}, claim.principal);
 			sum_arrears += std::max(0.0, claim.arrears);
 		}
 		const Bank* public_bank = find(ws, city.nation, kRolePublic);
-		if (sum_debt + sum_arrears <= 1e-9) {
+		if (sum_debt.ticks <= 0 && sum_arrears <= 1e-9) {
 			if (public_bank != nullptr) {
 				gap_to_claim(city.firm_debt_claims, public_bank->id,
-					debt, arrears);
+					port_to_double(debt), arrears);
 			}
 			continue;
 		}
-		const double gap_debt = debt - sum_debt;
+		const Money gap_debt = debt - sum_debt;
 		const double gap_arrears = arrears - sum_arrears;
-		if (gap_debt <= 1e-9 && gap_arrears <= 1e-9) {
+		if (gap_debt.ticks <= 0 && gap_arrears <= 1e-9) {
 			continue;
 		}
 		const std::string fallback = public_bank != nullptr
@@ -203,7 +206,8 @@ void rebuild_claims_after_load(WorldState& ws) {
 				: city.firm_debt_claims.front().bank_id);
 		if (!fallback.empty()) {
 			gap_to_claim(city.firm_debt_claims, fallback,
-				std::max(0.0, gap_debt), std::max(0.0, gap_arrears));
+				port_to_double(std::max(Money{}, gap_debt)),
+				std::max(0.0, gap_arrears));
 		}
 	}
 }

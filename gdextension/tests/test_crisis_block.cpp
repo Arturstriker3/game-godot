@@ -164,7 +164,7 @@ TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
 		world.core, "CRIS", 500.0, &error), error);
 
 	CHECK(city.firm_cash == Approx(cash_before + 500.0));
-	CHECK(city.firm_debt == Approx(500.0));
+	CHECK(city.firm_debt == ogs::port_to_money(500.0));
 	CHECK(ogs::port_to_double(bank.loans) == Approx(loans_before + 500.0));
 	CHECK(ogs::port_to_double(bank.deposits) == Approx(deposits_before + 500.0));
 	CHECK(city.firm_credit_rate_add
@@ -177,12 +177,13 @@ TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
 
 	// Pedido acima do teto e' capado pelo limite corrente, nunca pelo pedido.
 	const double limit_now = ogs::crisis::city_credit_limit(world.ws, 0);
-	const double debt_before = city.firm_debt;
+	const ogs::Money debt_before = city.firm_debt;
 	REQUIRE(limit_now > 0.0);
 	error.clear();
 	REQUIRE_MESSAGE(ogs::crisis::borrow_working_capital(world.ws,
 		world.core, "CRIS", 1e9, &error), error);
-	CHECK(city.firm_debt == Approx(debt_before + limit_now));
+	CHECK(ogs::port_to_double(city.firm_debt)
+		== Approx(ogs::port_to_double(debt_before) + limit_now));
 
 	// Sem necessidade (caixa cobre a janela de giro) nao ha credito novo.
 	const double money_after = world.core.money_total();

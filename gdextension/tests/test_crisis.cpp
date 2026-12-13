@@ -134,7 +134,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 			world.core, "AGRA", 500.0, &error);
 		CHECK_MESSAGE(ok, error);
 
-		CHECK(agra.firm_debt == Approx(500.0));
+		CHECK(agra.firm_debt == ogs::port_to_money(500.0));
 		CHECK(agra.firm_cash == Approx(10500.0));
 		CHECK(ogs::port_to_double(bank.loans) == Approx(500.0));
 		CHECK(ogs::port_to_double(bank.deposits) == Approx(500.0));
@@ -154,7 +154,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 			world.core, "AGRA", 500.0, &error);
 		CHECK_FALSE(ok);
 		CHECK(error.find("banco") != std::string::npos);
-		CHECK(agra.firm_debt == Approx(0.0));
+		CHECK(agra.firm_debt == ogs::Money{});
 		CHECK(agra.firm_cash == Approx(10000.0));
 		CHECK(world.ws.banks.empty());
 		CHECK(world.ws.crisis_loans == Approx(0.0));

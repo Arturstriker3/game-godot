@@ -211,7 +211,7 @@ TEST_CASE("FB2: funding sem caixa/banco nao cria ativo nem dinheiro") {
 		factory - world.ws.buildings.data()), 10.0, 20'000.0);
 	CHECK(world.ws.construction_projects.empty());
 	CHECK(world.core.money_total() == Approx(before));
-	CHECK(city.firm_debt == Approx(0.0));
+	CHECK(city.firm_debt == ogs::Money{});
 }
 
 TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
@@ -272,7 +272,7 @@ TEST_CASE("FB2: D-083 mina ociosa hiberna sem apagar divida") {
 	world.ws.buildings.push_back(mine);
 	world.core.rebuild_indexes();
 	ogs::Building& added = world.ws.buildings.back();
-	city.firm_debt = 50.0;
+	city.firm_debt = ogs::port_to_money(50.0);
 	for (int day = 0; day < ogs::kIndustryInvestmentIdleDays; ++day) {
 		world.ws.day = day;
 		world.core.industry_investment_observe(city);
@@ -281,7 +281,7 @@ TEST_CASE("FB2: D-083 mina ociosa hiberna sem apagar divida") {
 	CHECK(added.mothballed);
 	CHECK(added.hibernated_by_b2);
 	CHECK(city.industry_diag_idle_hibernate == 1);
-	CHECK(city.firm_debt == Approx(50.0));
+	CHECK(city.firm_debt == ogs::port_to_money(50.0));
 }
 
 TEST_CASE("FB2: bordas - cpc degenerado, NaN e fila") {

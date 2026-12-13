@@ -1074,7 +1074,7 @@ TEST_CASE("R2b1: cidade com dois credores paga cada juro ao banco do claim") {
 	city.service_sub = 0.0;
 	city.service_cash = 0.0;
 	city.private_cash = interest;
-	city.firm_debt = 1000.0;
+	city.firm_debt = ogs::port_to_money(1000.0);
 	city.firm_credit_arrears = 0.0;
 	city.firm_credit_rate_add = 0.0;
 	city.firm_credit_default_days = 0;
@@ -1092,7 +1092,7 @@ TEST_CASE("R2b1: cidade com dois credores paga cada juro ao banco do claim") {
 	// B5b: juro quantizado em ticks (floor + carry de cada claim).
 	CHECK(pub.interest_income == Approx(interest_pub));
 	CHECK(pri.interest_income == Approx(interest_pri));
-	CHECK(city.firm_debt == Approx(1000.0));
+	CHECK(city.firm_debt == ogs::port_to_money(1000.0));
 	CHECK(city.firm_credit_arrears == Approx(0.0));
 	CHECK(ogs::port_to_double(city.firm_debt_claims[0].principal) == Approx(400.0));
 	CHECK(ogs::port_to_double(city.firm_debt_claims[1].principal) == Approx(600.0));
@@ -1112,7 +1112,7 @@ TEST_CASE("R2b1: apply_loss baixa pro rata so o claim do credor") {
 	group.debt_claims = {claim_to(pub.id, 600.0),
 		claim_to(pri.id, 400.0)};
 	sort_claims(group.debt_claims);
-	city.firm_debt = 400.0;
+	city.firm_debt = ogs::port_to_money(400.0);
 	city.firm_credit_arrears = 0.0;
 	city.firm_debt_claims = {claim_to(pub.id, 400.0)};
 	pub.loans = ogs::port_to_money(1000.0);
@@ -1128,7 +1128,7 @@ TEST_CASE("R2b1: apply_loss baixa pro rata so o claim do credor") {
 	CHECK(ogs::port_to_double(group.debt_claims[1].principal) == Approx(420.0));
 	CHECK(ogs::port_to_double(city.firm_debt_claims[0].principal) == Approx(280.0));
 	CHECK(ogs::port_to_double(group.debt) == Approx(820.0));
-	CHECK(city.firm_debt == Approx(280.0));
+	CHECK(city.firm_debt == ogs::port_to_money(280.0));
 	CHECK(ogs::port_to_double(pub.loans) == Approx(700.0));
 	CHECK(pub.writeoffs == Approx(300.0));
 	// O outro credor nao e' tocado.
@@ -1343,13 +1343,14 @@ void check_claim_invariant(const ogs::WorldState& ws) {
 		CHECK(arrears == Approx(group.credit_arrears));
 	}
 	for (const ogs::City& city : ws.cities) {
-		if (city.firm_debt + city.firm_credit_arrears <= 1e-9) {
+		if (city.firm_debt.ticks <= 0
+				&& city.firm_credit_arrears <= 1e-9) {
 			continue;
 		}
 		double principal = 0.0;
 		double arrears = 0.0;
 		claim_sums(city.firm_debt_claims, &principal, &arrears);
-		CHECK(principal == Approx(city.firm_debt));
+		CHECK(principal == Approx(ogs::port_to_double(city.firm_debt)));
 		CHECK(arrears == Approx(city.firm_credit_arrears));
 	}
 	for (const auto& row : ws.banks) {
@@ -1402,7 +1403,7 @@ TEST_CASE("R2b1 (A1): claims de divida sobrevivem ao round-trip do save") {
 	pri.loans = ogs::port_to_money(900.0);
 	pri.arrears = 35.0;
 	ogs::City& city = source.ws.cities.front();
-	city.firm_debt = 500.0;
+	city.firm_debt = ogs::port_to_money(500.0);
 	city.firm_credit_arrears = 25.0;
 	city.firm_debt_claims = {claim_to(pri.id, 500.0, 25.0)};
 	const std::string group_id = group.id;
@@ -1438,7 +1439,7 @@ TEST_CASE("R2b1 (A1): claims de divida sobrevivem ao round-trip do save") {
 	CHECK(loaded_city->firm_debt_claims[0].bank_id == pri_id);
 	CHECK(ogs::port_to_double(loaded_city->firm_debt_claims[0].principal) == Approx(500.0));
 	CHECK(loaded_city->firm_debt_claims[0].arrears == Approx(25.0));
-	CHECK(loaded_city->firm_debt == Approx(500.0));
+	CHECK(loaded_city->firm_debt == ogs::port_to_money(500.0));
 	check_claim_invariant(target.ws);
 
 	// C6 usa os claims carregados: so' o credor baixado muda, pro rata no
@@ -1475,7 +1476,7 @@ TEST_CASE("R2b1 (A1): load sem claims atribui a divida legada ao credor") {
 	source.ws.groups.push_back(legacy);
 	source.core.rebuild_indexes();
 	ogs::City& city = source.ws.cities.front();
-	city.firm_debt = 400.0;
+	city.firm_debt = ogs::port_to_money(400.0);
 	city.firm_credit_arrears = 20.0;
 	city.firm_debt_claims.clear();
 	pub.loans = ogs::port_to_money(1400.0);
@@ -1611,7 +1612,7 @@ TEST_CASE("R2b1 (B4): S claims == agregado por tomador e book por credor") {
 	ogs::City& city = world.ws.cities.front();
 	city.firm_cash = 0.0;
 	city.private_cash = 0.0;
-	city.firm_debt = 250.0;
+	city.firm_debt = ogs::port_to_money(250.0);
 	city.firm_credit_arrears = 5.0;
 	city.firm_debt_claims = {claim_to(pub.id, 250.0, 5.0)};
 	pub.loans = ogs::port_to_money(550.0);
@@ -1887,7 +1888,7 @@ TEST_CASE("R2b1 (B2): lend_city so' mantem o credor com presenca e capacidade") 
 		ogs::Bank& pub = present(world, ogs::bank::kRolePublic);
 		ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = 500.0;
+		city.firm_debt = ogs::port_to_money(500.0);
 		city.firm_credit_arrears = 0.0;
 		city.firm_debt_claims = {claim_to(pri.id, 500.0)};
 		// Privado sem folga: equity 0 -> capacidade 0.
@@ -1905,7 +1906,7 @@ TEST_CASE("R2b1 (B2): lend_city so' mantem o credor com presenca e capacidade") 
 			&out, &error);
 		REQUIRE_MESSAGE(ok, error);
 		CHECK(out == Approx(100.0));
-		CHECK(city.firm_debt == Approx(600.0));
+		CHECK(city.firm_debt == ogs::port_to_money(600.0));
 		const ogs::BankLoan* kept = city_claim(city, pri.id);
 		const ogs::BankLoan* added = city_claim(city, pub.id);
 		REQUIRE(kept != nullptr);
@@ -1921,7 +1922,7 @@ TEST_CASE("R2b1 (B2): lend_city so' mantem o credor com presenca e capacidade") 
 		ogs::Bank& pub = present(world, ogs::bank::kRolePublic);
 		ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = 500.0;
+		city.firm_debt = ogs::port_to_money(500.0);
 		city.firm_credit_arrears = 0.0;
 		city.firm_debt_claims = {claim_to(pri.id, 500.0)};
 		// Privado presente e com capacidade: mantem o par.
@@ -1953,7 +1954,7 @@ TEST_CASE("R2b1 (B2): lend_city so' mantem o credor com presenca e capacidade") 
 		ogs::Bank& pub = present(world, ogs::bank::kRolePublic);
 		ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = 500.0;
+		city.firm_debt = ogs::port_to_money(500.0);
 		city.firm_credit_arrears = 0.0;
 		city.firm_debt_claims = {claim_to(pri.id, 500.0)};
 		pri.absorbed_into = pub.id;
@@ -2011,7 +2012,7 @@ void zero_credit(ogs::test::PocketWorld& world) {
 		group.credit_repaid = 0.0;
 	}
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_debt = 0.0;
+		city.firm_debt = ogs::Money{};
 		city.firm_credit_arrears = 0.0;
 		city.firm_debt_claims.clear();
 		city.firm_sub = 0.0;
@@ -2025,11 +2026,10 @@ void zero_credit(ogs::test::PocketWorld& world) {
 	}
 }
 
-// B5d: a simetria do credito e' igualdade EXATA de ticks (int64), sem
+// B5d/B5e: a simetria do credito e' igualdade EXATA de ticks (int64), sem
 // tolerancia: Sigma bank.loans == Sigma debt dos tomadores == Sigma
-// claim.principal, depois de CADA operacao de credito. `City::firm_debt`
-// ainda e' `double` (a migracao do bloco local e' a B5e); todo escritor
-// quantiza UMA vez na porta, entao a leitura usa o MESMO numero quantizado.
+// claim.principal, depois de CADA operacao de credito. `City::firm_debt` e'
+// `Money` desde a B5e, entao a leitura soma os ticks direto (sem porta).
 std::int64_t claim_principal_ticks(const ogs::WorldState& ws,
 		const std::string& bank_id) {
 	std::int64_t total = 0;
@@ -2070,7 +2070,7 @@ std::int64_t total_debt_ticks(const ogs::WorldState& ws) {
 		total += group.debt.ticks;
 	}
 	for (const ogs::City& city : ws.cities) {
-		total += ogs::port_to_money(city.firm_debt).ticks;
+		total += city.firm_debt.ticks;
 	}
 	return total;
 }
@@ -2180,7 +2180,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = ogs::port_to_double(ogs::port_to_money(debt1));
+		city.firm_debt = ogs::port_to_money(debt1);
 		city.firm_debt_claims = {claim_to(pub.id, debt1)};
 		pub.loans = ogs::port_to_money(debt1);
 		city.firm_sub = 1e9;
@@ -2198,7 +2198,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = ogs::port_to_double(ogs::port_to_money(debt1));
+		city.firm_debt = ogs::port_to_money(debt1);
 		city.firm_debt_claims.clear();
 		pub.loans = ogs::port_to_money(debt1);
 		city.firm_sub = 1e9;
@@ -2260,7 +2260,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = ogs::port_to_double(ogs::port_to_money(debt0));
+		city.firm_debt = ogs::port_to_money(debt0);
 		city.firm_credit_arrears = arrears0;
 		city.firm_credit_default_days = 1;
 		city.firm_credit_renegotiations = 0;
@@ -2284,7 +2284,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = ogs::port_to_double(ogs::port_to_money(debt0));
+		city.firm_debt = ogs::port_to_money(debt0);
 		city.firm_credit_arrears = arrears0;
 		city.firm_credit_default_days = 1;
 		city.firm_credit_renegotiations = 0;
@@ -2332,7 +2332,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_debt = ogs::port_to_double(ogs::port_to_money(debt0));
+		city.firm_debt = ogs::port_to_money(debt0);
 		city.firm_debt_claims = {claim_to(pub.id, debt0)};
 		pub.loans = ogs::port_to_money(debt0);
 		city.firm_sub = 0.0;
