@@ -729,12 +729,15 @@ double SimCore::money_total() const {
 		if (!ws_.national_treasury) {
 			total += port_to_double(city.pop.savings) + city.firm_cash
 			       + city.service_cash
-			       + city.government_budget + city.capital_income_next
-			       + city.rent_income_next + port_to_double(city.region.cash);
+			       + city.government_budget
+			       + port_to_double(city.capital_income_next)
+			       + port_to_double(city.rent_income_next)
+			       + port_to_double(city.region.cash);
 		} else {
 			total += port_to_double(city.pop.savings) + city.private_total()
-			       + city.capital_income_next
-			       + city.rent_income_next + port_to_double(city.region.cash);
+			       + port_to_double(city.capital_income_next)
+			       + port_to_double(city.rent_income_next)
+			       + port_to_double(city.region.cash);
 		}
 	}
 	// F9: o caixa dos grupos é dinheiro do mundo (capital retido/dividendos a
@@ -788,7 +791,8 @@ void SimCore::debug_money_buckets(const char* label) const {
 	for (const City& city : ws_.cities) {
 		savings += port_to_double(city.pop.savings);
 		private_cash += city.private_total();
-		pending += city.capital_income_next + city.rent_income_next;
+		pending += port_to_double(city.capital_income_next)
+			+ port_to_double(city.rent_income_next);
 		region_cash += port_to_double(city.region.cash);
 	}
 	double groups = 0.0;
@@ -1583,8 +1587,16 @@ void SimCore::phase_accounting() {
 		// R1a: o debito das firmas acontece ANTES de ler a liquidez dos servicos;
 		// com caixa unico os dois dividem o pool e o pagamento conjunto nao pode
 		// exceder o que existe. Desligado, a ordem nao muda numero nenhum.
+		// B1 (vazamento residual): o debito e' quantizado UMA vez (limitado a
+		// liquidez) e o credito usa o MESMO `Money` — antes o credito era o
+		// pedido em `double` e o debito o efetivo (ou vice-versa), deixando a
+		// fracao de tick na fronteira firma -> familia/governo.
+		const double firm_dist_request =
+			modeled_distribution + state_distribution;
+		const Money firm_dist_want = port_to_money_bounded(firm_dist_request,
+			city.firm_liquidity());
 		const double firm_dist_paid = city.firm_pay(
-			modeled_distribution + state_distribution, City::kR1Dividends);
+			port_to_double(firm_dist_want), City::kR1Dividends);
 		const double service_surplus = std::max(0.0,
 			city.service_liquidity() - service_target);
 		// F8: o lucro do setor é renda da POP dona (plano §13). O caixa guarda
@@ -1613,17 +1625,32 @@ void SimCore::phase_accounting() {
 				std::max(0.0, city.service_profit * kCapitalDistribution),
 				service_surplus);
 		}
+		// B1 (vazamento residual): o pagamento de servico tambem e' quantizado
+		// uma vez, limitado a liquidez do setor, e o credito usa o mesmo
+		// `Money`.
+		const Money service_dist_want = port_to_money_bounded(
+			service_distribution, city.service_liquidity());
 		const double service_dist_paid = city.service_pay(
-			service_distribution, City::kR1Dividends);
-		city.government_budget += state_distribution;
+			port_to_double(service_dist_want), City::kR1Dividends);
+		// B1 (vazamento residual): o credito usa o EFETIVO debitado das
+		// firmas/servicos, rateado por maior-resto entre a fatia privada das
+		// familias e o repasse ao governo. Antes o pedido integral era
+		// creditado mesmo quando a liquidez pagava menos (dinheiro criado).
+		const Money firm_dist_money = port_to_money(firm_dist_paid);
+		const std::vector<Money> firm_parts = split_largest_remainder(
+			firm_dist_money, std::vector<double>{modeled_distribution,
+				state_distribution});
+		city.government_budget += port_to_double(firm_parts[1]);
 		debug_dist_gap += (modeled_distribution + state_distribution
 			+ service_distribution)
 			- (firm_dist_paid + service_dist_paid);
 		// §19 W3: a renda de capital do dia SOMA ao crédito pendente em vez de
 		// substituí-lo — o aluguel pago às famílias donas (fase 5b) já está
 		// aqui. Sem o "+", o aluguel à família era anulado na contabilidade
-		// (dinheiro não conservado).
-		city.capital_income_next += modeled_distribution + service_distribution;
+		// (dinheiro não conservado). B1: o credito e' o `Money` efetivamente
+		// debitado (mesmos ticks), sem segunda quantizacao.
+		city.capital_income_next += firm_parts[0]
+			+ port_to_money(service_dist_paid);
 		city.gdp = value_added + city.service_revenue;
 
 		// Comportamento das empresas: prejuízo persistente reduz a produção;

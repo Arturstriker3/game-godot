@@ -112,30 +112,35 @@ double SimCore::credit_nation_households(const std::string& nation,
 	// O dono do capital é aproximado pelo estrato de maior escolaridade (a
 	// proxy disponível no modelo para os proprietários); sem ele, população.
 	double weight_total = 0.0;
+	std::vector<double> weights;
+	weights.reserve(indices.size());
 	for (const int index : indices) {
 		const City& city = ws_.cities[static_cast<std::size_t>(index)];
 		double weight = city.pop.class_population[kEducationLevels - 1];
 		if (!(weight > 0.0)) {
 			weight = city.simulation_population;
 		}
+		weights.push_back(weight);
 		weight_total += weight;
 	}
 	if (!(weight_total > 0.0)) {
 		return 0.0;
 	}
+	// B1 (vazamento residual): o total pago pelo grupo e' quantizado UMA vez e
+	// rateado por maior-resto entre as cidades. Antes cada cidade recebia um
+	// `double` e o fecho da renda re-quantizava cada uma (ate meio tick por
+	// cidade); a soma das partes agora e' exatamente o `Money` debitado.
+	const Money total = port_to_money(amount);
+	const std::vector<Money> parts = split_largest_remainder(total, weights);
 	double debug_credited = 0.0;
-	for (const int index : indices) {
-		City& city = ws_.cities[static_cast<std::size_t>(index)];
-		double weight = city.pop.class_population[kEducationLevels - 1];
-		if (!(weight > 0.0)) {
-			weight = city.simulation_population;
-		}
-		const double share = amount * weight / weight_total;
+	for (std::size_t slot = 0; slot < indices.size(); ++slot) {
+		City& city = ws_.cities[static_cast<std::size_t>(indices[slot])];
+		const Money share = parts[slot];
 		city.capital_income_next += share;
-		debug_credited += share;
+		debug_credited += port_to_double(share);
 	}
-	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): o rateio por peso nao
-	// atribui resto; mede quanto o credito efetivo difere do valor debitado.
+	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): mede quanto o credito
+	// efetivo difere do valor debitado (sempre o arredondamento do total).
 	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 		const double gap = debug_credited - amount;
 		if (std::fabs(gap) > 1e-12) {
@@ -145,7 +150,7 @@ double SimCore::credit_nation_households(const std::string& nation,
 				ws_.day, nation.c_str(), amount, debug_credited, gap);
 		}
 	}
-	return amount;
+	return port_to_double(total);
 }
 void SimCore::route_group_profit(int group_index,
 		const std::string& host_nation, double profit, double revenue,

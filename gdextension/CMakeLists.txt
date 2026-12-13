@@ -267,6 +267,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_save_v45.cpp
         tests/test_prices_cost.cpp
         tests/test_basket_split.cpp
+        tests/test_income_close.cpp
         tests/test_basket_reanchor.cpp
         tests/test_food_price_anchor.cpp
         tests/test_services_demand.cpp

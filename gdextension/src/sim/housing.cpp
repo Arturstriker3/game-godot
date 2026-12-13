@@ -386,9 +386,14 @@ void SimCore::phase_housing() {
 				amount_weights[static_cast<std::size_t>(s)] =
 					capacity[s] * scale;
 			}
+			const Money paid_money = port_to_money_bounded(paid, port_to_double(
+				household_savings_sum(pop)));
 			const std::vector<Money> parts = split_largest_remainder(
-				port_to_money_bounded(paid, port_to_double(
-					household_savings_sum(pop))), amount_weights);
+				paid_money, amount_weights);
+			// B1 (vazamento residual): dono e manutencao recebem o MESMO
+			// `Money` debitado dos quintis; antes a contraparte usava o
+			// `double` cru e criava ate um tick por cidade.
+			paid = port_to_double(paid_money);
 			for (int s = 0; s < kIncomeStrata; ++s) {
 				const Money part = parts[static_cast<std::size_t>(s)];
 				pop.stratum_savings[s] = std::max(Money{},
@@ -398,7 +403,9 @@ void SimCore::phase_housing() {
 			// B1: o escalar e' o cache da soma (soma exata em ticks).
 			pop.savings = household_savings_sum(pop);
 		} else if (paid > 0.0) {
-			pop.savings = pop.savings - port_to_money(paid);
+			const Money paid_money = port_to_money(paid);
+			pop.savings = pop.savings - paid_money;
+			paid = port_to_double(paid_money);
 		}
 		house.rent_paid_today = paid;
 		if (paid > 0.0) {
@@ -406,9 +413,8 @@ void SimCore::phase_housing() {
 			// serviços (reparos). Fração declarada do aluguel — o valor de
 			// reposição do estoque é ordens de grandeza maior que a moeda em
 			// circulação, então a manutenção só pode sair da renda dele.
-			const double maintenance = paid * kHousingMaintenanceShare;
-			const double net = paid - maintenance;
-			city.service_receive(maintenance);
+			const double maintenance_weight = kHousingMaintenanceShare;
+			const double net_weight = 1.0 - maintenance_weight;
 			double share_house = safe_unit(house.owner_share[OWNER_HOUSEHOLD]);
 			double share_firm = safe_unit(house.owner_share[OWNER_FIRM]);
 			double share_gov = safe_unit(house.owner_share[OWNER_GOVERNMENT]);
@@ -425,11 +431,19 @@ void SimCore::phase_housing() {
 			// Família dona → renda de capital da POP (creditada no próximo dia,
 			// como o lucro distribuído); empresa → caixa das firmas; prefeitura
 			// → caixa municipal (despesa do W2). Tudo é transferência: o
-			// dinheiro total não muda.
-			const double to_households = net * share_house;
-			const double to_firms = net * share_firm;
-			const double to_government = net * share_gov;
-			city.rent_income_next += to_households;
+			// dinheiro total não muda. B1 (vazamento residual): manutenção,
+			// famílias, firmas e prefeitura usam o MESMO `Money` debitado dos
+			// quintis, rateado por maior-resto (soma exata por construção).
+			const std::vector<Money> parts = split_largest_remainder(
+				port_to_money(paid), std::vector<double>{
+					maintenance_weight, net_weight * share_house,
+					net_weight * share_firm, net_weight * share_gov});
+			const double maintenance = port_to_double(parts[0]);
+			const double to_households = port_to_double(parts[1]);
+			const double to_firms = port_to_double(parts[2]);
+			const double to_government = port_to_double(parts[3]);
+			city.service_receive(maintenance);
+			city.rent_income_next += parts[1];
 			city.firm_receive(to_firms);
 			gov.cash += to_government;
 			house.rent_households_month += to_households;

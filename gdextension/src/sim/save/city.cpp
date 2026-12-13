@@ -240,10 +240,11 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		money_to_save(entry["freight_revenue"], city.freight_revenue);
 		entry["construction_revenue"] = city.construction_revenue;
 		entry["construction_revenue_pending"] = city.construction_revenue_pending;
-		entry["capital_income_next"] = city.capital_income_next;
+		money_to_save(entry["capital_income_next"], city.capital_income_next);
 		// B2: aluguel pendente às famílias donas (pago no dia seguinte, como o
 		// capital). Sem persistir, o load perde a fatura e a conservação muda.
-		entry["rent_income_next"] = city.rent_income_next;
+		// B1: as duas folhas saem pela porta unica (`Money`, ticks).
+		money_to_save(entry["rent_income_next"], city.rent_income_next);
 		entry["gdp"] = city.gdp;
 		entry["external_income_index"] = city.external_income_index;
 		// TFP: 0 = derivada do índice de renda (não duplica o dado no save).
@@ -1317,9 +1318,12 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.construction_revenue = double(entry.get("construction_revenue", 0.0));
 		city.construction_revenue_pending =
 			double(entry.get("construction_revenue_pending", 0.0));
-		city.capital_income_next = double(entry.get("capital_income_next", 0.0));
-		city.rent_income_next = std::max(0.0,
-			double(entry.get("rent_income_next", 0.0)));
+		city.capital_income_next = Money{};
+		money_from_save(entry.get("capital_income_next", 0), version,
+			"cities[*].capital_income_next", city.capital_income_next);
+		city.rent_income_next = Money{};
+		money_from_save(entry.get("rent_income_next", 0), version,
+			"cities[*].rent_income_next", city.rent_income_next);
 		city.gdp = double(entry.get("gdp", 0.0));
 		// F8: serviços (save v10). Sem o bloco (v9 e anteriores), os mercados
 		// ficam no preço-âncora do catálogo e os negócios são semeados no fim

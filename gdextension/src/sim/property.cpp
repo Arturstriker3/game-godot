@@ -400,7 +400,11 @@ void SimCore::phase_property() {
 		// Aluguel do anel: débito dos quintis (poupança) e crédito dos MESMOS
 		// quintis donos (renda) na MESMA quantia — `money_total` não muda.
 		const double nominal_rent = ring_units * region.ring_rent;
-		const Money available = region_savings_sum(region);
+		// B1 (vazamento residual): o aluguel do anel sai do caixa REAL da
+		// regiao (o memo dos quintis nao e' dinheiro). Charge+credit usam o
+		// MESMO Money, entao a soma zero vale mesmo com o memo defasado.
+		const Money available = std::min(region_savings_sum(region),
+			std::max(Money{}, region.cash));
 		const Money rent_paid = port_to_money_bounded(nominal_rent,
 			available.to_units_double());
 		if (rent_paid.ticks > 0) {

@@ -1032,6 +1032,11 @@ public:
 	// duplicado na lista e' tratado como conjunto (primeiro slot vence).
 	void consume_food_basket_split(City& city, std::size_t city_index,
 		double need_total, double& budget, double& consumed, double& spend,
+		Money& spend_money, CityAccumScratch& scratch);
+	// Mesma compra sem o acumulador `Money` (fixtures de teste que so'
+	// conferem quantidade).
+	void consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
 		CityAccumScratch& scratch);
 	// F3: consome uma categoria de necessidade e debita o orçamento do dia.
 	// S16: grava as compras no scratch de redução por cidade (não no acumulador

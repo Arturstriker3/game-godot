@@ -405,28 +405,37 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 			// execução fiscal (spec W2: "respeita caixa").
 			const double hh_paid = std::min(due * household_part,
 				safe_nonneg(port_to_double(city.pop.savings)));
-			const double firm_paid = std::min(due * (1.0 - household_part),
-				city.firm_external_room_request(due * (1.0 - household_part)));
-			// B2: o IPTU da família sai da poupança rateada pelos quintis.
-			const double hh_charged = port_to_double(
-				core.charge_households(city.pop, port_to_money(hh_paid)));
+			const Money hh_money = core.charge_households(city.pop,
+				port_to_money(hh_paid));
+			const double hh_charged = port_to_double(hh_money);
+			const double firm_room = city.firm_external_room_request(
+				due * (1.0 - household_part));
+			const Money firm_want = port_to_money_bounded(
+				due * (1.0 - household_part), firm_room);
+			double firm_charged = 0.0;
 			if (city.unified_cash) {
-				city.firm_external_pay(firm_paid, City::kR1Taxes);
+				firm_charged = city.firm_external_pay(
+					port_to_double(firm_want), City::kR1Taxes);
 			} else {
 				// Caminho OFF preservado bit a bit: o MESMO primitivo de
 				// antes (`firm_pay`), que debita o caixa inclusive quando um
 				// save editado o deixou negativo. O clamp extra de `max(0,
 				// cash)` divergia nesse caso (QA t167).
-				city.firm_pay(firm_paid, City::kR1Taxes);
+				firm_charged = city.firm_pay(
+					port_to_double(firm_want), City::kR1Taxes);
 			}
+			// B1 (vazamento residual): o Tesouro recebe o MESMO `Money` que
+			// saiu da familia e da firma; antes a coleta re-quantizava a soma
+			// em `double` (ate meio tick por cidade por arrecadacao).
+			const Money firm_money = port_to_money(firm_charged);
 			if (ws.national_treasury) {
 				// R1b: a arrecadacao vai ao Tesouro da nacao; o caixa da
 				// prefeitura nao tem receita propria (vive do limite mensal).
-				treasury::collect(ws, city.nation, hh_charged + firm_paid);
+				treasury::collect_money(ws, city.nation, hh_money + firm_money);
 			} else {
-				gov.cash += hh_charged + firm_paid;
+				gov.cash += hh_charged + firm_charged;
 			}
-			gov.month_revenue_iptu = hh_charged + firm_paid;
+			gov.month_revenue_iptu = hh_charged + firm_charged;
 		}
 
 		// Taxas locais: alíquota sobre o faturamento de serviços do mês (o
@@ -435,22 +444,27 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 		const double fee_due = safe_nonneg(gov.fee_rate)
 			* safe_nonneg(city.service_revenue)
 			* static_cast<double>(kMonthDays) * month_fraction;
-		const double fee_paid = std::min(fee_due,
-			city.service_external_room_request(fee_due));
-		if (fee_paid > 0.0) {
+		const double fee_room = city.service_external_room_request(fee_due);
+		const Money fee_want = port_to_money_bounded(fee_due, fee_room);
+		if (fee_want.ticks > 0) {
+			double fee_charged = 0.0;
 			if (city.unified_cash) {
-				city.service_external_pay(fee_paid, City::kR1Taxes);
+				fee_charged = city.service_external_pay(
+					port_to_double(fee_want), City::kR1Taxes);
 			} else {
 				// Caminho OFF preservado bit a bit: `service_pay` e o
 				// primitivo antigo (sem clamp extra de max(0, cash)).
-				city.service_pay(fee_paid, City::kR1Taxes);
+				fee_charged = city.service_pay(
+					port_to_double(fee_want), City::kR1Taxes);
 			}
+			// B1 (vazamento residual): mesma porta para a taxa de servicos.
+			const Money fee_money = port_to_money(fee_charged);
 			if (ws.national_treasury) {
-				treasury::collect(ws, city.nation, fee_paid);
+				treasury::collect_money(ws, city.nation, fee_money);
 			} else {
-				gov.cash += fee_paid;
+				gov.cash += port_to_double(fee_money);
 			}
-			gov.month_revenue_fees = fee_paid;
+			gov.month_revenue_fees = port_to_double(fee_money);
 		}
 
 		// Repasse desejado: fração observada da receita municipal alvo. O

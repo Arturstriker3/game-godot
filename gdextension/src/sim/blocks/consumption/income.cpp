@@ -6,6 +6,7 @@
 #include "../../sim_core.h"
 
 #include "../../bop.h"
+#include "../../household_close.h"
 #include "../../profiling.h"
 #include "../../housing.h"
 #include "../../sim_constants.h"
@@ -106,10 +107,10 @@ void SimCore::phase_income() {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
 		Pop& pop = city.pop;
-		pop.capital_income = city.capital_income_next;
-		city.capital_income_next = 0.0;
-		pop.rent_income = port_to_money(city.rent_income_next);
-		city.rent_income_next = 0.0;
+		pop.capital_income = port_to_double(city.capital_income_next);
+		city.capital_income_next = Money{};
+		pop.rent_income = city.rent_income_next;
+		city.rent_income_next = Money{};
 		// B7: o imposto incide só sobre a parcela FORMAL do salário. A soma por
 		// quintil (e o `pop.taxes`) é calculada em refresh_strata_taxes, que
 		// também preenche a renda de mercado dos quintis (com a penalidade
@@ -326,17 +327,26 @@ void SimCore::phase_income() {
 			basket_short[s] = std::max(0.0, target - cash[s]);
 			basket_short_total += basket_short[s];
 		}
-		auto add_cash = [&](double amount) {
-			if (amount <= 0.0) {
+		// B1 (vazamento residual): o top-up sai do contador em ticks
+		// (`take_budget`) e entra nos quintis pelo MESMO `Money` rateado por
+		// maior-resto — antes a distribuicao em `double` deixava a fracao de
+		// tick no fecho da renda.
+		auto add_cash = [&](Money amount) {
+			if (amount.ticks <= 0) {
 				return;
 			}
+			std::vector<double> weights(kIncomeStrata, 0.0);
 			for (int s = 0; s < kIncomeStrata; ++s) {
-				const double share = basket_short_total > 1e-9
+				weights[static_cast<std::size_t>(s)] = basket_short_total > 1e-9
 					? basket_short[s] / basket_short_total
 					: (people_total > 1e-9
 						? people_s[s] / people_total
 						: 1.0 / double(kIncomeStrata));
-				cash[s] += amount * share;
+			}
+			const std::vector<Money> parts = split_largest_remainder(
+				amount, weights);
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				cash[s] += port_to_double(parts[static_cast<std::size_t>(s)]);
 			}
 		};
 		double food_topup_local = 0.0;
@@ -346,8 +356,9 @@ void SimCore::phase_income() {
 			food_topup_local = treasury::take_budget(city,
 				food_local_cost - cash_total());
 			if (food_topup_local > 0.0) {
-				add_cash(food_topup_local);
-				pop.transfers += food_topup_local;
+				const Money topup = port_to_money(food_topup_local);
+				add_cash(topup);
+				pop.transfers += port_to_double(topup);
 			}
 		}
 		double food_topup_import = 0.0;
@@ -358,8 +369,9 @@ void SimCore::phase_income() {
 			if (food_topup_import > 0.0) {
 				// Fica com as famílias: a importação é paga na fase 6 com
 				// `pop.savings` quando firma e governo não cobrem.
-				add_cash(food_topup_import);
-				pop.transfers += food_topup_import;
+				const Money topup = port_to_money(food_topup_import);
+				add_cash(topup);
+				pop.transfers += port_to_double(topup);
 			}
 		}
 
@@ -372,6 +384,9 @@ void SimCore::phase_income() {
 		// dos quintis na proporção do caixa de cada um.
 		double consumed = 0.0;      // toneladas-equivalentes de grão
 		double food_spend = 0.0;
+		// B1 (vazamento residual): o gasto de comida e' acumulado em ticks; o
+		// credito ao vendedor e o debito dos quintis usam ESTE `Money`.
+		Money food_spend_money = Money{};
 		double total_avail = 0.0;
 		std::vector<double> avail_ge(ws_.food_products.size(), 0.0);
 		for (int slot = 0; slot < static_cast<int>(ws_.food_products.size()); ++slot) {
@@ -427,15 +442,20 @@ void SimCore::phase_income() {
 				continue;
 			}
 			const double paid = quantity * price;
+			// B1 (vazamento residual): quantiza a compra UMA vez; o vendedor
+			// recebe o MESMO `Money` que sera' debitado das familias.
+			const Money paid_money = port_to_money(paid);
+			const double paid_units = port_to_double(paid_money);
 			market.stock -= quantity;
 			market.demand += quantity;
 			market.sold += quantity;
-			food_budget -= paid;
-			food_spend += paid;
+			food_budget -= paid_units;
+			food_spend += paid_units;
+			food_spend_money += paid_money;
 			consumed += quantity * factor;
 			pop.consumed_by_category[slot] += quantity;
-			city.revenue_by_product[product] += port_to_money(paid);
-			city.firm_receive(paid);
+			city.revenue_by_product[product] += paid_money;
+			city.firm_receive(paid_units);
 			scratch.consumed_total[city_index * n_products
 				+ static_cast<std::size_t>(product)] += quantity;
 			scratch.consumed_today[city_index * n_products
@@ -448,7 +468,7 @@ void SimCore::phase_income() {
 			// flag ligada. `desired`/`latent` recebem o desejo físico e
 			// `effective` a quantidade financiada (D-091/D-092).
 			consume_food_basket_split(city, city_index, remaining_need_total,
-				food_budget, consumed, food_spend, scratch);
+				food_budget, consumed, food_spend, food_spend_money, scratch);
 		}
 		// Atribuição por pessoa: necessidade e custo da cesta.
 		pop.need = 0.0;
@@ -459,14 +479,33 @@ void SimCore::phase_income() {
 			const double share = pop.need > 1e-9
 				? need_s[s] / pop.need : 0.0;
 			consumed_s[s] = consumed * share;
-			food_spend_s[s] = food_spend * share;
+			// O CUSTO continua atribuído POR PESSOA (regra declarada); o
+			// debito de caixa abaixo e' que vai pelo caixa de cada quintil.
+			food_spend_s[s] = port_to_double(food_spend_money) * share;
 		}
 		{
-			const double cash_before = cash_total();
+			// B1 (vazamento residual): o gasto de comida debita os quintis com
+			// o MESMO `Money` creditado ao vendedor, rateado por maior-resto
+			// sobre o caixa de cada um. A soma debitada e' exatamente o
+			// `food_spend_money` (antes o `double` de cada quintil deixava a
+			// fracao de tick no fecho da renda).
+			std::vector<double> cash_weights(kIncomeStrata, 0.0);
+			double cash_weight_total = 0.0;
 			for (int s = 0; s < kIncomeStrata; ++s) {
-				const double share = cash_before > 1e-9
-					? std::max(0.0, cash[s]) / cash_before : 0.0;
-				cash[s] = std::max(0.0, cash[s] - food_spend * share);
+				cash_weights[static_cast<std::size_t>(s)] =
+					std::max(0.0, cash[s]);
+				cash_weight_total += cash_weights[static_cast<std::size_t>(s)];
+			}
+			if (cash_weight_total <= 1e-12) {
+				for (int s = 0; s < kIncomeStrata; ++s) {
+					cash_weights[static_cast<std::size_t>(s)] = 1.0;
+				}
+			}
+			const std::vector<Money> parts = split_largest_remainder(
+				food_spend_money, cash_weights);
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				cash[s] = std::max(0.0, cash[s] - port_to_double(
+					parts[static_cast<std::size_t>(s)]));
 			}
 		}
 		// F9 — PISO DE SUBSISTÊNCIA AGRÍCOLA (autoconsumo em espécie). Só age
@@ -541,7 +580,7 @@ void SimCore::phase_income() {
 			pop.stratum_consumed[s] = consumed_s[s];
 		}
 		pop.consumed = consumed;
-		pop.food_spend = port_to_money(food_spend);
+		pop.food_spend = food_spend_money;
 		pop.satisfaction = pop.need > 0.0
 			? std::clamp(consumed / pop.need, 0.0, 1.0) : 1.0;
 		// B7: a mortalidade mensal roda ANTES da renda (usa a satisfação de
@@ -569,25 +608,32 @@ void SimCore::phase_income() {
 			// Devolve no máximo o que SOBROU em caixa: a sobra é o top-up (o
 			// último dinheiro a entrar). Devolver `top-up − sobra` devolvia
 			// justamente o que foi gasto em comida — dinheiro criado
-			// (ERI-KER, dia 74: 14,23 XGS).
-			double refunded = std::min(food_topup_local,
-				std::max(0.0, cash_total()));
-			double left = refunded;
-			for (int s = 0; s < kIncomeStrata && left > 1e-12; ++s) {
+			// (ERI-KER, dia 74: 14,23 XGS). B1: o estorno e' em ticks (o
+			// caixa dos quintis ja' esta' alinhado ao tick) e o governo
+			// recebe o MESMO `Money`.
+			const Money topup_money = port_to_money(food_topup_local);
+			const Money cash_money = port_to_money(std::max(0.0, cash_total()));
+			Money left = topup_money.ticks < cash_money.ticks
+				? topup_money : cash_money;
+			for (int s = 0; s < kIncomeStrata && left.ticks > 0; ++s) {
 				int top = 0;
 				for (int t = 1; t < kIncomeStrata; ++t) {
 					if (cash[t] > cash[top]) {
 						top = t;
 					}
 				}
-				const double take = std::min(left, std::max(0.0, cash[top]));
-				cash[top] = std::max(0.0, cash[top] - take);
+				const Money available = port_to_money(
+					std::max(0.0, cash[top]));
+				const Money take = available.ticks < left.ticks
+					? available : left;
+				cash[top] = std::max(0.0, cash[top]
+					- port_to_double(take));
 				left -= take;
 			}
-			refunded -= left;
-			if (refunded > 0.0) {
-				city.government_budget += refunded;
-				pop.transfers -= refunded;
+			const Money refunded = topup_money - left;
+			if (refunded.ticks > 0) {
+				city.government_budget += port_to_double(refunded);
+				pop.transfers -= port_to_double(refunded);
 			}
 		}
 
@@ -821,10 +867,16 @@ void SimCore::phase_income() {
 		// Consumo institucional do Estado (paper/computer) — decisão §12.10.
 		consume_government(city, scratch, city_index);
 		// Fecha a poupança: a soma dos quintis É o escalar da cidade.
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			if (pop.strata_ready) {
-				pop.stratum_savings[s] = port_to_money(
-					std::max(0.0, cash[s]));
+		if (pop.strata_ready) {
+			// B1 (vazamento residual): quantiza o TOTAL das familias UMA vez e
+			// rateia por maior-resto (mesma funcao do teste de regressao). A
+			// soma dos quintis e' exatamente o total; o unico arredondamento e'
+			// o do total (<= meio tick por cidade, e zero quando o caixa ja'
+			// esta' alinhado ao tick).
+			const std::vector<Money> parts = split_household_savings(
+				cash, static_cast<std::size_t>(kIncomeStrata));
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				pop.stratum_savings[s] = parts[static_cast<std::size_t>(s)];
 			}
 		}
 		// B1: soma exata em ticks (nenhuma segunda quantizacao).

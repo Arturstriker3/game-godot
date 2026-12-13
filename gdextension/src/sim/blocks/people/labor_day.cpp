@@ -1126,11 +1126,20 @@ double SimCore::labor_day(City& city) {
 	}
 	const double paid_service_bill = std::min(full_service_bill,
 		std::max(0.0, city.service_liquidity()));
+	// B1 (vazamento residual): o setor de servicos debita o MESMO `Money`
+	// que sera' creditado as familias. Antes o debito era o `double` cru e o
+	// credito quantizava a soma, criando ate um tick por cidade por dia.
+	const Money service_money = port_to_money_bounded(paid_service_bill,
+		city.service_liquidity());
+	const double service_paid = city.service_pay(
+		port_to_double(service_money), City::kR1Wages);
+	const Money service_moved = port_to_money(service_paid);
 	// C1: atraso da folha do setor de serviços (caixa insuficiente) — passivo
 	// das firmas de serviço e ativo das famílias. Vale a mesma regra do
 	// período corrente (substitui o do dia anterior). O pagamento não muda.
 	{
-		const double service_arrears = full_service_bill - paid_service_bill;
+		const double service_arrears = full_service_bill
+			- port_to_double(service_moved);
 		city.service_wage_arrears = port_to_money(
 			std::max(0.0, service_arrears));
 	}
@@ -1159,20 +1168,14 @@ double SimCore::labor_day(City& city) {
 	city.service_wage = std::min(
 		std::max(0.0, city.service_wage), ws_.service_wage_max);
 	city.service_wage_bill = paid_service_bill;
-	const double paid_total = buildings_full_payroll * pay_scale
-		+ paid_service_bill;
-	// A renda por nível é a folha CHEIA por nível, escalada pela mesma fração
-	// efetivamente paga (liquidez + teto do caixa de serviços). B1: o total
-	// efetivo e' UM `Money` e o rateio por maior-resto fecha a soma EXATA.
+	// A renda por nível é a folha CHEIA por nível. B1: o total efetivo e' a
+	// soma dos DOIS `Money` efetivamente debitados (firmas + servicos) e o
+	// rateio por maior-resto fecha a soma EXATA; nenhuma segunda quantizacao.
 	Money full_level_money = Money{};
 	for (int level = 0; level < kEducationLevels; ++level) {
 		full_level_money += std::max(Money{}, pop.wage_income_by_level[level]);
 	}
-	const double full_level_total = full_level_money.to_units_double();
-	const double paid_ratio = full_level_total > 1e-12
-		? std::clamp(paid_total / full_level_total, 0.0, 1.0) : 0.0;
-	const Money paid_levels = port_to_money_bounded(
-		full_level_total * paid_ratio, full_level_total);
+	const Money paid_levels = payroll_moved + service_moved;
 	std::vector<double> level_weights(kEducationLevels, 0.0);
 	for (int level = 0; level < kEducationLevels; ++level) {
 		level_weights[static_cast<std::size_t>(level)] =
@@ -1188,7 +1191,6 @@ double SimCore::labor_day(City& city) {
 		wage_total += pop.wage_income_by_level[level];
 	}
 	pop.wage_income = wage_total.to_units_double();
-	city.service_pay(paid_service_bill, City::kR1Wages);
 	// R6c: reconcilia o estoque informal com o desemprego final do dia
 	// (hires reduzem o pool na mesma fracao; separacoes novas entram no bin
 	// 0-3). Sem a flag, nenhuma linha roda e o dia e' o de hoje.

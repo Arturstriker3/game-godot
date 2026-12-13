@@ -360,8 +360,8 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	city.firm_cash = 17.0;
 	city.service_cash = 19.0;
 	city.government_budget = 23.0;
-	city.capital_income_next = 29.0;
-	city.rent_income_next = 31.0;
+	city.capital_income_next = ogs::port_to_money(29.0);
+	city.rent_income_next = ogs::port_to_money(31.0);
 	// `pop.savings` no documento e' a SOMA DOS QUINTIS quando `strata_ready`
 	// (o escalar e' cache da soma); mexer so' no escalar deixaria o save em 0.
 	city.pop.savings = ogs::port_to_money(37.0);

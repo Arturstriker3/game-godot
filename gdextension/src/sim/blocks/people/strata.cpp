@@ -118,20 +118,32 @@ void compute_strata_market(Pop& pop, bool use_paid_average) {
 				/ informal_factor[s] : 0.0;
 	}
 	// 2. Capital e aluguel recebido pelos DONOS (participação de riqueza).
-	const double capital_income = std::max(0.0, pop.capital_income);
-	// B2: o aluguel recebido e' `Money`; o rateio por estrato segue em
-	// unidades (folha derivada), lido uma vez pela porta.
-	const double rent_income = std::max(0.0, port_to_double(pop.rent_income));
+	// B1 (vazamento residual): os dois totais sao `Money` e o rateio por
+	// maior-resto fecha a soma por estrato EXATA — o fecho da renda deixa de
+	// carregar a fracao de tick que cada estrato recebia em `double`.
+	const Money capital_money = port_to_money(std::max(0.0,
+		pop.capital_income));
+	const Money rent_money = std::max(Money{}, pop.rent_income);
 	double capital_weight_total = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		capital_weight_total += pop.stratum_capital_share[s];
 	}
+	std::vector<double> capital_weights(kIncomeStrata, 0.0);
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double share = capital_weight_total > kStrataEps
-			? pop.stratum_capital_share[s] / capital_weight_total
-			: 1.0 / double(kIncomeStrata);
-		pop.stratum_capital[s] = capital_income * share;
-		pop.stratum_rent[s] = rent_income * share;
+		capital_weights[static_cast<std::size_t>(s)] =
+			capital_weight_total > kStrataEps
+				? pop.stratum_capital_share[s] / capital_weight_total
+				: 1.0 / double(kIncomeStrata);
+	}
+	const std::vector<Money> capital_parts = split_largest_remainder(
+		capital_money, capital_weights);
+	const std::vector<Money> rent_parts = split_largest_remainder(
+		rent_money, capital_weights);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_capital[s] =
+			port_to_double(capital_parts[static_cast<std::size_t>(s)]);
+		pop.stratum_rent[s] =
+			port_to_double(rent_parts[static_cast<std::size_t>(s)]);
 	}
 }
 
@@ -495,6 +507,7 @@ void SimCore::refresh_strata_income(City& city) {
 		market_total += market_weight[s];
 	}
 	double external_share[kIncomeStrata];
+	double transfer_share_arr[kIncomeStrata] = {};
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		const double equal = people_total > kStrataEps
 			? std::max(0.0, pop.stratum_people[s]) / people_total
@@ -506,9 +519,20 @@ void SimCore::refresh_strata_income(City& city) {
 		// Transferência = devolução do imposto arrecadado (orçamento
 		// equilibrado), na proporção do imposto pago. Aposentadoria/assistência
 		// por idade fica para a fase que cruzar idade × estrato (limite da B2).
-		const double transfer_share = market_total > kStrataEps
+		transfer_share_arr[s] = market_total > kStrataEps
 			? market_weight[s] / market_total : equal;
-		pop.stratum_transfer[s] = transfers * transfer_share;
+	}
+	// B1 (vazamento residual): a transferência e' `Money` rateado por
+	// maior-resto (soma exata por estrato); antes cada estrato recebia a
+	// fracao de tick em `double`.
+	{
+		const std::vector<Money> transfer_parts = split_largest_remainder(
+			port_to_money(transfers), std::vector<double>(
+				transfer_share_arr, transfer_share_arr + kIncomeStrata));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.stratum_transfer[s] =
+				port_to_double(transfer_parts[static_cast<std::size_t>(s)]);
+		}
 	}
 	// Imposto, renda disponível e gasto em serviços. B7: imposto só sobre a
 	// parcela FORMAL do salário; a soma dos estratos é o total da cidade
@@ -557,31 +581,72 @@ void SimCore::refresh_strata_income(City& city) {
 		grant_paid_city_[ci] = floor_paid + top_paid;
 		grant_floor_pending_city_[ci] = ws_.external_rework.grant_sunset
 			? 0.0 : std::max(0.0, floor_sum - floor_paid);
+		// B1 (vazamento residual): o realizado por estrato e' o MESMO `Money`
+		// que o fantasma debita (`grant_paid_city_`), rateado por maior-resto
+		// sobre a fatia de cada um — a soma por estrato fecha exata.
+		const Money grant_money = port_to_money(grant_paid_city_[ci]);
+		const std::vector<Money> grant_parts = split_largest_remainder(
+			grant_money, std::vector<double>(
+				grant_paid_value, grant_paid_value + kIncomeStrata));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			grant_paid_value[s] =
+				port_to_double(grant_parts[static_cast<std::size_t>(s)]);
+		}
+		grant_paid_city_[ci] = port_to_double(grant_money);
+	} else {
+		// B1 (vazamento residual): sem teto, a renda externa por estrato e'
+		// o `Money` da cidade rateado pela chave (soma exata).
+		const Money external_money = port_to_money(external);
+		const std::vector<Money> external_parts = split_largest_remainder(
+			external_money, std::vector<double>(
+				external_share, external_share + kIncomeStrata));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			grant_paid_value[s] =
+				port_to_double(external_parts[static_cast<std::size_t>(s)]);
+		}
 	}
 	double service_weight[kIncomeStrata] = {};
-	double service_weight_total = 0.0;
 	double taxes_total = 0.0;
+	double tax_weight[kIncomeStrata] = {};
+	double taxable_arr[kIncomeStrata] = {};
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		const double wage_money = port_to_double(pop.stratum_wage[s]);
 		const double taxable = wage_money + pop.stratum_capital[s]
 			+ pop.stratum_rent[s];
+		taxable_arr[s] = taxable;
 		const double tax_s = (wage_money
 				* (1.0 - pop.informal_labor_share[s])
 			+ pop.stratum_capital[s] + pop.stratum_rent[s]) * kTaxRate;
+		tax_weight[s] = std::max(0.0, tax_s);
 		taxes_total += tax_s;
-		const double stratum_external = grant_paid_value[s];
-		pop.stratum_net_income[s] = std::max(0.0,
-			taxable + stratum_external + pop.stratum_transfer[s] - tax_s);
-		service_weight[s] = std::max(0.0,
-			taxable + pop.stratum_transfer[s] - tax_s);
-		service_weight_total += service_weight[s];
 	}
 	pop.taxes = port_to_money(taxes_total);
-	const double service_spend = std::max(0.0,
-		port_to_double(pop.service_spend));
+	// B1 (vazamento residual): o imposto debitado dos quintis soma EXATAMENTE
+	// o `Money` arrecadado (`pop.taxes`), rateado por maior-resto sobre a
+	// carga de cada estrato. Antes cada `tax_s` era um `double` e a soma
+	// diferia do credito do Tesouro em ate meio tick por cidade.
+	const std::vector<Money> tax_parts = split_largest_remainder(
+		pop.taxes, std::vector<double>(tax_weight, tax_weight + kIncomeStrata));
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.stratum_service_spend[s] = service_weight_total > kStrataEps
-			? service_spend * service_weight[s] / service_weight_total : 0.0;
+		const double tax_s = port_to_double(tax_parts[static_cast<std::size_t>(s)]);
+		const double stratum_external = grant_paid_value[s];
+		pop.stratum_net_income[s] = std::max(0.0,
+			taxable_arr[s] + stratum_external + pop.stratum_transfer[s]
+				- tax_s);
+		service_weight[s] = std::max(0.0,
+			taxable_arr[s] + pop.stratum_transfer[s] - tax_s);
+	}
+	// B1 (vazamento residual): o gasto em servicos debitado dos quintis e' o
+	// MESMO `Money` que o setor recebe (`pop.service_spend`), rateado por
+	// maior-resto — antes cada estrato levava a fracao de tick em `double`.
+	{
+		const std::vector<Money> service_parts = split_largest_remainder(
+			std::max(Money{}, pop.service_spend), std::vector<double>(
+				service_weight, service_weight + kIncomeStrata));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			pop.stratum_service_spend[s] =
+				port_to_double(service_parts[static_cast<std::size_t>(s)]);
+		}
 	}
 }
 

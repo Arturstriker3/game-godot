@@ -281,8 +281,14 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		if (basic_money.ticks > 0) {
 			city.service_receive(port_to_double(basic_money));
 		}
+		// B1 (vazamento residual): o debito dos quintis e' o MESMO `Money`
+		// creditado ao setor, rateado por maior-resto pelo alvo de cada um.
+		const std::vector<Money> basic_parts = split_largest_remainder(
+			basic_money, std::vector<double>(
+				target[0], target[0] + kIncomeStrata));
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			spend_s[s] += target[0][s];
+			spend_s[s] += port_to_double(
+				basic_parts[static_cast<std::size_t>(s)]);
 		}
 	}
 
@@ -482,7 +488,6 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 					basic_service_total += service_money[0][s];
 					life_service_total += service_money[1][s];
 					lux_service_total += service_money[2][s];
-					spend_s[s] += service_s[s];
 				}
 			}
 		}
@@ -502,6 +507,16 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		pop.service_spend = service_money_paid;
 		if (service_money_paid.ticks > 0) {
 			city.service_receive(port_to_double(service_money_paid));
+			// B1 (vazamento residual): o debito dos quintis e' o MESMO `Money`
+			// creditado ao setor, rateado por maior-resto pela fatia de servico
+			// de cada estrato (antes iam os `double` de `service_s`).
+			const std::vector<Money> service_parts = split_largest_remainder(
+				service_money_paid, std::vector<double>(
+					service_s, service_s + kIncomeStrata));
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				spend_s[s] += port_to_double(
+					service_parts[static_cast<std::size_t>(s)]);
+			}
 		}
 	}
 

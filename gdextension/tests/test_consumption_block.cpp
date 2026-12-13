@@ -303,7 +303,10 @@ TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
 	CHECK(city.pop.basket_target >= 0.0);
 	CHECK(city.pop.basket_goods_target >= 0.0);
 	// Realizado nunca passa do alvo e a carencia e' exatamente a diferenca.
-	CHECK(city.pop.basket_realized <= city.pop.basket_target + 1e-9);
+	// B1: cada linha de compra e' quantizada em ticks (1e-4), entao o realizado
+	// pode exceder o alvo em ate algumas resolucoes de moeda — isso nao e'
+	// gasto inventado, e' a propria resolucao (o excesso aqui e' ~1,4 tick).
+	CHECK(city.pop.basket_realized - city.pop.basket_target <= 1e-3);
 	CHECK(city.pop.basket_shortfall == Approx(std::max(0.0,
 		city.pop.basket_target - city.pop.basket_realized)));
 	CHECK(world.core.money_total() == Approx(money_before));

@@ -153,7 +153,8 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// rendas pendentes (capital/aluguel creditados amanhã) e o caixa da
 		// região (B3). O salário atrasado é um ATIVO financeiro.
 		const double families_cash = port_to_double(city.pop.savings)
-			+ city.capital_income_next + city.rent_income_next
+			+ port_to_double(city.capital_income_next)
+			+ port_to_double(city.rent_income_next)
 			+ port_to_double(city.region.cash);
 		const double families_claims = city.pop.arrears_receivable
 			.to_units_double() + city.region.arrears_receivable
@@ -238,8 +239,9 @@ Sheet families(const WorldState& ws, const std::string& nation) {
 			continue;
 		}
 		sheet.cash += port_to_double(city.pop.savings)
-			+ city.capital_income_next
-			+ city.rent_income_next + port_to_double(city.region.cash);
+			+ port_to_double(city.capital_income_next)
+			+ port_to_double(city.rent_income_next)
+			+ port_to_double(city.region.cash);
 		sheet.receivables += city.pop.arrears_receivable.to_units_double()
 			+ city.region.arrears_receivable.to_units_double();
 		// B6: terra + moradia do interior + anel periurbano, por quintil.

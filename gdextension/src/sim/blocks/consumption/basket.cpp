@@ -46,7 +46,7 @@ void SimCore::init_pop_needs(Pop& pop) const {
 // ------------------------------------------------------------------
 void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
 		double need_total, double& budget, double& consumed, double& spend,
-		CityAccumScratch& scratch) {
+		Money& spend_money, CityAccumScratch& scratch) {
 	const int product_count = ws_.products;
 	const int slot_count = static_cast<int>(ws_.food_products.size());
 	if (product_count <= 0 || slot_count <= 0) {
@@ -249,19 +249,24 @@ void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
 			continue;
 		}
 		const double paid = row.quantity * row.price;
+		// B1 (vazamento residual): quantiza a compra UMA vez; o vendedor
+		// recebe o MESMO `Money` que sera' debitado das familias.
+		const Money paid_money = port_to_money(paid);
+		const double paid_units = port_to_double(paid_money);
 		market.stock = std::max(0.0, market.stock - row.quantity);
 		market.demand += row.quantity;
 		market.sold += row.quantity;
-		budget = std::max(0.0, budget - paid);
-		spend += paid;
+		budget = std::max(0.0, budget - paid_units);
+		spend += paid_units;
+		spend_money += paid_money;
 		consumed += row.quantity * row.factor;
 		if (row.slot >= 0 && row.slot
 				< static_cast<int>(city.pop.consumed_by_category.size())) {
 			city.pop.consumed_by_category[static_cast<std::size_t>(row.slot)]
 				+= row.quantity;
 		}
-		city.revenue_by_product[row.product] += port_to_money(paid);
-		city.firm_receive(paid);
+		city.revenue_by_product[row.product] += paid_money;
+		city.firm_receive(paid_units);
 		const std::size_t index = city_index * n_products
 			+ static_cast<std::size_t>(row.product);
 		if (index < scratch.consumed_total.size()) {
@@ -271,6 +276,14 @@ void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
 			scratch.consumed_today[index] += row.quantity;
 		}
 	}
+}
+
+void SimCore::consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
+		CityAccumScratch& scratch) {
+	Money ignored = Money{};
+	consume_food_basket_split(city, city_index, need_total, budget, consumed,
+		spend, ignored, scratch);
 }
 
 double SimCore::level_basket_cost(const City& city,

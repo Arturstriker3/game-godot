@@ -93,13 +93,17 @@ double SimCore::consume_category(City& city,
 			continue;
 		}
 		const double paid = quantity * price;
+		// B1 (vazamento residual): quantiza a compra UMA vez; o vendedor
+		// recebe o MESMO `Money` que o quintil debita em `spend`.
+		const Money paid_money = port_to_money(paid);
+		const double paid_units = port_to_double(paid_money);
 		market.stock -= quantity;
 		market.demand += quantity;
 		market.sold += quantity;
-		budget -= paid;
-		spend += paid;
-		city.revenue_by_product[product] += port_to_money(paid);
-		city.firm_receive(paid);
+		budget -= paid_units;
+		spend += paid_units;
+		city.revenue_by_product[product] += paid_money;
+		city.firm_receive(paid_units);
 		scratch.consumed_total[city_index * scratch.n_products
 			+ static_cast<std::size_t>(product)] += quantity;
 		scratch.consumed_today[city_index * scratch.n_products
@@ -112,7 +116,7 @@ double SimCore::consume_category(City& city,
 			if (product < static_cast<int>(city.pop.durable_stock.size())) {
 				city.pop.durable_stock[static_cast<std::size_t>(product)] += quantity;
 			}
-			city.pop.durable_spend += paid;
+			city.pop.durable_spend += paid_units;
 		}
 	}
 	return consumed_ge;
@@ -149,11 +153,15 @@ double SimCore::consume_goods_value(City& city, int product,
 		return 0.0;
 	}
 	const double paid = quantity * price;
+	// B1 (vazamento residual): mesmo contrato de `consume_category` — a firma
+	// recebe o MESMO `Money` que o quintil debita.
+	const Money paid_money = port_to_money(paid);
+	const double paid_units = port_to_double(paid_money);
 	market.stock = std::max(0.0, market.stock - quantity);
 	market.demand += quantity;
 	market.sold += quantity;
-	city.revenue_by_product[static_cast<std::size_t>(product)] += port_to_money(paid);
-	city.firm_receive(paid);
+	city.revenue_by_product[static_cast<std::size_t>(product)] += paid_money;
+	city.firm_receive(paid_units);
 	scratch.consumed_total[city_index * scratch.n_products
 		+ static_cast<std::size_t>(product)] += quantity;
 	scratch.consumed_today[city_index * scratch.n_products
@@ -166,9 +174,9 @@ double SimCore::consume_goods_value(City& city, int product,
 			city.pop.durable_stock[static_cast<std::size_t>(product)]
 				+= quantity;
 		}
-		city.pop.durable_spend += paid;
+		city.pop.durable_spend += paid_units;
 	}
-	return paid;
+	return paid_units;
 }
 
 void SimCore::consume_government(City& city,

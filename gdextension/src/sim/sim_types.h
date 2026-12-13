@@ -3172,11 +3172,15 @@ inline Money region_savings_sum(const Region& region) {
 		// Investimento/construção pedido entre ticks entra no PIB do próximo
 		// dia, em vez de ser zerado pelo reset de fluxos antes de ser contado.
 		double construction_revenue_pending = 0.0;
-		double capital_income_next = 0.0;
+		// B1 (vazamento residual): o credito pendente as familias e' `Money`
+		// (ticks 1e-4). O credito ja' sai do debito da firma rateado por
+		// maior-resto; guardar em `double` fazia o fecho da renda re-quantizar
+		// o total por cidade (ate meio tick cada). Folha do manifesto `cash`.
+		Money capital_income_next = Money{};
 		// B2: aluguel recebido pelas famílias donas no dia (fase de moradia),
 		// pago junto do capital no dia seguinte. Fica separado para o relatório
-		// por estrato; entra em `money_total` como o capital.
-		double rent_income_next = 0.0;
+		// por estrato; entra em `money_total` como o capital. B1: `Money`.
+		Money rent_income_next = Money{};
 		double gdp = 0.0;
 		// F3: compra institucional do Estado no dia (paper/computer).
 		double government_goods_spend = 0.0;

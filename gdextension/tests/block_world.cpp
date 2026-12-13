@@ -1113,10 +1113,10 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 					city.pop.wage_by_level[level] = double(wage_rows[level]);
 				}
 			}
-			city.capital_income_next = number(income, "capital_income",
-				city.capital_income_next);
-			city.rent_income_next = number(income, "rent_income",
-				city.rent_income_next);
+			city.capital_income_next = port_to_money(number(income,
+				"capital_income", port_to_double(city.capital_income_next)));
+			city.rent_income_next = port_to_money(number(income,
+				"rent_income", port_to_double(city.rent_income_next)));
 
 			// Patrimonio por quintil (opcional): se declarado, o escalar e' a
 			// soma (dinheiro do mundo conservado).
