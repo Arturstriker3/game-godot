@@ -977,11 +977,13 @@ double SimCore::labor_day(City& city) {
 	for (int level = 0; level < kEducationLevels; ++level) {
 		pop.employed += pop.employed_by_level[level];
 		pop.unemployed += pop.unemployed_by_level[level];
-		pop.wage_income_by_level[level] = 0.0;
+		pop.wage_income_by_level[level] = Money{};
+		double level_income = 0.0;
 		for (int slot = 0; slot < kEducationLevels; ++slot) {
-			pop.wage_income_by_level[level] += assigned[level][slot]
+			level_income += assigned[level][slot]
 				* pop.wage_by_level[slot];
 		}
+		pop.wage_income_by_level[level] = port_to_money(level_income);
 	}
 	pop.dependents = std::max(0.0, pop.population - pop.labor_force);
 	// R6b (rework.services_demand): com a vaga de servico vindo da DEMANDA, a
@@ -996,9 +998,9 @@ double SimCore::labor_day(City& city) {
 		const double service_income_jobs = std::max(0.0,
 			city.service_jobs - service_posted_total) * service_power;
 		for (int level = 0; level < kEducationLevels; ++level) {
-			pop.wage_income_by_level[level] += service_income_jobs
-				* kLaborServiceMix[level] * fill[level]
-				* pop.wage_by_level[level];
+			pop.wage_income_by_level[level] += port_to_money(
+				service_income_jobs * kLaborServiceMix[level] * fill[level]
+				* pop.wage_by_level[level]);
 		}
 	}
 	// F9: decompõe o emprego do dia em agro/indústria/serviços + informalidade.
@@ -1067,10 +1069,10 @@ double SimCore::labor_day(City& city) {
 			if (pay_scale < 1.0) {
 				const double due_wages = building.jobs * plant_payroll
 					* operating * crop_liquidity;
-				building.wage_arrears = std::max(0.0,
-					due_wages - paid_wages_final);
+				building.wage_arrears = port_to_money(
+					std::max(0.0, due_wages - paid_wages_final));
 			} else {
-				building.wage_arrears = 0.0;
+				building.wage_arrears = Money{};
 			}
 		}
 	}
@@ -1124,12 +1126,13 @@ double SimCore::labor_day(City& city) {
 	// período corrente (substitui o do dia anterior). O pagamento não muda.
 	{
 		const double service_arrears = full_service_bill - paid_service_bill;
-		city.service_wage_arrears = std::max(0.0, service_arrears);
+		city.service_wage_arrears = port_to_money(
+			std::max(0.0, service_arrears));
 	}
 	// C1: o "a pagar" das famílias é a soma das folhas não pagas do período
 	// (plantas + serviços). Recalculado aqui — não é um segundo acumulador.
 	{
-		double households_arrears = city.service_wage_arrears;
+		Money households_arrears = city.service_wage_arrears;
 		if (city_index < ws_.buildings_by_city.size()) {
 			for (const int bi : ws_.buildings_by_city[city_index]) {
 				households_arrears += ws_.buildings[static_cast<std::size_t>(bi)]
@@ -1154,16 +1157,32 @@ double SimCore::labor_day(City& city) {
 	const double paid_total = buildings_full_payroll * pay_scale
 		+ paid_service_bill;
 	// A renda por nível é a folha CHEIA por nível, escalada pela mesma fração
-	// efetivamente paga (liquidez + teto do caixa de serviços).
-	const double full_level_total = pop.wage_income_by_level[0]
-		+ pop.wage_income_by_level[1] + pop.wage_income_by_level[2];
+	// efetivamente paga (liquidez + teto do caixa de serviços). B1: o total
+	// efetivo e' UM `Money` e o rateio por maior-resto fecha a soma EXATA.
+	Money full_level_money = Money{};
+	for (int level = 0; level < kEducationLevels; ++level) {
+		full_level_money += std::max(Money{}, pop.wage_income_by_level[level]);
+	}
+	const double full_level_total = full_level_money.to_units_double();
 	const double paid_ratio = full_level_total > 1e-12
 		? std::clamp(paid_total / full_level_total, 0.0, 1.0) : 0.0;
+	const Money paid_levels = port_to_money_bounded(
+		full_level_total * paid_ratio, full_level_total);
+	std::vector<double> level_weights(kEducationLevels, 0.0);
 	for (int level = 0; level < kEducationLevels; ++level) {
-		pop.wage_income_by_level[level] *= paid_ratio;
+		level_weights[static_cast<std::size_t>(level)] =
+			std::max(Money{}, pop.wage_income_by_level[level])
+				.to_units_double();
 	}
-	pop.wage_income = pop.wage_income_by_level[0]
-		+ pop.wage_income_by_level[1] + pop.wage_income_by_level[2];
+	const std::vector<Money> level_parts =
+		split_largest_remainder(paid_levels, level_weights);
+	Money wage_total = Money{};
+	for (int level = 0; level < kEducationLevels; ++level) {
+		pop.wage_income_by_level[level] =
+			level_parts[static_cast<std::size_t>(level)];
+		wage_total += pop.wage_income_by_level[level];
+	}
+	pop.wage_income = wage_total.to_units_double();
 	city.service_pay(paid_service_bill, City::kR1Wages);
 	// R6c: reconcilia o estoque informal com o desemprego final do dia
 	// (hires reduzem o pool na mesma fracao; separacoes novas entram no bin

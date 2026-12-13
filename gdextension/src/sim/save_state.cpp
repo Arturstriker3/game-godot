@@ -155,7 +155,7 @@ constexpr CurrencySuccession kCurrencySuccessions[] = {
 // ---------------------------------------------------------------------------
 Dictionary save_informal_block(double share, const double* labor_share,
 		const double* income, double wage_bill, double workers, double output,
-		double demand, double revenue, double price, double service_share) {
+		double demand, Money revenue, double price, double service_share) {
 	Dictionary d = make_object();
 	d["share"] = share;
 	Array labor = make_array();
@@ -171,7 +171,7 @@ Dictionary save_informal_block(double share, const double* labor_share,
 	svc["workers"] = workers;
 	svc["output"] = output;
 	svc["demand"] = demand;
-	svc["revenue"] = revenue;
+	money_to_save(svc["revenue"], revenue);
 	svc["price"] = price;
 	svc["share"] = service_share;
 	d["service"] = svc;
@@ -213,10 +213,10 @@ Dictionary save_dissatisfaction_block(double index, const double* by_stratum,
 	return d;
 }
 
-void load_informal_block(const Dictionary& d, double& share,
+void load_informal_block(const Dictionary& d, int version, double& share,
 		double* labor_share, double* income, double& wage_bill, double& workers,
-		double& output, double& demand, double& revenue, double& price,
-		double& service_share) {
+		double& output, double& demand, Money& revenue, double& price,
+		double& service_share, const char* money_path) {
 	share = std::clamp(double(d.get("share", 0.0)), 0.0, 1.0);
 	const Array labor = d.get("labor_share", Array());
 	const Array inc = d.get("income", Array());
@@ -230,7 +230,11 @@ void load_informal_block(const Dictionary& d, double& share,
 	workers = std::max(0.0, double(svc.get("workers", 0.0)));
 	output = std::max(0.0, double(svc.get("output", 0.0)));
 	demand = std::max(0.0, double(svc.get("demand", 0.0)));
-	revenue = std::max(0.0, double(svc.get("revenue", 0.0)));
+	if (!money_from_save(svc.get("revenue", 0.0), version, money_path,
+			revenue)) {
+		revenue = Money{};
+	}
+	revenue = std::max(Money{}, revenue);
 	price = std::max(0.0, double(svc.get("price", 0.0)));
 	service_share = std::clamp(double(svc.get("share", 0.0)), 0.0, 1.0);
 }

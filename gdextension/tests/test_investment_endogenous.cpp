@@ -54,14 +54,14 @@ ogs::ServiceCapexProject make_project(double capital = 20.0) {
 void clear_household_savings(ogs::City& city) {
 	city.pop.savings = ogs::port_to_money(0.0);
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
-		city.pop.stratum_savings[stratum] = 0.0;
+		city.pop.stratum_savings[stratum] = ogs::port_to_money(0.0);
 	}
 }
 
 void fill_household_savings(ogs::City& city, double each) {
 	city.pop.savings = ogs::port_to_money(each * ogs::kIncomeStrata);
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
-		city.pop.stratum_savings[stratum] = each;
+		city.pop.stratum_savings[stratum] = ogs::port_to_money(each);
 	}
 }
 

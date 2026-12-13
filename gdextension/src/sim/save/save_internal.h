@@ -33,7 +33,7 @@ void load_bank_claims(std::vector<BankLoan>& out, const Array& rows,
 
 Dictionary save_informal_block(double share, const double* labor_share,
 		const double* income, double wage_bill, double workers, double output,
-		double demand, double revenue, double price, double service_share);
+		double demand, Money revenue, double price, double service_share);
 Dictionary save_mortality_block(double deaths_expected, double deaths_total,
 		double excess_total, double excess_famine_total, int famine_months,
 		double food_price_ref, double food_inflation_month, double health_access_ref,
@@ -41,10 +41,10 @@ Dictionary save_mortality_block(double deaths_expected, double deaths_total,
 Dictionary save_dissatisfaction_block(double index, const double* by_stratum,
 		double unemployment, double rent, double food, double inflation,
 		double informality);
-void load_informal_block(const Dictionary& d, double& share,
+void load_informal_block(const Dictionary& d, int version, double& share,
 		double* labor_share, double* income, double& wage_bill, double& workers,
-		double& output, double& demand, double& revenue, double& price,
-		double& service_share);
+		double& output, double& demand, Money& revenue, double& price,
+		double& service_share, const char* money_path);
 void load_mortality_block(const Dictionary& d, double& deaths_expected,
 		double& deaths_total, double& excess_total, double& excess_famine_total,
 		int& famine_months, double& food_price_ref, double& food_inflation_month,

@@ -361,7 +361,8 @@ void SimCore::phase_housing() {
 			}
 			if (weight_total <= 1e-9) {
 				for (int s = 0; s < kIncomeStrata; ++s) {
-					weight[s] = safe_nonneg(pop.stratum_savings[s]);
+					weight[s] = std::max(Money{}, pop.stratum_savings[s])
+						.to_units_double();
 					weight_total += weight[s];
 				}
 			}
@@ -371,20 +372,30 @@ void SimCore::phase_housing() {
 				const double share = weight_total > 1e-9
 					? due * weight[s] / weight_total : 0.0;
 				capacity[s] = std::min(share,
-					safe_nonneg(pop.stratum_savings[s]));
+					std::max(Money{}, pop.stratum_savings[s]).to_units_double());
 				capacity_total += capacity[s];
 			}
 			paid = std::min(due, capacity_total);
 			const double scale = capacity_total > 1e-9 && paid < capacity_total
 				? paid / capacity_total : 1.0;
-			pop.savings = Money{};
+			// B1: o aluguel e' debitado em ticks; o rateio por maior-resto
+			// sobre as parcelas devidas fecha a soma EXATA e nunca passa do
+			// saldo do quintil.
+			std::vector<double> amount_weights(kIncomeStrata, 0.0);
 			for (int s = 0; s < kIncomeStrata; ++s) {
-				const double amount = capacity[s] * scale;
-				pop.stratum_savings[s] = std::max(0.0,
-					pop.stratum_savings[s] - amount);
-				pop.stratum_rent_paid[s] += amount;
+				amount_weights[static_cast<std::size_t>(s)] =
+					capacity[s] * scale;
 			}
-			// B2: o escalar e' o cache da soma (uma quantizacao da soma).
+			const std::vector<Money> parts = split_largest_remainder(
+				port_to_money_bounded(paid, port_to_double(
+					household_savings_sum(pop))), amount_weights);
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				const Money part = parts[static_cast<std::size_t>(s)];
+				pop.stratum_savings[s] = std::max(Money{},
+					pop.stratum_savings[s] - part);
+				pop.stratum_rent_paid[s] += part.to_units_double();
+			}
+			// B1: o escalar e' o cache da soma (soma exata em ticks).
 			pop.savings = household_savings_sum(pop);
 		} else if (paid > 0.0) {
 			pop.savings = pop.savings - port_to_money(paid);

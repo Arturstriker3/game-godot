@@ -313,8 +313,8 @@ TEST_CASE("R3b: frete ao dono nao cria dinheiro quando o comprador nao paga") {
 	// liquidador antigo aceitava e que criava dinheiro quando o comprador
 	// pagava o frete a outra cidade).
 	portus.pop.savings = ogs::port_to_money(100000.0);
-	for (double& stratum : portus.pop.stratum_savings) {
-		stratum = 200.0;
+	for (ogs::Money& stratum : portus.pop.stratum_savings) {
+		stratum = ogs::port_to_money(200.0);
 	}
 	world.ws.external_rework.freight_owner = true;
 	const double money_before = world.core.money_total();

@@ -50,11 +50,11 @@ void seed_cash(ogs::test::PocketWorld& world, double firm) {
 void seed_income_world(ogs::test::PocketWorld& world, double savings_per_city) {
 	for (ogs::City& city : world.ws.cities) {
 		city.external_income_index = 1.0;
-		city.pop.stratum_savings[0] = 0.2 * savings_per_city;
-		city.pop.stratum_savings[1] = 0.2 * savings_per_city;
-		city.pop.stratum_savings[2] = 0.2 * savings_per_city;
-		city.pop.stratum_savings[3] = 0.2 * savings_per_city;
-		city.pop.stratum_savings[4] = 0.2 * savings_per_city;
+		city.pop.stratum_savings[0] = ogs::port_to_money(0.2 * savings_per_city);
+		city.pop.stratum_savings[1] = ogs::port_to_money(0.2 * savings_per_city);
+		city.pop.stratum_savings[2] = ogs::port_to_money(0.2 * savings_per_city);
+		city.pop.stratum_savings[3] = ogs::port_to_money(0.2 * savings_per_city);
+		city.pop.stratum_savings[4] = ogs::port_to_money(0.2 * savings_per_city);
 		city.pop.savings = ogs::port_to_money(savings_per_city);
 		city.pop.level_want.assign(1, 0.0);
 		city.pop.level_consumed.assign(1, 0.0);
@@ -359,8 +359,9 @@ TEST_CASE("R3d: teto de ESTOQUE corta quando a posicao alcanca o cap") {
 	partial.world.ws.external_rework.position_cap_multiple =
 		(position + 10000.0) / partial.money_ex_x;
 	const double over_floor_before =
-		over.world.ws.cities[0].pop.stratum_savings[0]
-		+ over.world.ws.cities[0].pop.stratum_savings[1];
+		ogs::port_to_double(over.world.ws.cities[0].pop.stratum_savings[0])
+		+ ogs::port_to_double(
+			over.world.ws.cities[0].pop.stratum_savings[1]);
 
 	for (Run* run : {&baseline, &over, &partial}) {
 		run->world.core.phase_income();
@@ -394,7 +395,8 @@ TEST_CASE("R3d: teto de ESTOQUE corta quando a posicao alcanca o cap") {
 		const ogs::Pop& pop = over.world.ws.cities[0].pop;
 		CHECK(pop.stratum_net_income[0] == Approx(0.0));
 		CHECK(pop.stratum_net_income[4] == Approx(0.0));
-		CHECK(pop.stratum_savings[0] + pop.stratum_savings[1]
+		CHECK(ogs::port_to_double(pop.stratum_savings[0])
+			+ ogs::port_to_double(pop.stratum_savings[1])
 			- over_floor_before == Approx(4800.0).epsilon(1e-6));
 	}
 
@@ -442,11 +444,15 @@ TEST_CASE("R3d: piso dos 2 quintis e pago pelo Tesouro quando o teto prende") {
 	world.ws.nation_treasury["AAA"] = ogs::port_to_money(100000.0);
 	const double money_before = world.core.money_total();
 	const double treasury_before = ogs::port_to_double(world.ws.nation_treasury["AAA"]);
-	const double floor_before = world.ws.cities[0].pop.stratum_savings[0]
-		+ world.ws.cities[0].pop.stratum_savings[1];
-	const double top_before = world.ws.cities[0].pop.stratum_savings[2]
-		+ world.ws.cities[0].pop.stratum_savings[3]
-		+ world.ws.cities[0].pop.stratum_savings[4];
+	const double floor_before =
+		ogs::port_to_double(world.ws.cities[0].pop.stratum_savings[0])
+		+ ogs::port_to_double(
+			world.ws.cities[0].pop.stratum_savings[1]);
+	const double top_before =
+		ogs::port_to_double(world.ws.cities[0].pop.stratum_savings[2])
+		+ ogs::port_to_double(world.ws.cities[0].pop.stratum_savings[3])
+		+ ogs::port_to_double(
+			world.ws.cities[0].pop.stratum_savings[4]);
 
 	world.core.phase_income();
 
@@ -461,9 +467,11 @@ TEST_CASE("R3d: piso dos 2 quintis e pago pelo Tesouro quando o teto prende") {
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	// AGRA (1M de pop) recebe 4.800 do piso; o resto vai para PORTUS.
 	const ogs::Pop& pop = world.ws.cities[0].pop;
-	const double floor_after = pop.stratum_savings[0] + pop.stratum_savings[1];
-	const double top_after = pop.stratum_savings[2] + pop.stratum_savings[3]
-		+ pop.stratum_savings[4];
+	const double floor_after = ogs::port_to_double(pop.stratum_savings[0])
+		+ ogs::port_to_double(pop.stratum_savings[1]);
+	const double top_after = ogs::port_to_double(pop.stratum_savings[2])
+		+ ogs::port_to_double(pop.stratum_savings[3])
+		+ ogs::port_to_double(pop.stratum_savings[4]);
 	CHECK(floor_after - floor_before == Approx(4800.0).epsilon(1e-6));
 	// Os 3 superiores nao recebem renda externa (net income sem o grant).
 	CHECK(top_after == Approx(top_before).epsilon(1e-9));
@@ -478,8 +486,10 @@ TEST_CASE("R3d: Tesouro sem caixa publica piso_sem_cobertura, sem inventar") {
 	world.ws.external_rework.grant_share_cap = 0.0;
 	world.ws.r3.enabled = true;
 	const double money_before = world.core.money_total();
-	const double floor_before = world.ws.cities[0].pop.stratum_savings[0]
-		+ world.ws.cities[0].pop.stratum_savings[1];
+	const double floor_before =
+		ogs::port_to_double(world.ws.cities[0].pop.stratum_savings[0])
+		+ ogs::port_to_double(
+			world.ws.cities[0].pop.stratum_savings[1]);
 
 	world.core.phase_income();
 
@@ -490,7 +500,8 @@ TEST_CASE("R3d: Tesouro sem caixa publica piso_sem_cobertura, sem inventar") {
 	CHECK(world.ws.r3.grant_bound_by_floor);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	const ogs::Pop& pop = world.ws.cities[0].pop;
-	CHECK(pop.stratum_savings[0] + pop.stratum_savings[1]
+	CHECK(ogs::port_to_double(pop.stratum_savings[0])
+		+ ogs::port_to_double(pop.stratum_savings[1])
 		== Approx(floor_before).epsilon(1e-9));
 }
 

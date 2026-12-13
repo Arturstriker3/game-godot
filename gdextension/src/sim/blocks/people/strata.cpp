@@ -100,11 +100,20 @@ void compute_strata_market(Pop& pop, bool use_paid_average) {
 		wage_total_weight += wage_weight[s];
 	}
 	const double wage_bill = std::max(0.0, pop.wage_income);
+	// B1: a folha dos quintis sai de UM `Money` (o total do dia) e o rateio
+	// por maior-resto fecha a soma EXATA nas partes.
+	std::vector<double> wage_weights(kIncomeStrata, 0.0);
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.stratum_wage[s] = wage_total_weight > kStrataEps
-			? wage_bill * wage_weight[s] / wage_total_weight : 0.0;
+		wage_weights[static_cast<std::size_t>(s)] = wage_weight[s];
+	}
+	const std::vector<Money> wage_parts = wage_total_weight > kStrataEps
+		? split_largest_remainder(port_to_money(wage_bill), wage_weights)
+		: std::vector<Money>(kIncomeStrata, Money{});
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_wage[s] = wage_parts[static_cast<std::size_t>(s)];
 		pop.informal_income[s] = informal_factor[s] > kStrataEps
-			? pop.stratum_wage[s] * pop.informal_labor_share[s]
+			? port_to_double(pop.stratum_wage[s])
+				* pop.informal_labor_share[s]
 				* kInformalWagePenalty * pop.informal_crisis_factor
 				/ informal_factor[s] : 0.0;
 	}
@@ -306,16 +315,24 @@ void SimCore::seed_strata(City& city, const double* shares) {
 			}
 		}
 		pop.stratum_level[s] = 0;
-		pop.stratum_debt[s] = 0.0;
+		pop.stratum_debt[s] = Money{};
 		pop.stratum_equity[s] = 0.0;
 	}
 	// Poupança existente (escalar da cidade) repartida pela renda: o dinheiro
-	// já está no mundo, só passa a ter dono.
-	const double total_savings = safe_nonneg(port_to_double(pop.savings));
+	// já está no mundo, só passa a ter dono. B1: um `Money` dividido por
+	// maior-resto — a soma dos quintis é exatamente a poupança semeada.
+	const Money total_savings = std::max(Money{},
+		pop.savings);
+	std::vector<double> income_weights(kIncomeStrata, 0.0);
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.stratum_savings[s] = total_savings * income_share[s];
-		pop.stratum_wealth[s] = pop.stratum_savings[s];
-		pop.stratum_wage[s] = 0.0;
+		income_weights[static_cast<std::size_t>(s)] = income_share[s];
+	}
+	const std::vector<Money> savings_parts =
+		split_largest_remainder(total_savings, income_weights);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_savings[s] = savings_parts[static_cast<std::size_t>(s)];
+		pop.stratum_wealth[s] = port_to_double(pop.stratum_savings[s]);
+		pop.stratum_wage[s] = Money{};
 		pop.stratum_capital[s] = 0.0;
 		pop.stratum_rent[s] = 0.0;
 		pop.stratum_transfer[s] = 0.0;
@@ -443,7 +460,7 @@ void SimCore::refresh_strata_taxes(City& city) {
 	// paga imposto de renda nem contribuição); capital e aluguel por inteiro.
 	double taxes_total = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		taxes_total += (pop.stratum_wage[s]
+		taxes_total += (port_to_double(pop.stratum_wage[s])
 				* (1.0 - pop.informal_labor_share[s])
 			+ pop.stratum_capital[s] + pop.stratum_rent[s]) * kTaxRate;
 	}
@@ -473,8 +490,8 @@ void SimCore::refresh_strata_income(City& city) {
 	double market_weight[kIncomeStrata] = {};
 	double market_total = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		market_weight[s] = pop.stratum_wage[s] + pop.stratum_capital[s]
-			+ pop.stratum_rent[s];
+		market_weight[s] = port_to_double(pop.stratum_wage[s])
+			+ pop.stratum_capital[s] + pop.stratum_rent[s];
 		market_total += market_weight[s];
 	}
 	double external_share[kIncomeStrata];
@@ -545,9 +562,10 @@ void SimCore::refresh_strata_income(City& city) {
 	double service_weight_total = 0.0;
 	double taxes_total = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double taxable = pop.stratum_wage[s] + pop.stratum_capital[s]
+		const double wage_money = port_to_double(pop.stratum_wage[s]);
+		const double taxable = wage_money + pop.stratum_capital[s]
 			+ pop.stratum_rent[s];
-		const double tax_s = (pop.stratum_wage[s]
+		const double tax_s = (wage_money
 				* (1.0 - pop.informal_labor_share[s])
 			+ pop.stratum_capital[s] + pop.stratum_rent[s]) * kTaxRate;
 		taxes_total += tax_s;
@@ -604,97 +622,79 @@ double SimCore::strata_gini(const Pop& pop) const {
 }
 
 Money SimCore::charge_households(Pop& pop, Money want) const {
-	// B2: a porta das familias, com a MESMA cirurgia "quantiza uma vez" do
-	// `treasury::take_budget_money`. O pedido ja' chega em ticks; o debito e'
+	// B2/B1: a porta das familias. O pedido ja' chega em ticks; o debito e'
 	// limitado ao que as familias realmente tem (`port_to_money_bounded`: o
-	// caixa nunca fica negativo em fracao de tick, o pagador fica com o
-	// resto) e a funcao devolve o EFETIVO - quem chama credita esse MESMO
-	// `Money` na contraparte, sem segunda quantizacao.
+	// caixa nunca fica negativo) e a funcao devolve o EFETIVO - quem chama
+	// credita esse MESMO `Money` na contraparte, sem segunda quantizacao.
 	const double payable = household_payable(pop);
 	const Money effective = port_to_money_bounded(
 		port_to_double(want), payable);
 	if (effective.ticks <= 0) {
 		return Money{};
 	}
-	const double value = port_to_double(effective);
-	double total = 0.0;
-	if (pop.strata_ready) {
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			total += std::max(0.0, pop.stratum_savings[s]);
-		}
-	}
 	// O escalar e a soma dos quintis andam juntos: so' sai o que a poupanca
-	// das familias realmente tem (o resto viraria dinheiro inventado no
-	// fechamento da fase de renda). Sem quintis utilizaveis o escalar e' a
-	// propria base (`household_payable`), e o debito e' so' nele.
+	// das familias realmente tem. O debito por quintil e' o rateio por
+	// maior-resto do MESMO `effective` (soma exata por construcao).
 	pop.savings = pop.savings - effective;
-	if (!pop.strata_ready || total <= kStrataEps) {
+	if (!pop.strata_ready) {
 		return effective;
 	}
-	const double paid = std::min(value, total);
-	double charged = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double share = paid * std::max(0.0, pop.stratum_savings[s]) / total;
-		pop.stratum_savings[s] = std::max(0.0, pop.stratum_savings[s] - share);
-		charged += share;
+	const Money total_money = household_savings_sum(pop);
+	if (total_money.ticks <= 0) {
+		return effective;
 	}
-	// Arredondamento: o resíduo sai do maior estrato para a soma bater.
-	if (charged < paid && total > kStrataEps) {
-		int top = 0;
-		for (int s = 1; s < kIncomeStrata; ++s) {
-			if (pop.stratum_savings[s] > pop.stratum_savings[top]) {
-				top = s;
-			}
-		}
-		pop.stratum_savings[top] = std::max(0.0,
-			pop.stratum_savings[top] - (paid - charged));
+	std::vector<double> weights(kIncomeStrata, 0.0);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		weights[static_cast<std::size_t>(s)] =
+			port_to_double(std::max(Money{}, pop.stratum_savings[s]));
+	}
+	const std::vector<Money> parts = split_largest_remainder(effective, weights);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_savings[s] = std::max(Money{},
+			pop.stratum_savings[s] - parts[static_cast<std::size_t>(s)]);
 	}
 	return effective;
 }
 
 double SimCore::household_payable(const Pop& pop) const {
 	// Espelha exatamente a base de `charge_households`: soma dos quintis
-	// quando `strata_ready` e o total nao e nulo; senao o escalar.
+	// quando `strata_ready` e o total nao e nulo; senao o escalar. B1: a soma
+	// dos quintis e' exata em ticks; a leitura para a porta e' UMA.
 	if (!pop.strata_ready) {
-		return std::max(0.0, port_to_double(pop.savings));
+		return std::max(Money{}, pop.savings).to_units_double();
 	}
-	double total = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		total += std::max(0.0, pop.stratum_savings[s]);
+	const Money total = household_savings_sum(pop);
+	if (total.ticks <= 0) {
+		return std::max(Money{}, pop.savings).to_units_double();
 	}
-	if (total <= kStrataEps) {
-		return std::max(0.0, port_to_double(pop.savings));
-	}
-	return total;
+	return total.to_units_double();
 }
 
 void SimCore::credit_households(Pop& pop, Money amount) const {
 	if (amount.ticks <= 0) {
 		return;
 	}
-	const double value = port_to_double(amount);
 	pop.savings += amount;
-	if (!pop.strata_ready || value <= kStrataEps) {
+	if (!pop.strata_ready) {
 		return;
 	}
-	double total = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		total += std::max(0.0, pop.stratum_savings[s]);
-	}
-	if (total <= kStrataEps) {
+	const Money total_money = household_savings_sum(pop);
+	if (total_money.ticks <= 0) {
 		// Sem quintis utilizaveis o credito fica so' no escalar-base; nao
 		// recompomos o escalar pela soma (o fixture/mundo pode nao ter
 		// quintis, e recompensa-lo destruiria o caixa).
-		pop.stratum_savings[0] += value;
+		pop.stratum_savings[0] += amount;
 		return;
 	}
-	double credited = 0.0;
+	std::vector<double> weights(kIncomeStrata, 0.0);
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double share = value * std::max(0.0, pop.stratum_savings[s]) / total;
-		pop.stratum_savings[s] += share;
-		credited += share;
+		weights[static_cast<std::size_t>(s)] =
+			port_to_double(std::max(Money{}, pop.stratum_savings[s]));
 	}
-	pop.stratum_savings[kIncomeStrata - 1] += value - credited;
+	const std::vector<Money> parts = split_largest_remainder(amount, weights);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_savings[s] += parts[static_cast<std::size_t>(s)];
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -733,7 +733,7 @@ void SimCore::phase_strata() {
 					// De baixo para cima e de cima para baixo numa passada:
 					// cada par adjacente move no máximo `rate` do estrato.
 					double next_people[kIncomeStrata];
-					double next_savings[kIncomeStrata];
+					Money next_savings[kIncomeStrata];
 					for (int s = 0; s < kIncomeStrata; ++s) {
 						next_people[s] = pop.stratum_people[s];
 						next_savings[s] = pop.stratum_savings[s];
@@ -752,7 +752,11 @@ void SimCore::phase_strata() {
 						}
 						const double share = movers
 							/ std::max(pop.stratum_people[s], kStrataEps);
-						const double savings = pop.stratum_savings[s] * share;
+						// B1: a fracao de tick fica com o estrato de origem;
+						// o MESMO `Money` sai de um e entra no outro.
+						const Money savings = port_to_money_bounded(
+							port_to_double(pop.stratum_savings[s]) * share,
+							port_to_double(pop.stratum_savings[s]));
 						const int target = pull > 0.0 ? s + 1 : s - 1;
 						if (target < 0 || target >= kIncomeStrata) {
 							continue;
@@ -764,7 +768,8 @@ void SimCore::phase_strata() {
 					}
 					for (int s = 0; s < kIncomeStrata; ++s) {
 						pop.stratum_people[s] = std::max(0.0, next_people[s]);
-						pop.stratum_savings[s] = std::max(0.0, next_savings[s]);
+						pop.stratum_savings[s] = std::max(Money{},
+							next_savings[s]);
 					}
 					// R5a: a mobilidade move PESSOAS; as células (8 faixas)
 					// acompanham as novas margens preservando a idade.
@@ -810,7 +815,8 @@ void SimCore::update_strata_wealth(City& city) {
 			/ household_size;
 		const double home_value = house != nullptr ? own_units
 			* std::max(0.0, house->price[tier]) : 0.0;
-		pop.stratum_wealth[s] = std::max(0.0, pop.stratum_savings[s])
+		pop.stratum_wealth[s] = port_to_double(std::max(Money{},
+			pop.stratum_savings[s]))
 			+ home_value + std::max(0.0, pop.stratum_equity[s]);
 	}
 }

@@ -447,12 +447,12 @@ MoneyProbe money_probe(const WorldState& ws) {
 			out.cities += port_to_double(city.pop.savings) + city.firm_cash
 				+ city.service_cash + city.government_budget
 				+ city.capital_income_next + city.rent_income_next
-				+ city.region.cash;
+				+ port_to_double(city.region.cash);
 		} else {
 			out.cities += port_to_double(city.pop.savings)
 				+ city.private_total()
 				+ city.capital_income_next + city.rent_income_next
-				+ city.region.cash;
+				+ port_to_double(city.region.cash);
 		}
 	}
 	for (const Group& group : ws.groups) {

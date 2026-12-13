@@ -448,14 +448,15 @@ void seed_capital(WorldState& ws) {
 			if (bank_present(*private_bank)
 					&& private_bank->capital_target > 1e-9) {
 				const double want = private_bank->capital_target;
-				const double paid = pay_from_households(ws, nation, want);
-				if (paid > 0.0) {
+				const Money paid = pay_from_households(ws, nation,
+					port_to_money(want));
+				if (paid.ticks > 0) {
 					// B5a: caixa e capital com o MESMO valor quantizado.
-					const Money injected = port_to_money(paid);
-					private_bank->cash += port_to_double(injected);
-					private_bank->capital += injected;
+					private_bank->cash += paid.to_units_double();
+					private_bank->capital += paid;
 				}
-				private_bank->seed_scale = paid / want;
+				private_bank->seed_scale = want > 0.0
+					? paid.to_units_double() / want : 0.0;
 			}
 		}
 		for (Bank* bank : present) {

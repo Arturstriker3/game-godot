@@ -1104,7 +1104,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			for (int level = 0; level < kEducationLevels; ++level) {
 				if (level < wage_by_level_rows.size()) {
 					city.pop.wage_income_by_level[level] =
-						double(wage_by_level_rows[level]);
+						port_to_money(double(wage_by_level_rows[level]));
 				}
 				const save::Value& wage_rows = field(income, "wage_by_level");
 				if (level < wage_rows.size()) {
@@ -1120,12 +1120,11 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			// soma (dinheiro do mundo conservado).
 			const save::Value& savings_rows = field(strata, "savings");
 			if (savings_rows.size() >= kIncomeStrata) {
-				double total = 0.0;
 				for (int s = 0; s < kIncomeStrata; ++s) {
-					city.pop.stratum_savings[s] = double(savings_rows[s]);
-					total += std::max(0.0, city.pop.stratum_savings[s]);
+					city.pop.stratum_savings[s] =
+						port_to_money(double(savings_rows[s]));
 				}
-				city.pop.savings = port_to_money(total);
+				city.pop.savings = household_savings_sum(city.pop);
 			}
 
 			// Estoque de duraveis por NOME do bem (posse declarada).

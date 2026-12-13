@@ -423,14 +423,19 @@ void pay_auction_proceeds(WorldState& ws, SimCore& core, City& city,
 		Building& building, double price, double* bank_money_delta) {
 	double remainder = std::max(0.0, price);
 	// 1. Rescisão em atraso vai às famílias (obrigação morre com a venda).
-	const double wage = std::min(remainder,
-		std::max(0.0, building.wage_arrears));
-	if (wage > 0.0) {
-		building.wage_arrears -= wage;
-		city.pop.arrears_receivable = std::max(0.0,
-			city.pop.arrears_receivable - wage);
-		core.credit_households(city.pop, port_to_money(wage));
-		remainder -= wage;
+	// B1: o passivo da planta, o ativo das famílias e o crédito usam o MESMO
+	// `Money` (ticks); a fração de tick fica no vendedor.
+	const double arrears_units = std::max(Money{}, building.wage_arrears)
+		.to_units_double();
+	const Money wage_money = port_to_money_bounded(
+		std::min(remainder, arrears_units), arrears_units);
+	if (wage_money.ticks > 0) {
+		building.wage_arrears = std::max(Money{},
+			building.wage_arrears - wage_money);
+		city.pop.arrears_receivable = std::max(Money{},
+			city.pop.arrears_receivable - wage_money);
+		core.credit_households(city.pop, wage_money);
+		remainder -= wage_money.to_units_double();
 	}
 	Group* seller = owner_group(ws, building);
 	if (seller != nullptr) {

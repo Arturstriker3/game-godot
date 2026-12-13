@@ -246,7 +246,8 @@ void SimCore::phase_income() {
 			const double share = stratum_pop_sum > 1e-9
 				? std::max(0.0, pop.stratum_population[level]) / stratum_pop_sum
 				: 1.0 / double(kEducationLevels);
-			pop.stratum_wage_income[level] = pop.wage_income_by_level[level];
+			pop.stratum_wage_income[level] =
+				port_to_double(pop.wage_income_by_level[level]);
 			pop.stratum_external_income[level] =
 				port_to_double(pop.external_income) * share;
 			pop.stratum_capital_income[level] = 0.0;
@@ -285,7 +286,8 @@ void SimCore::phase_income() {
 		const bool strata_live = pop.strata_ready && people_total > 1e-9;
 		if (strata_live) {
 			for (int s = 0; s < kIncomeStrata; ++s) {
-				cash[s] = std::max(0.0, pop.stratum_savings[s])
+				cash[s] = std::max(Money{}, pop.stratum_savings[s])
+					.to_units_double()
 					+ std::max(0.0, pop.stratum_net_income[s])
 					- std::max(0.0, pop.stratum_service_spend[s]);
 			}
@@ -669,7 +671,8 @@ void SimCore::phase_income() {
 					? cushion_days * full_basket_pc * people_s[s]
 					: need_s[s] * kFoodReserveDays * food_unit_cost;
 				const double protected_savings = std::min(
-					std::max(0.0, pop.stratum_savings[s]), food_reserve);
+					std::max(Money{}, pop.stratum_savings[s]).to_units_double(),
+					food_reserve);
 				const double saving_target = pop.stratum_saving_rate[s]
 					* std::max(0.0, pop.stratum_net_income[s]
 						- food_spend_s[s] - rent_reserve);
@@ -818,15 +821,14 @@ void SimCore::phase_income() {
 		// Consumo institucional do Estado (paper/computer) — decisão §12.10.
 		consume_government(city, scratch, city_index);
 		// Fecha a poupança: a soma dos quintis É o escalar da cidade.
-		double cash_left_total = 0.0;
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			cash_left_total += std::max(0.0, cash[s]);
 			if (pop.strata_ready) {
-				pop.stratum_savings[s] = std::max(0.0, cash[s]);
+				pop.stratum_savings[s] = port_to_money(
+					std::max(0.0, cash[s]));
 			}
 		}
-		// B2: uma quantização da soma (o escalar é o cache dos quintis).
-		pop.savings = port_to_money(cash_left_total);
+		// B1: soma exata em ticks (nenhuma segunda quantizacao).
+		pop.savings = household_savings_sum(pop);
 		}
 	};
 	pool().parallel_for(ws_.cities.size(), process_city);
@@ -868,8 +870,11 @@ void SimCore::phase_income() {
 					const double p1 = std::max(0.0, pop.stratum_people[1]);
 					const double people = p0 + p1;
 					if (people > 1e-9) {
-						pop.stratum_savings[0] += paid * p0 / people;
-						pop.stratum_savings[1] += paid * p1 / people;
+						const Money credit = port_to_money(paid);
+						const std::vector<Money> parts = split_largest_remainder(
+							credit, std::vector<double>{p0, p1});
+						pop.stratum_savings[0] += parts[0];
+						pop.stratum_savings[1] += parts[1];
 						pop.savings = household_savings_sum(pop);
 					} else {
 						pop.savings += port_to_money(paid);

@@ -63,13 +63,15 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 			return 0.0;
 		}
 	} else if (role == kRolePrivate) {
-		paid = pay_from_households(ws, nation, amount);
-		if (paid <= 0.0) {
+		const Money households = pay_from_households(ws, nation,
+			port_to_money(amount));
+		if (households.ticks <= 0) {
 			if (error != nullptr) {
 				*error = "poupanca das familias insuficiente";
 			}
 			return 0.0;
 		}
+		paid = households.to_units_double();
 	} else {
 		// Capital estrangeiro: sai da posição do exterior (pode ser negativa
 		// por desenho; a C1 já publica `external` assim).

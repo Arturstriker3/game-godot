@@ -57,7 +57,8 @@ ogs::Bank& present(ogs::test::PocketWorld& world, int role) {
 double stratum_total(const ogs::Pop& pop) {
 	double total = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		total += std::max(0.0, pop.stratum_savings[s]);
+		total += std::max(ogs::Money{},
+			pop.stratum_savings[s]).to_units_double();
 	}
 	return total;
 }
@@ -200,7 +201,7 @@ TEST_CASE("R2a: seed capitaliza o privado das familias e o publico fica 0") {
 
 	// Familias com 1000 na camada mais alta (as duas camadas andam juntas).
 	ogs::City& city = world.ws.cities.front();
-	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
+	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = ogs::port_to_money(1000.0);
 	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 
 	const double money_before = world.core.money_total();
@@ -252,7 +253,7 @@ TEST_CASE("R2a: papel none/no_data nunca e' capitalizado") {
 	row.roles_present = {"public", "private"};
 	world.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = world.ws.cities.front();
-	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
+	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = ogs::port_to_money(1000.0);
 	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 
 	const double money_before = world.core.money_total();
@@ -311,7 +312,7 @@ TEST_CASE("R2a: seed.enabled=0 nao capitaliza nada") {
 	row.steady_loans = 1000.0;
 	world.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = world.ws.cities.front();
-	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
+	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = ogs::port_to_money(1000.0);
 	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 
 	const double money_before = world.core.money_total();
@@ -332,7 +333,7 @@ TEST_CASE("R2a: save v44 carrega sem capitalizar de novo") {
 	row.roles_present = {"public", "private"};
 	source.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = source.ws.cities.front();
-	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
+	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = ogs::port_to_money(1000.0);
 	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 	ogs::bank::seed_capital(source.ws);
 	const double capital_before = ogs::port_to_double(
@@ -660,7 +661,7 @@ TEST_CASE("R2a: load de v43 (sem bloco de politica) com flag ON nao capitaliza")
 	row.roles_present = {"private"};
 	target.ws.bank_seed.nations["AAA"] = row;
 	ogs::City& city = target.ws.cities.front();
-	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = 1000.0;
+	city.pop.stratum_savings[ogs::kIncomeStrata - 1] = ogs::port_to_money(1000.0);
 	city.pop.savings = ogs::port_to_money(stratum_total(city.pop));
 	const double money_before = target.core.money_total();
 	ogs::bank::seed_capital(target.ws);

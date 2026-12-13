@@ -98,7 +98,7 @@ void seed_city(ogs::City& city, double budget_per_stratum,
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_people[s] = kPeoplePerStratum;
 		city.pop.stratum_net_income[s] = budget_per_stratum;
-		city.pop.stratum_savings[s] = savings_per_stratum;
+		city.pop.stratum_savings[s] = ogs::port_to_money(savings_per_stratum);
 		city.pop.stratum_saving_rate[s] = 0.0;
 		city.pop.stratum_tenure[s][ogs::TENURE_RENT] = 0.0;
 		city.pop.stratum_rent_bill[s] = 0.0;
@@ -435,7 +435,7 @@ TEST_CASE("R5b maslow: colchao menor abre negocio de servico") {
 	const double savings = 0.5 * (on_reserve + off_reserve);
 	const double per_stratum = savings / ogs::kIncomeStrata;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.stratum_savings[s] = per_stratum;
+		city.pop.stratum_savings[s] = ogs::port_to_money(per_stratum);
 	}
 	city.pop.savings = ogs::port_to_money(savings);
 	const double capital = 10.0;
@@ -455,8 +455,8 @@ TEST_CASE("R5b maslow: colchao menor abre negocio de servico") {
 	seed_city(off_city, 1.0, 1000.0);
 	off_city.pop.savings = ogs::port_to_money(off_reserve * 0.5);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		off_city.pop.stratum_savings[s] =
-			ogs::port_to_double(off_city.pop.savings) / ogs::kIncomeStrata;
+		off_city.pop.stratum_savings[s] = ogs::port_to_money(
+			ogs::port_to_double(off_city.pop.savings) / ogs::kIncomeStrata);
 	}
 	off_world.ws.service_sectors.assign(ogs::kMaxServiceSectors,
 		ogs::ServiceSector{});

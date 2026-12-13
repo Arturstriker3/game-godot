@@ -302,11 +302,11 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	city.pop.savings = ogs::port_to_money(37.0);
 	if (city.pop.strata_ready) {
 		for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
-			city.pop.stratum_savings[stratum] = 0.0;
+			city.pop.stratum_savings[stratum] = ogs::Money{};
 		}
-		city.pop.stratum_savings[0] = 37.0;
+		city.pop.stratum_savings[0] = ogs::port_to_money(37.0);
 	}
-	city.region.cash = 41.0;
+	city.region.cash = ogs::port_to_money(41.0);
 	REQUIRE(!world.ws.groups.empty());
 	world.ws.groups[0].cash = 43.0;
 	REQUIRE(!world.ws.banks.empty());
@@ -379,6 +379,12 @@ TEST_CASE("money_paths_complete: toda folha escrita por money_to_save esta no ma
 		{"city.cpp", "import_value_cell"},      // cities[*].import_value[*]
 		{"city.cpp", "export_value_cell"},      // cities[*].export_value[*]
 		{"finance.cpp", "bonds[sim_str(row.first.c_str())]"},  // monetary.gov_bonds.*
+		// B1: arrays de folhas Money (o item e' montado no Array e o caminho
+		// final depende do indice; o manifesto cobre o padrao `[*]`).
+		{"pop.cpp", "wage_income_levels[level]"},  // ...pop.labor.wage_income_by_level[*]
+		{"pop.cpp", "strata_savings[s]"},          // ...pop.strata.savings[*]
+		{"pop.cpp", "strata_debt[s]"},             // ...pop.strata.debt[*]
+		{"region.cpp", "region_savings[s]"},       // ...region.strata.savings[*]
 	};
 	const std::size_t allowed_count = sizeof(allowed) / sizeof(allowed[0]);
 	std::vector<bool> seen(allowed_count, false);

@@ -691,7 +691,8 @@ double SimCore::audit_money_total() const {
 		}
 		double strata = 0.0;
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			strata += std::max(0.0, pop.stratum_savings[s]);
+			strata += port_to_double(std::max(Money{},
+				pop.stratum_savings[s]));
 		}
 		total += strata - port_to_double(pop.savings);
 	}
@@ -721,11 +722,11 @@ double SimCore::money_total() const {
 			total += port_to_double(city.pop.savings) + city.firm_cash
 			       + city.service_cash
 			       + city.government_budget + city.capital_income_next
-			       + city.rent_income_next + city.region.cash;
+			       + city.rent_income_next + port_to_double(city.region.cash);
 		} else {
 			total += port_to_double(city.pop.savings) + city.private_total()
 			       + city.capital_income_next
-			       + city.rent_income_next + city.region.cash;
+			       + city.rent_income_next + port_to_double(city.region.cash);
 		}
 	}
 	// F9: o caixa dos grupos é dinheiro do mundo (capital retido/dividendos a
@@ -780,7 +781,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 		savings += port_to_double(city.pop.savings);
 		private_cash += city.private_total();
 		pending += city.capital_income_next + city.rent_income_next;
-		region_cash += city.region.cash;
+		region_cash += port_to_double(city.region.cash);
 	}
 	double groups = 0.0;
 	for (const Group& group : ws_.groups) {
@@ -1088,10 +1089,10 @@ void SimCore::prologue() {
 		// deixa de existir; é perda do credor, não dinheiro que some).
 		if (it->city_index >= 0
 				&& it->city_index < static_cast<int>(ws_.cities.size())
-				&& it->wage_arrears > 0.0) {
+				&& it->wage_arrears.ticks > 0) {
 			City& city_ref = ws_.cities[static_cast<std::size_t>(
 				it->city_index)];
-			city_ref.pop.arrears_receivable = std::max(0.0,
+			city_ref.pop.arrears_receivable = std::max(Money{},
 				city_ref.pop.arrears_receivable - it->wage_arrears);
 		}
 		// R5d: o fechamento (leilão sem comprador/falência/demolição) demite os
@@ -1186,7 +1187,7 @@ void SimCore::phase_reset() {
 		city.pop.rent_income = Money{};
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			// B2: fluxos do dia por quintil (poupança/patrimônio persistem).
-			city.pop.stratum_wage[s] = 0.0;
+			city.pop.stratum_wage[s] = Money{};
 			city.pop.stratum_capital[s] = 0.0;
 			city.pop.stratum_rent[s] = 0.0;
 			city.pop.stratum_transfer[s] = 0.0;
@@ -2300,7 +2301,8 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		// é corrupção de estado, não "dívida" (a dívida é campo próprio, zero
 		// até a Parte C).
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			check_nonneg("stratum_savings", city.pop.stratum_savings[s]);
+			check_nonneg("stratum_savings",
+				port_to_double(city.pop.stratum_savings[s]));
 		}
 
 		// Preço na âncora: o câmbio não move mais o preço interno (só a
@@ -2472,21 +2474,25 @@ void SimCore::seed_region_strata(City& city, const double* shares) {
 		region.strata_income_share[s] = income_share[s];
 		region.stratum_people[s] = std::max(0.0, region.region_pop)
 			/ double(kIncomeStrata);
-		// Poupança inicial (bootstrap): o interior começa com caixa para
-		// comprar comida antes do primeiro salário semanal (cadência A6),
-		// repartida pela renda — mesma convenção da poupança urbana.
-		region.stratum_savings[s] = std::max(0.0, region.region_pop)
-			* kRegionSavingsPerCapita * income_share[s];
 		region.stratum_net_income[s] = 0.0;
 		region.stratum_food_spend[s] = 0.0;
 		region.stratum_need[s] = 0.0;
 		region.stratum_consumed[s] = 0.0;
 	}
-	// O caixa do interior É a soma dos quintis (round-trip exato).
-	region.cash = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		region.cash += region.stratum_savings[s];
+	// Poupança inicial (bootstrap): o interior começa com caixa para comprar
+	// comida antes do primeiro salário semanal (cadência A6), repartida pela
+	// renda — mesma convenção da poupança urbana.
+	{
+		const Money bootstrap = port_to_money(std::max(0.0, region.region_pop)
+			* kRegionSavingsPerCapita);
+		const std::vector<Money> parts = split_largest_remainder(bootstrap,
+			std::vector<double>(income_share, income_share + kIncomeStrata));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			region.stratum_savings[s] = parts[static_cast<std::size_t>(s)];
+		}
 	}
+	// O caixa do interior É a soma dos quintis (round-trip exato).
+	region.cash = region_savings_sum(region);
 	region.strata_ready = true;
 	// B7: semeia a informalidade (urbano + interior) e a referência de saúde.
 	seed_informality(city);

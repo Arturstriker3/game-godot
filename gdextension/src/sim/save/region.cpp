@@ -29,7 +29,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	region_entry["urban_population"] = region.urban_population;
 	region_entry["region_pop"] = region.region_pop;
 	region_entry["urban_share"] = region.urban_share;
-	region_entry["cash"] = region.cash;
+	money_to_save(region_entry["cash"], region.cash);
 	// B7: a renda do dia (semanal) é usada pelo serviço informal diário
 	// (compute_region_informal_services); sem persistir, o load zerava a
 	// renda e a fatia informal divergia do caminho direto. São fluxos
@@ -111,18 +111,19 @@ void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	Array region_income_share = make_array();
 	Array region_people = make_array();
 	Array region_savings = make_array();
+	region_savings.resize(kIncomeStrata);
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		region_income_share.append(region.strata_income_share[s]);
 		region_people.append(region.stratum_people[s]);
-		region_savings.append(region.stratum_savings[s]);
+		money_to_save(region_savings[s], region.stratum_savings[s]);
 	}
 	region_strata["income_share"] = region_income_share;
 	region_strata["people"] = region_people;
 	region_strata["savings"] = region_savings;
 	region_entry["strata"] = region_strata;
 	// C1 (save v26): salário rural atrasado a receber (ativo das
-	// famílias do interior).
-	region_entry["arrears"] = region.arrears_receivable;
+	// famílias do interior). B1: folha `Money`.
+	money_to_save(region_entry["arrears"], region.arrears_receivable);
 	// B4 (save v20): migração — acumuladores (o fluxo do mês é derivado).
 	Dictionary region_migration = make_object();
 	region_migration["rural_in_total"] = region.migration_rural_in_total;
@@ -239,8 +240,11 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		region.urban_share = std::isfinite(urban_share)
 			&& urban_share >= 0.0 ? std::clamp(urban_share, 0.0, 1.0)
 			: -1.0;
-		region.cash = std::max(0.0,
-			double(saved_region.get("cash", 0.0)));
+		if (!money_from_save(saved_region.get("cash", 0.0), version,
+				"cities[*].region.cash", region.cash)) {
+			region.cash = Money{};
+		}
+		region.cash = std::max(Money{}, region.cash);
 		// B7: renda do dia (semanal), usada pelo serviço informal diário.
 		region.wage_income = safe_nonneg(
 			double(saved_region.get("wage_income", 0.0)));
@@ -295,7 +299,24 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		};
 		read_region_strata("income_share", region.strata_income_share);
 		read_region_strata("people", region.stratum_people);
-		read_region_strata("savings", region.stratum_savings);
+		{
+			const Array values = region_strata.get("savings", Array());
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				const std::string path =
+					"cities[*].region.strata.savings[" + std::to_string(s)
+					+ "]";
+				if (s < values.size()) {
+					if (!money_from_save(values[s], version, path,
+							region.stratum_savings[s])) {
+						region.stratum_savings[s] = Money{};
+					}
+					region.stratum_savings[s] = std::max(Money{},
+						region.stratum_savings[s]);
+				} else {
+					region.stratum_savings[s] = Money{};
+				}
+			}
+		}
 		// R5a (save v46): coortes 8×5 do interior. Layout verificado e idade
 		// coerente com `age_bands` (≤ 1e-9 relativo); inválido = caminho legado.
 		if (version >= 46) {
@@ -377,9 +398,17 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		}
 		// C1 (save v26): salário rural atrasado a receber. v25 e
 		// anteriores = 0.
-		region.arrears_receivable = version >= 26
-			? std::max(0.0, double(saved_region.get("arrears", 0.0)))
-			: 0.0;
+		if (version >= 26) {
+			if (!money_from_save(saved_region.get("arrears", 0.0), version,
+					"cities[*].region.arrears",
+					region.arrears_receivable)) {
+				region.arrears_receivable = Money{};
+			}
+			region.arrears_receivable = std::max(Money{},
+				region.arrears_receivable);
+		} else {
+			region.arrears_receivable = Money{};
+		}
 		// B4 (save v20): acumuladores de migração. v19 e anteriores não
 		// têm o bloco — nascem zerados (a migração conta do dia 0 do
 		// save novo; nada é inventado para trás).
@@ -477,12 +506,13 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		// B7 (save v22): informalidade, mortalidade e insatisfação do
 		// interior. v21 e anteriores migram na segunda passada.
 		if (version >= 22) {
-			load_informal_block(saved_region.get("informal", Dictionary()),
+			load_informal_block(saved_region.get("informal", Dictionary()), version,
 				region.informal_share, region.informal_labor_share,
 				region.informal_income, region.informal_wage_bill,
 				region.informal_service_workers, region.informal_service_output,
 				region.informal_service_demand, region.informal_service_revenue,
-				region.informal_service_price, region.informal_service_share);
+				region.informal_service_price, region.informal_service_share,
+				"cities[*].region.informal.service.revenue");
 			load_mortality_block(saved_region.get("mortality", Dictionary()),
 				region.deaths_expected, region.deaths_total,
 				region.excess_deaths_total, region.excess_deaths_famine_total,

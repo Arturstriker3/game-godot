@@ -639,7 +639,7 @@ double SimCore::compute_informal_services(City& city) {
 	pop.informal_service_workers = 0.0;
 	pop.informal_service_output = 0.0;
 	pop.informal_service_demand = 0.0;
-	pop.informal_service_revenue = 0.0;
+	pop.informal_service_revenue = Money{};
 	pop.informal_service_price = 0.0;
 	pop.informal_service_share = 0.0;
 	pop.informal_wage_bill = 0.0;
@@ -701,33 +701,38 @@ double SimCore::compute_informal_services(City& city) {
 	// isso a receita realizada é limitada ao caixa do setor: creditar a receita
 	// cheia com o débito truncado em zero criaria dinheiro.
 	const double paid = std::min(revenue, std::max(0.0, city.service_liquidity()));
+	// B1: a receita realizada e' UM `Money`; o pagador (service_cash) e os
+	// recebedores (quintis) usam os MESMOS ticks.
+	const Money paid_money = port_to_money(paid);
 	pop.informal_service_workers = workers;
 	pop.informal_service_output = output;
 	pop.informal_service_demand = price > 1e-9 ? demand_money / price : 0.0;
-	pop.informal_service_revenue = paid;
+	pop.informal_service_revenue = paid_money;
 	pop.informal_service_price = price;
 	pop.informal_service_share = share;
-	if (paid > kB7Eps) {
+	if (paid_money.ticks > 0) {
 		double informal_income_total = 0.0;
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			informal_income_total += std::max(0.0, pop.informal_income[s]);
 		}
 		if (informal_income_total > kB7Eps) {
-			double credited = 0.0;
-			for (int s = 0; s < kIncomeStrata - 1; ++s) {
-				const double credit = paid * std::max(0.0, pop.informal_income[s])
-					/ informal_income_total;
-				pop.stratum_savings[s] += credit;
-				credited += credit;
+			std::vector<double> weights(kIncomeStrata, 0.0);
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				weights[static_cast<std::size_t>(s)] =
+					std::max(0.0, pop.informal_income[s]);
 			}
-			pop.stratum_savings[kIncomeStrata - 1] += paid - credited;
+			const std::vector<Money> parts = split_largest_remainder(
+				paid_money, weights);
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				pop.stratum_savings[s] += parts[static_cast<std::size_t>(s)];
+			}
 			pop.savings = household_savings_sum(pop);
 		} else {
-			credit_households(pop, port_to_money(paid));
+			credit_households(pop, paid_money);
 		}
-		city.service_pay(paid);
+		city.service_pay(paid_money.to_units_double());
 	}
-	return paid;
+	return paid_money.to_units_double();
 }
 
 void SimCore::compute_region_informal_services(City& city) {
@@ -735,7 +740,7 @@ void SimCore::compute_region_informal_services(City& city) {
 	region.informal_service_workers = 0.0;
 	region.informal_service_output = 0.0;
 	region.informal_service_demand = 0.0;
-	region.informal_service_revenue = 0.0;
+	region.informal_service_revenue = Money{};
 	region.informal_service_price = 0.0;
 	region.informal_service_share = 0.0;
 	for (int k = 0; k < kMaslowLevels; ++k) {
@@ -806,54 +811,54 @@ void SimCore::compute_region_informal_services(City& city) {
 	// mensal e, com IA, o tick revertido pelo invariante (dia travado).
 	double total_savings = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		total_savings += std::max(0.0, region.stratum_savings[s]);
+		total_savings += std::max(Money{}, region.stratum_savings[s])
+			.to_units_double();
 	}
 	const double revenue = std::min(std::min(demand_money, capacity_money),
 		total_savings);
+	// B1: o pagamento e' UM `Money`; o debito dos consumidores e o credito
+	// dos trabalhadores usam os MESMOS ticks (conserva dentro do interior).
+	const Money revenue_money = port_to_money(revenue);
 	region.informal_service_workers = workers;
 	region.informal_service_output = output;
 	region.informal_service_demand = price > 1e-9 ? demand_money / price : 0.0;
-	region.informal_service_revenue = revenue;
+	region.informal_service_revenue = revenue_money;
 	region.informal_service_price = price;
 	region.informal_service_share = share;
-	if (revenue > kB7Eps) {
+	if (revenue_money.ticks > 0) {
 		// Redistribuição DENTRO do interior (conserva dinheiro): o pagamento do
 		// serviço sai da poupança geral dos quintis (consumidores) e a renda vai
 		// para os trabalhadores informais (rateado pela renda informal). O caixa
 		// agregado (region.cash = Σ poupança) não muda.
-		// O débito de cada quintil é proporcional à poupança dele, com o resíduo
-		// do arredondamento no último e limitado ao que ele tem. O crédito é
-		// rateado sobre EXATAMENTE o total debitado — nem um centavo a mais.
+		std::vector<double> saving_weights(kIncomeStrata, 0.0);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			saving_weights[static_cast<std::size_t>(s)] =
+				std::max(Money{}, region.stratum_savings[s]).to_units_double();
+		}
+		const std::vector<Money> debits = split_largest_remainder(
+			revenue_money, saving_weights);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			region.stratum_savings[s] = std::max(Money{},
+				region.stratum_savings[s] - debits[static_cast<std::size_t>(s)]);
+		}
 		double informal_income_total = 0.0;
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			informal_income_total += std::max(0.0, region.informal_income[s]);
 		}
-		double debited = 0.0;
+		std::vector<double> income_weights(kIncomeStrata, 0.0);
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			const double savings = std::max(0.0, region.stratum_savings[s]);
-			const double proportional = total_savings > kB7Eps
-				? revenue * savings / total_savings : 0.0;
-			const double debit = std::clamp(
-				s == kIncomeStrata - 1 ? revenue - debited : proportional,
-				0.0, savings);
-			region.stratum_savings[s] = savings - debit;
-			debited += debit;
+			income_weights[static_cast<std::size_t>(s)] =
+				informal_income_total > kB7Eps
+					? std::max(0.0, region.informal_income[s])
+					: 1.0;
 		}
-		double credited = 0.0;
-		for (int s = 0; s < kIncomeStrata - 1; ++s) {
-			const double credit = informal_income_total > kB7Eps
-				? debited * std::max(0.0, region.informal_income[s])
-					/ informal_income_total
-				: debited / double(kIncomeStrata);
-			region.stratum_savings[s] += credit;
-			credited += credit;
+		const std::vector<Money> credits = split_largest_remainder(
+			revenue_money, income_weights);
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			region.stratum_savings[s] += credits[static_cast<std::size_t>(s)];
 		}
-		region.stratum_savings[kIncomeStrata - 1] += debited - credited;
 		// O caixa agregado é a soma dos quintis (invariante B3).
-		region.cash = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			region.cash += std::max(0.0, region.stratum_savings[s]);
-		}
+		region.cash = region_savings_sum(region);
 	}
 }
 

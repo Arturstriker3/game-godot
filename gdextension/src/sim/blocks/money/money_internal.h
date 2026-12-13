@@ -166,26 +166,28 @@ inline bool claims_mode(const WorldState& ws) {
 // de tamanho, CONSERVADO. A poupança tem duas camadas (`pop.savings` é
 // reconstruída de `pop.stratum_savings` na renda do dia): debitar só o escalar
 // faria o dinheiro voltar — as duas andam juntas.
-inline double debit_households(Pop& pop, double amount) {
-	double total = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		total += std::max(0.0, pop.stratum_savings[s]);
+inline Money debit_households(Pop& pop, Money amount) {
+	const Money total = household_savings_sum(pop);
+	if (total.ticks <= 0 || amount.ticks <= 0) {
+		return Money{};
 	}
-	if (total <= 0.0 || amount <= 0.0) {
-		return 0.0;
-	}
-	const double take = std::min(amount, total);
+	const Money take = amount.ticks < total.ticks ? amount : total;
+	std::vector<double> weights(kIncomeStrata, 0.0);
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double share = std::max(0.0, pop.stratum_savings[s]) / total;
-		pop.stratum_savings[s] = std::max(0.0,
-			pop.stratum_savings[s] - take * share);
+		weights[static_cast<std::size_t>(s)] =
+			std::max(Money{}, pop.stratum_savings[s]).to_units_double();
+	}
+	const std::vector<Money> parts = split_largest_remainder(take, weights);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_savings[s] = std::max(Money{},
+			pop.stratum_savings[s] - parts[static_cast<std::size_t>(s)]);
 	}
 	pop.savings = household_savings_sum(pop);
 	return take;
 }
 
-inline double pay_from_households(WorldState& ws, const std::string& nation,
-		double amount) {
+inline Money pay_from_households(WorldState& ws, const std::string& nation,
+		Money amount) {
 	std::vector<City*> cities;
 	for (City& city : ws.cities) {
 		if (city.nation == nation) {
@@ -198,9 +200,9 @@ inline double pay_from_households(WorldState& ws, const std::string& nation,
 		}
 		return a->id < b->id;
 	});
-	double paid = 0.0;
+	Money paid = Money{};
 	for (City* city : cities) {
-		if (paid >= amount) {
+		if (paid.ticks >= amount.ticks) {
 			break;
 		}
 		paid += debit_households(city->pop, amount - paid);

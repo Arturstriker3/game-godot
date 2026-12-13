@@ -149,7 +149,7 @@ TEST_CASE("R5a: semeadura pela estrutura de 8 faixas tem massa e faixas exatas")
 	// A poupanca da celula eh a projecao da poupanca do quintil.
 	double strata_savings = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		strata_savings += city.pop.stratum_savings[s];
+		strata_savings += ogs::port_to_double(city.pop.stratum_savings[s]);
 	}
 	CHECK(relative_error(ogs::cohorts::savings_total(city.pop.cohorts),
 		strata_savings) <= 1e-12);

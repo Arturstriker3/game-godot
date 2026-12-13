@@ -45,7 +45,7 @@ bool allowed_by(const std::vector<std::string>& patterns,
 double stratum_savings_total(const ogs::Pop& pop) {
 	double total = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		total += pop.stratum_savings[s];
+		total += ogs::port_to_double(pop.stratum_savings[s]);
 	}
 	return total;
 }
@@ -57,8 +57,8 @@ void raise_income(ogs::test::BlockWorld& world) {
 	ogs::City& city = world.city("CONS");
 	city.pop.wage_income = 50000.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		city.pop.wage_income_by_level[level] = 50000.0
-			/ static_cast<double>(ogs::kEducationLevels);
+		city.pop.wage_income_by_level[level] = ogs::port_to_money(50000.0
+			/ static_cast<double>(ogs::kEducationLevels));
 	}
 }
 
@@ -132,7 +132,7 @@ TEST_CASE("consumo: fixture consume_1c carrega cidade, bens, servicos e cesta") 
 	CHECK(shares == Approx(1.0));
 	CHECK(city.pop.wage_income == Approx(300.0));
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		wages += city.pop.wage_income_by_level[level];
+		wages += city.pop.wage_income_by_level[level].to_units_double();
 	}
 	CHECK(wages == Approx(city.pop.wage_income));
 
@@ -227,7 +227,7 @@ TEST_CASE("consumo: teto de orcamento e partida dobrada") {
 	// quintis (a poupanca fecha).
 	CHECK(ogs::port_to_double(city.pop.savings) >= 0.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		CHECK(city.pop.stratum_savings[s] >= 0.0);
+		CHECK(city.pop.stratum_savings[s].ticks >= 0);
 	}
 	CHECK(ogs::port_to_double(city.pop.savings)
 		== Approx(stratum_savings_total(city.pop)));
@@ -244,7 +244,7 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	// da fase de consumo.
 	city.pop.wage_income = 0.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		city.pop.wage_income_by_level[level] = 0.0;
+		city.pop.wage_income_by_level[level] = ogs::Money{};
 	}
 	const int wheat = world.product("wheat");
 	ogs::Market& market = city.markets[wheat];
@@ -284,12 +284,12 @@ TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
 	// `money_total` mede so' as transferencias da fase de consumo.
 	city.pop.wage_income = 0.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		city.pop.wage_income_by_level[level] = 0.0;
+		city.pop.wage_income_by_level[level] = ogs::Money{};
 	}
 	// Poupanca declarada (dinheiro que ja' esta no `money_total`): da' folga
 	// para a re-ancora ter orcamento de bens/servico acima da comida.
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.stratum_savings[s] = 50000.0;
+		city.pop.stratum_savings[s] = ogs::port_to_money(50000.0);
 	}
 	city.pop.savings = ogs::port_to_money(50000.0 * ogs::kIncomeStrata);
 	const double money_before = world.core.money_total();

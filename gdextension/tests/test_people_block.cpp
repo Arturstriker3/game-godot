@@ -158,7 +158,7 @@ TEST_CASE("pessoas: labor_day emprega nas vagas e paga a folha") {
 	CHECK(farm.paid_wages.ticks > 0);
 	CHECK(city.pop.wage_income
 		== Approx(ogs::port_to_double(farm.paid_wages)));
-	CHECK(farm.wage_arrears == Approx(0.0));
+	CHECK(ogs::port_to_double(farm.wage_arrears) == Approx(0.0));
 	// O caixa da firma paga a folha e o opex do dia (sem banco publico, o juro
 	// da safra nao e' cobrado).
 	CHECK(city.opex_revenue > 0.0);
@@ -213,7 +213,7 @@ TEST_CASE("pessoas: phase_migration move o exodo e conserva pessoas e dinheiro")
 	const double rural_before = region.region_pop;
 	const double money_before = world.core.money_total();
 	const double savings_before = ogs::port_to_double(city.pop.savings);
-	const double region_cash_before = region.cash;
+	const double region_cash_before = ogs::port_to_double(region.cash);
 	REQUIRE(rural_before > 0.0);
 	// Renda urbana esperada acima da rural: o gap dispara o exodo.
 	const double urban_per_head = city.pop.wage_income
@@ -234,7 +234,7 @@ TEST_CASE("pessoas: phase_migration move o exodo e conserva pessoas e dinheiro")
 	// O migrante leva a poupanca per capita: sai do caixa do interior e entra
 	// na poupanca das familias. O dinheiro do mundo nao muda.
 	CHECK(ogs::port_to_double(city.pop.savings) > savings_before);
-	CHECK(region.cash < region_cash_before);
+	CHECK(ogs::port_to_double(region.cash) < region_cash_before);
 	CHECK(world.core.money_total() == Approx(money_before));
 	// Acumulador e fluxo do mes do exodo contam o mesmo movimento.
 	CHECK(region.migration_rural_in_total > 0.0);

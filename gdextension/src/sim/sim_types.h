@@ -412,7 +412,7 @@ struct WorldState;
 		// O par é o ativo das famílias em `Pop::arrears_receivable` (plantas +
 		// serviços) e `Region::arrears_receivable` (rural); some dos dois lados
 		// quando a planta fecha. A rolagem/liquidação com juros é a C3.
-		double wage_arrears = 0.0;
+		Money wage_arrears = Money{};
 		// F7: mistura de escolaridade das vagas da construção (soma 1). Fazenda
 		// e extração quase só básico; indústria segue a receita/setor.
 		double education_mix[kEducationLevels] = {0.90, 0.09, 0.01};
@@ -768,7 +768,7 @@ struct WorldState;
 		// poupança e NÃO entra em `money_total` (é uma obrigação, não dinheiro).
 		// O rateio por quintil é DERIVADO na leitura (participação da folha do
 		// dia anterior), não é um segundo número persistido.
-		double arrears_receivable = 0.0;
+		Money arrears_receivable = Money{};
 		// Consumo por categoria/slot da cesta alimentar (data-driven).
 		std::vector<double> desired_by_category;
 		std::vector<double> consumed_by_category;
@@ -865,7 +865,9 @@ struct WorldState;
 		// nível é a sobra. juntos, definem o aperto que move o salário.
 		double unfilled_by_level[kEducationLevels] = {};
 		double wage_by_level[kEducationLevels] = {};
-		double wage_income_by_level[kEducationLevels] = {};
+		// B1: a folha PAGA por nivel de escolaridade e' dinheiro (ticks 1e-4).
+		// `wage_by_level` continua taxa/dia (`double`): e' preco, nao caixa.
+		Money wage_income_by_level[kEducationLevels] = {};
 		// `true` depois do primeiro ajuste ancorado no valor adicionado: a
 		// âncora inicial de criação do mundo é um palpite, não um salário
 		// histórico que precise de inércia.
@@ -938,13 +940,15 @@ struct WorldState;
 		bool strata_ready = false;
 		double strata_income_share[kIncomeStrata] = {};
 		double stratum_people[kIncomeStrata] = {};
-		double stratum_wage[kIncomeStrata] = {};
+		// B1: salario, poupanca e divida dos quintis sao dinheiro (ticks
+		// 1e-4). Renda/patrimonio/avaliacoes seguem `double` (nao sao caixa).
+		Money stratum_wage[kIncomeStrata] = {};
 		double stratum_capital[kIncomeStrata] = {};
 		double stratum_rent[kIncomeStrata] = {};
 		double stratum_transfer[kIncomeStrata] = {};
 		double stratum_net_income[kIncomeStrata] = {};
-		double stratum_savings[kIncomeStrata] = {};
-		double stratum_debt[kIncomeStrata] = {};
+		Money stratum_savings[kIncomeStrata] = {};
+		Money stratum_debt[kIncomeStrata] = {};
 		// Participações em grupos (avaliação, não dinheiro): semeada como
 		// resíduo da riqueza-alvo documentada; sem fluxo até a Parte C5.
 		double stratum_equity[kIncomeStrata] = {};
@@ -1051,7 +1055,7 @@ struct WorldState;
 		double informal_service_workers = 0.0;
 		double informal_service_output = 0.0;
 		double informal_service_demand = 0.0;
-		double informal_service_revenue = 0.0;
+		Money informal_service_revenue = Money{};
 		double informal_service_price = 0.0;
 		double informal_service_share = 0.0;
 		// Mortalidade: base da tabela (esperada) e efetiva do último
@@ -1084,16 +1088,15 @@ struct WorldState;
 
 	};
 
-	// B2: o escalar `Pop::savings` e' o CACHE da soma dos quintis (mesma
-	// convencao do save, que grava a soma). Soma em `double` e quantiza UMA
-	// vez: arredondar estrato a estrato somaria ate 2,5 ticks de erro na
-	// reconstrucao do caixa.
+	// B2/B1: o escalar `Pop::savings` e' o CACHE da soma dos quintis (mesma
+	// convencao do save, que grava a soma). Com os quintis em ticks, a soma e'
+	// EXATA: nenhuma quantizacao na reconstrucao do caixa.
 	inline Money household_savings_sum(const Pop& pop) {
-		double total = 0.0;
+		Money total = Money{};
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			total += std::max(0.0, pop.stratum_savings[s]);
+			total += std::max(Money{}, pop.stratum_savings[s]);
 		}
-		return port_to_money(total);
+		return total;
 	}
 
 	// ------------------------------------------------------------------
@@ -1904,18 +1907,20 @@ struct Region {
 	bool strata_ready = false;
 	double strata_income_share[kIncomeStrata] = {};
 	double stratum_people[kIncomeStrata] = {};
-	double stratum_savings[kIncomeStrata] = {};
+	// B1: poupanca do quintil do interior e caixa agregado (cache da soma)
+	// sao dinheiro (ticks 1e-4); `stratum_net_income`/food/need seguem double.
+	Money stratum_savings[kIncomeStrata] = {};
 	double stratum_net_income[kIncomeStrata] = {};
 	double stratum_food_spend[kIncomeStrata] = {};
 	double stratum_need[kIncomeStrata] = {};
 	double stratum_consumed[kIncomeStrata] = {};
 	// Caixa do interior (dinheiro do mundo) e fluxos do dia (derivados; não
 	// precisam ser persistidos — são recalculados a cada dia).
-	double cash = 0.0;
+	Money cash = Money{};
 	// C1 (save v26) — ATIVO financeiro das famílias do interior: salário
 	// rural atrasado a receber (o espelho do passivo `City::rural_wage_arrears`,
 	// pago pelo caixa da firma da cidade-polo). Não é dinheiro.
-	double arrears_receivable = 0.0;
+	Money arrears_receivable = Money{};
 	double wage_income = 0.0;   // salário do setor primário (semana)
 	double income = 0.0;        // renda disponível do dia
 	double employment = 0.0;    // empregados no setor primário
@@ -1968,7 +1973,7 @@ struct Region {
 	double informal_service_workers = 0.0;
 	double informal_service_output = 0.0;
 	double informal_service_demand = 0.0;
-	double informal_service_revenue = 0.0;
+	Money informal_service_revenue = Money{};
 	double informal_service_price = 0.0;
 	double informal_service_share = 0.0;
 	double deaths_expected = 0.0;
@@ -2031,6 +2036,15 @@ struct Region {
 	double stratum_wealth[kIncomeStrata] = {};
 };
 
+
+// B1: mesma convencao do interior (`Region::cash` = soma dos quintis).
+inline Money region_savings_sum(const Region& region) {
+	Money total = Money{};
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		total += std::max(Money{}, region.stratum_savings[s]);
+	}
+	return total;
+}
 
 	// ------------------------------------------------------------------
 	// PARTE E / D-116 — ENERGIA ELÉTRICA (save v35). Ver sim/power.{h,cpp}
@@ -2883,8 +2897,8 @@ struct Region {
 		// C1 (save v26) — PASSIVOS das firmas da cidade, por origem do atraso:
 		// folha do setor de serviços e folha rural (paga pelo caixa da firma da
 		// cidade-polo). O atraso por planta fica em `Building::wage_arrears`.
-		double service_wage_arrears = 0.0;
-		double rural_wage_arrears = 0.0;
+		Money service_wage_arrears = Money{};
+		Money rural_wage_arrears = Money{};
 		// OFF: dinheiro do orcamento municipal. ON (Tesouro Nacional): NAO e
 		// dinheiro — e a dotacao de SERVICOS ainda disponivel no mes. O gasto
 		// publico debita o Tesouro no fecho do tick (treasury::reconcile) e

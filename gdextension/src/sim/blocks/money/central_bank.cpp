@@ -131,11 +131,11 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 			cash = port_to_double(city.pop.savings) + city.firm_cash
 				+ city.service_cash
 				+ city.government_budget + city.capital_income_next
-				+ city.rent_income_next + city.region.cash;
+				+ city.rent_income_next + port_to_double(city.region.cash);
 		} else {
 			cash = port_to_double(city.pop.savings) + city.private_total()
 				+ city.capital_income_next
-				+ city.rent_income_next + city.region.cash;
+				+ city.rent_income_next + port_to_double(city.region.cash);
 		}
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];

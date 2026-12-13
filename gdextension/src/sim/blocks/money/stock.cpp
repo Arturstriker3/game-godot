@@ -215,44 +215,32 @@ Signals compute_signals(const WorldState& ws, const StockExchange& exchange,
 }
 
 void credit_households(WorldState& ws, const std::string& nation,
-		double amount) {
-	if (!(amount > 0.0)) {
+		Money amount) {
+	if (amount.ticks <= 0) {
 		return;
 	}
-	double population = 0.0;
-	for (const City& city : ws.cities) {
-		if (city.nation == nation) {
-			population += std::max(0.0, city.pop.population);
-		}
-	}
-	if (!(population > 0.0)) {
-		return;
-	}
-	const City* last = nullptr;
-	for (const City& city : ws.cities) {
-		if (city.nation == nation) {
-			last = &city;
-		}
-	}
-	if (last == nullptr) {
-		return;
-	}
-	double left = amount;
+	std::vector<City*> cities;
+	std::vector<double> weights;
 	for (City& city : ws.cities) {
-		if (city.nation != nation) {
-			continue;
+		if (city.nation == nation) {
+			cities.push_back(&city);
+			weights.push_back(std::max(0.0, city.pop.population));
 		}
-		const double share = std::max(0.0, city.pop.population) / population;
-		double credit = (&city == last) ? left : amount * share;
-		credit = std::min(credit, left);
-		if (!(credit > 0.0)) {
+	}
+	if (cities.empty()) {
+		return;
+	}
+	// B1: o dividendo e' UM `Money`; o rateio por maior-resto fecha a soma
+	// exata nas cidades (o "last" antigo deixava de ser necessario).
+	const std::vector<Money> parts = split_largest_remainder(amount, weights);
+	for (std::size_t i = 0; i < cities.size(); ++i) {
+		if (parts[i].ticks <= 0) {
 			continue;
 		}
 		// A poupança tem duas camadas (escalar e por estrato): as duas andam
 		// juntas, como no crédito/dividendo do banco privado (C4).
-		city.pop.stratum_savings[kIncomeStrata - 1] += credit;
-		city.pop.savings = household_savings_sum(city.pop);
-		left -= credit;
+		cities[i]->pop.stratum_savings[kIncomeStrata - 1] += parts[i];
+		cities[i]->pop.savings = household_savings_sum(cities[i]->pop);
 	}
 }
 
@@ -590,8 +578,9 @@ double pay_dividends(WorldState& ws) {
 		const double households = paid * std::clamp(
 			ticker.holdings.households_high / shares, 0.0, 1.0);
 		if (households > 0.0) {
-			credit_households(ws, ticker.nation, households);
-			credited += households;
+			const Money household_money = port_to_money(households);
+			credit_households(ws, ticker.nation, household_money);
+			credited += household_money.to_units_double();
 		}
 		// Bancos.
 		for (const auto& holder : ticker.holdings.banks) {

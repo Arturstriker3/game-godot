@@ -67,8 +67,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["firm_credit_renegotiations"] =
 			city.firm_credit_renegotiations;
 		// C1 (save v26): salário atrasado das firmas da cidade (passivo).
-		entry["service_wage_arrears"] = city.service_wage_arrears;
-		entry["rural_wage_arrears"] = city.rural_wage_arrears;
+		money_to_save(entry["service_wage_arrears"], city.service_wage_arrears);
+		money_to_save(entry["rural_wage_arrears"], city.rural_wage_arrears);
 		entry["government_budget"] = city.government_budget;
 		// R1b (save v43): orçamento regional. Só entra com o Tesouro ligado;
 		// save OFF continua byte-idêntico. O gasto acumulado é diagnóstico.
@@ -446,7 +446,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		// ao Estado). 0 fora de concessão.
 		entry["royalty"] = building.royalty;
 		// C1 (save v26): salário atrasado da planta (passivo da firma).
-		entry["wage_arrears"] = building.wage_arrears;
+		money_to_save(entry["wage_arrears"], building.wage_arrears);
 		// D-125 (save v40): eficiência de produção, transição, equipamento e
 		// modo da refinaria. Mundo semeado nasce maduro (1.0/9999/equipamento
 		// ligado); construção nova carrega a curva baixa da classe.
@@ -974,10 +974,24 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			: 0;
 		// C1 (save v26): salário atrasado das firmas da cidade. v25 e
 		// anteriores não têm a chave — nasce 0.
-		city.service_wage_arrears = version >= 26
-			? std::max(0.0, double(entry.get("service_wage_arrears", 0.0))) : 0.0;
-		city.rural_wage_arrears = version >= 26
-			? std::max(0.0, double(entry.get("rural_wage_arrears", 0.0))) : 0.0;
+		city.service_wage_arrears = Money{};
+		city.rural_wage_arrears = Money{};
+		if (version >= 26) {
+			if (!money_from_save(entry.get("service_wage_arrears", 0.0),
+					version, "cities[*].service_wage_arrears",
+					city.service_wage_arrears)) {
+				city.service_wage_arrears = Money{};
+			}
+			if (!money_from_save(entry.get("rural_wage_arrears", 0.0),
+					version, "cities[*].rural_wage_arrears",
+					city.rural_wage_arrears)) {
+				city.rural_wage_arrears = Money{};
+			}
+			city.service_wage_arrears = std::max(Money{},
+				city.service_wage_arrears);
+			city.rural_wage_arrears = std::max(Money{},
+				city.rural_wage_arrears);
+		}
 		city.government_budget = double(entry.get("government_budget", 0.0));
 		// R1b (save v43): orçamento regional. Save anterior/ausente nasce 0;
 		// `apply_national_treasury_after_load` deriva o limite do restante.
@@ -1660,8 +1674,15 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			double(entry.get("royalty", 0.0)), 0.0, 1.0);
 		// C1 (save v26): salário atrasado da planta. v25 e anteriores não têm
 		// a chave — nasce 0 (nada inventado para trás).
-		building.wage_arrears = version >= 26
-			? std::max(0.0, double(entry.get("wage_arrears", 0.0))) : 0.0;
+		building.wage_arrears = Money{};
+		if (version >= 26) {
+			if (!money_from_save(entry.get("wage_arrears", 0.0), version,
+					"buildings[*].wage_arrears", building.wage_arrears)) {
+				building.wage_arrears = Money{};
+			}
+			building.wage_arrears = std::max(Money{},
+				building.wage_arrears);
+		}
 		ws.buildings.push_back(building);
 	}
 

@@ -4717,7 +4717,7 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 	out["food_need"] = region.food_need;
 	out["food_consumed"] = region.food_consumed;
 	out["satisfaction"] = region.satisfaction;
-	out["cash"] = region.cash;
+	out["cash"] = region.cash.to_units_double();
 	Array states;
 	for (const RegionState& state : region.states) {
 		Dictionary entry;
@@ -4734,7 +4734,7 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		strata_people.append(region.stratum_people[s]);
 		strata_income_share.append(region.strata_income_share[s]);
-		strata_savings.append(region.stratum_savings[s]);
+		strata_savings.append(region.stratum_savings[s].to_units_double());
 	}
 	out["strata_people"] = strata_people;
 	out["strata_income_share"] = strata_income_share;
@@ -4808,7 +4808,8 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		service["workers"] = region.informal_service_workers;
 		service["output"] = region.informal_service_output;
 		service["demand"] = region.informal_service_demand;
-		service["revenue"] = region.informal_service_revenue;
+		service["revenue"] = region.informal_service_revenue
+			.to_units_double();
 		service["price"] = region.informal_service_price;
 		service["share"] = region.informal_service_share;
 		informal["service"] = service;
@@ -6406,13 +6407,14 @@ Dictionary EconomySim::get_services_detail(const String& city_id) const {
 		const double household_service_spend =
 			std::max(0.0, port_to_double(city.pop.service_spend));
 		const double household_service_informal =
-			std::max(0.0, city.pop.informal_service_revenue);
+			std::max(0.0, city.pop.informal_service_revenue.to_units_double());
 		out["service_wage_anchor"] = city.service_wage;
 		out["service_wage_paid_per_job"] = service_wage_paid_per_job;
 		out["service_wage_paid_per_worker"] = service_wage_paid_per_worker;
 		out["service_payroll_full"] = city.service_payroll_full;
 		out["service_payroll_paid"] = city.service_wage_bill;
-		out["service_payroll_arrears"] = city.service_wage_arrears;
+		out["service_payroll_arrears"] =
+			city.service_wage_arrears.to_units_double();
 		out["service_payroll_paid_share"] = city.service_payroll_full > 1e-9
 			? std::clamp(city.service_wage_bill / city.service_payroll_full,
 				0.0, 1.0) : 0.0;

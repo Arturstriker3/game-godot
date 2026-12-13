@@ -93,7 +93,7 @@ void seed_city(ogs::City& city, double budget_per_stratum) {
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_people[s] = kPeoplePerStratum;
 		city.pop.stratum_net_income[s] = budget_per_stratum;
-		city.pop.stratum_savings[s] = 1000.0;
+		city.pop.stratum_savings[s] = ogs::port_to_money(1000.0);
 		city.pop.stratum_saving_rate[s] = 0.0;
 		city.pop.stratum_tenure[s][ogs::TENURE_RENT] = 0.0;
 		city.pop.stratum_rent_bill[s] = 0.0;
@@ -288,12 +288,12 @@ TEST_CASE("ESC13.10: allocate_maslow re-ancora, publica e conserva") {
 	// Conservacao: o caller deduz o gasto da poupanca; o vendedor recebe o
 	// mesmo valor. `money_total` nao muda (nada de dinheiro novo).
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.stratum_savings[s] = std::max(0.0,
-			city.pop.stratum_savings[s] - in.spend_s[s]);
+		city.pop.stratum_savings[s] = ogs::port_to_money(std::max(0.0,
+			ogs::port_to_double(city.pop.stratum_savings[s]) - in.spend_s[s]));
 	}
 	double settled_savings = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		settled_savings += city.pop.stratum_savings[s];
+		settled_savings += ogs::port_to_double(city.pop.stratum_savings[s]);
 	}
 	// B2: o escalar e' `Money` (cache da soma dos quintis).
 	city.pop.savings = ogs::port_to_money(settled_savings);

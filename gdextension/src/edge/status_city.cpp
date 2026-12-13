@@ -508,7 +508,8 @@ void EconomySim::fill_city_status(std::size_t city_index,
 						/ city.pop.labor_force_by_level[level] : 0.0;
 				daily[di++] = city.pop.vacancies_by_level[level];
 				daily[di++] = city.pop.wage_by_level[level];
-				daily[di++] = city.pop.wage_income_by_level[level];
+				daily[di++] = city.pop.wage_income_by_level[level]
+					.to_units_double();
 			}
 			if (!slot.labor_daily_filled
 					|| std::memcmp(daily, slot.labor_daily_written,
@@ -528,7 +529,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 						city.pop.vacancies_by_level[level];
 					slot.wage_by_level[level] = city.pop.wage_by_level[level];
 					slot.wage_income_by_level[level] =
-						city.pop.wage_income_by_level[level];
+						city.pop.wage_income_by_level[level].to_units_double();
 				}
 				std::memcpy(slot.labor_daily_written, daily,
 					sizeof(double) * static_cast<std::size_t>(di));
@@ -716,7 +717,8 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		service["workers"] = city.pop.informal_service_workers;
 		service["output"] = city.pop.informal_service_output;
 		service["demand"] = city.pop.informal_service_demand;
-		service["revenue"] = city.pop.informal_service_revenue;
+		service["revenue"] = city.pop.informal_service_revenue
+			.to_units_double();
 		service["price"] = city.pop.informal_service_price;
 		service["share"] = city.pop.informal_service_share;
 		informal["service"] = service;
@@ -831,8 +833,10 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.strata_income_share[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_people[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_net_income[s]);
-		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_savings[s]);
-		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_debt[s]);
+		for (int s = 0; s < kIncomeStrata; ++s) put(
+			city.pop.stratum_savings[s].to_units_double());
+		for (int s = 0; s < kIncomeStrata; ++s) put(
+			city.pop.stratum_debt[s].to_units_double());
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_wealth[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_saving_rate[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(double(city.pop.stratum_level[s]));

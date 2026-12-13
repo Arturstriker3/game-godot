@@ -154,9 +154,10 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// região (B3). O salário atrasado é um ATIVO financeiro.
 		const double families_cash = port_to_double(city.pop.savings)
 			+ city.capital_income_next + city.rent_income_next
-			+ city.region.cash;
+			+ port_to_double(city.region.cash);
 		const double families_claims = city.pop.arrears_receivable
-			+ city.region.arrears_receivable;
+			.to_units_double() + city.region.arrears_receivable
+			.to_units_double();
 		out.families_cash += families_cash;
 		out.receivables += families_claims;
 		out.families += families_cash + families_claims;
@@ -164,9 +165,11 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// Firmas: caixa das plantas e do setor de serviços; o salário atrasado
 		// é PASSIVO delas (mesma obrigação do ativo acima).
 		out.firms_cash += city.private_total();
-		out.payables += city.service_wage_arrears + city.rural_wage_arrears;
-		out.arrears_service += city.service_wage_arrears;
-		out.arrears_rural += city.rural_wage_arrears;
+		const double service_arrears_money = city.service_wage_arrears
+			.to_units_double() + city.rural_wage_arrears.to_units_double();
+		out.payables += service_arrears_money;
+		out.arrears_service += city.service_wage_arrears.to_units_double();
+		out.arrears_rural += city.rural_wage_arrears.to_units_double();
 		// D-126: o crédito de capital de giro da cidade é passivo das firmas e
 		// a contraparte do empréstimo do banco (mesma conta do crédito de
 		// grupo), senão o invariante acusaria banco sem tomador.
@@ -181,8 +184,8 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	}
 	// Atrasado por planta (o passivo individual do prédio).
 	for (const Building& building : ws.buildings) {
-		out.payables += building.wage_arrears;
-		out.arrears_plants += building.wage_arrears;
+		out.payables += building.wage_arrears.to_units_double();
+		out.arrears_plants += building.wage_arrears.to_units_double();
 	}
 	// Caixas de setor e de grupo (dinheiro do mundo, como em money_total).
 	for (const Group& group : ws.groups) {
@@ -235,9 +238,9 @@ Sheet families(const WorldState& ws, const std::string& nation) {
 		}
 		sheet.cash += port_to_double(city.pop.savings)
 			+ city.capital_income_next
-			+ city.rent_income_next + city.region.cash;
-		sheet.receivables += city.pop.arrears_receivable
-			+ city.region.arrears_receivable;
+			+ city.rent_income_next + port_to_double(city.region.cash);
+		sheet.receivables += city.pop.arrears_receivable.to_units_double()
+			+ city.region.arrears_receivable.to_units_double();
 		// B6: terra + moradia do interior + anel periurbano, por quintil.
 		const Region& region = city.region;
 		if (region.property_ready) {
@@ -268,7 +271,8 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 			continue;
 		}
 		sheet.cash += city.private_total();
-		sheet.payables += city.service_wage_arrears + city.rural_wage_arrears;
+		sheet.payables += city.service_wage_arrears.to_units_double()
+			+ city.rural_wage_arrears.to_units_double();
 		// D-126: crédito de capital de giro da cidade.
 		sheet.debt += port_to_double(city.firm_debt)
 			+ city.firm_credit_arrears;
@@ -282,7 +286,7 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 				&& nation_of_city(ws, building.city_index) != nation) {
 			continue;
 		}
-		sheet.payables += building.wage_arrears;
+		sheet.payables += building.wage_arrears.to_units_double();
 		sheet.fixed_capital += building_book_value(building);
 	}
 	for (const StorageSite& site : ws.storage_sites) {
@@ -560,7 +564,8 @@ FirmSolvency firm_solvency(const WorldState& ws) {
 	for (const Building& building : ws.buildings) {
 		++out.count;
 		const double assets = building_book_value(building);
-		const double net = assets - std::max(0.0, building.wage_arrears);
+		const double net = assets - port_to_double(std::max(Money{},
+		building.wage_arrears));
 		if (net < 0.0) {
 			++out.insolvent;
 			continue;

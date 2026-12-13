@@ -413,7 +413,7 @@ TEST_CASE("dinheiro: inject_capital privado sai da poupanca e conserva dinheiro"
 	ogs::test::BlockWorld world("money_1n.json");
 	ogs::City& city = world.city("BANK");
 	// Poupanca das familias declarada no caso (o bloco Pessoas nao roda aqui).
-	city.pop.stratum_savings[4] = 300.0;
+	city.pop.stratum_savings[4] = ogs::port_to_money(300.0);
 	city.pop.savings = ogs::port_to_money(300.0);
 	ogs::Bank& private_bank = ogs::bank::ensure(world.ws, "AAA",
 		ogs::bank::kRolePrivate);
@@ -427,7 +427,8 @@ TEST_CASE("dinheiro: inject_capital privado sai da poupanca e conserva dinheiro"
 	CHECK(private_bank.cash == 2200.0);
 	CHECK(private_bank.capital == ogs::Money::from_ticks(22000000));
 	CHECK(ogs::port_to_double(city.pop.savings) == 100.0);
-	CHECK(city.pop.stratum_savings[4] == 100.0);
+	CHECK(city.pop.stratum_savings[4].ticks
+		== ogs::port_to_money(100.0).ticks);
 	CHECK(world.core.money_total() == money_before);
 
 	// Pedido acima da poupanca paga so' o que existe (nunca cria dinheiro).

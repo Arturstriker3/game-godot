@@ -30,8 +30,9 @@ namespace {
 
 // Credita as famílias na mesma camada (dividendo do banco privado): entra no
 // estrato mais alto (são os donos do banco no modelo) e a escalar acompanha.
-void credit_households(Pop& pop, double amount) {
-	if (!(amount > 0.0)) {
+// B1: o valor ja' chega em ticks; o estrato e o escalar recebem o MESMO `Money`.
+void credit_households(Pop& pop, Money amount) {
+	if (amount.ticks <= 0) {
 		return;
 	}
 	pop.stratum_savings[kIncomeStrata - 1] += amount;
@@ -144,7 +145,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				if (city == nullptr) {
 					credited = false;
 				} else {
-					credit_households(city->pop, payout);
+					credit_households(city->pop, port_to_money(payout));
 				}
 			} else {
 				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
@@ -191,7 +192,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				bank.deposits -= created;
 				continue;
 			}
-			credit_households(city->pop, payout);
+			credit_households(city->pop, created);
 		} else {
 			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 			ws.r3.note("bank_dividend_foreign", bank.nation, payout);

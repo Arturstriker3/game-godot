@@ -842,7 +842,8 @@ public:
 	// que ele debita (soma dos quintis quando pronta; `pop.savings` quando
 	// não). Usado pelo liquidador da comida com `freight_owner`: o frete agora
 	// sai do bolso do comprador, então estimar pelo escalar e cobrar pelos
-	// quintis criava dinheiro quando os dois divergiam.
+	// quintis criava dinheiro quando os dois divergiam. B1: a base e' soma
+	// exata de ticks; o consumidor compara em unidades pela porta.
 	double household_payable(const Pop& pop) const;
 
 	// ------------------------------------------------------------------
@@ -998,9 +999,10 @@ public:
 	// Crédito/débito no caixa da região repartidos pela renda/poupança dos
 	// quintis (B3). Públicos para a B6 cobrar o aluguel do anel com a MESMA
 	// regra de repartição do resto da região (o par soma zero: dinheiro
-	// conservado).
-	void region_credit(Region& region, double amount);
-	void region_charge(Region& region, double amount);
+	// conservado). B1: a porta e' `Money` (ticks) — o rateio por maior-resto
+	// garante que a soma das partes e' EXATAMENTE o valor debitado/creditado.
+	void region_credit(Region& region, Money amount);
+	void region_charge(Region& region, Money amount);
 
 	// F7: fecha o dia do mercado de trabalho de uma cidade.
 	double labor_day(City& city);
