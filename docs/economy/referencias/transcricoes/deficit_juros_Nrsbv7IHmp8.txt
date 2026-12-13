@@ -1,0 +1,901 @@
+Pesquisar transcrição
+0:00
+0 segundo
+Pessoal, hoje vocês vão aprender um pouquinho de econometria, tá? Economia básica, econometria de graduação, que foi a que eu fiz, tá bom? Mas com essa econometria nós já conseguimos evitar alguns problemas, como o pessoal tá
+0:08
+8 segundos
+fazendo aí no Twitter de pegar uma um uma linha de de dados do mesmo ano, não harmonizando as variáveis e falando:
+0:16
+16 segundos
+"Pronto, não há correlação, tá? Não façam isso. Eh, vocês nunca virão aqui no canal Rascunhos Econômicos, onde nós tratamos economia consciência, divulgação científica de economia, onde
+0:24
+24 segundos
+eu pego temas debate público, esclareço utilizando teoria econômica, seja ortodoxa, seja heterodoxa. Vocês nunca verão aqui neste canalzinho de meu Deus um modelo DSGE. Por quê? Porque eu não
+0:32
+32 segundos
+gosto dessa porcaria, tá? Eu acho que não faz sentido nenhum divulgar a ciência com o modelo DSGE, eh, ou economia ou, né, modelo DSG, seja
+0:40
+40 segundos
+economia mais avançada, ou sejação de dados, não tem por eu ficar fazendo isso aqui, tá? essa parte mais matematizante da economia, seja seja a vertente mais econométrica, mais da SG, não importa.
+0:49
+49 segundos
+[roncando] Veja por quê? Porque eu não gosto dessa visão matematizante da economia em que os números conseguem desfazer a teoria, não? E também porque
+0:57
+57 segundos
+eu tenho um certo probleminha faz eh falando no discurso, vocês veem que eu inverto as palavras muitas vezes, você salva pelo contexto para números ficar pior ainda. O que era -1 vira mais do e
+1:06
+1 minuto e 6 segundos
+assim vai embora, tá? Então para mim quando eu escrevo é mais fácil, né?
+1:09
+1 minuto e 9 segundos
+sobre números, mas quando eu falo para mim é muito complicado. Então vocês não verão grandes modelos matemáticos aqui nesse canal, porém se fez necessário,
+1:16
+1 minuto e 16 segundos
+por no vídeo de ontem que eu falo do debate que originou todo esse caus, essa caixa de Pandora que foi aberta, eh, que foi o Tamir com com o Léo Siqueira, eu
+1:25
+1 minuto e 25 segundos
+não quis entrar nos por menores, eu só quis dizer que uma série de problemas metodológicos foram cometidos por ambos os lados. Agora, será necessário entrar
+1:33
+1 minuto e 33 segundos
+no problema da econometria? Porque o negócio tá ficando complicado. Eu tinha feito uma postagem eh falando o seguinte: "Ó, pessoal, quem tá falando aí que eh refutou toda a teoria
+1:42
+1 minuto e 42 segundos
+macroeconômica ortodoxa, escreva um artigo, assim como o Blanchá fez sobre o Brasil em 2002, eh, sobre dados de 2002, no artigo 2004. Escrevam um artigo e
+1:50
+1 minuto e 50 segundos
+mandem pro Banco da Suécia, que são umas 12 milhões de coroas suecas, que eu não sei quantos milhões de dólares é isso, e é dinheiro para um caramba". O que aconteceu? O CREP retuitou isso aí com
+1:59
+1 minuto e 59 segundos
+um artigo do Paul Homer dizendo que o Nobel de 2018 já havia mostrado, que o laureado pelo Prêmio Nobel de Economia
+2:07
+2 minutos e 7 segundos
+em 2018 já havia utilizado e mostrado eh que a economia é uma pseudo, que a macroeconomia é uma pseudociência. Só que o CREP não leu o artigo, né? Porque
+2:17
+2 minutos e 17 segundos
+eh eu já vou entrar nisso aí depois, mas veja, no acessório, no mesmo dia, né? né? É que já era, já trocou de dia aqui para
+2:25
+2 minutos e 25 segundos
+mim, hoje já é amanhã para vocês, [roncando] mas de qualquer maneira, ã, apareceu pessoas mandando a foto de um artigo que, na verdade, eu fui ver uma
+2:33
+2 minutos e 33 segundos
+postagem no Instagram, eu fui procurar a página na na internet do site, eu não achei o trabalho, então só vou poder falar sobre os números e levantar algumas dúvidas, porque não tem mais
+2:41
+2 minutos e 41 segundos
+descrição ali. Eh, eu não achei esse material, mas que também mostra que, segundo dados do FMI, não há correlação entre taxa de juros e déficit. Hã, tá
+2:50
+2 minutos e 50 segundos
+muito mal feito aquilo ali, tá? E por que que eu tô linkando com o artigo que o CRP eh achou que estava lacrando? Mas na verdade ele só mostrou que ele não
+2:59
+2 minutos e 59 segundos
+leu sobre isso? Porque o próprio artigo do Homer vai nos ajudar a entender o problema dessas correlações, eh, dessas
+3:06
+3 minutos e 6 segundos
+tentativas de modelos econométricos que o pessoal tá fazendo para tentar desmentir teoria econômica. E antes de nós entrarmos no problema da econometria, nós precisamos entrar na
+3:14
+3 minutos e 14 segundos
+economia, porque a teoria tem eh precedência sobre eh o fenômeno em perígu, tá? Porque é o fenô porque é a teoria que vai conseguir qualificar o
+3:22
+3 minutos e 22 segundos
+fenômeno empírico e um baixar de filosofia deveria saber disso. Mas de qualquer maneira, eh, existe relação entre déficit fiscal e taxa de juros?
+3:32
+3 minutos e 32 segundos
+Eu, pessoal, antes da minha resposta, vocês já sabem, vocês precisam curtir esse vídeo e vocês precisam escrever constante no aí nos comentários, tá? E pessoal, se inscrevam. Eu gostaria de
+3:40
+3 minutos e 40 segundos
+ter pelo menos 50.000 inscritos. 40% das pessoas que assistem esses vídeos e não são inscritas, por favor, tornem-se e [risadas] inscrevam-se no canal e tornem-se membros. Eu gostaria de ter
+3:48
+3 minutos e 48 segundos
+pelo menos 1000 membros até dia 31 de dezembro também. O nível mais básico tá em 11,90 por mês, se eu não me engano, tá? E todo toda semana aí nós estamos lançando pelo menos dois vídeos para
+3:56
+3 minutos e 56 segundos
+membros, tá? Curtam, deem um hype, inscrevam-se, compartilhe esse vídeo e escrevam Constantinopla aí nos comentários. Voltando para a minha pergunta retórica. Eu, Leonardo, entendo
+4:06
+4 minutos e 6 segundos
+que existe, inclusive por mecanismos não ortodoxos, né? Eu sou adepto da teoria
+4:13
+4 minutos e 13 segundos
+fiscal do nível de preços ou inglês TFLP, que um dos grandes, inclusive ele tem um
+4:22
+4 minutos e 22 segundos
+livro com esse nome que é o professor Cocen que veio aqui esse canalzinho de meu Deus, tá? Eu sou adepto da teoria fiscal
+4:30
+4 minutos e 30 segundos
+nível de preço. Ah, não, mas ela já é ortodoxia, ela pode ser mainstream.
+4:33
+4 minutos e 33 segundos
+Ortodoxia ainda não é, meu amigo. Tanto não é que quando se fala de teoria fiscal, nível de preço, o pessoal rasga os cabelos, né? Mas tudo bem. E eu sou adepta da teoria fiscal de nível de
+4:41
+4 minutos e 41 segundos
+preço. Eu acho que ela faz muito sentido e eu também tenho uma certa simpatia, como vocês sabem, a heterodoxia macroeconômica de Cambridge. Eu sou um heterodoxo, eu eu sou quase um
+4:49
+4 minutos e 49 segundos
+pós-guinesiano nesse sentido. Eu tenho uma simpatia muito grande, a crítica de Cambridge à teoria do capital, eh, pelo problema da circularidade aparente na
+4:57
+4 minutos e 57 segundos
+determinação do valor do capital e da sua remuneração. Então, se a circularidade do capital tem possibilidade de determinar o custo do
+5:06
+5 minutos e 6 segundos
+próprio, o a remuneração do próprio capital, a taxa de juros é uma remuneração do capital. Então ela também tem que ser dita pela própria estrutura produtiva, não apenas por quanto o
+5:14
+5 minutos e 14 segundos
+governo quer pagar, né? Ah, Léo, você tá fazendo uma confusão dos diabos. Não, eu tô uma escola eclética, né? Eu sou eclético, né? E mas sim, é uma zona, tá?
+5:23
+5 minutos e 23 segundos
+E eh, mas essa discussão daria um vídeo de 2 horas e nós não vamos entrar nisso.
+5:28
+5 minutos e 28 segundos
+Eu só tô qualificando o seguinte. Eu justifico que existe uma correlação sim entre juros e destes a partir da teoria de secularidade do capital de Cambridge
+5:35
+5 minutos e 35 segundos
+e através da teoria fiscal do nível de preços, que aí seria forma indireta, porque o nível de juros também teria um componente de juro de de inflação
+5:44
+5 minutos e 44 segundos
+esperada. Então, quanto maior a inflação esperada, eu vou forçar os juros nominal para cima, aumentando o estoque da dívida e piorando o cenário. Tá muito bem.
+5:51
+5 minutos e 51 segundos
+[roncando]
+5:51
+5 minutos e 51 segundos
+E além disso, eu não acho que a inflação seja necessariamente um fenômeno de origem monetária em todas as circunstâncias. A situação fiscal do
+5:59
+5 minutos e 59 segundos
+Estado pode de fato afetar o nível de preços e isso é heterodoxo numa determinada maneira decidito. Eh, pode assim afetar as expectativas dos agentes econômicos e, por consequência, a
+6:08
+6 minutos e 8 segundos
+condição de financiamento desse eh, desse estado que está emitindo dívida, que é o elemento, né? Se nós temos que juros nominal é aproximadamente juros
+6:16
+6 minutos e 16 segundos
+real mais inflação, na verdade sua expectativa de inflação e por consequência você vai retroalimentar o problema, tá? Então essa é a minha
+6:24
+6 minutos e 24 segundos
+explicação de porque de fato você tem uma relação entre juros e déficites, mas depende da economia, né? Agora vamos
+6:32
+6 minutos e 32 segundos
+formular uma hipótese econômica, que é o que o pessoal quer responder. Existe uma resposta dos agentes econômicos que
+6:39
+6 minutos e 39 segundos
+financiam o governo e eles responderiam então à deterioração da condição fiscal deste governo? Porque
+6:47
+6 minutos e 47 segundos
+a pergunta é essa, se você melhora os destes, né, os resultados fiscais do governo, o juros deveria baixar. Qual é a hipótese aqui? Se existe uma resposta
+6:55
+6 minutos e 55 segundos
+dos agentes que financiam o governo a deterioração ou a melhora das condições fiscais do governo?
+7:01
+7 minutos e 1 segundo
+E assim, esses agentes passam ou não a exigir uma remuneração maior ou menor em determinadas circunstâncias.
+7:07
+7 minutos e 7 segundos
+Isso é uma pergunta muito simples. Isso é uma pergunta que economia nenhuma pode preceder essa pergunta. Pergunta é o seguinte: quem financia o estado?
+7:16
+7 minutos e 16 segundos
+Exige um preço maior quando o estado piora a sua condição fiscal?
+7:22
+7 minutos e 22 segundos
+E quando o estado melhora sua condição fiscal, ele exige um prêmio menor? Veja que são duas coisas distintas, porque nós ainda podemos ter um cenário em que
+7:29
+7 minutos e 29 segundos
+a piora do quadro fiscal do governo gera um aumento de juros via os agentes exigindo mais para financiar o estado.
+7:36
+7 minutos e 36 segundos
+Só que a melhora da situação fiscal do governo pode não representar uma diminuição dos juros. Por quê? rigidez de contratos, rigidez de da remuneração
+7:45
+7 minutos e 45 segundos
+do capital, problema, pode ser uma série de coisas, mas economia nenhuma do mundo vai conseguir mostrar isso uma relação linear, né, ou uma a forma simples que
+7:54
+7 minutos e 54 segundos
+eu vou falar daqui a pouco. Nem economina nenhuma do mundo vai conseguir falar isso, porque existem muitos problemas, existe qual é o canal transmissão e existe uma enorme
+8:02
+8 minutos e 2 segundos
+literatura econômica sobre isso e existem sim evidências empíricas.
+8:06
+8 minutos e 6 segundos
+Mas veja, observe o mecanismo que eu tô propondo aqui. A deterioração fiscal
+8:14
+8 minutos e 14 segundos
+eleva a percepção do risco e isso faz com que os agentes exijam maior remuneração.
+8:22
+8 minutos e 22 segundos
+Ou seja, isso passa por expectativas, isso é um mecanismo possível.
+8:28
+8 minutos e 28 segundos
+E pode acontecer também de a deterioração fiscal afetar a expectativa de inflação. Isso seria outro mecanismo, como eu já falei antes, e através disso
+8:36
+8 minutos e 36 segundos
+afetar a própria política monetária. E aqui existe outro problema. Que juros nós estamos falando? Nós estamos falando de overnight ou nós estamos falando da curva longa?
+8:44
+8 minutos e 44 segundos
+Por se nós estamos falando de overnight, são dois canais. Se nós est falando de curva longa, são três canais, né? Porque nós temos aqui a deterioração
+8:52
+8 minutos e 52 segundos
+fiscal. A deterioração fiscal eleva percepção de risco, que eleva os juros exigidos pelos credores. Só que a deterioração fiscal também pode elevar as expectativas de inflação, né,
+9:02
+9 minutos e 2 segundos
+inflação esperada, o que vai gerar uma resposta monetária via Banco Central, que normalmente no Brasil vai elevar o juros, que é o mesmo juros que financia
+9:09
+9 minutos e 9 segundos
+a dívida pública na maior parte, que é a CELIC, que é pós-fixada no Brasil, os títulos SELIC. Então você tem um canal aqui muito logicamente bem feito, né? O
+9:17
+9 minutos e 17 segundos
+mecanismo de transmissão no Brasil é muito bem estabelecido. Então, existe um problema muito sério de você negar em absoluto essa correlação, porque você
+9:25
+9 minutos e 25 segundos
+teria que demonstrar que isso aqui não existe ou que não tem significância matemática.
+9:31
+9 minutos e 31 segundos
+Isso já é um problema. E outra coisa, como isso ocorre no Brasil é muito mais amarradinho do que no resto do mundo. O
+9:39
+9 minutos e 39 segundos
+Brasil não pode ser comparado nesse sentido de uma forma absoluta. E muito bem, agora eu sabendo qual seria a percepção teórica disso aqui, eu quero investigar isso de uma forma empírica.
+9:49
+9 minutos e 49 segundos
+Para fazer isso, eu preciso escolher as variáveis que vão corresponder razoavelmente a esse esqueminha que eu tô falando aqui, a esse fenômeno econômico que eu desenhei. Deterioração
+9:56
+9 minutos e 56 segundos
+das expectativas pode elevar as percepções de risco que podem elevar o aumento do prêmio de risco, né, o juros.
+10:02
+10 minutos e 2 segundos
+exigido ou a deterioração fiscal também pode elevar as expectativas de inflação que podem forçar o Banco Central a agir e que pode elevar os juros e também o
+10:09
+10 minutos e 9 segundos
+próprio Banco Central dá uma olhada das expectativas, tá? Muito bem.
+10:14
+10 minutos e 14 segundos
+Primeiro, [limpando a garganta] o pessoal tá falando de que eu tô mostrando o gráfico do pessoal aqui da das redes sociais, tá? Eles falam em dados do FMI. Qual é o primeiro
+10:23
+10 minutos e 23 segundos
+problema, pessoal? São dados que estão disponíveis no FMI e são compilados aparentemente por alguém. Eu não
+10:31
+10 minutos e 31 segundos
+encontrei o artigo publicado no site deles, eh, e também não encontrei nenhum artigo publicado pelo Fundo Monetário Internacional que tenha este nome ou
+10:39
+10 minutos e 39 segundos
+essas conclusões. Inclusive, o FMI disponibiliza milhares de séries econômicas e eu posso baixar essas séries e fazer as regressões que eu
+10:46
+10 minutos e 46 segundos
+quiser, tá? Isso não vai transformar as conclusões do canal Rascunhos Econômicos nas conclusões do Fundo Monetário Internacional. Até porque falar mal do
+10:54
+10 minutos e 54 segundos
+fundo Monetário Internacional todo mundo fala, mas para pegar a autoridade do fundo monetário internacional as pessoas também gostam, né? Assim como falar mal de economista ortodoxo, né, seu CRP, eh,
+11:01
+11 minutos e 1 segundo
+adora chamar de ciência, mas se o Paul Homer fala uma coisa que o chat PT me disse que parece com o que eu falo, aí pode, né? Aí é, aí muito bem, né? Mas
+11:08
+11 minutos e 8 segundos
+tudo bem. [roncando] E veja, eh, eles mostram aqui 25 países no eixo horizontal, né, nas abscissas, né, o
+11:17
+11 minutos e 17 segundos
+resultado primário do governo geral na como proporção do PIB no eixo vertical, nas ordenadas, nós vamos ter a taxa de
+11:24
+11 minutos e 24 segundos
+juros reais. Isso já é um problema, porque aqui eu vou ter o resultado primário
+11:31
+11 minutos e 31 segundos
+em proporção do PIB, tá? Muito bem. Isso já tá errado. Já tá errado. Não, mas isso aqui já é problemático. Por quê?
+11:38
+11 minutos e 38 segundos
+Aparentemente eles estão utilizando taxa base de juros, taxa básica de juros dessas economias. Eu não encontrei uma especificação metodológica, eu não
+11:45
+11 minutos e 45 segundos
+encontrei o artigo que que permita me verificar exatamente quais séries foram utilizadas, mas eles estão falando 2025.
+11:50
+11 minutos e 50 segundos
+Tá muito bem, mas também vamos supor que sejam essas mesmas, né? E assim nós formulamos uma hipótese econômica sobre
+11:59
+11 minutos e 59 segundos
+o comportamento dos agentes que estão financiando o estado. Então eu gostaria de saber quanto esses agentes estão exigindo para financiar o governo.
+12:09
+12 minutos e 9 segundos
+Por que eu estou utilizando a taxa política monetária, meu Jesus Cristo? Se eu quero saber o seguinte, se existe uma relação entre o déficit e o juros real, que juros real você tá falando?
+12:18
+12 minutos e 18 segundos
+Ah, Léo, é a celic de cada país. Não, por se você tá falando de déficit, você tem que saber qual é a taxa média de financiamento do estado, cujo déficit
+12:27
+12 minutos e 27 segundos
+você tá trazendo a baila. Porque você tá usando política monetária, bicho. Até porque existem países com maior e eh conexão de política monetária e países com menor conexão de política monetária.
+12:36
+12 minutos e 36 segundos
+Você tem país que não tem controle sobre sua política monetária. Você colocando a Alemanha aí no meio, bicho. A Alemanha tem tem força sobre Banco Central Europeu, tem, mas a Itália não, né?
+12:44
+12 minutos e 44 segundos
+Então você tá colocando coisas distintas, você tá comparando batata com banana só porque as ras são amarelas, pô. Que isso?
+12:53
+12 minutos e 53 segundos
+Veja, a taxa de política monetária é determinada segundo as construções institucionais e monetárias de cada economia. Outra coisa, tem países aí que t dívida externa maior que interna.
+13:03
+13 minutos e 3 segundos
+Que juro você tá usando?
+13:08
+13 minutos e 8 segundos
+Porque você pode afetar o custo de financiamento soberano via taxa política monetária. Isso é evidente. Mas a maneira pela qual isso vai acontecer vai variar de país para país. É sua
+13:17
+13 minutos e 17 segundos
+capacidade também de atrair poupança externa, mobilidade capitais. Vocês estão comparando? No Brasil, por exemplo, nós temos uma particularidade muito particular. Em dezembro de 2025,
+13:26
+13 minutos e 26 segundos
+48% da nossa dívida pública mobiliária tava indexada a taxa flutuante, predominantemente Selicor
+13:36
+13 minutos e 36 segundos
+CELIC, um restinho ali PCA mais e aí você vai ter um restinho ali que é eh préfixado. O que significa que quando o Banco Central aumenta a taxa de juros,
+13:46
+13 minutos e 46 segundos
+ele tá fazendo pro overnight, só que isso se carrega para a taxa de long de curto de médio e longo prazo, porque tem algumas taxas de médio e longo prazo que
+13:53
+13 minutos e 53 segundos
+são Selic. Eu posso ter uma taxa com de título de eu posso ter um um título da dívida pública com vencimento daqui 5 anos, cuja
+14:02
+14 minutos e 2 segundos
+remuneração seja selque. Em outros países isso quase não acontece. A maioria da dívida é préfixada, gente.
+14:09
+14 minutos e 9 segundos
+Se a taxa, se eu comprar um título da dívida a 5% e a inflação for 10, o problema é meu. Aqui não. Aqui no Brasil, aí no Brasil, na terra Brasíles,
+14:18
+14 minutos e 18 segundos
+você e e traz isso. Você se compromete a pagar juros real, né, via CIC com comprometimento tá, evidentemente. E isso já faz o Brasil não ser comparável.
+14:28
+14 minutos e 28 segundos
+Por quê? Porque as condições de financiamento do Brasil são muito distintas, até porque o Brasil tem muito curto prazo. Pô, qual que é o duration desses títulos? você tá comparando,
+14:36
+14 minutos e 36 segundos
+bicho. E veja, eu vou eu vou pegar três países que distorcem a média que eles estão fazendo aí, tá? O Banco Central aqui no Brasil, no Brasil, ele pode
+14:44
+14 minutos e 44 segundos
+elevar os juros hoje e continuar pagando eh sobre títulos emitidos anteriormente, né? E isso faz com que a e o e o Tesouro
+14:53
+14 minutos e 53 segundos
+Nacional vai continuar pagando CELIC. Em outros países, o Banco Central vai elevar os juros, né? Por exemplo, de quatro para seis, só que a só que a dívida pública pode não elevar os juros.
+15:03
+15 minutos e 3 segundos
+Por quê? porque ele tá pré-fixado. E o próprio Tesouro Nacional Brasileiro informa que em 2025, enquanto a média da SELIC foi de aproximadamente 14.3, o
+15:11
+15 minutos e 11 segundos
+custo da dívida pública ficou perto de 12. Por quê? Porque você tem préfixado, você tem PCA mais, né? É distinto.
+15:19
+15 minutos e 19 segundos
+E olha só, no próprio Brasil, onde nós temos uma relação tão próxima entre juros de curto prazo e financiamento da dívida pública, nós temos essa
+15:26
+15 minutos e 26 segundos
+diferença. Imaginem em países que você tem a taxa de financiamento de 100 anos.
+15:34
+15 minutos e 34 segundos
+Então é necessário harmonizar os dados, gente.
+15:37
+15 minutos e 37 segundos
+Eu posso utilizar a taxa média, taxa efetiva média de financiamento do Estado, eh, eh, o custo marginal de novas emissões, por exemplo, eh eu posso
+15:45
+15 minutos e 45 segundos
+utilizar rendimento dos títulos públicos de 5 ou 10 anos. Hum. Ou você pode ver qual que é a taxa média do redesconto.
+15:52
+15 minutos e 52 segundos
+Eh, se você quiser observar as mudanças na remuneração exigida pelos por esses agentes, eh, que são agentes econômicos que agem
+15:59
+15 minutos e 59 segundos
+diante de incentivos, né, e eles deveriam agir diante de uma de uma determinação, de uma deterioração fiscal,
+16:07
+16 minutos e 7 segundos
+provavelmente eu vou precisar observar então os rendimentos dos títulos negociados no mercado, porque preço carrega informação. Agora, se eu quero
+16:15
+16 minutos e 15 segundos
+estudar a resposta da política monetária à política fiscal, eu posso trabalhar só com a taxa básica. Mas aí a hipótese não
+16:22
+16 minutos e 22 segundos
+é mais se há correlação, se de fato não é mais aquela hipótese que eu tá falando se o mercado de fato eh precifica o déficit ou não, porque aí
+16:31
+16 minutos e 31 segundos
+isso é outra escolha, porque aí eu tô querendo saber a função resposta da política monetária, política fiscal é outro problema, é outra coisa.
+16:41
+16 minutos e 41 segundos
+Porque veja aí tem outro problema nesse gráfico que agora é no eixo X, né, no eixo das abscissas, que é o problema de
+16:48
+16 minutos e 48 segundos
+usar resultado primário, porque o resultado primário exclui as despesas com juros e o resultado nominal vai incorporar esse componente, tá? Você já
+16:56
+16 minutos e 56 segundos
+sabem muito bem disso. E no Brasil tem um outro problema. No Brasil tem coisa que é resultado primário, não entra na conta, mas tudo bem. E aí eu não sei se nesse gráfico eles estão fazendo essa harmonização ou não. Eu não sei qual.
+17:06
+17 minutos e 6 segundos
+nos Estados Unidos, para você saber o resultado, o resultado fiscal americano é muito complicado, porque existe uma série de estatísticas, qual você tá querendo utilizar. Primeiro de tudo, tá
+17:13
+17 minutos e 13 segundos
+muito bem. Agora, eh, vamos continuar com essa ideia de déficit fiscal e déficit nominal, né? Dite primário,
+17:20
+17 minutos e 20 segundos
+déficit nominal, tá? Que o nominal seria o primário mais eh, os juros, tá? Muito bem. A despesa com o juro. Bem, você já sabe então uma diferença de resultado
+17:29
+17 minutos e 29 segundos
+primário para resultado fiscal. Só deixa eu fazer uma ilustração aqui. Vamos supor que você tem o país A e o país B. E aqui é o primário. E aqui é o nominal.
+17:36
+17 minutos e 36 segundos
+Falei fiscal, mas é nominal, tá? O primário paga juro. O primário é só as despesas do governo. O nominal eh é a incorporação do custo de financiamento, de refinanciamento da dívida. Beleza?
+17:45
+17 minutos e 45 segundos
+Muito bem. Vamos supor que o país A tem um resultado primário de -4% do PIB, um déficit de 4% do PIB. E o país B tem um déficit de 1% do PIB, tá? No resultado
+17:54
+17 minutos e 54 segundos
+primário. E quando você colocar o custo de financiamento, né, você vai ter um juros líquido, tá? você vai ter o juros
+18:02
+18 minutos e 2 segundos
+líquido aqui do do país A de 1% e você vai ter o juros líquido do país B de 7%.
+18:08
+18 minutos e 8 segundos
+O que que isso significa? Que o resultado nominal, o país A gasta mais 1% do PIB em juros. Então no final,
+18:15
+18 minutos e 15 segundos
+resultado primário mais o resultado mais o custo de financiamento vai chegar em - 5%, ou seja, 5% de déficit, eh 5% do PIB
+18:24
+18 minutos e 24 segundos
+em déficit nominal todos os anos. Ou seja, você tá aumentando a dívida nessa proporção. Muito bem. Beleza? Agora, o país B, na verdade, apesar de ter um
+18:32
+18 minutos e 32 segundos
+resultado primário muito melhor, ele paga 7% de juros líquido. Ou seja, o país B tem um resultado nominal de 8% de déficit.
+18:41
+18 minutos e 41 segundos
+Como no gráfico todos os valores estão sendo expressos com proporção do PIB, se eu for olhar expressamente ou exclusivamente para o resultado primário
+18:48
+18 minutos e 48 segundos
+que ele me coloca aqui, eu posso chegar num problema. Eu posso achar que o país B está melhor do que o país A. Quando eu for incorporando juros, eu vou ver que o
+18:57
+18 minutos e 57 segundos
+país B apresenta uma necessidade de financiamento muito maior. E Léo, e por que isso? Porque a hipótese não é se a hipótese é esta que a determinação do
+19:06
+19 minutos e 6 segundos
+estoque da dívida, da situação fiscal faz o credor pedir um juros maior ou não? É essa a hipótese, bicho.
+19:13
+19 minutos e 13 segundos
+Então eu tenho que saber o estoque. O déficit é uma proxy de aumento de estoque. Mas que déficit? O nominal, não o primário.
+19:22
+19 minutos e 22 segundos
+Por quê? É aqui, pessoal, para você saber se o número tá certo ou não. A matemática vai falar o que você quiser.
+19:26
+19 minutos e 26 segundos
+Os dados devidamente torturados falam o que quiser. Nós sempre precisamos voltar à hipótese econômica. Por quê? Porque economia não é uma ciência exata, pelo amor de Deus. Economia é uma ciência
+19:33
+19 minutos e 33 segundos
+social com metodologia. E quem fica falando que a economia é uma pseudociência é porque não sabe fazer essas coisas ou quer distorcer as coisas. quer ficar pegando o artigo do
+19:42
+19 minutos e 42 segundos
+Paul Homer para falar que economia é uma pseudociência e depois fica endossando estes gráficos, que é o que o Paul Homer contesta, que é a hipótese matemática,
+19:50
+19 minutos e 50 segundos
+que é a plotação de dados sem preocupação com hipótese econômica.
+19:54
+19 minutos e 54 segundos
+Como diria a professora Mclowen, o problema não é que os economistas não entendem de economia e usam muita matemática. O problema é que as pessoas não entendem matemática o suficiente.
+20:04
+20 minutos e 4 segundos
+Um é igual a 1 no discurso formal.
+20:07
+20 minutos e 7 segundos
+Agora, 1% de déficit nominal não é 1% déficit primário.
+20:13
+20 minutos e 13 segundos
+3% de déficit primário num país que não paga juros praticamente, que nem o Japão, não paga juros, que eu quero dizer que o juros públicos do Japão é
+20:20
+20 minutos e 20 segundos
+muito baixo. É muito diferente de um país que tem 3% de déficit nominal pagando 15% do SELIC e o Brasil tem 9%, né?
+20:30
+20 minutos e 30 segundos
+É muito distinto, gente.
+20:33
+20 minutos e 33 segundos
+Parem com o fetiche dos números. E fazer um gráfico dessa maneira é fetich fazer um fetiche de números. É fazer o que o Paul Homer naquele artigo tá criticando.
+20:44
+20 minutos e 44 segundos
+E é por isso que eu falei, mandem para o prêmio Nobel. Por quê? Porque isso aqui vai ser rejeitado até por um repositório de de
+20:51
+20 minutos e 51 segundos
+pesquisador independente, porque existe revisão por vários, porque é uma ciência, não é uma zona, não é vídeo de YouTube. O meu também é um
+20:58
+20 minutos e 58 segundos
+vídeo de YouTube, né? Evidentemente, por qual é a hipótese econômica? O credor vai ignorar que esse governo tem uma necessidade de financiamento cada
+21:07
+21 minutos e 7 segundos
+vez maior. O credor vai ignorar os juros que esse governo precisa pagar. O credor vai ignorar o tamanho da dívida. E aí eu
+21:14
+21 minutos e 14 segundos
+consigo ver o seguinte, sabendo isso aqui que eu ponho a dívida, pode ser que ele ignore, mas pelo menos eu tô comparando as coisas certas. Bom, pessoal, eu posso ter um país com déficit
+21:22
+21 minutos e 22 segundos
+primário de 4% PIB e uma dívida pública baixa porque não tem juros, como eu já falei praticamente. E eu posso ter um país com uma dívida pública de 1% do PIB, mas ele não tem acesso à poupança internacional. Isso é um problemão.
+21:34
+21 minutos e 34 segundos
+E quando eu colocar aqueles dois países naquele mesmo gráfico, parece que eu tô que o segundo país tá fazendo um esforço fiscal melhor, apesar disso, pagando juros maiores, evidentemente, porque qual é a qualidade disso aqui?
+21:45
+21 minutos e 45 segundos
+Mas por que isso? Porque eu abstraí de uma situação fiscal, de uma situação econômica, de uma situação da da escolha racional dos agentes. Eu tô abstraindo
+21:52
+21 minutos e 52 segundos
+apenas para fetiche de números 2 ig. Pô, pela aí.
+21:57
+21 minutos e 57 segundos
+Mas, Léo, então por que que os economistas utilizam o o resultado primário determinados trabalhos? Porque, evidentemente, que os juros afetam o resultado nominal. Aí vai existir um
+22:06
+22 minutos e 6 segundos
+problema de subaneidade e aí é perfeitamente compreensível que um economista queira isolar o componente primário. Só que nós não podemos fazer
+22:14
+22 minutos e 14 segundos
+isso nessa série que ele falou. que ele que o que o economista em questão ou o administrador, sei lá quem fez esses dados aí, o engenheiro que ele plotou.
+22:22
+22 minutos e 22 segundos
+Por quê? Porque você vai ter o problema de endogenidade da da o próprio tamanho dos juros vai prejudicar o tamanho do déficit, evidentemente, mas você poderia
+22:30
+22 minutos e 30 segundos
+tentar fazer uma e você poderia tentar trabalhar nisso aí para evitar essaidade. Poderia fazer outra série ou pegar um outro proxy.
+22:39
+22 minutos e 39 segundos
+Por que que você não coloca também classificação de risco aqui?
+22:43
+22 minutos e 43 segundos
+que é classificação de risco. O Brasil perdeu a classificação de risco, né? O Brasil não é mais um país com grau de investimento faz muito tempo, não faz
+22:51
+22 minutos e 51 segundos
+uns 10 anos, né? Mas tudo bem. Por o que vocês tm que dizer é o seguinte: se eu fico usando primário, eu preciso tratar
+23:00
+23 minutos
+o estoque da dívida, a despesa com juros, a trajetória esperada. Então eu não posso fazer dessa forma, eu preciso fazer de outra maneira, eu preciso fazer outro modelo.
+23:08
+23 minutos e 8 segundos
+E aí são quando os engenheiros saem da sala e entram os economistas, porque tem um problema econômico para resolver.
+23:15
+23 minutos e 15 segundos
+Porque existe um outro problema da pesquisa de qualquer pesquisa econômica.
+23:19
+23 minutos e 19 segundos
+O fato de uma variável ser mais conveniente para determinada estimação economéria, não faz com que o fenômeno econômico
+23:27
+23 minutos e 27 segundos
+desapareça, que esse fenômeno econômico inconveniente saia.
+23:31
+23 minutos e 31 segundos
+E aqui nós podemos acrescentar outro elemento. Esse vídeo já tá muito maior que eu queria. Se eu tenho, por exemplo, um país A com uma dívida pública de 30%
+23:39
+23 minutos e 39 segundos
+do PIB, um estoque, e o país B tem uma dívida pública de 100% do PIB, e que ambos estão pagando uma taxa média
+23:47
+23 minutos e 47 segundos
+real de juros de 5% ao ano e ambos têm um déficit primário de 2%, eles tem um juro de 5% e tem um déficit primário de 2%,
+23:55
+23 minutos e 55 segundos
+né? E vamos simplificar que essas economias não cresçam ou cresçam na mesma na mesma proporção, tá?
+24:01
+24 minutos e 1 segundo
+Veja, o aumento da dívida PIB desses países é muito distinta.
+24:08
+24 minutos e 8 segundos
+O país A que tem 30% de juro de de estoque, 5% de de juros reais e eh um déficit primário 2%, ele tá aumentando a
+24:17
+24 minutos e 17 segundos
+dívida PIB em 3.5 pontos percentuais, enquanto o país B tá aumentando a dívida PIB em sete pontos percentuais, contanto que ele tenha 100% de estoque.
+24:30
+24 minutos e 30 segundos
+Veja aqui, o resultado primário é o mesmo, mas a trajetória da dívida PIBA é outra, porque a dinâmica é diferente. E existe
+24:39
+24 minutos e 39 segundos
+uma equação muito conhecida sobre isso, que vai descrever aproximadamente essa dinâmica, que é delta D é aproximadamente juros realos crescimento, que multiplica D - S.
+24:53
+24 minutos e 53 segundos
+D é dívida. Delta é variação da dívida no caso, tá? Como proporção do PIB. R é a taxa real efetiva de juros, não é
+25:00
+25 minutos
+aquela lá tirar selic menos, não. É a taxa real efetiva de juros sobre o estoque, tá? Que é diferente de Selic,
+25:06
+25 minutos e 6 segundos
+tá? Muito bem. O G é o crescimento real da economia e o S é o super de primário, tá? Isso aqui é uma aproximação sem considerar outros ajustes patrimoniais.
+25:17
+25 minutos e 17 segundos
+E aí, o que que eu preciso saber disso aqui? Eu preciso saber quanto o governo deve, eu preciso saber quanto o governo vai
+25:25
+25 minutos e 25 segundos
+pagar sobre essa dívida. Eu preciso saber quanta a economia tá crescendo, porque uma economia que cresce 6% ao ano
+25:33
+25 minutos e 33 segundos
+pode sustentar uma trajetória completamente diferente daquela que cresce 1% ao ano.
+25:38
+25 minutos e 38 segundos
+E quem está comprando os títulos da dívida pública também tá interessado nessa trajetória, por mais que ele não conheça isso aqui, porque ele só sabe que a economia tá bombando. Porque eu
+25:46
+25 minutos e 46 segundos
+tenho que saber também a simetria de informação dos próprios compradores da dívida. Você pode ter fundo de investimento, você pode ter uma senhorinha ganhando na loteria, vai saber. Ou primeiro pequenos fundos de
+25:54
+25 minutos e 54 segundos
+pensão. Pô, gente, qual é a composição, pô? Até o até o jeito que é feito previdência, previdência nessa economia muda, porque eh fundo de pensão ele
+26:03
+26 minutos e 3 segundos
+compra dívida pública eh para balanço material, pô, meu balanço patrimonial.
+26:08
+26 minutos e 8 segundos
+Você tem uma série de diferenças isso aí, Léo. Então, você tá falando que não existe essa correlação, não tem essa correlação como regra entre economias, mas no Brasil há. Por quê?
+26:18
+26 minutos e 18 segundos
+Porque nós estamos falando do Brasil. as variáveis no Brasil são mais ou menos constantes ao longo do tempo.
+26:23
+26 minutos e 23 segundos
+Porque quando eu cumpro um título brasileiro de 10 anos, eu quero saber o que provavelmente vai acontecer no Brasil nos 10 anos. E o resultado primário de dezembro de 2025 é uma
+26:32
+26 minutos e 32 segundos
+informação entre tantas outras. Porém, normalmente o que muda é a trajetória da dívida, porque o institucional eh eh a
+26:39
+26 minutos e 39 segundos
+tributação, a previdência, essas coisas se mantém.
+26:43
+26 minutos e 43 segundos
+Tanto é que quando eu quero mudar a trajetória dos juros eu quero abrir espaço, eu faço reformas, eu quero fazer reformas da previdência, eu quero fazer reformas tributárias, eu quero fazer
+26:51
+26 minutos e 51 segundos
+reformas micro. Por juros, de fato, o o quanto o investidor pede para financiar também depende das instituições da economia. Aqui entra no
+26:59
+26 minutos e 59 segundos
+institucionalismo, só que as instituições elas são mais ou menos perenes.
+27:03
+27 minutos e 3 segundos
+Então o que eu posso fazer de mais urgente, mais rápido?
+27:07
+27 minutos e 7 segundos
+entregar superábites do que mexer na previdência, do que mexer eh na tributação, do que mexer na abertura comercial ou na capacidade de capital
+27:15
+27 minutos e 15 segundos
+humano da economia, aumentar o crescimento econômico. Eu posso modificar isso de uma forma muito mais lenta, de uma forma muito mais passiva como eh política pública. Então, dentro
+27:25
+27 minutos e 25 segundos
+do Brasil, que é o que nós queremos saber, evidentemente que a correlação mais forte tende a ser teoricamente a correlação do Dest.
+27:35
+27 minutos e 35 segundos
+E vamos ainda continuar no problema desse gráfico. Se a gente volta ao gráfico, eu tenho a Alemanha, por exemplo, gente, a Alemanha tá numa união
+27:42
+27 minutos e 42 segundos
+monetária. A taxa básica de juros da Alemanha é determinada pelo Banco Central Europeu, que conduz a política monetária toda a zona do euro.
+27:51
+27 minutos e 51 segundos
+E a e os outros países normalmente pagam um prêmio para se financiar frente à Alemanha. Normalmente o título da dívida pública alemã é muito mais próximo da
+27:58
+27 minutos e 58 segundos
+taxa base de juros e os outros países e pagam um prêmio em cima dos juros alemão, porque tem mais risco você emprestar pra Espanha e para Itália do que paraa Alemanha, teoricamente, né?
+28:05
+28 minutos e 5 segundos
+Tudo mais constante.
+28:08
+28 minutos e 8 segundos
+Mas o resultado que tá aparecendo aqui é o resultado primário apenas alemão. E você tá usando a taxa base de juros da União Europeia. Calma aí.
+28:14
+28 minutos e 14 segundos
+Eu então você tá relacionando a situação fiscal de um governo nacional com uma variável monetária determinada por um conjunto de economias. Pô, pera aí, bicho.
+28:23
+28 minutos e 23 segundos
+O Brasil tem um banco central cuja política monetária é conduzida especificamente paraa economia brasileira.
+28:30
+28 minutos e 30 segundos
+Só que eu veja, eu não estou nem fazendo contas para falar o que é o que é outlier ou não. Eu tô usando só o princípio econômico, a teoria econômica,
+28:40
+28 minutos e 40 segundos
+tá? E é mal comparando, não é que eu estou falando que tem uma batata de 5 kg quando normal são batatas de 200 g. O que eu estou falando é o seguinte, você
+28:48
+28 minutos e 48 segundos
+está contando cachos de bananas como se fossem batatas. É isso que eu estou falando, tá? E aí prova que é uma batata e que não é uma banana. A gente pode fazer exame laboratorial, tal, mas eu
+28:57
+28 minutos e 57 segundos
+ainda sei ver. Certo? Vamos embora. Aí tem um outro problema, a Rússia, tá?
+29:03
+29 minutos e 3 segundos
+Isso aqui são rublos, tá? Isso aqui era um dinheirinho até pouco tempo atrás.
+29:07
+29 minutos e 7 segundos
+Hoje não é mais, né? 10 rublos. Acho que não são nenhum centavo de real. Eh, para que que serve você colocar a Rússia nisso aí, gente? A Rússia tá financiando uma economia de guerra.
+29:18
+29 minutos e 18 segundos
+A Rússia tá submetida a sanções. Ela não pode ser financiada por agentes externos. A Rússia não tem o problema da paridade, eh, do juros, juros da paridade, não tem um risco país, porque
+29:26
+29 minutos e 26 segundos
+você não pode trazer capital para comprar título da dívida pública russa.
+29:29
+29 minutos e 29 segundos
+Ativos russos estão congelados. Eu não tô falando que a Rússia é uma coitadinha, eu tô falando o seguinte, a situação distinta.
+29:35
+29 minutos e 35 segundos
+A Rússia só pode se financiar em moeda, só pode se financiar no seu mercado interno, no mercado doméstico.
+29:41
+29 minutos e 41 segundos
+E existe senhoria de uma determinada maneira na Rússia que existe vários trabalhos sobre isso, que é o seguinte: os bancos estatais russos, o VTB, o Nordes Bank, uma série de bancos aí
+29:50
+29 minutos e 50 segundos
+compram título da dívida pública e o Banco Central recompõe o balanço. É quase análogo a conta movimento do Banco Central com o Banco do Brasil, do Tesouro com o Banco do Brasil, que o
+29:58
+29 minutos e 58 segundos
+Banco Central depois ia cobrir. Existe um mecanismo de financiamento indireto do governo russo via senhoriagem,
+30:07
+30 minutos e 7 segundos
+né? Que o tesouro russo emite os seus títulos chamados OFZ e os bancos compram esses títulos e podem utilizar esses
+30:15
+30 minutos e 15 segundos
+mesmos títulos em operação com o Banco Central para obter liquidez. É uma formação indireta da dívida. E há economistas russos, inclusive, inclusive
+30:22
+30 minutos e 22 segundos
+antigos dirigentes do próprio Banco Central, que não estão mais na Rússia, evidentemente, que discutem que que esse mecanismo é é uma senhoria.
+30:31
+30 minutos e 31 segundos
+Então veja, trazer a Rússia é ruído. O mesmo jeito da Argentina, o índice de preços da Argentina utilizado durante
+30:39
+30 minutos e 39 segundos
+2025, que são os dados desse artigo aí, eh, se baseava numa ponderação de pesquisas de 2004 e 2005, né, de ponderação consumo, de pesquisa de consumo, que o próprio CREP já falou os
+30:48
+30 minutos e 48 segundos
+problemas desse índice de preço e ele tá certo nisso e o próprio Fundo Monetário Internacional já mostrou o problema disso aí. E aí você quer colocar a
+30:56
+30 minutos e 56 segundos
+Argentina com o juros real, tirando esse índice de preços do juros praticado na Argentina?
+31:02
+31 minutos e 2 segundos
+Pô, nós estamos falando de um país que passou por transformações gigantesca nos seus preços relativos
+31:10
+31 minutos e 10 segundos
+e era para agora 2026 atualização da metodologia e não foi atualizado. E aí eu preciso eh eh saber de fato qual a inflação tá sendo usada, porque senão eu
+31:18
+31 minutos e 18 segundos
+tô colocando a Argentina só como um número. E veja, a Argentina também não se financia como os outros países se financiam. A Argentina possui eh programas de financiamento com FMI, que
+31:26
+31 minutos e 26 segundos
+são um dos mais relevantes do mundo. E evidentemente que, por mais que não seja eh a maior parte do financiamento líquido do governo argentino, a
+31:35
+31 minutos e 35 segundos
+disponibilidade desse financiamento também afeta as expectativas internas do país, as expectativas de solvência nas condições de qual os argentinos não consegue financiar internamente. E agora
+31:43
+31 minutos e 43 segundos
+a MMT também não vale, né? Porque num período de grande inflação é melhor comprar da dívida pública do deixar o peso mofar também, né? Então eu posso aceitar até um juros menor com tanto que
+31:51
+31 minutos e 51 segundos
+eu tenho uma recupção inflacionária, né, gente? Aí também não vale, né? Ah, pelo amor de Deus, gente. Eu não posso simplesmente presumir que a formação de preços do título público argentino
+31:59
+31 minutos e 59 segundos
+ocorre sobre as mesmas premissas da Alemanha.
+32:03
+32 minutos e 3 segundos
+E o Brasil, como eu já disse aqui, tem a particularidade da composição da sua dívida, como eu já disse.
+32:11
+32 minutos e 11 segundos
+E o que eu quero saber é como tudo isso foi incorporado nesse modelo.
+32:16
+32 minutos e 16 segundos
+E quando eu falei, né, é, de retirar o Brasil, a Rússia, a Argentina desse gráfico, porque eu falei no Twitter também e falei até para uma pessoa que
+32:24
+32 minutos e 24 segundos
+veio conversar comigo sobre isso e eu não vou ficar expondo essa pessoa, mas e eu tava falando justamente, eu falo justamente sobre esse problema e não é do ponto de vista econométrico em si, é
+32:32
+32 minutos e 32 segundos
+do ponto de vista da precedência da teoria sobre a o instrumento econométrico.
+32:38
+32 minutos e 38 segundos
+Por, qual é a hipótese, gente? A hipótese é remuneração exigida pelos agentes que financiam o governo em determinadas condições de mercado. Eu
+32:47
+32 minutos e 47 segundos
+tenho que verificar se eu estou comparando essas condições entre economista.
+32:52
+32 minutos e 52 segundos
+Aí eu estabeleço os critérios da seleção para amostra e aí eu posso separar os países pelo regime monetário.
+32:58
+32 minutos e 58 segundos
+Eh, economia emergente e separada economia de desenvolvimento, sei lá. Eu posso incorporar variáveis que
+33:06
+33 minutos e 6 segundos
+representam essas diferenças, né, ao modelo. Seria melhor eu colocar mais variáveis, né, colocar um e zero, alguma coisa assim. E eu posso, inclusive,
+33:13
+33 minutos e 13 segundos
+estimar coeficiente distinto pros grupos de países distinto. Dá para fazer um belo trabalho econométrico com isso, que não serve para muito, porque no final vai ser o seguinte, o importa é a
+33:21
+33 minutos e 21 segundos
+condução de cada país e a dívida se comporta numa relação eh que você vai chegar mais ou menos mais ou menos mais ou menos no cálculo que o mercado financeiro usa para curva longa.
+33:29
+33 minutos e 29 segundos
+E existe então eh eh uma diferença muito grande entre selecionar apenas o que eu quero e falar que eu quero comparar batatas com batatas.
+33:42
+33 minutos e 42 segundos
+E mesmo que eu quiser manter todos esses países, eu tenho que conseguir tratar as diferenças numéricas entre eles.
+33:49
+33 minutos e 49 segundos
+Agora, pegar no no FMI, o juro do país, o superáváit nominal, superáváit primário, colocar no
+33:57
+33 minutos e 57 segundos
+Excel ou pedir pra IA fazer, aí aí é muito ruim. Aí é ruim, bicho. E vamos falar um pouquinho de regressão, que a gente tá falando sempre disso. Uma
+34:05
+34 minutos e 5 segundos
+regressão linear, a gente pode usar o seguinte: y alfa + beta x esse negócio aqui,
+34:13
+34 minutos e 13 segundos
+tá? Eu tenho uma variável que eu gostaria de explicar e que nesse caso seria a taxa de juros. Eu tenho uma variável explicativa que seria o resultado fiscal, eu tenho uma constante
+34:22
+34 minutos e 22 segundos
+que é o alfa, tá? Eh, e eu tenho o beta, que me dá a inclinação da reta. E eu tenho um termo
+34:30
+34 minutos e 30 segundos
+de erro, que é esse ezinho que eu não sei falar, tá? O método dos mínimos quadrados ordinários, hum,
+34:39
+34 minutos e 39 segundos
+vai para ser utilizado para procurar a reta que vai minimizar a soma dos quadrados dos resíduos, tá? Então eu
+34:47
+34 minutos e 47 segundos
+tenho isso aqui, eu encontro mais ou menos isso aqui, tá? Eu tenho uma série de variáveis. Aí eu vou falar o seguinte, ó. É mais ou menos isso aqui,
+34:55
+34 minutos e 55 segundos
+ó. Pá, eu posso fazer no olhômetro como eu posso mandar plotar. O computador faz tudo isso para vocês, o Excel faz isso para vocês, a IA faz isso para vocês.
+35:04
+35 minutos e 4 segundos
+Agora, se eu tô utilizando resultados primário, eu esperaria, de acordo com a hipótese econômica que eu formulei, encontrar uma inclinação negativa mantida determinadas condições e
+35:13
+35 minutos e 13 segundos
+conforme melhorar o resultado primário, diminuir a remuneração exigida pelos credores.
+35:18
+35 minutos e 18 segundos
+Mas vai existir outras coisas nessa remuneração que é o erro.
+35:23
+35 minutos e 23 segundos
+Se essas outras coisas estão associadas também ao resultado fiscal, eu posso deixar de fora da regressão,
+35:30
+35 minutos e 30 segundos
+porque o coeficiente que eu encontrar pode estar capturando uma série de efeitos que eu não vou conseguir distinguir.
+35:38
+35 minutos e 38 segundos
+Isso é o problema das variáveis omitidas, que é aquele negócio lá do sorvete do tubarão, tá? O computador desconhece porque máquinas são burras, são pessoas que pensam, tá?
+35:48
+35 minutos e 48 segundos
+Quando você coloca Alemanha, Itália, Espanha, o computador tá nem aí que existe o Banco Central Europeu. Quando você coloca Brasil, Rússia e Argentina,
+35:56
+35 minutos e 56 segundos
+o computador desconhece que cada país é su gêneres mais ou menos no seu mercado de captação de dívida.
+36:03
+36 minutos e 3 segundos
+E existe um outro problema aqui, que quando eu falo o seguinte, existe correlação entre existe uma relação
+36:10
+36 minutos e 10 segundos
+entre o prêmio exigido pelos credores e o déficit público. Para eu saber isso, eu ten que ver um horizonte temporal. Se eu usar só 2025, eu só tô querendo saber o ano de 2025.
+36:22
+36 minutos e 22 segundos
+Se eu tenho observação de apenas um país, a hipótese não pode mais ser existe deterioração fiscal em absoluto ou numa série temporal longa. Eu quero saber se existiu deterioração fiscal influenciando prêmios do juros em 2025.
+36:34
+36 minutos e 34 segundos
+Porque senão, como é que eu posso tirar uma regra de 30, 40 anos ou uma observação de 30, 40 anos se eu tô observando para apenas um ano?
+36:44
+36 minutos e 44 segundos
+Pô, gente, aí eu até pensei em trazer para vocês como nós poderíamos investigar isso, tá?
+36:53
+36 minutos e 53 segundos
+Eh, que nós poderíamos trazer aqui o juros real, nós poderíamos trazer outras outras coisinhas mais, como é que nós podemos fazer. Só que existe uma série
+37:00
+37 minutos
+de artigos do FMI sobre isso. Existe uma série de artigos do FMI sobre prêmio de risco, sobre déficit. Existe uma série
+37:07
+37 minutos e 7 segundos
+de artigos. Existe o artigo do Blanchá sobre o Brasil em 2002 e existe o problema institucional
+37:16
+37 minutos e 16 segundos
+brasileiro em si, que é o seguinte: o Brasil só pode se financiar via dívida pública e impostos. O estado brasileiro não cabe no orçamento. O Brasil tem uma
+37:23
+37 minutos e 23 segundos
+produtividade estacionada. Evidentemente que nós precisamos melhorar a saúde fiscal. Ah, mas juros eh não corresponde ao esforço fiscal. Paciência. Você vai
+37:32
+37 minutos e 32 segundos
+fazer o quê? você vai modificar a forma de financiamento colocando alguma legislação de confisco, de calote, de mudança unilateral de juros. O que que você vai fazer?
+37:41
+37 minutos e 41 segundos
+Porque por mais que empiricamente nós não demonstremos, nós estamos num sistema em que você coleta poupança de outros país, de outros países via Carry
+37:49
+37 minutos e 49 segundos
+Trade, né, de outros nacionais ou do seu próprio país. E você precisa dar o preço de mercado. E o preço de mercado é estabelecido pelos eh pelos compradores da dívida.
+38:00
+38 minutos
+E quando o Tamir vai no podcast, mostra um gráfico de de 10 anos, ele tá mostrando justamente o período em que o Brasil perde o grau de investimento. O
+38:07
+38 minutos e 7 segundos
+Brasil teve impeachment. Só que quando você aplica o teto de gastos, o juros cai para caramba.
+38:16
+38 minutos e 16 segundos
+A pandemia foi por outras questões. Nós estamos nós estávamos num ciclo, num ciclo, eh, expansionista da política fiscal, expansionista da política
+38:24
+38 minutos e 24 segundos
+monetária por conta de fundamentos da economia real, sabe? O pessoal, esse gráfico me deixou bem assustado, tá? Eu não vou ficar
+38:31
+38 minutos e 31 segundos
+falando quem eu acho que fez o gráfico, mas, pô, esse gráfico me deixou bem assustado. E o problema do e aquele artigo do Krugman que o Frederico Crep
+38:38
+38 minutos e 38 segundos
+citou eh ou pediu para irá falar um artigo que tivesse pseudociência e premi Nobel, eh ele fala justamente o que eu tô falando aqui. Pessoal, aprenda o
+38:46
+38 minutos e 46 segundos
+fenômeno econômico antes de ficar com modelinhos matemáticos, tá certo, pessoal? Por hoje é só. Um abraço, fiquem todos com Deus. M.
