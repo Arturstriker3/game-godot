@@ -147,7 +147,7 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 				cash += nonneg(port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
-				cash += nonneg(gov.projects[slot].reserved);
+				cash += nonneg(port_to_double(gov.projects[slot].reserved));
 			}
 		}
 		add(currency_index_of(ws, city.nation), cash);

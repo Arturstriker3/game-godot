@@ -29,7 +29,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	region_entry["urban_population"] = region.urban_population;
 	region_entry["region_pop"] = region.region_pop;
 	region_entry["urban_share"] = region.urban_share;
-	money_to_save(region_entry["cash"], region.cash);
+	money_to_save(region_entry["cash"], region.cash, "cities[*].region.cash");
 	// B7: a renda do dia (semanal) é usada pelo serviço informal diário
 	// (compute_region_informal_services); sem persistir, o load zerava a
 	// renda e a fatia informal divergia do caminho direto. São fluxos
@@ -115,7 +115,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	for (int s = 0; s < kIncomeStrata; ++s) {
 		region_income_share.append(region.strata_income_share[s]);
 		region_people.append(region.stratum_people[s]);
-		money_to_save(region_savings[s], region.stratum_savings[s]);
+		money_to_save(region_savings[s],
+			region.stratum_savings[s], "cities[*].region.strata.savings[*]");
 	}
 	region_strata["income_share"] = region_income_share;
 	region_strata["people"] = region_people;
@@ -123,7 +124,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws) {
 	region_entry["strata"] = region_strata;
 	// C1 (save v26): salário rural atrasado a receber (ativo das
 	// famílias do interior). B1: folha `Money`.
-	money_to_save(region_entry["arrears"], region.arrears_receivable);
+	money_to_save(region_entry["arrears"],
+		region.arrears_receivable, "cities[*].region.arrears");
 	// B4 (save v20): migração — acumuladores (o fluxo do mês é derivado).
 	Dictionary region_migration = make_object();
 	region_migration["rural_in_total"] = region.migration_rural_in_total;
@@ -187,7 +189,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws) {
 		region.informal_wage_bill, region.informal_service_workers,
 		region.informal_service_output, region.informal_service_demand,
 		region.informal_service_revenue, region.informal_service_price,
-		region.informal_service_share);
+		region.informal_service_share,
+		"cities[*].region.informal.service.revenue");
 	region_entry["mortality"] = save_mortality_block(region.deaths_expected,
 		region.deaths_total, region.excess_deaths_total,
 		region.excess_deaths_famine_total, region.famine_months,

@@ -182,8 +182,11 @@ struct CityGovProject {
 	double units = 0.0;
 	// Orçamento da obra (XGS): `reserved` é o que ainda não foi pago e entra no
 	// dinheiro do mundo (como o fundo das obras do §15).
+	// D-141 (QA c): o fundo é dinheiro CONSERVADO (`city_gov::money_total`), por
+	// isso agora é `Money` e sai pelo save pela porta única, em ticks - antes
+	// era `double` gravado FLOAT enquanto o manifesto o declarava `cash`.
 	double cost = 0.0;
-	double reserved = 0.0;
+	Money reserved = Money{};
 	int days_left = 0;
 	int created_day = 0;
 };

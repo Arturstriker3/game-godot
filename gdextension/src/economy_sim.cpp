@@ -9049,7 +9049,9 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 		row["area_km2"] = project.area_km2;
 		row["units"] = project.units;
 		row["cost"] = project.cost;
-		row["reserved"] = project.reserved;
+		// D-141: `reserved` e' `Money` no nucleo; o status expoe em unidades
+		// (o consumidor e' a UI, nunca o save).
+		row["reserved"] = project.reserved.to_units_double();
 		row["days_left"] = project.days_left;
 		row["created_day"] = project.created_day;
 		projects.append(row);

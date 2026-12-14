@@ -232,7 +232,8 @@ TEST_CASE("save/load: carry de juro inteiro sobrevive ao roundtrip (B5b)") {
 	REQUIRE(claim.interest_carry < ogs::kMoneyCarryDenom);
 
 	ogs::save::Array rows = ogs::save::Array::make_array();
-	ogs::save::detail::write_bank_claims(rows, {claim});
+	ogs::save::detail::write_bank_claims(rows, {claim},
+		"groups[*].debt_claims[*].principal");
 	REQUIRE(rows.size() == 1);
 	CHECK(rows[0].has("interest_carry"));
 	CHECK(rows[0]["interest_carry"].get_type() == ogs::save::Value::INT);
@@ -249,7 +250,8 @@ TEST_CASE("save/load: carry de juro inteiro sobrevive ao roundtrip (B5b)") {
 	CHECK(loaded[0].arrears == claim.arrears);
 
 	ogs::save::Array again = ogs::save::Array::make_array();
-	ogs::save::detail::write_bank_claims(again, loaded);
+	ogs::save::detail::write_bank_claims(again, loaded,
+		"groups[*].debt_claims[*].principal");
 	CHECK(ogs::save::dump_json(again) == before);
 
 	// Save anterior (v47, sem a chave) carrega carry 0.

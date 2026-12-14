@@ -74,10 +74,10 @@ double units_per_km2(int density) {
 // (dinheiro conservado) e o efeito físico entra no estado urbano.
 void complete_project(WorldState& ws, std::size_t city_index,
 		CityGovProject& project) {
-	// BORDA: o fundo reservado (double) entra no vaso `Money` com UMA
-	// quantizacao, limitado ao valor nao negativo.
-	ws.construction_cash += port_to_money(safe_nonneg(project.reserved));
-	project.reserved = 0.0;
+	// BORDA: o fundo reservado ja' e' `Money` (D-141): vai para o vaso de obra
+	// sem segunda quantizacao, limitado ao nao negativo.
+	ws.construction_cash += std::max(Money{}, project.reserved);
+	project.reserved = Money{};
 	project.days_left = 0;
 	switch (project.kind) {
 	case URBAN_PROJECT_EXPAND: {
@@ -581,7 +581,7 @@ bool start_expansion(CityGov& gov, const CityLand& land, int zone, double km2,
 	project.zone = zone;
 	project.area_km2 = paid_area;
 	project.cost = budget;
-	project.reserved = budget;
+	project.reserved = budget_money;
 	project.days_left = kProjectDaysExpand;
 	project.created_day = day;
 	++gov.project_count;
@@ -606,7 +606,7 @@ bool start_densify(CityGov& gov, int zone, double cost, int day) {
 	project.kind = URBAN_PROJECT_DENSIFY;
 	project.zone = zone;
 	project.cost = budget;
-	project.reserved = budget;
+	project.reserved = budget_money;
 	project.days_left = kProjectDaysDensify;
 	project.created_day = day;
 	++gov.project_count;
@@ -635,7 +635,7 @@ bool start_social_housing(CityGov& gov, double units, double cost, int day) {
 	project.kind = URBAN_PROJECT_SOCIAL_HOUSING;
 	project.units = paid_units;
 	project.cost = budget;
-	project.reserved = budget;
+	project.reserved = budget_money;
 	project.days_left = kProjectDaysSocialHousing;
 	project.created_day = day;
 	++gov.project_count;
@@ -682,26 +682,26 @@ double money_total(const WorldState& ws) {
 			total += std::max(0.0, port_to_double(gov.cash));
 		}
 		for (int slot = 0; slot < gov.project_count; ++slot) {
-			total += safe_nonneg(gov.projects[slot].reserved);
+			// D-141: o fundo e' `Money`; a leitura para o display passa pela
+			// porta, sem re-quantizar.
+			total += std::max(0.0, port_to_double(gov.projects[slot].reserved));
 		}
 	}
 	return total;
 }
 
 Money money_ticks(const WorldState& ws) {
-	// D-140 (QA a): espelho EXATO de `money_total` em ticks. O caixa já é
-	// `Money`; o fundo de obra ainda `double` foi GRAVADO a partir de um
-	// `Money` (`port_to_double` nas aberturas) e volta pela porta explicita,
-	// sem inventar fracao.
+	// D-140 (QA a): espelho EXATO de `money_total` em ticks. Caixa e fundo
+	// de obra ja' sao `Money` (D-141 no fundo): nenhuma quantizacao aqui.
 	Money total{};
 	for (const CityGov& gov : ws.city_gov) {
 		if (!ws.national_treasury && gov.cash.ticks > 0) {
 			total += gov.cash;
 		}
 		for (int slot = 0; slot < gov.project_count; ++slot) {
-			const double reserved = gov.projects[slot].reserved;
-			if (std::isfinite(reserved) && reserved > 0.0) {
-				total += port_to_money(reserved);
+			// D-141: o fundo ja' e' `Money`; entra em ticks, sem quantizar.
+			if (gov.projects[slot].reserved.ticks > 0) {
+				total += gov.projects[slot].reserved;
 			}
 		}
 	}

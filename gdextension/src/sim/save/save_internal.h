@@ -27,13 +27,15 @@ double safe_nonneg(double v);
 double safe_unit(double v);
 double read_sim_population(const Dictionary& data, double population);
 // R2b1 (fix A1): claims de divida por credor (ordenados por `bank_id`).
-void write_bank_claims(Array& out, const std::vector<BankLoan>& claims);
+void write_bank_claims(Array& out, const std::vector<BankLoan>& claims,
+		const char* money_path);
 void load_bank_claims(std::vector<BankLoan>& out, const Array& rows,
 		int version, const char* money_path);
 
 Dictionary save_informal_block(double share, const double* labor_share,
 		const double* income, double wage_bill, double workers, double output,
-		double demand, Money revenue, double price, double service_share);
+		double demand, Money revenue, double price, double service_share,
+		const char* money_path);
 Dictionary save_mortality_block(double deaths_expected, double deaths_total,
 		double excess_total, double excess_famine_total, int famine_months,
 		double food_price_ref, double food_inflation_month, double health_access_ref,
@@ -79,7 +81,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		int legacy_jet);
 void read_services(WorldState& ws, SimCore& core, const Dictionary& data);
 void read_urban(WorldState& ws, const Dictionary& data, int version);
-void read_city_gov(WorldState& ws, const Dictionary& data);
+void read_city_gov(WorldState& ws, const Dictionary& data, int version);
 void read_housing(WorldState& ws, const Dictionary& data, int version);
 
 } // namespace city

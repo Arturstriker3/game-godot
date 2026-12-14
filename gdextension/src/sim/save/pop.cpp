@@ -32,11 +32,15 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	pop["capital_income"] = city.pop.capital_income;
 	pop["transfers"] = city.pop.transfers;
 	// B2: as folhas do consumo saem pela porta unica de escrita (`Money`).
-	money_to_save(pop["taxes"], city.pop.taxes);
-	money_to_save(pop["service_spend"], city.pop.service_spend);
-	money_to_save(pop["disposable"], city.pop.disposable);
-	money_to_save(pop["external_income"], city.pop.external_income);
-	money_to_save(pop["food_spend"], city.pop.food_spend);
+	money_to_save(pop["taxes"], city.pop.taxes, "cities[*].pop.taxes");
+	money_to_save(pop["service_spend"],
+		city.pop.service_spend, "cities[*].pop.service_spend");
+	money_to_save(pop["disposable"],
+		city.pop.disposable, "cities[*].pop.disposable");
+	money_to_save(pop["external_income"],
+		city.pop.external_income, "cities[*].pop.external_income");
+	money_to_save(pop["food_spend"],
+		city.pop.food_spend, "cities[*].pop.food_spend");
 	pop["consumed"] = city.pop.consumed;
 	pop["need"] = city.pop.need;
 	pop["satisfaction"] = city.pop.satisfaction;
@@ -47,10 +51,11 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	if (city.pop.strata_ready) {
 		savings_saved = household_savings_sum(city.pop);
 	}
-	money_to_save(pop["savings"], savings_saved);
+	money_to_save(pop["savings"], savings_saved, "cities[*].pop.savings");
 	// C1 (save v26): salário atrasado a receber (ativo das famílias;
 	// não é poupança e não entra em `money_total`). B1: folha `Money`.
-	money_to_save(pop["arrears"], city.pop.arrears_receivable);
+	money_to_save(pop["arrears"],
+		city.pop.arrears_receivable, "cities[*].pop.arrears");
 	Array desired_by_category = make_array();
 	Array consumed_by_category = make_array();
 	for (int product = 0; product < static_cast<int>(ws.food_products.size()); ++product) {
@@ -65,7 +70,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	needs_state["level"] = city.pop.needs_level;
 	needs_state["satisfaction"] = city.pop.needs_satisfaction;
 	needs_state["spend"] = 0.0;
-	money_to_save(needs_state["spend"], city.pop.needs_spend);
+	money_to_save(needs_state["spend"],
+		city.pop.needs_spend, "cities[*].pop.needs.spend");
 	needs_state["durable_spend"] = city.pop.durable_spend;
 	Array level_satisfaction = make_array();
 	Array level_want = make_array();
@@ -224,7 +230,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	wage_income_levels.resize(kEducationLevels);
 	for (int level = 0; level < kEducationLevels; ++level) {
 		money_to_save(wage_income_levels[level],
-			city.pop.wage_income_by_level[level]);
+			city.pop.wage_income_by_level[level], "cities[*].pop.labor.wage_income_by_level[*]");
 	}
 	labor["wage_income_by_level"] = wage_income_levels;
 	labor["studying"] = Array{city.pop.studying[0], city.pop.studying[1]};
@@ -263,8 +269,10 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		strata_people.append(city.pop.stratum_people[s]);
 		strata_wage_factor.append(city.pop.stratum_wage_factor[s]);
 		strata_capital_share.append(city.pop.stratum_capital_share[s]);
-		money_to_save(strata_savings[s], city.pop.stratum_savings[s]);
-		money_to_save(strata_debt[s], city.pop.stratum_debt[s]);
+		money_to_save(strata_savings[s],
+			city.pop.stratum_savings[s], "cities[*].pop.strata.savings[*]");
+		money_to_save(strata_debt[s],
+			city.pop.stratum_debt[s], "cities[*].pop.strata.debt[*]");
 		strata_equity.append(city.pop.stratum_equity[s]);
 		strata_wealth.append(city.pop.stratum_wealth[s]);
 		strata_saving_rate.append(city.pop.stratum_saving_rate[s]);
@@ -308,7 +316,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		city.pop.informal_wage_bill, city.pop.informal_service_workers,
 		city.pop.informal_service_output, city.pop.informal_service_demand,
 		city.pop.informal_service_revenue, city.pop.informal_service_price,
-		city.pop.informal_service_share);
+		city.pop.informal_service_share,
+		"cities[*].pop.informal.service.revenue");
 	// R6c (rework.informality_endogenous, D7): bloco ADITIVO por cidade. So'
 	// e' gravado com a flag ON e depois da semeadura: estoque por estrato, as
 	// 4 faixas de duracao do fluxo novo, a rampa restante, o ultimo mes e os

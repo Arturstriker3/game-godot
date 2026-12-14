@@ -713,18 +713,16 @@ TEST_CASE("D-139: obra reserva em ticks e debita exatamente a reserva") {
 	// Cidade 0: adensar com 1 tick a mais que o custo pedido no caixa.
 	ogs::CityGov& densify_gov = world.ws.city_gov[0];
 	densify_gov.cash = ogs::port_to_money(1000.0001);
-	const double densify_before = ogs::port_to_double(densify_gov.cash);
+	const std::int64_t densify_before_ticks = densify_gov.cash.ticks;
 	REQUIRE(ogs::city_gov::start_densify(densify_gov, 0, 1000.0, 1));
 	REQUIRE(densify_gov.project_count == 1);
 	const ogs::CityGovProject& densify = densify_gov.projects[0];
-	// Reserva na grade: o custo pedido, em ticks (nunca fora da grade).
-	CHECK(densify.reserved == Approx(1000.0));
-	CHECK(std::llround(densify.reserved * 1e4)
-		== ogs::port_to_money(densify.reserved).ticks);
+	// D-141: reserva e' `Money` e fica EXATA na grade de ticks.
+	CHECK(densify.reserved.ticks == ogs::port_to_money(1000.0).ticks);
 	// O debito do contador e' EXATAMENTE a reserva; o tick extra fica no caixa.
-	CHECK(densify.cost == Approx(densify.reserved));
-	CHECK(densify_before - ogs::port_to_double(densify_gov.cash)
-		== Approx(densify.reserved));
+	CHECK(densify.cost == ogs::port_to_double(densify.reserved));
+	CHECK(densify_gov.cash.ticks
+		== densify_before_ticks - densify.reserved.ticks);
 	CHECK(densify_gov.cash == ogs::port_to_money(0.0001));
 	CHECK(densify_gov.cash.ticks >= 0);
 
@@ -733,17 +731,17 @@ TEST_CASE("D-139: obra reserva em ticks e debita exatamente a reserva") {
 	ogs::CityLand land;
 	land.reserve_km2 = 5.0;
 	expand_gov.cash = ogs::port_to_money(600.0001);
-	const double expand_before = ogs::port_to_double(expand_gov.cash);
+	const std::int64_t expand_before_ticks = expand_gov.cash.ticks;
 	REQUIRE(ogs::city_gov::start_expansion(expand_gov, land, 0, 1.0, 2000.0, 1));
 	REQUIRE(expand_gov.project_count == 1);
 	const ogs::CityGovProject& expand = expand_gov.projects[0];
-	CHECK(expand.reserved == Approx(600.0001));
-	CHECK(expand_before - ogs::port_to_double(expand_gov.cash)
-		== Approx(expand.reserved));
+	CHECK(expand.reserved.ticks == ogs::port_to_money(600.0001).ticks);
+	CHECK(expand_before_ticks - expand_gov.cash.ticks
+		== expand.reserved.ticks);
 	CHECK(expand_gov.cash.is_zero());
 	CHECK(expand_gov.cash.ticks >= 0);
 	// A area contratada e' limitada pelo orcamento pago (nada sem fundo):
 	// 600 de 2.000 = 30% da reserva pedida.
 	CHECK(expand.area_km2 == Approx(0.3));
-	CHECK(expand.cost == Approx(expand.reserved));
+	CHECK(expand.cost == ogs::port_to_double(expand.reserved));
 }

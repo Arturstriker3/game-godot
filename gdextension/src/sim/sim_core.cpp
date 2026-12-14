@@ -1172,7 +1172,8 @@ void SimCore::prologue() {
 					cash += std::max(0.0, port_to_double(gov.cash));
 				}
 				for (int slot = 0; slot < gov.project_count; ++slot) {
-					cash += std::max(0.0, gov.projects[slot].reserved);
+					cash += std::max(0.0,
+						port_to_double(gov.projects[slot].reserved));
 				}
 			}
 			ws_.gov_cash_open[city.nation] += cash;

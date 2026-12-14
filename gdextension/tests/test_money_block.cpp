@@ -674,6 +674,14 @@ std::vector<std::string> conservation_violations(
 
 } // namespace
 
+// D-140/QA c - POR QUE A IDENTIDADE EXATA MORA AQUI: a conservacao de dinheiro
+// e' comparada tick a tick NESTE caso (`check_invariants` com tolerancia zero:
+// 1 tick injetado reprova). Os ~150 `money_total() == Approx(...)` espalhados
+// pelos testes de comportamento continuam em unidades DE PROPOSITO: ali a
+// assercao e' "o total nao se moveu neste cenario", e meio tick e' ruido de
+// exibicao (`Money` -> unidades -> `double`); reescrever todos para igualdade
+// de ticks nao acrescentaria cobertura e acoplaria cada cenario a aritmetica do
+// acumulador. Nao relaxe ESTE caso: e' ele que paga a tolerancia zero.
 TEST_CASE("dinheiro: conservacao em ticks tem tolerancia ZERO (1 tick injetado reprova)") {
 	ogs::test::BlockWorld world("money_1n.json");
 	// A criacao legitima do dia e' contada em ticks; zera para isolar a injecao.

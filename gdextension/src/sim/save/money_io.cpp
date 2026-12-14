@@ -16,32 +16,47 @@ const char* const kMoneyNegativeAccount = "money_negative_account";
 const char* const kMoneyPathUnlisted = "money_path_unlisted";
 const char* const kMoneyValueOutOfRange = "money_value_out_of_range";
 const char* const kMoneyScaleMismatch = "money_scale_mismatch";
+const char* const kMoneyPathNotTicks = "money_path_not_ticks";
 
 const char* money_role_name(MoneyRole role) {
 	switch (role) {
 	case MoneyRole::Cash: return "cash";
 	case MoneyRole::Signed: return "signed";
-	case MoneyRole::Limit: return "limit";
 	case MoneyRole::CashLimit: return "cash|limit";
 	case MoneyRole::Obligation: return "obligation";
-	case MoneyRole::Accumulator: return "accumulator";
 	case MoneyRole::Carry: return "carry";
-	case MoneyRole::Memo: return "memo";
+	case MoneyRole::Stat: return "stat";
 	case MoneyRole::Bool: return "bool";
 	}
-	return "memo";
+	return "stat";
 }
 
 bool money_role_from_name(const std::string& name, MoneyRole& out) {
 	if (name == "cash") { out = MoneyRole::Cash; return true; }
 	if (name == "signed") { out = MoneyRole::Signed; return true; }
-	if (name == "limit") { out = MoneyRole::Limit; return true; }
 	if (name == "cash|limit") { out = MoneyRole::CashLimit; return true; }
 	if (name == "obligation") { out = MoneyRole::Obligation; return true; }
-	if (name == "accumulator") { out = MoneyRole::Accumulator; return true; }
 	if (name == "carry") { out = MoneyRole::Carry; return true; }
-	if (name == "memo") { out = MoneyRole::Memo; return true; }
+	if (name == "stat") { out = MoneyRole::Stat; return true; }
 	if (name == "bool") { out = MoneyRole::Bool; return true; }
+	return false;
+}
+
+const char* money_storage_name(MoneyStorage storage) {
+	switch (storage) {
+	case MoneyStorage::Ticks: return "ticks";
+	case MoneyStorage::Units: return "units";
+	case MoneyStorage::Integer: return "integer";
+	case MoneyStorage::Bool: return "bool";
+	}
+	return "units";
+}
+
+bool money_storage_from_name(const std::string& name, MoneyStorage& out) {
+	if (name == "ticks") { out = MoneyStorage::Ticks; return true; }
+	if (name == "units") { out = MoneyStorage::Units; return true; }
+	if (name == "integer") { out = MoneyStorage::Integer; return true; }
+	if (name == "bool") { out = MoneyStorage::Bool; return true; }
 	return false;
 }
 
@@ -92,10 +107,11 @@ bool token_matches(const std::string& pattern_token, const std::string& token) {
 }
 
 // Papel efetivo para o guardiao de sinal: `CashLimit` conta como caixa/limite
-// (as duas pontas nao podem negativar). `Signed` e `Accumulator` ficam de fora.
+// (as duas pontas nao podem negativar). `Signed`, `Stat`, `Carry` e `Bool`
+// ficam de fora.
 bool role_must_be_nonneg(MoneyRole role) {
-	return role == MoneyRole::Cash || role == MoneyRole::Limit
-		|| role == MoneyRole::CashLimit || role == MoneyRole::Obligation;
+	return role == MoneyRole::Cash || role == MoneyRole::CashLimit
+		|| role == MoneyRole::Obligation;
 }
 
 bool refuse(const char* code, const std::string& path, const std::string& detail) {
@@ -109,11 +125,12 @@ bool refuse(const char* code, const std::string& path, const std::string& detail
 	return false;
 }
 
-MoneyPath make_path(const char* path, MoneyRole role,
+MoneyPath make_path(const char* path, MoneyRole role, MoneyStorage storage,
 		bool signed_account = false) {
 	MoneyPath entry;
 	entry.path = path;
 	entry.role = role;
+	entry.storage = storage;
 	entry.signed_account = signed_account;
 	return entry;
 }
@@ -159,239 +176,345 @@ const MoneyPaths& money_paths() {
 	static const MoneyPaths table = [] {
 		MoneyPaths out;
 		out.scale = static_cast<int>(kMoneyScale);
-		out.version = 1;
+		out.version = 2;
 		out.paths = {
 			// --- mundo / tesouro / moeda -------------------------------
-			make_path("transport_cash", MoneyRole::Cash),
-			make_path("foreign_cash", MoneyRole::Signed, true),
-			make_path("construction_cash", MoneyRole::Cash),
-			make_path("bank_money_delta_total", MoneyRole::Memo),
-			make_path("power.cash", MoneyRole::Cash),
-			make_path("power.energy_companies[*].cash", MoneyRole::Cash),
+			make_path("transport_cash", MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("foreign_cash", MoneyRole::Signed, MoneyStorage::Ticks, true),
+			make_path("construction_cash", MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("bank_money_delta_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("power.cash", MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("power.energy_companies[*].cash",
+				MoneyRole::Cash, MoneyStorage::Ticks),
 			make_path("power.energy_companies[*].revenue_total",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.energy_companies[*].cost_total",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.energy_companies[*].last_day_revenue",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.energy_companies[*].last_day_cost",
-				MoneyRole::Accumulator),
-			make_path("power.plants[*].cash", MoneyRole::Cash),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("power.plants[*].cash", MoneyRole::Cash, MoneyStorage::Ticks),
 			make_path("power.cities[*].power_cost_industry",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.grids.*.retail_margin",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.grids.*.import_value",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.grids.*.export_value",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.interconnects[*].contract_value",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("power.interconnects[*].value",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			// B9 (crise): acumuladores monetarios do bloco `crisis`.
-			make_path("crisis.severance_paid", MoneyRole::Accumulator),
-			make_path("crisis.loans", MoneyRole::Accumulator),
-			make_path("crisis.penalty_paid", MoneyRole::Accumulator),
-			make_path("crisis.liquidated_value", MoneyRole::Accumulator),
-			make_path("crisis.reopen_paid", MoneyRole::Accumulator),
-			make_path("crisis.auction_value", MoneyRole::Accumulator),
+			make_path("crisis.severance_paid",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.loans", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.penalty_paid", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.liquidated_value",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.reopen_paid", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.auction_value", MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("crisis.power_auction_value",
-				MoneyRole::Accumulator),
-			make_path("treasury.nations.*", MoneyRole::Signed, true),
-			make_path("treasury.collected_total", MoneyRole::Accumulator),
-			make_path("treasury.spent_total", MoneyRole::Accumulator),
-			make_path("monetary.gov_bonds.*", MoneyRole::Obligation),
-			make_path("monetary.gov_cash_open.*", MoneyRole::Limit),
-			make_path("monetary.policies.*.emission", MoneyRole::Memo),
-			make_path("monetary.policies.*.securities", MoneyRole::Memo),
-			make_path("fx.currencies.*.reserves", MoneyRole::Memo),
-			make_path("fx.currencies.*.funded", MoneyRole::Bool),
-			make_path("bank_crisis.funds.*.fund", MoneyRole::Cash),
-			make_path("bank_crisis.funds.*.premiums", MoneyRole::Accumulator),
-			make_path("bank_crisis.funds.*.payouts", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("treasury.nations.*",
+				MoneyRole::Signed, MoneyStorage::Ticks, true),
+			make_path("treasury.collected_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("treasury.spent_total", MoneyRole::Stat, MoneyStorage::Units),
+			make_path("monetary.gov_bonds.*",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("monetary.gov_cash_open.*",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("monetary.policies.*.emission",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("monetary.policies.*.securities",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("fx.currencies.*.reserves",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("fx.currencies.*.funded",
+				MoneyRole::Bool, MoneyStorage::Bool),
+			make_path("bank_crisis.funds.*.fund",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("bank_crisis.funds.*.premiums",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("bank_crisis.funds.*.payouts",
+				MoneyRole::Stat, MoneyStorage::Units),
 			// --- grupos ------------------------------------------------
-			make_path("groups[*].cash", MoneyRole::Cash),
-			make_path("groups[*].distributable", MoneyRole::Memo),
-			make_path("groups[*].revenue_total", MoneyRole::Accumulator),
-			make_path("groups[*].profit_total", MoneyRole::Accumulator),
-			make_path("groups[*].dividends_total", MoneyRole::Accumulator),
-			make_path("groups[*].taxes_total", MoneyRole::Accumulator),
-			make_path("groups[*].capex_total", MoneyRole::Accumulator),
-			make_path("groups[*].debt", MoneyRole::Obligation),
-			make_path("groups[*].credit_arrears", MoneyRole::Obligation),
-			make_path("groups[*].credit_total", MoneyRole::Accumulator),
-			make_path("groups[*].credit_repaid", MoneyRole::Accumulator),
-			make_path("groups[*].credit_reopen_total", MoneyRole::Memo),
-			make_path("groups[*].credit_reopen_outstanding", MoneyRole::Memo),
-			make_path("groups[*].credit_reopen_today", MoneyRole::Memo),
-			make_path("groups[*].bank_deposit", MoneyRole::Cash),
+			make_path("groups[*].cash", MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("groups[*].distributable",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("groups[*].revenue_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].profit_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].dividends_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].taxes_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].capex_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].debt", MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("groups[*].credit_arrears",
+				MoneyRole::Obligation, MoneyStorage::Units),
+			make_path("groups[*].credit_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].credit_repaid",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].credit_reopen_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].credit_reopen_outstanding",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].credit_reopen_today",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].bank_deposit",
+				MoneyRole::Cash, MoneyStorage::Ticks),
 			make_path("groups[*].debt_claims[*].principal",
-				MoneyRole::Obligation),
+				MoneyRole::Obligation, MoneyStorage::Ticks),
 			make_path("groups[*].debt_claims[*].interest_carry",
-				MoneyRole::Carry),
-			make_path("groups[*].b2b_spend_today", MoneyRole::Memo),
-			make_path("groups[*].b2b_spend_day", MoneyRole::Memo),
-			make_path("groups[*].b2b_spend_window[*]", MoneyRole::Memo),
-			make_path("groups[*].b2b_spend_window_sum", MoneyRole::Memo),
+				MoneyRole::Carry, MoneyStorage::Integer),
+			make_path("groups[*].b2b_spend_today",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].b2b_spend_day", MoneyRole::Stat, MoneyStorage::Integer),
+			make_path("groups[*].b2b_spend_window[*]",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("groups[*].b2b_spend_window_sum",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("groups[*].profit_by_host[*].profit",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			// --- cidades -----------------------------------------------
-			make_path("cities[*].firm_cash", MoneyRole::Cash),
-			make_path("cities[*].service_cash", MoneyRole::Cash),
-			make_path("cities[*].private_cash", MoneyRole::Cash),
-			make_path("cities[*].firm_sub", MoneyRole::Memo),
-			make_path("cities[*].service_sub", MoneyRole::Memo),
-			make_path("cities[*].protected_cash", MoneyRole::Memo),
-			make_path("cities[*].government_budget", MoneyRole::CashLimit),
-			make_path("cities[*].firm_debt", MoneyRole::Obligation),
-			make_path("cities[*].firm_credit_arrears", MoneyRole::Obligation),
-			make_path("cities[*].firm_credit_total", MoneyRole::Accumulator),
-			make_path("cities[*].service_wage_arrears", MoneyRole::Obligation),
-			make_path("cities[*].rural_wage_arrears", MoneyRole::Obligation),
+			make_path("cities[*].firm_cash", MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].service_cash",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].private_cash",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].firm_sub", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].service_sub",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].protected_cash",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].government_budget",
+				MoneyRole::CashLimit, MoneyStorage::Ticks),
+			make_path("cities[*].firm_debt",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("cities[*].firm_credit_arrears",
+				MoneyRole::Obligation, MoneyStorage::Units),
+			make_path("cities[*].firm_credit_total",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].service_wage_arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("cities[*].rural_wage_arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
 			make_path("cities[*].firm_debt_claims[*].principal",
-				MoneyRole::Obligation),
+				MoneyRole::Obligation, MoneyStorage::Ticks),
 			make_path("cities[*].firm_debt_claims[*].interest_carry",
-				MoneyRole::Carry),
-			make_path("cities[*].bank_accounts[*].firm", MoneyRole::Cash),
-			make_path("cities[*].bank_accounts[*].service", MoneyRole::Cash),
-			make_path("cities[*].capital_income_next", MoneyRole::Cash),
-			make_path("cities[*].rent_income_next", MoneyRole::Cash),
+				MoneyRole::Carry, MoneyStorage::Integer),
+			make_path("cities[*].bank_accounts[*].firm",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].bank_accounts[*].service",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].capital_income_next",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].rent_income_next",
+				MoneyRole::Cash, MoneyStorage::Ticks),
 			make_path("cities[*].revenue_by_product[*]",
-				MoneyRole::Accumulator),
-			make_path("cities[*].import_value[*]", MoneyRole::Accumulator),
-			make_path("cities[*].export_value[*]", MoneyRole::Accumulator),
-			make_path("cities[*].import_freight[*]", MoneyRole::Accumulator),
-			make_path("cities[*].tariff_revenue", MoneyRole::Accumulator),
-			make_path("cities[*].service_wage_bill", MoneyRole::Accumulator),
-			make_path("cities[*].service_revenue", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].import_value[*]",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].export_value[*]",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].import_freight[*]",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].tariff_revenue",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].service_wage_bill",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].service_revenue",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].services[*].revenue",
-				MoneyRole::Accumulator),
-			make_path("cities[*].service_profit", MoneyRole::Accumulator, true),
-			make_path("cities[*].opex_revenue", MoneyRole::Accumulator),
-			make_path("cities[*].freight_revenue", MoneyRole::Accumulator),
-			make_path("cities[*].construction_revenue", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].service_profit",
+				MoneyRole::Stat, MoneyStorage::Units, true),
+			make_path("cities[*].opex_revenue",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].freight_revenue",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].construction_revenue",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].construction_revenue_pending",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].service_export_revenue",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].service_government_revenue",
-				MoneyRole::Accumulator),
-			make_path("cities[*].service_input_cost", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].service_input_cost",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].service_business_profit",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].investment.profit_month",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].investment_industry_city.profit_month",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].regional_budget_limit_month",
-				MoneyRole::Limit),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].regional_budget_spent_month",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].regional_budget_spent_total",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("cities[*].regional_budget_deferred_month",
-				MoneyRole::Limit),
-			make_path("cities[*].pop.savings", MoneyRole::Cash),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].pop.savings",
+				MoneyRole::Cash, MoneyStorage::Ticks),
 			make_path("cities[*].pop.labor.wage_income_by_level[*]",
-				MoneyRole::Accumulator),
-			make_path("cities[*].pop.strata.savings[*]", MoneyRole::Memo),
-			make_path("cities[*].pop.strata.debt[*]", MoneyRole::Obligation),
-			make_path("cities[*].pop.informal.service.revenue",
-				MoneyRole::Accumulator),
-			make_path("cities[*].pop.wage_income", MoneyRole::Accumulator),
-			make_path("cities[*].pop.capital_income", MoneyRole::Accumulator),
-			make_path("cities[*].pop.transfers", MoneyRole::Accumulator),
-			make_path("cities[*].pop.taxes", MoneyRole::Accumulator),
-			make_path("cities[*].pop.service_spend", MoneyRole::Accumulator),
-			make_path("cities[*].pop.disposable", MoneyRole::Accumulator),
-			make_path("cities[*].pop.external_income", MoneyRole::Accumulator),
-			make_path("cities[*].pop.food_spend", MoneyRole::Accumulator),
-			make_path("cities[*].pop.needs.spend", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.strata.savings[*]",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.strata.debt[*]",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("cities[*].pop.informal.service.revenue", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.wage_income",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].pop.capital_income",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].pop.transfers",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].pop.taxes", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.service_spend",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.disposable",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.external_income",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.food_spend",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].pop.needs.spend",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("cities[*].pop.needs.durable_spend",
-				MoneyRole::Accumulator),
-			make_path("cities[*].pop.arrears", MoneyRole::Obligation),
-			make_path("cities[*].region.cash", MoneyRole::Cash),
-			make_path("cities[*].region.strata.savings[*]", MoneyRole::Memo),
-			make_path("cities[*].region.informal.service.revenue",
-				MoneyRole::Accumulator),
-			make_path("cities[*].region.wage_income", MoneyRole::Accumulator),
-			make_path("cities[*].region.income", MoneyRole::Accumulator),
-			make_path("cities[*].region.taxes", MoneyRole::Accumulator),
-			make_path("cities[*].region.arrears", MoneyRole::Obligation),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].pop.arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("cities[*].region.cash",
+				MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("cities[*].region.strata.savings[*]",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].region.informal.service.revenue", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].region.wage_income",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].region.income",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].region.taxes",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("cities[*].region.arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
 			// --- urbano / prefeitura -----------------------------------
-			make_path("urban[*].gov.cash", MoneyRole::CashLimit),
+			make_path("urban[*].gov.cash",
+				MoneyRole::CashLimit, MoneyStorage::Ticks),
 			make_path("urban[*].gov.month_revenue_iptu",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("urban[*].gov.month_revenue_fees",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("urban[*].gov.month_revenue_transfer",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("urban[*].gov.month_expense_maintenance",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("urban[*].gov.month_expense_infrastructure",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("urban[*].gov.month_expense_social_housing",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("city_gov[*].month_transfer_paid",
-				MoneyRole::Accumulator),
-			make_path("city_gov[*].target_revenue_month", MoneyRole::Memo),
-			make_path("city_gov[*].projects[*].reserved", MoneyRole::Cash),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("city_gov[*].target_revenue_month",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("city_gov[*].projects[*].reserved",
+				MoneyRole::Cash, MoneyStorage::Ticks),
 			// --- obras / predios / servicos ----------------------------
-			make_path("construction_projects[*].reserved", MoneyRole::Cash),
+			make_path("construction_projects[*].reserved",
+				MoneyRole::Cash, MoneyStorage::Ticks),
 			make_path("construction_projects[*].paid",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("construction_projects[*].labor_paid",
-				MoneyRole::Accumulator),
-			make_path("construction_projects[*].total_cost", MoneyRole::Memo),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("construction_projects[*].total_cost",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("construction_projects[*].labor_cost_total",
-				MoneyRole::Memo),
-			make_path("buildings[*].opex", MoneyRole::Accumulator),
-			make_path("buildings[*].wage_arrears", MoneyRole::Obligation),
-			make_path("buildings[*].capital_stock", MoneyRole::Memo),
-			make_path("service_businesses[*].capital", MoneyRole::Memo),
-			make_path("service_businesses[*].capital_left", MoneyRole::Memo),
-			make_path("service_businesses[*].revenue", MoneyRole::Accumulator),
-			make_path("service_businesses[*].wages", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("buildings[*].opex", MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("buildings[*].wage_arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("buildings[*].capital_stock",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("service_businesses[*].capital",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_businesses[*].capital_left",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_businesses[*].revenue",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_businesses[*].wages",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("service_businesses[*].input_cost",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("service_businesses[*].service_cost",
-				MoneyRole::Accumulator),
-			make_path("service_businesses[*].profit", MoneyRole::Accumulator),
-			make_path("service_aggregates[*].capital_left", MoneyRole::Memo),
-			make_path("service_aggregates[*].revenue", MoneyRole::Accumulator),
-			make_path("service_aggregates[*].wages", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_businesses[*].profit",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_aggregates[*].capital_left",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_aggregates[*].revenue",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("service_aggregates[*].wages",
+				MoneyRole::Stat, MoneyStorage::Units),
 			// --- bancos ------------------------------------------------
-			make_path("banks.banks.*.loans", MoneyRole::Obligation),
-			make_path("banks.banks.*.arrears", MoneyRole::Obligation),
-			make_path("banks.banks.*.deposits", MoneyRole::Obligation),
-			make_path("banks.banks.*.bc_borrowing", MoneyRole::Obligation),
-			make_path("banks.banks.*.cash", MoneyRole::Cash),
-			make_path("banks.banks.*.capital", MoneyRole::Obligation),
-			make_path("banks.banks.*.deposits_funding", MoneyRole::Obligation),
-			make_path("banks.banks.*.gov_bonds", MoneyRole::Obligation),
-			make_path("banks.banks.*.capital_target", MoneyRole::Memo),
+			make_path("banks.banks.*.loans",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("banks.banks.*.arrears",
+				MoneyRole::Obligation, MoneyStorage::Units),
+			make_path("banks.banks.*.deposits",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("banks.banks.*.bc_borrowing",
+				MoneyRole::Obligation, MoneyStorage::Units),
+			make_path("banks.banks.*.cash", MoneyRole::Cash, MoneyStorage::Ticks),
+			make_path("banks.banks.*.capital",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("banks.banks.*.deposits_funding",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("banks.banks.*.gov_bonds",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("banks.banks.*.capital_target",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("banks.banks.*.interest_income",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("banks.banks.*.interest_expense",
-				MoneyRole::Accumulator),
-			make_path("banks.banks.*.writeoffs", MoneyRole::Accumulator),
-			make_path("banks.banks.*.dividends", MoneyRole::Accumulator),
-			make_path("banks.banks.*.remittance", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.writeoffs",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.dividends",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.remittance",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("banks.banks.*.remittance_origin",
-				MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("banks.banks.*.harvest_interest",
-				MoneyRole::Accumulator),
-			make_path("banks.banks.*.run_withdrawn", MoneyRole::Accumulator),
-			make_path("banks.banks.*.run_cash", MoneyRole::Accumulator),
-			make_path("banks.banks.*.run_public", MoneyRole::Accumulator),
-			make_path("banks.banks.*.lolr_borrowed", MoneyRole::Obligation),
-			make_path("banks.banks.*.lolr_interest", MoneyRole::Accumulator),
-			make_path("banks.banks.*.insured_payout", MoneyRole::Accumulator),
-			make_path("banks.banks.*.bailin_cut", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("banks.banks.*.run_withdrawn",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.run_cash",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.run_public",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.lolr_borrowed",
+				MoneyRole::Obligation, MoneyStorage::Units),
+			make_path("banks.banks.*.lolr_interest",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.insured_payout",
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.bailin_cut",
+				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("banks.banks.*.treasury_rescue",
-				MoneyRole::Accumulator),
-			make_path("banks.banks.*.capital_flight", MoneyRole::Accumulator),
+				MoneyRole::Stat, MoneyStorage::Units),
+			make_path("banks.banks.*.capital_flight",
+				MoneyRole::Stat, MoneyStorage::Units),
 		};
 		return out;
 	}();
@@ -442,6 +565,13 @@ bool money_paths_from_value(const Value& root, MoneyPaths& out,
 				+ entry.path;
 			return false;
 		}
+		const std::string storage_name(
+			String(row.get("storage", "")).utf8().get_data());
+		if (!money_storage_from_name(storage_name, entry.storage)) {
+			error = "manifesto: storage desconhecido '" + storage_name
+				+ "' em " + entry.path;
+			return false;
+		}
 		entry.signed_account = bool(row.get("signed", false));
 		out.paths.push_back(std::move(entry));
 	}
@@ -457,6 +587,25 @@ void reset_money_load_diagnostics() {
 	money_load_diagnostics() = MoneyLoadDiagnostics{};
 }
 
+MoneySaveDiagnostics& money_save_diagnostics() {
+	static MoneySaveDiagnostics diagnostics;
+	return diagnostics;
+}
+
+void reset_money_save_diagnostics() {
+	money_save_diagnostics() = MoneySaveDiagnostics{};
+}
+
+double migration_grid_tolerance_ticks(std::int64_t ticks) {
+	// `ticks / 1e4` volta por `*1e4` com erro de algumas ulps do proprio
+	// `double`: 2^-52 do valor, com folga para a ida e a volta (8 ulps). Um
+	// piso de 1e-6 tick cobre valores pequenos; uma fracao REAL de tick
+	// (>= 0,5) fica ordens de grandeza acima.
+	const double magnitude = std::fabs(static_cast<double>(ticks));
+	const double noise = magnitude * 8.0 * std::numeric_limits<double>::epsilon();
+	return std::max(1e-6, noise);
+}
+
 bool money_from_save(const Value& v, int version, const std::string& path,
 		Money& out) {
 	out = Money{};
@@ -464,6 +613,15 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 	if (entry == nullptr) {
 		return refuse(kMoneyPathUnlisted, path,
 			"folha monetaria fora do manifesto (money_paths.json)");
+	}
+	// D-141 (QA c): folha declarada no manifesto mas gravada em unidades/
+	// inteiro cru/bandeira nao e' dinheiro do save em ticks. A porta recusa -
+	// quem a le usa o tipo nativo do bloco (`double(row.get(...))`).
+	if (entry->storage != MoneyStorage::Ticks) {
+		return refuse(kMoneyPathNotTicks, path,
+			std::string("folha '") + entry->path + "' e' storage="
+				+ money_storage_name(entry->storage)
+				+ " (nao passa pela porta de dinheiro)");
 	}
 
 	// Save de dev (`kSaveVersion + 1000`): com kSaveVersion = 48 o formato e'
@@ -500,6 +658,17 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 			++money_load_diagnostics().migrated;
 		}
 		ticks = Money::from_units_double(units).ticks;
+		// D-141 (QA c): residuo POR CONTA. Uma folha que veio de um save v48
+		// volta a grade exata (so' o ruido do `double`); uma fracao de tick
+		// real registra residuo e conta a folha como fora da grade.
+		const double scaled = units * static_cast<double>(kMoneyScale);
+		const double off_grid = std::fabs(
+			scaled - static_cast<double>(ticks));
+		MoneyLoadDiagnostics& diagnostics = money_load_diagnostics();
+		diagnostics.migration_residual_ticks += off_grid;
+		if (off_grid > migration_grid_tolerance_ticks(ticks)) {
+			++diagnostics.migration_offgrid;
+		}
 	}
 
 	// C1: lista fechada de contas que podem negativar. Acumulador nunca passa
@@ -515,9 +684,33 @@ bool money_from_save(const Value& v, int version, const std::string& path,
 	return true;
 }
 
-void money_to_save(Value& out, Money amount) {
+void money_to_save(Value& out, Money amount, const std::string& path) {
+	// D-141 (QA d): a porta confere o caminho COMPLETO contra o manifesto.
+	// Gravar continua acontecendo (nunca um save pela metade), mas a folha
+	// errada fica registrada e o teste `money_paths_complete`/`money_save...`
+	// reprova. `to_value` zera o diagnostico no inicio de cada save.
+	const MoneyPath* entry = money_paths().match(path);
+	if (entry == nullptr) {
+		MoneySaveDiagnostics& diagnostics = money_save_diagnostics();
+		if (diagnostics.errors == 0) {
+			diagnostics.code = kMoneyPathUnlisted;
+			diagnostics.path = path;
+			diagnostics.detail =
+				"money_to_save com folha fora do manifesto (money_paths.json)";
+		}
+		++diagnostics.errors;
+	} else if (entry->storage != MoneyStorage::Ticks) {
+		MoneySaveDiagnostics& diagnostics = money_save_diagnostics();
+		if (diagnostics.errors == 0) {
+			diagnostics.code = kMoneyPathNotTicks;
+			diagnostics.path = path;
+			diagnostics.detail = std::string("money_to_save em folha storage=")
+				+ money_storage_name(entry->storage);
+		}
+		++diagnostics.errors;
+	}
 	// v48+ (Etapa E/BORDA): INT cru, sem separador decimal (doc §5.2). O save
-	// v47 e' somente leitura daqui em diante; nenhum call site muda.
+	// v47 e' somente leitura daqui em diante.
 	if (kSaveVersion >= 48) {
 		out = Value(static_cast<long long>(amount.ticks));
 	} else {

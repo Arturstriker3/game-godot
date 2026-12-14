@@ -30,9 +30,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -159,13 +161,19 @@ save::Value pocket_document(ogs::test::PocketWorld& world) {
 	return save::to_value(world.ws, world.core);
 }
 
-// --- money_paths_complete (doc §5.4/E2) -----------------------------------
+// --- money_paths_complete (doc §5.4/E2, QA d) ------------------------------
 //
-// Varre os ESCRITORES de save (`gdextension/src/sim/save/*.cpp`) pelas
-// chamadas `money_to_save(<slot>, ...)` e reprova quando a folha escrita nao
-// esta' no manifesto. Diferente do teste de identidade abaixo (que so' enxerga
-// as chaves que o mundo de bolso grava), este pega a folha NOVA esquecida no
-// manifesto sem precisar de um mundo que a exercite.
+// O contrato agora e' o CAMINHO COMPLETO. Cada chamada de `money_to_save` leva
+// o caminho do manifesto como terceiro argumento (a porta confere em runtime);
+// este teste varre os escritores de save (`gdextension/src/sim/save/*.cpp` E
+// `gdextension/src/sim/save_state.cpp`) e compara a COLECAO de caminhos com o
+// manifesto, nos dois sentidos:
+//   * caminho escrito pela porta que nao seja `storage: ticks` reprova (folha
+//     nova fora do manifesto, folha de relatorio roteada pela porta);
+//   * folha `storage: ticks` do manifesto sem NENHUM escritor reprova (folha
+//     declarada dinheiro e nao gravada pela porta - o buraco do QA c).
+// O ultimo segmento nao basta: `cities[*].service_revenue` e
+// `service_businesses[*].revenue` tem o mesmo fim de caminho.
 std::string read_text_file(const std::string& path) {
 	std::ifstream file(path, std::ios::binary);
 	if (!file) {
@@ -175,48 +183,94 @@ std::string read_text_file(const std::string& path) {
 		std::istreambuf_iterator<char>());
 }
 
-// Texto do primeiro argumento de `money_to_save(` (posicao `open` do '(') ate
-// a virgula de nivel 0. Preserva o texto cru para a allowlist comparar.
-std::string first_argument(const std::string& text, std::size_t open) {
+// Argumentos de `money_to_save(` / `money_from_save(` na posicao `open` do '(':
+// texto normalizado (espacos colapsados) de cada argumento de nivel 0.
+std::vector<std::string> call_arguments(const std::string& text,
+		std::size_t open) {
+	std::vector<std::string> out;
+	std::string current;
 	int depth = 0;
+	bool in_string = false;
 	for (std::size_t index = open + 1; index < text.size(); ++index) {
 		const char ch = text[index];
-		if (ch == '(' || ch == '[' || ch == '{') {
+		if (in_string) {
+			current.push_back(ch);
+			if (ch == '"' && text[index - 1] != '\\') {
+				in_string = false;
+			}
+			continue;
+		}
+		if (ch == '"') {
+			in_string = true;
+			current.push_back(ch);
+		} else if (ch == '(' || ch == '[' || ch == '{') {
 			++depth;
+			if (depth > 0) {
+				current.push_back(ch);
+			}
 		} else if (ch == ')' || ch == ']' || ch == '}') {
 			if (depth == 0) {
-				return text.substr(open + 1, index - open - 1);
+				out.push_back(current);
+				return out;
 			}
 			--depth;
+			current.push_back(ch);
 		} else if (ch == ',' && depth == 0) {
-			return text.substr(open + 1, index - open - 1);
+			out.push_back(current);
+			current.clear();
+		} else {
+			current.push_back(ch);
 		}
 	}
-	return {};
+	return out;
 }
 
-// `slot["key"]` -> `key`; vazio quando o slot nao tem chave literal (celula de
-// array montada em memoria, chave dinamica de mapa).
-std::string literal_key(const std::string& argument) {
-	const std::size_t open = argument.rfind("[\"");
-	if (open == std::string::npos) {
-		return {};
+std::string trimmed(const std::string& text) {
+	std::size_t first = 0;
+	std::size_t last = text.size();
+	while (first < last && (text[first] == ' ' || text[first] == '\t'
+			|| text[first] == '\n' || text[first] == '\r')) {
+		++first;
 	}
-	const std::size_t close = argument.find("\"]", open);
-	if (close == std::string::npos) {
-		return {};
+	while (last > first && (text[last - 1] == ' ' || text[last - 1] == '\t'
+			|| text[last - 1] == '\n' || text[last - 1] == '\r')) {
+		--last;
 	}
-	return argument.substr(open + 2, close - open - 2);
+	return text.substr(first, last - first);
 }
 
-std::string last_path_segment(const std::string& path) {
-	const std::size_t dot = path.rfind('.');
-	return dot == std::string::npos ? path : path.substr(dot + 1);
+// Texto com toda sequencia de espacos/quebras colapsada em UM espaco: a
+// comparacao da allowlist nao depende de como o call site foi formatado.
+std::string squeeze(const std::string& text) {
+	std::string out;
+	bool space = false;
+	for (const char ch : text) {
+		if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+			space = true;
+			continue;
+		}
+		if (space && !out.empty()) {
+			out.push_back(' ');
+		}
+		space = false;
+		out.push_back(ch);
+	}
+	return out;
+}
+
+// String literal inteiro (`"groups[*].cash"`) -> o texto; vazio se o argumento
+// nao for um literal simples.
+std::string literal_path(const std::string& argument) {
+	const std::string text = trimmed(argument);
+	if (text.size() < 2 || text.front() != '"' || text.back() != '"') {
+		return {};
+	}
+	return text.substr(1, text.size() - 2);
 }
 
 // BORDA (teste da migracao v47): percorre o documento e converte cada folha
-// INT do manifesto (ticks) para FLOAT em unidades - o formato que o save v47
-// real gravava. `carry` (numerador de 1/D tick) e `bool` ficam de fora.
+// INT de `storage: ticks` para FLOAT em unidades - o formato que o save v47
+// real gravava. `integer` (numerador de 1/D tick) e `bool` ficam de fora.
 void to_legacy_units(save::Value& node, const std::string& path,
 		int& converted) {
 	if (node.get_type() == save::Value::DICTIONARY) {
@@ -241,8 +295,7 @@ void to_legacy_units(save::Value& node, const std::string& path,
 		return;
 	}
 	const save::MoneyPath* entry = save::money_paths().match(path);
-	if (entry == nullptr || entry->role == save::MoneyRole::Carry
-			|| entry->role == save::MoneyRole::Bool) {
+	if (entry == nullptr || entry->storage != save::MoneyStorage::Ticks) {
 		return;
 	}
 	const double units = static_cast<double>(static_cast<long long>(node))
@@ -289,6 +342,8 @@ TEST_CASE("save/dinheiro: manifesto compilado == money_paths.json (B5c)") {
 		CAPTURE(index);
 		CHECK(from_disk.paths[index].path == compiled.paths[index].path);
 		CHECK(from_disk.paths[index].role == compiled.paths[index].role);
+		CHECK(from_disk.paths[index].storage
+			== compiled.paths[index].storage);
 		CHECK(from_disk.paths[index].signed_account
 			== compiled.paths[index].signed_account);
 	}
@@ -316,14 +371,19 @@ TEST_CASE("save/dinheiro: paths do manifesto sao unicos e as contas assinadas sa
 	CHECK(signed_accounts[0] == "foreign_cash");
 	CHECK(signed_accounts[1] == "treasury.nations.*");
 	CHECK(signed_accounts[2] == "cities[*].service_profit");
-	// Acumulador nunca passa por `check_nonneg`: `service_profit` e
-	// `pop.transfers` sao negativos legitimos (medido no save v47). O
-	// `pop.transfers` nao precisa de `signed`: o papel `accumulator` ja' o
-	// exclui do guardiao (nao e' caixa, e' soma de eventos do periodo).
+	// D-141: `accumulator`/`memo`/`limit` viraram `Stat`. Acumulador nunca
+	// passa por `check_nonneg`: `service_profit` e `pop.transfers` sao
+	// negativos legitimos (medido no save v47). O `pop.transfers` nao precisa
+	// de `signed`: o papel `stat` ja' o exclui do guardiao (nao e' caixa, e'
+	// soma de eventos do periodo).
 	REQUIRE(manifest.find("cities[*].pop.transfers") != nullptr);
 	CHECK_FALSE(manifest.find("cities[*].pop.transfers")->signed_account);
 	CHECK(manifest.find("cities[*].pop.transfers")->role
-		== save::MoneyRole::Accumulator);
+		== save::MoneyRole::Stat);
+	// Folha de relatorio nao e' `storage: ticks`: continua FLOAT em unidades no
+	// save e nao passa pela porta de dinheiro.
+	CHECK(manifest.find("cities[*].pop.transfers")->storage
+		== save::MoneyStorage::Units);
 	// `carry` e' numerador pendente, nao dinheiro escalado.
 	REQUIRE(manifest.find("groups[*].debt_claims[*].interest_carry")
 		!= nullptr);
@@ -468,100 +528,292 @@ TEST_CASE("save/dinheiro: banks.cash e deposit_insurance.fund saem INT e voltam 
 	CHECK(target.core.money_total() == Approx(source.core.money_total()));
 }
 
-TEST_CASE("money_paths_complete: toda folha escrita por money_to_save esta no manifesto (E2)") {
+TEST_CASE("money_paths_complete: porta de save compara o CAMINHO COMPLETO nos dois sentidos (E2/QA d)") {
 	namespace fs = std::filesystem;
 	const fs::path dir = fs::path(OPENGS_SOURCE_DIR) / "src" / "sim" / "save";
 	REQUIRE(fs::is_directory(dir));
 
-	// Call sites sem chave literal: a celula e' montada em memoria e entra no
-	// container DEPOIS, entao o caminho final nao aparece na chamada. Qualquer
-	// outro slot sem chave reprova — ancore a chave ou registre aqui o caminho
-	// do manifesto que o container ja' cobre.
+	// Call sites cujo caminho NAO e' literal na chamada (o container/caminho e'
+	// montado em memoria ou vem do bloco dono). Cada entrada diz o caminho que
+	// o chamador passa; qualquer outro argumento reprova.
 	struct Unanchored {
 		const char* file;
-		const char* slot;
+		const char* argument;
+		const char* path;
 	};
 	const Unanchored allowed[] = {
-		{"city.cpp", "revenue_cell"},           // cities[*].revenue_by_product[*]
-		{"city.cpp", "service_revenue_cell"},   // cities[*].services[*].revenue
-		{"city.cpp", "import_value_cell"},      // cities[*].import_value[*]
-		{"city.cpp", "export_value_cell"},      // cities[*].export_value[*]
-		{"finance.cpp", "bonds[sim_str(row.first.c_str())]"},  // monetary.gov_bonds.*
-		// B1: arrays de folhas Money (o item e' montado no Array e o caminho
-		// final depende do indice; o manifesto cobre o padrao `[*]`).
-		{"pop.cpp", "wage_income_levels[level]"},  // ...pop.labor.wage_income_by_level[*]
-		{"pop.cpp", "strata_savings[s]"},          // ...pop.strata.savings[*]
-		{"pop.cpp", "strata_debt[s]"},             // ...pop.strata.debt[*]
-		{"region.cpp", "region_savings[s]"},       // ...region.strata.savings[*]
+		// save_state.cpp, escritor/leitor do bloco informal: o caminho vem do
+		// bloco dono (urbano x interior), como no leitor.
+		{"save_state.cpp", "money_path", "cities[*].pop.informal.service.revenue"},
+		{"save_state.cpp", "money_path",
+			"cities[*].region.informal.service.revenue"},
+		// leitores com caminho montado (o caminho final aparece no argumento
+		// do money_from_save; aqui so' os NAO literais).
+		{"save_state.cpp", "money_path", "cities[*].services[*].revenue"},
+		// R2b1: claims de divida por credor. Quem passa pela porta e' o helper
+		// `write_bank_claims`/`load_bank_claims` (save_state.cpp), que recebe o
+		// caminho do bloco dono; grupo e cidade declaram a folha no chamador.
+		{"save_state.cpp", "money_path", "groups[*].debt_claims[*].principal"},
+		{"save_state.cpp", "money_path",
+			"cities[*].firm_debt_claims[*].principal"},
+		{"pop.cpp", "path", "cities[*].pop.strata.savings[*]"},
+		// B1: a folha por nivel de instrucao e' montada com o indice ('[0]').
+		{"pop.cpp", "path", "cities[*].pop.labor.wage_income_by_level[*]"},
+		{"pop.cpp", "savings_path", "cities[*].pop.strata.savings[*]"},
+		{"pop.cpp", "debt_path", "cities[*].pop.strata.debt[*]"},
+		{"region.cpp", "path", "cities[*].region.strata.savings[*]"},
+		{"save_state.cpp", "\"treasury.nations.\" + row.first",
+			"treasury.nations.*"},
+		{"finance.cpp", "\"monetary.gov_bonds.\" + row.first",
+			"monetary.gov_bonds.*"},
 	};
 	const std::size_t allowed_count = sizeof(allowed) / sizeof(allowed[0]);
-	std::vector<bool> seen(allowed_count, false);
+	std::vector<int> seen(allowed_count, 0);
+
+	// As tres portas/atalhos que leem ou escrevem dinheiro, e a posicao do
+	// argumento do caminho em cada uma.
+	struct Port {
+		const char* needle;
+		bool write;
+		std::size_t path_index;
+		// Arquivo unico que pode casar o `needle` (nullptr = todos). Existe
+		// porque `read_money(` tambem e' o nome do carregador de moedas
+		// (`finance::read_money(WorldState&, SimCore&, ...)`, chamado em
+		// save_state.cpp): so' a lambda (key, path, out) de pop.cpp e' a
+		// familia que passa o caminho na posicao 1.
+		const char* file;
+	};
+	const Port ports[] = {
+		{"money_to_save(", true, 2, nullptr},
+		{"money_from_save(", false, 2, nullptr},
+		{"read_money(", false, 1, "pop.cpp"},
+	};
 
 	const save::MoneyPaths& manifest = save::money_paths();
-	int files = 0;
-	int sites = 0;
-	int anchored = 0;
+	std::vector<bool> written(manifest.paths.size(), false);
+	std::vector<bool> read(manifest.paths.size(), false);
+
+	// Escritores: todos os .cpp de `src/sim/save` (menos a propria porta) MAIS
+	// `src/sim/save_state.cpp`, que grava 17 folhas fora do diretorio `save`.
+	std::vector<fs::path> writers;
 	for (const fs::directory_entry& entry : fs::directory_iterator(dir)) {
-		if (!entry.is_regular_file() || entry.path().extension() != ".cpp") {
-			continue;
+		if (entry.is_regular_file() && entry.path().extension() == ".cpp"
+				&& entry.path().filename() != "money_io.cpp") {
+			writers.push_back(entry.path());
 		}
-		const std::string name = entry.path().filename().string();
-		if (name == "money_io.cpp") {
-			continue;  // a definicao da porta, nao um escritor
-		}
-		++files;
-		const std::string text = read_text_file(entry.path().string());
+	}
+	writers.push_back(fs::path(OPENGS_SOURCE_DIR) / "src" / "sim"
+		/ "save_state.cpp");
+
+	int sites = 0;
+	int literal_sites = 0;
+	int reads = 0;
+	for (const fs::path& file : writers) {
+		const std::string name = file.filename().string();
+		const std::string text = read_text_file(file.string());
 		REQUIRE_MESSAGE(!text.empty(), name);
-		const std::string needle = "money_to_save(";
-		std::size_t at = text.find(needle);
-		while (at != std::string::npos) {
-			const std::string argument =
-				first_argument(text, at + needle.size() - 1);
-			const std::string key = literal_key(argument);
-			++sites;
-			if (key.empty()) {
-				bool matched = false;
-				for (std::size_t index = 0; index < allowed_count; ++index) {
-					if (name == allowed[index].file
-							&& argument == allowed[index].slot) {
-						seen[index] = true;
-						matched = true;
-					}
-				}
-				CHECK_MESSAGE(matched, name
-					<< ": call site sem chave literal fora da allowlist: '"
-					<< argument << "'");
-			} else {
-				++anchored;
-				// O ultimo segmento do caminho do manifesto e' o nome da folha
-				// (o container fica implicito no writer). Chave nova fora do
-				// manifesto reprova aqui.
-				bool listed = false;
-				for (const save::MoneyPath& path : manifest.paths) {
-					if (last_path_segment(path.path) == key) {
-						listed = true;
-						break;
-					}
-				}
-				CHECK_MESSAGE(listed, name << ": folha '" << key
-					<< "' escrita por money_to_save e fora do manifesto "
-						"money_paths.json");
+		for (const Port& port : ports) {
+			if (port.file != nullptr && name != port.file) {
+				continue;
 			}
-			at = text.find(needle, at + needle.size());
+			const std::string needle(port.needle);
+			std::size_t at = text.find(needle);
+			while (at != std::string::npos) {
+				const std::vector<std::string> arguments = call_arguments(
+					text, at + needle.size() - 1);
+				const std::string path_argument = squeeze(
+					arguments.size() > port.path_index
+						? arguments[port.path_index] : "");
+				const std::string path = literal_path(path_argument);
+				if (port.write) {
+					++sites;
+				} else {
+					++reads;
+				}
+				std::size_t slot = manifest.paths.size();
+				if (!path.empty()) {
+					if (port.write) {
+						++literal_sites;
+					}
+					for (std::size_t index = 0; index < manifest.paths.size();
+							++index) {
+						if (manifest.paths[index].path == path) {
+							slot = index;
+							break;
+						}
+					}
+					// Literal desconhecido = folha fora do manifesto (o QA c/d
+					// reprova o campo monetario novo).
+					CHECK_MESSAGE(slot != manifest.paths.size(), name << ": '"
+						<< path << "' passa por " << needle
+						<< " e nao esta' no manifesto");
+				} else {
+					// Nao literal: precisa estar na allowlist com o caminho
+					// declarado, e esse caminho precisa existir no manifesto.
+					bool matched = false;
+					for (std::size_t index = 0; index < allowed_count;
+							++index) {
+						if (name != allowed[index].file
+								|| path_argument != allowed[index].argument) {
+							continue;
+						}
+						++seen[index];
+						matched = true;
+						for (std::size_t other = 0;
+								other < manifest.paths.size(); ++other) {
+							if (manifest.paths[other].path
+									== allowed[index].path) {
+								(port.write ? written : read)[other] = true;
+							}
+						}
+					}
+					CHECK_MESSAGE(matched, name << ": caminho '"
+						<< path_argument << "' sem literal e fora da allowlist");
+				}
+				if (slot != manifest.paths.size()) {
+					const save::MoneyPath& entry = manifest.paths[slot];
+					// QA c: a porta so' toca folha `storage: ticks`. Uma folha
+					// de relatorio roteada pela porta reprova aqui.
+					CHECK_MESSAGE(entry.storage == save::MoneyStorage::Ticks,
+						name << ": '" << entry.path << "' e' storage="
+							<< save::money_storage_name(entry.storage)
+							<< " e passa por " << needle);
+					(port.write ? written : read)[slot] = true;
+				}
+				at = text.find(needle, at + needle.size());
+			}
 		}
 	}
 
-	// Nao virar vacuidade: os escritores atuais tem 13 call sites (9 com chave
-	// literal + 4 allowlistados). Contagem menor = writer sumiu; maior = a
-	// varredura nao acompanhou um escritor novo.
-	CHECK(files >= 2);
-	CHECK(sites >= 13);
-	CHECK(anchored >= 9);
+	// Sentido 2 (o buraco do QA c): toda folha `storage: ticks` do manifesto -
+	// inclusive `cash` - tem escritor E leitor pela porta. Folha declarada
+	// dinheiro e gravada FLOAT nao tem como passar por aqui.
+	std::size_t ticks = 0;
+	for (std::size_t index = 0; index < manifest.paths.size(); ++index) {
+		if (manifest.paths[index].storage != save::MoneyStorage::Ticks) {
+			continue;
+		}
+		++ticks;
+		CAPTURE(manifest.paths[index].path);
+		CHECK_MESSAGE(written[index], "folha ticks sem escritor money_to_save: "
+			<< manifest.paths[index].path);
+		CHECK_MESSAGE(read[index], "folha ticks sem leitor money_from_save: "
+			<< manifest.paths[index].path);
+	}
+
+	// Nao virar vacuidade: o save atual tem 80 call sites de escrita (79 com
+	// caminho literal + 1 do bloco informal) e os 93 escritores/leitores das
+	// folhas de relatorio nao passam pela porta.
+	CHECK(ticks >= 80);
+	CHECK(sites >= 80);
+	CHECK(literal_sites >= 79);
+	CHECK(reads >= 70);
 	for (std::size_t index = 0; index < allowed_count; ++index) {
-		CHECK_MESSAGE(seen[index], "call site sem chave literal sumiu/mudou: "
-			<< allowed[index].file << " " << allowed[index].slot);
+		CHECK_MESSAGE(seen[index] > 0, "call site sem caminho literal "
+			"sumiu/mudou: " << allowed[index].file << " "
+			<< allowed[index].argument);
 	}
 }
+
+TEST_CASE("save/dinheiro: a porta de ESCRITA recusa folha fora do manifesto (QA c/d)") {
+	save::Value slot;
+	// Folha `cash` de ticks: aceita.
+	save::reset_money_save_diagnostics();
+	save::money_to_save(slot, ogs::port_to_money(12.5), "groups[0].cash");
+	CHECK(save::money_save_diagnostics().errors == 0);
+	CHECK(slot.get_type() == save::Value::INT);
+	CHECK(static_cast<long long>(slot) == 125000);
+
+	// Folha de RELATORIO (storage: units) nao e' dinheiro de ticks: a porta
+	// nomeia a recusa em vez de gravar um INT que o load nao espera.
+	save::reset_money_save_diagnostics();
+	save::money_to_save(slot, ogs::port_to_money(1.0),
+		"cities[0].service_wage_bill");
+	CHECK(save::money_save_diagnostics().errors == 1);
+	CHECK(save::money_save_diagnostics().code == save::kMoneyPathNotTicks);
+
+	// Campo monetario NOVO, escrito pela porta e ausente do manifesto: reprova
+	// (a injecao que o QA pede - manifesto e save nao podem divergir).
+	save::reset_money_save_diagnostics();
+	save::money_to_save(slot, ogs::port_to_money(1.0),
+		"cities[0].cash_novo_inventado");
+	CHECK(save::money_save_diagnostics().errors == 1);
+	CHECK(save::money_save_diagnostics().code == save::kMoneyPathUnlisted);
+}
+
+TEST_CASE("save/dinheiro: carimbo de cada folha do documento == storage do manifesto (QA c)") {
+	// O documento v48 de um mundo com caixa em varios lugares: cada folha que o
+	// manifesto conhece sai no TIPO que ele declara. E' a prova de runtime de
+	// que o manifesto e o save nao divergem (o teste estatico cobre o resto).
+	ogs::test::PocketWorld world;
+	world.ws.transport_cash = ogs::port_to_money(11.0);
+	world.ws.foreign_cash = ogs::Money::from_units_double(-7.0);
+	world.ws.construction_cash = ogs::port_to_money(13.0);
+	REQUIRE(!world.ws.cities.empty());
+	world.ws.cities[0].firm_cash = ogs::port_to_money(17.0);
+	world.ws.cities[0].service_wage_bill = 23.5;
+	REQUIRE(!world.ws.groups.empty());
+	world.ws.groups[0].cash = ogs::port_to_money(43.0);
+	world.ws.groups[0].revenue_total = 1999.5;
+
+	const save::Value document = pocket_document(world);
+	std::vector<Leaf> leaves;
+	collect_leaves(document, "", leaves);
+	const save::MoneyPaths& manifest = save::money_paths();
+	int checked = 0;
+	int ticks = 0;
+	int units = 0;
+	for (const Leaf& leaf : leaves) {
+		const save::MoneyPath* entry = manifest.match(leaf.path);
+		if (entry == nullptr) {
+			continue;
+		}
+		CAPTURE(leaf.path);
+		++checked;
+		switch (entry->storage) {
+		case save::MoneyStorage::Ticks:
+			CHECK(leaf.value->get_type() == save::Value::INT);
+			++ticks;
+			break;
+		case save::MoneyStorage::Integer:
+			CHECK(leaf.value->get_type() == save::Value::INT);
+			break;
+		case save::MoneyStorage::Bool:
+			CHECK(leaf.value->get_type() == save::Value::BOOL);
+			break;
+		case save::MoneyStorage::Units:
+			CHECK(leaf.value->get_type() == save::Value::FLOAT);
+			++units;
+			break;
+		}
+	}
+	// Nao vacuo: o mundo de bolso exercita dezenas de folhas dos dois tipos.
+	CHECK(checked >= 40);
+	CHECK(ticks >= 15);
+	CHECK(units >= 5);
+}
+
+TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c)") {
+	// O manifesto declara 92 folhas `units`/`integer`/`bool`; nenhuma delas
+	// pode ser escrita por `money_to_save` (o teste estatico acima ja cobre os
+	// call sites; aqui a contagem fica explicita para o manifesto nao virar
+	// "tudo ticks" sem migracao). Eram 94 antes de D-141: `projects[*].reserved`
+	// (o fundo conservado da obra virou `Money`) e
+	// `cities[*].pop.labor.wage_income_by_level[*]` passaram a ticks.
+	const save::MoneyPaths& manifest = save::money_paths();
+	int ticks = 0;
+	int stats = 0;
+	for (const save::MoneyPath& entry : manifest.paths) {
+		if (entry.storage == save::MoneyStorage::Ticks) {
+			++ticks;
+		} else {
+			++stats;
+		}
+	}
+	CHECK(ticks == 83);
+	CHECK(stats == 92);
+}
+
 
 TEST_CASE("save/dinheiro: v47 legado le FLOAT em unidades (mesmo valor de antes)") {
 	ogs::Money value;
@@ -660,16 +912,24 @@ TEST_CASE("save/dinheiro: check_nonneg acusa a conta certa no load (C1)") {
 	REQUIRE(save::money_from_save(save::Value(-100.0), 47,
 		"treasury.nations.XGS", value));
 	CHECK(value.ticks < 0);
-	// Acumulador nunca passa por check_nonneg: `service_profit` e
-	// `pop.transfers` negativos sao legitimos (medido: -69025,31 em 344/849
-	// cidades no save v47 de 30 d).
-	REQUIRE(save::money_from_save(save::Value(-69025.31), 47,
-		"cities[3].service_profit", value));
-	CHECK(value.ticks < 0);
-	REQUIRE(save::money_from_save(save::Value(-12.0), 47,
-		"cities[3].pop.transfers", value));
-	CHECK(value.ticks < 0);
 	CHECK(save::money_load_diagnostics().errors == 0);
+
+	// D-141: `service_profit` e `pop.transfers` sao `storage: units` (figura de
+	// relatorio em unidades, lida com `double()` pelo bloco dono). Negativo e'
+	// legitimo (-69025,31 em 344/849 cidades no save v47 de 30 d) - e a porta
+	// nao os toca: sem ticks, a recusa e' nominal e `check_nonneg` nunca os ve.
+	save::reset_money_load_diagnostics();
+	CHECK_FALSE(save::money_from_save(save::Value(-69025.31), 47,
+		"cities[3].service_profit", value));
+	CHECK(value.ticks == 0);
+	CHECK(save::money_load_diagnostics().code == save::kMoneyPathNotTicks);
+	CHECK(save::money_load_diagnostics().path == "cities[3].service_profit");
+	save::reset_money_load_diagnostics();
+	CHECK_FALSE(save::money_from_save(save::Value(-12.0), 47,
+		"cities[3].pop.transfers", value));
+	CHECK(value.ticks == 0);
+	CHECK(save::money_load_diagnostics().code == save::kMoneyPathNotTicks);
+	CHECK(save::money_load_diagnostics().path == "cities[3].pop.transfers");
 }
 
 TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v48)") {
@@ -677,7 +937,7 @@ TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v48)") {
 	// leitura devolve os MESMOS ticks (a verdade e' o inteiro).
 	ogs::Money original = ogs::Money::from_ticks(123456789);
 	save::Value slot;
-	save::money_to_save(slot, original);
+	save::money_to_save(slot, original, "groups[0].cash");
 	CHECK(slot.get_type() == save::Value::INT);
 	CHECK(static_cast<long long>(slot) == original.ticks);
 
@@ -689,7 +949,7 @@ TEST_CASE("save/dinheiro: escrita e leitura preservam os ticks (v48)") {
 
 	// A escrita nunca grava caixa negativo.
 	save::money_to_save(slot, save::money_clamp_nonneg(
-		ogs::Money::from_ticks(-3)));
+		ogs::Money::from_ticks(-3)), "groups[0].cash");
 	CHECK(static_cast<long long>(slot) == 0);
 }
 
@@ -853,8 +1113,123 @@ TEST_CASE("save/dinheiro: migracao de leitura v47 -> v48 converte UMA vez e cons
 	CHECK(reloaded.core.money_total() == Approx(target.core.money_total()));
 }
 
-TEST_CASE("save/dinheiro: v48 sem money_scale valido e' recusado (guarda da escala)") {
-	ogs::test::PocketWorld source;
+namespace {
+
+// Fixture do save v47 REAL (dinheiro em UNIDADES FLOAT, sem
+// `money_scale`/`money_paths_version`). Foi gerada UMA vez a partir do mundo de
+// bolso, por um caso temporario removido depois (o arquivo e' versionado); quem
+// a consome e' o teste da migracao abaixo.
+std::string money_v47_fixture_path() {
+	return std::string(OPENGS_SOURCE_DIR)
+		+ "/tests/fixtures/save/money_v47_sample.json";
+}
+
+// O que o documento v47 REPRESENTA, folha `storage: ticks` por folha:
+// `ticks` = `llround(unidades * 1e4)` e `residual` = a fracao de tick que esse
+// arredondamento descarta (|unidades*1e4 - ticks|).
+struct ExpectedTicks {
+	std::map<std::string, long long> ticks;
+	std::map<std::string, double> residual;
+	int leaves = 0;
+};
+
+bool expected_ticks(const save::Value& legacy, ExpectedTicks& out) {
+	std::vector<Leaf> leaves;
+	collect_leaves(legacy, "", leaves);
+	int counted = 0;
+	for (const Leaf& leaf : leaves) {
+		const save::MoneyPath* entry = save::money_paths().match(leaf.path);
+		if (entry == nullptr || entry->storage != save::MoneyStorage::Ticks) {
+			continue;
+		}
+		if (leaf.value->get_type() != save::Value::FLOAT) {
+			return false;
+		}
+		const double units = double(*leaf.value);
+		const long long ticks = ogs::Money::from_units_double(units).ticks;
+		out.ticks[leaf.path] = ticks;
+		out.residual[leaf.path] = std::fabs(
+			units * static_cast<double>(ogs::kMoneyScale)
+				- static_cast<double>(ticks));
+		++counted;
+	}
+	out.leaves = counted;
+	return true;
+}
+
+} // namespace
+
+TEST_CASE("save/dinheiro: fixture v47 migra para ticks sem residuo por conta (D-141)") {
+	// D-141 (QA c): a migracao v47 -> v48 e' de LEITURA, uma vez por conta.
+	// Um save v47 guarda o dinheiro em UNIDADES FLOAT; o v47 real gravava
+	// `ticks/1e4`, entao cada folha cai na grade de 1e-4 e o residuo do
+	// `llround` tem de ser NULO por conta - nunca uma fracao de tick de
+	// verdade empurrada para dentro da conta vizinha.
+	save::Value legacy;
+	std::string error;
+	REQUIRE_MESSAGE(save::parse_json_file(money_v47_fixture_path(), legacy,
+		error), error);
+	REQUIRE(static_cast<long long>(legacy["version"]) == 47);
+	CHECK_FALSE(legacy.has("money_scale"));
+
+	ExpectedTicks expected;
+	REQUIRE(expected_ticks(legacy, expected));
+	REQUIRE(expected.leaves > 0);
+
+	// Sentido 1 - por CONTA, no documento: nenhuma folha fora da grade.
+	int off_grid = 0;
+	double residual_sum = 0.0;
+	for (const auto& row : expected.residual) {
+		CAPTURE(row.first);
+		const long long ticks = expected.ticks.at(row.first);
+		if (row.second > save::migration_grid_tolerance_ticks(ticks)) {
+			++off_grid;
+		}
+		residual_sum += row.second;
+	}
+	CHECK(off_grid == 0);
+
+	// Sentido 2 - no load de verdade: o diagnostico agregado concorda (zero
+	// conta fora da grade) e nada e' recusado.
+	ogs::test::PocketWorld target;
+	REQUIRE(target.ws.active);
+	save::reset_money_load_diagnostics();
+	save::from_value(target.ws, target.core, legacy);
+	CHECK(target.ws.active);
+	const save::MoneyLoadDiagnostics& diagnostics =
+		save::money_load_diagnostics();
+	CHECK(diagnostics.errors == 0);
+	// `migrated` conta CHAMADAS (uma folha pode ser lida duas vezes), por isso
+	// o piso e' o numero de folhas distintas.
+	CHECK(diagnostics.migrated >= expected.leaves);
+	CHECK(diagnostics.migration_offgrid == 0);
+	// So' o ruido de representacao do `double` de `ticks/1e4`: muito abaixo de
+	// meio tick (o pior caso de uma fracao real) em conta nenhuma.
+	CHECK(residual_sum < 1.0e-6);
+	CHECK(diagnostics.migration_residual_ticks < 1.0e-6);
+
+	// Sentido 3 - CONTA A CONTA depois do load: o save v48 seguinte devolve os
+	// mesmos ticks que a fixture representa (o `llround` e' unico; nao existe
+	// segundo arredondamento no caminho).
+	const save::Value v48 = pocket_document(target);
+	REQUIRE(static_cast<long long>(v48["version"]) == ogs::kSaveVersion);
+	std::vector<Leaf> saved;
+	collect_leaves(v48, "", saved);
+	int compared = 0;
+	for (const Leaf& leaf : saved) {
+		const auto found = expected.ticks.find(leaf.path);
+		if (found == expected.ticks.end()) {
+			continue;
+		}
+		CAPTURE(leaf.path);
+		REQUIRE(leaf.value->get_type() == save::Value::INT);
+		CHECK(static_cast<long long>(*leaf.value) == found->second);
+		++compared;
+	}
+	CHECK(compared == expected.leaves);
+}
+
+TEST_CASE("save/dinheiro: v48 sem money_scale valido e' recusado (guarda da escala)") {	ogs::test::PocketWorld source;
 	save::Value document = pocket_document(source);
 	REQUIRE(static_cast<long long>(document["money_scale"]) == ogs::kMoneyScale);
 

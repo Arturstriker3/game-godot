@@ -121,7 +121,8 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary bonds = make_object();
 		for (const auto& row : ws.gov_bonds) {
 			// B5c: unica porta de ESCRITA de dinheiro no save.
-			money_to_save(bonds[sim_str(row.first.c_str())], row.second);
+			money_to_save(bonds[sim_str(row.first.c_str())],
+				row.second, "monetary.gov_bonds.*");
 		}
 		block["gov_bonds"] = bonds;
 		// C6 (D-114): títulos do resgate sem BC em poder do exterior (claim do
@@ -281,12 +282,13 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["share"] = bank.share;
 			entry["currency"] = sim_str(bank.currency.c_str());
 			// B5c: unica porta de ESCRITA de dinheiro no save.
-			money_to_save(entry["loans"], bank.loans);
+			money_to_save(entry["loans"], bank.loans, "banks.banks.*.loans");
 			entry["arrears"] = bank.arrears;
-			money_to_save(entry["deposits"], bank.deposits);
+			money_to_save(entry["deposits"],
+				bank.deposits, "banks.banks.*.deposits");
 			entry["bc_borrowing"] = bank.bc_borrowing;
-			money_to_save(entry["cash"], bank.cash);
-			money_to_save(entry["capital"], bank.capital);
+			money_to_save(entry["cash"], bank.cash, "banks.banks.*.cash");
+			money_to_save(entry["capital"], bank.capital, "banks.banks.*.capital");
 			entry["interest_income"] = bank.interest_income;
 			entry["interest_expense"] = bank.interest_expense;
 			entry["writeoffs"] = bank.writeoffs;
@@ -295,7 +297,8 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["remittance_origin"] = bank.remittance_origin;
 			// B7: folha do manifesto (`banks.banks.*.harvest_interest`,
 			// accumulator) — escrita pela porta unica.
-			money_to_save(entry["harvest_interest"], bank.harvest_interest);
+			money_to_save(entry["harvest_interest"],
+				bank.harvest_interest, "banks.banks.*.harvest_interest");
 			entry["defaults"] = bank.defaults;
 			entry["loans_count"] = bank.loans_count;
 			entry["last_default_day"] = bank.last_default_day;
@@ -333,7 +336,7 @@ void write(Dictionary& data, const WorldState& ws) {
 			if (ws.banks_rework.enabled) {
 				// R2a: só no ON (save OFF byte-idêntico ao anterior).
 				money_to_save(entry["deposits_funding"],
-					bank.deposits_funding);
+					bank.deposits_funding, "banks.banks.*.deposits_funding");
 				// R2b1 (fix A3): sinal de liquidez acendido pelo saque que
 				// deixa o caixa abaixo do piso (registro, nao bloqueio).
 				entry["liquidity_floor_breaches"] =
@@ -344,7 +347,8 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["capital_target"] = bank.capital_target;
 				entry["seed_scale"] = bank.seed_scale;
 				entry["reference_scale"] = bank.reference_scale;
-				money_to_save(entry["gov_bonds"], bank.gov_bonds);
+				money_to_save(entry["gov_bonds"],
+					bank.gov_bonds, "banks.banks.*.gov_bonds");
 				entry["charter"] = sim_str(bank.charter.c_str());
 				entry["public_cap_deferred"] =
 					sim_str(bank.public_cap_deferred.c_str());
@@ -395,7 +399,8 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary funds = make_object();
 		for (const auto& fund_row : ws.deposit_insurance) {
 			Dictionary entry = make_object();
-			money_to_save(entry["fund"], fund_row.second.fund);
+			money_to_save(entry["fund"],
+				fund_row.second.fund, "bank_crisis.funds.*.fund");
 			entry["premiums"] = fund_row.second.premiums;
 			entry["payouts"] = fund_row.second.payouts;
 			entry["last_payout_day"] = fund_row.second.last_payout_day;

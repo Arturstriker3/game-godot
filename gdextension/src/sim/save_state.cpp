@@ -44,7 +44,8 @@ Array make_array() { return Value::make_array(); }
 // ordenado por `bank_id` em todo o nucleo; a escrita ordena uma copia para o
 // save sair deterministico mesmo que uma entrada externa mude a ordem, e a
 // leitura funde `bank_id` repetido (um claim por credor).
-void write_bank_claims(Array& out, const std::vector<BankLoan>& claims) {
+void write_bank_claims(Array& out, const std::vector<BankLoan>& claims,
+		const char* money_path) {
 	std::vector<BankLoan> ordered = claims;
 	std::sort(ordered.begin(), ordered.end(),
 		[](const BankLoan& a, const BankLoan& b) {
@@ -57,7 +58,8 @@ void write_bank_claims(Array& out, const std::vector<BankLoan>& claims) {
 		Dictionary row = make_object();
 		row["bank_id"] = sim_str(claim.bank_id.c_str());
 		// B5c: unica porta de ESCRITA de dinheiro no save.
-		money_to_save(row["principal"], money_clamp_nonneg(claim.principal));
+		money_to_save(row["principal"],
+			money_clamp_nonneg(claim.principal), money_path);
 		row["arrears"] = std::max(0.0, claim.arrears);
 		row["rate_add"] = std::max(0.0, claim.rate_add);
 		row["default_days"] = std::max(0, claim.default_days);
@@ -157,7 +159,8 @@ constexpr CurrencySuccession kCurrencySuccessions[] = {
 // ---------------------------------------------------------------------------
 Dictionary save_informal_block(double share, const double* labor_share,
 		const double* income, double wage_bill, double workers, double output,
-		double demand, Money revenue, double price, double service_share) {
+		double demand, Money revenue, double price, double service_share,
+		const char* money_path) {
 	Dictionary d = make_object();
 	d["share"] = share;
 	Array labor = make_array();
@@ -173,7 +176,9 @@ Dictionary save_informal_block(double share, const double* labor_share,
 	svc["workers"] = workers;
 	svc["output"] = output;
 	svc["demand"] = demand;
-	money_to_save(svc["revenue"], revenue);
+	// D-141: o caminho COMPLETO vem do bloco dono (urbano/interior), como no
+	// leitor (`load_informal_block`); a porta confere contra o manifesto.
+	money_to_save(svc["revenue"], revenue, money_path);
 	svc["price"] = price;
 	svc["share"] = service_share;
 	d["service"] = svc;
@@ -410,6 +415,9 @@ using namespace detail;
 
 Value to_value(const WorldState& ws, const SimCore& core,
 		const PotentialDemandCache* potential_cache) {
+	// D-141 (QA d): a porta de escrita confere o caminho COMPLETO de cada folha
+	// contra o manifesto; o diagnostico e' deste save (nao acumula entre eles).
+	reset_money_save_diagnostics();
 	Dictionary data = make_object();
 	data["version"] = kSaveVersion;
 	data["active"] = ws.active;
@@ -434,7 +442,8 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		Dictionary nations = make_object();
 		for (const auto& row : ws.nation_treasury) {
 			// B5c: unica porta de ESCRITA de dinheiro (conta assinada, C1).
-			money_to_save(nations[sim_str(row.first.c_str())], row.second);
+			money_to_save(nations[sim_str(row.first.c_str())],
+				row.second, "treasury.nations.*");
 		}
 		block["nations"] = nations;
 		block["collected_total"] = ws.treasury_collected_total;
@@ -485,9 +494,10 @@ Value to_value(const WorldState& ws, const SimCore& core,
 	}
 	// BORDA (v48): os dois vasos do mundo sao folhas `cash` do manifesto e
 	// passam pela porta UNICA de escrita (INT/ticks em v48; FLOAT em v47).
-	money_to_save(data["transport_cash"], ws.transport_cash);
-	money_to_save(data["foreign_cash"], ws.foreign_cash);
-	money_to_save(data["construction_cash"], ws.construction_cash);
+	money_to_save(data["transport_cash"], ws.transport_cash, "transport_cash");
+	money_to_save(data["foreign_cash"], ws.foreign_cash, "foreign_cash");
+	money_to_save(data["construction_cash"],
+		ws.construction_cash, "construction_cash");
 	// D-126: contador diagnóstico do dinheiro bancário criado/destruído (M1).
 	// Assinado; entra no save para que um load no meio da corrida não zere a
 	// contabilidade dos guardas de conservação.
@@ -592,24 +602,28 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		block["jobs_cut"] = ws.crisis_jobs_cut;
 		// B9: os acumuladores monetarios sao `Money`; a escrita passa pela
 		// porta unica (v47 continua FLOAT em unidades, byte-identico).
-		money_to_save(block["severance_paid"], ws.crisis_severance_paid);
-		money_to_save(block["loans"], ws.crisis_loans);
+		money_to_save(block["severance_paid"],
+			ws.crisis_severance_paid, "crisis.severance_paid");
+		money_to_save(block["loans"], ws.crisis_loans, "crisis.loans");
 		block["renegotiations"] = ws.crisis_renegotiations;
-		money_to_save(block["penalty_paid"], ws.crisis_penalty_paid);
+		money_to_save(block["penalty_paid"],
+			ws.crisis_penalty_paid, "crisis.penalty_paid");
 		block["liquidations"] = ws.crisis_liquidations;
 		block["liquidated_t"] = ws.crisis_liquidated_t;
 		money_to_save(block["liquidated_value"],
-			ws.crisis_liquidated_value);
+			ws.crisis_liquidated_value, "crisis.liquidated_value");
 		block["mothballs"] = ws.crisis_mothballs;
 		block["reopens"] = ws.crisis_reopens;
-		money_to_save(block["reopen_paid"], ws.crisis_reopen_paid);
+		money_to_save(block["reopen_paid"],
+			ws.crisis_reopen_paid, "crisis.reopen_paid");
 		block["auctions"] = ws.crisis_auctions;
-		money_to_save(block["auction_value"], ws.crisis_auction_value);
+		money_to_save(block["auction_value"],
+			ws.crisis_auction_value, "crisis.auction_value");
 		block["auctions_unsold"] = ws.crisis_auctions_unsold;
 		block["farm_area_reductions"] = ws.crisis_farm_area_reductions;
 		block["power_auctions"] = ws.crisis_power_auctions;
 		money_to_save(block["power_auction_value"],
-			ws.crisis_power_auction_value);
+			ws.crisis_power_auction_value, "crisis.power_auction_value");
 		// §12.3.9 (R6): credito de CAPACIDADE - acumulados e a janela por
 		// nacao/dia do cap anti-explosao (com carimbo de dia).
 		block["reopen_credit_granted"] = ws.reopen_credit_granted;
@@ -837,8 +851,9 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["sector"] = sim_str(group.sector.c_str());
 		// D-139 (leva 2): caixa e distribuível do grupo em `Money` - folhas do
 		// manifesto escritas pela porta única do save.
-		money_to_save(entry["cash"], group.cash);
-		money_to_save(entry["distributable"], group.distributable);
+		money_to_save(entry["cash"], group.cash, "groups[*].cash");
+		money_to_save(entry["distributable"],
+			group.distributable, "groups[*].distributable");
 		entry["revenue_total"] = group.revenue_total;
 		entry["profit_total"] = group.profit_total;
 		entry["dividends_total"] = group.dividends_total;
@@ -846,7 +861,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["capex_total"] = group.capex_total;
 		entry["state_owned"] = group.state_owned;
 		// C3 (D-107): o balanço do grupo ganha dívida de crédito e juro vencido.
-		money_to_save(entry["debt"], group.debt);
+		money_to_save(entry["debt"], group.debt, "groups[*].debt");
 		entry["credit_arrears"] = group.credit_arrears;
 		entry["credit_total"] = group.credit_total;
 		entry["credit_repaid"] = group.credit_repaid;
@@ -858,7 +873,8 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["credit_arrears_days"] = group.credit_arrears_days;
 		if (ws.banks_rework.enabled) {
 			// B5c: unica porta de ESCRITA de dinheiro no save.
-			money_to_save(entry["bank_deposit"], group.bank_deposit);
+			money_to_save(entry["bank_deposit"],
+				group.bank_deposit, "groups[*].bank_deposit");
 			entry["deposit_bank_id"] = sim_str(group.deposit_bank_id.c_str());
 			// R2b1 (fix A1): divida POR CREDOR. Chave aditiva do v44,
 			// ordenada por `bank_id` (o vetor ja' e' mantido ordenado; a
@@ -866,7 +882,8 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			// ordem). Sem claims (save legado) a chave sai vazia e a
 			// migracao do load reconstroi.
 			Array claims = make_array();
-			write_bank_claims(claims, group.debt_claims);
+			write_bank_claims(claims, group.debt_claims,
+				"groups[*].debt_claims[*].principal");
 			entry["debt_claims"] = claims;
 		}
 		Array by_host = make_array();
@@ -2619,7 +2636,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// §19 (W2): prefeitura em operação (bloco próprio). Save v13 anterior ao W2
 	// não tem a chave: fica sem repasse calibrado e sem obra, que é o estado
 	// honesto (a próxima carga dos JSON preenche revenue_pct_gdp).
-	city::read_city_gov(ws, data);
+	city::read_city_gov(ws, data, version);
 
 	// §19 W3 — estado do mercado de moradia (bloco `housing`, aditivo). Save
 	// anterior ao W3 não tem a chave: os campos ficam no padrão (0 = mercado

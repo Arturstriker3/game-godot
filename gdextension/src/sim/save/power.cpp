@@ -28,7 +28,7 @@ void write(Dictionary& data, const WorldState& ws) {
 	// o mesmo hash (sem estado "isolado" inventado no load).
 	if (ws.power_ready) {
 		Dictionary block = make_object();
-		money_to_save(block["cash"], ws.power_cash);
+		money_to_save(block["cash"], ws.power_cash, "power.cash");
 		block["ready"] = ws.power_ready;
 		// Usinas privadas: bloco ADITIVO só com a flag ligada. Save OFF não
 		// ganha chave alguma (byte-idêntico).
@@ -48,12 +48,16 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["role"] = sim_str(company.role.c_str());
 				entry["kind"] = sim_str(company.kind.c_str());
 				entry["slot"] = company.slot;
-				money_to_save(entry["cash"], company.cash);
-				money_to_save(entry["revenue_total"], company.revenue_total);
-				money_to_save(entry["cost_total"], company.cost_total);
+				money_to_save(entry["cash"],
+					company.cash, "power.energy_companies[*].cash");
+				money_to_save(entry["revenue_total"],
+					company.revenue_total, "power.energy_companies[*].revenue_total");
+				money_to_save(entry["cost_total"],
+					company.cost_total, "power.energy_companies[*].cost_total");
 				money_to_save(entry["last_day_revenue"],
-					company.last_day_revenue);
-				money_to_save(entry["last_day_cost"], company.last_day_cost);
+					company.last_day_revenue, "power.energy_companies[*].last_day_revenue");
+				money_to_save(entry["last_day_cost"],
+					company.last_day_cost, "power.energy_companies[*].last_day_cost");
 				entry["last_invest_day"] = company.last_invest_day;
 				companies.append(entry);
 			}
@@ -154,7 +158,7 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["served_ratio"] = saved_city.power_served_ratio;
 			entry["power_price"] = saved_city.power_price;
 			money_to_save(entry["power_cost_industry"],
-				saved_city.power_cost_industry);
+				saved_city.power_cost_industry, "power.cities[*].power_cost_industry");
 			entry["power_cost_per_value"] =
 				saved_city.power_cost_per_value;
 			// T2 (ON): estado de composicao/elasticidade do dia. So' escrito
@@ -195,7 +199,7 @@ void write(Dictionary& data, const WorldState& ws) {
 			// B1: caixa proprio da usina. So' com `power_fuel` (OFF mantem o
 			// save do caminho anterior byte-identico).
 			if (ws.power_fuel) {
-				money_to_save(entry["cash"], plant.cash);
+				money_to_save(entry["cash"], plant.cash, "power.plants[*].cash");
 			}
 			entry["built_day"] = plant.built_day;
 			entry["initial"] = plant.initial;
@@ -228,7 +232,8 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["average_cost"] = grid.average_cost;
 			entry["tariff"] = grid.tariff;
 			entry["scarcity_pass"] = grid.scarcity_pass;
-			money_to_save(entry["retail_margin"], grid.retail_margin);
+			money_to_save(entry["retail_margin"],
+				grid.retail_margin, "power.grids.*.retail_margin");
 			entry["demand_mwh"] = grid.demand_mwh;
 			entry["served_mwh"] = grid.served_mwh;
 			entry["ration_days"] = grid.ration_days;
@@ -242,8 +247,10 @@ void write(Dictionary& data, const WorldState& ws) {
 			// E5 (save v36): ledger do comércio do dia.
 			entry["import_mwh"] = grid.import_mwh;
 			entry["export_mwh"] = grid.export_mwh;
-			money_to_save(entry["import_value"], grid.import_value);
-			money_to_save(entry["export_value"], grid.export_value);
+			money_to_save(entry["import_value"],
+				grid.import_value, "power.grids.*.import_value");
+			money_to_save(entry["export_value"],
+				grid.export_value, "power.grids.*.export_value");
 			entry["interconnect_count"] = grid.interconnect_count;
 			// D-122 (v38): curtailment do dia (MWh) para o status/round-trip.
 			entry["curtailment_mwh"] = grid.curtailment_mwh;
@@ -273,13 +280,15 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["contract_flow_mwh"] = line.contract_flow_mwh;
 			entry["contract_sent_mwh"] = line.contract_sent_mwh;
 			entry["contract_price"] = line.contract_price;
-			money_to_save(entry["contract_value"], line.contract_value);
+			money_to_save(entry["contract_value"],
+				line.contract_value, "power.interconnects[*].contract_value");
 			entry["importer_today"] = sim_str(line.importer_today.c_str());
 			entry["exporter_today"] = sim_str(line.exporter_today.c_str());
 			entry["flow_mwh"] = line.flow_mwh;
 			entry["sent_mwh"] = line.sent_mwh;
 			entry["price"] = line.price;
-			money_to_save(entry["value"], line.value);
+			money_to_save(entry["value"],
+				line.value, "power.interconnects[*].value");
 			interconnects.append(entry);
 		}
 		block["interconnects"] = interconnects;
