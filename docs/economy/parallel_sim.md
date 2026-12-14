@@ -198,7 +198,18 @@ Preço, quantidade (t, MWh, pessoas), tons, `M0`-adjacentes em razão e índices
   `scratch[construção × produto]`, `scratch[nação]`);
 - a soma acontece numa **passada serial única**, em ordem crescente de índice
   (`services.cpp:64`, `income.cpp:827`, `raw.cpp:100`);
-- o `scratch` é **pré-dimensionado** no build do mundo (nada de `new` no laço).
+- o `scratch` é **pré-dimensionado** no build do mundo (nada de `new` no laço);
+- **estado de ponto flutuante**: as workers herdam o control word x87 e o
+  MXCSR da thread que criou o `ThreadPool` (`threading_detail`). No
+  MinGW/Windows as threads novas nascem com precisão x87 de 53 bits (0x027F)
+  contra 64 bits (0x037F) da principal; `long double` (usado por
+  `split_largest_remainder`) arredondava diferente no worker e quebrava
+  save/status entre N=1 e N>1 mesmo com pesos idênticos;
+- fases que pagam/consultam **banco** (`labor`, `services`) agrupam cidades por
+  nação (`cities_by_nation` em ordem de índice dentro da nação): o `Bank` é
+  compartilhado só dentro da nação e a ordem do loop serial é preservada;
+- diag global de Maslow (`ws_.maslow_diag`) e coleta ao Tesouro na renda são
+  acumulados por cidade em `CityAccumScratch` e reduzidos na passada serial.
 
 Isso mantém o resultado independente de `N` mesmo onde a aritmética é `double`.
 
@@ -317,10 +328,14 @@ Para cada fase, nesta ordem, em um commit próprio:
 2. Introduzir `scratch` por unidade + redução ordenada + a passada paralela,
    mantendo o **caminho serial idêntico com `N=1`**.
 3. **Prova de mundo idêntico** (a mesma condição das levas anteriores):
-   - `trajectory_sha256` do probe de **10 d** igual a `N=1` em `N=2, 4, 8`;
-   - `save` (`to_snapshot`) e `status` (`get_status`) com **SHA-256 iguais**
-     aos de `N=1` (é o que torna "byte-idêntico" verificável: 17 campos por dia
-     em `tools/trajectory_digest.gd:68-86`, hash em `:226-232`);
+   - **os TRÊS hashes** do probe de **10 d** iguais a `N=1` em `N=2, 4, 8`:
+     `trajectory_sha256`, `save_sha256` (`to_snapshot`) e `status_sha256`
+     (`get_status`) — 17 campos por dia em `tools/trajectory_digest.gd:68-86`,
+     hash em `:226-232`; **qualquer um divergente reprova a fase**;
+   - o harness c1 reporta os três no stdout (`[c1] hashes: ...`) e no JSONL de
+     resumo, e reprova (exit != 0) quando recebe a referência por
+     `--expect-trajectory-sha=`, `--expect-save-sha=` e
+     `--expect-status-sha=` (ou `OGS_C1_EXPECT_*_SHA`);
    - o teste C++ do bloco (`gdextension/tests/test_*`) continua verde;
    - uma vez por leva, `determinism_cross_process_test` (dois processos);
    - **build padrão das provas: Release** (§10.6) — a fase 0 provou trajetória
@@ -491,7 +506,7 @@ Testes a rodar em **cada** passo do rollout (§5.2), e só eles:
 
 | Mudança | Verificação |
 |---|---|
-| fase P/PN nova | probe 10 d com hash em `N=1,2,4,8` + teste C++ do bloco |
+| fase P/PN nova | probe 10 d com **trajectory + save + status** iguais em `N=1,2,4,8` (c1 `--expect-*-sha` reprova se qualquer um divergir) + teste C++ do bloco |
 | contrato C++↔GDScript (flag nova) | `economy_integration_test`, `economy_ai_test` |
 | regra de longo prazo tocada | `economy_long_run_test` (só se mexer em acumulação) |
 | fecho da leva | `determinism_cross_process_test` + perf Release 3× |

@@ -126,6 +126,8 @@ struct Result {
 	std::vector<double> spread_samples;
 	std::size_t transit = 0;
 	std::size_t orders = 0;
+	double port_blocked_total = 0.0;
+	double seller_port_used = 0.0;
 };
 
 Result run_world(int threads, bool arb_sell) {
@@ -147,6 +149,84 @@ Result run_world(int threads, bool arb_sell) {
 	out.spread_samples = stats.spread_samples;
 	out.transit = world.ws.in_transit.size();
 	out.orders = world.ws.last_orders.size();
+	for (const auto& row : world.core.port_blocked_by_nation()) {
+		out.port_blocked_total += row.second;
+	}
+	out.seller_port_used = world.ws.ports.empty()
+		? 0.0 : world.ws.ports[0].used_today_t;
+	return out;
+}
+
+// FASE 3 MT + QA: caso de cais PARCIAL no fast-fail da arbitragem. Vendedor
+// e comprador em massas de terra diferentes, com portos presentes mas o cais
+// do vendedor limitado a 5 t/dia: o fast-fail do ACT detecta `limit < amount`
+// e cai no `settle_shipment` (que aplica o bloqueio parcial no mapa de cais e
+// consome o restante). Tem de ser identico em 1 e 4 threads.
+Result run_partial_port(int threads) {
+	ogs::test::PocketWorld world;
+	const int timber = world.product("timber");
+	REQUIRE(timber >= 0);
+	seed_cash(world, 1000000.0);
+	world.ws.external_rework.national_layer = true;
+	world.ws.external_rework.freight_owner = true;
+	world.ws.external_rework.world_trade = true;
+	world.ws.external_rework.port_budget = true;
+	world.ws.prices_rework.arbitrage = true;
+	world.ws.prices_rework.arb_sell = false;
+	world.ws.cities[0].center = {0.0, 0.0};
+	world.ws.cities[0].landmass = "L1";
+	world.ws.cities[1].center = {2000.0, 0.0};
+	world.ws.cities[1].landmass = "L2";
+	// Reconstroi a tabela de massas (L2 entra) e os indices das cidades.
+	world.core.rebuild_indexes(true);
+	ogs::Port seller_port;
+	seller_port.id = "P_L1";
+	seller_port.name = "Porto L1";
+	seller_port.nation = "AAA";
+	seller_port.landmass = "L1";
+	seller_port.center = {0.0, 0.0};
+	seller_port.host_city = "AGRA";
+	seller_port.capacity_t_per_day = 5.0;
+	ogs::Port buyer_port;
+	buyer_port.id = "P_L2";
+	buyer_port.name = "Porto L2";
+	buyer_port.nation = "AAA";
+	buyer_port.landmass = "L2";
+	buyer_port.center = {2000.0, 0.0};
+	buyer_port.host_city = "PORTUS";
+	buyer_port.capacity_t_per_day = 100.0;
+	world.ws.ports.push_back(seller_port);
+	world.ws.ports.push_back(buyer_port);
+	// `prologue()` so' refaz o indice de construcoes; as massas de terra das
+	// cidades mudaram depois do PocketWorld, entao o rebuild completo aqui e'
+	// o que da' `landmass_index` distintos (L1 != L2) e faz a rota ser
+	// maritima (sem isso o teste shipa por terra e nao toca o cais).
+	world.core.rebuild_indexes(true);
+	world.ws.cities[0].markets[timber].stock = 30.0;
+	world.ws.cities[0].markets[timber].price = 20.0;
+	world.ws.cities[1].markets[timber].stock = 0.0;
+	world.ws.cities[1].markets[timber].price = 100.0;
+	world.core.prologue();
+	world.ws.cities[1].markets[timber].effective = 20.0;
+	world.ws.cities[1].markets[timber].demand = 0.0;
+	world.core.set_sim_threads(threads);
+	world.core.trade_arbitrage();
+	Result out;
+	out.digest = ogs::test::digest(world.ws, world.core);
+	const ogs::ArbStats& stats = world.core.arb_stats();
+	out.shipments = stats.shipments + stats.sell_shipments;
+	out.tons = stats.tons + stats.sell_tons;
+	out.value = stats.value + stats.sell_value;
+	out.guard_blocked = stats.guard_blocked
+		+ stats.sell_guard_blocked;
+	out.reference = stats.reference;
+	out.transit = world.ws.in_transit.size();
+	out.orders = world.ws.last_orders.size();
+	for (const auto& row : world.core.port_blocked_by_nation()) {
+		out.port_blocked_total += row.second;
+	}
+	out.seller_port_used = world.ws.ports.empty()
+		? 0.0 : world.ws.ports[0].used_today_t;
 	return out;
 }
 
@@ -176,4 +256,22 @@ TEST_CASE("FASE 3 MT: arbitragem compra THINK/ACT deterministico em 1 e 4 thread
 		CHECK(one.transit == four.transit);
 		CHECK(one.orders == four.orders);
 	}
+}
+
+TEST_CASE("FASE 3 MT: fast-fail de cais parcial deterministico em 1 e 4 threads") {
+	const Result one = run_partial_port(1);
+	const Result four = run_partial_port(4);
+	// O cais do vendedor limita o lote a 5 t e o resto (15 t) fica bloqueado.
+	CHECK(one.shipments > 0);
+	CHECK(one.tons > 0.0);
+	CHECK(one.tons < 20.0);
+	CHECK(one.port_blocked_total > 0.0);
+	CHECK(one.seller_port_used > 0.0);
+	CHECK(one.digest == four.digest);
+	CHECK(one.shipments == four.shipments);
+	CHECK(one.tons == four.tons);
+	CHECK(one.value == four.value);
+	CHECK(one.port_blocked_total == four.port_blocked_total);
+	CHECK(one.seller_port_used == four.seller_port_used);
+	CHECK(one.orders == four.orders);
 }

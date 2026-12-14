@@ -54,15 +54,16 @@ void SimCore::phase_services() {
 	// comida) é o que o serial usava no `finance_base` da abertura; guardamos
 	// por cidade para a 2ª passada reproduzir exatamente o mesmo valor.
 	std::vector<double> savings_surplus_scratch(ws_.cities.size(), 0.0);
+	// `services_day` paga insumos via `service_pay`, que pode sacar claims do
+	// `Bank` da nacao; agrupar por nacao preserva a ordem do loop serial e
+	// impede leitura/escrita concorrente do mesmo banco entre threads.
 	auto process_city = [this, &foreign_scratch, &savings_surplus_scratch](
-			std::size_t begin, std::size_t end) {
-		for (std::size_t city_index = begin; city_index < end; ++city_index) {
-			services_day(ws_.cities[city_index],
-				&foreign_scratch[city_index * kMaxServiceSectors],
-				savings_surplus_scratch[city_index]);
-		}
+			std::size_t city_index) {
+		services_day(ws_.cities[city_index],
+			&foreign_scratch[city_index * kMaxServiceSectors],
+			savings_surplus_scratch[city_index]);
 	};
-	pool().parallel_for(ws_.cities.size(), process_city, kPhaseServices);
+	parallel_for_cities_by_nation(process_city, kPhaseServices);
 
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {

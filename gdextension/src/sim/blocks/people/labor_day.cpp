@@ -37,8 +37,12 @@ void SimCore::phase_labor() {
 	if (ws_.services_demand && !ws_.services_demand_ready) {
 		seed_services_demand();
 	}
-	auto process_city = [this](std::size_t begin, std::size_t end) {
-		for (std::size_t city_index = begin; city_index < end; ++city_index) {
+	// `firm_pay`/`service_pay` podem sacar claims do banco da nacao
+	// (`deposit::withdraw_city`) e ler `covered` do mesmo `Bank`; por isso o
+	// trabalho e' agrupado por nacao (cidades em ordem de indice dentro da
+	// nacao), preservando a ordem do loop serial e isolando bancos de nacoes
+	// diferentes.
+	auto process_city = [this](std::size_t city_index) {
 			City& city = ws_.cities[city_index];
 			const std::vector<int>& local_buildings =
 				ws_.buildings_by_city[city_index];
@@ -131,9 +135,8 @@ void SimCore::phase_labor() {
 					}
 				}
 			}
-		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city, kPhaseLabor);
+	parallel_for_cities_by_nation(process_city, kPhaseLabor);
 
 	// C4 (D-110) + D-105 + D-111: com o juro da safra LIGADO (default do jogo
 	// desde a D-111), o valor que o envelope desconta da lavoura deixa de ser

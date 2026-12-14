@@ -3,13 +3,19 @@
 // C++ puro (so STL) - nada de godot_cpp. Usado SOMENTE dentro do tick (que ja
 // roda sob o mutex do writer); nunca a partir de get_status.
 //
-// Particao ESTATICA e contigua por cidade: [0, n) e dividido em ate
-// `thread_count()` blocos e cada worker (mais a thread chamadora) processa o
-// seu. As fases paralelas escrevem apenas na cidade "dona" do bloco, entao o
-// resultado independe de N e e bit-identico ao serial - nada de work-stealing,
-// nada de std::execution, nada de atomic<double> (dinheiro nunca e somado em
-// acumulador compartilhado; a reducao, quando existe, roda em ordem fixa numa
-// passada serial separada).
+// Particao FIXA e contigua em blocos de [0, n): ha no maximo
+// `thread_count()` blocos contiguos e cada bloco e reivindicado por um worker
+// (ou pela thread chamadora) ate esgotar. A atribuicao de bloco a thread e
+// dinamica (o worker que termina pega o proximo bloco), mas o resultado nao
+// depende dela: as fases paralelas escrevem apenas na cidade "dona" do bloco e
+// toda reducao roda em ordem fixa numa passada serial separada - nada de
+// work-stealing de unidade, nada de std::execution, nada de atomic<double>.
+//
+// Estado de ponto flutuante: as workers herdam o control word x87 e o MXCSR da
+// thread que construiu o pool. Sem isso, no MinGW/Windows as threads novas
+// nascem com precisao x87 de 53 bits (0x027F) enquanto a thread principal roda
+// com 64 bits (0x037F); `long double` (usado por `split_largest_remainder`)
+// arredondava diferente no worker e quebrava o determinismo N=1 vs N>1.
 //
 // Medicao (docs/economy/parallel_sim.md sec 6): com o profiler LIGADO
 // (`OGS_PROFILING` + toggle de runtime), `parallel_for` atribui a fase
@@ -22,12 +28,61 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
 
 namespace ogs {
+
+namespace threading_detail {
+
+// Estado de controle de ponto flutuante da thread criadora. No x86/x64 o
+// control word x87 (precisao/arredondamento) e o MXCSR sao por thread; o
+// runtime do Windows/MinGW deixa threads novas em 53 bits (0x027F) mesmo quando
+// a thread principal usa 64 bits (0x037F). Copiar o estado da criadora para
+// cada worker mantem `long double` bit-identico entre serial e paralelo.
+struct FpControl {
+	std::uint16_t x87_control_word = 0;
+	std::uint32_t mxcsr = 0;
+	bool valid_x87 = false;
+	bool valid_mxcsr = false;
+};
+
+inline FpControl capture_fp_control() {
+	FpControl state;
+#if (defined(__i386__) || defined(__x86_64__) || defined(_M_IX86) \
+		|| defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+	unsigned short cw = 0;
+	__asm__ __volatile__("fnstcw %0" : "=m"(cw));
+	state.x87_control_word = cw;
+	state.valid_x87 = true;
+	unsigned int mx = 0;
+	__asm__ __volatile__("stmxcsr %0" : "=m"(mx));
+	state.mxcsr = mx;
+	state.valid_mxcsr = true;
+#endif
+	return state;
+}
+
+inline void apply_fp_control(const FpControl& state) {
+#if (defined(__i386__) || defined(__x86_64__) || defined(_M_IX86) \
+		|| defined(_M_X64)) && (defined(__GNUC__) || defined(__clang__))
+	if (state.valid_x87) {
+		const unsigned short cw = state.x87_control_word;
+		__asm__ __volatile__("fldcw %0" : : "m"(cw));
+	}
+	if (state.valid_mxcsr) {
+		const unsigned int mx = state.mxcsr;
+		__asm__ __volatile__("ldmxcsr %0" : : "m"(mx));
+	}
+#else
+	(void)state;
+#endif
+}
+
+}  // namespace threading_detail
 
 // Mundo pequeno demais para valer a pena acordar as threads do pool. O cenario
 // de validacao AGRIA/PORTUS (2 cidades) e mundos de teste continuam seriais,
@@ -36,7 +91,9 @@ inline constexpr std::size_t kThreadPoolMinCities = 256;
 
 class ThreadPool {
 public:
-	explicit ThreadPool(int threads) : threads_(std::max(1, threads)) {
+	explicit ThreadPool(int threads)
+			: threads_(std::max(1, threads)),
+			  fp_control_(threading_detail::capture_fp_control()) {
 		// threads_ - 1 workers; a thread chamadora tambem trabalha.
 		workers_.reserve(static_cast<std::size_t>(std::max(0, threads_ - 1)));
 		for (int i = 1; i < threads_; ++i) {
@@ -236,6 +293,7 @@ private:
 #endif
 	}
 	void worker_loop(int worker_index) {
+		threading_detail::apply_fp_control(fp_control_);
 		std::size_t seen_generation = 0;
 		for (;;) {
 #if defined(OGS_PROFILING)
@@ -288,6 +346,7 @@ private:
 	}
 
 	int threads_;
+	threading_detail::FpControl fp_control_;
 	std::vector<Worker> workers_;
 	std::mutex mutex_;
 	std::condition_variable cv_;

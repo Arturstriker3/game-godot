@@ -590,6 +590,12 @@ var _profile_jsonl := ""
 # FASE 0 MT (medicao): override de threads do pool (`--threads=N` /
 # OGS_C1_THREADS). 0/nada = o default historico do harness (1).
 var _sim_threads_override := 0
+# FASE MT (gate de determinismo, docs/economy/parallel_sim.md sec 5.2): hashes
+# esperados de outra execucao (ex.: N=1). Se qualquer um divergir o run reprova
+# com exit != 0. Vazio = nao gateia aquele hash.
+var _expect_trajectory_sha := ""
+var _expect_save_sha := ""
+var _expect_status_sha := ""
 var _cotton_farms: Dictionary = {}
 var _cotton_counts: Array = []
 var _cotton_prices: Array = []
@@ -700,6 +706,15 @@ func _init() -> void:
 		_profile_jsonl = OS.get_environment("OGS_PROFILE_JSONL")
 	if OS.get_environment("OGS_C1_THREADS") != "":
 		_sim_threads_override = maxi(0, int(OS.get_environment("OGS_C1_THREADS")))
+	if OS.get_environment("OGS_C1_EXPECT_TRAJECTORY_SHA") != "":
+		_expect_trajectory_sha = \
+			OS.get_environment("OGS_C1_EXPECT_TRAJECTORY_SHA").strip_edges()
+	if OS.get_environment("OGS_C1_EXPECT_SAVE_SHA") != "":
+		_expect_save_sha = \
+			OS.get_environment("OGS_C1_EXPECT_SAVE_SHA").strip_edges()
+	if OS.get_environment("OGS_C1_EXPECT_STATUS_SHA") != "":
+		_expect_status_sha = \
+			OS.get_environment("OGS_C1_EXPECT_STATUS_SHA").strip_edges()
 	# FASE 1 MT: `OGS_THREADS=N` (docs/economy/parallel_sim.md sec 5.1) vale
 	# quando o harness nao recebeu override proprio; ausente mantem 1.
 	if _sim_threads_override <= 0 and OS.get_environment("OGS_THREADS") != "":
@@ -945,6 +960,13 @@ func _init() -> void:
 				or arg.split("=", true, 1)[1] != "0"
 		elif arg.begins_with("--threads="):
 			_sim_threads_override = maxi(0, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--expect-trajectory-sha="):
+			_expect_trajectory_sha = \
+				arg.split("=", true, 1)[1].strip_edges()
+		elif arg.begins_with("--expect-save-sha="):
+			_expect_save_sha = arg.split("=", true, 1)[1].strip_edges()
+		elif arg.begins_with("--expect-status-sha="):
+			_expect_status_sha = arg.split("=", true, 1)[1].strip_edges()
 		elif arg.begins_with("--profile-jsonl="):
 			_profile_jsonl = arg.split("=", true, 1)[1]
 			_profile_on = true
@@ -6330,16 +6352,48 @@ func _run() -> void:
 			% [bank_money_posttick_min, bank_money_last_day])
 		quit(1)
 		return
+	# FASE MT (sec 5.2): os TRES hashes (trajectory + save + status) sao o
+	# criterio de determinismo. Reporta sempre no stdout; com `--expect-*-sha`
+	# (ou OGS_C1_EXPECT_*_SHA) compara com a referencia e reprova se qualquer
+	# um divergir.
+	var _need_hashes := _prof_active \
+		or _expect_trajectory_sha != "" or _expect_save_sha != "" \
+		or _expect_status_sha != ""
+	var _final_save_sha := ""
+	var _final_status_sha := ""
+	if _need_hashes:
+		_final_status_sha = _sha256_text(JSON.stringify(status_final))
+		if sim.has_method("to_snapshot"):
+			_final_save_sha = _sha256_text(JSON.stringify(sim.to_snapshot()))
+	out["save_sha256"] = _final_save_sha
+	out["status_sha256"] = _final_status_sha
+	var _hash_gate_failed := false
+	print("[c1] hashes: trajectory=%s save=%s status=%s"
+		% [trajectory, _final_save_sha, _final_status_sha])
+	if _expect_trajectory_sha != "" \
+			and trajectory != _expect_trajectory_sha:
+		print("[c1] FALHA hash gate: trajectory=%s esperado=%s"
+			% [trajectory, _expect_trajectory_sha])
+		_hash_gate_failed = true
+	if _expect_save_sha != "" and _final_save_sha != _expect_save_sha:
+		print("[c1] FALHA hash gate: save=%s esperado=%s"
+			% [_final_save_sha, _expect_save_sha])
+		_hash_gate_failed = true
+	if _expect_status_sha != "" \
+			and _final_status_sha != _expect_status_sha:
+		print("[c1] FALHA hash gate: status=%s esperado=%s"
+			% [_final_status_sha, _expect_status_sha])
+		_hash_gate_failed = true
+	if _hash_gate_failed:
+		out["gate_ok"] = false
+	out["hash_gate_failed"] = _hash_gate_failed
 	# FASE 0 MT: linha de resumo do JSONL (totais, hashes e metadados).
 	if _prof_active and _prof_jsonl_file != null and _prof_detail_supported:
 		var _hash_block := {
 			"trajectory_sha256": trajectory,
-			"save_sha256": "",
-			"status_sha256": _sha256_text(JSON.stringify(status_final)),
+			"save_sha256": _final_save_sha,
+			"status_sha256": _final_status_sha,
 		}
-		if sim.has_method("to_snapshot"):
-			_hash_block["save_sha256"] = \
-				_sha256_text(JSON.stringify(sim.to_snapshot()))
 		var _denom := float(maxi(1, _prof_days_emitted))
 		var _phases_per_day: Dictionary = {}
 		for key: Variant in _prof_phases_total:
@@ -6499,10 +6553,11 @@ func _run() -> void:
 	# Gate de fecho (R6): um dia travado ou uma violação do invariante REPROVA.
 	# `final_day < days` significa que o mundo não mediu o que foi pedido; não
 	# há "OK" por ter iterado o laço `days` vezes.
-	if stalled > 0 or violation_count > 0:
-		print("[c1] FALHA: gate de conservação reprovado — travados=%d "
-			% stalled + "violações=%d último_dia=%d/%d"
-			% [violation_count, int(out["final_day"]), _days])
+	if stalled > 0 or violation_count > 0 or _hash_gate_failed:
+		print("[c1] FALHA: gate de conservação/determinismo reprovado — "
+			+ "travados=%d violações=%d hash_gate_failed=%s último_dia=%d/%d"
+			% [stalled, violation_count, str(_hash_gate_failed),
+				int(out["final_day"]), _days])
 		quit(1)
 		return
 	print("[c1] OK: %d d medidos" % _days)
