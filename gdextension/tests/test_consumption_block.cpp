@@ -272,6 +272,41 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 		== Approx(stratum_savings_total(city.pop)));
 }
 
+TEST_CASE("consumo: subsidio local de comida so' devolve o caixa efetivo") {
+	// D-142: o top-up local sai do contador publico e entra nas familias; o
+	// que sobrar em caixa depois da compra volta ao contador. O estorno tem
+	// de ser o EFETIVO (limitado ao caixa), nunca o top-up inteiro: antes o
+	// contador era restaurado por inteiro mesmo quando o caixa pos-comida era
+	// menor, criando dinheiro na fase de renda (drift 391,5893 no dia 37).
+	ogs::test::BlockWorld world("consume_1c.json");
+	ogs::City& city = world.city("CONS");
+	city.pop.wage_income = 0.0;
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		city.pop.wage_income_by_level[level] = ogs::Money{};
+	}
+	// Sem renda externa e sem poupanca: o caixa antes da cesta e' zero, e o
+	// deficit local e' financiado pelo orcamento publico (top-up local).
+	city.external_income_index = 0.0;
+	city.pop.savings = ogs::Money{};
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		city.pop.stratum_savings[s] = ogs::Money{};
+	}
+	city.government_budget = ogs::port_to_money(1000.0);
+	const ogs::Money money_before = ogs::port_to_money(
+		world.core.money_total());
+	world.core.phase_income();
+	const ogs::Money money_after = ogs::port_to_money(
+		world.core.money_total());
+	// A comida foi comprada com o subsidio local.
+	REQUIRE(ogs::port_to_double(city.pop.food_spend) > 0.0);
+	// Debito do contador e credito das familias/firmas fecham no mesmo tick.
+	CHECK(money_after == money_before);
+	// O contador publico pagou exatamente o que foi gasto em comida.
+	const double spent = ogs::port_to_double(city.pop.food_spend);
+	CHECK(ogs::port_to_double(city.government_budget)
+		== Approx(1000.0 - spent).epsilon(1e-9));
+}
+
 TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
 	ogs::test::BlockWorld world("consume_1c.json");
 	world.core.set_day0_realistic(true);

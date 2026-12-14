@@ -612,9 +612,17 @@ void SimCore::phase_income() {
 			// caixa dos quintis ja' esta' alinhado ao tick) e o governo
 			// recebe o MESMO `Money`.
 			const Money topup_money = port_to_money(food_topup_local);
-			const Money cash_money = port_to_money(std::max(0.0, cash_total()));
-			Money left = topup_money.ticks < cash_money.ticks
+			// D-142: o estorno e' limitado ao EFETIVO que sobrou em caixa
+			// (floor em ticks), nunca ao top-up inteiro. Antes, quando o caixa
+			// pos-comida era menor que o top-up, o contador recebia o top-up
+			// cheio e as familias perdiam so' o caixa restante: a diferenca
+			// ficava no `money_total` (drift 391,5893/dia a partir do dia 37
+			// do gate 90 d).
+			const Money cash_money = port_to_money_floor(
+				std::max(0.0, cash_total()));
+			const Money refundable = topup_money.ticks < cash_money.ticks
 				? topup_money : cash_money;
+			Money left = refundable;
 			for (int s = 0; s < kIncomeStrata && left.ticks > 0; ++s) {
 				int top = 0;
 				for (int t = 1; t < kIncomeStrata; ++t) {
@@ -622,7 +630,7 @@ void SimCore::phase_income() {
 						top = t;
 					}
 				}
-				const Money available = port_to_money(
+				const Money available = port_to_money_floor(
 					std::max(0.0, cash[top]));
 				const Money take = available.ticks < left.ticks
 					? available : left;
@@ -630,7 +638,7 @@ void SimCore::phase_income() {
 					- port_to_double(take));
 				left -= take;
 			}
-			const Money refunded = topup_money - left;
+			const Money refunded = refundable - left;
 			if (refunded.ticks > 0) {
 				city.government_budget += refunded;
 				pop.transfers -= port_to_double(refunded);
