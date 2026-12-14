@@ -30,15 +30,13 @@ namespace {
 
 // Credita as famílias na mesma camada (dividendo do banco privado): entra no
 // estrato mais alto (são os donos do banco no modelo) e a escalar acompanha.
-void credit_households(Pop& pop, double amount) {
-	if (!(amount > 0.0)) {
+// B1: o valor ja' chega em ticks; o estrato e o escalar recebem o MESMO `Money`.
+void credit_households(Pop& pop, Money amount) {
+	if (amount.ticks <= 0) {
 		return;
 	}
 	pop.stratum_savings[kIncomeStrata - 1] += amount;
-	pop.savings = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		pop.savings += std::max(0.0, pop.stratum_savings[s]);
-	}
+	pop.savings = household_savings_sum(pop);
 }
 
 // Converte um valor em âncora para a moeda do país de origem do banco
@@ -56,6 +54,55 @@ double origin_amount(const WorldState& ws, const Bank& bank, double anchor) {
 	return 0.0;
 }
 
+// B5a: quantiza `units` UMA vez e devolve o `Money` que os DOIS lados do
+// lancamento usam (debito do ledger e credito da contraparte). Clampa ao saldo
+// para o ledger nunca ficar negativo; a perda de arredondamento e' de menos de
+// 1 tick (1e-4 unidade), abaixo da tolerancia de conservacao (1e-3).
+Money b5a_take(const Money& balance, double units) {
+	Money amount = port_to_money(units);
+	if (amount.ticks < 0) {
+		amount = Money{};
+	}
+	const Money limit = balance.ticks > 0 ? balance : Money{};
+	if (amount > limit) {
+		amount = limit;
+	}
+	return amount;
+}
+
+// D-139: `floor` na grade de ticks do EFETIVO que sai de um caixa `double`.
+// O pagador nunca paga a fracao sub-tick: ela fica com ele, e o valor que os
+// dois lados lancam e' o MESMO `Money` (sem arredondar para cima, que criava
+// dinheiro quando a contraparte queimava o `Money` arredondado). A porta
+// `port_to_money_floor` absorve o ulp de uma soma em `double`.
+inline double floor_units(double units) {
+	return port_to_double(port_to_money_floor(units));
+}
+
+
+// B5b: principal do claim nunca negativo (a porta de juro exige >= 0).
+Money claim_principal(const BankLoan& claim) {
+	return claim.principal.ticks > 0 ? claim.principal : Money{};
+}
+
+// B5b (doc 3.1): claim sem principal nem atraso descarta o carry — o juro
+// nunca cobrado nao e' dinheiro e nao pode ressuscitar num claim fechado.
+void settle_carry(BankLoan& claim) {
+	if (claim.principal.ticks <= 0 && claim.arrears <= 1e-9) {
+		claim.interest_carry = 0;
+	}
+}
+
+// B5b: juro do dia pelo carry inteiro do claim. O campo e' o numerador
+// pendente (unidades de 1/D tick); a conta em 128 bits fica em MoneyCarry.
+Money accrue_interest(BankLoan& claim, double annual_rate) {
+	MoneyCarry carry;
+	carry.residual = claim.interest_carry;
+	const Money accrued = carry.accrue(claim_principal(claim), annual_rate);
+	claim.interest_carry = carry.residual;
+	return accrued;
+}
+
 void distribute_dividends(WorldState& ws, const Policy& pol) {
 	const BanksRework& br = ws.banks_rework;
 	for (auto& row : ws.banks) {
@@ -68,7 +115,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			// R2a: retém até a meta de adequação (com rampa de 24 meses) e
 			// distribui só o EXCEDENTE DE CAIXA. O dividendo debita o caixa do
 			// banco e credita o dono: transferência, nunca criação de depósito.
-			const double assets = bank.loans + bank.arrears;
+			const double assets = port_to_double(bank.loans) + bank.arrears;
 			const double current = assets > 1e-9
 				? equity(bank) / assets : 1.0;
 			const double target = bank.capital_ratio_target > 0.0
@@ -85,22 +132,28 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			// caminho de jogo nao muda; o campo deixa de ser morto.
 			const double floor = br.dividend_cash_floor_ratio
 				* total_deposits(bank);
-			const double payout = std::min(
+			double payout = std::min(
 				std::max(0.0, profit - retain),
-				std::max(0.0, bank.cash - floor));
+				std::max(0.0, port_to_double(bank.cash) - floor));
 			if (payout <= 1e-9) {
 				continue;
 			}
+			// B5a (fronteira): o dividendo e' quantizado UMA vez e o banco
+			// debita EXATAMENTE o `Money` que a contraparte credita. Antes o
+			// caixa saia em `double` cru e o Tesouro/exterior recebia o
+			// arredondado - a diferenca de meio tick ficava no `money_total`.
+			const Money payout_money = port_to_money(payout);
+			payout = port_to_double(payout_money);
 			bool credited = true;
 			if (bank.owner_kind == "state") {
 				if (treasury::enabled(ws)) {
-					treasury::collect(ws, bank.nation, payout);
+					treasury::collect_money(ws, bank.nation, payout_money);
 				} else {
 					City* city = treasury_city(ws, bank.nation);
 					if (city == nullptr) {
 						credited = false;
 					} else {
-						city->government_budget += payout;
+						city->government_budget += payout_money;
 					}
 				}
 			} else if (bank.owner_kind == "national") {
@@ -108,12 +161,12 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				if (city == nullptr) {
 					credited = false;
 				} else {
-					credit_households(city->pop, payout);
+					credit_households(city->pop, payout_money);
 				}
 			} else {
 				// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 				ws.r3.note("bank_dividend_foreign", bank.nation, payout);
-				ws.foreign_cash += payout;
+				ws.foreign_cash += payout_money;
 				// R3e: renda primaria paga ao exterior (CA -payout), financiada
 				// por X (dF = +payout).
 				bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
@@ -124,7 +177,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			if (!credited) {
 				continue;
 			}
-			bank.cash -= payout;
+			bank.cash -= payout_money;
 			bank.dividends += payout;
 			bank.last_dividend_day = ws.day;
 			continue;
@@ -137,25 +190,29 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 		}
 		// O dividendo cria o depósito do dono e reduz o patrimônio do banco:
 		// o lucro retido vira dinheiro do dono, sem destruir a identidade.
-		bank.deposits += payout;
+		// B5a: deposito criado, divida do dono e as duas pontas usam o MESMO
+		// `Money` (ticks); o caminho de estorno debita o mesmo valor.
+		const Money created = port_to_money(payout);
+		payout = port_to_double(created);
+		bank.deposits += created;
 		if (bank.owner_kind == "state") {
 			City* city = treasury_city(ws, bank.nation);
 			if (city == nullptr) {
-				bank.deposits -= payout;
+				bank.deposits -= created;
 				continue;
 			}
-			city->government_budget += payout;
+			city->government_budget += created;
 		} else if (bank.owner_kind == "national") {
 			City* city = treasury_city(ws, bank.nation);
 			if (city == nullptr) {
-				bank.deposits -= payout;
+				bank.deposits -= created;
 				continue;
 			}
-			credit_households(city->pop, payout);
+			credit_households(city->pop, created);
 		} else {
 			// R3.0 (sonda): dividendo/remessa paga ao dono estrangeiro.
 			ws.r3.note("bank_dividend_foreign", bank.nation, payout);
-			ws.foreign_cash += payout;
+			ws.foreign_cash += created;
 			// R3e: renda primaria paga ao exterior (CA -payout; dF = +payout).
 			bop::note_x(ws, bank.nation, "income_paid_abroad", payout,
 				-payout, 0.0);
@@ -181,8 +238,8 @@ double city_business_daily_cost(const WorldState& ws, std::size_t city_index) {
 			const Building& building =
 				ws.buildings[static_cast<std::size_t>(bi)];
 			if (building.owner == "private" || building.owner == "state") {
-				cost += std::max(0.0, building.paid_wages)
-					+ std::max(0.0, building.paid_opex);
+				cost += std::max(0.0, port_to_double(building.paid_wages))
+					+ std::max(0.0, port_to_double(building.paid_opex));
 			}
 		}
 	}
@@ -204,15 +261,26 @@ GroupPaid pay_group_capped(WorldState& ws, Group& group, double value,
 	if (!(value > 0.0)) {
 		return out;
 	}
-	const double cash_room = std::min(std::max(0.0, group.cash),
-		std::max(0.0, cash_cap));
-	out.cash = std::min(value, cash_room);
-	group.cash -= out.cash;
-	const double need = value - out.cash;
+	// D-139 (leva 2): o caixa do grupo e' `Money`; o pedido e o teto quantizam
+	// UMA vez (floor) e o debito move o MESMO `Money` que o chamador usa.
+	const Money want = port_to_money_floor(value);
+	if (want.ticks <= 0) {
+		return out;
+	}
+	const Money cash_room = std::min(std::max(Money{}, group.cash),
+		std::max(Money{}, port_to_money_floor(cash_cap)));
+	const Money cash_part = std::min(want, cash_room);
+	out.cash = port_to_double(cash_part);
+	group.cash -= cash_part;
+	const double need = port_to_double(want) - out.cash;
 	if (need > 1e-9) {
 		out.claim = deposit::withdraw_group(ws, group, need);
 		// withdraw_group credita o caixa do pagador; o pagamento debita.
-		group.cash = std::max(0.0, group.cash - out.claim);
+		const Money claim_ticks = port_to_money_floor(out.claim);
+		group.cash -= claim_ticks;
+		if (group.cash.ticks < 0) {
+			group.cash = Money{};
+		}
 	}
 	return out;
 }
@@ -230,9 +298,13 @@ double pay_city_sub(WorldState& ws, City& city, bool firm, double value,
 	if (!(value > 0.0)) {
 		return 0.0;
 	}
-	const double sub = firm ? std::max(0.0, city.firm_sub)
-		: std::max(0.0, city.service_sub);
-	const double cash = std::min({ value, sub, std::max(0.0, cash_cap) });
+	const double sub = firm
+		? std::max(0.0, port_to_double(city.firm_sub))
+		: std::max(0.0, port_to_double(city.service_sub));
+	// D-139: a parcela de caixa (double) sai na grade de ticks; o resto do
+	// pagamento vira claim e a queima usa o MESMO `Money`.
+	const double cash = floor_units(
+		std::min({value, sub, std::max(0.0, cash_cap)}));
 	if (cash > 0.0) {
 		if (firm) {
 			city.firm_pay(cash, City::kR1Finance);
@@ -308,7 +380,7 @@ double pay_city_liquid(WorldState& ws, City& city, double value,
 int outstanding_claims(const std::vector<BankLoan>& claims) {
 	int count = 0;
 	for (const BankLoan& claim : claims) {
-		if (claim.principal + claim.arrears > 1e-9) {
+		if (port_to_double(claim.principal) + claim.arrears > 1e-9) {
 			++count;
 		}
 	}
@@ -317,7 +389,7 @@ int outstanding_claims(const std::vector<BankLoan>& claims) {
 
 BankLoan* first_outstanding_claim(std::vector<BankLoan>& claims) {
 	for (BankLoan& claim : claims) {
-		if (claim.principal + claim.arrears > 1e-9) {
+		if (port_to_double(claim.principal) + claim.arrears > 1e-9) {
 			return &claim;
 		}
 	}
@@ -326,7 +398,7 @@ BankLoan* first_outstanding_claim(std::vector<BankLoan>& claims) {
 
 const BankLoan* first_outstanding_claim(const std::vector<BankLoan>& claims) {
 	for (const BankLoan& claim : claims) {
-		if (claim.principal + claim.arrears > 1e-9) {
+		if (port_to_double(claim.principal) + claim.arrears > 1e-9) {
 			return &claim;
 		}
 	}
@@ -341,13 +413,13 @@ const BankLoan* first_outstanding_claim(const std::vector<BankLoan>& claims) {
 // caso e' de resolucao do R2c — executar por credor tomaria o mesmo caixa
 // duas vezes. Os agregados `firm_debt`/`firm_credit_arrears` acompanham.
 void service_city_claims(WorldState& ws, std::size_t city_index,
-		const Policy& pol, double* money_delta) {
+		const Policy& pol, Money* money_delta) {
 	City& city = ws.cities[city_index];
 	const double add = std::max(0.0, city.firm_credit_rate_add);
 	// 1. Juro por credor (a taxa e' a oferta do banco do claim + premio do dia).
 	double unpaid_total = 0.0;
 	for (BankLoan& claim : city.firm_debt_claims) {
-		if (claim.principal + claim.arrears <= 1e-9) {
+		if (port_to_double(claim.principal) + claim.arrears <= 1e-9) {
 			continue;
 		}
 		const auto found = ws.banks.find(claim.bank_id);
@@ -356,26 +428,32 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		}
 		Bank& bank = found->second;
 		const double rate = loan_rate(ws, bank.nation) + claim.rate_add + add;
-		const double interest = std::max(0.0, claim.principal)
-			* std::max(0.0, rate) / kDaysPerYear;
+		// B5b: juro quantizado em ticks com carry do claim; o resto (< 1 tick)
+		// fica no devedor ate completar o tick (doc 3.1).
+		const Money accrued = accrue_interest(claim, std::max(0.0, rate));
+		const double interest = port_to_double(accrued);
 		if (interest <= 1e-12) {
 			continue;
 		}
 		const double claim_room = std::max(0.0,
 			city.firm_liquidity() - city.private_total());
+		const double deposit_room = std::max(0.0,
+			port_to_double(bank.deposits));
 		const double target = std::min({ interest,
 			std::max(0.0, city.firm_liquidity()),
-			std::max(0.0, bank.deposits) + claim_room });
+			deposit_room + claim_room });
 		double cash_paid = 0.0;
 		double claim_paid = 0.0;
 		const double paid = pay_city_liquid(ws, city, target,
-			std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+			deposit_room, &cash_paid, &claim_paid);
 		if (paid > 0.0) {
-			bank.deposits = std::max(0.0, bank.deposits - cash_paid);
-			bank.cash += claim_paid;
+			// B5a: o deposito destruido e `money_delta` usam o MESMO `Money`.
+			const Money burned = b5a_take(bank.deposits, cash_paid);
+			bank.deposits -= burned;
+			bank.cash += port_to_money(claim_paid);
 			bank.interest_income += paid;
 			if (money_delta != nullptr) {
-				*money_delta -= cash_paid;
+				*money_delta -= burned;
 			}
 		}
 		const double unpaid = std::max(0.0, interest - paid);
@@ -397,13 +475,17 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 	const double working = kWorkingCapitalDays
 		* city_business_daily_cost(ws, city_index);
 	const double excess = std::max(0.0, city.firm_liquidity() - working);
-	double budget = std::min(std::max(0.0, pol.repay_share) * excess,
-		std::max(0.0, city.firm_debt));
+	// B5b (doc 3.3): amortizacao = floor(receita x participacao); o resto fica
+	// com o pagador (nunca vira carry). B5e: o orcamento e o teto (divida
+	// agregada) sao `Money`, entao a parcela sai exata em ticks.
+	Money budget = std::min(Money::from_units_floor(
+		std::max(0.0, pol.repay_share) * excess),
+		std::max(Money{}, city.firm_debt));
 	for (BankLoan& claim : city.firm_debt_claims) {
-		if (budget <= 1e-9) {
+		if (budget.ticks <= 0) {
 			break;
 		}
-		if (claim.principal <= 1e-9) {
+		if (claim.principal.ticks <= 0) {
 			continue;
 		}
 		const auto found = ws.banks.find(claim.bank_id);
@@ -413,27 +495,40 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		Bank& bank = found->second;
 		const double claim_room = std::max(0.0,
 			city.firm_liquidity() - city.private_total());
-		const double want = std::min({ claim.principal, budget,
-			std::max(0.0, bank.deposits) + claim_room });
+		const double deposit_room = std::max(0.0,
+			port_to_double(bank.deposits));
+		const double want = std::min({ port_to_double(claim.principal),
+			port_to_double(budget), deposit_room + claim_room });
 		if (want <= 1e-9) {
 			continue;
 		}
 		double cash_paid = 0.0;
 		double claim_paid = 0.0;
 		const double repay = pay_city_liquid(ws, city, want,
-			std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+			deposit_room, &cash_paid, &claim_paid);
 		if (repay <= 1e-9) {
 			continue;
 		}
-		claim.principal = std::max(0.0, claim.principal - repay);
-		city.firm_debt = std::max(0.0, city.firm_debt - repay);
-		bank.loans = std::max(0.0, bank.loans - repay);
-		bank.deposits = std::max(0.0, bank.deposits - cash_paid);
-		bank.cash += claim_paid;
+		// B5a: principal do claim, divida agregada da cidade e ativo do banco
+		// com o MESMO `Money`; o deposito queimado fecha com `money_delta`.
+		const Money repaid = b5a_take(claim.principal, repay);
+		const double repaid_units = port_to_double(repaid);
+		claim.principal -= repaid;
+		// B5e: agregado e claim sao `Money`; baixa exata da mesma parcela.
+		city.firm_debt = city.firm_debt > repaid
+			? city.firm_debt - repaid : Money{};
+		bank.loans -= b5a_take(bank.loans, repaid_units);
+		const Money burned = b5a_take(bank.deposits, cash_paid);
+		bank.deposits -= burned;
+		bank.cash += port_to_money(claim_paid);
 		if (money_delta != nullptr) {
-			*money_delta -= cash_paid;
+			*money_delta -= burned;
 		}
-		budget -= repay;
+		budget -= repaid;
+	}
+	// B5b: claim quitado (principal + arrears == 0) descarta o carry.
+	for (BankLoan& claim : city.firm_debt_claims) {
+		settle_carry(claim);
 	}
 	// 3. Renegociacao (max. declarado) SO com um credor em aberto: com varios,
 	// a multa/capitalizacao de um claim mudaria a divida dos demais.
@@ -450,32 +545,39 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		if (found != ws.banks.end()) {
 			Bank& bank = found->second;
 			const double fee = std::max(0.0, ws.crisis.credit_penalty
-				* (single->principal + single->arrears));
+				* (port_to_double(single->principal) + single->arrears));
 			const double claim_room = std::max(0.0,
 				city.firm_liquidity() - city.private_total());
+			const double deposit_room = std::max(0.0,
+				port_to_double(bank.deposits));
 			const double target = std::min({ fee,
 				std::max(0.0, city.firm_liquidity()),
-				std::max(0.0, bank.deposits) + claim_room });
+				deposit_room + claim_room });
 			double cash_paid = 0.0;
 			double claim_paid = 0.0;
 			const double paid = pay_city_liquid(ws, city, target,
-				std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+				deposit_room, &cash_paid, &claim_paid);
 			if (paid > 0.0) {
-				bank.deposits = std::max(0.0, bank.deposits - cash_paid);
-				bank.cash += claim_paid;
+				const Money burned = b5a_take(bank.deposits, cash_paid);
+				bank.deposits -= burned;
+				bank.cash += port_to_money(claim_paid);
 				bank.interest_income += paid;
 				if (money_delta != nullptr) {
-					*money_delta -= cash_paid;
+					*money_delta -= burned;
 				}
-				ws.crisis_penalty_paid += paid;
+				// B9: acumulador em ticks (uma quantizacao no acumulador).
+				ws.crisis_penalty_paid += port_to_money(paid);
 			}
 			const double capitalized = std::max(0.0, fee - paid);
 			const double recap = single->arrears + capitalized;
-			single->principal += recap;
+			// B5a/B5e: claim, divida agregada e ativo do banco com o MESMO
+			// `Money`; o agregado sobe em ticks exatos.
+			const Money recap_money = port_to_money(recap);
+			single->principal += recap_money;
 			single->arrears = 0.0;
 			single->default_days = 0;
-			city.firm_debt += recap;
-			bank.loans += recap;
+			city.firm_debt += recap_money;
+			bank.loans += recap_money;
 			bank.arrears = std::max(0.0,
 				bank.arrears - city.firm_credit_arrears);
 			city.firm_credit_arrears = 0.0;
@@ -502,30 +604,39 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		return;
 	}
 	Bank& bank = found->second;
-	const double claim = only->principal + only->arrears;
+	const double claim = port_to_double(only->principal) + only->arrears;
 	const double claim_room = std::max(0.0,
 		city.firm_liquidity() - city.private_total());
+	const double deposit_room = std::max(0.0,
+		port_to_double(bank.deposits));
 	const double target = std::min({ claim,
 		std::max(0.0, city.firm_liquidity()),
-		std::max(0.0, bank.deposits) + claim_room });
+		deposit_room + claim_room });
 	double cash_paid = 0.0;
 	double claim_paid = 0.0;
 	const double seized = pay_city_liquid(ws, city, target,
-		std::max(0.0, bank.deposits), &cash_paid, &claim_paid);
+		deposit_room, &cash_paid, &claim_paid);
 	if (seized > 0.0) {
-		bank.deposits = std::max(0.0, bank.deposits - cash_paid);
-		bank.cash += cash_paid + claim_paid;
+		const Money burned = b5a_take(bank.deposits, cash_paid);
+		bank.deposits -= burned;
+		bank.cash += burned + port_to_money(claim_paid);
 	}
-	bank.loans = std::max(0.0, bank.loans - only->principal);
+	// B5e: o passivo local baixa o principal EXATO do claim em ticks (o banco
+	// baixa o mesmo `Money`, limitado ao proprio ativo).
+	const Money default_principal = only->principal;
+	bank.loans -= b5a_take(bank.loans,
+		port_to_double(default_principal));
 	bank.arrears = std::max(0.0, bank.arrears - only->arrears);
 	bank.writeoffs += std::max(0.0, claim - seized);
 	bank.defaults += 1;
 	bank.last_default_day = ws.day;
-	city.firm_debt = std::max(0.0, city.firm_debt - only->principal);
+	city.firm_debt = city.firm_debt > default_principal
+		? city.firm_debt - default_principal : Money{};
 	city.firm_credit_arrears = std::max(0.0,
 		city.firm_credit_arrears - only->arrears);
-	only->principal = 0.0;
+	only->principal = Money{};
 	only->arrears = 0.0;
+	settle_carry(*only);
 	only->default_days = 0;
 	city.firm_credit_default_days = 0;
 	city.firm_credit_defaults += 1;
@@ -550,15 +661,18 @@ int phase(WorldState& ws, double* bank_money_delta) {
 	// A execução do calote apenas troca depósito do grupo por caixa do banco
 	// (os dois já estão em `money_total`): não cria nem destrói dinheiro e
 	// fica FORA deste fluxo.
-	double money_delta = 0.0;
+	// D-139: o fluxo bancario do dia e' acumulado em TICKS (`Money`), nao em
+	// `double`: a soma de queimas/amortizacoes e' exata e `bank_money_today`
+	// recebe a diferenca de Money, sem uma fracao sub-tick de re-soma.
+	Money money_delta{};
 	// Sem crédito e sem posição o dia não muda: o mundo default é o mesmo.
 	bool any = false;
 	for (const auto& row : ws.banks) {
-		if (row.second.loans > 0.0 || row.second.arrears > 0.0
-				|| row.second.deposits > 0.0
-				|| row.second.deposits_funding > 0.0
+		if (row.second.loans.ticks > 0 || row.second.arrears > 0.0
+				|| row.second.deposits.ticks > 0
+				|| row.second.deposits_funding.ticks > 0
 				|| row.second.bc_borrowing > 0.0
-				|| std::abs(row.second.cash) > 1e-9) {
+				|| row.second.cash.ticks != 0) {
 			any = true;
 			break;
 		}
@@ -582,9 +696,9 @@ int phase(WorldState& ws, double* bank_money_delta) {
 	int defaults = 0;
 	for (auto& row : ws.banks) {
 		Bank& bank = row.second;
-		if (bank.loans <= 0.0 && bank.arrears <= 0.0
-				&& bank.deposits <= 0.0
-				&& bank.deposits_funding <= 0.0
+		if (bank.loans.ticks <= 0 && bank.arrears <= 0.0
+				&& bank.deposits.ticks <= 0
+				&& bank.deposits_funding.ticks <= 0
 				&& bank.bc_borrowing <= 0.0) {
 			continue;
 		}
@@ -596,14 +710,14 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			BankLoan* loan = claims
 				? find_loan_mut(group.debt_claims, bank.id) : nullptr;
 			if (claims) {
-				if (loan == nullptr
-						|| loan->principal + loan->arrears <= 1e-9) {
+				if (loan == nullptr || port_to_double(loan->principal)
+						+ loan->arrears <= 1e-9) {
 					continue;
 				}
 			} else if (lenders[index] != bank.id) {
 				continue;
 			}
-			if (loan == nullptr && group.debt <= 0.0
+			if (loan == nullptr && group.debt.ticks <= 0
 					&& group.credit_arrears <= 0.0) {
 				group.credit_default_days = 0;
 				continue;
@@ -611,8 +725,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			// R2b1: no modo claims o juro/amortizacao/calote recaem SOBRE a
 			// divida do credor visitado (o grupo pode ter dois bancos).
 			const double loan_principal = loan != nullptr
-				? std::max(0.0, loan->principal)
-				: std::max(0.0, group.debt);
+				? std::max(0.0, port_to_double(loan->principal))
+				: std::max(0.0, port_to_double(group.debt));
 			const double loan_arrears = loan != nullptr
 				? std::max(0.0, loan->arrears)
 				: std::max(0.0, group.credit_arrears);
@@ -624,38 +738,48 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			// a taxa do banco + o prêmio declarado do grupo.
 			const double group_rate = rate + loan_add
 				+ std::max(0.0, group.credit_rate_add);
-			const double interest = loan_principal * group_rate
-				/ kDaysPerYear;
+			// B5b: no modo claims o juro usa o carry do claim (doc 3.1) e o
+			// resto < 1 tick fica com o devedor; o caminho legado (sem claim)
+			// segue quantizado no dia, sem carry.
+			const Money accrued = claims
+				? accrue_interest(*loan, std::max(0.0, group_rate))
+				: port_to_money(loan_principal * group_rate / kDaysPerYear);
+			const double interest = port_to_double(accrued);
 			double paid_interest = 0.0;
 			if (claims) {
 				const GroupPaid paid = pay_group_capped(ws, group, interest,
-					std::max(0.0, bank.deposits));
+					std::max(0.0, port_to_double(bank.deposits)));
 				paid_interest = paid.total();
-				bank.deposits = std::max(0.0, bank.deposits - paid.cash);
-				bank.cash += paid.claim;
+				const Money burned = b5a_take(bank.deposits, paid.cash);
+				bank.deposits -= burned;
+				bank.cash += port_to_money(paid.claim);
 				bank.interest_income += paid_interest;
-				money_delta -= paid.cash;
+				money_delta -= burned;
 			} else {
-				paid_interest = std::min({
-					std::max(0.0, group.cash), std::max(0.0, interest),
-					std::max(0.0, bank.deposits) });
+				paid_interest = floor_units(std::min({
+					std::max(0.0, port_to_double(group.cash)),
+					std::max(0.0, interest),
+					std::max(0.0, port_to_double(bank.deposits)) }));
 				if (paid_interest > 0.0) {
-					group.cash -= paid_interest;
-					bank.deposits -= paid_interest;
-					bank.interest_income += paid_interest;
-					money_delta -= paid_interest;
+					group.cash -= port_to_money(paid_interest);
+					const Money burned = b5a_take(bank.deposits,
+						paid_interest);
+					bank.deposits -= burned;
+					bank.interest_income += port_to_double(burned);
+					money_delta -= burned;
 				}
 			}
 			if (paid_interest > 0.0) {
 				// Reserva herdada da C3 (save migrado): se o banco ainda deve
 				// ao BC, paga a parcela da taxa básica em caixa — o M0
 				// correspondente é destruído e registrado na emissão do dia.
-				const double base_part = std::min({
-					bank.cash,
+				const Money base_money = port_to_money(std::min({
+					port_to_double(bank.cash),
 					bank.bc_borrowing * base_rate / kDaysPerYear,
-					std::max(0.0, paid_interest) });
+					std::max(0.0, paid_interest) }));
+				const double base_part = port_to_double(base_money);
 				if (base_part > 0.0) {
-					bank.cash -= base_part;
+					bank.cash -= base_money;
 					bank.bc_borrowing -= base_part;
 					bank.interest_expense += base_part;
 					ws.emission_today -= base_part;
@@ -685,39 +809,44 @@ int phase(WorldState& ws, double* bank_money_delta) {
 						>= std::max(1, ws.crisis.credit_renegotiation_days)) {
 				const double base = claims
 					? loan_principal + loan_arrears
-					: group.debt + group.credit_arrears;
+					: port_to_double(group.debt) + group.credit_arrears;
 				const double fee = std::max(0.0,
 					ws.crisis.credit_penalty * base);
 				double penalty = 0.0;
 				if (claims) {
 					const GroupPaid paid = pay_group_capped(ws, group, fee,
-						std::max(0.0, bank.deposits));
+						std::max(0.0, port_to_double(bank.deposits)));
 					penalty = paid.total();
-					bank.deposits = std::max(0.0,
-						bank.deposits - paid.cash);
-					bank.cash += paid.claim;
+					const Money burned = b5a_take(bank.deposits, paid.cash);
+					bank.deposits -= burned;
+					bank.cash += port_to_money(paid.claim);
 					bank.interest_income += penalty;
-					money_delta -= paid.cash;
+					money_delta -= burned;
 				} else {
-					penalty = std::min({
-						std::max(0.0, group.cash), fee,
-						std::max(0.0, bank.deposits) });
+					penalty = floor_units(std::min({
+						std::max(0.0, port_to_double(group.cash)), fee,
+						std::max(0.0, port_to_double(bank.deposits)) }));
 					if (penalty > 0.0) {
-						group.cash -= penalty;
-						bank.deposits -= penalty;
-						bank.interest_income += penalty;
-						money_delta -= penalty;
+						group.cash -= port_to_money(penalty);
+						const Money burned = b5a_take(bank.deposits,
+							penalty);
+						bank.deposits -= burned;
+						bank.interest_income += port_to_double(burned);
+						money_delta -= burned;
 					}
 				}
 				// D-126: a parte da multa que o caixa não cobre é capitalizada
 				// no principal (o tomador deve os 5% a mais). Nenhum dinheiro é
 				// criado: só a dívida e o ativo do banco crescem juntos.
+				// B5a: divida do grupo, ativo do banco e claim com o MESMO
+				// `Money`.
 				const double capitalized = std::max(0.0, fee - penalty);
 				const double recap = group.credit_arrears + capitalized;
-				group.debt += recap;
-				bank.loans += recap;
+				const Money recap_money = port_to_money(recap);
+				group.debt += recap_money;
+				bank.loans += recap_money;
 				if (loan != nullptr) {
-					loan->principal += recap;
+					loan->principal += recap_money;
 					loan->arrears = 0.0;
 					loan->default_days = 0;
 				}
@@ -730,56 +859,86 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				// credito de giro e' concedido (crisis::borrow_group). A
 				// renegociacao capitaliza a multa, mas nao soma o premio de novo.
 				ws.crisis_renegotiations += 1;
-				ws.crisis_penalty_paid += fee;
+				// B9: a multa capitalizada tambem entra no acumulador em ticks.
+				ws.crisis_penalty_paid += port_to_money(fee);
 			}
 			// 2. Amortização: só o excedente ao capital de giro (30 dias de
 			// custo efetivamente pago) e na fração declarada. Destrói depósito.
 			const double working = kWorkingCapitalDays
 				* std::max(0.0, sheets[index].daily_cost);
 			const double excess = std::max(0.0,
-				(claims ? group.liquid_cash() : group.cash) - working);
+				(claims ? group.liquid_cash()
+					: port_to_double(group.cash)) - working);
 			if (claims) {
+				const double deposit_room = std::max(0.0,
+					port_to_double(bank.deposits));
+				// B5b (doc 3.3): amortizacao = floor(receita x participacao);
+				// o resto fica com o pagador (nao vira carry).
 				const double repay = std::min({ loan_principal,
-					pol.repay_share * excess,
-					std::max(0.0, bank.deposits)
-						+ (group.liquid_cash() - group.cash) });
+					port_to_double(Money::from_units_floor(
+						std::max(0.0, pol.repay_share) * excess)),
+					deposit_room
+						+ (group.liquid_cash()
+							- port_to_double(group.cash)) });
 				if (repay > 0.0) {
 					const GroupPaid paid = pay_group_capped(ws, group, repay,
-						std::max(0.0, bank.deposits));
+						deposit_room);
 					// §12.3.4 (R6): a amortização é por RECEITA (excedente ao
 					// giro), não parcela fixa — cobre a sazonalidade. A fatia
 					// de CAPACIDADE dentro do claim agregado é atribuída aqui
 					// (paga por último, depois do giro).
+					// B5a: principal, divida agregada, ativo e claim com o
+					// MESMO `Money`; o deposito queimado fecha com o delta.
+					const Money repaid = b5a_take(group.debt, paid.total());
+					const double repaid_units = port_to_double(repaid);
 					const double reopen_part =
-						group.credit_reopen_repay(paid.total());
-					group.debt = std::max(0.0, group.debt - paid.total());
-					group.credit_repaid += paid.total();
+						group.credit_reopen_repay(repaid_units);
+					group.debt -= repaid;
+					group.credit_repaid += repaid_units;
 					ws.reopen_credit_repaid += reopen_part;
-					bank.loans = std::max(0.0,
-						bank.loans - paid.total());
-					bank.deposits = std::max(0.0,
-						bank.deposits - paid.cash);
+					bank.loans -= b5a_take(bank.loans, repaid_units);
+					const Money burned = b5a_take(bank.deposits, paid.cash);
+					bank.deposits -= burned;
 					// A parcela do claim ja saiu do caixa e volta ao banco no
 					// pagamento do principal (nao destroi D_l).
-					bank.cash += paid.claim;
-					money_delta -= paid.cash;
+					bank.cash += port_to_money(paid.claim);
+					money_delta -= burned;
 					if (loan != nullptr) {
-						loan->principal = std::max(0.0,
-							loan->principal - paid.total());
+						loan->principal -= b5a_take(loan->principal,
+							repaid_units);
 					}
 				}
 			} else {
-				double repay = std::min({ group.debt,
-					pol.repay_share * excess,
-					std::max(0.0, bank.deposits) });
+				const double deposit_room = std::max(0.0,
+					port_to_double(bank.deposits));
+				// B5b (doc 3.3): amortizacao = floor(receita x participacao).
+				const double repay = std::min({ port_to_double(group.debt),
+					port_to_double(Money::from_units_floor(
+						std::max(0.0, pol.repay_share) * excess)),
+					deposit_room });
 				if (repay > 0.0) {
-					group.cash -= repay;
-					group.debt -= repay;
-					group.credit_repaid += repay;
-					bank.loans -= repay;
-					bank.deposits -= repay;
-					money_delta -= repay;
+					Money repaid = b5a_take(group.debt, repay);
+					// B4 (fix dia-0): o debito de caixa `double` usa o MESMO
+					// `Money` nos dois lados e nunca passa de floor(caixa) em
+					// ticks - o arredondamento ao tick mais proximo deixava o
+					// caixa negativo em fracao de tick.
+					const Money cash_limit = port_to_money_bounded(repay,
+						port_to_double(group.cash));
+					if (repaid > cash_limit) {
+						repaid = cash_limit;
+					}
+					const double repaid_units = port_to_double(repaid);
+					group.cash -= repaid;
+					group.debt -= repaid;
+					group.credit_repaid += repaid_units;
+					bank.loans -= b5a_take(bank.loans, repaid_units);
+					bank.deposits -= b5a_take(bank.deposits, repaid_units);
+					money_delta -= repaid;
 				}
+			}
+			// B5b: claim quitado pela amortizacao do dia descarta o carry.
+			if (loan != nullptr) {
+				settle_carry(*loan);
 			}
 			// 3. Insolvência: ativos reais + caixa não cobrem a dívida. Conta
 			// dias e, passado o prazo, o credor executa. R2b1: com varios
@@ -809,48 +968,66 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			// pelo principal antigo e zerava o claim ja' reduzido: a diferenca
 			// ficava so' no livro do banco (gap do dia 66).
 			const double default_principal = loan != nullptr
-				? std::max(0.0, loan->principal)
-				: std::max(0.0, group.debt);
+				? std::max(0.0, port_to_double(loan->principal))
+				: std::max(0.0, port_to_double(group.debt));
 			const double default_arrears = loan != nullptr
 				? std::max(0.0, loan->arrears)
 				: std::max(0.0, group.credit_arrears);
 			const double claim = claims
 				? default_principal + default_arrears
-				: group.debt + group.credit_arrears;
+				: port_to_double(group.debt) + group.credit_arrears;
 			double seized = 0.0;
 			if (claims) {
+				const double deposit_room = std::max(0.0,
+					port_to_double(bank.deposits));
 				GroupPaid paid = pay_group_capped(ws, group,
-					std::min(claim, group.liquid_cash()),
-					std::max(0.0, bank.deposits));
+					std::min(claim, group.liquid_cash()), deposit_room);
 				seized = paid.total();
 				// O caixa tomado sai do depósito e vira caixa do banco; a
 				// parcela do claim já foi retirada e devolvida.
-				bank.deposits = std::max(0.0, bank.deposits - paid.cash);
-				bank.cash += paid.cash;
-				bank.cash += paid.claim;
+				// B5a: deposito queimado e caixa do banco com o MESMO `Money`.
+				const Money burned = b5a_take(bank.deposits, paid.cash);
+				bank.deposits -= burned;
+				bank.cash += burned;
+				bank.cash += port_to_money(paid.claim);
 			} else {
-				seized = std::min({ std::max(0.0, group.cash),
-					claim, std::max(0.0, bank.deposits) });
+				const double deposit_room = std::max(0.0,
+					port_to_double(bank.deposits));
+				seized = std::min({
+					std::max(0.0, port_to_double(group.cash)),
+					claim, deposit_room });
 				if (seized > 0.0) {
-					group.cash -= seized;
 					// O caixa tomado sai do depósito e vira caixa do banco: os dois
 					// lados já estão em `money_total`, então não há criação nem
 					// destruição de dinheiro (por isso `money_delta` não muda).
-					bank.deposits -= seized;
-					bank.cash += seized;
+					// B4 (fix dia-0): o caixa tomado usa o MESMO `Money` dos
+					// dois lados e nunca passa de floor(caixa) em ticks.
+					Money burned = b5a_take(bank.deposits, seized);
+					const Money cash_limit = port_to_money_bounded(seized,
+						port_to_double(group.cash));
+					if (burned > cash_limit) {
+						burned = cash_limit;
+					}
+					group.cash -= burned;
+					seized = port_to_double(burned);
+					bank.deposits -= burned;
+					bank.cash += burned;
 				}
 			}
 			const double writeoff = std::max(0.0, claim - seized);
-			bank.loans = std::max(0.0,
-				bank.loans - (claims ? default_principal : group.debt));
+			bank.loans -= b5a_take(bank.loans,
+				claims ? default_principal : port_to_double(group.debt));
 			bank.arrears = std::max(0.0,
 				bank.arrears - (claims ? default_arrears
 					: group.credit_arrears));
 			bank.writeoffs += writeoff;
 			bank.defaults += 1;
 			bank.last_default_day = ws.day;
-			group.debt = claims
-				? std::max(0.0, group.debt - default_principal) : 0.0;
+			if (claims) {
+				group.debt -= b5a_take(group.debt, default_principal);
+			} else {
+				group.debt = Money{};
+			}
 			// §12.3.5 (R6): o crédito de capacidade é mais um crédito do grupo
 			// no MESMO claim; o calote segue a semântica de cfa67681. Aqui só se
 			// separa a fatia de capacidade para a medição (e para o portão não
@@ -863,8 +1040,9 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				? std::max(0.0, group.credit_arrears - default_arrears)
 				: 0.0;
 			if (loan != nullptr) {
-				loan->principal = 0.0;
+				loan->principal = Money{};
 				loan->arrears = 0.0;
+				settle_carry(*loan);
 				loan->default_days = 0;
 			}
 			group.credit_default_days = 0;
@@ -901,7 +1079,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 	for (std::size_t city_index = 0; city_index < ws.cities.size();
 			++city_index) {
 		City& city = ws.cities[city_index];
-		if (city.firm_debt <= 0.0 && city.firm_credit_arrears <= 0.0) {
+		if (city.firm_debt.ticks <= 0 && city.firm_credit_arrears <= 0.0) {
 			city.firm_credit_default_days = 0;
 			continue;
 		}
@@ -918,7 +1096,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 		Bank* city_bank = nullptr;
 		if (city_claims) {
 			for (const BankLoan& loan : city.firm_debt_claims) {
-				if (loan.principal + loan.arrears > 1e-9) {
+				if (port_to_double(loan.principal) + loan.arrears > 1e-9) {
 					const auto found = ws.banks.find(loan.bank_id);
 					if (found != ws.banks.end()) {
 						city_bank = &found->second;
@@ -941,16 +1119,20 @@ int phase(WorldState& ws, double* bank_money_delta) {
 		double paid_interest = 0.0;
 		double interest = 0.0;
 		if (city_claims) {
-			interest = city.firm_debt * city_rate / kDaysPerYear;
+			// B5a: juro do dia quantizado UMA vez (ticks).
+			interest = port_to_double(port_to_money(
+				port_to_double(city.firm_debt) * city_rate / kDaysPerYear));
 			double cash_paid = 0.0;
 			double claim_paid = 0.0;
+			const double deposit_room = std::max(0.0,
+				port_to_double(city_bank->deposits));
 			paid_interest = pay_city_liquid(ws, city, interest,
-				std::max(0.0, city_bank->deposits), &cash_paid, &claim_paid);
-			city_bank->deposits = std::max(0.0,
-				city_bank->deposits - cash_paid);
-			city_bank->cash += claim_paid;
+				deposit_room, &cash_paid, &claim_paid);
+			const Money burned = b5a_take(city_bank->deposits, cash_paid);
+			city_bank->deposits -= burned;
+			city_bank->cash += port_to_money(claim_paid);
 			city_bank->interest_income += paid_interest;
-			money_delta -= cash_paid;
+			money_delta -= burned;
 			if (interest - paid_interest > 1e-12) {
 				city.firm_credit_arrears += interest - paid_interest;
 				city_bank->arrears += interest - paid_interest;
@@ -959,20 +1141,21 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				city.firm_credit_default_days = 0;
 			}
 		} else {
-			interest = std::min(
-				city.firm_debt * city_rate / kDaysPerYear,
-				std::max(0.0, city_bank->deposits));
+			// B5a: juro do dia quantizado UMA vez (ticks).
+			interest = port_to_double(port_to_money(std::min(
+				port_to_double(city.firm_debt) * city_rate / kDaysPerYear,
+				std::max(0.0, port_to_double(city_bank->deposits)))));
 			double remaining = std::max(0.0, interest);
-			const double from_firm = std::min(remaining,
-				city.firm_external_room_request(remaining));
+			const double from_firm = floor_units(std::min(remaining,
+				city.firm_external_room_request(remaining)));
 			if (from_firm > 0.0) {
 				city.firm_external_pay(from_firm, City::kR1Finance);
 				paid_interest += from_firm;
 				remaining -= from_firm;
 			}
 			if (remaining > 0.0) {
-				const double from_service = std::min(remaining,
-					city.service_external_room_request(remaining));
+				const double from_service = floor_units(std::min(remaining,
+					city.service_external_room_request(remaining)));
 				if (from_service > 0.0) {
 					city.service_external_pay(from_service, City::kR1Finance);
 					paid_interest += from_service;
@@ -980,9 +1163,11 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				}
 			}
 			if (paid_interest > 0.0) {
-				city_bank->deposits -= paid_interest;
-				city_bank->interest_income += paid_interest;
-				money_delta -= paid_interest;
+				const Money burned = b5a_take(city_bank->deposits,
+					paid_interest);
+				city_bank->deposits -= burned;
+				city_bank->interest_income += port_to_double(burned);
+				money_delta -= burned;
 			}
 			if (remaining > 1e-12) {
 				city.firm_credit_arrears += remaining;
@@ -999,34 +1184,47 @@ int phase(WorldState& ws, double* bank_money_delta) {
 		if (city_claims) {
 			const double claim_room = std::max(0.0,
 				city.firm_liquidity() - city.private_total());
-			const double want_repay = std::min({ city.firm_debt,
+			const double deposit_room = std::max(0.0,
+				port_to_double(city_bank->deposits));
+			const double want_repay = std::min({ port_to_double(city.firm_debt),
 				pol.repay_share * excess,
-				std::max(0.0, city_bank->deposits) + claim_room });
+				deposit_room + claim_room });
 			double cash_paid = 0.0;
 			double claim_paid = 0.0;
 			const double repay = pay_city_liquid(ws, city, want_repay,
-				std::max(0.0, city_bank->deposits), &cash_paid, &claim_paid);
+				deposit_room, &cash_paid, &claim_paid);
 			if (repay > 0.0) {
-				city.firm_debt = std::max(0.0, city.firm_debt - repay);
-				city_bank->loans = std::max(0.0,
-					city_bank->loans - repay);
-				city_bank->deposits = std::max(0.0,
-					city_bank->deposits - cash_paid);
-				city_bank->cash += claim_paid;
-				money_delta -= cash_paid;
+				// B5a/B5e: divida da cidade e ativo do banco com o MESMO
+				// `Money`; o passivo local baixa em ticks exatos.
+				const Money repaid = port_to_money(repay);
+				const double repaid_units = port_to_double(repaid);
+				city.firm_debt = city.firm_debt > repaid
+					? city.firm_debt - repaid : Money{};
+				city_bank->loans -= b5a_take(city_bank->loans,
+					repaid_units);
+				const Money burned = b5a_take(city_bank->deposits,
+					cash_paid);
+				city_bank->deposits -= burned;
+				city_bank->cash += port_to_money(claim_paid);
+				money_delta -= burned;
 			}
 		} else {
-			const double want_repay = std::min({ city.firm_debt,
+			const double want_repay = std::min({ port_to_double(city.firm_debt),
 				pol.repay_share * excess,
-				std::max(0.0, city_bank->deposits) });
+				std::max(0.0, port_to_double(city_bank->deposits)) });
 			const double repay = std::min(want_repay,
 				city.firm_external_room_request(want_repay));
 			if (repay > 0.0) {
-				city.firm_external_pay(repay, City::kR1Finance);
-				city.firm_debt -= repay;
-				city_bank->loans -= repay;
-				city_bank->deposits -= repay;
-				money_delta -= repay;
+				const Money repaid = port_to_money(repay);
+				const double repaid_units = port_to_double(repaid);
+				city.firm_external_pay(repaid_units, City::kR1Finance);
+				city.firm_debt = city.firm_debt > repaid
+					? city.firm_debt - repaid : Money{};
+				city_bank->loans -= b5a_take(city_bank->loans,
+					repaid_units);
+				city_bank->deposits -= b5a_take(city_bank->deposits,
+					repaid_units);
+				money_delta -= repaid;
 			}
 		}
 		// Renegociação (máx. declarado): multa + atraso capitalizado.
@@ -1036,60 +1234,72 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					< std::max(0, ws.crisis.credit_max_renegotiations)
 				&& city.firm_credit_default_days
 					>= std::max(1, ws.crisis.credit_renegotiation_days)) {
-			const double base = city.firm_debt + city.firm_credit_arrears;
+			const double base = port_to_double(city.firm_debt)
+				+ city.firm_credit_arrears;
 			const double fee = std::max(0.0,
 				ws.crisis.credit_penalty * base);
 			if (city_claims) {
 				const double claim_room = std::max(0.0,
 					city.firm_liquidity() - city.private_total());
+				const double deposit_room = std::max(0.0,
+					port_to_double(city_bank->deposits));
 				const double target = std::min({ fee,
 					city.firm_liquidity(),
-					std::max(0.0, city_bank->deposits) + claim_room });
+					deposit_room + claim_room });
 				double cash_paid = 0.0;
 				double claim_paid = 0.0;
 				const double paid = pay_city_liquid(ws, city, target,
-					std::max(0.0, city_bank->deposits), &cash_paid,
-					&claim_paid);
+					deposit_room, &cash_paid, &claim_paid);
 				if (paid > 0.0) {
-					city_bank->deposits = std::max(0.0,
-						city_bank->deposits - cash_paid);
-					city_bank->cash += claim_paid;
+					const Money burned = b5a_take(city_bank->deposits,
+						cash_paid);
+					city_bank->deposits -= burned;
+					city_bank->cash += port_to_money(claim_paid);
 					city_bank->interest_income += paid;
-					money_delta -= cash_paid;
-					ws.crisis_penalty_paid += paid;
+					money_delta -= burned;
+					// B9: acumulador em ticks (uma quantizacao).
+					ws.crisis_penalty_paid += port_to_money(paid);
 				}
-				const double capitalized = std::max(0.0, fee - paid);
-				city.firm_debt += capitalized;
-				city_bank->loans += capitalized;
+				// B5a/B5e: divida agregada e ativo do banco com o MESMO
+				// `Money`.
+				const Money recap = port_to_money(
+					std::max(0.0, fee - paid));
+				city.firm_debt += recap;
+				city_bank->loans += recap;
 			} else {
-				const double penalty = std::min({
+				const double penalty = floor_units(std::min({
 					std::max(0.0, city.private_total()),
 					fee,
-					std::max(0.0, city_bank->deposits) });
+					std::max(0.0, port_to_double(city_bank->deposits)) }));
 				if (penalty > 0.0) {
 					double left = penalty;
-					const double p_firm = std::min(left,
-						city.firm_external_room_request(left));
+					const double p_firm = floor_units(std::min(left,
+						city.firm_external_room_request(left)));
 					city.firm_external_pay(p_firm, City::kR1Finance);
 					left -= p_firm;
 					if (left > 0.0) {
-						const double p_service = std::min(left,
-							city.service_external_room_request(left));
+						const double p_service = floor_units(std::min(left,
+							city.service_external_room_request(left)));
 						city.service_external_pay(p_service, City::kR1Finance);
 						left -= p_service;
 					}
 					const double paid = penalty - left;
-					city_bank->deposits -= paid;
-					city_bank->interest_income += paid;
-					money_delta -= paid;
-					ws.crisis_penalty_paid += paid;
+					const Money burned = b5a_take(city_bank->deposits,
+						paid);
+					city_bank->deposits -= burned;
+					city_bank->interest_income += port_to_double(burned);
+					money_delta -= burned;
+					// B9: acumulador em ticks (uma quantizacao).
+					ws.crisis_penalty_paid += port_to_money(paid);
 				}
 				// D-126: a parte da multa que o caixa não cobre é capitalizada
 				// no principal — dívida e ativo do banco crescem juntos, sem
 				// dinheiro.
-				const double capitalized = std::max(0.0, fee - penalty);
-				city.firm_debt += city.firm_credit_arrears + capitalized;
-				city_bank->loans += city.firm_credit_arrears + capitalized;
+				const Money recap = port_to_money(
+					city.firm_credit_arrears
+					+ std::max(0.0, fee - penalty));
+				city.firm_debt += recap;
+				city_bank->loans += recap;
 			}
 			city_bank->arrears = std::max(0.0,
 				city_bank->arrears - city.firm_credit_arrears);
@@ -1107,34 +1317,37 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				>= std::max(1, pol.default_days)
 				&& city.firm_credit_renegotiations
 					>= std::max(0, ws.crisis.credit_max_renegotiations)) {
-			const double claim = city.firm_debt + city.firm_credit_arrears;
+			const double claim = port_to_double(city.firm_debt)
+				+ city.firm_credit_arrears;
 			const double available = city.private_liquidity();
-			const double seized = std::min({ available, claim,
-				std::max(0.0, city_bank->deposits) });
+			const double seized = floor_units(std::min({ available, claim,
+				std::max(0.0, port_to_double(city_bank->deposits)) }));
 			if (seized > 0.0) {
 				double left = seized;
-				const double s_firm = std::min(left,
-					city.firm_external_room_request(left));
+				const double s_firm = floor_units(std::min(left,
+					city.firm_external_room_request(left)));
 				city.firm_external_pay(s_firm, City::kR1Finance);
 				left -= s_firm;
 				if (left > 0.0) {
-					const double s_service = std::min(left,
-						city.service_external_room_request(left));
+					const double s_service = floor_units(std::min(left,
+						city.service_external_room_request(left)));
 					city.service_external_pay(s_service, City::kR1Finance);
 					left -= s_service;
 				}
-				city_bank->deposits -= seized - left;
-				city_bank->cash += seized - left;
+				const Money burned = b5a_take(city_bank->deposits,
+					seized - left);
+				city_bank->deposits -= burned;
+				city_bank->cash += burned;
 			}
-			city_bank->loans = std::max(0.0,
-				city_bank->loans - city.firm_debt);
+			city_bank->loans -= b5a_take(city_bank->loans,
+				port_to_double(city.firm_debt));
 			city_bank->arrears = std::max(0.0,
 				city_bank->arrears - city.firm_credit_arrears);
 			city_bank->writeoffs += std::max(0.0,
 				claim - seized);
 			city_bank->defaults += 1;
 			city_bank->last_default_day = ws.day;
-			city.firm_debt = 0.0;
+			city.firm_debt = Money{};
 			city.firm_credit_arrears = 0.0;
 			city.firm_credit_default_days = 0;
 			city.firm_credit_defaults += 1;
@@ -1142,17 +1355,17 @@ int phase(WorldState& ws, double* bank_money_delta) {
 	}
 	// 4. Dividendo mensal ao dono (lucro retido × payout declarado).
 	if (ws.day > 0 && ws.day % kDividendPeriodDays == 0) {
-		double deposits_before = 0.0;
+		Money deposits_before{};
 		if (!(ws.banks_rework.enabled && ws.banks_rework.capital)) {
 			for (const auto& row : ws.banks) {
-				deposits_before += row.second.deposits;
+				deposits_before += std::max(Money{}, row.second.deposits);
 			}
 		}
 		distribute_dividends(ws, pol);
 		if (!(ws.banks_rework.enabled && ws.banks_rework.capital)) {
-			double deposits_after = 0.0;
+			Money deposits_after{};
 			for (const auto& row : ws.banks) {
-				deposits_after += row.second.deposits;
+				deposits_after += std::max(Money{}, row.second.deposits);
 			}
 			// Caminho legado: o dividendo credita o dono e cria o depósito
 			// correspondente (dinheiro bancário do dia). No R2a o dividendo é
@@ -1161,7 +1374,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 		}
 	}
 	if (bank_money_delta != nullptr) {
-		*bank_money_delta = money_delta;
+		*bank_money_delta = port_to_double(money_delta);
 	}
 	return defaults;
 }

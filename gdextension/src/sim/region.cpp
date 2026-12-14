@@ -93,62 +93,62 @@ void region_demography_month(WorldState& ws, SimCore& core, City& city) {
 // POUPANÇA. Públicos desde a B6 (o aluguel do anel usa a mesma repartição, com
 // o par débito/crédito somando zero — dinheiro conservado).
 // ---------------------------------------------------------------------------
-void SimCore::region_credit(Region& region, double amount) {
-	const double value = std::max(0.0, amount);
+void SimCore::region_credit(Region& region, Money amount) {
+	const Money value = std::max(Money{}, amount);
 	region.cash += value;
-	if (!region.strata_ready || value <= kRegionEps) {
+	if (!region.strata_ready || value.ticks <= 0) {
 		return;
 	}
+	std::vector<double> weights(kIncomeStrata, 0.0);
 	double share_total = 0.0;
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		share_total += std::max(0.0, region.strata_income_share[s]);
+		weights[static_cast<std::size_t>(s)] =
+			std::max(0.0, region.strata_income_share[s]);
+		share_total += weights[static_cast<std::size_t>(s)];
 	}
 	if (share_total <= kRegionEps) {
 		region.stratum_savings[0] += value;
 		return;
 	}
-	double credited = 0.0;
+	// B1: rateio por maior-resto — a soma creditada e' EXATAMENTE `value`.
+	const std::vector<Money> parts = split_largest_remainder(value, weights);
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double share = value
-			* std::max(0.0, region.strata_income_share[s]) / share_total;
-		region.stratum_savings[s] += share;
-		credited += share;
+		region.stratum_savings[s] += parts[static_cast<std::size_t>(s)];
 	}
-	region.stratum_savings[kIncomeStrata - 1] += value - credited;
 }
 
-void SimCore::region_charge(Region& region, double amount) {
-	const double value = std::max(0.0, amount);
-	if (!region.strata_ready || value <= kRegionEps) {
-		region.cash = std::max(0.0, region.cash - value);
+void SimCore::region_charge(Region& region, Money amount) {
+	const Money value = std::max(Money{}, amount);
+	if (value.ticks <= 0) {
 		return;
 	}
-	double total = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		total += std::max(0.0, region.stratum_savings[s]);
-	}
-	const double paid = std::min(value, total);
-	region.cash = std::max(0.0, region.cash - paid);
-	if (total <= kRegionEps) {
+	if (!region.strata_ready) {
+		region.cash = std::max(Money{}, region.cash - value);
 		return;
 	}
-	double charged = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double share = paid
-			* std::max(0.0, region.stratum_savings[s]) / total;
-		region.stratum_savings[s] = std::max(0.0,
-			region.stratum_savings[s] - share);
-		charged += share;
+	const Money total = region_savings_sum(region);
+	// B1 (vazamento residual): o caixa da regiao e' o dinheiro REAL (o
+	// `stratum_savings` e' memo). O debito nunca passa do caixa; se o memo
+	// estiver defasado, quem paga a fracao de tick e' a regiao (o credor
+	// recebe so o que saiu), em vez de o clamp criar dinheiro.
+	const Money paid = value.ticks < region.cash.ticks
+		? value : std::max(Money{}, region.cash);
+	region.cash = std::max(Money{}, region.cash - paid);
+	if (paid.ticks <= 0) {
+		return;
 	}
-	if (charged < paid) {
-		int top = 0;
-		for (int s = 1; s < kIncomeStrata; ++s) {
-			if (region.stratum_savings[s] > region.stratum_savings[top]) {
-				top = s;
-			}
-		}
-		region.stratum_savings[top] = std::max(0.0,
-			region.stratum_savings[top] - (paid - charged));
+	if (total.ticks <= 0) {
+		return;
+	}
+	std::vector<double> weights(kIncomeStrata, 0.0);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		weights[static_cast<std::size_t>(s)] =
+			std::max(Money{}, region.stratum_savings[s]).to_units_double();
+	}
+	const std::vector<Money> parts = split_largest_remainder(paid, weights);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		region.stratum_savings[s] = std::max(Money{},
+			region.stratum_savings[s] - parts[static_cast<std::size_t>(s)]);
 	}
 }
 
@@ -252,18 +252,29 @@ void SimCore::phase_region() {
 			const double gross = region.employment * kFarmWage
 				* kRegionRuralWageDiscount * double(week_period)
 				* infra_productivity_multiplier(region);
-			const double paid = std::min(gross, std::max(0.0, city.firm_liquidity()));
+			const Money gross_money = port_to_money_bounded(gross,
+				std::max(0.0, city.firm_liquidity()));
+			const double paid = city.firm_pay(port_to_double(gross_money),
+				City::kR1Wages);
+			const Money paid_money = port_to_money(paid);
 			// C1: o que o caixa da firma não cobriu do salário rural é SALÁRIO
 			// ATRASADO — passivo das firmas da cidade-polo e ativo das famílias
 			// do interior. Vale a regra do período corrente (o não pago da
-			// semana substitui o anterior). O pagamento não muda.
-			region.arrears_receivable = std::max(0.0, gross - paid);
+			// semana substitui o anterior). B1: passivo e ativo usam o MESMO
+			// `Money` (ticks).
+			region.arrears_receivable = std::max(Money{}, port_to_money(
+				std::max(0.0, gross - port_to_double(paid_money))));
 			city.rural_wage_arrears = region.arrears_receivable;
 			const double tax = paid * kTaxRate;
 			const double net = std::max(0.0, paid - tax);
-			city.firm_pay(paid, City::kR1Wages);
-			city.government_budget += tax;
-			region_credit(region, net);
+			// B1 (vazamento residual): imposto e renda da regiao saem do MESMO
+			// `Money` debitado da firma, rateado por maior-resto. Antes a renda
+			// era re-quantizada e o imposto ia cru para o contador, criando/
+			// destruindo ate um tick por cidade por semana.
+			const std::vector<Money> parts = split_largest_remainder(
+				paid_money, std::vector<double>{tax, net});
+			city.government_budget += parts[0];
+			region_credit(region, parts[1]);
 			// Publicação em base DIÁRIA (o salário é pago por semana; o status
 			// expõe o equivalente diário, com o bruto semanal explícito).
 			const double days = double(std::max(1, week_period));
@@ -281,8 +292,9 @@ void SimCore::phase_region() {
 		region.food_need = region_pop * kNeedPerCapita;
 		region.food_spend = 0.0;
 		region.food_consumed = 0.0;
-		double budget = std::max(0.0, region.cash);
+		double budget = std::max(0.0, region.cash.to_units_double());
 		double remaining_need = region.food_need;
+		Money food_credit_money = Money{};
 		// Disponibilidade em t-eq por slot (mesma proporção da compra urbana).
 		double avail[kMaxFoodProducts] = {};
 		double total_avail = 0.0;
@@ -336,12 +348,26 @@ void SimCore::phase_region() {
 			budget -= paid_food;
 			region.food_spend += paid_food;
 			region.food_consumed += quantity * factor;
-			city.revenue_by_product[product] += firm_share;
-			city.firm_receive(firm_share);
+			// B4/B1 (vazamento residual): quantiza a compra UMA vez
+			// (firma + frete) e rateia por maior-resto; o total creditado
+			// nunca passa do caixa da regiao (o pagador fica com a fracao de
+			// tick em vez de o clamp criar dinheiro).
+			Money product_money = port_to_money(firm_share + freight);
+			const Money room = std::max(Money{}, region.cash - food_credit_money);
+			if (product_money > room) {
+				product_money = room;
+			}
+			const std::vector<Money> split = split_largest_remainder(
+				product_money, std::vector<double>{firm_share, freight});
+			const Money firm_money = split[0];
+			const Money freight_money = split[1];
+			city.revenue_by_product[product] += firm_money;
+			city.firm_receive(port_to_double(firm_money));
 			// R3b: com `freight_owner` o custo de acesso vai ao setor privado
 			// da origem (o proprio mercado da cidade); OFF, o vaso historico
-			// `transport_cash`.
-			settle_transport_fee(city, freight);
+			// `transport_cash`. O frete usa a MESMA quantizacao do produto.
+			settle_transport_fee(city, freight_money);
+			food_credit_money += product_money;
 			ws_.consumed_total[product] += quantity;
 			ws_.consumed_today[product] += quantity;
 			remaining_need -= quantity * factor;
@@ -350,7 +376,11 @@ void SimCore::phase_region() {
 			? std::clamp(region.food_consumed / region.food_need, 0.0, 1.0)
 			: 1.0;
 		// O dinheiro gasto sai do caixa da região (contraparte da compra).
-		region_charge(region, region.food_spend);
+		// B1 (vazamento residual): debita o MESMO `Money` que foi creditado as
+		// duas contrapartes (firma + frete). Antes o debito era uma segunda
+		// quantizacao do total em `double`, criando/destruindo ate um tick por
+		// produto por cidade.
+		region_charge(region, food_credit_money);
 		// Per-quintil: necessidade/custo atribuídos por pessoa (quintil = 20%).
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			region.stratum_need[s] = region.food_need / double(kIncomeStrata);
@@ -366,10 +396,16 @@ void SimCore::phase_region() {
 		region.infra_maintenance = kInfraMaintenancePerCapitaPerLevelPerDay
 			* double(infra_total_level(region)) * region_pop;
 		if (region.infra_maintenance > kRegionEps) {
-			const double paid = std::min(region.infra_maintenance,
-				std::max(0.0, city.government_budget));
-			city.government_budget = std::max(0.0,
-				city.government_budget - paid);
+			// D-139 (R1b): o contador de servicos e o credito ao setor usam o
+			// MESMO `Money` em ticks (floor). Antes o contador perdia um
+			// `double` cru e o `treasury::reconcile` quantizava a soma depois,
+			// deixando uma fracao de tick no `money_total` por reconcile.
+			const Money paid_money = port_to_money_floor(std::min(
+				region.infra_maintenance,
+				std::max(0.0, port_to_double(city.government_budget))));
+			const double paid = port_to_double(paid_money);
+			city.government_budget = std::max(Money{},
+				city.government_budget - paid_money);
 			city.service_receive(paid);
 		}
 

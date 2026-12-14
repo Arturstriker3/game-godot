@@ -5,6 +5,7 @@
 
 #include "sim/save_definitions.h"
 #include "sim/potential_demand.h"
+#include "sim/save/save_internal.h"
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
@@ -213,4 +214,55 @@ TEST_CASE("save/load: carregar duas vezes no mesmo mundo e idempotente") {
 	const std::string second = ogs::save::dump_json(
 		ogs::save::to_value(world.ws, world.core));
 	CHECK(second == first);
+}
+
+TEST_CASE("save/load: carry de juro inteiro sobrevive ao roundtrip (B5b)") {
+	// Doc 3.1/5.4: o carry e' INT no numerador pendente e entra no save. Um
+	// save/load no meio do dia nao pode zerar o carry, senao o juro do run
+	// continuo diverge do run salvo. Grava -> le -> grava tem de sair
+	// byte-identico e com o mesmo inteiro.
+	ogs::BankLoan claim;
+	claim.bank_id = "AAA/public";
+	claim.principal = ogs::Money::from_units_double(1234.5);
+	claim.arrears = 12.25;
+	claim.rate_add = 0.75;
+	claim.default_days = 3;
+	claim.interest_carry = 2440000000LL;
+	REQUIRE(claim.interest_carry > 0);
+	REQUIRE(claim.interest_carry < ogs::kMoneyCarryDenom);
+
+	ogs::save::Array rows = ogs::save::Array::make_array();
+	ogs::save::detail::write_bank_claims(rows, {claim},
+		"groups[*].debt_claims[*].principal");
+	REQUIRE(rows.size() == 1);
+	CHECK(rows[0].has("interest_carry"));
+	CHECK(rows[0]["interest_carry"].get_type() == ogs::save::Value::INT);
+	CHECK(static_cast<long long>(rows[0]["interest_carry"])
+		== claim.interest_carry);
+	const std::string before = ogs::save::dump_json(rows);
+
+	std::vector<ogs::BankLoan> loaded;
+	ogs::save::detail::load_bank_claims(loaded, rows, ogs::kSaveVersion,
+		"groups[*].debt_claims[*].principal");
+	REQUIRE(loaded.size() == 1);
+	CHECK(loaded[0].interest_carry == claim.interest_carry);
+	CHECK(loaded[0].principal.ticks == claim.principal.ticks);
+	CHECK(loaded[0].arrears == claim.arrears);
+
+	ogs::save::Array again = ogs::save::Array::make_array();
+	ogs::save::detail::write_bank_claims(again, loaded,
+		"groups[*].debt_claims[*].principal");
+	CHECK(ogs::save::dump_json(again) == before);
+
+	// Save anterior (v47, sem a chave) carrega carry 0.
+	ogs::save::Array legacy = ogs::save::Array::make_array();
+	ogs::save::Value old_row = ogs::save::Value::make_object();
+	old_row["bank_id"] = "AAA/public";
+	old_row["principal"] = 1234.5;
+	legacy.append(old_row);
+	std::vector<ogs::BankLoan> old_claims;
+	ogs::save::detail::load_bank_claims(old_claims, legacy, 47,
+		"groups[*].debt_claims[*].principal");
+	REQUIRE(old_claims.size() == 1);
+	CHECK(old_claims[0].interest_carry == 0);
 }

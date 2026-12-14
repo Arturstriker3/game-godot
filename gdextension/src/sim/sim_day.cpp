@@ -19,6 +19,14 @@ void tick_day(WorldState& ws, SimCore& core) {
 	core.prologue();
 	// R2c: sonda do dinheiro do mundo por fronteira de fase (env
 	// `OGS_BANK_TRACE`). So leitura: nao muda estado nem regra.
+	// Caca de conservacao: a base do residuo e' o audit no prologo
+	// (`audit_open`), nao o `money_before` somado em double — assim a serie
+	// nao carrega o ruido de re-soma da abertura.
+	double audit_open = 0.0;
+	bool audit_open_set = false;
+	// D-139: abertura da atribuicao exata em ticks (`OGS_AUDIT_INFLIGHT`).
+	double audit2_open = 0.0;
+	bool audit2_open_set = false;
 	const auto trace_money = [&](const char* name) {
 		if (std::getenv("OGS_BANK_TRACE") == nullptr) {
 			return;
@@ -34,15 +42,37 @@ void tick_day(WorldState& ws, SimCore& core) {
 		double debug_due = 0.0;
 		for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
 			const City& city = ws.cities[ci];
-			pending += city.capital_income_next + city.rent_income_next;
-			budget += std::max(0.0, city.government_budget);
+			pending += port_to_double(city.capital_income_next)
+				+ port_to_double(city.rent_income_next);
+			budget += std::max(0.0, port_to_double(city.government_budget));
 			const double works_now = ci < ws.city_gov.size()
-				? std::max(0.0, ws.city_gov[ci].cash) : 0.0;
+				? std::max(0.0, port_to_double(ws.city_gov[ci].cash)) : 0.0;
 			debug_due +=
 				(city.regional_budget_open_services
-					- std::max(0.0, city.government_budget))
+					- std::max(0.0, port_to_double(city.government_budget)))
 				+ (city.regional_budget_open_works - works_now);
 		}
+		// D-139 (leva 4): contadores do orcamento regional em TICKS inteiros.
+		// Caca de conservacao: uma despesa do contador (contador nao e' dinheiro)
+		// credita a contraparte no ato, entao o dinheiro criado e' exatamente a
+		// QUEDA do contador; a receita publica e' a ALTA. O pagamento direto do
+		// Tesouro pelo contador (retail) reduz o contador E a abertura.
+		// Logo `audit + (servicos + obras) - abertura` e' INVARIANTE em toda
+		// fase conservada (inclusive na reconciliacao, que move a abertura para
+		// o contador): o intervalo com derivada != 0 nomeia o sitio que nao
+		// fecha a troca.
+		std::int64_t counter_services = 0;
+		std::int64_t counter_works = 0;
+		double open_units = 0.0;
+		for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+			counter_services += ws.cities[ci].government_budget.ticks;
+			open_units += ws.cities[ci].regional_budget_open_services;
+			if (ci < ws.city_gov.size()) {
+				counter_works += ws.city_gov[ci].cash.ticks;
+			}
+		}
+		const std::int64_t open_ticks = static_cast<std::int64_t>(
+			std::llround(open_units * static_cast<double>(kMoneyScale)));
 		const double treasury = ws.national_treasury
 			? treasury::total_balance(ws) : 0.0;
 		const double resid = core.money_total() - pending
@@ -55,7 +85,55 @@ void tick_day(WorldState& ws, SimCore& core) {
 			ws.day, name, core.money_total(), ws.emission_today,
 			ws.bank_money_today, pending, budget, treasury, resid,
 			debug_due, core.money_total() - debug_due);
+		// B4 (diagnostico, so leitura): residuo com a poupanca por estrato.
+		// `audit` acompanha o dinheiro de verdade em qualquer fronteira de fase
+		// (o escalar `pop.savings` fica defasado ate' o fecho da renda), entao
+		// uma mudanca de `audit_resid` nomeia a fase que cria/destroi dinheiro.
+		const double audit = core.audit_money_total();
+		if (!audit_open_set) {
+			audit_open = audit;
+			audit_open_set = true;
+		}
+		const double audit_resid = audit - (audit_open
+			+ ws.emission_today + ws.bank_money_today);
+		std::fprintf(stdout,
+			"[audit-trace] day=%d tick=%s audit=%.6f audit_resid=%.6f"
+			" tick_resid=%.6f\n",
+			ws.day, name, audit, audit_resid,
+			audit_resid * 10000.0);
+		// D-139 (leva 4): serie EXATA (int64) dos contadores publicos e do
+		// audit. So' leitura; nenhum numero do dia muda.
+		const SimCore::AuditTicks exact = core.audit_money_ticks(false);
+		std::fprintf(stdout,
+			"[counter-trace] day=%d tick=%s services=%lld works=%lld"
+			" open=%lld audit_ticks=%lld\n",
+			ws.day, name, static_cast<long long>(counter_services),
+			static_cast<long long>(counter_works),
+			static_cast<long long>(open_ticks),
+			static_cast<long long>(exact.ticks));
 		core.debug_money_buckets(name);
+		// D-139: atribuicao EXATA por fase (ticks inteiros + fracao sub-tick
+		// das contas `double`) com o dinheiro "em voo" somado.
+		// `OGS_AUDIT_INFLIGHT` so' liga a leitura: nenhum estado, regra ou
+		// numero do dia muda.
+		if (std::getenv("OGS_AUDIT_INFLIGHT") != nullptr) {
+			const SimCore::AuditTicks inflight = core.audit_money_ticks(true);
+			const double open = static_cast<double>(inflight.ticks)
+				+ inflight.extras * static_cast<double>(kMoneyScale);
+			if (!audit2_open_set) {
+				audit2_open = open;
+				audit2_open_set = true;
+			}
+			const double resid = open - (audit2_open
+				+ (ws.emission_today + ws.bank_money_today)
+					* static_cast<double>(kMoneyScale));
+			std::fprintf(stdout,
+				"[audit2-trace] day=%d tick=%s ticks=%lld extras=%.9f"
+				" resid=%.6f\n",
+				ws.day, name,
+				static_cast<long long>(inflight.ticks), inflight.extras,
+				resid);
+		}
 	};
 	trace_money("prologue");
 

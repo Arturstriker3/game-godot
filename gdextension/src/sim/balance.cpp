@@ -68,9 +68,11 @@ std::string owner_group_id(const Building& building) {
 
 } // namespace
 
-Ledger ledger(const WorldState& ws, double money_total) {
+Ledger ledger(const WorldState& ws, double money_total,
+		std::int64_t money_total_ticks) {
 	Ledger out;
 	out.money_total = money_total;
+	out.money_ticks = money_total_ticks;
 	// C2b1 (D-104): o passivo LÍQUIDO do emissor é M0 menos os títulos que o
 	// BC carrega. Comprar títulos do governo cria M0 (caixa público +) e dívida
 	// pública (−), então a soma financeira do mundo continua 0; sem operação
@@ -81,7 +83,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.monetary_claims += row.second.securities;
 	}
 	for (const auto& row : ws.gov_bonds) {
-		out.government_debt += row.second;
+		out.government_debt += port_to_double(row.second);
 	}
 	// C6 (D-114): títulos do resgate SEM banco central ficam em poder do
 	// exterior. São claim do credor e pagos pela posição externa; sem esta
@@ -94,20 +96,25 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// exterior) e o depósito à vista é passivo do banco (dinheiro bancário).
 	for (const auto& row : ws.banks) {
 		const Bank& bank = row.second;
-		out.bank_cash += bank.cash;
-		out.bank_loans += bank.loans;
+		const double loans = port_to_double(bank.loans);
+		const double deposits = port_to_double(bank.deposits);
+		const double funding = port_to_double(bank.deposits_funding);
+		const double capital = port_to_double(bank.capital);
+		out.bank_cash += port_to_double(bank.cash);
+		out.cash_ticks += bank.cash.ticks;
+		out.bank_loans += loans;
 		out.bank_arrears += bank.arrears;
 		out.bank_borrowing += bank.bc_borrowing;
-		out.bank_capital += bank.capital;
-		out.bank_deposits_loan += bank.deposits;
-		out.bank_deposits_funding += bank.deposits_funding;
-		out.bank_deposits += bank.deposits + bank.deposits_funding;
+		out.bank_capital += capital;
+		out.bank_deposits_loan += deposits;
+		out.bank_deposits_funding += funding;
+		out.bank_deposits += deposits + funding;
 		if (bank.owner_kind == "state") {
-			out.government_claims += bank.capital;
+			out.government_claims += capital;
 		} else if (bank.owner_kind == "foreign") {
-			out.external_claims += bank.capital;
+			out.external_claims += capital;
 		} else {
-			out.household_claims += bank.capital;
+			out.household_claims += capital;
 		}
 	}
 	// R2a: claim do depositante de funding (cidade/grupo) — o outro lado de
@@ -116,7 +123,8 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		out.deposit_claims += city.claim_total();
 	}
 	for (const Group& group : ws.groups) {
-		out.deposit_claims += std::max(0.0, group.bank_deposit);
+		out.deposit_claims += std::max(0.0,
+			port_to_double(group.bank_deposit));
 	}
 	out.banking = out.bank_cash + out.bank_loans + out.bank_arrears
 		- out.bank_borrowing - out.bank_capital - out.bank_deposits_loan
@@ -140,66 +148,84 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// C6 (D-114): fundo de seguro de depósito (caixa do mundo, sem passivo
 	// correspondente: o prêmio é transferência do banco).
 	for (const auto& row : ws.deposit_insurance) {
-		out.insurance_fund += row.second.fund;
+		out.insurance_fund += port_to_double(row.second.fund);
+		out.cash_ticks += row.second.fund.ticks;
 	}
 
 	for (const City& city : ws.cities) {
 		// Famílias: poupança dos quintis (o escalar da cidade é a soma), as
 		// rendas pendentes (capital/aluguel creditados amanhã) e o caixa da
 		// região (B3). O salário atrasado é um ATIVO financeiro.
-		const double families_cash = city.pop.savings
-			+ city.capital_income_next + city.rent_income_next
-			+ city.region.cash;
+		const double families_cash = port_to_double(city.pop.savings)
+			+ port_to_double(city.capital_income_next)
+			+ port_to_double(city.rent_income_next)
+			+ port_to_double(city.region.cash);
 		const double families_claims = city.pop.arrears_receivable
-			+ city.region.arrears_receivable;
+			.to_units_double() + city.region.arrears_receivable
+			.to_units_double();
 		out.families_cash += families_cash;
+		out.cash_ticks += city.pop.savings.ticks
+			+ city.capital_income_next.ticks
+			+ city.rent_income_next.ticks
+			+ city.region.cash.ticks;
 		out.receivables += families_claims;
 		out.families += families_cash + families_claims;
 
 		// Firmas: caixa das plantas e do setor de serviços; o salário atrasado
 		// é PASSIVO delas (mesma obrigação do ativo acima).
 		out.firms_cash += city.private_total();
-		out.payables += city.service_wage_arrears + city.rural_wage_arrears;
-		out.arrears_service += city.service_wage_arrears;
-		out.arrears_rural += city.rural_wage_arrears;
+		out.cash_ticks += city.private_total_money().ticks;
+		const double service_arrears_money = city.service_wage_arrears
+			.to_units_double() + city.rural_wage_arrears.to_units_double();
+		out.payables += service_arrears_money;
+		out.arrears_service += city.service_wage_arrears.to_units_double();
+		out.arrears_rural += city.rural_wage_arrears.to_units_double();
 		// D-126: o crédito de capital de giro da cidade é passivo das firmas e
 		// a contraparte do empréstimo do banco (mesma conta do crédito de
 		// grupo), senão o invariante acusaria banco sem tomador.
-		out.group_debt += city.firm_debt;
+		out.group_debt += port_to_double(city.firm_debt);
 		out.group_arrears += city.firm_credit_arrears;
 
 		// Governo: orçamento público da cidade (o "tesouro nacional" do modelo).
 		// R1b: com o Tesouro Nacional o orçamento regional é limite, não caixa.
 		if (!ws.national_treasury) {
-			out.government += city.government_budget;
+			out.government += port_to_double(city.government_budget);
+			out.cash_ticks += city.government_budget.ticks;
 		}
 	}
 	// Atrasado por planta (o passivo individual do prédio).
 	for (const Building& building : ws.buildings) {
-		out.payables += building.wage_arrears;
-		out.arrears_plants += building.wage_arrears;
+		out.payables += building.wage_arrears.to_units_double();
+		out.arrears_plants += building.wage_arrears.to_units_double();
 	}
 	// Caixas de setor e de grupo (dinheiro do mundo, como em money_total).
 	for (const Group& group : ws.groups) {
-		out.firms_cash += group.cash;
+		out.firms_cash += port_to_double(group.cash);
+		out.cash_ticks += group.cash.ticks;
 		// C3 (D-107): a dívida do grupo é passivo das firmas; o juro vencido
 		// também (a receber do banco, do outro lado).
-		out.group_debt += group.debt;
+		out.group_debt += port_to_double(group.debt);
 		out.group_arrears += group.credit_arrears;
 	}
 	// Usinas privadas: caixa da empresa de energia é caixa de firma (mesmo
 	// tratamento do grupo F9 no `money_total`). OFF = livro vazio.
 	for (const EnergyCompany& company : ws.energy_companies) {
-		out.firms_cash += company.cash;
+		out.firms_cash += port_to_double(company.cash);
+		out.cash_ticks += company.cash.ticks;
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
-		out.firms_cash += project.reserved;
+		out.firms_cash += port_to_double(project.reserved);
+		out.cash_ticks += project.reserved.ticks;
 	}
-	out.firms_cash += ws.transport_cash + ws.construction_cash
-		+ ws.power_cash;
+	out.firms_cash += port_to_double(ws.transport_cash)
+		+ port_to_double(ws.construction_cash)
+		+ port_to_double(ws.power_cash);
+	out.cash_ticks += ws.transport_cash.ticks + ws.construction_cash.ticks
+		+ ws.power_cash.ticks;
 	// B1 (`power_fuel` ON): o caixa da usina e' caixa de firma (0 no OFF).
 	for (const PowerPlant& plant : ws.power_plants) {
-		out.firms_cash += plant.cash;
+		out.firms_cash += port_to_double(plant.cash);
+		out.cash_ticks += plant.cash.ticks;
 	}
 	// O caixa do setor financeiro ainda não existe (C2); o caixa do setor de
 	// construção é privado.
@@ -208,9 +234,11 @@ Ledger ledger(const WorldState& ws, double money_total) {
 
 	// Governo: orçamento nacional por cidade + prefeituras (caixa e obras).
 	out.government += city_gov::money_total(ws);
+	out.cash_ticks += city_gov::money_ticks(ws).ticks;
 	// R1b: o saldo do Tesouro Nacional também é caixa público.
 	for (const auto& row : ws.nation_treasury) {
-		out.government += row.second;
+		out.government += port_to_double(row.second);
+		out.cash_ticks += row.second.ticks;
 	}
 	// C4: o claim de capital do Estado já foi somado no laço dos bancos
 	// (`government_claims`); NÃO entra em `government` (que é caixa) nem em
@@ -218,7 +246,8 @@ Ledger ledger(const WorldState& ws, double money_total) {
 
 	// Setor externo: `foreign_cash` pode ser negativo por desenho (o exterior
 	// financia importação). É a posição do exterior, não dinheiro doméstico.
-	out.external = ws.foreign_cash;
+	out.external = port_to_double(ws.foreign_cash);
+	out.cash_ticks += ws.foreign_cash.ticks;
 	return out;
 }
 
@@ -228,10 +257,12 @@ Sheet families(const WorldState& ws, const std::string& nation) {
 		if (!nation.empty() && city.nation != nation) {
 			continue;
 		}
-		sheet.cash += city.pop.savings + city.capital_income_next
-			+ city.rent_income_next + city.region.cash;
-		sheet.receivables += city.pop.arrears_receivable
-			+ city.region.arrears_receivable;
+		sheet.cash += port_to_double(city.pop.savings)
+			+ port_to_double(city.capital_income_next)
+			+ port_to_double(city.rent_income_next)
+			+ port_to_double(city.region.cash);
+		sheet.receivables += city.pop.arrears_receivable.to_units_double()
+			+ city.region.arrears_receivable.to_units_double();
 		// B6: terra + moradia do interior + anel periurbano, por quintil.
 		const Region& region = city.region;
 		if (region.property_ready) {
@@ -262,9 +293,11 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 			continue;
 		}
 		sheet.cash += city.private_total();
-		sheet.payables += city.service_wage_arrears + city.rural_wage_arrears;
+		sheet.payables += city.service_wage_arrears.to_units_double()
+			+ city.rural_wage_arrears.to_units_double();
 		// D-126: crédito de capital de giro da cidade.
-		sheet.debt += city.firm_debt + city.firm_credit_arrears;
+		sheet.debt += port_to_double(city.firm_debt)
+			+ city.firm_credit_arrears;
 		// R2a: o claim de funding da região/empresa é ativo financeiro.
 		sheet.deposit_claims += city.claim_total();
 		// Estoque do mercado da cidade é do comerciante/firma local.
@@ -275,7 +308,7 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 				&& nation_of_city(ws, building.city_index) != nation) {
 			continue;
 		}
-		sheet.payables += building.wage_arrears;
+		sheet.payables += building.wage_arrears.to_units_double();
 		sheet.fixed_capital += building_book_value(building);
 	}
 	for (const StorageSite& site : ws.storage_sites) {
@@ -306,11 +339,12 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 		if (!nation.empty() && group.origin_nation != nation) {
 			continue;
 		}
-		sheet.cash += group.cash;
+		sheet.cash += port_to_double(group.cash);
 		// C3 (D-107): dívida de crédito do grupo (passivo) e juros vencidos.
-		sheet.debt += group.debt + group.credit_arrears;
+		sheet.debt += port_to_double(group.debt) + group.credit_arrears;
 		// R2a: depósito de funding do grupo no banco de relacionamento.
-		sheet.deposit_claims += std::max(0.0, group.bank_deposit);
+		sheet.deposit_claims += std::max(0.0,
+			port_to_double(group.bank_deposit));
 	}
 	return sheet;
 }
@@ -325,15 +359,16 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 		}
 		// R1b: com o Tesouro, o restante do orçamento regional é limite.
 		if (!ws.national_treasury) {
-			sheet.cash += city.government_budget;
+			sheet.cash += port_to_double(city.government_budget);
 		}
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];
 			if (!ws.national_treasury) {
-				sheet.cash += std::max(0.0, gov.cash);
+				sheet.cash += std::max(0.0, port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
-				sheet.cash += std::max(0.0, gov.projects[slot].reserved);
+				sheet.cash += std::max(0.0,
+					port_to_double(gov.projects[slot].reserved));
 			}
 		}
 		// Estoque de armazém do GOVERNO (reserva nacional da G2) é ativo real.
@@ -357,24 +392,24 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 	// R1b: o saldo do Tesouro desta nacao tambem e caixa publico.
 	if (nation.empty()) {
 		for (const auto& row : ws.nation_treasury) {
-			sheet.cash += row.second;
+			sheet.cash += port_to_double(row.second);
 		}
 	} else {
 		const auto found = ws.nation_treasury.find(nation);
 		if (found != ws.nation_treasury.end()) {
-			sheet.cash += found->second;
+			sheet.cash += port_to_double(found->second);
 		}
 	}
 	// C2b1 (D-104): dívida pública emitida (títulos comprados pelo BC). É
 	// passivo financeiro do governo — a contrapartida da emissão de M0.
 	if (nation.empty()) {
 		for (const auto& row : ws.gov_bonds) {
-			sheet.debt += row.second;
+			sheet.debt += port_to_double(row.second);
 		}
 	} else {
 		const auto found = ws.gov_bonds.find(nation);
 		if (found != ws.gov_bonds.end()) {
-			sheet.debt += found->second;
+			sheet.debt += port_to_double(found->second);
 		}
 	}
 	// C3 (D-107): o capital pago ao banco é claim do Tesouro. C4 (D-110): só o
@@ -383,14 +418,16 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 	if (nation.empty()) {
 		for (const auto& row : ws.banks) {
 			if (row.second.owner_kind == "state") {
-				sheet.equity_claims += std::max(0.0, row.second.capital);
+				sheet.equity_claims += std::max(0.0,
+					port_to_double(row.second.capital));
 			}
 		}
 	} else {
 		for (const auto& row : ws.banks) {
 			if (row.second.nation == nation
 					&& row.second.owner_kind == "state") {
-				sheet.equity_claims += std::max(0.0, row.second.capital);
+				sheet.equity_claims += std::max(0.0,
+					port_to_double(row.second.capital));
 			}
 		}
 	}
@@ -399,7 +436,7 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 
 Sheet external(const WorldState& ws) {
 	Sheet sheet;
-	sheet.cash = ws.foreign_cash;
+	sheet.cash = port_to_double(ws.foreign_cash);
 	return sheet;
 }
 
@@ -416,8 +453,8 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 		sheet.name = group.name;
 		sheet.origin_nation = group.origin_nation;
 		sheet.sector = group.sector;
-		sheet.cash = group.cash;
-		sheet.debt = group.debt;
+		sheet.cash = port_to_double(group.cash);
+		sheet.debt = port_to_double(group.debt);
 		sheet.payables = group.credit_arrears;
 		lookup[group.id] = static_cast<int>(index);
 	}
@@ -441,12 +478,12 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 		const double partner_share = std::clamp(building.local_share, 0.0, 1.0);
 		const double own_share = 1.0 - partner_share;
 		const double book = building_book_value(building);
-		const double cost = std::max(0.0, building.paid_wages)
-			+ std::max(0.0, building.paid_opex);
+		const double cost = std::max(0.0, port_to_double(building.paid_wages))
+			+ std::max(0.0, port_to_double(building.paid_opex));
 		out[static_cast<std::size_t>(index)].fixed_capital += book * own_share;
 		out[static_cast<std::size_t>(index)].daily_cost += cost * own_share;
 		out[static_cast<std::size_t>(index)].daily_profit +=
-			building.profit * own_share;
+			port_to_double(building.profit) * own_share;
 		out[static_cast<std::size_t>(index)].building_count += 1;
 		if (partner_share > 0.0 && !building.partner_group.empty()) {
 			const auto partner = lookup.find(building.partner_group);
@@ -454,7 +491,8 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 				GroupSheet& row = out[static_cast<std::size_t>(partner->second)];
 				row.fixed_capital += book * partner_share;
 				row.daily_cost += cost * partner_share;
-				row.daily_profit += building.profit * partner_share;
+				row.daily_profit += port_to_double(building.profit)
+					* partner_share;
 			}
 		}
 		if (building.city_index < 0 || building.output_product < 0
@@ -505,8 +543,8 @@ GroupSheet group_sheet(const WorldState& ws, const Group& group) {
 	empty.name = group.name;
 	empty.origin_nation = group.origin_nation;
 	empty.sector = group.sector;
-	empty.cash = group.cash;
-	empty.debt = group.debt;
+	empty.cash = port_to_double(group.cash);
+	empty.debt = port_to_double(group.debt);
 	empty.payables = group.credit_arrears;
 	return empty;
 }
@@ -515,11 +553,13 @@ Sheet banking(const WorldState& ws) {
 	Sheet sheet;
 	for (const auto& row : ws.banks) {
 		const Bank& bank = row.second;
-		sheet.cash += bank.cash;
-		sheet.loans += bank.loans + bank.arrears;
-		sheet.debt += bank.bc_borrowing + bank.capital + bank.deposits
-			+ bank.deposits_funding;
-		sheet.deposits += bank.deposits + bank.deposits_funding;
+		const double deposits = port_to_double(bank.deposits)
+			+ port_to_double(bank.deposits_funding);
+		sheet.cash += port_to_double(bank.cash);
+		sheet.loans += port_to_double(bank.loans) + bank.arrears;
+		sheet.debt += bank.bc_borrowing
+			+ port_to_double(bank.capital) + deposits;
+		sheet.deposits += deposits;
 	}
 	return sheet;
 }
@@ -531,11 +571,13 @@ Sheet banking_nation(const WorldState& ws, const std::string& nation) {
 			continue;
 		}
 		const Bank& bank = row.second;
-		sheet.cash += bank.cash;
-		sheet.loans += bank.loans + bank.arrears;
-		sheet.debt += bank.bc_borrowing + bank.capital + bank.deposits
-			+ bank.deposits_funding;
-		sheet.deposits += bank.deposits + bank.deposits_funding;
+		const double deposits = port_to_double(bank.deposits)
+			+ port_to_double(bank.deposits_funding);
+		sheet.cash += port_to_double(bank.cash);
+		sheet.loans += port_to_double(bank.loans) + bank.arrears;
+		sheet.debt += bank.bc_borrowing
+			+ port_to_double(bank.capital) + deposits;
+		sheet.deposits += deposits;
 	}
 	return sheet;
 }
@@ -545,7 +587,8 @@ FirmSolvency firm_solvency(const WorldState& ws) {
 	for (const Building& building : ws.buildings) {
 		++out.count;
 		const double assets = building_book_value(building);
-		const double net = assets - std::max(0.0, building.wage_arrears);
+		const double net = assets - port_to_double(std::max(Money{},
+		building.wage_arrears));
 		if (net < 0.0) {
 			++out.insolvent;
 			continue;
@@ -553,8 +596,8 @@ FirmSolvency firm_solvency(const WorldState& ws) {
 		// Ilíquida: o patrimônio cobre, mas não dá 30 dias do custo efetivamente
 		// pago (folha + opex do último dia).
 		const double monthly_cost = 30.0
-			* (std::max(0.0, building.paid_wages)
-				+ std::max(0.0, building.paid_opex));
+			* (std::max(0.0, port_to_double(building.paid_wages))
+				+ std::max(0.0, port_to_double(building.paid_opex)));
 		if (monthly_cost > 0.0 && net < monthly_cost) {
 			++out.illiquid;
 			continue;

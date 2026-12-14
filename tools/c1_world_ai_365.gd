@@ -34,7 +34,8 @@ const TmpPaths := preload("res://tools/tmp_paths.gd")
 ##   * INVARIANTE FINANCEIRO do dia (soma das posições = 0) e conservação de
 ##     caixa — 0 violações;
 ##   * falências e dias travados;
-##   * drift máximo do caixa contra o dia 0;
+##   * drift do caixa: pico do ACUMULADO contra o dia 0 (`drift_cumulative`) e
+##     máximo do |delta| diário contra o dia anterior (`drift_daily_max`);
 ##   * PORTÃO DE COMIDA do M2 (média de 30 d de consumido/necessidade por nação,
 ##     < 0,975 = fora) — a base da D-101 é 85/179;
 ##   * BALANÇO por nação (PL das famílias/firmas/governo, patrimônio B6,
@@ -5423,7 +5424,8 @@ func _run() -> void:
 		# (no dia 0 não há importação medida); o laço abaixo faz a chamada.
 		print("[c1] cenário C2b2: reservas = %d dias de importação no dia 30"
 			% _fx_seed_days)
-	var money_start := float(sim.get_status().get("money_total", 0.0))
+	var status_start: Dictionary = sim.get_status()
+	var money_start := float(status_start.get("money_total", 0.0))
 	# R5.0: retrato por pool do dia 0 (antes do primeiro tick). So com --r5-diag.
 	if _r5_diag:
 		_r5_pools.append(_r5_pool_snapshot(sim, sim.get_status(), 0))
@@ -5441,7 +5443,27 @@ func _run() -> void:
 	var violation_samples: Array = []
 	var stalled := 0
 	var same_day_retries := 0
-	var max_drift := 0.0
+	# Drift honesto: `drift_cumulative` e' o pico do acumulado contra o dia 0;
+	# `drift_daily_max` e' o maximo do |delta| de um dia contra o anterior.
+	var drift_cumulative := 0.0
+	var drift_daily_max := 0.0
+	var money_prev := money_start
+	# D-131 (medicao): o contador bancario acumula `bank_money_today` dos dias
+	# validos MAIS os emprestimos de grupo/cidade pos-tick (ai_phase,
+	# commands_bridge, crisis), que nao passam por `bank_money_today`. Guarda o
+	# segundo fluxo em separado (so com --r3-diag, que publica a serie diaria)
+	# para fechar `contador == serie + posttick` no fim do run.
+	var bank_money_counter_start := float(
+		status_start.get("bank_money_delta_total", 0.0))
+	var bank_money_counter_prev := bank_money_counter_start
+	var bank_money_series_sum := 0.0
+	var bank_money_posttick_total := 0.0
+	var bank_money_posttick_min := 0.0
+	var bank_money_last_day := 0
+	var bank_money_counter_end := bank_money_counter_start
+	var bank_money_closed_total := bank_money_counter_start
+	var bank_money_reconcile_ok := true
+	var bank_money_reconcile := {"measured": false, "ok": true}
 	var day_before := int(sim.get_status().get("day", 0))
 	var hash_lines := PackedStringArray()
 	var wall_start := Time.get_ticks_msec()
@@ -5556,7 +5578,12 @@ func _run() -> void:
 			_port_budget_sample(status)
 		var money := float(status.get("money_total", 0.0))
 		if money_start > 0.0:
-			max_drift = maxf(max_drift, absf(money - money_start) / money_start)
+			drift_cumulative = maxf(drift_cumulative,
+				absf(money - money_start) / money_start)
+		if money_prev > 0.0:
+			drift_daily_max = maxf(drift_daily_max,
+				absf(money - money_prev) / money_prev)
+		money_prev = money
 		# R2a: PIB por nacao (anualizado no fim) e retratos d30/d60/d90.
 		if _banks_diag:
 			_banks_accumulate_gdp(status)
@@ -5578,7 +5605,23 @@ func _run() -> void:
 			r1_diag.append(_r1_diag_row(sim, status, day_now))
 			_r1_collect_nations(sim, day_now)
 		if _r3_diag:
-			r3_diag.append(_r3_diag_row(sim, status, day_now))
+			var r3_row: Dictionary = _r3_diag_row(sim, status, day_now)
+			r3_diag.append(r3_row)
+			# D-131 (medicao): incremento do contador no dia = `bank_money_today`
+			# (acumulado no phase_invariants) + lancamentos pos-tick diretos.
+			# Um tick revertido nao avanca `day_now` e nao soma nada.
+			if day_now > bank_money_last_day:
+				var bank_today := float(r3_row.get("bank_money_today", 0.0))
+				var counter_now := float(
+					status.get("bank_money_delta_total", 0.0))
+				var day_posttick := counter_now - bank_money_counter_prev \
+					- bank_today
+				bank_money_series_sum += bank_today
+				bank_money_posttick_total += day_posttick
+				bank_money_posttick_min = minf(bank_money_posttick_min,
+					day_posttick)
+				bank_money_counter_prev = counter_now
+				bank_money_last_day = day_now
 		if _agri_diag and sim.has_method("get_agriculture_status"):
 			var agri_day: Dictionary = sim.get_agriculture_status()
 			agri_diag.append({
@@ -5736,6 +5779,34 @@ func _run() -> void:
 
 	var status_final: Dictionary = sim.get_status()
 	var money_end := float(status_final.get("money_total", 0.0))
+	# D-131 (medicao): fecha a identidade do contador bancario ao fim do run.
+	# `bank_money_delta_total` = inicial + sum(serie diaria) + posttick. O
+	# posttick foi medido dia a dia (incremento do contador - bank_money_today);
+	# nao e' um residuo do fecho. O assert tambem recusa posttick negativo (o
+	# caminho pos-tick so cria M1; negativo = contador/serie fora do contrato).
+	bank_money_counter_end = float(
+		status_final.get("bank_money_delta_total", 0.0))
+	bank_money_closed_total = bank_money_counter_start \
+		+ bank_money_series_sum + bank_money_posttick_total
+	if _r3_diag:
+		var reconcile_tol := maxf(1e-6,
+			absf(bank_money_counter_end) * 1e-12)
+		var closed_ok := absf(
+			bank_money_counter_end - bank_money_closed_total) <= reconcile_tol
+		var posttick_ok := bank_money_posttick_min >= -reconcile_tol
+		bank_money_reconcile_ok = closed_ok and posttick_ok
+		bank_money_reconcile = {
+			"measured": true,
+			"ok": bank_money_reconcile_ok,
+			"days": bank_money_last_day,
+			"counter_start": bank_money_counter_start,
+			"counter_total": bank_money_counter_end,
+			"series_total": bank_money_series_sum,
+			"posttick_total": bank_money_posttick_total,
+			"posttick_min": bank_money_posttick_min,
+			"closed_total": bank_money_closed_total,
+			"residual": bank_money_counter_end - bank_money_closed_total,
+		}
 	# R2a: retrato do fecho (depois do ultimo tick; nao altera o mundo).
 	if _banks_diag:
 		_banks_timeline.append(_banks_snapshot(sim, int(status_final.get("day",
@@ -5819,10 +5890,25 @@ func _run() -> void:
 		# D-126: soma assinada do M1 criado/destruido nos dias validos. O
 		# invariante fecha `money_end - money_start = emission_total + este
 		# contador`; o drift de credito e' este valor / money_start.
-		"bank_money_delta_total": float(
-			status_final.get("bank_money_delta_total", 0.0)),
+		# D-131: inclui os lancamentos pos-tick; `bank_money_reconcile` publica
+		# serie + posttick e o fecho `contador == serie + posttick`.
+		"bank_money_delta_total": bank_money_counter_end,
+		# D-131: os dois fluxos somados pelo contador. `measured=false` quando o
+		# run nao publicou a serie diaria (`--r3-diag` desligado).
+		"bank_money_series_total": float(
+			bank_money_reconcile.get("series_total", 0.0)),
+		"bank_money_posttick_total": float(
+			bank_money_reconcile.get("posttick_total", 0.0)),
+		"bank_money_reconcile": bank_money_reconcile,
 		"drift": (money_end - money_start) / money_start if money_start > 0.0 else 0.0,
-		"max_daily_drift": max_drift,
+		# Pico do drift ACUMULADO contra o dia 0 (nome honesto do antigo campo).
+		"drift_cumulative": drift_cumulative,
+		# Maximo do |delta| diario contra o dia anterior (o numero que
+		# `max_daily_drift` sempre quis medir; o antigo gravava o acumulado).
+		"drift_daily_max": drift_daily_max,
+		# DEPRECATED (mantido 1 versao): alias de `drift_cumulative` com o
+		# rotulo errado. Use `drift_cumulative` / `drift_daily_max`.
+		"max_daily_drift": drift_cumulative,
 		# R6a Leva 3: as duas bandas lado a lado. `food_gate` é a banda velha
 		# (dias 1..N), preservada para comparabilidade; `food_gate_v2` é a banda
 		# nova (dias 2..N). A manchete (`portão=`/`food_chain`) segue o modo.
@@ -5890,7 +5976,7 @@ func _run() -> void:
 			if _power_on else {},
 		# F5 (t151): drift por fonte + bloqueio de caixa do B2B por cidade.
 		"circulation": _circulation_report(status_final, power_final,
-			money_start, money_end),
+			money_start, money_end, bank_money_reconcile),
 		"interconnect_links": _link_report(link_flow, power_final) \
 			if _power_on else {},
 		"wall_s": (Time.get_ticks_msec() - wall_start) / 1000.0,
@@ -5975,18 +6061,39 @@ func _run() -> void:
 	var credit := _credit_report(sim)
 	if _credit or bool(credit["enabled"]):
 		out["credit"] = credit
+	# D-131 (medicao): regressao futura da contabilidade. Com a serie diaria
+	# ligada, `contador == serie + posttick` tem de fechar (e nenhum posttick
+	# pode ser negativo). Falha aborta o run com exit != 0, como o gate.
+	if _r3_diag and not bank_money_reconcile_ok:
+		print("[c1] FALHA: contador bancario nao fecha: contador=%.6f "
+			% bank_money_counter_end
+			+ "serie=%.6f posttick=%.6f fechado=%.6f residual=%.6f "
+			% [bank_money_series_sum, bank_money_posttick_total,
+				bank_money_closed_total,
+				bank_money_counter_end - bank_money_closed_total]
+			+ "posttick_min=%.6f dias=%d"
+			% [bank_money_posttick_min, bank_money_last_day])
+		quit(1)
+		return
 	var file := FileAccess.open(_out, FileAccess.WRITE)
 	if file == null:
 		print("[c1] FALHA: não escreveu " + _out)
 	else:
 		file.store_string(JSON.stringify(out, "  ", true))
 		file.close()
+	var recon_label := "n/d"
+	if _r3_diag:
+		recon_label = "ok" if bank_money_reconcile_ok else "NAO"
 	print("[c1] dias=%d falências=%d violações=%d travados=%d drift=%.6f "
 		% [_days, int(out["bankruptcies"]), violation_count, stalled,
 			float(out["drift"])]
-		+ "portão=%d/%d mediana=%.4f trajectory=%s"
-		% [int(food["below_gate"]), int(food["nations"]),
-			float(food["median"]), String(out["trajectory_sha256"]).substr(0, 8)])
+		+ "drift_cum=%.6f drift_dia_max=%.6f banco(recon=%s serie=%.6f "
+		% [float(out["drift_cumulative"]), float(out["drift_daily_max"]),
+			recon_label, bank_money_series_sum]
+		+ "posttick=%.6f) portão=%d/%d mediana=%.4f trajectory=%s"
+		% [bank_money_posttick_total, int(food["below_gate"]),
+			int(food["nations"]), float(food["median"]),
+			String(out["trajectory_sha256"]).substr(0, 8)])
 	var gate_window_label := "dias 2..N" if _food_gate_mode == "v2" \
 		else "dias 1..N (legado)"
 	print("[c1] gate R6a: modo=%s limiar=%.3f janela=%s | v2 abaixo=%d/%d "
@@ -7320,7 +7427,8 @@ func _energy_economy(acc: Dictionary, power: Dictionary) -> Dictionary:
 ## F5 (t151): circulação do dinheiro no fecho — drift por fonte, caixa das
 ## usinas/empresas e o bloqueio de caixa do B2B por cidade. Só medição.
 func _circulation_report(status: Dictionary, power: Dictionary,
-		money_start: float, money_end: float) -> Dictionary:
+		money_start: float, money_end: float,
+		bank_money_reconcile: Dictionary) -> Dictionary:
 	var banks: Dictionary = status.get("banks", {})
 	var crisis: Dictionary = status.get("crisis", {})
 	var treasury: Dictionary = status.get("treasury", {})
@@ -7333,6 +7441,17 @@ func _circulation_report(status: Dictionary, power: Dictionary,
 			if money_start > 0.0 else 0.0,
 		"bank_money_delta_total": float(
 			status.get("bank_money_delta_total", 0.0)),
+		# D-131 (medicao): o contador inclui os emprestimos de grupo/cidade
+		# pos-tick; a serie diaria de `bank_money_today` nao os ve. Estes dois
+		# campos fecham `contador == serie + posttick` (so com --r3-diag).
+		"bank_money_series_total": float(
+			bank_money_reconcile.get("series_total", 0.0)),
+		"bank_money_posttick_total": float(
+			bank_money_reconcile.get("posttick_total", 0.0)),
+		"bank_money_reconcile_measured": bool(
+			bank_money_reconcile.get("measured", false)),
+		"bank_money_reconcile_ok": bool(
+			bank_money_reconcile.get("ok", false)),
 		"deposits": float(banks.get("deposits", 0.0)),
 		"loans": float(banks.get("loans", 0.0)),
 		"crisis_loans": float(crisis.get("loans", 0.0)),

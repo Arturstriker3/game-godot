@@ -273,26 +273,28 @@ TEST_CASE("frete: porto acima da capacidade entra em fila e paga demurrage") {
 
 	// 1.500 t num cais de 1.000 t/dia: 500 t entram na fila, meio dia de
 	// atraso e demurrage pela formula do nucleo (excesso x dias x preco).
-	double demurrage = 0.0;
+	// B8: o cais devolve `Money` (ticks) e o teste compara o valor quantizado.
+	ogs::Money demurrage = ogs::Money{};
 	const double delay_days = world.core.port_charge(port, 1500.0, demurrage);
 	CHECK(port.used_today_t == Approx(1500.0));
 	CHECK(port.queue_t == Approx(500.0));
 	CHECK(delay_days == Approx(0.5));
 	CHECK(port.delay_hours == Approx(12.0));
-	CHECK(demurrage == Approx(500.0 * 0.5
+	CHECK(demurrage == ogs::port_to_money(500.0 * 0.5
 		* ogs::kPortDemurragePerTonDay));
-	CHECK(port.demurrage == Approx(demurrage));
+	CHECK(port.demurrage == demurrage);
 	// O resto de admissao do cais zera: nada passa sem fila.
 	CHECK(world.core.port_remaining_tons(0, false) == Approx(0.0));
 
 	// Mais 200 t: a fila vira o pico (700 t) e o atraso acumula.
-	double extra = 0.0;
+	ogs::Money extra = ogs::Money{};
 	const double extra_delay = world.core.port_charge(port, 200.0, extra);
-	CHECK(extra == Approx(700.0 * 0.7 * ogs::kPortDemurragePerTonDay));
+	CHECK(extra == ogs::port_to_money(700.0 * 0.7
+		* ogs::kPortDemurragePerTonDay));
 	CHECK(extra_delay == Approx(0.7));
 	CHECK(port.queue_t == Approx(700.0));
 	CHECK(port.delay_hours == Approx(12.0 + 0.7 * ogs::kHoursPerDay));
-	CHECK(port.demurrage == Approx(demurrage + extra));
+	CHECK(port.demurrage == demurrage + extra);
 	CHECK(world.core.port_remaining_tons(0, false) == Approx(0.0));
 }
 
@@ -302,24 +304,24 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	ogs::City& buyer = world.city("DEST");
 	ogs::City& owner = world.city("ORIG");
 	const double money_before = world.core.money_total();
-	const double buyer_before = buyer.firm_cash;
-	const double owner_before = owner.firm_cash;
+	const double buyer_before = ogs::port_to_double(buyer.firm_cash);
+	const double owner_before = ogs::port_to_double(owner.firm_cash);
 	const double freight = 150.0;
 
 	// O comprador paga o frete pelo canal das firmas (o mesmo que autorizou a
 	// carga) e o liquidador credita o dono da frota na regiao de origem.
 	REQUIRE(buyer.trade_firm_pay(false, freight, ogs::City::kR1TradeDomestic)
 		== Approx(freight));
-	world.core.settle_freight(buyer, owner, freight);
+	world.core.settle_freight(buyer, owner, ogs::port_to_money(freight));
 
-	CHECK(buyer.firm_cash == Approx(buyer_before - freight));
-	CHECK(owner.firm_cash == Approx(owner_before + freight));
-	CHECK(owner.freight_revenue == Approx(freight));
+	CHECK(ogs::port_to_double(buyer.firm_cash) == Approx(buyer_before - freight));
+	CHECK(ogs::port_to_double(owner.firm_cash) == Approx(owner_before + freight));
+	CHECK(ogs::port_to_double(owner.freight_revenue) == Approx(freight));
 	CHECK(world.ws.freight_owner_activity["ORIG"] == Approx(freight));
 	// Transferencia estrita: o dinheiro do mundo nao muda.
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-9));
 	// O vaso legado de transporte nao recebe credito com a flag ligada.
-	CHECK(world.ws.transport_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.transport_cash) == Approx(0.0));
 
 	// Desligada a flag, o caminho historico credita o proprio pagador (o
 	// dinheiro continua conservado; so' o dono do frete muda).
@@ -328,13 +330,13 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	ogs::City& payer = historical.city("DEST");
 	ogs::City& seller = historical.city("ORIG");
 	const double historical_money = historical.core.money_total();
-	const double payer_firm = payer.firm_cash;
+	const double payer_firm = ogs::port_to_double(payer.firm_cash);
 	REQUIRE(payer.trade_firm_pay(false, freight,
 		ogs::City::kR1TradeDomestic) == Approx(freight));
-	historical.core.settle_freight(payer, seller, freight);
-	CHECK(payer.firm_cash == Approx(payer_firm - freight));
-	CHECK(payer.freight_revenue == Approx(freight));
-	CHECK(seller.freight_revenue == Approx(0.0));
+	historical.core.settle_freight(payer, seller, ogs::port_to_money(freight));
+	CHECK(ogs::port_to_double(payer.firm_cash) == Approx(payer_firm - freight));
+	CHECK(ogs::port_to_double(payer.freight_revenue) == Approx(freight));
+	CHECK(ogs::port_to_double(seller.freight_revenue) == Approx(0.0));
 	CHECK(historical.core.money_total()
 		== Approx(historical_money).epsilon(1e-9));
 }

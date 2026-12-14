@@ -73,7 +73,7 @@ ogs::Building* add_plant(ogs::WorldState& ws, const std::string& id,
 	building.jobs = capacity * 8.0;
 	building.workers = building.jobs;
 	building.wage = 2.0;
-	building.opex = capacity * 2.0;
+	building.opex = ogs::port_to_money(capacity * 2.0);
 	building.utilization = 0.0;
 	building.last_utilization = 1.0;
 	building.production_efficiency = 1.0;
@@ -345,7 +345,7 @@ TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
 	world.core.rebuild_indexes();
 	ogs::Building* reopened = world.building("AGRA_OIL");
 	REQUIRE(reopened != nullptr);
-	city.government_budget = 1000.0;
+	city.government_budget = ogs::port_to_money(1000.0);
 
 	// Downstream (outra cidade da nacao) com demanda insatisfeita de chip.
 	ogs::City& downstream = world.ws.cities[1];
@@ -386,7 +386,7 @@ TEST_CASE("§17.14 C-REOPEN: hibernada reabre pelo shortage do downstream") {
 	off.core.rebuild_indexes();
 	ogs::Building* off_reopened = off.building("AGRA_OIL_OFF");
 	REQUIRE(off_reopened != nullptr);
-	off_city.government_budget = 1000.0;
+	off_city.government_budget = ogs::port_to_money(1000.0);
 	off.ws.cities[1].markets[chip].desired = 5.0;
 	off.ws.cities[1].markets[chip].demand = 0.0;
 	for (int day = 0; day < signal_days; ++day) {
@@ -440,13 +440,14 @@ TEST_CASE(
 	world.ws.day0_goods = true;
 
 	// A acao de reabrir cobra o MESMO porte (fonte unica da formula).
-	city.government_budget = 5000.0;
+	city.government_budget = ogs::port_to_money(5000.0);
 	city.markets[oil].desired = 2.0;
 	city.markets[oil].demand = 0.0;
 	REQUIRE(ogs::crisis::reopen(world.ws, world.core, city.id, stored->id,
 		nullptr));
-	CHECK(stored->reopen_paid_today == Approx(200.0));
-	CHECK(world.ws.crisis_reopen_paid == Approx(200.0));
+	CHECK(ogs::port_to_double(stored->reopen_paid_today) == Approx(200.0));
+	CHECK(ogs::port_to_double(world.ws.crisis_reopen_paid)
+		== Approx(200.0));
 }
 
 TEST_CASE(

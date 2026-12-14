@@ -67,7 +67,7 @@ TreasuryFundResult action_fund_group_from_treasury(WorldState& ws,
 		result.error = "saldo insuficiente do Tesouro";
 		return result;
 	}
-	group.cash += paid;
+	group.cash += port_to_money(paid);
 	result.moved = paid;
 	result.funded = true;
 	return result;
@@ -104,12 +104,14 @@ TreasuryCompanyResult action_create_state_company_from_treasury(
 	ws.group_lookup[group.id] = static_cast<int>(ws.groups.size());
 	ws.groups.push_back(group);
 	Group* created = &ws.groups.back();
-	const double paid = treasury::spend(ws, nation, requested);
+	// D-139 (leva 2): o Tesouro debita o MESMO `Money` que o grupo recebe.
+	const Money paid = treasury::spend_money(ws, nation,
+		port_to_money(requested));
 	created->cash += paid;
 	result.created = true;
 	result.id = created->id;
-	result.capital = created->cash;
-	if (created->cash <= 0.0) {
+	result.capital = port_to_double(created->cash);
+	if (created->cash.ticks <= 0) {
 		result.warning = "nenhum orcamento disponivel na nacao";
 	}
 	return result;
@@ -153,20 +155,21 @@ TreasuryBankResult action_charter_public_bank_from_treasury(WorldState& ws,
 	bank.name_status = "present";
 	bank.owner_kind = "state";
 	bank.charter = "chartered_by_lever";
-	bank.cash = 0.0;
-	bank.loans = 0.0;
+	bank.cash = Money{};
+	bank.loans = Money{};
 	bank.arrears = 0.0;
-	bank.deposits = 0.0;
-	bank.deposits_funding = 0.0;
+	bank.deposits = Money{};
+	bank.deposits_funding = Money{};
 	bank.bc_borrowing = 0.0;
-	bank.capital = 0.0;
+	bank.capital = Money{};
 	const double paid = treasury::spend(ws, nation, requested);
-	bank.cash += paid;
-	bank.capital += paid;
+	const Money injected = port_to_money(paid);
+	bank.cash += injected;
+	bank.capital += injected;
 	bank::refresh_shares(ws, nation);
 	result.created = true;
 	result.id = bank.id;
-	result.capital = bank.cash;
+	result.capital = port_to_double(bank.cash);
 	if (requested <= 0.0) {
 		result.warning = "capital informado e' zero";
 	}

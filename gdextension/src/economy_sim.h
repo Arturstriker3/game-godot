@@ -1194,10 +1194,12 @@ public:
 	/**
 	 * Superfície de ferramenta/teste (A1a): restaura um snapshot de
 	 * to_snapshot(). Aplica `definitions` e depois `save` (o save depende
-	 * do bloco estático) e invalida o cache de status. Sem a chave
-	 * `definitions` ou `save`, registra erro e não toca no mundo.
+	 * do bloco estático) e invalida o cache de status.
+	 * D-140 (QA b): devolve false (com push_error) quando falta uma chave, o
+	 * JSON do bloco é inválido OU o load recusou o documento
+	 * (`ws.active == false`). Nunca cai em "mundo novo" no tick seguinte.
 	 */
-	void from_snapshot(const Dictionary& snapshot);
+	bool from_snapshot(const Dictionary& snapshot);
 
 	/**
 	 * Superfície de ferramenta/teste (A1): a MESMA fotografia de
@@ -1223,8 +1225,10 @@ public:
 	 * sem o JSON do Godot). Exige as chaves `definitions` e `save`, invalida o
 	 * cache de status exatamente como from_snapshot e aplica as definições
 	 * ANTES do save.
-	 * @returns false (com push_error) em arquivo ilegível, JSON inválido ou
-	 *          chave ausente/inválida — nesse caso o mundo NÃO é tocado.
+	 * @returns false (com push_error) em arquivo ilegível, JSON inválido,
+	 *          chave ausente/inválida ou documento RECUSADO pelo load
+	 *          (`ws.active == false`) — nesse caso o mundo NÃO é tocado de
+	 *          forma válida e o tick seguinte não inventa um cenário novo.
 	 */
 	bool from_snapshot_file(const String& path);
 
@@ -1866,6 +1870,10 @@ private:
 		std::vector<char> market_written_filled;  // 1 por produto
 		std::vector<double> io_written;           // 4 × kProducts
 		std::vector<char> io_filled;              // 4 flags (um por array)
+		// B4: leitura dos arrays monetarios (`import_value`/`export_value`,
+		// agora `Money`) convertida UMA vez por publicacao; o memcmp e o
+		// espelho `io_written` continuam em unidades double.
+		std::vector<double> io_values;            // 4 × kProducts
 		bool static_filled = false;
 		int static_version = -1;
 	};

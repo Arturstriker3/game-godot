@@ -45,7 +45,9 @@ inline std::string sane_token(const std::string& text) {
 // (índice da cidade × produto) e reduzidas em ordem crescente de cidade numa
 // passada serial — reproduz a ordem de soma do loop serial original.
 struct CityAccumScratch {
-	std::vector<double> foreign;          // por cidade (saídas p/ o exterior)
+	// B5a: saidas para o exterior em `Money` (ticks) - o valor que a cidade
+	// credita e' o MESMO que o fantasma debita no fecho.
+	std::vector<Money> foreign;            // por cidade (saídas p/ o exterior)
 	std::vector<double> consumed_total;   // cidade × produto
 	std::vector<double> consumed_today;   // cidade × produto
 	std::size_t n_products = 0;
@@ -271,8 +273,8 @@ public:
 	// da própria região (comida regional e pulmão de armazenagem), que antes
 	// ia ao vaso global `transport_cash`. Nos dois casos o pagador já debitou:
 	// nada é criado.
-	void settle_freight(City& buyer, City& seller, double freight);
-	void settle_transport_fee(City& origin, double value);
+	void settle_freight(City& buyer, City& seller, Money freight);
+	void settle_transport_fee(City& origin, Money value);
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): exportação.
 	void phase_raw();
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
@@ -384,7 +386,7 @@ public:
 	// flag fica ligada; ao desligar, os contadores regionais sao zerados sem
 	// tocar no Tesouro.
 	void apply_national_treasury_after_load(bool saved_flag,
-		bool has_saved_flag, const std::map<std::string, double>& saved_balances,
+		bool has_saved_flag, const std::map<std::string, Money>& saved_balances,
 		double collected_total, double spent_total);
 	// `treasury::reconcile`: debita o Tesouro pelo gasto publico do intervalo
 	// desde a ultima chamada (servicos + obras) e credita receitas publicas.
@@ -833,13 +835,17 @@ public:
 	// Cobrança/credito de dinheiro das famílias (fases posteriores à renda:
 	// aluguel, importação, serviços) rateado pela poupança dos quintis — a
 	// soma dos estratos acompanha `pop.savings` por construção.
-	void charge_households(Pop& pop, double amount) const;
-	void credit_households(Pop& pop, double amount) const;
+	// B2: a porta quantiza UMA vez (o pedido e o campo sao `Money`); o debito
+	// e' limitado ao caixa das familias e a funcao devolve o EFETIVO, que a
+	// contraparte credita sem segunda conversao.
+	Money charge_households(Pop& pop, Money want) const;
+	void credit_households(Pop& pop, Money amount) const;
 	// R3b: quanto `charge_households` consegue cobrar de fato — a MESMA base
 	// que ele debita (soma dos quintis quando pronta; `pop.savings` quando
 	// não). Usado pelo liquidador da comida com `freight_owner`: o frete agora
 	// sai do bolso do comprador, então estimar pelo escalar e cobrar pelos
-	// quintis criava dinheiro quando os dois divergiam.
+	// quintis criava dinheiro quando os dois divergiam. B1: a base e' soma
+	// exata de ticks; o consumidor compara em unidades pela porta.
 	double household_payable(const Pop& pop) const;
 
 	// ------------------------------------------------------------------
@@ -995,9 +1001,10 @@ public:
 	// Crédito/débito no caixa da região repartidos pela renda/poupança dos
 	// quintis (B3). Públicos para a B6 cobrar o aluguel do anel com a MESMA
 	// regra de repartição do resto da região (o par soma zero: dinheiro
-	// conservado).
-	void region_credit(Region& region, double amount);
-	void region_charge(Region& region, double amount);
+	// conservado). B1: a porta e' `Money` (ticks) — o rateio por maior-resto
+	// garante que a soma das partes e' EXATAMENTE o valor debitado/creditado.
+	void region_credit(Region& region, Money amount);
+	void region_charge(Region& region, Money amount);
 
 	// F7: fecha o dia do mercado de trabalho de uma cidade.
 	double labor_day(City& city);
@@ -1025,6 +1032,11 @@ public:
 	// `desired`/`latent` como desejo fisico e `effective` como a quantidade
 	// FINANCIADA (D-091/D-092). Nao cria nem destroi bem/dinheiro; produto
 	// duplicado na lista e' tratado como conjunto (primeiro slot vence).
+	void consume_food_basket_split(City& city, std::size_t city_index,
+		double need_total, double& budget, double& consumed, double& spend,
+		Money& spend_money, CityAccumScratch& scratch);
+	// Mesma compra sem o acumulador `Money` (fixtures de teste que so'
+	// conferem quantidade).
 	void consume_food_basket_split(City& city, std::size_t city_index,
 		double need_total, double& budget, double& consumed, double& spend,
 		CityAccumScratch& scratch);
@@ -1242,7 +1254,9 @@ public:
 		const std::string& landmass, const MapPoint& from) const;
 	void init_port_capacities();
 	void reset_port_usage();
-	double port_charge(Port& port, double tons, double& demurrage_out);
+	// B8: `demurrage_out` e' `Money` (ticks). O porto acumula o MESMO valor
+	// quantizado e o chamador paga exatamente ele (sem segunda conversao).
+	double port_charge(Port& port, double tons, Money& demurrage_out);
 
 	// ------------------------------------------------------------------
 	// ESCALA §17.13/B2 (rework.external.port_budget): teto por cais.
@@ -1337,12 +1351,41 @@ public:
 
 	// Dinheiro antes do tick (para a fase de invariantes, ainda na fachada).
 	double money_before() const { return money_before_; }
+	// D-140 (QA a): contagem de CONSERVAÇÃO do engine em TICKS inteiros. Soma
+	// exata das MESMAS folhas que `money_total()` (campos `Money` em ticks; o
+	// único resto `double` é o fundo de obra da prefeitura, gravado a partir
+	// de ticks e reconvertido pela porta explícita). É a base do invariante
+	// diário com tolerância ZERO — não é número de display.
+	std::int64_t money_total_ticks() const;
+	// B4 (diagnostico, so leitura): `money_total` com a poupanca por ESTRATO
+	// no lugar do escalar `pop.savings`. Durante o dia os salarios entram em
+	// `pop.stratum_savings[]` e o escalar so' e' recomposto no fecho da renda;
+	// medir a conservacao por fronteira de fase com o escalar mostra uma
+	// oscilacao de dezenas de milhoes que NAO e' dinheiro criado. No fecho do
+	// dia os dois valores coincidem (o escalar e' a soma dos estratos).
+	double audit_money_total() const;
+	// D-139 (diagnostico, so' leitura): a mesma soma do audit, mas em TICKS
+	// inteiros + a fracao sub-tick das contas ainda `double`. A serie medida em
+	// unidades `double` perde ~0,01 tick por amostra (ulp de 6,5e9), entao a
+	// atribuicao por fase precisa dos ticks crus. `inflight` soma tambem as
+	// contas de dinheiro "em voo" que ainda nao viraram poupanca (salario do
+	// dia por nivel/quintil e a receita informal): sem elas o audit oscila
+	// meio dia e nenhuma fase pode ser acusada.
+	struct AuditTicks {
+		std::int64_t ticks = 0;
+		double extras = 0.0;
+	};
+	AuditTicks audit_money_ticks(bool inflight = false) const;
 	// Preços de abertura (para a fase de clamp, ainda na fachada).
 	const std::vector<std::vector<double>>& open_prices() const { return open_prices_; }
 
 	// Invariantes rígidos do tick: devolve a lista de violações (vazia se o
 	// estado está sadio). A fachada é quem loga (`push_error`).
-	std::vector<std::string> check_invariants(double money_before) const;
+	// D-140 (QA a): `money_before_ticks` é a contagem em ticks do prólogo; a
+	// conservação de dinheiro e o `cash_residual` são comparados EXATAMENTE
+	// (tolerância zero), com a criação/destruição legítima contada em ticks.
+	std::vector<std::string> check_invariants(double money_before,
+		std::int64_t money_before_ticks) const;
 	// Aplica um retrato salvo, revertendo o tick corrompido.
 	void restore_state(const Snapshot& in);
 
@@ -1358,6 +1401,8 @@ public:
 private:
 	WorldState& ws_;
 	double money_before_ = 0.0;
+	// D-140 (QA a): o mesmo `money_before` em ticks (contagem de conservação).
+	std::int64_t money_before_ticks_ = 0;
 	// S16: número de threads configurado. 0 = automático (default,
 	// min(núcleos-2, 8)); > 0 = esse número (1 = serial). O pool persistente é
 	// criado sob demanda com o número efetivo de threads. Nunca usado fora do
@@ -1370,9 +1415,10 @@ private:
 	ThreadPool& pool();
 	// S16: simula o dia de serviços de uma cidade (passos 1-8, sem abrir/fechar
 	// negócios); grava a saída de divisas da exportação em foreign_slots[sector]
-	// e a poupança acima da reserva de comida (calculada NO TOPO do dia) em
+	// (em `Money`, o MESMO valor creditado ao setor) e a poupança acima da
+	// reserva de comida (calculada NO TOPO do dia) em
 	// savings_surplus_out para a 2ª passada.
-	void services_day(City& city, double* foreign_slots,
+	void services_day(City& city, Money* foreign_slots,
 		double& savings_surplus_out);
 	// S16: abertura/fechamento de negócios em 2ª passada serial (ordem fixa
 	// cidade -> setor), usando o savings_surplus do TOPO do dia (o serial lia a

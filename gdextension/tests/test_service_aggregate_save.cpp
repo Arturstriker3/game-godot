@@ -103,7 +103,7 @@ TEST_CASE("D-MEM save v47: roundtrip do agregado preserva somas e marcador") {
 
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
-	CHECK(static_cast<int>(field(saved, "version")) == 47);
+	CHECK(static_cast<int>(field(saved, "version")) == ogs::kSaveVersion);
 	CHECK(saved.has("service_aggregates"));
 	CHECK(static_cast<int>(field(saved, "service_aggregate_layout")) == 1);
 	const ogs::save::Value& saved_aggregates =

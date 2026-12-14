@@ -177,7 +177,12 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // v47 (D-MEM-04): bloco `service_aggregates` + `service_aggregate_layout`
 // (cauda de servicos agregada por cidade x setor); individuais ganham
 // `owner_kind`/`group_id`. Saves anteriores continuam legiveis.
-constexpr int kSaveVersion = 47;
+// v48 (BORDA da leva Money int64): o dinheiro do save e' INT em TICKS (1e-4)
+// pela porta `money_to_save`; o topo traz `money_scale` e
+// `money_paths_version` (obrigatorios de v48 em diante). A leitura de v47
+// converte FLOAT em unidades -> ticks UMA vez (`llround`) pela porta
+// `money_from_save`; depois disso os ticks sao a verdade (sem roundtrip).
+constexpr int kSaveVersion = 48;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional

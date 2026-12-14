@@ -43,11 +43,12 @@ double covered(const Bank& bank, double claim) {
 	if (!(claim > kEps)) {
 		return 0.0;
 	}
-	const double funding = std::max(0.0, bank.deposits_funding);
+	const double funding = std::max(0.0,
+		port_to_double(bank.deposits_funding));
 	if (funding <= kEps) {
 		return 0.0;
 	}
-	const double cash = std::max(0.0, bank.cash);
+	const double cash = std::max(0.0, port_to_double(bank.cash));
 	return std::min(claim, cash * std::min(1.0, claim / funding));
 }
 
@@ -55,7 +56,8 @@ double covered(const Bank& bank, double claim) {
 // o sinal da C6. Nao bloqueia/adia o pagamento (contrato 4.3/4.4: "nao
 // bloqueia o pagamento, registra"); conta no maximo uma violacao por dia.
 void signal_liquidity(WorldState& ws, Bank& bank) {
-	if (bank.cash + kEps >= bank::liquidity_floor(ws, bank)) {
+	if (port_to_double(bank.cash) + kEps
+			>= bank::liquidity_floor(ws, bank)) {
 		return;
 	}
 	if (bank.last_liquidity_floor_breach_day == ws.day) {
@@ -86,20 +88,21 @@ double liquid_city(const WorldState& ws, const City& city, bool firm) {
 		if (bank == nullptr) {
 			continue;
 		}
-		total += covered(*bank, firm ? account.firm : account.service);
+		total += covered(*bank, firm ? port_to_double(account.firm)
+			: port_to_double(account.service));
 	}
 	return std::max(0.0, total);
 }
 
 double liquid_group(const WorldState& ws, const Group& group) {
-	if (!active(ws) || !(group.bank_deposit > kEps)) {
+	if (!active(ws) || !(port_to_double(group.bank_deposit) > kEps)) {
 		return 0.0;
 	}
 	const Bank* bank = find_bank(ws, group.deposit_bank_id);
 	if (bank == nullptr) {
 		return 0.0;
 	}
-	return covered(*bank, group.bank_deposit);
+	return covered(*bank, port_to_double(group.bank_deposit));
 }
 
 double withdraw_city(WorldState& ws, City& city, bool firm, double want) {
@@ -116,56 +119,72 @@ double withdraw_city(WorldState& ws, City& city, bool firm, double want) {
 		if (bank == nullptr) {
 			continue;
 		}
-		double& claim = firm ? account.firm : account.service;
-		const double x = std::min({ left, std::max(0.0, claim),
-			covered(*bank, claim) });
+		Money& claim = firm ? account.firm : account.service;
+		const double claim_units = std::max(0.0, port_to_double(claim));
+		const double x = std::min({ left, claim_units,
+			covered(*bank, claim_units) });
 		if (!(x > kEps)) {
 			continue;
 		}
-		claim -= x;
-		if (claim < 1e-9) {
-			claim = 0.0;
+		// B5a: um unico `Money` (ticks) alimenta os dois lados do lancamento -
+		// claim, D_f e caixa do banco saem pelo MESMO valor quantizado.
+		const Money ticks = port_to_money(x);
+		const double paid_units = port_to_double(ticks);
+		claim -= ticks;
+		if (claim.ticks < 0) {
+			claim = Money{};
 		}
-		bank->cash = std::max(0.0, bank->cash - x);
-		bank->deposits_funding = std::max(0.0,
-			bank->deposits_funding - x);
+		bank->cash = std::max(Money{}, bank->cash - ticks);
+		bank->deposits_funding -= ticks;
+		if (bank->deposits_funding.ticks < 0) {
+			bank->deposits_funding = Money{};
+		}
 		if (firm) {
-			city.firm_sub += x;
+			city.firm_sub += ticks;
 			city.firm_cash = city.firm_sub;
 		} else {
-			city.service_sub += x;
+			city.service_sub += ticks;
 			city.service_cash = city.service_sub;
 		}
-		city.private_cash += x;
-		left -= x;
-		paid += x;
+		city.private_cash += ticks;
+		left -= paid_units;
+		paid += paid_units;
 		signal_liquidity(ws, *bank);
 	}
 	return paid;
 }
 
 double withdraw_group(WorldState& ws, Group& group, double want) {
-	if (!active(ws) || !(want > kEps) || !(group.bank_deposit > kEps)) {
+	if (!active(ws) || !(want > kEps)
+			|| !(port_to_double(group.bank_deposit) > kEps)) {
 		return 0.0;
 	}
 	Bank* bank = find_bank_mut(ws, group.deposit_bank_id);
 	if (bank == nullptr) {
 		return 0.0;
 	}
-	const double x = std::min({ std::max(0.0, want),
-		std::max(0.0, group.bank_deposit), covered(*bank, group.bank_deposit) });
+	const double claim_units = std::max(0.0,
+		port_to_double(group.bank_deposit));
+	const double x = std::min({ std::max(0.0, want), claim_units,
+		covered(*bank, claim_units) });
 	if (!(x > kEps)) {
 		return 0.0;
 	}
-	group.bank_deposit -= x;
-	if (group.bank_deposit < 1e-9) {
-		group.bank_deposit = 0.0;
+	// B5a: claim, D_f e caixa do banco com o MESMO valor quantizado.
+	const Money ticks = port_to_money(x);
+	const double paid_units = port_to_double(ticks);
+	group.bank_deposit -= ticks;
+	if (group.bank_deposit.ticks < 0) {
+		group.bank_deposit = Money{};
 	}
-	bank->cash = std::max(0.0, bank->cash - x);
-	bank->deposits_funding = std::max(0.0, bank->deposits_funding - x);
-	group.cash += x;
+	bank->cash = std::max(Money{}, bank->cash - ticks);
+	bank->deposits_funding -= ticks;
+	if (bank->deposits_funding.ticks < 0) {
+		bank->deposits_funding = Money{};
+	}
+	group.cash += ticks;
 	signal_liquidity(ws, *bank);
-	return x;
+	return paid_units;
 }
 
 } // namespace deposit

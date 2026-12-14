@@ -233,7 +233,7 @@ void seed_private_plants(WorldState& ws) {
 					slice.mw = take;
 					slice.capex = original.capex * fraction;
 					slice.jobs = original.jobs * fraction;
-					slice.cash = 0.0;
+					slice.cash = Money{};
 					slice.id = original.id + "-o" + std::to_string(slot);
 					slice.owner_company = company.id;
 					slice.owner_group.clear();
@@ -423,7 +423,7 @@ void apply_power_plant_project(WorldState& ws,
 		plant.mw = std::max(0.0, project.power_mw);
 		plant.owner_group = project.group_id;
 		plant.owner_nation = ws.cities[index].nation;
-		plant.capex = project.total_cost;
+		plant.capex = port_to_double(project.total_cost);
 		plant.opex_per_mwh = ws.power_params.opex_per_mwh[plant.fuel];
 		// D-122: CF de sítio da usina nova (potencial local com teto e
 		// penalidade). Térmica recebe o CF declarado da fonte.
@@ -1090,11 +1090,11 @@ int SimCore::set_energy_companies(
 		}
 		EnergyCompany company = incoming;
 		// Definição de catálogo não traz dinheiro nem história.
-		company.cash = 0.0;
-		company.revenue_total = 0.0;
-		company.cost_total = 0.0;
-		company.last_day_revenue = 0.0;
-		company.last_day_cost = 0.0;
+		company.cash = Money{};
+		company.revenue_total = Money{};
+		company.cost_total = Money{};
+		company.last_day_revenue = Money{};
+		company.last_day_cost = Money{};
 		company.last_invest_day = -1000000;
 		existing[company.id] = ws_.energy_companies.size();
 		ws_.energy_companies.push_back(std::move(company));
@@ -1154,7 +1154,7 @@ bool SimCore::build_power_plant(const std::string& city_id,
 	// D-122: a obra NOVA paga o capex com o multiplicador declarado da fonte;
 	// o parque do ano-base mantém o capex semeado (só a jogabilidade muda).
 	const double cost = mw * power_new_capex_per_mw(params, fuel);
-	double* cash = nullptr;
+	Money* cash = nullptr;
 	std::string owner = "state";
 	if (group_id.empty()) {
 		cash = &city->government_budget;
@@ -1170,7 +1170,7 @@ bool SimCore::build_power_plant(const std::string& city_id,
 			? "national:" + group->id
 			: "foreign:" + group->id + "@" + group->origin_nation;
 	}
-	if (*cash < cost) {
+	if (*cash < port_to_money(cost)) {
 		return fail("orçamento insuficiente");
 	}
 	ConstructionProject project;
@@ -1184,9 +1184,15 @@ bool SimCore::build_power_plant(const std::string& city_id,
 	project.power_fuel = fuel;
 	project.power_mw = mw;
 	project.output_product = -1;
-	project.total_cost = cost;
+	// B3: quantiza o capex UMA vez; caixa e projeto usam o MESMO Money.
+	const Money cost_ticks = port_to_money_bounded(cost,
+		port_to_double(*cash));
+	if (cost_ticks.ticks <= 0) {
+		return fail("orçamento insuficiente");
+	}
+	project.total_cost = cost_ticks;
 	project.duration_days = power_build_days(params, fuel);
-	*cash -= cost;
+	*cash -= cost_ticks;
 	if (instant) {
 		// Hook de teste/depuração (D-122): a usina entra em operação na hora.
 		apply_power_plant_project(ws_, project);

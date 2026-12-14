@@ -122,7 +122,7 @@ double city_score(const WorldState& ws, const City& city, int product,
 		schooling = mid * high;
 	}
 	return coverage + schooling
-		+ 0.01 * std::log10(1.0 + std::max(0.0, city.government_budget));
+		+ 0.01 * std::log10(1.0 + std::max(0.0, port_to_double(city.government_budget)));
 }
 
 } // namespace
@@ -154,7 +154,9 @@ Plan plan(const WorldState& ws) {
 			return found->second;
 		}
 		const double amount = std::max(0.0,
-			ws.cities[static_cast<std::size_t>(city_index)].government_budget
+			port_to_double(
+				ws.cities[static_cast<std::size_t>(city_index)]
+					.government_budget)
 			* cfg.budget_share);
 		budget_left[city_index] = amount;
 		return amount;

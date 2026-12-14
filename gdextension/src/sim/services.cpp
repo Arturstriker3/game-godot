@@ -11,6 +11,7 @@
 #include "services_demand.h"
 #include "sim_constants.h"
 #include "sim_labor.h"
+#include "treasury.h"
 #include "urban_land.h"
 
 #include <algorithm>
@@ -44,9 +45,10 @@ void SimCore::phase_services() {
 	// própria cidade e nas suas construções; lê só dados globais imutáveis no
 	// dia). A única saída global é a exportação de divisas (ws_.foreign_cash,
 	// subtração) — vai para um scratch por cidade×setor e é reduzida em ordem
-	// crescente de cidade E setor (a MESMA ordem do loop serial).
-	std::vector<double> foreign_scratch(
-		ws_.cities.size() * kMaxServiceSectors, 0.0);
+	// crescente de cidade E setor (a MESMA ordem do loop serial). B5a: o scratch
+	// é `Money` (ticks): o setor credita e o exterior debita o MESMO valor.
+	std::vector<Money> foreign_scratch(
+		ws_.cities.size() * kMaxServiceSectors, Money{});
 	// O savings_surplus do TOPO do dia (antes de o passo 6 reduzir estoques de
 	// comida) é o que o serial usava no `finance_base` da abertura; guardamos
 	// por cidade para a 2ª passada reproduzir exatamente o mesmo valor.
@@ -64,9 +66,12 @@ void SimCore::phase_services() {
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
-			const double exported = foreign_scratch[
+			// B5a: o scratch ja' esta' em ticks; a leitura dupla usa a mesma
+			// conversao de display.
+			const Money exported_money = foreign_scratch[
 				city_index * kMaxServiceSectors
 				+ static_cast<std::size_t>(sector)];
+			const double exported = port_to_double(exported_money);
 			// R3.0 (sonda): exportacao de servicos ao fantasma, por nacao e
 			// setor (id do catalogo; indice fora do catalogo usa "s<N>").
 			if (ws_.r3.enabled && exported != 0.0) {
@@ -80,7 +85,7 @@ void SimCore::phase_services() {
 				ws_.r3.note_service_export(ws_.cities[city_index].nation,
 					sector_id, exported);
 			}
-			ws_.foreign_cash -= exported;
+			ws_.foreign_cash -= exported_money;
 			// R3e: servico exportado ao fantasma = credito de servicos no CA,
 			// financiado por X. Com `services_grant` a exportacao passa a ter
 			// comprador real e este valor e' 0.
@@ -416,8 +421,9 @@ void SimCore::service_close_aggregate(City& city,
 		std::max(0.0, aggregate.capital));
 	const double paid_back = std::min(returned,
 		std::max(0.0, city.service_liquidity()));
-	city.service_pay(paid_back);
-	credit_households(city.pop, paid_back);
+	// D-139 (leva 1): idem `service_close` - a POP recebe o efetivo debitado.
+	const double returned_effective = city.service_pay(paid_back);
+	credit_households(city.pop, port_to_money(returned_effective));
 	city.service_business_count = std::max(0,
 		city.service_business_count - aggregate.count);
 	ws_.service_bankruptcies += aggregate.count;
@@ -481,9 +487,10 @@ bool SimCore::service_open(City& city, int sector, double capacity,
 	//      savings→service_cash (e é devolvida no fechamento).
 	// Se nem a soma cobre o capital sem tocar a reserva de comida, não abre.
 	const double food_reserve = city_food_reserve(city);
-	const double savings_surplus = std::max(0.0, city.pop.savings - food_reserve);
+	const double savings_surplus = std::max(0.0,
+		port_to_double(city.pop.savings) - food_reserve);
 	const double from_sector = std::min(capital, std::max(0.0, city.service_liquidity()));
-	const double from_savings = std::min(capital - from_sector, savings_surplus);
+	double from_savings = std::min(capital - from_sector, savings_surplus);
 	if (from_sector + from_savings < capital) {
 		return false;
 	}
@@ -503,8 +510,12 @@ bool SimCore::service_open(City& city, int sector, double capacity,
 		}
 	}
 	if (from_savings > 0.0) {
-		// B2: capital do negócio sai da poupança rateada pelos quintis.
-		charge_households(city.pop, from_savings);
+		// B2: capital do negócio sai da poupança rateada pelos quintis. A
+		// porta devolve o EFETIVO (tick, limitado ao caixa) e o setor recebe
+		// esse MESMO valor — pagador e registro não divergem.
+		const Money charged = charge_households(city.pop,
+			port_to_money(from_savings));
+		from_savings = port_to_double(charged);
 		city.service_receive(from_savings);
 	}
 	// D-MEM-02: entrante generico e' absorvido pelo agregado (count += 1 e
@@ -652,9 +663,11 @@ void SimCore::service_close(ServiceBusiness& business) {
 			std::max(0.0, business.capital_left),
 			std::max(0.0, business.capital));
 		const double paid_back = std::min(returned, std::max(0.0, city->service_liquidity()));
-		city->service_pay(paid_back);
+		// D-139 (leva 1): a POP recebe o EFETIVO (ticks) devolvido pelo
+		// primitivo, nao uma segunda quantizacao do valor pedido.
+		const double returned_effective = city->service_pay(paid_back);
 		// B2: o aporte devolvido volta para a poupança dos quintis.
-		credit_households(city->pop, paid_back);
+		credit_households(city->pop, port_to_money(returned_effective));
 		city->service_business_count = std::max(0, city->service_business_count - 1);
 	}
 	business.capital_left = 0.0;
@@ -797,7 +810,7 @@ void SimCore::seed_services_demand() {
 	ws_.services_demand_ready = true;
 }
 
-void SimCore::services_day(City& city, double* foreign_slots,
+void SimCore::services_day(City& city, Money* foreign_slots,
 		double& savings_surplus_out) {
 	if (!ws_.services_loaded || ws_.service_sectors.empty()) {
 		return;
@@ -816,7 +829,8 @@ void SimCore::services_day(City& city, double* foreign_slots,
 	// acima dela é o que pode financiar a entrada de negócio, sem tocar a
 	// poupança que importa comida (DJI, Q-004).
 	const double food_reserve = city_food_reserve(city);
-	const double savings_surplus = std::max(0.0, city.pop.savings - food_reserve);
+	const double savings_surplus = std::max(0.0,
+		port_to_double(city.pop.savings) - food_reserve);
 	savings_surplus_out = savings_surplus;
 
 	// 1. Pesos da demanda das famílias por classe de consumo (basic/life/
@@ -867,7 +881,8 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		weight[sector] = value;
 		weight_total += value;
 	}
-	const double household_pool = std::max(0.0, pop.service_spend);
+	const double household_pool = std::max(0.0,
+		port_to_double(pop.service_spend));
 
 	// B7: serviços informais agregados (sem firma) — desvia uma fatia do gasto
 	// doméstico em serviços ANTES da divisão entre os setores formais. O dinheiro
@@ -917,9 +932,9 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		// cobrar a fração sobre o estoque todo dia drenava o tesouro que
 		// financia a importação de comida (AFG-KAN/KAB em 365 d, F8). O caixa
 		// do dia continua sendo o teto.
-		const double daily_flow = std::max(0.0, pop.taxes);
+		const double daily_flow = std::max(0.0, port_to_double(pop.taxes));
 		government_pool = std::min(daily_flow * ws_.service_government_share,
-			std::max(0.0, city.government_budget));
+			std::max(0.0, port_to_double(city.government_budget)));
 		// ESCALA leva 4 / H4 (D-ESC-15): o governo compra servicos ate' o
 		// alvo COFOG derivado do pool nao-familias do seed, capado pelo
 		// orcamento regional (limite/tesouro). A compra e' transferencia:
@@ -930,9 +945,11 @@ void SimCore::services_day(City& city, double* foreign_slots,
 			const double government_target = city.day0_nonhousehold_target
 				* city.day0_government_share;
 			government_pool = std::max(government_pool, std::min(
-				government_target, std::max(0.0, city.government_budget)));
+				government_target, std::max(0.0, port_to_double(city.government_budget))));
 		}
-		city.government_budget -= government_pool;
+		// B4: debita o CONTADOR pela porta unica (ticks) e credita o servico
+		// com o MESMO valor - o fecho do Tesouro cai em ticks exatos.
+		government_pool = treasury::take_budget(city, government_pool);
 		city.service_receive(government_pool);
 		city.service_government_revenue += government_pool;
 	}
@@ -1023,9 +1040,15 @@ void SimCore::services_day(City& city, double* foreign_slots,
 				revenue / units;  // preco x competitividade x (1 - tarifa)
 			continue;
 		}
-		city.service_export_revenue += revenue;
-		city.service_receive(revenue);
-		foreign_slots[sector] += revenue;
+		// B5a (fronteira): a receita da exportacao e' quantizada UMA vez; o
+		// setor credita e o exterior debita o MESMO `Money` (antes o credito
+		// ficava com a fracao de tick e a divisa saia arredondada).
+		const Money export_money = port_to_money(revenue);
+		const double export_revenue = port_to_double(export_money);
+		sector_export_revenue[sector] = export_revenue;
+		city.service_export_revenue += export_revenue;
+		city.service_receive(export_revenue);
+		foreign_slots[sector] += export_money;
 	}
 
 	// 5. Mercados: demanda em unidades = dinheiro / preço. A receita só é
@@ -1038,7 +1061,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		market.demand = 0.0;
 		market.supply = sector_supply[sector];
 		market.unmet = 0.0;
-		market.revenue = 0.0;
+		market.revenue = Money{};
 		market.input_cost = 0.0;
 		market.service_cost = 0.0;
 		market.jobs = 0.0;
@@ -1093,8 +1116,8 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		// efetivamente entregue. O pool não gasto fica em service_cash.
 		const double realized = domestic_demand > 1e-12
 			? money * domestic_served / domestic_demand : 0.0;
-		market.revenue = realized + (real_buyer ? 0.0
-			: export_served * market.price * export_factor);
+		market.revenue = port_to_money(realized + (real_buyer ? 0.0
+			: export_served * market.price * export_factor));
 		if (market.demand > 0.0) {
 			market.unmet = std::max(0.0, market.demand - served);
 		}
@@ -1145,7 +1168,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 		business.utilization = capacity > 1e-12 ? units / capacity : 0.0;
 		business.workers = business.jobs * std::clamp(business.utilization, 0.05, 1.0);
 		const double share = market.supply > 1e-12 ? capacity / market.supply : 0.0;
-		business.revenue = market.revenue * share;
+		business.revenue = port_to_double(market.revenue) * share;
 		// Insumos de bens: compra no mercado da cidade ao preço corrente, até o
 		// estoque disponível. O dinheiro sai de service_cash e entra em
 		// firm_cash (produtor), conservando o total.
@@ -1168,7 +1191,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 			// D-091: o insumo de serviço é demandado pelo uso real (units) e
 			// financiado pelo service_cash — `needed` é a tentativa efetiva.
 			goods.effective += needed;
-			city.revenue_by_product[input.product] += paid;
+			city.revenue_by_product[input.product] += port_to_money(paid);
 			input_cost += paid;
 		}
 		business.input_cost = input_cost;
@@ -1238,7 +1261,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 				aggregate.utilization, 0.05, 1.0);
 			const double share = market.supply > 1e-12
 				? capacity / market.supply : 0.0;
-			aggregate.revenue = market.revenue * share;
+			aggregate.revenue = port_to_double(market.revenue) * share;
 			double input_cost = 0.0;
 			for (const ServiceSector::Input& input : definition.inputs) {
 				if (input.product < 0 || input.product >= ws_.products) {
@@ -1257,7 +1280,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 				goods.sold += bought;
 				goods.desired += needed;
 				goods.effective += needed;
-				city.revenue_by_product[input.product] += paid;
+				city.revenue_by_product[input.product] += port_to_money(paid);
 				input_cost += paid;
 			}
 			aggregate.input_cost = input_cost;
@@ -1294,7 +1317,7 @@ void SimCore::services_day(City& city, double* foreign_slots,
 	for (int sector = 0; sector < kMaxServiceSectors; ++sector) {
 		if (sector_revenue_gain[static_cast<std::size_t>(sector)] > 0.0) {
 			city.service_markets[sector].revenue +=
-				sector_revenue_gain[static_cast<std::size_t>(sector)];
+				port_to_money(sector_revenue_gain[static_cast<std::size_t>(sector)]);
 		}
 	}
 	// E chega aos negócios fornecedores (mesma proporção de capacidade): o
@@ -1707,7 +1730,7 @@ void SimCore::trade_services_external() {
 				seller.service_export_revenue += paid;
 				ServiceMarket& seller_market = seller.service_markets[sector];
 				seller_market.export_revenue += paid;
-				seller_market.revenue += paid;
+				seller_market.revenue += port_to_money(paid);
 				// Mesmo rateio do passo 6 de `services_day` (capacidade/oferta do
 				// dia): a receita realizada chega aos negocios do setor.
 				const double supply = seller_market.supply;
@@ -1814,7 +1837,7 @@ SectorBook sector_book(const WorldState& ws, const City& city,
 	}
 	if (book.businesses == 0) {
 		const ServiceMarket& market = city.service_markets[sector];
-		book.revenue = market.revenue;
+		book.revenue = port_to_double(market.revenue);
 		book.input_cost = market.input_cost;
 		book.service_cost = market.service_cost;
 		book.wages = market.jobs * std::max(0.0, city.service_wage);
@@ -2012,7 +2035,7 @@ bool SimCore::service_investment_fund(City& city,
 	}
 	const double food_reserve = city_food_reserve(city);
 	const double savings_surplus = std::max(0.0,
-		city.pop.savings - food_reserve);
+		port_to_double(city.pop.savings) - food_reserve);
 	const double cash_available = std::max(0.0,
 		city.service_liquidity() - city.service_investment_cash_committed);
 	investment_endogenous::FundingPlan plan =
@@ -2044,7 +2067,9 @@ bool SimCore::service_investment_fund(City& city,
 		// usado aqui porque ele ja' acumula em `bank_money_delta_total`
 		// (fora do tick).
 		ws_.bank_money_today += granted;
-		ws_.crisis_loans += granted;
+		// B9: acumulador de credito em ticks (o `lend_city` devolve ticks
+		// exatos desde o B5a).
+		ws_.crisis_loans += port_to_money(granted);
 		city.firm_credit_rate_add = std::max(city.firm_credit_rate_add,
 			ws_.crisis.credit_rate_add);
 		const double moved = city.firm_pay(granted, City::kR1Invest);
@@ -2060,8 +2085,9 @@ bool SimCore::service_investment_fund(City& city,
 	// Poupanca acima da reserva alimentar: move savings -> service_cash
 	// (B2: debita por quintil; conserva o total).
 	if (plan.savings > 0.0) {
-		charge_households(city.pop, plan.savings);
-		city.service_receive(plan.savings);
+		const Money charged = charge_households(city.pop,
+			port_to_money(plan.savings));
+		city.service_receive(port_to_double(charged));
 	}
 	// O capital da obra e' receita do setor de construcao (que vive no pool
 	// de servicos). O dinheiro NAO sai do pool; o ativo nasce no fim do
@@ -2256,7 +2282,7 @@ void SimCore::service_investment_monthly(City& city) {
 	double budget_remaining = budget;
 	const double food_reserve = city_food_reserve(city);
 	const double savings_surplus = std::max(0.0,
-		city.pop.savings - food_reserve);
+		port_to_double(city.pop.savings) - food_reserve);
 	// Soma a receita de trabalho do livro para a sanidade de s_L; o fallback
 	// do mercado usa os postos pagos.
 	struct Candidate {

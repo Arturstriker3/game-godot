@@ -120,7 +120,9 @@ void write(Dictionary& data, const WorldState& ws) {
 		block["policies"] = policies;
 		Dictionary bonds = make_object();
 		for (const auto& row : ws.gov_bonds) {
-			bonds[sim_str(row.first.c_str())] = row.second;
+			// B5c: unica porta de ESCRITA de dinheiro no save.
+			money_to_save(bonds[sim_str(row.first.c_str())],
+				row.second, "monetary.gov_bonds.*");
 		}
 		block["gov_bonds"] = bonds;
 		// C6 (D-114): títulos do resgate sem BC em poder do exterior (claim do
@@ -279,19 +281,24 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["owner_nation"] = sim_str(bank.owner_nation.c_str());
 			entry["share"] = bank.share;
 			entry["currency"] = sim_str(bank.currency.c_str());
-			entry["loans"] = bank.loans;
+			// B5c: unica porta de ESCRITA de dinheiro no save.
+			money_to_save(entry["loans"], bank.loans, "banks.banks.*.loans");
 			entry["arrears"] = bank.arrears;
-			entry["deposits"] = bank.deposits;
+			money_to_save(entry["deposits"],
+				bank.deposits, "banks.banks.*.deposits");
 			entry["bc_borrowing"] = bank.bc_borrowing;
-			entry["cash"] = bank.cash;
-			entry["capital"] = bank.capital;
+			money_to_save(entry["cash"], bank.cash, "banks.banks.*.cash");
+			money_to_save(entry["capital"], bank.capital, "banks.banks.*.capital");
 			entry["interest_income"] = bank.interest_income;
 			entry["interest_expense"] = bank.interest_expense;
 			entry["writeoffs"] = bank.writeoffs;
 			entry["dividends"] = bank.dividends;
 			entry["remittance"] = bank.remittance;
 			entry["remittance_origin"] = bank.remittance_origin;
-			entry["harvest_interest"] = bank.harvest_interest;
+			// B7: folha do manifesto (`banks.banks.*.harvest_interest`,
+			// accumulator) — escrita pela porta unica.
+			money_to_save(entry["harvest_interest"],
+				bank.harvest_interest, "banks.banks.*.harvest_interest");
 			entry["defaults"] = bank.defaults;
 			entry["loans_count"] = bank.loans_count;
 			entry["last_default_day"] = bank.last_default_day;
@@ -328,7 +335,8 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["last_npl_ratio"] = bank.last_npl_ratio;
 			if (ws.banks_rework.enabled) {
 				// R2a: só no ON (save OFF byte-idêntico ao anterior).
-				entry["deposits_funding"] = bank.deposits_funding;
+				money_to_save(entry["deposits_funding"],
+					bank.deposits_funding, "banks.banks.*.deposits_funding");
 				// R2b1 (fix A3): sinal de liquidez acendido pelo saque que
 				// deixa o caixa abaixo do piso (registro, nao bloqueio).
 				entry["liquidity_floor_breaches"] =
@@ -339,7 +347,8 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["capital_target"] = bank.capital_target;
 				entry["seed_scale"] = bank.seed_scale;
 				entry["reference_scale"] = bank.reference_scale;
-				entry["gov_bonds"] = bank.gov_bonds;
+				money_to_save(entry["gov_bonds"],
+					bank.gov_bonds, "banks.banks.*.gov_bonds");
 				entry["charter"] = sim_str(bank.charter.c_str());
 				entry["public_cap_deferred"] =
 					sim_str(bank.public_cap_deferred.c_str());
@@ -390,7 +399,8 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary funds = make_object();
 		for (const auto& fund_row : ws.deposit_insurance) {
 			Dictionary entry = make_object();
-			entry["fund"] = fund_row.second.fund;
+			money_to_save(entry["fund"],
+				fund_row.second.fund, "bank_crisis.funds.*.fund");
 			entry["premiums"] = fund_row.second.premiums;
 			entry["payouts"] = fund_row.second.payouts;
 			entry["last_payout_day"] = fund_row.second.last_payout_day;
@@ -502,7 +512,8 @@ void write(Dictionary& data, const WorldState& ws) {
 	}
 }
 
-void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
+void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
+		int version) {
 	// F5: moedas e tarifas (save v6). Carregadas ANTES das cidades porque o
 	// preço-base local (moeda da nação) depende da taxa. Save v5 sem as chaves
 	// mantém o que já está carregado pelo autoload (mundo em XGS se não houver).
@@ -681,8 +692,11 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 				if (row.first.empty()) {
 					continue;
 				}
-				const double value = double(row.second);
-				if (std::isfinite(value) && value > 0.0) {
+				// B5c: unica porta de LEITURA de dinheiro no save.
+				Money value = Money{};
+				if (money_from_save(row.second, version,
+						"monetary.gov_bonds." + row.first, value)
+						&& value.ticks > 0) {
 					ws.gov_bonds[row.first] = value;
 				}
 			}
@@ -911,14 +925,27 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 				bank.share = std::max(0.0, double(row.get("share", 0.0)));
 				bank.currency = std::string(
 					String(row.get("currency", "")).utf8().get_data());
-				bank.loans = std::max(0.0, double(row.get("loans", 0.0)));
+				// B5c: unica porta de LEITURA de dinheiro no save.
+				if (!money_from_save(row.get("loans", 0), version,
+						"banks.banks.*.loans", bank.loans)) {
+					bank.loans = Money{};
+				}
 				bank.arrears = std::max(0.0, double(row.get("arrears", 0.0)));
-				bank.deposits = std::max(0.0,
-					double(row.get("deposits", 0.0)));
+				if (!money_from_save(row.get("deposits", 0), version,
+						"banks.banks.*.deposits", bank.deposits)) {
+					bank.deposits = Money{};
+				}
 				bank.bc_borrowing = std::max(0.0,
 					double(row.get("bc_borrowing", 0.0)));
-				bank.cash = std::max(0.0, double(row.get("cash", 0.0)));
-				bank.capital = std::max(0.0, double(row.get("capital", 0.0)));
+				if (!money_from_save(row.get("cash", 0), version,
+						"banks.banks.*.cash", bank.cash)) {
+					bank.cash = Money{};
+				}
+				bank.cash = std::max(Money{}, bank.cash);
+				if (!money_from_save(row.get("capital", 0), version,
+						"banks.banks.*.capital", bank.capital)) {
+					bank.capital = Money{};
+				}
 				bank.interest_income = std::max(0.0,
 					double(row.get("interest_income", 0.0)));
 				bank.interest_expense = std::max(0.0,
@@ -931,8 +958,14 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 					double(row.get("remittance", 0.0)));
 				bank.remittance_origin = std::max(0.0,
 					double(row.get("remittance_origin", 0.0)));
-				bank.harvest_interest = std::max(0.0,
-					double(row.get("harvest_interest", 0.0)));
+				// B7: leitura pela porta unica (v47 le FLOAT em unidades,
+				// v48+ INT em ticks; acumulador pode ser nao-negativo). A
+				// folha e' do manifesto: caminho ausente/tipo trocado recusa.
+				if (!money_from_save(row.get("harvest_interest", 0),
+						version, "banks.banks.*.harvest_interest",
+						bank.harvest_interest)) {
+					bank.harvest_interest = Money{};
+				}
 				bank.defaults = std::max(0, int(row.get("defaults", 0)));
 				bank.loans_count = std::max(0,
 					int(row.get("loans_count", 0)));
@@ -994,8 +1027,11 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 				// R2a (v44): campos do rework, só quando o bloco existe. Save
 				// anterior chega com 0/"" (ausência declarada, sem seed
 				// retroativo).
-				bank.deposits_funding = std::max(0.0,
-					double(row.get("deposits_funding", 0.0)));
+				if (!money_from_save(row.get("deposits_funding", 0),
+						version, "banks.banks.*.deposits_funding",
+						bank.deposits_funding)) {
+					bank.deposits_funding = Money{};
+				}
 				// R2b1 (fix A3): sinal de liquidez (ON; ausente = 0).
 				bank.liquidity_floor_breaches = std::max(0,
 					int(row.get("liquidity_floor_breaches", 0)));
@@ -1009,8 +1045,10 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 					double(row.get("seed_scale", 0.0)));
 				bank.reference_scale = std::max(0.0,
 					double(row.get("reference_scale", 0.0)));
-				bank.gov_bonds = std::max(0.0,
-					double(row.get("gov_bonds", 0.0)));
+				if (!money_from_save(row.get("gov_bonds", 0), version,
+						"banks.banks.*.gov_bonds", bank.gov_bonds)) {
+					bank.gov_bonds = Money{};
+				}
 				bank.charter = std::string(
 					String(row.get("charter", "declared")).utf8().get_data());
 				bank.public_cap_deferred = std::string(
@@ -1105,11 +1143,11 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data) {
 						: (part == 1 ? "national" : "foreign");
 					bank.name_status = "no_data";
 					bank.share = kShares[part];
-					bank.loans = l;
+					bank.loans = port_to_money(l);
 					bank.arrears = a;
 					bank.bc_borrowing = b;
-					bank.cash = c;
-					bank.capital = k;
+					bank.cash = port_to_money(c);
+					bank.capital = port_to_money(k);
 					bank.interest_income = i;
 					bank.interest_expense = e;
 					bank.writeoffs = w;
@@ -1297,7 +1335,7 @@ void read_stock(WorldState& ws, const Dictionary& data) {
 	}
 }
 
-void read_bank_crisis(WorldState& ws, const Dictionary& data) {
+void read_bank_crisis(WorldState& ws, const Dictionary& data, int version) {
 	// C6 (v34/D-114) - CRISE BANCARIA. v33 e anteriores chegam SEM o bloco:
 	// `bank_crisis::after_load` inicia os bancos calmos (confianca 1,0), fundo
 	// 0 e nenhum evento. O policy salvo e' regra (0 = default declarado).
@@ -1377,8 +1415,11 @@ void read_bank_crisis(WorldState& ws, const Dictionary& data) {
 				}
 				const Dictionary& row = row_entry.second;
 				DepositInsurance fund;
-				fund.fund = std::max(0.0,
-					double(row.get("fund", 0.0)));
+				if (!money_from_save(row.get("fund", 0), version,
+						"bank_crisis.funds.*.fund", fund.fund)) {
+					fund.fund = Money{};
+				}
+				fund.fund = std::max(Money{}, fund.fund);
 				fund.premiums = std::max(0.0,
 					double(row.get("premiums", 0.0)));
 				fund.payouts = std::max(0.0,

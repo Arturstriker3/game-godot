@@ -6,6 +6,7 @@
 // nenhuma fase diária os muta ainda (W1/W2/W3).
 
 #include "housing.h"
+#include "money.h"
 
 namespace ogs {
 
@@ -181,8 +182,11 @@ struct CityGovProject {
 	double units = 0.0;
 	// Orçamento da obra (XGS): `reserved` é o que ainda não foi pago e entra no
 	// dinheiro do mundo (como o fundo das obras do §15).
+	// D-141 (QA c): o fundo é dinheiro CONSERVADO (`city_gov::money_total`), por
+	// isso agora é `Money` e sai pelo save pela porta única, em ticks - antes
+	// era `double` gravado FLOAT enquanto o manifesto o declarava `cash`.
 	double cost = 0.0;
-	double reserved = 0.0;
+	Money reserved = Money{};
 	int days_left = 0;
 	int created_day = 0;
 };
@@ -191,7 +195,9 @@ struct CityGovProject {
 // despesa = manutenção, infraestrutura/expansão e moradia social. O W0 define
 // os parâmetros; o fluxo mensal e as obras são do W2 (sim/city_gov.cpp).
 struct CityGov {
-	double cash = 0.0;
+	// D-139 (leva 2): caixa da prefeitura em `Money` (ticks). O gasto
+	// quantiza UMA vez (floor) e a contraparte credita o EFETIVO.
+	Money cash = Money{};
 	// Taxa anual do IPTU sobre o valor do estoque (fração) e taxa local sobre
 	// o faturamento de serviços da cidade (fração). Repasse como fração da
 	// receita municipal alvo — sai do tesouro nacional.

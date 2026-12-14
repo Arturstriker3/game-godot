@@ -19,6 +19,7 @@
 #include "../../profiling.h"
 #include "../../sim_constants.h"
 #include "../../sim_core.h"
+#include "../../treasury.h"
 #include "../../world_state.h"
 
 #include <algorithm>
@@ -451,8 +452,10 @@ void SimCore::phase_storage() {
 		site.released_today_t = 0.0;
 		site.received_today_t = 0.0;
 		site.loss_today_t = 0.0;
-		site.maintenance_paid_today = 0.0;
-		site.access_paid_today = 0.0;
+		// B7: dinheiro do dia e' `Money` (quantizado uma vez na porta de
+		// pagamento, abaixo); o reset zera ticks.
+		site.maintenance_paid_today = Money{};
+		site.access_paid_today = Money{};
 	}
 
 	const std::size_t products = static_cast<std::size_t>(
@@ -594,15 +597,23 @@ void SimCore::phase_storage() {
 				&& !storage_type_is_structure_only(site.type)) {
 			const double due = site.capacity_t
 				* kStorageMaintenancePerTonDay[site.type];
-			double paid = 0.0;
+			// B7: porta de pagamento do custo de armazenagem. O pedido e'
+			// quantizado UMA vez (ticks) e limitado ao floor do caixa/liquidez
+			// (port_to_money_bounded) — nunca round-up alem do que existe. O
+			// efetivo devolvido pela porta e' o MESMO valor que o recebedor
+			// credita: nada de segunda conversao.
+			const Money maintenance_want = port_to_money_bounded(due,
+				std::max(0.0, city.firm_liquidity()));
+			Money paid = Money{};
 			if (site.scope == STORAGE_PRIVATE) {
-				paid = std::min(due, std::max(0.0, city.firm_liquidity()));
-				paid = city.firm_pay(paid);
+				paid = port_to_money(
+					city.firm_pay(port_to_double(maintenance_want)));
 			} else {
-				paid = std::min(due, std::max(0.0, city.government_budget));
-				city.government_budget -= paid;
+				// Debito de conta limitada (contador municipal): a porta
+				// devolve o efetivo ja' em ticks.
+				paid = treasury::take_budget_money(city, port_to_money(due));
 			}
-			city.service_receive(paid);
+			city.service_receive(port_to_double(paid));
 			site.maintenance_paid_today = paid;
 		}
 	}
@@ -647,17 +658,22 @@ void SimCore::phase_storage() {
 				const double penalty = std::max(0.0,
 					ws_.infra_access_penalty) * (1.0 - road);
 				const double due = amount * std::max(0.0, price) * penalty;
-				double paid = 0.0;
+				// B7: mesmo contrato da manutencao — quantiza UMA vez, limita
+				// ao floor do caixa, e a contraparte (transporte) recebe o
+				// efetivo em ticks.
+				const Money access_want = port_to_money_bounded(due,
+					std::max(0.0, city.firm_liquidity()));
+				Money paid = Money{};
 				if (site.scope == STORAGE_PRIVATE) {
-					paid = std::min(due, std::max(0.0, city.firm_liquidity()));
-					city.firm_pay(paid);
+					paid = port_to_money(
+						city.firm_pay(port_to_double(access_want)));
 				} else {
-					paid = std::min(due,
-						std::max(0.0, city.government_budget));
-					city.government_budget -= paid;
+					paid = treasury::take_budget_money(city, port_to_money(due));
 				}
 				// R3b: acesso região→polo ao setor privado da origem (cidade
 				// do polo) com `freight_owner`; OFF, o vaso `transport_cash`.
+				// BORDA: o `Money` ja' quantizado viaja inteiro (sem segunda
+				// quantizacao); o vaso soma os mesmos ticks.
 				settle_transport_fee(city, paid);
 				site.access_paid_today += paid;
 			}

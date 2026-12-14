@@ -52,16 +52,16 @@ ogs::ServiceCapexProject make_project(double capital = 20.0) {
 }
 
 void clear_household_savings(ogs::City& city) {
-	city.pop.savings = 0.0;
+	city.pop.savings = ogs::port_to_money(0.0);
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
-		city.pop.stratum_savings[stratum] = 0.0;
+		city.pop.stratum_savings[stratum] = ogs::port_to_money(0.0);
 	}
 }
 
 void fill_household_savings(ogs::City& city, double each) {
-	city.pop.savings = each * ogs::kIncomeStrata;
+	city.pop.savings = ogs::port_to_money(each * ogs::kIncomeStrata);
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
-		city.pop.stratum_savings[stratum] = each;
+		city.pop.stratum_savings[stratum] = ogs::port_to_money(each);
 	}
 }
 
@@ -123,7 +123,7 @@ TEST_CASE("FB b1: funding soma as fontes e nao cria dinheiro do caixa") {
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
 	clear_household_savings(city);
-	city.service_cash = 100.0;
+	city.service_cash = ogs::port_to_money(100.0);
 	const double before = world.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
 	REQUIRE(world.core.service_investment_fund(city, project));
@@ -144,7 +144,7 @@ TEST_CASE("FB b1: funding de poupanca move savings->service sem criar dinheiro")
 	setup_service(world);
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
-	city.service_cash = 0.0;
+	city.service_cash = ogs::port_to_money(0.0);
 	fill_household_savings(city, 1.0e9);
 	const double before = world.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
@@ -155,7 +155,7 @@ TEST_CASE("FB b1: funding de poupanca move savings->service sem criar dinheiro")
 	CHECK(project.from_cash + project.from_savings + project.from_credit
 		== Approx(project.capital));
 	CHECK(world.core.money_total() == Approx(before));
-	CHECK(city.pop.savings == Approx(1.0e9 * ogs::kIncomeStrata
+	CHECK(ogs::port_to_double(city.pop.savings) == Approx(1.0e9 * ogs::kIncomeStrata
 		- project.capital).epsilon(1e-9));
 }
 
@@ -164,10 +164,10 @@ TEST_CASE("FB b1: credito e' M1 contra divida, nunca dinheiro gratis") {
 	setup_service(world);
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
-	city.service_cash = 0.0;
-	city.firm_cash = 0.0;
+	city.service_cash = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(0.0);
 	clear_household_savings(city);
-	city.firm_debt = 0.0;
+	city.firm_debt = ogs::Money{};
 	const double before = world.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
 	REQUIRE(world.core.service_investment_fund(city, project));
@@ -177,7 +177,8 @@ TEST_CASE("FB b1: credito e' M1 contra divida, nunca dinheiro gratis") {
 	// O unico dinheiro novo e' o M1 do emprestimo, coberto pela divida.
 	CHECK(world.core.money_total() - before
 		== Approx(project.from_credit));
-	CHECK(city.firm_debt == Approx(project.from_credit));
+	CHECK(ogs::port_to_double(city.firm_debt)
+		== Approx(project.from_credit));
 	CHECK(world.ws.bank_money_today == Approx(project.from_credit));
 }
 
@@ -389,15 +390,15 @@ TEST_CASE("FB b1: bordas de cidade sem banco, margem NaN e setor vazio") {
 	setup_service(no_bank);
 	no_bank.core.set_investment_endogenous(true);
 	ogs::City& city = no_bank.ws.cities[0];
-	city.service_cash = 0.0;
-	city.firm_cash = 0.0;
+	city.service_cash = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(0.0);
 	clear_household_savings(city);
 	const double before = no_bank.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
 	CHECK_FALSE(no_bank.core.service_investment_fund(city, project));
 	CHECK(project.status == ogs::ServiceCapexProject::kQueued);
 	CHECK(no_bank.core.money_total() == Approx(before));
-	CHECK(city.firm_debt == Approx(0.0));
+	CHECK(city.firm_debt == ogs::Money{});
 	// Margem NaN: observacao nao atualiza a EMA nem as observacoes.
 	ogs::ServiceBusiness flat;
 	flat.id = 1;
@@ -460,7 +461,7 @@ TEST_CASE("FB b1: fechamento mensal cria e conclui projeto do gatilho") {
 	city.service_margin_ema[0] = 0.20;
 	city.service_margin_obs[0] = 30;
 	city.service_profit_month = 1000.0;
-	city.service_cash = 1000.0;
+	city.service_cash = ogs::port_to_money(1000.0);
 	city.service_markets[0].demand = 100.0;
 	city.service_markets[0].unmet = 50.0;
 	const double before = world.core.money_total();
@@ -561,7 +562,7 @@ TEST_CASE("FB b1: fechamento nao apaga a divida do tomador") {
 	setup_service(world);
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
-	city.firm_debt = 50.0;
+	city.firm_debt = ogs::port_to_money(50.0);
 	ogs::ServiceBusiness business;
 	business.id = 1;
 	business.sector = 0;
@@ -575,5 +576,5 @@ TEST_CASE("FB b1: fechamento nao apaga a divida do tomador") {
 	world.core.service_close(world.ws.service_businesses.back());
 	CHECK(world.ws.service_businesses.back().bankrupt);
 	// A divida segue com o tomador; o C6 e' quem provisiona/renegocia.
-	CHECK(city.firm_debt == Approx(50.0));
+	CHECK(city.firm_debt == ogs::port_to_money(50.0));
 }

@@ -173,14 +173,14 @@ void SimCore::seed_goods_day0() {
 			building.jobs = std::max(0.0, row.jobs);
 			building.aggregate_count = std::max(0.0, row.count);
 			building.wage = std::max(0.0, row.wage);
-			building.opex = std::max(0.0, row.opex);
+			building.opex = port_to_money(std::max(0.0, row.opex));
 		} else {
 			building.capital_per_capacity =
 				std::max(1.0, recipe->capital_per_capacity);
 			building.jobs = std::max(0.0, row.jobs);
 			building.aggregate_count = aggregate ? std::max(0.0, row.count) : 0.0;
 			building.wage = 0.0;
-			building.opex = 0.0;
+			building.opex = Money{};
 			for (int level = 0; level < kEducationLevels; ++level) {
 				building.education_mix[level] = recipe->education_mix[level];
 			}

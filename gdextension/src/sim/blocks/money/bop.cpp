@@ -60,7 +60,7 @@ void reset_day(WorldState& ws) {
 	}
 	state.reset_day();
 	state.day = ws.day;
-	state.foreign_start = ws.foreign_cash;
+	state.foreign_start = port_to_double(ws.foreign_cash);
 }
 
 void close_day(WorldState& ws) {
@@ -68,7 +68,7 @@ void close_day(WorldState& ws) {
 	if (!state.enabled || state.day != ws.day || state.closed_day == ws.day) {
 		return;
 	}
-	state.dx_day = ws.foreign_cash - state.foreign_start;
+	state.dx_day = port_to_double(ws.foreign_cash) - state.foreign_start;
 	// A moeda comeca com a defesa do dia (gravada por `note_defence`); as
 	// contas por nacao sao somadas por moeda aqui. Assim a defesa de uma moeda
 	// de um pais so entra UMA vez (pela nacao) e a de moeda compartilhada entra
@@ -194,8 +194,10 @@ void measure_trade(WorldState& ws) {
 		const std::string& code =
 			ws.currencies[static_cast<std::size_t>(index)].code;
 		for (int product = 0; product < ws.products; ++product) {
-			state.ca_trade_exports_day[code] += city.export_value[product];
-			state.ca_trade_imports_day[code] += city.import_value[product];
+			state.ca_trade_exports_day[code] +=
+				port_to_double(city.export_value[product]);
+			state.ca_trade_imports_day[code] +=
+				port_to_double(city.import_value[product]);
 		}
 	}
 }

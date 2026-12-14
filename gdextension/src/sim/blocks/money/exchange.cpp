@@ -6,6 +6,7 @@
 #include "../../central_bank.h"
 #include "../../sim_constants.h"
 #include "../../storage.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -138,8 +139,11 @@ double destroy_local_money(WorldState& ws, const Currency& currency,
 		if (part <= 0.0) {
 			continue;
 		}
-		city.firm_pay(part, City::kR1Finance);
-		assigned += part;
+		// D-139 (leva 1): o que a cidade DEBITA e' o que o BC DESTROI. O
+		// efetivo (ticks) volta do primitivo; somar `part` cru deixava ate
+		// meio tick por cidade "destruido no papel" mas vivo no caixa (a
+		// emissao registrada ficava menor que a real).
+		assigned += city.firm_pay(part, City::kR1Finance);
 		if (assigned >= take - kEpsilon) {
 			break;
 		}
@@ -154,8 +158,7 @@ double destroy_local_money(WorldState& ws, const Currency& currency,
 			const double cash = std::max(0.0, city.firm_liquidity());
 			const double part = std::min(take - assigned, cash);
 			if (part > 0.0) {
-				city.firm_pay(part, City::kR1Finance);
-				assigned += part;
+				assigned += city.firm_pay(part, City::kR1Finance);
 				break;
 			}
 		}
@@ -166,10 +169,12 @@ double destroy_local_money(WorldState& ws, const Currency& currency,
 // Compra de reserva emite moeda local, creditada aos EXPORTADORES (quem vende
 // divisa recebe moeda local), proporcional ao valor exportado do dia. Sem
 // exportador, a primeira cidade da moeda absorve (o mercado é essa cidade).
-void create_local_money(WorldState& ws, const Currency& currency,
+// Devolve o local EFETIVAMENTE emitido (soma dos creditos ja' em ticks): e'
+// esse valor que entra na emissao registrada do dia.
+double create_local_money(WorldState& ws, const Currency& currency,
 		double amount) {
 	if (!(amount > 0.0)) {
-		return;
+		return 0.0;
 	}
 	double total = 0.0;
 	for (const City& city : ws.cities) {
@@ -178,7 +183,7 @@ void create_local_money(WorldState& ws, const Currency& currency,
 		}
 		double value = 0.0;
 		for (int product = 0; product < ws.products; ++product) {
-			value += std::max(0.0, city.export_value[product]);
+			value += std::max(0.0, port_to_double(city.export_value[product]));
 		}
 		total += value;
 	}
@@ -191,20 +196,23 @@ void create_local_money(WorldState& ws, const Currency& currency,
 		}
 		double value = 0.0;
 		for (int product = 0; product < ws.products; ++product) {
-			value += std::max(0.0, city.export_value[product]);
+			value += std::max(0.0, port_to_double(city.export_value[product]));
 		}
 		if (total <= 0.0 && any) {
 			break;
 		}
 		const double part = total > 0.0
 			? amount * value / total : amount - assigned;
-		city.firm_receive(std::max(0.0, part));
-		assigned += std::max(0.0, part);
+		// D-139 (leva 1): a emissao registra o que a cidade RECEBEU em ticks,
+		// nao o valor pedido - o credito do `firm_receive` e' o efetivo.
+		const double credited = city.firm_receive(std::max(0.0, part));
+		assigned += credited;
 		any = true;
 		if (assigned >= amount - kEpsilon) {
 			break;
 		}
 	}
+	return assigned;
 }
 
 } // namespace
@@ -361,8 +369,8 @@ void resolve_baskets(WorldState& ws) {
 			continue;
 		}
 		for (int product = 0; product < ws.products; ++product) {
-			trade[index] += std::max(0.0, city.export_value[product])
-				+ std::max(0.0, city.import_value[product]);
+			trade[index] += std::max(0.0, port_to_double(city.export_value[product]))
+				+ std::max(0.0, port_to_double(city.import_value[product]));
 		}
 	}
 	double total = 0.0;
@@ -622,8 +630,8 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 			}
 			const std::size_t index = static_cast<std::size_t>(found->second);
 			for (int product = 0; product < ws.products; ++product) {
-				exports[index] += city.export_value[product];
-				imports[index] += city.import_value[product];
+				exports[index] += port_to_double(city.export_value[product]);
+				imports[index] += port_to_double(city.import_value[product]);
 			}
 		}
 	}
@@ -719,13 +727,16 @@ DayStats tick(WorldState& ws, const std::vector<double>& base_prices) {
 			if (amount > kEpsilon) {
 				const double local = amount * target;
 				state.reserves += amount;
-				create_local_money(ws, currency, local);
+				// D-139 (leva 1): a emissao registra o local EFETIVAMENTE
+				// creditado (ticks); o pedido `local` era ate meio tick por
+				// cidade maior que o credito real.
+				const double created = create_local_money(ws, currency, local);
 				state.intervention_today += amount;
 				// R3e (§3.2.1/7b): BC compra reserva. dR=-amount, KA=+amount,
 				// fx_private -= amount; X NAO se move.
 				bop::note_defence(ws, currency, amount, false);
 				stats.reserves_bought += amount;
-				stats.money_created += local;
+				stats.money_created += created;
 				stats.defended += 1;
 			}
 			currency.rate = low;
@@ -824,7 +835,7 @@ double seed_reserves_from_imports(WorldState& ws, int days) {
 		}
 		const std::size_t index = static_cast<std::size_t>(found->second);
 		for (int product = 0; product < ws.products; ++product) {
-			imports[index] += city.import_value[product];
+			imports[index] += port_to_double(city.import_value[product]);
 		}
 	}
 	double total = 0.0;
@@ -884,16 +895,25 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 		const double free_capacity = storage_free_capacity(ws, site);
 		double qty = std::min(tonnes, std::min(std::max(0.0, market.stock),
 			free_capacity));
-		qty = std::min(qty, std::max(0.0, city.government_budget) / price);
+		qty = std::min(qty, std::max(0.0,
+			port_to_double(city.government_budget)) / price);
 		if (qty <= kEpsilon) {
 			out.error = "sem estoque/capacidade/caixa";
 			return out;
 		}
-		const double value = qty * price;
-		city.government_budget -= value;
+		// B4: o contador debita o MESMO tick que a firma recebe abaixo.
+		// Bounded: o pagamento parcial sai do contador; a quantidade
+		// acompanha o efetivo (bens == dinheiro).
+		const double value = treasury::take_budget(city, qty * price);
+		if (value <= 0.0) {
+			out.error = "sem estoque/capacidade/caixa";
+			return out;
+		}
+		qty = value / price;
 		// O vendedor é a firma local (mesmo contrato do storage_trade).
-		city.firm_receive(value);
-		city.revenue_by_product[gold] += value;
+		const Money value_money = port_to_money(value);
+		city.firm_receive(port_to_double(value_money));
+		city.revenue_by_product[gold] += value_money;
 		market.stock -= qty;
 		market.demand += qty;
 		market.sold += qty;
@@ -915,8 +935,10 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 		return out;
 	}
 	const double value = qty * price;
-	city.firm_pay(value);
-	city.government_budget += value;
+	// D-139 (leva 1): o orcamento do governo recebe o MESMO valor que o setor
+	// de firmas debitou (a fracao sub-tick nao vira dinheiro na contraparte).
+	const double paid = city.firm_pay(value);
+	city.government_budget += port_to_money(paid);
 	market.stock += qty;
 	site.stock[slot] -= qty;
 	site.released_today_t += qty;
@@ -924,7 +946,7 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 		gold_ledger(ws, currency_code) - qty);
 	out.ok = true;
 	out.tons = qty;
-	out.value = value;
+	out.value = paid;
 	out.city = city.id;
 	return out;
 }
@@ -977,8 +999,13 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 		return out;
 	}
 	const double value_anchor = qty * price;
-	const double local = local_from_anchor(value_anchor,
+	double local = local_from_anchor(value_anchor,
 		target_rate(ws, currency));
+	// B5a (fronteira): a emissao local e' quantizada UMA vez; `emission_today`
+	// (a criacao registrada que o invariante soma) e a posicao do exterior usam
+	// o MESMO `Money` (antes a emissao ficava com a fracao de tick).
+	const Money local_money = port_to_money(local);
+	local = port_to_double(local_money);
 	const std::size_t slot = static_cast<std::size_t>(gold);
 	market.stock -= qty;
 	market.demand += qty;
@@ -991,7 +1018,7 @@ GoldTrade gold_convert(WorldState& ws, const std::string& currency_code,
 	// gasta: o passivo monetário e a posição do exterior andam juntos (C1).
 	// R3.0 (sonda): emissao local contra reserva gasta (gold_convert).
 	ws.r3.note("gold_convert", city.nation, local);
-	ws.foreign_cash += local;
+	ws.foreign_cash += local_money;
 	// R3e (§3.2.1/7c): a emissao local contra a reserva gasta E' real (ja esta'
 	// em X/M) e passa a entrar em `emission_today`; o BoP publica a
 	// transferencia paga (CA -local) financiada pelo RoW (dF = +local). O swap

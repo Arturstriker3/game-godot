@@ -109,8 +109,8 @@ ogs::PowerPlant add_test_plant(ogs::test::PocketWorld& world,
 	state.connection = ogs::POWER_ISOLATED;
 	state.served_mwh = 1000.0;
 	state.tariff = 100.0;
-	world.ws.cities[0].pop.savings = 1.0e9;
-	world.ws.cities[0].government_budget = 0.0;
+	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
+	world.ws.cities[0].government_budget = ogs::port_to_money(0.0);
 	ogs::PowerPlant plant;
 	plant.id = "PWR-TEST-" + owner_company;
 	plant.city_index = 0;
@@ -165,7 +165,7 @@ TEST_CASE("private_plants: fatia exata 48,3% / 10,34% por nação") {
 		ogs::POWER_GAS]).epsilon(1e-9));
 	// Dinheiro nasce em 0 nas fatias; nenhum caixa é criado no seed.
 	for (const ogs::PowerPlant& plant : world.ws.power_plants) {
-		CHECK(plant.cash == Approx(0.0));
+		CHECK(plant.cash.is_zero());
 	}
 
 	// Determinismo: uma segunda semeadura produz a mesma fatia.
@@ -191,7 +191,7 @@ TEST_CASE("private_plants: lucro privado vai ao caixa da empresa e conserva") {
 	add_test_plant(world, "AAA-private1", 100.0);
 
 	const double money_before = world.core.money_total();
-	const double city_before = world.ws.cities[0].government_budget;
+	const double city_before = ogs::port_to_double(world.ws.cities[0].government_budget);
 	const double treasury_before = ogs::treasury::total_balance(world.ws);
 
 	world.core.phase_power_settle();
@@ -204,13 +204,12 @@ TEST_CASE("private_plants: lucro privado vai ao caixa da empresa e conserva") {
 		}
 	}
 	REQUIRE(company != nullptr);
-	CHECK(world.ws.power_plants[0].cash == Approx(0.0));
-	CHECK(company->cash > 0.0);
-	CHECK(company->last_day_revenue > 0.0);
-	CHECK(company->cost_total > 0.0);
+	CHECK(world.ws.power_plants[0].cash.is_zero());
+	CHECK(company->cash.ticks > 0);
+	CHECK(company->last_day_revenue.ticks > 0);
+	CHECK(company->cost_total.ticks > 0);
 	// Nada de aporte público: nem cidade nem Tesouro recebem o lucro privado.
-	CHECK(world.ws.cities[0].government_budget
-		== Approx(city_before).epsilon(1e-12));
+	CHECK(ogs::port_to_double(world.ws.cities[0].government_budget) == Approx(city_before).epsilon(1e-12));
 	CHECK(ogs::treasury::total_balance(world.ws)
 		== Approx(treasury_before).epsilon(1e-12));
 	// Conservação EXATA do dinheiro do mundo.
@@ -242,9 +241,9 @@ TEST_CASE("private_plants: lucro da campeã estatal vai ao Tesouro") {
 		}
 	}
 	REQUIRE(champion != nullptr);
-	CHECK(world.ws.power_plants[0].cash == Approx(0.0));
+	CHECK(world.ws.power_plants[0].cash.is_zero());
 	// A campeã não acumula caixa próprio no v1.
-	CHECK(champion->cash == Approx(0.0));
+	CHECK(champion->cash.is_zero());
 	CHECK(world.ws.treasury_dividend_total > dividend_before);
 	CHECK(ogs::treasury::total_balance(world.ws) > 0.0);
 	CHECK(world.core.money_total()
@@ -283,13 +282,13 @@ TEST_CASE("private_plants: OFF é inerte (B1 mantém o resíduo na usina)") {
 	state.connection = ogs::POWER_ISOLATED;
 	state.served_mwh = 1000.0;
 	state.tariff = 100.0;
-	world.ws.cities[0].pop.savings = 1.0e9;
+	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
 	world.ws.cities[0].markets[4].stock = 100.0;
 	world.ws.cities[0].markets[4].price = 10.0;
 	world.ws.power_plants[0].generated_mwh = 100.0;
 	const double money_before = world.core.money_total();
 	world.core.phase_power_settle();
-	CHECK(world.ws.power_plants[0].cash > 0.0);
+	CHECK(world.ws.power_plants[0].cash.ticks > 0);
 	CHECK(world.ws.energy_companies.empty());
 	CHECK(world.core.money_total()
 		== Approx(money_before).epsilon(1e-9));

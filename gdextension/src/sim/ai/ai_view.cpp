@@ -116,7 +116,7 @@ void snapshot_ai_view(const WorldState& ws, const SimCore& core, AiView& view,
 		// receita — isso duplicaria o desconto do experimento t160-t163. O
 		// campo fica em 1,0 para os consumidores antigos.
 		row.firm_revenue_share = 1.0;
-		row.government_budget = city.government_budget;
+		row.government_budget = port_to_double(city.government_budget);
 		// C2b1 (D-104): a taxa básica da moeda do país entra na visão do dia
 		// (custo de capital do silo privado). Política do fecho anterior.
 		row.policy_rate = monetary::rate_for_nation(ws, city.nation);
@@ -278,7 +278,7 @@ void snapshot_ai_view(const WorldState& ws, const SimCore& core, AiView& view,
 				view.b_owner.push_back(building.owner);
 				view.b_capacity.push_back(building.capacity);
 				view.b_utilization.push_back(building.utilization);
-				view.b_costs.push_back(building.costs);
+				view.b_costs.push_back(port_to_double(building.costs));
 				const int output = building.output_product;
 				// D-131 fase B (R2): eficiência corrente e teto da classe para
 				// estimar a rampa que ainda falta entregar.
@@ -430,7 +430,7 @@ void snapshot_ai_view(const WorldState& ws, const SimCore& core, AiView& view,
 		row.sector = group.sector;
 		row.state_owned = group.state_owned;
 		row.cash = group.liquid_cash();
-		row.distributable = group.distributable;
+		row.distributable = port_to_double(group.distributable);
 		row.revenue_total = group.revenue_total;
 	}
 

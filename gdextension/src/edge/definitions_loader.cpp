@@ -445,7 +445,7 @@ void EconomySim::seed_industry() {
 			city.simulation_population * kNeedPerCapita * 0.05, 2.0, 20.0);
 		const Recipe& flour = ws_.recipes[static_cast<std::size_t>(flour_recipe)];
 		const double cost = capacity * flour.capital_per_capacity;
-		if (city.private_total() + city.government_budget < cost * 2.0) {
+		if (city.private_total() + port_to_double(city.government_budget) < cost * 2.0) {
 			continue;
 		}
 		const String city_id(city.id.c_str());
@@ -541,7 +541,7 @@ void EconomySim::seed_industry() {
 			raw_cost
 			+ final_capacity * mid.capital_per_capacity
 			+ final_capacity * final.capital_per_capacity;
-		if (city.government_budget < total_cost) {
+		if (port_to_double(city.government_budget) < total_cost) {
 			return 0;
 		}
 		const String city_id(city.id.c_str());
@@ -1601,7 +1601,7 @@ Dictionary EconomySim::get_basket_reanchor_info() const {
 		if (pop.basket_budget_capped) {
 			++row.capped_cities;
 		}
-		row.food_spend += std::max(0.0, pop.food_spend);
+		row.food_spend += std::max(0.0, port_to_double(pop.food_spend));
 		row.rent += std::max(0.0, pop.basket_realized
 			- pop.basket_goods_realized);
 		row.budget += std::max(0.0, pop.basket_budget);

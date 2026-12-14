@@ -156,6 +156,20 @@ void SimCore::build_offer_ladder(int product, int buyer_index,
 		});
 }
 
+// D-139 (leva 2): o caixa paga ticks inteiros. Cortar a quantidade pelo valor
+// do lote em `double` puro marcava `blocked_cash` por uma fracao de tick que
+// nao existe em dinheiro - o pagador ja' tinha pago TUDO o que o caixa cobria
+// (floor do saldo). Comparar o VALOR DO LOTE e o CAIXA ja' na grade de ticks
+// deixa o corte so' para a diferenca que o dinheiro consegue representar.
+inline bool lot_value_exceeds(double amount, double unit_cif,
+		double payable) {
+	if (!(amount > 0.0) || !(unit_cif > 0.0) || !(payable > 0.0)) {
+		return true;
+	}
+	return port_to_money_floor(amount * unit_cif)
+		> port_to_money_floor(payable);
+}
+
 ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		int seller_index, const ArbOffer& offer, double amount,
 		int seller_port, int buyer_port,
@@ -227,11 +241,13 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	if (params.payment == ShipmentPaymentMode::FirmAndGovernment) {
 		// R3a: caixa privado da cidade + orcamento municipal.
 		firm_room = buyer.trade_firm_room(false);
-		gov_room = std::max(0.0, buyer.government_budget);
+		gov_room = std::max(0.0,
+			port_to_double(buyer.government_budget));
 		const double payable = firm_room + gov_room;
 		const double before_cash = amount;
-		if (amount * offer.delivered > payable) {
-			amount = payable / offer.delivered;
+		if (lot_value_exceeds(amount, offer.delivered, payable)) {
+			amount = port_to_double(port_to_money_floor(payable))
+				/ offer.delivered;
 		}
 		// ESCALA §19.13: mede o que o caixa recusou (o contrato agrega).
 		out.blocked_cash = std::max(0.0, before_cash - amount);
@@ -242,8 +258,9 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		// R3c: caixa REAL do comprador (sub-saldo de firmas + claim).
 		const double payable = buyer.trade_firm_room(abroad);
 		const double before_cash = amount;
-		if (amount * offer.delivered > payable) {
-			amount = payable / offer.delivered;
+		if (lot_value_exceeds(amount, offer.delivered, payable)) {
+			amount = port_to_double(port_to_money_floor(payable))
+				/ offer.delivered;
 		}
 		out.blocked_cash = std::max(0.0, before_cash - amount);
 		if (amount <= 1e-9) {
@@ -302,9 +319,29 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	double paid = 0.0;
 	double settled_amount = amount;
 	if (params.payment == ShipmentPaymentMode::FirmAndGovernment) {
-		const double firm_share = std::min(total_cost, firm_room);
-		const double gov_share = std::min(total_cost - firm_share, gov_room);
-		paid = firm_share + gov_share;
+		// B4 (fix dia-0): cada perna e' quantizada UMA vez e presa ao caixa do
+		// pagador. O valor debitado e' exatamente o `Money` que a liquidacao
+		// credita - antes a soma em double deixava residuo de fracao de tick
+		// por lote (o gate de conservacao reprovava).
+		const Money firm_money = port_to_money_bounded(
+			std::min(total_cost, firm_room), firm_room);
+		const double firm_paid = firm_money.ticks > 0
+			? buyer.trade_firm_pay(false, port_to_double(firm_money),
+				City::kR1TradeDomestic)
+			: 0.0;
+		const double gov_need = std::max(0.0, total_cost - firm_paid);
+		// D-139 (leva 2): se a FIRMA ja' pagou, o resto e' a fracao sub-tick que
+		// o floor dela deixou - o orcamento municipal NAO completa essa fracao
+		// (antes arredondava 1 tick para cima e o lote recebia mais que o CIF).
+		// So' quando o orcamento paga o lote inteiro (firma sem caixa) ele usa
+		// a porta normal (tick mais proximo), como nas demais fases.
+		const Money gov_money = firm_paid > 0.0
+			? port_to_money_floor(std::min(gov_need, gov_room))
+			: port_to_money_bounded(std::min(gov_need, gov_room), gov_room);
+		if (gov_money.ticks > 0) {
+			buyer.government_budget -= gov_money;
+		}
+		paid = firm_paid + port_to_double(gov_money);
 		if (paid <= 1e-9) {
 			return out;
 		}
@@ -313,12 +350,19 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		if (paid < total_cost - 1e-9 && offer.delivered > 0.0) {
 			settled_amount = paid / offer.delivered;
 		}
-		buyer.trade_firm_pay(false, firm_share, City::kR1TradeDomestic);
-		buyer.government_budget -= gov_share;
 	} else {
 		// Caixa PRIVADO do comprador (sub-saldo de firmas + claim sacavel),
-		// `trade_firm_pay` com o fluxo R1 da origem.
-		paid = buyer.trade_firm_pay(abroad, total_cost,
+		// `trade_firm_pay` com o fluxo R1 da origem. B4 (fix dia-0): o
+		// pedido passa UMA vez pela porta de ticks (nunca acima do caixa
+		// disponivel) e o debito em double e' o mesmo `Money` creditado.
+		const double firm_room_pay = params.cap_by_payable
+			? buyer.trade_firm_room(abroad) : total_cost;
+		const Money request = port_to_money_bounded(total_cost,
+			firm_room_pay);
+		if (request.ticks <= 0) {
+			return out;
+		}
+		paid = buyer.trade_firm_pay(abroad, port_to_double(request),
 			abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 		if (paid <= 1e-9) {
 			return out;
@@ -332,7 +376,8 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	const double goods_value = settled_amount * offer.origin_anchor;
 	// R3a/R3c: frete = quantidade x frete unitario (aritmetica original).
 	// Arbitragem: o frete absorve o residuo de arredondamento (goods + frete
-	// == paid).
+	// == paid). B4: antes de virar `Money`, o residuo e' preservado em ticks:
+	// `goods_money + freight_money == paid_money` exato.
 	const double freight = params.freight_from_unit
 		? settled_amount * offer.unit_freight : paid - goods_value;
 	if (freight < 0.0) {
@@ -342,32 +387,46 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		trace_leave("freight_negative");
 		return out;
 	}
-	seller.firm_receive(goods_value);
+	Money goods_money = port_to_money(goods_value);
+	// B4 (fix dia-0): o frete absorve o residuo em ticks, entao
+	// `goods_money + freight_money == port_to_money(paid)` EXATO qualquer que
+	// seja a fonte do frete (unitaria na R3, residuo na arbitragem). Antes os
+	// dois componentes arredondavam de forma independente e o lote deixava
+	// ate 1 tick de residuo no ledger.
+	Money freight_money = port_to_money(paid) - goods_money;
+	if (freight_money.ticks < 0) {
+		// Arredondamento de 1 tick no residuo: o pagamento inteiro vai ao
+		// bem e o frete fica zero (soma == paid continua exata).
+		goods_money = port_to_money(paid);
+		freight_money = Money{};
+	}
+	seller.firm_receive(port_to_double(goods_money));
 	if (params.freight_channel == ShipmentFreightChannel::NationalLegacy) {
 		// R3a: frete interno ao setor privado da origem via `firm_receive`
 		// (com `freight_owner`) ou como servico (sem a flag).
 		if (ws_.external_rework.freight_owner) {
-			seller.firm_receive(freight);
-			ws_.freight_owner_activity[seller.id] += freight;
+			seller.firm_receive(port_to_double(freight_money));
+			ws_.freight_owner_activity[seller.id] +=
+				port_to_double(freight_money);
 			ws_.r3.note_freight_owner(seller.nation, seller.id,
-				buyer.nation, freight);
+				buyer.nation, port_to_double(freight_money));
 		} else {
-			seller.service_receive(freight);
+			seller.service_receive(port_to_double(freight_money));
 		}
 	} else {
-		settle_freight(buyer, seller, freight);
+		settle_freight(buyer, seller, freight_money);
 	}
 	seller.markets[product].stock -= settled_amount;
 	seller.markets[product].desired += settled_amount;
 	seller.markets[product].demand += settled_amount;
 	seller.markets[product].sold += settled_amount;
 	seller.markets[product].effective += settled_amount;
-	seller.revenue_by_product[product] += goods_value;
+	seller.revenue_by_product[product] += goods_money;
 	seller.exported[product] += settled_amount;
-	seller.export_value[product] += goods_value;
+	seller.export_value[product] += goods_money;
 	buyer.imported[product] += settled_amount;
-	buyer.import_value[product] += goods_value + freight;
-	buyer.import_freight[product] += freight;
+	buyer.import_value[product] += goods_money + freight_money;
+	buyer.import_freight[product] += freight_money;
 	// D11/R3/B2r: referencia de origem = ancora + tarifa (sem frete), a mesma
 	// convencao dos layers de comida/bens. Nunca e' chamada de CIF.
 	buyer.import_price[product] = offer.origin_anchor + offer.unit_tariff;
@@ -383,19 +442,22 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 			ws_.world_price.note_supplier(supplier_key, ws_.day,
 				seller.nation);
 			ws_.r3.note_export_real(seller.nation, product_id,
-				goods_value, settled_amount);
+				port_to_double(goods_money), settled_amount);
 			ws_.r3.note_import_real(buyer.nation, product_id,
-				goods_value, settled_amount);
-			ws_.r3.note("goods_export_fob", seller.nation, goods_value);
-			ws_.r3.note("goods_import_fob", buyer.nation, goods_value);
-			ws_.r3.note("freight_cross_border", buyer.nation, freight);
+				port_to_double(goods_money), settled_amount);
+			ws_.r3.note("goods_export_fob", seller.nation,
+				port_to_double(goods_money));
+			ws_.r3.note("goods_import_fob", buyer.nation,
+				port_to_double(goods_money));
+			ws_.r3.note("freight_cross_border", buyer.nation,
+				port_to_double(freight_money));
 			ws_.r3.note("world_matched", buyer.nation, settled_amount);
 			ws_.r3.note("world_trade_value", buyer.nation,
-				goods_value + freight);
+				port_to_double(goods_money + freight_money));
 		}
 		// R3e: par de CA FOB (soma zero).
-		bop::note_ca(ws_, seller.nation, goods_value);
-		bop::note_ca(ws_, buyer.nation, -goods_value);
+		bop::note_ca(ws_, seller.nation, port_to_double(goods_money));
+		bop::note_ca(ws_, buyer.nation, -port_to_double(goods_money));
 	} else {
 		// Camada nacional reusada: sondas R3a (sem BoP de bens).
 		ws_.r3.note_national(seller.nation, product_id, goods_value,

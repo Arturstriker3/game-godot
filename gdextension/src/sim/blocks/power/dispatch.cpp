@@ -380,7 +380,7 @@ void SimCore::phase_power() {
 			city.power_service_factor = 1.0;
 			city.power_price = 0.0;
 			city.power_stress = 0.0;
-			city.power_cost_industry = 0.0;
+			city.power_cost_industry = Money{};
 			city.power_cost_per_value = 0.0;
 			continue;
 		}
@@ -688,7 +688,7 @@ void SimCore::phase_power() {
 		grid.demand_mwh = 0.0;
 		grid.served_mwh = 0.0;
 		grid.price = 0.0;
-		grid.retail_margin = 0.0;
+		grid.retail_margin = Money{};
 		grid.retail_uncovered = 0.0;
 		grid.curtailment_mwh = 0.0;
 		for (int fuel = 0; fuel < kPowerFuelCount; ++fuel) {
@@ -934,7 +934,7 @@ void SimCore::phase_power() {
 		line.contract_flow_mwh = 0.0;
 		line.contract_sent_mwh = 0.0;
 		line.contract_price = 0.0;
-		line.contract_value = 0.0;
+		line.contract_value = Money{};
 		if (!(line.contract_mw > 0.0)
 				|| line.contract_importer.empty()
 				|| line.contract_exporter.empty()) {
@@ -1023,7 +1023,9 @@ void SimCore::phase_power() {
 		const double border_price = std::clamp(
 			wholesale * params.price_scale / (1.0 - line_loss),
 			price_floor_x, price_ceiling_x);
-		const double value = received * border_price;
+		// B6: o valor do contrato e' quantizado UMA vez em ticks e o MESMO
+		// `Money` vai ao acumulador do importador e do exportador (soma zero).
+		const Money value = port_to_money(received * border_price);
 		line.contract_flow_mwh = received;
 		line.contract_sent_mwh = sent_actual;
 		line.contract_price = border_price;
@@ -1059,7 +1061,7 @@ void SimCore::phase_power() {
 		line.flow_mwh = 0.0;
 		line.sent_mwh = 0.0;
 		line.price = 0.0;
-		line.value = 0.0;
+		line.value = Money{};
 		auto left = trade_states.find(line.a);
 		auto right = trade_states.find(line.b);
 		if (left == trade_states.end() || right == trade_states.end()
@@ -1176,7 +1178,9 @@ void SimCore::phase_power() {
 		if (received <= 1e-9) {
 			continue;
 		}
-		const double value = received * border_price;
+		// B6: valor do comercio do dia em ticks; o preco ponderado usa o
+		// valor quantizado (display), nao uma segunda conversao.
+		const Money value = port_to_money(received * border_price);
 		// Preço do importador: se o importado fechou o déficit, a escassez
 		// acaba e o preço doméstico volta ao marginal; o importado entra pelo
 		// preço de fronteira. Se ainda falta, o preço de escassez continua.
@@ -1186,7 +1190,8 @@ void SimCore::phase_power() {
 		const double total_served = served_before + received;
 		double weighted = base_price;
 		if (total_served > 1e-9) {
-			weighted = (served_before * base_price + value) / total_served;
+			weighted = (served_before * base_price
+				+ port_to_double(value)) / total_served;
 		}
 		weighted = std::clamp(weighted, price_floor_x,
 			price_ceiling_x);
@@ -1293,7 +1298,8 @@ void SimCore::phase_power() {
 			cost_value += plant.generated_mwh * days[p].cost;
 		}
 		const double import_mwh = std::max(0.0, grid.import_mwh);
-		const double import_value = std::max(0.0, grid.import_value);
+		const double import_value = std::max(0.0,
+			port_to_double(grid.import_value));
 		const double supply = gen + import_mwh;
 		const double daily = supply > 1e-9
 			? (cost_value + import_value) / supply
@@ -1424,8 +1430,10 @@ void SimCore::phase_power() {
 		// Conta da indústria do dia e custo por unidade de valor (piso de
 		// custo da formação de preço — Parte E, E3/7).
 		const double industry_mwh = state.served_mwh * params.share_industry;
-		city.power_cost_industry = industry_mwh
-			* (state.tariff > 0.0 ? state.tariff : state.price);
+		// B6: a conta da cidade e' quantizada UMA vez em ticks; o rateio por
+		// predio (derivado, nao persistido) le a MESMA conta pela porta.
+		city.power_cost_industry = port_to_money(industry_mwh
+			* (state.tariff > 0.0 ? state.tariff : state.price));
 		double value = 0.0;
 		for (const int bi : ws.buildings_by_city[index]) {
 			const Building& building = ws.buildings[static_cast<std::size_t>(bi)];
@@ -1435,8 +1443,9 @@ void SimCore::phase_power() {
 					* base_price(building.output_product);
 			}
 		}
+		const double bill_units = port_to_double(city.power_cost_industry);
 		city.power_cost_per_value = value > 1e-9
-			? std::min(city.power_cost_industry / value,
+			? std::min(bill_units / value,
 				std::max(0.0, params.industry_cost_share_max)) : 0.0;
 		// T2 (`power_bybuilding` ON): a MESMA conta industrial da cidade e'
 		// distribuida aos predios pelo MWh fisico do dia (desenho §4.1).
@@ -1445,7 +1454,7 @@ void SimCore::phase_power() {
 		// (clampado no teto declarado) na formacao de preco por produto.
 		if (ws.power_bybuilding) {
 			const double total_plan = state.demand_physical_mwh;
-			const double bill = city.power_cost_industry;
+			const double bill = port_to_double(city.power_cost_industry);
 			const double share_max = std::max(0.0,
 				params.industry_cost_share_max);
 			const bool physical_mode = total_plan > 1e-12;
@@ -1638,7 +1647,7 @@ void SimCore::phase_power() {
 			continue;
 		}
 		City* target = find_city(best_city);
-		if (target == nullptr || target->government_budget < best_cost) {
+		if (target == nullptr || port_to_double(target->government_budget) < best_cost) {
 			continue;
 		}
 		if (build_power_plant(best_city, power_fuel_name(best_fuel), best_mw,

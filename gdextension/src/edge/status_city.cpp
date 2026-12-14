@@ -249,12 +249,12 @@ void EconomySim::fill_city_status(std::size_t city_index,
 	// existe com a flag ligada (status desligado byte-identico ao anterior).
 	// `firm_cash`/`service_cash` continuam publicados como estatistica por setor.
 	if (city.unified_cash) {
-		dict[StringName("private_cash")] = city.private_cash;
+		dict[StringName("private_cash")] = port_to_double(city.private_cash);
 		// R2b1 (§4.3): private_wealth = caixa + claims de funding. O claim
 		// por banco ja' e' publicado em `get_bank_status().banks[].deposits_funding`;
 		// aqui so' o total do setor privado (chave aditiva do ON).
 		dict[StringName("private_wealth")] =
-			city.private_cash + city.claim_total();
+			port_to_double(city.private_cash) + city.claim_total();
 		// R1a (continuacao): fatia medida das firmas na receita privada (teto
 		// externo e base do investidor). Diagnostico; chave aditiva do ON.
 		dict[StringName("firm_revenue_share")] =
@@ -398,15 +398,15 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		sync_pop(k.wage_income, city.pop.wage_income);
 		sync_pop(k.capital_income, city.pop.capital_income);
 		sync_pop(k.transfers, city.pop.transfers);
-		sync_pop(k.taxes, city.pop.taxes);
-		sync_pop(k.service_spend, city.pop.service_spend);
-		sync_pop(k.disposable, city.pop.disposable);
-		sync_pop(k.external_income, city.pop.external_income);
-		sync_pop(k.food_spend, city.pop.food_spend);
+		sync_pop(k.taxes, port_to_double(city.pop.taxes));
+		sync_pop(k.service_spend, port_to_double(city.pop.service_spend));
+		sync_pop(k.disposable, port_to_double(city.pop.disposable));
+		sync_pop(k.external_income, port_to_double(city.pop.external_income));
+		sync_pop(k.food_spend, port_to_double(city.pop.food_spend));
 		sync_pop(k.consumed, city.pop.consumed);
 		sync_pop(k.need, city.pop.need);
 		sync_pop(k.satisfaction, city.pop.satisfaction);
-		sync_pop(k.savings, city.pop.savings);
+		sync_pop(k.savings, port_to_double(city.pop.savings));
 		sync_pop(k.needs_level, double(city.pop.needs_level));
 		sync_pop(k.needs_satisfaction, city.pop.needs_satisfaction);
 		sync_pop(k.basic_satisfaction, city.pop.level_satisfaction.size() > 0
@@ -415,7 +415,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			? city.pop.level_satisfaction[1] : 0.0);
 		sync_pop(k.luxury_satisfaction, city.pop.level_satisfaction.size() > 2
 			? city.pop.level_satisfaction[2] : 0.0);
-		sync_pop(k.needs_spend, city.pop.needs_spend);
+		sync_pop(k.needs_spend, port_to_double(city.pop.needs_spend));
 		sync_pop(k.durable_spend, city.pop.durable_spend);
 		double durable_total = 0.0;
 		for (const double tons : city.pop.durable_stock) {
@@ -508,7 +508,8 @@ void EconomySim::fill_city_status(std::size_t city_index,
 						/ city.pop.labor_force_by_level[level] : 0.0;
 				daily[di++] = city.pop.vacancies_by_level[level];
 				daily[di++] = city.pop.wage_by_level[level];
-				daily[di++] = city.pop.wage_income_by_level[level];
+				daily[di++] = city.pop.wage_income_by_level[level]
+					.to_units_double();
 			}
 			if (!slot.labor_daily_filled
 					|| std::memcmp(daily, slot.labor_daily_written,
@@ -528,7 +529,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 						city.pop.vacancies_by_level[level];
 					slot.wage_by_level[level] = city.pop.wage_by_level[level];
 					slot.wage_income_by_level[level] =
-						city.pop.wage_income_by_level[level];
+						city.pop.wage_income_by_level[level].to_units_double();
 				}
 				std::memcpy(slot.labor_daily_written, daily,
 					sizeof(double) * static_cast<std::size_t>(di));
@@ -624,7 +625,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 				slot.maslow_built = true;
 			}
 			for (int k2 = 0; k2 < kMaslowLevels; ++k2) {
-				slot.maslow_spend[k2] = city.pop.maslow_spend[k2];
+				slot.maslow_spend[k2] = port_to_double(city.pop.maslow_spend[k2]);
 				slot.maslow_level[k2] = city.pop.maslow_level[k2];
 			}
 		} else if (!filled) {
@@ -716,7 +717,8 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		service["workers"] = city.pop.informal_service_workers;
 		service["output"] = city.pop.informal_service_output;
 		service["demand"] = city.pop.informal_service_demand;
-		service["revenue"] = city.pop.informal_service_revenue;
+		service["revenue"] = city.pop.informal_service_revenue
+			.to_units_double();
 		service["price"] = city.pop.informal_service_price;
 		service["share"] = city.pop.informal_service_share;
 		informal["service"] = service;
@@ -831,8 +833,10 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.strata_income_share[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_people[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_net_income[s]);
-		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_savings[s]);
-		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_debt[s]);
+		for (int s = 0; s < kIncomeStrata; ++s) put(
+			city.pop.stratum_savings[s].to_units_double());
+		for (int s = 0; s < kIncomeStrata; ++s) put(
+			city.pop.stratum_debt[s].to_units_double());
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_wealth[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(city.pop.stratum_saving_rate[s]);
 		for (int s = 0; s < kIncomeStrata; ++s) put(double(city.pop.stratum_level[s]));
@@ -999,7 +1003,7 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			base[0] = market.demand;
 			base[1] = market.supply;
 			base[2] = market.price;
-			base[3] = market.revenue;
+			base[3] = port_to_double(market.revenue);
 			base[4] = market.jobs;
 			base[5] = market.businesses;
 			base[6] = market.unmet;
@@ -1034,6 +1038,9 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		slot.io_written.assign(static_cast<std::size_t>(4 * ws_.products), 0.0);
 		slot.io_filled.assign(4, 0);
 	}
+	if (slot.io_values.size() != static_cast<std::size_t>(4 * ws_.products)) {
+		slot.io_values.assign(static_cast<std::size_t>(4 * ws_.products), 0.0);
+	}
 	if (slot.imported.size() != ws_.products) {
 		slot.imported.resize(ws_.products);
 		slot.exported.resize(ws_.products);
@@ -1044,8 +1051,18 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		// Quatro arrays de fluxo, um por produto (ws_.products): idem
 		// mercados, sÃ³ produtos com comÃ©rcio mudam (o resto fica em 0 dia apÃ³s
 		// dia) e a linha inteira Ã© comparada com um memcmp antes do hash.
-		const double* source_values[4] = {
-			city.imported, city.exported, city.import_value, city.export_value};
+		// B4: os dois ultimos arrays sao `Money`; a conversao para o espelho
+		// double acontece aqui, uma vez por produto/publicacao.
+		for (int product = 0; product < ws_.products; ++product) {
+			slot.io_values[static_cast<std::size_t>(product)] =
+				city.imported[product];
+			slot.io_values[static_cast<std::size_t>(ws_.products + product)] =
+				city.exported[product];
+			slot.io_values[static_cast<std::size_t>(2 * ws_.products + product)] =
+				port_to_double(city.import_value[product]);
+			slot.io_values[static_cast<std::size_t>(3 * ws_.products + product)] =
+				port_to_double(city.export_value[product]);
+		}
 		Array* targets[4] = {
 			&slot.imported, &slot.exported, &slot.import_value, &slot.export_value};
 		const StringName* keys[4] = {&k.imported, &k.exported, &k.import_value, &k.export_value};
@@ -1053,14 +1070,16 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			Array& target = *targets[array_index];
 			double* previous = &slot.io_written[static_cast<std::size_t>(
 				array_index * ws_.products)];
+			const double* source_values = &slot.io_values[
+				static_cast<std::size_t>(array_index * ws_.products)];
 			const bool first = slot.io_filled[static_cast<std::size_t>(array_index)] == 0;
 			// Linha inteira igual ao status anterior: nenhum hash a pagar.
-			if (!first && std::memcmp(previous, source_values[array_index],
+			if (!first && std::memcmp(previous, source_values,
 					sizeof(double) * static_cast<std::size_t>(ws_.products)) == 0) {
 				continue;
 			}
 			for (int product = 0; product < ws_.products; ++product) {
-				const double value = source_values[array_index][product];
+				const double value = source_values[product];
 				if (first || previous[product] != value) {
 					target[product] = value;
 					previous[product] = value;
@@ -1194,7 +1213,8 @@ void EconomySim::fill_city_status(std::size_t city_index,
 		sync_double(k.capacity, cached.capacity, building.capacity);
 		sync_double(k.jobs, cached.jobs, building.jobs);
 		sync_double(k.wage, cached.wage, building.wage);
-		sync_double(k.opex, cached.opex, building.opex);
+		sync_double(k.opex, cached.opex,
+			port_to_double(building.opex));
 		sync_double(k.workers, cached.workers, building.workers);
 		sync_double(k.utilization, cached.utilization, building.utilization);
 		sync_double(k.output_scale, cached.output_scale, building.output_scale);
@@ -1202,10 +1222,14 @@ void EconomySim::fill_city_status(std::size_t city_index,
 			entry[k.loss_days] = building.loss_days;
 			cached.loss_days = static_cast<double>(building.loss_days);
 		}
-		sync_double(k.revenue, cached.revenue, building.revenue);
-		sync_double(k.input_value, cached.input_value, building.input_value);
-		sync_double(k.costs, cached.costs, building.costs);
-		sync_double(k.profit, cached.profit, building.profit);
+		sync_double(k.revenue, cached.revenue,
+			port_to_double(building.revenue));
+		sync_double(k.input_value, cached.input_value,
+			port_to_double(building.input_value));
+		sync_double(k.costs, cached.costs,
+			port_to_double(building.costs));
+		sync_double(k.profit, cached.profit,
+			port_to_double(building.profit));
 		sync_double(k.site_suitability, cached.site,
 			city.suitability[building.output_product]);
 		// D-086 â€” estÃ¡gio de mina: profundidade de operaÃ§Ã£o, produÃ§Ã£o relativa do

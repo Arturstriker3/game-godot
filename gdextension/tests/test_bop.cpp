@@ -20,7 +20,7 @@ namespace {
 ogs::WorldState single_currency_world() {
 	ogs::WorldState ws;
 	ws.day = 1;
-	ws.foreign_cash = 0.0;
+	ws.foreign_cash = ogs::port_to_money(0.0);
 	ogs::Currency currency;
 	currency.code = "AAA";
 	currency.nations = {"AAA"};
@@ -47,11 +47,11 @@ TEST_CASE("R3e: BoP desligado nao escreve nada") {
 
 TEST_CASE("R3e: fluxo com X fecha a identidade do mundo") {
 	ogs::WorldState ws = single_currency_world();
-	ws.foreign_cash = 100.0;
+	ws.foreign_cash = ogs::port_to_money(100.0);
 	ogs::bop::reset_day(ws);
 	// Renda de subsistencia: CA +10, dF -10, X -10 (o fantasma paga).
 	ogs::bop::note_x(ws, "AAA", "subsistence_transfer", -10.0, 10.0, 0.0);
-	ws.foreign_cash -= 10.0;
+	ws.foreign_cash -= ogs::port_to_money(10.0);
 	ogs::bop::close_day(ws);
 	CHECK(ws.bop.ca["AAA"] == Approx(10.0));
 	CHECK(ws.bop.df["AAA"] == Approx(-10.0));
@@ -64,12 +64,12 @@ TEST_CASE("R3e: fluxo com X fecha a identidade do mundo") {
 
 TEST_CASE("R3e: fluxo nao registrado acusa violacao (nao maquia)") {
 	ogs::WorldState ws = single_currency_world();
-	ws.foreign_cash = 100.0;
+	ws.foreign_cash = ogs::port_to_money(100.0);
 	ogs::bop::reset_day(ws);
 	// X cai 10 sem nenhuma linha: o fecho tem de acusar, nao fechar em zero.
 	// Identidade: `Sigma (CA+KA+dR) + dX = 0 + (-10)`; espelho: `Sigma dF - dX
 	// = 0 - (-10)` — os dois residuos nao podem ser zerados.
-	ws.foreign_cash -= 10.0;
+	ws.foreign_cash -= ogs::port_to_money(10.0);
 	ogs::bop::close_day(ws);
 	CHECK(std::abs(ws.bop.identity_residual + 10.0) < 1e-9);
 	CHECK(std::abs(ws.bop.mirror_residual - 10.0) < 1e-9);
@@ -79,7 +79,7 @@ TEST_CASE("R3e: fluxo nao registrado acusa violacao (nao maquia)") {
 
 TEST_CASE("R3e: defesa cambial move dR/KA e fx_private sem tocar X") {
 	ogs::WorldState ws = single_currency_world();
-	ws.foreign_cash = 100.0;
+	ws.foreign_cash = ogs::port_to_money(100.0);
 	ogs::bop::reset_day(ws);
 	const ogs::Currency& currency = ws.currencies[0];
 	// 7a: BC vende 5 de reserva; o residente compra a divisa.
@@ -106,7 +106,7 @@ TEST_CASE("R3e: defesa cambial move dR/KA e fx_private sem tocar X") {
 TEST_CASE("R3e: moeda compartilhada publica dR/KA na moeda, nao na nacao") {
 	ogs::WorldState ws;
 	ws.day = 1;
-	ws.foreign_cash = 0.0;
+	ws.foreign_cash = ogs::port_to_money(0.0);
 	ogs::Currency currency;
 	currency.code = "EUR";
 	currency.nations = {"AAA", "BBB"};
@@ -131,7 +131,7 @@ TEST_CASE("R3e: comercio real e' par de CA de soma zero, sem X") {
 	ws.bop.note_ca("AAA", 40.0);
 	ws.bop.note_ca("AAA", -40.0);
 	ws.bop.day = ws.day;
-	ws.bop.foreign_start = ws.foreign_cash;
+	ws.bop.foreign_start = ogs::port_to_double(ws.foreign_cash);
 	ogs::bop::close_day(ws);
 	CHECK(ws.bop.ca["AAA"] == Approx(0.0));
 	CHECK(ws.bop.dx_day == Approx(0.0));
@@ -141,7 +141,7 @@ TEST_CASE("R3e: comercio real e' par de CA de soma zero, sem X") {
 TEST_CASE("R3e: liquidacao real fecha a identidade POR NACAO (settlement_n)") {
 	ogs::WorldState ws;
 	ws.day = 1;
-	ws.foreign_cash = 0.0;
+	ws.foreign_cash = ogs::port_to_money(0.0);
 	ogs::Currency aaa;
 	aaa.code = "AAA";
 	aaa.nations = {"AAA"};
@@ -207,7 +207,7 @@ TEST_CASE("R3e: fx_private nao fica negativo (piso declarado)") {
 TEST_CASE("R3e: a captura de CA comercial reproduz a soma legada da EMA") {
 	ogs::WorldState ws;
 	ws.products = 2;
-	ws.foreign_cash = 0.0;
+	ws.foreign_cash = ogs::port_to_money(0.0);
 	ogs::Currency ccy;
 	ccy.code = "AAA";
 	ccy.nations = {"AAA", "BBB"};
@@ -217,16 +217,16 @@ TEST_CASE("R3e: a captura de CA comercial reproduz a soma legada da EMA") {
 	ws.bop.enabled = true;
 	ogs::City first;
 	first.nation = "AAA";
-	first.export_value[0] = 0.1;
-	first.export_value[1] = 0.2;
-	first.import_value[0] = 0.3;
-	first.import_value[1] = 0.4;
+	first.export_value[0] = ogs::port_to_money(0.1);
+	first.export_value[1] = ogs::port_to_money(0.2);
+	first.import_value[0] = ogs::port_to_money(0.3);
+	first.import_value[1] = ogs::port_to_money(0.4);
 	ogs::City second;
 	second.nation = "BBB";
-	second.export_value[0] = 0.5;
-	second.export_value[1] = 0.6;
-	second.import_value[0] = 0.7;
-	second.import_value[1] = 0.8;
+	second.export_value[0] = ogs::port_to_money(0.5);
+	second.export_value[1] = ogs::port_to_money(0.6);
+	second.import_value[0] = ogs::port_to_money(0.7);
+	second.import_value[1] = ogs::port_to_money(0.8);
 	ws.cities.push_back(first);
 	ws.cities.push_back(second);
 	// Soma legada, cidade -> produto, exatamente como `exchange::tick` fazia.
@@ -234,8 +234,8 @@ TEST_CASE("R3e: a captura de CA comercial reproduz a soma legada da EMA") {
 	double legacy_imports = 0.0;
 	for (const ogs::City& city : ws.cities) {
 		for (int product = 0; product < ws.products; ++product) {
-			legacy_exports += city.export_value[product];
-			legacy_imports += city.import_value[product];
+			legacy_exports += ogs::port_to_double(city.export_value[product]);
+			legacy_imports += ogs::port_to_double(city.import_value[product]);
 		}
 	}
 	ogs::bop::measure_trade(ws);

@@ -97,7 +97,7 @@ void SimCore::init_port_capacities() {
 			port.used_today_t = 0.0;
 			port.queue_t = 0.0;
 			port.delay_hours = 0.0;
-			port.demurrage = 0.0;
+			port.demurrage = Money{};
 			port.pending_capacity_t_per_day = 0.0;
 			port.pending_days = 0;
 			continue;
@@ -122,7 +122,7 @@ void SimCore::init_port_capacities() {
 		port.used_today_t = 0.0;
 		port.queue_t = 0.0;
 		port.delay_hours = 0.0;
-		port.demurrage = 0.0;
+		port.demurrage = Money{};
 		port.pending_capacity_t_per_day = 0.0;
 		port.pending_days = 0;
 	}
@@ -132,17 +132,20 @@ void SimCore::reset_port_usage() {
 		port.used_today_t = 0.0;
 		port.queue_t = 0.0;
 		port.delay_hours = 0.0;
-		port.demurrage = 0.0;
+		port.demurrage = Money{};
 	}
 }
-double SimCore::port_charge(Port& port, double tons, double& demurrage_out) {
+double SimCore::port_charge(Port& port, double tons, Money& demurrage_out) {
 	const double load = safe_nonneg(tons);
 	const double capacity = std::max(1.0, port.capacity_t_per_day);
 	const double overflow = std::max(0.0, port.used_today_t + load - capacity);
 	// Fila medida em dias de capacidade: 1.000 t acima de um cais de 1.000 t/dia
 	// custa um dia de atraso; um excesso pequeno atrasa só uma fração do dia.
 	const double delay_days = overflow / capacity;
-	const double demurrage = overflow * delay_days * kPortDemurragePerTonDay;
+	// B8: o custo de fila e' quantizado UMA vez em ticks; esse MESMO `Money`
+	// fica no acumulador do porto e vai ao chamador, que paga exatamente ele.
+	const Money demurrage =
+		port_to_money(overflow * delay_days * kPortDemurragePerTonDay);
 	port.used_today_t += load;
 	port.queue_t = std::max(port.queue_t, overflow);
 	port.delay_hours += delay_days * kHoursPerDay;

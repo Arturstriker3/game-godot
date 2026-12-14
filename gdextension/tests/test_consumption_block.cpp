@@ -45,7 +45,7 @@ bool allowed_by(const std::vector<std::string>& patterns,
 double stratum_savings_total(const ogs::Pop& pop) {
 	double total = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		total += pop.stratum_savings[s];
+		total += ogs::port_to_double(pop.stratum_savings[s]);
 	}
 	return total;
 }
@@ -57,8 +57,8 @@ void raise_income(ogs::test::BlockWorld& world) {
 	ogs::City& city = world.city("CONS");
 	city.pop.wage_income = 50000.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		city.pop.wage_income_by_level[level] = 50000.0
-			/ static_cast<double>(ogs::kEducationLevels);
+		city.pop.wage_income_by_level[level] = ogs::port_to_money(50000.0
+			/ static_cast<double>(ogs::kEducationLevels));
 	}
 }
 
@@ -132,7 +132,7 @@ TEST_CASE("consumo: fixture consume_1c carrega cidade, bens, servicos e cesta") 
 	CHECK(shares == Approx(1.0));
 	CHECK(city.pop.wage_income == Approx(300.0));
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		wages += city.pop.wage_income_by_level[level];
+		wages += city.pop.wage_income_by_level[level].to_units_double();
 	}
 	CHECK(wages == Approx(city.pop.wage_income));
 
@@ -155,7 +155,7 @@ TEST_CASE("consumo: Maslow paga o necessario antes de vida e luxo") {
 	// Comida e a cesta basica (degraus 0-1) foram pagas: os dois primeiros
 	// degraus contam a cidade inteira. Vida/luxo NAO foram atendidos por
 	// inteiro com a renda baixa, logo os degraus 3 e 4 ficam em zero.
-	CHECK(city.pop.food_spend > 0.0);
+	CHECK(ogs::port_to_double(city.pop.food_spend) > 0.0);
 	CHECK(city.pop.satisfaction == Approx(1.0));
 	CHECK(city.pop.maslow_level[0] == Approx(population));
 	CHECK(city.pop.maslow_level[1] == Approx(population));
@@ -167,13 +167,15 @@ TEST_CASE("consumo: Maslow paga o necessario antes de vida e luxo") {
 
 	// O degrau de comida e' exatamente a compra da cesta; vida comecou mas nao
 	// terminou, e o luxo so' recebe o que sobrou de vida.
-	CHECK(city.pop.maslow_spend[0] == Approx(city.pop.food_spend));
-	CHECK(city.pop.maslow_spend[3] > 0.0);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[0])
+		== Approx(ogs::port_to_double(city.pop.food_spend)));
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[3]) > 0.0);
 	CHECK(city.pop.level_consumed[1] < city.pop.level_want[1]);
 	CHECK(city.pop.level_satisfaction[1] > 0.0);
 	CHECK(city.pop.level_satisfaction[1] < 1.0);
-	CHECK(city.pop.maslow_spend[4] > 0.0);
-	CHECK(city.pop.maslow_spend[4] < city.pop.maslow_spend[3]);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[4]) > 0.0);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[4])
+		< ogs::port_to_double(city.pop.maslow_spend[3]));
 
 	// Renda alta: os mesmos degraus sao pagos inteiros e a escada sobe.
 	ogs::test::BlockWorld rich("consume_1c.json");
@@ -188,8 +190,10 @@ TEST_CASE("consumo: Maslow paga o necessario antes de vida e luxo") {
 	CHECK(rich_city.pop.needs_level == 3);
 	CHECK(rich_city.pop.level_satisfaction[1] == Approx(1.0));
 	CHECK(rich_city.pop.level_satisfaction[2] == Approx(1.0));
-	CHECK(rich_city.pop.maslow_spend[3] > city.pop.maslow_spend[3]);
-	CHECK(rich_city.pop.maslow_spend[4] > city.pop.maslow_spend[4]);
+	CHECK(ogs::port_to_double(rich_city.pop.maslow_spend[3])
+		> ogs::port_to_double(city.pop.maslow_spend[3]));
+	CHECK(ogs::port_to_double(rich_city.pop.maslow_spend[4])
+		> ogs::port_to_double(city.pop.maslow_spend[4]));
 }
 
 TEST_CASE("consumo: teto de orcamento e partida dobrada") {
@@ -212,18 +216,21 @@ TEST_CASE("consumo: teto de orcamento e partida dobrada") {
 	// basico, 3 e 4 = vida e luxo.
 	REQUIRE(city.pop.level_spend.size()
 		>= static_cast<std::size_t>(ogs::kMaxNeedsLevels));
-	CHECK(city.pop.level_spend[0] == Approx(city.pop.food_spend
-		+ city.pop.maslow_spend[2]));
-	CHECK(city.pop.level_spend[1] == Approx(city.pop.maslow_spend[3]));
-	CHECK(city.pop.level_spend[2] == Approx(city.pop.maslow_spend[4]));
+	CHECK(city.pop.level_spend[0] == Approx(ogs::port_to_double(city.pop.food_spend)
+		+ ogs::port_to_double(city.pop.maslow_spend[2])));
+	CHECK(city.pop.level_spend[1] == Approx(ogs::port_to_double(
+		city.pop.maslow_spend[3])));
+	CHECK(city.pop.level_spend[2] == Approx(ogs::port_to_double(
+		city.pop.maslow_spend[4])));
 
 	// O caixa das familias nunca fica negativo e o escalar e' a soma dos
 	// quintis (a poupanca fecha).
-	CHECK(city.pop.savings >= 0.0);
+	CHECK(ogs::port_to_double(city.pop.savings) >= 0.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		CHECK(city.pop.stratum_savings[s] >= 0.0);
+		CHECK(city.pop.stratum_savings[s].ticks >= 0);
 	}
-	CHECK(city.pop.savings == Approx(stratum_savings_total(city.pop)));
+	CHECK(ogs::port_to_double(city.pop.savings)
+		== Approx(stratum_savings_total(city.pop)));
 }
 
 TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
@@ -237,7 +244,7 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	// da fase de consumo.
 	city.pop.wage_income = 0.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		city.pop.wage_income_by_level[level] = 0.0;
+		city.pop.wage_income_by_level[level] = ogs::Money{};
 	}
 	const int wheat = world.product("wheat");
 	ogs::Market& market = city.markets[wheat];
@@ -245,7 +252,7 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	const double stock_before = market.stock;
 	const double demand_before = market.demand;
 	const double sold_before = market.sold;
-	const double revenue_before = city.revenue_by_product[wheat];
+	const ogs::Money revenue_before = city.revenue_by_product[wheat];
 	const double money_before = world.core.money_total();
 
 	world.core.phase_income();
@@ -256,12 +263,48 @@ TEST_CASE("consumo: cesta split conserva massa e dinheiro") {
 	CHECK(city.pop.consumed_by_category[0] == Approx(consumed));
 	CHECK(market.demand - demand_before == Approx(consumed));
 	CHECK(market.sold - sold_before == Approx(consumed));
-	CHECK(city.revenue_by_product[wheat] - revenue_before
+	CHECK(ogs::port_to_double(city.revenue_by_product[wheat] - revenue_before)
 		== Approx(consumed * price));
 	// Pagamento = recebimento (transferencia interna): o dinheiro do mundo
 	// nao muda.
 	CHECK(world.core.money_total() == Approx(money_before));
-	CHECK(city.pop.savings == Approx(stratum_savings_total(city.pop)));
+	CHECK(ogs::port_to_double(city.pop.savings)
+		== Approx(stratum_savings_total(city.pop)));
+}
+
+TEST_CASE("consumo: subsidio local de comida so' devolve o caixa efetivo") {
+	// D-142: o top-up local sai do contador publico e entra nas familias; o
+	// que sobrar em caixa depois da compra volta ao contador. O estorno tem
+	// de ser o EFETIVO (limitado ao caixa), nunca o top-up inteiro: antes o
+	// contador era restaurado por inteiro mesmo quando o caixa pos-comida era
+	// menor, criando dinheiro na fase de renda (drift 391,5893 no dia 37).
+	ogs::test::BlockWorld world("consume_1c.json");
+	ogs::City& city = world.city("CONS");
+	city.pop.wage_income = 0.0;
+	for (int level = 0; level < ogs::kEducationLevels; ++level) {
+		city.pop.wage_income_by_level[level] = ogs::Money{};
+	}
+	// Sem renda externa e sem poupanca: o caixa antes da cesta e' zero, e o
+	// deficit local e' financiado pelo orcamento publico (top-up local).
+	city.external_income_index = 0.0;
+	city.pop.savings = ogs::Money{};
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		city.pop.stratum_savings[s] = ogs::Money{};
+	}
+	city.government_budget = ogs::port_to_money(1000.0);
+	const ogs::Money money_before = ogs::port_to_money(
+		world.core.money_total());
+	world.core.phase_income();
+	const ogs::Money money_after = ogs::port_to_money(
+		world.core.money_total());
+	// A comida foi comprada com o subsidio local.
+	REQUIRE(ogs::port_to_double(city.pop.food_spend) > 0.0);
+	// Debito do contador e credito das familias/firmas fecham no mesmo tick.
+	CHECK(money_after == money_before);
+	// O contador publico pagou exatamente o que foi gasto em comida.
+	const double spent = ogs::port_to_double(city.pop.food_spend);
+	CHECK(ogs::port_to_double(city.government_budget)
+		== Approx(1000.0 - spent).epsilon(1e-9));
 }
 
 TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
@@ -276,14 +319,14 @@ TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
 	// `money_total` mede so' as transferencias da fase de consumo.
 	city.pop.wage_income = 0.0;
 	for (int level = 0; level < ogs::kEducationLevels; ++level) {
-		city.pop.wage_income_by_level[level] = 0.0;
+		city.pop.wage_income_by_level[level] = ogs::Money{};
 	}
 	// Poupanca declarada (dinheiro que ja' esta no `money_total`): da' folga
 	// para a re-ancora ter orcamento de bens/servico acima da comida.
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.stratum_savings[s] = 50000.0;
+		city.pop.stratum_savings[s] = ogs::port_to_money(50000.0);
 	}
-	city.pop.savings = 50000.0 * ogs::kIncomeStrata;
+	city.pop.savings = ogs::port_to_money(50000.0 * ogs::kIncomeStrata);
 	const double money_before = world.core.money_total();
 
 	world.core.phase_income();
@@ -295,7 +338,10 @@ TEST_CASE("consumo: reanchor publica a cesta e conserva dinheiro") {
 	CHECK(city.pop.basket_target >= 0.0);
 	CHECK(city.pop.basket_goods_target >= 0.0);
 	// Realizado nunca passa do alvo e a carencia e' exatamente a diferenca.
-	CHECK(city.pop.basket_realized <= city.pop.basket_target + 1e-9);
+	// B1: cada linha de compra e' quantizada em ticks (1e-4), entao o realizado
+	// pode exceder o alvo em ate algumas resolucoes de moeda — isso nao e'
+	// gasto inventado, e' a propria resolucao (o excesso aqui e' ~1,4 tick).
+	CHECK(city.pop.basket_realized - city.pop.basket_target <= 1e-3);
 	CHECK(city.pop.basket_shortfall == Approx(std::max(0.0,
 		city.pop.basket_target - city.pop.basket_realized)));
 	CHECK(world.core.money_total() == Approx(money_before));

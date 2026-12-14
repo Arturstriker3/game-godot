@@ -88,7 +88,7 @@ std::map<std::string, NationMeasure> measure_nations(const WorldState& ws) {
 			row.bankrupt += 1;
 			continue;
 		}
-		row.production += std::max(0.0, building.revenue);
+		row.production += std::max(0.0, port_to_double(building.revenue));
 	}
 	return out;
 }
@@ -215,48 +215,32 @@ Signals compute_signals(const WorldState& ws, const StockExchange& exchange,
 }
 
 void credit_households(WorldState& ws, const std::string& nation,
-		double amount) {
-	if (!(amount > 0.0)) {
+		Money amount) {
+	if (amount.ticks <= 0) {
 		return;
 	}
-	double population = 0.0;
-	for (const City& city : ws.cities) {
-		if (city.nation == nation) {
-			population += std::max(0.0, city.pop.population);
-		}
-	}
-	if (!(population > 0.0)) {
-		return;
-	}
-	const City* last = nullptr;
-	for (const City& city : ws.cities) {
-		if (city.nation == nation) {
-			last = &city;
-		}
-	}
-	if (last == nullptr) {
-		return;
-	}
-	double left = amount;
+	std::vector<City*> cities;
+	std::vector<double> weights;
 	for (City& city : ws.cities) {
-		if (city.nation != nation) {
-			continue;
+		if (city.nation == nation) {
+			cities.push_back(&city);
+			weights.push_back(std::max(0.0, city.pop.population));
 		}
-		const double share = std::max(0.0, city.pop.population) / population;
-		double credit = (&city == last) ? left : amount * share;
-		credit = std::min(credit, left);
-		if (!(credit > 0.0)) {
+	}
+	if (cities.empty()) {
+		return;
+	}
+	// B1: o dividendo e' UM `Money`; o rateio por maior-resto fecha a soma
+	// exata nas cidades (o "last" antigo deixava de ser necessario).
+	const std::vector<Money> parts = split_largest_remainder(amount, weights);
+	for (std::size_t i = 0; i < cities.size(); ++i) {
+		if (parts[i].ticks <= 0) {
 			continue;
 		}
 		// A poupança tem duas camadas (escalar e por estrato): as duas andam
 		// juntas, como no crédito/dividendo do banco privado (C4).
-		city.pop.stratum_savings[kIncomeStrata - 1] += credit;
-		city.pop.savings = 0.0;
-		for (int stratum = 0; stratum < kIncomeStrata; ++stratum) {
-			city.pop.savings += std::max(0.0,
-				city.pop.stratum_savings[stratum]);
-		}
-		left -= credit;
+		cities[i]->pop.stratum_savings[kIncomeStrata - 1] += parts[i];
+		cities[i]->pop.savings = household_savings_sum(cities[i]->pop);
 	}
 }
 
@@ -580,22 +564,43 @@ double pay_dividends(WorldState& ws) {
 		ticker.profit_at_last_dividend = group->profit_total;
 		const double requested = pol.payout_ratio
 			* std::max(0.0, period_profit);
-		const double paid = std::min(requested,
-			std::max(0.0, group->liquid_cash()));
+		// B5a (fronteira): o dividendo e' quantizado UMA vez, limitado ao caixa
+		// liquido do emissor (floor em ticks). Cada destino recebe a sua parte
+		// como `Money` (limitada ao que ainda resta do total) e a sobra exata
+		// fica com o exterior; o emissor debita EXATAMENTE o que foi creditado
+		// (antes o debito era o `double` cru e a carteira externa o arredondado).
+		const Money paid_money = port_to_money_bounded(requested,
+			group->liquid_cash());
+		const double paid = port_to_double(paid_money);
 		ticker.dividend_last = paid;
 		ticker.dividend_day = ws.day;
 		ticker.dividend_limited += std::max(0.0, requested - paid);
-		if (!(paid > 0.0)) {
+		if (paid_money.ticks <= 0) {
 			continue;
 		}
 		const double shares = std::max(ticker.shares, 1e-9);
-		double credited = 0.0;
+		Money remaining = paid_money;
+		const auto take_part = [&remaining](double want) {
+			Money part = port_to_money(want);
+			if (part.ticks < 0) {
+				part = Money{};
+			}
+			if (part > remaining) {
+				part = remaining;
+			}
+			remaining -= part;
+			return part;
+		};
+		Money credited{};
 		// Famílias do estrato alto.
 		const double households = paid * std::clamp(
 			ticker.holdings.households_high / shares, 0.0, 1.0);
 		if (households > 0.0) {
-			credit_households(ws, ticker.nation, households);
-			credited += households;
+			const Money household_money = take_part(households);
+			if (household_money.ticks > 0) {
+				credit_households(ws, ticker.nation, household_money);
+				credited += household_money;
+			}
 		}
 		// Bancos.
 		for (const auto& holder : ticker.holdings.banks) {
@@ -606,8 +611,11 @@ double pay_dividends(WorldState& ws) {
 			const double amount = paid * std::clamp(holder.second / shares,
 				0.0, 1.0);
 			if (amount > 0.0) {
-				bank_row->second.cash += amount;
-				credited += amount;
+				const Money part = take_part(amount);
+				if (part.ticks > 0) {
+					bank_row->second.cash += part;
+					credited += part;
+				}
 			}
 		}
 		// Grupos.
@@ -619,16 +627,19 @@ double pay_dividends(WorldState& ws) {
 			const double amount = paid * std::clamp(holder.second / shares,
 				0.0, 1.0);
 			if (amount > 0.0) {
-				owner->cash += amount;
-				credited += amount;
+				const Money part = take_part(amount);
+				if (part.ticks > 0) {
+					owner->cash += part;
+					credited += part;
+				}
 			}
 		}
 		// Exterior: a sobra exata fecha a soma (conservação bit-exata).
-		const double foreign = std::max(0.0, paid - credited);
-		if (foreign > 0.0 && ticker.holdings.foreign > 0.0) {
+		if (remaining.ticks > 0 && ticker.holdings.foreign > 0.0) {
+			const double foreign = port_to_double(remaining);
 			// R3.0 (sonda): carteira externa recebe dividendo/juros da bolsa.
 			ws.r3.note("stock_portfolio", ticker.nation, foreign);
-			ws.foreign_cash += foreign;
+			ws.foreign_cash += remaining;
 			// R3e: dividendo/juro pago a carteira externa (renda CA -foreign;
 			// dF = +foreign, X sobe).
 			bop::note_x(ws, ticker.nation, "portfolio_income", foreign,
@@ -645,12 +656,14 @@ double pay_dividends(WorldState& ws) {
 					ws.currencies[static_cast<std::size_t>(code->second)]);
 				exchange.remittance_origin += foreign * parity;
 			}
-			credited += foreign;
+			credited += remaining;
+			remaining = Money{};
 		}
 		// O emissor paga o que foi efetivamente distribuído.
-		group->pay_cash(credited);
-		exchange.dividends_paid += credited;
-		paid_total += credited;
+		const double distributed = port_to_double(credited);
+		group->pay_cash(distributed);
+		exchange.dividends_paid += distributed;
+		paid_total += distributed;
 	}
 	return paid_total;
 }

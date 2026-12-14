@@ -18,6 +18,7 @@
 
 #include "urban_types.h"
 #include "deposit.h"
+#include "money.h"
 #include "sim_constants.h"
 
 namespace ogs {
@@ -94,7 +95,9 @@ struct WorldState;
 		double used_today_t = 0.0;  // carga comprometida no dia corrente
 		double queue_t = 0.0;       // pico de carga acima da capacidade no dia
 		double delay_hours = 0.0;   // atraso acumulado do dia (fila)
-		double demurrage = 0.0;     // custo de fila do dia (pago ao frete)
+		// B8: custo de fila do dia (pago ao frete) em ticks; quantizado UMA
+		// vez na porta de `port_charge` e zerado no reset do dia.
+		Money demurrage = Money{};
 		// Obra de expansão em andamento (API expand_port).
 		double pending_capacity_t_per_day = 0.0;
 		int pending_days = 0;
@@ -359,7 +362,8 @@ struct WorldState;
 		// individual (icônica/construcao normal). Serializado so' quando > 0.
 		double aggregate_count = 0.0;
 		double wage = 0.0;
-		double opex = 0.0;
+		// B3 (producao): opex e' custo diario em dinheiro -> ticks (1e-4).
+		Money opex = Money{};
 		double workers = 0.0;
 		double utilization = 0.0;
 		double last_utilization = 1.0; // operação do dia anterior (custos)
@@ -389,16 +393,20 @@ struct WorldState;
 		// concessão. `owner` continua o grupo concessionário (F9, sem duplicar
 		// donos); o royalty é o efeito de renda da concessão. Modelo declarado.
 		double royalty = 0.0;
-		// Royalty efetivamente pago no dia (derivado, nao persistido).
-		double royalty_paid = 0.0;
-		double revenue = 0.0;
-		double input_value = 0.0;
-		double costs = 0.0;
-		double profit = 0.0;
+		// B3 (producao): livro da planta em ticks (1e-4). A receita/custo/lucro
+		// sao acumuladores do dia (nao entram em money_total); os pagos sao o
+		// que saiu de fato do caixa. Calculo interno pode seguir `double`; estas
+		// folhas so' mudam pela porta port_to_money/port_to_double.
+		// Royalty efetivamente pago no dia.
+		Money royalty_paid = Money{};
+		Money revenue = Money{};
+		Money input_value = Money{};
+		Money costs = Money{};
+		Money profit = Money{};
 		// Valores efetivamente pagos no dia (podem ser menores que o contrato
 		// quando o caixa da empresa não cobre a folha e o opex).
-		double paid_wages = 0.0;
-		double paid_opex = 0.0;
+		Money paid_wages = Money{};
+		Money paid_opex = Money{};
 		// C1 (save v26) — PASSIVO da firma: salário atrasado do PERÍODO
 		// corrente. É a parcela da folha contratada que o caixa da cidade não
 		// cobriu (`pay_scale`); a folha reduzida pela D-099 por ILIQUIDEZ da
@@ -406,7 +414,7 @@ struct WorldState;
 		// O par é o ativo das famílias em `Pop::arrears_receivable` (plantas +
 		// serviços) e `Region::arrears_receivable` (rural); some dos dois lados
 		// quando a planta fecha. A rolagem/liquidação com juros é a C3.
-		double wage_arrears = 0.0;
+		Money wage_arrears = Money{};
 		// F7: mistura de escolaridade das vagas da construção (soma 1). Fazenda
 		// e extração quase só básico; indústria segue a receita/setor.
 		double education_mix[kEducationLevels] = {0.90, 0.09, 0.01};
@@ -472,7 +480,9 @@ struct WorldState;
 		int mothball_unpaid_days = 0;
 		int reopen_signal_days = 0;
 		// Custo de reabertura pago no dia (diagnóstico, não persistido).
-		double reopen_paid_today = 0.0;
+		// B9: ticks (1e-4) - e' o MESMO `Money` debitado do dono e creditado
+		// nos servicos, sem segunda quantizacao.
+		Money reopen_paid_today = Money{};
 		// D-126: a redução de área da fazenda é única por episódio de crise.
 		bool farm_area_reduced = false;
 		// ------------------------------------------------------------------
@@ -486,7 +496,9 @@ struct WorldState;
 		double margin_ema = 0.0;
 		int margin_obs = 0;
 		int margin_last_day = 0;
-		double capital_stock = 0.0;
+		// B3 (producao): valor de reposicao depreciado em ticks (1e-4). A
+		// depreciacao em si continua em `double`; a folha e' a porta.
+		Money capital_stock = Money{};
 		int consecutive_loss_months = 0;
 		bool shrinking = false;
 		int idle_days = 0;
@@ -574,8 +586,12 @@ struct WorldState;
 		double released_today_t = 0.0; // devolução do armazém ao mercado
 		double received_today_t = 0.0; // colheita desviada para o silo da região
 		double loss_today_t = 0.0;     // perecibilidade + perda de armazenagem
-		double maintenance_paid_today = 0.0;
-		double access_paid_today = 0.0; // custo de acesso região→cidade
+		// B7: custo de armazenagem e acesso da estrada pagos no dia. Sao
+		// dinheiro (nao quantidade): o valor e' quantizado UMA vez na porta de
+		// pagamento e o MESMO `Money` vai ao recebedor. Diagnostico do dia —
+		// nao vao ao save nem entram em `money_total`.
+		Money maintenance_paid_today = Money{};
+		Money access_paid_today = Money{}; // custo de acesso região→cidade
 	};
 
 	// ------------------------------------------------------------------
@@ -637,10 +653,11 @@ struct WorldState;
 		std::string building_id;     // prédio final (obra) ou alvo (expansão)
 		// Economia do projeto: `total_cost` é o orçamento estimado; o dono paga
 		// conforme a obra avança (não tudo no início).
-		double total_cost = 0.0;
-		double labor_cost_total = 0.0; // parcela de mão de obra (1 - material_share)
-		double paid = 0.0;             // total pago pelo dono até agora
-		double labor_paid = 0.0;       // mão de obra paga até agora
+		// B3 (producao): as folhas monetarias da obra sao ticks (1e-4).
+		Money total_cost = Money{};
+		Money labor_cost_total = Money{}; // parcela de mão de obra
+		Money paid = Money{};             // total pago pelo dono até agora
+		Money labor_paid = Money{};       // mão de obra paga até agora
 		// §15 calibração: o capital da obra é INVESTIMENTO, não caixa de giro.
 		// O dono reserva o custo total no início (`reserved`, debitado do caixa)
 		// e a obra paga material/serviço desse fundo ao avançar — NÃO compete
@@ -648,7 +665,7 @@ struct WorldState;
 		// cidade importadora pausava por "dono sem dinheiro" e nunca concluía,
 		// tirando a renda que paga a importação de comida — SOL/DJI/SAH). O
 		// `reserved` entra em `money_total` para a conservação valer.
-		double reserved = 0.0;         // fundo de obra ainda não gasto
+		Money reserved = Money{};      // fundo de obra ainda não gasto
 		// Materiais da receita de obra (construction_material, steel_structure,
 		// electrical_material; fábricas também industrial_machinery).
 		int material_count = 0;
@@ -734,28 +751,32 @@ struct WorldState;
 		double wage_income = 0.0;
 		double capital_income = 0.0;
 		double transfers = 0.0;
-		double taxes = 0.0;
-		double service_spend = 0.0;
-		double disposable = 0.0;
+		// B2: o lado FAMILIA do consumo e' `Money` (ticks 1e-4). O pagador
+		// (familia) e o registro (servico/prefeitura) usam o MESMO `Money`
+		// da porta `charge_households`, entao "caixa fecha" vira `== 0`.
+		// Calculos internos (cestas, precos, coeficientes) seguem `double`.
+		Money taxes = Money{};
+		Money service_spend = Money{};
+		Money disposable = Money{};
 		// Renda externa do dia (serviços urbanos/pesca vendidos ao resto do
 		// mundo). Não é salário doméstico: entra no orçamento das famílias e é
 		// paga pelo setor externo (foreign_cash), conservando o dinheiro total.
-		double external_income = 0.0;
+		Money external_income = Money{};
 		// B2: aluguel RECEBIDO pelas famílias donas no dia (credita no próximo
 		// dia, como o lucro distribuído). Separado do capital para o status por
 		// estrato; os dois vão para os quintis donos.
-		double rent_income = 0.0;
-		double food_spend = 0.0;
+		Money rent_income = Money{};
+		Money food_spend = Money{};
 		double consumed = 0.0;
 		double need = 0.0;
 		double satisfaction = 0.0;
-		double savings = 0.0;
+		Money savings = Money{};
 		// C1 (save v26) — ATIVO financeiro das famílias: salário atrasado a
 		// receber (o espelho do passivo das firmas da cidade + região). NÃO é
 		// poupança e NÃO entra em `money_total` (é uma obrigação, não dinheiro).
 		// O rateio por quintil é DERIVADO na leitura (participação da folha do
 		// dia anterior), não é um segundo número persistido.
-		double arrears_receivable = 0.0;
+		Money arrears_receivable = Money{};
 		// Consumo por categoria/slot da cesta alimentar (data-driven).
 		std::vector<double> desired_by_category;
 		std::vector<double> consumed_by_category;
@@ -768,13 +789,14 @@ struct WorldState;
 		std::vector<double> level_consumed;
 		std::vector<double> level_satisfaction;
 		std::vector<double> durable_stock;  // por produto (toneladas)
-		double needs_spend = 0.0;           // life + luxury no dia
+		Money needs_spend = Money{};        // life + luxury no dia
 		// R5b — consumo por Maslow (derivado; NÃO é chave do save). Cada
 		// `maslow_spend[k]` é o valor COMPROMETIDO no degrau k (a mesma compra
 		// que escreve `level_spend`); `maslow_level[k]` é o número de PESSOAS
 		// cujo maior degrau plenamente atendido é k. Arrays vazios/zerados com
 		// a flag OFF (o status continua sem valor inventado).
-		double maslow_spend[kMaslowLevels] = {};
+		// B2: o valor comprometido por degrau e' dinheiro (ticks 1e-4).
+		Money maslow_spend[kMaslowLevels] = {};
 		double maslow_level[kMaslowLevels] = {};
 		// R6b (rework.services_demand): dinheiro do envelope D1 por degrau
 		// Maslow (2 = basicos, 3 = conforto, 4 = luxo). Derivado todo dia em
@@ -851,7 +873,9 @@ struct WorldState;
 		// nível é a sobra. juntos, definem o aperto que move o salário.
 		double unfilled_by_level[kEducationLevels] = {};
 		double wage_by_level[kEducationLevels] = {};
-		double wage_income_by_level[kEducationLevels] = {};
+		// B1: a folha PAGA por nivel de escolaridade e' dinheiro (ticks 1e-4).
+		// `wage_by_level` continua taxa/dia (`double`): e' preco, nao caixa.
+		Money wage_income_by_level[kEducationLevels] = {};
 		// `true` depois do primeiro ajuste ancorado no valor adicionado: a
 		// âncora inicial de criação do mundo é um palpite, não um salário
 		// histórico que precise de inércia.
@@ -924,13 +948,15 @@ struct WorldState;
 		bool strata_ready = false;
 		double strata_income_share[kIncomeStrata] = {};
 		double stratum_people[kIncomeStrata] = {};
-		double stratum_wage[kIncomeStrata] = {};
+		// B1: salario, poupanca e divida dos quintis sao dinheiro (ticks
+		// 1e-4). Renda/patrimonio/avaliacoes seguem `double` (nao sao caixa).
+		Money stratum_wage[kIncomeStrata] = {};
 		double stratum_capital[kIncomeStrata] = {};
 		double stratum_rent[kIncomeStrata] = {};
 		double stratum_transfer[kIncomeStrata] = {};
 		double stratum_net_income[kIncomeStrata] = {};
-		double stratum_savings[kIncomeStrata] = {};
-		double stratum_debt[kIncomeStrata] = {};
+		Money stratum_savings[kIncomeStrata] = {};
+		Money stratum_debt[kIncomeStrata] = {};
 		// Participações em grupos (avaliação, não dinheiro): semeada como
 		// resíduo da riqueza-alvo documentada; sem fluxo até a Parte C5.
 		double stratum_equity[kIncomeStrata] = {};
@@ -1037,7 +1063,7 @@ struct WorldState;
 		double informal_service_workers = 0.0;
 		double informal_service_output = 0.0;
 		double informal_service_demand = 0.0;
-		double informal_service_revenue = 0.0;
+		Money informal_service_revenue = Money{};
 		double informal_service_price = 0.0;
 		double informal_service_share = 0.0;
 		// Mortalidade: base da tabela (esperada) e efetiva do último
@@ -1069,6 +1095,17 @@ struct WorldState;
 		bool informality_seeded = false;
 
 	};
+
+	// B2/B1: o escalar `Pop::savings` e' o CACHE da soma dos quintis (mesma
+	// convencao do save, que grava a soma). Com os quintis em ticks, a soma e'
+	// EXATA: nenhuma quantizacao na reconstrucao do caixa.
+	inline Money household_savings_sum(const Pop& pop) {
+		Money total = Money{};
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			total += std::max(Money{}, pop.stratum_savings[s]);
+		}
+		return total;
+	}
 
 	// ------------------------------------------------------------------
 	// F8 — SERVIÇOS. 20 setores data-driven (services.json). O núcleo guarda
@@ -1120,7 +1157,8 @@ struct WorldState;
 		double unmet = 0.0;        // demanda financiada sem oferta
 		double price = 1.0;        // âncora XGS por unidade
 		double base_price = 1.0;
-		double revenue = 0.0;
+		// B2: a receita do pool de servicos do dia e' dinheiro (ticks 1e-4).
+		Money revenue = Money{};
 		double input_cost = 0.0;   // bens comprados no mercado da cidade
 		double service_cost = 0.0; // serviços intermediários comprados
 		double jobs = 0.0;         // fatia de city.service_jobs
@@ -1327,10 +1365,16 @@ struct WorldState;
 	// base+spread da politica) para a taxa nao depender do estado de hoje.
 	struct BankLoan {
 		std::string bank_id;
-		double principal = 0.0;
+		// B5a: principal em `Money` (ticks 1e-4). Juro/atraso seguem double e
+		// cruzam a porta `port_to_money`/`port_to_double` uma vez por fronteira.
+		Money principal = Money{};
 		double arrears = 0.0;
 		double rate_add = 0.0;
 		int default_days = 0;
+		// B5b (doc 3.1): juro diario ainda nao cobrado, inteiro no numerador
+		// pendente (unidades de 1/D tick, D = 365e9; sempre < 1 tick). Entra
+		// no save como INT; `money_total` nao o soma (nao e' dinheiro).
+		std::int64_t interest_carry = 0;
 	};
 
 	// F9: grupo/empresa com identidade. O nome vem do cliente (cultura de
@@ -1343,10 +1387,13 @@ struct WorldState;
 		std::string name;
 		std::string origin_nation;
 		std::string sector;
-		double cash = 0.0;
+		// D-139 (leva 2): caixa e lucro distribuível do grupo em `Money`
+		// (ticks). Leitura para cálculo passa por `port_to_double`; pagamento
+		// quantiza UMA vez (`pay_cash`) e a contraparte credita o EFETIVO.
+		Money cash = Money{};
 		// Lucro acumulado ainda não distribuído. Separado do caixa para que uma
 		// capitalização (fund_group) não vire dividendo no dia seguinte.
-		double distributable = 0.0;
+		Money distributable = Money{};
 		double revenue_total = 0.0;
 		double profit_total = 0.0;
 		double dividends_total = 0.0;
@@ -1359,7 +1406,7 @@ struct WorldState;
 		// de origem; `credit_arrears` é o juro vencido e NÃO pago (não é
 		// capitalizado em silêncio: fica como conta a pagar do grupo e a
 		// receber do banco, como o salário atrasado da C1).
-		double debt = 0.0;
+		Money debt = Money{};
 		double credit_arrears = 0.0;
 		double credit_total = 0.0;   // principal emprestado acumulado
 		double credit_repaid = 0.0;  // principal pago acumulado
@@ -1395,7 +1442,8 @@ struct WorldState;
 			if (!(repaid > 0.0) || credit_reopen_outstanding <= 1e-12) {
 				return 0.0;
 			}
-			const double other = std::max(0.0, debt - credit_reopen_outstanding);
+			const double other = std::max(0.0,
+				port_to_double(debt) - credit_reopen_outstanding);
 			const double to_capacity = std::max(0.0, repaid - other);
 			const double applied = std::min(credit_reopen_outstanding,
 				to_capacity);
@@ -1406,7 +1454,7 @@ struct WorldState;
 		// R2a (rework.banks.deposits): deposito de funding do grupo no banco
 		// de relacionamento (o mesmo `lender()` da concessao). Nao e caixa:
 		// o caixa real correspondente e `Bank::cash`.
-		double bank_deposit = 0.0;
+		Money bank_deposit = Money{};
 		std::string deposit_bank_id;
 		// R2b1: deposito liquido - o caixa do grupo pode pagar com o claim do
 		// banco de relacionamento no mesmo dia (4.3). `ws_link` e' derivado
@@ -1414,21 +1462,48 @@ struct WorldState;
 		WorldState* ws_link = nullptr;
 		std::vector<BankLoan> debt_claims;
 		double liquid_cash() const {
-			return std::max(0.0, cash) + (ws_link == nullptr ? 0.0
-				: deposit::liquid_group(*ws_link, *this));
+			return std::max(0.0, port_to_double(cash)) + (ws_link == nullptr
+				? 0.0 : deposit::liquid_group(*ws_link, *this));
 		}
-		// Pagamento caixa->deposito (mesma ordem do contrato). Devolve pago.
+		// Pagamento caixa->deposito (mesma ordem do contrato). Devolve o
+		// EFETIVO em unidades; o débito quantiza UMA vez (floor) e o resto
+		// sub-tick fica com o pagador. A contraparte credita esse mesmo valor.
 		double pay_cash(double value) {
 			if (!(value > 0.0)) {
 				return 0.0;
 			}
-			const double from_cash = std::min(value, std::max(0.0, cash));
+			const Money want = port_to_money_floor(value);
+			Money from_cash = std::min(want, std::max(Money{}, cash));
 			cash -= from_cash;
-			double from_claim = 0.0;
-			if (value - from_cash > 1e-9 && ws_link != nullptr) {
-				from_claim = deposit::withdraw_group(*ws_link, *this,
-					value - from_cash);
-				cash = std::max(0.0, cash - from_claim);
+			Money from_claim = Money{};
+			if (from_cash < want && ws_link != nullptr) {
+				const double got = deposit::withdraw_group(*ws_link, *this,
+					port_to_double(want - from_cash));
+				from_claim = port_to_money_floor(got);
+				cash -= from_claim;
+				if (cash.ticks < 0) {
+					cash = Money{};
+				}
+			}
+			return port_to_double(from_cash + from_claim);
+		}
+		// Porta `Money` do mesmo pagamento: o chamador que JÁ tem o valor em
+		// ticks recebe o EFETIVO no mesmo tipo (nenhuma segunda quantização).
+		Money pay_cash_money(Money want) {
+			if (want.ticks <= 0) {
+				return Money{};
+			}
+			Money from_cash = std::min(want, std::max(Money{}, cash));
+			cash -= from_cash;
+			Money from_claim = Money{};
+			if (from_cash < want && ws_link != nullptr) {
+				const double got = deposit::withdraw_group(*ws_link, *this,
+					port_to_double(want - from_cash));
+				from_claim = port_to_money_floor(got);
+				cash -= from_claim;
+				if (cash.ticks < 0) {
+					cash = Money{};
+				}
 			}
 			return from_cash + from_claim;
 		}
@@ -1531,19 +1606,24 @@ struct WorldState;
 		std::string owner_kind = "national";  // state | national | foreign
 		std::string owner_nation;   // país de origem do banco estrangeiro
 		double share = 0.0;         // participação inicial declarada (soma 1)
-		double loans = 0.0;         // principal a receber (ativo)
+		Money loans = Money{};      // principal a receber (ativo)
 		double arrears = 0.0;       // juros vencidos a receber (ativo)
-		double deposits = 0.0;      // depósitos à vista (passivo; dinheiro bancário)
+		Money deposits = Money{};   // depósitos à vista (passivo; dinheiro bancário)
 		double bc_borrowing = 0.0;  // dívida com o BC (reserva criada; 0 na C4)
-		double cash = 0.0;          // caixa do banco (dinheiro do mundo)
-		double capital = 0.0;       // capital pago pelo dono (claim do dono)
+		Money cash = Money{};       // caixa do banco (dinheiro do mundo)
+		Money capital = Money{};    // capital pago pelo dono (claim do dono)
 		double interest_income = 0.0;
 		double interest_expense = 0.0;
 		double writeoffs = 0.0;     // perda acumulada por calote
 		double dividends = 0.0;     // dividendo distribuído acumulado (âncora)
 		double remittance = 0.0;    // remessa do estrangeiro ao país de origem (âncora)
 		double remittance_origin = 0.0;  // a mesma remessa na moeda de origem (C2c)
-		double harvest_interest = 0.0;   // juro do envelope da safra recebido
+		// B7: juro do envelope da safra recebido. Acumulador de vida no
+		// manifesto (`banks.banks.*.harvest_interest`, role `accumulator`):
+		// nao entra em `money_total`, pode saturar e NUNCA passa por
+		// `check_nonneg`. O credito e' o MESMO `Money` debitado do tomador
+		// (porta unica; o caixa do banco continua `double` e le uma vez).
+		Money harvest_interest = Money{};
 		int defaults = 0;
 		int loans_count = 0;
 		int last_default_day = -1;
@@ -1611,7 +1691,7 @@ struct WorldState;
 		// deposits_funding` e a base que a C6 usa. O sweep nunca cria M0:
 		// move caixa privado para o banco e cria o claim correspondente.
 		// ------------------------------------------------------------------
-		double deposits_funding = 0.0;
+		Money deposits_funding = Money{};
 		// Meta de adequacao da carteira (equity / loans). 0 = default do
 		// bloco `banks` (0,10); a rampa de 24 meses fica em `bank::phase`.
 		double capital_ratio_target = 0.0;
@@ -1622,7 +1702,7 @@ struct WorldState;
 		double seed_scale = 0.0;
 		double reference_scale = 0.0;
 		// Gancho da fase politica; 0 no R2.
-		double gov_bonds = 0.0;
+		Money gov_bonds = Money{};
 		// declared | chartered_in_crisis | none | no_data (deserto explicito).
 		std::string charter = "declared";
 		// Motivo publicado quando a capitalizacao publica do mes foi adiada.
@@ -1639,7 +1719,7 @@ struct WorldState;
 	// do mundo (o premio sai do caixa do banco e o pagamento volta como caixa
 	// do banco resolvido): nenhuma etapa cria ou some com dinheiro.
 	struct DepositInsurance {
-		double fund = 0.0;
+		Money fund = Money{};
 		double premiums = 0.0;
 		double payouts = 0.0;
 		int last_payout_day = -1;
@@ -1870,18 +1950,20 @@ struct Region {
 	bool strata_ready = false;
 	double strata_income_share[kIncomeStrata] = {};
 	double stratum_people[kIncomeStrata] = {};
-	double stratum_savings[kIncomeStrata] = {};
+	// B1: poupanca do quintil do interior e caixa agregado (cache da soma)
+	// sao dinheiro (ticks 1e-4); `stratum_net_income`/food/need seguem double.
+	Money stratum_savings[kIncomeStrata] = {};
 	double stratum_net_income[kIncomeStrata] = {};
 	double stratum_food_spend[kIncomeStrata] = {};
 	double stratum_need[kIncomeStrata] = {};
 	double stratum_consumed[kIncomeStrata] = {};
 	// Caixa do interior (dinheiro do mundo) e fluxos do dia (derivados; não
 	// precisam ser persistidos — são recalculados a cada dia).
-	double cash = 0.0;
+	Money cash = Money{};
 	// C1 (save v26) — ATIVO financeiro das famílias do interior: salário
 	// rural atrasado a receber (o espelho do passivo `City::rural_wage_arrears`,
 	// pago pelo caixa da firma da cidade-polo). Não é dinheiro.
-	double arrears_receivable = 0.0;
+	Money arrears_receivable = Money{};
 	double wage_income = 0.0;   // salário do setor primário (semana)
 	double income = 0.0;        // renda disponível do dia
 	double employment = 0.0;    // empregados no setor primário
@@ -1934,7 +2016,7 @@ struct Region {
 	double informal_service_workers = 0.0;
 	double informal_service_output = 0.0;
 	double informal_service_demand = 0.0;
-	double informal_service_revenue = 0.0;
+	Money informal_service_revenue = Money{};
 	double informal_service_price = 0.0;
 	double informal_service_share = 0.0;
 	double deaths_expected = 0.0;
@@ -1997,6 +2079,15 @@ struct Region {
 	double stratum_wealth[kIncomeStrata] = {};
 };
 
+
+// B1: mesma convencao do interior (`Region::cash` = soma dos quintis).
+inline Money region_savings_sum(const Region& region) {
+	Money total = Money{};
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		total += std::max(Money{}, region.stratum_savings[s]);
+	}
+	return total;
+}
 
 	// ------------------------------------------------------------------
 	// PARTE E / D-116 — ENERGIA ELÉTRICA (save v35). Ver sim/power.{h,cpp}
@@ -2102,9 +2193,10 @@ struct Region {
 		double reference_cost = 0.0;
 		double elastic_factor = 1.0;
 		double elastic_reduction_mwh = 0.0;
-		// Conta industrial atribuida aos predios da cidade (derivado do dia).
-		// Com a flag ON, `power_cost_industry - power_cost_buildings` e' o
-		// residual nao atribuivel (cidade sem predio industrial modelavel).
+		// Conta industrial atribuida aos predios da cidade (derivado do dia,
+		// NAO persistido). A fonte e' a conta da cidade `City::power_cost_industry`,
+		// que e' `Money`; a atribuicao por predio continua em unidades de
+		// display (o rateio soma exatamente o valor da conta).
 		double power_cost_buildings = 0.0;
 		double power_cost_fallback = 0.0;
 	};
@@ -2124,11 +2216,14 @@ struct Region {
 		// das demais é capital DOMÉSTICO privado, não estatal.
 		std::string kind;
 		int slot = 0;
-		double cash = 0.0;
-		double revenue_total = 0.0;
-		double cost_total = 0.0;
-		double last_day_revenue = 0.0;
-		double last_day_cost = 0.0;
+		// B6 (energia): o livro da empresa e' dinheiro do mundo em ticks
+		// (1e-4). `cash` entra em `money_total`; receita/custo e o valor do
+		// dia sao acumuladores do periodo (nunca passam por check_nonneg).
+		Money cash = Money{};
+		Money revenue_total = Money{};
+		Money cost_total = Money{};
+		Money last_day_revenue = Money{};
+		Money last_day_cost = Money{};
 		int last_invest_day = -1000000;
 	};
 
@@ -2164,8 +2259,8 @@ struct Region {
 		// pela cidade/rede entra aqui e a usina paga combustivel/O&M/salario
 		// do proprio caixa; o residuo fica como capital de giro. OFF = 0 e a
 		// chave nao vai ao save (caminho anterior byte-identico). Entra em
-		// `money_total`/balanco (e' dinheiro do mundo).
-		double cash = 0.0;
+		// `money_total`/balanco (e' dinheiro do mundo). B6: ticks (1e-4).
+		Money cash = Money{};
 		int built_day = 0;
 		bool initial = false;
 		// D-122: CF de SÍTIO da usina NOVA (potencial local com teto/penalidade,
@@ -2205,7 +2300,9 @@ struct Region {
 		double average_cost = 0.0;
 		double tariff = 0.0;
 		double scarcity_pass = 0.0;
-		double retail_margin = 0.0;
+		// B6: margem de rede/estado do dia em ticks (ledger de conservacao;
+		// negativa = subsidio do Estado coberto no dia).
+		Money retail_margin = Money{};
 		// T2 (`power_bybuilding` ON): EMA lenta (180 d) da mesma amostra
 		// diaria que alimenta `average_cost`; referencia do sinal elastico da
 		// rede. Save aditivo; OFF fica 0 e nada e' escrito.
@@ -2230,8 +2327,10 @@ struct Region {
 		// valor a preço de fronteira em XGS) para o status e o round-trip.
 		double import_mwh = 0.0;
 		double export_mwh = 0.0;
-		double import_value = 0.0;
-		double export_value = 0.0;
+		// B6: valores em ticks; o MESMO valor e' somado ao importador e ao
+		// exportador (soma zero exata).
+		Money import_value = Money{};
+		Money export_value = Money{};
 		int interconnect_count = 0;
 		// D-122: energia renovável DISPONÍVEL e não despachada no dia (MWh):
 		// sem armazenamento, o excedente é desperdiçado (curtailment).
@@ -2262,12 +2361,12 @@ struct Region {
 		double contract_flow_mwh = 0.0;  // entregue ao importador (lado da carga)
 		double contract_sent_mwh = 0.0;  // gerado pelo exportador (inclui a perda)
 		double contract_price = 0.0;     // custo médio de atacado do exportador
-		double contract_value = 0.0;     // contract_flow_mwh × contract_price
+		Money contract_value = Money{};  // B6: valor em ticks
 		// Fluxos do dia (persistidos para o status e o round-trip).
 		double flow_mwh = 0.0;   // entregue ao importador (lado da carga)
 		double sent_mwh = 0.0;   // gerado pelo exportador (inclui a perda)
 		double price = 0.0;      // preço de fronteira (XGS/MWh)
-		double value = 0.0;      // flow_mwh × price (dinheiro pago)
+		Money value = Money{};   // B6: flow_mwh x price (dinheiro pago)
 	};
 
 	struct City {
@@ -2290,8 +2389,11 @@ struct Region {
 		// de save; cenário antigo/sintético sem ele usa `population`.
 		double population = 0.0;
 		double simulation_population = 0.0;
-		double firm_cash = 0.0;
-		double service_cash = 0.0;
+		// D-139 (2) leva 1: os dois caixas do setor privado em `Money` (ticks).
+		// A escrita passa pelos primitivos, que quantizam UMA vez na entrada e
+		// devolvem o EFETIVO (mesmo `Money` nas duas pontas da transferencia).
+		Money firm_cash = Money{};
+		Money service_cash = Money{};
 		// ------------------------------------------------------------------
 		// R1a - CAIXA UNICO REGIONAL (flag `rework.regional_cash`).
 		//
@@ -2326,10 +2428,10 @@ struct Region {
 		//   - `firm_cash`/`service_cash` seguem publicados como estatistica por
 		//     setor e espelham os sub-saldos no ON (nunca negativos).
 		// ------------------------------------------------------------------
-		double private_cash = 0.0;
+		Money private_cash = Money{};
 		bool unified_cash = false;
-		double firm_sub = 0.0;
-		double service_sub = 0.0;
+		Money firm_sub = Money{};
+		Money service_sub = Money{};
 		// R1a (continuacao) - SUB-TETO DOS PAGAMENTOS EXTERNOS.
 		//
 		// Cada setor pode pagar por dia, FORA do setor privado (tarifa de
@@ -2430,22 +2532,26 @@ struct Region {
 			return claim_liquid(true) + claim_liquid(false);
 		}
 		double firm_liquidity() const {
-			return std::max(0.0, unified_cash ? firm_sub : firm_cash)
+			return std::max(0.0, port_to_double(unified_cash ? firm_sub : firm_cash))
 				+ claim_liquid(true);
 		}
 		double service_liquidity() const {
-			return std::max(0.0, unified_cash ? service_sub : service_cash)
+			return std::max(0.0, port_to_double(
+				unified_cash ? service_sub : service_cash))
 				+ claim_liquid(false);
 		}
-		// Dinheiro do setor privado (soma economica do que existe).
-		double private_total() const {
+		// Dinheiro do setor privado (soma economica do que existe). A soma dos
+		// dois caixas e' EXATA em ticks (D-139, leva 1).
+		double private_total() const { return port_to_double(private_total_money()); }
+		Money private_total_money() const {
 			return unified_cash ? private_cash : firm_cash + service_cash;
 		}
 		// Liquidez agregada (nunca conta o mesmo dinheiro duas vezes). R2b1:
 		// caixa do pool + claim sacavel dos dois sub-saldos.
 		double private_liquidity() const {
-			return (unified_cash ? std::max(0.0, private_cash)
-				: std::max(0.0, firm_cash) + std::max(0.0, service_cash))
+			return (unified_cash ? std::max(0.0, port_to_double(private_cash))
+				: std::max(0.0, port_to_double(firm_cash))
+					+ std::max(0.0, port_to_double(service_cash)))
 				+ claim_liquid_total();
 		}
 		// Participacao MEDIDA do setor de firmas na receita privada, presa em
@@ -2457,10 +2563,12 @@ struct Region {
 				return std::clamp(firm_revenue_share, kExternalShareFloor,
 					1.0 - kExternalShareFloor);
 			}
-			const double firm = unified_cash ? std::max(0.0, firm_sub)
-				: std::max(0.0, firm_cash);
-			const double service = unified_cash ? std::max(0.0, service_sub)
-				: std::max(0.0, service_cash);
+			const double firm = unified_cash
+				? std::max(0.0, port_to_double(firm_sub))
+				: std::max(0.0, port_to_double(firm_cash));
+			const double service = unified_cash
+				? std::max(0.0, port_to_double(service_sub))
+				: std::max(0.0, port_to_double(service_cash));
 			const double total = firm + service;
 			if (total <= 1e-9) {
 				return 0.5;
@@ -2471,8 +2579,8 @@ struct Region {
 		// Base do dia para o experimento de fatia (t160-t163): o pool que
 		// existe agora mais o que os dois setores JA pagaram para fora hoje.
 		double external_payment_base() const {
-			return std::max(0.0, private_cash + firm_external_paid_today
-				+ service_external_paid_today);
+			return std::max(0.0, port_to_double(private_cash)
+				+ firm_external_paid_today + service_external_paid_today);
 		}
 		// Quanto o setor ainda pode comprometer FORA do setor privado hoje.
 		// Desligada a flag: o proprio caixa (caminho antigo, bit a bit).
@@ -2483,9 +2591,9 @@ struct Region {
 		// alimentar): no modo `nonessential` ele ignora a fatia.
 		double firm_external_room(bool essential = false) const {
 			if (!unified_cash) {
-				return std::max(0.0, firm_cash) + claim_liquid(true);
+				return std::max(0.0, port_to_double(firm_cash)) + claim_liquid(true);
 			}
-			const double sub_room = std::max(0.0, firm_sub)
+			const double sub_room = std::max(0.0, port_to_double(firm_sub))
 				+ claim_liquid(true);
 			if (external_subceiling == kSubceilingOff
 					|| (external_subceiling == kSubceilingNonessential
@@ -2498,9 +2606,10 @@ struct Region {
 		}
 		double service_external_room(bool essential = false) const {
 			if (!unified_cash) {
-				return std::max(0.0, service_cash) + claim_liquid(false);
+				return std::max(0.0, port_to_double(service_cash))
+					+ claim_liquid(false);
 			}
-			const double sub_room = std::max(0.0, service_sub)
+			const double sub_room = std::max(0.0, port_to_double(service_sub))
 				+ claim_liquid(false);
 			if (external_subceiling == kSubceilingOff
 					|| (external_subceiling == kSubceilingNonessential
@@ -2519,7 +2628,7 @@ struct Region {
 		// so pelo sub-saldo do setor (desligada a flag, o proprio caixa - o
 		// caminho antigo).
 		double firm_internal_room() const {
-			return std::max(0.0, unified_cash ? firm_sub : firm_cash)
+			return std::max(0.0, port_to_double(unified_cash ? firm_sub : firm_cash))
 				+ claim_liquid(true);
 		}
 		// Leitura/pagamento da compra inter-cidade: `abroad` = vendedor fora
@@ -2558,47 +2667,47 @@ struct Region {
 			if (!unified_cash) {
 				return;
 			}
-			const double total = std::max(0.0, private_cash);
-			const double firm = std::max(0.0, firm_cash);
-			const double service = std::max(0.0, service_cash);
-			const double mirror_total = firm + service;
-			if (total <= 1e-9) {
-				firm_sub = 0.0;
-				service_sub = 0.0;
-			} else if (mirror_total <= 1e-9) {
-				firm_sub = 0.0;
+			const Money total = std::max(Money{}, private_cash);
+			const Money firm = std::max(Money{}, firm_cash);
+			const Money service = std::max(Money{}, service_cash);
+			const Money mirror_total = firm + service;
+			if (total.ticks <= 0) {
+				firm_sub = Money{};
+				service_sub = Money{};
+			} else if (mirror_total.ticks <= 0) {
+				firm_sub = Money{};
 				service_sub = total;
 			} else {
-				firm_sub = std::clamp(total * (firm / mirror_total), 0.0,
-					total);
-				service_sub = total - firm_sub;
+				// D-139 (leva 1): rateio por maior-resto em ticks - a soma
+				// fecha o pool EXATA e nenhum sub-saldo nasce negativo.
+				const std::vector<Money> parts = split_largest_remainder(total,
+					{static_cast<double>(firm.ticks),
+					 static_cast<double>(service.ticks)});
+				firm_sub = parts[0];
+				service_sub = parts[1];
 			}
 			private_cash = firm_sub + service_sub;
 			firm_cash = firm_sub;
 			service_cash = service_sub;
 		}
 		// Fecha a invariante depois do load (save novo ja traz os sub-saldos):
-		// nao deixa negativo e redistribui o residuo mantendo a proporcao.
+		// nao deixa negativo e mantem `firm_sub + service_sub == private_cash`
+		// EXATO em ticks (o servico fica com o residuo, sem 1 ulp de deriva).
 		void normalize_subbalances() {
 			if (!unified_cash) {
 				return;
 			}
-			private_cash = std::max(0.0, private_cash);
-			firm_sub = std::clamp(firm_sub, 0.0, private_cash);
-			service_sub = std::max(0.0, private_cash - firm_sub);
-			const double sum = firm_sub + service_sub;
-			if (std::fabs(sum - private_cash)
-					> 1e-6 * (1.0 + std::fabs(private_cash))) {
-				if (sum > 1e-9) {
-					firm_sub = private_cash * (firm_sub / sum);
-					service_sub = private_cash - firm_sub;
-				} else {
-					firm_sub = 0.0;
-					service_sub = private_cash;
-				}
+			private_cash = std::max(Money{}, private_cash);
+			if (firm_sub.ticks < 0) {
+				firm_sub = Money{};
 			}
-			// A soma exata e a do servico (evita 1 ulp de deriva acumulada).
+			if (firm_sub > private_cash) {
+				firm_sub = private_cash;
+			}
 			service_sub = private_cash - firm_sub;
+			if (service_sub.ticks < 0) {
+				service_sub = Money{};
+			}
 			firm_cash = firm_sub;
 			service_cash = service_sub;
 		}
@@ -2606,7 +2715,7 @@ struct Region {
 		// total nasce da soma e os sub-saldos sao semeados na mesma chamada.
 		void sync_private_cash() {
 			if (unified_cash) {
-				private_cash = std::max(0.0, firm_cash + service_cash);
+				private_cash = std::max(Money{}, firm_cash + service_cash);
 				seed_subbalances_from_mirrors();
 			}
 		}
@@ -2632,8 +2741,9 @@ struct Region {
 			const double paid = firm ? firm_external_paid_today
 				: service_external_paid_today;
 			const double share_room = external_payment_base() * share - paid;
-			const double sub_room = firm ? std::max(0.0, firm_sub)
-				: std::max(0.0, service_sub);
+			const double sub_room = firm
+				? std::max(0.0, port_to_double(firm_sub))
+				: std::max(0.0, port_to_double(service_sub));
 			if (share_room >= want - 1e-9) {
 				return;
 			}
@@ -2674,121 +2784,137 @@ struct Region {
 		// mantem `firm_sub + service_sub == private_cash`. `flow` so alimenta
 		// o livro de medicao.
 		double firm_pay(double value, int flow = kR1Other) {
+			const int flow_index = static_cast<int>(std::clamp(flow, 0,
+				static_cast<int>(kR1FlowCount) - 1));
+			// D-139 (leva 1): o debito e' quantizado UMA vez na entrada e o
+			// EFETIVO (mesmo `Money`) volta ao chamador para creditar a
+			// contraparte; a fracao sub-tick fica com o pagador.
 			if (!unified_cash) {
+				const Money amount = value < 0.0
+					? port_to_money(value) : port_to_money_floor(value);
 				if (r1_diag) {
-					r1_firm_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_firm_out[flow_index] += port_to_double(amount);
 				}
-				firm_cash -= value;
-				return value;
+				firm_cash -= amount;
+				return port_to_double(amount);
 			}
 			if (value < 0.0) {
 				// R1a (QA t167): estorno espelha o caminho OFF - credita o
 				// setor e o pool pelo valor negativo (antes o clamp virava
 				// no-op so no ON, quebrando a semantica de estorno).
+				const Money amount = port_to_money(value);
 				if (r1_diag) {
-					r1_firm_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_firm_out[flow_index] += port_to_double(amount);
 				}
-				firm_sub -= value;
-				private_cash -= value;
+				firm_sub -= amount;
+				private_cash -= amount;
 				firm_cash = firm_sub;
-				return value;
+				return port_to_double(amount);
 			}
-			const double cash_paid = std::clamp(value, 0.0,
-				std::max(0.0, firm_sub));
-			double paid = cash_paid;
-			if (value - cash_paid > 1e-9 && ws_link != nullptr) {
+			const Money requested = port_to_money_floor(value);
+			Money paid = std::min(requested, std::max(Money{}, firm_sub));
+			if (paid < requested && ws_link != nullptr) {
 				// R2b1: float nao cobre -> saque atomico do claim (4.4).
-				paid += deposit::withdraw_city(*ws_link, *this, true,
-					value - cash_paid);
+				const double extra = deposit::withdraw_city(*ws_link, *this,
+					true, port_to_double(requested - paid));
+				if (extra > 0.0) {
+					paid += port_to_money(extra);
+				}
 			}
 			if (std::getenv("OGS_BANK_TRACE") != nullptr
-					&& value - paid > 1e-6) {
+					&& requested > paid) {
 				std::fprintf(stdout,
 					"[pay-short] firm city=%s value=%.9f paid=%.9f"
-					" short=%.9f\n", id.c_str(), value, paid,
-					value - paid);
+					" short=%.9f\n", id.c_str(), value,
+					port_to_double(paid),
+					value - port_to_double(paid));
 			}
 			if (r1_diag) {
-				r1_firm_out[static_cast<int>(std::clamp(flow, 0,
-					static_cast<int>(kR1FlowCount) - 1))] += paid;
+				r1_firm_out[flow_index] += port_to_double(paid);
 			}
 			firm_sub -= paid;
 			private_cash -= paid;
 			firm_cash = firm_sub;
-			return paid;
+			return port_to_double(paid);
 		}
 		double firm_receive(double value) {
+			const Money amount = port_to_money(value);
 			if (r1_diag) {
-				r1_firm_in += value;
+				r1_firm_in += port_to_double(amount);
 			}
 			if (unified_cash) {
-				firm_sub += value;
-				private_cash += value;
+				firm_sub += amount;
+				private_cash += amount;
 				firm_cash = firm_sub;
 			} else {
-				firm_cash += value;
+				firm_cash += amount;
 			}
-			return value;
+			return port_to_double(amount);
 		}
 		double service_pay(double value, int flow = kR1Other) {
+			const int flow_index = static_cast<int>(std::clamp(flow, 0,
+				static_cast<int>(kR1FlowCount) - 1));
+			// D-139 (leva 1): mesma receita do `firm_pay`.
 			if (!unified_cash) {
+				const Money amount = value < 0.0
+					? port_to_money(value) : port_to_money_floor(value);
 				if (r1_diag) {
-					r1_service_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_service_out[flow_index] += port_to_double(amount);
 				}
-				service_cash -= value;
-				return value;
+				service_cash -= amount;
+				return port_to_double(amount);
 			}
 			if (value < 0.0) {
 				// R1a (QA t167): mesmo estorno do caminho OFF (credita o
 				// setor de servicos e o pool).
+				const Money amount = port_to_money(value);
 				if (r1_diag) {
-					r1_service_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_service_out[flow_index] += port_to_double(amount);
 				}
-				service_sub -= value;
-				private_cash -= value;
+				service_sub -= amount;
+				private_cash -= amount;
 				service_cash = service_sub;
-				return value;
+				return port_to_double(amount);
 			}
-			const double cash_paid = std::clamp(value, 0.0,
-				std::max(0.0, service_sub));
-			double paid = cash_paid;
-			if (value - cash_paid > 1e-9 && ws_link != nullptr) {
+			const Money requested = port_to_money_floor(value);
+			Money paid = std::min(requested, std::max(Money{}, service_sub));
+			if (paid < requested && ws_link != nullptr) {
 				// R2b1: float nao cobre -> saque atomico do claim (4.4).
-				paid += deposit::withdraw_city(*ws_link, *this, false,
-					value - cash_paid);
+				const double extra = deposit::withdraw_city(*ws_link, *this,
+					false, port_to_double(requested - paid));
+				if (extra > 0.0) {
+					paid += port_to_money(extra);
+				}
 			}
 			if (std::getenv("OGS_BANK_TRACE") != nullptr
-					&& value - paid > 1e-6) {
+					&& requested > paid) {
 				std::fprintf(stdout,
 					"[pay-short] service city=%s value=%.9f paid=%.9f"
-					" short=%.9f\n", id.c_str(), value, paid,
-					value - paid);
+					" short=%.9f\n", id.c_str(), value,
+					port_to_double(paid),
+					value - port_to_double(paid));
 			}
 			if (r1_diag) {
-				r1_service_out[static_cast<int>(std::clamp(flow, 0,
-					static_cast<int>(kR1FlowCount) - 1))] += paid;
+				r1_service_out[flow_index] += port_to_double(paid);
 			}
 			service_sub -= paid;
 			private_cash -= paid;
 			service_cash = service_sub;
-			return paid;
+			return port_to_double(paid);
 		}
 		double service_receive(double value) {
+			const Money amount = port_to_money(value);
 			if (r1_diag) {
-				r1_service_in += value;
+				r1_service_in += port_to_double(amount);
 			}
 			if (unified_cash) {
-				service_sub += value;
-				private_cash += value;
+				service_sub += amount;
+				private_cash += amount;
 				service_cash = service_sub;
 			} else {
-				service_cash += value;
+				service_cash += amount;
 			}
-			return value;
+			return port_to_double(amount);
 		}
 		// R3a: debita o bolso privado INTEIRO da cidade (servicos e depois
 		// firmas), cada sub-saldo com saque de claim do §4.6. Usado pelo custo
@@ -2835,7 +2961,11 @@ struct Region {
 		// da cidade/dono privado; a contraparte é o banco público da nação,
 		// somado em `Bank::loans`. `firm_credit_rate_add` é o prêmio de crise
 		// (juro do banco + este adicional). 1 renegociação com multa.
-		double firm_debt = 0.0;
+		// B5e: dívida em `Money` (ticks 1e-4). O servicing conversa com os
+		// claims/`bank.loans` (já `Money`) em aritmética exata de ticks; os
+		// passos que ainda calculam em double (juro/multa) cruzam a porta uma
+		// vez por fronteira.
+		Money firm_debt = Money{};
 		double firm_credit_arrears = 0.0;
 		double firm_credit_total = 0.0;
 		double firm_credit_rate_add = 0.0;
@@ -2845,13 +2975,15 @@ struct Region {
 		// C1 (save v26) — PASSIVOS das firmas da cidade, por origem do atraso:
 		// folha do setor de serviços e folha rural (paga pelo caixa da firma da
 		// cidade-polo). O atraso por planta fica em `Building::wage_arrears`.
-		double service_wage_arrears = 0.0;
-		double rural_wage_arrears = 0.0;
+		Money service_wage_arrears = Money{};
+		Money rural_wage_arrears = Money{};
 		// OFF: dinheiro do orcamento municipal. ON (Tesouro Nacional): NAO e
 		// dinheiro — e a dotacao de SERVICOS ainda disponivel no mes. O gasto
 		// publico debita o Tesouro no fecho do tick (treasury::reconcile) e
-		// nunca deixa este contador negativo.
-		double government_budget = 0.0;
+		// nunca deixa este contador negativo. D-139 (leva 2): contador em
+		// `Money` (ticks) — o debito quantiza UMA vez e a contraparte credita
+		// o EFETIVO (mesmo `Money` nas duas pontas).
+		Money government_budget = Money{};
 		// R1b: orcamento regional (Tesouro Nacional). `limit_month` e a
 		// dotacao total do mes (servicos + obras); `spent_month/total` sao o
 		// gasto publico efetivamente debitado do Tesouro. Os contadores
@@ -2870,13 +3002,14 @@ struct Region {
 		// todo dia; nao e saldo.
 		struct BankAccount {
 			std::string bank_id;
-			double firm = 0.0;
-			double service = 0.0;
+			Money firm = Money{};
+			Money service = Money{};
 		};
 		std::vector<BankAccount> bank_accounts;
 		double protected_cash = 0.0;
 		// R2b1: elo com o WorldState (derivado, nao serializado) e a divida
-		// POR CREDOR (`firm_debt` continua o agregado). Sem o elo, as leituras
+		// POR CREDOR (`firm_debt`, em `Money` desde a B5e, continua o
+		// agregado). Sem o elo, as leituras
 		// de claim devolvem 0 e os pagamentos ficam no caixa puro.
 		WorldState* ws_link = nullptr;
 		std::vector<BankLoan> firm_debt_claims;
@@ -2892,8 +3025,8 @@ struct Region {
 		double claim_total() const {
 			double total = 0.0;
 			for (const BankAccount& account : bank_accounts) {
-				total += std::max(0.0, account.firm)
-					+ std::max(0.0, account.service);
+				total += std::max(0.0, port_to_double(account.firm))
+					+ std::max(0.0, port_to_double(account.service));
 			}
 			return total;
 		}
@@ -3092,16 +3225,21 @@ struct Region {
 		double service_profit = 0.0;
 		// Receitas de serviços empresariais (opex), frete e construção.
 		double opex_revenue = 0.0;
-		double freight_revenue = 0.0;
+		// B4: frete recebido no dia em `Money` (ticks 1e-4).
+		Money freight_revenue = Money{};
 		double construction_revenue = 0.0;
 		// Investimento/construção pedido entre ticks entra no PIB do próximo
 		// dia, em vez de ser zerado pelo reset de fluxos antes de ser contado.
 		double construction_revenue_pending = 0.0;
-		double capital_income_next = 0.0;
+		// B1 (vazamento residual): o credito pendente as familias e' `Money`
+		// (ticks 1e-4). O credito ja' sai do debito da firma rateado por
+		// maior-resto; guardar em `double` fazia o fecho da renda re-quantizar
+		// o total por cidade (ate meio tick cada). Folha do manifesto `cash`.
+		Money capital_income_next = Money{};
 		// B2: aluguel recebido pelas famílias donas no dia (fase de moradia),
 		// pago junto do capital no dia seguinte. Fica separado para o relatório
-		// por estrato; entra em `money_total` como o capital.
-		double rent_income_next = 0.0;
+		// por estrato; entra em `money_total` como o capital. B1: `Money`.
+		Money rent_income_next = Money{};
 		double gdp = 0.0;
 		// F3: compra institucional do Estado no dia (paper/computer).
 		double government_goods_spend = 0.0;
@@ -3109,19 +3247,22 @@ struct Region {
 		// produto; forma o preço local em cidade sem produtor (§2.7).
 		double import_price[kMaxProducts] = {};
 		// F5: tarifa arrecadada no dia (receita do governo do comprador).
-		double tariff_revenue = 0.0;
-		double revenue_by_product[kMaxProducts] = {};
+		// B4: dinheiro em `Money` (ticks 1e-4); o site de pagamento converte
+		// UMA vez e credita o mesmo valor aqui e no caixa da cidade.
+		Money tariff_revenue = Money{};
+		Money revenue_by_product[kMaxProducts] = {};
 		// Fluxos comerciais do dia, por produto.
 		double imported[kMaxProducts] = {};
 		double exported[kMaxProducts] = {};
-		double import_value[kMaxProducts] = {};
-		double export_value[kMaxProducts] = {};
+		Money import_value[kMaxProducts] = {};
+		Money export_value[kMaxProducts] = {};
 		// R4a0/D13 - frete PAGO nas importacoes do dia, por produto. Fonte
 		// real do `freight_share` do diagnostico de precos: o denominador e'
 		// `import_value` (que ja' inclui o frete). Campo de INSTRUMENTACAO:
 		// zerado junto de `import_value` em `phase_reset` e NAO serializado
-		// (o save continua byte-identico; nenhuma regra o le).
-		double import_freight[kMaxProducts] = {};
+		// (o save continua byte-identico; nenhuma regra o le). B4: `Money`
+		// como o `import_value` que ele decompõe.
+		Money import_freight[kMaxProducts] = {};
 		// Aptidão territorial por produto (0..1). A produção primária é
 		// multiplicada por ela; o GeographyService sobrescreve com dados reais.
 		// Inicializador: trigo/ferro/arroz = 1.0, os demais = 0.0 (default).
@@ -3190,7 +3331,7 @@ struct Region {
 		double power_served_ratio = 1.0;
 		double power_industry_factor = 1.0;
 		double power_service_factor = 1.0;
-		double power_cost_industry = 0.0;
+		Money power_cost_industry = Money{};
 		double power_cost_per_value = 0.0;
 		double power_stress = 0.0;
 	};
@@ -3563,14 +3704,14 @@ struct Region {
 		// janela do déficit (`gov_cash_open` é medição de runtime, mas tem de
 		// voltar com o mundo reverted).
 		std::map<std::string, MonetaryState> monetary;
-		std::map<std::string, double> gov_bonds;
+		std::map<std::string, Money> gov_bonds;
 		// C6 (D-114): títulos do resgate sem BC em poder do exterior. Reverter
 		// um tick tem de desfazer o título junto com o caixa que o pagou.
 		std::map<std::string, double> external_bonds;
 		std::map<std::string, double> gov_cash_open;
 		// R1b: saldo do Tesouro por nacao (dinheiro do mundo; reverter um tick
 		// tem de desfazer a arrecadacao e o gasto publico junto).
-		std::map<std::string, double> nation_treasury;
+		std::map<std::string, Money> nation_treasury;
 		// R1b: acumulados desde o inicio. São medição, mas a conservação do
 		// dia só vale se um tick revertido também desfizer os acumulados.
 		double treasury_collected_total = 0.0;
@@ -3602,7 +3743,8 @@ struct Region {
 		// ordenado por (a, b) no seed; obras novas entram no fim.
 		std::vector<InterconnectState> interconnects;
 		bool power_interconnects_ready = false;
-		double power_cash = 0.0;
+		// B6: caixa do setor eletrico em ticks (1e-4).
+		Money power_cash = Money{};
 		// R1c (QA t177): diagnostico do dia (perda nao paga do setor); revertido
 		// junto com o tick, como o caixa do setor.
 		double power_cost_unpaid = 0.0;
@@ -3614,9 +3756,9 @@ struct Region {
 		std::vector<EnergyCompany> energy_companies;
 		double treasury_dividend_total = 0.0;
 		double emission_today = 0.0;
-		double transport_cash = 0.0;
-		double foreign_cash = 0.0;
-		double construction_cash = 0.0;
+		Money transport_cash = Money{};
+		Money foreign_cash = Money{};
+		Money construction_cash = Money{};
 		// R3e: o BoP acompanha X/reservas/fx_private; um tick revertido
 		// tambem desfaz as linhas do dia.
 		BopState bop;

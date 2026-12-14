@@ -1386,6 +1386,11 @@ struct WorldState {
 
 	// Estado do cenário de validação de duas cidades.
 	bool active = false;
+	// D-140 (QA b): o último load RECUSOU o documento (`from_value` deixou
+	// `active` false por recusa, não por mundo vazio). Estado de RUNTIME - não
+	// vai para o save. Um tick NÃO pode auto-inicializar o cenário por cima de
+	// um load recusado: a fachada devolve/registra falha explícita.
+	bool load_refused = false;
 	// true quando o demo foi inicializado a partir do mundo real
 	// (initialize_world), em vez do cenário AGRIA/PORTUS. Ativa o comércio
 	// genérico entre cidades no lugar dos blocos específicos de validação.
@@ -1417,7 +1422,9 @@ struct WorldState {
 	bool national_treasury = false;
 	// Saldo do Tesouro por nacao (XGS). `std::map` pela ordem deterministica do
 	// save/status. So tem valores com a flag ligada.
-	std::map<std::string, double> nation_treasury;
+	// B5a: `Money` (ticks 1e-4). O calculo (rateio/equalizacao) segue em double
+	// e cruza a porta `port_to_money`/`port_to_double` uma vez por fronteira.
+	std::map<std::string, Money> nation_treasury;
 	// Parametros declarados do orcamento regional (rework.json):
 	//   share                 fracao do saldo do Tesouro disponibilizada como
 	//                         limite no mes (1 = todo o saldo);
@@ -1749,18 +1756,22 @@ struct WorldState {
 	std::vector<TradeOrder> last_orders;
 	int bankruptcies = 0;
 	// D-126: contadores do dia/partida (status e teste; persistidos no v41).
+	// B9: os acumuladores MONETARIOS sao `Money` (ticks 1e-4); o save passa
+	// pela porta unica (`money_to_save`/`money_from_save`) e o manifesto
+	// `money_paths.json` e' a lista fechada (`accumulator`: nunca negativam por
+	// desenho do guardiao de sinal).
 	int crisis_layoffs = 0;
 	double crisis_jobs_cut = 0.0;
-	double crisis_severance_paid = 0.0;
-	double crisis_loans = 0.0;
+	Money crisis_severance_paid = Money{};
+	Money crisis_loans = Money{};
 	int crisis_renegotiations = 0;
-	double crisis_penalty_paid = 0.0;
+	Money crisis_penalty_paid = Money{};
 	int crisis_liquidations = 0;
 	double crisis_liquidated_t = 0.0;
-	double crisis_liquidated_value = 0.0;
+	Money crisis_liquidated_value = Money{};
 	int crisis_mothballs = 0;
 	int crisis_reopens = 0;
-	double crisis_reopen_paid = 0.0;
+	Money crisis_reopen_paid = Money{};
 	// §12 (R6) - crédito de CAPACIDADE para reabertura de hibernadas:
 	// acumulados de diagnóstico + contador por nação/dia do cap anti-explosão.
 	// `reopen_credit_day` carimba o dia da janela (o mapa é zerado na virada);
@@ -1793,19 +1804,25 @@ struct WorldState {
 	std::map<std::string, double> capacity_fund_month_cash;
 	std::map<std::string, double> capacity_fund_nation_today;
 	int crisis_auctions = 0;
-	double crisis_auction_value = 0.0;
+	Money crisis_auction_value = Money{};
 	int crisis_auctions_unsold = 0;
 	int crisis_farm_area_reductions = 0;
 	int crisis_power_auctions = 0;
-	double crisis_power_auction_value = 0.0;
+	Money crisis_power_auction_value = Money{};
 	// D-099: composição das falências do mundo para o diagnóstico do 365 d
 	// (contadores de RUNTIME, não serializados; zeram no load). Por produto
 	// (`output_product`) e quantas eram primárias COM plano de safra.
 	int bankrupt_by_output[kMaxProducts] = {};
 	int bankrupt_planned_primary = 0;
 	int depleted_mines = 0;
-	double transport_cash = 0.0;
-	double foreign_cash = 0.0;
+	// BORDA (leva Money int64, sobra do B5): os dois vasos do mundo em ticks
+	// (1e-4). `transport_cash` e' o estoque LEGADO de frete que a rampa R3b
+	// devolve ao setor privado; `construction_cash` recebe o fundo de obra que
+	// nao tem dono localizado. Nenhum pagamento os escreve por `double`: a
+	// quantizacao acontece UMA vez na porta que paga (`Money`).
+	Money transport_cash = Money{};
+	// B5a: posicao externa em `Money` (ver `/sim/money.h`).
+	Money foreign_cash = Money{};
 	// R3 (rework.external): flags do setor externo, a sonda do R3.0 (runtime),
 	// o preco mundial do R3c (serializado no v45 quando `world_trade`) e o
 	// balanco de pagamentos do R3e (serializado no v45 quando `bop`).
@@ -1972,7 +1989,8 @@ struct WorldState {
 	double transport_cash_return_daily_frac = 0.0;
 	std::map<std::string, double> freight_owner_activity;
 	// Setor de construção: recebe o capital investido em expansão.
-	double construction_cash = 0.0;
+	// BORDA (leva Money int64): ticks 1e-4, como `transport_cash`.
+	Money construction_cash = Money{};
 	double produced[kMaxProducts] = {};
 	double consumed_total[kMaxProducts] = {};
 	double produced_today[kMaxProducts] = {};
@@ -2054,7 +2072,7 @@ struct WorldState {
 	// C2b1 (D-104) — POLÍTICA MONETÁRIA: um estado por MOEDA (a mesma entidade
 	// por moeda da C2a), a dívida pública por nação e o M0 criado no dia.
 	std::map<std::string, MonetaryState> monetary;
-	std::map<std::string, double> gov_bonds;
+	std::map<std::string, Money> gov_bonds;
 	// C6 (D-114): títulos públicos emitidos no resgate de um banco SEM banco
 	// central (dolarizado/sem moeda própria, ou moeda sem estado monetário
 	// salvo). Não há BC para carregar o papel: ele fica em poder do SETOR
@@ -2157,7 +2175,8 @@ struct WorldState {
 	std::vector<InterconnectState> interconnects;
 	bool power_interconnects_ready = false;
 	bool power_ready = false;
-	double power_cash = 0.0;
+	// B6: caixa do setor eletrico em ticks (1e-4); entra em `money_total`.
+	Money power_cash = Money{};
 	// ------------------------------------------------------------------
 	// USINAS PRIVADAS (flag `rework.private_plants`, dependente de power_fuel).
 	// OFF = nenhum campo é criado/escrito e o caminho B1 fica byte-idêntico.

@@ -36,15 +36,16 @@ double government_cash(const WorldState& ws, const std::string& nation) {
 		// R1b: com o Tesouro, o orçamento regional é limite (não caixa); o
 		// caixa público da nação é o Tesouro + as obras já reservadas.
 		if (!ws.national_treasury) {
-			cash += city.government_budget;
+			cash += port_to_double(city.government_budget);
 		}
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];
 			if (!ws.national_treasury) {
-				cash += std::max(0.0, gov.cash);
+				cash += std::max(0.0, port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
-				cash += std::max(0.0, gov.projects[slot].reserved);
+				cash += std::max(0.0,
+					port_to_double(gov.projects[slot].reserved));
 			}
 		}
 	}
@@ -331,8 +332,11 @@ void tick(WorldState& ws, double money_total,
 						: amount / static_cast<double>(std::max(1, seen));
 				}
 				share = std::max(0.0, share);
-				city.government_budget += share;
-				credited += share;
+				// D-139 (leva 2): contador `Money` recebe o share quantizado
+				// UMA vez; `credited` acumula o efetivo.
+				const Money share_money = port_to_money(share);
+				city.government_budget += share_money;
+				credited += port_to_double(share_money);
 			}
 			if (credited <= 0.0) {
 				continue;
@@ -340,7 +344,7 @@ void tick(WorldState& ws, double money_total,
 			state.emission += credited;
 			state.securities += credited;
 			state.emission_today += credited;
-			ws.gov_bonds[nation] += credited;
+			ws.gov_bonds[nation] += port_to_money(credited);
 			ws.emission_today += credited;
 			remaining -= credited;
 			funded += credited;
@@ -357,21 +361,23 @@ void tick(WorldState& ws, double money_total,
 		ws.city_gov.size());
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		const City& city = ws.cities[index];
-		double cash = ws.national_treasury ? 0.0 : city.government_budget;
+		double cash = ws.national_treasury ? 0.0
+			: port_to_double(city.government_budget);
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];
 			if (!ws.national_treasury) {
-				cash += std::max(0.0, gov.cash);
+				cash += std::max(0.0, port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
-				cash += std::max(0.0, gov.projects[slot].reserved);
+				cash += std::max(0.0,
+					port_to_double(gov.projects[slot].reserved));
 			}
 		}
 		gov_cash_now[city.nation] += cash;
 	}
 	// R1b: saldo do Tesouro por nacao entra na janela do deficit (publico).
 	for (const auto& row : ws.nation_treasury) {
-		gov_cash_now[row.first] += row.second;
+		gov_cash_now[row.first] += port_to_double(row.second);
 	}
 	ws.gov_cash_open = std::move(gov_cash_now);
 }

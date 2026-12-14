@@ -76,15 +76,15 @@ inline double rate(double people, double base) {
 // false mantem a formula antiga (salario de mercado) bit a bit. Nivel vazio
 // cai no salario de mercado (borda declarada; nada divide por zero).
 inline void paid_average(
-		const double wage_income[kEducationLevels],
+		const Money wage_income[kEducationLevels],
 		const double employed[kEducationLevels],
 		const double wage_by_level[kEducationLevels],
 		bool use_paid,
 		double out[kEducationLevels]) {
 	for (int level = 0; level < kEducationLevels; ++level) {
 		if (use_paid && safe_nonneg(employed[level]) > kEps) {
-			out[level] = safe_nonneg(wage_income[level])
-				/ safe_nonneg(employed[level]);
+			out[level] = std::max(Money{}, wage_income[level])
+				.to_units_double() / safe_nonneg(employed[level]);
 		} else {
 			out[level] = safe_nonneg(wage_by_level[level]);
 		}

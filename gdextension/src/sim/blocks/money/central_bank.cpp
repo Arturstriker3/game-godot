@@ -128,89 +128,99 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 		// em ponto flutuante (debug, sem otimização) não pode mudar de árvore.
 		double cash = 0.0;
 		if (!ws.national_treasury) {
-			cash = city.pop.savings + city.firm_cash + city.service_cash
-				+ city.government_budget + city.capital_income_next
-				+ city.rent_income_next + city.region.cash;
+			cash = port_to_double(city.pop.savings)
+				+ port_to_double(city.firm_cash)
+				+ port_to_double(city.service_cash)
+				+ port_to_double(city.government_budget)
+				+ port_to_double(city.capital_income_next)
+				+ port_to_double(city.rent_income_next)
+				+ port_to_double(city.region.cash);
 		} else {
-			cash = city.pop.savings + city.private_total()
-				+ city.capital_income_next
-				+ city.rent_income_next + city.region.cash;
+			cash = port_to_double(city.pop.savings) + city.private_total()
+				+ port_to_double(city.capital_income_next)
+				+ port_to_double(city.rent_income_next)
+				+ port_to_double(city.region.cash);
 		}
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];
 			if (!ws.national_treasury) {
-				cash += nonneg(gov.cash);
+				cash += nonneg(port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
-				cash += nonneg(gov.projects[slot].reserved);
+				cash += nonneg(port_to_double(gov.projects[slot].reserved));
 			}
 		}
 		add(currency_index_of(ws, city.nation), cash);
 	}
 	for (const Group& group : ws.groups) {
 		if (group.origin_nation.empty()) {
-			out.group_cash += group.cash;
+			out.group_cash += port_to_double(group.cash);
 			continue;
 		}
-		add(currency_index_of(ws, group.origin_nation), group.cash);
+		add(currency_index_of(ws, group.origin_nation),
+			port_to_double(group.cash));
 	}
 	// Usinas privadas: o caixa da empresa entra no bucket privado da nação da
 	// EMPRESA (doméstica). OFF = livro vazio, nenhum termo novo.
 	for (const EnergyCompany& company : ws.energy_companies) {
 		if (company.nation.empty()) {
-			out.sector_cash += company.cash;
+			out.sector_cash += port_to_double(company.cash);
 			continue;
 		}
-		add(currency_index_of(ws, company.nation), company.cash);
+		add(currency_index_of(ws, company.nation),
+			port_to_double(company.cash));
 	}
 	// B1 (`power_fuel` ON): o caixa proprio da usina e' dinheiro do mundo na
 	// moeda da cidade/nao da usina. OFF e' 0 e nada muda.
 	for (const PowerPlant& plant : ws.power_plants) {
-		if (plant.cash == 0.0) {
+		if (plant.cash.ticks == 0) {
 			continue;
 		}
 		if (plant.city_index < 0
 				|| plant.city_index >= static_cast<int>(ws.cities.size())) {
-			out.sector_cash += plant.cash;
+			out.sector_cash += port_to_double(plant.cash);
 			continue;
 		}
 		add(currency_index_of(ws,
 			ws.cities[static_cast<std::size_t>(plant.city_index)].nation),
-			plant.cash);
+			port_to_double(plant.cash));
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
 		const auto found = ws.city_lookup.find(project.city);
 		if (found == ws.city_lookup.end() || found->second < 0
 				|| found->second >= static_cast<int>(ws.cities.size())) {
-			out.project_cash += project.reserved;
+			out.project_cash += port_to_double(project.reserved);
 			continue;
 		}
 		add(currency_index_of(ws,
 			ws.cities[static_cast<std::size_t>(found->second)].nation),
-			project.reserved);
+			port_to_double(project.reserved));
 	}
 	// C3 (D-107): o caixa do banco agregado é M0 em poder do banco — a
 	// "reserva bancária" que a C2a já previa na conta do M0. Entra na moeda
 	// do banco (a mesma do BC que o financia).
 	for (const auto& row : ws.banks) {
-		add(currency_index_of(ws, row.second.nation), row.second.cash);
+		add(currency_index_of(ws, row.second.nation),
+			port_to_double(row.second.cash));
 	}
 	// C6 (D-114): o fundo de seguro de depósito é caixa do mundo na moeda da
 	// sua nação (prêmio do banco, pagamento de volta ao banco).
 	for (const auto& row : ws.deposit_insurance) {
-		add(currency_index_of(ws, row.first), row.second.fund);
+		add(currency_index_of(ws, row.first),
+			port_to_double(row.second.fund));
 	}
 	// R1b: o saldo do Tesouro Nacional é caixa público na moeda da própria
 	// nação — o mesmo termo que `SimCore::money_total()` já soma. Sem esta
 	// linha a atribuição do dia fica menor que o `money_total` e o invariante
 	// da C2a reverte o tick (dia travado).
 	for (const auto& row : ws.nation_treasury) {
-		add(currency_index_of(ws, row.first), row.second);
+		add(currency_index_of(ws, row.first), port_to_double(row.second));
 	}
 	// Caixas de setor sem nação atribuível e a posição do exterior.
-	out.sector_cash = ws.transport_cash + ws.construction_cash
-		+ ws.power_cash;
-	out.external = ws.foreign_cash;
+	out.sector_cash = port_to_double(ws.transport_cash)
+		+ port_to_double(ws.construction_cash)
+		+ port_to_double(ws.power_cash);
+	out.external = port_to_double(ws.foreign_cash);
 	return out;
 }
 
@@ -404,8 +414,9 @@ std::vector<CurrencyBank> banks(const WorldState& ws,
 		for (const auto& row : ws.banks) {
 			if (currency_index_of(ws, row.second.nation)
 					== static_cast<int>(index)) {
-				bank.bank_reserves += nonneg(row.second.cash);
-				deposits += nonneg(row.second.deposits);
+				bank.bank_reserves +=
+					nonneg(port_to_double(row.second.cash));
+				deposits += nonneg(port_to_double(row.second.deposits));
 			}
 		}
 		// C4 (D-110): `currency_in_circulation` é o CAIXA TOTAL atribuído à

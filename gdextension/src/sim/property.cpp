@@ -400,16 +400,19 @@ void SimCore::phase_property() {
 		// Aluguel do anel: débito dos quintis (poupança) e crédito dos MESMOS
 		// quintis donos (renda) na MESMA quantia — `money_total` não muda.
 		const double nominal_rent = ring_units * region.ring_rent;
-		double available = 0.0;
-		for (int s = 0; s < kIncomeStrata; ++s) {
-			available += std::max(0.0, region.stratum_savings[s]);
-		}
-		const double rent_paid = std::min(nominal_rent, available);
-		if (rent_paid > kPropEps) {
+		// B1 (vazamento residual): o aluguel do anel sai do caixa REAL da
+		// regiao (o memo dos quintis nao e' dinheiro). Charge+credit usam o
+		// MESMO Money, entao a soma zero vale mesmo com o memo defasado.
+		const Money available = std::min(region_savings_sum(region),
+			std::max(Money{}, region.cash));
+		const Money rent_paid = port_to_money_bounded(nominal_rent,
+			available.to_units_double());
+		if (rent_paid.ticks > 0) {
+			// B1: o MESMO `Money` sai dos quintis e volta aos donos.
 			region_charge(region, rent_paid);
 			region_credit(region, rent_paid);
 		}
-		region.ring_rent_paid_month = rent_paid;
+		region.ring_rent_paid_month = rent_paid.to_units_double();
 
 		// --- 4. Distribuição da moradia/anel por quintil (donos) e PATRIMÔNIO.
 		double owner_share[kIncomeStrata];
@@ -419,7 +422,8 @@ void SimCore::phase_property() {
 				housing_units * region.housing_price * owner_share[s];
 			region.stratum_ring_value[s] =
 				ring_units * region.ring_price * owner_share[s];
-			region.stratum_wealth[s] = std::max(0.0, region.stratum_savings[s])
+			region.stratum_wealth[s] = port_to_double(std::max(Money{},
+				region.stratum_savings[s]))
 				+ region.stratum_land_value[s]
 				+ region.stratum_home_value[s]
 				+ region.stratum_ring_value[s];

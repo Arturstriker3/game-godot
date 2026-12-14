@@ -167,7 +167,7 @@ TEST_CASE("producao: insumo disponivel produz e consome o estoque na receita") {
 
 	const double ore_price = city.markets[ore].price;
 	const double ore_before = city.markets[ore].stock;
-	const double firm_before = city.firm_cash;
+	const double firm_before = ogs::port_to_double(city.firm_cash);
 	const double money_before = world.core.money_total();
 	const double stock_before = stock_total(city, world.ws.products);
 
@@ -183,8 +183,10 @@ TEST_CASE("producao: insumo disponivel produz e consome o estoque na receita") {
 	CHECK(city.markets[ore].stock
 		== Approx(ore_before + mine_output - output));
 	CHECK(city.markets[steel].stock == Approx(output));
-	CHECK(mill.input_value == Approx(output * ore_price));
-	CHECK(city.revenue_by_product[ore] == Approx(output * ore_price));
+	CHECK(ogs::port_to_double(mill.input_value)
+		== Approx(output * ore_price));
+	CHECK(ogs::port_to_double(city.revenue_by_product[ore])
+		== Approx(output * ore_price));
 
 	// Conservacao de massa: a fase industrial 1:1 nao cria nem perde tonelada;
 	// o delta do estoque total e' exatamente a extracao primaria do dia.
@@ -195,7 +197,7 @@ TEST_CASE("producao: insumo disponivel produz e consome o estoque na receita") {
 	CHECK(city.markets[coal].stock == Approx(30.0));
 
 	// A producao publica receita, nao move dinheiro.
-	CHECK(city.firm_cash == Approx(firm_before));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(firm_before));
 	CHECK(world.core.money_total() == Approx(money_before));
 }
 
@@ -212,7 +214,7 @@ TEST_CASE("producao: sem insumo a planta para e publica a demanda") {
 	// realmente zerado (estado de jogo, sem mexer em regra).
 	mine.mothballed = true;
 	city.markets[ore].stock = 0.0;
-	const double firm_before = city.firm_cash;
+	const double firm_before = ogs::port_to_double(city.firm_cash);
 	const double money_before = world.core.money_total();
 
 	world.core.phase_production();
@@ -220,13 +222,13 @@ TEST_CASE("producao: sem insumo a planta para e publica a demanda") {
 	CHECK(world.ws.produced_today[steel] == Approx(0.0));
 	CHECK(city.markets[steel].stock == Approx(0.0));
 	CHECK(city.markets[ore].stock == Approx(0.0));
-	CHECK(mill.input_value == Approx(0.0));
+	CHECK(mill.input_value == ogs::Money{});
 	// A demanda do insumo e' publicada mesmo sem estoque (sinal, nao venda).
 	CHECK(city.markets[ore].desired > 0.0);
 	CHECK(city.markets[ore].effective > 0.0);
 	CHECK(city.markets[ore].sold == Approx(0.0));
 	// Nada movido em caixa: sem insumo nao ha compra.
-	CHECK(city.firm_cash == Approx(firm_before));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(firm_before));
 	CHECK(world.core.money_total() == Approx(money_before));
 }
 
@@ -236,7 +238,7 @@ TEST_CASE("producao: sem caixa a manutencao nao e' paga (ativo e vagas caem)") {
 	ogs::City& city = world.city("PROD");
 	ogs::Building& mill = *world.building("PROD_MILL");
 
-	REQUIRE(city.firm_cash == Approx(0.0));
+	REQUIRE(ogs::port_to_double(city.firm_cash) == Approx(0.0));
 	const double capacity_before = mill.capacity;
 	const double jobs_before = mill.jobs;
 	REQUIRE(capacity_before > 0.0);
@@ -259,10 +261,11 @@ TEST_CASE("producao: sem caixa a manutencao nao e' paga (ativo e vagas caem)") {
 	// (a mesma curva da depreciacao, sem manutencao paga).
 	CHECK(mill.loss_days == 1);
 	CHECK(mill.capacity < capacity_before);
-	CHECK(mill.capital_stock < capacity_before * mill.capital_per_capacity);
+	CHECK(ogs::port_to_double(mill.capital_stock)
+		< capacity_before * mill.capital_per_capacity);
 	CHECK(mill.jobs < jobs_before);
 	CHECK(mill.workers == Approx(mill.jobs));
-	CHECK(city.firm_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(0.0));
 	CHECK(world.core.money_total() == Approx(money_before));
 
 	// O dia seguinte produz menos porque o teto caiu com o ativo.
@@ -312,7 +315,7 @@ TEST_CASE("producao: phase_raw exporta o bruto e conserva massa e dinheiro") {
 
 	const double price = city.markets[coal].price;
 	const double stock_before = city.markets[coal].stock;
-	const double foreign_before = world.ws.foreign_cash;
+	const double foreign_before = ogs::port_to_double(world.ws.foreign_cash);
 	const double money_before = world.core.money_total();
 	const double ore_before = city.markets[ore].stock;
 	REQUIRE(stock_before > 0.0);
@@ -328,8 +331,9 @@ TEST_CASE("producao: phase_raw exporta o bruto e conserva massa e dinheiro") {
 	CHECK(city.markets[coal].stock == Approx(stock_before - sold));
 	CHECK(city.markets[coal].sold == Approx(sold));
 	CHECK(city.exported[coal] == Approx(sold));
-	CHECK(city.export_value[coal] == Approx(revenue));
-	CHECK(city.revenue_by_product[coal] == Approx(revenue));
+	CHECK(ogs::port_to_double(city.export_value[coal]) == Approx(revenue));
+	CHECK(ogs::port_to_double(city.revenue_by_product[coal])
+		== Approx(revenue));
 	CHECK(world.ws.consumed_total[coal] == Approx(sold));
 	CHECK(city.markets[wheat].stock == Approx(0.0));
 	CHECK(city.exported[wheat] == Approx(0.0));
@@ -338,8 +342,8 @@ TEST_CASE("producao: phase_raw exporta o bruto e conserva massa e dinheiro") {
 
 	// O resto do mundo paga: caixa da firma sobe, `foreign_cash` cai o mesmo
 	// valor e o dinheiro do mundo nao muda (soma zero).
-	CHECK(city.firm_cash == Approx(revenue));
-	CHECK(world.ws.foreign_cash == Approx(foreign_before - revenue));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(revenue));
+	CHECK(ogs::port_to_double(world.ws.foreign_cash) == Approx(foreign_before - revenue));
 	CHECK(world.core.money_total() == Approx(money_before));
 }
 

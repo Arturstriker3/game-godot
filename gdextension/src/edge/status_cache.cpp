@@ -127,7 +127,7 @@ void EconomySim::fill_light_signals(StatusCache& cache) const {
 			cache.light_b_owner.push_back(String(building.owner.c_str()));
 			cache.light_b_capacity.push_back(building.capacity);
 			cache.light_b_utilization.push_back(building.utilization);
-			cache.light_b_costs.push_back(building.costs);
+			cache.light_b_costs.push_back(port_to_double(building.costs));
 			cache.light_b_site_suitability.push_back(
 				bcity.suitability[building.output_product]);
 		}
@@ -529,10 +529,10 @@ Dictionary EconomySim::get_status() {
 		double strategic_total = 0.0;
 		Dictionary strategic_by_nation;
 		for (const Building& building : ws_.buildings) {
-			if (!building.strategic || building.profit >= 0.0) {
+			if (!building.strategic || building.profit.ticks >= 0) {
 				continue;
 			}
-			const double loss = -building.profit;
+			const double loss = -port_to_double(building.profit);
 			strategic_total += loss;
 			if (building.city_index < 0
 					|| building.city_index
@@ -570,16 +570,16 @@ Dictionary EconomySim::get_status() {
 	// `money_total` pode crescer por crédito legítimo; os guardas de conservação
 	// somam este contador ao total inicial em vez de exigir constância.
 	root[k.bank_money_delta_total] = ws_.bank_money_delta_total;
-	root[k.transport_cash] = ws_.transport_cash;
-	root[k.foreign_cash] = ws_.foreign_cash;
-	root[k.construction_cash] = ws_.construction_cash;
+	root[k.transport_cash] = port_to_double(ws_.transport_cash);
+	root[k.foreign_cash] = port_to_double(ws_.foreign_cash);
+	root[k.construction_cash] = port_to_double(ws_.construction_cash);
 	// C1 (D-102): identidade financeira do dia. `financial_sum` Ã© o novo
 	// invariante (tem de ser 0); `cash_residual` Ã© a checagem cruzada entre a
 	// enumeraÃ§Ã£o do balanÃ§o e o `money_total` acima. O detalhe por agente sai
 	// sob demanda em `get_balance_status()` (A4).
 	{
 		const ogs::balance::Ledger book = ogs::balance::ledger(ws_,
-			money_total());
+			money_total(), sim_core_.money_total_ticks());
 		Dictionary balance;
 		balance["money_total"] = book.money_total;
 		balance["cash_total"] = book.cash_total();
@@ -603,7 +603,7 @@ Dictionary EconomySim::get_status() {
 		balance["stock_claims"] = book.stock_claims;
 		balance["financial_sum"] = book.financial_sum();
 		balance["ok"] = std::abs(book.financial_sum()) <= 1e-3
-			&& std::abs(book.cash_residual()) <= 1e-3;
+			&& book.cash_residual_ticks() == 0;
 		root["balance"] = balance;
 	}
 	// C5 (D-112): resumo barato da bolsa (Ã­ndice global e confianÃ§a mediana).
@@ -897,7 +897,7 @@ Dictionary EconomySim::get_status() {
 				++banks_present;
 				const double bank_equity = bank::equity(bank);
 				equity_total += bank_equity;
-				loans_total += std::max(0.0, bank.loans);
+				loans_total += std::max(0.0, port_to_double(bank.loans));
 				if (!banks_on) {
 					continue;
 				}
@@ -907,9 +907,11 @@ Dictionary EconomySim::get_status() {
 					br.liquidity_min_reserve_ratio);
 				const double capital_hr = target > 1e-9
 					? std::max(0.0, bank_equity / target
-						- std::max(0.0, bank.loans)) : 1e18;
+						- std::max(0.0,
+						port_to_double(bank.loans))) : 1e18;
 				const double liquidity_hr = min_reserve > 1e-9
-					? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
+					? std::max(0.0, std::max(0.0,
+						port_to_double(bank.cash)) / min_reserve
 						- bank::total_deposits(bank)) : 1e18;
 				const double cap = std::min(capital_hr, liquidity_hr);
 				if (cap > 1e-9) {
@@ -1013,7 +1015,7 @@ Dictionary EconomySim::get_status() {
 				const double liquid = std::max(0.0, group.liquid_cash());
 				const double raw = std::max(0.0,
 					group.working_capital_reserve());
-				p_cash += std::max(0.0, group.cash);
+				p_cash += std::max(0.0, port_to_double(group.cash));
 				p_liquid += liquid;
 				p_reserve_raw += raw;
 				p_reserve_effective += std::max(0.0,

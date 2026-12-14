@@ -4,11 +4,13 @@
 // `trade.cpp`: nenhuma linha do corpo foi reescrita, renomeada ou reordenada.
 #include "../../sim_core.h"
 #include "market_internal.h"
+#include "trade_payment.h"
 
 #include "../../bop.h"
 #include "../../goods_seed.h"
 #include "../../profiling.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -367,11 +369,13 @@ void SimCore::trade_goods() {
 				const double savings = g4_retail
 					? (ws_.external_rework.freight_owner
 						? household_payable(buyer_city.pop)
-						: std::max(0.0, buyer_city.pop.savings))
+						: std::max(0.0, port_to_double(
+							buyer_city.pop.savings)))
 					: 0.0;
 				const double payable = buyer_city.trade_firm_room(abroad,
 						amount * unit_cost)
-					+ std::max(0.0, buyer_city.government_budget)
+					+ std::max(0.0,
+						port_to_double(buyer_city.government_budget))
 					+ savings;
 				if (amount * unit_cost > payable) {
 					amount = unit_cost > 0.0 ? payable / unit_cost : 0.0;
@@ -433,66 +437,91 @@ void SimCore::trade_goods() {
 				const double firm_share = std::min(total_cost,
 					buyer_city.trade_firm_room(abroad));
 				const double gov_share = std::min(total_cost - firm_share,
-					std::max(0.0, buyer_city.government_budget));
+					std::max(0.0,
+						port_to_double(buyer_city.government_budget)));
 				const double savings_share = g4_retail
 					? std::max(0.0, total_cost - firm_share - gov_share) : 0.0;
 				const double paid = firm_share + gov_share + savings_share;
 				if (paid <= 1e-9) {
 					continue;
 				}
-				if (savings_share > 0.0) {
-					charge_households(buyer_city.pop, savings_share);
-				}
 				const double goods_value = amount * offer.origin_anchor;
 				const double freight = amount * offer.unit_freight;
 				const double tariff_paid = amount * offer.unit_tariff;
-				buyer_city.trade_firm_pay(abroad, firm_share,
+				// B4 (fix dia-0): o lote inteiro passa UMA vez pela porta de
+				// ticks (bens + frete + tarifa) e os pagadores debitam EXATAMENTE
+				// esse total. As duas reparticoes sao por maior-resto (soma
+				// exata) e a fatia do governo fica presa ao orcamento em ticks.
+				market::TradePayment payment =
+					market::split_trade_payment(paid, goods_value, freight,
+						tariff_paid, firm_share, gov_share, savings_share,
+						port_to_double(buyer_city.government_budget));
+				if (payment.credited().ticks <= 0) {
+					continue;
+				}
+				const Money savings_charged = payment.savings.ticks > 0
+					? charge_households(buyer_city.pop, payment.savings)
+					: Money{};
+				const double firm_paid = buyer_city.trade_firm_pay(abroad,
+					port_to_double(payment.firm),
 					abroad ? City::kR1ImportsAbroad : City::kR1TradeDomestic);
 				if (buyer_city.r1_diag && abroad) {
 					// R1a (t163): comercio internacional do dia (valor de origem).
 					buyer_city.r1_import_abroad += goods_value;
 					seller.r1_export_abroad += goods_value;
 				}
-				buyer_city.government_budget -= gov_share;
-				seller.firm_receive(goods_value);
+				// D-139 (leva 2): o contador debita o MESMO `Money` do rateio.
+				buyer_city.government_budget -= payment.government;
+				// Caca de conservacao: o lote credita so' o que os pagadores
+				// debitaram de fato (firma/claim e poupanca podem pagar menos).
+				const double firm_refund = market::cap_trade_payment(payment,
+					firm_paid, savings_charged, goods_value, freight,
+					tariff_paid);
+				if (firm_refund > 0.0) {
+					buyer_city.firm_receive(firm_refund);
+				}
+				seller.firm_receive(port_to_double(payment.goods));
 				// R3b: frete ao dono da frota (origem do embarque) com a flag;
 				// OFF, o caminho historico (comprador credita a si mesmo).
-				settle_freight(buyer_city, seller, freight);
-				buyer_city.government_budget += tariff_paid;
-				buyer_city.tariff_revenue += tariff_paid;
+				settle_freight(buyer_city, seller, payment.freight);
+				buyer_city.government_budget += payment.tariff;
+				buyer_city.tariff_revenue += payment.tariff;
 
 				seller.markets[product].stock -= amount;
 				seller.markets[product].desired += amount;
 				seller.markets[product].demand += amount;
 				seller.markets[product].sold += amount;
 				seller.markets[product].effective += amount;
-				seller.revenue_by_product[product] += goods_value;
+				seller.revenue_by_product[product] += payment.goods;
 				seller.exported[product] += amount;
-				seller.export_value[product] += goods_value;
+				seller.export_value[product] += payment.goods;
 				// R3.0 (sonda): comercio internacional de bens (FOB, frete e
 				// tarifa do comprador) para o futuro BoP.
 				if (ws_.r3.enabled && abroad) {
 					const std::string& product_id =
 						ws_.product_names[static_cast<std::size_t>(product)];
 					ws_.r3.note_export_real(seller.nation, product_id,
-						goods_value, amount);
+						port_to_double(payment.goods), amount);
 					ws_.r3.note_import_real(buyer_city.nation, product_id,
-						goods_value, amount);
+						port_to_double(payment.goods), amount);
 					ws_.r3.note("goods_export_fob", seller.nation,
-						goods_value);
+						port_to_double(payment.goods));
 					ws_.r3.note("goods_import_fob", buyer_city.nation,
-						goods_value);
+						port_to_double(payment.goods));
 					ws_.r3.note("freight_cross_border", buyer_city.nation,
-						freight);
+						port_to_double(payment.freight));
 					ws_.r3.note("tariff_cross_border", buyer_city.nation,
-						tariff_paid);
+						port_to_double(payment.tariff));
 				}
 				// R3e: par de CA FOB (soma zero; domestico cancela).
-				bop::note_ca(ws_, seller.nation, goods_value);
-				bop::note_ca(ws_, buyer_city.nation, -goods_value);
+				bop::note_ca(ws_, seller.nation,
+					port_to_double(payment.goods));
+				bop::note_ca(ws_, buyer_city.nation,
+					-port_to_double(payment.goods));
 				buyer_city.imported[product] += amount;
-				buyer_city.import_value[product] += goods_value + freight;
-				buyer_city.import_freight[product] += freight;
+				buyer_city.import_value[product] +=
+					payment.goods + payment.freight;
+				buyer_city.import_freight[product] += payment.freight;
 
 				TradeOrder order;
 				order.from_city = seller.id;
@@ -508,7 +537,7 @@ void SimCore::trade_goods() {
 				order.origin_price = offer.origin_anchor
 					/ std::max(1e-9, fx_rate(seller.nation));
 				order.origin_price_anchor = offer.origin_anchor;
-				order.tariff = tariff_paid;
+				order.tariff = port_to_double(payment.tariff);
 				order.delivered_price = offer.delivered;
 				order.fx_rate = fx_rate(buyer_city.nation);
 				order.seller_fx_rate = fx_rate(seller.nation);
@@ -557,16 +586,18 @@ void SimCore::trade_goods() {
 							order.legs.push_back(std::move(leg));
 						}
 						total_transit += 2.0 * kPortHandlingHours;
-						double demurrage = 0.0;
+						// B8: `port_charge` ja' devolve ticks; a conta limitada
+						// (contador municipal) debita e devolve o EFETIVO no
+						// mesmo tipo, e o frete recebe exatamente esse `Money`.
+						Money demurrage = Money{};
 						port_delay_days += port_charge(sp, amount, demurrage);
 						port_delay_days += port_charge(bp, amount, demurrage);
-						const double demurrage_paid = std::min(demurrage,
-							std::max(0.0, buyer_city.government_budget));
-						buyer_city.government_budget -= demurrage_paid;
-						// R3b: demurrage e frete de porta — vai ao setor
+						const Money demurrage_paid =
+							treasury::take_budget_money(buyer_city, demurrage);
+						// R3b: demurrage e frete de porta – vai ao setor
 						// privado da origem com a flag (OFF, ao comprador).
 						settle_freight(buyer_city, seller, demurrage_paid);
-						total_freight_cost += demurrage_paid;
+						total_freight_cost += port_to_double(demurrage_paid);
 						total_transit += port_delay_days * kHoursPerDay;
 					}
 				}

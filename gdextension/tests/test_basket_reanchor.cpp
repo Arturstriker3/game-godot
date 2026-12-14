@@ -93,12 +93,12 @@ void seed_city(ogs::City& city, double budget_per_stratum) {
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_people[s] = kPeoplePerStratum;
 		city.pop.stratum_net_income[s] = budget_per_stratum;
-		city.pop.stratum_savings[s] = 1000.0;
+		city.pop.stratum_savings[s] = ogs::port_to_money(1000.0);
 		city.pop.stratum_saving_rate[s] = 0.0;
 		city.pop.stratum_tenure[s][ogs::TENURE_RENT] = 0.0;
 		city.pop.stratum_rent_bill[s] = 0.0;
 	}
-	city.pop.savings = 1000.0 * ogs::kIncomeStrata;
+	city.pop.savings = ogs::port_to_money(1000.0 * ogs::kIncomeStrata);
 	city.pop.satisfaction = 1.0;
 	city.pop.level_want.assign(3, 0.0);
 	city.pop.level_consumed.assign(3, 0.0);
@@ -246,7 +246,7 @@ TEST_CASE("ESC13.10: allocate_maslow re-ancora, publica e conserva") {
 	ogs::City& city = world.ws.cities[kCityIndex];
 	city.nation = "AAA";
 	seed_city(city, 100.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = 0.5;
 	}
@@ -283,18 +283,20 @@ TEST_CASE("ESC13.10: allocate_maslow re-ancora, publica e conserva") {
 	CHECK(spend_total <= budget_total + 1e-9);
 	// A publicacao deriva do mesmo ato: realizada = bens + servico.
 	CHECK(spend_total == Approx(city.pop.basket_goods_realized
-		+ city.pop.service_spend).epsilon(1e-12));
+		+ ogs::port_to_double(city.pop.service_spend)).epsilon(1e-12));
 
 	// Conservacao: o caller deduz o gasto da poupanca; o vendedor recebe o
 	// mesmo valor. `money_total` nao muda (nada de dinheiro novo).
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.stratum_savings[s] = std::max(0.0,
-			city.pop.stratum_savings[s] - in.spend_s[s]);
+		city.pop.stratum_savings[s] = ogs::port_to_money(std::max(0.0,
+			ogs::port_to_double(city.pop.stratum_savings[s]) - in.spend_s[s]));
 	}
-	city.pop.savings = 0.0;
+	double settled_savings = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.savings += city.pop.stratum_savings[s];
+		settled_savings += ogs::port_to_double(city.pop.stratum_savings[s]);
 	}
+	// B2: o escalar e' `Money` (cache da soma dos quintis).
+	city.pop.savings = ogs::port_to_money(settled_savings);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-12));
 	CHECK(world.ws.maslow_diag.violations == 0);
 }
@@ -313,7 +315,7 @@ TEST_CASE("ESC13.10: basket_reanchor OFF nao publica cesta") {
 	ogs::City& city = world.ws.cities[kCityIndex];
 	city.nation = "AAA";
 	seed_city(city, 100.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = 0.5;
 	}

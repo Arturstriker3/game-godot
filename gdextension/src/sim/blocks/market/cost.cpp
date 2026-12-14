@@ -98,7 +98,7 @@ double SimCore::unit_labor_opex(const City& city, int product,
 			}
 			kind_capacity += building.capacity;
 			kind_labor_opex += building.workers * building.wage
-				+ building.opex;
+				+ port_to_double(building.opex);
 		}
 		return kind_capacity > 0.0
 			? kind_labor_opex / kind_capacity : 0.0;
@@ -143,7 +143,8 @@ double SimCore::unit_labor_opex(const City& city, int product,
 		}
 		const double operating = operating_of(city, building);
 		labor_total += (building.jobs * building.wage
-			+ building.opex * opex_factor(city, building)) * operating;
+			+ port_to_double(building.opex) * opex_factor(city, building))
+			* operating;
 		operated_capacity += building.capacity * building.output_scale
 			* operating;
 	}
@@ -214,8 +215,8 @@ double SimCore::building_unit_labor_opex(const City& city,
 		// `production.cpp:183-185`: predio, capacidade do predio, folha
 		// observada. Mesma expressao e mesma ordem.
 		return building.capacity > 0.0
-			? (building.workers * building.wage + building.opex)
-				/ building.capacity : 0.0;
+			? (building.workers * building.wage
+				+ port_to_double(building.opex)) / building.capacity : 0.0;
 	}
 	const double operating = operating_of(city, building);
 	const double operated_capacity =
@@ -224,8 +225,8 @@ double SimCore::building_unit_labor_opex(const City& city,
 		return 0.0;
 	}
 	return (building.jobs * building.wage
-		+ building.opex * opex_factor(city, building)) * operating
-		/ operated_capacity;
+		+ port_to_double(building.opex) * opex_factor(city, building))
+		* operating / operated_capacity;
 }
 
 double SimCore::building_unit_input_cost(const City& city,

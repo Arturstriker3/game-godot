@@ -333,15 +333,17 @@ void SimCore::seed_day0_realistic() {
 			// setor, capado pela poupanca acima da reserva de comida. Nunca
 			// imprime: `money_total` fica igual.
 			const double working_capital = service_jobs * wage;
-			const double cash = std::max(0.0, city.service_cash);
+			const double cash = std::max(0.0,
+				port_to_double(city.service_cash));
 			const double need_cash = std::max(0.0, working_capital - cash);
 			const double food_reserve = city_food_reserve(city);
 			const double surplus = std::max(0.0,
-				city.pop.savings - food_reserve);
+				port_to_double(city.pop.savings) - food_reserve);
 			const double transfer = std::min(need_cash, surplus);
 			if (transfer > 0.0) {
-				charge_households(city.pop, transfer);
-				city.service_receive(transfer);
+				const Money charged = charge_households(city.pop,
+					port_to_money(transfer));
+				city.service_receive(port_to_double(charged));
 			}
 			city.day0_working_capital = working_capital;
 			city.day0_working_capital_transfer = transfer;
@@ -383,7 +385,8 @@ void SimCore::seed_day0_realistic() {
 				city.service_receive(b2b_paid);
 				city.opex_revenue += b2b_paid;
 			}
-			double government_room = std::max(0.0, city.government_budget);
+			double government_room =
+				std::max(0.0, port_to_double(city.government_budget));
 			if (ws_.national_treasury) {
 				// Sob o Tesouro o orcamento regional e' LIMITE, nao dinheiro:
 				// debita o saldo do Tesouro e o contador juntos, para o
@@ -392,7 +395,7 @@ void SimCore::seed_day0_realistic() {
 				const auto treasury_row = ws_.nation_treasury.find(nation);
 				const double treasury_cash = treasury_row
 					!= ws_.nation_treasury.end()
-					? std::max(0.0, treasury_row->second) : 0.0;
+					? std::max(0.0, port_to_double(treasury_row->second)) : 0.0;
 				government_room = std::min(government_room,
 					std::min(treasury_cash,
 						std::max(0.0,
@@ -401,20 +404,23 @@ void SimCore::seed_day0_realistic() {
 			const double government_paid = std::min(government_target,
 				government_room);
 			if (government_paid > 0.0) {
-				city.government_budget = std::max(0.0,
-					city.government_budget - government_paid);
+				// D-139 (leva 2): contador e Tesouro debitam o MESMO `Money`;
+				// o serviço recebe esse mesmo efetivo.
+				const Money paid_money = port_to_money(government_paid);
+				city.government_budget = std::max(Money{},
+					city.government_budget - paid_money);
 				if (ws_.national_treasury) {
 					const auto treasury_row = ws_.nation_treasury.find(nation);
 					if (treasury_row != ws_.nation_treasury.end()) {
-						treasury_row->second = std::max(0.0,
-							treasury_row->second - government_paid);
+						treasury_row->second = std::max(Money{},
+							treasury_row->second - paid_money);
 					}
 					city.regional_budget_open_services = std::max(0.0,
 						city.regional_budget_open_services
-						- government_paid);
+						- port_to_double(paid_money));
 				}
-				city.service_receive(government_paid);
-				city.service_government_revenue += government_paid;
+				city.service_receive(port_to_double(paid_money));
+				city.service_government_revenue += port_to_double(paid_money);
 			}
 			city.day0_service_revenue_target = service_revenue_target;
 			city.day0_nonhousehold_target = nonhousehold_target;
@@ -422,8 +428,9 @@ void SimCore::seed_day0_realistic() {
 			city.day0_government_share = pool_weights.government;
 			city.day0_b2b_paid = b2b_paid;
 			city.day0_government_paid = government_paid;
-			city.service_revenue = std::max(0.0, city.pop.service_spend)
-				+ city.opex_revenue + city.freight_revenue
+			city.service_revenue = std::max(0.0,
+				port_to_double(city.pop.service_spend))
+				+ city.opex_revenue + port_to_double(city.freight_revenue)
 				+ city.construction_revenue
 				+ city.service_export_revenue
 				+ city.service_government_revenue;
@@ -483,7 +490,8 @@ void SimCore::seed_day0_realistic() {
 				remainder[best] = -1.0;
 				++allocated;
 			}
-			const double service_cash = std::max(0.0, city.service_cash);
+			const double service_cash = std::max(0.0,
+				port_to_double(city.service_cash));
 			// C3 corrigido (ESCALA §15.6-A): `V_posted` e' FLUXO de vagas
 			// NOVAS (C-MATCH, §14), nao estoque. O fluxo do primeiro tick e' a
 			// reposicao natural do E0 semeado (servico + industria +

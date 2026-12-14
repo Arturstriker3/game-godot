@@ -7,6 +7,7 @@
 
 #include "../../agriculture_demand.h"
 #include "../../crisis.h"
+#include "../../treasury.h"
 #include "../../blocks/power/power_internal.h"
 
 #include <algorithm>
@@ -144,16 +145,19 @@ double b2b_debit_owner(WorldState& ws, City& city, int group_index,
 		}
 		const double paid = std::min(amount,
 			std::max(0.0, group.liquid_cash()));
-		group.pay_cash(paid);
-		if (payer_group != nullptr && paid > 0.0) {
+		// B4 (fix conservacao): o saque do claim e' quantizado a tick. O
+		// chamador credita o pool com o valor devolvido, entao devolve o
+		// EFETIVO de `pay_cash` (antes devolvia o `paid` nao quantizado e
+		// cada lote deixava ate' meio tick em circulacao - ~151 ticks/dia
+		// na camada mundial, 4 mil lotes).
+		const double paid_out = group.pay_cash(paid);
+		if (payer_group != nullptr && paid_out > 0.0) {
 			*payer_group = group_index;
 		}
-		return paid;
+		return paid_out;
 	}
 	// -1: tesouro municipal do comprador estatal sem grupo dono.
-	const double paid = std::min(amount,
-		std::max(0.0, city.government_budget));
-	city.government_budget -= paid;
+	const double paid = treasury::take_budget(city, amount);
 	if (payer_group != nullptr && paid > 0.0) {
 		*payer_group = -1;
 	}
@@ -194,14 +198,17 @@ double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
 		}
 		const B2bPrepay& payer = payers[index];
 		const double refund = std::min(payer.amount, left);
+		// D-139 (leva 2): estorno quantizado UMA vez (floor; a fração fica com
+		// o pagador) e creditado no MESMO `Money` em qualquer das pontas.
+		const Money refund_money = port_to_money_floor(refund);
 		// Indice invalido (save editado): o dinheiro nao se cria nem
 		// desaparece - volta ao tesouro municipal do comprador.
 		if (payer.group_index < 0
 				|| payer.group_index >= static_cast<int>(ws.groups.size())) {
-			city.government_budget += refund;
+			city.government_budget += refund_money;
 		} else {
 			ws.groups[static_cast<std::size_t>(payer.group_index)].cash +=
-				refund;
+				refund_money;
 		}
 		if (refunded_out != nullptr) {
 			(*refunded_out)[index] = refund;
@@ -768,10 +775,14 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							if (paid <= 1e-9) {
 								continue;
 							}
-							buyer_city.firm_receive(paid);
+							// D-139 (leva 1): o pool recebe o EFETIVO
+							// quantizado; o adiantamento registrado usa o
+							// MESMO valor para o estorno fechar exato.
+							const double credited =
+								buyer_city.firm_receive(paid);
 							plant_fuel_prepaid_day_[static_cast<
-								std::size_t>(plant_index)] += paid;
-							need -= paid;
+								std::size_t>(plant_index)] += credited;
+							need -= credited;
 						}
 					}
 				}
@@ -793,7 +804,13 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				double treasury_prepaid_lot = 0.0;
 				std::vector<B2bPrepay> prepayers;
 				if (!fuel_cell) {
-					const double full_value = amount * offer.delivered;
+					// D-139 (leva 2): o valor CIF do lote e' DINHEIRO - quantiza
+					// UMA vez (tick mais proximo), antes de pedir ao pagador. Sem
+					// isso a demanda anotada (`asked` da reserva) e o adiantamento
+					// ficavam fora da grade: a media da reserva nao fechava com o
+					// valor pago e o residuo virava `blocked_cash` fantasma.
+					const double full_value = port_to_double(
+						port_to_money(amount * offer.delivered));
 					const auto actor = b2b_actors_.find(buyer_offset);
 					if (actor != b2b_actors_.end()) {
 						for (const int group_index : actor->second) {
@@ -810,16 +827,21 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							if (paid <= 1e-9) {
 								continue;
 							}
-							buyer_city.firm_receive(paid);
-							paid_by_actor += paid;
-							actor_prepaid_total += paid;
+							// D-139 (leva 1): o pool recebe o EFETIVO
+							// quantizado; o adiantamento por pagador (D5) usa o
+							// MESMO valor - o estorno devolve exatamente o que
+							// entrou, sem deixar 1 tick de residuo.
+							const double credited =
+								buyer_city.firm_receive(paid);
+							paid_by_actor += credited;
+							actor_prepaid_total += credited;
 							if (payer_group < 0) {
-								actor_prepaid_treasury_total += paid;
-								treasury_prepaid_lot += paid;
+								actor_prepaid_treasury_total += credited;
+								treasury_prepaid_lot += credited;
 							} else {
-								actor_prepaid_group_total += paid;
+								actor_prepaid_group_total += credited;
 							}
-							prepayers.push_back({payer_group, paid});
+							prepayers.push_back({payer_group, credited});
 						}
 					}
 					// Anti-dupla (FirmOnly): o comprador `state` sem grupo ja'
@@ -994,12 +1016,16 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 					b2b_contract_price_day_[offset]);
 			}
 			ws_.b2b_blocked_cash_t[product] += shortfall;
-			ws_.b2b_blocked_cash_value[product] += shortfall * price;
+			// D-139 (leva 2): o valor bloqueado e' DINHEIRO - publica na grade
+			// de ticks (mesma porta do `asked` da reserva do grupo), para o diag
+			// nao divergir por fracao de tick.
+			ws_.b2b_blocked_cash_value[product] += port_to_double(
+				port_to_money(shortfall * price));
 			const std::size_t city_index = offset / n_products;
 			if (city_index < ws_.b2b_blocked_cash_city_t.size()) {
 				ws_.b2b_blocked_cash_city_t[city_index] += shortfall;
 				ws_.b2b_blocked_cash_city_value[city_index] +=
-					shortfall * price;
+					port_to_double(port_to_money(shortfall * price));
 			}
 		}
 	}

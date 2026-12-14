@@ -54,7 +54,7 @@ void add_farm(ogs::test::PocketWorld& world, int product, double capacity,
 	farm.capacity = capacity;
 	farm.jobs = jobs;
 	farm.wage = wage;
-	farm.opex = opex;
+	farm.opex = ogs::port_to_money(opex);
 	farm.owner = "private";
 	world.ws.buildings.push_back(farm);
 }

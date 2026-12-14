@@ -10,6 +10,7 @@
 #include "sim_constants.h"
 #include "sim_core.h"
 #include "storage.h"
+#include "treasury.h"
 #include "urban_land.h"
 
 #include <algorithm>
@@ -42,7 +43,8 @@ double committed_construction(const WorldState& ws, const std::string& city_id,
 			: owner == "private" ? project.owner == "private"
 			: !project.group_id.empty() && project.group_id == owner;
 		if (match) {
-			committed += std::max(0.0, project.total_cost - project.paid);
+			committed += std::max(0.0, port_to_double(project.total_cost)
+				- port_to_double(project.paid));
 		}
 	}
 	return committed;
@@ -131,14 +133,16 @@ InvestResult action_invest(WorldState& ws, SimCore& core,
 	}
 	project.jobs = building->jobs * (capacity_added / std::max(1e-9, building->capacity));
 	project.wage = building->wage;
-	project.opex = building->opex * (capacity_added / std::max(1e-9, building->capacity));
+	project.opex = port_to_double(building->opex)
+		* (capacity_added / std::max(1e-9, building->capacity));
 	project.expand_existing = true;
-	project.total_cost = amount;
 	// §15 calibração: reserva o capital da obra no início (investimento).
-	project.reserved = amount;
-	city->firm_pay(amount, City::kR1Invest);
+	// B3: o orcamento da obra e' o EFETIVO debitado (mesmo Money).
+	const double paid = city->firm_pay(amount, City::kR1Invest);
+	project.total_cost = port_to_money(paid);
+	project.reserved = project.total_cost;
 	core.add_construction_project(project);
-	result.invested = amount;
+	result.invested = paid;
 	result.capacity_added = capacity_added;
 	result.project_id = project.id;
 	return result;
@@ -237,11 +241,18 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 		double paid_cost = cost;
 		if (!unfunded) {
 			if (state_owned) {
-				if (city->government_budget < cost) {
+				if (city->government_budget < port_to_money(cost)) {
 					result.error = "orçamento insuficiente";
 					return result;
 				}
-				city->government_budget -= cost;
+				// B4/B5: unico debito do contador municipal (quantiza 1x em
+				// ticks e devolve o efetivo). A contraparte recebe o MESMO
+				// valor; custo zero nao vira recusa.
+				paid_cost = treasury::take_budget(*city, cost);
+				if (cost > 0.0 && paid_cost <= 0.0) {
+					result.error = "orçamento insuficiente";
+					return result;
+				}
 			} else {
 				if (city->firm_liquidity() < cost) {
 					result.error = "capital insuficiente";
@@ -269,7 +280,7 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 			? std::max(1.0, cost / capacity) : kCapitalPerCapacity;
 		building.jobs = jobs;
 		building.wage = wage;
-		building.opex = opex;
+		building.opex = port_to_money(opex);
 		// D-125: eficiência de produção por construção. Planta de BOOTSTRAP é
 		// estoque pré-existente do ano-base (nasce madura, com equipamento);
 		// construção instantânea de teste/obra nova nasce com a curva baixa da
@@ -349,7 +360,8 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 	}
 	const std::string commit_owner = state_owned ? "state" : "private";
 	const double committed = committed_construction(ws, city->id, commit_owner);
-	const double commit_budget = state_owned ? city->government_budget
+	const double commit_budget = state_owned
+		? port_to_double(city->government_budget)
 		: city->firm_liquidity();
 	if (committed + cost > commit_budget) {
 		result.error = state_owned ? "orçamento insuficiente"
@@ -374,21 +386,33 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 	project.jobs = jobs;
 	project.wage = wage;
 	project.opex = opex;
-	project.total_cost = cost;
 	// §15 calibração: reserva o capital da obra no início (investimento, não
 	// caixa de giro). O dono debita o custo total e a obra paga material/serviço
 	// do fundo reservado — não pausa por liquidez temporária (a folha/opex da
 	// fazenda deficitária não consome o capital já comprometido com a obra).
 	// O `reserved` entra em money_total, então a conservação vale.
-	project.reserved = cost;
+	project.total_cost = port_to_money(cost);
+	project.reserved = project.total_cost;
 	if (state_owned) {
-		city->government_budget -= cost;
+		// B4/B5: o contador municipal debita pela porta unica (ticks). A obra
+		// passa a valer EXATAMENTE o que foi debitado (bens == dinheiro); o
+		// gate de comprometimento acima ja' autorizou o custo cheio.
+		const double paid_cost = treasury::take_budget(*city, cost);
+		if (cost > 0.0 && paid_cost <= 0.0) {
+			result.error = "orçamento insuficiente";
+			return result;
+		}
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	} else {
-		city->firm_pay(cost, City::kR1Invest);
+		// B3: o reservado e' o EFETIVO debitado (mesmo Money).
+		const double paid_cost = city->firm_pay(cost, City::kR1Invest);
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	}
 	core.add_construction_project(project);
 	result.created = true;
-	result.cost = cost;
+	result.cost = port_to_double(project.total_cost);
 	result.project_id = id;
 	return result;
 }
@@ -570,7 +594,7 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 		building.capital_per_capacity = capital_per_capacity;
 		building.jobs = jobs;
 		building.wage = wage;
-		building.opex = opex;
+		building.opex = port_to_money(opex);
 		for (int level = 0; level < kEducationLevels; ++level) {
 			building.education_mix[level] = education_mix[level];
 		}
@@ -629,10 +653,13 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 			result.cost = cost;
 			return result;
 		}
-		partner->pay_cash(partner_cost);
-		partner->capex_total += partner_cost;
-		city->service_receive(partner_cost);
-		city->construction_revenue_pending += partner_cost;
+		// D-139 (leva 2): a contribuicao e' transferencia grupo -> cidade. A
+		// cidade recebe o EFETIVO devolvido pelo `pay_cash` (floor em ticks),
+		// nunca o valor pedido - senao cada obra criava ate 1 tick de dinheiro.
+		const double partner_paid = partner->pay_cash(partner_cost);
+		partner->capex_total += partner_paid;
+		city->service_receive(partner_paid);
+		city->construction_revenue_pending += partner_paid;
 	}
 	group->capex_total += owner_cost;
 
@@ -663,10 +690,11 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 	}
 	project.local_share = local_share;
 	project.partner_group = partner != nullptr ? partner->id : std::string();
-	project.total_cost = owner_cost;
 	// §15 calibração: reserva o capital da obra no início (investimento).
-	project.reserved = owner_cost;
-	group->pay_cash(owner_cost);
+	// B3: o reservado e' o EFETIVO debitado do grupo (mesmo Money).
+	const double paid_owner = group->pay_cash(owner_cost);
+	project.total_cost = port_to_money(paid_owner);
+	project.reserved = project.total_cost;
 	core.add_construction_project(project);
 	result.created = true;
 	result.cost = cost;
@@ -687,9 +715,11 @@ namespace {
 // firmas (`firm_sub`) e o que autoriza o gasto. A conta e a mesma de um
 // `firm_pay`, para a estatistica nao divergir do pool.
 struct OwnerCash {
-	double* cash = nullptr;
-	double* stat = nullptr;
-	double* sub = nullptr;
+	// D-139 (leva 2): dono Estado/grupo têm caixa `Money` (ticks); o privado
+	// continua no caminho `City::firm_pay` (sem ponteiro).
+	Money* cash = nullptr;
+	Money* stat = nullptr;
+	Money* sub = nullptr;
 	// R2b1: dono grupo - o pagamento passa por `Group::pay_cash` (caixa ->
 	// claim do banco de relacionamento) e o limite inclui o deposito sacavel.
 	Group* group = nullptr;
@@ -714,17 +744,20 @@ OwnerCash mine_owner_cash(SimCore& core, City& city, const Building& building,
 			: OwnerCash{ &group->cash, nullptr, nullptr, group, nullptr };
 	}
 	commit_key = "private";
-	if (city.unified_cash) {
-		return { &city.private_cash, &city.firm_cash, &city.firm_sub,
-			nullptr, &city };
-	}
-	return { &city.firm_cash, nullptr, nullptr, nullptr, nullptr };
+	// D-139 (leva 1): os caixas/sub-saldos da cidade sao `Money`; o dono
+	// privado e identificado por `city` e paga pelo `firm_pay` (a liquidez
+	// do setor vem de `firm_liquidity()`). Nenhum ponteiro `double*` da conta.
+	return { nullptr, nullptr, nullptr, nullptr, &city };
 }
 // Debita o dono com a ordem do R2b1 (grupo/cidade: caixa -> deposito).
-void owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
+// Devolve o EFETIVO debitado (quando o dono e' a cidade, ja' na grade de
+// ticks): a contraparte credita ESSE valor, nunca o pedido.
+double owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 	if (owner.group != nullptr) {
-		owner.group->pay_cash(cost);
-		return;
+		// D-139 (leva 2): um `Money` (floor no débito) paga grupo e
+		// contraparte; devolve o EFETIVO para o chamador creditar.
+		return port_to_double(
+			owner.group->pay_cash_money(port_to_money_floor(cost)));
 	}
 	if (owner.city != nullptr) {
 		// Contrato #23: a mina do dono privado usa o MESMO primitivo da cidade
@@ -732,19 +765,23 @@ void owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 		if (owner.city->ws_link == nullptr) {
 			deposit::link(ws);
 		}
-		owner.city->firm_pay(cost);
-		return;
+		return owner.city->firm_pay(cost);
 	}
 	if (owner.cash == nullptr) {
-		return;
+		return 0.0;
 	}
-	*owner.cash -= cost;
+	// Estado: o contador da cidade é `Money`; debita o EFETIVO (floor) e o
+	// caixa nunca fica negativo.
+	const Money want = port_to_money_floor(cost);
+	const Money paid = std::min(want, std::max(Money{}, *owner.cash));
+	*owner.cash -= paid;
 	if (owner.stat != nullptr) {
-		*owner.stat -= cost;
+		*owner.stat -= paid;
 	}
 	if (owner.sub != nullptr) {
-		*owner.sub -= cost;
+		*owner.sub -= paid;
 	}
+	return port_to_double(paid);
 }
 } // namespace
 
@@ -791,8 +828,8 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	}
 	std::string commit_key;
 	OwnerCash owner = mine_owner_cash(core, *city, *building, commit_key);
-	double* cash = owner.cash;
-	if (cash == nullptr) {
+	Money* cash = owner.cash;
+	if (cash == nullptr && owner.city == nullptr) {
 		result.error = "dono sem caixa";
 		return result;
 	}
@@ -806,14 +843,25 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	const double budget = owner.group != nullptr
 		? owner.group->liquid_cash()
 		: (owner.city != nullptr ? owner.city->firm_liquidity()
-			: (owner.sub != nullptr ? *owner.sub : *cash));
+			: port_to_double(owner.sub != nullptr ? *owner.sub : *cash));
 	if (committed + cost > budget) {
 		result.error = "capital insuficiente";
 		result.cost = cost;
 		return result;
 	}
+	// BORDA (comando da IA/GDScript): o custo entra UMA vez pela porta de ticks
+	// e o MESMO valor paga o dono, credita o setor de construcao e vira o
+	// fundo da obra. Sem isso o debito em `double` e o `reserved` quantizado
+	// divergiam por ate 1 tick por acao.
+	const Money cost_money = port_to_money_bounded(cost, budget - committed);
+	const double payoff = port_to_double(cost_money);
+	if (cost_money.ticks <= 0) {
+		result.error = "capital insuficiente";
+		result.cost = cost;
+		return result;
+	}
 
-	result.cost = cost;
+	result.cost = payoff;
 	result.capacity_added = capacity_added;
 	result.stage = stage;
 	result.duration_days = kMineDeepenBaseDays
@@ -822,9 +870,10 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	if (instant_construction) {
 		// Hook de teste/laboratório: obra instantânea, custo integral debitado do
 		// dono e pago ao setor de construção doméstico (dinheiro conservado).
-		owner_pay(ws, owner, cost);
-		city->service_receive(cost);
-		city->construction_revenue_pending += cost;
+		// D-139 (leva 1): o setor recebe o EFETIVO devolvido pelo dono.
+		const double paid_cost = owner_pay(ws, owner, payoff);
+		city->service_receive(paid_cost);
+		city->construction_revenue_pending += paid_cost;
 		building->capacity += capacity_added;
 		core.set_mine_stage(*city, *building, stage);
 		result.started = true;
@@ -853,14 +902,17 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	project.jobs = building->jobs * (capacity_added
 		/ std::max(1e-9, building->capacity));
 	project.wage = building->wage;
-	project.opex = building->opex * (capacity_added
+	project.opex = port_to_double(building->opex) * (capacity_added
 		/ std::max(1e-9, building->capacity));
 	project.expand_existing = true;
 	project.deepen_stage = stage;
-	project.total_cost = cost;
-	// Mesma regra do §15: o capital da obra é reservado no início.
-	project.reserved = cost;
-	owner_pay(ws, owner, cost);
+	// D-139 (leva 1): o fundo da obra e' exatamente o que o dono DEBITOU (o
+	// primitivo devolve o efetivo em ticks); antes o `reserved` guardava o
+	// pedido e a diferenca sub-tick virava credito sem debito no fecho.
+	const Money paid_money = port_to_money(owner_pay(ws, owner, payoff));
+	project.total_cost = paid_money;
+	// Mesma regra do §15: o capital da obra e' reservado no inicio.
+	project.reserved = project.total_cost;
 	core.add_construction_project(project);
 	result.started = true;
 	result.project_id = project.id;
@@ -921,8 +973,8 @@ DemolishResult action_demolish(WorldState& ws, SimCore& core,
 	// Sucata = book x 30% (reusa o desagio declarado da D-126). Sem
 	// `capital_stock` (planta de save antigo), o book e' capacidade x cpc.
 	const double cpc = std::max(0.0, building->capital_per_capacity);
-	const double book = building->capital_stock > 1e-9
-		? building->capital_stock
+	const double book = building->capital_stock.ticks > 0
+		? port_to_double(building->capital_stock)
 		: std::max(0.0, building->capacity) * cpc;
 	const double share = std::clamp(ws.crisis.auction_discount, 0.0, 1.0);
 	const double scrap = book * share;
@@ -930,7 +982,8 @@ DemolishResult action_demolish(WorldState& ws, SimCore& core,
 	// Pagador = setor de servicos. Paga o que tem; o dono recebe o MESMO valor
 	// (dinheiro conservado; nunca cria moeda).
 	const double available = city->unified_cash
-		? city->service_liquidity() : std::max(0.0, city->service_cash);
+		? city->service_liquidity()
+		: std::max(0.0, port_to_double(city->service_cash));
 	const double want = std::min(std::max(0.0, scrap), available);
 	const double paid = city->service_pay(want);
 	if (paid > 0.0) {
@@ -992,7 +1045,7 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 	// em city->government_budget): limite de comprometimento como as demais
 	// obras do Estado.
 	const double committed = committed_construction(ws, city->id, "state");
-	if (committed + cost > city->government_budget) {
+	if (committed + cost > port_to_double(city->government_budget)) {
 		result.error = "orçamento insuficiente";
 		return result;
 	}
@@ -1001,12 +1054,18 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 
 	if (instant_construction) {
 		// Hook de teste/laboratório: sobe o nível na hora, custo integral
-		// debitado e pago ao setor de construção (dinheiro conservado).
-		city->government_budget -= cost;
-		city->service_receive(cost);
-		city->construction_revenue_pending += cost;
+		// debitado pela porta unica e pago ao setor de construção (dinheiro
+		// conservado no MESMO valor efetivo).
+		const double paid_cost = treasury::take_budget(*city, cost);
+		if (paid_cost <= 0.0) {
+			result.error = "orçamento insuficiente";
+			return result;
+		}
+		city->service_receive(paid_cost);
+		city->construction_revenue_pending += paid_cost;
 		SimCore::infra_level_up(city->region, infra_type);
 		result.started = true;
+		result.cost = paid_cost;
 		return result;
 	}
 
@@ -1018,11 +1077,18 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 	project.kind = CONSTRUCTION_REGION_INFRA;
 	project.infra_type = infra_type;
 	project.output_product = -1;
-	project.total_cost = cost;
-	project.reserved = cost;
-	city->government_budget -= cost;
+	// B4/B5: a obra vale exatamente o que o contador debitou (bens ==
+	// dinheiro); o gate de comprometimento acima autorizou o custo cheio.
+	const double paid_cost = treasury::take_budget(*city, cost);
+	if (paid_cost <= 0.0) {
+		result.error = "orçamento insuficiente";
+		return result;
+	}
+	project.total_cost = port_to_money(paid_cost);
+	project.reserved = port_to_money(paid_cost);
 	core.add_construction_project(project);
 	result.started = true;
+	result.cost = paid_cost;
 	result.project_id = project.id;
 	return result;
 }
@@ -1069,17 +1135,24 @@ ConcedeResult action_concede(WorldState& ws, SimCore& core,
 			return result;
 		}
 	}
-	const double price = building->capacity * building->capital_per_capacity;
-	if (buyer->cash + 1e-9 < price) {
+	// D-139 (R1b): o preco da concessao entra no caixa do comprador e no
+	// contador publico com o MESMO `Money` (floor). O contador e' lido pelo
+	// `treasury::reconcile`; um valor cru deixava fracao de tick no fecho.
+	const double price = port_to_double(port_to_money_floor(
+		building->capacity * building->capital_per_capacity));
+	// D-139 (leva 2): preço quantizado UMA vez; comprador e governo trocam o
+	// MESMO `Money` (duas pontas `Money`, sem segunda porta).
+	const Money price_money = port_to_money(price);
+	if (buyer->cash < price_money) {
 		result.error = "caixa insuficiente do concessionário";
 		return result;
 	}
 	const double rate = std::isfinite(royalty_rate) && royalty_rate > 0.0
 		? std::clamp(royalty_rate, 0.0, 1.0)
 		: kConcessionRoyaltyRate;
-	buyer->cash -= price;
-	buyer->capex_total += price;
-	city->government_budget += price;
+	buyer->cash -= price_money;
+	buyer->capex_total += port_to_double(price_money);
+	city->government_budget += price_money;
 	building->owner = foreign
 		? "foreign:" + buyer->id + "@" + buyer->origin_nation
 		: "national:" + buyer->id;
@@ -1087,7 +1160,7 @@ ConcedeResult action_concede(WorldState& ws, SimCore& core,
 	building->partner_group.clear();
 	building->royalty = rate;
 	result.ok = true;
-	result.price = price;
+	result.price = port_to_double(price_money);
 	result.royalty = rate;
 	result.owner = building->owner;
 	return result;
@@ -1123,7 +1196,8 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	const bool government = scope == STORAGE_GOVERNMENT;
 	const char* owner = government ? "state" : "private";
 	const double cost = tons * kStorageCostPerTon[type];
-	const double cash = government ? std::max(0.0, city->government_budget)
+	const double cash = government
+		? std::max(0.0, port_to_double(city->government_budget))
 		: std::max(0.0, city->firm_liquidity());
 	const double committed = committed_construction(ws, city->id, owner);
 	if (cost > cash - committed + 1e-9) {
@@ -1133,7 +1207,13 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	if (instant_construction) {
 		double paid_cost = cost;
 		if (government) {
-			city->government_budget -= cost;
+			// B4/B5: contador municipal pela porta unica (ticks); a receita de
+			// obra credita o MESMO valor efetivo.
+			paid_cost = treasury::take_budget(*city, cost);
+			if (paid_cost <= 0.0) {
+				result.error = "capital insuficiente";
+				return result;
+			}
 		} else {
 			paid_cost = city->firm_pay(cost, City::kR1Invest);
 		}
@@ -1144,7 +1224,7 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 		const int city_index = static_cast<int>(city - ws.cities.data());
 		add_storage_capacity(ws, city_index, type, scope, tons);
 		result.started = true;
-		result.cost = cost;
+		result.cost = paid_cost;
 		result.capacity_added = tons;
 		result.duration_days = 0;
 		result.project_id = "STORAGE-" + std::string(
@@ -1163,17 +1243,25 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	project.kind = CONSTRUCTION_STORAGE;
 	project.storage_type = type;
 	project.storage_capacity_t = tons;
-	project.total_cost = cost;
-	project.reserved = cost;
 	project.created_day = ws.day;
 	if (government) {
-		city->government_budget -= cost;
+		// B4/B5: o fundo reservado e' exatamente o debito efetivo do contador.
+		const double paid_cost = treasury::take_budget(*city, cost);
+		if (paid_cost <= 0.0) {
+			result.error = "capital insuficiente";
+			return result;
+		}
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	} else {
-		city->firm_pay(cost, City::kR1Invest);
+		// B3: o reservado e' o EFETIVO debitado (mesmo Money).
+		const double paid_cost = city->firm_pay(cost, City::kR1Invest);
+		project.total_cost = port_to_money(paid_cost);
+		project.reserved = project.total_cost;
 	}
 	core.add_construction_project(project);
 	result.started = true;
-	result.cost = cost;
+	result.cost = port_to_double(project.total_cost);
 	result.capacity_added = tons;
 	result.duration_days = project.duration_days;
 	result.project_id = project.id;
@@ -1239,7 +1327,8 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		const double free_capacity = storage_free_capacity(ws, site);
 		double qty = std::min(tons, std::min(std::max(0.0, market.stock),
 			free_capacity));
-		const double cash = government ? std::max(0.0, city->government_budget)
+		const double cash = government
+			? std::max(0.0, port_to_double(city->government_budget))
 			: std::max(0.0, city->firm_liquidity());
 		qty = std::min(qty, cash / price);
 		if (qty <= 1e-9) {
@@ -1249,14 +1338,22 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		const double value = qty * price;
 		double paid_value = value;
 		if (government) {
-			city->government_budget -= value;
+			// B4/B5: contador municipal pela porta unica (ticks). O que o
+			// contador nao cobre nao e' executado: a quantidade sai do mercado
+			// pelo valor EFETIVO, para bens e dinheiro fecharem juntos.
+			paid_value = treasury::take_budget(*city, value);
+			if (paid_value <= 0.0) {
+				result.error = "sem estoque/capacidade/caixa para comprar";
+				return result;
+			}
+			qty = paid_value / price;
 		} else {
 			paid_value = city->firm_pay(value);
 		}
 		// O vendedor é a firma local: o dinheiro só muda de caixa. Credita o
 		// valor efetivamente debitado (autorização pelo sub-saldo das firmas).
 		city->firm_receive(paid_value);
-		city->revenue_by_product[product] += value;
+		city->revenue_by_product[product] += port_to_money(paid_value);
 		market.stock -= qty;
 		market.demand += qty;
 		market.sold += qty;
@@ -1265,7 +1362,7 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		site.bought_today_t += qty;
 		result.ok = true;
 		result.tons = qty;
-		result.value = value;
+		result.value = paid_value;
 		return result;
 	}
 	// Liberação: só o estoque RETIDO sai (o pulmão da colheita já escoa pela
@@ -1296,7 +1393,15 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 	if (paid_qty > 0.0) {
 		const double paid_value = city->firm_pay(value);
 		if (government) {
-			city->government_budget += paid_value;
+			// D-139 (R1b): compra do governo pelo MESMO `Money` em ticks; a
+			// fracao sub-tick volta ao pagador (o contador e' lido no fecho).
+			const Money paid_money =
+				port_to_money_floor(paid_value);
+			const double leftover = paid_value - port_to_double(paid_money);
+			if (leftover > 0.0) {
+				city->firm_receive(leftover);
+			}
+			city->government_budget += paid_money;
 		} else {
 			// Privado: o comprador e o dono são a mesma firma agregada — o
 			// dinheiro não muda de caixa; o lucro aparece no preço do mercado.

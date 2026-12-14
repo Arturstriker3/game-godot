@@ -21,15 +21,24 @@
 #include "doctest/doctest.h"
 #include "block_world.h"
 
+#include "sim/blocks/market/trade_payment.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
 using doctest::Approx;
 
 namespace {
+
+// B4: o pagamento quantiza UMA vez (doc money_int64 §4.6). Durante a leva o
+// saldo do mundo pode variar até 1 tick por evento de pagamento; a tolerância
+// declarada é |Δmoney_total| <= M0 × 1e-9 (na prática, dezenas de ticks).
+double cash_tolerance(double money) {
+	return std::max(1e-6, std::abs(money) * 1e-9);
+}
 
 double shipped_to(const ogs::WorldState& ws, const std::string& city,
 		int product) {
@@ -112,7 +121,7 @@ TEST_CASE("mercado: phase_trade move estoque e conserva dinheiro") {
 	CHECK(world.ws.last_orders[0].to_city == "PORTUS");
 
 	// O pagamento da carga + frete conserva o dinheiro do mundo.
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +226,7 @@ TEST_CASE("mercado: trade_food move comida e conserva estoque e dinheiro") {
 	CHECK(agra.markets[wheat].stock == Approx(seller_before - shipped));
 	CHECK(portus.imported[wheat] == Approx(shipped));
 	CHECK(world_mass(world.ws, wheat) == Approx(mass_before));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: trade_goods conserva estoque, dinheiro e tarifa zero") {
@@ -253,7 +262,7 @@ TEST_CASE("mercado: trade_goods conserva estoque, dinheiro e tarifa zero") {
 		}
 	}
 	CHECK(found);
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: tarifa declarada no par domestico e' paga e conserva dinheiro") {
@@ -279,9 +288,11 @@ TEST_CASE("mercado: tarifa declarada no par domestico e' paga e conserva dinheir
 	CHECK(tariff_paid > 0.0);
 	// A tarifa e' ad valorem sobre (origem + frete) = import_value do bem; o
 	// comprador paga e o proprio governo recebe (o dinheiro nao e' criado).
-	CHECK(tariff_paid == Approx(0.10 * portus.import_value[planks])
-		.epsilon(1e-9));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	// B4: tarifa e `import_value` são ticks quantizados na porta; a relação
+	// ad valorem fecha a menos de 1 tick (1e-4 unidade) — tolerância declarada.
+	CHECK(std::abs(tariff_paid - 0.10 * ogs::port_to_double(
+		portus.import_value[planks])) <= 1e-4);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: phase_national (B2B) agenda lote e conserva dinheiro") {
@@ -308,7 +319,7 @@ TEST_CASE("mercado: phase_national (B2B) agenda lote e conserva dinheiro") {
 	CHECK(via.markets[planks].stock == Approx(400.0 - shipped));
 	CHECK(portus.imported[planks] == Approx(shipped));
 	CHECK(world_mass(world.ws, planks) == Approx(mass_before));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 	// FOB + frete do contrato fecham o valor pago (CIF), ao centavo.
 	const double matched =
 		world.core.b2b_matched_value_national_today()[planks];
@@ -326,8 +337,8 @@ TEST_CASE("mercado: B2B bloqueia por caixa sem mover estoque nem dinheiro") {
 	ogs::City& portus = world.city("PORTUS");
 	// Comprador sem caixa de firma e sem orcamento: o contrato (firma +
 	// governo) nao tem de onde pagar.
-	portus.firm_cash = 0.0;
-	portus.government_budget = 0.0;
+	portus.firm_cash = ogs::port_to_money(0.0);
+	portus.government_budget = ogs::port_to_money(0.0);
 
 	world.core.prologue();
 	const double money_before = world.core.money_total();
@@ -337,7 +348,7 @@ TEST_CASE("mercado: B2B bloqueia por caixa sem mover estoque nem dinheiro") {
 	CHECK(world.city("VIA").markets[planks].stock == Approx(400.0));
 	CHECK(world.core.b2b_matched_national_today()[planks] == 0.0);
 	CHECK(world.core.b2b_blocked_cash_today()[planks] == Approx(6.0));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: B2B mundial bloqueia pelo cais e entrega so' o resto") {
@@ -359,7 +370,7 @@ TEST_CASE("mercado: B2B mundial bloqueia pelo cais e entrega so' o resto") {
 	CHECK(world.core.b2b_matched_world_today()[planks] == Approx(1.0));
 	CHECK(world.core.b2b_blocked_port_today()[planks] == Approx(2.0));
 	CHECK(cella.markets[planks].stock == Approx(399.0));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: arbitragem compra barato e conserva dinheiro") {
@@ -402,7 +413,7 @@ TEST_CASE("mercado: arbitragem compra barato e conserva dinheiro") {
 	// O debito do comprador e o credito (bens + frete) do vendedor fecham.
 	CHECK(world.core.arb_stats().debit_sum
 		== Approx(world.core.arb_stats().credit_sum).epsilon(1e-9));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: arbitragem ignora spread abaixo do piso") {
@@ -430,7 +441,7 @@ TEST_CASE("mercado: arbitragem ignora spread abaixo do piso") {
 	CHECK(shipped_to(world.ws, "PORTUS", planks) == 0.0);
 	CHECK(world.core.arb_stats().shipments_today == 0);
 	CHECK(via.markets[planks].stock == Approx(400.0));
-	CHECK(std::abs(world.core.money_total() - money_before) < 1e-6);
+	CHECK(std::abs(world.core.money_total() - money_before) < cash_tolerance(money_before));
 }
 
 TEST_CASE("mercado: phase_prices disciplina produtor e cidade sem produtor") {
@@ -504,7 +515,8 @@ TEST_CASE("mercado: prices_cost le a base de custo das cidades do bloco") {
 	CHECK(parts.capacity == Approx(furn->capacity));
 	// Legado: folha OBSERVADA / capacidade e insumo = preco x input_per_output.
 	CHECK(parts.labor_opex
-		== Approx((furn->workers * furn->wage + furn->opex) / furn->capacity));
+		== Approx((furn->workers * furn->wage
+			+ ogs::port_to_double(furn->opex)) / furn->capacity));
 	CHECK(parts.input == Approx(planks >= 0
 		? portus.markets[planks].price * furn->input_per_output : 0.0));
 	CHECK(parts.power == Approx(portus.power_cost_per_value
@@ -526,7 +538,8 @@ TEST_CASE("mercado: prices_cost le a base de custo das cidades do bloco") {
 	CHECK(saw_parts.input == 0.0);
 	CHECK(saw_parts.power == 0.0);
 	CHECK(saw_parts.labor_opex
-		== Approx((saw->workers * saw->wage + saw->opex) / saw->capacity));
+		== Approx((saw->workers * saw->wage
+			+ ogs::port_to_double(saw->opex)) / saw->capacity));
 
 	// `OpenSnapshot` congela o preco de ABERTURA; `Market` le o corrente.
 	portus.markets[planks].price = 70.0;
@@ -535,4 +548,106 @@ TEST_CASE("mercado: prices_cost le a base de custo das cidades do bloco") {
 	CHECK(world.core.unit_input_cost(portus, furniture,
 		ogs::PriceSource::OpenSnapshot)
 		== Approx(60.0 * furn->input_per_output));
+}
+
+TEST_CASE("B4: lote em ticks - debito do comprador == bens + frete + tarifa") {
+	using ogs::Money;
+	using ogs::port_to_double;
+	// Caso do dia 0: tres componentes com fracao de tick (o que o pagador
+	// debitava era a soma em double, nao os ticks creditados).
+	const double goods = 0.01234567;
+	const double freight = 0.02345678;
+	const double tariff = 0.00123456;
+	const double paid = goods + freight + tariff;
+	const double firm = 0.0201;
+	const double gov = 0.0102;
+	const double savings = paid - firm - gov;
+
+	SUBCASE("orcamento folgado: as duas reparticoes fecham no mesmo Money") {
+		const ogs::market::TradePayment payment =
+			ogs::market::split_trade_payment(paid, goods, freight, tariff,
+				firm, gov, savings, 1000.0);
+		CHECK(payment.debited() == payment.credited());
+		CHECK(payment.credited().ticks > 0);
+		CHECK(payment.government <= Money::from_units_floor(1000.0));
+		// Cada componente fica a menos de 1 tick do seu valor em double.
+		CHECK(std::abs(ogs::port_to_double(payment.goods) - goods) < 1e-4);
+		CHECK(std::abs(ogs::port_to_double(payment.freight) - freight) < 1e-4);
+		CHECK(std::abs(ogs::port_to_double(payment.tariff) - tariff) < 1e-4);
+	}
+
+	SUBCASE("orcamento no osso: a fatia do governo cabe no caixa") {
+		// O governo era quem cobria o resto; a fatia em ticks e' presa a
+		// floor(orcamento) e o excedente de <1 tick vai para a firma.
+		const double budget = 0.0100;
+		const ogs::market::TradePayment payment =
+			ogs::market::split_trade_payment(paid, goods, freight, tariff,
+				firm, budget, savings, budget);
+		CHECK(payment.debited() == payment.credited());
+		CHECK(ogs::port_to_double(payment.government) <= budget);
+		CHECK(payment.government.ticks <= 100);
+	}
+
+	SUBCASE("caixa fracionario: o teto e' floor, nunca arredonda para cima") {
+		// Caixa de 7 ticks e pedido de 7,5: o debito maximo e' 7 ticks.
+		const Money spend = ogs::port_to_money_bounded(0.00075, 0.0007);
+		CHECK(spend.ticks == 7);
+		CHECK(ogs::port_to_double(spend) <= 0.0007);
+	}
+}
+
+TEST_CASE("B4: lote credita so' o efetivo quando a firma paga menos") {
+	using ogs::Money;
+	using ogs::port_to_double;
+	// Mesmo lote do caso acima, com a firma pagando 0,046 tick a menos que o
+	// pedido (fracao que o saque do claim deixa com o pagador). Antes, o
+	// vendedor recebia o lote cheio e a diferenca virava dinheiro criado.
+	const double goods = 0.01234567;
+	const double freight = 0.02345678;
+	const double tariff = 0.00123456;
+	const double paid = goods + freight + tariff;
+	const double firm = 0.0201;
+	const double gov = 0.0102;
+	const double savings = paid - firm - gov;
+	ogs::market::TradePayment payment =
+		ogs::market::split_trade_payment(paid, goods, freight, tariff,
+			firm, gov, savings, 1000.0);
+	const ogs::market::TradePayment requested = payment;
+	REQUIRE(payment.firm.ticks > 0);
+
+	SUBCASE("pagamento cheio: o lote nao muda") {
+		const double refund = ogs::market::cap_trade_payment(payment,
+			ogs::port_to_double(payment.firm), payment.savings, goods, freight,
+			tariff);
+		CHECK(refund == 0.0);
+		CHECK(payment.firm == requested.firm);
+		CHECK(payment.credited() == requested.credited());
+	}
+
+	SUBCASE("firma paga fracao de tick a menos: credito cai para o efetivo") {
+		const double firm_paid =
+			ogs::port_to_double(requested.firm) - 0.0000046;
+		const double refund = ogs::market::cap_trade_payment(payment,
+			firm_paid, payment.savings, goods, freight, tariff);
+		const Money effective = Money::from_units_floor(firm_paid);
+		// O credito acompanha o efetivo e a fracao volta ao pagador.
+		CHECK(payment.firm == effective);
+		CHECK(refund > 0.0);
+		CHECK(refund == Approx(firm_paid - ogs::port_to_double(effective)));
+		CHECK(payment.debited() == payment.credited());
+		CHECK(payment.credited()
+			== requested.credited() - Money::from_ticks(1));
+	}
+
+	SUBCASE("poupanca paga menos: o lote tambem encolhe") {
+		const double firm_paid = ogs::port_to_double(requested.firm);
+		const Money charged = payment.savings - Money::from_ticks(1);
+		const double refund = ogs::market::cap_trade_payment(payment,
+			firm_paid, charged, goods, freight, tariff);
+		CHECK(refund == 0.0);
+		CHECK(payment.savings == charged);
+		CHECK(payment.debited() == payment.credited());
+		CHECK(payment.credited()
+			== requested.credited() - Money::from_ticks(1));
+	}
 }

@@ -17,11 +17,14 @@
 #include "../../investment_endogenous.h"
 #include "../../investment_industry.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 #include "production_internal.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,7 +71,7 @@ Group* industry_owner_group(WorldState& ws, const Building& building) {
 double industry_owner_cash(const WorldState& ws, const City& city,
 		const Building& building, bool exclude_reopen_credit = false) {
 	if (building.owner == "state") {
-		return std::max(0.0, city.government_budget);
+		return std::max(0.0, port_to_double(city.government_budget));
 	}
 	if (building.owner == "private") {
 		return std::max(0.0, city.firm_liquidity());
@@ -231,16 +234,16 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 		return 0.0;
 	}
 	if (building.owner == "state") {
-		const double paid = std::min(amount,
-			std::max(0.0, city.government_budget));
-		city.government_budget -= paid;
-		return paid;
+		// B4: contador pela porta unica (ticks) - a contraparte credita o
+		// MESMO valor (conservacao exata no fecho).
+		return treasury::take_budget(city, amount);
 	}
 	if (building.owner == "private") {
-		const double paid = std::min(amount,
+		const double want = std::min(amount,
 			std::max(0.0, city.firm_liquidity()));
-		city.firm_pay(paid);
-		return paid;
+		// D-139 (leva 1): devolve o EFETIVO (ticks) para o chamador creditar
+		// exatamente o que saiu do caixa da cidade.
+		return city.firm_pay(want);
 	}
 	Group* group = industry_owner_group(ws, building);
 	if (group == nullptr) {
@@ -251,8 +254,11 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 	// exatamente o que pode sair, entao o debito nunca deixa o caixa negativo.
 	const double paid = std::min(amount,
 		std::max(0.0, group->spendable_cash()));
-	group->pay_cash(paid);
-	return paid;
+	// D-139 (leva 2): devolve o EFETIVO de `pay_cash` (floor do claim/caixa).
+	// Antes o `paid` NAO quantizado ia para o chamador, que creditava o servico
+	// da cidade pelo valor pedido: cada manutencao/investimento de dono grupo
+	// criava ate 1 tick de dinheiro na ponta da cidade.
+	return group->pay_cash(paid);
 }
 
 // §12.3.1/§12.3.2 (R6): portao e dimensionamento do credito de CAPACIDADE.
@@ -295,7 +301,8 @@ bool industry_try_reopen_credit(WorldState& ws, City& city,
 	}
 	// Dimensionamento (§12.3.2): custo de reabertura + giro (60 d, capado por
 	// 50% do ativo), descontado o caixa disponivel.
-	const double daily_cost = std::max(0.0, building.opex)
+	const double daily_cost = std::max(0.0,
+		port_to_double(building.opex))
 		+ std::max(0.0, building.jobs) * std::max(0.0, building.wage);
 	double working = std::max(0.0, ws.crisis.credit_working_days)
 		* daily_cost;
@@ -547,19 +554,23 @@ void SimCore::industry_investment_observe(City& city) {
 			building.reopen_signal_days = signaled
 				? building.reopen_signal_days + 1 : 0;
 		}
-		const double costs = building.paid_wages + building.paid_opex
-			+ building.input_value + building.maintenance_cost_today;
+		const double costs = port_to_double(building.paid_wages)
+			+ port_to_double(building.paid_opex)
+			+ port_to_double(building.input_value)
+			+ building.maintenance_cost_today;
 		const double owner_cash = industry_owner_cash(ws_, city, building);
 		const double headroom = investment_industry::book_headroom(
-			costs, building.revenue, owner_cash);
+			costs, port_to_double(building.revenue), owner_cash);
 		city.industry_t16_headroom = headroom;
 		if (!investment_industry::book_within_revenue_cash(costs,
-				building.revenue, owner_cash)) {
+				port_to_double(building.revenue), owner_cash)) {
 			++city.industry_t16_violations;
 		}
 		const double sample = investment_endogenous::margin_sample(
-			building.revenue, building.paid_wages, building.input_value,
-			building.paid_opex, building.maintenance_cost_today);
+			port_to_double(building.revenue),
+			port_to_double(building.paid_wages),
+			port_to_double(building.input_value),
+			port_to_double(building.paid_opex), building.maintenance_cost_today);
 		if (std::isfinite(sample)) {
 			if (building.margin_obs == 0) {
 				building.margin_ema = sample;
@@ -576,7 +587,7 @@ void SimCore::industry_investment_observe(City& city) {
 		// D-FB2-03: livro do mes da INDUSTRIA (positivo ou negativo; o
 		// orcamento mensal usa max(0, profit_month)).
 		if (investment_industry::is_industrial(building)) {
-			city.industry_profit_month += building.profit;
+			city.industry_profit_month += port_to_double(building.profit);
 		}
 		// D-FB2-09/D-083: ociosidade de mina sem trabalhador entra no caminho
 		// ociosidade -> hibernacao ANTES do relogio de falencia D-126.
@@ -663,6 +674,19 @@ void SimCore::industry_investment_monthly(City& city) {
 	}
 	const std::vector<int>& indexes = ws_.buildings_by_city[city_index];
 
+	// D-139 (leva 4): marcos EXATOS (int64) do fechamento industrial, para
+	// localizar qual sub-bloco nao fecha a troca de dinheiro (so' leitura).
+	const bool ind_trace = std::getenv("OGS_ACCOUNTING_TRACE") != nullptr;
+	const auto ind_mark = [&](const char* mark) {
+		if (!ind_trace) {
+			return;
+		}
+		std::fprintf(stdout,
+			"[ind-mark] day=%d city=%s mark=%s ticks=%lld\n",
+			ws_.day, city.id.c_str(), mark,
+			static_cast<long long>(audit_money_ticks(false).ticks));
+	};
+
 	// 1. Depreciacao e manutencao (D-FB2-07). A baixa e' contabil (nao e'
 	// dinheiro); a manutencao paga sai do caixa do dono e vira receita de
 	// servico (conservada). Sem caixa, o ativo decai 2x e acumula loss_days.
@@ -677,8 +701,12 @@ void SimCore::industry_investment_monthly(City& city) {
 		if (cpc <= 0.0 || building.capacity <= 1e-9) {
 			continue;
 		}
-		building.capital_stock = investment_industry::capital_stock(
-			building.capital_stock, building.capacity, cpc);
+		// B3: a depreciacao continua em `double`; o valor de reposicao e'
+		// gravado pela porta (uma quantizacao por mes de planta).
+		building.capital_stock = port_to_money(
+			investment_industry::capital_stock(
+				port_to_double(building.capital_stock), building.capacity,
+				cpc));
 		const double rate = investment_industry::depreciation_rate(building);
 		const double maintenance = investment_industry::maintenance_cost(
 			building.capacity, cpc, rate);
@@ -687,13 +715,39 @@ void SimCore::industry_investment_monthly(City& city) {
 			// §12.3.6(d): a manutencao nao enxerga o caixa do credito de
 			// reabertura do dia (ele e' earmark da reabertura).
 			const double cash = industry_owner_cash(ws_, city, building, true);
-			if (cash + 1e-9 >= maintenance) {
+			// D-139 (leva 2): o caixa do dono chega aqui quantizado em ticks
+			// (`Money`) e a manutencao carrega a fracao sub-tick do mes. O gate
+			// usa a MESMA tolerancia de 1 tick da aprovacao abaixo - sem isso o
+			// caixa "justo" era recusado antes mesmo do debito (a planta perdia
+			// a capacidade do mes e nada era cobrado).
+			if (cash + 1.0 / static_cast<double>(kMoneyScale)
+					>= maintenance) {
 				const double debited = industry_debit_owner(
 					ws_, city, building, maintenance);
-				if (debited + 1e-9 >= maintenance) {
-					city.service_receive(debited);
-					paid = true;
+				if (ind_trace && debited > 0.0
+						&& debited + 1.0 / static_cast<double>(
+							kMoneyScale) < maintenance) {
+					// So' o caso da borda: o efetivo ficou >= 1 tick abaixo e a
+					// manutencao nao conta como paga (mas o credito acontece).
+					std::fprintf(stdout,
+						"[ind-maint] day=%d city=%s building=%s"
+						" owner=%s maintenance=%.9f debited=%.9f\n",
+						ws_.day, city.id.c_str(), building.id.c_str(),
+						building.owner.c_str(), maintenance, debited);
 				}
+				// D-139 (leva 4): o setor recebe SEMPRE o que saiu do dono.
+				// Antes, quando o efetivo ficava >= 1 tick abaixo do pedido (a
+				// liquidez do grupo/dono nao cobre o claim inteiro), o credito
+				// era PULADO e o debito virava dinheiro DESTRUIDO (sonda 8 d:
+				// -4 ticks em LSO-MAP no dia 7, -2 em CAN-HAP no dia 8, os
+				// dois no fechamento mensal industrial). A manutencao conta
+				// como PAGA so' quando o efetivo cobre o pedido (mesma
+				// tolerancia de 1 tick das outras portas).
+				if (debited > 0.0) {
+					city.service_receive(debited);
+				}
+				paid = debited
+					+ 1.0 / static_cast<double>(kMoneyScale) >= maintenance;
 			}
 		}
 		if (!paid && maintenance > 1e-9) {
@@ -716,10 +770,11 @@ void SimCore::industry_investment_monthly(City& city) {
 		const double old_capacity = std::max(1e-9, building.capacity);
 		const investment_endogenous::Depreciation depreciation =
 			investment_endogenous::depreciate(building.capacity,
-				building.capital_stock, rate,
+				port_to_double(building.capital_stock), rate,
 				kIndustryInvestmentMinCapacity, paid);
 		building.capacity = depreciation.capacity;
-		building.capital_stock = depreciation.capital_left;
+		building.capital_stock =
+			port_to_money(depreciation.capital_left);
 		building.jobs *= building.capacity / old_capacity;
 		building.workers = std::min(building.workers, building.jobs);
 		city.industry_depreciation_month += depreciation.writeoff;
@@ -728,6 +783,7 @@ void SimCore::industry_investment_monthly(City& city) {
 	// A baixa do mes e' custo nao monetario: ela reduz o dividendo no proximo
 	// fechamento contabil ate' ser consumida (phase_accounting).
 	city.industry_depreciation_due += city.industry_depreciation_month;
+	ind_mark("maintenance");
 
 	// 2. Saida D-FB2-08: -5% por 6 meses -> encolhe 10%/mes -> hiberna/fecha
 	// abaixo do piso. A divida segue com o tomador (o C6 e' quem provisiona).
@@ -781,9 +837,12 @@ void SimCore::industry_investment_monthly(City& city) {
 			}
 			investment_endogenous::add_layoffs(city.pop, released, mix);
 		}
-		building.capital_stock *= (1.0 - kIndustryInvestmentShrinkRate);
+		building.capital_stock = port_to_money(
+			port_to_double(building.capital_stock)
+				* (1.0 - kIndustryInvestmentShrinkRate));
 		if (investment_industry::should_close(building.capacity,
-				building.capital_stock, kIndustryInvestmentMinCapacity)) {
+				port_to_double(building.capital_stock),
+				kIndustryInvestmentMinCapacity)) {
 			if (building.strategic || sole_supplier) {
 				crisis::mothball(ws_, *this, city.id, building.id, nullptr);
 			} else {
@@ -829,7 +888,7 @@ void SimCore::industry_investment_monthly(City& city) {
 		const Market& market = city.markets[building.output_product];
 		const double demand = std::max(market.desired, market.demand);
 		const double unit = building.capacity > 1e-9
-			? (std::max(0.0, building.opex)
+			? (std::max(0.0, port_to_double(building.opex))
 				+ std::max(0.0, building.jobs)
 					* std::max(0.0, building.wage))
 				/ building.capacity
@@ -864,7 +923,9 @@ void SimCore::industry_investment_monthly(City& city) {
 		// travado pela reserva antes da reabertura — o portao o soma.
 		const double gate_cash = industry_owner_cash(ws_, city, building)
 			+ industry_reopen_credit_today(ws_, building);
-		if (gate_cash + 1e-9 >= reopen_cost) {
+		// B5a: 1 tick cobre o arredondamento entre caixa (double) e o custo.
+		if (gate_cash + 1.0 / static_cast<double>(kMoneyScale)
+				>= reopen_cost) {
 			if (crisis::reopen(ws_, *this, city.id, building.id, nullptr)) {
 				building.hibernated_by_b2 = false;
 			}
@@ -904,8 +965,8 @@ void SimCore::industry_investment_monthly(City& city) {
 				continue;
 			}
 			const double spendable = industry_owner_cash(ws_, city, building);
-			if (spendable + industry_reopen_credit_today(ws_, building) + 1e-9
-					>= candidate.cost) {
+			if (spendable + industry_reopen_credit_today(ws_, building)
+					+ 1.0 / static_cast<double>(kMoneyScale) >= candidate.cost) {
 				if (crisis::reopen(ws_, *this, city.id, building.id,
 						nullptr)) {
 					building.hibernated_by_b2 = false;
@@ -930,6 +991,7 @@ void SimCore::industry_investment_monthly(City& city) {
 	}
 
 	// 3. Orcamento do mes (D-FB2-05/06): retencao x lucro industrial positivo.
+	ind_mark("reopen");
 	const double budget = investment_endogenous::monthly_budget(
 		city.industry_profit_month, kIndustryInvestmentRetention);
 	city.industry_profit_month = 0.0;
@@ -1079,6 +1141,7 @@ void SimCore::industry_investment_monthly(City& city) {
 		industry_start_project(city, candidate.index, candidate.capacity,
 			candidate.capital);
 	}
+	ind_mark("invest");
 }
 
 void SimCore::industry_start_project(City& city, int building_index,
@@ -1098,7 +1161,7 @@ void SimCore::industry_start_project(City& city, int building_index,
 	}
 	const double food_reserve = city_food_reserve(city);
 	const double savings_surplus = std::max(0.0,
-		city.pop.savings - food_reserve);
+		port_to_double(city.pop.savings) - food_reserve);
 	// §12.3.6(d): a expansao do mes nao pode desviar o caixa do credito de
 	// reabertura do proprio dia (earmark da reabertura).
 	const double cash_available = industry_owner_cash(ws_, city, building, true);
@@ -1119,7 +1182,8 @@ void SimCore::industry_start_project(City& city, int building_index,
 				ok = bank::lend(ws_, group->id, requested, &granted, &error);
 			}
 		}
-		if (!ok || granted + 1e-9 < requested) {
+		// B5a: o ledger grava ticks; ate' 1 tick nao e' credito parcial.
+		if (!ok || granted + 1.0 / static_cast<double>(kMoneyScale) < requested) {
 			// Parcial/sem credito: o dinheiro eventualmente concedido fica no
 			// caixa do tomador e entra no funding do mes seguinte. Nada de
 			// ativo sem custo nem reserva criada.
@@ -1133,13 +1197,49 @@ void SimCore::industry_start_project(City& city, int building_index,
 	const double owner_debit = plan.cash + plan.credit;
 	const double paid = industry_debit_owner(ws_, city, building,
 		owner_debit);
-	if (paid + 1e-9 < owner_debit) {
+	if (paid + 1.0 / static_cast<double>(kMoneyScale) < owner_debit) {
+		if (std::getenv("OGS_ACCOUNTING_TRACE") != nullptr) {
+			std::fprintf(stdout,
+				"[ind-reject] day=%d city=%s building=%s owner=%s"
+				" paid=%.9f debit=%.9f\n",
+				ws_.day, city.id.c_str(), building.id.c_str(),
+				building.owner.c_str(), paid, owner_debit);
+		}
+		// D-139 (leva 4): o credito parcial NUNCA some - volta ao MESMO dono
+		// (mesma borda do `crisis::reopen`). Antes a recusa deixava o debito
+		// ja' feito sem contraparte (dinheiro destruido).
+		if (paid > 0.0) {
+			const Money refund = port_to_money(paid);
+			if (building.owner == "state") {
+				city.government_budget += refund;
+			} else if (building.owner == "private") {
+				city.firm_receive(port_to_double(refund));
+			} else {
+				Group* owner = industry_owner_group(ws_, building);
+				if (owner != nullptr) {
+					owner->cash += refund;
+				} else {
+					city.firm_receive(port_to_double(refund));
+				}
+			}
+		}
 		industry_note(city,
 			investment_endogenous::Reject::kAffordableLow);
 		return;
 	}
+	// D-139 (leva 4): a poupanca das familias que fecha o funding e' custo da
+	// obra, como no capex de servicos (FB b1). Antes o debito das familias
+	// era executado e NAO ia a fundo nenhum: o `total_cost` valia so'
+	// `cash + credito` e a poupanca era DESTRUIDA (sonda 8 d: -4 ticks em
+	// LSO-MAP no dia 7 e -2 em CAN-HAP no dia 8, os dois no fechamento mensal
+	// industrial). Quantiza UMA vez e leva o EFETIVO para o orcamento da obra,
+	// que o `add_construction_project` reparte em terra + fundo reservado.
+	Money savings_money = Money{};
 	if (plan.savings > 0.0) {
-		charge_households(city.pop, plan.savings);
+		// B2: a familia paga pela porta das familias (o efetivo pode ser
+		// limitado ao caixa; aqui o gate acima ja' garantiu a folga).
+		savings_money = charge_households(city.pop,
+			port_to_money(plan.savings));
 	}
 	ConstructionProject project;
 	project.id = building.id + "-FB2";
@@ -1160,11 +1260,14 @@ void SimCore::industry_start_project(City& city, int building_index,
 		/ std::max(1e-9, building.capacity);
 	project.jobs = building.jobs * scale;
 	project.wage = building.wage;
-	project.opex = building.opex * scale;
+	project.opex = port_to_double(building.opex) * scale;
 	project.expand_existing = true;
 	project.industry_expansion = true;
 	project.kind = CONSTRUCTION_BUILDING;
-	project.total_cost = capital;
+	// B3: o orcamento da obra e' o EFETIVO debitado do dono MAIS a poupanca
+	// das familias que entrou no funding (mesmo `Money` que saiu de cada
+	// pagador): nada e' criado nem destruido.
+	project.total_cost = port_to_money(paid) + savings_money;
 	project.duration_days = kServiceInvestmentBuildDays;
 	project.created_day = ws_.day;
 	add_construction_project(project);

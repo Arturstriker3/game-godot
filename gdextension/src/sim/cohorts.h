@@ -369,13 +369,15 @@ inline void sync_people(std::vector<CohortCell>& cells,
 
 // A poupança da célula é a projeção da poupança do estrato (R5a). O resíduo
 // vai para a célula mais populosa do estrato, então `Σ células == Σ estrato`.
+// B1: a fonte e' dinheiro (ticks) e a projeção converte UMA vez por estrato.
 inline void sync_savings(std::vector<CohortCell>& cells,
-		const double* stratum_savings) {
+		const Money* stratum_savings) {
 	if (cells.size() != static_cast<std::size_t>(kCohortCells)) {
 		return;
 	}
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double total = std::max(0.0, stratum_savings[s]);
+		const double total = std::max(Money{}, stratum_savings[s])
+			.to_units_double();
 		double people = stratum_total(cells, s);
 		double assigned = 0.0;
 		int largest = 0;

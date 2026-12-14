@@ -55,13 +55,13 @@ void SimCore::phase_labor() {
 				// D-099: a fazenda com plano paga o opex só até o que a safra
 				// cobre (mesmo fator da folha) — a decisão é a folha/opex
 				// REDUZIDOS, nunca dinheiro criado.
-				const double daily_cost = building.opex
+				const double daily_cost = port_to_double(building.opex)
 					* opex_factor(city, building) * operating
 					+ building.jobs * building.wage * operating;
 				const double liquidity = crop_liquidity_factor(city, building,
 					daily_cost);
-				opex_total += building.opex * opex_factor(city, building)
-					* operating * liquidity;
+				opex_total += port_to_double(building.opex)
+					* opex_factor(city, building) * operating * liquidity;
 			}
 			labor_day(city);
 			// Opex é comprado de serviços domésticos (manutenção, energia), não é
@@ -70,21 +70,45 @@ void SimCore::phase_labor() {
 			const double opex_available = std::max(0.0, city.firm_liquidity());
 			const double opex_scale = opex_total > opex_available
 				? (opex_total > 0.0 ? opex_available / opex_total : 1.0) : 1.0;
+			// B3: o opex e' quantizado UMA vez no debito da firma e a MESMA
+			// fatia entra no servico (recebedor) e no livro de cada planta
+			// (rateio por maior-resto dos pesos ja' calculados).
+			std::vector<int> opex_buildings;
+			std::vector<double> opex_weights;
 			for (const int bi : local_buildings) {
 				Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
 				const double operating = operating_of(city, building);
-				const double daily_cost = building.opex
+				const double daily_cost = port_to_double(building.opex)
 					* opex_factor(city, building) * operating
 					+ building.jobs * building.wage * operating;
 				const double liquidity = crop_liquidity_factor(city, building,
 					daily_cost);
-				building.paid_opex = building.opex * opex_factor(city, building)
+				const double weight = port_to_double(building.opex)
+					* opex_factor(city, building)
 					* operating * opex_scale * liquidity;
+				building.paid_opex = Money{};
+				if (weight > 0.0) {
+					opex_buildings.push_back(bi);
+					opex_weights.push_back(weight);
+				}
 			}
 			const double paid_opex = opex_total * opex_scale;
-			const double opex_paid = city.firm_pay(paid_opex);
-			city.service_receive(opex_paid);
-			city.opex_revenue = opex_paid;
+			const Money opex_ticks = port_to_money_bounded(paid_opex,
+				opex_available);
+			const double opex_paid = city.firm_pay(
+				port_to_double(opex_ticks));
+			const Money opex_moved = port_to_money(opex_paid);
+			if (!opex_weights.empty()) {
+				const std::vector<Money> parts = split_largest_remainder(
+					opex_moved, opex_weights);
+				for (std::size_t slot = 0; slot < opex_buildings.size();
+						++slot) {
+					ws_.buildings[static_cast<std::size_t>(
+						opex_buildings[slot])].paid_opex = parts[slot];
+				}
+			}
+			city.service_receive(port_to_double(opex_moved));
+			city.opex_revenue = port_to_double(opex_moved);
 			// ESCALA leva 4 / H4 (D-ESC-15): o seed re-ancorou o pool
 			// nao-familias na receita de servico; aqui o B2B e' mantido no alvo
 			// enquanto a liquidez das firmas sustentar. E' transferencia
@@ -131,7 +155,7 @@ void SimCore::phase_labor() {
 			// `bank_id` fica vazio e a competicao/publico decide como antes.
 			std::string creditor;
 			for (const BankLoan& claim : city.firm_debt_claims) {
-				if (claim.principal + claim.arrears > 1e-9) {
+				if (port_to_double(claim.principal) + claim.arrears > 1e-9) {
 					creditor = claim.bank_id;
 					break;
 				}
@@ -141,13 +165,14 @@ void SimCore::phase_labor() {
 				if (building.bankrupt) {
 					continue;
 				}
-				const double paid = std::max(0.0, building.paid_wages)
-					+ std::max(0.0, building.paid_opex);
+				const double paid = std::max(0.0,
+					port_to_double(building.paid_wages))
+					+ std::max(0.0, port_to_double(building.paid_opex));
 				if (paid <= 1e-12) {
 					continue;
 				}
 				const double operating = operating_of(city, building);
-				const double daily_cost = building.opex
+				const double daily_cost = port_to_double(building.opex)
 					* opex_factor(city, building) * operating
 					+ building.jobs * building.wage * operating;
 				const double liquidity = crop_liquidity_factor(city, building,
@@ -156,17 +181,22 @@ void SimCore::phase_labor() {
 					continue;
 				}
 				const double interest = paid * rate * span;
-				const double take = std::min(interest,
+				// B7: o juro do envelope e' dinheiro — quantiza UMA vez em
+				// ticks e limita ao floor do teto externo do setor
+				// (port_to_money_bounded). O banco credita o MESMO `Money` e o
+				// tomador debita exatamente o efetivo creditado.
+				const Money interest_want = port_to_money_bounded(interest,
 					city.firm_external_room_request(interest));
-				if (take <= 1e-12) {
+				if (interest_want.ticks <= 0) {
 					continue;
 				}
-				const double credited = bank::receive_harvest_interest(ws_,
-					city.nation, take, creditor);
-				if (credited <= 0.0) {
+				const Money credited = bank::receive_harvest_interest(ws_,
+					city.nation, interest_want, creditor);
+				if (credited.ticks <= 0) {
 					continue;
 				}
-				city.firm_external_pay(credited, City::kR1Finance);
+				city.firm_external_pay(port_to_double(credited),
+					City::kR1Finance);
 			}
 		}
 	}
@@ -306,7 +336,8 @@ void SimCore::update_sector_employment(City& city) {
 				// Valor adicionado do dia da planta secundária (receita menos
 				// insumos, como no PIB da cidade).
 				industry_va += std::max(0.0,
-					building.revenue - building.input_value);
+					port_to_double(building.revenue)
+						- port_to_double(building.input_value));
 				continue;
 			}
 			for (const int food : ws_.food_products) {
@@ -926,7 +957,7 @@ double SimCore::labor_day(City& city) {
 			}
 			const double crop_liquidity = crop_liquidity_factor(city, building,
 				building.jobs * plant_payroll * operating
-				+ building.opex * operating);
+				+ port_to_double(building.opex) * operating);
 			buildings_payroll += building.jobs * plant_payroll * operating
 				* crop_liquidity;
 		}
@@ -951,11 +982,13 @@ double SimCore::labor_day(City& city) {
 	for (int level = 0; level < kEducationLevels; ++level) {
 		pop.employed += pop.employed_by_level[level];
 		pop.unemployed += pop.unemployed_by_level[level];
-		pop.wage_income_by_level[level] = 0.0;
+		pop.wage_income_by_level[level] = Money{};
+		double level_income = 0.0;
 		for (int slot = 0; slot < kEducationLevels; ++slot) {
-			pop.wage_income_by_level[level] += assigned[level][slot]
+			level_income += assigned[level][slot]
 				* pop.wage_by_level[slot];
 		}
+		pop.wage_income_by_level[level] = port_to_money(level_income);
 	}
 	pop.dependents = std::max(0.0, pop.population - pop.labor_force);
 	// R6b (rework.services_demand): com a vaga de servico vindo da DEMANDA, a
@@ -970,9 +1003,9 @@ double SimCore::labor_day(City& city) {
 		const double service_income_jobs = std::max(0.0,
 			city.service_jobs - service_posted_total) * service_power;
 		for (int level = 0; level < kEducationLevels; ++level) {
-			pop.wage_income_by_level[level] += service_income_jobs
-				* kLaborServiceMix[level] * fill[level]
-				* pop.wage_by_level[level];
+			pop.wage_income_by_level[level] += port_to_money(
+				service_income_jobs * kLaborServiceMix[level] * fill[level]
+				* pop.wage_by_level[level]);
 		}
 	}
 	// F9: decompõe o emprego do dia em agro/indústria/serviços + informalidade.
@@ -993,6 +1026,11 @@ double SimCore::labor_day(City& city) {
 	// deixa de receber permanece no caixa de quem pagou (conservação).
 	pop.informal_crisis_factor = std::clamp(
 		1.0 - (1.0 - pay_scale) * kInformalCrisisSensitivity, 0.0, 1.0);
+	// B3: a folha da firma e' quantizada UMA vez no debito; a MESMA fatia
+	// e' rateada entre as plantas (maior-resto) para o livro de cada uma
+	// somar exatamente o que saiu do caixa.
+	std::vector<int> payroll_buildings;
+	std::vector<double> payroll_weights;
 	if (city_index < ws_.buildings_by_city.size()) {
 		for (const int bi : ws_.buildings_by_city[city_index]) {
 			Building& building = ws_.buildings[static_cast<std::size_t>(bi)];
@@ -1007,15 +1045,21 @@ double SimCore::labor_day(City& city) {
 			if (building.recipe >= 0 || building.input_product >= 0) {
 				operating *= std::clamp(city.power_industry_factor, 0.0, 1.0);
 			}
-			building.paid_wages =
+			const double paid_wages_units =
 				building.jobs * plant_payroll * operating * pay_scale;
 			// D-099: a fazenda com plano paga só o que a safra cobre (fator da
 			// lavoura em pé/estoque). Vale sobre a folha já limitada pelo
 			// caixa da cidade — dinheiro continua conservado.
 			const double crop_liquidity = crop_liquidity_factor(city, building,
 				building.jobs * plant_payroll * operating
-				+ building.opex * operating);
-			building.paid_wages *= crop_liquidity;
+				+ port_to_double(building.opex) * operating);
+			const double paid_wages_final = paid_wages_units
+				* crop_liquidity;
+			building.paid_wages = Money{};
+			if (paid_wages_final > 0.0) {
+				payroll_buildings.push_back(bi);
+				payroll_weights.push_back(paid_wages_final);
+			}
 			// C1: a folha DEVIDA do dia (já com a redução da safra da D-099) e
 			// o que o caixa não cobriu. Essa diferença é SALÁRIO ATRASADO —
 			// passivo da firma e ativo das famílias. A folha reduzida pela
@@ -1030,10 +1074,10 @@ double SimCore::labor_day(City& city) {
 			if (pay_scale < 1.0) {
 				const double due_wages = building.jobs * plant_payroll
 					* operating * crop_liquidity;
-				building.wage_arrears = std::max(0.0,
-					due_wages - building.paid_wages);
+				building.wage_arrears = port_to_money(
+					std::max(0.0, due_wages - paid_wages_final));
 			} else {
-				building.wage_arrears = 0.0;
+				building.wage_arrears = Money{};
 			}
 		}
 	}
@@ -1046,7 +1090,19 @@ double SimCore::labor_day(City& city) {
 	// cheio e o pagamento conjunto excederia o caixa. Desligado (default), os
 	// caixas sao separados e nenhum numero muda com a antecipacao.
 	const double firm_payroll = buildings_payroll * pay_scale;
-	city.firm_pay(firm_payroll, City::kR1Wages);
+	const Money payroll_ticks = port_to_money_bounded(firm_payroll,
+		firm_available);
+	const double payroll_paid = city.firm_pay(
+		port_to_double(payroll_ticks), City::kR1Wages);
+	const Money payroll_moved = port_to_money(payroll_paid);
+	if (!payroll_weights.empty()) {
+		const std::vector<Money> parts = split_largest_remainder(
+			payroll_moved, payroll_weights);
+		for (std::size_t slot = 0; slot < payroll_buildings.size(); ++slot) {
+			ws_.buildings[static_cast<std::size_t>(
+				payroll_buildings[slot])].paid_wages = parts[slot];
+		}
+	}
 	const double full_service_bill = city.service_jobs * service_power
 		* service_payroll_per_job;
 	// QA t16 (D-FB-13, ressalva do verificador): assert de que a folha de
@@ -1070,17 +1126,27 @@ double SimCore::labor_day(City& city) {
 	}
 	const double paid_service_bill = std::min(full_service_bill,
 		std::max(0.0, city.service_liquidity()));
+	// B1 (vazamento residual): o setor de servicos debita o MESMO `Money`
+	// que sera' creditado as familias. Antes o debito era o `double` cru e o
+	// credito quantizava a soma, criando ate um tick por cidade por dia.
+	const Money service_money = port_to_money_bounded(paid_service_bill,
+		city.service_liquidity());
+	const double service_paid = city.service_pay(
+		port_to_double(service_money), City::kR1Wages);
+	const Money service_moved = port_to_money(service_paid);
 	// C1: atraso da folha do setor de serviços (caixa insuficiente) — passivo
 	// das firmas de serviço e ativo das famílias. Vale a mesma regra do
 	// período corrente (substitui o do dia anterior). O pagamento não muda.
 	{
-		const double service_arrears = full_service_bill - paid_service_bill;
-		city.service_wage_arrears = std::max(0.0, service_arrears);
+		const double service_arrears = full_service_bill
+			- port_to_double(service_moved);
+		city.service_wage_arrears = port_to_money(
+			std::max(0.0, service_arrears));
 	}
 	// C1: o "a pagar" das famílias é a soma das folhas não pagas do período
 	// (plantas + serviços). Recalculado aqui — não é um segundo acumulador.
 	{
-		double households_arrears = city.service_wage_arrears;
+		Money households_arrears = city.service_wage_arrears;
 		if (city_index < ws_.buildings_by_city.size()) {
 			for (const int bi : ws_.buildings_by_city[city_index]) {
 				households_arrears += ws_.buildings[static_cast<std::size_t>(bi)]
@@ -1102,20 +1168,29 @@ double SimCore::labor_day(City& city) {
 	city.service_wage = std::min(
 		std::max(0.0, city.service_wage), ws_.service_wage_max);
 	city.service_wage_bill = paid_service_bill;
-	const double paid_total = buildings_full_payroll * pay_scale
-		+ paid_service_bill;
-	// A renda por nível é a folha CHEIA por nível, escalada pela mesma fração
-	// efetivamente paga (liquidez + teto do caixa de serviços).
-	const double full_level_total = pop.wage_income_by_level[0]
-		+ pop.wage_income_by_level[1] + pop.wage_income_by_level[2];
-	const double paid_ratio = full_level_total > 1e-12
-		? std::clamp(paid_total / full_level_total, 0.0, 1.0) : 0.0;
+	// A renda por nível é a folha CHEIA por nível. B1: o total efetivo e' a
+	// soma dos DOIS `Money` efetivamente debitados (firmas + servicos) e o
+	// rateio por maior-resto fecha a soma EXATA; nenhuma segunda quantizacao.
+	Money full_level_money = Money{};
 	for (int level = 0; level < kEducationLevels; ++level) {
-		pop.wage_income_by_level[level] *= paid_ratio;
+		full_level_money += std::max(Money{}, pop.wage_income_by_level[level]);
 	}
-	pop.wage_income = pop.wage_income_by_level[0]
-		+ pop.wage_income_by_level[1] + pop.wage_income_by_level[2];
-	city.service_pay(paid_service_bill, City::kR1Wages);
+	const Money paid_levels = payroll_moved + service_moved;
+	std::vector<double> level_weights(kEducationLevels, 0.0);
+	for (int level = 0; level < kEducationLevels; ++level) {
+		level_weights[static_cast<std::size_t>(level)] =
+			std::max(Money{}, pop.wage_income_by_level[level])
+				.to_units_double();
+	}
+	const std::vector<Money> level_parts =
+		split_largest_remainder(paid_levels, level_weights);
+	Money wage_total = Money{};
+	for (int level = 0; level < kEducationLevels; ++level) {
+		pop.wage_income_by_level[level] =
+			level_parts[static_cast<std::size_t>(level)];
+		wage_total += pop.wage_income_by_level[level];
+	}
+	pop.wage_income = wage_total.to_units_double();
 	// R6c: reconcilia o estoque informal com o desemprego final do dia
 	// (hires reduzem o pool na mesma fracao; separacoes novas entram no bin
 	// 0-3). Sem a flag, nenhuma linha roda e o dia e' o de hoje.

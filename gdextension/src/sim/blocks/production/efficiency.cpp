@@ -409,8 +409,12 @@ void SimCore::phase_efficiency() {
 						market.stock = std::max(0.0, market.stock - demand);
 						market.demand += demand;
 						market.sold += demand;
-						city.revenue_by_product[fuel] += demand * unit;
-						building.input_value += demand * unit;
+						// B3: o combustivel do equipamento entra na receita do
+						// fornecedor e no custo da planta pelo MESMO Money.
+						const Money fuel_value =
+							port_to_money(demand * unit);
+						city.revenue_by_product[fuel] += fuel_value;
+						building.input_value += fuel_value;
 					}
 				}
 				building.equipment_active = active;

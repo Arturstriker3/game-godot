@@ -120,9 +120,9 @@ void SimCore::set_regional_cash(bool enabled, int external_subceiling) {
 			city.normalize_subbalances();
 		} else {
 			city.unified_cash = false;
-			city.private_cash = 0.0;
-			city.firm_sub = 0.0;
-			city.service_sub = 0.0;
+			city.private_cash = Money{};
+			city.firm_sub = Money{};
+			city.service_sub = Money{};
 			city.firm_revenue_share = -1.0;
 			city.firm_external_paid_today = 0.0;
 			city.service_external_paid_today = 0.0;
@@ -189,48 +189,54 @@ void SimCore::phase_freight_return() {
 	}
 	const double frac = std::clamp(
 		ws_.transport_cash_return_daily_frac, 0.0, 1.0);
-	if (frac <= 0.0 || ws_.transport_cash <= 0.0) {
+	if (frac <= 0.0 || ws_.transport_cash.ticks <= 0) {
 		return;
 	}
 	// Base de rateio: atividade de frete acumulada por cidade de ORIGEM. Sem
 	// nenhuma atividade medida nao ha como ratear (o estoque fica parado; o
 	// estado e honesto, nunca um rateio igualitario inventado).
+	std::vector<double> weights(ws_.cities.size(), 0.0);
 	double total = 0.0;
-	for (const City& city : ws_.cities) {
-		const auto found = ws_.freight_owner_activity.find(city.id);
+	for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
+		const auto found =
+			ws_.freight_owner_activity.find(ws_.cities[index].id);
 		if (found != ws_.freight_owner_activity.end() && found->second > 0.0) {
+			weights[index] = found->second;
 			total += found->second;
 		}
 	}
 	if (total <= 0.0) {
 		return;
 	}
-	const double budget = std::min(
-		ws_.transport_cash, ws_.transport_cash * frac);
-	double remaining = budget;
-	// Ordem deterministica: o vetor de cidades; o mapa so e consultado.
-	for (City& city : ws_.cities) {
-		if (remaining <= 1e-12) {
-			break;
-		}
-		const auto found = ws_.freight_owner_activity.find(city.id);
-		if (found == ws_.freight_owner_activity.end()) {
+	// BORDA: o orcamento do dia e' uma fracao do vaso em TICKS. A fracao e'
+	// quantizada UMA vez (nanos inteiros) e o produto cai para baixo: a parte
+	// sub-tick fica no vaso, nunca e' inventada. O rateio por maior-resto
+	// entrega a soma EXATA do orcamento (nenhum tick sobra ou some).
+	const std::int64_t frac_nano =
+		static_cast<std::int64_t>(std::llround(frac * 1.0e9));
+	Money budget = Money::from_ticks(static_cast<std::int64_t>(
+		(static_cast<__int128>(ws_.transport_cash.ticks) * frac_nano)
+		/ 1000000000));
+	if (budget.ticks > ws_.transport_cash.ticks) {
+		budget = ws_.transport_cash;
+	}
+	if (budget.ticks <= 0) {
+		return;
+	}
+	const std::vector<Money> parts =
+		split_largest_remainder(budget, weights);
+	for (std::size_t index = 0; index < parts.size(); ++index) {
+		if (parts[index].ticks <= 0) {
 			continue;
 		}
-		const double share = found->second / total;
-		if (share <= 0.0) {
-			continue;
-		}
-		const double paid = std::min(remaining, budget * share);
-		if (paid <= 0.0) {
-			continue;
-		}
+		City& city = ws_.cities[index];
 		// Transferencia estrita: o vaso perde exatamente o que a cidade
-		// recebe; `money_total` nao muda.
-		ws_.transport_cash -= paid;
+		// recebe; `money_total` nao muda. O credito no caixa (ainda `double`,
+		// B5 pendente) recebe o MESMO valor quantizado uma unica vez.
+		const double paid = port_to_double(parts[index]);
+		ws_.transport_cash -= parts[index];
 		city.service_receive(paid);
 		ws_.r3.note_transport_return(city.nation, city.id, paid);
-		remaining -= paid;
 	}
 }
 
@@ -260,9 +266,9 @@ void SimCore::apply_regional_cash_after_load(bool saved_flag,
 			}
 		} else {
 			city.unified_cash = false;
-			city.private_cash = 0.0;
-			city.firm_sub = 0.0;
-			city.service_sub = 0.0;
+			city.private_cash = Money{};
+			city.firm_sub = Money{};
+			city.service_sub = Money{};
 			city.firm_revenue_share = -1.0;
 			city.firm_external_paid_today = 0.0;
 			city.service_external_paid_today = 0.0;
@@ -458,7 +464,7 @@ void SimCore::phase_bank_deposits() {
 }
 
 void SimCore::apply_national_treasury_after_load(bool saved_flag,
-		bool has_saved_flag, const std::map<std::string, double>& saved_balances,
+		bool has_saved_flag, const std::map<std::string, Money>& saved_balances,
 		double collected_total, double spent_total) {
 	const bool was_on = has_saved_flag && saved_flag;
 	bool enabled = has_saved_flag ? saved_flag : ws_.national_treasury;
@@ -475,8 +481,11 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 			// eles viram dinheiro real, sem criar nem destruir total.
 			ws_.nation_treasury = saved_balances;
 			for (auto& row : ws_.nation_treasury) {
-				row.second = std::isfinite(row.second)
-					? std::max(0.0, row.second) : 0.0;
+				// B5a: o saldo vem em ticks; a guarda de finitude roda na
+				// porta (o mapa antigo podia carregar NaN).
+				const double value = port_to_double(row.second);
+				row.second = std::isfinite(value)
+					? port_to_money(std::max(0.0, value)) : Money{};
 			}
 			treasury::drain_to_regions(ws_);
 		}
@@ -489,7 +498,8 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 		// O saldo do Tesouro pode ser NEGATIVO (divida do Estado desde o fix
 		// do vazamento `private_plants`): preservar o sinal conserva o
 		// `money_total` no save/load; zerar criaria dinheiro ao carregar.
-		row.second = std::isfinite(row.second) ? row.second : 0.0;
+		const double value = port_to_double(row.second);
+		row.second = std::isfinite(value) ? port_to_money(value) : Money{};
 	}
 	ws_.treasury_collected_total = std::isfinite(collected_total)
 		? std::max(0.0, collected_total) : 0.0;
@@ -521,14 +531,15 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 		// nos restantes (nada e criado; o Tesouro continua a fonte).
 		if (city.regional_budget_limit_month <= 0.0) {
 			city.regional_budget_limit_month =
-				std::max(0.0, city.government_budget)
+				std::max(0.0, port_to_double(city.government_budget))
 				+ (index < gov_count
-					? std::max(0.0, ws_.city_gov[index].cash) : 0.0);
+					? std::max(0.0,
+						port_to_double(ws_.city_gov[index].cash)) : 0.0);
 		}
 		city.regional_budget_open_services =
-			std::max(0.0, city.government_budget);
+			std::max(0.0, port_to_double(city.government_budget));
 		city.regional_budget_open_works = index < gov_count
-			? std::max(0.0, ws_.city_gov[index].cash) : 0.0;
+			? std::max(0.0, port_to_double(ws_.city_gov[index].cash)) : 0.0;
 	}
 }
 
@@ -672,13 +683,112 @@ void SimCore::rebuild_indexes(bool full) {
 	}
 }
 
-double SimCore::money_total() const {
-	double total = ws_.transport_cash + ws_.foreign_cash + ws_.construction_cash
-		+ ws_.power_cash;
-	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
-	// mundo. OFF fica 0 e a soma nao muda.
+// B4 (diagnostico, so leitura): mesma contagem com a poupanca por ESTRATO no
+// lugar do escalar `pop.savings`. O escalar so' e' recomposto no fecho da
+// renda; no meio do dia os salarios vivem em `pop.stratum_savings[]` e o
+// escalar fica defasado (a diferenca chega a dezenas de milhoes e nao e'
+// dinheiro criado nem destruido). Serve para medir a conservacao em qualquer
+// fronteira de fase; no fecho do dia o valor coincide com `money_total`.
+//
+// MEDICAO (caca de conservacao): a soma e' em TICKS inteiros. Todos os campos
+// monetarios ja' sao `Money`; o unico resto `double` (fundo de obra da
+// prefeitura) e' gravado a partir de ticks e entra por `city_gov::money_ticks`
+// (porta explicita). `extras` fica em 0.0 como campo de compatibilidade.
+double SimCore::audit_money_total() const {
+	const AuditTicks audit = audit_money_ticks(false);
+	return static_cast<double>(audit.ticks) / static_cast<double>(kMoneyScale)
+		+ audit.extras;
+}
+
+SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
+	AuditTicks out;
+	std::int64_t& ticks = out.ticks;
+	out.extras = 0.0;
+	auto add_money = [&ticks](Money amount) { ticks += amount.ticks; };
+	add_money(ws_.transport_cash);
+	add_money(ws_.foreign_cash);
+	add_money(ws_.construction_cash);
+	add_money(ws_.power_cash);
 	for (const PowerPlant& plant : ws_.power_plants) {
-		total += plant.cash;
+		add_money(plant.cash);
+	}
+	// R1b: Tesouro Nacional em ticks (era `treasury::total_balance`, soma
+	// ingenua de doubles).
+	for (const auto& row : ws_.nation_treasury) {
+		add_money(row.second);
+	}
+	for (const City& city : ws_.cities) {
+		add_money(city.pop.savings);
+		// D-139 (leva 1): os caixas do setor privado sao `Money` - somam em
+		// ticks inteiros, sem a fracao sub-tick que a serie de unidades
+		// carregava.
+		if (!ws_.national_treasury) {
+			add_money(city.firm_cash);
+			add_money(city.service_cash);
+			add_money(city.government_budget);
+		} else {
+			add_money(city.private_total_money());
+		}
+		add_money(city.capital_income_next);
+		add_money(city.rent_income_next);
+		add_money(city.region.cash);
+	}
+	for (const Group& group : ws_.groups) {
+		add_money(group.cash);
+	}
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		add_money(company.cash);
+	}
+	for (const auto& row : ws_.banks) {
+		add_money(row.second.cash);
+	}
+	for (const auto& row : ws_.deposit_insurance) {
+		add_money(row.second.fund);
+	}
+	for (const ConstructionProject& project : ws_.construction_projects) {
+		add_money(project.reserved);
+	}
+	add_money(city_gov::money_ticks(ws_));
+	// D-139 (so' quando `inflight`): dinheiro que ja' saiu do pagador e ainda
+	// nao virou poupanca dos quintis - o salario do dia por nivel e por
+	// quintil e a receita informal realizada. Sem essas contas o audit
+	// "perde" o valor entre a folha (labor) e o fecho da renda (income) e a
+	// oscilacao esconde qualquer vazamento de fase.
+	if (inflight) {
+		for (const City& city : ws_.cities) {
+			const Pop& pop = city.pop;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				add_money(pop.wage_income_by_level[level]);
+			}
+			add_money(pop.informal_service_revenue);
+			add_money(city.region.informal_service_revenue);
+		}
+	}
+	// B4: troca o escalar defasado pela soma dos estratos (mesma correcao do
+	// `money_total`; o escalar ja' entrou acima). Os dois sao `Money`: a
+	// correcao e' exata em ticks.
+	for (const City& city : ws_.cities) {
+		const Pop& pop = city.pop;
+		if (!pop.strata_ready) {
+			continue;
+		}
+		ticks -= pop.savings.ticks;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			add_money(std::max(Money{}, pop.stratum_savings[s]));
+		}
+	}
+	return out;
+}
+
+double SimCore::money_total() const {
+	double total = port_to_double(ws_.transport_cash)
+		+ port_to_double(ws_.foreign_cash)
+		+ port_to_double(ws_.construction_cash)
+		+ port_to_double(ws_.power_cash);
+	// B1 (`power_fuel` ON): o caixa proprio de cada usina e' dinheiro do
+	// mundo. OFF fica 0 e a soma nao muda. B6: ticks (porta de display).
+	for (const PowerPlant& plant : ws_.power_plants) {
+		total += port_to_double(plant.cash);
 	}
 	// R1b: o saldo do Tesouro Nacional por nacao e o UNICO caixa publico com a
 	// flag ligada. Os restantes de orcamento regional de servicos
@@ -692,45 +802,105 @@ double SimCore::money_total() const {
 		// A expressão do OFF é a MESMA do mundo anterior, termo a termo: em
 		// debug (sem otimização) reordenar a soma muda ulps e o digest.
 		if (!ws_.national_treasury) {
-			total += city.pop.savings + city.firm_cash + city.service_cash
-			       + city.government_budget + city.capital_income_next
-			       + city.rent_income_next + city.region.cash;
+			total += port_to_double(city.pop.savings)
+			       + port_to_double(city.firm_cash)
+			       + port_to_double(city.service_cash)
+			       + port_to_double(city.government_budget)
+			       + port_to_double(city.capital_income_next)
+			       + port_to_double(city.rent_income_next)
+			       + port_to_double(city.region.cash);
 		} else {
-			total += city.pop.savings + city.private_total()
-			       + city.capital_income_next
-			       + city.rent_income_next + city.region.cash;
+			total += port_to_double(city.pop.savings) + city.private_total()
+			       + port_to_double(city.capital_income_next)
+			       + port_to_double(city.rent_income_next)
+			       + port_to_double(city.region.cash);
 		}
 	}
 	// F9: o caixa dos grupos é dinheiro do mundo (capital retido/dividendos a
 	// pagar). Sem ele, mover lucro da firma para o grupo pareceria destruição.
 	for (const Group& group : ws_.groups) {
-		total += group.cash;
+		total += port_to_double(group.cash);
 	}
 	// Usinas privadas: o caixa da empresa de energia é caixa de dono, como o
 	// do grupo F9. Vazio no OFF; nenhum termo muda no caminho anterior.
 	for (const EnergyCompany& company : ws_.energy_companies) {
-		total += company.cash;
+		total += port_to_double(company.cash);
 	}
 	// C3 (D-107): o caixa do banco agregado também é dinheiro do mundo (lucro
 	// retido do spread e o capital pago pelo Tesouro).
 	for (const auto& row : ws_.banks) {
-		total += row.second.cash;
+		total += port_to_double(row.second.cash);
 	}
 	// C6 (D-114): o fundo de seguro de depósito é dinheiro do mundo (o
 	// prêmio sai do caixa do banco; o pagamento volta como caixa do banco
 	// resolvido). Sem fundo (mundo base) o total é idêntico à C4.
 	for (const auto& row : ws_.deposit_insurance) {
-		total += row.second.fund;
+		total += port_to_double(row.second.fund);
 	}
 	// §15: o fundo reservado de cada obra (capital do investimento debitado no
 	// início) é dinheiro do mundo — soma para a conservação valer entre o débito
 	// (na decisão) e o pagamento incremental (no tick).
 	for (const ConstructionProject& project : ws_.construction_projects) {
-		total += project.reserved;
+		total += port_to_double(project.reserved);
 	}
 	// §19 W2/W3: caixa da prefeitura (inclui aluguel pago a dono público) e
 	// fundo das obras urbanas ainda não pagos — dinheiro do mundo.
 	total += city_gov::money_total(ws_);
+	return total;
+}
+
+std::int64_t SimCore::money_total_ticks() const {
+	// D-140 (QA a): espelho de `money_total()` em TICKS, folha a folha, mesma
+	// ordem e mesmas condicoes (`national_treasury`). Qualquer folha nova em
+	// `money_total` precisa entrar AQUI tambem (o invariante compara este
+	// numero com `cash_residual_ticks()` do balanco).
+	std::int64_t total = 0;
+	const auto add = [&total](std::int64_t amount) {
+		std::int64_t next = 0;
+		if (__builtin_add_overflow(total, amount, &next)) {
+			detail::money_overflow("money_total_ticks");
+		}
+		total = next;
+	};
+	add(ws_.transport_cash.ticks);
+	add(ws_.foreign_cash.ticks);
+	add(ws_.construction_cash.ticks);
+	add(ws_.power_cash.ticks);
+	for (const PowerPlant& plant : ws_.power_plants) {
+		add(plant.cash.ticks);
+	}
+	for (const auto& row : ws_.nation_treasury) {
+		add(row.second.ticks);
+	}
+	for (const City& city : ws_.cities) {
+		add(city.pop.savings.ticks);
+		if (!ws_.national_treasury) {
+			add(city.firm_cash.ticks);
+			add(city.service_cash.ticks);
+			add(city.government_budget.ticks);
+		} else {
+			add(city.private_total_money().ticks);
+		}
+		add(city.capital_income_next.ticks);
+		add(city.rent_income_next.ticks);
+		add(city.region.cash.ticks);
+	}
+	for (const Group& group : ws_.groups) {
+		add(group.cash.ticks);
+	}
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		add(company.cash.ticks);
+	}
+	for (const auto& row : ws_.banks) {
+		add(row.second.cash.ticks);
+	}
+	for (const auto& row : ws_.deposit_insurance) {
+		add(row.second.fund.ticks);
+	}
+	for (const ConstructionProject& project : ws_.construction_projects) {
+		add(project.reserved.ticks);
+	}
+	add(city_gov::money_ticks(ws_).ticks);
 	return total;
 }
 
@@ -743,55 +913,59 @@ void SimCore::debug_money_buckets(const char* label) const {
 	}
 	double plants = 0.0;
 	for (const PowerPlant& plant : ws_.power_plants) {
-		plants += plant.cash;
+		plants += port_to_double(plant.cash);
 	}
 	double savings = 0.0;
 	double private_cash = 0.0;
 	double pending = 0.0;
 	double region_cash = 0.0;
 	for (const City& city : ws_.cities) {
-		savings += city.pop.savings;
+		savings += port_to_double(city.pop.savings);
 		private_cash += city.private_total();
-		pending += city.capital_income_next + city.rent_income_next;
-		region_cash += city.region.cash;
+		pending += port_to_double(city.capital_income_next)
+			+ port_to_double(city.rent_income_next);
+		region_cash += port_to_double(city.region.cash);
 	}
 	double groups = 0.0;
 	for (const Group& group : ws_.groups) {
-		groups += group.cash;
+		groups += port_to_double(group.cash);
 	}
 	double companies = 0.0;
 	for (const EnergyCompany& company : ws_.energy_companies) {
-		companies += company.cash;
+		companies += port_to_double(company.cash);
 	}
 	double banks = 0.0;
+	double bank_deposits = 0.0;
 	for (const auto& row : ws_.banks) {
-		banks += row.second.cash;
+		banks += port_to_double(row.second.cash);
+		bank_deposits += port_to_double(row.second.deposits);
 	}
 	double fund = 0.0;
 	for (const auto& row : ws_.deposit_insurance) {
-		fund += row.second.fund;
+		fund += port_to_double(row.second.fund);
 	}
 	double projects = 0.0;
 	for (const ConstructionProject& project : ws_.construction_projects) {
-		projects += project.reserved;
+		projects += port_to_double(project.reserved);
 	}
 	std::fprintf(stdout,
 		"[bucket-trace] day=%d label=%s total=%.6f transport=%.6f"
 		" foreign=%.6f construction=%.6f power=%.6f plants=%.6f"
 		" treasury=%.6f savings=%.6f private=%.6f pending=%.6f"
 		" region=%.6f groups=%.6f companies=%.6f banks=%.6f fund=%.6f"
-		" projects=%.6f citygov=%.6f\n",
-		ws_.day, label, money_total(), ws_.transport_cash,
-		ws_.foreign_cash, ws_.construction_cash, ws_.power_cash, plants,
+		" projects=%.6f citygov=%.6f deposits=%.6f bank_money=%.6f\n",
+		ws_.day, label, money_total(), port_to_double(ws_.transport_cash),
+		port_to_double(ws_.foreign_cash),
+		port_to_double(ws_.construction_cash),
+		port_to_double(ws_.power_cash), plants,
 		treasury::total_balance(ws_), savings, private_cash, pending,
 		region_cash, groups, companies, banks, fund, projects,
-		city_gov::money_total(ws_));
+		city_gov::money_total(ws_), bank_deposits, ws_.bank_money_today);
 }
-
 double SimCore::m0_total() const {
 	double deposits = 0.0;
 	for (const auto& row : ws_.banks) {
-		deposits += std::max(0.0, row.second.deposits);
+		deposits += std::max(0.0, port_to_double(row.second.deposits));
 	}
 	return money_total() - deposits;
 }
@@ -799,7 +973,8 @@ double SimCore::m0_total() const {
 double SimCore::m0_gross() const { return m0_total(); }
 
 double SimCore::monetary_claims() const {
-	const balance::Ledger book = balance::ledger(ws_, money_total());
+	const balance::Ledger book = balance::ledger(ws_, money_total(),
+		money_total_ticks());
 	return book.monetary_claims;
 }
 
@@ -810,8 +985,8 @@ double SimCore::broad_money() const {
 	double vault = 0.0;
 	double funding = 0.0;
 	for (const auto& row : ws_.banks) {
-		vault += std::max(0.0, row.second.cash);
-		funding += std::max(0.0, row.second.deposits_funding);
+		vault += std::max(0.0, port_to_double(row.second.cash));
+		funding += std::max(0.0, port_to_double(row.second.deposits_funding));
 	}
 	return std::max(0.0, money_total() - vault) + funding;
 }
@@ -971,10 +1146,13 @@ void SimCore::prologue() {
 		snapshot_state(before);
 	}
 	money_before_ = money_total();
+	// D-140 (QA a): o MESMO instante em ticks; o invariante compara exato.
+	money_before_ticks_ = money_total_ticks();
 	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 		std::fprintf(stdout,
-			"[bank-trace] day=%d prologue money_before=%.6f\n",
-			ws_.day, money_before_);
+			"[bank-trace] day=%d prologue money_before=%.6f ticks=%lld\n",
+			ws_.day, money_before_,
+			static_cast<long long>(money_before_ticks_));
 	}
 	// Janela do déficit: abertura do mundo (dia 1) e, depois, o fecho de cada
 	// dia (`monetary::tick` refresca) — um gasto público entre dois dias conta.
@@ -983,17 +1161,19 @@ void SimCore::prologue() {
 			ws_.city_gov.size());
 		for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
 			const City& city = ws_.cities[index];
-			double cash = ws_.national_treasury ? 0.0 : city.government_budget;
+			double cash = ws_.national_treasury ? 0.0
+				: port_to_double(city.government_budget);
 			if (index < gov_count) {
 				const CityGov& gov = ws_.city_gov[index];
 				// O fundo das obras ja iniciadas e dinheiro publico reservado
 				// nos dois modos; o caixa corrente da prefeitura so e dinheiro
 				// no modo OFF.
 				if (!ws_.national_treasury) {
-					cash += std::max(0.0, gov.cash);
+					cash += std::max(0.0, port_to_double(gov.cash));
 				}
 				for (int slot = 0; slot < gov.project_count; ++slot) {
-					cash += std::max(0.0, gov.projects[slot].reserved);
+					cash += std::max(0.0,
+						port_to_double(gov.projects[slot].reserved));
 				}
 			}
 			ws_.gov_cash_open[city.nation] += cash;
@@ -1001,7 +1181,7 @@ void SimCore::prologue() {
 		// R1b: o Tesouro Nacional e o caixa publico da nacao na janela do
 		// deficit (o orcamento regional e limite, nao saldo).
 		for (const auto& row : ws_.nation_treasury) {
-			ws_.gov_cash_open[row.first] += row.second;
+			ws_.gov_cash_open[row.first] += port_to_double(row.second);
 		}
 	}
 
@@ -1059,10 +1239,10 @@ void SimCore::prologue() {
 		// deixa de existir; é perda do credor, não dinheiro que some).
 		if (it->city_index >= 0
 				&& it->city_index < static_cast<int>(ws_.cities.size())
-				&& it->wage_arrears > 0.0) {
+				&& it->wage_arrears.ticks > 0) {
 			City& city_ref = ws_.cities[static_cast<std::size_t>(
 				it->city_index)];
-			city_ref.pop.arrears_receivable = std::max(0.0,
+			city_ref.pop.arrears_receivable = std::max(Money{},
 				city_ref.pop.arrears_receivable - it->wage_arrears);
 		}
 		// R5d: o fechamento (leilão sem comprador/falência/demolição) demite os
@@ -1127,7 +1307,8 @@ void SimCore::phase_reset() {
 		if (city.unified_cash) {
 			double firm_gross = 0.0;
 			for (int product = 0; product < ws_.products; ++product) {
-				firm_gross += std::max(0.0, city.revenue_by_product[product]);
+				firm_gross += std::max(0.0,
+					port_to_double(city.revenue_by_product[product]));
 			}
 			const double service_gross = std::max(0.0, city.service_revenue);
 			const double gross = firm_gross + service_gross;
@@ -1149,14 +1330,14 @@ void SimCore::phase_reset() {
 		city.pop.wage_income = 0.0;
 		city.pop.capital_income = 0.0;
 		city.pop.transfers = 0.0;
-		city.pop.taxes = 0.0;
-		city.pop.service_spend = 0.0;
-		city.pop.disposable = 0.0;
-		city.pop.external_income = 0.0;
-		city.pop.rent_income = 0.0;
+		city.pop.taxes = Money{};
+		city.pop.service_spend = Money{};
+		city.pop.disposable = Money{};
+		city.pop.external_income = Money{};
+		city.pop.rent_income = Money{};
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			// B2: fluxos do dia por quintil (poupança/patrimônio persistem).
-			city.pop.stratum_wage[s] = 0.0;
+			city.pop.stratum_wage[s] = Money{};
 			city.pop.stratum_capital[s] = 0.0;
 			city.pop.stratum_rent[s] = 0.0;
 			city.pop.stratum_transfer[s] = 0.0;
@@ -1173,11 +1354,11 @@ void SimCore::phase_reset() {
 			// publicando 100% basic enquanto o dia não chegava ao consumo
 			// (serviços liam a classe zerada). Mantém o valor do dia anterior.
 		}
-		city.pop.food_spend = 0.0;
+		city.pop.food_spend = Money{};
 		city.pop.consumed = 0.0;
 		city.pop.need = 0.0;
 		city.pop.satisfaction = 0.0;
-		city.pop.needs_spend = 0.0;
+		city.pop.needs_spend = Money{};
 		city.pop.durable_spend = 0.0;
 		city.pop.needs_satisfaction = 0.0;
 		city.pop.needs_level = 0;
@@ -1189,7 +1370,7 @@ void SimCore::phase_reset() {
 			city.pop.level_satisfaction[need_level] = 0.0;
 		}
 		city.government_goods_spend = 0.0;
-		city.tariff_revenue = 0.0;
+		city.tariff_revenue = Money{};
 		city.service_wage_bill = 0.0;
 		// QA t16: a folha roda antes da contabilidade do dia; guarda a receita
 		// realizada ONTEM para o assert salario <= receita + caixa. Runtime
@@ -1198,7 +1379,7 @@ void SimCore::phase_reset() {
 		city.service_revenue = 0.0;
 		city.service_profit = 0.0;
 		city.opex_revenue = 0.0;
-		city.freight_revenue = 0.0;
+		city.freight_revenue = Money{};
 		city.construction_revenue = city.construction_revenue_pending;
 		city.construction_revenue_pending = 0.0;
 		city.gdp = 0.0;
@@ -1212,7 +1393,7 @@ void SimCore::phase_reset() {
 			service.demand = 0.0;
 			service.supply = 0.0;
 			service.unmet = 0.0;
-			service.revenue = 0.0;
+			service.revenue = Money{};
 			service.input_cost = 0.0;
 			service.service_cost = 0.0;
 			service.jobs = 0.0;
@@ -1234,13 +1415,13 @@ void SimCore::phase_reset() {
 			city.markets[product].sold = 0.0;
 			city.markets[product].shortage = 0.0;
 			city.markets[product].surplus = 0.0;
-			city.revenue_by_product[product] = 0.0;
+			city.revenue_by_product[product] = Money{};
 			city.imported[product] = 0.0;
 			city.exported[product] = 0.0;
-			city.import_value[product] = 0.0;
-			city.export_value[product] = 0.0;
+			city.import_value[product] = Money{};
+			city.export_value[product] = Money{};
 			// R4a0/D13: o frete do dia acompanha o valor importado.
-			city.import_freight[product] = 0.0;
+			city.import_freight[product] = Money{};
 		}
 		if (city.pop.desired_by_category.size() != ws_.food_products.size()) {
 			city.pop.desired_by_category.assign(ws_.food_products.size(), 0.0);
@@ -1255,13 +1436,13 @@ void SimCore::phase_reset() {
 	for (Building& building : ws_.buildings) {
 		building.workers = 0.0;
 		building.utilization = 0.0;
-		building.revenue = 0.0;
-		building.input_value = 0.0;
-		building.costs = 0.0;
-		building.profit = 0.0;
-		building.paid_wages = 0.0;
-		building.paid_opex = 0.0;
-		building.royalty_paid = 0.0;
+		building.revenue = Money{};
+		building.input_value = Money{};
+		building.costs = Money{};
+		building.profit = Money{};
+		building.paid_wages = Money{};
+		building.paid_opex = Money{};
+		building.royalty_paid = Money{};
 		// §2.1 (R6): diagnostics diarios da manutencao. Zerar aqui garante que
 		// OFF nunca publica soma de dias; a fase de manutencao reescreve com a
 		// flag. `maintenance_unpaid_days`/`maintenance_delinquent` persistem
@@ -1278,9 +1459,35 @@ void SimCore::phase_accounting() {
 	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): credito de dividendo
 	// (capital_income_next) x debito efetivamente pago pelas firmas/servicos.
 	double debug_dist_gap = 0.0;
+	// Caca de conservacao (diagnostico, so leitura): mede o audit total antes/
+	// depois de CADA cidade nesta fase (env `OGS_ACCOUNTING_TRACE`). Se o
+	// delta por cidade for zero, o residuo da fronteira nao vem da fase.
+	const bool accounting_trace =
+		std::getenv("OGS_ACCOUNTING_TRACE") != nullptr;
 	// 7. Receita por construção, lucro, distribuição de capital e PIB.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
 		City& city = ws_.cities[city_index];
+		const double city_audit_before =
+			accounting_trace ? audit_money_total() : 0.0;
+		const std::int64_t city_counter_before = accounting_trace
+			? city.government_budget.ticks
+				+ (city_index < ws_.city_gov.size()
+					? ws_.city_gov[city_index].cash.ticks : 0)
+			: 0;
+		// D-139 (leva 4): marcos EXATOS (int64) da fase por cidade. So'
+		// leitura; localiza o sub-bloco que nao fecha a troca de dinheiro.
+		const std::int64_t city_audit_ticks_before = accounting_trace
+			? audit_money_ticks(false).ticks : 0;
+		const auto acct_mark = [&](const char* mark) {
+			if (!accounting_trace) {
+				return;
+			}
+			const std::int64_t now = audit_money_ticks(false).ticks;
+			std::fprintf(stdout,
+				"[acct-mark] day=%d city=%s mark=%s delta_ticks=%lld\n",
+				ws_.day, city.id.c_str(), mark,
+				static_cast<long long>(now - city_audit_ticks_before));
+		};
 		const std::vector<int>& local_buildings =
 			ws_.buildings_by_city[city_index];
 		std::array<double, kMaxProducts> capacity_by_output{};
@@ -1298,13 +1505,22 @@ void SimCore::phase_accounting() {
 		// do lote (`byproduct_qty / yield`). Antes, diesel/querosene vendidos
 		// ficavam sem dono e a refinaria aparecia com prejuízo de −39,39/t
 		// (diagnóstico t141): ela fechava mesmo com os três graus vendáveis.
-		std::array<double, kMaxProducts> revenue_capacity_by_output{};
+		// B3: a receita da cidade por produto (Money) e' rateada entre as
+		// plantas desse produto por MAIOR-RESTO — a soma das fatias E' a
+		// receita do produto, sem sobra de arredondamento. O peso continua a
+		// capacidade efetiva do dia (D-086) e a co-producao equivalente
+		// (D-124: a saida extra do mesmo lote pertence a quem produziu o lote).
+		std::array<std::vector<std::pair<int, double>>, kMaxProducts>
+			revenue_weights;
 		for (const int bi : local_buildings) {
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
 			const double effective = effective_capacity(building);
 			capacity_by_output[building.output_product] += effective;
-			revenue_capacity_by_output[building.output_product] += effective;
+			if (effective > 0.0) {
+				revenue_weights[static_cast<std::size_t>(
+					building.output_product)].push_back({bi, effective});
+			}
 			if (building.recipe < 0
 					|| building.recipe >= static_cast<int>(ws_.recipes.size())) {
 				continue;
@@ -1320,51 +1536,45 @@ void SimCore::phase_accounting() {
 						|| product == building.output_product) {
 					continue;
 				}
-				revenue_capacity_by_output[product] += effective
+				const double extra = effective
 					* recipe.byproduct_qty[slot] / recipe.yield;
+				if (extra > 0.0) {
+					revenue_weights[static_cast<std::size_t>(product)]
+						.push_back({bi, extra});
+				}
+			}
+		}
+		for (std::size_t product = 0;
+				product < revenue_weights.size(); ++product) {
+			const std::vector<std::pair<int, double>>& weights =
+				revenue_weights[product];
+			if (weights.empty()) {
+				continue;
+			}
+			std::vector<double> share_weights;
+			share_weights.reserve(weights.size());
+			for (const std::pair<int, double>& weight : weights) {
+				share_weights.push_back(weight.second);
+			}
+			const std::vector<Money> parts = split_largest_remainder(
+				city.revenue_by_product[product], share_weights);
+			for (std::size_t slot = 0; slot < weights.size(); ++slot) {
+				ws_.buildings[static_cast<std::size_t>(weights[slot].first)]
+					.revenue += parts[slot];
 			}
 		}
 		for (const int bi : local_buildings) {
 			Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
-			const double effective = effective_capacity(building);
-			const double main_capacity =
-				revenue_capacity_by_output[building.output_product];
-			const double share = main_capacity > 0.0
-				? effective / main_capacity : 0.0;
-			building.revenue = city.revenue_by_product[building.output_product] * share;
-			// D-124 (F0): a receita das saídas extras do MESMO lote pertence à
-			// firma que produziu o lote, na proporção do que ela ofertou do
-			// produto (a mesma regra de capacidade acima). É reatribuição de
-			// receita já recebida pela cidade — nenhum dinheiro é criado.
-			if (building.recipe >= 0
-					&& building.recipe < static_cast<int>(ws_.recipes.size())) {
-				const Recipe& recipe =
-					ws_.recipes[static_cast<std::size_t>(building.recipe)];
-				if (recipe.yield > 0.0) {
-					for (int slot = 0; slot < recipe.byproduct_count; ++slot) {
-						const int product = recipe.byproducts[slot];
-						if (product < 0 || product >= ws_.products
-								|| product == building.output_product) {
-							continue;
-						}
-						const double product_capacity =
-							revenue_capacity_by_output[product];
-						if (product_capacity <= 0.0) {
-							continue;
-						}
-						const double co_share = effective
-							* recipe.byproduct_qty[slot] / recipe.yield
-							/ product_capacity;
-						building.revenue +=
-							city.revenue_by_product[product] * co_share;
-					}
-				}
-			}
+			// O custo do dia e' a soma das folhas monetarias ja' pagas + o
+			// accrual de manutencao (nao monetario; quantizado na porta).
 			building.costs = building.paid_wages + building.paid_opex
-				+ building.input_value + building.maintenance_cost_today;
+				+ building.input_value
+				+ port_to_money(std::max(0.0,
+					building.maintenance_cost_today));
 			building.profit = building.revenue - building.costs;
 		}
+		acct_mark("book");
 		// Planta estratégica (bootstrap industrial §12.3): enquanto a demanda
 		// final não existe (F3), o governo cobre o prejuízo da planta de
 		// referência em vez de deixá-la fechar. Transferência explícita
@@ -1376,14 +1586,15 @@ void SimCore::phase_accounting() {
 			for (const int bi : local_buildings) {
 				Building& building =
 					ws_.buildings[static_cast<std::size_t>(bi)];
-				if (!building.strategic || building.profit >= 0.0) {
+				if (!building.strategic || building.profit.ticks >= 0) {
 					continue;
 				}
-				const double subsidy = std::min(-building.profit,
-					std::max(0.0, city.government_budget));
-				if (subsidy > 0.0) {
-					city.government_budget -= subsidy;
-					city.firm_receive(subsidy);
+				// B3: a planta recebe exatamente o que o contador cobre (o
+				// MESMO Money); o resto do prejuizo fica com a firma.
+				const Money subsidy = treasury::take_budget_money(city,
+					-building.profit);
+				if (subsidy.ticks > 0) {
+					city.firm_receive(port_to_double(subsidy));
 					building.profit += subsidy;
 				}
 			}
@@ -1403,28 +1614,47 @@ void SimCore::phase_accounting() {
 			// o lucro do concessionário sai): sem o teto, o clamp de
 			// `max(0, ...)` criava dinheiro quando a firma tinha menos caixa
 			// que o royalty (o governo recebia o cheio, a firma pagava menos).
-			const double royalty_paid = std::min({
-				building.revenue * building.royalty,
-				std::max(0.0, building.profit),
-				city.firm_external_room_request(std::min(
-					building.revenue * building.royalty,
-					std::max(0.0, building.profit)))});
-			if (royalty_paid <= 0.0) {
+			// B3: quantiza UMA vez, limitado ao caixa disponivel; o mesmo
+			// Money reduz o lucro e credita o orcamento municipal.
+			const double want = std::min(
+				port_to_double(building.revenue) * building.royalty,
+				std::max(0.0, port_to_double(building.profit)));
+			if (want <= 0.0) {
 				continue;
 			}
-			building.profit -= royalty_paid;
-			building.royalty_paid = royalty_paid;
-			city.firm_external_pay(royalty_paid, City::kR1Taxes);
-			city.government_budget += royalty_paid;
+			const Money royalty_ticks = port_to_money_bounded(want,
+				city.firm_external_room_request(want));
+			if (royalty_ticks.ticks <= 0) {
+				continue;
+			}
+			const double royalty_paid = city.firm_external_pay(
+				port_to_double(royalty_ticks), City::kR1Taxes);
+			// D-139 (R1b): o EFETIVO debitado pode nao ser multiplo de tick
+			// (fracao do sub-saldo). O contador recebe o `floor` e a fracao
+			// volta ao MESMO setor, para o `reconcile` ler uma grade exata.
+			const Money moved = port_to_money_floor(royalty_paid);
+			const double leftover = royalty_paid - port_to_double(moved);
+			if (leftover > 0.0) {
+				city.firm_receive(leftover);
+			}
+			if (moved.ticks <= 0) {
+				continue;
+			}
+			building.profit -= moved;
+			building.royalty_paid = moved;
+			city.government_budget += moved;
 		}
+		acct_mark("royalty");
 
 		// A receita de serviços inclui consumo das famílias, opex empresarial,
 		// frete e construção: são serviços domésticos, não importações. F8 soma
 		// a exportação de serviços (paga pelo setor externo) e a compra do
 		// governo (transferência do orçamento); os insumos comprados pelos
 		// negócios reduzem o lucro do setor (o dinheiro foi para as firmas).
-		city.service_revenue = city.pop.service_spend + city.opex_revenue
-			+ city.freight_revenue + city.construction_revenue
+		city.service_revenue = port_to_double(city.pop.service_spend)
+			+ city.opex_revenue
+			+ port_to_double(city.freight_revenue)
+			+ city.construction_revenue
 			+ city.service_export_revenue + city.service_government_revenue;
 		city.service_profit = city.service_revenue - city.service_wage_bill
 			- city.service_input_cost;
@@ -1450,7 +1680,7 @@ void SimCore::phase_accounting() {
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
 			if (building.owner == "state") {
-				state_profit += building.profit;
+				state_profit += port_to_double(building.profit);
 			} else {
 				std::string group_id;
 				std::string origin;
@@ -1463,20 +1693,24 @@ void SimCore::phase_accounting() {
 					const int partner_index = building.partner_group.empty()
 						? -1 : group_index(building.partner_group);
 					if (local_share > 0.0 && partner_index >= 0) {
-						add_group_row(group_slot, building.profit * (1.0 - local_share),
-							building.revenue * (1.0 - local_share));
-						add_group_row(partner_index, building.profit * local_share,
-							building.revenue * local_share);
+						add_group_row(group_slot,
+							port_to_double(building.profit) * (1.0 - local_share),
+							port_to_double(building.revenue) * (1.0 - local_share));
+						add_group_row(partner_index,
+							port_to_double(building.profit) * local_share,
+							port_to_double(building.revenue) * local_share);
 					} else {
-						add_group_row(group_slot, building.profit, building.revenue);
+						add_group_row(group_slot, port_to_double(building.profit),
+											port_to_double(building.revenue));
 					}
 				} else {
 					// Dono de grupo desconhecido (save antigo/editado): cai no
 					// privado agregado, sem criar dinheiro.
-					private_profit += building.profit;
+					private_profit += port_to_double(building.profit);
 				}
 			}
-			value_added += building.revenue - building.input_value;
+			value_added += port_to_double(building.revenue)
+											- port_to_double(building.input_value);
 		}
 
 		// Dividendos só depois de reconstituir o capital de giro. Lucros de
@@ -1493,6 +1727,7 @@ void SimCore::phase_accounting() {
 				row[1], row[2], city, firm_surplus);
 		}
 		firm_surplus = std::max(0.0, city.firm_liquidity() - firm_target);
+		acct_mark("groups");
 		double industry_depreciation = 0.0;
 		if (ws_.investment_endogenous
 				&& ws_.investment_endogenous_industry) {
@@ -1525,8 +1760,16 @@ void SimCore::phase_accounting() {
 		// R1a: o debito das firmas acontece ANTES de ler a liquidez dos servicos;
 		// com caixa unico os dois dividem o pool e o pagamento conjunto nao pode
 		// exceder o que existe. Desligado, a ordem nao muda numero nenhum.
+		// B1 (vazamento residual): o debito e' quantizado UMA vez (limitado a
+		// liquidez) e o credito usa o MESMO `Money` — antes o credito era o
+		// pedido em `double` e o debito o efetivo (ou vice-versa), deixando a
+		// fracao de tick na fronteira firma -> familia/governo.
+		const double firm_dist_request =
+			modeled_distribution + state_distribution;
+		const Money firm_dist_want = port_to_money_bounded(firm_dist_request,
+			city.firm_liquidity());
 		const double firm_dist_paid = city.firm_pay(
-			modeled_distribution + state_distribution, City::kR1Dividends);
+			port_to_double(firm_dist_want), City::kR1Dividends);
 		const double service_surplus = std::max(0.0,
 			city.service_liquidity() - service_target);
 		// F8: o lucro do setor é renda da POP dona (plano §13). O caixa guarda
@@ -1555,18 +1798,42 @@ void SimCore::phase_accounting() {
 				std::max(0.0, city.service_profit * kCapitalDistribution),
 				service_surplus);
 		}
+		// B1 (vazamento residual): o pagamento de servico tambem e' quantizado
+		// uma vez, limitado a liquidez do setor, e o credito usa o mesmo
+		// `Money`.
+		const Money service_dist_want = port_to_money_bounded(
+			service_distribution, city.service_liquidity());
 		const double service_dist_paid = city.service_pay(
-			service_distribution, City::kR1Dividends);
-		city.government_budget += state_distribution;
+			port_to_double(service_dist_want), City::kR1Dividends);
+		// B1 (vazamento residual): o credito usa o EFETIVO debitado das
+		// firmas/servicos, rateado por maior-resto entre a fatia privada das
+		// familias e o repasse ao governo. Antes o pedido integral era
+		// creditado mesmo quando a liquidez pagava menos (dinheiro criado).
+		// `firm_pay`/`service_pay` sacam do claim quando o caixa nao cobre e a
+		// perna do saque e' quantizada: o EFETIVO pode nao ser multiplo de tick.
+		// Quantiza UMA vez (floor: a fracao fica com o pagador, doc 3.3) e
+		// devolve a fracao ao MESMO setor que pagou.
+		const Money firm_dist_money = Money::from_units_floor(firm_dist_paid);
+		city.firm_receive(firm_dist_paid - port_to_double(firm_dist_money));
+		const Money service_dist_money =
+			Money::from_units_floor(service_dist_paid);
+		city.service_receive(service_dist_paid
+			- port_to_double(service_dist_money));
+		const std::vector<Money> firm_parts = split_largest_remainder(
+			firm_dist_money, std::vector<double>{modeled_distribution,
+				state_distribution});
+		city.government_budget += firm_parts[1];
 		debug_dist_gap += (modeled_distribution + state_distribution
 			+ service_distribution)
 			- (firm_dist_paid + service_dist_paid);
 		// §19 W3: a renda de capital do dia SOMA ao crédito pendente em vez de
 		// substituí-lo — o aluguel pago às famílias donas (fase 5b) já está
 		// aqui. Sem o "+", o aluguel à família era anulado na contabilidade
-		// (dinheiro não conservado).
-		city.capital_income_next += modeled_distribution + service_distribution;
+		// (dinheiro não conservado). B1: o credito e' o `Money` efetivamente
+		// debitado (mesmos ticks), sem segunda quantizacao.
+		city.capital_income_next += firm_parts[0] + service_dist_money;
 		city.gdp = value_added + city.service_revenue;
+		acct_mark("dist");
 
 		// Comportamento das empresas: prejuízo persistente reduz a produção;
 		// demanda acima da capacidade com lucro permite expansão.
@@ -1634,7 +1901,7 @@ void SimCore::phase_accounting() {
 						building.output_product, price))
 					* price * share;
 				covered_by_stock = collateral > 0.0
-					&& collateral >= -building.profit;
+					&& collateral >= -port_to_double(building.profit);
 			}
 			// R5a: a fazenda sazonal na própria entressafra (fora da janela de
 			// colheita do plano, com safra prometida) não acumula o relógio de
@@ -1643,7 +1910,7 @@ void SimCore::phase_accounting() {
 			// contabilizado); só o relógio pausa. Com `people.cohorts` OFF a
 			// consulta devolve `false` e o caminho é o de sempre.
 			const bool seasonal_grace = seasonal_offseason_grace(building);
-			if (building.profit < 0.0 && operating && !covered_by_stock
+			if (building.profit.ticks < 0 && operating && !covered_by_stock
 					&& !seasonal_grace) {
 				++building.loss_days;
 			} else {
@@ -1664,7 +1931,7 @@ void SimCore::phase_accounting() {
 			if (building.loss_days >= kLossDaysBeforeCut) {
 				building.output_scale = std::max(kMinOutputScale,
 					building.output_scale * kLossCut);
-			} else if (building.profit > 0.0) {
+			} else if (building.profit.ticks > 0) {
 				// Recuperação gradual após um período de prejuízo.
 				building.output_scale = std::min(1.0, building.output_scale * 1.02);
 			}
@@ -1678,8 +1945,8 @@ void SimCore::phase_accounting() {
 		for (const int bi : local_buildings) {
 			const Building& building =
 				ws_.buildings[static_cast<std::size_t>(bi)];
-			building_revenue += building.revenue;
-			building_profit += building.profit;
+			building_revenue += port_to_double(building.revenue);
+			building_profit += port_to_double(building.profit);
 		}
 		const double firm_margin = building_revenue > 1e-9
 			? std::clamp(building_profit / building_revenue, -0.25, 0.25) : 0.0;
@@ -1747,6 +2014,23 @@ void SimCore::phase_accounting() {
 				industry_investment_monthly(city);
 			}
 		}
+		if (accounting_trace) {
+			acct_mark("industry");
+			const double city_delta =
+				(audit_money_total() - city_audit_before) * 10000.0;
+			const std::int64_t city_counter_after =
+				city.government_budget.ticks
+				+ (city_index < ws_.city_gov.size()
+					? ws_.city_gov[city_index].cash.ticks : 0);
+			const std::int64_t counter_delta =
+				city_counter_after - city_counter_before;
+			std::fprintf(stdout,
+				"[accounting-trace] day=%d city=%s delta_ticks=%.4f"
+				" counter_ticks=%lld resid_ticks=%.4f\n",
+				ws_.day, city.id.c_str(), city_delta,
+				static_cast<long long>(counter_delta),
+				city_delta + static_cast<double>(counter_delta));
+		}
 	}
 
 	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
@@ -1761,7 +2045,8 @@ void SimCore::phase_invariants() {
 	// 10. Invariantes: se o tick corrompeu o estado (dinheiro não conservado,
 	// caixa/estoque negativo ou preço inválido — NaN/inf/≤0; sem banda), registra
 	// e reverte.
-	ws_.invariant_violations = check_invariants(money_before());
+	ws_.invariant_violations = check_invariants(money_before(),
+		money_before_ticks_);
 	if (!ws_.invariant_violations.empty()) {
 		restore_state(ws_.snapshot_buffer);
 		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
@@ -1906,30 +2191,52 @@ void SimCore::restore_state(const Snapshot& in) {
 	b2b_actors_day_ = -1;
 }
 
-std::vector<std::string> SimCore::check_invariants(double money_before) const {
+std::vector<std::string> SimCore::check_invariants(double money_before,
+		std::int64_t money_before_ticks) const {
 	std::vector<std::string> violations;
 
-	// 1. Conservação de dinheiro: toda transação move dinheiro entre caixas
-	// (firma, serviço, governo, poupança, transporte, exterior, construção).
-	// O resto do mundo (foreign_cash) pode ficar negativo por design.
+	// 1. Conservação de dinheiro em TICKS (D-140/QA a): toda transação move
+	// dinheiro entre caixas (firma, serviço, governo, poupança, transporte,
+	// exterior, construção). O resto do mundo (foreign_cash) pode ficar
+	// negativo por design.
 	//
-	// C2b1 (D-104): a conservação passa a ser "dinheiro total = anterior +
-	// emissão líquida REGISTRADA". Só o banco central cria M0, e só por uma
-	// operação contabilizada no balanço da C1 (compra de títulos do governo);
-	// `ws_.emission_today` é exatamente o que ele registrou no dia. Qualquer
-	// outra diferença (inclusive emissão sem registro) continua violação.
+	// C2b1 (D-104): a conservação é "dinheiro total = anterior + emissão
+	// líquida REGISTRADA + dinheiro bancário do dia". A conta é feita na
+	// verdade do ledger (ticks inteiros) e com TOLERÂNCIA ZERO: a criação
+	// legítima é o valor registrado convertido UMA vez para ticks; qualquer
+	// outro tick (inclusive emissão sem registro) reprova.
 	const double money_after = money_total();
-	const double expected_after = money_before + ws_.emission_today
-		+ ws_.bank_money_today;
-	const double drift = std::abs(money_after - expected_after);
-	const double tolerance = std::max(1e-3, std::abs(money_before) * 1e-12);
-	if (!std::isfinite(money_after) || drift > tolerance) {
-		violations.push_back("dinheiro não conservado: dia="
+	const double emission = ws_.emission_today;
+	const double bank_money = ws_.bank_money_today;
+	if (!std::isfinite(money_after) || !std::isfinite(emission)
+			|| !std::isfinite(bank_money)
+			|| !std::isfinite(money_before)) {
+		violations.push_back("dinheiro não finito: dia="
 			+ std::to_string(ws_.day) + " antes="
 			+ std::to_string(money_before) + " depois="
 			+ std::to_string(money_after) + " emissão="
-			+ std::to_string(ws_.emission_today) + " drift="
-			+ std::to_string(drift));
+			+ std::to_string(emission) + " bancário="
+			+ std::to_string(bank_money));
+		return violations;
+	}
+	const std::int64_t money_after_ticks = money_total_ticks();
+	const std::int64_t created_ticks =
+		Money::from_units_double(emission).ticks
+		+ Money::from_units_double(bank_money).ticks;
+	std::int64_t expected_ticks = 0;
+	if (__builtin_add_overflow(money_before_ticks, created_ticks,
+			&expected_ticks)) {
+		violations.push_back("dinheiro: contagem em ticks estourou: dia="
+			+ std::to_string(ws_.day));
+		return violations;
+	}
+	if (money_after_ticks != expected_ticks) {
+		violations.push_back("dinheiro não conservado (ticks): dia="
+			+ std::to_string(ws_.day) + " antes="
+			+ std::to_string(money_before_ticks) + " depois="
+			+ std::to_string(money_after_ticks) + " criado="
+			+ std::to_string(created_ticks) + " delta_ticks="
+			+ std::to_string(money_after_ticks - expected_ticks));
 	}
 
 	// 2. C1 — IDENTIDADE FINANCEIRA DO MUNDO (novo invariante diário): todo
@@ -1940,7 +2247,8 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 	// conta própria e tem de reproduzir o `money_total` canônico — se um caixa
 	// ficar de fora de um dos dois lados, este teste acusa.
 	{
-		const balance::Ledger book = balance::ledger(ws_, money_after);
+		const balance::Ledger book = balance::ledger(ws_, money_after,
+			money_after_ticks);
 		const double book_tolerance = std::max(1e-3,
 			std::abs(money_after) * 1e-12);
 		const double financial_sum = book.financial_sum();
@@ -1956,14 +2264,16 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				+ " base monetária=" + std::to_string(book.monetary_base)
 				+ ")");
 		}
-		const double cash_residual = book.cash_residual();
-		if (!std::isfinite(cash_residual)
-				|| std::abs(cash_residual) > book_tolerance) {
-			violations.push_back("enumeração de caixa diverge do money_total: dia="
-				+ std::to_string(ws_.day) + " balanço="
-				+ std::to_string(book.cash_total()) + " money_total="
-				+ std::to_string(book.money_total) + " residual="
-				+ std::to_string(cash_residual));
+		// D-140 (QA a): a checagem cruzada é EXATA em ticks — o balanço
+		// enumera os caixas por conta própria e o inteiro tem de bater com o
+		// `money_total` canônico. Tolerância zero: um tick fora reprova.
+		const std::int64_t cash_residual_ticks = book.cash_residual_ticks();
+		if (cash_residual_ticks != 0) {
+			violations.push_back("enumeração de caixa diverge do money_total (ticks): dia="
+				+ std::to_string(ws_.day) + " balanço_ticks="
+				+ std::to_string(book.cash_ticks) + " money_ticks="
+				+ std::to_string(book.money_ticks) + " residual_ticks="
+				+ std::to_string(cash_residual_ticks));
 		}
 		if (!std::isfinite(book.receivables) || book.receivables < -1e-6
 				|| !std::isfinite(book.payables) || book.payables < -1e-6) {
@@ -1989,7 +2299,7 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				for (const Group& group : ws_.groups) {
 					for (const BankLoan& claim : group.debt_claims) {
 						if (claim.bank_id == row.first) {
-							claims_debt += claim.principal;
+							claims_debt += port_to_double(claim.principal);
 							claims_arrears += claim.arrears;
 						}
 					}
@@ -1997,27 +2307,29 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				for (const City& city : ws_.cities) {
 					for (const BankLoan& claim : city.firm_debt_claims) {
 						if (claim.bank_id == row.first) {
-							claims_debt += claim.principal;
+							claims_debt += port_to_double(claim.principal);
 							claims_arrears += claim.arrears;
 						}
 					}
 				}
-				if (std::abs(row.second.loans - claims_debt) > 1e-6
+				if (std::abs(port_to_double(row.second.loans) - claims_debt)
+						> 1e-6
 						|| std::abs(row.second.arrears - claims_arrears)
 							> 1e-6) {
 					std::fprintf(stderr,
 						"[arrears-trace] bank=%s loans=%.6f claims_debt=%.6f"
 						" arrears=%.6f claims_arrears=%.6f\n",
-						row.first.c_str(), row.second.loans, claims_debt,
-						row.second.arrears, claims_arrears);
+						row.first.c_str(), port_to_double(row.second.loans),
+						claims_debt, row.second.arrears, claims_arrears);
 					// Diagnostico do R6: nomeia o TOMADOR do claim quando o
 					// principal do banco nao bate com a soma dos claims.
-					if (std::abs(row.second.loans - claims_debt) > 1e-6) {
+					if (std::abs(port_to_double(row.second.loans) - claims_debt)
+							> 1e-6) {
 						for (const Group& group : ws_.groups) {
 							for (const BankLoan& claim : group.debt_claims) {
 								if (claim.bank_id != row.first
-										|| claim.principal + claim.arrears
-											<= 1e-9) {
+										|| port_to_double(claim.principal)
+											+ claim.arrears <= 1e-9) {
 									continue;
 								}
 								std::fprintf(stderr,
@@ -2025,15 +2337,17 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 									" claim=%.9f claim_arrears=%.9f"
 									" debt=%.9f credit_arrears=%.9f\n",
 									row.first.c_str(), group.id.c_str(),
-									claim.principal, claim.arrears,
-									group.debt, group.credit_arrears);
+									port_to_double(claim.principal),
+									claim.arrears,
+									port_to_double(group.debt),
+									group.credit_arrears);
 							}
 						}
 						for (const City& city : ws_.cities) {
 							for (const BankLoan& claim : city.firm_debt_claims) {
 								if (claim.bank_id != row.first
-										|| claim.principal + claim.arrears
-											<= 1e-9) {
+										|| port_to_double(claim.principal)
+											+ claim.arrears <= 1e-9) {
 									continue;
 								}
 								std::fprintf(stderr,
@@ -2041,8 +2355,9 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 									" claim=%.9f claim_arrears=%.9f"
 									" firm_debt=%.9f firm_arrears=%.9f\n",
 									row.first.c_str(), city.id.c_str(),
-									claim.principal, claim.arrears,
-									city.firm_debt,
+									port_to_double(claim.principal),
+									claim.arrears,
+									port_to_double(city.firm_debt),
 									city.firm_credit_arrears);
 							}
 						}
@@ -2054,31 +2369,39 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				double sum_principal = 0.0;
 				for (const BankLoan& claim : group.debt_claims) {
 					sum += claim.arrears;
-					sum_principal += claim.principal;
+					sum_principal += port_to_double(claim.principal);
 				}
 				if (std::abs(group.credit_arrears - sum) > 1e-6
-						|| std::abs(group.debt - sum_principal) > 1e-6) {
+						|| std::abs(port_to_double(group.debt)
+							- sum_principal) > 1e-6) {
 					std::fprintf(stderr,
 						"[arrears-trace] group=%s aggregate=%.6f claims=%.6f"
 						" debt=%.6f claims_debt=%.6f\n",
 						group.id.c_str(), group.credit_arrears, sum,
-						group.debt, sum_principal);
+						port_to_double(group.debt), sum_principal);
 				}
 			}
 			for (const City& city : ws_.cities) {
 				double sum = 0.0;
-				double sum_principal = 0.0;
+				// B5e: o lado local do credito tambem e' `Money`; o agregado
+				// `firm_debt` e' comparado com Sigma claim.principal por
+				// IGUALDADE EXATA de ticks (mesmo invariante do banco).
+				Money sum_principal{};
 				for (const BankLoan& claim : city.firm_debt_claims) {
 					sum += claim.arrears;
 					sum_principal += claim.principal;
 				}
 				if (std::abs(city.firm_credit_arrears - sum) > 1e-6
-						|| std::abs(city.firm_debt - sum_principal) > 1e-6) {
+						|| city.firm_debt != sum_principal) {
 					std::fprintf(stderr,
 						"[arrears-trace] city=%s aggregate=%.6f claims=%.6f"
-						" firm_debt=%.6f claims_debt=%.6f\n",
+						" firm_debt=%.6f claims_debt=%.6f"
+						" delta_ticks=%lld\n",
 						city.id.c_str(), city.firm_credit_arrears, sum,
-						city.firm_debt, sum_principal);
+						port_to_double(city.firm_debt),
+						port_to_double(sum_principal),
+						static_cast<long long>(
+							city.firm_debt.ticks - sum_principal.ticks));
 				}
 			}
 		}
@@ -2154,18 +2477,20 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		}
 		for (const auto& row : ws_.banks) {
 			const Bank& bank = row.second;
-			if (!std::isfinite(bank.deposits) || bank.deposits < -1e-6
-					|| !std::isfinite(bank.deposits_funding)
-					|| bank.deposits_funding < -1e-6
-					|| !std::isfinite(bank.capital)
-					|| bank.capital < -1e-6
-					|| !std::isfinite(bank.cash) || bank.cash < -1e-6) {
+			const double deposits = port_to_double(bank.deposits);
+			const double funding = port_to_double(bank.deposits_funding);
+			const double capital = port_to_double(bank.capital);
+			const double cash = port_to_double(bank.cash);
+			if (!std::isfinite(deposits) || deposits < -1e-6
+					|| !std::isfinite(funding) || funding < -1e-6
+					|| !std::isfinite(capital) || capital < -1e-6
+					|| !std::isfinite(cash) || cash < -1e-6) {
 				violations.push_back("banco com posicao negativa: dia="
 					+ std::to_string(ws_.day) + " " + bank.id + " depositos="
-					+ std::to_string(bank.deposits) + " funding="
-					+ std::to_string(bank.deposits_funding) + " capital="
-					+ std::to_string(bank.capital) + " caixa="
-					+ std::to_string(bank.cash));
+					+ std::to_string(deposits) + " funding="
+					+ std::to_string(funding) + " capital="
+					+ std::to_string(capital) + " caixa="
+					+ std::to_string(cash));
 			}
 		}
 	}
@@ -2205,40 +2530,46 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 					+ city.id + ": " + std::to_string(value));
 			}
 		};
+		// D-139 (leva 1): caixa `Money` e' exato em ticks - negativo e' o
+		// proprio sinal do tick (nao ha' fracao de ulp a tolerar).
+		auto check_nonneg_money = [&violations, &city](const char* label,
+				Money value) {
+			if (value.ticks < 0) {
+				violations.push_back(std::string("caixa negativo (") + label
+					+ ") em " + city.id + ": "
+					+ std::to_string(port_to_double(value)));
+			}
+		};
 		if (city.unified_cash) {
 			// R1a: com o pool unico, o dinheiro real e `private_cash` e o
 			// direito de gastar de cada setor e o sub-saldo. Os dois sub-saldos
 			// nunca ficam negativos e a soma TEM de fechar o total (invariante
-			// dura dos sub-saldos virtuais).
-			check_nonneg("private", city.private_cash);
-			check_nonneg("firm_sub", city.firm_sub);
-			check_nonneg("service_sub", city.service_sub);
-			const double sub_sum = city.firm_sub + city.service_sub;
-			// R1a (QA t167): tolerancia apertada. Antes 1e-6*(1+|pool|) dava
-			// ~1.000 num pool de 1e9 e nao pegava deriva grande; os primitivos
-			// mantem a soma a poucos ulps, entao 1e-10 relativo (piso de 1e-6
-			// para pools pequenos) e folgado para o arredondamento e aperta o
-			// guarda em 10.000x.
-			const double tolerance = std::max(1e-6,
-				1e-10 * (1.0 + std::fabs(city.private_cash)));
-			if (!std::isfinite(sub_sum)
-					|| std::fabs(sub_sum - city.private_cash) > tolerance) {
+			// dura dos sub-saldos virtuais). Em ticks a soma e' exata.
+			check_nonneg_money("private", city.private_cash);
+			check_nonneg_money("firm_sub", city.firm_sub);
+			check_nonneg_money("service_sub", city.service_sub);
+			const Money sub_sum = city.firm_sub + city.service_sub;
+			if (sub_sum != city.private_cash) {
 				violations.push_back("sub-saldos nao somam o pool em "
-					+ city.id + ": firm_sub=" + std::to_string(city.firm_sub)
-					+ " service_sub=" + std::to_string(city.service_sub)
-					+ " private_cash=" + std::to_string(city.private_cash));
+					+ city.id + ": firm_sub=" + std::to_string(city.firm_sub.ticks)
+					+ " service_sub="
+					+ std::to_string(city.service_sub.ticks)
+					+ " private_cash="
+					+ std::to_string(city.private_cash.ticks)
+					+ " (ticks)");
 			}
 		} else {
-			check_nonneg("firm", city.firm_cash);
-			check_nonneg("service", city.service_cash);
+			check_nonneg_money("firm", city.firm_cash);
+			check_nonneg_money("service", city.service_cash);
 		}
-		check_nonneg("government", city.government_budget);
-		check_nonneg("savings", city.pop.savings);
+		check_nonneg_money("government", city.government_budget);
+		check_nonneg("savings", port_to_double(city.pop.savings));
 		// B2: a soma dos quintis é o escalar da cidade; negativo em um estrato
 		// é corrupção de estado, não "dívida" (a dívida é campo próprio, zero
 		// até a Parte C).
 		for (int s = 0; s < kIncomeStrata; ++s) {
-			check_nonneg("stratum_savings", city.pop.stratum_savings[s]);
+			check_nonneg("stratum_savings",
+				port_to_double(city.pop.stratum_savings[s]));
 		}
 
 		// Preço na âncora: o câmbio não move mais o preço interno (só a
@@ -2261,19 +2592,28 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 		}
 	}
 
-	auto check_global = [&violations](const char* label, double value) {
-		if (!std::isfinite(value) || value < -1e-6) {
+	// BORDA: os dois vasos do mundo sao `Money`; o guardiao de sinal e' por
+	// ticks (negativo = erro de conta, nunca "dívida").
+	auto check_global_money = [&violations](const char* label, Money value) {
+		if (value.ticks < 0) {
 			violations.push_back(std::string("caixa global negativo (") + label
-				+ "): " + std::to_string(value));
+				+ "): " + std::to_string(port_to_double(value)) + " un"
+				+ " (" + std::to_string(value.ticks) + " ticks)");
 		}
 	};
-	check_global("transport", ws_.transport_cash);
-	check_global("construction", ws_.construction_cash);
+	check_global_money("transport", ws_.transport_cash);
+	check_global_money("construction", ws_.construction_cash);
 	// F9: caixa de grupo é dinheiro do mundo; não pode ser negativo nem NaN.
 	for (const Group& group : ws_.groups) {
-		if (!std::isfinite(group.cash) || group.cash < -1e-6) {
+		if (group.cash.ticks < 0) {
 			violations.push_back("caixa de grupo inválido (" + group.id + "): "
-				+ std::to_string(group.cash));
+				+ std::to_string(port_to_double(group.cash)) + " un ("
+				+ std::to_string(group.cash.ticks) + " ticks)");
+		}
+		if (group.distributable.ticks < 0) {
+			violations.push_back("distribuível de grupo inválido ("
+				+ group.id + "): "
+				+ std::to_string(group.distributable.ticks) + " ticks");
 		}
 	}
 
@@ -2410,21 +2750,25 @@ void SimCore::seed_region_strata(City& city, const double* shares) {
 		region.strata_income_share[s] = income_share[s];
 		region.stratum_people[s] = std::max(0.0, region.region_pop)
 			/ double(kIncomeStrata);
-		// Poupança inicial (bootstrap): o interior começa com caixa para
-		// comprar comida antes do primeiro salário semanal (cadência A6),
-		// repartida pela renda — mesma convenção da poupança urbana.
-		region.stratum_savings[s] = std::max(0.0, region.region_pop)
-			* kRegionSavingsPerCapita * income_share[s];
 		region.stratum_net_income[s] = 0.0;
 		region.stratum_food_spend[s] = 0.0;
 		region.stratum_need[s] = 0.0;
 		region.stratum_consumed[s] = 0.0;
 	}
-	// O caixa do interior É a soma dos quintis (round-trip exato).
-	region.cash = 0.0;
-	for (int s = 0; s < kIncomeStrata; ++s) {
-		region.cash += region.stratum_savings[s];
+	// Poupança inicial (bootstrap): o interior começa com caixa para comprar
+	// comida antes do primeiro salário semanal (cadência A6), repartida pela
+	// renda — mesma convenção da poupança urbana.
+	{
+		const Money bootstrap = port_to_money(std::max(0.0, region.region_pop)
+			* kRegionSavingsPerCapita);
+		const std::vector<Money> parts = split_largest_remainder(bootstrap,
+			std::vector<double>(income_share, income_share + kIncomeStrata));
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			region.stratum_savings[s] = parts[static_cast<std::size_t>(s)];
+		}
 	}
+	// O caixa do interior É a soma dos quintis (round-trip exato).
+	region.cash = region_savings_sum(region);
 	region.strata_ready = true;
 	// B7: semeia a informalidade (urbano + interior) e a referência de saúde.
 	seed_informality(city);

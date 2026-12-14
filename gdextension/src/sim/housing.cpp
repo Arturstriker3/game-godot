@@ -200,13 +200,14 @@ void SimCore::phase_housing() {
 		// Renda mensal por domicílio (âncora do aluguel) e a reserva de comida
 		// que o aluguel NUNCA toca: comida tem prioridade sobre moradia.
 		const double income_per_household_month = households > 1e-9
-			? safe_nonneg(pop.disposable) * 30.0 / households : 0.0;
+			? safe_nonneg(port_to_double(pop.disposable)) * 30.0 / households
+			: 0.0;
 		const double food_unit_cost = pop.need > 1e-9
-			? safe_nonneg(pop.food_spend) / pop.need : 0.0;
+			? safe_nonneg(port_to_double(pop.food_spend)) / pop.need : 0.0;
 		const double food_reserve = safe_nonneg(pop.need)
 			* kHousingFoodReserveDays * food_unit_cost;
 		const double spendable = std::max(0.0,
-			safe_nonneg(pop.savings) - food_reserve);
+			safe_nonneg(port_to_double(pop.savings)) - food_reserve);
 		// Unidades efetivamente alugadas (inquilinos) - só elas pagam.
 		double tenant_units = 0.0;
 		for (int tier = 0; tier < TIER_COUNT; ++tier) {
@@ -360,7 +361,8 @@ void SimCore::phase_housing() {
 			}
 			if (weight_total <= 1e-9) {
 				for (int s = 0; s < kIncomeStrata; ++s) {
-					weight[s] = safe_nonneg(pop.stratum_savings[s]);
+					weight[s] = std::max(Money{}, pop.stratum_savings[s])
+						.to_units_double();
 					weight_total += weight[s];
 				}
 			}
@@ -370,22 +372,40 @@ void SimCore::phase_housing() {
 				const double share = weight_total > 1e-9
 					? due * weight[s] / weight_total : 0.0;
 				capacity[s] = std::min(share,
-					safe_nonneg(pop.stratum_savings[s]));
+					std::max(Money{}, pop.stratum_savings[s]).to_units_double());
 				capacity_total += capacity[s];
 			}
 			paid = std::min(due, capacity_total);
 			const double scale = capacity_total > 1e-9 && paid < capacity_total
 				? paid / capacity_total : 1.0;
-			pop.savings = 0.0;
+			// B1: o aluguel e' debitado em ticks; o rateio por maior-resto
+			// sobre as parcelas devidas fecha a soma EXATA e nunca passa do
+			// saldo do quintil.
+			std::vector<double> amount_weights(kIncomeStrata, 0.0);
 			for (int s = 0; s < kIncomeStrata; ++s) {
-				const double amount = capacity[s] * scale;
-				pop.stratum_savings[s] = std::max(0.0,
-					pop.stratum_savings[s] - amount);
-				pop.stratum_rent_paid[s] += amount;
-				pop.savings += pop.stratum_savings[s];
+				amount_weights[static_cast<std::size_t>(s)] =
+					capacity[s] * scale;
 			}
+			const Money paid_money = port_to_money_bounded(paid, port_to_double(
+				household_savings_sum(pop)));
+			const std::vector<Money> parts = split_largest_remainder(
+				paid_money, amount_weights);
+			// B1 (vazamento residual): dono e manutencao recebem o MESMO
+			// `Money` debitado dos quintis; antes a contraparte usava o
+			// `double` cru e criava ate um tick por cidade.
+			paid = port_to_double(paid_money);
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				const Money part = parts[static_cast<std::size_t>(s)];
+				pop.stratum_savings[s] = std::max(Money{},
+					pop.stratum_savings[s] - part);
+				pop.stratum_rent_paid[s] += part.to_units_double();
+			}
+			// B1: o escalar e' o cache da soma (soma exata em ticks).
+			pop.savings = household_savings_sum(pop);
 		} else if (paid > 0.0) {
-			pop.savings = std::max(0.0, pop.savings - paid);
+			const Money paid_money = port_to_money(paid);
+			pop.savings = pop.savings - paid_money;
+			paid = port_to_double(paid_money);
 		}
 		house.rent_paid_today = paid;
 		if (paid > 0.0) {
@@ -393,9 +413,8 @@ void SimCore::phase_housing() {
 			// serviços (reparos). Fração declarada do aluguel — o valor de
 			// reposição do estoque é ordens de grandeza maior que a moeda em
 			// circulação, então a manutenção só pode sair da renda dele.
-			const double maintenance = paid * kHousingMaintenanceShare;
-			const double net = paid - maintenance;
-			city.service_receive(maintenance);
+			const double maintenance_weight = kHousingMaintenanceShare;
+			const double net_weight = 1.0 - maintenance_weight;
 			double share_house = safe_unit(house.owner_share[OWNER_HOUSEHOLD]);
 			double share_firm = safe_unit(house.owner_share[OWNER_FIRM]);
 			double share_gov = safe_unit(house.owner_share[OWNER_GOVERNMENT]);
@@ -412,13 +431,21 @@ void SimCore::phase_housing() {
 			// Família dona → renda de capital da POP (creditada no próximo dia,
 			// como o lucro distribuído); empresa → caixa das firmas; prefeitura
 			// → caixa municipal (despesa do W2). Tudo é transferência: o
-			// dinheiro total não muda.
-			const double to_households = net * share_house;
-			const double to_firms = net * share_firm;
-			const double to_government = net * share_gov;
-			city.rent_income_next += to_households;
+			// dinheiro total não muda. B1 (vazamento residual): manutenção,
+			// famílias, firmas e prefeitura usam o MESMO `Money` debitado dos
+			// quintis, rateado por maior-resto (soma exata por construção).
+			const std::vector<Money> parts = split_largest_remainder(
+				port_to_money(paid), std::vector<double>{
+					maintenance_weight, net_weight * share_house,
+					net_weight * share_firm, net_weight * share_gov});
+			const double maintenance = port_to_double(parts[0]);
+			const double to_households = port_to_double(parts[1]);
+			const double to_firms = port_to_double(parts[2]);
+			const double to_government = port_to_double(parts[3]);
+			city.service_receive(maintenance);
+			city.rent_income_next += parts[1];
 			city.firm_receive(to_firms);
-			gov.cash += to_government;
+			gov.cash += parts[3];
 			house.rent_households_month += to_households;
 			house.rent_firms_month += to_firms;
 			house.rent_government_month += to_government;
@@ -591,7 +618,7 @@ double daily_rent_obligation(const WorldState& ws, std::size_t city_index) {
 		return 0.0;
 	}
 	const double income_per_household_month =
-		safe_nonneg(city.pop.disposable) * 30.0 / households;
+		safe_nonneg(port_to_double(city.pop.disposable)) * 30.0 / households;
 	const double tenant_income_day =
 		income_per_household_month * tenant_units / 30.0;
 	// Aluguel do dia = menor entre a fatura ÷ 30 e o teto de ônus da renda
@@ -660,9 +687,9 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	// obra não abre e NADA é pago.
 	double budget = 0.0;
 	if (owner == HOUSING_PROJECT_SELF) {
-		budget = safe_nonneg(city.pop.savings);
+		budget = safe_nonneg(port_to_double(city.pop.savings));
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
-		budget = safe_nonneg(ws.city_gov[city_index].cash);
+		budget = safe_nonneg(port_to_double(ws.city_gov[city_index].cash));
 	} else {
 		budget = city.firm_liquidity();
 	}
@@ -680,8 +707,12 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	project.input_product = -1;
 	project.kind = CONSTRUCTION_HOUSING;
 	project.capacity = units;
-	project.total_cost = total_cost;
-	project.reserved = total_cost;  // o add sobrescreve: total − terra
+	// B3: quantiza o custo UMA vez; o mesmo Money vai ao projeto e ao caixa
+	// do pagador (o add sobrescreve reserved: total − terra).
+	const Money cost_ticks = port_to_money(total_cost);
+	const double cost_units = port_to_double(cost_ticks);
+	project.total_cost = cost_ticks;
+	project.reserved = cost_ticks;
 	project.housing_owner = owner;
 	project.housing_density = d;
 	project.housing_tier = t;
@@ -691,12 +722,14 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	if (owner == HOUSING_PROJECT_SELF) {
 		// B2: a autoconstrução sai da poupança das famílias rateada pelos
 		// quintis (a soma dos estratos acompanha o escalar).
-		core.charge_households(city.pop, total_cost);
+		core.charge_households(city.pop, cost_ticks);
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
-		ws.city_gov[city_index].cash =
-			safe_nonneg(ws.city_gov[city_index].cash) - total_cost;
+		// D-139 (leva 2): o caixa da prefeitura debita o MESMO `Money` do
+		// projeto (custo quantizado uma vez acima).
+		ws.city_gov[city_index].cash = std::max(Money{},
+			ws.city_gov[city_index].cash - cost_ticks);
 	} else {
-		city.firm_pay(total_cost, City::kR1Invest);
+		city.firm_pay(cost_units, City::kR1Invest);
 	}
 	core.add_construction_project(project);
 	return true;
@@ -732,7 +765,8 @@ bool start_social_housing(WorldState& ws, SimCore& core,
 	}
 	// A prefeitura não contrata obra sem caixa: as unidades são reduzidas ao
 	// que o caixa paga (mesma regra do W2 para expansão/adensamento).
-	const double budget = safe_nonneg(ws.city_gov[city_index].cash);
+	const double budget =
+		safe_nonneg(port_to_double(ws.city_gov[city_index].cash));
 	const double affordable = budget / cost_unit;
 	const double paid_units = std::min(units, affordable);
 	if (paid_units < 1.0) {

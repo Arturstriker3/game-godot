@@ -65,18 +65,24 @@ void SimCore::phase_fiscal() {
 		// Cada nação é independente: a ordem de varredura não muda o resultado.
 		for (auto& entry : by_nation) {
 			std::vector<City*>& cities = entry.second;
-			double total_budget = 0.0;
+			// D-139 (leva 2): o rateio conserva o total EXATO em ticks
+			// (maior-resto por população); nenhuma cidade re-quantiza.
+			Money total_budget = Money{};
 			double total_population = 0.0;
+			std::vector<double> weights;
+			weights.reserve(cities.size());
 			for (City* city : cities) {
 				total_budget += city->government_budget;
 				total_population += city->simulation_population;
+				weights.push_back(std::max(0.0, city->simulation_population));
 			}
 			if (cities.size() < 2 || total_population <= 0.0) {
 				continue;
 			}
-			for (City* city : cities) {
-				city->government_budget =
-					total_budget * (city->simulation_population / total_population);
+			const std::vector<Money> parts =
+				split_largest_remainder(total_budget, weights);
+			for (std::size_t slot = 0; slot < cities.size(); ++slot) {
+				cities[slot]->government_budget = parts[slot];
 			}
 		}
 	}
@@ -109,7 +115,7 @@ void SimCore::phase_fiscal() {
 			// terminou (uma por grupo por dia). Roda antes do `continue` para
 			// grupos sem dividendo tambem manterem a janela em dia.
 			group.b2b_spend_advance_day(ws_.day);
-			if (group.state_owned || group.distributable <= 1e-9) {
+			if (group.state_owned || group.distributable.ticks <= 0) {
 				continue;
 			}
 			// Dividendo ao estrato dono: fração do lucro acumulado. O que sobra
@@ -125,7 +131,8 @@ void SimCore::phase_fiscal() {
 				available = std::max(0.0, available
 					- std::max(0.0, group.credit_reopen_today));
 			}
-			double payable = group.distributable * kGroupDividendShare;
+			double payable = port_to_double(group.distributable)
+				* kGroupDividendShare;
 			payable = std::min(payable, available);
 			if (payable <= 1e-9) {
 				continue;
@@ -135,40 +142,70 @@ void SimCore::phase_fiscal() {
 				host_total += std::max(0.0, row.second);
 			}
 			if (host_total <= 1e-9) {
+				// B1 (vazamento residual): o payout e' quantizado UMA vez e
+				// limitado ao caixa EFETIVO em ticks; o pagamento vem ANTES do
+				// credito e as familias recebem o MESMO Money pago.
+				const Money payout = port_to_money_bounded(
+					payable, group.liquid_cash());
+				// D-139 (leva 2): o grupo paga o MESMO `Money` que as
+				// famílias recebem (duas pontas `Money`, sem segunda porta).
+				const Money paid_money =
+					group.pay_cash_money(payout);
+				const double paid_units = port_to_double(paid_money);
+				if (!(paid_units > 0.0)) {
+					continue;
+				}
 				const double credited = credit_nation_households(
-					group.origin_nation, payable);
+					group.origin_nation, paid_units);
+				if (credited < paid_units) {
+					// Sem cidade da origem para receber: devolve ao pagador.
+					group.cash += port_to_money(paid_units - credited);
+				}
 				if (credited > 0.0) {
-					// C5 (D-112): `credit_nation_households` pode devolver o
-					// arredondamento do último crédito acima de `payable`; o caixa
-					// do grupo não pode ficar negativo (o load normaliza em 0 e o
-					// round-trip deixaria de ser bit-exato).
-					group.pay_cash(credited);
-					group.distributable = std::max(0.0, group.distributable - credited);
+					group.distributable = std::max(Money{},
+						group.distributable - port_to_money(credited));
 					group.dividends_total += credited;
 					ws_.group_flows[group.origin_nation].dividends += credited;
 				}
 				continue;
 			}
-			double credited_total = 0.0;
+			// B1 (vazamento residual): payout quantizado UMA vez, limitado ao
+			// caixa EFETIVO em ticks, pago ANTES do credito; o credito usa o
+			// valor EFETIVO e a fracao de tick volta ao pagador.
+			const Money payout = port_to_money_bounded(
+				payable, group.liquid_cash());
+			// D-139 (leva 2): o grupo paga o MESMO `Money` que as famílias
+			// recebem (duas pontas `Money`, sem segunda porta).
+			const Money paid_money = group.pay_cash_money(payout);
+			const double paid_units = port_to_double(paid_money);
+			if (!(paid_units > 0.0)) {
+				continue;
+			}
+			double credited_total = credit_nation_households(
+				group.origin_nation, paid_units);
+			if (credited_total < paid_units) {
+				// Sem cidade da origem para receber: devolve ao pagador.
+				group.cash += port_to_money(paid_units - credited_total);
+				credited_total = 0.0;
+			}
+			if (!(credited_total > 0.0)) {
+				continue;
+			}
 			std::vector<std::string> exhausted;
 			for (auto& row : group.profit_by_host) {
-				const double share = payable * std::max(0.0, row.second) / host_total;
-				if (share <= 1e-9) {
+				// A atribuicao aos anfitrioes e' contabil (nao move dinheiro):
+				// as fracoes do payout JA' creditado somam `credited_total`.
+				const double share =
+					credited_total * std::max(0.0, row.second) / host_total;
+				if (share <= 0.0) {
 					continue;
 				}
-				const bool domestic = row.first == group.origin_nation;
-				const double credited = credit_nation_households(
-					group.origin_nation, share);
-				if (credited <= 0.0) {
-					continue;
-				}
-				credited_total += credited;
-				if (domestic) {
-					ws_.group_flows[row.first].dividends += credited;
+				if (row.first == group.origin_nation) {
+					ws_.group_flows[row.first].dividends += share;
 				} else {
 					// Repatriação: sai do anfitrião, entra na origem.
-					ws_.group_flows[row.first].repatriated_out += credited;
-					ws_.group_flows[group.origin_nation].repatriated_in += credited;
+					ws_.group_flows[row.first].repatriated_out += share;
+					ws_.group_flows[group.origin_nation].repatriated_in += share;
 				}
 				row.second -= share;
 				if (row.second <= 1e-9) {
@@ -178,14 +215,11 @@ void SimCore::phase_fiscal() {
 			for (const std::string& host : exhausted) {
 				group.profit_by_host.erase(host);
 			}
-			if (credited_total > 0.0) {
-				// C5 (D-112): mesma proteção do ramo acima (soma de créditos com
-				// arredondamento não deixa o caixa do grupo negativo).
-				group.pay_cash(credited_total);
-				group.distributable = std::max(0.0,
-					group.distributable - credited_total);
-				group.dividends_total += credited_total;
-			}
+			// O caixa JA' foi debitado pelo `pay_cash` acima; aqui so' entra a
+			// contabilidade (sem segundo pagamento).
+			group.distributable = std::max(Money{},
+				group.distributable - port_to_money(credited_total));
+			group.dividends_total += credited_total;
 		}
 	}
 

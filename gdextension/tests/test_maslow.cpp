@@ -98,12 +98,12 @@ void seed_city(ogs::City& city, double budget_per_stratum,
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_people[s] = kPeoplePerStratum;
 		city.pop.stratum_net_income[s] = budget_per_stratum;
-		city.pop.stratum_savings[s] = savings_per_stratum;
+		city.pop.stratum_savings[s] = ogs::port_to_money(savings_per_stratum);
 		city.pop.stratum_saving_rate[s] = 0.0;
 		city.pop.stratum_tenure[s][ogs::TENURE_RENT] = 0.0;
 		city.pop.stratum_rent_bill[s] = 0.0;
 	}
-	city.pop.savings = savings_per_stratum * ogs::kIncomeStrata;
+	city.pop.savings = ogs::port_to_money(savings_per_stratum * ogs::kIncomeStrata);
 	city.pop.satisfaction = 1.0;
 	city.pop.level_want.assign(3, 0.0);
 	city.pop.level_consumed.assign(3, 0.0);
@@ -165,7 +165,7 @@ TEST_CASE("R5b maslow: identificades do gate B no mesmo ato de compra") {
 	enable_maslow(world.ws);
 	ogs::City& city = world.ws.cities[kCityIndex];
 	seed_city(city, 1.0, 1000.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 	double rent_total = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = 0.5;
@@ -181,22 +181,25 @@ TEST_CASE("R5b maslow: identificades do gate B no mesmo ato de compra") {
 			* ogs::kIncomeStrata, in.food_spend_s, in.needs_budget,
 		in.food_unit_cost, in.spend_s, in.needs_spent);
 
-	CHECK(city.pop.maslow_spend[0] == city.pop.food_spend);
-	CHECK(relative_error(city.pop.maslow_spend[1], rent_total) <= 1e-12);
-	CHECK(relative_error(city.pop.maslow_spend[2],
-		city.pop.level_spend[0] - city.pop.food_spend) <= 1e-12);
-	CHECK(relative_error(city.pop.maslow_spend[3],
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[0])
+		== ogs::port_to_double(city.pop.food_spend));
+	CHECK(relative_error(ogs::port_to_double(city.pop.maslow_spend[1]),
+		rent_total) <= 1e-12);
+	CHECK(relative_error(ogs::port_to_double(city.pop.maslow_spend[2]),
+		city.pop.level_spend[0] - ogs::port_to_double(city.pop.food_spend))
+		<= 1e-12);
+	CHECK(relative_error(ogs::port_to_double(city.pop.maslow_spend[3]),
 		city.pop.level_spend[1]) <= 1e-12);
-	CHECK(relative_error(city.pop.maslow_spend[4],
+	CHECK(relative_error(ogs::port_to_double(city.pop.maslow_spend[4]),
 		city.pop.level_spend[2]) <= 1e-12);
-	CHECK(city.pop.maslow_spend[2] > 0.0);
+	CHECK(ogs::port_to_double(city.pop.maslow_spend[2]) > 0.0);
 	// identidade de fluxo: o gasto saido do caixa e' o mesmo das duas visoes.
 	double pay = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		pay += in.spend_s[s];
 	}
-	CHECK(relative_error(pay, city.pop.maslow_spend[2]
-		+ city.pop.maslow_spend[3] + city.pop.maslow_spend[4]) <= 1e-12);
+	CHECK(relative_error(pay, ogs::port_to_double(city.pop.maslow_spend[2]
+		+ city.pop.maslow_spend[3] + city.pop.maslow_spend[4])) <= 1e-12);
 	CHECK(world.ws.maslow_diag.checks == 1);
 	CHECK(world.ws.maslow_diag.violations == 0);
 	CHECK(world.ws.maslow_diag.max_identity_error <= 1e-9);
@@ -212,7 +215,7 @@ TEST_CASE("R5b maslow: degrau nao pago nao desce") {
 	enable_maslow(world.ws);
 	ogs::City& city = world.ws.cities[kCityIndex];
 	seed_city(city, 1.0, 1000.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = 0.5;
 	}
@@ -257,7 +260,7 @@ TEST_CASE("C-HH-H: servico e' sigma do consumo total com renda disponivel") {
 	ogs::City& city = world.ws.cities[kCityIndex];
 	city.nation = "AAA";
 	seed_city(city, 100.0, 1000.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = 0.5;
 	}
@@ -271,16 +274,17 @@ TEST_CASE("C-HH-H: servico e' sigma do consumo total com renda disponivel") {
 		in.food_unit_cost, in.spend_s, in.needs_spent);
 
 	double consumption = 0.0;
-	for (double value : city.pop.maslow_spend) {
-		consumption += std::max(0.0, value);
+	for (const ogs::Money value : city.pop.maslow_spend) {
+		consumption += std::max(0.0, ogs::port_to_double(value));
 	}
-	REQUIRE(city.pop.service_spend > 0.0);
+	REQUIRE(ogs::port_to_double(city.pop.service_spend) > 0.0);
 	REQUIRE(consumption > 0.0);
 	// Contrato C-HH-H: S/(S+nao-servico) == sigma do dado.
-	CHECK(relative_error(city.pop.service_spend / consumption, 0.5) <= 1e-9);
+	CHECK(relative_error(ogs::port_to_double(city.pop.service_spend) / consumption,
+		0.5) <= 1e-9);
 	// O piso de comida continua pago e o servico nao o consome.
 	CHECK(city.pop.maslow_spend[0] == city.pop.food_spend);
-	CHECK(consumption >= city.pop.food_spend);
+	CHECK(consumption >= ogs::port_to_double(city.pop.food_spend));
 	CHECK(world.ws.maslow_diag.violations == 0);
 }
 
@@ -295,7 +299,7 @@ TEST_CASE("C-HH-H: sem renda o servico nao inventa gasto (piso de comida)") {
 	ogs::City& city = world.ws.cities[kCityIndex];
 	city.nation = "AAA";
 	seed_city(city, 0.0, 0.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = 0.5;
 	}
@@ -307,7 +311,7 @@ TEST_CASE("C-HH-H: sem renda o servico nao inventa gasto (piso de comida)") {
 			* ogs::kIncomeStrata, in.food_spend_s, in.needs_budget,
 		in.food_unit_cost, in.spend_s, in.needs_spent);
 
-	CHECK(city.pop.service_spend == 0.0);
+	CHECK(ogs::port_to_double(city.pop.service_spend) == 0.0);
 	CHECK(city.pop.maslow_spend[0] == city.pop.food_spend);
 	CHECK(world.ws.maslow_diag.violations == 0);
 }
@@ -329,7 +333,7 @@ TEST_CASE("C-HH-H: share sigma e do agregado mesmo com quintis desiguais") {
 	const double food_s[ogs::kIncomeStrata] = {5.0, 5.0, 1.0, 1.0, 1.0};
 	const double rent_s[ogs::kIncomeStrata] = {5.0, 5.0, 0.0, 0.0, 0.0};
 	const double budget_s[ogs::kIncomeStrata] = {0.0, 0.0, 100.0, 100.0, 100.0};
-	city.pop.food_spend = 13.0;
+	city.pop.food_spend = ogs::port_to_money(13.0);
 	MaslowInputs in = make_inputs(100.0, 0.001, 0.0001, 0.0001);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
 		city.pop.stratum_rent_bill[s] = rent_s[s];
@@ -344,14 +348,15 @@ TEST_CASE("C-HH-H: share sigma e do agregado mesmo com quintis desiguais") {
 		in.food_unit_cost, in.spend_s, in.needs_spent);
 
 	double consumption = 0.0;
-	for (double value : city.pop.maslow_spend) {
-		consumption += std::max(0.0, value);
+	for (const ogs::Money value : city.pop.maslow_spend) {
+		consumption += std::max(0.0, ogs::port_to_double(value));
 	}
-	REQUIRE(city.pop.service_spend > 0.0);
+	REQUIRE(ogs::port_to_double(city.pop.service_spend) > 0.0);
 	REQUIRE(consumption > 0.0);
-	CHECK(relative_error(city.pop.service_spend / consumption, 0.5) <= 1e-9);
+	CHECK(relative_error(ogs::port_to_double(city.pop.service_spend) / consumption,
+		0.5) <= 1e-9);
 	// Os pobres nao pagam servico (sem orcamento); o total sai dos ricos.
-	CHECK(city.pop.service_spend <= 300.0 + 1e-9);
+	CHECK(ogs::port_to_double(city.pop.service_spend) <= 300.0 + 1e-9);
 	CHECK(world.ws.maslow_diag.violations == 0);
 }
 
@@ -366,7 +371,7 @@ TEST_CASE("R5b maslow: colchao de 6 meses de cesta COMPLETA (180 d)") {
 	world.ws.food_factors.assign(1, 1.0);
 	ogs::City& city = world.ws.cities[kCityIndex];
 	seed_city(city, 1.0, 1000.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 
 	const double need = city.simulation_population * ogs::kNeedPerCapita;
 	double local = 0.0;
@@ -404,7 +409,7 @@ TEST_CASE("R5b maslow: colchao menor abre negocio de servico") {
 	world.ws.food_factors.assign(1, 1.0);
 	ogs::City& city = world.ws.cities[kCityIndex];
 	seed_city(city, 1.0, 1000.0);
-	city.pop.food_spend = 5.0;
+	city.pop.food_spend = ogs::port_to_money(5.0);
 
 	const double need = city.simulation_population * ogs::kNeedPerCapita;
 	double local = 0.0;
@@ -430,15 +435,15 @@ TEST_CASE("R5b maslow: colchao menor abre negocio de servico") {
 	const double savings = 0.5 * (on_reserve + off_reserve);
 	const double per_stratum = savings / ogs::kIncomeStrata;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		city.pop.stratum_savings[s] = per_stratum;
+		city.pop.stratum_savings[s] = ogs::port_to_money(per_stratum);
 	}
-	city.pop.savings = savings;
+	city.pop.savings = ogs::port_to_money(savings);
 	const double capital = 10.0;
 
 	CHECK(world.core.service_open(city, 0, 1.0, capital));
 	// O dinheiro saiu da poupanca e entrou no setor (nao foi criado).
-	CHECK(relative_error(city.service_cash, capital) <= 1e-12);
-	CHECK(city.pop.savings < savings);
+	CHECK(relative_error(ogs::port_to_double(city.service_cash), capital) <= 1e-12);
+	CHECK(ogs::port_to_double(city.pop.savings) < savings);
 
 	// O MESMO mundo com o colchao OFF nao abre: a reserva de 10 anos protege
 	// a poupanca inteira (comportamento de antes, bit a bit).
@@ -448,10 +453,10 @@ TEST_CASE("R5b maslow: colchao menor abre negocio de servico") {
 	off_world.ws.food_factors.assign(1, 1.0);
 	ogs::City& off_city = off_world.ws.cities[kCityIndex];
 	seed_city(off_city, 1.0, 1000.0);
-	off_city.pop.savings = off_reserve * 0.5;
+	off_city.pop.savings = ogs::port_to_money(off_reserve * 0.5);
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
-		off_city.pop.stratum_savings[s] = off_city.pop.savings
-			/ ogs::kIncomeStrata;
+		off_city.pop.stratum_savings[s] = ogs::port_to_money(
+			ogs::port_to_double(off_city.pop.savings) / ogs::kIncomeStrata);
 	}
 	off_world.ws.service_sectors.assign(ogs::kMaxServiceSectors,
 		ogs::ServiceSector{});

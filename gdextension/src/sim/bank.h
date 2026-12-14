@@ -199,8 +199,10 @@ double inject_capital(WorldState& ws, const std::string& nation, double amount,
 // Juro do envelope de crédito da safra (D-105): o caixa do tomador já foi
 // debitado pelo chamador; credita o banco público da nação. Sem banco público
 // devolve 0 (o valor NÃO é cobrado; ausência declarada).
-double receive_harvest_interest(WorldState& ws, const std::string& nation,
-	double amount, const std::string& bank_id = std::string());
+// B7: o valor e' `Money` — o tomador quantiza UMA vez (ticks), o banco credita
+// o MESMO `Money` no caixa e no acumulador e devolve o EFETIVO creditado.
+Money receive_harvest_interest(WorldState& ws, const std::string& nation,
+	Money amount, const std::string& bank_id = std::string());
 
 // --- R2a (rework.banks) — capital, adequação, depósitos de funding --------
 // Depósito total (D_t = D_l + D_f): base da C6. `deposits` permanece só o

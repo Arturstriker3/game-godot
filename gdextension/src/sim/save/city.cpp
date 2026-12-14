@@ -36,17 +36,22 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["center"] = center;
 		entry["population"] = city.population;
 		entry["sim_population"] = city.simulation_population;
-		entry["firm_cash"] = city.firm_cash;
-		entry["service_cash"] = city.service_cash;
+		// D-139 (leva 1): caixas do setor privado em `Money` - folhas do
+		// manifesto escritas pela porta unica do save.
+		money_to_save(entry["firm_cash"], city.firm_cash, "cities[*].firm_cash");
+		money_to_save(entry["service_cash"],
+			city.service_cash, "cities[*].service_cash");
 		// R1a: com o caixa unico regional ligado, `private_cash` e o dinheiro
 		// real do setor privado. Desligado a chave NAO entra (save byte-identico
 		// ao anterior).
 		if (city.unified_cash) {
-			entry["private_cash"] = city.private_cash;
+			money_to_save(entry["private_cash"],
+				city.private_cash, "cities[*].private_cash");
 			// R1a (correcao): sub-saldos virtuais. A soma dos dois e o pool;
 			// o save OFF nao ganha nenhuma das chaves.
-			entry["firm_sub"] = city.firm_sub;
-			entry["service_sub"] = city.service_sub;
+			money_to_save(entry["firm_sub"], city.firm_sub, "cities[*].firm_sub");
+			money_to_save(entry["service_sub"],
+				city.service_sub, "cities[*].service_sub");
 			// R1a (continuacao): estado do sub-teto externo e da fatia medida.
 			// So no ON (save OFF continua byte-identico ao anterior).
 			entry["firm_revenue_share"] =
@@ -57,7 +62,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 				city.service_external_paid_today;
 		}
 		// D-126 (v41): crédito de capital de giro da cidade e o prêmio de crise.
-		entry["firm_debt"] = city.firm_debt;
+		// B5e: folha monetaria do manifesto, escrita pela porta unica do save.
+		money_to_save(entry["firm_debt"], city.firm_debt, "cities[*].firm_debt");
 		entry["firm_credit_arrears"] = city.firm_credit_arrears;
 		entry["firm_credit_total"] = city.firm_credit_total;
 		entry["firm_credit_rate_add"] = city.firm_credit_rate_add;
@@ -66,9 +72,13 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["firm_credit_renegotiations"] =
 			city.firm_credit_renegotiations;
 		// C1 (save v26): salário atrasado das firmas da cidade (passivo).
-		entry["service_wage_arrears"] = city.service_wage_arrears;
-		entry["rural_wage_arrears"] = city.rural_wage_arrears;
-		entry["government_budget"] = city.government_budget;
+		money_to_save(entry["service_wage_arrears"],
+			city.service_wage_arrears, "cities[*].service_wage_arrears");
+		money_to_save(entry["rural_wage_arrears"],
+			city.rural_wage_arrears, "cities[*].rural_wage_arrears");
+		// D-139 (leva 2): contador de serviços em `Money` - porta única.
+		money_to_save(entry["government_budget"],
+			city.government_budget, "cities[*].government_budget");
 		// R1b (save v43): orçamento regional. Só entra com o Tesouro ligado;
 		// save OFF continua byte-idêntico. O gasto acumulado é diagnóstico.
 		if (ws.national_treasury) {
@@ -89,8 +99,11 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			for (const City::BankAccount& account : city.bank_accounts) {
 				Dictionary row = make_object();
 				row["bank_id"] = sim_str(account.bank_id.c_str());
-				row["firm"] = account.firm;
-				row["service"] = account.service;
+				// B5c: unica porta de ESCRITA de dinheiro no save.
+				money_to_save(row["firm"],
+					account.firm, "cities[*].bank_accounts[*].firm");
+				money_to_save(row["service"],
+					account.service, "cities[*].bank_accounts[*].service");
 				bank_accounts.append(row);
 			}
 			entry["bank_accounts"] = bank_accounts;
@@ -100,7 +113,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		// `firm_debt` continua o agregado e a migracao do load reconcilia.
 		if (ws.banks_rework.enabled) {
 			Array claims = make_array();
-			detail::write_bank_claims(claims, city.firm_debt_claims);
+			detail::write_bank_claims(claims, city.firm_debt_claims,
+				"cities[*].firm_debt_claims[*].principal");
 			entry["firm_debt_claims"] = claims;
 		}
 		entry["service_jobs"] = city.service_jobs;
@@ -235,13 +249,17 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["service_revenue"] = city.service_revenue;
 		entry["service_profit"] = city.service_profit;
 		entry["opex_revenue"] = city.opex_revenue;
-		entry["freight_revenue"] = city.freight_revenue;
+		money_to_save(entry["freight_revenue"],
+			city.freight_revenue, "cities[*].freight_revenue");
 		entry["construction_revenue"] = city.construction_revenue;
 		entry["construction_revenue_pending"] = city.construction_revenue_pending;
-		entry["capital_income_next"] = city.capital_income_next;
+		money_to_save(entry["capital_income_next"],
+			city.capital_income_next, "cities[*].capital_income_next");
 		// B2: aluguel pendente às famílias donas (pago no dia seguinte, como o
 		// capital). Sem persistir, o load perde a fatura e a conservação muda.
-		entry["rent_income_next"] = city.rent_income_next;
+		// B1: as duas folhas saem pela porta unica (`Money`, ticks).
+		money_to_save(entry["rent_income_next"],
+			city.rent_income_next, "cities[*].rent_income_next");
 		entry["gdp"] = city.gdp;
 		entry["external_income_index"] = city.external_income_index;
 		// TFP: 0 = derivada do índice de renda (não duplica o dado no save).
@@ -295,7 +313,12 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			fields.append(market.unmet);
 			fields.append(market.price);
 			fields.append(market.base_price);
-			fields.append(market.revenue);
+			// B2: a receita do pool e' `Money`; a folha sai pela porta unica
+			// (v47 continua FLOAT em unidades, byte-identico ao anterior).
+			Value service_revenue_cell;
+			money_to_save(service_revenue_cell,
+				market.revenue, "cities[*].services[*].revenue");
+			fields.append(service_revenue_cell);
 			fields.append(market.input_cost);
 			fields.append(market.service_cost);
 			fields.append(market.jobs);
@@ -317,11 +340,20 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		Array import_price = make_array();
 		for (int product = 0; product < ws.products; ++product) {
 			suitability.append(city.suitability[product]);
-			revenue.append(city.revenue_by_product[product]);
+			Value revenue_cell;
+			money_to_save(revenue_cell,
+				city.revenue_by_product[product], "cities[*].revenue_by_product[*]");
+			revenue.append(revenue_cell);
 			imported.append(city.imported[product]);
 			exported.append(city.exported[product]);
-			import_value.append(city.import_value[product]);
-			export_value.append(city.export_value[product]);
+			Value import_value_cell;
+			money_to_save(import_value_cell,
+				city.import_value[product], "cities[*].import_value[*]");
+			import_value.append(import_value_cell);
+			Value export_value_cell;
+			money_to_save(export_value_cell,
+				city.export_value[product], "cities[*].export_value[*]");
+			export_value.append(export_value_cell);
 			external_demand.append(city.external_demand[product]);
 			import_price.append(city.import_price[product]);
 		}
@@ -411,7 +443,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			entry["aggregate_count"] = building.aggregate_count;
 		}
 		entry["wage"] = building.wage;
-		entry["opex"] = building.opex;
+		// B3: opex e' folha monetaria (ticks) — porta unica do save.
+		money_to_save(entry["opex"], building.opex, "buildings[*].opex");
 		// F7: mistura de escolaridade das vagas (save v9).
 		entry["education_mix"] = Array{building.education_mix[0],
 			building.education_mix[1], building.education_mix[2]};
@@ -433,7 +466,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		// ao Estado). 0 fora de concessão.
 		entry["royalty"] = building.royalty;
 		// C1 (save v26): salário atrasado da planta (passivo da firma).
-		entry["wage_arrears"] = building.wage_arrears;
+		money_to_save(entry["wage_arrears"],
+			building.wage_arrears, "buildings[*].wage_arrears");
 		// D-125 (save v40): eficiência de produção, transição, equipamento e
 		// modo da refinaria. Mundo semeado nasce maduro (1.0/9999/equipamento
 		// ligado); construção nova carrega a curva baixa da classe.
@@ -468,7 +502,7 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		block["last_day"] = ws.investment_industry_day;
 		Dictionary plants = make_object();
 		for (const Building& building : ws.buildings) {
-			if (building.margin_obs <= 0 && building.capital_stock <= 0.0
+			if (building.margin_obs <= 0 && building.capital_stock.ticks <= 0
 					&& building.idle_days <= 0 && !building.shrinking
 					&& !building.hibernated_by_b2
 					&& building.consecutive_loss_months <= 0) {
@@ -478,7 +512,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			row["margin_ema"] = building.margin_ema;
 			row["margin_obs"] = building.margin_obs;
 			row["margin_last_day"] = building.margin_last_day;
-			row["capital_stock"] = building.capital_stock;
+			money_to_save(row["capital_stock"],
+				building.capital_stock, "buildings[*].capital_stock");
 			row["consecutive_loss_months"] =
 				building.consecutive_loss_months;
 			row["shrinking"] = building.shrinking;
@@ -523,11 +558,16 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		if (project.industry_expansion) {
 			entry["industry_expansion"] = true;
 		}
-		entry["total_cost"] = project.total_cost;
-		entry["labor_cost_total"] = project.labor_cost_total;
-		entry["paid"] = project.paid;
-		entry["labor_paid"] = project.labor_paid;
-		entry["reserved"] = project.reserved;
+		// B3: as folhas monetarias da obra saem pela porta unica (ticks).
+		money_to_save(entry["total_cost"],
+			project.total_cost, "construction_projects[*].total_cost");
+		money_to_save(entry["labor_cost_total"],
+			project.labor_cost_total, "construction_projects[*].labor_cost_total");
+		money_to_save(entry["paid"], project.paid, "construction_projects[*].paid");
+		money_to_save(entry["labor_paid"],
+			project.labor_paid, "construction_projects[*].labor_paid");
+		money_to_save(entry["reserved"],
+			project.reserved, "construction_projects[*].reserved");
 		entry["duration_days"] = project.duration_days;
 		entry["days_elapsed"] = project.days_elapsed;
 		entry["paused"] = project.paused;
@@ -658,7 +698,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["vacancy"] = vacancy;
 		entry["informal_units"] = house.informal_units;
 		Dictionary gov_entry = make_object();
-		gov_entry["cash"] = gov.cash;
+		// D-139 (leva 2): caixa da prefeitura em `Money` - porta única.
+		money_to_save(gov_entry["cash"], gov.cash, "urban[*].gov.cash");
 		gov_entry["iptu_rate"] = gov.iptu_rate;
 		gov_entry["fee_rate"] = gov.fee_rate;
 		gov_entry["transfer_share"] = gov.transfer_share;
@@ -699,7 +740,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			row["area_km2"] = project.area_km2;
 			row["units"] = project.units;
 			row["cost"] = project.cost;
-			row["reserved"] = project.reserved;
+			money_to_save(row["reserved"], project.reserved,
+				"city_gov[*].projects[*].reserved");
 			row["days_left"] = project.days_left;
 			row["created_day"] = project.created_day;
 			projects.append(row);
@@ -854,12 +896,17 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// Save antigo (ou cenário sintético) sem o campo: a população real
 		// exibida é a própria unidade de simulação (comportamento anterior).
 		city.simulation_population = read_sim_population(entry, city.population);
-		city.firm_cash = double(entry.get("firm_cash", 0.0));
-		city.service_cash = double(entry.get("service_cash", 0.0));
+		// D-139 (leva 1): caixas do setor privado `Money` - leitura pela porta
+		// unica (v47 FLOAT vira tick uma vez; v48+ exige INT).
+		money_from_save(entry.get("firm_cash", 0), version,
+			"cities[*].firm_cash", city.firm_cash);
+		money_from_save(entry.get("service_cash", 0), version,
+			"cities[*].service_cash", city.service_cash);
 		// R1a: chave aditiva do caixa unico regional. Sem ela (save anterior ou
 		// flag desligada) o modo vem da configuracao e o pool nasce da soma.
 		if (entry.has("private_cash")) {
-			city.private_cash = double(entry.get("private_cash", 0.0));
+			money_from_save(entry.get("private_cash", 0), version,
+				"cities[*].private_cash", city.private_cash);
 			city.unified_cash = true;
 		}
 		// R1a (correcao): sub-saldos virtuais. Save novo traz os dois; save
@@ -868,10 +915,16 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// fecha a invariante e impede sub-saldo negativo.
 		if (city.unified_cash) {
 			if (entry.has("firm_sub") && entry.has("service_sub")) {
-				city.firm_sub =
-					std::max(0.0, double(entry.get("firm_sub", 0.0)));
-				city.service_sub =
-					std::max(0.0, double(entry.get("service_sub", 0.0)));
+				money_from_save(entry.get("firm_sub", 0), version,
+					"cities[*].firm_sub", city.firm_sub);
+				money_from_save(entry.get("service_sub", 0), version,
+					"cities[*].service_sub", city.service_sub);
+				if (city.firm_sub.ticks < 0) {
+					city.firm_sub = Money{};
+				}
+				if (city.service_sub.ticks < 0) {
+					city.service_sub = Money{};
+				}
 				city.firm_cash = city.firm_sub;
 				city.service_cash = city.service_sub;
 				city.normalize_subbalances();
@@ -912,8 +965,15 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			}
 			City::BankAccount account;
 			account.bank_id = bank_id;
-			account.firm = safe_nonneg(double(row.get("firm", 0.0)));
-			account.service = safe_nonneg(double(row.get("service", 0.0)));
+			// B5c: unica porta de LEITURA de dinheiro no save.
+			if (!money_from_save(row.get("firm", 0), version,
+					"cities[*].bank_accounts[*].firm", account.firm)) {
+				account.firm = Money{};
+			}
+			if (!money_from_save(row.get("service", 0), version,
+					"cities[*].bank_accounts[*].service", account.service)) {
+				account.service = Money{};
+			}
 			city.bank_accounts.push_back(account);
 		}
 		std::sort(city.bank_accounts.begin(), city.bank_accounts.end(),
@@ -923,14 +983,20 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// R2b1 (fix A1): claims de divida por credor da cidade. Save sem a
 		// chave chega vazio; a migracao do load reconstroi do agregado.
 		detail::load_bank_claims(city.firm_debt_claims,
-			entry.get("firm_debt_claims", Array()));
+			entry.get("firm_debt_claims", Array()), version,
+			"cities[*].firm_debt_claims[*].principal");
 		// D-126 (v41): crédito de giro da cidade. Lido pela PRESENÇA da chave,
 		// não pela versão: `banks[].loans` é lido em qualquer versão, e zerar a
 		// dívida de um save reconstruído/rebaixado abriria o gap crédito ×
 		// passivo que o invariante financeiro acusa. Sem a chave (save v40 real)
 		// o estado é neutro: dívida zero, como antes da D-126.
-		city.firm_debt = entry.has("firm_debt")
-			? safe_nonneg(double(entry.get("firm_debt", 0.0))) : 0.0;
+		city.firm_debt = Money{};
+		if (entry.has("firm_debt")) {
+			if (!money_from_save(entry.get("firm_debt", 0), version,
+					"cities[*].firm_debt", city.firm_debt)) {
+				city.firm_debt = Money{};
+			}
+		}
 		city.firm_credit_arrears = entry.has("firm_credit_arrears")
 			? safe_nonneg(double(entry.get("firm_credit_arrears", 0.0))) : 0.0;
 		city.firm_credit_total = entry.has("firm_credit_total")
@@ -947,11 +1013,29 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			: 0;
 		// C1 (save v26): salário atrasado das firmas da cidade. v25 e
 		// anteriores não têm a chave — nasce 0.
-		city.service_wage_arrears = version >= 26
-			? std::max(0.0, double(entry.get("service_wage_arrears", 0.0))) : 0.0;
-		city.rural_wage_arrears = version >= 26
-			? std::max(0.0, double(entry.get("rural_wage_arrears", 0.0))) : 0.0;
-		city.government_budget = double(entry.get("government_budget", 0.0));
+		city.service_wage_arrears = Money{};
+		city.rural_wage_arrears = Money{};
+		if (version >= 26) {
+			if (!money_from_save(entry.get("service_wage_arrears", 0),
+					version, "cities[*].service_wage_arrears",
+					city.service_wage_arrears)) {
+				city.service_wage_arrears = Money{};
+			}
+			if (!money_from_save(entry.get("rural_wage_arrears", 0),
+					version, "cities[*].rural_wage_arrears",
+					city.rural_wage_arrears)) {
+				city.rural_wage_arrears = Money{};
+			}
+			city.service_wage_arrears = std::max(Money{},
+				city.service_wage_arrears);
+			city.rural_wage_arrears = std::max(Money{},
+				city.rural_wage_arrears);
+		}
+		if (!money_from_save(entry.get("government_budget", 0), version,
+				"cities[*].government_budget", city.government_budget)) {
+			city.government_budget = Money{};
+		}
+		city.government_budget = std::max(Money{}, city.government_budget);
 		// R1b (save v43): orçamento regional. Save anterior/ausente nasce 0;
 		// `apply_national_treasury_after_load` deriva o limite do restante.
 		city.regional_budget_limit_month = std::max(0.0,
@@ -1270,13 +1354,18 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.service_revenue = double(entry.get("service_revenue", 0.0));
 		city.service_profit = double(entry.get("service_profit", 0.0));
 		city.opex_revenue = double(entry.get("opex_revenue", 0.0));
-		city.freight_revenue = double(entry.get("freight_revenue", 0.0));
+		city.freight_revenue = Money{};
+		money_from_save(entry.get("freight_revenue", 0), version,
+			"cities[*].freight_revenue", city.freight_revenue);
 		city.construction_revenue = double(entry.get("construction_revenue", 0.0));
 		city.construction_revenue_pending =
 			double(entry.get("construction_revenue_pending", 0.0));
-		city.capital_income_next = double(entry.get("capital_income_next", 0.0));
-		city.rent_income_next = std::max(0.0,
-			double(entry.get("rent_income_next", 0.0)));
+		city.capital_income_next = Money{};
+		money_from_save(entry.get("capital_income_next", 0), version,
+			"cities[*].capital_income_next", city.capital_income_next);
+		city.rent_income_next = Money{};
+		money_from_save(entry.get("rent_income_next", 0), version,
+			"cities[*].rent_income_next", city.rent_income_next);
 		city.gdp = double(entry.get("gdp", 0.0));
 		// F8: serviços (save v10). Sem o bloco (v9 e anteriores), os mercados
 		// ficam no preço-âncora do catálogo e os negócios são semeados no fim
@@ -1317,7 +1406,8 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 				? double(fields[3]) : market.base_price;
 			market.base_price = double(fields[4]) > 0.0
 				? double(fields[4]) : market.base_price;
-			market.revenue = double(fields[5]);
+			money_from_save(fields[5], version,
+				"cities[*].services[*].revenue", market.revenue);
 			market.input_cost = double(fields[6]);
 			market.service_cost = double(fields[7]);
 			market.jobs = double(fields[8]);
@@ -1346,16 +1436,31 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		for (int product = 0; product < ws.products; ++product) {
 			city.suitability[product] = product < suitability.size()
 				? double(suitability[product]) : (product >= 1 ? 0.0 : 1.0);
-			city.revenue_by_product[product] = product < revenue.size()
-				? double(revenue[product]) : 0.0;
+			if (product < revenue.size()) {
+				money_from_save(revenue[product], version,
+					"cities[*].revenue_by_product[*]",
+					city.revenue_by_product[product]);
+			} else {
+				city.revenue_by_product[product] = Money{};
+			}
 			city.imported[product] = product < imported.size()
 				? double(imported[product]) : 0.0;
 			city.exported[product] = product < exported.size()
 				? double(exported[product]) : 0.0;
-			city.import_value[product] = product < import_value.size()
-				? double(import_value[product]) : 0.0;
-			city.export_value[product] = product < export_value.size()
-				? double(export_value[product]) : 0.0;
+			if (product < import_value.size()) {
+				money_from_save(import_value[product], version,
+					"cities[*].import_value[*]",
+					city.import_value[product]);
+			} else {
+				city.import_value[product] = Money{};
+			}
+			if (product < export_value.size()) {
+				money_from_save(export_value[product], version,
+					"cities[*].export_value[*]",
+					city.export_value[product]);
+			} else {
+				city.export_value[product] = Money{};
+			}
 			city.external_demand[product] = product < external_demand.size()
 				? double(external_demand[product]) : 0.0;
 			// F5: cotação de importação (na âncora desde o v7). Save anterior à
@@ -1521,7 +1626,9 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		building.aggregate_count = std::max(0.0,
 			double(entry.get("aggregate_count", 0.0)));
 		building.wage = double(entry.get("wage", 0.0));
-		building.opex = double(entry.get("opex", 0.0));
+		building.opex = Money{};
+		money_from_save(entry.get("opex", 0), version,
+			"buildings[*].opex", building.opex);
 		// F7: mistura de escolaridade. Save v8 sem a chave: usa a da receita
 		// resolvida; primária segue o padrão do struct (quase só básico).
 		if (entry.has("education_mix")) {
@@ -1613,8 +1720,15 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			double(entry.get("royalty", 0.0)), 0.0, 1.0);
 		// C1 (save v26): salário atrasado da planta. v25 e anteriores não têm
 		// a chave — nasce 0 (nada inventado para trás).
-		building.wage_arrears = version >= 26
-			? std::max(0.0, double(entry.get("wage_arrears", 0.0))) : 0.0;
+		building.wage_arrears = Money{};
+		if (version >= 26) {
+			if (!money_from_save(entry.get("wage_arrears", 0), version,
+					"buildings[*].wage_arrears", building.wage_arrears)) {
+				building.wage_arrears = Money{};
+			}
+			building.wage_arrears = std::max(Money{},
+				building.wage_arrears);
+		}
 		ws.buildings.push_back(building);
 	}
 
@@ -1642,9 +1756,14 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 				kIndustryInvestmentMinObs);
 			building.margin_last_day = int(
 				row.get("margin_last_day", 0));
-			const double capital = double(row.get("capital_stock", 0.0));
-			building.capital_stock = std::isfinite(capital)
-				? std::max(0.0, capital) : 0.0;
+			// B3: capital_stock e' folha monetaria; ausente = 0 (save antigo),
+			// e o valor negativo nao existe (conta de reposicao).
+			building.capital_stock = Money{};
+			money_from_save(row.get("capital_stock", 0), version,
+				"buildings[*].capital_stock", building.capital_stock);
+			if (building.capital_stock.ticks < 0) {
+				building.capital_stock = Money{};
+			}
 			building.consecutive_loss_months = std::max(0,
 				int(row.get("consecutive_loss_months", 0)));
 			building.shrinking = bool(row.get("shrinking", false));
@@ -1760,12 +1879,19 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		project.expand_existing = bool(entry.get("expand_existing", false));
 		project.industry_expansion = bool(
 			entry.get("industry_expansion", false));
-		project.total_cost = std::max(0.0, double(entry.get("total_cost", 0.0)));
-		project.labor_cost_total = std::max(0.0,
-			double(entry.get("labor_cost_total", 0.0)));
-		project.paid = std::max(0.0, double(entry.get("paid", 0.0)));
-		project.labor_paid = std::max(0.0, double(entry.get("labor_paid", 0.0)));
-		project.reserved = std::max(0.0, double(entry.get("reserved", 0.0)));
+		// B3: folhas monetarias da obra pela porta unica (v47 FLOAT em
+		// unidades -> ticks; v48+ INT cru).
+		money_from_save(entry.get("total_cost", 0), version,
+			"construction_projects[*].total_cost", project.total_cost);
+		money_from_save(entry.get("labor_cost_total", 0), version,
+			"construction_projects[*].labor_cost_total",
+			project.labor_cost_total);
+		money_from_save(entry.get("paid", 0), version,
+			"construction_projects[*].paid", project.paid);
+		money_from_save(entry.get("labor_paid", 0), version,
+			"construction_projects[*].labor_paid", project.labor_paid);
+		money_from_save(entry.get("reserved", 0), version,
+			"construction_projects[*].reserved", project.reserved);
 		project.duration_days = std::max(1, int(entry.get("duration_days", 30)));
 		project.days_elapsed = std::max(0, int(entry.get("days_elapsed", 0)));
 		project.paused = bool(entry.get("paused", false));
@@ -1945,7 +2071,7 @@ void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 	}
 }
 
-void read_urban(WorldState& ws, const Dictionary& data) {
+void read_urban(WorldState& ws, const Dictionary& data, int version) {
 	if (data.has("urban")) {
 		const Array saved_urban = data.get("urban", Array());
 		ws.land.clear();
@@ -2070,7 +2196,11 @@ void read_urban(WorldState& ws, const Dictionary& data) {
 			house.informal_units = safe_nonneg(
 				double(entry.get("informal_units", 0.0)));
 			const Dictionary gov_entry = entry.get("gov", Dictionary());
-			gov.cash = double(gov_entry.get("cash", 0.0));
+			if (!money_from_save(gov_entry.get("cash", 0), version,
+					"urban[*].gov.cash", gov.cash)) {
+				gov.cash = Money{};
+			}
+			gov.cash = std::max(Money{}, gov.cash);
 			gov.iptu_rate = safe_unit(
 				double(gov_entry.get("iptu_rate", 0.0)));
 			gov.fee_rate = safe_unit(
@@ -2093,7 +2223,7 @@ void read_urban(WorldState& ws, const Dictionary& data) {
 	}
 }
 
-void read_city_gov(WorldState& ws, const Dictionary& data) {
+void read_city_gov(WorldState& ws, const Dictionary& data, int version) {
 	if (data.has("city_gov")) {
 		const Array saved_city_gov = data.get("city_gov", Array());
 		for (int index = 0; index < saved_city_gov.size(); ++index) {
@@ -2137,7 +2267,13 @@ void read_city_gov(WorldState& ws, const Dictionary& data) {
 				project.area_km2 = safe_nonneg(double(row.get("area_km2", 0.0)));
 				project.units = safe_nonneg(double(row.get("units", 0.0)));
 				project.cost = safe_nonneg(double(row.get("cost", 0.0)));
-				project.reserved = safe_nonneg(double(row.get("reserved", 0.0)));
+				project.reserved = Money{};
+				if (!money_from_save(row.get("reserved", 0), version,
+						"city_gov[*].projects[*].reserved",
+						project.reserved)) {
+					project.reserved = Money{};
+				}
+				project.reserved = std::max(Money{}, project.reserved);
 				project.days_left = std::max(0,
 					int(row.get("days_left", 0)));
 				project.created_day = int(row.get("created_day", 0));
@@ -2244,9 +2380,9 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 					project.housing_units = safe_nonneg(
 						double(p.get("units", 0.0)));
 					project.capacity = project.housing_units;
-					project.total_cost = 0.0;
-					project.reserved = 0.0;
-					project.labor_cost_total = 0.0;
+					project.total_cost = Money{};
+					project.reserved = Money{};
+					project.labor_cost_total = Money{};
 					project.material_count = 0;
 					project.duration_days = std::max(
 						1, int(p.get("days_left", 0)));

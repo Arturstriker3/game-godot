@@ -74,9 +74,9 @@ void seed_pool_values(ogs::Pop& pop, double people) {
 	}
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
 		pop.stratum_people[stratum] = people / double(ogs::kIncomeStrata);
-		pop.stratum_savings[stratum] = 0.0;
+		pop.stratum_savings[stratum] = ogs::port_to_money(0.0);
 	}
-	pop.savings = 0.0;
+	pop.savings = ogs::port_to_money(0.0);
 	pop.wage_income = 0.0;
 }
 
@@ -88,14 +88,14 @@ void seed_region_values(ogs::Region& region, double people) {
 	region.region_pop = people;
 	region.ring_population = 0.0;
 	region.income = 0.0;
-	region.cash = 0.0;
+	region.cash = ogs::port_to_money(0.0);
 	for (int band = 0; band < ogs::kAgeBands; ++band) {
 		region.age_band[band] = people * shares[band];
 	}
 	for (int stratum = 0; stratum < ogs::kIncomeStrata; ++stratum) {
 		region.stratum_people[stratum] =
 			people / double(ogs::kIncomeStrata);
-		region.stratum_savings[stratum] = 0.0;
+		region.stratum_savings[stratum] = ogs::port_to_money(0.0);
 	}
 }
 

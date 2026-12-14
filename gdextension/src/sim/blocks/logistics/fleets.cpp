@@ -6,6 +6,7 @@
 
 #include "../../sim_core.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -341,7 +342,7 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 				.private_liquidity();
 		}
 	} else {
-		private_budget = std::max(0.0, hq_city.government_budget);
+		private_budget = std::max(0.0, port_to_double(hq_city.government_budget));
 	}
 	const double budget = private_budget
 		* std::clamp(budget_share, 0.0, 1.0);
@@ -386,12 +387,20 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 			continue;
 		}
 		const double cost = quantity * seller_entry.price;
-		double paid = cost;
+		// B8: a compra da frota (combustivel, pecas e veiculos) passa UMA vez
+		// pela porta de ticks, presa ao caixa/liquidez do pagador (floor,
+		// nunca round-up alem do que existe). O vendedor recebe o MESMO Money
+		// e a quantidade acompanha o efetivo (bens == dinheiro).
+		const Money request = port_to_money_bounded(cost, budget - spent);
+		if (request.ticks <= 0) {
+			continue;
+		}
+		Money paid_money = Money{};
 		if (private_owner) {
 			// `private_pay` debita serviços e depois firmas (com saque de
-			// claim) e devolve o efetivo; a quantidade acompanha o pagamento
-			// para conservar bens == dinheiro.
-			double remaining_cost = cost;
+			// claim) e devolve o efetivo em unidades; a porta quantiza esse
+			// efetivo UMA vez (tolerancia maxima de 1 tick).
+			double remaining_cost = port_to_double(request);
 			for (const int index : cities_found->second) {
 				if (remaining_cost <= 1e-9) {
 					break;
@@ -399,21 +408,27 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 				remaining_cost -= ws_.cities[static_cast<std::size_t>(index)]
 					.private_pay(remaining_cost, City::kR1TradeDomestic);
 			}
-			paid = cost - remaining_cost;
-			if (paid <= 1e-9) {
-				continue;
-			}
-			if (paid < cost - 1e-9) {
-				quantity = paid / seller_entry.price;
+			paid_money = port_to_money(std::max(0.0,
+				port_to_double(request) - remaining_cost));
+			if (paid_money.ticks > request.ticks) {
+				paid_money = request;
 			}
 		} else {
-			hq_city.government_budget -= cost;
+			// Contador municipal: a porta devolve o efetivo ja' em ticks.
+			paid_money = treasury::take_budget_money(hq_city, request);
+		}
+		if (paid_money.ticks <= 0) {
+			continue;
+		}
+		const double paid = port_to_double(paid_money);
+		if (paid_money.ticks < request.ticks) {
+			quantity = paid / seller_entry.price;
 		}
 		seller.firm_receive(paid);
 		market.stock -= quantity;
 		market.demand += quantity;
 		market.sold += quantity;
-		seller.revenue_by_product[product_index] += paid;
+		seller.revenue_by_product[product_index] += paid_money;
 		spent += paid;
 		remaining -= quantity;
 	}

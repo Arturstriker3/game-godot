@@ -7,6 +7,8 @@ namespace ogs {
 
 void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	ws.active = true;
+	// D-140 (QA b): cenário novo explícito limpa a marca de load recusado.
+	ws.load_refused = false;
 	ws.world_mode = false;
 	ws.day = 0;
 	ws.cities.clear();
@@ -21,9 +23,9 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	ws.last_orders.clear();
 	ws.bankruptcies = 0;
 	ws.depleted_mines = 0;
-	ws.transport_cash = 10000.0;
-	ws.foreign_cash = 0.0;
-	ws.construction_cash = 0.0;
+	ws.transport_cash = ogs::port_to_money(10000.0);
+	ws.foreign_cash = Money{};
+	ws.construction_cash = Money{};
 	ws.industry_seeded = false;
 	for (int index = 0; index < kMaxProducts; ++index) {
 		ws.produced[index] = 0.0;
@@ -39,13 +41,13 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	agria.center = {2532.6, 571.4};
 	agria.population = 100000.0;
 	agria.simulation_population = agria.population;
-	agria.firm_cash = 50000.0;
-	agria.service_cash = 30000.0;
-	agria.government_budget = 100000.0;
+	agria.firm_cash = port_to_money(50000.0);
+	agria.service_cash = port_to_money(30000.0);
+	agria.government_budget = port_to_money(100000.0);
 	agria.service_jobs = agria.simulation_population * kServiceShare;
 	agria.service_wage = kServiceWage;
 	agria.pop.population = agria.population;
-	agria.pop.savings = 50000.0;
+	agria.pop.savings = Money::from_units_double(50000.0);
 	agria.suitability[0] = kReferenceWheatSuitability;
 	agria.markets[0] = {100.0, core.base_price(0), 0.0, 0.0};
 	for (int product = 1; product < ws.products; ++product) {
@@ -60,13 +62,13 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	portus.center = {2560.4, 543.8};
 	portus.population = 200000.0;
 	portus.simulation_population = portus.population;
-	portus.firm_cash = 80000.0;
-	portus.service_cash = 60000.0;
-	portus.government_budget = 150000.0;
+	portus.firm_cash = port_to_money(80000.0);
+	portus.service_cash = port_to_money(60000.0);
+	portus.government_budget = port_to_money(150000.0);
 	portus.service_jobs = portus.simulation_population * kServiceShare;
 	portus.service_wage = kServiceWage;
 	portus.pop.population = portus.population;
-	portus.pop.savings = 100000.0;
+	portus.pop.savings = Money::from_units_double(100000.0);
 	portus.suitability[0] = 0.625;
 	portus.markets[0] = {0.0, core.base_price(0), 0.0, 0.0};
 	for (int product = 1; product < ws.products; ++product) {
@@ -91,7 +93,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 		farm.input_per_output = 0.0;
 		farm.jobs = 150.0;
 		farm.wage = 2.0;
-		farm.opex = 50.0;
+		farm.opex = port_to_money(50.0);
 		// D-125: fazenda do cenário de validação é pré-existente (madura).
 		eff::mature(farm, true);
 		ws.buildings.push_back(farm);
@@ -111,7 +113,7 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 		farm.input_per_output = 0.0;
 		farm.jobs = 150.0;
 		farm.wage = 2.0;
-		farm.opex = 50.0;
+		farm.opex = port_to_money(50.0);
 		eff::mature(farm, true);
 		ws.buildings.push_back(farm);
 	}

@@ -4,6 +4,7 @@
 #include "../../sim_core.h"
 
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -111,30 +112,35 @@ double SimCore::credit_nation_households(const std::string& nation,
 	// O dono do capital é aproximado pelo estrato de maior escolaridade (a
 	// proxy disponível no modelo para os proprietários); sem ele, população.
 	double weight_total = 0.0;
+	std::vector<double> weights;
+	weights.reserve(indices.size());
 	for (const int index : indices) {
 		const City& city = ws_.cities[static_cast<std::size_t>(index)];
 		double weight = city.pop.class_population[kEducationLevels - 1];
 		if (!(weight > 0.0)) {
 			weight = city.simulation_population;
 		}
+		weights.push_back(weight);
 		weight_total += weight;
 	}
 	if (!(weight_total > 0.0)) {
 		return 0.0;
 	}
+	// B1 (vazamento residual): o total pago pelo grupo e' quantizado UMA vez e
+	// rateado por maior-resto entre as cidades. Antes cada cidade recebia um
+	// `double` e o fecho da renda re-quantizava cada uma (ate meio tick por
+	// cidade); a soma das partes agora e' exatamente o `Money` debitado.
+	const Money total = port_to_money(amount);
+	const std::vector<Money> parts = split_largest_remainder(total, weights);
 	double debug_credited = 0.0;
-	for (const int index : indices) {
-		City& city = ws_.cities[static_cast<std::size_t>(index)];
-		double weight = city.pop.class_population[kEducationLevels - 1];
-		if (!(weight > 0.0)) {
-			weight = city.simulation_population;
-		}
-		const double share = amount * weight / weight_total;
+	for (std::size_t slot = 0; slot < indices.size(); ++slot) {
+		City& city = ws_.cities[static_cast<std::size_t>(indices[slot])];
+		const Money share = parts[slot];
 		city.capital_income_next += share;
-		debug_credited += share;
+		debug_credited += port_to_double(share);
 	}
-	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): o rateio por peso nao
-	// atribui resto; mede quanto o credito efetivo difere do valor debitado.
+	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): mede quanto o credito
+	// efetivo difere do valor debitado (sempre o arredondamento do total).
 	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 		const double gap = debug_credited - amount;
 		if (std::fabs(gap) > 1e-12) {
@@ -144,7 +150,7 @@ double SimCore::credit_nation_households(const std::string& nation,
 				ws_.day, nation.c_str(), amount, debug_credited, gap);
 		}
 	}
-	return amount;
+	return port_to_double(total);
 }
 void SimCore::route_group_profit(int group_index,
 		const std::string& host_nation, double profit, double revenue,
@@ -158,10 +164,13 @@ void SimCore::route_group_profit(int group_index,
 	if (profit > 0.0) {
 		if (group.state_owned) {
 			// Lucro de estatal -> orçamento do anfitrião (dinheiro conservado).
+			// D-139 (leva 1): o orçamento recebe o EFETIVO devolvido pelo
+			// primitivo (ticks); o pedido cru deixava a fracao sub-tick
+			// "criada" na contraparte.
 			const double moved = std::min(profit, firm_surplus);
-			city.firm_pay(moved, City::kR1Dividends);
-			city.government_budget += moved;
-			firm_surplus -= moved;
+			const double paid = city.firm_pay(moved, City::kR1Dividends);
+			city.government_budget += port_to_money(paid);
+			firm_surplus -= paid;
 			return;
 		}
 		// Imposto corporativo: fica no anfitrião. A isenção do incentivo
@@ -170,18 +179,18 @@ void SimCore::route_group_profit(int group_index,
 		const double tax_rate = std::clamp(
 			kCorporateTaxRate * (1.0 - holiday), 0.0, 1.0);
 		const double tax = std::min(profit * tax_rate, firm_surplus);
-		city.firm_pay(tax, City::kR1Taxes);
-		city.government_budget += tax;
-		firm_surplus -= tax;
-		group.taxes_total += tax;
-		ws_.group_flows[host_nation].taxes += tax;
-		const double net = profit - tax;
+		const double tax_paid = city.firm_pay(tax, City::kR1Taxes);
+		city.government_budget += port_to_money(tax_paid);
+		firm_surplus -= tax_paid;
+		group.taxes_total += tax_paid;
+		ws_.group_flows[host_nation].taxes += tax_paid;
+		const double net = profit - tax_paid;
 		const double moved = std::min(net, firm_surplus);
-		city.firm_pay(moved, City::kR1Dividends);
-		group.cash += moved;
-		group.distributable += moved;
-		firm_surplus -= moved;
-		group.profit_by_host[host_nation] += moved;
+		const double paid = city.firm_pay(moved, City::kR1Dividends);
+		group.cash += port_to_money(paid);
+		group.distributable += port_to_money(paid);
+		firm_surplus -= paid;
+		group.profit_by_host[host_nation] += paid;
 		// Incentivo: subsídio ad valorem sobre a receita do ativo, pago pelo
 		// governo do anfitrião (política explícita; 0 por padrão).
 		// R1c: com `firms_own_cash` ligada não existe aporte público automático
@@ -189,12 +198,11 @@ void SimCore::route_group_profit(int group_index,
 		if (!ws_.firms_own_cash) {
 			const double subsidy_rate = sector_subsidy(host_nation, group.sector);
 			if (subsidy_rate > 0.0 && revenue > 0.0) {
-				const double subsidy = std::min(
-					std::max(0.0, city.government_budget), revenue * subsidy_rate);
+				const double subsidy = treasury::take_budget(city,
+					revenue * subsidy_rate);
 				if (subsidy > 0.0) {
-					city.government_budget -= subsidy;
-					group.cash += subsidy;
-					group.distributable += subsidy;
+					group.cash += port_to_money(subsidy);
+					group.distributable += port_to_money(subsidy);
 					ws_.group_flows[host_nation].subsidy += subsidy;
 				}
 			}
@@ -206,8 +214,9 @@ void SimCore::route_group_profit(int group_index,
 		// depósito); o sweep não pode estrangular a cobertura do prejuízo.
 		const double inject = std::min(-profit, group.liquid_cash());
 		if (inject > 0.0) {
-			group.pay_cash(inject);
-			city.firm_receive(inject);
+			// D-139 (leva 2): a cidade recebe o EFETIVO debitado do grupo.
+			const double paid = group.pay_cash(inject);
+			city.firm_receive(paid);
 		}
 	}
 }

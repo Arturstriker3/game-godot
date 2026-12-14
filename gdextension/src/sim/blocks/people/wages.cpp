@@ -303,7 +303,7 @@ void SimCore::apply_labor_profile(City& city) {
 		pop.unemployed_by_level[level] = pop.labor_force_by_level[level];
 		pop.vacancies_by_level[level] = 0.0;
 		pop.unfilled_by_level[level] = 0.0;
-		pop.wage_income_by_level[level] = 0.0;
+		pop.wage_income_by_level[level] = Money{};
 		// R5d: o piso por nível vale desde a semeadura (o gate "a escola abre"
 		// do dia 0 depende do prêmio consecutivo existir no primeiro salário).
 		const double floor_level = employment_floor

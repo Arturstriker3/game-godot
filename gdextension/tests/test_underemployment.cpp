@@ -135,7 +135,9 @@ TEST_CASE("R6d: taxa, share e perda de renda declarada") {
 }
 
 TEST_CASE("R6d: media paga por nivel preserva o total do estrato") {
-	const double wage_income[ogs::kEducationLevels] = {1000.0, 500.0, 200.0};
+	const ogs::Money wage_income[ogs::kEducationLevels] = {
+		ogs::port_to_money(1000.0), ogs::port_to_money(500.0),
+		ogs::port_to_money(200.0)};
 	const double employed[ogs::kEducationLevels] = {100.0, 50.0, 0.0};
 	const double wage_by_level[ogs::kEducationLevels] = {8.0, 15.0, 30.0};
 	double paid[ogs::kEducationLevels] = {};
@@ -162,8 +164,9 @@ TEST_CASE("R6d: media paga por nivel preserva o total do estrato") {
 		mix[s][2] = 0.05;
 		people[s] = 100.0;
 	}
-	const double wage_bill = wage_income[0] + wage_income[1]
-		+ wage_income[2];
+	const double wage_bill = ogs::port_to_double(wage_income[0])
+		+ ogs::port_to_double(wage_income[1])
+		+ ogs::port_to_double(wage_income[2]);
 	double weight[ogs::kIncomeStrata] = {};
 	double weight_total = 0.0;
 	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
@@ -285,7 +288,9 @@ TEST_CASE("R6d: identidade de pessoas por nivel e por estrato") {
 
 TEST_CASE("R6d: bordas - nivel vazio, tudo subempregado e flag OFF inerte") {
 	// Nivel vazio: a media paga cai no salario de mercado.
-	const double wage_income[ogs::kEducationLevels] = {0.0, 0.0, 0.0};
+	const ogs::Money wage_income[ogs::kEducationLevels] = {
+		ogs::port_to_money(0.0), ogs::port_to_money(0.0),
+		ogs::port_to_money(0.0)};
 	const double employed[ogs::kEducationLevels] = {0.0, 0.0, 0.0};
 	const double wage_by_level[ogs::kEducationLevels] = {8.0, 15.0, 30.0};
 	double paid[ogs::kEducationLevels] = {};
