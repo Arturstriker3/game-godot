@@ -2439,6 +2439,17 @@ func _profile_clean_phases(raw: Dictionary) -> Dictionary:
 		out[name] = int(round(float(raw[key])))
 	return out
 
+## FASE 3 MT: fases aninhadas (ex.: `trade_arb` dentro de `trade`) tambem
+## publicadas, em campo separado, para nao somar pai+filho em `phases_us`.
+func _profile_nested_phases(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: Variant in raw:
+		var name := String(key)
+		if not PROFILE_NESTED_PHASES.has(name):
+			continue
+		out[name] = int(round(float(raw[key])))
+	return out
+
 func _profile_worker_phases(raw: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for key: Variant in raw:
@@ -5610,6 +5621,7 @@ func _run() -> void:
 	var _prof_wall_total := 0.0
 	var _prof_cpu_total := 0.0
 	var _prof_phases_total: Dictionary = {}
+	var _prof_nested_total: Dictionary = {}
 	var _prof_worker_total: Dictionary = {}
 	var _prof_pool_total: Dictionary = {
 		"threads": 0, "chunks": 0, "idle_us": 0.0, "imbalance_us": 0.0,
@@ -5946,6 +5958,8 @@ func _run() -> void:
 			var _wall_day := float(Time.get_ticks_usec() - _day_wall_start)
 			var _phases_day := _profile_clean_phases(
 				_day_detail.get("phases_us", {}))
+			var _nested_day := _profile_nested_phases(
+				_day_detail.get("phases_us", {}))
 			var _worker_day := _profile_worker_phases(
 				_day_detail.get("worker_us", {}))
 			var _counters_day: Dictionary = _day_detail.get("counters", {})
@@ -5971,6 +5985,7 @@ func _run() -> void:
 				"tick_us_status": int(round(
 					float(_counters_day.get("tick_us_status", 0.0)))),
 				"phases_us": _phases_day,
+				"phases_nested_us": _nested_day,
 				"worker_us": _worker_day,
 				"pool": _pool_day,
 				"build": _prof_build,
@@ -5985,6 +6000,10 @@ func _run() -> void:
 				_prof_phases_total[key] = \
 					float(_prof_phases_total.get(key, 0.0)) \
 					+ float(_phases_day[key])
+			for key: Variant in _nested_day:
+				_prof_nested_total[key] = \
+					float(_prof_nested_total.get(key, 0.0)) \
+					+ float(_nested_day[key])
 			for key: Variant in _worker_day:
 				_prof_worker_total[key] = \
 					float(_prof_worker_total.get(key, 0.0)) \
@@ -6326,6 +6345,10 @@ func _run() -> void:
 		for key: Variant in _prof_phases_total:
 			_phases_per_day[key] = \
 				float(_prof_phases_total[key]) / _denom
+		var _nested_per_day: Dictionary = {}
+		for key: Variant in _prof_nested_total:
+			_nested_per_day[key] = \
+				float(_prof_nested_total[key]) / _denom
 		var _worker_per_day: Dictionary = {}
 		for key: Variant in _prof_worker_total:
 			_worker_per_day[key] = \
@@ -6338,6 +6361,7 @@ func _run() -> void:
 			"cpu_us_total": int(round(_prof_cpu_total)),
 			"cpu_us_per_day": int(round(_prof_cpu_total / _denom)),
 			"phases_us_per_day": _phases_per_day,
+			"phases_nested_us_per_day": _nested_per_day,
 			"worker_us_per_day": _worker_per_day,
 			"pool": _prof_pool_total,
 			"build": _prof_build,

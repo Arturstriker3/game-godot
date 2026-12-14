@@ -672,6 +672,51 @@ void SimCore::trade_arbitrage() {
 	std::vector<int> seller_indices;
 	std::vector<ArbBuyer> buyers;
 	std::vector<ArbOffer> offers;
+	// FASE 3 MT (docs/economy/parallel_sim.md sec 10.5.2): THINK/ACT da perna
+	// de compra. `buyer_slots[b]` guarda a escada do b-esimo comprador da
+	// ordem fixa do produto; o vetor e' reutilizado entre produtos/dias do
+	// mesmo chamado (sem realocar no THINK). A perna de venda continua serial
+	// (depende de `in_transit` recalculado depois da compra, sec 10.5.3).
+	struct ArbBuyerSlot {
+		std::vector<ArbOffer> offers;
+	};
+	std::vector<ArbBuyerSlot> buyer_slots(city_count);
+	// Espelho compacto do estoque vendavel por cidade no produto corrente:
+	// evita ler `City.markets[produto]` (objeto grande, salto de cache) em
+	// cada oferta pulada do ACT. Mantido em sincronia com o estoque vivo a
+	// cada embarque liquidado; e' o mesmo valor de `seller_sellable`.
+	std::vector<double> live_sellable(city_count, 0.0);
+	// Dados compactos e estaveis da cidade para o ACT (so leitura): indice de
+	// nacao/massa, centro e frota da nacao. `City` e' grande e cada oferta
+	// lida de um vendedor diferente; estes vetores evitam o salto de cache no
+	// caminho quente. `city_fleet` aponta para o valor de `ws_.fleets` (o mapa
+	// nao mudou de chaves durante a passada).
+	std::vector<int> city_nation_index(city_count, -1);
+	std::vector<int> city_landmass_index(city_count, -1);
+	std::vector<MapPoint> city_center(city_count);
+	std::vector<Fleet*> city_fleet(city_count, nullptr);
+	// Cache preguicoso de distancias (so leitura, valido para a passada):
+	// `city_pair_distance[buyer * n_cities + seller]` e, para rotas
+	// maritimas, `port_pair_distance[a * n_ports + b]`. Evita refazer o
+	// haversine nas ~1M de ofertas do ACT; a distancia e' identica bit a bit
+	// a `distance_km` dos mesmos pontos. `city_to_port_dist` ja' e' o mesmo
+	// `distance_km(city.center, port.center)` calculado no prefixo.
+	std::vector<double> city_pair_distance;
+	std::vector<double> port_pair_distance;
+	bool compact_indexes_ok = true;
+	for (std::size_t ci = 0; ci < city_count; ++ci) {
+		const City& city = ws_.cities[ci];
+		city_nation_index[ci] = city.nation_index;
+		city_landmass_index[ci] = city.landmass_index;
+		city_center[ci] = city.center;
+		if (city.nation_index < 0 || city.landmass_index < 0) {
+			compact_indexes_ok = false;
+		}
+		const auto fleet_found = ws_.fleets.find(city.nation);
+		if (fleet_found != ws_.fleets.end()) {
+			city_fleet[ci] = &fleet_found->second;
+		}
+	}
 	OfferLadderParams ladder_params;
 	ladder_params.price_source = OfferPriceSource::Open;
 	ladder_params.scope = OfferScope::AnyWithWorldGate;
@@ -803,28 +848,78 @@ void SimCore::trade_arbitrage() {
 				}
 				return left.city_index < right.city_index;
 			});
-		for (const ArbBuyer& buyer : buyers) {
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const std::size_t offset = ci * n_products
+				+ static_cast<std::size_t>(product);
+			live_sellable[ci] = std::max(0.0,
+				ws_.cities[ci].markets[product].stock
+					- city_demand[offset]);
+		}
+		// THINK (paralelo por comprador no pool proprio): cada slot monta a
+		// escada de ofertas contra o estado congelado do inicio da perna de
+		// compra (estoque, `city_demand`, portos, precos de abertura, tarifa).
+		// `build_offer_ladder` e' `const` e nada e' escrito no mundo, em
+		// estatisticas ou na fila; cada worker escreve somente no seu slot.
+		for (std::size_t b = 0; b < buyers.size(); ++b) {
+			std::vector<ArbOffer>& slot_offers = buyer_slots[b].offers;
+			slot_offers.clear();
+			if (slot_offers.capacity() < seller_indices.size()) {
+				slot_offers.reserve(seller_indices.size());
+			}
+		}
+		auto arb_think = [this, product, &buyers, &seller_indices,
+				&city_demand, &city_port, &city_to_port_dist,
+				&ladder_params, &buyer_slots](std::size_t begin,
+				std::size_t end) {
+			for (std::size_t b = begin; b < end; ++b) {
+				build_offer_ladder(product, buyers[b].city_index,
+					city_demand, city_port, city_to_port_dist,
+					seller_indices, ladder_params,
+					buyer_slots[b].offers);
+			}
+		};
+		pool().parallel_for(buyers.size(), arb_think, kPhaseTradeArb, 2);
+		// ACT (serial, ordem fixa produto -> comprador ordenado -> oferta da
+		// escada): aplica a escada do THINK com os valores VIVOS - quem vem
+		// antes consome estoque/caixa/teto; o seguinte e' clampado. A escada
+		// do THINK e' superconjunto da escada viva (estoque congelado >=
+		// vivo): vendedor esgotado e' pulado pelo mesmo teste de estoque vivo
+		// ANTES da guarda MA30 (para nao contar bloqueio de oferta que o
+		// serial nem veria na escada) e a publicacao de `reference` exige ao
+		// menos uma oferta viva, igual ao `offers.empty()` do caminho serial.
+		for (std::size_t b = 0; b < buyers.size(); ++b) {
 			if (shipments >= shipment_cap) {
 				break;
 			}
+			const ArbBuyer& buyer = buyers[b];
 			double remaining = buyer.unmet_net;
 			if (remaining <= 1e-9) {
 				continue;
 			}
-			build_offer_ladder(product, buyer.city_index, city_demand,
-				city_port, city_to_port_dist, seller_indices,
-				ladder_params, offers);
-			if (offers.empty()) {
+			const std::vector<ArbOffer>& buy_offers =
+				buyer_slots[b].offers;
+			if (buy_offers.empty()) {
 				continue;
 			}
 			if (arb_stats_.reference[static_cast<std::size_t>(product)].empty()) {
+				bool any_live_offer = false;
+				for (const ArbOffer& offer : buy_offers) {
+					if (live_sellable[static_cast<std::size_t>(
+							offer.seller_index)] > 1e-9) {
+						any_live_offer = true;
+						break;
+					}
+				}
+				if (!any_live_offer) {
+					continue;
+				}
 				arb_stats_.reference[static_cast<std::size_t>(product)] =
 					world_row.has_data ? "local_pair+ma30_guard"
 						: "local_pair";
 			}
 			City& buyer_city = ws_.cities[static_cast<std::size_t>(
 				buyer.city_index)];
-			for (const ArbOffer& offer : offers) {
+			for (const ArbOffer& offer : buy_offers) {
 				if (remaining <= 1e-9 || shipments >= shipment_cap) {
 					break;
 				}
@@ -833,6 +928,12 @@ void SimCore::trade_arbitrage() {
 				const double spread = buyer.ref_local - offer.delivered;
 				if (spread < prices.arb_min_spread * buyer.ref_local) {
 					break;
+				}
+				const std::size_t seller_index =
+					static_cast<std::size_t>(offer.seller_index);
+				const double seller_sellable = live_sellable[seller_index];
+				if (seller_sellable <= 1e-9) {
+					continue;
 				}
 				// D6/M4: nao pagar a bolha da ORIGEM. MA30 com dado e' do
 				// fecho anterior (a passada roda antes do finalize_day).
@@ -844,17 +945,10 @@ void SimCore::trade_arbitrage() {
 						static_cast<std::size_t>(product)];
 					continue;
 				}
-				City& seller = ws_.cities[static_cast<std::size_t>(
-					offer.seller_index)];
-				const std::size_t seller_offset =
-					static_cast<std::size_t>(offer.seller_index) * n_products
-					+ static_cast<std::size_t>(product);
-				const double seller_sellable = std::max(0.0,
-					seller.markets[product].stock - city_demand[seller_offset]);
-				if (seller_sellable <= 1e-9) {
-					continue;
-				}
-				const bool abroad = seller.nation != buyer_city.nation;
+				const bool abroad = compact_indexes_ok
+					? city_nation_index[seller_index]
+						!= buyer_city.nation_index
+					: ws_.cities[seller_index].nation != buyer_city.nation;
 				// Caixa so' PRIVADO (trade_firm_room): sem governo e sem
 				// divida implicita.
 				const double cash_room = buyer_city.trade_firm_room(abroad);
@@ -868,12 +962,224 @@ void SimCore::trade_arbitrage() {
 				if (amount <= 1e-9) {
 					continue;
 				}
-				const bool fleet_same_landmass =
-					same_landmass_city(seller, buyer_city);
+				// Tarifa > 0: `settle_shipment` recusa antes de qualquer
+				// mutacao (N7). Mesmo resultado sem carregar o vendedor.
+				if (offer.unit_tariff > 1e-9) {
+					continue;
+				}
+				const bool fleet_same_landmass = compact_indexes_ok
+					? city_landmass_index[seller_index]
+						== buyer_city.landmass_index
+					: same_landmass_city(ws_.cities[seller_index],
+						buyer_city);
 				const int seller_port = fleet_same_landmass ? -1
-					: city_port[static_cast<std::size_t>(offer.seller_index)];
+					: city_port[seller_index];
 				const int buyer_port = fleet_same_landmass ? -1
 					: city_port[static_cast<std::size_t>(buyer.city_index)];
+				// Fast-fail bit-identico ao trecho inicial de
+				// `settle_shipment` nos dois casos que dominam as falhas
+				// (medido: ~1,05M de chamadas/dia, 99,7% falham por cais ou
+				// frota): (1) travessia maritima sem cais num dos lados ->
+				// `port_budget_limit` zera o lote e soma `amount` ao mapa
+				// `port_blocked_by_nation_` da nacao sem cais; (2) mesma massa
+				// de terra com frota sem capacidade/fuel (escala <= 1e-9) ->
+				// soma `queued_tons = amount * (1 - escala)` a
+				// `queue_today`/`missed_*` e retorna. As mesmas operacoes em
+				// ponto flutuante e a mesma ordem de acumulacao sao mantidas;
+				// qualquer outro caso segue para `settle_shipment`.
+				bool port_clear_for_fleet = true;
+				if (port_budget_on() && !fleet_same_landmass) {
+					double limit = amount;
+					const std::string* blocked_nation = nullptr;
+					if (seller_port < 0 || buyer_port < 0) {
+						limit = 0.0;
+						blocked_nation = seller_port < 0
+							? &ws_.cities[seller_index].nation
+							: &buyer_city.nation;
+					} else {
+						const double seller_rest =
+							port_remaining_tons(seller_port, false);
+						const double buyer_rest =
+							port_remaining_tons(buyer_port, false);
+						if (seller_rest < limit || buyer_rest < limit) {
+							if (seller_rest <= buyer_rest) {
+								limit = seller_rest;
+								blocked_nation = &ws_.ports[
+									static_cast<std::size_t>(
+										seller_port)].nation;
+							} else {
+								limit = buyer_rest;
+								blocked_nation = &ws_.ports[
+									static_cast<std::size_t>(
+										buyer_port)].nation;
+							}
+						}
+					}
+					limit = std::clamp(limit, 0.0, amount);
+					if (limit <= 1e-9) {
+						const double blocked = amount - limit;
+						if (blocked > 1e-9 && blocked_nation != nullptr
+								&& !blocked_nation->empty()) {
+							port_blocked_by_nation_[*blocked_nation]
+								+= blocked;
+						}
+						continue;
+					}
+					if (limit < amount) {
+						// `settle_shipment` ainda aplica o bloqueio parcial no
+						// mapa de cais e a frota sobre o lote reduzido.
+						port_clear_for_fleet = false;
+					}
+				}
+				if (port_clear_for_fleet && compact_indexes_ok) {
+					Fleet* fleet = city_fleet[seller_index];
+					double scale = 1.0;
+					bool fuel_limited = false;
+					if (fleet != nullptr) {
+						TransportDemand demand;
+						const auto add_leg = [&demand, amount](
+								TransportMode mode, double km) {
+							if (km <= 1e-6) {
+								return;
+							}
+							const ModeSpec& mode_spec = spec(mode);
+							const double vehicles = std::ceil(amount
+								/ std::max(1e-9,
+									mode_spec.batch_capacity_tons));
+							const double fuel = amount * km
+								* mode_spec.fuel_per_ton_km;
+							switch (mode) {
+								case TransportMode::Ship:
+									demand.diesel += fuel;
+									demand.ships += vehicles;
+									demand.distance_ship_km += km;
+									break;
+								case TransportMode::Plane:
+									demand.jet_fuel += fuel;
+									demand.planes += vehicles;
+									break;
+								case TransportMode::Truck:
+								default:
+									demand.diesel += fuel;
+									demand.trucks += vehicles;
+									demand.distance_truck_km += km;
+									break;
+							}
+						};
+						if (fleet_same_landmass) {
+							if (city_pair_distance.empty()) {
+								city_pair_distance.assign(
+									city_count * city_count, -1.0);
+							}
+							const std::size_t pair_index =
+								static_cast<std::size_t>(buyer.city_index)
+									* city_count + seller_index;
+							double& km =
+								city_pair_distance[pair_index];
+							if (km < 0.0) {
+								km = distance_km(
+									city_center[seller_index],
+									city_center[static_cast<std::size_t>(
+										buyer.city_index)]);
+							}
+							add_leg(TransportMode::Truck, km);
+						} else if (seller_port >= 0 && buyer_port >= 0
+								&& static_cast<std::size_t>(seller_port)
+									< ws_.ports.size()
+								&& static_cast<std::size_t>(buyer_port)
+									< ws_.ports.size()) {
+							const std::size_t port_count =
+								ws_.ports.size();
+							const std::size_t sp = static_cast<
+								std::size_t>(seller_port);
+							const std::size_t bp = static_cast<
+								std::size_t>(buyer_port);
+							double ship_km = 0.0;
+							if (port_count <= 1024) {
+								if (port_pair_distance.empty()) {
+									port_pair_distance.assign(
+										port_count * port_count, -1.0);
+								}
+								double& cached =
+									port_pair_distance[
+										sp * port_count + bp];
+								if (cached < 0.0) {
+									cached = distance_km(
+										ws_.ports[sp].center,
+										ws_.ports[bp].center);
+								}
+								ship_km = cached;
+							} else {
+								ship_km = distance_km(
+									ws_.ports[sp].center,
+									ws_.ports[bp].center);
+							}
+							add_leg(TransportMode::Truck,
+								city_to_port_dist[seller_index]);
+							add_leg(TransportMode::Ship, ship_km);
+							add_leg(TransportMode::Truck,
+								city_to_port_dist[
+									static_cast<std::size_t>(
+										buyer.city_index)]);
+						}
+						const auto apply = [&scale](double free_units,
+								double need) {
+							if (need > 1e-9) {
+								scale = std::min(scale,
+									std::max(0.0, free_units) / need);
+							}
+						};
+						apply(fleet->trucks * fleet->health[0]
+							- fleet->trucks_busy, demand.trucks);
+						apply(fleet->ships * fleet->health[1]
+							- fleet->ships_busy, demand.ships);
+						apply(fleet->planes * fleet->health[2]
+							- fleet->planes_busy, demand.planes);
+						if (demand.diesel > 1e-9) {
+							const double diesel_scale =
+								std::max(0.0, fleet->diesel)
+								/ demand.diesel;
+							if (diesel_scale < scale) {
+								scale = diesel_scale;
+								fuel_limited = true;
+							}
+						}
+						if (demand.jet_fuel > 1e-9) {
+							const double jet_scale =
+								std::max(0.0, fleet->jet_fuel)
+								/ demand.jet_fuel;
+							if (jet_scale < scale) {
+								scale = jet_scale;
+								fuel_limited = true;
+							}
+						}
+						scale = std::clamp(scale, 0.0, 1.0);
+					}
+					const double amount_after = amount * scale;
+					const double total_cost_after =
+						amount_after * offer.delivered;
+					bool skip = scale <= 1e-9
+						|| total_cost_after <= 1e-9;
+					if (!skip) {
+						const double firm_room_pay = total_cost_after;
+						const Money request = port_to_money_bounded(
+							total_cost_after, firm_room_pay);
+						skip = request.ticks <= 0;
+					}
+					if (skip) {
+						if (scale < 1.0 && fleet != nullptr) {
+							const double queued_tons =
+								amount * (1.0 - scale);
+							fleet->queue_today += queued_tons;
+							if (fuel_limited) {
+								fleet->missed_no_fuel += queued_tons;
+							} else {
+								fleet->missed_no_fleet += queued_tons;
+							}
+						}
+						continue;
+					}
+				}
 				const ArbShipmentResult settled = settle_shipment(product,
 					buyer.city_index, offer.seller_index, offer, amount,
 					seller_port, buyer_port, shipment_params);
@@ -881,6 +1187,8 @@ void SimCore::trade_arbitrage() {
 					continue;
 				}
 				remaining -= settled.amount;
+				live_sellable[seller_index] = std::max(0.0,
+					seller_sellable - settled.amount);
 				++shipments;
 				arb_stats_.tons += settled.amount;
 				arb_stats_.tons_today += settled.amount;
