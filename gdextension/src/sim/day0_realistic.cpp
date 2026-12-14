@@ -385,7 +385,8 @@ void SimCore::seed_day0_realistic() {
 				city.service_receive(b2b_paid);
 				city.opex_revenue += b2b_paid;
 			}
-			double government_room = std::max(0.0, city.government_budget);
+			double government_room =
+				std::max(0.0, port_to_double(city.government_budget));
 			if (ws_.national_treasury) {
 				// Sob o Tesouro o orcamento regional e' LIMITE, nao dinheiro:
 				// debita o saldo do Tesouro e o contador juntos, para o
@@ -403,20 +404,23 @@ void SimCore::seed_day0_realistic() {
 			const double government_paid = std::min(government_target,
 				government_room);
 			if (government_paid > 0.0) {
-				city.government_budget = std::max(0.0,
-					city.government_budget - government_paid);
+				// D-139 (leva 2): contador e Tesouro debitam o MESMO `Money`;
+				// o serviço recebe esse mesmo efetivo.
+				const Money paid_money = port_to_money(government_paid);
+				city.government_budget = std::max(Money{},
+					city.government_budget - paid_money);
 				if (ws_.national_treasury) {
 					const auto treasury_row = ws_.nation_treasury.find(nation);
 					if (treasury_row != ws_.nation_treasury.end()) {
 						treasury_row->second = std::max(Money{},
-							treasury_row->second - port_to_money(government_paid));
+							treasury_row->second - paid_money);
 					}
 					city.regional_budget_open_services = std::max(0.0,
 						city.regional_budget_open_services
-						- government_paid);
+						- port_to_double(paid_money));
 				}
-				city.service_receive(government_paid);
-				city.service_government_revenue += government_paid;
+				city.service_receive(port_to_double(paid_money));
+				city.service_government_revenue += port_to_double(paid_money);
 			}
 			city.day0_service_revenue_target = service_revenue_target;
 			city.day0_nonhousehold_target = nonhousehold_target;

@@ -153,7 +153,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 					if (city == nullptr) {
 						credited = false;
 					} else {
-						city->government_budget += payout;
+						city->government_budget += payout_money;
 					}
 				}
 			} else if (bank.owner_kind == "national") {
@@ -201,7 +201,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				bank.deposits -= created;
 				continue;
 			}
-			city->government_budget += payout;
+			city->government_budget += created;
 		} else if (bank.owner_kind == "national") {
 			City* city = treasury_city(ws, bank.nation);
 			if (city == nullptr) {
@@ -261,18 +261,26 @@ GroupPaid pay_group_capped(WorldState& ws, Group& group, double value,
 	if (!(value > 0.0)) {
 		return out;
 	}
-	const double cash_room = std::min(std::max(0.0, group.cash),
-		std::max(0.0, cash_cap));
-	// D-139: o caixa e' `double`; a parcela paga e' o EFETIVO em ticks (floor).
-	// Sem isso o pagador perdia uma fracao de tick e o banco queimava o
-	// `Money` arredondado - a diferenca ficava no `money_total`.
-	out.cash = floor_units(std::min(value, cash_room));
-	group.cash -= out.cash;
-	const double need = value - out.cash;
+	// D-139 (leva 2): o caixa do grupo e' `Money`; o pedido e o teto quantizam
+	// UMA vez (floor) e o debito move o MESMO `Money` que o chamador usa.
+	const Money want = port_to_money_floor(value);
+	if (want.ticks <= 0) {
+		return out;
+	}
+	const Money cash_room = std::min(std::max(Money{}, group.cash),
+		std::max(Money{}, port_to_money_floor(cash_cap)));
+	const Money cash_part = std::min(want, cash_room);
+	out.cash = port_to_double(cash_part);
+	group.cash -= cash_part;
+	const double need = port_to_double(want) - out.cash;
 	if (need > 1e-9) {
 		out.claim = deposit::withdraw_group(ws, group, need);
 		// withdraw_group credita o caixa do pagador; o pagamento debita.
-		group.cash = std::max(0.0, group.cash - out.claim);
+		const Money claim_ticks = port_to_money_floor(out.claim);
+		group.cash -= claim_ticks;
+		if (group.cash.ticks < 0) {
+			group.cash = Money{};
+		}
 	}
 	return out;
 }
@@ -749,10 +757,11 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				money_delta -= burned;
 			} else {
 				paid_interest = floor_units(std::min({
-					std::max(0.0, group.cash), std::max(0.0, interest),
+					std::max(0.0, port_to_double(group.cash)),
+					std::max(0.0, interest),
 					std::max(0.0, port_to_double(bank.deposits)) }));
 				if (paid_interest > 0.0) {
-					group.cash -= paid_interest;
+					group.cash -= port_to_money(paid_interest);
 					const Money burned = b5a_take(bank.deposits,
 						paid_interest);
 					bank.deposits -= burned;
@@ -814,10 +823,10 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					money_delta -= burned;
 				} else {
 					penalty = floor_units(std::min({
-						std::max(0.0, group.cash), fee,
+						std::max(0.0, port_to_double(group.cash)), fee,
 						std::max(0.0, port_to_double(bank.deposits)) }));
 					if (penalty > 0.0) {
-						group.cash -= penalty;
+						group.cash -= port_to_money(penalty);
 						const Money burned = b5a_take(bank.deposits,
 							penalty);
 						bank.deposits -= burned;
@@ -857,7 +866,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			const double working = kWorkingCapitalDays
 				* std::max(0.0, sheets[index].daily_cost);
 			const double excess = std::max(0.0,
-				(claims ? group.liquid_cash() : group.cash) - working);
+				(claims ? group.liquid_cash()
+					: port_to_double(group.cash)) - working);
 			if (claims) {
 				const double deposit_room = std::max(0.0,
 					port_to_double(bank.deposits));
@@ -867,7 +877,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					port_to_double(Money::from_units_floor(
 						std::max(0.0, pol.repay_share) * excess)),
 					deposit_room
-						+ (group.liquid_cash() - group.cash) });
+						+ (group.liquid_cash()
+							- port_to_double(group.cash)) });
 				if (repay > 0.0) {
 					const GroupPaid paid = pay_group_capped(ws, group, repay,
 						deposit_room);
@@ -910,13 +921,13 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					// `Money` nos dois lados e nunca passa de floor(caixa) em
 					// ticks - o arredondamento ao tick mais proximo deixava o
 					// caixa negativo em fracao de tick.
-					const Money cash_limit =
-						port_to_money_bounded(repay, group.cash);
+					const Money cash_limit = port_to_money_bounded(repay,
+						port_to_double(group.cash));
 					if (repaid > cash_limit) {
 						repaid = cash_limit;
 					}
 					const double repaid_units = port_to_double(repaid);
-					group.cash -= repaid_units;
+					group.cash -= repaid;
 					group.debt -= repaid;
 					group.credit_repaid += repaid_units;
 					bank.loans -= b5a_take(bank.loans, repaid_units);
@@ -981,7 +992,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			} else {
 				const double deposit_room = std::max(0.0,
 					port_to_double(bank.deposits));
-				seized = std::min({ std::max(0.0, group.cash),
+				seized = std::min({
+					std::max(0.0, port_to_double(group.cash)),
 					claim, deposit_room });
 				if (seized > 0.0) {
 					// O caixa tomado sai do depósito e vira caixa do banco: os dois
@@ -990,12 +1002,12 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					// B4 (fix dia-0): o caixa tomado usa o MESMO `Money` dos
 					// dois lados e nunca passa de floor(caixa) em ticks.
 					Money burned = b5a_take(bank.deposits, seized);
-					const Money cash_limit =
-						port_to_money_bounded(seized, group.cash);
+					const Money cash_limit = port_to_money_bounded(seized,
+						port_to_double(group.cash));
 					if (burned > cash_limit) {
 						burned = cash_limit;
 					}
-					group.cash -= port_to_double(burned);
+					group.cash -= burned;
 					seized = port_to_double(burned);
 					bank.deposits -= burned;
 					bank.cash += port_to_double(burned);

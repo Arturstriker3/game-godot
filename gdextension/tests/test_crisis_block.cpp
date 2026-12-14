@@ -296,8 +296,8 @@ TEST_CASE("crise: leilao transfere o predio com conservacao") {
 		ogs::Group& seller = group_by_id(world.ws, "AAA_MILL");
 		ogs::Group& buyer = group_by_id(world.ws, "AAA_BUYER");
 		const double price = auction_price(world.ws, *hangar);
-		const double seller_cash = seller.cash;
-		const double buyer_cash = buyer.cash;
+		const double seller_cash = ogs::port_to_double(seller.cash);
+		const double buyer_cash = ogs::port_to_double(buyer.cash);
 		const double money_before = world.core.money_total();
 		REQUIRE(buyer.liquid_cash() >= price);
 
@@ -313,8 +313,8 @@ TEST_CASE("crise: leilao transfere o predio com conservacao") {
 		CHECK_FALSE(hangar->mothballed);
 		CHECK(hangar->local_share == Approx(0.0));
 		CHECK(hangar->crisis_stage == 0);
-		CHECK(buyer.cash == Approx(buyer_cash - price));
-		CHECK(seller.cash == Approx(seller_cash + price));
+		CHECK(ogs::port_to_double(buyer.cash) == Approx(buyer_cash - price));
+		CHECK(ogs::port_to_double(seller.cash) == Approx(seller_cash + price));
 		CHECK(world.core.money_total() == Approx(money_before));
 		// Nenhum credito do vendedor foi quitado: nada de dinheiro bancario.
 		CHECK(bank_delta == Approx(0.0));
@@ -331,13 +331,13 @@ TEST_CASE("crise: leilao transfere o predio com conservacao") {
 		ogs::Building* hangar = world.building("CRIS_HANGAR");
 		REQUIRE(hangar != nullptr);
 		for (ogs::Group& group : world.ws.groups) {
-			group.cash = 0.0;
+			group.cash = ogs::Money{};
 			group.bank_deposit = ogs::port_to_money(0.0);
 			group.deposit_bank_id.clear();
 		}
 		// O Estado so' compra o que o orcamento declarado cobre (a fixture
 		// abre com 0).
-		REQUIRE(world.city("CRIS").government_budget == Approx(0.0));
+		REQUIRE(world.city("CRIS").government_budget.is_zero());
 		const double money_before = world.core.money_total();
 
 		double bank_delta = 0.0;

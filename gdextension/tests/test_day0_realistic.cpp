@@ -87,7 +87,7 @@ void seed_pocket_nation(ogs::test::PocketWorld& world) {
 		// Fontes do H4 (pool nao-familias): caixa das firmas e orcamento do
 		// governo. Sao numeros do TESTE, so para a transferencia existir.
 		city.firm_cash = ogs::port_to_money(40.0);
-		city.government_budget = 20.0;
+		city.government_budget = ogs::port_to_money(20.0);
 		city.pop.informal_share = 0.0;
 		city.external_income_index = 1.0;
 	}
@@ -227,8 +227,8 @@ TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
 	const double money_before = world.core.money_total();
 	const double firms_before = ogs::port_to_double(world.ws.cities[0].firm_cash)
 		+ ogs::port_to_double(world.ws.cities[1].firm_cash);
-	const double government_before = world.ws.cities[0].government_budget
-		+ world.ws.cities[1].government_budget;
+	const double government_before = ogs::port_to_double(world.ws.cities[0].government_budget)
+		+ ogs::port_to_double(world.ws.cities[1].government_budget);
 	world.core.set_day0_realistic(true);
 	world.core.seed_day0_realistic();
 	REQUIRE(world.ws.day0_seeded);
@@ -269,8 +269,8 @@ TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
 	// O caixa das fontes CAIU exatamente o que o servico recebeu.
 	const double firms_after = ogs::port_to_double(world.ws.cities[0].firm_cash)
 		+ ogs::port_to_double(world.ws.cities[1].firm_cash);
-	const double government_after = world.ws.cities[0].government_budget
-		+ world.ws.cities[1].government_budget;
+	const double government_after = ogs::port_to_double(world.ws.cities[0].government_budget)
+		+ ogs::port_to_double(world.ws.cities[1].government_budget);
 	CHECK((firms_before - firms_after) + (government_before
 		- government_after) == Approx(b2b_paid + government_paid));
 }

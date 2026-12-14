@@ -298,7 +298,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		city.gdp = number(row, "gdp", city.gdp);
 		city.firm_cash = ogs::port_to_money(money_units(row, "firm_cash"));
 		city.service_cash = ogs::port_to_money(money_units(row, "service_cash"));
-		city.government_budget = money_units(row, "government_budget");
+		city.government_budget = ogs::port_to_money(
+			money_units(row, "government_budget"));
 		Pop& pop = city.pop;
 		pop.population = city.simulation_population;
 		pop.dependents = pop.population;
@@ -400,7 +401,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		group.name = text(row, "name", group.id);
 		group.origin_nation = text(row, "origin_nation");
 		group.sector = text(row, "sector");
-		group.cash = money_units(row, "cash");
+		group.cash = ogs::port_to_money(money_units(row, "cash"));
 		group.state_owned = flag(row, "state_owned");
 		// F9.3 (B5): divida, lucro a distribuir e o deposito de funding do
 		// grupo entram declarados. O credito normal cria esses campos pelas
@@ -408,8 +409,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// caso comecar de um estado conhecido. Ausente = default do struct.
 		group.debt = ogs::port_to_money(money_units(row, "debt",
 			ogs::port_to_double(group.debt)));
-		group.distributable = money_units(row, "distributable",
-			group.distributable);
+		group.distributable = ogs::port_to_money(money_units(row,
+			"distributable", ogs::port_to_double(group.distributable)));
 		group.bank_deposit = ogs::port_to_money(money_units(row,
 			"bank_deposit", ogs::port_to_double(group.bank_deposit)));
 		group.deposit_bank_id = text(row, "deposit_bank_id",

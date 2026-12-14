@@ -338,7 +338,7 @@ TEST_CASE("mercado: B2B bloqueia por caixa sem mover estoque nem dinheiro") {
 	// Comprador sem caixa de firma e sem orcamento: o contrato (firma +
 	// governo) nao tem de onde pagar.
 	portus.firm_cash = ogs::port_to_money(0.0);
-	portus.government_budget = 0.0;
+	portus.government_budget = ogs::port_to_money(0.0);
 
 	world.core.prologue();
 	const double money_before = world.core.money_total();

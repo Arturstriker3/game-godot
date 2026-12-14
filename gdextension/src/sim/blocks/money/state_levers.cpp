@@ -67,7 +67,7 @@ TreasuryFundResult action_fund_group_from_treasury(WorldState& ws,
 		result.error = "saldo insuficiente do Tesouro";
 		return result;
 	}
-	group.cash += paid;
+	group.cash += port_to_money(paid);
 	result.moved = paid;
 	result.funded = true;
 	return result;
@@ -104,12 +104,14 @@ TreasuryCompanyResult action_create_state_company_from_treasury(
 	ws.group_lookup[group.id] = static_cast<int>(ws.groups.size());
 	ws.groups.push_back(group);
 	Group* created = &ws.groups.back();
-	const double paid = treasury::spend(ws, nation, requested);
+	// D-139 (leva 2): o Tesouro debita o MESMO `Money` que o grupo recebe.
+	const Money paid = treasury::spend_money(ws, nation,
+		port_to_money(requested));
 	created->cash += paid;
 	result.created = true;
 	result.id = created->id;
-	result.capital = created->cash;
-	if (created->cash <= 0.0) {
+	result.capital = port_to_double(created->cash);
+	if (created->cash.ticks <= 0) {
 		result.warning = "nenhum orcamento disponivel na nacao";
 	}
 	return result;

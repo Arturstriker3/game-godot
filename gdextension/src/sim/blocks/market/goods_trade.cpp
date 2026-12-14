@@ -374,7 +374,8 @@ void SimCore::trade_goods() {
 					: 0.0;
 				const double payable = buyer_city.trade_firm_room(abroad,
 						amount * unit_cost)
-					+ std::max(0.0, buyer_city.government_budget)
+					+ std::max(0.0,
+						port_to_double(buyer_city.government_budget))
 					+ savings;
 				if (amount * unit_cost > payable) {
 					amount = unit_cost > 0.0 ? payable / unit_cost : 0.0;
@@ -436,7 +437,8 @@ void SimCore::trade_goods() {
 				const double firm_share = std::min(total_cost,
 					buyer_city.trade_firm_room(abroad));
 				const double gov_share = std::min(total_cost - firm_share,
-					std::max(0.0, buyer_city.government_budget));
+					std::max(0.0,
+						port_to_double(buyer_city.government_budget)));
 				const double savings_share = g4_retail
 					? std::max(0.0, total_cost - firm_share - gov_share) : 0.0;
 				const double paid = firm_share + gov_share + savings_share;
@@ -453,7 +455,7 @@ void SimCore::trade_goods() {
 				market::TradePayment payment =
 					market::split_trade_payment(paid, goods_value, freight,
 						tariff_paid, firm_share, gov_share, savings_share,
-						buyer_city.government_budget);
+						port_to_double(buyer_city.government_budget));
 				if (payment.credited().ticks <= 0) {
 					continue;
 				}
@@ -468,8 +470,8 @@ void SimCore::trade_goods() {
 					buyer_city.r1_import_abroad += goods_value;
 					seller.r1_export_abroad += goods_value;
 				}
-				buyer_city.government_budget -=
-					port_to_double(payment.government);
+				// D-139 (leva 2): o contador debita o MESMO `Money` do rateio.
+				buyer_city.government_budget -= payment.government;
 				// Caca de conservacao: o lote credita so' o que os pagadores
 				// debitaram de fato (firma/claim e poupanca podem pagar menos).
 				const double firm_refund = market::cap_trade_payment(payment,
@@ -482,7 +484,7 @@ void SimCore::trade_goods() {
 				// R3b: frete ao dono da frota (origem do embarque) com a flag;
 				// OFF, o caminho historico (comprador credita a si mesmo).
 				settle_freight(buyer_city, seller, payment.freight);
-				buyer_city.government_budget += port_to_double(payment.tariff);
+				buyer_city.government_budget += payment.tariff;
 				buyer_city.tariff_revenue += payment.tariff;
 
 				seller.markets[product].stock -= amount;

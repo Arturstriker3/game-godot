@@ -198,14 +198,17 @@ double b2b_refund_prepay(WorldState& ws, City& city, bool abroad,
 		}
 		const B2bPrepay& payer = payers[index];
 		const double refund = std::min(payer.amount, left);
+		// D-139 (leva 2): estorno quantizado UMA vez (floor; a fração fica com
+		// o pagador) e creditado no MESMO `Money` em qualquer das pontas.
+		const Money refund_money = port_to_money_floor(refund);
 		// Indice invalido (save editado): o dinheiro nao se cria nem
 		// desaparece - volta ao tesouro municipal do comprador.
 		if (payer.group_index < 0
 				|| payer.group_index >= static_cast<int>(ws.groups.size())) {
-			city.government_budget += refund;
+			city.government_budget += refund_money;
 		} else {
 			ws.groups[static_cast<std::size_t>(payer.group_index)].cash +=
-				refund;
+				refund_money;
 		}
 		if (refunded_out != nullptr) {
 			(*refunded_out)[index] = refund;
@@ -801,7 +804,13 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				double treasury_prepaid_lot = 0.0;
 				std::vector<B2bPrepay> prepayers;
 				if (!fuel_cell) {
-					const double full_value = amount * offer.delivered;
+					// D-139 (leva 2): o valor CIF do lote e' DINHEIRO - quantiza
+					// UMA vez (tick mais proximo), antes de pedir ao pagador. Sem
+					// isso a demanda anotada (`asked` da reserva) e o adiantamento
+					// ficavam fora da grade: a media da reserva nao fechava com o
+					// valor pago e o residuo virava `blocked_cash` fantasma.
+					const double full_value = port_to_double(
+						port_to_money(amount * offer.delivered));
 					const auto actor = b2b_actors_.find(buyer_offset);
 					if (actor != b2b_actors_.end()) {
 						for (const int group_index : actor->second) {
@@ -1007,12 +1016,16 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 					b2b_contract_price_day_[offset]);
 			}
 			ws_.b2b_blocked_cash_t[product] += shortfall;
-			ws_.b2b_blocked_cash_value[product] += shortfall * price;
+			// D-139 (leva 2): o valor bloqueado e' DINHEIRO - publica na grade
+			// de ticks (mesma porta do `asked` da reserva do grupo), para o diag
+			// nao divergir por fracao de tick.
+			ws_.b2b_blocked_cash_value[product] += port_to_double(
+				port_to_money(shortfall * price));
 			const std::size_t city_index = offset / n_products;
 			if (city_index < ws_.b2b_blocked_cash_city_t.size()) {
 				ws_.b2b_blocked_cash_city_t[city_index] += shortfall;
 				ws_.b2b_blocked_cash_city_value[city_index] +=
-					shortfall * price;
+					port_to_double(port_to_money(shortfall * price));
 			}
 		}
 	}

@@ -33,7 +33,7 @@ void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
 		city.firm_cash = ogs::port_to_money(firm);
 		city.service_cash = ogs::port_to_money(0.0);
-		city.government_budget = 0.0;
+		city.government_budget = ogs::port_to_money(0.0);
 	}
 	world.core.set_regional_cash(true);
 }
@@ -186,14 +186,14 @@ TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
 	REQUIRE(diesel >= 0);
 	on.ws.cities[1].markets[diesel].stock = 10.0;
 	on.ws.cities[1].markets[diesel].price = 40.0;
-	const double gov_before = on.ws.cities[0].government_budget;
+	const double gov_before = ogs::port_to_double(on.ws.cities[0].government_budget);
 	const double private_before = on.ws.cities[0].private_total();
 	const double seller_before = ogs::port_to_double(on.ws.cities[1].firm_sub);
 	double spent = 0.0;
 	double unfilled = 0.0;
 	on.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
 	CHECK(spent > 0.0);
-	CHECK(on.ws.cities[0].government_budget == Approx(gov_before));
+	CHECK(ogs::port_to_double(on.ws.cities[0].government_budget) == Approx(gov_before));
 	// O pagador (sede AGRA) perde do bolso privado; o vendedor (PORTUS)
 	// recebe no bolso de firmas: transferencia privada, sem subsidio publico.
 	CHECK(on.ws.cities[0].private_total()
@@ -204,7 +204,7 @@ TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
 	// OFF: o caminho antigo (orcamento publico) continua.
 	ogs::test::PocketWorld off;
 	seed_cash(off, 1000000.0);
-	off.ws.cities[0].government_budget = 1000.0;
+	off.ws.cities[0].government_budget = ogs::port_to_money(1000.0);
 	off.ws.cities[1].markets[diesel].stock = 10.0;
 	off.ws.cities[1].markets[diesel].price = 40.0;
 	const double off_service_before = ogs::port_to_double(off.ws.cities[0].service_sub);
@@ -212,7 +212,7 @@ TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
 	unfilled = 0.0;
 	off.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
 	CHECK(spent > 0.0);
-	CHECK(off.ws.cities[0].government_budget == Approx(1000.0 - spent));
+	CHECK(ogs::port_to_double(off.ws.cities[0].government_budget) == Approx(1000.0 - spent));
 	CHECK(ogs::port_to_double(off.ws.cities[0].service_sub) == Approx(off_service_before));
 }
 

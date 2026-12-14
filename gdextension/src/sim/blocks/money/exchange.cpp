@@ -895,7 +895,8 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 		const double free_capacity = storage_free_capacity(ws, site);
 		double qty = std::min(tonnes, std::min(std::max(0.0, market.stock),
 			free_capacity));
-		qty = std::min(qty, std::max(0.0, city.government_budget) / price);
+		qty = std::min(qty, std::max(0.0,
+			port_to_double(city.government_budget)) / price);
 		if (qty <= kEpsilon) {
 			out.error = "sem estoque/capacidade/caixa";
 			return out;
@@ -937,7 +938,7 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 	// D-139 (leva 1): o orcamento do governo recebe o MESMO valor que o setor
 	// de firmas debitou (a fracao sub-tick nao vira dinheiro na contraparte).
 	const double paid = city.firm_pay(value);
-	city.government_budget += paid;
+	city.government_budget += port_to_money(paid);
 	market.stock += qty;
 	site.stock[slot] -= qty;
 	site.released_today_t += qty;

@@ -196,18 +196,21 @@ double start_month(WorldState& ws) {
 			city.regional_budget_limit_month = amount;
 			city.regional_budget_spent_month = 0.0;
 			city.regional_budget_deferred_month = 0.0;
-			city.government_budget = services;
+			// D-139 (leva 2): dotacao quantizada UMA vez para os contadores
+			// `Money` (serviços e obras) — o `reconcile` lê a mesma grade.
+			city.government_budget = port_to_money(services);
 			if (cities[slot] < ws.city_gov.size()) {
-				ws.city_gov[cities[slot]].cash = works;
+				ws.city_gov[cities[slot]].cash = port_to_money(works);
 			} else {
 				// Sem camada urbana (save antigo/cenario minimo) nao ha conta
 				// de obras: o limite inteiro fica nos servicos.
-				city.government_budget += works;
+				city.government_budget += port_to_money(works);
 			}
-			city.regional_budget_open_services = city.government_budget;
+			city.regional_budget_open_services =
+				port_to_double(city.government_budget);
 			city.regional_budget_open_works =
 				cities[slot] < ws.city_gov.size()
-				? ws.city_gov[cities[slot]].cash : 0.0;
+				? port_to_double(ws.city_gov[cities[slot]].cash) : 0.0;
 			limit_total += amount;
 		}
 	}
@@ -219,14 +222,15 @@ void absorb_public_cash(WorldState& ws) {
 	const std::size_t count = std::min(ws.cities.size(), ws.city_gov.size());
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
-		double amount = safe_nonneg(city.government_budget);
+		Money amount = std::max(Money{}, city.government_budget);
 		if (index < count) {
-			amount += safe_nonneg(ws.city_gov[index].cash);
-			ws.city_gov[index].cash = 0.0;
+			amount += std::max(Money{}, ws.city_gov[index].cash);
+			ws.city_gov[index].cash = Money{};
 		}
-		city.government_budget = 0.0;
-		if (amount > 0.0) {
-			collect(ws, city.nation, amount);
+		city.government_budget = Money{};
+		if (amount.ticks > 0) {
+			// BORDA: o Tesouro recebe o MESMO `Money` (sem re-quantizar).
+			collect_money(ws, city.nation, amount);
 		}
 		city.regional_budget_open_services = 0.0;
 		city.regional_budget_open_works = 0.0;
@@ -261,24 +265,26 @@ double reconcile(WorldState& ws) {
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
 		// Contadores sao o restante da dotacao do mes; nunca negativos.
-		double services_now = safe_nonneg(city.government_budget);
-		double works_now = index < count
-			? safe_nonneg(ws.city_gov[index].cash) : 0.0;
+		Money services_now = std::max(Money{}, city.government_budget);
+		Money works_now = index < count
+			? std::max(Money{}, ws.city_gov[index].cash) : Money{};
 		// QA t156: contador negativo = gasto acima do limite; o clamp esconde
 		// essa parcela da conta `spent` e o Tesouro paga menos do que o gasto
 		// criou. Mede o tamanho da fatia clampada.
-		if (city.government_budget < -1e-9) {
-			debug_neg_services += -city.government_budget;
+		if (city.government_budget.ticks < 0) {
+			debug_neg_services += -port_to_double(city.government_budget);
 			if (debug_neg_id.empty()) {
 				debug_neg_id = city.id;
 			}
 		}
-		if (index < count && ws.city_gov[index].cash < -1e-9) {
-			debug_neg_works += -ws.city_gov[index].cash;
+		if (index < count && ws.city_gov[index].cash.ticks < 0) {
+			debug_neg_works += -port_to_double(ws.city_gov[index].cash);
 		}
 		const double spent =
-			(city.regional_budget_open_services - services_now)
-			+ (city.regional_budget_open_works - works_now);
+			(city.regional_budget_open_services
+				- port_to_double(services_now))
+			+ (city.regional_budget_open_works
+				- port_to_double(works_now));
 		if (spent != 0.0) {
 			std::size_t slot = groups.size();
 			const auto found = group_index.find(city.nation);
@@ -298,16 +304,19 @@ double reconcile(WorldState& ws) {
 		if (spent < 0.0) {
 			// Receita publica do intervalo: NAO aumenta a dotacao do mes (o
 			// limite e um teto, nao uma carteira).
-			city.government_budget = city.regional_budget_open_services;
+			city.government_budget =
+				port_to_money(city.regional_budget_open_services);
 			if (index < count) {
-				ws.city_gov[index].cash = city.regional_budget_open_works;
+				ws.city_gov[index].cash =
+					port_to_money(city.regional_budget_open_works);
 			}
 			services_now = city.government_budget;
 			works_now = index < count
-				? ws.city_gov[index].cash : 0.0;
+				? ws.city_gov[index].cash : Money{};
 		}
-		city.regional_budget_open_services = services_now;
-		city.regional_budget_open_works = works_now;
+		city.regional_budget_open_services =
+			port_to_double(services_now);
+		city.regional_budget_open_works = port_to_double(works_now);
 	}
 	// Segunda passada: o total do MUNDO de cada ponta e' convertido para ticks
 	// UMA vez e rateado em dois niveis por maior-resto: primeiro a cota de cada
@@ -401,9 +410,9 @@ void clear_counters(WorldState& ws) {
 	const std::size_t count = std::min(ws.cities.size(), ws.city_gov.size());
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
-		city.government_budget = 0.0;
+		city.government_budget = Money{};
 		if (index < count) {
-			ws.city_gov[index].cash = 0.0;
+			ws.city_gov[index].cash = Money{};
 		}
 		city.regional_budget_limit_month = 0.0;
 		city.regional_budget_spent_month = 0.0;
@@ -420,11 +429,12 @@ void drain_to_regions(WorldState& ws) {
 	const std::size_t count = std::min(ws.cities.size(), ws.city_gov.size());
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		City& city = ws.cities[index];
-		per_nation[city.nation] += port_to_money(safe_nonneg(city.government_budget));
-		city.government_budget = 0.0;
+		per_nation[city.nation] += std::max(Money{}, city.government_budget);
+		city.government_budget = Money{};
 		if (index < count) {
-			per_nation[city.nation] += port_to_money(safe_nonneg(ws.city_gov[index].cash));
-			ws.city_gov[index].cash = 0.0;
+			per_nation[city.nation] +=
+				std::max(Money{}, ws.city_gov[index].cash);
+			ws.city_gov[index].cash = Money{};
 		}
 		city.regional_budget_limit_month = 0.0;
 		city.regional_budget_spent_month = 0.0;
@@ -439,12 +449,12 @@ void drain_to_regions(WorldState& ws) {
 		if (found == per_nation.end()) {
 			continue;
 		}
-		const double amount = port_to_double(found->second);
+		const Money amount = found->second;
 		per_nation.erase(found);
 		// Saldo negativo (divida do Estado) atravessa com o sinal: no mundo
 		// OFF o orcamento da cidade E' caixa contado pelo `money_total`, entao
 		// descartar o negativo criaria dinheiro ao desligar a flag.
-		if (amount != 0.0) {
+		if (amount.ticks != 0) {
 			city.government_budget += amount;
 		}
 	}

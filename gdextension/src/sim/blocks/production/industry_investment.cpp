@@ -69,7 +69,7 @@ Group* industry_owner_group(WorldState& ws, const Building& building) {
 double industry_owner_cash(const WorldState& ws, const City& city,
 		const Building& building, bool exclude_reopen_credit = false) {
 	if (building.owner == "state") {
-		return std::max(0.0, city.government_budget);
+		return std::max(0.0, port_to_double(city.government_budget));
 	}
 	if (building.owner == "private") {
 		return std::max(0.0, city.firm_liquidity());
@@ -252,8 +252,11 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 	// exatamente o que pode sair, entao o debito nunca deixa o caixa negativo.
 	const double paid = std::min(amount,
 		std::max(0.0, group->spendable_cash()));
-	group->pay_cash(paid);
-	return paid;
+	// D-139 (leva 2): devolve o EFETIVO de `pay_cash` (floor do claim/caixa).
+	// Antes o `paid` NAO quantizado ia para o chamador, que creditava o servico
+	// da cidade pelo valor pedido: cada manutencao/investimento de dono grupo
+	// criava ate 1 tick de dinheiro na ponta da cidade.
+	return group->pay_cash(paid);
 }
 
 // §12.3.1/§12.3.2 (R6): portao e dimensionamento do credito de CAPACIDADE.
@@ -697,7 +700,13 @@ void SimCore::industry_investment_monthly(City& city) {
 			// §12.3.6(d): a manutencao nao enxerga o caixa do credito de
 			// reabertura do dia (ele e' earmark da reabertura).
 			const double cash = industry_owner_cash(ws_, city, building, true);
-			if (cash + 1e-9 >= maintenance) {
+			// D-139 (leva 2): o caixa do dono chega aqui quantizado em ticks
+			// (`Money`) e a manutencao carrega a fracao sub-tick do mes. O gate
+			// usa a MESMA tolerancia de 1 tick da aprovacao abaixo - sem isso o
+			// caixa "justo" era recusado antes mesmo do debito (a planta perdia
+			// a capacidade do mes e nada era cobrado).
+			if (cash + 1.0 / static_cast<double>(kMoneyScale)
+					>= maintenance) {
 				const double debited = industry_debit_owner(
 					ws_, city, building, maintenance);
 				// B4: a porta do contador arredonda ao tick mais proximo; a

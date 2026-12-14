@@ -111,7 +111,7 @@ double building_daily_cost(const Building& building) {
 double owner_cash(const WorldState& ws, const City& city,
 		const Building& building) {
 	if (building.owner == "state") {
-		return std::max(0.0, city.government_budget);
+		return std::max(0.0, port_to_double(city.government_budget));
 	}
 	if (building.owner == "private") {
 		return std::max(0.0, city.firm_liquidity());
@@ -170,7 +170,7 @@ void credit_owner(WorldState& ws, City& city, Building& building,
 	}
 	const double units = port_to_double(amount);
 	if (building.owner == "state") {
-		city.government_budget += units;
+		city.government_budget += amount;
 		return;
 	}
 	if (building.owner == "private") {
@@ -179,7 +179,7 @@ void credit_owner(WorldState& ws, City& city, Building& building,
 	}
 	Group* group = owner_group(ws, building);
 	if (group != nullptr) {
-		group->cash += units;
+		group->cash += amount;
 		return;
 	}
 	// Dono desconhecido: mantém o dinheiro no caixa das firmas da cidade em vez
@@ -332,7 +332,7 @@ int choose_buyer(WorldState& ws, const City& city, double price,
 			return static_cast<int>(index);
 		}
 	}
-	const double cap = std::max(0.0, city.government_budget)
+	const double cap = std::max(0.0, port_to_double(city.government_budget))
 		* std::clamp(ws.crisis.auction_state_share, 0.0, 1.0);
 	if (cap + 1e-9 >= price) {
 		*state_buyer = true;
@@ -447,12 +447,12 @@ void pay_auction_proceeds(WorldState& ws, SimCore& core, City& city,
 	}
 	Group* seller = owner_group(ws, building);
 	if (seller != nullptr) {
-		seller->cash += port_to_double(pay_seller_creditors(ws, *seller,
-			remainder, bank_money_delta));
+		seller->cash += pay_seller_creditors(ws, *seller, remainder,
+			bank_money_delta);
 		return;
 	}
 	if (building.owner == "state") {
-		city.government_budget += port_to_double(remainder);
+		city.government_budget += remainder;
 		return;
 	}
 	city.firm_receive(port_to_double(remainder));
@@ -474,7 +474,7 @@ void trace_auction_buyer(const WorldState& ws, const char* kind,
 		"[crisis-auction-buyer] day=%d kind=%s city=%s asset=%s group=%s "
 		"price=%.2f cash=%.2f liquid=%.2f deposit=%.2f\n",
 		ws.day, kind, city.id.c_str(), asset.c_str(), buyer.id.c_str(),
-		price, buyer.cash, buyer.liquid_cash(),
+		price, port_to_double(buyer.cash), buyer.liquid_cash(),
 		port_to_double(buyer.bank_deposit));
 }
 
@@ -490,7 +490,7 @@ void trace_unsold_auction(const WorldState& ws, const char* kind,
 		"[crisis-auction-unsold] day=%d kind=%s city=%s nation=%s id=%s "
 		"detail=%s price=%.2f gov=%.2f\n",
 		ws.day, kind, city.id.c_str(), city.nation.c_str(), id.c_str(),
-		detail, price, city.government_budget);
+		detail, price, port_to_double(city.government_budget));
 }
 
 bool auction_building(WorldState& ws, SimCore& core, Building& building,
@@ -703,7 +703,7 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 					treasury::credit_dividend(ws, city.nation,
 						port_to_double(paid_money));
 				} else {
-					city.government_budget += port_to_double(paid_money);
+					city.government_budget += paid_money;
 				}
 			} else {
 				// B6/B9: o credito da empresa e' o MESMO `Money` pago pelo
@@ -724,9 +724,9 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 				// banco do MESMO numero ja' calculado.
 				const Money remainder = pay_seller_creditors(ws, *seller,
 					paid_money, bank_money_delta);
-				seller->cash += port_to_double(remainder);
+				seller->cash += remainder;
 			} else {
-				city.government_budget += port_to_double(paid_money);
+				city.government_budget += paid_money;
 			}
 		}
 	} else {
@@ -764,7 +764,7 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 					treasury::credit_dividend(ws, city.nation,
 						port_to_double(paid));
 				} else {
-					city.government_budget += port_to_double(paid);
+					city.government_budget += paid;
 				}
 			} else {
 				// B6/B9: o credito da empresa e' o MESMO `Money` debitado do
@@ -775,10 +775,10 @@ bool auction_power_plant(WorldState& ws, PowerPlant& plant,
 			Group* seller = old_group.empty()
 				? nullptr : find_group(ws, old_group);
 			if (seller != nullptr) {
-				seller->cash += port_to_double(paid);
+				seller->cash += paid;
 			} else {
 				// Estado comprando do Estado: a troca de caixa é conservada.
-				city.government_budget += port_to_double(paid);
+				city.government_budget += paid;
 			}
 		}
 		// Comprador Estado: a usina passa à campeã estatal da nação (se a flag
@@ -833,12 +833,12 @@ double plant_owner_cash(WorldState& ws, const City& city,
 		if (energy_company_is_state(*company)) {
 			return treasury::enabled(ws)
 				? std::max(0.0, treasury::balance(ws, city.nation))
-				: std::max(0.0, city.government_budget);
+				: std::max(0.0, port_to_double(city.government_budget));
 		}
 		return std::max(0.0, port_to_double(company->cash));
 	}
 	if (plant.owner_group.empty()) {
-		return std::max(0.0, city.government_budget);
+		return std::max(0.0, port_to_double(city.government_budget));
 	}
 	Group* group = find_group(ws, plant.owner_group);
 	return group == nullptr ? 0.0 : std::max(0.0, group->liquid_cash());
@@ -1438,15 +1438,13 @@ bool borrow_plant_working_capital(WorldState& ws, SimCore& core,
 		}
 		// O D-126 credita o dono; a usina recebe o valor no proprio caixa.
 		// B6: a usina credita ticks; a fracao de tick fica com o grupo.
-		const double moved = group->pay_cash(granted);
-		const Money moved_money = port_to_money_bounded(moved, moved);
+		// D-139 (leva 2): o empréstimo foi creditado ao grupo como `Money`; o
+		// MESMO `Money` vai para a usina. A fração que o grupo não pôde pagar
+		// (se houver) fica com ele — nenhuma segunda quantização.
+		const Money moved_money = group->pay_cash_money(
+			port_to_money(granted));
+		const double moved = port_to_double(moved_money);
 		plant.cash += moved_money;
-		if (moved + 1e-9 < granted) {
-			group->cash += granted - moved;
-		}
-		if (moved - port_to_double(moved_money) > 1e-12) {
-			group->cash += moved - port_to_double(moved_money);
-		}
 		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 			std::fprintf(stdout,
 				"[plant-loan] day=%d plant=%s granted=%.9f moved=%.9f\n",
@@ -1932,7 +1930,7 @@ void phase(WorldState& ws, SimCore& core, double* bank_money_delta) {
 					static_cast<std::size_t>(it->city_index)];
 				// B6: o caixa da usina e' `Money`; a unica conversao e' na
 				// fronteira com os campos legados que ainda sao `double`.
-				const double own_cash = port_to_double(it->cash);
+				const Money own_cash = it->cash;
 				Group* group = it->owner_group.empty() ? nullptr
 					: find_group(ws, it->owner_group);
 				if (group != nullptr) {

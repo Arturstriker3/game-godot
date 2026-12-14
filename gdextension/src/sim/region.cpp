@@ -273,7 +273,7 @@ void SimCore::phase_region() {
 			// destruindo ate um tick por cidade por semana.
 			const std::vector<Money> parts = split_largest_remainder(
 				paid_money, std::vector<double>{tax, net});
-			city.government_budget += port_to_double(parts[0]);
+			city.government_budget += parts[0];
 			region_credit(region, parts[1]);
 			// Publicação em base DIÁRIA (o salário é pago por semana; o status
 			// expõe o equivalente diário, com o bruto semanal explícito).
@@ -402,10 +402,10 @@ void SimCore::phase_region() {
 			// deixando uma fracao de tick no `money_total` por reconcile.
 			const Money paid_money = port_to_money_floor(std::min(
 				region.infra_maintenance,
-				std::max(0.0, city.government_budget)));
+				std::max(0.0, port_to_double(city.government_budget))));
 			const double paid = port_to_double(paid_money);
-			city.government_budget = std::max(0.0,
-				city.government_budget - paid);
+			city.government_budget = std::max(Money{},
+				city.government_budget - paid_money);
 			city.service_receive(paid);
 		}
 

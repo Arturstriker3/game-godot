@@ -241,7 +241,7 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 		double paid_cost = cost;
 		if (!unfunded) {
 			if (state_owned) {
-				if (city->government_budget < cost) {
+				if (city->government_budget < port_to_money(cost)) {
 					result.error = "orçamento insuficiente";
 					return result;
 				}
@@ -360,7 +360,8 @@ BuildResult action_build(WorldState& ws, SimCore& core,
 	}
 	const std::string commit_owner = state_owned ? "state" : "private";
 	const double committed = committed_construction(ws, city->id, commit_owner);
-	const double commit_budget = state_owned ? city->government_budget
+	const double commit_budget = state_owned
+		? port_to_double(city->government_budget)
 		: city->firm_liquidity();
 	if (committed + cost > commit_budget) {
 		result.error = state_owned ? "orçamento insuficiente"
@@ -652,10 +653,13 @@ GroupInvestResult action_group_invest(WorldState& ws, SimCore& core,
 			result.cost = cost;
 			return result;
 		}
-		partner->pay_cash(partner_cost);
-		partner->capex_total += partner_cost;
-		city->service_receive(partner_cost);
-		city->construction_revenue_pending += partner_cost;
+		// D-139 (leva 2): a contribuicao e' transferencia grupo -> cidade. A
+		// cidade recebe o EFETIVO devolvido pelo `pay_cash` (floor em ticks),
+		// nunca o valor pedido - senao cada obra criava ate 1 tick de dinheiro.
+		const double partner_paid = partner->pay_cash(partner_cost);
+		partner->capex_total += partner_paid;
+		city->service_receive(partner_paid);
+		city->construction_revenue_pending += partner_paid;
 	}
 	group->capex_total += owner_cost;
 
@@ -711,9 +715,11 @@ namespace {
 // firmas (`firm_sub`) e o que autoriza o gasto. A conta e a mesma de um
 // `firm_pay`, para a estatistica nao divergir do pool.
 struct OwnerCash {
-	double* cash = nullptr;
-	double* stat = nullptr;
-	double* sub = nullptr;
+	// D-139 (leva 2): dono Estado/grupo têm caixa `Money` (ticks); o privado
+	// continua no caminho `City::firm_pay` (sem ponteiro).
+	Money* cash = nullptr;
+	Money* stat = nullptr;
+	Money* sub = nullptr;
 	// R2b1: dono grupo - o pagamento passa por `Group::pay_cash` (caixa ->
 	// claim do banco de relacionamento) e o limite inclui o deposito sacavel.
 	Group* group = nullptr;
@@ -748,8 +754,10 @@ OwnerCash mine_owner_cash(SimCore& core, City& city, const Building& building,
 // ticks): a contraparte credita ESSE valor, nunca o pedido.
 double owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 	if (owner.group != nullptr) {
-		owner.group->pay_cash(cost);
-		return cost;
+		// D-139 (leva 2): um `Money` (floor no débito) paga grupo e
+		// contraparte; devolve o EFETIVO para o chamador creditar.
+		return port_to_double(
+			owner.group->pay_cash_money(port_to_money_floor(cost)));
 	}
 	if (owner.city != nullptr) {
 		// Contrato #23: a mina do dono privado usa o MESMO primitivo da cidade
@@ -762,14 +770,18 @@ double owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 	if (owner.cash == nullptr) {
 		return 0.0;
 	}
-	*owner.cash -= cost;
+	// Estado: o contador da cidade é `Money`; debita o EFETIVO (floor) e o
+	// caixa nunca fica negativo.
+	const Money want = port_to_money_floor(cost);
+	const Money paid = std::min(want, std::max(Money{}, *owner.cash));
+	*owner.cash -= paid;
 	if (owner.stat != nullptr) {
-		*owner.stat -= cost;
+		*owner.stat -= paid;
 	}
 	if (owner.sub != nullptr) {
-		*owner.sub -= cost;
+		*owner.sub -= paid;
 	}
-	return cost;
+	return port_to_double(paid);
 }
 } // namespace
 
@@ -816,7 +828,7 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	}
 	std::string commit_key;
 	OwnerCash owner = mine_owner_cash(core, *city, *building, commit_key);
-	double* cash = owner.cash;
+	Money* cash = owner.cash;
 	if (cash == nullptr && owner.city == nullptr) {
 		result.error = "dono sem caixa";
 		return result;
@@ -831,7 +843,7 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	const double budget = owner.group != nullptr
 		? owner.group->liquid_cash()
 		: (owner.city != nullptr ? owner.city->firm_liquidity()
-			: (owner.sub != nullptr ? *owner.sub : *cash));
+			: port_to_double(owner.sub != nullptr ? *owner.sub : *cash));
 	if (committed + cost > budget) {
 		result.error = "capital insuficiente";
 		result.cost = cost;
@@ -1033,7 +1045,7 @@ InfraResult action_infra_build(WorldState& ws, SimCore& core,
 	// em city->government_budget): limite de comprometimento como as demais
 	// obras do Estado.
 	const double committed = committed_construction(ws, city->id, "state");
-	if (committed + cost > city->government_budget) {
+	if (committed + cost > port_to_double(city->government_budget)) {
 		result.error = "orçamento insuficiente";
 		return result;
 	}
@@ -1128,16 +1140,19 @@ ConcedeResult action_concede(WorldState& ws, SimCore& core,
 	// `treasury::reconcile`; um valor cru deixava fracao de tick no fecho.
 	const double price = port_to_double(port_to_money_floor(
 		building->capacity * building->capital_per_capacity));
-	if (buyer->cash + 1e-9 < price) {
+	// D-139 (leva 2): preço quantizado UMA vez; comprador e governo trocam o
+	// MESMO `Money` (duas pontas `Money`, sem segunda porta).
+	const Money price_money = port_to_money(price);
+	if (buyer->cash < price_money) {
 		result.error = "caixa insuficiente do concessionário";
 		return result;
 	}
 	const double rate = std::isfinite(royalty_rate) && royalty_rate > 0.0
 		? std::clamp(royalty_rate, 0.0, 1.0)
 		: kConcessionRoyaltyRate;
-	buyer->cash -= price;
-	buyer->capex_total += price;
-	city->government_budget += price;
+	buyer->cash -= price_money;
+	buyer->capex_total += port_to_double(price_money);
+	city->government_budget += price_money;
 	building->owner = foreign
 		? "foreign:" + buyer->id + "@" + buyer->origin_nation
 		: "national:" + buyer->id;
@@ -1145,7 +1160,7 @@ ConcedeResult action_concede(WorldState& ws, SimCore& core,
 	building->partner_group.clear();
 	building->royalty = rate;
 	result.ok = true;
-	result.price = price;
+	result.price = port_to_double(price_money);
 	result.royalty = rate;
 	result.owner = building->owner;
 	return result;
@@ -1181,7 +1196,8 @@ StorageBuildResult action_storage_build(WorldState& ws, SimCore& core,
 	const bool government = scope == STORAGE_GOVERNMENT;
 	const char* owner = government ? "state" : "private";
 	const double cost = tons * kStorageCostPerTon[type];
-	const double cash = government ? std::max(0.0, city->government_budget)
+	const double cash = government
+		? std::max(0.0, port_to_double(city->government_budget))
 		: std::max(0.0, city->firm_liquidity());
 	const double committed = committed_construction(ws, city->id, owner);
 	if (cost > cash - committed + 1e-9) {
@@ -1311,7 +1327,8 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 		const double free_capacity = storage_free_capacity(ws, site);
 		double qty = std::min(tons, std::min(std::max(0.0, market.stock),
 			free_capacity));
-		const double cash = government ? std::max(0.0, city->government_budget)
+		const double cash = government
+			? std::max(0.0, port_to_double(city->government_budget))
 			: std::max(0.0, city->firm_liquidity());
 		qty = std::min(qty, cash / price);
 		if (qty <= 1e-9) {
@@ -1384,7 +1401,7 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 			if (leftover > 0.0) {
 				city->firm_receive(leftover);
 			}
-			city->government_budget += port_to_double(paid_money);
+			city->government_budget += paid_money;
 		} else {
 			// Privado: o comprador e o dono são a mesma firma agregada — o
 			// dinheiro não muda de caixa; o lucro aparece no preço do mercado.

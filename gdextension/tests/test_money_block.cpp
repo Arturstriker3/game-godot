@@ -206,7 +206,8 @@ TEST_CASE("dinheiro: a fixture money_1n declara as folhas monetarias em TICKS (I
 	CHECK(pub->cash == 5000.0);
 	CHECK(pub->capital.ticks == 50000000);
 	CHECK(ogs::treasury::balance(world.ws, "AAA") == 1000.0);
-	CHECK(group_of(world.ws, "AAA_FIRMS").cash == 1000.0);
+	CHECK(ogs::port_to_double(group_of(world.ws, "AAA_FIRMS").cash)
+		== 1000.0);
 }
 
 TEST_CASE("dinheiro: taxa do emprestimo = taxa basica da moeda + spread da politica") {
@@ -264,7 +265,7 @@ TEST_CASE("dinheiro: lend cria deposito bancario, respeita o limite e recusa sem
 	// O emprestimo cria DEPOSITO (dinheiro bancario): `money_total` sobe pelo
 	// concedido e o passivo do banco cresce junto (D_l).
 	CHECK(world.core.money_total() - money_before == granted);
-	CHECK(firms.cash == 1000.0 + granted);
+	CHECK(ogs::port_to_double(firms.cash) == 1000.0 + granted);
 	// B5d: os dois lados do lancamento saem do MESMO numero quantizado.
 	const ogs::Money disbursed = ogs::port_to_money(granted);
 	CHECK(firms.debt == disbursed);
@@ -355,7 +356,8 @@ TEST_CASE("dinheiro: sweep move o excesso das regioes e o claim fecha com o fund
 	ogs::test::BlockWorld world("money_1n.json");
 	const double money_before = world.core.money_total();
 	const double cash_before = bank_cash_total(world.ws);
-	const double group_before = group_of(world.ws, "AAA_FIRMS").cash;
+	const double group_before =
+		ogs::port_to_double(group_of(world.ws, "AAA_FIRMS").cash);
 	REQUIRE(world.core.money_total() > 0.0);
 
 	// Todo o caixa privado esta acima do colchao protegido (sem gasto de
@@ -372,7 +374,8 @@ TEST_CASE("dinheiro: sweep move o excesso das regioes e o claim fecha com o fund
 	// O caixa do mundo nao muda: so' troca de bolso (regiao -> banco).
 	CHECK(world.core.money_total() == money_before);
 	// O grupo sem custo medido fica com o caixa (nao ha "excesso" a varrer).
-	CHECK(group_of(world.ws, "AAA_FIRMS").cash == group_before);
+	CHECK(ogs::port_to_double(group_of(world.ws, "AAA_FIRMS").cash)
+		== group_before);
 
 	// Repetir o dia nao duplica o sweep (nao ha mais excesso).
 	const double funding_once = funding_total(world.ws);
@@ -549,8 +552,8 @@ TEST_CASE("dinheiro: orcamento regional rateia o Tesouro e a reconciliacao conse
 	CHECK(limit_total == 1000.0);
 	CHECK(bank_city.regional_budget_limit_month == 750.0);
 	CHECK(town.regional_budget_limit_month == 250.0);
-	CHECK(bank_city.government_budget == 750.0);
-	CHECK(town.government_budget == 250.0);
+	CHECK(ogs::port_to_double(bank_city.government_budget) == Approx(750.0));
+	CHECK(ogs::port_to_double(town.government_budget) == Approx(250.0));
 	// A dotacao e' LIMITE, nao carteira: o dinheiro continua no Tesouro.
 	CHECK(ogs::treasury::balance(world.ws, "AAA") == 1000.0);
 	CHECK(world.core.money_total() == money_before);
@@ -558,14 +561,14 @@ TEST_CASE("dinheiro: orcamento regional rateia o Tesouro e a reconciliacao conse
 	// A regiao gasta 100 pagando a um grupo: o dinheiro sai do contador e
 	// entra no caixa do grupo; a reconciliacao da fase fiscal debita o
 	// Tesouro pelo mesmo valor (o total nao muda).
-	bank_city.government_budget -= 100.0;
-	group_of(world.ws, "AAA_FIRMS").cash += 100.0;
+	bank_city.government_budget -= ogs::port_to_money(100.0);
+	group_of(world.ws, "AAA_FIRMS").cash += ogs::port_to_money(100.0);
 	CHECK(world.core.money_total() == money_before + 100.0);
 	world.core.phase_fiscal();
 	CHECK(ogs::treasury::balance(world.ws, "AAA") == 900.0);
 	CHECK(bank_city.regional_budget_spent_month == 100.0);
 	CHECK(ogs::treasury::balance(world.ws, "AAA")
-		+ group_of(world.ws, "AAA_FIRMS").cash
+		+ ogs::port_to_double(group_of(world.ws, "AAA_FIRMS").cash)
 		== 2000.0);
 	CHECK(world.core.money_total() == money_before);
 }

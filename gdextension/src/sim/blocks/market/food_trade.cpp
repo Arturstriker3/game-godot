@@ -890,7 +890,8 @@ void SimCore::trade_food() {
 			const bool abroad = seller->nation != buyer.city->nation;
 			const double firm_cash = buyer.city->trade_firm_room(abroad,
 				(amount_wanted_ge / factor) * unit_cost, true);
-			const double gov_budget = std::max(0.0, buyer.city->government_budget);
+			const double gov_budget = std::max(0.0,
+				port_to_double(buyer.city->government_budget));
 			// R3b: com `freight_owner` o comprador paga o frete de verdade (a
 			// outra cidade recebe), entao a parcela das familias tem de ser a
 			// que `charge_households` realmente cobra — nunca o escalar quando
@@ -1003,8 +1004,7 @@ void SimCore::trade_food() {
 					port_to_double(payment.goods);
 				seller->r1_export_abroad += port_to_double(payment.goods);
 			}
-			buyer.city->government_budget -=
-				port_to_double(payment.government);
+			buyer.city->government_budget -= payment.government;
 			// B2: a parcela da importação paga pela poupança sai rateada pelos
 			// quintis (a soma dos estratos acompanha o escalar).
 			const Money savings_charged = payment.savings.ticks > 0
@@ -1024,7 +1024,7 @@ void SimCore::trade_food() {
 			settle_freight(*buyer.city, *seller, payment.freight);
 			// Tarifa: paga pelo comprador e recebida pelo próprio governo
 			// (dinheiro conservado; receita publicada no status).
-			buyer.city->government_budget += port_to_double(payment.tariff);
+			buyer.city->government_budget += payment.tariff;
 			buyer.city->tariff_revenue += payment.tariff;
 
 			seller->markets[product].stock -= amount_tons;

@@ -342,7 +342,7 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 				.private_liquidity();
 		}
 	} else {
-		private_budget = std::max(0.0, hq_city.government_budget);
+		private_budget = std::max(0.0, port_to_double(hq_city.government_budget));
 	}
 	const double budget = private_budget
 		* std::clamp(budget_share, 0.0, 1.0);

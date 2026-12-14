@@ -235,7 +235,8 @@ double government_cash_available(const WorldState& ws,
 	double total = 0.0;
 	for (const City& city : ws.cities) {
 		if (city.nation == nation) {
-			total += std::max(0.0, city.government_budget);
+			total += std::max(0.0,
+				port_to_double(city.government_budget));
 		}
 	}
 	return total;
@@ -288,18 +289,21 @@ double apply_austerity(WorldState& ws, const std::string& nation,
 		city.regional_budget_limit_month = std::max(0.0,
 			city.regional_budget_limit_month * factor);
 		const double services_before = std::max(0.0,
-			city.government_budget);
-		city.government_budget = std::max(0.0, services_before * factor);
+			port_to_double(city.government_budget));
+		city.government_budget = port_to_money(
+			std::max(0.0, services_before * factor));
 		city.regional_budget_open_services = std::max(0.0,
 			city.regional_budget_open_services
-				- (services_before - city.government_budget));
+				- (services_before
+					- port_to_double(city.government_budget)));
 		if (index < ws.city_gov.size()) {
 			CityGov& gov = ws.city_gov[index];
-			const double works_before = std::max(0.0, gov.cash);
-			gov.cash = std::max(0.0, works_before * factor);
+			const double works_before =
+				std::max(0.0, port_to_double(gov.cash));
+			gov.cash = port_to_money(std::max(0.0, works_before * factor));
 			city.regional_budget_open_works = std::max(0.0,
 				city.regional_budget_open_works
-					- (works_before - gov.cash));
+					- (works_before - port_to_double(gov.cash)));
 		}
 	}
 	return take;
@@ -329,7 +333,7 @@ void credit_government(WorldState& ws, const std::string& nation,
 		}
 	}
 	if (best != nullptr) {
-		best->government_budget += amount;
+		best->government_budget += port_to_money(amount);
 	}
 }
 
@@ -457,7 +461,8 @@ MoneyProbe money_probe(const WorldState& ws) {
 		if (!ws.national_treasury) {
 			out.cities += port_to_double(city.pop.savings)
 				+ port_to_double(city.firm_cash)
-				+ port_to_double(city.service_cash) + city.government_budget
+				+ port_to_double(city.service_cash)
+				+ port_to_double(city.government_budget)
 				+ port_to_double(city.capital_income_next)
 				+ port_to_double(city.rent_income_next)
 				+ port_to_double(city.region.cash);
@@ -470,7 +475,7 @@ MoneyProbe money_probe(const WorldState& ws) {
 		}
 	}
 	for (const Group& group : ws.groups) {
-		out.groups += group.cash;
+		out.groups += port_to_double(group.cash);
 	}
 	// Usinas privadas: caixa da empresa no mesmo bucket de capital privado
 	// (o total da sonda tem de fechar com o `money_total`). OFF = vazio.
@@ -1748,7 +1753,8 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			group.bank_deposit -= ticks;
 			bank.cash = std::max(0.0, bank.cash - paid);
 			bank.deposits_funding -= b5a_take(bank.deposits_funding, paid);
-			group.cash += paid;
+			// D-139 (leva 2): o grupo recebe o MESMO `Money` sacado.
+			group.cash += ticks;
 		}
 	}
 	bank::cut_funding_claims(ws, bank.id,

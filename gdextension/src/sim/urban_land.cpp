@@ -668,10 +668,10 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index, int zo
 	double committed = 0.0;
 	double budget = 0.0;
 	if (payer != nullptr) {
-		budget = std::max(0.0, payer->cash);
+		budget = std::max(0.0, port_to_double(payer->cash));
 	} else if (commit_owner == "state") {
 		committed = committed_cost(ws, city.id, commit_owner);
-		budget = std::max(0.0, city.government_budget);
+		budget = std::max(0.0, port_to_double(city.government_budget));
 	} else {
 		committed = committed_cost(ws, city.id, commit_owner);
 		budget = std::max(0.0, city.firm_liquidity());
@@ -711,8 +711,8 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index, int zo
 	// caixa do pagador e o fundo reservado (bens == dinheiro).
 	if (payer != nullptr) {
 		const Money cost_ticks = port_to_money_bounded(cost,
-			std::max(0.0, payer->cash));
-		payer->cash -= port_to_double(cost_ticks);
+			std::max(0.0, port_to_double(payer->cash)));
+		payer->cash -= cost_ticks;
 		project.total_cost = cost_ticks;
 		project.reserved = cost_ticks;
 	} else if (commit_owner == "state") {

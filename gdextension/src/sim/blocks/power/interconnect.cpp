@@ -197,7 +197,7 @@ bool SimCore::build_power_line(const std::string& city_id, double mw,
 	}
 	const PowerParams& params = ws_.power_params;
 	const double cost = mw * params.capex_per_mw_line;
-	double* cash = nullptr;
+	Money* cash = nullptr;
 	std::string owner = "state";
 	if (group_id.empty()) {
 		cash = &city->government_budget;
@@ -211,7 +211,7 @@ bool SimCore::build_power_line(const std::string& city_id, double mw,
 			? "national:" + group->id
 			: "foreign:" + group->id + "@" + group->origin_nation;
 	}
-	if (*cash < cost) {
+	if (*cash < port_to_money(cost)) {
 		return fail("orçamento insuficiente");
 	}
 	ConstructionProject project;
@@ -225,13 +225,14 @@ bool SimCore::build_power_line(const std::string& city_id, double mw,
 	project.output_product = -1;
 	// B3: quantiza o capex UMA vez; o caixa e o orcamento da obra usam o
 	// MESMO Money (sem residuo de arredondamento entre o debito e o projeto).
-	const Money cost_ticks = port_to_money_bounded(cost, *cash);
+	const Money cost_ticks = port_to_money_bounded(cost,
+		port_to_double(*cash));
 	if (cost_ticks.ticks <= 0) {
 		return fail("orçamento insuficiente");
 	}
 	project.total_cost = cost_ticks;
 	project.duration_days = params.build_days_line;
-	*cash -= port_to_double(cost_ticks);
+	*cash -= cost_ticks;
 	add_construction_project(project);
 	(void)state;
 	return true;
@@ -303,7 +304,7 @@ bool SimCore::build_interconnect(const std::string& nation_a,
 	}
 	const PowerParams& params = ws_.power_params;
 	const double cost = mw * params.capex_per_mw_line;
-	double* cash = nullptr;
+	Money* cash = nullptr;
 	std::string owner = "state";
 	if (group_id.empty()) {
 		cash = &owner_city->government_budget;
@@ -317,7 +318,7 @@ bool SimCore::build_interconnect(const std::string& nation_a,
 			? "national:" + group->id
 			: "foreign:" + group->id + "@" + group->origin_nation;
 	}
-	if (*cash < cost) {
+	if (*cash < port_to_money(cost)) {
 		return fail("orçamento insuficiente");
 	}
 	ConstructionProject project;
@@ -333,13 +334,14 @@ bool SimCore::build_interconnect(const std::string& nation_a,
 	project.power_mw = mw;
 	project.output_product = -1;
 	// B3: mesma porta da linha de cidade (caixa e projeto no mesmo Money).
-	const Money cost_ticks = port_to_money_bounded(cost, *cash);
+	const Money cost_ticks = port_to_money_bounded(cost,
+		port_to_double(*cash));
 	if (cost_ticks.ticks <= 0) {
 		return fail("orçamento insuficiente");
 	}
 	project.total_cost = cost_ticks;
 	project.duration_days = params.build_days_line;
-	*cash -= port_to_double(cost_ticks);
+	*cash -= cost_ticks;
 	add_construction_project(project);
 	return true;
 }

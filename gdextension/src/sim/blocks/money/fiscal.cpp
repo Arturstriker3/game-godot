@@ -65,18 +65,24 @@ void SimCore::phase_fiscal() {
 		// Cada nação é independente: a ordem de varredura não muda o resultado.
 		for (auto& entry : by_nation) {
 			std::vector<City*>& cities = entry.second;
-			double total_budget = 0.0;
+			// D-139 (leva 2): o rateio conserva o total EXATO em ticks
+			// (maior-resto por população); nenhuma cidade re-quantiza.
+			Money total_budget = Money{};
 			double total_population = 0.0;
+			std::vector<double> weights;
+			weights.reserve(cities.size());
 			for (City* city : cities) {
 				total_budget += city->government_budget;
 				total_population += city->simulation_population;
+				weights.push_back(std::max(0.0, city->simulation_population));
 			}
 			if (cities.size() < 2 || total_population <= 0.0) {
 				continue;
 			}
-			for (City* city : cities) {
-				city->government_budget =
-					total_budget * (city->simulation_population / total_population);
+			const std::vector<Money> parts =
+				split_largest_remainder(total_budget, weights);
+			for (std::size_t slot = 0; slot < cities.size(); ++slot) {
+				cities[slot]->government_budget = parts[slot];
 			}
 		}
 	}
@@ -109,7 +115,7 @@ void SimCore::phase_fiscal() {
 			// terminou (uma por grupo por dia). Roda antes do `continue` para
 			// grupos sem dividendo tambem manterem a janela em dia.
 			group.b2b_spend_advance_day(ws_.day);
-			if (group.state_owned || group.distributable <= 1e-9) {
+			if (group.state_owned || group.distributable.ticks <= 0) {
 				continue;
 			}
 			// Dividendo ao estrato dono: fração do lucro acumulado. O que sobra
@@ -125,7 +131,8 @@ void SimCore::phase_fiscal() {
 				available = std::max(0.0, available
 					- std::max(0.0, group.credit_reopen_today));
 			}
-			double payable = group.distributable * kGroupDividendShare;
+			double payable = port_to_double(group.distributable)
+				* kGroupDividendShare;
 			payable = std::min(payable, available);
 			if (payable <= 1e-9) {
 				continue;
@@ -140,25 +147,23 @@ void SimCore::phase_fiscal() {
 				// credito e as familias recebem o MESMO Money pago.
 				const Money payout = port_to_money_bounded(
 					payable, group.liquid_cash());
-				const double paid = group.pay_cash(port_to_double(payout));
-				if (!(paid > 0.0)) {
+				// D-139 (leva 2): o grupo paga o MESMO `Money` que as
+				// famílias recebem (duas pontas `Money`, sem segunda porta).
+				const Money paid_money =
+					group.pay_cash_money(payout);
+				const double paid_units = port_to_double(paid_money);
+				if (!(paid_units > 0.0)) {
 					continue;
 				}
-				// `pay_cash` divide o pagamento entre caixa e deposito e cada
-				// perna e' quantizada: o EFETIVO pode nao ser multiplo de tick
-				// (fracao do caixa). Quantiza o EFETIVO uma vez (floor: a fracao
-				// fica com o pagador, doc 3.3) e credita o MESMO Money.
-				const Money paid_money = Money::from_units_floor(paid);
-				const double paid_units = port_to_double(paid_money);
-				group.cash += paid - paid_units;
 				const double credited = credit_nation_households(
 					group.origin_nation, paid_units);
 				if (credited < paid_units) {
 					// Sem cidade da origem para receber: devolve ao pagador.
-					group.cash += paid_units - credited;
+					group.cash += port_to_money(paid_units - credited);
 				}
 				if (credited > 0.0) {
-					group.distributable = std::max(0.0, group.distributable - credited);
+					group.distributable = std::max(Money{},
+						group.distributable - port_to_money(credited));
 					group.dividends_total += credited;
 					ws_.group_flows[group.origin_nation].dividends += credited;
 				}
@@ -169,22 +174,18 @@ void SimCore::phase_fiscal() {
 			// valor EFETIVO e a fracao de tick volta ao pagador.
 			const Money payout = port_to_money_bounded(
 				payable, group.liquid_cash());
-			const double paid = group.pay_cash(port_to_double(payout));
-			if (!(paid > 0.0)) {
+			// D-139 (leva 2): o grupo paga o MESMO `Money` que as famílias
+			// recebem (duas pontas `Money`, sem segunda porta).
+			const Money paid_money = group.pay_cash_money(payout);
+			const double paid_units = port_to_double(paid_money);
+			if (!(paid_units > 0.0)) {
 				continue;
 			}
-			// `pay_cash` divide o pagamento entre caixa e deposito e cada perna e'
-			// quantizada: o EFETIVO pode nao ser multiplo de tick (fracao do
-			// caixa). Quantiza o EFETIVO uma vez (floor: a fracao fica com o
-			// pagador, doc 3.3) e usa o MESMO Money nas duas pontas.
-			const Money paid_money = Money::from_units_floor(paid);
-			const double paid_units = port_to_double(paid_money);
-			group.cash += paid - paid_units;
 			double credited_total = credit_nation_households(
 				group.origin_nation, paid_units);
 			if (credited_total < paid_units) {
 				// Sem cidade da origem para receber: devolve ao pagador.
-				group.cash += paid_units - credited_total;
+				group.cash += port_to_money(paid_units - credited_total);
 				credited_total = 0.0;
 			}
 			if (!(credited_total > 0.0)) {
@@ -216,8 +217,8 @@ void SimCore::phase_fiscal() {
 			}
 			// O caixa JA' foi debitado pelo `pay_cash` acima; aqui so' entra a
 			// contabilidade (sem segundo pagamento).
-			group.distributable = std::max(0.0,
-				group.distributable - credited_total);
+			group.distributable = std::max(Money{},
+				group.distributable - port_to_money(credited_total));
 			group.dividends_total += credited_total;
 		}
 	}

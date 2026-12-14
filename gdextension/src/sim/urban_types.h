@@ -6,6 +6,7 @@
 // nenhuma fase diária os muta ainda (W1/W2/W3).
 
 #include "housing.h"
+#include "money.h"
 
 namespace ogs {
 
@@ -191,7 +192,9 @@ struct CityGovProject {
 // despesa = manutenção, infraestrutura/expansão e moradia social. O W0 define
 // os parâmetros; o fluxo mensal e as obras são do W2 (sim/city_gov.cpp).
 struct CityGov {
-	double cash = 0.0;
+	// D-139 (leva 2): caixa da prefeitura em `Money` (ticks). O gasto
+	// quantiza UMA vez (floor) e a contraparte credita o EFETIVO.
+	Money cash = Money{};
 	// Taxa anual do IPTU sobre o valor do estoque (fração) e taxa local sobre
 	// o faturamento de serviços da cidade (fração). Repasse como fração da
 	// receita municipal alvo — sai do tesouro nacional.

@@ -71,7 +71,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		// C1 (save v26): salário atrasado das firmas da cidade (passivo).
 		money_to_save(entry["service_wage_arrears"], city.service_wage_arrears);
 		money_to_save(entry["rural_wage_arrears"], city.rural_wage_arrears);
-		entry["government_budget"] = city.government_budget;
+		// D-139 (leva 2): contador de serviços em `Money` - porta única.
+		money_to_save(entry["government_budget"], city.government_budget);
 		// R1b (save v43): orçamento regional. Só entra com o Tesouro ligado;
 		// save OFF continua byte-idêntico. O gasto acumulado é diagnóstico.
 		if (ws.national_treasury) {
@@ -675,7 +676,8 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["vacancy"] = vacancy;
 		entry["informal_units"] = house.informal_units;
 		Dictionary gov_entry = make_object();
-		gov_entry["cash"] = gov.cash;
+		// D-139 (leva 2): caixa da prefeitura em `Money` - porta única.
+		money_to_save(gov_entry["cash"], gov.cash);
 		gov_entry["iptu_rate"] = gov.iptu_rate;
 		gov_entry["fee_rate"] = gov.fee_rate;
 		gov_entry["transfer_share"] = gov.transfer_share;
@@ -1006,7 +1008,11 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			city.rural_wage_arrears = std::max(Money{},
 				city.rural_wage_arrears);
 		}
-		city.government_budget = double(entry.get("government_budget", 0.0));
+		if (!money_from_save(entry.get("government_budget", 0), version,
+				"cities[*].government_budget", city.government_budget)) {
+			city.government_budget = Money{};
+		}
+		city.government_budget = std::max(Money{}, city.government_budget);
 		// R1b (save v43): orçamento regional. Save anterior/ausente nasce 0;
 		// `apply_national_treasury_after_load` deriva o limite do restante.
 		city.regional_budget_limit_month = std::max(0.0,
@@ -2042,7 +2048,7 @@ void read_services(WorldState& ws, SimCore& core, const Dictionary& data) {
 	}
 }
 
-void read_urban(WorldState& ws, const Dictionary& data) {
+void read_urban(WorldState& ws, const Dictionary& data, int version) {
 	if (data.has("urban")) {
 		const Array saved_urban = data.get("urban", Array());
 		ws.land.clear();
@@ -2167,7 +2173,11 @@ void read_urban(WorldState& ws, const Dictionary& data) {
 			house.informal_units = safe_nonneg(
 				double(entry.get("informal_units", 0.0)));
 			const Dictionary gov_entry = entry.get("gov", Dictionary());
-			gov.cash = double(gov_entry.get("cash", 0.0));
+			if (!money_from_save(gov_entry.get("cash", 0), version,
+					"urban[*].gov.cash", gov.cash)) {
+				gov.cash = Money{};
+			}
+			gov.cash = std::max(Money{}, gov.cash);
 			gov.iptu_rate = safe_unit(
 				double(gov_entry.get("iptu_rate", 0.0)));
 			gov.fee_rate = safe_unit(

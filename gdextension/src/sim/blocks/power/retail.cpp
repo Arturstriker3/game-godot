@@ -153,7 +153,7 @@ void SimCore::phase_power_settle() {
 		}
 		if (to_state.ticks > 0) {
 			pool -= to_state;
-			city.government_budget += port_to_double(to_state);
+			city.government_budget += to_state;
 		} else if (to_state.ticks < 0) {
 			pool += -to_state;
 		}
@@ -337,13 +337,13 @@ void SimCore::phase_power_settle() {
 			City& city =
 				ws.cities[static_cast<std::size_t>(plant.city_index)];
 			if (plant.owner_group.empty()) {
-				city.government_budget += port_to_double(profit[p]);
+				city.government_budget += profit[p];
 			} else {
 				Group* group = find_group(plant.owner_group);
 				if (group != nullptr) {
-					group->cash += port_to_double(profit[p]);
+					group->cash += profit[p];
 				} else {
-					city.government_budget += port_to_double(profit[p]);
+					city.government_budget += profit[p];
 				}
 			}
 		}
@@ -397,9 +397,9 @@ void SimCore::phase_power_settle_plant_cash() {
 		double debug_budget = 0.0;
 		double debug_works = 0.0;
 		for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
-			debug_budget += ws.cities[ci].government_budget;
+			debug_budget += port_to_double(ws.cities[ci].government_budget);
 			if (ci < ws.city_gov.size()) {
-				debug_works += ws.city_gov[ci].cash;
+				debug_works += port_to_double(ws.city_gov[ci].cash);
 			}
 		}
 		std::fprintf(stdout,
@@ -493,7 +493,7 @@ void SimCore::phase_power_settle_plant_cash() {
 		// B4: valor do contador quantizado UMA vez (a contraparte recebe o
 		// mesmo tick; o fecho do Tesouro cai em ticks exatos).
 		Money paid_g = port_to_money_bounded(bill_g,
-			std::max(0.0, city.government_budget));
+			std::max(0.0, port_to_double(city.government_budget)));
 		if (treasury::enabled(ws)) {
 			// R1b/t151: o contador e' LIMITE do mes; o caixa e' o Tesouro.
 			// O governo paga ate' o limite do contador (o que a cidade pode
@@ -521,12 +521,12 @@ void SimCore::phase_power_settle_plant_cash() {
 			// cidade (59 ticks no dia 1 da sonda ON).
 			paid_g = treasury::spend_money(ws, city.nation, paid_g);
 			tr_real_treasury += port_to_double(paid_g);
-			city.government_budget -= port_to_double(paid_g);
+			city.government_budget -= paid_g;
 			// Absorve na abertura EXATAMENTE o que o Tesouro pagou, para a
 			// reconciliacao nao cobrar a mesma parcela de novo.
 			city.regional_budget_open_services -= port_to_double(paid_g);
 		} else {
-			city.government_budget -= port_to_double(paid_g);
+			city.government_budget -= paid_g;
 		}
 		tr_bill_gov += port_to_double(paid_g);
 		// F2 (t151): restaura o SPLIT do caminho legado. So' a parcela de
@@ -556,7 +556,7 @@ void SimCore::phase_power_settle_plant_cash() {
 		if (network_margin.ticks > 0) {
 			// Receita publica pelo contador: a reconciliacao do dia (antes do
 			// fecho) leva o excedente ao Tesouro. Mesmo caminho do legado.
-			city.government_budget += port_to_double(network_margin);
+			city.government_budget += network_margin;
 		}
 		const auto grid_check = ws.power_grids.find(city.nation);
 		const bool national = state.connection != POWER_ISOLATED
@@ -978,13 +978,13 @@ void SimCore::phase_power_settle_plant_cash() {
 				EnergyCompany* company = find_energy_company(ws,
 					plant.owner_company);
 				if (company == nullptr) {
-					city.government_budget += port_to_double(surplus);
+					city.government_budget += surplus;
 				} else if (energy_company_is_state(*company)) {
 					if (treasury::enabled(ws)) {
 						treasury::credit_dividend(ws, city.nation,
 							port_to_double(surplus));
 					} else {
-						city.government_budget += port_to_double(surplus);
+						city.government_budget += surplus;
 					}
 				} else {
 					company->cash += surplus;
@@ -992,12 +992,12 @@ void SimCore::phase_power_settle_plant_cash() {
 			} else if (!plant.owner_group.empty()) {
 				Group* group = find_group(plant.owner_group);
 				if (group != nullptr) {
-					group->cash += port_to_double(surplus);
+					group->cash += surplus;
 				} else {
-					city.government_budget += port_to_double(surplus);
+					city.government_budget += surplus;
 				}
 			} else {
-				city.government_budget += port_to_double(surplus);
+				city.government_budget += surplus;
 			}
 		}
 	}

@@ -201,7 +201,7 @@ void SimCore::consume_government(City& city,
 			cheapest_food = per_calorie;
 		}
 	}
-	double budget = std::max(0.0, city.government_budget);
+	double budget = std::max(0.0, port_to_double(city.government_budget));
 	if (cheapest_food > 0.0) {
 		const double food_value = city.simulation_population
 			* kNeedPerCapita * cheapest_food;

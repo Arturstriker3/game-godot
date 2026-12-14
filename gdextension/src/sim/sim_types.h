@@ -1387,10 +1387,13 @@ struct WorldState;
 		std::string name;
 		std::string origin_nation;
 		std::string sector;
-		double cash = 0.0;
+		// D-139 (leva 2): caixa e lucro distribuível do grupo em `Money`
+		// (ticks). Leitura para cálculo passa por `port_to_double`; pagamento
+		// quantiza UMA vez (`pay_cash`) e a contraparte credita o EFETIVO.
+		Money cash = Money{};
 		// Lucro acumulado ainda não distribuído. Separado do caixa para que uma
 		// capitalização (fund_group) não vire dividendo no dia seguinte.
-		double distributable = 0.0;
+		Money distributable = Money{};
 		double revenue_total = 0.0;
 		double profit_total = 0.0;
 		double dividends_total = 0.0;
@@ -1459,21 +1462,48 @@ struct WorldState;
 		WorldState* ws_link = nullptr;
 		std::vector<BankLoan> debt_claims;
 		double liquid_cash() const {
-			return std::max(0.0, cash) + (ws_link == nullptr ? 0.0
-				: deposit::liquid_group(*ws_link, *this));
+			return std::max(0.0, port_to_double(cash)) + (ws_link == nullptr
+				? 0.0 : deposit::liquid_group(*ws_link, *this));
 		}
-		// Pagamento caixa->deposito (mesma ordem do contrato). Devolve pago.
+		// Pagamento caixa->deposito (mesma ordem do contrato). Devolve o
+		// EFETIVO em unidades; o débito quantiza UMA vez (floor) e o resto
+		// sub-tick fica com o pagador. A contraparte credita esse mesmo valor.
 		double pay_cash(double value) {
 			if (!(value > 0.0)) {
 				return 0.0;
 			}
-			const double from_cash = std::min(value, std::max(0.0, cash));
+			const Money want = port_to_money_floor(value);
+			Money from_cash = std::min(want, std::max(Money{}, cash));
 			cash -= from_cash;
-			double from_claim = 0.0;
-			if (value - from_cash > 1e-9 && ws_link != nullptr) {
-				from_claim = deposit::withdraw_group(*ws_link, *this,
-					value - from_cash);
-				cash = std::max(0.0, cash - from_claim);
+			Money from_claim = Money{};
+			if (from_cash < want && ws_link != nullptr) {
+				const double got = deposit::withdraw_group(*ws_link, *this,
+					port_to_double(want - from_cash));
+				from_claim = port_to_money_floor(got);
+				cash -= from_claim;
+				if (cash.ticks < 0) {
+					cash = Money{};
+				}
+			}
+			return port_to_double(from_cash + from_claim);
+		}
+		// Porta `Money` do mesmo pagamento: o chamador que JÁ tem o valor em
+		// ticks recebe o EFETIVO no mesmo tipo (nenhuma segunda quantização).
+		Money pay_cash_money(Money want) {
+			if (want.ticks <= 0) {
+				return Money{};
+			}
+			Money from_cash = std::min(want, std::max(Money{}, cash));
+			cash -= from_cash;
+			Money from_claim = Money{};
+			if (from_cash < want && ws_link != nullptr) {
+				const double got = deposit::withdraw_group(*ws_link, *this,
+					port_to_double(want - from_cash));
+				from_claim = port_to_money_floor(got);
+				cash -= from_claim;
+				if (cash.ticks < 0) {
+					cash = Money{};
+				}
 			}
 			return from_cash + from_claim;
 		}
@@ -2950,8 +2980,10 @@ inline Money region_savings_sum(const Region& region) {
 		// OFF: dinheiro do orcamento municipal. ON (Tesouro Nacional): NAO e
 		// dinheiro — e a dotacao de SERVICOS ainda disponivel no mes. O gasto
 		// publico debita o Tesouro no fecho do tick (treasury::reconcile) e
-		// nunca deixa este contador negativo.
-		double government_budget = 0.0;
+		// nunca deixa este contador negativo. D-139 (leva 2): contador em
+		// `Money` (ticks) — o debito quantiza UMA vez e a contraparte credita
+		// o EFETIVO (mesmo `Money` nas duas pontas).
+		Money government_budget = Money{};
 		// R1b: orcamento regional (Tesouro Nacional). `limit_month` e a
 		// dotacao total do mes (servicos + obras); `spent_month/total` sao o
 		// gasto publico efetivamente debitado do Tesouro. Os contadores

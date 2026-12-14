@@ -78,7 +78,7 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		int legacy_fuel_index, int legacy_gasoline, int legacy_diesel,
 		int legacy_jet);
 void read_services(WorldState& ws, SimCore& core, const Dictionary& data);
-void read_urban(WorldState& ws, const Dictionary& data);
+void read_urban(WorldState& ws, const Dictionary& data, int version);
 void read_city_gov(WorldState& ws, const Dictionary& data);
 void read_housing(WorldState& ws, const Dictionary& data, int version);
 

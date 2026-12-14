@@ -1241,8 +1241,8 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 			city.simulation_population * kFirmCashPerCapita);
 		city.service_cash = port_to_money(
 			city.simulation_population * kServiceCashPerCapita);
-		city.government_budget =
-			city.simulation_population * kGovernmentPerCapita;
+		city.government_budget = port_to_money(
+			city.simulation_population * kGovernmentPerCapita);
 		city.service_jobs = city.simulation_population * kServiceShare;
 		city.service_wage = kServiceWage;
 		city.pop.population = city.simulation_population;
@@ -1675,15 +1675,16 @@ Dictionary EconomySim::apply_expand_port(const String& port_id, double t_per_day
 	}
 	City& payer = ws_.cities[static_cast<std::size_t>(payer_index)];
 	const double cost = add * kPortCapitalPerTonCapacity;
-	if (payer.government_budget + 1e-9 < cost) {
+	if (port_to_double(payer.government_budget) + 1e-9 < cost) {
 		result["error"] = "orcamento insuficiente";
 		return result;
 	}
 	// B8 (orcamento de porto): o valor passa UMA vez pela porta de ticks,
 	// limitado ao floor do contador da sede; o MESMO `Money` debita a sede e
 	// credita a construcao (dinheiro conservado, sem round-up alem do caixa).
-	const Money cost_money = port_to_money_bounded(cost, payer.government_budget);
-	payer.government_budget -= port_to_double(cost_money);
+	const Money cost_money = port_to_money_bounded(cost,
+		port_to_double(payer.government_budget));
+	payer.government_budget -= cost_money;
 	ws_.construction_cash += cost_money;
 	port->pending_capacity_t_per_day += add;
 	port->pending_days = std::max(port->pending_days, kPortBuildDays);
@@ -2273,7 +2274,7 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.external_income_index = city.external_income_index;
 	s.firm_cash = port_to_double(city.firm_cash);
 	s.service_cash = port_to_double(city.service_cash);
-	s.government_budget = city.government_budget;
+	s.government_budget = port_to_double(city.government_budget);
 	s.government_goods_spend = city.government_goods_spend;
 	s.service_revenue = city.service_revenue;
 	s.service_jobs = city.service_jobs;
@@ -2443,7 +2444,7 @@ Dictionary EconomySim::get_r1_diag_status() {
 		row["regional_budget_spent_total"] = city.regional_budget_spent_total;
 		row["regional_budget_deferred_month"] =
 			city.regional_budget_deferred_month;
-		row["government_budget"] = city.government_budget;
+		row["government_budget"] = port_to_double(city.government_budget);
 		// R2a: claim de funding e colchão protegido (só leitura).
 		row["bank_claim"] = city.claim_total();
 		row["protected_cash"] = city.protected_cash;
@@ -7941,8 +7942,8 @@ Array EconomySim::get_groups() const {
 		entry["origin_nation"] = String(group.origin_nation.c_str());
 		entry["sector"] = String(group.sector.c_str());
 		entry["state_owned"] = group.state_owned;
-		entry["cash"] = group.cash;
-		entry["distributable"] = group.distributable;
+		entry["cash"] = port_to_double(group.cash);
+		entry["distributable"] = port_to_double(group.distributable);
 		entry["revenue_total"] = group.revenue_total;
 		entry["profit_total"] = group.profit_total;
 		entry["dividends_total"] = group.dividends_total;
@@ -8003,8 +8004,8 @@ Array EconomySim::get_group_ranking() const {
 		entry["origin_nation"] = String(group.origin_nation.c_str());
 		entry["sector"] = String(group.sector.c_str());
 		entry["state_owned"] = group.state_owned;
-		entry["cash"] = group.cash;
-		entry["distributable"] = group.distributable;
+		entry["cash"] = port_to_double(group.cash);
+		entry["distributable"] = port_to_double(group.distributable);
 		entry["revenue_total"] = group.revenue_total;
 		result[slot++] = entry;
 	}
@@ -8027,8 +8028,8 @@ Dictionary EconomySim::get_group(const String& group_id) const {
 	entry["origin_nation"] = String(group.origin_nation.c_str());
 	entry["sector"] = String(group.sector.c_str());
 	entry["state_owned"] = group.state_owned;
-	entry["cash"] = group.cash;
-	entry["distributable"] = group.distributable;
+	entry["cash"] = port_to_double(group.cash);
+	entry["distributable"] = port_to_double(group.distributable);
 	entry["revenue_total"] = group.revenue_total;
 	entry["profit_total"] = group.profit_total;
 	entry["dividends_total"] = group.dividends_total;
@@ -8083,13 +8084,16 @@ Dictionary EconomySim::apply_fund_group(const String& group_id, double amount) {
 		if (city.nation != group->origin_nation) {
 			continue;
 		}
-		const double take = std::min(remaining, std::max(0.0, city.government_budget));
-		if (take <= 0.0) {
+		// D-139 (leva 2): o orcamento debita o EFETIVO em ticks e o grupo
+		// credita o MESMO `Money` (duas pontas `Money`, sem segunda porta).
+		const Money want = port_to_money_floor(std::min(remaining,
+			port_to_double(std::max(Money{}, city.government_budget))));
+		const Money take = treasury::take_budget_money(city, want);
+		if (take.ticks <= 0) {
 			continue;
 		}
-		city.government_budget -= take;
 		group->cash += take;
-		remaining -= take;
+		remaining -= port_to_double(take);
 	}
 	const double moved = amount - remaining;
 	result["moved"] = moved;
@@ -8259,15 +8263,19 @@ Dictionary EconomySim::apply_create_state_company(const String& nation,
 		if (city.nation != tag) {
 			continue;
 		}
-		const double take = std::min(remaining, std::max(0.0, city.government_budget));
-		city.government_budget -= take;
+		const Money want = port_to_money_floor(std::min(remaining,
+			port_to_double(std::max(Money{}, city.government_budget))));
+		const Money take = treasury::take_budget_money(city, want);
+		if (take.ticks <= 0) {
+			continue;
+		}
 		created->cash += take;
-		remaining -= take;
+		remaining -= port_to_double(take);
 	}
 	result["created"] = true;
 	result["id"] = String(created->id.c_str());
-	result["capital"] = created->cash;
-	if (created->cash <= 0.0) {
+	result["capital"] = port_to_double(created->cash);
+	if (created->cash.ticks <= 0) {
 		result["warning"] = "nenhum orÃ§amento disponÃ­vel na naÃ§Ã£o";
 	}
 	return result;
@@ -8332,13 +8340,16 @@ Dictionary EconomySim::apply_privatize(const String& city_id,
 		}
 	}
 	const double price = building->capacity * building->capital_per_capacity;
-	if (buyer->cash + 1e-9 < price) {
+	// D-139 (leva 2): preco quantizado UMA vez; o comprador paga o MESMO
+	// `Money` que o governo recebe (duas pontas `Money`).
+	const Money price_money = port_to_money(price);
+	if (buyer->cash < price_money) {
 		result["error"] = "caixa insuficiente do comprador";
 		return result;
 	}
-	buyer->cash -= price;
+	buyer->cash -= price_money;
 	buyer->capex_total += price;
-	city->government_budget += price;
+	city->government_budget += price_money;
 	building->owner = foreign
 		? "foreign:" + buyer->id + "@" + buyer->origin_nation
 		: "national:" + buyer->id;
@@ -8350,7 +8361,7 @@ Dictionary EconomySim::apply_privatize(const String& city_id,
 	building->royalty = 0.0;
 	building->royalty_paid = Money{};
 	result["ok"] = true;
-	result["price"] = price;
+	result["price"] = port_to_double(price_money);
 	result["owner"] = String(building->owner.c_str());
 	return result;
 }
@@ -8404,14 +8415,16 @@ Dictionary EconomySim::apply_nationalize(const String& city_id,
 	}
 	const double book = building->capacity * building->capital_per_capacity;
 	const std::string previous_owner = building->owner;
-	const double compensation = std::min(book * kNationalizationCompensation,
-		std::max(0.0, city->government_budget));
-	if (compensation > 0.0) {
-		city->government_budget -= compensation;
+	const Money want_compensation = port_to_money_floor(std::min(
+		book * kNationalizationCompensation,
+		port_to_double(std::max(Money{}, city->government_budget))));
+	const Money compensation = treasury::take_budget_money(*city,
+		want_compensation);
+	if (compensation.ticks > 0) {
 		if (Group* owner = find_group(group_id)) {
 			owner->cash += compensation;
 		} else {
-			city->firm_receive(compensation);
+			city->firm_receive(port_to_double(compensation));
 		}
 	}
 	building->owner = "state";
@@ -8426,7 +8439,7 @@ Dictionary EconomySim::apply_nationalize(const String& city_id,
 	ws_.confidence[city->nation] = kNationalizationConfidence;
 	ws_.confidence_penalty_day[city->nation] = ws_.day + kNationalizationDays;
 	result["ok"] = true;
-	result["compensation"] = compensation;
+	result["compensation"] = port_to_double(compensation);
 	result["confidence"] = nation_confidence(city->nation);
 	result["previous_owner"] = String(previous_owner.c_str());
 	return result;
@@ -8581,15 +8594,22 @@ Dictionary EconomySim::get_investment_signals() const {
 bool EconomySim::apply_spend_government(const String& city_id, double amount) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	City* city = find_city(std::string(city_id.utf8().get_data()));
-	if (city == nullptr || amount <= 0.0 || city->government_budget < amount) {
+	const Money want = port_to_money_floor(amount);
+	if (city == nullptr || want.ticks <= 0 || city->government_budget < want) {
 		return false;
 	}
-	city->government_budget -= amount;
+	// D-139 (leva 2): o orcamento debita o EFETIVO em ticks e o servico
+	// recebe o MESMO `Money` (duas pontas exatas).
+	const Money paid = treasury::take_budget_money(*city, want);
+	if (paid.ticks <= 0) {
+		return false;
+	}
+	const double paid_units = port_to_double(paid);
 	// ServiÃ§o domÃ©stico (prospecÃ§Ã£o, estudos, licenciamento).
-	city->service_receive(amount);
-	city->service_revenue += amount;
-	city->service_profit += amount;
-	city->gdp += amount;
+	city->service_receive(paid_units);
+	city->service_revenue += paid_units;
+	city->service_profit += paid_units;
+	city->gdp += paid_units;
 	return true;
 }
 
@@ -8840,7 +8860,7 @@ void EconomySim::set_urban(const Dictionary& urban_land,
 					"subnational_revenue_pct_gdp", 0.0)) / 100.0);
 		}
 		gov.fee_rate = kUrbanMunicipalFeeRate;
-		gov.cash = 0.0;  // sem caixa municipal na fonte; o W2 acumula receita
+		gov.cash = Money{};  // sem caixa municipal na fonte; o W2 acumula receita
 	}
 	if (matched) {
 		ws_.land = std::move(parsed_land);
@@ -8993,7 +9013,7 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	out["rent_burden"] = house.rent_burden;
 	out["units_built_month"] = house.units_built_month;
 	Dictionary gov_out;
-	gov_out["cash"] = gov.cash;
+	gov_out["cash"] = port_to_double(gov.cash);
 	gov_out["iptu_rate"] = gov.iptu_rate;
 	gov_out["fee_rate"] = gov.fee_rate;
 	gov_out["transfer_share"] = gov.transfer_share;
@@ -9120,7 +9140,7 @@ Dictionary EconomySim::apply_urban_social_housing(const String& city_id,
 	if (index >= ws_.city_gov.size() || index >= ws_.housing.size()) {
 		return out;
 	}
-	const double cash_before = ws_.city_gov[index].cash;
+	const Money cash_before = ws_.city_gov[index].cash;
 	double units_before = 0.0;
 	for (const ConstructionProject& project : ws_.construction_projects) {
 		if (project.city == id && project.kind == CONSTRUCTION_HOUSING
@@ -9142,7 +9162,8 @@ Dictionary EconomySim::apply_urban_social_housing(const String& city_id,
 	out["units"] = std::max(0.0, built_units - units_before);
 	// Custo LÃQUIDO: a parcela de TERRA voltou para o caixa da prefeitura no
 	// momento da abertura (o resto foi reservado na obra).
-	out["cost"] = std::max(0.0, cash_before - ws_.city_gov[index].cash);
+	out["cost"] = port_to_double(std::max(Money{},
+		cash_before - ws_.city_gov[index].cash));
 	return out;
 }
 
@@ -9993,7 +10014,7 @@ Dictionary EconomySim::get_balance_status() const {
 		double group_cash = 0.0;
 		for (const ogs::Group& group : ws_.groups) {
 			if (group.origin_nation.empty()) {
-				group_cash += group.cash;
+				group_cash += port_to_double(group.cash);
 			}
 		}
 		double construction_funds = 0.0;
@@ -11609,7 +11630,7 @@ Dictionary EconomySim::get_bank_status() const {
 		row["name"] = String(group.name.c_str());
 		row["origin_nation"] = String(group.origin_nation.c_str());
 		row["sector"] = String(group.sector.c_str());
-		row["cash"] = group.cash;
+		row["cash"] = port_to_double(group.cash);
 		row["debt"] = port_to_double(group.debt);
 		row["arrears"] = group.credit_arrears;
 		row["credit_total"] = group.credit_total;

@@ -21,7 +21,7 @@ ogs::Group make_group(const std::string& id, double cash) {
 	group.name = id;
 	group.origin_nation = "AAA";
 	group.state_owned = true;
-	group.cash = cash;
+	group.cash = ogs::port_to_money(cash);
 	return group;
 }
 
@@ -60,7 +60,7 @@ TEST_CASE("bank: calote (seizure) conserva o dinheiro - D-128") {
 	// A tomada troca deposito por caixa do banco: o fluxo BANCARIO do dia e 0.
 	CHECK(delta == Approx(0.0));
 	CHECK(world.core.money_total() == Approx(money_before));
-	CHECK(world.ws.groups.back().cash == Approx(0.0));
+	CHECK(ogs::port_to_double(world.ws.groups.back().cash) == Approx(0.0));
 	CHECK(world.ws.groups.back().credit_arrears == Approx(0.0));
 	CHECK(ogs::port_to_double(bank.deposits) == Approx(0.0));
 	CHECK(bank.cash == Approx(500.0));

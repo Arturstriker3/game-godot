@@ -156,6 +156,20 @@ void SimCore::build_offer_ladder(int product, int buyer_index,
 		});
 }
 
+// D-139 (leva 2): o caixa paga ticks inteiros. Cortar a quantidade pelo valor
+// do lote em `double` puro marcava `blocked_cash` por uma fracao de tick que
+// nao existe em dinheiro - o pagador ja' tinha pago TUDO o que o caixa cobria
+// (floor do saldo). Comparar o VALOR DO LOTE e o CAIXA ja' na grade de ticks
+// deixa o corte so' para a diferenca que o dinheiro consegue representar.
+inline bool lot_value_exceeds(double amount, double unit_cif,
+		double payable) {
+	if (!(amount > 0.0) || !(unit_cif > 0.0) || !(payable > 0.0)) {
+		return true;
+	}
+	return port_to_money_floor(amount * unit_cif)
+		> port_to_money_floor(payable);
+}
+
 ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		int seller_index, const ArbOffer& offer, double amount,
 		int seller_port, int buyer_port,
@@ -227,11 +241,13 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	if (params.payment == ShipmentPaymentMode::FirmAndGovernment) {
 		// R3a: caixa privado da cidade + orcamento municipal.
 		firm_room = buyer.trade_firm_room(false);
-		gov_room = std::max(0.0, buyer.government_budget);
+		gov_room = std::max(0.0,
+			port_to_double(buyer.government_budget));
 		const double payable = firm_room + gov_room;
 		const double before_cash = amount;
-		if (amount * offer.delivered > payable) {
-			amount = payable / offer.delivered;
+		if (lot_value_exceeds(amount, offer.delivered, payable)) {
+			amount = port_to_double(port_to_money_floor(payable))
+				/ offer.delivered;
 		}
 		// ESCALA §19.13: mede o que o caixa recusou (o contrato agrega).
 		out.blocked_cash = std::max(0.0, before_cash - amount);
@@ -242,8 +258,9 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		// R3c: caixa REAL do comprador (sub-saldo de firmas + claim).
 		const double payable = buyer.trade_firm_room(abroad);
 		const double before_cash = amount;
-		if (amount * offer.delivered > payable) {
-			amount = payable / offer.delivered;
+		if (lot_value_exceeds(amount, offer.delivered, payable)) {
+			amount = port_to_double(port_to_money_floor(payable))
+				/ offer.delivered;
 		}
 		out.blocked_cash = std::max(0.0, before_cash - amount);
 		if (amount <= 1e-9) {
@@ -302,22 +319,29 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 	double paid = 0.0;
 	double settled_amount = amount;
 	if (params.payment == ShipmentPaymentMode::FirmAndGovernment) {
-		const double firm_share = std::min(total_cost, firm_room);
-		const double gov_share = std::min(total_cost - firm_share, gov_room);
-		paid = firm_share + gov_share;
-		if (paid <= 1e-9) {
-			return out;
+		// B4 (fix dia-0): cada perna e' quantizada UMA vez e presa ao caixa do
+		// pagador. O valor debitado e' exatamente o `Money` que a liquidacao
+		// credita - antes a soma em double deixava residuo de fracao de tick
+		// por lote (o gate de conservacao reprovava).
+		const Money firm_money = port_to_money_bounded(
+			std::min(total_cost, firm_room), firm_room);
+		const double firm_paid = firm_money.ticks > 0
+			? buyer.trade_firm_pay(false, port_to_double(firm_money),
+				City::kR1TradeDomestic)
+			: 0.0;
+		const double gov_need = std::max(0.0, total_cost - firm_paid);
+		// D-139 (leva 2): se a FIRMA ja' pagou, o resto e' a fracao sub-tick que
+		// o floor dela deixou - o orcamento municipal NAO completa essa fracao
+		// (antes arredondava 1 tick para cima e o lote recebia mais que o CIF).
+		// So' quando o orcamento paga o lote inteiro (firma sem caixa) ele usa
+		// a porta normal (tick mais proximo), como nas demais fases.
+		const Money gov_money = firm_paid > 0.0
+			? port_to_money_floor(std::min(gov_need, gov_room))
+			: port_to_money_bounded(std::min(gov_need, gov_room), gov_room);
+		if (gov_money.ticks > 0) {
+			buyer.government_budget -= gov_money;
 		}
-		// B4 (fix dia-0): cada perna e' quantizada UMA vez e presa ao caixa
-		// double do pagador (floor). O valor debitado e' exatamente o `Money`
-		// que a liquidacao credita - antes a soma em double deixava residuo
-		// de fracao de tick por lote (o gate de conservacao reprovava).
-		const Money firm_money = port_to_money_bounded(firm_share, firm_room);
-		const Money gov_money = port_to_money_bounded(gov_share, gov_room);
-		buyer.trade_firm_pay(false, port_to_double(firm_money),
-			City::kR1TradeDomestic);
-		buyer.government_budget -= port_to_double(gov_money);
-		paid = port_to_double(firm_money) + port_to_double(gov_money);
+		paid = firm_paid + port_to_double(gov_money);
 		if (paid <= 1e-9) {
 			return out;
 		}

@@ -378,7 +378,7 @@ TEST_CASE("R2a: funding do grupo entra no claim e o sweep e' conservativo") {
 	REQUIRE(sheets.size() == world.ws.groups.size());
 	ogs::Group& group = world.ws.groups.front();
 	const double cost = std::max(0.0, sheets.front().daily_cost);
-	group.cash = 5.0 * cost + 250.0;
+	group.cash = ogs::port_to_money(5.0 * cost + 250.0);
 
 	const double money_before = world.core.money_total();
 	ogs::bank::sweep_deposits(world.ws);
@@ -386,7 +386,7 @@ TEST_CASE("R2a: funding do grupo entra no claim e o sweep e' conservativo") {
 
 	if (cost > 1e-9) {
 		CHECK(ogs::port_to_double(group.bank_deposit) == Approx(250.0));
-		CHECK(group.cash == Approx(5.0 * cost));
+		CHECK(ogs::port_to_double(group.cash) == Approx(5.0 * cost));
 		CHECK(!group.deposit_bank_id.empty());
 		const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
 			world.core.money_total());
@@ -419,8 +419,8 @@ TEST_CASE("B4: sweep do grupo com caixa fracionario nunca deixa o caixa negativo
 	// Sonda b5_branch10 (dia 0): o grupo fica com 5 dias de float + 4,612
 	// ticks de excesso. O portao antigo arredondava o excesso PARA CIMA (5
 	// ticks) e o caixa terminava em -0,38 tick.
-	group.cash = 5.0 * cost + 0.0004612;
-	const double before = group.cash;
+	group.cash = ogs::port_to_money(5.0 * cost + 0.0004612);
+	const double before = ogs::port_to_double(group.cash);
 	const ogs::Money deposit_before = group.bank_deposit;
 	const double money_before = world.core.money_total();
 
@@ -428,11 +428,11 @@ TEST_CASE("B4: sweep do grupo com caixa fracionario nunca deixa o caixa negativo
 
 	const ogs::Money spent_money = group.bank_deposit - deposit_before;
 	const double spent = ogs::port_to_double(spent_money);
-	CHECK(group.cash >= 0.0);
+	CHECK(ogs::port_to_double(group.cash) >= 0.0);
 	// O teto e' floor(caixa) em ticks: o debito nunca passa do saldo e o
 	// caixa final e' EXATAMENTE o saldo menos o Money creditado no banco.
 	CHECK(spent <= before);
-	CHECK(group.cash == before - spent);
+	CHECK(ogs::port_to_double(group.cash) == Approx(before - spent));
 	CHECK(spent_money.ticks == 5);
 	CHECK(world.core.money_total() == Approx(money_before));
 }
@@ -573,7 +573,7 @@ TEST_CASE("R2a: bail-in pro rata entre D_f e D_l e reassign conserva claims") {
 	group.state_owned = false;
 	group.debt = ogs::port_to_money(1000.0);
 	group.credit_arrears = 0.0;
-	group.cash = 400.0;
+	group.cash = ogs::port_to_money(400.0);
 	// Sem fundo/Tesouro: o residual chega a incorporacao pelo publico.
 	world.ws.bank_crisis.treasury_debt_rescue = false;
 	world.ws.bank_crisis.takeover_public = true;
@@ -584,7 +584,7 @@ TEST_CASE("R2a: bail-in pro rata entre D_f e D_l e reassign conserva claims") {
 	// 0,4 * 2000 de passivo nao segurado = 800, metade em cada tipo.
 	CHECK(gap == Approx(2000.0));
 	CHECK(failing.bailin_cut == Approx(800.0));
-	CHECK(group.cash == Approx(0.0));
+	CHECK(ogs::port_to_double(group.cash) == Approx(0.0));
 	// O corte de D_l destroi caixa do tomador (a variacao fica registrada).
 	CHECK(world.core.money_total() == Approx(money_before - 400.0));
 
@@ -969,7 +969,7 @@ TEST_CASE("R2b1: grupo paga juro com o deposito sacavel (pay_group_capped)") {
 	const double interest = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
 		ogs::port_to_money(400.0), rate));
 	REQUIRE(interest > 1e-9);
-	group.cash = 0.0;
+	group.cash = ogs::Money{};
 	group.debt = ogs::port_to_money(400.0);
 	group.credit_arrears = 0.0;
 	group.credit_rate_add = 0.0;
@@ -1031,7 +1031,7 @@ TEST_CASE("R2b1: grupo com dois credores paga cada juro ao banco do claim") {
 		ogs::port_to_money(600.0), rate));
 	const double interest_pri = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
 		ogs::port_to_money(400.0), rate));
-	group.cash = interest_pub + interest_pri;
+	group.cash = ogs::port_to_money(interest_pub + interest_pri);
 	group.debt = ogs::port_to_money(1000.0);
 	group.credit_arrears = 0.0;
 	group.credit_rate_add = 0.0;
@@ -1071,7 +1071,7 @@ TEST_CASE("R2b1: execucao multi-credor e' bloqueada e o dia conta uma vez") {
 	REQUIRE(!world.ws.groups.empty());
 	ogs::Group& group = world.ws.groups.front();
 
-	group.cash = 0.0;
+	group.cash = ogs::Money{};
 	group.debt = ogs::port_to_money(2.0e9);
 	group.credit_arrears = 0.0;
 	group.credit_rate_add = 0.0;
@@ -1205,7 +1205,7 @@ std::string lend_choice(bool private_first, double pub_cash,
 		ogs::bank::kRolePrivate)];
 	REQUIRE(!world.ws.groups.empty());
 	ogs::Group& group = world.ws.groups.front();
-	group.cash = 0.0;
+	group.cash = ogs::Money{};
 	group.debt = ogs::port_to_money(0.0);
 	group.credit_arrears = 0.0;
 	group.debt_claims.clear();
@@ -1517,7 +1517,7 @@ TEST_CASE("R2b1 (A1): load sem claims atribui a divida legada ao credor") {
 	legacy.state_owned = true;
 	legacy.debt = ogs::port_to_money(1000.0);
 	legacy.credit_arrears = 50.0;
-	legacy.cash = 0.0;
+	legacy.cash = ogs::Money{};
 	source.ws.groups.push_back(legacy);
 	source.core.rebuild_indexes();
 	ogs::City& city = source.ws.cities.front();
@@ -1581,12 +1581,12 @@ TEST_CASE("R2b1 (A1): mundo misto serve divida legada e por claim no mesmo dia")
 	legacy.origin_nation = "AAA";
 	legacy.state_owned = true;
 	legacy.debt = ogs::port_to_money(600.0);
-	legacy.cash = 0.0;
+	legacy.cash = ogs::Money{};
 	world.ws.groups.push_back(legacy);
 	world.core.rebuild_indexes();
 
 	ogs::Group& claim_group = *group_by_id(world.ws, claim_group_id);
-	claim_group.cash = 0.0;
+	claim_group.cash = ogs::Money{};
 	claim_group.debt = ogs::port_to_money(400.0);
 	claim_group.credit_arrears = 0.0;
 	claim_group.credit_rate_add = 0.0;
@@ -1638,7 +1638,7 @@ TEST_CASE("R2b1 (B4): S claims == agregado por tomador e book por credor") {
 	ogs::Bank& pri = present(world, ogs::bank::kRolePrivate);
 	REQUIRE(!world.ws.groups.empty());
 	ogs::Group& first = world.ws.groups.front();
-	first.cash = 0.0;
+	first.cash = ogs::Money{};
 	first.debt = ogs::port_to_money(500.0);
 	first.credit_arrears = 10.0;
 	first.debt_claims = {claim_to(pub.id, 300.0, 7.0),
@@ -1650,7 +1650,7 @@ TEST_CASE("R2b1 (B4): S claims == agregado por tomador e book por credor") {
 	second.origin_nation = "AAA";
 	second.state_owned = true;
 	second.debt = ogs::port_to_money(400.0);
-	second.cash = 0.0;
+	second.cash = ogs::Money{};
 	second.debt_claims = {claim_to(pri.id, 400.0)};
 	world.ws.groups.push_back(second);
 	world.core.rebuild_indexes();
@@ -1814,7 +1814,7 @@ TEST_CASE("R2b1 (A3): saque abaixo do piso acende o sinal uma vez por dia") {
 		ogs::Bank& bank = present(world, ogs::bank::kRolePrivate);
 		REQUIRE(!world.ws.groups.empty());
 		ogs::Group& group = world.ws.groups.front();
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		group.bank_deposit = ogs::port_to_money(50.0);
 		group.deposit_bank_id = bank.id;
 		bank.deposits = ogs::port_to_money(550.0);
@@ -1860,7 +1860,7 @@ TEST_CASE("R2b1 (A3): saque abaixo do piso acende o sinal uma vez por dia") {
 		ogs::Bank& bank = present(world, ogs::bank::kRolePrivate);
 		REQUIRE(!world.ws.groups.empty());
 		ogs::Group& group = world.ws.groups.front();
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		group.bank_deposit = ogs::port_to_money(10.0);
 		group.deposit_bank_id = bank.id;
 		bank.deposits = ogs::port_to_money(500.0);
@@ -1887,7 +1887,7 @@ TEST_CASE("R2b1 (A4): claim zerado nao bloqueia a renegociacao") {
 	group.origin_nation = "AAA";
 	group.state_owned = true;
 	group.debt = ogs::port_to_money(100000.0);
-	group.cash = 0.0;
+	group.cash = ogs::Money{};
 	group.credit_rate_add = world.ws.crisis.credit_rate_add;
 	group.credit_arrears_days =
 		std::max(1, world.ws.crisis.credit_renegotiation_days);
@@ -2044,7 +2044,7 @@ void zero_credit(ogs::test::PocketWorld& world) {
 		row.second.bc_borrowing = 0.0;
 	}
 	for (ogs::Group& group : world.ws.groups) {
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		group.debt = ogs::port_to_money(0.0);
 		group.credit_arrears = 0.0;
 		group.debt_claims.clear();
@@ -2211,7 +2211,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		group.debt = ogs::port_to_money(debt0);
 		group.debt_claims = {claim_to(pub.id, debt0)};
 		pub.loans = ogs::port_to_money(debt0);
-		group.cash = 1e9;
+		group.cash = ogs::port_to_money(1e9);
 		pub.deposits = ogs::port_to_money(1e9);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
@@ -2264,7 +2264,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		group.debt = ogs::port_to_money(debt0);
 		group.debt_claims = {claim_to(pub.id, debt0)};
 		pub.loans = ogs::port_to_money(debt0);
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		pub.deposits = ogs::port_to_money(0.0);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
@@ -2288,7 +2288,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		group.debt_claims = {claim_to(pub.id, debt0, arrears0)};
 		pub.loans = ogs::port_to_money(debt0);
 		pub.arrears = arrears0;
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		pub.deposits = ogs::port_to_money(0.0);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
@@ -2360,7 +2360,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		group.debt = ogs::port_to_money(1e9);
 		group.debt_claims = {claim_to(pub.id, 1e9)};
 		pub.loans = ogs::port_to_money(1e9);
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		group.credit_default_days = 1;
 		group.credit_renegotiations = 1;
 		pub.deposits = ogs::port_to_money(0.0);
@@ -2411,14 +2411,15 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		other.state_owned = true;
 		other.debt = ogs::port_to_money(1e6);
 		other.debt_claims = {claim_to(pub.id, 1e6)};
-		other.cash = 2e6;
+		other.cash = ogs::port_to_money(2e6);
 		other.credit_default_days = 0;
 		other.credit_renegotiations = 0;
 		// Culpado: amortiza `paid_target` e cai no default na MESMA iteracao.
 		culprit.state_owned = true;
 		culprit.debt = ogs::port_to_money(principal);
 		culprit.debt_claims = {claim_to(pub.id, principal)};
-		culprit.cash = interest + working + 2.0 * paid_target + 1e-6;
+		culprit.cash = ogs::port_to_money(
+			interest + working + 2.0 * paid_target + 1e-6);
 		culprit.credit_default_days = 1;
 		culprit.credit_renegotiations = 1;
 		culprit.credit_rate_add = 0.0;
@@ -2686,7 +2687,7 @@ CreditCase credit_case(ogs::test::PocketWorld& world, double group_cash,
 	out.mine = world.building("CREDIT_OIL");
 	REQUIRE(out.mine != nullptr);
 	out.group = &credit_group(world, "AAA_WOOD");
-	out.group->cash = group_cash;
+	out.group->cash = ogs::port_to_money(group_cash);
 	out.bank = &present(world, ogs::bank::kRolePublic);
 	return out;
 }
@@ -2829,7 +2830,7 @@ TEST_CASE("S12 (R6): dimensionamento do credito de capacidade") {
 		CHECK(out == 0.0);
 		CHECK_FALSE(error.empty());
 		CHECK(ogs::port_to_double(group.debt) == 0.0);
-		CHECK(group.cash == 0.0);
+		CHECK(ogs::port_to_double(group.cash) == Approx(0.0));
 		CHECK(ogs::port_to_double(bank.loans) == 0.0);
 		CHECK(group.debt_claims.empty());
 		// Acima do minimo o contrato antigo continua: concede ate' o limite.
@@ -2875,7 +2876,8 @@ TEST_CASE("S12 (R6): dimensionamento do credito de capacidade") {
 			10, 10.0, 2000.0, 0.0);
 		add_hibernated_mine(world, "CREDIT_OIL_B", "national:AAA_WOOD", oil,
 			10, 10.0, 2000.0, 0.0);
-		credit_group(world, "AAA_WOOD").cash = 100.0;
+		credit_group(world, "AAA_WOOD").cash =
+			ogs::port_to_money(100.0);
 		// Default declarado do banco: 4 por nacao/dia (bank_credit.json).
 		CHECK(ogs::bank::reopen_credit_max_per_nation_day(world.ws) == 4);
 		world.ws.bank_reopen_credit_max_per_nation_day = 1;
@@ -2906,7 +2908,7 @@ TEST_CASE(
 	std::string other_error;
 	REQUIRE_MESSAGE(ogs::bank::lend(world.ws, other.id, 1000.0, &other_out,
 		&other_error), other_error);
-	other.cash = 0.0;  // sem caixa: nao amortiza o proprio credito no teste
+	other.cash = ogs::Money{};  // sem caixa: nao amortiza o proprio credito no teste
 	const double loans0 = ogs::port_to_double(bank.loans);
 
 	// 1. Emprestimo de capacidade + reabertura obrigatoria na MESMA chamada.
@@ -2926,12 +2928,12 @@ TEST_CASE(
 	// O caixa do emprestimo pagou a reabertura: nao sobra dividendo. Com o
 	// ledger em ticks (B5a) o troco de arredondamento e' < 1 tick; acima
 	// disso seria dividendo de verdade.
-	CHECK(group.cash < 1.0 / static_cast<double>(ogs::kMoneyScale));
+	CHECK(ogs::port_to_double(group.cash) < 1.0 / static_cast<double>(ogs::kMoneyScale));
 
 	// 2. Producao/receita: o mes produz e o dinheiro entra no caixa do grupo.
 	c.mine->revenue = ogs::port_to_money(500.0);
 	c.mine->profit = ogs::port_to_money(380.0);
-	group.cash += 60.0;
+	group.cash += ogs::port_to_money(60.0);
 
 	// 3. Amortizacao por FRACAO DE RECEITA (§12.3.4): 50% do excedente ao giro.
 	double money_delta = 0.0;
@@ -2946,7 +2948,7 @@ TEST_CASE(
 	check_all_banks(world, "S12 amortizacao");
 
 	// 4. Quitacao: mais receita zera o claim dos dois lados.
-	group.cash += 1000.0;
+	group.cash += ogs::port_to_money(1000.0);
 	ogs::bank::phase(world.ws, &money_delta);
 	CHECK(group.credit_reopen_outstanding < 1e-9);
 	CHECK(ogs::port_to_double(group.debt) < 1e-9);
@@ -2970,7 +2972,7 @@ TEST_CASE("S12 (R6): default no meio do ciclo cai no caminho existente") {
 	REQUIRE(group.debt_claims.size() == 1);
 	group.debt_claims[0].principal = ogs::port_to_money(1e9);
 	bank.loans = ogs::port_to_money(1e9);
-	group.cash = 0.0;
+	group.cash = ogs::Money{};
 	group.credit_default_days = 1;
 	group.credit_renegotiations = 1;
 	bank.deposits = ogs::port_to_money(0.0);
@@ -3015,7 +3017,7 @@ TEST_CASE("S12 (R6): reachability do portao de credito no mundo de bolso") {
 		// Sem caixa publico o passe 1 nao paga e o portao de credito roda - e
 		// recusa, porque so' `national:`/`foreign:` tem grupo tomador
 		// (industry_investment.cpp:34). Nenhum emprestimo ao Tesouro.
-		world.ws.cities.front().government_budget = 0.0;
+		world.ws.cities.front().government_budget = ogs::Money{};
 		run_investment(world);
 		CHECK(refusal_count(world.ws, "dono") == 1);
 		CHECK(world.ws.reopen_credit_count == 0);
@@ -3194,8 +3196,13 @@ TEST_CASE("S12.6-C (R6): tetos do fundo (estoque / mes / dia)") {
 		const double allocated = world.ws.capacity_fund_allocated;
 		REQUIRE(allocated > 0.0);
 		CHECK(world.ws.capacity_fund_treasury == Approx(10.0).epsilon(1e-9));
+		// D-139 (leva 2): a alocacao e' o REQUISITO em `double`
+		// (target x pedido - equity), enquanto o titulo e' `Money` e fecha na
+		// grade de ticks. O teste compara o resto arredondado ao tick - a
+		// diferenca sub-tick nao e' dinheiro que exista no titulo.
 		CHECK(world.ws.capacity_fund_debt
-			== Approx(allocated - 10.0).epsilon(1e-9));
+			== Approx(ogs::port_to_double(ogs::port_to_money(
+				allocated - 10.0))).epsilon(1e-9));
 		CHECK(ogs::port_to_double(world.ws.nation_treasury["AAA"]) == Approx(90.0));
 		CHECK(ogs::port_to_double(world.ws.gov_bonds["AAA"])
 			== Approx(world.ws.capacity_fund_debt));
@@ -3254,7 +3261,7 @@ TEST_CASE("B4: debito do claim devolve o EFETIVO e conserva em ticks") {
 	ogs::Bank& bank = present(world, ogs::bank::kRolePrivate);
 	REQUIRE(!world.ws.groups.empty());
 	ogs::Group& group = world.ws.groups.front();
-	group.cash = 0.0;                       // paga SO' pelo claim
+	group.cash = ogs::Money{};                       // paga SO' pelo claim
 	group.bank_deposit = ogs::port_to_money(10.0);
 	group.deposit_bank_id = bank.id;
 	bank.deposits_funding = ogs::port_to_money(30.0);
@@ -3303,7 +3310,8 @@ TEST_CASE("D-139: grupo com caixa meio tick abaixo do juro paga o floor") {
 	const double interest = ogs::port_to_double(ogs::MoneyCarry{}.accrue(
 		ogs::port_to_money(400.0), rate));
 	REQUIRE(interest > 1e-9);
-	group.cash = interest - 0.00005;        // meio tick abaixo do juro
+	group.cash = ogs::Money::from_ticks(
+		ogs::port_to_money(interest).ticks - 1);  // 1 tick abaixo do juro
 	group.debt = ogs::port_to_money(400.0);
 	group.credit_arrears = 0.0;
 	group.credit_rate_add = 0.0;
@@ -3317,13 +3325,16 @@ TEST_CASE("D-139: grupo com caixa meio tick abaixo do juro paga o floor") {
 	bank.deposits = ogs::port_to_money(400.0);
 	ogs::deposit::link(world.ws);
 
+	// O caixa ANTES da fase e' o pagamento efetivo: o grupo paga tudo o que
+	// tem (1 tick abaixo do juro) e termina zerado. Ler `group.cash` DEPOIS da
+	// fase mediria o zero, nao o efetivo debitado.
+	const ogs::Money paid = group.cash;
 	const double money_before = world.core.money_total();
 	double money_delta = 0.0;
 	const int defaults = ogs::bank::phase(world.ws, &money_delta);
 
 	CHECK(defaults == 0);
 	// O juro EFETIVO e' floor(juro - meio tick) = juro - 1 tick.
-	const ogs::Money paid = ogs::port_to_money(interest - 0.00005);
 	REQUIRE(paid.ticks > 0);
 	CHECK(paid.ticks == ogs::port_to_money(interest).ticks - 1);
 	// `money_delta` e' o MESMO `Money` queimado: exato na grade de ticks.
@@ -3332,7 +3343,7 @@ TEST_CASE("D-139: grupo com caixa meio tick abaixo do juro paga o floor") {
 	// O contador do juro recebeu o efetivo; a fracao sub-tick ficou com o
 	// pagador (nao virou poeira no total).
 	CHECK(bank.interest_income == Approx(ogs::port_to_double(paid)));
-	CHECK(std::abs(group.cash - 0.00005) < 1e-12);
+	CHECK(group.cash.is_zero());
 	// `money_total` cai EXATAMENTE o efetivo pago - sem residuo novo.
 	CHECK(std::abs(world.core.money_total()
 		- (money_before - ogs::port_to_double(paid))) < 1e-9);

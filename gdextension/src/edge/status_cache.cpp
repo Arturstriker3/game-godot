@@ -1014,7 +1014,7 @@ Dictionary EconomySim::get_status() {
 				const double liquid = std::max(0.0, group.liquid_cash());
 				const double raw = std::max(0.0,
 					group.working_capital_reserve());
-				p_cash += std::max(0.0, group.cash);
+				p_cash += std::max(0.0, port_to_double(group.cash));
 				p_liquid += liquid;
 				p_reserve_raw += raw;
 				p_reserve_effective += std::max(0.0,

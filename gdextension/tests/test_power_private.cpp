@@ -110,7 +110,7 @@ ogs::PowerPlant add_test_plant(ogs::test::PocketWorld& world,
 	state.served_mwh = 1000.0;
 	state.tariff = 100.0;
 	world.ws.cities[0].pop.savings = ogs::port_to_money(1.0e9);
-	world.ws.cities[0].government_budget = 0.0;
+	world.ws.cities[0].government_budget = ogs::port_to_money(0.0);
 	ogs::PowerPlant plant;
 	plant.id = "PWR-TEST-" + owner_company;
 	plant.city_index = 0;
@@ -191,7 +191,7 @@ TEST_CASE("private_plants: lucro privado vai ao caixa da empresa e conserva") {
 	add_test_plant(world, "AAA-private1", 100.0);
 
 	const double money_before = world.core.money_total();
-	const double city_before = world.ws.cities[0].government_budget;
+	const double city_before = ogs::port_to_double(world.ws.cities[0].government_budget);
 	const double treasury_before = ogs::treasury::total_balance(world.ws);
 
 	world.core.phase_power_settle();
@@ -209,8 +209,7 @@ TEST_CASE("private_plants: lucro privado vai ao caixa da empresa e conserva") {
 	CHECK(company->last_day_revenue.ticks > 0);
 	CHECK(company->cost_total.ticks > 0);
 	// Nada de aporte público: nem cidade nem Tesouro recebem o lucro privado.
-	CHECK(world.ws.cities[0].government_budget
-		== Approx(city_before).epsilon(1e-12));
+	CHECK(ogs::port_to_double(world.ws.cities[0].government_budget) == Approx(city_before).epsilon(1e-12));
 	CHECK(ogs::treasury::total_balance(world.ws)
 		== Approx(treasury_before).epsilon(1e-12));
 	// Conservação EXATA do dinheiro do mundo.

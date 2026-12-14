@@ -359,7 +359,7 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	ogs::City& city = world.ws.cities[0];
 	city.firm_cash = ogs::port_to_money(17.0);
 	city.service_cash = ogs::port_to_money(19.0);
-	city.government_budget = 23.0;
+	city.government_budget = ogs::port_to_money(23.0);
 	city.capital_income_next = ogs::port_to_money(29.0);
 	city.rent_income_next = ogs::port_to_money(31.0);
 	// `pop.savings` no documento e' a SOMA DOS QUINTIS quando `strata_ready`
@@ -373,7 +373,7 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	}
 	city.region.cash = ogs::port_to_money(41.0);
 	REQUIRE(!world.ws.groups.empty());
-	world.ws.groups[0].cash = 43.0;
+	world.ws.groups[0].cash = ogs::port_to_money(43.0);
 	REQUIRE(!world.ws.banks.empty());
 	world.ws.banks.begin()->second.cash = 47.0;
 	world.ws.deposit_insurance["XGS"].fund = 59.0;
@@ -745,7 +745,7 @@ TEST_CASE("save/dinheiro: migracao de leitura v47 -> v48 converte UMA vez e cons
 	REQUIRE(!source.ws.cities.empty());
 	source.ws.cities[0].firm_cash = ogs::port_to_money(17.0);
 	REQUIRE(!source.ws.groups.empty());
-	source.ws.groups[0].cash = 43.0;
+	source.ws.groups[0].cash = ogs::port_to_money(43.0);
 
 	save::Value document = pocket_document(source);
 	int converted = 0;

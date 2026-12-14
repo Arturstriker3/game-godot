@@ -131,7 +131,7 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 			cash = port_to_double(city.pop.savings)
 				+ port_to_double(city.firm_cash)
 				+ port_to_double(city.service_cash)
-				+ city.government_budget
+				+ port_to_double(city.government_budget)
 				+ port_to_double(city.capital_income_next)
 				+ port_to_double(city.rent_income_next)
 				+ port_to_double(city.region.cash);
@@ -144,7 +144,7 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];
 			if (!ws.national_treasury) {
-				cash += nonneg(gov.cash);
+				cash += nonneg(port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
 				cash += nonneg(gov.projects[slot].reserved);
@@ -154,10 +154,11 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 	}
 	for (const Group& group : ws.groups) {
 		if (group.origin_nation.empty()) {
-			out.group_cash += group.cash;
+			out.group_cash += port_to_double(group.cash);
 			continue;
 		}
-		add(currency_index_of(ws, group.origin_nation), group.cash);
+		add(currency_index_of(ws, group.origin_nation),
+			port_to_double(group.cash));
 	}
 	// Usinas privadas: o caixa da empresa entra no bucket privado da nação da
 	// EMPRESA (doméstica). OFF = livro vazio, nenhum termo novo.

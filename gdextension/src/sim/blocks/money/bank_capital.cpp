@@ -382,7 +382,8 @@ void sweep_deposits(WorldState& ws) {
 			continue;
 		}
 		const double float_cash = 5.0 * daily_cost;
-		const double excess = std::max(0.0, group.cash - float_cash);
+		const double excess = std::max(0.0,
+			port_to_double(group.cash) - float_cash);
 		if (excess <= 1e-9) {
 			continue;
 		}
@@ -408,7 +409,8 @@ void sweep_deposits(WorldState& ws) {
 		if (!bank_present(*bank)) {
 			continue;
 		}
-		const double value = std::min(excess, std::max(0.0, group.cash));
+		const double value = std::min(excess,
+			std::max(0.0, port_to_double(group.cash)));
 		if (value <= 1e-9) {
 			continue;
 		}
@@ -418,9 +420,10 @@ void sweep_deposits(WorldState& ws) {
 		// floor(caixa) em ticks - `port_to_money` arredondava o excesso PARA
 		// CIMA e deixava o caixa negativo em fracao de tick (sonda
 		// b5_branch10: G-*-electronics, -0,000038 etc.).
-		const Money ticks = port_to_money_bounded(value, group.cash);
+		const Money ticks = port_to_money_bounded(value,
+			port_to_double(group.cash));
 		const double moved = port_to_double(ticks);
-		group.cash -= moved;
+		group.cash -= ticks;
 		group.bank_deposit += ticks;
 		group.deposit_bank_id = bank->id;
 		bank->cash += moved;

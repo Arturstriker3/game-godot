@@ -114,7 +114,7 @@ DayResult run_day(bool aggregate_on) {
 	city.pop.service_spend = ogs::port_to_money(100.0);
 	city.pop.savings = ogs::port_to_money(0.0);
 	city.opex_revenue = 0.0;
-	city.government_budget = 0.0;
+	city.government_budget = ogs::port_to_money(0.0);
 	city.external_income_index = 1.0;
 	city.power_service_factor = 1.0;
 	city.markets[input_product].price = 2.0;

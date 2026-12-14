@@ -214,7 +214,7 @@ PocketWorld::PocketWorld(bool seed_public_bank) {
 		group.name = text(row, "name", group.id);
 		group.origin_nation = text(row, "origin_nation");
 		group.sector = text(row, "sector");
-		group.cash = number(row, "cash");
+		group.cash = ogs::port_to_money(number(row, "cash"));
 		group.state_owned = flag(row, "state_owned");
 		ws.groups.push_back(std::move(group));
 	}

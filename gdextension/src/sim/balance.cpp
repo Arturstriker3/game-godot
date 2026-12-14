@@ -180,7 +180,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// Governo: orçamento público da cidade (o "tesouro nacional" do modelo).
 		// R1b: com o Tesouro Nacional o orçamento regional é limite, não caixa.
 		if (!ws.national_treasury) {
-			out.government += city.government_budget;
+			out.government += port_to_double(city.government_budget);
 		}
 	}
 	// Atrasado por planta (o passivo individual do prédio).
@@ -190,7 +190,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	}
 	// Caixas de setor e de grupo (dinheiro do mundo, como em money_total).
 	for (const Group& group : ws.groups) {
-		out.firms_cash += group.cash;
+		out.firms_cash += port_to_double(group.cash);
 		// C3 (D-107): a dívida do grupo é passivo das firmas; o juro vencido
 		// também (a receber do banco, do outro lado).
 		out.group_debt += port_to_double(group.debt);
@@ -320,7 +320,7 @@ Sheet firms(const WorldState& ws, const std::string& nation) {
 		if (!nation.empty() && group.origin_nation != nation) {
 			continue;
 		}
-		sheet.cash += group.cash;
+		sheet.cash += port_to_double(group.cash);
 		// C3 (D-107): dívida de crédito do grupo (passivo) e juros vencidos.
 		sheet.debt += port_to_double(group.debt) + group.credit_arrears;
 		// R2a: depósito de funding do grupo no banco de relacionamento.
@@ -340,12 +340,12 @@ Sheet government(const WorldState& ws, const std::string& nation) {
 		}
 		// R1b: com o Tesouro, o restante do orçamento regional é limite.
 		if (!ws.national_treasury) {
-			sheet.cash += city.government_budget;
+			sheet.cash += port_to_double(city.government_budget);
 		}
 		if (index < gov_count) {
 			const CityGov& gov = ws.city_gov[index];
 			if (!ws.national_treasury) {
-				sheet.cash += std::max(0.0, gov.cash);
+				sheet.cash += std::max(0.0, port_to_double(gov.cash));
 			}
 			for (int slot = 0; slot < gov.project_count; ++slot) {
 				sheet.cash += std::max(0.0, gov.projects[slot].reserved);
@@ -433,7 +433,7 @@ std::vector<GroupSheet> group_sheets(const WorldState& ws) {
 		sheet.name = group.name;
 		sheet.origin_nation = group.origin_nation;
 		sheet.sector = group.sector;
-		sheet.cash = group.cash;
+		sheet.cash = port_to_double(group.cash);
 		sheet.debt = port_to_double(group.debt);
 		sheet.payables = group.credit_arrears;
 		lookup[group.id] = static_cast<int>(index);
@@ -523,7 +523,7 @@ GroupSheet group_sheet(const WorldState& ws, const Group& group) {
 	empty.name = group.name;
 	empty.origin_nation = group.origin_nation;
 	empty.sector = group.sector;
-	empty.cash = group.cash;
+	empty.cash = port_to_double(group.cash);
 	empty.debt = port_to_double(group.debt);
 	empty.payables = group.credit_arrears;
 	return empty;

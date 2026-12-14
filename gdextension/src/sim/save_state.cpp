@@ -835,8 +835,10 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["name"] = sim_str(group.name.c_str());
 		entry["origin_nation"] = sim_str(group.origin_nation.c_str());
 		entry["sector"] = sim_str(group.sector.c_str());
-		entry["cash"] = group.cash;
-		entry["distributable"] = group.distributable;
+		// D-139 (leva 2): caixa e distribuível do grupo em `Money` - folhas do
+		// manifesto escritas pela porta única do save.
+		money_to_save(entry["cash"], group.cash);
+		money_to_save(entry["distributable"], group.distributable);
 		entry["revenue_total"] = group.revenue_total;
 		entry["profit_total"] = group.profit_total;
 		entry["dividends_total"] = group.dividends_total;
@@ -2164,9 +2166,18 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.origin_nation = std::string(
 			String(entry.get("origin_nation", "")).utf8().get_data());
 		group.sector = std::string(String(entry.get("sector", "")).utf8().get_data());
-		group.cash = std::max(0.0, double(entry.get("cash", 0.0)));
-		group.distributable = std::max(0.0,
-			double(entry.get("distributable", 0.0)));
+		// D-139 (leva 2): leitura pela porta única (v47 FLOAT vira tick uma
+		// vez; v48+ exige INT). Caixa/distribuível nunca negativos.
+		if (!money_from_save(entry.get("cash", 0), version,
+				"groups[*].cash", group.cash)) {
+			group.cash = Money{};
+		}
+		if (!money_from_save(entry.get("distributable", 0), version,
+				"groups[*].distributable", group.distributable)) {
+			group.distributable = Money{};
+		}
+		group.cash = std::max(Money{}, group.cash);
+		group.distributable = std::max(Money{}, group.distributable);
 		group.revenue_total = std::max(0.0,
 			double(entry.get("revenue_total", 0.0)));
 		group.profit_total = double(entry.get("profit_total", 0.0));
@@ -2597,7 +2608,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// e anteriores não têm a chave: os vetores ficam como estão (vazios num load
 	// frio ou com os padrões carregados pelo set_urban), sem lógica diária
 	// a reconstruir. O casamento é por id, não por posição.
-	city::read_urban(ws, data);
+	city::read_urban(ws, data, version);
 
 	// §19 (W2): prefeitura em operação (bloco próprio). Save v13 anterior ao W2
 	// não tem a chave: fica sem repasse calibrado e sem obra, que é o estado

@@ -271,7 +271,7 @@ TEST_CASE("G2 bootstrap: residual (outros/no_city) e shortfall de orcamento") {
 	ws.bootstrap.max_cities_per_nation = 1;
 	// Ancora de `mid` = 1e-3 x 1e6 x 0,5 = 500 t/dia.
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-3;
-	ws.cities[0].government_budget = 50000.0;  // teto 25 000
+	ws.cities[0].government_budget = ogs::port_to_money(50000.0);  // teto 25 000
 	ogs::BootstrapGood good;
 	good.id = "mid";
 	good.producers.push_back({"outros", 0.10});
@@ -314,19 +314,19 @@ TEST_CASE("G2 bootstrap: gate da cidade-semente (5 M, senao maior >=1 M)") {
 	ws.bootstrap.capacity_max = 20.0;
 	ws.bootstrap.max_cities_per_nation = 1;
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-3;
-	ws.cities[0].government_budget = 1e9;
+	ws.cities[0].government_budget = ogs::port_to_money(1e9);
 	ws.cities[0].id = "X_SMALL";
 	ws.cities[0].simulation_population = 500000.0;  // < 1 M: nao serve
 	ogs::City mid_city;
 	mid_city.id = "X_MID";
 	mid_city.nation = "AAA";
 	mid_city.simulation_population = 2000000.0;
-	mid_city.government_budget = 1e9;
+	mid_city.government_budget = ogs::port_to_money(1e9);
 	ogs::City big_city;
 	big_city.id = "X_BIG";
 	big_city.nation = "AAA";
 	big_city.simulation_population = 6000000.0;
-	big_city.government_budget = 1e9;
+	big_city.government_budget = ogs::port_to_money(1e9);
 	ws.cities.push_back(mid_city);
 	ws.cities.push_back(big_city);
 	ogs::BootstrapGood good;
@@ -367,7 +367,7 @@ TEST_CASE("G3: seed_fraction por bem sobrepoe o global e o ausente herda") {
 	ws.bootstrap.budget_share = 0.5;
 	// Ancora de `final` = 1e-4 x 1e6 = 100 t/dia.
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-4;
-	ws.cities[0].government_budget = 1e9;
+	ws.cities[0].government_budget = ogs::port_to_money(1e9);
 	ogs::BootstrapGood good;
 	good.id = "final";
 	good.producers.push_back({"AAA", 1.0});
@@ -398,12 +398,12 @@ TEST_CASE("G3 correcao 2: teto proporcional por cidade e ausente mantem o G2") {
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-3;
 	ws.cities[0].id = "C1";
 	ws.cities[0].simulation_population = 10000000.0;
-	ws.cities[0].government_budget = 1e9;
+	ws.cities[0].government_budget = ogs::port_to_money(1e9);
 	ogs::City second;
 	second.id = "C2";
 	second.nation = "AAA";
 	second.simulation_population = 5000000.0;
-	second.government_budget = 1e9;
+	second.government_budget = ogs::port_to_money(1e9);
 	ws.cities.push_back(second);
 	ogs::BootstrapGood good;
 	good.id = "mid";
@@ -449,7 +449,7 @@ TEST_CASE("G3 L2: insumo do lote dimensiona pelo consumo do bem-fonte") {
 	ws.bootstrap.capacity_max = 20.0;
 	ws.bootstrap.budget_share = 0.5;
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-4;
-	ws.cities[0].government_budget = 1e9;
+	ws.cities[0].government_budget = ogs::port_to_money(1e9);
 	ogs::BootstrapGood source;
 	source.id = "final";
 	source.producers.push_back({"AAA", 1.0});
@@ -493,7 +493,7 @@ TEST_CASE("G3 correcao 2: funding none isenta o orcamento e marca a linha") {
 	ws.bootstrap.budget_share = 0.5;
 	ws.bootstrap.max_cities_per_nation = 1;
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-3;
-	ws.cities[0].government_budget = 50000.0;  // teto 25 000
+	ws.cities[0].government_budget = ogs::port_to_money(50000.0);  // teto 25 000
 	ogs::BootstrapGood good;
 	good.id = "mid";
 	// Teto proporcional: a única cidade (1 M) pode hospedar 100 t/dia numa
@@ -530,7 +530,7 @@ TEST_CASE("G3 correcao 2: build nao financiado nao debita nem credita obra") {
 	ogs::City* found = world.core.find_city("PORTUS");
 	REQUIRE(found != nullptr);
 	ogs::City& city = *found;
-	const double budget_before = city.government_budget;
+	const double budget_before = ogs::port_to_double(city.government_budget);
 	const double revenue_before = city.construction_revenue_pending;
 
 	const ogs::BuildResult blocked = ogs::action_build(world.ws, world.core,
@@ -543,7 +543,7 @@ TEST_CASE("G3 correcao 2: build nao financiado nao debita nem credita obra") {
 		city.id, "PORTUS_FREE_B", "planks", -1, planks, 5.0, 0.0, 0.0, 0.0,
 		1.0, "state", 5000.0, "planks", true, true, true);
 	CHECK(free.created);
-	CHECK(city.government_budget == Approx(budget_before));
+	CHECK(ogs::port_to_double(city.government_budget) == Approx(budget_before));
 	CHECK(city.construction_revenue_pending == Approx(revenue_before));
 	REQUIRE(world.building("PORTUS_FREE_B") != nullptr);
 	// O custo continua no valor de livro da planta.
@@ -564,7 +564,7 @@ TEST_CASE("G2: semeadura deterministica (duas cargas = mesmo plano)") {
 	good.producers.push_back({"AAA", 0.60});
 	good.producers.push_back({"BBB", 0.40});
 	ws.bootstrap.goods.push_back(good);
-	ws.cities[0].government_budget = 1000000.0;
+	ws.cities[0].government_budget = ogs::port_to_money(1000000.0);
 	ws.cities[0].suitability[2] = 1.0;
 	// Ancora pequena para nao estourar o teto da planta.
 	ws.needs_levels[0].categories[0].per_capita_day = 1e-9;

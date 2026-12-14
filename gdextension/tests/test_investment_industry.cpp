@@ -278,7 +278,7 @@ TEST_CASE("B4 call-site: manutencao de meio tick era recusada DEPOIS do debito e
 	REQUIRE(effective == Approx(41.6920).epsilon(1e-9));
 	REQUIRE(effective < maintenance);
 
-	city.government_budget = maintenance;  // caixa justo
+	city.government_budget = ogs::port_to_money(maintenance);  // caixa justo
 	const double service_before = ogs::port_to_double(city.service_cash);
 	const double money_before = world.core.money_total();
 	const double capacity_before = factory->capacity;
@@ -295,9 +295,58 @@ TEST_CASE("B4 call-site: manutencao de meio tick era recusada DEPOIS do debito e
 	CHECK(factory->maintenance_unpaid_days == 0);
 	// Unidades preservadas: a depreciacao e' a normal do mes (nao 2x).
 	CHECK(factory->capacity == Approx(capacity_before * (1.0 - monthly)));
-	// O dinheiro saiu do contador e chegou ao servico pelo MESMO efetivo.
-	CHECK(city.government_budget == Approx(maintenance - effective));
+	// O dinheiro saiu do contador e chegou ao servico pelo MESMO efetivo. O
+	// contador e' `Money`: nasce com `port_to_money(maintenance)` (41,6920 =
+	// 416.920 ticks) e paga o proprio efetivo, entao fecha EXATO em zero - a
+	// fracao de tick (41,6920167 - 41,6920) nunca existiu no caixa.
+	CHECK(ogs::port_to_double(city.government_budget) == Approx(0.0));
 	CHECK(ogs::port_to_double(city.service_cash) - service_before == Approx(effective));
+	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-12));
+}
+
+// D-139 (leva 2): transferencia grupo -> cidade tick-exata nas DUAS pontas.
+// O dono grupo paga a manutencao pelo `Group::pay_cash` (floor em ticks) e a
+// cidade credita no servico o valor EFETIVO devolvido. Antes o chamador
+// devolvia o valor PEDIDO, entao a cidade recebia a fracao sub-tick que o
+// grupo nao pagou - dinheiro criado na ponta recipiente a cada manutencao.
+TEST_CASE("D-139: grupo -> cidade credita o MESMO ticks que o caixa debita") {
+	ogs::test::PocketWorld world;
+	enable_industry(world);
+	world.ws.plant_maintenance = true;
+	ogs::Building* factory = add_factory(world, "AGRA_FACTORY_T", "AGRA",
+		"planks", 100.0);
+	ogs::Group& group = group_by_id(world, "AAA_WOOD");
+	factory->owner = "national:" + group.id;
+	// maintenance = capacity * cpc * (taxa/12) * share = cpc / 6. Com
+	// cpc = 250,1525 a manutencao e' 41,69208333 -> 416.920,8333 ticks:
+	// floor (416.920) != round (416.921) e o bug antigo creditava o round.
+	factory->capital_per_capacity = 250.1525;
+	factory->capital_stock = ogs::port_to_money(
+		100.0 * factory->capital_per_capacity);
+	factory->margin_obs = 0;
+	ogs::City& city = world.ws.cities[0];
+	group.cash = ogs::port_to_money(1000.0);
+	group.distributable = ogs::Money{};
+
+	const double maintenance = ogs::investment_industry::maintenance_cost(
+		factory->capacity, factory->capital_per_capacity,
+		ogs::investment_industry::depreciation_rate(*factory));
+	REQUIRE(maintenance > 0.0);
+	const ogs::Money expected = ogs::port_to_money_floor(maintenance);
+	REQUIRE(expected.ticks > 0);
+	REQUIRE(ogs::port_to_money(maintenance).ticks != expected.ticks);
+
+	const long long cash_before = group.cash.ticks;
+	const long long service_before = city.service_cash.ticks;
+	const double money_before = world.core.money_total();
+
+	world.core.industry_investment_monthly(city);
+
+	REQUIRE_FALSE(factory->maintenance_delinquent);
+	const long long debited = cash_before - group.cash.ticks;
+	const long long credited = city.service_cash.ticks - service_before;
+	CHECK(debited == expected.ticks);
+	CHECK(credited == debited);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-12));
 }
 
@@ -541,7 +590,7 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	// Estado de teste: caixa/deposito limpos, o vendedor deve 1000 ao banco e
 	// o comprador tem caixa para o leilao (o preco fica abaixo de 10000).
 	for (ogs::Group& group : world.ws.groups) {
-		group.cash = 0.0;
+		group.cash = ogs::Money{};
 		group.debt = ogs::port_to_money(0.0);
 		group.credit_arrears = 0.0;
 		group.debt_claims.clear();
@@ -562,7 +611,7 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	bank.loans = ogs::port_to_money(800.0);
 	bank.arrears = 200.0;
 	bank.deposits = ogs::port_to_money(1000.0);
-	buyer.cash = 10000.0;
+	buyer.cash = ogs::port_to_money(10000.0);
 	ogs::deposit::link(world.ws);
 
 	// Planta no limiar de fechamento: cpc alto, capacidade no piso e 6 meses
@@ -594,8 +643,8 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 	const double money_after = world.core.money_total();
 	CHECK(money_after == Approx(money_before + world.ws.bank_money_today));
 	// Comprador pagou o preco; vendedor recebeu o resto depois dos credores.
-	REQUIRE(buyer.cash >= 0.0);
-	CHECK(seller.cash > 0.0);
+	REQUIRE(ogs::port_to_double(buyer.cash) >= 0.0);
+	CHECK(ogs::port_to_double(seller.cash) > 0.0);
 }
 
 TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
@@ -614,7 +663,7 @@ TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
 	city.service_sub = ogs::port_to_money(0.0);
 	city.service_cash = ogs::port_to_money(0.0);
 	city.private_cash = ogs::port_to_money(100000.0);
-	city.government_budget = 0.0;
+	city.government_budget = ogs::port_to_money(0.0);
 	city.regional_budget_open_services = 0.0;
 	city.regional_budget_open_works = 0.0;
 	ogs::Building* priv = add_factory(world, "dep-priv", city.id,
@@ -635,6 +684,6 @@ TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
 
 	world.core.phase_accounting();
 
-	CHECK(city.government_budget == Approx(0.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(city.government_budget) == Approx(0.0).epsilon(1e-9));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 }

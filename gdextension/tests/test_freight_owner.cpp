@@ -34,7 +34,7 @@ void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
 		city.firm_cash = ogs::port_to_money(firm);
 		city.service_cash = ogs::port_to_money(0.0);
-		city.government_budget = 0.0;
+		city.government_budget = ogs::port_to_money(0.0);
 	}
 	world.core.set_regional_cash(true);
 }
@@ -339,14 +339,14 @@ TEST_CASE("R3b: freight_owner sozinha ja move o custo da frota ao privado") {
 	REQUIRE(diesel >= 0);
 	world.ws.cities[1].markets[diesel].stock = 10.0;
 	world.ws.cities[1].markets[diesel].price = 40.0;
-	const double gov_before = world.ws.cities[0].government_budget;
+	const double gov_before = ogs::port_to_double(world.ws.cities[0].government_budget);
 	const double private_before = world.ws.cities[0].private_total();
 	double spent = 0.0;
 	double unfilled = 0.0;
 	world.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
 
 	CHECK(spent > 0.0);
-	CHECK(world.ws.cities[0].government_budget == Approx(gov_before));
+	CHECK(ogs::port_to_double(world.ws.cities[0].government_budget) == Approx(gov_before));
 	CHECK(world.ws.cities[0].private_total()
 		== Approx(private_before - spent).epsilon(1e-9));
 }

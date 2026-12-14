@@ -44,12 +44,12 @@ void tick_day(WorldState& ws, SimCore& core) {
 			const City& city = ws.cities[ci];
 			pending += port_to_double(city.capital_income_next)
 				+ port_to_double(city.rent_income_next);
-			budget += std::max(0.0, city.government_budget);
+			budget += std::max(0.0, port_to_double(city.government_budget));
 			const double works_now = ci < ws.city_gov.size()
-				? std::max(0.0, ws.city_gov[ci].cash) : 0.0;
+				? std::max(0.0, port_to_double(ws.city_gov[ci].cash)) : 0.0;
 			debug_due +=
 				(city.regional_budget_open_services
-					- std::max(0.0, city.government_budget))
+					- std::max(0.0, port_to_double(city.government_budget)))
 				+ (city.regional_budget_open_works - works_now);
 		}
 		const double treasury = ws.national_treasury

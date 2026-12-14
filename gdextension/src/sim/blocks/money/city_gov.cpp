@@ -206,7 +206,7 @@ void pay_transfers(WorldState& ws, std::size_t count,
 		double available = 0.0;
 		double total_want = 0.0;
 		for (const std::size_t city_index : cities) {
-			available += safe_nonneg(ws.cities[city_index].government_budget);
+			available += std::max(0.0, port_to_double(ws.cities[city_index].government_budget));
 			total_want += safe_nonneg(want[city_index]);
 		}
 		if (total_want <= 1e-9) {
@@ -225,7 +225,7 @@ void pay_transfers(WorldState& ws, std::size_t count,
 			if (paid <= 0.0) {
 				continue;
 			}
-			gov.cash += paid;
+			gov.cash += port_to_money(paid);
 			gov.month_revenue_transfer += paid;
 			gov.month_transfer_paid += paid;
 		}
@@ -275,7 +275,7 @@ void decide_works(WorldState& ws, SimCore& core, std::size_t city_index, int day
 	// em cidade com folga). O que a obra pode gastar é uma fração do caixa.
 	bool soil_opened = false;
 	if (!project_active && busy_zone >= 0) {
-		const double spendable = safe_nonneg(gov.cash) * kWorksCashShare;
+		const double spendable = std::max(0.0, port_to_double(gov.cash)) * kWorksCashShare;
 		// Adensar: só se o gabarito permite e a infraestrutura já atende a
 		// população atual (densidade nova exige infra, spec W2).
 		const bool can_densify =
@@ -333,17 +333,17 @@ void decide_works(WorldState& ws, SimCore& core, std::size_t city_index, int day
 	}
 	// A moradia social também é uma fração do caixa (mesma régua da obra de
 	// solo): a prefeitura não zera o caixa numa única frente.
-	const double affordable = safe_nonneg(gov.cash) * kWorksCashShare
+	const double affordable = std::max(0.0, port_to_double(gov.cash)) * kWorksCashShare
 		/ std::max(1e-9, cost_unit);
 	const double units = std::min(deficit, affordable);
 	if (units < 1.0) {
 		return;
 	}
-	const double cash_before = safe_nonneg(gov.cash);
+	const double cash_before = std::max(0.0, port_to_double(gov.cash));
 	if (housing::start_social_housing(ws, core, city_index, units)) {
 		// O custo registrado é o que efetivamente saiu do caixa.
 		gov.month_expense_social_housing +=
-			std::max(0.0, cash_before - safe_nonneg(gov.cash));
+			std::max(0.0, cash_before - std::max(0.0, port_to_double(gov.cash)));
 	}
 }
 
@@ -444,7 +444,7 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 				// prefeitura nao tem receita propria (vive do limite mensal).
 				treasury::collect_money(ws, city.nation, hh_money + firm_money);
 			} else {
-				gov.cash += hh_charged + firm_charged;
+				gov.cash += port_to_money(hh_charged + firm_charged);
 			}
 			gov.month_revenue_iptu = hh_charged + firm_charged;
 		}
@@ -483,7 +483,7 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 				gov.month_revenue_fees = port_to_double(fee_money);
 			} else {
 				const Money fee_money = port_to_money(fee_charged);
-				gov.cash += port_to_double(fee_money);
+				gov.cash += fee_money;
 				gov.month_revenue_fees = port_to_double(fee_money);
 			}
 		}
@@ -519,7 +519,7 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 		// Sem a flag, o caminho antigo (caixa municipal).
 		double maintenance_paid = 0.0;
 		if (ws.national_treasury) {
-			const double services_now = safe_nonneg(city.government_budget);
+			const double services_now = std::max(0.0, port_to_double(city.government_budget));
 			double services_dotation = services_now;
 			if (city.regional_budget_limit_month > 0.0) {
 				services_dotation = city.regional_budget_limit_month
@@ -532,9 +532,9 @@ void monthly_cash_flow(WorldState& ws, SimCore& core, std::size_t count,
 				std::min(maintenance_due, services_cap));
 		} else {
 			maintenance_paid = std::min(maintenance_due,
-				safe_nonneg(gov.cash));
+				std::max(0.0, port_to_double(gov.cash)));
 			if (maintenance_paid > 0.0) {
-				gov.cash -= maintenance_paid;
+				gov.cash -= port_to_money(maintenance_paid);
 			}
 		}
 		if (maintenance_paid > 0.0) {
@@ -567,7 +567,7 @@ bool start_expansion(CityGov& gov, const CityLand& land, int zone, double km2,
 	// do contador - sem a grade de ticks, cada obra deixava uma fracao de tick
 	// no `money_total`.
 	const Money budget_money = port_to_money_floor(std::min(
-		safe_nonneg(cost), safe_nonneg(gov.cash)));
+		safe_nonneg(cost), std::max(0.0, port_to_double(gov.cash))));
 	const double budget = port_to_double(budget_money);
 	if (area <= 1e-9 || budget <= 1e-9) {
 		return false;
@@ -585,7 +585,7 @@ bool start_expansion(CityGov& gov, const CityLand& land, int zone, double km2,
 	project.days_left = kProjectDaysExpand;
 	project.created_day = day;
 	++gov.project_count;
-	gov.cash = safe_nonneg(gov.cash) - budget;
+	gov.cash = std::max(Money{}, gov.cash) - budget_money;
 	return true;
 }
 
@@ -596,7 +596,7 @@ bool start_densify(CityGov& gov, int zone, double cost, int day) {
 	}
 	// D-139 (R1b): reserva = EFETIVO em ticks, o mesmo valor debitado.
 	const Money budget_money = port_to_money_floor(std::min(
-		safe_nonneg(cost), safe_nonneg(gov.cash)));
+		safe_nonneg(cost), std::max(0.0, port_to_double(gov.cash))));
 	const double budget = port_to_double(budget_money);
 	if (budget <= 1e-9) {
 		return false;
@@ -610,7 +610,7 @@ bool start_densify(CityGov& gov, int zone, double cost, int day) {
 	project.days_left = kProjectDaysDensify;
 	project.created_day = day;
 	++gov.project_count;
-	gov.cash = safe_nonneg(gov.cash) - budget;
+	gov.cash = std::max(Money{}, gov.cash) - budget_money;
 	return true;
 }
 
@@ -620,7 +620,7 @@ bool start_social_housing(CityGov& gov, double units, double cost, int day) {
 	}
 	// D-139 (R1b): reserva = EFETIVO em ticks, o mesmo valor debitado.
 	const Money budget_money = port_to_money_floor(std::min(
-		safe_nonneg(cost), safe_nonneg(gov.cash)));
+		safe_nonneg(cost), std::max(0.0, port_to_double(gov.cash))));
 	const double budget = port_to_double(budget_money);
 	if (budget <= 1e-9 || safe_nonneg(units) < 1.0) {
 		return false;
@@ -639,7 +639,7 @@ bool start_social_housing(CityGov& gov, double units, double cost, int day) {
 	project.days_left = kProjectDaysSocialHousing;
 	project.created_day = day;
 	++gov.project_count;
-	gov.cash = safe_nonneg(gov.cash) - budget;
+	gov.cash = std::max(Money{}, gov.cash) - budget_money;
 	return true;
 }
 
@@ -679,7 +679,7 @@ double money_total(const WorldState& ws) {
 		// o restante do limite de obras do mes (nao e dinheiro). O fundo
 		// reservado das obras ja iniciadas continua sendo dinheiro publico.
 		if (!ws.national_treasury) {
-			total += safe_nonneg(gov.cash);
+			total += std::max(0.0, port_to_double(gov.cash));
 		}
 		for (int slot = 0; slot < gov.project_count; ++slot) {
 			total += safe_nonneg(gov.projects[slot].reserved);

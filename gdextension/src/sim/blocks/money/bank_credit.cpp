@@ -165,6 +165,8 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 		return FundOutcome::kNotNeeded;  // capital nao trava
 	}
 	// Gap de capital do pedido (§12.6.3): target x (loans + pedido) - equity.
+	// E' o REQUISITO (double); o Tesouro e o titulo pagos pelo fundo sao
+	// `Money` e fecham na grade de ticks (ver o teste dos tetos).
 	const double gap = std::max(0.0,
 		target * (loans + needed) - equity_before);
 	if (gap <= 1e-9) {
@@ -586,7 +588,9 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 		// R2b1: grava o credor no claim do tomador (servicing por banco).
 		record_loan(ws, group->debt_claims, *bank, granted_units);
 	}
-	group->cash += granted_units;
+	// D-139 (leva 2): o caixa do grupo é `Money` e recebe o MESMO `Money`
+	// desembolsado (sem segunda quantização).
+	group->cash += disbursed;
 	group->debt += disbursed;
 	group->credit_total += granted_units;
 	if (out_amount != nullptr) {

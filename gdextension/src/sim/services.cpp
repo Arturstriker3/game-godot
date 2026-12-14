@@ -934,7 +934,7 @@ void SimCore::services_day(City& city, Money* foreign_slots,
 		// do dia continua sendo o teto.
 		const double daily_flow = std::max(0.0, port_to_double(pop.taxes));
 		government_pool = std::min(daily_flow * ws_.service_government_share,
-			std::max(0.0, city.government_budget));
+			std::max(0.0, port_to_double(city.government_budget)));
 		// ESCALA leva 4 / H4 (D-ESC-15): o governo compra servicos ate' o
 		// alvo COFOG derivado do pool nao-familias do seed, capado pelo
 		// orcamento regional (limite/tesouro). A compra e' transferencia:
@@ -945,7 +945,7 @@ void SimCore::services_day(City& city, Money* foreign_slots,
 			const double government_target = city.day0_nonhousehold_target
 				* city.day0_government_share;
 			government_pool = std::max(government_pool, std::min(
-				government_target, std::max(0.0, city.government_budget)));
+				government_target, std::max(0.0, port_to_double(city.government_budget))));
 		}
 		// B4: debita o CONTADOR pela porta unica (ticks) e credita o servico
 		// com o MESMO valor - o fecho do Tesouro cai em ticks exatos.

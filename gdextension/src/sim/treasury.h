@@ -45,20 +45,22 @@ namespace treasury {
 // nao e' executado (quem chama ajusta a quantidade/valor ao efetivo).
 // Obrigacao integral nao usa esta porta: vai pelo deficit do Tesouro (D-138).
 inline Money take_budget_money(City& city, Money want) {
-	const double room = std::isfinite(city.government_budget)
-		? std::max(0.0, city.government_budget) : 0.0;
-	if (want.ticks <= 0 || room <= 0.0) {
+	// D-139 (leva 2): o contador e' `Money`; o limite e' o proprio saldo em
+	// ticks (nunca negativo) e o debito move o MESMO valor que o chamador
+	// credita. A fracao sub-tick do pedido nao entra (want ja' e' `Money`).
+	const Money room = city.government_budget.ticks > 0
+		? city.government_budget : Money{};
+	if (want.ticks <= 0 || room.ticks <= 0) {
 		return Money{};
 	}
-	const Money limit = Money::from_units_floor(room);
-	const Money ticks = want.ticks > limit.ticks ? limit : want;
-	city.government_budget -= port_to_double(ticks);
+	const Money ticks = want.ticks > room.ticks ? room : want;
+	city.government_budget -= ticks;
 	return ticks;
 }
 
 inline double take_budget(City& city, double want) {
-	const double room = std::isfinite(city.government_budget)
-		? std::max(0.0, city.government_budget) : 0.0;
+	const double room = city.government_budget.ticks > 0
+		? port_to_double(city.government_budget) : 0.0;
 	if (!(want > 0.0) || room <= 0.0) {
 		return 0.0;
 	}

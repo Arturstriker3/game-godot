@@ -531,14 +531,15 @@ void SimCore::apply_national_treasury_after_load(bool saved_flag,
 		// nos restantes (nada e criado; o Tesouro continua a fonte).
 		if (city.regional_budget_limit_month <= 0.0) {
 			city.regional_budget_limit_month =
-				std::max(0.0, city.government_budget)
+				std::max(0.0, port_to_double(city.government_budget))
 				+ (index < gov_count
-					? std::max(0.0, ws_.city_gov[index].cash) : 0.0);
+					? std::max(0.0,
+						port_to_double(ws_.city_gov[index].cash)) : 0.0);
 		}
 		city.regional_budget_open_services =
-			std::max(0.0, city.government_budget);
+			std::max(0.0, port_to_double(city.government_budget));
 		city.regional_budget_open_works = index < gov_count
-			? std::max(0.0, ws_.city_gov[index].cash) : 0.0;
+			? std::max(0.0, port_to_double(ws_.city_gov[index].cash)) : 0.0;
 	}
 }
 
@@ -739,7 +740,7 @@ SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 		if (!ws_.national_treasury) {
 			add_money(city.firm_cash);
 			add_money(city.service_cash);
-			add_units(city.government_budget);
+			add_money(city.government_budget);
 		} else {
 			add_money(city.private_total_money());
 		}
@@ -748,7 +749,7 @@ SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 		add_money(city.region.cash);
 	}
 	for (const Group& group : ws_.groups) {
-		add_units(group.cash);
+		add_money(group.cash);
 	}
 	for (const EnergyCompany& company : ws_.energy_companies) {
 		add_money(company.cash);
@@ -820,7 +821,7 @@ double SimCore::money_total() const {
 			total += port_to_double(city.pop.savings)
 			       + port_to_double(city.firm_cash)
 			       + port_to_double(city.service_cash)
-			       + city.government_budget
+			       + port_to_double(city.government_budget)
 			       + port_to_double(city.capital_income_next)
 			       + port_to_double(city.rent_income_next)
 			       + port_to_double(city.region.cash);
@@ -834,7 +835,7 @@ double SimCore::money_total() const {
 	// F9: o caixa dos grupos é dinheiro do mundo (capital retido/dividendos a
 	// pagar). Sem ele, mover lucro da firma para o grupo pareceria destruição.
 	for (const Group& group : ws_.groups) {
-		total += group.cash;
+		total += port_to_double(group.cash);
 	}
 	// Usinas privadas: o caixa da empresa de energia é caixa de dono, como o
 	// do grupo F9. Vazio no OFF; nenhum termo muda no caminho anterior.
@@ -888,7 +889,7 @@ void SimCore::debug_money_buckets(const char* label) const {
 	}
 	double groups = 0.0;
 	for (const Group& group : ws_.groups) {
-		groups += group.cash;
+		groups += port_to_double(group.cash);
 	}
 	double companies = 0.0;
 	for (const EnergyCompany& company : ws_.energy_companies) {
@@ -1117,14 +1118,15 @@ void SimCore::prologue() {
 			ws_.city_gov.size());
 		for (std::size_t index = 0; index < ws_.cities.size(); ++index) {
 			const City& city = ws_.cities[index];
-			double cash = ws_.national_treasury ? 0.0 : city.government_budget;
+			double cash = ws_.national_treasury ? 0.0
+				: port_to_double(city.government_budget);
 			if (index < gov_count) {
 				const CityGov& gov = ws_.city_gov[index];
 				// O fundo das obras ja iniciadas e dinheiro publico reservado
 				// nos dois modos; o caixa corrente da prefeitura so e dinheiro
 				// no modo OFF.
 				if (!ws_.national_treasury) {
-					cash += std::max(0.0, gov.cash);
+					cash += std::max(0.0, port_to_double(gov.cash));
 				}
 				for (int slot = 0; slot < gov.project_count; ++slot) {
 					cash += std::max(0.0, gov.projects[slot].reserved);
@@ -1576,7 +1578,7 @@ void SimCore::phase_accounting() {
 			}
 			building.profit -= moved;
 			building.royalty_paid = moved;
-			city.government_budget += port_to_double(moved);
+			city.government_budget += moved;
 		}
 
 		// A receita de serviços inclui consumo das famílias, opex empresarial,
@@ -1754,7 +1756,7 @@ void SimCore::phase_accounting() {
 		const std::vector<Money> firm_parts = split_largest_remainder(
 			firm_dist_money, std::vector<double>{modeled_distribution,
 				state_distribution});
-		city.government_budget += port_to_double(firm_parts[1]);
+		city.government_budget += firm_parts[1];
 		debug_dist_gap += (modeled_distribution + state_distribution
 			+ service_distribution)
 			- (firm_dist_paid + service_dist_paid);
@@ -2456,7 +2458,7 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 			check_nonneg_money("firm", city.firm_cash);
 			check_nonneg_money("service", city.service_cash);
 		}
-		check_nonneg("government", city.government_budget);
+		check_nonneg_money("government", city.government_budget);
 		check_nonneg("savings", port_to_double(city.pop.savings));
 		// B2: a soma dos quintis é o escalar da cidade; negativo em um estrato
 		// é corrupção de estado, não "dívida" (a dívida é campo próprio, zero
@@ -2499,9 +2501,15 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 	check_global_money("construction", ws_.construction_cash);
 	// F9: caixa de grupo é dinheiro do mundo; não pode ser negativo nem NaN.
 	for (const Group& group : ws_.groups) {
-		if (!std::isfinite(group.cash) || group.cash < -1e-6) {
+		if (group.cash.ticks < 0) {
 			violations.push_back("caixa de grupo inválido (" + group.id + "): "
-				+ std::to_string(group.cash));
+				+ std::to_string(port_to_double(group.cash)) + " un ("
+				+ std::to_string(group.cash.ticks) + " ticks)");
+		}
+		if (group.distributable.ticks < 0) {
+			violations.push_back("distribuível de grupo inválido ("
+				+ group.id + "): "
+				+ std::to_string(group.distributable.ticks) + " ticks");
 		}
 	}
 

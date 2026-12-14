@@ -181,7 +181,7 @@ double withdraw_group(WorldState& ws, Group& group, double want) {
 	if (bank->deposits_funding.ticks < 0) {
 		bank->deposits_funding = Money{};
 	}
-	group.cash += paid_units;
+	group.cash += ticks;
 	signal_liquidity(ws, *bank);
 	return paid_units;
 }

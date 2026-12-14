@@ -1647,7 +1647,7 @@ void SimCore::phase_power() {
 			continue;
 		}
 		City* target = find_city(best_city);
-		if (target == nullptr || target->government_budget < best_cost) {
+		if (target == nullptr || port_to_double(target->government_budget) < best_cost) {
 			continue;
 		}
 		if (build_power_plant(best_city, power_fuel_name(best_fuel), best_mw,

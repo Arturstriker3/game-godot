@@ -445,7 +445,7 @@ void SimCore::phase_housing() {
 			city.service_receive(maintenance);
 			city.rent_income_next += parts[1];
 			city.firm_receive(to_firms);
-			gov.cash += to_government;
+			gov.cash += parts[3];
 			house.rent_households_month += to_households;
 			house.rent_firms_month += to_firms;
 			house.rent_government_month += to_government;
@@ -689,7 +689,7 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	if (owner == HOUSING_PROJECT_SELF) {
 		budget = safe_nonneg(port_to_double(city.pop.savings));
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
-		budget = safe_nonneg(ws.city_gov[city_index].cash);
+		budget = safe_nonneg(port_to_double(ws.city_gov[city_index].cash));
 	} else {
 		budget = city.firm_liquidity();
 	}
@@ -722,10 +722,12 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	if (owner == HOUSING_PROJECT_SELF) {
 		// B2: a autoconstrução sai da poupança das famílias rateada pelos
 		// quintis (a soma dos estratos acompanha o escalar).
-		core.charge_households(city.pop, port_to_money(cost_units));
+		core.charge_households(city.pop, cost_ticks);
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
-		ws.city_gov[city_index].cash =
-			safe_nonneg(ws.city_gov[city_index].cash) - cost_units;
+		// D-139 (leva 2): o caixa da prefeitura debita o MESMO `Money` do
+		// projeto (custo quantizado uma vez acima).
+		ws.city_gov[city_index].cash = std::max(Money{},
+			ws.city_gov[city_index].cash - cost_ticks);
 	} else {
 		city.firm_pay(cost_units, City::kR1Invest);
 	}
@@ -763,7 +765,8 @@ bool start_social_housing(WorldState& ws, SimCore& core,
 	}
 	// A prefeitura não contrata obra sem caixa: as unidades são reduzidas ao
 	// que o caixa paga (mesma regra do W2 para expansão/adensamento).
-	const double budget = safe_nonneg(ws.city_gov[city_index].cash);
+	const double budget =
+		safe_nonneg(port_to_double(ws.city_gov[city_index].cash));
 	const double affordable = budget / cost_unit;
 	const double paid_units = std::min(units, affordable);
 	if (paid_units < 1.0) {

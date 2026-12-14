@@ -169,7 +169,7 @@ void SimCore::route_group_profit(int group_index,
 			// "criada" na contraparte.
 			const double moved = std::min(profit, firm_surplus);
 			const double paid = city.firm_pay(moved, City::kR1Dividends);
-			city.government_budget += paid;
+			city.government_budget += port_to_money(paid);
 			firm_surplus -= paid;
 			return;
 		}
@@ -180,15 +180,15 @@ void SimCore::route_group_profit(int group_index,
 			kCorporateTaxRate * (1.0 - holiday), 0.0, 1.0);
 		const double tax = std::min(profit * tax_rate, firm_surplus);
 		const double tax_paid = city.firm_pay(tax, City::kR1Taxes);
-		city.government_budget += tax_paid;
+		city.government_budget += port_to_money(tax_paid);
 		firm_surplus -= tax_paid;
 		group.taxes_total += tax_paid;
 		ws_.group_flows[host_nation].taxes += tax_paid;
 		const double net = profit - tax_paid;
 		const double moved = std::min(net, firm_surplus);
 		const double paid = city.firm_pay(moved, City::kR1Dividends);
-		group.cash += paid;
-		group.distributable += paid;
+		group.cash += port_to_money(paid);
+		group.distributable += port_to_money(paid);
 		firm_surplus -= paid;
 		group.profit_by_host[host_nation] += paid;
 		// Incentivo: subsídio ad valorem sobre a receita do ativo, pago pelo
@@ -201,8 +201,8 @@ void SimCore::route_group_profit(int group_index,
 				const double subsidy = treasury::take_budget(city,
 					revenue * subsidy_rate);
 				if (subsidy > 0.0) {
-					group.cash += subsidy;
-					group.distributable += subsidy;
+					group.cash += port_to_money(subsidy);
+					group.distributable += port_to_money(subsidy);
 					ws_.group_flows[host_nation].subsidy += subsidy;
 				}
 			}
@@ -214,8 +214,9 @@ void SimCore::route_group_profit(int group_index,
 		// depósito); o sweep não pode estrangular a cobertura do prejuízo.
 		const double inject = std::min(-profit, group.liquid_cash());
 		if (inject > 0.0) {
-			group.pay_cash(inject);
-			city.firm_receive(inject);
+			// D-139 (leva 2): a cidade recebe o EFETIVO debitado do grupo.
+			const double paid = group.pay_cash(inject);
+			city.firm_receive(paid);
 		}
 	}
 }

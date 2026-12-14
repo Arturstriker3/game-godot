@@ -1154,7 +1154,7 @@ bool SimCore::build_power_plant(const std::string& city_id,
 	// D-122: a obra NOVA paga o capex com o multiplicador declarado da fonte;
 	// o parque do ano-base mantém o capex semeado (só a jogabilidade muda).
 	const double cost = mw * power_new_capex_per_mw(params, fuel);
-	double* cash = nullptr;
+	Money* cash = nullptr;
 	std::string owner = "state";
 	if (group_id.empty()) {
 		cash = &city->government_budget;
@@ -1170,7 +1170,7 @@ bool SimCore::build_power_plant(const std::string& city_id,
 			? "national:" + group->id
 			: "foreign:" + group->id + "@" + group->origin_nation;
 	}
-	if (*cash < cost) {
+	if (*cash < port_to_money(cost)) {
 		return fail("orçamento insuficiente");
 	}
 	ConstructionProject project;
@@ -1185,13 +1185,14 @@ bool SimCore::build_power_plant(const std::string& city_id,
 	project.power_mw = mw;
 	project.output_product = -1;
 	// B3: quantiza o capex UMA vez; caixa e projeto usam o MESMO Money.
-	const Money cost_ticks = port_to_money_bounded(cost, *cash);
+	const Money cost_ticks = port_to_money_bounded(cost,
+		port_to_double(*cash));
 	if (cost_ticks.ticks <= 0) {
 		return fail("orçamento insuficiente");
 	}
 	project.total_cost = cost_ticks;
 	project.duration_days = power_build_days(params, fuel);
-	*cash -= port_to_double(cost_ticks);
+	*cash -= cost_ticks;
 	if (instant) {
 		// Hook de teste/depuração (D-122): a usina entra em operação na hora.
 		apply_power_plant_project(ws_, project);

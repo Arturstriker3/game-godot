@@ -151,8 +151,8 @@ void SimCore::add_construction_project(ConstructionProject& project) {
 			const std::size_t land_index =
 				static_cast<std::size_t>(land_city - ws_.cities.data());
 			if (land_index < ws_.city_gov.size()) {
-				ws_.city_gov[land_index].cash +=
-					port_to_double(land_ticks);
+				// D-139 (leva 2): o MESMO `Money` da terra vai ao caixa.
+				ws_.city_gov[land_index].cash += land_ticks;
 			}
 		}
 	}
@@ -274,7 +274,8 @@ void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
 	}
 	if (p.owner == "state") {
 		if (owner_city != nullptr) {
-			owner_city->government_budget += amount;
+			// D-139 (leva 2): o MESMO `Money` reservado volta ao contador.
+			owner_city->government_budget += refund;
 		} else {
 			// BORDA: o vaso recebe o MESMO `Money` (sem re-quantizar).
 			ws.construction_cash += refund;
@@ -306,7 +307,7 @@ void refund_project_reserved(WorldState& ws, const ConstructionProject& p) {
 	}
 	for (Group& group : ws.groups) {
 		if (!group_id.empty() && group.id == group_id) {
-			group.cash += amount;
+			group.cash += refund;
 			return;
 		}
 	}

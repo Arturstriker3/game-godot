@@ -230,7 +230,7 @@ void SimCore::phase_income() {
 		if (ws_.national_treasury && net_tax > 0.0) {
 			treasury::collect(ws_, city.nation, net_tax);
 		} else {
-			city.government_budget += net_tax;
+			city.government_budget += port_to_money(net_tax);
 		}
 
 		// F7 calibração — RENDA POR ESTRATO. A folha por escolaridade vem do
@@ -632,7 +632,7 @@ void SimCore::phase_income() {
 			}
 			const Money refunded = topup_money - left;
 			if (refunded.ticks > 0) {
-				city.government_budget += port_to_double(refunded);
+				city.government_budget += refunded;
 				pop.transfers -= port_to_double(refunded);
 			}
 		}
