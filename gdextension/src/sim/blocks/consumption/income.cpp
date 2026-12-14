@@ -27,6 +27,7 @@ namespace ogs {
 // ------------------------------------------------------------------
 
 void SimCore::phase_income() {
+	OGS_SIM_PHASE_BEGIN();
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
 	// S16: a renda/consumo é independente por cidade (escreve só na própria
 	// cidade e nos seus mercados; lê só dados globais imutáveis no dia). Os
@@ -897,7 +898,7 @@ void SimCore::phase_income() {
 		pop.savings = household_savings_sum(pop);
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseIncome);
 
 	// Redução serial em ordem crescente de cidade (a ordem do loop serial).
 	double grant_paid_total = 0.0;

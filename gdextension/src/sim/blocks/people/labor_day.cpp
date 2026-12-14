@@ -22,6 +22,7 @@
 
 namespace ogs {
 void SimCore::phase_labor() {
+	OGS_SIM_PHASE_BEGIN();
 	// R4a0 (M2): `opex_factor` e `operating_of` saíram daqui para métodos
 	// reutilizáveis em `prices_cost.cpp`, sem mudança de semântica. As chamadas
 	// abaixo resolvem para os métodos do SimCore.
@@ -132,7 +133,7 @@ void SimCore::phase_labor() {
 			}
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseLabor);
 
 	// C4 (D-110) + D-105 + D-111: com o juro da safra LIGADO (default do jogo
 	// desde a D-111), o valor que o envelope desconta da lavoura deixa de ser

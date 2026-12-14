@@ -47,6 +47,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -206,6 +207,15 @@ constexpr double kPriceMovingThreshold = 0.01;
 } // namespace
 
 EconomySim::EconomySim() {
+#if defined(OGS_PROFILING)
+	// FASE 0 MT: perfil habilitavel por ambiente (`OGS_PROFILE=1`). Sem a
+	// variavel (ou =0) o toggle nasce desligado: nenhum relogio e pago.
+	const char *profile_env = std::getenv("OGS_PROFILE");
+	if (profile_env != nullptr && profile_env[0] != '\0'
+			&& std::strcmp(profile_env, "0") != 0) {
+		profile_ = true;
+	}
+#endif
 	// Produtos padrÃ£o (21 primÃ¡rios) e cesta alimentar validada. O autoload
 	// sobrescreve ambos com goods.json/needs.json via set_goods/needs.
 	ws_.products = 21;
@@ -261,6 +271,10 @@ void EconomySim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_sim_threads", "threads"),
 	                     &EconomySim::set_sim_threads);
 	ClassDB::bind_method(D_METHOD("get_profile"), &EconomySim::get_profile);
+	ClassDB::bind_method(D_METHOD("get_profile_detail"),
+	                     &EconomySim::get_profile_detail);
+	ClassDB::bind_method(D_METHOD("get_process_cpu_us"),
+	                     &EconomySim::get_process_cpu_us);
 	ClassDB::bind_method(D_METHOD("warm_status"), &EconomySim::warm_status);
 	ClassDB::bind_method(D_METHOD("get_status"), &EconomySim::get_status);
 	// R1a (t163): instrumentacao de medicao (`--r1-diag`). So leitura.
@@ -1752,13 +1766,31 @@ void EconomySim::tick_and_publish() {
 #if defined(OGS_PROFILING)
 	// Sink das fases do tick: os 15 slots de `profile_us_`, com o toggle
 	// `profile_` como interruptor (desligado, nenhum relÃ³gio Ã© lido).
-	ogs::profile::Sink phase_sink{profile_us_, kPhaseCount, &profile_};
+	if (profile_) {
+		for (double &value : profile_us_) {
+			value = 0.0;
+		}
+		for (double &value : worker_us_) {
+			value = 0.0;
+		}
+		for (double &value : status_sub_us_) {
+			value = 0.0;
+		}
+		pool_stats_ = ogs::profile::PoolStats{};
+	}
+	ogs::profile::Sink phase_sink{profile_us_, kPhaseCount, &profile_, false,
+			worker_us_, &pool_stats_};
 	const ogs::profile::SinkScope phase_scope(&phase_sink);
 #endif
 #if defined(OGS_PROFILING)
-	const auto tick_perf_start = std::chrono::steady_clock::now();
+	const auto tick_perf_start = profile_
+			? std::chrono::steady_clock::now()
+			: std::chrono::steady_clock::time_point{};
 	auto tick_perf_mark = tick_perf_start;
-	const auto perf_mark = [&tick_perf_mark]() {
+	const auto perf_mark = [this, &tick_perf_mark]() -> double {
+		if (!profile_) {
+			return 0.0;
+		}
 		const auto now = std::chrono::steady_clock::now();
 		const double us = std::chrono::duration<double, std::micro>(
 			now - tick_perf_mark).count();
@@ -1801,9 +1833,10 @@ void EconomySim::tick_and_publish() {
 	++data_version_;
 #if defined(OGS_PROFILING)
 	OGS_SIM_COUNTER("tick_us_status", perf_mark());
-	const double tick_total_us =
-		std::chrono::duration<double, std::micro>(
-			std::chrono::steady_clock::now() - tick_perf_start).count();
+	const double tick_total_us = profile_
+			? std::chrono::duration<double, std::micro>(
+					std::chrono::steady_clock::now() - tick_perf_start).count()
+			: 0.0;
 	OGS_SIM_COUNTER("tick_us_total", tick_total_us);
 #endif
 }
@@ -1834,7 +1867,108 @@ void EconomySim::set_profiling(bool enabled) {
 		for (double& value : profile_us_) {
 			value = 0.0;
 		}
+		for (double& value : worker_us_) {
+			value = 0.0;
+		}
+#if defined(OGS_PROFILING)
+		pool_stats_ = ogs::profile::PoolStats{};
+#endif
 	}
+}
+
+double EconomySim::get_process_cpu_us() const {
+#if defined(OGS_PROFILING)
+	return static_cast<double>(ogs::profile::process_cpu_us());
+#else
+	return 0.0;
+#endif
+}
+
+Dictionary EconomySim::get_profile_detail() const {
+	static const char* kNames[kPhaseCount] = {
+		"arrival", "reset", "demography", "labor", "production", "raw",
+		"income", "services",
+		"trade", "accounting", "prices", "clamp", "fiscal", "fx", "invariants",
+		"status",
+		"trade_food", "trade_food_buyers",
+		"trade_goods", "trade_goods_loop",
+		"prologue_snapshot", "prologue_indexes", "prologue_other",
+		"arrival_transit",
+		"fiscal_city_gov", "fiscal_equalize", "fiscal_groups",
+		"trade_food_prep", "trade_food_calc", "trade_food_settle",
+		"trade_goods_cand", "trade_goods_offers", "trade_goods_settle",
+		"trade_national", "trade_arb", "services_external",
+		"housing", "land_month", "fleet_day", "services_decisions", "ai", "ai_view",
+		"region", "migration", "social", "property", "agriculture", "storage",
+		"stock", "bank_crisis", "crisis", "power", "power_settle",
+		"ai_floor", "ai_prepare", "ai_supply_cache", "ai_exposure_cache",
+		"ai_groups", "ai_private", "ai_gov", "ai_storage", "ai_refinery",
+		"ai_loss_scan", "ai_forecast",
+	};
+	Dictionary out;
+	if (!profile_) {
+		return out;
+	}
+	Dictionary phases;
+	Dictionary workers;
+	for (int phase = 0; phase < kPhaseCount; ++phase) {
+		const String name(kNames[phase]);
+		phases[name] = profile_us_[phase];
+		workers[name] = worker_us_[phase];
+	}
+	out["phases_us"] = phases;
+	out["worker_us"] = workers;
+	Dictionary pool;
+#if defined(OGS_PROFILING)
+	pool["threads"] = static_cast<int64_t>(pool_stats_.threads);
+	pool["chunks"] = static_cast<int64_t>(pool_stats_.chunks);
+	pool["idle_us"] = pool_stats_.idle_us;
+	pool["imbalance_us"] = pool_stats_.imbalance_us;
+	Dictionary counters;
+	for (const ogs::profile::CounterSample& sample :
+			ogs::profile::counter_samples()) {
+		if (sample.name != nullptr) {
+			counters[String(sample.name)] = sample.value;
+		}
+	}
+	out["counters"] = counters;
+	out["process_cpu_us"] =
+			static_cast<int64_t>(ogs::profile::process_cpu_us());
+#else
+	pool["threads"] = 0;
+	pool["chunks"] = 0;
+	pool["idle_us"] = 0.0;
+	pool["imbalance_us"] = 0.0;
+	out["counters"] = Dictionary();
+	out["process_cpu_us"] = 0;
+#endif
+	out["pool"] = pool;
+	Dictionary build;
+#ifdef NDEBUG
+	build["kind"] = "release";
+#else
+	build["kind"] = "debug";
+#endif
+#if defined(OGS_PROFILING)
+	build["profiling"] = true;
+#else
+	build["profiling"] = false;
+#endif
+	out["build"] = build;
+	Dictionary env;
+#if defined(OGS_PROFILING)
+	for (const auto& entry : ogs::profile::ogs_env()) {
+		env[String(entry.first.c_str())] = String(entry.second.c_str());
+	}
+#endif
+	out["env"] = env;
+	Dictionary world;
+	world["cities"] = static_cast<int64_t>(ws_.cities.size());
+	world["nations"] = static_cast<int64_t>(ws_.nation_table.names.size());
+	world["buildings"] = static_cast<int64_t>(ws_.buildings.size());
+	world["day0"] = 0;
+	out["world"] = world;
+	return out;
 }
 
 void EconomySim::set_sim_threads(int threads) {
@@ -1855,7 +1989,7 @@ Dictionary EconomySim::get_profile() const {
 		"fiscal_city_gov", "fiscal_equalize", "fiscal_groups",
 		"trade_food_prep", "trade_food_calc", "trade_food_settle",
 		"trade_goods_cand", "trade_goods_offers", "trade_goods_settle",
-		"trade_national", "services_external",
+		"trade_national", "trade_arb", "services_external",
 		"housing", "land_month", "fleet_day", "services_decisions", "ai", "ai_view",
 		"region", "migration", "social", "property", "agriculture", "storage",
 		"stock", "bank_crisis", "crisis", "power", "power_settle",

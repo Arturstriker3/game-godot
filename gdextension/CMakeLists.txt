@@ -180,11 +180,13 @@ target_link_libraries(economy_gdextension PRIVATE godot-cpp opengs_sim)
 #
 # Vale para os DOIS alvos: o perfil vive no núcleo (opengs_sim) e as macros de
 # escopo também aparecem na fachada.
-option(OGS_PROFILE_RELEASE "Liga o perfil por fase (OGS_PROFILING) no build Release" OFF)
-if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR OGS_PROFILE_RELEASE)
-    target_compile_definitions(opengs_sim PRIVATE OGS_PROFILING)
-    target_compile_definitions(economy_gdextension PRIVATE OGS_PROFILING)
-endif()
+# FASE 0 MT (docs/economy/parallel_sim.md sec 6): o perfil por fase entra em
+# Debug E Release. O custo quando desligado no runtime (`OGS_PROFILE` ausente /
+# `set_profiling(false)`) e so a checagem do toggle: nenhum relogio e lido e
+# nenhum contador e guardado. `OGS_PROFILE_RELEASE` fica por compatibilidade.
+option(OGS_PROFILE_RELEASE "Compatibilidade: o perfil agora entra em Debug e Release" ON)
+target_compile_definitions(opengs_sim PRIVATE OGS_PROFILING)
+target_compile_definitions(economy_gdextension PRIVATE OGS_PROFILING)
 
 get_target_property(WE_GODOTCPP_PLATFORM godot-cpp GODOTCPP_PLATFORM)
 get_target_property(WE_GODOTCPP_TARGET godot-cpp GODOTCPP_TARGET)

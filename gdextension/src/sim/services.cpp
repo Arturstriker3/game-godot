@@ -20,6 +20,7 @@
 
 namespace ogs {
 void SimCore::phase_services() {
+	OGS_SIM_PHASE_BEGIN();
 	// R6b (rework.services_demand): garante a transicao semeada antes do
 	// primeiro dia de servicos (serial, uma vez por mundo).
 	if (ws_.services_demand && !ws_.services_demand_ready) {
@@ -61,7 +62,7 @@ void SimCore::phase_services() {
 				savings_surplus_scratch[city_index]);
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseServices);
 
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {

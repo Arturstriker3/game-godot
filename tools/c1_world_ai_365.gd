@@ -583,6 +583,13 @@ var _prof_summary_us := 0
 ## slots do ÚLTIMO tick (Zone/lap sobrescrevem), então ler uma vez no fim e
 ## dividir pelos dias subreporta ~N×. Aqui cada dia é somado.
 var _phase_acc: Dictionary = {}
+# FASE 0 MT (docs/economy/parallel_sim.md sec 6): serie diaria JSONL por fase.
+# Vazio no uso normal; `--profile-jsonl=<path>` ou `OGS_PROFILE_JSONL` escolhe
+# o arquivo (default: <out>.profile.jsonl quando o perfil esta ligado).
+var _profile_jsonl := ""
+# FASE 0 MT (medicao): override de threads do pool (`--threads=N` /
+# OGS_C1_THREADS). 0/nada = o default historico do harness (1).
+var _sim_threads_override := 0
 var _cotton_farms: Dictionary = {}
 var _cotton_counts: Array = []
 var _cotton_prices: Array = []
@@ -684,6 +691,15 @@ func _init() -> void:
 		_r5_diag = OS.get_environment("OGS_C1_R5_DIAG") != "0"
 	if OS.get_environment("OGS_C1_PROFILE") != "":
 		_profile_on = OS.get_environment("OGS_C1_PROFILE") != "0"
+	# FASE 0 MT: `OGS_PROFILE=1` liga o perfil em Debug E Release e a serie
+	# diaria JSONL (o toggle do nucleo tambem le este ambiente).
+	if OS.get_environment("OGS_PROFILE") != "":
+		_profile_on = OS.get_environment("OGS_PROFILE") != "0"
+		_profile = _profile_on
+	if OS.get_environment("OGS_PROFILE_JSONL") != "":
+		_profile_jsonl = OS.get_environment("OGS_PROFILE_JSONL")
+	if OS.get_environment("OGS_C1_THREADS") != "":
+		_sim_threads_override = maxi(0, int(OS.get_environment("OGS_C1_THREADS")))
 	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
 		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 		_people_cohorts_set = true
@@ -923,9 +939,16 @@ func _init() -> void:
 		elif arg.begins_with("--r5-diag"):
 			_r5_diag = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+		elif arg.begins_with("--threads="):
+			_sim_threads_override = maxi(0, int(arg.split("=", true, 1)[1]))
+		elif arg.begins_with("--profile-jsonl="):
+			_profile_jsonl = arg.split("=", true, 1)[1]
+			_profile_on = true
+			_profile = true
 		elif arg.begins_with("--profile"):
 			_profile_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
+			_profile = _profile_on
 		elif arg.begins_with("--people-cohorts="):
 			_people_cohorts_on = arg.split("=", true, 1)[1] != "0"
 			_people_cohorts_set = true
@@ -2257,7 +2280,7 @@ func _make_world() -> Object:
 				% int(fi.get("nations", 0)))
 	sim.set_informality(_load(INFORMALITY_PATH))
 	sim.set_health_access(_load(HEALTH_ACCESS_PATH))
-	sim.set_sim_threads(1)
+	sim.set_sim_threads(_sim_threads_override if _sim_threads_override > 0 else 1)
 	var geo := GeoScript.new()
 	geo.load_data()
 	buildings = geo.resolve_initial_farms(buildings, cities)
@@ -2385,6 +2408,47 @@ func _make_world() -> Object:
 			% ["LIGADO" if _harvest_rate else "DESLIGADO",
 				1 if _harvest_rate else 0])
 	return sim
+
+
+## FASE 0 MT (parallel_sim.md sec 6): subfases que ja estao contidas no slot
+## pai (`trade` contem trade_*; `ai` contem ai_*; `services` contem
+## services_decisions; `fiscal` contem fiscal_*; `arrival` contem
+## arrival_transit). `phases_us` nao soma pai+filho.
+const PROFILE_NESTED_PHASES: Array[String] = [
+	"trade_food", "trade_food_buyers", "trade_goods", "trade_goods_loop",
+	"trade_food_prep", "trade_food_calc", "trade_food_settle",
+	"trade_goods_cand", "trade_goods_offers", "trade_goods_settle",
+	"trade_national", "trade_arb",
+	"ai_view", "ai_floor", "ai_prepare", "ai_supply_cache",
+	"ai_exposure_cache", "ai_groups", "ai_private", "ai_gov", "ai_storage",
+	"ai_refinery", "ai_loss_scan", "ai_forecast",
+	"services_decisions", "arrival_transit",
+	"fiscal_city_gov", "fiscal_equalize", "fiscal_groups",
+]
+
+func _profile_clean_phases(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: Variant in raw:
+		var name := String(key)
+		if PROFILE_NESTED_PHASES.has(name):
+			continue
+		out[name] = int(round(float(raw[key])))
+	return out
+
+func _profile_worker_phases(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: Variant in raw:
+		var value := int(round(float(raw[key])))
+		if value > 0:
+			out[String(key)] = value
+	return out
+
+func _sha256_text(text: String) -> String:
+	var ctx := HashingContext.new()
+	if ctx.start(HashingContext.HASH_SHA256) != OK:
+		return ""
+	ctx.update(text.to_utf8_buffer())
+	return ctx.finish().hex_encode()
 
 
 ## G2 (perf): custo por fase do nucleo (`get_profile`, µs acumulados) em µs/dia.
@@ -5299,6 +5363,35 @@ func _spread(values: Array) -> Dictionary:
 	}
 
 
+## Delta diário do invariante de conservação de dinheiro em TICKS. O núcleo
+## (`check_invariants`) compara em int64 com tolerância zero e só publica a
+## violação quando o delta é != 0 (`delta_ticks=`); sem violação de dinheiro
+## num dia aceito, o delta diário é 0 exato.
+func _invariant_money_delta_ticks(summary: Dictionary) -> int:
+	for violation: Variant in Array(summary.get("invariant_violations", [])):
+		var text := String(violation)
+		if not text.contains("dinheiro"):
+			continue
+		var marker := "delta_ticks="
+		var index := text.find(marker)
+		if index >= 0:
+			var tail := text.substr(index + marker.length())
+			return int(tail.get_slice(" ", 0))
+	return 0
+
+
+## Ulp binary64 na magnitude de `units` (unidades), convertido para ticks
+## (1 unidade = 1e4 ticks). É o piso do ruído híbrido da lista em double —
+## em ~6,5e9 unidades dá ~0,0095 tick, o `tick_resid` do `[audit-trace]` —
+## diagnóstico de representação, não erro de conservação.
+func _money_ulp_ticks(units: float) -> float:
+	var magnitude := absf(units)
+	if magnitude <= 0.0 or not is_finite(magnitude):
+		return 0.0
+	var exponent := int(floor(log(magnitude) / log(2.0)))
+	return pow(2.0, float(exponent - 52)) * 10000.0
+
+
 func _balance_report(sim: Object, status: Dictionary) -> Dictionary:
 	if not sim.has_method("get_balance_status"):
 		# Build sem a C1 (A/B): o resto do harness continua comparável.
@@ -5419,6 +5512,10 @@ func _run() -> void:
 	_cotton_index = _products.find("cotton")
 	if _profile and sim.has_method("set_profiling"):
 		sim.set_profiling(true)
+	# FASE 0 MT: liga o perfil (OGS_PROFILE/--profile) depois do boot.
+	var _prof_active: bool = _profile_on or _profile
+	if _prof_active and sim.has_method("set_profiling"):
+		sim.set_profiling(true)
 	if _fx_seed_days > 0 and sim.has_method("seed_central_bank_reserves"):
 		# C2b2 (D-106): o cenário funda as reservas DEPOIS de 30 dias de comércio
 		# (no dia 0 não há importação medida); o laço abaixo faz a chamada.
@@ -5441,6 +5538,11 @@ func _run() -> void:
 	var food_history: Array = []
 	var violation_count := 0
 	var violation_samples: Array = []
+	# Relatório: série diária do delta do invariante de conservação em TICKS
+	# (tolerância zero no núcleo; 0 exato quando o dia passa). O ruído híbrido
+	# em double (`[audit-trace]` ~0,0095 tick) fica só como diagnóstico.
+	var invariant_daily_ticks: Array = []
+	var invariant_daily_max_abs := 0
 	var stalled := 0
 	var same_day_retries := 0
 	# Drift honesto: `drift_cumulative` e' o pico do acumulado contra o dia 0;
@@ -5495,7 +5597,51 @@ func _run() -> void:
 	var oil_reports: Dictionary = {}
 	_load_goods_meta()
 
+	# FASE 0 MT: abre o JSONL da serie diaria e guarda os metadados da rodada.
+	var _prof_jsonl_file: FileAccess = null
+	var _prof_build: Dictionary = {}
+	var _prof_env: Dictionary = {}
+	var _prof_world: Dictionary = {}
+	var _prof_prev_cpu := 0.0
+	var _prof_wall_total := 0.0
+	var _prof_cpu_total := 0.0
+	var _prof_phases_total: Dictionary = {}
+	var _prof_worker_total: Dictionary = {}
+	var _prof_pool_total: Dictionary = {
+		"threads": 0, "chunks": 0, "idle_us": 0.0, "imbalance_us": 0.0,
+	}
+	var _prof_days_emitted := 0
+	var _prof_detail_supported: bool = sim.has_method("get_profile_detail")
+	if _prof_active:
+		if _prof_detail_supported:
+			if _profile_jsonl.is_empty():
+				_profile_jsonl = _out.get_basename() + ".profile.jsonl"
+			var _detail0: Dictionary = sim.get_profile_detail()
+			_prof_build = _detail0.get("build", {})
+			_prof_env = _detail0.get("env", {})
+			_prof_world = _detail0.get("world", {})
+			_prof_prev_cpu = float(sim.get_process_cpu_us()) \
+				if sim.has_method("get_process_cpu_us") \
+				else float(_detail0.get("process_cpu_us", 0.0))
+			var _dll_path := \
+				"res://gdextension/bin/economy_gdextension.windows.template_debug.x86_64.dll"
+			if not FileAccess.file_exists(_dll_path):
+				_dll_path = \
+					"res://gdextension/bin/economy_gdextension.windows.template_release.x86_64.dll"
+			_prof_build["dll_sha256"] = \
+				FileAccess.get_sha256(_dll_path) if FileAccess.file_exists(_dll_path) else ""
+			_prof_jsonl_file = FileAccess.open(_profile_jsonl, FileAccess.WRITE)
+			if _prof_jsonl_file == null:
+				push_error("[c1] nao abriu JSONL de perfil: " + _profile_jsonl)
+			print("[c1] perfil FASE 0 MT: jsonl=%s build=%s"
+				% [_profile_jsonl, str(_prof_build)])
+		else:
+			push_warning("[c1] get_profile_detail ausente na DLL; "
+				+ "serie diaria de perfil indisponivel")
+
 	for day in _days:
+		var _day_wall_start := Time.get_ticks_usec() if _prof_active else 0
+		var _day_detail: Dictionary = {}
 		if _fx_seed_days > 0 and day == 30:
 			# Câmbio: as reservas do cenário são 30 dias da importação MEDIDA do
 			# mundo (dia 30; no dia 0 não há comércio).
@@ -5519,7 +5665,16 @@ func _run() -> void:
 			summary = sim.tick_day()
 			if _profile:
 				_prof_tick_us += Time.get_ticks_usec() - _tick_start
-		if _profile:
+		if _prof_active:
+			if _prof_detail_supported:
+				_day_detail = sim.get_profile_detail()
+			var _day_phases_acc: Dictionary = _day_detail.get("phases_us", {})
+			if _day_phases_acc.is_empty() and _profile:
+				_day_phases_acc = sim.get_profile()
+			for key: Variant in _day_phases_acc:
+				_phase_acc[key] = float(_phase_acc.get(key, 0.0)) \
+					+ float(_day_phases_acc[key])
+		elif _profile:
 			var day_profile: Dictionary = sim.get_profile()
 			for key: Variant in day_profile:
 				_phase_acc[key] = float(_phase_acc.get(key, 0.0)) \
@@ -5537,7 +5692,12 @@ func _run() -> void:
 				violation_samples.append("dia %d: %s"
 					% [day + 1, String(violation)])
 		var day_now := int(summary.get("day", 0))
+		var day_invariant_ticks := _invariant_money_delta_ticks(tick_summary)
 		_group_probe_row(sim, day_now)
+		if day_now > day_before:
+			invariant_daily_ticks.append(day_invariant_ticks)
+			invariant_daily_max_abs = maxi(invariant_daily_max_abs,
+				absi(day_invariant_ticks))
 		if day_now <= day_before:
 			stalled += 1
 			same_day_retries += 1
@@ -5772,6 +5932,67 @@ func _run() -> void:
 		# Calibração pré-C6 (D-113): trajetória monetária mensal (mediana/p10/p90).
 		if MONETARY_SAMPLE_DAYS.has(day_now):
 			monetary_timeline.append(_monetary_timeline_row(sim, day_now))
+		# FASE 0 MT: linha JSONL do dia (fases, worker_us, pool, CPU x parede).
+		if _prof_active and _prof_jsonl_file != null and _prof_detail_supported:
+			var _cpu_now := float(sim.get_process_cpu_us()) \
+				if sim.has_method("get_process_cpu_us") \
+				else float(_day_detail.get("process_cpu_us", 0.0))
+			var _cpu_day := maxf(0.0, _cpu_now - _prof_prev_cpu)
+			_prof_prev_cpu = _cpu_now
+			var _wall_day := float(Time.get_ticks_usec() - _day_wall_start)
+			var _phases_day := _profile_clean_phases(
+				_day_detail.get("phases_us", {}))
+			var _worker_day := _profile_worker_phases(
+				_day_detail.get("worker_us", {}))
+			var _counters_day: Dictionary = _day_detail.get("counters", {})
+			var _pool_raw: Dictionary = _day_detail.get("pool", {})
+			var _pool_day := {
+				"threads": int(_pool_raw.get("threads", 0)),
+				"chunks": int(_pool_raw.get("chunks", 0)),
+				"idle_us": int(round(float(_pool_raw.get("idle_us", 0.0)))),
+				"imbalance_us": int(round(
+					float(_pool_raw.get("imbalance_us", 0.0)))),
+			}
+			var _row := {
+				"type": "day",
+				"day": day_now,
+				"wall_us": int(round(_wall_day)),
+				"cpu_us": int(round(_cpu_day)),
+				"tick_us_total": int(round(
+					float(_counters_day.get("tick_us_total", 0.0)))),
+				"tick_us_core": int(round(
+					float(_counters_day.get("tick_us_core", 0.0)))),
+				"tick_us_ai": int(round(
+					float(_counters_day.get("tick_us_ai", 0.0)))),
+				"tick_us_status": int(round(
+					float(_counters_day.get("tick_us_status", 0.0)))),
+				"phases_us": _phases_day,
+				"worker_us": _worker_day,
+				"pool": _pool_day,
+				"build": _prof_build,
+				"env": _prof_env,
+				"world": _prof_world,
+			}
+			_prof_jsonl_file.store_line(JSON.stringify(_row))
+			_prof_days_emitted += 1
+			_prof_wall_total += _wall_day
+			_prof_cpu_total += _cpu_day
+			for key: Variant in _phases_day:
+				_prof_phases_total[key] = \
+					float(_prof_phases_total.get(key, 0.0)) \
+					+ float(_phases_day[key])
+			for key: Variant in _worker_day:
+				_prof_worker_total[key] = \
+					float(_prof_worker_total.get(key, 0.0)) \
+					+ float(_worker_day[key])
+			_prof_pool_total["threads"] = _pool_day["threads"]
+			_prof_pool_total["chunks"] = \
+				int(_prof_pool_total.get("chunks", 0)) + _pool_day["chunks"]
+			_prof_pool_total["idle_us"] = \
+				float(_prof_pool_total.get("idle_us", 0.0)) + _pool_day["idle_us"]
+			_prof_pool_total["imbalance_us"] = \
+				float(_prof_pool_total.get("imbalance_us", 0.0)) \
+				+ _pool_day["imbalance_us"]
 		if int(day_now) % 30 == 0 or day == _days - 1:
 			print("[c1] progresso dia %d/%d t=%.1fs"
 				% [int(day_now), _days,
@@ -5779,6 +6000,7 @@ func _run() -> void:
 
 	var status_final: Dictionary = sim.get_status()
 	var money_end := float(status_final.get("money_total", 0.0))
+	var hybrid_residue_diag_ulp_ticks := _money_ulp_ticks(money_end)
 	# D-131 (medicao): fecha a identidade do contador bancario ao fim do run.
 	# `bank_money_delta_total` = inicial + sum(serie diaria) + posttick. O
 	# posttick foi medido dia a dia (incremento do contador - bank_money_today);
@@ -5877,7 +6099,7 @@ func _run() -> void:
 		# Perfil por fase (µs acumulados); vazio sem `--profile`.
 		"profile": (sim.get_profile()
 			if (_profile_on and sim.has_method("get_profile")) else {}),
-		"threads": 1,
+		"threads": _sim_threads_override if _sim_threads_override > 0 else 1,
 		"property": _property,
 		"final_day": int(status_final.get("day", 0)),
 		"stalled_days": stalled,
@@ -5909,6 +6131,13 @@ func _run() -> void:
 		# DEPRECATED (mantido 1 versao): alias de `drift_cumulative` com o
 		# rotulo errado. Use `drift_cumulative` / `drift_daily_max`.
 		"max_daily_drift": drift_cumulative,
+		# Relatório (promessa ao dono): resíduo principal = delta diário do
+		# invariante de conservação em TICKS (tolerância zero; 0 exato quando
+		# passa). O ruído híbrido em double fica só como diagnóstico.
+		"invariant_daily_delta_ticks": invariant_daily_ticks,
+		"invariant_daily_delta_ticks_max_abs": invariant_daily_max_abs,
+		"hybrid_residue_diag_ulp_ticks": hybrid_residue_diag_ulp_ticks,
+		"hybrid_residue_diag_note": "ulp binary64 de money_total; nao e erro de conservacao",
 		# R6a Leva 3: as duas bandas lado a lado. `food_gate` é a banda velha
 		# (dias 1..N), preservada para comparabilidade; `food_gate_v2` é a banda
 		# nova (dias 2..N). A manchete (`portão=`/`food_chain`) segue o modo.
@@ -6036,6 +6265,9 @@ func _run() -> void:
 		out["profile"]["harness_summary_us_per_day"] = \
 			float(_prof_summary_us) / float(maxi(1, _days))
 		out["profile"]["perf_path"] = _perf_path
+	# FASE 0 MT: caminho da serie diaria JSONL (quando o perfil foi ligado).
+	if _prof_active and _prof_detail_supported:
+		out["profile_jsonl"] = _profile_jsonl
 	# R2a (rework.banks): retratos d0/30/60/90/fim (capital, seed_scale,
 	# funding, claim, adequacao e PIB anualizado por nacao). So com
 	# `--banks-diag`: sem a flag o JSON e exatamente o de antes.
@@ -6075,6 +6307,45 @@ func _run() -> void:
 			% [bank_money_posttick_min, bank_money_last_day])
 		quit(1)
 		return
+	# FASE 0 MT: linha de resumo do JSONL (totais, hashes e metadados).
+	if _prof_active and _prof_jsonl_file != null and _prof_detail_supported:
+		var _hash_block := {
+			"trajectory_sha256": trajectory,
+			"save_sha256": "",
+			"status_sha256": _sha256_text(JSON.stringify(status_final)),
+		}
+		if sim.has_method("to_snapshot"):
+			_hash_block["save_sha256"] = \
+				_sha256_text(JSON.stringify(sim.to_snapshot()))
+		var _denom := float(maxi(1, _prof_days_emitted))
+		var _phases_per_day: Dictionary = {}
+		for key: Variant in _prof_phases_total:
+			_phases_per_day[key] = \
+				float(_prof_phases_total[key]) / _denom
+		var _worker_per_day: Dictionary = {}
+		for key: Variant in _prof_worker_total:
+			_worker_per_day[key] = \
+				float(_prof_worker_total[key]) / _denom
+		var _summary := {
+			"type": "summary",
+			"days": _prof_days_emitted,
+			"wall_us_total": int(round(_prof_wall_total)),
+			"wall_us_per_day": int(round(_prof_wall_total / _denom)),
+			"cpu_us_total": int(round(_prof_cpu_total)),
+			"cpu_us_per_day": int(round(_prof_cpu_total / _denom)),
+			"phases_us_per_day": _phases_per_day,
+			"worker_us_per_day": _worker_per_day,
+			"pool": _prof_pool_total,
+			"build": _prof_build,
+			"env": _prof_env,
+			"world": _prof_world,
+			"hash": _hash_block,
+		}
+		_prof_jsonl_file.store_line(JSON.stringify(_summary))
+		_prof_jsonl_file.close()
+		_prof_jsonl_file = null
+		print("[c1] perfil FASE 0 MT: jsonl=%s dias=%d"
+			% [_profile_jsonl, _prof_days_emitted])
 	var file := FileAccess.open(_out, FileAccess.WRITE)
 	if file == null:
 		print("[c1] FALHA: não escreveu " + _out)
@@ -6084,9 +6355,10 @@ func _run() -> void:
 	var recon_label := "n/d"
 	if _r3_diag:
 		recon_label = "ok" if bank_money_reconcile_ok else "NAO"
-	print("[c1] dias=%d falências=%d violações=%d travados=%d drift=%.6f "
-		% [_days, int(out["bankruptcies"]), violation_count, stalled,
-			float(out["drift"])]
+	print("[c1] dias=%d falências=%d violações=%d travados=%d "
+		% [_days, int(out["bankruptcies"]), violation_count, stalled]
+		+ "residuo_inv_ticks=%d drift=%.6f "
+		% [invariant_daily_max_abs, float(out["drift"])]
 		+ "drift_cum=%.6f drift_dia_max=%.6f banco(recon=%s serie=%.6f "
 		% [float(out["drift_cumulative"]), float(out["drift_daily_max"]),
 			recon_label, bank_money_series_sum]
@@ -6094,6 +6366,13 @@ func _run() -> void:
 		% [bank_money_posttick_total, int(food["below_gate"]),
 			int(food["nations"]), float(food["median"]),
 			String(out["trajectory_sha256"]).substr(0, 8)])
+	print("[c1] residuo principal (invariante ticks): max_abs_dia=%d "
+		% invariant_daily_max_abs
+		+ "serie=%s (tolerancia zero; violacoes=%d)"
+		% [str(invariant_daily_ticks), violation_count])
+	print("[c1] diagnostico residuo hibrido (ulp binary64 de money_total; "
+		+ "nao e erro de conservacao): ulp_ticks=%.6f"
+		% hybrid_residue_diag_ulp_ticks)
 	var gate_window_label := "dias 2..N" if _food_gate_mode == "v2" \
 		else "dias 1..N (legado)"
 	print("[c1] gate R6a: modo=%s limiar=%.3f janela=%s | v2 abaixo=%d/%d "

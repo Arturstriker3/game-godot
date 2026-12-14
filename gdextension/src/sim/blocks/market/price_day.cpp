@@ -36,6 +36,7 @@ double SimCore::price_demand_scale(double price, double base,
 }
 
 void SimCore::phase_prices() {
+	OGS_SIM_PHASE_BEGIN();
 	// 8. Preços reagem a estoque, oferta, demanda e custo de produção.
 	// S16: a regra de preço é independente por cidade (escreve só nos mercados
 	// da própria cidade; lê só dados globais imutáveis no dia) — sem acumulador
@@ -204,7 +205,7 @@ void SimCore::phase_prices() {
 			}
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhasePrices);
 
 	OGS_SIM_PHASE_LAP(kPhasePrices);
 }

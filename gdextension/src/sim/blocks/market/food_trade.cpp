@@ -652,7 +652,7 @@ void SimCore::trade_food() {
 					return left.unit_cost_per_ge < right.unit_cost_per_ge;
 				});
 		}
-	});
+	}, kPhaseTradeFoodCalc);
 	}
 
 	{

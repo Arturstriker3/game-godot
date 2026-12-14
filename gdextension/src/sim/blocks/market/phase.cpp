@@ -10,6 +10,7 @@
 namespace ogs {
 
 void SimCore::phase_trade() {
+	OGS_SIM_PHASE_BEGIN();
 	trade_food();
 	trade_goods();
 	// R4b-1 (D10/C2): ULTIMO passo de `phase_trade`, depois de TODO o

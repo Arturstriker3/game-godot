@@ -17,6 +17,7 @@
 
 namespace ogs {
 void SimCore::phase_fx() {
+	OGS_SIM_PHASE_BEGIN();
 	// 9c. Câmbio dinâmico: a balança comercial do dia move as moedas float
 	// dentro da banda (déficit desvaloriza, superávit valoriza). Não cria nem
 	// destrói dinheiro: só muda a taxa usada na próxima decisão de compra.

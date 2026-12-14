@@ -12,6 +12,7 @@
 
 namespace ogs {
 void SimCore::phase_raw() {
+	OGS_SIM_PHASE_BEGIN();
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): o resto do mundo
 	// compra ao preço do mercado até um TETO de demanda externa por cidade
 	// (external_demand), declarado pelo GeographyService como a participação da
@@ -98,7 +99,7 @@ void SimCore::phase_raw() {
 			}
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseRaw);
 
 	// Redução serial em ordem crescente de cidade e de produto (a ordem do
 	// loop serial original).
