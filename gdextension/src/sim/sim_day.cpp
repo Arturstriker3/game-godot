@@ -52,6 +52,27 @@ void tick_day(WorldState& ws, SimCore& core) {
 					- std::max(0.0, port_to_double(city.government_budget)))
 				+ (city.regional_budget_open_works - works_now);
 		}
+		// D-139 (leva 4): contadores do orcamento regional em TICKS inteiros.
+		// Caca de conservacao: uma despesa do contador (contador nao e' dinheiro)
+		// credita a contraparte no ato, entao o dinheiro criado e' exatamente a
+		// QUEDA do contador; a receita publica e' a ALTA. O pagamento direto do
+		// Tesouro pelo contador (retail) reduz o contador E a abertura.
+		// Logo `audit + (servicos + obras) - abertura` e' INVARIANTE em toda
+		// fase conservada (inclusive na reconciliacao, que move a abertura para
+		// o contador): o intervalo com derivada != 0 nomeia o sitio que nao
+		// fecha a troca.
+		std::int64_t counter_services = 0;
+		std::int64_t counter_works = 0;
+		double open_units = 0.0;
+		for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+			counter_services += ws.cities[ci].government_budget.ticks;
+			open_units += ws.cities[ci].regional_budget_open_services;
+			if (ci < ws.city_gov.size()) {
+				counter_works += ws.city_gov[ci].cash.ticks;
+			}
+		}
+		const std::int64_t open_ticks = static_cast<std::int64_t>(
+			std::llround(open_units * static_cast<double>(kMoneyScale)));
 		const double treasury = ws.national_treasury
 			? treasury::total_balance(ws) : 0.0;
 		const double resid = core.money_total() - pending
@@ -80,6 +101,16 @@ void tick_day(WorldState& ws, SimCore& core) {
 			" tick_resid=%.6f\n",
 			ws.day, name, audit, audit_resid,
 			audit_resid * 10000.0);
+		// D-139 (leva 4): serie EXATA (int64) dos contadores publicos e do
+		// audit. So' leitura; nenhum numero do dia muda.
+		const SimCore::AuditTicks exact = core.audit_money_ticks(false);
+		std::fprintf(stdout,
+			"[counter-trace] day=%d tick=%s services=%lld works=%lld"
+			" open=%lld audit_ticks=%lld\n",
+			ws.day, name, static_cast<long long>(counter_services),
+			static_cast<long long>(counter_works),
+			static_cast<long long>(open_ticks),
+			static_cast<long long>(exact.ticks));
 		core.debug_money_buckets(name);
 		// D-139: atribuicao EXATA por fase (ticks inteiros + fracao sub-tick
 		// das contas `double`) com o dinheiro "em voo" somado.

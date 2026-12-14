@@ -199,6 +199,38 @@ TEST_CASE("FB2: funding de caixa conserva o dinheiro e cria a expansao") {
 	CHECK(city.industry_investment_capex_total == Approx(capital));
 }
 
+TEST_CASE("D-139 (leva 4): poupanca do funding industrial entra no fundo da obra") {
+	// O funding industrial usa caixa -> poupanca -> credito. A poupanca
+	// debitada das familias tem de virar orcamento da obra: antes o debito
+	// era executado e ninguem recebia (dinheiro DESTRUIDO; sonda 8 d: -4
+	// ticks em LSO-MAP no dia 7 e -2 em CAN-HAP no dia 8).
+	ogs::test::PocketWorld world;
+	enable_industry(world);
+	ogs::Building* factory = add_factory(world, "AGRA_FACTORY", "AGRA",
+		"planks", 10.0);
+	ogs::City& city = world.ws.cities[0];
+	// Populacao zero: a reserva alimentar (que a poupanca preserva) e' nula,
+	// entao o excedente que financia a obra e' a poupanca inteira.
+	city.simulation_population = 0.0;
+	city.firm_cash = ogs::port_to_money(1000.0);
+	city.pop.savings = ogs::port_to_money(5000.0);
+	const double savings_before = ogs::port_to_double(city.pop.savings);
+	const double before = world.core.money_total();
+	world.core.industry_start_project(city, static_cast<int>(
+		factory - world.ws.buildings.data()), 10.0, 6000.0);
+	REQUIRE(world.ws.construction_projects.size() == 1);
+	const ogs::ConstructionProject& project =
+		world.ws.construction_projects.back();
+	const double savings_paid =
+		savings_before - ogs::port_to_double(city.pop.savings);
+	REQUIRE(savings_paid > 0.0);
+	// Orcamento = caixa do dono + poupanca das familias (o capital inteiro).
+	CHECK(ogs::port_to_double(project.total_cost)
+		== Approx(1000.0 + savings_paid).epsilon(1e-9));
+	// Cada pagador debitou o que a obra recebeu: nada criado/destruido.
+	CHECK(world.core.money_total() == Approx(before).epsilon(1e-9));
+}
+
 TEST_CASE("FB2: funding sem caixa/banco nao cria ativo nem dinheiro") {
 	ogs::test::PocketWorld world(false);
 	enable_industry(world);

@@ -1425,6 +1425,25 @@ void SimCore::phase_accounting() {
 		City& city = ws_.cities[city_index];
 		const double city_audit_before =
 			accounting_trace ? audit_money_total() : 0.0;
+		const std::int64_t city_counter_before = accounting_trace
+			? city.government_budget.ticks
+				+ (city_index < ws_.city_gov.size()
+					? ws_.city_gov[city_index].cash.ticks : 0)
+			: 0;
+		// D-139 (leva 4): marcos EXATOS (int64) da fase por cidade. So'
+		// leitura; localiza o sub-bloco que nao fecha a troca de dinheiro.
+		const std::int64_t city_audit_ticks_before = accounting_trace
+			? audit_money_ticks(false).ticks : 0;
+		const auto acct_mark = [&](const char* mark) {
+			if (!accounting_trace) {
+				return;
+			}
+			const std::int64_t now = audit_money_ticks(false).ticks;
+			std::fprintf(stdout,
+				"[acct-mark] day=%d city=%s mark=%s delta_ticks=%lld\n",
+				ws_.day, city.id.c_str(), mark,
+				static_cast<long long>(now - city_audit_ticks_before));
+		};
 		const std::vector<int>& local_buildings =
 			ws_.buildings_by_city[city_index];
 		std::array<double, kMaxProducts> capacity_by_output{};
@@ -1511,6 +1530,7 @@ void SimCore::phase_accounting() {
 					building.maintenance_cost_today));
 			building.profit = building.revenue - building.costs;
 		}
+		acct_mark("book");
 		// Planta estratégica (bootstrap industrial §12.3): enquanto a demanda
 		// final não existe (F3), o governo cobre o prejuízo da planta de
 		// referência em vez de deixá-la fechar. Transferência explícita
@@ -1580,6 +1600,7 @@ void SimCore::phase_accounting() {
 			building.royalty_paid = moved;
 			city.government_budget += moved;
 		}
+		acct_mark("royalty");
 
 		// A receita de serviços inclui consumo das famílias, opex empresarial,
 		// frete e construção: são serviços domésticos, não importações. F8 soma
@@ -1662,6 +1683,7 @@ void SimCore::phase_accounting() {
 				row[1], row[2], city, firm_surplus);
 		}
 		firm_surplus = std::max(0.0, city.firm_liquidity() - firm_target);
+		acct_mark("groups");
 		double industry_depreciation = 0.0;
 		if (ws_.investment_endogenous
 				&& ws_.investment_endogenous_industry) {
@@ -1767,6 +1789,7 @@ void SimCore::phase_accounting() {
 		// debitado (mesmos ticks), sem segunda quantizacao.
 		city.capital_income_next += firm_parts[0] + service_dist_money;
 		city.gdp = value_added + city.service_revenue;
+		acct_mark("dist");
 
 		// Comportamento das empresas: prejuízo persistente reduz a produção;
 		// demanda acima da capacidade com lucro permite expansão.
@@ -1948,11 +1971,21 @@ void SimCore::phase_accounting() {
 			}
 		}
 		if (accounting_trace) {
+			acct_mark("industry");
 			const double city_delta =
 				(audit_money_total() - city_audit_before) * 10000.0;
+			const std::int64_t city_counter_after =
+				city.government_budget.ticks
+				+ (city_index < ws_.city_gov.size()
+					? ws_.city_gov[city_index].cash.ticks : 0);
+			const std::int64_t counter_delta =
+				city_counter_after - city_counter_before;
 			std::fprintf(stdout,
-				"[accounting-trace] day=%d city=%s delta_ticks=%.4f\n",
-				ws_.day, city.id.c_str(), city_delta);
+				"[accounting-trace] day=%d city=%s delta_ticks=%.4f"
+				" counter_ticks=%lld resid_ticks=%.4f\n",
+				ws_.day, city.id.c_str(), city_delta,
+				static_cast<long long>(counter_delta),
+				city_delta + static_cast<double>(counter_delta));
 		}
 	}
 
