@@ -48,7 +48,7 @@ double covered(const Bank& bank, double claim) {
 	if (funding <= kEps) {
 		return 0.0;
 	}
-	const double cash = std::max(0.0, bank.cash);
+	const double cash = std::max(0.0, port_to_double(bank.cash));
 	return std::min(claim, cash * std::min(1.0, claim / funding));
 }
 
@@ -56,7 +56,8 @@ double covered(const Bank& bank, double claim) {
 // o sinal da C6. Nao bloqueia/adia o pagamento (contrato 4.3/4.4: "nao
 // bloqueia o pagamento, registra"); conta no maximo uma violacao por dia.
 void signal_liquidity(WorldState& ws, Bank& bank) {
-	if (bank.cash + kEps >= bank::liquidity_floor(ws, bank)) {
+	if (port_to_double(bank.cash) + kEps
+			>= bank::liquidity_floor(ws, bank)) {
 		return;
 	}
 	if (bank.last_liquidity_floor_breach_day == ws.day) {
@@ -133,7 +134,7 @@ double withdraw_city(WorldState& ws, City& city, bool firm, double want) {
 		if (claim.ticks < 0) {
 			claim = Money{};
 		}
-		bank->cash = std::max(0.0, bank->cash - paid_units);
+		bank->cash = std::max(Money{}, bank->cash - ticks);
 		bank->deposits_funding -= ticks;
 		if (bank->deposits_funding.ticks < 0) {
 			bank->deposits_funding = Money{};
@@ -176,7 +177,7 @@ double withdraw_group(WorldState& ws, Group& group, double want) {
 	if (group.bank_deposit.ticks < 0) {
 		group.bank_deposit = Money{};
 	}
-	bank->cash = std::max(0.0, bank->cash - paid_units);
+	bank->cash = std::max(Money{}, bank->cash - ticks);
 	bank->deposits_funding -= ticks;
 	if (bank->deposits_funding.ticks < 0) {
 		bank->deposits_funding = Money{};

@@ -613,7 +613,7 @@ double pay_dividends(WorldState& ws) {
 			if (amount > 0.0) {
 				const Money part = take_part(amount);
 				if (part.ticks > 0) {
-					bank_row->second.cash += port_to_double(part);
+					bank_row->second.cash += part;
 					credited += part;
 				}
 			}

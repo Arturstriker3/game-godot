@@ -375,8 +375,8 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	REQUIRE(!world.ws.groups.empty());
 	world.ws.groups[0].cash = ogs::port_to_money(43.0);
 	REQUIRE(!world.ws.banks.empty());
-	world.ws.banks.begin()->second.cash = 47.0;
-	world.ws.deposit_insurance["XGS"].fund = 59.0;
+	world.ws.banks.begin()->second.cash = ogs::port_to_money(47.0);
+	world.ws.deposit_insurance["XGS"].fund = ogs::port_to_money(59.0);
 	world.ws.construction_projects.push_back(ogs::ConstructionProject{});
 	world.ws.construction_projects.back().reserved =
 		ogs::port_to_money(53.0);
@@ -422,6 +422,50 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	// helper acima normaliza INT/1e4 para comparar com o agregado `double` do
 	// nucleo; a identidade continua sendo o detector de folha esquecida.
 	CHECK(manifest_total == Approx(world.core.money_total()).epsilon(1e-9));
+}
+
+TEST_CASE("save/dinheiro: banks.cash e deposit_insurance.fund saem INT e voltam exatos (D-139 leva 3)") {
+	ogs::test::PocketWorld source;
+	REQUIRE(!source.ws.banks.empty());
+	ogs::Bank& bank = source.ws.banks.begin()->second;
+	// Valores nao multiplos de unidade: 1.234.567 ticks e 7.654.321 ticks.
+	bank.cash = ogs::Money::from_ticks(1234567);
+	source.ws.deposit_insurance["XGS"].fund = ogs::Money::from_ticks(7654321);
+
+	const save::Value document = pocket_document(source);
+	std::vector<Leaf> leaves;
+	collect_leaves(document, "", leaves);
+	const save::Value* cash_leaf = nullptr;
+	const save::Value* fund_leaf = nullptr;
+	for (const Leaf& leaf : leaves) {
+		if (leaf.path.rfind("banks.banks.", 0) == 0
+				&& ends_with(leaf.path, ".cash")) {
+			cash_leaf = leaf.value;
+		}
+		if (leaf.path.rfind("bank_crisis.funds.", 0) == 0
+				&& ends_with(leaf.path, ".fund")) {
+			fund_leaf = leaf.value;
+		}
+	}
+	REQUIRE(cash_leaf != nullptr);
+	REQUIRE(fund_leaf != nullptr);
+	// A folha `cash` do manifesto e' escrita por `money_to_save`: INT em
+	// TICKS, nao FLOAT em unidades.
+	CHECK(cash_leaf->get_type() == save::Value::INT);
+	CHECK(fund_leaf->get_type() == save::Value::INT);
+	CHECK(static_cast<long long>(*cash_leaf) == 1234567);
+	CHECK(static_cast<long long>(*fund_leaf) == 7654321);
+
+	ogs::test::PocketWorld target;
+	REQUIRE(target.ws.active);
+	save::from_value(target.ws, target.core, document);
+	CHECK(target.ws.active);
+	CHECK(save::money_load_diagnostics().errors == 0);
+	REQUIRE(target.ws.banks.count(bank.id) == 1);
+	CHECK(target.ws.banks.at(bank.id).cash.ticks == 1234567);
+	REQUIRE(target.ws.deposit_insurance.count("XGS") == 1);
+	CHECK(target.ws.deposit_insurance.at("XGS").fund.ticks == 7654321);
+	CHECK(target.core.money_total() == Approx(source.core.money_total()));
 }
 
 TEST_CASE("money_paths_complete: toda folha escrita por money_to_save esta no manifesto (E2)") {

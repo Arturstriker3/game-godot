@@ -119,7 +119,7 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 		int version);
 void read_tariffs(WorldState& ws, SimCore& core, const Dictionary& data);
 void read_stock(WorldState& ws, const Dictionary& data);
-void read_bank_crisis(WorldState& ws, const Dictionary& data);
+void read_bank_crisis(WorldState& ws, const Dictionary& data, int version);
 
 } // namespace finance
 

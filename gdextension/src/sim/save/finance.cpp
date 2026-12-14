@@ -285,7 +285,7 @@ void write(Dictionary& data, const WorldState& ws) {
 			entry["arrears"] = bank.arrears;
 			money_to_save(entry["deposits"], bank.deposits);
 			entry["bc_borrowing"] = bank.bc_borrowing;
-			entry["cash"] = bank.cash;
+			money_to_save(entry["cash"], bank.cash);
 			money_to_save(entry["capital"], bank.capital);
 			entry["interest_income"] = bank.interest_income;
 			entry["interest_expense"] = bank.interest_expense;
@@ -395,7 +395,7 @@ void write(Dictionary& data, const WorldState& ws) {
 		Dictionary funds = make_object();
 		for (const auto& fund_row : ws.deposit_insurance) {
 			Dictionary entry = make_object();
-			entry["fund"] = fund_row.second.fund;
+			money_to_save(entry["fund"], fund_row.second.fund);
 			entry["premiums"] = fund_row.second.premiums;
 			entry["payouts"] = fund_row.second.payouts;
 			entry["last_payout_day"] = fund_row.second.last_payout_day;
@@ -932,7 +932,11 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 				}
 				bank.bc_borrowing = std::max(0.0,
 					double(row.get("bc_borrowing", 0.0)));
-				bank.cash = std::max(0.0, double(row.get("cash", 0.0)));
+				if (!money_from_save(row.get("cash", 0), version,
+						"banks.banks.*.cash", bank.cash)) {
+					bank.cash = Money{};
+				}
+				bank.cash = std::max(Money{}, bank.cash);
 				if (!money_from_save(row.get("capital", 0), version,
 						"banks.banks.*.capital", bank.capital)) {
 					bank.capital = Money{};
@@ -1137,7 +1141,7 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 					bank.loans = port_to_money(l);
 					bank.arrears = a;
 					bank.bc_borrowing = b;
-					bank.cash = c;
+					bank.cash = port_to_money(c);
 					bank.capital = port_to_money(k);
 					bank.interest_income = i;
 					bank.interest_expense = e;
@@ -1326,7 +1330,7 @@ void read_stock(WorldState& ws, const Dictionary& data) {
 	}
 }
 
-void read_bank_crisis(WorldState& ws, const Dictionary& data) {
+void read_bank_crisis(WorldState& ws, const Dictionary& data, int version) {
 	// C6 (v34/D-114) - CRISE BANCARIA. v33 e anteriores chegam SEM o bloco:
 	// `bank_crisis::after_load` inicia os bancos calmos (confianca 1,0), fundo
 	// 0 e nenhum evento. O policy salvo e' regra (0 = default declarado).
@@ -1406,8 +1410,11 @@ void read_bank_crisis(WorldState& ws, const Dictionary& data) {
 				}
 				const Dictionary& row = row_entry.second;
 				DepositInsurance fund;
-				fund.fund = std::max(0.0,
-					double(row.get("fund", 0.0)));
+				if (!money_from_save(row.get("fund", 0), version,
+						"bank_crisis.funds.*.fund", fund.fund)) {
+					fund.fund = Money{};
+				}
+				fund.fund = std::max(Money{}, fund.fund);
 				fund.premiums = std::max(0.0,
 					double(row.get("premiums", 0.0)));
 				fund.payouts = std::max(0.0,

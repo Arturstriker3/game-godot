@@ -178,7 +178,8 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 	const double min_reserve = std::max(0.0,
 		br.liquidity_min_reserve_ratio);
 	const double liquidity_hr = min_reserve > 1e-9
-		? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
+		? std::max(0.0, std::max(0.0, port_to_double(bank.cash))
+			/ min_reserve
 			- total_deposits(bank))
 		: 1e18;
 	const double liquidity_after = min_reserve > 1e-9
@@ -220,10 +221,18 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 		return found == ws.capacity_fund_month_cash.end()
 			? 0.0 : found->second;
 	}();
+	// D-139 (leva 3): quantiza o gap UMA vez e monta os planos em ticks; o
+	// Tesouro e o titulo entregam exatamente as parcelas quantizadas.
+	const Money gap_money = port_to_money(gap);
+	const double gap_units = port_to_double(gap_money);
+	if (gap_units <= 1e-9) {
+		return FundOutcome::kNotNeeded;
+	}
 	const double cash_room = std::max(0.0, month_allow - month_used);
-	const double cash_plan = std::min(gap,
-		std::min(cash_available, cash_room));
-	const double debt_plan = gap - cash_plan;
+	const Money cash_plan_money = port_to_money(std::min({
+		gap_units, cash_available, cash_room }));
+	const Money debt_plan_money = gap_money - cash_plan_money;
+	const double debt_plan = port_to_double(debt_plan_money);
 	const double debt_room = capacity_debt_room(ws, nation);
 	if (debt_plan > debt_room + 1e-9) {
 		if (error != nullptr) {
@@ -235,15 +244,19 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 	// caixa+capital. 2. Divida publica pelo resto (D-138: o Tesouro carrega o
 	// saldo negativo via titulo; com BC o BC monetiza e registra emissao).
 	double paid_cash = 0.0;
-	if (cash_plan > 1e-9) {
-		paid_cash = treasury::spend(ws, nation, cash_plan);
+	if (cash_plan_money.ticks > 0) {
+		paid_cash = treasury::spend(ws, nation,
+			port_to_double(cash_plan_money));
 	}
-	const double debt = gap - paid_cash;
+	const Money paid_money = port_to_money(paid_cash);
+	const Money debt_money = gap_money - paid_money;
 	double raised = 0.0;
-	if (debt > 1e-9) {
-		raised = bank_crisis::rescue_with_debt(ws, nation, debt, nullptr);
+	if (debt_money.ticks > 0) {
+		raised = bank_crisis::rescue_with_debt(ws, nation,
+			port_to_double(debt_money), nullptr);
 	}
-	if (paid_cash + raised + 1e-9 < gap) {
+	const Money injected = paid_money + port_to_money(raised);
+	if (injected != gap_money) {
 		// Defensivo: os tetos foram checados ANTES de mutar; `rescue_with_debt`
 		// entrega o valor inteiro. Se um dia nao entregar, nao deixa capital
 		// parcial: o pedido falha e o chamador nao reabre.
@@ -252,15 +265,18 @@ FundOutcome capacity_fund_top_up(WorldState& ws, Bank& bank, double needed,
 		}
 		return FundOutcome::kRefused;
 	}
-	bank.cash += gap;
-	bank.capital += port_to_money(gap);
-	ws.capacity_fund_allocated += gap;
+	// O caixa do banco e' `Money`; a injecao entra uma vez em ticks e o
+	// capital/estoque acumulam o MESMO valor.
+	const double injected_units = port_to_double(injected);
+	bank.cash += injected;
+	bank.capital += injected;
+	ws.capacity_fund_allocated += injected_units;
 	ws.capacity_fund_treasury += paid_cash;
 	ws.capacity_fund_debt += raised;
-	ws.capacity_fund_stock[nation] += gap;
+	ws.capacity_fund_stock[nation] += injected_units;
 	ws.capacity_fund_month_cash[nation] += paid_cash;
-	ws.capacity_fund_today += gap;
-	ws.capacity_fund_nation_today[nation] += gap;
+	ws.capacity_fund_today += injected_units;
+	ws.capacity_fund_nation_today[nation] += injected_units;
 	ws.capacity_fund_day = ws.day;
 	++ws.capacity_fund_events;
 	++ws.capacity_fund_events_today;
@@ -311,7 +327,8 @@ double capacity(const WorldState& ws, const Bank& bank) {
 	const double min_reserve = std::max(0.0,
 		br.liquidity_min_reserve_ratio);
 	const double liquidity_headroom = min_reserve > 1e-9
-		? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
+		? std::max(0.0, std::max(0.0, port_to_double(bank.cash))
+			/ min_reserve
 			- total_deposits(bank))
 		: 1e18;
 	return std::min(capital_headroom, liquidity_headroom);
@@ -739,10 +756,10 @@ Money receive_harvest_interest(WorldState& ws, const std::string& nation,
 	if (bank == nullptr) {
 		return Money{};
 	}
-	// B7: o tomador quantizou o juro UMA vez; o banco credita o MESMO `Money` no
-	// caixa (campo ainda `double`, lido pela porta uma vez) e no acumulador do
-	// manifesto. Nenhuma segunda conversao no caminho.
-	bank->cash += port_to_double(amount);
+	// B7/D-139: o tomador quantizou o juro UMA vez; o banco credita o MESMO
+	// `Money` no caixa (tambem `Money` na leva 3) e no acumulador do manifesto.
+	// Nenhuma segunda conversao no caminho.
+	bank->cash += amount;
 	bank->harvest_interest += amount;
 	return amount;
 }

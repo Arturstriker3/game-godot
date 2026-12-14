@@ -11384,7 +11384,8 @@ Dictionary EconomySim::get_bank_status() const {
 		// cofre Ã© reserva, que Ã© M0 e nÃ£o M1); M0 = dinheiro âˆ’ depÃ³sitos.
 		double vault = 0.0;
 		for (const auto& bank_row : ws_.banks) {
-			vault += std::max(0.0, bank_row.second.cash);
+			vault += port_to_double(std::max(Money{},
+				bank_row.second.cash));
 		}
 		row["m1"] = std::max(0.0, money_total() - vault);
 		row["m0"] = sim_core_.m0_total();
@@ -11463,7 +11464,7 @@ Dictionary EconomySim::get_bank_status() const {
 		entry["loans"] = port_to_double(bank.loans);
 		entry["arrears"] = bank.arrears;
 		entry["bc_borrowing"] = bank.bc_borrowing;
-		entry["cash"] = bank.cash;
+		entry["cash"] = port_to_double(bank.cash);
 		entry["capital"] = port_to_double(bank.capital);
 		entry["equity"] = ogs::bank::equity(bank);
 		// RazÃ£o de capital: patrimÃ´nio Ã· emprÃ©stimo em aberto (negativa =
@@ -11575,7 +11576,7 @@ Dictionary EconomySim::get_bank_status() const {
 			+ bank.capital_target;
 		entry["bc_borrowing"] = double(entry["bc_borrowing"])
 			+ bank.bc_borrowing;
-		entry["cash"] = double(entry["cash"]) + bank.cash;
+		entry["cash"] = double(entry["cash"]) + port_to_double(bank.cash);
 		entry["capital"] = double(entry["capital"]) + port_to_double(bank.capital);
 		entry["equity"] = double(entry["equity"])
 			+ ogs::bank::equity(bank);
@@ -11665,7 +11666,7 @@ Dictionary EconomySim::get_bank_status() const {
 		for (const auto& row : ws_.deposit_insurance) {
 			Dictionary entry;
 			entry["nation"] = String(row.first.c_str());
-			entry["fund"] = row.second.fund;
+			entry["fund"] = port_to_double(row.second.fund);
 			entry["premiums"] = row.second.premiums;
 			entry["payouts"] = row.second.payouts;
 			entry["last_payout_day"] = row.second.last_payout_day;

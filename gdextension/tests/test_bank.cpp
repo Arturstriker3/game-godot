@@ -42,7 +42,7 @@ TEST_CASE("bank: calote (seizure) conserva o dinheiro - D-128") {
 
 	ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
 		ogs::bank::kRolePublic);
-	bank.cash = 0.0;
+	bank.cash = ogs::Money{};
 	bank.deposits = ogs::port_to_money(500.0);  // o caixa do grupo e este deposito
 	bank.loans = ogs::port_to_money(0.0);
 	bank.arrears = 1000.0;
@@ -63,7 +63,7 @@ TEST_CASE("bank: calote (seizure) conserva o dinheiro - D-128") {
 	CHECK(ogs::port_to_double(world.ws.groups.back().cash) == Approx(0.0));
 	CHECK(world.ws.groups.back().credit_arrears == Approx(0.0));
 	CHECK(ogs::port_to_double(bank.deposits) == Approx(0.0));
-	CHECK(bank.cash == Approx(500.0));
+	CHECK(ogs::port_to_double(bank.cash) == Approx(500.0));
 	CHECK(bank.arrears == Approx(0.0));
 	CHECK(bank.writeoffs == Approx(500.0));
 	CHECK(bank.defaults == 1);
@@ -73,7 +73,7 @@ TEST_CASE("bank: amortizacao destroi deposito e o delta fecha a identidade - D-1
 	ogs::test::PocketWorld world;
 	ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
 		ogs::bank::kRolePublic);
-	bank.cash = 0.0;
+	bank.cash = ogs::Money{};
 	bank.deposits = ogs::port_to_money(1000.0);
 	bank.loans = ogs::port_to_money(400.0);
 
@@ -101,7 +101,7 @@ TEST_CASE("bank: amortizacao destroi deposito e o delta fecha a identidade - D-1
 
 TEST_CASE("bank: patrimonio e lucro retido seguem ativos menos passivos") {
 	ogs::Bank bank;
-	bank.cash = 100.0;
+	bank.cash = ogs::port_to_money(100.0);
 	bank.loans = ogs::port_to_money(200.0);
 	bank.arrears = 50.0;
 	bank.bc_borrowing = 20.0;
@@ -192,7 +192,7 @@ TEST_CASE("§12.3.9: recusas reais de lend caem no sub-motivo certo") {
 			ogs::bank::kRolePublic);
 		bank.name_status = "present";
 		bank.share = 1.0;
-		bank.cash = 0.0;
+		bank.cash = ogs::Money{};
 		bank.loans = ogs::port_to_money(0.0);
 		bank.arrears = 0.0;
 		bank.bc_borrowing = 0.0;
@@ -213,7 +213,7 @@ TEST_CASE("§12.3.9: recusas reais de lend caem no sub-motivo certo") {
 		CHECK(refused["banco_sem_capacidade"] == 1);
 		// Tudo ou nada: o banco agora tem capacidade, mas o pedido concedido
 		// (1000) fica abaixo do minimo (5000) -> recusa em `banco_tudo_ou_nada`.
-		bank.cash = 1.0e6;
+		bank.cash = ogs::port_to_money(1.0e6);
 		double out2 = 0.0;
 		std::string error2;
 		std::map<std::string, int> refused2;

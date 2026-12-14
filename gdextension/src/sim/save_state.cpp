@@ -2266,7 +2266,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.groups.push_back(std::move(group));
 	}
 	finance::read_stock(ws, data);
-	finance::read_bank_crisis(ws, data);
+	finance::read_bank_crisis(ws, data, version);
 	ws.fdi_policies.clear();
 	ws.fdi_lookup.clear();
 	const Array saved_policies = data.get("fdi_policies", Array());

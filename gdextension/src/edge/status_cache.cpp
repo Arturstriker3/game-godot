@@ -910,7 +910,8 @@ Dictionary EconomySim::get_status() {
 						- std::max(0.0,
 						port_to_double(bank.loans))) : 1e18;
 				const double liquidity_hr = min_reserve > 1e-9
-					? std::max(0.0, std::max(0.0, bank.cash) / min_reserve
+					? std::max(0.0, std::max(0.0,
+						port_to_double(bank.cash)) / min_reserve
 						- bank::total_deposits(bank)) : 1e18;
 				const double cap = std::min(capital_hr, liquidity_hr);
 				if (cap > 1e-9) {

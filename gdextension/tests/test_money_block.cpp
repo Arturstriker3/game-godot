@@ -57,7 +57,7 @@ double funding_total(const ogs::WorldState& ws) {
 double bank_cash_total(const ogs::WorldState& ws) {
 	double total = 0.0;
 	for (const auto& row : ws.banks) {
-		total += row.second.cash;
+		total += ogs::port_to_double(row.second.cash);
 	}
 	return total;
 }
@@ -74,7 +74,7 @@ int currency_index(const ogs::WorldState& ws, const std::string& code) {
 // Sandbox: zera a posicao de um banco para o caso comecar de um estado
 // conhecido (nao e' regra de jogo, e' andaime do teste).
 void reset_bank(ogs::Bank& bank, double cash, double capital) {
-	bank.cash = cash;
+	bank.cash = ogs::port_to_money(cash);
 	bank.capital = ogs::port_to_money(capital);
 	bank.loans = ogs::port_to_money(0.0);
 	bank.arrears = 0.0;
@@ -108,12 +108,12 @@ TEST_CASE("dinheiro: fixture money_1n carrega nacao, cidades, bancos, orcamento 
 	CHECK(fgn->share == Approx(0.15));
 	// B5d: a fixture declara dinheiro em TICKS (INT) e o loader le pela porta
 	// unica (`Money::from_ticks`); as assercoes sao exatas, nao `Approx`.
-	CHECK(pub->cash == 5000.0);
+	CHECK(pub->cash == ogs::Money::from_ticks(50000000));
 	CHECK(pub->capital == ogs::Money::from_ticks(50000000));
 	CHECK(pub->capital_target == 1000.0);
-	CHECK(pri->cash == 2000.0);
+	CHECK(pri->cash == ogs::Money::from_ticks(20000000));
 	CHECK(pri->capital == ogs::Money::from_ticks(20000000));
-	CHECK(fgn->cash == 500.0);
+	CHECK(fgn->cash == ogs::Money::from_ticks(5000000));
 	CHECK(fgn->capital == ogs::Money::from_ticks(5000000));
 	CHECK(fgn->owner_kind == "foreign");
 	CHECK(fgn->owner_nation == "BBB");
@@ -203,7 +203,7 @@ TEST_CASE("dinheiro: a fixture money_1n declara as folhas monetarias em TICKS (I
 	const ogs::Bank* pub = ogs::bank::find(world.ws, "AAA",
 		ogs::bank::kRolePublic);
 	REQUIRE(pub != nullptr);
-	CHECK(pub->cash == 5000.0);
+	CHECK(pub->cash == ogs::Money::from_ticks(50000000));
 	CHECK(pub->capital.ticks == 50000000);
 	CHECK(ogs::treasury::balance(world.ws, "AAA") == 1000.0);
 	CHECK(ogs::port_to_double(group_of(world.ws, "AAA_FIRMS").cash)
@@ -400,7 +400,7 @@ TEST_CASE("dinheiro: capitalizacao publica mensal paga do Tesouro e conserva din
 	// Aporte de 10% do saldo disponivel: 100 sai do Tesouro e vira caixa e
 	// capital do banco. Nenhum dinheiro e' criado.
 	CHECK(public_bank.capital == ogs::Money::from_ticks(1000000));
-	CHECK(public_bank.cash == 5100.0);
+	CHECK(ogs::port_to_double(public_bank.cash) == 5100.0);
 	CHECK(ogs::treasury::balance(world.ws, "AAA") == 900.0);
 	CHECK(public_bank.seed_scale == Approx(1.0));
 	CHECK(world.ws.treasury_spent_total == 100.0);
@@ -427,7 +427,7 @@ TEST_CASE("dinheiro: inject_capital privado sai da poupanca e conserva dinheiro"
 	CHECK(ogs::bank::inject_capital(world.ws, "AAA",
 		ogs::bank::kRolePrivate, 200.0, &paid, &error) == 200.0);
 	CHECK(paid == 200.0);
-	CHECK(private_bank.cash == 2200.0);
+	CHECK(ogs::port_to_double(private_bank.cash) == 2200.0);
 	CHECK(private_bank.capital == ogs::Money::from_ticks(22000000));
 	CHECK(ogs::port_to_double(city.pop.savings) == 100.0);
 	CHECK(city.pop.stratum_savings[4].ticks

@@ -134,7 +134,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 				* total_deposits(bank);
 			double payout = std::min(
 				std::max(0.0, profit - retain),
-				std::max(0.0, bank.cash - floor));
+				std::max(0.0, port_to_double(bank.cash) - floor));
 			if (payout <= 1e-9) {
 				continue;
 			}
@@ -177,7 +177,7 @@ void distribute_dividends(WorldState& ws, const Policy& pol) {
 			if (!credited) {
 				continue;
 			}
-			bank.cash -= payout;
+			bank.cash -= payout_money;
 			bank.dividends += payout;
 			bank.last_dividend_day = ws.day;
 			continue;
@@ -450,7 +450,7 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 			// B5a: o deposito destruido e `money_delta` usam o MESMO `Money`.
 			const Money burned = b5a_take(bank.deposits, cash_paid);
 			bank.deposits -= burned;
-			bank.cash += claim_paid;
+			bank.cash += port_to_money(claim_paid);
 			bank.interest_income += paid;
 			if (money_delta != nullptr) {
 				*money_delta -= burned;
@@ -520,7 +520,7 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 		bank.loans -= b5a_take(bank.loans, repaid_units);
 		const Money burned = b5a_take(bank.deposits, cash_paid);
 		bank.deposits -= burned;
-		bank.cash += claim_paid;
+		bank.cash += port_to_money(claim_paid);
 		if (money_delta != nullptr) {
 			*money_delta -= burned;
 		}
@@ -560,7 +560,7 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 			if (paid > 0.0) {
 				const Money burned = b5a_take(bank.deposits, cash_paid);
 				bank.deposits -= burned;
-				bank.cash += claim_paid;
+				bank.cash += port_to_money(claim_paid);
 				bank.interest_income += paid;
 				if (money_delta != nullptr) {
 					*money_delta -= burned;
@@ -619,7 +619,7 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 	if (seized > 0.0) {
 		const Money burned = b5a_take(bank.deposits, cash_paid);
 		bank.deposits -= burned;
-		bank.cash += port_to_double(burned) + claim_paid;
+		bank.cash += burned + port_to_money(claim_paid);
 	}
 	// B5e: o passivo local baixa o principal EXATO do claim em ticks (o banco
 	// baixa o mesmo `Money`, limitado ao proprio ativo).
@@ -672,7 +672,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				|| row.second.deposits.ticks > 0
 				|| row.second.deposits_funding.ticks > 0
 				|| row.second.bc_borrowing > 0.0
-				|| std::abs(row.second.cash) > 1e-9) {
+				|| row.second.cash.ticks != 0) {
 			any = true;
 			break;
 		}
@@ -752,7 +752,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				paid_interest = paid.total();
 				const Money burned = b5a_take(bank.deposits, paid.cash);
 				bank.deposits -= burned;
-				bank.cash += paid.claim;
+				bank.cash += port_to_money(paid.claim);
 				bank.interest_income += paid_interest;
 				money_delta -= burned;
 			} else {
@@ -773,12 +773,13 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				// Reserva herdada da C3 (save migrado): se o banco ainda deve
 				// ao BC, paga a parcela da taxa básica em caixa — o M0
 				// correspondente é destruído e registrado na emissão do dia.
-				const double base_part = std::min({
-					bank.cash,
+				const Money base_money = port_to_money(std::min({
+					port_to_double(bank.cash),
 					bank.bc_borrowing * base_rate / kDaysPerYear,
-					std::max(0.0, paid_interest) });
+					std::max(0.0, paid_interest) }));
+				const double base_part = port_to_double(base_money);
 				if (base_part > 0.0) {
-					bank.cash -= base_part;
+					bank.cash -= base_money;
 					bank.bc_borrowing -= base_part;
 					bank.interest_expense += base_part;
 					ws.emission_today -= base_part;
@@ -818,7 +819,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					penalty = paid.total();
 					const Money burned = b5a_take(bank.deposits, paid.cash);
 					bank.deposits -= burned;
-					bank.cash += paid.claim;
+					bank.cash += port_to_money(paid.claim);
 					bank.interest_income += penalty;
 					money_delta -= burned;
 				} else {
@@ -900,7 +901,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					bank.deposits -= burned;
 					// A parcela do claim ja saiu do caixa e volta ao banco no
 					// pagamento do principal (nao destroi D_l).
-					bank.cash += paid.claim;
+					bank.cash += port_to_money(paid.claim);
 					money_delta -= burned;
 					if (loan != nullptr) {
 						loan->principal -= b5a_take(loan->principal,
@@ -987,8 +988,8 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				// B5a: deposito queimado e caixa do banco com o MESMO `Money`.
 				const Money burned = b5a_take(bank.deposits, paid.cash);
 				bank.deposits -= burned;
-				bank.cash += port_to_double(burned);
-				bank.cash += paid.claim;
+				bank.cash += burned;
+				bank.cash += port_to_money(paid.claim);
 			} else {
 				const double deposit_room = std::max(0.0,
 					port_to_double(bank.deposits));
@@ -1010,7 +1011,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					group.cash -= burned;
 					seized = port_to_double(burned);
 					bank.deposits -= burned;
-					bank.cash += port_to_double(burned);
+					bank.cash += burned;
 				}
 			}
 			const double writeoff = std::max(0.0, claim - seized);
@@ -1129,7 +1130,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				deposit_room, &cash_paid, &claim_paid);
 			const Money burned = b5a_take(city_bank->deposits, cash_paid);
 			city_bank->deposits -= burned;
-			city_bank->cash += claim_paid;
+			city_bank->cash += port_to_money(claim_paid);
 			city_bank->interest_income += paid_interest;
 			money_delta -= burned;
 			if (interest - paid_interest > 1e-12) {
@@ -1204,7 +1205,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				const Money burned = b5a_take(city_bank->deposits,
 					cash_paid);
 				city_bank->deposits -= burned;
-				city_bank->cash += claim_paid;
+				city_bank->cash += port_to_money(claim_paid);
 				money_delta -= burned;
 			}
 		} else {
@@ -1253,7 +1254,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					const Money burned = b5a_take(city_bank->deposits,
 						cash_paid);
 					city_bank->deposits -= burned;
-					city_bank->cash += claim_paid;
+					city_bank->cash += port_to_money(claim_paid);
 					city_bank->interest_income += paid;
 					money_delta -= burned;
 					// B9: acumulador em ticks (uma quantizacao).
@@ -1336,7 +1337,7 @@ int phase(WorldState& ws, double* bank_money_delta) {
 				const Money burned = b5a_take(city_bank->deposits,
 					seized - left);
 				city_bank->deposits -= burned;
-				city_bank->cash += port_to_double(burned);
+				city_bank->cash += burned;
 			}
 			city_bank->loans -= b5a_take(city_bank->loans,
 				port_to_double(city.firm_debt));

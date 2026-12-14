@@ -91,7 +91,7 @@ double inject_capital(WorldState& ws, const std::string& nation, int role,
 	// esta porta devolve os mesmos ticks (sem segunda quantizacao efetiva).
 	const Money injected = port_to_money(paid);
 	paid = port_to_double(injected);
-	bank.cash += paid;
+	bank.cash += injected;
 	bank.capital += injected;
 	if (out_paid != nullptr) {
 		*out_paid = paid;
@@ -234,7 +234,7 @@ void sweep_city_sub(WorldState& ws, City& city, bool firm, double amount) {
 		city.service_cash = city.service_sub;
 	}
 	city.private_cash = std::max(Money{}, city.private_cash - ticks);
-	bank->cash += moved;
+	bank->cash += ticks;
 	bank->deposits_funding += ticks;
 }
 
@@ -303,7 +303,7 @@ void capitalize_public_monthly(WorldState& ws) {
 		}
 		// B5a: caixa e capital do banco com o MESMO valor quantizado.
 		const Money injected = port_to_money(paid);
-		bank.cash += port_to_double(injected);
+		bank.cash += injected;
 		bank.capital += injected;
 		bank.public_cap_deferred.clear();
 		if (bank.capital_target > 1e-9) {
@@ -426,7 +426,7 @@ void sweep_deposits(WorldState& ws) {
 		group.cash -= ticks;
 		group.bank_deposit += ticks;
 		group.deposit_bank_id = bank->id;
-		bank->cash += moved;
+		bank->cash += ticks;
 		bank->deposits_funding += ticks;
 	}
 }
@@ -512,7 +512,8 @@ void allocate_deposits_monthly(WorldState& ws) {
 				const double funding = std::max(0.0,
 					port_to_double(from.deposits_funding));
 				const double covered = funding > 1e-9
-					? std::min(excess, std::max(0.0, from.cash)
+					? std::min(excess, std::max(0.0,
+						port_to_double(from.cash))
 						* std::min(1.0, excess / funding))
 					: 0.0;
 				double move = covered;
@@ -550,12 +551,12 @@ void allocate_deposits_monthly(WorldState& ws) {
 					src_claim -= ticks;
 					src_units -= moved;
 					dst_claim += ticks;
-					from.cash = std::max(0.0, from.cash - moved);
+					from.cash = std::max(Money{}, from.cash - ticks);
 					from.deposits_funding -= ticks;
 					if (from.deposits_funding.ticks < 0) {
 						from.deposits_funding = Money{};
 					}
-					to.cash += moved;
+					to.cash += ticks;
 					to.deposits_funding += ticks;
 					move -= moved;
 				}

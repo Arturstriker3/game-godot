@@ -602,7 +602,7 @@ TEST_CASE("FB2: fechamento industrial com leilao conserva dinheiro bancario") {
 		row.second.arrears = 0.0;
 		row.second.deposits = ogs::port_to_money(0.0);
 		row.second.deposits_funding = ogs::port_to_money(0.0);
-		row.second.cash = 0.0;
+		row.second.cash = ogs::Money{};
 	}
 	seller.debt_claims = { ogs::BankLoan{bank.id,
 		ogs::port_to_money(800.0), 200.0, 0.0, 0} };

@@ -200,12 +200,14 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 	// "reserva bancária" que a C2a já previa na conta do M0. Entra na moeda
 	// do banco (a mesma do BC que o financia).
 	for (const auto& row : ws.banks) {
-		add(currency_index_of(ws, row.second.nation), row.second.cash);
+		add(currency_index_of(ws, row.second.nation),
+			port_to_double(row.second.cash));
 	}
 	// C6 (D-114): o fundo de seguro de depósito é caixa do mundo na moeda da
 	// sua nação (prêmio do banco, pagamento de volta ao banco).
 	for (const auto& row : ws.deposit_insurance) {
-		add(currency_index_of(ws, row.first), row.second.fund);
+		add(currency_index_of(ws, row.first),
+			port_to_double(row.second.fund));
 	}
 	// R1b: o saldo do Tesouro Nacional é caixa público na moeda da própria
 	// nação — o mesmo termo que `SimCore::money_total()` já soma. Sem esta
@@ -412,7 +414,8 @@ std::vector<CurrencyBank> banks(const WorldState& ws,
 		for (const auto& row : ws.banks) {
 			if (currency_index_of(ws, row.second.nation)
 					== static_cast<int>(index)) {
-				bank.bank_reserves += nonneg(row.second.cash);
+				bank.bank_reserves +=
+					nonneg(port_to_double(row.second.cash));
 				deposits += nonneg(port_to_double(row.second.deposits));
 			}
 		}

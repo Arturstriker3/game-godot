@@ -312,12 +312,12 @@ double apply_austerity(WorldState& ws, const std::string& nation,
 // Sobra de caixa da liquidacao volta ao governo da nacao (nunca fica
 // estacionada numa casca morta). Conserva: o dinheiro muda de dono.
 void credit_government(WorldState& ws, const std::string& nation,
-		double amount) {
-	if (!(amount > 0.0)) {
+		Money amount) {
+	if (amount.ticks <= 0) {
 		return;
 	}
 	if (treasury::enabled(ws)) {
-		ws.nation_treasury[nation] += port_to_money(amount);
+		ws.nation_treasury[nation] += amount;
 		return;
 	}
 	City* best = nullptr;
@@ -333,7 +333,7 @@ void credit_government(WorldState& ws, const std::string& nation,
 		}
 	}
 	if (best != nullptr) {
-		best->government_budget += port_to_money(amount);
+		best->government_budget += amount;
 	}
 }
 
@@ -483,10 +483,10 @@ MoneyProbe money_probe(const WorldState& ws) {
 		out.groups += port_to_double(company.cash);
 	}
 	for (const auto& row : ws.banks) {
-		out.banks += row.second.cash;
+		out.banks += port_to_double(row.second.cash);
 	}
 	for (const auto& row : ws.deposit_insurance) {
-		out.fund += row.second.fund;
+		out.fund += port_to_double(row.second.fund);
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
 		out.projects += port_to_double(project.reserved);
@@ -572,7 +572,7 @@ Indicators indicators(const Bank& bank) {
 	Indicators out;
 	out.loans = std::max(0.0, port_to_double(bank.loans));
 	out.arrears = std::max(0.0, bank.arrears);
-	out.cash = std::max(0.0, bank.cash);
+	out.cash = std::max(0.0, port_to_double(bank.cash));
 	out.deposits = bank::total_deposits(bank);
 	out.capital = std::max(0.0, port_to_double(bank.capital));
 	out.assets = out.cash + out.loans + out.arrears;
@@ -1132,12 +1132,14 @@ double resolve_c6(WorldState& ws, const std::string& bank_id,
 	if (gap > kEps) {
 		DepositInsurance& fund = ws.deposit_insurance[bank.nation];
 		const double insured = ind.deposits * clamp01(pol.insured_share);
-		const double pay = std::min({ fund.fund, gap, insured });
+		const Money pay_money = std::min(fund.fund,
+			port_to_money(std::min(gap, insured)));
+		const double pay = port_to_double(pay_money);
 		if (pay > kEps) {
-			fund.fund -= pay;
+			fund.fund -= pay_money;
 			fund.payouts += pay;
 			fund.last_payout_day = ws.day;
-			bank.cash += pay;
+			bank.cash += pay_money;
 			bank.insured_payout += pay;
 			event.cost_fund = pay;
 			gap -= pay;
@@ -1149,7 +1151,7 @@ double resolve_c6(WorldState& ws, const std::string& bank_id,
 	if (gap > kEps) {
 		const double paid = pay_from_government(ws, bank.nation, gap);
 		if (paid > kEps) {
-			bank.cash += paid;
+			bank.cash += port_to_money(paid);
 			bank.treasury_rescue += paid;
 			event.cost_treasury += paid;
 			gap -= paid;
@@ -1163,7 +1165,7 @@ double resolve_c6(WorldState& ws, const std::string& bank_id,
 		bool emitted = false;
 		const double paid = rescue_with_debt(ws, bank.nation, gap, &emitted);
 		if (paid > kEps) {
-			bank.cash += paid;
+			bank.cash += port_to_money(paid);
 			bank.treasury_rescue += paid;
 			event.cost_treasury += paid;
 			event.emission += emitted ? paid : 0.0;
@@ -1218,7 +1220,7 @@ double resolve_c6(WorldState& ws, const std::string& bank_id,
 				bank.last_dividend_day);
 			const std::string pub_id = pub->id;
 			// Casca: saldos zerados, share 0 (nao entra no sorteio de tomador).
-			bank.cash = 0.0;
+			bank.cash = Money{};
 			bank.loans = Money{};
 			bank.arrears = 0.0;
 			bank.deposits = Money{};
@@ -1396,7 +1398,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 				const double paid = pay_government(ws, bank.nation, want);
 				if (paid > kEps) {
 					const Money injected = port_to_money(paid);
-					bank.cash += port_to_double(injected);
+					bank.cash += injected;
 					bank.capital += injected;
 					bank.treasury_rescue += paid;
 					event.cost_treasury += paid;
@@ -1439,7 +1441,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 				continue;
 			}
 			const double eq = bank::equity(buyer);
-			if (eq <= kEps || buyer.cash <= kEps) {
+			if (eq <= kEps || port_to_double(buyer.cash) <= kEps) {
 				continue;
 			}
 			candidates.push_back({&buyer, eq, buyer.id});
@@ -1454,8 +1456,9 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 		const auto sell_to = [&](Bank& buyer, double discount,
 				bool public_buyer) {
 			const double price = book * (1.0 - discount);
-			buyer.cash = std::max(0.0, buyer.cash - price);
-			bank.cash += price;
+			const Money price_money = port_to_money(price);
+			buyer.cash = std::max(Money{}, buyer.cash - price_money);
+			bank.cash += price_money;
 			buyer.loans += bank.loans;
 			buyer.arrears += bank.arrears;
 			bank.loans = Money{};
@@ -1463,14 +1466,14 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			bank::reassign_debt_claims(ws, bank.id, buyer.id);
 			event.buyer = buyer.id;
 			event.auction_book = book;
-			event.auction_price = price;
+			event.auction_price = port_to_double(price_money);
 			kinds.push_back(public_buyer ? "auction_public" : "auction");
 		};
 		bool sold = false;
 		for (Candidate& candidate : candidates) {
 			const double price = book
 				* (1.0 - ws.banks_rework.auction_discount_private);
-			if (candidate.bank->cash + kEps >= price) {
+			if (port_to_double(candidate.bank->cash) + kEps >= price) {
 				sell_to(*candidate.bank,
 					ws.banks_rework.auction_discount_private, false);
 				sold = true;
@@ -1492,7 +1495,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			if (pub != nullptr) {
 				const double price = book
 					* (1.0 - ws.banks_rework.auction_discount_public);
-				if (pub->cash + kEps >= price) {
+				if (port_to_double(pub->cash) + kEps >= price) {
 					sell_to(*pub,
 						ws.banks_rework.auction_discount_public, true);
 					sold = true;
@@ -1511,7 +1514,8 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 	// rombo de caixa (o que o caixa nao cobre). D_f corta o claim; D_l corta
 	// o caixa do tomador (proxy do deposito de credito).
 	double shortfall = std::max(0.0, bank::total_deposits(bank)
-		+ std::max(0.0, bank.bc_borrowing) - std::max(0.0, bank.cash));
+		+ std::max(0.0, bank.bc_borrowing)
+		- std::max(0.0, port_to_double(bank.cash)));
 	if (shortfall > kEps) {
 		const double uninsured = ind.deposits
 			* clamp01(1.0 - pol.insured_share);
@@ -1572,12 +1576,14 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 	if (shortfall > kEps) {
 		DepositInsurance& fund = ws.deposit_insurance[bank.nation];
 		const double insured = ind.deposits * clamp01(pol.insured_share);
-		const double pay = std::min({fund.fund, shortfall, insured});
+		const Money pay_money = std::min(fund.fund,
+			port_to_money(std::min(shortfall, insured)));
+		const double pay = port_to_double(pay_money);
 		if (pay > kEps) {
-			fund.fund -= pay;
+			fund.fund -= pay_money;
 			fund.payouts += pay;
 			fund.last_payout_day = ws.day;
-			bank.cash += pay;
+			bank.cash += pay_money;
 			bank.insured_payout += pay;
 			event.cost_fund += pay;
 			shortfall -= pay;
@@ -1599,7 +1605,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 				const double paid = pay_government(ws, bank.nation,
 					shortfall);
 				if (paid + kEps >= shortfall) {
-					bank.cash += paid;
+					bank.cash += port_to_money(paid);
 					bank.treasury_rescue += paid;
 					event.cost_treasury += paid;
 					event.charter_cost = paid;
@@ -1616,7 +1622,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 		const double paid = rescue_with_valve(ws, bank.nation, shortfall,
 			m0_total, &emitted);
 		if (paid > kEps) {
-			bank.cash += paid;
+			bank.cash += port_to_money(paid);
 			bank.treasury_rescue += paid;
 			event.cost_treasury += paid;
 			event.emission += emitted ? paid : 0.0;
@@ -1648,7 +1654,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			pub.owner_kind = "state";
 			pub.charter = "chartered_in_crisis";
 			// Casca: saldos zerados, share 0; ancora da resolucao fica nela.
-			bank.cash = 0.0;
+			bank.cash = Money{};
 			bank.loans = Money{};
 			bank.arrears = 0.0;
 			bank.deposits = Money{};
@@ -1694,7 +1700,8 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 		// no inicio da liquidacao (`cash / D_f`, teto 1) e cada claim recebe
 		// `claim x razao`. A formula sequencial antiga deixava um claim maior
 		// que D_f drenar o caixa inteiro e os seguintes ficarem sem nada.
-		const double start_cash = std::max(0.0, bank.cash);
+		const double start_cash = std::max(0.0,
+			port_to_double(bank.cash));
 		const double start_funding = std::max(0.0,
 			port_to_double(bank.deposits_funding));
 		const double cover_ratio = start_funding > kEps
@@ -1707,12 +1714,13 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 				const auto pay_leg = [&](Money& claim, bool firm) {
 					const double claim_units = std::max(0.0,
 						port_to_double(claim));
-					if (claim_units <= kEps || bank.cash <= kEps
+					if (claim_units <= kEps
+							|| port_to_double(bank.cash) <= kEps
 							|| cover_ratio <= 0.0) {
 						return;
 					}
 					const double covered = std::min(claim_units * cover_ratio,
-						bank.cash);
+						port_to_double(bank.cash));
 					if (covered <= kEps) {
 						return;
 					}
@@ -1720,7 +1728,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 					const Money ticks = b5a_take(claim, covered);
 					const double paid = port_to_double(ticks);
 					claim -= ticks;
-					bank.cash = std::max(0.0, bank.cash - paid);
+					bank.cash = std::max(Money{}, bank.cash - ticks);
 					bank.deposits_funding -= b5a_take(
 						bank.deposits_funding, paid);
 					if (firm) {
@@ -1743,7 +1751,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 				continue;
 			}
 			const double covered = std::min(bank_deposit * cover_ratio,
-				bank.cash);
+				port_to_double(bank.cash));
 			if (covered <= kEps) {
 				continue;
 			}
@@ -1751,7 +1759,7 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			const Money ticks = b5a_take(group.bank_deposit, covered);
 			const double paid = port_to_double(ticks);
 			group.bank_deposit -= ticks;
-			bank.cash = std::max(0.0, bank.cash - paid);
+			bank.cash = std::max(Money{}, bank.cash - ticks);
 			bank.deposits_funding -= b5a_take(bank.deposits_funding, paid);
 			// D-139 (leva 2): o grupo recebe o MESMO `Money` sacado.
 			group.cash += ticks;
@@ -1770,16 +1778,18 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 	// Segue a ordem do plano (leilao -> bail-in -> fundo -> Tesouro): o
 	// fundo de seguro recupera primeiro o que pagou por ESTE banco
 	// (sub-rogacao); so o residual fica com o Tesouro, o credor residual.
-	if (bank.cash > kEps && bank.insured_payout > kEps) {
+	if (bank.cash.ticks > 0 && bank.insured_payout > kEps) {
 		DepositInsurance& fund = ws.deposit_insurance[bank.nation];
-		const double back = std::min(bank.cash, bank.insured_payout);
-		fund.fund += back;
+		const Money back_money = std::min(bank.cash,
+			port_to_money(bank.insured_payout));
+		const double back = port_to_double(back_money);
+		fund.fund += back_money;
 		bank.insured_payout = std::max(0.0, bank.insured_payout - back);
-		bank.cash = std::max(0.0, bank.cash - back);
+		bank.cash -= back_money;
 	}
-	if (bank.cash > kEps) {
+	if (bank.cash.ticks > 0) {
 		credit_government(ws, bank.nation, bank.cash);
-		bank.cash = 0.0;
+		bank.cash = Money{};
 	}
 	bank.loans = Money{};
 	bank.arrears = 0.0;
@@ -1853,20 +1863,22 @@ void phase(WorldState& ws, double m0_total) {
 		DepositInsurance& fund = ws.deposit_insurance[bank.nation];
 		const double target = nation_deposits[bank.nation]
 			* clamp01(pol.insured_share) * pol.fund_target_ratio;
-		const double room = std::max(0.0, target - fund.fund);
+		const double room = std::max(0.0,
+			target - port_to_double(fund.fund));
 		// O premio nao pode levar o patrimonio a negativo: um banco sem
 		// capital (o mundo base da C4) pagaria o premio com o proprio buraco
 		// e entraria em resolucao por centavos. Sem patrimonio nao ha premio
 		// (ausencia declarada) — o fundo so acumula do que o banco ganhou.
-		const double premium = std::min({ bank::total_deposits(bank)
-				* pol.premium_daily,
-			room, std::max(0.0, bank.cash),
-			std::max(0.0, bank::equity(bank)) });
+		const Money premium_money = port_to_money(std::min({
+			bank::total_deposits(bank) * pol.premium_daily,
+			room, std::max(0.0, port_to_double(bank.cash)),
+			std::max(0.0, bank::equity(bank)) }));
+		const double premium = port_to_double(premium_money);
 		if (premium <= kEps) {
 			continue;
 		}
-		bank.cash -= premium;
-		fund.fund += premium;
+		bank.cash -= premium_money;
+		fund.fund += premium_money;
 		fund.premiums += premium;
 	}
 	trace_probe_step(ws, "-", "phase_premium", phase_mark);
@@ -1884,7 +1896,7 @@ void phase(WorldState& ws, double m0_total) {
 		}
 		if (bank.loans.ticks <= 0 && bank.arrears <= kEps
 				&& bank::total_deposits(bank) <= kEps
-				&& bank.cash <= kEps) {
+				&& port_to_double(bank.cash) <= kEps) {
 			continue;
 		}
 		confidence_before[bank.id] = bank.confidence;
@@ -2002,16 +2014,17 @@ void phase(WorldState& ws, double m0_total) {
 		// banco e vai para a posicao do exterior (soma zero, nao mexe em
 		// deposito). Antes do saque, para o redesconto cobrir a falta.
 		double remitted = 0.0;
-		if (bank.role == bank::kRoleForeign && bank.cash > kEps
+		if (bank.role == bank::kRoleForeign && bank.cash.ticks > 0
 				&& pol.capital_flight_share > kEps) {
 			// B5a (fronteira): quantiza UMA vez, limitado ao caixa do banco
 			// (floor em ticks); o caixa debita e o exterior credita o MESMO
 			// `Money`.
 			const Money remitted_money = port_to_money_bounded(
-				requested * clamp01(pol.capital_flight_share), bank.cash);
+				requested * clamp01(pol.capital_flight_share),
+				port_to_double(bank.cash));
 			remitted = port_to_double(remitted_money);
 			if (remitted_money.ticks > 0) {
-				bank.cash -= remitted;
+				bank.cash -= remitted_money;
 				// R3.0 (sonda): remessa/fuga de capital para a matriz
 				// estrangeira (credito no fantasma).
 				ws.r3.note("bank_remittance", bank.nation, remitted);
@@ -2027,7 +2040,8 @@ void phase(WorldState& ws, double m0_total) {
 		// colateral da carteira, com o BC da moeda (dolarizado nao tem).
 		double borrowed = 0.0;
 		if (has_lender(ws, bank.nation)) {
-			const double need = std::max(0.0, requested - bank.cash);
+			const double need = std::max(0.0,
+				requested - port_to_double(bank.cash));
 			if (need > kEps) {
 				const Indicators ind = indicators(bank);
 				const double collateral = (ind.loans + ind.arrears)
@@ -2050,9 +2064,11 @@ void phase(WorldState& ws, double m0_total) {
 						- std::max(0.0, valve_state->emission_today));
 				}
 				headroom = std::min(headroom, valve_headroom);
-				borrowed = std::min(need, headroom);
+				const Money borrowed_money =
+					port_to_money(std::min(need, headroom));
+				borrowed = port_to_double(borrowed_money);
 				if (borrowed > kEps) {
-					bank.cash += borrowed;
+					bank.cash += borrowed_money;
 					bank.bc_borrowing += borrowed;
 					bank.lolr_borrowed += borrowed;
 					bank.lolr_days += 1;
@@ -2066,7 +2082,8 @@ void phase(WorldState& ws, double m0_total) {
 				}
 			}
 		}
-		const double paid = std::min(requested, std::max(0.0, bank.cash));
+		const double paid = std::min(requested,
+			std::max(0.0, port_to_double(bank.cash)));
 		if (paid > kEps) {
 			// Fuga para qualidade: parte vai ao banco publico da nacao (se
 			// existir e nao for o proprio banco); o resto vira papel-moeda
@@ -2088,13 +2105,13 @@ void phase(WorldState& ws, double m0_total) {
 			const Money withdrawn = b5a_take(bank.deposits, paid);
 			const double paid_units = port_to_double(withdrawn);
 			bank.deposits -= withdrawn;
-			bank.cash -= paid_units;
+			bank.cash -= withdrawn;
 			if (to_public > kEps && pub != nullptr) {
 				// Fuga para qualidade: deposito do publico e caixa com o MESMO
 				// valor quantizado.
 				const Money moved = port_to_money(to_public);
 				pub->deposits += moved;
-				pub->cash += port_to_double(moved);
+				pub->cash += moved;
 			}
 			bank.run_withdrawn += paid_units;
 			bank.run_cash += to_cash;
@@ -2119,16 +2136,18 @@ void phase(WorldState& ws, double m0_total) {
 	trace_probe_step(ws, "-", "phase_run", phase_mark);
 	for (auto& row : ws.banks) {
 		Bank& bank = row.second;
-		if (bank.bc_borrowing <= kEps || bank.cash <= kEps) {
+		if (bank.bc_borrowing <= kEps || bank.cash.ticks <= 0) {
 			continue;
 		}
 		const double due = bank.bc_borrowing * pol.lolr_spread / kDaysPerYear;
-		const double paid = std::min(std::max(0.0, bank.cash),
-			std::max(0.0, due));
+		const Money paid_money = port_to_money(std::min(
+			std::max(0.0, port_to_double(bank.cash)),
+			std::max(0.0, due)));
+		const double paid = port_to_double(paid_money);
 		if (paid <= kEps) {
 			continue;
 		}
-		bank.cash -= paid;
+		bank.cash -= paid_money;
 		bank.bc_borrowing -= paid;
 		bank.interest_expense += paid;
 		bank.lolr_interest += paid;
@@ -2206,7 +2225,7 @@ Totals totals(const WorldState& ws) {
 			continue;
 		}
 		const bool any = bank.loans.ticks > 0 || bank.arrears > kEps
-			|| bank::total_deposits(bank) > kEps || bank.cash > kEps;
+			|| bank::total_deposits(bank) > kEps || bank.cash.ticks > 0;
 		if (!any) {
 			continue;
 		}
@@ -2240,7 +2259,7 @@ Totals totals(const WorldState& ws) {
 		}
 	}
 	for (const auto& row : ws.deposit_insurance) {
-		out.fund_total += row.second.fund;
+		out.fund_total += port_to_double(row.second.fund);
 		out.premiums += row.second.premiums;
 		out.payouts += row.second.payouts;
 	}

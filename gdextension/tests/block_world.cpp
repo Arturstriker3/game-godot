@@ -781,7 +781,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			entry_bank.name_status = text(row, "name_status",
 				entry_bank.name_status);
 			entry_bank.share = number(row, "share", entry_bank.share);
-			entry_bank.cash = number(row, "cash", entry_bank.cash);
+			entry_bank.cash = ogs::port_to_money(number(row, "cash",
+				ogs::port_to_double(entry_bank.cash)));
 			entry_bank.deposits = ogs::port_to_money(number(row,
 				"deposits", ogs::port_to_double(entry_bank.deposits)));
 			entry_bank.loans = ogs::port_to_money(number(row,
@@ -1267,7 +1268,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 				bank.owner_nation);
 			bank.share = number(row, "share", bank.share);
 			bank.currency = text(row, "currency", bank.currency);
-			bank.cash = money_units(row, "cash", bank.cash);
+			bank.cash = ogs::port_to_money(money_units(row, "cash",
+				ogs::port_to_double(bank.cash)));
 			bank.capital = ogs::port_to_money(money_units(row, "capital",
 				ogs::port_to_double(bank.capital)));
 			bank.loans = ogs::port_to_money(money_units(row, "loans",

@@ -181,7 +181,7 @@ TEST_CASE("D-126: renegociacao cobra a multa uma vez e capitaliza o resto") {
 
 	ogs::Bank& bank = public_bank(world);
 	bank.loans = ogs::port_to_money(100000.0);
-	bank.cash = 0.0;
+	bank.cash = ogs::Money{};
 	bank.deposits = ogs::port_to_money(0.0);
 	bank.arrears = 0.0;
 
@@ -296,7 +296,7 @@ TEST_CASE("R2b1: leilao autorizado por liquid_cash nao deixa cash negativo") {
 	buyer.cash = ogs::port_to_money(price * 0.25);  // so' um quarto em caixa
 	buyer.bank_deposit = ogs::port_to_money(price);          // o resto esta' no deposito
 	buyer.deposit_bank_id = bank.id;
-	bank.cash = price;                   // lastro do claim
+	bank.cash = ogs::port_to_money(price);  // lastro do claim
 	bank.deposits_funding = ogs::port_to_money(price);
 	ogs::deposit::link(world.ws);
 	REQUIRE(buyer.liquid_cash() >= price);
@@ -312,7 +312,7 @@ TEST_CASE("R2b1: leilao autorizado por liquid_cash nao deixa cash negativo") {
 	CHECK(ogs::port_to_double(buyer.cash) >= 0.0);
 	CHECK(ogs::port_to_double(buyer.cash) == Approx(0.0));
 	CHECK(ogs::port_to_double(buyer.bank_deposit) == Approx(price * 0.25));
-	CHECK(bank.cash == Approx(price * 0.25));
+	CHECK(ogs::port_to_double(bank.cash) == Approx(price * 0.25));
 	CHECK(ogs::port_to_double(bank.deposits_funding) == Approx(price * 0.25));
 	CHECK(ogs::port_to_double(seller.cash) == Approx(price));
 	CHECK(world.core.money_total() == Approx(money_before));
@@ -343,7 +343,7 @@ TEST_CASE("R2b1: leilao paga os claims do vendedor por credor") {
 		row.second.arrears = 0.0;
 		row.second.deposits = ogs::port_to_money(0.0);
 		row.second.deposits_funding = ogs::port_to_money(0.0);
-		row.second.cash = 0.0;
+		row.second.cash = ogs::Money{};
 	}
 	ogs::Building* mill = world.building("PORTUS_SAWMILL");
 	REQUIRE(mill != nullptr);
@@ -473,7 +473,7 @@ TEST_CASE("R6: leilao de usina baixa principal e atraso do claim juntos") {
 		row.second.arrears = 0.0;
 		row.second.deposits = ogs::port_to_money(0.0);
 		row.second.deposits_funding = ogs::port_to_money(0.0);
-		row.second.cash = 0.0;
+		row.second.cash = ogs::Money{};
 	}
 	ogs::Group& seller = group_by_id(world, "AAA_WOOD");
 	ogs::Group& buyer = group_by_id(world, "AAA_FUEL");
@@ -566,7 +566,7 @@ TEST_CASE("R6: leilao de usina sem claims separa principal e atraso") {
 		row.second.arrears = 0.0;
 		row.second.deposits = ogs::port_to_money(0.0);
 		row.second.deposits_funding = ogs::port_to_money(0.0);
-		row.second.cash = 0.0;
+		row.second.cash = ogs::Money{};
 	}
 	ogs::Group& seller = group_by_id(world, "AAA_WOOD");
 	ogs::Group& buyer = group_by_id(world, "AAA_FUEL");

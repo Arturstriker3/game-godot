@@ -1610,7 +1610,7 @@ struct WorldState;
 		double arrears = 0.0;       // juros vencidos a receber (ativo)
 		Money deposits = Money{};   // depósitos à vista (passivo; dinheiro bancário)
 		double bc_borrowing = 0.0;  // dívida com o BC (reserva criada; 0 na C4)
-		double cash = 0.0;          // caixa do banco (dinheiro do mundo)
+		Money cash = Money{};       // caixa do banco (dinheiro do mundo)
 		Money capital = Money{};    // capital pago pelo dono (claim do dono)
 		double interest_income = 0.0;
 		double interest_expense = 0.0;
@@ -1719,7 +1719,7 @@ struct WorldState;
 	// do mundo (o premio sai do caixa do banco e o pagamento volta como caixa
 	// do banco resolvido): nenhuma etapa cria ou some com dinheiro.
 	struct DepositInsurance {
-		double fund = 0.0;
+		Money fund = Money{};
 		double premiums = 0.0;
 		double payouts = 0.0;
 		int last_payout_day = -1;

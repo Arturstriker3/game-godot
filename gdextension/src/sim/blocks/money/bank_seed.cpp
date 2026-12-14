@@ -292,7 +292,8 @@ void apply_definitions(WorldState& ws, const std::vector<NameData>& defs) {
 }
 
 double equity(const Bank& bank) {
-	return bank.cash + port_to_double(bank.loans) + bank.arrears
+	return port_to_double(bank.cash) + port_to_double(bank.loans)
+		+ bank.arrears
 		- bank.bc_borrowing - port_to_double(bank.deposits)
 		- port_to_double(bank.deposits_funding);
 }
@@ -316,7 +317,7 @@ Totals totals(const WorldState& ws) {
 		out.deposits_funding += port_to_double(bank.deposits_funding);
 		out.capital_target += bank.capital_target;
 		out.bc_borrowing += bank.bc_borrowing;
-		out.cash += bank.cash;
+		out.cash += port_to_double(bank.cash);
 		out.capital += port_to_double(bank.capital);
 		out.writeoffs += bank.writeoffs;
 		out.interest_income += bank.interest_income;
@@ -454,7 +455,7 @@ void seed_capital(WorldState& ws) {
 					port_to_money(want));
 				if (paid.ticks > 0) {
 					// B5a: caixa e capital com o MESMO valor quantizado.
-					private_bank->cash += paid.to_units_double();
+					private_bank->cash += paid;
 					private_bank->capital += paid;
 				}
 				private_bank->seed_scale = want > 0.0

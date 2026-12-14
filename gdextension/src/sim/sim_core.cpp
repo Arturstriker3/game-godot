@@ -755,10 +755,10 @@ SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 		add_money(company.cash);
 	}
 	for (const auto& row : ws_.banks) {
-		add_units(row.second.cash);
+		add_money(row.second.cash);
 	}
 	for (const auto& row : ws_.deposit_insurance) {
-		add_units(row.second.fund);
+		add_money(row.second.fund);
 	}
 	for (const ConstructionProject& project : ws_.construction_projects) {
 		add_money(project.reserved);
@@ -845,13 +845,13 @@ double SimCore::money_total() const {
 	// C3 (D-107): o caixa do banco agregado também é dinheiro do mundo (lucro
 	// retido do spread e o capital pago pelo Tesouro).
 	for (const auto& row : ws_.banks) {
-		total += row.second.cash;
+		total += port_to_double(row.second.cash);
 	}
 	// C6 (D-114): o fundo de seguro de depósito é dinheiro do mundo (o
 	// prêmio sai do caixa do banco; o pagamento volta como caixa do banco
 	// resolvido). Sem fundo (mundo base) o total é idêntico à C4.
 	for (const auto& row : ws_.deposit_insurance) {
-		total += row.second.fund;
+		total += port_to_double(row.second.fund);
 	}
 	// §15: o fundo reservado de cada obra (capital do investimento debitado no
 	// início) é dinheiro do mundo — soma para a conservação valer entre o débito
@@ -898,12 +898,12 @@ void SimCore::debug_money_buckets(const char* label) const {
 	double banks = 0.0;
 	double bank_deposits = 0.0;
 	for (const auto& row : ws_.banks) {
-		banks += row.second.cash;
+		banks += port_to_double(row.second.cash);
 		bank_deposits += port_to_double(row.second.deposits);
 	}
 	double fund = 0.0;
 	for (const auto& row : ws_.deposit_insurance) {
-		fund += row.second.fund;
+		fund += port_to_double(row.second.fund);
 	}
 	double projects = 0.0;
 	for (const ConstructionProject& project : ws_.construction_projects) {
@@ -945,7 +945,7 @@ double SimCore::broad_money() const {
 	double vault = 0.0;
 	double funding = 0.0;
 	for (const auto& row : ws_.banks) {
-		vault += std::max(0.0, row.second.cash);
+		vault += std::max(0.0, port_to_double(row.second.cash));
 		funding += std::max(0.0, port_to_double(row.second.deposits_funding));
 	}
 	return std::max(0.0, money_total() - vault) + funding;
@@ -2377,16 +2377,17 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 			const double deposits = port_to_double(bank.deposits);
 			const double funding = port_to_double(bank.deposits_funding);
 			const double capital = port_to_double(bank.capital);
+			const double cash = port_to_double(bank.cash);
 			if (!std::isfinite(deposits) || deposits < -1e-6
 					|| !std::isfinite(funding) || funding < -1e-6
 					|| !std::isfinite(capital) || capital < -1e-6
-					|| !std::isfinite(bank.cash) || bank.cash < -1e-6) {
+					|| !std::isfinite(cash) || cash < -1e-6) {
 				violations.push_back("banco com posicao negativa: dia="
 					+ std::to_string(ws_.day) + " " + bank.id + " depositos="
 					+ std::to_string(deposits) + " funding="
 					+ std::to_string(funding) + " capital="
 					+ std::to_string(capital) + " caixa="
-					+ std::to_string(bank.cash));
+					+ std::to_string(cash));
 			}
 		}
 	}

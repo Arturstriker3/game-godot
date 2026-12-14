@@ -155,7 +155,7 @@ TreasuryBankResult action_charter_public_bank_from_treasury(WorldState& ws,
 	bank.name_status = "present";
 	bank.owner_kind = "state";
 	bank.charter = "chartered_by_lever";
-	bank.cash = 0.0;
+	bank.cash = Money{};
 	bank.loans = Money{};
 	bank.arrears = 0.0;
 	bank.deposits = Money{};
@@ -163,12 +163,13 @@ TreasuryBankResult action_charter_public_bank_from_treasury(WorldState& ws,
 	bank.bc_borrowing = 0.0;
 	bank.capital = Money{};
 	const double paid = treasury::spend(ws, nation, requested);
-	bank.cash += paid;
-	bank.capital += port_to_money(paid);
+	const Money injected = port_to_money(paid);
+	bank.cash += injected;
+	bank.capital += injected;
 	bank::refresh_shares(ws, nation);
 	result.created = true;
 	result.id = bank.id;
-	result.capital = bank.cash;
+	result.capital = port_to_double(bank.cash);
 	if (requested <= 0.0) {
 		result.warning = "capital informado e' zero";
 	}

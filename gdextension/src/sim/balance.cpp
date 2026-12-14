@@ -98,7 +98,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		const double deposits = port_to_double(bank.deposits);
 		const double funding = port_to_double(bank.deposits_funding);
 		const double capital = port_to_double(bank.capital);
-		out.bank_cash += bank.cash;
+		out.bank_cash += port_to_double(bank.cash);
 		out.bank_loans += loans;
 		out.bank_arrears += bank.arrears;
 		out.bank_borrowing += bank.bc_borrowing;
@@ -145,7 +145,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// C6 (D-114): fundo de seguro de depósito (caixa do mundo, sem passivo
 	// correspondente: o prêmio é transferência do banco).
 	for (const auto& row : ws.deposit_insurance) {
-		out.insurance_fund += row.second.fund;
+		out.insurance_fund += port_to_double(row.second.fund);
 	}
 
 	for (const City& city : ws.cities) {
@@ -535,7 +535,7 @@ Sheet banking(const WorldState& ws) {
 		const Bank& bank = row.second;
 		const double deposits = port_to_double(bank.deposits)
 			+ port_to_double(bank.deposits_funding);
-		sheet.cash += bank.cash;
+		sheet.cash += port_to_double(bank.cash);
 		sheet.loans += port_to_double(bank.loans) + bank.arrears;
 		sheet.debt += bank.bc_borrowing
 			+ port_to_double(bank.capital) + deposits;
@@ -553,7 +553,7 @@ Sheet banking_nation(const WorldState& ws, const std::string& nation) {
 		const Bank& bank = row.second;
 		const double deposits = port_to_double(bank.deposits)
 			+ port_to_double(bank.deposits_funding);
-		sheet.cash += bank.cash;
+		sheet.cash += port_to_double(bank.cash);
 		sheet.loans += port_to_double(bank.loans) + bank.arrears;
 		sheet.debt += bank.bc_borrowing
 			+ port_to_double(bank.capital) + deposits;
