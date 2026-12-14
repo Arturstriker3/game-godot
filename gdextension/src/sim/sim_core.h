@@ -219,6 +219,11 @@ public:
 	// globais (trade, fiscal, câmbio, invariantes) seguem seriais.
 	void set_sim_threads(int threads);
 	int sim_threads() const { return sim_threads_; }
+	// Pool proprio de threads (criado sob demanda com `effective_threads()`).
+	// Usado pelas fases paralelas dentro do tick (writer unico); nunca por
+	// get_status. Expoe o pool para fases fora do SimCore (ex.: IA de grupos
+	// em THINK/ACT, docs/economy/parallel_sim.md sec 10.3).
+	ThreadPool& thread_pool() { return pool(); }
 
 	// ------------------------------------------------------------------
 	// Fases da ordem do dia (crescem a cada fatia de S5b).

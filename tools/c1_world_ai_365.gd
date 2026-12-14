@@ -700,6 +700,10 @@ func _init() -> void:
 		_profile_jsonl = OS.get_environment("OGS_PROFILE_JSONL")
 	if OS.get_environment("OGS_C1_THREADS") != "":
 		_sim_threads_override = maxi(0, int(OS.get_environment("OGS_C1_THREADS")))
+	# FASE 1 MT: `OGS_THREADS=N` (docs/economy/parallel_sim.md sec 5.1) vale
+	# quando o harness nao recebeu override proprio; ausente mantem 1.
+	if _sim_threads_override <= 0 and OS.get_environment("OGS_THREADS") != "":
+		_sim_threads_override = maxi(0, int(OS.get_environment("OGS_THREADS")))
 	if OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "":
 		_people_cohorts_on = OS.get_environment("OGS_C1_PEOPLE_COHORTS") != "0"
 		_people_cohorts_set = true

@@ -251,6 +251,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_determinism.cpp
         tests/test_crisis.cpp
         tests/test_ai_brain.cpp
+        tests/test_ai_groups_mt.cpp
         tests/test_g2_bootstrap.cpp     
         tests/test_goods_seed.cpp       
         tests/test_goods_g4_g5.cpp

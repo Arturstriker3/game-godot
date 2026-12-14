@@ -64,12 +64,16 @@ public:
 	int thread_count() const { return threads_; }
 
 	// Executa fn(begin, end) sobre blocos estaticos e contiguos de [0, n).
-	// Bloqueia ate o fim. Com threads_ == 1 (ou n < kThreadPoolMinCities),
-	// roda serial na propria chamadora. `profile_phase` (so medicao) e o slot
-	// kPhase* que recebe o tempo ocupado dos workers; -1 = nao atribui.
+	// Bloqueia ate o fim. Com threads_ == 1 (ou n < min_parallel, default
+	// kThreadPoolMinCities), roda serial na propria chamadora. `profile_phase`
+	// (so medicao) e o slot kPhase* que recebe o tempo ocupado dos workers;
+	// -1 = nao atribui. `min_parallel` existe para fases cuja unidade nao e
+	// cidade e cujo custo por unidade justifica paralelizar com n menor (IA de
+	// grupos em THINK/ACT, docs/economy/parallel_sim.md sec 10.3).
 	void parallel_for(std::size_t n,
 			const std::function<void(std::size_t, std::size_t)>& fn,
-			int profile_phase = -1) {
+			int profile_phase = -1,
+			std::size_t min_parallel = kThreadPoolMinCities) {
 		if (n == 0) {
 			return;
 		}
@@ -80,7 +84,7 @@ public:
 			host->pool->threads = static_cast<std::size_t>(threads_);
 		}
 #endif
-		if (threads_ <= 1 || n < kThreadPoolMinCities) {
+		if (threads_ <= 1 || n < min_parallel) {
 #if defined(OGS_PROFILING)
 			if (capture && host->pool != nullptr) {
 				host->pool->chunks += 1;

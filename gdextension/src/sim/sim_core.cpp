@@ -32,6 +32,16 @@ SimCore::SimCore(WorldState& ws) : ws_(ws) {}
 
 int SimCore::effective_threads() const {
 	if (sim_threads_ <= 0) {
+		// FASE MT (docs/economy/parallel_sim.md sec 5.1): `OGS_THREADS=N`
+		// escolhe o numero de threads quando o chamador nao fixou um valor
+		// explicito via `set_sim_threads`. Teto 8; ausente mantem o automatico.
+		if (const char *env_threads = std::getenv("OGS_THREADS")) {
+			char *end = nullptr;
+			const long parsed = std::strtol(env_threads, &end, 10);
+			if (end != env_threads && parsed > 0) {
+				return std::clamp(static_cast<int>(parsed), 1, 8);
+			}
+		}
 		const int hw = static_cast<int>(std::thread::hardware_concurrency());
 		return std::clamp(hw - 2, 1, 8);
 	}
