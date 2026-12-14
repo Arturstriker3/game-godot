@@ -17,6 +17,7 @@ namespace ogs {
 using ogs::market_detail::price_guard;
 
 void SimCore::phase_clamp() {
+	OGS_SIM_PHASE_BEGIN();
 	// 9. Limite diário único por mercado, aplicado depois de todas as regras
 	// de preço (importação, custo e escassez). D-091: SEM banda econômica fixa
 	// — o preço varia livremente. D-092: o limite é 5% do base ou 6% do preço
@@ -43,7 +44,7 @@ void SimCore::phase_clamp() {
 			}
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseClamp);
 
 	OGS_SIM_PHASE_LAP(kPhaseClamp);
 }

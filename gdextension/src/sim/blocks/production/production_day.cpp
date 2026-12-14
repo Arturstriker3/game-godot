@@ -21,6 +21,7 @@
 
 namespace ogs {
 void SimCore::phase_production() {
+	OGS_SIM_PHASE_BEGIN();
 	// 4. Produção: cada construção declara insumo e produto. A produção segue
 	// as vendas do dia anterior (com folga de estoque), limitada pela
 	// capacidade, pela aptidão territorial e pelos insumos disponíveis.
@@ -1182,7 +1183,7 @@ void SimCore::phase_production() {
 			}
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseProduction);
 
 	// Redução serial em ordem crescente de índice de construção (a ordem do
 	// loop serial original): soma as contribuições de hoje aos totais.

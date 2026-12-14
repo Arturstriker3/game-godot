@@ -287,6 +287,7 @@ double SimCore::quintile_gini(const double* values, int count) {
 // Fase mensal
 // ---------------------------------------------------------------------------
 void SimCore::phase_property() {
+	OGS_SIM_PHASE_BEGIN();
 	const int month_period = ws_.cadence.monthly_period;
 	OGS_SIM_ZONE(kPhaseProperty);
 	for (std::size_t city_index = 0; city_index < ws_.cities.size();

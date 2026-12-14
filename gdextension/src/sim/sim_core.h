@@ -51,6 +51,25 @@ struct CityAccumScratch {
 	std::vector<double> consumed_total;   // cidade × produto
 	std::vector<double> consumed_today;   // cidade × produto
 	std::size_t n_products = 0;
+	// R5b: diag do Maslow por cidade. `allocate_maslow` roda dentro do
+	// parallel_for da renda; gravar direto em `ws_.maslow_diag` era um
+	// read-modify-write compartilhado (perdia incrementos e o status/hash
+	// mudava entre N=1 e N>1). Cada cidade grava o seu slot e `phase_income`
+	// reduz em ordem crescente de indice. Vazio = chamada direta (testes):
+	// `allocate_maslow` cai no caminho antigo e actualiza o diag na hora.
+	struct MaslowDiagSlot {
+		bool checked = false;
+		long long cells = 0;
+		bool violation = false;
+		double max_identity_error = 0.0;
+		double max_budget_error = 0.0;
+		double max_double_entry_error = 0.0;
+	};
+	std::vector<MaslowDiagSlot> maslow_diag;
+	// R3d/D-139: credito ao Tesouro da nacao (net_tax > 0) na renda paralela.
+	// Deferido para a passada serial em ordem de cidade, como no loop serial
+	// original (evita escrita concorrente no mapa `nation_treasury`).
+	std::vector<double> treasury_collect;
 };
 
 // R4b-1 (rework.prices.arbitrage): passada de arbitragem "comprar barato".
@@ -219,6 +238,11 @@ public:
 	// globais (trade, fiscal, câmbio, invariantes) seguem seriais.
 	void set_sim_threads(int threads);
 	int sim_threads() const { return sim_threads_; }
+	// Pool proprio de threads (criado sob demanda com `effective_threads()`).
+	// Usado pelas fases paralelas dentro do tick (writer unico); nunca por
+	// get_status. Expoe o pool para fases fora do SimCore (ex.: IA de grupos
+	// em THINK/ACT, docs/economy/parallel_sim.md sec 10.3).
+	ThreadPool& thread_pool() { return pool(); }
 
 	// ------------------------------------------------------------------
 	// Fases da ordem do dia (crescem a cada fatia de S5b).
@@ -1413,6 +1437,50 @@ private:
 	int effective_threads() const;
 	// Devolve o pool atual, recriando-o se o número de threads mudou.
 	ThreadPool& pool();
+	// Roda `process_city(city_index)` em paralelo agrupando as cidades por
+	// nacao (ordem estavel de `fleet_order`, cidades em ordem crescente de
+	// indice dentro da nacao). Fases que pagam/consultam banco precisam disso:
+	// `deposit::withdraw_city`/`liquid_city` leem e escrevem o `Bank` da nacao
+	// (estado compartilhado). Com todas as cidades de uma nacao no mesmo bloco,
+	// a ordem relativa do loop serial e' preservada e bancos de nacoes
+	// diferentes nao se tocam; o resultado continua bit-identico ao serial.
+	template <typename Fn>
+	void parallel_for_cities_by_nation(Fn&& process_city, int profile_phase) {
+		if (ws_.cities.empty()) {
+			return;
+		}
+		std::vector<const std::vector<int>*> groups;
+		groups.reserve(ws_.fleet_order.size());
+		std::size_t covered = 0;
+		for (const std::string& nation : ws_.fleet_order) {
+			const auto found = ws_.cities_by_nation.find(nation);
+			if (found == ws_.cities_by_nation.end()
+					|| found->second.empty()) {
+				continue;
+			}
+			groups.push_back(&found->second);
+			covered += found->second.size();
+		}
+		if (groups.empty() || covered != ws_.cities.size()) {
+			pool().parallel_for(ws_.cities.size(),
+				[&process_city](std::size_t begin, std::size_t end) {
+					for (std::size_t city_index = begin;
+							city_index < end; ++city_index) {
+						process_city(city_index);
+					}
+				}, profile_phase);
+			return;
+		}
+		pool().parallel_for(groups.size(),
+			[&groups, &process_city](std::size_t begin, std::size_t end) {
+				for (std::size_t group = begin; group < end; ++group) {
+					for (const int city_index : *groups[group]) {
+						process_city(
+							static_cast<std::size_t>(city_index));
+					}
+				}
+			}, profile_phase, 2);
+	}
 	// S16: simula o dia de serviços de uma cidade (passos 1-8, sem abrir/fechar
 	// negócios); grava a saída de divisas da exportação em foreign_slots[sector]
 	// (em `Money`, o MESMO valor creditado ao setor) e a poupança acima da

@@ -17,6 +17,7 @@
 
 namespace ogs {
 void SimCore::phase_fiscal() {
+	OGS_SIM_PHASE_BEGIN();
 	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): dinheiro do mundo em cada
 	// fronteira interna da fase fiscal (reconciliacao, prefeitura, dividendos).
 	const bool fiscal_trace =

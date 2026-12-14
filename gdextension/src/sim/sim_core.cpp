@@ -32,6 +32,16 @@ SimCore::SimCore(WorldState& ws) : ws_(ws) {}
 
 int SimCore::effective_threads() const {
 	if (sim_threads_ <= 0) {
+		// FASE MT (docs/economy/parallel_sim.md sec 5.1): `OGS_THREADS=N`
+		// escolhe o numero de threads quando o chamador nao fixou um valor
+		// explicito via `set_sim_threads`. Teto 8; ausente mantem o automatico.
+		if (const char *env_threads = std::getenv("OGS_THREADS")) {
+			char *end = nullptr;
+			const long parsed = std::strtol(env_threads, &end, 10);
+			if (end != env_threads && parsed > 0) {
+				return std::clamp(static_cast<int>(parsed), 1, 8);
+			}
+		}
 		const int hw = static_cast<int>(std::thread::hardware_concurrency());
 		return std::clamp(hw - 2, 1, 8);
 	}
@@ -1279,6 +1289,7 @@ void SimCore::prologue() {
 }
 
 void SimCore::phase_reset() {
+	OGS_SIM_PHASE_BEGIN();
 	// 2. Zera os fluxos do dia.
 	// §12.6.3-C (R6): base M0 do dia para a valvula de 1%/dia do fundo de
 	// capitalizacao (mesma contagem canonica do `money_total`).
@@ -1456,6 +1467,7 @@ void SimCore::phase_reset() {
 }
 
 void SimCore::phase_accounting() {
+	OGS_SIM_PHASE_BEGIN();
 	// R6 t5 (diagnostico, so com OGS_BANK_TRACE): credito de dividendo
 	// (capital_income_next) x debito efetivamente pago pelas firmas/servicos.
 	double debug_dist_gap = 0.0;
@@ -2042,6 +2054,7 @@ void SimCore::phase_accounting() {
 }
 
 void SimCore::phase_invariants() {
+	OGS_SIM_PHASE_BEGIN();
 	// 10. Invariantes: se o tick corrompeu o estado (dinheiro não conservado,
 	// caixa/estoque negativo ou preço inválido — NaN/inf/≤0; sem banda), registra
 	// e reverte.

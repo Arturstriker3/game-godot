@@ -18,6 +18,7 @@ using ogs::logistics_detail::safe_nonneg;
 namespace ogs {
 
 void SimCore::phase_arrival() {
+	OGS_SIM_PHASE_BEGIN();
 	// 1. Chegada das cargas pedidas no dia anterior. Compacção in-place: os
 	// pedidos que ainda não venceram são copiados para a frente do vetor (na
 	// mesma ordem) e a cauda é descartada. É o mesmo resultado do `erase`

@@ -532,6 +532,7 @@ double SimCore::crop_liquidity_factor(const City& city,
 }
 
 void SimCore::phase_agriculture() {
+	OGS_SIM_PHASE_BEGIN();
 	ws_.agri_delivered_today = 0.0;
 	ws_.agri_harvests_today = 0;
 	ws_.agri_fertilizer_today = 0.0;

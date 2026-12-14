@@ -434,6 +434,7 @@ void SimCore::set_storage_stock(const std::string& city_id, int type,
 // ---------------------------------------------------------------------------
 
 void SimCore::phase_storage() {
+	OGS_SIM_PHASE_BEGIN();
 	if (ws_.storage_sites.empty()) {
 		OGS_SIM_PHASE_LAP(kPhaseStorage);
 		return;

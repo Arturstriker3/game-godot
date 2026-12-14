@@ -809,16 +809,32 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 		? 0.0
 		: std::fabs(port_to_double(committed_money - paid_money))
 			/ std::max(1.0, std::fabs(port_to_double(committed_money)));
-	WorldState::MaslowDiag& diag = ws_.maslow_diag;
-	diag.checks += 1;
-	diag.cells += cell_count;
-	diag.max_identity_error = std::max(diag.max_identity_error, identity_error);
-	diag.max_budget_error = std::max(diag.max_budget_error, max_budget_error);
-	diag.max_double_entry_error = std::max(diag.max_double_entry_error,
-		double_entry_error);
-	if (identity_error > 1e-6 || max_budget_error > 1e-6
-			|| double_entry_error > 1e-9) {
-		diag.violations += 1;
+	const bool violation = identity_error > 1e-6
+		|| max_budget_error > 1e-6 || double_entry_error > 1e-9;
+	if (city_index < scratch.maslow_diag.size()) {
+		// Chamada pela fase paralela de renda: grava so' no slot da cidade; a
+		// reducao para `ws_.maslow_diag` acontece serial e em ordem de indice.
+		CityAccumScratch::MaslowDiagSlot& slot =
+			scratch.maslow_diag[city_index];
+		slot.checked = true;
+		slot.cells = cell_count;
+		slot.violation = violation;
+		slot.max_identity_error = identity_error;
+		slot.max_budget_error = max_budget_error;
+		slot.max_double_entry_error = double_entry_error;
+	} else {
+		WorldState::MaslowDiag& diag = ws_.maslow_diag;
+		diag.checks += 1;
+		diag.cells += cell_count;
+		diag.max_identity_error = std::max(diag.max_identity_error,
+			identity_error);
+		diag.max_budget_error = std::max(diag.max_budget_error,
+			max_budget_error);
+		diag.max_double_entry_error = std::max(diag.max_double_entry_error,
+			double_entry_error);
+		if (violation) {
+			diag.violations += 1;
+		}
 	}
 }
 

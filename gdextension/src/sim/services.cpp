@@ -20,6 +20,7 @@
 
 namespace ogs {
 void SimCore::phase_services() {
+	OGS_SIM_PHASE_BEGIN();
 	// R6b (rework.services_demand): garante a transicao semeada antes do
 	// primeiro dia de servicos (serial, uma vez por mundo).
 	if (ws_.services_demand && !ws_.services_demand_ready) {
@@ -53,15 +54,16 @@ void SimCore::phase_services() {
 	// comida) é o que o serial usava no `finance_base` da abertura; guardamos
 	// por cidade para a 2ª passada reproduzir exatamente o mesmo valor.
 	std::vector<double> savings_surplus_scratch(ws_.cities.size(), 0.0);
+	// `services_day` paga insumos via `service_pay`, que pode sacar claims do
+	// `Bank` da nacao; agrupar por nacao preserva a ordem do loop serial e
+	// impede leitura/escrita concorrente do mesmo banco entre threads.
 	auto process_city = [this, &foreign_scratch, &savings_surplus_scratch](
-			std::size_t begin, std::size_t end) {
-		for (std::size_t city_index = begin; city_index < end; ++city_index) {
-			services_day(ws_.cities[city_index],
-				&foreign_scratch[city_index * kMaxServiceSectors],
-				savings_surplus_scratch[city_index]);
-		}
+			std::size_t city_index) {
+		services_day(ws_.cities[city_index],
+			&foreign_scratch[city_index * kMaxServiceSectors],
+			savings_surplus_scratch[city_index]);
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	parallel_for_cities_by_nation(process_city, kPhaseServices);
 
 	// Redução serial: ordem crescente de cidade E de setor.
 	for (std::size_t city_index = 0; city_index < ws_.cities.size(); ++city_index) {
@@ -1634,40 +1636,138 @@ void SimCore::trade_services_external() {
 	}
 	OGS_SIM_ZONE(kPhaseServicesExternal);
 
+	// FASE 2 MT (docs/economy/parallel_sim.md sec 10.4.3): THINK/ACT por
+	// setor. O laco de setores continua serial no ACT (preserva a ordem do
+	// caixa do comprador, compartilhado entre setores). O THINK roda no pool
+	// proprio, por setor, sobre o mundo congelado do inicio da fase: monta a
+	// escada ordenada de ofertas e, no slot de cada comprador, a lista
+	// ordenada das ofertas estrangeiras elegiveis. Nada e escrito no mundo,
+	// nos scratches compartilhados, em bop/r3 ou na fila; cada setor escreve
+	// somente no proprio slot. O ACT percorre os setores em ordem crescente e
+	// os compradores em ordem de indice de cidade repetindo o corpo original
+	// com os valores vivos. Duas simplificacoes sao bit-identicas:
+	// (1) o caixa do comprador (`service_external_room`) e relido so depois
+	// de um pagamento efetivo - entre ofertas do mesmo comprador nada mais
+	// altera o caixa dele; (2) ofertas cujo valor maximo (`units * price`)
+	// nao alcanca 1 tick apos o floor do pagamento viram "mortas" e sao
+	// puladas: no caminho serial `service_pay` devolvia zero sem mutar nada.
 	struct SvcOffer {
 		int city;
 		double units;      // ofertado no dia (encolhe conforme casa)
 		double price;      // XGS por unidade (com competitividade e tarifa)
+		bool dead;         // floor(units * price) == 0: nunca paga
 	};
 	struct SvcBuyer {
 		int city;
 		double need;       // demanda insatisfeita do setor (unidades)
 	};
+	struct BuyerSlot {
+		std::size_t begin = 0;
+		std::size_t count = 0;
+	};
+	struct SectorPlan {
+		int sector = 0;
+		bool trivial = false;  // offers.empty() || buyers.empty()
+		std::vector<SvcOffer> offers;
+		std::vector<SvcBuyer> buyers;
+		std::vector<BuyerSlot> slots;
+		std::vector<int> eligible;  // ofertas elegiveis por comprador
+	};
 
+	std::vector<SectorPlan> plans;
 	for (int sector = 0;
 			sector < static_cast<int>(ws_.service_sectors.size())
 			&& sector < kMaxServiceSectors; ++sector) {
-		const ServiceSector& definition =
-			ws_.service_sectors[static_cast<std::size_t>(sector)];
-		if (!definition.exportable) {
+		if (!ws_.service_sectors[static_cast<std::size_t>(sector)].exportable) {
 			continue;
 		}
-		std::vector<SvcOffer> offers;
-		std::vector<SvcBuyer> buyers;
+		plans.push_back(SectorPlan{});
+		plans.back().sector = sector;
+	}
+	if (plans.empty()) {
+		return;
+	}
+	// Prefixo serial: materializa ofertas/compradores do inicio da fase e
+	// pre-dimensiona a saida de cada setor (sem alocacao no THINK).
+	for (SectorPlan& plan : plans) {
+		const int sector = plan.sector;
+		plan.offers.reserve(city_count);
+		plan.buyers.reserve(city_count);
 		for (std::size_t ci = 0; ci < city_count; ++ci) {
 			const std::size_t offset = ci * kMaxServiceSectors
 				+ static_cast<std::size_t>(sector);
 			const double units = service_offer_units_[offset];
 			const double price = service_offer_price_[offset];
 			if (units > 1e-9 && price > 0.0) {
-				offers.push_back({static_cast<int>(ci), units, price});
+				plan.offers.push_back({static_cast<int>(ci), units, price,
+					port_to_money_floor(units * price).ticks == 0});
 			}
 			const double need = ws_.cities[ci].service_markets[sector].unmet;
 			if (need > 1e-9) {
-				buyers.push_back({static_cast<int>(ci), need});
+				plan.buyers.push_back({static_cast<int>(ci), need});
 			}
 		}
-		if (offers.empty() || buyers.empty()) {
+		if (plan.offers.empty() || plan.buyers.empty()) {
+			plan.trivial = true;
+			continue;
+		}
+		// Escada do dia: preco unitario; empate por indice de cidade (ordem
+		// estavel, deterministica - nunca por hash). Igual ao caminho serial.
+		std::stable_sort(plan.offers.begin(), plan.offers.end(),
+			[](const SvcOffer& left, const SvcOffer& right) {
+				if (left.price != right.price) {
+					return left.price < right.price;
+				}
+				return left.city < right.city;
+			});
+		plan.slots.resize(plan.buyers.size());
+		plan.eligible.reserve(plan.buyers.size() * plan.offers.size());
+	}
+
+	// THINK (paralelo por setor, somente leitura do mundo congelado): monta,
+	// no slot de cada comprador, a lista ordenada das ofertas estrangeiras
+	// elegiveis (mesma escada, mesmo criterio do laco serial: mesma nacao
+	// pulada, oferta esgotada/morta pulada).
+	auto sector_think = [this, &plans](std::size_t begin, std::size_t end) {
+		for (std::size_t plan_index = begin; plan_index < end; ++plan_index) {
+			SectorPlan& plan = plans[plan_index];
+			if (plan.trivial) {
+				continue;
+			}
+			std::vector<int>& eligible = plan.eligible;
+			for (std::size_t b = 0; b < plan.buyers.size(); ++b) {
+				const int buyer_city = plan.buyers[b].city;
+				const std::string& buyer_nation =
+					ws_.cities[static_cast<std::size_t>(buyer_city)].nation;
+				BuyerSlot& slot = plan.slots[b];
+				slot.begin = eligible.size();
+				for (std::size_t o = 0; o < plan.offers.size(); ++o) {
+					const SvcOffer& offer = plan.offers[o];
+					if (offer.dead || offer.units <= 1e-9) {
+						continue;
+					}
+					const std::string& seller_nation =
+						ws_.cities[static_cast<std::size_t>(offer.city)].nation;
+					if (seller_nation == buyer_nation) {
+						continue;
+					}
+					eligible.push_back(static_cast<int>(o));
+				}
+				slot.count = eligible.size() - slot.begin;
+			}
+		}
+	};
+	pool().parallel_for(plans.size(), sector_think,
+		kPhaseServicesExternal, 2);
+
+	// ACT (serial, ordem fixa de setor crescente e de indice de cidade):
+	// aplica o matching com os valores vivos - o comprador anterior consome
+	// `offer.units` e o caixa; o seguinte enxerga o estado ja mutado.
+	for (SectorPlan& plan : plans) {
+		const int sector = plan.sector;
+		const ServiceSector& definition =
+			ws_.service_sectors[static_cast<std::size_t>(sector)];
+		if (plan.trivial) {
 			// Sem comprador: toda a oferta e `unserved_services` e nada foi
 			// entregue - `exports` publica o ENTREGUE (zero), como no caminho
 			// com comprador.
@@ -1675,7 +1775,7 @@ void SimCore::trade_services_external() {
 				ws_.cities[ci].service_markets[sector].exports = 0.0;
 			}
 			if (ws_.r3.enabled) {
-				for (const SvcOffer& offer : offers) {
+				for (const SvcOffer& offer : plan.offers) {
 					ws_.r3.note_service_unserved(
 						ws_.cities[static_cast<std::size_t>(offer.city)].nation,
 						definition.id, offer.units);
@@ -1683,32 +1783,30 @@ void SimCore::trade_services_external() {
 			}
 			continue;
 		}
-		// Escada do dia: preco unitario; empate por nacao e indice de cidade
-		// (ordem estavel, deterministica - nunca por hash).
-		std::stable_sort(offers.begin(), offers.end(),
-			[](const SvcOffer& left, const SvcOffer& right) {
-				if (left.price != right.price) {
-					return left.price < right.price;
-				}
-				return left.city < right.city;
-			});
+		std::vector<SvcOffer>& offers = plan.offers;
 		std::vector<double> delivered_by_city(city_count, 0.0);
-		for (const SvcBuyer& buyer_row : buyers) {
+		for (std::size_t b = 0; b < plan.buyers.size(); ++b) {
+			const SvcBuyer& buyer_row = plan.buyers[b];
 			City& buyer = ws_.cities[static_cast<std::size_t>(buyer_row.city)];
 			ServiceMarket& buyer_market = buyer.service_markets[sector];
 			double remaining = std::min(buyer_row.need, buyer_market.unmet);
-			for (SvcOffer& offer : offers) {
+			double room = 0.0;
+			bool have_room = false;
+			const BuyerSlot& slot = plan.slots[b];
+			const std::size_t slot_end = slot.begin + slot.count;
+			for (std::size_t e = slot.begin; e < slot_end; ++e) {
 				if (remaining <= 1e-9) {
 					break;
 				}
-				if (offer.units <= 1e-9) {
+				SvcOffer& offer = offers[static_cast<std::size_t>(
+					plan.eligible[e])];
+				if (offer.dead || offer.units <= 1e-9) {
 					continue;
 				}
-				City& seller = ws_.cities[static_cast<std::size_t>(offer.city)];
-				if (seller.nation == buyer.nation) {
-					continue;  // domestico: camada nacional, nao e exportacao
+				if (!have_room) {
+					room = buyer.service_external_room(false);
+					have_room = true;
 				}
-				const double room = buyer.service_external_room(false);
 				if (room <= 1e-9) {
 					break;  // sem caixa real: o resto fica na oferta
 				}
@@ -1725,6 +1823,7 @@ void SimCore::trade_services_external() {
 				if (paid <= 1e-9) {
 					continue;
 				}
+				City& seller = ws_.cities[static_cast<std::size_t>(offer.city)];
 				const double delivered = paid / offer.price;
 				seller.service_receive(paid);
 				seller.service_export_revenue += paid;
@@ -1749,6 +1848,12 @@ void SimCore::trade_services_external() {
 				}
 				buyer_market.unmet = std::max(0.0, buyer_market.unmet - delivered);
 				offer.units = std::max(0.0, offer.units - delivered);
+				if (offer.units <= 1e-9
+						|| port_to_money_floor(offer.units * offer.price).ticks
+							== 0) {
+					offer.dead = true;
+				}
+				have_room = false;  // caixa/claim do comprador mudou
 				delivered_by_city[static_cast<std::size_t>(offer.city)] += delivered;
 				remaining = std::max(0.0, remaining - delivered);
 				// R3e: servico real e' par de CA (exportacao do vendedor,

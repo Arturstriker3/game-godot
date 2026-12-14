@@ -27,6 +27,7 @@ namespace ogs {
 // ------------------------------------------------------------------
 
 void SimCore::phase_income() {
+	OGS_SIM_PHASE_BEGIN();
 	// 5. Renda das famílias, impostos, transferências e consumo alimentar.
 	// S16: a renda/consumo é independente por cidade (escreve só na própria
 	// cidade e nos seus mercados; lê só dados globais imutáveis no dia). Os
@@ -46,6 +47,9 @@ void SimCore::phase_income() {
 	scratch.consumed_total.assign(ws_.cities.size() * n_products, 0.0);
 	scratch.consumed_today.assign(ws_.cities.size() * n_products, 0.0);
 	scratch.n_products = n_products;
+	scratch.maslow_diag.assign(ws_.cities.size(),
+		CityAccumScratch::MaslowDiagSlot{});
+	scratch.treasury_collect.assign(ws_.cities.size(), 0.0);
 
 	// R3d (§2.7, decisao do dono de 28/11/2026): TETOS EM SERIE da renda
 	// externa de subsistencia. So com `services_grant`.
@@ -228,7 +232,9 @@ void SimCore::phase_income() {
 		// no Tesouro da nacao com a flag ligada.
 		const double net_tax = port_to_double(pop.taxes) - pop.transfers;
 		if (ws_.national_treasury && net_tax > 0.0) {
-			treasury::collect(ws_, city.nation, net_tax);
+			// Coleta diferida para a passada serial em ordem de cidade (evita
+			// escrever no mesmo mapa nation_treasury de varias threads).
+			scratch.treasury_collect[city_index] = net_tax;
 		} else {
 			city.government_budget += port_to_money(net_tax);
 		}
@@ -897,7 +903,34 @@ void SimCore::phase_income() {
 		pop.savings = household_savings_sum(pop);
 		}
 	};
-	pool().parallel_for(ws_.cities.size(), process_city);
+	pool().parallel_for(ws_.cities.size(), process_city, kPhaseIncome);
+
+	// Reduções seriais em ordem crescente de cidade (a ordem do loop serial):
+	// diag do Maslow (contadores e maximos por cidade), coleta ao Tesouro e,
+	// em seguida, o fecho de renda externa/consumo abaixo.
+	for (std::size_t city_index = 0; city_index < ws_.cities.size();
+			++city_index) {
+		const CityAccumScratch::MaslowDiagSlot& slot =
+			scratch.maslow_diag[city_index];
+		if (slot.checked) {
+			WorldState::MaslowDiag& diag = ws_.maslow_diag;
+			diag.checks += 1;
+			diag.cells += slot.cells;
+			diag.max_identity_error = std::max(diag.max_identity_error,
+				slot.max_identity_error);
+			diag.max_budget_error = std::max(diag.max_budget_error,
+				slot.max_budget_error);
+			diag.max_double_entry_error = std::max(
+				diag.max_double_entry_error, slot.max_double_entry_error);
+			if (slot.violation) {
+				diag.violations += 1;
+			}
+		}
+		if (scratch.treasury_collect[city_index] > 0.0) {
+			treasury::collect(ws_, ws_.cities[city_index].nation,
+				scratch.treasury_collect[city_index]);
+		}
+	}
 
 	// Redução serial em ordem crescente de cidade (a ordem do loop serial).
 	double grant_paid_total = 0.0;

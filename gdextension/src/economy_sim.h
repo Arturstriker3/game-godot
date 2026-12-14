@@ -16,6 +16,7 @@
 
 #include "sim/ai/ai_phase.h"
 #include "sim/bank.h"
+#include "sim/profiling.h"
 #include "sim/commands.h"
 #include "sim/sim_types.h"
 #include "sim/sim_core.h"
@@ -139,6 +140,12 @@ public:
 
 	/** Microssegundos por fase do último tick (vazio quando desligado). */
 	Dictionary get_profile() const;
+	// Medicao da FASE 0 MT (parallel_sim.md sec 6.2): fases e worker_us do
+	// ultimo tick, pool, CPU de processo, build, env OGS_* e mundo. Vazio
+	// quando o perfil esta desligado.
+	Dictionary get_profile_detail() const;
+	// CPU de processo acumulado em microssegundos (delta entre dias = cpu_us).
+	double get_process_cpu_us() const;
 	// Pré-aquece os DOIS slots do status (só tools/testes: o jogo não monta o
 	// status no tick desde a A4). O primeiro dia publicado em um slot frio paga
 	// a criação de TODOS os dicionários por cidade (medido no cenário real:
@@ -2481,8 +2488,16 @@ private:
 
 	// Medição por fase do tick (bench canônico; desligada no jogo). A
 	// infraestrutura vive em sim/profiling.h (OGS_PROFILING, só no build debug).
+	// Perfil ligado em Debug E Release; toggle em runtime por `OGS_PROFILE=1`
+	// ou `set_profiling`. Desligado nao paga relogio nem guarda contador.
 	bool profile_ = false;
 	double profile_us_[kPhaseCount] = {};
+	// Tempo ocupado dos workers por fase (so medicao; soma dos blocos do pool).
+	double worker_us_[kPhaseCount] = {};
+#if defined(OGS_PROFILING)
+	// Estatisticas do pool do dia (threads, chunks, idle_us, imbalance_us).
+	ogs::profile::PoolStats pool_stats_;
+#endif
 	// Subdivisão da fase `status` (medida por fase): cidades, pedidos, nações, resto.
 	double status_sub_us_[4] = {};
 
