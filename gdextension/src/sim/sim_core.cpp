@@ -702,8 +702,15 @@ void SimCore::rebuild_indexes(bool full) {
 // a oscilar dezenas de ticks (3 d: +13/-44/+7). A hibrida nao arredonda conta
 // alguma: `Money` e' exato por construcao e `double` conserva a fracao.
 double SimCore::audit_money_total() const {
-	std::int64_t ticks = 0;
-	double extras = 0.0;
+	const AuditTicks audit = audit_money_ticks(false);
+	return static_cast<double>(audit.ticks) / static_cast<double>(kMoneyScale)
+		+ audit.extras;
+}
+
+SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
+	AuditTicks out;
+	std::int64_t& ticks = out.ticks;
+	double& extras = out.extras;
 	double compensation = 0.0;
 	auto add_money = [&ticks](Money amount) { ticks += amount.ticks; };
 	auto add_units = [&extras, &compensation](double value) {
@@ -753,6 +760,21 @@ double SimCore::audit_money_total() const {
 		add_money(project.reserved);
 	}
 	add_units(city_gov::money_total(ws_));
+	// D-139 (so' quando `inflight`): dinheiro que ja' saiu do pagador e ainda
+	// nao virou poupanca dos quintis - o salario do dia por nivel e por
+	// quintil e a receita informal realizada. Sem essas contas o audit
+	// "perde" o valor entre a folha (labor) e o fecho da renda (income) e a
+	// oscilacao esconde qualquer vazamento de fase.
+	if (inflight) {
+		for (const City& city : ws_.cities) {
+			const Pop& pop = city.pop;
+			for (int level = 0; level < kEducationLevels; ++level) {
+				add_money(pop.wage_income_by_level[level]);
+			}
+			add_money(pop.informal_service_revenue);
+			add_money(city.region.informal_service_revenue);
+		}
+	}
 	// B4: troca o escalar defasado pela soma dos estratos (mesma correcao do
 	// `money_total`; o escalar ja' entrou acima). Os dois sao `Money`: a
 	// correcao e' exata em ticks.
@@ -766,8 +788,8 @@ double SimCore::audit_money_total() const {
 			add_money(std::max(Money{}, pop.stratum_savings[s]));
 		}
 	}
-	return static_cast<double>(ticks) / static_cast<double>(kMoneyScale)
-		+ extras + compensation;
+	out.extras = extras + compensation;
+	return out;
 }
 
 double SimCore::money_total() const {

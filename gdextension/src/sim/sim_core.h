@@ -1358,6 +1358,18 @@ public:
 	// oscilacao de dezenas de milhoes que NAO e' dinheiro criado. No fecho do
 	// dia os dois valores coincidem (o escalar e' a soma dos estratos).
 	double audit_money_total() const;
+	// D-139 (diagnostico, so' leitura): a mesma soma do audit, mas em TICKS
+	// inteiros + a fracao sub-tick das contas ainda `double`. A serie medida em
+	// unidades `double` perde ~0,01 tick por amostra (ulp de 6,5e9), entao a
+	// atribuicao por fase precisa dos ticks crus. `inflight` soma tambem as
+	// contas de dinheiro "em voo" que ainda nao viraram poupanca (salario do
+	// dia por nivel/quintil e a receita informal): sem elas o audit oscila
+	// meio dia e nenhuma fase pode ser acusada.
+	struct AuditTicks {
+		std::int64_t ticks = 0;
+		double extras = 0.0;
+	};
+	AuditTicks audit_money_ticks(bool inflight = false) const;
 	// Preços de abertura (para a fase de clamp, ainda na fachada).
 	const std::vector<std::vector<double>>& open_prices() const { return open_prices_; }
 

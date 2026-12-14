@@ -24,6 +24,9 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// nao carrega o ruido de re-soma da abertura.
 	double audit_open = 0.0;
 	bool audit_open_set = false;
+	// D-139: abertura da atribuicao exata em ticks (`OGS_AUDIT_INFLIGHT`).
+	double audit2_open = 0.0;
+	bool audit2_open_set = false;
 	const auto trace_money = [&](const char* name) {
 		if (std::getenv("OGS_BANK_TRACE") == nullptr) {
 			return;
@@ -78,6 +81,28 @@ void tick_day(WorldState& ws, SimCore& core) {
 			ws.day, name, audit, audit_resid,
 			audit_resid * 10000.0);
 		core.debug_money_buckets(name);
+		// D-139: atribuicao EXATA por fase (ticks inteiros + fracao sub-tick
+		// das contas `double`) com o dinheiro "em voo" somado.
+		// `OGS_AUDIT_INFLIGHT` so' liga a leitura: nenhum estado, regra ou
+		// numero do dia muda.
+		if (std::getenv("OGS_AUDIT_INFLIGHT") != nullptr) {
+			const SimCore::AuditTicks inflight = core.audit_money_ticks(true);
+			const double open = static_cast<double>(inflight.ticks)
+				+ inflight.extras * static_cast<double>(kMoneyScale);
+			if (!audit2_open_set) {
+				audit2_open = open;
+				audit2_open_set = true;
+			}
+			const double resid = open - (audit2_open
+				+ (ws.emission_today + ws.bank_money_today)
+					* static_cast<double>(kMoneyScale));
+			std::fprintf(stdout,
+				"[audit2-trace] day=%d tick=%s ticks=%lld extras=%.9f"
+				" resid=%.6f\n",
+				ws.day, name,
+				static_cast<long long>(inflight.ticks), inflight.extras,
+				resid);
+		}
 	};
 	trace_money("prologue");
 

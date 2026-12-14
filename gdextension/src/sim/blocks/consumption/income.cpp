@@ -917,7 +917,13 @@ void SimCore::phase_income() {
 		if (grant_caps && grant_floor_pending_city_[city_index] > 1e-9) {
 			City& city = ws_.cities[city_index];
 			const double pending = grant_floor_pending_city_[city_index];
-			const double paid = treasury::spend(ws_, city.nation, pending);
+			// D-139: quantiza o pedido UMA vez e credita nas familias o MESMO
+			// `Money` que saiu do Tesouro (antes o debito era `double` e o
+			// credito `port_to_money`, perdendo ate meio tick por cidade).
+			const Money floor_pending = port_to_money_floor(pending);
+			const Money paid_money = treasury::spend_money(ws_, city.nation,
+				floor_pending);
+			const double paid = port_to_double(paid_money);
 			if (paid > 0.0) {
 				Pop& pop = city.pop;
 				if (pop.strata_ready) {
@@ -925,17 +931,16 @@ void SimCore::phase_income() {
 					const double p1 = std::max(0.0, pop.stratum_people[1]);
 					const double people = p0 + p1;
 					if (people > 1e-9) {
-						const Money credit = port_to_money(paid);
 						const std::vector<Money> parts = split_largest_remainder(
-							credit, std::vector<double>{p0, p1});
+							paid_money, std::vector<double>{p0, p1});
 						pop.stratum_savings[0] += parts[0];
 						pop.stratum_savings[1] += parts[1];
 						pop.savings = household_savings_sum(pop);
 					} else {
-						pop.savings += port_to_money(paid);
+						pop.savings += paid_money;
 					}
 				} else {
-					pop.savings += port_to_money(paid);
+					pop.savings += paid_money;
 				}
 				grant_treasury_total += paid;
 			}
