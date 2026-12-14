@@ -181,7 +181,7 @@ TEST_CASE("FB2: funding de caixa conserva o dinheiro e cria a expansao") {
 	ogs::Building* factory = add_factory(world, "AGRA_FACTORY", "AGRA",
 		"planks", 10.0);
 	ogs::City& city = world.ws.cities[0];
-	city.firm_cash = 1.0e6;
+	city.firm_cash = ogs::port_to_money(1.0e6);
 	city.pop.savings = ogs::port_to_money(0.0);
 	const double capital = 20'000.0;
 	const double before = world.core.money_total();
@@ -205,7 +205,7 @@ TEST_CASE("FB2: funding sem caixa/banco nao cria ativo nem dinheiro") {
 	ogs::Building* factory = add_factory(world, "AGRA_FACTORY", "AGRA",
 		"planks", 10.0);
 	ogs::City& city = world.ws.cities[0];
-	city.firm_cash = 0.0;
+	city.firm_cash = ogs::port_to_money(0.0);
 	city.pop.savings = ogs::port_to_money(0.0);
 	const double before = world.core.money_total();
 	world.core.industry_start_project(city, static_cast<int>(
@@ -226,7 +226,7 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 	factory->jobs = 100.0;
 	factory->workers = 50.0;
 	factory->margin_obs = 0;
-	city.firm_cash = 1.0e9;
+	city.firm_cash = ogs::port_to_money(1.0e9);
 	world.core.industry_investment_monthly(city);
 	const double monthly = ogs::kIndustryInvestmentDepreciationEquipment / 12.0;
 	CHECK(factory->capacity == Approx(100.0 * (1.0 - monthly)));
@@ -241,7 +241,7 @@ TEST_CASE("FB2: depreciacao 4% ao ano com manutencao e baixa 2x sem caixa") {
 	second->capital_per_capacity = 1000.0;
 	second->capital_stock = ogs::port_to_money(100'000.0);
 	second->margin_obs = 0;
-	city.firm_cash = 0.0;
+	city.firm_cash = ogs::port_to_money(0.0);
 	city.pop.savings = ogs::port_to_money(0.0);
 	const int loss_before = second->loss_days;
 	world.core.industry_investment_monthly(city);
@@ -279,7 +279,7 @@ TEST_CASE("B4 call-site: manutencao de meio tick era recusada DEPOIS do debito e
 	REQUIRE(effective < maintenance);
 
 	city.government_budget = maintenance;  // caixa justo
-	const double service_before = city.service_cash;
+	const double service_before = ogs::port_to_double(city.service_cash);
 	const double money_before = world.core.money_total();
 	const double capacity_before = factory->capacity;
 	const int loss_before = factory->loss_days;
@@ -297,7 +297,7 @@ TEST_CASE("B4 call-site: manutencao de meio tick era recusada DEPOIS do debito e
 	CHECK(factory->capacity == Approx(capacity_before * (1.0 - monthly)));
 	// O dinheiro saiu do contador e chegou ao servico pelo MESMO efetivo.
 	CHECK(city.government_budget == Approx(maintenance - effective));
-	CHECK(city.service_cash - service_before == Approx(effective));
+	CHECK(ogs::port_to_double(city.service_cash) - service_before == Approx(effective));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-12));
 }
 
@@ -406,7 +406,7 @@ TEST_CASE("FB2: fechamento mensal cria expansao quando o gatilho fecha") {
 	city.markets[planks].desired = 100.0;
 	city.markets[planks].shortage = 50.0;
 	city.markets[timber].stock = 100.0;
-	city.firm_cash = 1.0e6;
+	city.firm_cash = ogs::port_to_money(1.0e6);
 	city.pop.savings = ogs::port_to_money(0.0);
 	city.industry_profit_month = 1.0e6;
 	factory->margin_ema = 0.20;
@@ -454,7 +454,7 @@ TEST_CASE("FB2: t16 industrial acusa livro acima de receita + caixa") {
 	ogs::Building* factory = add_factory(world, "AGRA_FACTORY", "AGRA",
 		"planks", 10.0);
 	ogs::City& city = world.ws.cities[0];
-	city.firm_cash = 0.0;
+	city.firm_cash = ogs::port_to_money(0.0);
 	const long long before = city.industry_t16_violations;
 	seed_book(*factory, 10.0, 100.0, 50.0, 50.0);
 	world.core.industry_investment_observe(city);
@@ -609,11 +609,11 @@ TEST_CASE("FB2: depreciacao industrial nao cria dinheiro na distribuicao") {
 	city.simulation_population = 0.0;
 	city.pop.population = 0.0;
 	city.pop.savings = ogs::port_to_money(0.0);
-	city.firm_sub = 100000.0;
-	city.firm_cash = 100000.0;
-	city.service_sub = 0.0;
-	city.service_cash = 0.0;
-	city.private_cash = 100000.0;
+	city.firm_sub = ogs::port_to_money(100000.0);
+	city.firm_cash = ogs::port_to_money(100000.0);
+	city.service_sub = ogs::port_to_money(0.0);
+	city.service_cash = ogs::port_to_money(0.0);
+	city.private_cash = ogs::port_to_money(100000.0);
 	city.government_budget = 0.0;
 	city.regional_budget_open_services = 0.0;
 	city.regional_budget_open_works = 0.0;

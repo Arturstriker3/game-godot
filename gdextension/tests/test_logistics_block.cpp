@@ -304,8 +304,8 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	ogs::City& buyer = world.city("DEST");
 	ogs::City& owner = world.city("ORIG");
 	const double money_before = world.core.money_total();
-	const double buyer_before = buyer.firm_cash;
-	const double owner_before = owner.firm_cash;
+	const double buyer_before = ogs::port_to_double(buyer.firm_cash);
+	const double owner_before = ogs::port_to_double(owner.firm_cash);
 	const double freight = 150.0;
 
 	// O comprador paga o frete pelo canal das firmas (o mesmo que autorizou a
@@ -314,8 +314,8 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 		== Approx(freight));
 	world.core.settle_freight(buyer, owner, ogs::port_to_money(freight));
 
-	CHECK(buyer.firm_cash == Approx(buyer_before - freight));
-	CHECK(owner.firm_cash == Approx(owner_before + freight));
+	CHECK(ogs::port_to_double(buyer.firm_cash) == Approx(buyer_before - freight));
+	CHECK(ogs::port_to_double(owner.firm_cash) == Approx(owner_before + freight));
 	CHECK(ogs::port_to_double(owner.freight_revenue) == Approx(freight));
 	CHECK(world.ws.freight_owner_activity["ORIG"] == Approx(freight));
 	// Transferencia estrita: o dinheiro do mundo nao muda.
@@ -330,11 +330,11 @@ TEST_CASE("frete: frete pago sai do pagador e chega ao dono da frota") {
 	ogs::City& payer = historical.city("DEST");
 	ogs::City& seller = historical.city("ORIG");
 	const double historical_money = historical.core.money_total();
-	const double payer_firm = payer.firm_cash;
+	const double payer_firm = ogs::port_to_double(payer.firm_cash);
 	REQUIRE(payer.trade_firm_pay(false, freight,
 		ogs::City::kR1TradeDomestic) == Approx(freight));
 	historical.core.settle_freight(payer, seller, ogs::port_to_money(freight));
-	CHECK(payer.firm_cash == Approx(payer_firm - freight));
+	CHECK(ogs::port_to_double(payer.firm_cash) == Approx(payer_firm - freight));
 	CHECK(ogs::port_to_double(payer.freight_revenue) == Approx(freight));
 	CHECK(ogs::port_to_double(seller.freight_revenue) == Approx(0.0));
 	CHECK(historical.core.money_total()

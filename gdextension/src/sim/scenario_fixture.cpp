@@ -39,8 +39,8 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	agria.center = {2532.6, 571.4};
 	agria.population = 100000.0;
 	agria.simulation_population = agria.population;
-	agria.firm_cash = 50000.0;
-	agria.service_cash = 30000.0;
+	agria.firm_cash = port_to_money(50000.0);
+	agria.service_cash = port_to_money(30000.0);
 	agria.government_budget = 100000.0;
 	agria.service_jobs = agria.simulation_population * kServiceShare;
 	agria.service_wage = kServiceWage;
@@ -60,8 +60,8 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	portus.center = {2560.4, 543.8};
 	portus.population = 200000.0;
 	portus.simulation_population = portus.population;
-	portus.firm_cash = 80000.0;
-	portus.service_cash = 60000.0;
+	portus.firm_cash = port_to_money(80000.0);
+	portus.service_cash = port_to_money(60000.0);
 	portus.government_budget = 150000.0;
 	portus.service_jobs = portus.simulation_population * kServiceShare;
 	portus.service_wage = kServiceWage;

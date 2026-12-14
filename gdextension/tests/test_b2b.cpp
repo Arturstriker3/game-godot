@@ -37,8 +37,8 @@ namespace {
 
 void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = 0.0;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 	world.core.set_regional_cash(true);
@@ -53,11 +53,11 @@ void seed_contract(ogs::test::PocketWorld& world) {
 // Zera o pool municipal de todas as cidades (sub-saldos e governo).
 void zero_city_cash(ogs::test::PocketWorld& world) {
 	for (ogs::City& city : world.ws.cities) {
-		city.private_cash = 0.0;
-		city.firm_sub = 0.0;
-		city.service_sub = 0.0;
-		city.firm_cash = 0.0;
-		city.service_cash = 0.0;
+		city.private_cash = ogs::port_to_money(0.0);
+		city.firm_sub = ogs::port_to_money(0.0);
+		city.service_sub = ogs::port_to_money(0.0);
+		city.firm_cash = ogs::port_to_money(0.0);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 }
@@ -531,11 +531,11 @@ TEST_CASE("B2B: blocked_cash mede o shortfall unico por comprador") {
 	// caixa da serraria/fabrica da celula; sem isso o caso nao seria "sem
 	// caixa" e o ator (grupo AAA_WOOD) pagaria o lote.
 	for (ogs::City& city : world.ws.cities) {
-		city.private_cash = 0.0;
-		city.firm_sub = 0.0;
-		city.service_sub = 0.0;
-		city.firm_cash = 0.0;
-		city.service_cash = 0.0;
+		city.private_cash = ogs::port_to_money(0.0);
+		city.firm_sub = ogs::port_to_money(0.0);
+		city.service_sub = ogs::port_to_money(0.0);
+		city.firm_cash = ogs::port_to_money(0.0);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 	for (ogs::Group& group : world.ws.groups) {
@@ -626,7 +626,7 @@ TEST_CASE("B2B: ator sem caixa cai no pool municipal e mede o shortfall") {
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] == Approx(flow).epsilon(1e-6));
 	const ogs::City& buyer = world.ws.cities[1];
-	CHECK(buyer.firm_sub == Approx(0.0));
+	CHECK(ogs::port_to_double(buyer.firm_sub) == Approx(0.0));
 	CHECK(buyer.government_budget == Approx(0.0));
 	for (const ogs::Group& group : world.ws.groups) {
 		CHECK(group.cash == Approx(0.0));
@@ -839,9 +839,9 @@ TEST_CASE("B2B: grupo sem caixa cai no pool e mede o shortfall") {
 	ogs::Group* owner = find_group(world, "AAA_WOOD");
 	REQUIRE(owner != nullptr);
 	owner->cash = 0.0;
-	world.ws.cities[1].private_cash = 1.0;
-	world.ws.cities[1].firm_sub = 1.0;
-	world.ws.cities[1].firm_cash = 1.0;
+	world.ws.cities[1].private_cash = ogs::port_to_money(1.0);
+	world.ws.cities[1].firm_sub = ogs::port_to_money(1.0);
+	world.ws.cities[1].firm_cash = ogs::port_to_money(1.0);
 	seed_contract(world);
 	const double money_before = world.core.money_total();
 
@@ -855,8 +855,8 @@ TEST_CASE("B2B: grupo sem caixa cai no pool e mede o shortfall") {
 	CHECK(world.core.b2b_blocked_cash_today()[
 		static_cast<std::size_t>(timber)] > 0.0);
 	CHECK(owner->cash == Approx(0.0).epsilon(1e-9));
-	CHECK(world.ws.cities[1].firm_sub >= -1e-9);
-	CHECK(world.ws.cities[1].private_cash >= -1e-9);
+	CHECK(ogs::port_to_double(world.ws.cities[1].firm_sub) >= -1e-9);
+	CHECK(ogs::port_to_double(world.ws.cities[1].private_cash) >= -1e-9);
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 }
 
@@ -1048,8 +1048,12 @@ TEST_CASE("B2B: reserva de capital de giro trava dividendo e paga no dia seguint
 	// Dia seguinte: EXPERIMENTO do cap -- o caixa ficou em k*Y, entao a
 	// reserva efetiva cai a kGroupReserveCashCapFrac * caixa e o spendable
 	// e' a outra metade. O pagador B2B continua vendo o caixa CHEIO.
+	// D-139 (leva 1): o payout ja' sai na grade de ticks e o caixa do grupo
+	// ainda e' `double`, entao sobra < 1 tick de residuo no caixa retido; a
+	// comparacao fica na escala de tick (a leva 2, caixa do grupo em `Money`,
+	// devolve a igualdade exata).
 	CHECK(owner->spendable_cash()
-		== Approx(ogs::kGroupReserveCashCapFrac * reserve).epsilon(1e-9));
+		== Approx(ogs::kGroupReserveCashCapFrac * reserve).epsilon(2e-4));
 	CHECK(owner->liquid_cash() > 0.0);
 	world.ws.in_transit.clear();
 	world.ws.shipments_today = 0;
@@ -1318,8 +1322,8 @@ TEST_CASE("D5: recusa do embarque devolve o adiantamento ao caixa do grupo") {
 	// Nada saiu do grupo: o adiantamento voltou inteiro (sem dupla devolucao).
 	CHECK(owner->cash == Approx(owner_before).epsilon(1e-6));
 	// O pool municipal e o tesouro ficaram como estavam (nada retido).
-	CHECK(world.ws.cities[1].firm_sub == Approx(0.0).epsilon(1e-9));
-	CHECK(world.ws.cities[1].private_cash == Approx(0.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.cities[1].firm_sub) == Approx(0.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(world.ws.cities[1].private_cash) == Approx(0.0).epsilon(1e-9));
 	CHECK(world.ws.cities[1].government_budget == Approx(0.0).epsilon(1e-9));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 }

@@ -738,17 +738,18 @@ OwnerCash mine_owner_cash(SimCore& core, City& city, const Building& building,
 			: OwnerCash{ &group->cash, nullptr, nullptr, group, nullptr };
 	}
 	commit_key = "private";
-	if (city.unified_cash) {
-		return { &city.private_cash, &city.firm_cash, &city.firm_sub,
-			nullptr, &city };
-	}
-	return { &city.firm_cash, nullptr, nullptr, nullptr, nullptr };
+	// D-139 (leva 1): os caixas/sub-saldos da cidade sao `Money`; o dono
+	// privado e identificado por `city` e paga pelo `firm_pay` (a liquidez
+	// do setor vem de `firm_liquidity()`). Nenhum ponteiro `double*` da conta.
+	return { nullptr, nullptr, nullptr, nullptr, &city };
 }
 // Debita o dono com a ordem do R2b1 (grupo/cidade: caixa -> deposito).
-void owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
+// Devolve o EFETIVO debitado (quando o dono e' a cidade, ja' na grade de
+// ticks): a contraparte credita ESSE valor, nunca o pedido.
+double owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 	if (owner.group != nullptr) {
 		owner.group->pay_cash(cost);
-		return;
+		return cost;
 	}
 	if (owner.city != nullptr) {
 		// Contrato #23: a mina do dono privado usa o MESMO primitivo da cidade
@@ -756,11 +757,10 @@ void owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 		if (owner.city->ws_link == nullptr) {
 			deposit::link(ws);
 		}
-		owner.city->firm_pay(cost);
-		return;
+		return owner.city->firm_pay(cost);
 	}
 	if (owner.cash == nullptr) {
-		return;
+		return 0.0;
 	}
 	*owner.cash -= cost;
 	if (owner.stat != nullptr) {
@@ -769,6 +769,7 @@ void owner_pay(WorldState& ws, OwnerCash& owner, double cost) {
 	if (owner.sub != nullptr) {
 		*owner.sub -= cost;
 	}
+	return cost;
 }
 } // namespace
 
@@ -816,7 +817,7 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	std::string commit_key;
 	OwnerCash owner = mine_owner_cash(core, *city, *building, commit_key);
 	double* cash = owner.cash;
-	if (cash == nullptr) {
+	if (cash == nullptr && owner.city == nullptr) {
 		result.error = "dono sem caixa";
 		return result;
 	}
@@ -857,9 +858,10 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 	if (instant_construction) {
 		// Hook de teste/laboratório: obra instantânea, custo integral debitado do
 		// dono e pago ao setor de construção doméstico (dinheiro conservado).
-		owner_pay(ws, owner, payoff);
-		city->service_receive(payoff);
-		city->construction_revenue_pending += payoff;
+		// D-139 (leva 1): o setor recebe o EFETIVO devolvido pelo dono.
+		const double paid_cost = owner_pay(ws, owner, payoff);
+		city->service_receive(paid_cost);
+		city->construction_revenue_pending += paid_cost;
 		building->capacity += capacity_added;
 		core.set_mine_stage(*city, *building, stage);
 		result.started = true;
@@ -892,10 +894,13 @@ DeepenResult action_deepen_mine(WorldState& ws, SimCore& core,
 		/ std::max(1e-9, building->capacity));
 	project.expand_existing = true;
 	project.deepen_stage = stage;
-	project.total_cost = cost_money;
+	// D-139 (leva 1): o fundo da obra e' exatamente o que o dono DEBITOU (o
+	// primitivo devolve o efetivo em ticks); antes o `reserved` guardava o
+	// pedido e a diferenca sub-tick virava credito sem debito no fecho.
+	const Money paid_money = port_to_money(owner_pay(ws, owner, payoff));
+	project.total_cost = paid_money;
 	// Mesma regra do §15: o capital da obra e' reservado no inicio.
 	project.reserved = project.total_cost;
-	owner_pay(ws, owner, payoff);
 	core.add_construction_project(project);
 	result.started = true;
 	result.project_id = project.id;
@@ -965,7 +970,8 @@ DemolishResult action_demolish(WorldState& ws, SimCore& core,
 	// Pagador = setor de servicos. Paga o que tem; o dono recebe o MESMO valor
 	// (dinheiro conservado; nunca cria moeda).
 	const double available = city->unified_cash
-		? city->service_liquidity() : std::max(0.0, city->service_cash);
+		? city->service_liquidity()
+		: std::max(0.0, port_to_double(city->service_cash));
 	const double want = std::min(std::max(0.0, scrap), available);
 	const double paid = city->service_pay(want);
 	if (paid > 0.0) {

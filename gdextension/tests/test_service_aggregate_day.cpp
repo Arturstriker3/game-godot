@@ -109,7 +109,7 @@ DayResult run_day(bool aggregate_on) {
 	ogs::City& city = world.ws.cities[0];
 	city.service_wage = 0.2;
 	city.service_jobs = 80.0;
-	city.service_cash = 1000.0;
+	city.service_cash = ogs::port_to_money(1000.0);
 	city.pop.class_population[0] = 100.0;
 	city.pop.service_spend = ogs::port_to_money(100.0);
 	city.pop.savings = ogs::port_to_money(0.0);
@@ -188,8 +188,8 @@ DayResult run_day(bool aggregate_on) {
 	out.v_star = city.service_v_star[0];
 	out.demand_ema = city.service_demand_ema[0];
 	out.margin_ema = city.service_margin_ema[0];
-	out.service_cash = city.service_cash;
-	out.firm_cash = city.firm_cash;
+	out.service_cash = ogs::port_to_double(city.service_cash);
+	out.firm_cash = ogs::port_to_double(city.firm_cash);
 	out.money_total = world.core.money_total();
 	out.goods_stock = city.markets[input_product].stock;
 	out.bankruptcies = world.ws.service_bankruptcies;

@@ -424,9 +424,9 @@ TEST_CASE("R2c: sem Tesouro a valvula emite <= 1 % do M0/dia") {
 	world.ws.nation_currency["AAA"] = 0;
 	world.ws.monetary["AAA"] = ogs::MonetaryState();
 	ogs::City& city = world.ws.cities.front();
-	city.firm_sub = 5000.0;
-	city.firm_cash = 5000.0;
-	city.private_cash = 5000.0;
+	city.firm_sub = ogs::port_to_money(5000.0);
+	city.firm_cash = ogs::port_to_money(5000.0);
+	city.private_cash = ogs::port_to_money(5000.0);
 	const double m0 = world.core.m0_total();
 	REQUIRE(m0 > 0.0);
 
@@ -578,12 +578,12 @@ TEST_CASE("QA R2c: liquidacao paga funding com pro rata de snapshot") {
 	group.bank_deposit = ogs::port_to_money(200.0);
 	group.cash = 0.0;
 	set_charter_cap(world, 0.0, 0.0);
-	const double city_before = city.private_cash;
+	const double city_before = ogs::port_to_double(city.private_cash);
 	const double money_before = world.core.money_total();
 
 	ogs::bank_crisis::resolve(world.ws, failing.id);
 	// Razao fixa 150/300 = 0,50: cidade recebe 50, grupo recebe 100.
-	CHECK(city.private_cash - city_before == Approx(50.0).epsilon(1e-9));
+	CHECK(ogs::port_to_double(city.private_cash) - city_before == Approx(50.0).epsilon(1e-9));
 	CHECK(group.cash == Approx(100.0).epsilon(1e-9));
 	CHECK(ogs::port_to_double(city.bank_accounts.front().firm) == Approx(0.0));
 	CHECK(ogs::port_to_double(group.bank_deposit) == Approx(0.0));

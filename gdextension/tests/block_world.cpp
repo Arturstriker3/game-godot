@@ -296,16 +296,16 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		// parcela do trabalho sobre `city.gdp`; a fixture de teste declara o
 		// valor porque as fases economicas (producao/comercio) nao rodam aqui.
 		city.gdp = number(row, "gdp", city.gdp);
-		city.firm_cash = money_units(row, "firm_cash");
-		city.service_cash = money_units(row, "service_cash");
+		city.firm_cash = ogs::port_to_money(money_units(row, "firm_cash"));
+		city.service_cash = ogs::port_to_money(money_units(row, "service_cash"));
 		city.government_budget = money_units(row, "government_budget");
 		Pop& pop = city.pop;
 		pop.population = city.simulation_population;
 		pop.dependents = pop.population;
 		// Poupanca das familias declarada pela fixture: a liquidacao de energia
 		// cobra parte da conta das familias dessa poupanca (dado de teste).
-		pop.savings = port_to_money(number(row, "pop_savings",
-			port_to_double(pop.savings)));
+		pop.savings = ogs::port_to_money(number(row, "pop_savings",
+			ogs::port_to_double(pop.savings)));
 		// F8.5: necessidade alimentar diaria declarada (t/dia). E' o valor que
 		// `phase_income`/o load do save gravam em `pop.need`; as fixtures que
 		// querem exercitar o `trade_food` sem rodar a renda declaram-no aqui.
@@ -1080,8 +1080,8 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			// Demografia e quintis pelas portas publicas do nucleo. A renda
 			// total de poupanca declarada entra antes da reparticao (o
 			// `seed_strata` distribui pela share de renda).
-			city.pop.savings = port_to_money(number(consumption, "savings",
-				port_to_double(city.pop.savings)));
+			city.pop.savings = ogs::port_to_money(number(consumption, "savings",
+				ogs::port_to_double(city.pop.savings)));
 			if (flag(consumption, "demography", true)) {
 				core.apply_demography(city);
 			}
@@ -1106,17 +1106,17 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			for (int level = 0; level < kEducationLevels; ++level) {
 				if (level < wage_by_level_rows.size()) {
 					city.pop.wage_income_by_level[level] =
-						port_to_money(double(wage_by_level_rows[level]));
+						ogs::port_to_money(double(wage_by_level_rows[level]));
 				}
 				const save::Value& wage_rows = field(income, "wage_by_level");
 				if (level < wage_rows.size()) {
 					city.pop.wage_by_level[level] = double(wage_rows[level]);
 				}
 			}
-			city.capital_income_next = port_to_money(number(income,
-				"capital_income", port_to_double(city.capital_income_next)));
-			city.rent_income_next = port_to_money(number(income,
-				"rent_income", port_to_double(city.rent_income_next)));
+			city.capital_income_next = ogs::port_to_money(number(income,
+				"capital_income", ogs::port_to_double(city.capital_income_next)));
+			city.rent_income_next = ogs::port_to_money(number(income,
+				"rent_income", ogs::port_to_double(city.rent_income_next)));
 
 			// Patrimonio por quintil (opcional): se declarado, o escalar e' a
 			// soma (dinheiro do mundo conservado).
@@ -1124,7 +1124,7 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 			if (savings_rows.size() >= kIncomeStrata) {
 				for (int s = 0; s < kIncomeStrata; ++s) {
 					city.pop.stratum_savings[s] =
-						port_to_money(double(savings_rows[s]));
+						ogs::port_to_money(double(savings_rows[s]));
 				}
 				city.pop.savings = household_savings_sum(city.pop);
 			}

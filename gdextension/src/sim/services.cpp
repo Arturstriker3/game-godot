@@ -421,8 +421,9 @@ void SimCore::service_close_aggregate(City& city,
 		std::max(0.0, aggregate.capital));
 	const double paid_back = std::min(returned,
 		std::max(0.0, city.service_liquidity()));
-	city.service_pay(paid_back);
-	credit_households(city.pop, port_to_money(paid_back));
+	// D-139 (leva 1): idem `service_close` - a POP recebe o efetivo debitado.
+	const double returned_effective = city.service_pay(paid_back);
+	credit_households(city.pop, port_to_money(returned_effective));
 	city.service_business_count = std::max(0,
 		city.service_business_count - aggregate.count);
 	ws_.service_bankruptcies += aggregate.count;
@@ -662,9 +663,11 @@ void SimCore::service_close(ServiceBusiness& business) {
 			std::max(0.0, business.capital_left),
 			std::max(0.0, business.capital));
 		const double paid_back = std::min(returned, std::max(0.0, city->service_liquidity()));
-		city->service_pay(paid_back);
+		// D-139 (leva 1): a POP recebe o EFETIVO (ticks) devolvido pelo
+		// primitivo, nao uma segunda quantizacao do valor pedido.
+		const double returned_effective = city->service_pay(paid_back);
 		// B2: o aporte devolvido volta para a poupança dos quintis.
-		credit_households(city->pop, port_to_money(paid_back));
+		credit_households(city->pop, port_to_money(returned_effective));
 		city->service_business_count = std::max(0, city->service_business_count - 1);
 	}
 	business.capital_left = 0.0;

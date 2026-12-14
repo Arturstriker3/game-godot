@@ -36,17 +36,19 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["center"] = center;
 		entry["population"] = city.population;
 		entry["sim_population"] = city.simulation_population;
-		entry["firm_cash"] = city.firm_cash;
-		entry["service_cash"] = city.service_cash;
+		// D-139 (leva 1): caixas do setor privado em `Money` - folhas do
+		// manifesto escritas pela porta unica do save.
+		money_to_save(entry["firm_cash"], city.firm_cash);
+		money_to_save(entry["service_cash"], city.service_cash);
 		// R1a: com o caixa unico regional ligado, `private_cash` e o dinheiro
 		// real do setor privado. Desligado a chave NAO entra (save byte-identico
 		// ao anterior).
 		if (city.unified_cash) {
-			entry["private_cash"] = city.private_cash;
+			money_to_save(entry["private_cash"], city.private_cash);
 			// R1a (correcao): sub-saldos virtuais. A soma dos dois e o pool;
 			// o save OFF nao ganha nenhuma das chaves.
-			entry["firm_sub"] = city.firm_sub;
-			entry["service_sub"] = city.service_sub;
+			money_to_save(entry["firm_sub"], city.firm_sub);
+			money_to_save(entry["service_sub"], city.service_sub);
 			// R1a (continuacao): estado do sub-teto externo e da fatia medida.
 			// So no ON (save OFF continua byte-identico ao anterior).
 			entry["firm_revenue_share"] =
@@ -869,12 +871,17 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// Save antigo (ou cenário sintético) sem o campo: a população real
 		// exibida é a própria unidade de simulação (comportamento anterior).
 		city.simulation_population = read_sim_population(entry, city.population);
-		city.firm_cash = double(entry.get("firm_cash", 0.0));
-		city.service_cash = double(entry.get("service_cash", 0.0));
+		// D-139 (leva 1): caixas do setor privado `Money` - leitura pela porta
+		// unica (v47 FLOAT vira tick uma vez; v48+ exige INT).
+		money_from_save(entry.get("firm_cash", 0), version,
+			"cities[*].firm_cash", city.firm_cash);
+		money_from_save(entry.get("service_cash", 0), version,
+			"cities[*].service_cash", city.service_cash);
 		// R1a: chave aditiva do caixa unico regional. Sem ela (save anterior ou
 		// flag desligada) o modo vem da configuracao e o pool nasce da soma.
 		if (entry.has("private_cash")) {
-			city.private_cash = double(entry.get("private_cash", 0.0));
+			money_from_save(entry.get("private_cash", 0), version,
+				"cities[*].private_cash", city.private_cash);
 			city.unified_cash = true;
 		}
 		// R1a (correcao): sub-saldos virtuais. Save novo traz os dois; save
@@ -883,10 +890,16 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		// fecha a invariante e impede sub-saldo negativo.
 		if (city.unified_cash) {
 			if (entry.has("firm_sub") && entry.has("service_sub")) {
-				city.firm_sub =
-					std::max(0.0, double(entry.get("firm_sub", 0.0)));
-				city.service_sub =
-					std::max(0.0, double(entry.get("service_sub", 0.0)));
+				money_from_save(entry.get("firm_sub", 0), version,
+					"cities[*].firm_sub", city.firm_sub);
+				money_from_save(entry.get("service_sub", 0), version,
+					"cities[*].service_sub", city.service_sub);
+				if (city.firm_sub.ticks < 0) {
+					city.firm_sub = Money{};
+				}
+				if (city.service_sub.ticks < 0) {
+					city.service_sub = Money{};
+				}
 				city.firm_cash = city.firm_sub;
 				city.service_cash = city.service_sub;
 				city.normalize_subbalances();

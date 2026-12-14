@@ -51,7 +51,7 @@ void configure_world(ogs::test::PocketWorld& world, double com_km2) {
 	}
 
 	ogs::City& city = world.ws.cities[0];
-	city.service_cash = 1000.0;
+	city.service_cash = ogs::port_to_money(1000.0);
 	city.pop.savings = ogs::port_to_money(0.0);
 	city.service_wage = 0.2;
 	city.power_service_factor = 1.0;

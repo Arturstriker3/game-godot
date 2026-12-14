@@ -215,8 +215,8 @@ void sweep_city_sub(WorldState& ws, City& city, bool firm, double amount) {
 		return;
 	}
 	const double value = std::min(amount,
-		firm ? std::max(0.0, city.firm_sub)
-			: std::max(0.0, city.service_sub));
+		firm ? std::max(0.0, port_to_double(city.firm_sub))
+			: std::max(0.0, port_to_double(city.service_sub)));
 	if (value <= 1e-9) {
 		return;
 	}
@@ -226,14 +226,14 @@ void sweep_city_sub(WorldState& ws, City& city, bool firm, double amount) {
 	const double moved = port_to_double(ticks);
 	if (firm) {
 		account->firm += ticks;
-		city.firm_sub = std::max(0.0, city.firm_sub - moved);
+		city.firm_sub = std::max(Money{}, city.firm_sub - ticks);
 		city.firm_cash = city.firm_sub;
 	} else {
 		account->service += ticks;
-		city.service_sub = std::max(0.0, city.service_sub - moved);
+		city.service_sub = std::max(Money{}, city.service_sub - ticks);
 		city.service_cash = city.service_sub;
 	}
-	city.private_cash = std::max(0.0, city.private_cash - moved);
+	city.private_cash = std::max(Money{}, city.private_cash - ticks);
 	bank->cash += moved;
 	bank->deposits_funding += ticks;
 }
@@ -355,12 +355,14 @@ void sweep_deposits(WorldState& ws) {
 		if (!city.unified_cash) {
 			continue;
 		}
-		const double total = std::max(0.0, city.private_cash);
+		const double total = std::max(0.0, port_to_double(city.private_cash));
 		if (total <= 1e-9) {
 			continue;
 		}
-		const double firm_sub = std::max(0.0, city.firm_sub);
-		const double service_sub = std::max(0.0, city.service_sub);
+		const double firm_sub = std::max(0.0,
+			port_to_double(city.firm_sub));
+		const double service_sub = std::max(0.0,
+			port_to_double(city.service_sub));
 		const double firm_share = total > 1e-9 ? firm_sub / total : 0.0;
 		const double firm_excess = std::max(0.0,
 			firm_sub - city.protected_cash * firm_share);

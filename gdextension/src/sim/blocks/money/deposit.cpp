@@ -139,13 +139,13 @@ double withdraw_city(WorldState& ws, City& city, bool firm, double want) {
 			bank->deposits_funding = Money{};
 		}
 		if (firm) {
-			city.firm_sub += paid_units;
+			city.firm_sub += ticks;
 			city.firm_cash = city.firm_sub;
 		} else {
-			city.service_sub += paid_units;
+			city.service_sub += ticks;
 			city.service_cash = city.service_sub;
 		}
-		city.private_cash += paid_units;
+		city.private_cash += ticks;
 		left -= paid_units;
 		paid += paid_units;
 		signal_liquidity(ws, *bank);

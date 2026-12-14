@@ -31,8 +31,8 @@ namespace {
 // Semeia o pool privado (R1a) com o mesmo caixa de firmas em todas as cidades.
 void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = 0.0;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 	world.core.set_regional_cash(true);
@@ -81,9 +81,9 @@ TEST_CASE("R3a: camada nacional casa dentro da nacao e conserva") {
 	world.ws.r3.enabled = true;
 
 	const double money_before = world.core.money_total();
-	const double agra_firm_before = world.ws.cities[0].firm_sub;
-	const double agra_service_before = world.ws.cities[0].service_sub;
-	const double portus_firm_before = world.ws.cities[1].firm_sub;
+	const double agra_firm_before = ogs::port_to_double(world.ws.cities[0].firm_sub);
+	const double agra_service_before = ogs::port_to_double(world.ws.cities[0].service_sub);
+	const double portus_firm_before = ogs::port_to_double(world.ws.cities[1].firm_sub);
 
 	world.core.phase_national();
 
@@ -102,11 +102,11 @@ TEST_CASE("R3a: camada nacional casa dentro da nacao e conserva") {
 	// O pool privado do comprador pagou bens + frete; o vendedor recebeu os
 	// bens no `firm_sub` e o frete no `service_sub` (frete e servico; o fix
 	// R3b move o frete ao `firm_sub` somente com `freight_owner` ON).
-	const double agra_gain = world.ws.cities[0].firm_sub - agra_firm_before;
+	const double agra_gain = ogs::port_to_double(world.ws.cities[0].firm_sub) - agra_firm_before;
 	const double agra_service_gain =
-		world.ws.cities[0].service_sub - agra_service_before;
+		ogs::port_to_double(world.ws.cities[0].service_sub) - agra_service_before;
 	const double portus_loss = portus_firm_before
-		- world.ws.cities[1].firm_sub;
+		- ogs::port_to_double(world.ws.cities[1].firm_sub);
 	CHECK(agra_gain > 0.0);
 	CHECK(agra_service_gain > 0.0);
 	CHECK(portus_loss > 0.0);
@@ -188,7 +188,7 @@ TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
 	on.ws.cities[1].markets[diesel].price = 40.0;
 	const double gov_before = on.ws.cities[0].government_budget;
 	const double private_before = on.ws.cities[0].private_total();
-	const double seller_before = on.ws.cities[1].firm_sub;
+	const double seller_before = ogs::port_to_double(on.ws.cities[1].firm_sub);
 	double spent = 0.0;
 	double unfilled = 0.0;
 	on.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
@@ -198,7 +198,7 @@ TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
 	// recebe no bolso de firmas: transferencia privada, sem subsidio publico.
 	CHECK(on.ws.cities[0].private_total()
 		== Approx(private_before - spent).epsilon(1e-9));
-	CHECK(on.ws.cities[1].firm_sub
+	CHECK(ogs::port_to_double(on.ws.cities[1].firm_sub)
 		== Approx(seller_before + spent).epsilon(1e-9));
 
 	// OFF: o caminho antigo (orcamento publico) continua.
@@ -207,13 +207,13 @@ TEST_CASE("R3a: custo da frota sai do bolso privado com a flag ON") {
 	off.ws.cities[0].government_budget = 1000.0;
 	off.ws.cities[1].markets[diesel].stock = 10.0;
 	off.ws.cities[1].markets[diesel].price = 40.0;
-	const double off_service_before = off.ws.cities[0].service_sub;
+	const double off_service_before = ogs::port_to_double(off.ws.cities[0].service_sub);
 	spent = 0.0;
 	unfilled = 0.0;
 	off.core.fleet_buy_core("AAA", diesel, 2.0, 1.0, spent, unfilled);
 	CHECK(spent > 0.0);
 	CHECK(off.ws.cities[0].government_budget == Approx(1000.0 - spent));
-	CHECK(off.ws.cities[0].service_sub == Approx(off_service_before));
+	CHECK(ogs::port_to_double(off.ws.cities[0].service_sub) == Approx(off_service_before));
 }
 
 TEST_CASE("R3a: load zera a sonda sem tocar no formato do save") {

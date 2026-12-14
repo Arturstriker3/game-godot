@@ -33,8 +33,8 @@ namespace {
 
 void seed_cash(ogs::test::PocketWorld& world, double firm, double service) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = service;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(service);
 	}
 }
 
@@ -250,20 +250,20 @@ TEST_CASE("R1b: orcamento regional nao toca os sub-saldos privados (R1a)") {
 	seed_cash(world, 50000.0, 30000.0);
 	enable_treasury(world, 0.5);
 	ogs::City& city = world.ws.cities[0];
-	const double firm_sub = city.firm_sub;
-	const double service_sub = city.service_sub;
-	const double private_cash = city.private_cash;
-	const double firm_cash = city.firm_cash;
-	const double service_cash = city.service_cash;
+	const double firm_sub = ogs::port_to_double(city.firm_sub);
+	const double service_sub = ogs::port_to_double(city.service_sub);
+	const double private_cash = ogs::port_to_double(city.private_cash);
+	const double firm_cash = ogs::port_to_double(city.firm_cash);
+	const double service_cash = ogs::port_to_double(city.service_cash);
 
 	ogs::treasury::collect(world.ws, "AAA", 500.0);
 	ogs::treasury::start_month(world.ws);
 
-	CHECK(city.firm_sub == Approx(firm_sub));
-	CHECK(city.service_sub == Approx(service_sub));
-	CHECK(city.private_cash == Approx(private_cash));
-	CHECK(city.firm_cash == Approx(firm_cash));
-	CHECK(city.service_cash == Approx(service_cash));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(firm_sub));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(service_sub));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(private_cash));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(firm_cash));
+	CHECK(ogs::port_to_double(city.service_cash) == Approx(service_cash));
 }
 
 TEST_CASE("R1b: save ON preserva o Tesouro; OFF nao ganha chave") {
@@ -400,6 +400,21 @@ TEST_CASE("R1b: save v42 com a flag ON absorve o caixa municipal (QA t173)") {
 	REQUIRE_FALSE(saved.has("treasury"));
 	// v42: o estado real de um save pre-R1b.
 	saved["version"] = ogs::save::Value(42);
+	// D-139 (leva 1): v42 gravava dinheiro em FLOAT de UNIDADES; o documento
+	// gerado pelo build atual e' v48 (INT em ticks). Sem rebaixar as folhas de
+	// caixa da cidade, o load v42 leria os ticks como unidades (10.000x).
+	{
+		ogs::save::Value& cities = saved["cities"];
+		for (int index = 0; index < cities.size(); ++index) {
+			for (const char* key : {"firm_cash", "service_cash"}) {
+				const long long ticks = static_cast<long long>(
+					cities[index].get(key, 0));
+				cities[index][key] = ogs::save::Value(
+					static_cast<double>(ticks)
+						/ static_cast<double>(ogs::kMoneyScale));
+			}
+		}
+	}
 
 	ogs::test::PocketWorld target;
 	target.core.set_regional_cash(true);

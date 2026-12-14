@@ -104,7 +104,7 @@ TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
 
 	const double jobs_before = sawmill->jobs;
 	const double workers_before = sawmill->workers;
-	const double firm_cash_before = city.firm_cash;
+	const double firm_cash_before = ogs::port_to_double(city.firm_cash);
 	const double savings_before = ogs::port_to_double(city.pop.savings);
 	const double money_before = world.core.money_total();
 
@@ -128,7 +128,7 @@ TEST_CASE("crise: demissao paga a rescisao e conserva o dinheiro") {
 	CHECK(sawmill->last_layoff_day == world.ws.day);
 	CHECK(sawmill->crisis_stage >= 2);
 	// Rescisa o caixa do dono e entrega as familias: soma zero.
-	CHECK(city.firm_cash == Approx(firm_cash_before - paid));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(firm_cash_before - paid));
 	CHECK(ogs::port_to_double(city.pop.savings) == Approx(savings_before + paid));
 	CHECK(world.core.money_total() == Approx(money_before).epsilon(1e-6));
 	CHECK(world.ws.crisis_layoffs == 1);
@@ -154,7 +154,7 @@ TEST_CASE("crise: liquidacao de estoque conserva em ticks (B9)") {
 	market.stock = 100.0;
 	market.price = 60.0;
 	const ogs::Money foreign_before = world.ws.foreign_cash;
-	const double firm_before = city.firm_cash;
+	const double firm_before = ogs::port_to_double(city.firm_cash);
 	const double money_before = world.core.money_total();
 
 	std::string error;
@@ -166,7 +166,7 @@ TEST_CASE("crise: liquidacao de estoque conserva em ticks (B9)") {
 	// As duas pontas usam o MESMO `Money`: a compra do exterior debita exato
 	// o que o dono recebe (conservacao em ticks).
 	CHECK(world.ws.foreign_cash == foreign_before - value);
-	CHECK(city.firm_cash == Approx(firm_before + ogs::port_to_double(value)));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(firm_before + ogs::port_to_double(value)));
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.crisis_liquidations == 1);
 	CHECK(market.stock == Approx(75.0));
@@ -192,13 +192,13 @@ TEST_CASE("crise: credito de giro cria deposito/divida e respeita o teto") {
 	const double money_before = world.core.money_total();
 	const double loans_before = ogs::port_to_double(bank.loans);
 	const double deposits_before = ogs::port_to_double(bank.deposits);
-	const double cash_before = city.firm_cash;
+	const double cash_before = ogs::port_to_double(city.firm_cash);
 
 	std::string error;
 	REQUIRE_MESSAGE(ogs::crisis::borrow_working_capital(world.ws,
 		world.core, "CRIS", 500.0, &error), error);
 
-	CHECK(city.firm_cash == Approx(cash_before + 500.0));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(cash_before + 500.0));
 	CHECK(city.firm_debt == ogs::port_to_money(500.0));
 	CHECK(ogs::port_to_double(bank.loans) == Approx(loans_before + 500.0));
 	CHECK(ogs::port_to_double(bank.deposits) == Approx(deposits_before + 500.0));
@@ -263,8 +263,8 @@ TEST_CASE("crise: hibernacao paga manutencao e reabertura com custo") {
 	const double cost = ogs::crisis::reopen_cost(world.ws, *sawmill, 0.0);
 	REQUIRE(cost == Approx(std::max(0.0, sawmill->capacity)
 		* std::max(0.0, world.ws.crisis.reopen_cost_per_capacity)));
-	const double firm_cash_before = city.firm_cash;
-	const double service_cash_before = city.service_cash;
+	const double firm_cash_before = ogs::port_to_double(city.firm_cash);
+	const double service_cash_before = ogs::port_to_double(city.service_cash);
 	error.clear();
 	REQUIRE_MESSAGE(ogs::crisis::reopen(world.ws, world.core, "CRIS",
 		"CRIS_SAWMILL", &error), error);
@@ -273,8 +273,8 @@ TEST_CASE("crise: hibernacao paga manutencao e reabertura com custo") {
 	CHECK(sawmill->mothball_day == -1);
 	CHECK(ogs::port_to_double(sawmill->reopen_paid_today) == Approx(cost));
 	// O premio sai do dono e vai ao setor de servicos da cidade: soma zero.
-	CHECK(city.firm_cash == Approx(firm_cash_before - cost));
-	CHECK(city.service_cash == Approx(service_cash_before + cost));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(firm_cash_before - cost));
+	CHECK(ogs::port_to_double(city.service_cash) == Approx(service_cash_before + cost));
 	CHECK(world.core.money_total() == Approx(money_before));
 	CHECK(world.ws.crisis_reopens == 1);
 	CHECK(ogs::port_to_double(world.ws.crisis_reopen_paid) == Approx(cost));

@@ -384,7 +384,7 @@ TEST_CASE("D-131 fase B: duas cidades no mesmo dia nao duplicam a obra") {
 	// no mundo. A segunda tem de enxergar a obra da primeira (pending).
 	for (std::size_t index = 0; index < world.ws.cities.size(); ++index) {
 		ogs::City& city = world.ws.cities[index];
-		city.firm_cash = 1000000.0;
+		city.firm_cash = ogs::port_to_money(1000000.0);
 		city.markets[static_cast<std::size_t>(ammo)].price = 500.0;
 		city.markets[static_cast<std::size_t>(ammo)].shortage = 10.0;
 		city.markets[static_cast<std::size_t>(timber)].stock = 1000.0;
@@ -437,8 +437,8 @@ TEST_CASE("D-131: teto D-126 sem caixa nao deixa divida sem planta") {
 	ogs::City& agra = world.ws.cities.front();
 	// Retrato com caixa alto; a dívida deixa o teto em ~1 XGS quando o caixa
 	// vivo zera (0,5 x 2000 x 10 - dívida).
-	agra.firm_cash = 1.0e6;
-	agra.service_cash = 0.0;
+	agra.firm_cash = ogs::port_to_money(1.0e6);
+	agra.service_cash = ogs::port_to_money(0.0);
 	agra.firm_debt = ogs::port_to_money(0.5 * (2000.0 * 10.0) - 1.0);
 	agra.firm_credit_arrears = 0.0;
 	agra.pop.satisfaction = 1.0;
@@ -456,7 +456,7 @@ TEST_CASE("D-131: teto D-126 sem caixa nao deixa divida sem planta") {
 	ogs::AiState state;
 	ogs::AiContext ctx{world.ws, world.core, queue, templates, view, state};
 	// A outra obra do dia já gastou o caixa vivo: só o retrato tem o dinheiro.
-	agra.firm_cash = 0.0;
+	agra.firm_cash = ogs::port_to_money(0.0);
 	const ogs::Money debt_before = agra.firm_debt;
 	ogs::AiPrivateInvestor investor;
 	investor.prepare(ctx);
@@ -509,8 +509,8 @@ TEST_CASE("D-131 fase C: giro da D-126 nao financia capex") {
 	world.ws.crisis.enabled = true;
 	world.ws.crisis.credit_working_days = 60.0;
 	ogs::City& agra = world.ws.cities.front();
-	agra.firm_cash = 0.0;
-	agra.service_cash = 0.0;
+	agra.firm_cash = ogs::port_to_money(0.0);
+	agra.service_cash = ogs::port_to_money(0.0);
 	agra.firm_debt = ogs::Money{};
 	ogs::AiTemplates templates;
 	ogs::build_ai_templates(world.ws, templates);
@@ -527,7 +527,7 @@ TEST_CASE("D-131 fase C: giro da D-126 nao financia capex") {
 	// nao e 60 dias de custo diario (o giro).
 	CHECK(available <= limit + 1e-6);
 	CHECK(limit == Approx(world.ws.crisis.credit_asset_share
-		* (agra.firm_cash + agra.service_cash
+		* (ogs::port_to_double(agra.firm_cash) + ogs::port_to_double(agra.service_cash)
 			+ 2000.0 * 10.0)));
 	// Divida acima dos ativos: sem credito de investimento, mesmo com a cidade
 	// "precisando" de giro (o giro nao entra na conta do capex).
@@ -662,7 +662,7 @@ TEST_CASE("D-131: enabled=false nao altera as decisoes da IA") {
 		const int planks = world.product("planks");
 		const int timber = world.product("timber");
 		ogs::City& agra = world.ws.cities.front();
-		agra.firm_cash = 200000.0;
+		agra.firm_cash = ogs::port_to_money(200000.0);
 		agra.markets[planks].price = 60.0;
 		agra.markets[planks].desired = 10.0;
 		agra.markets[planks].shortage = 10.0;
@@ -699,7 +699,7 @@ TEST_CASE("D-131: duas rodadas com o cerebro ligado fecham o mesmo digest") {
 		const int planks = world.product("planks");
 		const int timber = world.product("timber");
 		ogs::City& agra = world.ws.cities.front();
-		agra.firm_cash = 200000.0;
+		agra.firm_cash = ogs::port_to_money(200000.0);
 		agra.markets[static_cast<std::size_t>(planks)].price = 60.0;
 		agra.markets[static_cast<std::size_t>(planks)].desired = 10.0;
 		agra.markets[static_cast<std::size_t>(planks)].shortage = 10.0;

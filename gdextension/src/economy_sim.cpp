@@ -1237,8 +1237,10 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 
 		// Caixas iniciais por habitante (constantes do modelo demo). A escala Ã©
 		// a populaÃ§Ã£o de SIMULAÃ‡ÃƒO: a populaÃ§Ã£o real exibida nÃ£o muda o balanÃ§o.
-		city.firm_cash = city.simulation_population * kFirmCashPerCapita;
-		city.service_cash = city.simulation_population * kServiceCashPerCapita;
+		city.firm_cash = port_to_money(
+			city.simulation_population * kFirmCashPerCapita);
+		city.service_cash = port_to_money(
+			city.simulation_population * kServiceCashPerCapita);
 		city.government_budget =
 			city.simulation_population * kGovernmentPerCapita;
 		city.service_jobs = city.simulation_population * kServiceShare;
@@ -2269,8 +2271,8 @@ EconomySim::CityScalars EconomySim::city_scalars(std::size_t city_index,
 	s.gdp_per_capita = city.simulation_population > 0.0
 		? city.gdp / city.simulation_population : 0.0;
 	s.external_income_index = city.external_income_index;
-	s.firm_cash = city.firm_cash;
-	s.service_cash = city.service_cash;
+	s.firm_cash = port_to_double(city.firm_cash);
+	s.service_cash = port_to_double(city.service_cash);
 	s.government_budget = city.government_budget;
 	s.government_goods_spend = city.government_goods_spend;
 	s.service_revenue = city.service_revenue;
@@ -2420,11 +2422,11 @@ Dictionary EconomySim::get_r1_diag_status() {
 		row["id"] = String(city.id.c_str());
 		row["nation"] = String(city.nation.c_str());
 		row["unified"] = city.unified_cash;
-		row["private_cash"] = city.private_cash;
-		row["firm_sub"] = city.firm_sub;
-		row["service_sub"] = city.service_sub;
-		row["firm_cash"] = city.firm_cash;
-		row["service_cash"] = city.service_cash;
+		row["private_cash"] = port_to_double(city.private_cash);
+		row["firm_sub"] = port_to_double(city.firm_sub);
+		row["service_sub"] = port_to_double(city.service_sub);
+		row["firm_cash"] = port_to_double(city.firm_cash);
+		row["service_cash"] = port_to_double(city.service_cash);
 		row["firm_in"] = city.r1_firm_in;
 		row["service_in"] = city.r1_service_in;
 		row["cut_firm"] = city.r1_ext_cut_firm;
@@ -12585,8 +12587,8 @@ Dictionary EconomySim::get_crisis_status() const {
 	for (const City& city : ws_.cities) {
 		Dictionary row;
 		row["city"] = String(city.id.c_str());
-		row["firm_cash"] = city.firm_cash;
-		row["service_cash"] = city.service_cash;
+		row["firm_cash"] = port_to_double(city.firm_cash);
+		row["service_cash"] = port_to_double(city.service_cash);
 		row["firm_debt"] = port_to_double(city.firm_debt);
 		row["firm_credit_arrears"] = city.firm_credit_arrears;
 		row["firm_credit_rate_add"] = city.firm_credit_rate_add;

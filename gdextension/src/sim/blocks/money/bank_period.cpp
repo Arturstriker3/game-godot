@@ -290,8 +290,9 @@ double pay_city_sub(WorldState& ws, City& city, bool firm, double value,
 	if (!(value > 0.0)) {
 		return 0.0;
 	}
-	const double sub = firm ? std::max(0.0, city.firm_sub)
-		: std::max(0.0, city.service_sub);
+	const double sub = firm
+		? std::max(0.0, port_to_double(city.firm_sub))
+		: std::max(0.0, port_to_double(city.service_sub));
 	// D-139: a parcela de caixa (double) sai na grade de ticks; o resto do
 	// pagamento vira claim e a queima usa o MESMO `Money`.
 	const double cash = floor_units(

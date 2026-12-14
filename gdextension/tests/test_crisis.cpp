@@ -128,7 +128,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 	SUBCASE("com banco publico o credito entra no caixa e vira divida") {
 		ogs::test::PocketWorld world;
 		ogs::City& agra = city_by_id(world, "AGRA");
-		agra.firm_cash = 10000.0;
+		agra.firm_cash = ogs::port_to_money(10000.0);
 		ogs::Bank& bank = public_bank(world);
 		const double money_before = world.core.money_total();
 
@@ -138,7 +138,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 		CHECK_MESSAGE(ok, error);
 
 		CHECK(agra.firm_debt == ogs::port_to_money(500.0));
-		CHECK(agra.firm_cash == Approx(10500.0));
+		CHECK(ogs::port_to_double(agra.firm_cash) == Approx(10500.0));
 		CHECK(ogs::port_to_double(bank.loans) == Approx(500.0));
 		CHECK(ogs::port_to_double(bank.deposits) == Approx(500.0));
 		// Dinheiro bancario: o total sobe exatamente o concedido (M1).
@@ -148,7 +148,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 	SUBCASE("sem banco na nacao nao ha credito (nunca se cria banco)") {
 		ogs::test::PocketWorld world;
 		ogs::City& agra = city_by_id(world, "AGRA");
-		agra.firm_cash = 10000.0;
+		agra.firm_cash = ogs::port_to_money(10000.0);
 		world.ws.banks.clear();  // nacao sem banco publico
 		const double money_before = world.core.money_total();
 
@@ -158,7 +158,7 @@ TEST_CASE("D-126: credito de giro so com banco existente") {
 		CHECK_FALSE(ok);
 		CHECK(error.find("banco") != std::string::npos);
 		CHECK(agra.firm_debt == ogs::Money{});
-		CHECK(agra.firm_cash == Approx(10000.0));
+		CHECK(ogs::port_to_double(agra.firm_cash) == Approx(10000.0));
 		CHECK(world.ws.banks.empty());
 		CHECK(ogs::port_to_double(world.ws.crisis_loans) == Approx(0.0));
 		CHECK(world.core.money_total() == Approx(money_before));

@@ -2359,8 +2359,11 @@ inline Money region_savings_sum(const Region& region) {
 		// de save; cenário antigo/sintético sem ele usa `population`.
 		double population = 0.0;
 		double simulation_population = 0.0;
-		double firm_cash = 0.0;
-		double service_cash = 0.0;
+		// D-139 (2) leva 1: os dois caixas do setor privado em `Money` (ticks).
+		// A escrita passa pelos primitivos, que quantizam UMA vez na entrada e
+		// devolvem o EFETIVO (mesmo `Money` nas duas pontas da transferencia).
+		Money firm_cash = Money{};
+		Money service_cash = Money{};
 		// ------------------------------------------------------------------
 		// R1a - CAIXA UNICO REGIONAL (flag `rework.regional_cash`).
 		//
@@ -2395,10 +2398,10 @@ inline Money region_savings_sum(const Region& region) {
 		//   - `firm_cash`/`service_cash` seguem publicados como estatistica por
 		//     setor e espelham os sub-saldos no ON (nunca negativos).
 		// ------------------------------------------------------------------
-		double private_cash = 0.0;
+		Money private_cash = Money{};
 		bool unified_cash = false;
-		double firm_sub = 0.0;
-		double service_sub = 0.0;
+		Money firm_sub = Money{};
+		Money service_sub = Money{};
 		// R1a (continuacao) - SUB-TETO DOS PAGAMENTOS EXTERNOS.
 		//
 		// Cada setor pode pagar por dia, FORA do setor privado (tarifa de
@@ -2499,22 +2502,26 @@ inline Money region_savings_sum(const Region& region) {
 			return claim_liquid(true) + claim_liquid(false);
 		}
 		double firm_liquidity() const {
-			return std::max(0.0, unified_cash ? firm_sub : firm_cash)
+			return std::max(0.0, port_to_double(unified_cash ? firm_sub : firm_cash))
 				+ claim_liquid(true);
 		}
 		double service_liquidity() const {
-			return std::max(0.0, unified_cash ? service_sub : service_cash)
+			return std::max(0.0, port_to_double(
+				unified_cash ? service_sub : service_cash))
 				+ claim_liquid(false);
 		}
-		// Dinheiro do setor privado (soma economica do que existe).
-		double private_total() const {
+		// Dinheiro do setor privado (soma economica do que existe). A soma dos
+		// dois caixas e' EXATA em ticks (D-139, leva 1).
+		double private_total() const { return port_to_double(private_total_money()); }
+		Money private_total_money() const {
 			return unified_cash ? private_cash : firm_cash + service_cash;
 		}
 		// Liquidez agregada (nunca conta o mesmo dinheiro duas vezes). R2b1:
 		// caixa do pool + claim sacavel dos dois sub-saldos.
 		double private_liquidity() const {
-			return (unified_cash ? std::max(0.0, private_cash)
-				: std::max(0.0, firm_cash) + std::max(0.0, service_cash))
+			return (unified_cash ? std::max(0.0, port_to_double(private_cash))
+				: std::max(0.0, port_to_double(firm_cash))
+					+ std::max(0.0, port_to_double(service_cash)))
 				+ claim_liquid_total();
 		}
 		// Participacao MEDIDA do setor de firmas na receita privada, presa em
@@ -2526,10 +2533,12 @@ inline Money region_savings_sum(const Region& region) {
 				return std::clamp(firm_revenue_share, kExternalShareFloor,
 					1.0 - kExternalShareFloor);
 			}
-			const double firm = unified_cash ? std::max(0.0, firm_sub)
-				: std::max(0.0, firm_cash);
-			const double service = unified_cash ? std::max(0.0, service_sub)
-				: std::max(0.0, service_cash);
+			const double firm = unified_cash
+				? std::max(0.0, port_to_double(firm_sub))
+				: std::max(0.0, port_to_double(firm_cash));
+			const double service = unified_cash
+				? std::max(0.0, port_to_double(service_sub))
+				: std::max(0.0, port_to_double(service_cash));
 			const double total = firm + service;
 			if (total <= 1e-9) {
 				return 0.5;
@@ -2540,8 +2549,8 @@ inline Money region_savings_sum(const Region& region) {
 		// Base do dia para o experimento de fatia (t160-t163): o pool que
 		// existe agora mais o que os dois setores JA pagaram para fora hoje.
 		double external_payment_base() const {
-			return std::max(0.0, private_cash + firm_external_paid_today
-				+ service_external_paid_today);
+			return std::max(0.0, port_to_double(private_cash)
+				+ firm_external_paid_today + service_external_paid_today);
 		}
 		// Quanto o setor ainda pode comprometer FORA do setor privado hoje.
 		// Desligada a flag: o proprio caixa (caminho antigo, bit a bit).
@@ -2552,9 +2561,9 @@ inline Money region_savings_sum(const Region& region) {
 		// alimentar): no modo `nonessential` ele ignora a fatia.
 		double firm_external_room(bool essential = false) const {
 			if (!unified_cash) {
-				return std::max(0.0, firm_cash) + claim_liquid(true);
+				return std::max(0.0, port_to_double(firm_cash)) + claim_liquid(true);
 			}
-			const double sub_room = std::max(0.0, firm_sub)
+			const double sub_room = std::max(0.0, port_to_double(firm_sub))
 				+ claim_liquid(true);
 			if (external_subceiling == kSubceilingOff
 					|| (external_subceiling == kSubceilingNonessential
@@ -2567,9 +2576,10 @@ inline Money region_savings_sum(const Region& region) {
 		}
 		double service_external_room(bool essential = false) const {
 			if (!unified_cash) {
-				return std::max(0.0, service_cash) + claim_liquid(false);
+				return std::max(0.0, port_to_double(service_cash))
+					+ claim_liquid(false);
 			}
-			const double sub_room = std::max(0.0, service_sub)
+			const double sub_room = std::max(0.0, port_to_double(service_sub))
 				+ claim_liquid(false);
 			if (external_subceiling == kSubceilingOff
 					|| (external_subceiling == kSubceilingNonessential
@@ -2588,7 +2598,7 @@ inline Money region_savings_sum(const Region& region) {
 		// so pelo sub-saldo do setor (desligada a flag, o proprio caixa - o
 		// caminho antigo).
 		double firm_internal_room() const {
-			return std::max(0.0, unified_cash ? firm_sub : firm_cash)
+			return std::max(0.0, port_to_double(unified_cash ? firm_sub : firm_cash))
 				+ claim_liquid(true);
 		}
 		// Leitura/pagamento da compra inter-cidade: `abroad` = vendedor fora
@@ -2627,47 +2637,47 @@ inline Money region_savings_sum(const Region& region) {
 			if (!unified_cash) {
 				return;
 			}
-			const double total = std::max(0.0, private_cash);
-			const double firm = std::max(0.0, firm_cash);
-			const double service = std::max(0.0, service_cash);
-			const double mirror_total = firm + service;
-			if (total <= 1e-9) {
-				firm_sub = 0.0;
-				service_sub = 0.0;
-			} else if (mirror_total <= 1e-9) {
-				firm_sub = 0.0;
+			const Money total = std::max(Money{}, private_cash);
+			const Money firm = std::max(Money{}, firm_cash);
+			const Money service = std::max(Money{}, service_cash);
+			const Money mirror_total = firm + service;
+			if (total.ticks <= 0) {
+				firm_sub = Money{};
+				service_sub = Money{};
+			} else if (mirror_total.ticks <= 0) {
+				firm_sub = Money{};
 				service_sub = total;
 			} else {
-				firm_sub = std::clamp(total * (firm / mirror_total), 0.0,
-					total);
-				service_sub = total - firm_sub;
+				// D-139 (leva 1): rateio por maior-resto em ticks - a soma
+				// fecha o pool EXATA e nenhum sub-saldo nasce negativo.
+				const std::vector<Money> parts = split_largest_remainder(total,
+					{static_cast<double>(firm.ticks),
+					 static_cast<double>(service.ticks)});
+				firm_sub = parts[0];
+				service_sub = parts[1];
 			}
 			private_cash = firm_sub + service_sub;
 			firm_cash = firm_sub;
 			service_cash = service_sub;
 		}
 		// Fecha a invariante depois do load (save novo ja traz os sub-saldos):
-		// nao deixa negativo e redistribui o residuo mantendo a proporcao.
+		// nao deixa negativo e mantem `firm_sub + service_sub == private_cash`
+		// EXATO em ticks (o servico fica com o residuo, sem 1 ulp de deriva).
 		void normalize_subbalances() {
 			if (!unified_cash) {
 				return;
 			}
-			private_cash = std::max(0.0, private_cash);
-			firm_sub = std::clamp(firm_sub, 0.0, private_cash);
-			service_sub = std::max(0.0, private_cash - firm_sub);
-			const double sum = firm_sub + service_sub;
-			if (std::fabs(sum - private_cash)
-					> 1e-6 * (1.0 + std::fabs(private_cash))) {
-				if (sum > 1e-9) {
-					firm_sub = private_cash * (firm_sub / sum);
-					service_sub = private_cash - firm_sub;
-				} else {
-					firm_sub = 0.0;
-					service_sub = private_cash;
-				}
+			private_cash = std::max(Money{}, private_cash);
+			if (firm_sub.ticks < 0) {
+				firm_sub = Money{};
 			}
-			// A soma exata e a do servico (evita 1 ulp de deriva acumulada).
+			if (firm_sub > private_cash) {
+				firm_sub = private_cash;
+			}
 			service_sub = private_cash - firm_sub;
+			if (service_sub.ticks < 0) {
+				service_sub = Money{};
+			}
 			firm_cash = firm_sub;
 			service_cash = service_sub;
 		}
@@ -2675,7 +2685,7 @@ inline Money region_savings_sum(const Region& region) {
 		// total nasce da soma e os sub-saldos sao semeados na mesma chamada.
 		void sync_private_cash() {
 			if (unified_cash) {
-				private_cash = std::max(0.0, firm_cash + service_cash);
+				private_cash = std::max(Money{}, firm_cash + service_cash);
 				seed_subbalances_from_mirrors();
 			}
 		}
@@ -2701,8 +2711,9 @@ inline Money region_savings_sum(const Region& region) {
 			const double paid = firm ? firm_external_paid_today
 				: service_external_paid_today;
 			const double share_room = external_payment_base() * share - paid;
-			const double sub_room = firm ? std::max(0.0, firm_sub)
-				: std::max(0.0, service_sub);
+			const double sub_room = firm
+				? std::max(0.0, port_to_double(firm_sub))
+				: std::max(0.0, port_to_double(service_sub));
 			if (share_room >= want - 1e-9) {
 				return;
 			}
@@ -2743,121 +2754,137 @@ inline Money region_savings_sum(const Region& region) {
 		// mantem `firm_sub + service_sub == private_cash`. `flow` so alimenta
 		// o livro de medicao.
 		double firm_pay(double value, int flow = kR1Other) {
+			const int flow_index = static_cast<int>(std::clamp(flow, 0,
+				static_cast<int>(kR1FlowCount) - 1));
+			// D-139 (leva 1): o debito e' quantizado UMA vez na entrada e o
+			// EFETIVO (mesmo `Money`) volta ao chamador para creditar a
+			// contraparte; a fracao sub-tick fica com o pagador.
 			if (!unified_cash) {
+				const Money amount = value < 0.0
+					? port_to_money(value) : port_to_money_floor(value);
 				if (r1_diag) {
-					r1_firm_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_firm_out[flow_index] += port_to_double(amount);
 				}
-				firm_cash -= value;
-				return value;
+				firm_cash -= amount;
+				return port_to_double(amount);
 			}
 			if (value < 0.0) {
 				// R1a (QA t167): estorno espelha o caminho OFF - credita o
 				// setor e o pool pelo valor negativo (antes o clamp virava
 				// no-op so no ON, quebrando a semantica de estorno).
+				const Money amount = port_to_money(value);
 				if (r1_diag) {
-					r1_firm_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_firm_out[flow_index] += port_to_double(amount);
 				}
-				firm_sub -= value;
-				private_cash -= value;
+				firm_sub -= amount;
+				private_cash -= amount;
 				firm_cash = firm_sub;
-				return value;
+				return port_to_double(amount);
 			}
-			const double cash_paid = std::clamp(value, 0.0,
-				std::max(0.0, firm_sub));
-			double paid = cash_paid;
-			if (value - cash_paid > 1e-9 && ws_link != nullptr) {
+			const Money requested = port_to_money_floor(value);
+			Money paid = std::min(requested, std::max(Money{}, firm_sub));
+			if (paid < requested && ws_link != nullptr) {
 				// R2b1: float nao cobre -> saque atomico do claim (4.4).
-				paid += deposit::withdraw_city(*ws_link, *this, true,
-					value - cash_paid);
+				const double extra = deposit::withdraw_city(*ws_link, *this,
+					true, port_to_double(requested - paid));
+				if (extra > 0.0) {
+					paid += port_to_money(extra);
+				}
 			}
 			if (std::getenv("OGS_BANK_TRACE") != nullptr
-					&& value - paid > 1e-6) {
+					&& requested > paid) {
 				std::fprintf(stdout,
 					"[pay-short] firm city=%s value=%.9f paid=%.9f"
-					" short=%.9f\n", id.c_str(), value, paid,
-					value - paid);
+					" short=%.9f\n", id.c_str(), value,
+					port_to_double(paid),
+					value - port_to_double(paid));
 			}
 			if (r1_diag) {
-				r1_firm_out[static_cast<int>(std::clamp(flow, 0,
-					static_cast<int>(kR1FlowCount) - 1))] += paid;
+				r1_firm_out[flow_index] += port_to_double(paid);
 			}
 			firm_sub -= paid;
 			private_cash -= paid;
 			firm_cash = firm_sub;
-			return paid;
+			return port_to_double(paid);
 		}
 		double firm_receive(double value) {
+			const Money amount = port_to_money(value);
 			if (r1_diag) {
-				r1_firm_in += value;
+				r1_firm_in += port_to_double(amount);
 			}
 			if (unified_cash) {
-				firm_sub += value;
-				private_cash += value;
+				firm_sub += amount;
+				private_cash += amount;
 				firm_cash = firm_sub;
 			} else {
-				firm_cash += value;
+				firm_cash += amount;
 			}
-			return value;
+			return port_to_double(amount);
 		}
 		double service_pay(double value, int flow = kR1Other) {
+			const int flow_index = static_cast<int>(std::clamp(flow, 0,
+				static_cast<int>(kR1FlowCount) - 1));
+			// D-139 (leva 1): mesma receita do `firm_pay`.
 			if (!unified_cash) {
+				const Money amount = value < 0.0
+					? port_to_money(value) : port_to_money_floor(value);
 				if (r1_diag) {
-					r1_service_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_service_out[flow_index] += port_to_double(amount);
 				}
-				service_cash -= value;
-				return value;
+				service_cash -= amount;
+				return port_to_double(amount);
 			}
 			if (value < 0.0) {
 				// R1a (QA t167): mesmo estorno do caminho OFF (credita o
 				// setor de servicos e o pool).
+				const Money amount = port_to_money(value);
 				if (r1_diag) {
-					r1_service_out[static_cast<int>(std::clamp(flow, 0,
-						static_cast<int>(kR1FlowCount) - 1))] += value;
+					r1_service_out[flow_index] += port_to_double(amount);
 				}
-				service_sub -= value;
-				private_cash -= value;
+				service_sub -= amount;
+				private_cash -= amount;
 				service_cash = service_sub;
-				return value;
+				return port_to_double(amount);
 			}
-			const double cash_paid = std::clamp(value, 0.0,
-				std::max(0.0, service_sub));
-			double paid = cash_paid;
-			if (value - cash_paid > 1e-9 && ws_link != nullptr) {
+			const Money requested = port_to_money_floor(value);
+			Money paid = std::min(requested, std::max(Money{}, service_sub));
+			if (paid < requested && ws_link != nullptr) {
 				// R2b1: float nao cobre -> saque atomico do claim (4.4).
-				paid += deposit::withdraw_city(*ws_link, *this, false,
-					value - cash_paid);
+				const double extra = deposit::withdraw_city(*ws_link, *this,
+					false, port_to_double(requested - paid));
+				if (extra > 0.0) {
+					paid += port_to_money(extra);
+				}
 			}
 			if (std::getenv("OGS_BANK_TRACE") != nullptr
-					&& value - paid > 1e-6) {
+					&& requested > paid) {
 				std::fprintf(stdout,
 					"[pay-short] service city=%s value=%.9f paid=%.9f"
-					" short=%.9f\n", id.c_str(), value, paid,
-					value - paid);
+					" short=%.9f\n", id.c_str(), value,
+					port_to_double(paid),
+					value - port_to_double(paid));
 			}
 			if (r1_diag) {
-				r1_service_out[static_cast<int>(std::clamp(flow, 0,
-					static_cast<int>(kR1FlowCount) - 1))] += paid;
+				r1_service_out[flow_index] += port_to_double(paid);
 			}
 			service_sub -= paid;
 			private_cash -= paid;
 			service_cash = service_sub;
-			return paid;
+			return port_to_double(paid);
 		}
 		double service_receive(double value) {
+			const Money amount = port_to_money(value);
 			if (r1_diag) {
-				r1_service_in += value;
+				r1_service_in += port_to_double(amount);
 			}
 			if (unified_cash) {
-				service_sub += value;
-				private_cash += value;
+				service_sub += amount;
+				private_cash += amount;
 				service_cash = service_sub;
 			} else {
-				service_cash += value;
+				service_cash += amount;
 			}
-			return value;
+			return port_to_double(amount);
 		}
 		// R3a: debita o bolso privado INTEIRO da cidade (servicos e depois
 		// firmas), cada sub-saldo com saque de claim do §4.6. Usado pelo custo

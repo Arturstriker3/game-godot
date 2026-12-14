@@ -442,7 +442,7 @@ TEST_CASE("R5b maslow: colchao menor abre negocio de servico") {
 
 	CHECK(world.core.service_open(city, 0, 1.0, capital));
 	// O dinheiro saiu da poupanca e entrou no setor (nao foi criado).
-	CHECK(relative_error(city.service_cash, capital) <= 1e-12);
+	CHECK(relative_error(ogs::port_to_double(city.service_cash), capital) <= 1e-12);
 	CHECK(ogs::port_to_double(city.pop.savings) < savings);
 
 	// O MESMO mundo com o colchao OFF nao abre: a reserva de 10 anos protege

@@ -28,8 +28,8 @@ namespace {
 
 void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = 0.0;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 	world.core.set_regional_cash(true);

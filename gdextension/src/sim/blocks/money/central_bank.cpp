@@ -128,8 +128,9 @@ MoneyAllocation allocate_money(const WorldState& ws, double money_total) {
 		// em ponto flutuante (debug, sem otimização) não pode mudar de árvore.
 		double cash = 0.0;
 		if (!ws.national_treasury) {
-			cash = port_to_double(city.pop.savings) + city.firm_cash
-				+ city.service_cash
+			cash = port_to_double(city.pop.savings)
+				+ port_to_double(city.firm_cash)
+				+ port_to_double(city.service_cash)
 				+ city.government_budget
 				+ port_to_double(city.capital_income_next)
 				+ port_to_double(city.rent_income_next)

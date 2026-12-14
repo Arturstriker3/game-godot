@@ -120,9 +120,9 @@ void SimCore::set_regional_cash(bool enabled, int external_subceiling) {
 			city.normalize_subbalances();
 		} else {
 			city.unified_cash = false;
-			city.private_cash = 0.0;
-			city.firm_sub = 0.0;
-			city.service_sub = 0.0;
+			city.private_cash = Money{};
+			city.firm_sub = Money{};
+			city.service_sub = Money{};
 			city.firm_revenue_share = -1.0;
 			city.firm_external_paid_today = 0.0;
 			city.service_external_paid_today = 0.0;
@@ -266,9 +266,9 @@ void SimCore::apply_regional_cash_after_load(bool saved_flag,
 			}
 		} else {
 			city.unified_cash = false;
-			city.private_cash = 0.0;
-			city.firm_sub = 0.0;
-			city.service_sub = 0.0;
+			city.private_cash = Money{};
+			city.firm_sub = Money{};
+			city.service_sub = Money{};
 			city.firm_revenue_share = -1.0;
 			city.firm_external_paid_today = 0.0;
 			city.service_external_paid_today = 0.0;
@@ -733,12 +733,15 @@ SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 	}
 	for (const City& city : ws_.cities) {
 		add_money(city.pop.savings);
+		// D-139 (leva 1): os caixas do setor privado sao `Money` - somam em
+		// ticks inteiros, sem a fracao sub-tick que a serie de unidades
+		// carregava.
 		if (!ws_.national_treasury) {
-			add_units(city.firm_cash);
-			add_units(city.service_cash);
+			add_money(city.firm_cash);
+			add_money(city.service_cash);
 			add_units(city.government_budget);
 		} else {
-			add_units(city.private_total());
+			add_money(city.private_total_money());
 		}
 		add_money(city.capital_income_next);
 		add_money(city.rent_income_next);
@@ -814,8 +817,9 @@ double SimCore::money_total() const {
 		// A expressão do OFF é a MESMA do mundo anterior, termo a termo: em
 		// debug (sem otimização) reordenar a soma muda ulps e o digest.
 		if (!ws_.national_treasury) {
-			total += port_to_double(city.pop.savings) + city.firm_cash
-			       + city.service_cash
+			total += port_to_double(city.pop.savings)
+			       + port_to_double(city.firm_cash)
+			       + port_to_double(city.service_cash)
 			       + city.government_budget
 			       + port_to_double(city.capital_income_next)
 			       + port_to_double(city.rent_income_next)
@@ -2420,32 +2424,37 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 					+ city.id + ": " + std::to_string(value));
 			}
 		};
+		// D-139 (leva 1): caixa `Money` e' exato em ticks - negativo e' o
+		// proprio sinal do tick (nao ha' fracao de ulp a tolerar).
+		auto check_nonneg_money = [&violations, &city](const char* label,
+				Money value) {
+			if (value.ticks < 0) {
+				violations.push_back(std::string("caixa negativo (") + label
+					+ ") em " + city.id + ": "
+					+ std::to_string(port_to_double(value)));
+			}
+		};
 		if (city.unified_cash) {
 			// R1a: com o pool unico, o dinheiro real e `private_cash` e o
 			// direito de gastar de cada setor e o sub-saldo. Os dois sub-saldos
 			// nunca ficam negativos e a soma TEM de fechar o total (invariante
-			// dura dos sub-saldos virtuais).
-			check_nonneg("private", city.private_cash);
-			check_nonneg("firm_sub", city.firm_sub);
-			check_nonneg("service_sub", city.service_sub);
-			const double sub_sum = city.firm_sub + city.service_sub;
-			// R1a (QA t167): tolerancia apertada. Antes 1e-6*(1+|pool|) dava
-			// ~1.000 num pool de 1e9 e nao pegava deriva grande; os primitivos
-			// mantem a soma a poucos ulps, entao 1e-10 relativo (piso de 1e-6
-			// para pools pequenos) e folgado para o arredondamento e aperta o
-			// guarda em 10.000x.
-			const double tolerance = std::max(1e-6,
-				1e-10 * (1.0 + std::fabs(city.private_cash)));
-			if (!std::isfinite(sub_sum)
-					|| std::fabs(sub_sum - city.private_cash) > tolerance) {
+			// dura dos sub-saldos virtuais). Em ticks a soma e' exata.
+			check_nonneg_money("private", city.private_cash);
+			check_nonneg_money("firm_sub", city.firm_sub);
+			check_nonneg_money("service_sub", city.service_sub);
+			const Money sub_sum = city.firm_sub + city.service_sub;
+			if (sub_sum != city.private_cash) {
 				violations.push_back("sub-saldos nao somam o pool em "
-					+ city.id + ": firm_sub=" + std::to_string(city.firm_sub)
-					+ " service_sub=" + std::to_string(city.service_sub)
-					+ " private_cash=" + std::to_string(city.private_cash));
+					+ city.id + ": firm_sub=" + std::to_string(city.firm_sub.ticks)
+					+ " service_sub="
+					+ std::to_string(city.service_sub.ticks)
+					+ " private_cash="
+					+ std::to_string(city.private_cash.ticks)
+					+ " (ticks)");
 			}
 		} else {
-			check_nonneg("firm", city.firm_cash);
-			check_nonneg("service", city.service_cash);
+			check_nonneg_money("firm", city.firm_cash);
+			check_nonneg_money("service", city.service_cash);
 		}
 		check_nonneg("government", city.government_budget);
 		check_nonneg("savings", port_to_double(city.pop.savings));

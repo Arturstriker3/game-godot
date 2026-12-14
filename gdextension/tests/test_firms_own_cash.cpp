@@ -29,8 +29,8 @@ namespace {
 void seed_cash(ogs::test::PocketWorld& world, double firm, double service,
 		double government) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = service;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(service);
 		city.government_budget = government;
 	}
 }

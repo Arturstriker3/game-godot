@@ -455,8 +455,9 @@ MoneyProbe money_probe(const WorldState& ws) {
 	out.treasury = treasury::total_balance(ws);
 	for (const City& city : ws.cities) {
 		if (!ws.national_treasury) {
-			out.cities += port_to_double(city.pop.savings) + city.firm_cash
-				+ city.service_cash + city.government_budget
+			out.cities += port_to_double(city.pop.savings)
+				+ port_to_double(city.firm_cash)
+				+ port_to_double(city.service_cash) + city.government_budget
 				+ port_to_double(city.capital_income_next)
 				+ port_to_double(city.rent_income_next)
 				+ port_to_double(city.region.cash);
@@ -1718,13 +1719,13 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 					bank.deposits_funding -= b5a_take(
 						bank.deposits_funding, paid);
 					if (firm) {
-						city.firm_sub += paid;
+						city.firm_sub += ticks;
 						city.firm_cash = city.firm_sub;
 					} else {
-						city.service_sub += paid;
+						city.service_sub += ticks;
 						city.service_cash = city.service_sub;
 					}
-					city.private_cash += paid;
+					city.private_cash += ticks;
 				};
 				pay_leg(account.firm, true);
 				pay_leg(account.service, false);

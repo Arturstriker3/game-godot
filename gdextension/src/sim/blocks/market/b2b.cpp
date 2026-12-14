@@ -772,10 +772,14 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							if (paid <= 1e-9) {
 								continue;
 							}
-							buyer_city.firm_receive(paid);
+							// D-139 (leva 1): o pool recebe o EFETIVO
+							// quantizado; o adiantamento registrado usa o
+							// MESMO valor para o estorno fechar exato.
+							const double credited =
+								buyer_city.firm_receive(paid);
 							plant_fuel_prepaid_day_[static_cast<
-								std::size_t>(plant_index)] += paid;
-							need -= paid;
+								std::size_t>(plant_index)] += credited;
+							need -= credited;
 						}
 					}
 				}
@@ -814,16 +818,21 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 							if (paid <= 1e-9) {
 								continue;
 							}
-							buyer_city.firm_receive(paid);
-							paid_by_actor += paid;
-							actor_prepaid_total += paid;
+							// D-139 (leva 1): o pool recebe o EFETIVO
+							// quantizado; o adiantamento por pagador (D5) usa o
+							// MESMO valor - o estorno devolve exatamente o que
+							// entrou, sem deixar 1 tick de residuo.
+							const double credited =
+								buyer_city.firm_receive(paid);
+							paid_by_actor += credited;
+							actor_prepaid_total += credited;
 							if (payer_group < 0) {
-								actor_prepaid_treasury_total += paid;
-								treasury_prepaid_lot += paid;
+								actor_prepaid_treasury_total += credited;
+								treasury_prepaid_lot += credited;
 							} else {
-								actor_prepaid_group_total += paid;
+								actor_prepaid_group_total += credited;
 							}
-							prepayers.push_back({payer_group, paid});
+							prepayers.push_back({payer_group, credited});
 						}
 					}
 					// Anti-dupla (FirmOnly): o comprador `state` sem grupo ja'

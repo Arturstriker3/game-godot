@@ -204,7 +204,7 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 	world.ws.cities[0].markets[gas].stock = 0.37;
 	// Preco fracionario: a conversao do combustivel cai entre ticks.
 	world.ws.cities[0].markets[gas].price = 10.1234567;
-	world.ws.cities[0].firm_cash = 0.0;
+	world.ws.cities[0].firm_cash = ogs::port_to_money(0.0);
 	ogs::PowerPlant plant = make_gas_plant(101.234);
 	plant.cash = ogs::port_to_money(1000.0);
 	plant.opex_per_mwh = 0.0;
@@ -230,7 +230,7 @@ TEST_CASE("power_fuel: usina debita EXATO o combustivel local+importado (B2)") {
 	REQUIRE(revenue.ticks > 0);
 	// O credito local (caixa das firmas) e o importado (exterior) sao o que a
 	// usina debita: o mesmo `Money` da porta, sem segunda quantizacao.
-	const double local_credit = world.ws.cities[0].firm_cash;
+	const double local_credit = ogs::port_to_double(world.ws.cities[0].firm_cash);
 	const ogs::Money import_credit = world.ws.foreign_cash - foreign_before;
 	// B6: o caixa da usina e' `Money`, entao o delta ja' e' tick inteiro.
 	const ogs::Money plant_debit = plant_before + revenue - after.cash;

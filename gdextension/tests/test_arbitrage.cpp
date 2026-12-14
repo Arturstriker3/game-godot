@@ -26,8 +26,8 @@ namespace {
 
 void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = 0.0;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 	world.core.set_regional_cash(true);
@@ -115,8 +115,8 @@ void add_foreign_seller(ogs::test::PocketWorld& world, int product,
 	foreign.population = 1000000.0;
 	foreign.markets[product].stock = stock;
 	foreign.markets[product].price = price;
-	foreign.firm_sub = 0.0;
-	foreign.private_cash = 0.0;
+	foreign.firm_sub = ogs::port_to_money(0.0);
+	foreign.private_cash = ogs::port_to_money(0.0);
 	world.ws.city_lookup[foreign.id] =
 		static_cast<int>(world.ws.cities.size());
 	world.ws.cities.push_back(foreign);
@@ -313,11 +313,11 @@ TEST_CASE("R4b-1: caixa privado limita a quantidade") {
 	prepare_pair(world, timber, 20.0, 100.0, 100.0, 100.0);
 	// O comprador so' tem 50 de caixa privado: 2,5 t a 20/t.
 	ogs::City& portus = world.ws.cities[1];
-	portus.firm_sub = 50.0;
-	portus.service_sub = 0.0;
-	portus.private_cash = 50.0;
-	portus.firm_cash = 0.0;
-	portus.service_cash = 0.0;
+	portus.firm_sub = ogs::port_to_money(50.0);
+	portus.service_sub = ogs::port_to_money(0.0);
+	portus.private_cash = ogs::port_to_money(50.0);
+	portus.firm_cash = ogs::port_to_money(0.0);
+	portus.service_cash = ogs::port_to_money(0.0);
 
 	world.core.trade_arbitrage();
 
@@ -326,7 +326,7 @@ TEST_CASE("R4b-1: caixa privado limita a quantidade") {
 	CHECK(amount > 0.0);
 	CHECK(amount <= 2.5 + 1e-9);
 	CHECK(amount * 20.0 <= 50.0 + 1e-9);
-	CHECK(portus.private_cash >= -1e-9);
+	CHECK(ogs::port_to_double(portus.private_cash) >= -1e-9);
 }
 
 TEST_CASE("R4b-1: teto compartilhado de embarques e' respeitado") {

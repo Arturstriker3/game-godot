@@ -333,7 +333,8 @@ void SimCore::seed_day0_realistic() {
 			// setor, capado pela poupanca acima da reserva de comida. Nunca
 			// imprime: `money_total` fica igual.
 			const double working_capital = service_jobs * wage;
-			const double cash = std::max(0.0, city.service_cash);
+			const double cash = std::max(0.0,
+				port_to_double(city.service_cash));
 			const double need_cash = std::max(0.0, working_capital - cash);
 			const double food_reserve = city_food_reserve(city);
 			const double surplus = std::max(0.0,
@@ -485,7 +486,8 @@ void SimCore::seed_day0_realistic() {
 				remainder[best] = -1.0;
 				++allocated;
 			}
-			const double service_cash = std::max(0.0, city.service_cash);
+			const double service_cash = std::max(0.0,
+				port_to_double(city.service_cash));
 			// C3 corrigido (ESCALA §15.6-A): `V_posted` e' FLUXO de vagas
 			// NOVAS (C-MATCH, §14), nao estoque. O fluxo do primeiro tick e' a
 			// reposicao natural do E0 semeado (servico + industria +

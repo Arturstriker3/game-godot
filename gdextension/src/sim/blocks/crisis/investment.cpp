@@ -164,10 +164,13 @@ void SimCore::route_group_profit(int group_index,
 	if (profit > 0.0) {
 		if (group.state_owned) {
 			// Lucro de estatal -> orçamento do anfitrião (dinheiro conservado).
+			// D-139 (leva 1): o orçamento recebe o EFETIVO devolvido pelo
+			// primitivo (ticks); o pedido cru deixava a fracao sub-tick
+			// "criada" na contraparte.
 			const double moved = std::min(profit, firm_surplus);
-			city.firm_pay(moved, City::kR1Dividends);
-			city.government_budget += moved;
-			firm_surplus -= moved;
+			const double paid = city.firm_pay(moved, City::kR1Dividends);
+			city.government_budget += paid;
+			firm_surplus -= paid;
 			return;
 		}
 		// Imposto corporativo: fica no anfitrião. A isenção do incentivo
@@ -176,18 +179,18 @@ void SimCore::route_group_profit(int group_index,
 		const double tax_rate = std::clamp(
 			kCorporateTaxRate * (1.0 - holiday), 0.0, 1.0);
 		const double tax = std::min(profit * tax_rate, firm_surplus);
-		city.firm_pay(tax, City::kR1Taxes);
-		city.government_budget += tax;
-		firm_surplus -= tax;
-		group.taxes_total += tax;
-		ws_.group_flows[host_nation].taxes += tax;
-		const double net = profit - tax;
+		const double tax_paid = city.firm_pay(tax, City::kR1Taxes);
+		city.government_budget += tax_paid;
+		firm_surplus -= tax_paid;
+		group.taxes_total += tax_paid;
+		ws_.group_flows[host_nation].taxes += tax_paid;
+		const double net = profit - tax_paid;
 		const double moved = std::min(net, firm_surplus);
-		city.firm_pay(moved, City::kR1Dividends);
-		group.cash += moved;
-		group.distributable += moved;
-		firm_surplus -= moved;
-		group.profit_by_host[host_nation] += moved;
+		const double paid = city.firm_pay(moved, City::kR1Dividends);
+		group.cash += paid;
+		group.distributable += paid;
+		firm_surplus -= paid;
+		group.profit_by_host[host_nation] += paid;
 		// Incentivo: subsídio ad valorem sobre a receita do ativo, pago pelo
 		// governo do anfitrião (política explícita; 0 por padrão).
 		// R1c: com `firms_own_cash` ligada não existe aporte público automático

@@ -83,10 +83,10 @@ void seed_pocket_nation(ogs::test::PocketWorld& world) {
 		city.pop.population = 500.0;
 		city.pop.labor_force = 250.0;
 		city.pop.savings = ogs::port_to_money(100.0);
-		city.service_cash = 10.0;
+		city.service_cash = ogs::port_to_money(10.0);
 		// Fontes do H4 (pool nao-familias): caixa das firmas e orcamento do
 		// governo. Sao numeros do TESTE, so para a transferencia existir.
-		city.firm_cash = 40.0;
+		city.firm_cash = ogs::port_to_money(40.0);
 		city.government_budget = 20.0;
 		city.pop.informal_share = 0.0;
 		city.external_income_index = 1.0;
@@ -214,10 +214,10 @@ TEST_CASE("ESCALA day0: seed conserva dinheiro, conta firmas e split") {
 	}
 	CHECK(formal + informal == Approx(total));
 	CHECK(business_jobs == Approx(formal));
-	CHECK(capital == Approx(world.ws.cities[0].service_cash
-		+ world.ws.cities[1].service_cash));
+	CHECK(capital == Approx(ogs::port_to_double(world.ws.cities[0].service_cash)
+		+ ogs::port_to_double(world.ws.cities[1].service_cash)));
 	// W foi transferido da poupanca (nao impresso): o caixa subiu.
-	CHECK(world.ws.cities[0].service_cash > 10.0);
+	CHECK(ogs::port_to_double(world.ws.cities[0].service_cash) > 10.0);
 	CHECK(ogs::port_to_double(world.ws.cities[0].pop.savings) < 100.0);
 }
 
@@ -225,8 +225,8 @@ TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
 	ogs::test::PocketWorld world;
 	seed_pocket_nation(world);
 	const double money_before = world.core.money_total();
-	const double firms_before = world.ws.cities[0].firm_cash
-		+ world.ws.cities[1].firm_cash;
+	const double firms_before = ogs::port_to_double(world.ws.cities[0].firm_cash)
+		+ ogs::port_to_double(world.ws.cities[1].firm_cash);
 	const double government_before = world.ws.cities[0].government_budget
 		+ world.ws.cities[1].government_budget;
 	world.core.set_day0_realistic(true);
@@ -267,8 +267,8 @@ TEST_CASE("ESCALA day0: H4 re-ancora o pool nao-familias sem imprimir") {
 	CHECK(target > 0.0);
 	CHECK(b2b_paid + government_paid > 0.0);
 	// O caixa das fontes CAIU exatamente o que o servico recebeu.
-	const double firms_after = world.ws.cities[0].firm_cash
-		+ world.ws.cities[1].firm_cash;
+	const double firms_after = ogs::port_to_double(world.ws.cities[0].firm_cash)
+		+ ogs::port_to_double(world.ws.cities[1].firm_cash);
 	const double government_after = world.ws.cities[0].government_budget
 		+ world.ws.cities[1].government_budget;
 	CHECK((firms_before - firms_after) + (government_before
@@ -294,7 +294,7 @@ TEST_CASE("ESCALA day0: agregado substitui a cauda e preserva somas") {
 			continue;
 		}
 		formal += city.service_jobs_formal;
-		service_cash += city.service_cash;
+		service_cash += ogs::port_to_double(city.service_cash);
 	}
 	int aggregate_count = 0;
 	for (const ogs::ServiceAggregate& aggregate : world.ws.service_aggregates) {
@@ -481,7 +481,7 @@ LaborProbeOutcome run_c2_labor_probe(bool day0_realistic, bool rates_valid,
 	// Caixa e vaga de servico fartos: o matching aplica a taxa cheia ao pool.
 	for (ogs::City& city : world.ws.cities) {
 		city.service_jobs = 400.0;
-		city.service_cash = 1.0e6;
+		city.service_cash = ogs::port_to_money(1.0e6);
 	}
 	// Dia 1: semeia as celulas persistentes com o E0/estoque.
 	world.ws.day += 1;
@@ -904,7 +904,7 @@ TEST_CASE("ESCALA sust C-WAGE-SEED: folha do dia 1 = P e sem salto") {
 	}
 	// Caixa folgado: a folha do dia 1 e' a CONTRATADA (sem C1), para medir o P.
 	for (ogs::City& city : world.ws.cities) {
-		city.service_cash = 1.0e6;
+		city.service_cash = ogs::port_to_money(1.0e6);
 	}
 	for (ogs::City& city : world.ws.cities) {
 		world.core.labor_day(city);
@@ -939,7 +939,7 @@ TEST_CASE("ESCALA 15.6-A: folha ON paga informal e legado") {
 		// Um legado residual declarado: o fix soma informal E legado.
 		city.service_jobs_legacy = 0.10 * city.service_jobs_informal;
 		// Caixa folgado: o caso mede a BASE da folha, nao a liquidez.
-		city.service_cash = 1.0e6;
+		city.service_cash = ogs::port_to_money(1.0e6);
 		stock += city.service_jobs;
 		informal += city.service_jobs_informal;
 		formal += city.service_jobs_formal;
@@ -1001,7 +1001,7 @@ void prime_match_world(ogs::test::PocketWorld& world, bool with_cash) {
 			// Demanda em unidades = 100 x jobs_per_unit -> V_ema ~ 200.
 			city.service_markets[sector].demand = 100.0;
 		}
-		city.service_cash = with_cash ? 1.0e6 : 0.0;
+		city.service_cash = ogs::port_to_money(with_cash ? 1.0e6 : 0.0);
 		// C3 marcaria a cidade no seed; aqui a demanda do teste manda.
 		city.service_demand_day = -1;
 	}
@@ -1110,7 +1110,7 @@ TEST_CASE("ESCALA 18.4 C-MATCH-FLOOR-RATE: piso do dia acompanha L_t") {
 	for (ogs::City& city : world.ws.cities) {
 		REQUIRE(city.day0_seeded);
 		// Caixa folgado: a vaga postada e' a EMA, nao o cap de liquidez.
-		city.service_cash = 1.0e6;
+		city.service_cash = ogs::port_to_money(1.0e6);
 		// Sem fluxo de escola: a forca cresce EXATAMENTE pela escala das
 		// celulas (o premio 1,15 abriria `studying` e tiraria gente da forca).
 		city.pop.wage_by_level[1] = city.pop.wage_by_level[0];

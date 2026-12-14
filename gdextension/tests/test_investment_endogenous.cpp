@@ -123,7 +123,7 @@ TEST_CASE("FB b1: funding soma as fontes e nao cria dinheiro do caixa") {
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
 	clear_household_savings(city);
-	city.service_cash = 100.0;
+	city.service_cash = ogs::port_to_money(100.0);
 	const double before = world.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
 	REQUIRE(world.core.service_investment_fund(city, project));
@@ -144,7 +144,7 @@ TEST_CASE("FB b1: funding de poupanca move savings->service sem criar dinheiro")
 	setup_service(world);
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
-	city.service_cash = 0.0;
+	city.service_cash = ogs::port_to_money(0.0);
 	fill_household_savings(city, 1.0e9);
 	const double before = world.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
@@ -164,8 +164,8 @@ TEST_CASE("FB b1: credito e' M1 contra divida, nunca dinheiro gratis") {
 	setup_service(world);
 	world.core.set_investment_endogenous(true);
 	ogs::City& city = world.ws.cities[0];
-	city.service_cash = 0.0;
-	city.firm_cash = 0.0;
+	city.service_cash = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(0.0);
 	clear_household_savings(city);
 	city.firm_debt = ogs::Money{};
 	const double before = world.core.money_total();
@@ -390,8 +390,8 @@ TEST_CASE("FB b1: bordas de cidade sem banco, margem NaN e setor vazio") {
 	setup_service(no_bank);
 	no_bank.core.set_investment_endogenous(true);
 	ogs::City& city = no_bank.ws.cities[0];
-	city.service_cash = 0.0;
-	city.firm_cash = 0.0;
+	city.service_cash = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(0.0);
 	clear_household_savings(city);
 	const double before = no_bank.core.money_total();
 	ogs::ServiceCapexProject project = make_project();
@@ -461,7 +461,7 @@ TEST_CASE("FB b1: fechamento mensal cria e conclui projeto do gatilho") {
 	city.service_margin_ema[0] = 0.20;
 	city.service_margin_obs[0] = 30;
 	city.service_profit_month = 1000.0;
-	city.service_cash = 1000.0;
+	city.service_cash = ogs::port_to_money(1000.0);
 	city.service_markets[0].demand = 100.0;
 	city.service_markets[0].unmet = 50.0;
 	const double before = world.core.money_total();

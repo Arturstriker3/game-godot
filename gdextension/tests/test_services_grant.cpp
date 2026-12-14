@@ -37,8 +37,8 @@ constexpr int kSectors = ogs::kMaxServiceSectors;
 // Pool privado unico (R1a ON): `firm_sub` semeado, `service_sub` zerado.
 void seed_cash(ogs::test::PocketWorld& world, double firm) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = 0.0;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(0.0);
 		city.government_budget = 0.0;
 	}
 	world.core.set_regional_cash(true);
@@ -132,8 +132,8 @@ void add_foreign_buyer(ogs::test::PocketWorld& world, double service_spend) {
 	foreign.service_markets[0].base_price = 100.0;
 	foreign.power_service_factor = 1.0;
 	foreign.external_income_index = 1.0;
-	foreign.firm_cash = 0.0;
-	foreign.service_cash = 100000.0;
+	foreign.firm_cash = ogs::port_to_money(0.0);
+	foreign.service_cash = ogs::port_to_money(100000.0);
 	foreign.pop.savings = ogs::port_to_money(0.0);
 	world.ws.cities.push_back(std::move(foreign));
 	world.core.rebuild_indexes(true);

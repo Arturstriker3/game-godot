@@ -31,19 +31,19 @@ namespace {
 // caixa inicial: o mundo de bolso so precisa de um valor coerente).
 void seed_cash(ogs::test::PocketWorld& world, double firm, double service) {
 	for (ogs::City& city : world.ws.cities) {
-		city.firm_cash = firm;
-		city.service_cash = service;
+		city.firm_cash = ogs::port_to_money(firm);
+		city.service_cash = ogs::port_to_money(service);
 	}
 }
 
 void check_sub_invariant(const ogs::City& city) {
-	CHECK(city.firm_sub >= -1e-9);
-	CHECK(city.service_sub >= -1e-9);
-	CHECK(city.firm_sub + city.service_sub
-		== Approx(city.private_cash).epsilon(1e-9));
+	CHECK(ogs::port_to_double(city.firm_sub) >= -1e-9);
+	CHECK(ogs::port_to_double(city.service_sub) >= -1e-9);
+	CHECK(ogs::port_to_double(city.firm_sub) + ogs::port_to_double(city.service_sub)
+		== Approx(ogs::port_to_double(city.private_cash)).epsilon(1e-9));
 	// Os espelhos publicados acompanham os sub-saldos no ON.
-	CHECK(city.firm_cash == Approx(city.firm_sub));
-	CHECK(city.service_cash == Approx(city.service_sub));
+	CHECK(ogs::port_to_double(city.firm_cash) == Approx(ogs::port_to_double(city.firm_sub)));
+	CHECK(ogs::port_to_double(city.service_cash) == Approx(ogs::port_to_double(city.service_sub)));
 }
 
 } // namespace
@@ -59,10 +59,10 @@ TEST_CASE("R1a: fusao do caixa conserva o total e semeia os sub-saldos") {
 	CHECK(world.core.money_total() == Approx(before));
 	for (const ogs::City& city : world.ws.cities) {
 		CHECK(city.unified_cash);
-		CHECK(city.private_cash == Approx(80000.0));
+		CHECK(ogs::port_to_double(city.private_cash) == Approx(80000.0));
 		// Semeadura: firm_sub/service_sub a partir dos caixas antigos.
-		CHECK(city.firm_sub == Approx(50000.0));
-		CHECK(city.service_sub == Approx(30000.0));
+		CHECK(ogs::port_to_double(city.firm_sub) == Approx(50000.0));
+		CHECK(ogs::port_to_double(city.service_sub) == Approx(30000.0));
 		check_sub_invariant(city);
 	}
 
@@ -72,9 +72,9 @@ TEST_CASE("R1a: fusao do caixa conserva o total e semeia os sub-saldos") {
 	CHECK(world.core.money_total() == Approx(before));
 	for (const ogs::City& city : world.ws.cities) {
 		CHECK_FALSE(city.unified_cash);
-		CHECK(city.private_cash == Approx(0.0));
-		CHECK(city.firm_sub == Approx(0.0));
-		CHECK(city.service_sub == Approx(0.0));
+		CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
+		CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+		CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
 	}
 }
 
@@ -87,15 +87,15 @@ TEST_CASE("R1a: credito por origem mantem a invariante dos sub-saldos") {
 
 	// Receita de bens -> firm_sub; receita de servicos -> service_sub.
 	city.firm_receive(1000.0);
-	CHECK(city.firm_sub == Approx(51000.0));
-	CHECK(city.service_sub == Approx(30000.0));
-	CHECK(city.private_cash == Approx(81000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(51000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(30000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(81000.0));
 	check_sub_invariant(city);
 
 	city.service_receive(2000.0);
-	CHECK(city.firm_sub == Approx(51000.0));
-	CHECK(city.service_sub == Approx(32000.0));
-	CHECK(city.private_cash == Approx(83000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(51000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(32000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(83000.0));
 	check_sub_invariant(city);
 	CHECK(world.core.money_total() == Approx(total_before + 3000.0));
 }
@@ -110,23 +110,23 @@ TEST_CASE("R1a: debito autorizado so ate o sub-saldo (sem negativo)") {
 	// e nao consome o sub-saldo dos servicos.
 	const double paid_firm = city.firm_pay(60000.0);
 	CHECK(paid_firm == Approx(50000.0));
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.service_sub == Approx(30000.0));
-	CHECK(city.private_cash == Approx(30000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(30000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(30000.0));
 	check_sub_invariant(city);
 
 	// Mesma regra para os servicos: autoriza ate service_sub.
 	const double paid_service = city.service_pay(99999.0);
 	CHECK(paid_service == Approx(30000.0));
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.service_sub == Approx(0.0));
-	CHECK(city.private_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
 	check_sub_invariant(city);
 
 	// Zero disponivel: o pedido nao move dinheiro nem cria saldo negativo.
 	CHECK(city.firm_pay(10.0) == Approx(0.0));
 	CHECK(city.service_pay(10.0) == Approx(0.0));
-	CHECK(city.private_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
 	check_sub_invariant(city);
 }
 
@@ -136,7 +136,7 @@ TEST_CASE("R1a: transferencia interna move o sub-saldo sem criar dinheiro") {
 	world.core.set_regional_cash(true);
 	ogs::City& city = world.ws.cities[0];
 	const double total_before = world.core.money_total();
-	const double pool_before = city.private_cash;
+	const double pool_before = ogs::port_to_double(city.private_cash);
 
 	// O mesmo par pay/receive usado por opex, insumos de servico, frete e
 	// construcao: firmas pagam servicos.
@@ -145,19 +145,19 @@ TEST_CASE("R1a: transferencia interna move o sub-saldo sem criar dinheiro") {
 	CHECK(firm_paid == Approx(amount));
 	city.service_receive(firm_paid);
 
-	CHECK(city.private_cash == Approx(pool_before));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(pool_before));
 	CHECK(world.core.money_total() == Approx(total_before));
-	CHECK(city.firm_sub == Approx(38000.0));
-	CHECK(city.service_sub == Approx(42000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(38000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(42000.0));
 	check_sub_invariant(city);
 
 	// E o inverso: servicos compram insumos das firmas.
 	const double service_paid = city.service_pay(5000.0);
 	CHECK(service_paid == Approx(5000.0));
 	city.firm_receive(service_paid);
-	CHECK(city.private_cash == Approx(pool_before));
-	CHECK(city.firm_sub == Approx(43000.0));
-	CHECK(city.service_sub == Approx(37000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(pool_before));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(43000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(37000.0));
 	check_sub_invariant(city);
 
 	// Desligado, a mesma chamada NAO toca no pool e cada setor paga o seu.
@@ -167,9 +167,9 @@ TEST_CASE("R1a: transferencia interna move o sub-saldo sem criar dinheiro") {
 	ogs::City& off_city = world.ws.cities[0];
 	off_city.firm_pay(amount);
 	off_city.service_receive(amount);
-	CHECK(off_city.private_cash == Approx(0.0));
-	CHECK(off_city.firm_cash == Approx(50000.0 - amount));
-	CHECK(off_city.service_cash == Approx(30000.0 + amount));
+	CHECK(ogs::port_to_double(off_city.private_cash) == Approx(0.0));
+	CHECK(ogs::port_to_double(off_city.firm_cash) == Approx(50000.0 - amount));
+	CHECK(ogs::port_to_double(off_city.service_cash) == Approx(30000.0 + amount));
 	CHECK(world.core.money_total() == Approx(off_total));
 }
 
@@ -188,9 +188,9 @@ TEST_CASE("R1a: save/load com a flag ON e OFF e bit-exato") {
 		CHECK_FALSE(target.ws.regional_cash);
 		for (const ogs::City& city : target.ws.cities) {
 			CHECK_FALSE(city.unified_cash);
-			CHECK(city.private_cash == Approx(0.0));
-			CHECK(city.firm_sub == Approx(0.0));
-			CHECK(city.service_sub == Approx(0.0));
+			CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
+			CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+			CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
 		}
 		const std::string after = ogs::save::dump_json(
 			ogs::save::to_value(target.ws, target.core));
@@ -215,9 +215,9 @@ TEST_CASE("R1a: save/load com a flag ON e OFF e bit-exato") {
 		CHECK(target.core.money_total() == Approx(total));
 		for (const ogs::City& city : target.ws.cities) {
 			CHECK(city.unified_cash);
-			CHECK(city.private_cash == Approx(80000.0));
-			CHECK(city.firm_sub == Approx(50000.0));
-			CHECK(city.service_sub == Approx(30000.0));
+			CHECK(ogs::port_to_double(city.private_cash) == Approx(80000.0));
+			CHECK(ogs::port_to_double(city.firm_sub) == Approx(50000.0));
+			CHECK(ogs::port_to_double(city.service_sub) == Approx(30000.0));
 			check_sub_invariant(city);
 		}
 		const std::string after = ogs::save::dump_json(
@@ -234,26 +234,26 @@ TEST_CASE("R1a: save legado ON sem sub-saldos e semeado dos espelhos") {
 	world.core.set_regional_cash(true);
 	ogs::City& city = world.ws.cities[0];
 	// Estado que o load legado deixa: pool + espelhos, sub-saldos ausentes.
-	city.firm_sub = 0.0;
-	city.service_sub = 0.0;
-	city.firm_cash = 50000.0;
-	city.service_cash = 30000.0;
-	city.private_cash = 80000.0;
+	city.firm_sub = ogs::port_to_money(0.0);
+	city.service_sub = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(50000.0);
+	city.service_cash = ogs::port_to_money(30000.0);
+	city.private_cash = ogs::port_to_money(80000.0);
 	city.seed_subbalances_from_mirrors();
-	CHECK(city.firm_sub == Approx(50000.0));
-	CHECK(city.service_sub == Approx(30000.0));
-	CHECK(city.private_cash == Approx(80000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(50000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(30000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(80000.0));
 	check_sub_invariant(city);
 
 	// Espelho negativo no save legado: a divida cruzada nao atravessa o
 	// sub-saldo; o total permanece e o setor negativo zera.
-	city.firm_cash = -2000.0;
-	city.service_cash = 82000.0;
-	city.private_cash = 80000.0;
+	city.firm_cash = ogs::port_to_money(-2000.0);
+	city.service_cash = ogs::port_to_money(82000.0);
+	city.private_cash = ogs::port_to_money(80000.0);
 	city.seed_subbalances_from_mirrors();
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.service_sub == Approx(80000.0));
-	CHECK(city.private_cash == Approx(80000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(80000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(80000.0));
 	check_sub_invariant(city);
 }
 
@@ -273,20 +273,20 @@ TEST_CASE("R1a: sub-teto externo por setor usa a fatia da receita") {
 	// efetivo nunca passa do sub-saldo.
 	city.firm_pay(10000.0);
 	city.service_receive(10000.0);
-	CHECK(city.private_cash == Approx(80000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(80000.0));
 	CHECK(city.firm_external_room() == Approx(40000.0));
 	CHECK(city.service_external_room() == Approx(30000.0));
 
 	// Pagamento EXTERNO das firmas consome o teto do setor e o sub-saldo.
 	city.firm_external_pay(20000.0);
-	CHECK(city.private_cash == Approx(60000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(60000.0));
 	CHECK(city.firm_external_paid_today == Approx(20000.0));
 	CHECK(city.firm_external_room() == Approx(20000.0));
 	CHECK(city.service_external_room() == Approx(30000.0));
 
 	// O servico paga a fatia dele DEPOIS da firma, sempre limitado ao saldo.
 	city.service_external_pay(30000.0);
-	CHECK(city.private_cash == Approx(30000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(30000.0));
 	CHECK(city.service_external_room() == Approx(0.0));
 	CHECK(city.firm_external_room() == Approx(20000.0));
 	check_sub_invariant(city);
@@ -298,7 +298,7 @@ TEST_CASE("R1a: sub-teto externo por setor usa a fatia da receita") {
 	CHECK(off_city.firm_external_room() == Approx(50000.0));
 	CHECK(off_city.service_external_room() == Approx(30000.0));
 	off_city.firm_external_pay(12000.0);
-	CHECK(off_city.firm_cash == Approx(38000.0));
+	CHECK(ogs::port_to_double(off_city.firm_cash) == Approx(38000.0));
 	// Fora do pool, o contador diario nao e usado.
 	CHECK(off_city.firm_external_paid_today == Approx(0.0));
 }
@@ -316,7 +316,7 @@ TEST_CASE("R1a: sub-teto externo off (default) e isencao de essencial") {
 		CHECK(city.service_external_room() == Approx(30000.0));
 		const double paid = city.firm_external_pay(30000.0);
 		CHECK(paid == Approx(30000.0));
-		CHECK(city.private_cash == Approx(50000.0));
+		CHECK(ogs::port_to_double(city.private_cash) == Approx(50000.0));
 		CHECK(city.firm_external_room() == Approx(20000.0));
 		CHECK(city.service_external_room() == Approx(30000.0));
 		check_sub_invariant(city);
@@ -335,7 +335,7 @@ TEST_CASE("R1a: sub-teto externo off (default) e isencao de essencial") {
 		CHECK(city.service_external_room(true) == Approx(30000.0));
 		// O essencial consome o sub-saldo da firma; o servico segue intacto.
 		city.firm_external_pay(40000.0);
-		CHECK(city.private_cash == Approx(40000.0));
+		CHECK(ogs::port_to_double(city.private_cash) == Approx(40000.0));
 		CHECK(city.firm_external_room(true) == Approx(10000.0));
 		CHECK(city.service_external_room(true) == Approx(30000.0));
 		check_sub_invariant(city);
@@ -394,27 +394,27 @@ TEST_CASE("R1a: save legado ON com pool 0 e espelhos opostos nao cria dinheiro")
 	// pool armazenado e 0 e os espelhos estao cruzados. A semeadura NAO
 	// pode trocar o pool pelo total dos espelhos (o clamp do negativo
 	// viraria dinheiro novo).
-	city.firm_sub = 0.0;
-	city.service_sub = 0.0;
-	city.private_cash = 0.0;
-	city.firm_cash = -5000.0;
-	city.service_cash = 5000.0;
+	city.firm_sub = ogs::port_to_money(0.0);
+	city.service_sub = ogs::port_to_money(0.0);
+	city.private_cash = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(-5000.0);
+	city.service_cash = ogs::port_to_money(5000.0);
 	city.seed_subbalances_from_mirrors();
-	CHECK(city.private_cash == Approx(0.0));
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.service_sub == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
 	check_sub_invariant(city);
 
 	// Pool positivo com os mesmos espelhos cruzados: preserva o pool e
 	// manda tudo para o lado positivo (o negativo zera, sem compensacao
 	// que aumente o total).
-	city.firm_cash = -2000.0;
-	city.service_cash = 42000.0;
-	city.private_cash = 40000.0;
+	city.firm_cash = ogs::port_to_money(-2000.0);
+	city.service_cash = ogs::port_to_money(42000.0);
+	city.private_cash = ogs::port_to_money(40000.0);
 	city.seed_subbalances_from_mirrors();
-	CHECK(city.private_cash == Approx(40000.0));
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.service_sub == Approx(40000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(40000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(40000.0));
 	check_sub_invariant(city);
 }
 
@@ -428,15 +428,15 @@ TEST_CASE("R1a: firm_pay/service_pay negativo estornam como no OFF") {
 	// Estorno: credita o setor e o pool, exatamente como o OFF credita o
 	// caixa (antes o clamp do ON virava no-op).
 	CHECK(city.firm_pay(-1000.0) == Approx(-1000.0));
-	CHECK(city.firm_sub == Approx(51000.0));
-	CHECK(city.service_sub == Approx(30000.0));
-	CHECK(city.private_cash == Approx(81000.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(51000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(30000.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(81000.0));
 	CHECK(world.core.money_total() == Approx(total_before + 1000.0));
 	check_sub_invariant(city);
 
 	CHECK(city.service_pay(-500.0) == Approx(-500.0));
-	CHECK(city.service_sub == Approx(30500.0));
-	CHECK(city.private_cash == Approx(81500.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(30500.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(81500.0));
 	check_sub_invariant(city);
 
 	// Desligado, a mesma chamada credita o caixa (semantica espelhada).
@@ -444,9 +444,9 @@ TEST_CASE("R1a: firm_pay/service_pay negativo estornam como no OFF") {
 	seed_cash(world, 50000.0, 30000.0);
 	ogs::City& off_city = world.ws.cities[0];
 	CHECK(off_city.firm_pay(-1000.0) == Approx(-1000.0));
-	CHECK(off_city.firm_cash == Approx(51000.0));
+	CHECK(ogs::port_to_double(off_city.firm_cash) == Approx(51000.0));
 	CHECK(off_city.service_pay(-500.0) == Approx(-500.0));
-	CHECK(off_city.service_cash == Approx(30500.0));
+	CHECK(ogs::port_to_double(off_city.service_cash) == Approx(30500.0));
 }
 
 TEST_CASE("R1a: compra em outra cidade do mesmo pais nao consome o teto externo") {
@@ -484,21 +484,21 @@ TEST_CASE("R1a: cenario minimo respeita a flag ON") {
 	REQUIRE(ws.cities.size() == 2);
 	for (const ogs::City& city : ws.cities) {
 		CHECK(city.unified_cash);
-		CHECK(city.private_cash > 0.0);
-		CHECK(city.firm_sub >= 0.0);
-		CHECK(city.service_sub >= 0.0);
-		CHECK(city.firm_sub + city.service_sub
-			== Approx(city.private_cash).epsilon(1e-9));
-		CHECK(city.firm_cash == Approx(city.firm_sub));
-		CHECK(city.service_cash == Approx(city.service_sub));
+		CHECK(ogs::port_to_double(city.private_cash) > 0.0);
+		CHECK(ogs::port_to_double(city.firm_sub) >= 0.0);
+		CHECK(ogs::port_to_double(city.service_sub) >= 0.0);
+		CHECK(ogs::port_to_double(city.firm_sub) + ogs::port_to_double(city.service_sub)
+			== Approx(ogs::port_to_double(city.private_cash)).epsilon(1e-9));
+		CHECK(ogs::port_to_double(city.firm_cash) == Approx(ogs::port_to_double(city.firm_sub)));
+		CHECK(ogs::port_to_double(city.service_cash) == Approx(ogs::port_to_double(city.service_sub)));
 	}
 	// AGRIA/PORTUS do fixture: 50k+30k e 80k+60k.
-	CHECK(ws.cities[0].private_cash == Approx(80000.0));
-	CHECK(ws.cities[0].firm_sub == Approx(50000.0));
-	CHECK(ws.cities[0].service_sub == Approx(30000.0));
-	CHECK(ws.cities[1].private_cash == Approx(140000.0));
-	CHECK(ws.cities[1].firm_sub == Approx(80000.0));
-	CHECK(ws.cities[1].service_sub == Approx(60000.0));
+	CHECK(ogs::port_to_double(ws.cities[0].private_cash) == Approx(80000.0));
+	CHECK(ogs::port_to_double(ws.cities[0].firm_sub) == Approx(50000.0));
+	CHECK(ogs::port_to_double(ws.cities[0].service_sub) == Approx(30000.0));
+	CHECK(ogs::port_to_double(ws.cities[1].private_cash) == Approx(140000.0));
+	CHECK(ogs::port_to_double(ws.cities[1].firm_sub) == Approx(80000.0));
+	CHECK(ogs::port_to_double(ws.cities[1].service_sub) == Approx(60000.0));
 }
 
 TEST_CASE("R1a: service_pay no limite do sub-saldo e inclusivo e exato") {
@@ -509,7 +509,50 @@ TEST_CASE("R1a: service_pay no limite do sub-saldo e inclusivo e exato") {
 	// Pedido exatamente igual ao sub-saldo: paga tudo, zera o setor e a
 	// soma fecha o pool sem residuo (limite inclusivo).
 	CHECK(city.service_pay(30000.0) == Approx(30000.0));
-	CHECK(city.service_sub == Approx(0.0));
-	CHECK(city.private_cash == Approx(50000.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(50000.0));
 	check_sub_invariant(city);
+}
+
+// D-139 (leva 1): os caixas do setor privado da cidade sao `Money` (ticks).
+// O debito e' quantizado UMA vez na entrada, o EFETIVO volta ao chamador e o
+// estorno do MESMO valor reconstroi o saldo exato - sem fracao de tick em
+// circulacao nem residuo no fechamento.
+TEST_CASE("D-139 leva 1: debito/credito da cidade na grade de ticks e estorno exato") {
+	ogs::test::PocketWorld world;
+	ogs::City& city = world.ws.cities[0];
+	city.unified_cash = false;
+	city.firm_cash = ogs::port_to_money(10.0);
+	city.service_cash = ogs::Money{};
+	const std::int64_t start = city.firm_cash.ticks;
+	// 1,5 tick: floor -> 1 tick; a fracao fica com o pagador.
+	const double paid = city.firm_pay(0.00015);
+	CHECK(paid == Approx(0.0001));
+	CHECK(city.firm_cash.ticks == start - 1);
+	// O credito do MESMO valor devolve exatamente o tick debitado.
+	const double back = city.firm_receive(paid);
+	CHECK(back == paid);
+	CHECK(city.firm_cash.ticks == start);
+	// Pedido abaixo de meio tick some do caixa do pagador (floor), nao vira
+	// poeira: recebido de volta pelo mesmo `Money`, o saldo fecha.
+	const double tiny = city.firm_pay(0.00004);
+	CHECK(tiny == Approx(0.0));
+	CHECK(city.firm_cash.ticks == start);
+
+	// ON: o sub-saldo autoriza e `firm_sub + service_sub == private_cash`
+	// continua exato em ticks depois do debito fracionario.
+	ogs::test::PocketWorld on;
+	ogs::City& pool = on.ws.cities[0];
+	pool.unified_cash = true;
+	pool.private_cash = ogs::Money::from_ticks(100);
+	pool.firm_sub = ogs::Money::from_ticks(60);
+	pool.service_sub = ogs::Money::from_ticks(40);
+	pool.firm_cash = pool.firm_sub;
+	pool.service_cash = pool.service_sub;
+	CHECK(pool.firm_pay(0.00609) == Approx(0.006));
+	CHECK(pool.firm_sub.ticks == 0);
+	CHECK(pool.service_sub.ticks == 40);
+	CHECK(pool.private_cash.ticks == 40);
+	CHECK(pool.firm_sub + pool.service_sub == pool.private_cash);
+	check_sub_invariant(pool);
 }

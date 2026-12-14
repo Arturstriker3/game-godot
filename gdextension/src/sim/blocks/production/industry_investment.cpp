@@ -237,10 +237,11 @@ double industry_debit_owner(WorldState& ws, City& city, Building& building,
 		return treasury::take_budget(city, amount);
 	}
 	if (building.owner == "private") {
-		const double paid = std::min(amount,
+		const double want = std::min(amount,
 			std::max(0.0, city.firm_liquidity()));
-		city.firm_pay(paid);
-		return paid;
+		// D-139 (leva 1): devolve o EFETIVO (ticks) para o chamador creditar
+		// exatamente o que saiu do caixa da cidade.
+		return city.firm_pay(want);
 	}
 	Group* group = industry_owner_group(ws, building);
 	if (group == nullptr) {

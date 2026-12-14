@@ -357,8 +357,8 @@ TEST_CASE("save/dinheiro: o manifesto cobre todas as folhas de money_total (folh
 	world.ws.construction_cash = ogs::port_to_money(13.0);
 	REQUIRE(world.ws.cities.size() >= 2);
 	ogs::City& city = world.ws.cities[0];
-	city.firm_cash = 17.0;
-	city.service_cash = 19.0;
+	city.firm_cash = ogs::port_to_money(17.0);
+	city.service_cash = ogs::port_to_money(19.0);
 	city.government_budget = 23.0;
 	city.capital_income_next = ogs::port_to_money(29.0);
 	city.rent_income_next = ogs::port_to_money(31.0);
@@ -743,7 +743,7 @@ TEST_CASE("save/dinheiro: migracao de leitura v47 -> v48 converte UMA vez e cons
 	source.ws.construction_cash = ogs::port_to_money(13.0);
 	source.ws.foreign_cash = ogs::Money::from_units_double(-7.0);
 	REQUIRE(!source.ws.cities.empty());
-	source.ws.cities[0].firm_cash = 17.0;
+	source.ws.cities[0].firm_cash = ogs::port_to_money(17.0);
 	REQUIRE(!source.ws.groups.empty());
 	source.ws.groups[0].cash = 43.0;
 

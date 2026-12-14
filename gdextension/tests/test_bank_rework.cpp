@@ -112,11 +112,11 @@ TEST_CASE("R2a: sweep conserva o dinheiro e cria claim igual ao funding") {
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
 	city.pop.food_spend = ogs::port_to_money(0.0);
-	city.firm_sub = 300.0;
-	city.service_sub = 200.0;
-	city.firm_cash = 300.0;
-	city.service_cash = 200.0;
-	city.private_cash = 500.0;
+	city.firm_sub = ogs::port_to_money(300.0);
+	city.service_sub = ogs::port_to_money(200.0);
+	city.firm_cash = ogs::port_to_money(300.0);
+	city.service_cash = ogs::port_to_money(200.0);
+	city.private_cash = ogs::port_to_money(500.0);
 
 	const double money_before = world.core.money_total();
 	const double m0_before = world.core.m0_total();
@@ -129,9 +129,9 @@ TEST_CASE("R2a: sweep conserva o dinheiro e cria claim igual ao funding") {
 	const ogs::bank::Totals totals = ogs::bank::totals(world.ws);
 	CHECK(totals.deposits_funding == Approx(500.0));
 	CHECK(totals.deposits == Approx(0.0));
-	CHECK(city.private_cash == Approx(0.0));
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.service_sub == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
 	CHECK(city.claim_total() == Approx(500.0));
 
 	// Ledger: o claim do depositante aparece e fecha com Σ D_f.
@@ -153,20 +153,20 @@ TEST_CASE("R2a: colchao protegido (cesta + orcamento) nunca e' sweepado") {
 	city.regional_budget_limit_month = 0.0;
 	city.pop.food_spend = ogs::port_to_money(1.0);
 	const double floor = 6.0 * 365.0 / 12.0;
-	city.firm_sub = 300.0;
-	city.service_sub = 200.0;
-	city.firm_cash = 300.0;
-	city.service_cash = 200.0;
-	city.private_cash = 500.0;
+	city.firm_sub = ogs::port_to_money(300.0);
+	city.service_sub = ogs::port_to_money(200.0);
+	city.firm_cash = ogs::port_to_money(300.0);
+	city.service_cash = ogs::port_to_money(200.0);
+	city.private_cash = ogs::port_to_money(500.0);
 
 	ogs::bank::sweep_deposits(world.ws);
 
 	CHECK(city.protected_cash == Approx(floor));
-	CHECK(city.private_cash == Approx(floor));
-	CHECK(city.firm_sub + city.service_sub == Approx(floor));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(floor));
+	CHECK(ogs::port_to_double(city.firm_sub) + ogs::port_to_double(city.service_sub) == Approx(floor));
 	// O sub que ficou abaixo da fatia protegida nao e' tocado a mais: o
 	// excesso sai proporcional ao sub-saldo e o colchao fica inteiro.
-	CHECK(city.firm_sub == Approx(floor * 0.6));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(floor * 0.6));
 	CHECK(ogs::bank::deposit_claims_total(world.ws)
 		== Approx(500.0 - floor));
 
@@ -174,13 +174,13 @@ TEST_CASE("R2a: colchao protegido (cesta + orcamento) nunca e' sweepado") {
 	ogs::City& second = world.ws.cities.back();
 	second.unified_cash = true;
 	second.pop.food_spend = ogs::port_to_money(10.0);
-	second.firm_sub = 1.0;
-	second.service_sub = 1.0;
-	second.firm_cash = 1.0;
-	second.service_cash = 1.0;
-	second.private_cash = 2.0;
+	second.firm_sub = ogs::port_to_money(1.0);
+	second.service_sub = ogs::port_to_money(1.0);
+	second.firm_cash = ogs::port_to_money(1.0);
+	second.service_cash = ogs::port_to_money(1.0);
+	second.private_cash = ogs::port_to_money(2.0);
 	ogs::bank::sweep_deposits(world.ws);
-	CHECK(second.private_cash == Approx(2.0));
+	CHECK(ogs::port_to_double(second.private_cash) == Approx(2.0));
 	CHECK(second.claim_total() == Approx(0.0));
 }
 
@@ -608,20 +608,20 @@ TEST_CASE("R2a: sweep OFF (deposits=false) e' no-op") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.pop.food_spend = ogs::port_to_money(0.0);
-	city.firm_sub = 300.0;
-	city.service_sub = 200.0;
-	city.firm_cash = 300.0;
-	city.service_cash = 200.0;
-	city.private_cash = 500.0;
+	city.firm_sub = ogs::port_to_money(300.0);
+	city.service_sub = ogs::port_to_money(200.0);
+	city.firm_cash = ogs::port_to_money(300.0);
+	city.service_cash = ogs::port_to_money(200.0);
+	city.private_cash = ogs::port_to_money(500.0);
 
 	const double money_before = world.core.money_total();
 	const double m0_before = world.core.m0_total();
 	const double broad_before = world.core.broad_money();
 	ogs::bank::sweep_deposits(world.ws);
 
-	CHECK(city.private_cash == Approx(500.0));
-	CHECK(city.firm_sub == Approx(300.0));
-	CHECK(city.service_sub == Approx(200.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(500.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(300.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(200.0));
 	CHECK(city.claim_total() == Approx(0.0));
 	CHECK(city.protected_cash == Approx(0.0));
 	CHECK(ogs::bank::totals(world.ws).deposits_funding == Approx(0.0));
@@ -794,11 +794,11 @@ TEST_CASE("R2a: broad constante e M1 caindo no sweep") {
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
 	city.pop.food_spend = ogs::port_to_money(0.0);
-	city.firm_sub = 300.0;
-	city.service_sub = 200.0;
-	city.firm_cash = 300.0;
-	city.service_cash = 200.0;
-	city.private_cash = 500.0;
+	city.firm_sub = ogs::port_to_money(300.0);
+	city.service_sub = ogs::port_to_money(200.0);
+	city.firm_cash = ogs::port_to_money(300.0);
+	city.service_cash = ogs::port_to_money(200.0);
+	city.private_cash = ogs::port_to_money(500.0);
 
 	const double money_before = world.core.money_total();
 	const double m0_before = world.core.m0_gross();
@@ -826,7 +826,7 @@ TEST_CASE("R2a: colchao usa a media de 30 d do food_spend") {
 	ogs::City& city = world.ws.cities.front();
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
-	city.private_cash = 0.0;
+	city.private_cash = ogs::port_to_money(0.0);
 	city.food_spend_hist_n = 0;
 	city.food_spend_hist_pos = 0;
 	city.food_spend_hist_day = -1;
@@ -859,11 +859,11 @@ TEST_CASE("R2b1: saque atomico movo claim/D_f/caixa juntos e conserva") {
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
 	city.pop.food_spend = ogs::port_to_money(0.0);
-	city.firm_sub = 300.0;
-	city.service_sub = 200.0;
-	city.firm_cash = 300.0;
-	city.service_cash = 200.0;
-	city.private_cash = 500.0;
+	city.firm_sub = ogs::port_to_money(300.0);
+	city.service_sub = ogs::port_to_money(200.0);
+	city.firm_cash = ogs::port_to_money(300.0);
+	city.service_cash = ogs::port_to_money(200.0);
+	city.private_cash = ogs::port_to_money(500.0);
 	ogs::bank::sweep_deposits(world.ws);
 	REQUIRE(city.claim_total() == Approx(500.0));
 	REQUIRE(bank.cash == Approx(500.0));
@@ -874,9 +874,9 @@ TEST_CASE("R2b1: saque atomico movo claim/D_f/caixa juntos e conserva") {
 	const double x = ogs::deposit::withdraw_city(world.ws, city, true, 200.0);
 
 	CHECK(x == Approx(200.0));
-	CHECK(city.firm_sub == Approx(200.0));
-	CHECK(city.service_sub == Approx(0.0));
-	CHECK(city.private_cash == Approx(200.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(200.0));
+	CHECK(ogs::port_to_double(city.service_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(200.0));
 	CHECK(city.claim_total() == Approx(300.0));
 	CHECK(bank.cash == Approx(300.0));
 	CHECK(ogs::port_to_double(bank.deposits_funding) == Approx(300.0));
@@ -900,21 +900,21 @@ TEST_CASE("R2b1: pagamento usa caixa primeiro e deposito depois") {
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
 	city.pop.food_spend = ogs::port_to_money(0.0);
-	city.firm_sub = 300.0;
-	city.service_sub = 200.0;
-	city.firm_cash = 300.0;
-	city.service_cash = 200.0;
-	city.private_cash = 500.0;
+	city.firm_sub = ogs::port_to_money(300.0);
+	city.service_sub = ogs::port_to_money(200.0);
+	city.firm_cash = ogs::port_to_money(300.0);
+	city.service_cash = ogs::port_to_money(200.0);
+	city.private_cash = ogs::port_to_money(500.0);
 	ogs::bank::sweep_deposits(world.ws);
-	REQUIRE(city.private_cash == Approx(0.0));
+	REQUIRE(ogs::port_to_double(city.private_cash) == Approx(0.0));
 	REQUIRE(city.claim_total() == Approx(500.0));
 
 	// Float de 100 na frente do deposito: 100 de caixa + 150 de claim.
 	city.firm_receive(100.0);
 	const double paid = city.firm_pay(250.0);
 	CHECK(paid == Approx(250.0));
-	CHECK(city.firm_sub == Approx(0.0));
-	CHECK(city.private_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(city.firm_sub) == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
 	CHECK(city.claim_total() == Approx(350.0));
 	CHECK(bank.cash == Approx(350.0));
 	CHECK(ogs::port_to_double(bank.deposits_funding) == Approx(350.0));
@@ -932,18 +932,18 @@ TEST_CASE("R2b1: pagamento inteiro coberto pelo deposito") {
 	city.unified_cash = true;
 	city.regional_budget_limit_month = 0.0;
 	city.pop.food_spend = ogs::port_to_money(0.0);
-	city.firm_sub = 200.0;
-	city.service_sub = 0.0;
-	city.firm_cash = 200.0;
-	city.service_cash = 0.0;
-	city.private_cash = 200.0;
+	city.firm_sub = ogs::port_to_money(200.0);
+	city.service_sub = ogs::port_to_money(0.0);
+	city.firm_cash = ogs::port_to_money(200.0);
+	city.service_cash = ogs::port_to_money(0.0);
+	city.private_cash = ogs::port_to_money(200.0);
 	ogs::bank::sweep_deposits(world.ws);
-	REQUIRE(city.private_cash == Approx(0.0));
+	REQUIRE(ogs::port_to_double(city.private_cash) == Approx(0.0));
 
 	const double money_before = world.core.money_total();
 	const double paid = city.firm_pay(150.0);
 	CHECK(paid == Approx(150.0));
-	CHECK(city.private_cash == Approx(0.0));
+	CHECK(ogs::port_to_double(city.private_cash) == Approx(0.0));
 	CHECK(city.claim_total() == Approx(50.0));
 	CHECK(bank.cash == Approx(50.0));
 	CHECK(ogs::port_to_double(bank.deposits_funding) == Approx(50.0));
@@ -1114,11 +1114,11 @@ TEST_CASE("R2b1: cidade com dois credores paga cada juro ao banco do claim") {
 		ogs::port_to_money(400.0), rate));
 	const double interest = interest_pub + interest_pri;
 	city.unified_cash = true;
-	city.firm_sub = interest;
-	city.firm_cash = interest;
-	city.service_sub = 0.0;
-	city.service_cash = 0.0;
-	city.private_cash = interest;
+	city.firm_sub = ogs::port_to_money(interest);
+	city.firm_cash = ogs::port_to_money(interest);
+	city.service_sub = ogs::port_to_money(0.0);
+	city.service_cash = ogs::port_to_money(0.0);
+	city.private_cash = ogs::port_to_money(interest);
 	city.firm_debt = ogs::port_to_money(1000.0);
 	city.firm_credit_arrears = 0.0;
 	city.firm_credit_rate_add = 0.0;
@@ -1655,8 +1655,8 @@ TEST_CASE("R2b1 (B4): S claims == agregado por tomador e book por credor") {
 	world.ws.groups.push_back(second);
 	world.core.rebuild_indexes();
 	ogs::City& city = world.ws.cities.front();
-	city.firm_cash = 0.0;
-	city.private_cash = 0.0;
+	city.firm_cash = ogs::port_to_money(0.0);
+	city.private_cash = ogs::port_to_money(0.0);
 	city.firm_debt = ogs::port_to_money(250.0);
 	city.firm_credit_arrears = 5.0;
 	city.firm_debt_claims = {claim_to(pub.id, 250.0, 5.0)};
@@ -2060,11 +2060,11 @@ void zero_credit(ogs::test::PocketWorld& world) {
 		city.firm_debt = ogs::Money{};
 		city.firm_credit_arrears = 0.0;
 		city.firm_debt_claims.clear();
-		city.firm_sub = 0.0;
-		city.service_sub = 0.0;
-		city.firm_cash = 0.0;
-		city.service_cash = 0.0;
-		city.private_cash = 0.0;
+		city.firm_sub = ogs::port_to_money(0.0);
+		city.service_sub = ogs::port_to_money(0.0);
+		city.firm_cash = ogs::port_to_money(0.0);
+		city.service_cash = ogs::port_to_money(0.0);
+		city.private_cash = ogs::port_to_money(0.0);
 		city.firm_credit_default_days = 0;
 		city.firm_credit_renegotiations = 0;
 		city.firm_credit_rate_add = 0.0;
@@ -2228,9 +2228,9 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		city.firm_debt = ogs::port_to_money(debt1);
 		city.firm_debt_claims = {claim_to(pub.id, debt1)};
 		pub.loans = ogs::port_to_money(debt1);
-		city.firm_sub = 1e9;
-		city.firm_cash = 1e9;
-		city.private_cash = 1e9;
+		city.firm_sub = ogs::port_to_money(1e9);
+		city.firm_cash = ogs::port_to_money(1e9);
+		city.private_cash = ogs::port_to_money(1e9);
 		pub.deposits = ogs::port_to_money(1e9);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
@@ -2246,9 +2246,9 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		city.firm_debt = ogs::port_to_money(debt1);
 		city.firm_debt_claims.clear();
 		pub.loans = ogs::port_to_money(debt1);
-		city.firm_sub = 1e9;
-		city.firm_cash = 1e9;
-		city.private_cash = 1e9;
+		city.firm_sub = ogs::port_to_money(1e9);
+		city.firm_cash = ogs::port_to_money(1e9);
+		city.private_cash = ogs::port_to_money(1e9);
 		pub.deposits = ogs::port_to_money(1e9);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
@@ -2312,7 +2312,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		city.firm_debt_claims = {claim_to(pub.id, debt0, arrears0)};
 		pub.loans = ogs::port_to_money(debt0);
 		pub.arrears = arrears0;
-		city.firm_sub = 0.0;
+		city.firm_sub = ogs::port_to_money(0.0);
 		pub.deposits = ogs::port_to_money(0.0);
 		double money_delta = 0.0;
 		ogs::bank::phase(world.ws, &money_delta);
@@ -2336,8 +2336,8 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		city.firm_debt_claims.clear();
 		pub.loans = ogs::port_to_money(debt0);
 		pub.arrears = arrears0;
-		city.firm_sub = 0.0;
-		city.service_sub = 0.0;
+		city.firm_sub = ogs::port_to_money(0.0);
+		city.service_sub = ogs::port_to_money(0.0);
 		// Deposito positivo mas caixa da cidade zerado: o juro do dia fica
 		// sem pagador e vira atraso ANTES da renegociacao (e' o que liga o
 		// contador de dias no caminho legado).
@@ -2380,7 +2380,7 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		city.firm_debt = ogs::port_to_money(debt0);
 		city.firm_debt_claims = {claim_to(pub.id, debt0)};
 		pub.loans = ogs::port_to_money(debt0);
-		city.firm_sub = 0.0;
+		city.firm_sub = ogs::port_to_money(0.0);
 		city.firm_credit_default_days = 1;
 		city.firm_credit_renegotiations = 1;
 		pub.deposits = ogs::port_to_money(0.0);
@@ -2505,9 +2505,9 @@ TEST_CASE("R6: simetria de credito com valores fracionarios") {
 		ogs::Bank& pub = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
 		ogs::City& city = world.ws.cities.front();
-		city.firm_cash = 10000.0;
-		city.firm_sub = 10000.0;
-		city.private_cash = 10000.0;
+		city.firm_cash = ogs::port_to_money(10000.0);
+		city.firm_sub = ogs::port_to_money(10000.0);
+		city.private_cash = ogs::port_to_money(10000.0);
 		std::string error;
 		REQUIRE_MESSAGE(ogs::crisis::borrow_working_capital(world.ws,
 			world.core, city.id, 500.123456789, &error), error);
