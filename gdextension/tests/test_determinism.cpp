@@ -40,3 +40,19 @@ TEST_CASE("determinismo: o digest muda quando o mundo anda") {
 	CHECK(after_one != initial);
 	CHECK(after_two != after_one);
 }
+
+TEST_CASE("determinismo: dias do mundo de bolso passam no invariante com tolerancia ZERO (D-140/QA a)") {
+	// Exercita o invariante novo (conservacao de dinheiro e cash_residual em
+	// ticks, comparacao exata) em dias inteiros. Um tick revertido deixaria o
+	// dia parado (o retrato e anterior ao `++ws.day`) e publicaria a violacao.
+	ogs::test::PocketWorld world;
+	for (int step = 0; step < 3; ++step) {
+		ogs::tick_day(world.ws, world.core);
+		CAPTURE(step);
+		CHECK(world.ws.invariant_violations.empty());
+		for (const std::string& violation : world.ws.invariant_violations) {
+			CAPTURE(violation);
+		}
+		CHECK(world.ws.day == step + 1);
+	}
+}

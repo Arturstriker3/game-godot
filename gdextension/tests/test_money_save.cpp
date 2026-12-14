@@ -884,3 +884,42 @@ TEST_CASE("save/dinheiro: v48 sem money_scale valido e' recusado (guarda da esca
 	CHECK(ok.ws.active);
 	CHECK(save::money_load_diagnostics().errors == 0);
 }
+
+TEST_CASE("save/dinheiro: load recusado NAO vira mundo novo no tick (D-140/QA b)") {
+	// O tick da fachada só pode auto-inicializar o cenário quando o mundo
+	// nunca foi carregado. Um documento recusado marca `load_refused` e a
+	// porta `may_bootstrap` devolve false — falha explícita, nunca um cenário
+	// novo silencioso por cima do save inválido.
+	ogs::test::PocketWorld source;
+	save::Value broken = pocket_document(source);
+	broken["foreign_cash"] = "corrompido";
+
+	ogs::test::PocketWorld target;
+	REQUIRE(target.ws.active);
+	REQUIRE_FALSE(target.ws.load_refused);
+	CHECK_FALSE(save::may_bootstrap(target.ws));  // já carregado
+	save::from_value(target.ws, target.core, broken);
+	CHECK_FALSE(target.ws.active);
+	CHECK(target.ws.load_refused);
+	CHECK_FALSE(save::may_bootstrap(target.ws));
+
+	// A recusa por VERSÃO futura também arma a mesma trava.
+	ogs::test::PocketWorld future;
+	future.ws.active = false;
+	future.ws.load_refused = false;
+	REQUIRE(save::may_bootstrap(future.ws));  // bootstrap legítimo
+	save::Value future_doc = pocket_document(source);
+	future_doc["version"] = static_cast<long long>(ogs::kSaveVersion) + 1;
+	save::from_value(future.ws, future.core, future_doc);
+	CHECK_FALSE(future.ws.active);
+	CHECK(future.ws.load_refused);
+	CHECK_FALSE(save::may_bootstrap(future.ws));
+
+	// Um load LIMPO depois limpa a marca (a recusa vale para o documento
+	// recusado, não envenena a instância para sempre).
+	save::Value clean = pocket_document(source);
+	save::from_value(target.ws, target.core, clean);
+	CHECK(target.ws.active);
+	CHECK_FALSE(target.ws.load_refused);
+	CHECK_FALSE(save::may_bootstrap(target.ws));
+}

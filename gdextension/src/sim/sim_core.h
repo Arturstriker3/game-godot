@@ -1351,6 +1351,12 @@ public:
 
 	// Dinheiro antes do tick (para a fase de invariantes, ainda na fachada).
 	double money_before() const { return money_before_; }
+	// D-140 (QA a): contagem de CONSERVAÇÃO do engine em TICKS inteiros. Soma
+	// exata das MESMAS folhas que `money_total()` (campos `Money` em ticks; o
+	// único resto `double` é o fundo de obra da prefeitura, gravado a partir
+	// de ticks e reconvertido pela porta explícita). É a base do invariante
+	// diário com tolerância ZERO — não é número de display.
+	std::int64_t money_total_ticks() const;
 	// B4 (diagnostico, so leitura): `money_total` com a poupanca por ESTRATO
 	// no lugar do escalar `pop.savings`. Durante o dia os salarios entram em
 	// `pop.stratum_savings[]` e o escalar so' e' recomposto no fecho da renda;
@@ -1375,7 +1381,11 @@ public:
 
 	// Invariantes rígidos do tick: devolve a lista de violações (vazia se o
 	// estado está sadio). A fachada é quem loga (`push_error`).
-	std::vector<std::string> check_invariants(double money_before) const;
+	// D-140 (QA a): `money_before_ticks` é a contagem em ticks do prólogo; a
+	// conservação de dinheiro e o `cash_residual` são comparados EXATAMENTE
+	// (tolerância zero), com a criação/destruição legítima contada em ticks.
+	std::vector<std::string> check_invariants(double money_before,
+		std::int64_t money_before_ticks) const;
 	// Aplica um retrato salvo, revertendo o tick corrompido.
 	void restore_state(const Snapshot& in);
 
@@ -1391,6 +1401,8 @@ public:
 private:
 	WorldState& ws_;
 	double money_before_ = 0.0;
+	// D-140 (QA a): o mesmo `money_before` em ticks (contagem de conservação).
+	std::int64_t money_before_ticks_ = 0;
 	// S16: número de threads configurado. 0 = automático (default,
 	// min(núcleos-2, 8)); > 0 = esse número (1 = serial). O pool persistente é
 	// criado sob demanda com o número efetivo de threads. Nunca usado fora do

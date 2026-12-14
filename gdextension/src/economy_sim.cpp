@@ -22,6 +22,7 @@
 #include "sim/storage.h"
 #include "sim/profiling.h"
 #include "sim/save_definitions.h"
+#include "sim/save/money_io.h"
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/scenario_fixture.h"
@@ -1135,6 +1136,8 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 	ai_phase_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ws_.active = true;
+	// D-140 (QA b): mundo novo explícito limpa a marca de load recusado.
+	ws_.load_refused = false;
 	ws_.world_mode = true;
 	ws_.day = 0;
 	// R4b-1: contadores de leitura da arbitragem sao do mundo anterior.
@@ -1911,6 +1914,15 @@ void EconomySim::tick_core() {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 
 	if (!ws_.active) {
+		// D-140 (QA b): um load RECUSADO nÃ£o vira mundo novo silencioso. SÃ³
+		// o bootstrap de um mundo nunca carregado inicializa o cenÃ¡rio.
+		if (!ogs::save::may_bootstrap(ws_)) {
+			UtilityFunctions::push_error(
+				"economia: o Ãºltimo load foi RECUSADO; o tick nÃ£o cria um "
+				"mundo novo. Corrija o save ou inicialize o cenÃ¡rio de forma "
+				"explÃ­cita.");
+			return;
+		}
 		initialize_scenario();
 	}
 	// A3: o dia comeÃ§a aplicando a fila de comandos (ordem de emissÃ£o), antes
@@ -9181,6 +9193,18 @@ void EconomySim::from_dict(const Dictionary& data) {
 	commands_.reset();
 	current_day_.store(0, std::memory_order_relaxed);
 	ogs::edge::from_dict(ws_, sim_core_, data, &ai_phase_.potential_cache());
+	// D-140 (QA b): load recusado é falha explícita (e o tick não inventa um
+	// cenário novo por cima). `from_dict` mantém a assinatura void por
+	// compatibilidade com o binding GDScript; o erro vai para o log.
+	if (!ws_.active) {
+		const ogs::save::MoneyLoadDiagnostics& diag =
+			ogs::save::money_load_diagnostics();
+		const std::string message =
+			"economia.load: save RECUSADO (o mundo nao foi aceito; codigo="
+			+ diag.code + " caminho=" + diag.path + ")";
+		UtilityFunctions::push_error(String(message.c_str()));
+		return;
+	}
 	// D-MEM-04: relatorio da compactacao one-time de save antigo com a flag ON.
 	if (ws_.service_aggregate_compacted) {
 		UtilityFunctions::print(String(("economia: cauda de servicos "
@@ -9223,19 +9247,19 @@ Dictionary EconomySim::to_snapshot() const {
 	return snapshot;
 }
 
-void EconomySim::from_snapshot(const Dictionary& snapshot) {
+bool EconomySim::from_snapshot(const Dictionary& snapshot) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	const Variant definitions = snapshot.get("definitions", Variant());
 	const Variant save_block = snapshot.get("save", Variant());
 	if (definitions.get_type() != Variant::DICTIONARY) {
 		UtilityFunctions::push_error(
 			"economia.snapshot: bloco 'definitions' ausente ou invÃ¡lido.");
-		return;
+		return false;
 	}
 	if (save_block.get_type() != Variant::DICTIONARY) {
 		UtilityFunctions::push_error(
 			"economia.snapshot: bloco 'save' ausente ou invÃ¡lido.");
-		return;
+		return false;
 	}
 	// O snapshot substitui o mundo inteiro: o cache de status (dicionÃ¡rios
 	// reaproveitados) nÃ£o pode sobreviver a ele (mesmo caminho de
@@ -9260,6 +9284,19 @@ void EconomySim::from_snapshot(const Dictionary& snapshot) {
 	ogs::save::definitions_from(ws_, definition_data);
 	ogs::edge::from_dict(ws_, sim_core_,
 		static_cast<Dictionary>(save_block), &ai_phase_.potential_cache());
+	// D-140 (QA b): o load pode ter RECUSADO o documento (versÃ£o futura,
+	// escala/manifesto ou a folha monetÃ¡ria invÃ¡lida) e deixado `ws.active`
+	// false. Propaga a falha: nÃ£o devolve sucesso nem arma o tick para
+	// auto-inicializar o cenÃ¡rio por cima do snapshot recusado.
+	if (!ws_.active) {
+		const ogs::save::MoneyLoadDiagnostics& diag =
+			ogs::save::money_load_diagnostics();
+		const std::string message =
+			"economia.snapshot: load RECUSADO (o mundo nao foi aceito; "
+			"codigo=" + diag.code + " caminho=" + diag.path + ")";
+		UtilityFunctions::push_error(String(message.c_str()));
+		return false;
+	}
 	{
 		const Dictionary loaded_save = static_cast<Dictionary>(save_block);
 		const Dictionary labor_state =
@@ -9271,6 +9308,7 @@ void EconomySim::from_snapshot(const Dictionary& snapshot) {
 	// `land_capacity` Ã© dado de geografia e sÃ³ pode entrar depois das cidades:
 	// `definitions_from` rodou com o mundo vazio e ignorou os itens.
 	ogs::save::apply_land_capacity(ws_, sim_core_, definition_data);
+	return true;
 }
 
 bool EconomySim::to_snapshot_file(const String& path) const {
@@ -9352,6 +9390,18 @@ bool EconomySim::from_snapshot_file(const String& path) {
 	ogs::save::definitions_from(ws_, definitions);
 	ogs::save::from_value(ws_, sim_core_, save_block,
 		&ai_phase_.potential_cache());
+	// D-140 (QA b): `from_value` sinaliza recusa com `ws.active = false`
+	// (versÃ£o futura, escala/manifesto ou folha monetÃ¡ria invÃ¡lida). O
+	// snapshot do arquivo nÃ£o pode "voltar true" nesse caso.
+	if (!ws_.active) {
+		const ogs::save::MoneyLoadDiagnostics& diag =
+			ogs::save::money_load_diagnostics();
+		const std::string message =
+			"economia.snapshot: snapshot RECUSADO (" + file_path
+			+ "): codigo=" + diag.code + " caminho=" + diag.path;
+		UtilityFunctions::push_error(String(message.c_str()));
+		return false;
+	}
 	// SÃ³ agora as cidades existem: o teto agrÃ­cola do bloco estÃ¡tico entra no
 	// nÃºcleo depois do estado dinÃ¢mico (mesmo motivo de from_snapshot).
 	ogs::save::apply_land_capacity(ws_, sim_core_, definitions);
@@ -9899,7 +9949,8 @@ Dictionary EconomySim::get_balance_status() const {
 	};
 
 	const double total = money_total();
-	const ogs::balance::Ledger book = ogs::balance::ledger(ws_, total);
+	const ogs::balance::Ledger book = ogs::balance::ledger(ws_, total,
+		sim_core_.money_total_ticks());
 	{
 		Dictionary invariant;
 		invariant["money_total"] = book.money_total;
@@ -9913,7 +9964,7 @@ Dictionary EconomySim::get_balance_status() const {
 		invariant["monetary_base"] = book.monetary_base;
 		invariant["financial_sum"] = book.financial_sum();
 		invariant["ok"] = std::abs(book.financial_sum()) <= 1e-3
-			&& std::abs(book.cash_residual()) <= 1e-3;
+			&& book.cash_residual_ticks() == 0;
 		out["invariant"] = invariant;
 	}
 
@@ -11643,7 +11694,7 @@ Dictionary EconomySim::get_bank_status() const {
 	out["groups"] = groups;
 	{
 		const ogs::balance::Ledger book = ogs::balance::ledger(ws_,
-			money_total());
+			money_total(), sim_core_.money_total_ticks());
 		Dictionary invariant;
 		const double loans_gap = book.bank_loans - book.group_debt;
 		const double arrears_gap = book.bank_arrears - book.group_arrears;
@@ -11656,7 +11707,7 @@ Dictionary EconomySim::get_bank_status() const {
 		invariant["ok"] = std::abs(loans_gap) <= tolerance
 			&& std::abs(arrears_gap) <= tolerance
 			&& std::abs(book.financial_sum()) <= tolerance
-			&& std::abs(book.cash_residual()) <= tolerance;
+			&& book.cash_residual_ticks() == 0;
 		out["invariant"] = invariant;
 	}
 	// C6 (D-114): fundo de seguro por naÃ§Ã£o e o anel de eventos (dia, banco,

@@ -68,9 +68,11 @@ std::string owner_group_id(const Building& building) {
 
 } // namespace
 
-Ledger ledger(const WorldState& ws, double money_total) {
+Ledger ledger(const WorldState& ws, double money_total,
+		std::int64_t money_total_ticks) {
 	Ledger out;
 	out.money_total = money_total;
+	out.money_ticks = money_total_ticks;
 	// C2b1 (D-104): o passivo LÍQUIDO do emissor é M0 menos os títulos que o
 	// BC carrega. Comprar títulos do governo cria M0 (caixa público +) e dívida
 	// pública (−), então a soma financeira do mundo continua 0; sem operação
@@ -99,6 +101,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		const double funding = port_to_double(bank.deposits_funding);
 		const double capital = port_to_double(bank.capital);
 		out.bank_cash += port_to_double(bank.cash);
+		out.cash_ticks += bank.cash.ticks;
 		out.bank_loans += loans;
 		out.bank_arrears += bank.arrears;
 		out.bank_borrowing += bank.bc_borrowing;
@@ -146,6 +149,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// correspondente: o prêmio é transferência do banco).
 	for (const auto& row : ws.deposit_insurance) {
 		out.insurance_fund += port_to_double(row.second.fund);
+		out.cash_ticks += row.second.fund.ticks;
 	}
 
 	for (const City& city : ws.cities) {
@@ -160,12 +164,17 @@ Ledger ledger(const WorldState& ws, double money_total) {
 			.to_units_double() + city.region.arrears_receivable
 			.to_units_double();
 		out.families_cash += families_cash;
+		out.cash_ticks += city.pop.savings.ticks
+			+ city.capital_income_next.ticks
+			+ city.rent_income_next.ticks
+			+ city.region.cash.ticks;
 		out.receivables += families_claims;
 		out.families += families_cash + families_claims;
 
 		// Firmas: caixa das plantas e do setor de serviços; o salário atrasado
 		// é PASSIVO delas (mesma obrigação do ativo acima).
 		out.firms_cash += city.private_total();
+		out.cash_ticks += city.private_total_money().ticks;
 		const double service_arrears_money = city.service_wage_arrears
 			.to_units_double() + city.rural_wage_arrears.to_units_double();
 		out.payables += service_arrears_money;
@@ -181,6 +190,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 		// R1b: com o Tesouro Nacional o orçamento regional é limite, não caixa.
 		if (!ws.national_treasury) {
 			out.government += port_to_double(city.government_budget);
+			out.cash_ticks += city.government_budget.ticks;
 		}
 	}
 	// Atrasado por planta (o passivo individual do prédio).
@@ -191,6 +201,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// Caixas de setor e de grupo (dinheiro do mundo, como em money_total).
 	for (const Group& group : ws.groups) {
 		out.firms_cash += port_to_double(group.cash);
+		out.cash_ticks += group.cash.ticks;
 		// C3 (D-107): a dívida do grupo é passivo das firmas; o juro vencido
 		// também (a receber do banco, do outro lado).
 		out.group_debt += port_to_double(group.debt);
@@ -200,16 +211,21 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// tratamento do grupo F9 no `money_total`). OFF = livro vazio.
 	for (const EnergyCompany& company : ws.energy_companies) {
 		out.firms_cash += port_to_double(company.cash);
+		out.cash_ticks += company.cash.ticks;
 	}
 	for (const ConstructionProject& project : ws.construction_projects) {
 		out.firms_cash += port_to_double(project.reserved);
+		out.cash_ticks += project.reserved.ticks;
 	}
 	out.firms_cash += port_to_double(ws.transport_cash)
 		+ port_to_double(ws.construction_cash)
 		+ port_to_double(ws.power_cash);
+	out.cash_ticks += ws.transport_cash.ticks + ws.construction_cash.ticks
+		+ ws.power_cash.ticks;
 	// B1 (`power_fuel` ON): o caixa da usina e' caixa de firma (0 no OFF).
 	for (const PowerPlant& plant : ws.power_plants) {
 		out.firms_cash += port_to_double(plant.cash);
+		out.cash_ticks += plant.cash.ticks;
 	}
 	// O caixa do setor financeiro ainda não existe (C2); o caixa do setor de
 	// construção é privado.
@@ -218,9 +234,11 @@ Ledger ledger(const WorldState& ws, double money_total) {
 
 	// Governo: orçamento nacional por cidade + prefeituras (caixa e obras).
 	out.government += city_gov::money_total(ws);
+	out.cash_ticks += city_gov::money_ticks(ws).ticks;
 	// R1b: o saldo do Tesouro Nacional também é caixa público.
 	for (const auto& row : ws.nation_treasury) {
 		out.government += port_to_double(row.second);
+		out.cash_ticks += row.second.ticks;
 	}
 	// C4: o claim de capital do Estado já foi somado no laço dos bancos
 	// (`government_claims`); NÃO entra em `government` (que é caixa) nem em
@@ -229,6 +247,7 @@ Ledger ledger(const WorldState& ws, double money_total) {
 	// Setor externo: `foreign_cash` pode ser negativo por desenho (o exterior
 	// financia importação). É a posição do exterior, não dinheiro doméstico.
 	out.external = port_to_double(ws.foreign_cash);
+	out.cash_ticks += ws.foreign_cash.ticks;
 	return out;
 }
 

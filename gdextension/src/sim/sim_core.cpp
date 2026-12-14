@@ -690,18 +690,10 @@ void SimCore::rebuild_indexes(bool full) {
 // dinheiro criado nem destruido). Serve para medir a conservacao em qualquer
 // fronteira de fase; no fecho do dia o valor coincide com `money_total`.
 //
-// MEDICAO (caca de conservacao): a soma e' HIBRIDA. Os campos que ja' sao
-// `Money` entram em TICKS inteiros (int64): sao valores grandes (poupanca dos
-// estratos, credito pendente, Tesouro) e converte-los para `double` a cada
-// fronteira perde ~0,1 tick por campo; somados em milhares de contas isso
-// virava varios ticks de falso residuo por dia. Os campos ainda em `double`
-// (caixas de firma/servico/banco) entram numa soma COMPENSADA (Neumaier), que
-// preserva a fracao sub-tick e remove so' o erro de re-soma.
-//
-// A soma ingenua em `double` (medicao antiga) media -1,97..+3,68 ticks/dia
-// sem vazamento; a soma so' em ticks arredondava cada conta `double` e voltava
-// a oscilar dezenas de ticks (3 d: +13/-44/+7). A hibrida nao arredonda conta
-// alguma: `Money` e' exato por construcao e `double` conserva a fracao.
+// MEDICAO (caca de conservacao): a soma e' em TICKS inteiros. Todos os campos
+// monetarios ja' sao `Money`; o unico resto `double` (fundo de obra da
+// prefeitura) e' gravado a partir de ticks e entra por `city_gov::money_ticks`
+// (porta explicita). `extras` fica em 0.0 como campo de compatibilidade.
 double SimCore::audit_money_total() const {
 	const AuditTicks audit = audit_money_ticks(false);
 	return static_cast<double>(audit.ticks) / static_cast<double>(kMoneyScale)
@@ -711,15 +703,8 @@ double SimCore::audit_money_total() const {
 SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 	AuditTicks out;
 	std::int64_t& ticks = out.ticks;
-	double& extras = out.extras;
-	double compensation = 0.0;
+	out.extras = 0.0;
 	auto add_money = [&ticks](Money amount) { ticks += amount.ticks; };
-	auto add_units = [&extras, &compensation](double value) {
-		const double next = extras + value;
-		compensation += std::abs(extras) >= std::abs(value)
-			? (extras - next) + value : (value - next) + extras;
-		extras = next;
-	};
 	add_money(ws_.transport_cash);
 	add_money(ws_.foreign_cash);
 	add_money(ws_.construction_cash);
@@ -763,7 +748,7 @@ SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 	for (const ConstructionProject& project : ws_.construction_projects) {
 		add_money(project.reserved);
 	}
-	add_units(city_gov::money_total(ws_));
+	add_money(city_gov::money_ticks(ws_));
 	// D-139 (so' quando `inflight`): dinheiro que ja' saiu do pagador e ainda
 	// nao virou poupanca dos quintis - o salario do dia por nivel e por
 	// quintil e a receita informal realizada. Sem essas contas o audit
@@ -792,7 +777,6 @@ SimCore::AuditTicks SimCore::audit_money_ticks(bool inflight) const {
 			add_money(std::max(Money{}, pop.stratum_savings[s]));
 		}
 	}
-	out.extras = extras + compensation;
 	return out;
 }
 
@@ -865,6 +849,61 @@ double SimCore::money_total() const {
 	return total;
 }
 
+std::int64_t SimCore::money_total_ticks() const {
+	// D-140 (QA a): espelho de `money_total()` em TICKS, folha a folha, mesma
+	// ordem e mesmas condicoes (`national_treasury`). Qualquer folha nova em
+	// `money_total` precisa entrar AQUI tambem (o invariante compara este
+	// numero com `cash_residual_ticks()` do balanco).
+	std::int64_t total = 0;
+	const auto add = [&total](std::int64_t amount) {
+		std::int64_t next = 0;
+		if (__builtin_add_overflow(total, amount, &next)) {
+			detail::money_overflow("money_total_ticks");
+		}
+		total = next;
+	};
+	add(ws_.transport_cash.ticks);
+	add(ws_.foreign_cash.ticks);
+	add(ws_.construction_cash.ticks);
+	add(ws_.power_cash.ticks);
+	for (const PowerPlant& plant : ws_.power_plants) {
+		add(plant.cash.ticks);
+	}
+	for (const auto& row : ws_.nation_treasury) {
+		add(row.second.ticks);
+	}
+	for (const City& city : ws_.cities) {
+		add(city.pop.savings.ticks);
+		if (!ws_.national_treasury) {
+			add(city.firm_cash.ticks);
+			add(city.service_cash.ticks);
+			add(city.government_budget.ticks);
+		} else {
+			add(city.private_total_money().ticks);
+		}
+		add(city.capital_income_next.ticks);
+		add(city.rent_income_next.ticks);
+		add(city.region.cash.ticks);
+	}
+	for (const Group& group : ws_.groups) {
+		add(group.cash.ticks);
+	}
+	for (const EnergyCompany& company : ws_.energy_companies) {
+		add(company.cash.ticks);
+	}
+	for (const auto& row : ws_.banks) {
+		add(row.second.cash.ticks);
+	}
+	for (const auto& row : ws_.deposit_insurance) {
+		add(row.second.fund.ticks);
+	}
+	for (const ConstructionProject& project : ws_.construction_projects) {
+		add(project.reserved.ticks);
+	}
+	add(city_gov::money_ticks(ws_).ticks);
+	return total;
+}
+
 // C4 (D-110): base monetária = dinheiro total − depósitos à vista (dinheiro
 // bancário criado pelo crédito). Sem crédito os depósitos são 0 e `m0_total`
 // é exatamente o `money_total` da C2a/C3.
@@ -934,7 +973,8 @@ double SimCore::m0_total() const {
 double SimCore::m0_gross() const { return m0_total(); }
 
 double SimCore::monetary_claims() const {
-	const balance::Ledger book = balance::ledger(ws_, money_total());
+	const balance::Ledger book = balance::ledger(ws_, money_total(),
+		money_total_ticks());
 	return book.monetary_claims;
 }
 
@@ -1106,10 +1146,13 @@ void SimCore::prologue() {
 		snapshot_state(before);
 	}
 	money_before_ = money_total();
+	// D-140 (QA a): o MESMO instante em ticks; o invariante compara exato.
+	money_before_ticks_ = money_total_ticks();
 	if (std::getenv("OGS_BANK_TRACE") != nullptr) {
 		std::fprintf(stdout,
-			"[bank-trace] day=%d prologue money_before=%.6f\n",
-			ws_.day, money_before_);
+			"[bank-trace] day=%d prologue money_before=%.6f ticks=%lld\n",
+			ws_.day, money_before_,
+			static_cast<long long>(money_before_ticks_));
 	}
 	// Janela do déficit: abertura do mundo (dia 1) e, depois, o fecho de cada
 	// dia (`monetary::tick` refresca) — um gasto público entre dois dias conta.
@@ -2001,7 +2044,8 @@ void SimCore::phase_invariants() {
 	// 10. Invariantes: se o tick corrompeu o estado (dinheiro não conservado,
 	// caixa/estoque negativo ou preço inválido — NaN/inf/≤0; sem banda), registra
 	// e reverte.
-	ws_.invariant_violations = check_invariants(money_before());
+	ws_.invariant_violations = check_invariants(money_before(),
+		money_before_ticks_);
 	if (!ws_.invariant_violations.empty()) {
 		restore_state(ws_.snapshot_buffer);
 		if (std::getenv("OGS_BANK_TRACE") != nullptr) {
@@ -2146,30 +2190,52 @@ void SimCore::restore_state(const Snapshot& in) {
 	b2b_actors_day_ = -1;
 }
 
-std::vector<std::string> SimCore::check_invariants(double money_before) const {
+std::vector<std::string> SimCore::check_invariants(double money_before,
+		std::int64_t money_before_ticks) const {
 	std::vector<std::string> violations;
 
-	// 1. Conservação de dinheiro: toda transação move dinheiro entre caixas
-	// (firma, serviço, governo, poupança, transporte, exterior, construção).
-	// O resto do mundo (foreign_cash) pode ficar negativo por design.
+	// 1. Conservação de dinheiro em TICKS (D-140/QA a): toda transação move
+	// dinheiro entre caixas (firma, serviço, governo, poupança, transporte,
+	// exterior, construção). O resto do mundo (foreign_cash) pode ficar
+	// negativo por design.
 	//
-	// C2b1 (D-104): a conservação passa a ser "dinheiro total = anterior +
-	// emissão líquida REGISTRADA". Só o banco central cria M0, e só por uma
-	// operação contabilizada no balanço da C1 (compra de títulos do governo);
-	// `ws_.emission_today` é exatamente o que ele registrou no dia. Qualquer
-	// outra diferença (inclusive emissão sem registro) continua violação.
+	// C2b1 (D-104): a conservação é "dinheiro total = anterior + emissão
+	// líquida REGISTRADA + dinheiro bancário do dia". A conta é feita na
+	// verdade do ledger (ticks inteiros) e com TOLERÂNCIA ZERO: a criação
+	// legítima é o valor registrado convertido UMA vez para ticks; qualquer
+	// outro tick (inclusive emissão sem registro) reprova.
 	const double money_after = money_total();
-	const double expected_after = money_before + ws_.emission_today
-		+ ws_.bank_money_today;
-	const double drift = std::abs(money_after - expected_after);
-	const double tolerance = std::max(1e-3, std::abs(money_before) * 1e-12);
-	if (!std::isfinite(money_after) || drift > tolerance) {
-		violations.push_back("dinheiro não conservado: dia="
+	const double emission = ws_.emission_today;
+	const double bank_money = ws_.bank_money_today;
+	if (!std::isfinite(money_after) || !std::isfinite(emission)
+			|| !std::isfinite(bank_money)
+			|| !std::isfinite(money_before)) {
+		violations.push_back("dinheiro não finito: dia="
 			+ std::to_string(ws_.day) + " antes="
 			+ std::to_string(money_before) + " depois="
 			+ std::to_string(money_after) + " emissão="
-			+ std::to_string(ws_.emission_today) + " drift="
-			+ std::to_string(drift));
+			+ std::to_string(emission) + " bancário="
+			+ std::to_string(bank_money));
+		return violations;
+	}
+	const std::int64_t money_after_ticks = money_total_ticks();
+	const std::int64_t created_ticks =
+		Money::from_units_double(emission).ticks
+		+ Money::from_units_double(bank_money).ticks;
+	std::int64_t expected_ticks = 0;
+	if (__builtin_add_overflow(money_before_ticks, created_ticks,
+			&expected_ticks)) {
+		violations.push_back("dinheiro: contagem em ticks estourou: dia="
+			+ std::to_string(ws_.day));
+		return violations;
+	}
+	if (money_after_ticks != expected_ticks) {
+		violations.push_back("dinheiro não conservado (ticks): dia="
+			+ std::to_string(ws_.day) + " antes="
+			+ std::to_string(money_before_ticks) + " depois="
+			+ std::to_string(money_after_ticks) + " criado="
+			+ std::to_string(created_ticks) + " delta_ticks="
+			+ std::to_string(money_after_ticks - expected_ticks));
 	}
 
 	// 2. C1 — IDENTIDADE FINANCEIRA DO MUNDO (novo invariante diário): todo
@@ -2180,7 +2246,8 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 	// conta própria e tem de reproduzir o `money_total` canônico — se um caixa
 	// ficar de fora de um dos dois lados, este teste acusa.
 	{
-		const balance::Ledger book = balance::ledger(ws_, money_after);
+		const balance::Ledger book = balance::ledger(ws_, money_after,
+			money_after_ticks);
 		const double book_tolerance = std::max(1e-3,
 			std::abs(money_after) * 1e-12);
 		const double financial_sum = book.financial_sum();
@@ -2196,14 +2263,16 @@ std::vector<std::string> SimCore::check_invariants(double money_before) const {
 				+ " base monetária=" + std::to_string(book.monetary_base)
 				+ ")");
 		}
-		const double cash_residual = book.cash_residual();
-		if (!std::isfinite(cash_residual)
-				|| std::abs(cash_residual) > book_tolerance) {
-			violations.push_back("enumeração de caixa diverge do money_total: dia="
-				+ std::to_string(ws_.day) + " balanço="
-				+ std::to_string(book.cash_total()) + " money_total="
-				+ std::to_string(book.money_total) + " residual="
-				+ std::to_string(cash_residual));
+		// D-140 (QA a): a checagem cruzada é EXATA em ticks — o balanço
+		// enumera os caixas por conta própria e o inteiro tem de bater com o
+		// `money_total` canônico. Tolerância zero: um tick fora reprova.
+		const std::int64_t cash_residual_ticks = book.cash_residual_ticks();
+		if (cash_residual_ticks != 0) {
+			violations.push_back("enumeração de caixa diverge do money_total (ticks): dia="
+				+ std::to_string(ws_.day) + " balanço_ticks="
+				+ std::to_string(book.cash_ticks) + " money_ticks="
+				+ std::to_string(book.money_ticks) + " residual_ticks="
+				+ std::to_string(cash_residual_ticks));
 		}
 		if (!std::isfinite(book.receivables) || book.receivables < -1e-6
 				|| !std::isfinite(book.payables) || book.payables < -1e-6) {

@@ -1298,10 +1298,15 @@ Value to_value(const WorldState& ws, const SimCore& core,
 // Restaura o estado do cenário a partir de to_dict() (load + migrações).
 void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		PotentialDemandCache* potential_cache) {
+	// D-140 (QA b): cada load começa declarando que NÃO houve recusa; as três
+	// saídas de recusa abaixo marcam `ws.load_refused` e o tick deixa de
+	// auto-inicializar o cenário por cima do documento inválido.
+	ws.load_refused = false;
 	// Recusa save de versão futura (maior que a que este binário conhece).
 	const int version = int(data.get("version", 0));
 	if (version > kSaveVersion) {
 		ws.active = false;
+		ws.load_refused = true;
 		return;
 	}
 	// B5c (doc §5.2): o diagnostico de dinheiro vale para ESTE load.
@@ -1325,6 +1330,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 				+ std::to_string(money_paths().version) + ")";
 			money_load_diagnostics().errors += 1;
 			ws.active = false;
+			ws.load_refused = true;
 			return;
 		}
 	}
@@ -2921,6 +2927,7 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 	// roda sobre um estado que nao corresponde ao documento.
 	if (money_load_diagnostics().errors > 0) {
 		ws.active = false;
+		ws.load_refused = true;
 		return;
 	}
 	// BORDA (doc §5.2): a migracao de leitura v47 -> v48 converteu `migrated`

@@ -655,3 +655,55 @@ TEST_CASE("dinheiro: bop fecha a identidade do dia e conta a violacao") {
 	CHECK(std::abs(world.ws.bop.identity_residual) < 1e-9);
 	CHECK(world.ws.bop.violations == 1);
 }
+
+
+namespace {
+
+// D-140 (QA a): so' a mensagem da conservacao de dinheiro (as demais
+// identidades da fixture nao entram nesta assercao).
+std::vector<std::string> conservation_violations(
+		const std::vector<std::string>& violations) {
+	std::vector<std::string> out;
+	for (const std::string& row : violations) {
+		if (row.rfind("dinheiro não conservado (ticks)", 0) == 0) {
+			out.push_back(row);
+		}
+	}
+	return out;
+}
+
+} // namespace
+
+TEST_CASE("dinheiro: conservacao em ticks tem tolerancia ZERO (1 tick injetado reprova)") {
+	ogs::test::BlockWorld world("money_1n.json");
+	// A criacao legitima do dia e' contada em ticks; zera para isolar a injecao.
+	world.ws.emission_today = 0.0;
+	world.ws.bank_money_today = 0.0;
+	const std::int64_t before_ticks = world.core.money_total_ticks();
+	const double before_units = world.core.money_total();
+	REQUIRE(before_ticks != 0);  // o teste nao e' vacuo
+
+	// Sem vazamento, a conservacao EXATA passa.
+	CHECK(conservation_violations(
+		world.core.check_invariants(before_units, before_ticks)).empty());
+
+	// Um UNICO tick num caixa `Money` tem de reprovar (a tolerancia antiga
+	// de 1e-3 unidade = 10 ticks deixaria passar).
+	world.ws.transport_cash += ogs::Money::from_ticks(1);
+	const std::vector<std::string> flagged = conservation_violations(
+		world.core.check_invariants(before_units, before_ticks));
+	REQUIRE(flagged.size() == 1);
+	CHECK(flagged[0].find("delta_ticks=1") != std::string::npos);
+
+	// A enumeracao de caixa do balanco NAO acusa: o tick injetado entrou nos
+	// dois lados; quem aponta o dinheiro criado do nada e' a conservacao.
+	for (const std::string& row : world.core.check_invariants(
+			before_units, before_ticks)) {
+		CHECK(row.rfind("enumera", 0) != 0);
+	}
+
+	// Devolver o tick faz a conservacao voltar a fechar.
+	world.ws.transport_cash -= ogs::Money::from_ticks(1);
+	CHECK(conservation_violations(
+		world.core.check_invariants(before_units, before_ticks)).empty());
+}

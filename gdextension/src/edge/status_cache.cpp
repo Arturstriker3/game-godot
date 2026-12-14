@@ -579,7 +579,7 @@ Dictionary EconomySim::get_status() {
 	// sob demanda em `get_balance_status()` (A4).
 	{
 		const ogs::balance::Ledger book = ogs::balance::ledger(ws_,
-			money_total());
+			money_total(), sim_core_.money_total_ticks());
 		Dictionary balance;
 		balance["money_total"] = book.money_total;
 		balance["cash_total"] = book.cash_total();
@@ -603,7 +603,7 @@ Dictionary EconomySim::get_status() {
 		balance["stock_claims"] = book.stock_claims;
 		balance["financial_sum"] = book.financial_sum();
 		balance["ok"] = std::abs(book.financial_sum()) <= 1e-3
-			&& std::abs(book.cash_residual()) <= 1e-3;
+			&& book.cash_residual_ticks() == 0;
 		root["balance"] = balance;
 	}
 	// C5 (D-112): resumo barato da bolsa (Ã­ndice global e confianÃ§a mediana).

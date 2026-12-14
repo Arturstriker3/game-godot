@@ -688,6 +688,26 @@ double money_total(const WorldState& ws) {
 	return total;
 }
 
+Money money_ticks(const WorldState& ws) {
+	// D-140 (QA a): espelho EXATO de `money_total` em ticks. O caixa já é
+	// `Money`; o fundo de obra ainda `double` foi GRAVADO a partir de um
+	// `Money` (`port_to_double` nas aberturas) e volta pela porta explicita,
+	// sem inventar fracao.
+	Money total{};
+	for (const CityGov& gov : ws.city_gov) {
+		if (!ws.national_treasury && gov.cash.ticks > 0) {
+			total += gov.cash;
+		}
+		for (int slot = 0; slot < gov.project_count; ++slot) {
+			const double reserved = gov.projects[slot].reserved;
+			if (std::isfinite(reserved) && reserved > 0.0) {
+				total += port_to_money(reserved);
+			}
+		}
+	}
+	return total;
+}
+
 void snapshot(const WorldState& ws, Snapshot& out) {
 	out.land = ws.land;
 	out.city_gov = ws.city_gov;

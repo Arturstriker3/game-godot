@@ -136,7 +136,7 @@ TEST_CASE("R2a: sweep conserva o dinheiro e cria claim igual ao funding") {
 
 	// Ledger: o claim do depositante aparece e fecha com Î£ D_f.
 	const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
-		world.core.money_total());
+		world.core.money_total(), world.core.money_total_ticks());
 	CHECK(book.deposit_claims == Approx(book.bank_deposits_funding));
 	CHECK(book.bank_deposits_funding == Approx(500.0));
 	CHECK(book.bank_deposits_loan == Approx(0.0));
@@ -389,7 +389,7 @@ TEST_CASE("R2a: funding do grupo entra no claim e o sweep e' conservativo") {
 		CHECK(ogs::port_to_double(group.cash) == Approx(5.0 * cost));
 		CHECK(!group.deposit_bank_id.empty());
 		const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
-			world.core.money_total());
+			world.core.money_total(), world.core.money_total_ticks());
 		CHECK(book.deposit_claims == Approx(book.bank_deposits_funding));
 	}
 }
@@ -884,7 +884,7 @@ TEST_CASE("R2b1: saque atomico movo claim/D_f/caixa juntos e conserva") {
 	CHECK(world.core.m0_total() == Approx(m0_before));
 	CHECK(world.core.broad_money() == Approx(broad_before));
 	const ogs::balance::Ledger book = ogs::balance::ledger(world.ws,
-		world.core.money_total());
+		world.core.money_total(), world.core.money_total_ticks());
 	CHECK(book.deposit_claims == Approx(book.bank_deposits_funding));
 }
 
@@ -3112,7 +3112,7 @@ TEST_CASE("S12.6-C (R6): recusa por capital vira capitalizacao sob demanda") {
 		set_fund(world, true);
 		const double equity0 = ogs::bank::equity(*f.bank);
 		const double book0 = ogs::balance::ledger(world.ws,
-			world.core.money_total()).financial_sum();
+			world.core.money_total(), world.core.money_total_ticks()).financial_sum();
 		const double money0 = world.core.money_total();
 		run_investment(world);
 		REQUIRE_FALSE(f.c.mine->mothballed);
@@ -3152,7 +3152,7 @@ TEST_CASE("S12.6-C (R6): recusa por capital vira capitalizacao sob demanda") {
 		CHECK(world.core.money_total() == Approx(money0 + granted));
 		CHECK(world.ws.bank_money_today == Approx(granted));
 		CHECK(std::abs(ogs::balance::ledger(world.ws,
-			world.core.money_total()).financial_sum() - book0) < 1e-6);
+			world.core.money_total(), world.core.money_total_ticks()).financial_sum() - book0) < 1e-6);
 	}
 }
 

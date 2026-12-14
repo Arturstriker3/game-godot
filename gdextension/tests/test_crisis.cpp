@@ -384,7 +384,7 @@ TEST_CASE("R2b1: leilao paga os claims do vendedor por credor") {
 	buyer.cash = ogs::port_to_money(price);
 	ogs::deposit::link(world.ws);
 	REQUIRE(std::abs(ogs::balance::ledger(world.ws,
-		world.core.money_total()).financial_sum()) < 1e-6);
+		world.core.money_total(), world.core.money_total_ticks()).financial_sum()) < 1e-6);
 
 	double bank_delta = 0.0;
 	std::string error;
@@ -410,7 +410,7 @@ TEST_CASE("R2b1: leilao paga os claims do vendedor por credor") {
 	CHECK(world.core.money_total() == Approx(money_before - 2000.0));
 	// O livro do mundo continua fechando: sem claim órfão no outro banco.
 	CHECK(std::abs(ogs::balance::ledger(world.ws,
-		world.core.money_total()).financial_sum()) < 1e-6);
+		world.core.money_total(), world.core.money_total_ticks()).financial_sum()) < 1e-6);
 }
 
 TEST_CASE("D-126: hibernacao de usina respeita o pico x reserva") {
@@ -516,7 +516,7 @@ TEST_CASE("R6: leilao de usina baixa principal e atraso do claim juntos") {
 	world.ws.crisis.mothball_grace_days = 0;
 	ogs::deposit::link(world.ws);
 	const ogs::balance::Ledger before = ogs::balance::ledger(world.ws,
-		world.core.money_total());
+		world.core.money_total(), world.core.money_total_ticks());
 	REQUIRE(before.bank_loans - before.group_debt == Approx(0.0));
 
 	double delta = 0.0;
@@ -525,7 +525,7 @@ TEST_CASE("R6: leilao de usina baixa principal e atraso do claim juntos") {
 	// A usina foi vendida ao comprador (nao ao Estado).
 	CHECK(plant.owner_group == "AAA_FUEL");
 	const ogs::balance::Ledger after = ogs::balance::ledger(world.ws,
-		world.core.money_total());
+		world.core.money_total(), world.core.money_total_ticks());
 	// O invariante de credito: banco e tomador pelo MESMO valor, sem gap de
 	// principal nem de juros.
 	CHECK(after.bank_loans - after.group_debt == Approx(0.0).epsilon(1e-12));
@@ -599,7 +599,7 @@ TEST_CASE("R6: leilao de usina sem claims separa principal e atraso") {
 	world.ws.crisis.mothball_grace_days = 0;
 	ogs::deposit::link(world.ws);
 	const ogs::balance::Ledger before = ogs::balance::ledger(world.ws,
-		world.core.money_total());
+		world.core.money_total(), world.core.money_total_ticks());
 	REQUIRE(before.bank_loans - before.group_debt == Approx(0.0));
 	REQUIRE(before.bank_arrears - before.group_arrears == Approx(0.0));
 
@@ -608,7 +608,7 @@ TEST_CASE("R6: leilao de usina sem claims separa principal e atraso") {
 
 	CHECK(plant.owner_group == "AAA_FUEL");
 	const ogs::balance::Ledger after = ogs::balance::ledger(world.ws,
-		world.core.money_total());
+		world.core.money_total(), world.core.money_total_ticks());
 	CHECK(after.bank_loans - after.group_debt == Approx(0.0).epsilon(1e-12));
 	CHECK(after.bank_arrears - after.group_arrears
 		== Approx(0.0).epsilon(1e-12));

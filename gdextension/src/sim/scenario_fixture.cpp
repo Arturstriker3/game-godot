@@ -7,6 +7,8 @@ namespace ogs {
 
 void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	ws.active = true;
+	// D-140 (QA b): cenário novo explícito limpa a marca de load recusado.
+	ws.load_refused = false;
 	ws.world_mode = false;
 	ws.day = 0;
 	ws.cities.clear();

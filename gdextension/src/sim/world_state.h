@@ -1386,6 +1386,11 @@ struct WorldState {
 
 	// Estado do cenário de validação de duas cidades.
 	bool active = false;
+	// D-140 (QA b): o último load RECUSOU o documento (`from_value` deixou
+	// `active` false por recusa, não por mundo vazio). Estado de RUNTIME - não
+	// vai para o save. Um tick NÃO pode auto-inicializar o cenário por cima de
+	// um load recusado: a fachada devolve/registra falha explícita.
+	bool load_refused = false;
 	// true quando o demo foi inicializado a partir do mundo real
 	// (initialize_world), em vez do cenário AGRIA/PORTUS. Ativa o comércio
 	// genérico entre cidades no lugar dos blocos específicos de validação.

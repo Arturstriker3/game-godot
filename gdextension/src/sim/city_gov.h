@@ -90,6 +90,11 @@ void tick(WorldState& ws, int day, SimCore* core = nullptr);
 // pagos. Entra em `money_total` para a conservação valer em qualquer ponto
 // do tick.
 double money_total(const WorldState& ws);
+// D-140 (QA a): a MESMA enumeração em TICKS inteiros. O caixa é `Money`; o
+// fundo `double` de cada obra é a conversão exata de um valor gravado em ticks
+// (`port_to_money`, uma vez). Base do invariante de conservação com tolerância
+// zero — o display continua sendo `money_total`.
+Money money_ticks(const WorldState& ws);
 
 // Retrato/reversão do tick (invariantes rígidos): solo e prefeitura. A moradia
 // fica de fora porque o W2 não a muta (W3).

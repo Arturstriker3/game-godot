@@ -25,6 +25,7 @@
 
 #include "world_state.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -143,11 +144,27 @@ struct Ledger {
 		}
 		return sum;
 	}
-	double cash_residual() const { return cash_total() - money_total; }
+	// D-140 (QA a): enumeração do caixa em TICKS. `cash_ticks` é a soma exata
+	// das folhas de `cash_total()` (todas `Money`, exceto o fundo `double` das
+	// obras da prefeitura, convertido pela porta explícita); `money_ticks` é o
+	// `money_total` canônico recebido em ticks. A checagem cruzada do
+	// invariante usa a diferença INTEIRA (tolerância zero); `cash_residual()`
+	// continua existindo só como leitura cosmética, já calculada a partir dos
+	// ticks (não é uma segunda soma em `double`).
+	std::int64_t cash_ticks = 0;
+	std::int64_t money_ticks = 0;
+	std::int64_t cash_residual_ticks() const { return cash_ticks - money_ticks; }
+	double cash_residual() const {
+		return static_cast<double>(cash_residual_ticks())
+			/ static_cast<double>(kMoneyScale);
+	}
 };
 
-// Livro do dia. `money_total` vem do SimCore (contagem canônica).
-Ledger ledger(const WorldState& ws, double money_total);
+// Livro do dia. `money_total` vem do SimCore (contagem canônica) e
+// `money_total_ticks` é a MESMA contagem em ticks (D-140/QA a) — o invariante
+// compara `cash_residual_ticks()` com zero.
+Ledger ledger(const WorldState& ws, double money_total,
+	std::int64_t money_total_ticks);
 
 // Balanço agregado por agente. `nation` vazio = mundo inteiro.
 Sheet families(const WorldState& ws, const std::string& nation = std::string());

@@ -1194,10 +1194,12 @@ public:
 	/**
 	 * Superfície de ferramenta/teste (A1a): restaura um snapshot de
 	 * to_snapshot(). Aplica `definitions` e depois `save` (o save depende
-	 * do bloco estático) e invalida o cache de status. Sem a chave
-	 * `definitions` ou `save`, registra erro e não toca no mundo.
+	 * do bloco estático) e invalida o cache de status.
+	 * D-140 (QA b): devolve false (com push_error) quando falta uma chave, o
+	 * JSON do bloco é inválido OU o load recusou o documento
+	 * (`ws.active == false`). Nunca cai em "mundo novo" no tick seguinte.
 	 */
-	void from_snapshot(const Dictionary& snapshot);
+	bool from_snapshot(const Dictionary& snapshot);
 
 	/**
 	 * Superfície de ferramenta/teste (A1): a MESMA fotografia de
@@ -1223,8 +1225,10 @@ public:
 	 * sem o JSON do Godot). Exige as chaves `definitions` e `save`, invalida o
 	 * cache de status exatamente como from_snapshot e aplica as definições
 	 * ANTES do save.
-	 * @returns false (com push_error) em arquivo ilegível, JSON inválido ou
-	 *          chave ausente/inválida — nesse caso o mundo NÃO é tocado.
+	 * @returns false (com push_error) em arquivo ilegível, JSON inválido,
+	 *          chave ausente/inválida ou documento RECUSADO pelo load
+	 *          (`ws.active == false`) — nesse caso o mundo NÃO é tocado de
+	 *          forma válida e o tick seguinte não inventa um cenário novo.
 	 */
 	bool from_snapshot_file(const String& path);
 
