@@ -91,3 +91,18 @@ TEST_CASE("renda: fecho de cidade sem caixa nao inventa dinheiro") {
 		CHECK(part.ticks == 0);
 	}
 }
+
+// D-143: o fecho soma o caixa CRU dos quintis (peso negativo vira 0, mas o
+// deficit desconta do total). Antes o total somava `max(0, cash[s])`: um
+// quintil que estourou o caixa em 1 tick por arredondamento de pagamento
+// (firmas ja' creditadas pelo valor cheio) tinha o deficit ignorado e o
+// mundo ganhava 1 tick (gate 90 d, dias 70 e 76, nascido na fase income).
+TEST_CASE("D-143: fecho absorve deficit de 1 tick em vez de criar dinheiro") {
+	const double cash[kStrata] = {10.0, -0.0001, 0.0, 0.0, 0.0};
+	const std::vector<ogs::Money> parts =
+		ogs::split_household_savings(cash, kStrata);
+	REQUIRE(parts.size() == kStrata);
+	CHECK(sum_ticks(parts) == 99999);
+	CHECK(parts[0].ticks == 99999);
+	CHECK(parts[1].ticks == 0);
+}

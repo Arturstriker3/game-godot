@@ -102,6 +102,36 @@ TEST_CASE("money: valor menor que 1 tick arredonda documentado") {
 	CHECK(ogs::Money::from_units_double(0.1183).ticks == 1183);
 }
 
+// D-143: a porta floor sobe a folga de ulp com a magnitude. Acima de ~1e6
+// unidades o ulp do `double` ja' passa de 1e-6 tick, e o roundtrip
+// `port_to_money_floor(port_to_double(t))` perdia 1 tick (gate 90 d, dias 70
+// e 76: `delta_ticks=1`). O meio tick continua indo para baixo no floor e
+// arredondando para longe do zero na porta de credito.
+TEST_CASE("D-143: porta floor preserva a grade grande e respeita o meio tick") {
+	CHECK(ogs::port_to_money_floor(0.00004).ticks == 0);
+	CHECK(ogs::port_to_money_floor(0.00005).ticks == 0); // 0,5 tick -> baixo
+	CHECK(ogs::port_to_money(0.00005).ticks == 1);
+	CHECK(ogs::port_to_money_floor(0.00025).ticks == 2); // 2,5 ticks -> 2
+	CHECK(ogs::port_to_money(0.00025).ticks == 3);
+	// Valores de grade que falhavam no floor absoluto (1 tick perdido).
+	const std::int64_t bad_cases[] = {
+		43199104904LL, 94088481639LL, 10000000000000LL, 65235519829000LL};
+	for (const std::int64_t t : bad_cases) {
+		const ogs::Money money = ogs::Money::from_ticks(t);
+		const double units = money.to_units_double();
+		CHECK(ogs::port_to_money_floor(units).ticks == t);
+		CHECK(ogs::port_to_money_bounded(units, units).ticks == t);
+	}
+	// Fracao real de tick (0,75) continua caindo para baixo em valor grande.
+	const std::int64_t big = 43199104904LL;
+	const double with_frac = ogs::Money::from_ticks(big).to_units_double()
+		+ 0.000075;
+	CHECK(ogs::port_to_money_floor(with_frac).ticks == big);
+	// Saldo fracionario: o bounded nao passa do floor do caixa.
+	CHECK(ogs::port_to_money_bounded(2.0, 1.5).ticks == 15000);
+	CHECK(ogs::port_to_money_bounded(0.00075, 0.0007).ticks == 7);
+}
+
 TEST_CASE("money: soma exata (double nao serve como ledger)") {
 	// Soma classica: 0,1 dez vezes em double nao fecha 1,0; em ticks fecha.
 	const ogs::Money tent = ogs::Money::from_units_double(0.1);

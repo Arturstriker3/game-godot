@@ -504,8 +504,12 @@ void SimCore::phase_income() {
 			const std::vector<Money> parts = split_largest_remainder(
 				food_spend_money, cash_weights);
 			for (int s = 0; s < kIncomeStrata; ++s) {
-				cash[s] = std::max(0.0, cash[s] - port_to_double(
-					parts[static_cast<std::size_t>(s)]));
+				// D-143: sem clamp por estrato; um eventual deficit sub-tick
+				// (ou 1 tick de arredondamento) e' descontado no total do
+				// fecho (`split_household_savings` soma o caixa cru), nunca
+				// vira dinheiro novo.
+				cash[s] -= port_to_double(
+					parts[static_cast<std::size_t>(s)]);
 			}
 		}
 		// F9 — PISO DE SUBSISTÊNCIA AGRÍCOLA (autoconsumo em espécie). Só age
@@ -828,7 +832,9 @@ void SimCore::phase_income() {
 			// `needs_budget` por referência.
 			for (int s = 0; s < kIncomeStrata; ++s) {
 				const double spent = spend_s[s];
-				cash[s] = std::max(0.0, cash[s] - spent);
+				// D-143: o deficit fica no caixa do estrato e e' absorvido
+				// pelo total cru do fecho (sem clamp que criaria dinheiro).
+				cash[s] -= spent;
 			}
 			// Fatia da POP em cada nível de consumo alcançado (por quintil).
 			for (int level_index = 0; level_index < kIncomeLevels;

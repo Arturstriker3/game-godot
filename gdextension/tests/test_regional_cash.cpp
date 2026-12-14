@@ -556,3 +556,31 @@ TEST_CASE("D-139 leva 1: debito/credito da cidade na grade de ticks e estorno ex
 	CHECK(pool.firm_sub + pool.service_sub == pool.private_cash);
 	check_sub_invariant(pool);
 }
+
+// D-143: o debito de um valor que JA' esta' na grade de ticks nao pode perder
+// 1 tick pelo ulp do `double` quando a magnitude passa de ~1e6 unidades. Era
+// isso que fazia `firm_pay(t)` debitar t-1 enquanto o contador (juros,
+// amortizacao, reserva) registrava t: `delta_ticks=1` no gate 90 d.
+TEST_CASE("D-143: debito de grade grande em firm_pay conserva o tick exato") {
+	const std::int64_t big = 43199104904LL;
+	const double units = ogs::Money::from_ticks(big).to_units_double();
+	ogs::test::PocketWorld world;
+	ogs::City& city = world.ws.cities[0];
+	city.unified_cash = false;
+	city.firm_cash = ogs::Money::from_ticks(big);
+	CHECK(city.firm_pay(units) == units);
+	CHECK(city.firm_cash.is_zero());
+
+	ogs::test::PocketWorld on;
+	ogs::City& pool = on.ws.cities[0];
+	pool.unified_cash = true;
+	pool.private_cash = ogs::Money::from_ticks(big);
+	pool.firm_sub = pool.private_cash;
+	pool.service_sub = ogs::Money{};
+	pool.firm_cash = pool.firm_sub;
+	pool.service_cash = pool.service_sub;
+	CHECK(pool.firm_pay(units) == units);
+	CHECK(pool.firm_sub.is_zero());
+	CHECK(pool.private_cash.is_zero());
+	check_sub_invariant(pool);
+}

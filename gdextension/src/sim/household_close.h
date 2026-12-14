@@ -19,17 +19,22 @@
 
 namespace ogs {
 
-// `cash[s]` chega em unidades (valores negativos contam como 0, que é o mesmo
-// clamp do fecho original). Devolve `count` parcelas em ticks.
+// `cash[s]` chega em unidades. O peso do rateio e' `max(0, cash[s])` (um
+// estrato nunca recebe saldo negativo), mas o TOTAL e' a soma CRUA: D-143 -
+// se um estrato estourou o caixa em 1 tick por arredondamento de pagamento
+// (`cash[s] < 0`), ignorar a parcela negativa no total criava exatamente esse
+// tick no `money_total` (o credor ja' tinha recebido o pagamento cheio). A
+// soma crua desconta o deficit do total e o rateio o absorve nos positivos.
 inline std::vector<Money> split_household_savings(const double* cash,
 		std::size_t count) {
 	std::vector<double> weights(count, 0.0);
 	double total_units = 0.0;
 	for (std::size_t s = 0; s < count; ++s) {
 		weights[s] = std::max(0.0, cash[s]);
-		total_units += weights[s];
+		total_units += cash[s];
 	}
-	return split_largest_remainder(port_to_money(total_units), weights);
+	return split_largest_remainder(
+		port_to_money(std::max(0.0, total_units)), weights);
 }
 
 } // namespace ogs

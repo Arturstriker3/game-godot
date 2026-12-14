@@ -318,6 +318,13 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 			double paid_local[2] = {};
 			double want_local[2] = {};
 			double got_local[2] = {};
+			// D-143: o orcamento de bens do estrato e' uma grade unica de
+			// ticks; cada produto consome o saldo remanescente (antes cada
+			// produto arredondava o seu proprio pagamento e a soma podia
+			// exceder o caixa do quintil em 1+ tick, e o clamp do fecho criava
+			// dinheiro).
+			Money remaining_goods = port_to_money_floor(
+				std::max(0.0, budget_value));
 			for (int product = 0; product < ws_.products; ++product) {
 				const double share = std::max(0.0,
 					(*reanchor_shares)[static_cast<std::size_t>(product)]);
@@ -331,9 +338,16 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 				}
 				const int slot = goods_seed::is_luxury(id) ? 1 : 0;
 				const double want_value = raw_value * share;
-				const double product_budget = budget_value * share;
+				const double product_budget = std::min(
+					budget_value * share,
+					port_to_double(remaining_goods));
 				const double paid = consume_goods_value(city, product,
 					want_value, product_budget, scratch, city_index);
+				if (paid > 0.0) {
+					const Money spent = std::min(remaining_goods,
+						port_to_money(paid));
+					remaining_goods -= spent;
+				}
 				want_local[slot] += want_value;
 				got_local[slot] += paid;
 				paid_local[slot] += paid;
@@ -491,18 +505,49 @@ void SimCore::allocate_maslow(City& city, std::size_t city_index,
 				}
 			}
 		}
-		basic_service_spend = basic_service_total;
+		Money basic_money = port_to_money(basic_service_total);
+		life_service_money = port_to_money(life_service_total);
+		lux_service_money = port_to_money(lux_service_total);
+		Money service_money_paid = basic_money + life_service_money
+			+ lux_service_money;
+		// D-143: o servico tambem e' limitado ao caixa/room em ticks. Cada
+		// degrau arredondava o seu total e a soma podia passar do orcamento
+		// bruto `service_s` em 1+ tick; o excesso virava deficit no quintil e
+		// dinheiro criado no fecho. Corta o excedente pela ordem luxo -> vida
+		// -> basico e mantem `maslow_spend`/`service_spend` com as MESMAS
+		// pecas.
+		double service_s_total = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			service_s_total += service_s[s];
+		}
+		const Money service_cap = port_to_money_floor(
+			std::max(0.0, service_s_total));
+		if (service_money_paid > service_cap) {
+			Money excess = service_money_paid - service_cap;
+			const auto trim = [&excess](Money& part) {
+				if (excess.ticks <= 0 || part.ticks <= 0) {
+					return;
+				}
+				const Money take = part < excess ? part : excess;
+				part -= take;
+				excess -= take;
+			};
+			trim(lux_service_money);
+			trim(life_service_money);
+			trim(basic_money);
+			service_money_paid = basic_money + life_service_money
+				+ lux_service_money;
+		}
+		basic_service_spend = port_to_double(basic_money);
+		basic_service_total = basic_service_spend;
+		life_service_total = port_to_double(life_service_money);
+		lux_service_total = port_to_double(lux_service_money);
 		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase] =
 			basic_service_total;
 		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 1] =
 			life_service_total;
 		pop.maslow_service_money[services_demand::kEnvelopeMaslowBase + 2] =
 			lux_service_total;
-		const Money basic_money = port_to_money(basic_service_spend);
-		life_service_money = port_to_money(life_service_total);
-		lux_service_money = port_to_money(lux_service_total);
-		const Money service_money_paid = basic_money + life_service_money
-			+ lux_service_money;
 		pop.maslow_spend[2] = basic_money;
 		pop.service_spend = service_money_paid;
 		if (service_money_paid.ticks > 0) {

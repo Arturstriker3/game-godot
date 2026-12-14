@@ -392,7 +392,12 @@ double rescue_with_valve(WorldState& ws, const std::string& nation,
 	const double cap = monetary::kControlledEmissionShareOfM0 * m0;
 	const double used = std::max(0.0, state->emission_today);
 	const double headroom = std::max(0.0, cap - used);
-	const double paid = std::min(amount, headroom);
+	// D-143: a valvula quantiza o emitido UMA vez em ticks; o titulo, o caixa
+	// que o chamador credita e o contador `emission_today` usam o MESMO
+	// `Money` (antes o contador recebia a fracao sub-tick crua enquanto o
+	// credito arredondava, e o invariante podia acusar 1 tick).
+	const Money paid_money = port_to_money(std::min(amount, headroom));
+	const double paid = port_to_double(paid_money);
 	if (paid <= kEps) {
 		return 0.0;
 	}
@@ -400,7 +405,7 @@ double rescue_with_valve(WorldState& ws, const std::string& nation,
 	state->emission_today += paid;
 	state->securities += paid;
 	ws.emission_today += paid;
-	ws.gov_bonds[nation] += port_to_money(paid);
+	ws.gov_bonds[nation] += paid_money;
 	if (out_emitted != nullptr) {
 		*out_emitted = true;
 	}

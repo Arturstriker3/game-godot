@@ -166,21 +166,34 @@ inline double port_to_double(Money amount) { return amount.to_units_double(); }
 // `double` que JA' esta' (ou deveria estar) na grade de ticks: uma soma ou
 // subtracao em `double` pode cair um ulp ABAIXO da grade (0,0547 - 0,0328 =
 // 0,021899999999999996 -> floor cru = 218 ticks em vez de 219) e o pagador
-// perderia um tick inteiro. A tolerancia de 1e-6 tick absorve o ulp; a fracao
-// REAL de tick (>= 0,5 tick) continua indo para baixo, entao o pagador nunca
-// paga mais do que tem e o resto fica com ele.
+// perderia um tick inteiro. A tolerancia absorve o ulp; a fracao REAL de tick
+// (>= 0,5 tick) continua indo para baixo, entao o pagador nunca paga mais do
+// que tem e o resto fica com ele.
+//
+// D-143: a folga NAO pode ser so' absoluta (1e-6 tick). Acima de ~1e6
+// unidades (1e10 ticks) o ulp do `double` ja' passa de 1e-6 tick, entao o
+// roundtrip `port_to_money_floor(port_to_double(t))` perdia 1 tick inteiro em
+// ~5% dos valores: o pagador devia t e debitava t-1 (ou o contador queimava
+// t e o caixa so' caia t-1), e o invariante de conservacao acusava
+// `delta_ticks=1` em dias raros (gate 90 d: dias 70 e 76). A folga acompanha
+// a representacao (4 ulps de |scaled|) e segue ordens de grandeza abaixo de
+// 0,5 tick ate' |units| ~ 5e10 (o mundo tem ~6,6e9).
 inline Money port_to_money_floor(double units) {
 	if (!(units > 0.0)) {
 		return Money{};
 	}
+	const double scaled = units * static_cast<double>(kMoneyScale);
 	constexpr double kUlpTicks = 1e-6;
-	const double scaled = std::floor(
-		units * static_cast<double>(kMoneyScale) + kUlpTicks);
+	const double ulp_margin = 4.0
+		* std::numeric_limits<double>::epsilon() * std::abs(scaled);
+	const double tolerance = std::max(kUlpTicks, ulp_margin);
+	const double floored = std::floor(scaled + tolerance);
 	constexpr double kInt64Top = 9223372036854775808.0; // 2^63
-	if (!std::isfinite(scaled) || scaled >= kInt64Top || scaled < -kInt64Top) {
+	if (!std::isfinite(scaled) || !std::isfinite(floored)
+			|| floored >= kInt64Top || floored < -kInt64Top) {
 		detail::money_overflow("port_to_money_floor");
 	}
-	return Money::from_ticks(static_cast<std::int64_t>(scaled));
+	return Money::from_ticks(static_cast<std::int64_t>(floored));
 }
 
 // Debito de um estagio `double` contra um caixa/saldo `double`. `port_to_money`
@@ -197,7 +210,12 @@ inline Money port_to_money_bounded(double units, double cash_available) {
 	}
 	const double cash = std::isfinite(cash_available)
 		? std::max(0.0, cash_available) : 0.0;
-	const Money limit = Money::from_units_floor(cash);
+	// D-143: o limite usa a MESMA porta floor da grade (ulp relativo). O
+	// `Money::from_units_floor` cru perdia 1 tick em ~6% dos caixas que JA'
+	// estavam na grade (inclusive pequenos: `from_units_floor(3e-4) == 2`),
+	// entao um pedido que cabia no saldo era cortado em 1 tick e o chamador
+	// que confia no retorno (ex.: autoconstrucao) creditava mais do que saiu.
+	const Money limit = port_to_money_floor(cash);
 	return amount.ticks > limit.ticks ? limit : amount;
 }
 
