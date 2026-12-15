@@ -9139,12 +9139,20 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 		tenure.append(row);
 	}
 	out["tenure"] = tenure;
+	// R7.2: com `rework.housing_market` ON o preco publicado e' a funcao
+	// derivada diaria (aluguel, deficit e renda correntes; secao 4.2), nao o
+	// `house.price` legado persistido. OFF mantem exatamente o preco legado.
+	ogs::housing::HousingMarketMetrics market;
+	if (ws_.housing_market) {
+		market = ogs::housing::market_metrics(ws_, index);
+	}
 	Array rent;
 	Array price;
 	Array vacancy;
 	for (int tier = 0; tier < TIER_COUNT; ++tier) {
 		rent.append(house.rent[tier]);
-		price.append(house.price[tier]);
+		price.append(ws_.housing_market && market.valid
+			? market.price[tier] : house.price[tier]);
 		vacancy.append(house.vacancy[tier]);
 	}
 	out["rent"] = rent;
@@ -9211,8 +9219,6 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	// `rework.housing_market` ON; OFF nao cria chave alguma (ausencia, nao
 	// zero). ON sem dado urbano => `null` explicito (I6).
 	if (ws_.housing_market) {
-		const ogs::housing::HousingMarketMetrics market =
-			ogs::housing::market_metrics(ws_, index);
 		if (!market.valid) {
 			out["cap_rate_effective"] = Variant();
 			out["price_to_income"] = Variant();

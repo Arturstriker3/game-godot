@@ -257,9 +257,15 @@ Defaults declarados: `kHousingScarcityCapSlope = 0.5`,
 `kHousingCapRateFloor = 0.03`, `kHousingPriceIncomeMax = 8.0` (teto
 anti-bolha; com onus de aluguel no teto de 0.40 e cap rate 0.05 o preco/renda
 ja seria 8.0; o teto impede que a escassez estique alem disso). Todos sao
-ponto de calibragem no gate R7.2/R7.4; nenhum e dado observado. O preco e
-recalculado no fechamento mensal da cidade, na mesma cadencia do aluguel, e
-publicado no status.
+ponto de calibragem no gate R7.2/R7.4; nenhum e dado observado. **Correcao
+pos-sonda (R7.2):** com a flag ON o preco e' uma funcao DERIVADA DIARIA, nao
+estado mensal: `price[tier]` e' calculado pela formula acima (aluguel, deficit
+e renda correntes) no ponto unico de leitura/publicacao (`market_metrics` e
+status), de modo que o teto 8x preco/renda vale desde o d1 tambem para cidades
+que ainda nao fecharam o mes. O estado legado `house.price` (lido por fluxos
+como `land_price` e patrimonio) continua em `rent*12/kUrbanCapRate` para nao
+mover dinheiro: com ON a trajectory permanece identica ao OFF. O aluguel
+segue mensal e OFF fica bit a bit no preco legado.
 
 Ligacao explicita aluguel <-> preco: o aluguel continua sendo a renda do dono
 e o preco e o valor de avaliacao/garantia/transacao; o investidor (incorporador
@@ -613,9 +619,12 @@ Cada leva tem flag propria em `data/definitions/economy/rework.json`
 
 ### R7.2 Mercado imobiliario minimo (preco/deficit)
 
-- **Escopo:** `cap_rate_eff` e `price[tier]` da secao 4.2 no fechamento mensal
-  da cidade; metricas R7.0 alimentando o preco; status `cap_rate_effective` e
-  `price_to_income`; sem venda, sem credito, sem obra nova ainda.
+- **Escopo:** `cap_rate_eff` e `price[tier]` da secao 4.2 derivados
+  diariamente com a flag ON no ponto unico de publicacao (status/metricas; nao
+  e' estado mensal persistido - correcao pos-sonda: o teto vale desde o d1 e
+  o preco nao alimenta fluxo, trajectory igual ao OFF); metricas R7.0
+  alimentando o preco; status `cap_rate_effective` e `price_to_income`; sem
+  venda, sem credito, sem obra nova ainda.
 - **Testes:** formula exata (rent*12/cap_rate_eff), piso/teto do cap rate e do
   preco/renda; preco nunca passa de 8x renda anual e nunca fica abaixo do
   custo de construcao no cenario de teste; cidade sem dado => sem preco;

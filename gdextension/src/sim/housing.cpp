@@ -80,6 +80,23 @@ inline double tier_units(const ogs::CityHousing& house, int tier) {
 	return total;
 }
 
+// R7.2 (correcao pos-sonda): preco do mercado ON e' funcao DERIVADA diaria
+// (docs/economy/housing_r7.md secao 4.2): min(rent[tier]*12/cap_rate_eff,
+// kHousingPriceIncomeMax*renda_anual_do_domicilio). Calculado no ponto unico
+// de publicacao/leitura (status e metricas) a partir do aluguel corrente, do
+// deficit corrente e da renda corrente. NAO sobrescreve `house.price` (o
+// estado legado que alimenta fluxos): preco ON nao move dinheiro e a
+// trajectory fica identica ao OFF.
+inline void market_prices(const ogs::CityHousing& house, double deficit_pct,
+		double income_year, double out[ogs::TIER_COUNT]) {
+	const double cap_rate_eff =
+		ogs::housing::effective_cap_rate(deficit_pct);
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		out[tier] = ogs::housing::market_unit_price(
+			house.rent[tier], cap_rate_eff, income_year);
+	}
+}
+
 } // namespace
 
 namespace ogs {
@@ -332,25 +349,13 @@ void SimCore::phase_housing() {
 					rent = std::min(rent, anchor);
 				}
 				house.rent[tier] = safe_nonneg(rent);
-				if (ws_.housing_market) {
-					// R7.2: cap rate efetivo pelo deficit da cidade e teto
-					// preco/renda (docs/economy/housing_r7.md secao 4.2).
-					const double deficit_units_now = std::max(0.0,
-						households - stock_total);
-					const double deficit_pct_now = std::clamp(
-						deficit_units_now / std::max(1.0, households),
-						0.0, 1.0);
-					const double cap_rate_eff =
-						housing::effective_cap_rate(deficit_pct_now);
-					const double income_year =
-						income_per_household_month * 12.0;
-					house.price[tier] = housing::market_unit_price(
-						house.rent[tier], cap_rate_eff, income_year);
-				} else {
-					// §19.6: valor do imóvel = aluguel anual ÷ cap rate.
-					house.price[tier] = house.rent[tier] * 12.0
-						/ kUrbanCapRate;
-				}
+				// §19.6: valor do imóvel = aluguel anual ÷ cap rate.
+				// OFF e ON mantem o estado legado (consumido por fluxos
+				// existentes como land_price e patrimônio); o preco ON e'
+				// derivado diariamente na leitura/publicacao (market_metrics
+				// e status), sem tocar dinheiro nem mudar a trajectory.
+				house.price[tier] = house.rent[tier] * 12.0
+					/ kUrbanCapRate;
 			}
 		}
 
@@ -659,9 +664,17 @@ HousingMetrics metrics(const WorldState& ws, std::size_t city_index) {
 		? safe_nonneg(port_to_double(pop.disposable)) * 30.0 / households
 		: 0.0;
 	const double income_year = income_month * 12.0;
+	double market_price[TIER_COUNT] = {};
+	if (ws.housing_market) {
+		// R7.2: preco ON derivado diariamente (secao 4.2), sem estado novo.
+		market_prices(house, std::clamp(out.deficit_pct, 0.0, 1.0),
+			income_year, market_price);
+	}
 	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		const double price = ws.housing_market
+			? market_price[tier] : house.price[tier];
 		out.price_to_income[tier] = income_year > 1e-9
-			? safe_nonneg(house.price[tier]) / income_year : 0.0;
+			? safe_nonneg(price) / income_year : 0.0;
 	}
 
 	// Abrigo: so' quando Maslow ON (curvas validas, mesmo criterio do status).
@@ -1048,9 +1061,10 @@ HousingMarketMetrics market_metrics(const WorldState& ws,
 		? safe_nonneg(port_to_double(city.pop.disposable)) * 30.0 / households
 		: 0.0;
 	const double income_year = income_month * 12.0;
+	market_prices(house, out.deficit_pct, income_year, out.price);
 	for (int tier = 0; tier < TIER_COUNT; ++tier) {
 		out.price_to_income[tier] = income_year > 1e-9
-			? safe_nonneg(house.price[tier]) / income_year : 0.0;
+			? safe_nonneg(out.price[tier]) / income_year : 0.0;
 	}
 	out.valid = true;
 	return out;

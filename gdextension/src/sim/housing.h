@@ -109,6 +109,10 @@ struct HousingMarketMetrics {
 	bool valid = false;
 	double deficit_pct = 0.0;
 	double cap_rate_effective = 0.0;
+	// R7.2 (correcao pos-sonda): preco DERIVADO diario (funcao pura do aluguel,
+	// deficit e renda correntes; nao e' estado persistido) e a razao
+	// price/renda anual por tier.
+	double price[3] = {};
 	double price_to_income[3] = {};  // TIER_COUNT (housing.h nao inclui urban_types.h)
 };
 HousingMarketMetrics market_metrics(const WorldState& ws,
