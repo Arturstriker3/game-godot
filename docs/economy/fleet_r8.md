@@ -1,0 +1,655 @@
+# R8 - Frota real + visual do comercio (comboios por tipo de carga) - desenho
+
+**Estado:** DESENHO. Nada desta pagina esta implementado.
+
+**Data:** 2026-12-15 **Base:** `main` 04e0ac3e **Escopo das levas:** nucleo C++
+(`gdextension/src/sim/`), `data/definitions/economy/` quando houver default
+novo, status/API, manifesto de dinheiro e testes. A fase visual (R8.5) e
+somente leitura no cliente Godot (status -> MultiMesh); sem UI/HUD, sem
+`decisions.json`, sem i18n, sem asset visual novo nesta tarefa.
+
+**Relacao com o resto:** fecha os itens de logistica do roadmap
+(`docs/economy/rework/ROADMAP_status.md`: "R8 frota + visual"; "frota no
+inventario da regiao, frete ao dono, parametros reais por modal, migracao do
+save", "comboios hibridos/MultiMesh"; `R3.md` secao 13.6 e `R3_plano.md` secao 1.5
+marcam o R3b como dono provisorio do frete, "provisorio ate o R8"). A ancora
+atual do frete por modal e `docs/economy/freight_anchor.md`. O credito por
+perfis e o modulo unico decidido em `docs/economy/seasonal_credit.md` secao 11.1
+("capacidade, safra e os perfis futuros ... frota na R8"). O formato deste
+documento segue `docs/economy/housing_r7.md` e `docs/economy/seasonal_credit.md`.
+
+**Convencao deste documento:** todo numero que nao sai de arquivo de dados ou
+de medicao registrada e **default de jogo declarado**, com essa marca explicita
+e o ponto de calibragem nomeado. Nenhum default aqui e dado observado. O texto
+e ASCII por regra de documento deste repositorio. Dinheiro so em `Money`/ticks
+(porta `port_to_money`/`port_to_double`; quantiza uma vez por fluxo, move o
+MESMO valor para a contraparte); nada de RNG novo no nucleo. Onde nao existe
+dado (classe de carga, dono, custo de veiculo), o sistema declara a ausencia,
+nunca inventa numero.
+
+---
+
+## 0. Leitura rapida
+
+1. **A frota de hoje e nacional e derivada, sem dono.** `WorldState::fleets` e
+   um `map<nation, Fleet>` criado em `init_fleets()` a partir de populacao e
+   indice de renda (`kFleetTrucksPerCapita` etc.), com `derived = true`. Nao
+   existe entidade frota, nem dono grupo/empresa, nem inventario por regiao:
+   a frota e um estoque agregado da nacao (caminhoes/navios/avioes em numero).
+2. **O frete ja sai do comprador e ja e receita de alguem - mas nao do dono
+   da frota.** Com `external.freight_owner` ON (default do jogo desde o R3f),
+   `settle_freight` credita `seller.firm_receive` (setor privado da regiao de
+   ORIGEM do embarque) e registra BoP. Com OFF, o comprador credita a si mesmo.
+   Em nenhum dos dois casos o dinheiro vai para quem efetivamente transportou:
+   e o "dono provisorio" declarado do R3b (`R3.md` secao 13.6).
+3. **O custo da frota ja e dinheiro real e sai do caixa da nacao/sede.**
+   Todo dia multiplo de 30, `phase_fleet()` compra diesel, querosene, pecas e
+   veiculos (`fleet_buy_core`, bens de mercado `truck`/`cargo_ship`/
+   `cargo_plane`, 1 t = 1 veiculo) usando `kFleetBudgetShare` (0.10) do
+   orcamento publico da cidade-sede (maior populacao) ou, com
+   `national_layer`/`freight_owner`, do lado privado somado das cidades da
+   nacao. O vendedor recebe pelo mercado; a frota e do Estado, na pratica.
+4. **O aviao e ModeSpec sem perna real.** `kPlane` existe em `freight.cpp`
+   (tarifa/tempo/capacidade) e `route_demand`/`arbitrage` tratam
+   `TransportMode::Plane`, mas nenhum caminho de comercio chama `make_leg`
+   com `Plane`: `goods_trade.cpp`, `food_trade.cpp` e `arbitrage.cpp` so emitem
+   `Truck` e `Ship`. O risco declarado em `freight_anchor.md` secao 6 continua
+   valendo: **o frete aereo nunca emite perna**, e a frota de avioes (alvo
+   `target_planes`) e o querosene reservado sao mantidos/comprados sem demanda
+   de transporte correspondente.
+5. **A capacidade depende de veiculo e combustivel da nacao VENDEDORA.**
+   `fleet_capacity_scale` limita o embarque por
+   `veiculos * health - busy` e por diesel/querosene em estoque;
+   `fleet_reserve` reserva veiculos e debita combustivel no embarque;
+   `fleet_release`/`phase_arrival` liberam navios na chegada (caminhoes de
+   porta voltam no mesmo dia). Nao ha tipo de carga: o lote e um montante de
+   toneladas generico.
+6. **Portos e rotas ja sao reais.** `ports.cpp` usa os portos de
+   `ports_2026.json` (capitania, capacidade t/dia do dado, `port_budget` B2
+   por cais, `port_charge`/demurrage). A rota e montada por massa de terra:
+   mesma massa = so caminhao; entre massas = caminhao cidade->porto + navio
+   porto->porto + caminhao porto->cidade (porto nacional mais proximo por
+   nacao+massa). `TradeOrder`/`Leg` publicam `from_px`/`to_px`, `mode`,
+   `distance_km`, `transit_hours`, `cost`.
+7. **O visual atual e cliente e desacoplado da frota.** `core/economy/trade_convoys.gd`
+   le `trade_orders` (sinal do tick), acha rota por A* na mascara de
+   navegacao, instancia modelos por modo, anima com tween e e limitado a
+   `MAX_CONVOYS = 24` visiveis. Nao e MultiMesh, nao e "1 comboio = 1 viagem
+   real da frota" (o pedido de comercio existe mesmo quando o nucleo ja
+   resolveu o transporte no C++).
+8. **O R8 desenha:** frota como entidade com dono grupo (privado ou estatal),
+   capacidade por modal e por classe de carga (granel/conteiner/liquido/
+   refrigerado), aquisicao/baixa de veiculos como investimento do grupo pelo
+   caixa/credito EXISTENTES (perfil "frota" no modulo unico), frete pago ao
+   DONO da frota (receita do grupo, nao sumidouro), rotas/escalas sobre os
+   portos reais, e uma fase visual separada e so leitura (status por rota/
+   comboio -> MultiMesh no Godot).
+9. **Entrega em seis levas curtas (R8.0 a R8.5)**, cada uma atras de flag
+   default OFF em `data/definitions/economy/rework.json`, com testes e gate
+   proprios; OFF mantem trajetoria/digest identicos (lcao do R7.1: o byte do
+   save difere so no cabecalho de versao quando o schema sobe). Flip de
+   default e decisao do dono depois da QA.
+
+---
+
+## 1. Estado atual honesto (o que existe, linha por linha)
+
+| Pergunta | Onde esta no codigo/dado | O que ja faz | O que falta para o R8 |
+| --- | --- | --- | --- |
+| Quem e dono da frota | `sim_types.h` `Fleet` (1288-1328); `fleets.cpp` `init_fleets` (111-166); `world_state.h` `fleets` (`map<nation, Fleet>`) | Estoque nacional derivado de populacao x PIB (`factor = clamp(0.6+0.4*income, 0.6, 2.0)`); `derived = true`; sem grupo, sem empresa, sem regiao | Entidade frota com dono (grupo privado ou estatal), inventario por modal/classe, migracao da frota nacional derivada |
+| Veiculos sao bens de verdade? | `fleets.cpp` `fleet_buy_core` (294-459); `goods.json` `truck` 1556.93, `cargo_ship` 66469.82, `cargo_plane` 67004.19; `recipes.json` receita `truck` (1953-1983) | Sim: 1 t do bem = 1 veiculo; comprado do estoque de mercado de cidades da nacao (ordem determinista por preco/indice); `fleet_buy_core` grava `vehicles_bought_total` | Aquisicao como investimento do grupo (decisao de compra, baixa/sucata, manutencao como custo do dono) |
+| Quem paga a frota | `fleets.cpp` `fleet_buy_core` (336-419); `arrival.cpp` `phase_fleet` (70-200) | Sem `national_layer`/`freight_owner`: orcamento publico da cidade-sede via `treasury::take_budget_money`. Com as flags: `private_pay` somado das cidades da nacao. `kFleetBudgetShare = 0.10` por chamada; reposicao mensal (dia % 30), atrito 0.2%/mes, saude por pecas, fila por falta de frota | Custo (combustivel, pecas, manutencao, atrito) no dono da frota (caixa do grupo), com o mesmo bolso que recebe o frete |
+| Quem recebe o frete | `freight.cpp` `settle_freight` (171-199); chamadores `goods_trade.cpp:486,599`, `food_trade.cpp:1024,1166`, `arbitrage.cpp:417,508` | OFF: `buyer.service_receive` (comprador credita a si mesmo). ON `freight_owner`: `seller.firm_receive` (firmas da regiao de origem), `seller.freight_revenue`, `r3.note_freight_owner`, BoP CA; `ws_.transport_cash` deixa de receber frete novo | Frete pago ao **dono da frota** (grupo que transportou), nao a regiao de origem; BoP preservado; demurrage/taxa de acesso com destino decidido |
+| Taxa de acesso / demurrage | `freight.cpp` `settle_transport_fee` (201-218); `ports.cpp` `port_charge` (138-155); `goods_trade.cpp:592-601`, `food_trade.cpp:1157-1168` | Demurrage: `treasury::take_budget_money(buyer_city, demurrage)` e `settle_freight` -> origem (ON) ou comprador (OFF). `settle_transport_fee` OFF -> `ws_.transport_cash`, ON -> `origin.service_receive` | Manter ou direcionar ao dono do porto/frota: decisao aberta (secao 7) |
+| Capacidade fisica do embarque | `fleets.cpp` `route_demand` (168-218), `fleet_capacity_scale` (220-259), `fleet_reserve` (261-279), `fleet_release` (22-32); `arrival.cpp` `phase_arrival` (20-68) | `veiculos = ceil(tons / batch_capacity_tons)` por perna; combustivel `tons * km * fuel_per_ton_km`; escala `min(1, livre/necessario)`; navio reservado ate `arrival_day`; caminhao de porta no mesmo dia; `queue_today`/`missed_no_fleet`/`missed_no_fuel` | Capacidade da frota DONA por modal e classe de carga; roteamento/atribuicao deterministico do embarque a uma frota real |
+| Parametros por modal | `freight.cpp` `spec` (28-80): caminhao 25 t, navio 2000 t, aviao 20 t; tarifa/fuel/fleet cost re-ancorados (`freight_anchor.md` secao 4) | Tarifa unica por modal, sem classe de carga; tarifa + combustivel + uso da frota (`leg_unit_freight`); comida paga so tarifa no preco (`leg_unit_freight_food`) mas exige veiculo e combustivel | Comboio por tipo de carga (granel/conteiner/liquido/refrigerado): classe de carga do produto (dado declarado), capacidade e malha por classe |
+| Perna aerea | `freight.cpp` `kPlane` (67-69); `route_demand` case Plane (188-191); `fill_leg_status` (768-783) | ModeSpec pronto e tarifado; **nenhuma perna aerea e emitida** (`make_leg` so e chamado com Truck/Ship em `goods_trade.cpp`, `food_trade.cpp`, `arbitrage.cpp`); `freight_anchor.md` secao 6 declara o limite | Decisao aberta: reintroduzir selecao por valor (perna real) ou parar de manter avioes/querosene sem uso (secao 7) |
+| Portos e cais | `ports.cpp` (`init_port_capacities`, `port_charge`, `port_budget_*`); `ports_2026.json`; `rework.json` `ports_day0`/`port_budget` | Capacidade t/dia real (PortWatch/UNCTAD derivada), fila/demurrage, teto por dois cais (B2), reserva de comida por cais | Usar os mesmos portos como escala/rota da frota real; sem porto novo inventado |
+| Teto legado de importacao por cidade | `sim_constants.h` `kTradeCapacityPerCapita = 0.001`; `goods_trade.cpp:350-353`, `food_trade.cpp` (room_ge) | Limite `pop * 0.001` t/dia de importacao por cidade, independente de frota/porto | Roadmap: "tetos arbitrarios (512 embarques/dia, 1 kg/hab/dia) morrem; capacidade = frota real". Reduzir/retirar so na leva de capacidade real (R8.2), com gate |
+| Status de rotas/pedidos | `status_cache.cpp` `build_orders` (286-329); `economy_sim.cpp` `fill_leg_status` (768-783); `get_trade_orders` (4319-4328) | Publica pedidos do dia: `from_city`/`to_city`, `good`, `amount`, `transit_hours`, `freight_cost`, `legs[]` com `mode`, `from_px`/`to_px`, `distance_km`, `load_tons`, `trips`, `transit_hours`, `cost`, `speed_kmh`, `batch_capacity_tons` | Status de frota/rota/comboio em leitura: dono, classe de carga, dia de saida/chegada, progresso; cliente desenha MultiMesh |
+| Visual de comboios | `core/economy/trade_convoys.gd` (cliente; `MAX_CONVOYS = 24`, A*, pool de nos, tween por `SECONDS_PER_DAY = 60`, modelos `truck/ship/plane.glb`); `game/main_game.gd` conecta `Economy.trade_orders_ready` | Enfileira, roteia e anima pedidos de comercio; teto de 24 visiveis; nao ha MultiMesh; nao ha ligacao com a frota | Fase separada R8.5: MultiMesh por classe de carga, interpolacao por dia a partir de status so leitura; zero escrita no nucleo |
+| Save | `sim_constants.h` `kSaveVersion = 49` no HEAD 04e0ac3e; `save_state.cpp` | Frota nacional persistida; `fleets` por nacao | Blocos aditivos por leva (frota entidade, contadores do perfil de credito, status) com migracao segura |
+
+**Resumo do que e so ModeSpec:** hoje o aviao inteiro e ModeSpec + reserva
+ociosa (`target_planes`, compra mensal de `cargo_plane`/`jet_fuel` quando ha
+folga alimentar), sem perna emitida. A tarifa `kPlane` de `freight_anchor.md`
+secao 4 e a que valera quando/quando o embarque aereo voltar; nao ha como medir
+frete aereo executado no digest porque nenhum `Leg` com `mode == "plane"` nasce.
+
+---
+
+## 2. Desenho da frota REAL
+
+### 2.1 Entidade frota e dono
+
+- **Frota = entidade com dono grupo** (`FleetEntity`, `Fleet` atual fica como
+  legado quando a flag esta OFF). Dono e um `Group` existente (F9): privado ou
+  estatal (`Group::state_owned`, campo ja existente). Nao se cria entidade de
+  caixa: **o caixa da frota e o caixa do grupo** (`Group::cash`, `Money`);
+  frota estatal usa o fluxo de lucro/prejuizo que ja existe
+  (`route_group_profit`: estatal -> orcamento do anfitriao; privado -> imposto
+  + dividendo) ou, se o dono for "state", o orcamento pelo mesmo caminho dos
+  demais ativos publicos. Decisao de estatal vs privada na partida: secao 7.
+- **Identidade deterministica:** `F-<group_id>-<serial>` (ou id estavel por
+  (grupo, nacao-base, indice)); ordem por indice de grupo, indice de frota,
+  indice de cidade. Sem sorteio.
+- **Estoque por modal:** caminhoes (`truck`), navios (`cargo_ship`), avioes
+  (`cargo_plane`) - os MESMOS bens de `goods.json`, 1 t = 1 veiculo, sem bem
+  novo inventado. Manutencao (diesel, `jet_fuel`, `spare_parts`, atrito,
+  `health`) segue o mecanismo F4/F0, so muda o bolso: sai do dono da frota e
+  nao do orcamento/private_pay generico.
+- **Ancora nos grupos existentes:** grupos sao criados por (nacao, setor)
+  (`promote_private_buildings_to_groups`, `investment.cpp:244-299`); o setor
+  `transport` ja existe nos produtos `truck`/`cargo_ship`/`cargo_plane`
+  (`goods.json` `sector: "transport"`, `recipes.json`), logo grupos do setor
+  `transport` ja sao o gancho natural de dono privado. Onde nao ha grupo/setor
+  no dado, a ausencia e declarada (status `null`/0 explicado), nao se cria
+  empresa fantasma com numero inventado.
+
+### 2.2 Capacidade por modal e tipo de carga (comboios por classe)
+
+- **Classes de carga (4, nomes do roadmap):** `bulk` (granel), `container`
+  (conteiner/general), `liquid` (liquido), `reefer` (refrigerado).
+- **Ausencia no dado:** `goods.json` nao tem campo de classe de carga (tem
+  `sector`, `kind`, `tier`, `food`). O R8 nao inventa o dado no carregador:
+  a classificacao e uma **tabela declarada de jogo** em
+  `data/definitions/economy/cargo_class.json` (novo arquivo de definicao,
+  com `source: "default de jogo (declarado)"` e nota por classe), mapeando
+  produto -> classe com defaults por `kind`/`sector` onde faltar e `"container"`
+  como fallback declarado para o que nao for classificado (ausencia explicita
+  no status `cargo_class_source = "declared_default"`). Ponto de calibragem
+  no gate R8.4; nenhum numero e dado observado.
+- **Veiculos por classe:** `ModeSpec` continua o piso fisico de toneladas por
+  lote (`batch_capacity_tons`); a classe entra como **fator declarado de
+  capacidade/utilizacao por veiculo** (default inicial declarado 1.0 para
+  `bulk`/`container`, menor para `liquid`/`reefer`, com ponto de calibragem
+  no gate R8.4) e como tipo visual do comboio (mesh). A classe de um lote de
+  embarque e a do produto; um veiculo alocado a uma classe nao serve uma
+  classe incompativel na mesma viagem (sem conversao instantanea; troca de
+  classe e em porto/cidade com a mesma regra de `phase_fleet`).
+  - Navio graneleiro/liquido/conteiner/reefer: mesmo `cargo_ship` do
+    mercado; a diferenca e a configuracao declarada da frota (alocacao de
+    veiculos por classe), nao um bem novo.
+  - Caminhao: `truck` cobre granel/conteiner; `liquid`/`reefer` exigem
+    configuracao declarada (tanque/frio) com fator proprio. Se o dado nao
+    existir, a classe fica disponivel so onde houver veiculo configurado
+    (status declara `unsupported` em vez de inventar capacidade).
+- **Reserva/liberacao:** a mecanica de `route_demand`/`fleet_capacity_scale`/
+  `fleet_reserve`/`fleet_release` e preservada; muda o sujeito: em vez de
+  `ws_.fleets[nacao]`, consulta-se a frota DONA candidata (regra de escolha
+  determinista na secao 2.3) com capacidade livre por (modal, classe).
+
+### 2.3 Rota, escala e atribuicao
+
+- **Geometria e portos: os existentes.** Mesma massa de terra = caminhao
+  direto; entre massas = caminhao cidade->porto nacional mais proximo
+  (`city_port`), navio porto->porto, caminhao porto->cidade. `Port` de
+  `ports_2026.json`, capacidade/cais/demurrage do B2 intactos; nenhum porto
+  novo e nenhuma rota artificial.
+- **Escala da frota real:** a perna do navio e uma travessia porto->porto;
+  o porto e a escala (cais de origem/destino com orcamento B2). Escalas
+  intermediarias (hub/transbordo) ficam fora desta leva (futuro declarado).
+- **Dono do embarque:** default declarado de jogo (calibravel; secao 7):
+  o frete e contratado de uma frota real da **nacao vendedora** (a mesma do
+  R3b atual), escolhida deterministicamente entre as frotas com capacidade
+  livre na classe: maior capacidade livre, desempate por id da frota. Se
+  nenhuma frota da nacao vendedora serve, o lote enfileira
+  (`queue_today`/`missed_no_fleet`) como hoje - o dono de fora/terceiro e
+  pergunta aberta. O comprador nunca "pega emprestado" dinheiro: ele paga
+  o frete ao dono que transportou.
+- **Aquisicao e baixa de veiculos (investimento do grupo, nunca sistema
+  paralelo):**
+  - **Compra:** o grupo dono decide comprar `truck`/`cargo_ship`/
+    `cargo_plane` do mercado (mesmo `fleet_buy_core` adaptado ao bolso do
+    grupo: `Group::spendable_cash()`/`Group::pay_cash`, mesmo padrao de
+    `industry_owner_cash`/reabertura), com orcamento por mes
+    (`kFleetBudgetShare` como ponto de calibragem) e demanda desejada no
+    mercado da cidade-base (sinal para a IA produzir/importar, como hoje).
+  - **Credito:** perfil **"frota"** do modulo unico de credito
+    (`seasonal_credit.md` secao 11.1): usa `bank::lend`, `Group::debt`/
+    `debt_claims`, `choose_credit_bank`, `credit_limit_for_capacity`,
+    `capacity()`, o MESMO servicing (`bank_period.cpp`), o MESMO
+    `policy.default_days` e a MESMA resolucao C6. Nada de banco, claim,
+    amortizador ou contador de divida paralelo. Elegibilidade e
+    dimensionamento declarados no perfil (ex.: compra comprovada por decisao
+    de investimento + demanda de frete ociosa + teto do tomador
+    `credit_limit_for_capacity`; atribuicao em contadores
+    `credit_fleet_*` como `credit_reopen_*`/`credit_season_*`).
+  - **Baixa/sucata:** venda de volta ao mercado (estoque de `truck`/
+    `cargo_ship`/`cargo_plane` na cidade-base) ou sucata pelo desconto ja
+    existente (`crisis.auction_discount`, 30%, reuso declarado; a flag
+    `demolition_scrap` da R6 nao e dobrada). Receita vai ao caixa do grupo.
+  - **Atrito/manutencao:** o `phase_fleet` mensal (pecas, `health`,
+    `kFleetAttritionMonth`) passa a ser do dono (compra de pecas/combustivel
+    do caixa do grupo); sem pecas, `health` cai e a capacidade efetiva
+    encolhe como hoje.
+
+### 2.4 Frete pago ao DONO da frota (receita do grupo, nao sumidouro)
+
+- **Fluxo:** o comprador ja debita o frete por `split_trade_payment` (um
+  `Money` quantizado uma vez, `goods_trade.cpp:455-486`,
+  `food_trade.cpp:980-1024`, `arbitrage.cpp`). Com a flag do R8.3 ON,
+  `settle_freight` credita o **dono da frota que transportou**:
+  `owner_group.cash += freight` (grupo existente), registra
+  `owner_group.fleet_freight_total += freight` e o contador por frota, e
+  mantem `bop::note_ca` (servico de transporte) e `r3.note_freight_owner`
+  apontando para o dono real (cidade-base/nacao do grupo). O credito NUNCA
+  e um sumidouro: e a receita do grupo, soma-zero com o debito do pagador.
+- **Soma-zero entre bolsos:** o pagador (pool privado do comprador, via
+  `trade_firm_pay`, ou orcamento/poupanca conforme o caso ja existente)
+  debita; o dono recebe o MESMO valor. A origem do frete nao e mais a regiao
+  de origem do bem por padrao - o bem pode sair de A e o frete ir para a
+  transportadora B (dono da frota), que e o ponto do R8.
+- **Custo operacional no mesmo bolso:** combustivel, pecas, manutencao e
+  compra de veiculos saem do caixa do grupo dono (secao 2.3). O grupo que
+  nao cobre o custo nao mantem a frota: vende/sucata, ou cai no servico de
+  credito existente (sem subsidio implicito).
+- **Fora do bolso do dono nesta leva:** `settle_transport_fee` (taxa de
+  acesso da regiao) e demurrage continuam como estao (origem/comprador)
+  ate decisao do dono (secao 7). Nao se muda um fluxo de dinheiro sem
+  decisao explicita.
+
+---
+
+## 3. Fronteira economica
+
+**Invariantes rigidas (todas as levas):**
+
+- **I1 Dinheiro conservado.** Todo fluxo e transferencia entre contas que
+  entram em `money_total`/`money_total_ticks` (`Group::cash`,
+  `City::private_cash`/sub-saldos, `government_budget`, `Bank`). Nenhuma
+  folha nova de dinheiro fica fora do manifesto e do `audit_money_ticks`.
+  Credito da frota cria/destroi como o modulo unico (M1 documentado em
+  `bank_money_today`/`bank_money_delta_total`, amortizacao pela mesma porta
+  caixa->deposito).
+- **I2 Dinheiro so em `Money`/ticks.** Campos monetarios novos (frete por
+  frota, receita/custo total do dono, contadores `credit_fleet_*`, capex/
+  sucata) sao `Money`; quantiza-se UMA vez por fluxo e move-se o MESMO valor
+  para a contraparte (`port_to_money`/`split_largest_remainder`). Tarifa,
+  capacidade, saude e preco de veiculo (nao-caixa) continuam `double`.
+- **I3 Determinismo.** Zero RNG novo no nucleo. Ordem por indice de grupo,
+  indice de frota, indice de cidade, id de lote; desempate lexicografico.
+  Teste 1 vs 8 threads identicos no que for paralelo; fases de frota no laco
+  serial de cidade como `phase_fleet` hoje.
+- **I4 Modulo unico de credito.** O perfil frota usa `bank::lend`,
+  `BankLoan`/claims, `offer_rate`/`capacity`, servicing e calote existentes.
+  Proibido caminho de credito paralelo por setor.
+- **I5 Sem caixa paralelo.** A frota nao tem caixa proprio: o dinheiro mora
+  em `Group::cash` (privado/estatal) ou no orcamento no caminho publico
+  legado (OFF). Nao se cria banco, cofre ou claim de frota.
+- **I6 Agregacao honesta.** Onde nao ha dado (classe de carga, grupo dono,
+  avio sem perna, cidade sem porto) o status declara ausencia (`null`/0
+  explicado, `cargo_class_source`), nunca numero inventado.
+- **I7 Save aditivo.** `kSaveVersion` atual e 49 (HEAD 04e0ac3e). Cada leva
+  que persistir estado sobe a versao em 1 e migra save anterior com default
+  seguro. Com a flag OFF nenhum bloco novo e serializado; o byte do save
+  difere no maximo no cabecalho de versao (decisao declarada no gate, como
+  o R7.1). Campos derivados (status, metricas) nao vao ao save.
+- **I8 Flags default OFF.** Toda leva nasce atras de flag em
+  `data/definitions/economy/rework.json` (nomes na secao 5), lida pelo
+  loader existente (`definitions_loader.cpp`). OFF reproduz o caminho atual
+  byte a byte (hash de trajetoria identico). Flip e decisao do dono.
+- **I9 Comida primeiro.** Nenhuma decisao de compra/credito de frota toca a
+  reserva de comida; a ordem do orcamento publico/privado existente para
+  alimento continua acima da reposicao de frota (o `phase_fleet` de hoje ja
+  corta reposicao quando `!nation_food_secure`).
+
+**Fronteira contabil (manifesto `money_paths.json` v2, fechado) e espelho
+compilado `money_io.cpp` (`money_paths_complete`):** folhas novas propostas,
+listadas NOMINALMENTE (os nomes exatos sao fechados na implementacao da leva
+que os cria, e a leva atualiza `money_paths.json` E o espelho compilado no
+mesmo commit; folha fora do manifesto e erro do save):
+
+| folha proposta | role | storage | leva | observacao |
+| --- | --- | --- | --- | --- |
+| `groups[*].fleet_freight_total` | stat | ticks | R8.3 | receita acumulada de frete do dono |
+| `groups[*].fleet_freight_today` | stat | ticks | R8.3 | frete recebido no dia |
+| `groups[*].fleet_cost_total` | stat | ticks | R8.2 | combustivel, pecas, manutencao |
+| `groups[*].fleet_capex_total` | stat | ticks | R8.2 | compra de veiculos |
+| `groups[*].fleet_scrap_total` | stat | ticks | R8.2 | baixa/sucata |
+| `groups[*].fleet_credit_total` | stat | ticks | R8.2 | principal do perfil frota concedido |
+| `groups[*].fleet_credit_outstanding` | stat | ticks | R8.2 | principal do perfil frota em aberto |
+| `groups[*].fleet_credit_today` | stat | ticks | R8.2 | concedido no dia (earmark) |
+| `fleets[*].freight_total` | stat | ticks | R8.3 | receita por frota (agregado a partir do dono) |
+| `fleets[*].freight_today` | stat | ticks | R8.3 | frete do dia por frota |
+| `fleets[*].opex_total` | stat | ticks | R8.2 | custo operacional por frota |
+| `fleets[*].capex_total` | stat | ticks | R8.2 | compra por frota |
+| `fleet.freight_paid_total` | stat | ticks | R8.3 | acumulador do mundo (espelho de medicao, nao caixa) |
+| `fleet.credit_granted` | stat | ticks | R8.2 | concedido do perfil frota no mundo |
+| `fleet.credit_repaid` | stat | ticks | R8.2 | amortizado do perfil frota |
+| `fleet.credit_defaults` | stat | ticks | R8.2 | defaults do perfil frota (contador em `units`/memo se nao monetario) |
+
+Regras de escrita do manifesto:
+
+- Nenhuma folha `cash` nova: `group.cash` ja e `cash`/ticks, `bank`/`city`/
+  `government_budget` ja estao no manifesto. Se alguma leva precisar de
+  caixa novo (nao e o desenho), isso e erro de arquitetura, nao folha nova.
+- `fleet.credit_defaults` e contador: se for so contagem, entra como `stat`/
+  `units` com `why: "report"` (nao e dinheiro); a decisao final do `role` e
+  do implementador da leva contra `money_io.h` (o teste
+  `money_paths_complete` reprova divergencia JSON x espelho).
+- `ws_.freight_owner_activity` (hoje mapa double em memoria, limpo no load)
+  nao e folha salva; nao entra no manifesto.
+- As chaves de status da secao 2/4 sao leitura (`units` no JSON, nao dinheiro)
+  e nao substituem folha de caixa.
+
+---
+
+## 4. Visual (fase separada, so leitura)
+
+- **Contrato de leitura.** O nucleo publica no status (`get_trade_orders`
+  existente, chaves aditivas SO com a flag `rework.fleet_visual` ON; OFF nao
+  cria chave nenhuma) um bloco por rota/comboio real:
+  - identidade do lote (`order_id`/serial deterministico), dono da frota
+    (`group_id`, `nation`), `mode` (`truck`/`ship`/`plane`), `cargo_class`,
+    `product`, `amount`, `trips`;
+  - pernas com `from_px`/`to_px` (ja publicados em `Leg`), `distance_km`,
+    `transit_hours`, e `depart_day`/`arrive_day` inteiros em dias de jogo
+    (o `Shipment` ja guarda `arrival_day`; `depart_day` e o dia do embarque);
+  - estado: `state = "transit"`, `progress` opcional entre 0..1 no dia
+    publicado, ou ausencia declarada quando o dia de fim nao existe.
+- **Regra zero-efeito.** O bloco visual e 100% leitura: nao participa de
+  `money_total`, nao muda decisao, nao vai ao save, nao e escrito pelo
+  cliente. A flag e lida so pelo status/cliente; o nucleo nao processa nada
+  diferente por causa dela (gate: trajetoria identica ON x OFF).
+- **MultiMesh no Godot (R8.5):** o cliente substitui o pool de nos por
+  instancias de `MultiMesh` por (classe de carga x modal): 1 mesh por tipo
+  de carga (granel/conteiner/liquido/refrigerado) e por modal fisico
+  (caminhao/navio/aviao), instanciado em `MultiMeshInstance3D`; a
+  transformacao de cada instancia e interpolada **por dia** (posicao ao
+  longo da perna usando `from_px`/`to_px` e `progress`/`depart_day`/
+  `arrive_day`, com relogio visual local do cliente como em
+  `trade_convoys.gd`). Sem A* por comboio visivel no caminho quente (o
+  status ja traz os pontos das pernas); roteamento por malha pode ficar como
+  fallback de polimento, nao como dependencia da simulacao.
+- **Teto visual.** O `MAX_CONVOYS = 24` vira orcamento de instancias do
+  MultiMesh (LOD): o excedente nao some da economia; agrega/omite so o
+  desenho. A economia NUNCA depende do numero de instancias desenhadas.
+- **Sem asset/inventario visual nesta tarefa:** nenhum `.glb`, cena, HUD,
+  shader ou i18n e editado aqui; o R8.5 e a unica leva que toca o cliente
+  Godot e fica fora do escopo do nucleo/economia.
+
+---
+
+## 5. Sub-levas (cada uma com flag default OFF, escopo curto, testes e gate)
+
+Flags em `data/definitions/economy/rework.json` (todas default `false`, com
+nota declarada) e lidas pelo loader existente; cada leva so muda regra com
+gate. Ordem e dependencia:
+
+| Leva | Conteudo | Flag | Depende de | Save |
+| --- | --- | --- | --- | --- |
+| R8.0 | Diagnostico de leitura: inventario da frota real x derivada, dono candidato (grupos), mapeamento de classe de carga, frete atual x dono real, contagem de lotes por modal/classe. Zero regra | `rework.fleet_diag` | - | sem bump (so leitura) |
+| R8.1 | Entidade frota com dono grupo (privado/estatal), inventario por modal, migracao da frota nacional derivada para frotas de grupos; capacidade ainda nao decide embarque (sombra) | `rework.fleet_entities` | R8.0 | v50 |
+| R8.2 | Capacidade real da frota dona no embarque (`route_demand`/`fleet_capacity_scale`/reserva por frota), aquisicao/baixa de veiculos como investimento do grupo (caixa + perfil frota no modulo unico de credito), custo operacional no dono; teto legado `kTradeCapacityPerCapita` so e tocado se o gate mandar | `rework.fleet_capacity` | R8.1 | v51 |
+| R8.3 | Frete pago ao DONO da frota (`settle_freight` -> grupo dono), BoP preservado, contadores/status e folhas novas no manifesto | `rework.fleet_freight` | R8.2 | v52 |
+| R8.4 | Comboio por tipo de carga: `cargo_class.json` declarado, alocacao/capacidade por classe (granel/conteiner/liquido/refrigerado), status por classe; nenhuma classe suportada e ausencia declarada | `rework.fleet_cargo_class` | R8.2 | v53 |
+| R8.5 | Visual so leitura: status de rota/comboio (dono, classe, dias, progresso) + cliente MultiMesh por classe/modal; zero efeito na simulacao | `rework.fleet_visual` | R8.3, R8.4 | sem bump |
+
+### R8.0 Diagnostico (zero regra)
+
+- **Escopo:** funcoes derivadas na publicacao/status (sem tocar fases de
+  comercio/frota): por nacao/grupo `fleet_vehicles_by_mode`,
+  `fleet_capacity_tons_day_by_mode`, `fleet_derived_vs_owned`,
+  `freight_paid_to_origin_total`, `freight_lots_by_mode_class`,
+  `cargo_class_source` (`declared_default`/`missing`), `air_legs_emitted`
+  (hoje declaradamente 0). Nenhuma escrita em estado, save ou dinheiro.
+- **Testes:** `economy_integration_test.gd`/`population_demo_test.gd`
+  (chaves aditivas com flag ON; ausencia com OFF); caso C++ de derivacao
+  puro; `air_legs_emitted == 0` num cenario com avioes comprados (prova a
+  lacuna declarada, nao inventa perna).
+- **Gate:** 10 d OFF `trajectory_sha256` e save **identicos** ao pai (nenhum
+  estado persistido novo); OFF sem chave nova de status; ON so leitura.
+
+### R8.1 Entidade frota com dono (migracao em sombra)
+
+- **Escopo:** `FleetEntity` (dono `group_id`, nacao-base, veiculos por modal,
+  `health`, estoque de pecas/combustivel, base/cidade) persistida; migracao
+  ON do save/novo jogo: a frota derivada de `init_fleets` e repartida entre
+  grupos existentes da nacao (preferir `sector == "transport"`; sem grupo,
+  criar/atribuir ao dono estatal declarado como o `state_owned` existente,
+  sem inventar empresa com numero); `phase_fleet` ON passa a operar por
+  frota/entidade (compra de combustivel/pecas/atrito no dono) mas
+  `fleet_capacity_scale` continua lendo o agregado nacional (sombra: forca
+  `sum(feet_entidades) == nacional` no momento da migracao). Frete ainda
+  pela regra atual (R3b). `fleet_diag` continua util.
+- **Testes (C++ unitarios):** soma de veiculos por modal das entidades igual
+  ao agregado nacional na migracao; dono sempre grupo existente (ou estatal
+  declarado, com motivo); save round-trip bit-exato; load de save antigo
+  semeia de forma determinista; sem RNG (diff + 100x mesmo estado = mesmo
+  resultado); 1 vs 8 threads identicos.
+- **Gate:** 10 d OFF `trajectory_sha256` identico ao pai; 10 d ON: 0
+  violacoes de conservacao, 0 travados, falencias/comida na tolerancia,
+  `sum(veiculos por frota) == frota nacional do OFF` no d1; status publica
+  as entidades e o dono; nenhuma mudanca de frete ou de volume de comercio
+  esperada (sombra) - desvio > tolerancia reprova.
+
+### R8.2 Capacidade real + investimento/aquisicao + credito da frota
+
+- **Escopo:** embarque escolhe frota DONA real (secao 2.3, determinista),
+  capacidade por (modal, classe) com `health`/`busy`/combustivel do dono;
+  `fleet_reserve`/`fleet_release`/`Shipment` guardam `fleet_id` (aditivo);
+  aquisicao de `truck`/`cargo_ship`/`cargo_plane` e pecas/combustivel pelo
+  caixa do grupo (`pay_cash`/`spendable_cash`), baixa (venda ao mercado ou
+  sucata pelo desconto existente `crisis.auction_discount`); perfil "frota"
+  no modulo unico de credito (`bank::lend`, `credit_limit_for_capacity`,
+  `credit_fleet_*`, mesma amortizacao/calote); `phase_fleet` passa a operar
+  no dono. `kTradeCapacityPerCapita` so muda se o gate 10 d ON mostrar que
+  ainda e o gargalo (decisao declarada no doc da leva).
+- **Testes (C++ unitarios):** escolha de frota determinista (ordem/desempate
+  por id); capacidade parcial proporcional e fila/motivo (`no_fleet`/
+  `no_fuel`) contabilizados na frota certa; custo de combustivel/pecas sai
+  do grupo dono e o vendedor recebe o mesmo `Money`; compra integral respeita
+  `spendable_cash` e o earmark do credito do dia; credito da frota usa
+  `bank::lend` (identity `sum fleet claims <= bank.loans`, `equity`/
+  `capacity` sem caso especial, `credit_fleet_outstanding` cai com a mesma
+  amortizacao, calote em `policy.default_days` -> `writeoffs`/`defaults`);
+  baixa conserva dinheiro; save round-trip; sem RNG; threads 1/8 iguais.
+- **Gate:** 10 d OFF byte-igual; 10 d ON: 0 violacoes de conservacao, 0
+  travados, comida/falencias sem regressao; status publica inventario e
+  creditos por frota; volume transportado nao cai alem da tolerancia
+  declarada (o frete ja limita por frota hoje, mudar o sujeito nao pode
+  encolher o comercio por bug); 90 d ON registra compra/baixa/credito e a
+  fatia da frota que nao cobre custo; M1 do perfil dentro do teto declarado
+  no doc da leva.
+
+### R8.3 Frete pago ao dono da frota
+
+- **Escopo:** `settle_freight` com `rework.fleet_freight` ON credita
+  `owner_group.cash` (`Money` quantizado UMA vez, o mesmo do debito),
+  registra contadores `fleet_freight_*` e `fleet.freight_paid_total`, mantem
+  `bop::note_ca` e `r3.note_freight_owner` com o dono real; `cities[*].freight_revenue`
+  continua sendo leitura historica (so incrementa no caminho OFF; com ON o
+  status le as chaves novas do dono); demurrage/`settle_transport_fee`
+  inalterados nesta leva (secao 7); manifesto `money_paths.json` + espelho
+  `money_io.cpp` com as folhas nominais da secao 3; `credit_fleet_*` segue
+  no grupo. Grupo estatal usa o roteamento existente (`state_owned` ->
+  orcamento do anfitriao) ou o caixa do grupo conforme o dono do R8.1.
+- **Testes (C++ unitarios):** comprador paga X, dono recebe exatamente X
+  (soma-zero); destino e o dono da frota que consta no `Shipment`, nao a
+  origem; OFF = credito a origem (R3b) identico; BoP CA de servico
+  preservado (cross-border exporta servico da nacao do dono); manifesto
+  JSON == espelho compilado (`money_paths_complete`); save round-trip com
+  campos `Money`; sem RNG; threads 1/8 iguais.
+- **Gate:** 10 d OFF byte-igual ao pai; 10 d ON: 0 violacoes de conservacao,
+  `fleet.freight_paid_total == soma(fleet_freight_total) == soma(creditos de
+  frete)` no run; 0 falencias novas ligadas a frete; comida sem regressao;
+  90 d ON registra a receita de frete por dono/frota e a relacao
+  frete/custo do transporte (o dono dono de frota tem receita real, nao
+  sumidouro); `money_paths_complete` verde.
+
+### R8.4 Comboios por tipo de carga
+
+- **Escopo:** `data/definitions/economy/cargo_class.json` (declarado, com
+  fonte/nota) e leitura no loader; classe do produto por lote; capacidade e
+  reserva por (modal, classe) com fator declarado; alocacao de veiculos por
+  classe; status por classe (`fleet_by_class`, `lots_by_class`,
+  `cargo_class_source`); classes sem veiculo configurado = `unsupported`
+  declarado; `freight_anchor`/`ModeSpec` nao sao re-ancorados aqui (tarifa
+  continua a de `freight.cpp`; fator de classe e ponto de calibragem
+  separado).
+- **Testes:** loader le `cargo_class.json` (produto ausente -> `container`
+  declarado com `source = "declared_default"`; arquivo ausente -> ausencia
+  declarada, sem fallback silencioso); lote de granel nao ocupa veiculo
+  `liquid`; `unsupported` nao inventa capacidade; determinismo da alocacao
+  por classe (ordem/id); save round-trip das capacidades/busy por classe;
+  sem RNG; threads 1/8 iguais.
+- **Gate:** 10 d OFF byte-igual; 10 d ON: conservacao 0, 0 travados, volume
+  por classe publicado e somando o total transportado; nenhuma classe some
+  do comercio sem motivo medido (status explica `unsupported`/classe
+  declarada); 90 d ON: participacao por classe reportada e calibragem do
+  fator; sem regressao de comida/falencias.
+
+### R8.5 Visual do comercio (so leitura, MultiMesh)
+
+- **Escopo:** status aditivo por rota/comboio (secao 4) SO com a flag
+  `rework.fleet_visual` ON; zero estado persistido, zero escrita no nucleo
+  (a flag e lida na publicacao/cliente); cliente Godot (fora de
+  `core/economy` e de `ui/`; em `core/economy/trade_convoys.gd`/mapa, a
+  definir no doc da leva) troca os nos por `MultiMeshInstance3D` por
+  (classe x modal), com mesh por tipo de carga, interpolacao por dia via
+  `depart_day`/`arrive_day`/`progress`/pontos das pernas; `MAX_CONVOYS`
+  vira orcamento de instancias. Sem alterar cena/HUD/i18n/asset nesta
+  tarefa.
+- **Testes:** teste C++ de publicacao: ON expoe as chaves novas, OFF nao
+  cria chave nenhuma; trajetoria/digest do mundo identicos com a flag ON e
+  OFF (prova zero efeito); teste GDScript/headless do cliente consumindo o
+  dicionario (sem Godot nesta tarefa; declarado no doc da leva) e captura
+  visual (`ui_capture`/captura de mapa) no gate da leva de visual.
+- **Gate:** OFF `trajectory_sha256` + save identicos ao pai; ON
+  `trajectory_sha256` identico ao OFF (visual nao muda a economia); captura
+  do mapa mostrando MultiMesh por classe nos modos existentes; orcamento de
+  instancias respeitado.
+
+---
+
+## 6. Criterios de aceite mensuraveis por sub-leva + itens de observacao
+
+| Criterio | Metrica | Alvo (declarado) | Onde mede |
+| --- | --- | --- | --- |
+| OFF = mundo atual | `trajectory_sha256` e status (sem chaves novas) | identico ao commit pai em cada leva; save identico no R8.0 e com diferenca declarada so no cabecalho de versao a partir do R8.1 | 10 d OFF de cada leva |
+| Conservacao de dinheiro | `invariant_violations`, drift do harness | 0 violacoes; residuo dentro da tolerancia do harness (1e-3 / 1e-12) | 10/90 d ON |
+| Determinismo | 1 thread vs 8 threads; repeticao de alocacao de frota | iguais byte a byte; sem RNG no diff do nucleo | unit + 10 d |
+| Frota com dono | soma de veiculos das entidades == frota nacional migrada; dono valido | igual no d1; dono grupo existente/estatal declarado; 0 frota orfa | R8.1 unit + 10 d |
+| Capacidade real | lotes por frota certa; fila/motivo por frota; `kTradeCapacityPerCapita` | 100% dos lotes atribuidos a uma frota real (ou fila explicada); inventario/custo do dono coincide | R8.2 unit + 10/90 d |
+| Investimento/aquisicao | compra/baixa ate `spendable_cash`; earmark do dia; credito pelo modulo unico | caixa nao negativa; `sum fleet claims <= bank.loans`; servicing/calote identicos; M1 dentro do teto declarado | R8.2 unit + 10/90 d |
+| Frete ao dono | `fleet.freight_paid_total == soma(dono)`; soma-zero | igual no run; 0 credito a sumidouro; BoP preservado; `money_paths_complete` verde | R8.3 unit + 10/90 d |
+| Tipo de carga | `cargo_class.json` carregado; classe do lote; `unsupported` declarado | 100% dos produtos classificados (declarado) ou ausencia explicita; soma por classe == total transportado | R8.4 unit + 10/90 d |
+| Visual so leitura | trajetoria ON visual == OFF; chaves ON/OFF | identico; OFF sem chave; Mesh/instancias por classe no mapa | R8.5 unit + captura |
+| Sem regressao | comida, falencias, construcao, perf | comida na tolerancia do baseline; falencias <= baseline; sem estouro de perf (p95 do tick dentro do orcamento de release) | 90/365 d ON |
+| Aereo | `air_legs_emitted` | **0 declarado** enquanto a perna aerea nao voltar; status explica `unsupported`; sem compra oculta de aviao/querosene sem uso se o dono decidir o corte | R8.0/status + 10 d |
+
+**Itens de observacao (registrar, nao afirmar):**
+
+1. `freight_anchor.md` secao 6: o aviao continua ModeSpec sem perna; nao se
+   afirma participacao aerea nem economia aerea ate uma leva futura que
+   reintroduza selecao por valor.
+2. O teto legado `kTradeCapacityPerCapita` (0.001 t/hab/dia) pode continuar
+   como gargalo depois do R8.2; o gate registra se `queue_today` por frota
+   ou o teto legado limita - nao se remove por suposicao.
+3. O `duplo bolso` do OFF (publico paga a frota, privado da origem recebe o
+   frete) e o ponto exato que o R8.3 corrige: com ON o dono paga o custo e
+   recebe o frete; medir o saldo do dono (receita x custo) no 90 d.
+4. Grupos existentes sao por (nacao, setor) em blocos (`kGroupChunkAssets`);
+   a frota pode nascer pulverizada em varios grupos do setor `transport`;
+   reportar a distribuicao, sem consolidar grupos por conveniencia.
+5. O cliente visual nao pode ser fonte de verdade de capacidade/comercio;
+   `trade_orders` ganha campos so leitura e o MultiMesh e descartavel.
+6. Custo de contexto: 6 flags novas; cada leva isolada com QA antes do flip
+   e a proxima so comeca com a anterior aprovada (OFF byte-identico).
+
+---
+
+## 7. Perguntas abertas para o dono decidir
+
+1. **Granularidade: navio individual ou pool por rota?** Frota como pool
+   por (dono, modal, classe) com capacidade t/dia agregada (mais simples,
+   barato e deterministico) ou cada navio/caminhao como ativo rastreavel
+   (permite viagem/posicao/escala individual, custo de estado e de IA maior)?
+   Recomendacao de desenho: pool por (dono, modal, classe) no R8.1-R8.4,
+   deixando o veiculo individual como visual/progresso no R8.5 se o dono
+   quiser.
+2. **Estatal vs privada na partida:** a frota inicial migrada da derivada
+   vira grupo(s) privado(s) do setor `transport` (se existirem) ou grupo
+   estatal (`state_owned`)? Ou estado numa nacao e privado noutra? Onde nao
+   houver grupo/setor, qual dono inicial?
+3. **Preco do frete: regulado ou de mercado?** Manter a tarifa regulada por
+   `ModeSpec` (`freight.cpp`/`freight_anchor.md`, sem margem do dono) ou
+   deixar o dono cobrar margem/preco por rota escassez (mercado de frete,
+   com risco de subir o CIF e a inflacao de comida)? A tarifa continua
+   paga pelo comprador via `split_trade_payment`; o que muda e se o preco e
+   tabelado ou formado por oferta/demanda de capacidade.
+4. **Dono do freteiro:** frota da nacao VENDEDORA (default declarado deste
+   documento), do comprador, ou transportadora terceira (terceiro
+   arbitrado por preco/capacidade)? E possivel comprador contratar frota
+   estrangeira?
+5. **Demurrage e taxa de acesso:** com dono da frota, `settle_transport_fee`
+   (taxa de acesso da regiao) e demurrage continuam no destino atual
+   (origem/comprador/cais) ou passam ao dono do porto/frota? Nao mudar sem
+   decisao (secao 2.4).
+6. **Tipo de carga:** confirmar as 4 classes (granel/conteiner/liquido/
+   refrigerado) e o fallback `container`; aceitar `cargo_class.json`
+   declarado como default de jogo (o dado `goods.json` nao tem classe), ou
+   o dono prefere encomendar dado/fonte (ex.: classe por produto em outra
+   base)?
+7. **Aereo:** (a) reintroduzir a perna aerea (selecao por valor, tarifa
+   `kPlane` ja ancorada) em uma leva R8.x; ou (b) so parar de manter/compra
+   avioes e querosene sem demanda ate a perna voltar; ou (c) manter como
+   esta? Lembrar: hoje `air_legs_emitted == 0` e a compra mensal de
+   `cargo_plane`/`jet_fuel` segue quando ha folga alimentar.
+8. **Credito da frota:** o perfil "frota" entra no R8.2 (mesmo modulo
+   unico, com teto/tomador declarados) ou a aquisicao nasce so a vista no
+   caixa do grupo e o credito fica para uma leva seguinte? E quem e o
+   tomador quando o dono e estatal (grupo `state_owned` ou orcamento)?
+9. **Visual (R8.5):** o MultiMesh substitui `trade_convoys.gd` por flag ou
+   convive com o comboio atual? Onde desenhar (o mesmo mapa 3D do
+   `map/`) e quem e dono da leva (world-3d/ui-ux) depois deste desenho?
+10. **Escalas/hubs:** ficam para depois (rota direta porto->porto do B2),
+    ou o dono quer escala intermediaria ja no R8.3? Este documento assume
+    rota direta (portos e geometria atuais).
+
+---
+
+## 8. Riscos e mitigacoes
+
+| Risco | Por que | Mitigacao no desenho |
+| --- | --- | --- |
+| Duplicar sistema de credito | tentacao de criar caixa/claim de frota | I4/I5: perfil no modulo unico (`bank::lend`/claims/servicing/calote), sem caixa paralelo; `money_paths_complete` no gate |
+| Frota so no papel (sombra nunca sai) | R8.1 mantem capacidade agregada | gate R8.1 exige igualdade na migracao; R8.2 troca o sujeito e mede volume/atribuicao |
+| Comercio encolhe por atribuicao errada | frota escolhida sem capacidade ou dono sem caixa | regra determinista por capacidade livre; fila explicada por motivo; 10/90 d ON compara volume |
+| Teto legado mascara a frota | `kTradeCapacityPerCapita` ainda limita importacao | observacao 6.2; so tocar no R8.2 se o gate mostrar |
+| Aereo fantasma | ModeSpec sem perna e compra ociosa | R8.0 mede `air_legs_emitted == 0`; pergunta aberta 7 |
+| Dinheiro fora do manifesto | contadores novos de frete/credito | folhas nominais na secao 3; JSON + espelho compilado no mesmo commit; teste `money_paths_complete` |
+| Save quebrado | entidades/contadores novos | I7: bloco aditivo, bump por leva que persiste, OFF nao serializa bloco; round-trip no gate |
+| Visual vira fonte de verdade | cliente hoje le pedidos e roteia por A* | secao 4: status so leitura, zero escrita, trajetoria identica ON/OFF no gate |
+| Classe de carga inventada | `goods.json` nao tem classe | `cargo_class.json` declarado com `source` e fallback explicito; ausencia declarada no status |
+| Flags demais / custo de contexto | 6 flags novas | cada leva curta com flag propria, gate proprio, QA independente antes do flip |
+
+---
+
+## 9. O que NAO entra nesta leva (futuro declarado)
+
+- **Sistema de credito paralelo, banco/claim/amortizador de frota.**
+  Proibido pelo modulo unico (`seasonal_credit.md` secao 11.1).
+- **Reintroducao da perna aerea** (selecao por valor / `air_route_allowed`).
+  Fica para decisao do dono (secao 7) e, se aprovada, leva propria.
+- **Escalas/hubs intermediarios, blocos/acordos de passagem, leilao de
+  rotas, seguro maritimo, frete de terceiros com arbitragem.** Futuro.
+- **Mercado de frete com formacao de preco propria** (preco por rota/
+  escassez) - se aprovado na pergunta 3, vira leva politica separada.
+- **Veiculo individual rastreavel por posicao na simulacao** (granularidade
+  navio a navio) - pergunta 1; visual MultiMesh e so leitura.
+- **UI/HUD/telas/i18n/`decisions.json`, assets visuais novos.** Fora do
+  escopo deste documento; o R8.5 e so leitura no cliente e sera documentado
+  na propria leva.
+
+---
+
+## 10. Registro de testes
+
+Nenhum teste executado agora: tarefa exclusivamente documental (um arquivo
+novo em `docs/economy/`). Os testes de cada leva estao listados na secao 5 e
+devem ser rodados apenas no escopo da leva correspondente quando ela for
+implementada (headless `economy_integration_test.gd`, `economy_ai_test.gd`,
+`population_demo_test.gd`, `economy_long_run_test.gd` para as de longo prazo,
+e o teste C++ `money_paths_complete` sempre que o manifesto mudar).
