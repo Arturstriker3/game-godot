@@ -2004,6 +2004,13 @@ struct WorldState {
 	// `housing_price_to_income` refletem o preco derivado. OFF = preco legado
 	// `rent*12/kUrbanCapRate` e status sem as chaves novas.
 	bool housing_market = false;
+	// R7.3 etapa 1 (rework.housing_credit, default false): venda a vista
+	// FIRM -> HOUSEHOLD, posse por unidade/tier e save v50. Exige
+	// `housing_rating` E `housing_market` ligadas; sem elas a flag e' tratada
+	// como desligada e o motivo vai para `housing_credit_config_error`
+	// (mesmo padrao dos checks de `banks.*`).
+	bool housing_credit = false;
+	std::string housing_credit_config_error;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

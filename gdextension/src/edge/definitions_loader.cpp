@@ -1039,6 +1039,26 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// R7.2 (rework.housing_market, default false): preco por cap rate efetivo
 	// e teto preco/renda. OFF = preco legado byte a byte e status sem chaves.
 	ws_.housing_market = bool(values.get("housing_market", false));
+	// R7.3 etapa 1 (rework.housing_credit, default false): venda a vista
+	// FIRM -> HOUSEHOLD, posse por unidade/tier e save v50. Exige
+	// housing_rating E housing_market ligadas; sem elas a config e' recusada
+	// com erro visivel e a flag fica desligada (mesmo padrao de banks.*).
+	{
+		const bool housing_credit_flag =
+			bool(values.get("housing_credit", false));
+		ws_.housing_credit_config_error.clear();
+		if (housing_credit_flag
+				&& !(ws_.housing_rating && ws_.housing_market)) {
+			ws_.housing_credit_config_error =
+				"rework.housing_credit requer rework.housing_rating e "
+				"rework.housing_market";
+			UtilityFunctions::push_error(
+				"rework.housing_credit requer rework.housing_rating e "
+				"rework.housing_market: flag tratada como desligada");
+		}
+		ws_.housing_credit = housing_credit_flag
+			&& ws_.housing_rating && ws_.housing_market;
+	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2000,6 +2020,15 @@ Dictionary EconomySim::get_rework_params() const {
 	out["demolition_scrap"] = ws_.demolition_scrap;
 	out["infra_production"] = ws_.infra_production;
 	out["infra_freight"] = ws_.infra_freight;
+	// R7.3 etapa 1 (rework.housing_credit): estado efetivo e motivo da config
+	// recusada (ausente quando a flag foi aceita ou esta OFF sem erro).
+	Dictionary housing_credit;
+	housing_credit["enabled"] = ws_.housing_credit;
+	if (!ws_.housing_credit_config_error.empty()) {
+		housing_credit["config_error"] =
+			String(ws_.housing_credit_config_error.c_str());
+	}
+	out["housing_credit"] = housing_credit;
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

@@ -8954,6 +8954,28 @@ void EconomySim::set_urban(const Dictionary& urban_land,
 			house.owner_share[OWNER_FIRM] = 1.0 - ownership;
 			house.owner_share[OWNER_GOVERNMENT] = 0.0;
 		}
+		// R7.3 (save v50, aditivo): posse por unidade/tier semeada do dado
+		// de posse da fonte (owner_share global repartida pelo estoque de
+		// cada tier). Sem dado de posse, tudo FIRM (default declarado).
+		double owner_share_sum = 0.0;
+		for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+			owner_share_sum += safe_unit(house.owner_share[owner]);
+		}
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			double tier_total = 0.0;
+			for (int density = 0; density < DENSITY_COUNT; ++density) {
+				tier_total += safe_nonneg(house.units[density][tier]);
+			}
+			for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+				house.owner_units[tier][owner] = owner_share_sum > 1e-9
+					? tier_total * safe_unit(house.owner_share[owner])
+						/ owner_share_sum
+					: 0.0;
+			}
+			if (owner_share_sum <= 1e-9) {
+				house.owner_units[tier][OWNER_FIRM] = tier_total;
+			}
+		}
 		// Aluguel/preÃ§o: a fonte publica USD/mÂ². O cÃ¢mbio do jogo Ã© a Ã¢ncora
 		// XGS, referenciada no dÃ³lar (currencies.json: USD = 1,0) e a fonte
 		// deriva o USD da renda PPP â€” o valor jÃ¡ estÃ¡ em Ã¢ncora, 1 USD = 1 XGS.
@@ -9244,6 +9266,24 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	// `rework.housing_market` ON; OFF nao cria chave alguma (ausencia, nao
 	// zero). ON sem dado urbano => `null` explicito (I6).
 	write_housing_market(out, market);
+	// R7.3 etapa 1: contadores da venda a vista FIRM -> HOUSEHOLD e posse por
+	// tier SO com `rework.housing_credit` ON; OFF nao cria chave alguma.
+	if (ws_.housing_credit) {
+		out["housing_credit_dry_sales"] = house.dry_sales;
+		Dictionary refusals;
+		refusals["stock"] =
+			house.dry_sale_refusals[HOUSING_SALE_REFUSAL_STOCK];
+		refusals["savings"] =
+			house.dry_sale_refusals[HOUSING_SALE_REFUSAL_SAVINGS];
+		refusals["price"] =
+			house.dry_sale_refusals[HOUSING_SALE_REFUSAL_PRICE];
+		out["housing_credit_dry_sale_refusals"] = refusals;
+		Array household_units;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			household_units.append(house.owner_units[tier][OWNER_HOUSEHOLD]);
+		}
+		out["housing_credit_household_units_by_tier"] = household_units;
+	}
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a
 	// ficha. Cidade sem dado publica 0/vazio (ausÃªncia explÃ­cita).
 	{

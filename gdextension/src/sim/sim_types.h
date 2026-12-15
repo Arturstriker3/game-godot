@@ -2917,6 +2917,22 @@ inline Money region_savings_sum(const Region& region) {
 			}
 			return port_to_double(amount);
 		}
+		// R7.3 (docs/economy/housing_r7.md 4.3): credito pelo MESMO `Money` ja'
+		// quantizado pelo pagador (venda a vista FIRM -> HOUSEHOLD). Nao
+		// re-quantiza: o valor creditado e' exatamente o debitado.
+		double firm_receive_money(Money amount) {
+			if (r1_diag) {
+				r1_firm_in += port_to_double(amount);
+			}
+			if (unified_cash) {
+				firm_sub += amount;
+				private_cash += amount;
+				firm_cash = firm_sub;
+			} else {
+				firm_cash += amount;
+			}
+			return port_to_double(amount);
+		}
 		double service_pay(double value, int flow = kR1Other) {
 			const int flow_index = static_cast<int>(std::clamp(flow, 0,
 				static_cast<int>(kR1FlowCount) - 1));

@@ -179,6 +179,23 @@ void apply_completed_project(WorldState& ws,
 // `valid=false` (ausencia explicita no status).
 HousingMetrics metrics(const WorldState& ws, std::size_t city_index);
 
+// R7.3 (docs/economy/housing_r7.md secao 4.3): colchao de poupanca do
+// tomador (cidade, quintil) em XGS — 6 meses da cesta completa da familia
+// quando Maslow ON (a mesma formula do R5-D7 usada no rating) ou 6 x reserva
+// de comida de 30 d; 0 sem dado honesto. Leitura pura.
+double household_cushion_target(const WorldState& ws, const SimCore& core,
+	std::size_t city_index, int stratum);
+
+// R7.3 etapa 1: venda a vista FIRM -> HOUSEHOLD no fechamento mensal da
+// cidade (docs/economy/housing_r7.md secao 4.3). SO roda com
+// `rework.housing_credit` ON (e exige market+rating configurados no load):
+// quintil com posse ALUGADA, unidade FIRM no tier alvo (mapa declarado
+// kHousingTierOfQuintil) e poupanca cobrindo price[tier] da secao 4.2 SEM
+// tocar o colchao paga de `stratum_savings` ao pool de firmas da cidade pelo
+// MESMO `Money` (soma-zero em ticks). Atualiza owner_units/owner_share/tenure
+// e os contadores persistidos. Devolve o numero de unidades vendidas.
+int cash_sales_month(WorldState& ws, SimCore& core, std::size_t city_index);
+
 // R7.1: atualiza o historico de credito dos quintis (EMA H=90) a partir do
 // aluguel pago (`stratum_rent_paid`) contra a obrigacao reservada
 // (`stratum_rent_bill`). So atualiza quintil com obrigacao no dia; cosmetico

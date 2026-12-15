@@ -811,7 +811,9 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 		}
 	}
 	// §13 (R6): +7 folhas `ticks` do credito de safra (crisis/grupos/cidade).
-	CHECK(ticks == 90);
+	// R7.3 etapa 1: +2 folhas `ticks` (housing[*].dry_sale_value /
+	// rent_redirected, estatisticas da venda a vista e do aluguel redirecionado).
+	CHECK(ticks == 92);
 	CHECK(stats == 92);
 }
 

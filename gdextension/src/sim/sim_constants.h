@@ -184,7 +184,13 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // `money_from_save`; depois disso os ticks sao a verdade (sem roundtrip).
 // v49 (R7.1): campo aditivo `pop.strata.credit_history` (double 0..1, 5
 // quintis; ausente no load = 0.5). O resto do documento continua o v48.
-constexpr int kSaveVersion = 49;
+// v50 (R7.3 etapa 1): campos aditivos no bloco `housing` por cidade —
+// `owner_units` (posse por unidade/tier), `dry_sales`, `dry_sale_refusals`
+// (contadores da venda a vista FIRM -> HOUSEHOLD), `dry_sale_value` e
+// `rent_redirected` (Money, ticks, manifesto v2). Ausentes no load v49/v48 =
+// default: tudo FIRM no vetor novo, contadores zero; o resto do documento
+// continua o v49.
+constexpr int kSaveVersion = 50;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -1213,6 +1219,13 @@ constexpr double kHousingRatingCushionMonths = 6.0;
 constexpr double kHousingScarcityCapSlope = 0.5;
 constexpr double kHousingCapRateFloor = 0.03;
 constexpr double kHousingPriceIncomeMax = 8.0;
+// R7.3 (docs/economy/housing_r7.md secao 4.3): mapa declarado quintil ->
+// tier alvo da compra (0 = POPULAR, 1 = MEDIO, 2 = ALTO) e teto de uma
+// unidade por comprador (cidade, quintil) por fechamento mensal da cidade.
+// Aproximacao declarada (o dado de posse por estrato e' por 3 padroes, nao
+// por quintil); candidata a calibragem.
+constexpr int kHousingTierOfQuintil[5] = {0, 0, 1, 2, 2};
+constexpr double kHousingDrySaleUnits = 1.0;
 // Favela (ÚLTIMO caso): falta popular mínima, vacância total máxima, dias
 // consecutivos de aperto, fatia de domicílios por mês e penalidade de
 // satisfação por fatia informal (limitada a 5 p.p. pela própria fração).

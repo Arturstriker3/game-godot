@@ -50,6 +50,15 @@ enum Tenure : int {
 	TENURE_COUNT = 3,
 };
 
+// R7.3 (docs/economy/housing_r7.md secao 4.3): motivos de recusa da venda a
+// vista FIRM -> HOUSEHOLD, contados no estado persistido (save v50).
+enum HousingSaleRefusal : int {
+	HOUSING_SALE_REFUSAL_STOCK = 0,    // sem unidade FIRM no tier alvo
+	HOUSING_SALE_REFUSAL_SAVINGS = 1,  // poupanca nao cobre preco + colchao
+	HOUSING_SALE_REFUSAL_PRICE = 2,    // sem preco de mercado valido
+	HOUSING_SALE_REFUSAL_COUNT = 3,
+};
+
 // Solo urbano de uma cidade (dado real do urban_land.json).
 struct CityLand {
 	// Área construída (km²) por zona. Soma = built_up_km2 da fonte.
@@ -117,6 +126,22 @@ struct CityHousing {
 	double vacancy[TIER_COUNT] = {};
 	// Unidades informais (subconjunto do estoque, pela tenure informal).
 	double informal_units = 0.0;
+
+	// ------------------------------------------------------------------
+	// R7.3 (save v50, aditivo) - VENDA A VISTA FIRM -> HOUSEHOLD e posse por
+	// unidade/tier (docs/economy/housing_r7.md secao 4.3). `owner_units[tier]
+	// [owner]` guarda as unidades de cada tier por dono (o `owner_share` acima
+	// continua sendo a fracao global do estoque, recomputada em unidades a
+	// cada transacao). Ausente no load (v49 e anteriores) = default tudo FIRM
+	// (sem estado R7.3); `dry_sales`/`dry_sale_refusals` sao contadores nao
+	// monetarios e `dry_sale_value`/`rent_redirected` sao estatisticas `Money`
+	// do manifesto `money_paths.json` (v2, storage ticks).
+	// ------------------------------------------------------------------
+	double owner_units[TIER_COUNT][OWNER_COUNT] = {};
+	int dry_sales = 0;
+	int dry_sale_refusals[HOUSING_SALE_REFUSAL_COUNT] = {};
+	Money dry_sale_value = Money{};
+	Money rent_redirected = Money{};
 
 	// ------------------------------------------------------------------
 	// §19 W3 — mercado de moradia (ver sim/housing.h para o modelo).

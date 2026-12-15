@@ -9,6 +9,7 @@
 #include "pocket_world.h"
 
 #include "sim/housing.h"
+#include "sim/save/money_io.h"
 #include "sim/save_state.h"
 #include "sim/save_value.h"
 #include "sim/sim_constants.h"
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -46,6 +48,48 @@ void setup_rating_world(ogs::test::BlockWorld& world) {
 	world.ws.food_factors.clear();
 	world.ws.food_products.push_back(0);
 	world.ws.food_factors.push_back(1.0);
+}
+
+// R7.3: estado de teste da venda a vista FIRM -> HOUSEHOLD sobre housing_1c.
+// Quintis 0..4 com 100 pessoas cada; somente Q0 tem posse ALUGADA (os demais
+// OWN, para uma unica compra por chamada). owner_share todo FIRM; posse por
+// unidade/tier explicita [100, 50, 25] em FIRM; renda disponivel alta
+// (12000/dia) para o preco derivado da secao 4.2 ser positivo e o teto 8x
+// nao zerar. Flags market+rating ja ligadas (exigencia da housing_credit).
+void setup_cash_sale_world(ogs::test::BlockWorld& world) {
+	setup_rating_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	world.ws.housing_rating = true;
+	world.ws.housing_market = true;
+	world.ws.housing_credit = true;
+	ogs::City& city = world.city("HOUSE");
+	ogs::Pop& pop = city.pop;
+	pop.disposable = ogs::port_to_money(12000.0);
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		pop.stratum_tenure[s][ogs::TENURE_RENT] = 0.0;
+		pop.stratum_tenure[s][ogs::TENURE_OWN] = 1.0;
+		pop.stratum_tenure[s][ogs::TENURE_INFORMAL] = 0.0;
+		pop.stratum_savings[s] = ogs::port_to_money(0.0);
+	}
+	pop.stratum_tenure[0][ogs::TENURE_RENT] = 1.0;
+	pop.stratum_tenure[0][ogs::TENURE_OWN] = 0.0;
+	ogs::CityHousing& house = world.ws.housing[index];
+	for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+		house.owner_share[owner] = 0.0;
+	}
+	house.owner_share[ogs::OWNER_FIRM] = 1.0;
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		double tier_total = 0.0;
+		for (int density = 0; density < ogs::DENSITY_COUNT; ++density) {
+			tier_total += house.units[density][tier];
+		}
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			house.owner_units[tier][owner] = 0.0;
+		}
+		house.owner_units[tier][ogs::OWNER_FIRM] = tier_total;
+	}
 }
 
 } // namespace
@@ -973,4 +1017,408 @@ TEST_CASE("moradia R7.2: cidade sem dado urbano nao publica preco") {
 	world.core.phase_housing();
 	CHECK_FALSE(ogs::housing::market_metrics(world.ws, index).valid);
 	CHECK(world.ws.housing[index].price[ogs::TIER_POPULAR] == Approx(0.0));
+}
+
+TEST_CASE("moradia R7.3: venda a vista conserva money_total exato em ticks e muda posse/tenure") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_cash_sale_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::Pop& pop = city.pop;
+	ogs::CityHousing& house = world.ws.housing[index];
+
+	const ogs::housing::HousingMarketMetrics market =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(market.valid);
+	const double price = market.price[ogs::TIER_POPULAR];
+	REQUIRE(price > 0.0);
+	const ogs::Money price_money = ogs::port_to_money(price);
+	const double cushion = ogs::housing::household_cushion_target(
+		world.ws, world.core, index, 0);
+	REQUIRE(cushion > 0.0);
+	const ogs::Money cushion_money = ogs::port_to_money(cushion);
+	pop.stratum_savings[0] = price_money + cushion_money
+		+ ogs::port_to_money(100.0);
+	pop.savings = ogs::household_savings_sum(pop);
+
+	const ogs::Money savings_before = pop.stratum_savings[0];
+	const ogs::Money firm_before = city.firm_cash;
+	const std::int64_t total_before = world.core.money_total_ticks();
+	const double rent_before = house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT];
+	const double own_before = house.tenure[ogs::TIER_POPULAR][ogs::TENURE_OWN];
+	const double share_house_before = house.owner_share[ogs::OWNER_HOUSEHOLD];
+	const double due_before = ogs::housing::daily_rent_obligation(
+		world.ws, index);
+
+	const int sold = ogs::housing::cash_sales_month(
+		world.ws, world.core, index);
+	CHECK(sold == 1);
+
+	// Soma-zero em ticks: debito e credito usam o MESMO Money.
+	CHECK(pop.stratum_savings[0] == savings_before - price_money);
+	CHECK(city.firm_cash == firm_before + price_money);
+	CHECK(world.core.money_total_ticks() == total_before);
+	CHECK(pop.savings == ogs::household_savings_sum(pop));
+
+	// Posse por unidade/tier e owner_share recomputado em unidades.
+	CHECK(house.dry_sales == 1);
+	CHECK(house.dry_sale_value == price_money);
+	CHECK(house.owner_units[ogs::TIER_POPULAR][ogs::OWNER_FIRM]
+		== Approx(99.0));
+	CHECK(house.owner_units[ogs::TIER_POPULAR][ogs::OWNER_HOUSEHOLD]
+		== Approx(1.0));
+	CHECK(house.owner_units[ogs::TIER_MEDIO][ogs::OWNER_FIRM]
+		== Approx(50.0));
+	double share_sum = 0.0;
+	for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+		share_sum += house.owner_share[owner];
+	}
+	CHECK(share_sum == Approx(1.0));
+	CHECK(house.owner_share[ogs::OWNER_HOUSEHOLD] > share_house_before);
+	CHECK(house.owner_share[ogs::OWNER_HOUSEHOLD] - share_house_before
+		== Approx(1.0 / 175.0));
+
+	// Tenure: RENT cede a OWN na fracao comprada (tier e quintil).
+	const double delta = 1.0 / 100.0;
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+		== Approx(rent_before - delta));
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_OWN]
+		== Approx(own_before + delta));
+	CHECK(pop.stratum_tenure[0][ogs::TENURE_RENT]
+		== Approx(1.0 - delta));
+	CHECK(pop.stratum_tenure[0][ogs::TENURE_OWN] == Approx(delta));
+
+	// O comprador para de pagar o aluguel daquela unidade: a obrigacao
+	// diaria cai exatamente 1 unidade de aluguel / 30 (bill ainda morde).
+	const double due_after = ogs::housing::daily_rent_obligation(
+		world.ws, index);
+	CHECK(due_after < due_before);
+	CHECK(due_before - due_after
+		== Approx(house.rent[ogs::TIER_POPULAR] / 30.0));
+}
+
+TEST_CASE("moradia R7.3: elegibilidade exige poupanca acima do colchao e recusa e' contada") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_cash_sale_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::Pop& pop = city.pop;
+	ogs::CityHousing& house = world.ws.housing[index];
+
+	const ogs::housing::HousingMarketMetrics market =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(market.valid);
+	const double price = market.price[ogs::TIER_POPULAR];
+	REQUIRE(price > 0.0);
+	const ogs::Money price_money = ogs::port_to_money(price);
+	const double cushion = ogs::housing::household_cushion_target(
+		world.ws, world.core, index, 0);
+	REQUIRE(cushion > 0.0);
+	const ogs::Money cushion_money = ogs::port_to_money(cushion);
+
+	// 1 tick abaixo de preco + colchao: recusa contada, nada muda.
+	pop.stratum_savings[0] = price_money + cushion_money
+		- ogs::Money::from_ticks(1);
+	pop.savings = ogs::household_savings_sum(pop);
+	const ogs::Money savings_before = pop.stratum_savings[0];
+	const ogs::Money firm_before = city.firm_cash;
+	const std::int64_t total_before = world.core.money_total_ticks();
+	const double rent_before = house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT];
+	CHECK(ogs::housing::cash_sales_month(world.ws, world.core, index) == 0);
+	CHECK(house.dry_sales == 0);
+	CHECK(house.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_SAVINGS] == 1);
+	CHECK(house.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_STOCK] == 0);
+	CHECK(pop.stratum_savings[0] == savings_before);
+	CHECK(city.firm_cash == firm_before);
+	CHECK(world.core.money_total_ticks() == total_before);
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+		== Approx(rent_before));
+	CHECK(house.owner_units[ogs::TIER_POPULAR][ogs::OWNER_HOUSEHOLD]
+		== Approx(0.0));
+
+	// Exatamente preco + colchao: elegivel; o colchao fica intocado em ticks.
+	pop.stratum_savings[0] = price_money + cushion_money;
+	pop.savings = ogs::household_savings_sum(pop);
+	const std::int64_t total_second_before =
+		world.core.money_total_ticks();
+	CHECK(ogs::housing::cash_sales_month(world.ws, world.core, index) == 1);
+	CHECK(pop.stratum_savings[0] == cushion_money);
+	CHECK(city.firm_cash == firm_before + price_money);
+	CHECK(world.core.money_total_ticks() == total_second_before);
+}
+
+TEST_CASE("moradia R7.3: aluguel para e rateio de owner_share muda coerente (soma-zero)") {
+	ogs::test::BlockWorld on("housing_1c.json");
+	ogs::test::BlockWorld off("housing_1c.json");
+	setup_cash_sale_world(on);
+	setup_cash_sale_world(off);
+	off.ws.housing_credit = false;
+	const std::size_t index = on.city_index("HOUSE");
+	ogs::City& city_on = on.city("HOUSE");
+	ogs::CityHousing& house_on = on.ws.housing[index];
+	ogs::CityHousing& house_off = off.ws.housing[index];
+
+	const ogs::housing::HousingMarketMetrics market =
+		ogs::housing::market_metrics(on.ws, index);
+	REQUIRE(market.valid);
+	const ogs::Money price_money =
+		ogs::port_to_money(market.price[ogs::TIER_POPULAR]);
+	const ogs::Money cushion_money = ogs::port_to_money(
+		ogs::housing::household_cushion_target(on.ws, on.core, index, 0));
+	for (ogs::test::BlockWorld* world : {&on, &off}) {
+		world->city("HOUSE").pop.stratum_savings[0] =
+			ogs::port_to_money(1000000.0);
+		world->city("HOUSE").pop.savings = ogs::household_savings_sum(
+			world->city("HOUSE").pop);
+	}
+	CHECK(city_on.pop.stratum_savings[0]
+		> price_money + cushion_money);
+	REQUIRE(ogs::housing::cash_sales_month(on.ws, on.core, index) == 1);
+
+	// Depois da venda o comprador deve menos aluguel que o controle.
+	const double due_on = ogs::housing::daily_rent_obligation(on.ws, index);
+	const double due_off = ogs::housing::daily_rent_obligation(off.ws, index);
+	CHECK(due_on < due_off);
+
+	// phase_housing fora do fechamento mensal: so' o pagamento do aluguel.
+	for (ogs::test::BlockWorld* world : {&on, &off}) {
+		world->ws.cadence.monthly_period = 30;
+		world->ws.day = 1;
+	}
+	const std::int64_t total_on_before = on.core.money_total_ticks();
+	const std::int64_t total_off_before = off.core.money_total_ticks();
+	on.core.phase_housing();
+	off.core.phase_housing();
+	CHECK(on.core.money_total_ticks() == total_on_before);
+	CHECK(off.core.money_total_ticks() == total_off_before);
+
+	// Fatia de dono muda coerente: a familia dona passa a receber aluguel
+	// (rent_income_next) e o total debitado dos quintis é menor (a unidade
+	// vendida deixou de alugar).
+	CHECK(house_on.owner_share[ogs::OWNER_HOUSEHOLD] > 0.0);
+	CHECK(house_off.owner_share[ogs::OWNER_HOUSEHOLD] == Approx(0.0));
+	double share_sum_on = 0.0;
+	for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+		share_sum_on += house_on.owner_share[owner];
+	}
+	CHECK(share_sum_on == Approx(1.0));
+	CHECK(house_on.rent_households_month > house_off.rent_households_month);
+	CHECK(house_on.rent_households_month > 0.0);
+	CHECK(house_on.rent_paid_today < house_off.rent_paid_today);
+	CHECK(house_on.rent_redirected.ticks > 0);
+	CHECK(house_off.rent_redirected.ticks == 0);
+	CHECK(house_on.rent_redirected.to_units_double()
+		== Approx(house_on.rent_households_month));
+}
+
+TEST_CASE("moradia R7.3: flag OFF nao muda nenhum fluxo (OFF bit a bit)") {
+	ogs::test::BlockWorld a("housing_1c.json");
+	ogs::test::BlockWorld b("housing_1c.json");
+	setup_cash_sale_world(a);
+	setup_cash_sale_world(b);
+	a.ws.housing_credit = false;  // OFF com market+rating ON (pre-requisitos)
+	b.ws.housing_credit = false;
+	b.ws.housing_market = false;
+	b.ws.housing_rating = false;
+	for (ogs::test::BlockWorld* world : {&a, &b}) {
+		world->ws.cadence.monthly_period = 1;
+		world->ws.day = 0;
+		world->city("HOUSE").pop.stratum_savings[0] =
+			ogs::port_to_money(1000000.0);
+		world->city("HOUSE").pop.savings = ogs::household_savings_sum(
+			world->city("HOUSE").pop);
+	}
+	const std::size_t index = a.city_index("HOUSE");
+	const ogs::CityHousing& house_a = a.ws.housing[index];
+	double initial_units[ogs::TIER_COUNT][ogs::OWNER_COUNT] = {};
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			initial_units[tier][owner] = house_a.owner_units[tier][owner];
+		}
+	}
+	const double rent_house_initial = house_a.owner_share[ogs::OWNER_HOUSEHOLD];
+	const double tenure_rent_initial =
+		house_a.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT];
+	const double stratum_rent_initial =
+		a.city("HOUSE").pop.stratum_tenure[0][ogs::TENURE_RENT];
+	const std::int64_t total_a_before = a.core.money_total_ticks();
+	const std::int64_t total_b_before = b.core.money_total_ticks();
+
+	// Com a flag OFF a venda direta e' no-op.
+	CHECK(ogs::housing::cash_sales_month(a.ws, a.core, index) == 0);
+	CHECK(a.core.money_total_ticks() == total_a_before);
+
+	a.core.phase_housing();
+	b.core.phase_housing();
+	CHECK(a.core.money_total_ticks() == total_a_before);
+	CHECK(b.core.money_total_ticks() == total_b_before);
+	CHECK(a.core.money_total_ticks() == b.core.money_total_ticks());
+
+	const ogs::City& city_a = a.city("HOUSE");
+	const ogs::City& city_b = b.city("HOUSE");
+	CHECK(ogs::port_to_double(city_a.firm_cash)
+		== Approx(ogs::port_to_double(city_b.firm_cash)));
+	CHECK(ogs::port_to_double(city_a.pop.savings)
+		== Approx(ogs::port_to_double(city_b.pop.savings)));
+	CHECK(house_a.rent_paid_today
+		== Approx(b.ws.housing[index].rent_paid_today));
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(house_a.tenure[tier][ogs::TENURE_RENT]
+			== Approx(b.ws.housing[index].tenure[tier][ogs::TENURE_RENT]));
+		CHECK(house_a.tenure[tier][ogs::TENURE_OWN]
+			== Approx(b.ws.housing[index].tenure[tier][ogs::TENURE_OWN]));
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			CAPTURE(owner);
+			CHECK(house_a.owner_units[tier][owner]
+				== Approx(initial_units[tier][owner]));
+		}
+	}
+	for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+		CAPTURE(owner);
+		CHECK(house_a.owner_share[owner]
+			== Approx(b.ws.housing[index].owner_share[owner]));
+	}
+	CHECK(house_a.owner_share[ogs::OWNER_HOUSEHOLD]
+		== Approx(rent_house_initial));
+	CHECK(house_a.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+		== Approx(tenure_rent_initial));
+	CHECK(city_a.pop.stratum_tenure[0][ogs::TENURE_RENT]
+		== Approx(stratum_rent_initial));
+	CHECK(house_a.dry_sales == 0);
+	for (int reason = 0; reason < ogs::HOUSING_SALE_REFUSAL_COUNT; ++reason) {
+		CHECK(house_a.dry_sale_refusals[reason] == 0);
+	}
+	CHECK(house_a.dry_sale_value.ticks == 0);
+	CHECK(house_a.rent_redirected.ticks == 0);
+}
+
+TEST_CASE("moradia R7.3: save v50 preserva posse; load v48/v49 sem os campos = default") {
+	ogs::test::PocketWorld source;
+	REQUIRE(!source.ws.cities.empty());
+	source.ws.land.assign(source.ws.cities.size(), ogs::CityLand{});
+	source.ws.housing.assign(source.ws.cities.size(), ogs::CityHousing{});
+	source.ws.city_gov.assign(source.ws.cities.size(), ogs::CityGov{});
+	ogs::CityHousing& house = source.ws.housing[0];
+	house.units[ogs::DENSITY_LOW][ogs::TIER_POPULAR] = 10.0;
+	house.units[ogs::DENSITY_LOW][ogs::TIER_MEDIO] = 5.0;
+	house.units[ogs::DENSITY_LOW][ogs::TIER_ALTO] = 2.0;
+	house.owner_share[ogs::OWNER_HOUSEHOLD] = 0.25;
+	house.owner_share[ogs::OWNER_FIRM] = 0.65;
+	house.owner_share[ogs::OWNER_GOVERNMENT] = 0.10;
+	house.tenure[ogs::TIER_POPULAR][ogs::TENURE_OWN] = 0.5;
+	house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT] = 0.4;
+	house.tenure[ogs::TIER_POPULAR][ogs::TENURE_INFORMAL] = 0.1;
+	const double owner_units[ogs::TIER_COUNT][ogs::OWNER_COUNT] = {
+		{2.5, 7.0, 0.5},
+		{1.0, 4.0, 0.0},
+		{0.5, 1.25, 0.25}};
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			house.owner_units[tier][owner] = owner_units[tier][owner];
+		}
+	}
+	house.dry_sales = 3;
+	house.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_STOCK] = 2;
+	house.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_SAVINGS] = 4;
+	house.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_PRICE] = 1;
+	house.dry_sale_value = ogs::Money::from_ticks(1234567);
+	house.rent_redirected = ogs::Money::from_ticks(7654321);
+	ogs::Pop& pop = source.ws.cities[0].pop;
+	pop.stratum_tenure[0][ogs::TENURE_OWN] = 0.3;
+	pop.stratum_tenure[0][ogs::TENURE_RENT] = 0.7;
+	pop.stratum_tenure[0][ogs::TENURE_INFORMAL] = 0.0;
+
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
+	REQUIRE(ogs::kSaveVersion == 50);
+	const ogs::save::Value& saved_entry = saved["housing"][0];
+	REQUIRE(saved_entry.get_type() == ogs::save::Value::DICTIONARY);
+	CHECK(saved_entry.has("owner_units"));
+	CHECK(static_cast<long long>(saved_entry["dry_sale_value"]) == 1234567);
+	CHECK(static_cast<long long>(saved_entry["rent_redirected"]) == 7654321);
+
+	ogs::test::PocketWorld target;
+	ogs::save::reset_money_load_diagnostics();
+	ogs::save::from_value(target.ws, target.core, saved);
+	CHECK(ogs::save::money_load_diagnostics().errors == 0);
+	REQUIRE(target.ws.active);
+	REQUIRE(!target.ws.housing.empty());
+	const ogs::CityHousing& restored = target.ws.housing[0];
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			CAPTURE(owner);
+			CHECK(restored.owner_units[tier][owner]
+				== Approx(owner_units[tier][owner]));
+		}
+		CHECK(restored.tenure[tier][ogs::TENURE_RENT]
+			== Approx(house.tenure[tier][ogs::TENURE_RENT]));
+	}
+	for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+		CAPTURE(owner);
+		CHECK(restored.owner_share[owner]
+			== Approx(house.owner_share[owner]));
+	}
+	CHECK(restored.dry_sales == 3);
+	CHECK(restored.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_STOCK] == 2);
+	CHECK(restored.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_SAVINGS] == 4);
+	CHECK(restored.dry_sale_refusals[ogs::HOUSING_SALE_REFUSAL_PRICE] == 1);
+	CHECK(restored.dry_sale_value.ticks == 1234567);
+	CHECK(restored.rent_redirected.ticks == 7654321);
+	CHECK(target.ws.cities[0].pop.stratum_tenure[0][ogs::TENURE_RENT]
+		== Approx(0.7));
+	CHECK(target.ws.cities[0].pop.stratum_tenure[0][ogs::TENURE_OWN]
+		== Approx(0.3));
+	const std::string before = ogs::save::dump_json(saved);
+	const std::string after = ogs::save::dump_json(
+		ogs::save::to_value(target.ws, target.core));
+	CHECK(after == before);
+
+	// Save v49 e v48 sem os campos novos: default tudo FIRM no vetor novo,
+	// contadores zero; posse/tenure legadas seguem como gravadas (load antigo
+	// continua funcionando).
+	for (const int legacy_version : {49, 48}) {
+		CAPTURE(legacy_version);
+		ogs::save::Value legacy = saved;
+		legacy["version"] = legacy_version;
+		ogs::save::Value& entry = legacy["housing"][0];
+		entry["owner_units"] = ogs::save::Value();
+		entry["dry_sales"] = ogs::save::Value();
+		entry["dry_sale_refusals"] = ogs::save::Value();
+		entry["dry_sale_value"] = ogs::save::Value();
+		entry["rent_redirected"] = ogs::save::Value();
+		ogs::test::PocketWorld old;
+		ogs::save::reset_money_load_diagnostics();
+		ogs::save::from_value(old.ws, old.core, legacy);
+		CHECK(ogs::save::money_load_diagnostics().errors == 0);
+		REQUIRE(old.ws.active);
+		REQUIRE(!old.ws.housing.empty());
+		const ogs::CityHousing& oh = old.ws.housing[0];
+		CHECK(oh.owner_units[ogs::TIER_POPULAR][ogs::OWNER_FIRM]
+			== Approx(10.0));
+		CHECK(oh.owner_units[ogs::TIER_MEDIO][ogs::OWNER_FIRM]
+			== Approx(5.0));
+		CHECK(oh.owner_units[ogs::TIER_ALTO][ogs::OWNER_FIRM]
+			== Approx(2.0));
+		for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+			CAPTURE(tier);
+			CHECK(oh.owner_units[tier][ogs::OWNER_HOUSEHOLD] == Approx(0.0));
+			CHECK(oh.owner_units[tier][ogs::OWNER_GOVERNMENT] == Approx(0.0));
+		}
+		CHECK(oh.owner_share[ogs::OWNER_HOUSEHOLD] == Approx(0.25));
+		CHECK(oh.owner_share[ogs::OWNER_FIRM] == Approx(0.65));
+		CHECK(oh.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+			== Approx(0.4));
+		CHECK(old.ws.cities[0].pop.stratum_tenure[0][ogs::TENURE_RENT]
+			== Approx(0.7));
+		CHECK(oh.dry_sales == 0);
+		for (int reason = 0; reason < ogs::HOUSING_SALE_REFUSAL_COUNT;
+				++reason) {
+			CHECK(oh.dry_sale_refusals[reason] == 0);
+		}
+		CHECK(oh.dry_sale_value.ticks == 0);
+		CHECK(oh.rent_redirected.ticks == 0);
+	}
 }

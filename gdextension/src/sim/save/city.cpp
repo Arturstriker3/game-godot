@@ -846,6 +846,28 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["rent_burden"] = house.rent_burden;
 		entry["units_built_month"] = house.units_built_month;
 		entry["month_marker"] = house.month_marker;
+		// R7.3 (save v50, aditivo): posse por unidade/tier, contadores da
+		// venda a vista FIRM -> HOUSEHOLD e as duas estatisticas Money do
+		// manifesto v2 (`housing[*].dry_sale_value`/`housing[*].rent_redirected`).
+		Array owner_units = make_array();
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			Array row = make_array();
+			for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+				row.append(house.owner_units[tier][owner]);
+			}
+			owner_units.append(row);
+		}
+		entry["owner_units"] = owner_units;
+		entry["dry_sales"] = house.dry_sales;
+		Array dry_sale_refusals = make_array();
+		for (int reason = 0; reason < HOUSING_SALE_REFUSAL_COUNT; ++reason) {
+			dry_sale_refusals.append(house.dry_sale_refusals[reason]);
+		}
+		entry["dry_sale_refusals"] = dry_sale_refusals;
+		money_to_save(entry["dry_sale_value"], house.dry_sale_value,
+			"housing[*].dry_sale_value");
+		money_to_save(entry["rent_redirected"], house.rent_redirected,
+			"housing[*].rent_redirected");
 		// save v14: as obras de moradia vivem em `construction_projects`
 		// (kind CONSTRUCTION_HOUSING); não há mais lista própria aqui.
 		housing_state.append(entry);
@@ -2465,6 +2487,69 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("units_built_month", 0.0)));
 			house.month_marker = std::max(
 				0, int(entry.get("month_marker", 0)));
+			// R7.3 (save v50, aditivo): posse por unidade/tier e contadores
+			// da venda a vista. Ausente no load v49/v48 = default: tudo FIRM
+			// no vetor novo (sem estado R7.3; tenure/owner_share legados
+			// ficam como gravados), contadores zero e estatisticas Money zero.
+			const Variant owner_units =
+				entry.get("owner_units", Variant());
+			if (owner_units.get_type() == Variant::ARRAY) {
+				const Array rows = owner_units;
+				for (int tier = 0; tier < TIER_COUNT && tier < rows.size();
+						++tier) {
+					if (rows[tier].get_type() != Variant::ARRAY) {
+						continue;
+					}
+					const Array row = rows[tier];
+					for (int owner = 0; owner < OWNER_COUNT
+							&& owner < row.size(); ++owner) {
+						house.owner_units[tier][owner] =
+							safe_nonneg(double(row[owner]));
+					}
+				}
+			} else {
+				for (int tier = 0; tier < TIER_COUNT; ++tier) {
+					double tier_total = 0.0;
+					for (int density = 0; density < DENSITY_COUNT;
+							++density) {
+						tier_total += safe_nonneg(
+							house.units[density][tier]);
+					}
+					for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+						house.owner_units[tier][owner] = 0.0;
+					}
+					house.owner_units[tier][OWNER_FIRM] = tier_total;
+				}
+			}
+			house.dry_sales = std::max(0, int(entry.get("dry_sales", 0)));
+			const Array refusals =
+				entry.get("dry_sale_refusals", Array());
+			for (int reason = 0; reason < HOUSING_SALE_REFUSAL_COUNT;
+					++reason) {
+				house.dry_sale_refusals[reason] = reason < refusals.size()
+					? std::max(0, int(refusals[reason])) : 0;
+			}
+			house.dry_sale_value = Money{};
+			house.rent_redirected = Money{};
+			if (version >= 50) {
+				const Variant dry_value = entry.get("dry_sale_value", Variant());
+				if (dry_value.get_type() != Variant::NIL
+						&& !money_from_save(dry_value, version,
+							"housing[*].dry_sale_value",
+							house.dry_sale_value)) {
+					house.dry_sale_value = Money{};
+				}
+				const Variant redirected =
+					entry.get("rent_redirected", Variant());
+				if (redirected.get_type() != Variant::NIL
+						&& !money_from_save(redirected, version,
+							"housing[*].rent_redirected",
+							house.rent_redirected)) {
+					house.rent_redirected = Money{};
+				}
+			}
+			house.dry_sale_value = std::max(Money{}, house.dry_sale_value);
+			house.rent_redirected = std::max(Money{}, house.rent_redirected);
 			// save v14: a obra de moradia vive em `construction_projects`
 			// (kind CONSTRUCTION_HOUSING). Save v13 e anteriores guardavam a
 			// lista em `housing[].projects`: cada obra antiga é MIGRADA para a

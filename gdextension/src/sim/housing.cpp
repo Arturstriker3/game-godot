@@ -97,6 +97,27 @@ inline void market_prices(const ogs::CityHousing& house, double deficit_pct,
 	}
 }
 
+// R7.3 (save v50, aditivo): posse por unidade/tier. Ausente no load v49/v48
+// (ou em fixture antiga) = default "tudo FIRM" (sem estado R7.3): todas as
+// unidades do tier ficam com dono FIRM e households/government zerados.
+inline void ensure_owner_units(ogs::CityHousing& house) {
+	double total = 0.0;
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			total += safe_nonneg(house.owner_units[tier][owner]);
+		}
+	}
+	if (total > 1e-9) {
+		return;
+	}
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
+			house.owner_units[tier][owner] = 0.0;
+		}
+		house.owner_units[tier][ogs::OWNER_FIRM] = tier_units(house, tier);
+	}
+}
+
 } // namespace
 
 namespace ogs {
@@ -132,6 +153,18 @@ void SimCore::phase_housing() {
 		}
 		// A condição média acompanha a idade do estoque (0..1).
 		house.condition = safe_unit(house.condition - decay);
+		// R7.3 (save v50): o vetor aditivo de posse por unidade/tier acompanha
+		// a depreciação do estoque SO com `housing_credit` ON (OFF mantem o
+		// estado exatamente como veio, bit a bit).
+		if (ws_.housing_credit) {
+			for (int tier = 0; tier < TIER_COUNT; ++tier) {
+				for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+					house.owner_units[tier][owner] =
+						safe_nonneg(house.owner_units[tier][owner])
+						* (1.0 - decay);
+				}
+			}
+		}
 
 		// --- 1b. Obras de moradia: sem avanço aqui --------------------------
 		// A obra de moradia vive na FILA ÚNICA da cidade
@@ -359,6 +392,16 @@ void SimCore::phase_housing() {
 			}
 		}
 
+		// --- 4b. R7.3: venda a vista FIRM -> HOUSEHOLD ----------------------
+		// SO com `rework.housing_credit` ON (que exige housing_market e
+		// housing_rating no load). Compra avaliada no fechamento mensal da
+		// cidade (uma unidade por quintil elegivel por mes); roda ANTES do
+		// pagamento do aluguel para o comprador deixar de pagar o aluguel da
+		// unidade no mesmo dia e o rateio de owner_share ja sair coerente.
+		if (month_close && ws_.housing_credit) {
+			housing::cash_sales_month(ws_, *this, city_index);
+		}
+
 		// --- 5. Pagamento do aluguel ---------------------------------------
 		// Aluguel cobrado da RENDA do dia: a fase de renda já reservou
 		// `daily_rent_obligation` no orçamento discricionário (depois da comida,
@@ -465,6 +508,12 @@ void SimCore::phase_housing() {
 			const double to_government = port_to_double(parts[3]);
 			city.service_receive(maintenance);
 			city.rent_income_next += parts[1];
+			if (ws_.housing_credit) {
+				// R7.3: o aluguel que o rateio manda as familias (dono
+				// HOUSEHOLD) em vez do pool de firmas; estatistica em Money
+				// no manifesto money_paths.json (aluguel redirecionado).
+				house.rent_redirected += parts[1];
+			}
 			city.firm_receive(to_firms);
 			gov.cash += parts[3];
 			house.rent_households_month += to_households;
@@ -552,6 +601,12 @@ void SimCore::phase_housing() {
 			added = safe_nonneg(added);
 			if (added >= 1.0) {
 				house.units[DENSITY_LOW][TIER_POPULAR] += added;
+				if (ws_.housing_credit) {
+					house.owner_units[TIER_POPULAR][OWNER_HOUSEHOLD] =
+						safe_nonneg(
+							house.owner_units[TIER_POPULAR][OWNER_HOUSEHOLD])
+						+ added;
+				}
 				house.informal_units = safe_nonneg(house.informal_units + added);
 				land.informal_km2 = safe_nonneg(land.informal_km2
 					+ added * kUrbanUnitM2[DENSITY_LOW][TIER_POPULAR]
@@ -955,31 +1010,8 @@ CreditRating credit_rating(const WorldState& ws, const SimCore& core,
 	// formula do R5-D7, via full_basket_daily_pc); senao 6 x a reserva de
 	// comida de 30 dias. Sem alvo mensuravel (cidade sem preco/necessidade) o
 	// componente e' 0 — ausencia honesta de colchao, nunca divisao por zero.
-	double food_unit_cost = 0.0;
-	const double need = safe_nonneg(pop.need);
-	if (need > 1e-9) {
-		double local_cost = 0.0;
-		double import_cost = 0.0;
-		core.food_basket_cost(city, need, local_cost, import_cost,
-			food_unit_cost);
-	}
-	food_unit_cost = safe_nonneg(food_unit_cost);
-	const bool maslow_on = ws.people_rework.maslow
-		&& ws.people_rework.maslow_elasticity_valid
-		&& ws.people_rework.maslow_income_exponent_valid;
-	double cushion_target = 0.0;
-	if (maslow_on) {
-		const double cushion_days =
-			safe_nonneg(ws.people_rework.cushion_months) * 30.0;
-		const double full_basket_pc =
-			safe_nonneg(core.full_basket_daily_pc(city, food_unit_cost));
-		cushion_target = cushion_days * full_basket_pc * people_s;
-	} else {
-		const double need_s = people_s * kNeedPerCapita;
-		const double food_reserve_30d =
-			need_s * kHousingFoodReserveDays * food_unit_cost;
-		cushion_target = kHousingRatingCushionMonths * food_reserve_30d;
-	}
+	const double cushion_target = household_cushion_target(
+		ws, core, city_index, stratum);
 	const double savings =
 		safe_nonneg(port_to_double(pop.stratum_savings[stratum]));
 	out.cushion = cushion_target > 1e-9
@@ -994,6 +1026,46 @@ CreditRating credit_rating(const WorldState& ws, const SimCore& core,
 	out.score = std::clamp(100.0 * weighted, 0.0, 100.0);
 	out.rating = credit_rating_class(out.score);
 	return out;
+}
+
+double household_cushion_target(const WorldState& ws, const SimCore& core,
+		std::size_t city_index, int stratum) {
+	if (city_index >= ws.cities.size() || city_index >= ws.housing.size()
+			|| stratum < 0 || stratum >= kIncomeStrata) {
+		return 0.0;  // sem dado honesto: ausencia explicita
+	}
+	const City& city = ws.cities[city_index];
+	const Pop& pop = city.pop;
+	if (!pop.strata_ready) {
+		return 0.0;
+	}
+	const double people_s = safe_nonneg(pop.stratum_people[stratum]);
+	if (people_s <= 1e-9) {
+		return 0.0;
+	}
+	double food_unit_cost = 0.0;
+	const double need = safe_nonneg(pop.need);
+	if (need > 1e-9) {
+		double local_cost = 0.0;
+		double import_cost = 0.0;
+		core.food_basket_cost(city, need, local_cost, import_cost,
+			food_unit_cost);
+	}
+	food_unit_cost = safe_nonneg(food_unit_cost);
+	const bool maslow_on = ws.people_rework.maslow
+		&& ws.people_rework.maslow_elasticity_valid
+		&& ws.people_rework.maslow_income_exponent_valid;
+	if (maslow_on) {
+		const double cushion_days =
+			safe_nonneg(ws.people_rework.cushion_months) * 30.0;
+		const double full_basket_pc =
+			safe_nonneg(core.full_basket_daily_pc(city, food_unit_cost));
+		return cushion_days * full_basket_pc * people_s;
+	}
+	const double need_s = people_s * kNeedPerCapita;
+	const double food_reserve_30d =
+		need_s * kHousingFoodReserveDays * food_unit_cost;
+	return kHousingRatingCushionMonths * food_reserve_30d;
 }
 
 std::vector<CreditRating> credit_ratings(const WorldState& ws,
@@ -1068,6 +1140,132 @@ HousingMarketMetrics market_metrics(const WorldState& ws,
 	}
 	out.valid = true;
 	return out;
+}
+
+int cash_sales_month(WorldState& ws, SimCore& core, std::size_t city_index) {
+	if (!ws.housing_credit) {
+		return 0;  // OFF: nenhum fluxo muda (bit a bit)
+	}
+	if (city_index >= ws.cities.size() || city_index >= ws.housing.size()) {
+		return 0;  // sem dado urbano: ausencia explicita
+	}
+	City& city = ws.cities[city_index];
+	CityHousing& house = ws.housing[city_index];
+	Pop& pop = city.pop;
+	if (!pop.strata_ready) {
+		return 0;
+	}
+	const double stock_total = stock_units(house);
+	if (stock_total <= 0.0) {
+		return 0;
+	}
+	ensure_owner_units(house);
+	const HousingMarketMetrics market = market_metrics(ws, city_index);
+	if (!market.valid) {
+		return 0;  // sem preco da secao 4.2: nao se inventa preco
+	}
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += safe_nonneg(pop.stratum_people[s]);
+	}
+	if (people_total <= 1e-9) {
+		return 0;
+	}
+	int sold = 0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double people_s = safe_nonneg(pop.stratum_people[s]);
+		if (people_s <= 1e-9) {
+			continue;
+		}
+		const double tenure_rent = safe_unit(pop.stratum_tenure[s][TENURE_RENT]);
+		if (tenure_rent <= 1e-9) {
+			continue;  // so quem aluga compra (sem segunda casa)
+		}
+		const int tier = std::clamp(
+			kHousingTierOfQuintil[s], 0, TIER_COUNT - 1);
+		if (safe_nonneg(house.owner_units[tier][OWNER_FIRM]) + 1e-9
+				< kHousingDrySaleUnits) {
+			++house.dry_sale_refusals[HOUSING_SALE_REFUSAL_STOCK];
+			continue;
+		}
+		const double price = safe_nonneg(market.price[tier]);
+		const Money price_money = port_to_money(price);
+		if (price <= 1e-9 || price_money.ticks <= 0) {
+			++house.dry_sale_refusals[HOUSING_SALE_REFUSAL_PRICE];
+			continue;
+		}
+		const double cushion = household_cushion_target(
+			ws, core, city_index, s);
+		const Money cushion_money = port_to_money(cushion);
+		const Money available = pop.stratum_savings[s];
+		// A poupanca precisa cobrir o preco SEM tocar o colchao/reserva:
+		// saldo apos o pagamento >= colchao. Insuficiente = recusa contada.
+		if (available < price_money
+				|| available - price_money < cushion_money) {
+			++house.dry_sale_refusals[HOUSING_SALE_REFUSAL_SAVINGS];
+			continue;
+		}
+		// Debito e credito usam o MESMO Money (quantizado uma vez aqui; a
+		// contraparte recebe exatamente o mesmo valor em ticks).
+		const Money paid = price_money;
+		pop.stratum_savings[s] = pop.stratum_savings[s] - paid;
+		pop.savings = household_savings_sum(pop);
+		city.firm_receive_money(paid);
+		house.dry_sales += 1;
+		house.dry_sale_value += paid;
+		// Posse por unidade/tier: a unidade sai de FIRM para HOUSEHOLD.
+		const double moved = kHousingDrySaleUnits;
+		house.owner_units[tier][OWNER_FIRM] = std::max(0.0,
+			safe_nonneg(house.owner_units[tier][OWNER_FIRM]) - moved);
+		house.owner_units[tier][OWNER_HOUSEHOLD] =
+			safe_nonneg(house.owner_units[tier][OWNER_HOUSEHOLD]) + moved;
+		// owner_share global recomputado em unidades (como
+		// apply_completed_project): a fracao comprada sai de FIRM e vai para
+		// HOUSEHOLD, com a soma renormalizada para 1 (soma-zero no rateio).
+		double previous[OWNER_COUNT] = {};
+		double previous_sum = 0.0;
+		for (int i = 0; i < OWNER_COUNT; ++i) {
+			previous[i] = safe_unit(house.owner_share[i]);
+			previous_sum += previous[i];
+		}
+		double units_by_owner[OWNER_COUNT] = {};
+		if (previous_sum > 1e-9) {
+			for (int i = 0; i < OWNER_COUNT; ++i) {
+				units_by_owner[i] = previous[i] / previous_sum * stock_total;
+			}
+		} else {
+			units_by_owner[OWNER_HOUSEHOLD] = stock_total;
+		}
+		const double move_units = std::min(moved,
+			safe_nonneg(units_by_owner[OWNER_FIRM]));
+		units_by_owner[OWNER_FIRM] -= move_units;
+		units_by_owner[OWNER_HOUSEHOLD] += move_units;
+		for (int i = 0; i < OWNER_COUNT; ++i) {
+			house.owner_share[i] = std::clamp(
+				safe_nonneg(units_by_owner[i]) / std::max(1e-9, stock_total),
+				0.0, 1.0);
+		}
+		// Tenure: `house.tenure[tier][RENT]` cede a `[OWN]` na fracao comprada
+		// e `pop.stratum_tenure[s][RENT]` cede a `[OWN]` na mesma fracao.
+		const double tier_stock = std::max(1e-9, tier_units(house, tier));
+		const double delta = moved / tier_stock;
+		const double tier_rent = safe_unit(house.tenure[tier][TENURE_RENT]);
+		const double tier_move = std::min(delta, tier_rent);
+		house.tenure[tier][TENURE_RENT] =
+			std::max(0.0, tier_rent - tier_move);
+		house.tenure[tier][TENURE_OWN] = std::clamp(
+			safe_unit(house.tenure[tier][TENURE_OWN]) + tier_move, 0.0, 1.0);
+		const double stratum_rent = safe_unit(
+			pop.stratum_tenure[s][TENURE_RENT]);
+		const double stratum_move = std::min(tier_move, stratum_rent);
+		pop.stratum_tenure[s][TENURE_RENT] =
+			std::max(0.0, stratum_rent - stratum_move);
+		pop.stratum_tenure[s][TENURE_OWN] = std::clamp(
+			safe_unit(pop.stratum_tenure[s][TENURE_OWN]) + stratum_move,
+			0.0, 1.0);
+		++sold;
+	}
+	return sold;
 }
 
 HousingMarketMetrics aggregate_market_metrics(const WorldState& ws,
@@ -1301,6 +1499,16 @@ void apply_completed_project(WorldState& ws,
 	house.units_built_month = safe_nonneg(house.units_built_month + units);
 	if (units <= 0.0) {
 		return;
+	}
+	// R7.3 (save v50): as unidades entregues entram no dono do projeto no
+	// vetor aditivo de posse por unidade/tier SO com a flag ON (OFF mantem o
+	// mundo e o estado novo intactos).
+	if (ws.housing_credit) {
+		const int delivered_owner = owner_state == HOUSING_PROJECT_SELF
+			? OWNER_HOUSEHOLD : owner_state == HOUSING_PROJECT_GOVERNMENT
+			? OWNER_GOVERNMENT : OWNER_FIRM;
+		house.owner_units[tier][delivered_owner] =
+			safe_nonneg(house.owner_units[tier][delivered_owner]) + units;
 	}
 	// Posse GENÉRICA pelo dono do projeto: família na autoconstrução, firma na
 	// incorporadora, prefeitura na moradia social. `owner_units` = unidades do
