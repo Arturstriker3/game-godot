@@ -755,6 +755,24 @@ Cada leva tem flag propria em `data/definitions/economy/rework.json`
     explicado; sem rodada explosiva de preco (teto 8x respeitado) nem de
     favela (informal_units nao explode vs baseline); migracao responde ao
     estresse.
+- **Nota 10.1-E (comida, QA R7.4 bloqueio 2):** no gate 90 d ON
+  (`r74b_on90.json`) o `food_gate_v2` fica em **22/179** (media 0,96628,
+  mediana 1, pior TTO 0,3333) contra **24/179** no OFF do mesmo HEAD
+  (`r73b_off90.json`; media 0,96205, pior TWN 0,2992) e **25/179** no ON da
+  R7.3 sem `housing_supply` (`r73b_on90.json`; media 0,95835, pior TWN
+  0,1890). A composicao verdadeira dos conjuntos e: ON74\OFF73 = {SOM, PAN};
+  OFF73\ON74 = {ERI, VCT, LCA, SSD}; ON74\ON73 = {PAN}; ON73\ON74 = {DJI,
+  SSD, LCA, VCT}. Nao existe "sem entrada nova a explicar": ha entradas e
+  saidas em ambos os sentidos. Por eliminacao + codigo, a unica regra nova que
+  muda fluxo sao as 2364 obras de reposicao (355.433,64 unidades em voo,
+  nenhuma entregue em 90 d): elas pagam 85% de mao de obra ao setor de
+  construcao pelo fluxo existente `service_receive` (+15% materiais locais e
+  terra a prefeitura), com POPULAR=0, social=0 e migracao 4.705,64 pessoas
+  (0,00006% da populacao de 8,219 bi, desprezivel); a conservacao fecha exata
+  (0 violacoes, reconcile ok). O ganho 25->22 e isolado por ON74 vs ON73
+  (mesmas flags, so `housing_supply` difere; OFF e bit-identico ao pin), mas o
+  gate nao mede diretamente emprego/renda por nacao: o mecanismo e atribuido
+  por eliminacao e leitura do caminho de pagamento.
 
 **Arquivos esperados (por leva):** `gdextension/src/sim/housing.{h,cpp}`,
 `urban_types.h`, `sim_types.h`, `sim_constants.h`, `blocks/money/bank_credit.cpp`,

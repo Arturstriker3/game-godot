@@ -363,9 +363,6 @@ void decide_works(WorldState& ws, SimCore& core, std::size_t city_index, int day
 			CityHousing& supply_house = ws.housing[city_index];
 			++supply_house.supply_social_opened;
 			supply_house.supply_social_units += units;
-			if (house.housing_stress < kSocialHousingStress) {
-				++supply_house.supply_social_opened_below_stress;
-			}
 		}
 	}
 }

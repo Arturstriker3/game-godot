@@ -9470,8 +9470,13 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	out["zone_occupancy"] = zone_occupancy;
 	out["zone_demand"] = zone_demand;
 	// R7.0: metricas derivadas de deficit/abrigo/preco-renda/construcao.
-	write_housing_metrics(out, ogs::housing::metrics(ws_, index));
+	const ogs::HousingMetrics housing_metrics =
+		ogs::housing::metrics(ws_, index);
+	write_housing_metrics(out, housing_metrics);
 	// R7.4: contadores de runtime da construcao recalibrada e obras em voo SO
+	// (o contador inalcancavel `social_opened_below_stress` foi removido na
+	// R7.4 QA bloqueio 3; o guard `stress < kSocialHousingStress` retorna antes
+	// de abrir e o limiar e' coberto pelos testes C++.)
 	// com `rework.housing_supply` ON (OFF nao cria chave alguma; nao muda o
 	// save nem o mundo). Evidenciam cada regra no `--housing-check` do gate.
 	if (ws_.housing_supply) {
@@ -9494,8 +9499,36 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 		supply["popular_dev_units"] = house.supply_popular_dev_units;
 		supply["social_opened"] = house.supply_social_opened;
 		supply["social_units"] = house.supply_social_units;
-		supply["social_opened_below_stress"] =
-			house.supply_social_opened_below_stress;
+		// R7.4 (QA R7.4 bloqueio 1): diagnostico MID/ALTO por tier.
+		Array tier_raw_deficit;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			tier_raw_deficit.append(housing_metrics.raw_deficit_by_tier[tier]);
+		}
+		supply["tier_raw_deficit"] = tier_raw_deficit;
+		Array tier_shortage_seen;
+		Array tier_shortage_events;
+		Array tier_blocked_price;
+		Array tier_blocked_cash;
+		Array tier_blocked_slot;
+		Array tier_blocked_cost;
+		Array tier_blocked_start;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			tier_shortage_seen.append(house.supply_tier_shortage_seen[tier]);
+			tier_shortage_events.append(
+				house.supply_tier_shortage_events[tier]);
+			tier_blocked_price.append(house.supply_tier_blocked_price[tier]);
+			tier_blocked_cash.append(house.supply_tier_blocked_cash[tier]);
+			tier_blocked_slot.append(house.supply_tier_blocked_slot[tier]);
+			tier_blocked_cost.append(house.supply_tier_blocked_cost[tier]);
+			tier_blocked_start.append(house.supply_tier_blocked_start[tier]);
+		}
+		supply["tier_shortage_seen"] = tier_shortage_seen;
+		supply["tier_shortage_events"] = tier_shortage_events;
+		supply["tier_blocked_price"] = tier_blocked_price;
+		supply["tier_blocked_cash"] = tier_blocked_cash;
+		supply["tier_blocked_slot"] = tier_blocked_slot;
+		supply["tier_blocked_cost"] = tier_blocked_cost;
+		supply["tier_blocked_start"] = tier_blocked_start;
 		supply["poor_above_events"] = house.supply_poor_above_events;
 		supply["popular_blocked_self_social"] =
 			house.supply_popular_blocked_self_social;

@@ -1067,18 +1067,16 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	{
 		const bool housing_supply_flag =
 			bool(values.get("housing_supply", false));
-		ws_.housing_supply_config_error.clear();
-		if (housing_supply_flag
-				&& !(ws_.housing_market && ws_.housing_credit)) {
-			ws_.housing_supply_config_error =
-				"rework.housing_supply requer rework.housing_market e "
-				"rework.housing_credit";
+		std::string supply_error;
+		ws_.housing_supply = ogs::housing::resolve_supply_flag(
+			housing_supply_flag, ws_.housing_market, ws_.housing_credit,
+			&supply_error);
+		ws_.housing_supply_config_error = supply_error;
+		if (!supply_error.empty()) {
 			UtilityFunctions::push_error(
 				"rework.housing_supply requer rework.housing_market e "
 				"rework.housing_credit: flag tratada como desligada");
 		}
-		ws_.housing_supply = housing_supply_flag
-			&& ws_.housing_market && ws_.housing_credit;
 	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +

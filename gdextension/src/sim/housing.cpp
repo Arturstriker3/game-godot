@@ -227,6 +227,13 @@ void SimCore::phase_housing() {
 		// Filtragem: o excedente de demanda do padrão alto desce para o médio e
 		// o do médio desce para o popular. Quem não cabe em padrão algum é falta
 		// de moradia de verdade (favela, último caso).
+		// R7.4 (QA R7.4 bloqueio 1): guarda o shortage BRUTO por tier antes de
+		// filtrar — e' ele que transborda e alimenta o sinal de aperto/evidencia
+		// (nao muda nenhuma decisao de construcao).
+		double raw_shortage[TIER_COUNT] = {};
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			raw_shortage[tier] = std::max(0.0, demand[tier] - supply[tier]);
+		}
 		for (int tier = TIER_ALTO; tier > TIER_POPULAR; --tier) {
 			const double overflow = std::max(0.0, demand[tier] - supply[tier]);
 			demand[tier] -= overflow;
@@ -659,11 +666,25 @@ void SimCore::phase_housing() {
 			// padrão (parâmetro declarado, independente da escala monetária do
 			// mundo) mais a terra da zona residencial (W1 move o land_price).
 			for (int tier = TIER_MEDIO; tier <= TIER_ALTO; ++tier) {
+				const double shortage = std::max(0.0, demand[tier] - supply[tier]);
+				// R7.4 (QA R7.4 bloqueio 1): o shortage MID/ALTO BRUTO (antes
+				// da filtragem) e' o que transborda para o popular; publica
+				// cidades/eventos e o motivo de bloqueio no --housing-check
+				// (diagnostico de runtime, so com a flag ON; OFF inerte).
+				if (ws_.housing_supply && raw_shortage[tier] > 0.0) {
+					house.supply_tier_shortage_seen[tier] = true;
+					++house.supply_tier_shortage_events[tier];
+				}
 				if (housing::project_count(ws_, city_index)
 						>= kHousingMaxProjects) {
-					break;
+					if (ws_.housing_supply) {
+						++house.supply_tier_blocked_slot[tier];
+					}
+					// Sem vaga: `continue` (em vez de `break`) conta o
+					// bloqueio nos dois tiers sem mudar nenhuma decisao (o
+					// contador de projetos nao diminui dentro do laco).
+					continue;
 				}
-				const double shortage = std::max(0.0, demand[tier] - supply[tier]);
 				// R7.4 (secao 6.2.1): desired_units = max(shortage_units,
 				// alpha + stock[tier] * kHousingReplacementShare *
 				// kUrbanDepreciationPerYear / 12). O termo aditivo `alpha` da
@@ -686,10 +707,16 @@ void SimCore::phase_housing() {
 				const double cost_unit = housing::build_cost_unit(
 					ws_, city_index, density, tier);
 				if (cost_unit <= 0.0) {
+					if (ws_.housing_supply) {
+						++house.supply_tier_blocked_cost[tier];
+					}
 					continue;
 				}
 				if (supply_price[tier]
 						< cost_unit * (1.0 + kHousingDeveloperMargin)) {
+					if (ws_.housing_supply) {
+						++house.supply_tier_blocked_price[tier];
+					}
 					continue;
 				}
 				const double short_batch = std::min(desired,
@@ -700,15 +727,22 @@ void SimCore::phase_housing() {
 				const double units = std::min(short_batch,
 					std::max(0.0, city.firm_liquidity()) / cost_unit);
 				if (units < 1.0) {
+					if (ws_.housing_supply) {
+						++house.supply_tier_blocked_cash[tier];
+					}
 					continue;
 				}
 				// A obra entra na fila única; o tick do §15 compra material,
 				// paga o setor e entrega as unidades ao fim do prazo.
-				if (housing::start_project(ws_, *this, city_index,
-						HOUSING_PROJECT_PRIVATE, density, tier, units)
-						&& ws_.housing_supply) {
-					++house.supply_dev_projects[tier][supply_trigger];
-					house.supply_dev_units[tier][supply_trigger] += units;
+				const bool started = housing::start_project(ws_, *this,
+					city_index, HOUSING_PROJECT_PRIVATE, density, tier, units);
+				if (ws_.housing_supply) {
+					if (started) {
+						++house.supply_dev_projects[tier][supply_trigger];
+						house.supply_dev_units[tier][supply_trigger] += units;
+					} else {
+						++house.supply_tier_blocked_start[tier];
+					}
 				}
 			}
 			// Autoconstrução da POP: só o padrão popular, só com falta e só com
@@ -1066,6 +1100,11 @@ HousingMetrics metrics(const WorldState& ws, std::size_t city_index) {
 	for (int tier = 0; tier < TIER_COUNT; ++tier) {
 		demand[tier] = base_by_tier[tier] * population_scale;
 	}
+	// R7.4 (QA R7.4 bloqueio 1): falta bruta antes da filtragem (transbordo).
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		out.raw_deficit_by_tier[tier] =
+			std::max(0.0, demand[tier] - supply[tier]);
+	}
 	for (int tier = TIER_ALTO; tier > TIER_POPULAR; --tier) {
 		const double overflow = std::max(0.0, demand[tier] - supply[tier]);
 		demand[tier] -= overflow;
@@ -1186,6 +1225,7 @@ HousingMetrics aggregate_metrics(const std::vector<HousingMetrics>& list) {
 		}
 		for (int tier = 0; tier < TIER_COUNT; ++tier) {
 			out.deficit_by_tier[tier] += item.deficit_by_tier[tier];
+			out.raw_deficit_by_tier[tier] += item.raw_deficit_by_tier[tier];
 			out.tier_stock[tier] += item.tier_stock[tier];
 			pti_weight[tier] += item.tier_stock[tier];
 			pti_sum[tier] += item.price_to_income[tier]
@@ -1784,6 +1824,21 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	}
 	core.add_construction_project(project);
 	return true;
+}
+
+bool resolve_supply_flag(bool requested, bool market, bool credit,
+		std::string* config_error) {
+	if (config_error != nullptr) {
+		config_error->clear();
+	}
+	if (requested && !(market && credit)) {
+		if (config_error != nullptr) {
+			*config_error = "rework.housing_supply requer "
+				"rework.housing_market e rework.housing_credit";
+		}
+		return false;
+	}
+	return requested && market && credit;
 }
 
 bool has_social_project(const WorldState& ws, std::size_t city_index) {
