@@ -1032,6 +1032,10 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	ws_.demolition_scrap = bool(values.get("demolition_scrap", false));
 	ws_.infra_production = bool(values.get("infra_production", false));
 	ws_.infra_freight = bool(values.get("infra_freight", false));
+	// R7.1 (rework.housing_rating, default false): historico de credito do
+	// tomador (EMA diaria H=90 do aluguel pago contra a obrigacao). OFF =
+	// campo constante 0.5 no save e mundo byte a byte.
+	ws_.housing_rating = bool(values.get("housing_rating", false));
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'

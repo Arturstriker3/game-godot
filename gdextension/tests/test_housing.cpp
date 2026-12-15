@@ -6,15 +6,48 @@
 // leitura sem mutacao do estado.
 #include "doctest/doctest.h"
 #include "block_world.h"
+#include "pocket_world.h"
 
 #include "sim/housing.h"
+#include "sim/save_state.h"
+#include "sim/save_value.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 using doctest::Approx;
+
+namespace {
+
+// Estado de teste do rating R7.1 sobre a fixture housing_1c: quintis iguais
+// (100 pessoas cada, renda diaria 40), renda disponivel 200/dia para 200
+// domicilios (30/mes por domicilio), sem informalidade, historico neutro 0.5
+// e sem poupanca. A cesta tem 1 alimento (wheat a 30/ge) e necessidade 0.3/dia:
+// o alvo do colchao fica 162 por quintil (180 d x 0.009/dia x 100 pessoas).
+void setup_rating_world(ogs::test::BlockWorld& world) {
+	ogs::City& city = world.city("HOUSE");
+	ogs::Pop& pop = city.pop;
+	pop.strata_ready = true;
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		pop.stratum_people[s] = 100.0;
+		pop.stratum_net_income[s] = 40.0;
+		pop.informal_labor_share[s] = 0.0;
+		pop.stratum_credit_history[s] = 0.5;
+		pop.stratum_savings[s] = ogs::port_to_money(0.0);
+	}
+	pop.disposable = ogs::port_to_money(200.0);
+	pop.need = 0.3;
+	pop.food_spend = ogs::port_to_money(9.0);
+	world.ws.food_products.clear();
+	world.ws.food_factors.clear();
+	world.ws.food_products.push_back(0);
+	world.ws.food_factors.push_back(1.0);
+}
+
+} // namespace
 
 TEST_CASE("moradia R7.0: fixture housing_1c deriva as formulas exatas") {
 	ogs::test::BlockWorld world("housing_1c.json");
@@ -151,4 +184,403 @@ TEST_CASE("moradia R7.0: agregado soma estoque/fluxos e pondera as medias") {
 	const ogs::HousingMetrics empty = ogs::housing::aggregate_metrics(none);
 	CHECK_FALSE(empty.valid);
 	CHECK_FALSE(empty.shelter_unmet_available);
+}
+
+TEST_CASE("moradia R7.1: EMA do historico converge e so atualiza com obrigacao") {
+	ogs::Pop pop;
+	pop.strata_ready = true;
+	// Default neutro 0.5 em todos os quintis.
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CHECK(pop.stratum_credit_history[s] == Approx(0.5));
+		pop.stratum_rent_bill[s] = 0.0;
+		pop.stratum_rent_paid[s] = 0.0;
+	}
+	// Dia sem obrigacao em quintil algum: o historico nao muda.
+	ogs::housing::update_credit_history(pop);
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CHECK(pop.stratum_credit_history[s] == Approx(0.5));
+	}
+
+	// Q1 paga integralmente (on_time = 1); Q2 reserva e nao paga (0);
+	// Q3/Q4/Q5 nao tem obrigacao (bill = 0), mesmo com paid > 0: nao mudam.
+	pop.stratum_rent_bill[0] = 100.0;
+	pop.stratum_rent_paid[0] = 100.0;
+	pop.stratum_rent_bill[1] = 100.0;
+	pop.stratum_rent_paid[1] = 0.0;
+	pop.stratum_rent_paid[2] = 50.0;
+	const double ratio = 89.0 / 90.0;
+	double expected_bad = 0.5;
+	double expected_good = 0.5;
+	for (int day = 1; day <= 90; ++day) {
+		ogs::housing::update_credit_history(pop);
+		expected_good = 1.0 - (1.0 - expected_good) * ratio;
+		expected_bad = expected_bad * ratio;
+		if (day == 1 || day == 30 || day == 90) {
+			CAPTURE(day);
+			CHECK(pop.stratum_credit_history[0] == Approx(expected_good));
+			CHECK(pop.stratum_credit_history[1] == Approx(expected_bad));
+			CHECK(pop.stratum_credit_history[0] > 0.5);
+			CHECK(pop.stratum_credit_history[1] < 0.5);
+			for (int s = 2; s < ogs::kIncomeStrata; ++s) {
+				CHECK(pop.stratum_credit_history[s] == Approx(0.5));
+			}
+		}
+	}
+	// Convergencia: apos 90 dias de pagamento integral h = 1 - 0.5*(89/90)^90.
+	CHECK(pop.stratum_credit_history[0]
+		== Approx(1.0 - 0.5 * std::pow(ratio, 90.0)));
+	// Pagamento parcial: on_time = paid / bill (Q5 passa a 80% = sobe).
+	pop.stratum_rent_bill[4] = 100.0;
+	pop.stratum_rent_paid[4] = 80.0;
+	ogs::housing::update_credit_history(pop);
+	CHECK(pop.stratum_credit_history[4] == Approx(0.5 + (0.8 - 0.5) / 90.0));
+	// Quintil fora da faixa nao e' tocado; valores sao clampados em 0..1.
+	pop.stratum_credit_history[0] = 1.0;
+	pop.stratum_rent_bill[0] = 100.0;
+	pop.stratum_rent_paid[0] = 100.0;
+	ogs::housing::update_credit_history(pop);
+	CHECK(pop.stratum_credit_history[0] == Approx(1.0));
+}
+
+TEST_CASE("moradia R7.1: flag OFF mantem o historico constante 0.5") {
+	{  // OFF: phase_housing nao toca o historico nem com aluguel pago/bill.
+		ogs::test::BlockWorld world("housing_1c.json");
+		world.ws.land.resize(world.ws.cities.size());
+		world.ws.city_gov.resize(world.ws.cities.size());
+		ogs::City& city = world.city("HOUSE");
+		REQUIRE(city.pop.strata_ready);
+		CHECK_FALSE(world.ws.housing_rating);
+		world.core.phase_housing();
+		for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+			CAPTURE(s);
+			CHECK(city.pop.stratum_credit_history[s] == Approx(0.5));
+		}
+	}
+	{  // ON: atualiza cada quintil a partir de paid/bill da fixture.
+		ogs::test::BlockWorld world("housing_1c.json");
+		world.ws.land.resize(world.ws.cities.size());
+		world.ws.city_gov.resize(world.ws.cities.size());
+		world.ws.housing_rating = true;
+		ogs::City& city = world.city("HOUSE");
+		world.core.phase_housing();
+		// Fixture: paid [100, 50, 0, 100, 80], bill [100 x 5].
+		const double on_time[ogs::kIncomeStrata] = {
+			1.0, 0.5, 0.0, 1.0, 0.8};
+		for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+			CAPTURE(s);
+			CHECK(city.pop.stratum_credit_history[s]
+				== Approx(0.5 + (on_time[s] - 0.5) / 90.0));
+		}
+	}
+}
+
+TEST_CASE("moradia R7.1: save roundtrip preserva o historico e v48 usa 0.5") {
+	ogs::test::PocketWorld source;
+	REQUIRE(!source.ws.cities.empty());
+	const double values[ogs::kIncomeStrata] = {
+		0.91, 0.62, 0.5, 0.27, 0.04};
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		source.ws.cities[0].pop.stratum_credit_history[s] = values[s];
+	}
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
+	REQUIRE(saved["cities"][0]["pop"]["strata"].has("credit_history"));
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		CHECK(double(saved["cities"][0]["pop"]["strata"]
+			["credit_history"][s]) == Approx(values[s]));
+	}
+
+	ogs::test::PocketWorld target;
+	ogs::save::from_value(target.ws, target.core, saved);
+	REQUIRE(!target.ws.cities.empty());
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		CHECK(target.ws.cities[0].pop.stratum_credit_history[s]
+			== Approx(values[s]));
+	}
+	// O documento continua igual depois do round-trip (save_sha256).
+	const std::string before = ogs::save::dump_json(saved);
+	const std::string after = ogs::save::dump_json(
+		ogs::save::to_value(target.ws, target.core));
+	CHECK(after == before);
+
+	// Save v48 sem o campo (NIL/ausente): cada quintil nasce 0.5.
+	ogs::save::Value legacy = saved;
+	legacy["version"] = 48;
+	legacy["cities"][0]["pop"]["strata"]["credit_history"] =
+		ogs::save::Value();
+	ogs::test::PocketWorld old;
+	ogs::save::from_value(old.ws, old.core, legacy);
+	REQUIRE(old.ws.active);
+	REQUIRE(!old.ws.cities.empty());
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		CHECK(old.ws.cities[0].pop.stratum_credit_history[s]
+			== Approx(0.5));
+	}
+}
+
+TEST_CASE("moradia R7.1: rating monotono em renda/formalidade/historico/colchao e quintil") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_rating_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::Pop& pop = city.pop;
+
+	const ogs::housing::CreditRating base =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	REQUIRE(base.valid);
+	CHECK(base.rank_s == Approx(0.5));
+	CHECK(base.inc == Approx(0.5));
+	CHECK(base.formal == Approx(1.0));
+	CHECK(base.history == Approx(0.5));
+	CHECK(base.history_source == "none");
+	CHECK(base.cushion == Approx(0.0));
+	CHECK(base.score == Approx(55.0));
+	CHECK(base.rating == "BB");
+
+	// Renda relativa sobe => inc satura em 1 e o score sobe.
+	pop.stratum_net_income[2] = 80.0;
+	const ogs::housing::CreditRating richer =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(richer.inc == Approx(1.0));
+	CHECK(richer.score > base.score);
+	CHECK(richer.score == Approx(67.5));
+	CHECK(richer.rating == "BBB");
+	pop.stratum_net_income[2] = 40.0;
+
+	// Formalidade: 50% informal reduz o score; voltar a 0 restaura.
+	pop.informal_labor_share[2] = 0.5;
+	const ogs::housing::CreditRating half_formal =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(half_formal.formal == Approx(0.5));
+	CHECK(half_formal.score < base.score);
+	CHECK(half_formal.score == Approx(45.0));
+	pop.informal_labor_share[2] = 0.0;
+
+	// Historico: subir 0.5 -> 0.9 sobe o score e declara fonte "rent".
+	pop.stratum_credit_history[2] = 0.9;
+	const ogs::housing::CreditRating good_history =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(good_history.history == Approx(0.9));
+	CHECK(good_history.history_source == "rent");
+	CHECK(good_history.score > base.score);
+	CHECK(good_history.score == Approx(63.0));
+	pop.stratum_credit_history[2] = 0.1;
+	const ogs::housing::CreditRating bad_history =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(bad_history.score < base.score);
+	pop.stratum_credit_history[2] = 0.5;
+
+	// Colchao: metade do alvo (81 de 162) => cushion 0.5 e +5 no score;
+	// alvo cheio => cushion 1 e +10.
+	pop.stratum_savings[2] = ogs::port_to_money(81.0);
+	const ogs::housing::CreditRating half_cushion =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(half_cushion.cushion == Approx(0.5));
+	CHECK(half_cushion.score == Approx(60.0));
+	pop.stratum_savings[2] = ogs::port_to_money(162.0);
+	const ogs::housing::CreditRating full_cushion =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(full_cushion.cushion == Approx(1.0));
+	CHECK(full_cushion.score == Approx(65.0));
+	CHECK(full_cushion.rating == "BBB");
+	pop.stratum_savings[2] = ogs::port_to_money(0.0);
+
+	// Maslow OFF: 6 x reserva de comida de 30 d da o MESMO alvo (162) nesta
+	// fixture sem categorias nao-alimentares.
+	ogs::PeopleRework flags = world.ws.people_rework;
+	flags.maslow = false;
+	flags.maslow_elasticity_valid = false;
+	flags.maslow_income_exponent_valid = false;
+	world.core.set_people_rework(flags);
+	pop.stratum_savings[2] = ogs::port_to_money(81.0);
+	const ogs::housing::CreditRating off_half =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	CHECK(off_half.cushion == Approx(0.5));
+	pop.stratum_savings[2] = ogs::port_to_money(0.0);
+	flags.maslow = true;
+	flags.maslow_elasticity_valid = true;
+	flags.maslow_income_exponent_valid = true;
+	world.core.set_people_rework(flags);
+
+	// Quintil mais alto >= mais baixo com o resto igual (rank_s = s/4).
+	const ogs::housing::CreditRating q1 =
+		ogs::housing::credit_rating(world.ws, world.core, index, 0);
+	const ogs::housing::CreditRating q5 =
+		ogs::housing::credit_rating(world.ws, world.core, index, 4);
+	REQUIRE(q1.valid);
+	REQUIRE(q5.valid);
+	CHECK(q5.score >= q1.score);
+	CHECK(q5.score - q1.score == Approx(25.0));
+	for (int s = 1; s < ogs::kIncomeStrata; ++s) {
+		const ogs::housing::CreditRating lo =
+			ogs::housing::credit_rating(world.ws, world.core, index, s - 1);
+		const ogs::housing::CreditRating hi =
+			ogs::housing::credit_rating(world.ws, world.core, index, s);
+		CAPTURE(s);
+		REQUIRE(lo.valid);
+		REQUIRE(hi.valid);
+		CHECK(hi.score >= lo.score);
+	}
+
+	// Sem strata_ready ou sem populacao no quintil: ausencia honesta.
+	ogs::test::BlockWorld empty("housing_1c.json");
+	setup_rating_world(empty);
+	empty.ws.cities[0].pop.strata_ready = false;
+	const std::size_t empty_index = empty.city_index("HOUSE");
+	CHECK_FALSE(ogs::housing::credit_rating(
+		empty.ws, empty.core, empty_index, 0).valid);
+	setup_rating_world(empty);
+	empty.ws.cities[0].pop.stratum_people[0] = 0.0;
+	CHECK_FALSE(ogs::housing::credit_rating(
+		empty.ws, empty.core, empty_index, 0).valid);
+}
+
+TEST_CASE("moradia R7.1: cortes exatos A/BBB/BB/B/CCC em 80/65/50/35") {
+	CHECK(std::string(ogs::housing::credit_rating_class(100.0)) == "A");
+	CHECK(std::string(ogs::housing::credit_rating_class(80.0)) == "A");
+	CHECK(std::string(ogs::housing::credit_rating_class(79.999)) == "BBB");
+	CHECK(std::string(ogs::housing::credit_rating_class(65.0)) == "BBB");
+	CHECK(std::string(ogs::housing::credit_rating_class(64.999)) == "BB");
+	CHECK(std::string(ogs::housing::credit_rating_class(50.0)) == "BB");
+	CHECK(std::string(ogs::housing::credit_rating_class(49.999)) == "B");
+	CHECK(std::string(ogs::housing::credit_rating_class(35.0)) == "B");
+	CHECK(std::string(ogs::housing::credit_rating_class(34.999)) == "CCC");
+	CHECK(std::string(ogs::housing::credit_rating_class(0.0)) == "CCC");
+
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_rating_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::Pop& pop = world.city("HOUSE").pop;
+
+	// Q5 com tudo no maximo: 25 + 25 + 20 + 20 + 10 = 100 => A.
+	pop.stratum_net_income[4] = 80.0;
+	pop.informal_labor_share[4] = 0.0;
+	pop.stratum_credit_history[4] = 1.0;
+	pop.stratum_savings[4] = ogs::port_to_money(162.0);
+	const ogs::housing::CreditRating top =
+		ogs::housing::credit_rating(world.ws, world.core, index, 4);
+	REQUIRE(top.valid);
+	CHECK(top.score == Approx(100.0));
+	CHECK(top.rating == "A");
+
+	// Q1 tudo no minimo: 0 => CCC.
+	pop.stratum_net_income[0] = 0.0;
+	pop.informal_labor_share[0] = 1.0;
+	pop.stratum_credit_history[0] = 0.0;
+	pop.stratum_savings[0] = ogs::port_to_money(0.0);
+	const ogs::housing::CreditRating bottom =
+		ogs::housing::credit_rating(world.ws, world.core, index, 0);
+	REQUIRE(bottom.valid);
+	CHECK(bottom.score == Approx(0.0));
+	CHECK(bottom.rating == "CCC");
+
+	// Q1 com inc/formal/colchao no maximo e history 0.5: score exato 65 => BBB.
+	pop.stratum_net_income[0] = 80.0;
+	pop.informal_labor_share[0] = 0.0;
+	pop.stratum_credit_history[0] = 0.5;
+	pop.stratum_savings[0] = ogs::port_to_money(162.0);
+	const ogs::housing::CreditRating cutoff_bbb =
+		ogs::housing::credit_rating(world.ws, world.core, index, 0);
+	REQUIRE(cutoff_bbb.valid);
+	CHECK(cutoff_bbb.score == Approx(65.0));
+	CHECK(cutoff_bbb.rating == "BBB");
+	pop.stratum_credit_history[0] = 0.49;
+	const ogs::housing::CreditRating below_bbb =
+		ogs::housing::credit_rating(world.ws, world.core, index, 0);
+	CHECK(below_bbb.score < 65.0);
+	CHECK(below_bbb.rating == "BB");
+}
+
+TEST_CASE("moradia R7.1: rating deterministico em 100 chamadas e em dias iguais") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_rating_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+	const ogs::housing::CreditRating first =
+		ogs::housing::credit_rating(world.ws, world.core, index, 2);
+	REQUIRE(first.valid);
+	for (int call = 0; call < 100; ++call) {
+		CAPTURE(call);
+		const ogs::housing::CreditRating again =
+			ogs::housing::credit_rating(world.ws, world.core, index, 2);
+		CHECK(again.valid == first.valid);
+		CHECK(again.score == first.score);
+		CHECK(again.rating == first.rating);
+		CHECK(again.rank_s == first.rank_s);
+		CHECK(again.inc == first.inc);
+		CHECK(again.formal == first.formal);
+		CHECK(again.history == first.history);
+		CHECK(again.cushion == first.cushion);
+	}
+
+	// Dois "dias" iguais em dois mundos identicos (phase_housing atualiza o
+	// historico com o aluguel da fixture) produzem o MESMO rating.
+	ogs::test::BlockWorld a("housing_1c.json");
+	ogs::test::BlockWorld b("housing_1c.json");
+	setup_rating_world(a);
+	setup_rating_world(b);
+	a.ws.housing_rating = true;
+	b.ws.housing_rating = true;
+	a.ws.land.resize(a.ws.cities.size());
+	a.ws.city_gov.resize(a.ws.cities.size());
+	b.ws.land.resize(b.ws.cities.size());
+	b.ws.city_gov.resize(b.ws.cities.size());
+	a.core.phase_housing();
+	b.core.phase_housing();
+	const std::size_t ai = a.city_index("HOUSE");
+	const std::size_t bi = b.city_index("HOUSE");
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		const ogs::housing::CreditRating ra =
+			ogs::housing::credit_rating(a.ws, a.core, ai, s);
+		const ogs::housing::CreditRating rb =
+			ogs::housing::credit_rating(b.ws, b.core, bi, s);
+		REQUIRE(ra.valid);
+		REQUIRE(rb.valid);
+		CHECK(ra.score == rb.score);
+		CHECK(ra.rating == rb.rating);
+		CHECK(ra.history == rb.history);
+	}
+}
+
+TEST_CASE("moradia R7.1: flag OFF nao produz linhas de rating no status") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_rating_world(world);
+	const std::size_t index = world.city_index("HOUSE");
+
+	// OFF (default): ausencia de chaves — o coletor do status devolve vazio.
+	REQUIRE_FALSE(world.ws.housing_rating);
+	CHECK(ogs::housing::credit_ratings(
+		world.ws, world.core, index).empty());
+
+	// ON: 5 linhas validas, score 0..100, classe A..CCC, historico neutro.
+	world.ws.housing_rating = true;
+	const std::vector<ogs::housing::CreditRating> rows =
+		ogs::housing::credit_ratings(world.ws, world.core, index);
+	REQUIRE(rows.size() == ogs::kIncomeStrata);
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		const ogs::housing::CreditRating& row = rows[static_cast<std::size_t>(s)];
+		CAPTURE(s);
+		CHECK(row.valid);
+		CHECK(row.stratum == s);
+		CHECK(row.score >= 0.0);
+		CHECK(row.score <= 100.0);
+		CHECK((row.rating == "A" || row.rating == "BBB"
+			|| row.rating == "BB" || row.rating == "B"
+			|| row.rating == "CCC"));
+		CHECK(row.history == Approx(0.5));
+		CHECK(row.history_source == "none");
+	}
+
+	// Cidade sem dado urbano com a flag ON continua sem linhas (null no status).
+	ogs::test::BlockWorld no_urban("housing_1c.json");
+	setup_rating_world(no_urban);
+	no_urban.ws.housing_rating = true;
+	no_urban.ws.housing.clear();
+	const std::size_t no_index = no_urban.city_index("HOUSE");
+	CHECK(ogs::housing::credit_ratings(
+		no_urban.ws, no_urban.core, no_index).empty());
 }

@@ -258,6 +258,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	Array strata_saving_rate = make_array();
 	Array strata_net_income = make_array();
 	Array strata_rent_paid = make_array();
+	Array strata_credit_history = make_array();
 	Array strata_level = make_array();
 	Array strata_education = make_array();
 	Array strata_tenure = make_array();
@@ -278,6 +279,8 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 		strata_saving_rate.append(city.pop.stratum_saving_rate[s]);
 		strata_net_income.append(city.pop.stratum_net_income[s]);
 		strata_rent_paid.append(city.pop.stratum_rent_paid[s]);
+		// R7.1 (save v49, aditivo): historico de credito por quintil (0..1).
+		strata_credit_history.append(city.pop.stratum_credit_history[s]);
 		strata_level.append(city.pop.stratum_level[s]);
 		Array education_row = make_array();
 		Array tenure_row = make_array();
@@ -305,6 +308,7 @@ void write(Dictionary& entry, const City& city, const WorldState& ws,
 	strata["saving_rate"] = strata_saving_rate;
 	strata["net_income"] = strata_net_income;
 	strata["rent_paid"] = strata_rent_paid;
+	strata["credit_history"] = strata_credit_history;
 	strata["level"] = strata_level;
 	strata["education"] = strata_education;
 	strata["tenure"] = strata_tenure;
@@ -965,6 +969,12 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 	// `urban`, para a posse de moradia já estar carregada) com a proxy do
 	// Gini declarado. A poupança escalar existente é repartida pela renda.
 	const Dictionary saved_strata = pop.get("strata", Dictionary());
+	// R7.1 (save v49, aditivo): campo ausente no load (save v48 ou antigo)
+	// recebe o default neutro 0.5 ("sem historico"). Derivado da memoria; nunca
+	// inventa valor para tras.
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		city.pop.stratum_credit_history[s] = 0.5;
+	}
 	if (version >= 17 && !saved_strata.is_empty()) {
 		const auto read_strata = [&saved_strata](const char* key,
 				double* out) {
@@ -1006,6 +1016,16 @@ void read(Dictionary& entry, City& city, WorldState& ws,
 		read_strata("saving_rate", city.pop.stratum_saving_rate);
 		read_strata("net_income", city.pop.stratum_net_income);
 		read_strata("rent_paid", city.pop.stratum_rent_paid);
+		// R7.1 (save v49): historico de credito por quintil, clampado em 0..1.
+		// Ausente/ilegivel mantem o default 0.5 semeado acima.
+		const Array credit_history =
+			saved_strata.get("credit_history", Array());
+		for (int s = 0; s < kIncomeStrata
+				&& s < credit_history.size(); ++s) {
+			const double value = double(credit_history[s]);
+			city.pop.stratum_credit_history[s] = std::isfinite(value)
+				? std::clamp(value, 0.0, 1.0) : 0.5;
+		}
 		const Array levels = saved_strata.get("level", Array());
 		for (int s = 0; s < kIncomeStrata; ++s) {
 			city.pop.stratum_level[s] = s < levels.size()

@@ -452,6 +452,16 @@ void SimCore::phase_housing() {
 			house.rent_paid_month += paid;
 		}
 
+		// --- 5b. R7.1: historico de credito do tomador (EMA H=90) -----------
+		// Cosmetico (nao cria nem move Money): le o aluguel efetivamente pago
+		// (`stratum_rent_paid`) contra a obrigacao reservada do dia
+		// (`stratum_rent_bill`, preenchida em income.cpp). SO roda com
+		// `rework.housing_rating` ON; OFF deixa o campo em 0.5 e o mundo
+		// continua byte a byte.
+		if (ws_.housing_rating) {
+			housing::update_credit_history(pop);
+		}
+
 		// --- 6. Construção de moradia (fila única §15, kind HOUSING) --------
 		if (month_close) {
 			// Incorporadora: constrói MID/ALTO quando há falta E o preço cobre
@@ -815,6 +825,161 @@ double daily_rent_obligation(const WorldState& ws, std::size_t city_index) {
 	// discricionário e que a fase de moradia transfere aos donos.
 	return safe_nonneg(std::min(bill_month / 30.0,
 		tenant_income_day * kHousingRentBurdenCap));
+}
+
+void update_credit_history(Pop& pop) {
+	if (!pop.strata_ready) {
+		return;
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double bill = safe_nonneg(pop.stratum_rent_bill[s]);
+		if (bill <= 1e-9) {
+			continue;  // sem obrigacao reservada hoje: historico nao muda
+		}
+		const double paid = safe_nonneg(pop.stratum_rent_paid[s]);
+		const double on_time = std::clamp(paid / bill, 0.0, 1.0);
+		double& history = pop.stratum_credit_history[s];
+		const double current = std::isfinite(history)
+			? std::clamp(history, 0.0, 1.0) : 0.5;
+		history = std::clamp(
+			current + (on_time - current) / kHousingCreditHistoryDays,
+			0.0, 1.0);
+	}
+}
+
+const char* credit_rating_class(double score) {
+	const double value = std::isfinite(score) ? score : 0.0;
+	if (value >= kHousingRatingCutA) {
+		return "A";
+	}
+	if (value >= kHousingRatingCutBBB) {
+		return "BBB";
+	}
+	if (value >= kHousingRatingCutBB) {
+		return "BB";
+	}
+	if (value >= kHousingRatingCutB) {
+		return "B";
+	}
+	return "CCC";
+}
+
+CreditRating credit_rating(const WorldState& ws, const SimCore& core,
+		std::size_t city_index, int stratum) {
+	CreditRating out;
+	out.stratum = stratum;
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()
+			|| stratum < 0 || stratum >= kIncomeStrata) {
+		return out;  // sem dado urbano ou quintil invalido: ausencia
+	}
+	const City& city = ws.cities[city_index];
+	const CityHousing& house = ws.housing[city_index];
+	const Pop& pop = city.pop;
+	if (!pop.strata_ready) {
+		return out;
+	}
+	const double households = safe_nonneg(house.households);
+	if (households <= 1e-9) {
+		return out;
+	}
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += safe_nonneg(pop.stratum_people[s]);
+	}
+	const double people_s = safe_nonneg(pop.stratum_people[stratum]);
+	if (people_total <= 1e-9 || people_s <= 1e-9) {
+		return out;
+	}
+	const double households_s = households * people_s / people_total;
+	if (households_s <= 1e-9) {
+		return out;
+	}
+	out.valid = true;
+
+	// rank_s = s / 4 (0 no Q1, 1 no Q5).
+	out.rank_s = static_cast<double>(stratum)
+		/ static_cast<double>(kIncomeStrata - 1);
+
+	// Renda mensal por domicilio do quintil e da cidade: o quintil reparte os
+	// domicilios por populacao (households_s) e a renda diaria do estrato vira
+	// mensal (x30). A referencia da cidade e' a mesma de metrics()/phase_housing.
+	const double stratum_income_month =
+		safe_nonneg(pop.stratum_net_income[stratum]) * 30.0 / households_s;
+	const double city_income_month =
+		safe_nonneg(port_to_double(pop.disposable)) * 30.0 / households;
+	const double relative = city_income_month > 1e-9
+		? stratum_income_month / city_income_month : 0.0;
+	out.inc = std::clamp(relative / 2.0, 0.0, 1.0);
+
+	const double informal = std::isfinite(pop.informal_labor_share[stratum])
+		? pop.informal_labor_share[stratum] : 0.0;
+	out.formal = std::clamp(1.0 - informal, 0.0, 1.0);
+
+	const double raw_history = pop.stratum_credit_history[stratum];
+	out.history = std::isfinite(raw_history)
+		? std::clamp(raw_history, 0.0, 1.0) : 0.5;
+	out.history_source = std::fabs(out.history - 0.5) > 1e-12
+		? "rent" : "none";
+
+	// Colchao: 6 meses da cesta completa da familia quando Maslow ON (mesma
+	// formula do R5-D7, via full_basket_daily_pc); senao 6 x a reserva de
+	// comida de 30 dias. Sem alvo mensuravel (cidade sem preco/necessidade) o
+	// componente e' 0 — ausencia honesta de colchao, nunca divisao por zero.
+	double food_unit_cost = 0.0;
+	const double need = safe_nonneg(pop.need);
+	if (need > 1e-9) {
+		double local_cost = 0.0;
+		double import_cost = 0.0;
+		core.food_basket_cost(city, need, local_cost, import_cost,
+			food_unit_cost);
+	}
+	food_unit_cost = safe_nonneg(food_unit_cost);
+	const bool maslow_on = ws.people_rework.maslow
+		&& ws.people_rework.maslow_elasticity_valid
+		&& ws.people_rework.maslow_income_exponent_valid;
+	double cushion_target = 0.0;
+	if (maslow_on) {
+		const double cushion_days =
+			safe_nonneg(ws.people_rework.cushion_months) * 30.0;
+		const double full_basket_pc =
+			safe_nonneg(core.full_basket_daily_pc(city, food_unit_cost));
+		cushion_target = cushion_days * full_basket_pc * people_s;
+	} else {
+		const double need_s = people_s * kNeedPerCapita;
+		const double food_reserve_30d =
+			need_s * kHousingFoodReserveDays * food_unit_cost;
+		cushion_target = kHousingRatingCushionMonths * food_reserve_30d;
+	}
+	const double savings =
+		safe_nonneg(port_to_double(pop.stratum_savings[stratum]));
+	out.cushion = cushion_target > 1e-9
+		? std::clamp(savings / cushion_target, 0.0, 1.0) : 0.0;
+
+	const double weighted =
+		kHousingRatingWeightRank * out.rank_s
+		+ kHousingRatingWeightIncome * out.inc
+		+ kHousingRatingWeightFormal * out.formal
+		+ kHousingRatingWeightHistory * out.history
+		+ kHousingRatingWeightCushion * out.cushion;
+	out.score = std::clamp(100.0 * weighted, 0.0, 100.0);
+	out.rating = credit_rating_class(out.score);
+	return out;
+}
+
+std::vector<CreditRating> credit_ratings(const WorldState& ws,
+		const SimCore& core, std::size_t city_index) {
+	std::vector<CreditRating> out;
+	if (!ws.housing_rating) {
+		return out;  // OFF: nenhuma chave de rating no status (ausencia)
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		CreditRating rating = credit_rating(ws, core, city_index, s);
+		if (rating.valid) {
+			out.push_back(std::move(rating));
+		}
+	}
+	return out;
 }
 
 int project_count(const WorldState& ws, std::size_t city_index) {

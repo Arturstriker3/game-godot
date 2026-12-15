@@ -965,6 +965,12 @@ struct WorldState;
 		double stratum_service_spend[kIncomeStrata] = {};
 		double stratum_rent_paid[kIncomeStrata] = {};
 		double stratum_rent_bill[kIncomeStrata] = {};
+		// R7.1 (save v49, aditivo): historico de credito do tomador por quintil
+		// (double 0..1, 0.5 = "sem historico" neutro). EMA diaria H=90 de dias
+		// em dia com o aluguel SO com `rework.housing_rating` ON; OFF mantem o
+		// default 0.5 e nenhum fluxo le o campo. Nao e' dinheiro.
+		double stratum_credit_history[kIncomeStrata] = {
+			0.5, 0.5, 0.5, 0.5, 0.5};
 		double stratum_food_spend[kIncomeStrata] = {};
 		double stratum_need[kIncomeStrata] = {};
 		// ESCALA §13.10/§13.11 (rework.basket_reanchor): publicacao DERIVADA

@@ -1992,6 +1992,10 @@ struct WorldState {
 	// (truck) por `infra_access_multiplier` da regiao de ORIGEM (1,0-1,30).
 	// Navio/aviao ficam em 1,0 (a estrada nao governa o modal).
 	bool infra_freight = false;
+	// R7.1 (rework.housing_rating, default false): atualiza o historico de
+	// credito do tomador por quintil (EMA H=90 sobre o aluguel pago contra a
+	// obrigacao reservada). OFF = campo constante 0.5 e nenhum fluxo muda.
+	bool housing_rating = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.
