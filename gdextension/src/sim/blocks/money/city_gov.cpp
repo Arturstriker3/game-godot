@@ -358,6 +358,15 @@ void decide_works(WorldState& ws, SimCore& core, std::size_t city_index, int day
 		// O custo registrado é o que efetivamente saiu do caixa.
 		gov.month_expense_social_housing +=
 			std::max(0.0, cash_before - std::max(0.0, port_to_double(gov.cash)));
+		// R7.4: contadores de runtime do gate (nao persistidos; OFF inerte).
+		if (ws.housing_supply && city_index < ws.housing.size()) {
+			CityHousing& supply_house = ws.housing[city_index];
+			++supply_house.supply_social_opened;
+			supply_house.supply_social_units += units;
+			if (house.housing_stress < kSocialHousingStress) {
+				++supply_house.supply_social_opened_below_stress;
+			}
+		}
 	}
 }
 

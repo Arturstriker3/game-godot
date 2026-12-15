@@ -392,6 +392,11 @@ var _housing_rating_set := false
 # (`--housing-credit=0/1` / OGS_C1_HOUSING_CREDIT; default do rework.json).
 var _housing_credit_on := false
 var _housing_credit_set := false
+# R7.4 (rework.housing_supply): construcao recalibrada, POPULAR pelo
+# incorporador, social contraciclico e migracao com housing_stress
+# (`--housing-supply=0/1` / OGS_C1_HOUSING_SUPPLY; exige market+credit ON).
+var _housing_supply_on := false
+var _housing_supply_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -831,6 +836,10 @@ func _init() -> void:
 		_housing_credit_on = \
 			OS.get_environment("OGS_C1_HOUSING_CREDIT") != "0"
 		_housing_credit_set = true
+	if OS.get_environment("OGS_C1_HOUSING_SUPPLY") != "":
+		_housing_supply_on = \
+			OS.get_environment("OGS_C1_HOUSING_SUPPLY") != "0"
+		_housing_supply_set = true
 	if OS.get_environment("OGS_C1_HOUSING_CHECK") != "":
 		_housing_market_check_path = \
 			OS.get_environment("OGS_C1_HOUSING_CHECK").strip_edges()
@@ -1160,6 +1169,12 @@ func _init() -> void:
 		elif arg == "--housing-credit":
 			_housing_credit_on = true
 			_housing_credit_set = true
+		elif arg.begins_with("--housing-supply="):
+			_housing_supply_on = arg.split("=", true, 1)[1] != "0"
+			_housing_supply_set = true
+		elif arg == "--housing-supply":
+			_housing_supply_on = true
+			_housing_supply_set = true
 		elif arg.begins_with("--housing-check="):
 			_housing_market_check_path = \
 				arg.split("=", true, 1)[1].strip_edges()
@@ -2024,6 +2039,9 @@ func _make_world() -> Object:
 			# R7.3: perfil hipotecario (exige rating E market ON).
 			if _housing_credit_set:
 				rework_params["housing_credit"] = _housing_credit_on
+			# R7.4: construcao recalibrada (exige market E credit ON).
+			if _housing_supply_set:
+				rework_params["housing_supply"] = _housing_supply_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -6709,6 +6727,26 @@ func _run() -> void:
 		var check_credit_principal_created := 0.0
 		var check_credit_principal_paid := 0.0
 		var check_credit_interest_paid := 0.0
+		# R7.4: agregados read-only dos contadores de construcao recalibrada
+		# (chaves SO quando o status publica, ou seja, com housing_supply ON).
+		var check_supply_cities := 0
+		var check_supply_popular_cities := 0
+		var check_supply_dev_projects := [[0, 0], [0, 0], [0, 0]]
+		var check_supply_dev_units := [
+			[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+		var check_supply_popular_projects := 0
+		var check_supply_popular_units := 0.0
+		var check_supply_social_opened := 0
+		var check_supply_social_units := 0.0
+		var check_supply_social_below := 0
+		var check_supply_social_open := 0
+		var check_supply_social_open_units := 0.0
+		var check_supply_dev_open := 0
+		var check_supply_dev_open_units := 0.0
+		var check_cities_stress_positive := 0
+		var check_cities_stress_half := 0
+		var check_migration_city_in := 0.0
+		var check_migration_city_out := 0.0
 		for check_c: Variant in check_cities:
 			var check_cid := String((check_c as Dictionary).get("id", ""))
 			var check_u: Dictionary = sim.get_urban_city(check_cid)
@@ -6771,6 +6809,63 @@ func _run() -> void:
 					"credit_principal_paid", 0.0))
 				check_credit_interest_paid += float(check_hc.get(
 					"credit_interest_paid", 0.0))
+			if check_u.has("housing_supply"):
+				check_supply_cities += 1
+				var check_cs: Dictionary = check_u["housing_supply"]
+				var check_dp: Array = check_cs.get(
+					"dev_projects_by_tier_trigger", [])
+				var check_du: Array = check_cs.get(
+					"dev_units_by_tier_trigger", [])
+				for check_t in 3:
+					if check_t < check_dp.size():
+						var check_rp: Variant = check_dp[check_t]
+						check_supply_dev_projects[check_t][0] = int(
+							check_supply_dev_projects[check_t][0]) \
+							+ int((check_rp as Array)[0])
+						check_supply_dev_projects[check_t][1] = int(
+							check_supply_dev_projects[check_t][1]) \
+							+ int((check_rp as Array)[1])
+					if check_t < check_du.size():
+						var check_ru: Variant = check_du[check_t]
+						check_supply_dev_units[check_t][0] = float(
+							check_supply_dev_units[check_t][0]) \
+							+ float((check_ru as Array)[0])
+						check_supply_dev_units[check_t][1] = float(
+							check_supply_dev_units[check_t][1]) \
+							+ float((check_ru as Array)[1])
+				var check_pop_projects := int(
+					check_cs.get("popular_dev_projects", 0))
+				if check_pop_projects > 0:
+					check_supply_popular_cities += 1
+				check_supply_popular_projects += check_pop_projects
+				check_supply_popular_units += float(
+					check_cs.get("popular_dev_units", 0.0))
+				check_supply_social_opened += int(
+					check_cs.get("social_opened", 0))
+				check_supply_social_units += float(
+					check_cs.get("social_units", 0.0))
+				check_supply_social_below += int(
+					check_cs.get("social_opened_below_stress", 0))
+				check_supply_social_open += int(
+					check_cs.get("social_open", 0))
+				check_supply_social_open_units += float(
+					check_cs.get("social_open_units", 0.0))
+				check_supply_dev_open += int(
+					check_cs.get("dev_open", 0))
+				check_supply_dev_open_units += float(
+					check_cs.get("dev_open_units", 0.0))
+				var check_stress := 0.0
+				if check_u.has("housing_stress") \
+						and check_u["housing_stress"] != null:
+					check_stress = float(check_u["housing_stress"])
+				if check_stress > 1e-12:
+					check_cities_stress_positive += 1
+				if check_stress >= 0.5 - 1e-9:
+					check_cities_stress_half += 1
+				check_migration_city_in += float(check_u.get(
+					"region_migration_city_in", 0.0))
+				check_migration_city_out += float(check_u.get(
+					"region_migration_city_out", 0.0))
 			if check_u.get("price_to_income") == null:
 				check_null += 1
 				continue
@@ -6824,6 +6919,36 @@ func _run() -> void:
 				check_credit_principal_paid
 			check_report["credit_interest_paid"] = \
 				check_credit_interest_paid
+		if check_supply_cities > 0:
+			check_report["housing_supply_cities"] = check_supply_cities
+			check_report["supply_dev_projects_by_tier_trigger"] = \
+				check_supply_dev_projects
+			check_report["supply_dev_units_by_tier_trigger"] = \
+				check_supply_dev_units
+			check_report["supply_popular_dev_projects"] = \
+				check_supply_popular_projects
+			check_report["supply_popular_dev_units"] = \
+				check_supply_popular_units
+			check_report["supply_popular_cities"] = \
+				check_supply_popular_cities
+			check_report["supply_social_opened"] = \
+				check_supply_social_opened
+			check_report["supply_social_units"] = \
+				check_supply_social_units
+			check_report["supply_social_opened_below_stress"] = \
+				check_supply_social_below
+			check_report["supply_social_open"] = check_supply_social_open
+			check_report["supply_social_open_units"] = \
+				check_supply_social_open_units
+			check_report["supply_dev_open"] = check_supply_dev_open
+			check_report["supply_dev_open_units"] = \
+				check_supply_dev_open_units
+			check_report["cities_stress_positive"] = \
+				check_cities_stress_positive
+			check_report["cities_stress_ge_half"] = \
+				check_cities_stress_half
+			check_report["migration_city_in"] = check_migration_city_in
+			check_report["migration_city_out"] = check_migration_city_out
 		print("[housing-check] " + JSON.stringify(check_report))
 		var check_f := FileAccess.open(_housing_market_check_path,
 			FileAccess.WRITE)

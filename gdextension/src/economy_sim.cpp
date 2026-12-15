@@ -9471,6 +9471,54 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	out["zone_demand"] = zone_demand;
 	// R7.0: metricas derivadas de deficit/abrigo/preco-renda/construcao.
 	write_housing_metrics(out, ogs::housing::metrics(ws_, index));
+	// R7.4: contadores de runtime da construcao recalibrada e obras em voo SO
+	// com `rework.housing_supply` ON (OFF nao cria chave alguma; nao muda o
+	// save nem o mundo). Evidenciam cada regra no `--housing-check` do gate.
+	if (ws_.housing_supply) {
+		Dictionary supply;
+		Array dev_projects;
+		Array dev_units;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			Array row_projects;
+			Array row_units;
+			for (int trig = 0; trig < 2; ++trig) {
+				row_projects.append(house.supply_dev_projects[tier][trig]);
+				row_units.append(house.supply_dev_units[tier][trig]);
+			}
+			dev_projects.append(row_projects);
+			dev_units.append(row_units);
+		}
+		supply["dev_projects_by_tier_trigger"] = dev_projects;
+		supply["dev_units_by_tier_trigger"] = dev_units;
+		supply["popular_dev_projects"] = house.supply_popular_dev_projects;
+		supply["popular_dev_units"] = house.supply_popular_dev_units;
+		supply["social_opened"] = house.supply_social_opened;
+		supply["social_units"] = house.supply_social_units;
+		supply["social_opened_below_stress"] =
+			house.supply_social_opened_below_stress;
+		int social_open = 0;
+		int dev_open = 0;
+		double social_open_units = 0.0;
+		double dev_open_units = 0.0;
+		for (const ConstructionProject& project : ws_.construction_projects) {
+			if (project.city != id
+					|| project.kind != CONSTRUCTION_HOUSING) {
+				continue;
+			}
+			if (project.housing_owner == HOUSING_PROJECT_GOVERNMENT) {
+				++social_open;
+				social_open_units += project.housing_units;
+			} else if (project.housing_owner == HOUSING_PROJECT_PRIVATE) {
+				++dev_open;
+				dev_open_units += project.housing_units;
+			}
+		}
+		supply["social_open"] = social_open;
+		supply["social_open_units"] = social_open_units;
+		supply["dev_open"] = dev_open;
+		supply["dev_open_units"] = dev_open_units;
+		out["housing_supply"] = supply;
+	}
 	return out;
 }
 

@@ -274,6 +274,20 @@ struct CityHousing {
 	double units_built_month = 0.0;
 	// Dia do último fechamento mensal processado (ajuste de aluguel/obras).
 	int month_marker = 0;
+	// ------------------------------------------------------------------
+	// R7.4 (docs/economy/housing_r7.md secao 6): contadores de RUNTIME da
+	// construcao recalibrada, SO incrementados com `rework.housing_supply` ON
+	// e NUNCA persistidos no save (save v50 inalterado; OFF bit a bit). O
+	// `--housing-check` do gate agrega estes contadores para evidenciar cada
+	// regra. Indice de gatilho: 0 = deficit, 1 = reposicao da depreciacao.
+	// ------------------------------------------------------------------
+	int supply_dev_projects[TIER_COUNT][2] = {};
+	double supply_dev_units[TIER_COUNT][2] = {};
+	int supply_popular_dev_projects = 0;
+	double supply_popular_dev_units = 0.0;
+	int supply_social_opened = 0;
+	double supply_social_units = 0.0;
+	int supply_social_opened_below_stress = 0;
 };
 
 // R7.0 (docs/economy/housing_r7.md secao 4.1): metricas DERIVADAS de moradia

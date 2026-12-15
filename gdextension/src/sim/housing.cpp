@@ -670,11 +670,13 @@ void SimCore::phase_housing() {
 				// spec nao tem valor definido no documento e e' tomado como 0
 				// (nao se inventa default). OFF mantem desired = shortage.
 				double desired = shortage;
+				int supply_trigger = 0;
 				if (ws_.housing_supply) {
 					const double replacement = supply[tier]
 						* kHousingReplacementShare
 						* kUrbanDepreciationPerYear / 12.0;
 					desired = std::max(shortage, replacement);
+					supply_trigger = replacement > shortage ? 1 : 0;
 				}
 				if (desired <= 0.0) {
 					continue;
@@ -702,8 +704,12 @@ void SimCore::phase_housing() {
 				}
 				// A obra entra na fila única; o tick do §15 compra material,
 				// paga o setor e entrega as unidades ao fim do prazo.
-				housing::start_project(ws_, *this, city_index,
-					HOUSING_PROJECT_PRIVATE, density, tier, units);
+				if (housing::start_project(ws_, *this, city_index,
+						HOUSING_PROJECT_PRIVATE, density, tier, units)
+						&& ws_.housing_supply) {
+					++house.supply_dev_projects[tier][supply_trigger];
+					house.supply_dev_units[tier][supply_trigger] += units;
+				}
 			}
 			// Autoconstrução da POP: só o padrão popular, só com falta e só com
 			// a poupança acima da reserva de comida (a comida vem primeiro).
@@ -737,6 +743,7 @@ void SimCore::phase_housing() {
 					* kHousingReplacementShare
 					* kUrbanDepreciationPerYear / 12.0;
 				const double desired = std::max(shortage, replacement);
+				const int supply_trigger = replacement > shortage ? 1 : 0;
 				if (desired > 0.0) {
 					const int density = density_for_tier(
 						land.max_density[ZONE_RES], tier);
@@ -749,9 +756,16 @@ void SimCore::phase_housing() {
 							demand[tier] * kHousingBatchShare);
 						const double units = std::min(short_batch,
 							std::max(0.0, city.firm_liquidity()) / cost_unit);
-						if (units >= 1.0) {
-							housing::start_project(ws_, *this, city_index,
-								HOUSING_PROJECT_PRIVATE, density, tier, units);
+						if (units >= 1.0
+								&& housing::start_project(ws_, *this,
+									city_index, HOUSING_PROJECT_PRIVATE,
+									density, tier, units)) {
+							if (ws_.housing_supply) {
+								++house.supply_dev_projects[tier][supply_trigger];
+								house.supply_dev_units[tier][supply_trigger] += units;
+								++house.supply_popular_dev_projects;
+								house.supply_popular_dev_units += units;
+							}
 						}
 					}
 				}
