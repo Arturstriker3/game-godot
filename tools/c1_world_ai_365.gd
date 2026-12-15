@@ -397,6 +397,11 @@ var _housing_credit_set := false
 # (`--housing-supply=0/1` / OGS_C1_HOUSING_SUPPLY; exige market+credit ON).
 var _housing_supply_on := false
 var _housing_supply_set := false
+# R8.0 (rework.fleet_diag): diagnostico SO LEITURA da frota real x derivada
+# (`--fleet-diag=0/1` / OGS_C1_FLEET_DIAG; default do rework.json). Com ON o
+# JSON da sonda ganha `fleet_diag` e `status_without_fleet_diag_sha256`.
+var _fleet_diag_on := false
+var _fleet_diag_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -843,6 +848,9 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_HOUSING_CHECK") != "":
 		_housing_market_check_path = \
 			OS.get_environment("OGS_C1_HOUSING_CHECK").strip_edges()
+	if OS.get_environment("OGS_C1_FLEET_DIAG") != "":
+		_fleet_diag_on = OS.get_environment("OGS_C1_FLEET_DIAG") != "0"
+		_fleet_diag_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1178,6 +1186,12 @@ func _init() -> void:
 		elif arg.begins_with("--housing-check="):
 			_housing_market_check_path = \
 				arg.split("=", true, 1)[1].strip_edges()
+		elif arg.begins_with("--fleet-diag="):
+			_fleet_diag_on = arg.split("=", true, 1)[1] != "0"
+			_fleet_diag_set = true
+		elif arg == "--fleet-diag":
+			_fleet_diag_on = true
+			_fleet_diag_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2042,6 +2056,10 @@ func _make_world() -> Object:
 			# R7.4: construcao recalibrada (exige market E credit ON).
 			if _housing_supply_set:
 				rework_params["housing_supply"] = _housing_supply_on
+			# R8.0: diagnostico SO LEITURA da frota real x derivada (zero
+			# regra; ON so' publica o bloco aditivo no status).
+			if _fleet_diag_set:
+				rework_params["fleet_diag"] = _fleet_diag_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -6474,6 +6492,16 @@ func _run() -> void:
 			% [bank_money_posttick_min, bank_money_last_day])
 		quit(1)
 		return
+	# R8.0 (rework.fleet_diag): bloco SO LEITURA do status final com a flag ON.
+	# `status_without_fleet_diag_sha256` re-hasheia o status sem a chave nova
+	# (mesma serializacao do hash de status) para provar que ON x OFF difere so'
+	# pelo bloco aditivo. Sem a flag o JSON da sonda continua exatamente igual.
+	if status_final.has("fleet_diag"):
+		out["fleet_diag"] = status_final.get("fleet_diag", {})
+		var status_wo_fleet: Dictionary = status_final.duplicate()
+		status_wo_fleet.erase("fleet_diag")
+		out["status_without_fleet_diag_sha256"] = \
+			_sha256_text(JSON.stringify(status_wo_fleet))
 	# FASE MT (sec 5.2): os TRES hashes (trajectory + save + status) sao o
 	# criterio de determinismo. Reporta sempre no stdout; com `--expect-*-sha`
 	# (ou OGS_C1_EXPECT_*_SHA) compara com a referencia e reprova se qualquer
