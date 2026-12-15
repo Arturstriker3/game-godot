@@ -223,17 +223,20 @@ func _test_default_is_creditor_loss() -> void:
 	# (transferência de caixa, sem criar/destruir dinheiro); a dívida real do
 	# empréstimo permanece e o grupo fica insolvente.
 	var data: Dictionary = sim.to_dict()
-	var moved := 0.0
+	# Save v48: folhas monetarias sao ticks inteiros (`Money`); mover o caixa
+	# do grupo para o Tesouro e' feita em ticks para o load nao recusar
+	# `money_type_mismatch`.
+	var moved := 0
 	for entry: Dictionary in data.get("groups", []):
 		if String(entry.get("id", "")) == group_id:
-			moved = float(entry.get("cash", 0.0))
-			entry["cash"] = 0.0
+			moved = int(entry.get("cash", 0))
+			entry["cash"] = 0
 	var cities: Array = data.get("cities", [])
 	_check("A5 save tem cidades para o Tesouro", not cities.is_empty(),
 		"cities=%d" % cities.size())
 	if not cities.is_empty():
 		var city: Dictionary = cities[0]
-		city["government_budget"] = float(city.get("government_budget", 0.0)) \
+		city["government_budget"] = int(city.get("government_budget", 0)) \
 			+ moved
 	var loaded = _load(data)
 	loaded.set_bank_policy(0.02, LEVERAGE_CAP, 2.0, 2, 0.5)

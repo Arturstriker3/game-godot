@@ -140,6 +140,10 @@ func _test_economy() -> void:
 func _check_status_contract(status: Dictionary) -> void:
 	if String(status.get("mode", "")) != "demo":
 		_fail("status: modo deveria ser demo")
+	# §13 (R6): com a flag seasonal_credit_enabled OFF (default), o bloco
+	# aditivo nao aparece no status (I6: caminho OFF byte-identico).
+	if status.has("seasonal_credit"):
+		_fail("status: seasonal_credit nao deveria aparecer com a flag OFF")
 	if int(status.get("calendar_day", -1)) != 0:
 		_fail("status: calendário inicial deveria ser 0")
 	if Array(status.get("products", [])).size() != _expected_products:
