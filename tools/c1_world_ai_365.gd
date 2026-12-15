@@ -392,6 +392,11 @@ var _housing_rating_set := false
 # (`--housing-credit=0/1` / OGS_C1_HOUSING_CREDIT; default do rework.json).
 var _housing_credit_on := false
 var _housing_credit_set := false
+# R7.4 (rework.housing_supply): construcao recalibrada, POPULAR pelo
+# incorporador, social contraciclico e migracao com housing_stress
+# (`--housing-supply=0/1` / OGS_C1_HOUSING_SUPPLY; exige market+credit ON).
+var _housing_supply_on := false
+var _housing_supply_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -831,6 +836,10 @@ func _init() -> void:
 		_housing_credit_on = \
 			OS.get_environment("OGS_C1_HOUSING_CREDIT") != "0"
 		_housing_credit_set = true
+	if OS.get_environment("OGS_C1_HOUSING_SUPPLY") != "":
+		_housing_supply_on = \
+			OS.get_environment("OGS_C1_HOUSING_SUPPLY") != "0"
+		_housing_supply_set = true
 	if OS.get_environment("OGS_C1_HOUSING_CHECK") != "":
 		_housing_market_check_path = \
 			OS.get_environment("OGS_C1_HOUSING_CHECK").strip_edges()
@@ -1160,6 +1169,12 @@ func _init() -> void:
 		elif arg == "--housing-credit":
 			_housing_credit_on = true
 			_housing_credit_set = true
+		elif arg.begins_with("--housing-supply="):
+			_housing_supply_on = arg.split("=", true, 1)[1] != "0"
+			_housing_supply_set = true
+		elif arg == "--housing-supply":
+			_housing_supply_on = true
+			_housing_supply_set = true
 		elif arg.begins_with("--housing-check="):
 			_housing_market_check_path = \
 				arg.split("=", true, 1)[1].strip_edges()
@@ -2024,6 +2039,9 @@ func _make_world() -> Object:
 			# R7.3: perfil hipotecario (exige rating E market ON).
 			if _housing_credit_set:
 				rework_params["housing_credit"] = _housing_credit_on
+			# R7.4: construcao recalibrada (exige market E credit ON).
+			if _housing_supply_set:
+				rework_params["housing_supply"] = _housing_supply_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -6709,6 +6727,52 @@ func _run() -> void:
 		var check_credit_principal_created := 0.0
 		var check_credit_principal_paid := 0.0
 		var check_credit_interest_paid := 0.0
+		# R7.4: agregados read-only dos contadores de construcao recalibrada
+		# (chaves SO quando o status publica, ou seja, com housing_supply ON).
+		var check_supply_cities := 0
+		var check_supply_popular_cities := 0
+		var check_supply_dev_projects := [[0, 0], [0, 0], [0, 0]]
+		var check_supply_dev_units := [
+			[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+		var check_supply_popular_projects := 0
+		var check_supply_popular_units := 0.0
+		var check_supply_social_opened := 0
+		var check_supply_social_units := 0.0
+		var check_supply_social_open := 0
+		var check_supply_social_open_units := 0.0
+		var check_supply_poor_above := 0
+		var check_supply_pop_block_self := 0
+		var check_supply_pop_block_slot := 0
+		var check_supply_pop_block_price := 0
+		var check_supply_pop_block_units := 0
+		var check_max_poor_shortage := -1.0
+		var check_poor_above_cities := 0
+		var check_supply_dev_open := 0
+		var check_supply_dev_open_units := 0.0
+		# R7.4 (QA R7.4 bloqueio 1): deficit por tier, participacao da
+		# construcao de moradia e contadores MID/ALTO por tier/bloqueio.
+		var check_deficit_tier_sum := [0.0, 0.0, 0.0]
+		var check_deficit_tier_max := [0.0, 0.0, 0.0]
+		var check_deficit_tier_cities := [0, 0, 0]
+		var check_shelter_shortfall_total := 0.0
+		var check_share_scanned := 0
+		var check_share_max := 0.0
+		var check_share_sum := 0.0
+		var check_share_positive := 0
+		var check_raw_deficit_tier_sum := [0.0, 0.0, 0.0]
+		var check_raw_deficit_tier_max := [0.0, 0.0, 0.0]
+		var check_raw_deficit_tier_cities := [0, 0, 0]
+		var check_supply_tier_shortage_cities := [0, 0, 0]
+		var check_supply_tier_shortage_events := [0, 0, 0]
+		var check_supply_tier_blocked_price := [0, 0, 0]
+		var check_supply_tier_blocked_cash := [0, 0, 0]
+		var check_supply_tier_blocked_slot := [0, 0, 0]
+		var check_supply_tier_blocked_cost := [0, 0, 0]
+		var check_supply_tier_blocked_start := [0, 0, 0]
+		var check_cities_stress_positive := 0
+		var check_cities_stress_half := 0
+		var check_migration_city_in := 0.0
+		var check_migration_city_out := 0.0
 		for check_c: Variant in check_cities:
 			var check_cid := String((check_c as Dictionary).get("id", ""))
 			var check_u: Dictionary = sim.get_urban_city(check_cid)
@@ -6718,6 +6782,31 @@ func _run() -> void:
 					and check_u["housing_stress"] != null:
 				check_max_stress = maxf(check_max_stress,
 					float(check_u["housing_stress"]))
+			# R7.4 (QA R7.4 bloqueio 1): deficit final por tier e
+			# participacao da construcao de moradia no status.
+			if check_u.has("housing_deficit_by_tier") \
+					and check_u["housing_deficit_by_tier"] != null:
+				var check_dbt: Array = check_u["housing_deficit_by_tier"]
+				for check_t in mini(3, check_dbt.size()):
+					var check_dv := float(check_dbt[check_t])
+					check_deficit_tier_sum[check_t] += check_dv
+					check_deficit_tier_max[check_t] = maxf(
+						float(check_deficit_tier_max[check_t]), check_dv)
+					if check_dv > 1e-9:
+						check_deficit_tier_cities[check_t] += 1
+			if check_u.has("housing_shelter_shortfall_units") \
+					and check_u["housing_shelter_shortfall_units"] != null:
+				check_shelter_shortfall_total += float(
+					check_u["housing_shelter_shortfall_units"])
+			if check_u.has("housing_construction_share") \
+					and check_u["housing_construction_share"] != null:
+				var check_share := float(
+					check_u["housing_construction_share"])
+				check_share_scanned += 1
+				check_share_sum += check_share
+				check_share_max = maxf(check_share_max, check_share)
+				if check_share > 1e-9:
+					check_share_positive += 1
 			if check_u.has("rent_burden") \
 					and check_u["rent_burden"] != null:
 				var check_rb := float(check_u["rent_burden"])
@@ -6771,6 +6860,121 @@ func _run() -> void:
 					"credit_principal_paid", 0.0))
 				check_credit_interest_paid += float(check_hc.get(
 					"credit_interest_paid", 0.0))
+			if check_u.has("housing_supply"):
+				check_supply_cities += 1
+				var check_cs: Dictionary = check_u["housing_supply"]
+				var check_dp: Array = check_cs.get(
+					"dev_projects_by_tier_trigger", [])
+				var check_du: Array = check_cs.get(
+					"dev_units_by_tier_trigger", [])
+				for check_t in 3:
+					if check_t < check_dp.size():
+						var check_rp: Variant = check_dp[check_t]
+						check_supply_dev_projects[check_t][0] = int(
+							check_supply_dev_projects[check_t][0]) \
+							+ int((check_rp as Array)[0])
+						check_supply_dev_projects[check_t][1] = int(
+							check_supply_dev_projects[check_t][1]) \
+							+ int((check_rp as Array)[1])
+					if check_t < check_du.size():
+						var check_ru: Variant = check_du[check_t]
+						check_supply_dev_units[check_t][0] = float(
+							check_supply_dev_units[check_t][0]) \
+							+ float((check_ru as Array)[0])
+						check_supply_dev_units[check_t][1] = float(
+							check_supply_dev_units[check_t][1]) \
+							+ float((check_ru as Array)[1])
+				var check_pop_projects := int(
+					check_cs.get("popular_dev_projects", 0))
+				if check_pop_projects > 0:
+					check_supply_popular_cities += 1
+				check_supply_popular_projects += check_pop_projects
+				check_supply_popular_units += float(
+					check_cs.get("popular_dev_units", 0.0))
+				check_supply_social_opened += int(
+					check_cs.get("social_opened", 0))
+				check_supply_social_units += float(
+					check_cs.get("social_units", 0.0))
+				var check_raw: Array = check_cs.get(
+					"tier_raw_deficit", [])
+				for check_t in mini(3, check_raw.size()):
+					var check_rdv := float(check_raw[check_t])
+					check_raw_deficit_tier_sum[check_t] += check_rdv
+					check_raw_deficit_tier_max[check_t] = maxf(
+						float(check_raw_deficit_tier_max[check_t]), check_rdv)
+					if check_rdv > 1e-9:
+						check_raw_deficit_tier_cities[check_t] += 1
+				var check_seen: Array = check_cs.get(
+					"tier_shortage_seen", [])
+				var check_events: Array = check_cs.get(
+					"tier_shortage_events", [])
+				var check_bprice: Array = check_cs.get(
+					"tier_blocked_price", [])
+				var check_bcash: Array = check_cs.get(
+					"tier_blocked_cash", [])
+				var check_bslot: Array = check_cs.get(
+					"tier_blocked_slot", [])
+				var check_bcost: Array = check_cs.get(
+					"tier_blocked_cost", [])
+				var check_bstart: Array = check_cs.get(
+					"tier_blocked_start", [])
+				for check_t in 3:
+					if check_t < check_seen.size() \
+							and bool(check_seen[check_t]):
+						check_supply_tier_shortage_cities[check_t] += 1
+					if check_t < check_events.size():
+						check_supply_tier_shortage_events[check_t] += int(
+							check_events[check_t])
+					if check_t < check_bprice.size():
+						check_supply_tier_blocked_price[check_t] += int(
+							check_bprice[check_t])
+					if check_t < check_bcash.size():
+						check_supply_tier_blocked_cash[check_t] += int(
+							check_bcash[check_t])
+					if check_t < check_bslot.size():
+						check_supply_tier_blocked_slot[check_t] += int(
+							check_bslot[check_t])
+					if check_t < check_bcost.size():
+						check_supply_tier_blocked_cost[check_t] += int(
+							check_bcost[check_t])
+					if check_t < check_bstart.size():
+						check_supply_tier_blocked_start[check_t] += int(
+							check_bstart[check_t])
+				check_supply_social_open += int(
+					check_cs.get("social_open", 0))
+				check_supply_social_open_units += float(
+					check_cs.get("social_open_units", 0.0))
+				check_supply_poor_above += int(
+					check_cs.get("poor_above_events", 0))
+				check_supply_pop_block_self += int(check_cs.get(
+					"popular_blocked_self_social", 0))
+				check_supply_pop_block_slot += int(check_cs.get(
+					"popular_blocked_slot", 0))
+				check_supply_pop_block_price += int(check_cs.get(
+					"popular_blocked_price", 0))
+				check_supply_pop_block_units += int(check_cs.get(
+					"popular_blocked_units", 0))
+				var check_poor := float(check_cs.get("poor_shortage", 0.0))
+				check_max_poor_shortage = maxf(check_max_poor_shortage,
+					check_poor)
+				if check_poor > 0.05 + 1e-9:
+					check_poor_above_cities += 1
+				check_supply_dev_open += int(
+					check_cs.get("dev_open", 0))
+				check_supply_dev_open_units += float(
+					check_cs.get("dev_open_units", 0.0))
+				var check_stress := 0.0
+				if check_u.has("housing_stress") \
+						and check_u["housing_stress"] != null:
+					check_stress = float(check_u["housing_stress"])
+				if check_stress > 1e-12:
+					check_cities_stress_positive += 1
+				if check_stress >= 0.5 - 1e-9:
+					check_cities_stress_half += 1
+				check_migration_city_in += float(check_u.get(
+					"region_migration_city_in", 0.0))
+				check_migration_city_out += float(check_u.get(
+					"region_migration_city_out", 0.0))
 			if check_u.get("price_to_income") == null:
 				check_null += 1
 				continue
@@ -6801,6 +7005,16 @@ func _run() -> void:
 			"over_rent_cap": check_over_rent_cap,
 			"nations_with_market": nations_with_market,
 			"nations_null_market": nations_null_market,
+			"deficit_units_by_tier": check_deficit_tier_sum,
+			"max_deficit_units_by_tier": check_deficit_tier_max,
+			"cities_deficit_by_tier": check_deficit_tier_cities,
+			"shelter_shortfall_total": check_shelter_shortfall_total,
+			"construction_share_cities": check_share_scanned,
+			"max_construction_share": check_share_max,
+			"mean_construction_share": (
+				check_share_sum / float(check_share_scanned)
+				if check_share_scanned > 0 else 0.0),
+			"cities_construction_share_positive": check_share_positive,
 		}
 		if check_credit_cities > 0:
 			check_report["housing_credit_cities"] = check_credit_cities
@@ -6824,6 +7038,66 @@ func _run() -> void:
 				check_credit_principal_paid
 			check_report["credit_interest_paid"] = \
 				check_credit_interest_paid
+		if check_supply_cities > 0:
+			check_report["housing_supply_cities"] = check_supply_cities
+			check_report["supply_dev_projects_by_tier_trigger"] = \
+				check_supply_dev_projects
+			check_report["supply_dev_units_by_tier_trigger"] = \
+				check_supply_dev_units
+			check_report["supply_popular_dev_projects"] = \
+				check_supply_popular_projects
+			check_report["supply_popular_dev_units"] = \
+				check_supply_popular_units
+			check_report["supply_popular_cities"] = \
+				check_supply_popular_cities
+			check_report["supply_social_opened"] = \
+				check_supply_social_opened
+			check_report["supply_social_units"] = \
+				check_supply_social_units
+			check_report["raw_deficit_units_by_tier"] = \
+				check_raw_deficit_tier_sum
+			check_report["max_raw_deficit_units_by_tier"] = \
+				check_raw_deficit_tier_max
+			check_report["cities_raw_deficit_by_tier"] = \
+				check_raw_deficit_tier_cities
+			check_report["supply_tier_shortage_cities"] = \
+				check_supply_tier_shortage_cities
+			check_report["supply_tier_shortage_events"] = \
+				check_supply_tier_shortage_events
+			check_report["supply_tier_blocked_price"] = \
+				check_supply_tier_blocked_price
+			check_report["supply_tier_blocked_cash"] = \
+				check_supply_tier_blocked_cash
+			check_report["supply_tier_blocked_slot"] = \
+				check_supply_tier_blocked_slot
+			check_report["supply_tier_blocked_cost"] = \
+				check_supply_tier_blocked_cost
+			check_report["supply_tier_blocked_start"] = \
+				check_supply_tier_blocked_start
+			check_report["supply_social_open"] = check_supply_social_open
+			check_report["supply_social_open_units"] = \
+				check_supply_social_open_units
+			check_report["supply_poor_above_events"] = \
+				check_supply_poor_above
+			check_report["supply_popular_blocked_self_social"] = \
+				check_supply_pop_block_self
+			check_report["supply_popular_blocked_slot"] = \
+				check_supply_pop_block_slot
+			check_report["supply_popular_blocked_price"] = \
+				check_supply_pop_block_price
+			check_report["supply_popular_blocked_units"] = \
+				check_supply_pop_block_units
+			check_report["max_poor_shortage"] = check_max_poor_shortage
+			check_report["cities_poor_above"] = check_poor_above_cities
+			check_report["supply_dev_open"] = check_supply_dev_open
+			check_report["supply_dev_open_units"] = \
+				check_supply_dev_open_units
+			check_report["cities_stress_positive"] = \
+				check_cities_stress_positive
+			check_report["cities_stress_ge_half"] = \
+				check_cities_stress_half
+			check_report["migration_city_in"] = check_migration_city_in
+			check_report["migration_city_out"] = check_migration_city_out
 		print("[housing-check] " + JSON.stringify(check_report))
 		var check_f := FileAccess.open(_housing_market_check_path,
 			FileAccess.WRITE)

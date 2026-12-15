@@ -173,6 +173,13 @@ bool start_social_housing(WorldState& ws, SimCore& core, std::size_t city_index,
 void apply_completed_project(WorldState& ws,
 	const ConstructionProject& project);
 
+// R7.4 (QA R7.4 bloqueio 3): regra UNICA de validacao da flag
+// `rework.housing_supply` (exige `housing_market` E `housing_credit`). O
+// loader (edge) e os testes C++ usam esta funcao; `config_error` recebe o
+// motivo quando a flag e' recusada (string vazia quando nao ha erro).
+bool resolve_supply_flag(bool requested, bool market, bool credit,
+	std::string* config_error);
+
 // R7.0: metricas derivadas de deficit/abrigo/preco-renda/participacao da
 // construcao (docs/economy/housing_r7.md secao 4.1). Funcao PURA: le o
 // WorldState e nao muta nada; nao roda no tick nem altera save/trajetoria.

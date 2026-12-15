@@ -9470,7 +9470,106 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	out["zone_occupancy"] = zone_occupancy;
 	out["zone_demand"] = zone_demand;
 	// R7.0: metricas derivadas de deficit/abrigo/preco-renda/construcao.
-	write_housing_metrics(out, ogs::housing::metrics(ws_, index));
+	const ogs::HousingMetrics housing_metrics =
+		ogs::housing::metrics(ws_, index);
+	write_housing_metrics(out, housing_metrics);
+	// R7.4: contadores de runtime da construcao recalibrada e obras em voo SO
+	// (o contador inalcancavel `social_opened_below_stress` foi removido na
+	// R7.4 QA bloqueio 3; o guard `stress < kSocialHousingStress` retorna antes
+	// de abrir e o limiar e' coberto pelos testes C++.)
+	// com `rework.housing_supply` ON (OFF nao cria chave alguma; nao muda o
+	// save nem o mundo). Evidenciam cada regra no `--housing-check` do gate.
+	if (ws_.housing_supply) {
+		Dictionary supply;
+		Array dev_projects;
+		Array dev_units;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			Array row_projects;
+			Array row_units;
+			for (int trig = 0; trig < 2; ++trig) {
+				row_projects.append(house.supply_dev_projects[tier][trig]);
+				row_units.append(house.supply_dev_units[tier][trig]);
+			}
+			dev_projects.append(row_projects);
+			dev_units.append(row_units);
+		}
+		supply["dev_projects_by_tier_trigger"] = dev_projects;
+		supply["dev_units_by_tier_trigger"] = dev_units;
+		supply["popular_dev_projects"] = house.supply_popular_dev_projects;
+		supply["popular_dev_units"] = house.supply_popular_dev_units;
+		supply["social_opened"] = house.supply_social_opened;
+		supply["social_units"] = house.supply_social_units;
+		// R7.4 (QA R7.4 bloqueio 1): diagnostico MID/ALTO por tier.
+		Array tier_raw_deficit;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			tier_raw_deficit.append(housing_metrics.raw_deficit_by_tier[tier]);
+		}
+		supply["tier_raw_deficit"] = tier_raw_deficit;
+		Array tier_shortage_seen;
+		Array tier_shortage_events;
+		Array tier_blocked_price;
+		Array tier_blocked_cash;
+		Array tier_blocked_slot;
+		Array tier_blocked_cost;
+		Array tier_blocked_start;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			tier_shortage_seen.append(house.supply_tier_shortage_seen[tier]);
+			tier_shortage_events.append(
+				house.supply_tier_shortage_events[tier]);
+			tier_blocked_price.append(house.supply_tier_blocked_price[tier]);
+			tier_blocked_cash.append(house.supply_tier_blocked_cash[tier]);
+			tier_blocked_slot.append(house.supply_tier_blocked_slot[tier]);
+			tier_blocked_cost.append(house.supply_tier_blocked_cost[tier]);
+			tier_blocked_start.append(house.supply_tier_blocked_start[tier]);
+		}
+		supply["tier_shortage_seen"] = tier_shortage_seen;
+		supply["tier_shortage_events"] = tier_shortage_events;
+		supply["tier_blocked_price"] = tier_blocked_price;
+		supply["tier_blocked_cash"] = tier_blocked_cash;
+		supply["tier_blocked_slot"] = tier_blocked_slot;
+		supply["tier_blocked_cost"] = tier_blocked_cost;
+		supply["tier_blocked_start"] = tier_blocked_start;
+		supply["poor_above_events"] = house.supply_poor_above_events;
+		supply["popular_blocked_self_social"] =
+			house.supply_popular_blocked_self_social;
+		supply["popular_blocked_slot"] = house.supply_popular_blocked_slot;
+		supply["popular_blocked_price"] = house.supply_popular_blocked_price;
+		supply["popular_blocked_units"] = house.supply_popular_blocked_units;
+		{
+			const double scale = std::max(0.0, city.simulation_population)
+				/ std::max(1e-9, house.pop_anchor);
+			const double poor_demand = std::max(1.0,
+				safe_nonneg(house.households_by_tier[TIER_POPULAR]) * scale);
+			double popular_supply = 0.0;
+			for (int d = 0; d < DENSITY_COUNT; ++d) {
+				popular_supply += house.units[d][TIER_POPULAR];
+			}
+			supply["poor_shortage"] = std::max(0.0,
+				poor_demand - popular_supply) / poor_demand;
+		}
+		int social_open = 0;
+		int dev_open = 0;
+		double social_open_units = 0.0;
+		double dev_open_units = 0.0;
+		for (const ConstructionProject& project : ws_.construction_projects) {
+			if (project.city != id
+					|| project.kind != CONSTRUCTION_HOUSING) {
+				continue;
+			}
+			if (project.housing_owner == HOUSING_PROJECT_GOVERNMENT) {
+				++social_open;
+				social_open_units += project.housing_units;
+			} else if (project.housing_owner == HOUSING_PROJECT_PRIVATE) {
+				++dev_open;
+				dev_open_units += project.housing_units;
+			}
+		}
+		supply["social_open"] = social_open;
+		supply["social_open_units"] = social_open_units;
+		supply["dev_open"] = dev_open;
+		supply["dev_open_units"] = dev_open_units;
+		out["housing_supply"] = supply;
+	}
 	return out;
 }
 

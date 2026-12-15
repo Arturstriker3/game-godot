@@ -274,6 +274,40 @@ struct CityHousing {
 	double units_built_month = 0.0;
 	// Dia do último fechamento mensal processado (ajuste de aluguel/obras).
 	int month_marker = 0;
+	// ------------------------------------------------------------------
+	// R7.4 (docs/economy/housing_r7.md secao 6): contadores de RUNTIME da
+	// construcao recalibrada, SO incrementados com `rework.housing_supply` ON
+	// e NUNCA persistidos no save (save v50 inalterado; OFF bit a bit). O
+	// `--housing-check` do gate agrega estes contadores para evidenciar cada
+	// regra. Indice de gatilho: 0 = deficit, 1 = reposicao da depreciacao.
+	// ------------------------------------------------------------------
+	int supply_dev_projects[TIER_COUNT][2] = {};
+	double supply_dev_units[TIER_COUNT][2] = {};
+	int supply_popular_dev_projects = 0;
+	double supply_popular_dev_units = 0.0;
+	int supply_social_opened = 0;
+	double supply_social_units = 0.0;
+	// R7.4 (QA R7.4 bloqueio 1): diagnostico MID/ALTO por tier. `seen` marca a
+	// cidade que viu shortage > 0 em algum fechamento mensal; `events` conta os
+	// fechamentos; `blocked_*` explica por que uma obra desejada nao abriu
+	// (`price` = preco derivado abaixo de custo*(1+margem), `cash` = caixa
+	// insuficiente para 1 unidade, `slot` = kHousingMaxProjects cheio, `cost` =
+	// custo unitario indefinido, `start` = start_project recusou). Runtime, nao
+	// persistido (save v50 inalterado; OFF inerte).
+	bool supply_tier_shortage_seen[TIER_COUNT] = {};
+	int supply_tier_shortage_events[TIER_COUNT] = {};
+	int supply_tier_blocked_price[TIER_COUNT] = {};
+	int supply_tier_blocked_cash[TIER_COUNT] = {};
+	int supply_tier_blocked_slot[TIER_COUNT] = {};
+	int supply_tier_blocked_cost[TIER_COUNT] = {};
+	int supply_tier_blocked_start[TIER_COUNT] = {};
+	// Diagnostico da regra POPULAR pelo incorporador (secao 6.2.2): eventos de
+	// fechamento com poor_shortage > 0,05 e o motivo de bloqueio, quando houve.
+	int supply_poor_above_events = 0;
+	int supply_popular_blocked_self_social = 0;
+	int supply_popular_blocked_slot = 0;
+	int supply_popular_blocked_price = 0;
+	int supply_popular_blocked_units = 0;
 };
 
 // R7.0 (docs/economy/housing_r7.md secao 4.1): metricas DERIVADAS de moradia
@@ -283,6 +317,11 @@ struct HousingMetrics {
 	bool valid = false;
 	double deficit_units = 0.0;
 	double deficit_by_tier[TIER_COUNT] = {};
+	// R7.4 (QA R7.4 bloqueio 1): falta POR TIER antes da filtragem
+	// (transbordo MID/ALTO -> POPULAR). `deficit_by_tier` acima e' a demanda
+	// filtrada (sempre 0 em MID/ALTO por construcao); este campo preserva o
+	// shortage bruto que gerou o transbordo. Leitura pura, nao persistido.
+	double raw_deficit_by_tier[TIER_COUNT] = {};
 	double deficit_pct = 0.0;
 	bool shelter_unmet_available = false;
 	double shelter_unmet_people = 0.0;
