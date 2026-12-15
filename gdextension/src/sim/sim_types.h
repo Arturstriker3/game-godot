@@ -1434,6 +1434,66 @@ struct WorldState;
 		double credit_reopen_today = 0.0;
 		int credit_reopen_count = 0;
 		int credit_reopen_day = -1;
+		// §13 (R6) - CRÉDITO DE SAFRA (perfil de GIRO SAZONAL do mesmo módulo
+		// de crédito): principal tomado na janela de plantio e pago pela
+		// receita da colheita. Usa o MESMO claim (`debt`/`debt_claims`), o
+		// mesmo servicing e o mesmo calote; estes campos só separam a fatia
+		// sazonal para atribuição e medição, como o `credit_reopen_*` acima.
+		// Dinheiro em `Money` (ticks) — folhas novas no manifesto.
+		Money credit_season_total = Money{};
+		Money credit_season_outstanding = Money{};
+		Money credit_season_today = Money{};
+		int credit_season_count = 0;
+		int credit_season_day = -1;
+		struct CreditRepaySplit {
+			double reopen = 0.0;
+			Money season = Money{};
+		};
+		// Atribuição única da amortização entre os perfis do claim agregado:
+		// dívida geral primeiro, depois safra, depois capacidade (a capacidade
+		// continua servida por último, como no §12.3.4). Com a safra zerada o
+		// resultado é idêntico ao `credit_reopen_repay` antigo. Todos os
+		// valores saem do MESMO `repaid` (ticks), sem dupla atribuição.
+		CreditRepaySplit credit_repay_profiles(Money repaid) {
+			CreditRepaySplit out;
+			if (repaid.ticks <= 0) {
+				return out;
+			}
+			const std::int64_t debt_ticks = std::max<std::int64_t>(
+				0, debt.ticks);
+			// `credit_reopen_outstanding` é double no grid de ticks (§12);
+			// converte pela porta uma vez e cada perfil só usa inteiros.
+			const std::int64_t reopen_ticks = std::max<std::int64_t>(0,
+				port_to_money(std::max(0.0, credit_reopen_outstanding)).ticks);
+			const std::int64_t season_ticks = std::max<std::int64_t>(0,
+				credit_season_outstanding.ticks);
+			const std::int64_t other_ticks = std::max<std::int64_t>(0,
+				debt_ticks - reopen_ticks - season_ticks);
+			std::int64_t left = std::min<std::int64_t>(
+				std::max<std::int64_t>(0, repaid.ticks), debt_ticks);
+			const std::int64_t pay_other = std::min(left, other_ticks);
+			left -= pay_other;
+			const std::int64_t pay_season = std::min(left, season_ticks);
+			left -= pay_season;
+			const std::int64_t pay_reopen = std::min(left, reopen_ticks);
+			if (pay_season > 0) {
+				credit_season_outstanding = Money::from_ticks(
+					season_ticks - pay_season);
+				out.season = Money::from_ticks(pay_season);
+			}
+			if (pay_reopen > 0) {
+				credit_reopen_outstanding = std::max(0.0,
+					port_to_double(Money::from_ticks(
+						reopen_ticks - pay_reopen)));
+				out.reopen = port_to_double(
+					Money::from_ticks(pay_reopen));
+			}
+			return out;
+		}
+		// §13: mesma porta do `credit_reopen_repay` para o perfil de safra.
+		Money credit_season_repay(Money repaid) {
+			return credit_repay_profiles(repaid).season;
+		}
 		// §12.3.4: a amortização do claim é do GRUPO; a fatia de capacidade é
 		// servida por ÚLTIMO (o giro de curto prazo sai antes). Devolve o que
 		// desta amortização foi atribuído ao principal de capacidade. `debt`
@@ -3304,6 +3364,35 @@ inline Money region_savings_sum(const Region& region) {
 		// a fazenda não produz pela capacidade nominal, e o autoconsumo não pode
 		// comer um estoque que a lavoura não repõe.
 		double agri_seasonal_daily = 0.0;
+		// §13 (R6) - CRÉDITO DE SAFRA: carimbo do caixa do custeio por safra.
+		// O dinheiro já está no pool de firmas (`firm_cash`/`firm_sub`) — este
+		// livro só marca o quanto dele veio do empréstimo de custeio, para o
+		// contrato de fertilizante o enxergar (B2B) e para o não usado voltar
+		// ao banco no último dia da janela de plantio. `room` é `Money`
+		// (ticks). Uma linha por (plano/produto, safra, ano da janela) — S5.
+		struct SeasonalCreditGrant {
+			// `product` é o bem do CARIMBO (fertilizer): é a chave que o B2B
+			// lê. `crop_product` é o produto da safra do CropPlan (S5/chave).
+			int product = -1;
+			int crop_product = -1;
+			int season_index = -1;
+			int window_year = 0;
+			int close_day = -1;
+			std::string group_id;
+			std::string bank_id;
+			Money room = Money{};
+		};
+		std::vector<SeasonalCreditGrant> agri_seasonal_credit_room;
+		Money agri_seasonal_credit_room_total(int product) const {
+			Money total = Money{};
+			for (const SeasonalCreditGrant& grant
+					: agri_seasonal_credit_room) {
+				if (grant.product == product && grant.room.ticks > 0) {
+					total += grant.room;
+				}
+			}
+			return total;
+		}
 		// Reservas minerais por produto (extração com esgotamento).
 		Deposit deposits[kMaxProducts];
 		Pop pop;
@@ -3415,6 +3504,9 @@ inline Money region_savings_sum(const Region& region) {
 		kPhaseAiExposureCache, kPhaseAiGroups, kPhaseAiPrivate,
 		kPhaseAiGov, kPhaseAiStorage, kPhaseAiRefinery,
 		kPhaseAiLossScan, kPhaseAiForecast,
+		// §13 (R6): crédito de safra — desembolso do custeio na janela de
+		// plantio (antes da agricultura do dia) e fecho/estorno do não usado.
+		kPhaseSeasonalCredit,
 		kPhaseCount
 	};
 
@@ -3822,6 +3914,16 @@ inline Money region_savings_sum(const Region& region) {
 		double consumed_total[kMaxProducts] = {};
 		double produced_today[kMaxProducts] = {};
 		double consumed_today[kMaxProducts] = {};
+		// §13 (R6): contadores do crédito de safra são estado do tick (o
+		// desembolso/estorno mexe neles); reverter o dia devolve tudo.
+		Money seasonal_credit_granted = Money{};
+		Money seasonal_credit_refunded = Money{};
+		Money seasonal_credit_repaid = Money{};
+		int seasonal_credit_count = 0;
+		int seasonal_credit_defaults = 0;
+		int seasonal_credit_day = -1;
+		std::map<std::string, int> seasonal_credit_per_nation_today;
+		std::map<std::string, int> seasonal_credit_refused;
 		int day = 0;
 	};
 

@@ -515,6 +515,21 @@ const MoneyPaths& money_paths() {
 				MoneyRole::Stat, MoneyStorage::Units),
 			make_path("banks.banks.*.capital_flight",
 				MoneyRole::Stat, MoneyStorage::Units),
+			// §13 (R6): credito de safra — folhas novas em ticks.
+			make_path("crisis.seasonal_credit_granted",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.seasonal_credit_refunded",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("crisis.seasonal_credit_repaid",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("groups[*].credit_season_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("groups[*].credit_season_outstanding",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("groups[*].credit_season_today",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("cities[*].agri_seasonal_credit_room[*].room",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 		};
 		return out;
 	}();

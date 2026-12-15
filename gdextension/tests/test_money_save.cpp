@@ -810,7 +810,8 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 			++stats;
 		}
 	}
-	CHECK(ticks == 83);
+	// §13 (R6): +7 folhas `ticks` do credito de safra (crisis/grupos/cidade).
+	CHECK(ticks == 90);
 	CHECK(stats == 92);
 }
 

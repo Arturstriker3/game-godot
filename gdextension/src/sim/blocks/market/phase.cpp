@@ -5,6 +5,7 @@
 #include "../../sim_core.h"
 
 #include "../../profiling.h"
+#include "../../seasonal_credit.h"
 
 
 namespace ogs {
@@ -24,6 +25,17 @@ void SimCore::phase_trade() {
 		ws_.world_price.finalize_day(ws_.day);
 		if (ws_.r3.enabled) {
 			ws_.world_price.observe(ws_.day);
+		}
+	}
+	// §13.3.4 (R6): estorno do carimbo NÃO USADO no último dia da janela de
+	// plantio (depois de todo o comércio do dia, para o contrato de hoje ainda
+	// ter consumido o carimbo). Roda antes da contabilidade/fiscal/crédito:
+	// o grupo recebe e abate o principal no mesmo dia, sem juro sobre o
+	// estornado e sem dividendo sobre o caixa de passagem. Flag OFF e/ou sem
+	// carimbo = no-op bit a bit.
+	for (City& city : ws_.cities) {
+		if (seasonal_credit::has_stamp(city)) {
+			seasonal_credit::refund_due(ws_, city);
 		}
 	}
 

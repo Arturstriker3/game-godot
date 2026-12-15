@@ -891,11 +891,18 @@ int phase(WorldState& ws, double* bank_money_delta) {
 					// MESMO `Money`; o deposito queimado fecha com o delta.
 					const Money repaid = b5a_take(group.debt, paid.total());
 					const double repaid_units = port_to_double(repaid);
-					const double reopen_part =
-						group.credit_reopen_repay(repaid_units);
+					// §13: atribuição única entre os perfis do mesmo claim
+					// (geral -> safra -> capacidade; capacidade segue por
+					// último, como no §12.3.4). Sem safra, bit a bit igual.
+					const Group::CreditRepaySplit split =
+						group.credit_repay_profiles(repaid);
+					const double reopen_part = split.reopen;
 					group.debt -= repaid;
 					group.credit_repaid += repaid_units;
 					ws.reopen_credit_repaid += reopen_part;
+					if (split.season.ticks > 0) {
+						ws.seasonal_credit_repaid += split.season;
+					}
 					bank.loans -= b5a_take(bank.loans, repaid_units);
 					const Money burned = b5a_take(bank.deposits, paid.cash);
 					bank.deposits -= burned;
@@ -1035,6 +1042,13 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			if (group.credit_reopen_outstanding > 1e-9) {
 				ws.reopen_credit_defaults += 1;
 				group.credit_reopen_outstanding = 0.0;
+			}
+			// §13.3.6: o crédito de safra é mais um claim do grupo no MESMO
+			// banco; o calote segue a semântica de cfa67681. A fatia sazonal é
+			// só zerada para a medição/portão S6 da safra seguinte.
+			if (group.credit_season_outstanding.ticks > 0) {
+				ws.seasonal_credit_defaults += 1;
+				group.credit_season_outstanding = Money{};
 			}
 			group.credit_arrears = claims
 				? std::max(0.0, group.credit_arrears - default_arrears)

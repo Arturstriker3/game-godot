@@ -227,6 +227,11 @@ void write(Dictionary& data, const WorldState& ws) {
 	{
 		Dictionary block = make_object();
 		block["enabled"] = ws.bank_credit_enabled;
+		// §13 (R6, aditivo): flag do perfil de credito de safra. So' grava
+		// quando ligada (o caminho OFF mantem o save byte-identico).
+		if (ws.bank_seasonal_credit_enabled) {
+			block["seasonal_credit_enabled"] = true;
+		}
 		// R2a: bloco do rework (só no ON; OFF não ganha chave).
 		if (ws.banks_rework.enabled) {
 			Dictionary rework = make_object();
@@ -826,9 +831,12 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 	// desligado, sem banco e com dívida 0 (a migração não inventa credor).
 	ws.banks.clear();
 	ws.bank_credit_enabled = false;
+	ws.bank_seasonal_credit_enabled = false;
 	if (data.has("banks")) {
 		const Dictionary block = data.get("banks", Dictionary());
 		ws.bank_credit_enabled = bool(block.get("enabled", false));
+		ws.bank_seasonal_credit_enabled =
+			bool(block.get("seasonal_credit_enabled", false));
 		// R2a (v44): bloco de politica dos bancos. Save anterior não tem a
 		// chave: a configuracao do rework.json continua valendo e o load não
 		// capitaliza retroativamente (`seed_source = loaded_save` na validação).

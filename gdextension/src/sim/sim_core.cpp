@@ -1096,6 +1096,15 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.b2b_counter_day = b2b_counter_day_;
 	out.b2b_national_done = b2b_national_done_;
 	out.b2b_world_done = b2b_world_done_;
+	out.seasonal_credit_granted = ws_.seasonal_credit_granted;
+	out.seasonal_credit_refunded = ws_.seasonal_credit_refunded;
+	out.seasonal_credit_repaid = ws_.seasonal_credit_repaid;
+	out.seasonal_credit_count = ws_.seasonal_credit_count;
+	out.seasonal_credit_defaults = ws_.seasonal_credit_defaults;
+	out.seasonal_credit_day = ws_.seasonal_credit_day;
+	out.seasonal_credit_per_nation_today =
+		ws_.seasonal_credit_per_nation_today;
+	out.seasonal_credit_refused = ws_.seasonal_credit_refused;
 	out.b2b_contract_room_day = b2b_contract_room_day_;
 	out.b2b_contract_delivered_day = b2b_contract_delivered_day_;
 	out.b2b_contract_paid_day = b2b_contract_paid_day_;
@@ -1297,6 +1306,8 @@ void SimCore::phase_reset() {
 	// §12 (R6): carimba o dia do credito de capacidade (earmark do dia) e zera
 	// o contador por nacao/dia do cap anti-explosao.
 	ws_.reopen_credit_roll_day();
+	// §13 (R6): idem para o credito de safra (no-op com a feature nunca ligada).
+	ws_.seasonal_credit_roll_day();
 	if (ws_.r3.enabled) {
 		ws_.r3.reset_day();
 	}
@@ -2173,6 +2184,15 @@ void SimCore::restore_state(const Snapshot& in) {
 	b2b_counter_day_ = in.b2b_counter_day;
 	b2b_national_done_ = in.b2b_national_done;
 	b2b_world_done_ = in.b2b_world_done;
+	ws_.seasonal_credit_granted = in.seasonal_credit_granted;
+	ws_.seasonal_credit_refunded = in.seasonal_credit_refunded;
+	ws_.seasonal_credit_repaid = in.seasonal_credit_repaid;
+	ws_.seasonal_credit_count = in.seasonal_credit_count;
+	ws_.seasonal_credit_defaults = in.seasonal_credit_defaults;
+	ws_.seasonal_credit_day = in.seasonal_credit_day;
+	ws_.seasonal_credit_per_nation_today =
+		in.seasonal_credit_per_nation_today;
+	ws_.seasonal_credit_refused = in.seasonal_credit_refused;
 	b2b_contract_room_day_ = in.b2b_contract_room_day;
 	b2b_contract_delivered_day_ = in.b2b_contract_delivered_day;
 	b2b_contract_paid_day_ = in.b2b_contract_paid_day;

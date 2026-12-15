@@ -176,6 +176,12 @@ void tick_day(WorldState& ws, SimCore& core) {
 	// safra e a produção do dia já saem com a eficiência atualizada.
 	core.phase_efficiency();
 
+	// 2b-§13. Crédito de safra (custeio): desembolso quando
+	// `plant_delta == seasonal_credit_lead_days`, ANTES da agricultura para o
+	// lote diário do plantio já ver o room carimbado (o estorno do não usado
+	// roda no fim de `phase_trade`). Flag desligada = no-op bit a bit.
+	core.phase_seasonal_credit();
+
 	// 2b-G. Agricultura sazonal: plantio/fertilizante, colheita DENTRO da
 	// janela (zero fora), perda de armazenagem e perecibilidade. Antes da
 	// produção: a safra do dia já está no estoque quando a cidade compra.

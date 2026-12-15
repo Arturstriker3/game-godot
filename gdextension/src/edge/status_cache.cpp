@@ -1078,6 +1078,64 @@ Dictionary EconomySim::get_status() {
 		root["reopen_credit"] = reopen;
 	}
 
+	// §13.3.7 (R6): OBSERVABILIDADE do credito de SAFRA (custeio). Bloco
+	// aditivo; com a feature nunca ligada/estado zerado o status fica
+	// byte-identico ao anterior (I6). Volumes em unidades para leitura.
+	{
+		bool has_state = ws_.bank_seasonal_credit_enabled
+			|| ws_.seasonal_credit_granted.ticks > 0
+			|| ws_.seasonal_credit_refunded.ticks > 0
+			|| ws_.seasonal_credit_repaid.ticks > 0
+			|| ws_.seasonal_credit_count > 0
+			|| ws_.seasonal_credit_defaults > 0
+			|| ws_.seasonal_credit_day >= 0
+			|| !ws_.seasonal_credit_per_nation_today.empty()
+			|| !ws_.seasonal_credit_refused.empty();
+		for (const City& city : ws_.cities) {
+			if (!city.agri_seasonal_credit_room.empty()) {
+				has_state = true;
+				break;
+			}
+		}
+		if (has_state) {
+			Dictionary seasonal;
+			seasonal["enabled"] = ws_.bank_seasonal_credit_enabled;
+			seasonal["granted"] =
+				port_to_double(ws_.seasonal_credit_granted);
+			seasonal["count"] = ws_.seasonal_credit_count;
+			seasonal["refunded"] =
+				port_to_double(ws_.seasonal_credit_refunded);
+			seasonal["repaid"] =
+				port_to_double(ws_.seasonal_credit_repaid);
+			seasonal["defaults"] = ws_.seasonal_credit_defaults;
+			double outstanding_total = 0.0;
+			for (const Group& group : ws_.groups) {
+				outstanding_total += std::max(0.0,
+					port_to_double(group.credit_season_outstanding));
+			}
+			seasonal["outstanding"] = outstanding_total;
+			double stamp_total = 0.0;
+			for (const City& city : ws_.cities) {
+				for (const City::SeasonalCreditGrant& grant
+						: city.agri_seasonal_credit_room) {
+					stamp_total += std::max(0.0,
+						port_to_double(grant.room));
+				}
+			}
+			seasonal["stamp_room"] = stamp_total;
+			Dictionary refused;
+			for (const auto& row : ws_.seasonal_credit_refused) {
+				if (!row.first.empty() && row.second > 0) {
+					refused[String(row.first.c_str())] = row.second;
+				}
+			}
+			seasonal["refused"] = refused;
+			root["seasonal_credit"] = seasonal;
+		} else {
+			root.erase("seasonal_credit");
+		}
+	}
+
 	// CabeÃ§alho: os contÃªineres sÃ£o pendurados no dicionÃ¡rio UMA vez; a partir
 	// daÃ­ sÃ³ sÃ£o redimensionados/reescritos no lugar.
 	if (!cache.header_filled) {

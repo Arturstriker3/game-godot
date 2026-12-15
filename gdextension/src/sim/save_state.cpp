@@ -647,6 +647,48 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			reopen_refused.append(entry);
 		}
 		block["reopen_credit_refused"] = reopen_refused;
+		// §13 (R6): credito de SAFRA — aditivo; so' entra quando a feature foi
+		// usada/habilitada, para o caminho OFF ficar byte-identico ao anterior.
+		const bool has_seasonal_state =
+			ws.seasonal_credit_granted.ticks > 0
+			|| ws.seasonal_credit_refunded.ticks > 0
+			|| ws.seasonal_credit_repaid.ticks > 0
+			|| ws.seasonal_credit_count > 0
+			|| ws.seasonal_credit_defaults > 0
+			|| ws.seasonal_credit_day >= 0
+			|| !ws.seasonal_credit_per_nation_today.empty()
+			|| !ws.seasonal_credit_refused.empty();
+		if (has_seasonal_state) {
+			// B5c: folhas monetarias novas passam pela porta unica (ticks).
+			money_to_save(block["seasonal_credit_granted"],
+				ws.seasonal_credit_granted,
+				"crisis.seasonal_credit_granted");
+			money_to_save(block["seasonal_credit_refunded"],
+				ws.seasonal_credit_refunded,
+				"crisis.seasonal_credit_refunded");
+			money_to_save(block["seasonal_credit_repaid"],
+				ws.seasonal_credit_repaid,
+				"crisis.seasonal_credit_repaid");
+			block["seasonal_credit_count"] = ws.seasonal_credit_count;
+			block["seasonal_credit_defaults"] = ws.seasonal_credit_defaults;
+			block["seasonal_credit_day"] = ws.seasonal_credit_day;
+			Array seasonal_nations = make_array();
+			for (const auto& row : ws.seasonal_credit_per_nation_today) {
+				Dictionary entry = make_object();
+				entry["nation"] = sim_str(row.first.c_str());
+				entry["count"] = row.second;
+				seasonal_nations.append(entry);
+			}
+			block["seasonal_credit_per_nation"] = seasonal_nations;
+			Array seasonal_refused = make_array();
+			for (const auto& row : ws.seasonal_credit_refused) {
+				Dictionary entry = make_object();
+				entry["reason"] = sim_str(row.first.c_str());
+				entry["count"] = row.second;
+				seasonal_refused.append(entry);
+			}
+			block["seasonal_credit_refused"] = seasonal_refused;
+		}
 		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Acumulados
 		// e estoque por nacao (base do teto de 0,25% do PIB); o fluxo do dia e
 		// o acumulado de CAIXA do mes sobrevivem ao save no meio do dia.
@@ -915,6 +957,26 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["credit_reopen_today"] = group.credit_reopen_today;
 		entry["credit_reopen_count"] = group.credit_reopen_count;
 		entry["credit_reopen_day"] = group.credit_reopen_day;
+		// §13 (R6, aditivo): credito de SAFRA. So' grava quando ha estado,
+		// para o caminho OFF manter o save byte-identico ao anterior. As tres
+		// folhas monetarias sao `Money` e passam pela porta unica.
+		if (group.credit_season_total.ticks > 0
+				|| group.credit_season_outstanding.ticks > 0
+				|| group.credit_season_today.ticks > 0
+				|| group.credit_season_count > 0
+				|| group.credit_season_day >= 0) {
+			money_to_save(entry["credit_season_total"],
+				group.credit_season_total,
+				"groups[*].credit_season_total");
+			money_to_save(entry["credit_season_outstanding"],
+				group.credit_season_outstanding,
+				"groups[*].credit_season_outstanding");
+			money_to_save(entry["credit_season_today"],
+				group.credit_season_today,
+				"groups[*].credit_season_today");
+			entry["credit_season_count"] = group.credit_season_count;
+			entry["credit_season_day"] = group.credit_season_day;
+		}
 		groups.append(entry);
 	}
 	data["groups"] = groups;
@@ -2129,6 +2191,63 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 					int(entry.get("count", 0)));
 			}
 		}
+		// §13 (R6): credito de safra — aditivo; save anterior/sem chave chega
+		// zerado (nada inventado para tras).
+		ws.seasonal_credit_granted = Money{};
+		ws.seasonal_credit_refunded = Money{};
+		ws.seasonal_credit_repaid = Money{};
+		if (block.has("seasonal_credit_granted")) {
+			if (!money_from_save(block.get("seasonal_credit_granted", 0),
+					version, "crisis.seasonal_credit_granted",
+					ws.seasonal_credit_granted)) {
+				ws.seasonal_credit_granted = Money{};
+			}
+			if (!money_from_save(block.get("seasonal_credit_refunded", 0),
+					version, "crisis.seasonal_credit_refunded",
+					ws.seasonal_credit_refunded)) {
+				ws.seasonal_credit_refunded = Money{};
+			}
+			if (!money_from_save(block.get("seasonal_credit_repaid", 0),
+					version, "crisis.seasonal_credit_repaid",
+					ws.seasonal_credit_repaid)) {
+				ws.seasonal_credit_repaid = Money{};
+			}
+		}
+		ws.seasonal_credit_granted = money_clamp_nonneg(
+			ws.seasonal_credit_granted);
+		ws.seasonal_credit_refunded = money_clamp_nonneg(
+			ws.seasonal_credit_refunded);
+		ws.seasonal_credit_repaid = money_clamp_nonneg(
+			ws.seasonal_credit_repaid);
+		ws.seasonal_credit_count = std::max(0,
+			int(block.get("seasonal_credit_count", 0)));
+		ws.seasonal_credit_defaults = std::max(0,
+			int(block.get("seasonal_credit_defaults", 0)));
+		ws.seasonal_credit_day = int(block.get("seasonal_credit_day", -1));
+		ws.seasonal_credit_per_nation_today.clear();
+		const Array seasonal_nations = block.get(
+			"seasonal_credit_per_nation", Array());
+		for (int index = 0; index < seasonal_nations.size(); ++index) {
+			const Dictionary entry = seasonal_nations[index];
+			const std::string nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			if (!nation.empty()) {
+				ws.seasonal_credit_per_nation_today[nation] = std::max(0,
+					int(entry.get("count", 0)));
+			}
+		}
+		ws.seasonal_credit_refused.clear();
+		const Array seasonal_refused = block.get(
+			"seasonal_credit_refused", Array());
+		for (int index = 0; index < seasonal_refused.size(); ++index) {
+			const Dictionary entry = seasonal_refused[index];
+			const std::string reason = std::string(
+				String(entry.get("reason", "")).utf8().get_data());
+			if (!reason.empty()) {
+				ws.seasonal_credit_refused[reason] = std::max(0,
+					int(entry.get("count", 0)));
+			}
+		}
 		// §12.6.3-C (R6): FUNDO de capitalizacao do banco publico. Save
 		// anterior chega com 0 (nada e' inventado para tras).
 		ws.capacity_fund_allocated = safe_nonneg(
@@ -2285,6 +2404,41 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		group.credit_reopen_count = std::max(0,
 			int(entry.get("credit_reopen_count", 0)));
 		group.credit_reopen_day = int(entry.get("credit_reopen_day", -1));
+		// §13 (R6, aditivo): credito de safra. Save anterior/sem chave chega
+		// zerado (nada inventado para tras).
+		group.credit_season_total = Money{};
+		group.credit_season_outstanding = Money{};
+		group.credit_season_today = Money{};
+		if (entry.has("credit_season_total")) {
+			if (!money_from_save(entry.get("credit_season_total", 0),
+					version, "groups[*].credit_season_total",
+					group.credit_season_total)) {
+				group.credit_season_total = Money{};
+			}
+		}
+		if (entry.has("credit_season_outstanding")) {
+			if (!money_from_save(entry.get("credit_season_outstanding", 0),
+					version, "groups[*].credit_season_outstanding",
+					group.credit_season_outstanding)) {
+				group.credit_season_outstanding = Money{};
+			}
+		}
+		if (entry.has("credit_season_today")) {
+			if (!money_from_save(entry.get("credit_season_today", 0),
+					version, "groups[*].credit_season_today",
+					group.credit_season_today)) {
+				group.credit_season_today = Money{};
+			}
+		}
+		group.credit_season_total = money_clamp_nonneg(
+			group.credit_season_total);
+		group.credit_season_outstanding = money_clamp_nonneg(
+			group.credit_season_outstanding);
+		group.credit_season_today = money_clamp_nonneg(
+			group.credit_season_today);
+		group.credit_season_count = std::max(0,
+			int(entry.get("credit_season_count", 0)));
+		group.credit_season_day = int(entry.get("credit_season_day", -1));
 		ws.group_lookup[group.id] = static_cast<int>(ws.groups.size());
 		ws.groups.push_back(std::move(group));
 	}
