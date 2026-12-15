@@ -703,6 +703,12 @@ void EconomySim::seed_industry() {
 	// industria - o tick ou o harness de medicao - passa por esta funcao uma
 	// unica vez; a funcao e' idempotente (sem predio `private`, no-op).
 	sim_core_.promote_private_buildings_to_groups();
+	// R8.1 (QA R8.1 bloqueio 1): os pools nasceram em `initialize_world`
+	// ANTES de a industria/D4b criar os grupos `sector == "transport"`.
+	// Reatribui os donos deterministicamente com a mesma regra de
+	// `init_fleet_entities` (transport privado primeiro, ordem por id), sem
+	// tocar veiculos/estoques. No-op com a flag OFF ou sem pools.
+	sim_core_.reassign_fleet_entity_owners();
 	if (created > 0) {
 		UtilityFunctions::print(String(("economia: bootstrap industrial (estimativa) â€” "
 			+ std::to_string(created) + " plantas de referÃªncia semeadas").c_str()));

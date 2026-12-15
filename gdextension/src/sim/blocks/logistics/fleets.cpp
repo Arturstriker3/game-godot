@@ -28,6 +28,34 @@ struct FleetOwnerPick {
 	std::string owner_reason;
 };
 
+FleetOwnerPick fleet_pick_for_modal(const std::vector<FleetOwnerPick>& picks,
+		int modal, const std::string& nation) {
+	FleetOwnerPick pick;
+	if (picks.empty()) {
+		pick.owner_kind = "state";
+		pick.owner_reason = "no_existing_group";
+		return pick;
+	}
+	// R8.1: `picks` vem ordenado por preferencia: grupos privados
+	// `sector == "transport"` primeiro (ordem por id), depois os demais. Se
+	// existe ao menos um grupo transport privado, todos os modais rotacionam
+	// SO entre eles; so na ausencia de transport caem nos outros grupos
+	// existentes. Sem isso a rotacao pisava em setores novos criados pelo D4b
+	// (chemical/electronics) e a preferencia declarada nao se realizava.
+	std::size_t preferred = 0;
+	while (preferred < picks.size()
+			&& picks[preferred].owner_reason == "transport_group") {
+		++preferred;
+	}
+	const std::size_t count = preferred > 0 ? preferred : picks.size();
+	return picks[static_cast<std::size_t>(modal) % count];
+}
+
+std::string fleet_owner_key(const FleetOwnerPick& pick,
+		const std::string& nation) {
+	return pick.group_id.empty() ? ("state-" + nation) : pick.group_id;
+}
+
 const char* fleet_modal_name(int modal) {
 	switch (modal) {
 		case 1:
@@ -177,15 +205,8 @@ std::vector<FleetEntity> build_fleet_pools_for_nation(const WorldState& ws,
 		safe_nonneg(fleet.ships_busy), safe_nonneg(fleet.planes_busy)};
 	for (int modal = 0; modal < 3; ++modal) {
 		FleetEntity entity;
-		FleetOwnerPick pick;
-		if (picks.empty()) {
-			pick.owner_kind = "state";
-			pick.owner_reason = "no_existing_group";
-		} else {
-			pick = picks[static_cast<std::size_t>(modal) % picks.size()];
-		}
-		const std::string owner_key = pick.group_id.empty()
-			? ("state-" + nation) : pick.group_id;
+		const FleetOwnerPick pick = fleet_pick_for_modal(picks, modal, nation);
+		const std::string owner_key = fleet_owner_key(pick, nation);
 		entity.id = "F-" + owner_key + "-" + std::to_string(modal);
 		entity.owner_group_id = pick.group_id;
 		entity.owner_kind = pick.owner_kind;
@@ -246,6 +267,54 @@ void SimCore::init_fleet_entities() {
 		ws_.fleet_pools.insert(ws_.fleet_pools.end(),
 			std::make_move_iterator(pools.begin()),
 			std::make_move_iterator(pools.end()));
+	}
+}
+
+void SimCore::reassign_fleet_entity_owners() {
+	// R8.1 (QA bloqueio 1): `init_fleet_entities` roda em initialize_world
+	// antes de `seed_industry`/D4b criar os grupos `sector == "transport"`;
+	// sem esta passada os pools nasciam presos aos grupos antigos. Reaplica a
+	// MESMA regra determinista de escolha de dono aos pools ja existentes
+	// (preserva veiculos, saude, busy e estoques) depois que a industria e os
+	// grupos transport existem. No-op com a flag OFF.
+	if (!ws_.fleet_entities || ws_.fleet_pools.empty()) {
+		return;
+	}
+	for (const std::string& nation : fleet_nations_order(ws_)) {
+		std::size_t start = ws_.fleet_pools.size();
+		for (std::size_t index = 0; index < ws_.fleet_pools.size(); ++index) {
+			if (ws_.fleet_pools[index].nation == nation) {
+				start = index;
+				break;
+			}
+		}
+		if (start + 3 > ws_.fleet_pools.size()) {
+			continue;
+		}
+		bool valid = true;
+		for (int modal = 0; modal < 3; ++modal) {
+			const FleetEntity& entity = ws_.fleet_pools[start + modal];
+			if (entity.nation != nation
+					|| entity.modal != fleet_modal_name(modal)) {
+				valid = false;
+				break;
+			}
+		}
+		if (!valid) {
+			continue;
+		}
+		const std::vector<FleetOwnerPick> picks =
+			fleet_owner_picks(ws_, nation);
+		for (int modal = 0; modal < 3; ++modal) {
+			const FleetOwnerPick pick =
+				fleet_pick_for_modal(picks, modal, nation);
+			FleetEntity& entity = ws_.fleet_pools[start + modal];
+			entity.id = "F-" + fleet_owner_key(pick, nation) + "-"
+				+ std::to_string(modal);
+			entity.owner_group_id = pick.group_id;
+			entity.owner_kind = pick.owner_kind;
+			entity.owner_reason = pick.owner_reason;
+		}
 	}
 }
 

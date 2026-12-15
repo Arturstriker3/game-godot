@@ -11,7 +11,12 @@
 //   * round-trip do save v51 preserva os pools; save antigo (v50/sem bloco)
 //     semeia deterministicamente da frota nacional carregada;
 //   * fase de frota/compra/reserva atualiza os pools pelo dono sem mudar o
-//     agregado nacional nem dinheiro (sombra da R8.1).
+//     agregado nacional nem dinheiro (sombra da R8.1);
+//   * QA R8.1 bloqueio 1: mundo real nasce sem grupos transport e ganha esses
+//     grupos em seed_industry/D4b; a reatribuicao pos-D4b aplica a mesma
+//     regra determinista e preserva os valores dos pools;
+//   * QA R8.1 bloqueio 2: 1 vs 8 threads identicos com fleet_entities ON e
+//     duas execucoes independentes do mundo do zero = mesmos donos/digest.
 #include "doctest/doctest.h"
 #include "block_world.h"
 #include "pocket_world.h"
@@ -19,6 +24,7 @@
 #include "sim/save_state.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
+#include "sim/sim_day.h"
 #include "sim/world_state.h"
 
 #include <cmath>
@@ -134,6 +140,39 @@ bool same_pool(const ogs::FleetEntity& left, const ogs::FleetEntity& right) {
 		&& left.spare_parts == right.spare_parts;
 }
 
+struct FleetDeterminismRun {
+	std::uint64_t digest = 0;
+	std::string save_json;
+	std::vector<ogs::FleetEntity> pools;
+	int day = 0;
+};
+
+void setup_pocket_fleet_world(ogs::test::PocketWorld& world) {
+	world.ws.fleet_entities = true;
+	// Grupo transport existente (como no mundo real depois do D4b): a
+	// preferencia determinista por transport precisa aparecer nos pools.
+	ogs::Group transport = make_group("AAA_TRANSPORT", "AAA", "transport");
+	world.ws.groups.push_back(transport);
+	world.core.rebuild_indexes(true);
+	world.core.init_fleet_entities();
+}
+
+FleetDeterminismRun run_pocket_fleet_world(int threads, int days) {
+	ogs::test::PocketWorld world;
+	setup_pocket_fleet_world(world);
+	world.core.set_sim_threads(threads);
+	for (int day = 0; day < days; ++day) {
+		ogs::tick_day(world.ws, world.core);
+	}
+	FleetDeterminismRun out;
+	out.digest = ogs::test::digest(world.ws, world.core);
+	out.save_json = ogs::save::dump_json(
+		ogs::save::to_value(world.ws, world.core));
+	out.pools = world.ws.fleet_pools;
+	out.day = world.ws.day;
+	return out;
+}
+
 } // namespace
 
 TEST_CASE("R8.1: migracao determinista e soma de capacidade bit a bit") {
@@ -147,8 +186,10 @@ TEST_CASE("R8.1: migracao determinista e soma de capacidade bit a bit") {
 	world.core.init_fleet_entities();
 	REQUIRE(world.ws.fleet_pools.size() == 3);
 
-	// Ordem determinista por id dentro de "transport": G-A, G-B; depois o
-	// grupo privado existente AAA_FIRMS. Rotacao por modal cobre os 3.
+	// Ordem determinista por id dentro de "transport": G-A, G-B. Havendo
+	// grupo transport privado, os 3 modais rotacionam SO entre eles (a
+	// preferencia declarada se realiza); o grupo privado AAA_FIRMS so seria
+	// usado se nao houvesse transport.
 	std::map<std::string, const ogs::FleetEntity*> by_modal;
 	for (const ogs::FleetEntity& entity : world.ws.fleet_pools) {
 		CHECK(by_modal.count(entity.modal) == 0);
@@ -170,11 +211,14 @@ TEST_CASE("R8.1: migracao determinista e soma de capacidade bit a bit") {
 	}
 	REQUIRE(by_modal.size() == 3);
 	CHECK(by_modal.at("truck")->owner_group_id == "G-A-transport");
+	CHECK(by_modal.at("truck")->owner_reason == "transport_group");
 	CHECK(by_modal.at("ship")->owner_group_id == "G-B-transport");
-	CHECK(by_modal.at("plane")->owner_group_id == "AAA_FIRMS");
+	CHECK(by_modal.at("ship")->owner_reason == "transport_group");
+	CHECK(by_modal.at("plane")->owner_group_id == "G-A-transport");
+	CHECK(by_modal.at("plane")->owner_reason == "transport_group");
 	CHECK(by_modal.at("truck")->id == "F-G-A-transport-0");
 	CHECK(by_modal.at("ship")->id == "F-G-B-transport-1");
-	CHECK(by_modal.at("plane")->id == "F-AAA_FIRMS-2");
+	CHECK(by_modal.at("plane")->id == "F-G-A-transport-2");
 
 	// Soma dos veiculos por modal == agregado nacional migrado (exato).
 	CHECK(sum_modal(world.ws.fleet_pools, "truck",
@@ -465,4 +509,132 @@ TEST_CASE("R8.1: reserva, compra e fase de frota atualizam pools pelo dono") {
 		&ogs::FleetEntity::diesel)
 		+ sum_modal(on.ws.fleet_pools, "ship",
 			&ogs::FleetEntity::diesel) == Approx(on_fleet.diesel));
+}
+
+TEST_CASE("R8.1 QA bloqueio 1: reassign pos-D4b prefere grupo transport") {
+	// Reproduz a ordem do mundo real: initialize_world cria os pools quando
+	// ainda so existem grupos nao-transport; seed_industry/D4b depois cria o
+	// grupo transport a partir de um predio privado do setor. A reatribuicao
+	// determinista (mesma regra, ordem por id) deve mover os donos para
+	// transport sem alterar veiculos/estoques/estado dos pools.
+	ogs::test::BlockWorld world("freight_2c.json");
+	seed_fleet_values(world.ws, false);
+	world.ws.fleet_entities = true;
+	world.core.init_fleet_entities();
+	REQUIRE(world.ws.fleet_pools.size() == 3);
+	for (const ogs::FleetEntity& entity : world.ws.fleet_pools) {
+		CHECK(entity.owner_group_id == "AAA_FIRMS");
+		CHECK(entity.owner_reason == "existing_group");
+	}
+	const std::vector<ogs::FleetEntity> before = world.ws.fleet_pools;
+
+	// D4b: predio privado com produto do setor transport e promocao a grupo.
+	const int transport_product = world.product("wheat");
+	REQUIRE(transport_product >= 0);
+	world.ws.product_sectors[static_cast<std::size_t>(transport_product)]
+		= "transport";
+	ogs::Building transport_building;
+	transport_building.id = "SEED-TRANSPORT-ORIG";
+	transport_building.city = "ORIG";
+	transport_building.owner = "private";
+	transport_building.output_product = transport_product;
+	transport_building.recipe = -1;
+	transport_building.input_product = -1;
+	transport_building.capacity = 10.0;
+	world.ws.buildings.push_back(transport_building);
+	world.core.rebuild_indexes(true);
+	world.core.promote_private_buildings_to_groups();
+	std::string transport_group;
+	for (const ogs::Group& group : world.ws.groups) {
+		if (group.origin_nation == "AAA" && group.sector == "transport"
+				&& !group.state_owned) {
+			transport_group = group.id;
+			break;
+		}
+	}
+	REQUIRE_FALSE(transport_group.empty());
+
+	world.core.reassign_fleet_entity_owners();
+	REQUIRE(world.ws.fleet_pools.size() == before.size());
+	std::map<std::string, const ogs::FleetEntity*> by_modal;
+	for (const ogs::FleetEntity& entity : world.ws.fleet_pools) {
+		by_modal[entity.modal] = &entity;
+		// Valores fisicos preservados bit a bit pela reatribuicao.
+		const ogs::FleetEntity* previous = nullptr;
+		for (const ogs::FleetEntity& old : before) {
+			if (old.modal == entity.modal) {
+				previous = &old;
+				break;
+			}
+		}
+		REQUIRE(previous != nullptr);
+		CHECK(entity.vehicles == previous->vehicles);
+		CHECK(entity.health == previous->health);
+		CHECK(entity.busy == previous->busy);
+		CHECK(entity.diesel == previous->diesel);
+		CHECK(entity.jet_fuel == previous->jet_fuel);
+		CHECK(entity.spare_parts == previous->spare_parts);
+		CHECK(entity.nation == previous->nation);
+		CHECK(entity.base_city == previous->base_city);
+	}
+	REQUIRE(by_modal.size() == 3);
+	// Ordem determinista: existindo transport privado, os 3 modais sao dele
+	// (rotacao sobre os candidatos transport); AAA_FIRMS fica de fora.
+	CHECK(by_modal.at("truck")->owner_group_id == transport_group);
+	CHECK(by_modal.at("truck")->owner_reason == "transport_group");
+	CHECK(by_modal.at("truck")->id == "F-" + transport_group + "-0");
+	CHECK(by_modal.at("ship")->owner_group_id == transport_group);
+	CHECK(by_modal.at("ship")->owner_reason == "transport_group");
+	CHECK(by_modal.at("ship")->id == "F-" + transport_group + "-1");
+	CHECK(by_modal.at("plane")->owner_group_id == transport_group);
+	CHECK(by_modal.at("plane")->owner_reason == "transport_group");
+	CHECK(by_modal.at("plane")->id == "F-" + transport_group + "-2");
+
+	// Idempotente: repetir a reatribuicao nao muda nada.
+	const std::vector<ogs::FleetEntity> after = world.ws.fleet_pools;
+	const std::uint64_t digest = ogs::test::digest(world.ws, world.core);
+	world.core.reassign_fleet_entity_owners();
+	REQUIRE(world.ws.fleet_pools.size() == after.size());
+	for (std::size_t index = 0; index < after.size(); ++index) {
+		CHECK(same_pool(world.ws.fleet_pools[index], after[index]));
+	}
+	CHECK(ogs::test::digest(world.ws, world.core) == digest);
+}
+
+TEST_CASE("R8.1 QA bloqueio 2: 1 vs 8 threads identicos com fleet_entities ON") {
+	const FleetDeterminismRun one = run_pocket_fleet_world(1, 3);
+	const FleetDeterminismRun eight = run_pocket_fleet_world(8, 3);
+	CHECK(one.day == 3);
+	CHECK(eight.day == 3);
+	CHECK(one.digest == eight.digest);
+	CHECK(one.save_json == eight.save_json);
+	REQUIRE(one.pools.size() == eight.pools.size());
+	REQUIRE(one.pools.size() == 3);
+	for (std::size_t index = 0; index < one.pools.size(); ++index) {
+		CHECK(same_pool(one.pools[index], eight.pools[index]));
+		CHECK(one.pools[index].owner_group_id
+			== eight.pools[index].owner_group_id);
+	}
+	// O dono preferido (transport) aparece nos dois mundos.
+	bool has_transport = false;
+	for (const ogs::FleetEntity& entity : one.pools) {
+		if (entity.owner_group_id == "AAA_TRANSPORT"
+				&& entity.owner_reason == "transport_group") {
+			has_transport = true;
+		}
+	}
+	CHECK(has_transport);
+}
+
+TEST_CASE("R8.1 QA bloqueio 2: duas execucoes independentes = mesmos donos") {
+	// Dois mundos construidos do zero (sem compartilhar estado) = mesma
+	// atribuicao de donos, mesmos pools e mesmo save/digest.
+	const FleetDeterminismRun first = run_pocket_fleet_world(2, 3);
+	const FleetDeterminismRun second = run_pocket_fleet_world(2, 3);
+	CHECK(first.digest == second.digest);
+	CHECK(first.save_json == second.save_json);
+	REQUIRE(first.pools.size() == second.pools.size());
+	for (std::size_t index = 0; index < first.pools.size(); ++index) {
+		CHECK(same_pool(first.pools[index], second.pools[index]));
+	}
 }

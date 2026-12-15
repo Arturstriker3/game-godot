@@ -1,6 +1,6 @@
 # R8 - Frota real + visual do comercio (comboios por tipo de carga) - desenho
 
-**Estado:** DESENHO. Nada desta pagina esta implementado.
+**Estado:** R8.1 implementado atras de `rework.fleet_entities` (default false; a secao 5 declara a implementacao real e os desvios); R8.2-R8.5 seguem em desenho.
 
 **Data:** 2026-12-15 **Base:** `main` 04e0ac3e **Escopo das levas:** nucleo C++
 (`gdextension/src/sim/`), `data/definitions/economy/` quando houver default
@@ -414,10 +414,10 @@ gate. Ordem e dependencia:
 | Leva | Conteudo | Flag | Depende de | Save |
 | --- | --- | --- | --- | --- |
 | R8.0 | Diagnostico de leitura: inventario da frota real x derivada, dono candidato (grupos), mapeamento de classe de carga, frete atual x dono real, contagem de lotes por modal/classe. Zero regra | `rework.fleet_diag` | - | sem bump (so leitura) |
-| R8.1 | Entidade frota como POOL por (dono, modal, classe) (decisao 15/12/2026), dono grupo (privado/estatal) pelo mix pragmatico (reconsiderado 15/12/2026, ~10:30: ancora real curada para ~15 paises + regra privado/herdada da extracao-energia no resto; pode nascer todo privado nos grupos existentes com recorte estatal em sub-leva seguinte), inventario agregado por modal, migracao da frota nacional derivada para frotas de grupos; capacidade ainda nao decide embarque (sombra) | `rework.fleet_entities` | R8.0 | v50 |
-| R8.2 | Capacidade real do pool dono no embarque (`route_demand`/`fleet_capacity_scale`/reserva por frota), aquisicao/baixa de veiculos como investimento do dono (privado: caixa + perfil frota no modulo unico de credito; estatal: Tesouro/orcamento, padrao das eletricas/extracao), custo operacional no dono; teto legado `kTradeCapacityPerCapita` so e tocado se o gate mandar | `rework.fleet_capacity` | R8.1 | v51 |
-| R8.3 | Frete pago ao DONO da frota (`settle_freight` -> grupo dono) com preco REGULADO pelo `ModeSpec` (decisao 15/12/2026: so muda quem recebe), BoP preservado, contadores/status e folhas novas no manifesto | `rework.fleet_freight` | R8.2 | v52 |
-| R8.4 | Comboio por tipo de carga: `cargo_class.json` declarado, alocacao/capacidade por classe (granel/conteiner/liquido/refrigerado), status por classe; nenhuma classe suportada e ausencia declarada | `rework.fleet_cargo_class` | R8.2 | v53 |
+| R8.1 | Entidade frota como POOL por (dono, modal, classe) (decisao 15/12/2026), dono grupo (privado/estatal) pelo mix pragmatico (reconsiderado 15/12/2026, ~10:30: ancora real curada para ~15 paises + regra privado/herdada da extracao-energia no resto; pode nascer todo privado nos grupos existentes com recorte estatal em sub-leva seguinte), inventario agregado por modal, migracao da frota nacional derivada para frotas de grupos; capacidade ainda nao decide embarque (sombra; ver implementacao real abaixo) | `rework.fleet_entities` | R8.0 | v51 |
+| R8.2 | Capacidade real do pool dono no embarque (`route_demand`/`fleet_capacity_scale`/reserva por frota), aquisicao/baixa de veiculos como investimento do dono (privado: caixa + perfil frota no modulo unico de credito; estatal: Tesouro/orcamento, padrao das eletricas/extracao), custo operacional no dono; teto legado `kTradeCapacityPerCapita` so e tocado se o gate mandar | `rework.fleet_capacity` | R8.1 | v52 (previsto) |
+| R8.3 | Frete pago ao DONO da frota (`settle_freight` -> grupo dono) com preco REGULADO pelo `ModeSpec` (decisao 15/12/2026: so muda quem recebe), BoP preservado, contadores/status e folhas novas no manifesto | `rework.fleet_freight` | R8.2 | v53 (previsto) |
+| R8.4 | Comboio por tipo de carga: `cargo_class.json` declarado, alocacao/capacidade por classe (granel/conteiner/liquido/refrigerado), status por classe; nenhuma classe suportada e ausencia declarada | `rework.fleet_cargo_class` | R8.2 | v54 (previsto) |
 | R8.5 | Visual so leitura: status de rota/comboio (dono, classe, dias, progresso) + cliente MultiMesh por classe/modal (veiculo individual so como visual derivado); zero efeito na simulacao | `rework.fleet_visual` | R8.3, R8.4 | sem bump |
 
 Fora das seis levas: **preco de mercado do frete** (margem por rota/escassez)
@@ -473,6 +473,49 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   `sum(veiculos por frota) == frota nacional do OFF` no d1; status publica
   as entidades e o dono; nenhuma mudanca de frete ou de volume de comercio
   esperada (sombra) - desvio > tolerancia reprova.
+- **Implementacao real (15/12/2026, R8.1 entregue) e desvios declarados:**
+  - Save **v51** (`kSaveVersion = 51`, bump 50->51 sobre o HEAD da leva; o
+    `v50` da tabela era o desenho escrito antes do R7.3 ter subido o save
+    para v50). Com a flag OFF nenhum bloco e' serializado; o save difere do
+    pai so' no cabecalho de versao (I7). O bloco `fleet_entities` so' existe
+    com ON; load v51 round-trip bit-exato; save v50/antigo sem bloco com ON
+    semeia deterministicamente da frota/grupos carregados; OFF limpa.
+  - `phase_fleet`, `fleet_reserve`/`fleet_release` e `fleet_buy_core`
+    continuam operando no **agregado nacional** (`ws_.fleets`), nao por
+    pool/entidade: a compra mensal de combustivel/pecas/veiculos e o atrito
+    seguem no caminho legado do R3b e o dinheiro fica identico ON x OFF. Os
+    pools sao um **espelho/sync** (`sync_fleet_entities()` por nacao depois
+    da fase/reserva/compra): capacidade, busy, saude e estoques sao copiados
+    do mesmo agregado; a capacidade ainda nao decide embarque (sombra).
+  - **Atribuicao de donos depois dos grupos `transport` existirem:** no
+    mundo real os pools nascem em `initialize_world` antes de
+    `seed_industry`/D4b criar os grupos `sector == "transport"` (a semente
+    da industria de bens nasce `private` e o D4b promove os predios a
+    grupos). `EconomySim::seed_industry()` chama
+    `SimCore::reassign_fleet_entity_owners()` logo apos
+    `promote_private_buildings_to_groups()`: mesma regra determinista
+    (transport privado primeiro, ordem por id), sem tocar
+    veiculos/saude/busy/estoques. **Preferencia forte declarada:** existindo
+    ao menos um grupo privado `transport`, os 3 modais rotacionam SO entre
+    os grupos `transport` (ordem por id); so' nacao sem transport cai nos
+    demais grupos privados/estatais existentes. No mundo real (10 d ON) isso
+    faz 522/537 pools e 192/207 donos distintos serem transport (92,8% dos
+    donos), contra 0/239 antes da correcao. Load de save v51 continua
+    usando os donos salvos (nao re-atribui).
+  - **Status:** bloco aditivo `fleet_entities` na raiz SO com a flag ON
+    (`count`, `source=pool`, `cargo_class_source=missing`, `entities[]` com
+    `owner_group_id`/alias `group_id`, `owner_kind`, `owner_reason`, `nation`,
+    `base_city`, `modal`, `cargo_class`, `vehicles`, `health`, `busy`,
+    combustiveis/pecas e `capacity_tons_day`); OFF nao cria a chave.
+  - **Testes adicionais do QA:** `tools/fleet_entities_world_test.gd` faz o
+    init completo do mundo (definicoes do jogo + `rework.json` com
+    `fleet_entities`/`fleet_diag` ON + `seed_industry`) e exige donos
+    transport onde existem candidatos, maioria transport e soma == legado;
+    `test_fleet_entities.cpp` cobre reassign pos-D4b, 1 vs 8 threads com
+    fleet_entities ON (mesmo digest/save/pools) e duas execucoes
+    independentes do mundo do zero (mesmos donos/digest) alem da prova OFF
+    x ON de que o save/status difere so' pelo bloco aditivo. `fleet_diag`
+    continua util (R8.0).
 
 ### R8.2 Capacidade real + investimento/aquisicao + credito da frota
 

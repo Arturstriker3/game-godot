@@ -1336,6 +1336,12 @@ public:
 	// a partir da frota nacional (sombra de titularidade; zero dinheiro).
 	// Idempotente: duas chamadas com o mesmo estado produzem o mesmo vetor.
 	void init_fleet_entities();
+	// R8.1 (QA R8.1 bloqueio 1): os pools nascem em `initialize_world` ANTES
+	// de `seed_industry`/D4b criar os grupos `sector == "transport"`. Esta
+	// re-atribuicao determinista (mesma regra de `init_fleet_entities`:
+	// transport privado primeiro, ordem por id) roda depois do D4b e preserva
+	// veiculos/estoques/estado de cada pool.
+	void reassign_fleet_entity_owners();
 	void sync_fleet_entities();
 	void sync_fleet_entities_for_nation(const std::string& nation);
 	double nation_sim_population(const std::string& nation) const;
