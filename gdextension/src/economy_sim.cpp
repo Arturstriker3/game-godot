@@ -9496,6 +9496,24 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 		supply["social_units"] = house.supply_social_units;
 		supply["social_opened_below_stress"] =
 			house.supply_social_opened_below_stress;
+		supply["poor_above_events"] = house.supply_poor_above_events;
+		supply["popular_blocked_self_social"] =
+			house.supply_popular_blocked_self_social;
+		supply["popular_blocked_slot"] = house.supply_popular_blocked_slot;
+		supply["popular_blocked_price"] = house.supply_popular_blocked_price;
+		supply["popular_blocked_units"] = house.supply_popular_blocked_units;
+		{
+			const double scale = std::max(0.0, city.simulation_population)
+				/ std::max(1e-9, house.pop_anchor);
+			const double poor_demand = std::max(1.0,
+				safe_nonneg(house.households_by_tier[TIER_POPULAR]) * scale);
+			double popular_supply = 0.0;
+			for (int d = 0; d < DENSITY_COUNT; ++d) {
+				popular_supply += house.units[d][TIER_POPULAR];
+			}
+			supply["poor_shortage"] = std::max(0.0,
+				poor_demand - popular_supply) / poor_demand;
+		}
 		int social_open = 0;
 		int dev_open = 0;
 		double social_open_units = 0.0;

@@ -6741,6 +6741,13 @@ func _run() -> void:
 		var check_supply_social_below := 0
 		var check_supply_social_open := 0
 		var check_supply_social_open_units := 0.0
+		var check_supply_poor_above := 0
+		var check_supply_pop_block_self := 0
+		var check_supply_pop_block_slot := 0
+		var check_supply_pop_block_price := 0
+		var check_supply_pop_block_units := 0
+		var check_max_poor_shortage := -1.0
+		var check_poor_above_cities := 0
 		var check_supply_dev_open := 0
 		var check_supply_dev_open_units := 0.0
 		var check_cities_stress_positive := 0
@@ -6850,6 +6857,21 @@ func _run() -> void:
 					check_cs.get("social_open", 0))
 				check_supply_social_open_units += float(
 					check_cs.get("social_open_units", 0.0))
+				check_supply_poor_above += int(
+					check_cs.get("poor_above_events", 0))
+				check_supply_pop_block_self += int(check_cs.get(
+					"popular_blocked_self_social", 0))
+				check_supply_pop_block_slot += int(check_cs.get(
+					"popular_blocked_slot", 0))
+				check_supply_pop_block_price += int(check_cs.get(
+					"popular_blocked_price", 0))
+				check_supply_pop_block_units += int(check_cs.get(
+					"popular_blocked_units", 0))
+				var check_poor := float(check_cs.get("poor_shortage", 0.0))
+				check_max_poor_shortage = maxf(check_max_poor_shortage,
+					check_poor)
+				if check_poor > 0.05 + 1e-9:
+					check_poor_above_cities += 1
 				check_supply_dev_open += int(
 					check_cs.get("dev_open", 0))
 				check_supply_dev_open_units += float(
@@ -6940,6 +6962,18 @@ func _run() -> void:
 			check_report["supply_social_open"] = check_supply_social_open
 			check_report["supply_social_open_units"] = \
 				check_supply_social_open_units
+			check_report["supply_poor_above_events"] = \
+				check_supply_poor_above
+			check_report["supply_popular_blocked_self_social"] = \
+				check_supply_pop_block_self
+			check_report["supply_popular_blocked_slot"] = \
+				check_supply_pop_block_slot
+			check_report["supply_popular_blocked_price"] = \
+				check_supply_pop_block_price
+			check_report["supply_popular_blocked_units"] = \
+				check_supply_pop_block_units
+			check_report["max_poor_shortage"] = check_max_poor_shortage
+			check_report["cities_poor_above"] = check_poor_above_cities
 			check_report["supply_dev_open"] = check_supply_dev_open
 			check_report["supply_dev_open_units"] = \
 				check_supply_dev_open_units

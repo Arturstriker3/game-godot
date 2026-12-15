@@ -288,6 +288,13 @@ struct CityHousing {
 	int supply_social_opened = 0;
 	double supply_social_units = 0.0;
 	int supply_social_opened_below_stress = 0;
+	// Diagnostico da regra POPULAR pelo incorporador (secao 6.2.2): eventos de
+	// fechamento com poor_shortage > 0,05 e o motivo de bloqueio, quando houve.
+	int supply_poor_above_events = 0;
+	int supply_popular_blocked_self_social = 0;
+	int supply_popular_blocked_slot = 0;
+	int supply_popular_blocked_price = 0;
+	int supply_popular_blocked_units = 0;
 };
 
 // R7.0 (docs/economy/housing_r7.md secao 4.1): metricas DERIVADAS de moradia

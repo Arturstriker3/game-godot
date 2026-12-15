@@ -732,40 +732,51 @@ void SimCore::phase_housing() {
 			// (`poor_shortage > kHousingSlumShortage`) e nao ha obra social
 			// nem autoconstrucao cobrindo o lote. Roda DEPOIS da
 			// autoconstrucao (prioridade POPULAR); OFF nao entra aqui.
-			if (ws_.housing_supply && poor_shortage > kHousingSlumShortage
-					&& !has_popular_self_or_social_project(ws_, city_index)
-					&& housing::project_count(ws_, city_index)
-						< kHousingMaxProjects) {
-				const int tier = TIER_POPULAR;
-				const double shortage = std::max(0.0,
-					demand[tier] - supply[tier]);
-				const double replacement = supply[tier]
-					* kHousingReplacementShare
-					* kUrbanDepreciationPerYear / 12.0;
-				const double desired = std::max(shortage, replacement);
-				const int supply_trigger = replacement > shortage ? 1 : 0;
-				if (desired > 0.0) {
-					const int density = density_for_tier(
-						land.max_density[ZONE_RES], tier);
-					const double cost_unit = housing::build_cost_unit(
-						ws_, city_index, density, tier);
-					if (cost_unit > 0.0
-							&& supply_price[tier] >= cost_unit
-								* (1.0 + kHousingDeveloperMargin)) {
-						const double short_batch = std::min(desired,
-							demand[tier] * kHousingBatchShare);
-						const double units = std::min(short_batch,
-							std::max(0.0, city.firm_liquidity()) / cost_unit);
-						if (units >= 1.0
-								&& housing::start_project(ws_, *this,
-									city_index, HOUSING_PROJECT_PRIVATE,
-									density, tier, units)) {
-							if (ws_.housing_supply) {
+			if (ws_.housing_supply && poor_shortage > kHousingSlumShortage) {
+				++house.supply_poor_above_events;
+				const bool covered_popular =
+					has_popular_self_or_social_project(ws_, city_index);
+				if (covered_popular) {
+					++house.supply_popular_blocked_self_social;
+				} else if (housing::project_count(ws_, city_index)
+						>= kHousingMaxProjects) {
+					++house.supply_popular_blocked_slot;
+				} else {
+					const int tier = TIER_POPULAR;
+					const double shortage = std::max(0.0,
+						demand[tier] - supply[tier]);
+					const double replacement = supply[tier]
+						* kHousingReplacementShare
+						* kUrbanDepreciationPerYear / 12.0;
+					const double desired = std::max(shortage, replacement);
+					const int supply_trigger =
+						replacement > shortage ? 1 : 0;
+					if (desired > 0.0) {
+						const int density = density_for_tier(
+							land.max_density[ZONE_RES], tier);
+						const double cost_unit = housing::build_cost_unit(
+							ws_, city_index, density, tier);
+						if (cost_unit > 0.0
+								&& supply_price[tier] >= cost_unit
+									* (1.0 + kHousingDeveloperMargin)) {
+							const double short_batch = std::min(desired,
+								demand[tier] * kHousingBatchShare);
+							const double units = std::min(short_batch,
+								std::max(0.0, city.firm_liquidity())
+									/ cost_unit);
+							if (units >= 1.0
+									&& housing::start_project(ws_, *this,
+										city_index, HOUSING_PROJECT_PRIVATE,
+										density, tier, units)) {
 								++house.supply_dev_projects[tier][supply_trigger];
 								house.supply_dev_units[tier][supply_trigger] += units;
 								++house.supply_popular_dev_projects;
 								house.supply_popular_dev_units += units;
+							} else {
+								++house.supply_popular_blocked_units;
 							}
+						} else {
+							++house.supply_popular_blocked_price;
 						}
 					}
 				}
