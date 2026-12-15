@@ -3,6 +3,7 @@
 #include "economy_sim.h"
 #include "sim/cohorts.h"
 #include "sim/employment.h"
+#include "sim/housing.h"
 #include "sim/people_metrics.h"
 #include "sim/treasury.h"
 
@@ -297,6 +298,8 @@ void EconomySim::build_nations(StatusCache& cache,
 		double basket_shortfall_offer = 0.0;
 		double basket_service_target = 0.0;
 		double basket_service_realized = 0.0;
+		// R7.0: metricas derivadas de moradia por cidade (agregadas no fim).
+		std::vector<HousingMetrics> housing_metrics;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -322,6 +325,7 @@ void EconomySim::build_nations(StatusCache& cache,
 			nation_totals.push_back(NationTotals{});
 		}
 		NationTotals& totals = nation_totals[static_cast<std::size_t>(found->second)];
+		totals.housing_metrics.push_back(ogs::housing::metrics(ws_, city_index));
 		++totals.city_count;
 		totals.population += city.population;
 		totals.stockpile += city.markets[0].stock;
@@ -796,6 +800,10 @@ void EconomySim::build_nations(StatusCache& cache,
 		if (ws_.national_treasury) {
 			nation["treasury_cash"] = treasury::balance(ws_, tag);
 		}
+		// R7.0: metricas derivadas de moradia (soma por cidade da nacao;
+		// medias ponderadas declaradas no agregado). Sem dado urbano = null.
+		write_housing_metrics(nation,
+			ogs::housing::aggregate_metrics(totals.housing_metrics));
 		nation[k.population] = totals.population;
 		nation[k.production] = totals.production;
 		nation[k.stockpile] = totals.stockpile;

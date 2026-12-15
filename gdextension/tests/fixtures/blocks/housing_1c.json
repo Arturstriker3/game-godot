@@ -1,0 +1,73 @@
+{
+  "meta": {
+    "id": "housing_1c",
+    "purpose": "Fixture sintetica das metricas derivadas de moradia (R7.0). NAO e dado de jogo: 1 nacao (AAA), 1 cidade (HOUSE), 1 bem (wheat) para o custo de material da obra de moradia, estoque por padrao [100, 50, 25], 200 domicilios, 5 quintis com aluguel faturado/pago declarados (Maslow ON) e renda disponivel 800. Os numeros existem SO como andaime de teste para as formulas da secao 4.1 de docs/economy/housing_r7.md serem exatas em milissegundos. Nenhum arquivo em data/definitions/ e' lido.",
+    "docs": "docs/economy/housing_r7.md"
+  },
+  "products": {
+    "count": 1,
+    "names": ["wheat"],
+    "base_prices": [30],
+    "sectors": ["agriculture"],
+    "durable": [false]
+  },
+  "day": 0,
+  "seed_public_bank": false,
+  "seed_strata": false,
+  "cities": [
+    {
+      "id": "HOUSE",
+      "name": "House",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 1000,
+      "simulation_population": 1000,
+      "firm_cash": 0,
+      "service_cash": 0,
+      "government_budget": 0,
+      "pop_savings": 0,
+      "gdp": 0,
+      "markets": {
+        "wheat": {"price": 30, "stock": 10000}
+      }
+    }
+  ],
+  "buildings": [],
+  "housing": {
+    "city": "HOUSE",
+    "condition": 1.0,
+    "households": 200.0,
+    "pop_anchor": 1000.0,
+    "informal_units": 12.5,
+    "rent_anchored": true,
+    "housing_stress": 0.4,
+    "owner_share": [0.5, 0.4, 0.1],
+    "rent": [120.0, 240.0, 480.0],
+    "price": [1440.0, 2880.0, 5760.0],
+    "vacancy": [0.0, 0.0, 0.0],
+    "households_by_tier": [120.0, 50.0, 30.0],
+    "rent_cap_ratio": [1.0, 1.5, 2.0],
+    "units": [
+      [100.0, 50.0, 25.0],
+      [0.0, 0.0, 0.0],
+      [0.0, 0.0, 0.0]
+    ],
+    "tenure": [
+      [0.5, 0.4, 0.1],
+      [0.6, 0.35, 0.05],
+      [0.7, 0.3, 0.0]
+    ],
+    "pop": {
+      "disposable": 800.0,
+      "stratum_people": [100.0, 100.0, 100.0, 100.0, 100.0],
+      "stratum_rent_paid": [100.0, 50.0, 0.0, 100.0, 80.0],
+      "stratum_rent_bill": [100.0, 100.0, 100.0, 100.0, 100.0],
+      "strata_ready": true
+    },
+    "rework": {
+      "maslow": true
+    }
+  }
+}

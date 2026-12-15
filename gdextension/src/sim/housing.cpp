@@ -563,6 +563,195 @@ void SimCore::phase_housing() {
 // ------------------------------------------------------------------
 namespace housing {
 
+// R7.0: metricas derivadas (leitura pura; docs/economy/housing_r7.md 4.1).
+HousingMetrics metrics(const WorldState& ws, std::size_t city_index) {
+	HousingMetrics out;
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return out;  // cidade sem dado urbano: ausencia explicita
+	}
+	const City& city = ws.cities[city_index];
+	const CityHousing& house = ws.housing[city_index];
+	const Pop& pop = city.pop;
+	double supply[TIER_COUNT] = {};
+	double stock_total = 0.0;
+	for (int density = 0; density < DENSITY_COUNT; ++density) {
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			const double units = safe_nonneg(house.units[density][tier]);
+			supply[tier] += units;
+			stock_total += units;
+		}
+	}
+	if (stock_total <= 0.0) {
+		return out;  // estoque zero = sem dado urbano, como a fase nao roda
+	}
+	out.valid = true;
+	const double households = house.households > 0.0
+		? safe_nonneg(house.households) : stock_total;
+	out.households = households;
+	out.stock_units = stock_total;
+	out.deficit_units = std::max(0.0, households - stock_total);
+	out.deficit_pct = out.deficit_units / std::max(1.0, households);
+
+	// Mesma demanda filtrada da fase de moradia (sem mutar o estado): os
+	// domicilios por padrao escalam pela populacao corrente contra a ancora e
+	// o excedente dos padroes altos desce para o medio e o popular.
+	double base_by_tier[TIER_COUNT] = {};
+	double base_sum = 0.0;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		base_by_tier[tier] = safe_nonneg(house.households_by_tier[tier]);
+		base_sum += base_by_tier[tier];
+	}
+	if (base_sum <= 0.0) {
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			base_by_tier[tier] = supply[tier];
+		}
+	}
+	const double anchor = house.pop_anchor > 0.0
+		? house.pop_anchor : std::max(1.0, city.simulation_population);
+	const double population_scale = std::max(0.0,
+		city.simulation_population) / std::max(1e-9, anchor);
+	double demand[TIER_COUNT] = {};
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		demand[tier] = base_by_tier[tier] * population_scale;
+	}
+	for (int tier = TIER_ALTO; tier > TIER_POPULAR; --tier) {
+		const double overflow = std::max(0.0, demand[tier] - supply[tier]);
+		demand[tier] -= overflow;
+		demand[tier - 1] += overflow;
+	}
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		out.deficit_by_tier[tier] = std::max(0.0, demand[tier] - supply[tier]);
+		out.tier_stock[tier] = supply[tier];
+	}
+	out.shelter_shortfall_units = std::max(0.0,
+		demand[TIER_POPULAR] - supply[TIER_POPULAR]);
+
+	// Preco/renda: preco da unidade / renda anual do domicilio (renda mensal
+	// por domicilio x 12; a mesma base do aluguel em phase_housing).
+	const double income_month = households > 1e-9
+		? safe_nonneg(port_to_double(pop.disposable)) * 30.0 / households
+		: 0.0;
+	const double income_year = income_month * 12.0;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		out.price_to_income[tier] = income_year > 1e-9
+			? safe_nonneg(house.price[tier]) / income_year : 0.0;
+	}
+
+	// Abrigo: so' quando Maslow ON (curvas validas, mesmo criterio do status).
+	// Sem a flag, ausencia declarada (`shelter_unmet_available = false`).
+	const bool maslow_on = ws.people_rework.maslow
+		&& ws.people_rework.maslow_elasticity_valid
+		&& ws.people_rework.maslow_income_exponent_valid;
+	if (maslow_on) {
+		double unmet = 0.0;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			const double people = safe_nonneg(pop.stratum_people[s]);
+			if (people <= 0.0) {
+				continue;
+			}
+			const double bill = safe_nonneg(pop.stratum_rent_bill[s]);
+			const double paid = safe_nonneg(pop.stratum_rent_paid[s]);
+			const double reach = bill > 1e-9
+				? std::clamp(paid / bill, 0.0, 1.0) : 1.0;
+			unmet += people * (1.0 - reach);
+		}
+		out.shelter_unmet_available = true;
+		out.shelter_unmet_people = safe_nonneg(unmet);
+	}
+
+	// Participacao da construcao de moradia na capacidade diaria do setor:
+	// mesma formula da fila unica (construction.cpp). Obra pausada nao usa
+	// capacidade; a obra de moradia ativa usa material + mao de obra do dia.
+	const double workers = std::max(kConstructionWorkerFloor,
+		city.sector_workers[1]);
+	const double capacity = workers * kConstructionValuePerWorkerDay;
+	out.construction_capacity = capacity;
+	double used = 0.0;
+	for (const ConstructionProject& project : ws.construction_projects) {
+		if (project.kind != CONSTRUCTION_HOUSING
+				|| project.city != city.id || project.paused) {
+			continue;
+		}
+		const int duration = std::max(1, project.duration_days);
+		double day_cost = port_to_double(project.labor_cost_total)
+			/ static_cast<double>(duration);
+		for (int m = 0; m < project.material_count; ++m) {
+			const int product = project.materials[m];
+			if (product < 0 || product >= ws.products) {
+				continue;
+			}
+			const double need = project.material_qty[m]
+				/ static_cast<double>(duration);
+			day_cost += need * std::max(1e-9, city.markets[product].price);
+		}
+		if (std::isfinite(day_cost) && day_cost > 0.0) {
+			used += day_cost;
+		}
+	}
+	out.construction_used = used;
+	out.construction_share = capacity > 1e-9
+		? std::clamp(used / capacity, 0.0, 1.0) : 0.0;
+
+	out.housing_stress = safe_unit(house.housing_stress);
+	out.informal_units = safe_nonneg(house.informal_units);
+	return out;
+}
+
+HousingMetrics aggregate_metrics(const std::vector<HousingMetrics>& list) {
+	HousingMetrics out;
+	double households_sum = 0.0;
+	double stress_weighted = 0.0;
+	double pti_weight[TIER_COUNT] = {};
+	double pti_sum[TIER_COUNT] = {};
+	bool any_valid = false;
+	bool any_shelter = false;
+	double shelter_sum = 0.0;
+	for (const HousingMetrics& item : list) {
+		if (!item.valid) {
+			continue;
+		}
+		any_valid = true;
+		out.deficit_units += item.deficit_units;
+		out.shelter_shortfall_units += item.shelter_shortfall_units;
+		out.informal_units += item.informal_units;
+		out.households += item.households;
+		out.stock_units += item.stock_units;
+		out.construction_used += item.construction_used;
+		out.construction_capacity += item.construction_capacity;
+		stress_weighted += item.housing_stress * item.households;
+		households_sum += item.households;
+		if (item.shelter_unmet_available) {
+			any_shelter = true;
+			shelter_sum += item.shelter_unmet_people;
+		}
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			out.deficit_by_tier[tier] += item.deficit_by_tier[tier];
+			out.tier_stock[tier] += item.tier_stock[tier];
+			pti_weight[tier] += item.tier_stock[tier];
+			pti_sum[tier] += item.price_to_income[tier]
+				* item.tier_stock[tier];
+		}
+	}
+	if (!any_valid) {
+		return out;  // nenhuma cidade com dado urbano: ausencia
+	}
+	out.valid = true;
+	out.deficit_pct = out.deficit_units / std::max(1.0, households_sum);
+	out.shelter_unmet_available = any_shelter;
+	out.shelter_unmet_people = any_shelter ? safe_nonneg(shelter_sum) : 0.0;
+	out.housing_stress = households_sum > 1e-9
+		? safe_unit(stress_weighted / households_sum) : 0.0;
+	out.construction_share = out.construction_capacity > 1e-9
+		? std::clamp(out.construction_used / out.construction_capacity,
+			0.0, 1.0) : 0.0;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		out.price_to_income[tier] = pti_weight[tier] > 1e-9
+			? pti_sum[tier] / pti_weight[tier] : 0.0;
+	}
+	return out;
+}
+
 double build_cost_unit(const WorldState& ws, std::size_t city_index,
 		int density, int tier) {
 	if (city_index >= ws.housing.size() || city_index >= ws.land.size()) {

@@ -159,6 +159,28 @@ struct CityHousing {
 	int month_marker = 0;
 };
 
+// R7.0 (docs/economy/housing_r7.md secao 4.1): metricas DERIVADAS de moradia
+// por cidade (leitura pura, nunca persistidas). `valid=false` = cidade sem
+// dado urbano (sem CityHousing com estoque); o status publica ausencia/null.
+struct HousingMetrics {
+	bool valid = false;
+	double deficit_units = 0.0;
+	double deficit_by_tier[TIER_COUNT] = {};
+	double deficit_pct = 0.0;
+	bool shelter_unmet_available = false;
+	double shelter_unmet_people = 0.0;
+	double shelter_shortfall_units = 0.0;
+	double price_to_income[TIER_COUNT] = {};
+	double tier_stock[TIER_COUNT] = {};
+	double construction_used = 0.0;
+	double construction_capacity = 0.0;
+	double construction_share = 0.0;
+	double households = 0.0;
+	double stock_units = 0.0;
+	double housing_stress = 0.0;
+	double informal_units = 0.0;
+};
+
 // §19 (W2) — obra urbana pedida pela prefeitura. O W2 DECIDE, financia
 // (reserva o caixa do projeto) e acompanha o prazo; a execução física por
 // materiais do §15 e a conclusão de solo são do W1 (sim/urban_land.cpp) e a
