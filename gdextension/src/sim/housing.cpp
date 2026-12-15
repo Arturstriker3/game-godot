@@ -452,6 +452,16 @@ void SimCore::phase_housing() {
 			house.rent_paid_month += paid;
 		}
 
+		// --- 5b. R7.1: historico de credito do tomador (EMA H=90) -----------
+		// Cosmetico (nao cria nem move Money): le o aluguel efetivamente pago
+		// (`stratum_rent_paid`) contra a obrigacao reservada do dia
+		// (`stratum_rent_bill`, preenchida em income.cpp). SO roda com
+		// `rework.housing_rating` ON; OFF deixa o campo em 0.5 e o mundo
+		// continua byte a byte.
+		if (ws_.housing_rating) {
+			housing::update_credit_history(pop);
+		}
+
 		// --- 6. Construção de moradia (fila única §15, kind HOUSING) --------
 		if (month_close) {
 			// Incorporadora: constrói MID/ALTO quando há falta E o preço cobre
@@ -815,6 +825,26 @@ double daily_rent_obligation(const WorldState& ws, std::size_t city_index) {
 	// discricionário e que a fase de moradia transfere aos donos.
 	return safe_nonneg(std::min(bill_month / 30.0,
 		tenant_income_day * kHousingRentBurdenCap));
+}
+
+void update_credit_history(Pop& pop) {
+	if (!pop.strata_ready) {
+		return;
+	}
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double bill = safe_nonneg(pop.stratum_rent_bill[s]);
+		if (bill <= 1e-9) {
+			continue;  // sem obrigacao reservada hoje: historico nao muda
+		}
+		const double paid = safe_nonneg(pop.stratum_rent_paid[s]);
+		const double on_time = std::clamp(paid / bill, 0.0, 1.0);
+		double& history = pop.stratum_credit_history[s];
+		const double current = std::isfinite(history)
+			? std::clamp(history, 0.0, 1.0) : 0.5;
+		history = std::clamp(
+			current + (on_time - current) / kHousingCreditHistoryDays,
+			0.0, 1.0);
+	}
 }
 
 int project_count(const WorldState& ws, std::size_t city_index) {

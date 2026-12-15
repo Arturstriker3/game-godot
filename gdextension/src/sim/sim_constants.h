@@ -182,7 +182,9 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // `money_paths_version` (obrigatorios de v48 em diante). A leitura de v47
 // converte FLOAT em unidades -> ticks UMA vez (`llround`) pela porta
 // `money_from_save`; depois disso os ticks sao a verdade (sem roundtrip).
-constexpr int kSaveVersion = 48;
+// v49 (R7.1): campo aditivo `pop.strata.credit_history` (double 0..1, 5
+// quintis; ausente no load = 0.5). O resto do documento continua o v48.
+constexpr int kSaveVersion = 49;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -1188,6 +1190,9 @@ constexpr double kHousingBatchShare = 0.005;     // 0,5% da demanda do padrão
 constexpr double kHousingSelfBuildShare = 0.002; // autoconsntrução popular
 // Manutenção paga pelos donos (fração do aluguel) ao setor de serviços.
 constexpr double kHousingMaintenanceShare = 0.10;
+// R7.1: janela H (dias) da EMA diaria do historico de credito do tomador
+// (`Pop::stratum_credit_history`, docs/economy/housing_r7.md secao 3).
+constexpr double kHousingCreditHistoryDays = 90.0;
 // Favela (ÚLTIMO caso): falta popular mínima, vacância total máxima, dias
 // consecutivos de aperto, fatia de domicílios por mês e penalidade de
 // satisfação por fatia informal (limitada a 5 p.p. pela própria fração).

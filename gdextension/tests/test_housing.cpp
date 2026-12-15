@@ -6,8 +6,11 @@
 // leitura sem mutacao do estado.
 #include "doctest/doctest.h"
 #include "block_world.h"
+#include "pocket_world.h"
 
 #include "sim/housing.h"
+#include "sim/save_state.h"
+#include "sim/save_value.h"
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
@@ -151,4 +154,140 @@ TEST_CASE("moradia R7.0: agregado soma estoque/fluxos e pondera as medias") {
 	const ogs::HousingMetrics empty = ogs::housing::aggregate_metrics(none);
 	CHECK_FALSE(empty.valid);
 	CHECK_FALSE(empty.shelter_unmet_available);
+}
+
+TEST_CASE("moradia R7.1: EMA do historico converge e so atualiza com obrigacao") {
+	ogs::Pop pop;
+	pop.strata_ready = true;
+	// Default neutro 0.5 em todos os quintis.
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CHECK(pop.stratum_credit_history[s] == Approx(0.5));
+		pop.stratum_rent_bill[s] = 0.0;
+		pop.stratum_rent_paid[s] = 0.0;
+	}
+	// Dia sem obrigacao em quintil algum: o historico nao muda.
+	ogs::housing::update_credit_history(pop);
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CHECK(pop.stratum_credit_history[s] == Approx(0.5));
+	}
+
+	// Q1 paga integralmente (on_time = 1); Q2 reserva e nao paga (0);
+	// Q3/Q4/Q5 nao tem obrigacao (bill = 0), mesmo com paid > 0: nao mudam.
+	pop.stratum_rent_bill[0] = 100.0;
+	pop.stratum_rent_paid[0] = 100.0;
+	pop.stratum_rent_bill[1] = 100.0;
+	pop.stratum_rent_paid[1] = 0.0;
+	pop.stratum_rent_paid[2] = 50.0;
+	const double ratio = 89.0 / 90.0;
+	double expected_bad = 0.5;
+	double expected_good = 0.5;
+	for (int day = 1; day <= 90; ++day) {
+		ogs::housing::update_credit_history(pop);
+		expected_good = 1.0 - (1.0 - expected_good) * ratio;
+		expected_bad = expected_bad * ratio;
+		if (day == 1 || day == 30 || day == 90) {
+			CAPTURE(day);
+			CHECK(pop.stratum_credit_history[0] == Approx(expected_good));
+			CHECK(pop.stratum_credit_history[1] == Approx(expected_bad));
+			CHECK(pop.stratum_credit_history[0] > 0.5);
+			CHECK(pop.stratum_credit_history[1] < 0.5);
+			for (int s = 2; s < ogs::kIncomeStrata; ++s) {
+				CHECK(pop.stratum_credit_history[s] == Approx(0.5));
+			}
+		}
+	}
+	// Convergencia: apos 90 dias de pagamento integral h = 1 - 0.5*(89/90)^90.
+	CHECK(pop.stratum_credit_history[0]
+		== Approx(1.0 - 0.5 * std::pow(ratio, 90.0)));
+	// Pagamento parcial: on_time = paid / bill (Q5 passa a 80% = sobe).
+	pop.stratum_rent_bill[4] = 100.0;
+	pop.stratum_rent_paid[4] = 80.0;
+	ogs::housing::update_credit_history(pop);
+	CHECK(pop.stratum_credit_history[4] == Approx(0.5 + (0.8 - 0.5) / 90.0));
+	// Quintil fora da faixa nao e' tocado; valores sao clampados em 0..1.
+	pop.stratum_credit_history[0] = 1.0;
+	pop.stratum_rent_bill[0] = 100.0;
+	pop.stratum_rent_paid[0] = 100.0;
+	ogs::housing::update_credit_history(pop);
+	CHECK(pop.stratum_credit_history[0] == Approx(1.0));
+}
+
+TEST_CASE("moradia R7.1: flag OFF mantem o historico constante 0.5") {
+	{  // OFF: phase_housing nao toca o historico nem com aluguel pago/bill.
+		ogs::test::BlockWorld world("housing_1c.json");
+		world.ws.land.resize(world.ws.cities.size());
+		world.ws.city_gov.resize(world.ws.cities.size());
+		ogs::City& city = world.city("HOUSE");
+		REQUIRE(city.pop.strata_ready);
+		CHECK_FALSE(world.ws.housing_rating);
+		world.core.phase_housing();
+		for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+			CAPTURE(s);
+			CHECK(city.pop.stratum_credit_history[s] == Approx(0.5));
+		}
+	}
+	{  // ON: atualiza cada quintil a partir de paid/bill da fixture.
+		ogs::test::BlockWorld world("housing_1c.json");
+		world.ws.land.resize(world.ws.cities.size());
+		world.ws.city_gov.resize(world.ws.cities.size());
+		world.ws.housing_rating = true;
+		ogs::City& city = world.city("HOUSE");
+		world.core.phase_housing();
+		// Fixture: paid [100, 50, 0, 100, 80], bill [100 x 5].
+		const double on_time[ogs::kIncomeStrata] = {
+			1.0, 0.5, 0.0, 1.0, 0.8};
+		for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+			CAPTURE(s);
+			CHECK(city.pop.stratum_credit_history[s]
+				== Approx(0.5 + (on_time[s] - 0.5) / 90.0));
+		}
+	}
+}
+
+TEST_CASE("moradia R7.1: save roundtrip preserva o historico e v48 usa 0.5") {
+	ogs::test::PocketWorld source;
+	REQUIRE(!source.ws.cities.empty());
+	const double values[ogs::kIncomeStrata] = {
+		0.91, 0.62, 0.5, 0.27, 0.04};
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		source.ws.cities[0].pop.stratum_credit_history[s] = values[s];
+	}
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
+	REQUIRE(saved["cities"][0]["pop"]["strata"].has("credit_history"));
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		CHECK(double(saved["cities"][0]["pop"]["strata"]
+			["credit_history"][s]) == Approx(values[s]));
+	}
+
+	ogs::test::PocketWorld target;
+	ogs::save::from_value(target.ws, target.core, saved);
+	REQUIRE(!target.ws.cities.empty());
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		CHECK(target.ws.cities[0].pop.stratum_credit_history[s]
+			== Approx(values[s]));
+	}
+	// O documento continua igual depois do round-trip (save_sha256).
+	const std::string before = ogs::save::dump_json(saved);
+	const std::string after = ogs::save::dump_json(
+		ogs::save::to_value(target.ws, target.core));
+	CHECK(after == before);
+
+	// Save v48 sem o campo (NIL/ausente): cada quintil nasce 0.5.
+	ogs::save::Value legacy = saved;
+	legacy["version"] = 48;
+	legacy["cities"][0]["pop"]["strata"]["credit_history"] =
+		ogs::save::Value();
+	ogs::test::PocketWorld old;
+	ogs::save::from_value(old.ws, old.core, legacy);
+	REQUIRE(old.ws.active);
+	REQUIRE(!old.ws.cities.empty());
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		CAPTURE(s);
+		CHECK(old.ws.cities[0].pop.stratum_credit_history[s]
+			== Approx(0.5));
+	}
 }

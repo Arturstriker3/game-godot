@@ -40,6 +40,7 @@ namespace ogs {
 struct WorldState;
 struct ConstructionProject;
 struct HousingMetrics;
+struct Pop;
 class SimCore;
 
 // Dono da obra de moradia — vai em `ConstructionProject::housing_owner`
@@ -103,6 +104,13 @@ void apply_completed_project(WorldState& ws,
 // Cidade sem dado urbano (indice fora de `ws.housing` ou estoque zero) devolve
 // `valid=false` (ausencia explicita no status).
 HousingMetrics metrics(const WorldState& ws, std::size_t city_index);
+
+// R7.1: atualiza o historico de credito dos quintis (EMA H=90) a partir do
+// aluguel pago (`stratum_rent_paid`) contra a obrigacao reservada
+// (`stratum_rent_bill`). So atualiza quintil com obrigacao no dia; cosmetico
+// (nao cria nem move Money). `phase_housing` chama SO com `rework.housing_rating`
+// ON; OFF mantem o campo no default 0.5.
+void update_credit_history(Pop& pop);
 
 // Agrega metricas validas por nacao/regiao (somas de fluxo/estoque e medias
 // ponderadas declaradas: preco/renda por estoque do tier; estresse por
