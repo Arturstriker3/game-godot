@@ -4759,6 +4759,13 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 		const std::vector<HousingMetrics> single{
 			ogs::housing::metrics(ws_, city_index)};
 		write_housing_metrics(out, ogs::housing::aggregate_metrics(single));
+		// R7.2: chaves novas de mercado (cap rate efetivo e preco/renda) no
+		// polo urbano da regiao, SO com a flag ON; OFF ausente, ON sem dado
+		// urbano = null.
+		if (ws_.housing_market) {
+			write_housing_market(out,
+				ogs::housing::market_metrics(ws_, city_index));
+		}
 	}
 	// R5d: taxa do POLO URBANO com escopo EXPLÍCITO. O interior não tem estado
 	// de indústria/serviços (só o emprego primário é modelado); publicar uma
@@ -9072,6 +9079,24 @@ void EconomySim::write_housing_metrics(Dictionary& out,
 	out["informal_units"] = metrics.informal_units;
 }
 
+void EconomySim::write_housing_market(Dictionary& out,
+		const ogs::housing::HousingMarketMetrics& market) const {
+	if (!ws_.housing_market) {
+		return;  // OFF: nenhuma chave de mercado no status (ausencia)
+	}
+	if (!market.valid) {
+		out["cap_rate_effective"] = Variant();
+		out["price_to_income"] = Variant();
+		return;
+	}
+	out["cap_rate_effective"] = market.cap_rate_effective;
+	Array price_to_income;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		price_to_income.append(market.price_to_income[tier]);
+	}
+	out["price_to_income"] = price_to_income;
+}
+
 Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	Dictionary out;
@@ -9215,22 +9240,10 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 			out["housing_credit_ratings"] = rows;
 		}
 	}
-	// R7.2: cap rate efetivo e preco/renda por cidade SO com
+	// R7.2: cap rate efetivo e preco/renda por cidade/regiao/nacao SO com
 	// `rework.housing_market` ON; OFF nao cria chave alguma (ausencia, nao
 	// zero). ON sem dado urbano => `null` explicito (I6).
-	if (ws_.housing_market) {
-		if (!market.valid) {
-			out["cap_rate_effective"] = Variant();
-			out["price_to_income"] = Variant();
-		} else {
-			out["cap_rate_effective"] = market.cap_rate_effective;
-			Array price_to_income;
-			for (int tier = 0; tier < TIER_COUNT; ++tier) {
-				price_to_income.append(market.price_to_income[tier]);
-			}
-			out["price_to_income"] = price_to_income;
-		}
-	}
+	write_housing_market(out, market);
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a
 	// ficha. Cidade sem dado publica 0/vazio (ausÃªncia explÃ­cita).
 	{

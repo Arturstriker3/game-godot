@@ -18,6 +18,7 @@
 #include "sim/bank.h"
 #include "sim/profiling.h"
 #include "sim/commands.h"
+#include "sim/housing.h"
 #include "sim/sim_types.h"
 #include "sim/sim_core.h"
 #include "sim/world_state.h"
@@ -2082,6 +2083,11 @@ private:
 	// Só leitura; ausencia vira `null` explicito nas chaves.
 	void write_housing_metrics(Dictionary& out,
 		const HousingMetrics& metrics) const;
+	// R7.2: publica `cap_rate_effective` e `price_to_income` (por tier) nos
+	// pontos de leitura (cidade/regiao/nacao) SO com `rework.housing_market` ON;
+	// OFF nao cria chave alguma (ausencia, nao zero). ON sem dado => `null`.
+	void write_housing_market(Dictionary& out,
+		const ogs::housing::HousingMarketMetrics& market) const;
 	/**
 	 * Preenche os sinais leves por cidade (S7-c): mercados (7 campos), POP
 	 * (5 escalares) e incumbentes por grupo, em arrays planos indexados por

@@ -96,6 +96,9 @@ std::vector<CreditRating> credit_ratings(const WorldState& ws,
 // R7.2 (docs/economy/housing_r7.md secao 4.2): cap rate efetivo por deficit
 // (piso kHousingCapRateFloor) e preco da unidade com teto preco/renda
 // (kHousingPriceIncomeMax x renda anual do domicilio). Ambos leitura pura.
+// `market_unit_price` aplica a formula EXATA
+// min(rent*12/cap_rate_eff, kHousingPriceIncomeMax * renda_anual): com renda
+// anual 0 o teto vale e o preco resultante e' 0 (nunca o valor sem teto).
 double effective_cap_rate(double deficit_pct);
 double market_unit_price(double rent_month, double cap_rate_effective,
 	double income_year);
@@ -117,6 +120,16 @@ struct HousingMarketMetrics {
 };
 HousingMarketMetrics market_metrics(const WorldState& ws,
 	std::size_t city_index);
+
+// R7.2: agregacao declarada de `market_metrics` para regiao/nacao (mesma
+// convencao do agregado R7.0 `aggregate_metrics`): `deficit_pct` = soma dos
+// deficit_units / max(1, soma dos households) clampado 0..1;
+// `cap_rate_effective` = effective_cap_rate(deficit_pct agregado);
+// `price_to_income[tier]` e `price[tier]` = media ponderada pelo estoque do
+// tier (a mesma massa do `housing_price_to_income` agregado). Lista sem
+// cidade valida (ou flag OFF/estoque zero) devolve invalid = ausencia.
+HousingMarketMetrics aggregate_market_metrics(const WorldState& ws,
+	const std::vector<std::size_t>& city_indices);
 
 // Custo de UMA unidade (igual ao de antes): anos de aluguel + land_price × m².
 // `city_index` sem dado urbano devolve 0 (ausência explícita).

@@ -231,6 +231,9 @@ Derivadas por cidade, agregadas por nacao e regiao no status (nao vao ao save):
   (o mesmo `poor_shortage_units` da favela) e `informal_units` publicado ao
   lado, em campos separados (informal nao e sinonimo de sem-teto).
 - `housing_price_to_income = price[tier] / renda_anual_domicilio` por tier.
+  Com `rework.housing_market` ON, `price[tier]` aqui e o preco derivado da
+  secao 4.2 (leitura), entao este agregado R7.0 muda de valor junto com o
+  `price` publicado em `get_urban_city`; com OFF segue o legado.
 - `housing_construction_share` = capacidade diaria de construcao usada por
   obras de moradia / capacidade total da cidade.
 
@@ -266,6 +269,19 @@ que ainda nao fecharam o mes. O estado legado `house.price` (lido por fluxos
 como `land_price` e patrimonio) continua em `rent*12/kUrbanCapRate` para nao
 mover dinheiro: com ON a trajectory permanece identica ao OFF. O aluguel
 segue mensal e OFF fica bit a bit no preco legado.
+
+**Chaves de leitura com a flag ON (declarado):** as chaves novas
+`cap_rate_effective` e `price_to_income` (por tier) sao publicadas nos tres
+pontos de leitura da R7.0: cidade (`get_urban_city`), regiao
+(`get_region_status`, media do polo urbano) e nacao (`nations[]` do
+`get_status`, agregado ponderado pelo estoque do tier com o deficit_pct somado
+para o cap rate; `aggregate_market_metrics`). OFF nao cria chave alguma; ON sem
+dado urbano publica `null`. **ON tambem muda chaves de leitura JA existentes
+que derivam de `price`:** o `price` (por tier) de `get_urban_city` e o agregado
+R7.0 `housing_price_to_income` (cidade/regiao/nacao) passam a refletir o preco
+derivado — e por isso o `status_sha256` ON difere do OFF. O estado legado
+`house.price` dos fluxos continua `rent*12/kUrbanCapRate`; money_total,
+trajectory e save ficam iguais ao OFF.
 
 Ligacao explicita aluguel <-> preco: o aluguel continua sendo a renda do dono
 e o preco e o valor de avaliacao/garantia/transacao; o investidor (incorporador
@@ -592,7 +608,8 @@ Cada leva tem flag propria em `data/definitions/economy/rework.json`
   `housing_deficit_by_tier`, `deficit_pct`, `housing_deficit_pct`,
   `shelter_unmet_people` (null quando Maslow OFF), `housing_price_to_income`,
   `housing_construction_share`, `housing_stress` (ja existe), `informal_units`
-  ao lado.
+  ao lado. Com `rework.housing_market` ON (R7.2), `housing_price_to_income`
+  passa a refletir o preco derivado (secao 4.2).
 - **Testes:** `economy_integration_test.gd`, `population_demo_test.gd`
   (status/schema) e novo caso C++ de derivacao com fixture `housing_1c` (nao
   existe dado => null; cidade com dado => formulas exatas).
@@ -623,12 +640,22 @@ Cada leva tem flag propria em `data/definitions/economy/rework.json`
   diariamente com a flag ON no ponto unico de publicacao (status/metricas; nao
   e' estado mensal persistido - correcao pos-sonda: o teto vale desde o d1 e
   o preco nao alimenta fluxo, trajectory igual ao OFF); metricas R7.0
-  alimentando o preco; status `cap_rate_effective` e `price_to_income`; sem
-  venda, sem credito, sem obra nova ainda.
+  alimentando o preco; status `cap_rate_effective` e `price_to_income` por
+  cidade (`get_urban_city`), regiao (`get_region_status`) e nacao (`nations[]`
+  do `get_status`); com ON, o `price` de `get_urban_city` e o agregado R7.0
+  `housing_price_to_income` (cidade/regiao/nacao) tambem passam a refletir o
+  preco derivado (declarado na secao 4.2); sem venda, sem credito, sem obra
+  nova ainda.
 - **Testes:** formula exata (rent*12/cap_rate_eff), piso/teto do cap rate e do
   preco/renda; preco nunca passa de 8x renda anual e nunca fica abaixo do
-  custo de construcao no cenario de teste; cidade sem dado => sem preco;
-  `price` nao entra em `money_total`.
+  custo de construcao no cenario de teste (a secao 4.2 nao poe piso de custo na
+  formula: o teste usa o cenario honesto de renda alta em que o teto 8x nao
+  morde e a formula natural rent*12/cap_rate_eff >= 240*rent supera o
+  `build_cost_unit` de todos os tiers/densidades, que e no maximo 180*rent);
+  renda zero respeita o teto (preco 0); cidade sem dado => sem preco; status
+  real OFF sem chaves novas e ON com `cap_rate_effective`/`price_to_income` em
+  cidade/regiao/nacao e `price`/`housing_price_to_income` derivados
+  (`tools/housing_market_status_test.gd`); `price` nao entra em `money_total`.
 - **Gate:** 10 d OFF byte-igual; 10 d ON: conservacao 0, comida sem regressao
   (tolerancia do harness), `price_to_income <= 8.0`, `housing_stress <= 1.0`
   e onus de aluguel dentro do teto 0.40; varredura de 90 d registra a faixa

@@ -378,6 +378,13 @@ var _investment_endogenous_set := false
 # vale o rework.json (default FALSE -- sem flip nesta leva).
 var _investment_industry_on := false
 var _investment_industry_set := false
+# R7.2 (rework.housing_market): braco A/B do mercado de moradia
+# (`--housing-market=0/1` / OGS_C1_HOUSING_MARKET; default do rework.json).
+# `--housing-check=<arquivo>` grava a sonda read-only de status ao fim do run
+# (chaves novas, price_to_income e housing_stress por cidade/nacao).
+var _housing_market_on := false
+var _housing_market_set := false
+var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
 # rework.json (default FALSE -- SEM flip nesta leva). So' roda em mundo novo e
@@ -804,6 +811,13 @@ func _init() -> void:
 		_investment_industry_on = \
 			OS.get_environment("OGS_C1_INVESTMENT_INDUSTRY") != "0"
 		_investment_industry_set = true
+	if OS.get_environment("OGS_C1_HOUSING_MARKET") != "":
+		_housing_market_on = \
+			OS.get_environment("OGS_C1_HOUSING_MARKET") != "0"
+		_housing_market_set = true
+	if OS.get_environment("OGS_C1_HOUSING_CHECK") != "":
+		_housing_market_check_path = \
+			OS.get_environment("OGS_C1_HOUSING_CHECK").strip_edges()
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1112,6 +1126,15 @@ func _init() -> void:
 			_investment_industry_on = not arg.contains("=") \
 				or arg.split("=", true, 1)[1] != "0"
 			_investment_industry_set = true
+		elif arg.begins_with("--housing-market="):
+			_housing_market_on = arg.split("=", true, 1)[1] != "0"
+			_housing_market_set = true
+		elif arg == "--housing-market":
+			_housing_market_on = true
+			_housing_market_set = true
+		elif arg.begins_with("--housing-check="):
+			_housing_market_check_path = \
+				arg.split("=", true, 1)[1].strip_edges()
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -1964,6 +1987,9 @@ func _make_world() -> Object:
 			if _investment_industry_set:
 				rework_params["investment_endogenous_industry"] = \
 					_investment_industry_on
+			# R7.2: mercado de moradia (preco derivado na leitura/status).
+			if _housing_market_set:
+				rework_params["housing_market"] = _housing_market_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -6612,6 +6638,62 @@ func _run() -> void:
 			+ "calotes=%d baixas=%.3f patrimônio_banco=%.3f"
 			% [int(credit["defaults"]), float(credit["writeoffs"]),
 				float(credit["equity"])])
+	if _housing_market_check_path != "" and sim.has_method("get_urban_city"):
+		# R7.2: leitura only do status/urbano no fecho (nao muda o mundo nem o
+		# JSON principal). Conta cidades com price_to_income, pares > 8x,
+		# housing_stress maximo e chaves novas nas nacoes do status final.
+		var check_cities: Array = _load(CITIES_PATH)
+		var check_with := 0
+		var check_pairs := 0
+		var check_over8 := 0
+		var check_null := 0
+		var check_max_pti := -1.0
+		var check_worst := ""
+		var check_max_stress := -1.0
+		for check_c: Variant in check_cities:
+			var check_cid := String((check_c as Dictionary).get("id", ""))
+			var check_u: Dictionary = sim.get_urban_city(check_cid)
+			if check_u.is_empty():
+				continue
+			if check_u.has("housing_stress") \
+					and check_u["housing_stress"] != null:
+				check_max_stress = maxf(check_max_stress,
+					float(check_u["housing_stress"]))
+			if check_u.get("price_to_income") == null:
+				check_null += 1
+				continue
+			check_with += 1
+			for check_pti_v: Variant in (check_u["price_to_income"] as Array):
+				var check_pti := float(check_pti_v)
+				check_pairs += 1
+				if check_pti > check_max_pti:
+					check_max_pti = check_pti
+					check_worst = check_cid
+				if check_pti > 8.0 + 1e-9:
+					check_over8 += 1
+		var nations_with_market := 0
+		var nations_null_market := 0
+		for check_n: Variant in status_final.get("nations", []):
+			var check_nd := check_n as Dictionary
+			if check_nd.get("price_to_income") == null \
+					or check_nd.get("cap_rate_effective") == null:
+				nations_null_market += 1
+			else:
+				nations_with_market += 1
+		var check_report := {
+			"cities_with_pti": check_with, "cities_null": check_null,
+			"pairs": check_pairs, "over8": check_over8,
+			"max_pti": check_max_pti, "worst": check_worst,
+			"max_stress": check_max_stress,
+			"nations_with_market": nations_with_market,
+			"nations_null_market": nations_null_market,
+		}
+		print("[housing-check] " + JSON.stringify(check_report))
+		var check_f := FileAccess.open(_housing_market_check_path,
+			FileAccess.WRITE)
+		if check_f != null:
+			check_f.store_string(JSON.stringify(check_report, "  ", true))
+			check_f.close()
 	quit(0)
 
 
