@@ -1059,6 +1059,27 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		ws_.housing_credit = housing_credit_flag
 			&& ws_.housing_rating && ws_.housing_market;
 	}
+	// R7.4 (rework.housing_supply, default false): construcao recalibrada,
+	// POPULAR pelo incorporador, social contraciclico e housing_stress na
+	// migracao. Depende de R7.2 (market) e R7.3 (credit); sem as duas a config
+	// e' recusada com erro visivel e a flag fica desligada (mesmo padrao de
+	// housing_credit/banks.*).
+	{
+		const bool housing_supply_flag =
+			bool(values.get("housing_supply", false));
+		ws_.housing_supply_config_error.clear();
+		if (housing_supply_flag
+				&& !(ws_.housing_market && ws_.housing_credit)) {
+			ws_.housing_supply_config_error =
+				"rework.housing_supply requer rework.housing_market e "
+				"rework.housing_credit";
+			UtilityFunctions::push_error(
+				"rework.housing_supply requer rework.housing_market e "
+				"rework.housing_credit: flag tratada como desligada");
+		}
+		ws_.housing_supply = housing_supply_flag
+			&& ws_.housing_market && ws_.housing_credit;
+	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2029,6 +2050,17 @@ Dictionary EconomySim::get_rework_params() const {
 			String(ws_.housing_credit_config_error.c_str());
 	}
 	out["housing_credit"] = housing_credit;
+	// R7.4 (rework.housing_supply): estado efetivo e motivo da config recusada.
+	// OFF sem erro nao cria chave alguma (mundo/status byte a bit).
+	if (ws_.housing_supply || !ws_.housing_supply_config_error.empty()) {
+		Dictionary housing_supply;
+		housing_supply["enabled"] = ws_.housing_supply;
+		if (!ws_.housing_supply_config_error.empty()) {
+			housing_supply["config_error"] =
+				String(ws_.housing_supply_config_error.c_str());
+		}
+		out["housing_supply"] = housing_supply;
+	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar
 	// o estado efetivo; `config_note` so' aparece quando houve rejeicao.

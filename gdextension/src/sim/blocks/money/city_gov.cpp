@@ -328,6 +328,13 @@ void decide_works(WorldState& ws, SimCore& core, std::size_t city_index, int day
 	if (housing::has_social_project(ws, city_index)) {
 		return;
 	}
+	// R7.4 (secao 6.2.3): com `rework.housing_supply` ON a moradia social e'
+	// contraciclica - a prefeitura so abre POPULAR quando o aperto habitacional
+	// atinge kSocialHousingStress (0,50), alem de caixa e slot livre (regras
+	// atuais mantidas). OFF mantem o gatilho legado por deficit.
+	if (ws.housing_supply && house.housing_stress < kSocialHousingStress) {
+		return;
+	}
 	const double stock = housing_units(house);
 	const double households = house.households > 0.0
 		? safe_nonneg(house.households)

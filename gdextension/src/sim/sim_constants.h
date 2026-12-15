@@ -1233,6 +1233,15 @@ constexpr double kHousingDrySaleUnits = 1.0;
 // calibragem no gate R7.3/R7.4.
 constexpr int kMortgageTermDays = 7300;
 constexpr double kMortgageIncomeShare = 0.30;
+// R7.4 (docs/economy/housing_r7.md secao 6.2): construcao recalibrada atras de
+// `rework.housing_supply`. Reposicao da depreciacao no gatilho (0,5 = metade
+// da depreciacao de 1%/ano -> estoque liquido ~ -0,5%/ano), moradia social
+// contraciclica a partir do aperto habitacional 0,50 e peso declarado do
+// estresse de moradia na migracao B4 (0,25). Defaults de jogo declarados;
+// pontos de calibragem no gate R7.4.
+constexpr double kHousingReplacementShare = 0.5;
+constexpr double kSocialHousingStress = 0.50;
+constexpr double kMigrationHousingStressWeight = 0.25;
 // R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3): cooldown pos-calote
 // (sem credito novo e rating travado em CCC ate default_day + 730) e prazo
 // de holding do REO antes do leilao com o desconto de crise existente

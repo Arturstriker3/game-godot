@@ -2011,6 +2011,16 @@ struct WorldState {
 	// (mesmo padrao dos checks de `banks.*`).
 	bool housing_credit = false;
 	std::string housing_credit_config_error;
+	// R7.4 (rework.housing_supply, default false): construcao recalibrada
+	// (reposicao da depreciacao + deficit no gatilho, POPULAR pelo incorporador
+	// quando a falta popular persiste), moradia social contraciclica no fluxo
+	// mensal do city_gov e `housing_stress` consumido na migracao B4. Exige
+	// `housing_market` E `housing_credit` ligadas (depende de R7.2 e R7.3);
+	// sem elas a flag e' tratada como desligada e o motivo vai para
+	// `housing_supply_config_error` (mesmo padrao de housing_credit/banks.*).
+	// OFF mantem construcao, social e migracao byte a byte como antes.
+	bool housing_supply = false;
+	std::string housing_supply_config_error;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

@@ -81,6 +81,29 @@ inline double tier_units(const ogs::CityHousing& house, int tier) {
 	return total;
 }
 
+// R7.4 (secao 6.2.2): ha obra social ou autoconstrucao POPULAR em andamento
+// nesta cidade? Autoconstrucao e moradia social continuam com prioridade no
+// POPULAR; o incorporador so abre POPULAR quando nenhuma das duas cobre o lote.
+inline bool has_popular_self_or_social_project(const ogs::WorldState& ws,
+		std::size_t city_index) {
+	if (city_index >= ws.cities.size()) {
+		return false;
+	}
+	const std::string& city_id = ws.cities[city_index].id;
+	for (const ogs::ConstructionProject& project : ws.construction_projects) {
+		if (project.city != city_id
+				|| project.kind != ogs::CONSTRUCTION_HOUSING
+				|| project.housing_tier != ogs::TIER_POPULAR) {
+			continue;
+		}
+		if (project.housing_owner == ogs::HOUSING_PROJECT_SELF
+				|| project.housing_owner == ogs::HOUSING_PROJECT_GOVERNMENT) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // R7.2 (correcao pos-sonda): preco do mercado ON e' funcao DERIVADA diaria
 // (docs/economy/housing_r7.md secao 4.2): min(rent[tier]*12/cap_rate_eff,
 // kHousingPriceIncomeMax*renda_anual_do_domicilio). Calculado no ponto unico
@@ -615,6 +638,22 @@ void SimCore::phase_housing() {
 
 		// --- 6. Construção de moradia (fila única §15, kind HOUSING) --------
 		if (month_close) {
+			// R7.4: com `rework.housing_supply` ON o gatilho compara o preco
+			// derivado diario da secao 4.2 (mercado ligado) com o custo; OFF
+			// mantem o `house.price` legado byte a bit.
+			double supply_price[TIER_COUNT] = {};
+			if (ws_.housing_supply) {
+				const double deficit_pct = std::clamp(
+					std::max(0.0, households - stock_total)
+						/ std::max(1.0, households),
+					0.0, 1.0);
+				const double income_year = income_per_household_month * 12.0;
+				market_prices(house, deficit_pct, income_year, supply_price);
+			} else {
+				for (int tier = 0; tier < TIER_COUNT; ++tier) {
+					supply_price[tier] = house.price[tier];
+				}
+			}
 			// Incorporadora: constrói MID/ALTO quando há falta E o preço cobre
 			// o custo com margem. O custo é expresso em ANOS DE ALUGUEL do
 			// padrão (parâmetro declarado, independente da escala monetária do
@@ -625,7 +664,19 @@ void SimCore::phase_housing() {
 					break;
 				}
 				const double shortage = std::max(0.0, demand[tier] - supply[tier]);
-				if (shortage <= 0.0) {
+				// R7.4 (secao 6.2.1): desired_units = max(shortage_units,
+				// alpha + stock[tier] * kHousingReplacementShare *
+				// kUrbanDepreciationPerYear / 12). O termo aditivo `alpha` da
+				// spec nao tem valor definido no documento e e' tomado como 0
+				// (nao se inventa default). OFF mantem desired = shortage.
+				double desired = shortage;
+				if (ws_.housing_supply) {
+					const double replacement = supply[tier]
+						* kHousingReplacementShare
+						* kUrbanDepreciationPerYear / 12.0;
+					desired = std::max(shortage, replacement);
+				}
+				if (desired <= 0.0) {
 					continue;
 				}
 				const int density = density_for_tier(
@@ -635,11 +686,11 @@ void SimCore::phase_housing() {
 				if (cost_unit <= 0.0) {
 					continue;
 				}
-				if (house.price[tier]
+				if (supply_price[tier]
 						< cost_unit * (1.0 + kHousingDeveloperMargin)) {
 					continue;
 				}
-				const double short_batch = std::min(shortage,
+				const double short_batch = std::min(desired,
 					demand[tier] * kHousingBatchShare);
 				// O caixa das firmas limita o lote: a incorporadora não abre
 				// obra que não pode pagar (sem isso a falta de caixa viraria
@@ -668,6 +719,41 @@ void SimCore::phase_housing() {
 				if (cost > 0.0 && cost * 4.0 <= spendable) {
 					housing::start_project(ws_, *this, city_index,
 						HOUSING_PROJECT_SELF, DENSITY_LOW, TIER_POPULAR, units);
+				}
+			}
+			// R7.4 (secao 6.2.2): o incorporador tambem pode abrir POPULAR,
+			// com o lucro normal, quando a falta popular persiste
+			// (`poor_shortage > kHousingSlumShortage`) e nao ha obra social
+			// nem autoconstrucao cobrindo o lote. Roda DEPOIS da
+			// autoconstrucao (prioridade POPULAR); OFF nao entra aqui.
+			if (ws_.housing_supply && poor_shortage > kHousingSlumShortage
+					&& !has_popular_self_or_social_project(ws_, city_index)
+					&& housing::project_count(ws_, city_index)
+						< kHousingMaxProjects) {
+				const int tier = TIER_POPULAR;
+				const double shortage = std::max(0.0,
+					demand[tier] - supply[tier]);
+				const double replacement = supply[tier]
+					* kHousingReplacementShare
+					* kUrbanDepreciationPerYear / 12.0;
+				const double desired = std::max(shortage, replacement);
+				if (desired > 0.0) {
+					const int density = density_for_tier(
+						land.max_density[ZONE_RES], tier);
+					const double cost_unit = housing::build_cost_unit(
+						ws_, city_index, density, tier);
+					if (cost_unit > 0.0
+							&& supply_price[tier] >= cost_unit
+								* (1.0 + kHousingDeveloperMargin)) {
+						const double short_batch = std::min(desired,
+							demand[tier] * kHousingBatchShare);
+						const double units = std::min(short_batch,
+							std::max(0.0, city.firm_liquidity()) / cost_unit);
+						if (units >= 1.0) {
+							housing::start_project(ws_, *this, city_index,
+								HOUSING_PROJECT_PRIVATE, density, tier, units);
+						}
+					}
 				}
 			}
 		}

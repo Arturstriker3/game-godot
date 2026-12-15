@@ -326,7 +326,19 @@ double city_utility(WorldState& ws, SimCore& core, std::size_t ci) {
 	}
 	const double services = std::max(0.0, city.service_revenue)
 		/ std::max(1.0, city.simulation_population);
-	return expected - rent + kMigrationServiceWeight * services;
+	double utility = expected - rent + kMigrationServiceWeight * services;
+	// R7.4 (secao 6.3): com `rework.housing_supply` ON o custo de moradia do
+	// destino entra como penalidade determinista
+	// stress_penalty = kMigrationHousingStressWeight * housing_stress,
+	// multiplicando o atrativo do destino (mais estresse -> menos atrativo,
+	// nos dois sinais). Sem RNG; OFF mantem a utilidade legada byte a bit.
+	if (ws.housing_supply && ci < ws.housing.size()) {
+		const double stress = std::clamp(
+			ws.housing[ci].housing_stress, 0.0, 1.0);
+		const double penalty = kMigrationHousingStressWeight * stress;
+		utility *= utility >= 0.0 ? (1.0 - penalty) : (1.0 + penalty);
+	}
+	return utility;
 }
 
 // Êxodo rural: interior → polo urbano da MESMA cidade. Devolve o nº de pessoas
