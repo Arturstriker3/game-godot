@@ -78,8 +78,9 @@ nunca inventa numero.
    real da frota" (o pedido de comercio existe mesmo quando o nucleo ja
    resolveu o transporte no C++).
 8. **O R8 desenha:** frota como pool por (dono, modal, classe) com dono grupo
-   (privado ou estatal pelo mix real por pais como dado; decisao de
-   15/12/2026), capacidade por modal e por classe de carga (granel/conteiner/
+   (privado ou estatal pelo mix pragmatico: ancora real curada so para ~15
+   paises + regra privado/herdada da extracao-energia no resto; reconsiderado
+   pelo dono em 15/12/2026, ~10:30), capacidade por modal e por classe de carga (granel/conteiner/
    liquido/refrigerado), aquisicao/baixa de veiculos como investimento do
    dono (privado: caixa/credito de grupo; estatal: Tesouro; perfil "frota"
    no modulo unico), frete regulado pelo `ModeSpec` pago ao DONO da frota
@@ -133,12 +134,21 @@ frete aereo executado no digest porque nenhum `Leg` com `mode == "plane"` nasce.
   (`route_group_profit`: estatal -> orcamento do anfitriao; privado -> imposto
   + dividendo) ou, se o dono for "state", o orcamento pelo mesmo caminho dos
   demais ativos publicos.
-- **Dono na partida (DECIDIDO 15/12/2026, decisao do dono):** mix real por
-  pais como DADO - fracao estatal por pais ancorada no real (ex.: COSCO
-  estatal, Maersk privada); onde o dado/fonte nao existir, a ausencia e
-  declarada (I6), sem fracao inventada. Frota privada financia via credito de
-  grupo (perfil "frota", secao 2.3); frota estatal financia via
-  Tesouro/orcamento publico - mesmo padrao das eletricas/extracao.
+- **Dono na partida (DECIDIDO 15/12/2026 e RECONSIDERADO pelo dono em
+  15/12/2026, ~10:30: MIX PRAGMATICO):** a mecanica dono privado vs estatal
+  existe desde a partida - frota privada financia via credito de grupo
+  (perfil "frota", secao 2.3); frota estatal financia via Tesouro/orcamento
+  publico, mesmo padrao das eletricas/extracao. Mas o dado NAO e pesquisado
+  para os 179 paises: so ~15 paises onde transporte e identidade ganham
+  ancora real CURADA (China estatal pesada/COSCO; Dinamarca, Franca, Japao
+  e Taiwan privados; Russia e Golfo estatais; Coreia mista; Brasil privado
+  com estatal em liquidos/Transpetro; etc.). TODO O RESTO cai em regra
+  simples declarada: privado por padrao, com fracao estatal herdada da
+  fracao estatal que o pais ja tem na extracao/energia (dado existente);
+  onde nem essa fracao existir, a ausencia e declarada (I6), sem numero
+  inventado. Sequenciamento barato: o pool pode nascer com tudo nos grupos
+  comerciais existentes (privado) e o recorte estatal liga numa sub-leva
+  seguinte - propriedade e um campo do pool, migracao sem retrabalho.
 - **Granularidade (DECIDIDO 15/12/2026, decisao do dono):** pool por (dono,
   modal, classe de carga) com capacidade t/dia agregada; o navio/caminhao
   individual existe SO como visual derivado (hibrido visual) no R8.5, nunca
@@ -404,7 +414,7 @@ gate. Ordem e dependencia:
 | Leva | Conteudo | Flag | Depende de | Save |
 | --- | --- | --- | --- | --- |
 | R8.0 | Diagnostico de leitura: inventario da frota real x derivada, dono candidato (grupos), mapeamento de classe de carga, frete atual x dono real, contagem de lotes por modal/classe. Zero regra | `rework.fleet_diag` | - | sem bump (so leitura) |
-| R8.1 | Entidade frota como POOL por (dono, modal, classe) (decisao 15/12/2026), dono grupo (privado/estatal) pelo mix real por pais como dado, inventario agregado por modal, migracao da frota nacional derivada para frotas de grupos; capacidade ainda nao decide embarque (sombra) | `rework.fleet_entities` | R8.0 | v50 |
+| R8.1 | Entidade frota como POOL por (dono, modal, classe) (decisao 15/12/2026), dono grupo (privado/estatal) pelo mix pragmatico (reconsiderado 15/12/2026, ~10:30: ancora real curada para ~15 paises + regra privado/herdada da extracao-energia no resto; pode nascer todo privado nos grupos existentes com recorte estatal em sub-leva seguinte), inventario agregado por modal, migracao da frota nacional derivada para frotas de grupos; capacidade ainda nao decide embarque (sombra) | `rework.fleet_entities` | R8.0 | v50 |
 | R8.2 | Capacidade real do pool dono no embarque (`route_demand`/`fleet_capacity_scale`/reserva por frota), aquisicao/baixa de veiculos como investimento do dono (privado: caixa + perfil frota no modulo unico de credito; estatal: Tesouro/orcamento, padrao das eletricas/extracao), custo operacional no dono; teto legado `kTradeCapacityPerCapita` so e tocado se o gate mandar | `rework.fleet_capacity` | R8.1 | v51 |
 | R8.3 | Frete pago ao DONO da frota (`settle_freight` -> grupo dono) com preco REGULADO pelo `ModeSpec` (decisao 15/12/2026: so muda quem recebe), BoP preservado, contadores/status e folhas novas no manifesto | `rework.fleet_freight` | R8.2 | v52 |
 | R8.4 | Comboio por tipo de carga: `cargo_class.json` declarado, alocacao/capacidade por classe (granel/conteiner/liquido/refrigerado), status por classe; nenhuma classe suportada e ausencia declarada | `rework.fleet_cargo_class` | R8.2 | v53 |
@@ -433,9 +443,18 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
 
 - **Escopo:** `FleetEntity` como POOL por (dono, modal, classe) (decisao de
   15/12/2026: sem veiculo individual rastreavel), dono `group_id` escolhido
-  pelo mix real por pais como dado (fracao estatal ancorada no real, com
-  fonte; ausencia declarada onde faltar), nacao-base, veiculos agregados por
-  modal, `health`, estoque de pecas/combustivel, base/cidade, persistida;
+  pelo MIX PRAGMATICO (reconsiderado pelo dono em 15/12/2026, ~10:30):
+  ancora real CURADA so para ~15 paises onde transporte e identidade (China
+  estatal pesada/COSCO; Dinamarca, Franca, Japao e Taiwan privados; Russia e
+  Golfo estatais; Coreia mista; Brasil privado com estatal em
+  liquidos/Transpetro; etc.); TODO O RESTO em regra simples declarada -
+  privado por padrao, com fracao estatal herdada da fracao estatal que o
+  pais ja tem na extracao/energia (dado existente), ausencia declarada (I6)
+  onde nao houver dado. Sequenciamento barato: o pool pode nascer com tudo
+  nos grupos comerciais existentes (privado) e o recorte estatal liga numa
+  sub-leva seguinte - propriedade e um campo do pool, migracao sem
+  retrabalho. Nacao-base, veiculos agregados por modal, `health`, estoque de
+  pecas/combustivel, base/cidade, persistida;
   migracao ON do save/novo jogo: a frota derivada de `init_fleets` e
   repartida entre grupos existentes da nacao conforme o mix declarado
   (preferir `sector == "transport"` quando o dado apontar privado; estatal
@@ -604,11 +623,24 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
    barato e deterministico); navios/caminhoes individuais existem SO como
    visual derivado no R8.5, nunca como ativo rastreavel por posicao na
    simulacao.
-2. **Estatal vs privada na partida — DECIDIDA (15/12/2026, decisao do dono):
-   mix real por pais como DADO.** Fracao estatal por pais ancorada no real
-   (ex.: COSCO estatal, Maersk privada), com fonte declarada e ausencia
-   explicita onde o dado nao existir. Frota privada financia via credito de
-   grupo; frota estatal via Tesouro - mesmo padrao das eletricas/extracao.
+2. **Propriedade das frotas (estatal vs privada na partida; decisao 3 do
+   dono) - DECIDIDA (15/12/2026) e RECONSIDERADA pelo dono (15/12/2026,
+   ~10:30): MIX PRAGMATICO.**
+   (a) A mecanica dono privado vs estatal existe desde a partida: privada
+       financia via credito de grupo (perfil "frota", secao 2.3); estatal
+       via Tesouro/orcamento publico - mesmo padrao das eletricas/extracao.
+   (b) O dado NAO e pesquisado para os 179 paises: so ~15 paises onde
+       transporte e identidade ganham ancora real CURADA (China estatal
+       pesada/COSCO; Dinamarca, Franca, Japao e Taiwan privados; Russia e
+       Golfo estatais; Coreia mista; Brasil privado com estatal em
+       liquidos/Transpetro; etc.); TODO O RESTO cai em regra simples
+       declarada: privado por padrao, com fracao estatal herdada da fracao
+       estatal que o pais ja tem na extracao/energia (dado existente);
+       ausencia declarada (I6) onde nao houver dado.
+   (c) Sequenciamento barato: o R8.0/R8.1 pode nascer com tudo nos grupos
+       comerciais existentes (privado) e o recorte estatal liga numa
+       sub-leva seguinte - propriedade e um campo do pool, migracao sem
+       retrabalho.
 3. **Preco do frete — DECIDIDA (15/12/2026, decisao do dono): REGULADO agora
    pelo `ModeSpec` nas primeiras sub-levas.** A tarifa tabelada de
    `freight.cpp`/`freight_anchor.md` continua sem margem do dono; o R8.3 so
