@@ -1996,6 +1996,11 @@ struct WorldState {
 	// credito do tomador por quintil (EMA H=90 sobre o aluguel pago contra a
 	// obrigacao reservada). OFF = campo constante 0.5 e nenhum fluxo muda.
 	bool housing_rating = false;
+	// R7.2 (rework.housing_market, default false): preco do imovel por cap rate
+	// efetivo (deficit) e teto preco/renda no fechamento mensal da cidade, e
+	// publicacao de `cap_rate_effective`/`price_to_income` no status. OFF =
+	// preco legado `rent*12/kUrbanCapRate` e status sem as chaves.
+	bool housing_market = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

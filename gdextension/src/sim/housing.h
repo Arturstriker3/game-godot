@@ -93,6 +93,27 @@ CreditRating credit_rating(const WorldState& ws, const SimCore& core,
 std::vector<CreditRating> credit_ratings(const WorldState& ws,
 	const SimCore& core, std::size_t city_index);
 
+// R7.2 (docs/economy/housing_r7.md secao 4.2): cap rate efetivo por deficit
+// (piso kHousingCapRateFloor) e preco da unidade com teto preco/renda
+// (kHousingPriceIncomeMax x renda anual do domicilio). Ambos leitura pura.
+double effective_cap_rate(double deficit_pct);
+double market_unit_price(double rent_month, double cap_rate_effective,
+	double income_year);
+
+// R7.2: status do mercado minimo por cidade. Vazio/invalido quando a flag
+// `rework.housing_market` esta OFF (ausencia de chaves no status) ou quando a
+// cidade nao tem dado urbano (estoque zero). `cap_rate_effective` e o cap
+// rate efetivo do deficit corrente; `price_to_income` e' price[tier] / renda
+// anual do domicilio, nos mesmos tiers de CityHousing.
+struct HousingMarketMetrics {
+	bool valid = false;
+	double deficit_pct = 0.0;
+	double cap_rate_effective = 0.0;
+	double price_to_income[3] = {};  // TIER_COUNT (housing.h nao inclui urban_types.h)
+};
+HousingMarketMetrics market_metrics(const WorldState& ws,
+	std::size_t city_index);
+
 // Custo de UMA unidade (igual ao de antes): anos de aluguel + land_price × m².
 // `city_index` sem dado urbano devolve 0 (ausência explícita).
 double build_cost_unit(const WorldState& ws, std::size_t city_index,

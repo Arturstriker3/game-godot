@@ -9207,6 +9207,24 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 			out["housing_credit_ratings"] = rows;
 		}
 	}
+	// R7.2: cap rate efetivo e preco/renda por cidade SO com
+	// `rework.housing_market` ON; OFF nao cria chave alguma (ausencia, nao
+	// zero). ON sem dado urbano => `null` explicito (I6).
+	if (ws_.housing_market) {
+		const ogs::housing::HousingMarketMetrics market =
+			ogs::housing::market_metrics(ws_, index);
+		if (!market.valid) {
+			out["cap_rate_effective"] = Variant();
+			out["price_to_income"] = Variant();
+		} else {
+			out["cap_rate_effective"] = market.cap_rate_effective;
+			Array price_to_income;
+			for (int tier = 0; tier < TIER_COUNT; ++tier) {
+				price_to_income.append(market.price_to_income[tier]);
+			}
+			out["price_to_income"] = price_to_income;
+		}
+	}
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a
 	// ficha. Cidade sem dado publica 0/vazio (ausÃªncia explÃ­cita).
 	{

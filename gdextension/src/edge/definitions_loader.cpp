@@ -1036,6 +1036,9 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// tomador (EMA diaria H=90 do aluguel pago contra a obrigacao). OFF =
 	// campo constante 0.5 no save e mundo byte a byte.
 	ws_.housing_rating = bool(values.get("housing_rating", false));
+	// R7.2 (rework.housing_market, default false): preco por cap rate efetivo
+	// e teto preco/renda. OFF = preco legado byte a byte e status sem chaves.
+	ws_.housing_market = bool(values.get("housing_market", false));
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
