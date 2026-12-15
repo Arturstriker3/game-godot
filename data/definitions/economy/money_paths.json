@@ -185,6 +185,13 @@
     {"path": "banks.banks.*.insured_payout", "role": "stat", "storage": "units", "why": "report"},
     {"path": "banks.banks.*.bailin_cut", "role": "stat", "storage": "units", "why": "report"},
     {"path": "banks.banks.*.treasury_rescue", "role": "stat", "storage": "units", "why": "report"},
-    {"path": "banks.banks.*.capital_flight", "role": "stat", "storage": "units", "why": "report"}
+    {"path": "banks.banks.*.capital_flight", "role": "stat", "storage": "units", "why": "report"},
+    {"path": "crisis.seasonal_credit_granted", "role": "stat", "storage": "ticks"},
+    {"path": "crisis.seasonal_credit_refunded", "role": "stat", "storage": "ticks"},
+    {"path": "crisis.seasonal_credit_repaid", "role": "stat", "storage": "ticks"},
+    {"path": "groups[*].credit_season_total", "role": "stat", "storage": "ticks"},
+    {"path": "groups[*].credit_season_outstanding", "role": "stat", "storage": "ticks"},
+    {"path": "groups[*].credit_season_today", "role": "stat", "storage": "ticks"},
+    {"path": "cities[*].agri_seasonal_credit_room[*].room", "role": "stat", "storage": "ticks"}
   ]
 }

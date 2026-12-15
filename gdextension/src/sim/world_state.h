@@ -1359,6 +1359,26 @@ struct WorldState {
 			capacity_fund_month_cash.clear();
 		}
 	}
+	// §13 (R6): virada do dia do crédito de SAFRA. Mesmo molde do
+	// `reopen_credit_roll_day`: zera o earmark do dia (`credit_season_today`)
+	// e o cap por nação/dia. Quando a feature nunca foi ligada (estado default
+	// intocado) é no-op — mantém o save/status bit a bit do caminho antigo.
+	// Retorna true se rolou o dia.
+	bool seasonal_credit_roll_day() {
+		// Lazy: a janela só existe depois da primeira concessão (`day >= 0`).
+		// Sem concessão nenhuma não grava dia/estado — o caminho sem crédito
+		// fica bit a bit igual ao anterior (I6).
+		if (seasonal_credit_day < 0 || seasonal_credit_day == day) {
+			return false;
+		}
+		seasonal_credit_day = day;
+		seasonal_credit_per_nation_today.clear();
+		for (Group& group : groups) {
+			group.credit_season_today = Money{};
+			group.credit_season_day = day;
+		}
+		return true;
+	}
 	// R3a: embarques ja feitos no dia, compartilhados entre a camada nacional,
 	// o comercio de comida e o de bens quando `national_layer` esta ligada
 	// (teto unico `kMaxShipmentsPerDayShared` = 2 x 512, a capacidade das duas
@@ -1784,6 +1804,19 @@ struct WorldState {
 	int reopen_credit_day = -1;
 	std::map<std::string, int> reopen_credit_per_nation_today;
 	std::map<std::string, int> reopen_credit_refused;
+	// §13 (R6) - crÉDITO DE SAFRA (custeio): perfil de giro sazonal do MESMO
+	// módulo de crédito. Contadores de diagnóstico + cap por nação/dia, mesmo
+	// molde do `reopen_credit_*`; valores monetários em `Money` (ticks) e
+	// folhas do manifesto `money_paths.json`. `seasonal_credit_day` carimba o
+	// dia da janela (o mapa por nação é zerado na virada).
+	Money seasonal_credit_granted = Money{};
+	Money seasonal_credit_refunded = Money{};
+	Money seasonal_credit_repaid = Money{};
+	int seasonal_credit_count = 0;
+	int seasonal_credit_defaults = 0;
+	int seasonal_credit_day = -1;
+	std::map<std::string, int> seasonal_credit_per_nation_today;
+	std::map<std::string, int> seasonal_credit_refused;
 	// §12.6.3-C (R6) - FUNDO de capitalizacao do banco publico para o credito
 	// de capacidade. Fluxo e estoque sao de MEDICAO: o hook em `bank::lend`
 	// debita o Tesouro (transferencia; o resto vira divida publica) e credita
@@ -2126,6 +2159,14 @@ struct WorldState {
 	// §12.3.7 (R6): cap de reaberturas FINANCIADAS por nação/dia.
 	// 0 = kReopenCreditMaxPerNationDayDefault (4, bank_credit.json).
 	int bank_reopen_credit_max_per_nation_day = 0;
+	// §13 (R6): crédito de safra — flag e parâmetros de regra (espelho de
+	// bank_credit.json; 0 = default de sim/bank.h). `enabled` é ESTADO (vai ao
+	// save quando ligado); os demais são REGRA (como spread/cap do §12).
+	// A linha nova nasce ATRÁS DE FLAG (false), para isolar o efeito no gate.
+	bool bank_seasonal_credit_enabled = false;
+	int bank_seasonal_credit_lead_days = 0;         // 0 = default 10
+	double bank_seasonal_credit_revenue_share = 0.0; // 0 = default 0,5
+	int bank_seasonal_credit_max_per_nation_day = 0; // 0 = default 24
 	// R2a (rework.banks): bloco de politica e o dado do seed por nacao. Sem
 	// `banks_rework.enabled` nenhuma chave nova entra no save e nenhuma soma
 	// muda (OFF bit a bit).

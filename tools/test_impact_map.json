@@ -64,6 +64,7 @@
       "c3_bank_credit_test",
       "c3_group_balance_test",
       "c3_bank_seizure_conservation_test",
+      "seasonal_credit_test",
       "c4_banks_test",
       "c5_stock_exchange_test",
       "c6_bank_crisis_test",
@@ -87,6 +88,7 @@
     "agriculture": [
       "agri_calendar_owner_test",
       "agriculture_seasonal_test",
+      "seasonal_credit_test",
       "pop_needs_test",
       "b6_property_test"
     ],

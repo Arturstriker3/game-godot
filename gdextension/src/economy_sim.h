@@ -619,6 +619,11 @@ public:
 	// ------------------------------------------------------------------
 	/** Liga/desliga a mecânica de crédito (default do jogo = desligado). */
 	Dictionary set_bank_credit(bool enabled);
+	// §13 (R6): perfil de crédito de safra (custeio) — flag e parâmetros de
+	// laboratório (defaults em data/definitions/economy/bank_credit.json).
+	void set_bank_seasonal_credit(bool enabled);
+	void set_bank_seasonal_credit_policy(int lead_days,
+		double revenue_share, int max_per_nation_day);
 	/**
 	 * Regras do crédito (0 = default de `sim/bank.h` / JSON declarado):
 	 * spread anual sobre a taxa básica, teto de alavancagem, cobertura de

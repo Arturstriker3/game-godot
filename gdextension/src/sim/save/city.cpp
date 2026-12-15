@@ -61,6 +61,64 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			entry["service_external_paid_today"] =
 				city.service_external_paid_today;
 		}
+		// §13 (R6, aditivo): carimbo do credito de safra por safra ativa.
+		// So' grava quando ha carimbo (caminho OFF mantem o save identico).
+		if (!city.agri_seasonal_credit_room.empty()) {
+			std::vector<City::SeasonalCreditGrant> stamps =
+				city.agri_seasonal_credit_room;
+			std::sort(stamps.begin(), stamps.end(),
+				[](const City::SeasonalCreditGrant& a,
+						const City::SeasonalCreditGrant& b) {
+					if (a.product != b.product) {
+						return a.product < b.product;
+					}
+					if (a.crop_product != b.crop_product) {
+						return a.crop_product < b.crop_product;
+					}
+					if (a.season_index != b.season_index) {
+						return a.season_index < b.season_index;
+					}
+					if (a.window_year != b.window_year) {
+						return a.window_year < b.window_year;
+					}
+					if (a.close_day != b.close_day) {
+						return a.close_day < b.close_day;
+					}
+					if (a.group_id != b.group_id) {
+						return a.group_id < b.group_id;
+					}
+					return a.bank_id < b.bank_id;
+				});
+			Array stamps_array = make_array();
+			for (const City::SeasonalCreditGrant& grant : stamps) {
+				Dictionary row = make_object();
+				if (grant.product >= 0
+						&& static_cast<std::size_t>(grant.product)
+							< ws.product_names.size()) {
+					row["product"] = Value(ws.product_names[
+						static_cast<std::size_t>(grant.product)]);
+				} else {
+					row["product"] = Value(std::string());
+				}
+				if (grant.crop_product >= 0
+						&& static_cast<std::size_t>(grant.crop_product)
+							< ws.product_names.size()) {
+					row["crop_product"] = Value(ws.product_names[
+						static_cast<std::size_t>(grant.crop_product)]);
+				} else {
+					row["crop_product"] = Value(std::string());
+				}
+				row["season"] = grant.season_index;
+				row["window_year"] = grant.window_year;
+				row["close_day"] = grant.close_day;
+				row["group_id"] = sim_str(grant.group_id.c_str());
+				row["bank_id"] = sim_str(grant.bank_id.c_str());
+				money_to_save(row["room"], grant.room,
+					"cities[*].agri_seasonal_credit_room[*].room");
+				stamps_array.append(row);
+			}
+			entry["agri_seasonal_credit_room"] = stamps_array;
+		}
 		// D-126 (v41): crédito de capital de giro da cidade e o prêmio de crise.
 		// B5e: folha monetaria do manifesto, escrita pela porta unica do save.
 		money_to_save(entry["firm_debt"], city.firm_debt, "cities[*].firm_debt");
@@ -1011,6 +1069,74 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 		city.firm_credit_renegotiations = entry.has("firm_credit_renegotiations")
 			? std::max(0, int(entry.get("firm_credit_renegotiations", 0)))
 			: 0;
+		// §13 (R6, aditivo): carimbo do credito de safra. Save anterior/sem
+		// chave chega vazio; load no meio da janela preserva close_day e room.
+		city.agri_seasonal_credit_room.clear();
+		const Array seasonal_stamps = entry.get(
+			"agri_seasonal_credit_room", Array());
+		for (int index = 0; index < seasonal_stamps.size(); ++index) {
+			if (seasonal_stamps[index].get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			const Dictionary row = seasonal_stamps[index];
+			const std::string product = std::string(
+				String(row.get("product", "")).utf8().get_data());
+			const auto product_found = ws.product_lookup.find(product);
+			if (product_found == ws.product_lookup.end()
+					|| product_found->second < 0) {
+				continue;
+			}
+			City::SeasonalCreditGrant grant;
+			grant.product = product_found->second;
+			const std::string crop_product = std::string(
+				String(row.get("crop_product", "")).utf8().get_data());
+			const auto crop_found =
+				ws.product_lookup.find(crop_product);
+			grant.crop_product = crop_found == ws.product_lookup.end()
+				? -1 : crop_found->second;
+			grant.season_index = std::max(0,
+				int(row.get("season", -1)));
+			grant.window_year = int(row.get("window_year", 0));
+			grant.close_day = int(row.get("close_day", -1));
+			grant.group_id = std::string(
+				String(row.get("group_id", "")).utf8().get_data());
+			grant.bank_id = std::string(
+				String(row.get("bank_id", "")).utf8().get_data());
+			if (!money_from_save(row.get("room", 0), version,
+					"cities[*].agri_seasonal_credit_room[*].room",
+					grant.room)) {
+				grant.room = Money{};
+			}
+			grant.room = money_clamp_nonneg(grant.room);
+			if (grant.room.ticks > 0) {
+				city.agri_seasonal_credit_room.push_back(
+					std::move(grant));
+			}
+		}
+		std::sort(city.agri_seasonal_credit_room.begin(),
+			city.agri_seasonal_credit_room.end(),
+			[](const City::SeasonalCreditGrant& a,
+					const City::SeasonalCreditGrant& b) {
+				if (a.product != b.product) {
+					return a.product < b.product;
+				}
+				if (a.crop_product != b.crop_product) {
+					return a.crop_product < b.crop_product;
+				}
+				if (a.season_index != b.season_index) {
+					return a.season_index < b.season_index;
+				}
+				if (a.window_year != b.window_year) {
+					return a.window_year < b.window_year;
+				}
+				if (a.close_day != b.close_day) {
+					return a.close_day < b.close_day;
+				}
+				if (a.group_id != b.group_id) {
+					return a.group_id < b.group_id;
+				}
+				return a.bank_id < b.bank_id;
+			});
 		// C1 (save v26): salário atrasado das firmas da cidade. v25 e
 		// anteriores não têm a chave — nasce 0.
 		city.service_wage_arrears = Money{};

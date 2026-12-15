@@ -395,6 +395,11 @@ void EconomySim::_bind_methods() {
 	// C3 (D-107): crÃ©dito de empresa (banco agregado como credor).
 	ClassDB::bind_method(D_METHOD("set_bank_credit", "enabled"),
 		&EconomySim::set_bank_credit);
+	ClassDB::bind_method(D_METHOD("set_bank_seasonal_credit", "enabled"),
+		&EconomySim::set_bank_seasonal_credit);
+	ClassDB::bind_method(D_METHOD("set_bank_seasonal_credit_policy",
+		"lead_days", "revenue_share", "max_per_nation_day"),
+		&EconomySim::set_bank_seasonal_credit_policy);
 	ClassDB::bind_method(D_METHOD("set_bank_policy", "spread", "leverage_cap",
 		"interest_cover", "default_days", "repay_share"),
 		&EconomySim::set_bank_policy);
@@ -1903,7 +1908,7 @@ Dictionary EconomySim::get_profile_detail() const {
 		"stock", "bank_crisis", "crisis", "power", "power_settle",
 		"ai_floor", "ai_prepare", "ai_supply_cache", "ai_exposure_cache",
 		"ai_groups", "ai_private", "ai_gov", "ai_storage", "ai_refinery",
-		"ai_loss_scan", "ai_forecast",
+		"ai_loss_scan", "ai_forecast", "seasonal_credit",
 	};
 	Dictionary out;
 	if (!profile_) {
@@ -1996,7 +2001,7 @@ Dictionary EconomySim::get_profile() const {
 		// G2 perf rodada 3: subdivisão da fase `ai` (só medição).
 		"ai_floor", "ai_prepare", "ai_supply_cache", "ai_exposure_cache",
 		"ai_groups", "ai_private", "ai_gov", "ai_storage", "ai_refinery",
-		"ai_loss_scan", "ai_forecast",
+		"ai_loss_scan", "ai_forecast", "seasonal_credit",
 	};
 	Dictionary profile;
 	if (!profile_) {
@@ -10892,6 +10897,23 @@ Dictionary EconomySim::set_bank_credit(bool enabled) {
 	return dispatch_command(cmd);
 }
 
+void EconomySim::set_bank_seasonal_credit(bool enabled) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	ws_.bank_seasonal_credit_enabled = enabled;
+	status_invalidate();
+}
+
+void EconomySim::set_bank_seasonal_credit_policy(int lead_days,
+		double revenue_share, int max_per_nation_day) {
+	const std::lock_guard<std::recursive_mutex> lock(mutex_);
+	ws_.bank_seasonal_credit_lead_days = std::max(0, lead_days);
+	ws_.bank_seasonal_credit_revenue_share =
+		std::clamp(revenue_share, 0.0, 10.0);
+	ws_.bank_seasonal_credit_max_per_nation_day =
+		std::max(0, max_per_nation_day);
+	status_invalidate();
+}
+
 void EconomySim::set_bank_policy(double spread, double leverage_cap,
 		double interest_cover, int default_days, double repay_share) {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -11550,6 +11572,16 @@ Dictionary EconomySim::get_bank_status() const {
 		policy["resolution"] = "C6";
 		policy["dividend_payout"] = ogs::bank::kDividendPayoutDefault;
 		policy["dividend_period_days"] = ogs::bank::kDividendPeriodDays;
+		// §13 (R6): credito de safra — parametros efetivos (defaults de jogo).
+		if (ws_.bank_seasonal_credit_enabled) {
+			policy["seasonal_credit_enabled"] = true;
+			policy["seasonal_credit_lead_days"] =
+				ogs::bank::seasonal_credit_lead_days(ws_);
+			policy["seasonal_credit_revenue_share"] =
+				ogs::bank::seasonal_credit_revenue_share(ws_);
+			policy["seasonal_credit_max_per_nation_day"] =
+				ogs::bank::seasonal_credit_max_per_nation_day(ws_);
+		}
 		Dictionary capital_source;
 		capital_source["public"] = "treasury (state owner)";
 		capital_source["private"] = "households (national owner)";

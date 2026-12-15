@@ -132,6 +132,15 @@ void SimCore::phase_fiscal() {
 				available = std::max(0.0, available
 					- std::max(0.0, group.credit_reopen_today));
 			}
+			// §13.4(b): o caixa do crédito de SAFRA concedido hoje também não
+			// pode sair como dividendo. Aqui ele já saiu do grupo no mesmo dia
+			// (transferido ao pool da cidade); a subtração é o cuidado barato
+			// que fecha desembolso parcial ou estorno no mesmo dia.
+			if (group.credit_season_day == ws_.day) {
+				available = std::max(0.0, available
+					- std::max(0.0, port_to_double(
+						group.credit_season_today)));
+			}
 			double payable = port_to_double(group.distributable)
 				* kGroupDividendShare;
 			payable = std::min(payable, available);

@@ -64,6 +64,7 @@ add_library(opengs_sim STATIC
     src/sim/blocks/production/mines.cpp
     src/sim/blocks/production/efficiency.cpp
     src/sim/blocks/agri/agriculture.cpp
+    src/sim/blocks/agri/seasonal_credit.cpp
     src/sim/balance.cpp
     src/sim/blocks/money/bank_credit.cpp
     src/sim/blocks/money/bank_capital.cpp
@@ -305,6 +306,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_market_block.cpp
         tests/test_power_block.cpp
         tests/test_agri_block.cpp
+        tests/test_seasonal_credit.cpp
         tests/test_logistics_block.cpp
         tests/test_crisis_block.cpp
         tests/test_production_block.cpp

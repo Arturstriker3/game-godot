@@ -49,6 +49,14 @@ constexpr double kWorkingCapitalDays = 30.0;     // caixa de giro protegido
 // o baseline medido reabriu 262 minas em 90 d (2,91/dia no mundo inteiro);
 // 4 por nação/dia é o teto declarado a calibrar no gate 90 d.
 constexpr int kReopenCreditMaxPerNationDayDefault = 4;
+// §13 (R6): crédito de safra (custeio). Defaults de jogo declarados
+// (bank_credit.json, `source: default de jogo`): a feature nasce DESLIGADA;
+// lead 10 dias antes do início da janela de plantio; teto de 0,5 da receita
+// esperada da safra; cap de 24 contratos por nação/dia (calibrável no gate).
+constexpr bool kSeasonalCreditEnabledDefault = false;
+constexpr int kSeasonalCreditLeadDaysDefault = 10;
+constexpr double kSeasonalCreditRevenueShareDefault = 0.5;
+constexpr int kSeasonalCreditMaxPerNationDayDefault = 24;
 
 // --- C4: papéis, participações e dividendo (default de jogo declarado, §3/§4)
 constexpr int kRolePublic = 0;
@@ -148,6 +156,12 @@ double credit_limit_for_capacity(const WorldState& ws, const Group& group,
 // §12.3.7: cap de reaberturas financiadas por nação/dia (0 no estado = default
 // compilado `kReopenCreditMaxPerNationDayDefault`).
 int reopen_credit_max_per_nation_day(const WorldState& ws);
+// §13: parâmetros efetivos do perfil de safra (0/não declarado = default
+// compilado de bank_credit.json).
+bool seasonal_credit_enabled(const WorldState& ws);
+int seasonal_credit_lead_days(const WorldState& ws);
+double seasonal_credit_revenue_share(const WorldState& ws);
+int seasonal_credit_max_per_nation_day(const WorldState& ws);
 
 // §12.3.9 (R6-diag): rotulo de DIAGNOSTICO de uma recusa de `lend`. Os cinco
 // sub-motivos que o portao colapsava num contador unico "banco" ganham nome
@@ -176,9 +190,12 @@ double capacity(const WorldState& ws, const Bank& bank);
 // de CAPACIDADE calculado pelo portão; `min_amount` (tudo ou nada) recusa o
 // empréstimo INTEIRO — nada é concedido — quando o valor disponível fica
 // abaixo dele. O contrato antigo (sem os dois) é bit a bit.
+// §13: opcionalmente devolve o MESMO `Money` desembolsado e o banco credor
+// escolhido (sem segunda quantização no chamador).
 bool lend(WorldState& ws, const std::string& group_id, double amount,
 	double* out_amount, std::string* error,
-	const double* limit_override = nullptr, double min_amount = 0.0);
+	const double* limit_override = nullptr, double min_amount = 0.0,
+	Money* out_money = nullptr, std::string* out_bank_id = nullptr);
 
 // D-126: crédito de capital de giro das firmas privadas e dos serviços de uma
 // cidade. O tomador é o caixa agregado da cidade (`firm_cash`); o passivo fica

@@ -401,6 +401,30 @@ int reopen_credit_max_per_nation_day(const WorldState& ws) {
 		: kReopenCreditMaxPerNationDayDefault;
 }
 
+// §13 (R6): perfil de crédito de safra (custeio). A linha nova nasce atrás de
+// flag (`bank_seasonal_credit_enabled`, default false em bank_credit.json).
+bool seasonal_credit_enabled(const WorldState& ws) {
+	return ws.bank_seasonal_credit_enabled;
+}
+
+int seasonal_credit_lead_days(const WorldState& ws) {
+	return ws.bank_seasonal_credit_lead_days > 0
+		? ws.bank_seasonal_credit_lead_days
+		: kSeasonalCreditLeadDaysDefault;
+}
+
+double seasonal_credit_revenue_share(const WorldState& ws) {
+	return ws.bank_seasonal_credit_revenue_share > 0.0
+		? ws.bank_seasonal_credit_revenue_share
+		: kSeasonalCreditRevenueShareDefault;
+}
+
+int seasonal_credit_max_per_nation_day(const WorldState& ws) {
+	return ws.bank_seasonal_credit_max_per_nation_day > 0
+		? ws.bank_seasonal_credit_max_per_nation_day
+		: kSeasonalCreditMaxPerNationDayDefault;
+}
+
 const char* reopen_credit_refusal_reason(const std::string& error) {
 	// §12.3.9 (R6-diag): as mensagens abaixo sao as EXATAS do `lend` (este TU).
 	// O portao de reabertura colapsava todas em "banco"; separa-las revela se a
@@ -477,9 +501,16 @@ Bank* lender(WorldState& ws, const Group& group) {
 
 bool lend(WorldState& ws, const std::string& group_id, double amount,
 		double* out_amount, std::string* error,
-		const double* limit_override, double min_amount) {
+		const double* limit_override, double min_amount,
+		Money* out_money, std::string* out_bank_id) {
 	if (out_amount != nullptr) {
 		*out_amount = 0.0;
+	}
+	if (out_money != nullptr) {
+		*out_money = Money{};
+	}
+	if (out_bank_id != nullptr) {
+		out_bank_id->clear();
 	}
 	const Policy pol = effective_policy(ws);
 	if (!pol.enabled) {
@@ -612,6 +643,12 @@ bool lend(WorldState& ws, const std::string& group_id, double amount,
 	group->credit_total += granted_units;
 	if (out_amount != nullptr) {
 		*out_amount = granted_units;
+	}
+	if (out_money != nullptr) {
+		*out_money = disbursed;
+	}
+	if (out_bank_id != nullptr) {
+		*out_bank_id = bank->id;
 	}
 	return true;
 }

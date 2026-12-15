@@ -259,6 +259,11 @@ public:
 	// armazenagem mensal e perecibilidade dos bens da cadeia. Roda antes da
 	// produção: a safra do dia já está no estoque quando o comércio abre.
 	void phase_agriculture();
+	// §13 (R6): crédito de safra (custeio). Desembolso quando
+	// `plant_delta == seasonal_credit_lead_days`, sub-fase imediatamente ANTES
+	// de `phase_agriculture` (o lote diário do plantio já vê o room). O
+	// estorno do carimbo não usado roda no fim de `phase_trade`.
+	void phase_seasonal_credit();
 	// D-125: eficiência de produção (transição sem produção, combustível do
 	// equipamento e maturação da planta). Roda depois do reset e antes da
 	// agricultura/produção: a safra e a produção do dia já usam a eficiência

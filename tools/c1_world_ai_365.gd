@@ -547,6 +547,10 @@ var _fx_seed_days := 0
 # Só laboratório: não existe botão/atalho/HUD para isso no jogo.
 var _credit := false
 var _credit_set := false
+# §13 (R6): credito de SAFRA (custeio) por flag (--seasonal-credit=0/1 /
+# OGS_C1_SEASONAL_CREDIT). Default do dado = DESLIGADO; so' laboratorio.
+var _seasonal_credit := false
+var _seasonal_credit_set := false
 # C4 (D-110) + D-111: A/B do CANAL do juro no envelope de crédito da safra
 # (D-105). Desde a D-111 o default do jogo é LIGADO; --harvest-rate=0 desliga.
 var _harvest_rate := false
@@ -617,6 +621,8 @@ var _products: PackedStringArray = PackedStringArray()
 # (`spendable_cash`/`working_capital_reserve` agregados dos grupos) e dos
 # contadores do credito de CAPACIDADE. So' medicao: leem o status do dia.
 var _reopen_credit_days: Array = []
+# §13.3.7 (R6): serie diaria dos contadores do credito de SAFRA. So' medicao.
+var _seasonal_credit_days: Array = []
 # Agregado do mercado de algodão do snapshot corrente (medido dentro da mesma
 # passada pesada de `_buildings_snapshot` — sem uma segunda varredura).
 var _cotton_day_prices: Array = []
@@ -867,6 +873,10 @@ func _init() -> void:
 		_r3_savings_diag = \
 			OS.get_environment("OGS_C1_R3_SAVINGS_DIAG") != "0"
 	# R2a (rework.banks): mesmas flags por ambiente, para o runner canonico.
+	if OS.get_environment("OGS_C1_SEASONAL_CREDIT") != "":
+		_seasonal_credit = \
+			OS.get_environment("OGS_C1_SEASONAL_CREDIT") != "0"
+		_seasonal_credit_set = true
 	if OS.get_environment("OGS_C1_BANKS") != "":
 		_banks_on = OS.get_environment("OGS_C1_BANKS") != "0"
 		_banks_set = true
@@ -1229,6 +1239,12 @@ func _init() -> void:
 		elif arg.begins_with("--credit="):
 			_credit = arg.split("=", true, 1)[1] != "0"
 			_credit_set = true
+		elif arg.begins_with("--seasonal-credit="):
+			_seasonal_credit = arg.split("=", true, 1)[1] != "0"
+			_seasonal_credit_set = true
+		elif arg.begins_with("--seasonal-credit"):
+			_seasonal_credit = not arg.contains("=")
+			_seasonal_credit_set = true
 		elif arg.begins_with("--harvest-rate="):
 			_harvest_rate = arg.split("=", true, 1)[1] != "0"
 			_harvest_rate_set = true
@@ -2425,6 +2441,11 @@ func _make_world() -> Object:
 		sim.set_bank_credit(_credit)
 		print("[c1] C3: credito de empresa %s por flag (--credit=%d)"
 			% ["LIGADO" if _credit else "DESLIGADO", 1 if _credit else 0])
+	if _seasonal_credit_set and sim.has_method("set_bank_seasonal_credit"):
+		sim.set_bank_seasonal_credit(_seasonal_credit)
+		print("[c1] §13: credito de safra %s por flag (--seasonal-credit=%d)"
+			% ["LIGADO" if _seasonal_credit else "DESLIGADO",
+			1 if _seasonal_credit else 0])
 	if _harvest_rate_set:
 		sim.set_balance({
 			"harvest_credit_rate": 1.0 if _harvest_rate else 0.0,
@@ -5843,6 +5864,24 @@ func _run() -> void:
 		# §12.3.9 (R6): agregados do dia do credito de capacidade + os pools
 		# (spendable/reserva dos grupos) que nao eram serializados.
 		var reopen_day: Dictionary = status.get("reopen_credit", {})
+		var seasonal_day: Dictionary = status.get("seasonal_credit", {})
+		if not seasonal_day.is_empty():
+			_seasonal_credit_days.append({
+				"day": int(day_now),
+				"granted_total": float(
+					seasonal_day.get("granted", 0.0)),
+				"count_total": int(seasonal_day.get("count", 0)),
+				"refunded_total": float(
+					seasonal_day.get("refunded", 0.0)),
+				"repaid_total": float(
+					seasonal_day.get("repaid", 0.0)),
+				"defaults_total": int(
+					seasonal_day.get("defaults", 0)),
+				"outstanding_total": float(
+					seasonal_day.get("outstanding", 0.0)),
+				"stamp_room": float(
+					seasonal_day.get("stamp_room", 0.0)),
+			})
 		if not reopen_day.is_empty():
 			_reopen_credit_days.append({
 				"day": int(day_now),
@@ -6237,6 +6276,11 @@ func _run() -> void:
 		"reopen_credit": {
 			"daily": _reopen_credit_days,
 			"final": status_final.get("reopen_credit", {}),
+		},
+		# §13 (R6): serie diaria + final do credito de SAFRA (custeio).
+		"seasonal_credit": {
+			"daily": _seasonal_credit_days,
+			"final": status_final.get("seasonal_credit", {}),
 		},
 		# G2/G3: agregado da semente industrial (plantas, shortfall e residual)
 		# lido do status do dia final; só medição.
