@@ -1,6 +1,7 @@
 #include "status_nation.h"
 
 #include "economy_sim.h"
+#include "sim/bank.h"
 #include "sim/cohorts.h"
 #include "sim/employment.h"
 #include "sim/housing.h"
@@ -315,6 +316,13 @@ void EconomySim::build_nations(StatusCache& cache,
 		int housing_credit_refusals[HOUSING_LOAN_REFUSAL_COUNT] = {};
 		std::map<std::string, double> housing_credit_bank_exposure;
 		double housing_credit_quintil_exposure[kIncomeStrata] = {};
+		int housing_credit_defaults = 0;
+		int housing_credit_repossessions = 0;
+		double housing_credit_repossessed_units = 0.0;
+		double housing_credit_reo_units = 0.0;
+		double housing_credit_reo_book_value = 0.0;
+		int housing_credit_reo_resales = 0;
+		int housing_credit_reo_auctions = 0;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -346,6 +354,16 @@ void EconomySim::build_nations(StatusCache& cache,
 		}
 		if (ws_.housing_credit && city_index < ws_.housing.size()) {
 			const CityHousing& house = ws_.housing[city_index];
+			totals.housing_credit_defaults += house.credit_defaults;
+			totals.housing_credit_repossessions += house.credit_repossessions;
+			totals.housing_credit_repossessed_units +=
+				house.credit_repossessed_units;
+			totals.housing_credit_reo_units +=
+				ogs::bank::reo_units_city(ws_, city_index);
+			totals.housing_credit_reo_book_value +=
+				ogs::bank::reo_book_value_city(ws_, city_index);
+			totals.housing_credit_reo_resales += house.reo_resales;
+			totals.housing_credit_reo_auctions += house.reo_auctions;
 			for (int rating = 0; rating < 5; ++rating) {
 				totals.housing_credit_grants[rating] +=
 					house.credit_grants_by_rating[rating];
@@ -907,6 +925,15 @@ void EconomySim::build_nations(StatusCache& cache,
 					totals.housing_credit_quintil_exposure[s]);
 			}
 			credit["exposure_by_quintil"] = quintil_exposure;
+			credit["defaults"] = totals.housing_credit_defaults;
+			credit["repossessions"] = totals.housing_credit_repossessions;
+			credit["repossessed_units"] =
+				totals.housing_credit_repossessed_units;
+			credit["reo_units"] = totals.housing_credit_reo_units;
+			credit["reo_book_value"] =
+				totals.housing_credit_reo_book_value;
+			credit["reo_resales"] = totals.housing_credit_reo_resales;
+			credit["reo_auctions"] = totals.housing_credit_reo_auctions;
 			nation["housing_credit"] = credit;
 		}
 		nation[k.population] = totals.population;

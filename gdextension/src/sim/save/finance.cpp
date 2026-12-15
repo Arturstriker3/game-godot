@@ -358,6 +358,32 @@ void write(Dictionary& data, const WorldState& ws) {
 				entry["public_cap_deferred"] =
 					sim_str(bank.public_cap_deferred.c_str());
 			}
+			// R7.3 etapa 3 (save v50 aditivo, SO com housing_credit ON):
+			// REO da retomada por cidade/tier, dia de aquisicao mais antigo
+			// (leilao apos kReoHoldingDays) e valor de livro em Money.
+			if (ws.housing_credit) {
+				Array reo_units_rows = make_array();
+				Array reo_since_rows = make_array();
+				for (std::size_t city_index = 0;
+						city_index < ws.cities.size(); ++city_index) {
+					Array units_row = make_array();
+					Array since_row = make_array();
+					for (int tier = 0; tier < TIER_COUNT; ++tier) {
+						const double units = city_index < bank.reo_units.size()
+							? bank.reo_units[city_index][tier] : 0.0;
+						const int since = city_index < bank.reo_since_day.size()
+							? bank.reo_since_day[city_index][tier] : -1;
+						units_row.append(units);
+						since_row.append(since);
+					}
+					reo_units_rows.append(units_row);
+					reo_since_rows.append(since_row);
+				}
+				entry["reo_units"] = reo_units_rows;
+				entry["reo_since_day"] = reo_since_rows;
+				money_to_save(entry["reo_book_value"], bank.reo_book_value,
+					"banks.banks.*.reo_book_value");
+			}
 			rows[sim_str(row.first.c_str())] = entry;
 		}
 		block["banks"] = rows;
@@ -1062,6 +1088,57 @@ void read_money(WorldState& ws, SimCore& core, const Dictionary& data,
 				bank.public_cap_deferred = std::string(
 					String(row.get("public_cap_deferred", ""))
 						.utf8().get_data());
+				// R7.3 etapa 3: REO da retomada (aditivo; ausente = vazio/0).
+				bank.reo_units.clear();
+				bank.reo_since_day.clear();
+				bank.reo_book_value = Money{};
+				const Array reo_units = row.get("reo_units", Array());
+				if (reo_units.size() > 0) {
+					bank.reo_units.resize(reo_units.size());
+					for (int city_index = 0;
+							city_index < reo_units.size(); ++city_index) {
+						bank.reo_units[city_index].fill(0.0);
+						if (reo_units[city_index].get_type()
+								!= Variant::ARRAY) {
+							continue;
+						}
+						const Array units_row = reo_units[city_index];
+						for (int tier = 0; tier < TIER_COUNT; ++tier) {
+							bank.reo_units[city_index][tier] =
+								tier < units_row.size()
+								? std::max(0.0,
+									double(units_row[tier])) : 0.0;
+						}
+					}
+				}
+				const Array reo_since = row.get("reo_since_day", Array());
+				if (reo_since.size() > 0) {
+					bank.reo_since_day.resize(reo_since.size());
+					for (int city_index = 0;
+							city_index < reo_since.size(); ++city_index) {
+						bank.reo_since_day[city_index].fill(-1);
+						if (reo_since[city_index].get_type()
+								!= Variant::ARRAY) {
+							continue;
+						}
+						const Array since_row = reo_since[city_index];
+						for (int tier = 0; tier < TIER_COUNT; ++tier) {
+							bank.reo_since_day[city_index][tier] =
+								tier < since_row.size()
+								? int(since_row[tier]) : -1;
+						}
+					}
+				}
+				const Variant reo_book_value =
+					row.get("reo_book_value", Variant());
+				if (reo_book_value.get_type() != Variant::NIL
+						&& !money_from_save(reo_book_value, version,
+							"banks.banks.*.reo_book_value",
+							bank.reo_book_value)) {
+					bank.reo_book_value = Money{};
+				}
+				bank.reo_book_value = std::max(Money{},
+					bank.reo_book_value);
 				ws.banks[bank.id] = bank;
 			}
 		} else if (nations_variant.get_type() == Variant::DICTIONARY) {

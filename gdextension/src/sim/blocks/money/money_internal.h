@@ -30,6 +30,8 @@ inline Policy effective_policy(const WorldState& ws) {
 		? ws.bank_interest_cover : kInterestCoverDefault;
 	out.default_days = ws.bank_default_days > 0 ? ws.bank_default_days
 		: kDefaultDaysDefault;
+	out.interest_arrears_days = ws.bank_interest_arrears_days > 0
+		? ws.bank_interest_arrears_days : kInterestArrearsDaysDefault;
 	out.repay_share = ws.bank_repay_share > 0.0 ? ws.bank_repay_share
 		: kRepayShareDefault;
 	out.dividend_payout = kDividendPayoutDefault;

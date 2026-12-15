@@ -861,6 +861,69 @@ bool service_housing_loans_city(WorldState& ws, const SimCore& core,
 		}
 		pop.stratum_mortgage_paid[s] = port_to_double(paid_total);
 	}
+	// 2b. R7.3 etapa 3 (secao 5.3): calote, retomada REO e cooldown.
+	// Gatilho: days_overdue >= policy.default_days (o MESMO default do
+	// credito existente, bank_credit.json; sem numero paralelo) ou atraso de
+	// juros acima de policy.interest_arrears_days. Escrituracao igual a do
+	// credito existente: o saldo aberto sai de stratum_debt e de
+	// bank.loans/arrears, entra em bank.writeoffs (valor) e bank.defaults
+	// (contador); contrato -> REPOSSESSED; history do quintil -> 0; cooldown
+	// kMortgageDefaultCooldownDays (rating travado em CCC, sem credito novo).
+	const Policy pol = effective_policy(ws);
+	for (CityHousingLoan& loan : house.housing_loans) {
+		if (loan.state == HOUSING_LOAN_REPOSSESSED) {
+			continue;
+		}
+		const Money outstanding = loan.principal + loan.arrears;
+		if (outstanding.ticks <= 0) {
+			continue;
+		}
+		const bool overdue_default = pol.default_days > 0
+			&& loan.days_overdue >= pol.default_days;
+		const bool interest_default = loan.arrears.ticks > 0
+			&& pol.interest_arrears_days > 0
+			&& loan.days_overdue > pol.interest_arrears_days;
+		if (!overdue_default && !interest_default) {
+			continue;
+		}
+		const auto found = ws.banks.find(loan.bank_id);
+		if (found == ws.banks.end()) {
+			continue;  // banco ausente: nao se inventa recebedor
+		}
+		Bank& bank = found->second;
+		const Money principal = loan.principal;
+		const Money arrears_money = loan.arrears;
+		bank.loans -= b5a_take(bank.loans, port_to_double(principal));
+		bank.arrears = std::max(0.0,
+			bank.arrears - port_to_double(arrears_money));
+		bank.writeoffs += port_to_double(outstanding);
+		bank.defaults += 1;
+		bank.last_default_day = ws.day;
+		// Retomada da garantia: HOUSEHOLD -> FIRM (estoque segue FIRM) e
+		// OWN -> RENT; unidades vao para Bank::reo_units[cidade][tier] e o
+		// valor de livro para Bank::reo_book_value (audit, Money).
+		const int stratum = std::clamp(loan.stratum, 0, kIncomeStrata - 1);
+		const int tier = std::clamp(loan.tier, 0, TIER_COUNT - 1);
+		const double moved = housing::apply_repossession_transfer(ws,
+			city_index, stratum, tier, loan.units);
+		if (moved > 0.0) {
+			ensure_reo_shape(bank, ws.cities.size());
+			if (bank.reo_units[city_index][tier] <= 1e-9) {
+				bank.reo_since_day[city_index][tier] = ws.day;
+			}
+			bank.reo_units[city_index][tier] += moved;
+			bank.reo_book_value += outstanding;
+			house.credit_repossessions += 1;
+			house.credit_repossessed_units += moved;
+		}
+		loan.principal = Money{};
+		loan.arrears = Money{};
+		loan.interest_carry = 0;
+		loan.state = HOUSING_LOAN_REPOSSESSED;
+		pop.stratum_credit_history[stratum] = 0.0;
+		house.credit_default_day[stratum] = ws.day;
+		house.credit_defaults += 1;
+	}
 	// 3. Identidade do tomador: stratum_debt = soma dos saldos hipotecarios
 	// do quintil; contratos quitados saem da lista (carry zerado).
 	for (int s = 0; s < kIncomeStrata; ++s) {
@@ -874,7 +937,8 @@ bool service_housing_loans_city(WorldState& ws, const SimCore& core,
 	}
 	house.housing_loans.erase(std::remove_if(house.housing_loans.begin(),
 		house.housing_loans.end(), [](const CityHousingLoan& loan) {
-			return loan.principal.ticks <= 0 && loan.arrears.ticks <= 0;
+			return loan.state != HOUSING_LOAN_REPOSSESSED
+				&& loan.principal.ticks <= 0 && loan.arrears.ticks <= 0;
 		}), house.housing_loans.end());
 	if (pop.strata_ready) {
 		pop.savings = household_savings_sum(pop);
@@ -1622,6 +1686,14 @@ int phase(WorldState& ws, double* bank_money_delta, const SimCore* core) {
 			}
 			if (ws.housing_rating && city_index < ws.housing.size()) {
 				housing::update_credit_history(ws.cities[city_index].pop);
+				// R7.3 etapa 3: no dia do calote o historico fica em 0.
+				Pop& pop = ws.cities[city_index].pop;
+				const CityHousing& house = ws.housing[city_index];
+				for (int s = 0; s < kIncomeStrata; ++s) {
+					if (house.credit_default_day[s] == ws.day) {
+						pop.stratum_credit_history[s] = 0.0;
+					}
+				}
 			}
 		}
 	}

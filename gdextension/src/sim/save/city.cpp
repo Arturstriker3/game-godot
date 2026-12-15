@@ -929,6 +929,23 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			entry["credit_day"] = house.credit_day;
 			entry["credit_today"] = house.credit_today;
 			entry["service_day"] = house.service_day;
+			// R7.3 etapa 3 (save v50 aditivo): cooldown pos-calote, contadores
+			// de calote/REO/revenda/leilao e as duas estatisticas Money novas.
+			Array default_day = make_array();
+			for (int s = 0; s < 5; ++s) {
+				default_day.append(house.credit_default_day[s]);
+			}
+			entry["credit_default_day"] = default_day;
+			entry["credit_defaults"] = house.credit_defaults;
+			entry["credit_repossessions"] = house.credit_repossessions;
+			entry["credit_repossessed_units"] =
+				house.credit_repossessed_units;
+			entry["reo_resales"] = house.reo_resales;
+			entry["reo_auctions"] = house.reo_auctions;
+			money_to_save(entry["reo_rent_to_bank"],
+				house.reo_rent_to_bank, "housing[*].reo_rent_to_bank");
+			money_to_save(entry["reo_sale_proceeds"],
+				house.reo_sale_proceeds, "housing[*].reo_sale_proceeds");
 		}
 		// save v14: as obras de moradia vivem em `construction_projects`
 		// (kind CONSTRUCTION_HOUSING); não há mais lista própria aqui.
@@ -2633,6 +2650,18 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 			house.credit_day = -1;
 			house.credit_today = 0;
 			house.service_day = -1;
+			// R7.3 etapa 3 (save v50 aditivo): ausente em save v49/v48 e no
+			// v50 anterior = default (sem cooldown, contadores zero).
+			for (int s = 0; s < 5; ++s) {
+				house.credit_default_day[s] = -1;
+			}
+			house.credit_defaults = 0;
+			house.credit_repossessions = 0;
+			house.credit_repossessed_units = 0.0;
+			house.reo_resales = 0;
+			house.reo_auctions = 0;
+			house.reo_rent_to_bank = Money{};
+			house.reo_sale_proceeds = Money{};
 			if (version >= 50) {
 				const Array loans = entry.get("housing_loans", Array());
 				for (int index = 0; index < loans.size(); ++index) {
@@ -2767,6 +2796,42 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 				house.credit_today = std::max(
 					0, int(entry.get("credit_today", 0)));
 				house.service_day = int(entry.get("service_day", -1));
+				const Array default_day =
+					entry.get("credit_default_day", Array());
+				for (int s = 0; s < 5; ++s) {
+					house.credit_default_day[s] = s < default_day.size()
+						? int(default_day[s]) : -1;
+				}
+				house.credit_defaults = std::max(0,
+					int(entry.get("credit_defaults", 0)));
+				house.credit_repossessions = std::max(0,
+					int(entry.get("credit_repossessions", 0)));
+				house.credit_repossessed_units = safe_nonneg(
+					double(entry.get("credit_repossessed_units", 0.0)));
+				house.reo_resales = std::max(0,
+					int(entry.get("reo_resales", 0)));
+				house.reo_auctions = std::max(0,
+					int(entry.get("reo_auctions", 0)));
+				const Variant reo_rent_value =
+					entry.get("reo_rent_to_bank", Variant());
+				if (reo_rent_value.get_type() != Variant::NIL
+						&& !money_from_save(reo_rent_value, version,
+							"housing[*].reo_rent_to_bank",
+							house.reo_rent_to_bank)) {
+					house.reo_rent_to_bank = Money{};
+				}
+				const Variant reo_sale_value =
+					entry.get("reo_sale_proceeds", Variant());
+				if (reo_sale_value.get_type() != Variant::NIL
+						&& !money_from_save(reo_sale_value, version,
+							"housing[*].reo_sale_proceeds",
+							house.reo_sale_proceeds)) {
+					house.reo_sale_proceeds = Money{};
+				}
+				house.reo_rent_to_bank = std::max(Money{},
+					house.reo_rent_to_bank);
+				house.reo_sale_proceeds = std::max(Money{},
+					house.reo_sale_proceeds);
 			}
 			// save v14: a obra de moradia vive em `construction_projects`
 			// (kind CONSTRUCTION_HOUSING). Save v13 e anteriores guardavam a

@@ -555,6 +555,15 @@ const MoneyPaths& money_paths() {
 				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("housing[*].credit_arrears_added",
 				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R7.3 etapa 3: folhas nominais novas do REO (aluguel REO ao
+			// banco e produto da venda REO a bank.cash) e valor de livro do
+			// REO em `Money` (audit). Estatisticas em ticks.
+			make_path("housing[*].reo_rent_to_bank",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].reo_sale_proceeds",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("banks.banks.*.reo_book_value",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 		};
 		return out;
 	}();

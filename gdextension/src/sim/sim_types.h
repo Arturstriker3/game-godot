@@ -5,6 +5,7 @@
 // namespace `ogs` (STL puro), para o WorldState/SimCore os usarem sem godot_cpp.
 // economy_sim.* passa a ser fachada (conversão Godot <-> sim). Nada de godot_cpp.
 
+#include <array>
 #include <cstddef>
 #include <algorithm>
 #include <cmath>
@@ -1785,6 +1786,17 @@ struct WorldState;
 		// ao save v44 no ON. `breaches` conta a primeira violacao de cada dia.
 		int liquidity_floor_breaches = 0;
 		int last_liquidity_floor_breach_day = -1;
+		// ------------------------------------------------------------------
+		// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3; save v50
+		// aditivo): REO da retomada hipotecaria. Vetores indexados pelo indice
+		// da cidade (alinhados a `ws.cities`); `reo_since_day` guarda o dia
+		// mais antigo das unidades retomadas no tier (gatilho de leilao apos
+		// kReoHoldingDays). `reo_book_value` e' o valor de livro em `Money`
+		// (audit, fora do equity()/money_total).
+		// ------------------------------------------------------------------
+		std::vector<std::array<double, TIER_COUNT>> reo_units;
+		std::vector<std::array<int, TIER_COUNT>> reo_since_day;
+		Money reo_book_value = Money{};
 	};
 
 	// C6 (D-114) - FUNDO DE SEGURO DE DEPOSITO por nacao. Entra no dinheiro

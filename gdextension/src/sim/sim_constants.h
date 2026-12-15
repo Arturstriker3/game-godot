@@ -1233,6 +1233,12 @@ constexpr double kHousingDrySaleUnits = 1.0;
 // calibragem no gate R7.3/R7.4.
 constexpr int kMortgageTermDays = 7300;
 constexpr double kMortgageIncomeShare = 0.30;
+// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3): cooldown pos-calote
+// (sem credito novo e rating travado em CCC ate default_day + 730) e prazo
+// de holding do REO antes do leilao com o desconto de crise existente
+// (crisis.auction_discount). Defaults de jogo declarados; pontos de calibragem.
+constexpr int kMortgageDefaultCooldownDays = 730;
+constexpr int kReoHoldingDays = 365;
 // Favela (ÚLTIMO caso): falta popular mínima, vacância total máxima, dias
 // consecutivos de aperto, fatia de domicílios por mês e penalidade de
 // satisfação por fatia informal (limitada a 5 p.p. pela própria fração).

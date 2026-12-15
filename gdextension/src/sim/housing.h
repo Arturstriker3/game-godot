@@ -198,6 +198,14 @@ void ensure_owner_units(CityHousing& house);
 void apply_sale_transfer(WorldState& ws, std::size_t city_index, int stratum,
 	int tier, double units);
 
+// R7.3 etapa 3 (secao 5.3): retomada da garantia hipotecaria. As unidades
+// saem de HOUSEHOLD para FIRM (posse do banco no estoque, que segue FIRM) e o
+// `owner_share` e' recomputado em unidades; a posse do quintil e do tier cede
+// OWN -> RENT (inverso de `apply_sale_transfer`). Devolve as unidades
+// efetivamente transferidas (limitadas ao que HOUSEHOLD tinha no tier).
+double apply_repossession_transfer(WorldState& ws, std::size_t city_index,
+	int stratum, int tier, double units);
+
 // R7.3 etapa 1: venda a vista FIRM -> HOUSEHOLD no fechamento mensal da
 // cidade (docs/economy/housing_r7.md secao 4.3). SO roda com
 // `rework.housing_credit` ON (e exige market+rating configurados no load):

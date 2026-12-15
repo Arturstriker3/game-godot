@@ -210,6 +210,23 @@ struct CityHousing {
 	// Dia em que o servico diario hipotecario ja rodou nesta cidade (guarda de
 	// idempotencia entre phase_housing e bank::phase no mesmo dia).
 	int service_day = -1;
+	// ------------------------------------------------------------------
+	// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3; save v50 aditivo):
+	// calote, retomada REO e revenda. `credit_default_day[s]` e' o dia do
+	// ultimo calote do quintil (cooldown kMortgageDefaultCooldownDays, rating
+	// travado em CCC); -1 = nunca. `credit_defaults`/`credit_repossessions`/
+	// `credit_repossessed_units`/`reo_resales`/`reo_auctions` sao contadores
+	// do status; `reo_rent_to_bank` e `reo_sale_proceeds` sao estatisticas
+	// `Money` do manifesto money_paths.json (v2, storage ticks).
+	// ------------------------------------------------------------------
+	int credit_default_day[5] = {-1, -1, -1, -1, -1};
+	int credit_defaults = 0;
+	int credit_repossessions = 0;
+	double credit_repossessed_units = 0.0;
+	int reo_resales = 0;
+	int reo_auctions = 0;
+	Money reo_rent_to_bank = Money{};
+	Money reo_sale_proceeds = Money{};
 
 	// ------------------------------------------------------------------
 	// §19 W3 — mercado de moradia (ver sim/housing.h para o modelo).

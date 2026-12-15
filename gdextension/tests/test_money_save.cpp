@@ -817,7 +817,9 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 	// estatisticas credit_down_payments/credit_principal_created/
 	// credit_interest_paid/credit_principal_paid/credit_arrears_added) +1
 	// `integer` (housing[*].loans[*].interest_carry, carry de juro).
-	CHECK(ticks == 99);
+	// R7.3 etapa 3: +3 folhas `ticks` (housing[*].reo_rent_to_bank,
+	// housing[*].reo_sale_proceeds e banks.banks.*.reo_book_value).
+	CHECK(ticks == 102);
 	CHECK(stats == 93);
 }
 

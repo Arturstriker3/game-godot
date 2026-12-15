@@ -202,6 +202,9 @@
     {"path": "housing[*].credit_principal_created", "role": "stat", "storage": "ticks", "why": "report"},
     {"path": "housing[*].credit_interest_paid", "role": "stat", "storage": "ticks", "why": "report"},
     {"path": "housing[*].credit_principal_paid", "role": "stat", "storage": "ticks", "why": "report"},
-    {"path": "housing[*].credit_arrears_added", "role": "stat", "storage": "ticks", "why": "report"}
+    {"path": "housing[*].credit_arrears_added", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].reo_rent_to_bank", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].reo_sale_proceeds", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "banks.banks.*.reo_book_value", "role": "stat", "storage": "ticks", "why": "report"}
   ]
 }

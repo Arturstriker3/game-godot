@@ -42,6 +42,7 @@ constexpr double kSpreadDefault = 0.02;          // 2 p.p. sobre a taxa básica
 constexpr double kLeverageCapDefault = 1.0;      // dívida ≤ 1 × patrimônio
 constexpr double kInterestCoverDefault = 2.0;    // lucro anual ≥ 2 × juro anual
 constexpr int kDefaultDaysDefault = 30;          // dias insolvente até o calote
+constexpr int kInterestArrearsDaysDefault = 90;  // dias de juros em atraso ate o calote
 constexpr double kRepayShareDefault = 0.5;       // metade do excedente por dia
 constexpr double kDaysPerYear = 365.0;
 constexpr double kWorkingCapitalDays = 30.0;     // caixa de giro protegido
@@ -79,6 +80,7 @@ struct Policy {
 	double leverage_cap = kLeverageCapDefault;
 	double interest_cover = kInterestCoverDefault;
 	int default_days = kDefaultDaysDefault;
+	int interest_arrears_days = kInterestArrearsDaysDefault;
 	double repay_share = kRepayShareDefault;
 	double dividend_payout = kDividendPayoutDefault;
 };
@@ -204,6 +206,22 @@ int originate_housing_month(WorldState& ws, SimCore& core,
 // `money_delta` recebe a queima de M1 em ticks (negativa).
 bool service_housing_loans_city(WorldState& ws, const SimCore& core,
 	std::size_t city_index, Money* money_delta);
+// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3): REO da retomada
+// hipotecaria. `reo_holder` devolve o banco (ordem de id, primeiro com
+// unidade REO no tier) que vende primeiro no mercado; `release_reo` baixa
+// `units` do REO do banco no tier/cidade e o valor de livro proporcional em
+// `Money` (audit). `reo_units_city`/`reo_book_value_city` sao leituras puras
+// para o status (soma por cidade, valor de livro rateado por unidade).
+void ensure_reo_shape(Bank& bank, std::size_t city_count);
+Bank* reo_holder(WorldState& ws, std::size_t city_index, int tier);
+const Bank* reo_holder(const WorldState& ws, std::size_t city_index, int tier);
+Money release_reo(Bank& bank, std::size_t city_index, int tier, double units);
+double reo_units_city(const WorldState& ws, std::size_t city_index);
+double reo_book_value_city(const WorldState& ws, std::size_t city_index);
+// Leilao mensal das unidades REO com idade >= kReoHoldingDays ao preco de
+// mercado x (1 - crisis.auction_discount), comprador institucional (pool de
+// firmas da cidade) com caixa; produto -> bank.cash. Devolve unidades leiloadas.
+int auction_reo_month(WorldState& ws, SimCore& core, std::size_t city_index);
 
 // §12.3.9 (R6-diag): rotulo de DIAGNOSTICO de uma recusa de `lend`. Os cinco
 // sub-motivos que o portao colapsava num contador unico "banco" ganham nome

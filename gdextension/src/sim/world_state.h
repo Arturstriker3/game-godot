@@ -2174,6 +2174,9 @@ struct WorldState {
 	double bank_leverage_cap = 0.0;   // 0 = kLeverageCapDefault (1,0)
 	double bank_interest_cover = 0.0; // 0 = kInterestCoverDefault (2,0)
 	int bank_default_days = 0;        // 0 = kDefaultDaysDefault (30)
+	// R7.3 etapa 3 (secao 5.3): atraso de juros (dias) que tambem dispara o
+	// calote; 0 = kInterestArrearsDaysDefault (90, bank_credit.json).
+	int bank_interest_arrears_days = 0;
 	double bank_repay_share = 0.0;    // 0 = kRepayShareDefault (0,5)
 	// §12.3.7 (R6): cap de reaberturas FINANCIADAS por nação/dia.
 	// 0 = kReopenCreditMaxPerNationDayDefault (4, bank_credit.json).

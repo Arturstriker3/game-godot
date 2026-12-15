@@ -99,6 +99,16 @@ void setup_credit_base(ogs::test::BlockWorld& world, bool with_bank = true) {
 	house.credit_day = -1;
 	house.credit_today = 0;
 	house.service_day = -1;
+	for (int s = 0; s < 5; ++s) {
+		house.credit_default_day[s] = -1;
+	}
+	house.credit_defaults = 0;
+	house.credit_repossessions = 0;
+	house.credit_repossessed_units = 0.0;
+	house.reo_resales = 0;
+	house.reo_auctions = 0;
+	house.reo_rent_to_bank = ogs::Money{};
+	house.reo_sale_proceeds = ogs::Money{};
 	if (with_bank) {
 		ogs::Bank& bank = ogs::bank::ensure(world.ws, "AAA",
 			ogs::bank::kRolePublic);
@@ -109,6 +119,11 @@ void setup_credit_base(ogs::test::BlockWorld& world, bool with_bank = true) {
 		// carteira precisa de uma base sobre a qual incidir.
 		bank.loans = ogs::port_to_money(1000000.0);
 		bank.arrears = 0.0;
+		bank.writeoffs = 0.0;
+		bank.defaults = 0;
+		bank.reo_units.clear();
+		bank.reo_since_day.clear();
+		bank.reo_book_value = ogs::Money{};
 	}
 }
 
@@ -129,6 +144,41 @@ ogs::Bank& present_bank(ogs::test::BlockWorld& world) {
 	bank.name_status = "present";
 	bank.share = 1.0;
 	return bank;
+}
+
+void originate_stratum0(ogs::test::BlockWorld& world) {
+	ogs::Pop& pop = world.city("HOUSE").pop;
+	pop.stratum_savings[0] = ogs::port_to_money(1000000.0);
+	pop.savings = ogs::household_savings_sum(pop);
+	world.ws.day = 0;
+	ogs::bank::originate_housing_month(world.ws, world.core,
+		world.city_index("HOUSE"));
+}
+
+// Forca o calote no proximo servico diario: deixa o contrato a um dia do
+// default_days da politica e zera a poupanca do quintil (sem pagamento).
+void force_default_next_service(ogs::test::BlockWorld& world,
+		std::int64_t* money_before_service = nullptr) {
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	const int default_days = ogs::bank::policy(world.ws).default_days;
+	for (ogs::CityHousingLoan& loan : house.housing_loans) {
+		if (loan.state != ogs::HOUSING_LOAN_REPOSSESSED) {
+			loan.days_overdue = std::max(0, default_days - 1);
+		}
+	}
+	ogs::Pop& pop = world.city("HOUSE").pop;
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		pop.stratum_savings[s] = ogs::Money{};
+	}
+	pop.savings = ogs::household_savings_sum(pop);
+	if (money_before_service != nullptr) {
+		*money_before_service = world.core.money_total_ticks();
+	}
+	world.ws.day += 1;
+	ogs::Money delta{};
+	ogs::bank::service_housing_loans_city(world.ws, world.core, index,
+		&delta);
 }
 
 int refusal_count(const ogs::CityHousing& house, int reason) {
@@ -955,4 +1005,579 @@ TEST_CASE("moradia R7.3 credito: save v50 preserva contrato e estatisticas") {
 		CHECK(oh.credit_today == 0);
 		CHECK(oh.service_day == -1);
 	}
+}
+
+TEST_CASE("moradia R7.3 etapa3: calote conserva money_total, zera divida e retoma REO") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world, false);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::Pop& pop = city.pop;
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Bank& bank = present_bank(world);
+	bank.loans = ogs::Money{};
+	bank.deposits = ogs::Money{};
+	bank.arrears = 0.0;
+	world.ws.bank_housing_credit_max_share_of_loans = 1.0;
+	originate_stratum0(world);
+	REQUIRE(house.housing_loans.size() == 1);
+	const ogs::CityHousingLoan before = house.housing_loans[0];
+	REQUIRE(before.state == ogs::HOUSING_LOAN_ACTIVE);
+	const ogs::Money principal_before = before.principal;
+	const double rate_before = before.rate;
+	const ogs::Money bank_loans_before = bank.loans;
+	const double writeoffs_before = bank.writeoffs;
+	const int defaults_before = bank.defaults;
+	const int default_days = ogs::bank::policy(world.ws).default_days;
+	REQUIRE(default_days == 30);
+	std::int64_t money_before = 0;
+	ogs::MoneyCarry expected_carry;
+	expected_carry.residual = 0;
+	const ogs::Money accrued_expected = expected_carry.accrue(
+		principal_before, rate_before);
+	REQUIRE(accrued_expected.ticks > 0);
+	const ogs::Money expected_outstanding = principal_before
+		+ accrued_expected;
+
+	force_default_next_service(world, &money_before);
+	REQUIRE(house.housing_loans.size() == 1);
+	const ogs::CityHousingLoan& loan = house.housing_loans[0];
+	CHECK(loan.state == ogs::HOUSING_LOAN_REPOSSESSED);
+	CHECK(loan.principal.ticks == 0);
+	CHECK(loan.arrears.ticks == 0);
+	CHECK(loan.interest_carry == 0);
+	CHECK(loan.days_overdue >= default_days);
+	CHECK(loan.id == before.id);
+	CHECK(pop.stratum_debt[0].ticks == 0);
+	CHECK(pop.stratum_credit_history[0] == Approx(0.0));
+	CHECK(house.credit_default_day[0] == world.ws.day);
+	CHECK(house.credit_defaults == 1);
+	CHECK(house.credit_repossessions == 1);
+	CHECK(house.credit_repossessed_units == Approx(1.0));
+	CHECK(bank.defaults == defaults_before + 1);
+	CHECK(bank.last_default_day == world.ws.day);
+	CHECK(bank.loans == bank_loans_before - principal_before);
+	CHECK(bank.arrears == Approx(0.0));
+	CHECK(bank.writeoffs - writeoffs_before
+		== Approx(ogs::port_to_double(expected_outstanding)));
+	CHECK(world.core.money_total_ticks() == money_before);
+	// Identidade de claims pos-writeoff: o contrato REPOSSESSED tem saldo
+	// zero, nao ha divida de familias e o balanco fecha.
+	const ogs::balance::Ledger book = ogs::balance::ledger(
+		world.ws, world.core.money_total(), world.core.money_total_ticks());
+	CHECK(book.household_debt == Approx(0.0));
+	CHECK(book.household_arrears == Approx(0.0));
+	CHECK(book.bank_loans == Approx(book.group_debt + book.household_debt)
+		.epsilon(1e-9));
+	CHECK(book.bank_arrears == Approx(book.group_arrears
+		+ book.household_arrears).epsilon(1e-9));
+	CHECK(book.financial_sum() == Approx(0.0).epsilon(1e-6));
+	// Retomada: posse do quintil OWN -> RENT, estoque do tier segue FIRM e a
+	// unidade vira REO do banco com valor de livro em Money.
+	CHECK(house.owner_units[0][ogs::OWNER_HOUSEHOLD] == Approx(0.0));
+	CHECK(house.owner_units[0][ogs::OWNER_FIRM] == Approx(100.0));
+	CHECK(house.owner_share[ogs::OWNER_FIRM] == Approx(1.0));
+	CHECK(pop.stratum_tenure[0][ogs::TENURE_OWN] == Approx(0.0));
+	CHECK(pop.stratum_tenure[0][ogs::TENURE_RENT] == Approx(1.0));
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_OWN]
+		== Approx(0.5));
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+		== Approx(0.4));
+	REQUIRE(bank.reo_units.size() > index);
+	CHECK(bank.reo_units[index][0] == Approx(1.0));
+	CHECK(bank.reo_since_day[index][0] == world.ws.day);
+	CHECK(bank.reo_book_value == expected_outstanding);
+	CHECK(ogs::bank::reo_units_city(world.ws, index) == Approx(1.0));
+	CHECK(ogs::bank::reo_book_value_city(world.ws, index)
+		== Approx(ogs::port_to_double(expected_outstanding)));
+}
+
+TEST_CASE("moradia R7.3 etapa3: gatilho por atraso de juros respeita policy.interest_arrears_days") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = world.city("HOUSE").pop;
+	originate_stratum0(world);
+	REQUIRE(house.housing_loans.size() == 1);
+	// default_days alto: quem dispara e' o atraso de juros (> 2 dias).
+	world.ws.bank_default_days = 1000;
+	world.ws.bank_interest_arrears_days = 2;
+	house.housing_loans[0].days_overdue = 2;
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		pop.stratum_savings[s] = ogs::Money{};
+	}
+	pop.savings = ogs::household_savings_sum(pop);
+	world.ws.day += 1;
+	ogs::Money delta{};
+	REQUIRE(ogs::bank::service_housing_loans_city(
+		world.ws, world.core, index, &delta));
+	REQUIRE(house.housing_loans.size() == 1);
+	CHECK(house.housing_loans[0].state == ogs::HOUSING_LOAN_REPOSSESSED);
+	CHECK(house.housing_loans[0].days_overdue == 3);
+	CHECK(house.credit_defaults == 1);
+}
+
+TEST_CASE("moradia R7.3 etapa3: cooldown bloqueia credito e trava rating em CCC") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = world.city("HOUSE").pop;
+	originate_stratum0(world);
+	force_default_next_service(world);
+	REQUIRE(house.housing_loans.size() == 1);
+	const int default_day = house.credit_default_day[0];
+	REQUIRE(default_day == world.ws.day);
+	// Quintil com score alto (historico e colchao cheios): sem a trava seria
+	// BB; em cooldown o rating e' CCC.
+	pop.stratum_credit_history[0] = 1.0;
+	pop.stratum_savings[0] = ogs::port_to_money(1000000.0);
+	pop.savings = ogs::household_savings_sum(pop);
+	const ogs::housing::CreditRating locked =
+		ogs::housing::credit_rating(world.ws, world.core, index, 0);
+	REQUIRE(locked.valid);
+	CHECK(locked.score >= 50.0);
+	CHECK(locked.rating == "CCC");
+	// Cooldown bloqueia credito novo (recusa contada no motivo cooldown).
+	world.ws.day = default_day + 1;
+	CHECK(ogs::bank::originate_housing_month(
+		world.ws, world.core, index) == 0);
+	CHECK(house.credit_refusals[ogs::HOUSING_LOAN_REFUSAL_COOLDOWN] == 1);
+	CHECK(house.housing_loans.size() == 1);
+	CHECK(house.housing_loans[0].state == ogs::HOUSING_LOAN_REPOSSESSED);
+	// Depois do cooldown a trava sai (a classe volta a ser a do score) e o
+	// credito pode voltar se as demais condicoes fecham.
+	world.ws.day = default_day + ogs::kMortgageDefaultCooldownDays;
+	const ogs::housing::CreditRating unlocked =
+		ogs::housing::credit_rating(world.ws, world.core, index, 0);
+	REQUIRE(unlocked.valid);
+	CHECK(unlocked.rating == ogs::housing::credit_rating_class(
+		unlocked.score));
+	CHECK(unlocked.rating == "BBB");
+	CHECK(ogs::bank::originate_housing_month(
+		world.ws, world.core, index) == 1);
+	CHECK(house.housing_loans.size() == 2);
+	CHECK(house.housing_loans[0].state == ogs::HOUSING_LOAN_REPOSSESSED);
+	CHECK(house.housing_loans[1].state == ogs::HOUSING_LOAN_ACTIVE);
+	CHECK(house.housing_loans[1].stratum == 0);
+}
+
+TEST_CASE("moradia R7.3 etapa3: aluguel da unidade REO vai ao banco e soma-zero") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = city.pop;
+	ogs::Bank& bank = present_bank(world);
+	originate_stratum0(world);
+	force_default_next_service(world);
+	REQUIRE(bank.reo_units.size() > index);
+	REQUIRE(bank.reo_units[index][0] == Approx(1.0));
+	// Paga o aluguel no dia seguinte, fora do fechamento mensal (sem venda).
+	pop.stratum_savings[0] = ogs::port_to_money(1000000.0);
+	pop.savings = ogs::household_savings_sum(pop);
+	world.ws.cadence.monthly_period = 30;
+	world.ws.day += 1;
+	const ogs::Money bank_before = bank.cash;
+	const double firm_before = ogs::port_to_double(city.firm_cash);
+	const std::int64_t money_before = world.core.money_total_ticks();
+	world.core.phase_housing();
+	CHECK(world.core.money_total_ticks() == money_before);
+	CHECK(house.rent_paid_today > 0.0);
+	CHECK(house.reo_rent_to_bank.ticks > 0);
+	CHECK(bank.cash == bank_before + house.reo_rent_to_bank);
+	// O restante da fatia FIRM continua indo ao pool de firmas (menor que
+	// antes do aluguel inteiro; o banco recebeu a parte REO).
+	CHECK(ogs::port_to_double(city.firm_cash) >= firm_before);
+	const double net_rent = house.rent_paid_today
+		* (1.0 - ogs::kHousingMaintenanceShare);
+	CHECK(ogs::port_to_double(house.reo_rent_to_bank)
+		== Approx(net_rent / 175.0).epsilon(1e-4));
+}
+
+TEST_CASE("moradia R7.3 etapa3: revenda REO paga bank.cash e transfere posse") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = city.pop;
+	ogs::Bank& bank = present_bank(world);
+	originate_stratum0(world);
+	force_default_next_service(world);
+	REQUIRE(bank.reo_units.size() > index);
+	REQUIRE(bank.reo_units[index][0] == Approx(1.0));
+	const ogs::Money book_before = bank.reo_book_value;
+	const double price = price_for_tier(world, 0);
+	REQUIRE(price > 0.0);
+	const ogs::Money price_money = ogs::port_to_money(price);
+	const ogs::Money cushion = ogs::port_to_money(
+		ogs::housing::household_cushion_target(world.ws, world.core,
+			index, 0));
+	pop.stratum_savings[0] = price_money + cushion
+		+ ogs::port_to_money(1000.0);
+	pop.savings = ogs::household_savings_sum(pop);
+	const ogs::Money savings_before = pop.stratum_savings[0];
+	const ogs::Money bank_before = bank.cash;
+	const ogs::Money firm_before = city.firm_cash;
+	const std::int64_t money_before = world.core.money_total_ticks();
+	const double owner_units_firm_before =
+		house.owner_units[0][ogs::OWNER_FIRM];
+	const double owner_units_hh_before =
+		house.owner_units[0][ogs::OWNER_HOUSEHOLD];
+	const double tenure_rent_before =
+		house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT];
+	const double stratum_rent_before =
+		pop.stratum_tenure[0][ogs::TENURE_RENT];
+	REQUIRE(ogs::housing::cash_sales_month(world.ws, world.core, index) == 1);
+	CHECK(pop.stratum_savings[0] == savings_before - price_money);
+	CHECK(bank.cash == bank_before + price_money);
+	CHECK(city.firm_cash == firm_before);
+	CHECK(world.core.money_total_ticks() == money_before);
+	CHECK(house.reo_resales == 1);
+	CHECK(house.reo_sale_proceeds == price_money);
+	CHECK(house.dry_sales == 0);
+	CHECK(bank.reo_units[index][0] == Approx(0.0));
+	CHECK(bank.reo_book_value.ticks == 0);
+	CHECK(bank.reo_book_value <= book_before);
+	CHECK(ogs::bank::reo_units_city(world.ws, index) == Approx(0.0));
+	CHECK(house.owner_units[0][ogs::OWNER_FIRM]
+		== Approx(owner_units_firm_before - 1.0));
+	CHECK(house.owner_units[0][ogs::OWNER_HOUSEHOLD]
+		== Approx(owner_units_hh_before + 1.0));
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+		< tenure_rent_before);
+	CHECK(pop.stratum_tenure[0][ogs::TENURE_RENT]
+		< stratum_rent_before);
+	CHECK(pop.stratum_tenure[0][ogs::TENURE_OWN] > 0.0);
+}
+
+TEST_CASE("moradia R7.3 etapa3: revenda REO por nova hipoteca paga o banco e cria M1") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = city.pop;
+	ogs::Bank& bank = present_bank(world);
+	originate_stratum0(world);
+	force_default_next_service(world);
+	REQUIRE(bank.reo_units.size() > index);
+	REQUIRE(bank.reo_units[index][0] == Approx(1.0));
+	// Comprador do quintil 1 (tier alvo POPULAR, igual ao REO): alugando,
+	// poupanca cobre a entrada mas nao o preco a vista.
+	pop.stratum_tenure[1][ogs::TENURE_OWN] = 0.0;
+	pop.stratum_tenure[1][ogs::TENURE_RENT] = 1.0;
+	pop.stratum_tenure[1][ogs::TENURE_INFORMAL] = 0.0;
+	pop.stratum_savings[0] = ogs::Money{};
+	const double price = price_for_tier(world, 0);
+	REQUIRE(price > 0.0);
+	const ogs::Money cushion = ogs::port_to_money(
+		ogs::housing::household_cushion_target(world.ws, world.core,
+			index, 1));
+	// O colchao ja cheio (savings >= alvo => cushion = 1) para o rating
+	// calculado ser o mesmo depois de depositar a entrada.
+	pop.stratum_savings[1] = cushion;
+	pop.savings = ogs::household_savings_sum(pop);
+	const ogs::housing::CreditRating rating =
+		ogs::housing::credit_rating(world.ws, world.core, index, 1);
+	REQUIRE(rating.valid);
+	const double ltv = ogs::bank::housing_ltv_max(rating.rating);
+	REQUIRE(ltv > 0.0);
+	const ogs::Money principal_money = ogs::port_to_money(price * ltv);
+	const ogs::Money down_money = ogs::port_to_money(price * (1.0 - ltv));
+	pop.stratum_savings[1] = down_money + cushion
+		+ ogs::port_to_money(10.0);
+	pop.savings = ogs::household_savings_sum(pop);
+	const ogs::Money bank_before = bank.cash;
+	const ogs::Money firm_before = city.firm_cash;
+	const std::int64_t money_before = world.core.money_total_ticks();
+	const double firm_units_before = house.owner_units[0][ogs::OWNER_FIRM];
+	const double hh_units_before =
+		house.owner_units[0][ogs::OWNER_HOUSEHOLD];
+	REQUIRE(ogs::bank::originate_housing_month(
+		world.ws, world.core, index) == 1);
+	REQUIRE(house.housing_loans.size() == 2);
+	const ogs::CityHousingLoan& new_loan = house.housing_loans[1];
+	CHECK(new_loan.stratum == 1);
+	CHECK(new_loan.principal == principal_money);
+	CHECK(house.reo_resales == 1);
+	CHECK(house.reo_sale_proceeds == down_money + principal_money);
+	CHECK(bank.cash == bank_before + down_money + principal_money);
+	CHECK(city.firm_cash == firm_before);
+	CHECK(world.core.money_total_ticks() - money_before
+		== principal_money.ticks);
+	CHECK(bank.reo_units[index][0] == Approx(0.0));
+	CHECK(bank.reo_book_value.ticks == 0);
+	CHECK(house.owner_units[0][ogs::OWNER_FIRM]
+		== Approx(firm_units_before - 1.0));
+	CHECK(house.owner_units[0][ogs::OWNER_HOUSEHOLD]
+		== Approx(hh_units_before + 1.0));
+	CHECK(pop.stratum_tenure[1][ogs::TENURE_OWN] > 0.0);
+}
+
+TEST_CASE("moradia R7.3 etapa3: leilao apos 365 dias usa crisis.auction_discount") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Bank& bank = present_bank(world);
+	originate_stratum0(world);
+	force_default_next_service(world);
+	REQUIRE(bank.reo_units.size() > index);
+	REQUIRE(bank.reo_units[index][0] == Approx(1.0));
+	const int since = bank.reo_since_day[index][0];
+	REQUIRE(since == world.ws.day);
+	const double discount = world.ws.crisis.auction_discount;
+	REQUIRE(discount == Approx(0.30));
+	const double price = price_for_tier(world, 0);
+	REQUIRE(price > 0.0);
+	const ogs::Money auction_price = ogs::port_to_money(
+		price * (1.0 - discount));
+	REQUIRE(auction_price.ticks > 0);
+	city.firm_cash = ogs::port_to_money(100000.0);
+	const double owner_firm_before = house.owner_units[0][ogs::OWNER_FIRM];
+	const double tenure_rent_before =
+		house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT];
+	// Antes de 365 dias: sem leilao.
+	world.ws.day = since + ogs::kReoHoldingDays - 1;
+	CHECK(ogs::bank::auction_reo_month(world.ws, world.core, index) == 0);
+	CHECK(bank.reo_units[index][0] == Approx(1.0));
+	CHECK(house.reo_auctions == 0);
+	// No dia 365+: leilao ao desconto de crise, produto em bank.cash.
+	world.ws.day = since + ogs::kReoHoldingDays;
+	const ogs::Money bank_before = bank.cash;
+	const ogs::Money firm_before = city.firm_cash;
+	const std::int64_t money_before = world.core.money_total_ticks();
+	CHECK(ogs::bank::auction_reo_month(world.ws, world.core, index) == 1);
+	CHECK(bank.cash - bank_before == auction_price);
+	CHECK(firm_before - city.firm_cash == auction_price);
+	CHECK(world.core.money_total_ticks() == money_before);
+	CHECK(house.reo_auctions == 1);
+	CHECK(house.reo_sale_proceeds == auction_price);
+	CHECK(bank.reo_units[index][0] == Approx(0.0));
+	CHECK(bank.reo_book_value.ticks == 0);
+	// Comprador institucional: a unidade permanece FIRM e o tenure acompanha
+	// (continua alugada, como no REO).
+	CHECK(house.owner_units[0][ogs::OWNER_FIRM]
+		== Approx(owner_firm_before));
+	CHECK(house.tenure[ogs::TIER_POPULAR][ogs::TENURE_RENT]
+		== Approx(tenure_rent_before));
+}
+
+TEST_CASE("moradia R7.3 etapa3: save v50 preserva REO, REPOSSESSED e cooldown") {
+	ogs::test::BlockWorld source("housing_1c.json");
+	setup_credit_base(source);
+	const std::size_t index = source.city_index("HOUSE");
+	ogs::City& src_city = source.city("HOUSE");
+	ogs::CityHousing& src_house = source.ws.housing[index];
+	ogs::Bank& src_bank = present_bank(source);
+	originate_stratum0(source);
+	force_default_next_service(source);
+	// Revende o REO a vista para o proprio quintil 0 (reo_resales/proceeds).
+	ogs::Pop& src_pop = src_city.pop;
+	const double price = price_for_tier(source, 0);
+	REQUIRE(price > 0.0);
+	const ogs::Money price_money = ogs::port_to_money(price);
+	const ogs::Money cushion = ogs::port_to_money(
+		ogs::housing::household_cushion_target(source.ws, source.core,
+			index, 0));
+	src_pop.stratum_savings[0] = price_money + cushion
+		+ ogs::port_to_money(1000.0);
+	src_pop.savings = ogs::household_savings_sum(src_pop);
+	REQUIRE(ogs::housing::cash_sales_month(source.ws, source.core, index)
+		== 1);
+	REQUIRE(src_house.reo_resales == 1);
+	REQUIRE(src_bank.reo_units[index][0] == Approx(0.0));
+	// Novo comprador (quintil 1) origina hipoteca e entra em calote: gera
+	// outro REO e cooldown do segundo quintil. s0 esta em cooldown (recusa);
+	// s1 tem posse alugada e poupanca para a entrada.
+	src_city.pop.stratum_tenure[1][ogs::TENURE_OWN] = 0.0;
+	src_city.pop.stratum_tenure[1][ogs::TENURE_RENT] = 1.0;
+	src_city.pop.stratum_tenure[1][ogs::TENURE_INFORMAL] = 0.0;
+	src_pop.stratum_savings[1] = ogs::port_to_money(1000000.0);
+	src_pop.savings = ogs::household_savings_sum(src_pop);
+	REQUIRE(ogs::bank::originate_housing_month(
+		source.ws, source.core, index) == 1);
+	REQUIRE(src_house.housing_loans.size() == 2);
+	// Forca o calote do contrato ativo de s1 no dia seguinte.
+	source.ws.day += 1;
+	for (ogs::CityHousingLoan& loan : src_house.housing_loans) {
+		if (loan.state != ogs::HOUSING_LOAN_REPOSSESSED) {
+			loan.days_overdue = ogs::bank::policy(source.ws).default_days;
+		}
+	}
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		src_pop.stratum_savings[s] = ogs::Money{};
+	}
+	src_pop.savings = ogs::household_savings_sum(src_pop);
+	ogs::Money delta{};
+	REQUIRE(ogs::bank::service_housing_loans_city(
+		source.ws, source.core, index, &delta));
+	REQUIRE(src_house.housing_loans.size() == 2);
+	// Renda de REO ao banco no dia seguinte (fora do fechamento mensal).
+	for (int s = 0; s < ogs::kIncomeStrata; ++s) {
+		src_pop.stratum_savings[s] = ogs::port_to_money(1000000.0);
+	}
+	src_pop.savings = ogs::household_savings_sum(src_pop);
+	source.ws.cadence.monthly_period = 30;
+	source.ws.day += 1;
+	source.core.phase_housing();
+	REQUIRE(src_house.reo_rent_to_bank.ticks > 0);
+	REQUIRE(src_house.reo_sale_proceeds.ticks > 0);
+	REQUIRE(src_bank.reo_units.size() > index);
+	REQUIRE(src_bank.reo_units[index][0] == Approx(1.0));
+	REQUIRE(src_house.credit_defaults == 2);
+
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
+	REQUIRE(ogs::kSaveVersion == 50);
+	const ogs::save::Value& entry = saved["housing"][0];
+	CHECK(entry.has("credit_default_day"));
+	CHECK(entry.has("credit_defaults"));
+	CHECK(entry.has("credit_repossessions"));
+	CHECK(entry.has("reo_resales"));
+	CHECK(entry.has("reo_auctions"));
+	CHECK(entry.has("reo_rent_to_bank"));
+	CHECK(entry.has("reo_sale_proceeds"));
+
+	ogs::test::BlockWorld target("housing_1c.json");
+	target.ws.food_products = source.ws.food_products;
+	target.ws.food_factors = source.ws.food_factors;
+	ogs::save::reset_money_load_diagnostics();
+	ogs::save::from_value(target.ws, target.core, saved);
+	CHECK(ogs::save::money_load_diagnostics().errors == 0);
+	REQUIRE(target.ws.active);
+	target.ws.housing_credit = true;
+	target.ws.housing_market = true;
+	target.ws.housing_rating = true;
+	REQUIRE(target.ws.housing.size() > index);
+	const ogs::CityHousing& dst_house = target.ws.housing[index];
+	REQUIRE(dst_house.housing_loans.size() == 2);
+	CHECK(dst_house.housing_loans[0].state == ogs::HOUSING_LOAN_REPOSSESSED);
+	CHECK(dst_house.housing_loans[1].state == ogs::HOUSING_LOAN_REPOSSESSED);
+	for (int s = 0; s < 5; ++s) {
+		CHECK(dst_house.credit_default_day[s]
+			== src_house.credit_default_day[s]);
+	}
+	CHECK(dst_house.credit_defaults == src_house.credit_defaults);
+	CHECK(dst_house.credit_repossessions == src_house.credit_repossessions);
+	CHECK(dst_house.credit_repossessed_units
+		== Approx(src_house.credit_repossessed_units));
+	CHECK(dst_house.reo_resales == src_house.reo_resales);
+	CHECK(dst_house.reo_auctions == src_house.reo_auctions);
+	CHECK(dst_house.reo_rent_to_bank == src_house.reo_rent_to_bank);
+	CHECK(dst_house.reo_sale_proceeds == src_house.reo_sale_proceeds);
+	REQUIRE(target.ws.banks.count(src_bank.id) == 1);
+	const ogs::Bank& dst_bank = target.ws.banks.at(src_bank.id);
+	REQUIRE(dst_bank.reo_units.size() > index);
+	CHECK(dst_bank.reo_units[index][0] == Approx(1.0));
+	CHECK(dst_bank.reo_since_day[index][0]
+		== src_bank.reo_since_day[index][0]);
+	CHECK(dst_bank.reo_book_value == src_bank.reo_book_value);
+	// Round-trip bit-exato.
+	const std::string before = ogs::save::dump_json(saved);
+	const std::string after = ogs::save::dump_json(
+		ogs::save::to_value(target.ws, target.core));
+	CHECK(after == before);
+
+	// Save v50 sem os campos novos (etapa 2) = default seguro.
+	ogs::save::Value legacy = saved;
+	ogs::save::Value& old_entry = legacy["housing"][0];
+	old_entry["credit_default_day"] = ogs::save::Value();
+	old_entry["credit_defaults"] = ogs::save::Value();
+	old_entry["credit_repossessions"] = ogs::save::Value();
+	old_entry["credit_repossessed_units"] = ogs::save::Value();
+	old_entry["reo_resales"] = ogs::save::Value();
+	old_entry["reo_auctions"] = ogs::save::Value();
+	old_entry["reo_rent_to_bank"] = ogs::save::Value();
+	old_entry["reo_sale_proceeds"] = ogs::save::Value();
+	ogs::save::Value& legacy_banks = legacy["banks"]["banks"];
+	std::vector<std::string> bank_keys;
+	for (const auto& bank_row : legacy_banks.entries()) {
+		bank_keys.push_back(bank_row.first);
+	}
+	for (const std::string& bank_key : bank_keys) {
+		legacy_banks[bank_key]["reo_units"] = ogs::save::Value();
+		legacy_banks[bank_key]["reo_since_day"] = ogs::save::Value();
+		legacy_banks[bank_key]["reo_book_value"] = ogs::save::Value();
+	}
+	ogs::test::BlockWorld old("housing_1c.json");
+	ogs::save::reset_money_load_diagnostics();
+	ogs::save::from_value(old.ws, old.core, legacy);
+	CHECK(ogs::save::money_load_diagnostics().errors == 0);
+	REQUIRE(old.ws.active);
+	REQUIRE(old.ws.housing.size() > index);
+	const ogs::CityHousing& old_house = old.ws.housing[index];
+	for (int s = 0; s < 5; ++s) {
+		CHECK(old_house.credit_default_day[s] == -1);
+	}
+	CHECK(old_house.credit_defaults == 0);
+	CHECK(old_house.credit_repossessions == 0);
+	CHECK(old_house.credit_repossessed_units == Approx(0.0));
+	CHECK(old_house.reo_resales == 0);
+	CHECK(old_house.reo_auctions == 0);
+	CHECK(old_house.reo_rent_to_bank.ticks == 0);
+	CHECK(old_house.reo_sale_proceeds.ticks == 0);
+	REQUIRE(old.ws.banks.count(src_bank.id) == 1);
+	CHECK(old.ws.banks.at(src_bank.id).reo_units.empty());
+	CHECK(old.ws.banks.at(src_bank.id).reo_since_day.empty());
+	CHECK(old.ws.banks.at(src_bank.id).reo_book_value.ticks == 0);
+}
+
+TEST_CASE("moradia R7.3 etapa3: flag OFF nao dispara calote, REO nem leilao") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	world.ws.housing_credit = false;
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = world.city("HOUSE").pop;
+	ogs::Bank& bank = present_bank(world);
+	const ogs::Money principal = ogs::port_to_money(100.0);
+	inject_contract(world, "HMG-HOUSE-0-0", 0, principal, 0.0365);
+	REQUIRE(house.housing_loans.size() == 1);
+	house.housing_loans[0].days_overdue = 100;
+	const ogs::Money bank_loans_before = bank.loans;
+	const double bank_writeoffs_before = bank.writeoffs;
+	const int bank_defaults_before = bank.defaults;
+	const std::int64_t money_before = world.core.money_total_ticks();
+	world.ws.day = 50;
+	ogs::Money delta{};
+	CHECK_FALSE(ogs::bank::service_housing_loans_city(
+		world.ws, world.core, index, &delta));
+	CHECK(ogs::bank::auction_reo_month(world.ws, world.core, index) == 0);
+	CHECK(house.housing_loans[0].state == ogs::HOUSING_LOAN_ACTIVE);
+	CHECK(house.housing_loans[0].principal == principal);
+	CHECK(house.credit_defaults == 0);
+	CHECK(house.credit_default_day[0] == -1);
+	CHECK(bank.loans == bank_loans_before);
+	CHECK(bank.writeoffs == Approx(bank_writeoffs_before));
+	CHECK(bank.defaults == bank_defaults_before);
+	CHECK(bank.reo_units.empty());
+	CHECK(bank.reo_book_value.ticks == 0);
+	CHECK(world.core.money_total_ticks() == money_before);
+	// A fase de moradia tambem fica identica a um controle OFF.
+	ogs::test::BlockWorld control("housing_1c.json");
+	setup_credit_base(control);
+	control.ws.housing_credit = false;
+	const ogs::Money cprincipal = ogs::port_to_money(100.0);
+	inject_contract(control, "HMG-HOUSE-0-0", 0, cprincipal, 0.0365);
+	control.ws.housing[index].housing_loans[0].days_overdue = 100;
+	control.ws.day = 50;
+	world.ws.cadence.monthly_period = 30;
+	control.ws.cadence.monthly_period = 30;
+	world.core.phase_housing();
+	control.core.phase_housing();
+	CHECK(ogs::save::dump_json(ogs::save::to_value(world.ws, world.core))
+		== ogs::save::dump_json(
+			ogs::save::to_value(control.ws, control.core)));
+	const ogs::save::Value saved = ogs::save::to_value(world.ws, world.core);
+	const ogs::save::Value& entry = saved["housing"][0];
+	CHECK_FALSE(entry.has("credit_default_day"));
+	CHECK_FALSE(entry.has("reo_rent_to_bank"));
+	CHECK_FALSE(entry.has("reo_sale_proceeds"));
 }

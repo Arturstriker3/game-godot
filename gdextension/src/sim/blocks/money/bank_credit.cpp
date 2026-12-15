@@ -501,6 +501,152 @@ double housing_credit_exposure(const WorldState& ws,
 	return total;
 }
 
+// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3): REO da retomada.
+void ensure_reo_shape(Bank& bank, std::size_t city_count) {
+	if (bank.reo_units.size() < city_count) {
+		const std::size_t old = bank.reo_units.size();
+		bank.reo_units.resize(city_count);
+		for (std::size_t i = old; i < city_count; ++i) {
+			bank.reo_units[i].fill(0.0);
+		}
+	}
+	if (bank.reo_since_day.size() < city_count) {
+		const std::size_t old = bank.reo_since_day.size();
+		bank.reo_since_day.resize(city_count);
+		for (std::size_t i = old; i < city_count; ++i) {
+			bank.reo_since_day[i].fill(-1);
+		}
+	}
+}
+
+namespace {
+
+double bank_reo_total_units(const Bank& bank) {
+	double total = 0.0;
+	for (const auto& row : bank.reo_units) {
+		for (const double units : row) {
+			total += std::max(0.0, units);
+		}
+	}
+	return total;
+}
+
+double bank_reo_city_units(const Bank& bank, std::size_t city_index) {
+	if (city_index >= bank.reo_units.size()) {
+		return 0.0;
+	}
+	double total = 0.0;
+	for (const double units : bank.reo_units[city_index]) {
+		total += std::max(0.0, units);
+	}
+	return total;
+}
+
+}  // namespace
+
+Bank* reo_holder(WorldState& ws, std::size_t city_index, int tier) {
+	if (tier < 0 || tier >= TIER_COUNT) {
+		return nullptr;
+	}
+	for (auto& row : ws.banks) {
+		Bank& bank = row.second;
+		if (!bank.absorbed_into.empty() || bank.name_status == "none") {
+			continue;
+		}
+		if (city_index >= bank.reo_units.size()) {
+			continue;
+		}
+		if (bank.reo_units[city_index][tier] + 1e-9
+				< kHousingDrySaleUnits) {
+			continue;
+		}
+		return &bank;
+	}
+	return nullptr;
+}
+
+const Bank* reo_holder(const WorldState& ws, std::size_t city_index,
+		int tier) {
+	if (tier < 0 || tier >= TIER_COUNT) {
+		return nullptr;
+	}
+	for (const auto& row : ws.banks) {
+		const Bank& bank = row.second;
+		if (!bank.absorbed_into.empty() || bank.name_status == "none") {
+			continue;
+		}
+		if (city_index >= bank.reo_units.size()) {
+			continue;
+		}
+		if (bank.reo_units[city_index][tier] + 1e-9
+				< kHousingDrySaleUnits) {
+			continue;
+		}
+		return &bank;
+	}
+	return nullptr;
+}
+
+Money release_reo(Bank& bank, std::size_t city_index, int tier,
+		double units) {
+	if (tier < 0 || tier >= TIER_COUNT
+			|| city_index >= bank.reo_units.size()
+			|| city_index >= bank.reo_since_day.size()) {
+		return Money{};
+	}
+	const double have = std::max(0.0, bank.reo_units[city_index][tier]);
+	const double take = std::clamp(units, 0.0, have);
+	if (take <= 1e-12) {
+		return Money{};
+	}
+	const double total_units = bank_reo_total_units(bank);
+	Money delta{};
+	if (bank.reo_book_value.ticks > 0 && total_units > 1e-12) {
+		if (take + 1e-9 >= total_units) {
+			delta = bank.reo_book_value;
+		} else {
+			delta = port_to_money(port_to_double(bank.reo_book_value)
+				* take / total_units);
+		}
+		if (delta.ticks > bank.reo_book_value.ticks) {
+			delta = bank.reo_book_value;
+		}
+		bank.reo_book_value -= delta;
+		if (bank.reo_book_value.ticks < 0) {
+			bank.reo_book_value = Money{};
+		}
+	}
+	bank.reo_units[city_index][tier] = std::max(0.0, have - take);
+	if (bank.reo_units[city_index][tier] <= 1e-9) {
+		bank.reo_units[city_index][tier] = 0.0;
+		bank.reo_since_day[city_index][tier] = -1;
+	}
+	return delta;
+}
+
+double reo_units_city(const WorldState& ws, std::size_t city_index) {
+	double total = 0.0;
+	for (const auto& row : ws.banks) {
+		total += bank_reo_city_units(row.second, city_index);
+	}
+	return total;
+}
+
+double reo_book_value_city(const WorldState& ws, std::size_t city_index) {
+	double total = 0.0;
+	for (const auto& row : ws.banks) {
+		const Bank& bank = row.second;
+		const double city_units = bank_reo_city_units(bank, city_index);
+		const double all_units = bank_reo_total_units(bank);
+		if (city_units <= 1e-12 || all_units <= 1e-12) {
+			continue;
+		}
+		total += port_to_double(bank.reo_book_value)
+			* (city_units / all_units);
+	}
+	return total;
+}
+
 const char* reopen_credit_refusal_reason(const std::string& error) {
 	// §12.3.9 (R6-diag): as mensagens abaixo sao as EXATAS do `lend` (este TU).
 	// O portao de reabertura colapsava todas em "banco"; separa-las revela se a
@@ -1028,18 +1174,21 @@ int originate_housing_month(WorldState& ws, SimCore& core,
 		// E7: sem inadimplencia ativa (debt/arrears zero) e fora do cooldown.
 		bool delinquent = false;
 		for (const CityHousingLoan& loan : house.housing_loans) {
-			if (loan.stratum == s && loan.state != HOUSING_LOAN_ACTIVE) {
-				delinquent = true;
-				break;
+			if (loan.stratum != s
+					|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
 			}
-			if (loan.stratum == s && (loan.arrears.ticks > 0
-					|| loan.days_overdue > 0)) {
+			if (loan.state != HOUSING_LOAN_ACTIVE
+					|| loan.arrears.ticks > 0 || loan.days_overdue > 0) {
 				delinquent = true;
 				break;
 			}
 		}
+		const int default_day = house.credit_default_day[s];
+		const bool in_cooldown = default_day >= 0
+			&& ws.day < default_day + kMortgageDefaultCooldownDays;
 		if (std::max(Money{}, pop.stratum_debt[s]).ticks > 0
-				|| delinquent) {
+				|| delinquent || in_cooldown) {
 			++house.credit_refusals[HOUSING_LOAN_REFUSAL_COOLDOWN];
 			continue;
 		}
@@ -1083,13 +1232,28 @@ int originate_housing_month(WorldState& ws, SimCore& core,
 		}
 		const double rate = housing_credit_rate(ws, *creditor,
 			rating.rating);
-		// Entrada: stratum_savings -> vendedor (pool de firmas da cidade) pelo
-		// MESMO `Money` nas duas pontas (soma-zero em ticks).
+		// R7.3 etapa 3: se ha REO do banco no tier alvo, a venda e' do banco
+		// (entrada e principal pagam bank.cash); senao o pool de firmas e' o
+		// vendedor como na etapa 2.
+		Bank* reo_seller = reo_holder(ws, city_index, tier);
+		// Entrada: stratum_savings -> vendedor pelo MESMO `Money` nas duas
+		// pontas (soma-zero em ticks).
 		pop.stratum_savings[s] = pop.stratum_savings[s] - down_money;
 		pop.savings = household_savings_sum(pop);
-		city.firm_receive_money(down_money);
+		if (reo_seller != nullptr) {
+			reo_seller->cash += down_money;
+			house.reo_sale_proceeds += down_money;
+		} else {
+			city.firm_receive_money(down_money);
+		}
 		// Principal M1 criado pelo banco -> vendedor pelo MESMO `Money`.
-		city.firm_receive_money(disbursed);
+		if (reo_seller != nullptr) {
+			reo_seller->cash += disbursed;
+			house.reo_sale_proceeds += disbursed;
+			house.reo_resales += 1;
+		} else {
+			city.firm_receive_money(disbursed);
+		}
 		ws.bank_money_today += port_to_double(disbursed);
 		// Contrato aditivo por cidade (id deterministico).
 		CityHousingLoan loan;
@@ -1129,6 +1293,10 @@ int originate_housing_month(WorldState& ws, SimCore& core,
 		// Posse/tenure coerentes com a venda FIRM -> HOUSEHOLD (secao 4.3).
 		housing::apply_sale_transfer(ws, city_index, s, tier,
 			kHousingDrySaleUnits);
+		if (reo_seller != nullptr) {
+			release_reo(*reo_seller, city_index, tier,
+				kHousingDrySaleUnits);
+		}
 		house.last_purchase_day[s] = ws.day;
 		const int rating_index = rating.rating == "A" ? 0
 			: rating.rating == "BBB" ? 1
@@ -1145,6 +1313,77 @@ int originate_housing_month(WorldState& ws, SimCore& core,
 		++granted;
 	}
 	return granted;
+}
+
+int auction_reo_month(WorldState& ws, SimCore& core,
+		std::size_t city_index) {
+	(void)core;
+	if (!ws.housing_credit) {
+		return 0;  // OFF: nenhum fluxo muda (bit a bit)
+	}
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return 0;
+	}
+	City& city = ws.cities[city_index];
+	CityHousing& house = ws.housing[city_index];
+	const housing::HousingMarketMetrics market =
+		housing::market_metrics(ws, city_index);
+	if (!market.valid) {
+		return 0;  // sem preco derivado: nao se inventa preco de leilao
+	}
+	const double discount = std::clamp(ws.crisis.auction_discount, 0.0, 1.0);
+	int auctioned = 0;
+	for (auto& row : ws.banks) {
+		Bank& bank = row.second;
+		if (!bank.absorbed_into.empty() || bank.name_status == "none") {
+			continue;
+		}
+		if (city_index >= bank.reo_units.size()
+				|| city_index >= bank.reo_since_day.size()) {
+			continue;
+		}
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			const double have = std::max(0.0,
+				bank.reo_units[city_index][tier]);
+			if (have + 1e-9 < kHousingDrySaleUnits) {
+				continue;
+			}
+			const int since = bank.reo_since_day[city_index][tier];
+			if (since < 0 || ws.day - since < kReoHoldingDays) {
+				continue;
+			}
+			const double price = std::max(0.0, market.price[tier])
+				* (1.0 - discount);
+			const Money price_money = port_to_money(price);
+			if (price <= 1e-9 || price_money.ticks <= 0) {
+				continue;
+			}
+			// Comprador institucional: pool de firmas da cidade, que precisa
+			// ter caixa (o modelo nao cria comprador sem dinheiro; sem
+			// liquidez o leilao fica para o proximo fechamento).
+			if (city.firm_liquidity() + 1e-9
+					< port_to_double(price_money)) {
+				continue;
+			}
+			const double paid_units = city.firm_pay(
+				port_to_double(price_money), City::kR1Invest);
+			Money paid = port_to_money_floor(paid_units);
+			const double leftover = paid_units - port_to_double(paid);
+			if (leftover > 0.0) {
+				city.firm_receive(leftover);
+			}
+			if (paid.ticks <= 0) {
+				continue;
+			}
+			bank.cash += paid;
+			house.reo_sale_proceeds += paid;
+			house.reo_auctions += 1;
+			release_reo(bank, city_index, tier, kHousingDrySaleUnits);
+			++auctioned;
+		}
+	}
+	return auctioned;
 }
 
 Money receive_harvest_interest(WorldState& ws, const std::string& nation,

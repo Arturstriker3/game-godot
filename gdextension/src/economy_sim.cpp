@@ -4560,6 +4560,11 @@ void EconomySim::set_balance(const Dictionary& values) {
 	ws_.bank_default_days = std::clamp(
 		static_cast<int>(number("bank_default_days",
 			static_cast<double>(ws_.bank_default_days))), 0, 3650);
+	ws_.bank_interest_arrears_days = std::clamp(
+		static_cast<int>(number("bank_interest_arrears_days",
+			number("interest_arrears_days",
+				static_cast<double>(ws_.bank_interest_arrears_days)))),
+		0, 3650);
 	ws_.bank_repay_share = std::clamp(
 		number("bank_repay_share", ws_.bank_repay_share), 0.0, 1.0);
 	// R7.3: limites do perfil hipotecario (0 = default de sim/bank.h).
@@ -9355,6 +9360,15 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 			quintil_exposure.append(exposure_by_quintil[s]);
 		}
 		credit["exposure_by_quintil"] = quintil_exposure;
+		// R7.3 etapa 3 (secao 5.4): calotes, retomadas, REO e revendas/leiloes.
+		credit["defaults"] = house.credit_defaults;
+		credit["repossessions"] = house.credit_repossessions;
+		credit["repossessed_units"] = house.credit_repossessed_units;
+		credit["reo_units"] = ogs::bank::reo_units_city(ws_, index);
+		credit["reo_book_value"] =
+			ogs::bank::reo_book_value_city(ws_, index);
+		credit["reo_resales"] = house.reo_resales;
+		credit["reo_auctions"] = house.reo_auctions;
 		out["housing_credit"] = credit;
 	}
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a
