@@ -24,7 +24,12 @@
     "personal_services": "Cosmetică",
     "leisure_culture": "Cultură",
     "cleaning_security_waste": "Curățenie",
-    "energy": "Energie"
+    "energy": "Energie",
+    "mining": "Minerit",
+    "oil_gas": "Petrol și Gaz",
+    "forestry": "Silvicultură",
+    "fishing": "Pescuit",
+    "livestock": "Zootehnie"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energie Eoliană",
       "Termocentrală",
       "Servicii Energetice"
+    ],
+    "mining": [
+      "Compania de Minerit",
+      "Grupul Minerit",
+      "Minerit S.A.",
+      "Operațiuni de Minerit",
+      "Întreprinderea de Minerit",
+      "Unitățile de Minerit",
+      "Resursele de Minerit",
+      "Dezvoltare Minerit",
+      "Servicii de Minerit",
+      "Parteneri Minerit"
+    ],
+    "oil_gas": [
+      "Compania de Petrol și Gaz",
+      "Grupul Petrol și Gaz",
+      "Petrol și Gaz S.A.",
+      "Operațiuni de Petrol și Gaz",
+      "Întreprinderea de Petrol și Gaz",
+      "Unitățile de Petrol și Gaz",
+      "Resursele de Petrol și Gaz",
+      "Dezvoltare Petrol și Gaz",
+      "Servicii de Petrol și Gaz",
+      "Parteneri Petrol și Gaz"
+    ],
+    "forestry": [
+      "Compania de Silvicultură",
+      "Grupul Silvicultură",
+      "Silvicultură S.A.",
+      "Operațiuni de Silvicultură",
+      "Întreprinderea de Silvicultură",
+      "Unitățile de Silvicultură",
+      "Resursele de Silvicultură",
+      "Dezvoltare Silvicultură",
+      "Servicii de Silvicultură",
+      "Parteneri Silvicultură"
+    ],
+    "fishing": [
+      "Compania de Pescuit",
+      "Grupul Pescuit",
+      "Pescuit S.A.",
+      "Operațiuni de Pescuit",
+      "Întreprinderea de Pescuit",
+      "Unitățile de Pescuit",
+      "Resursele de Pescuit",
+      "Dezvoltare Pescuit",
+      "Servicii de Pescuit",
+      "Parteneri Pescuit"
+    ],
+    "livestock": [
+      "Compania de Zootehnie",
+      "Grupul Zootehnie",
+      "Zootehnie S.A.",
+      "Operațiuni de Zootehnie",
+      "Întreprinderea de Zootehnie",
+      "Unitățile de Zootehnie",
+      "Resursele de Zootehnie",
+      "Dezvoltare Zootehnie",
+      "Servicii de Zootehnie",
+      "Parteneri Zootehnie"
     ]
   },
   "qualifiers": [

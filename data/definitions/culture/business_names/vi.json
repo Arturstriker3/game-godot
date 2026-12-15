@@ -24,7 +24,12 @@
     "personal_services": "Làm đẹp",
     "leisure_culture": "Văn hóa",
     "cleaning_security_waste": "Vệ sinh",
-    "energy": "Năng lượng"
+    "energy": "Năng lượng",
+    "mining": "Khai khoáng",
+    "oil_gas": "Dầu khí",
+    "forestry": "Lâm nghiệp",
+    "fishing": "Đánh cá",
+    "livestock": "Chăn nuôi"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Điện Gió",
       "Nhiệt điện",
       "Dịch vụ Năng lượng"
+    ],
+    "mining": [
+      "Công ty Khai khoáng",
+      "Tập đoàn Khai khoáng",
+      "Khai khoáng Cổ phần",
+      "Hoạt động Khai khoáng",
+      "Doanh nghiệp Khai khoáng",
+      "Ngành Khai khoáng",
+      "Tài nguyên Khai khoáng",
+      "Phát triển Khai khoáng",
+      "Dịch vụ Khai khoáng",
+      "Đối tác Khai khoáng"
+    ],
+    "oil_gas": [
+      "Công ty Dầu khí",
+      "Tập đoàn Dầu khí",
+      "Dầu khí Cổ phần",
+      "Hoạt động Dầu khí",
+      "Doanh nghiệp Dầu khí",
+      "Ngành Dầu khí",
+      "Tài nguyên Dầu khí",
+      "Phát triển Dầu khí",
+      "Dịch vụ Dầu khí",
+      "Đối tác Dầu khí"
+    ],
+    "forestry": [
+      "Công ty Lâm nghiệp",
+      "Tập đoàn Lâm nghiệp",
+      "Lâm nghiệp Cổ phần",
+      "Hoạt động Lâm nghiệp",
+      "Doanh nghiệp Lâm nghiệp",
+      "Ngành Lâm nghiệp",
+      "Tài nguyên Lâm nghiệp",
+      "Phát triển Lâm nghiệp",
+      "Dịch vụ Lâm nghiệp",
+      "Đối tác Lâm nghiệp"
+    ],
+    "fishing": [
+      "Công ty Đánh cá",
+      "Tập đoàn Đánh cá",
+      "Đánh cá Cổ phần",
+      "Hoạt động Đánh cá",
+      "Doanh nghiệp Đánh cá",
+      "Ngành Đánh cá",
+      "Tài nguyên Đánh cá",
+      "Phát triển Đánh cá",
+      "Dịch vụ Đánh cá",
+      "Đối tác Đánh cá"
+    ],
+    "livestock": [
+      "Công ty Chăn nuôi",
+      "Tập đoàn Chăn nuôi",
+      "Chăn nuôi Cổ phần",
+      "Hoạt động Chăn nuôi",
+      "Doanh nghiệp Chăn nuôi",
+      "Ngành Chăn nuôi",
+      "Tài nguyên Chăn nuôi",
+      "Phát triển Chăn nuôi",
+      "Dịch vụ Chăn nuôi",
+      "Đối tác Chăn nuôi"
     ]
   },
   "qualifiers": [

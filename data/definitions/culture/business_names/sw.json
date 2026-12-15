@@ -24,7 +24,12 @@
     "personal_services": "Urembo",
     "leisure_culture": "Utamaduni",
     "cleaning_security_waste": "Usafi",
-    "energy": "Nishati"
+    "energy": "Nishati",
+    "mining": "Uchimbaji",
+    "oil_gas": "Mafuta na Gesi",
+    "forestry": "Misitu",
+    "fishing": "Uvuvi",
+    "livestock": "Ufugaji"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Nishati ya Upepo",
       "Kituo cha Joto",
       "Huduma za Nishati"
+    ],
+    "mining": [
+      "Kampuni ya Uchimbaji",
+      "Kundi la Uchimbaji",
+      "Uchimbaji Kampuni",
+      "Shughuli za Uchimbaji",
+      "Biashara ya Uchimbaji",
+      "Viwanda vya Uchimbaji",
+      "Rasilimali za Uchimbaji",
+      "Maendeleo ya Uchimbaji",
+      "Kazi za Uchimbaji",
+      "Washirika wa Uchimbaji"
+    ],
+    "oil_gas": [
+      "Kampuni ya Mafuta na Gesi",
+      "Kundi la Mafuta na Gesi",
+      "Mafuta na Gesi Kampuni",
+      "Shughuli za Mafuta na Gesi",
+      "Biashara ya Mafuta na Gesi",
+      "Viwanda vya Mafuta na Gesi",
+      "Rasilimali za Mafuta na Gesi",
+      "Maendeleo ya Mafuta na Gesi",
+      "Kazi za Mafuta na Gesi",
+      "Washirika wa Mafuta na Gesi"
+    ],
+    "forestry": [
+      "Kampuni ya Misitu",
+      "Kundi la Misitu",
+      "Misitu Kampuni",
+      "Shughuli za Misitu",
+      "Biashara ya Misitu",
+      "Viwanda vya Misitu",
+      "Rasilimali za Misitu",
+      "Maendeleo ya Misitu",
+      "Kazi za Misitu",
+      "Washirika wa Misitu"
+    ],
+    "fishing": [
+      "Kampuni ya Uvuvi",
+      "Kundi la Uvuvi",
+      "Uvuvi Kampuni",
+      "Shughuli za Uvuvi",
+      "Biashara ya Uvuvi",
+      "Viwanda vya Uvuvi",
+      "Rasilimali za Uvuvi",
+      "Maendeleo ya Uvuvi",
+      "Kazi za Uvuvi",
+      "Washirika wa Uvuvi"
+    ],
+    "livestock": [
+      "Kampuni ya Ufugaji",
+      "Kundi la Ufugaji",
+      "Ufugaji Kampuni",
+      "Shughuli za Ufugaji",
+      "Biashara ya Ufugaji",
+      "Viwanda vya Ufugaji",
+      "Rasilimali za Ufugaji",
+      "Maendeleo ya Ufugaji",
+      "Kazi za Ufugaji",
+      "Washirika wa Ufugaji"
     ]
   },
   "qualifiers": [

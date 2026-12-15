@@ -24,7 +24,12 @@
     "personal_services": "Gèrén fúwù",
     "leisure_culture": "Xiūxián wénhuà",
     "cleaning_security_waste": "Qīngjié ānquán",
-    "energy": "Néngyuán"
+    "energy": "Néngyuán",
+    "mining": "Kuangye",
+    "oil_gas": "Shiyou he Tianranqi",
+    "forestry": "Linye",
+    "fishing": "Yuye",
+    "livestock": "Xumuye"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Fēngnéng",
       "Huǒlì Fādiàn",
       "Néngyuán Fúwù"
+    ],
+    "mining": [
+      "Kuangye Gongsi",
+      "Kuangye Jituan",
+      "Kuangye Youxian Gongsi",
+      "Kuangye Yunying",
+      "Kuangye Qiye",
+      "Kuangye Gongye",
+      "Kuangye Ziyuan",
+      "Kuangye Fazhan",
+      "Kuangye Fuwu",
+      "Kuangye Hezuo Huoban"
+    ],
+    "oil_gas": [
+      "Shiyou he Tianranqi Gongsi",
+      "Shiyou he Tianranqi Jituan",
+      "Shiyou he Tianranqi Youxian Gongsi",
+      "Shiyou he Tianranqi Yunying",
+      "Shiyou he Tianranqi Qiye",
+      "Shiyou he Tianranqi Gongye",
+      "Shiyou he Tianranqi Ziyuan",
+      "Shiyou he Tianranqi Fazhan",
+      "Shiyou he Tianranqi Fuwu",
+      "Shiyou he Tianranqi Hezuo Huoban"
+    ],
+    "forestry": [
+      "Linye Gongsi",
+      "Linye Jituan",
+      "Linye Youxian Gongsi",
+      "Linye Yunying",
+      "Linye Qiye",
+      "Linye Gongye",
+      "Linye Ziyuan",
+      "Linye Fazhan",
+      "Linye Fuwu",
+      "Linye Hezuo Huoban"
+    ],
+    "fishing": [
+      "Yuye Gongsi",
+      "Yuye Jituan",
+      "Yuye Youxian Gongsi",
+      "Yuye Yunying",
+      "Yuye Qiye",
+      "Yuye Gongye",
+      "Yuye Ziyuan",
+      "Yuye Fazhan",
+      "Yuye Fuwu",
+      "Yuye Hezuo Huoban"
+    ],
+    "livestock": [
+      "Xumuye Gongsi",
+      "Xumuye Jituan",
+      "Xumuye Youxian Gongsi",
+      "Xumuye Yunying",
+      "Xumuye Qiye",
+      "Xumuye Gongye",
+      "Xumuye Ziyuan",
+      "Xumuye Fazhan",
+      "Xumuye Fuwu",
+      "Xumuye Hezuo Huoban"
     ]
   },
   "qualifiers": [
@@ -419,7 +484,12 @@
       "personal_services": "个人服务",
       "leisure_culture": "休闲文化",
       "cleaning_security_waste": "清洁安全",
-      "energy": "能源"
+      "energy": "能源",
+      "mining": "矿业",
+      "oil_gas": "石油和天然气",
+      "forestry": "林业",
+      "fishing": "渔业",
+      "livestock": "畜牧业"
     },
     "types": {
       "retail": [
@@ -673,6 +743,66 @@
         "风能",
         "火力发电",
         "能源服务"
+      ],
+      "mining": [
+        "矿业公司",
+        "矿业集团",
+        "矿业有限公司",
+        "矿业运营",
+        "矿业企业",
+        "矿业工业",
+        "矿业资源",
+        "矿业发展",
+        "矿业服务",
+        "矿业合作伙伴"
+      ],
+      "oil_gas": [
+        "石油和天然气公司",
+        "石油和天然气集团",
+        "石油和天然气有限公司",
+        "石油和天然气运营",
+        "石油和天然气企业",
+        "石油和天然气工业",
+        "石油和天然气资源",
+        "石油和天然气发展",
+        "石油和天然气服务",
+        "石油和天然气合作伙伴"
+      ],
+      "forestry": [
+        "林业公司",
+        "林业集团",
+        "林业有限公司",
+        "林业运营",
+        "林业企业",
+        "林业工业",
+        "林业资源",
+        "林业发展",
+        "林业服务",
+        "林业合作伙伴"
+      ],
+      "fishing": [
+        "渔业公司",
+        "渔业集团",
+        "渔业有限公司",
+        "渔业运营",
+        "渔业企业",
+        "渔业工业",
+        "渔业资源",
+        "渔业发展",
+        "渔业服务",
+        "渔业合作伙伴"
+      ],
+      "livestock": [
+        "畜牧业公司",
+        "畜牧业集团",
+        "畜牧业有限公司",
+        "畜牧业运营",
+        "畜牧业企业",
+        "畜牧业工业",
+        "畜牧业资源",
+        "畜牧业发展",
+        "畜牧业服务",
+        "畜牧业合作伙伴"
       ]
     },
     "qualifiers": [

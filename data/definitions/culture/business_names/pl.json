@@ -24,7 +24,12 @@
     "personal_services": "Uroda",
     "leisure_culture": "Kultura",
     "cleaning_security_waste": "Ochrona",
-    "energy": "Energia"
+    "energy": "Energia",
+    "mining": "Górnictwo",
+    "oil_gas": "Ropa i Gaz",
+    "forestry": "Leśnictwo",
+    "fishing": "Rybołówstwo",
+    "livestock": "Hodowla"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energia Wiatrowa",
       "Ciepłownia",
       "Usługi Energetyczne"
+    ],
+    "mining": [
+      "Spółka Górnictwo",
+      "Grupa Górnictwo",
+      "Górnictwo S.A.",
+      "Operacje Górnictwo",
+      "Przedsiębiorstwo Górnictwo",
+      "Zakłady Górnictwo",
+      "Zasoby Górnictwo",
+      "Rozwój Górnictwo",
+      "Usługi Górnictwo",
+      "Partnerzy Górnictwo"
+    ],
+    "oil_gas": [
+      "Spółka Ropa i Gaz",
+      "Grupa Ropa i Gaz",
+      "Ropa i Gaz S.A.",
+      "Operacje Ropa i Gaz",
+      "Przedsiębiorstwo Ropa i Gaz",
+      "Zakłady Ropa i Gaz",
+      "Zasoby Ropa i Gaz",
+      "Rozwój Ropa i Gaz",
+      "Usługi Ropa i Gaz",
+      "Partnerzy Ropa i Gaz"
+    ],
+    "forestry": [
+      "Spółka Leśnictwo",
+      "Grupa Leśnictwo",
+      "Leśnictwo S.A.",
+      "Operacje Leśnictwo",
+      "Przedsiębiorstwo Leśnictwo",
+      "Zakłady Leśnictwo",
+      "Zasoby Leśnictwo",
+      "Rozwój Leśnictwo",
+      "Usługi Leśnictwo",
+      "Partnerzy Leśnictwo"
+    ],
+    "fishing": [
+      "Spółka Rybołówstwo",
+      "Grupa Rybołówstwo",
+      "Rybołówstwo S.A.",
+      "Operacje Rybołówstwo",
+      "Przedsiębiorstwo Rybołówstwo",
+      "Zakłady Rybołówstwo",
+      "Zasoby Rybołówstwo",
+      "Rozwój Rybołówstwo",
+      "Usługi Rybołówstwo",
+      "Partnerzy Rybołówstwo"
+    ],
+    "livestock": [
+      "Spółka Hodowla",
+      "Grupa Hodowla",
+      "Hodowla S.A.",
+      "Operacje Hodowla",
+      "Przedsiębiorstwo Hodowla",
+      "Zakłady Hodowla",
+      "Zasoby Hodowla",
+      "Rozwój Hodowla",
+      "Usługi Hodowla",
+      "Partnerzy Hodowla"
     ]
   },
   "qualifiers": [

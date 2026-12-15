@@ -24,7 +24,12 @@
     "personal_services": "Byaktigoto Seba",
     "leisure_culture": "Binodon o Sanskriti",
     "cleaning_security_waste": "Parichchhannata o Nirapotta",
-    "energy": "Shokti"
+    "energy": "Shokti",
+    "mining": "Khanij",
+    "oil_gas": "Tel o Gas",
+    "forestry": "Bono",
+    "fishing": "Matsyajibi",
+    "livestock": "Poshupalon"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Bayu Shokti",
       "Tap Bidyut",
       "Shokti Sheba"
+    ],
+    "mining": [
+      "Khanij Company",
+      "Khanij Group",
+      "Khanij Limited",
+      "Khanij Karmakanda",
+      "Khanij Byabsa",
+      "Khanij Shilpa",
+      "Khanij Sampad",
+      "Khanij Unnayan",
+      "Khanij Seba",
+      "Khanij Sohojogi"
+    ],
+    "oil_gas": [
+      "Tel o Gas Company",
+      "Tel o Gas Group",
+      "Tel o Gas Limited",
+      "Tel o Gas Karmakanda",
+      "Tel o Gas Byabsa",
+      "Tel o Gas Shilpa",
+      "Tel o Gas Sampad",
+      "Tel o Gas Unnayan",
+      "Tel o Gas Seba",
+      "Tel o Gas Sohojogi"
+    ],
+    "forestry": [
+      "Bono Company",
+      "Bono Group",
+      "Bono Limited",
+      "Bono Karmakanda",
+      "Bono Byabsa",
+      "Bono Shilpa",
+      "Bono Sampad",
+      "Bono Unnayan",
+      "Bono Seba",
+      "Bono Sohojogi"
+    ],
+    "fishing": [
+      "Matsyajibi Company",
+      "Matsyajibi Group",
+      "Matsyajibi Limited",
+      "Matsyajibi Karmakanda",
+      "Matsyajibi Byabsa",
+      "Matsyajibi Shilpa",
+      "Matsyajibi Sampad",
+      "Matsyajibi Unnayan",
+      "Matsyajibi Seba",
+      "Matsyajibi Sohojogi"
+    ],
+    "livestock": [
+      "Poshupalon Company",
+      "Poshupalon Group",
+      "Poshupalon Limited",
+      "Poshupalon Karmakanda",
+      "Poshupalon Byabsa",
+      "Poshupalon Shilpa",
+      "Poshupalon Sampad",
+      "Poshupalon Unnayan",
+      "Poshupalon Seba",
+      "Poshupalon Sohojogi"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "ব্যক্তিগত সেবা",
       "leisure_culture": "বিনোদন ও সংস্কৃতি",
       "cleaning_security_waste": "পরিচ্ছন্নতা ও নিরাপত্তা",
-      "energy": "শক্তি"
+      "energy": "শক্তি",
+      "mining": "খনিজ",
+      "oil_gas": "তেল ও গ্যাস",
+      "forestry": "বন",
+      "fishing": "মৎস্যজীবী",
+      "livestock": "পশুপালন"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "বায়ু শক্তি",
         "তাপ বিদ্যুৎ",
         "শক্তি সেবা"
+      ],
+      "mining": [
+        "খনিজ কোম্পানি",
+        "খনিজ গ্রুপ",
+        "খনিজ লিমিটেড",
+        "খনিজ কর্মকাণ্ড",
+        "খনিজ ব্যবসা",
+        "খনিজ শিল্প",
+        "খনিজ সম্পদ",
+        "খনিজ উন্নয়ন",
+        "খনিজ সেবা",
+        "খনিজ সহযোগী"
+      ],
+      "oil_gas": [
+        "তেল ও গ্যাস কোম্পানি",
+        "তেল ও গ্যাস গ্রুপ",
+        "তেল ও গ্যাস লিমিটেড",
+        "তেল ও গ্যাস কর্মকাণ্ড",
+        "তেল ও গ্যাস ব্যবসা",
+        "তেল ও গ্যাস শিল্প",
+        "তেল ও গ্যাস সম্পদ",
+        "তেল ও গ্যাস উন্নয়ন",
+        "তেল ও গ্যাস সেবা",
+        "তেল ও গ্যাস সহযোগী"
+      ],
+      "forestry": [
+        "বন কোম্পানি",
+        "বন গ্রুপ",
+        "বন লিমিটেড",
+        "বন কর্মকাণ্ড",
+        "বন ব্যবসা",
+        "বন শিল্প",
+        "বন সম্পদ",
+        "বন উন্নয়ন",
+        "বন সেবা",
+        "বন সহযোগী"
+      ],
+      "fishing": [
+        "মৎস্যজীবী কোম্পানি",
+        "মৎস্যজীবী গ্রুপ",
+        "মৎস্যজীবী লিমিটেড",
+        "মৎস্যজীবী কর্মকাণ্ড",
+        "মৎস্যজীবী ব্যবসা",
+        "মৎস্যজীবী শিল্প",
+        "মৎস্যজীবী সম্পদ",
+        "মৎস্যজীবী উন্নয়ন",
+        "মৎস্যজীবী সেবা",
+        "মৎস্যজীবী সহযোগী"
+      ],
+      "livestock": [
+        "পশুপালন কোম্পানি",
+        "পশুপালন গ্রুপ",
+        "পশুপালন লিমিটেড",
+        "পশুপালন কর্মকাণ্ড",
+        "পশুপালন ব্যবসা",
+        "পশুপালন শিল্প",
+        "পশুপালন সম্পদ",
+        "পশুপালন উন্নয়ন",
+        "পশুপালন সেবা",
+        "পশুপালন সহযোগী"
       ]
     },
     "qualifiers": [

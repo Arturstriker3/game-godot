@@ -24,7 +24,12 @@
     "personal_services": "Güzellik",
     "leisure_culture": "Kültür",
     "cleaning_security_waste": "Temizlik",
-    "energy": "Enerji"
+    "energy": "Enerji",
+    "mining": "Madencilik",
+    "oil_gas": "Petrol ve Gaz",
+    "forestry": "Ormancılık",
+    "fishing": "Balıkçılık",
+    "livestock": "Hayvancılık"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Rüzgar Enerjisi",
       "Termik Santral",
       "Enerji Hizmetleri"
+    ],
+    "mining": [
+      "Madencilik Şirketi",
+      "Madencilik Grubu",
+      "Madencilik A.Ş.",
+      "Madencilik Operasyonları",
+      "Madencilik İşletmesi",
+      "Madencilik Endüstrileri",
+      "Madencilik Kaynakları",
+      "Madencilik Geliştirme",
+      "Madencilik Hizmetleri",
+      "Madencilik Ortakları"
+    ],
+    "oil_gas": [
+      "Petrol ve Gaz Şirketi",
+      "Petrol ve Gaz Grubu",
+      "Petrol ve Gaz A.Ş.",
+      "Petrol ve Gaz Operasyonları",
+      "Petrol ve Gaz İşletmesi",
+      "Petrol ve Gaz Endüstrileri",
+      "Petrol ve Gaz Kaynakları",
+      "Petrol ve Gaz Geliştirme",
+      "Petrol ve Gaz Hizmetleri",
+      "Petrol ve Gaz Ortakları"
+    ],
+    "forestry": [
+      "Ormancılık Şirketi",
+      "Ormancılık Grubu",
+      "Ormancılık A.Ş.",
+      "Ormancılık Operasyonları",
+      "Ormancılık İşletmesi",
+      "Ormancılık Endüstrileri",
+      "Ormancılık Kaynakları",
+      "Ormancılık Geliştirme",
+      "Ormancılık Hizmetleri",
+      "Ormancılık Ortakları"
+    ],
+    "fishing": [
+      "Balıkçılık Şirketi",
+      "Balıkçılık Grubu",
+      "Balıkçılık A.Ş.",
+      "Balıkçılık Operasyonları",
+      "Balıkçılık İşletmesi",
+      "Balıkçılık Endüstrileri",
+      "Balıkçılık Kaynakları",
+      "Balıkçılık Geliştirme",
+      "Balıkçılık Hizmetleri",
+      "Balıkçılık Ortakları"
+    ],
+    "livestock": [
+      "Hayvancılık Şirketi",
+      "Hayvancılık Grubu",
+      "Hayvancılık A.Ş.",
+      "Hayvancılık Operasyonları",
+      "Hayvancılık İşletmesi",
+      "Hayvancılık Endüstrileri",
+      "Hayvancılık Kaynakları",
+      "Hayvancılık Geliştirme",
+      "Hayvancılık Hizmetleri",
+      "Hayvancılık Ortakları"
     ]
   },
   "qualifiers": [

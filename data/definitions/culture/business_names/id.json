@@ -24,7 +24,12 @@
     "personal_services": "Kecantikan",
     "leisure_culture": "Budaya",
     "cleaning_security_waste": "Kebersihan",
-    "energy": "Energi"
+    "energy": "Energi",
+    "mining": "Pertambangan",
+    "oil_gas": "Minyak dan Gas",
+    "forestry": "Kehutanan",
+    "fishing": "Perikanan",
+    "livestock": "Peternakan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energi Angin",
       "Pembangkit Termal",
       "Layanan Energi"
+    ],
+    "mining": [
+      "Perusahaan Pertambangan",
+      "Grup Pertambangan",
+      "Pertambangan Tbk",
+      "Operasi Pertambangan",
+      "Usaha Pertambangan",
+      "Industri Pertambangan",
+      "Sumber Daya Pertambangan",
+      "Pengembangan Pertambangan",
+      "Jasa Pertambangan",
+      "Mitra Pertambangan"
+    ],
+    "oil_gas": [
+      "Perusahaan Minyak dan Gas",
+      "Grup Minyak dan Gas",
+      "Minyak dan Gas Tbk",
+      "Operasi Minyak dan Gas",
+      "Usaha Minyak dan Gas",
+      "Industri Minyak dan Gas",
+      "Sumber Daya Minyak dan Gas",
+      "Pengembangan Minyak dan Gas",
+      "Jasa Minyak dan Gas",
+      "Mitra Minyak dan Gas"
+    ],
+    "forestry": [
+      "Perusahaan Kehutanan",
+      "Grup Kehutanan",
+      "Kehutanan Tbk",
+      "Operasi Kehutanan",
+      "Usaha Kehutanan",
+      "Industri Kehutanan",
+      "Sumber Daya Kehutanan",
+      "Pengembangan Kehutanan",
+      "Jasa Kehutanan",
+      "Mitra Kehutanan"
+    ],
+    "fishing": [
+      "Perusahaan Perikanan",
+      "Grup Perikanan",
+      "Perikanan Tbk",
+      "Operasi Perikanan",
+      "Usaha Perikanan",
+      "Industri Perikanan",
+      "Sumber Daya Perikanan",
+      "Pengembangan Perikanan",
+      "Jasa Perikanan",
+      "Mitra Perikanan"
+    ],
+    "livestock": [
+      "Perusahaan Peternakan",
+      "Grup Peternakan",
+      "Peternakan Tbk",
+      "Operasi Peternakan",
+      "Usaha Peternakan",
+      "Industri Peternakan",
+      "Sumber Daya Peternakan",
+      "Pengembangan Peternakan",
+      "Jasa Peternakan",
+      "Mitra Peternakan"
     ]
   },
   "qualifiers": [

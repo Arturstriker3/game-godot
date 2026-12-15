@@ -24,7 +24,12 @@
     "personal_services": "Kojin sābisu",
     "leisure_culture": "Rejā bunka",
     "cleaning_security_waste": "Seisō keibi",
-    "energy": "Enerugī"
+    "energy": "Enerugī",
+    "mining": "Kogyo",
+    "oil_gas": "Sekiyu to Gasu",
+    "forestry": "Ringyo",
+    "fishing": "Gyogyo",
+    "livestock": "Chikusan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Fūryoku Hatsuden",
       "Karyoku Hatsuden",
       "Enerugī Sābisu"
+    ],
+    "mining": [
+      "Kogyo Kaisha",
+      "Kogyo Guruupu",
+      "Kogyo Kabushiki Kaisha",
+      "Kogyo Jigyo",
+      "Kogyo Kigyo",
+      "Kogyo Sangyo",
+      "Kogyo Shigen",
+      "Kogyo Kaihatsu",
+      "Kogyo Sabisu",
+      "Kogyo Paatonaa"
+    ],
+    "oil_gas": [
+      "Sekiyu to Gasu Kaisha",
+      "Sekiyu to Gasu Guruupu",
+      "Sekiyu to Gasu Kabushiki Kaisha",
+      "Sekiyu to Gasu Jigyo",
+      "Sekiyu to Gasu Kigyo",
+      "Sekiyu to Gasu Sangyo",
+      "Sekiyu to Gasu Shigen",
+      "Sekiyu to Gasu Kaihatsu",
+      "Sekiyu to Gasu Sabisu",
+      "Sekiyu to Gasu Paatonaa"
+    ],
+    "forestry": [
+      "Ringyo Kaisha",
+      "Ringyo Guruupu",
+      "Ringyo Kabushiki Kaisha",
+      "Ringyo Jigyo",
+      "Ringyo Kigyo",
+      "Ringyo Sangyo",
+      "Ringyo Shigen",
+      "Ringyo Kaihatsu",
+      "Ringyo Sabisu",
+      "Ringyo Paatonaa"
+    ],
+    "fishing": [
+      "Gyogyo Kaisha",
+      "Gyogyo Guruupu",
+      "Gyogyo Kabushiki Kaisha",
+      "Gyogyo Jigyo",
+      "Gyogyo Kigyo",
+      "Gyogyo Sangyo",
+      "Gyogyo Shigen",
+      "Gyogyo Kaihatsu",
+      "Gyogyo Sabisu",
+      "Gyogyo Paatonaa"
+    ],
+    "livestock": [
+      "Chikusan Kaisha",
+      "Chikusan Guruupu",
+      "Chikusan Kabushiki Kaisha",
+      "Chikusan Jigyo",
+      "Chikusan Kigyo",
+      "Chikusan Sangyo",
+      "Chikusan Shigen",
+      "Chikusan Kaihatsu",
+      "Chikusan Sabisu",
+      "Chikusan Paatonaa"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "個人サービス",
       "leisure_culture": "レジャー文化",
       "cleaning_security_waste": "清掃警備",
-      "energy": "エネルギー"
+      "energy": "エネルギー",
+      "mining": "鉱業",
+      "oil_gas": "石油とガス",
+      "forestry": "林業",
+      "fishing": "漁業",
+      "livestock": "畜産業"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "風力発電",
         "火力発電",
         "エネルギーサービス"
+      ],
+      "mining": [
+        "鉱業会社",
+        "鉱業グループ",
+        "鉱業株式会社",
+        "鉱業事業",
+        "鉱業企業",
+        "鉱業産業",
+        "鉱業資源",
+        "鉱業開発",
+        "鉱業サービス",
+        "鉱業パートナー"
+      ],
+      "oil_gas": [
+        "石油とガス会社",
+        "石油とガスグループ",
+        "石油とガス株式会社",
+        "石油とガス事業",
+        "石油とガス企業",
+        "石油とガス産業",
+        "石油とガス資源",
+        "石油とガス開発",
+        "石油とガスサービス",
+        "石油とガスパートナー"
+      ],
+      "forestry": [
+        "林業会社",
+        "林業グループ",
+        "林業株式会社",
+        "林業事業",
+        "林業企業",
+        "林業産業",
+        "林業資源",
+        "林業開発",
+        "林業サービス",
+        "林業パートナー"
+      ],
+      "fishing": [
+        "漁業会社",
+        "漁業グループ",
+        "漁業株式会社",
+        "漁業事業",
+        "漁業企業",
+        "漁業産業",
+        "漁業資源",
+        "漁業開発",
+        "漁業サービス",
+        "漁業パートナー"
+      ],
+      "livestock": [
+        "畜産業会社",
+        "畜産業グループ",
+        "畜産業株式会社",
+        "畜産業事業",
+        "畜産業企業",
+        "畜産業産業",
+        "畜産業資源",
+        "畜産業開発",
+        "畜産業サービス",
+        "畜産業パートナー"
       ]
     },
     "qualifiers": [

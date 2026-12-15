@@ -24,7 +24,12 @@
     "personal_services": "Schoonheid",
     "leisure_culture": "Cultuur",
     "cleaning_security_waste": "Schoonmaak",
-    "energy": "Energie"
+    "energy": "Energie",
+    "mining": "Mijnbouw",
+    "oil_gas": "Olie en Gas",
+    "forestry": "Bosbouw",
+    "fishing": "Visserij",
+    "livestock": "Veeteelt"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Windenergie",
       "Warmtekracht",
       "Energiediensten"
+    ],
+    "mining": [
+      "Mijnbouw-Maatschappij",
+      "Mijnbouw-Groep",
+      "Mijnbouw N.V.",
+      "Mijnbouw-Activiteiten",
+      "Mijnbouw-Onderneming",
+      "Mijnbouw-Industrieën",
+      "Mijnbouw-Hulpbronnen",
+      "Mijnbouw-Ontwikkeling",
+      "Mijnbouw-Werken",
+      "Mijnbouw-Partners"
+    ],
+    "oil_gas": [
+      "Olie en Gas-Maatschappij",
+      "Olie en Gas-Groep",
+      "Olie en Gas N.V.",
+      "Olie en Gas-Activiteiten",
+      "Olie en Gas-Onderneming",
+      "Olie en Gas-Industrieën",
+      "Olie en Gas-Hulpbronnen",
+      "Olie en Gas-Ontwikkeling",
+      "Olie en Gas-Werken",
+      "Olie en Gas-Partners"
+    ],
+    "forestry": [
+      "Bosbouw-Maatschappij",
+      "Bosbouw-Groep",
+      "Bosbouw N.V.",
+      "Bosbouw-Activiteiten",
+      "Bosbouw-Onderneming",
+      "Bosbouw-Industrieën",
+      "Bosbouw-Hulpbronnen",
+      "Bosbouw-Ontwikkeling",
+      "Bosbouw-Werken",
+      "Bosbouw-Partners"
+    ],
+    "fishing": [
+      "Visserij-Maatschappij",
+      "Visserij-Groep",
+      "Visserij N.V.",
+      "Visserij-Activiteiten",
+      "Visserij-Onderneming",
+      "Visserij-Industrieën",
+      "Visserij-Hulpbronnen",
+      "Visserij-Ontwikkeling",
+      "Visserij-Werken",
+      "Visserij-Partners"
+    ],
+    "livestock": [
+      "Veeteelt-Maatschappij",
+      "Veeteelt-Groep",
+      "Veeteelt N.V.",
+      "Veeteelt-Activiteiten",
+      "Veeteelt-Onderneming",
+      "Veeteelt-Industrieën",
+      "Veeteelt-Hulpbronnen",
+      "Veeteelt-Ontwikkeling",
+      "Veeteelt-Werken",
+      "Veeteelt-Partners"
     ]
   },
   "qualifiers": [

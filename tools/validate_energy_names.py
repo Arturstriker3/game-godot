@@ -6,7 +6,7 @@ Uso (depois de rodar `build_business_names.py`):
         [--catalog <generated_names.json>] [--denylist <txt>]
 
 Verifica, sem tocar no jogo:
-  * 32 línguas e 21 setores por arquivo (20 antigos + `energy`);
+  * 32 línguas e 26 setores por arquivo (20 antigos + `energy` + 5 de extração);
   * `energy`: 1 `sector_word` não vazio e exatamente 10 tipos, sem repetição;
   * grafia não latina: `native.energy` com a mesma contagem e termos não vazios;
   * denylist: nenhuma marca real nos pools romanizado/nativo de `energy`;
@@ -34,7 +34,9 @@ SECTORS_20 = [
     "construction", "maintenance_repair", "personal_services",
     "leisure_culture", "cleaning_security_waste",
 ]
-SECTORS = SECTORS_20 + ["energy"]
+SECTORS = SECTORS_20 + [
+    "energy", "mining", "oil_gas", "forestry", "fishing", "livestock",
+]
 ROLES = {"national": 1, "regional": 3, "private": 2}
 NATIONS_EXPECTED = 179
 SLOTS_EXPECTED = sum(ROLES.values())
@@ -268,7 +270,7 @@ def main() -> int:
             print(f" ... e mais {len(errors) - 80}")
         return 1
 
-    print(f"OK — 32 línguas × 21 setores; energia com 1 palavra + 10 tipos.")
+    print(f"OK — 32 línguas × 26 setores; energia com 1 palavra + 10 tipos.")
     for code in sorted(samples)[:6]:
         print(f"  amostra {code}: {samples[code]}")
     if catalog_stats:

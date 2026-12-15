@@ -24,7 +24,12 @@
     "personal_services": "Estética",
     "leisure_culture": "Cultura",
     "cleaning_security_waste": "Limpieza",
-    "energy": "Energía"
+    "energy": "Energía",
+    "mining": "Minería",
+    "oil_gas": "Petróleo y Gas",
+    "forestry": "Madera",
+    "fishing": "Pesca",
+    "livestock": "Ganadería"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energía Renovable",
       "Energía Eólica",
       "Servicios Energéticos"
+    ],
+    "mining": [
+      "Compañía de Minería",
+      "Grupo de Minería",
+      "Minería S.A.",
+      "Operaciones de Minería",
+      "Empresa de Minería",
+      "Emprendimientos de Minería",
+      "Recursos de Minería",
+      "Desarrollo de Minería",
+      "Servicios de Minería",
+      "Asociaciones de Minería"
+    ],
+    "oil_gas": [
+      "Compañía de Petróleo y Gas",
+      "Grupo de Petróleo y Gas",
+      "Petróleo y Gas S.A.",
+      "Operaciones de Petróleo y Gas",
+      "Empresa de Petróleo y Gas",
+      "Emprendimientos de Petróleo y Gas",
+      "Recursos de Petróleo y Gas",
+      "Desarrollo de Petróleo y Gas",
+      "Servicios de Petróleo y Gas",
+      "Asociaciones de Petróleo y Gas"
+    ],
+    "forestry": [
+      "Compañía de Madera",
+      "Grupo de Madera",
+      "Madera S.A.",
+      "Operaciones de Madera",
+      "Empresa de Madera",
+      "Emprendimientos de Madera",
+      "Recursos de Madera",
+      "Desarrollo de Madera",
+      "Servicios de Madera",
+      "Asociaciones de Madera"
+    ],
+    "fishing": [
+      "Compañía de Pesca",
+      "Grupo de Pesca",
+      "Pesca S.A.",
+      "Operaciones de Pesca",
+      "Empresa de Pesca",
+      "Emprendimientos de Pesca",
+      "Recursos de Pesca",
+      "Desarrollo de Pesca",
+      "Servicios de Pesca",
+      "Asociaciones de Pesca"
+    ],
+    "livestock": [
+      "Compañía de Ganadería",
+      "Grupo de Ganadería",
+      "Ganadería S.A.",
+      "Operaciones de Ganadería",
+      "Empresa de Ganadería",
+      "Emprendimientos de Ganadería",
+      "Recursos de Ganadería",
+      "Desarrollo de Ganadería",
+      "Servicios de Ganadería",
+      "Asociaciones de Ganadería"
     ]
   },
   "qualifiers": [

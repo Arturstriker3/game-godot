@@ -24,7 +24,12 @@
     "personal_services": "Kecantikan",
     "leisure_culture": "Kebudayaan",
     "cleaning_security_waste": "Pembersihan",
-    "energy": "Elektrik"
+    "energy": "Elektrik",
+    "mining": "Perlombongan",
+    "oil_gas": "Minyak dan Gas",
+    "forestry": "Perhutanan",
+    "fishing": "Perikanan",
+    "livestock": "Penternakan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Tenaga Angin",
       "Loji Terma",
       "Perkhidmatan Tenaga"
+    ],
+    "mining": [
+      "Syarikat Perlombongan",
+      "Kumpulan Perlombongan",
+      "Perlombongan Sdn. Bhd.",
+      "Operasi Perlombongan",
+      "Perniagaan Perlombongan",
+      "Industri Perlombongan",
+      "Sumber Perlombongan",
+      "Pembangunan Perlombongan",
+      "Perkhidmatan Perlombongan",
+      "Rakan Perlombongan"
+    ],
+    "oil_gas": [
+      "Syarikat Minyak dan Gas",
+      "Kumpulan Minyak dan Gas",
+      "Minyak dan Gas Sdn. Bhd.",
+      "Operasi Minyak dan Gas",
+      "Perniagaan Minyak dan Gas",
+      "Industri Minyak dan Gas",
+      "Sumber Minyak dan Gas",
+      "Pembangunan Minyak dan Gas",
+      "Perkhidmatan Minyak dan Gas",
+      "Rakan Minyak dan Gas"
+    ],
+    "forestry": [
+      "Syarikat Perhutanan",
+      "Kumpulan Perhutanan",
+      "Perhutanan Sdn. Bhd.",
+      "Operasi Perhutanan",
+      "Perniagaan Perhutanan",
+      "Industri Perhutanan",
+      "Sumber Perhutanan",
+      "Pembangunan Perhutanan",
+      "Perkhidmatan Perhutanan",
+      "Rakan Perhutanan"
+    ],
+    "fishing": [
+      "Syarikat Perikanan",
+      "Kumpulan Perikanan",
+      "Perikanan Sdn. Bhd.",
+      "Operasi Perikanan",
+      "Perniagaan Perikanan",
+      "Industri Perikanan",
+      "Sumber Perikanan",
+      "Pembangunan Perikanan",
+      "Perkhidmatan Perikanan",
+      "Rakan Perikanan"
+    ],
+    "livestock": [
+      "Syarikat Penternakan",
+      "Kumpulan Penternakan",
+      "Penternakan Sdn. Bhd.",
+      "Operasi Penternakan",
+      "Perniagaan Penternakan",
+      "Industri Penternakan",
+      "Sumber Penternakan",
+      "Pembangunan Penternakan",
+      "Perkhidmatan Penternakan",
+      "Rakan Penternakan"
     ]
   },
   "qualifiers": [

@@ -24,7 +24,12 @@
     "personal_services": "Bytovye uslugi",
     "leisure_culture": "Dosug",
     "cleaning_security_waste": "Uborka i okhrana",
-    "energy": "Energetika"
+    "energy": "Energetika",
+    "mining": "Gornoe delo",
+    "oil_gas": "Neft i gaz",
+    "forestry": "Lesnoe delo",
+    "fishing": "Rybnoe delo",
+    "livestock": "Zhivotnovodstvo"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Vetroenergetika",
       "Teplovaya stantsiya",
       "Energoservis"
+    ],
+    "mining": [
+      "Gornoe delo Kompaniya",
+      "Gruppa Gornoe delo",
+      "Gornoe delo OAO",
+      "Operatsii Gornoe delo",
+      "Predpriyatie Gornoe delo",
+      "Otrasli Gornoe delo",
+      "Resursy Gornoe delo",
+      "Razvitie Gornoe delo",
+      "Uslugi Gornoe delo",
+      "Partnery Gornoe delo"
+    ],
+    "oil_gas": [
+      "Neft i gaz Kompaniya",
+      "Gruppa Neft i gaz",
+      "Neft i gaz OAO",
+      "Operatsii Neft i gaz",
+      "Predpriyatie Neft i gaz",
+      "Otrasli Neft i gaz",
+      "Resursy Neft i gaz",
+      "Razvitie Neft i gaz",
+      "Uslugi Neft i gaz",
+      "Partnery Neft i gaz"
+    ],
+    "forestry": [
+      "Lesnoe delo Kompaniya",
+      "Gruppa Lesnoe delo",
+      "Lesnoe delo OAO",
+      "Operatsii Lesnoe delo",
+      "Predpriyatie Lesnoe delo",
+      "Otrasli Lesnoe delo",
+      "Resursy Lesnoe delo",
+      "Razvitie Lesnoe delo",
+      "Uslugi Lesnoe delo",
+      "Partnery Lesnoe delo"
+    ],
+    "fishing": [
+      "Rybnoe delo Kompaniya",
+      "Gruppa Rybnoe delo",
+      "Rybnoe delo OAO",
+      "Operatsii Rybnoe delo",
+      "Predpriyatie Rybnoe delo",
+      "Otrasli Rybnoe delo",
+      "Resursy Rybnoe delo",
+      "Razvitie Rybnoe delo",
+      "Uslugi Rybnoe delo",
+      "Partnery Rybnoe delo"
+    ],
+    "livestock": [
+      "Zhivotnovodstvo Kompaniya",
+      "Gruppa Zhivotnovodstvo",
+      "Zhivotnovodstvo OAO",
+      "Operatsii Zhivotnovodstvo",
+      "Predpriyatie Zhivotnovodstvo",
+      "Otrasli Zhivotnovodstvo",
+      "Resursy Zhivotnovodstvo",
+      "Razvitie Zhivotnovodstvo",
+      "Uslugi Zhivotnovodstvo",
+      "Partnery Zhivotnovodstvo"
     ]
   },
   "qualifiers": [
@@ -421,7 +486,12 @@
       "personal_services": "Бытовые услуги",
       "leisure_culture": "Досуг",
       "cleaning_security_waste": "Уборка и охрана",
-      "energy": "Энергетика"
+      "energy": "Энергетика",
+      "mining": "Горное дело",
+      "oil_gas": "Нефть и газ",
+      "forestry": "Лесное дело",
+      "fishing": "Рыбное дело",
+      "livestock": "Животноводство"
     },
     "types": {
       "retail": [
@@ -675,6 +745,66 @@
         "Ветроэнергетика",
         "Тепловая станция",
         "Энергосервис"
+      ],
+      "mining": [
+        "Горное дело Компания",
+        "Группа Горное дело",
+        "Горное дело ОАО",
+        "Операции Горное дело",
+        "Предприятие Горное дело",
+        "Отрасли Горное дело",
+        "Ресурсы Горное дело",
+        "Развитие Горное дело",
+        "Услуги Горное дело",
+        "Партнеры Горное дело"
+      ],
+      "oil_gas": [
+        "Нефть и газ Компания",
+        "Группа Нефть и газ",
+        "Нефть и газ ОАО",
+        "Операции Нефть и газ",
+        "Предприятие Нефть и газ",
+        "Отрасли Нефть и газ",
+        "Ресурсы Нефть и газ",
+        "Развитие Нефть и газ",
+        "Услуги Нефть и газ",
+        "Партнеры Нефть и газ"
+      ],
+      "forestry": [
+        "Лесное дело Компания",
+        "Группа Лесное дело",
+        "Лесное дело ОАО",
+        "Операции Лесное дело",
+        "Предприятие Лесное дело",
+        "Отрасли Лесное дело",
+        "Ресурсы Лесное дело",
+        "Развитие Лесное дело",
+        "Услуги Лесное дело",
+        "Партнеры Лесное дело"
+      ],
+      "fishing": [
+        "Рыбное дело Компания",
+        "Группа Рыбное дело",
+        "Рыбное дело ОАО",
+        "Операции Рыбное дело",
+        "Предприятие Рыбное дело",
+        "Отрасли Рыбное дело",
+        "Ресурсы Рыбное дело",
+        "Развитие Рыбное дело",
+        "Услуги Рыбное дело",
+        "Партнеры Рыбное дело"
+      ],
+      "livestock": [
+        "Животноводство Компания",
+        "Группа Животноводство",
+        "Животноводство ОАО",
+        "Операции Животноводство",
+        "Предприятие Животноводство",
+        "Отрасли Животноводство",
+        "Ресурсы Животноводство",
+        "Развитие Животноводство",
+        "Услуги Животноводство",
+        "Партнеры Животноводство"
       ]
     },
     "qualifiers": [

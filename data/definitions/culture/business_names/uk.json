@@ -24,7 +24,12 @@
     "personal_services": "Pobutovi posluhy",
     "leisure_culture": "Dozvillia",
     "cleaning_security_waste": "Prybyrannia",
-    "energy": "Enerhetyka"
+    "energy": "Enerhetyka",
+    "mining": "Hirnycha sprava",
+    "oil_gas": "Nafta i haz",
+    "forestry": "Lisove hospodarstvo",
+    "fishing": "Rybne hospodarstvo",
+    "livestock": "Tvarynnytstvo"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Vitroenerhetyka",
       "Teplova stantsiia",
       "Enerhoservis"
+    ],
+    "mining": [
+      "Hirnycha sprava Kompaniya",
+      "Hrupa Hirnycha sprava",
+      "Hirnycha sprava AT",
+      "Operatsiyi Hirnycha sprava",
+      "Pidpryyemstvo Hirnycha sprava",
+      "Haluzi Hirnycha sprava",
+      "Resursy Hirnycha sprava",
+      "Rozvytok Hirnycha sprava",
+      "Posluhy Hirnycha sprava",
+      "Partnery Hirnycha sprava"
+    ],
+    "oil_gas": [
+      "Nafta i haz Kompaniya",
+      "Hrupa Nafta i haz",
+      "Nafta i haz AT",
+      "Operatsiyi Nafta i haz",
+      "Pidpryyemstvo Nafta i haz",
+      "Haluzi Nafta i haz",
+      "Resursy Nafta i haz",
+      "Rozvytok Nafta i haz",
+      "Posluhy Nafta i haz",
+      "Partnery Nafta i haz"
+    ],
+    "forestry": [
+      "Lisove hospodarstvo Kompaniya",
+      "Hrupa Lisove hospodarstvo",
+      "Lisove hospodarstvo AT",
+      "Operatsiyi Lisove hospodarstvo",
+      "Pidpryyemstvo Lisove hospodarstvo",
+      "Haluzi Lisove hospodarstvo",
+      "Resursy Lisove hospodarstvo",
+      "Rozvytok Lisove hospodarstvo",
+      "Posluhy Lisove hospodarstvo",
+      "Partnery Lisove hospodarstvo"
+    ],
+    "fishing": [
+      "Rybne hospodarstvo Kompaniya",
+      "Hrupa Rybne hospodarstvo",
+      "Rybne hospodarstvo AT",
+      "Operatsiyi Rybne hospodarstvo",
+      "Pidpryyemstvo Rybne hospodarstvo",
+      "Haluzi Rybne hospodarstvo",
+      "Resursy Rybne hospodarstvo",
+      "Rozvytok Rybne hospodarstvo",
+      "Posluhy Rybne hospodarstvo",
+      "Partnery Rybne hospodarstvo"
+    ],
+    "livestock": [
+      "Tvarynnytstvo Kompaniya",
+      "Hrupa Tvarynnytstvo",
+      "Tvarynnytstvo AT",
+      "Operatsiyi Tvarynnytstvo",
+      "Pidpryyemstvo Tvarynnytstvo",
+      "Haluzi Tvarynnytstvo",
+      "Resursy Tvarynnytstvo",
+      "Rozvytok Tvarynnytstvo",
+      "Posluhy Tvarynnytstvo",
+      "Partnery Tvarynnytstvo"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "Побутові послуги",
       "leisure_culture": "Дозвілля",
       "cleaning_security_waste": "Прибирання",
-      "energy": "Енергетика"
+      "energy": "Енергетика",
+      "mining": "Гірнича справа",
+      "oil_gas": "Нафта і газ",
+      "forestry": "Лісове господарство",
+      "fishing": "Рибне господарство",
+      "livestock": "Тваринництво"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "Вітроенергетика",
         "Теплова станція",
         "Енергосервіс"
+      ],
+      "mining": [
+        "Гірнича справа Компанія",
+        "Група Гірнича справа",
+        "Гірнича справа АТ",
+        "Операції Гірнича справа",
+        "Підприємство Гірнича справа",
+        "Галузі Гірнича справа",
+        "Ресурси Гірнича справа",
+        "Розвиток Гірнича справа",
+        "Послуги Гірнича справа",
+        "Партнери Гірнича справа"
+      ],
+      "oil_gas": [
+        "Нафта і газ Компанія",
+        "Група Нафта і газ",
+        "Нафта і газ АТ",
+        "Операції Нафта і газ",
+        "Підприємство Нафта і газ",
+        "Галузі Нафта і газ",
+        "Ресурси Нафта і газ",
+        "Розвиток Нафта і газ",
+        "Послуги Нафта і газ",
+        "Партнери Нафта і газ"
+      ],
+      "forestry": [
+        "Лісове господарство Компанія",
+        "Група Лісове господарство",
+        "Лісове господарство АТ",
+        "Операції Лісове господарство",
+        "Підприємство Лісове господарство",
+        "Галузі Лісове господарство",
+        "Ресурси Лісове господарство",
+        "Розвиток Лісове господарство",
+        "Послуги Лісове господарство",
+        "Партнери Лісове господарство"
+      ],
+      "fishing": [
+        "Рибне господарство Компанія",
+        "Група Рибне господарство",
+        "Рибне господарство АТ",
+        "Операції Рибне господарство",
+        "Підприємство Рибне господарство",
+        "Галузі Рибне господарство",
+        "Ресурси Рибне господарство",
+        "Розвиток Рибне господарство",
+        "Послуги Рибне господарство",
+        "Партнери Рибне господарство"
+      ],
+      "livestock": [
+        "Тваринництво Компанія",
+        "Група Тваринництво",
+        "Тваринництво АТ",
+        "Операції Тваринництво",
+        "Підприємство Тваринництво",
+        "Галузі Тваринництво",
+        "Ресурси Тваринництво",
+        "Розвиток Тваринництво",
+        "Послуги Тваринництво",
+        "Партнери Тваринництво"
       ]
     },
     "qualifiers": [

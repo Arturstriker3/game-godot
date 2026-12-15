@@ -24,7 +24,12 @@
     "personal_services": "Khadamat shakhsiya",
     "leisure_culture": "Tarfih",
     "cleaning_security_waste": "Tanzif",
-    "energy": "Taqa"
+    "energy": "Taqa",
+    "mining": "Al-ta'din",
+    "oil_gas": "Al-naft wa al-ghaz",
+    "forestry": "Al-ghabat",
+    "fishing": "Al-sayd",
+    "livestock": "Al-tharwa al-haywaniyya"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Taqa riyah",
       "Mahatta harariyya",
       "Khadamat al-taqa"
+    ],
+    "mining": [
+      "Sharikat Al-ta'din",
+      "Majmu'at Al-ta'din",
+      "Al-ta'din Sh.m.m.",
+      "Amaliyyat Al-ta'din",
+      "Mu'assasat Al-ta'din",
+      "Sina'at Al-ta'din",
+      "Mawarid Al-ta'din",
+      "Tatwir Al-ta'din",
+      "Khadamat Al-ta'din",
+      "Shuraka' Al-ta'din"
+    ],
+    "oil_gas": [
+      "Sharikat Al-naft wa al-ghaz",
+      "Majmu'at Al-naft wa al-ghaz",
+      "Al-naft wa al-ghaz Sh.m.m.",
+      "Amaliyyat Al-naft wa al-ghaz",
+      "Mu'assasat Al-naft wa al-ghaz",
+      "Sina'at Al-naft wa al-ghaz",
+      "Mawarid Al-naft wa al-ghaz",
+      "Tatwir Al-naft wa al-ghaz",
+      "Khadamat Al-naft wa al-ghaz",
+      "Shuraka' Al-naft wa al-ghaz"
+    ],
+    "forestry": [
+      "Sharikat Al-ghabat",
+      "Majmu'at Al-ghabat",
+      "Al-ghabat Sh.m.m.",
+      "Amaliyyat Al-ghabat",
+      "Mu'assasat Al-ghabat",
+      "Sina'at Al-ghabat",
+      "Mawarid Al-ghabat",
+      "Tatwir Al-ghabat",
+      "Khadamat Al-ghabat",
+      "Shuraka' Al-ghabat"
+    ],
+    "fishing": [
+      "Sharikat Al-sayd",
+      "Majmu'at Al-sayd",
+      "Al-sayd Sh.m.m.",
+      "Amaliyyat Al-sayd",
+      "Mu'assasat Al-sayd",
+      "Sina'at Al-sayd",
+      "Mawarid Al-sayd",
+      "Tatwir Al-sayd",
+      "Khadamat Al-sayd",
+      "Shuraka' Al-sayd"
+    ],
+    "livestock": [
+      "Sharikat Al-tharwa al-haywaniyya",
+      "Majmu'at Al-tharwa al-haywaniyya",
+      "Al-tharwa al-haywaniyya Sh.m.m.",
+      "Amaliyyat Al-tharwa al-haywaniyya",
+      "Mu'assasat Al-tharwa al-haywaniyya",
+      "Sina'at Al-tharwa al-haywaniyya",
+      "Mawarid Al-tharwa al-haywaniyya",
+      "Tatwir Al-tharwa al-haywaniyya",
+      "Khadamat Al-tharwa al-haywaniyya",
+      "Shuraka' Al-tharwa al-haywaniyya"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "خدمات شخصية",
       "leisure_culture": "ترفيه",
       "cleaning_security_waste": "تنظيف",
-      "energy": "طاقة"
+      "energy": "طاقة",
+      "mining": "التعدين",
+      "oil_gas": "النفط والغاز",
+      "forestry": "الغابات",
+      "fishing": "الصيد",
+      "livestock": "الثروة الحيوانية"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "طاقة رياح",
         "محطة حرارية",
         "خدمات الطاقة"
+      ],
+      "mining": [
+        "شركة التعدين",
+        "مجموعة التعدين",
+        "التعدين ش.م.م.",
+        "عمليات التعدين",
+        "مؤسسة التعدين",
+        "صناعات التعدين",
+        "موارد التعدين",
+        "تطوير التعدين",
+        "خدمات التعدين",
+        "شركاء التعدين"
+      ],
+      "oil_gas": [
+        "شركة النفط والغاز",
+        "مجموعة النفط والغاز",
+        "النفط والغاز ش.م.م.",
+        "عمليات النفط والغاز",
+        "مؤسسة النفط والغاز",
+        "صناعات النفط والغاز",
+        "موارد النفط والغاز",
+        "تطوير النفط والغاز",
+        "خدمات النفط والغاز",
+        "شركاء النفط والغاز"
+      ],
+      "forestry": [
+        "شركة الغابات",
+        "مجموعة الغابات",
+        "الغابات ش.م.م.",
+        "عمليات الغابات",
+        "مؤسسة الغابات",
+        "صناعات الغابات",
+        "موارد الغابات",
+        "تطوير الغابات",
+        "خدمات الغابات",
+        "شركاء الغابات"
+      ],
+      "fishing": [
+        "شركة الصيد",
+        "مجموعة الصيد",
+        "الصيد ش.م.م.",
+        "عمليات الصيد",
+        "مؤسسة الصيد",
+        "صناعات الصيد",
+        "موارد الصيد",
+        "تطوير الصيد",
+        "خدمات الصيد",
+        "شركاء الصيد"
+      ],
+      "livestock": [
+        "شركة الثروة الحيوانية",
+        "مجموعة الثروة الحيوانية",
+        "الثروة الحيوانية ش.م.م.",
+        "عمليات الثروة الحيوانية",
+        "مؤسسة الثروة الحيوانية",
+        "صناعات الثروة الحيوانية",
+        "موارد الثروة الحيوانية",
+        "تطوير الثروة الحيوانية",
+        "خدمات الثروة الحيوانية",
+        "شركاء الثروة الحيوانية"
       ]
     },
     "qualifiers": [
