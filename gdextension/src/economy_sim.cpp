@@ -4746,6 +4746,15 @@ Dictionary EconomySim::get_region_status(const String& city_id) const {
 	out["urban_population"] = region.urban_population;
 	out["region_population"] = region.region_pop;
 	out["urban_share"] = region.urban_share;
+	// R7.0: metricas de moradia do polo urbano desta regiao (o mercado
+	// modelado; agregadas da mesma forma que a nacao, aqui com 1 cidade).
+	{
+		const std::size_t city_index = static_cast<std::size_t>(
+			city - ws_.cities.data());
+		const std::vector<HousingMetrics> single{
+			ogs::housing::metrics(ws_, city_index)};
+		write_housing_metrics(out, ogs::housing::aggregate_metrics(single));
+	}
 	// R5d: taxa do POLO URBANO com escopo EXPLÍCITO. O interior não tem estado
 	// de indústria/serviços (só o emprego primário é modelado); publicar uma
 	// taxa "do interior" seria inventar o denominador. `unemployment_scope`
@@ -9019,6 +9028,45 @@ void EconomySim::set_urban(const Dictionary& urban_land,
 	}
 }
 
+void EconomySim::write_housing_metrics(Dictionary& out,
+		const HousingMetrics& metrics) const {
+	if (!metrics.valid) {
+		out["housing_deficit_units"] = Variant();
+		out["housing_deficit_by_tier"] = Variant();
+		out["deficit_pct"] = Variant();
+		out["housing_deficit_pct"] = Variant();
+		out["shelter_unmet_people"] = Variant();
+		out["housing_price_to_income"] = Variant();
+		out["housing_construction_share"] = Variant();
+		out["housing_shelter_shortfall_units"] = Variant();
+		out["housing_stress"] = Variant();
+		out["informal_units"] = Variant();
+		return;
+	}
+	out["housing_deficit_units"] = metrics.deficit_units;
+	Array deficit_by_tier;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		deficit_by_tier.append(metrics.deficit_by_tier[tier]);
+	}
+	out["housing_deficit_by_tier"] = deficit_by_tier;
+	out["deficit_pct"] = metrics.deficit_pct;
+	out["housing_deficit_pct"] = metrics.deficit_pct;
+	if (metrics.shelter_unmet_available) {
+		out["shelter_unmet_people"] = metrics.shelter_unmet_people;
+	} else {
+		out["shelter_unmet_people"] = Variant();
+	}
+	Array price_to_income;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		price_to_income.append(metrics.price_to_income[tier]);
+	}
+	out["housing_price_to_income"] = price_to_income;
+	out["housing_construction_share"] = metrics.construction_share;
+	out["housing_shelter_shortfall_units"] = metrics.shelter_shortfall_units;
+	out["housing_stress"] = metrics.housing_stress;
+	out["informal_units"] = metrics.informal_units;
+}
+
 Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	const std::lock_guard<std::recursive_mutex> lock(mutex_);
 	Dictionary out;
@@ -9211,6 +9259,8 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	out["zone_usage"] = zone_usage;
 	out["zone_occupancy"] = zone_occupancy;
 	out["zone_demand"] = zone_demand;
+	// R7.0: metricas derivadas de deficit/abrigo/preco-renda/construcao.
+	write_housing_metrics(out, ogs::housing::metrics(ws_, index));
 	return out;
 }
 

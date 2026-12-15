@@ -1019,6 +1019,128 @@ BlockWorld::BlockWorld(const std::string& fixture) {
 		}
 	}
 
+	// 13e2. Moradia urbana declarada (opcional, R7.0). O bloco `housing` do
+	// topo e' estado de TESTE do nucleo de moradia: alimenta CityHousing com
+	// formulas fechadas e, opcionalmente, os insumos de Pop usados nas
+	// metricas derivadas (renda disponivel, quintis e aluguel pago/faturado).
+	// Sem a chave, nenhuma fixture anterior muda.
+	const save::Value& housing_state = field(root, "housing");
+	if (housing_state.get_type() == save::Value::DICTIONARY) {
+		if (ws.housing.size() < ws.cities.size()) {
+			ws.housing.resize(ws.cities.size());
+		}
+		const std::string city_id = text(housing_state, "city",
+			ws.cities.empty() ? std::string() : ws.cities.front().id);
+		std::size_t target = ws.cities.size();
+		for (std::size_t index = 0; index < ws.cities.size(); ++index) {
+			if (ws.cities[index].id == city_id) {
+				target = index;
+				break;
+			}
+		}
+		if (target < ws.cities.size()) {
+			CityHousing& house = ws.housing[target];
+			City& city = ws.cities[target];
+			house.condition = number(housing_state, "condition",
+				house.condition);
+			house.households = number(housing_state, "households",
+				house.households);
+			house.pop_anchor = number(housing_state, "pop_anchor",
+				house.pop_anchor);
+			house.informal_units = number(housing_state, "informal_units",
+				house.informal_units);
+			house.rent_anchored = flag(housing_state, "rent_anchored",
+				house.rent_anchored);
+			house.housing_stress = number(housing_state, "housing_stress",
+				house.housing_stress);
+			house.rent_paid_today = number(housing_state, "rent_paid_today",
+				house.rent_paid_today);
+			house.rent_burden = number(housing_state, "rent_burden",
+				house.rent_burden);
+			const auto read_row = [&housing_state](const char* key,
+					double* out, int count) {
+				const save::Value& list = field(housing_state, key);
+				const int slots = std::min(count, list.size());
+				for (int slot = 0; slot < slots; ++slot) {
+					out[slot] = double(list[slot]);
+				}
+			};
+			read_row("owner_share", house.owner_share, OWNER_COUNT);
+			read_row("rent", house.rent, TIER_COUNT);
+			read_row("price", house.price, TIER_COUNT);
+			read_row("vacancy", house.vacancy, TIER_COUNT);
+			read_row("households_by_tier", house.households_by_tier,
+				TIER_COUNT);
+			read_row("rent_cap_ratio", house.rent_cap_ratio, TIER_COUNT);
+			const save::Value& units = field(housing_state, "units");
+			for (int density = 0; density < DENSITY_COUNT; ++density) {
+				if (density >= units.size()) {
+					break;
+				}
+				const save::Value& row = units[density];
+				for (int tier = 0; tier < TIER_COUNT; ++tier) {
+					if (tier < row.size()) {
+						house.units[density][tier] = double(row[tier]);
+					}
+				}
+			}
+			const save::Value& tenure = field(housing_state, "tenure");
+			for (int tier = 0; tier < TIER_COUNT; ++tier) {
+				if (tier >= tenure.size()) {
+					break;
+				}
+				const save::Value& row = tenure[tier];
+				for (int kind = 0; kind < TENURE_COUNT; ++kind) {
+					if (kind < row.size()) {
+						house.tenure[tier][kind] = double(row[kind]);
+					}
+				}
+			}
+			const save::Value& pop_state = field(housing_state, "pop");
+			if (pop_state.get_type() == save::Value::DICTIONARY) {
+				city.pop.disposable = ogs::port_to_money(money_units(
+					pop_state, "disposable",
+					ogs::port_to_double(city.pop.disposable)));
+				const save::Value& people_list =
+					field(pop_state, "stratum_people");
+				for (int s = 0; s < kIncomeStrata
+						&& s < people_list.size(); ++s) {
+					city.pop.stratum_people[s] = double(people_list[s]);
+				}
+				const save::Value& paid_list =
+					field(pop_state, "stratum_rent_paid");
+				for (int s = 0; s < kIncomeStrata
+						&& s < paid_list.size(); ++s) {
+					city.pop.stratum_rent_paid[s] = double(paid_list[s]);
+				}
+				const save::Value& bill_list =
+					field(pop_state, "stratum_rent_bill");
+				for (int s = 0; s < kIncomeStrata
+						&& s < bill_list.size(); ++s) {
+					city.pop.stratum_rent_bill[s] = double(bill_list[s]);
+				}
+				if (flag(pop_state, "strata_ready", false)) {
+					city.pop.strata_ready = true;
+				}
+			}
+			const save::Value& rework = field(housing_state, "rework");
+			if (rework.get_type() == save::Value::DICTIONARY
+					&& flag(rework, "maslow", false)) {
+				PeopleRework flags = ws.people_rework;
+				flags.maslow = true;
+				for (int level = 0; level < 3; ++level) {
+					flags.maslow_elasticity[level] =
+						kMaslowElasticity[level];
+					flags.maslow_income_exponent[level] =
+						kMaslowIncomeExponent[level];
+				}
+				flags.maslow_elasticity_valid = true;
+				flags.maslow_income_exponent_valid = true;
+				core.set_people_rework(flags);
+			}
+		}
+	}
+
 	// 13f. Consumo declarado (opcional, F7.2 / B2). O bloco `consumption` e'
 	// estado de TESTE do bloco de consumo: as flags de pessoas (Maslow +
 	// coortes) entram pelo mesmo setter do jogo (`set_people_rework`), a

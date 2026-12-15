@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <vector>
 // §19 (W3) — MERCADO DE MORADIA. C++ puro (só STL), nada de godot_cpp.
 //
 // A lógica roda UMA vez por tick em `sim/housing.cpp` (SimCore::phase_housing),
@@ -38,6 +39,7 @@ namespace ogs {
 
 struct WorldState;
 struct ConstructionProject;
+struct HousingMetrics;
 class SimCore;
 
 // Dono da obra de moradia — vai em `ConstructionProject::housing_owner`
@@ -94,6 +96,18 @@ bool start_social_housing(WorldState& ws, SimCore& core, std::size_t city_index,
 // GOVERNMENT (comportamento atual do W3).
 void apply_completed_project(WorldState& ws,
 	const ConstructionProject& project);
+
+// R7.0: metricas derivadas de deficit/abrigo/preco-renda/participacao da
+// construcao (docs/economy/housing_r7.md secao 4.1). Funcao PURA: le o
+// WorldState e nao muta nada; nao roda no tick nem altera save/trajetoria.
+// Cidade sem dado urbano (indice fora de `ws.housing` ou estoque zero) devolve
+// `valid=false` (ausencia explicita no status).
+HousingMetrics metrics(const WorldState& ws, std::size_t city_index);
+
+// Agrega metricas validas por nacao/regiao (somas de fluxo/estoque e medias
+// ponderadas declaradas: preco/renda por estoque do tier; estresse por
+// domicilios; participacao da construcao por capacidade).
+HousingMetrics aggregate_metrics(const std::vector<HousingMetrics>& list);
 
 } // namespace housing
 

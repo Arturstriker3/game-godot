@@ -14,6 +14,12 @@ const NEEDS_PATH := "res://data/definitions/economy/needs.json"
 const DAYS := 20
 const MONEY_EPSILON := 0.5
 const EPSILON := 0.001
+const HOUSING_METRIC_KEYS := [
+	"housing_deficit_units", "housing_deficit_by_tier", "deficit_pct",
+	"housing_deficit_pct", "shelter_unmet_people",
+	"housing_price_to_income", "housing_construction_share",
+	"housing_shelter_shortfall_units", "housing_stress", "informal_units",
+]
 
 const AGRIA_CENTER := Vector2(2532.6, 571.4)
 const PORTUS_CENTER := Vector2(2560.4, 543.8)
@@ -116,6 +122,7 @@ func _test_economy() -> void:
 
 	var status: Dictionary = sim.get_status()
 	_check_status_contract(status)
+	_check_housing_schema(sim, status)
 	_check_building_resources(sim, status)
 
 	var money_initial := float(status["money_total"])
@@ -153,6 +160,34 @@ func _check_status_contract(status: Dictionary) -> void:
 		for field in ["imported", "exported", "import_value", "export_value"]:
 			if Array(city.get(field, [])).size() != _expected_products:
 				_fail("%s: %s ausente no status" % [city.get("id", "?"), field])
+
+
+## R7.0: schema das metricas derivadas de moradia por nacao/cidade/regiao.
+## Sem dado urbano, o status publica `null` explicito (nunca numero inventado).
+func _check_housing_schema(sim, status: Dictionary) -> void:
+	var nations: Array = status.get("nations", [])
+	if nations.is_empty():
+		_fail("moradia: status sem bloco nations")
+	for nation in nations:
+		for key in HOUSING_METRIC_KEYS:
+			if not nation.has(key):
+				_fail("moradia: nacao sem chave %s" % key)
+			elif nation[key] != null:
+				_fail("moradia: nacao %s.%s deveria ser null sem dado urbano" % [
+					nation.get("tag", "?"), key])
+	for city in status.get("cities", []):
+		var city_id := String(city.get("id", ""))
+		var urban: Dictionary = sim.get_urban_city(city_id)
+		if urban.is_empty():
+			continue  # ausencia declarada (cidade sem dado urbano)
+		for key in HOUSING_METRIC_KEYS:
+			if not urban.has(key):
+				_fail("moradia: cidade %s sem chave %s" % [city_id, key])
+		var region: Dictionary = sim.get_region_status(city_id)
+		if not region.is_empty():
+			for key in HOUSING_METRIC_KEYS:
+				if not region.has(key):
+					_fail("moradia: regiao %s sem chave %s" % [city_id, key])
 
 
 func _check_building_resources(sim, status: Dictionary) -> void:

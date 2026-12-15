@@ -2073,6 +2073,10 @@ private:
 	 */
 	void fill_city_status(std::size_t city_index, StatusCitySlot& slot,
 		double in_transit, bool heavy) const;
+	// R7.0: publica as metricas derivadas de moradia (cidade/regiao/nacao).
+	// Só leitura; ausencia vira `null` explicito nas chaves.
+	void write_housing_metrics(Dictionary& out,
+		const HousingMetrics& metrics) const;
 	/**
 	 * Preenche os sinais leves por cidade (S7-c): mercados (7 campos), POP
 	 * (5 escalares) e incumbentes por grupo, em arrays planos indexados por

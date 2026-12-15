@@ -8,6 +8,12 @@ const DAYS := 30
 const SHOCK_DAYS := 10
 const MONEY_EPSILON := 0.5
 const STOCK_EPSILON := 0.001
+const HOUSING_METRIC_KEYS := [
+	"housing_deficit_units", "housing_deficit_by_tier", "deficit_pct",
+	"housing_deficit_pct", "shelter_unmet_people",
+	"housing_price_to_income", "housing_construction_share",
+	"housing_shelter_shortfall_units", "housing_stress", "informal_units",
+]
 
 var _failures: Array[String] = []
 
@@ -17,6 +23,7 @@ func _init() -> void:
 	sim.initialize_scenario()
 
 	var initial: Dictionary = sim.get_status()
+	_check_housing_schema(sim, initial)
 	# Isola o choque de preço da renda externa. `kDemoExternalIncomePerCapita`
 	# (0,012/pessoa/dia) é um fluxo do resto do mundo que, desde a renda por PIB
 	# PPP (§20), não é gasto em serviços: em AGRIA/PORTUS ele soma mais por dia
@@ -72,6 +79,35 @@ func _init() -> void:
 		for failure in _failures:
 			print(" - " + failure)
 		quit(1)
+
+
+## R7.0: metricas derivadas de moradia no status (schema e ausencia honesta).
+## O cenario sintetico nao tem dado urbano: nacao publica null explicito e
+## get_urban_city/get_region_status ficam vazios (nada inventado).
+func _check_housing_schema(sim, status: Dictionary) -> void:
+	var nations: Array = status.get("nations", [])
+	if nations.is_empty():
+		_failures.append("moradia: status sem bloco nations")
+	for nation in nations:
+		for key in HOUSING_METRIC_KEYS:
+			if not nation.has(key):
+				_failures.append("moradia: nacao sem chave %s" % key)
+			elif nation[key] != null:
+				_failures.append("moradia: nacao %s.%s deveria ser null sem dado urbano" % [
+					nation.get("tag", "?"), key])
+	for city in status.get("cities", []):
+		var city_id := String(city.get("id", ""))
+		var urban: Dictionary = sim.get_urban_city(city_id)
+		if urban.is_empty():
+			continue
+		for key in HOUSING_METRIC_KEYS:
+			if not urban.has(key):
+				_failures.append("moradia: cidade %s sem chave %s" % [city_id, key])
+		var region: Dictionary = sim.get_region_status(city_id)
+		if not region.is_empty():
+			for key in HOUSING_METRIC_KEYS:
+				if not region.has(key):
+					_failures.append("moradia: regiao %s sem chave %s" % [city_id, key])
 
 
 func _check_conservation(sim, status: Dictionary, money_initial: float,
