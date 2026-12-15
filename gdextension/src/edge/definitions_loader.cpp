@@ -1078,6 +1078,10 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 				"rework.housing_credit: flag tratada como desligada");
 		}
 	}
+	// R8.0 (rework.fleet_diag, default false): diagnostico de leitura da frota
+	// real x derivada no status (docs/economy/fleet_r8.md secao 5). Nao escreve
+	// estado, save nem dinheiro; OFF nao cria chave nova no status.
+	ws_.fleet_diag = bool(values.get("fleet_diag", false));
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2058,6 +2062,10 @@ Dictionary EconomySim::get_rework_params() const {
 				String(ws_.housing_supply_config_error.c_str());
 		}
 		out["housing_supply"] = housing_supply;
+	}
+	// R8.0 (rework.fleet_diag): so aparece com a flag ON (OFF sem chave nova).
+	if (ws_.fleet_diag) {
+		out["fleet_diag"] = true;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

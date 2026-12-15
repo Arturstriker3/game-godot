@@ -24,6 +24,7 @@ func _init() -> void:
 
 	var initial: Dictionary = sim.get_status()
 	_check_housing_schema(sim, initial)
+	_check_fleet_diag(sim, initial)
 	# Isola o choque de preço da renda externa. `kDemoExternalIncomePerCapita`
 	# (0,012/pessoa/dia) é um fluxo do resto do mundo que, desde a renda por PIB
 	# PPP (§20), não é gasto em serviços: em AGRIA/PORTUS ele soma mais por dia
@@ -108,6 +109,47 @@ func _check_housing_schema(sim, status: Dictionary) -> void:
 			for key in HOUSING_METRIC_KEYS:
 				if not region.has(key):
 					_failures.append("moradia: regiao %s sem chave %s" % [city_id, key])
+
+
+## R8.0: `fleet_diag` e' aditivo SO com rework.fleet_diag ON. O status do
+## mundo principal (OFF) nao pode ter a chave; um mundo proprio com a flag ON
+## publica o bloco de leitura com as chaves derivadas.
+func _check_fleet_diag(_sim, status: Dictionary) -> void:
+	if status.has("fleet_diag"):
+		_failures.append("fleet_diag: chave presente com a flag OFF")
+	var diag_sim = EconomySim.new()
+	diag_sim.initialize_scenario()
+	if not diag_sim.has_method("set_rework_params"):
+		_failures.append("fleet_diag: DLL sem set_rework_params")
+		return
+	diag_sim.set_rework_params({"fleet_diag": true})
+	var diag_status: Dictionary = diag_sim.get_status()
+	if not diag_status.has("fleet_diag"):
+		_failures.append("fleet_diag: chave ausente com a flag ON")
+		return
+	var block: Dictionary = diag_status["fleet_diag"]
+	for key: String in ["cargo_class_source", "air_legs_emitted", "air_status",
+			"freight_paid_to_origin_total", "freight_lots_by_mode_class",
+			"nations", "groups"]:
+		if not block.has(key):
+			_failures.append("fleet_diag: chave '%s' ausente" % key)
+	if String(block.get("cargo_class_source", "")) != "missing":
+		_failures.append("fleet_diag: cargo_class_source deveria ser 'missing'")
+	if int(block.get("air_legs_emitted", -1)) != 0:
+		_failures.append("fleet_diag: air_legs_emitted deveria ser 0")
+	var nations: Dictionary = block.get("nations", {})
+	if not nations.has("DEMO"):
+		_failures.append("fleet_diag: nacao DEMO ausente")
+	else:
+		var row: Dictionary = nations["DEMO"]
+		for key: String in ["fleet_vehicles_by_mode",
+				"fleet_capacity_tons_day_by_mode", "fleet_derived_vs_owned",
+				"candidate_groups"]:
+			if not row.has(key):
+				_failures.append("fleet_diag: DEMO sem chave '%s'" % key)
+		if float(row.get("fleet_derived_vs_owned", {}).get(
+				"owned_vehicles", -1.0)) != 0.0:
+			_failures.append("fleet_diag: owned_vehicles deveria ser 0")
 
 
 func _check_conservation(sim, status: Dictionary, money_initial: float,

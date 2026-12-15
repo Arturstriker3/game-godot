@@ -50,6 +50,7 @@ add_library(opengs_sim STATIC
     src/sim/blocks/logistics/fleets.cpp
     src/sim/blocks/logistics/freight.cpp
     src/sim/blocks/logistics/ports.cpp
+    src/sim/fleet_diag.cpp
     src/sim/blocks/market/trade.cpp
     src/sim/blocks/market/b2b.cpp
     src/sim/blocks/market/arbitrage.cpp
@@ -319,6 +320,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_housing.cpp
         tests/test_housing_credit.cpp
         tests/test_housing_supply.cpp
+        tests/test_fleet_diag.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

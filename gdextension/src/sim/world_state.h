@@ -2021,6 +2021,11 @@ struct WorldState {
 	// OFF mantem construcao, social e migracao byte a byte como antes.
 	bool housing_supply = false;
 	std::string housing_supply_config_error;
+	// R8.0 (rework.fleet_diag, default false): diagnostico SO LEITURA da frota
+	// real x derivada (docs/economy/fleet_r8.md secao 5). Publicado no status
+	// SO com a flag ON; nenhuma escrita de estado, save ou dinheiro. OFF mantem
+	// status/save/digest byte a byte como antes.
+	bool fleet_diag = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

@@ -2088,6 +2088,10 @@ private:
 	// OFF nao cria chave alguma (ausencia, nao zero). ON sem dado => `null`.
 	void write_housing_market(Dictionary& out,
 		const ogs::housing::HousingMarketMetrics& market) const;
+	// R8.0 (rework.fleet_diag): diagnostico SO LEITURA da frota real x derivada,
+	// dono candidato (grupos), classe de carga, frete atual x dono real e lotes
+	// por modal/classe. Publicado no status SO com a flag ON; zero escrita.
+	Dictionary build_fleet_diag() const;
 	/**
 	 * Preenche os sinais leves por cidade (S7-c): mercados (7 campos), POP
 	 * (5 escalares) e incumbentes por grupo, em arrays planos indexados por
