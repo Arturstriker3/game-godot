@@ -773,6 +773,12 @@ Cada leva tem flag propria em `data/definitions/economy/rework.json`
   (mesmas flags, so `housing_supply` difere; OFF e bit-identico ao pin), mas o
   gate nao mede diretamente emprego/renda por nacao: o mecanismo e atribuido
   por eliminacao e leitura do caminho de pagamento.
+- **Pendencia do gate 365 d (spec secao 8/9):** gate 365 d NAO executado nesta
+  leva (modo leve); antes de recalibrar, rodar 365 d ON e revisar estoque
+  liquido, `kHousingReplacementShare`, limiar POPULAR 0,05
+  (`kHousingSlumShortage`, secao 6.2.2 — regra nao disparou em 90 d com max
+  0,0113) e limiar social 0,50; mudancas de limiar sao decisao de gate separada
+  (secao 6.2.6).
 
 **Arquivos esperados (por leva):** `gdextension/src/sim/housing.{h,cpp}`,
 `urban_types.h`, `sim_types.h`, `sim_constants.h`, `blocks/money/bank_credit.cpp`,
