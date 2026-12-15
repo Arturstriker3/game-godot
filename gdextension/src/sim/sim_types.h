@@ -965,6 +965,12 @@ struct WorldState;
 		double stratum_service_spend[kIncomeStrata] = {};
 		double stratum_rent_paid[kIncomeStrata] = {};
 		double stratum_rent_bill[kIncomeStrata] = {};
+		// R7.3 (secao 5.2): parcela hipotecaria devida/paga no dia por
+		// quintil (mesma regra diaria do aluguel; derivado, nao vai ao save).
+		// O historico de credito (update_credit_history) combina as duas
+		// obrigacoes do dia quando existirem.
+		double stratum_mortgage_paid[kIncomeStrata] = {};
+		double stratum_mortgage_bill[kIncomeStrata] = {};
 		// R7.1 (save v49, aditivo): historico de credito do tomador por quintil
 		// (double 0..1, 0.5 = "sem historico" neutro). EMA diaria H=90 de dias
 		// em dia com o aluguel SO com `rework.housing_rating` ON; OFF mantem o

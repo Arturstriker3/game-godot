@@ -2186,6 +2186,10 @@ struct WorldState {
 	int bank_seasonal_credit_lead_days = 0;         // 0 = default 10
 	double bank_seasonal_credit_revenue_share = 0.0; // 0 = default 0,5
 	int bank_seasonal_credit_max_per_nation_day = 0; // 0 = default 24
+	// R7.3 (secao 5.1-E8): limites anti-explosao do perfil hipotecario
+	// (espelho de bank_credit.json; 0 = default de sim/bank.h).
+	int bank_housing_credit_max_per_nation_day = 0;   // 0 = default 8
+	double bank_housing_credit_max_share_of_loans = 0.0; // 0 = default 0,30
 	// R2a (rework.banks): bloco de politica e o dado do seed por nacao. Sem
 	// `banks_rework.enabled` nenhuma chave nova entra no save e nenhuma soma
 	// muda (OFF bit a bit).

@@ -404,7 +404,7 @@ void SimCore::phase_credit() {
 	// A execução do calote NÃO entra: trocar depósito por caixa do banco não
 	// muda o `money_total` (bug de conservação corrigido na F0/t153).
 	double bank_money_delta = 0.0;
-	bank::phase(ws_, &bank_money_delta);
+	bank::phase(ws_, &bank_money_delta, this);
 	ws_.bank_money_today += bank_money_delta;
 }
 

@@ -794,7 +794,7 @@ TEST_CASE("save/dinheiro: carimbo de cada folha do documento == storage do manif
 }
 
 TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c)") {
-	// O manifesto declara 92 folhas `units`/`integer`/`bool`; nenhuma delas
+	// O manifesto declara 93 folhas `units`/`integer`/`bool`; nenhuma delas
 	// pode ser escrita por `money_to_save` (o teste estatico acima ja cobre os
 	// call sites; aqui a contagem fica explicita para o manifesto nao virar
 	// "tudo ticks" sem migracao). Eram 94 antes de D-141: `projects[*].reserved`
@@ -813,8 +813,12 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 	// §13 (R6): +7 folhas `ticks` do credito de safra (crisis/grupos/cidade).
 	// R7.3 etapa 1: +2 folhas `ticks` (housing[*].dry_sale_value /
 	// rent_redirected, estatisticas da venda a vista e do aluguel redirecionado).
-	CHECK(ticks == 92);
-	CHECK(stats == 92);
+	// R7.3 etapa 2: +7 folhas `ticks` (contrato hipotecario principal/arrears e
+	// estatisticas credit_down_payments/credit_principal_created/
+	// credit_interest_paid/credit_principal_paid/credit_arrears_added) +1
+	// `integer` (housing[*].loans[*].interest_carry, carry de juro).
+	CHECK(ticks == 99);
+	CHECK(stats == 93);
 }
 
 

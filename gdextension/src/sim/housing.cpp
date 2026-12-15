@@ -22,6 +22,7 @@
 // resultado é idêntico com threads=1 e 8 (a fase nem usa o pool).
 #include "sim_core.h"
 
+#include "bank.h"
 #include "housing.h"
 
 #include "profiling.h"
@@ -97,27 +98,6 @@ inline void market_prices(const ogs::CityHousing& house, double deficit_pct,
 	}
 }
 
-// R7.3 (save v50, aditivo): posse por unidade/tier. Ausente no load v49/v48
-// (ou em fixture antiga) = default "tudo FIRM" (sem estado R7.3): todas as
-// unidades do tier ficam com dono FIRM e households/government zerados.
-inline void ensure_owner_units(ogs::CityHousing& house) {
-	double total = 0.0;
-	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
-		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
-			total += safe_nonneg(house.owner_units[tier][owner]);
-		}
-	}
-	if (total > 1e-9) {
-		return;
-	}
-	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
-		for (int owner = 0; owner < ogs::OWNER_COUNT; ++owner) {
-			house.owner_units[tier][owner] = 0.0;
-		}
-		house.owner_units[tier][ogs::OWNER_FIRM] = tier_units(house, tier);
-	}
-}
-
 } // namespace
 
 namespace ogs {
@@ -134,6 +114,9 @@ void SimCore::phase_housing() {
 		return;
 	}
 	OGS_SIM_ZONE(kPhaseHousing);
+	// R7.3: queima de M1 do servico hipotecario (soma em ticks; registrada
+	// uma vez no fim da fase, como o delta bancario da fase de credito).
+	Money housing_service_delta{};
 
 	for (std::size_t city_index = 0; city_index < ws_.cities.size();
 			++city_index) {
@@ -400,6 +383,7 @@ void SimCore::phase_housing() {
 		// unidade no mesmo dia e o rateio de owner_share ja sair coerente.
 		if (month_close && ws_.housing_credit) {
 			housing::cash_sales_month(ws_, *this, city_index);
+			bank::originate_housing_month(ws_, *this, city_index);
 		}
 
 		// --- 5. Pagamento do aluguel ---------------------------------------
@@ -522,13 +506,25 @@ void SimCore::phase_housing() {
 			house.rent_paid_month += paid;
 		}
 
+		// --- 5a. R7.3: servico diario do perfil hipotecario ---------------
+		// Depois do aluguel (comida > aluguel > hipoteca, I9) e antes do
+		// historico de credito (5b le a parcela paga/devida do dia). A fase
+		// bancaria (`bank::phase`) tambem chama o servico; a guarda
+		// `service_day` torna a chamada idempotente no mesmo dia.
+		bool housing_serviced = false;
+		if (ws_.housing_credit) {
+			housing_serviced = bank::service_housing_loans_city(ws_, *this,
+				city_index, &housing_service_delta);
+		}
+
 		// --- 5b. R7.1: historico de credito do tomador (EMA H=90) -----------
 		// Cosmetico (nao cria nem move Money): le o aluguel efetivamente pago
 		// (`stratum_rent_paid`) contra a obrigacao reservada do dia
 		// (`stratum_rent_bill`, preenchida em income.cpp). SO roda com
 		// `rework.housing_rating` ON; OFF deixa o campo em 0.5 e o mundo
 		// continua byte a byte.
-		if (ws_.housing_rating) {
+		if (ws_.housing_rating
+				&& (!ws_.housing_credit || housing_serviced)) {
 			housing::update_credit_history(pop);
 		}
 
@@ -642,12 +638,105 @@ void SimCore::phase_housing() {
 		house.housing_stress = safe_unit(
 			popular_shortage + burden_excess * 2.0);
 	}
+	if (housing_service_delta.ticks != 0) {
+		ws_.bank_money_today += port_to_double(housing_service_delta);
+	}
 }
 
 // ------------------------------------------------------------------
 // Moradia na fila única §15 (kind CONSTRUCTION_HOUSING).
 // ------------------------------------------------------------------
 namespace housing {
+
+// R7.3 (save v50, aditivo): posse por unidade/tier. Ausente no load v49/v48
+// (ou em fixture antiga) = default "tudo FIRM" (sem estado R7.3): todas as
+// unidades do tier ficam com dono FIRM e households/government zerados.
+void ensure_owner_units(CityHousing& house) {
+	double total = 0.0;
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+			total += safe_nonneg(house.owner_units[tier][owner]);
+		}
+	}
+	if (total > 1e-9) {
+		return;
+	}
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+			house.owner_units[tier][owner] = 0.0;
+		}
+		house.owner_units[tier][OWNER_FIRM] = tier_units(house, tier);
+	}
+}
+
+void apply_sale_transfer(WorldState& ws, std::size_t city_index, int stratum,
+		int tier, double units) {
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return;
+	}
+	City& city = ws.cities[city_index];
+	CityHousing& house = ws.housing[city_index];
+	Pop& pop = city.pop;
+	const double stock_total = stock_units(house);
+	if (stock_total <= 0.0) {
+		return;
+	}
+	ensure_owner_units(house);
+	const double moved = std::max(0.0, units);
+	if (moved <= 0.0) {
+		return;
+	}
+	// Posse por unidade/tier: a unidade sai de FIRM para HOUSEHOLD.
+	house.owner_units[tier][OWNER_FIRM] = std::max(0.0,
+		safe_nonneg(house.owner_units[tier][OWNER_FIRM]) - moved);
+	house.owner_units[tier][OWNER_HOUSEHOLD] =
+		safe_nonneg(house.owner_units[tier][OWNER_HOUSEHOLD]) + moved;
+	// owner_share global recomputado em unidades (como
+	// apply_completed_project): a fracao comprada sai de FIRM e vai para
+	// HOUSEHOLD, com a soma renormalizada para 1 (soma-zero no rateio).
+	double previous[OWNER_COUNT] = {};
+	double previous_sum = 0.0;
+	for (int i = 0; i < OWNER_COUNT; ++i) {
+		previous[i] = safe_unit(house.owner_share[i]);
+		previous_sum += previous[i];
+	}
+	double units_by_owner[OWNER_COUNT] = {};
+	if (previous_sum > 1e-9) {
+		for (int i = 0; i < OWNER_COUNT; ++i) {
+			units_by_owner[i] = previous[i] / previous_sum * stock_total;
+		}
+	} else {
+		units_by_owner[OWNER_HOUSEHOLD] = stock_total;
+	}
+	const double move_units = std::min(moved,
+		safe_nonneg(units_by_owner[OWNER_FIRM]));
+	units_by_owner[OWNER_FIRM] -= move_units;
+	units_by_owner[OWNER_HOUSEHOLD] += move_units;
+	for (int i = 0; i < OWNER_COUNT; ++i) {
+		house.owner_share[i] = std::clamp(
+			safe_nonneg(units_by_owner[i]) / std::max(1e-9, stock_total),
+			0.0, 1.0);
+	}
+	// Tenure: `house.tenure[tier][RENT]` cede a `[OWN]` na fracao comprada
+	// e `pop.stratum_tenure[stratum][RENT]` cede a `[OWN]` na mesma fracao.
+	const double tier_stock = std::max(1e-9, tier_units(house, tier));
+	const double delta = moved / tier_stock;
+	const double tier_rent = safe_unit(house.tenure[tier][TENURE_RENT]);
+	const double tier_move = std::min(delta, tier_rent);
+	house.tenure[tier][TENURE_RENT] =
+		std::max(0.0, tier_rent - tier_move);
+	house.tenure[tier][TENURE_OWN] = std::clamp(
+		safe_unit(house.tenure[tier][TENURE_OWN]) + tier_move, 0.0, 1.0);
+	const double stratum_rent = safe_unit(
+		pop.stratum_tenure[stratum][TENURE_RENT]);
+	const double stratum_move = std::min(tier_move, stratum_rent);
+	pop.stratum_tenure[stratum][TENURE_RENT] =
+		std::max(0.0, stratum_rent - stratum_move);
+	pop.stratum_tenure[stratum][TENURE_OWN] = std::clamp(
+		safe_unit(pop.stratum_tenure[stratum][TENURE_OWN]) + stratum_move,
+		0.0, 1.0);
+}
 
 // R7.0: metricas derivadas (leitura pura; docs/economy/housing_r7.md 4.1).
 HousingMetrics metrics(const WorldState& ws, std::size_t city_index) {
@@ -916,11 +1005,15 @@ void update_credit_history(Pop& pop) {
 		return;
 	}
 	for (int s = 0; s < kIncomeStrata; ++s) {
-		const double bill = safe_nonneg(pop.stratum_rent_bill[s]);
+		// R7.3: a obrigacao do dia soma aluguel e parcela hipotecaria (quando
+		// o quintil e' inquilino e proprietario financiado ao mesmo tempo).
+		const double bill = safe_nonneg(pop.stratum_rent_bill[s])
+			+ safe_nonneg(pop.stratum_mortgage_bill[s]);
 		if (bill <= 1e-9) {
 			continue;  // sem obrigacao reservada hoje: historico nao muda
 		}
-		const double paid = safe_nonneg(pop.stratum_rent_paid[s]);
+		const double paid = safe_nonneg(pop.stratum_rent_paid[s])
+			+ safe_nonneg(pop.stratum_mortgage_paid[s]);
 		const double on_time = std::clamp(paid / bill, 0.0, 1.0);
 		double& history = pop.stratum_credit_history[s];
 		const double current = std::isfinite(history)
@@ -1181,6 +1274,9 @@ int cash_sales_month(WorldState& ws, SimCore& core, std::size_t city_index) {
 		if (tenure_rent <= 1e-9) {
 			continue;  // so quem aluga compra (sem segunda casa)
 		}
+		if (house.last_purchase_day[s] == ws.day) {
+			continue;  // uma unidade por comprador-por-mes
+		}
 		const int tier = std::clamp(
 			kHousingTierOfQuintil[s], 0, TIER_COUNT - 1);
 		if (safe_nonneg(house.owner_units[tier][OWNER_FIRM]) + 1e-9
@@ -1213,56 +1309,10 @@ int cash_sales_month(WorldState& ws, SimCore& core, std::size_t city_index) {
 		city.firm_receive_money(paid);
 		house.dry_sales += 1;
 		house.dry_sale_value += paid;
-		// Posse por unidade/tier: a unidade sai de FIRM para HOUSEHOLD.
-		const double moved = kHousingDrySaleUnits;
-		house.owner_units[tier][OWNER_FIRM] = std::max(0.0,
-			safe_nonneg(house.owner_units[tier][OWNER_FIRM]) - moved);
-		house.owner_units[tier][OWNER_HOUSEHOLD] =
-			safe_nonneg(house.owner_units[tier][OWNER_HOUSEHOLD]) + moved;
-		// owner_share global recomputado em unidades (como
-		// apply_completed_project): a fracao comprada sai de FIRM e vai para
-		// HOUSEHOLD, com a soma renormalizada para 1 (soma-zero no rateio).
-		double previous[OWNER_COUNT] = {};
-		double previous_sum = 0.0;
-		for (int i = 0; i < OWNER_COUNT; ++i) {
-			previous[i] = safe_unit(house.owner_share[i]);
-			previous_sum += previous[i];
-		}
-		double units_by_owner[OWNER_COUNT] = {};
-		if (previous_sum > 1e-9) {
-			for (int i = 0; i < OWNER_COUNT; ++i) {
-				units_by_owner[i] = previous[i] / previous_sum * stock_total;
-			}
-		} else {
-			units_by_owner[OWNER_HOUSEHOLD] = stock_total;
-		}
-		const double move_units = std::min(moved,
-			safe_nonneg(units_by_owner[OWNER_FIRM]));
-		units_by_owner[OWNER_FIRM] -= move_units;
-		units_by_owner[OWNER_HOUSEHOLD] += move_units;
-		for (int i = 0; i < OWNER_COUNT; ++i) {
-			house.owner_share[i] = std::clamp(
-				safe_nonneg(units_by_owner[i]) / std::max(1e-9, stock_total),
-				0.0, 1.0);
-		}
-		// Tenure: `house.tenure[tier][RENT]` cede a `[OWN]` na fracao comprada
-		// e `pop.stratum_tenure[s][RENT]` cede a `[OWN]` na mesma fracao.
-		const double tier_stock = std::max(1e-9, tier_units(house, tier));
-		const double delta = moved / tier_stock;
-		const double tier_rent = safe_unit(house.tenure[tier][TENURE_RENT]);
-		const double tier_move = std::min(delta, tier_rent);
-		house.tenure[tier][TENURE_RENT] =
-			std::max(0.0, tier_rent - tier_move);
-		house.tenure[tier][TENURE_OWN] = std::clamp(
-			safe_unit(house.tenure[tier][TENURE_OWN]) + tier_move, 0.0, 1.0);
-		const double stratum_rent = safe_unit(
-			pop.stratum_tenure[s][TENURE_RENT]);
-		const double stratum_move = std::min(tier_move, stratum_rent);
-		pop.stratum_tenure[s][TENURE_RENT] =
-			std::max(0.0, stratum_rent - stratum_move);
-		pop.stratum_tenure[s][TENURE_OWN] = std::clamp(
-			safe_unit(pop.stratum_tenure[s][TENURE_OWN]) + stratum_move,
-			0.0, 1.0);
+		house.last_purchase_day[s] = ws.day;
+		// Posse por unidade/tier: a unidade sai de FIRM para HOUSEHOLD e a
+		// tenure cede RENT -> OWN (o mesmo helper da origem hipotecaria).
+		apply_sale_transfer(ws, city_index, s, tier, kHousingDrySaleUnits);
 		++sold;
 	}
 	return sold;

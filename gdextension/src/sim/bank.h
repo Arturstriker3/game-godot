@@ -33,6 +33,7 @@ namespace ogs {
 namespace balance {
 struct GroupSheet;
 }
+class SimCore;
 
 namespace bank {
 
@@ -57,6 +58,10 @@ constexpr bool kSeasonalCreditEnabledDefault = false;
 constexpr int kSeasonalCreditLeadDaysDefault = 10;
 constexpr double kSeasonalCreditRevenueShareDefault = 0.5;
 constexpr int kSeasonalCreditMaxPerNationDayDefault = 24;
+// R7.3 (docs/economy/housing_r7.md secao 5.1-E8): limites declarados do perfil
+// hipotecario (espelho de bank_credit.json, `source: default de jogo`).
+constexpr int kHousingCreditMaxPerNationDayDefault = 8;
+constexpr double kHousingCreditMaxShareOfLoansDefault = 0.30;
 
 // --- C4: papéis, participações e dividendo (default de jogo declarado, §3/§4)
 constexpr int kRolePublic = 0;
@@ -162,6 +167,43 @@ bool seasonal_credit_enabled(const WorldState& ws);
 int seasonal_credit_lead_days(const WorldState& ws);
 double seasonal_credit_revenue_share(const WorldState& ws);
 int seasonal_credit_max_per_nation_day(const WorldState& ws);
+
+// R7.3 (docs/economy/housing_r7.md secao 5.1): tabela declarada por rating do
+// perfil hipotecario — LTV maximo (A 0.90, BBB 0.80, BB 0.70, B 0.60, CCC
+// 0.40) e premio de taxa (A +0.00, BBB +0.01, BB +0.02, B +0.03, CCC +0.05).
+double housing_ltv_max(const std::string& rating);
+double housing_rate_premium(const std::string& rating);
+// Taxa do contrato = oferta do banco escolhido (`offer_rate`) + premio.
+double housing_credit_rate(const WorldState& ws, const Bank& bank,
+	const std::string& rating);
+// Limites efetivos do perfil (0 no estado = default compilado).
+int housing_credit_max_per_nation_day(const WorldState& ws);
+double housing_credit_max_share_of_loans(const WorldState& ws);
+// Exposicao hipotecaria (principal em aberto) de um banco, somando os
+// contratos das cidades.
+double housing_credit_exposure(const WorldState& ws,
+	const std::string& bank_id);
+// Perna de credito da origem hipotecaria (mesmo modulo: escolha do banco por
+// `choose_credit_bank`/`offer_rate`/`capacity`, capital ratio sem caso
+// especial, criacao de M1 com o MESMO `Money` via out_money/out_bank_id,
+// tudo-ou-nada e teto de exposicao por banco). Nao paga o vendedor.
+bool lend_housing(WorldState& ws, const std::string& nation, Money amount,
+	Money* out_money, std::string* out_bank_id, std::string* error);
+// Origem mensal do perfil hipotecario por cidade (elegibilidade E1-E8):
+// financiamento de UMA unidade FIRM no tier alvo do quintil; entrada sai da
+// poupanca ao vendedor (soma-zero), principal M1 do banco ao vendedor,
+// contrato CityHousingLoan e posse/tenure da venda (secao 4.3). Devolve o
+// numero de contratos emitidos.
+int originate_housing_month(WorldState& ws, SimCore& core,
+	std::size_t city_index);
+// Servico diario do perfil por cidade (secao 5.2): juro com carry, parcela
+// por fracao de renda (kMortgageIncomeShare), pagamento da poupanca acima da
+// reserva pela porta dos claims (queima de deposito ate bank.deposits, resto
+// caixa), arrears/days_overdue e historico do quintil. Idempotente por dia
+// (`CityHousing::service_day`). Devolve true quando rodou nesta chamada;
+// `money_delta` recebe a queima de M1 em ticks (negativa).
+bool service_housing_loans_city(WorldState& ws, const SimCore& core,
+	std::size_t city_index, Money* money_delta);
 
 // §12.3.9 (R6-diag): rotulo de DIAGNOSTICO de uma recusa de `lend`. Os cinco
 // sub-motivos que o portao colapsava num contador unico "banco" ganham nome
@@ -283,7 +325,11 @@ void pay_dividends(WorldState& ws);
 // destruição de dinheiro bancário que o invariante soma ao `money_total`:
 // juro pago e amortização (−) e dividendo (+). O caixa tomado na execução
 // apenas troca depósito por caixa do banco e não entra nesse fluxo.
-int phase(WorldState& ws, double* bank_money_delta = nullptr);
+// R7.3: `core` (opcional) permite o servico hipotecario diario dentro da fase
+// (o chamador SimCore::phase_credit passa `this`; testes diretos usam o
+// fallback local sem efeitos).
+int phase(WorldState& ws, double* bank_money_delta = nullptr,
+	const SimCore* core = nullptr);
 
 struct Totals {
 	double loans = 0.0;

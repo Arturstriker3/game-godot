@@ -112,6 +112,10 @@ struct Ledger {
 	double government_claims = 0.0;
 	double group_debt = 0.0;
 	double group_arrears = 0.0;
+	// R7.3: perfil hipotecario (CityHousingLoan) — divida das familias com os
+	// bancos: principal (ativa do banco) e arrears (juros/atraso vencidos).
+	double household_debt = 0.0;
+	double household_arrears = 0.0;
 	// C5 (D-112): ações a valor de mercado. `stock_assets` é a carteira dos
 	// detentores e `stock_claims` o MESMO valor do lado do emissor; iguais por
 	// construção, entram com sinais opostos — valorização não cria dinheiro.

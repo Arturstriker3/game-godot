@@ -637,6 +637,15 @@ void reassign_debt_claims(WorldState& ws, const std::string& from_bank,
 	for (City& city : ws.cities) {
 		move(city.firm_debt_claims);
 	}
+	// R7.3: os contratos hipotecarios sao claims do perfil no mesmo banco;
+	// acompanham o credor quando a carteira e' movida (absorcao/charter).
+	for (CityHousing& house : ws.housing) {
+		for (CityHousingLoan& loan : house.housing_loans) {
+			if (loan.bank_id == from_bank) {
+				loan.bank_id = to_bank;
+			}
+		}
+	}
 }
 
 void refresh_shares(WorldState& ws, const std::string& nation) {

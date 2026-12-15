@@ -350,6 +350,9 @@ void SimCore::seed_strata(City& city, const double* shares) {
 		pop.stratum_transfer[s] = 0.0;
 		pop.stratum_net_income[s] = 0.0;
 		pop.stratum_rent_paid[s] = 0.0;
+		pop.stratum_rent_bill[s] = 0.0;
+		pop.stratum_mortgage_paid[s] = 0.0;
+		pop.stratum_mortgage_bill[s] = 0.0;
 		pop.stratum_food_spend[s] = 0.0;
 		pop.stratum_need[s] = 0.0;
 		pop.stratum_consumed[s] = 0.0;

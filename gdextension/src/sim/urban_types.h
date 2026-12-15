@@ -59,6 +59,48 @@ enum HousingSaleRefusal : int {
 	HOUSING_SALE_REFUSAL_COUNT = 3,
 };
 
+// R7.3 (docs/economy/housing_r7.md secao 5.1/5.2): contrato do perfil
+// hipotecario do modulo unico de credito. Lista aditiva por cidade no save
+// v50; o id deterministico e' HMG-<city>-<quintil>-<dia>. `principal` e'
+// o claim de principal (espelho em Bank::loans) e `arrears` e' o juros/atraso
+// vencido (espelho em Bank::arrears). Estados ACTIVE/DELINQUENT nesta leva;
+// REPOSSESSED fica reservado para o calote/REO da etapa 3.
+enum HousingLoanState : int {
+	HOUSING_LOAN_ACTIVE = 0,
+	HOUSING_LOAN_DELINQUENT = 1,
+	HOUSING_LOAN_REPOSSESSED = 2,
+};
+
+// Motivos de recusa da concessao hipotecaria (contados por motivo no estado
+// persistido): rating/entrada/limite/banco/cooldown/estoque.
+enum HousingLoanRefusal : int {
+	HOUSING_LOAN_REFUSAL_RATING = 0,
+	HOUSING_LOAN_REFUSAL_DOWN_PAYMENT = 1,
+	HOUSING_LOAN_REFUSAL_LIMIT = 2,
+	HOUSING_LOAN_REFUSAL_BANK = 3,
+	HOUSING_LOAN_REFUSAL_COOLDOWN = 4,
+	HOUSING_LOAN_REFUSAL_STOCK = 5,
+	HOUSING_LOAN_REFUSAL_COUNT = 6,
+};
+
+struct CityHousingLoan {
+	std::string id;
+	std::string bank_id;
+	int stratum = 0;
+	int tier = 0;
+	int density = 0;
+	double units = 0.0;
+	Money principal = Money{};
+	Money arrears = Money{};
+	double rate = 0.0;
+	int term_days = 0;
+	int days_overdue = 0;
+	int state = HOUSING_LOAN_ACTIVE;
+	// B5b (doc 3.1): numerador pendente de juro diario (< 1 tick) no mesmo
+	// carry dos claims; nao e' dinheiro e vai ao save como INT.
+	std::int64_t interest_carry = 0;
+};
+
 // Solo urbano de uma cidade (dado real do urban_land.json).
 struct CityLand {
 	// Área construída (km²) por zona. Soma = built_up_km2 da fonte.
@@ -142,6 +184,32 @@ struct CityHousing {
 	int dry_sale_refusals[HOUSING_SALE_REFUSAL_COUNT] = {};
 	Money dry_sale_value = Money{};
 	Money rent_redirected = Money{};
+
+	// ------------------------------------------------------------------
+	// R7.3 etapa 2 (docs/economy/housing_r7.md secao 5.1/5.2; save v50
+	// aditivo): contratos do perfil hipotecario, concessoes por rating,
+	// recusas por motivo e estatisticas Money dos fluxos (entrada, principal
+	// criado como M1, juros/principal pagos, arrears formados). Persistidos
+	// SO com `rework.housing_credit` ON; ausentes no load = default vazio/0.
+	// ------------------------------------------------------------------
+	std::vector<CityHousingLoan> housing_loans;
+	int credit_grants_by_rating[5] = {};
+	int credit_refusals[HOUSING_LOAN_REFUSAL_COUNT] = {};
+	Money credit_down_payments = Money{};
+	Money credit_principal_created = Money{};
+	Money credit_interest_paid = Money{};
+	Money credit_principal_paid = Money{};
+	Money credit_arrears_added = Money{};
+	// Ultimo dia em que o quintil comprou (a vista ou financiado): uma unica
+	// unidade por comprador-por-mes (guarda contra segunda casa no mesmo
+	// fechamento). -1 = nunca comprou.
+	int last_purchase_day[5] = {-1, -1, -1, -1, -1};
+	// Cap por nacao/dia: janela lazy do dia e contador desta cidade.
+	int credit_day = -1;
+	int credit_today = 0;
+	// Dia em que o servico diario hipotecario ja rodou nesta cidade (guarda de
+	// idempotencia entre phase_housing e bank::phase no mesmo dia).
+	int service_day = -1;
 
 	// ------------------------------------------------------------------
 	// §19 W3 — mercado de moradia (ver sim/housing.h para o modelo).

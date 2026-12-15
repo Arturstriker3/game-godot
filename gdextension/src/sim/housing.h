@@ -40,6 +40,7 @@ namespace ogs {
 
 struct WorldState;
 struct ConstructionProject;
+struct CityHousing;
 struct HousingMetrics;
 struct Pop;
 class SimCore;
@@ -186,6 +187,17 @@ HousingMetrics metrics(const WorldState& ws, std::size_t city_index);
 double household_cushion_target(const WorldState& ws, const SimCore& core,
 	std::size_t city_index, int stratum);
 
+// R7.3 (save v50): garante `owner_units` semeado de `house.units` quando o
+// vetor aditivo ainda esta vazio (fixture/save antigo = tudo FIRM).
+void ensure_owner_units(CityHousing& house);
+
+// R7.3 (secao 4.3): transfere `units` de FIRM para HOUSEHOLD no tier alvo
+// (owner_units, owner_share global recomputado em unidades, `house.tenure` e
+// `pop.stratum_tenure` cedendo RENT -> OWN). Usado pela venda a vista e pela
+// origem hipotecaria — a mesma posse nos dois caminhos.
+void apply_sale_transfer(WorldState& ws, std::size_t city_index, int stratum,
+	int tier, double units);
+
 // R7.3 etapa 1: venda a vista FIRM -> HOUSEHOLD no fechamento mensal da
 // cidade (docs/economy/housing_r7.md secao 4.3). SO roda com
 // `rework.housing_credit` ON (e exige market+rating configurados no load):
@@ -196,11 +208,12 @@ double household_cushion_target(const WorldState& ws, const SimCore& core,
 // e os contadores persistidos. Devolve o numero de unidades vendidas.
 int cash_sales_month(WorldState& ws, SimCore& core, std::size_t city_index);
 
-// R7.1: atualiza o historico de credito dos quintis (EMA H=90) a partir do
-// aluguel pago (`stratum_rent_paid`) contra a obrigacao reservada
-// (`stratum_rent_bill`). So atualiza quintil com obrigacao no dia; cosmetico
-// (nao cria nem move Money). `phase_housing` chama SO com `rework.housing_rating`
-// ON; OFF mantem o campo no default 0.5.
+// R7.1/R7.3: atualiza o historico de credito dos quintis (EMA H=90) a partir
+// do aluguel pago (`stratum_rent_paid`) contra a obrigacao reservada
+// (`stratum_rent_bill`) e da parcela da hipoteca paga (`stratum_mortgage_paid`)
+// contra a devida (`stratum_mortgage_bill`). So atualiza quintil com obrigacao
+// no dia; cosmetico (nao cria nem move Money). `phase_housing` chama SO com
+// `rework.housing_rating` ON; OFF mantem o campo no default 0.5.
 void update_credit_history(Pop& pop);
 
 // Agrega metricas validas por nacao/regiao (somas de fluxo/estoque e medias

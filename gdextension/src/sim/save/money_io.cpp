@@ -536,6 +536,25 @@ const MoneyPaths& money_paths() {
 				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("housing[*].rent_redirected",
 				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R7.3 etapa 2: contrato hipotecario (obrigacao em ticks) e
+			// estatisticas dos fluxos (entrada, principal M1, juros/principal
+			// pagos, arrears). Carry de juro como inteiro cru.
+			make_path("housing[*].loans[*].principal",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("housing[*].loans[*].arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("housing[*].loans[*].interest_carry",
+				MoneyRole::Carry, MoneyStorage::Integer),
+			make_path("housing[*].credit_down_payments",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_principal_created",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_interest_paid",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_principal_paid",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_arrears_added",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 		};
 		return out;
 	}();

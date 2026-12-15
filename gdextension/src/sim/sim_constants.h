@@ -1226,6 +1226,13 @@ constexpr double kHousingPriceIncomeMax = 8.0;
 // por quintil); candidata a calibragem.
 constexpr int kHousingTierOfQuintil[5] = {0, 0, 1, 2, 2};
 constexpr double kHousingDrySaleUnits = 1.0;
+// R7.3 (docs/economy/housing_r7.md secao 5.1/5.2): perfil hipotecario do
+// modulo unico de credito. Prazo declarado de 20 anos (365 d/ano) e fracao
+// maxima da renda mensal do domicilio por dia (kMortgageIncomeShare = 0,30,
+// guardado pelo teto de onus de aluguel de 0,40). Defaults de jogo; pontos de
+// calibragem no gate R7.3/R7.4.
+constexpr int kMortgageTermDays = 7300;
+constexpr double kMortgageIncomeShare = 0.30;
 // Favela (ÚLTIMO caso): falta popular mínima, vacância total máxima, dias
 // consecutivos de aperto, fatia de domicílios por mês e penalidade de
 // satisfação por fatia informal (limitada a 5 p.p. pela própria fração).
