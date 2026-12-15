@@ -3,6 +3,7 @@
 #include "economy_sim.h"
 #include "sim/balance.h"
 #include "sim/bank_crisis.h"
+#include "sim/fleet_diag.h"
 #include "sim/profiling.h"
 #include "sim/sim_constants.h"
 #include "sim/stock.h"
@@ -356,6 +357,87 @@ void EconomySim::build_tariffs(StatusCache& cache) {
 		entry[k.rate] = tariff.rate;
 		cache.tariffs[static_cast<int>(index)] = entry;
 	}
+}
+
+// R8.0 (rework.fleet_diag): bloco SO LEITURA do status com a derivacao pura
+// de `ogs::fleet_diag::derive`. `cargo_class.json` e' da R8.4: em R8.0 a
+// tabela esta vazia e o status declara `cargo_class_source = "missing"`
+// (ausencia honesta, I6). Nenhum campo que sai daqui e' dinheiro novo nem
+// escrita de estado: os valores derivados de Money saem em ticks convertidos
+// uma vez pela porta.
+Dictionary EconomySim::build_fleet_diag() const {
+	ogs::fleet_diag::CargoClassMap classes;
+	classes.source = "missing";
+	const ogs::fleet_diag::FleetDiag diag =
+		ogs::fleet_diag::derive(ws_, classes);
+	auto mode_numbers = [](const ogs::fleet_diag::ModeNumbers& values) {
+		Dictionary out;
+		out["truck"] = values.truck;
+		out["ship"] = values.ship;
+		out["plane"] = values.plane;
+		return out;
+	};
+	Dictionary out;
+	out["cargo_class_source"] =
+		String(diag.cargo_class_source.c_str());
+	out["air_legs_emitted"] =
+		static_cast<int64_t>(diag.air_legs_emitted);
+	out["air_status"] = String(diag.air_status.c_str());
+	out["freight_paid_to_origin_total"] =
+		diag.freight_paid_to_origin_total;
+	Dictionary lots;
+	for (const auto& mode_row : diag.freight_lots_by_mode_class) {
+		Dictionary classes_dict;
+		for (const auto& row : mode_row.second) {
+			classes_dict[String(row.first.c_str())] =
+				static_cast<int64_t>(row.second);
+		}
+		lots[String(mode_row.first.c_str())] = classes_dict;
+	}
+	out["freight_lots_by_mode_class"] = lots;
+	Dictionary nations_out;
+	for (const auto& nation : diag.nations) {
+		Dictionary row;
+		row["fleet_vehicles_by_mode"] = mode_numbers(nation.vehicles);
+		row["fleet_capacity_tons_day_by_mode"] =
+			mode_numbers(nation.capacity_tons_day);
+		Dictionary derived_vs_owned;
+		derived_vs_owned["derived"] = nation.derived;
+		derived_vs_owned["source"] =
+			String(nation.derived ? "derived" : "declared");
+		derived_vs_owned["derived_vehicles"] = nation.derived_vehicles;
+		derived_vs_owned["owned_vehicles"] = nation.owned_vehicles;
+		derived_vs_owned["total_vehicles"] = nation.total_vehicles;
+		row["fleet_derived_vs_owned"] = derived_vs_owned;
+		Array candidate_groups;
+		for (const std::string& id : nation.candidate_groups) {
+			candidate_groups.append(String(id.c_str()));
+		}
+		row["candidate_groups"] = candidate_groups;
+		nations_out[String(nation.nation.c_str())] = row;
+	}
+	out["nations"] = nations_out;
+	Dictionary groups_out;
+	for (const auto& group : diag.groups) {
+		Dictionary row;
+		row["nation"] = String(group.nation.c_str());
+		row["sector"] = String(group.sector.c_str());
+		row["state_owned"] = group.state_owned;
+		row["fleet_vehicles_by_mode"] = mode_numbers(group.vehicles);
+		row["fleet_capacity_tons_day_by_mode"] =
+			mode_numbers(group.capacity_tons_day);
+		Dictionary derived_vs_owned;
+		// R8.0: nenhuma FleetEntity ainda (R8.1); ausencia declarada em zero.
+		derived_vs_owned["derived"] = false;
+		derived_vs_owned["source"] = String("none");
+		derived_vs_owned["derived_vehicles"] = 0.0;
+		derived_vs_owned["owned_vehicles"] = 0.0;
+		derived_vs_owned["total_vehicles"] = 0.0;
+		row["fleet_derived_vs_owned"] = derived_vs_owned;
+		groups_out[String(group.id.c_str())] = row;
+	}
+	out["groups"] = groups_out;
+	return out;
 }
 
 Dictionary EconomySim::get_status() {
@@ -846,6 +928,14 @@ Dictionary EconomySim::get_status() {
 		root["b2b"] = b2b;
 	} else {
 		root.erase("b2b");
+	}
+	// R8.0 (rework.fleet_diag): diagnostico SO LEITURA da frota real x derivada,
+	// dono candidato, classe de carga, frete atual x dono real e lotes por
+	// modal/classe. OFF nao cria chave nova (status/digest byte-identicos).
+	if (ws_.fleet_diag) {
+		root["fleet_diag"] = build_fleet_diag();
+	} else {
+		root.erase("fleet_diag");
 	}
 
 	// §12.3.9 (R6): OBSERVABILIDADE do credito de CAPACIDADE e dos pools que o

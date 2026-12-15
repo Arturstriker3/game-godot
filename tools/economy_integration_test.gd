@@ -123,6 +123,7 @@ func _test_economy() -> void:
 	var status: Dictionary = sim.get_status()
 	_check_status_contract(status)
 	_check_housing_schema(sim, status)
+	_check_fleet_diag(sim, status)
 	_check_building_resources(sim, status)
 
 	var money_initial := float(status["money_total"])
@@ -151,6 +152,9 @@ func _check_status_contract(status: Dictionary) -> void:
 	# aditivo nao aparece no status (I6: caminho OFF byte-identico).
 	if status.has("seasonal_credit"):
 		_fail("status: seasonal_credit nao deveria aparecer com a flag OFF")
+	# R8.0: `fleet_diag` e' aditivo SO com rework.fleet_diag ON; OFF ausente.
+	if status.has("fleet_diag"):
+		_fail("status: fleet_diag nao deveria aparecer com a flag OFF")
 	if int(status.get("calendar_day", -1)) != 0:
 		_fail("status: calendário inicial deveria ser 0")
 	if Array(status.get("products", [])).size() != _expected_products:
@@ -192,6 +196,61 @@ func _check_housing_schema(sim, status: Dictionary) -> void:
 			for key in HOUSING_METRIC_KEYS:
 				if not region.has(key):
 					_fail("moradia: regiao %s sem chave %s" % [city_id, key])
+
+
+## R8.0 (docs/economy/fleet_r8.md secao 5): contrato do bloco aditivo
+## `fleet_diag`. OFF ja' foi conferido no status principal (ausente); aqui um
+## mundo proprio liga SO a flag e confere as chaves derivadas (zero regra:
+## frota derivada x dona, dono candidato, classe de carga declarada ausente,
+## frete atual pago a origem, lotes por modal e air_legs_emitted == 0).
+func _check_fleet_diag(_sim, _status: Dictionary) -> void:
+	var diag_sim = EconomySim.new()
+	_load_chains(diag_sim)
+	diag_sim.initialize_scenario()
+	if not diag_sim.has_method("set_rework_params"):
+		_fail("fleet_diag: DLL sem set_rework_params")
+		return
+	diag_sim.set_rework_params({"fleet_diag": true})
+	var diag_status: Dictionary = diag_sim.get_status()
+	if not diag_status.has("fleet_diag"):
+		_fail("fleet_diag: chave ausente com a flag ON")
+		return
+	var block: Dictionary = diag_status["fleet_diag"]
+	for key: String in ["cargo_class_source", "air_legs_emitted", "air_status",
+			"freight_paid_to_origin_total", "freight_lots_by_mode_class",
+			"nations", "groups"]:
+		if not block.has(key):
+			_fail("fleet_diag: chave '%s' ausente" % key)
+	if String(block.get("cargo_class_source", "")) != "missing":
+		_fail("fleet_diag: cargo_class_source deveria ser 'missing' na R8.0 (%s)"
+			% str(block.get("cargo_class_source", "")))
+	if int(block.get("air_legs_emitted", -1)) != 0:
+		_fail("fleet_diag: air_legs_emitted deveria ser 0 na R8.0")
+	var lots: Dictionary = block.get("freight_lots_by_mode_class", {})
+	for mode: String in ["truck", "ship", "plane"]:
+		if not lots.has(mode):
+			_fail("fleet_diag: freight_lots_by_mode_class sem modal '%s'" % mode)
+	var nations: Dictionary = block.get("nations", {})
+	if not nations.has("DEMO"):
+		_fail("fleet_diag: nacao DEMO ausente no inventario")
+	else:
+		var row: Dictionary = nations["DEMO"]
+		for key: String in ["fleet_vehicles_by_mode",
+				"fleet_capacity_tons_day_by_mode", "fleet_derived_vs_owned",
+				"candidate_groups"]:
+			if not row.has(key):
+				_fail("fleet_diag: nacao DEMO sem chave '%s'" % key)
+		var vs_owned: Dictionary = row.get("fleet_derived_vs_owned", {})
+		if not bool(vs_owned.get("derived", false)):
+			_fail("fleet_diag: frota do cenario deveria ser derivada")
+		if float(vs_owned.get("owned_vehicles", -1.0)) != 0.0:
+			_fail("fleet_diag: owned_vehicles deveria ser 0 na R8.0")
+		var vehicles: Dictionary = row.get("fleet_vehicles_by_mode", {})
+		for mode: String in ["truck", "ship", "plane"]:
+			if not vehicles.has(mode):
+				_fail("fleet_diag: fleet_vehicles_by_mode sem '%s'" % mode)
+	if not block.has("groups"):
+		_fail("fleet_diag: bloco groups ausente")
 
 
 func _check_building_resources(sim, status: Dictionary) -> void:
