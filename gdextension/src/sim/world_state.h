@@ -1996,6 +1996,14 @@ struct WorldState {
 	// credito do tomador por quintil (EMA H=90 sobre o aluguel pago contra a
 	// obrigacao reservada). OFF = campo constante 0.5 e nenhum fluxo muda.
 	bool housing_rating = false;
+	// R7.2 (rework.housing_market, default false): preco do imovel por cap rate
+	// efetivo (deficit) e teto preco/renda DERIVADO DIARIAMENTE no ponto unico
+	// de leitura/publicacao (`market_metrics`/`metrics` e status), sem estado
+	// mensal persistido; publica `cap_rate_effective`/`price_to_income` em
+	// cidade/regiao/nacao e, com ON, `price` (get_urban_city) e o agregado R7.0
+	// `housing_price_to_income` refletem o preco derivado. OFF = preco legado
+	// `rent*12/kUrbanCapRate` e status sem as chaves novas.
+	bool housing_market = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

@@ -14,6 +14,7 @@
 #include "sim/sim_constants.h"
 #include "sim/sim_core.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -583,4 +584,393 @@ TEST_CASE("moradia R7.1: flag OFF nao produz linhas de rating no status") {
 	const std::size_t no_index = no_urban.city_index("HOUSE");
 	CHECK(ogs::housing::credit_ratings(
 		no_urban.ws, no_urban.core, no_index).empty());
+}
+
+TEST_CASE("moradia R7.2: formula exata do cap rate efetivo e preco por deficit") {
+	// Funcoes puras da secao 4.2.
+	CHECK(ogs::housing::effective_cap_rate(0.0)
+		== Approx(ogs::kUrbanCapRate));
+	CHECK(ogs::housing::effective_cap_rate(0.25)
+		== Approx(ogs::kUrbanCapRate
+			/ (1.0 + ogs::kHousingScarcityCapSlope * 0.25)));
+	CHECK(ogs::housing::effective_cap_rate(1.0)
+		== Approx(ogs::kUrbanCapRate
+			/ (1.0 + ogs::kHousingScarcityCapSlope * 1.0)));
+	// Piso do cap rate: deficit_pct alto o bastante para a curva cruzar 0.03
+	// (a fase/status clampeia o pct em 0..1; o piso e' guarda da formula).
+	CHECK(ogs::housing::effective_cap_rate(2.0)
+		== Approx(ogs::kHousingCapRateFloor));
+	CHECK(ogs::housing::effective_cap_rate(10.0)
+		== Approx(ogs::kHousingCapRateFloor));
+
+	// Formula exata com a flag ON (preco derivado diario na leitura/publicacao):
+	// preco = rent*12/cap quando abaixo do teto preco/renda. Renda alta
+	// (12000/dia => 1800/mes por domicilio, 21600/ano; teto 8x = 172800) para o
+	// teto nao morder aqui.
+	ogs::test::BlockWorld world("housing_1c.json");
+	world.ws.housing_market = true;
+	world.ws.cadence.monthly_period = 1;
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	ogs::City& city = world.city("HOUSE");
+	city.pop.disposable = ogs::port_to_money(12000.0);
+	world.core.phase_housing();
+
+	const std::size_t index = world.city_index("HOUSE");
+	const ogs::CityHousing& house = world.ws.housing[index];
+	double stock_after = 0.0;
+	for (int density = 0; density < ogs::DENSITY_COUNT; ++density) {
+		for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+			stock_after += house.units[density][tier];
+		}
+	}
+	const double deficit_units = std::max(0.0, 200.0 - stock_after);
+	const double deficit_pct = std::clamp(
+		deficit_units / std::max(1.0, 200.0), 0.0, 1.0);
+	const double cap = ogs::housing::effective_cap_rate(deficit_pct);
+	const double income_year = 1800.0 * 12.0;
+	CHECK(deficit_units == Approx(25.0 + 175.0
+		* ogs::kUrbanDepreciationPerYear / 365.0));
+	REQUIRE(cap == Approx(ogs::kUrbanCapRate
+		/ (1.0 + ogs::kHousingScarcityCapSlope * deficit_pct)));
+	const ogs::housing::HousingMarketMetrics m =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(m.valid);
+	CHECK(m.cap_rate_effective == Approx(cap));
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		// R7.2 (correcao pos-sonda): o preco ON e' derivado na leitura/
+		// publicacao (`market_metrics`), nao estado persistido.
+		const double expected = std::min(house.rent[tier] * 12.0 / cap,
+			ogs::kHousingPriceIncomeMax * income_year);
+		CHECK(m.price[tier] == Approx(expected));
+		CHECK(m.price[tier] == Approx(house.rent[tier] * 12.0 / cap));
+		CHECK(m.price[tier] <= ogs::kHousingPriceIncomeMax * income_year);
+		CHECK(m.price_to_income[tier]
+			== Approx(m.price[tier] / income_year));
+		// O estado legado (`house.price`) segue rent*12/kUrbanCapRate.
+		CHECK(house.price[tier] == Approx(house.rent[tier] * 12.0
+			/ ogs::kUrbanCapRate));
+	}
+}
+
+TEST_CASE("moradia R7.2: deficit zero mantem cap rate legado e preco igual ao legado") {
+	// Estoque acima dos domicilios (210 > 200; depois da depreciacao de um
+	// tick ainda > 200) => deficit_units 0 => cap_rate_eff = kUrbanCapRate.
+	ogs::test::BlockWorld legacy("housing_1c.json");
+	legacy.ws.housing_market = false;
+	legacy.ws.cadence.monthly_period = 1;
+	legacy.ws.land.resize(legacy.ws.cities.size());
+	legacy.ws.city_gov.resize(legacy.ws.cities.size());
+	ogs::City& legacy_city = legacy.city("HOUSE");
+	legacy_city.pop.disposable = ogs::port_to_money(8000.0);
+	legacy.ws.housing[0].units[ogs::DENSITY_LOW][ogs::TIER_POPULAR] = 130.0;
+	legacy.ws.housing[0].units[ogs::DENSITY_LOW][ogs::TIER_MEDIO] = 50.0;
+	legacy.ws.housing[0].units[ogs::DENSITY_LOW][ogs::TIER_ALTO] = 30.0;
+	legacy.core.phase_housing();
+
+	ogs::test::BlockWorld market("housing_1c.json");
+	market.ws.housing_market = true;
+	market.ws.cadence.monthly_period = 1;
+	market.ws.land.resize(market.ws.cities.size());
+	market.ws.city_gov.resize(market.ws.cities.size());
+	ogs::City& market_city = market.city("HOUSE");
+	market_city.pop.disposable = ogs::port_to_money(8000.0);
+	market.ws.housing[0].units[ogs::DENSITY_LOW][ogs::TIER_POPULAR] = 130.0;
+	market.ws.housing[0].units[ogs::DENSITY_LOW][ogs::TIER_MEDIO] = 50.0;
+	market.ws.housing[0].units[ogs::DENSITY_LOW][ogs::TIER_ALTO] = 30.0;
+	market.core.phase_housing();
+
+	const std::size_t index = market.city_index("HOUSE");
+	const ogs::CityHousing& house = market.ws.housing[index];
+	const ogs::housing::HousingMarketMetrics metrics =
+		ogs::housing::market_metrics(market.ws, index);
+	REQUIRE(metrics.valid);
+	CHECK(metrics.deficit_pct == Approx(0.0));
+	CHECK(metrics.cap_rate_effective == Approx(ogs::kUrbanCapRate));
+	// Preco derivado ON = preco legado (cap rate base) nos tres tiers;
+	// o estado legado tambem segue igual ao OFF.
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(house.rent[tier]
+			== Approx(legacy.ws.housing[0].rent[tier]));
+		CHECK(house.price[tier]
+			== Approx(legacy.ws.housing[0].price[tier]));
+		CHECK(house.price[tier] == Approx(house.rent[tier] * 12.0
+			/ ogs::kUrbanCapRate));
+		CHECK(metrics.price[tier] == Approx(house.price[tier]));
+	}
+}
+
+TEST_CASE("moradia R7.2: teto preco/renda de 8x nunca e' ultrapassado") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	world.ws.housing_market = true;
+	world.ws.cadence.monthly_period = 1;
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	// Fixture original: renda anual = (800*30/200)*12 = 1440; o aluguel
+	// popular/superior depois do fechamento gera price/cap acima de 8x renda.
+	world.core.phase_housing();
+	const std::size_t index = world.city_index("HOUSE");
+	const ogs::CityHousing& house = world.ws.housing[index];
+	const double income_year = (800.0 * 30.0 / 200.0) * 12.0;
+	const double cap_price_cap = ogs::kHousingPriceIncomeMax * income_year;
+	const ogs::housing::HousingMarketMetrics m =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(m.valid);
+	bool capped = false;
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(m.price[tier] <= cap_price_cap + 1e-9);
+		CHECK(m.price_to_income[tier] <= ogs::kHousingPriceIncomeMax + 1e-9);
+		if (house.rent[tier] * 12.0 / m.cap_rate_effective
+				> cap_price_cap + 1e-6) {
+			capped = true;
+			CHECK(m.price[tier] == Approx(cap_price_cap));
+		}
+		// Estado legado (fluxos) segue rent*12/kUrbanCapRate.
+		CHECK(house.price[tier] == Approx(house.rent[tier] * 12.0
+			/ ogs::kUrbanCapRate));
+	}
+	CHECK(capped);
+	// Funcao pura: aluguel enorme com renda pequena fica no teto 8x.
+	CHECK(ogs::housing::market_unit_price(10000.0, 0.05, 1000.0)
+		== Approx(ogs::kHousingPriceIncomeMax * 1000.0));
+	CHECK(ogs::housing::market_unit_price(10.0, 0.05, 1000.0)
+		== Approx(10.0 * 12.0 / 0.05));
+}
+
+TEST_CASE("moradia R7.2: flag OFF mantem preco legado e coletor sem metricas") {
+	// O contrato de STATUS real (`get_urban_city`/`get_region_status`/
+	// `get_status` com ausencia das chaves novas e `price` legado) e testado no
+	// headless Godot em `tools/housing_market_status_test.gd`: este executavel
+	// linka so `opengs_sim`, sem godot-cpp. Aqui fica a parte do coletor/fase.
+	ogs::test::BlockWorld world("housing_1c.json");
+	world.ws.cadence.monthly_period = 1;
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	REQUIRE_FALSE(world.ws.housing_market);
+	world.core.phase_housing();
+	const std::size_t index = world.city_index("HOUSE");
+	const ogs::CityHousing& house = world.ws.housing[index];
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		// Preco legado exato: aluguel x 12 / kUrbanCapRate.
+		CHECK(house.price[tier] == house.rent[tier] * 12.0
+			/ ogs::kUrbanCapRate);
+	}
+	// OFF: o coletor devolve invalido (status sem as chaves; agregacao idem).
+	CHECK_FALSE(ogs::housing::market_metrics(world.ws, index).valid);
+	CHECK_FALSE(ogs::housing::aggregate_market_metrics(
+		world.ws, {index}).valid);
+
+	// A flag ON publica as metricas por cidade (cap rate e preco/renda) e o
+	// preco derivado ja respeita o teto na publicacao.
+	world.ws.housing_market = true;
+	world.core.phase_housing();
+	const ogs::housing::HousingMarketMetrics on =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(on.valid);
+	CHECK(on.cap_rate_effective >= ogs::kHousingCapRateFloor);
+	CHECK(on.cap_rate_effective <= ogs::kUrbanCapRate);
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(on.price_to_income[tier] <= ogs::kHousingPriceIncomeMax + 1e-9);
+		CHECK(world.ws.housing[index].price[tier]
+			== Approx(world.ws.housing[index].rent[tier] * 12.0
+				/ ogs::kUrbanCapRate));
+	}
+	// Agregacao de 1 cidade reproduz exatamente a cidade (mesma massa).
+	const ogs::housing::HousingMarketMetrics agg =
+		ogs::housing::aggregate_market_metrics(world.ws, {index});
+	REQUIRE(agg.valid);
+	CHECK(agg.deficit_pct == Approx(on.deficit_pct));
+	CHECK(agg.cap_rate_effective == Approx(on.cap_rate_effective));
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(agg.price[tier] == Approx(on.price[tier]));
+		CHECK(agg.price_to_income[tier]
+			== Approx(on.price_to_income[tier]));
+	}
+}
+
+TEST_CASE("moradia R7.2: ON recalcula preco todo dia mesmo sem fechamento mensal") {
+	// Correcao pos-sonda: com a flag ON o preco e' derivado DIARIO. A cidade
+	// (indice 0) no dia 1 ainda NAO fechou o mes (cadence 30 d => dia 0), mas
+	// o teto 8x ja vale no primeiro dia; OFF segue com o preco legado.
+	ogs::test::BlockWorld off("housing_1c.json");
+	off.ws.housing_market = false;
+	off.ws.cadence.monthly_period = 30;
+	off.ws.day = 1;
+	off.ws.land.resize(off.ws.cities.size());
+	off.ws.city_gov.resize(off.ws.cities.size());
+	double rent_before[ogs::TIER_COUNT] = {};
+	double price_before[ogs::TIER_COUNT] = {};
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		rent_before[tier] = off.ws.housing[0].rent[tier];
+		price_before[tier] = off.ws.housing[0].price[tier];
+	}
+	off.core.phase_housing();
+
+	ogs::test::BlockWorld on("housing_1c.json");
+	on.ws.housing_market = true;
+	on.ws.cadence.monthly_period = 30;
+	on.ws.day = 1;
+	on.ws.land.resize(on.ws.cities.size());
+	on.ws.city_gov.resize(on.ws.cities.size());
+	on.core.phase_housing();
+
+	const std::size_t index = on.city_index("HOUSE");
+	REQUIRE_FALSE(ogs::cadence_due(on.ws.day, index, 30));
+	const ogs::CityHousing& house_off = off.ws.housing[index];
+	const ogs::CityHousing& house_on = on.ws.housing[index];
+	const double households = 200.0;
+	double stock = 0.0;
+	for (int density = 0; density < ogs::DENSITY_COUNT; ++density) {
+		for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+			stock += house_on.units[density][tier];
+		}
+	}
+	const double deficit_pct = std::clamp(
+		std::max(0.0, households - stock) / households, 0.0, 1.0);
+	const double cap = ogs::housing::effective_cap_rate(deficit_pct);
+	const double income_year = (800.0 * 30.0 / households) * 12.0;
+	const double teto = ogs::kHousingPriceIncomeMax * income_year;
+	const ogs::housing::HousingMarketMetrics m =
+		ogs::housing::market_metrics(on.ws, index);
+	REQUIRE(m.valid);
+	CHECK(m.cap_rate_effective == Approx(cap));
+	bool capped = false;
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		// Mes sem fechar: aluguel identico OFF x ON (nao houve reajuste mensal).
+		CHECK(house_on.rent[tier] == Approx(house_off.rent[tier]));
+		CHECK(house_off.rent[tier] == Approx(rent_before[tier]));
+		// Estado legado (fluxos) fica exatamente como estava nos dois lados.
+		CHECK(house_off.price[tier] == Approx(price_before[tier]));
+		CHECK(house_on.price[tier] == Approx(price_before[tier]));
+		// ON: preco derivado diario pela formula do 4.2 (aluguel, deficit e
+		// renda correntes), com o teto 8x valendo desde o d1.
+		const double expected = std::min(
+			house_on.rent[tier] * 12.0 / cap, teto);
+		CHECK(m.price[tier] == Approx(expected));
+		CHECK(m.price[tier] <= teto + 1e-9);
+		CHECK(m.price_to_income[tier]
+			<= ogs::kHousingPriceIncomeMax + 1e-9);
+		if (house_on.rent[tier] * 12.0 / cap > teto + 1e-6) {
+			capped = true;
+			CHECK(m.price[tier] == Approx(teto));
+		}
+	}
+	CHECK(capped);
+	// Preco nao move dinheiro: poupanca identica OFF x ON.
+	CHECK(ogs::port_to_double(on.ws.cities[index].pop.savings)
+		== Approx(ogs::port_to_double(off.ws.cities[index].pop.savings)));
+}
+
+TEST_CASE("moradia R7.2: renda zero respeita o teto 8x e publica preco 0") {
+	// Formula exata da secao 4.2: price = min(rent*12/cap_rate_eff, 8*renda).
+	// Renda anual 0 => teto 0 => preco 0 (nunca foge para o valor sem teto).
+	CHECK(ogs::housing::market_unit_price(120.0, 0.05, 0.0)
+		== Approx(0.0));
+	CHECK(ogs::housing::market_unit_price(10000.0, 0.03, 0.0)
+		== Approx(0.0));
+	CHECK(ogs::housing::market_unit_price(0.0, 0.05, 0.0)
+		== Approx(0.0));
+
+	ogs::test::BlockWorld world("housing_1c.json");
+	world.ws.housing_market = true;
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	ogs::City& city = world.city("HOUSE");
+	city.pop.disposable = ogs::port_to_money(0.0);
+	const std::size_t index = world.city_index("HOUSE");
+	const ogs::housing::HousingMarketMetrics m =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(m.valid);
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(m.price[tier] == Approx(0.0));
+		CHECK(m.price_to_income[tier] == Approx(0.0));
+		CHECK(m.price[tier]
+			<= ogs::kHousingPriceIncomeMax * 0.0 + 1e-9);
+	}
+	// O agregado R7.0 que deriva de `price` tambem zera no caso de renda zero.
+	const ogs::HousingMetrics hm = ogs::housing::metrics(world.ws, index);
+	REQUIRE(hm.valid);
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(hm.price_to_income[tier] == Approx(0.0));
+	}
+	// Agregacao por regiao/nacao mantem preco e preco/renda zerados.
+	const ogs::housing::HousingMarketMetrics agg =
+		ogs::housing::aggregate_market_metrics(world.ws, {index});
+	REQUIRE(agg.valid);
+	CHECK(agg.cap_rate_effective == Approx(m.cap_rate_effective));
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		CHECK(agg.price[tier] == Approx(0.0));
+		CHECK(agg.price_to_income[tier] == Approx(0.0));
+	}
+}
+
+TEST_CASE("moradia R7.2: preco nao fica abaixo do custo de construcao no cenario de teste") {
+	// A secao 4.2 nao define piso de custo na formula; o teste da spec e' a
+	// propriedade no cenario em que o teto 8x nao morde (renda alta): com
+	// cap_rate_eff <= kUrbanCapRate o preco pela formula e'
+	// rent*12/cap_rate_eff >= rent*12/0.05 = 240*rent, acima do custo de
+	// construcao por unidade (rent*12*6 + terra <= 0.45*rent*12/0.05 =>
+	// 180*rent no pior caso). A terra entra com preco positivo e alto para o
+	// componente de lote valer o teto da kHousingLandShareMax.
+	ogs::test::BlockWorld world("housing_1c.json");
+	world.ws.housing_market = true;
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	ogs::City& city = world.city("HOUSE");
+	city.pop.disposable = ogs::port_to_money(12000.0);
+	world.ws.land[0].land_price[ogs::ZONE_RES] = 1.0e9;
+	const std::size_t index = world.city_index("HOUSE");
+	const ogs::CityHousing& house = world.ws.housing[index];
+	const ogs::housing::HousingMarketMetrics m =
+		ogs::housing::market_metrics(world.ws, index);
+	REQUIRE(m.valid);
+	const double income_year = (12000.0 * 30.0 / 200.0) * 12.0;
+	const double teto = ogs::kHousingPriceIncomeMax * income_year;
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		CAPTURE(tier);
+		const double formula = house.rent[tier] * 12.0
+			/ m.cap_rate_effective;
+		// Cenario honesto: o teto 8x nao morde em nenhum tier.
+		REQUIRE(formula <= teto + 1e-9);
+		CHECK(m.price[tier] == Approx(formula));
+		CHECK(m.price[tier] <= teto + 1e-9);
+		CHECK(m.price_to_income[tier]
+			<= ogs::kHousingPriceIncomeMax + 1e-9);
+		for (int density = 0; density < ogs::DENSITY_COUNT; ++density) {
+			CAPTURE(density);
+			const double cost = ogs::housing::build_cost_unit(
+				world.ws, index, density, tier);
+			REQUIRE(cost > 0.0);
+			CHECK(m.price[tier] >= cost);
+		}
+	}
+}
+
+TEST_CASE("moradia R7.2: cidade sem dado urbano nao publica preco") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	world.ws.housing_market = true;
+	world.ws.land.resize(world.ws.cities.size());
+	world.ws.city_gov.resize(world.ws.cities.size());
+	const std::size_t index = world.city_index("HOUSE");
+	// Sem bloco de moradia (indice fora de ws.housing).
+	world.ws.housing.clear();
+	world.core.phase_housing();
+	CHECK_FALSE(ogs::housing::market_metrics(world.ws, index).valid);
+
+	// Cidade com CityHousing zerado (estoque zero): sem preco, ausencia.
+	world.ws.housing.resize(world.ws.cities.size());
+	world.ws.housing[index].price[ogs::TIER_POPULAR] = 0.0;
+	world.core.phase_housing();
+	CHECK_FALSE(ogs::housing::market_metrics(world.ws, index).valid);
+	CHECK(world.ws.housing[index].price[ogs::TIER_POPULAR] == Approx(0.0));
 }

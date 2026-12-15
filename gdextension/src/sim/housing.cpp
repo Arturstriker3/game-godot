@@ -80,6 +80,23 @@ inline double tier_units(const ogs::CityHousing& house, int tier) {
 	return total;
 }
 
+// R7.2 (correcao pos-sonda): preco do mercado ON e' funcao DERIVADA diaria
+// (docs/economy/housing_r7.md secao 4.2): min(rent[tier]*12/cap_rate_eff,
+// kHousingPriceIncomeMax*renda_anual_do_domicilio). Calculado no ponto unico
+// de publicacao/leitura (status e metricas) a partir do aluguel corrente, do
+// deficit corrente e da renda corrente. NAO sobrescreve `house.price` (o
+// estado legado que alimenta fluxos): preco ON nao move dinheiro e a
+// trajectory fica identica ao OFF.
+inline void market_prices(const ogs::CityHousing& house, double deficit_pct,
+		double income_year, double out[ogs::TIER_COUNT]) {
+	const double cap_rate_eff =
+		ogs::housing::effective_cap_rate(deficit_pct);
+	for (int tier = 0; tier < ogs::TIER_COUNT; ++tier) {
+		out[tier] = ogs::housing::market_unit_price(
+			house.rent[tier], cap_rate_eff, income_year);
+	}
+}
+
 } // namespace
 
 namespace ogs {
@@ -333,6 +350,10 @@ void SimCore::phase_housing() {
 				}
 				house.rent[tier] = safe_nonneg(rent);
 				// §19.6: valor do imóvel = aluguel anual ÷ cap rate.
+				// OFF e ON mantem o estado legado (consumido por fluxos
+				// existentes como land_price e patrimônio); o preco ON e'
+				// derivado diariamente na leitura/publicacao (market_metrics
+				// e status), sem tocar dinheiro nem mudar a trajectory.
 				house.price[tier] = house.rent[tier] * 12.0
 					/ kUrbanCapRate;
 			}
@@ -643,9 +664,17 @@ HousingMetrics metrics(const WorldState& ws, std::size_t city_index) {
 		? safe_nonneg(port_to_double(pop.disposable)) * 30.0 / households
 		: 0.0;
 	const double income_year = income_month * 12.0;
+	double market_price[TIER_COUNT] = {};
+	if (ws.housing_market) {
+		// R7.2: preco ON derivado diariamente (secao 4.2), sem estado novo.
+		market_prices(house, std::clamp(out.deficit_pct, 0.0, 1.0),
+			income_year, market_price);
+	}
 	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		const double price = ws.housing_market
+			? market_price[tier] : house.price[tier];
 		out.price_to_income[tier] = income_year > 1e-9
-			? safe_nonneg(house.price[tier]) / income_year : 0.0;
+			? safe_nonneg(price) / income_year : 0.0;
 	}
 
 	// Abrigo: so' quando Maslow ON (curvas validas, mesmo criterio do status).
@@ -979,6 +1008,128 @@ std::vector<CreditRating> credit_ratings(const WorldState& ws,
 			out.push_back(std::move(rating));
 		}
 	}
+	return out;
+}
+
+double effective_cap_rate(double deficit_pct) {
+	// O chamador (fase/status) ja aplica o clamp 0..1 da secao 4.2; aqui so'
+	// protege o piso de entrada para o piso da cap rate continuar valendo como
+	// guarda para qualquer deficit_pct recebido.
+	const double pct = std::isfinite(deficit_pct)
+		? std::max(0.0, deficit_pct) : 0.0;
+	return std::max(kHousingCapRateFloor,
+		kUrbanCapRate / (1.0 + kHousingScarcityCapSlope * pct));
+}
+
+double market_unit_price(double rent_month, double cap_rate_effective,
+		double income_year) {
+	const double rent = safe_nonneg(rent_month);
+	const double cap = std::isfinite(cap_rate_effective)
+		&& cap_rate_effective > 1e-9 ? cap_rate_effective : kUrbanCapRate;
+	const double by_cap = rent * 12.0 / cap;
+	const double income = safe_nonneg(income_year);
+	const double cap_by_income = kHousingPriceIncomeMax * income;
+	// Formula exata da secao 4.2: o teto preco/renda e' um minimo, inclusive
+	// quando a renda anual e' 0 (teto = 0 => preco = 0). Nao existe fuga para
+	// publicar preco acima do teto com renda zero.
+	return std::min(safe_nonneg(by_cap), cap_by_income);
+}
+
+HousingMarketMetrics market_metrics(const WorldState& ws,
+		std::size_t city_index) {
+	HousingMarketMetrics out;
+	if (!ws.housing_market) {
+		return out;  // OFF: nenhuma chave de mercado no status (ausencia)
+	}
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return out;  // cidade sem dado urbano: ausencia explicita
+	}
+	const City& city = ws.cities[city_index];
+	const CityHousing& house = ws.housing[city_index];
+	const double stock_total = stock_units(house);
+	if (stock_total <= 0.0) {
+		return out;
+	}
+	const double households = house.households > 0.0
+		? safe_nonneg(house.households) : stock_total;
+	const double deficit_units = std::max(0.0, households - stock_total);
+	out.deficit_pct = std::clamp(
+		deficit_units / std::max(1.0, households), 0.0, 1.0);
+	out.cap_rate_effective = effective_cap_rate(out.deficit_pct);
+	const double income_month = households > 1e-9
+		? safe_nonneg(port_to_double(city.pop.disposable)) * 30.0 / households
+		: 0.0;
+	const double income_year = income_month * 12.0;
+	market_prices(house, out.deficit_pct, income_year, out.price);
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		out.price_to_income[tier] = income_year > 1e-9
+			? safe_nonneg(out.price[tier]) / income_year : 0.0;
+	}
+	out.valid = true;
+	return out;
+}
+
+HousingMarketMetrics aggregate_market_metrics(const WorldState& ws,
+		const std::vector<std::size_t>& city_indices) {
+	HousingMarketMetrics out;
+	if (!ws.housing_market) {
+		return out;  // OFF: nenhuma chave de mercado no status (ausencia)
+	}
+	double deficit_units_sum = 0.0;
+	double households_sum = 0.0;
+	double price_sum[TIER_COUNT] = {};
+	double pti_sum[TIER_COUNT] = {};
+	double stock_weight[TIER_COUNT] = {};
+	bool any = false;
+	for (const std::size_t city_index : city_indices) {
+		if (city_index >= ws.cities.size()
+				|| city_index >= ws.housing.size()) {
+			continue;
+		}
+		const CityHousing& house = ws.housing[city_index];
+		const double stock_total = stock_units(house);
+		if (stock_total <= 0.0) {
+			continue;
+		}
+		const double households = house.households > 0.0
+			? safe_nonneg(house.households) : stock_total;
+		const double deficit_units = std::max(0.0, households - stock_total);
+		const double deficit_pct = std::clamp(
+			deficit_units / std::max(1.0, households), 0.0, 1.0);
+		const double cap = effective_cap_rate(deficit_pct);
+		const double income_month = households > 1e-9
+			? safe_nonneg(port_to_double(ws.cities[city_index].pop.disposable))
+				* 30.0 / households
+			: 0.0;
+		const double income_year = income_month * 12.0;
+		double prices[TIER_COUNT] = {};
+		market_prices(house, deficit_pct, income_year, prices);
+		any = true;
+		deficit_units_sum += deficit_units;
+		households_sum += households;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			const double weight = tier_units(house, tier);
+			stock_weight[tier] += weight;
+			price_sum[tier] += prices[tier] * weight;
+			const double pti = income_year > 1e-9
+				? safe_nonneg(prices[tier]) / income_year : 0.0;
+			pti_sum[tier] += pti * weight;
+		}
+	}
+	if (!any) {
+		return out;
+	}
+	out.deficit_pct = std::clamp(
+		deficit_units_sum / std::max(1.0, households_sum), 0.0, 1.0);
+	out.cap_rate_effective = effective_cap_rate(out.deficit_pct);
+	for (int tier = 0; tier < TIER_COUNT; ++tier) {
+		out.price[tier] = stock_weight[tier] > 1e-9
+			? price_sum[tier] / stock_weight[tier] : 0.0;
+		out.price_to_income[tier] = stock_weight[tier] > 1e-9
+			? pti_sum[tier] / stock_weight[tier] : 0.0;
+	}
+	out.valid = true;
 	return out;
 }
 

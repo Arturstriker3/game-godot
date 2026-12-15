@@ -93,6 +93,44 @@ CreditRating credit_rating(const WorldState& ws, const SimCore& core,
 std::vector<CreditRating> credit_ratings(const WorldState& ws,
 	const SimCore& core, std::size_t city_index);
 
+// R7.2 (docs/economy/housing_r7.md secao 4.2): cap rate efetivo por deficit
+// (piso kHousingCapRateFloor) e preco da unidade com teto preco/renda
+// (kHousingPriceIncomeMax x renda anual do domicilio). Ambos leitura pura.
+// `market_unit_price` aplica a formula EXATA
+// min(rent*12/cap_rate_eff, kHousingPriceIncomeMax * renda_anual): com renda
+// anual 0 o teto vale e o preco resultante e' 0 (nunca o valor sem teto).
+double effective_cap_rate(double deficit_pct);
+double market_unit_price(double rent_month, double cap_rate_effective,
+	double income_year);
+
+// R7.2: status do mercado minimo por cidade. Vazio/invalido quando a flag
+// `rework.housing_market` esta OFF (ausencia de chaves no status) ou quando a
+// cidade nao tem dado urbano (estoque zero). `cap_rate_effective` e o cap
+// rate efetivo do deficit corrente; `price_to_income` e' price[tier] / renda
+// anual do domicilio, nos mesmos tiers de CityHousing.
+struct HousingMarketMetrics {
+	bool valid = false;
+	double deficit_pct = 0.0;
+	double cap_rate_effective = 0.0;
+	// R7.2 (correcao pos-sonda): preco DERIVADO diario (funcao pura do aluguel,
+	// deficit e renda correntes; nao e' estado persistido) e a razao
+	// price/renda anual por tier.
+	double price[3] = {};
+	double price_to_income[3] = {};  // TIER_COUNT (housing.h nao inclui urban_types.h)
+};
+HousingMarketMetrics market_metrics(const WorldState& ws,
+	std::size_t city_index);
+
+// R7.2: agregacao declarada de `market_metrics` para regiao/nacao (mesma
+// convencao do agregado R7.0 `aggregate_metrics`): `deficit_pct` = soma dos
+// deficit_units / max(1, soma dos households) clampado 0..1;
+// `cap_rate_effective` = effective_cap_rate(deficit_pct agregado);
+// `price_to_income[tier]` e `price[tier]` = media ponderada pelo estoque do
+// tier (a mesma massa do `housing_price_to_income` agregado). Lista sem
+// cidade valida (ou flag OFF/estoque zero) devolve invalid = ausencia.
+HousingMarketMetrics aggregate_market_metrics(const WorldState& ws,
+	const std::vector<std::size_t>& city_indices);
+
 // Custo de UMA unidade (igual ao de antes): anos de aluguel + land_price × m².
 // `city_index` sem dado urbano devolve 0 (ausência explícita).
 double build_cost_unit(const WorldState& ws, std::size_t city_index,

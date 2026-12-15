@@ -1206,6 +1206,13 @@ constexpr double kHousingRatingCutBB = 50.0;
 constexpr double kHousingRatingCutB = 35.0;
 // R7.1: colchao de 6 meses quando Maslow OFF (6 x reserva de comida de 30 d).
 constexpr double kHousingRatingCushionMonths = 6.0;
+// R7.2 (docs/economy/housing_r7.md secao 4.2): preco ligado ao deficit e a
+// renda. Cap rate efetivo encurta com o deficit (piso declarado) e o preco
+// tem teto anti-bolha de 8x a renda anual do domicilio. Defaults declarados,
+// pontos de calibragem no gate R7.2/R7.4; nenhum e dado observado.
+constexpr double kHousingScarcityCapSlope = 0.5;
+constexpr double kHousingCapRateFloor = 0.03;
+constexpr double kHousingPriceIncomeMax = 8.0;
 // Favela (ÚLTIMO caso): falta popular mínima, vacância total máxima, dias
 // consecutivos de aperto, fatia de domicílios por mês e penalidade de
 // satisfação por fatia informal (limitada a 5 p.p. pela própria fração).

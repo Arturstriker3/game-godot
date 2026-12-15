@@ -300,6 +300,9 @@ void EconomySim::build_nations(StatusCache& cache,
 		double basket_service_realized = 0.0;
 		// R7.0: metricas derivadas de moradia por cidade (agregadas no fim).
 		std::vector<HousingMetrics> housing_metrics;
+		// R7.2 (so com a flag ON): cidades do agregado para o cap rate e o
+		// preco/renda nacionais (agregacao declarada em housing.h).
+		std::vector<std::size_t> housing_market_cities;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -326,6 +329,9 @@ void EconomySim::build_nations(StatusCache& cache,
 		}
 		NationTotals& totals = nation_totals[static_cast<std::size_t>(found->second)];
 		totals.housing_metrics.push_back(ogs::housing::metrics(ws_, city_index));
+		if (ws_.housing_market) {
+			totals.housing_market_cities.push_back(city_index);
+		}
 		++totals.city_count;
 		totals.population += city.population;
 		totals.stockpile += city.markets[0].stock;
@@ -804,6 +810,14 @@ void EconomySim::build_nations(StatusCache& cache,
 		// medias ponderadas declaradas no agregado). Sem dado urbano = null.
 		write_housing_metrics(nation,
 			ogs::housing::aggregate_metrics(totals.housing_metrics));
+		// R7.2: chaves novas de mercado (cap rate efetivo e preco/renda)
+		// agregadas por nacao SO com a flag ON; OFF ausente, ON sem dado
+		// urbano = null.
+		if (ws_.housing_market) {
+			write_housing_market(nation,
+				ogs::housing::aggregate_market_metrics(ws_,
+					totals.housing_market_cities));
+		}
 		nation[k.population] = totals.population;
 		nation[k.production] = totals.production;
 		nation[k.stockpile] = totals.stockpile;
