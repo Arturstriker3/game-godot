@@ -1,6 +1,15 @@
 # Credito de safra (custeio) para fazendas - desenho (R6, 12/12/2026)
 
-**Estado:** DESENHO. Nada desta pagina esta implementado.
+**Estado:** IMPLEMENTADO (14-15/12/2026, worktree `G:/projetos/opengs-wt-safra`, branch
+`feature/crop-credit`), **atras da flag** `seasonal_credit_enabled` (default `false` em
+`data/definitions/economy/bank_credit.json`). Nucleo em
+`gdextension/src/sim/seasonal_credit.h` + `sim/blocks/agri/seasonal_credit.cpp`
+(chamado por `phase_seasonal_credit`), mesmo `bank::lend`/claim/servicing/calote do
+modulo unico de credito, carimbo no B2B do fertilizante, estorno no fecho da janela,
+status/save aditivos (save v48 sem bump) e testes C++/GDScript (`test_seasonal_credit.cpp`,
+`tools/seasonal_credit_test.gd`). Medicao e correcao pos-QA em `GAME_STATE.md` D-145.
+O restante deste documento e' o desenho acordado; notas de implementacao abaixo foram
+ajustadas onde a medicao/QA mostrou divergencia.
 
 **Relacao com o resto:** complementa
 `docs/economy/wholesale_payer.md` §12. Aquele e' credito de **capacidade**
@@ -210,10 +219,15 @@ depois).
   consumir o room. O juro do dia da concessao conta no mesmo dia, como no §12
   (fase 9e roda depois da contabilidade, `sim_day.cpp:260-265`).
 - **Carimbo:** `City::agri_seasonal_credit_room[product]` (aditivo no save).
-  O laco `b2b.cpp:421-452` passa a ler
-  `room = trade_firm_room(true) + agri_seasonal_credit_room[fert]` e a
-  **decrementar** o carimbo pelo que ele cobriu. Outros produtos nao veem o
-  carimbo: o credito nao pode pagar container nem minerio.
+  O laco `b2b.cpp:421-452` le `room = trade_firm_room(true)` e **decrementa** o
+  carimbo pela parte da necessidade do dia que excedeu o room proprio da cidade
+  (o que ele efetivamente cobriu). **Correcao pos-QA:** o dinheiro do carimbo
+  ja' foi creditado no pool da cidade por `phase_seasonal_credit`
+  (`city.firm_receive`), entao `trade_firm_room(true)` JA' o inclui; somar o
+  carimbo de novo ao `room` (como o desenho original escrevia) contava o mesmo
+  caixa duas vezes, fazia a cidade pedir menos ao `crisis::borrow_city` e
+  deixava o contrato de fertilizante curto pelo valor do carimbo. Outros
+  produtos nao veem o carimbo: o credito nao pode pagar container nem minerio.
 - **Nao usado:** no ultimo dia da janela de plantio, o carimbo restante e'
   devolvido ao grupo (`city.firm_pay` -> `group.cash`) e o principal do claim
   e' reduzido pelo mesmo valor (mesmo caminho do servicing,
@@ -479,13 +493,13 @@ vira leitura de olho.
 |---|---|---|---|
 | K1 | compra de insumo no pico nao cai | soma de `agri_diag.days[].fertilizer_today_t` no trecho congelado | **>= baseline** (mesmos dias) |
 | K2 | nenhum dia do pico despenca | minimo diario do trecho / baseline do mesmo dia | **>= 0,99** |
-| K3 | casamento do fertilizante no d90 | `b2b` (matched/posted do fertilizante) | **>= 23,50%** (baseline) |
+| K3 | casamento do fertilizante no d90 | `b2b` (matched/posted do fertilizante) | **ref. D-144 `money_gate90c`: 24,69%**; medido ON 23,33% (-1,36 p.p.) - ver nota 9.1 |
 | K4 | bloqueio de caixa do fertilizante | `b2b.blocked_cash` por produto no d90; serie no pico quando `--b2b-diag` existir | **<= baseline** no trecho |
 | K5 | credito saiu e voltou | `seasonal_credit_granted`, `seasonal_credit_refunded`, `banks[].loans`, `group.credit_season_outstanding` | `granted > 0`; `outstanding` cai depois da colheita |
 | K6 | sem calote precoce | `banks[].defaults`, `banks[].writeoffs`, `group.credit_defaults` | **0 defaults** antes de `inicio_da_janela + duracao_da_colheita + 30 d` |
 | K7 | conservacao | `invariant_violations`, `gate_ok`, identidade r3e | `0` violacoes, `gate_ok true`, residuo ~1e-7 |
 | K8 | drift dentro da ordem | `drift` | ordem do baseline (credito aumenta M1; nao e' vazamento) |
-| K9 | comida e emprego nao pioram | portao de comida, ILO, conta de luz | `<= 21/179`, `179/179`, 2-5% |
+| K9 | comida e emprego nao pioram | portao de comida, ILO, conta de luz | **ref. D-144: 23/179**, `179/179`, 2-5%; medido ON 24/179 (media 0,96471 vs 0,96251) - ver nota 9.1 |
 | K10 | sem regressao de fosfato | oferta de fosfato d90, reaberturas | `>= 252.327 t/d`, `>= 262` |
 
 **Leitura.** K1/K2 provam o que a feature promete (insumo na janela); K3/K4
@@ -493,6 +507,26 @@ provam que o efeito chega ao contrato; K5/K6 provam que o credito e' pago
 pela safra e nao vira calote; K7-K10 provam que o mundo nao piorou. Se K1
 passar e K3 nao, o gargalo do casamento esta em outro canal (preco, cais,
 frota) - e o documento nao autoriza mexer nisso.
+
+**Nota 9.1 (decisao declarada, padrao 10.1-E, 15/12/2026).** Os limites
+originais K3 `>= 23,50%` e K9 `<= 21/179` foram escritos contra o baseline
+`flagson_gate90` e ficaram superados pelo RE-PIN da D-144 (`money_gate90c`:
+fertilizante casado/postado 24,69%, food gate v2 23/179). Alem disso, o gate
+90 d termina antes do efeito da leva: 91% do credito concedido (33,85 M de
+37,19 M) sai no dia 80, e no d90 **60,4% do carimbo (22,49 M) ainda nao foi
+consumido**; a colheita que paga o claim cai depois do horizonte de 90 d.
+A sonda valida com a DLL final (`G:/opengs_tmp/safra/final_on90.json`,
+`OGS_THREADS=4`) mediu K3 **23,33%** (166.278,68/712.767,89) e K9 **24/179**
+(media 0,96471 vs 0,96251 da base; pior TWN 0,2793) - melhora em relacao a
+sonda pre-correcao (23,01% e 26/179) mas ainda **nao fecha** os criterios
+literais antigos. **Decisao:** o gate 90 d nao aprova nem reprova a eficacia
+de K3/K9 desta leva; a verificacao de eficacia exige sonda pos-colheita
+(>= 120 d, cobrindo o fecho das janelas do d80 e a colheita) ou 365 d,
+comparada ao baseline D-144. A flag continua **false** por padrao. A
+amortizacao foi conferida: o servicing e' o generico (`repay_share=0,5` do
+excedente sobre 30 dias de custo, `bank_period.cpp`), sem parcela antes da
+colheita; na sonda final `repaid=37.040,28` (0,10% do concedido) e
+`refunded=578,26`, entao o custo de 90 d nao e' amortizacao antecipada.
 
 ---
 

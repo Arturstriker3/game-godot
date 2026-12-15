@@ -444,17 +444,27 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				const double price = city.markets[fert].price > 0.0
 					? city.markets[fert].price : base_price(fert);
 				const double need_value = need_t * price;
-				// §13 (R6): o carimbo do crédito de safra entra no room SÓ do
-				// fertilizante (outros produtos não o enxergam) e é decrementado
-				// pelo que cobriu o lote diário do contrato. O dinheiro do
-				// carimbo já está no pool da cidade; o consumo aqui é só o
-				// abatimento do earmark (soma-zero no settle do contrato).
+				// §13 (R6): o carimbo do crédito de safra é um earmark SÓ do
+				// fertilizante (outros produtos não o enxergam). O dinheiro do
+				// carimbo já foi creditado no pool da cidade por
+				// `phase_seasonal_credit` (`city.firm_receive`), então
+				// `trade_firm_room(true)` JÁ o inclui — somá-lo de novo ao room
+				// contava o mesmo caixa duas vezes e fazia a cidade deixar de
+				// pedir ao `crisis::borrow_city` o trecho coberto pelo carimbo,
+				// deixando o contrato de fertilizante curto. O carimbo só é
+				// decrementado pela parte da necessidade do dia que excedeu o
+				// room próprio da cidade (o que ele efetivamente cobriu).
 				const double stamp_room =
 					seasonal_credit::stamp_total_units(city, fert);
-				const double room = city.trade_firm_room(true) + stamp_room;
+				const double room = city.trade_firm_room(true);
 				if (stamp_room > 1e-9 && need_value > 0.0) {
-					seasonal_credit::consume_stamp(city, fert,
-						std::min(stamp_room, need_value));
+					const double own_room =
+						std::max(0.0, room - stamp_room);
+					const double covered = std::min(stamp_room,
+						std::max(0.0, need_value - own_room));
+					if (covered > 1e-9) {
+						seasonal_credit::consume_stamp(city, fert, covered);
+					}
 				}
 				if (need_value <= room + 1e-9) {
 					continue;
