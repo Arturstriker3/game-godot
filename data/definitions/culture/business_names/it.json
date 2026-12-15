@@ -24,7 +24,12 @@
     "personal_services": "Estetica",
     "leisure_culture": "Cultura",
     "cleaning_security_waste": "Pulizie",
-    "energy": "Energia"
+    "energy": "Energia",
+    "mining": "Miniere",
+    "oil_gas": "Petrolio e Gas",
+    "forestry": "Legname",
+    "fishing": "Pesca",
+    "livestock": "Allevamento"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energia Eolica",
       "Termoelettrica",
       "Servizi Energetici"
+    ],
+    "mining": [
+      "Società di Miniere",
+      "Gruppo Miniere",
+      "Miniere S.p.A.",
+      "Operazioni di Miniere",
+      "Impresa di Miniere",
+      "Stabilimenti di Miniere",
+      "Risorse di Miniere",
+      "Sviluppo di Miniere",
+      "Servizi di Miniere",
+      "Partenariati di Miniere"
+    ],
+    "oil_gas": [
+      "Società di Petrolio e Gas",
+      "Gruppo Petrolio e Gas",
+      "Petrolio e Gas S.p.A.",
+      "Operazioni di Petrolio e Gas",
+      "Impresa di Petrolio e Gas",
+      "Stabilimenti di Petrolio e Gas",
+      "Risorse di Petrolio e Gas",
+      "Sviluppo di Petrolio e Gas",
+      "Servizi di Petrolio e Gas",
+      "Partenariati di Petrolio e Gas"
+    ],
+    "forestry": [
+      "Società di Legname",
+      "Gruppo Legname",
+      "Legname S.p.A.",
+      "Operazioni di Legname",
+      "Impresa di Legname",
+      "Stabilimenti di Legname",
+      "Risorse di Legname",
+      "Sviluppo di Legname",
+      "Servizi di Legname",
+      "Partenariati di Legname"
+    ],
+    "fishing": [
+      "Società di Pesca",
+      "Gruppo Pesca",
+      "Pesca S.p.A.",
+      "Operazioni di Pesca",
+      "Impresa di Pesca",
+      "Stabilimenti di Pesca",
+      "Risorse di Pesca",
+      "Sviluppo di Pesca",
+      "Servizi di Pesca",
+      "Partenariati di Pesca"
+    ],
+    "livestock": [
+      "Società di Allevamento",
+      "Gruppo Allevamento",
+      "Allevamento S.p.A.",
+      "Operazioni di Allevamento",
+      "Impresa di Allevamento",
+      "Stabilimenti di Allevamento",
+      "Risorse di Allevamento",
+      "Sviluppo di Allevamento",
+      "Servizi di Allevamento",
+      "Partenariati di Allevamento"
     ]
   },
   "qualifiers": [

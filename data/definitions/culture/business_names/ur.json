@@ -24,7 +24,12 @@
     "personal_services": "Zaati khidmat",
     "leisure_culture": "Tafreeh",
     "cleaning_security_waste": "Safai",
-    "energy": "Tawanai"
+    "energy": "Tawanai",
+    "mining": "Kaan Kani",
+    "oil_gas": "Tael o Gas",
+    "forestry": "Janglat",
+    "fishing": "Mahi Giri",
+    "livestock": "Maweshi Palan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Hawai Tawanai",
       "Hararati Bijli Ghar",
       "Tawanai Khidmat"
+    ],
+    "mining": [
+      "Kaan Kani Kampani",
+      "Kaan Kani Group",
+      "Kaan Kani Limited",
+      "Kaan Kani Amal",
+      "Kaan Kani Karobar",
+      "Kaan Kani Sanat",
+      "Kaan Kani Wasail",
+      "Kaan Kani Taraqqi",
+      "Kaan Kani Khidmat",
+      "Kaan Kani Shuraka"
+    ],
+    "oil_gas": [
+      "Tael o Gas Kampani",
+      "Tael o Gas Group",
+      "Tael o Gas Limited",
+      "Tael o Gas Amal",
+      "Tael o Gas Karobar",
+      "Tael o Gas Sanat",
+      "Tael o Gas Wasail",
+      "Tael o Gas Taraqqi",
+      "Tael o Gas Khidmat",
+      "Tael o Gas Shuraka"
+    ],
+    "forestry": [
+      "Janglat Kampani",
+      "Janglat Group",
+      "Janglat Limited",
+      "Janglat Amal",
+      "Janglat Karobar",
+      "Janglat Sanat",
+      "Janglat Wasail",
+      "Janglat Taraqqi",
+      "Janglat Khidmat",
+      "Janglat Shuraka"
+    ],
+    "fishing": [
+      "Mahi Giri Kampani",
+      "Mahi Giri Group",
+      "Mahi Giri Limited",
+      "Mahi Giri Amal",
+      "Mahi Giri Karobar",
+      "Mahi Giri Sanat",
+      "Mahi Giri Wasail",
+      "Mahi Giri Taraqqi",
+      "Mahi Giri Khidmat",
+      "Mahi Giri Shuraka"
+    ],
+    "livestock": [
+      "Maweshi Palan Kampani",
+      "Maweshi Palan Group",
+      "Maweshi Palan Limited",
+      "Maweshi Palan Amal",
+      "Maweshi Palan Karobar",
+      "Maweshi Palan Sanat",
+      "Maweshi Palan Wasail",
+      "Maweshi Palan Taraqqi",
+      "Maweshi Palan Khidmat",
+      "Maweshi Palan Shuraka"
     ]
   },
   "qualifiers": [
@@ -419,7 +484,12 @@
       "personal_services": "ذاتی خدمات",
       "leisure_culture": "تفریح",
       "cleaning_security_waste": "صفائی",
-      "energy": "توانائی"
+      "energy": "توانائی",
+      "mining": "کان کنی",
+      "oil_gas": "تیل و گیس",
+      "forestry": "جنگلات",
+      "fishing": "ماہی گیری",
+      "livestock": "مویشی پالن"
     },
     "types": {
       "retail": [
@@ -673,6 +743,66 @@
         "ہوائی توانائی",
         "حرارتی بجلی گھر",
         "توانائی خدمات"
+      ],
+      "mining": [
+        "کان کنی کمپنی",
+        "کان کنی گروپ",
+        "کان کنی لمیٹڈ",
+        "کان کنی عمل",
+        "کان کنی کاروبار",
+        "کان کنی صنعت",
+        "کان کنی وسائل",
+        "کان کنی ترقی",
+        "کان کنی خدمات",
+        "کان کنی شرکاء"
+      ],
+      "oil_gas": [
+        "تیل و گیس کمپنی",
+        "تیل و گیس گروپ",
+        "تیل و گیس لمیٹڈ",
+        "تیل و گیس عمل",
+        "تیل و گیس کاروبار",
+        "تیل و گیس صنعت",
+        "تیل و گیس وسائل",
+        "تیل و گیس ترقی",
+        "تیل و گیس خدمات",
+        "تیل و گیس شرکاء"
+      ],
+      "forestry": [
+        "جنگلات کمپنی",
+        "جنگلات گروپ",
+        "جنگلات لمیٹڈ",
+        "جنگلات عمل",
+        "جنگلات کاروبار",
+        "جنگلات صنعت",
+        "جنگلات وسائل",
+        "جنگلات ترقی",
+        "جنگلات خدمات",
+        "جنگلات شرکاء"
+      ],
+      "fishing": [
+        "ماہی گیری کمپنی",
+        "ماہی گیری گروپ",
+        "ماہی گیری لمیٹڈ",
+        "ماہی گیری عمل",
+        "ماہی گیری کاروبار",
+        "ماہی گیری صنعت",
+        "ماہی گیری وسائل",
+        "ماہی گیری ترقی",
+        "ماہی گیری خدمات",
+        "ماہی گیری شرکاء"
+      ],
+      "livestock": [
+        "مویشی پالن کمپنی",
+        "مویشی پالن گروپ",
+        "مویشی پالن لمیٹڈ",
+        "مویشی پالن عمل",
+        "مویشی پالن کاروبار",
+        "مویشی پالن صنعت",
+        "مویشی پالن وسائل",
+        "مویشی پالن ترقی",
+        "مویشی پالن خدمات",
+        "مویشی پالن شرکاء"
       ]
     },
     "qualifiers": [

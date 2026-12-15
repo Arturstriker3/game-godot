@@ -24,7 +24,12 @@
     "personal_services": "Gaein seobiseu",
     "leisure_culture": "Yeoga munhwa",
     "cleaning_security_waste": "Cheongso gyeongbi",
-    "energy": "Eneoji"
+    "energy": "Eneoji",
+    "mining": "Gwang-eop",
+    "oil_gas": "Seokyu wa Gaseu",
+    "forestry": "Im-eop",
+    "fishing": "Eo-eop",
+    "livestock": "Chuksan-eop"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Pungnyeok Baljeon",
       "Hwaryeok Baljeon",
       "Eneoji Seobiseu"
+    ],
+    "mining": [
+      "Gwang-eop Hoesa",
+      "Gwang-eop Geurup",
+      "Gwang-eop Chusik Hoesa",
+      "Gwang-eop Un-yeong",
+      "Gwang-eop Gieop",
+      "Gwang-eop Saneop",
+      "Gwang-eop Jawon",
+      "Gwang-eop Gaebal",
+      "Gwang-eop Seobiseu",
+      "Gwang-eop Pateuneo"
+    ],
+    "oil_gas": [
+      "Seokyu wa Gaseu Hoesa",
+      "Seokyu wa Gaseu Geurup",
+      "Seokyu wa Gaseu Chusik Hoesa",
+      "Seokyu wa Gaseu Un-yeong",
+      "Seokyu wa Gaseu Gieop",
+      "Seokyu wa Gaseu Saneop",
+      "Seokyu wa Gaseu Jawon",
+      "Seokyu wa Gaseu Gaebal",
+      "Seokyu wa Gaseu Seobiseu",
+      "Seokyu wa Gaseu Pateuneo"
+    ],
+    "forestry": [
+      "Im-eop Hoesa",
+      "Im-eop Geurup",
+      "Im-eop Chusik Hoesa",
+      "Im-eop Un-yeong",
+      "Im-eop Gieop",
+      "Im-eop Saneop",
+      "Im-eop Jawon",
+      "Im-eop Gaebal",
+      "Im-eop Seobiseu",
+      "Im-eop Pateuneo"
+    ],
+    "fishing": [
+      "Eo-eop Hoesa",
+      "Eo-eop Geurup",
+      "Eo-eop Chusik Hoesa",
+      "Eo-eop Un-yeong",
+      "Eo-eop Gieop",
+      "Eo-eop Saneop",
+      "Eo-eop Jawon",
+      "Eo-eop Gaebal",
+      "Eo-eop Seobiseu",
+      "Eo-eop Pateuneo"
+    ],
+    "livestock": [
+      "Chuksan-eop Hoesa",
+      "Chuksan-eop Geurup",
+      "Chuksan-eop Chusik Hoesa",
+      "Chuksan-eop Un-yeong",
+      "Chuksan-eop Gieop",
+      "Chuksan-eop Saneop",
+      "Chuksan-eop Jawon",
+      "Chuksan-eop Gaebal",
+      "Chuksan-eop Seobiseu",
+      "Chuksan-eop Pateuneo"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "개인 서비스",
       "leisure_culture": "여가 문화",
       "cleaning_security_waste": "청소 경비",
-      "energy": "에너지"
+      "energy": "에너지",
+      "mining": "광업",
+      "oil_gas": "석유와 가스",
+      "forestry": "임업",
+      "fishing": "어업",
+      "livestock": "축산업"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "풍력 발전",
         "화력 발전",
         "에너지 서비스"
+      ],
+      "mining": [
+        "광업 회사",
+        "광업 그룹",
+        "광업 주식회사",
+        "광업 운영",
+        "광업 기업",
+        "광업 산업",
+        "광업 자원",
+        "광업 개발",
+        "광업 서비스",
+        "광업 파트너"
+      ],
+      "oil_gas": [
+        "석유와 가스 회사",
+        "석유와 가스 그룹",
+        "석유와 가스 주식회사",
+        "석유와 가스 운영",
+        "석유와 가스 기업",
+        "석유와 가스 산업",
+        "석유와 가스 자원",
+        "석유와 가스 개발",
+        "석유와 가스 서비스",
+        "석유와 가스 파트너"
+      ],
+      "forestry": [
+        "임업 회사",
+        "임업 그룹",
+        "임업 주식회사",
+        "임업 운영",
+        "임업 기업",
+        "임업 산업",
+        "임업 자원",
+        "임업 개발",
+        "임업 서비스",
+        "임업 파트너"
+      ],
+      "fishing": [
+        "어업 회사",
+        "어업 그룹",
+        "어업 주식회사",
+        "어업 운영",
+        "어업 기업",
+        "어업 산업",
+        "어업 자원",
+        "어업 개발",
+        "어업 서비스",
+        "어업 파트너"
+      ],
+      "livestock": [
+        "축산업 회사",
+        "축산업 그룹",
+        "축산업 주식회사",
+        "축산업 운영",
+        "축산업 기업",
+        "축산업 산업",
+        "축산업 자원",
+        "축산업 개발",
+        "축산업 서비스",
+        "축산업 파트너"
       ]
     },
     "qualifiers": [

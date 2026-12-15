@@ -24,7 +24,12 @@
     "personal_services": "Zati Agelgilote",
     "leisure_culture": "Bahil",
     "cleaning_security_waste": "Tsidat",
-    "energy": "Hayl"
+    "energy": "Hayl",
+    "mining": "Maden",
+    "oil_gas": "Naftna ena Gas",
+    "forestry": "Wereda",
+    "fishing": "Asa",
+    "livestock": "Enkwan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Wind Power",
       "Thermal Station",
       "Energy Services"
+    ],
+    "mining": [
+      "Maden Kompani",
+      "Maden Grup",
+      "Maden Akababi",
+      "Maden Sir'at",
+      "Maden Biznes",
+      "Maden Industiri",
+      "Maden Resurs",
+      "Maden Limat",
+      "Maden Sewnet",
+      "Maden Agawnti"
+    ],
+    "oil_gas": [
+      "Naftna ena Gas Kompani",
+      "Naftna ena Gas Grup",
+      "Naftna ena Gas Akababi",
+      "Naftna ena Gas Sir'at",
+      "Naftna ena Gas Biznes",
+      "Naftna ena Gas Industiri",
+      "Naftna ena Gas Resurs",
+      "Naftna ena Gas Limat",
+      "Naftna ena Gas Sewnet",
+      "Naftna ena Gas Agawnti"
+    ],
+    "forestry": [
+      "Wereda Kompani",
+      "Wereda Grup",
+      "Wereda Akababi",
+      "Wereda Sir'at",
+      "Wereda Biznes",
+      "Wereda Industiri",
+      "Wereda Resurs",
+      "Wereda Limat",
+      "Wereda Sewnet",
+      "Wereda Agawnti"
+    ],
+    "fishing": [
+      "Asa Kompani",
+      "Asa Grup",
+      "Asa Akababi",
+      "Asa Sir'at",
+      "Asa Biznes",
+      "Asa Industiri",
+      "Asa Resurs",
+      "Asa Limat",
+      "Asa Sewnet",
+      "Asa Agawnti"
+    ],
+    "livestock": [
+      "Enkwan Kompani",
+      "Enkwan Grup",
+      "Enkwan Akababi",
+      "Enkwan Sir'at",
+      "Enkwan Biznes",
+      "Enkwan Industiri",
+      "Enkwan Resurs",
+      "Enkwan Limat",
+      "Enkwan Sewnet",
+      "Enkwan Agawnti"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "የግል አገልግሎት",
       "leisure_culture": "ባህል",
       "cleaning_security_waste": "ጽዳት",
-      "energy": "ኃይል"
+      "energy": "ኃይል",
+      "mining": "ማዕድን",
+      "oil_gas": "ነፍትና ጋዝ",
+      "forestry": "ደን",
+      "fishing": "አሳ",
+      "livestock": "እንስሳት እርባታ"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "የንፋስ ኃይል",
         "የሙቀት ጣቢያ",
         "የኢነርጂ አገልግሎቶች"
+      ],
+      "mining": [
+        "ማዕድን ኩባንያ",
+        "ማዕድን ቡድን",
+        "ማዕድን አካባቢ",
+        "ማዕድን ሥራ",
+        "ማዕድን ቢዝነስ",
+        "ማዕድን ኢንዱስትሪ",
+        "ማዕድን ሀብት",
+        "ማዕድን ልማት",
+        "ማዕድን አገልግሎት",
+        "ማዕድን አጋሮች"
+      ],
+      "oil_gas": [
+        "ነፍትና ጋዝ ኩባንያ",
+        "ነፍትና ጋዝ ቡድን",
+        "ነፍትና ጋዝ አካባቢ",
+        "ነፍትና ጋዝ ሥራ",
+        "ነፍትና ጋዝ ቢዝነስ",
+        "ነፍትና ጋዝ ኢንዱስትሪ",
+        "ነፍትና ጋዝ ሀብት",
+        "ነፍትና ጋዝ ልማት",
+        "ነፍትና ጋዝ አገልግሎት",
+        "ነፍትና ጋዝ አጋሮች"
+      ],
+      "forestry": [
+        "ደን ኩባንያ",
+        "ደን ቡድን",
+        "ደን አካባቢ",
+        "ደን ሥራ",
+        "ደን ቢዝነስ",
+        "ደን ኢንዱስትሪ",
+        "ደን ሀብት",
+        "ደን ልማት",
+        "ደን አገልግሎት",
+        "ደን አጋሮች"
+      ],
+      "fishing": [
+        "አሳ ኩባንያ",
+        "አሳ ቡድን",
+        "አሳ አካባቢ",
+        "አሳ ሥራ",
+        "አሳ ቢዝነስ",
+        "አሳ ኢንዱስትሪ",
+        "አሳ ሀብት",
+        "አሳ ልማት",
+        "አሳ አገልግሎት",
+        "አሳ አጋሮች"
+      ],
+      "livestock": [
+        "እንስሳት እርባታ ኩባንያ",
+        "እንስሳት እርባታ ቡድን",
+        "እንስሳት እርባታ አካባቢ",
+        "እንስሳት እርባታ ሥራ",
+        "እንስሳት እርባታ ቢዝነስ",
+        "እንስሳት እርባታ ኢንዱስትሪ",
+        "እንስሳት እርባታ ሀብት",
+        "እንስሳት እርባታ ልማት",
+        "እንስሳት እርባታ አገልግሎት",
+        "እንስሳት እርባታ አጋሮች"
       ]
     },
     "qualifiers": [

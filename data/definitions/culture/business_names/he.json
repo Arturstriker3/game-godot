@@ -24,7 +24,12 @@
     "personal_services": "Sherutim ishiyim",
     "leisure_culture": "Tarbut",
     "cleaning_security_waste": "Nikyayon",
-    "energy": "Energia"
+    "energy": "Energia",
+    "mining": "Kriyah",
+    "oil_gas": "Neft ve-gaz",
+    "forestry": "Ya'arut",
+    "fishing": "Dayig",
+    "livestock": "Gidul ba'alei chayim"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energiyat ruach",
       "Tachanat koach termit",
       "Sherutei energia"
+    ],
+    "mining": [
+      "Chevrat Kriyah",
+      "Kvutzat Kriyah",
+      "Kriyah Ba'am",
+      "Pe'iluyot Kriyah",
+      "Mif'al Kriyah",
+      "Ta'asiyot Kriyah",
+      "Mash'abim Kriyah",
+      "Pituach Kriyah",
+      "Sherutei Kriyah",
+      "Shutfim Kriyah"
+    ],
+    "oil_gas": [
+      "Chevrat Neft ve-gaz",
+      "Kvutzat Neft ve-gaz",
+      "Neft ve-gaz Ba'am",
+      "Pe'iluyot Neft ve-gaz",
+      "Mif'al Neft ve-gaz",
+      "Ta'asiyot Neft ve-gaz",
+      "Mash'abim Neft ve-gaz",
+      "Pituach Neft ve-gaz",
+      "Sherutei Neft ve-gaz",
+      "Shutfim Neft ve-gaz"
+    ],
+    "forestry": [
+      "Chevrat Ya'arut",
+      "Kvutzat Ya'arut",
+      "Ya'arut Ba'am",
+      "Pe'iluyot Ya'arut",
+      "Mif'al Ya'arut",
+      "Ta'asiyot Ya'arut",
+      "Mash'abim Ya'arut",
+      "Pituach Ya'arut",
+      "Sherutei Ya'arut",
+      "Shutfim Ya'arut"
+    ],
+    "fishing": [
+      "Chevrat Dayig",
+      "Kvutzat Dayig",
+      "Dayig Ba'am",
+      "Pe'iluyot Dayig",
+      "Mif'al Dayig",
+      "Ta'asiyot Dayig",
+      "Mash'abim Dayig",
+      "Pituach Dayig",
+      "Sherutei Dayig",
+      "Shutfim Dayig"
+    ],
+    "livestock": [
+      "Chevrat Gidul ba'alei chayim",
+      "Kvutzat Gidul ba'alei chayim",
+      "Gidul ba'alei chayim Ba'am",
+      "Pe'iluyot Gidul ba'alei chayim",
+      "Mif'al Gidul ba'alei chayim",
+      "Ta'asiyot Gidul ba'alei chayim",
+      "Mash'abim Gidul ba'alei chayim",
+      "Pituach Gidul ba'alei chayim",
+      "Sherutei Gidul ba'alei chayim",
+      "Shutfim Gidul ba'alei chayim"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "שירותים אישיים",
       "leisure_culture": "תרבות",
       "cleaning_security_waste": "ניקיון",
-      "energy": "אנרגיה"
+      "energy": "אנרגיה",
+      "mining": "כרייה",
+      "oil_gas": "נפט וגז",
+      "forestry": "יערנות",
+      "fishing": "דייג",
+      "livestock": "גידול בעלי חיים"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "אנרגיית רוח",
         "תחנת כוח תרמית",
         "שירותי אנרגיה"
+      ],
+      "mining": [
+        "חברת כרייה",
+        "קבוצת כרייה",
+        "כרייה בע״מ",
+        "פעילויות כרייה",
+        "מפעל כרייה",
+        "תעשיות כרייה",
+        "משאבים כרייה",
+        "פיתוח כרייה",
+        "שירותי כרייה",
+        "שותפים כרייה"
+      ],
+      "oil_gas": [
+        "חברת נפט וגז",
+        "קבוצת נפט וגז",
+        "נפט וגז בע״מ",
+        "פעילויות נפט וגז",
+        "מפעל נפט וגז",
+        "תעשיות נפט וגז",
+        "משאבים נפט וגז",
+        "פיתוח נפט וגז",
+        "שירותי נפט וגז",
+        "שותפים נפט וגז"
+      ],
+      "forestry": [
+        "חברת יערנות",
+        "קבוצת יערנות",
+        "יערנות בע״מ",
+        "פעילויות יערנות",
+        "מפעל יערנות",
+        "תעשיות יערנות",
+        "משאבים יערנות",
+        "פיתוח יערנות",
+        "שירותי יערנות",
+        "שותפים יערנות"
+      ],
+      "fishing": [
+        "חברת דייג",
+        "קבוצת דייג",
+        "דייג בע״מ",
+        "פעילויות דייג",
+        "מפעל דייג",
+        "תעשיות דייג",
+        "משאבים דייג",
+        "פיתוח דייג",
+        "שירותי דייג",
+        "שותפים דייג"
+      ],
+      "livestock": [
+        "חברת גידול בעלי חיים",
+        "קבוצת גידול בעלי חיים",
+        "גידול בעלי חיים בע״מ",
+        "פעילויות גידול בעלי חיים",
+        "מפעל גידול בעלי חיים",
+        "תעשיות גידול בעלי חיים",
+        "משאבים גידול בעלי חיים",
+        "פיתוח גידול בעלי חיים",
+        "שירותי גידול בעלי חיים",
+        "שותפים גידול בעלי חיים"
       ]
     },
     "qualifiers": [

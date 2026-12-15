@@ -24,7 +24,12 @@
     "personal_services": "Skönhet",
     "leisure_culture": "Kultur",
     "cleaning_security_waste": "Städning",
-    "energy": "Energi"
+    "energy": "Energi",
+    "mining": "Gruvdrift",
+    "oil_gas": "Olja och Gas",
+    "forestry": "Skogsbruk",
+    "fishing": "Fiske",
+    "livestock": "Djurhållning"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Vindkraft",
       "Värmekraft",
       "Energitjänster"
+    ],
+    "mining": [
+      "Gruvdrift-bolag",
+      "Gruvdrift-gruppen",
+      "Gruvdrift AB",
+      "Gruvdrift-verksamhet",
+      "Gruvdrift-företag",
+      "Gruvdrift-industrier",
+      "Gruvdrift-resurser",
+      "Gruvdrift-utveckling",
+      "Gruvdrift-verk",
+      "Gruvdrift-partner"
+    ],
+    "oil_gas": [
+      "Olja och Gas-bolag",
+      "Olja och Gas-gruppen",
+      "Olja och Gas AB",
+      "Olja och Gas-verksamhet",
+      "Olja och Gas-företag",
+      "Olja och Gas-industrier",
+      "Olja och Gas-resurser",
+      "Olja och Gas-utveckling",
+      "Olja och Gas-verk",
+      "Olja och Gas-partner"
+    ],
+    "forestry": [
+      "Skogsbruk-bolag",
+      "Skogsbruk-gruppen",
+      "Skogsbruk AB",
+      "Skogsbruk-verksamhet",
+      "Skogsbruk-företag",
+      "Skogsbruk-industrier",
+      "Skogsbruk-resurser",
+      "Skogsbruk-utveckling",
+      "Skogsbruk-verk",
+      "Skogsbruk-partner"
+    ],
+    "fishing": [
+      "Fiske-bolag",
+      "Fiske-gruppen",
+      "Fiske AB",
+      "Fiske-verksamhet",
+      "Fiske-företag",
+      "Fiske-industrier",
+      "Fiske-resurser",
+      "Fiske-utveckling",
+      "Fiske-verk",
+      "Fiske-partner"
+    ],
+    "livestock": [
+      "Djurhållning-bolag",
+      "Djurhållning-gruppen",
+      "Djurhållning AB",
+      "Djurhållning-verksamhet",
+      "Djurhållning-företag",
+      "Djurhållning-industrier",
+      "Djurhållning-resurser",
+      "Djurhållning-utveckling",
+      "Djurhållning-verk",
+      "Djurhållning-partner"
     ]
   },
   "qualifiers": [

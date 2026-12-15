@@ -24,7 +24,12 @@
     "personal_services": "Prosopikes Ypiresies",
     "leisure_culture": "Psychagogia",
     "cleaning_security_waste": "Kathariotita",
-    "energy": "Energeia"
+    "energy": "Energeia",
+    "mining": "Metalleia",
+    "oil_gas": "Petal aio kai Fysiko aerio",
+    "forestry": "Dasoponia",
+    "fishing": "Alieia",
+    "livestock": "Ktinotrofia"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Aioliki Energeia",
       "Thermikos Stathmos",
       "Energeiakes Ypiresies"
+    ],
+    "mining": [
+      "Etaireia Metalleia",
+      "Omilos Metalleia",
+      "Metalleia A.E.",
+      "Leitourgies Metalleia",
+      "Epicheirisi Metalleia",
+      "Viomichanies Metalleia",
+      "Poroi Metalleia",
+      "Anaptyxi Metalleia",
+      "Ypiresies Metalleia",
+      "Synergates Metalleia"
+    ],
+    "oil_gas": [
+      "Etaireia Petal aio kai Fysiko aerio",
+      "Omilos Petal aio kai Fysiko aerio",
+      "Petal aio kai Fysiko aerio A.E.",
+      "Leitourgies Petal aio kai Fysiko aerio",
+      "Epicheirisi Petal aio kai Fysiko aerio",
+      "Viomichanies Petal aio kai Fysiko aerio",
+      "Poroi Petal aio kai Fysiko aerio",
+      "Anaptyxi Petal aio kai Fysiko aerio",
+      "Ypiresies Petal aio kai Fysiko aerio",
+      "Synergates Petal aio kai Fysiko aerio"
+    ],
+    "forestry": [
+      "Etaireia Dasoponia",
+      "Omilos Dasoponia",
+      "Dasoponia A.E.",
+      "Leitourgies Dasoponia",
+      "Epicheirisi Dasoponia",
+      "Viomichanies Dasoponia",
+      "Poroi Dasoponia",
+      "Anaptyxi Dasoponia",
+      "Ypiresies Dasoponia",
+      "Synergates Dasoponia"
+    ],
+    "fishing": [
+      "Etaireia Alieia",
+      "Omilos Alieia",
+      "Alieia A.E.",
+      "Leitourgies Alieia",
+      "Epicheirisi Alieia",
+      "Viomichanies Alieia",
+      "Poroi Alieia",
+      "Anaptyxi Alieia",
+      "Ypiresies Alieia",
+      "Synergates Alieia"
+    ],
+    "livestock": [
+      "Etaireia Ktinotrofia",
+      "Omilos Ktinotrofia",
+      "Ktinotrofia A.E.",
+      "Leitourgies Ktinotrofia",
+      "Epicheirisi Ktinotrofia",
+      "Viomichanies Ktinotrofia",
+      "Poroi Ktinotrofia",
+      "Anaptyxi Ktinotrofia",
+      "Ypiresies Ktinotrofia",
+      "Synergates Ktinotrofia"
     ]
   },
   "qualifiers": [
@@ -421,7 +486,12 @@
       "personal_services": "Προσωπικές Υπηρεσίες",
       "leisure_culture": "Ψυχαγωγία",
       "cleaning_security_waste": "Καθαριότητα",
-      "energy": "Ενέργεια"
+      "energy": "Ενέργεια",
+      "mining": "Μεταλλεία",
+      "oil_gas": "Πετρέλαιο και Φυσικό αέριο",
+      "forestry": "Δασοπονία",
+      "fishing": "Αλιεία",
+      "livestock": "Κτηνοτροφία"
     },
     "types": {
       "retail": [
@@ -675,6 +745,66 @@
         "Αιολική Ενέργεια",
         "Θερμικός Σταθμός",
         "Ενεργειακές Υπηρεσίες"
+      ],
+      "mining": [
+        "Εταιρεία Μεταλλεία",
+        "Όμιλος Μεταλλεία",
+        "Μεταλλεία Α.Ε.",
+        "Λειτουργίες Μεταλλεία",
+        "Επιχείρηση Μεταλλεία",
+        "Βιομηχανίες Μεταλλεία",
+        "Πόροι Μεταλλεία",
+        "Ανάπτυξη Μεταλλεία",
+        "Υπηρεσίες Μεταλλεία",
+        "Συνεργάτες Μεταλλεία"
+      ],
+      "oil_gas": [
+        "Εταιρεία Πετρέλαιο και Φυσικό αέριο",
+        "Όμιλος Πετρέλαιο και Φυσικό αέριο",
+        "Πετρέλαιο και Φυσικό αέριο Α.Ε.",
+        "Λειτουργίες Πετρέλαιο και Φυσικό αέριο",
+        "Επιχείρηση Πετρέλαιο και Φυσικό αέριο",
+        "Βιομηχανίες Πετρέλαιο και Φυσικό αέριο",
+        "Πόροι Πετρέλαιο και Φυσικό αέριο",
+        "Ανάπτυξη Πετρέλαιο και Φυσικό αέριο",
+        "Υπηρεσίες Πετρέλαιο και Φυσικό αέριο",
+        "Συνεργάτες Πετρέλαιο και Φυσικό αέριο"
+      ],
+      "forestry": [
+        "Εταιρεία Δασοπονία",
+        "Όμιλος Δασοπονία",
+        "Δασοπονία Α.Ε.",
+        "Λειτουργίες Δασοπονία",
+        "Επιχείρηση Δασοπονία",
+        "Βιομηχανίες Δασοπονία",
+        "Πόροι Δασοπονία",
+        "Ανάπτυξη Δασοπονία",
+        "Υπηρεσίες Δασοπονία",
+        "Συνεργάτες Δασοπονία"
+      ],
+      "fishing": [
+        "Εταιρεία Αλιεία",
+        "Όμιλος Αλιεία",
+        "Αλιεία Α.Ε.",
+        "Λειτουργίες Αλιεία",
+        "Επιχείρηση Αλιεία",
+        "Βιομηχανίες Αλιεία",
+        "Πόροι Αλιεία",
+        "Ανάπτυξη Αλιεία",
+        "Υπηρεσίες Αλιεία",
+        "Συνεργάτες Αλιεία"
+      ],
+      "livestock": [
+        "Εταιρεία Κτηνοτροφία",
+        "Όμιλος Κτηνοτροφία",
+        "Κτηνοτροφία Α.Ε.",
+        "Λειτουργίες Κτηνοτροφία",
+        "Επιχείρηση Κτηνοτροφία",
+        "Βιομηχανίες Κτηνοτροφία",
+        "Πόροι Κτηνοτροφία",
+        "Ανάπτυξη Κτηνοτροφία",
+        "Υπηρεσίες Κτηνοτροφία",
+        "Συνεργάτες Κτηνοτροφία"
       ]
     },
     "qualifiers": [

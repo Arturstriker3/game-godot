@@ -24,7 +24,12 @@
     "personal_services": "Kosmetik",
     "leisure_culture": "Kultur",
     "cleaning_security_waste": "Reinigung",
-    "energy": "Energie"
+    "energy": "Energie",
+    "mining": "Bergbau",
+    "oil_gas": "Erdöl und Gas",
+    "forestry": "Forstwirtschaft",
+    "fishing": "Fischerei",
+    "livestock": "Viehzucht"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Windenergie",
       "Wärmekraft",
       "Energiedienstleistungen"
+    ],
+    "mining": [
+      "Bergbau-Gesellschaft",
+      "Bergbau-Gruppe",
+      "Bergbau AG",
+      "Bergbau-Betriebe",
+      "Bergbau-Unternehmen",
+      "Bergbau-Industrien",
+      "Bergbau-Ressourcen",
+      "Bergbau-Entwicklung",
+      "Bergbau-Werke",
+      "Bergbau-Partner"
+    ],
+    "oil_gas": [
+      "Erdöl und Gas-Gesellschaft",
+      "Erdöl und Gas-Gruppe",
+      "Erdöl und Gas AG",
+      "Erdöl und Gas-Betriebe",
+      "Erdöl und Gas-Unternehmen",
+      "Erdöl und Gas-Industrien",
+      "Erdöl und Gas-Ressourcen",
+      "Erdöl und Gas-Entwicklung",
+      "Erdöl und Gas-Werke",
+      "Erdöl und Gas-Partner"
+    ],
+    "forestry": [
+      "Forstwirtschaft-Gesellschaft",
+      "Forstwirtschaft-Gruppe",
+      "Forstwirtschaft AG",
+      "Forstwirtschaft-Betriebe",
+      "Forstwirtschaft-Unternehmen",
+      "Forstwirtschaft-Industrien",
+      "Forstwirtschaft-Ressourcen",
+      "Forstwirtschaft-Entwicklung",
+      "Forstwirtschaft-Werke",
+      "Forstwirtschaft-Partner"
+    ],
+    "fishing": [
+      "Fischerei-Gesellschaft",
+      "Fischerei-Gruppe",
+      "Fischerei AG",
+      "Fischerei-Betriebe",
+      "Fischerei-Unternehmen",
+      "Fischerei-Industrien",
+      "Fischerei-Ressourcen",
+      "Fischerei-Entwicklung",
+      "Fischerei-Werke",
+      "Fischerei-Partner"
+    ],
+    "livestock": [
+      "Viehzucht-Gesellschaft",
+      "Viehzucht-Gruppe",
+      "Viehzucht AG",
+      "Viehzucht-Betriebe",
+      "Viehzucht-Unternehmen",
+      "Viehzucht-Industrien",
+      "Viehzucht-Ressourcen",
+      "Viehzucht-Entwicklung",
+      "Viehzucht-Werke",
+      "Viehzucht-Partner"
     ]
   },
   "qualifiers": [

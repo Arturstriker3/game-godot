@@ -24,7 +24,12 @@
     "personal_services": "Borikan suan bukkhon",
     "leisure_culture": "Kan phak phon lae watthanatham",
     "cleaning_security_waste": "Tham khwam sa-at lae khwam plotphai",
-    "energy": "Phalang-ngan"
+    "energy": "Phalang-ngan",
+    "mining": "Kammata",
+    "oil_gas": "Namman lae Gas",
+    "forestry": "Pamai",
+    "fishing": "Pramong",
+    "livestock": "Liang Sat"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Phalang-ngan Lom",
       "Fai Fa Phalang Khwam Ron",
       "Borikan Phalang-ngan"
+    ],
+    "mining": [
+      "Bor. Kammata",
+      "Klum Kammata",
+      "Kammata Chamkat",
+      "Patibatkan Kammata",
+      "Kitchakan Kammata",
+      "Isahakit Kammata",
+      "Sapphayakon Kammata",
+      "Phatthana Kammata",
+      "Borikan Kammata",
+      "Phu Ruamthun Kammata"
+    ],
+    "oil_gas": [
+      "Bor. Namman lae Gas",
+      "Klum Namman lae Gas",
+      "Namman lae Gas Chamkat",
+      "Patibatkan Namman lae Gas",
+      "Kitchakan Namman lae Gas",
+      "Isahakit Namman lae Gas",
+      "Sapphayakon Namman lae Gas",
+      "Phatthana Namman lae Gas",
+      "Borikan Namman lae Gas",
+      "Phu Ruamthun Namman lae Gas"
+    ],
+    "forestry": [
+      "Bor. Pamai",
+      "Klum Pamai",
+      "Pamai Chamkat",
+      "Patibatkan Pamai",
+      "Kitchakan Pamai",
+      "Isahakit Pamai",
+      "Sapphayakon Pamai",
+      "Phatthana Pamai",
+      "Borikan Pamai",
+      "Phu Ruamthun Pamai"
+    ],
+    "fishing": [
+      "Bor. Pramong",
+      "Klum Pramong",
+      "Pramong Chamkat",
+      "Patibatkan Pramong",
+      "Kitchakan Pramong",
+      "Isahakit Pramong",
+      "Sapphayakon Pramong",
+      "Phatthana Pramong",
+      "Borikan Pramong",
+      "Phu Ruamthun Pramong"
+    ],
+    "livestock": [
+      "Bor. Liang Sat",
+      "Klum Liang Sat",
+      "Liang Sat Chamkat",
+      "Patibatkan Liang Sat",
+      "Kitchakan Liang Sat",
+      "Isahakit Liang Sat",
+      "Sapphayakon Liang Sat",
+      "Phatthana Liang Sat",
+      "Borikan Liang Sat",
+      "Phu Ruamthun Liang Sat"
     ]
   },
   "qualifiers": [
@@ -419,7 +484,12 @@
       "personal_services": "บริการส่วนบุคคล",
       "leisure_culture": "การพักผ่อนและวัฒนธรรม",
       "cleaning_security_waste": "ทำความสะอาดและความปลอดภัย",
-      "energy": "พลังงาน"
+      "energy": "พลังงาน",
+      "mining": "เหมืองแร่",
+      "oil_gas": "น้ำมันและก๊าซ",
+      "forestry": "ป่าไม้",
+      "fishing": "ประมง",
+      "livestock": "เลี้ยงสัตว์"
     },
     "types": {
       "retail": [
@@ -673,6 +743,66 @@
         "พลังงานลม",
         "ไฟฟ้าพลังความร้อน",
         "บริการพลังงาน"
+      ],
+      "mining": [
+        "บ. เหมืองแร่",
+        "กลุ่ม เหมืองแร่",
+        "เหมืองแร่ จำกัด",
+        "ปฏิบัติการ เหมืองแร่",
+        "กิจกรรม เหมืองแร่",
+        "อุตสาหกรรม เหมืองแร่",
+        "ทรัพยากร เหมืองแร่",
+        "พัฒนา เหมืองแร่",
+        "บริการ เหมืองแร่",
+        "ผู้ร่วมทุน เหมืองแร่"
+      ],
+      "oil_gas": [
+        "บ. น้ำมันและก๊าซ",
+        "กลุ่ม น้ำมันและก๊าซ",
+        "น้ำมันและก๊าซ จำกัด",
+        "ปฏิบัติการ น้ำมันและก๊าซ",
+        "กิจกรรม น้ำมันและก๊าซ",
+        "อุตสาหกรรม น้ำมันและก๊าซ",
+        "ทรัพยากร น้ำมันและก๊าซ",
+        "พัฒนา น้ำมันและก๊าซ",
+        "บริการ น้ำมันและก๊าซ",
+        "ผู้ร่วมทุน น้ำมันและก๊าซ"
+      ],
+      "forestry": [
+        "บ. ป่าไม้",
+        "กลุ่ม ป่าไม้",
+        "ป่าไม้ จำกัด",
+        "ปฏิบัติการ ป่าไม้",
+        "กิจกรรม ป่าไม้",
+        "อุตสาหกรรม ป่าไม้",
+        "ทรัพยากร ป่าไม้",
+        "พัฒนา ป่าไม้",
+        "บริการ ป่าไม้",
+        "ผู้ร่วมทุน ป่าไม้"
+      ],
+      "fishing": [
+        "บ. ประมง",
+        "กลุ่ม ประมง",
+        "ประมง จำกัด",
+        "ปฏิบัติการ ประมง",
+        "กิจกรรม ประมง",
+        "อุตสาหกรรม ประมง",
+        "ทรัพยากร ประมง",
+        "พัฒนา ประมง",
+        "บริการ ประมง",
+        "ผู้ร่วมทุน ประมง"
+      ],
+      "livestock": [
+        "บ. เลี้ยงสัตว์",
+        "กลุ่ม เลี้ยงสัตว์",
+        "เลี้ยงสัตว์ จำกัด",
+        "ปฏิบัติการ เลี้ยงสัตว์",
+        "กิจกรรม เลี้ยงสัตว์",
+        "อุตสาหกรรม เลี้ยงสัตว์",
+        "ทรัพยากร เลี้ยงสัตว์",
+        "พัฒนา เลี้ยงสัตว์",
+        "บริการ เลี้ยงสัตว์",
+        "ผู้ร่วมทุน เลี้ยงสัตว์"
       ]
     },
     "qualifiers": [

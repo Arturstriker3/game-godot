@@ -24,7 +24,12 @@
     "personal_services": "Vyaktigat Seva",
     "leisure_culture": "Manoranjan aur Sanskriti",
     "cleaning_security_waste": "Safai aur Suraksha",
-    "energy": "Urja"
+    "energy": "Urja",
+    "mining": "Khanan",
+    "oil_gas": "Petrol aur Gas",
+    "forestry": "Vankshay",
+    "fishing": "Machhli Palan",
+    "livestock": "Pashupalan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Pawan Urja",
       "Taap Urja",
       "Urja Sevayen"
+    ],
+    "mining": [
+      "Khanan Company",
+      "Khanan Samuh",
+      "Khanan Limited",
+      "Khanan Karyakalap",
+      "Khanan Vyapar",
+      "Khanan Udyog",
+      "Khanan Sansadhan",
+      "Khanan Vikas",
+      "Khanan Sevaen",
+      "Khanan Sahyogi"
+    ],
+    "oil_gas": [
+      "Petrol aur Gas Company",
+      "Petrol aur Gas Samuh",
+      "Petrol aur Gas Limited",
+      "Petrol aur Gas Karyakalap",
+      "Petrol aur Gas Vyapar",
+      "Petrol aur Gas Udyog",
+      "Petrol aur Gas Sansadhan",
+      "Petrol aur Gas Vikas",
+      "Petrol aur Gas Sevaen",
+      "Petrol aur Gas Sahyogi"
+    ],
+    "forestry": [
+      "Vankshay Company",
+      "Vankshay Samuh",
+      "Vankshay Limited",
+      "Vankshay Karyakalap",
+      "Vankshay Vyapar",
+      "Vankshay Udyog",
+      "Vankshay Sansadhan",
+      "Vankshay Vikas",
+      "Vankshay Sevaen",
+      "Vankshay Sahyogi"
+    ],
+    "fishing": [
+      "Machhli Palan Company",
+      "Machhli Palan Samuh",
+      "Machhli Palan Limited",
+      "Machhli Palan Karyakalap",
+      "Machhli Palan Vyapar",
+      "Machhli Palan Udyog",
+      "Machhli Palan Sansadhan",
+      "Machhli Palan Vikas",
+      "Machhli Palan Sevaen",
+      "Machhli Palan Sahyogi"
+    ],
+    "livestock": [
+      "Pashupalan Company",
+      "Pashupalan Samuh",
+      "Pashupalan Limited",
+      "Pashupalan Karyakalap",
+      "Pashupalan Vyapar",
+      "Pashupalan Udyog",
+      "Pashupalan Sansadhan",
+      "Pashupalan Vikas",
+      "Pashupalan Sevaen",
+      "Pashupalan Sahyogi"
     ]
   },
   "qualifiers": [
@@ -420,7 +485,12 @@
       "personal_services": "व्यक्तिगत सेवा",
       "leisure_culture": "मनोरंजन और संस्कृति",
       "cleaning_security_waste": "सफ़ाई और सुरक्षा",
-      "energy": "ऊर्जा"
+      "energy": "ऊर्जा",
+      "mining": "खनन",
+      "oil_gas": "पेट्रोल और गैस",
+      "forestry": "वानिकी",
+      "fishing": "मछली पालन",
+      "livestock": "पशुपालन"
     },
     "types": {
       "retail": [
@@ -674,6 +744,66 @@
         "पवन ऊर्जा",
         "ताप ऊर्जा",
         "ऊर्जा सेवाएँ"
+      ],
+      "mining": [
+        "खनन कंपनी",
+        "खनन समूह",
+        "खनन लिमिटेड",
+        "खनन कार्यकलाप",
+        "खनन व्यापार",
+        "खनन उद्योग",
+        "खनन संसाधन",
+        "खनन विकास",
+        "खनन सेवाएं",
+        "खनन सहयोगी"
+      ],
+      "oil_gas": [
+        "पेट्रोल और गैस कंपनी",
+        "पेट्रोल और गैस समूह",
+        "पेट्रोल और गैस लिमिटेड",
+        "पेट्रोल और गैस कार्यकलाप",
+        "पेट्रोल और गैस व्यापार",
+        "पेट्रोल और गैस उद्योग",
+        "पेट्रोल और गैस संसाधन",
+        "पेट्रोल और गैस विकास",
+        "पेट्रोल और गैस सेवाएं",
+        "पेट्रोल और गैस सहयोगी"
+      ],
+      "forestry": [
+        "वानिकी कंपनी",
+        "वानिकी समूह",
+        "वानिकी लिमिटेड",
+        "वानिकी कार्यकलाप",
+        "वानिकी व्यापार",
+        "वानिकी उद्योग",
+        "वानिकी संसाधन",
+        "वानिकी विकास",
+        "वानिकी सेवाएं",
+        "वानिकी सहयोगी"
+      ],
+      "fishing": [
+        "मछली पालन कंपनी",
+        "मछली पालन समूह",
+        "मछली पालन लिमिटेड",
+        "मछली पालन कार्यकलाप",
+        "मछली पालन व्यापार",
+        "मछली पालन उद्योग",
+        "मछली पालन संसाधन",
+        "मछली पालन विकास",
+        "मछली पालन सेवाएं",
+        "मछली पालन सहयोगी"
+      ],
+      "livestock": [
+        "पशुपालन कंपनी",
+        "पशुपालन समूह",
+        "पशुपालन लिमिटेड",
+        "पशुपालन कार्यकलाप",
+        "पशुपालन व्यापार",
+        "पशुपालन उद्योग",
+        "पशुपालन संसाधन",
+        "पशुपालन विकास",
+        "पशुपालन सेवाएं",
+        "पशुपालन सहयोगी"
       ]
     },
     "qualifiers": [

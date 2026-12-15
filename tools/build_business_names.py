@@ -28,6 +28,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "tools", "business_names_data")
 ENERGY_OVERLAY = os.path.join(DATA_DIR, "_energy_sectors.py")
+EXTRACTION_OVERLAY = os.path.join(DATA_DIR, "_extraction_sectors.py")
+EXTRACTION_SECTORS = ["mining", "oil_gas", "forestry", "fishing", "livestock"]
 OUT_DIR = os.path.join(ROOT, "data", "definitions", "culture", "business_names")
 MAP_PATH = os.path.join(ROOT, "data", "definitions", "culture", "culture_language.json")
 
@@ -53,6 +55,11 @@ SECTORS = [
     "leisure_culture",
     "cleaning_security_waste",
     "energy",
+    "mining",
+    "oil_gas",
+    "forestry",
+    "fishing",
+    "livestock",
 ]
 
 SCRIPTS = {
@@ -421,6 +428,29 @@ def main() -> int:
     for code, block in overlay.items():
         langs[code]["sector_words"]["energy"] = block["sector_word"]
         langs[code]["types"]["energy"] = block["types"]
+
+    # Setores de extracao: sobreposicao propria, injetada explicitamente como
+    # o `energy`. Contrato identico: 1 `sector_word` + 10 `types` por lingua e
+    # por setor; faltar/sobrar lingua ou setor e' erro de build.
+    extraction = load_module(EXTRACTION_OVERLAY).EXTRACTION
+    missing = sorted(set(langs) - set(extraction))
+    extra = sorted(set(extraction) - set(langs))
+    if missing or extra:
+        raise SystemExit(
+            f"extraction overlay fora do contrato: faltam {missing}, sobram {extra}"
+        )
+    for code, block in extraction.items():
+        missing_sectors = sorted(set(EXTRACTION_SECTORS) - set(block))
+        extra_sectors = sorted(set(block) - set(EXTRACTION_SECTORS))
+        if missing_sectors or extra_sectors:
+            raise SystemExit(
+                f"{code}: extraction overlay fora do contrato "
+                f"(faltam {missing_sectors}, sobram {extra_sectors})"
+            )
+        for sector in EXTRACTION_SECTORS:
+            sector_block = block[sector]
+            langs[code]["sector_words"][sector] = sector_block["sector_word"]
+            langs[code]["types"][sector] = sector_block["types"]
 
     os.makedirs(OUT_DIR, exist_ok=True)
     built = {}

@@ -1,0 +1,131 @@
+# Lista de referencia de marcas REAIS de extracao (mineracao, petroleo/gas,
+# madeira, pesca, pecuaria) - uso EXCLUSIVO dos validadores. NAO e' dado de jogo.
+#
+# O dado de jogo (`business_names/<code>.json`, setores mining/oil_gas/
+# forestry/fishing/livestock, e o catalogo `economy/extraction_companies.json`)
+# so' tem nomes genericos/ficticios. Esta lista prova que nenhuma marca conhecida
+# sobrou nos pools e no catalogo por nacao. O validador normaliza (minusculas,
+# sem acento, pontuacao -> espaco) e procura com fronteira de palavra.
+#
+# Formato: `#` inicia comentario; uma entrada por linha. Nao incluir palavras
+# genericas ("Mining", "Petroleo", "Madeira", "Pesca", "Pecuaria") nem nomes de
+# pais/regiao que ja' sao qualificadores do sistema.
+[commercial]
+Petrobras
+Codelco
+Vale
+Saudi Aramco
+Aramco
+Gazprom
+Rosneft
+Equinor
+Statoil
+Pemex
+PDVSA
+YPF
+Sonatrach
+Pertamina
+Petronas
+Coal India
+ONGC
+Ma'aden
+LKAB
+OCP
+Gecamines
+Alrosa
+Norilsk
+Debswana
+Namdeb
+Meatco
+Sonangol
+NNPC
+Ecopetrol
+ADNOC
+QatarEnergy
+KPC
+Bapco
+NIOC
+Sinopec
+CNPC
+CNOOC
+PetroVietnam
+PTTEP
+Petroecuador
+Petroperu
+SOCAR
+KazMunayGas
+Uzbekneftegaz
+Turkmennebit
+SOMO
+INOC
+NOC
+NMDC
+MIND ID
+Antam
+ZCCM
+COMIBOL
+Ferrominera
+Erdenes
+Somair
+Perhutani
+Myanmar Timber
+Sveaskog
+Metsahallitus
+Statskog
+Meatco
+Botswana Meat Commission
+COFCO
+SALIC
+JBS
+Marfrig
+Minerva
+BHP
+Rio Tinto
+Glencore
+Anglo American
+Freeport
+Newmont
+Barrick
+Shell
+BP
+TotalEnergies
+Chevron
+Exxon
+ExxonMobil
+ConocoPhillips
+Eni
+Repsol
+Concho
+Devon
+Occidental
+Hess
+Kuwait Oil
+Abu Dhabi National Oil
+PetroChina
+China Petrol
+CNOOC
+Saudi Basic
+Vale
+Votorantim
+Gerdau
+CSN
+Samarco
+Aracruz
+Suzano
+Klabin
+Eldorado
+Fibria
+Stora Enso
+UPM
+Sappi
+Weyerhaeuser
+Georgia Pacific
+West Fraser
+Canfor
+Tolko
+JBS
+Tyson
+Cargill
+BRF
+Marfrig
+Minerva

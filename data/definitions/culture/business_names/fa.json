@@ -24,7 +24,12 @@
     "personal_services": "Khadamat shakhsi",
     "leisure_culture": "Tafrih",
     "cleaning_security_waste": "Nazafat",
-    "energy": "Energy"
+    "energy": "Energy",
+    "mining": "Ma'dan",
+    "oil_gas": "Naft va Gaz",
+    "forestry": "Jangal",
+    "fishing": "Sayyadi",
+    "livestock": "Damdari"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energy badi",
       "Nirugah hararati",
       "Khadamat energy"
+    ],
+    "mining": [
+      "Sherkat-e Ma'dan",
+      "Goruh-e Ma'dan",
+      "Ma'dan S.h.m.",
+      "Amaliyat-e Ma'dan",
+      "Bonyad-e Ma'dan",
+      "Sanaye'-e Ma'dan",
+      "Manabe'-e Ma'dan",
+      "Tose'e-ye Ma'dan",
+      "Khadamat-e Ma'dan",
+      "Hamkaran-e Ma'dan"
+    ],
+    "oil_gas": [
+      "Sherkat-e Naft va Gaz",
+      "Goruh-e Naft va Gaz",
+      "Naft va Gaz S.h.m.",
+      "Amaliyat-e Naft va Gaz",
+      "Bonyad-e Naft va Gaz",
+      "Sanaye'-e Naft va Gaz",
+      "Manabe'-e Naft va Gaz",
+      "Tose'e-ye Naft va Gaz",
+      "Khadamat-e Naft va Gaz",
+      "Hamkaran-e Naft va Gaz"
+    ],
+    "forestry": [
+      "Sherkat-e Jangal",
+      "Goruh-e Jangal",
+      "Jangal S.h.m.",
+      "Amaliyat-e Jangal",
+      "Bonyad-e Jangal",
+      "Sanaye'-e Jangal",
+      "Manabe'-e Jangal",
+      "Tose'e-ye Jangal",
+      "Khadamat-e Jangal",
+      "Hamkaran-e Jangal"
+    ],
+    "fishing": [
+      "Sherkat-e Sayyadi",
+      "Goruh-e Sayyadi",
+      "Sayyadi S.h.m.",
+      "Amaliyat-e Sayyadi",
+      "Bonyad-e Sayyadi",
+      "Sanaye'-e Sayyadi",
+      "Manabe'-e Sayyadi",
+      "Tose'e-ye Sayyadi",
+      "Khadamat-e Sayyadi",
+      "Hamkaran-e Sayyadi"
+    ],
+    "livestock": [
+      "Sherkat-e Damdari",
+      "Goruh-e Damdari",
+      "Damdari S.h.m.",
+      "Amaliyat-e Damdari",
+      "Bonyad-e Damdari",
+      "Sanaye'-e Damdari",
+      "Manabe'-e Damdari",
+      "Tose'e-ye Damdari",
+      "Khadamat-e Damdari",
+      "Hamkaran-e Damdari"
     ]
   },
   "qualifiers": [
@@ -419,7 +484,12 @@
       "personal_services": "خدمات شخصی",
       "leisure_culture": "تفریح",
       "cleaning_security_waste": "نظافت",
-      "energy": "انرژی"
+      "energy": "انرژی",
+      "mining": "معدن",
+      "oil_gas": "نفت و گاز",
+      "forestry": "جنگل",
+      "fishing": "صیادی",
+      "livestock": "دامداری"
     },
     "types": {
       "retail": [
@@ -673,6 +743,66 @@
         "انرژی بادی",
         "نیروگاه حرارتی",
         "خدمات انرژی"
+      ],
+      "mining": [
+        "شرکت معدن",
+        "گروه معدن",
+        "معدن س.خ.",
+        "عملیات معدن",
+        "بنیاد معدن",
+        "صنایع معدن",
+        "منابع معدن",
+        "توسعه معدن",
+        "خدمات معدن",
+        "همکاران معدن"
+      ],
+      "oil_gas": [
+        "شرکت نفت و گاز",
+        "گروه نفت و گاز",
+        "نفت و گاز س.خ.",
+        "عملیات نفت و گاز",
+        "بنیاد نفت و گاز",
+        "صنایع نفت و گاز",
+        "منابع نفت و گاز",
+        "توسعه نفت و گاز",
+        "خدمات نفت و گاز",
+        "همکاران نفت و گاز"
+      ],
+      "forestry": [
+        "شرکت جنگل",
+        "گروه جنگل",
+        "جنگل س.خ.",
+        "عملیات جنگل",
+        "بنیاد جنگل",
+        "صنایع جنگل",
+        "منابع جنگل",
+        "توسعه جنگل",
+        "خدمات جنگل",
+        "همکاران جنگل"
+      ],
+      "fishing": [
+        "شرکت صیادی",
+        "گروه صیادی",
+        "صیادی س.خ.",
+        "عملیات صیادی",
+        "بنیاد صیادی",
+        "صنایع صیادی",
+        "منابع صیادی",
+        "توسعه صیادی",
+        "خدمات صیادی",
+        "همکاران صیادی"
+      ],
+      "livestock": [
+        "شرکت دامداری",
+        "گروه دامداری",
+        "دامداری س.خ.",
+        "عملیات دامداری",
+        "بنیاد دامداری",
+        "صنایع دامداری",
+        "منابع دامداری",
+        "توسعه دامداری",
+        "خدمات دامداری",
+        "همکاران دامداری"
       ]
     },
     "qualifiers": [

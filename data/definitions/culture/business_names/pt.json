@@ -24,7 +24,12 @@
     "personal_services": "Estética",
     "leisure_culture": "Cultura",
     "cleaning_security_waste": "Higiene",
-    "energy": "Energia"
+    "energy": "Energia",
+    "mining": "Mineração",
+    "oil_gas": "Petróleo e Gás",
+    "forestry": "Madeira",
+    "fishing": "Pesca",
+    "livestock": "Pecuária"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Energia Renovável",
       "Energia Eólica",
       "Serviços Energéticos"
+    ],
+    "mining": [
+      "Companhia de Mineração",
+      "Grupo de Mineração",
+      "Mineração S.A.",
+      "Operações de Mineração",
+      "Empresa de Mineração",
+      "Empreendimentos de Mineração",
+      "Recursos de Mineração",
+      "Desenvolvimento de Mineração",
+      "Serviços de Mineração",
+      "Parcerias de Mineração"
+    ],
+    "oil_gas": [
+      "Companhia de Petróleo e Gás",
+      "Grupo de Petróleo e Gás",
+      "Petróleo e Gás S.A.",
+      "Operações de Petróleo e Gás",
+      "Empresa de Petróleo e Gás",
+      "Empreendimentos de Petróleo e Gás",
+      "Recursos de Petróleo e Gás",
+      "Desenvolvimento de Petróleo e Gás",
+      "Serviços de Petróleo e Gás",
+      "Parcerias de Petróleo e Gás"
+    ],
+    "forestry": [
+      "Companhia de Madeira",
+      "Grupo de Madeira",
+      "Madeira S.A.",
+      "Operações de Madeira",
+      "Empresa de Madeira",
+      "Empreendimentos de Madeira",
+      "Recursos de Madeira",
+      "Desenvolvimento de Madeira",
+      "Serviços de Madeira",
+      "Parcerias de Madeira"
+    ],
+    "fishing": [
+      "Companhia de Pesca",
+      "Grupo de Pesca",
+      "Pesca S.A.",
+      "Operações de Pesca",
+      "Empresa de Pesca",
+      "Empreendimentos de Pesca",
+      "Recursos de Pesca",
+      "Desenvolvimento de Pesca",
+      "Serviços de Pesca",
+      "Parcerias de Pesca"
+    ],
+    "livestock": [
+      "Companhia de Pecuária",
+      "Grupo de Pecuária",
+      "Pecuária S.A.",
+      "Operações de Pecuária",
+      "Empresa de Pecuária",
+      "Empreendimentos de Pecuária",
+      "Recursos de Pecuária",
+      "Desenvolvimento de Pecuária",
+      "Serviços de Pecuária",
+      "Parcerias de Pecuária"
     ]
   },
   "qualifiers": [

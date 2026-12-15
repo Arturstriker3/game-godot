@@ -24,7 +24,12 @@
     "personal_services": "Ayyukan Kai",
     "leisure_culture": "Nishaɗi",
     "cleaning_security_waste": "Tsaftacewa",
-    "energy": "Wuta"
+    "energy": "Wuta",
+    "mining": "Ma'adinai",
+    "oil_gas": "Mai da Gas",
+    "forestry": "Gandun daji",
+    "fishing": "Kamun kifi",
+    "livestock": "Kiwo"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Wutar Iska",
       "Tashar Zafi",
       "Ayyukan Makamashi"
+    ],
+    "mining": [
+      "Kamfanin Ma'adinai",
+      "Rukunin Ma'adinai",
+      "Ma'adinai Kamfani",
+      "Ayyukan Ma'adinai",
+      "Kasuwar Ma'adinai",
+      "Masana'antun Ma'adinai",
+      "Albarkatun Ma'adinai",
+      "Ci gaban Ma'adinai",
+      "Sabis na Ma'adinai",
+      "Abokan hulɗa na Ma'adinai"
+    ],
+    "oil_gas": [
+      "Kamfanin Mai da Gas",
+      "Rukunin Mai da Gas",
+      "Mai da Gas Kamfani",
+      "Ayyukan Mai da Gas",
+      "Kasuwar Mai da Gas",
+      "Masana'antun Mai da Gas",
+      "Albarkatun Mai da Gas",
+      "Ci gaban Mai da Gas",
+      "Sabis na Mai da Gas",
+      "Abokan hulɗa na Mai da Gas"
+    ],
+    "forestry": [
+      "Kamfanin Gandun daji",
+      "Rukunin Gandun daji",
+      "Gandun daji Kamfani",
+      "Ayyukan Gandun daji",
+      "Kasuwar Gandun daji",
+      "Masana'antun Gandun daji",
+      "Albarkatun Gandun daji",
+      "Ci gaban Gandun daji",
+      "Sabis na Gandun daji",
+      "Abokan hulɗa na Gandun daji"
+    ],
+    "fishing": [
+      "Kamfanin Kamun kifi",
+      "Rukunin Kamun kifi",
+      "Kamun kifi Kamfani",
+      "Ayyukan Kamun kifi",
+      "Kasuwar Kamun kifi",
+      "Masana'antun Kamun kifi",
+      "Albarkatun Kamun kifi",
+      "Ci gaban Kamun kifi",
+      "Sabis na Kamun kifi",
+      "Abokan hulɗa na Kamun kifi"
+    ],
+    "livestock": [
+      "Kamfanin Kiwo",
+      "Rukunin Kiwo",
+      "Kiwo Kamfani",
+      "Ayyukan Kiwo",
+      "Kasuwar Kiwo",
+      "Masana'antun Kiwo",
+      "Albarkatun Kiwo",
+      "Ci gaban Kiwo",
+      "Sabis na Kiwo",
+      "Abokan hulɗa na Kiwo"
     ]
   },
   "qualifiers": [

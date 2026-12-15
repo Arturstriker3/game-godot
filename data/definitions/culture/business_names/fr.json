@@ -24,7 +24,12 @@
     "personal_services": "Esthétique",
     "leisure_culture": "Culture",
     "cleaning_security_waste": "Propreté",
-    "energy": "Énergie"
+    "energy": "Énergie",
+    "mining": "Mines",
+    "oil_gas": "Pétrole et Gaz",
+    "forestry": "Bois",
+    "fishing": "Pêche",
+    "livestock": "Élevage"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Énergie Éolienne",
       "Thermique",
       "Services Énergétiques"
+    ],
+    "mining": [
+      "Compagnie de Mines",
+      "Groupe de Mines",
+      "Mines S.A.",
+      "Opérations de Mines",
+      "Entreprise de Mines",
+      "Établissements de Mines",
+      "Ressources de Mines",
+      "Développement de Mines",
+      "Services de Mines",
+      "Partenariats de Mines"
+    ],
+    "oil_gas": [
+      "Compagnie de Pétrole et Gaz",
+      "Groupe de Pétrole et Gaz",
+      "Pétrole et Gaz S.A.",
+      "Opérations de Pétrole et Gaz",
+      "Entreprise de Pétrole et Gaz",
+      "Établissements de Pétrole et Gaz",
+      "Ressources de Pétrole et Gaz",
+      "Développement de Pétrole et Gaz",
+      "Services de Pétrole et Gaz",
+      "Partenariats de Pétrole et Gaz"
+    ],
+    "forestry": [
+      "Compagnie de Bois",
+      "Groupe de Bois",
+      "Bois S.A.",
+      "Opérations de Bois",
+      "Entreprise de Bois",
+      "Établissements de Bois",
+      "Ressources de Bois",
+      "Développement de Bois",
+      "Services de Bois",
+      "Partenariats de Bois"
+    ],
+    "fishing": [
+      "Compagnie de Pêche",
+      "Groupe de Pêche",
+      "Pêche S.A.",
+      "Opérations de Pêche",
+      "Entreprise de Pêche",
+      "Établissements de Pêche",
+      "Ressources de Pêche",
+      "Développement de Pêche",
+      "Services de Pêche",
+      "Partenariats de Pêche"
+    ],
+    "livestock": [
+      "Compagnie de Élevage",
+      "Groupe de Élevage",
+      "Élevage S.A.",
+      "Opérations de Élevage",
+      "Entreprise de Élevage",
+      "Établissements de Élevage",
+      "Ressources de Élevage",
+      "Développement de Élevage",
+      "Services de Élevage",
+      "Partenariats de Élevage"
     ]
   },
   "qualifiers": [

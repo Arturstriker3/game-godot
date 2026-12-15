@@ -24,7 +24,12 @@
     "personal_services": "Ìtọ́jú",
     "leisure_culture": "Ìgbádùn",
     "cleaning_security_waste": "Ìmọ́tótó",
-    "energy": "Ìná"
+    "energy": "Ìná",
+    "mining": "Ìwalẹ̀",
+    "oil_gas": "Epo àti Gáàsì",
+    "forestry": "Igi",
+    "fishing": "Ìpẹja",
+    "livestock": "Bíbi ẹran"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Ìná Atẹ́gùn",
       "Ibùdó Ooru",
       "Iṣẹ́ Ìná"
+    ],
+    "mining": [
+      "Ile-iṣẹ́ Ìwalẹ̀",
+      "Ẹgbẹ́ Ìwalẹ̀",
+      "Ìwalẹ̀ Kọ́póréṣọ́nù",
+      "Àwọn iṣẹ́ Ìwalẹ̀",
+      "Òwò Ìwalẹ̀",
+      "Àwọn ilé-iṣẹ́ Ìwalẹ̀",
+      "Àwọn ohun àmúṣọrọ̀ Ìwalẹ̀",
+      "Ìdàgbàsókè Ìwalẹ̀",
+      "Iṣẹ́ ìsìn Ìwalẹ̀",
+      "Àwọn alábàákẹ́gbẹ́ Ìwalẹ̀"
+    ],
+    "oil_gas": [
+      "Ile-iṣẹ́ Epo àti Gáàsì",
+      "Ẹgbẹ́ Epo àti Gáàsì",
+      "Epo àti Gáàsì Kọ́póréṣọ́nù",
+      "Àwọn iṣẹ́ Epo àti Gáàsì",
+      "Òwò Epo àti Gáàsì",
+      "Àwọn ilé-iṣẹ́ Epo àti Gáàsì",
+      "Àwọn ohun àmúṣọrọ̀ Epo àti Gáàsì",
+      "Ìdàgbàsókè Epo àti Gáàsì",
+      "Iṣẹ́ ìsìn Epo àti Gáàsì",
+      "Àwọn alábàákẹ́gbẹ́ Epo àti Gáàsì"
+    ],
+    "forestry": [
+      "Ile-iṣẹ́ Igi",
+      "Ẹgbẹ́ Igi",
+      "Igi Kọ́póréṣọ́nù",
+      "Àwọn iṣẹ́ Igi",
+      "Òwò Igi",
+      "Àwọn ilé-iṣẹ́ Igi",
+      "Àwọn ohun àmúṣọrọ̀ Igi",
+      "Ìdàgbàsókè Igi",
+      "Iṣẹ́ ìsìn Igi",
+      "Àwọn alábàákẹ́gbẹ́ Igi"
+    ],
+    "fishing": [
+      "Ile-iṣẹ́ Ìpẹja",
+      "Ẹgbẹ́ Ìpẹja",
+      "Ìpẹja Kọ́póréṣọ́nù",
+      "Àwọn iṣẹ́ Ìpẹja",
+      "Òwò Ìpẹja",
+      "Àwọn ilé-iṣẹ́ Ìpẹja",
+      "Àwọn ohun àmúṣọrọ̀ Ìpẹja",
+      "Ìdàgbàsókè Ìpẹja",
+      "Iṣẹ́ ìsìn Ìpẹja",
+      "Àwọn alábàákẹ́gbẹ́ Ìpẹja"
+    ],
+    "livestock": [
+      "Ile-iṣẹ́ Bíbi ẹran",
+      "Ẹgbẹ́ Bíbi ẹran",
+      "Bíbi ẹran Kọ́póréṣọ́nù",
+      "Àwọn iṣẹ́ Bíbi ẹran",
+      "Òwò Bíbi ẹran",
+      "Àwọn ilé-iṣẹ́ Bíbi ẹran",
+      "Àwọn ohun àmúṣọrọ̀ Bíbi ẹran",
+      "Ìdàgbàsókè Bíbi ẹran",
+      "Iṣẹ́ ìsìn Bíbi ẹran",
+      "Àwọn alábàákẹ́gbẹ́ Bíbi ẹran"
     ]
   },
   "qualifiers": [

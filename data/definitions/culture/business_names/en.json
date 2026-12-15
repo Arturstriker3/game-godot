@@ -24,7 +24,12 @@
     "personal_services": "Beauty",
     "leisure_culture": "Leisure",
     "cleaning_security_waste": "Cleaning",
-    "energy": "Energy"
+    "energy": "Energy",
+    "mining": "Mining",
+    "oil_gas": "Oil and Gas",
+    "forestry": "Timber",
+    "fishing": "Fishing",
+    "livestock": "Livestock"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Renewable Energy",
       "Wind Energy",
       "Energy Services"
+    ],
+    "mining": [
+      "Mining Company",
+      "Mining Group",
+      "Mining Corporation",
+      "Mining Operations",
+      "Mining Enterprises",
+      "Mining Industries",
+      "Mining Resources",
+      "Mining Development",
+      "Mining Works",
+      "Mining Partners"
+    ],
+    "oil_gas": [
+      "Oil and Gas Company",
+      "Oil and Gas Group",
+      "Oil and Gas Corporation",
+      "Oil and Gas Operations",
+      "Oil and Gas Enterprises",
+      "Oil and Gas Industries",
+      "Oil and Gas Resources",
+      "Oil and Gas Development",
+      "Oil and Gas Works",
+      "Oil and Gas Partners"
+    ],
+    "forestry": [
+      "Timber Company",
+      "Timber Group",
+      "Timber Corporation",
+      "Timber Operations",
+      "Timber Enterprises",
+      "Timber Industries",
+      "Timber Resources",
+      "Timber Development",
+      "Timber Works",
+      "Timber Partners"
+    ],
+    "fishing": [
+      "Fishing Company",
+      "Fishing Group",
+      "Fishing Corporation",
+      "Fishing Operations",
+      "Fishing Enterprises",
+      "Fishing Industries",
+      "Fishing Resources",
+      "Fishing Development",
+      "Fishing Works",
+      "Fishing Partners"
+    ],
+    "livestock": [
+      "Livestock Company",
+      "Livestock Group",
+      "Livestock Corporation",
+      "Livestock Operations",
+      "Livestock Enterprises",
+      "Livestock Industries",
+      "Livestock Resources",
+      "Livestock Development",
+      "Livestock Works",
+      "Livestock Partners"
     ]
   },
   "qualifiers": [

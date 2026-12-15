@@ -1,0 +1,1590 @@
+{
+  "version": 1,
+  "note": "Fracao ESTATAL de capacidade por setor de extracao e nacao. Banda fechada + fonte publica; nao e' medicao por empresa nem por campo. Ausente = default (privado).",
+  "default_state_share": 0.0,
+  "share_unit": "fracao da capacidade instalada do setor na nacao (0..1), ponto da banda",
+  "applies_to": "ativos de extracao do setor (building.owner = state)",
+  "bands": {
+    "none": [
+      0.0,
+      0.0
+    ],
+    "minority": [
+      0.1,
+      0.35
+    ],
+    "mixed": [
+      0.4,
+      0.6
+    ],
+    "majority": [
+      0.65,
+      0.9
+    ],
+    "monopoly": [
+      1.0,
+      1.0
+    ]
+  },
+  "sectors": {
+    "mining": {
+      "modeled": true,
+      "goods": [
+        "iron",
+        "copper",
+        "bauxite",
+        "lead",
+        "gold",
+        "phosphate",
+        "tungsten",
+        "rare_earths",
+        "sulfur",
+        "diamond",
+        "coal",
+        "uranium"
+      ]
+    },
+    "oil_gas": {
+      "modeled": true,
+      "goods": [
+        "oil",
+        "gas"
+      ]
+    },
+    "forestry": {
+      "modeled": true,
+      "goods": [
+        "wood"
+      ]
+    },
+    "fishing": {
+      "modeled": false,
+      "goods": [],
+      "note": "sem bem/ativo de pesca; sem fracoes"
+    },
+    "livestock": {
+      "modeled": true,
+      "goods": [
+        "meat"
+      ]
+    }
+  },
+  "nations": {
+    "AGO": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Sonangol controla o setor.",
+        "sources": [
+          {
+            "title": "Sonangol - About",
+            "url": "https://www.sonangol.co.ao/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "ARE": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "ADNOC controla a producao nacional.",
+        "sources": [
+          {
+            "title": "ADNOC - Investor Relations",
+            "url": "https://www.adnoc.ae/en/investor-relations",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "ARG": {
+      "oil_gas": {
+        "band": "mixed",
+        "state_share": 0.51,
+        "basis": "state_control_documented",
+        "note": "YPF com 51% do Estado (controle acionario).",
+        "sources": [
+          {
+            "title": "YPF - Investors",
+            "url": "https://www.ypf.com/inversores/",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Frigorificos privados; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Minerva Foods - Investors",
+            "url": "https://www.minervafoods.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "AUS": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Sem estatal de controle (BHP/Rio Tinto privadas).",
+        "sources": [
+          {
+            "title": "BHP - Investors",
+            "url": "https://www.bhp.com/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Geoscience Australia - Resources",
+            "url": "https://www.ga.gov.au/",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Frigorificos privados; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "ABARES - Australian agriculture",
+            "url": "https://www.agriculture.gov.au/abares",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "AZE": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "SOCAR controla o setor.",
+        "sources": [
+          {
+            "title": "SOCAR - About",
+            "url": "https://www.socar.az/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "BHR": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Bapco/Nogaholding controlam o setor.",
+        "sources": [
+          {
+            "title": "Bapco - About",
+            "url": "https://www.bapco.net/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "BLR": {
+      "livestock": {
+        "band": "minority",
+        "state_share": 0.15,
+        "basis": "partial_state_documented",
+        "note": "Agro-holdings estatais minoritarias.",
+        "sources": [
+          {
+            "title": "Ministerio da Agricultura - Belarus",
+            "url": "https://www.mshp.gov.by/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "BOL": {
+      "mining": {
+        "band": "majority",
+        "state_share": 0.8,
+        "basis": "state_control_documented",
+        "note": "COMIBOL controla a mineracao estatal.",
+        "sources": [
+          {
+            "title": "COMIBOL - Institutional",
+            "url": "https://www.comibol.gob.bo/",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "YPFB controla a cadeia nacional.",
+        "sources": [
+          {
+            "title": "YPFB - Institutional",
+            "url": "https://www.ypfb.gob.bo/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "BRA": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Vale privatizada em 1997; sem controle estatal.",
+        "sources": [
+          {
+            "title": "Vale - Investor Relations",
+            "url": "https://vale.com/pt/investidores",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "mixed",
+        "state_share": 0.6,
+        "basis": "state_control_documented",
+        "note": "Uniao controla o capital votante da Petrobras; ponto declarado no topo da banda mixed.",
+        "sources": [
+          {
+            "title": "Petrobras - Composicao acionaria",
+            "url": "https://petrobras.com.br/investidores/composicao-acionaria",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Concessoes privadas; terra publica licenciada nao e empresa estatal.",
+        "sources": [
+          {
+            "title": "Suzano - Investors",
+            "url": "https://www.suzano.com.br/",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "JBS/Marfrig/Minerva privadas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "JBS - Investors",
+            "url": "https://www.jbs.com.br/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "BWA": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Debswana (50/50 Estado/De Beers) no diamante (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "Debswana - About",
+            "url": "https://www.debswana.com/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "diamond": {
+            "band": "mixed",
+            "state_share": 0.5,
+            "basis": "state_control_documented",
+            "note": "Debswana e 50/50 Estado/De Beers.",
+            "sources": [
+              {
+                "title": "Debswana - About",
+                "url": "https://www.debswana.com/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      },
+      "livestock": {
+        "band": "majority",
+        "state_share": 0.75,
+        "basis": "state_control_documented",
+        "note": "Botswana Meat Commission domina o abate.",
+        "sources": [
+          {
+            "title": "Botswana Meat Commission - About",
+            "url": "https://www.bmc.bw/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "CAN": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Sem estatal de controle (Cameco privada).",
+        "sources": [
+          {
+            "title": "Cameco - Investors",
+            "url": "https://www.cameco.com/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Canadian Association of Petroleum Producers",
+            "url": "https://www.capp.ca/",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Concessoes privadas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Canfor - About",
+            "url": "https://www.canfor.com/",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Frigorificos privados/cooperativas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Canadian Cattle Association",
+            "url": "https://www.cattle.ca/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "CHL": {
+      "mining": {
+        "band": "minority",
+        "state_share": 0.3,
+        "basis": "partial_state_documented",
+        "note": "Codelco (100% Estado) responde por cerca de 1/4 do cobre; banda declarada 0.30.",
+        "sources": [
+          {
+            "title": "Codelco - Investors",
+            "url": "https://www.codelco.com/inversionistas",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "CHN": {
+      "mining": {
+        "band": "majority",
+        "state_share": 0.8,
+        "basis": "state_control_documented",
+        "note": "Chinalco/Minmetals/China Coal sob controle estatal.",
+        "sources": [
+          {
+            "title": "Chinalco - About",
+            "url": "https://www.chinalco.com.cn/",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.85,
+        "basis": "state_control_documented",
+        "note": "CNPC/Sinopec/CNOOC tem controle estatal dominante.",
+        "sources": [
+          {
+            "title": "CNPC - Investor Relations",
+            "url": "http://www.cnpc.com.cn/en/",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "minority",
+        "state_share": 0.25,
+        "basis": "partial_state_documented",
+        "note": "Fazendas florestais estatais e producao coletiva.",
+        "sources": [
+          {
+            "title": "National Forestry and Grassland Administration",
+            "url": "https://www.forestry.gov.cn/",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "COFCO e fazendas estatais minoritarias.",
+        "sources": [
+          {
+            "title": "COFCO - About",
+            "url": "https://www.cofco.com/en/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "COD": {
+      "mining": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "Gecamines com participacoes minoritarias.",
+        "sources": [
+          {
+            "title": "Gecamines - About",
+            "url": "https://www.gecamines.cd/",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Concessoes privadas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "FAO - Forest concessions (Congo Basin)",
+            "url": "https://www.fao.org/forestry/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "COG": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "SNPC controla o setor.",
+        "sources": [
+          {
+            "title": "SNPC - About",
+            "url": "https://www.snpc-group.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "COL": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.88,
+        "basis": "state_control_documented",
+        "note": "Ecopetrol com ~88% do Estado.",
+        "sources": [
+          {
+            "title": "Ecopetrol - Investors",
+            "url": "https://www.ecopetrol.com.co/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "CUB": {
+      "livestock": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "declared",
+        "note": "Setor estatal por regime; escolha de design sem companhia listada.",
+        "sources": []
+      }
+    },
+    "DZA": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Sonatrach controla o setor.",
+        "sources": [
+          {
+            "title": "Sonatrach - Presentation",
+            "url": "https://www.sonatrach.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "ECU": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "Petroecuador controla a producao publica.",
+        "sources": [
+          {
+            "title": "EP Petroecuador - Institutional",
+            "url": "https://www.eppetroecuador.ec/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "EGY": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.8,
+        "basis": "state_control_documented",
+        "note": "EGPC concentra o setor estatal.",
+        "sources": [
+          {
+            "title": "EGPC - About",
+            "url": "https://www.egpc.com.eg/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "FIN": {
+      "forestry": {
+        "band": "minority",
+        "state_share": 0.15,
+        "basis": "partial_state_documented",
+        "note": "Metsahallitus administra terras estatais.",
+        "sources": [
+          {
+            "title": "Metsahallitus - About",
+            "url": "https://www.metsa.fi/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "FRA": {
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "TotalEnergies - Investors",
+            "url": "https://totalenergies.com/investors",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "GAB": {
+      "forestry": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Concessoes privadas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "FAO - Forest concessions (Congo Basin)",
+            "url": "https://www.fao.org/forestry/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "GBR": {
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "North Sea Transition Authority - Licensing",
+            "url": "https://www.nstauthority.co.uk/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "GUY": {
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "ExxonMobil Guyana - Stabroek Block",
+            "url": "https://corporate.exxonmobil.com/locations/guyana",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "IDN": {
+      "mining": {
+        "band": "majority",
+        "state_share": 0.65,
+        "basis": "state_control_documented",
+        "note": "MIND ID/ANTAM sob controle estatal; cobre/ouro majoritarios e carvao minoritario (by_good).",
+        "sources": [
+          {
+            "title": "MIND ID - About",
+            "url": "https://www.mind.id/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "copper": {
+            "band": "majority",
+            "state_share": 0.7,
+            "basis": "state_control_documented",
+            "note": "MIND ID com 51% da Freeport Indonesia.",
+            "sources": [
+              {
+                "title": "MIND ID - About",
+                "url": "https://www.mind.id/",
+                "year": 2024
+              }
+            ]
+          },
+          "gold": {
+            "band": "majority",
+            "state_share": 0.7,
+            "basis": "state_control_documented",
+            "note": "MIND ID/Antam no ouro e cobre.",
+            "sources": [
+              {
+                "title": "Antam - Investors",
+                "url": "https://www.antam.com/",
+                "year": 2024
+              }
+            ]
+          },
+          "coal": {
+            "band": "minority",
+            "state_share": 0.2,
+            "basis": "partial_state_documented",
+            "note": "Carvao majoritariamente privado; participacao estatal minoritaria.",
+            "sources": [
+              {
+                "title": "MIND ID - About",
+                "url": "https://www.mind.id/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      },
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "Pertamina e a operadora estatal dominante.",
+        "sources": [
+          {
+            "title": "Pertamina - Investor Relations",
+            "url": "https://www.pertamina.com/en/investor-relations",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "Perhutani atua na teca; pulpwood privado.",
+        "sources": [
+          {
+            "title": "Perhutani - About",
+            "url": "https://perhutani.co.id/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "IND": {
+      "mining": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "NMDC e estatal minoritaria no setor; carvao e majoritariamente estatal (by_good).",
+        "sources": [
+          {
+            "title": "NMDC Annual Report",
+            "url": "https://www.nmdc.co.in/investors",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "coal": {
+            "band": "majority",
+            "state_share": 0.8,
+            "basis": "state_control_documented",
+            "note": "Coal India responde por ~4/5 da producao nacional.",
+            "sources": [
+              {
+                "title": "Coal India Annual Report",
+                "url": "https://www.coalindia.in/investors",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      },
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.65,
+        "basis": "state_control_documented",
+        "note": "ONGC com ~60% do Estado; ponto declarado no piso da banda.",
+        "sources": [
+          {
+            "title": "ONGC - Investors",
+            "url": "https://www.ongcindia.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "IRN": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "NIOC controla petroleo e gas do pais.",
+        "sources": [
+          {
+            "title": "National Iranian Oil Company - About",
+            "url": "https://www.nioc.ir/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "IRQ": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "INOC/SOMO concentram a producao estatal.",
+        "sources": [
+          {
+            "title": "Iraq Ministry of Oil - Oil Companies",
+            "url": "https://oil.gov.iq/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "KAZ": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "KazMunayGas e o operador estatal.",
+        "sources": [
+          {
+            "title": "KazMunayGas - Investors",
+            "url": "https://www.kmg.kz/en/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "KGZ": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Kyrgyzaltyn controla o ouro (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "Kyrgyzaltyn - About",
+            "url": "https://www.kyrgyzaltyn.kg/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "gold": {
+            "band": "majority",
+            "state_share": 0.75,
+            "basis": "state_control_documented",
+            "note": "Kyrgyzaltyn e o operador estatal do ouro.",
+            "sources": [
+              {
+                "title": "Kyrgyzaltyn - About",
+                "url": "https://www.kyrgyzaltyn.kg/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      }
+    },
+    "KWT": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "KPC controla o setor no Kuwait.",
+        "sources": [
+          {
+            "title": "Kuwait Petroleum Corporation - About",
+            "url": "https://www.kpc.com.kw/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "LBY": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "National Oil Corporation controla o setor.",
+        "sources": [
+          {
+            "title": "National Oil Corporation Libya - About",
+            "url": "https://www.noc.ly/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "MAR": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "OCP e monopolio estatal no fosfato (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "OCP Group - About",
+            "url": "https://www.ocpgroup.ma/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "phosphate": {
+            "band": "monopoly",
+            "state_share": 1.0,
+            "basis": "state_monopoly_documented",
+            "note": "OCP responde pelo fosfato nacional.",
+            "sources": [
+              {
+                "title": "OCP Group - About",
+                "url": "https://www.ocpgroup.ma/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      }
+    },
+    "MEX": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Pemex mantem o monopolio constitucional do setor.",
+        "sources": [
+          {
+            "title": "Pemex - Investors",
+            "url": "https://www.pemex.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "MMR": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "MOGE controla o setor.",
+        "sources": [
+          {
+            "title": "MOGE - Myanmar Oil and Gas Enterprise",
+            "url": "https://www.moge.gov.mm/",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "majority",
+        "state_share": 0.75,
+        "basis": "state_control_documented",
+        "note": "Myanmar Timber Enterprise controla a exploracao.",
+        "sources": [
+          {
+            "title": "Myanmar Timber Enterprise - About",
+            "url": "https://www.myanmartimber.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "MNG": {
+      "mining": {
+        "band": "minority",
+        "state_share": 0.25,
+        "basis": "partial_state_documented",
+        "note": "Erdenes Tavan Tolgoi com participacao estatal relevante.",
+        "sources": [
+          {
+            "title": "Erdenes Tavan Tolgoi - About",
+            "url": "https://www.ett.mn/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "MYS": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Petronas controla os recursos nacionais.",
+        "sources": [
+          {
+            "title": "Petronas - Investor Relations",
+            "url": "https://www.petronas.com/investor-relations",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "NAM": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Namdeb (50/50 Namdeb/De Beers) no diamante (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "Namdeb - About",
+            "url": "https://www.namdeb.com/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "diamond": {
+            "band": "mixed",
+            "state_share": 0.5,
+            "basis": "state_control_documented",
+            "note": "Namdeb e 50/50 Estado/De Beers.",
+            "sources": [
+              {
+                "title": "Namdeb - About",
+                "url": "https://www.namdeb.com/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      },
+      "livestock": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "Meatco e o frigorifico estatal dominante.",
+        "sources": [
+          {
+            "title": "Meatco - About",
+            "url": "https://www.meatco.com.na/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "NER": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Somair com Estado minoritario no uranio (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "SOMAIR - About",
+            "url": "https://www.somair.com/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "uranium": {
+            "band": "minority",
+            "state_share": 0.2,
+            "basis": "partial_state_documented",
+            "note": "Somair e empresa mista com Estado minoritario.",
+            "sources": [
+              {
+                "title": "SOMAIR - About",
+                "url": "https://www.somair.com/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      }
+    },
+    "NGA": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.75,
+        "basis": "state_control_documented",
+        "note": "NNPC e a empresa estatal dominante.",
+        "sources": [
+          {
+            "title": "NNPC - About",
+            "url": "https://nnpcgroup.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "NOR": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.67,
+        "basis": "state_control_documented",
+        "note": "Equinor com ~67% de participacao estatal.",
+        "sources": [
+          {
+            "title": "Equinor - Investors",
+            "url": "https://www.equinor.com/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "minority",
+        "state_share": 0.15,
+        "basis": "partial_state_documented",
+        "note": "Statskog administra terras estatais.",
+        "sources": [
+          {
+            "title": "Statskog - About",
+            "url": "https://www.statskog.no/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "NZL": {
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Frigorificos privados/cooperativas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Silver Fern Farms - About",
+            "url": "https://www.silverfernfarms.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "OMN": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "OQ/PDO com participacao estatal majoritaria (PDO 60%).",
+        "sources": [
+          {
+            "title": "OQ - Who We Are",
+            "url": "https://www.oq.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "PER": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Rio Tinto - Investors",
+            "url": "https://www.riotinto.com/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "Petroperu atua principalmente no refino; upstream privado.",
+        "sources": [
+          {
+            "title": "Petroperu - Institutional",
+            "url": "https://www.petroperu.com.pe/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "QAT": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "QatarEnergy controla a producao nacional.",
+        "sources": [
+          {
+            "title": "QatarEnergy - About Us",
+            "url": "https://www.qatarenergy.qa/en/Pages/home.aspx",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "RUS": {
+      "mining": {
+        "band": "minority",
+        "state_share": 0.15,
+        "basis": "partial_state_documented",
+        "note": "Alrosa com participacao estatal minoritaria.",
+        "sources": [
+          {
+            "title": "ALROSA - Investors",
+            "url": "https://www.alrosa.ru/",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.75,
+        "basis": "state_control_documented",
+        "note": "Rosneft e Gazprom tem controle estatal.",
+        "sources": [
+          {
+            "title": "Gazprom - Investors",
+            "url": "https://www.gazprom.com/investors/",
+            "year": 2024
+          }
+        ]
+      },
+      "forestry": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "Fundo florestal estatal; exploracao privada.",
+        "sources": [
+          {
+            "title": "Rosleskhoz - Federal Forestry Agency",
+            "url": "https://rosleshoz.gov.ru/",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "minority",
+        "state_share": 0.2,
+        "basis": "partial_state_documented",
+        "note": "Agro-holdings estatais minoritarias.",
+        "sources": [
+          {
+            "title": "Miratorg - About",
+            "url": "https://miratorg.ru/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "SAU": {
+      "mining": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "Ma'aden com Estado majoritario.",
+        "sources": [
+          {
+            "title": "Ma'aden - Investors",
+            "url": "https://www.maaden.com.sa/en/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Saudi Aramco controlada pelo Estado (~98%); maior produtor nacional.",
+        "sources": [
+          {
+            "title": "Saudi Aramco - Investor Relations",
+            "url": "https://www.aramco.com/en/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "minority",
+        "state_share": 0.15,
+        "basis": "partial_state_documented",
+        "note": "SALIC fundo estatal minoritario.",
+        "sources": [
+          {
+            "title": "SALIC - About",
+            "url": "https://salic.sa/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "SUR": {
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Suriname Ministry of Natural Resources",
+            "url": "https://www.natuurmineralen.sr/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "SWE": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "LKAB (100% Estado) domina o ferro (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "LKAB - Investors",
+            "url": "https://www.lkab.com/en/investors/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "iron": {
+            "band": "monopoly",
+            "state_share": 1.0,
+            "basis": "state_monopoly_documented",
+            "note": "LKAB domina a extracao de ferro.",
+            "sources": [
+              {
+                "title": "LKAB - Investors",
+                "url": "https://www.lkab.com/en/investors/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      },
+      "forestry": {
+        "band": "minority",
+        "state_share": 0.14,
+        "basis": "partial_state_documented",
+        "note": "Sveaskog detem ~14% da area florestal.",
+        "sources": [
+          {
+            "title": "Sveaskog - About",
+            "url": "https://www.sveaskog.se/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "THA": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.7,
+        "basis": "state_control_documented",
+        "note": "PTT/PTTEP sob controle estatal.",
+        "sources": [
+          {
+            "title": "PTTEP - Investors",
+            "url": "https://www.pttep.com/en/investors.aspx",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "TKM": {
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Turkmennebit controla a producao.",
+        "sources": [
+          {
+            "title": "Turkmennebit - State Concern",
+            "url": "https://turkmennebit.gov.tm/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "TUN": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Gafsa/GCT controlam o fosfato (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "Groupe Chimique Tunisien - About",
+            "url": "https://www.gct.com.tn/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "phosphate": {
+            "band": "monopoly",
+            "state_share": 1.0,
+            "basis": "state_monopoly_documented",
+            "note": "Gafsa/GCT controlam o fosfato nacional.",
+            "sources": [
+              {
+                "title": "Groupe Chimique Tunisien - About",
+                "url": "https://www.gct.com.tn/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      }
+    },
+    "UKR": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Uranio estatal (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "Energoatom - About",
+            "url": "https://www.energoatom.com.ua/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "uranium": {
+            "band": "majority",
+            "state_share": 0.8,
+            "basis": "state_control_documented",
+            "note": "Energoatom/setor estatal do uranio.",
+            "sources": [
+              {
+                "title": "Energoatom - About",
+                "url": "https://www.energoatom.com.ua/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      }
+    },
+    "URY": {
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Frigorificos privados/cooperativas; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "MGAP Uruguay - Ganaderia",
+            "url": "https://www.gub.uy/ministerio-ganaderia-agricultura-pesca/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "USA": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Freeport-McMoRan - Investors",
+            "url": "https://www.fcx.com/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Setor privado; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "Chevron - Investor Relations",
+            "url": "https://www.chevron.com/investors",
+            "year": 2024
+          }
+        ]
+      },
+      "livestock": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Frigorificos privados; sem estatal de controle.",
+        "sources": [
+          {
+            "title": "USDA - Meat and poultry",
+            "url": "https://www.usda.gov/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "UZB": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Navoi MMC controla o ouro (by_good); demais minerais privados.",
+        "sources": [
+          {
+            "title": "Navoi Mining and Metallurgical Company",
+            "url": "https://www.ngmk.uz/",
+            "year": 2024
+          }
+        ],
+        "by_good": {
+          "gold": {
+            "band": "majority",
+            "state_share": 0.75,
+            "basis": "state_control_documented",
+            "note": "Navoi MMC e o produtor estatal dominante de ouro.",
+            "sources": [
+              {
+                "title": "Navoi Mining and Metallurgical Company",
+                "url": "https://www.ngmk.uz/",
+                "year": 2024
+              }
+            ]
+          }
+        }
+      },
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "Uzbekneftegaz controla a producao.",
+        "sources": [
+          {
+            "title": "Uzbekneftegaz - About",
+            "url": "https://www.uzneftegaz.uz/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "VEN": {
+      "mining": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "CVG/Ferrominera controlam a mineracao.",
+        "sources": [
+          {
+            "title": "CVG Ferrominera Orinoco",
+            "url": "https://www.ferrominera.com/",
+            "year": 2024
+          }
+        ]
+      },
+      "oil_gas": {
+        "band": "monopoly",
+        "state_share": 1.0,
+        "basis": "state_monopoly_documented",
+        "note": "PDVSA controla o setor.",
+        "sources": [
+          {
+            "title": "PDVSA - Institutional",
+            "url": "http://www.pdvsa.com/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "VNM": {
+      "oil_gas": {
+        "band": "majority",
+        "state_share": 0.75,
+        "basis": "state_control_documented",
+        "note": "PetroVietnam controla a producao.",
+        "sources": [
+          {
+            "title": "PetroVietnam - About",
+            "url": "https://www.pvn.vn/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "ZAF": {
+      "mining": {
+        "band": "none",
+        "state_share": 0.0,
+        "basis": "no_majority_state",
+        "note": "Sem estatal de controle (Sibanye privada).",
+        "sources": [
+          {
+            "title": "Sibanye-Stillwater - Investors",
+            "url": "https://www.sibanyestillwater.com/investors/",
+            "year": 2024
+          }
+        ]
+      }
+    },
+    "ZMB": {
+      "mining": {
+        "band": "minority",
+        "state_share": 0.25,
+        "basis": "partial_state_documented",
+        "note": "ZCCM-IH com participacoes minoritarias (Mopani e outros).",
+        "sources": [
+          {
+            "title": "ZCCM-IH - Investors",
+            "url": "https://www.zccm-ih.com.zm/",
+            "year": 2024
+          }
+        ]
+      }
+    }
+  }
+}

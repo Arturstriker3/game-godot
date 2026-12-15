@@ -24,7 +24,12 @@
     "personal_services": "Kagandahan",
     "leisure_culture": "Kultura",
     "cleaning_security_waste": "Paglilinis",
-    "energy": "Enerhiya"
+    "energy": "Enerhiya",
+    "mining": "Pagmimina",
+    "oil_gas": "Langis at Gas",
+    "forestry": "Kagubatan",
+    "fishing": "Pangingisda",
+    "livestock": "Paghahayupan"
   },
   "types": {
     "retail": [
@@ -278,6 +283,66 @@
       "Enerhiyang Hangin",
       "Thermal Plant",
       "Serbisyong Enerhiya"
+    ],
+    "mining": [
+      "Kumpanya ng Pagmimina",
+      "Grupo ng Pagmimina",
+      "Pagmimina Korporasyon",
+      "Operasyon ng Pagmimina",
+      "Negosyo ng Pagmimina",
+      "Industriya ng Pagmimina",
+      "Yaman ng Pagmimina",
+      "Pagpapaunlad ng Pagmimina",
+      "Gawaing Pagmimina",
+      "Katuwang ng Pagmimina"
+    ],
+    "oil_gas": [
+      "Kumpanya ng Langis at Gas",
+      "Grupo ng Langis at Gas",
+      "Langis at Gas Korporasyon",
+      "Operasyon ng Langis at Gas",
+      "Negosyo ng Langis at Gas",
+      "Industriya ng Langis at Gas",
+      "Yaman ng Langis at Gas",
+      "Pagpapaunlad ng Langis at Gas",
+      "Gawaing Langis at Gas",
+      "Katuwang ng Langis at Gas"
+    ],
+    "forestry": [
+      "Kumpanya ng Kagubatan",
+      "Grupo ng Kagubatan",
+      "Kagubatan Korporasyon",
+      "Operasyon ng Kagubatan",
+      "Negosyo ng Kagubatan",
+      "Industriya ng Kagubatan",
+      "Yaman ng Kagubatan",
+      "Pagpapaunlad ng Kagubatan",
+      "Gawaing Kagubatan",
+      "Katuwang ng Kagubatan"
+    ],
+    "fishing": [
+      "Kumpanya ng Pangingisda",
+      "Grupo ng Pangingisda",
+      "Pangingisda Korporasyon",
+      "Operasyon ng Pangingisda",
+      "Negosyo ng Pangingisda",
+      "Industriya ng Pangingisda",
+      "Yaman ng Pangingisda",
+      "Pagpapaunlad ng Pangingisda",
+      "Gawaing Pangingisda",
+      "Katuwang ng Pangingisda"
+    ],
+    "livestock": [
+      "Kumpanya ng Paghahayupan",
+      "Grupo ng Paghahayupan",
+      "Paghahayupan Korporasyon",
+      "Operasyon ng Paghahayupan",
+      "Negosyo ng Paghahayupan",
+      "Industriya ng Paghahayupan",
+      "Yaman ng Paghahayupan",
+      "Pagpapaunlad ng Paghahayupan",
+      "Gawaing Paghahayupan",
+      "Katuwang ng Paghahayupan"
     ]
   },
   "qualifiers": [
