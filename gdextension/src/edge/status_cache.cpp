@@ -426,17 +426,62 @@ Dictionary EconomySim::build_fleet_diag() const {
 		row["fleet_vehicles_by_mode"] = mode_numbers(group.vehicles);
 		row["fleet_capacity_tons_day_by_mode"] =
 			mode_numbers(group.capacity_tons_day);
+		const double owned_vehicles = group.vehicles.truck
+			+ group.vehicles.ship + group.vehicles.plane;
 		Dictionary derived_vs_owned;
-		// R8.0: nenhuma FleetEntity ainda (R8.1); ausencia declarada em zero.
+		// R8.0: nenhuma FleetEntity ainda (R8.1); com pools ON o dono
+		// publicado e' `pool` (zero = ausencia declarada "none").
 		derived_vs_owned["derived"] = false;
-		derived_vs_owned["source"] = String("none");
+		derived_vs_owned["source"] =
+			String(owned_vehicles > 0.0 ? "pool" : "none");
 		derived_vs_owned["derived_vehicles"] = 0.0;
-		derived_vs_owned["owned_vehicles"] = 0.0;
-		derived_vs_owned["total_vehicles"] = 0.0;
+		derived_vs_owned["owned_vehicles"] = owned_vehicles;
+		derived_vs_owned["total_vehicles"] = owned_vehicles;
 		row["fleet_derived_vs_owned"] = derived_vs_owned;
 		groups_out[String(group.id.c_str())] = row;
 	}
 	out["groups"] = groups_out;
+	return out;
+}
+
+// R8.1 (rework.fleet_entities): bloco de LEITURA dos pools de frota com dono.
+// Publicado so' com a flag ON; OFF nao cria chave nenhuma. A classe de carga
+// continua "missing" (cargo_class.json e' da R8.4, ausencia honesta I6).
+Dictionary EconomySim::build_fleet_entities() const {
+	Dictionary out;
+	out["source"] = String("pool");
+	out["cargo_class_source"] = String("missing");
+	out["count"] = static_cast<int64_t>(ws_.fleet_pools.size());
+	Array entities;
+	for (const ogs::FleetEntity& entity : ws_.fleet_pools) {
+		Dictionary row;
+		row["id"] = String(entity.id.c_str());
+		row["owner_group_id"] = String(entity.owner_group_id.c_str());
+		// Alias de leitura pedido pelo desenho (`dono group_id`).
+		row["group_id"] = String(entity.owner_group_id.c_str());
+		row["owner_kind"] = String(entity.owner_kind.c_str());
+		row["owner_reason"] = String(entity.owner_reason.c_str());
+		row["nation"] = String(entity.nation.c_str());
+		row["base_city"] = String(entity.base_city.c_str());
+		row["modal"] = String(entity.modal.c_str());
+		row["cargo_class"] = String(entity.cargo_class.c_str());
+		row["vehicles"] = entity.vehicles;
+		row["health"] = entity.health;
+		row["busy"] = entity.busy;
+		row["diesel"] = entity.diesel;
+		row["jet_fuel"] = entity.jet_fuel;
+		row["spare_parts"] = entity.spare_parts;
+		const ogs::TransportMode mode = entity.modal == "ship"
+			? ogs::TransportMode::Ship
+			: (entity.modal == "plane" ? ogs::TransportMode::Plane
+				: ogs::TransportMode::Truck);
+		const double batch =
+			ogs::SimCore::spec(mode).batch_capacity_tons;
+		row["capacity_tons_day"] = std::max(0.0,
+			entity.vehicles * entity.health - entity.busy) * batch;
+		entities.append(row);
+	}
+	out["entities"] = entities;
 	return out;
 }
 
@@ -936,6 +981,13 @@ Dictionary EconomySim::get_status() {
 		root["fleet_diag"] = build_fleet_diag();
 	} else {
 		root.erase("fleet_diag");
+	}
+	// R8.1 (rework.fleet_entities): inventario dos pools de frota com dono.
+	// OFF nao cria chave nova (status/digest byte-identicos).
+	if (ws_.fleet_entities) {
+		root["fleet_entities"] = build_fleet_entities();
+	} else {
+		root.erase("fleet_entities");
 	}
 
 	// §12.3.9 (R6): OBSERVABILIDADE do credito de CAPACIDADE e dos pools que o

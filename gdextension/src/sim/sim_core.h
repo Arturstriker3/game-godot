@@ -1332,6 +1332,12 @@ public:
 	// Frota nacional (F4 / S5b).
 	// ------------------------------------------------------------------
 	void init_fleets();
+	// R8.1 (rework.fleet_entities): migra/atualiza os pools de frota com dono
+	// a partir da frota nacional (sombra de titularidade; zero dinheiro).
+	// Idempotente: duas chamadas com o mesmo estado produzem o mesmo vetor.
+	void init_fleet_entities();
+	void sync_fleet_entities();
+	void sync_fleet_entities_for_nation(const std::string& nation);
 	double nation_sim_population(const std::string& nation) const;
 	double nation_income_index(const std::string& nation) const;
 	bool nation_food_secure(const std::string& nation) const;

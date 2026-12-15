@@ -2092,6 +2092,9 @@ private:
 	// dono candidato (grupos), classe de carga, frete atual x dono real e lotes
 	// por modal/classe. Publicado no status SO com a flag ON; zero escrita.
 	Dictionary build_fleet_diag() const;
+	// R8.1 (rework.fleet_entities): publica os pools de frota com dono no
+	// status SO com a flag ON (OFF sem chave nova). Leitura pura.
+	Dictionary build_fleet_entities() const;
 	/**
 	 * Preenche os sinais leves por cidade (S7-c): mercados (7 campos), POP
 	 * (5 escalares) e incumbentes por grupo, em arrays planos indexados por

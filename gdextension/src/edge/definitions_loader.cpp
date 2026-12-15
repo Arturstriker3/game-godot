@@ -1082,6 +1082,19 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	// real x derivada no status (docs/economy/fleet_r8.md secao 5). Nao escreve
 	// estado, save nem dinheiro; OFF nao cria chave nova no status.
 	ws_.fleet_diag = bool(values.get("fleet_diag", false));
+	// R8.1 (rework.fleet_entities, default false): pool de frota por
+	// (dono, modal, classe), migracao em sombra da frota nacional derivada
+	// (docs/economy/fleet_r8.md secao 5). OFF nao cria estado, bloco de save
+	// nem chave de status. ON monta os pools a partir dos grupos existentes
+	// (tudo privado nos grupos existentes; recorte estatal fica para sub-leva
+	// futura). Estrela do portao: `init_fleet_entities` e' deterministico e
+	// sem dinheiro; chamar aqui cobre mundo novo e load com a flag ligada.
+	ws_.fleet_entities = bool(values.get("fleet_entities", false));
+	if (ws_.fleet_entities) {
+		sim_core_.init_fleet_entities();
+	} else {
+		ws_.fleet_pools.clear();
+	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2066,6 +2079,10 @@ Dictionary EconomySim::get_rework_params() const {
 	// R8.0 (rework.fleet_diag): so aparece com a flag ON (OFF sem chave nova).
 	if (ws_.fleet_diag) {
 		out["fleet_diag"] = true;
+	}
+	// R8.1 (rework.fleet_entities): so aparece com a flag ON (OFF sem chave).
+	if (ws_.fleet_entities) {
+		out["fleet_entities"] = true;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

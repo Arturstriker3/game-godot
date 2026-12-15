@@ -881,6 +881,31 @@ Value to_value(const WorldState& ws, const SimCore& core,
 	}
 	data["fleets"] = fleets;
 
+	// R8.1 (save v51, aditivo): pools de frota com dono. OFF nao serializa o
+	// bloco (I7). Sem folha monetaria: so' quantidades fisicas do pool.
+	if (ws.fleet_entities) {
+		Array pools = make_array();
+		for (const FleetEntity& entity : ws.fleet_pools) {
+			Dictionary entry = make_object();
+			entry["id"] = sim_str(entity.id.c_str());
+			entry["owner_group_id"] = sim_str(entity.owner_group_id.c_str());
+			entry["owner_kind"] = sim_str(entity.owner_kind.c_str());
+			entry["owner_reason"] = sim_str(entity.owner_reason.c_str());
+			entry["nation"] = sim_str(entity.nation.c_str());
+			entry["base_city"] = sim_str(entity.base_city.c_str());
+			entry["modal"] = sim_str(entity.modal.c_str());
+			entry["cargo_class"] = sim_str(entity.cargo_class.c_str());
+			entry["vehicles"] = entity.vehicles;
+			entry["health"] = entity.health;
+			entry["busy"] = entity.busy;
+			entry["diesel"] = entity.diesel;
+			entry["jet_fuel"] = entity.jet_fuel;
+			entry["spare_parts"] = entity.spare_parts;
+			pools.append(entry);
+		}
+		data["fleet_entities"] = pools;
+	}
+
 	finance::write(data, ws);
 	power::write(data, ws);
 	// F9 (save v11): grupos, fluxos, política de IDE, incentivos e confiança.
@@ -2768,6 +2793,51 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		ws.fleet_product_parts = core.product_index(std::string(String("spare_parts").utf8().get_data()));
 	}
 
+	// R8.1 (save v51, aditivo): pools de frota com dono. So' existem com a
+	// flag ON e bloco no save; save v50/antigo (ou bloco ausente) com a flag
+	// ON semeia deterministicamente depois dos grupos (ver abaixo). OFF
+	// ignora/limpa o estado novo (I7).
+	ws.fleet_pools.clear();
+	const bool has_saved_fleet_entities =
+		version >= 51 && data.has("fleet_entities");
+	if (ws.fleet_entities && has_saved_fleet_entities) {
+		const Array saved_pools = data.get("fleet_entities", Array());
+		for (int index = 0; index < saved_pools.size(); ++index) {
+			const Dictionary entry = saved_pools[index];
+			FleetEntity entity;
+			entity.id = std::string(
+				String(entry.get("id", "")).utf8().get_data());
+			if (entity.id.empty()) {
+				continue;
+			}
+			entity.owner_group_id = std::string(
+				String(entry.get("owner_group_id", "")).utf8().get_data());
+			entity.owner_kind = std::string(
+				String(entry.get("owner_kind", "")).utf8().get_data());
+			entity.owner_reason = std::string(
+				String(entry.get("owner_reason", "")).utf8().get_data());
+			entity.nation = std::string(
+				String(entry.get("nation", "")).utf8().get_data());
+			entity.base_city = std::string(
+				String(entry.get("base_city", "")).utf8().get_data());
+			entity.modal = std::string(
+				String(entry.get("modal", "")).utf8().get_data());
+			entity.cargo_class = std::string(
+				String(entry.get("cargo_class", "")).utf8().get_data());
+			entity.vehicles = safe_nonneg(
+				double(entry.get("vehicles", 0.0)));
+			entity.health = std::clamp(
+				double(entry.get("health", 1.0)), 0.0, 1.0);
+			entity.busy = safe_nonneg(double(entry.get("busy", 0.0)));
+			entity.diesel = safe_nonneg(double(entry.get("diesel", 0.0)));
+			entity.jet_fuel = safe_nonneg(
+				double(entry.get("jet_fuel", 0.0)));
+			entity.spare_parts = safe_nonneg(
+				double(entry.get("spare_parts", 0.0)));
+			ws.fleet_pools.push_back(std::move(entity));
+		}
+	}
+
 	// F8: negócios de serviço (save v10). Save v9 e anteriores não têm o bloco:
 	// semeia os negócios como num mundo novo (migração declarada).
 	city::read_services(ws, core, data);
@@ -2779,6 +2849,17 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		core.seed_groups();
 	} else {
 		ws.groups_seeded = true;
+	}
+	// R8.1: pools de frota com dono. Save antigo (sem bloco) com a flag ON
+	// semeia deterministicamente da frota nacional carregada (migracao em
+	// sombra; proprietario e' grupo existente ou estatal declarado). OFF nao
+	// mantem estado novo.
+	if (ws.fleet_entities) {
+		if (!has_saved_fleet_entities) {
+			core.init_fleet_entities();
+		}
+	} else {
+		ws.fleet_pools.clear();
 	}
 
 	// §19 (save v13): solo urbano, moradia e prefeitura por cidade. O save v12

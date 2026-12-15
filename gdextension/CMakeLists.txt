@@ -321,6 +321,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_housing_credit.cpp
         tests/test_housing_supply.cpp
         tests/test_fleet_diag.cpp
+        tests/test_fleet_entities.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

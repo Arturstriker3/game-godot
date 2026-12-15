@@ -131,6 +131,8 @@ void initialize_scenario_fixture(WorldState& ws, SimCore& core) {
 	core.seed_services();
 	// F9: grupos a partir dos ativos privados (id determinístico).
 	core.seed_groups();
+	// R8.1: pools de frota com dono (no-op com a flag OFF).
+	core.init_fleet_entities();
 	// R1a (QA t167): o cenário mínimo também respeita `rework.regional_cash`.
 	// Como o fixture preserva a flag no WorldState, ligar antes de criá-lo
 	// converte os dois caixas em pool + sub-saldos (antes o demo/teste rodava

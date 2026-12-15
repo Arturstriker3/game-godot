@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -18,6 +20,294 @@
 using ogs::logistics_detail::safe_nonneg;
 
 namespace ogs {
+namespace {
+
+struct FleetOwnerPick {
+	std::string group_id;
+	std::string owner_kind;
+	std::string owner_reason;
+};
+
+const char* fleet_modal_name(int modal) {
+	switch (modal) {
+		case 1:
+			return "ship";
+		case 2:
+			return "plane";
+		case 0:
+		default:
+			return "truck";
+	}
+}
+
+std::string fleet_base_city_id(const WorldState& ws,
+		const std::string& nation) {
+	// Mesma regra da cidade-sede de `fleet_buy_core`: maior populacao de
+	// simulacao; empate pela primeira cidade no indice de `ws.cities`.
+	int best = -1;
+	double best_population = -1.0;
+	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
+		const City& city = ws.cities[index];
+		if (city.nation != nation) {
+			continue;
+		}
+		if (best < 0 || city.simulation_population > best_population) {
+			best = static_cast<int>(index);
+			best_population = city.simulation_population;
+		}
+	}
+	return best >= 0
+		? ws.cities[static_cast<std::size_t>(best)].id : std::string();
+}
+
+std::vector<FleetOwnerPick> fleet_owner_picks(const WorldState& ws,
+		const std::string& nation) {
+	// R8.1: donos existentes da nacao, na ordem determinista por id. Ordem de
+	// preferencia: grupos privados de transporte (o gancho natural dos bens
+	// truck/cargo_ship/cargo_plane), outros privados, depois grupos do Estado
+	// existentes (sem inventar empresa). Nacao sem grupo = estatal declarado
+	// com motivo (I6), nao se cria empresa fantasma.
+	struct Entry {
+		int index = 0;
+		const Group* group = nullptr;
+	};
+	std::vector<Entry> buckets[4];
+	for (std::size_t index = 0; index < ws.groups.size(); ++index) {
+		const Group& group = ws.groups[index];
+		if (group.origin_nation != nation) {
+			continue;
+		}
+		int bucket = 3;
+		if (!group.state_owned && group.sector == "transport") {
+			bucket = 0;
+		} else if (!group.state_owned) {
+			bucket = 1;
+		} else if (group.sector == "transport") {
+			bucket = 2;
+		}
+		buckets[bucket].push_back(
+			Entry{static_cast<int>(index), &group});
+	}
+	const auto by_id = [](const Entry& left, const Entry& right) {
+		if (left.group->id != right.group->id) {
+			return left.group->id < right.group->id;
+		}
+		return left.index < right.index;
+	};
+	for (int bucket = 0; bucket < 4; ++bucket) {
+		std::sort(buckets[bucket].begin(), buckets[bucket].end(), by_id);
+	}
+	std::vector<FleetOwnerPick> picks;
+	auto append = [&picks](const Entry& entry, const char* reason) {
+		FleetOwnerPick pick;
+		pick.group_id = entry.group->id;
+		pick.owner_kind = entry.group->state_owned ? "state" : "private";
+		pick.owner_reason = reason;
+		picks.push_back(std::move(pick));
+	};
+	for (const Entry& entry : buckets[0]) {
+		append(entry, "transport_group");
+	}
+	for (const Entry& entry : buckets[1]) {
+		append(entry, "existing_group");
+	}
+	for (const Entry& entry : buckets[2]) {
+		append(entry, "state_transport_group");
+	}
+	for (const Entry& entry : buckets[3]) {
+		append(entry, "state_group");
+	}
+	return picks;
+}
+
+void fleet_stock_shares(const Fleet& fleet, double diesel[3],
+		double jet[3], double parts[3]) {
+	for (int modal = 0; modal < 3; ++modal) {
+		diesel[modal] = 0.0;
+		jet[modal] = 0.0;
+		parts[modal] = 0.0;
+	}
+	// Diesel e' compartilhado por caminhao e navio; o rateio segue a mesma
+	// participacao de consumo diario que `init_fleets` usa para o alvo.
+	const double truck_diesel =
+		safe_nonneg(fleet.trucks) * kFleetFuelPerTruckDay;
+	const double ship_diesel =
+		safe_nonneg(fleet.ships) * kFleetFuelPerShipDay;
+	const double diesel_total = safe_nonneg(fleet.diesel);
+	const double diesel_weight = truck_diesel + ship_diesel;
+	if (diesel_weight > 1e-12) {
+		const double truck_share =
+			diesel_total * (truck_diesel / diesel_weight);
+		diesel[0] = truck_share;
+		diesel[1] = std::max(0.0, diesel_total - truck_share);
+	} else {
+		diesel[0] = diesel_total;
+	}
+	// Querosene e' exclusivo do modal aereo.
+	jet[2] = safe_nonneg(fleet.jet_fuel);
+	// Pecas seguem a participacao de cada modal na necessidade mensal.
+	const double weights[3] = {
+		safe_nonneg(fleet.trucks) * kFleetPartsPerTruckMonth,
+		safe_nonneg(fleet.ships) * kFleetPartsPerShipMonth,
+		safe_nonneg(fleet.planes) * kFleetPartsPerPlaneMonth};
+	const double parts_total = safe_nonneg(fleet.spare_parts);
+	const double parts_weight = weights[0] + weights[1] + weights[2];
+	if (parts_weight > 1e-12) {
+		parts[0] = parts_total * (weights[0] / parts_weight);
+		parts[1] = parts_total * (weights[1] / parts_weight);
+		parts[2] = std::max(0.0, parts_total - parts[0] - parts[1]);
+	} else {
+		parts[0] = parts_total;
+	}
+}
+
+std::vector<FleetEntity> build_fleet_pools_for_nation(const WorldState& ws,
+		const std::string& nation, const Fleet& fleet) {
+	std::vector<FleetEntity> out;
+	const std::vector<FleetOwnerPick> picks =
+		fleet_owner_picks(ws, nation);
+	const std::string base_city = fleet_base_city_id(ws, nation);
+	double diesel[3];
+	double jet[3];
+	double parts[3];
+	fleet_stock_shares(fleet, diesel, jet, parts);
+	const double vehicles[3] = {safe_nonneg(fleet.trucks),
+		safe_nonneg(fleet.ships), safe_nonneg(fleet.planes)};
+	const double busy[3] = {safe_nonneg(fleet.trucks_busy),
+		safe_nonneg(fleet.ships_busy), safe_nonneg(fleet.planes_busy)};
+	for (int modal = 0; modal < 3; ++modal) {
+		FleetEntity entity;
+		FleetOwnerPick pick;
+		if (picks.empty()) {
+			pick.owner_kind = "state";
+			pick.owner_reason = "no_existing_group";
+		} else {
+			pick = picks[static_cast<std::size_t>(modal) % picks.size()];
+		}
+		const std::string owner_key = pick.group_id.empty()
+			? ("state-" + nation) : pick.group_id;
+		entity.id = "F-" + owner_key + "-" + std::to_string(modal);
+		entity.owner_group_id = pick.group_id;
+		entity.owner_kind = pick.owner_kind;
+		entity.owner_reason = pick.owner_reason;
+		entity.nation = nation;
+		entity.base_city = base_city;
+		entity.modal = fleet_modal_name(modal);
+		entity.cargo_class = "missing";
+		entity.vehicles = vehicles[modal];
+		entity.health = std::clamp(fleet.health[modal],
+			kFleetHealthFloor, 1.0);
+		entity.busy = busy[modal];
+		entity.diesel = diesel[modal];
+		entity.jet_fuel = jet[modal];
+		entity.spare_parts = parts[modal];
+		out.push_back(std::move(entity));
+	}
+	return out;
+}
+
+std::vector<std::string> fleet_nations_order(const WorldState& ws) {
+	std::vector<std::string> order;
+	std::set<std::string> seen;
+	for (const std::string& nation : ws.fleet_order) {
+		if (ws.fleets.find(nation) == ws.fleets.end()) {
+			continue;
+		}
+		if (seen.insert(nation).second) {
+			order.push_back(nation);
+		}
+	}
+	std::vector<std::string> leftovers;
+	for (const auto& row : ws.fleets) {
+		if (seen.find(row.first) == seen.end()) {
+			leftovers.push_back(row.first);
+		}
+	}
+	std::sort(leftovers.begin(), leftovers.end());
+	order.insert(order.end(), leftovers.begin(), leftovers.end());
+	return order;
+}
+
+} // namespace
+
+void SimCore::init_fleet_entities() {
+	if (!ws_.fleet_entities) {
+		ws_.fleet_pools.clear();
+		return;
+	}
+	ws_.fleet_pools.clear();
+	for (const std::string& nation : fleet_nations_order(ws_)) {
+		const auto found = ws_.fleets.find(nation);
+		if (found == ws_.fleets.end()) {
+			continue;
+		}
+		std::vector<FleetEntity> pools =
+			build_fleet_pools_for_nation(ws_, nation, found->second);
+		ws_.fleet_pools.insert(ws_.fleet_pools.end(),
+			std::make_move_iterator(pools.begin()),
+			std::make_move_iterator(pools.end()));
+	}
+}
+
+void SimCore::sync_fleet_entities() {
+	if (!ws_.fleet_entities) {
+		return;
+	}
+	for (const std::string& nation : fleet_nations_order(ws_)) {
+		sync_fleet_entities_for_nation(nation);
+	}
+}
+
+void SimCore::sync_fleet_entities_for_nation(const std::string& nation) {
+	if (!ws_.fleet_entities) {
+		return;
+	}
+	const auto found = ws_.fleets.find(nation);
+	if (found == ws_.fleets.end()) {
+		return;
+	}
+	std::size_t start = ws_.fleet_pools.size();
+	for (std::size_t index = 0; index < ws_.fleet_pools.size(); ++index) {
+		if (ws_.fleet_pools[index].nation == nation) {
+			start = index;
+			break;
+		}
+	}
+	bool valid = start + 3 <= ws_.fleet_pools.size();
+	if (valid) {
+		for (int modal = 0; modal < 3; ++modal) {
+			const FleetEntity& entity = ws_.fleet_pools[start + modal];
+			if (entity.nation != nation
+					|| entity.modal != fleet_modal_name(modal)) {
+				valid = false;
+				break;
+			}
+		}
+	}
+	if (!valid) {
+		init_fleet_entities();
+		return;
+	}
+	const Fleet& fleet = found->second;
+	double diesel[3];
+	double jet[3];
+	double parts[3];
+	fleet_stock_shares(fleet, diesel, jet, parts);
+	const double vehicles[3] = {safe_nonneg(fleet.trucks),
+		safe_nonneg(fleet.ships), safe_nonneg(fleet.planes)};
+	const double busy[3] = {safe_nonneg(fleet.trucks_busy),
+		safe_nonneg(fleet.ships_busy), safe_nonneg(fleet.planes_busy)};
+	for (int modal = 0; modal < 3; ++modal) {
+		FleetEntity& entity = ws_.fleet_pools[start + modal];
+		entity.vehicles = vehicles[modal];
+		entity.health = std::clamp(fleet.health[modal],
+			kFleetHealthFloor, 1.0);
+		entity.busy = busy[modal];
+		entity.diesel = diesel[modal];
+		entity.jet_fuel = jet[modal];
+		entity.spare_parts = parts[modal];
+	}
+}
 
 void SimCore::fleet_release(const std::string& nation,
 		const TransportDemand& demand) {
@@ -29,6 +319,7 @@ void SimCore::fleet_release(const std::string& nation,
 	fleet.trucks_busy = std::max(0.0, fleet.trucks_busy - demand.trucks);
 	fleet.ships_busy = std::max(0.0, fleet.ships_busy - demand.ships);
 	fleet.planes_busy = std::max(0.0, fleet.planes_busy - demand.planes);
+	sync_fleet_entities_for_nation(nation);
 }
 
 std::size_t SimCore::fleet_iteration_guard() const {
@@ -116,6 +407,7 @@ void SimCore::init_fleets() {
 	ws_.fleet_product_plane = product_index(std::string("cargo_plane"));
 	ws_.fleet_product_parts = product_index(std::string("spare_parts"));
 	ws_.fleets.clear();
+	ws_.fleet_pools.clear();
 	if (ws_.cities.empty()) {
 		return;
 	}
@@ -163,6 +455,9 @@ void SimCore::init_fleets() {
 		ws_.fleets.emplace(nation, fleet);
 	}
 	ws_.fleet_order = nations;
+	if (ws_.fleet_entities) {
+		init_fleet_entities();
+	}
 }
 
 TransportDemand SimCore::route_demand(const City& seller,
@@ -276,6 +571,7 @@ void SimCore::fleet_reserve(const std::string& nation,
 	fleet.jet_used_total += demand.jet_fuel;
 	fleet.fuel_used_today += demand.diesel + demand.jet_fuel;
 	fleet.fuel_used_total += demand.diesel + demand.jet_fuel;
+	sync_fleet_entities_for_nation(nation);
 }
 
 double SimCore::fleet_fuel_price(TransportMode mode) const {
@@ -455,6 +751,7 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	}
 	spent_out = spent;
 	unfilled_out = remaining;
+	sync_fleet_entities_for_nation(nation);
 	return bought;
 }
 } // namespace ogs

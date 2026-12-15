@@ -190,7 +190,12 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // `rent_redirected` (Money, ticks, manifesto v2). Ausentes no load v49/v48 =
 // default: tudo FIRM no vetor novo, contadores zero; o resto do documento
 // continua o v49.
-constexpr int kSaveVersion = 50;
+// v51 (R8.1): bloco aditivo `fleet_entities` (pool de frota por
+// dono/modal/classe) SO com `rework.fleet_entities = true`. OFF nao emite o
+// bloco: o conteudo continua o do v50, mas o campo `version` e' 51. Save
+// v50 carregado com a flag ON semeia os pools deterministicamente da frota
+// nacional carregada (migracao em sombra). Nenhuma folha monetaria nova.
+constexpr int kSaveVersion = 51;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional

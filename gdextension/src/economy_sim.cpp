@@ -1426,6 +1426,9 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 	seed_services();
 	// F9: grupos/empresas a partir dos ativos privados existentes.
 	seed_groups();
+	// R8.1: pools de frota com dono (migracao determinista em sombra) so'
+	// depois de os grupos existirem. No-op com a flag OFF.
+	sim_core_.init_fleet_entities();
 	// R1a: aplica a flag do caixa unico regional (se ligada, o pool privado nasce
 	// da soma dos dois caixas). Desligada e no-op. O modo do sub-teto externo
 	// vem da configuracao ja lida (sem isso este segundo apply o zeraria para
@@ -1537,6 +1540,7 @@ void EconomySim::set_fleet(const String& nation, double trucks, double ships,
 	if (!known) {
 		ws_.fleet_order.push_back(tag);
 	}
+	sim_core_.sync_fleet_entities_for_nation(tag);
 	status_invalidate();
 }
 
