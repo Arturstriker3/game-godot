@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <string>
 #include <vector>
 // §19 (W3) — MERCADO DE MORADIA. C++ puro (só STL), nada de godot_cpp.
 //
@@ -56,6 +57,41 @@ enum HousingProjectState : int {
 constexpr int kHousingMaxProjects = 4;
 
 namespace housing {
+
+// R7.1 (docs/economy/housing_r7.md secao 3): rating de credito deterministico
+// do tomador (cidade, quintil). Tudo leitura em double, sem RNG e sem mutar o
+// estado; a classe e' contrato do spec (A, BBB, BB, B, CCC).
+struct CreditRating {
+	bool valid = false;
+	int stratum = 0;
+	std::string rating;
+	double score = 0.0;
+	double rank_s = 0.0;
+	double inc = 0.0;
+	double formal = 0.0;
+	double history = 0.5;
+	std::string history_source = "none";
+	double cushion = 0.0;
+};
+
+// Classe declarada de uma pontuacao 0..100: A >= 80, BBB >= 65, BB >= 50,
+// B >= 35, CCC < 35.
+const char* credit_rating_class(double score);
+
+// R7.1: funcao PURA do estado do dia para (cidade, quintil s). `valid=false`
+// quando falta dado honesto (cidade/quintil sem dado urbano, sem strata_ready,
+// populacao do quintil nao positiva ou sem domicilios). O colchao quando
+// Maslow ON usa `core.full_basket_daily_pc` (a mesma cesta do R5-D7); OFF usa
+// 6 x reserva de comida de 30 d. `history_source` e' "none" enquanto o campo
+// persistido estiver no neutro 0.5 ("sem historico"), senao "rent".
+CreditRating credit_rating(const WorldState& ws, const SimCore& core,
+	std::size_t city_index, int stratum);
+
+// R7.1: linhas de status por cidade/quintil. Vazio quando a flag
+// `rework.housing_rating` esta OFF (ausencia de chaves no status, nao zero);
+// com a flag ON devolve os quintis validos (vazio se nao houver dado).
+std::vector<CreditRating> credit_ratings(const WorldState& ws,
+	const SimCore& core, std::size_t city_index);
 
 // Custo de UMA unidade (igual ao de antes): anos de aluguel + land_price × m².
 // `city_index` sem dado urbano devolve 0 (ausência explícita).

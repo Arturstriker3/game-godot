@@ -9180,6 +9180,33 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 		out["strata_tenure_informal"] = strata_tenure_informal;
 		out["strata_level"] = strata_level;
 	}
+	// R7.1: rating de credito deterministico por cidade/quintil SO com
+	// `rework.housing_rating` ON; OFF nao cria chave alguma (ausencia, nao zero).
+	// Sem dado honesto com a flag ON a chave e' `null` explicito (I6).
+	if (ws_.housing_rating) {
+		const std::vector<ogs::housing::CreditRating> ratings =
+			ogs::housing::credit_ratings(ws_, sim_core_, index);
+		if (ratings.empty()) {
+			out["housing_credit_ratings"] = Variant();
+		} else {
+			Array rows;
+			for (const ogs::housing::CreditRating& rating : ratings) {
+				Dictionary row;
+				row["quintil"] = rating.stratum;
+				row["rating"] = String(rating.rating.c_str());
+				row["score"] = rating.score;
+				row["rank_s"] = rating.rank_s;
+				row["inc"] = rating.inc;
+				row["formal"] = rating.formal;
+				row["history"] = rating.history;
+				row["history_source"] =
+					String(rating.history_source.c_str());
+				row["cushion"] = rating.cushion;
+				rows.append(row);
+			}
+			out["housing_credit_ratings"] = rows;
+		}
+	}
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a
 	// ficha. Cidade sem dado publica 0/vazio (ausÃªncia explÃ­cita).
 	{

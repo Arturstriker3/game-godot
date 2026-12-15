@@ -1193,6 +1193,19 @@ constexpr double kHousingMaintenanceShare = 0.10;
 // R7.1: janela H (dias) da EMA diaria do historico de credito do tomador
 // (`Pop::stratum_credit_history`, docs/economy/housing_r7.md secao 3).
 constexpr double kHousingCreditHistoryDays = 90.0;
+// R7.1: pesos declarados do rating A-CCC (docs/economy/housing_r7.md secao 3).
+constexpr double kHousingRatingWeightRank = 0.25;
+constexpr double kHousingRatingWeightIncome = 0.25;
+constexpr double kHousingRatingWeightFormal = 0.20;
+constexpr double kHousingRatingWeightHistory = 0.20;
+constexpr double kHousingRatingWeightCushion = 0.10;
+// R7.1: cortes declarados das faixas A >= 80, BBB >= 65, BB >= 50, B >= 35.
+constexpr double kHousingRatingCutA = 80.0;
+constexpr double kHousingRatingCutBBB = 65.0;
+constexpr double kHousingRatingCutBB = 50.0;
+constexpr double kHousingRatingCutB = 35.0;
+// R7.1: colchao de 6 meses quando Maslow OFF (6 x reserva de comida de 30 d).
+constexpr double kHousingRatingCushionMonths = 6.0;
 // Favela (ÚLTIMO caso): falta popular mínima, vacância total máxima, dias
 // consecutivos de aperto, fatia de domicílios por mês e penalidade de
 // satisfação por fatia informal (limitada a 5 p.p. pela própria fração).
