@@ -544,13 +544,58 @@ double bank_reo_city_units(const Bank& bank, std::size_t city_index) {
 
 }  // namespace
 
+void transfer_reo(Bank& from, Bank& to) {
+	if (&from == &to) {
+		return;
+	}
+	const std::size_t city_count = std::max(from.reo_units.size(),
+		from.reo_since_day.size());
+	if (city_count == 0) {
+		from.reo_book_value = Money{};
+		return;
+	}
+	ensure_reo_shape(to, city_count);
+	for (std::size_t city_index = 0; city_index < city_count;
+			++city_index) {
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			const double units = city_index < from.reo_units.size()
+				? std::max(0.0, from.reo_units[city_index][tier]) : 0.0;
+			if (units <= 1e-12) {
+				continue;
+			}
+			const double existing = std::max(0.0,
+				to.reo_units[city_index][tier]);
+			const int from_since =
+				city_index < from.reo_since_day.size()
+				? from.reo_since_day[city_index][tier] : -1;
+			if (existing <= 1e-9) {
+				to.reo_since_day[city_index][tier] = from_since;
+			} else if (from_since >= 0) {
+				const int current = to.reo_since_day[city_index][tier];
+				to.reo_since_day[city_index][tier] = current < 0
+					? from_since : std::min(current, from_since);
+			}
+			to.reo_units[city_index][tier] = existing + units;
+			from.reo_units[city_index][tier] = 0.0;
+			from.reo_since_day[city_index][tier] = -1;
+		}
+	}
+	to.reo_book_value += from.reo_book_value;
+	from.reo_book_value = Money{};
+}
+
 Bank* reo_holder(WorldState& ws, std::size_t city_index, int tier) {
 	if (tier < 0 || tier >= TIER_COUNT) {
 		return nullptr;
 	}
 	for (auto& row : ws.banks) {
 		Bank& bank = row.second;
-		if (!bank.absorbed_into.empty() || bank.name_status == "none") {
+		if (!bank.absorbed_into.empty()) {
+			continue;
+		}
+		// Banco liquidado sem sucessor (deserto): o REO nao some e continua
+		// acessivel enquanto houver unidade; casca sem REO segue ignorada.
+		if (bank.name_status == "none" && bank_reo_total_units(bank) <= 1e-12) {
 			continue;
 		}
 		if (city_index >= bank.reo_units.size()) {
@@ -572,7 +617,10 @@ const Bank* reo_holder(const WorldState& ws, std::size_t city_index,
 	}
 	for (const auto& row : ws.banks) {
 		const Bank& bank = row.second;
-		if (!bank.absorbed_into.empty() || bank.name_status == "none") {
+		if (!bank.absorbed_into.empty()) {
+			continue;
+		}
+		if (bank.name_status == "none" && bank_reo_total_units(bank) <= 1e-12) {
 			continue;
 		}
 		if (city_index >= bank.reo_units.size()) {
@@ -1336,7 +1384,11 @@ int auction_reo_month(WorldState& ws, SimCore& core,
 	int auctioned = 0;
 	for (auto& row : ws.banks) {
 		Bank& bank = row.second;
-		if (!bank.absorbed_into.empty() || bank.name_status == "none") {
+		if (!bank.absorbed_into.empty()) {
+			continue;
+		}
+		if (bank.name_status == "none"
+				&& bank_reo_total_units(bank) <= 1e-12) {
 			continue;
 		}
 		if (city_index >= bank.reo_units.size()

@@ -323,6 +323,9 @@ void EconomySim::build_nations(StatusCache& cache,
 		double housing_credit_reo_book_value = 0.0;
 		int housing_credit_reo_resales = 0;
 		int housing_credit_reo_auctions = 0;
+		double housing_credit_principal_created = 0.0;
+		double housing_credit_principal_paid = 0.0;
+		double housing_credit_interest_paid = 0.0;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -364,6 +367,12 @@ void EconomySim::build_nations(StatusCache& cache,
 				ogs::bank::reo_book_value_city(ws_, city_index);
 			totals.housing_credit_reo_resales += house.reo_resales;
 			totals.housing_credit_reo_auctions += house.reo_auctions;
+			totals.housing_credit_principal_created +=
+				port_to_double(house.credit_principal_created);
+			totals.housing_credit_principal_paid +=
+				port_to_double(house.credit_principal_paid);
+			totals.housing_credit_interest_paid +=
+				port_to_double(house.credit_interest_paid);
 			for (int rating = 0; rating < 5; ++rating) {
 				totals.housing_credit_grants[rating] +=
 					house.credit_grants_by_rating[rating];
@@ -934,6 +943,12 @@ void EconomySim::build_nations(StatusCache& cache,
 				totals.housing_credit_reo_book_value;
 			credit["reo_resales"] = totals.housing_credit_reo_resales;
 			credit["reo_auctions"] = totals.housing_credit_reo_auctions;
+			credit["credit_principal_created"] =
+				totals.housing_credit_principal_created;
+			credit["credit_principal_paid"] =
+				totals.housing_credit_principal_paid;
+			credit["credit_interest_paid"] =
+				totals.housing_credit_interest_paid;
 			nation["housing_credit"] = credit;
 		}
 		nation[k.population] = totals.population;

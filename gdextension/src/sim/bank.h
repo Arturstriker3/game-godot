@@ -213,6 +213,11 @@ bool service_housing_loans_city(WorldState& ws, const SimCore& core,
 // `Money` (audit). `reo_units_city`/`reo_book_value_city` sao leituras puras
 // para o status (soma por cidade, valor de livro rateado por unidade).
 void ensure_reo_shape(Bank& bank, std::size_t city_count);
+// R7.3 (QA R7.3 bloqueio 3): move todo o REO (unidades por cidade/tier, dia
+// de aquisicao mais antigo e valor de livro) de um banco para o sucessor
+// (absorcao/charter/leilao/liquidacao). O REO nao some (spec 5.3); a casca
+// absorvida fica com zero para `reo_holder` nao ficar sem destino.
+void transfer_reo(Bank& from, Bank& to);
 Bank* reo_holder(WorldState& ws, std::size_t city_index, int tier);
 const Bank* reo_holder(const WorldState& ws, std::size_t city_index, int tier);
 Money release_reo(Bank& bank, std::size_t city_index, int tier, double units);

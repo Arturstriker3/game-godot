@@ -844,6 +844,11 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["rent_firms_month"] = house.rent_firms_month;
 		entry["rent_government_month"] = house.rent_government_month;
 		entry["rent_burden"] = house.rent_burden;
+		// R7.3 (QA R7.3 bloqueio 2): base de renda acumulada do mês SO com o
+		// perfil ON (OFF sem chave nova, bit a bit).
+		if (ws.housing_credit) {
+			entry["rent_income_month"] = house.rent_income_month;
+		}
 		entry["units_built_month"] = house.units_built_month;
 		entry["month_marker"] = house.month_marker;
 		// R7.3 (save v50, aditivo): posse por unidade/tier, contadores da
@@ -2562,6 +2567,8 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("rent_government_month", 0.0)));
 			house.rent_burden = safe_unit(
 				double(entry.get("rent_burden", 0.0)));
+			house.rent_income_month = safe_nonneg(
+				double(entry.get("rent_income_month", 0.0)));
 			house.units_built_month = safe_nonneg(
 				double(entry.get("units_built_month", 0.0)));
 			house.month_marker = std::max(

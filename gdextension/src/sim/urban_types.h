@@ -263,6 +263,13 @@ struct CityHousing {
 	double rent_government_month = 0.0;
 	// Ônus do aluguel no mês (aluguel pago ÷ renda disponível do período).
 	double rent_burden = 0.0;
+	// R7.3 (QA R7.3 bloqueio 2): base de renda dos inquilinos acumulada no mês
+	// corrente (XGS), na MESMA base do teto diário de `daily_rent_obligation`
+	// (`income_per_household_month * tenant_units / 30` por dia). Com
+	// `housing_credit` ON o ônus do fechamento usa esta soma; a medição antiga
+	// usava só a renda do dia do fechamento e estourava o teto 0.40 quando a
+	// renda caía dentro do mês. OFF mantém a medição legada bit a bit.
+	double rent_income_month = 0.0;
 	// Unidades entregues no mês corrente (auditoria/teste).
 	double units_built_month = 0.0;
 	// Dia do último fechamento mensal processado (ajuste de aluguel/obras).

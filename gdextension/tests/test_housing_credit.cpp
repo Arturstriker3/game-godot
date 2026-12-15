@@ -14,6 +14,7 @@
 
 #include "sim/balance.h"
 #include "sim/bank.h"
+#include "sim/bank_crisis.h"
 #include "sim/deposit.h"
 #include "sim/housing.h"
 #include "sim/save/money_io.h"
@@ -1580,4 +1581,185 @@ TEST_CASE("moradia R7.3 etapa3: flag OFF nao dispara calote, REO nem leilao") {
 	CHECK_FALSE(entry.has("credit_default_day"));
 	CHECK_FALSE(entry.has("reo_rent_to_bank"));
 	CHECK_FALSE(entry.has("reo_sale_proceeds"));
+}
+
+TEST_CASE("moradia R7.3 bloqueio3: liquidacao sem comprador baixa hipoteca e preserva REO acessivel") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world, false);
+	enable_claims_mode(world);
+	world.ws.banks_rework.resolution = true;
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Bank& failing = ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRolePrivate);
+	failing.name = "AAA Private";
+	failing.name_status = "present";
+	failing.share = 1.0;
+	failing.cash = ogs::Money{};
+	failing.deposits_funding = ogs::Money{};
+	failing.deposits = ogs::port_to_money(20000.0);
+	failing.capital = ogs::Money{};
+	failing.bc_borrowing = 0.0;
+	failing.loans = ogs::port_to_money(10000.0);
+	failing.arrears = 200.0;
+	ogs::CityHousingLoan loan;
+	loan.id = "HMG-HOUSE-0-0";
+	loan.bank_id = failing.id;
+	loan.stratum = 0;
+	loan.tier = 0;
+	loan.units = 1.0;
+	loan.principal = ogs::port_to_money(10000.0);
+	loan.arrears = ogs::port_to_money(200.0);
+	loan.rate = 0.05;
+	loan.term_days = ogs::kMortgageTermDays;
+	loan.state = ogs::HOUSING_LOAN_ACTIVE;
+	house.housing_loans.push_back(loan);
+	city.pop.stratum_debt[0] = ogs::port_to_money(10200.0);
+	ogs::bank::ensure_reo_shape(failing, world.ws.cities.size());
+	failing.reo_units[index][0] = 1.0;
+	failing.reo_since_day[index][0] = 7;
+	failing.reo_book_value = ogs::port_to_money(500.0);
+
+	const double gap = ogs::bank_crisis::resolve(world.ws, failing.id);
+	CHECK(gap == Approx(9800.0));
+	// apply_loss zerou o claim hipotecario junto com o ativo do banco.
+	REQUIRE(house.housing_loans.size() == 1);
+	CHECK(house.housing_loans[0].principal.ticks == 0);
+	CHECK(house.housing_loans[0].arrears.ticks == 0);
+	CHECK(house.housing_loans[0].interest_carry == 0);
+	CHECK(city.pop.stratum_debt[0].ticks == 0);
+	CHECK(failing.loans.ticks == 0);
+	CHECK(failing.arrears == Approx(0.0));
+	CHECK(failing.name_status == "none");
+	// Identidade de claims fecha sem orfaos.
+	const ogs::balance::Ledger book = ogs::balance::ledger(
+		world.ws, world.core.money_total(), world.core.money_total_ticks());
+	CHECK(book.household_debt == Approx(0.0));
+	CHECK(book.household_arrears == Approx(0.0));
+	CHECK(book.bank_loans
+		== Approx(book.group_debt + book.household_debt).epsilon(1e-9));
+	CHECK(book.bank_arrears
+		== Approx(book.group_arrears + book.household_arrears)
+			.epsilon(1e-9));
+	// REO nao some (spec 5.3): banco liquidado sem sucessor segue alcancavel.
+	CHECK(ogs::bank::reo_units_city(world.ws, index) == Approx(1.0));
+	CHECK(ogs::bank::reo_book_value_city(world.ws, index)
+		== Approx(500.0));
+	ogs::Bank* holder = ogs::bank::reo_holder(world.ws, index, 0);
+	REQUIRE(holder != nullptr);
+	CHECK(holder->id == failing.id);
+	CHECK(failing.reo_since_day[index][0] == 7);
+}
+
+TEST_CASE("moradia R7.3 bloqueio3: leilao/absorcao leva contrato hipotecario e REO ao sucessor") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world, false);
+	enable_claims_mode(world);
+	world.ws.banks_rework.resolution = true;
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Bank& failing = ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRolePrivate);
+	failing.name = "AAA Private";
+	failing.name_status = "present";
+	failing.share = 1.0;
+	failing.cash = ogs::Money{};
+	failing.deposits_funding = ogs::Money{};
+	failing.deposits = ogs::port_to_money(20000.0);
+	failing.capital = ogs::Money{};
+	failing.bc_borrowing = 0.0;
+	failing.loans = ogs::port_to_money(10000.0);
+	failing.arrears = 200.0;
+	failing.loans_count = 1;
+	ogs::Bank& buyer = ogs::bank::ensure(world.ws, "AAA",
+		ogs::bank::kRoleForeign);
+	buyer.name = "AAA Foreign";
+	buyer.name_status = "present";
+	buyer.share = 0.0;
+	buyer.cash = ogs::port_to_money(20000.0);
+	buyer.loans = ogs::Money{};
+	buyer.arrears = 0.0;
+	buyer.deposits = ogs::Money{};
+	buyer.deposits_funding = ogs::Money{};
+	ogs::CityHousingLoan loan;
+	loan.id = "HMG-HOUSE-0-0";
+	loan.bank_id = failing.id;
+	loan.stratum = 0;
+	loan.tier = 0;
+	loan.units = 1.0;
+	loan.principal = ogs::port_to_money(10000.0);
+	loan.arrears = ogs::port_to_money(200.0);
+	loan.rate = 0.05;
+	loan.term_days = ogs::kMortgageTermDays;
+	loan.state = ogs::HOUSING_LOAN_ACTIVE;
+	house.housing_loans.push_back(loan);
+	city.pop.stratum_debt[0] = ogs::port_to_money(10200.0);
+	ogs::bank::ensure_reo_shape(failing, world.ws.cities.size());
+	failing.reo_units[index][0] = 1.0;
+	failing.reo_since_day[index][0] = 7;
+	failing.reo_book_value = ogs::port_to_money(500.0);
+
+	const double gap = ogs::bank_crisis::resolve(world.ws, failing.id);
+	CHECK(gap == Approx(9800.0));
+	REQUIRE(house.housing_loans.size() == 1);
+	const ogs::CityHousingLoan& moved = house.housing_loans[0];
+	// O contrato hipotecario acompanha a carteira vendida no leilao.
+	CHECK(moved.bank_id == buyer.id);
+	CHECK(moved.principal == ogs::port_to_money(10000.0));
+	CHECK(moved.arrears == ogs::port_to_money(200.0));
+	CHECK(moved.state == ogs::HOUSING_LOAN_ACTIVE);
+	CHECK(buyer.loans == ogs::port_to_money(10000.0));
+	CHECK(buyer.arrears == Approx(200.0));
+	CHECK(city.pop.stratum_debt[0] == ogs::port_to_money(10200.0));
+	// A casca perdeu os saldos; o sucessor tem o REO (spec 5.3: nao some).
+	CHECK(failing.loans.ticks == 0);
+	CHECK(failing.arrears == Approx(0.0));
+	CHECK(failing.reo_book_value.ticks == 0);
+	REQUIRE(buyer.reo_units.size() > index);
+	CHECK(buyer.reo_units[index][0] == Approx(1.0));
+	CHECK(buyer.reo_since_day[index][0] == 7);
+	CHECK(buyer.reo_book_value == ogs::port_to_money(500.0));
+	CHECK(ogs::bank::reo_units_city(world.ws, index) == Approx(1.0));
+	ogs::Bank* holder = ogs::bank::reo_holder(world.ws, index, 0);
+	REQUIRE(holder != nullptr);
+	CHECK(holder->id == buyer.id);
+	// Identidade de claims fecha com o contrato no sucessor.
+	const ogs::balance::Ledger book = ogs::balance::ledger(
+		world.ws, world.core.money_total(), world.core.money_total_ticks());
+	CHECK(book.bank_loans
+		== Approx(book.group_debt + book.household_debt).epsilon(1e-9));
+	CHECK(book.bank_arrears
+		== Approx(book.group_arrears + book.household_arrears)
+			.epsilon(1e-9));
+	CHECK(book.household_debt == Approx(10000.0));
+	CHECK(book.household_arrears == Approx(200.0));
+}
+
+TEST_CASE("moradia R7.3 bloqueio2: onus mensal usa renda acumulada e fica no teto com queda de renda") {
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_credit_base(world);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::CityHousing& house = world.ws.housing[index];
+	ogs::Pop& pop = world.city("HOUSE").pop;
+	pop.stratum_people[0] = 100.0;
+	pop.stratum_savings[0] = ogs::port_to_money(1000000.0);
+	pop.savings = ogs::household_savings_sum(pop);
+	world.ws.cadence.monthly_period = 30;
+	for (int d = 0; d < 30; ++d) {
+		world.ws.day = d;
+		pop.disposable = ogs::port_to_money(12000.0);
+		world.core.phase_housing();
+	}
+	REQUIRE(house.rent_paid_month > 0.0);
+	REQUIRE(house.rent_income_month > 0.0);
+	// No dia do fechamento (offset 0 == dia 30) a renda corrente despenca.
+	// A medicao antiga dividia o aluguel do mes por esta renda de um unico
+	// dia e estourava o teto 0.40; a base acumulada do periodo segura o ratio.
+	world.ws.day = 30;
+	pop.disposable = ogs::port_to_money(1.0);
+	world.core.phase_housing();
+	CHECK(house.rent_burden > 0.0);
+	CHECK(house.rent_burden <= ogs::kHousingRentBurdenCap + 1e-9);
 }

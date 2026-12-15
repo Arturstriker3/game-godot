@@ -9299,6 +9299,12 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 			household_units.append(house.owner_units[tier][OWNER_HOUSEHOLD]);
 		}
 		out["housing_credit_household_units_by_tier"] = household_units;
+		// R7.3 (QA R7.3 bloqueio 1): magnitude da venda a vista e do aluguel
+		// redirecionado para explicar o efeito macro no artefato do gate.
+		out["housing_credit_dry_sale_value"] =
+			port_to_double(house.dry_sale_value);
+		out["housing_credit_rent_redirected"] =
+			port_to_double(house.rent_redirected);
 		// R7.3 etapa 2 (secao 5.4): bloco `housing_credit` do perfil
 		// hipotecario SO com a flag ON (OFF nao cria chave alguma).
 		Dictionary credit;
@@ -9369,6 +9375,14 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 			ogs::bank::reo_book_value_city(ws_, index);
 		credit["reo_resales"] = house.reo_resales;
 		credit["reo_auctions"] = house.reo_auctions;
+		// R7.3 (QA R7.3 bloqueio 4): evidencia de amortizacao (juros->principal)
+		// do perfil hipotecario no artefato do gate.
+		credit["credit_principal_created"] =
+			port_to_double(house.credit_principal_created);
+		credit["credit_principal_paid"] =
+			port_to_double(house.credit_principal_paid);
+		credit["credit_interest_paid"] =
+			port_to_double(house.credit_interest_paid);
 		out["housing_credit"] = credit;
 	}
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a

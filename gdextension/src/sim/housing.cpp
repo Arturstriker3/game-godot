@@ -305,7 +305,18 @@ void SimCore::phase_housing() {
 			// antes de zerar os acumuladores. Ler `rent_paid_month` no meio do
 			// mês dava ~20% da fatura sempre (6 dias ÷ 30) — era o defeito de
 			// medição que o Q-015/B2 leu como "só 20% é pago" (Q-015 fix).
-			if (income_per_household_month > 0.0) {
+			if (ws_.housing_credit && house.rent_income_month > 1e-9) {
+				// R7.3 (QA R7.3 bloqueio 2): com o perfil ON o ônus do mês é
+				// o aluguel pago ÷ renda dos inquilinos ACUMULADA no período
+				// (mesma base do teto diário). Assim o ônus fica <= 0.40
+				// mesmo quando a renda cai dentro do mês; o denominador de
+				// um único dia (fechamento) não representa o mês. O min ao
+				// teto absorve o arredondamento ao tick do pagamento diário
+				// (`port_to_money_bounded`, até 0,5 tick/dia) que pode somar
+				// ~1e-6 acima do teto sem furar a regra diária.
+				house.rent_burden = std::min(kHousingRentBurdenCap,
+					safe_unit(house.rent_paid_month / house.rent_income_month));
+			} else if (income_per_household_month > 0.0) {
 				const double tenant_income_month =
 					income_per_household_month * tenant_units;
 				house.rent_burden = tenant_income_month > 1e-9
@@ -316,6 +327,7 @@ void SimCore::phase_housing() {
 			}
 			house.month_marker = ws_.day;
 			house.rent_paid_month = 0.0;
+			house.rent_income_month = 0.0;
 			house.rent_households_month = 0.0;
 			house.rent_firms_month = 0.0;
 			house.rent_government_month = 0.0;
@@ -710,6 +722,14 @@ void SimCore::phase_housing() {
 			? std::max(0.0, house.rent_burden - kHousingRentBurdenCap) : 0.0;
 		house.housing_stress = safe_unit(
 			popular_shortage + burden_excess * 2.0);
+		// R7.3 (QA R7.3 bloqueio 2): acumula a base diária de renda dos
+		// inquilinos do mês (mesma conta de `daily_rent_obligation`). O
+		// fechamento zera o acumulador ANTES do pagamento do dia e esta soma
+		// entra depois, cobrindo o mesmo período do `rent_paid_month`.
+		if (ws_.housing_credit) {
+			house.rent_income_month += income_per_household_month
+				* tenant_units / 30.0;
+		}
 	}
 	if (housing_service_delta.ticks != 0) {
 		ws_.bank_money_today += port_to_double(housing_service_delta);

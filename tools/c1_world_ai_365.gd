@@ -6690,6 +6690,8 @@ func _run() -> void:
 		var check_over_rent_cap := 0
 		var check_credit_cities := 0
 		var check_dry_sales := 0
+		var check_dry_sale_value := 0.0
+		var check_rent_redirected := 0.0
 		var check_dry_refusals := {"stock": 0, "savings": 0, "price": 0}
 		var check_grants := {"A": 0, "BBB": 0, "BB": 0, "B": 0, "CCC": 0}
 		var check_credit_refusals := {
@@ -6704,6 +6706,9 @@ func _run() -> void:
 		var check_credit_reo_units := 0.0
 		var check_credit_reo_resales := 0
 		var check_credit_reo_auctions := 0
+		var check_credit_principal_created := 0.0
+		var check_credit_principal_paid := 0.0
+		var check_credit_interest_paid := 0.0
 		for check_c: Variant in check_cities:
 			var check_cid := String((check_c as Dictionary).get("id", ""))
 			var check_u: Dictionary = sim.get_urban_city(check_cid)
@@ -6723,6 +6728,10 @@ func _run() -> void:
 			if check_u.has("housing_credit_dry_sales"):
 				check_credit_cities += 1
 				check_dry_sales += int(check_u["housing_credit_dry_sales"])
+				check_dry_sale_value += float(check_u.get(
+					"housing_credit_dry_sale_value", 0.0))
+				check_rent_redirected += float(check_u.get(
+					"housing_credit_rent_redirected", 0.0))
 				var check_dr: Dictionary = check_u.get(
 					"housing_credit_dry_sale_refusals", {})
 				for check_k: String in check_dry_refusals.keys():
@@ -6756,6 +6765,12 @@ func _run() -> void:
 					"reo_resales", 0))
 				check_credit_reo_auctions += int(check_hc.get(
 					"reo_auctions", 0))
+				check_credit_principal_created += float(check_hc.get(
+					"credit_principal_created", 0.0))
+				check_credit_principal_paid += float(check_hc.get(
+					"credit_principal_paid", 0.0))
+				check_credit_interest_paid += float(check_hc.get(
+					"credit_interest_paid", 0.0))
 			if check_u.get("price_to_income") == null:
 				check_null += 1
 				continue
@@ -6790,6 +6805,8 @@ func _run() -> void:
 		if check_credit_cities > 0:
 			check_report["housing_credit_cities"] = check_credit_cities
 			check_report["dry_sales"] = check_dry_sales
+			check_report["dry_sale_value"] = check_dry_sale_value
+			check_report["rent_redirected"] = check_rent_redirected
 			check_report["dry_sale_refusals"] = check_dry_refusals
 			check_report["grants_by_rating"] = check_grants
 			check_report["credit_refusals"] = check_credit_refusals
@@ -6801,6 +6818,12 @@ func _run() -> void:
 			check_report["reo_units"] = check_credit_reo_units
 			check_report["reo_resales"] = check_credit_reo_resales
 			check_report["reo_auctions"] = check_credit_reo_auctions
+			check_report["credit_principal_created"] = \
+				check_credit_principal_created
+			check_report["credit_principal_paid"] = \
+				check_credit_principal_paid
+			check_report["credit_interest_paid"] = \
+				check_credit_interest_paid
 		print("[housing-check] " + JSON.stringify(check_report))
 		var check_f := FileAccess.open(_housing_market_check_path,
 			FileAccess.WRITE)

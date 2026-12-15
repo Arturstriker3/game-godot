@@ -817,6 +817,20 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 			}
 		}
 	}
+	// R7.3 (QA R7.3 bloqueio 3): os contratos hipotecarios sao claims do
+	// perfil no mesmo banco (`Bank::loans`/`arrears`); entram no book e sao
+	// baixados junto dos claims de grupo/cidade para nao deixar claim orfao
+	// na identidade (`bank.loans == grupo + cidade + quintis`).
+	for (const CityHousing& house : ws.housing) {
+		for (const CityHousingLoan& loan : house.housing_loans) {
+			if (loan.bank_id != bank.id
+					|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
+			}
+			book += std::max(0.0, port_to_double(loan.principal))
+				+ std::max(0.0, port_to_double(loan.arrears));
+		}
+	}
 	const double loss = std::min({ amount, book,
 		std::max(0.0, port_to_double(bank.loans))
 			+ std::max(0.0, bank.arrears) });
@@ -824,6 +838,87 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 		return 0.0;
 	}
 	double written = 0.0;
+	// R7.3: baixa pro rata dos contratos hipotecarios do credor. Mesma regua
+	// do `write_claim`: principal e atraso caem na mesma razao do claim; o
+	// `Money` baixado do contrato e do ativo do banco e o MESMO, e o agregado
+	// do quintil (`stratum_debt`, que soma principal + atraso) baixa igual.
+	const auto write_housing = [&]() {
+		if (written >= loss - kEps) {
+			return;
+		}
+		for (std::size_t ci = 0;
+				ci < ws.housing.size() && ci < ws.cities.size(); ++ci) {
+			if (written >= loss - kEps) {
+				break;
+			}
+			CityHousing& house = ws.housing[ci];
+			City& city = ws.cities[ci];
+			for (CityHousingLoan& loan : house.housing_loans) {
+				if (written >= loss - kEps) {
+					break;
+				}
+				if (loan.bank_id != bank.id
+						|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+					continue;
+				}
+				const double principal_units = std::max(0.0,
+					port_to_double(loan.principal));
+				const double arrears_units = std::max(0.0,
+					port_to_double(loan.arrears));
+				const double total = principal_units + arrears_units;
+				if (total <= kEps) {
+					continue;
+				}
+				double take = std::min(total,
+					loss * (total / std::max(kEps, book)));
+				if (written + take > loss) {
+					take = loss - written;
+				}
+				if (take <= kEps) {
+					continue;
+				}
+				const double share_arrears = arrears_units / total;
+				double take_arrears = std::min(arrears_units,
+					take * share_arrears);
+				const Money arrears_cut = b5a_take(loan.arrears,
+					take_arrears);
+				take_arrears = port_to_double(arrears_cut);
+				double take_debt = std::min(principal_units,
+					take - take_arrears);
+				if (take_debt < 0.0) {
+					take_debt = 0.0;
+				}
+				const Money debt_cut = b5a_take(loan.principal,
+					take_debt);
+				const double debt_units = port_to_double(debt_cut);
+				if (take_arrears + debt_units <= kEps) {
+					continue;
+				}
+				loan.arrears -= arrears_cut;
+				loan.principal -= debt_cut;
+				if (loan.principal.ticks <= 0
+						&& loan.arrears.ticks <= 0) {
+					loan.principal = Money{};
+					loan.arrears = Money{};
+					loan.interest_carry = 0;
+				}
+				bank.arrears = std::max(0.0,
+					bank.arrears - take_arrears);
+				bank.loans -= b5a_take(bank.loans, debt_units);
+				bank.writeoffs += take_arrears + debt_units;
+				bank.loss_today += take_arrears + debt_units;
+				written += take_arrears + debt_units;
+				const int s = std::clamp(loan.stratum, 0,
+					kIncomeStrata - 1);
+				const Money cut = debt_cut + arrears_cut;
+				if (city.pop.stratum_debt[s] > cut) {
+					city.pop.stratum_debt[s] -= cut;
+				} else {
+					city.pop.stratum_debt[s] = Money{};
+				}
+			}
+		}
+	};
 	if (claims_mode) {
 		// A proporcao e' sobre o book do CREDOR; principal e juros vencidos
 		// caem juntos na mesma razao do claim. `out_debt`/`out_arrears`
@@ -985,6 +1080,7 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 				}
 			}
 		}
+		write_housing();
 		return written;
 	}
 	for (Group& group : ws.groups) {
@@ -1020,6 +1116,7 @@ double apply_loss(WorldState& ws, const std::string& bank_id, double amount) {
 		bank.loss_today += take_arrears + debt_units;
 		written += take_arrears + debt_units;
 	}
+	write_housing();
 	return written;
 }
 
@@ -1210,6 +1307,12 @@ double resolve_c6(WorldState& ws, const std::string& bank_id,
 				// O claim do depositante acompanha o passivo: o dono passa a
 				// ser o banco público (Σ claims == Σ D_f continua valendo).
 				bank::reassign_claims(ws, bank.id, pub->id);
+			}
+			// R7.3: contratos hipotecarios e REO acompanham a incorporacao
+			// (SO com o perfil ligado; C6 legado sem a flag fica bit a bit).
+			if (ws.housing_credit) {
+				bank::reassign_debt_claims(ws, bank.id, pub->id);
+				bank::transfer_reo(bank, *pub);
 			}
 			pub->bc_borrowing += bank.bc_borrowing;
 			pub->writeoffs += bank.writeoffs;
@@ -1469,6 +1572,8 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			bank.loans = Money{};
 			bank.arrears = 0.0;
 			bank::reassign_debt_claims(ws, bank.id, buyer.id);
+			// R7.3: o REO da retomada acompanha a carteira vendida.
+			bank::transfer_reo(bank, buyer);
 			event.buyer = buyer.id;
 			event.auction_book = book;
 			event.auction_price = port_to_double(price_money);
@@ -1655,6 +1760,8 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 			pub.capital += port_to_money(treasury_paid);
 			bank::reassign_claims(ws, bank.id, pub.id);
 			bank::reassign_debt_claims(ws, bank.id, pub.id);
+			// R7.3: REO acompanha o charter/absorcao (spec 5.3: nao some).
+			bank::transfer_reo(bank, pub);
 			pub.name_status = "present";
 			pub.owner_kind = "state";
 			pub.charter = "chartered_in_crisis";
@@ -1795,6 +1902,71 @@ double resolve_r2(WorldState& ws, const std::string& bank_id,
 	if (bank.cash.ticks > 0) {
 		credit_government(ws, bank.nation, bank.cash);
 		bank.cash = Money{};
+	}
+	// R7.3 (QA R7.3 bloqueio 3): a liquidacao baixa os contratos hipotecarios
+	// remanescentes do banco (mesma escrituracao dos demais claims) para a
+	// identidade `bank.loans == grupo + cidade + quintis` fechar sem orfaos.
+	for (std::size_t ci = 0;
+			ci < ws.housing.size() && ci < ws.cities.size(); ++ci) {
+		CityHousing& house = ws.housing[ci];
+		City& city = ws.cities[ci];
+		for (CityHousingLoan& loan : house.housing_loans) {
+			if (loan.bank_id != bank.id
+					|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
+			}
+			const Money principal = loan.principal.ticks > 0
+				? loan.principal : Money{};
+			const Money arrears = loan.arrears.ticks > 0
+				? loan.arrears : Money{};
+			if (principal.ticks <= 0 && arrears.ticks <= 0) {
+				continue;
+			}
+			const Money cut = principal + arrears;
+			const int s = std::clamp(loan.stratum, 0, kIncomeStrata - 1);
+			if (city.pop.stratum_debt[s] > cut) {
+				city.pop.stratum_debt[s] -= cut;
+			} else {
+				city.pop.stratum_debt[s] = Money{};
+			}
+			loan.principal = Money{};
+			loan.arrears = Money{};
+			loan.interest_carry = 0;
+			loan.days_overdue = 0;
+			loan.state = HOUSING_LOAN_ACTIVE;
+		}
+	}
+	// REO nao some (spec 5.3): migra para o banco sucessor presente da nacao
+	// (preferindo o publico). Sem sucessor (deserto) fica no proprio banco,
+	// que `reo_holder` continua alcancando enquanto houver unidade REO.
+	Bank* reo_successor = nullptr;
+	{
+		const auto public_found = ws.banks.find(
+			bank::bank_id(bank.nation, bank::kRolePublic));
+		if (public_found != ws.banks.end()
+				&& public_found->second.id != bank.id
+				&& public_found->second.absorbed_into.empty()
+				&& !public_found->second.resolved
+				&& public_found->second.name_status == "present") {
+			reo_successor = &public_found->second;
+		}
+		if (reo_successor == nullptr) {
+			for (auto& row : ws.banks) {
+				Bank& candidate = row.second;
+				if (&candidate == &bank
+						|| candidate.nation != bank.nation
+						|| !candidate.absorbed_into.empty()
+						|| candidate.resolved
+						|| candidate.name_status != "present") {
+					continue;
+				}
+				reo_successor = &candidate;
+				break;
+			}
+		}
+	}
+	if (reo_successor != nullptr) {
+		bank::transfer_reo(bank, *reo_successor);
 	}
 	bank.loans = Money{};
 	bank.arrears = 0.0;
