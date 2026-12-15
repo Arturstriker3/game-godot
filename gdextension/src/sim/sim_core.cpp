@@ -1367,6 +1367,8 @@ void SimCore::phase_reset() {
 			city.pop.stratum_service_spend[s] = 0.0;
 			city.pop.stratum_rent_paid[s] = 0.0;
 			city.pop.stratum_rent_bill[s] = 0.0;
+			city.pop.stratum_mortgage_paid[s] = 0.0;
+			city.pop.stratum_mortgage_bill[s] = 0.0;
 			city.pop.stratum_food_spend[s] = 0.0;
 			city.pop.stratum_need[s] = 0.0;
 			city.pop.stratum_consumed[s] = 0.0;
@@ -2319,8 +2321,12 @@ std::vector<std::string> SimCore::check_invariants(double money_before,
 		// banco agregado, e o juro vencido é o mesmo dos dois lados. Posição
 		// negativa de qualquer um dos dois é erro de conta, não perda (a perda
 		// é o patrimônio do banco, que pode ficar negativo).
-		const double loans_gap = book.bank_loans - book.group_debt;
-		const double arrears_gap = book.bank_arrears - book.group_arrears;
+		// R7.3: o perfil hipotecario soma na identidade de claims (bank.loans/
+		// arrears == grupo + cidade + contratos hipotecarios).
+		const double loans_gap = book.bank_loans - book.group_debt
+			- book.household_debt;
+		const double arrears_gap = book.bank_arrears - book.group_arrears
+			- book.household_arrears;
 		// R2b1 (diagnostico, so leitura): com o gap de juros, mostra a entidade
 		// cujo arrears nao bate com o claim (banco, grupo ou cidade).
 		if (std::getenv("OGS_R2B1_ARREARS_TRACE") != nullptr
@@ -2453,6 +2459,8 @@ std::vector<std::string> SimCore::check_invariants(double money_before,
 				|| book.bank_borrowing < -1e-6 || book.bank_cash < -1e-6
 				|| book.group_debt < -1e-6
 				|| book.group_arrears < -1e-6
+				|| book.household_debt < -1e-6
+				|| book.household_arrears < -1e-6
 				|| book.bank_deposits < -1e-6
 				|| book.bank_deposits_funding < -1e-6
 				|| book.deposit_claims < -1e-6) {

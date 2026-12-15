@@ -50,6 +50,57 @@ enum Tenure : int {
 	TENURE_COUNT = 3,
 };
 
+// R7.3 (docs/economy/housing_r7.md secao 4.3): motivos de recusa da venda a
+// vista FIRM -> HOUSEHOLD, contados no estado persistido (save v50).
+enum HousingSaleRefusal : int {
+	HOUSING_SALE_REFUSAL_STOCK = 0,    // sem unidade FIRM no tier alvo
+	HOUSING_SALE_REFUSAL_SAVINGS = 1,  // poupanca nao cobre preco + colchao
+	HOUSING_SALE_REFUSAL_PRICE = 2,    // sem preco de mercado valido
+	HOUSING_SALE_REFUSAL_COUNT = 3,
+};
+
+// R7.3 (docs/economy/housing_r7.md secao 5.1/5.2): contrato do perfil
+// hipotecario do modulo unico de credito. Lista aditiva por cidade no save
+// v50; o id deterministico e' HMG-<city>-<quintil>-<dia>. `principal` e'
+// o claim de principal (espelho em Bank::loans) e `arrears` e' o juros/atraso
+// vencido (espelho em Bank::arrears). Estados ACTIVE/DELINQUENT nesta leva;
+// REPOSSESSED fica reservado para o calote/REO da etapa 3.
+enum HousingLoanState : int {
+	HOUSING_LOAN_ACTIVE = 0,
+	HOUSING_LOAN_DELINQUENT = 1,
+	HOUSING_LOAN_REPOSSESSED = 2,
+};
+
+// Motivos de recusa da concessao hipotecaria (contados por motivo no estado
+// persistido): rating/entrada/limite/banco/cooldown/estoque.
+enum HousingLoanRefusal : int {
+	HOUSING_LOAN_REFUSAL_RATING = 0,
+	HOUSING_LOAN_REFUSAL_DOWN_PAYMENT = 1,
+	HOUSING_LOAN_REFUSAL_LIMIT = 2,
+	HOUSING_LOAN_REFUSAL_BANK = 3,
+	HOUSING_LOAN_REFUSAL_COOLDOWN = 4,
+	HOUSING_LOAN_REFUSAL_STOCK = 5,
+	HOUSING_LOAN_REFUSAL_COUNT = 6,
+};
+
+struct CityHousingLoan {
+	std::string id;
+	std::string bank_id;
+	int stratum = 0;
+	int tier = 0;
+	int density = 0;
+	double units = 0.0;
+	Money principal = Money{};
+	Money arrears = Money{};
+	double rate = 0.0;
+	int term_days = 0;
+	int days_overdue = 0;
+	int state = HOUSING_LOAN_ACTIVE;
+	// B5b (doc 3.1): numerador pendente de juro diario (< 1 tick) no mesmo
+	// carry dos claims; nao e' dinheiro e vai ao save como INT.
+	std::int64_t interest_carry = 0;
+};
+
 // Solo urbano de uma cidade (dado real do urban_land.json).
 struct CityLand {
 	// Área construída (km²) por zona. Soma = built_up_km2 da fonte.
@@ -119,6 +170,65 @@ struct CityHousing {
 	double informal_units = 0.0;
 
 	// ------------------------------------------------------------------
+	// R7.3 (save v50, aditivo) - VENDA A VISTA FIRM -> HOUSEHOLD e posse por
+	// unidade/tier (docs/economy/housing_r7.md secao 4.3). `owner_units[tier]
+	// [owner]` guarda as unidades de cada tier por dono (o `owner_share` acima
+	// continua sendo a fracao global do estoque, recomputada em unidades a
+	// cada transacao). Ausente no load (v49 e anteriores) = default tudo FIRM
+	// (sem estado R7.3); `dry_sales`/`dry_sale_refusals` sao contadores nao
+	// monetarios e `dry_sale_value`/`rent_redirected` sao estatisticas `Money`
+	// do manifesto `money_paths.json` (v2, storage ticks).
+	// ------------------------------------------------------------------
+	double owner_units[TIER_COUNT][OWNER_COUNT] = {};
+	int dry_sales = 0;
+	int dry_sale_refusals[HOUSING_SALE_REFUSAL_COUNT] = {};
+	Money dry_sale_value = Money{};
+	Money rent_redirected = Money{};
+
+	// ------------------------------------------------------------------
+	// R7.3 etapa 2 (docs/economy/housing_r7.md secao 5.1/5.2; save v50
+	// aditivo): contratos do perfil hipotecario, concessoes por rating,
+	// recusas por motivo e estatisticas Money dos fluxos (entrada, principal
+	// criado como M1, juros/principal pagos, arrears formados). Persistidos
+	// SO com `rework.housing_credit` ON; ausentes no load = default vazio/0.
+	// ------------------------------------------------------------------
+	std::vector<CityHousingLoan> housing_loans;
+	int credit_grants_by_rating[5] = {};
+	int credit_refusals[HOUSING_LOAN_REFUSAL_COUNT] = {};
+	Money credit_down_payments = Money{};
+	Money credit_principal_created = Money{};
+	Money credit_interest_paid = Money{};
+	Money credit_principal_paid = Money{};
+	Money credit_arrears_added = Money{};
+	// Ultimo dia em que o quintil comprou (a vista ou financiado): uma unica
+	// unidade por comprador-por-mes (guarda contra segunda casa no mesmo
+	// fechamento). -1 = nunca comprou.
+	int last_purchase_day[5] = {-1, -1, -1, -1, -1};
+	// Cap por nacao/dia: janela lazy do dia e contador desta cidade.
+	int credit_day = -1;
+	int credit_today = 0;
+	// Dia em que o servico diario hipotecario ja rodou nesta cidade (guarda de
+	// idempotencia entre phase_housing e bank::phase no mesmo dia).
+	int service_day = -1;
+	// ------------------------------------------------------------------
+	// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3; save v50 aditivo):
+	// calote, retomada REO e revenda. `credit_default_day[s]` e' o dia do
+	// ultimo calote do quintil (cooldown kMortgageDefaultCooldownDays, rating
+	// travado em CCC); -1 = nunca. `credit_defaults`/`credit_repossessions`/
+	// `credit_repossessed_units`/`reo_resales`/`reo_auctions` sao contadores
+	// do status; `reo_rent_to_bank` e `reo_sale_proceeds` sao estatisticas
+	// `Money` do manifesto money_paths.json (v2, storage ticks).
+	// ------------------------------------------------------------------
+	int credit_default_day[5] = {-1, -1, -1, -1, -1};
+	int credit_defaults = 0;
+	int credit_repossessions = 0;
+	double credit_repossessed_units = 0.0;
+	int reo_resales = 0;
+	int reo_auctions = 0;
+	Money reo_rent_to_bank = Money{};
+	Money reo_sale_proceeds = Money{};
+
+	// ------------------------------------------------------------------
 	// §19 W3 — mercado de moradia (ver sim/housing.h para o modelo).
 	// Bloco aditivo: save v13 grava estas chaves na entrada `housing`; save
 	// anterior ao W3 carrega com os padrões (0 = mercado ainda não rodou, a
@@ -153,6 +263,13 @@ struct CityHousing {
 	double rent_government_month = 0.0;
 	// Ônus do aluguel no mês (aluguel pago ÷ renda disponível do período).
 	double rent_burden = 0.0;
+	// R7.3 (QA R7.3 bloqueio 2): base de renda dos inquilinos acumulada no mês
+	// corrente (XGS), na MESMA base do teto diário de `daily_rent_obligation`
+	// (`income_per_household_month * tenant_units / 30` por dia). Com
+	// `housing_credit` ON o ônus do fechamento usa esta soma; a medição antiga
+	// usava só a renda do dia do fechamento e estourava o teto 0.40 quando a
+	// renda caía dentro do mês. OFF mantém a medição legada bit a bit.
+	double rent_income_month = 0.0;
 	// Unidades entregues no mês corrente (auditoria/teste).
 	double units_built_month = 0.0;
 	// Dia do último fechamento mensal processado (ajuste de aluguel/obras).

@@ -124,6 +124,13 @@ void complete_project(WorldState& ws, std::size_t city_index,
 		}
 		const double total_before = housing_units(house);
 		house.units[DENSITY_LOW][TIER_POPULAR] += units;
+		// R7.3 (save v50): moradia social entra como unidade do governo no
+		// vetor aditivo de posse por unidade/tier.
+		if (ws.housing_credit) {
+			house.owner_units[TIER_POPULAR][OWNER_GOVERNMENT] =
+				safe_nonneg(house.owner_units[TIER_POPULAR][OWNER_GOVERNMENT])
+				+ units;
+		}
 		const double total_after = total_before + units;
 		// A fração do governo sobe pelo estoque novo; os demais donos são
 		// renormalizados para a soma continuar 1 (W3 assume daqui em diante).

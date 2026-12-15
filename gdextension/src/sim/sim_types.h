@@ -5,6 +5,7 @@
 // namespace `ogs` (STL puro), para o WorldState/SimCore os usarem sem godot_cpp.
 // economy_sim.* passa a ser fachada (conversão Godot <-> sim). Nada de godot_cpp.
 
+#include <array>
 #include <cstddef>
 #include <algorithm>
 #include <cmath>
@@ -965,6 +966,12 @@ struct WorldState;
 		double stratum_service_spend[kIncomeStrata] = {};
 		double stratum_rent_paid[kIncomeStrata] = {};
 		double stratum_rent_bill[kIncomeStrata] = {};
+		// R7.3 (secao 5.2): parcela hipotecaria devida/paga no dia por
+		// quintil (mesma regra diaria do aluguel; derivado, nao vai ao save).
+		// O historico de credito (update_credit_history) combina as duas
+		// obrigacoes do dia quando existirem.
+		double stratum_mortgage_paid[kIncomeStrata] = {};
+		double stratum_mortgage_bill[kIncomeStrata] = {};
 		// R7.1 (save v49, aditivo): historico de credito do tomador por quintil
 		// (double 0..1, 0.5 = "sem historico" neutro). EMA diaria H=90 de dias
 		// em dia com o aluguel SO com `rework.housing_rating` ON; OFF mantem o
@@ -1779,6 +1786,17 @@ struct WorldState;
 		// ao save v44 no ON. `breaches` conta a primeira violacao de cada dia.
 		int liquidity_floor_breaches = 0;
 		int last_liquidity_floor_breach_day = -1;
+		// ------------------------------------------------------------------
+		// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3; save v50
+		// aditivo): REO da retomada hipotecaria. Vetores indexados pelo indice
+		// da cidade (alinhados a `ws.cities`); `reo_since_day` guarda o dia
+		// mais antigo das unidades retomadas no tier (gatilho de leilao apos
+		// kReoHoldingDays). `reo_book_value` e' o valor de livro em `Money`
+		// (audit, fora do equity()/money_total).
+		// ------------------------------------------------------------------
+		std::vector<std::array<double, TIER_COUNT>> reo_units;
+		std::vector<std::array<int, TIER_COUNT>> reo_since_day;
+		Money reo_book_value = Money{};
 	};
 
 	// C6 (D-114) - FUNDO DE SEGURO DE DEPOSITO por nacao. Entra no dinheiro
@@ -2905,6 +2923,22 @@ inline Money region_savings_sum(const Region& region) {
 		}
 		double firm_receive(double value) {
 			const Money amount = port_to_money(value);
+			if (r1_diag) {
+				r1_firm_in += port_to_double(amount);
+			}
+			if (unified_cash) {
+				firm_sub += amount;
+				private_cash += amount;
+				firm_cash = firm_sub;
+			} else {
+				firm_cash += amount;
+			}
+			return port_to_double(amount);
+		}
+		// R7.3 (docs/economy/housing_r7.md 4.3): credito pelo MESMO `Money` ja'
+		// quantizado pelo pagador (venda a vista FIRM -> HOUSEHOLD). Nao
+		// re-quantiza: o valor creditado e' exatamente o debitado.
+		double firm_receive_money(Money amount) {
 			if (r1_diag) {
 				r1_firm_in += port_to_double(amount);
 			}

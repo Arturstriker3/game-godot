@@ -12,7 +12,10 @@
 #include "../../bop.h"
 #include "../../deposit.h"
 #include "../../exchange.h"
+#include "../../housing.h"
 #include "../../monetary.h"
+#include "../../sim_constants.h"
+#include "../../sim_core.h"
 #include "../../treasury.h"
 
 #include <algorithm>
@@ -100,6 +103,21 @@ Money accrue_interest(BankLoan& claim, double annual_rate) {
 	carry.residual = claim.interest_carry;
 	const Money accrued = carry.accrue(claim_principal(claim), annual_rate);
 	claim.interest_carry = carry.residual;
+	return accrued;
+}
+
+// R7.3 (secao 5.2): juro diario do contrato hipotecario pelo MESMO carry dos
+// claims (`BankLoan::interest_carry`, doc 3.1); o resto < 1 tick fica no
+// devedor ate completar o tick. Principal nunca negativo.
+Money accrue_housing_interest(CityHousingLoan& loan, double annual_rate) {
+	MoneyCarry carry;
+	carry.residual = std::clamp<std::int64_t>(loan.interest_carry, 0,
+		kMoneyCarryDenom - 1);
+	const Money principal = loan.principal.ticks > 0
+		? loan.principal : Money{};
+	const Money accrued = carry.accrue(principal,
+		std::max(0.0, annual_rate));
+	loan.interest_carry = carry.residual;
 	return accrued;
 }
 
@@ -642,6 +660,292 @@ void service_city_claims(WorldState& ws, std::size_t city_index,
 	city.firm_credit_defaults += 1;
 }
 
+// R7.3 (docs/economy/housing_r7.md secao 5.2): servico diario do perfil
+// hipotecario por cidade. Juro accrua com carry; a parcela_max = 0,30 x
+// renda mensal do domicilio / 30; o pagamento sai da poupanca do quintil
+// ACIMA da reserva/colchao, ordem juros/atraso -> principal, rateado por
+// maior-resto entre contratos do quintil (ordem por id); a porta de pagamento
+// e' a dos claims: queima deposito do banco ate `bank.deposits` e o resto vai
+// a `bank.cash` (o M1 criado na origem e' destruido na amortizacao). O nao
+// pago vira arrears do contrato + `bank.arrears`, `days_overdue` sobe 1 e o
+// estado fica DELINQUENT. Idempotente por dia (`CityHousing::service_day`).
+bool service_housing_loans_city(WorldState& ws, const SimCore& core,
+		std::size_t city_index, Money* money_delta) {
+	if (!ws.housing_credit) {
+		return false;  // OFF: nenhum fluxo muda (bit a bit)
+	}
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return false;
+	}
+	City& city = ws.cities[city_index];
+	CityHousing& house = ws.housing[city_index];
+	Pop& pop = city.pop;
+	if (house.service_day == ws.day) {
+		return false;  // ja serviu nesta cidade hoje
+	}
+	house.service_day = ws.day;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		pop.stratum_mortgage_paid[s] = 0.0;
+		pop.stratum_mortgage_bill[s] = 0.0;
+	}
+	if (!pop.strata_ready || house.housing_loans.empty()) {
+		return true;
+	}
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += std::max(0.0, pop.stratum_people[s]);
+	}
+	const double households = std::max(0.0, house.households);
+	// 1. Juro do dia em todos os contratos (ordem da lista = id).
+	for (CityHousingLoan& loan : house.housing_loans) {
+		if (loan.state == HOUSING_LOAN_REPOSSESSED) {
+			continue;
+		}
+		loan.principal = loan.principal.ticks > 0
+			? loan.principal : Money{};
+		loan.arrears = loan.arrears.ticks > 0 ? loan.arrears : Money{};
+		if (loan.principal.ticks <= 0) {
+			loan.interest_carry = 0;
+		}
+		const auto found = ws.banks.find(loan.bank_id);
+		if (found == ws.banks.end()) {
+			continue;  // banco ausente: nao se inventa recebedor
+		}
+		Bank& bank = found->second;
+		const Money accrued = accrue_housing_interest(loan, loan.rate);
+		if (accrued.ticks > 0) {
+			loan.arrears += accrued;
+			bank.arrears += port_to_double(accrued);
+			house.credit_arrears_added += accrued;
+		}
+	}
+	// 2. Parcela e pagamento por quintil.
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		std::vector<std::size_t> indices;
+		for (std::size_t i = 0; i < house.housing_loans.size(); ++i) {
+			const CityHousingLoan& loan = house.housing_loans[i];
+			if (loan.stratum != s
+					|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
+			}
+			if (loan.principal.ticks + loan.arrears.ticks <= 0) {
+				continue;
+			}
+			if (ws.banks.find(loan.bank_id) == ws.banks.end()) {
+				continue;
+			}
+			indices.push_back(i);
+		}
+		if (indices.empty()) {
+			continue;
+		}
+		// Renda mensal por domicilio do quintil (mesma base do rating R7.1).
+		double income_month = 0.0;
+		const double people_s = std::max(0.0, pop.stratum_people[s]);
+		if (households > 1e-9 && people_total > 1e-9 && people_s > 1e-9) {
+			const double households_s = households * people_s / people_total;
+			if (households_s > 1e-9) {
+				income_month = std::max(0.0, pop.stratum_net_income[s])
+					* 30.0 / households_s;
+			}
+		}
+		const double parcela_units =
+			kMortgageIncomeShare * income_month / 30.0;
+		const Money parcela_max = parcela_units > 0.0
+			? port_to_money(parcela_units) : Money{};
+		std::vector<Money> dues(indices.size(), Money{});
+		Money total_due{};
+		for (std::size_t i = 0; i < indices.size(); ++i) {
+			const CityHousingLoan& loan = house.housing_loans[indices[i]];
+			const Money debt = loan.principal + loan.arrears;
+			dues[i] = std::min(debt, parcela_max);
+			total_due += dues[i];
+		}
+		if (total_due.ticks <= 0) {
+			continue;
+		}
+		const Money reserve_money = port_to_money(std::max(0.0,
+			housing::household_cushion_target(ws, core, city_index, s)));
+		const Money savings = std::max(Money{}, pop.stratum_savings[s]);
+		const Money available = savings > reserve_money
+			? savings - reserve_money : Money{};
+		const Money budget = std::min(total_due, available);
+		std::vector<Money> pays(indices.size(), Money{});
+		if (budget.ticks >= total_due.ticks) {
+			pays = dues;
+		} else if (budget.ticks > 0) {
+			std::vector<double> weights(indices.size(), 0.0);
+			for (std::size_t i = 0; i < indices.size(); ++i) {
+				weights[i] = std::max(0.0, dues[i].to_units_double());
+			}
+			pays = split_largest_remainder(budget, weights);
+		}
+		pop.stratum_mortgage_bill[s] = port_to_double(total_due);
+		Money paid_total{};
+		for (std::size_t i = 0; i < indices.size(); ++i) {
+			CityHousingLoan& loan = house.housing_loans[indices[i]];
+			const auto found = ws.banks.find(loan.bank_id);
+			if (found == ws.banks.end()) {
+				continue;
+			}
+			Bank& bank = found->second;
+			Money pay = std::min(pays[i], dues[i]);
+			if (pay.ticks < 0) {
+				pay = Money{};
+			}
+			// Ordem juros/atraso primeiro, depois principal.
+			const Money pay_arrears = std::min(pay, loan.arrears);
+			loan.arrears -= pay_arrears;
+			const Money rest_after_arrears = pay - pay_arrears;
+			const Money pay_principal = std::min(rest_after_arrears,
+				loan.principal);
+			loan.principal -= pay_principal;
+			const Money paid_now = pay_arrears + pay_principal;
+			if (pay_arrears.ticks > 0) {
+				bank.arrears = std::max(0.0,
+					bank.arrears - port_to_double(pay_arrears));
+				bank.interest_income += port_to_double(pay_arrears);
+			}
+			if (pay_principal.ticks > 0) {
+				bank.loans -= b5a_take(bank.loans,
+					port_to_double(pay_principal));
+			}
+			house.credit_interest_paid += pay_arrears;
+			house.credit_principal_paid += pay_principal;
+			// O que faltar da parcela vira arrears (juros e principal
+			// vencidos): reclassifica principal nao pago e marca atraso.
+			const Money shortfall = dues[i] - paid_now;
+			if (shortfall.ticks > 0) {
+				const Money move = std::min(shortfall, loan.principal);
+				if (move.ticks > 0) {
+					loan.principal -= move;
+					loan.arrears += move;
+					bank.loans -= b5a_take(bank.loans,
+						port_to_double(move));
+					bank.arrears += port_to_double(move);
+				}
+				loan.days_overdue += 1;
+				loan.state = HOUSING_LOAN_DELINQUENT;
+			} else if (loan.principal.ticks + loan.arrears.ticks <= 0) {
+				loan.days_overdue = 0;
+				loan.state = HOUSING_LOAN_ACTIVE;
+			} else if (loan.arrears.ticks > 0) {
+				loan.state = HOUSING_LOAN_DELINQUENT;
+			} else {
+				loan.days_overdue = 0;
+				loan.state = HOUSING_LOAN_ACTIVE;
+			}
+			if (paid_now.ticks > 0) {
+				pop.stratum_savings[s] = std::max(Money{},
+					pop.stratum_savings[s] - paid_now);
+				paid_total += paid_now;
+				// Porta de pagamento dos claims: queima deposito ate
+				// bank.deposits; o resto entra no caixa do banco.
+				const Money burned = std::min(paid_now,
+					std::max(Money{}, bank.deposits));
+				if (burned.ticks > 0) {
+					bank.deposits -= burned;
+					if (bank.deposits.ticks < 0) {
+						bank.deposits = Money{};
+					}
+					if (money_delta != nullptr) {
+						*money_delta -= burned;
+					}
+				}
+				const Money rest_cash = paid_now - burned;
+				if (rest_cash.ticks > 0) {
+					bank.cash += rest_cash;
+				}
+			}
+		}
+		pop.stratum_mortgage_paid[s] = port_to_double(paid_total);
+	}
+	// 2b. R7.3 etapa 3 (secao 5.3): calote, retomada REO e cooldown.
+	// Gatilho: days_overdue >= policy.default_days (o MESMO default do
+	// credito existente, bank_credit.json; sem numero paralelo) ou atraso de
+	// juros acima de policy.interest_arrears_days. Escrituracao igual a do
+	// credito existente: o saldo aberto sai de stratum_debt e de
+	// bank.loans/arrears, entra em bank.writeoffs (valor) e bank.defaults
+	// (contador); contrato -> REPOSSESSED; history do quintil -> 0; cooldown
+	// kMortgageDefaultCooldownDays (rating travado em CCC, sem credito novo).
+	const Policy pol = effective_policy(ws);
+	for (CityHousingLoan& loan : house.housing_loans) {
+		if (loan.state == HOUSING_LOAN_REPOSSESSED) {
+			continue;
+		}
+		const Money outstanding = loan.principal + loan.arrears;
+		if (outstanding.ticks <= 0) {
+			continue;
+		}
+		const bool overdue_default = pol.default_days > 0
+			&& loan.days_overdue >= pol.default_days;
+		const bool interest_default = loan.arrears.ticks > 0
+			&& pol.interest_arrears_days > 0
+			&& loan.days_overdue > pol.interest_arrears_days;
+		if (!overdue_default && !interest_default) {
+			continue;
+		}
+		const auto found = ws.banks.find(loan.bank_id);
+		if (found == ws.banks.end()) {
+			continue;  // banco ausente: nao se inventa recebedor
+		}
+		Bank& bank = found->second;
+		const Money principal = loan.principal;
+		const Money arrears_money = loan.arrears;
+		bank.loans -= b5a_take(bank.loans, port_to_double(principal));
+		bank.arrears = std::max(0.0,
+			bank.arrears - port_to_double(arrears_money));
+		bank.writeoffs += port_to_double(outstanding);
+		bank.defaults += 1;
+		bank.last_default_day = ws.day;
+		// Retomada da garantia: HOUSEHOLD -> FIRM (estoque segue FIRM) e
+		// OWN -> RENT; unidades vao para Bank::reo_units[cidade][tier] e o
+		// valor de livro para Bank::reo_book_value (audit, Money).
+		const int stratum = std::clamp(loan.stratum, 0, kIncomeStrata - 1);
+		const int tier = std::clamp(loan.tier, 0, TIER_COUNT - 1);
+		const double moved = housing::apply_repossession_transfer(ws,
+			city_index, stratum, tier, loan.units);
+		if (moved > 0.0) {
+			ensure_reo_shape(bank, ws.cities.size());
+			if (bank.reo_units[city_index][tier] <= 1e-9) {
+				bank.reo_since_day[city_index][tier] = ws.day;
+			}
+			bank.reo_units[city_index][tier] += moved;
+			bank.reo_book_value += outstanding;
+			house.credit_repossessions += 1;
+			house.credit_repossessed_units += moved;
+		}
+		loan.principal = Money{};
+		loan.arrears = Money{};
+		loan.interest_carry = 0;
+		loan.state = HOUSING_LOAN_REPOSSESSED;
+		pop.stratum_credit_history[stratum] = 0.0;
+		house.credit_default_day[stratum] = ws.day;
+		house.credit_defaults += 1;
+	}
+	// 3. Identidade do tomador: stratum_debt = soma dos saldos hipotecarios
+	// do quintil; contratos quitados saem da lista (carry zerado).
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		Money total{};
+		for (const CityHousingLoan& loan : house.housing_loans) {
+			if (loan.stratum == s) {
+				total += loan.principal + loan.arrears;
+			}
+		}
+		pop.stratum_debt[s] = total;
+	}
+	house.housing_loans.erase(std::remove_if(house.housing_loans.begin(),
+		house.housing_loans.end(), [](const CityHousingLoan& loan) {
+			return loan.state != HOUSING_LOAN_REPOSSESSED
+				&& loan.principal.ticks <= 0 && loan.arrears.ticks <= 0;
+		}), house.housing_loans.end());
+	if (pop.strata_ready) {
+		pop.savings = household_savings_sum(pop);
+	}
+	return true;
+}
+
 // R2a: fecho mensal do dividendo pela MESMA regra que a fase usa. Exposto para
 // o teste unitario provar a transferencia (caixa debitado, Δdepositos = 0 e
 // `money_total` constante) sem depender dos outros passos do dia.
@@ -649,7 +953,7 @@ void pay_dividends(WorldState& ws) {
 	distribute_dividends(ws, policy(ws));
 }
 
-int phase(WorldState& ws, double* bank_money_delta) {
+int phase(WorldState& ws, double* bank_money_delta, const SimCore* core) {
 	if (bank_money_delta != nullptr) {
 		*bank_money_delta = 0.0;
 	}
@@ -1365,6 +1669,32 @@ int phase(WorldState& ws, double* bank_money_delta) {
 			city.firm_credit_arrears = 0.0;
 			city.firm_credit_default_days = 0;
 			city.firm_credit_defaults += 1;
+		}
+	}
+	// 3b. R7.3: servico diario do perfil hipotecario (mesmo modulo de credito).
+	// Idempotente por dia: se `phase_housing` ja serviu a cidade hoje,
+	// `service_housing_loans_city` devolve false e o historico nao e' tocado
+	// de novo. Os testes diretos de `bank::phase` tambem recebem o servico.
+	if (ws.housing_credit) {
+		SimCore local(ws);
+		const SimCore& core_ref = core != nullptr ? *core : local;
+		for (std::size_t city_index = 0; city_index < ws.cities.size();
+				++city_index) {
+			if (!service_housing_loans_city(ws, core_ref, city_index,
+					&money_delta)) {
+				continue;
+			}
+			if (ws.housing_rating && city_index < ws.housing.size()) {
+				housing::update_credit_history(ws.cities[city_index].pop);
+				// R7.3 etapa 3: no dia do calote o historico fica em 0.
+				Pop& pop = ws.cities[city_index].pop;
+				const CityHousing& house = ws.housing[city_index];
+				for (int s = 0; s < kIncomeStrata; ++s) {
+					if (house.credit_default_day[s] == ws.day) {
+						pop.stratum_credit_history[s] = 0.0;
+					}
+				}
+			}
 		}
 	}
 	// 4. Dividendo mensal ao dono (lucro retido × payout declarado).

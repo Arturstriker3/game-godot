@@ -170,7 +170,7 @@ const MoneyPath* MoneyPaths::match(const std::string& concrete) const {
 }
 
 const MoneyPaths& money_paths() {
-	// Espelho compilado de data/definitions/economy/money_paths.json v1.
+	// Espelho compilado de data/definitions/economy/money_paths.json v2.
 	// A ORDEM e' a do arquivo (o teste de paridade compara a sequencia). Ao
 	// mover folha de bloco (B4..B9), o papel muda AQUI e no JSON no mesmo PR.
 	static const MoneyPaths table = [] {
@@ -529,6 +529,40 @@ const MoneyPaths& money_paths() {
 			make_path("groups[*].credit_season_today",
 				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("cities[*].agri_seasonal_credit_room[*].room",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R7.3 etapa 1 (save v50): estatisticas `Money` da venda a vista
+			// FIRM -> HOUSEHOLD e do aluguel redirecionado as familias.
+			make_path("housing[*].dry_sale_value",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].rent_redirected",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R7.3 etapa 2: contrato hipotecario (obrigacao em ticks) e
+			// estatisticas dos fluxos (entrada, principal M1, juros/principal
+			// pagos, arrears). Carry de juro como inteiro cru.
+			make_path("housing[*].loans[*].principal",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("housing[*].loans[*].arrears",
+				MoneyRole::Obligation, MoneyStorage::Ticks),
+			make_path("housing[*].loans[*].interest_carry",
+				MoneyRole::Carry, MoneyStorage::Integer),
+			make_path("housing[*].credit_down_payments",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_principal_created",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_interest_paid",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_principal_paid",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].credit_arrears_added",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R7.3 etapa 3: folhas nominais novas do REO (aluguel REO ao
+			// banco e produto da venda REO a bank.cash) e valor de livro do
+			// REO em `Money` (audit). Estatisticas em ticks.
+			make_path("housing[*].reo_rent_to_bank",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("housing[*].reo_sale_proceeds",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("banks.banks.*.reo_book_value",
 				MoneyRole::Stat, MoneyStorage::Ticks),
 		};
 		return out;

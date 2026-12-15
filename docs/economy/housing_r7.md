@@ -434,14 +434,38 @@ os mesmos agregados:
 - **Sem dacao em pagamento de fabrica**: o calote nao fecha a unidade nem
   some com o estoque; o ativo retoma e e revendido. Nao se cria "banco
   imobiliario" nem fundo de garantia.
+- **Resolucao/crise bancaria (QA R7.3 bloqueio 3):** `bank_crisis::apply_loss`
+  inclui os contratos hipotecarios do credor no book da perda e os baixa pro
+  rata junto com `bank.loans`/`bank.arrears` e `stratum_debt[s]` (mesmo
+  `Money` nas duas pontas; a identidade `bank.loans == grupo + cidade +
+  quintis` fecha). `bank::reassign_debt_claims` leva o contrato ao banco
+  sucessor (leilao de carteira, charter/incorporacao) e
+  `bank::transfer_reo` migra `reo_units`/`reo_since_day`/`reo_book_value`
+  JUNTO com a carteira; a casca absorvida fica com REO zero. Na liquidacao
+  sem comprador o saldo hipotecario remanescente e baixado do contrato e do
+  agregado do quintil; o REO vai para o banco sucessor presente da nacao
+  (preferindo o publico) e, em deserto sem sucessor, fica no proprio banco
+  liquidado e `reo_holder` continua alcancando (REO nao some).
+- **Medicao do onus de aluguel (QA R7.3 bloqueio 2):** com
+  `rework.housing_credit` ON o `rent_burden` do fechamento mensal e o aluguel
+  pago ÷ a renda dos inquilinos ACUMULADA no periodo (`CityHousing::
+  rent_income_month`, mesma base diaria de `daily_rent_obligation`:
+  `income_per_household_month x tenant_units / 30` por dia). Antes o
+  denominador era a renda de um unico dia (o do fechamento); quando a renda
+  caia dentro do mes o ratio passava de 0.40 mesmo com o teto diario
+  respeitado (medido tambem no OFF 90 d: 238 cidades > 0.40). OFF mantem a
+  conta legada bit a bit. O acumulador e persistido no bloco `housing` SO
+  com a flag ON (ausente = 0).
 
 ### 5.4 Status e contadores do perfil
 
 `housing_credit`: contratos ativos, principal em aberto (`Money`), juros/atraso
 (`Money`), entradas por rating, recusas por motivo, defaults, units retomadas
 (REO), units revendidas, dias medios em atraso, exposicao por banco e por
-quintil. Todo o dinheiro em `Money`; as chaves entram no bloco de status por
-cidade e no agregado por nacao. Sem i18n nesta leva.
+quintil, `credit_principal_created`, `credit_principal_paid` e
+`credit_interest_paid` (evidencia de amortizacao juros->principal no gate;
+tambem no `--housing-check`). Todo o dinheiro em `Money`; as chaves entram no
+bloco de status por cidade e no agregado por nacao. Sem i18n nesta leva.
 
 ---
 
@@ -660,6 +684,24 @@ Cada leva tem flag propria em `data/definitions/economy/rework.json`
   (tolerancia do harness), `price_to_income <= 8.0`, `housing_stress <= 1.0`
   e onus de aluguel dentro do teto 0.40; varredura de 90 d registra a faixa
   de preco/renda por faixa de renda (calibragem do teto e do slope).
+- **Nota 10.1-E (comida, QA R7.3 bloqueio 1):** no gate 90 d ON o
+  `food_gate_v2` fica em 25/179 (media 0.958) contra 24/179 no OFF do mesmo
+  HEAD e 23/179 no baseline r6 `money_gate90c`. Contra o baseline entram
+  SOM, VCT e USA e sai GRD; no OFF do mesmo HEAD (drift de base, sem as
+  flags R7.3) a lista ja traz ERI, VCT e USA e saem GRD/DJI. O efeito
+  especifico do ON e SOM e DJI entrarem, ERI sair e TWN aprofundar
+  0.353 (baseline) -> 0.299 (OFF) -> 0.189 (ON). A unica mecanica R7.3 que
+  muda fluxo e a venda a vista (1485 unidades; `dry_sale_value` 1.383.323,58
+  e `rent_redirected` 467.753.356,84 no gate final, publicados no
+  `housing-check`): a poupanca das familias
+  acima do colchao migra para o pool de firmas e o aluguel passa a familias
+  donas. O colchao de E6 nao fura: o teste de ticks prova
+  `savings - price >= cushion` exato e o colchao e a mesma reserva protegida
+  de `income.cpp` (6 meses de cesta completa, Maslow ON), enquanto as 3
+  hipotecas criam M1 desprezivel (~7 mil XGS em ~6,6 bi). A mudanca de
+  contagem e' o ruido de demanda/trade da propria venda a vista (banda
+  historica 21-28/179 nas levas), sem regressao de conservacao (0 violacoes
+  e reconcile ok).
 
 ### R7.3 Hipoteca (perfil unico) + venda/posse/REO
 

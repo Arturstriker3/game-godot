@@ -317,6 +317,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_money.cpp
         tests/test_money_save.cpp
         tests/test_housing.cpp
+        tests/test_housing_credit.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

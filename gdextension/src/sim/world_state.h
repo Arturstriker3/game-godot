@@ -2004,6 +2004,13 @@ struct WorldState {
 	// `housing_price_to_income` refletem o preco derivado. OFF = preco legado
 	// `rent*12/kUrbanCapRate` e status sem as chaves novas.
 	bool housing_market = false;
+	// R7.3 etapa 1 (rework.housing_credit, default false): venda a vista
+	// FIRM -> HOUSEHOLD, posse por unidade/tier e save v50. Exige
+	// `housing_rating` E `housing_market` ligadas; sem elas a flag e' tratada
+	// como desligada e o motivo vai para `housing_credit_config_error`
+	// (mesmo padrao dos checks de `banks.*`).
+	bool housing_credit = false;
+	std::string housing_credit_config_error;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.
@@ -2167,6 +2174,9 @@ struct WorldState {
 	double bank_leverage_cap = 0.0;   // 0 = kLeverageCapDefault (1,0)
 	double bank_interest_cover = 0.0; // 0 = kInterestCoverDefault (2,0)
 	int bank_default_days = 0;        // 0 = kDefaultDaysDefault (30)
+	// R7.3 etapa 3 (secao 5.3): atraso de juros (dias) que tambem dispara o
+	// calote; 0 = kInterestArrearsDaysDefault (90, bank_credit.json).
+	int bank_interest_arrears_days = 0;
 	double bank_repay_share = 0.0;    // 0 = kRepayShareDefault (0,5)
 	// §12.3.7 (R6): cap de reaberturas FINANCIADAS por nação/dia.
 	// 0 = kReopenCreditMaxPerNationDayDefault (4, bank_credit.json).
@@ -2179,6 +2189,10 @@ struct WorldState {
 	int bank_seasonal_credit_lead_days = 0;         // 0 = default 10
 	double bank_seasonal_credit_revenue_share = 0.0; // 0 = default 0,5
 	int bank_seasonal_credit_max_per_nation_day = 0; // 0 = default 24
+	// R7.3 (secao 5.1-E8): limites anti-explosao do perfil hipotecario
+	// (espelho de bank_credit.json; 0 = default de sim/bank.h).
+	int bank_housing_credit_max_per_nation_day = 0;   // 0 = default 8
+	double bank_housing_credit_max_share_of_loans = 0.0; // 0 = default 0,30
 	// R2a (rework.banks): bloco de politica e o dado do seed por nacao. Sem
 	// `banks_rework.enabled` nenhuma chave nova entra no save e nenhuma soma
 	// muda (OFF bit a bit).

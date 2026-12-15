@@ -384,6 +384,14 @@ var _investment_industry_set := false
 # (chaves novas, price_to_income e housing_stress por cidade/nacao).
 var _housing_market_on := false
 var _housing_market_set := false
+# R7.1 (rework.housing_rating): historico de credito do tomador
+# (`--housing-rating=0/1` / OGS_C1_HOUSING_RATING; default do rework.json).
+var _housing_rating_on := false
+var _housing_rating_set := false
+# R7.3 (rework.housing_credit): perfil hipotecario e venda a vista
+# (`--housing-credit=0/1` / OGS_C1_HOUSING_CREDIT; default do rework.json).
+var _housing_credit_on := false
+var _housing_credit_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -815,6 +823,14 @@ func _init() -> void:
 		_housing_market_on = \
 			OS.get_environment("OGS_C1_HOUSING_MARKET") != "0"
 		_housing_market_set = true
+	if OS.get_environment("OGS_C1_HOUSING_RATING") != "":
+		_housing_rating_on = \
+			OS.get_environment("OGS_C1_HOUSING_RATING") != "0"
+		_housing_rating_set = true
+	if OS.get_environment("OGS_C1_HOUSING_CREDIT") != "":
+		_housing_credit_on = \
+			OS.get_environment("OGS_C1_HOUSING_CREDIT") != "0"
+		_housing_credit_set = true
 	if OS.get_environment("OGS_C1_HOUSING_CHECK") != "":
 		_housing_market_check_path = \
 			OS.get_environment("OGS_C1_HOUSING_CHECK").strip_edges()
@@ -1132,6 +1148,18 @@ func _init() -> void:
 		elif arg == "--housing-market":
 			_housing_market_on = true
 			_housing_market_set = true
+		elif arg.begins_with("--housing-rating="):
+			_housing_rating_on = arg.split("=", true, 1)[1] != "0"
+			_housing_rating_set = true
+		elif arg == "--housing-rating":
+			_housing_rating_on = true
+			_housing_rating_set = true
+		elif arg.begins_with("--housing-credit="):
+			_housing_credit_on = arg.split("=", true, 1)[1] != "0"
+			_housing_credit_set = true
+		elif arg == "--housing-credit":
+			_housing_credit_on = true
+			_housing_credit_set = true
 		elif arg.begins_with("--housing-check="):
 			_housing_market_check_path = \
 				arg.split("=", true, 1)[1].strip_edges()
@@ -1990,6 +2018,12 @@ func _make_world() -> Object:
 			# R7.2: mercado de moradia (preco derivado na leitura/status).
 			if _housing_market_set:
 				rework_params["housing_market"] = _housing_market_on
+			# R7.1: historico de credito do tomador (rating A-CCC).
+			if _housing_rating_set:
+				rework_params["housing_rating"] = _housing_rating_on
+			# R7.3: perfil hipotecario (exige rating E market ON).
+			if _housing_credit_set:
+				rework_params["housing_credit"] = _housing_credit_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -6650,6 +6684,31 @@ func _run() -> void:
 		var check_max_pti := -1.0
 		var check_worst := ""
 		var check_max_stress := -1.0
+		# R7.3: agregados read-only do onus de aluguel e do perfil
+		# hipotecario (chaves SO quando o status publica; OFF inalterado).
+		var check_max_rent_burden := -1.0
+		var check_over_rent_cap := 0
+		var check_credit_cities := 0
+		var check_dry_sales := 0
+		var check_dry_sale_value := 0.0
+		var check_rent_redirected := 0.0
+		var check_dry_refusals := {"stock": 0, "savings": 0, "price": 0}
+		var check_grants := {"A": 0, "BBB": 0, "BB": 0, "B": 0, "CCC": 0}
+		var check_credit_refusals := {
+			"rating": 0, "entrada": 0, "limite": 0,
+			"banco": 0, "cooldown": 0, "estoque": 0,
+		}
+		var check_credit_active := 0
+		var check_credit_principal := 0.0
+		var check_credit_arrears := 0.0
+		var check_credit_defaults := 0
+		var check_credit_repossessions := 0
+		var check_credit_reo_units := 0.0
+		var check_credit_reo_resales := 0
+		var check_credit_reo_auctions := 0
+		var check_credit_principal_created := 0.0
+		var check_credit_principal_paid := 0.0
+		var check_credit_interest_paid := 0.0
 		for check_c: Variant in check_cities:
 			var check_cid := String((check_c as Dictionary).get("id", ""))
 			var check_u: Dictionary = sim.get_urban_city(check_cid)
@@ -6659,6 +6718,59 @@ func _run() -> void:
 					and check_u["housing_stress"] != null:
 				check_max_stress = maxf(check_max_stress,
 					float(check_u["housing_stress"]))
+			if check_u.has("rent_burden") \
+					and check_u["rent_burden"] != null:
+				var check_rb := float(check_u["rent_burden"])
+				check_max_rent_burden = maxf(check_max_rent_burden,
+					check_rb)
+				if check_rb > 0.40 + 1e-9:
+					check_over_rent_cap += 1
+			if check_u.has("housing_credit_dry_sales"):
+				check_credit_cities += 1
+				check_dry_sales += int(check_u["housing_credit_dry_sales"])
+				check_dry_sale_value += float(check_u.get(
+					"housing_credit_dry_sale_value", 0.0))
+				check_rent_redirected += float(check_u.get(
+					"housing_credit_rent_redirected", 0.0))
+				var check_dr: Dictionary = check_u.get(
+					"housing_credit_dry_sale_refusals", {})
+				for check_k: String in check_dry_refusals.keys():
+					check_dry_refusals[check_k] = int(
+						check_dry_refusals[check_k]) + int(
+						check_dr.get(check_k, 0))
+				var check_hc: Dictionary = check_u.get(
+					"housing_credit", {})
+				var check_g: Dictionary = check_hc.get(
+					"grants_by_rating", {})
+				for check_k: String in check_grants.keys():
+					check_grants[check_k] = int(check_grants[check_k]) \
+						+ int(check_g.get(check_k, 0))
+				var check_r: Dictionary = check_hc.get("refusals", {})
+				for check_k: String in check_credit_refusals.keys():
+					check_credit_refusals[check_k] = int(
+						check_credit_refusals[check_k]) + int(
+						check_r.get(check_k, 0))
+				check_credit_active += int(check_hc.get(
+					"active_contracts", 0))
+				check_credit_principal += float(check_hc.get(
+					"principal_outstanding", 0.0))
+				check_credit_arrears += float(check_hc.get(
+					"arrears_outstanding", 0.0))
+				check_credit_defaults += int(check_hc.get("defaults", 0))
+				check_credit_repossessions += int(check_hc.get(
+					"repossessions", 0))
+				check_credit_reo_units += float(check_hc.get(
+					"reo_units", 0.0))
+				check_credit_reo_resales += int(check_hc.get(
+					"reo_resales", 0))
+				check_credit_reo_auctions += int(check_hc.get(
+					"reo_auctions", 0))
+				check_credit_principal_created += float(check_hc.get(
+					"credit_principal_created", 0.0))
+				check_credit_principal_paid += float(check_hc.get(
+					"credit_principal_paid", 0.0))
+				check_credit_interest_paid += float(check_hc.get(
+					"credit_interest_paid", 0.0))
 			if check_u.get("price_to_income") == null:
 				check_null += 1
 				continue
@@ -6685,9 +6797,33 @@ func _run() -> void:
 			"pairs": check_pairs, "over8": check_over8,
 			"max_pti": check_max_pti, "worst": check_worst,
 			"max_stress": check_max_stress,
+			"max_rent_burden": check_max_rent_burden,
+			"over_rent_cap": check_over_rent_cap,
 			"nations_with_market": nations_with_market,
 			"nations_null_market": nations_null_market,
 		}
+		if check_credit_cities > 0:
+			check_report["housing_credit_cities"] = check_credit_cities
+			check_report["dry_sales"] = check_dry_sales
+			check_report["dry_sale_value"] = check_dry_sale_value
+			check_report["rent_redirected"] = check_rent_redirected
+			check_report["dry_sale_refusals"] = check_dry_refusals
+			check_report["grants_by_rating"] = check_grants
+			check_report["credit_refusals"] = check_credit_refusals
+			check_report["active_contracts"] = check_credit_active
+			check_report["principal_outstanding"] = check_credit_principal
+			check_report["arrears_outstanding"] = check_credit_arrears
+			check_report["defaults"] = check_credit_defaults
+			check_report["repossessions"] = check_credit_repossessions
+			check_report["reo_units"] = check_credit_reo_units
+			check_report["reo_resales"] = check_credit_reo_resales
+			check_report["reo_auctions"] = check_credit_reo_auctions
+			check_report["credit_principal_created"] = \
+				check_credit_principal_created
+			check_report["credit_principal_paid"] = \
+				check_credit_principal_paid
+			check_report["credit_interest_paid"] = \
+				check_credit_interest_paid
 		print("[housing-check] " + JSON.stringify(check_report))
 		var check_f := FileAccess.open(_housing_market_check_path,
 			FileAccess.WRITE)

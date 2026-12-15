@@ -207,6 +207,17 @@ Ledger ledger(const WorldState& ws, double money_total,
 		out.group_debt += port_to_double(group.debt);
 		out.group_arrears += group.credit_arrears;
 	}
+	// R7.3: o perfil hipotecario e' divida das FAMILIAS (nao das firmas); o
+	// principal reduz `families` e os arrears/idem, fechando a identidade com
+	// bank.loans/bank.arrears. A subtracao entra em families abaixo.
+	for (const CityHousing& house : ws.housing) {
+		for (const CityHousingLoan& loan : house.housing_loans) {
+			out.household_debt += std::max(0.0,
+				port_to_double(loan.principal));
+			out.household_arrears += std::max(0.0,
+				port_to_double(loan.arrears));
+		}
+	}
 	// Usinas privadas: caixa da empresa de energia é caixa de firma (mesmo
 	// tratamento do grupo F9 no `money_total`). OFF = livro vazio.
 	for (const EnergyCompany& company : ws.energy_companies) {
@@ -227,6 +238,9 @@ Ledger ledger(const WorldState& ws, double money_total,
 		out.firms_cash += port_to_double(plant.cash);
 		out.cash_ticks += plant.cash.ticks;
 	}
+	// R7.3: o passivo hipotecario e' das familias (composto depois do laço
+	// das cidades); subtrai-se de `families` junto com o caixa/recebiveis.
+	out.families -= out.household_debt + out.household_arrears;
 	// O caixa do setor financeiro ainda não existe (C2); o caixa do setor de
 	// construção é privado.
 	out.firms = out.firms_cash - out.payables - out.group_debt
@@ -263,6 +277,11 @@ Sheet families(const WorldState& ws, const std::string& nation) {
 			+ port_to_double(city.region.cash);
 		sheet.receivables += city.pop.arrears_receivable.to_units_double()
 			+ city.region.arrears_receivable.to_units_double();
+		// R7.3: hipoteca dos quintis e' passivo financeiro das familias.
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			sheet.debt += std::max(0.0,
+				port_to_double(city.pop.stratum_debt[s]));
+		}
 		// B6: terra + moradia do interior + anel periurbano, por quintil.
 		const Region& region = city.region;
 		if (region.property_ready) {

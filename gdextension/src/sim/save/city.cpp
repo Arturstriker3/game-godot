@@ -844,8 +844,114 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 		entry["rent_firms_month"] = house.rent_firms_month;
 		entry["rent_government_month"] = house.rent_government_month;
 		entry["rent_burden"] = house.rent_burden;
+		// R7.3 (QA R7.3 bloqueio 2): base de renda acumulada do mês SO com o
+		// perfil ON (OFF sem chave nova, bit a bit).
+		if (ws.housing_credit) {
+			entry["rent_income_month"] = house.rent_income_month;
+		}
 		entry["units_built_month"] = house.units_built_month;
 		entry["month_marker"] = house.month_marker;
+		// R7.3 (save v50, aditivo): posse por unidade/tier, contadores da
+		// venda a vista FIRM -> HOUSEHOLD e as duas estatisticas Money do
+		// manifesto v2 (`housing[*].dry_sale_value`/`housing[*].rent_redirected`).
+		Array owner_units = make_array();
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			Array row = make_array();
+			for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+				row.append(house.owner_units[tier][owner]);
+			}
+			owner_units.append(row);
+		}
+		entry["owner_units"] = owner_units;
+		entry["dry_sales"] = house.dry_sales;
+		Array dry_sale_refusals = make_array();
+		for (int reason = 0; reason < HOUSING_SALE_REFUSAL_COUNT; ++reason) {
+			dry_sale_refusals.append(house.dry_sale_refusals[reason]);
+		}
+		entry["dry_sale_refusals"] = dry_sale_refusals;
+		money_to_save(entry["dry_sale_value"], house.dry_sale_value,
+			"housing[*].dry_sale_value");
+		money_to_save(entry["rent_redirected"], house.rent_redirected,
+			"housing[*].rent_redirected");
+		// R7.3 etapa 2 (save v50 aditivo): perfil hipotecario SO com a flag
+		// ON (OFF nao ganha chave nova; bit a bit igual ao v50 anterior).
+		if (ws.housing_credit) {
+			Array loans = make_array();
+			for (const CityHousingLoan& loan : house.housing_loans) {
+				Dictionary row = make_object();
+				row["id"] = sim_str(loan.id.c_str());
+				row["bank_id"] = sim_str(loan.bank_id.c_str());
+				row["stratum"] = loan.stratum;
+				row["tier"] = loan.tier;
+				row["density"] = loan.density;
+				row["units"] = loan.units;
+				money_to_save(row["principal"], loan.principal,
+					"housing[*].loans[*].principal");
+				money_to_save(row["arrears"], loan.arrears,
+					"housing[*].loans[*].arrears");
+				row["interest_carry"] = static_cast<long long>(
+					std::clamp<std::int64_t>(loan.interest_carry, 0,
+						kMoneyCarryDenom - 1));
+				row["rate"] = loan.rate;
+				row["term_days"] = loan.term_days;
+				row["days_overdue"] = loan.days_overdue;
+				row["state"] = loan.state;
+				loans.append(row);
+			}
+			entry["housing_loans"] = loans;
+			Array grants_by_rating = make_array();
+			for (int rating = 0; rating < 5; ++rating) {
+				grants_by_rating.append(
+					house.credit_grants_by_rating[rating]);
+			}
+			entry["credit_grants_by_rating"] = grants_by_rating;
+			Array credit_refusals = make_array();
+			for (int reason = 0; reason < HOUSING_LOAN_REFUSAL_COUNT;
+					++reason) {
+				credit_refusals.append(house.credit_refusals[reason]);
+			}
+			entry["credit_refusals"] = credit_refusals;
+			money_to_save(entry["credit_down_payments"],
+				house.credit_down_payments,
+				"housing[*].credit_down_payments");
+			money_to_save(entry["credit_principal_created"],
+				house.credit_principal_created,
+				"housing[*].credit_principal_created");
+			money_to_save(entry["credit_interest_paid"],
+				house.credit_interest_paid,
+				"housing[*].credit_interest_paid");
+			money_to_save(entry["credit_principal_paid"],
+				house.credit_principal_paid,
+				"housing[*].credit_principal_paid");
+			money_to_save(entry["credit_arrears_added"],
+				house.credit_arrears_added,
+				"housing[*].credit_arrears_added");
+			Array last_purchase = make_array();
+			for (int s = 0; s < 5; ++s) {
+				last_purchase.append(house.last_purchase_day[s]);
+			}
+			entry["last_purchase_day"] = last_purchase;
+			entry["credit_day"] = house.credit_day;
+			entry["credit_today"] = house.credit_today;
+			entry["service_day"] = house.service_day;
+			// R7.3 etapa 3 (save v50 aditivo): cooldown pos-calote, contadores
+			// de calote/REO/revenda/leilao e as duas estatisticas Money novas.
+			Array default_day = make_array();
+			for (int s = 0; s < 5; ++s) {
+				default_day.append(house.credit_default_day[s]);
+			}
+			entry["credit_default_day"] = default_day;
+			entry["credit_defaults"] = house.credit_defaults;
+			entry["credit_repossessions"] = house.credit_repossessions;
+			entry["credit_repossessed_units"] =
+				house.credit_repossessed_units;
+			entry["reo_resales"] = house.reo_resales;
+			entry["reo_auctions"] = house.reo_auctions;
+			money_to_save(entry["reo_rent_to_bank"],
+				house.reo_rent_to_bank, "housing[*].reo_rent_to_bank");
+			money_to_save(entry["reo_sale_proceeds"],
+				house.reo_sale_proceeds, "housing[*].reo_sale_proceeds");
+		}
 		// save v14: as obras de moradia vivem em `construction_projects`
 		// (kind CONSTRUCTION_HOUSING); não há mais lista própria aqui.
 		housing_state.append(entry);
@@ -2461,10 +2567,279 @@ void read_housing(WorldState& ws, const Dictionary& data, int version) {
 				double(entry.get("rent_government_month", 0.0)));
 			house.rent_burden = safe_unit(
 				double(entry.get("rent_burden", 0.0)));
+			house.rent_income_month = safe_nonneg(
+				double(entry.get("rent_income_month", 0.0)));
 			house.units_built_month = safe_nonneg(
 				double(entry.get("units_built_month", 0.0)));
 			house.month_marker = std::max(
 				0, int(entry.get("month_marker", 0)));
+			// R7.3 (save v50, aditivo): posse por unidade/tier e contadores
+			// da venda a vista. Ausente no load v49/v48 = default: tudo FIRM
+			// no vetor novo (sem estado R7.3; tenure/owner_share legados
+			// ficam como gravados), contadores zero e estatisticas Money zero.
+			const Variant owner_units =
+				entry.get("owner_units", Variant());
+			if (owner_units.get_type() == Variant::ARRAY) {
+				const Array rows = owner_units;
+				for (int tier = 0; tier < TIER_COUNT && tier < rows.size();
+						++tier) {
+					if (rows[tier].get_type() != Variant::ARRAY) {
+						continue;
+					}
+					const Array row = rows[tier];
+					for (int owner = 0; owner < OWNER_COUNT
+							&& owner < row.size(); ++owner) {
+						house.owner_units[tier][owner] =
+							safe_nonneg(double(row[owner]));
+					}
+				}
+			} else {
+				for (int tier = 0; tier < TIER_COUNT; ++tier) {
+					double tier_total = 0.0;
+					for (int density = 0; density < DENSITY_COUNT;
+							++density) {
+						tier_total += safe_nonneg(
+							house.units[density][tier]);
+					}
+					for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+						house.owner_units[tier][owner] = 0.0;
+					}
+					house.owner_units[tier][OWNER_FIRM] = tier_total;
+				}
+			}
+			house.dry_sales = std::max(0, int(entry.get("dry_sales", 0)));
+			const Array refusals =
+				entry.get("dry_sale_refusals", Array());
+			for (int reason = 0; reason < HOUSING_SALE_REFUSAL_COUNT;
+					++reason) {
+				house.dry_sale_refusals[reason] = reason < refusals.size()
+					? std::max(0, int(refusals[reason])) : 0;
+			}
+			house.dry_sale_value = Money{};
+			house.rent_redirected = Money{};
+			if (version >= 50) {
+				const Variant dry_value = entry.get("dry_sale_value", Variant());
+				if (dry_value.get_type() != Variant::NIL
+						&& !money_from_save(dry_value, version,
+							"housing[*].dry_sale_value",
+							house.dry_sale_value)) {
+					house.dry_sale_value = Money{};
+				}
+				const Variant redirected =
+					entry.get("rent_redirected", Variant());
+				if (redirected.get_type() != Variant::NIL
+						&& !money_from_save(redirected, version,
+							"housing[*].rent_redirected",
+							house.rent_redirected)) {
+					house.rent_redirected = Money{};
+				}
+			}
+			house.dry_sale_value = std::max(Money{}, house.dry_sale_value);
+			house.rent_redirected = std::max(Money{}, house.rent_redirected);
+			// R7.3 etapa 2 (save v50 aditivo): perfil hipotecario. Ausente no
+			// load v49/v48 (e no v50 da etapa 1) = default vazio/zero.
+			house.housing_loans.clear();
+			for (int rating = 0; rating < 5; ++rating) {
+				house.credit_grants_by_rating[rating] = 0;
+			}
+			for (int reason = 0; reason < HOUSING_LOAN_REFUSAL_COUNT;
+					++reason) {
+				house.credit_refusals[reason] = 0;
+			}
+			house.credit_down_payments = Money{};
+			house.credit_principal_created = Money{};
+			house.credit_interest_paid = Money{};
+			house.credit_principal_paid = Money{};
+			house.credit_arrears_added = Money{};
+			for (int s = 0; s < 5; ++s) {
+				house.last_purchase_day[s] = -1;
+			}
+			house.credit_day = -1;
+			house.credit_today = 0;
+			house.service_day = -1;
+			// R7.3 etapa 3 (save v50 aditivo): ausente em save v49/v48 e no
+			// v50 anterior = default (sem cooldown, contadores zero).
+			for (int s = 0; s < 5; ++s) {
+				house.credit_default_day[s] = -1;
+			}
+			house.credit_defaults = 0;
+			house.credit_repossessions = 0;
+			house.credit_repossessed_units = 0.0;
+			house.reo_resales = 0;
+			house.reo_auctions = 0;
+			house.reo_rent_to_bank = Money{};
+			house.reo_sale_proceeds = Money{};
+			if (version >= 50) {
+				const Array loans = entry.get("housing_loans", Array());
+				for (int index = 0; index < loans.size(); ++index) {
+					if (loans[index].get_type() != Variant::DICTIONARY) {
+						continue;
+					}
+					const Dictionary row = loans[index];
+					CityHousingLoan loan;
+					loan.id = std::string(
+						String(row.get("id", "")).utf8().get_data());
+					loan.bank_id = std::string(
+						String(row.get("bank_id", "")).utf8().get_data());
+					if (loan.id.empty() || loan.bank_id.empty()) {
+						continue;
+					}
+					loan.stratum = std::clamp(
+						int(row.get("stratum", 0)), 0, 4);
+					loan.tier = std::clamp(
+						int(row.get("tier", 0)), 0, TIER_COUNT - 1);
+					loan.density = std::clamp(
+						int(row.get("density", 0)), 0, DENSITY_COUNT - 1);
+					loan.units = safe_nonneg(
+						double(row.get("units", 0.0)));
+					loan.principal = Money{};
+					loan.arrears = Money{};
+					if (!money_from_save(
+							row.get("principal", Variant()), version,
+							"housing[*].loans[*].principal",
+							loan.principal)) {
+						loan.principal = Money{};
+					}
+					if (!money_from_save(row.get("arrears", Variant()),
+							version, "housing[*].loans[*].arrears",
+							loan.arrears)) {
+						loan.arrears = Money{};
+					}
+					loan.principal = std::max(Money{}, loan.principal);
+					loan.arrears = std::max(Money{}, loan.arrears);
+					loan.interest_carry = std::clamp<std::int64_t>(
+						static_cast<std::int64_t>(static_cast<long long>(
+							row.get("interest_carry", 0))),
+						0, kMoneyCarryDenom - 1);
+					loan.rate = std::isfinite(
+						double(row.get("rate", 0.0)))
+						? std::max(0.0, double(row.get("rate", 0.0)))
+						: 0.0;
+					loan.term_days = std::max(
+						0, int(row.get("term_days", 0)));
+					loan.days_overdue = std::max(
+						0, int(row.get("days_overdue", 0)));
+					loan.state = std::clamp(
+						int(row.get("state", 0)), 0,
+						static_cast<int>(HOUSING_LOAN_REPOSSESSED));
+					if (loan.principal.ticks <= 0
+							&& loan.arrears.ticks <= 0) {
+						loan.interest_carry = 0;
+					}
+					house.housing_loans.push_back(loan);
+				}
+				std::sort(house.housing_loans.begin(),
+					house.housing_loans.end(),
+					[](const CityHousingLoan& a,
+						const CityHousingLoan& b) {
+						return a.id < b.id;
+					});
+				const Array grants =
+					entry.get("credit_grants_by_rating", Array());
+				for (int rating = 0; rating < 5; ++rating) {
+					house.credit_grants_by_rating[rating] =
+						rating < grants.size()
+						? std::max(0, int(grants[rating])) : 0;
+				}
+				const Array refusals =
+					entry.get("credit_refusals", Array());
+				for (int reason = 0;
+						reason < HOUSING_LOAN_REFUSAL_COUNT; ++reason) {
+					house.credit_refusals[reason] = reason < refusals.size()
+						? std::max(0, int(refusals[reason])) : 0;
+				}
+				if (entry.has("credit_down_payments")
+						&& !money_from_save(
+							entry.get("credit_down_payments", 0),
+							version, "housing[*].credit_down_payments",
+							house.credit_down_payments)) {
+					house.credit_down_payments = Money{};
+				}
+				if (entry.has("credit_principal_created")
+						&& !money_from_save(
+							entry.get("credit_principal_created", 0),
+							version, "housing[*].credit_principal_created",
+							house.credit_principal_created)) {
+					house.credit_principal_created = Money{};
+				}
+				if (entry.has("credit_interest_paid")
+						&& !money_from_save(
+							entry.get("credit_interest_paid", 0),
+							version, "housing[*].credit_interest_paid",
+							house.credit_interest_paid)) {
+					house.credit_interest_paid = Money{};
+				}
+				if (entry.has("credit_principal_paid")
+						&& !money_from_save(
+							entry.get("credit_principal_paid", 0),
+							version, "housing[*].credit_principal_paid",
+							house.credit_principal_paid)) {
+					house.credit_principal_paid = Money{};
+				}
+				if (entry.has("credit_arrears_added")
+						&& !money_from_save(
+							entry.get("credit_arrears_added", 0),
+							version, "housing[*].credit_arrears_added",
+							house.credit_arrears_added)) {
+					house.credit_arrears_added = Money{};
+				}
+				house.credit_down_payments = std::max(Money{},
+					house.credit_down_payments);
+				house.credit_principal_created = std::max(Money{},
+					house.credit_principal_created);
+				house.credit_interest_paid = std::max(Money{},
+					house.credit_interest_paid);
+				house.credit_principal_paid = std::max(Money{},
+					house.credit_principal_paid);
+				house.credit_arrears_added = std::max(Money{},
+					house.credit_arrears_added);
+				const Array last_purchase =
+					entry.get("last_purchase_day", Array());
+				for (int s = 0; s < 5; ++s) {
+					house.last_purchase_day[s] = s < last_purchase.size()
+						? int(last_purchase[s]) : -1;
+				}
+				house.credit_day = int(entry.get("credit_day", -1));
+				house.credit_today = std::max(
+					0, int(entry.get("credit_today", 0)));
+				house.service_day = int(entry.get("service_day", -1));
+				const Array default_day =
+					entry.get("credit_default_day", Array());
+				for (int s = 0; s < 5; ++s) {
+					house.credit_default_day[s] = s < default_day.size()
+						? int(default_day[s]) : -1;
+				}
+				house.credit_defaults = std::max(0,
+					int(entry.get("credit_defaults", 0)));
+				house.credit_repossessions = std::max(0,
+					int(entry.get("credit_repossessions", 0)));
+				house.credit_repossessed_units = safe_nonneg(
+					double(entry.get("credit_repossessed_units", 0.0)));
+				house.reo_resales = std::max(0,
+					int(entry.get("reo_resales", 0)));
+				house.reo_auctions = std::max(0,
+					int(entry.get("reo_auctions", 0)));
+				const Variant reo_rent_value =
+					entry.get("reo_rent_to_bank", Variant());
+				if (reo_rent_value.get_type() != Variant::NIL
+						&& !money_from_save(reo_rent_value, version,
+							"housing[*].reo_rent_to_bank",
+							house.reo_rent_to_bank)) {
+					house.reo_rent_to_bank = Money{};
+				}
+				const Variant reo_sale_value =
+					entry.get("reo_sale_proceeds", Variant());
+				if (reo_sale_value.get_type() != Variant::NIL
+						&& !money_from_save(reo_sale_value, version,
+							"housing[*].reo_sale_proceeds",
+							house.reo_sale_proceeds)) {
+					house.reo_sale_proceeds = Money{};
+				}
+				house.reo_rent_to_bank = std::max(Money{},
+					house.reo_rent_to_bank);
+				house.reo_sale_proceeds = std::max(Money{},
+					house.reo_sale_proceeds);
+			}
 			// save v14: a obra de moradia vive em `construction_projects`
 			// (kind CONSTRUCTION_HOUSING). Save v13 e anteriores guardavam a
 			// lista em `housing[].projects`: cada obra antiga é MIGRADA para a

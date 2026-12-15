@@ -4560,8 +4560,24 @@ void EconomySim::set_balance(const Dictionary& values) {
 	ws_.bank_default_days = std::clamp(
 		static_cast<int>(number("bank_default_days",
 			static_cast<double>(ws_.bank_default_days))), 0, 3650);
+	ws_.bank_interest_arrears_days = std::clamp(
+		static_cast<int>(number("bank_interest_arrears_days",
+			number("interest_arrears_days",
+				static_cast<double>(ws_.bank_interest_arrears_days)))),
+		0, 3650);
 	ws_.bank_repay_share = std::clamp(
 		number("bank_repay_share", ws_.bank_repay_share), 0.0, 1.0);
+	// R7.3: limites do perfil hipotecario (0 = default de sim/bank.h).
+	if (values.has("housing_credit_max_per_nation_day")) {
+		ws_.bank_housing_credit_max_per_nation_day = std::max(0,
+			static_cast<int>(number("housing_credit_max_per_nation_day",
+				static_cast<double>(ws_.bank_housing_credit_max_per_nation_day))));
+	}
+	if (values.has("housing_credit_max_share_of_loans")) {
+		ws_.bank_housing_credit_max_share_of_loans = std::clamp(
+			number("housing_credit_max_share_of_loans",
+				ws_.bank_housing_credit_max_share_of_loans), 0.0, 1.0);
+	}
 }
 
 void EconomySim::apply_set_suitability(const String& city_id, const String& product,
@@ -8954,6 +8970,28 @@ void EconomySim::set_urban(const Dictionary& urban_land,
 			house.owner_share[OWNER_FIRM] = 1.0 - ownership;
 			house.owner_share[OWNER_GOVERNMENT] = 0.0;
 		}
+		// R7.3 (save v50, aditivo): posse por unidade/tier semeada do dado
+		// de posse da fonte (owner_share global repartida pelo estoque de
+		// cada tier). Sem dado de posse, tudo FIRM (default declarado).
+		double owner_share_sum = 0.0;
+		for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+			owner_share_sum += safe_unit(house.owner_share[owner]);
+		}
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			double tier_total = 0.0;
+			for (int density = 0; density < DENSITY_COUNT; ++density) {
+				tier_total += safe_nonneg(house.units[density][tier]);
+			}
+			for (int owner = 0; owner < OWNER_COUNT; ++owner) {
+				house.owner_units[tier][owner] = owner_share_sum > 1e-9
+					? tier_total * safe_unit(house.owner_share[owner])
+						/ owner_share_sum
+					: 0.0;
+			}
+			if (owner_share_sum <= 1e-9) {
+				house.owner_units[tier][OWNER_FIRM] = tier_total;
+			}
+		}
 		// Aluguel/preÃ§o: a fonte publica USD/mÂ². O cÃ¢mbio do jogo Ã© a Ã¢ncora
 		// XGS, referenciada no dÃ³lar (currencies.json: USD = 1,0) e a fonte
 		// deriva o USD da renda PPP â€” o valor jÃ¡ estÃ¡ em Ã¢ncora, 1 USD = 1 XGS.
@@ -9244,6 +9282,109 @@ Dictionary EconomySim::get_urban_city(const String& city_id) const {
 	// `rework.housing_market` ON; OFF nao cria chave alguma (ausencia, nao
 	// zero). ON sem dado urbano => `null` explicito (I6).
 	write_housing_market(out, market);
+	// R7.3 etapa 1: contadores da venda a vista FIRM -> HOUSEHOLD e posse por
+	// tier SO com `rework.housing_credit` ON; OFF nao cria chave alguma.
+	if (ws_.housing_credit) {
+		out["housing_credit_dry_sales"] = house.dry_sales;
+		Dictionary refusals;
+		refusals["stock"] =
+			house.dry_sale_refusals[HOUSING_SALE_REFUSAL_STOCK];
+		refusals["savings"] =
+			house.dry_sale_refusals[HOUSING_SALE_REFUSAL_SAVINGS];
+		refusals["price"] =
+			house.dry_sale_refusals[HOUSING_SALE_REFUSAL_PRICE];
+		out["housing_credit_dry_sale_refusals"] = refusals;
+		Array household_units;
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			household_units.append(house.owner_units[tier][OWNER_HOUSEHOLD]);
+		}
+		out["housing_credit_household_units_by_tier"] = household_units;
+		// R7.3 (QA R7.3 bloqueio 1): magnitude da venda a vista e do aluguel
+		// redirecionado para explicar o efeito macro no artefato do gate.
+		out["housing_credit_dry_sale_value"] =
+			port_to_double(house.dry_sale_value);
+		out["housing_credit_rent_redirected"] =
+			port_to_double(house.rent_redirected);
+		// R7.3 etapa 2 (secao 5.4): bloco `housing_credit` do perfil
+		// hipotecario SO com a flag ON (OFF nao cria chave alguma).
+		Dictionary credit;
+		int active_contracts = 0;
+		double principal_outstanding = 0.0;
+		double arrears_outstanding = 0.0;
+		double days_overdue_sum = 0.0;
+		Dictionary exposure_by_bank;
+		std::map<std::string, double> bank_exposure;
+		double exposure_by_quintil[kIncomeStrata] = {};
+		for (const CityHousingLoan& loan : house.housing_loans) {
+			if (loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
+			}
+			++active_contracts;
+			const double principal = port_to_double(loan.principal);
+			principal_outstanding += principal;
+			arrears_outstanding += port_to_double(loan.arrears);
+			days_overdue_sum += static_cast<double>(loan.days_overdue);
+			bank_exposure[loan.bank_id] += principal;
+			if (loan.stratum >= 0 && loan.stratum < kIncomeStrata) {
+				exposure_by_quintil[loan.stratum] += principal;
+			}
+		}
+		credit["active_contracts"] = active_contracts;
+		credit["principal_outstanding"] = principal_outstanding;
+		credit["arrears_outstanding"] = arrears_outstanding;
+		credit["days_overdue_average"] = active_contracts > 0
+			? days_overdue_sum / static_cast<double>(active_contracts)
+			: 0.0;
+		Dictionary grants;
+		static const char* kRatingNames[5] = {
+			"A", "BBB", "BB", "B", "CCC"};
+		for (int rating = 0; rating < 5; ++rating) {
+			grants[kRatingNames[rating]] =
+				house.credit_grants_by_rating[rating];
+		}
+		credit["grants_by_rating"] = grants;
+		Dictionary loan_refusals;
+		loan_refusals["rating"] =
+			house.credit_refusals[HOUSING_LOAN_REFUSAL_RATING];
+		loan_refusals["entrada"] =
+			house.credit_refusals[HOUSING_LOAN_REFUSAL_DOWN_PAYMENT];
+		loan_refusals["limite"] =
+			house.credit_refusals[HOUSING_LOAN_REFUSAL_LIMIT];
+		loan_refusals["banco"] =
+			house.credit_refusals[HOUSING_LOAN_REFUSAL_BANK];
+		loan_refusals["cooldown"] =
+			house.credit_refusals[HOUSING_LOAN_REFUSAL_COOLDOWN];
+		loan_refusals["estoque"] =
+			house.credit_refusals[HOUSING_LOAN_REFUSAL_STOCK];
+		credit["refusals"] = loan_refusals;
+		for (const auto& row : bank_exposure) {
+			exposure_by_bank[String(row.first.c_str())] = row.second;
+		}
+		credit["exposure_by_bank"] = exposure_by_bank;
+		Array quintil_exposure;
+		for (int s = 0; s < kIncomeStrata; ++s) {
+			quintil_exposure.append(exposure_by_quintil[s]);
+		}
+		credit["exposure_by_quintil"] = quintil_exposure;
+		// R7.3 etapa 3 (secao 5.4): calotes, retomadas, REO e revendas/leiloes.
+		credit["defaults"] = house.credit_defaults;
+		credit["repossessions"] = house.credit_repossessions;
+		credit["repossessed_units"] = house.credit_repossessed_units;
+		credit["reo_units"] = ogs::bank::reo_units_city(ws_, index);
+		credit["reo_book_value"] =
+			ogs::bank::reo_book_value_city(ws_, index);
+		credit["reo_resales"] = house.reo_resales;
+		credit["reo_auctions"] = house.reo_auctions;
+		// R7.3 (QA R7.3 bloqueio 4): evidencia de amortizacao (juros->principal)
+		// do perfil hipotecario no artefato do gate.
+		credit["credit_principal_created"] =
+			port_to_double(house.credit_principal_created);
+		credit["credit_principal_paid"] =
+			port_to_double(house.credit_principal_paid);
+		credit["credit_interest_paid"] =
+			port_to_double(house.credit_interest_paid);
+		out["housing_credit"] = credit;
+	}
 	// B3: regiÃ£o da cidade (estados inteiros) â€” campos leves para o probe e a
 	// ficha. Cidade sem dado publica 0/vazio (ausÃªncia explÃ­cita).
 	{
@@ -11645,6 +11786,14 @@ Dictionary EconomySim::get_bank_status() const {
 				ogs::bank::seasonal_credit_revenue_share(ws_);
 			policy["seasonal_credit_max_per_nation_day"] =
 				ogs::bank::seasonal_credit_max_per_nation_day(ws_);
+		}
+		// R7.3: limites do perfil hipotecario SO com a flag ON (OFF mantem o
+		// status do banco byte-identico).
+		if (ws_.housing_credit) {
+			policy["housing_credit_max_per_nation_day"] =
+				ogs::bank::housing_credit_max_per_nation_day(ws_);
+			policy["housing_credit_max_share_of_loans"] =
+				ogs::bank::housing_credit_max_share_of_loans(ws_);
 		}
 		Dictionary capital_source;
 		capital_source["public"] = "treasury (state owner)";

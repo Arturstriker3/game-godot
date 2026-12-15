@@ -1,6 +1,7 @@
 #include "status_nation.h"
 
 #include "economy_sim.h"
+#include "sim/bank.h"
 #include "sim/cohorts.h"
 #include "sim/employment.h"
 #include "sim/housing.h"
@@ -15,6 +16,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -303,6 +305,27 @@ void EconomySim::build_nations(StatusCache& cache,
 		// R7.2 (so com a flag ON): cidades do agregado para o cap rate e o
 		// preco/renda nacionais (agregacao declarada em housing.h).
 		std::vector<std::size_t> housing_market_cities;
+		// R7.3 etapa 2 (so com `rework.housing_credit` ON): agregado nacional
+		// do perfil hipotecario (somas das cidades da nacao).
+		int housing_credit_active = 0;
+		double housing_credit_principal = 0.0;
+		double housing_credit_arrears = 0.0;
+		double housing_credit_days_sum = 0.0;
+		int housing_credit_days_count = 0;
+		int housing_credit_grants[5] = {};
+		int housing_credit_refusals[HOUSING_LOAN_REFUSAL_COUNT] = {};
+		std::map<std::string, double> housing_credit_bank_exposure;
+		double housing_credit_quintil_exposure[kIncomeStrata] = {};
+		int housing_credit_defaults = 0;
+		int housing_credit_repossessions = 0;
+		double housing_credit_repossessed_units = 0.0;
+		double housing_credit_reo_units = 0.0;
+		double housing_credit_reo_book_value = 0.0;
+		int housing_credit_reo_resales = 0;
+		int housing_credit_reo_auctions = 0;
+		double housing_credit_principal_created = 0.0;
+		double housing_credit_principal_paid = 0.0;
+		double housing_credit_interest_paid = 0.0;
 	};
 	// S17: cadÃªncia do agregado `labor` (semanal), POR SLOT como sempre foi.
 	// A4: um slot parado (o jogo/agendador nÃ£o constrÃ³i status todo dia) Ã©
@@ -331,6 +354,53 @@ void EconomySim::build_nations(StatusCache& cache,
 		totals.housing_metrics.push_back(ogs::housing::metrics(ws_, city_index));
 		if (ws_.housing_market) {
 			totals.housing_market_cities.push_back(city_index);
+		}
+		if (ws_.housing_credit && city_index < ws_.housing.size()) {
+			const CityHousing& house = ws_.housing[city_index];
+			totals.housing_credit_defaults += house.credit_defaults;
+			totals.housing_credit_repossessions += house.credit_repossessions;
+			totals.housing_credit_repossessed_units +=
+				house.credit_repossessed_units;
+			totals.housing_credit_reo_units +=
+				ogs::bank::reo_units_city(ws_, city_index);
+			totals.housing_credit_reo_book_value +=
+				ogs::bank::reo_book_value_city(ws_, city_index);
+			totals.housing_credit_reo_resales += house.reo_resales;
+			totals.housing_credit_reo_auctions += house.reo_auctions;
+			totals.housing_credit_principal_created +=
+				port_to_double(house.credit_principal_created);
+			totals.housing_credit_principal_paid +=
+				port_to_double(house.credit_principal_paid);
+			totals.housing_credit_interest_paid +=
+				port_to_double(house.credit_interest_paid);
+			for (int rating = 0; rating < 5; ++rating) {
+				totals.housing_credit_grants[rating] +=
+					house.credit_grants_by_rating[rating];
+			}
+			for (int reason = 0; reason < HOUSING_LOAN_REFUSAL_COUNT;
+					++reason) {
+				totals.housing_credit_refusals[reason] +=
+					house.credit_refusals[reason];
+			}
+			for (const CityHousingLoan& loan : house.housing_loans) {
+				if (loan.state == HOUSING_LOAN_REPOSSESSED) {
+					continue;
+				}
+				++totals.housing_credit_active;
+				const double principal = port_to_double(loan.principal);
+				totals.housing_credit_principal += principal;
+				totals.housing_credit_arrears +=
+					port_to_double(loan.arrears);
+				totals.housing_credit_days_sum +=
+					static_cast<double>(loan.days_overdue);
+				++totals.housing_credit_days_count;
+				totals.housing_credit_bank_exposure[loan.bank_id] +=
+					principal;
+				if (loan.stratum >= 0 && loan.stratum < kIncomeStrata) {
+					totals.housing_credit_quintil_exposure[loan.stratum] +=
+						principal;
+				}
+			}
 		}
 		++totals.city_count;
 		totals.population += city.population;
@@ -817,6 +887,69 @@ void EconomySim::build_nations(StatusCache& cache,
 			write_housing_market(nation,
 				ogs::housing::aggregate_market_metrics(ws_,
 					totals.housing_market_cities));
+		}
+		// R7.3 etapa 2: bloco `housing_credit` agregado por nacao SO com a
+		// flag ON; OFF nao cria chave alguma.
+		if (ws_.housing_credit) {
+			Dictionary credit;
+			credit["active_contracts"] = totals.housing_credit_active;
+			credit["principal_outstanding"] =
+				totals.housing_credit_principal;
+			credit["arrears_outstanding"] = totals.housing_credit_arrears;
+			credit["days_overdue_average"] =
+				totals.housing_credit_days_count > 0
+				? totals.housing_credit_days_sum
+					/ static_cast<double>(totals.housing_credit_days_count)
+				: 0.0;
+			Dictionary grants;
+			static const char* kRatingNames[5] = {
+				"A", "BBB", "BB", "B", "CCC"};
+			for (int rating = 0; rating < 5; ++rating) {
+				grants[kRatingNames[rating]] =
+					totals.housing_credit_grants[rating];
+			}
+			credit["grants_by_rating"] = grants;
+			Dictionary refusals;
+			refusals["rating"] = totals.housing_credit_refusals[
+				HOUSING_LOAN_REFUSAL_RATING];
+			refusals["entrada"] = totals.housing_credit_refusals[
+				HOUSING_LOAN_REFUSAL_DOWN_PAYMENT];
+			refusals["limite"] = totals.housing_credit_refusals[
+				HOUSING_LOAN_REFUSAL_LIMIT];
+			refusals["banco"] = totals.housing_credit_refusals[
+				HOUSING_LOAN_REFUSAL_BANK];
+			refusals["cooldown"] = totals.housing_credit_refusals[
+				HOUSING_LOAN_REFUSAL_COOLDOWN];
+			refusals["estoque"] = totals.housing_credit_refusals[
+				HOUSING_LOAN_REFUSAL_STOCK];
+			credit["refusals"] = refusals;
+			Dictionary exposure_by_bank;
+			for (const auto& row : totals.housing_credit_bank_exposure) {
+				exposure_by_bank[String(row.first.c_str())] = row.second;
+			}
+			credit["exposure_by_bank"] = exposure_by_bank;
+			Array quintil_exposure;
+			for (int s = 0; s < kIncomeStrata; ++s) {
+				quintil_exposure.append(
+					totals.housing_credit_quintil_exposure[s]);
+			}
+			credit["exposure_by_quintil"] = quintil_exposure;
+			credit["defaults"] = totals.housing_credit_defaults;
+			credit["repossessions"] = totals.housing_credit_repossessions;
+			credit["repossessed_units"] =
+				totals.housing_credit_repossessed_units;
+			credit["reo_units"] = totals.housing_credit_reo_units;
+			credit["reo_book_value"] =
+				totals.housing_credit_reo_book_value;
+			credit["reo_resales"] = totals.housing_credit_reo_resales;
+			credit["reo_auctions"] = totals.housing_credit_reo_auctions;
+			credit["credit_principal_created"] =
+				totals.housing_credit_principal_created;
+			credit["credit_principal_paid"] =
+				totals.housing_credit_principal_paid;
+			credit["credit_interest_paid"] =
+				totals.housing_credit_interest_paid;
+			nation["housing_credit"] = credit;
 		}
 		nation[k.population] = totals.population;
 		nation[k.production] = totals.production;

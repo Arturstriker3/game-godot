@@ -12,7 +12,9 @@
 #include "../../balance.h"
 #include "../../bank_crisis.h"
 #include "../../central_bank.h"
+#include "../../housing.h"
 #include "../../monetary.h"
+#include "../../sim_core.h"
 #include "../../treasury.h"
 
 #include <algorithm>
@@ -425,6 +427,274 @@ int seasonal_credit_max_per_nation_day(const WorldState& ws) {
 		: kSeasonalCreditMaxPerNationDayDefault;
 }
 
+// R7.3 (docs/economy/housing_r7.md secao 5.1): tabela declarada por rating.
+double housing_ltv_max(const std::string& rating) {
+	if (rating == "A") {
+		return 0.90;
+	}
+	if (rating == "BBB") {
+		return 0.80;
+	}
+	if (rating == "BB") {
+		return 0.70;
+	}
+	if (rating == "B") {
+		return 0.60;
+	}
+	if (rating == "CCC") {
+		return 0.40;
+	}
+	return 0.0;  // classe desconhecida: sem LTV (ausencia declarada)
+}
+
+double housing_rate_premium(const std::string& rating) {
+	if (rating == "A") {
+		return 0.00;
+	}
+	if (rating == "BBB") {
+		return 0.01;
+	}
+	if (rating == "BB") {
+		return 0.02;
+	}
+	if (rating == "B") {
+		return 0.03;
+	}
+	if (rating == "CCC") {
+		return 0.05;
+	}
+	return 0.05;
+}
+
+double housing_credit_rate(const WorldState& ws, const Bank& bank,
+		const std::string& rating) {
+	return offer_rate(ws, bank) + housing_rate_premium(rating);
+}
+
+int housing_credit_max_per_nation_day(const WorldState& ws) {
+	return ws.bank_housing_credit_max_per_nation_day > 0
+		? ws.bank_housing_credit_max_per_nation_day
+		: kHousingCreditMaxPerNationDayDefault;
+}
+
+double housing_credit_max_share_of_loans(const WorldState& ws) {
+	const double configured = ws.bank_housing_credit_max_share_of_loans;
+	return configured > 0.0 ? configured
+		: kHousingCreditMaxShareOfLoansDefault;
+}
+
+double housing_credit_exposure(const WorldState& ws,
+		const std::string& bank_id) {
+	if (bank_id.empty()) {
+		return 0.0;
+	}
+	double total = 0.0;
+	for (const CityHousing& house : ws.housing) {
+		for (const CityHousingLoan& loan : house.housing_loans) {
+			if (loan.bank_id != bank_id
+					|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
+			}
+			total += std::max(0.0, port_to_double(loan.principal));
+		}
+	}
+	return total;
+}
+
+// R7.3 etapa 3 (docs/economy/housing_r7.md secao 5.3): REO da retomada.
+void ensure_reo_shape(Bank& bank, std::size_t city_count) {
+	if (bank.reo_units.size() < city_count) {
+		const std::size_t old = bank.reo_units.size();
+		bank.reo_units.resize(city_count);
+		for (std::size_t i = old; i < city_count; ++i) {
+			bank.reo_units[i].fill(0.0);
+		}
+	}
+	if (bank.reo_since_day.size() < city_count) {
+		const std::size_t old = bank.reo_since_day.size();
+		bank.reo_since_day.resize(city_count);
+		for (std::size_t i = old; i < city_count; ++i) {
+			bank.reo_since_day[i].fill(-1);
+		}
+	}
+}
+
+namespace {
+
+double bank_reo_total_units(const Bank& bank) {
+	double total = 0.0;
+	for (const auto& row : bank.reo_units) {
+		for (const double units : row) {
+			total += std::max(0.0, units);
+		}
+	}
+	return total;
+}
+
+double bank_reo_city_units(const Bank& bank, std::size_t city_index) {
+	if (city_index >= bank.reo_units.size()) {
+		return 0.0;
+	}
+	double total = 0.0;
+	for (const double units : bank.reo_units[city_index]) {
+		total += std::max(0.0, units);
+	}
+	return total;
+}
+
+}  // namespace
+
+void transfer_reo(Bank& from, Bank& to) {
+	if (&from == &to) {
+		return;
+	}
+	const std::size_t city_count = std::max(from.reo_units.size(),
+		from.reo_since_day.size());
+	if (city_count == 0) {
+		from.reo_book_value = Money{};
+		return;
+	}
+	ensure_reo_shape(to, city_count);
+	for (std::size_t city_index = 0; city_index < city_count;
+			++city_index) {
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			const double units = city_index < from.reo_units.size()
+				? std::max(0.0, from.reo_units[city_index][tier]) : 0.0;
+			if (units <= 1e-12) {
+				continue;
+			}
+			const double existing = std::max(0.0,
+				to.reo_units[city_index][tier]);
+			const int from_since =
+				city_index < from.reo_since_day.size()
+				? from.reo_since_day[city_index][tier] : -1;
+			if (existing <= 1e-9) {
+				to.reo_since_day[city_index][tier] = from_since;
+			} else if (from_since >= 0) {
+				const int current = to.reo_since_day[city_index][tier];
+				to.reo_since_day[city_index][tier] = current < 0
+					? from_since : std::min(current, from_since);
+			}
+			to.reo_units[city_index][tier] = existing + units;
+			from.reo_units[city_index][tier] = 0.0;
+			from.reo_since_day[city_index][tier] = -1;
+		}
+	}
+	to.reo_book_value += from.reo_book_value;
+	from.reo_book_value = Money{};
+}
+
+Bank* reo_holder(WorldState& ws, std::size_t city_index, int tier) {
+	if (tier < 0 || tier >= TIER_COUNT) {
+		return nullptr;
+	}
+	for (auto& row : ws.banks) {
+		Bank& bank = row.second;
+		if (!bank.absorbed_into.empty()) {
+			continue;
+		}
+		// Banco liquidado sem sucessor (deserto): o REO nao some e continua
+		// acessivel enquanto houver unidade; casca sem REO segue ignorada.
+		if (bank.name_status == "none" && bank_reo_total_units(bank) <= 1e-12) {
+			continue;
+		}
+		if (city_index >= bank.reo_units.size()) {
+			continue;
+		}
+		if (bank.reo_units[city_index][tier] + 1e-9
+				< kHousingDrySaleUnits) {
+			continue;
+		}
+		return &bank;
+	}
+	return nullptr;
+}
+
+const Bank* reo_holder(const WorldState& ws, std::size_t city_index,
+		int tier) {
+	if (tier < 0 || tier >= TIER_COUNT) {
+		return nullptr;
+	}
+	for (const auto& row : ws.banks) {
+		const Bank& bank = row.second;
+		if (!bank.absorbed_into.empty()) {
+			continue;
+		}
+		if (bank.name_status == "none" && bank_reo_total_units(bank) <= 1e-12) {
+			continue;
+		}
+		if (city_index >= bank.reo_units.size()) {
+			continue;
+		}
+		if (bank.reo_units[city_index][tier] + 1e-9
+				< kHousingDrySaleUnits) {
+			continue;
+		}
+		return &bank;
+	}
+	return nullptr;
+}
+
+Money release_reo(Bank& bank, std::size_t city_index, int tier,
+		double units) {
+	if (tier < 0 || tier >= TIER_COUNT
+			|| city_index >= bank.reo_units.size()
+			|| city_index >= bank.reo_since_day.size()) {
+		return Money{};
+	}
+	const double have = std::max(0.0, bank.reo_units[city_index][tier]);
+	const double take = std::clamp(units, 0.0, have);
+	if (take <= 1e-12) {
+		return Money{};
+	}
+	const double total_units = bank_reo_total_units(bank);
+	Money delta{};
+	if (bank.reo_book_value.ticks > 0 && total_units > 1e-12) {
+		if (take + 1e-9 >= total_units) {
+			delta = bank.reo_book_value;
+		} else {
+			delta = port_to_money(port_to_double(bank.reo_book_value)
+				* take / total_units);
+		}
+		if (delta.ticks > bank.reo_book_value.ticks) {
+			delta = bank.reo_book_value;
+		}
+		bank.reo_book_value -= delta;
+		if (bank.reo_book_value.ticks < 0) {
+			bank.reo_book_value = Money{};
+		}
+	}
+	bank.reo_units[city_index][tier] = std::max(0.0, have - take);
+	if (bank.reo_units[city_index][tier] <= 1e-9) {
+		bank.reo_units[city_index][tier] = 0.0;
+		bank.reo_since_day[city_index][tier] = -1;
+	}
+	return delta;
+}
+
+double reo_units_city(const WorldState& ws, std::size_t city_index) {
+	double total = 0.0;
+	for (const auto& row : ws.banks) {
+		total += bank_reo_city_units(row.second, city_index);
+	}
+	return total;
+}
+
+double reo_book_value_city(const WorldState& ws, std::size_t city_index) {
+	double total = 0.0;
+	for (const auto& row : ws.banks) {
+		const Bank& bank = row.second;
+		const double city_units = bank_reo_city_units(bank, city_index);
+		const double all_units = bank_reo_total_units(bank);
+		if (city_units <= 1e-12 || all_units <= 1e-12) {
+			continue;
+		}
+		total += port_to_double(bank.reo_book_value)
+			* (city_units / all_units);
+	}
+	return total;
+}
+
 const char* reopen_credit_refusal_reason(const std::string& error) {
 	// §12.3.9 (R6-diag): as mensagens abaixo sao as EXATAS do `lend` (este TU).
 	// O portao de reabertura colapsava todas em "banco"; separa-las revela se a
@@ -761,6 +1031,411 @@ bool lend_city(WorldState& ws, const std::string& city_id, double amount,
 		*out_amount = granted_units;
 	}
 	return true;
+}
+
+bool lend_housing(WorldState& ws, const std::string& nation, Money amount,
+		Money* out_money, std::string* out_bank_id, std::string* error) {
+	if (out_money != nullptr) {
+		*out_money = Money{};
+	}
+	if (out_bank_id != nullptr) {
+		out_bank_id->clear();
+	}
+	if (error != nullptr) {
+		error->clear();
+	}
+	const Policy pol = effective_policy(ws);
+	if (!pol.enabled) {
+		if (error != nullptr) {
+			*error = "credito desligado";
+		}
+		return false;
+	}
+	if (amount.ticks <= 0) {
+		if (error != nullptr) {
+			*error = "valor invalido";
+		}
+		return false;
+	}
+	// E3: banco presente nao absorvido com capacidade nova positiva, pela
+	// MESMA competicao do credito (menor offer_rate com capacidade; desempate
+	// por capacidade e id).
+	Bank* bank = choose_credit_bank(ws, nation);
+	if (bank == nullptr) {
+		bool any_present = false;
+		for (const auto& row : ws.banks) {
+			const Bank& row_bank = row.second;
+			if (row_bank.nation == nation
+					&& credit_bank_present(row_bank)) {
+				any_present = true;
+				break;
+			}
+		}
+		if (error != nullptr) {
+			*error = any_present ? "sem capacidade de credito"
+				: "nacao sem banco";
+		}
+		return false;
+	}
+	const double wanted_units = port_to_double(amount);
+	// C6: banco abaixo do indice minimo corta credito novo; o contrato
+	// hipotecario e' tudo-ou-nada (nao se financia meia unidade).
+	const double tightening = bank_crisis::credit_factor(ws, *bank);
+	const double room = std::min(wanted_units,
+		std::max(0.0, capacity(ws, *bank)))
+		* std::clamp(tightening, 0.0, 1.0);
+	if (room + 1e-9 < wanted_units) {
+		if (error != nullptr) {
+			*error = room <= 1e-9 ? "credito cortado pelo capital do banco"
+				: "abaixo do minimo (tudo ou nada)";
+		}
+		return false;
+	}
+	// E8: exposicao hipotecaria por banco <= share declarada da carteira
+	// `bank.loans` (apos a concessao: (exposicao + novo) <= share*(loans+novo)).
+	const double share = housing_credit_max_share_of_loans(ws);
+	const double exposure = housing_credit_exposure(ws, bank->id);
+	const double loans_now = std::max(0.0, port_to_double(bank->loans));
+	if (exposure + wanted_units
+			> share * (loans_now + wanted_units) + 1e-9) {
+		if (error != nullptr) {
+			*error = "limite de exposicao hipotecaria";
+		}
+		return false;
+	}
+	// Dinheiro BANCARIO: o banco cria o deposito do tomador (M1), nao M0.
+	// Um unico `Money` (ticks) alimenta ativo (loans), passivo (deposits) e
+	// a perna que o chamador paga ao vendedor.
+	bank->loans += amount;
+	bank->deposits += amount;
+	bank->loans_count += 1;
+	if (out_money != nullptr) {
+		*out_money = amount;
+	}
+	if (out_bank_id != nullptr) {
+		*out_bank_id = bank->id;
+	}
+	return true;
+}
+
+int originate_housing_month(WorldState& ws, SimCore& core,
+		std::size_t city_index) {
+	if (!ws.housing_credit) {
+		return 0;  // E1: OFF nao muda nenhum fluxo (bit a bit)
+	}
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return 0;  // sem dado urbano: ausencia explicita
+	}
+	City& city = ws.cities[city_index];
+	CityHousing& house = ws.housing[city_index];
+	Pop& pop = city.pop;
+	double stock_total = 0.0;
+	for (int density = 0; density < DENSITY_COUNT; ++density) {
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			stock_total += std::max(0.0, house.units[density][tier]);
+		}
+	}
+	if (stock_total <= 0.0) {
+		return 0;
+	}
+	housing::ensure_owner_units(house);
+	const housing::HousingMarketMetrics market =
+		housing::market_metrics(ws, city_index);
+	if (!market.valid) {
+		return 0;  // sem preco derivado da secao 4.2: nao se inventa preco
+	}
+	double people_total = 0.0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		people_total += std::max(0.0, pop.stratum_people[s]);
+	}
+	if (people_total <= 1e-9) {
+		return 0;
+	}
+	const Policy pol = effective_policy(ws);
+	const int nation_cap = housing_credit_max_per_nation_day(ws);
+	int granted = 0;
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		const double tenure_rent =
+			std::clamp(pop.stratum_tenure[s][TENURE_RENT], 0.0, 1.0);
+		if (tenure_rent <= 1e-9) {
+			continue;  // so quem aluga compra (sem segunda casa)
+		}
+		if (std::max(0.0, pop.stratum_people[s]) <= 1e-9) {
+			continue;
+		}
+		if (house.last_purchase_day[s] == ws.day) {
+			continue;  // uma unidade por comprador-por-mes
+		}
+		// E2/E3: credito ligado e banco presente com capacidade.
+		if (!pol.enabled) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_BANK];
+			continue;
+		}
+		Bank* bank = choose_credit_bank(ws, city.nation);
+		if (bank == nullptr) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_BANK];
+			continue;
+		}
+		// E4: rating deterministico do quintil (qualquer classe A..CCC).
+		const housing::CreditRating rating =
+			housing::credit_rating(ws, core, city_index, s);
+		if (!rating.valid) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_RATING];
+			continue;
+		}
+		const double ltv = housing_ltv_max(rating.rating);
+		if (ltv <= 0.0) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_RATING];
+			continue;
+		}
+		// E5: unidade FIRM a venda no tier alvo e preco valido.
+		const int tier = std::clamp(kHousingTierOfQuintil[s], 0,
+			TIER_COUNT - 1);
+		if (house.owner_units[tier][OWNER_FIRM] + 1e-9
+				< kHousingDrySaleUnits) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_STOCK];
+			continue;
+		}
+		const double price = std::max(0.0, market.price[tier]);
+		const Money price_money = port_to_money(price);
+		if (price <= 1e-9 || price_money.ticks <= 0) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_STOCK];
+			continue;
+		}
+		// Valor da operacao, entrada e principal quantizados UMA vez cada.
+		const double value = kHousingDrySaleUnits * price;
+		const Money principal_money = port_to_money(value * ltv);
+		const Money down_money = port_to_money(value * (1.0 - ltv));
+		if (principal_money.ticks <= 0 || down_money.ticks < 0) {
+			continue;
+		}
+		// E6: entrada disponivel acima do colchao/reserva sem tocar a reserva.
+		const Money cushion_money = port_to_money(
+			housing::household_cushion_target(ws, core, city_index, s));
+		const Money savings = std::max(Money{}, pop.stratum_savings[s]);
+		if (savings < down_money
+				|| savings - down_money < cushion_money) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_DOWN_PAYMENT];
+			continue;
+		}
+		// E7: sem inadimplencia ativa (debt/arrears zero) e fora do cooldown.
+		bool delinquent = false;
+		for (const CityHousingLoan& loan : house.housing_loans) {
+			if (loan.stratum != s
+					|| loan.state == HOUSING_LOAN_REPOSSESSED) {
+				continue;
+			}
+			if (loan.state != HOUSING_LOAN_ACTIVE
+					|| loan.arrears.ticks > 0 || loan.days_overdue > 0) {
+				delinquent = true;
+				break;
+			}
+		}
+		const int default_day = house.credit_default_day[s];
+		const bool in_cooldown = default_day >= 0
+			&& ws.day < default_day + kMortgageDefaultCooldownDays;
+		if (std::max(Money{}, pop.stratum_debt[s]).ticks > 0
+				|| delinquent || in_cooldown) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_COOLDOWN];
+			continue;
+		}
+		// E8: cap anti-explosao por nacao/dia (soma das cidades da nacao).
+		int used_today = 0;
+		for (std::size_t j = 0;
+				j < ws.cities.size() && j < ws.housing.size(); ++j) {
+			if (ws.cities[j].nation != city.nation) {
+				continue;
+			}
+			if (ws.housing[j].credit_day == ws.day) {
+				used_today += ws.housing[j].credit_today;
+			}
+		}
+		if (used_today >= nation_cap) {
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_LIMIT];
+			continue;
+		}
+		// Origem pelo MESMO modulo de credito: banco escolhido acima, M1
+		// criado e devolvido no MESMO `Money` que vai ao vendedor.
+		Money disbursed{};
+		std::string bank_id;
+		std::string error;
+		if (!lend_housing(ws, city.nation, principal_money, &disbursed,
+				&bank_id, &error)) {
+			if (error.rfind("limite", 0) == 0) {
+				++house.credit_refusals[HOUSING_LOAN_REFUSAL_LIMIT];
+			} else {
+				++house.credit_refusals[HOUSING_LOAN_REFUSAL_BANK];
+			}
+			continue;
+		}
+		if (disbursed != principal_money) {
+			// Defensivo: lend_housing e' tudo-ou-nada; nao deveria divergir.
+			++house.credit_refusals[HOUSING_LOAN_REFUSAL_BANK];
+			continue;
+		}
+		const Bank* creditor = find_id(ws, bank_id);
+		if (creditor == nullptr) {
+			creditor = bank;
+		}
+		const double rate = housing_credit_rate(ws, *creditor,
+			rating.rating);
+		// R7.3 etapa 3: se ha REO do banco no tier alvo, a venda e' do banco
+		// (entrada e principal pagam bank.cash); senao o pool de firmas e' o
+		// vendedor como na etapa 2.
+		Bank* reo_seller = reo_holder(ws, city_index, tier);
+		// Entrada: stratum_savings -> vendedor pelo MESMO `Money` nas duas
+		// pontas (soma-zero em ticks).
+		pop.stratum_savings[s] = pop.stratum_savings[s] - down_money;
+		pop.savings = household_savings_sum(pop);
+		if (reo_seller != nullptr) {
+			reo_seller->cash += down_money;
+			house.reo_sale_proceeds += down_money;
+		} else {
+			city.firm_receive_money(down_money);
+		}
+		// Principal M1 criado pelo banco -> vendedor pelo MESMO `Money`.
+		if (reo_seller != nullptr) {
+			reo_seller->cash += disbursed;
+			house.reo_sale_proceeds += disbursed;
+			house.reo_resales += 1;
+		} else {
+			city.firm_receive_money(disbursed);
+		}
+		ws.bank_money_today += port_to_double(disbursed);
+		// Contrato aditivo por cidade (id deterministico).
+		CityHousingLoan loan;
+		loan.id = "HMG-" + city.id + "-" + std::to_string(s) + "-"
+			+ std::to_string(ws.day);
+		loan.bank_id = bank_id;
+		loan.stratum = s;
+		loan.tier = tier;
+		loan.density = 0;
+		{
+			double best_units = -1.0;
+			for (int density = 0; density < DENSITY_COUNT; ++density) {
+				const double units = std::max(0.0,
+					house.units[density][tier]);
+				if (units > best_units + 1e-12) {
+					best_units = units;
+					loan.density = density;
+				}
+			}
+		}
+		loan.units = kHousingDrySaleUnits;
+		loan.principal = disbursed;
+		loan.arrears = Money{};
+		loan.rate = rate;
+		loan.term_days = kMortgageTermDays;
+		loan.days_overdue = 0;
+		loan.state = HOUSING_LOAN_ACTIVE;
+		loan.interest_carry = 0;
+		const auto pos = std::lower_bound(house.housing_loans.begin(),
+			house.housing_loans.end(), loan.id,
+			[](const CityHousingLoan& item, const std::string& id) {
+				return item.id < id;
+			});
+		house.housing_loans.insert(pos, loan);
+		// Lado tomador: stratum_debt soma o saldo hipotecario do quintil.
+		pop.stratum_debt[s] += disbursed;
+		// Posse/tenure coerentes com a venda FIRM -> HOUSEHOLD (secao 4.3).
+		housing::apply_sale_transfer(ws, city_index, s, tier,
+			kHousingDrySaleUnits);
+		if (reo_seller != nullptr) {
+			release_reo(*reo_seller, city_index, tier,
+				kHousingDrySaleUnits);
+		}
+		house.last_purchase_day[s] = ws.day;
+		const int rating_index = rating.rating == "A" ? 0
+			: rating.rating == "BBB" ? 1
+			: rating.rating == "BB" ? 2
+			: rating.rating == "B" ? 3 : 4;
+		++house.credit_grants_by_rating[rating_index];
+		house.credit_down_payments += down_money;
+		house.credit_principal_created += disbursed;
+		if (house.credit_day != ws.day) {
+			house.credit_day = ws.day;
+			house.credit_today = 0;
+		}
+		++house.credit_today;
+		++granted;
+	}
+	return granted;
+}
+
+int auction_reo_month(WorldState& ws, SimCore& core,
+		std::size_t city_index) {
+	(void)core;
+	if (!ws.housing_credit) {
+		return 0;  // OFF: nenhum fluxo muda (bit a bit)
+	}
+	if (city_index >= ws.cities.size()
+			|| city_index >= ws.housing.size()) {
+		return 0;
+	}
+	City& city = ws.cities[city_index];
+	CityHousing& house = ws.housing[city_index];
+	const housing::HousingMarketMetrics market =
+		housing::market_metrics(ws, city_index);
+	if (!market.valid) {
+		return 0;  // sem preco derivado: nao se inventa preco de leilao
+	}
+	const double discount = std::clamp(ws.crisis.auction_discount, 0.0, 1.0);
+	int auctioned = 0;
+	for (auto& row : ws.banks) {
+		Bank& bank = row.second;
+		if (!bank.absorbed_into.empty()) {
+			continue;
+		}
+		if (bank.name_status == "none"
+				&& bank_reo_total_units(bank) <= 1e-12) {
+			continue;
+		}
+		if (city_index >= bank.reo_units.size()
+				|| city_index >= bank.reo_since_day.size()) {
+			continue;
+		}
+		for (int tier = 0; tier < TIER_COUNT; ++tier) {
+			const double have = std::max(0.0,
+				bank.reo_units[city_index][tier]);
+			if (have + 1e-9 < kHousingDrySaleUnits) {
+				continue;
+			}
+			const int since = bank.reo_since_day[city_index][tier];
+			if (since < 0 || ws.day - since < kReoHoldingDays) {
+				continue;
+			}
+			const double price = std::max(0.0, market.price[tier])
+				* (1.0 - discount);
+			const Money price_money = port_to_money(price);
+			if (price <= 1e-9 || price_money.ticks <= 0) {
+				continue;
+			}
+			// Comprador institucional: pool de firmas da cidade, que precisa
+			// ter caixa (o modelo nao cria comprador sem dinheiro; sem
+			// liquidez o leilao fica para o proximo fechamento).
+			if (city.firm_liquidity() + 1e-9
+					< port_to_double(price_money)) {
+				continue;
+			}
+			const double paid_units = city.firm_pay(
+				port_to_double(price_money), City::kR1Invest);
+			Money paid = port_to_money_floor(paid_units);
+			const double leftover = paid_units - port_to_double(paid);
+			if (leftover > 0.0) {
+				city.firm_receive(leftover);
+			}
+			if (paid.ticks <= 0) {
+				continue;
+			}
+			bank.cash += paid;
+			house.reo_sale_proceeds += paid;
+			house.reo_auctions += 1;
+			release_reo(bank, city_index, tier, kHousingDrySaleUnits);
+			++auctioned;
+		}
+	}
+	return auctioned;
 }
 
 Money receive_harvest_interest(WorldState& ws, const std::string& nation,

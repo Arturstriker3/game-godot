@@ -192,6 +192,19 @@
     {"path": "groups[*].credit_season_total", "role": "stat", "storage": "ticks"},
     {"path": "groups[*].credit_season_outstanding", "role": "stat", "storage": "ticks"},
     {"path": "groups[*].credit_season_today", "role": "stat", "storage": "ticks"},
-    {"path": "cities[*].agri_seasonal_credit_room[*].room", "role": "stat", "storage": "ticks"}
+    {"path": "cities[*].agri_seasonal_credit_room[*].room", "role": "stat", "storage": "ticks"},
+    {"path": "housing[*].dry_sale_value", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].rent_redirected", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].loans[*].principal", "role": "obligation", "storage": "ticks"},
+    {"path": "housing[*].loans[*].arrears", "role": "obligation", "storage": "ticks"},
+    {"path": "housing[*].loans[*].interest_carry", "role": "carry", "storage": "integer", "why": "carry"},
+    {"path": "housing[*].credit_down_payments", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].credit_principal_created", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].credit_interest_paid", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].credit_principal_paid", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].credit_arrears_added", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].reo_rent_to_bank", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "housing[*].reo_sale_proceeds", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "banks.banks.*.reo_book_value", "role": "stat", "storage": "ticks", "why": "report"}
   ]
 }
