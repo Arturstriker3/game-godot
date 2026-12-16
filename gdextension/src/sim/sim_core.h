@@ -1443,6 +1443,15 @@ public:
 	// Aplica um retrato salvo, revertendo o tick corrompido.
 	void restore_state(const Snapshot& in);
 
+	// D-154 (diagnostico/teste): liquida um embarque isolado com os mesmos
+	// parametros do caminho real (cobre o clamp do settle FirmOnly pre-pago).
+	ArbShipmentResult settle_shipment_for_test(int product, int buyer_index,
+			int seller_index, const ArbOffer& offer, double amount,
+			int seller_port, int buyer_port, const ShipmentParams& params) {
+		return settle_shipment(product, buyer_index, seller_index, offer,
+			amount, seller_port, buyer_port, params);
+	}
+
 	// §17.16 (diagnostico/teste, somente leitura): demanda postada do dia e
 	// demanda derivada da agricultura, ambas cidade x produto.
 	std::vector<double> city_input_demand_for_diag() const {

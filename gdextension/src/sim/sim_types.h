@@ -3879,6 +3879,11 @@ inline Money region_savings_sum(const Region& region) {
 		// (obra concluída) e o próprio caixa; desfazer o tick desfaz isso.
 		std::vector<CityLand> land;
 		std::vector<CityGov> city_gov;
+		// R7.3 (D-154): estoque/contratos de moradia. O serviço hipotecário
+		// (`bank_period.cpp`) altera `CityHousingLoan.principal/arrears` junto
+		// com o banco; reverter o dia tem de devolver o `housing` junto ou o
+		// `balance::ledger` acusa descasamento de claims.
+		std::vector<CityHousing> housing;
 		// G2: armazéns agregados (reserva do governo + estoque privado). A
 		// reversão de um tick corrompido também desfaz compra/liberação/colheita.
 		std::vector<StorageSite> storage_sites;

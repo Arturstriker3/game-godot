@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cmath>
+#include <cstdio>
 
 namespace ogs {
 
@@ -249,7 +250,18 @@ void SimCore::consume_government(City& city,
 		// pagamento parcial sai dele; a quantidade acompanha o efetivo para
 		// conservar bens == dinheiro.
 		const double paid = treasury::take_budget(city, quantity * price);
-		quantity = paid / price;
+		// D-154: o pagamento em ticks pode arredondar para cima e pedir mais
+		// quantidade que o estoque vivo; o clamp fecha o residuo negativo
+		// (familia do `flour` no settle / `FRA-PAR paper`).
+		const double reconciled = paid / price;
+		quantity = std::min(std::max(0.0, market.stock), reconciled);
+		if (reconciled > quantity + 1e-12) {
+			std::fprintf(stdout,
+				"[stock-clamp] site=consume_government day=%d city=%s"
+				" product=%d stock=%.12g reconciled=%.12g excess_t=%.12g\n",
+				ws_.day, city.id.c_str(), product, market.stock, reconciled,
+				reconciled - quantity);
+		}
 		if (quantity <= 0.0) {
 			continue;
 		}
