@@ -422,6 +422,12 @@ var _fleet_freight_set := false
 # ganha o diagnostico somente leitura `fleet_acquisition_diag`.
 var _fleet_acquisition_on := false
 var _fleet_acquisition_set := false
+# R8.5 etapa 1 da instrucao (rework.fleet_replacement_signal): sinal de
+# demanda de reposicao da frota no potential_demand da industria (exige
+# fleet_acquisition ON; o loader recusa sem ela). `--fleet-replacement-signal=0/1`
+# / OGS_C1_FLEET_REPLACEMENT_SIGNAL; default do rework.json.
+var _fleet_replacement_signal_on := false
+var _fleet_replacement_signal_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -883,6 +889,10 @@ func _init() -> void:
 		_fleet_acquisition_on = \
 			OS.get_environment("OGS_C1_FLEET_ACQUISITION") != "0"
 		_fleet_acquisition_set = true
+	if OS.get_environment("OGS_C1_FLEET_REPLACEMENT_SIGNAL") != "":
+		_fleet_replacement_signal_on = \
+			OS.get_environment("OGS_C1_FLEET_REPLACEMENT_SIGNAL") != "0"
+		_fleet_replacement_signal_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1243,6 +1253,13 @@ func _init() -> void:
 		elif arg == "--fleet-acquisition":
 			_fleet_acquisition_on = true
 			_fleet_acquisition_set = true
+		elif arg.begins_with("--fleet-replacement-signal="):
+			_fleet_replacement_signal_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_fleet_replacement_signal_set = true
+		elif arg == "--fleet-replacement-signal":
+			_fleet_replacement_signal_on = true
+			_fleet_replacement_signal_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2122,6 +2139,11 @@ func _make_world() -> Object:
 			# grupo dono (exige fleet_entities E fleet_freight ON).
 			if _fleet_acquisition_set:
 				rework_params["fleet_acquisition"] = _fleet_acquisition_on
+			# R8.5 etapa 1 da instrucao: sinal de demanda de reposicao da
+			# frota no potential_demand (exige fleet_acquisition ON).
+			if _fleet_replacement_signal_set:
+				rework_params["fleet_replacement_signal"] = \
+					_fleet_replacement_signal_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
