@@ -875,17 +875,21 @@ double SimCore::fleet_vehicle_anchor_price(const std::string& nation,
 	return found ? best : 0.0;
 }
 
-double SimCore::fleet_capex_reserve_need_for_group(
-		const std::string& group_id) {
-	// R8.4 etapa 1: baixas do mes x preco-ancora do veiculo por modal, no
-	// pool do grupo. Zera o contador mensal dos pools do grupo consumido.
+std::unordered_map<std::string, double>
+SimCore::fleet_capex_reserve_targets_by_group() const {
+	// R8.4 iteracao 2: ALVO diario da reserva por grupo dono = baixas do mes
+	// anterior x preco-ancora por modal (rolling). No 1o mes (dia <= 30) usa
+	// as baixas do mes corrente ate aqui ou, antes do atrito mensal, a
+	// estimativa pelo wear declarada (`veiculos * kFleetAttritionMonth`).
+	// Sem vendedor/estoque para o preco-ancora o alvo e' 0 (I6). Nao move
+	// dinheiro nem altera estado; determinista pela ordem dos pools.
+	std::unordered_map<std::string, double> targets;
 	if (!ws_.fleet_acquisition || !ws_.fleet_entities
-			|| group_id.empty() || ws_.fleet_pools.empty()) {
-		return 0.0;
+			|| ws_.fleet_pools.empty()) {
+		return targets;
 	}
-	double need = 0.0;
-	for (FleetEntity& pool : ws_.fleet_pools) {
-		if (pool.owner_group_id != group_id) {
+	for (const FleetEntity& pool : ws_.fleet_pools) {
+		if (pool.owner_group_id.empty()) {
 			continue;
 		}
 		int modal = -1;
@@ -896,17 +900,41 @@ double SimCore::fleet_capex_reserve_need_for_group(
 		} else if (pool.modal == "plane") {
 			modal = 2;
 		}
-		const double baixas = std::max(0.0, pool.month_baixas);
-		pool.month_baixas = 0.0;
-		if (modal < 0 || baixas <= 1e-12) {
+		if (modal < 0) {
+			continue;
+		}
+		double baixas = 0.0;
+		if (ws_.day <= 30) {
+			const double current = std::max(0.0, pool.month_baixas);
+			baixas = current > 1e-12
+				? current
+				: std::max(0.0, pool.vehicles) * kFleetAttritionMonth;
+		} else {
+			baixas = std::max(0.0, pool.prev_month_baixas);
+		}
+		if (baixas <= 1e-12) {
 			continue;
 		}
 		const double anchor = fleet_vehicle_anchor_price(pool.nation, modal);
-		if (anchor > 0.0) {
-			need += baixas * anchor;
+		if (anchor <= 0.0) {
+			continue;
 		}
+		targets[pool.owner_group_id] += baixas * anchor;
 	}
-	return need;
+	return targets;
+}
+
+void SimCore::fleet_capex_reserve_advance_month() {
+	// R8.4 iteracao 2: na virada do mes (dia multiplo de 30 + 1) o mes
+	// corrente vira "mes anterior" e o contador corrente zera. So' leitura/
+	// escrita de contadores fisicos; nenhum fluxo de dinheiro.
+	if (!ws_.fleet_acquisition || !ws_.fleet_entities) {
+		return;
+	}
+	for (FleetEntity& pool : ws_.fleet_pools) {
+		pool.prev_month_baixas = std::max(0.0, pool.month_baixas);
+		pool.month_baixas = 0.0;
+	}
 }
 
 void SimCore::fleet_acquisition_step() {

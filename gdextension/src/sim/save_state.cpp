@@ -928,6 +928,7 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			}
 			if (ws.fleet_acquisition) {
 				entry["month_baixas"] = entity.month_baixas;
+				entry["prev_month_baixas"] = entity.prev_month_baixas;
 			}
 			pools.append(entry);
 		}
@@ -2983,6 +2984,11 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			if (ws.fleet_acquisition && entry.has("month_baixas")) {
 				entity.month_baixas = safe_nonneg(
 					double(entry.get("month_baixas", 0.0)));
+			}
+			entity.prev_month_baixas = 0.0;
+			if (ws.fleet_acquisition && entry.has("prev_month_baixas")) {
+				entity.prev_month_baixas = safe_nonneg(
+					double(entry.get("prev_month_baixas", 0.0)));
 			}
 			ws.fleet_pools.push_back(std::move(entity));
 		}

@@ -1370,10 +1370,12 @@ struct WorldState;
 		// `fleet_entities[*].freight_total`/`freight_today` (so' com ON).
 		Money freight_total = Money{};
 		Money freight_today = Money{};
-		// R8.4 etapa 1 (rework.fleet_acquisition): veiculos baixados pelo
-		// atrito mensal desde o ultimo fechamento mensal do grupo (unidade
-		// fisica, nao monetaria; so' serializado com ON).
+		// R8.4 iteracao 2 (rework.fleet_acquisition): veiculos baixados pelo
+		// atrito mensal no mes corrente (unidade fisica, nao monetaria; so'
+		// serializado com ON). `prev_month_baixas` guarda as baixas do mes
+		// anterior (alvo rolling da reserva diaria).
 		double month_baixas = 0.0;
+		double prev_month_baixas = 0.0;
 	};
 
 	// F5: moeda de uma nação. `rate` = valor em âncora (XGS) de 1 unidade
@@ -1463,13 +1465,14 @@ struct WorldState;
 		// dono paga do caixa do grupo (folha nominal
 		// `groups[*].fleet_capex_total`, ticks; so' com ON).
 		Money fleet_capex_total = Money{};
-		// R8.4 etapa 1 (rework.fleet_acquisition): reserva de capex designada
-		// dentro de `cash` no fechamento mensal (folha nominal
+		// R8.4 iteracao 2 (rework.fleet_acquisition): reserva de capex designada
+		// dentro de `cash` no fiscal DIARIO (folha nominal
 		// `groups[*].fleet_capex_reserve`, ticks; so' com ON). Reter so'
 		// marca destinacao; gastar usa `pay_cash_money` (mesma porta da compra).
 		Money fleet_capex_reserve = Money{};
-		// R8.4 etapa 1: `profit_total` de referencia do ultimo fechamento
-		// mensal (lucro do mes = `profit_total - fleet_month_profit_base`).
+		// R8.4 iteracao 2: `profit_total` de referencia do fechamento fiscal
+		// do DIA anterior (lucro do dia = `profit_total - base`; a chave de
+		// save mantem o nome `fleet_month_profit_base` do v54).
 		double fleet_month_profit_base = 0.0;
 		bool state_owned = false;
 		std::map<std::string, double> profit_by_host;

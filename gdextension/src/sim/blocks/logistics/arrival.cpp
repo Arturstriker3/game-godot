@@ -78,6 +78,11 @@ void SimCore::phase_fleet() {
 	if (ws_.fleet_entities && ws_.fleet_pools.empty()) {
 		init_fleet_entities();
 	}
+	// R8.4 iteracao 2: virada do mes (dia 31, 61, 91...) rola as baixas do
+	// mes corrente para o alvo rolling da reserva diaria de capex.
+	if (ws_.fleet_acquisition && ws_.day > 1 && ws_.day % 30 == 1) {
+		fleet_capex_reserve_advance_month();
+	}
 	if (ws_.day % 30 == 0) {
 		// Manutenção mensal: peças, saúde e atrito; depois a reposição do
 		// governo. Usa a fila do dia anterior (antes do reset abaixo).
@@ -108,9 +113,9 @@ void SimCore::phase_fleet() {
 				}
 			}
 			// Atrito: acidentes/obsolescência consomem 0,2% da frota por mês.
-			// R8.4 etapa 1: com a aquisicao ON, registra as baixas do mes por
-			// pool (o pool espelha o agregado antes do sync desta fase) para
-			// a reserva de capex do fechamento mensal do grupo.
+			// R8.4 iteracao 2: com a aquisicao ON, registra as baixas do mes
+			// corrente por pool (o pool espelha o agregado antes do sync
+			// desta fase) para o alvo rolling da reserva diaria de capex.
 			if (ws_.fleet_acquisition && ws_.fleet_entities) {
 				for (FleetEntity& pool : ws_.fleet_pools) {
 					if (pool.nation != nation) {

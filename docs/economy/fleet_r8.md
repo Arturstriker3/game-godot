@@ -703,31 +703,61 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
     HEAD; a equivalencia do caminho OFF e' sustentada pelo OFF 10 d
     (`r83_off10`) identico aos pins da main.
 
-### R8.4 etapa 1 da instrucao (decisao do dono 16/12/2026): reserva de capex da frota no fechamento mensal do grupo
+### R8.4 reserva de capex da frota no grupo dono (decisao do dono 16/12/2026; iteracao 2 DIARIA)
 
-- **Ponto/cadencia:** no fechamento MENSAL do grupo (dia > 0 multiplo de 30),
-  no MESMO ponto fiscal/dividendos (`phase_fiscal`, ANTES do dividendo do
-  grupo). Mesma flag `rework.fleet_acquisition` (default false, exige
-  `fleet_entities`+`fleet_freight`); OFF bit a bit igual ao caminho anterior.
-- **Valor retido:** `reserva_pedida = soma(baixas_do_mes[modal] x
-  preco_ancora[modal])`, com `baixas_do_mes` = atrito mensal aplicado aos pools
-  do grupo dono (`kFleetAttritionMonth`) e `preco_ancora` = menor
-  `market.price * competitiveness(nacao)` entre as cidades vendedoras do bem
-  do modal (mesma porta/preco-ancora da compra R8.3: `truck`/`cargo_ship`/
-  `cargo_plane`; ausencia de vendedor = preco 0, I6). Teto nomeado
-  `kFleetCapexReserveShareMax = 0.20` do lucro do mes do grupo
-  (`profit_total - base_do_ultimo_fechamento`) e do caixa disponivel livre do
-  dia (nao designa caixa que nao existe).
-- **Campo/contabilidade:** `Group::fleet_capex_reserve` (`Money`, ticks; folha
-  nominal `groups[*].fleet_capex_reserve` no manifesto, role=stat); save v54
-  aditivo so com ON (campo + base do lucro do mes em `groups[*]` + baixas do
-  mes por pool em `fleet_entities[*]`). Reter so marca destinacao (soma-zero,
-  nao cria caixa novo: dinheiro segue em `group.cash`); gastar usa a MESMA
-  porta da compra (`pay_cash_money`).
-- **Dividendo/compra:** o dividendo do dia e calculado sobre o lucro apos a
-  reserva e reduzido exatamente pelo valor retido (o caixa reservado fica
-  protegido dos dividendos seguintes). `fleet_acquisition_step` gasta DA
-  RESERVA primeiro e depois do caixa livre, mantidos os limites 10% (`kFleetBudgetShare`) e 4 veiculos/dia.
+- **Nota 10.1-E (iteracao 1 MENSAL, HEAD `68c0230b`, gate `r84_on90`):** a
+  retencao no fechamento MENSAL (dia multiplo de 30) nao intercepta o dividendo
+  diario. O dividendo paga todo dia 80% do distribucivel limitado ao caixa
+  disponivel (`phase_fiscal`), drenando o caixa do grupo a cada fechamento; no
+  fim do mes nao sobra lucro/caixa a reter. Resultado medido: so' 1 grupo
+  (`G-RWA-transport-4070`) reteve 146,7104 em 90 d; comprados 0,2514 x baixados
+  1.067,6924 (0,0235%, pior que os 1,02% da R8.3). Diagnostico: desenho
+  (cadencia) errado, nao violacao de conservacao (0 violacoes, soma-zero).
+  **Correcao da iteracao 2:** a retencao passa a ser DIARIA, no fiscal do grupo
+  ANTES do dividendo do dia.
+- **Ponto/cadencia (iteracao 2):** em `phase_fiscal`, todo dia, para cada grupo
+  com `rework.fleet_acquisition` + `rework.fleet_entities` ON, ANTES do
+  dividendo do dia: retem `min(falta_para_o_alvo, kFleetCapexReserveShareMax x
+  lucro_do_dia)` e o dividendo do dia sai do que resta. Mesma flag
+  `rework.fleet_acquisition` (default false, exige `fleet_entities` +
+  `fleet_freight`); OFF bit a bit igual ao caminho anterior (sonda 10 d com
+  trajectory/status/save identicos ao pin).
+- **Alvo rolling da reserva:** `alvo[grupo] = soma(baixas_do_mes_anterior[modal]
+  x preco_ancora[modal])` sobre os pools do grupo dono. `prev_month_baixas` e'
+  rolado de `month_baixas` na virada do mes (dia > 1 e `dia % 30 == 1`, em
+  `phase_fleet`) e o contador corrente zera; as baixas do mes sao o atrito
+  mensal `kFleetAttritionMonth` registrado por pool em `phase_fleet` no dia
+  multiplo de 30. No 1o mes (`dia <= 30`) o alvo usa as baixas do mes corrente
+  ate aqui ou, antes do atrito mensal, a **estimativa pelo wear declarada**
+  `max(0, pool.vehicles) * kFleetAttritionMonth`. `preco_ancora` = menor
+  `market.price * competitiveness(nacao)` entre cidades vendedoras do bem do
+  modal (mesma porta da compra R8.3: `truck`/`cargo_ship`/`cargo_plane`; sem
+  vendedor = 0, I6).
+- **Teto e dia:** `lucro_do_dia = max(0, profit_total - base_do_dia_anterior)`;
+  a base e' atualizada todo dia para todos os grupos (a chave de save
+  `groups[*].fleet_month_profit_base` do v54 e' mantida como base diaria).
+  Teto `kFleetCapexReserveShareMax = 0.20` do lucro DO DIA; a retencao nao
+  designa caixa que nao existe (limitada ao payout do dia e ao caixa livre).
+- **Campos/contabilidade:** `Group::fleet_capex_reserve` (`Money`, ticks; folha
+  nominal `groups[*].fleet_capex_reserve`, role=stat no manifesto
+  `money_paths.json`+`money_io.cpp`) e `FleetEntity::month_baixas` /
+  `prev_month_baixas` (unidades fisicas). Save **v54** aditivo so com ON
+  (campos novos em `groups[*]` e `fleet_entities[*]`; OFF sem chaves novas).
+  Reter so marca destinacao (soma-zero, nao cria caixa novo: dinheiro segue em
+  `group.cash`); gastar usa a MESMA porta da compra (`pay_cash_money`). Status
+  de grupo (`get_groups`/`get_group`) publica `fleet_capex_reserve` SO com ON
+  (leitura).
+- **Dividendo/compra:** o dividendo do dia e' reduzido EXATAMENTE pelo valor
+  retido (o caixa reservado fica protegido dos dividendos seguintes):
+  `group.distributable -= reserve_add` e `payout -= reserve_add`.
+  `fleet_acquisition_step` gasta DA RESERVA primeiro e depois do caixa livre,
+  mantidos os limites 10% (`kFleetBudgetShare`) e 4 veiculos/pool/dia. **Avaliacao
+  do limite de 4 veiculos/pool/dia:** a frota de 178.305 veiculos em 537 pools
+  sofre 0,2%/mes = ~357 baixas/mes = ~12 baixas/dia globais (media ~0,022
+  baixas/pool/dia); nenhum pool individual precisa de mais de 4/dia (maior
+  pool real no gate: `G-CHN-transport-1303` com 28.440,67 caminhoes ->
+  1,896 baixas/dia < 4; navio CHN 0,095/dia e aviao CHN 0,010/dia), logo o
+  teto de 4/pool/dia tem folga e nao e' o gargalo.
 - **Destino na morte/estatizacao:** nao existe remocao de `Group` no nucleo
   (`ws.groups` so cresce/recarrega); reserva e' designacao dentro de
   `group.cash` e nao um caixa paralelo. Grupo nacionalizado (`state_owned`)
@@ -736,39 +766,82 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   No reset/load sem o grupo o campo desaparece com ele e `money_total` nao
   muda (nenhum credito de reserva a terceiro).
 
-### R8.4 etapa 2 da instrucao: sondas OFF/ON e gate 90 d (16/12/2026, HEAD `68c0230b`)
+### R8.4 iteracao 2: build, sonda OFF, gate 90 d ON e resultado (16/12/2026)
 
-- **Build e sonda OFF:** reboot Release `gdextension/build-release -j 4` exit 0
-  (DLL `AB8329BA...` mtime `15:30:48` > commit `13:08:53`). Sonda 10 d OFF
-  `G:/opengs_tmp/r8/r84_off10.json`: `gate_ok=true`, 0 violacoes, `trajectory
-  5e1dde01...` e `status 8b74135f...` identicos ao pin novo pos-flour; save v54
-  `faa48c7b...` reproduz o pin v53 `28dedb8e...` trocando so' `save.version`
-  54->53 (`prove_v54.js`, sem chave aditiva no OFF).
-- **Gate 90 d ON** (`G:/opengs_tmp/r8/r84_on90.json`, 3 flags de frota):
-  **aceite OK** (`gate_ok=true`, 90/90 d, 0 violacoes, 0 travados, 0 falencias,
-  `bank_money_reconcile.ok=true`, `balance.invariant.ok=true`,
-  `money_end 6.687.993.803,93`, `trajectory 2a4ba582...`).
-- **Reserva por mes (`groups[*].fleet_capex_reserve`, snapshots d30/59/60/89/90):**
-  mes 1 add 0 / gasto 0 / saldo 0; mes 2 add 121,6241 / gasto 0 / saldo
-  121,6241; mes 3 add 25,0863 / gasto 121,6241 / saldo 25,0863; total add
-  146,7104 = gasto 121,6241 + saldo 25,0863; media mensal 48,9035; so' 1 grupo
-  (`G-RWA-transport-4070`) reteve. A reducao do dividendo pelo valor retido e'
-  exata nos dois fechamentos com reserva (d60: payout pre 121,6241 retido,
-  pago 0; d90: pre 25,0864 = retido 25,0863 + pago 0,0001) e sem violacao de
+- **Testes C++:** `test_fleet_acquisition.cpp` ajustado ao fluxo diario (+1
+  caso): retencao diaria `min(falta_alvo, 20% do lucro do dia)`, dividendo do
+  dia reduzido exatamente, base diaria avancando, alvo rolling rolando
+  `month_baixas` para `prev_month_baixas` na virada (dia 31) e mantendo o alvo
+  do mes anterior, OFF inerte (sem chave `prev_month_baixas`), save v54
+  round-trip com `prev_month_baixas`. Suite completa `sim_unit_tests`
+  **796/796 casos e 53.366/53.366 assercoes, exit 0** (filtro `*R8.4*`:
+  6/6 casos, 103/103 assercoes).
+- **Build RELEASE** (`gdextension/build-release -j 4`, exit 0): DLL
+  `economy_gdextension.windows.template_release.x86_64.dll` 6.558.720 B,
+  mtime `16/12/2026 16:28:43`, SHA-256
+  `C7ADE8655237CCA6B089CCA8257534C03B98A496377CBCE160C76693B03D0A19`.
+- **Sonda OFF 10 d** (`G:/opengs_tmp/r8/r84b_off10.json`, `OGS_THREADS=2`,
+  `run_locked`, `.err` 0 B, pico 3,64 GB): `gate_ok=true`, 10/10 d, 0
+  violacoes/travados/falencias; `trajectory_sha256
+  5e1dde01465145c4345a84c3dcfc90a70f8017873ba4a728f6a33c9035f4ab52` e
+  `status_sha256 8b74135ffcd2770bf16ac481247efac05873b19469674a5bf3d3b5ab423e2174`
+  identicos ao pin novo pos-flour; `save_sha256
+  faa48c7b8d8111b98b628be4275f499e7579bf6ae92fbf1f662d056c66971a80` (v54,
+  identico ao save v54 provado no pin; OFF nao emite chave nova). Prova v54
+  re-executada (`prove_v54b.js` sobre `r84b_off10_snapshot_canon.json`):
+  `save.version=54`, sem `fleet_entities`/`fleet_freight`/`fleet`, sem
+  `fleet_capex_reserve`/`fleet_month_profit_base`/`fleet_capex_total` em 5053
+  grupos; trocando so `save.version` 54->53 reproduz `28dedb8e...` byte a byte.
+- **Gate 90 d ON** (`G:/opengs_tmp/r8/r84b_on90.json` + `r84b_on90_check.json`,
+  args canonicos com `--fleet-entities=1 --fleet-freight=1
+  --fleet-acquisition=1`, `.err` 0 B, wall 672,37 s, pico 4,14 GB): **ACEITE
+  OK** - `gate_ok=true`, 90/90 d, `invariant_violations=0`
+  (`invariant_daily_delta_ticks_max_abs=0`), `stalled_days=0`,
+  `bankruptcies=0` (servico 0), `bank_money_reconcile.ok=true` (residual
+  8,94e-8, posttick_min 0), `balance.invariant.ok=true` (`cash_residual=0`,
+  `financial_sum=4,715e-4`), `money_start 6.524.415.982,90 ->
+  money_end 6.688.080.971,96`, `drift 0,025085`, `trajectory_sha256
+  30b4a32cb5f9c6edc72bdef23cf11e2ecf788766d4507d21bb9696ed1e4c7a8b`.
+- **Reserva diaria (trace read-only `groups[*].fleet_capex_reserve`):** total
+  add **3.263,9756** = gasto **2.702,1833** + saldo **561,7923**
+  (conservacao exata); 43 dias com add, 51 com gasto; pico de saldo 584,1099
+  em 2 grupos; apenas **2 grupos** tiveram reserva (`G-RWA-transport-4070`,
+  43 dias de add e 51 de gasto; `G-IRN-transport-2521`, 1 dia de add no mes
+  3). Por mes: mes 1 (d1-30) add 0 / gasto 0 / saldo 0; mes 2 add **1.608,6712**
+  / gasto **1.112,2069** / saldo 496,4643 (so' RWA, 17 dias de add e 21 de
+  gasto); mes 3 add **1.655,3044** / gasto **1.589,9764** / saldo 561,7923
+  (RWA + IRN, 26 dias de add e 30 de gasto). A resposta diaria funciona onde
+  ha alvo: o RWA adiciona/gasta repetidamente dentro do mes (o mensal so'
+  retinha no dia 60/90). A reducao do dividendo do dia e' feita em ticks
+  (`payout -= reserve_add`, `distributable -= reserve_add`) e coberta pelo
+  teste C++; no trace, todos os 44 grupo-dias com add foram limitados pelo
+  caixa disponivel (residual vs 0,8 x distribucivel negativo, como no gate
+  mensal), entao `pago + add = payout pre-reserva do dia`, sem violacao de
   conservacao.
-- **Criterio de renovacao da leva - NAO ATINGIDO:** comprados 0,2514 x baixados
-  1.067,6924 (0,0235%, contra 1,02% no r83); capex 389,535 em 1 grupo (r83:
-  15.857,4073 em 31 grupos); capacidade instalada 21.445.785 ->
-  21.317.373,74 t/dia (-0,5988% em 90 d, ~-2,4%/ano). Causa observada: a
-  reserva so' tem preco-ancora onde ha vendedor domestico de `truck` com
-  estoque no fechamento (estoque global d90 0,1830 t x 20,5093 t no r83) e e'
-  limitada pelo caixa/payout do dia; `month_baixas` e' zerado mesmo quando o
-  grupo nao retem. Lacuna de regra/cenario, nao de conservacao.
-- **Nota 10.1-E (comida):** `food_gate_v2` ON 23/179 (media 0,96870, pior TWN
-  0,3496) x OFF de referencia `r82_off90` 24/179 (media 0,96205, pior TWN
-  0,2992; ON\OFF `{PAN}`, OFF\ON `{LCA,VCT}`); contra `r83_on90` (19/179) ON\OFF
-  `{ERI,FIN,PAN,SSD,UGA}`, OFF\ON `{GRD}`. Sem OFF 90 d do mesmo HEAD nesta
-  rodada leve; a equivalencia OFF vem do 10 d identico ao pin.
+- **Criterio de renovacao - NAO ATINGIDO:** comprados **1,6950** x baixados
+  **1.067,6964** (**0,1588%**; r83 10,9251 = 1,02%; r84 mensal 0,2514 =
+  0,0235%); capex **2.702,1833** em 1 grupo (r83 15.857,4073 em 31 grupos;
+  r84 389,535 em 1 grupo); capacidade instalada 21.445.785 ->
+  21.317.409,73 t/dia (**-0,5986% em 90 d**, ~-2,4%/ano; meta +-1%/ano nao
+  atingida). **ONDE empacou (medido, sem re-iterar):** a **oferta de veiculos
+  no mercado domestico** e a definicao do preco-ancora (exige cidade vendedora
+  com `market.stock > 0`). No d90 o mercado global tinha estoque de `truck`
+  0,0746 t, `cargo_ship` 1,1735 t e `cargo_plane` 0; vendas do dia `truck`
+  0,0357 t (demanda igual), `cargo_ship`/`cargo_plane` 0, contra ~11,9
+  baixas/dia necessarias (0,2%/mes de 178.305 veiculos /30). Sem vendedor com
+  estoque, `preco_ancora = 0` -> `alvo = 0` para a maioria dos grupos/pools
+  (so' RWA e IRN tiveram vendedor domestico com estoque em algum dia); e a
+  compra nao pode ocorrer sem estoque real. O teto de 4 veiculos/pool/dia nao
+  e' o gargalo (maior pool CHN: 1,896 baixas/dia; 537 pools, media 0,022/dia)
+  nem a cadencia diaria (RWA adicionou/gastou em dezenas de dias). Proxima
+  decisao e' do dono: oferta/producao de `truck`/`cargo_ship`/`cargo_plane`
+  ou outra regra de preco/mercado de veiculos (ex.: permitir preco sem
+  estoque ou compra externa) - fora desta correcao de desenho.
+- **Nota 10.1-E (comida):** `food_gate_v2` ON **22/179** (media 0,96685, mediana
+  1, pior TWN 0,30896) x OFF de referencia `r82_off90` 24/179 (media 0,96205,
+  pior TWN 0,2992; ON\OFF `{SOM}`, OFF\ON `{LCA,UGA,VCT}`); contra `r84_on90`
+  (23/179) ON\OFF `{SOM}`, OFF\ON `{PAN,UGA}`. Sem OFF 90 d do mesmo HEAD
+  nesta rodada leve; equivalencia OFF pelo 10 d identico ao pin.
 
 ### R8.3 Frete pago ao dono da frota
 

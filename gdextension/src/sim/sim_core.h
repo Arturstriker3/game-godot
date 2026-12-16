@@ -286,10 +286,14 @@ public:
 	// vendedoras, mesma porta da compra R8.3; 0 sem vendedor, I6).
 	double fleet_vehicle_anchor_price(const std::string& nation,
 		int modal) const;
-	// R8.4 etapa 1: valor da reserva de capex devida pelo grupo dono no
-	// fechamento mensal (baixas do mes x preco-ancora por modal) e zera o
-	// contador mensal dos pools do grupo. Nao move dinheiro.
-	double fleet_capex_reserve_need_for_group(const std::string& group_id);
+	// R8.4 iteracao 2: alvo diario da reserva de capex por grupo dono
+	// (baixas do mes anterior x preco-ancora por modal; 1o mes usa as baixas
+	// do mes corrente ou a estimativa pelo wear declarada). Nao move dinheiro.
+	std::unordered_map<std::string, double>
+		fleet_capex_reserve_targets_by_group() const;
+	// R8.4 iteracao 2: virada de mes dos contadores de baixas dos pools
+	// (`month_baixas` -> `prev_month_baixas`, zera o do mes corrente).
+	void fleet_capex_reserve_advance_month();
 	// 3. Mercado de trabalho e salários.
 	void phase_labor();
 	// 4. Produção: cada construção declara insumo e produto.

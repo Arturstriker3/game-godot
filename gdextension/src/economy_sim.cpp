@@ -8149,9 +8149,13 @@ Array EconomySim::get_groups() const {
 		}
 		// R8.3 etapa 2 (rework.fleet_acquisition): capex de veiculos pago
 		// pelo grupo (folha `groups[*].fleet_capex_total`, so' com ON).
+		// R8.4 iteracao 2: reserva de capex designada no fiscal diario
+		// (folha `groups[*].fleet_capex_reserve`, so' com ON; leitura).
 		if (ws_.fleet_acquisition) {
 			entry["fleet_capex_total"] =
 				port_to_double(group.fleet_capex_total);
+			entry["fleet_capex_reserve"] =
+				port_to_double(group.fleet_capex_reserve);
 		}
 		// R2b1 (só leitura): o deposito de funding e os claims por credor, para
 		// a sonda de caixa e os testes verem a mesma fronteira que o servicing.
@@ -8247,9 +8251,12 @@ Dictionary EconomySim::get_group(const String& group_id) const {
 	}
 	// R8.3 etapa 2 (rework.fleet_acquisition): capex de veiculos pago
 	// pelo grupo (folha `groups[*].fleet_capex_total`, so' com ON).
+	// R8.4 iteracao 2: reserva de capex designada (leitura, so' com ON).
 	if (ws_.fleet_acquisition) {
 		entry["fleet_capex_total"] =
 			port_to_double(group.fleet_capex_total);
+		entry["fleet_capex_reserve"] =
+			port_to_double(group.fleet_capex_reserve);
 	}
 	Dictionary by_host;
 	for (const auto& row : group.profit_by_host) {
