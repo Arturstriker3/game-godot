@@ -1498,6 +1498,11 @@ Dictionary EconomySim::get_fleet(const String& nation) const {
 	out["jet_bought_total"] = fleet.jet_bought_total;
 	out["parts_used_total"] = fleet.parts_used_total;
 	out["vehicles_bought_total"] = fleet.vehicles_bought_total;
+	// R8.3 etapa 2 (rework.fleet_acquisition): capex de veiculos da nacao
+	// (folha `fleets[*].capex_total`, so' com a flag ON).
+	if (ws_.fleet_acquisition) {
+		out["capex_total"] = port_to_double(fleet.capex_total);
+	}
 	out["queue_today"] = fleet.queue_today;
 	out["missed_no_fleet"] = fleet.missed_no_fleet;
 	out["missed_no_fuel"] = fleet.missed_no_fuel;
@@ -8142,6 +8147,12 @@ Array EconomySim::get_groups() const {
 			entry["fleet_freight_today"] =
 				port_to_double(group.fleet_freight_today);
 		}
+		// R8.3 etapa 2 (rework.fleet_acquisition): capex de veiculos pago
+		// pelo grupo (folha `groups[*].fleet_capex_total`, so' com ON).
+		if (ws_.fleet_acquisition) {
+			entry["fleet_capex_total"] =
+				port_to_double(group.fleet_capex_total);
+		}
 		// R2b1 (só leitura): o deposito de funding e os claims por credor, para
 		// a sonda de caixa e os testes verem a mesma fronteira que o servicing.
 		entry["bank_deposit"] = port_to_double(group.bank_deposit);
@@ -8233,6 +8244,12 @@ Dictionary EconomySim::get_group(const String& group_id) const {
 			port_to_double(group.fleet_freight_total);
 		entry["fleet_freight_today"] =
 			port_to_double(group.fleet_freight_today);
+	}
+	// R8.3 etapa 2 (rework.fleet_acquisition): capex de veiculos pago
+	// pelo grupo (folha `groups[*].fleet_capex_total`, so' com ON).
+	if (ws_.fleet_acquisition) {
+		entry["fleet_capex_total"] =
+			port_to_double(group.fleet_capex_total);
 	}
 	Dictionary by_host;
 	for (const auto& row : group.profit_by_host) {

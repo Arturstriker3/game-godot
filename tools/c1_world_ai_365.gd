@@ -415,6 +415,13 @@ var _fleet_entities_set := false
 # `fleet_freight_diag` (pago ao dono x legado na origem x total).
 var _fleet_freight_on := false
 var _fleet_freight_set := false
+# R8.3 etapa 1 da instrucao (rework.fleet_acquisition): aquisicao a vista e
+# baixa de veiculos pelo grupo dono do pool (exige fleet_entities E
+# fleet_freight ON; o loader recusa sem as duas). `--fleet-acquisition=0/1` /
+# OGS_C1_FLEET_ACQUISITION; default do rework.json. Com a flag pedida o JSON
+# ganha o diagnostico somente leitura `fleet_acquisition_diag`.
+var _fleet_acquisition_on := false
+var _fleet_acquisition_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -872,6 +879,10 @@ func _init() -> void:
 		_fleet_freight_on = \
 			OS.get_environment("OGS_C1_FLEET_FREIGHT") != "0"
 		_fleet_freight_set = true
+	if OS.get_environment("OGS_C1_FLEET_ACQUISITION") != "":
+		_fleet_acquisition_on = \
+			OS.get_environment("OGS_C1_FLEET_ACQUISITION") != "0"
+		_fleet_acquisition_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1225,6 +1236,13 @@ func _init() -> void:
 		elif arg == "--fleet-freight":
 			_fleet_freight_on = true
 			_fleet_freight_set = true
+		elif arg.begins_with("--fleet-acquisition="):
+			_fleet_acquisition_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_fleet_acquisition_set = true
+		elif arg == "--fleet-acquisition":
+			_fleet_acquisition_on = true
+			_fleet_acquisition_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2100,6 +2118,10 @@ func _make_world() -> Object:
 			# fleet_entities ON; o loader recusa sem ela).
 			if _fleet_freight_set:
 				rework_params["fleet_freight"] = _fleet_freight_on
+			# R8.3 etapa 1 da instrucao: aquisicao a vista / baixa pelo
+			# grupo dono (exige fleet_entities E fleet_freight ON).
+			if _fleet_acquisition_set:
+				rework_params["fleet_acquisition"] = _fleet_acquisition_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -5825,6 +5847,253 @@ func _fleet_freight_report(sim, status_final: Dictionary,
 	return report
 
 
+## R8.3 etapa 1 da instrucao (rework.fleet_acquisition): resumo somente leitura
+## da frota no dia corrente (agregado nacional via get_fleet + pools do status
+## + estoque de veiculos no mercado). Chamado so' quando a flag e' pedida.
+func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
+	var summary: Dictionary = {}
+	var trucks := 0.0
+	var ships := 0.0
+	var planes := 0.0
+	var capacity_tons := 0.0
+	var vehicles_bought_total := 0.0
+	var capex_total := 0.0
+	var health_weighted_sum := 0.0
+	var health_vehicles := 0.0
+	var nations: Variant = status.get("nations", [])
+	if typeof(nations) != TYPE_ARRAY:
+		nations = []
+	for row_value: Variant in (nations as Array):
+		if typeof(row_value) != TYPE_DICTIONARY:
+			continue
+		var row: Dictionary = row_value
+		var tag := String(row.get("tag", ""))
+		if tag == "" or not sim.has_method("get_fleet"):
+			continue
+		var fleet: Dictionary = sim.get_fleet(tag)
+		if fleet.is_empty() or fleet.has("error"):
+			continue
+		var ft := float(fleet.get("trucks", 0.0))
+		var fs := float(fleet.get("ships", 0.0))
+		var fp := float(fleet.get("planes", 0.0))
+		trucks += ft
+		ships += fs
+		planes += fp
+		capacity_tons += float(fleet.get("capacity_tons", 0.0))
+		vehicles_bought_total += float(
+			fleet.get("vehicles_bought_total", 0.0))
+		capex_total += float(fleet.get("capex_total", 0.0))
+		var health: Variant = fleet.get("health", [])
+		if typeof(health) == TYPE_ARRAY and (health as Array).size() >= 3:
+			health_weighted_sum += ft * float((health as Array)[0]) \
+				+ fs * float((health as Array)[1]) \
+				+ fp * float((health as Array)[2])
+			health_vehicles += ft + fs + fp
+	summary["fleet"] = {
+		"trucks": trucks,
+		"ships": ships,
+		"planes": planes,
+		"vehicles": trucks + ships + planes,
+		"capacity_tons": capacity_tons,
+		"vehicles_bought_total": vehicles_bought_total,
+		"capex_total": capex_total,
+		"health_weighted": health_weighted_sum / health_vehicles \
+			if health_vehicles > 0.0 else 0.0,
+	}
+	var fe_summary: Dictionary = {}
+	var fe_value: Variant = status.get("fleet_entities", {})
+	var fe: Dictionary = fe_value if typeof(fe_value) == TYPE_DICTIONARY \
+		else {}
+	var by_modal: Dictionary = {}
+	var pool_vehicles := 0.0
+	var pool_effective := 0.0
+	var pool_capacity := 0.0
+	var pool_busy := 0.0
+	var entities: Variant = fe.get("entities", [])
+	if typeof(entities) != TYPE_ARRAY:
+		entities = []
+	for entity_value: Variant in (entities as Array):
+		if typeof(entity_value) != TYPE_DICTIONARY:
+			continue
+		var er: Dictionary = entity_value
+		var modal := String(er.get("modal", ""))
+		var vehicles := float(er.get("vehicles", 0.0))
+		var health := float(er.get("health", 0.0))
+		var capacity := float(er.get("capacity_tons_day", 0.0))
+		pool_vehicles += vehicles
+		pool_effective += vehicles * health
+		pool_capacity += capacity
+		pool_busy += float(er.get("busy", 0.0))
+		var mrow: Dictionary = by_modal.get(modal, {
+			"pool_count": 0,
+			"vehicles": 0.0,
+			"effective": 0.0,
+			"capacity_tons_day": 0.0,
+		})
+		mrow["pool_count"] = int(mrow["pool_count"]) + 1
+		mrow["vehicles"] = float(mrow["vehicles"]) + vehicles
+		mrow["effective"] = float(mrow["effective"]) + vehicles * health
+		mrow["capacity_tons_day"] = \
+			float(mrow["capacity_tons_day"]) + capacity
+		by_modal[modal] = mrow
+	fe_summary["count"] = (entities as Array).size()
+	fe_summary["vehicles"] = pool_vehicles
+	fe_summary["effective"] = pool_effective
+	fe_summary["health_weighted"] = pool_effective / pool_vehicles \
+		if pool_vehicles > 0.0 else 0.0
+	fe_summary["capacity_tons_day"] = pool_capacity
+	fe_summary["busy"] = pool_busy
+	fe_summary["by_modal"] = by_modal
+	summary["fleet_entities"] = fe_summary
+	summary["vehicle_market"] = _fleet_acquisition_vehicle_market(sim, status)
+	return summary
+
+
+## Estoque/demanda do dia dos bens de veiculo no mercado das cidades
+## (`get_city_status` detalhado por cidade; so' chamado com a flag pedida).
+func _fleet_acquisition_vehicle_market(sim, status: Dictionary) -> Dictionary:
+	var out: Dictionary = {
+		"queried": false,
+		"cities": 0,
+		"stock": {},
+		"sold_today": {},
+		"demand_today": {},
+	}
+	if not sim.has_method("get_city_status") \
+			or not sim.has_method("get_products"):
+		return out
+	var names: Variant = sim.get_products()
+	if typeof(names) != TYPE_ARRAY:
+		return out
+	var wanted := {"truck": true, "cargo_ship": true, "cargo_plane": true}
+	var index_to_key: Dictionary = {}
+	for index in (names as Array).size():
+		var product_name := String((names as Array)[index])
+		if wanted.has(product_name):
+			index_to_key[index] = product_name
+	if index_to_key.is_empty():
+		return out
+	var stocks: Dictionary = {}
+	var sold: Dictionary = {}
+	var demand: Dictionary = {}
+	for key: Variant in index_to_key.values():
+		stocks[String(key)] = 0.0
+		sold[String(key)] = 0.0
+		demand[String(key)] = 0.0
+	var cities_value: Variant = status.get("cities", [])
+	if typeof(cities_value) != TYPE_ARRAY:
+		return out
+	var queried := 0
+	for city_value: Variant in (cities_value as Array):
+		if typeof(city_value) != TYPE_DICTIONARY:
+			continue
+		var city_id := String((city_value as Dictionary).get("id", ""))
+		if city_id == "":
+			continue
+		var detail: Dictionary = sim.get_city_status(city_id)
+		queried += 1
+		var markets: Variant = detail.get("markets", [])
+		if typeof(markets) != TYPE_ARRAY:
+			continue
+		for market_value: Variant in (markets as Array):
+			if typeof(market_value) != TYPE_DICTIONARY:
+				continue
+			var market: Dictionary = market_value
+			var product_index := int(market.get("product", -1))
+			if not index_to_key.has(product_index):
+				continue
+			var key := String(index_to_key[product_index])
+			stocks[key] = float(stocks[key]) \
+				+ float(market.get("stock", 0.0))
+			sold[key] = float(sold[key]) \
+				+ float(market.get("sold", 0.0))
+			demand[key] = float(demand[key]) \
+				+ float(market.get("demand", 0.0))
+	out["queried"] = true
+	out["cities"] = queried
+	out["stock"] = stocks
+	out["sold_today"] = sold
+	out["demand_today"] = demand
+	return out
+
+
+## R8.3 etapa 2: diagnostico SOMENTE LEITURA da aquisicao a vista (capex dos
+## grupos, conservacao dos contadores grupo/frota, veiculos comprados x
+## baixados e capacidade frente ao desgaste). Sem a flag pedida nao aparece.
+func _fleet_acquisition_report(sim, status_final: Dictionary,
+		start_summary: Dictionary) -> Dictionary:
+	var report: Dictionary = {}
+	var groups_value: Variant = sim.get_groups() \
+		if sim.has_method("get_groups") else []
+	var groups: Array = groups_value if typeof(groups_value) == TYPE_ARRAY \
+		else []
+	var capex_sum := 0.0
+	var groups_positive := 0
+	var group_rows: Array = []
+	for group_value: Variant in groups:
+		if typeof(group_value) != TYPE_DICTIONARY:
+			continue
+		var group: Dictionary = group_value
+		var capex := float(group.get("fleet_capex_total", 0.0))
+		if capex <= 0.0:
+			continue
+		groups_positive += 1
+		capex_sum += capex
+		group_rows.append({
+			"id": String(group.get("id", "")),
+			"name": String(group.get("name", "")),
+			"origin_nation": String(group.get("origin_nation", "")),
+			"sector": String(group.get("sector", "")),
+			"state_owned": bool(group.get("state_owned", false)),
+			"fleet_capex_total": capex,
+			"cash": float(group.get("cash", 0.0)),
+			"revenue_total": float(group.get("revenue_total", 0.0)),
+			"fleet_freight_total": float(
+				group.get("fleet_freight_total", 0.0)),
+			"taxes_total": float(group.get("taxes_total", 0.0)),
+		})
+	group_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if float(a["fleet_capex_total"]) != float(b["fleet_capex_total"]):
+			return float(a["fleet_capex_total"]) > \
+				float(b["fleet_capex_total"])
+		return String(a["id"]) < String(b["id"]))
+	report["groups_positive"] = groups_positive
+	report["groups_capex_sum"] = capex_sum
+	report["groups_top"] = group_rows.slice(0, 5)
+	var end_summary := _fleet_acquisition_summary(sim, status_final)
+	report["fleet_start"] = start_summary
+	report["fleet_end"] = end_summary
+	var start_fleet: Dictionary = start_summary.get("fleet", {})
+	var end_fleet: Dictionary = end_summary.get("fleet", {})
+	var start_fe: Dictionary = start_summary.get("fleet_entities", {})
+	var end_fe: Dictionary = end_summary.get("fleet_entities", {})
+	var fleets_capex := float(end_fleet.get("capex_total", 0.0))
+	report["fleets_capex_sum"] = fleets_capex
+	report["fleets_capex_diff"] = fleets_capex - capex_sum
+	var bought_start := float(start_fleet.get("vehicles_bought_total", 0.0))
+	var bought_end := float(end_fleet.get("vehicles_bought_total", 0.0))
+	report["vehicles_bought_start"] = bought_start
+	report["vehicles_bought_end"] = bought_end
+	report["vehicles_bought_delta"] = bought_end - bought_start
+	var veh_start := float(start_fe.get("vehicles", 0.0))
+	var veh_end := float(end_fe.get("vehicles", 0.0))
+	report["vehicles_start"] = veh_start
+	report["vehicles_end"] = veh_end
+	report["vehicles_delta"] = veh_end - veh_start
+	report["vehicles_retired_implied"] = veh_start \
+		+ (bought_end - bought_start) - veh_end
+	report["effective_start"] = float(start_fe.get("effective", 0.0))
+	report["effective_end"] = float(end_fe.get("effective", 0.0))
+	var cap_start := float(start_fe.get("capacity_tons_day", 0.0))
+	var cap_end := float(end_fe.get("capacity_tons_day", 0.0))
+	report["capacity_tons_day_start"] = cap_start
+	report["capacity_tons_day_end"] = cap_end
+	report["capacity_tons_day_delta_pct"] = \
+		(cap_end - cap_start) / cap_start * 100.0 \
+		if cap_start > 0.0 else 0.0
+	return report
+
+
 func _run() -> void:
 	var sim = _make_world()
 	if sim == null:
@@ -5860,6 +6129,12 @@ func _run() -> void:
 			% _fx_seed_days)
 	var status_start: Dictionary = sim.get_status()
 	var money_start := float(status_start.get("money_total", 0.0))
+	# R8.3 etapa 2: retrato da frota/estoque no dia 0 (so' com a flag pedida;
+	# OFF continua sem nenhuma leitura/call extra).
+	var fleet_acquisition_start: Dictionary = {}
+	if _fleet_acquisition_set:
+		fleet_acquisition_start = _fleet_acquisition_summary(
+			sim, status_start)
 	# R5.0: retrato por pool do dia 0 (antes do primeiro tick). So com --r5-diag.
 	if _r5_diag:
 		_r5_pools.append(_r5_pool_snapshot(sim, sim.get_status(), 0))
@@ -6725,6 +7000,27 @@ func _run() -> void:
 				float(ff_diag.get("origin_freight_today", 0.0)),
 				float(ff_diag.get("total_freight_today", 0.0)),
 				int(ff_diag.get("groups_positive", 0))])
+	# R8.3 etapa 1 da instrucao (rework.fleet_acquisition): diagnostico somente
+	# leitura da aquisicao a vista / baixa; so' e' emitido quando a flag de
+	# laboratorio e' pedida (OFF sem argumento mantem o JSON anterior).
+	if _fleet_acquisition_set:
+		var fa_diag := _fleet_acquisition_report(sim, status_final,
+			fleet_acquisition_start)
+		out["fleet_acquisition_diag"] = fa_diag
+		print(("[c1] R8.3 aquisicao: capex_grupos=%.4f capex_frotas=%.4f " \
+			+ "diff=%.6f grupos=%d comprados=%.4f veiculos=%.1f->%.1f " \
+			+ "baixados_impl=%.1f cap_t_dia=%.1f->%.1f (%.2f%%)")
+			% [float(fa_diag.get("groups_capex_sum", 0.0)),
+				float(fa_diag.get("fleets_capex_sum", 0.0)),
+				float(fa_diag.get("fleets_capex_diff", 0.0)),
+				int(fa_diag.get("groups_positive", 0)),
+				float(fa_diag.get("vehicles_bought_delta", 0.0)),
+				float(fa_diag.get("vehicles_start", 0.0)),
+				float(fa_diag.get("vehicles_end", 0.0)),
+				float(fa_diag.get("vehicles_retired_implied", 0.0)),
+				float(fa_diag.get("capacity_tons_day_start", 0.0)),
+				float(fa_diag.get("capacity_tons_day_end", 0.0)),
+				float(fa_diag.get("capacity_tons_day_delta_pct", 0.0))])
 	# FASE MT (sec 5.2): os TRES hashes (trajectory + save + status) sao o
 	# criterio de determinismo. Reporta sempre no stdout; com `--expect-*-sha`
 	# (ou OGS_C1_EXPECT_*_SHA) compara com a referencia e reprova se qualquer
