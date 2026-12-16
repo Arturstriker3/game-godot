@@ -1121,6 +1121,35 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			ws_.fleet_freight_paid_total = ogs::Money{};
 		}
 	}
+	// R8.3 etapa 1 (rework.fleet_acquisition, default false): aquisicao a vista
+	// e baixa de veiculos pelo grupo dono do pool (docs/economy/fleet_r8.md;
+	// numeracao da instrucao, escopo R8.2 do doc). Exige `fleet_entities` E
+	// `fleet_freight` ON; sem as duas a config e' recusada com erro visivel e
+	// a flag fica desligada (mesmo padrao de fleet_freight/housing_credit).
+	{
+		const bool fleet_acquisition_flag =
+			bool(values.get("fleet_acquisition", false));
+		ws_.fleet_acquisition_config_error.clear();
+		if (fleet_acquisition_flag
+				&& !(ws_.fleet_entities && ws_.fleet_freight)) {
+			ws_.fleet_acquisition_config_error =
+				"rework.fleet_acquisition requer rework.fleet_entities e "
+				"rework.fleet_freight";
+			UtilityFunctions::push_error(
+				"rework.fleet_acquisition requer rework.fleet_entities e "
+				"rework.fleet_freight: flag tratada como desligada");
+		}
+		ws_.fleet_acquisition = fleet_acquisition_flag
+			&& ws_.fleet_entities && ws_.fleet_freight;
+		if (!ws_.fleet_acquisition) {
+			for (auto& group : ws_.groups) {
+				group.fleet_capex_total = ogs::Money{};
+			}
+			for (auto& row : ws_.fleets) {
+				row.second.capex_total = ogs::Money{};
+			}
+		}
+	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2120,6 +2149,18 @@ Dictionary EconomySim::get_rework_params() const {
 				String(ws_.fleet_freight_config_error.c_str());
 		}
 		out["fleet_freight"] = fleet_freight;
+	}
+	// R8.3 etapa 1 (rework.fleet_acquisition): so aparece com a flag ON/erro
+	// (OFF sem erro nao cria chave nenhuma).
+	if (ws_.fleet_acquisition
+			|| !ws_.fleet_acquisition_config_error.empty()) {
+		Dictionary fleet_acquisition;
+		fleet_acquisition["enabled"] = ws_.fleet_acquisition;
+		if (!ws_.fleet_acquisition_config_error.empty()) {
+			fleet_acquisition["config_error"] =
+				String(ws_.fleet_acquisition_config_error.c_str());
+		}
+		out["fleet_acquisition"] = fleet_acquisition;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

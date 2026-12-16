@@ -580,6 +580,12 @@ const MoneyPaths& money_paths() {
 				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("fleet.freight_paid_total",
 				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R8.3 etapa 1 (rework.fleet_acquisition): compra de veiculos pelo
+			// grupo dono do pool (grupo e frota nacional), em ticks.
+			make_path("groups[*].fleet_capex_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("fleets[*].capex_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 		};
 		return out;
 	}();

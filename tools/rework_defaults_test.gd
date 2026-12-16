@@ -262,6 +262,41 @@ func _run() -> void:
 		failures.append("loader: fleet_freight+fleet_entities deveria ficar ON")
 	if String(accepted_ff.get("config_error", "")) != "":
 		failures.append("loader: fleet_freight valido nao deveria ter config_error")
+	# R8.3 etapa 1 (instrucao): `fleet_acquisition` exige fleet_entities E
+	# fleet_freight ON; sem as duas a config e' recusada com erro visivel.
+	sim.call("set_rework_params", {
+		"fleet_acquisition": true,
+		"fleet_entities": true,
+		"fleet_freight": false,
+	})
+	var refused_acq: Dictionary = sim.call("get_rework_params")
+	var refused_acq_block: Dictionary = refused_acq.get("fleet_acquisition", {})
+	if bool(refused_acq_block.get("enabled", true)):
+		failures.append("loader: fleet_acquisition sem fleet_freight deveria ficar OFF")
+	if String(refused_acq_block.get("config_error", "")) == "":
+		failures.append("loader: fleet_acquisition sem fleet_freight sem config_error")
+	sim.call("set_rework_params", {
+		"fleet_acquisition": true,
+		"fleet_entities": false,
+		"fleet_freight": true,
+	})
+	var refused_acq2: Dictionary = sim.call("get_rework_params")
+	var refused_acq2_block: Dictionary = refused_acq2.get("fleet_acquisition", {})
+	if bool(refused_acq2_block.get("enabled", true)):
+		failures.append("loader: fleet_acquisition sem fleet_entities deveria ficar OFF")
+	if String(refused_acq2_block.get("config_error", "")) == "":
+		failures.append("loader: fleet_acquisition sem fleet_entities sem config_error")
+	sim.call("set_rework_params", {
+		"fleet_acquisition": true,
+		"fleet_entities": true,
+		"fleet_freight": true,
+	})
+	var accepted_acq: Dictionary = sim.call("get_rework_params")
+	var accepted_acq_block: Dictionary = accepted_acq.get("fleet_acquisition", {})
+	if not bool(accepted_acq_block.get("enabled", false)):
+		failures.append("loader: fleet_acquisition+fleet_entities+fleet_freight deveria ficar ON")
+	if String(accepted_acq_block.get("config_error", "")) != "":
+		failures.append("loader: fleet_acquisition valido nao deveria ter config_error")
 	sim.call("set_rework_params", {})
 	sim = null
 

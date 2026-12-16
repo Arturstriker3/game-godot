@@ -1331,6 +1331,10 @@ struct WorldState;
 		// `fleets[*].freight_total`/`freight_today`, so' com ON).
 		Money freight_total = Money{};
 		Money freight_today = Money{};
+		// R8.3 etapa 1 (rework.fleet_acquisition): compras de veiculos feitas
+		// pelos grupos donos dos pools desta nacao (folha nominal
+		// `fleets[*].capex_total`, ticks; so' com ON).
+		Money capex_total = Money{};
 		// Carga (t) que não embarcou no dia por falta de veículo/combustível.
 		double queue_today = 0.0;
 		double missed_no_fleet = 0.0;
@@ -1451,6 +1455,10 @@ struct WorldState;
 		// `groups[*].fleet_freight_total`/`fleet_freight_today` (so' ON).
 		Money fleet_freight_total = Money{};
 		Money fleet_freight_today = Money{};
+		// R8.3 etapa 1 (rework.fleet_acquisition): compra de veiculos do pool
+		// dono paga do caixa do grupo (folha nominal
+		// `groups[*].fleet_capex_total`, ticks; so' com ON).
+		Money fleet_capex_total = Money{};
 		bool state_owned = false;
 		std::map<std::string, double> profit_by_host;
 		// C3 (D-107) - CRÉDITO DE EMPRESA: o grupo passa a ter balanço com

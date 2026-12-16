@@ -1,6 +1,6 @@
 # R8 - Frota real + visual do comercio (comboios por tipo de carga) - desenho
 
-**Estado:** R8.1 implementado atras de `rework.fleet_entities` (default false; a secao 5 declara a implementacao real e os desvios); R8.2-R8.5 seguem em desenho.
+**Estado:** R8.1 implementado atras de `rework.fleet_entities`; R8.3 etapa 1 da instrucao (aquisicao/baixa de veiculos do escopo R8.2 do doc, `rework.fleet_acquisition`) implementada com save v53; R8.3 do doc (frete ao dono, `rework.fleet_freight`) implementado como "R8.2 etapa 1" da instrucao com save v52; a secao 5 declara a implementacao real e os desvios. R8.2 de capacidade real/credito e R8.4-R8.5 seguem em desenho.
 
 **Data:** 2026-12-15 **Base:** `main` 04e0ac3e **Escopo das levas:** nucleo C++
 (`gdextension/src/sim/`), `data/definitions/economy/` quando houver default
@@ -420,6 +420,14 @@ gate. Ordem e dependencia:
 | R8.4 | Comboio por tipo de carga: `cargo_class.json` declarado, alocacao/capacidade por classe (granel/conteiner/liquido/refrigerado), status por classe; nenhuma classe suportada e ausencia declarada | `rework.fleet_cargo_class` | R8.2 | v54 (previsto) |
 | R8.5 | Visual so leitura: status de rota/comboio (dono, classe, dias, progresso) + cliente MultiMesh por classe/modal (veiculo individual so como visual derivado); zero efeito na simulacao | `rework.fleet_visual` | R8.3, R8.4 | sem bump |
 
+**Numeracao da instrucao x numeracao do doc (16/12/2026):** a entrega chamada
+de "R8.2 etapa 1" executou o **R8.3 do doc** (frete pago ao dono da frota,
+`rework.fleet_freight`, save v52). A entrega chamada de "R8.3 etapa 1" executa
+a sub-leva de **aquisicao e baixa de veiculos** que o doc lista no escopo do
+**R8.2** (investimento/aquisicao do dono), em flag propria
+`rework.fleet_acquisition`, save **v53**. A capacidade real do pool
+(`rework.fleet_capacity`) e o credito de frota seguem pendentes.
+
 Fora das seis levas: **preco de mercado do frete** (margem por rota/escassez)
 fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
 15/12/2026); nao entra em R8.1-R8.5.
@@ -547,6 +555,153 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   encolher o comercio por bug); 90 d ON registra compra/baixa/credito e a
   fatia da frota que nao cobre custo; M1 do perfil dentro do teto declarado
   no doc da leva.
+
+### R8.3 etapa 1 da instrucao (escopo R8.2 do doc): aquisicao e baixa de veiculos pelo grupo dono
+
+- **Flag/numero:** `rework.fleet_acquisition` (default **false**), exige
+  `rework.fleet_entities` E `rework.fleet_freight` ON; sem as duas a config e'
+  recusada com `config_error` visivel e a flag fica desligada. Save **v53**
+  (bump 52->53 por I7: contadores novos em ticks). Numeracao: instrucao
+  chama esta sub-leva de R8.3 etapa 1; no doc a aquisicao/baixa esta no
+  escopo do R8.2. OFF bit a bit igual ao caminho legado (save OFF difere so'
+  no cabecalho de versao).
+- **Decisao da pergunta aberta 8 (orquestrador, 16/12/2026):** nesta sub-leva
+  a aquisicao e' **A VISTA pelo caixa do grupo dono** (`groups[].cash` ->
+  vendedor, soma-zero em ticks, mesmo padrao de pagamento dos grupos via
+  `spendable_cash()`/`pay_cash_money()`); **credito de frota fica para
+  sub-leva propria futura**; o tomador estatal (grupo `state_owned` ou
+  orcamento) idem. Nenhum perfil de credito, banco ou caixa paralelo nasce
+  aqui (I4/I5).
+- **Implementacao real:**
+  - **Aquisicao (`SimCore::fleet_acquisition_step`, chamado por
+    `phase_fleet` todos os dias com a flag ON):** pools processados em ordem
+    determinista por `id` (empate por indice); o dono e' o grupo existente do
+    pool (`owner_group_id` vazio/ausente = sem compra, I6). Comida primeiro
+    (`nation_food_secure`, I9): sem folga alimentar o grupo nao compra
+    veiculo. Alvo = alvo legado do modal (`target_trucks/ships/planes`,
+    `queue_today` e `urgency` de `phase_fleet`), comparado com a capacidade
+    efetiva do pool `veiculos * health`; deficit = alvo - capacidade. Limites
+    por dia por pool: fracao `kFleetBudgetShare` (0,10) do `spendable_cash()`
+    do grupo e teto `kFleetAcquisitionMaxVehiclesPerDay` (4,0 veiculos/dia,
+    default de jogo declarado; ponto de calibragem no gate 90 d). O pedido
+    entra como desejo/efetivo no mercado da cidade-base (sinal para IA, como
+    `fleet_buy_core`). Vendedores: cidades da nacao do pool com estoque real
+    do bem (`truck`/`cargo_ship`/`cargo_plane`), ordenados por preco-ancora
+    (`price * competitiveness`) e indice da cidade; **sem estoque nao ha
+    compra**. Cada lote quantiza UMA vez (`port_to_money_bounded`), debita o
+    grupo (`pay_cash_money`), credita o vendedor pelo MESMO `Money`
+    (`firm_receive_money`), baixa `market.stock` e soma `market.demand`/
+    `sold`/`revenue_by_product`; o veiculo entra no pool e no agregado
+    nacional (`fleet.trucks/ships/planes`) e os contadores
+    `groups[*].fleet_capex_total`/`fleets[*].capex_total` recebem o mesmo
+    `Money`. O salto de aquisicao de veiculos pelo caminho legado
+    (`fleet_buy_core` mensal com orcamento publico/private_pay) e' pulado
+    quando a flag ON; combustivel e pecas seguem no caminho legado nesta
+    sub-leva.
+  - **Desgaste/baixa:** reusa o atrito/health mensal existente de
+    `phase_fleet` (`kFleetAttritionMonth`, `kFleetHealthLossMonth`/
+    `kFleetHealthRecoveryMonth`): o veiculo some/encolhe e a saude cai sem
+    fluxo de dinheiro; `sync_fleet_entities` espelha o pool no mesmo
+    agregado (pool dono assume o desgaste legado). Venda/sucata ativa por
+    decisao fica para depois do gate; nesta sub-leva baixa = atrito/desgaste
+    reusado (teste: veiculo some, dinheiro nao).
+  - **Folhas nominais novas (ticks, role=stat):** `groups[*].fleet_capex_total`
+    e `fleets[*].capex_total` em `money_paths.json` v2 + espelho compilado
+    `money_io.cpp` (109->111 folhas ticks, 93 units/integer/bool inalteradas);
+    save v53 grava/le os dois contadores SO com a flag ON (OFF sem chave
+    nova). Nenhuma folha `cash` nova; `group.cash`, `city.firm_cash` e
+    `cities[*].revenue_by_product[*]` ja existem.
+  - **Testes:** `gdextension/tests/test_fleet_acquisition.cpp` + fixture
+    `gdextension/tests/fixtures/blocks/fleet_acquisition.json` (7 casos / 77
+    assercoes): OFF inerte sem folha nova; compra a vista soma-zero exata em
+    ticks (grupo -> vendedor, estoque sai do vendedor e veiculo entra no
+    pool/frota, contadores capex); teto diario por pool (4/dia); recusa sem
+    caixa e sem estoque; desgaste/baixa conserva (veiculo some, dinheiro
+    nao); determinismo entre execucoes independentes; save v53 round-trip
+    bit-exato. `rework_defaults_test.gd` ganhou as provas de recusa/aceite da
+    config (`fleet_acquisition` exige `fleet_entities`+`fleet_freight`).
+    Suite `sim_unit_tests`: **785/785 casos e 52.991/52.991 assercoes, exit
+    0** (eram 778/52.487; +7 casos e +504 assercoes, incluindo as varreduras
+    do manifesto em `money_paths_complete`).
+  - **Resultados do gate 90 d ON (16/12/2026; `G:/opengs_tmp/r8/r83_on90.json`,
+    DLL release `34d2d941...`):** aceite (`gate_ok=true`, 90/90 d, 0 violacoes
+    de invariante, 0 travados, 0 falencias; `money_start` 6.524.415.982,90 ->
+    `money_end` 6.671.934.560,03; drift 0,022610; `trajectory_sha256
+    029a2f4624a6db068285da001fbab354fb8880a09909cb5aac4e291041511427`).
+    **10,9251 veiculos comprados** (`vehicles_bought_delta`; preco medio
+    1.451,47; so' `truck`, `cargo_ship`/`cargo_plane` com estoque 0) em **31
+    grupos** privados (`groups_capex_sum = fleets_capex_sum = 15.857,4073`;
+    `fleets_capex_diff = 0`). Frota 178.305 -> 177.248,2037 (**10,9251
+    comprados x 1.067,7214 baixados/atrito**, ~1,02% de reposicao);
+    capacidade instalada `fleet.capacity_tons` 21.445.785 -> 21.317.639,85
+    t/dia (**-0,60% em 90 d, ~-2,4%/ano**); `capacity_tons_day` do status
+    cai -67,46% por artefato de `busy` no fecho (138.087 em transito x 0 no
+    d0). Frete pago 360.711.881,43 com imposto na fonte de 10,014%
+    (36.121.689,89) e dividendos de 323.152.657,69. O caminho OFF 10 d
+    (`r83_off10`) segue identico aos pins da main; o OFF 90 d usado na
+    comparacao (`r82_off90`) e' da base R8.2 (`1ee4e7a3`), nao deste HEAD.
+    `tools/rework_defaults_test.gd` rodado headless com a DLL release no slot
+    `template_debug` (backup/restore da debug; exit 0, `[rework_defaults] OK`,
+    incluindo recusa/aceite de `fleet_acquisition`; log `G:/opengs_tmp/r8/r83_rework_defaults_test.log`).
+  - **Nota 10.1-E (aquisicao, QA R8.3 bloqueio 1):** no gate 90 d ON as
+    compras repuseram so' **~1,02% das baixas** (10,9251 comprados x
+    1.067,7214 baixados/atrito) e o capex foi 15.857,4073 = **0,0044% do
+    frete pago** (360.711.881,43), enquanto a capacidade instalada caiu
+    -0,60% em 90 d (~-2,4%/ano). **Mecanismo (codigo, nao hipotese):**
+    `sim_day.cpp` chama `phase_fleet()` no passo **2b** (inicio do dia, antes
+    do comercio/frete do passo 6 e antes de `phase_fiscal()` no **9b**); em
+    `fiscal.cpp` o dividendo diario paga `kGroupDividendShare` (0,80) de
+    `distributable` limitado a `spendable_cash()`, drenando o caixa do grupo
+    no fecho de cada dia (323.152.657,69 em 90 d, ~99,5% do liquido
+    frete-imposto; os top 5 compradores fecham com caixa de 0,014 a 105,22).
+    No dia seguinte, o teto de `kFleetBudgetShare` (0,10) sobre o residuo de
+    `spendable_cash()` raramente cobre uma unidade (preco medio pago
+    1.451,47; um caminhao exige ~14,5 mil de caixa disponivel no inicio do
+    dia). **Classificacao honesta:** calibragem de ordem de fases (capex
+    depois do dividendo), **nao bug de conservacao** (compra soma-zero exata
+    em ticks, testes C++ 7/7; 0 violacoes de invariante em 90 d). **Item de
+    observacao (secao 6, item 7), decisao de gate separada com o dono:**
+    reordenar capex antes do dividendo ou criar reserva de capex no
+    fechamento do grupo; **criterio de revisao: capacidade instalada estavel
+    +-1%/ano no gate 365 d pos-fix do flour.** Esta sub-leva nao declara
+    manutencao de capacidade (a secao 6 nao tinha alvo de frota/capacidade
+    para a aquisicao; a nota registra o gap).
+  - **Nota 10.1-E (comida, aquisicao R8.3 bloqueio 2):** no gate 90 d,
+    `food_gate_v2` (limiar 0,975; 179 nacoes) deu ON **19/179** (media
+    0,97235, mediana 1, pior SDN 0,3933) contra OFF **24/179** (`r82_off90`,
+    base R8.2 `1ee4e7a3`; media 0,96205, mediana 1, pior TWN 0,2992);
+    **ON\OFF `{GRD}`**, **OFF\ON `{ERI,FIN,LCA,SSD,UGA,VCT}`**. Contra o ON
+    anterior sem aquisicao (`r82b_on90`, 21/179, media 0,96917), **saem
+    `ERI,SSD,RUS` e entra `GRD`** (21 -> 19); ratios r82b -> r83: ERI
+    0,88418 -> 0,99220, SSD 0,95223 -> 0,98860, RUS 0,95777 -> 0,99591, GRD
+    1,0 -> 0,93333. **Mecanismo honesto por eliminacao (como nas levas
+    anteriores):** nenhuma regra de comida, comercio ou fiscal foi alterada
+    nesta leva; entre `r82b_on90` (base R8.2) e `r83_on90` a unica mudanca de
+    nucleo e' a aquisicao ON (`fleet_acquisition_step`), que compra 10,93
+    `truck` (capex 15.857,4073 = 0,0044% do frete) e pula a compra mensal
+    legada de veiculos (a frota fecha **+10,90** no r83, 177.248,20 x
+    177.237,31, com o mesmo desgaste, consistente com os 10,93 comprados e
+    compra legada de volume desprezivel no r82b). O efeito direto de caixa
+    do capex e' desprezivel (<0,01% dos dividendos de 323,15 M); o que muda
+    no mundo e' a divergencia determinista de volume/produto: frete pago
+    -0,43% (360,71 M x 362,27 M), imposto -0,32% (36,12 M x 36,24 M),
+    dividendos -0,38% (323,15 M x 324,38 M), `money_end` -0,31% (6.671,93 M x
+    6.692,53 M; contra o OFF 90 da base R8.2 fica -0,015%, 6.671,93 M x
+    6.672,93 M). Hipoteses descartadas por eliminacao: nao ha regra nova de
+    comida/fiscal (o diff so' tem aquisicao/harness/save), o capex de 15,9
+    mil nao paga os 1,23 M de diferenca de dividendos, e o frete liquido cai
+    apenas 0,43% (por direcao, nao por regra). A perturbacao pequena de
+    capacidade/estoque/demanda local (10,9 caminhoes; sinal de demanda na
+    cidade-base; estoque de `truck` 20,51 t no fecho) amplifica-se na
+    simulacao determinista e cruza o limiar de comida em nacoes proximas
+    (ERI/SSD/RUS sobem para >0,975; GRD, que estava em 1,0, cai para 0,933).
+    **Limite epistemico:** e' um diagnostico de limiar sensivel a
+    perturbacao; nao se afirma causalidade pais a pais nem mecanismo de
+    comida novo; conservacao 0 violacoes/travados/falencias e o gate segue
+    sem regressao (19 < 24, media 0,97235 > 0,96205, pior pais 0,3933 >
+    0,2992). A comparacao contra o OFF usa `r82_off90` da base R8.2, nao do
+    HEAD; a equivalencia do caminho OFF e' sustentada pelo OFF 10 d
+    (`r83_off10`) identico aos pins da main.
 
 ### R8.3 Frete pago ao dono da frota
 
@@ -711,6 +866,17 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
    `trade_orders` ganha campos so leitura e o MultiMesh e descartavel.
 6. Custo de contexto: 6 flags novas; cada leva isolada com QA antes do flip
    e a proxima so comeca com a anterior aprovada (OFF byte-identico).
+7. **Aquisicao com reposicao marginal (QA R8.3 bloqueio 1; Nota 10.1-E da
+   secao R8.3 etapa 1):** no gate 90 d ON as compras repuseram ~1,02% das
+   baixas (10,9251 x 1.067,7214), capex 0,0044% do frete pago, e a
+   capacidade instalada encolhe -0,60% em 90 d (~-2,4%/ano) porque
+   `phase_fleet` roda no passo 2b (antes do frete do passo 6 e de
+   `phase_fiscal` no 9b), onde o dividendo diario drena o caixa do grupo.
+   Classificacao: calibragem de ordem de fases, nao bug de conservacao (0
+   violacoes, soma-zero). Decisao de gate separada com o dono: reordenar
+   capex antes do dividendo ou reserva de capex no fechamento do grupo;
+   **criterio de revisao: capacidade instalada estavel +-1%/ano no gate 365 d
+   pos-fix do flour.** Ate la a sub-leva nao afirma manutencao de capacidade.
 
 ---
 
@@ -763,10 +929,13 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
    compra avioes e querosene sem demanda ate a perna voltar; ou (c) manter
    como esta? Lembrar: hoje `air_legs_emitted == 0` e a compra mensal de
    `cargo_plane`/`jet_fuel` segue quando ha folga alimentar.
-8. **Credito da frota — ABERTA:** o perfil "frota" entra no R8.2 (mesmo
-   modulo unico, com teto/tomador declarados) ou a aquisicao nasce so a
-   vista no caixa do grupo e o credito fica para uma leva seguinte? E quem e
-   o tomador quando o dono e estatal (grupo `state_owned` ou orcamento)?
+8. **Credito da frota — DECIDIDA (16/12/2026, decisao do orquestrador, R8.3
+   etapa 1 da instrucao):** nesta sub-leva a aquisicao e' **A VISTA pelo
+   caixa do grupo dono** (`groups[].cash` -> vendedor, soma-zero, mesmo
+   padrao de pagamento dos grupos); **credito de frota fica para sub-leva
+   propria futura** (perfil "frota" no modulo unico quando entrar); o
+   **tomador estatal** (grupo `state_owned` ou orcamento) tambem fica para
+   essa sub-leva futura. Nada de banco/claim/caixa paralelo nesta leva.
 9. **Visual (R8.5) — ABERTA:** o MultiMesh substitui `trade_convoys.gd` por
    flag ou convive com o comboio atual? Onde desenhar (o mesmo mapa 3D do
    `map/`) e quem e dono da leva (world-3d/ui-ux) depois deste desenho?

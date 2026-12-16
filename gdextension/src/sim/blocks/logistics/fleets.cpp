@@ -823,4 +823,248 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	sync_fleet_entities_for_nation(nation);
 	return bought;
 }
+
+void SimCore::fleet_acquisition_step() {
+	// R8.3 etapa 1 (rework.fleet_acquisition): aquisicao a vista de veiculos
+	// pelo grupo dono do pool. Deterministico: pools processados por id; dentro
+	// do pool, vendedores da nacao por preco-ancora e indice da cidade (mesma
+	// ordem de `fleet_buy_core`). O veiculo tem de existir no estoque do
+	// vendedor; o pagamento sai do caixa do grupo (`pay_cash_money`) e entra
+	// no vendedor pelo MESMO `Money` (soma-zero exata em ticks). A baixa
+	// (atrito/health) continua pela mecanica mensal da frota legada e espelha
+	// no pool via `sync_fleet_entities` (sem fluxo de dinheiro).
+	if (!ws_.fleet_acquisition || !ws_.fleet_entities
+			|| ws_.fleet_pools.empty()) {
+		return;
+	}
+	std::vector<std::size_t> order;
+	order.reserve(ws_.fleet_pools.size());
+	for (std::size_t index = 0; index < ws_.fleet_pools.size(); ++index) {
+		order.push_back(index);
+	}
+	std::sort(order.begin(), order.end(),
+		[this](std::size_t left, std::size_t right) {
+			const FleetEntity& a = ws_.fleet_pools[left];
+			const FleetEntity& b = ws_.fleet_pools[right];
+			if (a.id != b.id) {
+				return a.id < b.id;
+			}
+			return left < right;
+		});
+	const auto group_index_for = [this](const std::string& id) -> int {
+		if (id.empty()) {
+			return -1;
+		}
+		int index = group_index(id);
+		if (index >= 0 && index < static_cast<int>(ws_.groups.size())
+				&& ws_.groups[static_cast<std::size_t>(index)].id == id) {
+			return index;
+		}
+		for (std::size_t i = 0; i < ws_.groups.size(); ++i) {
+			if (ws_.groups[i].id == id) {
+				return static_cast<int>(i);
+			}
+		}
+		return -1;
+	};
+	const auto city_index_for = [this](const std::string& id) -> int {
+		if (id.empty()) {
+			return -1;
+		}
+		const auto found = ws_.city_lookup.find(id);
+		if (found != ws_.city_lookup.end() && found->second >= 0
+				&& found->second < static_cast<int>(ws_.cities.size())
+				&& ws_.cities[static_cast<std::size_t>(found->second)].id
+					== id) {
+			return found->second;
+		}
+		for (std::size_t i = 0; i < ws_.cities.size(); ++i) {
+			if (ws_.cities[i].id == id) {
+				return static_cast<int>(i);
+			}
+		}
+		return -1;
+	};
+	struct Seller {
+		int city = 0;
+		double price = 0.0;
+		double stock = 0.0;
+	};
+	for (const std::size_t pool_index : order) {
+		FleetEntity& pool = ws_.fleet_pools[pool_index];
+		int modal = -1;
+		if (pool.modal == "truck") {
+			modal = 0;
+		} else if (pool.modal == "ship") {
+			modal = 1;
+		} else if (pool.modal == "plane") {
+			modal = 2;
+		} else {
+			continue;
+		}
+		const auto fleet_found = ws_.fleets.find(pool.nation);
+		if (fleet_found == ws_.fleets.end()) {
+			continue;
+		}
+		Fleet& fleet = fleet_found->second;
+		int product_index = -1;
+		if (modal == 0) {
+			product_index = ws_.fleet_product_truck;
+		} else if (modal == 1) {
+			product_index = ws_.fleet_product_ship;
+		} else {
+			product_index = ws_.fleet_product_plane;
+		}
+		if (product_index < 0 || product_index >= ws_.products) {
+			continue;
+		}
+		const int group_index = group_index_for(pool.owner_group_id);
+		if (group_index < 0) {
+			continue;  // I6: sem grupo dono existente nao se cria fantasma
+		}
+		Group& group = ws_.groups[static_cast<std::size_t>(group_index)];
+		const double spendable = std::max(0.0, group.spendable_cash());
+		if (spendable <= 1e-9) {
+			continue;  // recusa sem caixa: nenhum estado muda
+		}
+		if (!nation_food_secure(pool.nation)) {
+			continue;  // I9: comida primeiro
+		}
+		// Alvo legado do modal (mesma formula de `phase_fleet`), comparado
+		// com a CAPACIDADE efetiva do pool (`veiculos * health`).
+		const double urgency = fleet.queue_today > 1e-9 ? 1.5 : 1.0;
+		double base_target = 0.0;
+		if (modal == 0) {
+			const double base = fleet.target_trucks > 0.0
+				? fleet.target_trucks : fleet.trucks;
+			base_target = base * urgency
+				+ fleet.queue_today / (25.0 * 10.0);
+		} else if (modal == 1) {
+			const double base = fleet.target_ships > 0.0
+				? fleet.target_ships : fleet.ships;
+			base_target = base * urgency
+				+ fleet.queue_today / (2000.0 * 10.0);
+		} else {
+			const double base = fleet.target_planes > 0.0
+				? fleet.target_planes : fleet.planes;
+			base_target = base * urgency;
+		}
+		const double health = std::clamp(pool.health,
+			kFleetHealthFloor, 1.0);
+		const double effective = std::max(0.0, pool.vehicles) * health;
+		if (effective + 1e-9 >= base_target) {
+			continue;
+		}
+		const double deficit = base_target - effective;
+		// Limites por dia: fracao `kFleetBudgetShare` do caixa disponivel do
+		// grupo e teto `kFleetAcquisitionMaxVehiclesPerDay` por pool.
+		const Money budget_cap = port_to_money_floor(
+			spendable * std::clamp(kFleetBudgetShare, 0.0, 1.0));
+		if (budget_cap.ticks <= 0) {
+			continue;
+		}
+		double remaining_budget = port_to_double(budget_cap);
+		double remaining_qty = std::min(deficit,
+			kFleetAcquisitionMaxVehiclesPerDay);
+		if (remaining_qty <= 1e-9) {
+			continue;
+		}
+		// Sinal de demanda na cidade-base (mesmo papel de `fleet_buy_core`:
+		// estado vazio honesto, o pedido entra como desejo/efetivo mesmo sem
+		// estoque; nao move dinheiro).
+		const int base_index = city_index_for(pool.base_city);
+		if (base_index >= 0) {
+			Market& base_market =
+				ws_.cities[static_cast<std::size_t>(base_index)]
+					.markets[product_index];
+			base_market.desired += deficit;
+			base_market.effective += deficit;
+		}
+		// Vendedores: cidades da nacao do pool com estoque real do bem.
+		std::vector<int> city_indices;
+		const auto cities_found = ws_.cities_by_nation.find(pool.nation);
+		if (cities_found != ws_.cities_by_nation.end()) {
+			city_indices = cities_found->second;
+		} else {
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				if (ws_.cities[ci].nation == pool.nation) {
+					city_indices.push_back(static_cast<int>(ci));
+				}
+			}
+		}
+		std::vector<Seller> sellers;
+		sellers.reserve(city_indices.size());
+		for (const int ci : city_indices) {
+			const City& city = ws_.cities[static_cast<std::size_t>(ci)];
+			const Market& market = city.markets[product_index];
+			if (market.stock > 1e-9 && market.price > 0.0) {
+				sellers.push_back({ci, market.price
+					* competitiveness(city.nation), market.stock});
+			}
+		}
+		std::stable_sort(sellers.begin(), sellers.end(),
+			[](const Seller& left, const Seller& right) {
+				if (left.price != right.price) {
+					return left.price < right.price;
+				}
+				return left.city < right.city;
+			});
+		Money spent{};
+		double bought = 0.0;
+		for (const Seller& seller_entry : sellers) {
+			if (remaining_qty <= 1e-9 || remaining_budget <= 1e-9) {
+				break;
+			}
+			City& seller =
+				ws_.cities[static_cast<std::size_t>(seller_entry.city)];
+			Market& market = seller.markets[product_index];
+			double quantity = std::min(remaining_qty, market.stock);
+			if (quantity * seller_entry.price > remaining_budget) {
+				quantity = remaining_budget / seller_entry.price;
+			}
+			if (quantity <= 1e-9) {
+				continue;
+			}
+			const Money request = port_to_money_bounded(
+				quantity * seller_entry.price, remaining_budget);
+			if (request.ticks <= 0) {
+				continue;
+			}
+			const Money paid = group.pay_cash_money(request);
+			if (paid.ticks <= 0) {
+				break;
+			}
+			const double paid_units = port_to_double(paid);
+			if (paid.ticks < request.ticks) {
+				quantity = paid_units / seller_entry.price;
+			}
+			if (quantity <= 1e-9) {
+				break;
+			}
+			seller.firm_receive_money(paid);
+			market.stock -= quantity;
+			market.demand += quantity;
+			market.sold += quantity;
+			seller.revenue_by_product[product_index] += paid;
+			spent += paid;
+			bought += quantity;
+			remaining_qty -= quantity;
+			remaining_budget = std::max(0.0,
+				remaining_budget - paid_units);
+		}
+		if (bought > 0.0 && spent.ticks > 0) {
+			pool.vehicles += bought;
+			if (modal == 0) {
+				fleet.trucks += bought;
+			} else if (modal == 1) {
+				fleet.ships += bought;
+			} else {
+				fleet.planes += bought;
+			}
+			fleet.vehicles_bought_total += bought;
+			group.fleet_capex_total += spent;
+			fleet.capex_total += spent;
+		}
+	}
+}
 } // namespace ogs

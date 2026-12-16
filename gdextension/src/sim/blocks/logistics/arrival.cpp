@@ -162,30 +162,44 @@ void SimCore::phase_fleet() {
 			if (!food_secure) {
 				continue;
 			}
-			if (ws_.fleet_product_truck >= 0) {
-				const double target = std::max(fleet.target_trucks, fleet.trucks)
-					* urgency + queued_trucks;
-				if (fleet.trucks < target) {
-					fleet_buy_core(nation, ws_.fleet_product_truck,
-						target - fleet.trucks, kFleetBudgetShare, spent, unfilled);
+			// R8.3 etapa 1 (rework.fleet_acquisition): com ON a aquisicao de
+			// veiculos sai do orcamento publico/private_pay legado e passa a
+			// ser do grupo dono do pool (caixa do grupo -> vendedor), no
+			// passo diario `fleet_acquisition_step` abaixo. Combustivel e
+			// pecas seguem no caminho legado nesta sub-leva. OFF bit a bit.
+			if (!ws_.fleet_acquisition) {
+				if (ws_.fleet_product_truck >= 0) {
+					const double target = std::max(fleet.target_trucks, fleet.trucks)
+						* urgency + queued_trucks;
+					if (fleet.trucks < target) {
+						fleet_buy_core(nation, ws_.fleet_product_truck,
+							target - fleet.trucks, kFleetBudgetShare, spent, unfilled);
+					}
 				}
-			}
-			if (ws_.fleet_product_ship >= 0) {
-				const double target = std::max(fleet.target_ships, fleet.ships)
-					* urgency + queued_ships;
-				if (fleet.ships < target) {
-					fleet_buy_core(nation, ws_.fleet_product_ship,
-						target - fleet.ships, kFleetBudgetShare, spent, unfilled);
+				if (ws_.fleet_product_ship >= 0) {
+					const double target = std::max(fleet.target_ships, fleet.ships)
+						* urgency + queued_ships;
+					if (fleet.ships < target) {
+						fleet_buy_core(nation, ws_.fleet_product_ship,
+							target - fleet.ships, kFleetBudgetShare, spent, unfilled);
+					}
 				}
-			}
-			if (ws_.fleet_product_plane >= 0) {
-				const double target = std::max(fleet.target_planes, fleet.planes) * urgency;
-				if (fleet.planes < target) {
-					fleet_buy_core(nation, ws_.fleet_product_plane,
-						target - fleet.planes, kFleetBudgetShare, spent, unfilled);
+				if (ws_.fleet_product_plane >= 0) {
+					const double target = std::max(fleet.target_planes, fleet.planes) * urgency;
+					if (fleet.planes < target) {
+						fleet_buy_core(nation, ws_.fleet_product_plane,
+							target - fleet.planes, kFleetBudgetShare, spent, unfilled);
+					}
 				}
 			}
 		}
+	}
+	// R8.3 etapa 1 (rework.fleet_acquisition): aquisicao diaria pelo grupo
+	// dono do pool (no-op com a flag OFF). Roda antes do reset dos medidores
+	// do dia para ler `queue_today`; o sync do fim da fase espelha o atrito/
+	// health e os veiculos comprados no pool.
+	if (ws_.fleet_acquisition) {
+		fleet_acquisition_step();
 	}
 	// Métricas do dia: fila e combustível consumido são diários. Os caminhões
 	// de coleta/entrega do cais também são liberados aqui (ver

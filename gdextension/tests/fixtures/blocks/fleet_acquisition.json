@@ -1,0 +1,88 @@
+{
+  "meta": {
+    "id": "fleet_acquisition",
+    "purpose": "Fixture sintetica do R8.3 etapa 1 (aquisicao e baixa de veiculos pelo grupo dono do pool). NAO e dado de jogo: 1 nacao AAA, 2 cidades com mercado de caminhao/navio/aviao, comida folgada e 1 grupo transport com caixa. Documentacao: docs/economy/fleet_r8.md.",
+    "docs": "docs/economy/fleet_r8.md"
+  },
+  "products": {
+    "count": 7,
+    "names": ["wheat", "diesel", "jet_fuel", "spare_parts", "truck", "cargo_ship", "cargo_plane"],
+    "base_prices": [40, 40, 80, 20, 100, 5000, 6000],
+    "sectors": ["agriculture", "energy", "energy", "industry", "transport", "transport", "transport"],
+    "durable": [false, false, false, false, false, false, false]
+  },
+  "food_products": ["wheat"],
+  "day": 0,
+  "inventory_cover_days": 3,
+  "seed_public_bank": false,
+  "external_rework": {
+    "freight_owner": true
+  },
+  "cities": [
+    {
+      "id": "AGRA",
+      "name": "Agria",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1000, 1200],
+      "population": 100000,
+      "simulation_population": 100000,
+      "firm_cash": 1000000,
+      "service_cash": 100000,
+      "government_budget": 1000000,
+      "pop_savings": 100000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 1000000000},
+        "diesel": {"price": 40, "stock": 0},
+        "jet_fuel": {"price": 80, "stock": 0},
+        "spare_parts": {"price": 20, "stock": 0},
+        "truck": {"price": 100, "stock": 10},
+        "cargo_ship": {"price": 5000, "stock": 5},
+        "cargo_plane": {"price": 6000, "stock": 3}
+      }
+    },
+    {
+      "id": "PORTUS",
+      "name": "Portus",
+      "nation": "AAA",
+      "home_nation": "AAA",
+      "landmass": "L1",
+      "center": [1600, 1100],
+      "population": 50000,
+      "simulation_population": 50000,
+      "firm_cash": 500000,
+      "service_cash": 50000,
+      "government_budget": 500000,
+      "pop_savings": 50000,
+      "markets": {
+        "wheat": {"price": 40, "stock": 1000000000},
+        "diesel": {"price": 40, "stock": 0},
+        "jet_fuel": {"price": 80, "stock": 0},
+        "spare_parts": {"price": 20, "stock": 0},
+        "truck": {"price": 120, "stock": 4},
+        "cargo_ship": {"price": 5200, "stock": 0},
+        "cargo_plane": {"price": 6000, "stock": 0}
+      }
+    }
+  ],
+  "fleets": {
+    "AAA": {
+      "trucks": 10.0,
+      "ships": 2.0,
+      "planes": 1.0,
+      "diesel": 500.0,
+      "jet_fuel": 100.0,
+      "spare_parts": 5.0
+    }
+  },
+  "groups": [
+    {
+      "id": "G-TRANSPORT",
+      "name": "Transportadora AAA",
+      "origin_nation": "AAA",
+      "sector": "transport",
+      "cash": 1000000.0
+    }
+  ]
+}

@@ -201,7 +201,7 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // `fleet_entities[*].freight_total/today` e o bloco `fleet.freight_paid_total`
 // (folhas nominais em ticks no manifesto v2). OFF nao emite nenhuma chave
 // nova: o conteudo continua o do v51, so' o campo `version` e' 52.
-constexpr int kSaveVersion = 52;
+constexpr int kSaveVersion = 53;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -838,6 +838,11 @@ constexpr double kFleetHealthLossMonth = 0.10;
 constexpr double kFleetHealthRecoveryMonth = 0.05;
 // Fração do orçamento da cidade-sede que o governo pode gastar por compra.
 constexpr double kFleetBudgetShare = 0.10;
+// R8.3 etapa 1 (rework.fleet_acquisition): teto diario de veiculos comprados
+// por pool (dono+modal) na aquisicao a vista do grupo dono. Default de jogo
+// declarado (ponto de calibragem no gate 90 d); evita gasto/compra em lote
+// explosivo no primeiro dia em que o grupo tem caixa e deficit de capacidade.
+constexpr double kFleetAcquisitionMaxVehiclesPerDay = 4.0;
 // Cobertura de comida (dias de necessidade) exigida para o governo investir
 // em frota. A comida tem prioridade no orçamento público: sem esta folga, o
 // procurement mensal competia com a importação de alimento (AFG/LBY caíam em

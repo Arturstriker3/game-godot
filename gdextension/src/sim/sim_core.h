@@ -276,6 +276,11 @@ public:
 	// 2b. F4: manutenção/compra mensal da frota e zera a fila do dia. Roda
 	// antes do comércio para combustível/veículos comprados já valerem hoje.
 	void phase_fleet();
+	// R8.3 etapa 1 (rework.fleet_acquisition): passo diario determinista de
+	// aquisicao a vista de veiculos pelo grupo dono do pool (ordem por id,
+	// caixa do grupo -> vendedor, estoque real do mercado) e espelho no
+	// agregado nacional. No-op com a flag OFF. Chamado por `phase_fleet`.
+	void fleet_acquisition_step();
 	// 3. Mercado de trabalho e salários.
 	void phase_labor();
 	// 4. Produção: cada construção declara insumo e produto.
