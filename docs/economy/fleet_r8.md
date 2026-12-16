@@ -1,6 +1,6 @@
 # R8 - Frota real + visual do comercio (comboios por tipo de carga) - desenho
 
-**Estado:** R8.1 implementado atras de `rework.fleet_entities`; R8.3 etapa 1 da instrucao (aquisicao/baixa de veiculos do escopo R8.2 do doc, `rework.fleet_acquisition`) implementada com save v53; R8.3 do doc (frete ao dono, `rework.fleet_freight`) implementado como "R8.2 etapa 1" da instrucao com save v52; a secao 5 declara a implementacao real e os desvios. R8.2 de capacidade real/credito e R8.4-R8.5 seguem em desenho.
+**Estado:** R8.1 implementado atras de `rework.fleet_entities`; R8.3 etapa 1 da instrucao (aquisicao/baixa de veiculos do escopo R8.2 do doc, `rework.fleet_acquisition`) implementada com save v53; R8.3 do doc (frete ao dono, `rework.fleet_freight`) implementado como "R8.2 etapa 1" da instrucao com save v52; a secao 5 declara a implementacao real e os desvios. R8.4 (reserva diaria de capex da frota, D-155) implementado com save v54; R8.2 de capacidade real/credito e o R8.5 da instrucao (sinal de demanda de reposicao da frota) seguem em desenho.
 
 **Data:** 2026-12-15 **Base:** `main` 04e0ac3e **Escopo das levas:** nucleo C++
 (`gdextension/src/sim/`), `data/definitions/economy/` quando houver default
@@ -842,6 +842,42 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   pior TWN 0,2992; ON\OFF `{SOM}`, OFF\ON `{LCA,UGA,VCT}`); contra `r84_on90`
   (23/179) ON\OFF `{SOM}`, OFF\ON `{PAN,UGA}`. Sem OFF 90 d do mesmo HEAD
   nesta rodada leve; equivalencia OFF pelo 10 d identico ao pin.
+
+### R8.5 Sinal de demanda de reposicao da frota a industria (desenho; numeracao da instrucao)
+
+> Numeracao: esta e' a "R8.5" da instrucao (sinal de demanda da frota a industria), distinta do "R8.5 Visual do comercio" e do "R8.4 Comboios por tipo de carga" da tabela original (secao 5). Tarefa exclusivamente documental: zero build/codigo.
+
+- **O SINAL (item 1):** demanda de reposicao da frota = baixas recentes x necessidade, em t/dia (1 t = 1 veiculo; `goods.json` `truck`/`cargo_ship`/`cargo_plane`), por nacao x bem. Fonte: `ws.fleet_pools` (R8.1) e `FleetEntity::prev_month_baixas`/`month_baixas`
+  (R8.4, save v54, `sim_types.h:1373-1378`). `baixas_recentes[pool] = prev_month_baixas` com `ws.day > 30`; no 1o mes (`dia <= 30`) usa a mesma estimativa declarada da reserva, `max(month_baixas, vehicles * kFleetAttritionMonth)` (`fleets.cpp:906-913`),
+  somada por (nacao, modal) em ordem determinista de id do pool. Necessidade declarada = 1 veiculo por baixa (1 t); fluxo diario `S[nacao, bem] = sum(baixas_recentes) / 30` (mes de `kFleetAttritionMonth`/`dia % 30`), sem multiplicador inventado.
+- **PUBLICACAO NO CANAL EXISTENTE (item 1):** SOMENTE como ancora exogena do MESMO `potential_demand` (`potential_demand.cpp::potential_demand_for_city`, `final_anchor` 74-131, antes de `out = final_anchor`/propagacao BOM 134-184),
+  alocada na `FleetEntity::base_city` do pool (`ws.city_lookup`; base_city ausente/invalida = ausencia declarada, I6, sem realocar por palpite). Veiculos nao tem categoria de POP em `needs.json` (`institutional.vehicle_fleet`, 228-235, e' lista de consumo, nao ancora per-capita),
+  logo o potencial de veiculos hoje e' 0; o sinal entra por essa porta, propaga aos insumos via `recipes.json` (1953-2140: truck/chassis/engine/tires/batteries, cargo_ship/naval_hull, cargo_plane/fuselage) com o desconto e o cap 1,0x ancora existentes (`AiBrainParams::potential_*`, `ai_brain.json:48`)
+  e chega ao piso da IA (`ai_view.cpp::apply_potential_floor` 42-87, chamado em `snapshot_ai_view:172`; `row.desired += gap`, `row.shortage += gap`, 77-82). NUNCA canal paralelo: sem fila/sinal/B2B proprio (`b2b_posted_t`/`b2b_posted_window`, secao 17.15, seguem so cobertura);
+  `PotentialDemandCache` (`potential_demand.h:62-76`, `ai_phase.h:297`) recebe a assinatura do sinal em `potential_demand_cache_stale` (217-244) para invalidar entre recalculos.
+
+- **ONDE ENTRA / DECISAO DO INVESTIDOR (item 2):** ponto unico = a ancora em `potential_demand_for_city` acima, a mesma `cache.values[cidade][produto]` que `snapshot_ai_view`/`apply_potential_floor` injeta em `view.markets[]`.
+  O cerebro industrial ja le o piso: grupo em `ai_group.cpp::GroupDay::append_candidate` (`ai_market(view,...,kAiShortage/kAiDesired)` 1080-1082; nota do piso 1093-1097; candidato 1246-1261; execucao `GroupApplier::recheck/execute` 1385-1583 -> `ai_emit_group_invest` 1570)
+  e privado em `ai_private.cpp` (shortage da view 523-525; `try_template` 602+). Abertura de fabrica de veiculo: o candidato de grupo/privado enxerga `shortage/desired` do piso e abre obra pela via existente, com a receita `truck`/`cargo_ship`/`cargo_plane` de `recipes.json`.
+  Barreira a tratar: o guarda `real_gap` de `ai_group.cpp:1098-1111` exige shortage/venda/desired reais ou cidade-semente sem capacidade; com a flag ON o sinal da frota conta como demanda real para os 3 bens de veiculo (mesma ancora, sem fonte paralela), senao o piso so atuaria na cidade-semente.
+  Expansao de planta existente: `industry_investment.cpp::industry_investment_monthly` le hoje o mercado real (`industry_unmet_share` 430-432, `entry_gate` 1071-1077, `project_capacity(market.shortage,...)` 1085-1086) e o sinal C-REOPEN real (`refresh_reopen_downstream_signal` 148-225);
+  com ON a MESMA ancora da frota entra nessa leitura para os 3 bens (fonte unica `PotentialDemandCache`, nao segundo sinal), e o pedido real segue postado por `fleet_acquisition_step` (`base_market.desired/effective`, `fleets.cpp:1085-1094`) e pelo legado `fleet_buy_core` (`fleets.cpp:685-690`).
+
+- **FLAG (item 3):** nova `rework.fleet_replacement_signal` em `data/definitions/economy/rework.json`, default **false**, lida por `definitions_loader.cpp` no mesmo padrao de `fleet_acquisition` (1091-1146); exige `rework.fleet_acquisition` ON (que ja exige `fleet_entities` + `fleet_freight`);
+  sem ela a config e' recusada com erro visivel (`fleet_replacement_signal_config_error`) e a flag fica desligada. OFF bit a bit: nao calcula ancora, cache/stale sem assinatura nova, status e save sem chave nova (sem bump; se a assinatura do cache for persistida aditivamente so com ON, bump declarado conforme I7).
+
+- **DINHEIRO (item 4):** o sinal e' 100% leitura: nao move `Money`, nao cria caixa, folha nova ou destinatario. A producao resultante usa os fluxos existentes de fabrica/mercado; a compra resultante usa o fluxo da R8.3 (`fleet_acquisition_step`: `pay_cash_money` do grupo -> `firm_receive_money` do vendedor, soma-zero em ticks, `fleets.cpp:1141-1189`) com a reserva da R8.4 (`groups[*].fleet_capex_reserve`).
+  Nenhuma folha nova em `money_paths.json`/`money_io.cpp` nesta leva; se alguma implementacao mover dinheiro novo, atualiza manifesto + espelho compilado no mesmo commit e roda `money_paths_complete`.
+
+- **GATE / CRITERIOS (item 5):** OFF 10 d: `trajectory_sha256`/status/save identicos ao pai. ON 10 d: 0 violacoes de conservacao, 0 travados, 0 falencias novas, 1 vs 8 threads identicos.
+  ON 90 d contra a base R8.4 do mesmo HEAD: producao+vendas de `truck`/`cargo_ship`/`cargo_plane` sobem e o estoque de mercado deixa de ser 0,0746/1,1735/0 t (R8.4 d90); renovacao = `veiculos comprados / baixas >= 80%` em 90 d (se nao atingir por rampa de obra/cadeia de insumo, declarar a decomposicao medida e mover o alvo para 365 d, explicitamente);
+  capacidade instalada `fleet.capacity_tons` tendendo a +-1%/ano (criterio da secao 6 item 7; R8.4 fechou -0,60% em 90 d, ~-2,4%/ano); `food_gate_v2` sem regressao nao explicada (mesma nota 10.1-E: diferenca pequena explicada por realocacao, nunca sem mecanismo); `money_paths_complete` verde e zero folha nova.
+
+- **RISCOS / PERGUNTAS ABERTAS (item 6):** (a) sobre-producao oscilante: a ancora e' fluxo mensal defasado (`prev_month_baixas`) e pode abrir fabricas alem das baixas; mitigacao: cap 1,0x ancora, cache mensal, guarda `real_gap` e medir producao/baixas e dias de estoque no gate 90/365 d; decidir se o sinal usa media movel ou so o mes anterior.
+  (b) Quem compra primeiro: pools da frota (R8.3, com reserva R8.4) vs compra legada de veiculos (so roda com `fleet_acquisition` OFF; `arrival.cpp:182-218` pula o legado de veiculos com ON, combustivel/pecas seguem legados) e vs consumo institucional `vehicle_fleet` (`needs.json:228-235`); falta regra declarada de prioridade/racionamento se ambos demandarem.
+  (c) Semente dia 0 de fabricas de veiculos precisa de ajuste? `bootstrap_industry.json` nao lista truck/cargo_ship/cargo_plane e `goods_production_2026.json` nao tem os 3 bens; decidir se o bootstrap ganha semente propria ou se o cerebro constroi a partir do dia 0 (a estimativa por wear ja da ancora > 0 no dia 1).
+  (d) A ancora em `potential_demand_for_city` tambem alimenta `potential_demand_world` (`bootstrap.cpp:137-209`, semente fisica A): declarar se o sinal e' excluido do uso A (parametro) ou incluido. (e) Aviao sem perna (`air_legs_emitted == 0`, R8.0): decidir se a ancora de `cargo_plane` fica ativa ou e' suprimida ate a perna aerea voltar.
+  (f) A cidade-base unica do pool concentra a ancora da nacao: confirmar no gate se a fabrica nasce na cidade certa ou se a ancora deve ir para a cidade do mercado comprador, sem inventar rateio.
 
 ### R8.3 Frete pago ao dono da frota
 
