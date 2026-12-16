@@ -471,6 +471,10 @@ Dictionary EconomySim::build_fleet_entities() const {
 		row["diesel"] = entity.diesel;
 		row["jet_fuel"] = entity.jet_fuel;
 		row["spare_parts"] = entity.spare_parts;
+		if (ws_.fleet_freight) {
+			row["freight_total"] = ogs::port_to_double(entity.freight_total);
+			row["freight_today"] = ogs::port_to_double(entity.freight_today);
+		}
 		const ogs::TransportMode mode = entity.modal == "ship"
 			? ogs::TransportMode::Ship
 			: (entity.modal == "plane" ? ogs::TransportMode::Plane
@@ -988,6 +992,46 @@ Dictionary EconomySim::get_status() {
 		root["fleet_entities"] = build_fleet_entities();
 	} else {
 		root.erase("fleet_entities");
+	}
+	// R8.2 etapa 1 (rework.fleet_freight): contadores de leitura do frete pago
+	// ao dono da frota. OFF nao cria chave nova.
+	if (ws_.fleet_freight) {
+		Dictionary ff;
+		ff["paid_total"] =
+			ogs::port_to_double(ws_.fleet_freight_paid_total);
+		Array group_rows;
+		for (const ogs::Group& group : ws_.groups) {
+			if (group.fleet_freight_total.ticks <= 0) {
+				continue;
+			}
+			Dictionary row;
+			row["id"] = String(group.id.c_str());
+			row["fleet_freight_total"] =
+				ogs::port_to_double(group.fleet_freight_total);
+			row["fleet_freight_today"] =
+				ogs::port_to_double(group.fleet_freight_today);
+			group_rows.append(row);
+		}
+		ff["groups"] = group_rows;
+		Array fleet_rows;
+		for (const ogs::FleetEntity& entity : ws_.fleet_pools) {
+			if (entity.freight_total.ticks <= 0) {
+				continue;
+			}
+			Dictionary row;
+			row["id"] = String(entity.id.c_str());
+			row["owner_group_id"] =
+				String(entity.owner_group_id.c_str());
+			row["freight_total"] =
+				ogs::port_to_double(entity.freight_total);
+			row["freight_today"] =
+				ogs::port_to_double(entity.freight_today);
+			fleet_rows.append(row);
+		}
+		ff["fleets"] = fleet_rows;
+		root["fleet_freight"] = ff;
+	} else {
+		root.erase("fleet_freight");
 	}
 
 	// §12.3.9 (R6): OBSERVABILIDADE do credito de CAPACIDADE e dos pools que o

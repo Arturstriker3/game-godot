@@ -1326,6 +1326,11 @@ struct WorldState;
 		double jet_bought_total = 0.0;
 		double parts_used_total = 0.0;
 		double vehicles_bought_total = 0.0;
+		// R8.2 etapa 1 (rework.fleet_freight): receita de frete recebida pelos
+		// pools donos desta nacao (folhas nominais
+		// `fleets[*].freight_total`/`freight_today`, so' com ON).
+		Money freight_total = Money{};
+		Money freight_today = Money{};
 		// Carga (t) que não embarcou no dia por falta de veículo/combustível.
 		double queue_today = 0.0;
 		double missed_no_fleet = 0.0;
@@ -1356,6 +1361,11 @@ struct WorldState;
 		double diesel = 0.0;
 		double jet_fuel = 0.0;
 		double spare_parts = 0.0;
+		// R8.2 etapa 1 (rework.fleet_freight): contador por frota (pool) da
+		// receita de frete creditada ao dono. Folhas nominais
+		// `fleet_entities[*].freight_total`/`freight_today` (so' com ON).
+		Money freight_total = Money{};
+		Money freight_today = Money{};
 	};
 
 	// F5: moeda de uma nação. `rate` = valor em âncora (XGS) de 1 unidade
@@ -1436,6 +1446,11 @@ struct WorldState;
 		double dividends_total = 0.0;
 		double taxes_total = 0.0;
 		double capex_total = 0.0;
+		// R8.2 etapa 1 (rework.fleet_freight): receita de frete recebida como
+		// dono de pool de frota. `Money`/ticks; folhas nominais
+		// `groups[*].fleet_freight_total`/`fleet_freight_today` (so' ON).
+		Money fleet_freight_total = Money{};
+		Money fleet_freight_today = Money{};
 		bool state_owned = false;
 		std::map<std::string, double> profit_by_host;
 		// C3 (D-107) - CRÉDITO DE EMPRESA: o grupo passa a ter balanço com
@@ -3843,6 +3858,8 @@ inline Money region_savings_sum(const Region& region) {
 		std::unordered_map<std::string, Fleet> fleets;
 		// R8.1: pools de frota com dono (vazio com a flag OFF).
 		std::vector<FleetEntity> fleet_pools;
+		// R8.2 etapa 1: acumulador do mundo de frete pago ao dono (medicao).
+		Money fleet_freight_paid_total = Money{};
 		// F9: estado dos grupos (caixa + lucro por anfitrião), confiança das
 		// nações e fluxos acumulados — desfazer um tick corrompido também
 		// desfaz a distribuição de lucro e a repatriação.

@@ -1101,6 +1101,26 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 	} else {
 		ws_.fleet_pools.clear();
 	}
+	// R8.2 etapa 1 (rework.fleet_freight, default false): frete pago ao dono
+	// do pool FleetEntity (docs/economy/fleet_r8.md secao 5, frete ao dono da
+	// frota). Exige `fleet_entities` ON; sem ela a config e' recusada com
+	// erro visivel e a flag fica desligada (padrao de housing_credit/banks.*).
+	{
+		const bool fleet_freight_flag =
+			bool(values.get("fleet_freight", false));
+		ws_.fleet_freight_config_error.clear();
+		if (fleet_freight_flag && !ws_.fleet_entities) {
+			ws_.fleet_freight_config_error =
+				"rework.fleet_freight requer rework.fleet_entities";
+			UtilityFunctions::push_error(
+				"rework.fleet_freight requer rework.fleet_entities: flag "
+				"tratada como desligada");
+		}
+		ws_.fleet_freight = fleet_freight_flag && ws_.fleet_entities;
+		if (!ws_.fleet_freight) {
+			ws_.fleet_freight_paid_total = ogs::Money{};
+		}
+	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2089,6 +2109,17 @@ Dictionary EconomySim::get_rework_params() const {
 	// R8.1 (rework.fleet_entities): so aparece com a flag ON (OFF sem chave).
 	if (ws_.fleet_entities) {
 		out["fleet_entities"] = true;
+	}
+	// R8.2 etapa 1 (rework.fleet_freight): so aparece com a flag ON/erro
+	// (OFF sem erro nao cria chave nenhuma).
+	if (ws_.fleet_freight || !ws_.fleet_freight_config_error.empty()) {
+		Dictionary fleet_freight;
+		fleet_freight["enabled"] = ws_.fleet_freight;
+		if (!ws_.fleet_freight_config_error.empty()) {
+			fleet_freight["config_error"] =
+				String(ws_.fleet_freight_config_error.c_str());
+		}
+		out["fleet_freight"] = fleet_freight;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

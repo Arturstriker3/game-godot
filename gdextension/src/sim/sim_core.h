@@ -303,6 +303,14 @@ public:
 	// ia ao vaso global `transport_cash`. Nos dois casos o pagador já debitou:
 	// nada é criado.
 	void settle_freight(City& buyer, City& seller, Money freight);
+	// R8.2 etapa 1 (rework.fleet_freight): rateia o frete entre os pools donos
+	// da nacao vendedora (maior-resto, ordem por id) e credita o grupo dono;
+	// devolve false quando nao ha pool com grupo dono (cai no caminho legado
+	// de origem, inclusive as nacoes sem grupo).
+	bool settle_fleet_freight(City& buyer, City& seller, Money freight);
+	// R8.2 etapa 1: demurrage continua NO CAMINHO LEGADO desta leva (secao 7
+	// do doc: nao se muda fluxo de dinheiro sem decisao).
+	void settle_demurrage(City& buyer, City& seller, Money value);
 	void settle_transport_fee(City& origin, Money value);
 	// 4c. Recursos brutos (minerais, soja, algodão e madeira): exportação.
 	void phase_raw();

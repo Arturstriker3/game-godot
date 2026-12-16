@@ -624,7 +624,7 @@ TEST_CASE("moradia R7.4: save round-trip bit-exato com housing_supply ON preserv
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
 	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
-	REQUIRE(ogs::kSaveVersion == 51);
+	REQUIRE(ogs::kSaveVersion == 52);
 	CHECK_FALSE(saved["housing"][0].has("supply_dev_projects"));
 	CHECK_FALSE(saved["housing"][0].has("tier_shortage_seen"));
 	CHECK_FALSE(saved["housing"][0].has("tier_blocked_price"));

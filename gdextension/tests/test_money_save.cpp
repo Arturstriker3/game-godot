@@ -819,7 +819,12 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 	// `integer` (housing[*].loans[*].interest_carry, carry de juro).
 	// R7.3 etapa 3: +3 folhas `ticks` (housing[*].reo_rent_to_bank,
 	// housing[*].reo_sale_proceeds e banks.banks.*.reo_book_value).
-	CHECK(ticks == 102);
+	// R8.2 etapa 1 (rework.fleet_freight): +7 folhas `ticks`
+	// (groups[*].fleet_freight_total/fleet_freight_today,
+	// fleets[*].freight_total/freight_today,
+	// fleet_entities[*].freight_total/freight_today e
+	// fleet.freight_paid_total).
+	CHECK(ticks == 109);
 	CHECK(stats == 93);
 }
 

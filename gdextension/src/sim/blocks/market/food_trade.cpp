@@ -1163,7 +1163,7 @@ void SimCore::trade_food() {
 						treasury::take_budget_money(*buyer.city, demurrage);
 					// R3b: demurrage e frete de porta – vai ao setor privado da
 					// origem com a flag (OFF, ao servico do comprador).
-					settle_freight(*buyer.city, *seller, demurrage_paid);
+					settle_demurrage(*buyer.city, *seller, demurrage_paid);
 					total_freight_cost += port_to_double(demurrage_paid);
 					total_transit += port_delay_days * kHoursPerDay;
 				}

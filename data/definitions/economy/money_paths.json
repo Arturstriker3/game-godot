@@ -97,7 +97,7 @@
     {"path": "cities[*].services[*].revenue", "role": "stat", "storage": "ticks"},
     {"path": "cities[*].service_profit", "role": "stat", "signed": true, "storage": "units", "why": "report"},
     {"path": "cities[*].opex_revenue", "role": "stat", "storage": "units", "why": "report"},
-    {"path": "cities[*].freight_revenue", "role": "stat", "storage": "ticks"},
+    {"path": "cities[*].freight_revenue", "role": "stat", "storage": "ticks", "why": "report"},
     {"path": "cities[*].construction_revenue", "role": "stat", "storage": "units", "why": "report"},
     {"path": "cities[*].construction_revenue_pending", "role": "stat", "storage": "units", "why": "report"},
     {"path": "cities[*].service_export_revenue", "role": "stat", "storage": "units", "why": "report"},
@@ -205,6 +205,13 @@
     {"path": "housing[*].credit_arrears_added", "role": "stat", "storage": "ticks", "why": "report"},
     {"path": "housing[*].reo_rent_to_bank", "role": "stat", "storage": "ticks", "why": "report"},
     {"path": "housing[*].reo_sale_proceeds", "role": "stat", "storage": "ticks", "why": "report"},
-    {"path": "banks.banks.*.reo_book_value", "role": "stat", "storage": "ticks", "why": "report"}
+    {"path": "banks.banks.*.reo_book_value", "role": "stat", "storage": "ticks", "why": "report"},
+    {"path": "groups[*].fleet_freight_total", "role": "stat", "storage": "ticks"},
+    {"path": "groups[*].fleet_freight_today", "role": "stat", "storage": "ticks"},
+    {"path": "fleets[*].freight_total", "role": "stat", "storage": "ticks"},
+    {"path": "fleets[*].freight_today", "role": "stat", "storage": "ticks"},
+    {"path": "fleet_entities[*].freight_total", "role": "stat", "storage": "ticks"},
+    {"path": "fleet_entities[*].freight_today", "role": "stat", "storage": "ticks"},
+    {"path": "fleet.freight_paid_total", "role": "stat", "storage": "ticks"}
   ]
 }
