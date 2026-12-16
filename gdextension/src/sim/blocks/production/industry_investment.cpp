@@ -16,6 +16,7 @@
 #include "../../goods_seed.h"
 #include "../../investment_endogenous.h"
 #include "../../investment_industry.h"
+#include "../../potential_demand.h"
 #include "../../sim_constants.h"
 #include "../../treasury.h"
 #include "production_internal.h"
@@ -160,6 +161,23 @@ void refresh_reopen_downstream_signal(WorldState& ws) {
 			if (city.markets[product].desired
 					- city.markets[product].demand > 1e-9) {
 				signal[product] = 1;
+			}
+		}
+		// R8.5: com a flag ON, o sinal de reposicao da frota tambem conta
+		// como demanda real dos 3 bens de veiculo (mesma ancora derivada;
+		// OFF nao chama nada).
+		if (ws.fleet_replacement_signal) {
+			const int fleet_products[3] = {ws.fleet_product_truck,
+				ws.fleet_product_ship, ws.fleet_product_plane};
+			for (int modal = 0; modal < 3; ++modal) {
+				const int product = fleet_products[modal];
+				if (product < 0 || product >= ws.products) {
+					continue;
+				}
+				if (fleet_replacement_nation_product(ws, city.nation,
+						product) > 0.0) {
+					signal[static_cast<std::size_t>(product)] = 1;
+				}
 			}
 		}
 	}
@@ -673,6 +691,13 @@ void SimCore::industry_investment_monthly(City& city) {
 		return;
 	}
 	const std::vector<int>& indexes = ws_.buildings_by_city[city_index];
+	// R8.5: ancora da frota da cidade (vetor zero com a flag OFF; leitura pura
+	// da mesma derivacao do potential_demand). O(1) para os bens sem sinal.
+	std::vector<double> fleet_anchor;
+	if (ws_.fleet_replacement_signal) {
+		fleet_replacement_city_anchor(ws_, static_cast<int>(city_index),
+			fleet_anchor);
+	}
 
 	// D-139 (leva 4): marcos EXATOS (int64) do fechamento industrial, para
 	// localizar qual sub-bloco nao fecha a troca de dinheiro (so' leitura).
@@ -886,7 +911,13 @@ void SimCore::industry_investment_monthly(City& city) {
 			continue;
 		}
 		const Market& market = city.markets[building.output_product];
-		const double demand = std::max(market.desired, market.demand);
+		const double fleet_reopen_anchor =
+			building.output_product >= 0
+			&& building.output_product < static_cast<int>(fleet_anchor.size())
+			? fleet_anchor[static_cast<std::size_t>(
+				building.output_product)] : 0.0;
+		const double demand = std::max(market.desired, market.demand)
+			+ fleet_reopen_anchor;
 		const double unit = building.capacity > 1e-9
 			? (std::max(0.0, port_to_double(building.opex))
 				+ std::max(0.0, building.jobs)
@@ -914,7 +945,7 @@ void SimCore::industry_investment_monthly(City& city) {
 				&& building.reopen_signal_days
 					>= std::max(1, ws_.crisis.reopen_signal_days);
 		}
-		const bool own_shortage = market.shortage > 1e-9
+		const bool own_shortage = market.shortage + fleet_reopen_anchor > 1e-9
 			&& (demand > 1e-9 || price_ok);
 		if (!(own_shortage || downstream_reopen)) {
 			continue;
@@ -1042,7 +1073,23 @@ void SimCore::industry_investment_monthly(City& city) {
 			continue;
 		}
 		const Market& market = city.markets[product];
-		const double share_unmet = industry_unmet_share(market);
+		const double fleet_anchor_qty = product >= 0
+			&& product < static_cast<int>(fleet_anchor.size())
+			? fleet_anchor[static_cast<std::size_t>(product)] : 0.0;
+		// R8.5: com a ancora da frota ON (3 bens de veiculo), a MESMA ancora
+		// entra na leitura de unmet/entry_gate/project_capacity; OFF cai no
+		// caminho identico (fleet_anchor_qty == 0).
+		double share_unmet = 0.0;
+		double effective_shortage = market.shortage;
+		if (fleet_anchor_qty > 0.0) {
+			const double effective_demand =
+				std::max(market.desired, market.demand) + fleet_anchor_qty;
+			effective_shortage = market.shortage + fleet_anchor_qty;
+			share_unmet = investment_endogenous::unmet_share(
+				effective_shortage, effective_demand);
+		} else {
+			share_unmet = industry_unmet_share(market);
+		}
 		int products[kMaxRecipeInputs] = {};
 		double quantities[kMaxRecipeInputs] = {};
 		const int input_count = industry_inputs(ws_, building, products,
@@ -1066,8 +1113,8 @@ void SimCore::industry_investment_monthly(City& city) {
 				: investment_endogenous::Reject::kNoImport);
 			continue;
 		}
-		const bool downstream = industry_has_downstream(ws_, city,
-			city_index, product);
+		const bool downstream = fleet_anchor_qty > 0.0
+			|| industry_has_downstream(ws_, city, city_index, product);
 		const investment_endogenous::Reject reject =
 			investment_industry::entry_gate(building.margin_ema,
 				building.margin_obs, share_unmet, true, downstream);
@@ -1083,7 +1130,7 @@ void SimCore::industry_investment_monthly(City& city) {
 		const double affordable = budget_remaining > 1e-9
 			? budget_remaining / cpc : 0.0;
 		const double capacity = investment_endogenous::project_capacity(
-			market.shortage, min_viable, affordable);
+			effective_shortage, min_viable, affordable);
 		if (capacity <= 0.0) {
 			industry_note(city,
 				investment_endogenous::Reject::kBudgetLow);

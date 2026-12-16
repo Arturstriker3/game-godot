@@ -2041,6 +2041,14 @@ struct WorldState {
 	// fleet_freight ON; OFF bit a bit igual ao caminho legado.
 	bool fleet_acquisition = false;
 	std::string fleet_acquisition_config_error;
+	// R8.5 etapa 1 (rework.fleet_replacement_signal, default false): sinal de
+	// demanda de reposicao da frota a industria (docs/economy/fleet_r8.md secao
+	// R8.5). Exige fleet_acquisition ON (que exige fleet_entities +
+	// fleet_freight); sem ela a config e' recusada com erro visivel. OFF bit a
+	// bit: nao calcula ancora, cache sem assinatura nova, status/save sem
+	// chave nova, sem fluxo de dinheiro e sem bump de save.
+	bool fleet_replacement_signal = false;
+	std::string fleet_replacement_signal_config_error;
 	// Acumulador do mundo (medicao, nao caixa): `fleet.freight_paid_total`.
 	Money fleet_freight_paid_total = Money{};
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
