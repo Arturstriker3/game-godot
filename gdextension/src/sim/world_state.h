@@ -2026,6 +2026,10 @@ struct WorldState {
 	// SO com a flag ON; nenhuma escrita de estado, save ou dinheiro. OFF mantem
 	// status/save/digest byte a byte como antes.
 	bool fleet_diag = false;
+	// R8.1 (rework.fleet_entities, default false): pool de frota com dono
+	// (docs/economy/fleet_r8.md secao 5). OFF nao cria estado, bloco de save
+	// nem chave de status; ON persiste os pools additively no save v51.
+	bool fleet_entities = false;
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.
@@ -2097,6 +2101,9 @@ struct WorldState {
 	// dos bens da frota (diesel/jet_fuel/truck/cargo_ship/cargo_plane/spare_parts).
 	std::unordered_map<std::string, Fleet> fleets;
 	std::vector<std::string> fleet_order;
+	// R8.1: inventario agregado por (dono, modal, classe), ordem determinista
+	// de nacao (fleet_order + sobras lexicograficas) e modal truck/ship/plane.
+	std::vector<FleetEntity> fleet_pools;
 	int fleet_product_diesel = -1;
 	int fleet_product_jet = -1;
 	int fleet_product_truck = -1;

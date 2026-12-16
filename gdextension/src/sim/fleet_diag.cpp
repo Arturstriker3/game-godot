@@ -48,6 +48,7 @@ FleetDiag derive(const WorldState& ws, const CargoClassMap& classes) {
 	// to_groups em ordem de bucket/id). Onde nao houver grupo do setor, a lista
 	// fica vazia (ausencia declarada; nunca se cria empresa fantasma).
 	std::map<std::string, std::vector<std::string>> candidates_by_nation;
+	std::map<std::string, std::size_t> group_rows;
 	for (const Group& group : ws.groups) {
 		if (group.sector != "transport") {
 			continue;
@@ -57,9 +58,48 @@ FleetDiag derive(const WorldState& ws, const CargoClassMap& classes) {
 		entry.nation = group.origin_nation;
 		entry.sector = group.sector;
 		entry.state_owned = group.state_owned;
-		// R8.0: nenhuma FleetEntity existe ainda (R8.1); frota propria = 0.
+		group_rows[group.id] = out.groups.size();
 		out.groups.push_back(std::move(entry));
 		candidates_by_nation[group.origin_nation].push_back(group.id);
+	}
+
+	// R8.1: com `rework.fleet_entities` ON os pools existem e a frota dona
+	// por grupo/nacao deixa de ser zero (R8.0 nao tinha FleetEntity). Sem
+	// pools (OFF) os numeros continuam zero, ausencia declarada.
+	std::map<std::string, double> owned_vehicles_by_nation;
+	const double diag_truck_batch =
+		SimCore::spec(TransportMode::Truck).batch_capacity_tons;
+	const double diag_ship_batch =
+		SimCore::spec(TransportMode::Ship).batch_capacity_tons;
+	const double diag_plane_batch =
+		SimCore::spec(TransportMode::Plane).batch_capacity_tons;
+	for (const FleetEntity& entity : ws.fleet_pools) {
+		const double vehicles = std::max(0.0, entity.vehicles);
+		owned_vehicles_by_nation[entity.nation] += vehicles;
+		const auto row = group_rows.find(entity.owner_group_id);
+		if (row == group_rows.end()
+				|| row->second >= out.groups.size()) {
+			continue;
+		}
+		GroupFleetDiag& group = out.groups[row->second];
+		double batch = diag_truck_batch;
+		if (entity.modal == "ship") {
+			group.vehicles.ship += vehicles;
+			group.capacity_tons_day.ship += effective_capacity_tons(
+				entity.vehicles, entity.health, entity.busy,
+				diag_ship_batch);
+			continue;
+		}
+		if (entity.modal == "plane") {
+			group.vehicles.plane += vehicles;
+			group.capacity_tons_day.plane += effective_capacity_tons(
+				entity.vehicles, entity.health, entity.busy,
+				diag_plane_batch);
+			continue;
+		}
+		group.vehicles.truck += vehicles;
+		group.capacity_tons_day.truck += effective_capacity_tons(
+			entity.vehicles, entity.health, entity.busy, batch);
 	}
 
 	// ---- frota por nacao (hoje: nacional derivada de init_fleets) ----------
@@ -111,7 +151,9 @@ FleetDiag derive(const WorldState& ws, const CargoClassMap& classes) {
 		row.total_vehicles = row.vehicles.truck + row.vehicles.ship
 			+ row.vehicles.plane;
 		row.derived_vehicles = fleet.derived ? row.total_vehicles : 0.0;
-		row.owned_vehicles = 0.0;  // R8.0: sem FleetEntity (R8.1)
+		const auto owned = owned_vehicles_by_nation.find(nation);
+		row.owned_vehicles = owned == owned_vehicles_by_nation.end()
+			? 0.0 : owned->second;
 		const auto candidates = candidates_by_nation.find(nation);
 		if (candidates != candidates_by_nation.end()) {
 			row.candidate_groups = candidates->second;

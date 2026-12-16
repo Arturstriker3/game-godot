@@ -227,10 +227,19 @@ void SimCore::route_group_profit(int group_index,
 
 void SimCore::seed_groups() {
 	if (ws_.groups_seeded || !ws_.groups.empty()) {
+		// R8.1: mundo/comando que ja' tem grupos e frota ganha os pools na
+		// primeira chamada com a flag ON (migracao determinista em sombra).
+		if (ws_.fleet_entities && ws_.fleet_pools.empty()
+				&& !ws_.fleets.empty()) {
+			init_fleet_entities();
+		}
 		return;
 	}
 	promote_private_buildings_to_groups();
 	ws_.groups_seeded = true;
+	if (ws_.fleet_entities && !ws_.fleets.empty()) {
+		init_fleet_entities();
+	}
 }
 
 // D4b — SEGUNDA PASSADA da promocao a grupos. O `seed_groups` do dia 0 roda em

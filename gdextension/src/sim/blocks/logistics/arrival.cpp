@@ -75,6 +75,9 @@ void SimCore::phase_fleet() {
 	if (ws_.fleets.empty()) {
 		return;
 	}
+	if (ws_.fleet_entities && ws_.fleet_pools.empty()) {
+		init_fleet_entities();
+	}
 	if (ws_.day % 30 == 0) {
 		// Manutenção mensal: peças, saúde e atrito; depois a reposição do
 		// governo. Usa a fila do dia anterior (antes do reset abaixo).
@@ -196,6 +199,12 @@ void SimCore::phase_fleet() {
 		entry.second.missed_no_fleet = 0.0;
 		entry.second.missed_no_fuel = 0.0;
 		entry.second.trucks_busy = 0.0;
+	}
+	// R8.1: a manutencao mensal e o reset diario passam pelo dono (pool de
+	// frota) na sombra: os pools sao atualizados a partir do mesmo agregado
+	// nacional que `fleet_capacity_scale` le (zero dinheiro novo).
+	if (ws_.fleet_entities) {
+		sync_fleet_entities();
 	}
 }
 } // namespace ogs

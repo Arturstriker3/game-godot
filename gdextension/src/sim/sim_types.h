@@ -1334,6 +1334,30 @@ struct WorldState;
 		bool derived = true;
 	};
 
+	// R8.1 (rework.fleet_entities, save v51): pool de frota com dono
+	// (docs/economy/fleet_r8.md secao 5). Unidade = pool por (dono, modal,
+	// classe); `cargo_class` fica "missing" ate o R8.4 (cargo_class.json).
+	// Veiculos sao o mesmo estoque fisico (1 t do bem = 1 veiculo); health,
+	// busy, combustivel e pecas seguem o mecanismo F4/F0. Dono e um Group
+	// existente (`owner_kind` "private"/"state") ou estatal declarado quando
+	// a nacao nao tem grupo (I6, `owner_reason`). Nao tem caixa proprio.
+	struct FleetEntity {
+		std::string id;
+		std::string owner_group_id;
+		std::string owner_kind;    // "private" | "state"
+		std::string owner_reason;  // motivo declarado da atribuicao
+		std::string nation;        // nacao-base
+		std::string base_city;     // cidade-sede/base
+		std::string modal;         // "truck" | "ship" | "plane"
+		std::string cargo_class;   // "missing" ate o R8.4
+		double vehicles = 0.0;
+		double health = 1.0;
+		double busy = 0.0;
+		double diesel = 0.0;
+		double jet_fuel = 0.0;
+		double spare_parts = 0.0;
+	};
+
 	// F5: moeda de uma nação. `rate` = valor em âncora (XGS) de 1 unidade
 	// local. `balance_ema` é a balança comercial (exportações - importações,
 	// em âncora) suavizada em 30 dias; `gross_ema` é o volume (export+import)
@@ -3817,6 +3841,8 @@ inline Money region_savings_sum(const Region& region) {
 		int service_bankruptcies = 0;
 		std::vector<Shipment> transit;
 		std::unordered_map<std::string, Fleet> fleets;
+		// R8.1: pools de frota com dono (vazio com a flag OFF).
+		std::vector<FleetEntity> fleet_pools;
 		// F9: estado dos grupos (caixa + lucro por anfitrião), confiança das
 		// nações e fluxos acumulados — desfazer um tick corrompido também
 		// desfaz a distribuição de lucro e a repatriação.

@@ -1011,6 +1011,7 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.service_bankruptcies = ws_.service_bankruptcies;
 	out.transit = ws_.in_transit;
 	out.fleets = ws_.fleets;
+	out.fleet_pools = ws_.fleet_pools;
 	out.groups = ws_.groups;
 	out.confidence = ws_.confidence;
 	out.group_flows = ws_.group_flows;
@@ -2108,6 +2109,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.service_bankruptcies = in.service_bankruptcies;
 	ws_.in_transit = in.transit;
 	ws_.fleets = in.fleets;
+	ws_.fleet_pools = in.fleet_pools;
 	ws_.groups = in.groups;
 	ws_.confidence = in.confidence;
 	ws_.group_flows = in.group_flows;
