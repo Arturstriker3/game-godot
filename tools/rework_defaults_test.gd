@@ -238,6 +238,31 @@ func _run() -> void:
 		failures.append("loader: arb_food=true deveria ser sanitizado para false")
 	if String(no_food_prices.get("config_note", "")) == "":
 		failures.append("loader: arb_food invalido sem config_note")
+	# R8.2 (QA, observacao): `fleet_freight` exige `fleet_entities` ON; sem
+	# ela a config e' recusada com erro visivel e a flag fica desligada.
+	sim.call("set_rework_params", {
+		"fleet_freight": true,
+		"fleet_entities": false,
+	})
+	var refused: Dictionary = sim.call("get_rework_params")
+	var refused_ff: Dictionary = refused.get("fleet_freight", {})
+	if bool(refused_ff.get("enabled", true)):
+		failures.append("loader: fleet_freight sem fleet_entities deveria ficar OFF")
+	if String(refused_ff.get("config_error", "")) == "":
+		failures.append("loader: fleet_freight sem fleet_entities sem config_error")
+	if bool(refused.get("fleet_entities", false)):
+		failures.append("loader: fleet_entities=false deveria seguir OFF (sem chave)")
+	sim.call("set_rework_params", {
+		"fleet_freight": true,
+		"fleet_entities": true,
+	})
+	var accepted: Dictionary = sim.call("get_rework_params")
+	var accepted_ff: Dictionary = accepted.get("fleet_freight", {})
+	if not bool(accepted_ff.get("enabled", false)):
+		failures.append("loader: fleet_freight+fleet_entities deveria ficar ON")
+	if String(accepted_ff.get("config_error", "")) != "":
+		failures.append("loader: fleet_freight valido nao deveria ter config_error")
+	sim.call("set_rework_params", {})
 	sim = null
 
 	if failures.is_empty():

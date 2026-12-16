@@ -560,13 +560,37 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   incrementa no caminho OFF; com ON o status le as chaves novas do dono);
   demurrage/`settle_transport_fee` inalterados nesta leva (secao 7);
   manifesto `money_paths.json` + espelho `money_io.cpp` com as folhas
-  nominais da secao 3; `credit_fleet_*` segue no grupo. Grupo estatal usa o
-  roteamento existente (`state_owned` -> orcamento do anfitriao) ou o caixa
-  do grupo conforme o dono do R8.1.
-- **Testes (C++ unitarios):** comprador paga X, dono recebe exatamente X
-  (soma-zero); destino e o dono da frota que consta no `Shipment`, nao a
-  origem; OFF = credito a origem (R3b) identico; BoP CA de servico
-  preservado (cross-border exporta servico da nacao do dono); manifesto
+  nominais da secao 3; `credit_fleet_*` segue no grupo. **Caminho fiscal
+  (fecho QA, bloqueio 1):** a receita de frete do grupo segue a MESMA regra
+  de `route_group_profit`, sem re-quantizar o `Money`: grupo privado separa
+  o imposto corporativo de 10% (`kCorporateTaxRate * (1 - holiday)` do
+  setor/anfitriao, por maior-resto em ticks) para
+  `seller.government_budget` + `groups[*].taxes_total` +
+  `group_flows[host].taxes`, e o liquido para `group.cash`/`distributable`/
+  `profit_by_host`; grupo `state_owned` leva o valor cheio ao orcamento do
+  anfitriao (`seller.government_budget`, como `route_group_profit`
+  state_owned), sem caixa/dividendo no grupo. Soma-zero exata preservada
+  (grupo + imposto = frete pago). Nenhuma folha nova no manifesto: reusa
+  `cities[*].government_budget` (cash|limit/ticks), `groups[*].taxes_total`
+  (stat/units) e `group_flows` (ja existentes do caminho de predios); o
+  subsidio setorial segue a mesma condicional de `route_group_profit`
+  (`!firms_own_cash`, 0 por padrao). **Desvio declarado do criterio de
+  teste "dono que consta no `Shipment`":** nesta leva o `Shipment` ainda
+  nao carrega `fleet_id`/dono escolhido (isso e' do R8.2 capacidade real);
+  `settle_fleet_freight` atribui o frete ao pool `FleetEntity` da nacao
+  VENDEDORA por modal da rota (tarifa regulada) e, dentro do modal, por
+  pool com grupo dono (maior-resto por capacidade livre, ordem por id).
+  O dinheiro e' conservado (soma-zero) e o dono creditado e' o grupo dono
+  desse pool, nao o `Shipment`; trocar pelo dono real do lote fica para a
+  leva que passe a gravar `fleet_id` no `Shipment` (sem mudar a regra
+  fiscal acima).
+- **Testes (C++ unitarios):** comprador paga X, dono recebe X menos o
+  imposto de 10% (liquido+imposto = X, soma-zero em ticks) e grupo estatal
+  roteia X ao orcamento do anfitriao; destino e o pool dono da nacao
+  vendedora (desvio declarado do `Shipment`, acima), nao a origem; OFF =
+  credito a origem (R3b) identico; BoP CA de servico preservado
+  (cross-border exporta servico da nacao do dono); config recusada sem
+  `fleet_entities` (`tools/rework_defaults_test.gd`); manifesto
   JSON == espelho compilado (`money_paths_complete`); save round-trip com
   campos `Money`; sem RNG; threads 1/8 iguais.
 - **Gate:** 10 d OFF byte-igual ao pai; 10 d ON: 0 violacoes de conservacao,
@@ -575,6 +599,38 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   90 d ON registra a receita de frete por dono/frota e a relacao
   frete/custo do transporte (o dono dono de frota tem receita real, nao
   sumidouro); `money_paths_complete` verde.
+- **Nota 10.1-E (comida, QA R8.2 bloqueio 2):** no gate 90 d do mesmo HEAD,
+  `food_gate_v2` (limiar 0,975; 179 nacoes) deu ON **21/179** (media
+  0,96917, mediana 1, pior SDN 0,3436) contra OFF **24/179** (media
+  0,96205, mediana 1, pior TWN 0,2992). A primeira medicao (antes do fecho
+  do bloqueio 1, frete entrando direto no caixa do grupo sem imposto) foi
+  tambem 21/179 x 24/179, mas com outros conjuntos: ON\OFF `{GRD}` e
+  OFF\ON `{UGA,VCT,LCA,SSD}`. **Re-medicao apos o fix fiscal** (imposto
+  corporativo de 10% na fonte, ~36,24 M em 90 d; dividendos dos grupos com
+  frete caem de 360,96 M para 324,38 M): ON **21/179** (media 0,96917,
+  mediana 1, pior SDN 0,3436) x OFF **24/179** (media 0,96205, mediana 1,
+  pior TWN 0,2992), agora com ON\OFF `{RUS}` e OFF\ON
+  `{FIN,LCA,UGA,VCT}` (LCA/UGA/VCT saem nas duas medicoes; GRD saiu do
+  conjunto ON\OFF e SSD deixou de sair depois do imposto). **Mecanismo
+  honesto:** nenhuma regra de comida/comercio foi alterada nesta leva; a
+  unica diferenca ON x OFF e' o destino do `Money` do frete - no OFF ele
+  entra no pool de firmas da cidade de origem (R3b) e no ON vai ao grupo
+  dono do pool de frota da nacao vendedora, seguindo o caminho fiscal
+  normal do grupo: 10% de imposto corporativo na fonte para o orcamento da
+  cidade anfitria (cidade vendedora), o liquido para caixa/distribuivel do
+  grupo (dividendo de 80%/dia ao estrato dono, ~99,5% do liquido pago em
+  90 d; o resto fica como capital do grupo). Isso muda liquidez das firmas
+  de origem, renda das familias donas de grupos de transporte e orcamento
+  municipal, e por essa via demanda e volume de comercio: o frete total
+  caiu 2,00% (362,27 M ON x 369,67 M OFF), exportacao FOB de bens -1,93%
+  e frete cross-border -2,33%, com conservacao exata (0 violacoes,
+  reconcile ok). O gate de comida e' um diagnostico de limiar que responde
+  a essa realocacao de renda/demanda; os conjuntos mudaram entre a
+  primeira medicao e a pos-fix porque o imposto de ~36 M reduziu a renda
+  distribuida pelos grupos e alterou o comercio. Nao se afirma relacao
+  causal pais a pais alem dessa realocacao medida; a contagem ficou
+  estavel (21 x 24) e o lado ON tem media melhor e pior pais menos
+  extremo que o OFF.
 
 ### R8.4 Comboios por tipo de carga
 

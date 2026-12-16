@@ -4,6 +4,7 @@
 
 #include "../../bop.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
@@ -324,15 +325,65 @@ bool SimCore::settle_fleet_freight(City& buyer, City& seller, Money freight) {
 			}
 			Group& group = ws_.groups[static_cast<std::size_t>(group_index)];
 			const double units = port_to_double(part);
-			group.cash += part;
 			group.fleet_freight_total += part;
 			group.fleet_freight_today += part;
-			// Receita normal do grupo: flui no fechamento (fiscal/dividendos)
-			// pelo mesmo caminho de `route_group_profit`.
+			// R8.2 (fecho QA, bloqueio 1): a receita de frete segue o MESMO
+			// caminho fiscal de `route_group_profit`, sem re-quantizar o
+			// `Money` recebido. O total (part) ja' esta' em maos; o imposto
+			// e' separado por maior-resto em ticks e a soma continua exata.
 			group.revenue_total += units;
 			group.profit_total += units;
-			group.distributable += part;
-			group.profit_by_host[seller.nation] += units;
+			if (group.state_owned) {
+				// Estatal: lucro -> orcamento do anfitriao (cidade vendedora),
+				// como `route_group_profit`; o grupo nao retem caixa.
+				seller.government_budget += part;
+			} else {
+				const double holiday =
+					sector_tax_holiday(seller.nation, group.sector);
+				const double tax_rate = std::clamp(
+					kCorporateTaxRate * (1.0 - holiday), 0.0, 1.0);
+				Money tax_money{};
+				Money net_money{};
+				if (tax_rate <= 0.0) {
+					net_money = part;
+				} else if (tax_rate >= 1.0) {
+					tax_money = part;
+				} else {
+					const std::vector<Money> split =
+						split_largest_remainder(part,
+							{tax_rate, 1.0 - tax_rate});
+					tax_money = split[0];
+					net_money = split[1];
+				}
+				if (tax_money.ticks > 0) {
+					const double tax_paid = port_to_double(tax_money);
+					seller.government_budget += tax_money;
+					group.taxes_total += tax_paid;
+					ws_.group_flows[seller.nation].taxes += tax_paid;
+				}
+				group.cash += net_money;
+				group.distributable += net_money;
+				group.profit_by_host[seller.nation] +=
+					port_to_double(net_money);
+				// Incentivo (mesma regra de `route_group_profit`): subsidio
+				// ad valorem sobre a receita, pago pelo orcamento do
+				// anfitriao (0 por padrao; nao paga com `firms_own_cash`).
+				if (!ws_.firms_own_cash) {
+					const double subsidy_rate =
+						sector_subsidy(seller.nation, group.sector);
+					if (subsidy_rate > 0.0 && units > 0.0) {
+						const double subsidy = treasury::take_budget(
+							seller, units * subsidy_rate);
+						if (subsidy > 0.0) {
+							const Money subsidy_money =
+								port_to_money(subsidy);
+							group.cash += subsidy_money;
+							group.distributable += subsidy_money;
+							ws_.group_flows[seller.nation].subsidy += subsidy;
+						}
+					}
+				}
+			}
 			ws_.fleet_freight_paid_total += part;
 			entity.freight_total += part;
 			entity.freight_today += part;

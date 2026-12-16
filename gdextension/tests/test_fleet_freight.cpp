@@ -221,15 +221,32 @@ TEST_CASE("R8.2 etapa 1: ON credita o grupo dono do pool, soma-zero em ticks") {
 	buyer.firm_cash -= freight;
 	const std::int64_t seller_before = seller.firm_cash.ticks;
 	const ogs::Money seller_rev_before = seller.freight_revenue;
+	const std::int64_t budget_before = seller.government_budget.ticks;
+	// Bloqueio 1 do QA: o frete do grupo privado paga o imposto corporativo
+	// de 10% na fonte (maior-resto em ticks); o liquido fica no grupo.
+	const std::vector<ogs::Money> split = ogs::split_largest_remainder(
+		freight, {ogs::kCorporateTaxRate, 1.0 - ogs::kCorporateTaxRate});
+	const ogs::Money tax_money = split[0];
+	const ogs::Money net_money = split[1];
+	REQUIRE(tax_money.ticks > 0);
+	REQUIRE(tax_money.ticks + net_money.ticks == freight.ticks);
 
 	world.core.settle_freight(buyer, seller, freight);
 
-	// Soma-zero exato: o que saiu do pagador entrou no grupo dono.
+	// Soma-zero exato: o que saiu do pagador entrou no grupo dono + imposto.
 	CHECK(world.core.money_total_ticks() == money_before);
-	CHECK(truck_owner->cash.ticks == freight.ticks);
+	CHECK(truck_owner->cash.ticks == net_money.ticks);
 	CHECK(truck_owner->fleet_freight_total.ticks == freight.ticks);
 	CHECK(truck_owner->fleet_freight_today.ticks == freight.ticks);
-	CHECK(truck_owner->distributable.ticks == freight.ticks);
+	CHECK(truck_owner->distributable.ticks == net_money.ticks);
+	CHECK(truck_owner->taxes_total
+		== Approx(ogs::port_to_double(tax_money)));
+	CHECK(seller.government_budget.ticks
+		== budget_before + tax_money.ticks);
+	CHECK(world.ws.group_flows["AAA"].taxes
+		== Approx(ogs::port_to_double(tax_money)));
+	CHECK(truck_owner->profit_by_host["AAA"]
+		== Approx(ogs::port_to_double(net_money)));
 	CHECK(truck_owner->revenue_total
 		== Approx(ogs::port_to_double(freight)));
 	CHECK(truck_owner->profit_total
@@ -321,18 +338,66 @@ TEST_CASE("R8.2 etapa 1: receita de frete do grupo flui no fechamento fiscal") {
 	ogs::City& buyer = world.city("DEST");
 	ogs::City& seller = world.city("ORIG");
 	const ogs::Money freight = ogs::port_to_money(100000.0);
+	const std::vector<ogs::Money> split = ogs::split_largest_remainder(
+		freight, {ogs::kCorporateTaxRate, 1.0 - ogs::kCorporateTaxRate});
+	const ogs::Money net_money = split[1];
 	const std::int64_t money_before = world.core.money_total_ticks();
 	buyer.firm_cash -= freight;
 	world.core.settle_freight(buyer, seller, freight);
 	CHECK(world.core.money_total_ticks() == money_before);
-	REQUIRE(owner->distributable.ticks == freight.ticks);
-	REQUIRE(owner->cash.ticks == freight.ticks);
+	REQUIRE(owner->distributable.ticks == net_money.ticks);
+	REQUIRE(owner->cash.ticks == net_money.ticks);
+	CHECK(owner->taxes_total > 0.0);
 
 	world.core.phase_fiscal();
 
 	CHECK(owner->dividends_total > 0.0);
-	CHECK(owner->cash.ticks < freight.ticks);
-	CHECK(owner->distributable.ticks < freight.ticks);
+	CHECK(owner->cash.ticks < net_money.ticks);
+	CHECK(owner->distributable.ticks < net_money.ticks);
+	CHECK(world.core.money_total_ticks() == money_before);
+}
+
+TEST_CASE("R8.2 fecho QA: grupo estatal roteia o frete ao orcamento do anfitriao") {
+	ogs::test::BlockWorld world("freight_2c.json");
+	world.ws.external_rework.freight_owner = true;
+	world.ws.fleet_entities = true;
+	world.ws.fleet_freight = true;
+	world.core.rebuild_indexes(true);
+	world.core.init_fleet_entities();
+	REQUIRE(world.ws.fleet_pools.size() == 3);
+	ogs::Group* owner = find_group(world.ws, "AAA_FIRMS");
+	REQUIRE(owner != nullptr);
+	owner->state_owned = true;
+	owner->cash = ogs::Money{};
+	owner->distributable = ogs::Money{};
+	owner->taxes_total = 0.0;
+	owner->revenue_total = 0.0;
+	owner->profit_total = 0.0;
+	owner->dividends_total = 0.0;
+	ogs::City& buyer = world.city("DEST");
+	ogs::City& seller = world.city("ORIG");
+	const ogs::Money freight = ogs::port_to_money(100000.0);
+	const std::int64_t money_before = world.core.money_total_ticks();
+	const std::int64_t budget_before = seller.government_budget.ticks;
+	buyer.firm_cash -= freight;
+	world.core.settle_freight(buyer, seller, freight);
+	CHECK(world.core.money_total_ticks() == money_before);
+	// Estatal: nada fica no caixa/dividendavel do grupo; o orcamento do
+	// anfitriao recebe o valor cheio, como `route_group_profit` state_owned.
+	CHECK(owner->cash.ticks == 0);
+	CHECK(owner->distributable.ticks == 0);
+	CHECK(owner->taxes_total == 0.0);
+	CHECK(seller.government_budget.ticks
+		== budget_before + freight.ticks);
+	CHECK(owner->fleet_freight_total.ticks == freight.ticks);
+	CHECK(world.ws.fleet_freight_paid_total.ticks == freight.ticks);
+	CHECK(owner->revenue_total == Approx(ogs::port_to_double(freight)));
+	CHECK(owner->profit_total == Approx(ogs::port_to_double(freight)));
+
+	world.core.phase_fiscal();
+
+	CHECK(owner->dividends_total == 0.0);
+	CHECK(owner->cash.ticks == 0);
 	CHECK(world.core.money_total_ticks() == money_before);
 }
 
