@@ -195,7 +195,13 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // bloco: o conteudo continua o do v50, mas o campo `version` e' 51. Save
 // v50 carregado com a flag ON semeia os pools deterministicamente da frota
 // nacional carregada (migracao em sombra). Nenhuma folha monetaria nova.
-constexpr int kSaveVersion = 51;
+// v52 (R8.2 etapa 1, frete ao dono da frota): campos aditivos SO com
+// `rework.fleet_freight = true` (exige fleet_entities): contadores
+// `groups[*].fleet_freight_total/today`, `fleets[*].freight_total/today`,
+// `fleet_entities[*].freight_total/today` e o bloco `fleet.freight_paid_total`
+// (folhas nominais em ticks no manifesto v2). OFF nao emite nenhuma chave
+// nova: o conteudo continua o do v51, so' o campo `version` e' 52.
+constexpr int kSaveVersion = 52;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional

@@ -408,6 +408,13 @@ var _fleet_diag_set := false
 # ON o JSON da sonda ganha `fleet_entities` e `status_without_fleet_entities_sha256`.
 var _fleet_entities_on := false
 var _fleet_entities_set := false
+# R8.2 etapa 1 (rework.fleet_freight): frete pago ao grupo dono do pool de
+# frota (exige fleet_entities ON; sem ela a config e' recusada pelo loader).
+# `--fleet-freight=0/1` / OGS_C1_FLEET_FREIGHT; default do rework.json. Com a
+# flag pedida (ON ou OFF explicito) o JSON ganha o diagnostico somente leitura
+# `fleet_freight_diag` (pago ao dono x legado na origem x total).
+var _fleet_freight_on := false
+var _fleet_freight_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -861,6 +868,10 @@ func _init() -> void:
 		_fleet_entities_on = \
 			OS.get_environment("OGS_C1_FLEET_ENTITIES") != "0"
 		_fleet_entities_set = true
+	if OS.get_environment("OGS_C1_FLEET_FREIGHT") != "":
+		_fleet_freight_on = \
+			OS.get_environment("OGS_C1_FLEET_FREIGHT") != "0"
+		_fleet_freight_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1208,6 +1219,12 @@ func _init() -> void:
 		elif arg == "--fleet-entities":
 			_fleet_entities_on = true
 			_fleet_entities_set = true
+		elif arg.begins_with("--fleet-freight="):
+			_fleet_freight_on = arg.split("=", true, 1)[1] != "0"
+			_fleet_freight_set = true
+		elif arg == "--fleet-freight":
+			_fleet_freight_on = true
+			_fleet_freight_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2079,6 +2096,10 @@ func _make_world() -> Object:
 			# R8.1: pool de frota com dono (migracao em sombra).
 			if _fleet_entities_set:
 				rework_params["fleet_entities"] = _fleet_entities_on
+			# R8.2 etapa 1: frete pago ao dono da frota (exige
+			# fleet_entities ON; o loader recusa sem ela).
+			if _fleet_freight_set:
+				rework_params["fleet_freight"] = _fleet_freight_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -5661,6 +5682,149 @@ func _group_probe_row(sim, day_now: int) -> void:
 		return
 
 
+## R8.2 etapa 1 (rework.fleet_freight): diagnostico SOMENTE LEITURA do frete
+## pago ao dono da frota x o que ficou no caminho legado da origem
+## (`cities[*].freight_revenue`, inclui paises sem grupo dono e demurrage).
+## Sem a flag pedida o JSON nao ganha chave (OFF padrao inalterado).
+func _fleet_freight_report(sim, status_final: Dictionary,
+		origin_cumulative: float = -1.0) -> Dictionary:
+	var report: Dictionary = {}
+	var ff_value: Variant = status_final.get("fleet_freight", null)
+	var ff_status: Dictionary = ff_value \
+		if typeof(ff_value) == TYPE_DICTIONARY else {}
+	report["status_block_present"] = not ff_status.is_empty()
+	var paid_total := float(ff_status.get("paid_total", 0.0))
+	report["fleet_freight_paid_total"] = paid_total
+	var groups_value: Variant = sim.get_groups() \
+		if sim.has_method("get_groups") else []
+	var groups: Array = groups_value if typeof(groups_value) == TYPE_ARRAY \
+		else []
+	var group_rows: Array = []
+	var groups_sum := 0.0
+	var groups_today := 0.0
+	var groups_positive := 0
+	var groups_revenue := 0.0
+	var groups_profit := 0.0
+	var groups_dividends := 0.0
+	var groups_taxes := 0.0
+	for group_value: Variant in groups:
+		if typeof(group_value) != TYPE_DICTIONARY:
+			continue
+		var group: Dictionary = group_value
+		var total := float(group.get("fleet_freight_total", 0.0))
+		if total <= 0.0:
+			continue
+		groups_positive += 1
+		groups_sum += total
+		groups_today += float(group.get("fleet_freight_today", 0.0))
+		groups_revenue += float(group.get("revenue_total", 0.0))
+		groups_profit += float(group.get("profit_total", 0.0))
+		groups_dividends += float(group.get("dividends_total", 0.0))
+		groups_taxes += float(group.get("taxes_total", 0.0))
+		group_rows.append({
+			"id": String(group.get("id", "")),
+			"name": String(group.get("name", "")),
+			"origin_nation": String(group.get("origin_nation", "")),
+			"sector": String(group.get("sector", "")),
+			"state_owned": bool(group.get("state_owned", false)),
+			"fleet_freight_total": total,
+			"fleet_freight_today": float(
+				group.get("fleet_freight_today", 0.0)),
+			"cash": float(group.get("cash", 0.0)),
+			"revenue_total": float(group.get("revenue_total", 0.0)),
+			"profit_total": float(group.get("profit_total", 0.0)),
+			"dividends_total": float(group.get("dividends_total", 0.0)),
+			"taxes_total": float(group.get("taxes_total", 0.0)),
+		})
+	group_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if float(a["fleet_freight_total"]) != \
+				float(b["fleet_freight_total"]):
+			return float(a["fleet_freight_total"]) > \
+				float(b["fleet_freight_total"])
+		return String(a["id"]) < String(b["id"]))
+	report["groups_freight_sum"] = groups_sum
+	report["groups_freight_today_sum"] = groups_today
+	report["groups_positive"] = groups_positive
+	report["groups_freight_revenue_total"] = groups_revenue
+	report["groups_freight_profit_total"] = groups_profit
+	report["groups_freight_dividends_total"] = groups_dividends
+	report["groups_freight_taxes_total"] = groups_taxes
+	report["groups_top"] = group_rows.slice(0, 5)
+	var origin_total := 0.0
+	var origin_by_nation: Dictionary = {}
+	var cities_value: Variant = status_final.get("cities", [])
+	if typeof(cities_value) == TYPE_ARRAY:
+		for city_value: Variant in (cities_value as Array):
+			if typeof(city_value) != TYPE_DICTIONARY:
+				continue
+			var city_row: Dictionary = city_value
+			var fr := float(city_row.get("freight_revenue", 0.0))
+			if fr == 0.0:
+				continue
+			origin_total += fr
+			var nation := String(city_row.get("nation", ""))
+			origin_by_nation[nation] = \
+				float(origin_by_nation.get(nation, 0.0)) + fr
+	# `cities[*].freight_revenue` e' o fluxo do DIA (reset no prologo): o
+	# campo antigo `origin_freight_total` e' mantido como alias desse valor
+	# diario; `origin_freight_today` e' o nome honesto.
+	report["origin_freight_today"] = origin_total
+	report["origin_freight_total"] = origin_total
+	var origin_sorted: Array = origin_by_nation.keys()
+	origin_sorted.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var va := float(origin_by_nation[a])
+		var vb := float(origin_by_nation[b])
+		if va != vb:
+			return va > vb
+		return String(a) < String(b))
+	var origin_rows: Array = []
+	for nation_key: Variant in origin_sorted:
+		origin_rows.append({
+			"nation": String(nation_key),
+			"freight_revenue": float(origin_by_nation[nation_key]),
+		})
+	report["origin_by_nation"] = origin_rows
+	report["origin_nations"] = origin_rows.size()
+	report["total_freight_today"] = groups_today + origin_total
+	if origin_cumulative >= 0.0:
+		report["origin_freight_cumulative"] = origin_cumulative
+		report["total_freight_cumulative"] = paid_total + origin_cumulative
+	report["status_groups_count"] = \
+		int((ff_status.get("groups", []) as Array).size()) \
+		if ff_status.has("groups") else 0
+	report["status_fleets_count"] = \
+		int((ff_status.get("fleets", []) as Array).size()) \
+		if ff_status.has("fleets") else 0
+	var entities: Array = []
+	if status_final.has("fleet_entities"):
+		var fe_value: Variant = status_final.get("fleet_entities", {})
+		var fe: Dictionary = fe_value \
+			if typeof(fe_value) == TYPE_DICTIONARY else {}
+		for row_value: Variant in (fe.get("entities", []) as Array):
+			if typeof(row_value) != TYPE_DICTIONARY:
+				continue
+			var er: Dictionary = row_value
+			var ft := float(er.get("freight_total", 0.0))
+			if ft <= 0.0:
+				continue
+			entities.append({
+				"id": String(er.get("id", "")),
+				"owner_group_id": String(er.get("owner_group_id", "")),
+				"nation": String(er.get("nation", "")),
+				"modal": String(er.get("modal", "")),
+				"freight_total": ft,
+				"freight_today": float(er.get("freight_today", 0.0)),
+			})
+		entities.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if float(a["freight_total"]) != float(b["freight_total"]):
+				return float(a["freight_total"]) > \
+					float(b["freight_total"])
+			return String(a["id"]) < String(b["id"]))
+	report["entities_positive"] = entities.size()
+	report["entities_top"] = entities.slice(0, 5)
+	return report
+
+
 func _run() -> void:
 	var sim = _make_world()
 	if sim == null:
@@ -5739,6 +5903,10 @@ func _run() -> void:
 	var bank_money_closed_total := bank_money_counter_start
 	var bank_money_reconcile_ok := true
 	var bank_money_reconcile := {"measured": false, "ok": true}
+	# R8.2 etapa 1: soma diaria do caminho legado de frete (cities[*].freight_revenue
+	# e' o fluxo do dia; acumula so' leitura para comparar ON x OFF).
+	var fleet_freight_origin_cumulative := 0.0
+	var fleet_freight_origin_last_day := -1
 	var day_before := int(sim.get_status().get("day", 0))
 	var hash_lines := PackedStringArray()
 	var wall_start := Time.get_ticks_msec()
@@ -5906,6 +6074,12 @@ func _run() -> void:
 		var status: Dictionary = sim.get_status()
 		if _profile:
 			_prof_status_us += Time.get_ticks_usec() - _status_start
+		if _fleet_freight_set and day_now > fleet_freight_origin_last_day:
+			for city_row: Variant in (status.get("cities", []) as Array):
+				if typeof(city_row) == TYPE_DICTIONARY:
+					fleet_freight_origin_cumulative += float(
+						(city_row as Dictionary).get("freight_revenue", 0.0))
+			fleet_freight_origin_last_day = day_now
 		# ESCALA §17.13/B2: amostra diaria da utilizacao dos cais por nacao
 		# para medir saturacao no 10 d (criterio do dono). So' medicao.
 		if _port_budget_on and _effective_ports_day0():
@@ -6531,6 +6705,26 @@ func _run() -> void:
 		status_wo_fleet_entities.erase("fleet_entities")
 		out["status_without_fleet_entities_sha256"] = \
 			_sha256_text(JSON.stringify(status_wo_fleet_entities))
+	# R8.2 etapa 1 (rework.fleet_freight): diagnostico somente leitura do
+	# frete ao dono x origem; so' e' emitido quando a flag de laboratorio e'
+	# pedida (ON ou OFF explicito), para o JSON OFF sem argumento continuar
+	# identico ao pin.
+	if _fleet_freight_set:
+		var ff_diag := _fleet_freight_report(sim, status_final,
+			fleet_freight_origin_cumulative)
+		out["fleet_freight_diag"] = ff_diag
+		if status_final.has("fleet_freight"):
+			out["fleet_freight"] = status_final.get("fleet_freight", {})
+		print(("[c1] R8.2 frete: pago_acum=%.4f origem_acum=%.4f " \
+			+ "total_acum=%.4f hoje_grupos=%.4f hoje_origem=%.4f " \
+			+ "hoje_total=%.4f grupos=%d")
+			% [float(ff_diag.get("fleet_freight_paid_total", 0.0)),
+				float(ff_diag.get("origin_freight_cumulative", 0.0)),
+				float(ff_diag.get("total_freight_cumulative", 0.0)),
+				float(ff_diag.get("groups_freight_today_sum", 0.0)),
+				float(ff_diag.get("origin_freight_today", 0.0)),
+				float(ff_diag.get("total_freight_today", 0.0)),
+				int(ff_diag.get("groups_positive", 0))])
 	# FASE MT (sec 5.2): os TRES hashes (trajectory + save + status) sao o
 	# criterio de determinismo. Reporta sempre no stdout; com `--expect-*-sha`
 	# (ou OGS_C1_EXPECT_*_SHA) compara com a referencia e reprova se qualquer

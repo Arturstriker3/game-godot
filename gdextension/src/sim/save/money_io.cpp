@@ -564,6 +564,22 @@ const MoneyPaths& money_paths() {
 				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("banks.banks.*.reo_book_value",
 				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R8.2 etapa 1 (rework.fleet_freight): contadores em ticks do
+			// frete pago ao dono da frota (grupo dono, frota/pool e mundo).
+			make_path("groups[*].fleet_freight_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("groups[*].fleet_freight_today",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("fleets[*].freight_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("fleets[*].freight_today",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("fleet_entities[*].freight_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("fleet_entities[*].freight_today",
+				MoneyRole::Stat, MoneyStorage::Ticks),
+			make_path("fleet.freight_paid_total",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 		};
 		return out;
 	}();

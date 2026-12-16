@@ -8136,6 +8136,12 @@ Array EconomySim::get_groups() const {
 		entry["dividends_total"] = group.dividends_total;
 		entry["taxes_total"] = group.taxes_total;
 		entry["capex_total"] = group.capex_total;
+		if (ws_.fleet_freight) {
+			entry["fleet_freight_total"] =
+				port_to_double(group.fleet_freight_total);
+			entry["fleet_freight_today"] =
+				port_to_double(group.fleet_freight_today);
+		}
 		// R2b1 (só leitura): o deposito de funding e os claims por credor, para
 		// a sonda de caixa e os testes verem a mesma fronteira que o servicing.
 		entry["bank_deposit"] = port_to_double(group.bank_deposit);
@@ -8222,6 +8228,12 @@ Dictionary EconomySim::get_group(const String& group_id) const {
 	entry["dividends_total"] = group.dividends_total;
 	entry["taxes_total"] = group.taxes_total;
 	entry["capex_total"] = group.capex_total;
+	if (ws_.fleet_freight) {
+		entry["fleet_freight_total"] =
+			port_to_double(group.fleet_freight_total);
+		entry["fleet_freight_today"] =
+			port_to_double(group.fleet_freight_today);
+	}
 	Dictionary by_host;
 	for (const auto& row : group.profit_by_host) {
 		by_host[String(row.first.c_str())] = row.second;

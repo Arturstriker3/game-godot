@@ -1012,6 +1012,7 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.transit = ws_.in_transit;
 	out.fleets = ws_.fleets;
 	out.fleet_pools = ws_.fleet_pools;
+	out.fleet_freight_paid_total = ws_.fleet_freight_paid_total;
 	out.groups = ws_.groups;
 	out.confidence = ws_.confidence;
 	out.group_flows = ws_.group_flows;
@@ -1304,6 +1305,19 @@ void SimCore::phase_reset() {
 	// §12.6.3-C (R6): base M0 do dia para a valvula de 1%/dia do fundo de
 	// capitalizacao (mesma contagem canonica do `money_total`).
 	ws_.m0_last = money_total();
+	// R8.2 etapa 1: zera o frete do dia dos donos/frotas (o acumulado total
+	// permanece). No-op com a flag OFF (OFF bit a bit).
+	if (ws_.fleet_freight) {
+		for (Group& group : ws_.groups) {
+			group.fleet_freight_today = Money{};
+		}
+		for (auto& row : ws_.fleets) {
+			row.second.freight_today = Money{};
+		}
+		for (FleetEntity& entity : ws_.fleet_pools) {
+			entity.freight_today = Money{};
+		}
+	}
 	// §12 (R6): carimba o dia do credito de capacidade (earmark do dia) e zera
 	// o contador por nacao/dia do cap anti-explosao.
 	ws_.reopen_credit_roll_day();
@@ -2110,6 +2124,7 @@ void SimCore::restore_state(const Snapshot& in) {
 	ws_.in_transit = in.transit;
 	ws_.fleets = in.fleets;
 	ws_.fleet_pools = in.fleet_pools;
+	ws_.fleet_freight_paid_total = in.fleet_freight_paid_total;
 	ws_.groups = in.groups;
 	ws_.confidence = in.confidence;
 	ws_.group_flows = in.group_flows;

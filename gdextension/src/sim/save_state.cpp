@@ -877,9 +877,24 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["parts_used_total"] = fleet.parts_used_total;
 		entry["vehicles_bought_total"] = fleet.vehicles_bought_total;
 		entry["derived"] = fleet.derived;
+		// R8.2 etapa 1 (rework.fleet_freight): contadores de frete da frota
+		// dona, folhas nominais em ticks. So' gravados com a flag ON (OFF
+		// bit a bit igual ao v51).
+		if (ws.fleet_freight) {
+			money_to_save(entry["freight_total"], fleet.freight_total,
+				"fleets[*].freight_total");
+			money_to_save(entry["freight_today"], fleet.freight_today,
+				"fleets[*].freight_today");
+		}
 		fleets.append(entry);
 	}
 	data["fleets"] = fleets;
+	if (ws.fleet_freight) {
+		Dictionary fleet_world = make_object();
+		money_to_save(fleet_world["freight_paid_total"],
+			ws.fleet_freight_paid_total, "fleet.freight_paid_total");
+		data["fleet"] = fleet_world;
+	}
 
 	// R8.1 (save v51, aditivo): pools de frota com dono. OFF nao serializa o
 	// bloco (I7). Sem folha monetaria: so' quantidades fisicas do pool.
@@ -901,6 +916,12 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			entry["diesel"] = entity.diesel;
 			entry["jet_fuel"] = entity.jet_fuel;
 			entry["spare_parts"] = entity.spare_parts;
+			if (ws.fleet_freight) {
+				money_to_save(entry["freight_total"], entity.freight_total,
+					"fleet_entities[*].freight_total");
+				money_to_save(entry["freight_today"], entity.freight_today,
+					"fleet_entities[*].freight_today");
+			}
 			pools.append(entry);
 		}
 		data["fleet_entities"] = pools;
@@ -926,6 +947,14 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["dividends_total"] = group.dividends_total;
 		entry["taxes_total"] = group.taxes_total;
 		entry["capex_total"] = group.capex_total;
+		if (ws.fleet_freight) {
+			money_to_save(entry["fleet_freight_total"],
+				group.fleet_freight_total,
+				"groups[*].fleet_freight_total");
+			money_to_save(entry["fleet_freight_today"],
+				group.fleet_freight_today,
+				"groups[*].fleet_freight_today");
+		}
 		entry["state_owned"] = group.state_owned;
 		// C3 (D-107): o balanço do grupo ganha dívida de crédito e juro vencido.
 		money_to_save(entry["debt"], group.debt, "groups[*].debt");
@@ -2352,6 +2381,26 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			double(entry.get("dividends_total", 0.0)));
 		group.taxes_total = std::max(0.0, double(entry.get("taxes_total", 0.0)));
 		group.capex_total = std::max(0.0, double(entry.get("capex_total", 0.0)));
+		group.fleet_freight_total = Money{};
+		group.fleet_freight_today = Money{};
+		if (ws.fleet_freight && entry.has("fleet_freight_total")) {
+			if (!money_from_save(entry.get("fleet_freight_total", 0),
+					version, "groups[*].fleet_freight_total",
+					group.fleet_freight_total)) {
+				group.fleet_freight_total = Money{};
+			}
+		}
+		if (ws.fleet_freight && entry.has("fleet_freight_today")) {
+			if (!money_from_save(entry.get("fleet_freight_today", 0),
+					version, "groups[*].fleet_freight_today",
+					group.fleet_freight_today)) {
+				group.fleet_freight_today = Money{};
+			}
+		}
+		group.fleet_freight_total = money_clamp_nonneg(
+			group.fleet_freight_total);
+		group.fleet_freight_today = money_clamp_nonneg(
+			group.fleet_freight_today);
 		group.state_owned = bool(entry.get("state_owned", false));
 		// C3 (D-107): migração v29 → v30 carrega com dívida 0 (nada inventado
 		// para trás); o crédito ligado é estado salvo.
@@ -2759,8 +2808,37 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		fleet.vehicles_bought_total =
 			double(entry.get("vehicles_bought_total", 0.0));
 		fleet.derived = bool(entry.get("derived", false));
+		fleet.freight_total = Money{};
+		fleet.freight_today = Money{};
+		if (ws.fleet_freight && entry.has("freight_total")) {
+			if (!money_from_save(entry.get("freight_total", 0), version,
+					"fleets[*].freight_total", fleet.freight_total)) {
+				fleet.freight_total = Money{};
+			}
+		}
+		if (ws.fleet_freight && entry.has("freight_today")) {
+			if (!money_from_save(entry.get("freight_today", 0), version,
+					"fleets[*].freight_today", fleet.freight_today)) {
+				fleet.freight_today = Money{};
+			}
+		}
+		fleet.freight_total = money_clamp_nonneg(fleet.freight_total);
+		fleet.freight_today = money_clamp_nonneg(fleet.freight_today);
 		ws.fleets.emplace(nation, fleet);
 		ws.fleet_order.push_back(nation);
+	}
+	ws.fleet_freight_paid_total = Money{};
+	if (ws.fleet_freight && data.has("fleet")) {
+		const Dictionary fleet_world = data.get("fleet", Dictionary());
+		if (fleet_world.has("freight_paid_total")) {
+			if (!money_from_save(fleet_world.get("freight_paid_total", 0),
+					version, "fleet.freight_paid_total",
+					ws.fleet_freight_paid_total)) {
+				ws.fleet_freight_paid_total = Money{};
+			}
+		}
+		ws.fleet_freight_paid_total = money_clamp_nonneg(
+			ws.fleet_freight_paid_total);
 	}
 	// Reserva das cargas em trânsito: reconstrói os veículos ocupados.
 	for (const Shipment& shipment : ws.in_transit) {
@@ -2834,6 +2912,24 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 				double(entry.get("jet_fuel", 0.0)));
 			entity.spare_parts = safe_nonneg(
 				double(entry.get("spare_parts", 0.0)));
+			entity.freight_total = Money{};
+			entity.freight_today = Money{};
+			if (ws.fleet_freight && entry.has("freight_total")) {
+				if (!money_from_save(entry.get("freight_total", 0), version,
+						"fleet_entities[*].freight_total",
+						entity.freight_total)) {
+					entity.freight_total = Money{};
+				}
+			}
+			if (ws.fleet_freight && entry.has("freight_today")) {
+				if (!money_from_save(entry.get("freight_today", 0), version,
+						"fleet_entities[*].freight_today",
+						entity.freight_today)) {
+					entity.freight_today = Money{};
+				}
+			}
+			entity.freight_total = money_clamp_nonneg(entity.freight_total);
+			entity.freight_today = money_clamp_nonneg(entity.freight_today);
 			ws.fleet_pools.push_back(std::move(entity));
 		}
 	}

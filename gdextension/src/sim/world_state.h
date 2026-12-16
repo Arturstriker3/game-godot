@@ -2030,6 +2030,13 @@ struct WorldState {
 	// (docs/economy/fleet_r8.md secao 5). OFF nao cria estado, bloco de save
 	// nem chave de status; ON persiste os pools additively no save v51.
 	bool fleet_entities = false;
+	// R8.2 etapa 1 / R8.3 (rework.fleet_freight, default false): frete pago
+	// ao dono do pool FleetEntity (tarifa ModeSpec inalterada, so' muda quem
+	// recebe). Exige fleet_entities ON; OFF bit a bit igual ao R3b.
+	bool fleet_freight = false;
+	std::string fleet_freight_config_error;
+	// Acumulador do mundo (medicao, nao caixa): `fleet.freight_paid_total`.
+	Money fleet_freight_paid_total = Money{};
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
 	// antigo/sem bloco: a primeira observacao semeia a EMA do livro corrente,
 	// sem reprojetar projeto nenhum.

@@ -4,10 +4,14 @@
 
 #include "../../bop.h"
 #include "../../sim_constants.h"
+#include "../../treasury.h"
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 // Coordenadas do mapa (px -> graus) e trigonometria de `distance_km`.
@@ -168,6 +172,243 @@ double SimCore::leg_unit_freight_food(TransportMode mode,
 	return distance_km_value * spec(mode).cost_per_ton_km;
 }
 
+bool SimCore::settle_fleet_freight(City& buyer, City& seller, Money freight) {
+	// R8.2 etapa 1 (rework.fleet_freight): o pagador ja' debitou o MESMO
+	// `Money`; aqui so' se escolhe o recebedor e cada parte sai por
+	// `split_largest_remainder` (soma exata em ticks, nunca re-quantizada).
+	const auto nearest_port = [this](const City& city) -> int {
+		int best = -1;
+		double best_distance = 0.0;
+		for (std::size_t pi = 0; pi < ws_.ports.size(); ++pi) {
+			const Port& port = ws_.ports[pi];
+			if (port.nation != city.nation || port.landmass != city.landmass) {
+				continue;
+			}
+			const double distance = distance_km(city.center, port.center);
+			if (best < 0 || distance < best_distance) {
+				best = static_cast<int>(pi);
+				best_distance = distance;
+			}
+		}
+		return best;
+	};
+	const auto group_index_for = [this](const std::string& id) -> int {
+		if (id.empty()) {
+			return -1;
+		}
+		const auto found = ws_.group_lookup.find(id);
+		if (found != ws_.group_lookup.end() && found->second >= 0
+				&& found->second < static_cast<int>(ws_.groups.size())
+				&& ws_.groups[static_cast<std::size_t>(found->second)].id == id) {
+			return found->second;
+		}
+		for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
+			if (ws_.groups[index].id == id) {
+				return static_cast<int>(index);
+			}
+		}
+		return -1;
+	};
+	bool any_seller_pool = false;
+	for (const FleetEntity& entity : ws_.fleet_pools) {
+		if (entity.nation == seller.nation) {
+			any_seller_pool = true;
+			break;
+		}
+	}
+	if (!any_seller_pool) {
+		return false;
+	}
+	// Pesos por modal da rota: mesma massa de terra = caminhao; entre massas,
+	// caminhao cidade->porto + navio porto->porto + caminhao porto->cidade,
+	// com o peso de cada modal pela tarifa REGULADA do ModeSpec por km
+	// (`leg_unit_freight`). Sem par de portos validos, caminhao (fallback
+	// deterministico declarado).
+	std::vector<std::pair<std::string, double>> modal_weights;
+	if (seller.landmass == buyer.landmass) {
+		modal_weights.emplace_back("truck", 1.0);
+	} else {
+		const int seller_port = nearest_port(seller);
+		const int buyer_port = nearest_port(buyer);
+		double truck_weight = 0.0;
+		double ship_weight = 0.0;
+		if (seller_port >= 0 && buyer_port >= 0) {
+			const Port& sp = ws_.ports[static_cast<std::size_t>(seller_port)];
+			const Port& bp = ws_.ports[static_cast<std::size_t>(buyer_port)];
+			truck_weight = leg_unit_freight(TransportMode::Truck,
+				distance_km(seller.center, sp.center))
+				+ leg_unit_freight(TransportMode::Truck,
+					distance_km(bp.center, buyer.center));
+			ship_weight = leg_unit_freight(TransportMode::Ship,
+				distance_km(sp.center, bp.center));
+		}
+		if (truck_weight > 0.0) {
+			modal_weights.emplace_back("truck", truck_weight);
+		}
+		if (ship_weight > 0.0) {
+			modal_weights.emplace_back("ship", ship_weight);
+		}
+		if (modal_weights.empty()) {
+			modal_weights.emplace_back("truck", 1.0);
+		}
+	}
+	std::vector<double> modal_w;
+	modal_w.reserve(modal_weights.size());
+	for (const auto& row : modal_weights) {
+		modal_w.push_back(row.second);
+	}
+	const std::vector<Money> modal_parts =
+		split_largest_remainder(freight, modal_w);
+	std::map<std::string, double> ca_by_nation;
+	const auto credit_legacy = [&](Money part) {
+		if (part.ticks <= 0) {
+			return;
+		}
+		const double units = port_to_double(part);
+		seller.firm_receive_money(part);
+		seller.freight_revenue += part;
+		ws_.freight_owner_activity[seller.id] += units;
+		ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation,
+			units);
+		ca_by_nation[seller.nation] += units;
+	};
+	for (std::size_t modal_slot = 0; modal_slot < modal_weights.size();
+			++modal_slot) {
+		const Money modal_part = modal_parts[modal_slot];
+		if (modal_part.ticks <= 0) {
+			continue;
+		}
+		std::vector<std::size_t> candidates;
+		for (std::size_t index = 0; index < ws_.fleet_pools.size(); ++index) {
+			const FleetEntity& entity = ws_.fleet_pools[index];
+			if (entity.nation != seller.nation
+					|| entity.modal != modal_weights[modal_slot].first) {
+				continue;
+			}
+			if (group_index_for(entity.owner_group_id) < 0) {
+				continue;
+			}
+			candidates.push_back(index);
+		}
+		if (candidates.empty()) {
+			credit_legacy(modal_part);
+			continue;
+		}
+		std::sort(candidates.begin(), candidates.end(),
+			[this](std::size_t left, std::size_t right) {
+				const FleetEntity& a = ws_.fleet_pools[left];
+				const FleetEntity& b = ws_.fleet_pools[right];
+				if (a.id != b.id) {
+					return a.id < b.id;
+				}
+				return left < right;
+			});
+		std::vector<double> weights;
+		weights.reserve(candidates.size());
+		for (const std::size_t index : candidates) {
+			const FleetEntity& entity = ws_.fleet_pools[index];
+			weights.push_back(std::max(0.0,
+				entity.vehicles * entity.health - entity.busy));
+		}
+		const std::vector<Money> pool_parts =
+			split_largest_remainder(modal_part, weights);
+		for (std::size_t slot = 0; slot < candidates.size(); ++slot) {
+			const Money part = pool_parts[slot];
+			if (part.ticks <= 0) {
+				continue;
+			}
+			FleetEntity& entity = ws_.fleet_pools[candidates[slot]];
+			const int group_index = group_index_for(entity.owner_group_id);
+			if (group_index < 0) {
+				credit_legacy(part);
+				continue;
+			}
+			Group& group = ws_.groups[static_cast<std::size_t>(group_index)];
+			const double units = port_to_double(part);
+			group.fleet_freight_total += part;
+			group.fleet_freight_today += part;
+			// R8.2 (fecho QA, bloqueio 1): a receita de frete segue o MESMO
+			// caminho fiscal de `route_group_profit`, sem re-quantizar o
+			// `Money` recebido. O total (part) ja' esta' em maos; o imposto
+			// e' separado por maior-resto em ticks e a soma continua exata.
+			group.revenue_total += units;
+			group.profit_total += units;
+			if (group.state_owned) {
+				// Estatal: lucro -> orcamento do anfitriao (cidade vendedora),
+				// como `route_group_profit`; o grupo nao retem caixa.
+				seller.government_budget += part;
+			} else {
+				const double holiday =
+					sector_tax_holiday(seller.nation, group.sector);
+				const double tax_rate = std::clamp(
+					kCorporateTaxRate * (1.0 - holiday), 0.0, 1.0);
+				Money tax_money{};
+				Money net_money{};
+				if (tax_rate <= 0.0) {
+					net_money = part;
+				} else if (tax_rate >= 1.0) {
+					tax_money = part;
+				} else {
+					const std::vector<Money> split =
+						split_largest_remainder(part,
+							{tax_rate, 1.0 - tax_rate});
+					tax_money = split[0];
+					net_money = split[1];
+				}
+				if (tax_money.ticks > 0) {
+					const double tax_paid = port_to_double(tax_money);
+					seller.government_budget += tax_money;
+					group.taxes_total += tax_paid;
+					ws_.group_flows[seller.nation].taxes += tax_paid;
+				}
+				group.cash += net_money;
+				group.distributable += net_money;
+				group.profit_by_host[seller.nation] +=
+					port_to_double(net_money);
+				// Incentivo (mesma regra de `route_group_profit`): subsidio
+				// ad valorem sobre a receita, pago pelo orcamento do
+				// anfitriao (0 por padrao; nao paga com `firms_own_cash`).
+				if (!ws_.firms_own_cash) {
+					const double subsidy_rate =
+						sector_subsidy(seller.nation, group.sector);
+					if (subsidy_rate > 0.0 && units > 0.0) {
+						const double subsidy = treasury::take_budget(
+							seller, units * subsidy_rate);
+						if (subsidy > 0.0) {
+							const Money subsidy_money =
+								port_to_money(subsidy);
+							group.cash += subsidy_money;
+							group.distributable += subsidy_money;
+							ws_.group_flows[seller.nation].subsidy += subsidy;
+						}
+					}
+				}
+			}
+			ws_.fleet_freight_paid_total += part;
+			entity.freight_total += part;
+			entity.freight_today += part;
+			const auto fleet_found = ws_.fleets.find(entity.nation);
+			if (fleet_found != ws_.fleets.end()) {
+				fleet_found->second.freight_total += part;
+				fleet_found->second.freight_today += part;
+			}
+			const std::string owner_nation = !group.origin_nation.empty()
+				? group.origin_nation : entity.nation;
+			ws_.freight_owner_activity[entity.base_city] += units;
+			ws_.r3.note_freight_owner(owner_nation, entity.base_city,
+				buyer.nation, units);
+			ca_by_nation[owner_nation] += units;
+		}
+	}
+	for (const auto& row : ca_by_nation) {
+		if (row.second != 0.0) {
+			bop::note_ca(ws_, row.first, row.second);
+		}
+	}
+	bop::note_ca(ws_, buyer.nation, -port_to_double(freight));
+	return true;
+}
+
 void SimCore::settle_freight(City& buyer, City& seller, Money freight) {
 	if (freight.ticks <= 0) {
 		return;
@@ -178,6 +419,19 @@ void SimCore::settle_freight(City& buyer, City& seller, Money freight) {
 		buyer.service_receive(amount);
 		buyer.freight_revenue += freight;
 		return;
+	}
+	// R8.2 etapa 1 (rework.fleet_freight): com ON o frete vai ao grupo dono
+	// do pool FleetEntity da nacao vendedora; sem pool/grupo dono cai no
+	// caminho legado de origem (nacoes sem grupo incluidas).
+	if (ws_.fleet_freight) {
+		if (ws_.fleet_entities && ws_.fleet_pools.empty()
+				&& !ws_.fleets.empty()) {
+			init_fleet_entities();
+		}
+		if (!ws_.fleet_pools.empty()
+				&& settle_fleet_freight(buyer, seller, freight)) {
+			return;
+		}
 	}
 	// R3b (fix aprovado 29/11/2026): o frete e a receita do canal R1 de
 	// autorizacao por ORIGEM. O comprador pagou a carga com `trade_firm_pay`
@@ -194,6 +448,27 @@ void SimCore::settle_freight(City& buyer, City& seller, Money freight) {
 		amount);
 	// R3e (§2.5): frete cross-border e' exportacao de servico da origem e
 	// importacao do comprador; domestico cancela no par.
+	bop::note_ca(ws_, seller.nation, amount);
+	bop::note_ca(ws_, buyer.nation, -amount);
+}
+
+void SimCore::settle_demurrage(City& buyer, City& seller, Money value) {
+	// R8.2 etapa 1: demurrage continua no destino legado da R3b (origem no
+	// ON, comprador no OFF) ate decisao explicita (fleet_r8.md secao 7).
+	if (value.ticks <= 0) {
+		return;
+	}
+	const double amount = port_to_double(value);
+	if (!ws_.external_rework.freight_owner) {
+		buyer.service_receive(amount);
+		buyer.freight_revenue += value;
+		return;
+	}
+	seller.firm_receive_money(value);
+	seller.freight_revenue += value;
+	ws_.freight_owner_activity[seller.id] += amount;
+	ws_.r3.note_freight_owner(seller.nation, seller.id, buyer.nation,
+		amount);
 	bop::note_ca(ws_, seller.nation, amount);
 	bop::note_ca(ws_, buyer.nation, -amount);
 }
