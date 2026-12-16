@@ -736,6 +736,40 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   No reset/load sem o grupo o campo desaparece com ele e `money_total` nao
   muda (nenhum credito de reserva a terceiro).
 
+### R8.4 etapa 2 da instrucao: sondas OFF/ON e gate 90 d (16/12/2026, HEAD `68c0230b`)
+
+- **Build e sonda OFF:** reboot Release `gdextension/build-release -j 4` exit 0
+  (DLL `AB8329BA...` mtime `15:30:48` > commit `13:08:53`). Sonda 10 d OFF
+  `G:/opengs_tmp/r8/r84_off10.json`: `gate_ok=true`, 0 violacoes, `trajectory
+  5e1dde01...` e `status 8b74135f...` identicos ao pin novo pos-flour; save v54
+  `faa48c7b...` reproduz o pin v53 `28dedb8e...` trocando so' `save.version`
+  54->53 (`prove_v54.js`, sem chave aditiva no OFF).
+- **Gate 90 d ON** (`G:/opengs_tmp/r8/r84_on90.json`, 3 flags de frota):
+  **aceite OK** (`gate_ok=true`, 90/90 d, 0 violacoes, 0 travados, 0 falencias,
+  `bank_money_reconcile.ok=true`, `balance.invariant.ok=true`,
+  `money_end 6.687.993.803,93`, `trajectory 2a4ba582...`).
+- **Reserva por mes (`groups[*].fleet_capex_reserve`, snapshots d30/59/60/89/90):**
+  mes 1 add 0 / gasto 0 / saldo 0; mes 2 add 121,6241 / gasto 0 / saldo
+  121,6241; mes 3 add 25,0863 / gasto 121,6241 / saldo 25,0863; total add
+  146,7104 = gasto 121,6241 + saldo 25,0863; media mensal 48,9035; so' 1 grupo
+  (`G-RWA-transport-4070`) reteve. A reducao do dividendo pelo valor retido e'
+  exata nos dois fechamentos com reserva (d60: payout pre 121,6241 retido,
+  pago 0; d90: pre 25,0864 = retido 25,0863 + pago 0,0001) e sem violacao de
+  conservacao.
+- **Criterio de renovacao da leva - NAO ATINGIDO:** comprados 0,2514 x baixados
+  1.067,6924 (0,0235%, contra 1,02% no r83); capex 389,535 em 1 grupo (r83:
+  15.857,4073 em 31 grupos); capacidade instalada 21.445.785 ->
+  21.317.373,74 t/dia (-0,5988% em 90 d, ~-2,4%/ano). Causa observada: a
+  reserva so' tem preco-ancora onde ha vendedor domestico de `truck` com
+  estoque no fechamento (estoque global d90 0,1830 t x 20,5093 t no r83) e e'
+  limitada pelo caixa/payout do dia; `month_baixas` e' zerado mesmo quando o
+  grupo nao retem. Lacuna de regra/cenario, nao de conservacao.
+- **Nota 10.1-E (comida):** `food_gate_v2` ON 23/179 (media 0,96870, pior TWN
+  0,3496) x OFF de referencia `r82_off90` 24/179 (media 0,96205, pior TWN
+  0,2992; ON\OFF `{PAN}`, OFF\ON `{LCA,VCT}`); contra `r83_on90` (19/179) ON\OFF
+  `{ERI,FIN,PAN,SSD,UGA}`, OFF\ON `{GRD}`. Sem OFF 90 d do mesmo HEAD nesta
+  rodada leve; a equivalencia OFF vem do 10 d identico ao pin.
+
 ### R8.3 Frete pago ao dono da frota
 
 - **Escopo:** `settle_freight` com `rework.fleet_freight` ON credita
