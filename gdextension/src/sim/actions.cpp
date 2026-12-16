@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
 #include <string>
 
 namespace ogs {
@@ -1346,7 +1347,20 @@ StorageTradeResult action_storage_trade(WorldState& ws, SimCore& core,
 				result.error = "sem estoque/capacidade/caixa para comprar";
 				return result;
 			}
-			qty = paid_value / price;
+			// D-154: mesmo clamp de estoque/capacidade do consume_government
+			// (o pagamento em ticks arredondado para cima nao pode deixar o
+			// estoque negativo nem estourar a capacidade do armazem).
+			const double reconciled = paid_value / price;
+			qty = std::min(reconciled, std::min(std::max(0.0, market.stock),
+				free_capacity));
+			if (reconciled > qty + 1e-12) {
+				std::fprintf(stdout,
+					"[stock-clamp] site=action_storage_trade day=%d city=%s"
+					" product=%d stock=%.12g free_capacity=%.12g"
+					" reconciled=%.12g excess_t=%.12g\n",
+					ws.day, city->id.c_str(), product, market.stock,
+					free_capacity, reconciled, reconciled - qty);
+			}
 		} else {
 			paid_value = city->firm_pay(value);
 		}

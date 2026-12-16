@@ -11,8 +11,10 @@
 #include "market_internal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -23,6 +25,13 @@
 namespace ogs {
 
 using market_detail::same_landmass_city;
+
+// D-154 (diagnostico): conta os settles FirmOnly em que o arredondamento do
+// pagamento para ticks (`port_to_money_bounded`) pedia mais quantidade que o
+// `amount` limitado pelo estoque/sellable. O clamp impede o estoque negativo.
+namespace {
+std::atomic<std::uint64_t> g_settle_clamp_count{0};
+}
 
 void SimCore::reset_arb_stats() {
 	arb_stats_ = ArbStats{};
@@ -369,8 +378,32 @@ ArbShipmentResult SimCore::settle_shipment(int product, int buyer_index,
 		}
 		if (params.reconcile_to_paid) {
 			// Arbitragem: a quantidade e' reajustada ao debitado para o par
-			// fechar ao centavo.
-			settled_amount = paid / offer.delivered;
+			// fechar ao centavo. D-154: o pagamento em ticks pode arredondar
+			// para cima (`port_to_money_bounded`) e pedir mais quantidade que
+			// o `amount` ja' limitado pelo estoque/sellable; o vendedor nunca
+			// entrega alem do lote (antes o residuo sub-tick deixava o
+			// estoque negativo e disparava >100 d).
+			const double reconciled = paid / offer.delivered;
+			if (reconciled > amount) {
+				const std::uint64_t count =
+					g_settle_clamp_count.fetch_add(1) + 1;
+				const std::string& product_id =
+					product >= 0 && static_cast<std::size_t>(product)
+						< ws_.product_names.size()
+					? ws_.product_names[static_cast<std::size_t>(product)]
+					: std::string("?");
+				std::fprintf(stdout,
+					"[settle-clamp] day=%d product=%s buyer=%s seller=%s"
+					" amount=%.12g paid=%.12g reconciled=%.12g excess_t=%.12g"
+					" count=%llu\n",
+					ws_.day, product_id.c_str(), buyer.id.c_str(),
+					seller.id.c_str(), amount, paid, reconciled,
+					reconciled - amount,
+					static_cast<unsigned long long>(count));
+				settled_amount = amount;
+			} else {
+				settled_amount = reconciled;
+			}
 		}
 	}
 	const double goods_value = settled_amount * offer.origin_anchor;

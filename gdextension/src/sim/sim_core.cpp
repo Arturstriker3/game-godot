@@ -1018,6 +1018,8 @@ void SimCore::snapshot_state(Snapshot& out) const {
 	out.group_flows = ws_.group_flows;
 	out.currencies = ws_.currencies;
 	city_gov::snapshot(ws_, out);
+	// R7.3 (D-154): moradia/hipotecas voltam junto com o banco no restore.
+	out.housing = ws_.housing;
 	out.storage_sites = ws_.storage_sites;
 	// C2b1: política monetária, dívida pública e emissão do dia.
 	out.monetary = ws_.monetary;
@@ -2132,6 +2134,8 @@ void SimCore::restore_state(const Snapshot& in) {
 	// corrompido também desfaz a taxa do dia.
 	ws_.currencies = in.currencies;
 	city_gov::restore(ws_, in);
+	// R7.3 (D-154): moradia/hipotecas voltam junto com o banco no restore.
+	ws_.housing = in.housing;
 	ws_.storage_sites = in.storage_sites;
 	// C2b1: desfazer o tick desfaz a taxa, o M0 emitido e a dívida pública.
 	ws_.monetary = in.monetary;

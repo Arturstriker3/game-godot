@@ -323,6 +323,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_fleet_diag.cpp
         tests/test_fleet_entities.cpp
         tests/test_fleet_freight.cpp
+        tests/test_market_stock_clamp.cpp
     )
 
     target_link_libraries(sim_unit_tests PRIVATE opengs_sim)

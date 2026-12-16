@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
 #include <limits>
 #include <map>
 #include <string>
@@ -909,7 +910,20 @@ GoldTrade gold_trade(WorldState& ws, const std::string& currency_code,
 			out.error = "sem estoque/capacidade/caixa";
 			return out;
 		}
-		qty = value / price;
+		// D-154: clamp analogo ao consume_government/action_storage_trade: o
+		// pagamento em ticks arredondado para cima nao debita alem do
+		// estoque/capacidade do cofre.
+		const double reconciled = value / price;
+		qty = std::min(reconciled, std::min(std::max(0.0, market.stock),
+			free_capacity));
+		if (reconciled > qty + 1e-12) {
+			std::fprintf(stdout,
+				"[stock-clamp] site=gold_buy day=%d city=%s commodity=%d"
+				" stock=%.12g free_capacity=%.12g reconciled=%.12g"
+				" excess_t=%.12g\n",
+				ws.day, city.id.c_str(), gold, market.stock, free_capacity,
+				reconciled, reconciled - qty);
+		}
 		// O vendedor é a firma local (mesmo contrato do storage_trade).
 		const Money value_money = port_to_money(value);
 		city.firm_receive(port_to_double(value_money));
