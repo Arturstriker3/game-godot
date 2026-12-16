@@ -1,6 +1,6 @@
 # R8 - Frota real + visual do comercio (comboios por tipo de carga) - desenho
 
-**Estado:** R8.1 implementado atras de `rework.fleet_entities` (default false; a secao 5 declara a implementacao real e os desvios); R8.2-R8.5 seguem em desenho.
+**Estado:** R8.1 implementado atras de `rework.fleet_entities`; R8.3 etapa 1 da instrucao (aquisicao/baixa de veiculos do escopo R8.2 do doc, `rework.fleet_acquisition`) implementada com save v53; R8.3 do doc (frete ao dono, `rework.fleet_freight`) implementado como "R8.2 etapa 1" da instrucao com save v52; a secao 5 declara a implementacao real e os desvios. R8.2 de capacidade real/credito e R8.4-R8.5 seguem em desenho.
 
 **Data:** 2026-12-15 **Base:** `main` 04e0ac3e **Escopo das levas:** nucleo C++
 (`gdextension/src/sim/`), `data/definitions/economy/` quando houver default
@@ -420,6 +420,14 @@ gate. Ordem e dependencia:
 | R8.4 | Comboio por tipo de carga: `cargo_class.json` declarado, alocacao/capacidade por classe (granel/conteiner/liquido/refrigerado), status por classe; nenhuma classe suportada e ausencia declarada | `rework.fleet_cargo_class` | R8.2 | v54 (previsto) |
 | R8.5 | Visual so leitura: status de rota/comboio (dono, classe, dias, progresso) + cliente MultiMesh por classe/modal (veiculo individual so como visual derivado); zero efeito na simulacao | `rework.fleet_visual` | R8.3, R8.4 | sem bump |
 
+**Numeracao da instrucao x numeracao do doc (16/12/2026):** a entrega chamada
+de "R8.2 etapa 1" executou o **R8.3 do doc** (frete pago ao dono da frota,
+`rework.fleet_freight`, save v52). A entrega chamada de "R8.3 etapa 1" executa
+a sub-leva de **aquisicao e baixa de veiculos** que o doc lista no escopo do
+**R8.2** (investimento/aquisicao do dono), em flag propria
+`rework.fleet_acquisition`, save **v53**. A capacidade real do pool
+(`rework.fleet_capacity`) e o credito de frota seguem pendentes.
+
 Fora das seis levas: **preco de mercado do frete** (margem por rota/escassez)
 fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
 15/12/2026); nao entra em R8.1-R8.5.
@@ -547,6 +555,74 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
   encolher o comercio por bug); 90 d ON registra compra/baixa/credito e a
   fatia da frota que nao cobre custo; M1 do perfil dentro do teto declarado
   no doc da leva.
+
+### R8.3 etapa 1 da instrucao (escopo R8.2 do doc): aquisicao e baixa de veiculos pelo grupo dono
+
+- **Flag/numero:** `rework.fleet_acquisition` (default **false**), exige
+  `rework.fleet_entities` E `rework.fleet_freight` ON; sem as duas a config e'
+  recusada com `config_error` visivel e a flag fica desligada. Save **v53**
+  (bump 52->53 por I7: contadores novos em ticks). Numeracao: instrucao
+  chama esta sub-leva de R8.3 etapa 1; no doc a aquisicao/baixa esta no
+  escopo do R8.2. OFF bit a bit igual ao caminho legado (save OFF difere so'
+  no cabecalho de versao).
+- **Decisao da pergunta aberta 8 (orquestrador, 16/12/2026):** nesta sub-leva
+  a aquisicao e' **A VISTA pelo caixa do grupo dono** (`groups[].cash` ->
+  vendedor, soma-zero em ticks, mesmo padrao de pagamento dos grupos via
+  `spendable_cash()`/`pay_cash_money()`); **credito de frota fica para
+  sub-leva propria futura**; o tomador estatal (grupo `state_owned` ou
+  orcamento) idem. Nenhum perfil de credito, banco ou caixa paralelo nasce
+  aqui (I4/I5).
+- **Implementacao real:**
+  - **Aquisicao (`SimCore::fleet_acquisition_step`, chamado por
+    `phase_fleet` todos os dias com a flag ON):** pools processados em ordem
+    determinista por `id` (empate por indice); o dono e' o grupo existente do
+    pool (`owner_group_id` vazio/ausente = sem compra, I6). Comida primeiro
+    (`nation_food_secure`, I9): sem folga alimentar o grupo nao compra
+    veiculo. Alvo = alvo legado do modal (`target_trucks/ships/planes`,
+    `queue_today` e `urgency` de `phase_fleet`), comparado com a capacidade
+    efetiva do pool `veiculos * health`; deficit = alvo - capacidade. Limites
+    por dia por pool: fracao `kFleetBudgetShare` (0,10) do `spendable_cash()`
+    do grupo e teto `kFleetAcquisitionMaxVehiclesPerDay` (4,0 veiculos/dia,
+    default de jogo declarado; ponto de calibragem no gate 90 d). O pedido
+    entra como desejo/efetivo no mercado da cidade-base (sinal para IA, como
+    `fleet_buy_core`). Vendedores: cidades da nacao do pool com estoque real
+    do bem (`truck`/`cargo_ship`/`cargo_plane`), ordenados por preco-ancora
+    (`price * competitiveness`) e indice da cidade; **sem estoque nao ha
+    compra**. Cada lote quantiza UMA vez (`port_to_money_bounded`), debita o
+    grupo (`pay_cash_money`), credita o vendedor pelo MESMO `Money`
+    (`firm_receive_money`), baixa `market.stock` e soma `market.demand`/
+    `sold`/`revenue_by_product`; o veiculo entra no pool e no agregado
+    nacional (`fleet.trucks/ships/planes`) e os contadores
+    `groups[*].fleet_capex_total`/`fleets[*].capex_total` recebem o mesmo
+    `Money`. O salto de aquisicao de veiculos pelo caminho legado
+    (`fleet_buy_core` mensal com orcamento publico/private_pay) e' pulado
+    quando a flag ON; combustivel e pecas seguem no caminho legado nesta
+    sub-leva.
+  - **Desgaste/baixa:** reusa o atrito/health mensal existente de
+    `phase_fleet` (`kFleetAttritionMonth`, `kFleetHealthLossMonth`/
+    `kFleetHealthRecoveryMonth`): o veiculo some/encolhe e a saude cai sem
+    fluxo de dinheiro; `sync_fleet_entities` espelha o pool no mesmo
+    agregado (pool dono assume o desgaste legado). Venda/sucata ativa por
+    decisao fica para depois do gate; nesta sub-leva baixa = atrito/desgaste
+    reusado (teste: veiculo some, dinheiro nao).
+  - **Folhas nominais novas (ticks, role=stat):** `groups[*].fleet_capex_total`
+    e `fleets[*].capex_total` em `money_paths.json` v2 + espelho compilado
+    `money_io.cpp` (109->111 folhas ticks, 93 units/integer/bool inalteradas);
+    save v53 grava/le os dois contadores SO com a flag ON (OFF sem chave
+    nova). Nenhuma folha `cash` nova; `group.cash`, `city.firm_cash` e
+    `cities[*].revenue_by_product[*]` ja existem.
+  - **Testes:** `gdextension/tests/test_fleet_acquisition.cpp` + fixture
+    `gdextension/tests/fixtures/blocks/fleet_acquisition.json` (7 casos / 77
+    assercoes): OFF inerte sem folha nova; compra a vista soma-zero exata em
+    ticks (grupo -> vendedor, estoque sai do vendedor e veiculo entra no
+    pool/frota, contadores capex); teto diario por pool (4/dia); recusa sem
+    caixa e sem estoque; desgaste/baixa conserva (veiculo some, dinheiro
+    nao); determinismo entre execucoes independentes; save v53 round-trip
+    bit-exato. `rework_defaults_test.gd` ganhou as provas de recusa/aceite da
+    config (`fleet_acquisition` exige `fleet_entities`+`fleet_freight`).
+    Suite `sim_unit_tests`: **785/785 casos e 52.991/52.991 assercoes, exit
+    0** (eram 778/52.487; +7 casos e +504 assercoes, incluindo as varreduras
+    do manifesto em `money_paths_complete`).
 
 ### R8.3 Frete pago ao dono da frota
 
@@ -763,10 +839,13 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
    compra avioes e querosene sem demanda ate a perna voltar; ou (c) manter
    como esta? Lembrar: hoje `air_legs_emitted == 0` e a compra mensal de
    `cargo_plane`/`jet_fuel` segue quando ha folga alimentar.
-8. **Credito da frota — ABERTA:** o perfil "frota" entra no R8.2 (mesmo
-   modulo unico, com teto/tomador declarados) ou a aquisicao nasce so a
-   vista no caixa do grupo e o credito fica para uma leva seguinte? E quem e
-   o tomador quando o dono e estatal (grupo `state_owned` ou orcamento)?
+8. **Credito da frota — DECIDIDA (16/12/2026, decisao do orquestrador, R8.3
+   etapa 1 da instrucao):** nesta sub-leva a aquisicao e' **A VISTA pelo
+   caixa do grupo dono** (`groups[].cash` -> vendedor, soma-zero, mesmo
+   padrao de pagamento dos grupos); **credito de frota fica para sub-leva
+   propria futura** (perfil "frota" no modulo unico quando entrar); o
+   **tomador estatal** (grupo `state_owned` ou orcamento) tambem fica para
+   essa sub-leva futura. Nada de banco/claim/caixa paralelo nesta leva.
 9. **Visual (R8.5) — ABERTA:** o MultiMesh substitui `trade_convoys.gd` por
    flag ou convive com o comboio atual? Onde desenhar (o mesmo mapa 3D do
    `map/`) e quem e dono da leva (world-3d/ui-ux) depois deste desenho?

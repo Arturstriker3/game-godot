@@ -404,7 +404,7 @@ TEST_CASE("R8.2 fecho QA: grupo estatal roteia o frete ao orcamento do anfitriao
 TEST_CASE("R8.2 etapa 1: save v52 round-trip preserva os contadores em ticks") {
 	ogs::test::PocketWorld source;
 	setup_fleet_freight(source);
-	REQUIRE(ogs::kSaveVersion == 52);
+	REQUIRE(ogs::kSaveVersion == 53);
 	ogs::City& buyer = source.ws.cities[0];
 	ogs::City& seller = source.ws.cities[1];
 	buyer.firm_cash = ogs::port_to_money(1000.0);

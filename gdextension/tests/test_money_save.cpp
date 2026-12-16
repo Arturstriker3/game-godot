@@ -824,7 +824,7 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 	// fleets[*].freight_total/freight_today,
 	// fleet_entities[*].freight_total/freight_today e
 	// fleet.freight_paid_total).
-	CHECK(ticks == 109);
+	CHECK(ticks == 111);
 	CHECK(stats == 93);
 }
 

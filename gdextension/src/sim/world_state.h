@@ -2035,6 +2035,12 @@ struct WorldState {
 	// recebe). Exige fleet_entities ON; OFF bit a bit igual ao R3b.
 	bool fleet_freight = false;
 	std::string fleet_freight_config_error;
+	// R8.3 etapa 1 (rework.fleet_acquisition, default false): aquisicao a vista
+	// e baixa de veiculos pelo grupo dono do pool (docs/economy/fleet_r8.md;
+	// numeracao da instrucao, escopo R8.2 do doc). Exige fleet_entities E
+	// fleet_freight ON; OFF bit a bit igual ao caminho legado.
+	bool fleet_acquisition = false;
+	std::string fleet_acquisition_config_error;
 	// Acumulador do mundo (medicao, nao caixa): `fleet.freight_paid_total`.
 	Money fleet_freight_paid_total = Money{};
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save

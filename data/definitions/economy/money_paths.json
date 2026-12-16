@@ -212,6 +212,8 @@
     {"path": "fleets[*].freight_today", "role": "stat", "storage": "ticks"},
     {"path": "fleet_entities[*].freight_total", "role": "stat", "storage": "ticks"},
     {"path": "fleet_entities[*].freight_today", "role": "stat", "storage": "ticks"},
-    {"path": "fleet.freight_paid_total", "role": "stat", "storage": "ticks"}
+    {"path": "fleet.freight_paid_total", "role": "stat", "storage": "ticks"},
+    {"path": "groups[*].fleet_capex_total", "role": "stat", "storage": "ticks"},
+    {"path": "fleets[*].capex_total", "role": "stat", "storage": "ticks"}
   ]
 }

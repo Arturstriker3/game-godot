@@ -886,6 +886,10 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			money_to_save(entry["freight_today"], fleet.freight_today,
 				"fleets[*].freight_today");
 		}
+		if (ws.fleet_acquisition) {
+			money_to_save(entry["capex_total"], fleet.capex_total,
+				"fleets[*].capex_total");
+		}
 		fleets.append(entry);
 	}
 	data["fleets"] = fleets;
@@ -954,6 +958,11 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			money_to_save(entry["fleet_freight_today"],
 				group.fleet_freight_today,
 				"groups[*].fleet_freight_today");
+		}
+		if (ws.fleet_acquisition) {
+			money_to_save(entry["fleet_capex_total"],
+				group.fleet_capex_total,
+				"groups[*].fleet_capex_total");
 		}
 		entry["state_owned"] = group.state_owned;
 		// C3 (D-107): o balanço do grupo ganha dívida de crédito e juro vencido.
@@ -2401,6 +2410,15 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			group.fleet_freight_total);
 		group.fleet_freight_today = money_clamp_nonneg(
 			group.fleet_freight_today);
+		group.fleet_capex_total = Money{};
+		if (ws.fleet_acquisition && entry.has("fleet_capex_total")) {
+			if (!money_from_save(entry.get("fleet_capex_total", 0), version,
+					"groups[*].fleet_capex_total",
+					group.fleet_capex_total)) {
+				group.fleet_capex_total = Money{};
+			}
+		}
+		group.fleet_capex_total = money_clamp_nonneg(group.fleet_capex_total);
 		group.state_owned = bool(entry.get("state_owned", false));
 		// C3 (D-107): migração v29 → v30 carrega com dívida 0 (nada inventado
 		// para trás); o crédito ligado é estado salvo.
@@ -2824,6 +2842,14 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		}
 		fleet.freight_total = money_clamp_nonneg(fleet.freight_total);
 		fleet.freight_today = money_clamp_nonneg(fleet.freight_today);
+		fleet.capex_total = Money{};
+		if (ws.fleet_acquisition && entry.has("capex_total")) {
+			if (!money_from_save(entry.get("capex_total", 0), version,
+					"fleets[*].capex_total", fleet.capex_total)) {
+				fleet.capex_total = Money{};
+			}
+		}
+		fleet.capex_total = money_clamp_nonneg(fleet.capex_total);
 		ws.fleets.emplace(nation, fleet);
 		ws.fleet_order.push_back(nation);
 	}
