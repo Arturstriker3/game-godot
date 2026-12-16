@@ -703,6 +703,39 @@ fica para sub-leva propria futura, com flag e gate proprios (decisao do dono,
     HEAD; a equivalencia do caminho OFF e' sustentada pelo OFF 10 d
     (`r83_off10`) identico aos pins da main.
 
+### R8.4 etapa 1 da instrucao (decisao do dono 16/12/2026): reserva de capex da frota no fechamento mensal do grupo
+
+- **Ponto/cadencia:** no fechamento MENSAL do grupo (dia > 0 multiplo de 30),
+  no MESMO ponto fiscal/dividendos (`phase_fiscal`, ANTES do dividendo do
+  grupo). Mesma flag `rework.fleet_acquisition` (default false, exige
+  `fleet_entities`+`fleet_freight`); OFF bit a bit igual ao caminho anterior.
+- **Valor retido:** `reserva_pedida = soma(baixas_do_mes[modal] x
+  preco_ancora[modal])`, com `baixas_do_mes` = atrito mensal aplicado aos pools
+  do grupo dono (`kFleetAttritionMonth`) e `preco_ancora` = menor
+  `market.price * competitiveness(nacao)` entre as cidades vendedoras do bem
+  do modal (mesma porta/preco-ancora da compra R8.3: `truck`/`cargo_ship`/
+  `cargo_plane`; ausencia de vendedor = preco 0, I6). Teto nomeado
+  `kFleetCapexReserveShareMax = 0.20` do lucro do mes do grupo
+  (`profit_total - base_do_ultimo_fechamento`) e do caixa disponivel livre do
+  dia (nao designa caixa que nao existe).
+- **Campo/contabilidade:** `Group::fleet_capex_reserve` (`Money`, ticks; folha
+  nominal `groups[*].fleet_capex_reserve` no manifesto, role=stat); save v54
+  aditivo so com ON (campo + base do lucro do mes em `groups[*]` + baixas do
+  mes por pool em `fleet_entities[*]`). Reter so marca destinacao (soma-zero,
+  nao cria caixa novo: dinheiro segue em `group.cash`); gastar usa a MESMA
+  porta da compra (`pay_cash_money`).
+- **Dividendo/compra:** o dividendo do dia e calculado sobre o lucro apos a
+  reserva e reduzido exatamente pelo valor retido (o caixa reservado fica
+  protegido dos dividendos seguintes). `fleet_acquisition_step` gasta DA
+  RESERVA primeiro e depois do caixa livre, mantidos os limites 10% (`kFleetBudgetShare`) e 4 veiculos/dia.
+- **Destino na morte/estatizacao:** nao existe remocao de `Group` no nucleo
+  (`ws.groups` so cresce/recarrega); reserva e' designacao dentro de
+  `group.cash` e nao um caixa paralelo. Grupo nacionalizado (`state_owned`)
+  mantem a reserva/caixa no proprio grupo, nao paga dividendo nem acumula
+  reserva nova; pool orfao/sem grupo dono nao gasta reserva de ninguem (I6).
+  No reset/load sem o grupo o campo desaparece com ele e `money_total` nao
+  muda (nenhum credito de reserva a terceiro).
+
 ### R8.3 Frete pago ao dono da frota
 
 - **Escopo:** `settle_freight` com `rework.fleet_freight` ON credita

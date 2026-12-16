@@ -201,7 +201,7 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // `fleet_entities[*].freight_total/today` e o bloco `fleet.freight_paid_total`
 // (folhas nominais em ticks no manifesto v2). OFF nao emite nenhuma chave
 // nova: o conteudo continua o do v51, so' o campo `version` e' 52.
-constexpr int kSaveVersion = 53;
+constexpr int kSaveVersion = 54;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional
@@ -843,6 +843,10 @@ constexpr double kFleetBudgetShare = 0.10;
 // declarado (ponto de calibragem no gate 90 d); evita gasto/compra em lote
 // explosivo no primeiro dia em que o grupo tem caixa e deficit de capacidade.
 constexpr double kFleetAcquisitionMaxVehiclesPerDay = 4.0;
+// R8.4 etapa 1 (rework.fleet_acquisition): teto da reserva de capex retida
+// no fechamento mensal do grupo dono de frota, como fracao do lucro do mes
+// (default de jogo declarado; ponto de calibragem no gate 90 d).
+constexpr double kFleetCapexReserveShareMax = 0.20;
 // Cobertura de comida (dias de necessidade) exigida para o governo investir
 // em frota. A comida tem prioridade no orçamento público: sem esta folga, o
 // procurement mensal competia com a importação de alimento (AFG/LBY caíam em

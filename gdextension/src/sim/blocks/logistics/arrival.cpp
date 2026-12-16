@@ -108,6 +108,18 @@ void SimCore::phase_fleet() {
 				}
 			}
 			// Atrito: acidentes/obsolescência consomem 0,2% da frota por mês.
+			// R8.4 etapa 1: com a aquisicao ON, registra as baixas do mes por
+			// pool (o pool espelha o agregado antes do sync desta fase) para
+			// a reserva de capex do fechamento mensal do grupo.
+			if (ws_.fleet_acquisition && ws_.fleet_entities) {
+				for (FleetEntity& pool : ws_.fleet_pools) {
+					if (pool.nation != nation) {
+						continue;
+					}
+					pool.month_baixas += std::max(0.0, pool.vehicles)
+						* kFleetAttritionMonth;
+				}
+			}
 			const double keep = 1.0 - kFleetAttritionMonth;
 			fleet.trucks *= keep;
 			fleet.ships *= keep;

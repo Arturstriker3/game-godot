@@ -584,6 +584,11 @@ const MoneyPaths& money_paths() {
 			// grupo dono do pool (grupo e frota nacional), em ticks.
 			make_path("groups[*].fleet_capex_total",
 				MoneyRole::Stat, MoneyStorage::Ticks),
+			// R8.4 etapa 1 (rework.fleet_acquisition): reserva de capex
+			// designada dentro do caixa do grupo dono do pool (nao e' caixa
+			// novo; role=stat).
+			make_path("groups[*].fleet_capex_reserve",
+				MoneyRole::Stat, MoneyStorage::Ticks),
 			make_path("fleets[*].capex_total",
 				MoneyRole::Stat, MoneyStorage::Ticks),
 		};

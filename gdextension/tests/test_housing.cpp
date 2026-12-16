@@ -1332,7 +1332,7 @@ TEST_CASE("moradia R7.3: save v50 preserva posse; load v48/v49 sem os campos = d
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
 	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
-	REQUIRE(ogs::kSaveVersion == 53);
+	REQUIRE(ogs::kSaveVersion == 54);
 	const ogs::save::Value& saved_entry = saved["housing"][0];
 	REQUIRE(saved_entry.get_type() == ogs::save::Value::DICTIONARY);
 	CHECK(saved_entry.has("owner_units"));

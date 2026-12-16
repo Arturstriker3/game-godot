@@ -110,12 +110,28 @@ void SimCore::phase_fiscal() {
 	}
 	{
 		OGS_SIM_ZONE(kPhaseFiscalGroups);
+		// R8.4 etapa 1 (rework.fleet_acquisition): fechamento MENSAL do grupo
+		// (dia > 0 multiplo de 30), no mesmo ponto fiscal/dividendos e ANTES do
+		// dividendo: retem a reserva de capex da frota (baixas do mes x
+		// preco-ancora por modal, limitada a kFleetCapexReserveShareMax do
+		// lucro do mes e ao caixa livre do dia). Reter so marca destinacao.
+		const bool monthly_fleet_reserve = ws_.fleet_acquisition
+			&& ws_.fleet_entities && ws_.day > 0 && ws_.day % 30 == 0;
 		for (std::size_t index = 0; index < ws_.groups.size(); ++index) {
 			Group& group = ws_.groups[index];
 			// R6: fecha a amostra da media movel de compras B2B do dia que
 			// terminou (uma por grupo por dia). Roda antes do `continue` para
 			// grupos sem dividendo tambem manterem a janela em dia.
 			group.b2b_spend_advance_day(ws_.day);
+			double month_profit = 0.0;
+			double fleet_reserve_need = 0.0;
+			if (monthly_fleet_reserve) {
+				month_profit = std::max(0.0,
+					group.profit_total - group.fleet_month_profit_base);
+				group.fleet_month_profit_base = group.profit_total;
+				fleet_reserve_need =
+					fleet_capex_reserve_need_for_group(group.id);
+			}
 			if (group.state_owned || group.distributable.ticks <= 0) {
 				continue;
 			}
@@ -141,10 +157,44 @@ void SimCore::phase_fiscal() {
 					- std::max(0.0, port_to_double(
 						group.credit_season_today)));
 			}
+			// R8.4 etapa 1: a reserva ja' designada nao e' caixa livre para
+			// dividendo (fica protegida ate' ser gasta pela aquisicao).
+			if (ws_.fleet_acquisition && group.fleet_capex_reserve.ticks > 0) {
+				available = std::max(0.0, available
+					- port_to_double(group.fleet_capex_reserve));
+			}
 			double payable = port_to_double(group.distributable)
 				* kGroupDividendShare;
 			payable = std::min(payable, available);
 			if (payable <= 1e-9) {
+				continue;
+			}
+			// B1 (vazamento residual): payout quantizado UMA vez, limitado ao
+			// caixa EFETIVO em ticks, pago ANTES do credito.
+			Money payout = port_to_money_bounded(payable,
+				group.liquid_cash());
+			// R8.4 etapa 1: retem a reserva do mes antes de pagar o dividendo;
+			// o dividendo e' reduzido exatamente pelo valor retido e o lucro
+			// distribuivel segue apenas o lucro APOS a reserva.
+			if (monthly_fleet_reserve && fleet_reserve_need > 0.0
+					&& payout.ticks > 0) {
+				const double cap_profit = month_profit
+					* kFleetCapexReserveShareMax;
+				const double desired_units = std::min(fleet_reserve_need,
+					std::max(0.0, cap_profit));
+				Money reserve_add = port_to_money_floor(
+					std::max(0.0, desired_units));
+				reserve_add = std::min(reserve_add, payout);
+				reserve_add = std::min(reserve_add,
+					port_to_money_floor(available));
+				if (reserve_add.ticks > 0) {
+					group.fleet_capex_reserve += reserve_add;
+					group.distributable = std::max(Money{},
+						group.distributable - reserve_add);
+					payout -= reserve_add;
+				}
+			}
+			if (payout.ticks <= 0) {
 				continue;
 			}
 			double host_total = 0.0;
@@ -152,11 +202,6 @@ void SimCore::phase_fiscal() {
 				host_total += std::max(0.0, row.second);
 			}
 			if (host_total <= 1e-9) {
-				// B1 (vazamento residual): o payout e' quantizado UMA vez e
-				// limitado ao caixa EFETIVO em ticks; o pagamento vem ANTES do
-				// credito e as familias recebem o MESMO Money pago.
-				const Money payout = port_to_money_bounded(
-					payable, group.liquid_cash());
 				// D-139 (leva 2): o grupo paga o MESMO `Money` que as
 				// famílias recebem (duas pontas `Money`, sem segunda porta).
 				const Money paid_money =
@@ -179,11 +224,6 @@ void SimCore::phase_fiscal() {
 				}
 				continue;
 			}
-			// B1 (vazamento residual): payout quantizado UMA vez, limitado ao
-			// caixa EFETIVO em ticks, pago ANTES do credito; o credito usa o
-			// valor EFETIVO e a fracao de tick volta ao pagador.
-			const Money payout = port_to_money_bounded(
-				payable, group.liquid_cash());
 			// D-139 (leva 2): o grupo paga o MESMO `Money` que as famílias
 			// recebem (duas pontas `Money`, sem segunda porta).
 			const Money paid_money = group.pay_cash_money(payout);

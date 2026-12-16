@@ -824,6 +824,91 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	return bought;
 }
 
+double SimCore::fleet_vehicle_anchor_price(const std::string& nation,
+		int modal) const {
+	// R8.4 etapa 1: mesmo preco-ancora da compra R8.3 - menor
+	// `market.price * competitiveness` entre as cidades vendedoras da nacao
+	// com estoque real do bem do modal. Sem vendedor nao se inventa preco (I6).
+	int product_index = -1;
+	if (modal == 0) {
+		product_index = ws_.fleet_product_truck;
+	} else if (modal == 1) {
+		product_index = ws_.fleet_product_ship;
+	} else if (modal == 2) {
+		product_index = ws_.fleet_product_plane;
+	}
+	if (product_index < 0 || product_index >= ws_.products) {
+		return 0.0;
+	}
+	double best = 0.0;
+	bool found = false;
+	const auto cities_found = ws_.cities_by_nation.find(nation);
+	if (cities_found != ws_.cities_by_nation.end()) {
+		for (const int ci : cities_found->second) {
+			const City& city = ws_.cities[static_cast<std::size_t>(ci)];
+			const Market& market = city.markets[product_index];
+			if (market.stock <= 1e-9 || market.price <= 0.0) {
+				continue;
+			}
+			const double anchor = market.price * competitiveness(city.nation);
+			if (!found || anchor < best) {
+				best = anchor;
+				found = true;
+			}
+		}
+	} else {
+		for (const City& city : ws_.cities) {
+			if (city.nation != nation) {
+				continue;
+			}
+			const Market& market = city.markets[product_index];
+			if (market.stock <= 1e-9 || market.price <= 0.0) {
+				continue;
+			}
+			const double anchor = market.price * competitiveness(city.nation);
+			if (!found || anchor < best) {
+				best = anchor;
+				found = true;
+			}
+		}
+	}
+	return found ? best : 0.0;
+}
+
+double SimCore::fleet_capex_reserve_need_for_group(
+		const std::string& group_id) {
+	// R8.4 etapa 1: baixas do mes x preco-ancora do veiculo por modal, no
+	// pool do grupo. Zera o contador mensal dos pools do grupo consumido.
+	if (!ws_.fleet_acquisition || !ws_.fleet_entities
+			|| group_id.empty() || ws_.fleet_pools.empty()) {
+		return 0.0;
+	}
+	double need = 0.0;
+	for (FleetEntity& pool : ws_.fleet_pools) {
+		if (pool.owner_group_id != group_id) {
+			continue;
+		}
+		int modal = -1;
+		if (pool.modal == "truck") {
+			modal = 0;
+		} else if (pool.modal == "ship") {
+			modal = 1;
+		} else if (pool.modal == "plane") {
+			modal = 2;
+		}
+		const double baixas = std::max(0.0, pool.month_baixas);
+		pool.month_baixas = 0.0;
+		if (modal < 0 || baixas <= 1e-12) {
+			continue;
+		}
+		const double anchor = fleet_vehicle_anchor_price(pool.nation, modal);
+		if (anchor > 0.0) {
+			need += baixas * anchor;
+		}
+	}
+	return need;
+}
+
 void SimCore::fleet_acquisition_step() {
 	// R8.3 etapa 1 (rework.fleet_acquisition): aquisicao a vista de veiculos
 	// pelo grupo dono do pool. Deterministico: pools processados por id; dentro
@@ -1033,6 +1118,15 @@ void SimCore::fleet_acquisition_step() {
 			const Money paid = group.pay_cash_money(request);
 			if (paid.ticks <= 0) {
 				break;
+			}
+			// R8.4 etapa 1: gasta DA RESERVA primeiro (designacao dentro do
+			// mesmo caixa; a porta da compra ja' debitou o mesmo Money).
+			if (group.fleet_capex_reserve.ticks > 0) {
+				const Money from_reserve = std::min(
+					paid, group.fleet_capex_reserve);
+				if (from_reserve.ticks > 0) {
+					group.fleet_capex_reserve -= from_reserve;
+				}
 			}
 			const double paid_units = port_to_double(paid);
 			if (paid.ticks < request.ticks) {
