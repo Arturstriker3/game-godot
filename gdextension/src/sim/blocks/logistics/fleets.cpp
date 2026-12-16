@@ -824,6 +824,119 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	return bought;
 }
 
+double SimCore::fleet_vehicle_anchor_price(const std::string& nation,
+		int modal) const {
+	// R8.4 etapa 1: mesmo preco-ancora da compra R8.3 - menor
+	// `market.price * competitiveness` entre as cidades vendedoras da nacao
+	// com estoque real do bem do modal. Sem vendedor nao se inventa preco (I6).
+	int product_index = -1;
+	if (modal == 0) {
+		product_index = ws_.fleet_product_truck;
+	} else if (modal == 1) {
+		product_index = ws_.fleet_product_ship;
+	} else if (modal == 2) {
+		product_index = ws_.fleet_product_plane;
+	}
+	if (product_index < 0 || product_index >= ws_.products) {
+		return 0.0;
+	}
+	double best = 0.0;
+	bool found = false;
+	const auto cities_found = ws_.cities_by_nation.find(nation);
+	if (cities_found != ws_.cities_by_nation.end()) {
+		for (const int ci : cities_found->second) {
+			const City& city = ws_.cities[static_cast<std::size_t>(ci)];
+			const Market& market = city.markets[product_index];
+			if (market.stock <= 1e-9 || market.price <= 0.0) {
+				continue;
+			}
+			const double anchor = market.price * competitiveness(city.nation);
+			if (!found || anchor < best) {
+				best = anchor;
+				found = true;
+			}
+		}
+	} else {
+		for (const City& city : ws_.cities) {
+			if (city.nation != nation) {
+				continue;
+			}
+			const Market& market = city.markets[product_index];
+			if (market.stock <= 1e-9 || market.price <= 0.0) {
+				continue;
+			}
+			const double anchor = market.price * competitiveness(city.nation);
+			if (!found || anchor < best) {
+				best = anchor;
+				found = true;
+			}
+		}
+	}
+	return found ? best : 0.0;
+}
+
+std::unordered_map<std::string, double>
+SimCore::fleet_capex_reserve_targets_by_group() const {
+	// R8.4 iteracao 2: ALVO diario da reserva por grupo dono = baixas do mes
+	// anterior x preco-ancora por modal (rolling). No 1o mes (dia <= 30) usa
+	// as baixas do mes corrente ate aqui ou, antes do atrito mensal, a
+	// estimativa pelo wear declarada (`veiculos * kFleetAttritionMonth`).
+	// Sem vendedor/estoque para o preco-ancora o alvo e' 0 (I6). Nao move
+	// dinheiro nem altera estado; determinista pela ordem dos pools.
+	std::unordered_map<std::string, double> targets;
+	if (!ws_.fleet_acquisition || !ws_.fleet_entities
+			|| ws_.fleet_pools.empty()) {
+		return targets;
+	}
+	for (const FleetEntity& pool : ws_.fleet_pools) {
+		if (pool.owner_group_id.empty()) {
+			continue;
+		}
+		int modal = -1;
+		if (pool.modal == "truck") {
+			modal = 0;
+		} else if (pool.modal == "ship") {
+			modal = 1;
+		} else if (pool.modal == "plane") {
+			modal = 2;
+		}
+		if (modal < 0) {
+			continue;
+		}
+		double baixas = 0.0;
+		if (ws_.day <= 30) {
+			const double current = std::max(0.0, pool.month_baixas);
+			baixas = current > 1e-12
+				? current
+				: std::max(0.0, pool.vehicles) * kFleetAttritionMonth;
+		} else {
+			baixas = std::max(0.0, pool.prev_month_baixas);
+		}
+		if (baixas <= 1e-12) {
+			continue;
+		}
+		const double anchor = fleet_vehicle_anchor_price(pool.nation, modal);
+		if (anchor <= 0.0) {
+			continue;
+		}
+		targets[pool.owner_group_id] += baixas * anchor;
+	}
+	return targets;
+}
+
+void SimCore::fleet_capex_reserve_advance_month() {
+	// R8.4 iteracao 2: na virada do mes (dia multiplo de 30 + 1) o mes
+	// corrente vira "mes anterior" e o contador corrente zera. So' leitura/
+	// escrita de contadores fisicos; nenhum fluxo de dinheiro.
+	if (!ws_.fleet_acquisition || !ws_.fleet_entities) {
+		return;
+	}
+	for (FleetEntity& pool : ws_.fleet_pools) {
+		pool.prev_month_baixas = std::max(0.0, pool.month_baixas);
+		pool.month_baixas = 0.0;
+	}
+}
+
 void SimCore::fleet_acquisition_step() {
 	// R8.3 etapa 1 (rework.fleet_acquisition): aquisicao a vista de veiculos
 	// pelo grupo dono do pool. Deterministico: pools processados por id; dentro
@@ -1033,6 +1146,15 @@ void SimCore::fleet_acquisition_step() {
 			const Money paid = group.pay_cash_money(request);
 			if (paid.ticks <= 0) {
 				break;
+			}
+			// R8.4 etapa 1: gasta DA RESERVA primeiro (designacao dentro do
+			// mesmo caixa; a porta da compra ja' debitou o mesmo Money).
+			if (group.fleet_capex_reserve.ticks > 0) {
+				const Money from_reserve = std::min(
+					paid, group.fleet_capex_reserve);
+				if (from_reserve.ticks > 0) {
+					group.fleet_capex_reserve -= from_reserve;
+				}
 			}
 			const double paid_units = port_to_double(paid);
 			if (paid.ticks < request.ticks) {

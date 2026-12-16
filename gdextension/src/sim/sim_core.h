@@ -281,6 +281,19 @@ public:
 	// caixa do grupo -> vendedor, estoque real do mercado) e espelho no
 	// agregado nacional. No-op com a flag OFF. Chamado por `phase_fleet`.
 	void fleet_acquisition_step();
+	// R8.4 etapa 1 (rework.fleet_acquisition): preco-ancora do veiculo por
+	// modal na nacao (menor `market.price * competitiveness` entre cidades
+	// vendedoras, mesma porta da compra R8.3; 0 sem vendedor, I6).
+	double fleet_vehicle_anchor_price(const std::string& nation,
+		int modal) const;
+	// R8.4 iteracao 2: alvo diario da reserva de capex por grupo dono
+	// (baixas do mes anterior x preco-ancora por modal; 1o mes usa as baixas
+	// do mes corrente ou a estimativa pelo wear declarada). Nao move dinheiro.
+	std::unordered_map<std::string, double>
+		fleet_capex_reserve_targets_by_group() const;
+	// R8.4 iteracao 2: virada de mes dos contadores de baixas dos pools
+	// (`month_baixas` -> `prev_month_baixas`, zera o do mes corrente).
+	void fleet_capex_reserve_advance_month();
 	// 3. Mercado de trabalho e salários.
 	void phase_labor();
 	// 4. Produção: cada construção declara insumo e produto.

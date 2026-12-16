@@ -926,6 +926,10 @@ Value to_value(const WorldState& ws, const SimCore& core,
 				money_to_save(entry["freight_today"], entity.freight_today,
 					"fleet_entities[*].freight_today");
 			}
+			if (ws.fleet_acquisition) {
+				entry["month_baixas"] = entity.month_baixas;
+				entry["prev_month_baixas"] = entity.prev_month_baixas;
+			}
 			pools.append(entry);
 		}
 		data["fleet_entities"] = pools;
@@ -963,6 +967,11 @@ Value to_value(const WorldState& ws, const SimCore& core,
 			money_to_save(entry["fleet_capex_total"],
 				group.fleet_capex_total,
 				"groups[*].fleet_capex_total");
+			money_to_save(entry["fleet_capex_reserve"],
+				group.fleet_capex_reserve,
+				"groups[*].fleet_capex_reserve");
+			entry["fleet_month_profit_base"] =
+				group.fleet_month_profit_base;
 		}
 		entry["state_owned"] = group.state_owned;
 		// C3 (D-107): o balanço do grupo ganha dívida de crédito e juro vencido.
@@ -2419,6 +2428,21 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			}
 		}
 		group.fleet_capex_total = money_clamp_nonneg(group.fleet_capex_total);
+		group.fleet_capex_reserve = Money{};
+		if (ws.fleet_acquisition && entry.has("fleet_capex_reserve")) {
+			if (!money_from_save(entry.get("fleet_capex_reserve", 0), version,
+					"groups[*].fleet_capex_reserve",
+					group.fleet_capex_reserve)) {
+				group.fleet_capex_reserve = Money{};
+			}
+		}
+		group.fleet_capex_reserve = money_clamp_nonneg(
+			group.fleet_capex_reserve);
+		group.fleet_month_profit_base = 0.0;
+		if (ws.fleet_acquisition && entry.has("fleet_month_profit_base")) {
+			group.fleet_month_profit_base =
+				double(entry.get("fleet_month_profit_base", 0.0));
+		}
 		group.state_owned = bool(entry.get("state_owned", false));
 		// C3 (D-107): migração v29 → v30 carrega com dívida 0 (nada inventado
 		// para trás); o crédito ligado é estado salvo.
@@ -2956,6 +2980,16 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 			}
 			entity.freight_total = money_clamp_nonneg(entity.freight_total);
 			entity.freight_today = money_clamp_nonneg(entity.freight_today);
+			entity.month_baixas = 0.0;
+			if (ws.fleet_acquisition && entry.has("month_baixas")) {
+				entity.month_baixas = safe_nonneg(
+					double(entry.get("month_baixas", 0.0)));
+			}
+			entity.prev_month_baixas = 0.0;
+			if (ws.fleet_acquisition && entry.has("prev_month_baixas")) {
+				entity.prev_month_baixas = safe_nonneg(
+					double(entry.get("prev_month_baixas", 0.0)));
+			}
 			ws.fleet_pools.push_back(std::move(entity));
 		}
 	}

@@ -824,7 +824,9 @@ TEST_CASE("save/dinheiro: nenhuma folha de relatorio e' gravada pela porta (QA c
 	// fleets[*].freight_total/freight_today,
 	// fleet_entities[*].freight_total/freight_today e
 	// fleet.freight_paid_total).
-	CHECK(ticks == 111);
+	// R8.4 etapa 1 (rework.fleet_acquisition): +1 folha `ticks`
+	// (groups[*].fleet_capex_reserve).
+	CHECK(ticks == 112);
 	CHECK(stats == 93);
 }
 
