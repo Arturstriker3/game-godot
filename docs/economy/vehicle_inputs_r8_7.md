@@ -895,3 +895,185 @@ em 60 d (1,3844/dia); projecao 90 d = 58,2847 / 1.069,2396 baixas = **5,45%**
 de m2 para m3 (34,38 -> 4,47), consistente com o colapso de producao de
 `cargo_ship`/`truck` no fim do horizonte descrito em 6.7.
 
+---
+
+## 7. Iteracao 2 da R8.7 (17/12/2026, branch `feature/vehicle-inputs`; D-160)
+
+### 7.1 Por que a iteracao 1 falhou (citando o diagnostico)
+
+Fontes: `G:/opengs_tmp/r8/vinputs_diagnosis.md` e os artefatos da iteracao 1
+(`vinputs_on90.json`, `vinputs_diag45.json`, `vinputs_on90_trace.jsonl`).
+A iteracao 1 nao falhou por falta fisica de insumo: a oferta global subiu
+(`engine` +13,7%, `chassis` +26,2%, `batteries` +30,9%, `tires` +26,5%) e o
+preco de `engine` caiu (131,0 -> 117,2). O colapso veio de dois mecanismos
+concentrados (diagnostico secao 2.2, 3 e 3.5):
+
+1. **A fabrica de `car` comeu o `engine` compartilhado.** O destravamento de
+   `tires` (casado 33,89 t/d) liberou a `car` (final_good, semeada antes de
+   truck/ship/plane na ordem de indice dos predios, `production_day.cpp:601-603`)
+   para consumir **todo** o `engine`: no d90 `engine produzido = 24,22 t/d =
+   car produzido`. Sobrava ~0 para truck/ship/plane/exportacao; o contrato B2B
+   de `engine` fechou o d90 com demanda 76,84, postado 76,40 e casado **0,72**
+   (base 16,88), bloqueado por frete/caixa (50,32/26,41). Sem `engine`,
+   `cargo_ship` zerou de d51 em diante e `naval_hull`/`sensors`/
+   `electrical_material`/mesmo `steel_structure` (consumido por obras) ficaram
+   sem fluxo.
+2. **Bug acoplado do bootstrap:** o consumo das pops no d1 (`truck 0,00458 t`)
+   torna `sold_prev > 0` e desliga o ramo `sold_prev <= 0` de
+   `production_day.cpp:748`, trocando o alvo ja no d2 (5,83 vs 11,98 no par
+   `diag45`). Massa total 0,1176 t em 90 d, mas efeito de codigo nao trivial.
+
+A iteracao 1 fechou com renovacao de regime 5,45% (38,86 comprados em m2+m3),
+`truck` output_avg30 0,1174 t/d, `cargo_ship` realized 0% e
+`cargo_plane` 0,827%. A iteracao 2 ataca as duas causas **sem tocar no
+`sellable`** (pendencia declarada mantida): (i) desacopla o bootstrap
+industrial do varejo das pops e (ii) estende a semente dia-0 e confirma o sinal
+1 nivel aos gargalos diagnosticados (`engine`, `naval_hull`,
+`sensors`, `electrical_material` e `steel_structure`).
+
+### 7.2 Fix do bootstrap industrial com compra das pops (item 1)
+
+- `Market` ganhou dois campos internos (fora dos 8 publicados e do save OFF):
+  `sold_pop` (parcela do `sold` que veio do varejo das pops hoje) e
+  `sold_pop_prev` (a do dia anterior).
+- `consume_pop_vehicles` registra a parcela exata somada a `market.sold`:
+  `consume_goods_value` ganhou parametro opcional `sold_quantity` (a mesma
+  quantidade pre-quantizacao que o mercado soma em `sold`), sem mudar nenhum
+  chamador existente.
+- `phase_reset` (`sim_core.cpp:1455`) rotaciona `sold_pop_prev = sold_pop`
+  e zera `sold_pop` junto de `sold_prev`, **so com `vehicle_pop_demand` ON**.
+- `production_day.cpp:748`: com a flag ON o ramo de bootstrap usa
+  `max(0, sold_prev - sold_pop_prev) <= 1e-9` (venda industrial/ancora), nao o
+  varejo das pops; com a flag OFF a expressao legada `sold_prev <= 0.0` fica
+  intacta, expressao por expressao.
+- Save: `cities[*].markets[*].sold_pop`/`sold_pop_prev` gravados **so com
+  `vehicle_pop_demand` ON** (aditivo, ausente no caminho OFF; sem bump de save).
+- Teste novo `R8.7 vehicle_pop_demand: compra da pop no d1 nao desliga o
+  bootstrap`: pop compra truck no d1, `phase_reset` e `phase_production`
+  devolvem a capacidade cheia (10 t) da planta semeada; o caso OFF com
+  `sold_prev` pequeno continua fora do bootstrap (condicao legada).
+
+### 7.3 Semente dia-0 dos gargalos (item 2) - declared:balancing
+
+Mesmo contrato da iteracao 1/R8.6 (`funding: none`, `owner: private`
+promovido em D4b, `strategic = true`, `eff::mature`, cidade-anfitria = maior
+`simulation_population` do pais / capital no empate / id asc, id
+`SEED-<good>[-<n>]-<city>`, so mundo novo, idempotente). O serial conta as
+plantas dia-0 **ja existentes do mesmo bem na cidade** (bootstrap/seed_goods/
+R8.6); por isso `sensors` em DEU/CHN/KOR (ja semeados pelo `seed_goods_day0`)
+e `naval_hull`/`steel_structure`/`electrical_material` onde a R8.6 tem
+companion entram como serial 2, sem colidir.
+
+| bem | novos paises (capacidade t/d) | total novo t/d | existente antes | total apos it.2 | demanda medida / conta |
+|---|---:|---:|---:|---:|---|
+| `engine` | CHN 24 / DEU 12 / USA 9 / JPN 9 / IND 6 | 60,0 | 0 | **60,0** | frota semeada 25,0 (truck 20 + ship 4 + plane 1) + car d90 it.1 24,22 + folga 10,78 (**21,9%** sobre 49,22) |
+| `naval_hull` | CHN 3 / KOR 2 / JPN 1 | 6,0 | 4,0 (R8.6) | **10,0** | demanda d90 it.1 6,44 -> folga 3,56 (+55,3% sobre a demanda) |
+| `steel_structure` | CHN 3 / KOR 2 / JPN 1 | 6,0 | 4,0 (R8.6) | **10,0** | 1:1 com o naval_hull total 10,0 (nao e insumo direto do veiculo; demanda B2B d90 it.1 1,99) |
+| `sensors` | USA 4 / JPN 3 / DEU 2 / CHN 2 / KOR 1 | 12,0 | 0 (so seed_goods em DEU/CHN/KOR) | **12,0** | demanda d90 it.1 9,87 -> folga 2,13 (+21,6%); frota semeada pede 5,0 |
+| `electrical_material` | USA 2 / JPN 1,5 / DEU 1 / CHN 1 / KOR 0,5 | 6,0 | 5,0 (R8.6) | **11,0** | demanda d90 it.1 8,90 -> folga 2,10 (+23,6%); frota semeada pede 5,0 |
+
+Contagem: 9 plantas (iteracao 1: 5 tires + 4 rubber) + 21 novas = **30
+plantas** (`vehicle_inputs.seeded_plants = 30` no gate). Shares somam 1 por
+bem: tires 35/20/20/15/10; rubber 40/20/20/20; engine 40/20/15/15/10;
+naval_hull e steel_structure 50/33,3/16,7; sensors 33,3/25/16,7/16,7/8,3;
+electrical_material 33,3/25/16,7/16,7/8,3. `steel_structure` entrou porque o
+diagnostico o sustenta: e 1:1 do `naval_hull` e as obras consomem
+`steel_structure`/`electrical_material` direto do estoque da cidade
+(`construction.cpp:544-548,626`) com producao ~0.
+
+### 7.4 Sinal 1 nivel (item 2, confirmacao)
+
+Confirmado: a lista fechada de 10 insumos diretos (`is_signal_input`
+em `vehicle_inputs.cpp`) **ja inclui** `engine`, `naval_hull`,
+`electrical_material` e `sensors`; o teste
+`R8.7 vehicle_inputs: sinal 1 nivel so nos insumos listados` cobre os quatro
+(ancora 1:1 pela receita do veiculo). Nada mudou no sinal; `steel_structure`
+nao entra (nao e insumo direto de veiculo; fica so na semente). Fora da lista
+(`rubber`, `electronic_components`, `carbon_fiber`, `tungsten_ingot`)
+continua zero nesse sinal.
+
+### 7.5 Testes e build
+
+- `gdextension/tests/test_vehicle_inputs.cpp`: 8 casos (tabela agora 30
+  plantas/totais/paises; plano/cidade-anfitria/serial sem colisao; flag OFF;
+  ON cria 30 private -> grupo e nao pula companion R8.6 por colisao de id;
+  sinal 1 nivel; parametros/consumo das pops; bootstrap com pop no d1).
+- `sim_unit_tests`: **824/824 casos, 55.819/55.819 assercoes, exit 0** (a
+  iteracao 1 fechou 823; entrou 1 caso novo).
+- Build release (`gdextension/build-release`, `-j 4`): exit 0; DLL release
+  SHA-256 `03A6E4C6E3273AA385856AC1CDAE2A2979C8F5567B6A22682E2548183F09D769`.
+
+### 7.6 Medicoes
+
+**Sonda OFF 10 d** (`G:/opengs_tmp/r8/vinputs2_off10.json`): `gate_ok=true`,
+10/10 d, 0 violacoes/travados, `hash_gate_failed=false`;
+`trajectory_sha256 = 5e1dde01465145c4345a84c3dcfc90a70f8017873ba4a728f6a33c9035f4ab52`,
+`status_sha256 = 8b74135ffcd2770bf16ac481247efac05873b19469674a5bf3d3b5ab423e2174`,
+`save_sha256 = 965c0798b1847b0cfc5849b39c629ec732f58d66d164b8b8fd4ac7ef49525c88`
+(os 3 identicos ao pin pos-flour; save OFF sem as chaves novas).
+
+**Gate ON 90 d** (`G:/opengs_tmp/r8/vinputs2_on90.json`, mesmas 7 flags da
+iteracao 1: `fleet_entities`, `fleet_freight`, `fleet_acquisition`,
+`fleet_replacement_signal`, `vehicle_seed`, `vehicle_inputs`,
+`vehicle_pop_demand`): `gate_ok=true`, 90/90 d, `stalled_days=0`,
+`invariant_violations=0`, `invariant_daily_delta_ticks_max_abs=0`,
+`bankruptcies=0`, `service_bankruptcies=0`,
+`bank_money_reconcile.ok=true` (residual -2,98e-8), `balance.invariant.ok=true`,
+`money_end=6.671.070.218,35`, `drift=0,0224778` (abaixo de 0,0236224),
+`bootstrap.plants=288`, `vehicle_inputs.seeded_plants=30`,
+`trajectory_sha256=c45aa0ed3a567ab7aca8be22ac7880e6c2c669affdc2c35a13f427089ca7e021`
+(wall 792,2 s).
+
+Serie mensal de compras da frota (trace `vinputs2_on90_trace.jsonl`; baixas
+90 d = 1.069,5262): m1 = **252,8933**, m2 = **57,1204**, m3 = **51,4113**;
+regime m2+m3 = **108,5317** em 60 d (1,8089/dia); projecao 90 d = 162,7976 =
+**15,22%** das baixas (iteracao 1 5,45%; base R8.6 11,65%).
+
+Output mensal dos veiculos (`goods_diag.*.daily`, soma de `output_units`):
+`truck` 262,1174 / 26,9984 / 28,7196; `cargo_ship` 21,7852 / 20,4033 /
+24,0739; `cargo_plane` 4,9155 / 0,2414 / 0,0000.
+
+**Split de `engine` no d90 (car x frota):** `b2b` casado 19,9799 (nacional) +
+30,3221 (mundial) = **50,3020 t/d** (alvo >= 10). Proxies do d90
+(`power.by_building.products / power_intensity_2026.json`): `engine`
+produzido 24,58 t/d; `car` produzido 26,83 t/d (consome engine 1:1 pela
+receita); saida realizada da frota no d90 = truck 1,1355 + cargo_ship 0,9515 +
+cargo_plane 0 = **2,0870 t/d** de engine. Sobrando do casado apos a proxy da
+`car`: 50,3020 - 26,8300 = **23,4720 t/d** para a frota/exportacao (>= 10
+com folga). Leitura honesta: as proxies nao tem livro por predio; `car`
+(26,83) > `engine` produzido (24,58) implica saque de estoque/importacao no
+d90; em consumo realizado, a `car` fica com 92,8% e a frota com 7,2% do engine
+(26,83 x 2,09 t/d).
+
+| Criterio do gate | Base/it.1 | Alvo | Medido it.2 | Status |
+|---|---:|---:|---:|---|
+| `engine` casado d90 (nac+mun, t/d) | 16,88 / 0,72 | >= 10 | **50,3020** | atende |
+| `tires` casado d90 (nac+mun, t/d) | 0,5155 / 33,89 | >= 2,0 | **46,6444** | atende |
+| `truck` output_avg30 (t/d) | 0,3368 / 0,1174 | >= 2,0 | **0,9573** | nao atende |
+| `truck` realized_over_capacity_avg30 | 1,45% / 0,428% | >= 9,0% | **2,75%** | nao atende |
+| `cargo_ship` realized_over_capacity_avg30 | 24,68% / 0,00% | >= 30,0% | **15,74%** | nao atende |
+| `cargo_plane` realized_over_capacity_avg30 | 0,65% / 0,827% | >= 2,0% | **0,00%** | nao atende |
+| renovacao de regime m2+m3 (eq. 90 d) | 11,65% / 5,45% | >= 20% | **15,22%** (108,53 em 60 d) | nao atende |
+| comprados totais 90 d (informativo) | 319,4617 / 273,8495 | — | **361,4250** (33,79% das baixas) | — |
+
+**Food gate v2 (nota 10.1-E; sem regra de comida nova):** ON `below=27/179`,
+media 0,9539059, mediana 1,0 (iteracao 1: 23/0,9644947; OFF de referencia da
+iteracao 1: 28/0,9640872). Piorou de 23 para 27 nacoes abaixo de 0,975 e a
+media caiu 0,0106 vs a iteracao 1; a mudanca vem da trajetoria do mundo (mais
+plantas semeando insumos e mais compras de veiculos/frota), nao de regra
+alimentar, e e registrada sem mascarar.
+
+**Leitura honesta do resultado (sem iterar de novo):** o fix do bootstrap
+destravou o regime (m3 51,41 vs 4,47 na it.1; total comprado 361,43 vs 273,85)
+e o `engine` deixou de zerar o contrato (casado 50,30 t/d, com 23,47 t/d
+sobrando apos a proxy da car); `tires` segue casado 46,64 t/d. Mas o veiculo
+final ainda nao fecha os alvos: `truck` output_avg30 0,9573 (<2,0) e roc
+2,75% (<9%); `cargo_ship` 15,74% (<30%); `cargo_plane` 0% (<2%); renovacao
+15,22% (<20%). Os gargalos seguintes visiveis no d90 continuam fora desta
+leva: `naval_hull` casado 0,009, `electrical_material` e `steel_structure`
+com postado/casado 0, `sensors` casado 2,74 contra demanda 13,62,
+`wires` casado 0,30 contra 161,81, `mechanical_parts` 22,30 contra 119,44,
+`hardware` 0; precos de `engine` (154,44) e `tires` (152,17) subiram com a
+demanda maior. Pendencia declarada permanente: semantica do `sellable`
+(`b2b.cpp:610`, `stock - city_demand`) intocada, como decidido no dono; sem
+ajuste de numero magico nesta iteracao.
