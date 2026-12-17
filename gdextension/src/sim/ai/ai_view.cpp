@@ -15,6 +15,7 @@
 #include "../sim_core.h"
 #include "../sim_constants.h"
 #include "../storage.h"
+#include "../vehicle_inputs.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -111,6 +112,32 @@ void apply_potential_floor(const WorldState& ws, AiView& view,
 					AiMarketRow& row = view.markets[
 						city_index * products
 							+ static_cast<std::size_t>(product)];
+					row.real_shortage += anchor;
+					row.real_desired += anchor;
+				}
+			}
+		}
+	}
+	// R8.7 (rework.vehicle_inputs): sinal 1 nivel da frota aos insumos
+	// diretos listados entra como demanda REAL (real_gap do grupo) apenas
+	// para esses insumos; OFF nao calcula nada. Nada fora da lista recebe.
+	if (ws.vehicle_inputs && ws.fleet_replacement_signal
+			&& ws.fleet_acquisition && ws.fleet_entities) {
+		std::vector<double> input_anchor;
+		vehicle_inputs::fleet_input_anchor_grid(ws, input_anchor);
+		if (input_anchor.size() == expected) {
+			for (std::size_t city_index = 0;
+					city_index < static_cast<std::size_t>(view.cities);
+					++city_index) {
+				for (std::size_t product = 0; product < products;
+						++product) {
+					const double anchor = input_anchor[
+						city_index * products + product];
+					if (anchor <= 0.0) {
+						continue;
+					}
+					AiMarketRow& row = view.markets[
+						city_index * products + product];
 					row.real_shortage += anchor;
 					row.real_desired += anchor;
 				}

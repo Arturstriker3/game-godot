@@ -5,6 +5,7 @@
 
 #include "../../sim_constants.h"
 #include "../../treasury.h"
+#include "../../vehicle_pop_demand.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -178,6 +179,82 @@ double SimCore::consume_goods_value(City& city, int product,
 		city.pop.durable_spend += paid_units;
 	}
 	return paid_units;
+}
+
+void SimCore::set_vehicle_pop_demand(bool on) {
+	ws_.vehicle_pop_demand = on;
+}
+
+double SimCore::consume_pop_vehicles(City& city, std::size_t city_index,
+		CityAccumScratch& scratch, const double* people_s,
+		const double* needs_budget, double* spend_s) {
+	if (!ws_.vehicle_pop_demand || !ws_.needs_loaded
+			|| people_s == nullptr || needs_budget == nullptr
+			|| spend_s == nullptr || city_index >= ws_.cities.size()) {
+		return 0.0;
+	}
+	const char* const names[vehicle_pop_demand::kModalCount] = {
+		"truck", "cargo_ship", "cargo_plane"};
+	int products[vehicle_pop_demand::kModalCount] = {-1, -1, -1};
+	for (int modal = 0; modal < vehicle_pop_demand::kModalCount; ++modal) {
+		for (int index = 0; index < ws_.products; ++index) {
+			if (ws_.product_names[static_cast<std::size_t>(index)]
+					== names[modal]) {
+				products[modal] = index;
+				break;
+			}
+		}
+	}
+	const bool high_income = vehicle_pop_demand::is_high_income(ws_,
+		city.nation);
+	double total_units = 0.0;
+	const std::size_t base = city_index
+		* static_cast<std::size_t>(vehicle_pop_demand::kModalCount);
+	for (int s = 0; s < kIncomeStrata; ++s) {
+		double room = std::max(0.0, needs_budget[s] - spend_s[s]);
+		if (!(room > 1e-12) || !(people_s[s] > 0.0)) {
+			continue;
+		}
+		for (int modal = 0; modal < vehicle_pop_demand::kModalCount;
+				++modal) {
+			const int product = products[modal];
+			if (product < 0 || product >= ws_.products) {
+				continue;
+			}
+			const double want_tons = vehicle_pop_demand::daily_want_tons(
+				modal, s, people_s[s], high_income);
+			if (!(want_tons > 1e-15)) {
+				continue;
+			}
+			Market& market = city.markets[static_cast<std::size_t>(
+				product)];
+			const double price = market.price;
+			if (!(price > 0.0) || !std::isfinite(price)) {
+				continue;
+			}
+			const double want_value = want_tons * price;
+			const double room_grid = port_to_double(
+				port_to_money_floor(room));
+			if (!(room_grid > 0.0)) {
+				continue;
+			}
+			const double paid = consume_goods_value(city, product,
+				want_value, room_grid, scratch, city_index);
+			if (!(paid > 0.0)) {
+				continue;
+			}
+			spend_s[s] += paid;
+			room = std::max(0.0, room - paid);
+			const double quantity = paid / price;
+			total_units += quantity;
+			const std::size_t slot = base + static_cast<std::size_t>(
+				modal);
+			if (slot < scratch.vehicle_pop_units.size()) {
+				scratch.vehicle_pop_units[slot] += quantity;
+			}
+		}
+	}
+	return total_units;
 }
 
 void SimCore::consume_government(City& city,

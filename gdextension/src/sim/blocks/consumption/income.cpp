@@ -50,6 +50,7 @@ void SimCore::phase_income() {
 	scratch.maslow_diag.assign(ws_.cities.size(),
 		CityAccumScratch::MaslowDiagSlot{});
 	scratch.treasury_collect.assign(ws_.cities.size(), 0.0);
+	scratch.vehicle_pop_units.assign(ws_.cities.size() * 3, 0.0);
 
 	// R3d (§2.7, decisao do dono de 28/11/2026): TETOS EM SERIE da renda
 	// externa de subsistencia. So com `services_grant`.
@@ -833,6 +834,14 @@ void SimCore::phase_income() {
 				}
 				pop.needs_spend = port_to_money(needs_spent);
 			}
+			// R8.7 (rework.vehicle_pop_demand): consumo pequeno de veiculos
+			// pelas familias pelo caminho de consumo existente. Sai do
+			// orcamento discricionario (needs_budget - spend_s), depois de
+			// comida/necessidades reservadas; OFF nao executa nada.
+			if (ws_.vehicle_pop_demand) {
+				consume_pop_vehicles(city, city_index, scratch, people_s,
+					needs_budget, spend_s);
+			}
 			// A sobra do orçamento de necessidades (o que não foi gasto) fica
 			// com o estrato como poupança; o gasto efetivo já saiu de
 			// `needs_budget` por referência.
@@ -998,6 +1007,17 @@ void SimCore::phase_income() {
 				city_index * n_products + static_cast<std::size_t>(product)];
 			ws_.consumed_today[product] += scratch.consumed_today[
 				city_index * n_products + static_cast<std::size_t>(product)];
+		}
+		if (ws_.vehicle_pop_demand) {
+			const std::size_t base = city_index * 3;
+			if (base + 2 < scratch.vehicle_pop_units.size()) {
+				ws_.vehicle_pop_demand_diag.truck +=
+					scratch.vehicle_pop_units[base + 0];
+				ws_.vehicle_pop_demand_diag.ship +=
+					scratch.vehicle_pop_units[base + 1];
+				ws_.vehicle_pop_demand_diag.plane +=
+					scratch.vehicle_pop_units[base + 2];
+			}
 		}
 	}
 	if (grant_caps) {

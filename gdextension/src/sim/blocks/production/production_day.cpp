@@ -10,6 +10,7 @@
 #include "../../potential_demand.h"
 #include "../../profiling.h"
 #include "../../sim_constants.h"
+#include "../../vehicle_inputs.h"
 
 #include <algorithm>
 #include <array>
@@ -78,15 +79,50 @@ void SimCore::phase_production() {
 			if (capacity.empty()) {
 				capacity.assign(n_products, 0.0);
 			}
-			const int fleet_products[3] = {
-				ws_.fleet_product_truck, ws_.fleet_product_ship,
-				ws_.fleet_product_plane};
-			for (const int product : fleet_products) {
-				if (product < 0 || product >= ws_.products) {
-					continue;
+			// R8.7 (rework.vehicle_inputs): com a flag ON o rateio do sinal
+			// 1 nivel aos insumos diretos tambem precisa da capacidade
+			// nacional do insumo; agrega todos os produtos uma vez so'.
+			if (ws_.vehicle_inputs) {
+				for (int product = 0; product < ws_.products; ++product) {
+					capacity[static_cast<std::size_t>(product)] +=
+						capacity_by_city_product[ci][product];
 				}
-				capacity[static_cast<std::size_t>(product)] +=
-					capacity_by_city_product[ci][product];
+			} else {
+				const int fleet_products[3] = {
+					ws_.fleet_product_truck, ws_.fleet_product_ship,
+					ws_.fleet_product_plane};
+				for (const int product : fleet_products) {
+					if (product < 0 || product >= ws_.products) {
+						continue;
+					}
+					capacity[static_cast<std::size_t>(product)] +=
+						capacity_by_city_product[ci][product];
+				}
+			}
+		}
+	}
+	// R8.7 (rework.vehicle_inputs): ancora nacional 1 nivel dos insumos
+	// diretos (soma das ancoras das cidades), precomputada uma vez por dia.
+	// OFF fica vazio e nao aloca/le.
+	std::map<std::string, std::vector<double>> fleet_nation_input_anchor;
+	if (ws_.vehicle_inputs && ws_.fleet_replacement_signal
+			&& ws_.fleet_acquisition && ws_.fleet_entities) {
+		std::vector<double> input_grid;
+		vehicle_inputs::fleet_input_anchor_grid(ws_, input_grid);
+		const std::size_t expected = ws_.cities.size() * n_products;
+		if (input_grid.size() == expected) {
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				const std::string& nation = ws_.cities[ci].nation;
+				std::vector<double>& anchor =
+					fleet_nation_input_anchor[nation];
+				if (anchor.empty()) {
+					anchor.assign(n_products, 0.0);
+				}
+				for (std::size_t product = 0; product < n_products;
+						++product) {
+					anchor[product] +=
+						input_grid[ci * n_products + product];
+				}
 			}
 		}
 	}
@@ -557,7 +593,8 @@ void SimCore::phase_production() {
 			&produced_today_scratch, n_products, &final_good,
 			demand_prev_ready, &national_demand, &national_stock,
 			&national_capacity, &national_derived, &input_coverage,
-			&contract_world, &fleet_nation_capacity, b2b](
+			&contract_world, &fleet_nation_capacity,
+			&fleet_nation_input_anchor, b2b](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -942,6 +979,42 @@ void SimCore::phase_production() {
 									static_cast<std::size_t>(product)];
 							if (anchor_city > target) {
 								target = anchor_city;
+							}
+						}
+					}
+					// R8.7 (rework.vehicle_inputs): insumo direto listado
+					// recebe o sinal 1 nivel da frota, rateado pela
+					// capacidade instalada do insumo na nacao. OFF nao
+					// executa este bloco (mapa vazio).
+					if (ws_.vehicle_inputs
+							&& vehicle_inputs::is_signal_input(ws_,
+								product)) {
+						const auto anchor_found =
+							fleet_nation_input_anchor.find(city.nation);
+						const auto cap_found =
+							fleet_nation_capacity.find(city.nation);
+						if (anchor_found
+								!= fleet_nation_input_anchor.end()
+								&& cap_found
+									!= fleet_nation_capacity.end()
+								&& static_cast<std::size_t>(product)
+									< anchor_found->second.size()
+								&& static_cast<std::size_t>(product)
+									< cap_found->second.size()) {
+							const double nation_anchor =
+								anchor_found->second[
+									static_cast<std::size_t>(product)];
+							const double nation_capacity =
+								cap_found->second[
+									static_cast<std::size_t>(product)];
+							if (nation_anchor > 0.0
+									&& nation_capacity > 1e-9) {
+								const double anchor_city =
+									nation_anchor * city_capacity
+									/ nation_capacity;
+								if (anchor_city > target) {
+									target = anchor_city;
+								}
 							}
 						}
 					}
