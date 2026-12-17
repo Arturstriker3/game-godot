@@ -1503,6 +1503,15 @@ Dictionary EconomySim::get_fleet(const String& nation) const {
 	if (ws_.fleet_acquisition) {
 		out["capex_total"] = port_to_double(fleet.capex_total);
 	}
+	// R8.5 iteracao 3 (rework.fleet_replacement_signal): diagnostico de
+	// compras domesticas x internacionais (canal B2B mundial). SO com a flag
+	// ON: OFF mantem o contrato de status get_fleet() anterior.
+	if (ws_.fleet_replacement_signal) {
+		out["vehicles_bought_domestic_total"] =
+			fleet.vehicles_bought_domestic_total;
+		out["vehicles_bought_abroad_total"] =
+			fleet.vehicles_bought_abroad_total;
+	}
 	out["queue_today"] = fleet.queue_today;
 	out["missed_no_fleet"] = fleet.missed_no_fleet;
 	out["missed_no_fuel"] = fleet.missed_no_fuel;

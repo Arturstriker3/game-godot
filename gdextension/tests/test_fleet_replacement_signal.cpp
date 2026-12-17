@@ -13,13 +13,18 @@
 //   * config recusada sem fleet_acquisition (regra unica + guarda no nucleo).
 #include "doctest/doctest.h"
 #include "block_world.h"
+#include "pocket_world.h"
 
 #include "sim/ai/ai_view.h"
 #include "sim/potential_demand.h"
+#include "sim/save/money_io.h"
+#include "sim/save_state.h"
+#include "sim/save_value.h"
 #include "sim/sim_constants.h"
 #include "sim/world_state.h"
 
 #include <cmath>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -34,6 +39,122 @@ ogs::FleetEntity* pool_for(ogs::WorldState& ws, const std::string& modal) {
 		}
 	}
 	return nullptr;
+}
+
+ogs::FleetEntity* pool_for_nation(ogs::WorldState& ws,
+		const std::string& nation, const std::string& modal) {
+	for (ogs::FleetEntity& entity : ws.fleet_pools) {
+		if (entity.nation == nation && entity.modal == modal) {
+			return &entity;
+		}
+	}
+	return nullptr;
+}
+
+ogs::Group* group_by_id(ogs::WorldState& ws, const std::string& id) {
+	for (ogs::Group& group : ws.groups) {
+		if (group.id == id) {
+			return &group;
+		}
+	}
+	return nullptr;
+}
+
+// R8.5 iteracao 3: cidade estrangeira na mesma massa de terra (L1) com
+// estoque/preco de caminhao declarados (fixture de teste, nao dado de jogo).
+void add_foreign_city(ogs::test::BlockWorld& world,
+		const std::string& nation, const std::string& id,
+		double x, double y, double truck_stock, double truck_price) {
+	// Copia uma cidade ja' inicializada pela fixture (vetores de Pop etc.
+	// dimensionados) e sobrepoe so' identidade/mercado: a fixture continua
+	// serializavel em save/round-trip.
+	ogs::City city = world.ws.cities.front();
+	city.id = id;
+	city.name = id;
+	city.nation = nation;
+	city.home_nation = nation;
+	city.landmass = "L1";
+	city.center = {x, y};
+	city.population = 10000.0;
+	city.simulation_population = 10000.0;
+	for (int product = 0; product < world.ws.products; ++product) {
+		ogs::Market& market = city.markets[product];
+		market.stock = 0.0;
+		market.demand = 0.0;
+		market.supply = 0.0;
+		market.desired = 0.0;
+		market.sold = 0.0;
+		market.sold_prev = 0.0;
+		market.effective = 0.0;
+		market.shortage = 0.0;
+		market.surplus = 0.0;
+		market.price =
+			world.ws.base_prices[static_cast<std::size_t>(product)];
+	}
+	world.ws.cities.push_back(city);
+	world.core.rebuild_indexes(true);
+	ogs::City& added = world.ws.cities.back();
+	const int truck = world.product("truck");
+	added.markets[truck].stock = truck_stock;
+	added.markets[truck].price = truck_price;
+}
+
+void add_foreign_fleet(ogs::test::BlockWorld& world,
+		const std::string& nation) {
+	if (world.ws.fleets.find(nation) == world.ws.fleets.end()) {
+		ogs::Fleet fleet;
+		fleet.trucks = 40.0;
+		fleet.ships = 5.0;
+		fleet.planes = 1.0;
+		fleet.target_trucks = fleet.trucks;
+		fleet.target_ships = fleet.ships;
+		fleet.target_planes = fleet.planes;
+		fleet.diesel = 100000.0;
+		fleet.jet_fuel = 10000.0;
+		fleet.spare_parts = 10000.0;
+		fleet.diesel_target = 1000.0;
+		fleet.jet_target = 100.0;
+		world.ws.fleets[nation] = fleet;
+		world.ws.fleet_order.push_back(nation);
+	}
+	const std::string group_id = "G-" + nation + "-transport";
+	if (world.ws.group_lookup.find(group_id)
+			== world.ws.group_lookup.end()) {
+		ogs::Group group;
+		group.id = group_id;
+		group.name = group_id;
+		group.origin_nation = nation;
+		group.sector = "transport";
+		group.cash = ogs::port_to_money(0.0);
+		world.ws.groups.push_back(group);
+		world.core.rebuild_indexes(true);
+	}
+}
+
+// Habilita o canal mundial B2B + as 4 flags de frota da R8.5 e zera o
+// estoque domestico de caminhao da nacao AAA.
+void setup_international_purchase(ogs::test::BlockWorld& world,
+		bool replacement_signal = true) {
+	const int truck = world.product("truck");
+	for (ogs::City& city : world.ws.cities) {
+		if (city.nation == "AAA") {
+			city.markets[truck].stock = 0.0;
+		}
+	}
+	world.ws.external_rework.national_layer = true;
+	world.ws.external_rework.world_trade = true;
+	world.ws.external_rework.b2b_v1 = true;
+	world.ws.external_rework.freight_owner = true;
+	world.core.set_external_rework(world.ws.external_rework);
+	world.ws.fleet_entities = true;
+	world.ws.fleet_freight = true;
+	world.ws.fleet_acquisition = true;
+	world.ws.fleet_replacement_signal = replacement_signal;
+	world.core.rebuild_indexes(true);
+	if (ogs::Group* group = group_by_id(world.ws, "G-TRANSPORT")) {
+		group->cash = ogs::port_to_money(100000.0);
+	}
+	world.core.init_fleet_entities();
 }
 
 void setup_fleet_flags(ogs::test::BlockWorld& world, bool signal) {
@@ -483,4 +604,289 @@ TEST_CASE("R8.5: config recusada sem fleet_acquisition e guarda do nucleo") {
 	for (double value : grid) {
 		CHECK(value == Approx(0.0));
 	}
+}
+
+// R8.5 iteracao 3: compra internacional de veiculos pelos pools pelo canal
+// B2B mundial (mesma porta de pagamento, frete do ModeSpec via R8.2, embarque
+// legado que entrega ao pool na chegada).
+
+TEST_CASE("R8.5 iteracao 3: pool sem vendedor domestico compra do exterior (conservacao + frete)") {
+	ogs::test::BlockWorld world("fleet_acquisition.json");
+	add_foreign_city(world, "BBB", "FORA", 1005.0, 1200.0, 10.0, 200.0);
+	add_foreign_fleet(world, "BBB");
+	setup_international_purchase(world);
+	world.ws.day = 1;
+	ogs::Fleet& fleet = world.ws.fleets.at("AAA");
+	fleet.target_trucks = fleet.trucks + 2.0;
+	ogs::Group* group = group_by_id(world.ws, "G-TRANSPORT");
+	ogs::Group* foreign_group = group_by_id(world.ws, "G-BBB-transport");
+	REQUIRE(group != nullptr);
+	REQUIRE(foreign_group != nullptr);
+	const int truck = world.product("truck");
+	ogs::City& agra = world.city("AGRA");
+	ogs::City& fora = world.city("FORA");
+	ogs::FleetEntity* pool = pool_for_nation(world.ws, "AAA", "truck");
+	REQUIRE(pool != nullptr);
+	const std::string pool_id = pool->id;
+
+	const std::int64_t money_before = world.core.money_total_ticks();
+	const std::int64_t group_before = group->cash.ticks;
+	const std::int64_t agra_firm_before = agra.firm_cash.ticks;
+	const std::int64_t fora_firm_before = fora.firm_cash.ticks;
+	const std::int64_t fora_gov_before = fora.government_budget.ticks;
+	const std::int64_t owner_before = foreign_group->cash.ticks;
+	const double fora_stock_before = fora.markets[truck].stock;
+	const double trucks_before = fleet.trucks;
+	const std::size_t transit_before = world.ws.in_transit.size();
+
+	world.core.phase_fleet();
+
+	REQUIRE(world.ws.in_transit.size() == transit_before + 1);
+	const ogs::Shipment& shipment = world.ws.in_transit.back();
+	CHECK(shipment.to_city == "AGRA");
+	CHECK(shipment.product == truck);
+	CHECK(shipment.amount == Approx(2.0));
+	CHECK(shipment.arrival_day == world.ws.day + 1);
+	CHECK(shipment.fleet_pool_id == pool_id);
+	// Estoque sai do vendedor estrangeiro; o mercado domestico fica intacto.
+	CHECK(fora.markets[truck].stock == Approx(fora_stock_before - 2.0));
+	CHECK(agra.markets[truck].stock == Approx(0.0));
+	// Conservacao exata em ticks nas duas pontas.
+	CHECK(world.core.money_total_ticks() == money_before);
+	CHECK(agra.firm_cash.ticks == agra_firm_before);
+	// Save v55 grava o destino pool do embarque (aditivo, so' quando cheio).
+	const ogs::save::Value saved =
+		ogs::save::to_value(world.ws, world.core);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
+	bool pool_tag_saved = false;
+	const ogs::save::Value& saved_transit = saved["in_transit"];
+	for (int index = 0; index < saved_transit.size(); ++index) {
+		if (saved_transit[index].has("fleet_pool_id")
+				&& std::string(static_cast<std::string>(
+					saved_transit[index]["fleet_pool_id"])) == pool_id) {
+			pool_tag_saved = true;
+		}
+	}
+	CHECK(pool_tag_saved);
+	// Pedido do canal mundial (lado comprador AGRA, vendedor FORA).
+	REQUIRE(!world.ws.last_orders.empty());
+	const ogs::TradeOrder& order = world.ws.last_orders.back();
+	CHECK(order.from_city == "FORA");
+	CHECK(order.to_city == "AGRA");
+	CHECK(order.scope == ogs::MarketScope::International);
+	CHECK(order.amount == Approx(2.0));
+	const ogs::Money goods_money = ogs::port_to_money(
+		order.amount * order.origin_price_anchor);
+	CHECK(fora.firm_cash.ticks - fora_firm_before == goods_money.ticks);
+	// Grupo paga o CIF (bens + frete) e o frete integra o dono da frota (R8.2).
+	const ogs::Money net = ogs::Money{group_before - group->cash.ticks};
+	REQUIRE(net.ticks > goods_money.ticks);
+	const ogs::Money freight = ogs::Money{net.ticks - goods_money.ticks};
+	CHECK(net.ticks == goods_money.ticks + freight.ticks);
+	CHECK(group->fleet_capex_total.ticks == net.ticks);
+	CHECK(fleet.capex_total.ticks == net.ticks);
+	CHECK(foreign_group->fleet_freight_total.ticks == freight.ticks);
+	CHECK((foreign_group->cash.ticks - owner_before)
+		+ (fora.government_budget.ticks - fora_gov_before)
+		== freight.ticks);
+	// Ainda em transito: o veiculo nao entrou no pool nem no agregado.
+	CHECK(pool->vehicles == Approx(10.0));
+	CHECK(fleet.trucks == Approx(trucks_before));
+	CHECK(fleet.vehicles_bought_total == Approx(0.0));
+
+	// Chegada no dia seguinte: o veiculo entra no pool dono (nao no mercado).
+	world.ws.day += 1;
+	world.core.phase_arrival();
+	CHECK(world.ws.in_transit.size() == transit_before);
+	CHECK(pool->vehicles == Approx(12.0));
+	CHECK(fleet.trucks == Approx(trucks_before + 2.0));
+	CHECK(fleet.vehicles_bought_total == Approx(2.0));
+	CHECK(fleet.vehicles_bought_abroad_total == Approx(2.0));
+	CHECK(fleet.vehicles_bought_domestic_total == Approx(0.0));
+	CHECK(agra.markets[truck].stock == Approx(0.0));
+	CHECK(world.core.money_total_ticks() == money_before);
+}
+
+TEST_CASE("R8.5 iteracao 3: domestico-primeiro; internacional so' cobre o residuo") {
+	// (a) domestico cobre o pedido: nenhum embarque internacional.
+	{
+		ogs::test::BlockWorld world("fleet_acquisition.json");
+		add_foreign_city(world, "BBB", "FORA", 1005.0, 1200.0, 10.0, 200.0);
+		add_foreign_fleet(world, "BBB");
+		setup_international_purchase(world);
+		const int truck = world.product("truck");
+		world.city("AGRA").markets[truck].stock = 1.0;
+		world.ws.day = 1;
+		ogs::Fleet& fleet = world.ws.fleets.at("AAA");
+		fleet.target_trucks = fleet.trucks + 1.0;
+		ogs::Group* group = group_by_id(world.ws, "G-TRANSPORT");
+		REQUIRE(group != nullptr);
+		const std::int64_t group_before = group->cash.ticks;
+		const std::int64_t money_before = world.core.money_total_ticks();
+
+		world.core.phase_fleet();
+
+		CHECK(world.ws.in_transit.empty());
+		CHECK(world.city("AGRA").markets[truck].stock == Approx(0.0));
+		CHECK(world.city("FORA").markets[truck].stock == Approx(10.0));
+		CHECK(pool_for_nation(world.ws, "AAA", "truck")->vehicles
+			== Approx(11.0));
+		CHECK(fleet.trucks == Approx(11.0));
+		CHECK(group->cash.ticks
+			== group_before - ogs::port_to_money(1.0 * 100.0).ticks);
+		CHECK(world.core.money_total_ticks() == money_before);
+	}
+	// (b) domestico tem 1 e o pedido e' 2: 1 domestico + 1 internacional.
+	{
+		ogs::test::BlockWorld world("fleet_acquisition.json");
+		add_foreign_city(world, "BBB", "FORA", 1005.0, 1200.0, 10.0, 200.0);
+		add_foreign_fleet(world, "BBB");
+		setup_international_purchase(world);
+		const int truck = world.product("truck");
+		world.city("AGRA").markets[truck].stock = 1.0;
+		world.ws.day = 1;
+		ogs::Fleet& fleet = world.ws.fleets.at("AAA");
+		fleet.target_trucks = fleet.trucks + 2.0;
+		const std::int64_t money_before = world.core.money_total_ticks();
+
+		world.core.phase_fleet();
+
+		REQUIRE(world.ws.in_transit.size() == 1);
+		CHECK(world.ws.in_transit.back().amount == Approx(1.0));
+		CHECK(world.city("AGRA").markets[truck].stock == Approx(0.0));
+		CHECK(world.city("FORA").markets[truck].stock == Approx(9.0));
+		CHECK(pool_for_nation(world.ws, "AAA", "truck")->vehicles
+			== Approx(11.0));
+		CHECK(fleet.trucks == Approx(11.0));
+		CHECK(world.core.money_total_ticks() == money_before);
+		world.ws.day += 1;
+		world.core.phase_arrival();
+		CHECK(pool_for_nation(world.ws, "AAA", "truck")->vehicles
+			== Approx(12.0));
+		CHECK(fleet.trucks == Approx(12.0));
+		CHECK(fleet.vehicles_bought_domestic_total == Approx(1.0));
+		CHECK(fleet.vehicles_bought_abroad_total == Approx(1.0));
+	}
+}
+
+TEST_CASE("R8.5 iteracao 3: OFF e' inerte na compra internacional") {
+	ogs::test::BlockWorld world("fleet_acquisition.json");
+	add_foreign_city(world, "BBB", "FORA", 1005.0, 1200.0, 10.0, 200.0);
+	add_foreign_fleet(world, "BBB");
+	setup_international_purchase(world, false);
+	const int truck = world.product("truck");
+	world.ws.day = 1;
+	ogs::Fleet& fleet = world.ws.fleets.at("AAA");
+	fleet.target_trucks = fleet.trucks + 2.0;
+	ogs::Group* group = group_by_id(world.ws, "G-TRANSPORT");
+	REQUIRE(group != nullptr);
+	const std::int64_t group_before = group->cash.ticks;
+	const std::int64_t money_before = world.core.money_total_ticks();
+	const double fora_stock_before = world.city("FORA").markets[truck].stock;
+
+	world.core.phase_fleet();
+
+	CHECK(world.ws.in_transit.empty());
+	CHECK(world.city("FORA").markets[truck].stock
+		== Approx(fora_stock_before));
+	CHECK(group->cash.ticks == group_before);
+	CHECK(group->fleet_capex_total.ticks == 0);
+	CHECK(fleet.capex_total.ticks == 0);
+	CHECK(pool_for_nation(world.ws, "AAA", "truck")->vehicles
+		== Approx(10.0));
+	CHECK(fleet.trucks == Approx(10.0));
+	CHECK(world.core.money_total_ticks() == money_before);
+}
+
+struct InternationalRun {
+	std::uint64_t digest = 0;
+	std::string save_json;
+	std::size_t shipments = 0;
+	double shipment_amount = 0.0;
+	double afora_stock = 0.0;
+	double zfora_stock = 0.0;
+	double trucks_after = 0.0;
+};
+
+InternationalRun run_international_cap_tie() {
+	ogs::test::BlockWorld world("fleet_acquisition.json");
+	add_foreign_city(world, "BBB", "ZFORA", 1005.0, 1200.0, 10.0, 200.0);
+	add_foreign_city(world, "BBB", "AFORA", 1005.0, 1200.0, 10.0, 200.0);
+	add_foreign_fleet(world, "BBB");
+	setup_international_purchase(world);
+	world.ws.day = 1;
+	ogs::Fleet& fleet = world.ws.fleets.at("AAA");
+	fleet.target_trucks = fleet.trucks + 10.0;
+	world.core.phase_fleet();
+	InternationalRun out;
+	out.digest = ogs::test::digest(world.ws, world.core);
+	out.save_json = ogs::save::dump_json(
+		ogs::save::to_value(world.ws, world.core));
+	out.shipments = world.ws.in_transit.size();
+	if (!world.ws.in_transit.empty()) {
+		out.shipment_amount = world.ws.in_transit.back().amount;
+	}
+	const int truck = world.product("truck");
+	out.afora_stock = world.city("AFORA").markets[truck].stock;
+	out.zfora_stock = world.city("ZFORA").markets[truck].stock;
+	out.trucks_after = fleet.trucks;
+	return out;
+}
+
+TEST_CASE("R8.5 iteracao 3: teto diario, desempate por id e determinismo") {
+	const InternationalRun first = run_international_cap_tie();
+	const InternationalRun second = run_international_cap_tie();
+	CHECK(first.shipments == 1);
+	// Teto diario de 4 veiculos por pool mantido tambem na compra exterior.
+	CHECK(first.shipment_amount == Approx(4.0));
+	// Empate de preco+frete: cidade vendedora de menor id recebe a compra.
+	CHECK(first.afora_stock == Approx(6.0));
+	CHECK(first.zfora_stock == Approx(10.0));
+	CHECK(first.trucks_after == Approx(10.0));
+	CHECK(first.digest == second.digest);
+	CHECK(first.save_json == second.save_json);
+}
+
+TEST_CASE("R8.5 iteracao 3: save v55 preserva o destino pool do embarque internacional") {
+	ogs::test::BlockWorld source("fleet_acquisition.json");
+	add_foreign_city(source, "BBB", "FORA", 1005.0, 1200.0, 10.0, 200.0);
+	add_foreign_fleet(source, "BBB");
+	setup_international_purchase(source);
+	source.ws.day = 1;
+	ogs::Fleet& source_fleet = source.ws.fleets.at("AAA");
+	source_fleet.target_trucks = source_fleet.trucks + 2.0;
+	source.core.phase_fleet();
+	REQUIRE(source.ws.in_transit.size() == 1);
+	const std::string pool_id = source.ws.in_transit[0].fleet_pool_id;
+	REQUIRE(!pool_id.empty());
+	for (ogs::City& city : source.ws.cities) {
+		city.region.strata_ready = true;
+	}
+	const ogs::save::Value saved =
+		ogs::save::to_value(source.ws, source.core);
+	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
+	REQUIRE(saved["in_transit"].size() == 1);
+	CHECK(saved["in_transit"][0].has("fleet_pool_id"));
+
+	ogs::test::BlockWorld target("fleet_acquisition.json");
+	add_foreign_city(target, "BBB", "FORA", 1005.0, 1200.0, 10.0, 200.0);
+	add_foreign_fleet(target, "BBB");
+	setup_international_purchase(target);
+	ogs::save::reset_money_load_diagnostics();
+	ogs::save::from_value(target.ws, target.core, saved);
+	CAPTURE(ogs::save::money_load_diagnostics().code);
+	CAPTURE(ogs::save::money_load_diagnostics().path);
+	CAPTURE(ogs::save::money_load_diagnostics().detail);
+	CHECK(ogs::save::money_load_diagnostics().errors == 0);
+	REQUIRE(target.ws.active);
+	REQUIRE(target.ws.in_transit.size() == 1);
+	CHECK(target.ws.in_transit[0].fleet_pool_id == pool_id);
+	target.ws.day += 1;
+	target.core.phase_arrival();
+	ogs::FleetEntity* restored =
+		pool_for_nation(target.ws, "AAA", "truck");
+	REQUIRE(restored != nullptr);
+	CHECK(restored->vehicles == Approx(12.0));
+	CHECK(target.ws.fleets.at("AAA").vehicles_bought_abroad_total
+		== Approx(2.0));
 }

@@ -201,7 +201,12 @@ constexpr double kLoadHoursPerBatch = 0.5;
 // `fleet_entities[*].freight_total/today` e o bloco `fleet.freight_paid_total`
 // (folhas nominais em ticks no manifesto v2). OFF nao emite nenhuma chave
 // nova: o conteudo continua o do v51, so' o campo `version` e' 52.
-constexpr int kSaveVersion = 54;
+// v55 (R8.5 iteracao 3, compra internacional de veiculos pelos pools):
+// campo aditivo `in_transit[*].fleet_pool_id` SO' quando nao-vazio (embarque
+// de compra internacional de veiculo pelo canal B2B mundial; a chegada
+// entrega o veiculo ao pool dono). OFF/save comum nao emite a chave: o
+// conteudo continua o do v54, so' o campo `version` e' 55.
+constexpr int kSaveVersion = 55;
 
 // ---------------------------------------------------------------------------
 // B1 — DEMOGRAFIA POR COORTES (5 faixas). O DADO é a estrutura etária nacional

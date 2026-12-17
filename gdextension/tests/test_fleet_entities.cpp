@@ -328,7 +328,7 @@ TEST_CASE("R8.1: flag OFF e' inerte (sem pool, sem bloco de save, sem digest)") 
 	const ogs::save::Value saved =
 		ogs::save::to_value(world.ws, world.core);
 	CHECK(int(saved["version"]) == ogs::kSaveVersion);
-	CHECK(ogs::kSaveVersion == 54);
+	CHECK(ogs::kSaveVersion == 55);
 	CHECK_FALSE(saved.has("fleet_entities"));
 
 	// Chamadas com a flag OFF nao criam pools nem alteram estado/dinheiro.

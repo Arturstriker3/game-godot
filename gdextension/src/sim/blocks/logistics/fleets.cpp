@@ -811,12 +811,15 @@ double SimCore::fleet_buy_core(const std::string& nation, int product_index,
 	} else if (product_index == ws_.fleet_product_truck) {
 		fleet.trucks += bought;
 		fleet.vehicles_bought_total += bought;
+		fleet.vehicles_bought_domestic_total += bought;
 	} else if (product_index == ws_.fleet_product_ship) {
 		fleet.ships += bought;
 		fleet.vehicles_bought_total += bought;
+		fleet.vehicles_bought_domestic_total += bought;
 	} else if (product_index == ws_.fleet_product_plane) {
 		fleet.planes += bought;
 		fleet.vehicles_bought_total += bought;
+		fleet.vehicles_bought_domestic_total += bought;
 	}
 	spent_out = spent;
 	unfilled_out = remaining;
@@ -1003,6 +1006,63 @@ void SimCore::fleet_acquisition_step() {
 		double price = 0.0;
 		double stock = 0.0;
 	};
+	// R8.5 iteracao 3 (rework.fleet_replacement_signal): quando o mercado
+	// domestico nao tem veiculo suficiente, a compra do pool sobe para a
+	// camada MUNDIAL pelo MESMO canal B2B (`build_offer_ladder` +
+	// `settle_shipment` com o frete do ModeSpec/`settle_freight`; mesmo
+	// `Money` nas duas pontas). Estruturas derivadas uma vez por dia e so'
+	// quando algum pool precisa cruzar a fronteira (OFF = nem aloca).
+	const bool fleet_world_channel =
+		ws_.fleet_replacement_signal && b2b_on();
+	bool fleet_world_ready = false;
+	std::vector<double> fleet_world_city_demand;
+	std::vector<int> fleet_world_city_port;
+	std::vector<double> fleet_world_city_to_port_dist;
+	std::vector<int> fleet_world_sellers[3];
+	bool fleet_world_sellers_ready[3] = {false, false, false};
+	const auto ensure_fleet_world = [&]() {
+		if (fleet_world_ready) {
+			return;
+		}
+		fleet_world_ready = true;
+		// Mesma entrada das camadas nacional/mundial (`city_input_demand`):
+		// o ladder desconta a necessidade local do vendedor (para veiculos o
+		// valor e' zero, mas a chamada e' a do canal existente).
+		fleet_world_city_demand = city_input_demand();
+		const std::size_t city_count = ws_.cities.size();
+		fleet_world_city_port.assign(city_count, -1);
+		fleet_world_city_to_port_dist.assign(city_count, 0.0);
+		if (ws_.ports.empty()) {
+			return;
+		}
+		std::unordered_map<std::string, std::vector<int>> ports_by_region;
+		ports_by_region.reserve(ws_.ports.size() * 2);
+		for (std::size_t pi = 0; pi < ws_.ports.size(); ++pi) {
+			const Port& port = ws_.ports[pi];
+			ports_by_region[port.nation + '\n' + port.landmass]
+				.push_back(static_cast<int>(pi));
+		}
+		for (std::size_t ci = 0; ci < city_count; ++ci) {
+			const City& city = ws_.cities[ci];
+			const auto found = ports_by_region.find(
+				city.nation + '\n' + city.landmass);
+			if (found == ports_by_region.end()) {
+				continue;
+			}
+			int best_port = -1;
+			double best_distance = 0.0;
+			for (const int pi : found->second) {
+				const double distance = distance_km(city.center,
+					ws_.ports[static_cast<std::size_t>(pi)].center);
+				if (best_port < 0 || distance < best_distance) {
+					best_port = pi;
+					best_distance = distance;
+				}
+			}
+			fleet_world_city_port[ci] = best_port;
+			fleet_world_city_to_port_dist[ci] = best_distance;
+		}
+	};
 	for (const std::size_t pool_index : order) {
 		FleetEntity& pool = ws_.fleet_pools[pool_index];
 		int modal = -1;
@@ -1184,8 +1244,180 @@ void SimCore::fleet_acquisition_step() {
 				fleet.planes += bought;
 			}
 			fleet.vehicles_bought_total += bought;
+			fleet.vehicles_bought_domestic_total += bought;
 			group.fleet_capex_total += spent;
 			fleet.capex_total += spent;
+		}
+		// R8.5 iteracao 3: o mercado domestico nao cobriu o pedido restante
+		// -> camada MUNDIAL pelo mesmo canal B2B. Limites diarios (10% do
+		// caixa disponivel e 4 veiculos/pool) compartilhados com a compra
+		// domestica (`remaining_qty`/`remaining_budget`).
+		if (!fleet_world_channel || remaining_qty <= 1e-9
+				|| remaining_budget <= 1e-9 || base_index < 0
+				|| base_index >= static_cast<int>(ws_.cities.size())) {
+			continue;
+		}
+		ensure_fleet_world();
+		if (!fleet_world_sellers_ready[modal]) {
+			fleet_world_sellers_ready[modal] = true;
+			std::vector<int>& sellers_for_modal =
+				fleet_world_sellers[modal];
+			for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+				const Market& market =
+					ws_.cities[ci].markets[product_index];
+				if (market.stock > 1e-9 && market.price > 0.0) {
+					sellers_for_modal.push_back(static_cast<int>(ci));
+				}
+			}
+		}
+		OfferLadderParams fleet_ladder;
+		fleet_ladder.price_source = OfferPriceSource::Market;
+		fleet_ladder.scope = OfferScope::CrossNation;
+		fleet_ladder.apply_tariff = false;
+		fleet_ladder.supplier_bonus = false;
+		std::vector<ArbOffer> offers;
+		build_offer_ladder(product_index, base_index,
+			fleet_world_city_demand, fleet_world_city_port,
+			fleet_world_city_to_port_dist,
+			fleet_world_sellers[modal], fleet_ladder, offers);
+		// Ordem determinista pedida: menor preco+frete (`delivered`), empate
+		// pelo id da cidade vendedora (e indice como desempate final).
+		std::stable_sort(offers.begin(), offers.end(),
+			[this](const ArbOffer& left, const ArbOffer& right) {
+				if (left.delivered != right.delivered) {
+					return left.delivered < right.delivered;
+				}
+				const std::string& left_id = ws_.cities[
+					static_cast<std::size_t>(left.seller_index)].id;
+				const std::string& right_id = ws_.cities[
+					static_cast<std::size_t>(right.seller_index)].id;
+				if (left_id != right_id) {
+					return left_id < right_id;
+				}
+				return left.seller_index < right.seller_index;
+			});
+		// Mesmo ShipmentParams da camada mundial B2B (`b2b.cpp`): caixa
+		// privado (`FirmOnly`), sem teto por habitante, frete unitario do
+		// ModeSpec liquidado em `settle_freight` (R8.2: dono da frota) e
+		// custo das legs no pedido.
+		ShipmentParams fleet_ship;
+		fleet_ship.check_capacity = false;
+		fleet_ship.cap_by_payable = true;
+		fleet_ship.payment = ShipmentPaymentMode::FirmOnly;
+		fleet_ship.reconcile_to_paid = false;
+		fleet_ship.freight_from_unit = true;
+		fleet_ship.freight_channel = ShipmentFreightChannel::SettleFreight;
+		fleet_ship.order_freight_from_legs = true;
+		fleet_ship.respect_food_reserve = port_budget_on();
+		City& buyer_city =
+			ws_.cities[static_cast<std::size_t>(base_index)];
+		const std::size_t fleet_n_products = static_cast<std::size_t>(
+			std::max(0, ws_.products));
+		const auto buyer_firm_pool = [&buyer_city]() -> Money {
+			return buyer_city.unified_cash
+				? buyer_city.firm_sub : buyer_city.firm_cash;
+		};
+		for (const ArbOffer& offer : offers) {
+			if (remaining_qty <= 1e-9 || remaining_budget <= 1e-9) {
+				break;
+			}
+			City& seller = ws_.cities[
+				static_cast<std::size_t>(offer.seller_index)];
+			const std::size_t seller_offset =
+				static_cast<std::size_t>(offer.seller_index)
+					* fleet_n_products
+				+ static_cast<std::size_t>(product_index);
+			const double reserved = seller_offset
+					< fleet_world_city_demand.size()
+				? std::max(0.0,
+					fleet_world_city_demand[seller_offset]) : 0.0;
+			const double sellable = std::max(0.0,
+				seller.markets[product_index].stock - reserved);
+			if (sellable <= 1e-9) {
+				continue;
+			}
+			double quantity = std::min(remaining_qty, sellable);
+			if (offer.delivered > 0.0
+					&& quantity * offer.delivered > remaining_budget) {
+				quantity = remaining_budget / offer.delivered;
+			}
+			if (quantity <= 1e-9) {
+				continue;
+			}
+			const Money request = port_to_money_bounded(
+				quantity * offer.delivered, remaining_budget);
+			if (request.ticks <= 0) {
+				continue;
+			}
+			const Money paid = group.pay_cash_money(request);
+			if (paid.ticks <= 0) {
+				break;
+			}
+			if (paid.ticks < request.ticks) {
+				quantity = port_to_double(paid) / offer.delivered;
+			}
+			if (quantity <= 1e-9) {
+				group.cash += paid;  // nada comprado: devolve integral
+				break;
+			}
+			// MESMA porta de pagamento do B2B: o grupo adianta o CIF no caixa
+			// de firmas do comprador e `settle_shipment` (FirmOnly) debita o
+			// MESMO `Money`, credita o vendedor e o frete (R8.2).
+			buyer_city.firm_receive_money(paid);
+			const Money buyer_pool_before = buyer_firm_pool();
+			const ArbShipmentResult settled = settle_shipment(
+				product_index, base_index, offer.seller_index, offer,
+				quantity,
+				fleet_world_city_port[
+					static_cast<std::size_t>(offer.seller_index)],
+				fleet_world_city_port[
+					static_cast<std::size_t>(base_index)],
+				fleet_ship);
+			const Money buyer_pool_after = buyer_firm_pool();
+			const Money charged = buyer_pool_before.ticks
+					> buyer_pool_after.ticks
+				? Money{buyer_pool_before.ticks
+					- buyer_pool_after.ticks} : Money{};
+			// Estorno do adiantamento nao consumido (o `settle` pode liquidar
+			// menos por cais/frota): volta ao MESMO caixa do grupo, soma-zero.
+			Money refunded{};
+			const Money refund = paid - charged;
+			if (refund.ticks > 0) {
+				const Money before_refund = buyer_firm_pool();
+				buyer_city.trade_firm_pay(true, port_to_double(refund),
+					City::kR1ImportsAbroad);
+				const Money after_refund = buyer_firm_pool();
+				refunded = before_refund.ticks > after_refund.ticks
+					? Money{before_refund.ticks - after_refund.ticks}
+					: Money{};
+				if (refunded.ticks > 0) {
+					group.cash += refunded;
+				}
+			}
+			const Money net = paid - refunded;
+			if (!settled.settled) {
+				continue;  // recusa: o estorno devolveu o adiantamento
+			}
+			if (net.ticks <= 0) {
+				continue;
+			}
+			// O veiculo viaja no embarque legado (in_transit -> phase_arrival)
+			// e a chegada o entrega ao pool (nao ao mercado).
+			if (!ws_.in_transit.empty()) {
+				ws_.in_transit.back().fleet_pool_id = pool.id;
+			}
+			if (group.fleet_capex_reserve.ticks > 0) {
+				const Money from_reserve =
+					std::min(net, group.fleet_capex_reserve);
+				if (from_reserve.ticks > 0) {
+					group.fleet_capex_reserve -= from_reserve;
+				}
+			}
+			group.fleet_capex_total += net;
+			fleet.capex_total += net;
+			remaining_qty -= settled.amount;
+			remaining_budget = std::max(0.0,
+				remaining_budget - port_to_double(net));
 		}
 	}
 }

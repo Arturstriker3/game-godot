@@ -5879,6 +5879,8 @@ func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
 	var planes := 0.0
 	var capacity_tons := 0.0
 	var vehicles_bought_total := 0.0
+	var vehicles_bought_domestic_total := 0.0
+	var vehicles_bought_abroad_total := 0.0
 	var capex_total := 0.0
 	var health_weighted_sum := 0.0
 	var health_vehicles := 0.0
@@ -5904,6 +5906,12 @@ func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
 		capacity_tons += float(fleet.get("capacity_tons", 0.0))
 		vehicles_bought_total += float(
 			fleet.get("vehicles_bought_total", 0.0))
+		# R8.5 iteracao 3: diagnostico domesticas x internacionais (so' com a
+		# flag fleet_replacement_signal ON; ausente = 0).
+		vehicles_bought_domestic_total += float(
+			fleet.get("vehicles_bought_domestic_total", 0.0))
+		vehicles_bought_abroad_total += float(
+			fleet.get("vehicles_bought_abroad_total", 0.0))
 		capex_total += float(fleet.get("capex_total", 0.0))
 		var health: Variant = fleet.get("health", [])
 		if typeof(health) == TYPE_ARRAY and (health as Array).size() >= 3:
@@ -5918,6 +5926,8 @@ func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
 		"vehicles": trucks + ships + planes,
 		"capacity_tons": capacity_tons,
 		"vehicles_bought_total": vehicles_bought_total,
+		"vehicles_bought_domestic_total": vehicles_bought_domestic_total,
+		"vehicles_bought_abroad_total": vehicles_bought_abroad_total,
 		"capex_total": capex_total,
 		"health_weighted": health_weighted_sum / health_vehicles \
 			if health_vehicles > 0.0 else 0.0,
@@ -6097,6 +6107,16 @@ func _fleet_acquisition_report(sim, status_final: Dictionary,
 	report["vehicles_bought_start"] = bought_start
 	report["vehicles_bought_end"] = bought_end
 	report["vehicles_bought_delta"] = bought_end - bought_start
+	var domestic_start := float(
+		start_fleet.get("vehicles_bought_domestic_total", 0.0))
+	var domestic_end := float(
+		end_fleet.get("vehicles_bought_domestic_total", 0.0))
+	var abroad_start := float(
+		start_fleet.get("vehicles_bought_abroad_total", 0.0))
+	var abroad_end := float(
+		end_fleet.get("vehicles_bought_abroad_total", 0.0))
+	report["vehicles_bought_domestic_delta"] = domestic_end - domestic_start
+	report["vehicles_bought_abroad_delta"] = abroad_end - abroad_start
 	var veh_start := float(start_fe.get("vehicles", 0.0))
 	var veh_end := float(end_fe.get("vehicles", 0.0))
 	report["vehicles_start"] = veh_start
@@ -7030,13 +7050,16 @@ func _run() -> void:
 			fleet_acquisition_start)
 		out["fleet_acquisition_diag"] = fa_diag
 		print(("[c1] R8.3 aquisicao: capex_grupos=%.4f capex_frotas=%.4f " \
-			+ "diff=%.6f grupos=%d comprados=%.4f veiculos=%.1f->%.1f " \
+			+ "diff=%.6f grupos=%d comprados=%.4f (dom=%.4f intl=%.4f) " \
+			+ "veiculos=%.1f->%.1f " \
 			+ "baixados_impl=%.1f cap_t_dia=%.1f->%.1f (%.2f%%)")
 			% [float(fa_diag.get("groups_capex_sum", 0.0)),
 				float(fa_diag.get("fleets_capex_sum", 0.0)),
 				float(fa_diag.get("fleets_capex_diff", 0.0)),
 				int(fa_diag.get("groups_positive", 0)),
 				float(fa_diag.get("vehicles_bought_delta", 0.0)),
+				float(fa_diag.get("vehicles_bought_domestic_delta", 0.0)),
+				float(fa_diag.get("vehicles_bought_abroad_delta", 0.0)),
 				float(fa_diag.get("vehicles_start", 0.0)),
 				float(fa_diag.get("vehicles_end", 0.0)),
 				float(fa_diag.get("vehicles_retired_implied", 0.0)),

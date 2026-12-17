@@ -842,6 +842,12 @@ Value to_value(const WorldState& ws, const SimCore& core,
 		entry["fleet_planes"] = shipment.fleet_planes;
 		entry["diesel"] = shipment.diesel;
 		entry["jet_fuel"] = shipment.jet_fuel;
+		// R8.5 iteracao 3: so' o embarque de compra internacional de veiculo
+		// carrega o destino pool (OFF/save comum sem chave nova).
+		if (!shipment.fleet_pool_id.empty()) {
+			entry["fleet_pool_id"] =
+				sim_str(shipment.fleet_pool_id.c_str());
+		}
 		transit.append(entry);
 	}
 	data["in_transit"] = transit;
@@ -2710,6 +2716,10 @@ void from_value(WorldState& ws, SimCore& core, const Dictionary& data,
 		// nao afeta a reserva (ja debitada no embarque).
 		shipment.diesel = safe_nonneg(double(entry.get("diesel", 0.0)));
 		shipment.jet_fuel = safe_nonneg(double(entry.get("jet_fuel", 0.0)));
+		// R8.5 iteracao 3: destino pool do embarque (save v55, aditivo;
+		// ausente em saves anteriores = embarque comum).
+		shipment.fleet_pool_id = std::string(
+			String(entry.get("fleet_pool_id", "")).utf8().get_data());
 		if (version < 39 && entry.has("fuel")) {
 			const double legacy_fuel = safe_nonneg(double(entry.get("fuel", 0.0)));
 			const double jet_day = shipment.fleet_planes * kFleetFuelPerPlaneDay;
