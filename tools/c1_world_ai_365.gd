@@ -428,6 +428,11 @@ var _fleet_acquisition_set := false
 # / OGS_C1_FLEET_REPLACEMENT_SIGNAL; default do rework.json.
 var _fleet_replacement_signal_on := false
 var _fleet_replacement_signal_set := false
+# R8.6 (rework.vehicle_seed): semente dia-0 de fabricas de veiculos e cadeia
+# companheira (exige day0_goods ON; o loader recusa sem ele).
+# `--vehicle-seed=0/1` / OGS_C1_VEHICLE_SEED; default do rework.json.
+var _vehicle_seed_on := false
+var _vehicle_seed_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -893,6 +898,9 @@ func _init() -> void:
 		_fleet_replacement_signal_on = \
 			OS.get_environment("OGS_C1_FLEET_REPLACEMENT_SIGNAL") != "0"
 		_fleet_replacement_signal_set = true
+	if OS.get_environment("OGS_C1_VEHICLE_SEED") != "":
+		_vehicle_seed_on = OS.get_environment("OGS_C1_VEHICLE_SEED") != "0"
+		_vehicle_seed_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1260,6 +1268,12 @@ func _init() -> void:
 		elif arg == "--fleet-replacement-signal":
 			_fleet_replacement_signal_on = true
 			_fleet_replacement_signal_set = true
+		elif arg.begins_with("--vehicle-seed="):
+			_vehicle_seed_on = arg.split("=", true, 1)[1] != "0"
+			_vehicle_seed_set = true
+		elif arg == "--vehicle-seed":
+			_vehicle_seed_on = true
+			_vehicle_seed_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2144,6 +2158,10 @@ func _make_world() -> Object:
 			if _fleet_replacement_signal_set:
 				rework_params["fleet_replacement_signal"] = \
 					_fleet_replacement_signal_on
+			# R8.6: semente dia-0 de veiculos + cadeia companheira (exige
+			# day0_goods ON; sem override vale o rework.json, default FALSE).
+			if _vehicle_seed_set:
+				rework_params["vehicle_seed"] = _vehicle_seed_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -2297,6 +2315,9 @@ func _make_world() -> Object:
 			print("[c1] ESCALA industria de bens: day0_goods=%s" % [
 				"1" if bool(rework_params.get(
 					"day0_goods", false)) else "0"])
+			print("[c1] R8.6 semente de veiculos: vehicle_seed=%s" % [
+				"1" if bool(rework_params.get(
+					"vehicle_seed", false)) else "0"])
 			print("[c1] ESCALA portos reais: ports_day0=%s" % [
 				"1" if bool(rework_params.get(
 					"ports_day0", false)) else "0"])

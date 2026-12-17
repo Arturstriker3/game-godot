@@ -1242,6 +1242,7 @@ void EconomySim::initialize_world(const Array& cities, const Array& ports,
 		city.home_nation =
 			std::string(String(d.get("home_nation", d["nation"])).utf8().get_data());
 		city.landmass = std::string(String(d.get("landmass", "")).utf8().get_data());
+		city.capital = bool(d.get("capital", false));
 		// B3: regiÃ£o da cidade (estados inteiros). Com dado (`region` no dict),
 		// `population` vira o total da regiÃ£o e `simulation_population` vira a
 		// aglomeraÃ§Ã£o urbana (capada). Sem o bloco (cenÃ¡rio sintÃ©tico), mantÃ©m o

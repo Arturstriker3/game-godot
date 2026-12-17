@@ -525,6 +525,14 @@ Dictionary EconomySim::get_status() {
 	} else {
 		root.erase("firms_own_cash_config_error");
 	}
+	// R8.6 (rework.vehicle_seed): config invalida visivel no status; OFF sem
+	// erro nao cria chave nova.
+	if (!ws_.vehicle_seed_config_error.empty()) {
+		root["vehicle_seed_config_error"] = String(
+			ws_.vehicle_seed_config_error.c_str());
+	} else {
+		root.erase("vehicle_seed_config_error");
+	}
 	// R5b: diagnóstico ACUMULADO das identidades do `maslow_spend` (máximos de
 	// erro relativo e violações). Só aparece com `people.maslow` ON; OFF não
 	// ganha chave nova (o status do R5a continua bit a bit).

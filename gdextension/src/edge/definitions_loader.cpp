@@ -6,6 +6,7 @@
 #include "sim/exchange.h"
 #include "sim/goods_demand.h"
 #include "sim/potential_demand.h"
+#include "sim/vehicle_seed.h"
 
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -695,6 +696,12 @@ void EconomySim::seed_industry() {
 		created += static_cast<int>(ws_.day0_goods_report.icons
 			+ ws_.day0_goods_report.aggregates);
 	}
+	// R8.6 (rework.vehicle_seed, default false): semente dia-0 de veiculos e
+	// da cadeia companheira ausente. Roda antes de D4b (promocao a grupos) e
+	// depois de bootstrap/seed_goods; OFF = zero build.
+	if (ws_.vehicle_seed) {
+		created += sim_core_.seed_vehicle_day0();
+	}
 	bootstrap_construction_ = previous_bootstrap;
 	ws_.industry_seeded = true;
 	// D4b: a industria acima nasceu DEPOIS do `seed_groups` do dia 0 (que roda
@@ -1277,6 +1284,25 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			"como desligada");
 	}
 	sim_core_.set_day0_goods(goods_seed_flag && day0_valid);
+	// R8.6 (rework.vehicle_seed, default false): semente dia-0 de veiculos +
+	// cadeia companheira (docs/economy/vehicle_seed.md; D-158). Exige
+	// day0_goods ON e mundo novo; sem isso a config e' recusada com
+	// config_error e a flag fica desligada (OFF nao cria chave nova).
+	{
+		const bool vehicle_seed_flag =
+			bool(values.get("vehicle_seed", false));
+		std::string error;
+		ws_.vehicle_seed = ogs::vehicle_seed::resolve_flag(
+			vehicle_seed_flag, ws_.day0_goods, &error);
+		ws_.vehicle_seed_config_error = error;
+		if (!error.empty()) {
+			UtilityFunctions::push_error(String(
+				(error + ": flag tratada como desligada").c_str()));
+		}
+		if (!ws_.vehicle_seed) {
+			ws_.vehicle_seed_seeded = false;
+		}
+	}
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'
@@ -2194,6 +2220,17 @@ Dictionary EconomySim::get_rework_params() const {
 				String(ws_.fleet_replacement_signal_config_error.c_str());
 		}
 		out["fleet_replacement_signal"] = fleet_replacement_signal;
+	}
+	// R8.6 (rework.vehicle_seed): so aparece com a flag ON/erro (OFF sem erro
+	// nao cria chave nova no status/save).
+	if (ws_.vehicle_seed || !ws_.vehicle_seed_config_error.empty()) {
+		Dictionary vehicle_seed;
+		vehicle_seed["enabled"] = ws_.vehicle_seed;
+		if (!ws_.vehicle_seed_config_error.empty()) {
+			vehicle_seed["config_error"] =
+				String(ws_.vehicle_seed_config_error.c_str());
+		}
+		out["vehicle_seed"] = vehicle_seed;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

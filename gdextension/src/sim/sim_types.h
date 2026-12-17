@@ -2527,6 +2527,10 @@ inline Money region_savings_sum(const Region& region) {
 		std::string nation;
 		std::string home_nation;  // região natural (território que controla)
 		std::string landmass;     // massa de terra contínua (rota terrestre)
+		// D-158 (R8.6): capital do país (campo do cenário `cities.json`);
+		// usado só como desempate da cidade-anfitriã da semente de veículos.
+		// Não vai ao save: a semente só roda em mundo novo.
+		bool capital = false;
 		// A2: índices derivados de `nation`/`landmass` na tabela de nomes do
 		// WorldState (índice = posição lexicográfica; ver NameTable). NÃO são
 		// serializados: rebuild_indexes(true) os preenche no carregamento. O
