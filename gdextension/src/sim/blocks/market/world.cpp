@@ -166,7 +166,10 @@ void SimCore::trade_world() {
 					buyers.push_back({static_cast<int>(ci), gap, daily});
 				}
 			}
-			const double sellable = stock - daily;
+			const double sellable = ws_.b2b_allocation
+				? stock - b2b_allocation_sell_reserve(city_demand, ci,
+					product)
+				: stock - daily;
 			if (sellable > 1e-9 && market.price > 0.0) {
 				sellers.push_back({static_cast<int>(ci), sellable});
 			}
@@ -247,8 +250,16 @@ void SimCore::trade_world() {
 				const std::size_t seller_offset =
 					static_cast<std::size_t>(offer.seller_index) * n_products
 					+ static_cast<std::size_t>(product);
-				const double sellable = std::max(0.0,
-					seller.markets[product].stock - city_demand[seller_offset]);
+				const double sellable = ws_.b2b_allocation
+					? std::max(0.0,
+						seller.markets[product].stock
+							- b2b_allocation_sell_reserve(city_demand,
+								static_cast<std::size_t>(
+									offer.seller_index),
+								product))
+					: std::max(0.0,
+						seller.markets[product].stock
+							- city_demand[seller_offset]);
 				if (sellable <= 1e-9) {
 					continue;
 				}

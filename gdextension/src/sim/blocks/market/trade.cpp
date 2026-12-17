@@ -139,4 +139,54 @@ std::vector<double> SimCore::city_operated_input_demand() const {
 	return city_demand;
 }
 
+void SimCore::set_b2b_allocation(bool on) {
+	ws_.b2b_allocation = on;
+	b2b_alloc_operated_day_ = -1;
+	b2b_alloc_operated_products_ = 0;
+	b2b_alloc_operated_.clear();
+}
+
+const std::vector<double>& SimCore::b2b_allocation_operated_input() const {
+	const std::size_t n_products = static_cast<std::size_t>(
+		std::max(0, ws_.products));
+	const std::size_t expected = ws_.cities.size() * n_products;
+	if (b2b_alloc_operated_day_ == ws_.day
+			&& b2b_alloc_operated_products_ == n_products
+			&& b2b_alloc_operated_.size() == expected) {
+		return b2b_alloc_operated_;
+	}
+	b2b_alloc_operated_ = city_operated_input_demand();
+	b2b_alloc_operated_day_ = ws_.day;
+	b2b_alloc_operated_products_ = n_products;
+	return b2b_alloc_operated_;
+}
+
+double SimCore::b2b_allocation_sell_reserve(
+		const std::vector<double>& city_demand, std::size_t city_index,
+		int product) const {
+	const std::size_t n_products = static_cast<std::size_t>(
+		std::max(0, ws_.products));
+	if (product < 0 || static_cast<std::size_t>(product) >= n_products) {
+		return 0.0;
+	}
+	const std::size_t offset = city_index * n_products
+		+ static_cast<std::size_t>(product);
+	const double cap = offset < city_demand.size()
+		? std::max(0.0, city_demand[offset]) : 0.0;
+	if (!ws_.b2b_allocation || city_index >= ws_.cities.size()) {
+		return cap;
+	}
+	// D-161 (a): reserva pelo realizado (D16, alfa = 1 dia, sem estado novo).
+	const City& city = ws_.cities[city_index];
+	const Market& market = city.markets[static_cast<std::size_t>(product)];
+	const double local_demand = std::max(0.0,
+		market.demand - city.exported[static_cast<std::size_t>(product)]);
+	const std::vector<double>& operated = b2b_allocation_operated_input();
+	const double industry_need = offset < operated.size()
+		? operated[offset] : 0.0;
+	const double daily_ref = std::max(
+		local_demand + industry_need, market.sold_prev);
+	return std::min(cap, daily_ref);
+}
+
 } // namespace ogs

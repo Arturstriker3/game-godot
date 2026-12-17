@@ -428,6 +428,10 @@ var _fleet_acquisition_set := false
 # / OGS_C1_FLEET_REPLACEMENT_SIGNAL; default do rework.json.
 var _fleet_replacement_signal_on := false
 var _fleet_replacement_signal_set := false
+# D-161: trace read-only opcional (OGS_VSEED_TRACE_PATH) da serie de compras
+# da frota a cada 10 dias; sem a env nada e' aberto e o JSON nao muda.
+var _vseed_file: FileAccess = null
+var _vseed_last_day := 0
 # R8.6 (rework.vehicle_seed): semente dia-0 de fabricas de veiculos e cadeia
 # companheira (exige day0_goods ON; o loader recusa sem ele).
 # `--vehicle-seed=0/1` / OGS_C1_VEHICLE_SEED; default do rework.json.
@@ -443,6 +447,10 @@ var _vehicle_inputs_set := false
 # OGS_C1_VEHICLE_POP_DEMAND; default do rework.json.
 var _vehicle_pop_demand_on := false
 var _vehicle_pop_demand_set := false
+# D-161 (rework.b2b_allocation): leva estrutural de alocacao do B2B (d/a/e).
+# `--b2b-allocation=0/1` / OGS_C1_B2B_ALLOCATION; default do rework.json.
+var _b2b_allocation_on := false
+var _b2b_allocation_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -919,6 +927,10 @@ func _init() -> void:
 		_vehicle_pop_demand_on = \
 			OS.get_environment("OGS_C1_VEHICLE_POP_DEMAND") != "0"
 		_vehicle_pop_demand_set = true
+	if OS.get_environment("OGS_C1_B2B_ALLOCATION") != "":
+		_b2b_allocation_on = \
+			OS.get_environment("OGS_C1_B2B_ALLOCATION") != "0"
+		_b2b_allocation_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1306,6 +1318,12 @@ func _init() -> void:
 		elif arg == "--vehicle-pop-demand":
 			_vehicle_pop_demand_on = true
 			_vehicle_pop_demand_set = true
+		elif arg.begins_with("--b2b-allocation="):
+			_b2b_allocation_on = arg.split("=", true, 1)[1] != "0"
+			_b2b_allocation_set = true
+		elif arg == "--b2b-allocation":
+			_b2b_allocation_on = true
+			_b2b_allocation_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2202,6 +2220,9 @@ func _make_world() -> Object:
 			if _vehicle_pop_demand_set:
 				rework_params["vehicle_pop_demand"] = \
 					_vehicle_pop_demand_on
+			# D-161: leva estrutural de alocacao do B2B (d/a/e).
+			if _b2b_allocation_set:
+				rework_params["b2b_allocation"] = _b2b_allocation_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -2363,6 +2384,9 @@ func _make_world() -> Object:
 					"vehicle_inputs", false)) else "0",
 				"1" if bool(rework_params.get(
 					"vehicle_pop_demand", false)) else "0"])
+			print("[c1] D-161 alocacao B2B: b2b_allocation=%s" % [
+				"1" if bool(rework_params.get(
+					"b2b_allocation", false)) else "0"])
 			print("[c1] ESCALA portos reais: ports_day0=%s" % [
 				"1" if bool(rework_params.get(
 					"ports_day0", false)) else "0"])
@@ -6457,6 +6481,67 @@ func _run() -> void:
 		var status: Dictionary = sim.get_status()
 		if _profile:
 			_prof_status_us += Time.get_ticks_usec() - _status_start
+		var _vseed_path := OS.get_environment("OGS_VSEED_TRACE_PATH")
+		if _vseed_path != "" and day_now > _vseed_last_day \
+				and day_now % 10 == 0:
+			_vseed_last_day = day_now
+			if _vseed_file == null:
+				_vseed_file = FileAccess.open(_vseed_path, FileAccess.WRITE)
+			if _vseed_file != null:
+				var _trace_bought := 0.0
+				var _trace_dom := 0.0
+				var _trace_abroad := 0.0
+				var _trace_capex := 0.0
+				var _trace_trucks := 0.0
+				var _trace_ships := 0.0
+				var _trace_planes := 0.0
+				var _trace_cap := 0.0
+				var _trace_n_abroad := 0
+				var _trace_n_dom := 0
+				var _trace_nats: Variant = status.get("nations", [])
+				if typeof(_trace_nats) == TYPE_ARRAY:
+					for _trace_nv: Variant in (_trace_nats as Array):
+						if typeof(_trace_nv) != TYPE_DICTIONARY:
+							continue
+						var _trace_n: Dictionary = _trace_nv
+						var _trace_tag := String(_trace_n.get("tag", ""))
+						if _trace_tag == "" or not sim.has_method("get_fleet"):
+							continue
+						var _trace_f: Dictionary = sim.get_fleet(_trace_tag)
+						if _trace_f.is_empty() or _trace_f.has("error"):
+							continue
+						var _trace_d := float(_trace_f.get(
+							"vehicles_bought_domestic_total", 0.0))
+						var _trace_i := float(_trace_f.get(
+							"vehicles_bought_abroad_total", 0.0))
+						_trace_dom += _trace_d
+						_trace_abroad += _trace_i
+						if _trace_i > 0.0:
+							_trace_n_abroad += 1
+						if _trace_d > 0.0:
+							_trace_n_dom += 1
+						_trace_bought += float(_trace_f.get(
+							"vehicles_bought_total", 0.0))
+						_trace_capex += float(_trace_f.get("capex_total", 0.0))
+						_trace_trucks += float(_trace_f.get("trucks", 0.0))
+						_trace_ships += float(_trace_f.get("ships", 0.0))
+						_trace_planes += float(_trace_f.get("planes", 0.0))
+						_trace_cap += float(_trace_f.get(
+							"capacity_tons", 0.0))
+				_vseed_file.store_line(JSON.stringify({
+					"day": day_now,
+					"bought_total": _trace_bought,
+					"bought_domestic": _trace_dom,
+					"bought_abroad": _trace_abroad,
+					"capex_total": _trace_capex,
+					"n_domestic": _trace_n_dom,
+					"n_abroad": _trace_n_abroad,
+					"trucks": _trace_trucks,
+					"ships": _trace_ships,
+					"planes": _trace_planes,
+					"capacity_tons": _trace_cap,
+				}))
+				_vseed_file.flush()
 		if _fleet_freight_set and day_now > fleet_freight_origin_last_day:
 			for city_row: Variant in (status.get("cities", []) as Array):
 				if typeof(city_row) == TYPE_DICTIONARY:
@@ -7000,6 +7085,11 @@ func _run() -> void:
 	# flag o JSON continua exatamente o de antes.
 	if _r4_diag:
 		out["r4_diag"] = r4_final
+		# D-161: opt-in de medicao para a sonda de precos 20 d (serie diaria
+		# de `product_price` por produto); sem a env o JSON nao muda.
+		if OS.get_environment("OGS_R4_PRICES_BY_PRODUCT") != "":
+			r4_final["prices_by_product"] = _r4_prices_by_product
+			out["r4_diag"] = r4_final
 	# R5.0 (diagnostico): serie por nacao/dia, retratos por pool nos dias de
 	# gate e agregados do fecho. Sem a flag o JSON continua o de antes.
 	if _r5_diag:

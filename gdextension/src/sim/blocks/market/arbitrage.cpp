@@ -75,8 +75,11 @@ void SimCore::build_offer_ladder(int product, int buyer_index,
 		if (seller_offset >= city_demand.size()) {
 			continue;
 		}
-		const double sellable = seller.markets[product].stock
-			- city_demand[seller_offset];
+		const double sellable = ws_.b2b_allocation
+			? seller.markets[product].stock
+				- b2b_allocation_sell_reserve(city_demand,
+					static_cast<std::size_t>(seller_index), product)
+			: seller.markets[product].stock - city_demand[seller_offset];
 		if (sellable <= 1e-9) {
 			continue;
 		}
@@ -640,6 +643,11 @@ void SimCore::trade_arbitrage() {
 		arb_stats_.sell_today_by_pair.clear();
 	}
 	const std::vector<double> city_demand = city_input_demand();
+	// D-161: preaquece o cache diario da regua operada ANTES do parallel_for
+	// da perna de compra (a escada le a reserva realizada em paralelo).
+	if (ws_.b2b_allocation) {
+		(void)b2b_allocation_operated_input();
+	}
 	// Entradas a caminho (do dia anterior e das camadas normal/world): o
 	// pedido da arbitragem desconta o que ja' vem (C3).
 	std::vector<double> in_transit(n_pairs, 0.0);
@@ -839,7 +847,10 @@ void SimCore::trade_arbitrage() {
 			const double daily = offset < city_demand.size()
 				? city_demand[offset] : 0.0;
 			const double stock = std::max(0.0, market.stock);
-			const double sellable = stock - daily;
+			const double sellable = ws_.b2b_allocation
+				? stock - b2b_allocation_sell_reserve(city_demand, ci,
+					product)
+				: stock - daily;
 			if (sellable > 1e-9) {
 				seller_indices.push_back(static_cast<int>(ci));
 			}
@@ -884,9 +895,14 @@ void SimCore::trade_arbitrage() {
 		for (std::size_t ci = 0; ci < city_count; ++ci) {
 			const std::size_t offset = ci * n_products
 				+ static_cast<std::size_t>(product);
-			live_sellable[ci] = std::max(0.0,
-				ws_.cities[ci].markets[product].stock
-					- city_demand[offset]);
+			live_sellable[ci] = ws_.b2b_allocation
+				? std::max(0.0,
+					ws_.cities[ci].markets[product].stock
+						- b2b_allocation_sell_reserve(city_demand, ci,
+							product))
+				: std::max(0.0,
+					ws_.cities[ci].markets[product].stock
+						- city_demand[offset]);
 		}
 		// THINK (paralelo por comprador no pool proprio): cada slot monta a
 		// escada de ofertas contra o estado congelado do inicio da perna de
