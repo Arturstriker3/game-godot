@@ -106,7 +106,145 @@ ogs::WorldState make_signal_world() {
 	return ws;
 }
 
+struct VehicleProduction {
+	double truck_agra = 0.0;
+	double truck_portus = 0.0;
+	double ship = 0.0;
+	double plane = 0.0;
+	double spare = 0.0;
+};
+
+// R8.5 iteracao 2: mundo minimo de producao sobre a fixture de frota.
+// Plantas primarias (recipe/input -1) para o alvo de producao ser observavel
+// sem cadeia de insumos; truck tem DUAS plantas na mesma nacao (60+40) para
+// provar o rateio da ancora por capacidade instalada entre plantas do bem.
+VehicleProduction run_vehicle_production(bool flag, double baixas_scale) {
+	ogs::test::BlockWorld world("fleet_acquisition.json");
+	setup_fleet_flags(world, flag);
+	world.ws.day = 31;
+	world.ws.day0_goods = true;
+	world.ws.fleet_pools.clear();
+	ogs::FleetEntity truck;
+	truck.id = "F-AAA-truck";
+	truck.nation = "AAA";
+	truck.modal = "truck";
+	truck.prev_month_baixas = 30.0 * baixas_scale;
+	ogs::FleetEntity ship;
+	ship.id = "F-AAA-ship";
+	ship.nation = "AAA";
+	ship.modal = "ship";
+	ship.prev_month_baixas = 15.0 * baixas_scale;
+	ogs::FleetEntity plane;
+	plane.id = "F-AAA-plane";
+	plane.nation = "AAA";
+	plane.modal = "plane";
+	plane.prev_month_baixas = 3.0 * baixas_scale;
+	world.ws.fleet_pools = {truck, ship, plane};
+
+	const char* vehicles[3] = {"truck", "cargo_ship", "cargo_plane"};
+	for (ogs::City& city : world.ws.cities) {
+		for (const char* name : vehicles) {
+			const int product = world.product(name);
+			REQUIRE(product >= 0);
+			city.suitability[product] = 1.0;
+			city.markets[product].stock = 0.0;
+			city.markets[product].sold_prev = 0.0;
+			city.markets[product].supply = 0.0;
+			city.markets[product].demand = 0.0;
+			city.markets[product].desired = 0.0;
+			city.markets[product].effective = 0.0;
+		}
+		const int spare = world.product("spare_parts");
+		REQUIRE(spare >= 0);
+		city.suitability[spare] = 1.0;
+		city.markets[spare].stock = 0.0;
+		city.markets[spare].sold_prev = 2.0;
+		city.markets[spare].supply = 0.0;
+		city.markets[spare].demand = 0.0;
+		city.markets[spare].desired = 0.0;
+		city.markets[spare].effective = 0.0;
+	}
+	auto add_plant = [&world](const std::string& id,
+			const std::string& city_id, const std::string& product_name,
+			double capacity) {
+		ogs::Building building;
+		building.id = id;
+		building.city = city_id;
+		building.output_product = world.product(product_name);
+		building.recipe = -1;
+		building.input_product = -1;
+		building.capacity = capacity;
+		building.output_scale = 1.0;
+		building.jobs = capacity;
+		building.workers = capacity;
+		building.production_efficiency = 1.0;
+		world.ws.buildings.push_back(building);
+	};
+	add_plant("AGRA_TRUCK", "AGRA", "truck", 60.0);
+	add_plant("PORTUS_TRUCK", "PORTUS", "truck", 40.0);
+	add_plant("AGRA_SHIP", "AGRA", "cargo_ship", 50.0);
+	add_plant("AGRA_PLANE", "AGRA", "cargo_plane", 50.0);
+	add_plant("AGRA_SPARE", "AGRA", "spare_parts", 100.0);
+	world.core.rebuild_indexes(true);
+	for (int product = 0; product < world.ws.products; ++product) {
+		world.ws.produced[product] = 0.0;
+		world.ws.produced_today[product] = 0.0;
+	}
+	world.core.phase_production();
+	const int truck_product = world.product("truck");
+	VehicleProduction out;
+	out.truck_agra = world.city("AGRA").markets[
+		static_cast<std::size_t>(truck_product)].supply;
+	out.truck_portus = world.city("PORTUS").markets[
+		static_cast<std::size_t>(truck_product)].supply;
+	out.ship = world.ws.produced_today[world.product("cargo_ship")];
+	out.plane = world.ws.produced_today[world.product("cargo_plane")];
+	out.spare = world.ws.produced_today[world.product("spare_parts")];
+	return out;
+}
+
 }  // namespace
+
+TEST_CASE("R8.5 iteracao 2: ancora de reposicao eleva a producao dos 3 veiculos (ON)") {
+	const VehicleProduction off = run_vehicle_production(false, 1.0);
+	const VehicleProduction on = run_vehicle_production(true, 1.0);
+	// OFF: sem venda e sem sinal, os 3 bens de veiculo ficam em zero.
+	CHECK(off.truck_agra == Approx(0.0).epsilon(1e-12));
+	CHECK(off.truck_portus == Approx(0.0).epsilon(1e-12));
+	CHECK(off.ship == Approx(0.0).epsilon(1e-12));
+	CHECK(off.plane == Approx(0.0).epsilon(1e-12));
+	// ON: producao sobe com ancora > 0, rateada entre as plantas do bem por
+	// capacidade: truck 1 t/dia na nacao -> AGRA 60/100 = 0.6, PORTUS 40/100 =
+	// 0.4; ship 0.5; plane 0.1 (mesma ancora do potential_demand).
+	CHECK(on.truck_agra > 0.0);
+	CHECK(on.truck_agra == Approx(0.6));
+	CHECK(on.truck_portus == Approx(0.4));
+	CHECK(on.truck_agra + on.truck_portus == Approx(1.0));
+	CHECK(on.ship == Approx(0.5));
+	CHECK(on.plane == Approx(0.1));
+	// Nenhum outro bem muda: spare_parts (nao-veiculo) identico ON e OFF.
+	CHECK(off.spare == Approx(5.0));
+	CHECK(on.spare == off.spare);
+}
+
+TEST_CASE("R8.5 iteracao 2: OFF inerte e ancora zero com ON nao muda nada") {
+	const VehicleProduction off_with_pools =
+		run_vehicle_production(false, 1.0);
+	const VehicleProduction off_zero_pools =
+		run_vehicle_production(false, 0.0);
+	CHECK(off_with_pools.truck_agra == off_zero_pools.truck_agra);
+	CHECK(off_with_pools.truck_portus == off_zero_pools.truck_portus);
+	CHECK(off_with_pools.ship == off_zero_pools.ship);
+	CHECK(off_with_pools.plane == off_zero_pools.plane);
+	CHECK(off_with_pools.spare == off_zero_pools.spare);
+	// Flag ON com ancora zero (baixas = 0): caminho identico ao OFF.
+	const VehicleProduction on_zero = run_vehicle_production(true, 0.0);
+	CHECK(on_zero.truck_agra == off_zero_pools.truck_agra);
+	CHECK(on_zero.truck_portus == off_zero_pools.truck_portus);
+	CHECK(on_zero.ship == off_zero_pools.ship);
+	CHECK(on_zero.plane == off_zero_pools.plane);
+	CHECK(on_zero.spare == off_zero_pools.spare);
+}
 
 TEST_CASE("R8.5: sinal = baixas/30 por nacao/modal e rateio por populacao") {
 	ogs::test::BlockWorld world("fleet_acquisition.json");

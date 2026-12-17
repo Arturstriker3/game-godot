@@ -7,6 +7,7 @@
 #include "../../efficiency.h"
 #include "../../goods_demand.h"
 #include "../../goods_seed.h"
+#include "../../potential_demand.h"
 #include "../../profiling.h"
 #include "../../sim_constants.h"
 
@@ -63,6 +64,32 @@ void SimCore::phase_production() {
 	const std::size_t n_products = static_cast<std::size_t>(ws_.products);
 	std::vector<double> produced_scratch(n_buildings * n_products, 0.0);
 	std::vector<double> produced_today_scratch(n_buildings * n_products, 0.0);
+
+	// R8.5 iteracao 2 (rework.fleet_replacement_signal): capacidade instalada
+	// por nacao x bem de veiculo, para ratear a ancora nacional de reposicao
+	// entre as plantas do bem proporcionalmente a capacidade. SO os 3 bens de
+	// veiculo (`ws_.fleet_product_*`) com a flag ON; OFF ou demais bens nao
+	// alocam, nao leem e mantem o caminho identico.
+	std::map<std::string, std::vector<double>> fleet_nation_capacity;
+	if (ws_.fleet_replacement_signal) {
+		for (std::size_t ci = 0; ci < ws_.cities.size(); ++ci) {
+			const std::string& nation = ws_.cities[ci].nation;
+			std::vector<double>& capacity = fleet_nation_capacity[nation];
+			if (capacity.empty()) {
+				capacity.assign(n_products, 0.0);
+			}
+			const int fleet_products[3] = {
+				ws_.fleet_product_truck, ws_.fleet_product_ship,
+				ws_.fleet_product_plane};
+			for (const int product : fleet_products) {
+				if (product < 0 || product >= ws_.products) {
+					continue;
+				}
+				capacity[static_cast<std::size_t>(product)] +=
+					capacity_by_city_product[ci][product];
+			}
+		}
+	}
 
 	// ESCALA §17/G4 (rework.day0_goods + basket_reanchor): o varejo de bens
 	// finais produz contra a DEMANDA CORRENTE financiada no dia anterior, nao
@@ -530,7 +557,7 @@ void SimCore::phase_production() {
 			&produced_today_scratch, n_products, &final_good,
 			demand_prev_ready, &national_demand, &national_stock,
 			&national_capacity, &national_derived, &input_coverage,
-			&contract_world, b2b](
+			&contract_world, &fleet_nation_capacity, b2b](
 			std::size_t begin, std::size_t end) {
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
@@ -878,6 +905,43 @@ void SimCore::phase_production() {
 									ws_.inventory_recovery);
 							if (contract_target > target) {
 								target = contract_target;
+							}
+						}
+					}
+				}
+				// R8.5 iteracao 2 (rework.fleet_replacement_signal): para os 3
+				// bens de veiculo, o alvo de producao passa a considerar
+				// max(sold_prev, ancora de reposicao da nacao rateada entre as
+				// plantas do bem). A ancora e' a mesma que o potential_demand
+				// publica (`fleet_replacement_nation_product`, t/dia) e o
+				// rateio e' proporcional a capacidade instalada do bem na
+				// nacao (`fleet_nation_capacity`). Igual ao alvo por demanda:
+				// so' AGE quando a ancora supera o alvo por `sold_prev`; nao
+				// desconta estoque (a reposicao e' fluxo de demanda). Vale SO
+				// para truck/cargo_ship/cargo_plane com a flag ON: nenhum outro
+				// bem muda e OFF nao executa este bloco.
+				if (ws_.fleet_replacement_signal) {
+					const int product = building.output_product;
+					if (product == ws_.fleet_product_truck
+							|| product == ws_.fleet_product_ship
+							|| product == ws_.fleet_product_plane) {
+						const double nation_anchor =
+							fleet_replacement_nation_product(ws_,
+								city.nation, product);
+						const auto cap_found =
+							fleet_nation_capacity.find(city.nation);
+						if (nation_anchor > 0.0
+								&& cap_found
+									!= fleet_nation_capacity.end()
+								&& cap_found->second[
+									static_cast<std::size_t>(product)]
+									> 1e-9) {
+							const double anchor_city = nation_anchor
+								* city_capacity
+								/ cap_found->second[
+									static_cast<std::size_t>(product)];
+							if (anchor_city > target) {
+								target = anchor_city;
 							}
 						}
 					}
