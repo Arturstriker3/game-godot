@@ -1326,6 +1326,12 @@ struct WorldState;
 		double jet_bought_total = 0.0;
 		double parts_used_total = 0.0;
 		double vehicles_bought_total = 0.0;
+		// R8.5 iteracao 3: contadores de diagnostico (RUNTIME, nao persistidos
+		// nem no digest/save) de compras de veiculos domesticas x
+		// internacionais (canal B2B mundial). Publicados em `get_fleet` so'
+		// com `fleet_replacement_signal` ON (OFF sem chave nova).
+		double vehicles_bought_domestic_total = 0.0;
+		double vehicles_bought_abroad_total = 0.0;
 		// R8.2 etapa 1 (rework.fleet_freight): receita de frete recebida pelos
 		// pools donos desta nacao (folhas nominais
 		// `fleets[*].freight_total`/`freight_today`, so' com ON).
@@ -3627,6 +3633,13 @@ inline Money region_savings_sum(const Region& region) {
 		double fleet_planes = 0.0;
 		double diesel = 0.0;
 		double jet_fuel = 0.0;
+		// R8.5 iteracao 3 (rework.fleet_replacement_signal): compra
+		// internacional de veiculo pelo pool via canal B2B mundial. Vazio
+		// = embarque comum (destino e' o mercado da cidade `to_city`); com
+		// id, a chegada entrega os veiculos ao pool dono (nao ao mercado),
+		// porque o pool ja' pagou o CIF na liquidacao. Serializado so' quando
+		// nao-vazio (OFF/save comum sem chave nova).
+		std::string fleet_pool_id;
 	};
 
 	// C2b1 (D-104) — estado da POLÍTICA MONETÁRIA de uma moeda: taxa básica

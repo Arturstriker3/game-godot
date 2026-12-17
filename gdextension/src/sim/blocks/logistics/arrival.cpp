@@ -43,9 +43,54 @@ void SimCore::phase_arrival() {
 	for (std::size_t read = 0; read < count; ++read) {
 		Shipment& shipment = ws_.in_transit[read];
 		if (shipment.arrival_day <= ws_.day) {
-			if (City* city = find_city(shipment.to_city)) {
-				city->markets[shipment.product].stock += shipment.amount;
-				city->agri_arrived[shipment.product] += shipment.amount;
+			// R8.5 iteracao 3 (rework.fleet_replacement_signal): embarque de
+			// compra internacional de veiculo pelo pool (canal B2B mundial).
+			// O CIF ja' foi pago na liquidacao; na chegada o veiculo entra no
+			// pool dono e no agregado nacional (nao no mercado da cidade), com
+			// o mesmo atrito/saude legado. Sem pool encontrado (save editado)
+			// cai no destino legado para nao perder massa.
+			bool delivered_to_pool = false;
+			if (!shipment.fleet_pool_id.empty()) {
+				int modal = -1;
+				for (FleetEntity& pool : ws_.fleet_pools) {
+					if (pool.id != shipment.fleet_pool_id) {
+						continue;
+					}
+					if (pool.modal == "truck") {
+						modal = 0;
+					} else if (pool.modal == "ship") {
+						modal = 1;
+					} else if (pool.modal == "plane") {
+						modal = 2;
+					}
+					if (modal < 0) {
+						break;
+					}
+					pool.vehicles += shipment.amount;
+					const auto fleet_found = ws_.fleets.find(pool.nation);
+					if (fleet_found != ws_.fleets.end()) {
+						Fleet& fleet = fleet_found->second;
+						if (modal == 0) {
+							fleet.trucks += shipment.amount;
+						} else if (modal == 1) {
+							fleet.ships += shipment.amount;
+						} else {
+							fleet.planes += shipment.amount;
+						}
+						fleet.vehicles_bought_total += shipment.amount;
+						fleet.vehicles_bought_abroad_total +=
+							shipment.amount;
+					}
+					delivered_to_pool = true;
+					break;
+				}
+			}
+			if (!delivered_to_pool) {
+				if (City* city = find_city(shipment.to_city)) {
+					city->markets[shipment.product].stock +=
+						shipment.amount;
+					city->agri_arrived[shipment.product] += shipment.amount;
+				}
 			}
 			// F4: libera os veículos reservados pelo pedido (o combustível já
 			// foi consumido no embarque).

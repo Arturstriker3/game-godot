@@ -331,7 +331,7 @@ TEST_CASE("R8.3 etapa 1: save v54 round-trip preserva contadores e estado") {
 	for (ogs::City& city : source.ws.cities) {
 		city.region.strata_ready = true;
 	}
-	REQUIRE(ogs::kSaveVersion == 54);
+	REQUIRE(ogs::kSaveVersion == 55);
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
 	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
@@ -724,7 +724,7 @@ TEST_CASE("R8.4 iteracao 2: save v54 round-trip preserva reserva, base diaria e 
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
 	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
-	REQUIRE(ogs::kSaveVersion == 54);
+	REQUIRE(ogs::kSaveVersion == 55);
 	REQUIRE(saved["groups"].size() > 0);
 	CHECK(saved["groups"][0].has("fleet_capex_reserve"));
 	CHECK(saved["groups"][0].has("fleet_month_profit_base"));

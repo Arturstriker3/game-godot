@@ -893,7 +893,7 @@ TEST_CASE("moradia R7.3 credito: save v50 preserva contrato e estatisticas") {
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
 	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
-	REQUIRE(ogs::kSaveVersion == 54);
+	REQUIRE(ogs::kSaveVersion == 55);
 	const ogs::save::Value& entry = saved["housing"][0];
 	REQUIRE(entry.has("housing_loans"));
 	CHECK(entry["housing_loans"].size() == 1);
@@ -1436,7 +1436,7 @@ TEST_CASE("moradia R7.3 etapa3: save v50 preserva REO, REPOSSESSED e cooldown") 
 	const ogs::save::Value saved =
 		ogs::save::to_value(source.ws, source.core);
 	REQUIRE(int(saved["version"]) == ogs::kSaveVersion);
-	REQUIRE(ogs::kSaveVersion == 54);
+	REQUIRE(ogs::kSaveVersion == 55);
 	const ogs::save::Value& entry = saved["housing"][0];
 	CHECK(entry.has("credit_default_day"));
 	CHECK(entry.has("credit_defaults"));

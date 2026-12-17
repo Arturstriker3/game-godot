@@ -297,6 +297,32 @@ func _run() -> void:
 		failures.append("loader: fleet_acquisition+fleet_entities+fleet_freight deveria ficar ON")
 	if String(accepted_acq_block.get("config_error", "")) != "":
 		failures.append("loader: fleet_acquisition valido nao deveria ter config_error")
+	# R8.5 etapa 1 (instrucao): `fleet_replacement_signal` exige
+	# fleet_acquisition ON; sem ela a config e' recusada com erro visivel.
+	sim.call("set_rework_params", {
+		"fleet_replacement_signal": true,
+		"fleet_acquisition": true,
+		"fleet_entities": false,
+		"fleet_freight": false,
+	})
+	var refused_rs: Dictionary = sim.call("get_rework_params")
+	var refused_rs_block: Dictionary = refused_rs.get("fleet_replacement_signal", {})
+	if bool(refused_rs_block.get("enabled", true)):
+		failures.append("loader: fleet_replacement_signal sem fleet_acquisition deveria ficar OFF")
+	if String(refused_rs_block.get("config_error", "")) == "":
+		failures.append("loader: fleet_replacement_signal sem fleet_acquisition sem config_error")
+	sim.call("set_rework_params", {
+		"fleet_replacement_signal": true,
+		"fleet_acquisition": true,
+		"fleet_entities": true,
+		"fleet_freight": true,
+	})
+	var accepted_rs: Dictionary = sim.call("get_rework_params")
+	var accepted_rs_block: Dictionary = accepted_rs.get("fleet_replacement_signal", {})
+	if not bool(accepted_rs_block.get("enabled", false)):
+		failures.append("loader: fleet_replacement_signal+fleet_acquisition deveria ficar ON")
+	if String(accepted_rs_block.get("config_error", "")) != "":
+		failures.append("loader: fleet_replacement_signal valido nao deveria ter config_error")
 	sim.call("set_rework_params", {})
 	sim = null
 

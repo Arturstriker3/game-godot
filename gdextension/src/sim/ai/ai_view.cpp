@@ -82,6 +82,41 @@ void apply_potential_floor(const WorldState& ws, AiView& view,
 			}
 		}
 	}
+	// R8.5 etapa 1: com a flag ON, o sinal exogeno de reposicao da frota conta
+	// como demanda REAL para os 3 bens de veiculo (mesma ancora do piso, sem
+	// fonte paralela). Sem isso o guarda `real_gap` do grupo descarta o sinal
+	// fora da cidade-semente. OFF nao calcula nada.
+	if (ws.fleet_replacement_signal && ws.fleet_acquisition
+			&& ws.fleet_entities) {
+		std::vector<double> fleet_anchor;
+		fleet_replacement_signal_grid(ws, fleet_anchor);
+		if (fleet_anchor.size() == expected) {
+			const int fleet_products[3] = {ws.fleet_product_truck,
+				ws.fleet_product_ship, ws.fleet_product_plane};
+			for (std::size_t city_index = 0;
+					city_index < static_cast<std::size_t>(view.cities);
+					++city_index) {
+				for (int modal = 0; modal < 3; ++modal) {
+					const int product = fleet_products[modal];
+					if (product < 0
+							|| product >= static_cast<int>(products)) {
+						continue;
+					}
+					const double anchor = fleet_anchor[
+						city_index * products
+							+ static_cast<std::size_t>(product)];
+					if (anchor <= 0.0) {
+						continue;
+					}
+					AiMarketRow& row = view.markets[
+						city_index * products
+							+ static_cast<std::size_t>(product)];
+					row.real_shortage += anchor;
+					row.real_desired += anchor;
+				}
+			}
+		}
+	}
 	OGS_SIM_COUNTER("floor_cells", static_cast<double>(floored_cells));
 	OGS_SIM_COUNTER("potential_cells", static_cast<double>(potential_cells));
 }

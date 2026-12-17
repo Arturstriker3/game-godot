@@ -5,6 +5,7 @@
 #include "sim/central_bank.h"
 #include "sim/exchange.h"
 #include "sim/goods_demand.h"
+#include "sim/potential_demand.h"
 
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -1150,6 +1151,25 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			}
 		}
 	}
+	// R8.5 etapa 1 (rework.fleet_replacement_signal, default false): sinal de
+	// demanda de reposicao da frota a industria como ancora exogena do
+	// potential_demand (docs/economy/fleet_r8.md secao R8.5). Exige
+	// `fleet_acquisition` ON (que ja' exige fleet_entities + fleet_freight);
+	// sem ela a config e' recusada com erro visivel e a flag fica desligada
+	// (mesmo padrao de fleet_freight/fleet_acquisition). OFF bit a bit: sem
+	// ancora, sem chave nova no status e sem bump de save.
+	{
+		const bool fleet_replacement_signal_flag =
+			bool(values.get("fleet_replacement_signal", false));
+		std::string error;
+		ws_.fleet_replacement_signal = ogs::fleet_replacement_signal_resolve(
+			fleet_replacement_signal_flag, ws_.fleet_acquisition, &error);
+		ws_.fleet_replacement_signal_config_error = error;
+		if (!error.empty()) {
+			UtilityFunctions::push_error(String(
+				(error + ": flag tratada como desligada").c_str()));
+		}
+	}
 	// ESCALA leva 4 (D-ESC-17): `day0_realistic` default FALSE, sem flip.
 	// So' vale com o combo completo (services_demand + informality_endogenous +
 	// investment_endogenous); qualquer outra combinacao e' invalida: a flag e'
@@ -2161,6 +2181,19 @@ Dictionary EconomySim::get_rework_params() const {
 				String(ws_.fleet_acquisition_config_error.c_str());
 		}
 		out["fleet_acquisition"] = fleet_acquisition;
+	}
+	// R8.5 etapa 1 (rework.fleet_replacement_signal): so aparece com a flag
+	// ON/erro (OFF sem erro nao cria chave nenhuma).
+	if (ws_.fleet_replacement_signal
+			|| !ws_.fleet_replacement_signal_config_error.empty()) {
+		Dictionary fleet_replacement_signal;
+		fleet_replacement_signal["enabled"] =
+			ws_.fleet_replacement_signal;
+		if (!ws_.fleet_replacement_signal_config_error.empty()) {
+			fleet_replacement_signal["config_error"] =
+				String(ws_.fleet_replacement_signal_config_error.c_str());
+		}
+		out["fleet_replacement_signal"] = fleet_replacement_signal;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

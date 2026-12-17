@@ -422,6 +422,12 @@ var _fleet_freight_set := false
 # ganha o diagnostico somente leitura `fleet_acquisition_diag`.
 var _fleet_acquisition_on := false
 var _fleet_acquisition_set := false
+# R8.5 etapa 1 da instrucao (rework.fleet_replacement_signal): sinal de
+# demanda de reposicao da frota no potential_demand da industria (exige
+# fleet_acquisition ON; o loader recusa sem ela). `--fleet-replacement-signal=0/1`
+# / OGS_C1_FLEET_REPLACEMENT_SIGNAL; default do rework.json.
+var _fleet_replacement_signal_on := false
+var _fleet_replacement_signal_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -883,6 +889,10 @@ func _init() -> void:
 		_fleet_acquisition_on = \
 			OS.get_environment("OGS_C1_FLEET_ACQUISITION") != "0"
 		_fleet_acquisition_set = true
+	if OS.get_environment("OGS_C1_FLEET_REPLACEMENT_SIGNAL") != "":
+		_fleet_replacement_signal_on = \
+			OS.get_environment("OGS_C1_FLEET_REPLACEMENT_SIGNAL") != "0"
+		_fleet_replacement_signal_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1243,6 +1253,13 @@ func _init() -> void:
 		elif arg == "--fleet-acquisition":
 			_fleet_acquisition_on = true
 			_fleet_acquisition_set = true
+		elif arg.begins_with("--fleet-replacement-signal="):
+			_fleet_replacement_signal_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_fleet_replacement_signal_set = true
+		elif arg == "--fleet-replacement-signal":
+			_fleet_replacement_signal_on = true
+			_fleet_replacement_signal_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2122,6 +2139,11 @@ func _make_world() -> Object:
 			# grupo dono (exige fleet_entities E fleet_freight ON).
 			if _fleet_acquisition_set:
 				rework_params["fleet_acquisition"] = _fleet_acquisition_on
+			# R8.5 etapa 1 da instrucao: sinal de demanda de reposicao da
+			# frota no potential_demand (exige fleet_acquisition ON).
+			if _fleet_replacement_signal_set:
+				rework_params["fleet_replacement_signal"] = \
+					_fleet_replacement_signal_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -5857,6 +5879,8 @@ func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
 	var planes := 0.0
 	var capacity_tons := 0.0
 	var vehicles_bought_total := 0.0
+	var vehicles_bought_domestic_total := 0.0
+	var vehicles_bought_abroad_total := 0.0
 	var capex_total := 0.0
 	var health_weighted_sum := 0.0
 	var health_vehicles := 0.0
@@ -5882,6 +5906,12 @@ func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
 		capacity_tons += float(fleet.get("capacity_tons", 0.0))
 		vehicles_bought_total += float(
 			fleet.get("vehicles_bought_total", 0.0))
+		# R8.5 iteracao 3: diagnostico domesticas x internacionais (so' com a
+		# flag fleet_replacement_signal ON; ausente = 0).
+		vehicles_bought_domestic_total += float(
+			fleet.get("vehicles_bought_domestic_total", 0.0))
+		vehicles_bought_abroad_total += float(
+			fleet.get("vehicles_bought_abroad_total", 0.0))
 		capex_total += float(fleet.get("capex_total", 0.0))
 		var health: Variant = fleet.get("health", [])
 		if typeof(health) == TYPE_ARRAY and (health as Array).size() >= 3:
@@ -5896,6 +5926,8 @@ func _fleet_acquisition_summary(sim, status: Dictionary) -> Dictionary:
 		"vehicles": trucks + ships + planes,
 		"capacity_tons": capacity_tons,
 		"vehicles_bought_total": vehicles_bought_total,
+		"vehicles_bought_domestic_total": vehicles_bought_domestic_total,
+		"vehicles_bought_abroad_total": vehicles_bought_abroad_total,
 		"capex_total": capex_total,
 		"health_weighted": health_weighted_sum / health_vehicles \
 			if health_vehicles > 0.0 else 0.0,
@@ -6075,6 +6107,16 @@ func _fleet_acquisition_report(sim, status_final: Dictionary,
 	report["vehicles_bought_start"] = bought_start
 	report["vehicles_bought_end"] = bought_end
 	report["vehicles_bought_delta"] = bought_end - bought_start
+	var domestic_start := float(
+		start_fleet.get("vehicles_bought_domestic_total", 0.0))
+	var domestic_end := float(
+		end_fleet.get("vehicles_bought_domestic_total", 0.0))
+	var abroad_start := float(
+		start_fleet.get("vehicles_bought_abroad_total", 0.0))
+	var abroad_end := float(
+		end_fleet.get("vehicles_bought_abroad_total", 0.0))
+	report["vehicles_bought_domestic_delta"] = domestic_end - domestic_start
+	report["vehicles_bought_abroad_delta"] = abroad_end - abroad_start
 	var veh_start := float(start_fe.get("vehicles", 0.0))
 	var veh_end := float(end_fe.get("vehicles", 0.0))
 	report["vehicles_start"] = veh_start
@@ -7008,13 +7050,16 @@ func _run() -> void:
 			fleet_acquisition_start)
 		out["fleet_acquisition_diag"] = fa_diag
 		print(("[c1] R8.3 aquisicao: capex_grupos=%.4f capex_frotas=%.4f " \
-			+ "diff=%.6f grupos=%d comprados=%.4f veiculos=%.1f->%.1f " \
+			+ "diff=%.6f grupos=%d comprados=%.4f (dom=%.4f intl=%.4f) " \
+			+ "veiculos=%.1f->%.1f " \
 			+ "baixados_impl=%.1f cap_t_dia=%.1f->%.1f (%.2f%%)")
 			% [float(fa_diag.get("groups_capex_sum", 0.0)),
 				float(fa_diag.get("fleets_capex_sum", 0.0)),
 				float(fa_diag.get("fleets_capex_diff", 0.0)),
 				int(fa_diag.get("groups_positive", 0)),
 				float(fa_diag.get("vehicles_bought_delta", 0.0)),
+				float(fa_diag.get("vehicles_bought_domestic_delta", 0.0)),
+				float(fa_diag.get("vehicles_bought_abroad_delta", 0.0)),
 				float(fa_diag.get("vehicles_start", 0.0)),
 				float(fa_diag.get("vehicles_end", 0.0)),
 				float(fa_diag.get("vehicles_retired_implied", 0.0)),
