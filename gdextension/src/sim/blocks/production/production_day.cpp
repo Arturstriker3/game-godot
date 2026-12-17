@@ -630,6 +630,19 @@ void SimCore::phase_production() {
 				const double capacity_share = city_capacity > 0.0
 					? building.capacity * building.output_scale / city_capacity : 0.0;
 				const double sold_prev = city.markets[building.output_product].sold_prev;
+				// R8.7 iteracao 2 (rework.vehicle_pop_demand): o varejo das
+				// pops compra alguns kg de truck/ship no d1 e o `sold_prev`
+				// deixaria de ser zero, desligando o ramo de bootstrap da
+				// planta semeada (production_day.cpp:748). O bootstrap olha
+				// a venda industrial/ancora (sold_prev - varejo das pops);
+				// OFF usa o `sold_prev` cru, expressao por expressao.
+				const double sold_prev_bootstrap = ws_.vehicle_pop_demand
+					? std::max(0.0, sold_prev
+						- city.markets[building.output_product].sold_pop_prev)
+					: sold_prev;
+				const bool bootstrap_branch = ws_.vehicle_pop_demand
+					? sold_prev_bootstrap <= 1e-9
+					: sold_prev <= 0.0;
 				const double labor = building.jobs > 0.0
 					? building.workers / building.jobs : 1.0;
 				const bool primary = building.recipe < 0 && building.input_product < 0;
@@ -745,7 +758,7 @@ void SimCore::phase_production() {
 				}
 				if (national_demand_applied) {
 					// Alvo nacional rateado por capacidade (ver bloco acima).
-				} else if (sold_prev <= 0.0) {
+				} else if (bootstrap_branch) {
 					// Produtor novo (ou sem vendas) garante a PRIMEIRA oferta
 					// observável do produto — e SÓ ela. Industrial
 					// (receita/insumo) repõe a capacidade enquanto o estoque

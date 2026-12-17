@@ -1,6 +1,8 @@
-// R8.7 (rework.vehicle_inputs) - tabela/planejamento puro da semente minima
-// (tires + rubber) e ancora 1 nivel aos insumos diretos. Sem godot-cpp, sem
-// dinheiro. docs/economy/vehicle_inputs_r8_7.md.
+// R8.7 (rework.vehicle_inputs) - tabela/planejamento puro da semente dia-0
+// dos insumos de veiculo (iteracao 1: tires + rubber; iteracao 2: engine,
+// naval_hull, steel_structure, sensors, electrical_material) e ancora 1 nivel
+// aos insumos diretos. Sem godot-cpp, sem dinheiro.
+// docs/economy/vehicle_inputs_r8_7.md (secao 7).
 #include "sim/vehicle_inputs.h"
 
 #include "sim/potential_demand.h"
@@ -18,10 +20,21 @@ namespace vehicle_inputs {
 namespace {
 
 constexpr double kMinCapacity = 0.05;
+// Totais declarados por bem (t/d) e contagem de plantas.
 constexpr double kTiresTotal = 20.0;
 constexpr double kRubberTotal = 20.0;
+constexpr double kEngineTotal = 60.0;
+constexpr double kNavalHullTotal = 6.0;
+constexpr double kSteelStructureTotal = 6.0;
+constexpr double kSensorsTotal = 12.0;
+constexpr double kElectricalMaterialTotal = 6.0;
 constexpr int kTiresPlants = 5;
 constexpr int kRubberPlants = 4;
+constexpr int kEnginePlants = 5;
+constexpr int kNavalHullPlants = 3;
+constexpr int kSteelStructurePlants = 3;
+constexpr int kSensorsPlants = 5;
+constexpr int kElectricalMaterialPlants = 5;
 
 struct RawPlant {
 	const char* good;
@@ -29,9 +42,14 @@ struct RawPlant {
 	double capacity;
 };
 
-// Tabela declarada (declared:balancing; decisao do dono 17/12/2026): paises
-// produtores reais indicados na R8.7. Cada linha e' UMA planta; shares
-// somam 1 por bem (tires: 35/20/20/15/10%; rubber: 40/20/20/20%).
+// Tabela declarada (declared:balancing; decisoes do dono 17/12/2026):
+// paises produtores reais. Cada linha e' UMA planta; shares somam 1 por bem.
+// Iteracao 2 (D-160): engine = 60 t/d = 25 da frota semeada (truck 20 +
+// cargo_ship 4 + cargo_plane 1) + 24,22 da fabrica de car no d90 do gate
+// anterior + 10,78 de folga (21,9%); naval_hull/steel_structure 6 t/d
+// adicionais (R8.6 ja semeia 4 de cada, total 10); sensors 12 t/d (demanda
+// d90 9,87); electrical_material 6 t/d adicionais (R8.6 ja semeia 5, total
+// 11 >= demanda 8,90).
 const RawPlant kInputRaw[] = {
 	// Pneus: 20,0 t/d em 5 plantas (CHN/IND/USA/JPN/THA).
 	{"tires", "CHN", 7.0},
@@ -44,7 +62,38 @@ const RawPlant kInputRaw[] = {
 	{"rubber", "IDN", 4.0},
 	{"rubber", "VNM", 4.0},
 	{"rubber", "MYS", 4.0},
+	// Motores (iteracao 2): 60,0 t/d em 5 plantas (CHN/DEU/USA/JPN/IND).
+	{"engine", "CHN", 24.0},
+	{"engine", "DEU", 12.0},
+	{"engine", "USA", 9.0},
+	{"engine", "JPN", 9.0},
+	{"engine", "IND", 6.0},
+	// Casco naval: 6,0 t/d adicionais em 3 plantas, junto dos estaleiros
+	// (CHN/KOR/JPN); a R8.6 ja semeia 4,0 t/d nos mesmos paises.
+	{"naval_hull", "CHN", 3.0},
+	{"naval_hull", "KOR", 2.0},
+	{"naval_hull", "JPN", 1.0},
+	// Estrutura de aco: 6,0 t/d adicionais em 3 plantas (CHN/KOR/JPN), 1:1
+	// com o casco naval e consumo de obras; R8.6 ja semeia 4,0 t/d.
+	{"steel_structure", "CHN", 3.0},
+	{"steel_structure", "KOR", 2.0},
+	{"steel_structure", "JPN", 1.0},
+	// Sensores: 12,0 t/d em 5 plantas (USA/JPN/DEU/CHN/KOR).
+	{"sensors", "USA", 4.0},
+	{"sensors", "JPN", 3.0},
+	{"sensors", "DEU", 2.0},
+	{"sensors", "CHN", 2.0},
+	{"sensors", "KOR", 1.0},
+	// Material eletrico: 6,0 t/d adicionais em 5 plantas
+	// (USA/JPN/DEU/CHN/KOR); R8.6 ja semeia 5,0 t/d no fecho navio+aviao.
+	{"electrical_material", "USA", 2.0},
+	{"electrical_material", "JPN", 1.5},
+	{"electrical_material", "DEU", 1.0},
+	{"electrical_material", "CHN", 1.0},
+	{"electrical_material", "KOR", 0.5},
 };
+
+
 
 // Lista fechada (ordem estavel) do sinal 1 nivel.
 const char* const kSignalInputs[] = {
@@ -214,19 +263,45 @@ bool validate(std::string* error) {
 				|| spec.capacity < kMinCapacity) {
 			return fail("capacity_min: " + spec.good + "/" + spec.nation);
 		}
-		if (spec.good != "tires" && spec.good != "rubber") {
+		if (spec.good != "tires" && spec.good != "rubber"
+				&& spec.good != "engine" && spec.good != "naval_hull"
+				&& spec.good != "steel_structure"
+				&& spec.good != "sensors"
+				&& spec.good != "electrical_material") {
 			return fail("good desconhecido: " + spec.good);
 		}
 		total[spec.good] += spec.capacity;
 		++count[spec.good];
 	}
-	if (!close_enough(total["tires"], kTiresTotal)
-			|| count["tires"] != kTiresPlants) {
-		return fail("tires: total/contagem fora da tabela");
+	const std::map<std::string, double> expected_total = {
+		{"tires", kTiresTotal},
+		{"rubber", kRubberTotal},
+		{"engine", kEngineTotal},
+		{"naval_hull", kNavalHullTotal},
+		{"steel_structure", kSteelStructureTotal},
+		{"sensors", kSensorsTotal},
+		{"electrical_material", kElectricalMaterialTotal},
+	};
+	const std::map<std::string, int> expected_count = {
+		{"tires", kTiresPlants},
+		{"rubber", kRubberPlants},
+		{"engine", kEnginePlants},
+		{"naval_hull", kNavalHullPlants},
+		{"steel_structure", kSteelStructurePlants},
+		{"sensors", kSensorsPlants},
+		{"electrical_material", kElectricalMaterialPlants},
+	};
+	for (const auto& entry : expected_total) {
+		if (!close_enough(total[entry.first], entry.second)) {
+			return fail(entry.first + ": total fora da tabela");
+		}
+		if (count[entry.first] != expected_count.at(entry.first)) {
+			return fail(entry.first + ": contagem fora da tabela");
+		}
 	}
-	if (!close_enough(total["rubber"], kRubberTotal)
-			|| count["rubber"] != kRubberPlants) {
-		return fail("rubber: total/contagem fora da tabela");
+	if (total.size() != expected_total.size()
+			|| count.size() != expected_count.size()) {
+		return fail("tabela de insumos inesperada");
 	}
 	for (const auto& entry : total) {
 		double share_sum = 0.0;
@@ -273,7 +348,24 @@ Plan plan(const WorldState& ws) {
 		row.recipe = recipe;
 		row.capacity = spec.capacity;
 		row.cost = spec.capacity * chosen.capital_per_capacity;
-		int& serial = serial_by_good_city[spec.good + "|" + city.id];
+		const std::string serial_key = spec.good + "|" + city.id;
+		auto serial_found = serial_by_good_city.find(serial_key);
+		if (serial_found == serial_by_good_city.end()) {
+			// Conta as plantas dia-0 ja existentes desse bem na cidade
+			// (bootstrap/seed_goods/R8.6): o serial novo comeca depois delas
+			// para o id `SEED-<good>[-<n>]-<city>` nunca colidir com uma
+			// semente anterior (ex.: sensors em DEU/CHN/KOR do seed_goods).
+			int existing = 0;
+			for (const Building& building : ws.buildings) {
+				if (building.city == city.id
+						&& building.resource == spec.good) {
+					++existing;
+				}
+			}
+			serial_found = serial_by_good_city
+				.emplace(serial_key, existing).first;
+		}
+		int& serial = serial_found->second;
 		++serial;
 		row.building_id = serial == 1
 			? "SEED-" + spec.good + "-" + city.id

@@ -468,6 +468,13 @@ void write(Dictionary& data, const WorldState& ws, const SimCore& core) {
 			market["sold_prev"] = city.markets[product].sold_prev;
 			market["shortage"] = city.markets[product].shortage;
 			market["surplus"] = city.markets[product].surplus;
+			// R8.7 iteracao 2: estado do varejo das pops SO com a flag ON
+			// (save aditivo, sem chave/chave nova no caminho OFF).
+			if (ws.vehicle_pop_demand) {
+				market["sold_pop"] = city.markets[product].sold_pop;
+				market["sold_pop_prev"] =
+					city.markets[product].sold_pop_prev;
+			}
 			markets.append(market);
 		}
 		entry["markets"] = markets;
@@ -1786,6 +1793,11 @@ void read(WorldState& ws, SimCore& core, const Dictionary& data, int version,
 			city.markets[product].sold_prev = double(market.get("sold_prev", 0.0));
 			city.markets[product].shortage = double(market.get("shortage", 0.0));
 			city.markets[product].surplus = double(market.get("surplus", 0.0));
+			// R8.7 iteracao 2: ausente em save OFF/legado = 0 (aditivo).
+			city.markets[product].sold_pop =
+				double(market.get("sold_pop", 0.0));
+			city.markets[product].sold_pop_prev =
+				double(market.get("sold_pop_prev", 0.0));
 		}
 		// F0: o estoque generico de `fuel` do save antigo entra nas tres
 		// grades pelas fracoes da refinaria. O preco local de cada grade comeca

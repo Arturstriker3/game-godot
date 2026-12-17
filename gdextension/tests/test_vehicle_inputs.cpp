@@ -1,6 +1,8 @@
 // R8.7 (rework.vehicle_inputs / rework.vehicle_pop_demand) - testes unitarios
-// da semente minima tires+rubber, do sinal 1 nivel aos insumos diretos e do
-// consumo pequeno de veiculos pelas pops por quintil.
+// da semente dia-0 dos insumos de veiculo (iteracao 2: tires, rubber, engine,
+// naval_hull, steel_structure, sensors, electrical_material), do sinal 1
+// nivel aos insumos diretos, do consumo pequeno de veiculos pelas pops por
+// quintil e do bootstrap industrial com compra das pops no d1.
 #include "doctest/doctest.h"
 
 #include "sim/sim_core.h"
@@ -11,6 +13,7 @@
 
 #include <cmath>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -49,7 +52,9 @@ void add_city(ogs::WorldState& ws, const std::string& id,
 
 ogs::WorldState make_seed_world() {
 	ogs::WorldState ws;
-	const std::vector<std::string> goods = {"tires", "rubber"};
+	const std::vector<std::string> goods = {"tires", "rubber", "engine",
+		"naval_hull", "steel_structure", "sensors",
+		"electrical_material"};
 	ws.products = static_cast<int>(goods.size());
 	ws.product_names = goods;
 	for (std::size_t index = 0; index < goods.size(); ++index) {
@@ -64,6 +69,8 @@ ogs::WorldState make_seed_world() {
 	add_city(ws, "IND-DEL", "IND", 22000000.0, true);
 	add_city(ws, "USA-NYC", "USA", 18000000.0, false);
 	add_city(ws, "JPN-TOK", "JPN", 14000000.0, true);
+	add_city(ws, "DEU-BER", "DEU", 5000000.0, true);
+	add_city(ws, "KOR-SEO", "KOR", 10000000.0, true);
 	add_city(ws, "THA-BKK", "THA", 10000000.0, true);
 	add_city(ws, "THA-CNX", "THA", 2000000.0, false);
 	add_city(ws, "IDN-JKT", "IDN", 11000000.0, false);
@@ -198,7 +205,7 @@ TEST_CASE("R8.7 vehicle_inputs: tabela valida (totais, shares, capacity_min)") {
 	CHECK(ogs::vehicle_inputs::validate(&error));
 	CHECK(error.empty());
 	const auto& plants = ogs::vehicle_inputs::input_plants();
-	REQUIRE(plants.size() == 9u);
+	REQUIRE(plants.size() == 30u);
 	std::map<std::string, double> total;
 	std::map<std::string, int> count;
 	for (const auto& spec : plants) {
@@ -209,9 +216,19 @@ TEST_CASE("R8.7 vehicle_inputs: tabela valida (totais, shares, capacity_min)") {
 	}
 	CHECK(total["tires"] == Approx(20.0));
 	CHECK(total["rubber"] == Approx(20.0));
+	CHECK(total["engine"] == Approx(60.0));
+	CHECK(total["naval_hull"] == Approx(6.0));
+	CHECK(total["steel_structure"] == Approx(6.0));
+	CHECK(total["sensors"] == Approx(12.0));
+	CHECK(total["electrical_material"] == Approx(6.0));
 	CHECK(count["tires"] == 5);
 	CHECK(count["rubber"] == 4);
-	// Paises produtores pedidos na R8.7.
+	CHECK(count["engine"] == 5);
+	CHECK(count["naval_hull"] == 3);
+	CHECK(count["steel_structure"] == 3);
+	CHECK(count["sensors"] == 5);
+	CHECK(count["electrical_material"] == 5);
+	// Paises produtores pedidos na R8.7 (iteracoes 1 e 2).
 	std::map<std::string, std::map<std::string, double>> by_good;
 	for (const auto& spec : plants) {
 		by_good[spec.good][spec.nation] += spec.capacity;
@@ -225,6 +242,17 @@ TEST_CASE("R8.7 vehicle_inputs: tabela valida (totais, shares, capacity_min)") {
 	CHECK(by_good["rubber"].count("IDN") == 1);
 	CHECK(by_good["rubber"].count("VNM") == 1);
 	CHECK(by_good["rubber"].count("MYS") == 1);
+	for (const char* nation : {"CHN", "DEU", "USA", "JPN", "IND"}) {
+		CHECK(by_good["engine"].count(nation) == 1);
+	}
+	for (const char* nation : {"CHN", "KOR", "JPN"}) {
+		CHECK(by_good["naval_hull"].count(nation) == 1);
+		CHECK(by_good["steel_structure"].count(nation) == 1);
+	}
+	for (const char* nation : {"USA", "JPN", "DEU", "CHN", "KOR"}) {
+		CHECK(by_good["sensors"].count(nation) == 1);
+		CHECK(by_good["electrical_material"].count(nation) == 1);
+	}
 }
 
 TEST_CASE("R8.7 vehicle_inputs: plano deterministico e cidade-anfitria") {
@@ -232,12 +260,17 @@ TEST_CASE("R8.7 vehicle_inputs: plano deterministico e cidade-anfitria") {
 	REQUIRE(ogs::vehicle_inputs::validate(&error));
 	ogs::WorldState ws = make_seed_world();
 	const ogs::vehicle_inputs::Plan plan = ogs::vehicle_inputs::plan(ws);
-	REQUIRE(plan.rows.size() == 9u);
+	REQUIRE(plan.rows.size() == 30u);
 	CHECK(plan.missing_city == 0);
 	CHECK(plan.missing_recipe == 0);
 	std::string tires_tha;
 	std::string rubber_tha;
 	std::string rubber_idn;
+	std::string engine_deu;
+	std::string engine_chn;
+	std::string hull_chn;
+	std::string sensors_kor;
+	std::string em_usa;
 	for (const auto& row : plan.rows) {
 		if (row.good == "tires" && row.nation == "THA") {
 			tires_tha = row.city;
@@ -248,17 +281,43 @@ TEST_CASE("R8.7 vehicle_inputs: plano deterministico e cidade-anfitria") {
 		if (row.good == "rubber" && row.nation == "IDN") {
 			rubber_idn = row.city;
 		}
+		if (row.good == "engine" && row.nation == "DEU") {
+			engine_deu = row.city;
+		}
+		if (row.good == "engine" && row.nation == "CHN") {
+			engine_chn = row.city;
+		}
+		if (row.good == "naval_hull" && row.nation == "CHN") {
+			hull_chn = row.building_id;
+		}
+		if (row.good == "sensors" && row.nation == "KOR") {
+			sensors_kor = row.city;
+		}
+		if (row.good == "electrical_material" && row.nation == "USA") {
+			em_usa = row.building_id;
+		}
 	}
 	CHECK(tires_tha == "THA-BKK");
 	CHECK(rubber_tha == "THA-BKK");
 	// Empate de populacao: capital vence (IDN-SUB capital > IDN-JKT).
 	CHECK(rubber_idn == "IDN-SUB");
+	CHECK(engine_chn == "CHN-SHA");
+	CHECK(engine_deu == "DEU-BER");
+	CHECK(sensors_kor == "KOR-SEO");
+	// Sem planta previa no mundo sintetico, o serial comeca em 1.
+	CHECK(hull_chn == "SEED-naval_hull-CHN-SHA");
+	CHECK(em_usa == "SEED-electrical_material-USA-NYC");
 	const ogs::vehicle_inputs::Plan again = ogs::vehicle_inputs::plan(ws);
 	REQUIRE(again.rows.size() == plan.rows.size());
 	for (std::size_t i = 0; i < plan.rows.size(); ++i) {
 		CHECK(plan.rows[i].building_id == again.rows[i].building_id);
 		CHECK(plan.rows[i].city == again.rows[i].city);
 		CHECK(plan.rows[i].capacity == Approx(again.rows[i].capacity));
+	}
+	// Ids distintos entre si (nenhum par colide).
+	std::set<std::string> ids;
+	for (const auto& row : plan.rows) {
+		CHECK(ids.insert(row.building_id).second);
 	}
 }
 
@@ -284,15 +343,16 @@ TEST_CASE("R8.7 vehicle_inputs: regra da flag e OFF inerte") {
 	CHECK(ws.buildings.empty());
 }
 
-TEST_CASE("R8.7 vehicle_inputs: ON cria 9 plantas private e idempotente") {
+TEST_CASE("R8.7 vehicle_inputs: ON cria 30 plantas private e idempotente") {
 	ogs::WorldState ws = make_seed_world();
 	ogs::SimCore core(ws);
 	const int created = core.seed_vehicle_inputs_day0();
-	CHECK(created == 9);
-	CHECK(ws.vehicle_inputs_plants == 9);
-	REQUIRE(ws.buildings.size() == 9u);
+	CHECK(created == 30);
+	CHECK(ws.vehicle_inputs_plants == 30);
+	REQUIRE(ws.buildings.size() == 30u);
 	CHECK(ws.vehicle_inputs_seeded);
 	std::map<std::string, double> total;
+	std::map<std::string, int> per_nation;
 	for (const ogs::Building& building : ws.buildings) {
 		CHECK(building.owner == "private");
 		CHECK(building.strategic);
@@ -301,15 +361,56 @@ TEST_CASE("R8.7 vehicle_inputs: ON cria 9 plantas private e idempotente") {
 		CHECK(building.equipment_active);
 		CHECK(building.id.rfind("SEED-", 0) == 0);
 		total[building.resource] += building.capacity;
+		++per_nation[building.city.substr(0, 3)];
 	}
 	CHECK(total["tires"] == Approx(20.0));
 	CHECK(total["rubber"] == Approx(20.0));
+	CHECK(total["engine"] == Approx(60.0));
+	CHECK(total["naval_hull"] == Approx(6.0));
+	CHECK(total["steel_structure"] == Approx(6.0));
+	CHECK(total["sensors"] == Approx(12.0));
+	CHECK(total["electrical_material"] == Approx(6.0));
+	CHECK(per_nation["CHN"] > 0);
+	CHECK(per_nation["USA"] > 0);
+	CHECK(per_nation["JPN"] > 0);
+	CHECK(per_nation["DEU"] > 0);
+	CHECK(per_nation["KOR"] > 0);
+	CHECK(per_nation["IND"] > 0);
 	CHECK(core.seed_vehicle_inputs_day0() == 0);
-	CHECK(ws.buildings.size() == 9u);
+	CHECK(ws.buildings.size() == 30u);
 	core.promote_private_buildings_to_groups();
 	for (const ogs::Building& building : ws.buildings) {
 		CHECK(building.owner.rfind("national:G-", 0) == 0);
 	}
+
+	// Com a planta companion da R8.6 ja presente (serial 1), a iteracao 2
+	// cria a sua propria planta (serial 2) e nao e' pulada por colisao de id.
+	ogs::WorldState ws_existing = make_seed_world();
+	ogs::Building companion;
+	companion.id = "SEED-naval_hull-CHN-SHA";
+	companion.city = "CHN-SHA";
+	companion.resource = "naval_hull";
+	companion.output_product = ws_existing.product_lookup.at("naval_hull");
+	companion.capacity = 4.0;
+	ws_existing.buildings.push_back(companion);
+	ws_existing.buildings_by_city[ws_existing.city_lookup.at("CHN-SHA")]
+		.push_back(0);
+	ogs::SimCore core_existing(ws_existing);
+	const int created_existing = core_existing.seed_vehicle_inputs_day0();
+	CHECK(created_existing == 30);
+	bool found_second = false;
+	bool found_companion = false;
+	for (const ogs::Building& building : ws_existing.buildings) {
+		if (building.id == "SEED-naval_hull-2-CHN-SHA"
+				&& building.city == "CHN-SHA") {
+			found_second = true;
+		}
+		if (building.id == "SEED-naval_hull-CHN-SHA") {
+			found_companion = true;
+		}
+	}
+	CHECK(found_second);
+	CHECK(found_companion);
 }
 
 TEST_CASE("R8.7 vehicle_inputs: sinal 1 nivel so nos insumos listados") {
@@ -471,4 +572,119 @@ TEST_CASE("R8.7 vehicle_pop_demand: consumo por quintil, HIC e conservacao") {
 		ws_off.cities[0], 0, scratch_off, people, budget, spend_off);
 	CHECK(total_off == Approx(0.0));
 	CHECK(ws_off.cities[0].markets[0].stock == Approx(1000.0));
+}
+
+namespace {
+
+// Mundo minimo para o bootstrap industrial: 1 cidade, 1 planta de truck com
+// receita de 4 insumos em estoque, estoque de truck abaixo do piso de
+// bootstrap, pop com orcamento para comprar o varejo no d1.
+ogs::WorldState make_bootstrap_world(bool pop_on) {
+	ogs::WorldState ws;
+	const std::vector<std::string> goods = {
+		"truck", "chassis", "engine", "tires", "batteries"};
+	ws.products = static_cast<int>(goods.size());
+	ws.product_names = goods;
+	for (std::size_t index = 0; index < goods.size(); ++index) {
+		ws.product_lookup[goods[index]] = static_cast<int>(index);
+	}
+	ws.product_durable.assign(goods.size(), 0);
+	ws.product_durable[0] = 1;
+	ws.product_sectors.assign(goods.size(), "transport");
+	add_recipe(ws, "truck", 0);
+	ogs::Recipe& truck_recipe = ws.recipes.back();
+	truck_recipe.input_count = 4;
+	for (int slot = 0; slot < 4; ++slot) {
+		truck_recipe.inputs[slot] = slot + 1;
+		truck_recipe.input_qty[slot] = 1.0;
+	}
+	ogs::City city;
+	city.id = "C1";
+	city.name = "C1";
+	city.nation = "AAA";
+	city.simulation_population = 1000000.0;
+	city.population = 1000000.0;
+	city.power_industry_factor = 1.0;
+	for (int product = 0; product < ws.products; ++product) {
+		city.markets[product].stock = product == 0 ? 0.01 : 1000.0;
+		city.markets[product].price = product == 0 ? 1000.0 : 10.0;
+	}
+	ws.cities.push_back(city);
+	ws.buildings_by_city.assign(1, {});
+	ws.city_lookup["C1"] = 0;
+	ws.needs_loaded = true;
+	ws.income_groups["AAA"] = "HIC";
+	ws.base_prices[0] = 1000.0;
+	for (int product = 1; product < ws.products; ++product) {
+		ws.base_prices[product] = 10.0;
+	}
+	ogs::Building plant;
+	plant.id = "SEED-truck-C1";
+	plant.city = "C1";
+	plant.kind = 0;
+	plant.resource = "truck";
+	plant.owner = "private";
+	plant.output_product = 0;
+	plant.recipe = 0;
+	plant.capacity = 10.0;
+	plant.output_scale = 1.0;
+	plant.jobs = 10.0;
+	plant.workers = 10.0;
+	plant.wage = 1.0;
+	plant.opex = ogs::port_to_money(10.0);
+	plant.production_efficiency = 1.0;
+	plant.equipment_active = true;
+	plant.strategic = true;
+	ws.buildings.push_back(plant);
+	ws.buildings_by_city[0].push_back(0);
+	ws.vehicle_pop_demand = pop_on;
+	return ws;
+}
+
+}  // namespace
+
+TEST_CASE("R8.7 vehicle_pop_demand: compra da pop no d1 nao desliga o bootstrap") {
+	// Dia 1: a pop compra uma fracao minima de truck (0,00003 t), o que
+	// torna sold_prev > 0. No d2 o ramo de bootstrap industrial
+	// (production_day.cpp:748) deve continuar ativo: so o varejo das pops
+	// comprou, nenhuma venda industrial/ancora houve.
+	ogs::WorldState ws = make_bootstrap_world(true);
+	ogs::SimCore core(ws);
+	ogs::City& city = ws.cities[0];
+	ogs::CityAccumScratch scratch;
+	scratch.n_products = static_cast<std::size_t>(ws.products);
+	scratch.consumed_total.assign(ws.products, 0.0);
+	scratch.consumed_today.assign(ws.products, 0.0);
+	scratch.vehicle_pop_units.assign(3, 0.0);
+	const double people[5] = {200000.0, 200000.0, 200000.0, 200000.0,
+		200000.0};
+	const double budget[5] = {1e9, 1e9, 1e9, 1e9, 1e9};
+	double spend[5] = {};
+	const double bought = core.consume_pop_vehicles(city, 0, scratch,
+		people, budget, spend);
+	REQUIRE(bought > 0.0);
+	REQUIRE(city.markets[0].sold > 0.0);
+	CHECK(city.markets[0].sold_pop > 0.0);
+	CHECK(city.markets[0].sold_pop == city.markets[0].sold);
+
+	// Reset do dia (phase_reset): sold_prev e sold_pop_prev recebem o d1.
+	core.phase_reset();
+	CHECK(city.markets[0].sold_prev > 0.0);
+	CHECK(city.markets[0].sold_pop_prev > 0.0);
+	REQUIRE(ws.buildings.size() == 1u);
+	ws.buildings[0].workers = ws.buildings[0].jobs;
+	core.phase_production();
+	// Bootstrap ativo -> primeira oferta = capacidade (10 t), nao sold_prev.
+	CHECK(ws.produced_today[0] == Approx(10.0).epsilon(1e-6));
+
+	// OFF preserva a condicao legada expressao por expressao: um sold_prev
+	// pequeno sem a flag nao entra no ramo de bootstrap.
+	ogs::WorldState ws_off = make_bootstrap_world(false);
+	ogs::SimCore core_off(ws_off);
+	ogs::City& city_off = ws_off.cities[0];
+	city_off.markets[0].sold_prev = 1e-5;
+	city_off.markets[0].sold_pop_prev = 1e-5;
+	ws_off.buildings[0].workers = ws_off.buildings[0].jobs;
+	core_off.phase_production();
+	CHECK(ws_off.produced_today[0] < 1.0);
 }

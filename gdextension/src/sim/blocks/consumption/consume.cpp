@@ -126,7 +126,11 @@ double SimCore::consume_category(City& city,
 
 double SimCore::consume_goods_value(City& city, int product,
 		double want_value, double budget_value,
-		CityAccumScratch& scratch, std::size_t city_index) {
+		CityAccumScratch& scratch, std::size_t city_index,
+		double* sold_quantity) {
+	if (sold_quantity != nullptr) {
+		*sold_quantity = 0.0;
+	}
 	if (product < 0 || product >= ws_.products) {
 		return 0.0;
 	}
@@ -162,6 +166,9 @@ double SimCore::consume_goods_value(City& city, int product,
 	market.stock = std::max(0.0, market.stock - quantity);
 	market.demand += quantity;
 	market.sold += quantity;
+	if (sold_quantity != nullptr) {
+		*sold_quantity = quantity;
+	}
 	city.revenue_by_product[static_cast<std::size_t>(product)] += paid_money;
 	city.firm_receive(paid_units);
 	scratch.consumed_total[city_index * scratch.n_products
@@ -238,14 +245,20 @@ double SimCore::consume_pop_vehicles(City& city, std::size_t city_index,
 			if (!(room_grid > 0.0)) {
 				continue;
 			}
+			double sold_quantity = 0.0;
 			const double paid = consume_goods_value(city, product,
-				want_value, room_grid, scratch, city_index);
+				want_value, room_grid, scratch, city_index,
+				&sold_quantity);
 			if (!(paid > 0.0)) {
 				continue;
 			}
 			spend_s[s] += paid;
 			room = std::max(0.0, room - paid);
 			const double quantity = paid / price;
+			// R8.7 iteracao 2: marca a parcela de varejo das pops no mercado
+			// (descontada do bootstrap industrial; OFF nao passa por aqui).
+			// `sold_quantity` e' exatamente o que `market.sold` somou.
+			market.sold_pop += sold_quantity;
 			total_units += quantity;
 			const std::size_t slot = base + static_cast<std::size_t>(
 				modal);

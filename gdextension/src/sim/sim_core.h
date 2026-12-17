@@ -1127,9 +1127,12 @@ public:
 	// desejo (`want_value/preco`) vai a `desired`; a parcela financiada
 	// (`min(want, budget)/preco`) a `effective`; a compra e' limitada por
 	// estoque e orcamento. Devolve o valor pago (o mesmo que a firma recebe).
+	// R8.7 iteracao 2: `sold_quantity` (opcional) recebe a MESMA quantidade
+	// que o mercado soma em `sold` (antes da quantizacao do dinheiro), para o
+	// varejo das pops ser descontado do bootstrap industrial sem ruido.
 	double consume_goods_value(City& city, int product, double want_value,
 		double budget_value, CityAccumScratch& scratch,
-		std::size_t city_index);
+		std::size_t city_index, double* sold_quantity = nullptr);
 	// F3: compra institucional do governo (paper/computer) no dia.
 	void consume_government(City& city,
 		CityAccumScratch& scratch, std::size_t city_index);

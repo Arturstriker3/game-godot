@@ -1,8 +1,10 @@
 #pragma once
-// R8.7 (rework.vehicle_inputs) - semente dia-0 minima de tires + rubber
-// (20 + 20 t/d, declared:balancing) nos produtores reais, mesmo contrato de
-// R8.6; e sinal 1 nivel da demanda de frota (R8.5) aos insumos diretos das
-// receitas de veiculo (lista fechada abaixo). docs/economy/vehicle_inputs_r8_7.md.
+// R8.7 (rework.vehicle_inputs) - semente dia-0 de insumos de veiculo nos
+// produtores reais (iteracao 1: tires + rubber 20+20 t/d; iteracao 2:
+// engine 60, naval_hull 6, steel_structure 6, sensors 12, electrical_material
+// 6 t/d), mesmo contrato de R8.6; e sinal 1 nivel da demanda de frota (R8.5)
+// aos insumos diretos das receitas de veiculo (lista fechada abaixo).
+// docs/economy/vehicle_inputs_r8_7.md.
 #include "sim_types.h"
 #include "world_state.h"
 
@@ -13,7 +15,7 @@ namespace ogs {
 namespace vehicle_inputs {
 
 struct PlantSpec {
-	std::string good;      // "tires" | "rubber"
+	std::string good;      // tires|rubber|engine|naval_hull|...
 	std::string nation;    // ISO3
 	double capacity = 0.0; // t/dia
 };
@@ -35,14 +37,20 @@ struct Plan {
 	int missing_recipe = 0;
 };
 
-// Plantas declaradas (9: 5 tires + 4 rubber; totais 20 + 20 t/d).
+// Plantas declaradas da iteracao 2 (30: 5 tires, 4 rubber, 5 engine,
+// 3 naval_hull, 3 steel_structure, 5 sensors, 5 electrical_material; totais
+// 20/20/60/6/6/12/6 t/d, declared:balancing).
 const std::vector<PlantSpec>& input_plants();
 
-// Valida a tabela: capacidades finitas e >= kMinCapacity, totais e shares.
+// Valida a tabela: capacidades finitas e >= kMinCapacity, totais, contagens e
+// shares por bem.
 bool validate(std::string* error);
 
 // Plano deterministico no mundo: cidade-anfitria = maior cidade do pais
 // (capital no empate; id asc), receita do produto, id SEED-<good>-<city>.
+// O serial conta as plantas ja existentes do mesmo bem na cidade
+// (bootstrap/seed_goods/R8.6): se ja houver uma, a nova entra como
+// SEED-<good>-2-<city>, nunca colidindo com semente anterior.
 Plan plan(const WorldState& ws);
 
 // Regra unica da flag: ON exige day0_goods ON (mundo novo).
