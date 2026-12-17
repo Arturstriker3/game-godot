@@ -555,6 +555,12 @@ public:
 	// configuracao; o estado resultante (predios/aggregate_count) sim.
 	void set_day0_goods(bool on);
 	void seed_goods_day0();
+	// R8.6 (rework.vehicle_seed): semente dia-0 de veiculos + cadeia
+	// companheira (docs/economy/vehicle_seed.md; D-158). Default OFF; so'
+	// vale com day0_goods ON, mundo novo e uma vez. Nao vai ao save como
+	// configuracao; o estado resultante (predios `private`) sim.
+	void set_vehicle_seed(bool on);
+	int seed_vehicle_day0();
 	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Configuracao
 	// de mundo novo (nao vai ao save); so' age com `day0_realistic` ON, antes
 	// do seed. `factor` e' a definicao estatica (`rework.food_price_anchor.

@@ -2049,6 +2049,13 @@ struct WorldState {
 	// chave nova, sem fluxo de dinheiro e sem bump de save.
 	bool fleet_replacement_signal = false;
 	std::string fleet_replacement_signal_config_error;
+	// R8.6 (rework.vehicle_seed, default false): semente dia-0 de fabricas de
+	// veiculos + cadeia companheira (docs/economy/vehicle_seed.md; D-158).
+	// Exige day0_goods ON e mundo novo; OFF nao toca estado, save ou status.
+	bool vehicle_seed = false;
+	bool vehicle_seed_seeded = false;
+	int vehicle_seed_plants = 0;
+	std::string vehicle_seed_config_error;
 	// Acumulador do mundo (medicao, nao caixa): `fleet.freight_paid_total`.
 	Money fleet_freight_paid_total = Money{};
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save
