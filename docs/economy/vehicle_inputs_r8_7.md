@@ -915,7 +915,7 @@ concentrados (diagnostico secao 2.2, 3 e 3.5):
    car produzido`. Sobrava ~0 para truck/ship/plane/exportacao; o contrato B2B
    de `engine` fechou o d90 com demanda 76,84, postado 76,40 e casado **0,72**
    (base 16,88), bloqueado por frete/caixa (50,32/26,41). Sem `engine`,
-   `cargo_ship` zerou de d51 em diante e `naval_hull`/`sensors`/
+   `cargo_ship` zerou de d30 em diante (d51 e quando a BASE R8.6 retomou) e `naval_hull`/`sensors`/
    `electrical_material`/mesmo `steel_structure` (consumido por obras) ficaram
    sem fluxo.
 2. **Bug acoplado do bootstrap:** o consumo das pops no d1 (`truck 0,00458 t`)
