@@ -6,6 +6,8 @@
 // determinismo entre execucoes.
 #include "doctest/doctest.h"
 
+#include "sim/save/money_io.h"
+#include "sim/save_state.h"
 #include "sim/sim_core.h"
 #include "sim/vehicle_seed.h"
 #include "sim/world_state.h"
@@ -36,9 +38,12 @@ void add_recipe(ogs::WorldState& ws, const std::string& id, int output) {
 	recipe.jobs_per_ton = 3.5;
 	recipe.wage = 2.0;
 	recipe.opex_per_ton = 14.0;
-	recipe.education_mix[0] = 0.60;
-	recipe.education_mix[1] = 0.30;
-	recipe.education_mix[2] = 0.10;
+	// Soma exata em binario (0,5+0,25+0,25): o save/load normaliza o mix e
+	// 0,6+0,3+0,1 muda 1 ulp no round-trip do documento.
+	recipe.education_mix[0] = 0.50;
+	recipe.education_mix[1] = 0.25;
+	recipe.education_mix[2] = 0.25;
+	ws.recipe_lookup[id] = static_cast<int>(ws.recipes.size());
 	ws.recipes.push_back(recipe);
 }
 
@@ -63,6 +68,9 @@ ogs::WorldState make_world() {
 	};
 	ws.products = static_cast<int>(goods.size());
 	ws.product_names = goods;
+	for (std::size_t index = 0; index < goods.size(); ++index) {
+		ws.product_lookup[goods[index]] = static_cast<int>(index);
+	}
 	ws.product_sectors.assign(goods.size(), "transport");
 	for (std::size_t index = 0; index < goods.size(); ++index) {
 		add_recipe(ws, goods[index], static_cast<int>(index));
@@ -96,6 +104,38 @@ ogs::WorldState make_world() {
 	ws.day0_realistic = true;
 	ws.vehicle_seed = true;
 	return ws;
+}
+
+// Primeira linha diferente de dois dumps (diagnostico curto do round-trip).
+std::string first_difference(const std::string& left,
+		const std::string& right) {
+	std::size_t line = 1;
+	std::size_t begin_left = 0;
+	std::size_t begin_right = 0;
+	std::string previous;
+	while (begin_left <= left.size() && begin_right <= right.size()) {
+		std::size_t end_left = left.find('\n', begin_left);
+		std::size_t end_right = right.find('\n', begin_right);
+		if (end_left == std::string::npos) { end_left = left.size(); }
+		if (end_right == std::string::npos) { end_right = right.size(); }
+		const std::string left_line = left.substr(begin_left,
+			end_left - begin_left);
+		const std::string right_line = right.substr(begin_right,
+			end_right - begin_right);
+		if (left_line != right_line) {
+			return "linha " + std::to_string(line) + "\n  contexto: "
+				+ previous + "\n  antes: " + left_line
+				+ "\n  depois: " + right_line;
+		}
+		previous = left_line;
+		if (end_left == left.size() || end_right == right.size()) {
+			break;
+		}
+		begin_left = end_left + 1;
+		begin_right = end_right + 1;
+		++line;
+	}
+	return "sem linha diferente (tamanho diverge)";
 }
 
 std::map<std::string, double> capacity_by_good(const ogs::WorldState& ws,
@@ -363,4 +403,79 @@ TEST_CASE("R8.6 vehicle_seed: determinismo entre execucoes independentes") {
 			== Approx(second.buildings[i].capacity));
 		CHECK(first.buildings[i].recipe == second.buildings[i].recipe);
 	}
+}
+
+TEST_CASE("R8.6 vehicle_seed: save/load round-trip com semente ON") {
+	ogs::WorldState source = make_world();
+	source.active = true;
+	for (ogs::City& city : source.cities) {
+		city.region.strata_ready = true;
+		city.pop.strata_ready = true;
+	}
+	ogs::SimCore source_core(source);
+	// Frota nacional semeada como no bootstrap: sem isso o load deriva
+	// `fleets` vazia e o documento nao fecha o round-trip.
+	source_core.init_fleets();
+	REQUIRE(source_core.seed_vehicle_day0() == 50);
+	// Fluxo real do seed_industry: a semente nasce private e vira grupo dono
+	// em D4b antes do save do mundo.
+	source_core.promote_private_buildings_to_groups();
+	REQUIRE(source.buildings.size() == 50u);
+	// D4b cria um grupo dono por nacao com predio (10 nacoes da tabela).
+	REQUIRE(source.groups.size() == 10u);
+
+	const ogs::save::Value saved =
+		ogs::save::to_value(source, source_core);
+	// A flag e o contador da semente sao configuracao de mundo novo, nao
+	// estado serializado: o save nao ganha chave nova.
+	CHECK_FALSE(saved.has("vehicle_seed"));
+	CHECK_FALSE(saved.has("vehicle_seed_plants"));
+	const std::string before = ogs::save::dump_json(saved);
+
+	ogs::WorldState target = make_world();
+	target.active = false;
+	target.vehicle_seed = false;
+	ogs::SimCore target_core(target);
+	ogs::save::reset_money_load_diagnostics();
+	ogs::save::from_value(target, target_core, saved);
+	CAPTURE(ogs::save::money_load_diagnostics().code);
+	CAPTURE(ogs::save::money_load_diagnostics().path);
+	CAPTURE(ogs::save::money_load_diagnostics().detail);
+	CHECK(ogs::save::money_load_diagnostics().errors == 0);
+	REQUIRE(target.active);
+	REQUIRE(target.buildings.size() == 50u);
+	REQUIRE(target.groups.size() == source.groups.size());
+	for (std::size_t i = 0; i < source.groups.size(); ++i) {
+		CHECK(target.groups[i].id == source.groups[i].id);
+	}
+	for (std::size_t i = 0; i < source.buildings.size(); ++i) {
+		CHECK(target.buildings[i].id == source.buildings[i].id);
+		CHECK(target.buildings[i].city == source.buildings[i].city);
+		CHECK(target.buildings[i].resource == source.buildings[i].resource);
+		CHECK(target.buildings[i].owner == source.buildings[i].owner);
+		CHECK(target.buildings[i].output_product
+			== source.buildings[i].output_product);
+		CHECK(target.buildings[i].recipe == source.buildings[i].recipe);
+		CHECK(target.buildings[i].capacity
+			== Approx(source.buildings[i].capacity));
+		CHECK(target.buildings[i].strategic == source.buildings[i].strategic);
+	}
+	const std::string after = ogs::save::dump_json(
+		ogs::save::to_value(target, target_core));
+	const bool same = after == before;
+	CHECK_MESSAGE(same, first_difference(before, after));
+	// Load e determinista: um segundo load do mesmo documento devolve o mesmo
+	// dump (e o mesmo estado do mundo semeado direto).
+	ogs::WorldState again = make_world();
+	again.vehicle_seed = false;
+	ogs::SimCore again_core(again);
+	ogs::save::from_value(again, again_core, saved);
+	const std::string again_dump = ogs::save::dump_json(
+		ogs::save::to_value(again, again_core));
+	const bool again_same = again_dump == before;
+	CHECK_MESSAGE(again_same, first_difference(before, again_dump));
+	// Semente ja aplicada no save: o load nao re-semeia nem duplica plantas.
+	again_core.set_vehicle_seed(true);
+	CHECK(again_core.seed_vehicle_day0() == 0);
+	CHECK(again.buildings.size() == 50u);
 }

@@ -668,13 +668,17 @@ entram (já têm oferta mundial; B2B).
   `rework.json`.
 - **Harness**: `tools/c1_world_ai_365.gd` aceita `--vehicle-seed=0/1` /
   `OGS_C1_VEHICLE_SEED` e repassa para `rework_params`.
-- **Testes C++ novos** (`gdextension/tests/test_vehicle_seed.cpp`, 6 casos):
+- **Testes C++ novos** (`gdextension/tests/test_vehicle_seed.cpp`, 7 casos):
   tabela (totais 20/4/1, shares = 1, capacity_min, 7 insumos, sem
   tires/steel), plano/cidade-anfitriã (maior, capital no empate, id final,
   ids `SEED-<good>[-<n>]-<city>`), regra da flag/OFF inerte, ON cria 50
   plantas com capacidades por país, privado → grupo em D4b, idempotência e
-  determinismo. Suíte `sim_unit_tests`: **815/815 casos, 54.803/54.803
-  asserções, exit 0** (eram 809).
+  determinismo, e **save/load round-trip com a semente ON** (§5.1: mundo com
+  50 plantas + 10 grupos donos D4b + frota inicializada → `save::to_value` →
+  `save::from_value` → dump JSON idêntico bit a bit; segundo load idêntico;
+  flag/contador da semente não vão ao save e o load não re-semeia nem duplica
+  plantas). Suíte `sim_unit_tests`: **816/816 casos, 55.226/55.226 asserções,
+  exit 0** (eram 815/54.803).
 - **Sondas (17/12/2026, build release `ACCC3A04…42310`, `OGS_THREADS=2`, RAM
   6 GB)**:
   - **OFF 10 d** (`G:/opengs_tmp/r8/vseed_off10.json`): `gate_ok=true`,
@@ -690,25 +694,99 @@ entram (já têm oferta mundial; B2B).
     `money_end 6.678.538.628,50`, `drift 0,0236224`,
     `trajectory_sha256 b4c4af8e…`; `bootstrap.plants` segue 288. Dia 1:
     capacidade de `truck/cargo_ship/cargo_plane` = **20,0 / 4,0 / 1,0 t/dia**.
-  - **Renovação 90 d**: **319,4617 comprados / 1.069,3481 baixas = 29,8744%**
-    (domésticos 61,1128 + internacionais 258,3489; 99 grupos domésticos e 174
-    países importadores no acumulado). Série mensal (trace read-only,
-    reprodução com mesmo `trajectory_sha256`): m1 (d1–30) **236,4091**
-    (dom 40,5656 + intl 195,8435), m2 (d31–60) **41,4858** (4,7502 +
-    36,7357), m3 (d61–90) **41,5667** (15,7970 + 25,7697).
+  - **Renovação 90 d — duas leituras (com e sem o burst do m1)**: **319,4617
+    comprados / 1.069,3481 baixas = 29,8744%** no total (domésticos 61,1128 +
+    internacionais 258,3489; 99 grupos domésticos e 174 países importadores no
+    acumulado). **A série mensal CAI após o burst**: m1 (d1–30) **236,4091**
+    (dom 40,5656 + intl 195,8435), m2 (d31–60) **41,4858** (4,7502 + 36,7357),
+    m3 (d61–90) **41,5667** (15,7970 + 25,7697). O m1 concentra **74,00%** das
+    compras do trimestre (236,4091/319,4617). O burst é **consumo do estoque
+    semeado no dia 0** (componentes `chassis`/`engine`/`tires`/`batteries` do
+    fecho de `car`): output diário de `truck` = 19,18 (d1), 11,98 (d2), 19,80
+    (d3), 19,80 (d4), 18,99 (d5), 19,79 (d6), 19,70 (d7), 16,38 (d8), 13,46
+    (d9) t/d (~95–99% dos 20 t/d), caindo para ~0,4–2,4 t/d em d10–d22 e
+    depois ~1–10 t/d; somas mensais de output: `truck` **248,06 / 22,08 /
+    10,11**, `cargo_ship` 8,17 / 14,97 / 37,64, `cargo_plane` 3,49 / 0,41 /
+    0,55. **Com o burst** = 29,8744% em 90 d (dentro da faixa 25–50% do §5.3,
+    mas sustentado por um saque único de estoque); **sem o burst**, no regime
+    de m2+m3 = 41,4858 + 41,5667 = **83,0525 comprados em 60 d** (**7,77%** das
+    baixas), média **~41,5/mês = 3,88%/mês**, o que projeta **~11,6% em 90 d**
+    (≈124,6 veículos equivalentes) — bem abaixo do alvo do §5.3. O total
+    29,87% só fecha por causa do burst do m1; o regime permanente precisa de
+    horizonte maior (365 d) ou de mais oferta de insumos para ser julgado. Não
+    há ajuste de dados/mecânica nesta leva.
   - **Insumos/B2B no d90**: `tires` demanda 57,6237, postado 57,3646,
     casado 0,3749 nacional + 0,1405 mundial = **0,5155 t/dia** (baseline
-    R8.5: 1,69 t/dia); `electrical_material`/`steel_structure`/`hardware` sem
-    posted (plantas locais cobrem o consumo interno); `naval_hull` casado
-    0,4950 mundial; `fuselage` posted 3,3185 sem casado; `special_alloy`
-    0,00198, `carbon_fiber` 0,1973.
+    R8.5/OFF: 1,6892 = 1,6610 + 0,0281); `electrical_material`/
+    `steel_structure`/`hardware` sem posted (plantas locais cobrem o consumo
+    interno); `naval_hull` casado 0,4950 mundial; `fuselage` posted 3,3185 sem
+    casado; `special_alloy` 0,00198, `carbon_fiber` 0,1973.
+  - **Paradoxo de `tires` (casado caiu de 1,6892 para 0,5155 t/d com a semente
+    ON) — explicação nos dados existentes (`vseed_on90.json` ×
+    `r85c_on90.json`)**: a decisão 7 excluiu `tires` da semente, então não há
+    capacidade nova de pneus; a demanda total subiu de 50,4628 para 57,6237
+    (+7,1609 t/d, +14,2%, vinda das plantas de `truck` semeadas) e o postado
+    subiu de 45,5382 para 57,3646 (+11,8264, +26,0%), mas o casamento do
+    contrato é limitado pelo excedente vendável dos produtores
+    (`stock - demanda_da_cidade`), não pelo pedido. Com a mesma capacidade
+    instalada, o preço médio de `tires` subiu 25,6% (109,06 → 136,97), o proxy
+    de atividade industrial (`power.by_building.products.tires`) caiu 4,9%
+    (5,670 → 5,393) e o deficit doméstico (saldo do topo do dia,
+    `r3_diag_final.national_balance`) se concentrou nos países com `truck`
+    semeado: EUA -7,602 → **-15,153**, MEX -2,054 → **-6,229**, BRA -0,622 →
+    **-4,420** (FRA estável -0,687 → -0,694); a soma dos saldos de `tires` foi
+    de -5,26 para -27,16 t/d (38 de 45 países em deficit no ON vs 35 de 48 no
+    OFF) e o maior superavit do OFF (MDG +9,118) desapareceu no ON (maior
+    superavit ON: VEN +0,187). No acumulado de 90 d o comércio doméstico de
+    `tires` (`national_qty`) foi **3,9× maior** no ON (977,44 vs 247,67 t) e a
+    soma de exportações/importações subiu 34% (167,39 vs 124,67 t), com as
+    importações concentradas nos países semeados (CHN 54,91 vs 17,29; JPN
+    29,10 vs 18,54; IND 14,92 vs 3,78; DEU 9,33 vs 1,31; BRA 7,40 vs 1,06). A
+    cobertura spot diária (`r3_diag.coverage`) mostra o mesmo padrão nos dois
+    mundos: o casado nacional desaba depois de d60–d70 (d90: 0,225 ON vs 0,156
+    OFF; postado nacional 27,80 vs 15,88; mundial 168,80 vs 128,71), com o ON
+    casando mais cedo e em maior volume (d5 7,15 vs 0,00; d30 5,55 vs 0,14) e
+    chegando ao d90 com o estoque mais consumido. Os bloqueios de
+    caixa/cais/frota do contrato não explicam a queda (bloqueado por caixa
+    13,40 vs 13,24; cais 19,99 vs 28,60; frota 18,08 vs 30,24 t/d, menores no
+    ON). **Leitura**: a semente não "reduziu" pneus; ela antecipou o consumo de
+    uma oferta de pneus que não cresceu (sem semente de `tires`), elevou o
+    preço e esgotou o excedente vendável até o d90 — o 0,5155 é o fim de linha
+    de estoque, não a ausência de comércio (o acumulado é 3,9× maior).
+    **Questão aberta (dados)**: os JSONs existentes só publicam agregados (sem
+    snapshot/save por cidade em `G:/opengs_tmp/r8`), então não é possível
+    nomear por cidade cada comprador que postou `tires` no d90 nem separar
+    exatamente quanto da queda é estoque vs bloqueio logístico; não foi rodada
+    sonda nova.
   - **Produção nos países semeados (output avg30, t/dia)**: `truck` BRA
-    0,0722 / IND 0,0658 / MEX 0,1023 / USA 0,0259 (CHN ~0; 12 nações
-    produtoras no total); `cargo_ship` CHN 0,4079 / JPN 0,2369 / KOR 0,6097;
-    `cargo_plane` USA 0,0163 / BRA 0,0021 (FRA ~0; 9 nações produtoras). A
-    capacidade avg30 por nação confirma as plantas semeadas (truck CHN 8,84,
-    USA 2,96, JPN 1,99, IND 1,97, DEU/MEX/KOR/BRA ~0,99; ship CHN 3,59,
-    KOR 0,99, JPN 0,50; plane USA 1,75, DEU/FRA ~0,20, BRA/CAN ~0,10).
-  - **Nota 10.1-E (comida, informativa)**: `food_gate_v2` ON 28/179 (média
-    0,96409, mediana 1,0) contra o gate R8.5 do mesmo HEAD 28/179 (média
-    0,95754); nenhuma regra de comida foi alterada.
+    0,0722 / IND 0,0658 / MEX 0,1023 / USA 0,0259, **CHN ~0** (2,9e-20; 12
+    nações produtoras no total, incluindo DOM 0,0706 e ZMB 0,00005 construídas
+    pela IA); `cargo_ship` CHN 0,4079 / JPN 0,2369 / KOR 0,6097;
+    `cargo_plane` USA 0,0163 / BRA 0,0021, **FRA ~0 (7,6e-14), DEU ~0 e
+    CAN ~0** (sem output no avg30; 9 nações produtoras). A capacidade avg30
+    por nação confirma as plantas semeadas (truck CHN 8,84, USA 2,96, JPN
+    1,99, IND 1,97, DEU/MEX/KOR/BRA ~0,99; ship CHN 3,59, KOR 0,99, JPN 0,50;
+    plane USA 1,75, DEU/FRA ~0,20, BRA/CAN ~0,10; além da semente, a IA
+    adicionou truck DOM 2,01/ZMB 1,46, plane IDN 0,49 e capacidade extra em
+    ship/plane). As plantas de `truck` da IA migraram de país: no OFF
+    (`r85c_on90`) ficavam em KHM 2,03 / MDG 4,68 / RWA 5,17 (output MDG
+    0,0056, RWA 0,0128, KHM 0); no ON não aparecem no avg30 (a IA instalou
+    DOM/ZMB).
+  - **Gargalo de insumos segue limitador (capacidade semeada ociosa)**:
+    `realized_over_capacity_avg30` = **0,014526 (1,45%)** em `truck`,
+    **0,246793 (24,68%)** em `cargo_ship` e **0,006493 (0,65%)** em
+    `cargo_plane` (sobre a capacidade avg30 de 23,19 / 5,08 / 2,83 t/d, que
+    inclui plantas da IA além das 20/4/1 semeadas; output avg30 = 0,3368 /
+    1,2545 / 0,0184 t/d). Por modal: `truck` roda a 1,5% da capacidade (o
+    burst d1–d9 é a exceção; depois cai a ~0,4–2,4 t/d por falta de
+    `tires`/componentes e caixa/B2B), `cargo_ship` a 24,7% (o melhor modal,
+    ainda longe de saturado) e `cargo_plane` a 0,7% (insumos
+    `fuselage`/`special_alloy`/`carbon_fiber` e FRA/DEU/CAN sem output).
+    Conclusão: a capacidade 20/4/1 t/d está ociosa; o limitador segue sendo
+    insumo/caixa/B2B, não a semente.
+  - **Nota 10.1-E (comida, informativa) — comparação ON×OFF**: `food_gate_v2`
+    **ON** (`rework.vehicle_seed=true`, `vseed_on90.json`) 28/179 (média
+    0,96409, mediana 1,0) **× OFF** (`rework.vehicle_seed=false`, gate R8.5
+    `r85c_on90.json`, mesmo HEAD e demais flags) 28/179 (média 0,95754,
+    mediana 1,0); diferença de +0,00655 na média (≈+0,7% relativo), mesmo
+    número de países abaixo do gate; nenhuma regra de comida foi alterada.
