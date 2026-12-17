@@ -1077,3 +1077,12 @@ com postado/casado 0, `sensors` casado 2,74 contra demanda 13,62,
 demanda maior. Pendencia declarada permanente: semantica do `sellable`
 (`b2b.cpp:610`, `stock - city_demand`) intocada, como decidido no dono; sem
 ajuste de numero magico nesta iteracao.
+
+**Decisao do dono (17/12/2026 ~16:30 BRT):** mergear a R8.7 com o alvo de regime
+nao batido (15,22% vs >= 20%) como progresso declarado sobre a base (11,65%), com
+**pendencia estrutural aberta**: plantas semeadas de `electrical_material` e
+`steel_structure` casando 0 no B2B, e `wires` 0,30 casado vs 161,81 postado,
+indicam que a trava e a alocacao/`sellable` do B2B (reserva `stock - city_demand`,
+`b2b.cpp:610`, + pedido explosivo quando o estoque zera) - a proxima leva ataca
+essa causa estrutural com desenho proprio; novas sementes de 3o nivel foram
+descartadas (enxugar gelo).
