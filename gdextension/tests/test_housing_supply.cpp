@@ -14,6 +14,7 @@
 #include "pocket_world.h"
 
 #include "sim/city_gov.h"
+#include "sim/deposit.h"
 #include "sim/housing.h"
 #include "sim/save/money_io.h"
 #include "sim/save_state.h"
@@ -820,4 +821,68 @@ TEST_CASE("moradia R7.4: config recusada sem housing_market/housing_credit") {
 	CHECK_FALSE(ogs::housing::resolve_supply_flag(
 		false, false, false, &error));
 	CHECK(error.empty());
+}
+
+TEST_CASE("moradia R7.4: start_project credita o custo efetivo e conserva ticks (d361)") {
+	// d361/D-142/D-143: `start_project` quantizava o custo pelo PEDIDO e
+	// creditava `cost_ticks` mesmo quando o pagador debitava
+	// `cost_ticks - 1` (aqui: `firm_pay` saca o claim por conta e cada
+	// conta rende 0,4 tick, que arredonda para 0 ticks; o liquido
+	// `firm_liquidity` ainda cobre o gate em double, mas o efetivo fica
+	// 1 tick abaixo). O projeto tem de valer EXATAMENTE o que foi debitado.
+	ogs::test::BlockWorld world("housing_1c.json");
+	setup_supply_block(world, true, true);
+	const std::size_t index = world.city_index("HOUSE");
+	ogs::City& city = world.city("HOUSE");
+	const double cost_unit = ogs::housing::build_cost_unit(
+		world.ws, index, ogs::DENSITY_LOW, ogs::TIER_POPULAR);
+	REQUIRE(cost_unit > 0.0);
+	const std::int64_t requested_ticks = 40000000;
+	const double target_cost =
+		(static_cast<double>(requested_ticks) - 0.4) / 10000.0;
+	const double units = target_cost / cost_unit;
+	const double total_cost = units * cost_unit;
+	REQUIRE(ogs::port_to_money(total_cost).ticks == requested_ticks);
+
+	world.ws.banks.clear();
+	city.bank_accounts.clear();
+	world.ws.banks_rework.enabled = true;
+	world.ws.banks_rework.deposits = true;
+	city.unified_cash = true;
+	city.firm_sub = ogs::Money::from_ticks(requested_ticks - 1);
+	city.firm_cash = city.firm_sub;
+	city.service_sub = ogs::Money{};
+	city.service_cash = ogs::Money{};
+	city.private_cash = city.firm_sub;
+	for (int i = 0; i < 2; ++i) {
+		const std::string bid = "TEST-BANK-" + std::to_string(i);
+		ogs::Bank bank;
+		bank.id = bid;
+		bank.nation = "AAA";
+		bank.name_status = "no_data";
+		bank.cash = ogs::Money::from_ticks(1);
+		bank.deposits_funding = ogs::Money::from_ticks(5);
+		world.ws.banks[bid] = bank;
+		ogs::City::BankAccount account;
+		account.bank_id = bid;
+		account.firm = ogs::Money::from_ticks(2);
+		city.bank_accounts.push_back(account);
+	}
+	ogs::deposit::link(world.ws);
+	// Gate em double: firm_sub (N-1 ticks) + 0,8 tick de claim liquido cobre
+	// o pedido (N-0,4 tick) e deixa passar; o saque efetivo das duas contas
+	// arredonda 0,4 tick para 0 ticks, debitando N-1.
+	const std::int64_t money_before = world.core.money_total_ticks();
+	REQUIRE(ogs::housing::start_project(world.ws, world.core, index,
+		ogs::HOUSING_PROJECT_PRIVATE, ogs::DENSITY_LOW,
+		ogs::TIER_POPULAR, units));
+	CHECK(world.core.money_total_ticks() == money_before);
+	const ogs::ConstructionProject* project = find_project(world.ws,
+		ogs::TIER_POPULAR, ogs::HOUSING_PROJECT_PRIVATE);
+	REQUIRE(project != nullptr);
+	CHECK(project->total_cost.ticks == requested_ticks - 1);
+	CHECK(project->reserved + ogs::port_to_money(project->land_cost)
+		== project->total_cost);
+	CHECK(project->reserved.ticks >= 0);
+	CHECK(city.firm_sub.ticks == 0);
 }

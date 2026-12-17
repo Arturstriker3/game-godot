@@ -486,13 +486,21 @@ void SimCore::phase_housing() {
 			// B1 (vazamento residual): dono e manutencao recebem o MESMO
 			// `Money` debitado dos quintis; antes a contraparte usava o
 			// `double` cru e criava ate um tick por cidade.
-			paid = port_to_double(paid_money);
+			// d361/D-142: o clamp por quintil pode descartar 1 tick quando
+			// um quintil ja' esta' no teto e recebe o maior-resto; o efetivo
+			// debitado e' a soma dos debitos reais (o mesmo `Money` segue ao
+			// rateio dos donos — pedido nunca excede o efetivo).
+			Money debited{};
 			for (int s = 0; s < kIncomeStrata; ++s) {
 				const Money part = parts[static_cast<std::size_t>(s)];
-				pop.stratum_savings[s] = std::max(Money{},
-					pop.stratum_savings[s] - part);
-				pop.stratum_rent_paid[s] += part.to_units_double();
+				const Money available = std::max(Money{},
+					pop.stratum_savings[s]);
+				const Money debit = std::min(part, available);
+				pop.stratum_savings[s] = available - debit;
+				pop.stratum_rent_paid[s] += debit.to_units_double();
+				debited += debit;
 			}
+			paid = port_to_double(debited);
 			// B1: o escalar e' o cache da soma (soma exata em ticks).
 			pop.savings = household_savings_sum(pop);
 		} else if (paid > 0.0) {
@@ -1798,30 +1806,41 @@ bool start_project(WorldState& ws, SimCore& core, std::size_t city_index,
 	project.input_product = -1;
 	project.kind = CONSTRUCTION_HOUSING;
 	project.capacity = units;
-	// B3: quantiza o custo UMA vez; o mesmo Money vai ao projeto e ao caixa
-	// do pagador (o add sobrescreve reserved: total − terra).
+	// D-142/D-143 (d361): quantiza o pedido UMA vez, mas a obra vale o
+	// EFETIVO debitado — o mesmo `Money` sai do pagador e entra no projeto
+	// (`total_cost`/`reserved`; o add deriva terra+reserva de `total_cost`).
+	// Quando o pagador paga `cost_ticks - 1` (saque de claim arredondado,
+	// charge_households ou clamp municipal), creditar `cost_ticks` criaria
+	// 1 tick.
 	const Money cost_ticks = port_to_money(total_cost);
 	const double cost_units = port_to_double(cost_ticks);
-	project.total_cost = cost_ticks;
-	project.reserved = cost_ticks;
 	project.housing_owner = owner;
 	project.housing_density = d;
 	project.housing_tier = t;
 	project.housing_units = units;
 	// O dono paga o custo inteiro na abertura; o add credita a parcela de
 	// TERRA à prefeitura e reserva o resto (material + mão de obra).
+	Money paid{};
 	if (owner == HOUSING_PROJECT_SELF) {
 		// B2: a autoconstrução sai da poupança das famílias rateada pelos
 		// quintis (a soma dos estratos acompanha o escalar).
-		core.charge_households(city.pop, cost_ticks);
+		paid = core.charge_households(city.pop, cost_ticks);
 	} else if (owner == HOUSING_PROJECT_GOVERNMENT) {
 		// D-139 (leva 2): o caixa da prefeitura debita o MESMO `Money` do
-		// projeto (custo quantizado uma vez acima).
-		ws.city_gov[city_index].cash = std::max(Money{},
-			ws.city_gov[city_index].cash - cost_ticks);
+		// projeto, limitado ao caixa disponível (clamp municipal).
+		paid = std::min(cost_ticks,
+			std::max(Money{}, ws.city_gov[city_index].cash));
+		ws.city_gov[city_index].cash -= paid;
 	} else {
-		city.firm_pay(cost_units, City::kR1Invest);
+		// `firm_pay` devolve o double do MESMO `Money` debitado (grade de
+		// ticks exata); converter de volta recupera os ticks efetivos.
+		paid = port_to_money(city.firm_pay(cost_units, City::kR1Invest));
 	}
+	if (paid.ticks <= 0) {
+		return false;  // nada foi debitado: nenhuma obra aberta
+	}
+	project.total_cost = paid;
+	project.reserved = paid;
 	core.add_construction_project(project);
 	return true;
 }
