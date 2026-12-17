@@ -533,6 +533,34 @@ Dictionary EconomySim::get_status() {
 	} else {
 		root.erase("vehicle_seed_config_error");
 	}
+	// R8.7 (rework.vehicle_inputs / rework.vehicle_pop_demand): blocos
+	// aditivos SO com a flag ON; OFF (sem erro) nao cria chave nova.
+	if (!ws_.vehicle_inputs_config_error.empty()) {
+		root["vehicle_inputs_config_error"] = String(
+			ws_.vehicle_inputs_config_error.c_str());
+	} else {
+		root.erase("vehicle_inputs_config_error");
+	}
+	if (ws_.vehicle_inputs) {
+		Dictionary vehicle_inputs;
+		vehicle_inputs["enabled"] = true;
+		vehicle_inputs["seeded_plants"] = ws_.vehicle_inputs_plants;
+		root["vehicle_inputs"] = vehicle_inputs;
+	} else {
+		root.erase("vehicle_inputs");
+	}
+	if (ws_.vehicle_pop_demand) {
+		Dictionary pop_demand;
+		pop_demand["enabled"] = true;
+		pop_demand["truck_total"] =
+			ws_.vehicle_pop_demand_diag.truck;
+		pop_demand["ship_total"] = ws_.vehicle_pop_demand_diag.ship;
+		pop_demand["plane_total"] =
+			ws_.vehicle_pop_demand_diag.plane;
+		root["vehicle_pop_demand"] = pop_demand;
+	} else {
+		root.erase("vehicle_pop_demand");
+	}
 	// R5b: diagnóstico ACUMULADO das identidades do `maslow_spend` (máximos de
 	// erro relativo e violações). Só aparece com `people.maslow` ON; OFF não
 	// ganha chave nova (o status do R5a continua bit a bit).

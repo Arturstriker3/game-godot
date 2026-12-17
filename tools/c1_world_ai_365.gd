@@ -433,6 +433,16 @@ var _fleet_replacement_signal_set := false
 # `--vehicle-seed=0/1` / OGS_C1_VEHICLE_SEED; default do rework.json.
 var _vehicle_seed_on := false
 var _vehicle_seed_set := false
+# R8.7 (rework.vehicle_inputs): semente dia-0 minima tires+rubber e sinal
+# 1 nivel aos insumos diretos (exige day0_goods ON; loader recusa sem ele).
+# `--vehicle-inputs=0/1` / OGS_C1_VEHICLE_INPUTS; default do rework.json.
+var _vehicle_inputs_on := false
+var _vehicle_inputs_set := false
+# R8.7 (rework.vehicle_pop_demand): consumo pequeno de veiculos pelas pops
+# (truck por quintil; ship/plane no topo HIC). `--vehicle-pop-demand=0/1` /
+# OGS_C1_VEHICLE_POP_DEMAND; default do rework.json.
+var _vehicle_pop_demand_on := false
+var _vehicle_pop_demand_set := false
 var _housing_market_check_path := ""
 # ESCALA leva 4 (rework.day0_realistic): braco A/B do seed do dia 0 realista
 # (`--day0-realistic=0/1` / OGS_C1_DAY0_REALISTIC). Sem override vale o
@@ -901,6 +911,14 @@ func _init() -> void:
 	if OS.get_environment("OGS_C1_VEHICLE_SEED") != "":
 		_vehicle_seed_on = OS.get_environment("OGS_C1_VEHICLE_SEED") != "0"
 		_vehicle_seed_set = true
+	if OS.get_environment("OGS_C1_VEHICLE_INPUTS") != "":
+		_vehicle_inputs_on = \
+			OS.get_environment("OGS_C1_VEHICLE_INPUTS") != "0"
+		_vehicle_inputs_set = true
+	if OS.get_environment("OGS_C1_VEHICLE_POP_DEMAND") != "":
+		_vehicle_pop_demand_on = \
+			OS.get_environment("OGS_C1_VEHICLE_POP_DEMAND") != "0"
+		_vehicle_pop_demand_set = true
 	if OS.get_environment("OGS_C1_DAY0_REALISTIC") != "":
 		_day0_realistic_on = \
 			OS.get_environment("OGS_C1_DAY0_REALISTIC") != "0"
@@ -1274,6 +1292,20 @@ func _init() -> void:
 		elif arg == "--vehicle-seed":
 			_vehicle_seed_on = true
 			_vehicle_seed_set = true
+		elif arg.begins_with("--vehicle-inputs="):
+			_vehicle_inputs_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_vehicle_inputs_set = true
+		elif arg == "--vehicle-inputs":
+			_vehicle_inputs_on = true
+			_vehicle_inputs_set = true
+		elif arg.begins_with("--vehicle-pop-demand="):
+			_vehicle_pop_demand_on = \
+				arg.split("=", true, 1)[1] != "0"
+			_vehicle_pop_demand_set = true
+		elif arg == "--vehicle-pop-demand":
+			_vehicle_pop_demand_on = true
+			_vehicle_pop_demand_set = true
 		elif arg.begins_with("--day0-realistic="):
 			_day0_realistic_on = \
 				arg.split("=", true, 1)[1] != "0"
@@ -2162,6 +2194,14 @@ func _make_world() -> Object:
 			# day0_goods ON; sem override vale o rework.json, default FALSE).
 			if _vehicle_seed_set:
 				rework_params["vehicle_seed"] = _vehicle_seed_on
+			# R8.7: semente minima tires+rubber + sinal 1 nivel (exige
+			# day0_goods ON; sem override vale o rework.json, default FALSE).
+			if _vehicle_inputs_set:
+				rework_params["vehicle_inputs"] = _vehicle_inputs_on
+			# R8.7: consumo pequeno de veiculos pelas pops.
+			if _vehicle_pop_demand_set:
+				rework_params["vehicle_pop_demand"] = \
+					_vehicle_pop_demand_on
 			# ESCALA leva 4: seed do dia 0 realista. Sem override vale o
 			# rework.json (default FALSE; SEM flip nesta leva).
 			if _day0_realistic_set:
@@ -2318,6 +2358,11 @@ func _make_world() -> Object:
 			print("[c1] R8.6 semente de veiculos: vehicle_seed=%s" % [
 				"1" if bool(rework_params.get(
 					"vehicle_seed", false)) else "0"])
+			print("[c1] R8.7 insumos/pop: vehicle_inputs=%s vehicle_pop_demand=%s" % [
+				"1" if bool(rework_params.get(
+					"vehicle_inputs", false)) else "0",
+				"1" if bool(rework_params.get(
+					"vehicle_pop_demand", false)) else "0"])
 			print("[c1] ESCALA portos reais: ports_day0=%s" % [
 				"1" if bool(rework_params.get(
 					"ports_day0", false)) else "0"])
@@ -7027,6 +7072,13 @@ func _run() -> void:
 	# `status_without_fleet_diag_sha256` re-hasheia o status sem a chave nova
 	# (mesma serializacao do hash de status) para provar que ON x OFF difere so'
 	# pelo bloco aditivo. Sem a flag o JSON da sonda continua exatamente igual.
+	# R8.7 (rework.vehicle_inputs / rework.vehicle_pop_demand): blocos
+	# aditivos SO com a flag ON (OFF sem chave no status, JSON identico).
+	if status_final.has("vehicle_inputs"):
+		out["vehicle_inputs"] = status_final.get("vehicle_inputs", {})
+	if status_final.has("vehicle_pop_demand"):
+		out["vehicle_pop_demand"] = status_final.get(
+			"vehicle_pop_demand", {})
 	if status_final.has("fleet_diag"):
 		out["fleet_diag"] = status_final.get("fleet_diag", {})
 		var status_wo_fleet: Dictionary = status_final.duplicate()

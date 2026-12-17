@@ -51,6 +51,10 @@ std::vector<PlantSpec> companion_plants();
 // bem final, totais e contagem esperados. Devolve false com mensagem.
 bool validate(std::string* error);
 
+// Cidade-anfitria determinista: maior `simulation_population` da nacao;
+// empate -> capital; empate -> menor id. Reutilizada pela R8.7.
+int host_city_index(const WorldState& ws, const std::string& nation);
+
 // Plano deterministico para o mundo: cidade-anfitria = maior cidade do pais
 // (capital no empate; id asc no desempate final), receita do produto e ids
 // `SEED-<good>[-<n>]-<city>`.

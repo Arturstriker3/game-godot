@@ -126,6 +126,9 @@ add_library(opengs_sim STATIC
     src/sim/goods_seed_apply.cpp
     src/sim/vehicle_seed.cpp
     src/sim/vehicle_seed_apply.cpp
+    src/sim/vehicle_inputs.cpp
+    src/sim/vehicle_inputs_apply.cpp
+    src/sim/vehicle_pop_demand.cpp
     src/sim/ai/ai_templates.cpp
     src/sim/ai/ai_view.cpp
     src/sim/ai/ai_risk.cpp
@@ -328,6 +331,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_fleet_acquisition.cpp
         tests/test_fleet_replacement_signal.cpp
         tests/test_vehicle_seed.cpp
+        tests/test_vehicle_inputs.cpp
         tests/test_market_stock_clamp.cpp
     )
 

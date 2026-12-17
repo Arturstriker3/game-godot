@@ -6,6 +6,7 @@
 #include "sim/exchange.h"
 #include "sim/goods_demand.h"
 #include "sim/potential_demand.h"
+#include "sim/vehicle_inputs.h"
 #include "sim/vehicle_seed.h"
 
 #include <godot_cpp/variant/array.hpp>
@@ -702,6 +703,12 @@ void EconomySim::seed_industry() {
 	if (ws_.vehicle_seed) {
 		created += sim_core_.seed_vehicle_day0();
 	}
+	// R8.7 (rework.vehicle_inputs, default false): semente dia-0 minima de
+	// tires + rubber (20+20 t/d, declarado) nos produtores reais. Mesmo
+	// contrato de R8.6, antes de D4b; OFF = zero build.
+	if (ws_.vehicle_inputs) {
+		created += sim_core_.seed_vehicle_inputs_day0();
+	}
 	bootstrap_construction_ = previous_bootstrap;
 	ws_.industry_seeded = true;
 	// D4b: a industria acima nasceu DEPOIS do `seed_groups` do dia 0 (que roda
@@ -1302,6 +1309,32 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 		if (!ws_.vehicle_seed) {
 			ws_.vehicle_seed_seeded = false;
 		}
+	}
+	// R8.7 (rework.vehicle_inputs, default false): semente dia-0 minima de
+	// tires + rubber e sinal 1 nivel aos insumos diretos. Exige day0_goods
+	// ON (mundo novo); sem isso config_error e flag desligada (padrao R8.6).
+	{
+		const bool vehicle_inputs_flag =
+			bool(values.get("vehicle_inputs", false));
+		std::string error;
+		ws_.vehicle_inputs = ogs::vehicle_inputs::resolve_flag(
+			vehicle_inputs_flag, ws_.day0_goods, &error);
+		ws_.vehicle_inputs_config_error = error;
+		if (!error.empty()) {
+			UtilityFunctions::push_error(String(
+				(error + ": flag tratada como desligada").c_str()));
+		}
+		if (!ws_.vehicle_inputs) {
+			ws_.vehicle_inputs_seeded = false;
+		}
+	}
+	// R8.7 (rework.vehicle_pop_demand, default false): consumo pequeno de
+	// veiculos pelas familias; independente das demais flags (inert sem os
+	// produtos/estratos). OFF sem chave nova no status/save.
+	{
+		ws_.vehicle_pop_demand =
+			bool(values.get("vehicle_pop_demand", false));
+		sim_core_.set_vehicle_pop_demand(ws_.vehicle_pop_demand);
 	}
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
@@ -2231,6 +2264,24 @@ Dictionary EconomySim::get_rework_params() const {
 				String(ws_.vehicle_seed_config_error.c_str());
 		}
 		out["vehicle_seed"] = vehicle_seed;
+	}
+	// R8.7 (rework.vehicle_inputs): so aparece com a flag ON/erro (OFF sem
+	// erro nao cria chave nova no status/save).
+	if (ws_.vehicle_inputs || !ws_.vehicle_inputs_config_error.empty()) {
+		Dictionary vehicle_inputs;
+		vehicle_inputs["enabled"] = ws_.vehicle_inputs;
+		if (!ws_.vehicle_inputs_config_error.empty()) {
+			vehicle_inputs["config_error"] =
+				String(ws_.vehicle_inputs_config_error.c_str());
+		}
+		out["vehicle_inputs"] = vehicle_inputs;
+	}
+	// R8.7 (rework.vehicle_pop_demand): so aparece com a flag ON (OFF sem
+	// chave nova).
+	if (ws_.vehicle_pop_demand) {
+		Dictionary vehicle_pop_demand;
+		vehicle_pop_demand["enabled"] = ws_.vehicle_pop_demand;
+		out["vehicle_pop_demand"] = vehicle_pop_demand;
 	}
 	// R5 (rework.people): flags de pessoas + os parametros declarados. O bloco
 	// sai sempre (mesmo sem definitions) para o status/harness poderem declarar

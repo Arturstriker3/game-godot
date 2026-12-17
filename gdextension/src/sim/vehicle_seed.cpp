@@ -114,9 +114,9 @@ int find_recipe(const WorldState& ws, const std::string& good, int product) {
 	return fallback;
 }
 
-// Cidade-anfitria determinista: maior `simulation_population` da nacao;
-// empate -> capital; empate -> menor id.
-int choose_city(const WorldState& ws, const std::string& nation) {
+}  // namespace
+
+int host_city_index(const WorldState& ws, const std::string& nation) {
 	int best = -1;
 	for (std::size_t index = 0; index < ws.cities.size(); ++index) {
 		const City& city = ws.cities[index];
@@ -146,8 +146,6 @@ int choose_city(const WorldState& ws, const std::string& nation) {
 	}
 	return best;
 }
-
-}  // namespace
 
 const std::vector<PlantSpec>& vehicle_plants() {
 	static const std::vector<PlantSpec> plants = [] {
@@ -301,7 +299,7 @@ Plan plan(const WorldState& ws) {
 	std::map<std::string, int> serial_by_good_city;
 	const auto append = [&out, &ws, &serial_by_good_city](
 			const PlantSpec& spec) {
-		const int city_index = choose_city(ws, spec.nation);
+		const int city_index = host_city_index(ws, spec.nation);
 		if (city_index < 0) {
 			++out.missing_city;
 			return;

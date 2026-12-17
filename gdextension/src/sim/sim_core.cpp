@@ -1454,6 +1454,13 @@ void SimCore::phase_reset() {
 			city.markets[product].effective = 0.0;
 			city.markets[product].sold_prev = city.markets[product].sold;
 			city.markets[product].sold = 0.0;
+			// R8.7 iteracao 2 (rework.vehicle_pop_demand): rotaciona a parcela
+			// de varejo das pops junto de `sold_prev`. So ON; OFF nao toca.
+			if (ws_.vehicle_pop_demand) {
+				city.markets[product].sold_pop_prev =
+					city.markets[product].sold_pop;
+				city.markets[product].sold_pop = 0.0;
+			}
 			city.markets[product].shortage = 0.0;
 			city.markets[product].surplus = 0.0;
 			city.revenue_by_product[product] = Money{};

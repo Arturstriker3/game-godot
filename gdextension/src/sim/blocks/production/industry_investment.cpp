@@ -17,6 +17,7 @@
 #include "../../investment_endogenous.h"
 #include "../../investment_industry.h"
 #include "../../potential_demand.h"
+#include "../../vehicle_inputs.h"
 #include "../../sim_constants.h"
 #include "../../treasury.h"
 #include "production_internal.h"
@@ -177,6 +178,31 @@ void refresh_reopen_downstream_signal(WorldState& ws) {
 				if (fleet_replacement_nation_product(ws, city.nation,
 						product) > 0.0) {
 					signal[static_cast<std::size_t>(product)] = 1;
+				}
+			}
+		}
+	}
+	// R8.7 (rework.vehicle_inputs): sinal 1 nivel da frota aos insumos
+	// diretos listados marca `reopen_downstream_signal` (planejamento de
+	// producao/reabertura). Grade calculada uma vez; OFF nao calcula nada.
+	if (ws.vehicle_inputs && ws.fleet_replacement_signal
+			&& ws.fleet_acquisition && ws.fleet_entities) {
+		std::vector<double> input_grid;
+		vehicle_inputs::fleet_input_anchor_grid(ws, input_grid);
+		const std::size_t expected = ws.cities.size()
+			* static_cast<std::size_t>(ws.products);
+		if (input_grid.size() == expected) {
+			for (std::size_t ci = 0; ci < ws.cities.size(); ++ci) {
+				std::vector<char>& signal = ws.reopen_downstream_signal[
+					ws.cities[ci].nation];
+				if (signal.size() != static_cast<std::size_t>(ws.products)) {
+					signal.assign(static_cast<std::size_t>(ws.products), 0);
+				}
+				for (int product = 0; product < ws.products; ++product) {
+					if (input_grid[ci * static_cast<std::size_t>(ws.products)
+							+ static_cast<std::size_t>(product)] > 0.0) {
+						signal[static_cast<std::size_t>(product)] = 1;
+					}
 				}
 			}
 		}
@@ -697,6 +723,20 @@ void SimCore::industry_investment_monthly(City& city) {
 	if (ws_.fleet_replacement_signal) {
 		fleet_replacement_city_anchor(ws_, static_cast<int>(city_index),
 			fleet_anchor);
+		// R8.7 (rework.vehicle_inputs): soma o sinal 1 nivel dos insumos
+		// diretos listados a mesma ancora da cidade; OFF nao calcula.
+		if (ws_.vehicle_inputs) {
+			std::vector<double> input_anchor;
+			vehicle_inputs::fleet_input_city_anchor(ws_,
+				static_cast<int>(city_index), input_anchor);
+			if (fleet_anchor.size() < input_anchor.size()) {
+				fleet_anchor.resize(input_anchor.size(), 0.0);
+			}
+			for (std::size_t index = 0; index < input_anchor.size();
+					++index) {
+				fleet_anchor[index] += input_anchor[index];
+			}
+		}
 	}
 
 	// D-139 (leva 4): marcos EXATOS (int64) do fechamento industrial, para
@@ -1233,7 +1273,13 @@ void SimCore::industry_start_project(City& city, int building_index,
 		if (!ok || granted + 1.0 / static_cast<double>(kMoneyScale) < requested) {
 			// Parcial/sem credito: o dinheiro eventualmente concedido fica no
 			// caixa do tomador e entra no funding do mes seguinte. Nada de
-			// ativo sem custo nem reserva criada.
+			// ativo sem custo nem reserva criada, mas o M1 concedido (se
+			// houver) precisa entrar no fluxo bancario do dia - sem isso o
+			// caixa do tomador sobe sem contraparte em `emission/bank_money`
+			// e o invariante de conservacao acusa dinheiro criado.
+			if (granted > 0.0) {
+				ws_.bank_money_today += granted;
+			}
 			industry_note(city,
 				investment_endogenous::Reject::kAffordableLow);
 			return;

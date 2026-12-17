@@ -2056,6 +2056,26 @@ struct WorldState {
 	bool vehicle_seed_seeded = false;
 	int vehicle_seed_plants = 0;
 	std::string vehicle_seed_config_error;
+	// R8.7 (rework.vehicle_inputs, default false): semente dia-0 de tires +
+	// rubber (20+20 t/d, declarado) e sinal 1 nivel aos insumos diretos.
+	// Exige day0_goods ON e mundo novo; OFF nao toca estado, save ou status.
+	bool vehicle_inputs = false;
+	bool vehicle_inputs_seeded = false;
+	int vehicle_inputs_plants = 0;
+	std::string vehicle_inputs_config_error;
+	// R8.7 (rework.vehicle_pop_demand, default false): consumo pequeno de
+	// veiculos pelas familias (truck por quintil; ship/plane no topo HIC).
+	// Dinheiro sai pelo caminho de consumo existente (sem folha nova).
+	bool vehicle_pop_demand = false;
+	std::string vehicle_pop_demand_config_error;
+	// R8.7: diagnostico runtime (nao vai ao save) do consumo de veiculos
+	// pelas pops atendido, acumulado por modal (t/dia somado desde o dia 0).
+	struct VehiclePopDemandDiag {
+		double truck = 0.0;
+		double ship = 0.0;
+		double plane = 0.0;
+	};
+	VehiclePopDemandDiag vehicle_pop_demand_diag;
 	// Acumulador do mundo (medicao, nao caixa): `fleet.freight_paid_total`.
 	Money fleet_freight_paid_total = Money{};
 	// Marcador do bloco aditivo `investment_industry` (save). -1 = save

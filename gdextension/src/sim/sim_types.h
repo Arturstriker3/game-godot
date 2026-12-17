@@ -220,6 +220,14 @@ struct WorldState;
 		// ociosa); `effective` é o que pressiona o preço. Documentado em
 		// docs/economy/price_formation.md.
 		double effective = 0.0;
+		// R8.7 iteracao 2 (rework.vehicle_pop_demand): parcela do `sold` que
+		// veio do varejo das pops (truck/ship/plane). Interno, fora do bloco
+		// publicado e do save OFF; `sold_pop_prev` e' rotacionado junto de
+		// `sold_prev` no reset e descontado do teste de bootstrap industrial
+		// (production_day.cpp) para o consumo das pops nao desligar a primeira
+		// oferta da planta semeada. Persistido SO com a flag ON (save aditivo).
+		double sold_pop = 0.0;
+		double sold_pop_prev = 0.0;
 	};
 	static_assert(offsetof(Market, stock) == 0, "Market: stock primeiro");
 	static_assert(offsetof(Market, surplus) == 7 * sizeof(double),

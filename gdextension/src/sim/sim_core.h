@@ -51,6 +51,9 @@ struct CityAccumScratch {
 	std::vector<double> consumed_total;   // cidade × produto
 	std::vector<double> consumed_today;   // cidade × produto
 	std::size_t n_products = 0;
+	// R8.7 (vehicle_pop_demand): quantidade de veiculos comprada pelas pops
+	// por cidade x modal (0 truck, 1 ship, 2 plane), reduzida serialmente.
+	std::vector<double> vehicle_pop_units;
 	// R5b: diag do Maslow por cidade. `allocate_maslow` roda dentro do
 	// parallel_for da renda; gravar direto em `ws_.maslow_diag` era um
 	// read-modify-write compartilhado (perdia incrementos e o status/hash
@@ -555,12 +558,23 @@ public:
 	// configuracao; o estado resultante (predios/aggregate_count) sim.
 	void set_day0_goods(bool on);
 	void seed_goods_day0();
+	void set_vehicle_pop_demand(bool on);
 	// R8.6 (rework.vehicle_seed): semente dia-0 de veiculos + cadeia
 	// companheira (docs/economy/vehicle_seed.md; D-158). Default OFF; so'
 	// vale com day0_goods ON, mundo novo e uma vez. Nao vai ao save como
 	// configuracao; o estado resultante (predios `private`) sim.
 	void set_vehicle_seed(bool on);
 	int seed_vehicle_day0();
+	// R8.7 (rework.vehicle_inputs): semente dia-0 de tires + rubber (20+20
+	// t/d, declarado) nos produtores reais; mesmo contrato de R8.6.
+	void set_vehicle_inputs(bool on);
+	int seed_vehicle_inputs_day0();
+	// R8.7 (rework.vehicle_pop_demand): consumo pequeno de veiculos pelas
+	// pops por quintil usando o caminho existente consume_goods_value.
+	// Devolve as unidades totais consumidas (t) e grava o diag em scratch.
+	double consume_pop_vehicles(City& city, std::size_t city_index,
+		CityAccumScratch& scratch, const double* people_s,
+		const double* needs_budget, double* spend_s);
 	// H5 (D-ESC-24/28): re-ancora da comida pelo PRECO RELATIVO. Configuracao
 	// de mundo novo (nao vai ao save); so' age com `day0_realistic` ON, antes
 	// do seed. `factor` e' a definicao estatica (`rework.food_price_anchor.
@@ -1113,9 +1127,12 @@ public:
 	// desejo (`want_value/preco`) vai a `desired`; a parcela financiada
 	// (`min(want, budget)/preco`) a `effective`; a compra e' limitada por
 	// estoque e orcamento. Devolve o valor pago (o mesmo que a firma recebe).
+	// R8.7 iteracao 2: `sold_quantity` (opcional) recebe a MESMA quantidade
+	// que o mercado soma em `sold` (antes da quantizacao do dinheiro), para o
+	// varejo das pops ser descontado do bootstrap industrial sem ruido.
 	double consume_goods_value(City& city, int product, double want_value,
 		double budget_value, CityAccumScratch& scratch,
-		std::size_t city_index);
+		std::size_t city_index, double* sold_quantity = nullptr);
 	// F3: compra institucional do governo (paper/computer) no dia.
 	void consume_government(City& city,
 		CityAccumScratch& scratch, std::size_t city_index);
