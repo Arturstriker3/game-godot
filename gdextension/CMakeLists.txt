@@ -332,6 +332,7 @@ if(OPENGS_BUILD_UNIT_TESTS)
         tests/test_fleet_replacement_signal.cpp
         tests/test_vehicle_seed.cpp
         tests/test_vehicle_inputs.cpp
+        tests/test_b2b_allocation.cpp
         tests/test_market_stock_clamp.cpp
     )
 

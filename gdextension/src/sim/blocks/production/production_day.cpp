@@ -22,6 +22,61 @@
 #include <vector>
 
 namespace ogs {
+namespace {
+// D-161 (e): nivel topologico de cada produto no DAG de receitas (produtor
+// antes de consumidor). Produtos sem receita/insumo ficam no nivel 0; ciclos
+// sao limitados por n_products. Deterministico; so' usado com a flag ON.
+std::vector<int> production_product_levels(const WorldState& ws) {
+	const int n_products = std::max(0, ws.products);
+	std::vector<int> level(static_cast<std::size_t>(n_products), 0);
+	if (n_products <= 0) {
+		return level;
+	}
+	const int max_iterations = n_products + 1;
+	for (int iteration = 0; iteration < max_iterations; ++iteration) {
+		bool changed = false;
+		for (const Recipe& recipe : ws.recipes) {
+			const int out = recipe.output;
+			if (out < 0 || out >= n_products) {
+				continue;
+			}
+			int next_level = 0;
+			for (int slot = 0; slot < recipe.input_count; ++slot) {
+				const int input = recipe.inputs[slot];
+				if (input < 0 || input >= n_products) {
+					continue;
+				}
+				next_level = std::max(next_level,
+					level[static_cast<std::size_t>(input)] + 1);
+			}
+			next_level = std::min(next_level, n_products);
+			if (next_level > level[static_cast<std::size_t>(out)]) {
+				level[static_cast<std::size_t>(out)] = next_level;
+				changed = true;
+			}
+		}
+		for (const Building& building : ws.buildings) {
+			const int out = building.output_product;
+			const int input = building.input_product;
+			if (out < 0 || out >= n_products || input < 0
+					|| input >= n_products) {
+				continue;
+			}
+			const int next_level = std::min(n_products,
+				level[static_cast<std::size_t>(input)] + 1);
+			if (next_level > level[static_cast<std::size_t>(out)]) {
+				level[static_cast<std::size_t>(out)] = next_level;
+				changed = true;
+			}
+		}
+		if (!changed) {
+			break;
+		}
+	}
+	return level;
+}
+}  // namespace
+
 void SimCore::phase_production() {
 	OGS_SIM_PHASE_BEGIN();
 	// 4. Produção: cada construção declara insumo e produto. A produção segue
@@ -589,18 +644,43 @@ void SimCore::phase_production() {
 			}
 		}
 	}
+	const std::vector<int> product_level = ws_.b2b_allocation
+		? production_product_levels(ws_) : std::vector<int>();
 	auto process_city = [this, &capacity_by_city_product, &produced_scratch,
 			&produced_today_scratch, n_products, &final_good,
 			demand_prev_ready, &national_demand, &national_stock,
 			&national_capacity, &national_derived, &input_coverage,
 			&contract_world, &fleet_nation_capacity,
-			&fleet_nation_input_anchor, b2b](
+			&fleet_nation_input_anchor, &product_level, b2b](
 			std::size_t begin, std::size_t end) {
+		// D-161 (rework.b2b_allocation): plano por predio para o rateio
+		// deterministico entre predios da mesma cidade (e). O caminho OFF
+		// executa plano + execucao na mesma ordem e com as mesmas expressoes
+		// do codigo legado, predio a predio.
+		struct ProductionPlan {
+			int bi = -1;
+			int output_product = -1;
+			double efficiency = 0.0;
+			bool valid = false;
+			int branch = 0;  // 0 = primario/sem insumo, 1 = receita, 2 = legado
+			int recipe_index = -1;
+			int input_product = -1;
+			double out_yield = 0.0;
+			double batch = 0.0;
+			double desired_output = 0.0;
+			double needed_input = 0.0;
+			double scale = 1.0;
+			int input_count = 0;
+			int inputs[kMaxRecipeInputs] = {};
+			double needs[kMaxRecipeInputs] = {};
+			bool deposit_tracked = false;
+		};
 		for (std::size_t city_index = begin; city_index < end; ++city_index) {
 			City& city = ws_.cities[city_index];
 			const std::vector<int>& local_buildings =
 				ws_.buildings_by_city[city_index];
-			for (const int bi : local_buildings) {
+			auto plan_building = [&](const int bi, ProductionPlan& plan) {
+				plan = ProductionPlan{};
 				Building& building =
 					ws_.buildings[static_cast<std::size_t>(bi)];
 				if (ws_.day0_goods) {
@@ -611,31 +691,26 @@ void SimCore::phase_production() {
 				}
 				if (building.output_product < 0
 						|| building.output_product >= ws_.products) {
-					continue;
+					return;
 				}
-				// D-125: planta em troca de produto/modo não produz no dia
-				// (transição); a eficiência corrente multiplica a produção.
+				// D-125: planta em troca de produto/modo nao produz no dia
+				// (transicao); a eficiencia corrente multiplica a producao.
 				if (building.idle_today || building.mothballed) {
-					continue;
+					return;
 				}
 				const double efficiency = std::clamp(
 					building.production_efficiency, 0.0, 1.0);
-				// G — lavoura sazonal: a produção diária é suprimida (a safra
-				// vem de phase_agriculture na janela de colheita).
+				// G — lavoura sazonal: a producao diaria e' suprimida.
 				if (crop_planned_at(city_index, building.output_product)) {
-					continue;
+					return;
 				}
 				const double city_capacity =
 					capacity_by_city_product[city_index][building.output_product];
 				const double capacity_share = city_capacity > 0.0
 					? building.capacity * building.output_scale / city_capacity : 0.0;
 				const double sold_prev = city.markets[building.output_product].sold_prev;
-				// R8.7 iteracao 2 (rework.vehicle_pop_demand): o varejo das
-				// pops compra alguns kg de truck/ship no d1 e o `sold_prev`
-				// deixaria de ser zero, desligando o ramo de bootstrap da
-				// planta semeada (production_day.cpp:748). O bootstrap olha
-				// a venda industrial/ancora (sold_prev - varejo das pops);
-				// OFF usa o `sold_prev` cru, expressao por expressao.
+				// R8.7 iteracao 2 (rework.vehicle_pop_demand): bootstrap olha a
+				// venda industrial (sold_prev - varejo das pops); OFF usa o cru.
 				const double sold_prev_bootstrap = ws_.vehicle_pop_demand
 					? std::max(0.0, sold_prev
 						- city.markets[building.output_product].sold_pop_prev)
@@ -646,31 +721,16 @@ void SimCore::phase_production() {
 				const double labor = building.jobs > 0.0
 					? building.workers / building.jobs : 1.0;
 				const bool primary = building.recipe < 0 && building.input_product < 0;
-				// PARTE E (D-116): energia servida limita a indústria do dia.
-				// Sem energia a planta para (piso declarado); a produção cai
-				// quase proporcionalmente ao racionamento.
+				// PARTE E (D-116): energia servida limita a industria do dia.
 				const bool industrial = !primary;
 				const double power_factor = industrial
 					? std::clamp(city.power_industry_factor, 0.0, 1.0) : 1.0;
-				// D-092: custo unitário de trabalho/opex por unidade de
-				// capacidade (mesma proxy de energia/capital da fase de preço) e
-				// preço do produto, para a firma cortar produção quando a margem
-				// fica negativa.
-				// R4a0 (M3): a folha/opex por tonelada do prédio vive no
-				// helper; o caminho legado (capacidade nominal, folha
-				// observada) é o mesmo de antes, expressão por expressão.
-				// R4a (§2.1): com `floor_cost` o corte por margem usa a MESMA
-				// régua operada do piso (D2) e o insumo na abertura do dia,
-				// para a margem não divergir do piso que forma o preço.
 				const bool floor_cost = ws_.prices_rework.floor_cost;
 				const double unit_labor_opex = building_unit_labor_opex(
 					city, building, floor_cost ? LaborCostSource::Operated
 						: LaborCostSource::LegacyNominal);
 				const double output_price =
 					city.markets[building.output_product].price;
-				// Extração: aptidão territorial × eficiência pela qualidade do minério
-				// (1.0 quando não há jazida declarada) × produção relativa do
-				// ESTÁGIO da mina (D-086: decai com a reserva do estágio, piso 5%).
 				Deposit& deposit = city.deposits[building.output_product];
 				const double city_fit = std::clamp(
 					city.suitability[building.output_product], 0.0, 1.0);
@@ -681,20 +741,6 @@ void SimCore::phase_production() {
 
 				// Capacidade e vendas na mesma unidade (toneladas efetivas).
 				const double effective_capacity = city_capacity * suitability;
-				// C-COAL-SCALE (§17.15, gated por `day0_goods`): o teto da
-				// extração PRIMÁRIA é o teto FÍSICO declarado do depósito
-				// (`city.land_capacity`, dado real `max_rate_kt_day`). O seed
-				// continua com a capacidade instalada legada ("mina pequena,
-				// teto alto"): empregos/opex não incham e o fator de trabalho
-				// não estrangula a mina; o alvo segue a demanda derivada
-				// (`need_N`) e só a realiza até o teto. `land_capacity` é
-				// NOMINAL (como no seed): a aptidão da cidade × o estágio da
-				// mina escalam o teto efetivo. A eficiência da QUALIDADE não
-				// entra aqui: `max_rate_kt_day` já é o teto FÍSICO declarado
-				// do depósito (ela segue no custo e no aprofundamento).
-				// Sem depósito rastreado ou sem teto declarado, vale a
-				// capacidade efetiva do caminho legado, expressão por
-				// expressão.
 				bool deposit_limited = false;
 				double extraction_ceiling = effective_capacity;
 				if (ws_.day0_goods && primary && deposit.tracked) {
@@ -705,19 +751,12 @@ void SimCore::phase_production() {
 						deposit_limited = true;
 					}
 				}
-				// Estoque disponível antes da produção de hoje (stock já inclui o que
-				// foi produzido nesta passagem; supply é exatamente essa produção).
 				const double stock_before = std::max(0.0,
 					city.markets[building.output_product].stock
 					- city.markets[building.output_product].supply);
-				// Repõe metade da distância até o estoque-alvo, para cima ou para baixo.
-				// Isso evita tanto a produção infinita (excedente acumulado) quanto a
-				// parada brusca quando o estoque está acima do necessário.
 				double target = sold_prev;
 				double demand_current = 0.0;
 				bool national_demand_applied = false;
-				// F2/a1: sinal B2B do dia (fluxo do contrato e estoque
-				// nacional) guardado para o piso de primeira oferta.
 				double b2b_need_rate = 0.0;
 				double b2b_stock_level = 0.0;
 				if (demand_prev_ready
@@ -746,10 +785,6 @@ void SimCore::phase_production() {
 									static_cast<std::size_t>(product)],
 								ws_.inventory_cover_days,
 								ws_.inventory_recovery);
-						// `target` e' NACIONAL aqui: o rateio por capacidade
-						// acontece UMA vez, no `desired_output` abaixo
-						// (`target * capacity_share`). Multiplicar aqui daria
-						// share^2 e afundaria a planta.
 						if (nation_target >= 0.0 && nation_capacity > 1e-9) {
 							target = nation_target;
 							national_demand_applied = true;
@@ -759,19 +794,6 @@ void SimCore::phase_production() {
 				if (national_demand_applied) {
 					// Alvo nacional rateado por capacidade (ver bloco acima).
 				} else if (bootstrap_branch) {
-					// Produtor novo (ou sem vendas) garante a PRIMEIRA oferta
-					// observável do produto — e SÓ ela. Industrial
-					// (receita/insumo) repõe a capacidade enquanto o estoque
-					// estiver abaixo do ALVO de bootstrap: menos que metade do
-					// mínimo que um dia de plena capacidade produz (o piso do
-					// corte por margem, kProductionMarginFloor, multiplicado
-					// pela energia servida). Como o dia de bootstrap produz ao
-					// menos esse mínimo, a oferta acontece UMA vez; com estoque
-					// acima do alvo e venda zero a produção é zero, como manda
-					// o estoque-alvo das demais indústrias. Antes repunha a
-					// capacidade cheia TODO dia (mesmo com estoque formado),
-					// então a usina sem venda enchia o estoque pagando
-					// folha/opex/insumo até fechar (diagnóstico t141).
 					const double bootstrap_floor = 0.5 * kProductionMarginFloor
 						* effective_capacity * capacity_share * labor
 						* power_factor;
@@ -779,18 +801,6 @@ void SimCore::phase_production() {
 						target = stock_before < bootstrap_floor
 							? effective_capacity : 0.0;
 					} else if (ws_.day0_goods) {
-						// §17.14 (C-ROOT-STOCK / C-DERIVED-DEMAND): a raiz
-						// primária sem `sold_prev` referencia a DEMANDA do bem
-						// na nação — a financiada dos finais
-						// (`national_demand`) ou a derivada da BOM
-						// (`national_derived`), as MESMAS fontes e a MESMA
-						// janela do alvo derivado acima. Antes a taxa diária
-						// era a capacidade efetiva: com a âncora de capacidade
-						// do gás (23x a demanda mundial) isso despejava
-						// 3 x capacidade no d1 (28 dias de venda mundial) e o
-						// estoque resultante zerava o alvo por semanas
-						// (diagnóstico gas_diag §1.2). O estoque do consumidor
-						// e' o NACIONAL, como no alvo derivado.
 						double demand_rate = 0.0;
 						bool derived_rate_applied = false;
 						const std::size_t product_at =
@@ -818,8 +828,6 @@ void SimCore::phase_production() {
 								}
 							}
 						}
-						// B2B: o contrato de fluxo mundial tambem e' um sinal
-						// de demanda para o produtor sem venda (poço/mina).
 						if (b2b) {
 							const auto contract_found =
 								contract_world.find(city.nation);
@@ -856,16 +864,6 @@ void SimCore::phase_production() {
 								++city.industry_diag_derived_demand;
 							}
 						} else {
-							// Sem demanda ainda (d1 antes do primeiro
-							// consumo, ou nação sem sinal): zero — o mesmo
-							// princípio do C-DERIVED-DEMAND, "não se produz
-							// para o que ninguém absorve". O estoque de
-							// abertura e' a oferta observável; o alvo com
-							// demanda assume no dia seguinte. Um piso de
-							// capacidade (mesmo o de primeira oferta do ramo
-							// industrial) voltaria a despejar 3 x capacidade
-							// no d1 com a âncora do gás. Nenhum número
-							// calibrado novo.
 							target = 0.0;
 						}
 					} else {
@@ -876,11 +874,6 @@ void SimCore::phase_production() {
 					target = sold_prev
 						+ (desired_stock - stock_before) * ws_.inventory_recovery;
 				}
-				// §17.14 (C-DERIVED-DEMAND): o intermediário/raiz usa o MAIOR
-				// entre o alvo da venda local e o alvo da necessidade derivada
-				// da BOM (demanda financiada dos finais × realização). A
-				// reposição é a mesma fórmula de estoque-alvo, agora com o
-				// estoque NACIONAL que a firma atende (varejo nacional, G4).
 				if (ws_.day0_goods && demand_prev_ready
 						&& !national_demand_applied) {
 					const int product = building.output_product;
@@ -897,11 +890,6 @@ void SimCore::phase_production() {
 							static_cast<std::size_t>(product);
 						const double need = derived_found->second[at];
 						if (need > 1e-9 && derived_capacity->second[at] > 1e-9) {
-							// §17.16 (C-DERIVED-DEMAND): o estoque nacional
-							// e' do CONSUMIDOR (bootstrap de 10 dias) e nao
-							// pode zerar o fluxo que a BOM exige. A variante
-							// so' acelera a reposicao abaixo da cobertura e
-							// nunca desce da propria necessidade.
 							const double derived_target =
 								goods_demand::target_with_demand_flow(need,
 									derived_stock->second[at],
@@ -914,15 +902,6 @@ void SimCore::phase_production() {
 						}
 					}
 				}
-				// C-COAL-SCALE: o alvo derivado da BOM pode passar da
-				// capacidade SEMEADA, mas nunca do teto do depósito. O
-				// bootstrap (sold_prev <= 0) segue a demanda do bem na nação
-				// (bloco acima) e a planta rateia por capacidade — o teto só
-				// libera a demanda, não inventa produção.
-				// ESCALA §19.13 (b2b_v1): o contrato de fluxo e' um piso no
-				// alvo do produtor, acima do sinal legado/derivado. Usa o
-				// estoque NACIONAL quando ele existe (mesma janela do
-				// C-DERIVED-DEMAND) e o estoque local como fallback honesto.
 				if (b2b) {
 					const int contract_product = building.output_product;
 					const auto contract_found =
@@ -959,17 +938,6 @@ void SimCore::phase_production() {
 						}
 					}
 				}
-				// R8.5 iteracao 2 (rework.fleet_replacement_signal): para os 3
-				// bens de veiculo, o alvo de producao passa a considerar
-				// max(sold_prev, ancora de reposicao da nacao rateada entre as
-				// plantas do bem). A ancora e' a mesma que o potential_demand
-				// publica (`fleet_replacement_nation_product`, t/dia) e o
-				// rateio e' proporcional a capacidade instalada do bem na
-				// nacao (`fleet_nation_capacity`). Igual ao alvo por demanda:
-				// so' AGE quando a ancora supera o alvo por `sold_prev`; nao
-				// desconta estoque (a reposicao e' fluxo de demanda). Vale SO
-				// para truck/cargo_ship/cargo_plane com a flag ON: nenhum outro
-				// bem muda e OFF nao executa este bloco.
 				if (ws_.fleet_replacement_signal) {
 					const int product = building.output_product;
 					if (product == ws_.fleet_product_truck
@@ -995,10 +963,6 @@ void SimCore::phase_production() {
 							}
 						}
 					}
-					// R8.7 (rework.vehicle_inputs): insumo direto listado
-					// recebe o sinal 1 nivel da frota, rateado pela
-					// capacidade instalada do insumo na nacao. OFF nao
-					// executa este bloco (mapa vazio).
 					if (ws_.vehicle_inputs
 							&& vehicle_inputs::is_signal_input(ws_,
 								product)) {
@@ -1033,24 +997,10 @@ void SimCore::phase_production() {
 					}
 				}
 				target = std::clamp(target, 0.0, extraction_ceiling);
-				// D-125 (correção): a eficiência limita a CAPACIDADE da planta,
-				// não o alvo de vendas. O alvo já vem em toneladas de mercado
-				// (`sold_prev` + reposição do estoque-alvo); multiplicá-lo pela
-				// eficiência encolhia a produção a cada dia (venda < alvo ×
-				// eficiência), levando fazenda/mineira nova a zero antes de
-				// repor a primeira venda — e à falência com folha cheia. O teto
-				// por construção aplica a eficiência UMA vez (junto da aptidão/
-				// estágio da extração), como a curva manda.
 				const double building_capacity =
 					building.capacity * building.output_scale;
 				double desired_output = target * capacity_share * labor
 					* power_factor;
-				// F2/a1: piso de "primeira oferta" JA existente
-				// (`0,5 x kProductionMarginFloor` = 12,5% da capacidade),
-				// aplicado ao alvo B2B. So' incide quando ha plano postado
-				// ontem E o estoque do consumidor esta abaixo da cobertura
-				// (`need x inventory_cover_days`): isso cura o fertilizante
-				// (gargalo no comprador) e deixa o gas inerte (estoque alto).
 				const double first_offer_floor = 0.5 * kProductionMarginFloor
 					* effective_capacity * capacity_share * labor
 					* power_factor;
@@ -1066,20 +1016,9 @@ void SimCore::phase_production() {
 						&& desired_output < first_offer_floor) {
 					desired_output = first_offer_floor;
 				}
-				// C-COAL-SCALE: com o teto do depósito declarado, o limite da
-				// extração é o teto rateado por capacidade (a mina pequena
-				// produz até o teto quando `need_N` pede), não a capacidade
-				// instalada semeada. Fora dele, expressão legada intacta.
 				const double capped_capacity = deposit_limited
 					? extraction_ceiling * capacity_share
 					: building_capacity * suitability;
-				// §2.3 (R6): a infra da regiao (B5/D-089) vira alavanca REAL da
-				// planta INDUSTRIAL pelo MESMO helper do primario. O primario ja'
-				// recebe o multiplicador no salario (`region.cpp`), entao expor
-				// aqui so' a industria evita dupla contagem. 1,0-1,30, sem numero
-				// novo; OFF = 1,0 byte a byte.
-				// §2.1 (R6): a manutencao impaga degrada o teto antes de hibernar;
-				// o fator reusa a curva da D-126 e age UMA vez, junto da eficiencia.
 				double plant_factor = 1.0;
 				if (ws_.maintenance_efficiency) {
 					plant_factor *= std::clamp(
@@ -1092,31 +1031,20 @@ void SimCore::phase_production() {
 				desired_output = std::min(desired_output,
 					capped_capacity * labor * power_factor * efficiency
 						* plant_factor);
-				double input_used = 0.0;
-				double output = desired_output;
+				plan.bi = bi;
+				plan.output_product = building.output_product;
+				plan.efficiency = efficiency;
+				plan.desired_output = desired_output;
+				plan.deposit_tracked = deposit.tracked;
+				plan.valid = true;
 				if (building.recipe >= 0) {
-					// Receita industrial (1..6 insumos, yield e subprodutos). A
-					// alternativa de menor custo corrente entre as disponíveis na
-					// cidade é escolhida a cada dia (determinístico; empate = primeira).
 					const int chosen = pick_recipe(city, building.output_product);
 					if (chosen >= 0) {
 						building.recipe = chosen;
 					}
 					const Recipe& recipe =
 						ws_.recipes[static_cast<std::size_t>(building.recipe)];
-					// D-125: rendimentos EFETIVOS da receita (a refinaria no
-					// modo diesel/querosene troca as frações do lote). Fora
-					// do refino são os próprios valores do dado.
 					const double out_yield = eff::main_yield(ws_, building, recipe);
-					// D-092 — DEMANDA DA FIRMA POR MARGEM. Custo unitário
-					// corrente (insumos + trabalho/opex); com o preço do
-					// produto abaixo dele a produção cai proporcionalmente
-					// (piso de 25%), e com ela o pedido de insumo. É o canal
-					// que impede a demanda industrial de puxar ferro/carvão/
-					// petróleo/gás sem fim quando o produto já não paga.
-					// R4a0 (M3): receita do PRÓPRIO prédio para o insumo (a
-					// receita de co-produto fica na margem, abaixo). O helper
-					// mantém a ordem e as expressões do legado.
 					const double unit_input_cost = building_unit_input_cost(
 						city, building, building.recipe, out_yield,
 						floor_cost ? PriceSource::OpenSnapshot
@@ -1129,13 +1057,6 @@ void SimCore::phase_production() {
 									* base_price(
 										building.output_product))
 							: 0.0);
-					// F0 (co-produção): a margem da firma soma o valor das
-					// saídas extras. Sem isso a refinaria pareceria deficitária
-					// (o custo do petróleo é dividido só pela gasolina) e
-					// cortaria produção mesmo com diesel/querosene vendáveis.
-					// F0/M3: a receita de co-produto (com o mesmo fallback do
-					// preço-base) é preservada no helper; sem isso a refinaria
-					// voltaria a parecer deficitária.
 					const double unit_byproduct_revenue =
 						building_unit_byproduct_revenue(city, building,
 							building.recipe, out_yield,
@@ -1145,9 +1066,6 @@ void SimCore::phase_production() {
 						- unit_cost;
 					double margin_scale = 1.0;
 					if (unit_cost > 0.0 && margin < 0.0) {
-						// Só corta com prejuízo PROFUNDO (> 25% do custo); em
-						// -100% chega ao piso. Prejuízo raso não derruba
-						// insumo essencial (combustível/material) de imediato.
 						const double severity = std::clamp(
 							(-margin / unit_cost - kProductionMarginCutStart)
 								/ (1.0 - kProductionMarginCutStart),
@@ -1165,20 +1083,11 @@ void SimCore::phase_production() {
 						const double needed = recipe.input_qty[slot] * batch;
 						Market& input_market = city.markets[input];
 						input_market.desired += needed;
-						// D-091: a usina só pressiona o preço do insumo quando tem
-						// venda real no produto (sold_prev > 0). §17.14
-						// (C-INPUT-EFFECTIVE): com o combo `day0_goods` ON a
-						// planta sem venda TAMBEM publica a demanda efetiva —
-						// esconder a demanda deixava o fornecedor e o preço
-						// cegos para a planta parada.
 						if (sold_prev > 0.0 || ws_.day0_goods) {
 							input_market.effective += needed;
 						}
 						if (needed > 1e-12) {
 							scale = std::min(scale, input_market.stock / needed);
-							// §17.14 (C-TRADE-COVERAGE): insumo curto e com
-							// cobertura mundial < limiar e' ausencia
-							// DECLARADA (não zero silencioso).
 							if (ws_.day0_goods && input >= 0
 									&& input < static_cast<int>(
 										input_coverage.size())
@@ -1201,7 +1110,78 @@ void SimCore::phase_production() {
 					if (input_unavailable) {
 						++city.industry_diag_input_unavailable;
 					}
-					scale = std::clamp(scale, 0.0, 1.0);
+					plan.branch = 1;
+					plan.recipe_index = building.recipe;
+					plan.out_yield = out_yield;
+					plan.batch = batch;
+					plan.scale = std::clamp(scale, 0.0, 1.0);
+					plan.input_count = recipe.input_count;
+					for (int slot = 0; slot < recipe.input_count; ++slot) {
+						plan.inputs[slot] = recipe.inputs[slot];
+						plan.needs[slot] = recipe.input_qty[slot] * batch;
+					}
+				} else if (building.input_product >= 0) {
+					const double unit_input_cost = floor_cost
+						? building_unit_input_cost(city, building, -1, 1.0,
+							PriceSource::OpenSnapshot)
+						: city.markets[building.input_product].price
+							* building.input_per_output;
+					const double unit_cost = unit_input_cost
+						+ unit_labor_opex;
+					const double margin = output_price - unit_cost;
+					double margin_scale = 1.0;
+					if (unit_cost > 0.0 && margin < 0.0) {
+						const double severity = std::clamp(
+							(-margin / unit_cost - kProductionMarginCutStart)
+								/ (1.0 - kProductionMarginCutStart),
+							0.0, 1.0);
+						margin_scale = 1.0
+							- (1.0 - kProductionMarginFloor) * severity;
+					}
+					const double needed_input = desired_output * margin_scale
+						* building.input_per_output;
+					Market& input_market = city.markets[building.input_product];
+					input_market.desired += needed_input;
+					if (sold_prev > 0.0 || ws_.day0_goods) {
+						input_market.effective += needed_input;
+					}
+					if (ws_.day0_goods && needed_input > 1e-12
+							&& std::max(0.0, input_market.stock) + 1e-12
+								< needed_input) {
+						const int input = building.input_product;
+						const double coverage = input >= 0
+							&& input < static_cast<int>(input_coverage.size())
+							? input_coverage[static_cast<std::size_t>(input)]
+							: 1.0;
+						if (coverage < kInputCoverageUnavailable) {
+							building.input_unavailable_product = input;
+							building.input_unavailable_day = ws_.day;
+							building.input_unavailable_t = needed_input
+								- std::max(0.0, input_market.stock);
+							++city.industry_diag_input_unavailable;
+						}
+					}
+					plan.branch = 2;
+					plan.input_product = building.input_product;
+					plan.needed_input = needed_input;
+				} else {
+					plan.branch = 0;
+				}
+			};
+			auto execute_building = [&](ProductionPlan& plan) {
+				Building& building =
+					ws_.buildings[static_cast<std::size_t>(plan.bi)];
+				const int bi = plan.bi;
+				const int output_product = plan.output_product;
+				const double efficiency = plan.efficiency;
+				double input_used = 0.0;
+				double output = plan.desired_output;
+				if (plan.branch == 1) {
+					const Recipe& recipe =
+						ws_.recipes[static_cast<std::size_t>(plan.recipe_index)];
+					const double batch = plan.batch;
+					const double out_yield = plan.out_yield;
+					const double scale = plan.scale;
 					for (int slot = 0; slot < recipe.input_count; ++slot) {
 						const int input = recipe.inputs[slot];
 						const double used = recipe.input_qty[slot] * batch * scale;
@@ -1209,9 +1189,6 @@ void SimCore::phase_production() {
 						input_market.stock = std::max(0.0, input_market.stock - used);
 						input_market.demand += used;
 						input_market.sold += used;
-						// B3: o valor do insumo entra no livro do fornecedor e
-						// no custo do comprador pelo MESMO Money (uma so'
-						// quantizacao por par insumo/planta).
 						const Money input_value =
 							port_to_money(used * input_market.price);
 						city.revenue_by_product[input] += input_value;
@@ -1233,93 +1210,43 @@ void SimCore::phase_production() {
 						produced_today_scratch[static_cast<std::size_t>(bi) * n_products
 							+ static_cast<std::size_t>(product)] += amount;
 					}
-				} else if (building.input_product >= 0) {
-					const double unit_input_cost = floor_cost
-						? building_unit_input_cost(city, building, -1, 1.0,
-							PriceSource::OpenSnapshot)
-						: city.markets[building.input_product].price
-							* building.input_per_output;
-					const double unit_cost = unit_input_cost
-						+ unit_labor_opex;
-					const double margin = output_price - unit_cost;
-					double margin_scale = 1.0;
-					if (unit_cost > 0.0 && margin < 0.0) {
-						// Só corta com prejuízo PROFUNDO (> 25% do custo); em
-						// -100% chega ao piso. Prejuízo raso não derruba
-						// insumo essencial (combustível/material) de imediato.
-						const double severity = std::clamp(
-							(-margin / unit_cost - kProductionMarginCutStart)
-								/ (1.0 - kProductionMarginCutStart),
-							0.0, 1.0);
-						margin_scale = 1.0
-							- (1.0 - kProductionMarginFloor) * severity;
+				} else if (plan.branch == 2) {
+					Market& input_market = city.markets[plan.input_product];
+					double used_input = 0.0;
+					if (ws_.b2b_allocation) {
+						used_input = std::min(plan.needed_input * plan.scale,
+							std::max(0.0, input_market.stock));
+					} else {
+						used_input = std::min(plan.needed_input,
+							input_market.stock);
 					}
-					const double needed_input = desired_output * margin_scale
-						* building.input_per_output;
-					Market& input_market = city.markets[building.input_product];
-					input_market.desired += needed_input;
-					// D-091: mesma regra da receita — pressão de preço só com venda
-					// real (sold_prev > 0); a usina ociosa não infla o insumo.
-					// §17.14 (C-INPUT-EFFECTIVE): com `day0_goods` ON a planta
-					// sem venda publica a demanda efetiva (não esconde D-091).
-					if (sold_prev > 0.0 || ws_.day0_goods) {
-						input_market.effective += needed_input;
-					}
-					if (ws_.day0_goods && needed_input > 1e-12
-							&& std::max(0.0, input_market.stock) + 1e-12
-								< needed_input) {
-						const int input = building.input_product;
-						const double coverage = input >= 0
-							&& input < static_cast<int>(input_coverage.size())
-							? input_coverage[static_cast<std::size_t>(input)]
-							: 1.0;
-						if (coverage < kInputCoverageUnavailable) {
-							building.input_unavailable_product = input;
-							building.input_unavailable_day = ws_.day;
-							building.input_unavailable_t = needed_input
-								- std::max(0.0, input_market.stock);
-							++city.industry_diag_input_unavailable;
-						}
-					}
-					input_used = std::min(needed_input, input_market.stock);
+					input_used = used_input;
 					output = building.input_per_output > 0.0
 						? input_used / building.input_per_output : 0.0;
-
-					input_market.stock -= input_used;
+					if (ws_.b2b_allocation) {
+						input_market.stock = std::max(0.0,
+							input_market.stock - input_used);
+					} else {
+						input_market.stock -= input_used;
+					}
 					input_market.demand += input_used;
 					input_market.sold += input_used;
-					// A receita do setor fornecedor inclui a transferência interna entre
-					// construções (quando houver cadeia de refino), senão o valor
-					// adicionado do fornecedor ficaria negativo.
 					const Money input_value =
 						port_to_money(input_used * input_market.price);
-					city.revenue_by_product[building.input_product] += input_value;
+					city.revenue_by_product[plan.input_product] += input_value;
 					building.input_value = input_value;
-				} else if (deposit.tracked) {
-					// D-086 (decisão do dono): o recurso NUNCA acaba. A extração NÃO
-					// é limitada pelo saldo restante da jazida — a reserva é só
-					// REFERÊNCIA de profundidade (escala da curva de custo do
-					// aprofundamento). Continuamos debitando `remaining_kt`
-					// (contabilidade: cai a 0 e fica lá) e somando `extracted_kt`
-					// (o que passou da referência encarece o aprofundamento).
+				} else if (plan.deposit_tracked) {
+					Deposit& deposit = city.deposits[output_product];
 					const double extracted_kt = output / kTonsPerKiloton;
 					deposit.remaining_kt = std::max(0.0, deposit.remaining_kt - extracted_kt);
 					deposit.extracted_kt += extracted_kt;
-					// D-086: a extração também consome o ESTÁGIO corrente. Quando
-					// ele fecha, a produção fica no piso até alguém pagar o
-					// aprofundamento (o estágio, não a jazida, controla o ritmo).
 					if (building.stage_reserve_kt > 1e-12) {
 						building.stage_mined_kt = std::min(building.stage_reserve_kt,
 							building.stage_mined_kt + extracted_kt);
 					}
 				}
-
-				city.markets[building.output_product].stock += output;
-				city.markets[building.output_product].supply += output;
-				// D-125: `utilization` publicado é produção ÷ capacidade
-				// (inclui a eficiência); `last_utilization` (base da folha/opex
-				// e do AI view) é a OPERAÇÃO sem eficiência — a planta emprega a
-				// equipe mesmo aprendendo.
+				city.markets[output_product].stock += output;
+				city.markets[output_product].supply += output;
 				building.utilization = building.capacity > 0.0
 					? output / building.capacity : 0.0;
 				building.last_utilization = building.capacity > 0.0
@@ -1327,13 +1254,118 @@ void SimCore::phase_production() {
 					? std::clamp(output / (building.capacity * efficiency), 0.0, 1.0)
 					: building.utilization;
 				produced_scratch[static_cast<std::size_t>(bi) * n_products
-					+ static_cast<std::size_t>(building.output_product)] += output;
+					+ static_cast<std::size_t>(output_product)] += output;
 				produced_today_scratch[static_cast<std::size_t>(bi) * n_products
-					+ static_cast<std::size_t>(building.output_product)] += output;
+					+ static_cast<std::size_t>(output_product)] += output;
+			};
+			if (!ws_.b2b_allocation) {
+				for (const int bi : local_buildings) {
+					ProductionPlan plan;
+					plan_building(bi, plan);
+					if (!plan.valid) {
+						continue;
+					}
+					execute_building(plan);
+				}
+				continue;
+			}
+			// D-161 (e): ordem estavel por nivel topologico do DAG de receitas
+			// (produtor antes de consumidor); mesmo nivel rateia pro-rata.
+			auto level_of = [&](const int bi) {
+				const Building& building =
+					ws_.buildings[static_cast<std::size_t>(bi)];
+				if (building.output_product < 0
+						|| static_cast<std::size_t>(building.output_product)
+							>= product_level.size()) {
+					return 0;
+				}
+				return product_level[static_cast<std::size_t>(
+					building.output_product)];
+			};
+			std::vector<int> ordered = local_buildings;
+			std::stable_sort(ordered.begin(), ordered.end(),
+				[&](int left, int right) {
+					const int left_level = level_of(left);
+					const int right_level = level_of(right);
+					if (left_level != right_level) {
+						return left_level < right_level;
+					}
+					return left < right;
+				});
+			std::size_t pos = 0;
+			while (pos < ordered.size()) {
+				const int level = level_of(ordered[pos]);
+				std::size_t level_end = pos;
+				while (level_end < ordered.size()
+						&& level_of(ordered[level_end]) == level) {
+					++level_end;
+				}
+				std::vector<ProductionPlan> plans;
+				plans.reserve(level_end - pos);
+				std::map<int, double> total_need;
+				for (std::size_t at = pos; at < level_end; ++at) {
+					ProductionPlan plan;
+					plan_building(ordered[at], plan);
+					if (!plan.valid) {
+						continue;
+					}
+					if (plan.branch == 1) {
+						for (int slot = 0; slot < plan.input_count; ++slot) {
+							const int input = plan.inputs[slot];
+							if (input < 0 || input >= ws_.products) {
+								continue;
+							}
+							total_need[input] += plan.needs[slot];
+						}
+					} else if (plan.branch == 2 && plan.input_product >= 0
+							&& plan.input_product < ws_.products) {
+						total_need[plan.input_product] += plan.needed_input;
+					}
+					plans.push_back(plan);
+				}
+				std::map<int, double> input_factor;
+				for (const auto& entry : total_need) {
+					const double need = entry.second;
+					if (need <= 1e-12) {
+						input_factor[entry.first] = 1.0;
+						continue;
+					}
+					const double stock = std::max(0.0,
+						city.markets[entry.first].stock);
+					input_factor[entry.first] =
+						stock < need ? stock / need : 1.0;
+				}
+				const auto factor_of = [&](int input) {
+					const auto found = input_factor.find(input);
+					return found == input_factor.end() ? 1.0 : found->second;
+				};
+				for (ProductionPlan& plan : plans) {
+					if (plan.branch == 1) {
+						double scale = 1.0;
+						for (int slot = 0; slot < plan.input_count; ++slot) {
+							if (plan.needs[slot] > 1e-12) {
+								scale = std::min(scale,
+									factor_of(plan.inputs[slot]));
+							}
+						}
+						plan.scale = std::clamp(scale, 0.0, 1.0);
+					} else if (plan.branch == 2) {
+						plan.scale = plan.needed_input > 1e-12
+							? factor_of(plan.input_product) : 1.0;
+					}
+					execute_building(plan);
+				}
+				pos = level_end;
 			}
 		}
 	};
+
 	pool().parallel_for(ws_.cities.size(), process_city, kPhaseProduction);
+	if (ws_.b2b_allocation) {
+		b2b_alloc_operated_day_ = -1;
+		b2b_alloc_operated_products_ = 0;
+		b2b_alloc_operated_.clear();
+	}
 
 	// Redução serial em ordem crescente de índice de construção (a ordem do
 	// loop serial original): soma as contribuições de hoje aos totais.

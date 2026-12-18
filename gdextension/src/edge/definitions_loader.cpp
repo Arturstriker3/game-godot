@@ -1336,6 +1336,16 @@ void EconomySim::set_rework_params(const Dictionary& values) {
 			bool(values.get("vehicle_pop_demand", false));
 		sim_core_.set_vehicle_pop_demand(ws_.vehicle_pop_demand);
 	}
+	// D-161 (rework.b2b_allocation, default false): leva estrutural de
+	// alocacao do B2B. ON: (d) pedido pela regua operada, (a) reserva pelo
+	// realizado D16, (e) rateio deterministico entre predios da mesma cidade.
+	// Configuracao de fluxo: nao vai ao save; OFF nao cria chave no status.
+	{
+		const bool b2b_allocation_flag =
+			bool(values.get("b2b_allocation", false));
+		sim_core_.set_b2b_allocation(b2b_allocation_flag);
+		ws_.b2b_allocation = b2b_allocation_flag;
+	}
 	// R5 (rework.people): flags de pessoas. Defaults COMPILADOS OFF
 	// (`PeopleRework{}`): um definitions sem o bloco mantem o mundo de hoje bit
 	// a bit. O bloco existe para o laboratorio das sub-fases; nenhum numero e'

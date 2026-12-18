@@ -420,6 +420,32 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 		return;
 	}
 	reset_b2b_counters_if_new_day();
+	// D-161 (d): fluxo operado do comprador (regua operada + parcelas nao
+	// nominais preservadas: fertilizante da lavoura e combustivel da usina).
+	// Vazio com a flag OFF; nenhum calculo extra no caminho OFF.
+	std::vector<double> flow_ref_grid;
+	if (ws_.b2b_allocation) {
+		flow_ref_grid = city_operated_input_demand();
+		const std::size_t expected_grid = city_count * n_products;
+		if (flow_ref_grid.size() != expected_grid) {
+			flow_ref_grid.assign(expected_grid, 0.0);
+		}
+		if (ws_.day0_goods) {
+			const std::vector<double> agriculture =
+				agriculture_fertilizer_demand_posted(ws_);
+			if (agriculture.size() == flow_ref_grid.size()) {
+				for (std::size_t at = 0; at < flow_ref_grid.size(); ++at) {
+					flow_ref_grid[at] += agriculture[at];
+				}
+			}
+		}
+		if (!ws_.power_fuel_demand.empty()
+				&& ws_.power_fuel_demand.size() == flow_ref_grid.size()) {
+			for (std::size_t at = 0; at < flow_ref_grid.size(); ++at) {
+				flow_ref_grid[at] += ws_.power_fuel_demand[at];
+			}
+		}
+	}
 	// F4 (t151): a janela de compra da lavoura usa a receita/caixa da propria
 	// cidade e, quando ele nao cobre o fertilizante do dia, a RESERVA D-126
 	// (capital de giro da cidade, `crisis::borrow_city`). O emprestimo cria
@@ -576,7 +602,13 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 		}
 		for (std::size_t ci = 0; ci < city_count; ++ci) {
 			const std::size_t offset = ci * n_products + product;
-			const double flow = std::max(0.0, city_demand[offset]);
+			const double nominal_flow = std::max(0.0, city_demand[offset]);
+			double flow = nominal_flow;
+			if (ws_.b2b_allocation) {
+				const double operated = offset < flow_ref_grid.size()
+					? std::max(0.0, flow_ref_grid[offset]) : 0.0;
+				flow = std::min(nominal_flow, operated);
+			}
 			const Market& market = ws_.cities[ci].markets[product];
 			const double stock = std::max(0.0, market.stock);
 			const double gap = std::max(0.0,
@@ -599,7 +631,7 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				total_room[product] += room;
 			}
 			if (!cross_nation) {
-				ws_.b2b_demand_t[product] += flow;
+				ws_.b2b_demand_t[product] += nominal_flow;
 			}
 		}
 		// Vendedor: o mesmo conjunto do spot (estoque acima da propria
@@ -607,8 +639,12 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 		for (std::size_t ci = 0; ci < city_count; ++ci) {
 			const std::size_t offset = ci * n_products + product;
 			const Market& market = ws_.cities[ci].markets[product];
-			const double sellable = std::max(0.0,
-				market.stock - std::max(0.0, city_demand[offset]));
+			const double sellable = ws_.b2b_allocation
+				? std::max(0.0, market.stock - std::max(0.0,
+					b2b_allocation_sell_reserve(city_demand, ci,
+						static_cast<int>(product))))
+				: std::max(0.0,
+					market.stock - std::max(0.0, city_demand[offset]));
 			if (sellable > 1e-9 && market.price > 0.0) {
 				sellers_by_product[product].push_back(
 					static_cast<int>(ci));
@@ -745,8 +781,15 @@ void SimCore::trade_b2b_contracts(bool cross_nation,
 				const std::size_t seller_offset =
 					static_cast<std::size_t>(offer.seller_index) * n_products
 					+ static_cast<std::size_t>(product_index);
-				const double sellable = std::max(0.0,
-					seller.markets[product_index].stock
+				const double sellable = ws_.b2b_allocation
+					? std::max(0.0,
+						seller.markets[product_index].stock
+						- std::max(0.0, b2b_allocation_sell_reserve(
+							city_demand,
+							static_cast<std::size_t>(offer.seller_index),
+							product_index)))
+					: std::max(0.0,
+						seller.markets[product_index].stock
 						- std::max(0.0, city_demand[seller_offset]));
 				if (sellable <= 1e-9) {
 					continue;

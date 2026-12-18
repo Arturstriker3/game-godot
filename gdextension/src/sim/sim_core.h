@@ -559,6 +559,10 @@ public:
 	void set_day0_goods(bool on);
 	void seed_goods_day0();
 	void set_vehicle_pop_demand(bool on);
+	// D-161 (rework.b2b_allocation): leva estrutural de alocacao do B2B.
+	// Configuracao de fluxo; nao vai ao save/status. Invalida o cache diario
+	// da regua operada usada pela reserva realizada.
+	void set_b2b_allocation(bool on);
 	// R8.6 (rework.vehicle_seed): semente dia-0 de veiculos + cadeia
 	// companheira (docs/economy/vehicle_seed.md; D-158). Default OFF; so'
 	// vale com day0_goods ON, mundo novo e uma vez. Nao vai ao save como
@@ -1695,6 +1699,11 @@ private:
 	// contar o mesmo fluxo duas vezes).
 	bool b2b_national_done_ = false;
 	bool b2b_world_done_ = false;
+	// D-161 (rework.b2b_allocation): cache diario da regua operada usada pela
+	// reserva realizada. Runtime puro; nao entra no save/status.
+	mutable int b2b_alloc_operated_day_ = -1;
+	mutable std::size_t b2b_alloc_operated_products_ = 0;
+	mutable std::vector<double> b2b_alloc_operated_;
 	// Contrato do dia por cidade x produto: o volume postado antes de qualquer
 	// casamento e o que ja foi entregue. A camada mundial so' cobre o RESIDUO
 	// do contrato (nunca um segundo fluxo inteiro). Runtime puro.
@@ -1739,6 +1748,18 @@ private:
 	// planta nao conseguiu comprar no dia (estoque 0) e, por isso, nao aparece
 	// em `market.demand`/`effective`. Usada como reserva do vendedor.
 	std::vector<double> city_operated_input_demand() const;
+	// D-161 (rework.b2b_allocation): regua operada por cidade x produto
+	// cacheada por dia (a mesma `city_operated_input_demand()`, sem as
+	// parcelas de lavoura/usina). Runtime puro; o cache so' e' consultado com
+	// a flag ON.
+	const std::vector<double>& b2b_allocation_operated_input() const;
+	// Reserva do vendedor com a flag ON: `min(city_demand, daily_ref)` com
+	// `daily_ref = max(max(0, market.demand - city.exported) + operated_input,
+	// market.sold_prev)` (D16, alfa = 1 dia, sem estado novo). Com a flag OFF
+	// devolve a propria `city_demand` (cap nominal), sem tocar no cache.
+	double b2b_allocation_sell_reserve(
+		const std::vector<double>& city_demand, std::size_t city_index,
+		int product) const;
 	// R4b-1 (M1): escada de ofertas de `product` para o comprador, ordenada
 	// pelo custo ENTREGUE de cada vendedor (ancora x competitividade + frete +
 	// tarifa), com desempate completo (nacao vendedora, cidade vendedora).

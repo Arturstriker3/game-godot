@@ -2068,6 +2068,11 @@ struct WorldState {
 	// Dinheiro sai pelo caminho de consumo existente (sem folha nova).
 	bool vehicle_pop_demand = false;
 	std::string vehicle_pop_demand_config_error;
+	// D-161 (rework.b2b_allocation, default false): leva estrutural do B2B.
+	// ON: (d) pedido do comprador pela regua operada, (a) reserva do vendedor
+	// pelo realizado D16 e (e) rateio deterministico do insumo escasso entre
+	// predios da mesma cidade por nivel topologico. OFF bit a bit identico.
+	bool b2b_allocation = false;
 	// R8.7: diagnostico runtime (nao vai ao save) do consumo de veiculos
 	// pelas pops atendido, acumulado por modal (t/dia somado desde o dia 0).
 	struct VehiclePopDemandDiag {

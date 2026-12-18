@@ -168,7 +168,9 @@ void SimCore::trade_goods() {
 				}
 			}
 			// Vendedor: estoque acima da própria necessidade de 1 dia.
-			const double own_need = daily;
+			const double own_need = ws_.b2b_allocation
+				? b2b_allocation_sell_reserve(city_demand, ci, product)
+				: daily;
 			const double sellable = stock - own_need;
 			if (sellable > 1e-9 && market.price > 0.0) {
 				sellers.push_back({static_cast<int>(ci), sellable,
@@ -238,10 +240,14 @@ void SimCore::trade_goods() {
 							const std::size_t offset =
 								static_cast<std::size_t>(si) * static_cast<std::size_t>(ws_.products)
 								+ static_cast<std::size_t>(product);
+							const double candidate_reserve = ws_.b2b_allocation
+								? b2b_allocation_sell_reserve(city_demand,
+									static_cast<std::size_t>(si), product)
+								: city_demand[offset];
 							if (city_demand[offset] >= 0.0
 									&& ws_.cities[static_cast<std::size_t>(si)]
 										.markets[product].stock
-										- city_demand[offset] > 1e-9) {
+										- candidate_reserve > 1e-9) {
 								candidates.push_back(si);
 							}
 						}
@@ -278,7 +284,11 @@ void SimCore::trade_goods() {
 				const std::size_t offset =
 					static_cast<std::size_t>(si) * static_cast<std::size_t>(ws_.products)
 					+ static_cast<std::size_t>(product);
-				if (seller.markets[product].stock - city_demand[offset] <= 1e-9) {
+				const double offer_reserve = ws_.b2b_allocation
+					? b2b_allocation_sell_reserve(city_demand,
+						static_cast<std::size_t>(si), product)
+					: city_demand[offset];
+				if (seller.markets[product].stock - offer_reserve <= 1e-9) {
 					continue;
 				}
 				double unit_freight = 0.0;
@@ -337,8 +347,16 @@ void SimCore::trade_goods() {
 				const std::size_t seller_offset =
 					static_cast<std::size_t>(offer.seller_index) * static_cast<std::size_t>(ws_.products)
 					+ static_cast<std::size_t>(product);
-				const double sellable = std::max(0.0,
-					seller.markets[product].stock - city_demand[seller_offset]);
+				const double sellable = ws_.b2b_allocation
+					? std::max(0.0,
+						seller.markets[product].stock
+							- b2b_allocation_sell_reserve(city_demand,
+								static_cast<std::size_t>(
+									offer.seller_index),
+								product))
+					: std::max(0.0,
+						seller.markets[product].stock
+							- city_demand[seller_offset]);
 				if (sellable <= 1e-9) {
 					continue;
 				}
