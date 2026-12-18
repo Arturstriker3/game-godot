@@ -651,3 +651,153 @@ corrigida de insumos (sem bloqueio de caixa/frete no pedido nominal e sem
 
 **Testes rodados:** nenhum (tarefa só de desenho; nenhum arquivo de código ou
 dado do jogo foi alterado).
+
+---
+
+## 7. Medição final (gate 90 d) e recalibragem das réguas
+
+Data: 17/12/2026 (fechamento documental antes da QA; **só documento, nenhum
+código alterado**). Branch `feature/b2b-allocation`, worktree
+`G:/projetos/opengs-wt-r8`, commits `4e071df8` (feat) + `84b2a04d` (desenho
+acima). **Decisão do dono (17/12 ~19:50 BRT): mergear com vigilância declarada**
+— os 4 critérios formais não foram batidos literalmente e a leitura do
+diagnóstico é de critério desatualizado, churn confirmado, trânsito compensado
+e trava real de financiamento/logística; nada abaixo é declarado "resolvido"
+onde é "vigiado".
+
+Artefatos (todos em `G:/opengs_tmp/r8/`, nenhum alterado):
+`b2balloc_on90.json` (gate ON 90 d, `trajectory a6fa1b67…`, `gate_ok=true`,
+90/90 d, `stalled_days=0`, `invariant_violations=0`, 0 falências,
+`bank_money_reconcile.ok=true` residual `-6,0e-8`, `balance.invariant.ok=true`,
+delta de ticks 0, `drift=0,02535549`, `wall_s=693,41`), `b2balloc_off10.json`
+(sonda OFF 10 d = pin), `b2balloc_on90_check.json`, `b2balloc_on90_trace.jsonl`,
+`close_b2balloc_extract.out.txt`, `close_sim_unit_tests.log` (829/829) e o
+diagnóstico read-only `b2balloc_diagnosis.md` (vereditos do senior-architect).
+
+**Manifestação do pacote:** o flip implementou o pacote completo **(d)+(a)+(e)**
+atrás de `rework.b2b_allocation` (default **false**): (d) comprador posta pela
+régua operada (`city_operated_input_demand` + parcelas de lavoura/usina, teto
+`city_demand`); (a) vendedor reserva pela fórmula D16 realizada
+`min(city_demand, max(local_demand+operated, sold_prev))` nos sítios do
+contrato, escada, spot nacional/mundial, spot doméstico e arbitragem; (e)
+rateio determinista pro-rata entre prédios da mesma cidade por nível
+topológico do DAG de receitas (`production_day.cpp`). OFF = expressão por
+expressão igual ao HEAD.
+
+### 7.1 Resultados medidos
+
+| item | resultado | referência |
+|---|---|---|
+| Gate ON 90 d | `gate_ok=true`, 90/90, 0 violações/travados/falências, reconcile ok, balanço ok, `drift 0,02535549` | `b2balloc_on90.json` |
+| OFF 10 d | `trajectory 5e1dde01…`, `status 8b74135f…`, `save 965c0798…` = pin, 0 violações | `b2balloc_off10.json` |
+| Suíte C++ | `sim_unit_tests` **829/829 casos, 55.888 asserções, exit 0** (+5 casos `test_b2b_allocation.cpp`) | `close_sim_unit_tests.log` |
+| Renovação de frota | **68,48%** eq. 90 d (regime m2+m3 488,94 / baixas 1.070,96) | meta ≥ 20% |
+| `truck` | output avg30 **7,036 t/d** (base 0,957; 7,35×); ROC avg30 **27,44%** (base 2,75%; d90 36,6%) | |
+| Food gate v2 | **22/179**, média **0,97623**, mediana 1 | base it.2: 27/179, média 0,95391 |
+| K3 fertilizante | casado/postado d90 **30,22%** (224.656/743.419) | base 21,92% (155.719/710.274) |
+| `coal` / `gas` casados | **573.469** vs 415.996 (**+38%**) / **217.272** vs 156.090 (**+39%**) | base it.2 d90 |
+| `engine` / `tires` | engine postado **20,96 = consumo real 20,96** (1:1); tires casado 10,28 = **95,4%** do postado | base: engine 50,30 / tires 46,64 |
+
+### 7.2 Os 4 critérios formais não batidos e os vereditos do diagnóstico
+
+1. **Drift 0,0253555 > teto 0,0236224 — crédito legítimo; critério
+   desatualizado.** `drift = (money_end − money_start)/money_start` inclui,
+   por definição, todo M1 bancário criado por crédito (`bank->loans +=
+   disbursed; bank->deposits += disbursed`). `0,0236224` era exatamente o drift
+   medido de `vseed_on90.json` (R8.6), não um limite estrutural. O excesso
+   (+18,78M XGS) é **99,3% depósitos bancários** (crédito: `loans` +16,03M,
+   `group_debt` +9,80M, `reopen_credit.outstanding` +9,82M, F4 lavoura em
+   `b2b.cpp:449-507`) + 0,7% M0 (fundo público de capacidade); conservação fecha
+   (0 violações, reconcile `-6,0e-8`, balanço ok) e não há vazamento. O
+   diagnóstico sugeriu (fora do escopo) separar `drift` de crédito de M0
+   (`Δdepósitos/money_start` = 0,02524 vs 0,02239) ou re-pinar o teto por par.
+2. **K2 fertilizante (mín diário 0,6128 em d44; 22 dias <0,99; d90 −3,28%)
+   — trânsito compensado com causa real vigiada.** O total d31–90 sobe +0,79%
+   (+94,7k t): déficit d38–46 (−279k t) compensado em d47–90 (+374k t);
+   colheitas e entregas idênticas em 90/90 d; food gate melhor (22 vs 27);
+   K3 sobe 21,92% → 30,22%. A causa real é **(e)** em
+   `production_day.cpp:1272-1357`: o rateio pro-rata por nível topológico
+   divide o gás da mesma cidade/nível entre fertilizante (0,24 gás/t) e
+   `chemicals_b`/`plastic_b`/`diesel_a` (2,0–3,33 gás/t); o gás escoa para
+   químicos (proxy +38%), a produção de fertilizante cai 23,7% e o preço sobe
+   8,9%. Safras plantadas em d38–46 podem colher com `yield_scale` <1 depois
+   de d90 (o lote diário não recupera o mesmo dia, `agriculture.cpp:786-788`);
+   estoque mundial inferido ~2,8 Mt menor que o base.
+3. **`engine` 50,30→6,44 e `tires` 46,64→10,28 — churn confirmado; critério
+   desatualizado.** No base, o casado era 1,7–2,2× o consumo real das plantas
+   e a produção proxy (reposição de estoque-alvo nominal 3 dias + circulação).
+   Com a régua operada, `engine` postado 20,96 = consumo real 20,96 (1:1) e
+   `tires` casado 10,28 = 95,4% do postado (o resto é suprido localmente);
+   `truck` 7,35× e renovação 68,5%; bloqueio de caixa/frota/cais de tires
+   caiu para ~0,03/0,50/0,45 t/d; commodity trade spot de engine/tires caiu
+   (fim do churn) e preço de engine −39,9%. Não há `input_unavailable` de
+   engine/tires no d90.
+4. **`wires` casado 2,045 (meta >10) — meta nominal desatualizada + trava real
+   de caixa/frota/cais.** A demanda real operada é ~60–64 t/d (`posted_t`
+   59,50; proxy micromotor 44,7 + engine 15,9–19,1), não o nominal 151,2/161,8
+   de capacidade instalada; 10 t/d = 16,8% do operado. O casamento subiu 6,9×
+   (0,296 → 2,045) e 19× em proporção (0,18% → 3,44% do postado); os ~100% do
+   postado restante estão classificados em **caixa 45,5% (27,06 t/d) + frota
+   40,3% (23,96) + cais 12,6% (7,50)**, sem falta de vendedor. O que falta não
+   é outra regra de `sellable`/posting: é liquidez do comprador e orçamento de
+   cais/frota (que ainda prioriza granéis por volume, `b2b.cpp:662-677`).
+
+### 7.3 WATCH-ITEMS declarados
+
+- **(w1) Rateio (e) desvia gás do fertilizante para químicos/plástico**
+  (`production_day.cpp:1272-1357`; receitas no mesmo nível topológico). Efeito
+  medido: químicos proxy +38%, fertilizante produzido −23,7% (−2,91 Mt em
+  90 d), preço +8,9%; d38–46 −279k t de compra compensados depois, mas safras
+  daquele plantio podem colher com `yield_scale` <1 após d90. **Monitorar no
+  gate 365 d** (colheita pós-d90 e estoque mundial de fertilizante).
+- **(w2) Prioridade de cais/frota por volume** (`b2b.cpp:662-677`,
+  `product_order` ordena por `total_room` decrescente): os granéis (coal,
+  fertilizer, gas) consomem o orçamento antes dos itens de baixo volume;
+  bloqueia **68,6% do `engine` postado** (14,37 t/d de 20,96; frota 6,37 t/d)
+  e atinge `wires` (frota 40,3% + cais 12,6%). Não há parada comprovada de
+  montadora nos artefatos (truck com output > 0 em 30/30 dias), mas é
+  gargalo real de logística para itens de baixo volume — **candidata a leva
+  futura**, não resolvida aqui.
+
+### 7.4 Recalibragem das réguas (justificativa 10.1-E)
+
+A medição final mudou o **significado** de três réguas herdadas de runs
+anteriores; documentamos a recalibragem sem esconder que é decisão de régua,
+não de código:
+
+- **Teto de drift:** `0,0236224` era o drift medido de `vseed_on90` (R8.6), um
+  pin histórico, não um limite de conservação. O teto passa a ser
+  **recalculado por gate** (idealmente contra o par OFF/ON do mesmo build, ou
+  separando `Δdepósitos/money_start` de `ΔM0/money_start` e checando a
+  identidade financeira). **Valor novo documentado como referência do mundo
+  `b2b_allocation` ON: `0,02536`** (`0,02535549`), excedendo o pin antigo em
+  7,3% porque o mundo tem mais crédito legítimo circulante; não usar
+  `0,0236224` como teto absoluto para mundos com mais crédito.
+- **Meta de `wires`:** redefinida em **% da demanda OPERADA** (`posted_t` /
+  régua operada), não contra a demanda nominal de capacidade instalada. A meta
+  absoluta `> 10 t/d` foi escrita contra 161,8 t/d nominais (6,2%) e com a
+  régua operada equivale a 16,8% de ~60 t/d; o alvo útil é
+  `matched / postado ≥ X%` (hoje 3,44%, 19× o base) **e** o absoluto
+  condicionado à disponibilidade de caixa/frota/cais dos compradores (45,5% +
+  40,3% + 12,6% bloqueiam ~100% do postado). `X` fica para decisão do dono;
+  o diagnóstico sugere explicitar a separação financeira/logística.
+- **Food gate `|Δmédia|`:** a nota 10.1-E de it.2 considerava a média pior que
+  a base (−0,0102). Nesta leva o `|Δmédia|` mudou na **direção BOA**: base
+  0,95391 → ON **0,97623** (**+0,0223**; abaixo do gate 27 → **22/179**,
+  saíram 6 e entrou só RUS a 0,970 marginal). A régua de ruído
+  `|Δmean| ≤ 0,005` lia a piora como sinal, mas não pune melhora; registrar
+  que a direção agora é mais alimentado (mediana 1) e manter a leitura
+  contra o par ON/OFF do mesmo build quando houver.
+
+**Honestidade (10.1-E):** "crédito legítimo", "churn confirmado" e "trânsito
+compensado" são leituras do diagnóstico sobre os artefatos, não provas de que
+os watch-items (w1)/(w2) são inofensivos — (w1) depende da colheita pós-d90
+(gate 365 d) e (w2) é um gargalo real de cais/frota. Nada aqui é "resolvido"
+onde é "vigiado"; os números não publicados pelo gate (estoque por
+cidade×produto, `city_demand`/`operated_input` por cidade, histórico de
+`input_unavailable`, `agri_fertilizer_today_by_nation`) continuam não
+mensuráveis nestes artefatos.
+
+**Testes rodados nesta tarefa documental:** nenhum (só `GAME_STATE.md` e este
+documento foram editados; os testes do fecho são os de `4e071df8` —
+`sim_unit_tests` 829/829 e o gate `b2balloc_on90.json` citados acima).
